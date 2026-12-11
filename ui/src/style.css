@@ -224,6 +224,18 @@ main {
   overflow: hidden;
 }
 
+/* Go and Back of a cue stack with cue timing, one above the other, beside its button or fader (A 54). */
+.execute-steps {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+}
+
+.execute-steps > .k-btn {
+  flex: 1;
+  min-height: 0;
+}
+
 /* A fader in Execute fits in its box: the track has the height of the box, with the value and the name beside it (A 44). */
 .execute-button > .k-fader {
   flex-direction: row;

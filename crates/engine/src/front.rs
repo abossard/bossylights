@@ -433,6 +433,12 @@ enum Change {
         play: PlayId,
         level: u8,
     },
+    Go {
+        play: PlayId,
+    },
+    Back {
+        play: PlayId,
+    },
     StopLook {
         play: PlayId,
     },
@@ -734,6 +740,9 @@ impl Base {
             LookCommand::SetFadeOut { look, seconds } => Change::PutLook {
                 looks: self.looks.with_fade_out(look, seconds, &self.patch)?,
             },
+            LookCommand::SetTiming { look, timing } => Change::PutLook {
+                looks: self.looks.with_timing(look, timing, &self.patch)?,
+            },
             LookCommand::SetChaseOrder { look, order } => Change::PutLook {
                 looks: self.looks.with_chase_order(look, order, &self.patch)?,
             },
@@ -766,6 +775,8 @@ impl Base {
             }
             LookCommand::EndFadeIn { play } => Change::EndFadeIn { play },
             LookCommand::SetPlayLevel { play, level } => Change::PlayLevel { play, level },
+            LookCommand::Go { play } => Change::Go { play },
+            LookCommand::Back { play } => Change::Back { play },
             LookCommand::StopLook { play } => Change::StopLook { play },
             LookCommand::ReleaseHold { play } => Change::ReleaseHold { play },
             LookCommand::ReleaseAll => Change::ReleaseAll,
@@ -861,6 +872,14 @@ struct Live {
 }
 
 impl Live {
+    /// The number of cues that Go and Back step through, while it plays a cue stack with
+    /// cue timing (A 55).
+    fn cue_steps(&self) -> Option<u16> {
+        (self.hold == Hold::Playing)
+            .then(|| self.current.plan.cue_steps())
+            .flatten()
+    }
+
     fn versions(&self) -> impl Iterator<Item = &Version> {
         core::iter::once(&self.current).chain(self.earlier.iter().flat_map(|v| v.iter()))
     }
@@ -1271,6 +1290,18 @@ impl Sender {
             Change::PlayLevel { play, level } => {
                 if self.live(play).is_some() {
                     self.push(EngineCommand::Level { play, level }, Brings::Nothing)?;
+                }
+                Begun::Queued
+            }
+            Change::Go { play } => {
+                if let Some(cues) = self.live(play).and_then(Live::cue_steps) {
+                    self.push(EngineCommand::Go { play, cues }, Brings::Nothing)?;
+                }
+                Begun::Queued
+            }
+            Change::Back { play } => {
+                if let Some(cues) = self.live(play).and_then(Live::cue_steps) {
+                    self.push(EngineCommand::Back { play, cues }, Brings::Nothing)?;
                 }
                 Begun::Queued
             }
@@ -2309,6 +2340,8 @@ impl Sender {
             | EngineCommand::Keep { .. }
             | EngineCommand::EndFadeIn { .. }
             | EngineCommand::Level { .. }
+            | EngineCommand::Go { .. }
+            | EngineCommand::Back { .. }
             | EngineCommand::FadeOut { .. }
             | EngineCommand::Rules { .. }
             | EngineCommand::Plan { .. }

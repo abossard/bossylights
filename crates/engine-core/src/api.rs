@@ -731,6 +731,25 @@ pub struct LookSoloGroup {
     pub group: Text,
 }
 
+/// The timing of a cue stack (M3, A 54): Chase timing runs on time, and Cue timing waits
+/// for Go.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+pub enum StackTiming {
+    #[default]
+    Chase,
+    Cue,
+}
+
+/// The timing of a saved cue stack (A 54). A pair `{look, timing}` on the wire.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+pub struct LookTiming {
+    pub look: u16,
+    pub timing: StackTiming,
+}
+
 /// The order of a cue stack with chase timing (Q19, A 52): Loop plays Cue 1 to the last cue
 /// again and again, One time plays them once and then stops, Ping-pong plays them to the
 /// last cue and back, and Random plays a random cue that is not the cue before it.

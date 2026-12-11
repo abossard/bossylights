@@ -80,6 +80,7 @@ Product terms only. A term is here when the operator sees it in the UI. Each ter
 | Tempo | The speed of the music in beats per minute. Cue stacks with chase timing and FX follow it. | BPM |
 | Tempo source | Where the tempo comes from: Number, VirtualDJ or Audio. You select it. | Beat generator |
 | Tilt | The movement of a fixture up and down, in degrees. | Tilt |
+| Timing | The setting of a cue stack: Chase timing or Cue timing. | none |
 | Toggle | The setting of a button: each press starts or stops its cue stack. | Toggle |
 | Universe | One DMX line with 512 channels. | Universe |
 | Update | Store a value of the programmer back into the cue or the palette that it came from. | none |

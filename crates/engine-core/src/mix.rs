@@ -200,15 +200,30 @@ impl Progress {
     }
 }
 
+/// Where a fade channel starts its Fade in.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum FadeStart {
+    /// The value below.
+    Below,
+    /// The word of the cue before in a cue stack with chase timing (A 50): the channel
+    /// takes it as it takes the word of the cue.
+    Cue(u16),
+    /// The value of the channel at the output at a press on Go or Back, as the channel has
+    /// it: a byte, or the word of a pair (A 55).
+    Output(u16),
+}
+
 /// How far a play is into the Fade in of its cue, and after its stop into its Fade out (M9,
 /// M20). A fade channel goes in a straight line from `from` to the value of the cue in the
-/// Fade in, then stays there: `from` is the word of the cue before in a cue stack with chase
-/// timing (A 50), and the value below when it is `None`. In the Fade out it goes in a
-/// straight line back to the value below, from where its Fade in was at the stop. Wheels,
-/// shutter and macro channels jump (M20).
+/// Fade in, then stays there. With `to_below` it goes from `from` to the value below in the
+/// Fade in, and a wheel, shutter or macro channel offers nothing: a channel that a cue
+/// stack with cue timing had control of at a press, and that its new cue does not hold
+/// (A 55). In the Fade out it goes in a straight line back to the value below, from where
+/// its Fade in was at the stop. Wheels, shutter and macro channels jump (M20).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Fade {
-    pub from: Option<u16>,
+    pub from: FadeStart,
+    pub to_below: bool,
     pub fade_in: Progress,
     pub fade_out: Option<Progress>,
 }
@@ -252,6 +267,11 @@ impl Offers<'_> {
         if let Some(play) = self.plays.at(slot) {
             self.offer(slot, at, word, Some((fade, play.level)));
         }
+    }
+
+    /// The value of each channel after the offers so far, one row for each universe.
+    pub fn values(&self) -> &[Levels] {
+        &self.channels.value
     }
 
     /// `word` on `at` from the grab at `entry`.
@@ -325,11 +345,22 @@ impl Offers<'_> {
         };
         let offered = taken(word);
         let offered = match play.map(|(fade, _)| fade) {
-            Some(fade) if flags.fades() => fade.word(now, fade.from.map_or(now, taken), offered),
-            // a jump channel in the Fade out: the value below shows
-            Some(Fade {
-                fade_out: Some(_), ..
-            }) => return,
+            Some(fade) if flags.fades() => {
+                let from = match fade.from {
+                    FadeStart::Below => now,
+                    FadeStart::Cue(word) => taken(word),
+                    FadeStart::Output(word) => word,
+                };
+                fade.word(now, from, if fade.to_below { now } else { offered })
+            }
+            // a jump channel in the Fade out, or one that goes to the value below: the value
+            // below shows
+            Some(
+                Fade {
+                    fade_out: Some(_), ..
+                }
+                | Fade { to_below: true, .. },
+            ) => return,
             Some(_) | None => offered,
         };
         if !takes(

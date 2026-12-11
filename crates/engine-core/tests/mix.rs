@@ -10,7 +10,8 @@ const AT: u32 = 6;
 const BESIDE: u32 = 7;
 /// A Fade in of 0 s and no stop: each play offers the value of its cue.
 const NO_FADE: Fade = Fade {
-    from: None,
+    from: FadeStart::Below,
+    to_below: false,
     fade_in: Progress {
         elapsed: Duration::ZERO,
         time: Duration::ZERO,

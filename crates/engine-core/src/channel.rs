@@ -114,6 +114,98 @@ pub enum Field {
     Word(Pair),
 }
 
+impl Field {
+    /// Its channel, the coarse channel of a pair, and the fine channel of a pair, counted
+    /// from 0 over the space.
+    fn channels(self) -> (Option<usize>, Option<usize>) {
+        match self {
+            Field::Byte(at) => (usize::try_from(at).ok(), None),
+            Field::Word(pair) => (
+                usize::try_from(pair.coarse).ok(),
+                usize::try_from(pair.fine).ok(),
+            ),
+        }
+    }
+
+    /// Whether its channel, the coarse channel of a pair, is in `sets`, one set for each
+    /// universe. After this it is not in them.
+    pub fn take_from(self, sets: &mut [ChannelSet]) -> bool {
+        let Some(at) = self.channels().0 else {
+            return false;
+        };
+        let Some(set) = sets.get_mut(at / ADDRESSES) else {
+            return false;
+        };
+        let had = set.has(at % ADDRESSES);
+        set.put(at % ADDRESSES, false);
+        had
+    }
+}
+
+/// The output at a press on Go or Back of a play (A 55): the channels that the play had
+/// control of in the last frame, one set for each universe, and the value of each channel
+/// in that frame after the offers, before limits, raw holds and modifiers. The next cue of
+/// the play fades from there.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct AtPress {
+    controlled: [ChannelSet; MAX_UNIVERSES as usize],
+    values: [Levels; MAX_UNIVERSES as usize],
+}
+
+impl AtPress {
+    pub const NONE: Self = Self {
+        controlled: [ChannelSet::NONE; MAX_UNIVERSES as usize],
+        values: [Levels::ZERO; MAX_UNIVERSES as usize],
+    };
+
+    /// The output now for entry `entry` of the source table: the channels that it won in
+    /// the last frame of `channels`, and `mixed`, the values of that frame after the offers.
+    pub fn take(&mut self, entry: usize, channels: &Channels, mixed: &[Levels]) {
+        let tag = SourceTag::of(entry);
+        let sources = channels.source.as_chunks::<ADDRESSES>().0;
+        for (set, sources) in self.controlled.iter_mut().zip(sources) {
+            *set = ChannelSet::NONE;
+            for (address, source) in sources.iter().enumerate() {
+                if Some(*source) == tag {
+                    set.put(address, true);
+                }
+            }
+        }
+        for (row, mixed) in self.values.iter_mut().zip(mixed) {
+            *row = *mixed;
+        }
+    }
+
+    /// The channels that the play had control of, one set for each universe.
+    pub fn controlled(&self) -> &[ChannelSet] {
+        &self.controlled
+    }
+
+    /// The value of `field` at the press as the channel has it, a byte or the word of a
+    /// pair, when the play had control of its channel.
+    pub fn word(&self, field: Field) -> Option<u16> {
+        let (coarse, fine) = field.channels();
+        let coarse = coarse?;
+        if !self
+            .controlled
+            .get(coarse / ADDRESSES)?
+            .has(coarse % ADDRESSES)
+        {
+            return None;
+        }
+        let at = |at: usize| {
+            self.values
+                .get(at / ADDRESSES)
+                .and_then(|row| row.0.get(at % ADDRESSES))
+                .copied()
+        };
+        match field {
+            Field::Byte(_) => at(coarse).map(u16::from),
+            Field::Word(_) => Some(u16::from_be_bytes([at(coarse)?, at(fine?)?])),
+        }
+    }
+}
+
 /// A field that goes out from `low` to `high`, both included: a pan or tilt in the limits
 /// of its fixture (Q11). One channel takes their high bytes.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

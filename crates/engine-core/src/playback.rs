@@ -101,6 +101,10 @@ pub enum LookCommand {
         look: u16,
         group: crate::Text,
     },
+    SetTiming {
+        look: u16,
+        timing: crate::StackTiming,
+    },
     SetChaseOrder {
         look: u16,
         order: crate::ChaseOrder,
@@ -121,6 +125,12 @@ pub enum LookCommand {
     SetPlayLevel {
         play: PlayId,
         level: u8,
+    },
+    Go {
+        play: PlayId,
+    },
+    Back {
+        play: PlayId,
     },
     StopLook {
         play: PlayId,
@@ -218,11 +228,21 @@ impl PlayId {
     }
 }
 
+/// The cue that a play of a cue stack with cue timing shows (A 55): the index of the cue,
+/// Cue 1 at 0, and the time from the start of the play to the last press on Go or Back.
+/// At the start it shows Cue 1, and no press came yet.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct CueStep {
+    pub cue: u16,
+    pub at: Option<Duration>,
+}
+
 /// A play on the tick thread: which look, its priority level, where it is, its start order,
 /// the elapsed count of the clock at its start (its own beat is the clock's less this), the
-/// time of its start (its Fade in counts from it), whether it has no Fade in (A 42) and how
-/// much of the intensity of its cue shows, 255 full (A 45). A waiting play takes its order
-/// and start at its launch; until then `order` is its request's.
+/// time of its start (its Fade in counts from it), whether it has no Fade in (A 42), how
+/// much of the intensity of its cue shows, 255 full (A 45), and its cue with cue timing
+/// (A 55). A waiting play takes its order and start at its launch; until then `order` is
+/// its request's.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
 #[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub struct Play {
@@ -245,6 +265,9 @@ pub struct Play {
     pub at_once: bool,
     /// The level of the fader of its cue stack: the picture shows it.
     pub level: u8,
+    #[serde(skip)]
+    #[cfg_attr(feature = "ts", ts(skip))]
+    pub step: CueStep,
 }
 
 impl Play {
@@ -324,6 +347,7 @@ impl Plays {
                 begun: now,
                 at_once,
                 level,
+                step: CueStep::default(),
             });
         }
         self.launch(clock, launches);
@@ -404,6 +428,43 @@ impl Plays {
         {
             now.level = level;
         }
+    }
+
+    /// `play` of a cue stack with `cues` cues starts its next cue at the frame `now`, after
+    /// the last cue Cue 1, if it plays (A 55, A 56). It takes the start order `order`: it is
+    /// the latest (M17). Whether it did.
+    pub fn go(&mut self, play: PlayId, cues: u16, now: Duration, order: u64) -> bool {
+        self.step(play, now, |cue| cue.saturating_add(1) % cues.max(1))
+            .map(|stepped| stepped.order = order)
+            .is_some()
+    }
+
+    /// `play` of a cue stack with `cues` cues starts the cue before at the frame `now`,
+    /// before Cue 1 the last cue, if it plays (A 55, A 56). It keeps its start order.
+    pub fn back(&mut self, play: PlayId, cues: u16, now: Duration) {
+        self.step(play, now, |cue| {
+            cue.checked_sub(1).unwrap_or_else(|| cues.saturating_sub(1))
+        });
+    }
+
+    /// `play` shows the cue `next` gives from the cue that it shows, from the frame `now`,
+    /// if it plays.
+    fn step(
+        &mut self,
+        play: PlayId,
+        now: Duration,
+        next: impl FnOnce(u16) -> u16,
+    ) -> Option<&mut Play> {
+        let stepped = self
+            .0
+            .get_mut(play.slot())?
+            .as_mut()
+            .filter(|now| now.play == play && now.state == PlayState::Playing)?;
+        stepped.step = CueStep {
+            cue: next(stepped.step.cue),
+            at: Some(now.saturating_sub(stepped.begun)),
+        };
+        Some(stepped)
     }
 
     /// `play` stops at the frame `since`, if it plays: its channels go to the value below in

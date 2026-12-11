@@ -37,8 +37,8 @@ pub use clock::{BEATS_PER_BAR, BeatTime, Bpm, Clock, Reading, Source, When, beat
 pub use evaluate::{Binding, Elapsed, MAX_DEPTH, Node, Program, Sampled};
 mod mix;
 pub use mix::{
-    End, Fade, GRABS, Grab, GrabChange, GrabEntry, Grabs, Holding, Offers, Progress, SOURCES,
-    stops, unkept, wins,
+    End, Fade, FadeStart, GRABS, Grab, GrabChange, GrabEntry, Grabs, Holding, Offers, Progress,
+    SOURCES, stops, unkept, wins,
 };
 mod output;
 mod patch;
@@ -48,14 +48,14 @@ mod show;
 
 pub use api::{
     Button, ChaseOrder, Cue, CueColour, CueEntry, CuePosition, CueValues, Definition, HeldLight,
-    HeldPress, LookChaseOrder, LookFadeOut, LookPriority, LookSoloGroup, OutOfRange, Palette,
-    Pattern, Percent, Period, Playback, Press, Real, Repeat, SavedLook, Speed, Swatches, Use,
-    WaveTarget,
+    HeldPress, LookChaseOrder, LookFadeOut, LookPriority, LookSoloGroup, LookTiming, OutOfRange,
+    Palette, Pattern, Percent, Period, Playback, Press, Real, Repeat, SavedLook, Speed,
+    StackTiming, Swatches, Use, WaveTarget,
 };
 pub use channel::{
-    ADDRESSES, CHANNELS, Channel, ChannelLevel, ChannelNumbers, ChannelSet, Channels, Configured,
-    Field, Flags, Follows, GROUP_MASTERS, Levels, Limited, MAX_UNIVERSES, Pair, SourceTag,
-    Universes, changes,
+    ADDRESSES, AtPress, CHANNELS, Channel, ChannelLevel, ChannelNumbers, ChannelSet, Channels,
+    Configured, Field, Flags, Follows, GROUP_MASTERS, Levels, Limited, MAX_UNIVERSES, Pair,
+    SourceTag, Universes, changes,
 };
 use channel::{BLACKOUT, GROUP_MASTER, MASTER, MODIFIERS};
 pub use model_failure::{OpenFailure, Refusal};
@@ -77,7 +77,7 @@ pub use patch::{
     Target,
 };
 pub use playback::{
-    LOOKS, Launches, LookCommand, PLAYS, Play, PlayId, PlayState, Plays, PriorityLevel,
+    CueStep, LOOKS, Launches, LookCommand, PLAYS, Play, PlayId, PlayState, Plays, PriorityLevel,
 };
 pub use project::{Project, ProjectEffect, ProjectEvent, ProjectOutput};
 pub use show::{ShowFile, Unopened};
@@ -650,6 +650,9 @@ pub enum Command {
         #[cfg_attr(feature = "ts", ts(type = "string"))]
         group: Text,
     },
+    /// Set the timing of the cue stack `look` to `timing` (M3, A 54). The cue stack does not
+    /// start or stop, and each cue keeps its Fade in and its Hold.
+    SetTiming { look: u16, timing: StackTiming },
     /// Set the order of the cue stack `look` with chase timing to `order` (Q19, A 52). A play
     /// of it that runs takes the new order at once.
     SetChaseOrder { look: u16, order: ChaseOrder },
@@ -687,6 +690,16 @@ pub enum Command {
     /// the fader of its cue stack moved (A 45). The play keeps its start order. A play that
     /// is not there is a harmless no-op.
     SetPlayLevel { play: PlayId, level: u8 },
+    /// Start the next cue of a play of a cue stack with cue timing, after the last cue Cue 1,
+    /// from the next frame with the Fade in of the cue (A 55, A 56). The play becomes the
+    /// latest (M17). A play that is not there, does not play, or has chase timing is a
+    /// harmless no-op.
+    Go { play: PlayId },
+    /// Start the cue before of a play of a cue stack with cue timing, before Cue 1 the last
+    /// cue, from the next frame with the Fade in of the cue (A 55, A 56). The play keeps its
+    /// start order. A play that is not there, does not play, or has chase timing is a
+    /// harmless no-op.
+    Back { play: PlayId },
     /// Stop a play under the Mixer's end rule ([`MixRules`]): kept, or ended. A kept or
     /// ended play is a harmless no-op.
     StopLook { play: PlayId },
@@ -763,6 +776,7 @@ impl Command {
             | Self::SetHold { .. }
             | Self::SetFadeOut { .. }
             | Self::SetSoloGroup { .. }
+            | Self::SetTiming { .. }
             | Self::SetChaseOrder { .. }
             | Self::SetDefaultFadeOut { .. }
             | Self::SetMixRules { .. }
@@ -791,6 +805,8 @@ impl Command {
             | Self::StartLook { .. }
             | Self::EndFadeIn { .. }
             | Self::SetPlayLevel { .. }
+            | Self::Go { .. }
+            | Self::Back { .. }
             | Self::StopLook { .. }
             | Self::ReleaseHold { .. }
             | Self::SetInternalTempo { .. }
@@ -906,6 +922,18 @@ pub enum EngineCommand {
     Level {
         play: PlayId,
         level: u8,
+    },
+    /// From this frame `play` of a cue stack with cue timing and `cues` cues fades to its
+    /// next cue, after the last cue to Cue 1, and it becomes the latest (A 55, A 56, M17).
+    Go {
+        play: PlayId,
+        cues: u16,
+    },
+    /// From this frame `play` of a cue stack with cue timing and `cues` cues fades to the
+    /// cue before, before Cue 1 to the last cue (A 55, A 56).
+    Back {
+        play: PlayId,
+        cues: u16,
     },
     /// `play` stops, if it plays: from this frame its channels go to the value below in
     /// `time`, its Fade out (M20). Then the tick ends it.
@@ -1100,6 +1128,19 @@ impl State {
             EngineCommand::Level { play, level } => {
                 let mut plays = state.plays;
                 plays.set_level(play, level);
+                State { plays, ..state }
+            }
+            EngineCommand::Go { play, cues } => {
+                let mut plays = state.plays;
+                if plays.go(play, cues, state.now, state.order) {
+                    State { plays, ..held }
+                } else {
+                    state
+                }
+            }
+            EngineCommand::Back { play, cues } => {
+                let mut plays = state.plays;
+                plays.back(play, cues, state.now);
                 State { plays, ..state }
             }
             EngineCommand::FadeOut { play, time } => {

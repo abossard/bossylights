@@ -6,7 +6,9 @@ use crate::lane::Lane;
 use crate::publication::Hand;
 use crate::snapshot::{OutputHealth, Publication, Times};
 use crate::*;
-use engine_core::{Brightness, ChannelSet, Elapsed, Fade, GRABS, GrabEntry, Grabs, Progress};
+use engine_core::{
+    AtPress, Brightness, ChannelSet, Elapsed, Fade, GRABS, GrabEntry, Grabs, Progress,
+};
 use rig::{FieldPlan, Words};
 
 /// Every channel at rest, on the heap. Its own frame: the 256 KiB a debug build passes
@@ -31,6 +33,15 @@ pub(crate) struct Ticker {
     /// The moment each kept play froze at, by slot, and how far it was into its Fade in:
     /// sampled there every frame.
     frozen: [Option<(Elapsed, Duration)>; PLAYS],
+    /// The value of each channel in the last frame after the offers, before limits, raw holds
+    /// and modifiers, one row for each universe.
+    mixed: Box<[Levels; MAX_UNIVERSES as usize]>,
+    /// The output at the last Go or Back of each play, by slot: its cue fades from there
+    /// (A 55).
+    pressed: Box<[AtPress]>,
+    /// Room for the channels that a play had control of at its last Go or Back and that it
+    /// did not offer yet in this sample.
+    unclaimed: Box<[ChannelSet; MAX_UNIVERSES as usize]>,
     state: State,
     universes: Universes,
     held: Box<[Levels; MAX_UNIVERSES as usize]>,
@@ -390,6 +401,9 @@ impl Ticker {
             table: FieldPlan::default(),
             plans: std::array::from_fn(|_| None),
             frozen: [None; PLAYS],
+            mixed: Box::new([Levels::ZERO; MAX_UNIVERSES as usize]),
+            pressed: vec![AtPress::NONE; PLAYS].into_boxed_slice(),
+            unclaimed: Box::new([ChannelSet::NONE; MAX_UNIVERSES as usize]),
             state: State::new(Priority::RealTime),
             universes,
             held: Box::new([Levels::ZERO; MAX_UNIVERSES as usize]),
@@ -451,6 +465,9 @@ impl Ticker {
                 match (sent.command, &sent.brings) {
                     (EngineCommand::Keep { play }, _) => self.stop(play),
                     (EngineCommand::FadeOut { play, time }, _) => self.fade_out(play, time),
+                    (EngineCommand::Go { play, .. } | EngineCommand::Back { play, .. }, _) => {
+                        self.step(play, sent.command)
+                    }
                     (_, Brings::Reroute(_, _) | Brings::Probe(_)) => {}
                     (command, _) => self.apply(command),
                 }
@@ -606,6 +623,21 @@ impl Ticker {
         }
     }
 
+    /// A Go or Back of `play`, if it plays: first the output now, from which its next cue
+    /// fades (A 55).
+    fn step(&mut self, play: PlayId, command: EngineCommand) {
+        let slot = play.slot();
+        if self
+            .state
+            .play_at(slot)
+            .is_some_and(|now| now.play == play && now.state == PlayState::Playing)
+            && let Some(pressed) = self.pressed.get_mut(slot)
+        {
+            pressed.take(slot, &self.channels, &self.mixed[..]);
+        }
+        self.apply(command);
+    }
+
     /// Freeze this source's sample at the event, even when a higher priority level covers it.
     /// Waiting and resting plays have nothing to retain.
     fn stop(&mut self, id: PlayId) {
@@ -621,9 +653,11 @@ impl Ticker {
         let (targets, scratch) = self.table.split();
         if play.state == PlayState::Playing
             && let Some(Some(version)) = self.plans.get(slot)
+            && let Some(pressed) = self.pressed.get(slot)
             && version.plan.offer(
                 (at, version.usage),
                 (since, play.at_once),
+                (play.step, pressed, &mut self.unclaimed[..]),
                 (targets, scratch),
                 |_, _, _| {},
             )
@@ -1025,7 +1059,8 @@ impl Ticker {
 
     /// The frame: each sounding play and grab offers its words on its fields through the
     /// field table, one mixer decides each channel, raw holds and modifiers follow. A
-    /// playing play samples now, a kept one at its frozen moment.
+    /// playing play samples now, a kept one at its frozen moment. The values after the
+    /// offers stay for the next Go or Back (A 55).
     fn frame(&mut self) {
         let Self {
             state,
@@ -1036,6 +1071,9 @@ impl Ticker {
             boxes,
             plans,
             frozen,
+            mixed,
+            pressed,
+            unclaimed,
             table,
             channels,
             ..
@@ -1071,10 +1109,13 @@ impl Ticker {
                     )),
                     PlayState::Waiting { .. } => None,
                 };
-                if let (Some((at, since, fade_out)), Some(Some(version))) = (at, plans.get(slot)) {
+                if let (Some((at, since, fade_out)), Some(Some(version)), Some(pressed)) =
+                    (at, plans.get(slot), pressed.get(slot))
+                {
                     version.plan.offer(
                         (at, version.usage),
                         (since, play.at_once),
+                        (play.step, pressed, &mut unclaimed[..]),
                         (targets, &mut *scratch),
                         |field, word, fade| {
                             offers.play(slot, field, word, Fade { fade_out, ..fade });
@@ -1086,6 +1127,9 @@ impl Ticker {
                 if let (Some(entry), Some(words)) = (GrabEntry::new(entry), words) {
                     words.offer(targets, |field, word| offers.grab(entry, field, word));
                 }
+            }
+            for (row, value) in mixed.iter_mut().zip(offers.values()).take(count) {
+                *row = *value;
             }
         });
     }

@@ -9,8 +9,8 @@ use alloc::{boxed::Box, vec::Vec};
 use core::mem::size_of_val;
 use core::time::Duration;
 use engine_core::{
-    Binding, ChaseOrder, Cue, Elapsed, Fade, Field, Light, LightNumber, Lights, Node, Program,
-    Progress, Refusal, Sampled, Swatches, Use,
+    AtPress, Binding, ChannelSet, ChaseOrder, Cue, CueStep, Elapsed, Fade, FadeStart, Field, Light,
+    LightNumber, Lights, Node, Program, Progress, Refusal, Sampled, StackTiming, Swatches, Use,
 };
 use rig::{LightFields, Patch, Targets, WaveBinding, Words};
 
@@ -160,18 +160,24 @@ struct Step {
 /// A random round has this number of steps for each cue: then the same steps come again.
 const RANDOM_STEPS: usize = 16;
 
-/// A cue stack with chase timing: its cues, Cue 1 first, the steps of one round in its
-/// order (A 52), and the Fade out with which it stops after one round when its order is
-/// One time.
+/// A cue stack: its timing (M3, A 54), its cues, Cue 1 first, the steps of one round in its
+/// order with chase timing (A 52), and the Fade out with which it stops after one round
+/// when it has chase timing and the order One time. With cue timing it waits for Go.
 #[derive(Debug, PartialEq, Eq)]
 struct Stack {
+    timing: StackTiming,
     leaves: Box<[Leaf]>,
     steps: Box<[Step]>,
     ends: Option<Duration>,
 }
 
 impl Stack {
-    fn new(leaves: Box<[Leaf]>, look: u16, (order, fade_out): (ChaseOrder, Duration)) -> Self {
+    fn new(
+        leaves: Box<[Leaf]>,
+        look: u16,
+        timing: StackTiming,
+        (order, fade_out): (ChaseOrder, Duration),
+    ) -> Self {
         let length = |cue: usize| {
             leaves.get(cue).map_or(Duration::ZERO, |leaf| {
                 leaf.cue.fade_in().saturating_add(leaf.cue.hold())
@@ -186,9 +192,11 @@ impl Stack {
             })
             .collect();
         Self {
+            timing,
             leaves,
             steps,
-            ends: (order == ChaseOrder::OneTime).then_some(fade_out),
+            ends: (timing == StackTiming::Chase && order == ChaseOrder::OneTime)
+                .then_some(fade_out),
         }
     }
 
@@ -246,6 +254,22 @@ impl Stack {
                 .map_or(Duration::ZERO, |leaf| leaf.cue.fade_in()),
         };
         (cue, before, fade_in)
+    }
+
+    /// Where a cue stack with cue timing is `since` its start (A 55): the cue of the last Go
+    /// or Back, and how far the Fade in of the cue is since that press. Before the first
+    /// press it shows Cue 1, which fades in from the value below since the start. A cue past
+    /// the last cue, after a change of the cue stack, shows as the last cue.
+    fn step(&self, step: CueStep, since: Duration) -> (usize, Progress) {
+        let cue = usize::from(step.cue).min(self.leaves.len().saturating_sub(1));
+        let fade_in = Progress {
+            elapsed: since.saturating_sub(step.at.unwrap_or_default()),
+            time: self
+                .leaves
+                .get(cue)
+                .map_or(Duration::ZERO, |leaf| leaf.cue.fade_in()),
+        };
+        (cue, fade_in)
     }
 }
 
@@ -353,11 +377,12 @@ impl Plan {
             .ok_or(Refusal::WorkLimit)
     }
 
-    /// The plan of a cue stack with the cues `cues`, Cue 1 first, in `order`: with One time
-    /// it stops after one round with `fade_out`.
+    /// The plan of a cue stack with the cues `cues`, Cue 1 first, with `timing` (A 54), in
+    /// `order`: with One time it stops after one round with `fade_out`.
     pub(crate) fn cues<'a>(
         look: u16,
         cues: impl Iterator<Item = &'a Cue>,
+        timing: StackTiming,
         chase: (ChaseOrder, Duration),
         patch: &Patch,
         room: usize,
@@ -365,12 +390,13 @@ impl Plan {
         let leaves = cues
             .map(|cue| Leaf::new(cue, patch))
             .collect::<Result<Box<[Leaf]>, Refusal>>()?;
-        let lights = leaves
-            .iter()
-            .map(|leaf| leaf.words.lights())
-            .max()
-            .unwrap_or_default();
-        let kind = PlanKind::Cues(Stack::new(leaves, look, chase));
+        let lights = leaves.iter().map(|leaf| leaf.words.lights());
+        let lights = match timing {
+            StackTiming::Chase => lights.max().unwrap_or_default(),
+            // in the Fade in after a Go or Back, the lights of each cue (A 55)
+            StackTiming::Cue => lights.sum(),
+        };
+        let kind = PlanKind::Cues(Stack::new(leaves, look, timing, chase));
         if kind.storage() > room {
             return Err(Refusal::WorkLimit);
         }
@@ -419,7 +445,19 @@ impl Plan {
         matches!(&self.kind, PlanKind::Cues(stack) if stack.leaves.len() == 1)
     }
 
-    /// Whether the plan can stop by itself: a cue stack with the order One time (A 52).
+    /// The number of cues that Go and Back step through: a cue stack with cue timing (A 55).
+    /// `None` for a cue stack with chase timing and for a timed plan.
+    pub fn cue_steps(&self) -> Option<u16> {
+        match &self.kind {
+            PlanKind::Cues(stack) if stack.timing == StackTiming::Cue => {
+                u16::try_from(stack.leaves.len()).ok()
+            }
+            PlanKind::Cues(_) | PlanKind::Timed(_) => None,
+        }
+    }
+
+    /// Whether the plan can stop by itself: a cue stack with chase timing and the order One
+    /// time (A 52).
     pub fn ends(&self) -> bool {
         matches!(&self.kind, PlanKind::Cues(stack) if stack.ends.is_some())
     }
@@ -466,15 +504,24 @@ impl Plan {
 
     /// Each word the plan offers at `elapsed` and `since` its start on its field, through
     /// `targets`: `emit` takes it and how far its fade is, with no Fade out. A cue stack
-    /// offers the cue that shows `since` its start ([`Stack::chase`]); with `at_once` a cue has no
+    /// with chase timing offers the cue that shows `since` its start ([`Stack::chase`]), and
+    /// one with cue timing the cue of `step` ([`Stack::step`]); with `at_once` a cue has no
     /// Fade in from the value below. A timed plan samples each light into `scratch` (the
     /// table's, room for the light with the most fields at every depth) and has no Fade in.
     /// Whether it offered anything: a sample with nothing has nothing to keep. Allocates
     /// nothing.
+    ///
+    /// After a Go or Back, a cue stack with cue timing goes from the value at the output at
+    /// the press, `pressed` (A 55): each channel of its cue fades from the value of the
+    /// channel at the press when the cue stack had control of it, else from the value below.
+    /// In the Fade in each other channel that it had control of goes from its value at the
+    /// press to the value below, because the cue stack does not track (Q20). `unclaimed` is
+    /// room for one set for each universe.
     pub fn offer(
         &self,
         (elapsed, usage): (Elapsed, Use),
         (since, at_once): (Duration, bool),
+        (step, pressed, unclaimed): (CueStep, &AtPress, &mut [ChannelSet]),
         (targets, scratch): (Targets<'_>, &mut [Option<u16>]),
         mut emit: impl FnMut(Field, u16, Fade),
     ) -> bool {
@@ -486,36 +533,76 @@ impl Plan {
         match &self.kind {
             PlanKind::Cues(stack) => {
                 let leaves = &stack.leaves;
-                let (now, before, fade_in) = stack.chase(since);
+                let (now, before, fade_in) = match stack.timing {
+                    StackTiming::Chase => stack.chase(since),
+                    StackTiming::Cue => {
+                        let (cue, fade_in) = stack.step(step, since);
+                        (cue, None, fade_in)
+                    }
+                };
                 let Some(leaf) = leaves.get(now) else {
                     return false;
                 };
-                let fade = |from: Option<u16>| Fade {
+                let fade = |from: FadeStart| Fade {
                     from,
+                    to_below: false,
                     fade_in: match from {
-                        None if at_once => Progress {
+                        FadeStart::Below if at_once => Progress {
                             time: Duration::ZERO,
                             ..fade_in
                         },
-                        Some(_) | None => fade_in,
+                        FadeStart::Below | FadeStart::Cue(_) | FadeStart::Output(_) => fade_in,
                     },
                     fade_out: None,
                 };
-                match before.and_then(|at| leaves.get(at)) {
-                    Some(earlier) => {
-                        leaf.words
-                            .offer_from(&earlier.words, targets, |field, word, from| {
-                                each(field, word, fade(from));
-                            })
+                if stack.timing == StackTiming::Cue && step.at.is_some() {
+                    for (set, controlled) in unclaimed.iter_mut().zip(pressed.controlled()) {
+                        *set = *controlled;
                     }
-                    None => leaf
-                        .words
-                        .offer(targets, |field, word| each(field, word, fade(None))),
+                    leaf.words.offer(targets, |field, word| {
+                        field.take_from(unclaimed);
+                        let from = pressed
+                            .word(field)
+                            .map_or(FadeStart::Below, FadeStart::Output);
+                        each(field, word, fade(from));
+                    });
+                    if fade_in.elapsed < fade_in.time && !at_once {
+                        for other in leaves.iter().take(now).chain(leaves.iter().skip(now + 1)) {
+                            other.words.offer(targets, |field, _| {
+                                if let Some(word) = pressed.word(field)
+                                    && field.take_from(unclaimed)
+                                {
+                                    let to_below = Fade {
+                                        to_below: true,
+                                        ..fade(FadeStart::Output(word))
+                                    };
+                                    each(field, word, to_below);
+                                }
+                            });
+                        }
+                    }
+                } else {
+                    match before.and_then(|at| leaves.get(at)) {
+                        Some(earlier) => {
+                            leaf.words
+                                .offer_from(&earlier.words, targets, |field, word, from| {
+                                    each(
+                                        field,
+                                        word,
+                                        fade(from.map_or(FadeStart::Below, FadeStart::Cue)),
+                                    );
+                                })
+                        }
+                        None => leaf.words.offer(targets, |field, word| {
+                            each(field, word, fade(FadeStart::Below))
+                        }),
+                    }
                 }
             }
             PlanKind::Timed(timed) => {
                 let fade = Fade {
-                    from: None,
+                    from: FadeStart::Below,
+                    to_below: false,
                     fade_in: Progress {
                         elapsed: since,
                         time: Duration::ZERO,

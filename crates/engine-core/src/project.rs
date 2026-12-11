@@ -480,6 +480,9 @@ impl Project {
                 Command::SetSoloGroup { look, group } => {
                     look_effect(LookCommand::SetSoloGroup { look, group })
                 }
+                Command::SetTiming { look, timing } => {
+                    look_effect(LookCommand::SetTiming { look, timing })
+                }
                 Command::SetChaseOrder { look, order } => {
                     look_effect(LookCommand::SetChaseOrder { look, order })
                 }
@@ -503,6 +506,8 @@ impl Project {
                 Command::SetPlayLevel { play, level } => {
                     look_effect(LookCommand::SetPlayLevel { play, level })
                 }
+                Command::Go { play } => look_effect(LookCommand::Go { play }),
+                Command::Back { play } => look_effect(LookCommand::Back { play }),
                 Command::SetInternalTempo { bpm } => send(EngineCommand::Feed { bpm }),
                 Command::TapTempo => send(EngineCommand::Tap),
                 Command::ReleaseTempo => send(EngineCommand::ReleaseTempo),
