@@ -225,7 +225,7 @@ const cases = [
       assert.deepEqual(r.plan(), { FIRST: true, THIN: true, MORE: true });
       assert.match(readFileSync(join(r.root, "PLAN.md"), "utf8"), / {2}- \[x\] THIN Thin slice\. \(Q1, M2\)/);
       assert.equal(r.calls("plan"), 1);
-      assert.equal(r.calls("scout"), 3);
+      assert.equal(r.calls("scout"), 2);
     },
   },
   {
@@ -381,11 +381,24 @@ const steps = [
     check: (r) => { assert.equal(r.plan().FIRST, true); assert.match(readFileSync(join(r.root, "harness/out/FIRST/review-prompt.md"), "utf8"), /already there.*The fader already sets the value\./s); },
   },
   {
-    name: "a slice gets its own scout step before its test step",
+    name: "the first slice on an unchanged tree starts at its test step with the scout report of its parent",
+    work: [
+      { want: { phase: "scout", id: "FIRST" }, files: { "harness/out/FIRST/scout.md": "- The cue list works." } },
+      { want: { phase: "plan", id: "FIRST" }, answer: { slices: [{ name: "THIN", text: "Thin slice.", size: "normal" }, { name: "MORE", text: "Second slice.", size: "normal" }] } },
+      { want: { result: "split", id: "FIRST" } },
+      { want: { phase: "test", id: "THIN", attempt: 1 } },
+    ],
+    check: (r) => {
+      assert.match(readFileSync(join(r.root, "harness/out/THIN/scout.md"), "utf8"), new RegExp(`^From the scout of FIRST at ${r.git("rev-parse HEAD~1").slice(0, 8)}\n\n- The cue list works\.`));
+      assert.match(readFileSync(join(r.root, "harness/out/run.log"), "utf8"), /BYPASS THIN test 1: use the scout report of FIRST; replaced the scout step/);
+    },
+  },
+  {
+    name: "a slice gets its own scout step before its test step when the tree changed after the scout of its parent",
     work: [
       { want: { phase: "scout", id: "FIRST" } },
       { want: { phase: "plan", id: "FIRST" }, answer: { slices: [{ name: "THIN", text: "Thin slice.", size: "normal" }, { name: "MORE", text: "Second slice.", size: "normal" }] } },
-      { want: { result: "split", id: "FIRST" } },
+      { want: { result: "split", id: "FIRST" }, files: { "ui/new.ts": "x" } },
       { want: { phase: "scout", id: "THIN", attempt: 1 } },
       { want: { phase: "test", id: "THIN", attempt: 1 } },
     ],
@@ -446,7 +459,13 @@ for (const c of steps) {
     assert.deepEqual(r.step("next"), got, "next gives the same step again");
     for (const w of c.work) {
       for (const [key, value] of Object.entries(w.want)) assert.equal(got[key], value, `${key} of ${JSON.stringify(got)}`);
-      if (got.result) { if (w === c.work.at(-1)) break; got = r.step("next"); continue; }
+      if (got.result) {
+        if (w === c.work.at(-1)) break;
+        for (const [path, text] of Object.entries(w.files ?? {})) r.file(path, text);
+        if (w.files) r.git("add -A") + r.git("commit -q -m change");
+        got = r.step("next");
+        continue;
+      }
       assert.ok(existsSync(join(r.root, got.prompt)));
       for (const [path, text] of Object.entries(w.files ?? {})) r.file(path, text);
       if (got.phase === "scout" && !w.noReport && !existsSync(join(r.root, "harness/out", got.id, "scout.md"))) r.file(`harness/out/${got.id}/scout.md`, "- works");

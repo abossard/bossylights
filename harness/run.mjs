@@ -411,8 +411,19 @@ function makeHarness(root) {
     if (!n.item) return stopWith(n.stop);
     const id = n.item.id;
     const s = { ...base, item: { id, text: n.item.text }, phase: needsTest(id) ? "scout" : "build", files: testFiles(id) };
+    // The first slice after a split uses the scout report of its parent, when only PLAN.md changed since that scout started.
+    const parent = n.item.parent, headFile = parent && join(out, parent, "scout-head"), report = parent && join(out, parent, "scout.md");
+    const head = headFile && existsSync(headFile) && existsSync(report) ? readFileSync(headFile, "utf8").trim() : null;
+    const diff = head && items.find((it) => it.parent === parent)?.id === id ? git(`diff --name-only ${head}..HEAD`) : null;
+    const reuse = s.phase === "scout" && diff?.ok && diff.out.split("\n").filter(Boolean).every((f) => f === "PLAN.md");
+    if (reuse) {
+      mkdirSync(join(out, id), { recursive: true });
+      writeFileSync(join(out, id, "scout.md"), `From the scout of ${parent} at ${head.slice(0, 8)}\n\n${readFileSync(report, "utf8")}`);
+      s.phase = "test";
+    }
     saveState(s);
     log(`${id} START: ${n.item.text}`);
+    if (reuse) bypass(`use the scout report of ${parent}`, "the scout step");
     return step(s);
   }
 
@@ -450,6 +461,7 @@ function makeHarness(root) {
       const changed = changedFiles().filter((f) => !f.startsWith("harness/out/"));
       if (changed.length) return retry(`ERROR: you changed files outside harness/out/: ${changed.join(", ")}. Put them back as they were. Write only in harness/out/.`);
       if (!existsSync(join(out, id, "scout.md"))) return retry(`ERROR: harness/out/${id}/scout.md does not exist. Write your report there.`);
+      writeFileSync(join(out, id, "scout-head"), s.head ?? "");
       return to(!itemOf(id)?.parent && !existsSync(join(out, id, "one-slice")) ? "plan" : "test", { attempt: 1 });
     }
 
@@ -560,10 +572,10 @@ function makeHarness(root) {
   }
 
   /** Count an action that the script does in place of a model call. */
-  function bypass(action) {
+  function bypass(action, replaced = "1 orchestrator wake") {
     const s = loadState();
     if (s?.tally) { s.tally.bypasses += 1; saveState(s); }
-    log(`BYPASS ${s ? `${s.item.id} ${s.phase} ${s.attempt}` : "run"}: ${action}; replaced 1 orchestrator wake`);
+    log(`BYPASS ${s ? `${s.item.id} ${s.phase} ${s.attempt}` : "run"}: ${action}; replaced ${replaced}`);
   }
 
   /** TUIOS panes: a worker pane does the step. It gives null when the answer file is there, or the reason to wake the orchestrator. */
