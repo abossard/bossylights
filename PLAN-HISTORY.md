@@ -205,6 +205,23 @@ The done items and the older handovers of `PLAN.md`. The open work is in `PLAN.m
   - `/model` in a pane saves the model as the default for new sessions, as `/effort` does.
   - A review answer has `verdict`, not `status`.
 
+### 2026-12-10, orchestrator 4, part 2
+
+- Done since `360557d8`: WHY-CHANNEL (`10b763db`), WHY-PALETTE (`4d93b73a`), PALETTE-USED-BY (`6186c8fd`), EXEC-LAYOUT (`62a9bab8`). WHY-VIEW, CUE-RECORD and PRIORITY are complete.
+- Replan `f3aa6ea1` (owner): EXEC-LAYOUT, EXEC-BUTTON-MODES and GROUP-MASTER merge 7 slices. CUE-SHOW-FILE, GRAND-MASTER, BLACKOUT-LATCH and PRIORITY-LOW are removed, because the code already does them. FLASH-FADE moved after CUE-FADE. Gemini wrote the analysis, `REPLAN.md`, in the notes folder of session `local_9b79b35b-11e2-4e28-9e3d-ed2c2acb5a5e`, in `test-data-design/`.
+- Plan split `fe22778a`: `PLAN.md` keeps the open work and the newest 2 handovers. `PLAN-HISTORY.md` keeps the done items and the older handovers.
+- Scout `fd4a9304`: the first step of each item and slice is "scout". The worker is the long Copilot pane `scout` (Gemini 4 Neon, xhigh, long context, `--allow-all-tools --deny-tool 'shell(git:*)'`). It is never fresh: type the prompt with `tuios send-text`, then `send-keys enter`. Its knowledge is in `harness/out/scout/NOTES.md`. It writes `harness/out/<ID>/scout.md`, and the plan and test prompts read it.
+- Stash: 5 entries `harness: <ID> blocked` hold old work of items that the replan removed or that are done now. Do not apply them. The owner can drop them.
+- Panes: `scout`, `test`, `build`, `check`. Also `core` (Gemini, with `npx`, `node` and `cargo` denied) and `scenario-recording-format` (Fable, the test design). Close `scenario-recording-format` when the owner has no more questions.
+- The harness review is `REVIEW-HARNESS.md` in `test-data-design/` of the notes folder above.
+- Traps:
+  - `next` takes `--item <ID>`, not a bare ID. Plain `next` stops at the first blocked item.
+  - A worker can wait for its own agents and show "done" with no answer file. Wait until the answer file exists.
+  - `/model` and `/effort` in a pane also save the value as the default for new sessions.
+  - A review answer has `verdict`, not `status`.
+  - A retest whose stash does not apply leaves a conflict in the tree. `git checkout HEAD -- <file>` restores the file, and the stash stays.
+  - The gate needs a test with the tag of each done item in `PLAN.md`. Remove a duplicate item. Do not set it done.
+
 ## 6. Removed code: where to find it
 
 The tag `before-cut` marks the state before the cuts. All removed code is at that tag.

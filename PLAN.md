@@ -102,23 +102,6 @@ Add one entry for each handover: done, next, traps.
 
 Older entries are in `PLAN-HISTORY.md`.
 
-### 2026-12-10, orchestrator 4, part 2
-
-- Done since `360557d8`: WHY-CHANNEL (`10b763db`), WHY-PALETTE (`4d93b73a`), PALETTE-USED-BY (`6186c8fd`), EXEC-LAYOUT (`62a9bab8`). WHY-VIEW, CUE-RECORD and PRIORITY are complete.
-- Replan `f3aa6ea1` (owner): EXEC-LAYOUT, EXEC-BUTTON-MODES and GROUP-MASTER merge 7 slices. CUE-SHOW-FILE, GRAND-MASTER, BLACKOUT-LATCH and PRIORITY-LOW are removed, because the code already does them. FLASH-FADE moved after CUE-FADE. Gemini wrote the analysis, `REPLAN.md`, in the notes folder of session `local_9b79b35b-11e2-4e28-9e3d-ed2c2acb5a5e`, in `test-data-design/`.
-- Plan split `fe22778a`: `PLAN.md` keeps the open work and the newest 2 handovers. `PLAN-HISTORY.md` keeps the done items and the older handovers.
-- Scout `fd4a9304`: the first step of each item and slice is "scout". The worker is the long Copilot pane `scout` (Gemini 4 Neon, xhigh, long context, `--allow-all-tools --deny-tool 'shell(git:*)'`). It is never fresh: type the prompt with `tuios send-text`, then `send-keys enter`. Its knowledge is in `harness/out/scout/NOTES.md`. It writes `harness/out/<ID>/scout.md`, and the plan and test prompts read it.
-- Stash: 5 entries `harness: <ID> blocked` hold old work of items that the replan removed or that are done now. Do not apply them. The owner can drop them.
-- Panes: `scout`, `test`, `build`, `check`. Also `core` (Gemini, with `npx`, `node` and `cargo` denied) and `scenario-recording-format` (Fable, the test design). Close `scenario-recording-format` when the owner has no more questions.
-- The harness review is `REVIEW-HARNESS.md` in `test-data-design/` of the notes folder above.
-- Traps:
-  - `next` takes `--item <ID>`, not a bare ID. Plain `next` stops at the first blocked item.
-  - A worker can wait for its own agents and show "done" with no answer file. Wait until the answer file exists.
-  - `/model` and `/effort` in a pane also save the value as the default for new sessions.
-  - A review answer has `verdict`, not `status`.
-  - A retest whose stash does not apply leaves a conflict in the tree. `git checkout HEAD -- <file>` restores the file, and the stash stays.
-  - The gate needs a test with the tag of each done item in `PLAN.md`. Remove a duplicate item. Do not set it done.
-
 ### 2026-12-11, orchestrator 5
 
 - Done: EXEC-BUTTON-MODES (`c846dceb`), GROUP-MASTER (`82a7679c`), REC-FRAMES (`237425b6`), CLOCK-VIRTUAL (`4e3c1cab`), CLOCK-UI (`c3d10f9e`), CHECK-RULES (`b92f5a46`). No step is active. The next item comes from `next`.
@@ -137,6 +120,30 @@ Older entries are in `PLAN-HISTORY.md`.
   - `tuios respond` refuses an agent. A question in a pane needs the owner at the keyboard.
   - The helper scripts `step.sh`, `cycle.sh` and `wait.sh` of orchestrator 5 are in `/private/tmp/claude-501/s/987539030296/scratchpad/`. `step.sh` also types the repair text into a warm pane. `cycle.sh done` starts only fresh steps; for a warm step run `step.sh` after it.
   - A push runs the gate first (pre-push hook), so it takes about 2 minutes.
+
+### 2026-12-11, orchestrator 6
+
+- Done: CUE-FADE (5 slices: CUE-FADE-IN `ffdf5ca9`, STACK-FADE-OUT `12deb42d`, FADE-OUT-DEFAULT `cc105779`, LEVEL-HTP-LTP `ab90ae9c`, CUE-RECORD-FRAMES `a7b3628c`), RIG-VARIANTS (`66df887d`), FLASH-FADE (`bacc520e`), STACK-FADER (`826e5241`, `d726de40`), SOLO-RELEASE (`06e17be3`, `6563f2e5`, `0cd78fb5`), CHASE (`fecc1f1e`, `91856a43`, SEQUENCE-REMOVE `080da742`), CUE-TIMING slices CUE-GO-BACK (`ba5aba06`) and CUE-NOTE (`e5b190f5`). No step is active. Next: the third slice of CUE-TIMING (a cue refers to a cue stack).
+- CUE-GO-BACK used its one `rebuild`. Then the owner rule for a test helper gave a `retest`: the loop end of `chaseChecks` is `at < end - PERIOD / 2`.
+- Owner decisions 2026-12-11:
+  - 6 group masters are enough. The limit is the byte `follows` of a channel in the engine.
+  - FADER-CHANNELS stays at its place.
+  - Joins of Fable (`9544de61`): AUDIO-TEST-IN is in BEAT-AUDIO; the speed and size faders and `expectPeaksOnBeats` are in FX-2D. The analysis is `join/ANSWER.md` in the notes folder of session `local_6aff00b6-…`.
+  - Tokens count, not time. `parallelAgents` is false. The suite time is a budget: over 120 s gives a line in `run.log`, not a failure (`9544de61`).
+  - Sizes (`2f7d22ec`): no small; normal is Sonnet xhigh; hard is Opus xhigh, only for a new model or algorithm in the engine. A retry of normal gets Opus xhigh.
+  - The operator manual is on GitHub Pages from the branch `gh-pages` (worktree `.claude/worktrees/gh-pages`, push with `--no-verify`). The status is `manual/STATUS.md` in the same notes folder. The workflows `probe 566` and `reset probe` are off.
+  - Desk layout round 2 is published (`desk-layout/STATUS-ROUND2.md` in the notes folder of session `local_9bf163b0-…`, commit `5cc5fbe6` on `wip/photoreal-people`). The owner rates it.
+- Open for the owner:
+  - The engine start race (macOS refuses a program that a Playwright worker copies while another starts it) failed the gate 3 times. A plan item to build the engine once before the workers start?
+  - Move OLD-WORDS directly after SONG-RUN, as Fable recommends?
+  - Delete 34 old remote branches and 1,189 old workflow runs?
+  - PORT-REFS needs 2 or 3 recordings of the owner before BEAT-AUDIO.
+  - The 8 questions of round 2.
+- Traps:
+  - Change `harness/` only with no active step. The script refuses a step when a file in `harness/` changed.
+  - A retry can raise the model (Sonnet to Opus). The warm pane keeps its model; the TUIOS path sets only the effort. For a start race this is correct.
+  - A Copilot pane needs `--allow-all-paths`. A Claude pane with `--add-dir` stops at a trust question.
+  - The helper scripts of orchestrator 6 are in `/private/tmp/claude-501/s/542385645599/scratchpad/`.
 
 ## 6. Removed code: where to find it
 
