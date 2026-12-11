@@ -19,7 +19,7 @@ import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
-import { dirname, join, resolve } from "node:path";
+import { dirname, join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
@@ -161,6 +161,8 @@ export function orchestratorUsage(dir, prompt, since) {
 /** The line of the commit body with the usage of one item. */
 const k = (n) => `${Math.round(n / 1000)}k`;
 const mega = (n) => (n >= 1e6 ? `${(n / 1e6).toFixed(2)}M` : k(n));
+/** The line that names the tests of other items that failed once and then passed two runs. */
+const flakyLine = (list) => (list?.length ? `Flaky: ${list.join("; ")}. These tests of other items failed in the gate and passed two more runs.` : null);
 export const tokensLine = (t) => `Tokens: W ${mega(t.workers + t.scout + t.orchestrator)} (workers ${mega(t.workers)}, scout ${mega(t.scout)}, orchestrator ${mega(t.orchestrator)}), calls ${t.calls}, bypasses ${t.bypasses}`;
 
 // ---------- data: the fixed context of a prompt
@@ -283,12 +285,21 @@ function makeHarness(root) {
 
   /** True when the last test run failed, and each failed test has the flaky tag. */
   function onlyFlaky() {
-    const report = json(join(root, config.flaky.results), null);
-    const specsOf = (suite) => [...(suite.specs ?? []), ...(suite.suites ?? []).flatMap(specsOf)];
-    const failed = (report?.suites ?? []).flatMap(specsOf).filter((s) => s.ok === false);
-    const tag = config.flaky.tag.replace(/^@/, "");
-    return failed.length > 0 && failed.every((s) => (s.tags ?? []).some((t) => t.replace(/^@/, "") === tag) || s.title.includes(config.flaky.tag));
+    const failed = failedTests(), tag = config.flaky.tag.replace(/^@/, "");
+    return failed.length > 0 && failed.every((f) => hasTag(f, tag));
   }
+
+  /** The failed tests of the last test run: the file in the repository, the line, the title, the tags and the first lines of the error. */
+  function failedTests() {
+    const report = config.flaky ? json(join(root, config.flaky.results), null) : null;
+    const specsOf = (suite) => [...(suite.specs ?? []), ...(suite.suites ?? []).flatMap(specsOf)];
+    const base = report?.config?.rootDir;
+    return (report?.suites ?? []).flatMap(specsOf).filter((x) => x.ok === false).map((x) => ({
+      file: base && x.file ? relative(root, join(base, x.file)) : (x.file ?? ""), line: x.line, title: x.title, tags: x.tags ?? [],
+      error: ((x.tests ?? []).flatMap((t) => t.results ?? []).map((r) => r.error?.message).find(Boolean) ?? "").replace(/\x1b\[[0-9;]*m/g, "").trim().split("\n").slice(0, 5).join("\n") }));
+  }
+  const hasTag = (test, tag) => test.tags.some((t) => t.replace(/^@/, "") === tag) || new RegExp(`@${tag}(?![A-Z0-9-])`).test(test.title);
+  const failureList = (failed) => failed.map((f) => `- ${f.file}:${f.line} ${f.title}${f.error ? `\n${f.error.replace(/^/gm, "    ")}` : ""}`).join("\n");
 
   /** The gate runs once for each step: the suite commands, then the checks on the tests. It gives the first failure.
    * A failure of flaky tests only gets one more run. Its evidence is the latest test report and harness/out/gate.log. */
@@ -296,17 +307,33 @@ function makeHarness(root) {
     const logPath = join(out, "gate.log");
     writeFileSync(logPath, "");
     let bypasses = 0;
+    const flaky = [];
     for (const command of config.gate) {
       if (config.flaky) rmSync(join(root, config.flaky.results), { force: true });
       let r = sh(command, { cwd: root, timeoutMs: config.timeoutMinutes.gate * 60_000 });
       writeFileSync(logPath, `$ ${command}\n${r.out}\n`, { flag: "a" });
+      const failed = r.ok ? [] : failedTests();
       if (!r.ok && config.flaky && onlyFlaky()) {
         const again = sh(config.flaky.retry, { cwd: root, timeoutMs: config.timeoutMinutes.gate * 60_000 });
         writeFileSync(logPath, `$ ${config.flaky.retry} (each failed test has the tag ${config.flaky.tag})\n${again.out}\n`, { flag: "a" });
         log(`${id ?? "gate"}: flaky tests failed, and the second run ${again.ok ? "passed" : "failed"}`);
         if (again.ok) { r = { ...again, seconds: r.seconds + again.seconds }; bypasses += 1; log(`BYPASS ${id ?? "gate"} gate: the flaky tests passed on a second run; replaced 1 build try`); }
       }
-      if (!r.ok) return { ok: false, cause: r.timedOut ? "gate-time" : "gate-suite", why: `ERROR: the gate command failed: ${command}${r.timedOut ? " (time limit)" : ""}. The full output is in harness/out/gate.log.\n${tail(r.out)}` };
+      // Triage: failed tests of other items, in files that the change does not touch, run again twice. Two passes make them flaky, not a fault.
+      const own = id ? [id, parentOf(id)] : [], changed = changedFiles();
+      if (!r.ok && id && config.triage && failed.length && failed.every((f) => f.file && !own.some((t) => hasTag(f, t)) && !changed.includes(f.file))) {
+        const rerun = config.triage.replace("{tests}", failed.map((f) => `${f.file}:${f.line}`).join(" "));
+        const again = sh(rerun, { cwd: root, timeoutMs: config.timeoutMinutes.gate * 60_000 });
+        writeFileSync(logPath, `$ ${rerun} (the failed tests of other items run again twice)\n${again.out}\n`, { flag: "a" });
+        if (again.ok) {
+          r = { ...again, seconds: r.seconds + again.seconds };
+          flaky.push(...failed.map((f) => `${f.file}:${f.line} ${f.title}`));
+          bypasses += 1;
+          log(`${id}: flaky: ${flaky.join("; ")}`);
+          log(`BYPASS ${id} gate: the failed tests of other items passed two runs; replaced 1 build try`);
+        }
+      }
+      if (!r.ok) return { ok: false, cause: r.timedOut ? "gate-time" : "gate-suite", why: `ERROR: the gate command failed: ${command}${r.timedOut ? " (time limit)" : ""}. The full output is in harness/out/gate.log.\n${failed.length ? `The failed tests:\n${failureList(failed)}` : tail(r.out)}` };
       if (config.suiteBudgetSeconds && command === config.gate.at(-1) && r.seconds > config.suiteBudgetSeconds) log(`${id ?? "gate"}: the suite took ${r.seconds} s, more than the budget of ${config.suiteBudgetSeconds} s`);
     }
     for (const file of specs("")) {
@@ -320,7 +347,7 @@ function makeHarness(root) {
       const sliced = items.some((x) => x.parent === it.id);
       if (config.needsTest.includes(it.section) && !sliced && testFiles(it.id).length === 0) return { ok: false, why: `ERROR: no test in ${config.testDir} has the tag @${it.id}.` };
     }
-    return { ok: true, bypasses };
+    return { ok: true, bypasses, flaky };
   }
 
   /** Take back what only the script can change. It gives the reason when an agent changed a protected file. */
@@ -493,9 +520,10 @@ function makeHarness(root) {
       // The feature is already there: the review checks the proof of the test agent, and a pass marks the item done with the test only.
       const started = Date.now(), g = gate(id);
       s.tally.bypasses += g.bypasses ?? 0;
+      s.flaky = g.flaky ?? [];
       if (!g.ok) return to("build", { attempt: 1, files, lockText: read(locksPath), feedback: `The test agent says that the feature is already there, but the gate fails. Make it pass.\n${g.why}` });
       return toReview({ files, lockText: read(locksPath), gateSeconds: Math.round((Date.now() - started) / 1000),
-        feedback: `The test agent says that the feature is already there: the test of the item passed before any build, so the change has only the test. Its proof: ${answer.notes ?? "none"}\nCheck with blockers 1 and 3 that the operator can use each part of the item in the real UI, and that the test proves each clause. If a part is not built or not proved, the verdict is "fail".` });
+        feedback: `${flakyLine(s.flaky) ? `${flakyLine(s.flaky)}\n` : ""}The test agent says that the feature is already there: the test of the item passed before any build, so the change has only the test. Its proof: ${answer.notes ?? "none"}\nCheck with blockers 1 and 3 that the operator can use each part of the item in the real UI, and that the test proves each clause. If a part is not built or not proved, the verdict is "fail".` });
     }
 
     if (s.phase === "retest") {
@@ -510,9 +538,9 @@ function makeHarness(root) {
     if (s.phase === "build") {
       let why = guard(s), cause = "guard";
       const started = Date.now();
-      if (!why) { const g = gate(id); s.tally.bypasses += g.bypasses ?? 0; if (!g.ok) ({ why, cause = "guard" } = g); }
+      if (!why) { const g = gate(id); s.tally.bypasses += g.bypasses ?? 0; s.flaky = g.flaky ?? []; if (!g.ok) ({ why, cause = "guard" } = g); }
       if (why) return retry(why, s.phase, cause);
-      return toReview({ gateSeconds: Math.round((Date.now() - started) / 1000), feedback: "The build agent made the change." });
+      return toReview({ gateSeconds: Math.round((Date.now() - started) / 1000), feedback: ["The build agent made the change.", flakyLine(s.flaky)].filter(Boolean).join("\n") });
     }
 
     if (s.phase === "review") {
@@ -533,7 +561,7 @@ function makeHarness(root) {
       write("PLAN.md", tick(read("PLAN.md"), id));
       clearState();
       const short = commit(id, `${id}: ${s.item.text.split(/(?<=[.:]) /)[0].replace(/[.:]$/, "")}`.slice(0, 100),
-        [`Gate: pass in ${s.gateSeconds} s.`, s.files.length ? `Tests: ${s.files.join(", ")}.` : null, `Tries: ${s.attempt}.`, tokensLine(s.tally), ...s.notes].filter(Boolean).join("\n"));
+        [`Gate: pass in ${s.gateSeconds} s.`, s.files.length ? `Tests: ${s.files.join(", ")}.` : null, `Tries: ${s.attempt}.`, flakyLine(s.flaky), tokensLine(s.tally), ...s.notes].filter(Boolean).join("\n"));
       const p = progress();
       saveProgress({ ...p, done: [...p.done, id], notes: [...p.notes, ...s.notes] });
       return { result: "done", id, commit: short };
@@ -685,7 +713,7 @@ function main(argv) {
   if (command === "retest" || command === "rebuild") return print(h.retest(argv[1], command === "retest" ? "retest" : "build")).error ? 2 : 0;
   if (command === "gate") {
     if (h.gatePassed() && !h.dirty()) { console.log("The gate passed on this tree already."); return 0; }
-    const g = h.gate(null);
+    const g = h.gate(want);
     if (g.ok && !h.dirty()) h.markGatePass();
     console.log(g.ok ? "The gate passes." : g.why);
     return g.ok ? 0 : 1;

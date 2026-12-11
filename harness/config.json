@@ -94,8 +94,14 @@
     }
   },
   "sizes": {
-    "small": { "model": "sonnet", "effort": "xhigh" },
-    "normal": { "model": "sonnet", "effort": "xhigh" },
+    "small": {
+      "model": "sonnet",
+      "effort": "xhigh"
+    },
+    "normal": {
+      "model": "sonnet",
+      "effort": "xhigh"
+    },
     "hard": {
       "model": "opus",
       "effort": "xhigh"
@@ -118,5 +124,6 @@
     "tag": "@flaky",
     "results": "test-results/results.json",
     "retry": "npx playwright test --last-failed"
-  }
+  },
+  "triage": "npx playwright test {tests} --repeat-each 2"
 }

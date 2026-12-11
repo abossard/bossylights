@@ -78,14 +78,15 @@ else print({ success: true });
 const CHECK = `
 import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 const dir = "e2e/workflows";
-const files = process.argv.length > 2 ? process.argv.slice(2) : existsSync(dir) ? readdirSync(dir).map((f) => dir + "/" + f) : [];
+const files = process.argv.length > 2 ? process.argv.slice(2).map((f) => f.replace(/:\\d+$/, "")) : existsSync(dir) ? readdirSync(dir).map((f) => dir + "/" + f) : [];
 const specs = files.map((f) => {
   const lines = readFileSync(f, "utf8").split("\\n").filter(Boolean);
   const tags = lines.filter((l) => l.startsWith('"')).join(" ").match(/@[A-Za-z0-9-]+/g) ?? [];
   const once = lines.includes("ONCE") && !existsSync(".once");
   if (once) writeFileSync(".once", "");
   const missing = lines.filter((l) => !l.startsWith('"') && l !== "ONCE" && !existsSync(l));
-  return { title: f, tags, ok: !once && missing.length === 0, missing };
+  const ok = !once && missing.length === 0;
+  return { title: f, file: f, line: 1, tags, ok, missing, tests: [{ results: [{ error: ok ? undefined : { message: "\\x1b[31mERROR: needs " + (missing.join(", ") || "a second run") + "\\x1b[39m" } }] }] };
 });
 mkdirSync("test-results", { recursive: true });
 writeFileSync("test-results/results.json", JSON.stringify({ suites: [{ specs }] }));
@@ -102,7 +103,7 @@ function makeRepo(items, scenario) {
   mkdirSync(join(root, "harness"), { recursive: true });
   mkdirSync(stub);
   for (const part of ["run.mjs", "hook.mjs", "prompts", "schemas"]) cpSync(join(HERE, part), join(root, "harness", part), { recursive: true });
-  const config = { ...JSON.parse(readFileSync(join(HERE, "config.json"), "utf8")), first: [], sequence: ["Workflows", "Harness"], needsTest: ["Workflows"], owner: ["NIGHT"], mayChangeGate: [], external: [], sizeOf: {}, before: {}, gate: ["node check.mjs"], itemTest: "node check.mjs {files}", flaky: { tag: "@flaky", results: "test-results/results.json", retry: "node check.mjs" }, transcripts: join(base, "transcripts"), scoutTranscripts: join(base, "copilot") };
+  const config = { ...JSON.parse(readFileSync(join(HERE, "config.json"), "utf8")), first: [], sequence: ["Workflows", "Harness"], needsTest: ["Workflows"], owner: ["NIGHT"], mayChangeGate: [], external: [], sizeOf: {}, before: {}, gate: ["node check.mjs"], itemTest: "node check.mjs {files}", flaky: { tag: "@flaky", results: "test-results/results.json", retry: "node check.mjs" }, transcripts: join(base, "transcripts"), scoutTranscripts: join(base, "copilot"), triage: "node check.mjs {tests}" };
   writeFileSync(join(root, "harness/config.json"), JSON.stringify(config));
   writeFileSync(join(root, "check.mjs"), CHECK);
   writeFileSync(join(root, ".gitignore"), "/harness/out\n/test-results\n/.once\n");
@@ -516,6 +517,9 @@ const gates = [
   { name: "a flaky test that fails once passes on a second run", spec: 'ONCE\n"@FIRST" "@flaky"', want: 0, log: /second run passed\n.*BYPASS gate gate: the flaky tests passed/ },
   { name: "a failed test with no flaky tag fails the gate", spec: 'ONCE\n"@FIRST"', want: 1, log: /^$/ },
   { name: "a tree that passed does not run the suite again", spec: '"@FIRST"', want: 0, again: true, log: /^$/ },
+  { name: "a failed test of another item that passes two reruns passes the gate with a flaky line", spec: 'ONCE\n"@FIRST"', item: "NEW", want: 0, log: /NEW: flaky: e2e\/workflows\/first\.spec\.ts:1 e2e\/workflows\/first\.spec\.ts\n.*BYPASS NEW gate: the failed tests of other items passed two runs/ },
+  { name: "a failed test of the item gets no rerun", spec: 'ONCE\n"@FIRST"', item: "FIRST", want: 1, log: /^$/, out: /The failed tests:\n- e2e\/workflows\/first\.spec\.ts:1 e2e\/workflows\/first\.spec\.ts\n {4}ERROR: needs a second run$/m },
+  { name: "a failed test in a file that the change touches gets no rerun", spec: 'ONCE\n"@FIRST"', item: "NEW", touch: true, want: 1, log: /^$/ },
 ];
 for (const c of gates) {
   test(`gate: ${c.name}`, () => {
@@ -523,8 +527,10 @@ for (const c of gates) {
     r.file("e2e/workflows/first.spec.ts", c.spec);
     r.git("add -A");
     r.git("commit -q -m spec");
-    const out = r.run("gate");
+    if (c.touch) r.file("e2e/workflows/first.spec.ts", `${c.spec}\n`);
+    const out = r.run(c.item ? `gate --item ${c.item}` : "gate");
     assert.equal(out.status, c.want, out.stdout);
+    if (c.out) assert.match(out.stdout, c.out);
     const runLog = existsSync(join(r.root, "harness/out/run.log")) ? readFileSync(join(r.root, "harness/out/run.log"), "utf8") : "";
     assert.match(runLog.trim(), c.log);
     if (c.again) assert.match(r.run("gate").stdout, /already/);
