@@ -5,7 +5,7 @@ import { Patch, universeFault } from "./Patch";
 import { Execute } from "./Execute";
 import { Running } from "./Running";
 import { PlaybackControls } from "./PlaybackControls";
-import { Programmer } from "./Programmer";
+import { NONE, Programmer } from "./Programmer";
 import { ShowFileControls } from "./ShowFileControls";
 import { commandError } from "./PlaybackControls";
 import { connectEngine, engineAddress, type Engine } from "./engine";
@@ -159,11 +159,13 @@ function App() {
   const address = engineAddress();
   const engine = connectEngine(address);
   onCleanup(engine.close);
+  /** The selection of the programmer. Record in the options of a cue stack clears it too. */
+  const [selection, setSelection] = createSignal(NONE);
   return (
     <main>
       <ShowFileControls engine={engine} />
       <PlaybackControls engine={engine} />
-      <Execute engine={engine} />
+      <Execute engine={engine} clearSelection={() => setSelection(NONE)} />
       <Running engine={engine} />
       <FrameView frame={engine.picture()?.frame ?? []} outputs={engine.picture()?.project.outputs ?? []} connected={engine.ready()} />
       <p class="status" data-status={engine.connection()} data-testid="status">
@@ -175,7 +177,7 @@ function App() {
       <AddOutput engine={engine} />
       <Outputs engine={engine} />
       <Patch engine={engine} />
-      <Programmer engine={engine} />
+      <Programmer engine={engine} selection={[selection, setSelection]} />
     </main>
   );
 }

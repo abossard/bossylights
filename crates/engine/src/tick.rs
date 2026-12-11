@@ -607,18 +607,22 @@ impl Ticker {
             return;
         }
         let at = self.state.elapsed_since(play.start);
+        let since = self.state.since(play.begun);
         let (targets, scratch) = self.table.split();
         if play.state == PlayState::Playing
             && let Some(Some(version)) = self.plans.get(slot)
-            && version
-                .plan
-                .offer((at, version.usage), (targets, scratch), |_, _| {})
+            && version.plan.offer(
+                (at, version.usage),
+                (since, play.at_once),
+                (targets, scratch),
+                |_, _, _| {},
+            )
         {
             if let Some(kept) = self.shared.kept.get(slot) {
                 kept.store(version.sent, Ordering::Release);
             }
             if let Some(frozen) = self.frozen.get_mut(slot) {
-                *frozen = Some((at, self.state.since(play.begun)));
+                *frozen = Some((at, since));
             }
             self.apply(EngineCommand::Keep { play: id });
         } else {
@@ -1035,7 +1039,7 @@ impl Ticker {
         engine_core::frame(state, grabs, raw, patch, channels, |offers| {
             for play in state.sounding_plays() {
                 let slot = play.play.slot();
-                // the moment it samples, how far its Fade in is, and its Fade out
+                // the moment it samples, the time since its start, and its Fade out
                 let at = match play.state {
                     PlayState::Kept => frozen
                         .get(slot)
@@ -1057,23 +1061,14 @@ impl Ticker {
                     )),
                     PlayState::Waiting { .. } => None,
                 };
-                if let (Some((at, elapsed, fade_out)), Some(Some(version))) = (at, plans.get(slot))
-                {
-                    let fade = Fade {
-                        fade_in: Progress {
-                            elapsed,
-                            time: if play.at_once {
-                                Duration::ZERO
-                            } else {
-                                version.plan.fade_in()
-                            },
-                        },
-                        fade_out,
-                    };
+                if let (Some((at, since, fade_out)), Some(Some(version))) = (at, plans.get(slot)) {
                     version.plan.offer(
                         (at, version.usage),
+                        (since, play.at_once),
                         (targets, &mut *scratch),
-                        |field, word| offers.play(slot, field, word, fade),
+                        |field, word, fade| {
+                            offers.play(slot, field, word, Fade { fade_out, ..fade });
+                        },
                     );
                 }
             }

@@ -1,4 +1,4 @@
-import { createResource, createSignal, For, Index, Show } from "solid-js";
+import { createResource, createSignal, For, Index, Show, type Signal } from "solid-js";
 import type { Engine } from "./engine";
 import type { Cell, Command, Grid, GridCell, Grouped, HeldLight, Member, Patched, Position, Property, Reply, Rgb, SavedLook, Target } from "./engine-api";
 import { sizeFault, travelOf } from "./Patch";
@@ -41,7 +41,7 @@ interface Selection {
   applied: boolean;
 }
 
-const NONE: Selection = { fixtures: [], applied: false };
+export const NONE: Selection = { fixtures: [], applied: false };
 
 /** A press on a fixture: it adds the fixture to the selection, and a second press removes it. After a value is set, it starts a new selection. */
 function pressFixture(selection: Selection, fixture: number): Selection {
@@ -76,11 +76,11 @@ interface PaletteOf {
 }
 
 /**
- * The Used by list of the palette `number` of the kind `kind` (A 30): one line for each cue that refers to it, in the order of the cue stacks.
- * Each cue stack has one cue now.
+ * The Used by list of the palette `number` of the kind `kind` (A 30): one line for each cue that refers to it, in the order of the cue stacks and of their cues.
+ * The n-th row of a look is Cue n.
  */
 const usedBy = (looks: readonly SavedLook[], kind: PaletteOf["kind"], number: number): string[] =>
-  looks.flatMap((look) => ("cue" in look && look.cue.entries.some((entry) => entry.values[kind] === number) ? [`${look.name}, Cue 1`] : []));
+  looks.flatMap((look, at) => ("cue" in look && look.cue.entries.some((entry) => entry.values[kind] === number) ? [`${look.name}, Cue ${at - looks.findIndex((each) => each.look === look.look) + 1}`] : []));
 
 export const sameCell = ([column, row]: GridCell, [otherColumn, otherRow]: GridCell): boolean => column === otherColumn && row === otherRow;
 
@@ -116,8 +116,8 @@ function fixtureToMove(group: Grouped, fixtures: readonly number[]): number | un
 }
 
 /** The programmer: select fixtures or a group, then set their intensity by hand. A press on a fixture adds it to the selection; "Store group" keeps the selection as a group with the name in "Group name". A press on a group button shows the grid of the group until a press on another group button. A press on a cell of a fixture selects the fixture as its button does. A press on a free cell selects the cell, and "Move fixture" moves the one selected fixture there. "Columns" and "Rows" set the size of the grid. "Store colour palette" stores the colour of the first selected fixture as a colour palette with the name in "Palette name". A press on a colour palette button gives the selection the colour of the palette. "Store position palette" stores the pan and tilt of each selected fixture as a position palette with the name in "Palette name". A press on a position palette button gives each selected fixture that is in the palette its own position. When the first selected fixture has pan and tilt, a Pan and a Tilt fader in degrees show. When it has colour mixing, a Red, a Green and a Blue fader in percent show. Each fader shows the value that the engine holds for the first selected fixture. Record stores the values of the programmer as a cue in a new cue stack, starts it, releases the programmer and clears the selection. Release removes the values of the selection from the programmer. While "Used by" is pressed, a press on a palette button shows the Used by list of the palette and does not apply it. */
-export function Programmer(props: { engine: Engine }) {
-  const [selection, setSelection] = createSignal<Selection>(NONE);
+export function Programmer(props: { engine: Engine; selection: Signal<Selection> }) {
+  const [selection, setSelection] = props.selection;
   const [name, setName] = createSignal("");
   const [paletteName, setPaletteName] = createSignal("");
   const [reason, setReason] = createSignal("");

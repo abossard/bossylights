@@ -1,15 +1,16 @@
 //! Immutable plans cross to the tick by shared ownership. A plan names lights by index
 //! and holds words per field of each light: the field table (`rig::Targets`) gives each
-//! light's fields on the tick, so a Move swaps the table and the plan follows. A
-//! standalone cue offers its words as they are; a sequence or a wave is sampled per
-//! light into the table's scratch, and each word goes to the Mixer.
+//! light's fields on the tick, so a Move swaps the table and the plan follows. A cue
+//! stack offers the words of the cue that shows, with the words of the cue before it to
+//! fade from; a sequence or a wave is sampled per light into the table's scratch, and each
+//! word goes to the Mixer.
 
 use alloc::{boxed::Box, vec::Vec};
 use core::mem::size_of_val;
 use core::time::Duration;
 use engine_core::{
-    Binding, Cue, Elapsed, Field, Item, Light, LightNumber, Lights, Node, Program, Refusal,
-    Sampled, Swatches, Use,
+    Binding, Cue, Elapsed, Fade, Field, Item, Light, LightNumber, Lights, Node, Program, Progress,
+    Refusal, Sampled, Swatches, Use,
 };
 use rig::{LightFields, Patch, Targets, WaveBinding, Words};
 
@@ -154,14 +155,15 @@ impl Timed {
 
 #[derive(Debug, PartialEq, Eq)]
 enum PlanKind {
-    Cue(Leaf),
+    /// The cues of a cue stack, Cue 1 first.
+    Cues(Box<[Leaf]>),
     Timed(Timed),
 }
 
 impl PlanKind {
     fn storage(&self) -> usize {
         match self {
-            PlanKind::Cue(leaf) => leaf.words.bytes(),
+            PlanKind::Cues(leaves) => leaves.iter().map(|leaf| leaf.words.bytes()).sum(),
             PlanKind::Timed(timed) => {
                 size_of_val(timed.saved.as_ref())
                     + size_of_val(timed.palettes.as_ref())
@@ -202,17 +204,26 @@ impl Plan {
             .ok_or(Refusal::WorkLimit)
     }
 
-    pub(crate) fn cue(look: u16, cue: &Cue, patch: &Patch, room: usize) -> Result<Self, Refusal> {
-        let leaf = Leaf::new(cue, patch)?;
-        if leaf.words.bytes() > room {
+    /// The plan of a cue stack with the cues `cues`, Cue 1 first.
+    pub(crate) fn cues<'a>(
+        look: u16,
+        cues: impl Iterator<Item = &'a Cue>,
+        patch: &Patch,
+        room: usize,
+    ) -> Result<Self, Refusal> {
+        let leaves = cues
+            .map(|cue| Leaf::new(cue, patch))
+            .collect::<Result<Box<[Leaf]>, Refusal>>()?;
+        let lights = leaves
+            .iter()
+            .map(|leaf| leaf.words.lights())
+            .max()
+            .unwrap_or_default();
+        let kind = PlanKind::Cues(leaves);
+        if kind.storage() > room {
             return Err(Refusal::WorkLimit);
         }
-        let lights = leaf.words.lights();
-        Ok(Self::new(
-            look,
-            PlanKind::Cue(leaf),
-            sample_work(lights, 1)?,
-        ))
+        Ok(Self::new(look, kind, sample_work(lights, 1)?))
     }
 
     /// A timed plan whose storage fits `room`: the words are known only once built.
@@ -252,18 +263,9 @@ impl Plan {
         matches!(&self.kind, PlanKind::Timed(timed) if timed.palettes.binary_search(&look).is_ok())
     }
 
-    /// A cue: its values stay the same in time.
+    /// A cue stack with one cue: its values stay the same in time.
     pub fn is_static(&self) -> bool {
-        matches!(self.kind, PlanKind::Cue(_))
-    }
-
-    /// The time that a play of it takes to reach its values: the Fade in of a cue (M9).
-    /// A sequence and a Wave have their own times.
-    pub fn fade_in(&self) -> Duration {
-        match &self.kind {
-            PlanKind::Cue(leaf) => leaf.cue.fade_in(),
-            PlanKind::Timed(_) => Duration::ZERO,
-        }
+        matches!(&self.kind, PlanKind::Cues(leaves) if leaves.len() == 1)
     }
 
     /// Worst-case visits of a sample and its mix.
@@ -281,7 +283,7 @@ impl Plan {
     /// same words. A Move keeps every word: only the table's fields move.
     pub fn bindings_match(&self, patch: &Patch) -> bool {
         match &self.kind {
-            PlanKind::Cue(leaf) => leaf.matches(patch),
+            PlanKind::Cues(leaves) => leaves.iter().all(|leaf| leaf.matches(patch)),
             PlanKind::Timed(timed) => {
                 timed.leaves.iter().all(|leaf| leaf.matches(patch))
                     && timed.waves.iter().all(|wave| wave.matches(patch))
@@ -292,29 +294,68 @@ impl Plan {
 
     pub fn finished(&self, elapsed: impl Into<Elapsed>, usage: Use) -> bool {
         match &self.kind {
-            PlanKind::Cue(_) => false,
+            PlanKind::Cues(_) => false,
             PlanKind::Timed(timed) => timed.program().finished(elapsed, usage),
         }
     }
 
-    /// Each word the plan offers at `elapsed` on its field, through `targets`: `emit`
-    /// takes it. A timed plan samples each light into `scratch` (the table's, room for
-    /// the light with the most fields at every depth). Whether it offered anything: a
-    /// sample with nothing has nothing to keep. Allocates nothing.
+    /// Each word the plan offers at `elapsed` and `since` its start on its field, through
+    /// `targets`: `emit` takes it and how far its fade is, with no Fade out. A cue stack
+    /// offers the cue that shows `since` its start ([`chase`]); with `at_once` a cue has no
+    /// Fade in from the value below. A timed plan samples each light into `scratch` (the
+    /// table's, room for the light with the most fields at every depth) and has no Fade in.
+    /// Whether it offered anything: a sample with nothing has nothing to keep. Allocates
+    /// nothing.
     pub fn offer(
         &self,
         (elapsed, usage): (Elapsed, Use),
+        (since, at_once): (Duration, bool),
         (targets, scratch): (Targets<'_>, &mut [Option<u16>]),
-        mut emit: impl FnMut(Field, u16),
+        mut emit: impl FnMut(Field, u16, Fade),
     ) -> bool {
         let mut offered = false;
-        let mut each = |field, word| {
+        let mut each = |field, word, fade| {
             offered = true;
-            emit(field, word);
+            emit(field, word, fade);
         };
         match &self.kind {
-            PlanKind::Cue(leaf) => leaf.words.offer(targets, each),
+            PlanKind::Cues(leaves) => {
+                let (now, before, fade_in) = chase(leaves, since);
+                let Some(leaf) = leaves.get(now) else {
+                    return false;
+                };
+                let fade = |from: Option<u16>| Fade {
+                    from,
+                    fade_in: match from {
+                        None if at_once => Progress {
+                            time: Duration::ZERO,
+                            ..fade_in
+                        },
+                        Some(_) | None => fade_in,
+                    },
+                    fade_out: None,
+                };
+                match before.and_then(|at| leaves.get(at)) {
+                    Some(earlier) => {
+                        leaf.words
+                            .offer_from(&earlier.words, targets, |field, word, from| {
+                                each(field, word, fade(from));
+                            })
+                    }
+                    None => leaf
+                        .words
+                        .offer(targets, |field, word| each(field, word, fade(None))),
+                }
+            }
             PlanKind::Timed(timed) => {
+                let fade = Fade {
+                    from: None,
+                    fade_in: Progress {
+                        elapsed: since,
+                        time: Duration::ZERO,
+                    },
+                    fade_out: None,
+                };
                 let program = timed.program();
                 for target in &timed.targets {
                     let (fields, fades) = targets.of(target.light);
@@ -328,7 +369,7 @@ impl Plan {
                     program.sample(sampled, elapsed, usage, out, spare);
                     for (field, word) in fields.iter().zip(out.iter()) {
                         if let Some(word) = word {
-                            each(*field, *word);
+                            each(*field, *word, fade);
                         }
                     }
                 }
@@ -336,4 +377,46 @@ impl Plan {
         }
         offered
     }
+}
+
+/// Where a cue stack with chase timing is `since` its start (A 50): the cue that shows, the
+/// cue before it, and how far the Fade in of the cue is. Each cue fades in, stays for its
+/// Hold, and then the next cue starts. After the last cue, Cue 1 starts again. Cue 1 at the
+/// start has no cue before it: it fades in from the value below. A cue stack with one cue
+/// thus keeps its values, and one whose cues take no time stays on Cue 1.
+fn chase(leaves: &[Leaf], since: Duration) -> (usize, Option<usize>, Progress) {
+    let length = |leaf: &Leaf| leaf.cue.fade_in().saturating_add(leaf.cue.hold());
+    let first = Progress {
+        elapsed: since,
+        time: leaves
+            .first()
+            .map_or(Duration::ZERO, |leaf| leaf.cue.fade_in()),
+    };
+    let round = leaves
+        .iter()
+        .map(length)
+        .fold(Duration::ZERO, Duration::saturating_add)
+        .as_nanos();
+    if round == 0 {
+        return (0, None, first);
+    }
+    let rounds = since.as_nanos() / round;
+    let mut into =
+        Duration::from_nanos(u64::try_from(since.as_nanos() % round).unwrap_or(u64::MAX));
+    for (at, leaf) in leaves.iter().enumerate() {
+        let time = length(leaf);
+        if into < time {
+            let before = match at.checked_sub(1) {
+                Some(before) => Some(before),
+                None => (rounds > 0).then(|| leaves.len() - 1),
+            };
+            let fade_in = Progress {
+                elapsed: into,
+                time: leaf.cue.fade_in(),
+            };
+            return (at, before, fade_in);
+        }
+        into = into.saturating_sub(time);
+    }
+    (0, None, first)
 }

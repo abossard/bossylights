@@ -1,4 +1,4 @@
-import { createMemo, createSignal, For, Show, type Accessor } from "solid-js";
+import { createMemo, createSignal, For, Index, Show, type Accessor } from "solid-js";
 import type { Engine } from "./engine";
 import type { Button as Placed, Command, GridCell, HeldPress, Play, Playback, PlayId, Press, PriorityLevel, Reply } from "./engine-api";
 import { commandError, inputTarget, masterLevel, masterPercent } from "./PlaybackControls";
@@ -23,7 +23,7 @@ const HELD: Record<HeldPress, string> = { AtOnce: "At once", FadeTimes: "Fade ti
 
 const PLAYBACKS: Playback[] = ["Button", "Fader"];
 
-/** Why the fields "Fade in", "Fade out" and "Default Fade out" refuse a text: each takes a time in seconds from 0 (A 39, A 40, A 41). */
+/** Why the fields "Fade in", "Hold", "Fade out" and "Default Fade out" refuse a text: each takes a time in seconds from 0 (A 39, A 40, A 41, A 49). */
 const secondsFault = (text: string) => (/^\d+(\.\d+)?$/.test(text.trim()) ? undefined : "Type a time in seconds, for example 1.5");
 
 /** Why the desk refuses a change of the layout while Lock is on (A 36). */
@@ -104,6 +104,9 @@ function StackFader(props: { engine: Engine; session: Accessor<symbol | undefine
  */
 type Mode = "off" | "on" | { look: number };
 
+/** A field of the options. The fields of a cue have the number of the cue, for example "hold 2". */
+type OptionField = "columns" | "rows" | "fadeOut" | "soloGroup" | `fadeIn ${number}` | `hold ${number}`;
+
 /**
  * Execute: pages of a grid of 8 columns and 8 rows, with the button of each cue stack in its cell. The tabs "Page" show one page at a time,
  * and "Add page" adds an empty page after the last page and shows it (A 32). A cue stack keeps its output on each page.
@@ -120,22 +123,25 @@ type Mode = "off" | "on" | { look: number };
  * While Move is pressed, a press on a button selects its cell and does not start or stop its cue stack. A press on a tab shows that page,
  * and Move stays on. A press on a free cell then moves the button there, and Move ends (A 34).
  * While Cue stack options is pressed, a press on a button opens the options of its cue stack and does not start or stop it.
- * The options set the priority level of the cue stack, its setting "Press", its choice "Playback", the size of its button, the Fade in of its cue (A 39), its Fade out (A 40)
- * and its solo group (A 48). When a cue stack of a solo group starts, each other cue stack of the group stops with its Fade out.
+ * The options set the priority level of the cue stack, its setting "Press" and its choice "Playback".
+ * They also set the size of its button, its Fade out (A 40) and its solo group (A 48). When a cue stack of a solo group starts, each other cue stack of the group stops with its Fade out.
+ * After "Rows", the options show one group for each cue: "Cue 1", "Cue 2" and more. Each group sets the Fade in (A 39) and the Hold of its cue (A 49).
+ * "Record" after the last cue stores the values of the programmer as a new cue after the last cue. A new cue has the Fade in 0 s and the Hold 1 s.
+ * Then the programmer releases its values and its selection clears. The cue stack does not start or stop.
  * The field "Default Fade out" gives the Fade out of each new cue stack (A 41).
  * While Lock is on, the desk refuses Move, Add page, and a change of the size, of the setting "Press", of the setting "Held press" or of the choice "Playback" (A 36, A 43).
  * The other presses and the faders still work.
  * While Remove is pressed, a press on a button removes its cue stack, and Remove ends (A 31). A cue stack that runs stops at once first.
  */
-export function Execute(props: { engine: Engine }) {
+export function Execute(props: { engine: Engine; clearSelection: () => void }) {
   const session = createMemo(() => props.engine.ready() ? Symbol() : undefined);
   const [reason, setReason] = createSignal("");
   const [move, setMove] = createSignal<Mode>("off");
   const [options, setOptions] = createSignal<Mode>("off");
   const [removing, setRemoving] = createSignal(false);
   const [page, setPage] = createSignal(1);
-  /** The size, the Fade in, the Fade out and the solo group that the operator typed in the options, until the desk refuses it: then the fields show the values of the desk again. */
-  const [typed, setTyped] = createSignal<{ columns?: string; rows?: string; fadeIn?: string; fadeOut?: string; soloGroup?: string }>({});
+  /** The size, the Fade in and the Hold of each cue, the Fade out and the solo group that the operator typed in the options, until the desk refuses it: then the fields show the values of the desk again. */
+  const [typed, setTyped] = createSignal<Partial<Record<OptionField, string>>>({});
   /** The Default Fade out that the operator typed, until the desk refuses it: then the field shows the value of the desk again. */
   const [typedDefault, setTypedDefault] = createSignal<string>();
   const off = () => (props.engine.ready() ? undefined : ENGINE_GONE);
@@ -233,17 +239,18 @@ export function Execute(props: { engine: Engine }) {
     setOptions("off");
     setRemoving(!removing());
   };
-  /** The cue stack whose options are open, with its priority level, its Fade out, its solo group, its button and its cue. */
+  /** The cue stack whose options are open, with its priority level, its Fade out, its solo group, its button and its cues: the n-th row of the look is Cue n. */
   const opened = () => {
     const open = options();
     if (typeof open !== "object") return undefined;
     const picture = props.engine.picture();
-    const stack = picture?.looks.find((each) => each.look === open.look);
+    const rows = picture?.looks.filter((each) => each.look === open.look) ?? [];
+    const stack = rows[0];
     const level = picture?.priorities.find((each) => each.look === open.look);
     const fadeOut = picture?.fade_outs.find((each) => each.look === open.look);
     const soloGroup = picture?.solo_groups.find((each) => each.look === open.look)?.group ?? "";
     const button = picture?.buttons.find((each) => each.look === open.look);
-    return stack && level && fadeOut && button ? { look: stack.look, name: stack.name, priority: level.priority, fadeOut: fadeOut.seconds, soloGroup, button, cue: "cue" in stack ? stack.cue : undefined } : undefined;
+    return stack && level && fadeOut && button ? { look: stack.look, name: stack.name, priority: level.priority, fadeOut: fadeOut.seconds, soloGroup, button, cues: rows.flatMap((each) => ("cue" in each ? [each.cue] : [])) } : undefined;
   };
   /** Sets the number of columns or rows of the button of the cue stack `look`. The other number stays. */
   const setSize = async (look: number, size: { columns?: string; rows?: string }) => {
@@ -254,12 +261,25 @@ export function Execute(props: { engine: Engine }) {
     if (why !== undefined) setTyped({});
     setReason(why ?? "");
   };
-  /** Sets the Fade in of the cue of the cue stack `look` to the seconds in `text` (A 39). */
-  const setFadeIn = async (look: number, text: string) => {
-    setTyped({ ...typed(), fadeIn: text });
-    const why = commandError(await props.engine.command({ SetFadeIn: { look, seconds: Number(text) } }));
+  /** Sets the Fade in of the cue `cue` of the cue stack `look` to the seconds in `text` (A 39). */
+  const setFadeIn = async (look: number, cue: number, text: string) => {
+    setTyped({ ...typed(), [`fadeIn ${cue}`]: text });
+    const why = commandError(await props.engine.command({ SetFadeIn: { look, cue, seconds: Number(text) } }));
     if (why !== undefined) setTyped({});
     setReason(why ?? "");
+  };
+  /** Sets the Hold of the cue `cue` of the cue stack `look` to the seconds in `text` (A 49). */
+  const setHold = async (look: number, cue: number, text: string) => {
+    setTyped({ ...typed(), [`hold ${cue}`]: text });
+    const why = commandError(await props.engine.command({ SetHold: { look, cue, seconds: Number(text) } }));
+    if (why !== undefined) setTyped({});
+    setReason(why ?? "");
+  };
+  /** Stores the values of the programmer as a new cue after the last cue of the cue stack `look` (A 49). Then the selection of the programmer clears. */
+  const recordCue = async (look: number) => {
+    const why = commandError(await props.engine.command({ RecordCue: { look } }));
+    setReason(why ?? "");
+    if (why === undefined) props.clearSelection();
   };
   /** Sets the Fade out of the cue stack `look` to the seconds in `text` (A 40). */
   const setFadeOut = async (look: number, text: string) => {
@@ -384,9 +404,18 @@ export function Execute(props: { engine: Engine }) {
             <Picker kind="segments" label="Playback" options={named(PLAYBACKS)} picked={stack().button.playback} {...offWith(off())} onPick={(name) => void setPlayback(stack().look, name)} />
             <Field kind="text" label="Columns" value={typed().columns ?? String(stack().button.columns)} saves="enter or leave" refuse={sizeFault} {...offWith(off())} onText={(text) => void setSize(stack().look, { columns: text })} />
             <Field kind="text" label="Rows" value={typed().rows ?? String(stack().button.rows)} saves="enter or leave" refuse={sizeFault} {...offWith(off())} onText={(text) => void setSize(stack().look, { rows: text })} />
-            <Show when={stack().cue}>
-              {(cue) => <Field kind="text" label="Fade in" value={typed().fadeIn ?? String(cue().fade_in)} saves="enter or leave" refuse={secondsFault} {...offWith(off())} onText={(text) => void setFadeIn(stack().look, text)} />}
-            </Show>
+            <Index each={stack().cues}>
+              {(cue, at) => {
+                const number = at + 1;
+                return (
+                  <div role="group" aria-label={`Cue ${number}`}>
+                    <Field kind="text" label="Fade in" value={typed()[`fadeIn ${number}`] ?? String(cue().fade_in)} saves="enter or leave" refuse={secondsFault} {...offWith(off())} onText={(text) => void setFadeIn(stack().look, number, text)} />
+                    <Field kind="text" label="Hold" value={typed()[`hold ${number}`] ?? String(cue().hold)} saves="enter or leave" refuse={secondsFault} {...offWith(off())} onText={(text) => void setHold(stack().look, number, text)} />
+                  </div>
+                );
+              }}
+            </Index>
+            <Button label="Record" {...offWith(off())} onPress={() => void recordCue(stack().look)} />
             <Field kind="text" label="Fade out" value={typed().fadeOut ?? String(stack().fadeOut)} saves="enter or leave" refuse={secondsFault} {...offWith(off())} onText={(text) => void setFadeOut(stack().look, text)} />
             <Field kind="text" label="Solo group" value={typed().soloGroup ?? stack().soloGroup} saves="enter or leave" {...offWith(off())} onText={(text) => void setSoloGroup(stack().look, text)} />
           </section>

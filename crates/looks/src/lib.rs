@@ -21,7 +21,7 @@ use alloc::collections::{BTreeMap, BTreeSet};
 use alloc::sync::Arc;
 use alloc::vec::Vec;
 use engine_core::{
-    Button, Definition, GridCell, HeldPress, LOOKS, LookFadeOut, LookPriority, LookSoloGroup,
+    Button, Cue, Definition, GridCell, HeldPress, LOOKS, LookFadeOut, LookPriority, LookSoloGroup,
     MixRules, Playback, Press, PriorityLevel, Real, Refusal, SavedLook, Text,
 };
 use rig::Patch;
@@ -50,7 +50,9 @@ fn references(definition: &Definition, mut uses: impl FnMut(u16) -> bool) -> boo
 /// sharing its precompiled plan, even while another revision is being prepared.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Looks {
-    saved: BTreeMap<u16, Arc<SavedLook>>,
+    /// The rows of each look: one for each cue of a cue stack, Cue 1 first, and one for a
+    /// sequence or a Wave. The show holds at most [`LOOKS`] rows.
+    saved: BTreeMap<u16, Arc<[SavedLook]>>,
     plans: BTreeMap<u16, Arc<Plan>>,
     rules: MixRules,
     /// The button of each cue stack in Execute, by look.
@@ -95,13 +97,15 @@ impl Looks {
         self.rows().copied().collect()
     }
 
-    /// Authored rows in file order, borrowed while preparing a saved edit.
+    /// Authored rows in file order, borrowed while preparing a saved edit: each cue of a
+    /// cue stack has its row, Cue 1 first.
     pub fn rows(&self) -> impl Iterator<Item = &SavedLook> {
-        self.saved.values().map(Arc::as_ref)
+        self.saved.values().flat_map(|rows| rows.iter())
     }
 
+    /// The row of `look`: Cue 1 of a cue stack.
     pub fn get(&self, look: u16) -> Option<&SavedLook> {
-        self.saved.get(&look).map(Arc::as_ref)
+        self.saved.get(&look).and_then(|rows| rows.first())
     }
 
     /// The buttons of Execute, by look.
@@ -348,20 +352,71 @@ impl Looks {
         self.options.get(&look).copied().unwrap_or_default()
     }
 
-    /// The looks with the Fade in of the cue of `look` set to `seconds` (M9). Refused for a
-    /// look that is not a cue.
-    pub fn fade_in(&self, look: u16, seconds: Real, patch: &Patch) -> Result<Self, Refusal> {
-        let saved = *self.get(look).ok_or(Refusal::NoSuchLook)?;
-        let Definition::Cue(cue) = saved.definition else {
-            return Err(Refusal::WrongLookKind);
+    /// The looks with the Fade in of the cue `cue` of the cue stack `look` set to `seconds`
+    /// (M9): Cue 1 is `cue` 1. Refused for a look that is not a cue stack.
+    pub fn fade_in(
+        &self,
+        (look, cue): (u16, u16),
+        seconds: Real,
+        patch: &Patch,
+    ) -> Result<Self, Refusal> {
+        self.change_cue((look, cue), |each| each.with_fade_in(seconds), patch)
+    }
+
+    /// The looks with the Hold of the cue `cue` of the cue stack `look` set to `seconds`
+    /// (Q19): Cue 1 is `cue` 1. Refused for a look that is not a cue stack.
+    pub fn hold(
+        &self,
+        (look, cue): (u16, u16),
+        seconds: Real,
+        patch: &Patch,
+    ) -> Result<Self, Refusal> {
+        self.change_cue((look, cue), |each| each.with_hold(seconds), patch)
+    }
+
+    /// The looks with `cue` after the last cue of the cue stack `look` (A 49). Refused for a
+    /// look that is not a cue stack, and when the show holds [`LOOKS`] rows (A 51).
+    pub fn record_cue(&self, look: u16, cue: Cue, patch: &Patch) -> Result<Self, Refusal> {
+        let rows = self.cue_stack(look)?;
+        Self::room(self.rows().count())?;
+        let first = rows.first().copied().ok_or(Refusal::NoSuchLook)?;
+        let more = SavedLook {
+            definition: Definition::Cue(cue),
+            ..first
         };
-        self.put(
-            SavedLook {
-                definition: Definition::Cue(cue.with_fade_in(seconds)),
-                ..saved
-            },
-            patch,
-        )
+        let rows = rows.iter().copied().chain([more]).collect();
+        self.replace(look, rows, patch)
+    }
+
+    /// The looks with the cue `cue` of the cue stack `look` changed by `change`.
+    fn change_cue(
+        &self,
+        (look, cue): (u16, u16),
+        change: impl FnOnce(Cue) -> Cue,
+        patch: &Patch,
+    ) -> Result<Self, Refusal> {
+        let mut rows: Vec<SavedLook> = self.cue_stack(look)?.to_vec();
+        let row = usize::from(cue)
+            .checked_sub(1)
+            .and_then(|at| rows.get_mut(at))
+            .ok_or(Refusal::NoSuchLook)?;
+        if let Definition::Cue(each) = row.definition {
+            row.definition = Definition::Cue(change(each));
+        }
+        self.replace(look, rows.into(), patch)
+    }
+
+    /// The rows of the cue stack `look`.
+    fn cue_stack(&self, look: u16) -> Result<&[SavedLook], Refusal> {
+        let rows = self.saved.get(&look).ok_or(Refusal::NoSuchLook)?;
+        if rows
+            .iter()
+            .all(|row| matches!(row.definition, Definition::Cue(_)))
+        {
+            Ok(rows)
+        } else {
+            Err(Refusal::WrongLookKind)
+        }
     }
 
     /// Already compiled against this revision's patch.
@@ -383,24 +438,35 @@ impl Looks {
     pub fn put(&self, saved: impl Into<SavedLook>, patch: &Patch) -> Result<Self, Refusal> {
         let saved = saved.into();
         let look = saved.look;
-        let mut next = self.clone();
         if let Some(previous) = self.get(look) {
             if core::mem::discriminant(&previous.definition)
                 != core::mem::discriminant(&saved.definition)
             {
                 return Err(Refusal::WrongLookKind);
             }
+            self.replace(look, Arc::from([saved]), patch)
         } else {
-            Self::room(self.saved.len())?;
+            Self::room(self.rows().count())?;
+            let mut next = self.replace(look, Arc::from([saved]), patch)?;
             next.options.entry(look).or_default().fade_out = self.default_fade_out;
+            Ok(next)
         }
-        next.saved.insert(look, Arc::new(saved));
+    }
+
+    /// The looks with the rows `rows` for `look`, and each look that refers to it compiled
+    /// again.
+    fn replace(&self, look: u16, rows: Arc<[SavedLook]>, patch: &Patch) -> Result<Self, Refusal> {
+        let mut next = self.clone();
+        next.saved.insert(look, rows);
         let mut parents = BTreeSet::from([look]);
         loop {
             let before = parents.len();
-            for saved in next.saved.values() {
-                if references(&saved.definition, |id| parents.contains(&id)) {
-                    parents.insert(saved.look);
+            for (&id, rows) in &next.saved {
+                if rows
+                    .iter()
+                    .any(|row| references(&row.definition, |id| parents.contains(&id)))
+                {
+                    parents.insert(id);
                 }
             }
             if parents.len() == before {
@@ -448,13 +514,31 @@ impl Looks {
             more_pages,
             ..Self::default()
         };
-        for saved in saved {
-            if all.saved.contains_key(&saved.look) {
-                return Err(Unrestored::Taken(saved.look));
+        // The rows of a cue stack follow each other, each with its name.
+        let mut stacks: BTreeMap<u16, Vec<SavedLook>> = BTreeMap::new();
+        let mut last = None;
+        for (count, saved) in saved.into_iter().enumerate() {
+            Self::room(count).map_err(Unrestored::Refused)?;
+            match stacks.get_mut(&saved.look) {
+                Some(rows)
+                    if last == Some(saved.look)
+                        && rows.iter().chain([&saved]).all(|row| {
+                            row.name == saved.name && matches!(row.definition, Definition::Cue(_))
+                        }) =>
+                {
+                    rows.push(saved);
+                }
+                Some(_) => return Err(Unrestored::Taken(saved.look)),
+                None => {
+                    stacks.insert(saved.look, Vec::from([saved]));
+                }
             }
-            Self::room(all.saved.len()).map_err(Unrestored::Refused)?;
-            all.saved.insert(saved.look, Arc::new(saved));
+            last = Some(saved.look);
         }
+        all.saved = stacks
+            .into_iter()
+            .map(|(look, rows)| (look, Arc::from(rows)))
+            .collect();
         let ids = all.saved.keys().copied().collect();
         all.recompile(patch, &ids, false)
             .map_err(Unrestored::Refused)?;
@@ -479,8 +563,7 @@ impl Looks {
     /// Remove an unreferenced definition. The sender also checks play reservations.
     pub fn remove(&self, look: u16) -> Result<Self, Refusal> {
         if let Some(parent) = self
-            .saved
-            .values()
+            .rows()
             .find(|saved| references(&saved.definition, |id| id == look))
         {
             return Err(Refusal::LookInUse { look: parent.look });
@@ -527,9 +610,18 @@ impl Looks {
                     reason
                 }
             })?;
-            let saved = self.saved.get(&look).ok_or(Refusal::NoSuchLook)?;
+            let rows = self.saved.get(&look).ok_or(Refusal::NoSuchLook)?;
+            let saved = rows.first().ok_or(Refusal::NoSuchLook)?;
             let plan = match &saved.definition {
-                Definition::Cue(cue) => Plan::cue(look, cue, patch, room),
+                Definition::Cue(_) => Plan::cues(
+                    look,
+                    rows.iter().filter_map(|row| match &row.definition {
+                        Definition::Cue(cue) => Some(cue),
+                        Definition::Sequence(_) | Definition::Pattern(_) => None,
+                    }),
+                    patch,
+                    room,
+                ),
                 Definition::Sequence(_) | Definition::Pattern(_) => {
                     sequence::compile(&self.saved, look, patch, room)
                         .and_then(|(timed, work)| Plan::timed(look, timed, work, room))

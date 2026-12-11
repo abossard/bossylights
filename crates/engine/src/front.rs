@@ -390,6 +390,11 @@ enum Change {
     },
     /// The values of the programmer, read when the change is admitted.
     Record,
+    /// The values of the programmer, read when the change is admitted, as a new cue after
+    /// the last cue of the cue stack `look`.
+    RecordCue {
+        look: u16,
+    },
     /// The positions that the programmer holds on the lights of `runs`, read when the
     /// change is admitted, as the position palette `name`.
     PositionPalette {
@@ -678,6 +683,7 @@ impl Base {
                 looks: self.looks.remove(look)?,
             },
             LookCommand::Record => Change::Record,
+            LookCommand::RecordCue { look } => Change::RecordCue { look },
             LookCommand::SetPositionPalette { name, members } => Change::PositionPalette {
                 name,
                 runs: members
@@ -716,8 +722,13 @@ impl Base {
                 look,
                 priority,
             },
-            LookCommand::SetFadeIn { look, seconds } => {
-                let looks = self.looks.fade_in(look, seconds, &self.patch)?;
+            LookCommand::SetFadeIn { look, cue, seconds } => {
+                let looks = self.looks.fade_in((look, cue), seconds, &self.patch)?;
+                self.patch.fits_looks(looks.rows())?;
+                Change::PutLook { looks }
+            }
+            LookCommand::SetHold { look, cue, seconds } => {
+                let looks = self.looks.hold((look, cue), seconds, &self.patch)?;
                 self.patch.fits_looks(looks.rows())?;
                 Change::PutLook { looks }
             }
@@ -1216,6 +1227,7 @@ impl Sender {
                 Begun::Queued
             }
             Change::Record => self.record_cue()?,
+            Change::RecordCue { look } => self.record_into(look)?,
             Change::PositionPalette { name, runs } => self.store_positions(name, &runs)?,
             Change::Layout { looks } | Change::Options { looks } => {
                 self.looks = Arc::new(looks);
@@ -1376,11 +1388,7 @@ impl Sender {
     /// programmer lets its values go: the cue stack is the latest start, so the
     /// output does not change.
     fn record_cue(&mut self) -> Result<Begun, Refusal> {
-        let held = self.grabs.held_runs();
-        if held.is_empty() {
-            return Err(Refusal::EmptyProgrammer);
-        }
-        let cue = self.patch.cue(&held)?;
+        let (cue, runs) = self.programmer_cue()?;
         let look = (1..=u16::MAX)
             .find(|look| self.looks.get(*look).is_none())
             .ok_or(Refusal::TooManyLooks {
@@ -1418,12 +1426,41 @@ impl Sender {
             plan,
         )?;
         self.looks = Arc::new(looks);
-        let runs: Vec<LightRun> = held.iter().map(|(run, _, _)| *run).collect();
-        let patch = Arc::clone(&self.patch);
-        self.grab_changes(run_visits(&runs), false, |grabs| {
-            grabs.let_go(None, &runs, &patch)
-        })?;
+        self.let_go_recorded(&runs)?;
         Ok(begun)
+    }
+
+    /// Record a cue into the cue stack `look`: every value of the programmer becomes a new
+    /// cue after its last cue, in real units (M5), and the programmer lets its values go
+    /// (A 49). The cue stack does not start or stop: a play of it that runs takes the new
+    /// cue at once.
+    fn record_into(&mut self, look: u16) -> Result<Begun, Refusal> {
+        let (cue, runs) = self.programmer_cue()?;
+        let looks = self.looks.record_cue(look, cue, &self.patch)?;
+        self.patch.fits_looks(looks.rows())?;
+        let begun = self.publish(Vec::new(), Some(&looks), None)?;
+        self.looks = Arc::new(looks);
+        self.let_go_recorded(&runs)?;
+        Ok(begun)
+    }
+
+    /// Every value of the programmer as a cue, in real units (M5), and the lights that hold
+    /// them.
+    fn programmer_cue(&self) -> Result<(engine_core::Cue, Vec<LightRun>), Refusal> {
+        let held = self.grabs.held_runs();
+        if held.is_empty() {
+            return Err(Refusal::EmptyProgrammer);
+        }
+        let cue = self.patch.cue(&held)?;
+        Ok((cue, held.iter().map(|(run, _, _)| *run).collect()))
+    }
+
+    /// The programmer lets its values on `runs` go after Record (M12).
+    fn let_go_recorded(&mut self, runs: &[LightRun]) -> Result<(), Refusal> {
+        let patch = Arc::clone(&self.patch);
+        self.grab_changes(run_visits(runs), false, |grabs| {
+            grabs.let_go(None, runs, &patch)
+        })
     }
 
     /// Store position palette: the position that the programmer holds on each light of

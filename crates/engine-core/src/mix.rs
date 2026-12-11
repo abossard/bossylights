@@ -200,27 +200,33 @@ impl Progress {
     }
 }
 
-/// How far a play is into its Fade in, and after its stop into its Fade out (M9, M20). A
-/// fade channel goes in a straight line from the value below to the value of the cue in
-/// the Fade in, then stays there. In the Fade out it goes in a straight line back to the
-/// value below, from where its Fade in was at the stop. Wheels, shutter and macro
-/// channels jump (M20).
+/// How far a play is into the Fade in of its cue, and after its stop into its Fade out (M9,
+/// M20). A fade channel goes in a straight line from `from` to the value of the cue in the
+/// Fade in, then stays there: `from` is the word of the cue before in a cue stack with chase
+/// timing (A 50), and the value below when it is `None`. In the Fade out it goes in a
+/// straight line back to the value below, from where its Fade in was at the stop. Wheels,
+/// shutter and macro channels jump (M20).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Fade {
+    pub from: Option<u16>,
     pub fade_in: Progress,
     pub fade_out: Option<Progress>,
 }
 
 impl Fade {
-    /// The word on the way from `below` to `to` that the Fade in reached, less the part of
-    /// the Fade out, rounded to the nearest.
-    fn word(self, below: u16, to: u16) -> u16 {
+    /// The word on the way from `from` to `to` that the Fade in reached, then on the way
+    /// back to `below` the part of the Fade out, rounded to the nearest.
+    fn word(self, below: u16, from: u16, to: u16) -> u16 {
         let (done, of) = self.fade_in.done();
         let (out, out_of) = self.fade_out.map_or((0, 1), Progress::done);
-        let (part, whole) = (done * (out_of - out), of * out_of);
-        let step = (u128::from(below.abs_diff(to)) * part + whole / 2) / whole;
+        let signed = |part: u128| i128::try_from(part).unwrap_or(i128::MAX);
+        let (below_at, from_at, to_at) = (i128::from(below), i128::from(from), i128::from(to));
+        let reached = (from_at - below_at) * signed(of) + (to_at - from_at) * signed(done);
+        let away = reached * signed(out_of - out);
+        let whole = of * out_of;
+        let step = (away.unsigned_abs() + whole / 2) / whole;
         let step = u16::try_from(step).unwrap_or(u16::MAX);
-        if to > below {
+        if away > 0 {
             below.saturating_add(step)
         } else {
             below.saturating_sub(step)
@@ -301,20 +307,25 @@ impl Offers<'_> {
         };
         let dark = word_at(coarse, fine, |at| channels.dark.get(at).copied());
         let now = word_at(coarse, fine, |at| byte(&channels.value, at));
-        let [high, _] = word.to_be_bytes();
-        let offered = if fine.is_some() {
-            word
-        } else {
-            u16::from(high)
-        };
-        let offered = match play {
-            Some((_, level)) if flags.intensity() => {
-                scale(offered, dark, flags.fades(), level_scale(level))
+        // the word of a play as the channel takes it: a byte takes the high byte, and an
+        // intensity follows the level of the play
+        let taken = |word: u16| {
+            let [high, _] = word.to_be_bytes();
+            let word = if fine.is_some() {
+                word
+            } else {
+                u16::from(high)
+            };
+            match play {
+                Some((_, level)) if flags.intensity() => {
+                    scale(word, dark, flags.fades(), level_scale(level))
+                }
+                Some(_) | None => word,
             }
-            Some(_) | None => offered,
         };
+        let offered = taken(word);
         let offered = match play.map(|(fade, _)| fade) {
-            Some(fade) if flags.fades() => fade.word(now, offered),
+            Some(fade) if flags.fades() => fade.word(now, fade.from.map_or(now, taken), offered),
             // a jump channel in the Fade out: the value below shows
             Some(Fade {
                 fade_out: Some(_), ..

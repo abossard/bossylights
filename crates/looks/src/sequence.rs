@@ -34,7 +34,8 @@ struct Built {
 }
 
 struct Builder<'a> {
-    saved: &'a BTreeMap<u16, Arc<SavedLook>>,
+    /// The rows of each look: a sequence and a Wave use Cue 1 of a cue stack.
+    saved: &'a BTreeMap<u16, Arc<[SavedLook]>>,
     patch: &'a Patch,
     nodes: Vec<Built>,
     items: Vec<Item>,
@@ -62,7 +63,11 @@ impl Builder<'_> {
             return Err(Refusal::WorkLimit);
         }
         self.path.push(look);
-        let saved = self.saved.get(&look).ok_or(Refusal::NoSuchLook)?;
+        let saved = self
+            .saved
+            .get(&look)
+            .and_then(|rows| rows.first())
+            .ok_or(Refusal::NoSuchLook)?;
         let built = match &saved.definition {
             Definition::Cue(cue) => {
                 let leaf = Leaf::new(cue, self.patch)?;
@@ -93,6 +98,7 @@ impl Builder<'_> {
                     .map(|look| {
                         self.saved
                             .get(&look)
+                            .and_then(|rows| rows.first())
                             .map(|saved| &saved.definition)
                             .ok_or(Refusal::NoSuchLook)
                     })
@@ -220,7 +226,7 @@ fn comparisons(len: usize) -> usize {
 }
 
 pub(crate) fn compile(
-    saved: &BTreeMap<u16, Arc<SavedLook>>,
+    saved: &BTreeMap<u16, Arc<[SavedLook]>>,
     root: u16,
     patch: &Patch,
     room: usize,

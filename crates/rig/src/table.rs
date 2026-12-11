@@ -203,17 +203,45 @@ impl Words {
 
     /// Each word on its field, through `targets`: `emit` takes it.
     pub fn offer(&self, targets: Targets<'_>, mut emit: impl FnMut(Field, u16)) {
+        self.offer_from(&Self::default(), targets, |field, word, _| {
+            emit(field, word)
+        });
+    }
+
+    /// Each word on its field, through `targets`, with the word of `before` on the same
+    /// field of the same light if it has one: `emit` takes them. The runs of `before` are
+    /// in light order and do not overlap, as the words of a cue.
+    pub fn offer_from(
+        &self,
+        before: &Self,
+        targets: Targets<'_>,
+        mut emit: impl FnMut(Field, u16, Option<u16>),
+    ) {
         for (run, start) in &self.runs {
             let first = run.first().index();
             for light in first..first.saturating_add(run.count()) {
                 let (fields, _) = targets.of(light);
                 let words = self.pool.get(*start as usize..).unwrap_or_default();
-                for (field, word) in fields.iter().zip(words) {
+                let earlier = before.words_of(light);
+                for (at, (field, word)) in fields.iter().zip(words).enumerate() {
                     if let Some(word) = word {
-                        emit(*field, *word);
+                        emit(*field, *word, earlier.get(at).copied().flatten());
                     }
                 }
             }
+        }
+    }
+
+    /// The words of light `light`, from its first field: empty when no run names it.
+    fn words_of(&self, light: u16) -> &[Option<u16>] {
+        let at = self
+            .runs
+            .partition_point(|(run, _)| run.first().index().saturating_add(run.count()) <= light);
+        match self.runs.get(at) {
+            Some((run, start)) if run.first().index() <= light => {
+                self.pool.get(*start as usize..).unwrap_or_default()
+            }
+            Some(_) | None => &[],
         }
     }
 

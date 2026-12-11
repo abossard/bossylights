@@ -815,8 +815,8 @@ fn a_look_the_patch_refuses_is_not_read() {
             refused(Refusal::NoSuchLight),
         ),
         (
-            "two of one number",
-            format!("{whole},\n    {row}"),
+            "two of one number that are not the cues of one cue stack",
+            format!("{whole},\n    {}", row.replace("\"red\"", "\"blue\"")),
             Err(Unopened::LookTaken { look: 1 }),
         ),
     ];

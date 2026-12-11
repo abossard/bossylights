@@ -25,7 +25,7 @@ use serde::{Deserialize, Serialize};
 /// The most plays at once.
 pub const PLAYS: usize = 32;
 
-/// The most saved looks.
+/// The most rows of saved looks: each cue of a cue stack is one row (A 51).
 pub const LOOKS: usize = 1024;
 
 /// What a client asks of looks and plays. The front checks it against the saved looks
@@ -42,6 +42,11 @@ pub enum LookCommand {
     },
     /// The values of the programmer as a new cue stack that starts.
     Record,
+    /// The values of the programmer as a new cue after the last cue of the cue stack
+    /// `look` (A 49).
+    RecordCue {
+        look: u16,
+    },
     /// The pan and tilt that the programmer holds on each light of `members` as the
     /// position palette `name`.
     SetPositionPalette {
@@ -80,6 +85,12 @@ pub enum LookCommand {
     },
     SetFadeIn {
         look: u16,
+        cue: u16,
+        seconds: crate::Real,
+    },
+    SetHold {
+        look: u16,
+        cue: u16,
         seconds: crate::Real,
     },
     SetFadeOut {

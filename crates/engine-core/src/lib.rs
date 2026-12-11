@@ -606,6 +606,11 @@ pub enum Command {
     /// with its play. The new cue stack takes the first free look number, and its button
     /// fills the first free cell of Execute, page by page ([`Button::free_cell`]).
     Record,
+    /// Store every value of the programmer as a new cue after the last cue of the cue stack
+    /// `look`, and let every direct hold go, in one change (A 49). The new cue has a Fade in
+    /// of 0 s and a Hold of 1 s. The cue stack does not start or stop: a play of it that
+    /// runs takes the new cue at once.
+    RecordCue { look: u16 },
     /// Put the button of the cue stack `look` on `cell` of `page`. The button keeps its
     /// size, and the cells that it fills are free.
     MoveButton {
@@ -634,9 +639,12 @@ pub enum Command {
     LockExecute { on: bool },
     /// Set the priority level of the saved look `look` (M16). Its plays take it at once.
     SetPriorityLevel { look: u16, priority: PriorityLevel },
-    /// Set the Fade in of the cue of the cue stack `look` to `seconds` (M9). A play of it
-    /// that runs takes the new time at once.
-    SetFadeIn { look: u16, seconds: Real },
+    /// Set the Fade in of the cue `cue` of the cue stack `look` to `seconds` (M9): Cue 1 is
+    /// `cue` 1. A play of it that runs takes the new time at once.
+    SetFadeIn { look: u16, cue: u16, seconds: Real },
+    /// Set the Hold of the cue `cue` of the cue stack `look` to `seconds` (Q19, A 49): Cue 1
+    /// is `cue` 1. A play of it that runs takes the new time at once.
+    SetHold { look: u16, cue: u16, seconds: Real },
     /// Set the Fade out of the cue stack `look` to `seconds` (M9, M21). A play of it takes
     /// the new time at its stop.
     SetFadeOut { look: u16, seconds: Real },
@@ -746,6 +754,7 @@ impl Command {
             | Self::PutSequence { .. }
             | Self::RemoveLook { .. }
             | Self::Record
+            | Self::RecordCue { .. }
             | Self::MoveButton { .. }
             | Self::SetButtonSize { .. }
             | Self::AddPage
@@ -755,6 +764,7 @@ impl Command {
             | Self::LockExecute { .. }
             | Self::SetPriorityLevel { .. }
             | Self::SetFadeIn { .. }
+            | Self::SetHold { .. }
             | Self::SetFadeOut { .. }
             | Self::SetSoloGroup { .. }
             | Self::SetDefaultFadeOut { .. }

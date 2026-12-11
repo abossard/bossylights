@@ -65,7 +65,7 @@
 //! | `group_masters` | the group masters of Playback in the order they were added, each with its group and its level from 0 to 255 (A 37). Only when there is one |
 //! | `colour_palettes` | in the order they were made, each with its one general colour (M8). Only when there is one |
 //! | `position_palettes` | in the order they were made, each with the position of each light that it holds, by light number (M8). Only when there is one |
-//! | `looks` | each saved look by number: its name and a Wave, a sequence, or a cue. A cue holds an entry for each run of lights with the same values, in real units, and the slot of each gobo wheel in `gobos`. It also holds its Fade in in seconds in `fade_in`: 0 when there is none |
+//! | `looks` | each saved look by number: its name and a Wave, a sequence, or a cue. A cue stack has one row for each cue, one after the other, Cue 1 first, each with the number and the name of the cue stack. A cue holds an entry for each run of lights with the same values, in real units, and the slot of each gobo wheel in `gobos`. It also holds its Fade in in seconds in `fade_in`: 0 when there is none, and its Hold in seconds in `hold`: 1 when there is none (A 49). The file holds at most `LOOKS` rows |
 //! | `execute` | the button of each cue stack, by look: its page of Execute, the cell of its top left corner, its size in columns and rows, what a press does, how a held press plays (A 42), and whether it is a button or a fader (A 44). Only when Execute has a button |
 //! | `priorities` | the priority level of each look that is not Normal, by look (M14, M16). Only when there is one |
 //! | `fade_outs` | the Fade out of each look that is not 0, in seconds, by look (M21, A 40). Only when there is one |
@@ -542,7 +542,8 @@ fn parts(patch: &Patch) -> Option<Parts> {
 /// The patch, the looks and the outputs of `text`: `empty` with the file's fixtures and
 /// groups, the file's looks and buttons, each checked as the engine checks a look it saves and a
 /// button it moves, and the file's outputs
-/// in file order, or why not. Two looks of one number: `LookTaken`. Two outputs of one
+/// in file order, or why not. Two looks of one number that are not the rows of one cue
+/// stack: `LookTaken`. Two outputs of one
 /// number: `Broken`. `empty`
 /// is the engine's patch with nothing in it, so the file is checked against its
 /// universes and lights. A file whose patch would be written back over [`MOST_BYTES`]

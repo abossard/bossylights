@@ -450,6 +450,7 @@ impl Project {
                     Some(ProjectEffect::Look(LookCommand::RemoveLook { look })),
                 )),
                 Command::Record => look_effect(LookCommand::Record),
+                Command::RecordCue { look } => look_effect(LookCommand::RecordCue { look }),
                 Command::MoveButton { look, page, cell } => {
                     look_effect(LookCommand::MoveButton { look, page, cell })
                 }
@@ -476,8 +477,11 @@ impl Project {
                 Command::SetPriorityLevel { look, priority } => {
                     look_effect(LookCommand::SetPriorityLevel { look, priority })
                 }
-                Command::SetFadeIn { look, seconds } => {
-                    look_effect(LookCommand::SetFadeIn { look, seconds })
+                Command::SetFadeIn { look, cue, seconds } => {
+                    look_effect(LookCommand::SetFadeIn { look, cue, seconds })
+                }
+                Command::SetHold { look, cue, seconds } => {
+                    look_effect(LookCommand::SetHold { look, cue, seconds })
                 }
                 Command::SetFadeOut { look, seconds } => {
                     look_effect(LookCommand::SetFadeOut { look, seconds })
