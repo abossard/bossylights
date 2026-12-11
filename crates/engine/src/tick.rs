@@ -6,7 +6,7 @@ use crate::lane::Lane;
 use crate::publication::Hand;
 use crate::snapshot::{OutputHealth, Publication, Times};
 use crate::*;
-use engine_core::{Brightness, ChannelSet, Elapsed, FadeIn, GRABS, GrabEntry, Grabs};
+use engine_core::{Brightness, ChannelSet, Elapsed, Fade, GRABS, GrabEntry, Grabs, Progress};
 use rig::{FieldPlan, Words};
 
 /// Every channel at rest, on the heap. Its own frame: the 256 KiB a debug build passes
@@ -450,6 +450,7 @@ impl Ticker {
                 };
                 match (sent.command, &sent.brings) {
                     (EngineCommand::Keep { play }, _) => self.stop(play),
+                    (EngineCommand::FadeOut { play, time }, _) => self.fade_out(play, time),
                     (_, Brings::Reroute(_, _) | Brings::Probe(_)) => {}
                     (command, _) => self.apply(command),
                 }
@@ -552,14 +553,20 @@ impl Ticker {
         }
     }
 
-    /// Cross waiting launches and once ends before the next FIFO event. Under `Reveal` a
-    /// once-use ends with nothing kept. The last sample a kept once-use (under `Stay`)
-    /// holds is its left limit, regardless of how late this wake is.
+    /// Cross waiting launches, once ends and the ends of Fade outs before the next FIFO
+    /// event. Under `Reveal` a once-use ends with nothing kept. The last sample a kept
+    /// once-use (under `Stay`) holds is its left limit, regardless of how late this wake is.
     fn settle(&mut self, at: Duration) {
         self.apply(EngineCommand::Settle { at });
         for slot in 0..PLAYS {
-            if let Some(play) = self.state.play_at(slot)
-                && play.state == PlayState::Playing
+            let Some(play) = self.state.play_at(slot) else {
+                continue;
+            };
+            if let PlayState::FadingOut { since, time } = play.state
+                && self.state.since(since) >= time
+            {
+                self.ended(play.play);
+            } else if play.state == PlayState::Playing
                 && let Some(Some(version)) = self.plans.get(slot)
                 && version.usage.repeat == Repeat::Once
                 && version
@@ -574,6 +581,21 @@ impl Ticker {
         }
     }
 
+    /// `play` stops with the Fade out `time`, from this frame. A waiting play has nothing
+    /// to fade: it ends.
+    fn fade_out(&mut self, id: PlayId, time: Duration) {
+        match self
+            .state
+            .play_at(id.slot())
+            .filter(|p| p.play == id)
+            .map(|p| p.state)
+        {
+            Some(PlayState::Playing) => self.apply(EngineCommand::FadeOut { play: id, time }),
+            Some(PlayState::Waiting { .. }) => self.ended(id),
+            Some(PlayState::Kept | PlayState::FadingOut { .. }) | None => {}
+        }
+    }
+
     /// Freeze this source's sample at the event, even when a higher priority level covers it.
     /// Waiting and resting plays have nothing to retain.
     fn stop(&mut self, id: PlayId) {
@@ -581,7 +603,7 @@ impl Ticker {
         let Some(play) = self.state.play_at(slot).filter(|p| p.play == id) else {
             return;
         };
-        if play.state == PlayState::Kept {
+        if let PlayState::Kept | PlayState::FadingOut { .. } = play.state {
             return;
         }
         let at = self.state.elapsed_since(play.start);
@@ -1013,17 +1035,36 @@ impl Ticker {
         engine_core::frame(state, grabs, raw, patch, channels, |offers| {
             for play in state.sounding_plays() {
                 let slot = play.play.slot();
+                // the moment it samples, how far its Fade in is, and its Fade out
                 let at = match play.state {
-                    PlayState::Kept => frozen.get(slot).copied().flatten(),
-                    PlayState::Playing => {
-                        Some((state.elapsed_since(play.start), state.since(play.begun)))
-                    }
+                    PlayState::Kept => frozen
+                        .get(slot)
+                        .copied()
+                        .flatten()
+                        .map(|(at, elapsed)| (at, elapsed, None)),
+                    PlayState::Playing => Some((
+                        state.elapsed_since(play.start),
+                        state.since(play.begun),
+                        None,
+                    )),
+                    PlayState::FadingOut { since, time } => Some((
+                        state.elapsed_since(play.start),
+                        since.saturating_sub(play.begun),
+                        Some(Progress {
+                            elapsed: state.since(since),
+                            time,
+                        }),
+                    )),
                     PlayState::Waiting { .. } => None,
                 };
-                if let (Some((at, elapsed)), Some(Some(version))) = (at, plans.get(slot)) {
-                    let fade = FadeIn {
-                        elapsed,
-                        time: version.plan.fade_in(),
+                if let (Some((at, elapsed, fade_out)), Some(Some(version))) = (at, plans.get(slot))
+                {
+                    let fade = Fade {
+                        fade_in: Progress {
+                            elapsed,
+                            time: version.plan.fade_in(),
+                        },
+                        fade_out,
                     };
                     version.plan.offer(
                         (at, version.usage),

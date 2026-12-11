@@ -18,7 +18,7 @@ const LEVELS: PriorityLevel[] = ["Low", "Normal", "High"];
 
 const PRESSES: Press[] = ["Hybrid", "Toggle", "Flash"];
 
-/** Why the field "Fade in" refuses a text: it takes a time in seconds from 0 (A 39). */
+/** Why the fields "Fade in" and "Fade out" refuse a text: each takes a time in seconds from 0 (A 39, A 40). */
 const secondsFault = (text: string) => (/^\d+(\.\d+)?$/.test(text.trim()) ? undefined : "Type a time in seconds, for example 1.5");
 
 /** Why the desk refuses a change of the layout while Lock is on (A 36). */
@@ -54,13 +54,13 @@ type Mode = "off" | "on" | { look: number };
  * Execute: pages of a grid of 8 columns and 8 rows, with the button of each cue stack in its cell. The tabs "Page" show one page at a time,
  * and "Add page" adds an empty page after the last page and shows it (A 32). A cue stack keeps its output on each page.
  * A button fills its cell and the cells to its right and below it, as its size in columns and rows gives (A 33).
- * The button is pressed while its cue stack runs. Its setting "Press" gives what a press does: Hybrid, Toggle or Flash (A 35).
+ * The button is pressed while its cue stack runs. A cue stack in its Fade out is stopped (A 40). Its setting "Press" gives what a press does: Hybrid, Toggle or Flash (A 35).
  * The press starts a cue stack that is stopped on the way down. Toggle and Hybrid stop a cue stack that runs on the way down.
  * The release stops the cue stack for Flash, and for Hybrid after a long press that started it.
  * While Move is pressed, a press on a button selects its cell and does not start or stop its cue stack. A press on a tab shows that page,
  * and Move stays on. A press on a free cell then moves the button there, and Move ends (A 34).
  * While Cue stack options is pressed, a press on a button opens the options of its cue stack and does not start or stop it.
- * The options set the priority level of the cue stack, its setting "Press", the size of its button and the Fade in of its cue (A 39).
+ * The options set the priority level of the cue stack, its setting "Press", the size of its button, the Fade in of its cue (A 39) and its Fade out (A 40).
  * While Lock is on, the desk refuses Move, Add page, and a change of the size or of the setting "Press" (A 36). The other presses still work.
  * While Remove is pressed, a press on a button removes its cue stack, and Remove ends (A 31). A cue stack that runs stops at once first.
  */
@@ -70,8 +70,8 @@ export function Execute(props: { engine: Engine }) {
   const [options, setOptions] = createSignal<Mode>("off");
   const [removing, setRemoving] = createSignal(false);
   const [page, setPage] = createSignal(1);
-  /** The size and the Fade in that the operator typed in the options, until the desk refuses it: then the fields show the values of the desk again. */
-  const [typed, setTyped] = createSignal<{ columns?: string; rows?: string; fadeIn?: string }>({});
+  /** The size, the Fade in and the Fade out that the operator typed in the options, until the desk refuses it: then the fields show the values of the desk again. */
+  const [typed, setTyped] = createSignal<{ columns?: string; rows?: string; fadeIn?: string; fadeOut?: string }>({});
   const off = () => (props.engine.ready() ? undefined : ENGINE_GONE);
   const pages = createMemo(() => props.engine.picture()?.pages ?? 1);
   /** The page that shows: the last page when the show has fewer pages. */
@@ -84,6 +84,8 @@ export function Execute(props: { engine: Engine }) {
     return props.engine.picture()?.looks.find((each) => each.look === look);
   };
   const plays = (look: number) => props.engine.picture()?.state.plays.filter((play) => play.look === look) ?? [];
+  /** The plays of the cue stack `look` that run: a play in its Fade out is stopped for the operator (A 40). */
+  const runs = (look: number) => plays(look).filter((play) => !(typeof play.state === "object" && "FadingOut" in play.state));
   const locked = () => props.engine.picture()?.locked ?? false;
   const pressOf = (look: number): Press => props.engine.picture()?.buttons.find((each) => each.look === look)?.press ?? "Hybrid";
   const send = async (commands: Command[]) => {
@@ -96,7 +98,7 @@ export function Execute(props: { engine: Engine }) {
   /** The press on the button of `look` goes down: it starts the cue stack when it is stopped, and else stops it unless the setting is Flash. */
   const playDown = (look: number) => {
     const press = pressOf(look);
-    const running = plays(look).map((each) => each.play);
+    const running = runs(look).map((each) => each.play);
     const started = running.length === 0;
     const commands: Command[] = started ? [{ StartLook: { look } }] : stopsOnDown(press) ? running.map((play) => ({ StopLook: { play } })) : [];
     down.set(look, send(commands).then((replies) => ({
@@ -153,15 +155,16 @@ export function Execute(props: { engine: Engine }) {
     setOptions("off");
     setRemoving(!removing());
   };
-  /** The cue stack whose options are open, with its priority level, its button and its cue. */
+  /** The cue stack whose options are open, with its priority level, its Fade out, its button and its cue. */
   const opened = () => {
     const open = options();
     if (typeof open !== "object") return undefined;
     const picture = props.engine.picture();
     const stack = picture?.looks.find((each) => each.look === open.look);
     const level = picture?.priorities.find((each) => each.look === open.look);
+    const fadeOut = picture?.fade_outs.find((each) => each.look === open.look);
     const button = picture?.buttons.find((each) => each.look === open.look);
-    return stack && level && button ? { look: stack.look, name: stack.name, priority: level.priority, button, cue: "cue" in stack ? stack.cue : undefined } : undefined;
+    return stack && level && fadeOut && button ? { look: stack.look, name: stack.name, priority: level.priority, fadeOut: fadeOut.seconds, button, cue: "cue" in stack ? stack.cue : undefined } : undefined;
   };
   /** Sets the number of columns or rows of the button of the cue stack `look`. The other number stays. */
   const setSize = async (look: number, size: { columns?: string; rows?: string }) => {
@@ -176,6 +179,13 @@ export function Execute(props: { engine: Engine }) {
   const setFadeIn = async (look: number, text: string) => {
     setTyped({ ...typed(), fadeIn: text });
     const why = commandError(await props.engine.command({ SetFadeIn: { look, seconds: Number(text) } }));
+    if (why !== undefined) setTyped({});
+    setReason(why ?? "");
+  };
+  /** Sets the Fade out of the cue stack `look` to the seconds in `text` (A 40). */
+  const setFadeOut = async (look: number, text: string) => {
+    setTyped({ ...typed(), fadeOut: text });
+    const why = commandError(await props.engine.command({ SetFadeOut: { look, seconds: Number(text) } }));
     if (why !== undefined) setTyped({});
     setReason(why ?? "");
   };
@@ -229,7 +239,7 @@ export function Execute(props: { engine: Engine }) {
                           <Button
                             kind="toggle"
                             label={stack().name}
-                            state={plays(stack().look).length > 0 ? "on" : "off"}
+                            state={runs(stack().look).length > 0 ? "on" : "off"}
                             {...offWith(off())}
                             held={{ onDown: () => pressButton(stack().look), onUp: (heldMs) => void playUp(stack().look, pressUp(heldMs) === "upLong"), onLost: () => void playUp(stack().look, true) }}
                             onPress={() => {}}
@@ -258,6 +268,7 @@ export function Execute(props: { engine: Engine }) {
             <Show when={stack().cue}>
               {(cue) => <Field kind="text" label="Fade in" value={typed().fadeIn ?? String(cue().fade_in)} saves="enter or leave" refuse={secondsFault} {...offWith(off())} onText={(text) => void setFadeIn(stack().look, text)} />}
             </Show>
+            <Field kind="text" label="Fade out" value={typed().fadeOut ?? String(stack().fadeOut)} saves="enter or leave" refuse={secondsFault} {...offWith(off())} onText={(text) => void setFadeOut(stack().look, text)} />
           </section>
         )}
       </Show>

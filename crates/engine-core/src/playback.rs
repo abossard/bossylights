@@ -74,6 +74,10 @@ pub enum LookCommand {
         look: u16,
         seconds: crate::Real,
     },
+    SetFadeOut {
+        look: u16,
+        seconds: crate::Real,
+    },
     StartLook {
         look: u16,
         when: When,
@@ -112,8 +116,10 @@ pub enum PriorityLevel {
     High,
 }
 
-/// Where a play is: it waits for beat `beat` of the grid, it plays, or it was stopped
-/// and the Mixer keeps its last values until it is released or started again.
+/// Where a play is: it waits for beat `beat` of the grid, it plays, it was stopped and
+/// the Mixer keeps its last values until it is released or started again, or it was
+/// stopped at the frame `since` and its channels go to the value below in `time`, its
+/// Fade out (M20). Then it ends.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
 #[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub enum PlayState {
@@ -123,6 +129,14 @@ pub enum PlayState {
     },
     Playing,
     Kept,
+    FadingOut {
+        #[serde(skip)]
+        #[cfg_attr(feature = "ts", ts(skip))]
+        since: Duration,
+        #[serde(skip)]
+        #[cfg_attr(feature = "ts", ts(skip))]
+        time: Duration,
+    },
 }
 
 /// One play: a slot and the generation of the play in it. An ended generation names
@@ -186,6 +200,16 @@ pub struct Play {
     #[serde(skip)]
     #[cfg_attr(feature = "ts", ts(skip))]
     pub begun: Duration,
+}
+
+impl Play {
+    /// Whether the Mixer hears it: it plays, it is kept, or it is in its Fade out.
+    pub const fn sounds(&self) -> bool {
+        matches!(
+            self.state,
+            PlayState::Playing | PlayState::Kept | PlayState::FadingOut { .. }
+        )
+    }
 }
 
 fn in_beats<S: serde::Serializer>(count: &BeatTime, serializer: S) -> Result<S::Ok, S::Error> {
@@ -267,7 +291,10 @@ impl Plays {
             .flatten()
             .filter_map(|play| match play.state {
                 PlayState::Waiting { beat } if clock.reached(beat) => Some((beat, play)),
-                PlayState::Waiting { .. } | PlayState::Playing | PlayState::Kept => None,
+                PlayState::Waiting { .. }
+                | PlayState::Playing
+                | PlayState::Kept
+                | PlayState::FadingOut { .. } => None,
             })
             .min_by_key(|(beat, play)| (*beat, play.order))
             .map(|(beat, play)| {
@@ -296,7 +323,7 @@ impl Plays {
     }
 
     /// `play` is kept, if it still plays: its values stay at its priority level and order. If it
-    /// waits, it is cancelled: it ends.
+    /// waits, it is cancelled: it ends. In its Fade out it goes on to its end.
     pub fn keep(&mut self, play: PlayId) {
         if let Some(slot) = self.0.get_mut(play.slot())
             && let Some(now) = slot
@@ -305,7 +332,19 @@ impl Plays {
             match now.state {
                 PlayState::Waiting { .. } => *slot = None,
                 PlayState::Playing | PlayState::Kept => now.state = PlayState::Kept,
+                PlayState::FadingOut { .. } => {}
             }
+        }
+    }
+
+    /// `play` stops at the frame `since`, if it plays: its channels go to the value below in
+    /// `time`, its Fade out (M20).
+    pub fn fade_out(&mut self, play: PlayId, since: Duration, time: Duration) {
+        if let Some(Some(now)) = self.0.get_mut(play.slot())
+            && now.play == play
+            && now.state == PlayState::Playing
+        {
+            now.state = PlayState::FadingOut { since, time };
         }
     }
 
@@ -341,14 +380,16 @@ impl Plays {
         self.0.get(slot).copied().flatten()
     }
 
-    /// Whether a new plan for `play` installs ("Plan" in the table): while it waits or
-    /// plays. Kept holds its last sample, and an ended play or another in its slot takes
-    /// none: the plan goes back.
+    /// Whether a new plan for `play` installs ("Plan" in the table): while it waits, plays
+    /// or fades out. Kept holds its last sample, and an ended play or another in its slot
+    /// takes none: the plan goes back.
     pub fn takes_plan(&self, play: PlayId) -> bool {
         self.at(play.slot()).is_some_and(|now| {
             now.play == play
                 && match now.state {
-                    PlayState::Waiting { .. } | PlayState::Playing => true,
+                    PlayState::Waiting { .. }
+                    | PlayState::Playing
+                    | PlayState::FadingOut { .. } => true,
                     PlayState::Kept => false,
                 }
         })
@@ -364,15 +405,13 @@ impl Plays {
         self.0.iter().flatten()
     }
 
-    /// The plays the Mixer hears, playing or kept, from the lowest: by priority level, then
-    /// by start order. So a play that fades in blends from what the plays below it offer.
+    /// The plays the Mixer hears, playing, kept or in their Fade out, from the lowest: by
+    /// priority level, then by start order. So a play that fades blends with what the plays
+    /// below it offer.
     pub fn sounding(&self) -> impl Iterator<Item = Play> {
         let mut plays = self.0;
         plays.sort_unstable_by_key(|play| play.map(|play| (play.priority, play.order)));
-        plays
-            .into_iter()
-            .flatten()
-            .filter(|play| matches!(play.state, PlayState::Playing | PlayState::Kept))
+        plays.into_iter().flatten().filter(Play::sounds)
     }
 }
 

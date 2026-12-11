@@ -1,5 +1,5 @@
 // What the engine reported last, kept in step with its replies. A calculation.
-import type { Button, ChannelLevel, ColourPalette, Grouped, GroupMaster, HeldLight, Levels, Library, LookPriority, Output, Patched, PositionPalette, Project, ProjectOutput, Reply, SavedLook, ShowFile, State, Status, Unopened } from "./engine-api";
+import type { Button, ChannelLevel, ColourPalette, Grouped, GroupMaster, HeldLight, Levels, Library, LookFadeOut, LookPriority, Output, Patched, PositionPalette, Project, ProjectOutput, Reply, SavedLook, ShowFile, State, Status, Unopened } from "./engine-api";
 
 export interface Picture {
   state: State;
@@ -18,6 +18,8 @@ export interface Picture {
   locked: boolean;
   /** The priority level of each saved look. */
   priorities: LookPriority[];
+  /** The Fade out of each saved look, in seconds. */
+  fade_outs: LookFadeOut[];
   /** Every patched fixture, by number. */
   patch: Patched[];
   /** Every group, in the order they were made. */
@@ -53,8 +55,8 @@ export function decode(text: string): Reply | undefined {
   const keys = Object.keys(value);
   if (keys.length !== 1) return undefined;
   const body = value[keys[0] ?? ""];
-  if (keys[0] === "Picture" && !(isParts(body) && isLooks(body.looks) && isButtons(body.buttons) && isPage(body.pages) && typeof body.locked === "boolean" && isPriorities(body.priorities) && Array.isArray(body.universes) && body.universes.every(Array.isArray))) return undefined;
-  if (keys[0] === "Changed" && !(isParts(body) && (body.looks === null || isLooks(body.looks)) && (body.buttons === null || isButtons(body.buttons)) && (body.pages === null || isPage(body.pages)) && (body.locked === null || typeof body.locked === "boolean") && (body.priorities === null || isPriorities(body.priorities)) && Array.isArray(body.channels) && body.channels.every(isChannel))) return undefined;
+  if (keys[0] === "Picture" && !(isParts(body) && isLooks(body.looks) && isButtons(body.buttons) && isPage(body.pages) && typeof body.locked === "boolean" && isPriorities(body.priorities) && isFadeOuts(body.fade_outs) && Array.isArray(body.universes) && body.universes.every(Array.isArray))) return undefined;
+  if (keys[0] === "Changed" && !(isParts(body) && (body.looks === null || isLooks(body.looks)) && (body.buttons === null || isButtons(body.buttons)) && (body.pages === null || isPage(body.pages)) && (body.locked === null || typeof body.locked === "boolean") && (body.priorities === null || isPriorities(body.priorities)) && (body.fade_outs === null || isFadeOuts(body.fade_outs)) && Array.isArray(body.channels) && body.channels.every(isChannel))) return undefined;
   if (keys[0] === "Started" && !(isObject(body) && isPlayId(body.play))) return undefined;
   if (keys[0] === "SaveFailed" && !(isObject(body) && typeof body.why === "string" && Object.hasOwn(SAVE_FAILURE, body.why))) return undefined;
   return value as Reply;
@@ -104,10 +106,14 @@ const isLevel = (level: unknown): boolean => level === "Low" || level === "Norma
 const isPriorities = (priorities: unknown): boolean =>
   Array.isArray(priorities) && priorities.every((each) => isObject(each) && Number.isSafeInteger(each.look) && isLevel(each.priority));
 
+/** The options of a cue stack read its Fade out in seconds. */
+const isFadeOuts = (fadeOuts: unknown): boolean =>
+  Array.isArray(fadeOuts) && fadeOuts.every((each) => isObject(each) && Number.isSafeInteger(each.look) && typeof each.seconds === "number");
+
 const isPlay = (play: unknown): boolean =>
   isObject(play) && isPlayId(play.play) && Number.isSafeInteger(play.look) &&
   isLevel(play.priority) &&
-  (play.state === "Playing" || play.state === "Kept" || (isObject(play.state) && isObject(play.state.Waiting)));
+  (play.state === "Playing" || play.state === "Kept" || (isObject(play.state) && (isObject(play.state.Waiting) || isObject(play.state.FadingOut))));
 
 const singleTag = (value: unknown): value is Record<string, unknown> =>
   isObject(value) && Object.keys(value).length === 1;
@@ -167,8 +173,8 @@ export function receive(picture: Picture | undefined, reply: Reply): Picture | u
   if (typeof reply === "string") return picture;
   if ("Picture" in reply) return reply.Picture;
   if (!("Changed" in reply) || picture === undefined) return picture;
-  const { state, project, show, library, channels, looks, buttons, pages, locked, priorities, frame, patch, groups, group_masters, palettes, position_palettes, lights, adapters, ddp } = reply.Changed;
-  return { state, project, show, library, looks: looks ?? picture.looks, buttons: buttons ?? picture.buttons, pages: pages ?? picture.pages, locked: locked ?? picture.locked, priorities: priorities ?? picture.priorities, universes: merge(picture.universes, channels), frame, patch: patch ?? picture.patch, groups: groups ?? picture.groups, group_masters: group_masters ?? picture.group_masters, palettes: palettes ?? picture.palettes, position_palettes: position_palettes ?? picture.position_palettes, lights: hold(picture.lights, lights), adapters, ddp };
+  const { state, project, show, library, channels, looks, buttons, pages, locked, priorities, fade_outs, frame, patch, groups, group_masters, palettes, position_palettes, lights, adapters, ddp } = reply.Changed;
+  return { state, project, show, library, looks: looks ?? picture.looks, buttons: buttons ?? picture.buttons, pages: pages ?? picture.pages, locked: locked ?? picture.locked, priorities: priorities ?? picture.priorities, fade_outs: fade_outs ?? picture.fade_outs, universes: merge(picture.universes, channels), frame, patch: patch ?? picture.patch, groups: groups ?? picture.groups, group_masters: group_masters ?? picture.group_masters, palettes: palettes ?? picture.palettes, position_palettes: position_palettes ?? picture.position_palettes, lights: hold(picture.lights, lights), adapters, ddp };
 }
 
 /** The lights after a change: a changed light replaces the one before, and a light that holds no part goes. */

@@ -37,8 +37,8 @@ pub use clock::{BEATS_PER_BAR, BeatTime, Bpm, Clock, Reading, Source, When, beat
 pub use evaluate::{Binding, Elapsed, Item, MAX_DEPTH, Node, Program, Sampled};
 mod mix;
 pub use mix::{
-    End, FadeIn, GRABS, Grab, GrabChange, GrabEntry, Grabs, Holding, Offers, SOURCES, stops,
-    unkept, wins,
+    End, Fade, GRABS, Grab, GrabChange, GrabEntry, Grabs, Holding, Offers, Progress, SOURCES,
+    stops, unkept, wins,
 };
 mod output;
 mod patch;
@@ -47,9 +47,9 @@ mod project;
 mod show;
 
 pub use api::{
-    Button, Cue, CueColour, CueEntry, CuePosition, CueValues, Definition, HeldLight, LookPriority,
-    OutOfRange, Palette, Pattern, Percent, Period, Press, Real, Repeat, SavedLook, Sequence,
-    SequenceItem, Speed, Swatches, Use, WaveTarget, Width,
+    Button, Cue, CueColour, CueEntry, CuePosition, CueValues, Definition, HeldLight, LookFadeOut,
+    LookPriority, OutOfRange, Palette, Pattern, Percent, Period, Press, Real, Repeat, SavedLook,
+    Sequence, SequenceItem, Speed, Swatches, Use, WaveTarget, Width,
 };
 pub use channel::{
     ADDRESSES, CHANNELS, Channel, ChannelLevel, ChannelNumbers, ChannelSet, Channels, Configured,
@@ -632,6 +632,9 @@ pub enum Command {
     /// Set the Fade in of the cue of the cue stack `look` to `seconds` (M9). A play of it
     /// that runs takes the new time at once.
     SetFadeIn { look: u16, seconds: Real },
+    /// Set the Fade out of the cue stack `look` to `seconds` (M9, M21). A play of it takes
+    /// the new time at its stop.
+    SetFadeOut { look: u16, seconds: Real },
     /// Play a saved look at its priority level: answered `Started` with its play. The look
     /// playing or kept already starts afresh, as the latest start.
     StartLook {
@@ -711,6 +714,7 @@ impl Command {
             | Self::LockExecute { .. }
             | Self::SetPriorityLevel { .. }
             | Self::SetFadeIn { .. }
+            | Self::SetFadeOut { .. }
             | Self::SetMixRules { .. }
             | Self::AddGroupMaster { .. }
             | Self::SetGroupMaster { .. } => Kind::Edit,
@@ -838,6 +842,12 @@ pub enum EngineCommand {
     /// The plan of `play` arrives with this command: the play keeps its start order.
     Plan {
         play: PlayId,
+    },
+    /// `play` stops, if it plays: from this frame its channels go to the value below in
+    /// `time`, its Fade out (M20). Then the tick ends it.
+    FadeOut {
+        play: PlayId,
+        time: Duration,
     },
     /// `play` ends; its plan goes back to be freed.
     Release {
@@ -1015,6 +1025,11 @@ impl State {
                     rules,
                     ..state
                 }
+            }
+            EngineCommand::FadeOut { play, time } => {
+                let mut plays = state.plays;
+                plays.fade_out(play, state.now, time);
+                State { plays, ..state }
             }
             EngineCommand::Release { play } => {
                 let mut plays = state.plays;

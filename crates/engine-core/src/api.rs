@@ -349,6 +349,12 @@ impl Real {
         }
         u16::try_from((u64::from(self.0) * u64::from(u16::MAX) + whole / 2) / whole).ok()
     }
+
+    /// As a time, for a value in seconds.
+    pub fn duration(self) -> core::time::Duration {
+        let micros = 1_000_000 / u64::from(Self::UNIT);
+        core::time::Duration::from_micros(u64::from(self.0) * micros)
+    }
 }
 
 impl Serialize for Real {
@@ -405,8 +411,7 @@ impl Cue {
 
     /// The time that the cue takes to reach its values when its cue stack starts.
     pub fn fade_in(&self) -> core::time::Duration {
-        let micros = 1_000_000 / u64::from(Real::UNIT);
-        core::time::Duration::from_micros(u64::from(self.fade_in.0) * micros)
+        self.fade_in.duration()
     }
 
     pub fn as_slice(&self) -> &[CueEntry] {
@@ -712,6 +717,15 @@ impl Button {
 pub struct LookPriority {
     pub look: u16,
     pub priority: crate::PriorityLevel,
+}
+
+/// The Fade out of a saved look, in seconds (M9, M21). A pair `{look, seconds}` on the wire.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+pub struct LookFadeOut {
+    pub look: u16,
+    pub seconds: Real,
 }
 
 /// Each saved row contains exactly one definition, under `sequence`, `pattern` or `cue`.

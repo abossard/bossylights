@@ -51,7 +51,7 @@ use engine::{
     Sends, Snapshot, TickStatus,
 };
 use engine_core::{
-    ColourPalette, Definition, GroupMaster, HeldLight, Kind, LookPriority, Position,
+    ColourPalette, Definition, GroupMaster, HeldLight, Kind, LookFadeOut, LookPriority, Position,
     PositionPalette, Rgb, ShowFile, Text,
 };
 use library::Shelf;
@@ -398,6 +398,7 @@ struct Picture {
     pages: u16,
     locked: bool,
     priorities: Arc<[LookPriority]>,
+    fade_outs: Arc<[LookFadeOut]>,
     /// Compare authored revisions for deltas without pinning their compiled plans.
     source: Weak<Looks>,
     /// What the grabs hold, in light order.
@@ -433,6 +434,11 @@ impl Picture {
                 moment
                     .priorities
                     .get_or_init(|| moment.looks.priorities().collect()),
+            ),
+            fade_outs: Arc::clone(
+                moment
+                    .fade_outs
+                    .get_or_init(|| moment.looks.fade_outs().collect()),
             ),
             source: Arc::downgrade(&moment.looks),
             held: Arc::clone(&moment.held),
@@ -491,6 +497,7 @@ struct Moment {
     rows: OnceLock<Arc<[SavedLook]>>,
     buttons: OnceLock<Arc<[Button]>>,
     priorities: OnceLock<Arc<[LookPriority]>>,
+    fade_outs: OnceLock<Arc<[LookFadeOut]>>,
     /// What the grabs hold, from the front's book.
     held: Arc<[Held]>,
 }
@@ -553,6 +560,7 @@ impl Moment {
             rows: OnceLock::new(),
             buttons: OnceLock::new(),
             priorities: OnceLock::new(),
+            fade_outs: OnceLock::new(),
             held: sender.held_lights().into_iter().map(Held::from).collect(),
         }
     }
@@ -2005,6 +2013,7 @@ fn picture(now: &Picture, show: ShowFile) -> Option<String> {
         pages: now.pages,
         locked: now.locked,
         priorities: &now.priorities,
+        fade_outs: &now.fade_outs,
         show,
         universes: now.snapshot.universes(),
         frame: now.snapshot.bytes(),
@@ -2166,6 +2175,7 @@ fn changed(last: &Picture, now: &Picture, show: ShowFile) -> Option<String> {
     let pages = new_looks.then_some(now.pages);
     let locked = new_looks.then_some(now.locked);
     let priorities = new_looks.then_some(now.priorities.as_ref());
+    let fade_outs = new_looks.then_some(now.fade_outs.as_ref());
     json(&Reply::Changed {
         state: now.snapshot.performance(),
         project: now.project,
@@ -2182,6 +2192,7 @@ fn changed(last: &Picture, now: &Picture, show: ShowFile) -> Option<String> {
         pages,
         locked,
         priorities,
+        fade_outs,
         show,
         channels: &channels,
         frame: now.snapshot.bytes(),

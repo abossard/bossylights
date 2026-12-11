@@ -1,5 +1,5 @@
 {
-  "e2e/workflows/cue-fade.spec.ts": "7706503948adfffc41a862f6c17b5771e38769a279145be60f651012adade251",
+  "e2e/workflows/cue-fade.spec.ts": "e8a57f5df8dd4a33f6faee2e771e1c984db97a29ebbdeaa89cb337d07fd66920",
   "e2e/workflows/cue-record.spec.ts": "e2b3b8a273cc8e2af00409aaa289c0b6cb909bc17eac593a887f7aa66db810eb",
   "e2e/workflows/exec-grid.spec.ts": "2e8f9a30ed6b3ef2b52c7d5c6bd5eb69823f4552835c1715e0e67d583cec6953",
   "e2e/workflows/fixture-options.spec.ts": "92206e48318529a7f68e306b80d577dbb19d48bb7ec2b3cd5cce86e1bea9805c",

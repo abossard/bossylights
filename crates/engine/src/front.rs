@@ -401,6 +401,10 @@ enum Change {
     Layout {
         looks: Looks,
     },
+    /// The looks with another Fade out of a cue stack: its plays take it at their stop.
+    FadeOut {
+        looks: Looks,
+    },
     /// The looks with the priority level of `look` set to `priority`.
     Priority {
         looks: Looks,
@@ -700,6 +704,9 @@ impl Base {
                 self.patch.fits_looks(looks.rows())?;
                 Change::PutLook { looks }
             }
+            LookCommand::SetFadeOut { look, seconds } => Change::FadeOut {
+                looks: self.looks.with_fade_out(look, seconds)?,
+            },
             LookCommand::StartLook { look, when, usage } => {
                 let plan = self.looks.plan(look)?;
                 if plan.is_static() && usage.repeat == Repeat::Once {
@@ -1177,7 +1184,7 @@ impl Sender {
             }
             Change::Record => self.record_cue()?,
             Change::PositionPalette { name, runs } => self.store_positions(name, &runs)?,
-            Change::Layout { looks } => {
+            Change::Layout { looks } | Change::FadeOut { looks } => {
                 self.looks = Arc::new(looks);
                 Begun::Queued
             }
@@ -1210,7 +1217,15 @@ impl Sender {
                                 apply_hold(slot, HoldEvent::KeepSent);
                             }
                         }
-                        End::Remove => self.release(play)?,
+                        End::Remove => {
+                            let time = self.looks.fade_out(live.look).duration();
+                            if time.is_zero() {
+                                self.release(play)?;
+                            } else {
+                                // the tick ends it after its Fade out (M20)
+                                self.push(EngineCommand::FadeOut { play, time }, Brings::Nothing)?;
+                            }
+                        }
                     },
                     Some(_) | None => {}
                 }
@@ -2155,6 +2170,7 @@ impl Sender {
             | EngineCommand::Start { .. }
             | EngineCommand::Priority { .. }
             | EngineCommand::Keep { .. }
+            | EngineCommand::FadeOut { .. }
             | EngineCommand::Rules { .. }
             | EngineCommand::Plan { .. }
             | EngineCommand::Release { .. }

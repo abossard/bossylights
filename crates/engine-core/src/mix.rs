@@ -4,7 +4,7 @@
 //!
 //! | Step | Rule |
 //! |---|---|
-//! | 1 Offers | a live source offers a byte, or a 16-bit pair as one word. A source may offer nothing at a moment (a gap): a lower source shows through. A channel nobody offers keeps its rest. During the Fade in of a play, it offers on each fade channel a word between the value below and its own word (M9, M20) |
+//! | 1 Offers | a live source offers a byte, or a 16-bit pair as one word. A source may offer nothing at a moment (a gap): a lower source shows through. A channel nobody offers keeps its rest. During the Fade in and the Fade out of a play, it offers on each fade channel a word between the value below and its own word. In its Fade out it offers no wheel, shutter or macro channel (M9, M20) |
 //! | 2 Priority level | the programmer (a direct grab) over High over Normal over Low (M14, M15) |
 //! | 3 Among equals | the latest start. A channel with `highest`: the greater brightness (the distance from `dark`, 16 bits on a pair), the latest on a tie |
 //! | 4 Raw hold | replaces the byte, also with 0 (`Channels`) |
@@ -17,7 +17,7 @@
 //!
 //! | A source ends | [`MixRules`] | What is left |
 //! |---|---|---|
-//! | a play, `StopLook` or a once look reaches its end | [`OtherEnd::Reveal`] | nothing: what is underneath shows |
+//! | a play, `StopLook` or a once look reaches its end | [`OtherEnd::Reveal`] | nothing: what is underneath shows. After `StopLook`, a play with a Fade out fades to it first (M20) |
 //! | a play, `StopLook` or a once look reaches its end | [`OtherEnd::Stay`] | kept; a channel in a gap keeps none |
 //! | a play, `ReleaseHold` | any | nothing |
 //! | a grab, `EndGrab` | any | kept: its offers at its start, until released |
@@ -25,7 +25,7 @@
 //! | a kept play, rules change to `Reveal` | | nothing. A kept grab stays |
 
 use crate::channel::{ADDRESSES, CHANNELS, Channels, Field, Levels, Pair, SourceTag};
-use crate::playback::{PLAYS, PlayState, Plays, PriorityLevel};
+use crate::playback::{PLAYS, Play, PlayState, Plays, PriorityLevel};
 use crate::{MixRules, OtherEnd};
 use core::time::Duration;
 
@@ -179,24 +179,44 @@ impl Grabs {
     }
 }
 
-/// How far a play is into its Fade in: `elapsed` of `time` (M9). A fade channel goes in a
-/// straight line from the value below to the value of the cue; at the end of `time` and
-/// after it, it has the value of the cue. Wheels, shutter and macro channels jump (M20).
+/// `elapsed` of a fade that takes `time`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct FadeIn {
+pub struct Progress {
     pub elapsed: Duration,
     pub time: Duration,
 }
 
-impl FadeIn {
-    /// The word that is the part `elapsed / time` of the way from `below` to `to`, rounded
-    /// to the nearest.
-    fn word(self, below: u16, to: u16) -> u16 {
-        let (elapsed, time) = (self.elapsed.as_nanos(), self.time.as_nanos());
-        if elapsed >= time {
-            return to;
+impl Progress {
+    /// The part done, as a numerator and a denominator: all of it at the end of `time`, and
+    /// after it.
+    fn done(self) -> (u128, u128) {
+        let time = self.time.as_nanos();
+        if time == 0 {
+            return (1, 1);
         }
-        let step = (u128::from(below.abs_diff(to)) * elapsed + time / 2) / time;
+        (self.elapsed.as_nanos().min(time), time)
+    }
+}
+
+/// How far a play is into its Fade in, and after its stop into its Fade out (M9, M20). A
+/// fade channel goes in a straight line from the value below to the value of the cue in
+/// the Fade in, then stays there. In the Fade out it goes in a straight line back to the
+/// value below, from where its Fade in was at the stop. Wheels, shutter and macro
+/// channels jump (M20).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Fade {
+    pub fade_in: Progress,
+    pub fade_out: Option<Progress>,
+}
+
+impl Fade {
+    /// The word on the way from `below` to `to` that the Fade in reached, less the part of
+    /// the Fade out, rounded to the nearest.
+    fn word(self, below: u16, to: u16) -> u16 {
+        let (done, of) = self.fade_in.done();
+        let (out, out_of) = self.fade_out.map_or((0, 1), Progress::done);
+        let (part, whole) = (done * (out_of - out), of * out_of);
+        let step = (u128::from(below.abs_diff(to)) * part + whole / 2) / whole;
         let step = u16::try_from(step).unwrap_or(u16::MAX);
         if to > below {
             below.saturating_add(step)
@@ -208,8 +228,9 @@ impl FadeIn {
 
 /// One frame's steps 1 to 3: each source offers its words, and each offer takes its
 /// channel, or its pair, from what holds it when it wins. The order of the offers matters
-/// only for a play in its Fade in: it blends from the value that the channel has when it
-/// offers. An offer past the space, or of a source that is not sounding, does nothing.
+/// only for a play in its Fade in or Fade out: it blends with the value that the channel
+/// has when it offers. An offer past the space, or of a source that is not sounding, does
+/// nothing.
 pub struct Offers<'a> {
     pub(crate) channels: &'a mut Channels,
     pub(crate) plays: &'a Plays,
@@ -217,9 +238,9 @@ pub struct Offers<'a> {
 }
 
 impl Offers<'_> {
-    /// `word` on `at` from the play in `slot`, `fade` into its Fade in: a byte takes its
-    /// high byte.
-    pub fn play(&mut self, slot: usize, at: Field, word: u16, fade: FadeIn) {
+    /// `word` on `at` from the play in `slot`, as far as `fade` is: a byte takes its high
+    /// byte.
+    pub fn play(&mut self, slot: usize, at: Field, word: u16, fade: Fade) {
         if slot < PLAYS {
             self.offer(slot, at, word, Some(fade));
         }
@@ -233,14 +254,10 @@ impl Offers<'_> {
     /// Entry `by` of the source table, while it sounds.
     fn source(&self, by: usize) -> Option<Source> {
         match by.checked_sub(PLAYS) {
-            None => self
-                .plays
-                .at(by)
-                .filter(|play| matches!(play.state, PlayState::Playing | PlayState::Kept))
-                .map(|play| Source {
-                    level: Level::CueStack(play.priority),
-                    order: play.order,
-                }),
+            None => self.plays.at(by).filter(Play::sounds).map(|play| Source {
+                level: Level::CueStack(play.priority),
+                order: play.order,
+            }),
             Some(entry) => self
                 .grabs
                 .0
@@ -254,7 +271,7 @@ impl Offers<'_> {
         }
     }
 
-    fn offer(&mut self, by: usize, at: Field, word: u16, fade: Option<FadeIn>) {
+    fn offer(&mut self, by: usize, at: Field, word: u16, fade: Option<Fade>) {
         let (Some(new), Some(tag)) = (self.source(by), SourceTag::of(by)) else {
             return;
         };
@@ -290,6 +307,10 @@ impl Offers<'_> {
         };
         let offered = match fade {
             Some(fade) if flags.fades() => fade.word(now, offered),
+            // a jump channel in the Fade out: the value below shows
+            Some(Fade {
+                fade_out: Some(_), ..
+            }) => return,
             Some(_) | None => offered,
         };
         if !takes(

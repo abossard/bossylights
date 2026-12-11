@@ -21,8 +21,8 @@ use alloc::collections::{BTreeMap, BTreeSet};
 use alloc::sync::Arc;
 use alloc::vec::Vec;
 use engine_core::{
-    Button, Definition, GridCell, LOOKS, LookPriority, MixRules, Press, PriorityLevel, Real,
-    Refusal, SavedLook,
+    Button, Definition, GridCell, LOOKS, LookFadeOut, LookPriority, MixRules, Press, PriorityLevel,
+    Real, Refusal, SavedLook,
 };
 use rig::Patch;
 
@@ -59,8 +59,16 @@ pub struct Looks {
     more_pages: u16,
     /// Whether Execute is locked (Q23). The show file does not keep it.
     locked: bool,
-    /// The priority level of each look that the operator set, by look (M16).
-    priorities: BTreeMap<u16, PriorityLevel>,
+    /// The options of each cue stack that the operator set, by look.
+    options: BTreeMap<u16, StackOptions>,
+}
+
+/// The options of a cue stack: its priority level (M16) and its Fade out in seconds (M9,
+/// M21). A cue stack with none is on Normal (M14), with a Fade out of 0 s (M21).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+struct StackOptions {
+    priority: PriorityLevel,
+    fade_out: Real,
 }
 
 impl Looks {
@@ -217,7 +225,7 @@ impl Looks {
 
     /// The priority level of `look`: Normal when the operator set none (M14).
     pub fn priority(&self, look: u16) -> PriorityLevel {
-        self.priorities.get(&look).copied().unwrap_or_default()
+        self.options(look).priority
     }
 
     /// The priority level of each saved look, by look.
@@ -234,8 +242,35 @@ impl Looks {
             return Err(Refusal::NoSuchLook);
         }
         let mut next = self.clone();
-        next.priorities.insert(look, priority);
+        next.options.entry(look).or_default().priority = priority;
         Ok(next)
+    }
+
+    /// The Fade out of `look`: 0 s when the operator set none (M21).
+    pub fn fade_out(&self, look: u16) -> Real {
+        self.options(look).fade_out
+    }
+
+    /// The Fade out of each saved look, by look.
+    pub fn fade_outs(&self) -> impl Iterator<Item = LookFadeOut> + '_ {
+        self.saved.keys().map(|&look| LookFadeOut {
+            look,
+            seconds: self.fade_out(look),
+        })
+    }
+
+    /// The looks with the Fade out of the cue stack `look` set to `seconds` (M9, M21).
+    pub fn with_fade_out(&self, look: u16, seconds: Real) -> Result<Self, Refusal> {
+        if self.get(look).is_none() {
+            return Err(Refusal::NoSuchLook);
+        }
+        let mut next = self.clone();
+        next.options.entry(look).or_default().fade_out = seconds;
+        Ok(next)
+    }
+
+    fn options(&self, look: u16) -> StackOptions {
+        self.options.get(&look).copied().unwrap_or_default()
     }
 
     /// The looks with the Fade in of the cue of `look` set to `seconds` (M9). Refused for a
@@ -309,14 +344,15 @@ impl Looks {
     }
 
     /// Restore the complete graph before following references, then the `pages` pages
-    /// of Execute and its buttons, then the priority level of each look. File order is by
-    /// ID, so a child can occur after its parents. Execute is unlocked.
+    /// of Execute and its buttons, then the priority level and the Fade out of each look.
+    /// File order is by ID, so a child can occur after its parents. Execute is unlocked.
     pub fn restore(
         saved: impl IntoIterator<Item = SavedLook>,
         rules: MixRules,
         buttons: impl IntoIterator<Item = Button>,
         pages: u16,
         priorities: impl IntoIterator<Item = LookPriority>,
+        fade_outs: impl IntoIterator<Item = LookFadeOut>,
         patch: &Patch,
     ) -> Result<Self, Unrestored> {
         let more_pages = pages
@@ -342,8 +378,12 @@ impl Looks {
         let all = buttons.into_iter().try_fold(all, |all, button| {
             all.place(button).map_err(Unrestored::Refused)
         })?;
-        priorities.into_iter().try_fold(all, |all, row| {
+        let all = priorities.into_iter().try_fold(all, |all, row| {
             all.prioritise(row.look, row.priority)
+                .map_err(Unrestored::Refused)
+        })?;
+        fade_outs.into_iter().try_fold(all, |all, row| {
+            all.with_fade_out(row.look, row.seconds)
                 .map_err(Unrestored::Refused)
         })
     }
@@ -361,7 +401,7 @@ impl Looks {
         next.saved.remove(&look);
         next.plans.remove(&look);
         next.buttons.remove(&look);
-        next.priorities.remove(&look);
+        next.options.remove(&look);
         Ok(next)
     }
 

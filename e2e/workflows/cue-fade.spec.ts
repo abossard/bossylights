@@ -10,14 +10,19 @@ const OUTPUT = 1;
 /** The Fade in of Cue stack 2: the text in the field "Fade in", and the time in milliseconds. */
 const FADE_IN = "1.5";
 const FADE_MS = 1500;
+/** The Fade out of Cue stack 2: the text in the field "Fade out", and the time in milliseconds. */
+const FADE_OUT = "2.5";
+const FADE_OUT_MS = 2500;
+/** The home value of Green of the Mover, at 1/17. It is the value below of Green when no cue stack controls it. */
+const HOME_GREEN = 51;
 
 /** Each channel of universe 1 that is not 0, with its value, for example { "1/21": 5 }. */
 type Lit = Record<string, number>;
 
 const litOf = (channels: number[]): Lit => Object.fromEntries(channels.flatMap((value, at): [string, number][] => (value > 0 ? [[`1/${at + 1}`, value]] : [])));
 
-/** The output at rest: only the colour macro of the Mover, 5 at 1/21. */
-const REST: Lit = { "1/21": 5 };
+/** The output at rest: the home value of Green of the Mover, 51 at 1/17, and the colour macro of the Mover, 5 at 1/21. */
+const REST: Lit = { "1/17": HOME_GREEN, "1/21": 5 };
 /**
  * Cue stack 1: the Mover at 50% with Green 80% and Blue 100%. Its intensity gives 128 at its two dimmer channels, Spot at 1/6 and Wash at 1/14.
  * The Wash mixes the colour: 204 at 1/17 and 255 at 1/18. The colour wheel of the Spot goes to the nearest colour, Light blue: 108 at 1/8 (A 20).
@@ -26,7 +31,7 @@ const LIGHT_BLUE: Lit = { "1/6": 128, "1/8": 108, "1/14": 128, "1/17": 204, "1/1
 /** Cue stack 2: the Mover at full with Red 100% and Green 60%: 255 at 1/6, 1/14 and 1/16, and 153 at 1/17. The nearest colour of the wheel is Orange: 36 at 1/8. */
 const ORANGE: Lit = { "1/6": 255, "1/8": 36, "1/14": 255, "1/16": 255, "1/17": 153, "1/21": 5 };
 /** Cue stack 3: the UV wash at 50%, 128 at its dimmer at 1/27. */
-const UV_HALF: Lit = { "1/21": 5, "1/27": 128 };
+const UV_HALF: Lit = { "1/17": HOME_GREEN, "1/21": 5, "1/27": 128 };
 /** The colour wheel of the Mover is a jump channel. From the frame of the start it has the value of Cue stack 2: Orange, 36. */
 const WHEEL = { channel: "Color wheel", value: 36 };
 
@@ -36,16 +41,18 @@ type Fade = { channel: string; start: number; end: number };
 /**
  * The two starts of Cue stack 2: from rest, and over Cue stack 1. The colour of a cue sets red, green and blue together (A 15),
  * so Cue stack 2 also sets Blue to 0. The White channel of the Wash stays at 0, because each fade channel goes in its own straight line.
+ * `wheel` is the value below of the colour wheel: 0 at rest, and Light blue, 108, of Cue stack 1.
  */
-const STARTS: Array<{ over: string | null; below: Lit; fades: Fade[] }> = [
+const STARTS: Array<{ over: string | null; below: Lit; wheel: number; fades: Fade[] }> = [
   {
     over: null,
     below: REST,
+    wheel: 0,
     fades: [
       { channel: "Spot: Dimmer", start: 0, end: 255 },
       { channel: "Wash: Dimmer", start: 0, end: 255 },
       { channel: "Red", start: 0, end: 255 },
-      { channel: "Green", start: 0, end: 153 },
+      { channel: "Green", start: HOME_GREEN, end: 153 },
       { channel: "Blue", start: 0, end: 0 },
       { channel: "White", start: 0, end: 0 },
     ],
@@ -53,6 +60,7 @@ const STARTS: Array<{ over: string | null; below: Lit; fades: Fade[] }> = [
   {
     over: "Cue stack 1",
     below: LIGHT_BLUE,
+    wheel: 108,
     fades: [
       { channel: "Spot: Dimmer", start: 128, end: 255 },
       { channel: "Wash: Dimmer", start: 128, end: 255 },
@@ -154,12 +162,15 @@ function startOf(frames: Frame[], device: string, after: number): number {
 }
 
 /**
- * Starts Cue stack 2 from rest, then over Cue stack 1, on `engine`, and checks each frame of its Fade in at the fake DDP device `device`.
+ * Starts and stops Cue stack 2 from rest, then over Cue stack 1, on `engine`, and checks each frame of its Fade in and of its Fade out `fadeOut`,
+ * in milliseconds, at the fake DDP device `device`.
  * At the frame of the start each fade channel has the value below, and the colour wheel has the value of the cue at once.
  * Then each fade channel goes in a straight line to the value of the cue in 1.5 s, and stays there.
+ * At the frame of the stop the colour wheel has the value below at once. With a Fade out of 0 s each fade channel also has the value below at once.
+ * Else each fade channel has the value of the cue at the frame of the stop, then goes in a straight line to the value below in the Fade out, and stays there.
  */
-async function startsWithFadeIn(page: Page, { engine, clock, recording }: { engine: string; clock: Clock; recording: Recorder }, debug: Locator, device: string, check: (checked: Checked) => void) {
-  for (const { over, below, fades } of STARTS) {
+async function startsAndStops(page: Page, { engine, clock, recording }: { engine: string; clock: Clock; recording: Recorder }, debug: Locator, device: string, fadeOut: number, check: (checked: Checked) => void) {
+  for (const { over, below, wheel, fades } of STARTS) {
     // Over Cue stack 1: start it first. Its Fade in is 0 s, so its values are at the output at once.
     if (over) {
       await toggle(buttonOf(page, over), true);
@@ -180,9 +191,22 @@ async function startsWithFadeIn(page: Page, { engine, clock, recording }: { engi
     check(expectNoDroppedFrames(frames, { fixture: "Mover", channel: "Spot: Dimmer", from: before, to: end }));
     await expectOutput(engine, debug, ORANGE);
 
-    // Stop Cue stack 2: the output goes back to the value below. Stop Cue stack 1: the output is at rest.
+    // Stop Cue stack 2, and advance the Fade out and 0.5 s more. The button shows the stop at once. The output goes back to the value below.
+    const running = await clock.now();
     await toggle(buttonOf(page, "Cue stack 2"), false);
+    await clock.advance(fadeOut + 500);
+    const last = await clock.now();
+    const stopped = recording.read();
+    const stop = startOf(stopped.frames, device, running);
+    check(expectValue(stopped, { fixture: "Mover", channel: WHEEL.channel, from: stop, to: last, value: wheel }));
+    for (const { channel, start: value, end } of fades) {
+      if (fadeOut === 0) check(expectValue(stopped, { fixture: "Mover", channel, from: stop, to: last, value }));
+      else check(expectFade(stopped, { fixture: "Mover", channel, from: stop, to: stop + fadeOut, start: end, end: value, tolerance: { frames: 0, value: 1 } }));
+    }
+    check(expectNoDroppedFrames(stopped, { fixture: "Mover", channel: "Spot: Dimmer", from: running, to: last }));
     await expectOutput(engine, debug, below);
+
+    // Stop Cue stack 1: its Fade out is 0 s. The output is at rest.
     if (over) {
       await toggle(buttonOf(page, over), false);
       await expectOutput(engine, debug, REST);
@@ -198,11 +222,20 @@ async function startsWithFadeIn(page: Page, { engine, clock, recording }: { engi
 // so the colour wheel is the jump channel of this test. The test reads each frame of a fake DDP device in virtual time, and the debug mode of the output.
 // On one priority level the intensity is HTP (Q24, LEVEL-HTP-LTP). So Cue stack 1 is on the level Low, and Cue stack 2 on Normal has control of each channel that it sets (M15).
 // The show file keeps the Fade in: the desk opens the show file again, the field shows 1.5, and the two starts of Cue stack 2 give the same frames again.
-// The decision for a missing decision, in DECISIONS.md:
+// STACK-FADE-OUT (Q17, Q24, M9, M20, M21): each cue stack has a Fade out time in seconds (M9, M21). A new cue stack has 0 s (M21): the stop of Cue stack 2 is a jump
+// to the value below (M20). The operator sets the Fade out of Cue stack 2 to 2.5 s in its options. When Cue stack 2 stops, each fade channel goes in a straight line
+// from the value of the cue to the value below in 2.5 s, then it stays there. The value below is the value of Cue stack 1, or at rest the home value (M20).
+// Green of the Mover has the home value 51 (FIXT-HOME), so the value below at rest is not 0. The colour wheel jumps to the value below at the frame of the stop (M20).
+// The show file keeps the Fade out: after the desk opens the show file again, the field shows 2.5, and the two stops give the same frames again.
+// The decisions for a missing decision, in DECISIONS.md:
 // (A 39) The options of a cue stack have the field "Fade in" after "Rows", as the Fade in time of a cue in the Cue Stack window of MagicQ. It holds the Fade in
 // of the cue of the cue stack, in seconds. A new cue has 0 s, so Record does not change the output (M12). Type a time, for example 1.5, then press Enter or leave
 // the field, as for "Columns". The fade starts at the frame of the start: there the fade channels have the value below.
-test("set the Fade in of a cue stack to 1.5 s in its options: when it starts, the intensity and the colour of the Mover go in a straight line from the value below to the values of the cue in 1.5 s, from rest and over a cue stack on the level Low, and the colour wheel jumps at once; the show file keeps the Fade in", { tag: ["@CUE-FADE-IN"] }, async ({ page, engine: ENGINE, show, reopen, network, clock, recording, check }, testInfo) => {
+// (A 40) The options of a cue stack have the field "Fade out" after "Fade in", as the Release time of a MagicQ cue stack. It holds the Fade out of the cue stack,
+// in seconds. Type a time, then press Enter or leave the field, as for "Fade in". A press on the button stops the cue stack at once, and the button shows it stopped
+// during the Fade out. The Fade out starts at the frame of the stop. There the fade channels have the values of the cue, and wheels, shutter and macro channels have
+// the value below.
+test("set the Fade in of a cue stack to 1.5 s and its Fade out to 2.5 s in its options: when it starts, the intensity and the colour of the Mover go in a straight line from the value below to the values of the cue in 1.5 s, and when it stops, back to the value below in 2.5 s, from rest and over a cue stack on the level Low; the colour wheel jumps at once, and a Fade out of 0 s jumps; the show file keeps the Fade in and the Fade out", { tag: ["@CUE-FADE-IN", "@STACK-FADE-OUT"] }, async ({ page, engine: ENGINE, show, reopen, network, clock, recording, check }, testInfo) => {
   await page.goto(`/?engine=ws://${ENGINE}/api`);
   await expect(page.getByTestId("status")).toHaveText("connected");
 
@@ -210,6 +243,15 @@ test("set the Fade in of a cue stack to 1.5 s in its options: when it starts, th
   const device = await network.plug("Strip");
   expect(await send(ENGINE, { SetOutput: { output: OUTPUT, kind: { Ddp: { address: device.address, color: "Rgbw" } }, universes: { first: 1, count: 1 }, rate: "60" } })).toBe("Accepted");
   const debug = await debugOf(page, device.address);
+
+  // FIXT-HOME: in the options of the Mover, set the home value of Green to 51. At rest the output sends 51 at 1/17.
+  const patch = page.getByRole("region", { name: "Patch" });
+  await patch.getByRole("grid", { name: "Universe 1" }).getByRole("gridcell", { name: "1/1", exact: true }).click();
+  await patch.getByRole("button", { name: "Fixture options", exact: true }).click();
+  const green = page.getByLabel("Options of Mover", { exact: true }).getByLabel("Home value of Green", { exact: true });
+  await green.fill(String(HOME_GREEN));
+  await green.press("Enter");
+  await expect(green).toHaveValue(String(HOME_GREEN));
   await expectOutput(ENGINE, debug, REST);
   await clock.advance(100);
   await recording.mark();
@@ -218,17 +260,20 @@ test("set the Fade in of a cue stack to 1.5 s in its options: when it starts, th
   await recordCue(page, ENGINE, debug, "Mover", [["Intensity", 50], ["Green", 80], ["Blue", 100]], LIGHT_BLUE, "Cue stack 1");
   await recordCue(page, ENGINE, debug, "Mover", [["Intensity", 100], ["Red", 100], ["Green", 60]], ORANGE, "Cue stack 2");
 
-  // The options of Cue stack 1: the Fade in of a new cue is 0 s. Set its priority level to Low.
+  // The options of Cue stack 1: the Fade in of a new cue is 0 s, and the Fade out of a new cue stack is 0 s. Set its priority level to Low.
   const first = await optionsOf(page, "Cue stack 1");
   await expect(first.getByLabel("Fade in", { exact: true })).toHaveValue("0");
+  await expect(first.getByLabel("Fade out", { exact: true })).toHaveValue("0");
   const low = first.getByRole("radiogroup", { name: "Priority level", exact: true }).getByRole("radio", { name: "Low", exact: true });
   await low.click();
   await expect(low).toHaveAttribute("aria-checked", "true");
   await toggle(optionsButton(page), false);
 
-  // The options of Cue stack 2: its Fade in is 0 s. Type 1.5 and press Enter. The cue stack does not start: the output is at rest.
-  const fadeIn = (await optionsOf(page, "Cue stack 2")).getByLabel("Fade in", { exact: true });
+  // The options of Cue stack 2: its Fade in is 0 s, and its Fade out is 0 s. Type 1.5 in "Fade in" and press Enter. The cue stack does not start: the output is at rest.
+  const second = await optionsOf(page, "Cue stack 2");
+  const fadeIn = second.getByLabel("Fade in", { exact: true });
   await expect(fadeIn).toHaveValue("0");
+  await expect(second.getByLabel("Fade out", { exact: true })).toHaveValue("0");
   await fadeIn.fill(FADE_IN);
   await fadeIn.press("Enter");
   await expect(fadeIn).toHaveValue(FADE_IN);
@@ -236,10 +281,24 @@ test("set the Fade in of a cue stack to 1.5 s in its options: when it starts, th
   await expect(buttonOf(page, "Cue stack 2")).toHaveAttribute("aria-pressed", "false");
   await expectOutput(ENGINE, debug, REST);
 
-  // Start Cue stack 2 from rest, then over Cue stack 1: each frame of its Fade in.
-  await startsWithFadeIn(page, { engine: ENGINE, clock, recording }, debug, device.name, check);
+  // Start and stop Cue stack 2 from rest, then over Cue stack 1: each frame of its Fade in. Its Fade out is 0 s: at the stop each channel jumps to the value below.
+  await startsAndStops(page, { engine: ENGINE, clock, recording }, debug, device.name, 0, check);
 
-  // Record Cue stack 3: the UV wash at 50%. The show file that holds Cue stack 3 holds each change before it, also the Fade in of Cue stack 2.
+  // The options of Cue stack 2: type 2.5 in "Fade out" and press Enter. The Fade in stays 1.5 s. The cue stack does not start: the output is at rest.
+  const options = await optionsOf(page, "Cue stack 2");
+  const fadeOut = options.getByLabel("Fade out", { exact: true });
+  await fadeOut.fill(FADE_OUT);
+  await fadeOut.press("Enter");
+  await expect(fadeOut).toHaveValue(FADE_OUT);
+  await expect(options.getByLabel("Fade in", { exact: true })).toHaveValue(FADE_IN);
+  await toggle(optionsButton(page), false);
+  await expect(buttonOf(page, "Cue stack 2")).toHaveAttribute("aria-pressed", "false");
+  await expectOutput(ENGINE, debug, REST);
+
+  // Start and stop Cue stack 2 from rest, then over Cue stack 1: each frame of its Fade in and of its Fade out.
+  await startsAndStops(page, { engine: ENGINE, clock, recording }, debug, device.name, FADE_OUT_MS, check);
+
+  // Record Cue stack 3: the UV wash at 50%. The show file that holds Cue stack 3 holds each change before it, also the Fade in and the Fade out of Cue stack 2.
   await recordCue(page, ENGINE, debug, "UV wash", [["Intensity", 50]], UV_HALF, "Cue stack 3");
   await expect.poll(() => readFileSync(show, "utf8").includes('"Cue stack 3"')).toBe(true);
 
@@ -254,13 +313,15 @@ test("set the Fade in of a cue stack to 1.5 s in its options: when it starts, th
   await again.clock.advance(100);
   await again.recording.mark();
 
-  // The options of each cue stack show its Fade in from the show file: 1.5 s for Cue stack 2, and 0 s for Cue stack 1 and Cue stack 3.
-  for (const [name, time] of [["Cue stack 1", "0"], ["Cue stack 2", FADE_IN], ["Cue stack 3", "0"]]) {
-    await expect((await optionsOf(page, name)).getByLabel("Fade in", { exact: true })).toHaveValue(time);
+  // The options of each cue stack show its Fade in and its Fade out from the show file: 1.5 s and 2.5 s for Cue stack 2, and 0 s for Cue stack 1 and Cue stack 3.
+  for (const [name, fadeInTime, fadeOutTime] of [["Cue stack 1", "0", "0"], ["Cue stack 2", FADE_IN, FADE_OUT], ["Cue stack 3", "0", "0"]]) {
+    const reopened = await optionsOf(page, name);
+    await expect(reopened.getByLabel("Fade in", { exact: true })).toHaveValue(fadeInTime);
+    await expect(reopened.getByLabel("Fade out", { exact: true })).toHaveValue(fadeOutTime);
     await toggle(optionsButton(page), false);
   }
   await expectOutput(again.engine, debugAgain, REST);
 
-  // Start Cue stack 2 from rest, then over Cue stack 1, again: each frame of its Fade in is the same as before.
-  await startsWithFadeIn(page, again, debugAgain, device.name, check);
+  // Start and stop Cue stack 2 from rest, then over Cue stack 1, again: each frame of its Fade in and of its Fade out is the same as before.
+  await startsAndStops(page, again, debugAgain, device.name, FADE_OUT_MS, check);
 });

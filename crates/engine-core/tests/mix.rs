@@ -8,10 +8,13 @@ use std::time::Duration;
 const AT: u32 = 6;
 /// Channel 8 of universe 1, beside it.
 const BESIDE: u32 = 7;
-/// A Fade in of 0 s: each play offers the value of its cue.
-const NO_FADE: FadeIn = FadeIn {
-    elapsed: Duration::ZERO,
-    time: Duration::ZERO,
+/// A Fade in of 0 s and no stop: each play offers the value of its cue.
+const NO_FADE: Fade = Fade {
+    fade_in: Progress {
+        elapsed: Duration::ZERO,
+        time: Duration::ZERO,
+    },
+    fade_out: None,
 };
 
 /// Channel `at` of universe 1, counted from 0.
