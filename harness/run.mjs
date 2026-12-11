@@ -9,6 +9,8 @@
 //     node harness/run.mjs done               check the step, then the next step or the result
 //   Headless: the script starts one `claude -p` call for each step.
 //     node harness/run.mjs run [--once] [--item W5]
+//   Panes: workers in TUIOS panes do the steps. A receipt that needs a decision goes to harness/out/wake.json, with exit code 4.
+//     node harness/run.mjs run --panes tuios [--once] [--item W5]
 // More commands: status, gate, unblock <id>, abort, take (do the items that a different session had),
 //   retest <id> (the owner allows a change in a locked test: the blocked work comes back, and the test agent changes the tests).
 //   rebuild <id> (the blocked work comes back, and a new build step repairs it with the reason of the block).
@@ -139,7 +141,7 @@ const jsonlIn = (dir) => (existsSync(dir) ? readdirSync(dir).filter((f) => f.end
 /** The Claude Code sessions that changed since a time, each with the entries of its subagents. */
 const claudeSessions = (dir, since) => recent(jsonlIn(dir), since).map((f) => ({ own: entries(f, since), agents: jsonlIn(join(f.slice(0, -".jsonl".length), "subagents")).flatMap((a) => entries(a, since)) }));
 const gotPrompt = (es, prompt) => es.some((e) => e.type === "user" && typeof e.message?.content === "string" && e.message.content.includes(prompt));
-const runsHarness = (es) => es.some((e) => e.type === "assistant" && Array.isArray(e.message?.content) && e.message.content.some((b) => b.type === "tool_use" && /harness\/run\.mjs (next|done|retest|rebuild)|cycle\.sh/.test(b.input?.command ?? "")));
+const runsHarness = (es) => es.some((e) => e.type === "assistant" && Array.isArray(e.message?.content) && e.message.content.some((b) => b.type === "tool_use" && /harness\/run\.mjs (next|done|retest|rebuild|run)\b|cycle\.sh/.test(b.input?.command ?? "")));
 
 /** The usage of the sessions that got the prompt of a step, since the step started: Claude Code sessions with their subagents,
  * and GitHub Copilot sessions (the scout). A session counts when a prompt that it got names the prompt file. */
@@ -183,6 +185,7 @@ const tail = (text, lines = 60) => text.trimEnd().split("\n").slice(-lines).join
 const sha = (text) => createHash("sha256").update(text).digest("hex");
 const SIZES = ["small", "normal", "hard"];
 const WORKER = { scout: "Scout", plan: "Check", review: "Check", test: "Test", retest: "Test", build: "Build", repair: "Build" };
+const MODEL_IDS = { opus: "claude-opus-5-5", sonnet: "claude-sonnet-5-5" };
 const SCHEMA = { scout: "work", plan: "plan", review: "review", test: "work", retest: "work", build: "work", repair: "work" };
 const PARALLEL = ["Work fast. Use parallel agents inside this job.",
   "- Start read-only agents to search the code, each with one question.",
@@ -528,6 +531,64 @@ function makeHarness(root) {
     return last?.total_cost_usd ?? 0;
   }
 
+  /** Count an action that the script does in place of a model call. */
+  function bypass(action) {
+    const s = loadState();
+    if (s?.tally) { s.tally.bypasses += 1; saveState(s); }
+    log(`BYPASS ${s ? `${s.item.id} ${s.phase} ${s.attempt}` : "run"}: ${action}; replaced 1 orchestrator wake`);
+  }
+
+  /** TUIOS panes: a worker pane does the step. It gives null when the answer file is there, or the reason to wake the orchestrator. */
+  function pane(st) {
+    const session = config.tuiosSession ?? "bossylights", name = st.worker.toLowerCase();
+    const [bin, ...pre] = (process.env.HARNESS_TUIOS ?? "tuios").split(" ");
+    const tuios = (...args) => { const r = spawnSync(bin, [...pre, ...args], { cwd: root, encoding: "utf8" }); try { return JSON.parse(r.stdout); } catch { return { error: `${r.stdout ?? ""}${r.stderr ?? ""}`.trim() || "no output" }; } };
+    const state = () => tuios("get-agent-state", "-s", session, "-w", name, "--json");
+    const type = (text) => { tuios("send-text", "-s", session, "-w", name, text); tuios("send-keys", "-s", session, "-w", name, "enter"); };
+    const shows = (pattern) => !tuios("wait-for", "window-output", "-s", session, "-w", name, "--pattern", pattern, "--timeout", "15000", "--json").error;
+    const model = MODEL_IDS[st.model] ?? st.model;
+    const job = `Read the file \`${st.prompt}\` and do the job that it gives. Write your answer to \`${st.answer}\`. Then stop.`;
+    const brief = "You are a worker of the Bossylights agent harness. A script checks your work, makes the commit and pushes. Work in this checkout on `main`. Do not make a branch or a worktree. The rules are in `AGENTS.md` and in your brief.";
+    const startFresh = () => {
+      if (!state().error) tuios("close-window", "-s", session, name);
+      tuios("start-agent", "claude", "-s", session, "--name", name, "--cwd", root, "--env", `HARNESS_ROLE=${st.phase}`, "--model", model, "--effort", st.effort,
+        "--permission-mode", "auto", "--prompt", `${brief}\nDo not rename your pane or the session.\n${job}`, "--json");
+      bypass(`start the pane ${name} fresh`);
+    };
+    if (st.phase === "scout") {
+      if (state().error) {
+        tuios("start-agent", "copilot", "-s", session, "--name", name, "--cwd", root, "--json", "--", "--model", model, "--reasoning-effort", st.effort, "--context", "long_context",
+          "--allow-all-tools", "--allow-all-paths", "--deny-tool", "shell(git:*)", "-i", `${brief}\n${job}`);
+        bypass("start the scout pane");
+      } else { type(job); bypass("type the prompt into the scout pane"); }
+    } else if (st.fresh || state().error) startFresh();
+    else {
+      type(`/model ${model}`);
+      const warm = shows(`Set model to`) && (type(`/effort ${st.effort}`), shows(`Set effort level to ${st.effort}`));
+      if (warm) { type(`Read \`${st.prompt}\` again. It has feedback on your last try. Repair the work, write your answer file, then stop.`); bypass(`type the repair text into the warm pane ${name}`); }
+      else startFresh();
+    }
+    if (state().error) return `the pane ${name} does not start`;
+    const end = Date.now() + 60 * 60_000, answer = join(root, st.answer);
+    tuios("wait-for", "agent-state", "-s", session, "-w", name, "--until", "working", "--timeout", "120000", "--json");
+    for (;;) {
+      const left = end - Date.now();
+      if (left <= 0) return `no answer from the pane ${name} after 60 minutes`;
+      const waited = tuios("wait-for", "agent-state", "-s", session, "-w", name, "--until", "idle,done,needs_input", "--timeout", String(left), "--json");
+      const now = state();
+      if (now.error) return `the pane ${name} is gone`;
+      if (waited.error) continue;
+      if (now.state === "needs_input") return `needs_input in the pane ${name}: ${JSON.stringify(tuios("peek-prompt", "-s", session, "-w", name, "--json"))}`;
+      if (existsSync(answer)) {
+        if (json(answer, null) === null) return `the answer file ${st.answer} is not valid JSON`;
+        bypass(`run done after the answer of the pane ${name}`);
+        return null;
+      }
+      // The worker waits for its own agents: wait until it works again.
+      tuios("wait-for", "agent-state", "-s", session, "-w", name, "--until", "working", "--timeout", String(Math.max(1, end - Date.now())), "--json");
+    }
+  }
+
   function abort() {
     const s = loadState();
     if (!s) return { result: "no step is active" };
@@ -564,7 +625,7 @@ function makeHarness(root) {
     return step(s);
   }
 
-  return { config, out, read, gate, gatePassed, markGatePass, dirty, next, done, agent, abort, unblock, retest, take, loadState, progress, log };
+  return { config, out, read, gate, gatePassed, markGatePass, dirty, next, done, agent, pane, bypass, abort, unblock, retest, take, loadState, progress, log };
 }
 
 // ---------- the command line
@@ -599,20 +660,39 @@ function main(argv) {
   const lock = join(h.out, "run.lock");
   if (existsSync(lock)) { console.error(`A run is active or it stopped hard: ${lock}. Remove the file if no run is active.`); return 2; }
   writeFileSync(lock, String(process.pid));
-  let stop = null, total = 0;
+  // With --panes tuios, workers in TUIOS panes do the steps. Each receipt that the script cannot carry wakes the orchestrator:
+  // it goes to harness/out/wake.json, and the run ends with exit code 4.
+  const panes = argv.includes("--panes"), wakePath = join(h.out, "wake.json");
+  let stop = null, total = 0, waited = 0, wake = null;
+  const wakeOn = (receipt, why) => { wake = { why, receipt }; stop = `wake: ${why}`; };
+  rmSync(wakePath, { force: true });
   try {
     while (!stop) {
       let r = h.next(want);
-      if (r.stop) { stop = r.stop; break; }
-      if (r.wait) { h.log(`WAIT: ${r.wait}`); sh(`sleep ${r.minutes * 60}`); continue; }
-      while (r.phase) { total += h.agent(r); r = h.done(); }
+      if (r.stop) { if (panes) wakeOn(r, `stop: ${r.stop}`); else stop = r.stop; break; }
+      if (r.wait) {
+        if (panes && waited + r.minutes > 180) { wakeOn(r, "a different session does items for more than 3 hours"); break; }
+        h.log(`WAIT: ${r.wait}`); sh(`sleep ${r.minutes * 60}`); waited += r.minutes;
+        if (panes) h.bypass(`wait ${r.minutes} minutes, then run next`);
+        continue;
+      }
+      waited = 0;
+      while (r.phase) {
+        if (!panes) total += h.agent(r);
+        else { const why = h.pane(r); if (why) { wakeOn(r, why); break; } }
+        r = h.done();
+      }
+      if (wake) break;
+      if (panes && !["done", "split", "repaired"].includes(r.result)) { wakeOn(r, r.result ?? r.error ?? "an unknown receipt"); break; }
       if ((argv.includes("--once") || want) && r.result !== "repaired") stop = `one item: ${r.result}`;
       else if (total > h.config.budgetUsd.run) stop = `the budget of ${h.config.budgetUsd.run} USD is used`;
+      else if (panes) h.bypass(`run next after the result ${r.result} of ${r.id ?? "the repair"}`);
     }
   } finally {
     rmSync(lock, { force: true });
   }
   h.log(`END: ${stop}. Cost: ${total.toFixed(2)} USD.`);
+  if (wake) { writeFileSync(wakePath, `${JSON.stringify({ at: new Date().toISOString(), ...wake }, null, 2)}\n`); return 4; }
   return stop === "complete" || stop.startsWith("owner") || stop === "one item: done" || stop === "one item: split" ? 0 : 1;
 }
 

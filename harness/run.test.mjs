@@ -33,7 +33,44 @@ for (const [path, content] of Object.entries(step.files ?? {})) {
 }
 if (role === "scout" && !existsSync(join(root, "harness/out", id, "scout.md"))) { mkdirSync(join(root, "harness/out", id), { recursive: true }); writeFileSync(join(root, "harness/out", id, "scout.md"), "- works"); }
 if (step.tick) writeFileSync(join(root, "PLAN.md"), readFileSync(join(root, "PLAN.md"), "utf8").replace("- [ ] " + step.tick, "- [x] " + step.tick));
-console.log(JSON.stringify({ session_id: "stub", total_cost_usd: 0.01, structured_output: step.answer ?? { status: "done" } }));
+console.log(JSON.stringify({ session_id: "stub", total_cost_usd: 0.01, structured_output: step.answer ?? { status: "done" }, state: step.state }));
+`;
+
+// The stub of TUIOS: a pane runs the stub agent when it gets a prompt, and its answer goes to the answer file of the prompt.
+const TUIOS = `
+import { spawnSync } from "node:child_process";
+import { existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+const dir = process.env.STUB_DIR, args = process.argv.slice(2);
+writeFileSync(join(dir, "tuios.log"), JSON.stringify(args) + "\\n", { flag: "a" });
+const opt = (flag) => (args.includes(flag) ? args[args.indexOf(flag) + 1] : undefined);
+const name = opt("--name") ?? opt("-w") ?? args[3], file = join(dir, "pane-" + name + ".json");
+const pane = existsSync(file) ? JSON.parse(readFileSync(file, "utf8")) : null;
+const save = (p) => writeFileSync(file, JSON.stringify(p));
+const print = (o) => console.log(JSON.stringify(o));
+const work = (p, text) => {
+  const prompt = /\`(harness\\/out\\/[^\`]+)-prompt\\.md\`/.exec(text)[1], [, , id, role] = prompt.split("/");
+  const r = spawnSync("node", [join(dir, "agent.mjs")], { encoding: "utf8", env: { ...process.env, HARNESS_ROLE: role, HARNESS_ITEM: id, HARNESS_ROOT: process.cwd() } });
+  const out = JSON.parse(r.stdout);
+  p.state = out.state ?? "idle";
+  if (p.state !== "needs_input") writeFileSync(prompt + "-answer.json", JSON.stringify(out.structured_output));
+  save(p);
+};
+const [verb, what] = args;
+if (verb === "get-agent-state") print(pane ? { success: true, state: pane.state } : { error: "no window" });
+else if (verb === "close-window") { rmSync(file, { force: true }); print({ success: true }); }
+else if (verb === "start-agent") { const p = { state: "idle", screen: "" }; save(p); work(p, opt("--prompt") ?? opt("-i")); print({ success: true }); }
+else if (verb === "send-text") { pane.typed = args.at(-1); save(pane); print({ success: true }); }
+else if (verb === "send-keys") {
+  const [command, value] = pane.typed.split(" ");
+  if (command === "/model") pane.screen += "Set model to " + value;
+  else if (command === "/effort") pane.screen += "Set effort level to " + value;
+  if (command.startsWith("/")) save(pane);
+  else work(pane, pane.typed);
+}
+else if (verb === "wait-for" && what === "window-output") print(pane?.screen.includes(opt("--pattern")) ? { success: true } : { error: "timed out" });
+else if (verb === "peek-prompt") print({ prompt: "Allow the command?" });
+else print({ success: true });
 `;
 
 // The gate and the item test of the small repository. Each line of a test file names a file that must exist.
@@ -71,10 +108,11 @@ function makeRepo(items, scenario) {
   writeFileSync(join(root, ".gitignore"), "/harness/out\n/test-results\n/.once\n");
   writeFileSync(join(root, "PLAN.md"), `# Plan\n\n${Object.entries(sections).map(([name, list], i) => `## ${i + 1}. ${name}\n\n${list.map((it) => `- [ ] ${it}`).join("\n")}\n`).join("\n")}\n## 5. Handover log\n\n## 6. Removed code\n`);
   writeFileSync(join(stub, "agent.mjs"), STUB);
+  writeFileSync(join(stub, "tuios.mjs"), TUIOS);
   writeFileSync(join(stub, "scenario.json"), JSON.stringify(scenario));
   sh(`git init -q --bare "${join(base, "origin.git")}"`, base);
   sh(`git init -q -b main && git add -A && git -c user.name=t -c user.email=t@t commit -q -m start && git remote add origin "${join(base, "origin.git")}" && git push -q origin main`, root);
-  const env = { HARNESS_AGENT: `node ${join(stub, "agent.mjs")}`, STUB_DIR: stub, GIT_AUTHOR_NAME: "t", GIT_AUTHOR_EMAIL: "t@t", GIT_COMMITTER_NAME: "t", GIT_COMMITTER_EMAIL: "t@t" };
+  const env = { HARNESS_AGENT: `node ${join(stub, "agent.mjs")}`, HARNESS_TUIOS: `node ${join(stub, "tuios.mjs")}`, STUB_DIR: stub, GIT_AUTHOR_NAME: "t", GIT_AUTHOR_EMAIL: "t@t", GIT_COMMITTER_NAME: "t", GIT_COMMITTER_EMAIL: "t@t" };
   return {
     root,
     run: (args = "") => sh(`node harness/run.mjs ${args}`, root, env),
@@ -82,6 +120,7 @@ function makeRepo(items, scenario) {
     file: (path, text) => { if (text === null) return rmSync(join(root, path), { force: true }); mkdirSync(dirname(join(root, path)), { recursive: true }); writeFileSync(join(root, path), text); },
     plan: () => Object.fromEntries(parsePlan(readFileSync(join(root, "PLAN.md"), "utf8")).map((it) => [it.id, it.done])),
     model: (role, n) => { const args = JSON.parse(readFileSync(join(stub, `args-${role}-${n}.json`), "utf8")); return `${args[args.indexOf("--model") + 1]} ${args[args.indexOf("--effort") + 1]}`; },
+    tuios: () => readFileSync(join(stub, "tuios.log"), "utf8").trim().split("\n").map((l) => JSON.parse(l)),
     calls: (role) => (existsSync(join(stub, `count-${role}`)) ? Number(readFileSync(join(stub, `count-${role}`), "utf8")) : 0),
     git: (args) => sh(`git ${args}`, root, env).stdout.trim(),
   };
@@ -220,6 +259,49 @@ const cases = [
     items: ["FIRST First workflow."],
     scenario: { plan: [one], test: [{ answer: { status: "needs_owner", question: "Which colour?" } }] },
     check: (r) => { assert.equal(r.plan().FIRST, false); assert.match(readFileSync(join(r.root, "harness/out/FIRST/BLOCKED.md"), "utf8"), /Which colour\?/); },
+  },
+  {
+    name: "the drive with panes goes from scout to a commit, with a BYPASS line for each receipt",
+    items: ["FIRST First workflow."],
+    scenario: { plan: [one], test: [testStep], build: [{}, buildStep], review: [pass] },
+    args: "run --panes tuios --once",
+    check: (r, out) => {
+      assert.equal(out.status, 0, out.stderr);
+      assert.equal(r.plan().FIRST, true);
+      const runLog = readFileSync(join(r.root, "harness/out/run.log"), "utf8");
+      assert.equal(runLog.match(/BYPASS FIRST .*; replaced 1 orchestrator wake/g).length, 12);
+      assert.match(runLog, /BYPASS FIRST scout 1: start the scout pane/);
+      assert.match(runLog, /BYPASS FIRST build 2: type the repair text into the warm pane build/);
+      assert.match(r.git("log --format=%b -1"), /bypasses 12$/m);
+      const typed = r.tuios();
+      assert.ok(typed.some((a) => a[0] === "start-agent" && a.includes("HARNESS_ROLE=build") && a.includes("claude-sonnet-5-5")), "a fresh build pane with its role and model");
+      assert.ok(typed.some((a) => a[0] === "send-text" && a.at(-1) === "/model claude-opus-5-5"), "the warm retry runs the model of the step");
+    },
+  },
+  {
+    name: "a blocked item ends the drive with exit code 4 and the receipt in wake.json",
+    items: ["FIRST First workflow."],
+    scenario: { plan: [one], test: [{ answer: { status: "needs_owner", question: "Which colour?" } }] },
+    args: "run --panes tuios",
+    check: (r, out) => {
+      assert.equal(out.status, 4);
+      const wake = JSON.parse(readFileSync(join(r.root, "harness/out/wake.json"), "utf8"));
+      assert.equal(wake.why, "blocked");
+      assert.match(wake.receipt.why, /Which colour\?/);
+    },
+  },
+  {
+    name: "needs_input in a pane ends the drive with exit code 4",
+    items: ["FIRST First workflow."],
+    scenario: { plan: [one], test: [testStep], build: [{ state: "needs_input" }] },
+    args: "run --panes tuios",
+    check: (r, out) => {
+      assert.equal(out.status, 4);
+      const wake = JSON.parse(readFileSync(join(r.root, "harness/out/wake.json"), "utf8"));
+      assert.match(wake.why, /^needs_input in the pane build: .*Allow the command\?/);
+      assert.equal(wake.receipt.phase, "build");
+      assert.ok(existsSync(join(r.root, "harness/out/state.json")), "the step stays active");
+    },
   },
 ];
 
