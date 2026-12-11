@@ -433,6 +433,19 @@ const steps = [
     },
   },
   {
+    name: "the scout prompt asks for the verdicts, the traps, the locked tests, one probe script and the screenshots, and for no build design",
+    work: [
+      { want: { phase: "scout" } },
+      { want: { phase: "plan" } },
+    ],
+    check: (r) => {
+      const prompt = readFileSync(join(r.root, "harness/out/FIRST/scout-prompt.md"), "utf8");
+      for (const section of ["Verdicts", "Traps for the test", "Traps for the build", "Locked tests", "Probe script", "Screenshots"]) assert.match(prompt, new RegExp(`- "${section}": `));
+      assert.match(prompt, /Do not design the build/);
+      assert.doesNotMatch(prompt, /Find the interfaces|The interfaces and the data sources/);
+    },
+  },
+  {
     name: "a scout that changes a file outside harness/out gets the step again",
     work: [
       { want: { phase: "scout", attempt: 1 }, files: { "e2e/scratch.spec.ts": "x", "harness/out/FIRST/scout.md": "- missing" } },

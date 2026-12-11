@@ -13,14 +13,17 @@ Your job: find what the desk does today for this item. Look at the behaviour of 
    - Press in the UI as an operator does. Then read the DMX values at the output.
    - The main Playwright configuration finds tests only in `e2e/`. Put a small `playwright.config.ts` in your folder, and run your scripts with it.
    - Run each script with `--reporter=list --output harness/out/{ID}/scout/results`. Do not write over `reports/latest`: it is the report of the last gate run.
-3. Find the interfaces and the data sources that the item uses.
-4. Write your report to `harness/out/{ID}/scout.md`:
-   - For each clause of the item text, give one of these:
+3. Find the traps: the facts that make a test or a build fail when the agent does not know them. Examples: a locked test that the change breaks, a term that is not in `GLOSSARY.md`, a fault that you see only on the rig.
+4. Write your report to `harness/out/{ID}/scout.md`. Write only facts and traps. Do not design the build: no interfaces, types or steps of the change. The report has these sections:
+   - "Verdicts": for each clause of the item text, one of these:
      - "works", with the proof: a test line, a commit, a DMX value or the path of a screenshot.
      - "works in part", with the part that is missing.
      - "missing".
-   - The existing test flow in `e2e/workflows/` that fits the item, and the parametrized test that can get a new row.
-   - The interfaces and the data sources that the clauses use: the engine command, the data in the show file and the kind of control in the UI.
+   - "Traps for the test": the existing test flow in `e2e/workflows/` that fits the item, the parametrized test that can get a new row, and the facts that the test agent can get wrong.
+   - "Traps for the build": the facts that the build agent can get wrong. Give each trap with its proof.
+   - "Locked tests": each locked test that the item changes, with the file, the line and the reason.
+   - "Probe script": the path of one scratch script that shows the behaviour of the item.
+   - "Screenshots": for each screenshot, its path and what it shows.
 5. Add what you learned about the product to `harness/out/scout/NOTES.md`. Keep the notes short and correct. A new scout reads them after a restart. When your context is nearly full, write the notes first.
 
 Feedback from the script on your last try:
