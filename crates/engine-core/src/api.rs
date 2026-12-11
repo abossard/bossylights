@@ -765,6 +765,16 @@ pub struct LookFadeOut {
     pub seconds: Real,
 }
 
+/// The solo group of a saved look (Q28, A 48). A pair `{look, group}` on the wire.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+pub struct LookSoloGroup {
+    pub look: u16,
+    #[cfg_attr(feature = "ts", ts(type = "string"))]
+    pub group: Text,
+}
+
 /// Each saved row contains exactly one definition, under `sequence`, `pattern` or `cue`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[cfg_attr(

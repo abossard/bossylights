@@ -482,6 +482,9 @@ impl Project {
                 Command::SetFadeOut { look, seconds } => {
                     look_effect(LookCommand::SetFadeOut { look, seconds })
                 }
+                Command::SetSoloGroup { look, group } => {
+                    look_effect(LookCommand::SetSoloGroup { look, group })
+                }
                 Command::SetDefaultFadeOut { seconds } => {
                     look_effect(LookCommand::SetDefaultFadeOut { seconds })
                 }

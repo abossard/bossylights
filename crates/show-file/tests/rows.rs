@@ -197,12 +197,13 @@ fn a_wave_with_four_swatches_fits_the_room_of_a_row() {
     };
     let swatches = Swatches::new(&[white; Swatches::MOST]).unwrap();
     // LOOKS_ROOM keeps this room for every look row and its line separator, beside the
-    // settings, the buttons, the priority levels and the Fade outs. A longer sequence or cue row takes the rest from the room of the patch.
+    // settings, the buttons, the priority levels, the Fade outs and the solo groups. A longer sequence or cue row takes the rest from the room of the patch.
     let room = (show_file::LOOKS_ROOM
         - show_file::RULES_MOST
         - show_file::EXECUTE_ROOM
         - show_file::PRIORITIES_ROOM
-        - show_file::FADE_OUTS_ROOM)
+        - show_file::FADE_OUTS_ROOM
+        - show_file::SOLO_GROUPS_ROOM)
         / LOOKS
         - 6;
     let saved = SavedLook {

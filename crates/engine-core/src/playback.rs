@@ -86,6 +86,10 @@ pub enum LookCommand {
         look: u16,
         seconds: crate::Real,
     },
+    SetSoloGroup {
+        look: u16,
+        group: crate::Text,
+    },
     SetDefaultFadeOut {
         seconds: crate::Real,
     },

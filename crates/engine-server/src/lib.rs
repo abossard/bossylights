@@ -51,8 +51,8 @@ use engine::{
     Sends, Snapshot, TickStatus,
 };
 use engine_core::{
-    ColourPalette, Definition, GroupMaster, HeldLight, Kind, LookFadeOut, LookPriority, Position,
-    PositionPalette, Real, Rgb, ShowFile, Text,
+    ColourPalette, Definition, GroupMaster, HeldLight, Kind, LookFadeOut, LookPriority,
+    LookSoloGroup, Position, PositionPalette, Real, Rgb, ShowFile, Text,
 };
 use library::Shelf;
 use std::collections::VecDeque;
@@ -399,6 +399,7 @@ struct Picture {
     locked: bool,
     priorities: Arc<[LookPriority]>,
     fade_outs: Arc<[LookFadeOut]>,
+    solo_groups: Arc<[LookSoloGroup]>,
     default_fade_out: Real,
     /// Compare authored revisions for deltas without pinning their compiled plans.
     source: Weak<Looks>,
@@ -441,6 +442,11 @@ impl Picture {
                 moment
                     .fade_outs
                     .get_or_init(|| moment.looks.fade_outs().collect()),
+            ),
+            solo_groups: Arc::clone(
+                moment
+                    .solo_groups
+                    .get_or_init(|| moment.looks.solo_groups().collect()),
             ),
             source: Arc::downgrade(&moment.looks),
             held: Arc::clone(&moment.held),
@@ -500,6 +506,7 @@ struct Moment {
     buttons: OnceLock<Arc<[Button]>>,
     priorities: OnceLock<Arc<[LookPriority]>>,
     fade_outs: OnceLock<Arc<[LookFadeOut]>>,
+    solo_groups: OnceLock<Arc<[LookSoloGroup]>>,
     /// What the grabs hold, from the front's book.
     held: Arc<[Held]>,
 }
@@ -563,6 +570,7 @@ impl Moment {
             buttons: OnceLock::new(),
             priorities: OnceLock::new(),
             fade_outs: OnceLock::new(),
+            solo_groups: OnceLock::new(),
             held: sender.held_lights().into_iter().map(Held::from).collect(),
         }
     }
@@ -2016,6 +2024,7 @@ fn picture(now: &Picture, show: ShowFile) -> Option<String> {
         locked: now.locked,
         priorities: &now.priorities,
         fade_outs: &now.fade_outs,
+        solo_groups: &now.solo_groups,
         default_fade_out: now.default_fade_out,
         show,
         universes: now.snapshot.universes(),
@@ -2179,6 +2188,7 @@ fn changed(last: &Picture, now: &Picture, show: ShowFile) -> Option<String> {
     let locked = new_looks.then_some(now.locked);
     let priorities = new_looks.then_some(now.priorities.as_ref());
     let fade_outs = new_looks.then_some(now.fade_outs.as_ref());
+    let solo_groups = new_looks.then_some(now.solo_groups.as_ref());
     let default_fade_out = new_looks.then_some(now.default_fade_out);
     json(&Reply::Changed {
         state: now.snapshot.performance(),
@@ -2197,6 +2207,7 @@ fn changed(last: &Picture, now: &Picture, show: ShowFile) -> Option<String> {
         locked,
         priorities,
         fade_outs,
+        solo_groups,
         default_fade_out,
         show,
         channels: &channels,

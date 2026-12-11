@@ -1,14 +1,17 @@
-import { expect, test } from "../engine";
+import { expect, test, type Clock, type Recorder } from "../engine";
 import type { Locator, Page } from "@playwright/test";
+import { copyFileSync, readFileSync } from "node:fs";
 import { isDeepStrictEqual } from "node:util";
 import { send, sent } from "../api";
-import { expectFade, expectNoDroppedFrames, expectValue, timeOf } from "../checks";
+import { expectFade, expectNoDroppedFrames, expectValue, timeOf, type Checked } from "../checks";
 import type { Frame } from "../frames";
 
 const OUTPUT = 1;
 /** The Fade out of Cue stack 1: the text in the field "Fade out", and the time in milliseconds. */
 const FADE_OUT = "1";
 const FADE_OUT_MS = 1000;
+/** The name of the solo group of Cue stack 1 and Cue stack 2 (A 48). */
+const SOLO_GROUP = "Front";
 
 /** Each channel of universe 1 that is not 0, with its value, for example { "1/21": 5 }. */
 type Lit = Record<string, number>;
@@ -83,6 +86,24 @@ async function record(page: Page, engine: string, debug: Locator, fixture: strin
   await expectOutput(engine, debug, lit);
 }
 
+/** The fader of the cue stack `name` on the grid of Execute. It has the name of the cue stack (A 44). */
+const faderOf = (page: Page, name: string) => page.getByRole("region", { name: "Execute", exact: true }).getByRole("grid").getByRole("slider", { name, exact: true });
+
+/** The options of the cue stack `name`. They show after a press on "Cue stack options" and on the button or the fader of the cue stack. */
+const optionsOf = (page: Page, name: string) => page.getByRole("region", { name: `Options of ${name}`, exact: true });
+
+/** The field "Solo group" in the options of the cue stack `name` (A 48). */
+const soloGroupOf = (page: Page, name: string) => optionsOf(page, name).getByLabel("Solo group", { exact: true });
+
+/** In the options of the cue stack `name`, which show, checks that the field "Solo group" is empty, as for each new cue stack, then types `group` and presses Enter (A 48). */
+async function typeSoloGroup(page: Page, name: string, group: string) {
+  const field = soloGroupOf(page, name);
+  await expect(field).toHaveValue("");
+  await field.fill(group);
+  await field.press("Enter");
+  await expect(field).toHaveValue(group);
+}
+
 /** The list "Running" (Q29, A 47). */
 const runningOf = (page: Page) => page.getByRole("region", { name: "Running", exact: true });
 
@@ -104,6 +125,46 @@ function changeOf(frames: Frame[], device: string, after: number): number {
   return timeOf(changed);
 }
 
+/** An engine of the test with its clock and its recording: the first engine, or the engine of the copy of the show file. */
+type Run = { engine: string; clock: Clock; recording: Recorder };
+
+/**
+ * SOLO-GROUP: Cue stack 3 plays, out of the solo group. Starts Cue stack 1 with its button on Page 2, then moves the fader of Cue stack 2 from 0% to 100% with End.
+ * Cue stack 2 starts, and Cue stack 1 of its solo group stops in the same frame: the dimmer of the UV wash goes in a straight line from 255 to 0 in the Fade out of 1 s (M20).
+ * From that frame the Mover is at full, and the Ball of Cue stack 3 keeps 255 in each frame. The list Running and the button of Cue stack 1 show the stop at once.
+ */
+async function soloByFader(page: Page, { engine, clock, recording }: Run, debug: Locator, device: string, check: (checked: Checked) => void) {
+  const execute = page.getByRole("region", { name: "Execute", exact: true });
+  await execute.getByRole("tab", { name: "Page 2", exact: true }).click();
+  await toggle(buttonOf(page, "Cue stack 1"), true);
+  await execute.getByRole("tab", { name: "Page 1", exact: true }).click();
+  await expectRunning(page, ["Cue stack 1", "Cue stack 3"]);
+  await expectOutput(engine, debug, { ...HOME, ...UV, ...BALL });
+  await clock.advance(100);
+
+  const before = await clock.now();
+  const fader = faderOf(page, "Cue stack 2");
+  await expect(fader).toHaveAttribute("aria-valuenow", "0");
+  await fader.focus();
+  await fader.press("End");
+  await expect(fader).toHaveAttribute("aria-valuenow", "100");
+  await expectRunning(page, ["Cue stack 2", "Cue stack 3"]);
+  await clock.advance(FADE_OUT_MS + 500);
+  const end = await clock.now();
+  const frames = recording.read();
+  const start = changeOf(frames.frames, device, before);
+  check(expectFade(frames, { fixture: "UV wash", channel: "Dimmer", from: start, to: start + FADE_OUT_MS, start: 255, end: 0, tolerance: { frames: 0, value: 1 } }));
+  check(expectValue(frames, { fixture: "UV wash", channel: "Dimmer", from: start + FADE_OUT_MS, to: end, value: 0 }));
+  check(expectNoDroppedFrames(frames, { fixture: "UV wash", channel: "Dimmer", from: before, to: end }));
+  for (const channel of ["Spot: Dimmer", "Wash: Dimmer"]) check(expectValue(frames, { fixture: "Mover", channel, from: start, to: end, value: 255 }));
+  check(expectValue(frames, { fixture: "Ball", channel: "Master Dimmer", from: before, to: end, value: 255 }));
+  await expectOutput(engine, debug, { ...HOME, ...MOVER, ...BALL });
+  await execute.getByRole("tab", { name: "Page 2", exact: true }).click();
+  await expect(buttonOf(page, "Cue stack 1")).toHaveAttribute("aria-pressed", "false");
+  await execute.getByRole("tab", { name: "Page 1", exact: true }).click();
+  await expectRunning(page, ["Cue stack 2", "Cue stack 3"]);
+}
+
 // RUNNING-STOP (Q28, Q29): the list "Running" shows each cue stack that plays now, also a cue stack on a page of Execute that does not show.
 // Cue stack 1 (the UV wash at full, Fade out 1 s) plays on Page 2, and Cue stack 2 (the Mover at full, Fade out 0 s) plays on Page 1, which shows.
 // The programmer holds the Ball at full. A press on Stop of Cue stack 1 in the list stops it: its dimmer goes in a straight line from 255 to 0 in 1 s (M20),
@@ -116,7 +177,16 @@ function changeOf(frames: Frame[], device: string, after: number): number {
 // (A 47) The desk has the list "Running", as the Playback status window of MagicQ. It has one item for each cue stack that plays, from each page of Execute.
 // Each item shows the name of the cue stack and the button "Stop". A press on Stop stops that cue stack with its Fade out, as a press on its button.
 // The item goes from the list at once, as the button shows the stop at once (A 40).
-test("the list Running shows each cue stack that plays, also from another page of Execute; Stop in the list stops one cue stack with its Fade out, and the other cue stack and the programmer keep their output; Release all stops each cue stack and releases the programmer at once, and Blackout stays", { tag: ["@RUNNING-STOP", "@RELEASE-ALL"] }, async ({ page, engine: ENGINE, network, clock, recording, check }) => {
+// SOLO-GROUP (Q28, Q29): the operator records Cue stack 3 with the Ball at full. In the options, Cue stack 2 (Fade out 0 s) gets the solo group "Front" and a fader,
+// and Cue stack 1 (Fade out 1 s, Page 2) gets the solo group "Front". Cue stack 3 stays in no solo group and plays.
+// Cue stack 1 plays, and the fader of Cue stack 2 leaves 0%: Cue stack 1 stops with its Fade out of 1 s, and Cue stack 3 keeps on.
+// Then a press on the button of Cue stack 1 starts it: Cue stack 2 stops at once, because its Fade out is 0 s, its fader goes to 0%, and Cue stack 3 keeps on.
+// The desk opens a copy of the show file: the options show the solo groups, and the fader of Cue stack 2 again stops Cue stack 1 with its Fade out.
+// The decision for a missing decision, in DECISIONS.md:
+// (A 48) The options of a cue stack have the text field "Solo group" after "Fade out". The cue stacks with the same name are in one solo group, also on different pages.
+// A new cue stack has an empty field. When a cue stack of a solo group starts with its button or when its fader leaves 0%, each other cue stack of the group stops
+// in the same frame with its Fade out, as with Stop in Running. Its button shows the stop at once, and its fader goes to 0%. The show file keeps the solo group.
+test("the list Running shows each cue stack that plays, also from another page of Execute; Stop in the list stops one cue stack with its Fade out, and the other cue stack and the programmer keep their output; Release all stops each cue stack and releases the programmer at once, and Blackout stays; put two cue stacks in a solo group in their options: when one starts with its button or its fader, the other stops with its Fade out, a cue stack out of the group keeps on, and the show file keeps the solo group", { tag: ["@RUNNING-STOP", "@RELEASE-ALL", "@SOLO-GROUP"] }, async ({ page, engine: ENGINE, show, reopen, network, clock, recording, check }, testInfo) => {
   await page.goto(`/?engine=ws://${ENGINE}/api`);
   await expect(page.getByTestId("status")).toHaveText("connected");
 
@@ -254,4 +324,90 @@ test("the list Running shows each cue stack that plays, also from another page o
   await blackout.click();
   await expect(blackout).toHaveAccessibleName("Blackout");
   await expectOutput(ENGINE, debug, { ...HOME, ...MOVER });
+
+  // SOLO-GROUP: tap the button of Cue stack 2 to stop it. Record Cue stack 3 with the Ball at full on Page 1. It plays.
+  await toggle(buttonOf(page, "Cue stack 2"), false);
+  await expectOutput(ENGINE, debug, HOME);
+  await record(page, ENGINE, debug, "Ball", { ...HOME, ...BALL }, "Cue stack 3");
+  await expectRunning(page, ["Cue stack 3"]);
+
+  // In the options of Cue stack 2, type the solo group "Front" and set its control to a fader. The fader is at 0%.
+  await toggle(optionsButton, true);
+  await buttonOf(page, "Cue stack 2").click();
+  await typeSoloGroup(page, "Cue stack 2", SOLO_GROUP);
+  await optionsOf(page, "Cue stack 2").getByRole("radiogroup", { name: "Playback", exact: true }).getByRole("radio", { name: "Fader", exact: true }).click();
+  await expect(faderOf(page, "Cue stack 2")).toHaveAttribute("aria-valuenow", "0");
+  await expect(buttonOf(page, "Cue stack 2")).toHaveCount(0);
+
+  // The options of Cue stack 3 show an empty field "Solo group": it is in no solo group. On Page 2, type the solo group "Front" for Cue stack 1.
+  // These presses open the options only: Cue stack 3 keeps on, and Cue stack 1 does not start.
+  await buttonOf(page, "Cue stack 3").click();
+  await expect(soloGroupOf(page, "Cue stack 3")).toHaveValue("");
+  await execute.getByRole("tab", { name: "Page 2", exact: true }).click();
+  await buttonOf(page, "Cue stack 1").click();
+  await typeSoloGroup(page, "Cue stack 1", SOLO_GROUP);
+  await toggle(optionsButton, false);
+  await expect(buttonOf(page, "Cue stack 1")).toHaveAttribute("aria-pressed", "false");
+  await execute.getByRole("tab", { name: "Page 1", exact: true }).click();
+  await expect(buttonOf(page, "Cue stack 3")).toHaveAttribute("aria-pressed", "true");
+  await expectRunning(page, ["Cue stack 3"]);
+  await expectOutput(ENGINE, debug, { ...HOME, ...BALL });
+
+  // Cue stack 1 plays, and the fader of Cue stack 2 leaves 0%: Cue stack 1 stops with its Fade out of 1 s, and Cue stack 3 keeps on.
+  await soloByFader(page, { engine: ENGINE, clock, recording }, debug, device.name, check);
+
+  // Press the button of Cue stack 1 on Page 2. Cue stack 1 starts, and Cue stack 2 of its solo group stops in the same frame.
+  // The Fade out of Cue stack 2 is 0 s, so the Mover goes from 255 to 0 at once (M20). The Ball of Cue stack 3 keeps 255 in each frame, and the fader of Cue stack 2 goes to 0%.
+  await clock.advance(100);
+  const pressing = await clock.now();
+  await execute.getByRole("tab", { name: "Page 2", exact: true }).click();
+  await toggle(buttonOf(page, "Cue stack 1"), true);
+  await expectRunning(page, ["Cue stack 1", "Cue stack 3"]);
+  await clock.advance(500);
+  const soloEnd = await clock.now();
+  const soloed = recording.read();
+  const swap = changeOf(soloed.frames, device.name, pressing);
+  const held = timeOf(soloed.frames.filter((frame) => frame.device === device.name && timeOf(frame) < swap).at(-1)!);
+  for (const channel of ["Spot: Dimmer", "Wash: Dimmer"]) {
+    check(expectValue(soloed, { fixture: "Mover", channel, from: pressing, to: held, value: 255 }));
+    check(expectValue(soloed, { fixture: "Mover", channel, from: swap, to: soloEnd, value: 0 }));
+  }
+  check(expectValue(soloed, { fixture: "UV wash", channel: "Dimmer", from: pressing, to: held, value: 0 }));
+  check(expectValue(soloed, { fixture: "UV wash", channel: "Dimmer", from: swap, to: soloEnd, value: 255 }));
+  check(expectValue(soloed, { fixture: "Ball", channel: "Master Dimmer", from: pressing, to: soloEnd, value: 255 }));
+  check(expectNoDroppedFrames(soloed, { fixture: "Mover", channel: "Spot: Dimmer", from: pressing, to: soloEnd }));
+  await expectOutput(ENGINE, debug, { ...HOME, ...UV, ...BALL });
+  await execute.getByRole("tab", { name: "Page 1", exact: true }).click();
+  await expect(faderOf(page, "Cue stack 2")).toHaveAttribute("aria-valuenow", "0");
+
+  // The desk opens a copy of the show file that holds the solo group in a new engine. No cue stack plays, and the output is at the home values.
+  await expect.poll(() => readFileSync(show, "utf8").includes(`"${SOLO_GROUP}"`)).toBe(true);
+  const copy = testInfo.outputPath("reopened.bossylights");
+  copyFileSync(show, copy);
+  const again = await reopen(copy);
+  await page.goto(`/?engine=ws://${again.engine}/api`);
+  await expect(page.getByTestId("status")).toHaveText("connected");
+  const debugAgain = await debugOf(page, device.address);
+  await expectOutput(again.engine, debugAgain, HOME);
+  await again.clock.advance(100);
+  await again.recording.mark();
+  await expectRunning(page, []);
+
+  // The options show the solo group "Front" for the fader of Cue stack 2 and for Cue stack 1 on Page 2, and an empty field for Cue stack 3.
+  await toggle(optionsButton, true);
+  await faderOf(page, "Cue stack 2").click();
+  await expect(soloGroupOf(page, "Cue stack 2")).toHaveValue(SOLO_GROUP);
+  await buttonOf(page, "Cue stack 3").click();
+  await expect(soloGroupOf(page, "Cue stack 3")).toHaveValue("");
+  await execute.getByRole("tab", { name: "Page 2", exact: true }).click();
+  await buttonOf(page, "Cue stack 1").click();
+  await expect(soloGroupOf(page, "Cue stack 1")).toHaveValue(SOLO_GROUP);
+  await toggle(optionsButton, false);
+  await execute.getByRole("tab", { name: "Page 1", exact: true }).click();
+  await expectOutput(again.engine, debugAgain, HOME);
+
+  // Cue stack 3 plays. Cue stack 1 plays, and the fader of Cue stack 2 leaves 0%: Cue stack 1 stops with its Fade out of 1 s again, and Cue stack 3 keeps on.
+  await toggle(buttonOf(page, "Cue stack 3"), true);
+  await expectOutput(again.engine, debugAgain, { ...HOME, ...BALL });
+  await soloByFader(page, again, debugAgain, device.name, check);
 });

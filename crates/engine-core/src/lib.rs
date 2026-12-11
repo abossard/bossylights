@@ -48,8 +48,9 @@ mod show;
 
 pub use api::{
     Button, Cue, CueColour, CueEntry, CuePosition, CueValues, Definition, HeldLight, HeldPress,
-    LookFadeOut, LookPriority, OutOfRange, Palette, Pattern, Percent, Period, Playback, Press,
-    Real, Repeat, SavedLook, Sequence, SequenceItem, Speed, Swatches, Use, WaveTarget, Width,
+    LookFadeOut, LookPriority, LookSoloGroup, OutOfRange, Palette, Pattern, Percent, Period,
+    Playback, Press, Real, Repeat, SavedLook, Sequence, SequenceItem, Speed, Swatches, Use,
+    WaveTarget, Width,
 };
 pub use channel::{
     ADDRESSES, CHANNELS, Channel, ChannelLevel, ChannelNumbers, ChannelSet, Channels, Configured,
@@ -639,6 +640,14 @@ pub enum Command {
     /// Set the Fade out of the cue stack `look` to `seconds` (M9, M21). A play of it takes
     /// the new time at its stop.
     SetFadeOut { look: u16, seconds: Real },
+    /// Put the cue stack `look` in the solo group `group` (Q28, A 48). An empty `group`
+    /// puts it in no solo group. When a cue stack of a solo group starts, each other cue
+    /// stack of the group stops with its Fade out.
+    SetSoloGroup {
+        look: u16,
+        #[cfg_attr(feature = "ts", ts(type = "string"))]
+        group: Text,
+    },
     /// Set the Default Fade out to `seconds` (M21): the Fade out of each new cue stack. The
     /// cue stacks that exist keep their Fade out.
     SetDefaultFadeOut { seconds: Real },
@@ -747,6 +756,7 @@ impl Command {
             | Self::SetPriorityLevel { .. }
             | Self::SetFadeIn { .. }
             | Self::SetFadeOut { .. }
+            | Self::SetSoloGroup { .. }
             | Self::SetDefaultFadeOut { .. }
             | Self::SetMixRules { .. }
             | Self::AddGroupMaster { .. }

@@ -39,6 +39,9 @@
 //!   "fade_outs": [
 //!     {"look":1,"seconds":2.5}
 //!   ],
+//!   "solo_groups": [
+//!     {"look":1,"group":"Front"}
+//!   ],
 //!   "pages": 2,
 //!   "default_fade_out": 2,
 //!   "rules": {"brightness":"Latest","other_end":"Reveal"},
@@ -66,6 +69,7 @@
 //! | `execute` | the button of each cue stack, by look: its page of Execute, the cell of its top left corner, its size in columns and rows, what a press does, how a held press plays (A 42), and whether it is a button or a fader (A 44). Only when Execute has a button |
 //! | `priorities` | the priority level of each look that is not Normal, by look (M14, M16). Only when there is one |
 //! | `fade_outs` | the Fade out of each look that is not 0, in seconds, by look (M21, A 40). Only when there is one |
+//! | `solo_groups` | the solo group of each look in a solo group, by look (A 48). Only when there is one |
 //! | `pages` | the number of pages of Execute. Only when Execute has more than Page 1 |
 //! | `default_fade_out` | the Default Fade out in seconds: the Fade out of each new cue stack (M21, A 41). Only when it is not 0 |
 //! | `rules` | the Mixer's three settings |
@@ -78,7 +82,7 @@
 //!
 //! A file is at most [`MOST_BYTES`] long: one over it is not read, and neither is one
 //! whose patch and looks would be written back over it. A patch kept in a file ([`LIMIT`])
-//! reserves [`LOOKS_ROOM`] for look rows, settings, buttons, priority levels, Fade outs and the Default Fade out and [`OUTPUTS_ROOM`] for the outputs. Longer sequence and cue rows share the
+//! reserves [`LOOKS_ROOM`] for look rows, settings, buttons, priority levels, Fade outs, solo groups and the Default Fade out and [`OUTPUTS_ROOM`] for the outputs. Longer sequence and cue rows share the
 //! remaining space with the patch. Edits on either side keep the next save in bounds.
 
 #![no_std]
@@ -100,9 +104,9 @@ use alloc::vec::Vec;
 use core::num::NonZeroU16;
 use engine_core::{
     Button, ChannelNumbers, Command, Cue, FixtureOptions, Grid, GridCell, LOOKS, LookFadeOut,
-    LookPriority, MAX_OUTPUTS, Member, Members, MixRules, OutputKind, OutputNumber, PatchCommand,
-    Position, PriorityLevel, Rate, Real, Refusal, Rgb, RunNumbers, SavedLook, Sequence, Text,
-    Unopened,
+    LookPriority, LookSoloGroup, MAX_OUTPUTS, Member, Members, MixRules, OutputKind, OutputNumber,
+    PatchCommand, Position, PriorityLevel, Rate, Real, Refusal, Rgb, RunNumbers, SavedLook,
+    Sequence, Text, Unopened,
 };
 use fixture_library::Mode;
 use looks::{Looks, Unrestored};
@@ -182,16 +186,25 @@ const FADE_OUT_MOST: usize = r#"{"look":65535,"seconds":429496.7295}"#.len();
 /// The space guaranteed for the Fade outs: one for each look, and the separators.
 pub const FADE_OUTS_ROOM: usize = Parts::optional_len("fade_outs", LOOKS, LOOKS * FADE_OUT_MOST);
 
+/// The longest line of a solo group, with its fully escaped name: the file has no line for
+/// a look in no solo group.
+const SOLO_GROUP_MOST: usize = r#"{"look":65535,"group":""}"#.len() + 6 * Text::MOST;
+
+/// The space guaranteed for the solo groups: one for each look, and the separators.
+pub const SOLO_GROUPS_ROOM: usize =
+    Parts::optional_len("solo_groups", LOOKS, LOOKS * SOLO_GROUP_MOST);
+
 /// The longest line of the Default Fade out: the file has no line for 0 s.
 const DEFAULT_FADE_OUT_MOST: usize = "\n  \"default_fade_out\": 429496.7295,".len();
 
 /// The space guaranteed for every look row, line separators, settings, buttons, priority
-/// levels, Fade outs and the Default Fade out.
+/// levels, Fade outs, solo groups and the Default Fade out.
 pub const LOOKS_ROOM: usize = LOOKS * (ROW_MOST + 6)
     + RULES_MOST
     + EXECUTE_ROOM
     + PRIORITIES_ROOM
     + FADE_OUTS_ROOM
+    + SOLO_GROUPS_ROOM
     + DEFAULT_FADE_OUT_MOST;
 
 /// The longest line of an output: DDP to `255.255.255.255:65535`, RGBW, 64 universes.
@@ -250,6 +263,9 @@ struct Parts {
     /// The Fade out of each look that is not 0: the file has no `fade_outs` key when there
     /// are none.
     fade_outs: Vec<String>,
+    /// The solo group of each look in a solo group: the file has no `solo_groups` key when
+    /// there are none.
+    solo_groups: Vec<String>,
     /// The number of pages of Execute as a line of the file: empty when Execute has only
     /// Page 1.
     pages: String,
@@ -295,7 +311,7 @@ impl Parts {
 
     /// The length of the file: the same as `self.text().len()`, without making it.
     fn len(&self) -> usize {
-        let base = Self::frame("", "", "", "", "", "", "", "", "", "", "", "", "", "").len();
+        let base = Self::frame("", "", "", "", "", "", "", "", "", "", "", "", "", "", "").len();
         let optional = |key: &str, lines: &[String]| {
             Self::optional_len(key, lines.len(), lines.iter().map(String::len).sum())
         };
@@ -318,6 +334,7 @@ impl Parts {
             + optional("execute", &self.execute)
             + optional("priorities", &self.priorities)
             + optional("fade_outs", &self.fade_outs)
+            + optional("solo_groups", &self.solo_groups)
             + self.pages.len()
             + self.default_fade_out.len()
             + Self::join_len(
@@ -333,8 +350,8 @@ impl Parts {
             )
     }
 
-    /// The text of the file. `masters`, `colours`, `positions`, `execute`, `priorities` and
-    /// `fade_outs` are lines of [`Self::optional`], and `pages` and `default_fade_out` are
+    /// The text of the file. `masters`, `colours`, `positions`, `execute`, `priorities`,
+    /// `fade_outs` and `solo_groups` are lines of [`Self::optional`], and `pages` and `default_fade_out` are
     /// each empty or a line.
     #[expect(
         clippy::too_many_arguments,
@@ -350,6 +367,7 @@ impl Parts {
         execute: &str,
         priorities: &str,
         fade_outs: &str,
+        solo_groups: &str,
         pages: &str,
         default_fade_out: &str,
         rules: &str,
@@ -357,7 +375,7 @@ impl Parts {
         outputs: &str,
     ) -> String {
         format!(
-            "{{\n  \"patch\": {patch},\n  \"groups\": {groups},{masters}{colours}{positions}\n  \"looks\": {looks},{execute}{priorities}{fade_outs}{pages}{default_fade_out}\n  \"rules\": {rules},\n  \"modes\": {modes},\n  \"outputs\": {outputs}\n}}\n",
+            "{{\n  \"patch\": {patch},\n  \"groups\": {groups},{masters}{colours}{positions}\n  \"looks\": {looks},{execute}{priorities}{fade_outs}{solo_groups}{pages}{default_fade_out}\n  \"rules\": {rules},\n  \"modes\": {modes},\n  \"outputs\": {outputs}\n}}\n",
         )
     }
 
@@ -377,6 +395,7 @@ impl Parts {
             &Self::optional("execute", &self.execute),
             &Self::optional("priorities", &self.priorities),
             &Self::optional("fade_outs", &self.fade_outs),
+            &Self::optional("solo_groups", &self.solo_groups),
             &self.pages,
             &self.default_fade_out,
             &self.rules,
@@ -404,6 +423,10 @@ pub fn write(patch: &Patch, looks: &Looks, outputs: &[SavedOutput]) -> Option<St
     parts.fade_outs = looks
         .fade_outs()
         .filter(|row| row.seconds != Real::default())
+        .map(|row| line(&row))
+        .collect::<Option<Vec<_>>>()?;
+    parts.solo_groups = looks
+        .solo_groups()
         .map(|row| line(&row))
         .collect::<Option<Vec<_>>>()?;
     let pages = looks.pages();
@@ -507,6 +530,7 @@ fn parts(patch: &Patch) -> Option<Parts> {
         execute: Vec::new(),
         priorities: Vec::new(),
         fade_outs: Vec::new(),
+        solo_groups: Vec::new(),
         pages: String::new(),
         default_fade_out: String::new(),
         rules: line(&MixRules::default())?,
@@ -547,6 +571,7 @@ pub fn read(text: &str, empty: &Patch) -> Result<(Patch, Looks, Vec<SavedOutput>
         execute,
         priorities,
         fade_outs,
+        solo_groups,
         pages,
         default_fade_out,
         rules,
@@ -651,6 +676,7 @@ pub fn read(text: &str, empty: &Patch) -> Result<(Patch, Looks, Vec<SavedOutput>
         pages,
         priorities,
         fade_outs,
+        solo_groups,
         default_fade_out,
         &patch,
     )
@@ -821,6 +847,8 @@ struct File {
     priorities: Vec<LookPriority>,
     #[serde(default)]
     fade_outs: Vec<LookFadeOut>,
+    #[serde(default)]
+    solo_groups: Vec<LookSoloGroup>,
     #[serde(default = "one_page")]
     pages: u16,
     #[serde(default)]

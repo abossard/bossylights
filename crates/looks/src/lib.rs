@@ -21,8 +21,8 @@ use alloc::collections::{BTreeMap, BTreeSet};
 use alloc::sync::Arc;
 use alloc::vec::Vec;
 use engine_core::{
-    Button, Definition, GridCell, HeldPress, LOOKS, LookFadeOut, LookPriority, MixRules, Playback,
-    Press, PriorityLevel, Real, Refusal, SavedLook,
+    Button, Definition, GridCell, HeldPress, LOOKS, LookFadeOut, LookPriority, LookSoloGroup,
+    MixRules, Playback, Press, PriorityLevel, Real, Refusal, SavedLook, Text,
 };
 use rig::Patch;
 
@@ -65,12 +65,14 @@ pub struct Looks {
     default_fade_out: Real,
 }
 
-/// The options of a cue stack: its priority level (M16) and its Fade out in seconds (M9,
-/// M21). A cue stack with none is on Normal (M14), with a Fade out of 0 s (M21).
+/// The options of a cue stack: its priority level (M16), its Fade out in seconds (M9,
+/// M21) and its solo group (A 48). A cue stack with none is on Normal (M14), with a Fade
+/// out of 0 s (M21), in no solo group.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 struct StackOptions {
     priority: PriorityLevel,
     fade_out: Real,
+    solo_group: Option<Text>,
 }
 
 impl Looks {
@@ -303,6 +305,31 @@ impl Looks {
         Ok(next)
     }
 
+    /// The solo group of `look`: none when the operator set none (A 48).
+    pub fn solo_group(&self, look: u16) -> Option<Text> {
+        self.options(look).solo_group
+    }
+
+    /// The solo group of each saved look in a solo group, by look.
+    pub fn solo_groups(&self) -> impl Iterator<Item = LookSoloGroup> + '_ {
+        self.saved.keys().filter_map(|&look| {
+            self.solo_group(look)
+                .map(|group| LookSoloGroup { look, group })
+        })
+    }
+
+    /// The looks with the cue stack `look` in the solo group `group`, or in none when
+    /// `group` is empty (Q28, A 48).
+    pub fn with_solo_group(&self, look: u16, group: Text) -> Result<Self, Refusal> {
+        if self.get(look).is_none() {
+            return Err(Refusal::NoSuchLook);
+        }
+        let mut next = self.clone();
+        next.options.entry(look).or_default().solo_group =
+            Some(group).filter(|group| !group.as_str().is_empty());
+        Ok(next)
+    }
+
     /// The Default Fade out: the Fade out of each new cue stack (M21).
     pub const fn default_fade_out(&self) -> Real {
         self.default_fade_out
@@ -393,8 +420,8 @@ impl Looks {
     }
 
     /// Restore the complete graph before following references, then the `pages` pages
-    /// of Execute and its buttons, then the priority level and the Fade out of each look,
-    /// and the Default Fade out. File order is by ID, so a child can occur after its
+    /// of Execute and its buttons, then the priority level, the Fade out and the solo group
+    /// of each look, and the Default Fade out. File order is by ID, so a child can occur after its
     /// parents. Execute is unlocked.
     #[expect(
         clippy::too_many_arguments,
@@ -407,6 +434,7 @@ impl Looks {
         pages: u16,
         priorities: impl IntoIterator<Item = LookPriority>,
         fade_outs: impl IntoIterator<Item = LookFadeOut>,
+        solo_groups: impl IntoIterator<Item = LookSoloGroup>,
         default_fade_out: Real,
         patch: &Patch,
     ) -> Result<Self, Unrestored> {
@@ -439,6 +467,10 @@ impl Looks {
         })?;
         let all = fade_outs.into_iter().try_fold(all, |all, row| {
             all.with_fade_out(row.look, row.seconds)
+                .map_err(Unrestored::Refused)
+        })?;
+        let all = solo_groups.into_iter().try_fold(all, |all, row| {
+            all.with_solo_group(row.look, row.group)
                 .map_err(Unrestored::Refused)
         })?;
         Ok(all.with_default_fade_out(default_fade_out))

@@ -402,8 +402,9 @@ enum Change {
         looks: Looks,
     },
     /// The looks with another Fade out of a cue stack, which its plays take at their stop,
-    /// or another Default Fade out.
-    FadeOut {
+    /// another solo group of a cue stack, which its next start takes, or another Default
+    /// Fade out.
+    Options {
         looks: Looks,
     },
     /// The looks with the priority level of `look` set to `priority`.
@@ -720,10 +721,13 @@ impl Base {
                 self.patch.fits_looks(looks.rows())?;
                 Change::PutLook { looks }
             }
-            LookCommand::SetFadeOut { look, seconds } => Change::FadeOut {
+            LookCommand::SetFadeOut { look, seconds } => Change::Options {
                 looks: self.looks.with_fade_out(look, seconds)?,
             },
-            LookCommand::SetDefaultFadeOut { seconds } => Change::FadeOut {
+            LookCommand::SetSoloGroup { look, group } => Change::Options {
+                looks: self.looks.with_solo_group(look, group)?,
+            },
+            LookCommand::SetDefaultFadeOut { seconds } => Change::Options {
                 looks: self.looks.with_default_fade_out(seconds),
             },
             LookCommand::StartLook {
@@ -1213,7 +1217,7 @@ impl Sender {
             }
             Change::Record => self.record_cue()?,
             Change::PositionPalette { name, runs } => self.store_positions(name, &runs)?,
-            Change::Layout { looks } | Change::FadeOut { looks } => {
+            Change::Layout { looks } | Change::Options { looks } => {
                 self.looks = Arc::new(looks);
                 Begun::Queued
             }
@@ -1248,29 +1252,9 @@ impl Sender {
                 Begun::Queued
             }
             Change::StopLook { play } => {
-                match self.live(play) {
-                    Some(live) if live.hold == Hold::Playing => match stops(self.looks.rules()) {
-                        End::Keep => {
-                            self.push(EngineCommand::Keep { play }, Brings::Nothing)?;
-                            if let Some(slot) = self.plays.get_mut(play.slot()) {
-                                if let Some(live) = slot {
-                                    self.prefix_work
-                                        .push_back((self.sent, PrefixWork::Plan(live.work())));
-                                }
-                                apply_hold(slot, HoldEvent::KeepSent);
-                            }
-                        }
-                        End::Remove => {
-                            let time = self.looks.fade_out(live.look).duration();
-                            if time.is_zero() {
-                                self.release(play)?;
-                            } else {
-                                // the tick ends it after its Fade out (M20)
-                                self.push(EngineCommand::FadeOut { play, time }, Brings::Nothing)?;
-                            }
-                        }
-                    },
-                    Some(_) | None => {}
+                if let Some(stop) = self.live(play).and_then(|live| self.stop_of(live)) {
+                    self.push(stop, Brings::Nothing)?;
+                    self.stopped(stop);
                 }
                 Begun::Queued
             }
@@ -1330,7 +1314,8 @@ impl Sender {
     }
 
     /// Starts the play of `look` at `priority` with `plan`: with no Fade in when `at_once`,
-    /// and with `level` of the intensity of its cue.
+    /// and with `level` of the intensity of its cue. Each other cue stack of its solo group
+    /// that runs stops in the same frame, as Stop stops it (A 48).
     fn start(
         &mut self,
         (look, priority): (u16, PriorityLevel),
@@ -1351,17 +1336,21 @@ impl Sender {
             plan,
             usage,
         };
-        self.push(
-            EngineCommand::Start {
-                play,
-                look,
-                priority,
-                when,
-                at_once,
-                level,
-            },
-            Brings::Plan(version.clone()),
-        )?;
+        let solo = self.solo_stops(look);
+        let start = EngineCommand::Start {
+            play,
+            look,
+            priority,
+            when,
+            at_once,
+            level,
+        };
+        let mut commands = vec![(start, Brings::Plan(version.clone()))];
+        commands.extend(solo.iter().map(|&stop| (stop, Brings::Nothing)));
+        self.push_all(commands)?;
+        for stop in solo {
+            self.stopped(stop);
+        }
         self.plan_bytes += bytes;
         self.generation = generation;
         if let Some(live) = self.plays.get_mut(slot) {
@@ -1492,9 +1481,62 @@ impl Sender {
             .filter(|live| live.play == play)
     }
 
+    /// What stops `live` when it runs, as Stop does: Keep under rules that keep, else its
+    /// Fade out (M20), or Release when its Fade out is 0 s.
+    fn stop_of(&self, live: &Live) -> Option<EngineCommand> {
+        let play = live.play;
+        (live.hold == Hold::Playing).then(|| match stops(self.looks.rules()) {
+            End::Keep => EngineCommand::Keep { play },
+            End::Remove => {
+                let time = self.looks.fade_out(live.look).duration();
+                if time.is_zero() {
+                    EngineCommand::Release { play }
+                } else {
+                    // the tick ends it after its Fade out (M20)
+                    EngineCommand::FadeOut { play, time }
+                }
+            }
+        })
+    }
+
+    /// What stops each other cue stack of the solo group of `look` that runs (A 48).
+    fn solo_stops(&self, look: u16) -> Vec<EngineCommand> {
+        let Some(group) = self.looks.solo_group(look) else {
+            return Vec::new();
+        };
+        self.plays
+            .iter()
+            .flatten()
+            .filter(|live| live.look != look && self.looks.solo_group(live.look) == Some(group))
+            .filter_map(|live| self.stop_of(live))
+            .collect()
+    }
+
+    /// The front keeps up with `stop` of [`Self::stop_of`], which the queue took.
+    fn stopped(&mut self, stop: EngineCommand) {
+        if let EngineCommand::Keep { play } = stop
+            && let Some(slot) = self.plays.get_mut(play.slot())
+        {
+            if let Some(live) = slot {
+                self.prefix_work
+                    .push_back((self.sent, PrefixWork::Plan(live.work())));
+            }
+            apply_hold(slot, HoldEvent::KeepSent);
+        }
+        if let EngineCommand::Release { play } = stop {
+            self.released(play);
+        }
+    }
+
     /// Ends `play`, which is live: its plan goes back.
     fn release(&mut self, play: PlayId) -> Result<(), Refusal> {
         self.push(EngineCommand::Release { play }, Brings::Nothing)?;
+        self.released(play);
+        Ok(())
+    }
+
+    /// The front keeps up with the Release of `play`, which the queue took.
+    fn released(&mut self, play: PlayId) {
         if let Some(old) = self
             .plays
             .get_mut(play.slot())
@@ -1506,7 +1548,6 @@ impl Sender {
                     .push_back((self.sent, PrefixWork::Plan(terminal)));
             }
         }
-        Ok(())
     }
 
     /// Reconcile ended and frozen versions before checking the next admission.
