@@ -339,24 +339,29 @@ for (const c of steps) {
   });
 }
 
-test("steps: retest gives a blocked item back with its work, and the test agent changes a locked test", () => {
-  const r = makeRepo({ Workflows: ["FIRST First workflow."], Harness: ["FIXTURE A test fixture."] }, { plan: [one], test: [testStep], build: [buildStep, { files: { fixture: "x" }, answer: { status: "needs_owner", question: "Can FIRST use the fixture?" } }], review: [pass] });
-  assert.equal(r.run().status, 1);
-  let got = r.step("retest FIXTURE");
-  assert.equal(got.phase, "retest");
-  assert.equal(got.worker, "Test");
-  assert.ok(existsSync(join(r.root, "fixture")), "the blocked work is back");
-  r.file("e2e/workflows/FIRST.spec.ts", 'fixture\n"@FIRST"');
-  r.file(got.answer, JSON.stringify({ status: "done" }));
-  got = r.step("done");
-  assert.equal(got.phase, "build");
-  r.file(got.answer, JSON.stringify({ status: "done" }));
-  got = r.step("done");
-  r.file(got.answer, JSON.stringify({ verdict: "pass", findings: [] }));
-  assert.deepEqual(r.step("done"), { result: "done", id: "FIXTURE", commit: r.git("rev-parse --short HEAD") });
-  assert.equal(r.plan().FIXTURE, true);
-  assert.doesNotMatch(r.git("stash list"), /FIXTURE/);
-});
+const returns = [
+  { command: "retest", phase: "retest", worker: "Test", work: (r) => r.file("e2e/workflows/FIRST.spec.ts", 'fixture\n"@FIRST"') },
+  { command: "rebuild", phase: "build", worker: "Build", work: () => {} },
+];
+for (const c of returns) {
+  test(`steps: ${c.command} gives a blocked item back with its work and the reason of the block`, () => {
+    const r = makeRepo({ Workflows: ["FIRST First workflow."], Harness: ["FIXTURE A test fixture."] }, { plan: [one], test: [testStep], build: [buildStep, { files: { fixture: "x" }, answer: { status: "needs_owner", question: "Can FIRST use the fixture?" } }], review: [pass] });
+    assert.equal(r.run().status, 1);
+    let got = r.step(`${c.command} FIXTURE`);
+    assert.equal(got.phase, c.phase);
+    assert.equal(got.worker, c.worker);
+    assert.ok(existsSync(join(r.root, "fixture")), "the blocked work is back");
+    assert.match(readFileSync(join(r.root, got.prompt), "utf8"), /Can FIRST use the fixture\?/);
+    c.work(r);
+    r.file(got.answer, JSON.stringify({ status: "done" }));
+    got = r.step("done");
+    if (got.phase === "build") { r.file(got.answer, JSON.stringify({ status: "done" })); got = r.step("done"); }
+    r.file(got.answer, JSON.stringify({ verdict: "pass", findings: [] }));
+    assert.deepEqual(r.step("done"), { result: "done", id: "FIXTURE", commit: r.git("rev-parse --short HEAD") });
+    assert.equal(r.plan().FIXTURE, true);
+    assert.doesNotMatch(r.git("stash list"), /FIXTURE/);
+  });
+}
 
 test("steps: the harness waits for the items of a different session", () => {
   const r = makeRepo({ Cuts: ["CUT A cut."], Harness: ["TOOL A harness tool."] }, {});

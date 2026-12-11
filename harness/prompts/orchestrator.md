@@ -10,6 +10,7 @@ The loop
    - "complete" or "owner: N1": version 1 is ready for the owner.
    - "blocked: X": the reason is in `harness/out/X/BLOCKED.md`. The failed work is in `git stash list`.
    - X needs a change in a locked test, and the owner allows it: run `node harness/run.mjs retest X`. It gives a step: go to 3.
+   - X is blocked after the last try, the reason is a blocker in the code, and no question waits for the owner: run `node harness/run.mjs rebuild X`. The work comes back, and a new build step gets the reason. Tell the owner in one line. Do it once for each item.
    - The change touches only a locator or a helper of the test, and it keeps each check of the test: the owner allows it in advance (owner, 2026-12-10). Run `retest X` with no question, and tell the owner in one line. A change of a check, of an expected value or of a step of the operator still needs the owner.
 3. The object has "phase": give the step to the worker session with the name in "worker": Scout, Test, Build or Check.
    - The worker does not exist: start it with `start_session`. Use initiation "user_asked", context "fresh", use_worktree false, wake_when_done true, the title "Bossylights <worker>", and the model and the effort of the step.

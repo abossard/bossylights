@@ -11,6 +11,7 @@
 //     node harness/run.mjs run [--once] [--item W5]
 // More commands: status, gate, unblock <id>, abort, take (do the items that a different session had),
 //   retest <id> (the owner allows a change in a locked test: the blocked work comes back, and the test agent changes the tests).
+//   rebuild <id> (the blocked work comes back, and a new build step repairs it with the reason of the block).
 
 import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
@@ -465,8 +466,9 @@ function makeHarness(root) {
     return { result: "unblocked", id };
   }
 
-  /** The owner allows a change in a locked test. The blocked work comes back, and the test agent changes the tests. */
-  function retest(id) {
+  /** The blocked work comes back. retest: the owner allows a change in a locked test, and the test agent changes the tests.
+   * rebuild: a new build step repairs the work, with the reason of the block as its feedback. */
+  function retest(id, phase = "retest") {
     if (loadState()) return { error: "A step is active. Finish it, or abort it." };
     if (!progress().blocked.includes(id)) return { error: `${id} is not blocked.` };
     if (dirty()) return { error: "The tree has changes that the harness did not make. Commit them or put them away." };
@@ -474,9 +476,9 @@ function makeHarness(root) {
     if (stash && !git(`stash pop -q "${stash}"`).ok) return { error: `The blocked work of ${id} does not apply on HEAD. It stays in the stash.` };
     unblock(id);
     const item = parsePlan(read("PLAN.md")).find((it) => it.id === id);
-    const s = { ...start(), item: { id, text: item.text }, phase: "retest", files: specs(""), feedback: readFileSync(join(out, id, "BLOCKED.md"), "utf8") };
+    const s = { ...start(), item: { id, text: item.text }, phase, files: phase === "retest" ? specs("") : testFiles(id), feedback: readFileSync(join(out, id, "BLOCKED.md"), "utf8") };
     saveState(s);
-    log(`${id} RETEST`);
+    log(`${id} ${phase === "retest" ? "RETEST" : "REBUILD"}`);
     return step(s);
   }
 
@@ -497,7 +499,7 @@ function main(argv) {
   if (command === "abort") { print(h.abort()); return 0; }
   if (command === "take") { print(h.take()); return 0; }
   if (command === "unblock") { print(h.unblock(argv[1])); return 0; }
-  if (command === "retest") return print(h.retest(argv[1])).error ? 2 : 0;
+  if (command === "retest" || command === "rebuild") return print(h.retest(argv[1], command === "retest" ? "retest" : "build")).error ? 2 : 0;
   if (command === "gate") {
     if (h.gatePassed() && !h.dirty()) { console.log("The gate passed on this tree already."); return 0; }
     const g = h.gate(null);
