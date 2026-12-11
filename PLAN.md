@@ -66,7 +66,7 @@ Each workflow has an end-to-end test: from a press in the real UI to the DMX val
   - [x] SEQUENCE-REMOVE Remove the old type `Sequence` and its commands. The engine refuses `PutSequence`, and `Wave` stays until FX-2D. (Q19, M3)
 - [ ] CUE-TIMING A cue stack with cue timing: Go, Back, fade time, note. Change the timing setting of a cue stack. A cue refers to a cue stack. (Q20, M3, M4)
   - [x] CUE-GO-BACK Set the timing of a cue stack to Cue timing or Chase timing in its options. With Cue timing the cue stack waits on its cue until you press Go or Back in Execute, each step fades with the Fade in of the new cue and does not track, and each Go makes the cue stack the latest; the show file keeps the timing. (Q20, M3, M4)
-  - [ ] CUE-NOTE Write a note for each cue in the options of the cue stack. Execute shows the active cue and its note of a cue stack with Cue timing, and the show file keeps each note. (Q20, M3, M4)
+  - [x] CUE-NOTE Write a note for each cue in the options of the cue stack. Execute shows the active cue and its note of a cue stack with Cue timing, and the show file keeps each note. (Q20, M3, M4)
   - [ ] CUE-REFER A cue refers to another cue stack and plays its values, also after a change to that cue stack. The engine refuses a loop of references and the removal of a cue stack that a cue uses, Used by shows the cues that refer to a cue stack, and the show file keeps each reference. (Q20, M3, M4)
 - [ ] BUSK-PALETTE Busk with palettes: set the Fade field of the programmer, apply a palette, Release. (M22)
 - [ ] UPDATE Update: each value goes back to its source, a cue or a palette, after you confirm the list. Undo the last change. (Q22, M13)

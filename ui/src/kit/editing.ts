@@ -24,10 +24,10 @@ export type FieldEffect = { is: "none" } | { is: "send"; text: string } | { is: 
 
 export const CLEAN: FieldState = { is: "clean" };
 
-/** Judges a text against the value it replaces. `refuse` says why a text does not fit, or nothing. */
-export function judge(input: string, value: string, refuse?: (text: string) => string | undefined): Judged {
+/** Judges a text against the value it replaces. `refuse` says why a text does not fit, or nothing. An empty text is the old value again, unless `clears`: then it is a text that fits. */
+export function judge(input: string, value: string, refuse?: (text: string) => string | undefined, clears = false): Judged {
   const text = input.trim();
-  if (text === "" || text === value) return { is: "same" };
+  if (text === value || (text === "" && !clears)) return { is: "same" };
   const reason = refuse?.(text);
   return reason === undefined ? { is: "fits", text } : { is: "refused", reason };
 }

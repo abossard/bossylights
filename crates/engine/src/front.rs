@@ -737,6 +737,11 @@ impl Base {
                 self.patch.fits_looks(looks.rows())?;
                 Change::PutLook { looks }
             }
+            LookCommand::SetNote { look, cue, note } => {
+                let looks = self.looks.note((look, cue), note, &self.patch)?;
+                self.patch.fits_looks(looks.rows())?;
+                Change::PutLook { looks }
+            }
             LookCommand::SetFadeOut { look, seconds } => Change::PutLook {
                 looks: self.looks.with_fade_out(look, seconds, &self.patch)?,
             },

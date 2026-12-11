@@ -474,6 +474,9 @@ impl Project {
                 Command::SetHold { look, cue, seconds } => {
                     look_effect(LookCommand::SetHold { look, cue, seconds })
                 }
+                Command::SetNote { look, cue, note } => {
+                    look_effect(LookCommand::SetNote { look, cue, note })
+                }
                 Command::SetFadeOut { look, seconds } => {
                     look_effect(LookCommand::SetFadeOut { look, seconds })
                 }

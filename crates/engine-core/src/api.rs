@@ -313,9 +313,9 @@ impl<'de> Deserialize<'de> for Real {
 }
 
 /// A cue: the values that Record took from the programmer, as entries on lights that do
-/// not overlap, its Fade in and its Hold in seconds (M9, Q19). A bounded list, as a
-/// sequence. A cue with no `fade_in` has 0 s, and a cue with no `hold` has 1 s, as a new
-/// cue (A 49).
+/// not overlap, its Fade in and its Hold in seconds (M9, Q19), and its note (A 57). A
+/// bounded list, as a sequence. A cue with no `fade_in` has 0 s, a cue with no `hold` has
+/// 1 s, as a new cue (A 49), and a cue with no `note` has an empty note.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 #[cfg_attr(feature = "ts", derive(ts_rs::TS))]
@@ -326,18 +326,23 @@ pub struct Cue {
     fade_in: Real,
     #[serde(default = "Cue::first_hold")]
     hold: Real,
+    #[serde(default)]
+    #[cfg_attr(feature = "ts", ts(type = "string"))]
+    note: Text,
 }
 
 impl Cue {
     pub const MOST: usize = 64;
 
-    /// A cue with a Fade in of 0 s, so Record does not change the output (M12), and a Hold
-    /// of 1 s, so a new chase goes to the next cue each second (A 49).
+    /// A cue with a Fade in of 0 s, so Record does not change the output (M12), a Hold of
+    /// 1 s, so a new chase goes to the next cue each second (A 49), and an empty note
+    /// (A 57).
     pub fn new(entries: &[CueEntry]) -> Option<Self> {
         Items::new(entries).map(|entries| Self {
             entries,
             fade_in: Real::default(),
             hold: Self::first_hold(),
+            note: Text::default(),
         })
     }
 
@@ -359,6 +364,11 @@ impl Cue {
             hold: seconds,
             ..self
         }
+    }
+
+    /// This cue with the note `note`.
+    pub const fn with_note(self, note: Text) -> Self {
+        Self { note, ..self }
     }
 
     /// The time that the cue takes to reach its values when it starts.

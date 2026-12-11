@@ -2,7 +2,7 @@
   "e2e/workflows/chase.spec.ts": "661d167b2ad5b001f0100fc2c9cc0d2f4ff27619e9687216e79a9e389c414378",
   "e2e/workflows/cue-fade.spec.ts": "acbc6a2a1018b395cb95bd7288f46fb9479fb154cc5b76f9b50ac1091ae7705c",
   "e2e/workflows/cue-record.spec.ts": "4e17dd06a6e3cf2058bb67c6c413b26c781794e41793737c65edd86d434213aa",
-  "e2e/workflows/cue-timing.spec.ts": "b04a15bea0567ba5582329513756f070123739675c99675ef0d5eb58bb7097bc",
+  "e2e/workflows/cue-timing.spec.ts": "b927dc7fd2fcdfb6aa46b0234fdcb78928db326c149288bf2902751e43f7ea12",
   "e2e/workflows/exec-grid.spec.ts": "2e8f9a30ed6b3ef2b52c7d5c6bd5eb69823f4552835c1715e0e67d583cec6953",
   "e2e/workflows/fixture-options.spec.ts": "92206e48318529a7f68e306b80d577dbb19d48bb7ec2b3cd5cce86e1bea9805c",
   "e2e/workflows/groups.spec.ts": "fe9f4f077740a3304c18bd8c4d30e524e74b3828ef591de325ebba032fc9ce9e",

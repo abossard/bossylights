@@ -248,9 +248,9 @@ async fn rank_stop_and_release_decide_each_light_on_dmx() {
         s,
         "/state/plays",
         &json!([
-            {"play": low, "look": 1, "priority": "Low", "state": "Playing", "level": 255},
-            {"play": normal, "look": 2, "priority": "Normal", "state": "Playing", "level": 255},
-            {"play": high, "look": 3, "priority": "High", "state": "Playing", "level": 255},
+            {"play": low, "look": 1, "priority": "Low", "state": "Playing", "level": 255, "cue": 1},
+            {"play": normal, "look": 2, "priority": "Normal", "state": "Playing", "level": 255, "cue": 1},
+            {"play": high, "look": 3, "priority": "High", "state": "Playing", "level": 255, "cue": 1},
         ]),
     )
     .await;
@@ -332,8 +332,7 @@ async fn rank_stop_and_release_decide_each_light_on_dmx() {
     until_dmx(&heard, GREEN, BLUE).await;
     accepted(s, rules("Latest", "Reveal")).await;
     until_dmx(&heard, BLUE, BLUE).await;
-    let alone =
-        json!([{"play": low, "look": 1, "priority": "Low", "state": "Playing", "level": 255}]);
+    let alone = json!([{"play": low, "look": 1, "priority": "Low", "state": "Playing", "level": 255, "cue": 1}]);
     until_picture(s, "/state/plays", &alone).await;
 
     // a pad switched off under Reveal shows what is under it: red High over the Low blue
@@ -498,8 +497,7 @@ async fn a_grab_holds_until_its_end_or_release_on_dmx() {
     accepted(s, release("Intensity")).await; // nothing held: a no-op
     accepted(s, json!({"ReleaseHold": {"play": high}})).await;
     until_dmx(&heard, BLUE, BLUE).await;
-    let alone =
-        json!([{"play": low, "look": 1, "priority": "Low", "state": "Playing", "level": 255}]);
+    let alone = json!([{"play": low, "look": 1, "priority": "Low", "state": "Playing", "level": 255, "cue": 1}]);
     until_picture(s, "/state/plays", &alone).await;
 
     send(s, &json!("Stop")).await;

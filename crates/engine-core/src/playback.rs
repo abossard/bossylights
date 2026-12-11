@@ -93,6 +93,11 @@ pub enum LookCommand {
         cue: u16,
         seconds: crate::Real,
     },
+    SetNote {
+        look: u16,
+        cue: u16,
+        note: crate::Text,
+    },
     SetFadeOut {
         look: u16,
         seconds: crate::Real,
@@ -265,8 +270,10 @@ pub struct Play {
     pub at_once: bool,
     /// The level of the fader of its cue stack: the picture shows it.
     pub level: u8,
-    #[serde(skip)]
-    #[cfg_attr(feature = "ts", ts(skip))]
+    /// The cue that the play shows, counted from 1 as in the commands: the picture shows
+    /// it (A 58).
+    #[serde(rename = "cue", serialize_with = "in_cues")]
+    #[cfg_attr(feature = "ts", ts(rename = "cue", type = "number"))]
     pub step: CueStep,
 }
 
@@ -278,6 +285,10 @@ impl Play {
             PlayState::Playing | PlayState::Kept | PlayState::FadingOut { .. }
         )
     }
+}
+
+fn in_cues<S: serde::Serializer>(step: &CueStep, serializer: S) -> Result<S::Ok, S::Error> {
+    serializer.serialize_u32(u32::from(step.cue) + 1)
 }
 
 fn in_beats<S: serde::Serializer>(count: &BeatTime, serializer: S) -> Result<S::Ok, S::Error> {

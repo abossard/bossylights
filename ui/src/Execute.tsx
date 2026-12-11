@@ -111,7 +111,7 @@ function StackFader(props: { engine: Engine; session: Accessor<symbol | undefine
 type Mode = "off" | "on" | { look: number };
 
 /** A field of the options. The fields of a cue have the number of the cue, for example "hold 2". */
-type OptionField = "columns" | "rows" | "fadeOut" | "soloGroup" | `fadeIn ${number}` | `hold ${number}`;
+type OptionField = "columns" | "rows" | "fadeOut" | "soloGroup" | `fadeIn ${number}` | `hold ${number}` | `note ${number}`;
 
 /**
  * Execute: pages of a grid of 8 columns and 8 rows, with the button of each cue stack in its cell. The tabs "Page" show one page at a time,
@@ -131,12 +131,13 @@ type OptionField = "columns" | "rows" | "fadeOut" | "soloGroup" | `fadeIn ${numb
  * While Cue stack options is pressed, a press on a button opens the options of its cue stack and does not start or stop it.
  * The options set the priority level of the cue stack, its setting "Press" and its choice "Playback".
  * They also set the size of its button, its Fade out (A 40) and its solo group (A 48). When a cue stack of a solo group starts, each other cue stack of the group stops with its Fade out.
- * After "Rows", the options show one group for each cue: "Cue 1", "Cue 2" and more. Each group sets the Fade in (A 39) and the Hold of its cue (A 49).
+ * After "Rows", the options show one group for each cue: "Cue 1", "Cue 2" and more. Each group sets the Fade in (A 39), the Hold (A 49) and the Note of its cue (A 57).
  * "Record" after the last cue stores the values of the programmer as a new cue after the last cue. A new cue has the Fade in 0 s and the Hold 1 s.
  * Then the programmer releases its values and its selection clears. The cue stack does not start or stop.
  * The setting "Timing" gives Chase timing or Cue timing (A 54). A new cue stack has Chase timing.
  * With Cue timing, the cell of the cue stack also has "Go" and "Back": Go starts the next cue and Back the cue before (A 55, A 56).
  * Go starts a cue stack that is stopped with Cue 1. Back does nothing then.
+ * While the cue stack runs, the cell also has the group "Active cue" with the cue that the last Go or Back started and its note (A 58).
  * The setting "Order" gives the sequence of the cues: Loop, One time, Ping-pong or Random (A 52). A new cue stack has Loop.
  * The field "Default Fade out" gives the Fade out of each new cue stack (A 41).
  * While Lock is on, the desk refuses Move, Add page, and a change of the size, of the setting "Press", of the setting "Held press" or of the choice "Playback" (A 36, A 43).
@@ -150,7 +151,7 @@ export function Execute(props: { engine: Engine; clearSelection: () => void }) {
   const [options, setOptions] = createSignal<Mode>("off");
   const [removing, setRemoving] = createSignal(false);
   const [page, setPage] = createSignal(1);
-  /** The size, the Fade in and the Hold of each cue, the Fade out and the solo group that the operator typed in the options, until the desk refuses it: then the fields show the values of the desk again. */
+  /** The size, the Fade in, the Hold and the Note of each cue, the Fade out and the solo group that the operator typed in the options, until the desk refuses it: then the fields show the values of the desk again. */
   const [typed, setTyped] = createSignal<Partial<Record<OptionField, string>>>({});
   /** The Default Fade out that the operator typed, until the desk refuses it: then the field shows the value of the desk again. */
   const [typedDefault, setTypedDefault] = createSignal<string>();
@@ -201,6 +202,14 @@ export function Execute(props: { engine: Engine; clearSelection: () => void }) {
   };
   /** Whether the cue stack `look` has Cue timing: its cell has Go and Back (A 54). */
   const stepsCues = (look: number) => props.engine.picture()?.timings.find((each) => each.look === look)?.timing === "Cue";
+  /** The text of the group "Active cue" of the cue stack `look`: the cue of its play and the note of the cue, for example "Cue 2: Chorus". `undefined` when the cell has no such group (A 58). */
+  const activeOf = (look: number): string | undefined => {
+    const play = runs(look)[0];
+    if (play === undefined || !stepsCues(look)) return undefined;
+    const row = props.engine.picture()?.looks.filter((each) => each.look === look)[play.cue - 1];
+    const note = row !== undefined && "cue" in row ? row.cue.note : "";
+    return note === "" ? `Cue ${play.cue}` : `Cue ${play.cue}: ${note}`;
+  };
   /** Go: each play of the cue stack `look` that runs starts its next cue. A cue stack that is stopped starts with Cue 1 (A 56). */
   const go = (look: number) => {
     const running = runs(look).map((each) => each.play);
@@ -293,6 +302,13 @@ export function Execute(props: { engine: Engine; clearSelection: () => void }) {
   const setHold = async (look: number, cue: number, text: string) => {
     setTyped({ ...typed(), [`hold ${cue}`]: text });
     const why = commandError(await props.engine.command({ SetHold: { look, cue, seconds: Number(text) } }));
+    if (why !== undefined) setTyped({});
+    setReason(why ?? "");
+  };
+  /** Sets the Note of the cue `cue` of the cue stack `look` to `text` (A 57). */
+  const setNote = async (look: number, cue: number, text: string) => {
+    setTyped({ ...typed(), [`note ${cue}`]: text });
+    const why = commandError(await props.engine.command({ SetNote: { look, cue, note: text } }));
     if (why !== undefined) setTyped({});
     setReason(why ?? "");
   };
@@ -418,6 +434,9 @@ export function Execute(props: { engine: Engine; clearSelection: () => void }) {
                               <Button label="Go" {...offWith(off())} onPress={() => go(stack().look)} />
                               <Button label="Back" {...offWith(off())} onPress={() => back(stack().look)} />
                             </div>
+                            <Show when={activeOf(stack().look)}>
+                              {(text) => <div class="execute-active" role="group" aria-label="Active cue">{text()}</div>}
+                            </Show>
                           </Show>
                         </div>
                       )}
@@ -450,6 +469,7 @@ export function Execute(props: { engine: Engine; clearSelection: () => void }) {
                   <div role="group" aria-label={`Cue ${number}`}>
                     <Field kind="text" label="Fade in" value={typed()[`fadeIn ${number}`] ?? String(cue().fade_in)} saves="enter or leave" refuse={secondsFault} {...offWith(off())} onText={(text) => void setFadeIn(stack().look, number, text)} />
                     <Field kind="text" label="Hold" value={typed()[`hold ${number}`] ?? String(cue().hold)} saves="enter or leave" refuse={secondsFault} {...offWith(off())} onText={(text) => void setHold(stack().look, number, text)} />
+                    <Field kind="text" label="Note" clears value={typed()[`note ${number}`] ?? cue().note} saves="enter or leave" {...offWith(off())} onText={(text) => void setNote(stack().look, number, text)} />
                   </div>
                 );
               }}

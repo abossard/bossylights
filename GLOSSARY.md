@@ -4,6 +4,7 @@ Product terms only. A term is here when the operator sees it in the UI. Each ter
 
 | Term | Meaning | QLC+ word |
 |---|---|---|
+| Active cue | The cue that a running cue stack with cue timing plays now. Execute shows it with its note. | none |
 | Address | The first channel of a fixture in its universe. | Address |
 | Attribute | One kind of control on a fixture: intensity, colour, position, beam or gobo. | Channel type |
 | Back | Return to the cue before, in a cue stack with cue timing. | Previous cue |
@@ -52,6 +53,7 @@ Product terms only. A term is here when the operator sees it in the UI. Each ter
 | MIDI controller | A hardware unit with pads and faders. You use it to operate the desk. | Input |
 | Mode | One channel layout of a fixture type. | Mode |
 | Move | Put a control of Execute on another cell: press Move, the control, then a free cell. The free cell can be on another page. | none |
+| Note | The text that you write for a cue in the options of a cue stack. | Notes |
 | Order | The setting of a cue stack with chase timing for the sequence of its cues. Loop: Cue 1 to the last cue, again and again. One time: Cue 1 to the last cue once, then the cue stack stops. Ping-pong: Cue 1 to the last cue and back, again and again. Random: a random cue that is not the cue before it. | Run Order |
 | Output | One connection that sends universes to the rig, for example a USB DMX interface. | Output line |
 | Pad | A control on a MIDI controller. | none |

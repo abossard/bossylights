@@ -184,6 +184,7 @@ main {
 
 /* The grid of Execute: each cell has room for one button. */
 .execute-grid {
+  --active-row: 16px;
   display: grid;
   flex-basis: 100%;
   gap: 1px;
@@ -197,10 +198,10 @@ main {
   gap: 1px;
 }
 
-/* Each cell has the height of a button, so that a button of more rows fills whole cells. */
+/* Each cell has the height of a button and of the line "Active cue" below it, so that a button of more rows fills whole cells and no button moves when a cue stack starts. */
 .execute-cell {
   position: relative;
-  height: calc(var(--target) + 2 * var(--rule));
+  height: calc(var(--target) + var(--active-row) + 2 * var(--rule));
   padding: var(--rule);
   background: var(--s1);
   cursor: pointer;
@@ -212,14 +213,16 @@ main {
   top: var(--rule);
   left: var(--rule);
   z-index: 1;
-  display: flex;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  grid-template-rows: minmax(0, 1fr) var(--active-row);
   width: calc(var(--span-columns) * (100% + 1px) - 1px - 2 * var(--rule));
   height: calc(var(--span-rows) * (100% + 1px) - 1px - 2 * var(--rule));
 }
 
 .execute-button > .k-btn,
 .execute-button > .k-fader {
-  flex: 1;
+  grid-area: 1 / 1;
   min-width: 0;
   overflow: hidden;
 }
@@ -227,13 +230,32 @@ main {
 /* Go and Back of a cue stack with cue timing, one above the other, beside its button or fader (A 54). */
 .execute-steps {
   display: flex;
-  flex: none;
+  grid-area: 1 / 2;
   flex-direction: column;
 }
 
 .execute-steps > .k-btn {
   flex: 1;
   min-height: 0;
+}
+
+/* The active cue of a cue stack with cue timing and its note: one line across the full width of the cell, below its button and Go and Back (A 58). */
+.execute-active {
+  grid-area: 2 / 1 / 3 / -1;
+  min-width: 0;
+  overflow: hidden;
+  padding: 0 var(--rule);
+  color: var(--paper);
+  font-size: 11px;
+  line-height: var(--active-row);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  pointer-events: none;
+}
+
+/* The selected cell has a light ground. */
+.execute-cell[aria-selected="true"] .execute-active {
+  color: var(--ink);
 }
 
 /* A fader in Execute fits in its box: the track has the height of the box, with the value and the name beside it (A 44). */

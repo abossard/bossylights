@@ -437,6 +437,17 @@ impl Looks {
         self.change_cue((look, cue), |each| each.with_hold(seconds), patch)
     }
 
+    /// The looks with the note of the cue `cue` of the cue stack `look` set to `note`
+    /// (A 57): Cue 1 is `cue` 1. Refused for a look that is not a cue stack.
+    pub fn note(
+        &self,
+        (look, cue): (u16, u16),
+        note: Text,
+        patch: &Patch,
+    ) -> Result<Self, Refusal> {
+        self.change_cue((look, cue), |each| each.with_note(note), patch)
+    }
+
     /// The looks with `cue` after the last cue of the cue stack `look` (A 49). Refused for a
     /// look that is not a cue stack, and when the show holds [`LOOKS`] rows (A 51).
     pub fn record_cue(&self, look: u16, cue: Cue, patch: &Patch) -> Result<Self, Refusal> {

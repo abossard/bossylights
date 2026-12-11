@@ -27,6 +27,8 @@ export interface TextProps extends Shared {
    * `each letter`: each letter that gives a text that fits saves it, as Enter does. Leaving saves too.
    */
   saves?: "enter" | "enter or leave" | "each letter";
+  /** An empty text is a text that fits: it clears the value and is sent. Else an empty text puts the old value back. */
+  clears?: boolean;
   onText: (text: string) => void;
 }
 
@@ -77,7 +79,7 @@ export function Field(props: FieldProps) {
 const NOT_SAVED = "Not saved. Enter saves it";
 
 /**
- * A text field. Enter saves, Escape puts the old value back. An empty field keeps the old value.
+ * A text field. Enter saves, Escape puts the old value back. An empty field keeps the old value, unless the field `clears`.
  * A text that does not fit is refused: nothing is sent, the reason stands under the field, the old value stays.
  * Text on screen is the value or says it is not saved: it never differs from the value unsaid.
  */
@@ -96,7 +98,7 @@ function Text(props: TextProps) {
     if (effect.is === "putBack") input.value = props.value;
     if (effect.is === "send") props.onText(effect.text);
   };
-  const judged = (input: HTMLInputElement) => judge(input.value, props.value, props.refuse);
+  const judged = (input: HTMLInputElement) => judge(input.value, props.value, props.refuse, props.clears);
   const key = (e: KeyboardEvent & { currentTarget: HTMLInputElement }) => {
     // Off, Enter must not submit a form around it either: aria-disabled does not stop that, as disabled did.
     if (off() && e.key === "Enter") e.preventDefault();

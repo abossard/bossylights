@@ -639,6 +639,14 @@ pub enum Command {
     /// Set the Hold of the cue `cue` of the cue stack `look` to `seconds` (Q19, A 49): Cue 1
     /// is `cue` 1. A play of it that runs takes the new time at once.
     SetHold { look: u16, cue: u16, seconds: Real },
+    /// Set the note of the cue `cue` of the cue stack `look` to `note` (A 57): Cue 1 is
+    /// `cue` 1. An empty `note` is valid.
+    SetNote {
+        look: u16,
+        cue: u16,
+        #[cfg_attr(feature = "ts", ts(type = "string"))]
+        note: Text,
+    },
     /// Set the Fade out of the cue stack `look` to `seconds` (M9, M21). A play of it takes
     /// the new time at its stop.
     SetFadeOut { look: u16, seconds: Real },
@@ -774,6 +782,7 @@ impl Command {
             | Self::SetPriorityLevel { .. }
             | Self::SetFadeIn { .. }
             | Self::SetHold { .. }
+            | Self::SetNote { .. }
             | Self::SetFadeOut { .. }
             | Self::SetSoloGroup { .. }
             | Self::SetTiming { .. }
