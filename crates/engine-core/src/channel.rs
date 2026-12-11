@@ -3,7 +3,7 @@
 //! A client counts universes and addresses from 1. [`ChannelNumbers::check`] is the
 //! only way to a [`Channel`], so inside the engine every channel exists.
 
-use crate::Refusal;
+use crate::{GrabEntry, Refusal};
 use serde::{Deserialize, Serialize, Serializer};
 
 /// Addresses in one universe.
@@ -202,6 +202,46 @@ impl AtPress {
         match field {
             Field::Byte(_) => at(coarse).map(u16::from),
             Field::Word(_) => Some(u16::from_be_bytes([at(coarse)?, at(fine?)?])),
+        }
+    }
+}
+
+/// The output at the start of the grabs with a Fade (A 64): for each channel, the grab
+/// that started on it last with a Fade, and the value of the channel in the frame before
+/// that start, after the offers, before limits, raw holds and modifiers. The fade channels
+/// of the grab fade from there.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct GrabStarts([Option<(GrabEntry, u8)>; CHANNELS]);
+
+impl GrabStarts {
+    pub const NONE: Self = Self([None; CHANNELS]);
+
+    /// The grab at `entry` starts on `field`: the channels of `field` keep their values in
+    /// `mixed`, the values of the last frame after the offers.
+    pub fn take(&mut self, entry: GrabEntry, field: Field, mixed: &[Levels]) {
+        let (coarse, fine) = field.channels();
+        for at in [coarse, fine].into_iter().flatten() {
+            let value = mixed
+                .get(at / ADDRESSES)
+                .and_then(|row| row.0.get(at % ADDRESSES));
+            if let (Some(start), Some(value)) = (self.0.get_mut(at), value) {
+                *start = Some((entry, *value));
+            }
+        }
+    }
+
+    /// The value of `field` at the start of the grab at `entry` as the channel has it, a
+    /// byte or the word of a pair, when that grab started on it last.
+    pub fn word(&self, entry: GrabEntry, field: Field) -> Option<u16> {
+        let at = |at: usize| match self.0.get(at).copied().flatten() {
+            Some((by, value)) if by == entry => Some(value),
+            Some(_) | None => None,
+        };
+        let (coarse, fine) = field.channels();
+        let coarse = at(coarse?)?;
+        match field {
+            Field::Byte(_) => Some(u16::from(coarse)),
+            Field::Word(_) => Some(u16::from_be_bytes([coarse, at(fine?)?])),
         }
     }
 }

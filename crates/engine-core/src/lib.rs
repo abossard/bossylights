@@ -54,8 +54,8 @@ pub use api::{
 };
 pub use channel::{
     ADDRESSES, AtPress, CHANNELS, Channel, ChannelLevel, ChannelNumbers, ChannelSet, Channels,
-    Configured, Field, Flags, Follows, GROUP_MASTERS, Levels, Limited, MAX_UNIVERSES, Pair,
-    SourceTag, Universes, changes,
+    Configured, Field, Flags, Follows, GROUP_MASTERS, GrabStarts, Levels, Limited, MAX_UNIVERSES,
+    Pair, SourceTag, Universes, changes,
 };
 use channel::{BLACKOUT, GROUP_MASTER, MASTER, MODIFIERS};
 pub use model_failure::{OpenFailure, Refusal};
@@ -546,11 +546,14 @@ pub enum Command {
         green: u16,
         blue: u16,
     },
-    /// `SetColour` of the colour of the palette `palette` on the lights `target` names.
+    /// `SetColour` of the colour of the palette `palette` on the lights `target` names. Each
+    /// fade channel goes from its value at the output to the palette in `fade` seconds, the
+    /// Fade of the programmer (M22, A 64).
     ApplyPalette {
         target: Target,
         #[cfg_attr(feature = "ts", ts(type = "string"))]
         palette: Text,
+        fade: Real,
     },
     /// Make a position palette, or replace the one of this name. It holds the pan and tilt
     /// that the programmer holds on each light of `members`: one position for each head (M8).
@@ -562,10 +565,13 @@ pub enum Command {
     },
     /// Each light that `target` names and the position palette `palette` holds takes its
     /// own position from the palette. A light that the palette does not hold does not change.
+    /// Each fade channel goes from its value at the output to the palette in `fade` seconds,
+    /// as in `ApplyPalette`.
     ApplyPositionPalette {
         target: Target,
         #[cfg_attr(feature = "ts", ts(type = "string"))]
         palette: Text,
+        fade: Real,
     },
     /// Remove a group. Nothing happens if there is none.
     RemoveGroup {
@@ -1088,7 +1094,7 @@ impl State {
             // `Plan`: the plays stay; whether its plan installs is `Plays::takes_plan`.
             EngineCommand::Fields | EngineCommand::Grabs | EngineCommand::Plan { .. } => state,
             EngineCommand::Grab { entry, change } => {
-                if grabs.change(entry, change, state.order) {
+                if grabs.change(entry, change, (state.order, state.now)) {
                     held
                 } else {
                     state

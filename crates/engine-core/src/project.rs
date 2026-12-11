@@ -413,9 +413,15 @@ impl Project {
                     name,
                     colour: Rgb { red, green, blue },
                 }),
-                Command::ApplyPalette { target, palette } => {
-                    patch(PatchCommand::ApplyPalette { target, palette })
-                }
+                Command::ApplyPalette {
+                    target,
+                    palette,
+                    fade,
+                } => patch(PatchCommand::ApplyPalette {
+                    target,
+                    palette,
+                    fade: fade.duration(),
+                }),
                 Command::SetPositionPalette { name, members } => match members {
                     MemberList::Fits(members) => {
                         look_effect(LookCommand::SetPositionPalette { name, members })
@@ -424,9 +430,15 @@ impl Project {
                         most: u16::try_from(Members::MOST).unwrap_or(u16::MAX),
                     }),
                 },
-                Command::ApplyPositionPalette { target, palette } => {
-                    patch(PatchCommand::ApplyPositionPalette { target, palette })
-                }
+                Command::ApplyPositionPalette {
+                    target,
+                    palette,
+                    fade,
+                } => patch(PatchCommand::ApplyPositionPalette {
+                    target,
+                    palette,
+                    fade: fade.duration(),
+                }),
                 Command::PutPattern {
                     look,
                     name,

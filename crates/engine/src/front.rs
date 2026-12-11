@@ -1827,12 +1827,13 @@ impl Sender {
                     value,
                     runs,
                     palette,
+                    fade,
                 } => {
                     let grab = GrabId {
                         generation: self.grabbed.wrapping_add(1),
                     };
                     self.grabbed = grab.generation;
-                    sets.extend(self.grabs.hold(grab, (value, palette), runs, patch));
+                    sets.extend(self.grabs.hold(grab, (value, palette), fade, runs, patch));
                     begun = Begun::Grabbed { grab };
                 }
             }

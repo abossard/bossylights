@@ -46,7 +46,9 @@ fn frame_says_who_set_each_channel_and_a_release_gives_it_back() {
     let entry = GrabEntry::new(0).unwrap();
     let grabbed = EngineCommand::Grab {
         entry,
-        change: GrabChange::Start,
+        change: GrabChange::Start {
+            fade: std::time::Duration::ZERO,
+        },
     };
     let lit = SourceTag::of(PLAYS).unwrap();
     let set = |universe, address, value| EngineCommand::SetChannel {
@@ -138,7 +140,7 @@ fn frame_says_who_set_each_channel_and_a_release_gives_it_back() {
             (&universes, &holds),
             (&patched, &followers, &[]),
             &mut channels,
-            |offers| offers.grab(entry, Field::Byte(0), 0xff00),
+            |offers| offers.grab(entry, Field::Byte(0), 0xff00, None),
         );
         let seen = [(1, 1), (1, 2), (2, 512)].map(|(universe, address)| {
             let at = channel(universe, address);

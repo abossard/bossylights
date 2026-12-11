@@ -1,4 +1,5 @@
 {
+  "e2e/workflows/busk-palette.spec.ts": "78b11b242b28d188d5336ef0728d906422e1401c90d5bbee61bcaf7292186806",
   "e2e/workflows/chase.spec.ts": "661d167b2ad5b001f0100fc2c9cc0d2f4ff27619e9687216e79a9e389c414378",
   "e2e/workflows/cue-fade.spec.ts": "acbc6a2a1018b395cb95bd7288f46fb9479fb154cc5b76f9b50ac1091ae7705c",
   "e2e/workflows/cue-record.spec.ts": "4e17dd06a6e3cf2058bb67c6c413b26c781794e41793737c65edd86d434213aa",

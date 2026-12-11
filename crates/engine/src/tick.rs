@@ -7,7 +7,8 @@ use crate::publication::Hand;
 use crate::snapshot::{OutputHealth, Publication, Times};
 use crate::*;
 use engine_core::{
-    AtPress, Brightness, ChannelSet, Elapsed, Fade, GRABS, GrabEntry, Grabs, Progress,
+    AtPress, Brightness, ChannelSet, Elapsed, Fade, FadeStart, GRABS, GrabChange, GrabEntry,
+    GrabStarts, Grabs, Progress,
 };
 use rig::{FieldPlan, Words};
 
@@ -16,6 +17,12 @@ use rig::{FieldPlan, Words};
 #[inline(never)]
 fn channels() -> Box<Channels> {
     Box::new(Channels::NEW)
+}
+
+/// No grab started with a Fade, on the heap, in its own frame as [`channels`].
+#[inline(never)]
+fn starts() -> Box<GrabStarts> {
+    Box::new(GrabStarts::NONE)
 }
 
 /// What the tick thread owns. Every buffer is made before it starts.
@@ -51,6 +58,9 @@ pub(crate) struct Ticker {
     /// freed here.
     grabs: Box<Grabs>,
     boxes: Box<[Option<Arc<Words>>]>,
+    /// The output at the start of each grab with a Fade: its fade channels fade from there
+    /// (A 64).
+    starts: Box<GrabStarts>,
     health: Box<[OutputHealth; MAX_OUTPUTS]>,
     latency: Times<LATENESS_BUCKETS>,
     applied: u64,
@@ -410,6 +420,7 @@ impl Ticker {
             holds: Box::new([ChannelSet::NONE; MAX_UNIVERSES as usize]),
             grabs: Box::new(Grabs::NONE),
             boxes: std::iter::repeat_with(|| None).take(GRABS).collect(),
+            starts: starts(),
             health: Box::new([OutputHealth::ZERO; MAX_OUTPUTS]),
             latency: Times::ZERO,
             applied: 0,
@@ -794,6 +805,15 @@ impl Ticker {
                             *place = Some(Arc::clone(words));
                         }
                     }
+                    // a grab with a Fade fades from the output of the last frame (A 64)
+                    if let (GrabChange::Start { fade }, Some(words)) = (set.change, &set.words)
+                        && !fade.is_zero()
+                    {
+                        let (targets, _) = self.table.split();
+                        words.offer(targets, |field, _| {
+                            self.starts.take(set.entry, field, &self.mixed[..]);
+                        });
+                    }
                 }
                 return;
             }
@@ -1059,8 +1079,9 @@ impl Ticker {
 
     /// The frame: each sounding play and grab offers its words on its fields through the
     /// field table, one mixer decides each channel, raw holds and modifiers follow. A
-    /// playing play samples now, a kept one at its frozen moment. The values after the
-    /// offers stay for the next Go or Back (A 55).
+    /// playing play samples now, a kept one at its frozen moment. A grab in its Fade offers
+    /// on the way from the output at its start. The values after the offers stay for the
+    /// next Go or Back (A 55) and the next grab with a Fade (A 64).
     fn frame(&mut self) {
         let Self {
             state,
@@ -1069,6 +1090,7 @@ impl Ticker {
             holds,
             grabs,
             boxes,
+            starts,
             plans,
             frozen,
             mixed,
@@ -1125,7 +1147,20 @@ impl Ticker {
             }
             for (entry, words) in boxes.iter().enumerate() {
                 if let (Some(entry), Some(words)) = (GrabEntry::new(entry), words) {
-                    words.offer(targets, |field, word| offers.grab(entry, field, word));
+                    let fade_in = grabs
+                        .get(entry)
+                        .and_then(|grab| grab.fading(state.since(grab.begun)));
+                    words.offer(targets, |field, word| {
+                        let fade = fade_in.and_then(|fade_in| {
+                            starts.word(entry, field).map(|from| Fade {
+                                from: FadeStart::Output(from),
+                                to_below: false,
+                                fade_in,
+                                fade_out: None,
+                            })
+                        });
+                        offers.grab(entry, field, word, fade);
+                    });
                 }
             }
             for (row, value) in mixed.iter_mut().zip(offers.values()).take(count) {

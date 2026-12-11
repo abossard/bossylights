@@ -57,6 +57,7 @@ use alloc::vec::Vec;
 use core::mem::size_of;
 use core::num::NonZeroU16;
 use core::ops::RangeInclusive;
+use core::time::Duration;
 use engine_core::{
     ChannelNumbers, ColourPalette, Configured, Cue, CueEntry, CueValues, EngineCommand, Field,
     FixtureOptions, Follows, GROUP_MASTERS, Grid, GridCell, GroupMaster, Grouped, Light,
@@ -320,11 +321,13 @@ pub enum PatchEffect {
     /// The lights of an unpatched fixture: every grab lets go of them.
     Gone { lights: LightRun },
     /// A new grab of `value` on these runs, lowest first: the front gives it its ID. The
-    /// number of the colour palette that gives the value, when one does (Q21).
+    /// number of the colour palette that gives the value, when one does (Q21). Its fade
+    /// channels go from the output to the value in `fade`, the Fade of the programmer (M22).
     Grab {
         value: Value,
         runs: Vec<LightRun>,
         palette: Option<u16>,
+        fade: Duration,
     },
     /// The lights of a fixture with new options: each grab that holds one of them takes
     /// its words again, as the new options give them.
@@ -544,9 +547,10 @@ impl Patch {
                 effects.extend(run.map(|lights| PatchEffect::Rebind { lights }));
                 Ok((Some(patch), effects))
             }
-            PatchCommand::Grab { target, value } => {
-                Ok((None, vec![self.grab(self.runs(target)?, value, None)?]))
-            }
+            PatchCommand::Grab { target, value } => Ok((
+                None,
+                vec![self.grab(self.runs(target)?, value, (None, Duration::ZERO))?],
+            )),
             PatchCommand::Release { target, property } => {
                 let runs = self.runs(target)?;
                 let effects = if runs.is_empty() {
@@ -645,7 +649,11 @@ impl Patch {
                 }
                 Ok((Some(patch), vec![]))
             }
-            PatchCommand::ApplyPalette { target, palette } => {
+            PatchCommand::ApplyPalette {
+                target,
+                palette,
+                fade,
+            } => {
                 let (number, colour) = self
                     .palettes
                     .iter()
@@ -653,10 +661,18 @@ impl Patch {
                     .find(|(p, _)| p.name == palette.as_str())
                     .map(|(p, number)| (number, p.colour))
                     .ok_or(Refusal::NoSuchPalette)?;
-                let grab = self.grab(self.runs(target)?, Value::Colour(colour), Some(number))?;
+                let grab = self.grab(
+                    self.runs(target)?,
+                    Value::Colour(colour),
+                    (Some(number), fade),
+                )?;
                 Ok((None, vec![grab]))
             }
-            PatchCommand::ApplyPositionPalette { target, palette } => {
+            PatchCommand::ApplyPositionPalette {
+                target,
+                palette,
+                fade,
+            } => {
                 let (number, heads) = self
                     .position_palettes
                     .iter()
@@ -677,7 +693,7 @@ impl Patch {
                     .map(|(light, at)| {
                         let run =
                             LightRun::new(*light, 1, self.lights).ok_or(Refusal::NoSuchLight)?;
-                        self.grab(vec![run], Value::Position(*at), Some(number))
+                        self.grab(vec![run], Value::Position(*at), (Some(number), fade))
                     })
                     .collect::<Result<Vec<_>, _>>()?;
                 Ok((None, grabs))
@@ -686,12 +702,12 @@ impl Patch {
     }
 
     /// A new grab of `value` on the lights of `runs`, from the palette `palette` when one
-    /// gives it. Refused when the lights do not have the property.
+    /// gives it, with the Fade `fade`. Refused when the lights do not have the property.
     fn grab(
         &self,
         runs: Vec<LightRun>,
         value: Value,
-        palette: Option<u16>,
+        (palette, fade): (Option<u16>, Duration),
     ) -> Result<PatchEffect, Refusal> {
         if runs.is_empty() {
             return Err(Refusal::EmptyGroup); // a grab holds at least one light
@@ -701,6 +717,7 @@ impl Patch {
             value,
             runs,
             palette,
+            fade,
         })
     }
 

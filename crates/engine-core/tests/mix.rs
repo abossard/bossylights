@@ -556,7 +556,12 @@ fn a_source_that_does_not_sound_offers_nothing() {
         let mut all = Box::new(Channels::NEW);
         all.configure(&[], &patch);
         let mut commands = commands.to_vec();
-        commands.push(grab(0, GrabChange::Start));
+        commands.push(grab(
+            0,
+            GrabChange::Start {
+                fade: Duration::ZERO,
+            },
+        ));
         let (state, (raw, holds), grabs) = after(&commands);
         frame(
             &state,
@@ -565,7 +570,7 @@ fn a_source_that_does_not_sound_offers_nothing() {
             (&patch, &[], &[]),
             &mut all,
             |offer| {
-                offer.grab(GrabEntry::new(0).unwrap(), pair, 0x5000);
+                offer.grab(GrabEntry::new(0).unwrap(), pair, 0x5000, None);
                 for (slot, at) in offers {
                     offer.play(*slot, *at, 0x5000, NO_FADE);
                 }

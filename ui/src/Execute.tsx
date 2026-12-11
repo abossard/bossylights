@@ -2,7 +2,7 @@ import { createMemo, createSignal, For, Index, Show, type Accessor } from "solid
 import type { Engine } from "./engine";
 import type { Button as Placed, ChaseOrder, Command, GridCell, HeldPress, Play, Playback, PlayId, Press, PriorityLevel, Reply, StackTiming } from "./engine-api";
 import { commandError, inputTarget, masterLevel, masterPercent } from "./PlaybackControls";
-import { cellName, sameCell, usedBy } from "./Programmer";
+import { cellName, sameCell, secondsFault, usedBy } from "./Programmer";
 import { sizeFault } from "./Patch";
 import { Button, Fader, Field, named, offWith, Picker } from "./kit/index";
 import { LONG_PRESS_MS, pressUp } from "./kit/machines";
@@ -28,9 +28,6 @@ const TIMINGS: Record<StackTiming, string> = { Chase: "Chase timing", Cue: "Cue 
 
 /** The name of each setting of "Order" in the options of a cue stack (A 52). */
 const ORDERS: Record<ChaseOrder, string> = { Loop: "Loop", OneTime: "One time", PingPong: "Ping-pong", Random: "Random" };
-
-/** Why the fields "Fade in", "Hold", "Fade out" and "Default Fade out" refuse a text: each takes a time in seconds from 0 (A 39, A 40, A 41, A 49). */
-const secondsFault = (text: string) => (/^\d+(\.\d+)?$/.test(text.trim()) ? undefined : "Type a time in seconds, for example 1.5");
 
 /** Why the desk refuses a change of the layout while Lock is on (A 36). */
 const LOCKED = "Execute is locked.";

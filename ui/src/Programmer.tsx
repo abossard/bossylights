@@ -12,6 +12,9 @@ const intensityOf = (percent: number): number => Math.round((percent * 65535) / 
 /** The properties that the programmer sets. Release lets go of each. */
 const SET: readonly Property[] = ["Intensity", "Colour", "Position"];
 
+/** Why the fields "Fade", "Fade in", "Hold", "Fade out" and "Default Fade out" refuse a text: each takes a time in seconds from 0 (A 39, A 40, A 41, A 49, A 64). */
+export const secondsFault = (text: string) => (/^\d+(\.\d+)?$/.test(text.trim()) ? undefined : "Type a time in seconds, for example 1.5");
+
 /** The percent of a 16-bit word. */
 const percentOf = (word: number): number => Math.round((word * 100) / 65535);
 
@@ -115,11 +118,13 @@ function fixtureToMove(group: Grouped, fixtures: readonly number[]): number | un
   return fixtures.length === 1 && group.members.some((member) => "Fixture" in member && member.Fixture.fixture === one) ? one : undefined;
 }
 
-/** The programmer: select fixtures or a group, then set their intensity by hand. A press on a fixture adds it to the selection; "Store group" keeps the selection as a group with the name in "Group name". A press on a group button shows the grid of the group until a press on another group button. A press on a cell of a fixture selects the fixture as its button does. A press on a free cell selects the cell, and "Move fixture" moves the one selected fixture there. "Columns" and "Rows" set the size of the grid. "Store colour palette" stores the colour of the first selected fixture as a colour palette with the name in "Palette name". A press on a colour palette button gives the selection the colour of the palette. "Store position palette" stores the pan and tilt of each selected fixture as a position palette with the name in "Palette name". A press on a position palette button gives each selected fixture that is in the palette its own position. When the first selected fixture has pan and tilt, a Pan and a Tilt fader in degrees show. When it has colour mixing, a Red, a Green and a Blue fader in percent show. Each fader shows the value that the engine holds for the first selected fixture. Record stores the values of the programmer as a cue in a new cue stack, starts it, releases the programmer and clears the selection. Release removes the values of the selection from the programmer. While "Used by" is pressed, a press on a palette button shows the Used by list of the palette and does not apply it. */
+/** The programmer: select fixtures or a group, then set their intensity by hand. A press on a fixture adds it to the selection; "Store group" keeps the selection as a group with the name in "Group name". A press on a group button shows the grid of the group until a press on another group button. A press on a cell of a fixture selects the fixture as its button does. A press on a free cell selects the cell, and "Move fixture" moves the one selected fixture there. "Columns" and "Rows" set the size of the grid. "Store colour palette" stores the colour of the first selected fixture as a colour palette with the name in "Palette name". A press on a colour palette button gives the selection the colour of the palette. "Store position palette" stores the pan and tilt of each selected fixture as a position palette with the name in "Palette name". A press on a position palette button gives each selected fixture that is in the palette its own position. "Fade" holds a time in seconds. Its first value is 0 s. Each fade channel of a palette goes from the output to the palette in that time, and wheels, shutter and macro channels jump. When the first selected fixture has pan and tilt, a Pan and a Tilt fader in degrees show. When it has colour mixing, a Red, a Green and a Blue fader in percent show. Each fader shows the value that the engine holds for the first selected fixture. Record stores the values of the programmer as a cue in a new cue stack, starts it, releases the programmer and clears the selection. Release removes the values of the selection from the programmer. While "Used by" is pressed, a press on a palette button shows the Used by list of the palette and does not apply it. */
 export function Programmer(props: { engine: Engine; selection: Signal<Selection> }) {
   const [selection, setSelection] = props.selection;
   const [name, setName] = createSignal("");
   const [paletteName, setPaletteName] = createSignal("");
+  /** The Fade of the programmer in seconds: the time of each palette that the operator applies (M22, A 64). A fader move goes to the output at once. */
+  const [fade, setFade] = createSignal(0);
   const [reason, setReason] = createSignal("");
   const [gridName, setGridName] = createSignal<string>();
   const [cell, setCell] = createSignal<GridCell>();
@@ -243,14 +248,15 @@ export function Programmer(props: { engine: Engine; selection: Signal<Selection>
       <div class="programmer-palettes">
         <div class="programmer-palette-buttons" role="group" aria-label="Colour palettes">
           <For each={palettes()}>
-            {(palette) => <Button size="small" label={palette.name} {...offWith(paletteOff())} onPress={() => pressPalette({ kind: "colour_palette", name: palette.name }, (target) => ({ ApplyPalette: { target, palette: palette.name } }))} />}
+            {(palette) => <Button size="small" label={palette.name} {...offWith(paletteOff())} onPress={() => pressPalette({ kind: "colour_palette", name: palette.name }, (target) => ({ ApplyPalette: { target, palette: palette.name, fade: fade() } }))} />}
           </For>
         </div>
         <div class="programmer-palette-buttons" role="group" aria-label="Position palettes">
           <For each={positionPalettes()}>
-            {(palette) => <Button size="small" label={palette.name} {...offWith(paletteOff())} onPress={() => pressPalette({ kind: "position_palette", name: palette.name }, (target) => ({ ApplyPositionPalette: { target, palette: palette.name } }))} />}
+            {(palette) => <Button size="small" label={palette.name} {...offWith(paletteOff())} onPress={() => pressPalette({ kind: "position_palette", name: palette.name }, (target) => ({ ApplyPositionPalette: { target, palette: palette.name, fade: fade() } }))} />}
           </For>
         </div>
+        <Field kind="text" label="Fade" value={String(fade())} saves="enter or leave" refuse={secondsFault} onText={(text) => setFade(Number(text))} />
         <Field kind="text" label="Palette name" value={paletteName()} saves="each letter" onText={setPaletteName} />
         <Button label="Store colour palette" {...offWith(storePaletteOff())} onPress={() => void storePalette()} />
         <Button label="Store position palette" {...offWith(storePaletteOff())} onPress={() => void storePositions()} />

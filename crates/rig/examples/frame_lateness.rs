@@ -146,7 +146,9 @@ fn frames_of(
     };
     let start_grab = EngineCommand::Grab {
         entry,
-        change: GrabChange::Start,
+        change: GrabChange::Start {
+            fade: Duration::ZERO,
+        },
     };
     state = update(state, &mut raw, &mut holds, &mut grabs, start_grab);
     let targets = plan.targets();
@@ -176,7 +178,7 @@ fn frames_of(
             channels,
             |offers| {
                 if let Some(now) = now {
-                    now.offer(targets, |field, word| offers.grab(entry, field, word));
+                    now.offer(targets, |field, word| offers.grab(entry, field, word, None));
                 }
             },
         );

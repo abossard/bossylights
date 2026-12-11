@@ -9,6 +9,7 @@
 
 use crate::{ChannelNumbers, Color, Property, Rgb, Text, Value};
 use core::fmt;
+use core::time::Duration;
 use serde::de::{Deserializer, Error, SeqAccess, Visitor};
 use serde::{Deserialize, Serialize};
 
@@ -217,16 +218,19 @@ pub enum PatchCommand {
         name: Text,
         colour: Rgb,
     },
-    /// A new direct grab of the colour of the palette `palette` on the lights `target` names.
+    /// A new direct grab of the colour of the palette `palette` on the lights `target` names,
+    /// with the Fade `fade`.
     ApplyPalette {
         target: Target,
         palette: Text,
+        fade: Duration,
     },
     /// A new direct grab of its own position from the position palette `palette` on each
-    /// light that `target` names and the palette holds.
+    /// light that `target` names and the palette holds, with the Fade `fade`.
     ApplyPositionPalette {
         target: Target,
         palette: Text,
+        fade: Duration,
     },
 }
 

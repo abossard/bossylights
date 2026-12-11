@@ -4,7 +4,7 @@
 //!
 //! | Step | Rule |
 //! |---|---|
-//! | 1 Offers | a live source offers a byte, or a 16-bit pair as one word. A source may offer nothing at a moment (a gap): a lower source shows through. A channel nobody offers keeps its rest. During the Fade in and the Fade out of a play, it offers on each fade channel a word between the value below and its own word. In its Fade out it offers no wheel, shutter or macro channel (M9, M20). A play offers each intensity channel moved toward `dark` by its level, the fader of its cue stack (A 45) |
+//! | 1 Offers | a live source offers a byte, or a 16-bit pair as one word. A source may offer nothing at a moment (a gap): a lower source shows through. A channel nobody offers keeps its rest. During the Fade in and the Fade out of a play, it offers on each fade channel a word between the value below and its own word. In its Fade out it offers no wheel, shutter or macro channel (M9, M20). In the Fade of a grab, it offers on each fade channel a word between the output at the start of the grab and its own word (M22, A 64). A play offers each intensity channel moved toward `dark` by its level, the fader of its cue stack (A 45) |
 //! | 2 Priority level | the programmer (a direct grab) over High over Normal over Low (M14, M15) |
 //! | 3 Among equals | the latest start. A channel with `highest`: the greater brightness (the distance from `dark`, 16 bits on a pair), the latest on a tie |
 //! | 4 Raw hold | replaces the byte, also with 0 (`Channels`) |
@@ -116,18 +116,33 @@ pub enum Holding {
 }
 
 /// A direct grab as the tick keeps it: the programmer, its start, how it holds. Its offers are
-/// the tick's, by the grab's entry.
+/// the tick's, by the grab's entry. From the frame `begun` of its start, each fade channel
+/// goes in a straight line from its value at the output to the offer in `fade`, the Fade of
+/// the programmer (M22, A 64). Wheels, shutter and macro channels jump (M20).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Grab {
     pub order: u64,
     pub holding: Holding,
+    pub begun: Duration,
+    pub fade: Duration,
+}
+
+impl Grab {
+    /// How far it is into its Fade `since` its start, while the Fade goes on.
+    pub fn fading(self, since: Duration) -> Option<Progress> {
+        (since < self.fade).then_some(Progress {
+            elapsed: since,
+            time: self.fade,
+        })
+    }
 }
 
 /// What a command does to one grab entry.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum GrabChange {
-    /// A new grab takes the entry, live, as the latest start. Its offers come with it.
-    Start,
+    /// A new grab takes the entry, live, as the latest start, with the Fade `fade`. Its
+    /// offers come with it.
+    Start { fade: Duration },
     /// Its offers are replaced (an update, or lights a newer grab took); its start and
     /// holding stay. Nothing on a free entry.
     Offers,
@@ -150,16 +165,24 @@ impl Grabs {
         self.0.get(entry.index()).copied().flatten()
     }
 
-    /// Whether `change` takes the start order `order`: it does exactly when it starts a grab.
-    pub(crate) fn change(&mut self, entry: GrabEntry, change: GrabChange, order: u64) -> bool {
+    /// Whether `change` takes the start order `order`: it does exactly when it starts a grab,
+    /// at the frame `now`.
+    pub(crate) fn change(
+        &mut self,
+        entry: GrabEntry,
+        change: GrabChange,
+        (order, now): (u64, Duration),
+    ) -> bool {
         let Some(slot) = self.0.get_mut(entry.index()) else {
             return false;
         };
         match (change, *slot) {
-            (GrabChange::Start, _) => {
+            (GrabChange::Start { fade }, _) => {
                 *slot = Some(Grab {
                     order,
                     holding: Holding::Live,
+                    begun: now,
+                    fade,
                 });
                 return true;
             }
@@ -265,7 +288,7 @@ impl Offers<'_> {
     /// takes its high byte.
     pub fn play(&mut self, slot: usize, at: Field, word: u16, fade: Fade) {
         if let Some(play) = self.plays.at(slot) {
-            self.offer(slot, at, word, Some((fade, play.level)));
+            self.offer(slot, at, word, (Some(fade), Some(play.level)));
         }
     }
 
@@ -274,9 +297,9 @@ impl Offers<'_> {
         &self.channels.value
     }
 
-    /// `word` on `at` from the grab at `entry`.
-    pub fn grab(&mut self, entry: GrabEntry, at: Field, word: u16) {
-        self.offer(PLAYS + entry.index(), at, word, None);
+    /// `word` on `at` from the grab at `entry`, as far as `fade` is while it fades in.
+    pub fn grab(&mut self, entry: GrabEntry, at: Field, word: u16, fade: Option<Fade>) {
+        self.offer(PLAYS + entry.index(), at, word, (fade, None));
     }
 
     /// Entry `by` of the source table, while it sounds.
@@ -299,7 +322,14 @@ impl Offers<'_> {
         }
     }
 
-    fn offer(&mut self, by: usize, at: Field, word: u16, play: Option<(Fade, u8)>) {
+    /// `word` on `at` from entry `by`, as far as `fade` is, and at `level` for a play.
+    fn offer(
+        &mut self,
+        by: usize,
+        at: Field,
+        word: u16,
+        (fade, level): (Option<Fade>, Option<u8>),
+    ) {
         let (Some(new), Some(tag)) = (self.source(by), SourceTag::of(by)) else {
             return;
         };
@@ -327,8 +357,8 @@ impl Offers<'_> {
         };
         let dark = word_at(coarse, fine, |at| channels.dark.get(at).copied());
         let now = word_at(coarse, fine, |at| byte(&channels.value, at));
-        // the word of a play as the channel takes it: a byte takes the high byte, and an
-        // intensity follows the level of the play
+        // the word as the channel takes it: a byte takes the high byte, and an intensity
+        // follows the level of a play
         let taken = |word: u16| {
             let [high, _] = word.to_be_bytes();
             let word = if fine.is_some() {
@@ -336,15 +366,15 @@ impl Offers<'_> {
             } else {
                 u16::from(high)
             };
-            match play {
-                Some((_, level)) if flags.intensity() => {
+            match level {
+                Some(level) if flags.intensity() => {
                     scale(word, dark, flags.fades(), level_scale(level))
                 }
                 Some(_) | None => word,
             }
         };
         let offered = taken(word);
-        let offered = match play.map(|(fade, _)| fade) {
+        let offered = match fade {
             Some(fade) if flags.fades() => {
                 let from = match fade.from {
                     FadeStart::Below => now,

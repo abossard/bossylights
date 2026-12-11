@@ -20,6 +20,7 @@ use engine_core::{
 use rig::{PaletteNumbers, Patch, Words};
 use std::collections::{HashMap, VecDeque};
 use std::sync::Arc;
+use std::time::Duration;
 
 /// The most runs the live grabs keep: every property of every light held by a grab of its
 /// own fits. A grab that would keep more is refused [`Refusal::GrabFull`].
@@ -193,11 +194,13 @@ impl Grabs {
 
     /// `id` holds `value` on the lights of `runs`, the latest: the grabs it takes the
     /// lights from no longer hold them. `palette` is the number of the palette that gives
-    /// `value`, when one does. Call [`Grabs::fits`] first.
+    /// `value`, when one does. Its fade channels fade in from the output in `fade`. Call
+    /// [`Grabs::fits`] first.
     pub(crate) fn hold(
         &mut self,
         id: GrabId,
         (value, palette): (Value, Option<u16>),
+        fade: Duration,
         runs: Vec<LightRun>,
         patch: &Patch,
     ) -> Vec<Change> {
@@ -221,7 +224,7 @@ impl Grabs {
         self.live.insert(id, entry);
         changes.push(Change {
             entry,
-            change: GrabChange::Start,
+            change: GrabChange::Start { fade },
             words: Some(Arc::clone(&words)),
         });
         let held = runs.clone();
