@@ -635,10 +635,26 @@ pub enum Press {
     Flash,
 }
 
+/// How a held press plays the cue stack of a button: each press on Flash, and a long press
+/// on Hybrid (M23, A 42).
+#[derive(
+    Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize,
+)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+pub enum HeldPress {
+    /// The output shows the full values of the cue while the button is held, and the value
+    /// below at once at the release.
+    #[default]
+    AtOnce,
+    /// The cue stack starts with its Fade in and stops with its Fade out, as after a tap.
+    FadeTimes,
+}
+
 /// A button in Execute: the cue stack that it plays, its page, the cell of its top left
-/// corner, and what a press does. It fills `columns` cells to the right and `rows` cells
-/// down from that cell. A row `{look, page, cell, columns, rows, press}` on the wire and
-/// in the show file. A row with no `press` gives Hybrid.
+/// corner, what a press does and how a held press plays. It fills `columns` cells to the
+/// right and `rows` cells down from that cell. A row `{look, page, cell, columns, rows,
+/// press, held}` on the wire and in the show file. A row with no `press` gives Hybrid, and
+/// a row with no `held` gives At once.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 #[cfg_attr(feature = "ts", derive(ts_rs::TS))]
@@ -650,6 +666,8 @@ pub struct Button {
     pub rows: u16,
     #[serde(default)]
     pub press: Press,
+    #[serde(default)]
+    pub held: HeldPress,
 }
 
 impl Button {
@@ -704,6 +722,7 @@ impl Button {
                     columns: 1,
                     rows: 1,
                     press: Press::Hybrid,
+                    held: HeldPress::AtOnce,
                 };
                 !taken.clone().any(|other| other.overlaps(one))
             })

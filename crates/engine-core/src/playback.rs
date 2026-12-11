@@ -63,6 +63,10 @@ pub enum LookCommand {
         look: u16,
         press: crate::Press,
     },
+    SetHeldPress {
+        look: u16,
+        held: crate::HeldPress,
+    },
     LockExecute {
         on: bool,
     },
@@ -85,6 +89,10 @@ pub enum LookCommand {
         look: u16,
         when: When,
         usage: crate::Use,
+        at_once: bool,
+    },
+    EndFadeIn {
+        play: PlayId,
     },
     StopLook {
         play: PlayId,
@@ -183,9 +191,9 @@ impl PlayId {
 }
 
 /// A play on the tick thread: which look, its priority level, where it is, its start order,
-/// the elapsed count of the clock at its start (its own beat is the clock's less this) and
-/// the time of its start (its Fade in counts from it). A waiting play takes its order and
-/// start at its launch; until then `order` is its request's.
+/// the elapsed count of the clock at its start (its own beat is the clock's less this), the
+/// time of its start (its Fade in counts from it) and whether it has no Fade in (A 42). A
+/// waiting play takes its order and start at its launch; until then `order` is its request's.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
 #[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub struct Play {
@@ -203,6 +211,9 @@ pub struct Play {
     #[serde(skip)]
     #[cfg_attr(feature = "ts", ts(skip))]
     pub begun: Duration,
+    #[serde(skip)]
+    #[cfg_attr(feature = "ts", ts(skip))]
+    pub at_once: bool,
 }
 
 impl Play {
@@ -257,11 +268,11 @@ impl Plays {
     /// `play` starts in its slot at `priority`, asked for as start order `order`, in place
     /// of whatever played there: now, beat zero at the frame `now`, or waiting for the
     /// first beat or bar `when` names on or after the time it was sent. A beat the grid
-    /// already reached plays at once, from the frame `now`.
+    /// already reached plays at once, from the frame `now`. With `at_once` it has no Fade in.
     pub fn start(
         &mut self,
         (play, look, priority): (PlayId, u16, PriorityLevel),
-        when: When,
+        (when, at_once): (When, bool),
         clock: &Clock,
         now: Duration,
         (order, launches): (u64, &mut Launches),
@@ -279,6 +290,7 @@ impl Plays {
                 order,
                 start: clock.beat_at(now),
                 begun: now,
+                at_once,
             });
         }
         self.launch(clock, launches);
@@ -337,6 +349,17 @@ impl Plays {
                 PlayState::Playing | PlayState::Kept => now.state = PlayState::Kept,
                 PlayState::FadingOut { .. } => {}
             }
+        }
+    }
+
+    /// The rest of the Fade in of `play` goes, if it waits or plays (A 42). A kept play and
+    /// a play in its Fade out keep their values.
+    pub fn end_fade_in(&mut self, play: PlayId) {
+        if let Some(Some(now)) = self.0.get_mut(play.slot())
+            && now.play == play
+            && matches!(now.state, PlayState::Waiting { .. } | PlayState::Playing)
+        {
+            now.at_once = true;
         }
     }
 

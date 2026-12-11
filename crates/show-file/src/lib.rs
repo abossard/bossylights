@@ -31,7 +31,7 @@
 //!     {"look":1,"name":"Cue stack 1","cue":{"entries":[{"light":1,"count":1,"values":{"colour":{"red":100,"green":0,"blue":0}}}],"fade_in":1.5}}
 //!   ],
 //!   "execute": [
-//!     {"look":1,"page":2,"cell":[3,2],"columns":2,"rows":1,"press":"Hybrid"}
+//!     {"look":1,"page":2,"cell":[3,2],"columns":2,"rows":1,"press":"Hybrid","held":"AtOnce"}
 //!   ],
 //!   "priorities": [
 //!     {"look":1,"priority":"High"}
@@ -63,7 +63,7 @@
 //! | `colour_palettes` | in the order they were made, each with its one general colour (M8). Only when there is one |
 //! | `position_palettes` | in the order they were made, each with the position of each light that it holds, by light number (M8). Only when there is one |
 //! | `looks` | each saved look by number: its name and a Wave, a sequence, or a cue. A cue holds an entry for each run of lights with the same values, in real units, and the slot of each gobo wheel in `gobos`. It also holds its Fade in in seconds in `fade_in`: 0 when there is none |
-//! | `execute` | the button of each cue stack, by look: its page of Execute, the cell of its top left corner, its size in columns and rows, and what a press does. Only when Execute has a button |
+//! | `execute` | the button of each cue stack, by look: its page of Execute, the cell of its top left corner, its size in columns and rows, what a press does, and how a held press plays (A 42). Only when Execute has a button |
 //! | `priorities` | the priority level of each look that is not Normal, by look (M14, M16). Only when there is one |
 //! | `fade_outs` | the Fade out of each look that is not 0, in seconds, by look (M21, A 40). Only when there is one |
 //! | `pages` | the number of pages of Execute. Only when Execute has more than Page 1 |
@@ -160,7 +160,7 @@ pub const RULES_MOST: usize = 128;
 
 /// The longest line of a button of Execute.
 const BUTTON_MOST: usize =
-    r#"{"look":65535,"page":65535,"cell":[8,8],"columns":8,"rows":8,"press":"Hybrid"}"#.len();
+    r#"{"look":65535,"page":65535,"cell":[8,8],"columns":8,"rows":8,"press":"Hybrid","held":"FadeTimes"}"#.len();
 
 /// The longest line of the number of pages of Execute.
 const PAGES_MOST: usize = "\n  \"pages\": 65535,".len();

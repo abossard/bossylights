@@ -147,6 +147,7 @@ impl Front {
             look: 1,
             when: engine::When::Now,
             usage: Default::default(),
+            at_once: false,
         }) else {
             panic!("look 1 plays");
         };
@@ -273,6 +274,7 @@ fn a_refused_admission_keeps_the_project_the_looks_and_the_next_frame() {
                 look: 2,
                 when: engine::When::Now,
                 usage: Default::default(),
+                at_once: false,
             },
             Before::Admitted(record_cue),
             Refusal::Stale,
@@ -308,6 +310,7 @@ fn a_refused_admission_keeps_the_project_the_looks_and_the_next_frame() {
                 look: 2,
                 when: engine::When::Now,
                 usage: Default::default(),
+                at_once: false,
             },
             Before::Full,
             Refusal::QueueFull,
@@ -325,6 +328,7 @@ fn a_refused_admission_keeps_the_project_the_looks_and_the_next_frame() {
                 look: 2,
                 when: engine::When::Now,
                 usage: Default::default(),
+                at_once: false,
             },
             Before::PlaysFull,
             Refusal::PlayFull,
@@ -438,6 +442,7 @@ fn with_every_play_slot_taken_a_release_and_a_fresh_start_need_only_room_in_the_
                     look: 2,
                     when: engine::When::Now,
                     usage: Default::default(),
+                    at_once: false,
                 });
                 assert!(matches!(started, Ok(Begun::Started { .. })));
             },
@@ -450,6 +455,7 @@ fn with_every_play_slot_taken_a_release_and_a_fresh_start_need_only_room_in_the_
                     look: 1,
                     when: engine::When::Now,
                     usage: Default::default(),
+                    at_once: false,
                 });
                 let Ok(Begun::Started { play: again }) = started else {
                     panic!("look 1 starts again: {:?}", started.err());
@@ -547,6 +553,7 @@ impl Served {
             look,
             when: engine::When::Now,
             usage: Default::default(),
+            at_once: false,
         };
         let Ok(Begun::Started { .. }) = sender.begin(start(3), &library) else {
             panic!("look 3 plays");

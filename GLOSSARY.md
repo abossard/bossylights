@@ -36,6 +36,7 @@ Product terms only. A term is here when the operator sees it in the UI. Each ter
 | Group | A named grid of fixtures or heads. A list is a grid with one row. | Fixture Group |
 | Group master | One fader that scales the intensity of a set of fixtures. | none |
 | Head | One part of a fixture that you control separately, for example one cell of an LED bar. | Head |
+| Held press | The setting of a button for a press that you hold: At once or Fade times. At once gives the full values of the cue at the first frame of the hold. | none |
 | Hold | The time that a cue stack with chase timing stays on one cue after its fade. | Hold |
 | Home value | The value that a channel has when no cue stack and no programmer value controls it. | none |
 | HTP | Highest takes precedence. The highest value has priority. It is the rule for intensity on one priority level. | HTP |

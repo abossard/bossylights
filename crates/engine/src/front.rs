@@ -397,7 +397,7 @@ enum Change {
         runs: Vec<LightRun>,
     },
     /// The looks with another layout of Execute: a button on another cell, a button of
-    /// another size or press, one more page, or Execute locked or unlocked.
+    /// another size, press or held press, one more page, or Execute locked or unlocked.
     Layout {
         looks: Looks,
     },
@@ -418,6 +418,10 @@ enum Change {
         when: When,
         plan: Arc<Plan>,
         usage: Use,
+        at_once: bool,
+    },
+    EndFadeIn {
+        play: PlayId,
     },
     StopLook {
         play: PlayId,
@@ -692,6 +696,9 @@ impl Base {
             LookCommand::SetButtonPress { look, press } => Change::Layout {
                 looks: self.looks.set_press(look, press)?,
             },
+            LookCommand::SetHeldPress { look, held } => Change::Layout {
+                looks: self.looks.set_held(look, held)?,
+            },
             LookCommand::LockExecute { on } => Change::Layout {
                 looks: self.looks.lock(on),
             },
@@ -711,7 +718,12 @@ impl Base {
             LookCommand::SetDefaultFadeOut { seconds } => Change::FadeOut {
                 looks: self.looks.with_default_fade_out(seconds),
             },
-            LookCommand::StartLook { look, when, usage } => {
+            LookCommand::StartLook {
+                look,
+                when,
+                usage,
+                at_once,
+            } => {
                 let plan = self.looks.plan(look)?;
                 if plan.is_static() && usage.repeat == Repeat::Once {
                     return Err(Refusal::InvalidTiming);
@@ -722,8 +734,10 @@ impl Base {
                     when,
                     usage,
                     plan,
+                    at_once,
                 }
             }
+            LookCommand::EndFadeIn { play } => Change::EndFadeIn { play },
             LookCommand::StopLook { play } => Change::StopLook { play },
             LookCommand::ReleaseHold { play } => Change::ReleaseHold { play },
             LookCommand::ReleaseAll => Change::ReleaseAll,
@@ -1207,7 +1221,14 @@ impl Sender {
                 when,
                 plan,
                 usage,
-            } => self.start((look, priority), when, usage, plan)?,
+                at_once,
+            } => self.start((look, priority), (when, at_once), usage, plan)?,
+            Change::EndFadeIn { play } => {
+                if self.live(play).is_some() {
+                    self.push(EngineCommand::EndFadeIn { play }, Brings::Nothing)?;
+                }
+                Begun::Queued
+            }
             Change::StopLook { play } => {
                 match self.live(play) {
                     Some(live) if live.hold == Hold::Playing => match stops(self.looks.rules()) {
@@ -1290,11 +1311,11 @@ impl Sender {
         Ok(begun)
     }
 
-    /// Starts the play of `look` at `priority` with `plan`.
+    /// Starts the play of `look` at `priority` with `plan`: with no Fade in when `at_once`.
     fn start(
         &mut self,
         (look, priority): (u16, PriorityLevel),
-        when: When,
+        (when, at_once): (When, bool),
         usage: Use,
         plan: Arc<Plan>,
     ) -> Result<Begun, Refusal> {
@@ -1317,6 +1338,7 @@ impl Sender {
                 look,
                 priority,
                 when,
+                at_once,
             },
             Brings::Plan(version.clone()),
         )?;
@@ -1374,13 +1396,14 @@ impl Sender {
                 columns: 1,
                 rows: 1,
                 press: Press::Hybrid,
+                held: HeldPress::AtOnce,
             })?;
         self.patch.fits_looks(looks.rows())?;
         let plan = looks.plan(look)?;
         // No play uses a new look number: its looks need no publish.
         let begun = self.start(
             (look, looks.priority(look)),
-            When::Now,
+            (When::Now, false),
             Use::default(),
             plan,
         )?;
@@ -2174,6 +2197,7 @@ impl Sender {
             | EngineCommand::Start { .. }
             | EngineCommand::Priority { .. }
             | EngineCommand::Keep { .. }
+            | EngineCommand::EndFadeIn { .. }
             | EngineCommand::FadeOut { .. }
             | EngineCommand::Rules { .. }
             | EngineCommand::Plan { .. }

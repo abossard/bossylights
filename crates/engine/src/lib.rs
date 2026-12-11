@@ -47,9 +47,9 @@ const REFUSED_ROUTE: Refusal = Refusal::CannotOpen {
 };
 
 pub use engine_core::{
-    Bpm, Brightness, Button, GrabId, Light, MixRules, OtherEnd, Palette, Pattern, PlayId,
-    PlayState, Press, PriorityLevel, Property, Repeat, Rgb, SavedLook, Sequence, SequenceItem,
-    Source, Speed, Swatches, Use, Value, WaveTarget, When,
+    Bpm, Brightness, Button, GrabId, HeldPress, Light, MixRules, OtherEnd, Palette, Pattern,
+    PlayId, PlayState, Press, PriorityLevel, Property, Repeat, Rgb, SavedLook, Sequence,
+    SequenceItem, Source, Speed, Swatches, Use, Value, WaveTarget, When,
 };
 use engine_core::{
     EngineCommand, Histogram, LATENCY_BUCKETS, LATENESS_BUCKETS, Watch, bucket, due, percentile,

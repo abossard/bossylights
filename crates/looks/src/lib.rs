@@ -21,8 +21,8 @@ use alloc::collections::{BTreeMap, BTreeSet};
 use alloc::sync::Arc;
 use alloc::vec::Vec;
 use engine_core::{
-    Button, Definition, GridCell, LOOKS, LookFadeOut, LookPriority, MixRules, Press, PriorityLevel,
-    Real, Refusal, SavedLook,
+    Button, Definition, GridCell, HeldPress, LOOKS, LookFadeOut, LookPriority, MixRules, Press,
+    PriorityLevel, Real, Refusal, SavedLook,
 };
 use rig::Patch;
 
@@ -148,17 +148,17 @@ impl Looks {
         Ok(next)
     }
 
-    /// Put the button of the cue stack `look` on `cell` of `page`. It keeps its size and
-    /// its press: 1 by 1 and Hybrid when the cue stack has no button.
+    /// Put the button of the cue stack `look` on `cell` of `page`. It keeps its size, its
+    /// press and its held press: 1 by 1, Hybrid and At once when the cue stack has no button.
     pub fn move_button(&self, look: u16, page: u16, cell: GridCell) -> Result<Self, Refusal> {
         if self.locked {
             return Err(Refusal::Locked);
         }
-        let (columns, rows, press) = self
+        let (columns, rows, press, held) = self
             .buttons
             .get(&look)
-            .map_or((1, 1, Press::Hybrid), |button| {
-                (button.columns, button.rows, button.press)
+            .map_or((1, 1, Press::Hybrid, HeldPress::AtOnce), |button| {
+                (button.columns, button.rows, button.press, button.held)
             });
         self.place(Button {
             look,
@@ -167,6 +167,7 @@ impl Looks {
             columns,
             rows,
             press,
+            held,
         })
     }
 
@@ -214,6 +215,16 @@ impl Looks {
             .get_mut(&look)
             .ok_or(Refusal::NoSuchLook)?
             .press = press;
+        Ok(next)
+    }
+
+    /// Set how a held press on the button of the cue stack `look` plays it (M23, A 42).
+    pub fn set_held(&self, look: u16, held: HeldPress) -> Result<Self, Refusal> {
+        if self.locked {
+            return Err(Refusal::Locked);
+        }
+        let mut next = self.clone();
+        next.buttons.get_mut(&look).ok_or(Refusal::NoSuchLook)?.held = held;
         Ok(next)
     }
 

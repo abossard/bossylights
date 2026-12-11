@@ -17,6 +17,7 @@ fn start(sender: &mut Sender, look: u16) -> engine::PlayId {
         look,
         when: When::Now,
         usage: Default::default(),
+        at_once: false,
     };
     let Begun::Started { play } = sender.begin(command, &[]).unwrap() else {
         panic!("the sequence starts")
@@ -240,6 +241,7 @@ fn each_live_plan_swap_reserves_a_return_and_release_keeps_its_place() {
         look: 1,
         when: When::Now,
         usage: Default::default(),
+        at_once: false,
     };
     for refused in [wave(u16::MAX), restart] {
         assert_eq!(

@@ -229,15 +229,52 @@ function startOf(frames: Frame[], device: string, after: number): number {
   return timeOf(changed);
 }
 
+/** The setting "Held press" of a button (M23, A 42): how a press that you hold plays its cue stack. */
+type HeldPress = "At once" | "Fade times";
+
+/** Checks the choice "Held press" in the options of a cue stack: At once and Fade times, and only `held` is selected. */
+async function expectHeldPress(options: Locator, held: HeldPress) {
+  const choice = options.getByRole("radiogroup", { name: "Held press", exact: true });
+  await expect(choice.getByRole("radio")).toHaveCount(2);
+  for (const each of ["At once", "Fade times"]) await expect(choice.getByRole("radio", { name: each, exact: true })).toHaveAttribute("aria-checked", String(each === held));
+}
+
+/** Presses `setting` in the choice `choice` in the options of a cue stack, for example Flash in "Press", and checks that it is selected. */
+async function pick(options: Locator, choice: "Press" | "Held press", setting: string) {
+  const radio = options.getByRole("radiogroup", { name: choice, exact: true }).getByRole("radio", { name: setting, exact: true });
+  await radio.click();
+  await expect(radio).toHaveAttribute("aria-checked", "true");
+}
+
+/** Holds the mouse button down on `button`. While you hold it, the button shows its cue stack running. */
+async function holdDown(button: Locator) {
+  await button.scrollIntoViewIfNeeded();
+  const box = await button.boundingBox();
+  if (box === null) throw new Error("The button does not show");
+  await button.page().mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+  await button.page().mouse.down();
+  await expect(button).toHaveAttribute("aria-pressed", "true");
+}
+
+/** Releases the mouse button from the button that `holdDown` holds. The button shows its cue stack stopped at once (A 40). */
+async function release(button: Locator) {
+  await button.page().mouse.up();
+  await expect(button).toHaveAttribute("aria-pressed", "false");
+}
+
 /**
  * Starts and stops Cue stack 2 from rest, then over Cue stack 1, on `engine`, and checks each frame of its Fade in and of its Fade out `fadeOut`,
- * in milliseconds, at the fake DDP device `device`.
- * At the frame of the start each fade channel has the value below, and the colour wheel has the value of the cue at once.
- * Then each fade channel goes in a straight line to the value of the cue in 1.5 s, and stays there.
- * At the frame of the stop the colour wheel has the value below at once. With a Fade out of 0 s each fade channel also has the value below at once.
- * Else each fade channel has the value of the cue at the frame of the stop, then goes in a straight line to the value below in the Fade out, and stays there.
+ * in milliseconds, at the fake DDP device `device`. `play` is "Tap": a tap on the Hybrid button starts it, and the next tap stops it.
+ * Else the operator holds the Flash button of Cue stack 2 for 2 s, then releases it, and `play` is the setting "Held press" of the button (A 42).
+ * At the frame of the start the colour wheel has the value of the cue at once. After a tap, and for the hold with Fade times,
+ * each fade channel has the value below there, then goes in a straight line to the value of the cue in 1.5 s, and stays there.
+ * For the hold At once each fade channel has the value of the cue from the first frame of the hold.
+ * At the frame of the stop the colour wheel has the value below at once. With a Fade out of 0 s, and at the release At once, each fade channel also has
+ * the value below at once. Else each fade channel has the value of the cue at the frame of the stop, then goes in a straight line to the value below
+ * in the Fade out, and stays there.
  */
-async function startsAndStops(page: Page, { engine, clock, recording }: { engine: string; clock: Clock; recording: Recorder }, debug: Locator, device: string, fadeOut: number, check: (checked: Checked) => void) {
+async function startsAndStops(page: Page, { engine, clock, recording }: { engine: string; clock: Clock; recording: Recorder }, debug: Locator, device: string, fadeOut: number, check: (checked: Checked) => void, play: "Tap" | HeldPress = "Tap") {
+  const button = buttonOf(page, "Cue stack 2");
   for (const { over, below, wheel, fades } of STARTS) {
     // Over Cue stack 1: start it first. Its Fade in is 0 s, so its values are at the output at once.
     if (over) {
@@ -246,29 +283,35 @@ async function startsAndStops(page: Page, { engine, clock, recording }: { engine
     }
     await clock.advance(100);
 
-    // Start Cue stack 2, and advance 2 s.
+    // Start Cue stack 2 with a tap, or hold its button down, and advance 2 s.
     const before = await clock.now();
-    await toggle(buttonOf(page, "Cue stack 2"), true);
+    if (play === "Tap") await toggle(button, true);
+    else await holdDown(button);
     await clock.advance(FADE_MS + 500);
     const end = await clock.now();
     const frames = recording.read();
     const start = startOf(frames.frames, device, before);
-    for (const { channel, start: value } of fades) check(expectValue(frames, { fixture: "Mover", channel, from: start, to: start, value }));
-    for (const { channel, start: from, end: to } of fades) check(expectFade(frames, { fixture: "Mover", channel, from: start, to: start + FADE_MS, start: from, end: to, tolerance: { frames: 0, value: 1 } }));
+    if (play === "At once") for (const { channel, end: value } of fades) check(expectValue(frames, { fixture: "Mover", channel, from: start, to: end, value }));
+    else {
+      for (const { channel, start: value } of fades) check(expectValue(frames, { fixture: "Mover", channel, from: start, to: start, value }));
+      for (const { channel, start: from, end: to } of fades) check(expectFade(frames, { fixture: "Mover", channel, from: start, to: start + FADE_MS, start: from, end: to, tolerance: { frames: 0, value: 1 } }));
+    }
     check(expectValue(frames, { fixture: "Mover", channel: WHEEL.channel, from: start, to: end, value: WHEEL.value }));
     check(expectNoDroppedFrames(frames, { fixture: "Mover", channel: "Spot: Dimmer", from: before, to: end }));
     await expectOutput(engine, debug, ORANGE);
 
-    // Stop Cue stack 2, and advance the Fade out and 0.5 s more. The button shows the stop at once. The output goes back to the value below.
+    // Stop Cue stack 2 with a tap, or release its button, and advance the Fade out and 0.5 s more. The button shows the stop at once.
+    // The output goes back to the value below.
     const running = await clock.now();
-    await toggle(buttonOf(page, "Cue stack 2"), false);
+    if (play === "Tap") await toggle(button, false);
+    else await release(button);
     await clock.advance(fadeOut + 500);
     const last = await clock.now();
     const stopped = recording.read();
     const stop = startOf(stopped.frames, device, running);
     check(expectValue(stopped, { fixture: "Mover", channel: WHEEL.channel, from: stop, to: last, value: wheel }));
     for (const { channel, start: value, end } of fades) {
-      if (fadeOut === 0) check(expectValue(stopped, { fixture: "Mover", channel, from: stop, to: last, value }));
+      if (fadeOut === 0 || play === "At once") check(expectValue(stopped, { fixture: "Mover", channel, from: stop, to: last, value }));
       else check(expectFade(stopped, { fixture: "Mover", channel, from: stop, to: stop + fadeOut, start: end, end: value, tolerance: { frames: 0, value: 1 } }));
     }
     check(expectNoDroppedFrames(stopped, { fixture: "Mover", channel: "Spot: Dimmer", from: running, to: last }));
@@ -280,6 +323,53 @@ async function startsAndStops(page: Page, { engine, clock, recording }: { engine
       await expectOutput(engine, debug, REST);
     }
   }
+}
+
+/** A press of this time or more is a long press, in milliseconds (A 35). */
+const LONG_PRESS_MS = 350;
+/** The operator holds the Hybrid button down for this time or more in real time, so that the press is a long press also with the real-time clock. */
+const LONG_PRESS_REAL_MS = 600;
+
+/**
+ * Holds the Hybrid button of Cue stack 2 down for a long press from rest, while its setting "Held press" is At once, and releases it (A 42).
+ * The press starts the cue stack as a tap does: at the frame of the start each fade channel has the value below, and the colour wheel the value of the cue.
+ * When the press becomes a long press, the output shows the full values of the cue, and it stays there while the operator holds the button.
+ * At the release each channel has the value below at once, also with the Fade out of 2.5 s, and the cue stack stops.
+ */
+async function longPressAtOnce(page: Page, { engine, clock, recording }: { engine: string; clock: Clock; recording: Recorder }, debug: Locator, device: string, check: (checked: Checked) => void) {
+  const button = buttonOf(page, "Cue stack 2");
+  const [{ below, wheel, fades }] = STARTS;
+  await clock.advance(100);
+
+  // Hold the button down. After 350 ms of engine time and of browser time the press is a long press: the output shows the values of the cue.
+  const before = await clock.now();
+  const down = Date.now();
+  await holdDown(button);
+  await clock.advance(LONG_PRESS_MS + 50);
+  await expectOutput(engine, debug, ORANGE);
+  const full = await clock.now();
+
+  // Hold the button for 1.5 s more. The output keeps the values of the cue. The press is longer than 350 ms also in real time.
+  await clock.advance(FADE_MS);
+  await page.waitForTimeout(Math.max(0, LONG_PRESS_REAL_MS - (Date.now() - down)));
+  const held = await clock.now();
+  const frames = recording.read();
+  const start = startOf(frames.frames, device, before);
+  for (const { channel, start: value } of fades) check(expectValue(frames, { fixture: "Mover", channel, from: start, to: start, value }));
+  for (const { channel, end: value } of fades) check(expectValue(frames, { fixture: "Mover", channel, from: full, to: held, value }));
+  check(expectValue(frames, { fixture: "Mover", channel: WHEEL.channel, from: start, to: held, value: WHEEL.value }));
+  await expectOutput(engine, debug, ORANGE);
+
+  // Release the button, and advance the Fade out and 0.5 s more. The cue stack stops, and each channel has the value below at once.
+  await release(button);
+  await clock.advance(FADE_OUT_MS + 500);
+  const last = await clock.now();
+  const stopped = recording.read();
+  const stop = startOf(stopped.frames, device, held);
+  for (const { channel, start: value } of fades) check(expectValue(stopped, { fixture: "Mover", channel, from: stop, to: last, value }));
+  check(expectValue(stopped, { fixture: "Mover", channel: WHEEL.channel, from: stop, to: last, value: wheel }));
+  check(expectNoDroppedFrames(stopped, { fixture: "Mover", channel: "Spot: Dimmer", from: before, to: last }));
+  await expectOutput(engine, debug, below);
 }
 
 // CUE-FADE-IN (Q17, Q24, M9, M20, M21): each cue has a Fade in time in seconds (Q17, M9). The operator records two cue stacks on the Mover in the programmer, as in CUE-RECORD.
@@ -314,7 +404,23 @@ async function startsAndStops(page: Page, { engine, clock, recording }: { engine
 // and of the garage rig: the test does not change the rule. After the reopen, the operator sets Cue stack 1 to Normal. Cue stack 2 has the higher intensity.
 // In each start order the two dimmers of the Mover have the intensity of Cue stack 2, 255, also when Cue stack 1 starts after it. The colour and the colour
 // wheel are those of the cue stack that started last. When the second cue stack stops, the output goes back to the first cue stack alone (M20).
-test("set the Fade in of a cue stack to 1.5 s and its Fade out to 2.5 s in its options: when it starts, the intensity and the colour of the Mover go in a straight line from the value below to the values of the cue in 1.5 s, and when it stops, back to the value below in 2.5 s, from rest and over a cue stack on the level Low; the colour wheel jumps at once, and a Fade out of 0 s jumps; the show file keeps the Fade in and the Fade out; the Default Fade out, first 0 s, gives the Fade out of each new cue stack, and the show file keeps it; on one priority level the intensity is HTP and the other channels are LTP, in both start orders, as the default rule of the garage rig", { tag: ["@CUE-FADE-IN", "@STACK-FADE-OUT", "@FADE-OUT-DEFAULT", "@LEVEL-HTP-LTP"] }, async ({ page, engine: ENGINE, show, reopen, network, clock, recording, check }, testInfo) => {
+// FLASH-FADE (Q23, Q27, Q32, M23): each button has a setting for a hold: at once, or with the fade times of the cue stack. The default is at once (M23).
+// The operator sets "Press" of Cue stack 2 to Flash (Q27) and holds its button for 2 s, from rest and over Cue stack 1. At once: the output shows the full
+// values of the cue at the first frame of the hold, and at the release the value below at once, also with the Fade in of 1.5 s and the Fade out of 2.5 s.
+// Fade times: each frame is the same as after a tap. The show file keeps the setting: after the desk opens the show file again, the options show Fade times,
+// and each hold gives the same frames again. A tap on the Hybrid button still uses the Fade in and the Fade out with each setting. A long press on the Hybrid
+// button with At once starts the cue stack as a tap, shows the full values of the cue when the press becomes a long press, and its release gives the value
+// below at once.
+// The decision for a missing decision, in DECISIONS.md:
+// (A 42) The options of a cue stack have the choice "Held press" with "At once" and "Fade times", after "Press". "Hold" is the hold time of chase timing,
+// so the choice has another name. A press on a setting sets it on the button at once. A new button has At once. The setting applies to each press on a Flash
+// button and to a long press on a Hybrid button. At once: the output shows the full values of the cue at the first frame of the hold. At the release each
+// channel has the value below at once. Fade times: the cue stack starts with its Fade in and stops with its Fade out, as after a tap. A press on a Hybrid
+// button starts its cue stack with its Fade in, because the desk knows only at 350 ms that the press is a long press. With At once, the output shows the full
+// values of the cue from the time that the press becomes a long press. A tap and a Toggle press always use the Fade in and the Fade out. The show file keeps
+// the setting of each button. A show file with no setting gives At once.
+test("set the Fade in of a cue stack to 1.5 s and its Fade out to 2.5 s in its options: when it starts, the intensity and the colour of the Mover go in a straight line from the value below to the values of the cue in 1.5 s, and when it stops, back to the value below in 2.5 s, from rest and over a cue stack on the level Low; the colour wheel jumps at once, and a Fade out of 0 s jumps; the show file keeps the Fade in and the Fade out; the Default Fade out, first 0 s, gives the Fade out of each new cue stack, and the show file keeps it; on one priority level the intensity is HTP and the other channels are LTP, in both start orders, as the default rule of the garage rig; a held button plays its cue stack At once by default, with the full values of the cue at the first frame of the hold and the value below at once at the release, or with Fade times, and the show file keeps the setting", { tag: ["@CUE-FADE-IN", "@STACK-FADE-OUT", "@FADE-OUT-DEFAULT", "@LEVEL-HTP-LTP", "@FLASH-FADE"] }, async ({ page, engine: ENGINE, show, reopen, network, clock, recording, check }, testInfo) => {
+  test.setTimeout(90_000); // the test holds a button 7 times, and each hold advances the engine time by 5 s in parts of 100 ms
   await page.goto(`/?engine=ws://${ENGINE}/api`);
   await expect(page.getByTestId("status")).toHaveText("connected");
 
@@ -380,6 +486,34 @@ test("set the Fade in of a cue stack to 1.5 s and its Fade out to 2.5 s in its o
   // Start and stop Cue stack 2 from rest, then over Cue stack 1: each frame of its Fade in and of its Fade out.
   await startsAndStops(page, { engine: ENGINE, clock, recording }, debug, device.name, FADE_OUT_MS, check);
 
+  // FLASH-FADE: the options of Cue stack 2 show the setting "Held press" of its button: a new button has At once. Set "Press" to Flash.
+  const flash = await optionsOf(page, "Cue stack 2");
+  await expectHeldPress(flash, "At once");
+  await pick(flash, "Press", "Flash");
+  await expectHeldPress(flash, "At once");
+  await toggle(optionsButton(page), false);
+  await expect(buttonOf(page, "Cue stack 2")).toHaveAttribute("aria-pressed", "false");
+  await expectOutput(ENGINE, debug, REST);
+
+  // Hold the Flash button of Cue stack 2 from rest, then over Cue stack 1: the full values of the cue at the first frame of the hold,
+  // and the value below at once at the release.
+  await startsAndStops(page, { engine: ENGINE, clock, recording }, debug, device.name, FADE_OUT_MS, check, "At once");
+
+  // Select Fade times. Hold the Flash button again: each frame of the Fade in and of the Fade out is the same as after a tap.
+  const fadeTimes = await optionsOf(page, "Cue stack 2");
+  await pick(fadeTimes, "Held press", "Fade times");
+  await expectHeldPress(fadeTimes, "Fade times");
+  await toggle(optionsButton(page), false);
+  await expectOutput(ENGINE, debug, REST);
+  await startsAndStops(page, { engine: ENGINE, clock, recording }, debug, device.name, FADE_OUT_MS, check, "Fade times");
+
+  // Set "Press" back to Hybrid for the taps below. The button keeps Fade times.
+  const hybrid = await optionsOf(page, "Cue stack 2");
+  await pick(hybrid, "Press", "Hybrid");
+  await expectHeldPress(hybrid, "Fade times");
+  await toggle(optionsButton(page), false);
+  await expectOutput(ENGINE, debug, REST);
+
   // Record Cue stack 3: the UV wash at 50%. The Default Fade out is 0 s, so its Fade out is 0 s: its stop is a jump to rest.
   await recordCue(page, ENGINE, debug, "UV wash", [["Intensity", 50]], UV_HALF, "Cue stack 3");
 
@@ -417,11 +551,18 @@ test("set the Fade in of a cue stack to 1.5 s and its Fade out to 2.5 s in its o
   await expect(defaultFadeOut(page)).toHaveValue(DEFAULT_FADE_OUT);
 
   // The options of each cue stack show its Fade in and its Fade out from the show file: 1.5 s and 2.5 s for Cue stack 2, 0 s for Cue stack 1 and Cue stack 3,
-  // and 0 s and 2 s for Cue stack 4.
-  for (const [name, fadeInTime, fadeOutTime] of [["Cue stack 1", "0", "0"], ["Cue stack 2", FADE_IN, FADE_OUT], ["Cue stack 3", "0", "0"], ["Cue stack 4", "0", DEFAULT_FADE_OUT]]) {
+  // and 0 s and 2 s for Cue stack 4. The button of Cue stack 2 keeps the held press Fade times, and each other button has At once.
+  const REOPENED: Array<[name: string, fadeIn: string, fadeOut: string, held: HeldPress]> = [
+    ["Cue stack 1", "0", "0", "At once"],
+    ["Cue stack 2", FADE_IN, FADE_OUT, "Fade times"],
+    ["Cue stack 3", "0", "0", "At once"],
+    ["Cue stack 4", "0", DEFAULT_FADE_OUT, "At once"],
+  ];
+  for (const [name, fadeInTime, fadeOutTime, held] of REOPENED) {
     const reopened = await optionsOf(page, name);
     await expect(reopened.getByLabel("Fade in", { exact: true })).toHaveValue(fadeInTime);
     await expect(reopened.getByLabel("Fade out", { exact: true })).toHaveValue(fadeOutTime);
+    await expectHeldPress(reopened, held);
     await toggle(optionsButton(page), false);
   }
   await expectOutput(again.engine, debugAgain, REST);
@@ -431,6 +572,24 @@ test("set the Fade in of a cue stack to 1.5 s and its Fade out to 2.5 s in its o
 
   // Record Cue stack 5: the UV wash at full. The Default Fade out from the show file gives it 2 s: when it stops, the UV wash fades to 0 in 2 s.
   await recordWithDefault(page, again, debugAgain, device.name, "Cue stack 5", check);
+
+  // FLASH-FADE after the reopen: set "Press" of Cue stack 2 to Flash. Its button keeps Fade times, so each hold gives the same frames as before the reopen.
+  const kept = await optionsOf(page, "Cue stack 2");
+  await pick(kept, "Press", "Flash");
+  await expectHeldPress(kept, "Fade times");
+  await toggle(optionsButton(page), false);
+  await expectOutput(again.engine, debugAgain, REST);
+  await startsAndStops(page, again, debugAgain, device.name, FADE_OUT_MS, check, "Fade times");
+
+  // Select At once, and set "Press" back to Hybrid. A long press on the Hybrid button starts Cue stack 2 as a tap, then shows the full values of the cue,
+  // and its release gives the value below at once.
+  const atOnce = await optionsOf(page, "Cue stack 2");
+  await pick(atOnce, "Held press", "At once");
+  await pick(atOnce, "Press", "Hybrid");
+  await expectHeldPress(atOnce, "At once");
+  await toggle(optionsButton(page), false);
+  await expectOutput(again.engine, debugAgain, REST);
+  await longPressAtOnce(page, again, debugAgain, device.name, check);
 
   // LEVEL-HTP-LTP: the options of Cue stack 1 show the level Low from the show file. Set it to Normal. Cue stack 2 is on Normal.
   const levelOf = (options: Locator, level: string) => options.getByRole("radiogroup", { name: "Priority level", exact: true }).getByRole("radio", { name: level, exact: true });

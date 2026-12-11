@@ -128,6 +128,7 @@ fn a_saved_sequence_must_fit_its_first_start() {
             look: 2,
             when: engine::When::Now,
             usage: Default::default(),
+            at_once: false,
         };
         assert_eq!(
             sender.send(sequence),

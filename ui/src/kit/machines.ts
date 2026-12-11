@@ -48,9 +48,12 @@ const go = <S extends string, C extends CommandName = never>(to: S, sends: reado
 
 export type PressEvent = "down" | "upShort" | "upLong" | "cancel";
 
+/** A press of this time or more is a long press, in milliseconds (A 35). */
+export const LONG_PRESS_MS = 350;
+
 /** The pointer's measured time decides whether the press was a flash. */
 export function pressUp(heldMs: number): "upShort" | "upLong" {
-  return heldMs < 350 ? "upShort" : "upLong";
+  return heldMs < LONG_PRESS_MS ? "upShort" : "upLong";
 }
 
 // ---- Blackout

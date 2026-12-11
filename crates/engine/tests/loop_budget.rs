@@ -43,6 +43,7 @@ fn start(look: u16) -> Command {
         look,
         when: When::Now,
         usage: Default::default(),
+        at_once: false,
     }
 }
 

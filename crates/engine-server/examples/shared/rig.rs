@@ -257,6 +257,7 @@ pub(crate) fn prepare_strips(
                     spread: engine_core::Percent::new(spread).ok_or("a spread of 0 to 100")?,
                     ..Use::default()
                 },
+                at_once: false,
             },
         )?;
     }

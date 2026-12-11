@@ -1062,7 +1062,11 @@ impl Ticker {
                     let fade = Fade {
                         fade_in: Progress {
                             elapsed,
-                            time: version.plan.fade_in(),
+                            time: if play.at_once {
+                                Duration::ZERO
+                            } else {
+                                version.plan.fade_in()
+                            },
                         },
                         fade_out,
                     };

@@ -2,7 +2,7 @@ use engine_core::health::{AfterHandoff, HandoffPart, HandoffSpan};
 use engine_core::{
     Adapter, BestEffort, BlackoutHold, Bpm, Brightness, Button, ChannelNumbers, Color, Counters,
     Cue, CueColour, CueEntry, CuePosition, CueValues, DimmerCurve, FixtureOptions, Gobo, Grid,
-    GridCell, Home, Layout, Light, Limits, LookFadeOut, LookPriority, Member, MixRules,
+    GridCell, HeldPress, Home, Layout, Light, Limits, LookFadeOut, LookPriority, Member, MixRules,
     OpenFailure, OtherEnd, Output, OutputKind, OutputNumber, Palette, Pattern, Pixels, Play,
     PlayState, Position, Press, Priority, PriorityLevel, ProjectOutput, Property, Rate, Reading,
     Repeat, Rgb, Run, RunNumbers, Sequence, SequenceItem, Speed, Status, Swatches, Target,
@@ -151,6 +151,7 @@ fn typescript_types_match_the_rust_types() {
             GridCell::decl(&config),
             Button::decl(&config),
             Press::decl(&config),
+            HeldPress::decl(&config),
             Grid::decl(&config),
             Grouped::decl(&config),
             GroupMaster::decl(&config),

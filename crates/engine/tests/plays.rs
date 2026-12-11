@@ -58,6 +58,7 @@ fn start(look: u16, repeat: Repeat) -> Command {
             repeat,
             ..Default::default()
         },
+        at_once: false,
     }
 }
 

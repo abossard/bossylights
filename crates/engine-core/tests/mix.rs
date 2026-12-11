@@ -49,6 +49,7 @@ fn start(slot: usize, when: When) -> EngineCommand {
         look: 7,
         priority: PriorityLevel::Normal,
         when,
+        at_once: false,
     }
 }
 

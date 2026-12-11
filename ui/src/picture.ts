@@ -95,10 +95,12 @@ const isPage = (page: unknown): boolean => Number.isSafeInteger(page) && (page a
 
 const isPress = (press: unknown): boolean => press === "Hybrid" || press === "Toggle" || press === "Flash";
 
-/** Execute reads the look of each button, its page, its cell (column and row), its size in columns and rows, and its setting "Press". */
+const isHeld = (held: unknown): boolean => held === "AtOnce" || held === "FadeTimes";
+
+/** Execute reads the look of each button, its page, its cell (column and row), its size in columns and rows, and its settings "Press" and "Held press". */
 const isButton = (button: unknown): boolean =>
   isObject(button) && Number.isSafeInteger(button.look) && isPage(button.page) && Array.isArray(button.cell) && button.cell.length === 2 && button.cell.every(Number.isSafeInteger) &&
-  Number.isSafeInteger(button.columns) && Number.isSafeInteger(button.rows) && isPress(button.press);
+  Number.isSafeInteger(button.columns) && Number.isSafeInteger(button.rows) && isPress(button.press) && isHeld(button.held);
 
 const isButtons = (buttons: unknown): boolean => Array.isArray(buttons) && buttons.every(isButton);
 
