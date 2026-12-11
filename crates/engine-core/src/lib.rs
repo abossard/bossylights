@@ -605,6 +605,11 @@ pub enum Command {
     /// of 0 s and a Hold of 1 s. The cue stack does not start or stop: a play of it that
     /// runs takes the new cue at once.
     RecordCue { look: u16 },
+    /// Add a cue after the last cue of the cue stack `look` that refers to the cue stack
+    /// `to` and plays it (M4, A 59). The new cue has a Fade in of 0 s and a Hold of 1 s.
+    /// Refused with `LookCycle` when the cue makes a loop of references (A 61). The cue
+    /// stack does not start or stop.
+    ReferCue { look: u16, to: u16 },
     /// Put the button of the cue stack `look` on `cell` of `page`. The button keeps its
     /// size, and the cells that it fills are free.
     MoveButton {
@@ -772,6 +777,7 @@ impl Command {
             | Self::RemoveLook { .. }
             | Self::Record
             | Self::RecordCue { .. }
+            | Self::ReferCue { .. }
             | Self::MoveButton { .. }
             | Self::SetButtonSize { .. }
             | Self::AddPage

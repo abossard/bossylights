@@ -315,7 +315,8 @@ impl<'de> Deserialize<'de> for Real {
 /// A cue: the values that Record took from the programmer, as entries on lights that do
 /// not overlap, its Fade in and its Hold in seconds (M9, Q19), and its note (A 57). A
 /// bounded list, as a sequence. A cue with no `fade_in` has 0 s, a cue with no `hold` has
-/// 1 s, as a new cue (A 49), and a cue with no `note` has an empty note.
+/// 1 s, as a new cue (A 49), and a cue with no `note` has an empty note. A cue that refers
+/// to a cue stack holds no entries: it plays the cue stack `refers_to` (M4, A 60).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 #[cfg_attr(feature = "ts", derive(ts_rs::TS))]
@@ -329,6 +330,9 @@ pub struct Cue {
     #[serde(default)]
     #[cfg_attr(feature = "ts", ts(type = "string"))]
     note: Text,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "ts", ts(optional))]
+    refers_to: Option<u16>,
 }
 
 impl Cue {
@@ -343,7 +347,25 @@ impl Cue {
             fade_in: Real::default(),
             hold: Self::first_hold(),
             note: Text::default(),
+            refers_to: None,
         })
+    }
+
+    /// A cue that refers to the cue stack `look` and plays it (M4, A 59). It has no entries,
+    /// and the Fade in, the Hold and the note of a new cue.
+    pub fn refers(look: u16) -> Self {
+        Self {
+            entries: Items::default(),
+            fade_in: Real::default(),
+            hold: Self::first_hold(),
+            note: Text::default(),
+            refers_to: Some(look),
+        }
+    }
+
+    /// The cue stack that the cue refers to (M4): `None` for a cue with its own values.
+    pub const fn refers_to(&self) -> Option<u16> {
+        self.refers_to
     }
 
     const fn first_hold() -> Real {

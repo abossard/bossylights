@@ -442,6 +442,7 @@ impl Project {
                 )),
                 Command::Record => look_effect(LookCommand::Record),
                 Command::RecordCue { look } => look_effect(LookCommand::RecordCue { look }),
+                Command::ReferCue { look, to } => look_effect(LookCommand::ReferCue { look, to }),
                 Command::MoveButton { look, page, cell } => {
                     look_effect(LookCommand::MoveButton { look, page, cell })
                 }

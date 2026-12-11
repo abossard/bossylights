@@ -6,7 +6,7 @@
 //! word goes to the Mixer.
 
 use alloc::{boxed::Box, vec::Vec};
-use core::mem::size_of_val;
+use core::mem::{size_of, size_of_val};
 use core::time::Duration;
 use engine_core::{
     AtPress, Binding, ChannelSet, ChaseOrder, Cue, CueStep, Elapsed, Fade, FadeStart, Field, Light,
@@ -160,31 +160,150 @@ struct Step {
 /// A random round has this number of steps for each cue: then the same steps come again.
 const RANDOM_STEPS: usize = 16;
 
+/// The cues of each cue stack of the show, Cue 1 first, and its order (A 52), by look.
+pub(crate) type Stacks<'a> = dyn Fn(u16) -> Result<(Vec<&'a Cue>, ChaseOrder), Refusal> + 'a;
+
+/// A cue of a cue stack: its own values, or the cue stack `look` that it refers to and plays
+/// (M4, A 60).
+#[derive(Debug, PartialEq, Eq)]
+enum Item {
+    Own(Leaf),
+    Refers {
+        cue: Box<Cue>,
+        look: u16,
+        stack: Stack,
+    },
+}
+
+/// What a cue shows at one moment: the leaf whose words show, and the fade of a later cue of
+/// a cue stack that it refers to: from the leaf of the cue before it, or from the value below
+/// when there is none, and how far the fade is (A 63).
+type Showing<'a> = (&'a Leaf, Option<(Option<&'a Leaf>, Progress)>);
+
+impl Item {
+    fn cue(&self) -> &Cue {
+        match self {
+            Self::Own(leaf) => &leaf.cue,
+            Self::Refers { cue, .. } => cue,
+        }
+    }
+
+    /// Whether the cue refers to the cue stack `look`, or a cue of a cue stack that it refers
+    /// to does.
+    fn refers_to(&self, look: u16) -> bool {
+        match self {
+            Self::Own(_) => false,
+            Self::Refers {
+                look: to, stack, ..
+            } => *to == look || stack.cues.iter().any(|item| item.refers_to(look)),
+        }
+    }
+
+    /// What the cue shows `since` its start. A cue that refers to a cue stack shows the cue of
+    /// that cue stack, which starts with Cue 1 at the start of the cue and runs from cue to cue
+    /// on time (A 60). A cue of that cue stack that starts in `covered`, the Fade in of the cue
+    /// that refers to it, has no Fade in of its own. Each later cue fades in its Fade in from
+    /// the cue before it (A 63).
+    fn shows(&self, since: Duration, covered: Duration) -> Option<Showing<'_>> {
+        let stack = match self {
+            Self::Own(leaf) => return Some((leaf, None)),
+            Self::Refers { stack, .. } => stack,
+        };
+        let (now, before, fade_in) = stack.chase(since);
+        let item = stack.cues.get(now)?;
+        let start = since.saturating_sub(fade_in.elapsed);
+        if start < covered {
+            return item.shows(fade_in.elapsed, covered.saturating_sub(start));
+        }
+        let (leaf, later) = item.shows(fade_in.elapsed, fade_in.time)?;
+        if fade_in.elapsed < fade_in.time {
+            let earlier = before
+                .and_then(|at| stack.cues.get(at))
+                .and_then(Self::last);
+            Some((leaf, Some((earlier, fade_in))))
+        } else {
+            Some((leaf, later))
+        }
+    }
+
+    /// The leaf that the cue shows at the end of its Fade in and its Hold.
+    fn last(&self) -> Option<&Leaf> {
+        let end = self.cue().fade_in().saturating_add(self.cue().hold());
+        self.shows(end.saturating_sub(Duration::from_nanos(1)), Duration::MAX)
+            .map(|(leaf, _)| leaf)
+    }
+}
+
 /// A cue stack: its timing (M3, A 54), its cues, Cue 1 first, the steps of one round in its
 /// order with chase timing (A 52), and the Fade out with which it stops after one round
 /// when it has chase timing and the order One time. With cue timing it waits for Go.
 #[derive(Debug, PartialEq, Eq)]
 struct Stack {
     timing: StackTiming,
-    leaves: Box<[Leaf]>,
+    cues: Box<[Item]>,
     steps: Box<[Step]>,
     ends: Option<Duration>,
 }
 
 impl Stack {
+    /// The cue stack `look` with `timing` and the cues and the order from `stacks`: with chase
+    /// timing and One time it stops after one round with `fade_out`. A cue that refers to a
+    /// cue stack holds that cue stack, which runs from cue to cue on time (A 60). `path` holds
+    /// the cue stacks on the way to `look`: a cue that refers to one of them or to `look` makes
+    /// a loop of references (A 61). Each cue takes its storage from `room`, so that a cue stack
+    /// that many cues refer to again and again is refused before it fills the memory.
+    fn compile(
+        look: u16,
+        (timing, fade_out): (StackTiming, Duration),
+        stacks: &Stacks<'_>,
+        patch: &Patch,
+        (path, room): (&mut Vec<u16>, &mut usize),
+    ) -> Result<Self, Refusal> {
+        let (cues, order) = stacks(look)?;
+        path.push(look);
+        let mut items = Vec::with_capacity(cues.len());
+        for cue in cues {
+            let item = match cue.refers_to() {
+                None => Item::Own(Leaf::new(cue, patch)?),
+                Some(to) if path.contains(&to) => return Err(Refusal::LookCycle),
+                Some(to) => Item::Refers {
+                    cue: Box::new(*cue),
+                    look: to,
+                    stack: Self::compile(
+                        to,
+                        (StackTiming::Chase, Duration::ZERO),
+                        stacks,
+                        patch,
+                        (&mut *path, &mut *room),
+                    )?,
+                },
+            };
+            let bytes = match &item {
+                Item::Own(leaf) => leaf.words.bytes(),
+                Item::Refers { .. } => 0,
+            };
+            *room = room
+                .checked_sub(size_of::<Item>().saturating_add(bytes))
+                .ok_or(Refusal::WorkLimit)?;
+            items.push(item);
+        }
+        path.pop();
+        Ok(Self::new(items.into(), look, timing, (order, fade_out)))
+    }
+
     fn new(
-        leaves: Box<[Leaf]>,
+        cues: Box<[Item]>,
         look: u16,
         timing: StackTiming,
         (order, fade_out): (ChaseOrder, Duration),
     ) -> Self {
         let length = |cue: usize| {
-            leaves.get(cue).map_or(Duration::ZERO, |leaf| {
-                leaf.cue.fade_in().saturating_add(leaf.cue.hold())
+            cues.get(cue).map_or(Duration::ZERO, |item| {
+                item.cue().fade_in().saturating_add(item.cue().hold())
             })
         };
         let mut end = Duration::ZERO;
-        let steps = cues_of(order, leaves.len(), look)
+        let steps = cues_of(order, cues.len(), look)
             .into_iter()
             .map(|cue| {
                 end = end.saturating_add(length(cue));
@@ -193,11 +312,35 @@ impl Stack {
             .collect();
         Self {
             timing,
-            leaves,
+            cues,
             steps,
             ends: (timing == StackTiming::Chase && order == ChaseOrder::OneTime)
                 .then_some(fade_out),
         }
+    }
+
+    /// Each leaf of each cue, also of each cue stack that a cue refers to.
+    fn leaves(&self, each: &mut impl FnMut(&Leaf)) {
+        for item in &self.cues {
+            match item {
+                Item::Own(leaf) => each(leaf),
+                Item::Refers { stack, .. } => stack.leaves(each),
+            }
+        }
+    }
+
+    /// What the steps and the words of each cue keep in memory, also of each cue stack that a
+    /// cue refers to.
+    fn storage(&self) -> usize {
+        size_of_val(self.steps.as_ref())
+            + self
+                .cues
+                .iter()
+                .map(|item| match item {
+                    Item::Own(leaf) => leaf.words.bytes(),
+                    Item::Refers { stack, .. } => stack.storage(),
+                })
+                .sum::<usize>()
     }
 
     /// The time of one round: the end of its last step.
@@ -215,9 +358,9 @@ impl Stack {
         let round = self.round().as_nanos();
         if round == 0 {
             let time = self
-                .leaves
+                .cues
                 .first()
-                .map_or(Duration::ZERO, |leaf| leaf.cue.fade_in());
+                .map_or(Duration::ZERO, |item| item.cue().fade_in());
             return (
                 0,
                 None,
@@ -249,9 +392,9 @@ impl Stack {
         let fade_in = Progress {
             elapsed: into.saturating_sub(earlier.map_or(Duration::ZERO, |step| step.end)),
             time: self
-                .leaves
+                .cues
                 .get(cue)
-                .map_or(Duration::ZERO, |leaf| leaf.cue.fade_in()),
+                .map_or(Duration::ZERO, |item| item.cue().fade_in()),
         };
         (cue, before, fade_in)
     }
@@ -261,15 +404,35 @@ impl Stack {
     /// press it shows Cue 1, which fades in from the value below since the start. A cue past
     /// the last cue, after a change of the cue stack, shows as the last cue.
     fn step(&self, step: CueStep, since: Duration) -> (usize, Progress) {
-        let cue = usize::from(step.cue).min(self.leaves.len().saturating_sub(1));
+        let cue = usize::from(step.cue).min(self.cues.len().saturating_sub(1));
         let fade_in = Progress {
             elapsed: since.saturating_sub(step.at.unwrap_or_default()),
             time: self
-                .leaves
+                .cues
                 .get(cue)
-                .map_or(Duration::ZERO, |leaf| leaf.cue.fade_in()),
+                .map_or(Duration::ZERO, |item| item.cue().fade_in()),
         };
         (cue, fade_in)
+    }
+}
+
+/// Each word of `leaf` on its field through `targets`, and where its Fade in starts: the word
+/// of `earlier` on the same field, else the value below (A 50).
+fn offer_after(
+    leaf: &Leaf,
+    earlier: Option<&Leaf>,
+    targets: Targets<'_>,
+    mut emit: impl FnMut(Field, u16, FadeStart),
+) {
+    match earlier {
+        Some(earlier) => leaf
+            .words
+            .offer_from(&earlier.words, targets, |field, word, from| {
+                emit(field, word, from.map_or(FadeStart::Below, FadeStart::Cue));
+            }),
+        None => leaf
+            .words
+            .offer(targets, |field, word| emit(field, word, FadeStart::Below)),
     }
 }
 
@@ -330,14 +493,7 @@ enum PlanKind {
 impl PlanKind {
     fn storage(&self) -> usize {
         match self {
-            PlanKind::Cues(stack) => {
-                size_of_val(stack.steps.as_ref())
-                    + stack
-                        .leaves
-                        .iter()
-                        .map(|leaf| leaf.words.bytes())
-                        .sum::<usize>()
-            }
+            PlanKind::Cues(stack) => stack.storage(),
             PlanKind::Timed(timed) => {
                 size_of_val(timed.saved.as_ref())
                     + size_of_val(timed.palettes.as_ref())
@@ -377,26 +533,30 @@ impl Plan {
             .ok_or(Refusal::WorkLimit)
     }
 
-    /// The plan of a cue stack with the cues `cues`, Cue 1 first, with `timing` (A 54), in
-    /// `order`: with One time it stops after one round with `fade_out`.
-    pub(crate) fn cues<'a>(
+    /// The plan of the cue stack `look` with `timing` (A 54) and the cues and the order from
+    /// `stacks`: with One time it stops after one round with `fade_out`. The plan holds each
+    /// cue stack that a cue refers to (A 60). Refused with `LookCycle` for a loop of
+    /// references (A 61).
+    pub(crate) fn cues(
         look: u16,
-        cues: impl Iterator<Item = &'a Cue>,
-        timing: StackTiming,
-        chase: (ChaseOrder, Duration),
+        chase: (StackTiming, Duration),
+        stacks: &Stacks<'_>,
         patch: &Patch,
         room: usize,
     ) -> Result<Self, Refusal> {
-        let leaves = cues
-            .map(|cue| Leaf::new(cue, patch))
-            .collect::<Result<Box<[Leaf]>, Refusal>>()?;
-        let lights = leaves.iter().map(|leaf| leaf.words.lights());
-        let lights = match timing {
-            StackTiming::Chase => lights.max().unwrap_or_default(),
+        let mut left = room;
+        let stack = Stack::compile(look, chase, stacks, patch, (&mut Vec::new(), &mut left))?;
+        let (mut most, mut all) = (0, 0_usize);
+        stack.leaves(&mut |leaf| {
+            most = most.max(leaf.words.lights());
+            all = all.saturating_add(leaf.words.lights());
+        });
+        let lights = match stack.timing {
+            StackTiming::Chase => most,
             // in the Fade in after a Go or Back, the lights of each cue (A 55)
-            StackTiming::Cue => lights.sum(),
+            StackTiming::Cue => all,
         };
-        let kind = PlanKind::Cues(Stack::new(leaves, look, timing, chase));
+        let kind = PlanKind::Cues(stack);
         if kind.storage() > room {
             return Err(Refusal::WorkLimit);
         }
@@ -432,6 +592,7 @@ impl Plan {
         self.look == look
             || self.uses_palette(look)
             || matches!(&self.kind, PlanKind::Timed(timed) if timed.saved.binary_search(&look).is_ok())
+            || matches!(&self.kind, PlanKind::Cues(stack) if stack.cues.iter().any(|item| item.refers_to(look)))
     }
 
     /// A retained Wave still needs its palette even if the currently saved Wave
@@ -440,9 +601,9 @@ impl Plan {
         matches!(&self.kind, PlanKind::Timed(timed) if timed.palettes.binary_search(&look).is_ok())
     }
 
-    /// A cue stack with one cue: its values stay the same in time.
+    /// A cue stack with one cue that holds its own values: its values stay the same in time.
     pub fn is_static(&self) -> bool {
-        matches!(&self.kind, PlanKind::Cues(stack) if stack.leaves.len() == 1)
+        matches!(&self.kind, PlanKind::Cues(stack) if matches!(&*stack.cues, [Item::Own(_)]))
     }
 
     /// The number of cues that Go and Back step through: a cue stack with cue timing (A 55).
@@ -450,7 +611,7 @@ impl Plan {
     pub fn cue_steps(&self) -> Option<u16> {
         match &self.kind {
             PlanKind::Cues(stack) if stack.timing == StackTiming::Cue => {
-                u16::try_from(stack.leaves.len()).ok()
+                u16::try_from(stack.cues.len()).ok()
             }
             PlanKind::Cues(_) | PlanKind::Timed(_) => None,
         }
@@ -486,7 +647,11 @@ impl Plan {
     /// same words. A Move keeps every word: only the table's fields move.
     pub fn bindings_match(&self, patch: &Patch) -> bool {
         match &self.kind {
-            PlanKind::Cues(stack) => stack.leaves.iter().all(|leaf| leaf.matches(patch)),
+            PlanKind::Cues(stack) => {
+                let mut all = true;
+                stack.leaves(&mut |leaf| all &= leaf.matches(patch));
+                all
+            }
             PlanKind::Timed(timed) => {
                 timed.leaves.iter().all(|leaf| leaf.matches(patch))
                     && timed.waves.iter().all(|wave| wave.matches(patch))
@@ -517,6 +682,10 @@ impl Plan {
     /// In the Fade in each other channel that it had control of goes from its value at the
     /// press to the value below, because the cue stack does not track (Q20). `unclaimed` is
     /// room for one set for each universe.
+    ///
+    /// A cue that refers to a cue stack offers the words of the cue that this cue stack shows
+    /// (A 60), with the Fade in of the cue. After it, a later cue of that cue stack fades from
+    /// the cue before it (A 63).
     pub fn offer(
         &self,
         (elapsed, usage): (Elapsed, Use),
@@ -532,7 +701,6 @@ impl Plan {
         };
         match &self.kind {
             PlanKind::Cues(stack) => {
-                let leaves = &stack.leaves;
                 let (now, before, fade_in) = match stack.timing {
                     StackTiming::Chase => stack.chase(since),
                     StackTiming::Cue => {
@@ -540,10 +708,14 @@ impl Plan {
                         (cue, None, fade_in)
                     }
                 };
-                let Some(leaf) = leaves.get(now) else {
+                let Some((leaf, later)) = stack
+                    .cues
+                    .get(now)
+                    .and_then(|item| item.shows(fade_in.elapsed, fade_in.time))
+                else {
                     return false;
                 };
-                let fade = |from: FadeStart| Fade {
+                let fade = |from: FadeStart, fade_in: Progress| Fade {
                     from,
                     to_below: false,
                     fade_in: match from {
@@ -555,7 +727,11 @@ impl Plan {
                     },
                     fade_out: None,
                 };
-                if stack.timing == StackTiming::Cue && step.at.is_some() {
+                if let Some((earlier, progress)) = later {
+                    offer_after(leaf, earlier, targets, |field, word, from| {
+                        each(field, word, fade(from, progress));
+                    });
+                } else if stack.timing == StackTiming::Cue && step.at.is_some() {
                     for (set, controlled) in unclaimed.iter_mut().zip(pressed.controlled()) {
                         *set = *controlled;
                     }
@@ -564,39 +740,30 @@ impl Plan {
                         let from = pressed
                             .word(field)
                             .map_or(FadeStart::Below, FadeStart::Output);
-                        each(field, word, fade(from));
+                        each(field, word, fade(from, fade_in));
                     });
                     if fade_in.elapsed < fade_in.time && !at_once {
-                        for other in leaves.iter().take(now).chain(leaves.iter().skip(now + 1)) {
+                        stack.leaves(&mut |other| {
                             other.words.offer(targets, |field, _| {
                                 if let Some(word) = pressed.word(field)
                                     && field.take_from(unclaimed)
                                 {
                                     let to_below = Fade {
                                         to_below: true,
-                                        ..fade(FadeStart::Output(word))
+                                        ..fade(FadeStart::Output(word), fade_in)
                                     };
                                     each(field, word, to_below);
                                 }
                             });
-                        }
+                        });
                     }
                 } else {
-                    match before.and_then(|at| leaves.get(at)) {
-                        Some(earlier) => {
-                            leaf.words
-                                .offer_from(&earlier.words, targets, |field, word, from| {
-                                    each(
-                                        field,
-                                        word,
-                                        fade(from.map_or(FadeStart::Below, FadeStart::Cue)),
-                                    );
-                                })
-                        }
-                        None => leaf.words.offer(targets, |field, word| {
-                            each(field, word, fade(FadeStart::Below))
-                        }),
-                    }
+                    let earlier = before
+                        .and_then(|at| stack.cues.get(at))
+                        .and_then(Item::last);
+                    offer_after(leaf, earlier, targets, |field, word, from| {
+                        each(field, word, fade(from, fade_in));
+                    });
                 }
             }
             PlanKind::Timed(timed) => {

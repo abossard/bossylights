@@ -2,7 +2,7 @@ import { createMemo, createSignal, For, Index, Show, type Accessor } from "solid
 import type { Engine } from "./engine";
 import type { Button as Placed, ChaseOrder, Command, GridCell, HeldPress, Play, Playback, PlayId, Press, PriorityLevel, Reply, StackTiming } from "./engine-api";
 import { commandError, inputTarget, masterLevel, masterPercent } from "./PlaybackControls";
-import { cellName, sameCell } from "./Programmer";
+import { cellName, sameCell, usedBy } from "./Programmer";
 import { sizeFault } from "./Patch";
 import { Button, Fader, Field, named, offWith, Picker } from "./kit/index";
 import { LONG_PRESS_MS, pressUp } from "./kit/machines";
@@ -34,6 +34,17 @@ const secondsFault = (text: string) => (/^\d+(\.\d+)?$/.test(text.trim()) ? unde
 
 /** Why the desk refuses a change of the layout while Lock is on (A 36). */
 const LOCKED = "Execute is locked.";
+
+/** Why the desk refuses a cue that refers to a cue stack when the references make a loop (A 61). */
+const LOOP = "A loop of cue stacks is not possible.";
+
+/** Why the desk refuses a cue that refers to a cue stack: a loop of references (A 61), or another refusal. */
+const referError = (reply: Reply | undefined): string | undefined =>
+  typeof reply === "object" && "Refused" in reply && reply.Refused.reason === "LookCycle" ? LOOP : commandError(reply);
+
+/** The cue stack that uses the cue stack of a refused command: with a play of it, or with a cue that refers to it (A 61). */
+const inUseBy = (reply: Reply | undefined): number | undefined =>
+  typeof reply === "object" && "Refused" in reply && typeof reply.Refused.reason === "object" && "LookInUse" in reply.Refused.reason ? reply.Refused.reason.LookInUse.look : undefined;
 
 /** Toggle and Hybrid stop a cue stack that runs on the way down. Flash stops it only on the release (A 35). */
 const stopsOnDown = (press: Press): boolean => press !== "Flash";
@@ -105,8 +116,8 @@ function StackFader(props: { engine: Engine; session: Accessor<symbol | undefine
 }
 
 /**
- * Move, as the MOVE key of MagicQ, and Cue stack options, as SET in MagicQ (A 27): off, on with no button selected,
- * or on with the look of the selected button. Only one of Move, Cue stack options and Remove is on at a time.
+ * Move, as the MOVE key of MagicQ, Cue stack options, as SET in MagicQ (A 27), and Used by (A 62): off, on with no button selected,
+ * or on with the look of the selected button. Only one of Move, Cue stack options, Remove and Used by is on at a time.
  */
 type Mode = "off" | "on" | { look: number };
 
@@ -134,6 +145,8 @@ type OptionField = "columns" | "rows" | "fadeOut" | "soloGroup" | `fadeIn ${numb
  * After "Rows", the options show one group for each cue: "Cue 1", "Cue 2" and more. Each group sets the Fade in (A 39), the Hold (A 49) and the Note of its cue (A 57).
  * "Record" after the last cue stores the values of the programmer as a new cue after the last cue. A new cue has the Fade in 0 s and the Hold 1 s.
  * Then the programmer releases its values and its selection clears. The cue stack does not start or stop.
+ * The list "Refer to cue stack" after "Record" has each other cue stack. A pick adds a cue after the last cue that refers to that cue stack and plays it (A 59, A 60).
+ * The group of this cue shows the name of that cue stack. The desk refuses a loop of references (A 61).
  * The setting "Timing" gives Chase timing or Cue timing (A 54). A new cue stack has Chase timing.
  * With Cue timing, the cell of the cue stack also has "Go" and "Back": Go starts the next cue and Back the cue before (A 55, A 56).
  * Go starts a cue stack that is stopped with Cue 1. Back does nothing then.
@@ -143,6 +156,8 @@ type OptionField = "columns" | "rows" | "fadeOut" | "soloGroup" | `fadeIn ${numb
  * While Lock is on, the desk refuses Move, Add page, and a change of the size, of the setting "Press", of the setting "Held press" or of the choice "Playback" (A 36, A 43).
  * The other presses and the faders still work.
  * While Remove is pressed, a press on a button removes its cue stack, and Remove ends (A 31). A cue stack that runs stops at once first.
+ * The desk refuses the removal of a cue stack that a cue refers to: the cue stack stays, and keeps on when it runs (A 61).
+ * While "Used by" is pressed, a press on a button shows the Used by list of its cue stack: each cue that refers to it (A 62). The press does not start or stop the cue stack.
  */
 export function Execute(props: { engine: Engine; clearSelection: () => void }) {
   const session = createMemo(() => props.engine.ready() ? Symbol() : undefined);
@@ -150,6 +165,7 @@ export function Execute(props: { engine: Engine; clearSelection: () => void }) {
   const [move, setMove] = createSignal<Mode>("off");
   const [options, setOptions] = createSignal<Mode>("off");
   const [removing, setRemoving] = createSignal(false);
+  const [using, setUsing] = createSignal<Mode>("off");
   const [page, setPage] = createSignal(1);
   /** The size, the Fade in, the Hold and the Note of each cue, the Fade out and the solo group that the operator typed in the options, until the desk refuses it: then the fields show the values of the desk again. */
   const [typed, setTyped] = createSignal<Partial<Record<OptionField, string>>>({});
@@ -225,24 +241,39 @@ export function Execute(props: { engine: Engine; clearSelection: () => void }) {
     const { press, held, started, stops } = await pressed;
     if (stopsOnRelease(press, started, long)) await send(stops.map((play) => releaseOf(held, play)));
   };
-  /** Releases each play of the cue stack `look`, so that its channels go to the value below at once, then removes the cue stack. */
+  /** The name of the cue stack `look`. */
+  const nameOf = (look: number | undefined): string | undefined => props.engine.picture()?.looks.find((each) => each.look === look)?.name;
+  /** Why the desk refuses the removal of the cue stack `look`: a cue of another cue stack refers to it, for example "Cue stack 4 refers to Cue stack 3." (A 61), or another refusal. */
+  const removeError = (reply: Reply | undefined, look: number): string | undefined => {
+    const by = inUseBy(reply);
+    const user = by === look ? undefined : nameOf(by);
+    const name = nameOf(look);
+    return user === undefined || name === undefined ? commandError(reply) : `${user} refers to ${name}.`;
+  };
+  /**
+   * Removes the cue stack `look`. The engine refuses this while a play of the cue stack runs: then each play stops at once, so that its channels go to the value below,
+   * and the desk removes the cue stack. The engine also refuses it while a cue refers to the cue stack: then the cue stack stays, and keeps on when it runs (A 61).
+   */
   const remove = async (look: number) => {
     setRemoving(false);
-    const released = await Promise.all(plays(look).map((each) => props.engine.command({ ReleaseHold: { play: each.play } })));
-    const replies = [...released, await props.engine.command({ RemoveLook: { look } })];
-    setReason(replies.map(commandError).find((why) => why !== undefined) ?? "");
+    const first = await props.engine.command({ RemoveLook: { look } });
+    const stops = inUseBy(first) === look ? plays(look) : [];
+    const released = await Promise.all(stops.map((each) => props.engine.command({ ReleaseHold: { play: each.play } })));
+    const replies = stops.length === 0 ? [first] : [...released, await props.engine.command({ RemoveLook: { look } })];
+    setReason(replies.map((reply) => removeError(reply, look)).find((why) => why !== undefined) ?? "");
   };
   const pressButton = (look: number) => {
     if (removing()) void remove(look);
     else if (move() !== "off") setMove({ look });
+    else if (using() !== "off") setUsing({ look });
     else if (options() !== "off") {
       setTyped({});
       setOptions({ look });
     }
     else playDown(look);
   };
-  /** While Move, Cue stack options or Remove is on, a press selects a cue stack. */
-  const selecting = () => removing() || move() !== "off" || options() !== "off";
+  /** While Move, Cue stack options, Remove or Used by is on, a press selects a cue stack. */
+  const selecting = () => removing() || move() !== "off" || options() !== "off" || using() !== "off";
   const selected = (cell: GridCell): boolean => {
     const chosen = move() === "off" ? options() : move();
     return typeof chosen === "object" && buttonOn(cell)?.look === chosen.look;
@@ -254,18 +285,40 @@ export function Execute(props: { engine: Engine; clearSelection: () => void }) {
     }
     setOptions("off");
     setRemoving(false);
+    setUsing("off");
     setMove(move() === "off" ? "on" : "off");
   };
   const toggleOptions = () => {
     setTyped({});
     setMove("off");
     setRemoving(false);
+    setUsing("off");
     setOptions(options() === "off" ? "on" : "off");
   };
   const toggleRemove = () => {
     setMove("off");
     setOptions("off");
+    setUsing("off");
     setRemoving(!removing());
+  };
+  const toggleUsedBy = () => {
+    setMove("off");
+    setOptions("off");
+    setRemoving(false);
+    setUsing(using() === "off" ? "on" : "off");
+  };
+  /** The cue stack whose Used by list shows, with the list: one line for each cue that refers to it (A 62). */
+  const shownUse = () => {
+    const open = using();
+    if (typeof open !== "object") return undefined;
+    const looks = props.engine.picture()?.looks ?? [];
+    const name = nameOf(open.look);
+    return name === undefined ? undefined : { name, lines: usedBy(looks, (cue) => cue.refers_to === open.look) };
+  };
+  /** Each other cue stack of the show, in the order of the cue stacks: a cue of the cue stack `look` can refer to it (A 59). */
+  const othersOf = (look: number) => {
+    const looks = props.engine.picture()?.looks ?? [];
+    return looks.filter((each, at) => "cue" in each && each.look !== look && looks.findIndex((other) => other.look === each.look) === at);
   };
   /** The cue stack whose options are open, with its priority level, its Fade out, its solo group, its timing, its order, its button and its cues: the n-th row of the look is Cue n. */
   const opened = () => {
@@ -317,6 +370,12 @@ export function Execute(props: { engine: Engine; clearSelection: () => void }) {
     const why = commandError(await props.engine.command({ RecordCue: { look } }));
     setReason(why ?? "");
     if (why === undefined) props.clearSelection();
+  };
+  /** Adds a cue after the last cue of the cue stack `look` that refers to the cue stack with the name `name` (A 59). The engine refuses a loop of references (A 61). */
+  const referTo = async (look: number, name: string) => {
+    const to = othersOf(look).find((each) => each.name === name)?.look;
+    if (to === undefined) return;
+    setReason(referError(await props.engine.command({ ReferCue: { look, to } })) ?? "");
   };
   /** Sets the Fade out of the cue stack `look` to the seconds in `text` (A 40). */
   const setFadeOut = async (look: number, text: string) => {
@@ -452,6 +511,7 @@ export function Execute(props: { engine: Engine; clearSelection: () => void }) {
       <Button kind="toggle" label="Cue stack options" state={options() === "off" ? "off" : "on"} {...offWith(off())} onPress={toggleOptions} />
       <Field kind="text" label="Default Fade out" value={typedDefault() ?? String(props.engine.picture()?.default_fade_out ?? 0)} saves="enter or leave" refuse={secondsFault} {...offWith(off())} onText={(text) => void setDefaultFadeOut(text)} />
       <Button kind="toggle" label="Remove" state={removing() ? "on" : "off"} {...offWith(off())} onPress={toggleRemove} />
+      <Button kind="toggle" label="Used by" state={using() === "off" ? "off" : "on"} {...offWith(off())} onPress={toggleUsedBy} />
       <Button kind="toggle" label="Lock" state={locked() ? "on" : "off"} {...offWith(off())} onPress={() => void lock()} />
       <Show when={opened()}>
         {(stack) => (
@@ -467,6 +527,7 @@ export function Execute(props: { engine: Engine; clearSelection: () => void }) {
                 const number = at + 1;
                 return (
                   <div role="group" aria-label={`Cue ${number}`}>
+                    <Show when={nameOf(cue().refers_to)}>{(name) => <span>{name()}</span>}</Show>
                     <Field kind="text" label="Fade in" value={typed()[`fadeIn ${number}`] ?? String(cue().fade_in)} saves="enter or leave" refuse={secondsFault} {...offWith(off())} onText={(text) => void setFadeIn(stack().look, number, text)} />
                     <Field kind="text" label="Hold" value={typed()[`hold ${number}`] ?? String(cue().hold)} saves="enter or leave" refuse={secondsFault} {...offWith(off())} onText={(text) => void setHold(stack().look, number, text)} />
                     <Field kind="text" label="Note" clears value={typed()[`note ${number}`] ?? cue().note} saves="enter or leave" {...offWith(off())} onText={(text) => void setNote(stack().look, number, text)} />
@@ -475,10 +536,20 @@ export function Execute(props: { engine: Engine; clearSelection: () => void }) {
               }}
             </Index>
             <Button label="Record" {...offWith(off())} onPress={() => void recordCue(stack().look)} />
+            <Picker kind="list" label="Refer to cue stack" options={named(othersOf(stack().look).map((each) => each.name))} picked="" {...offWith(off())} onPick={(name) => void referTo(stack().look, name)} />
             <Picker kind="segments" label="Timing" options={named(Object.values(TIMINGS))} picked={TIMINGS[stack().timing]} {...offWith(off())} onPick={(name) => void setTiming(stack().look, name)} />
             <Picker kind="segments" label="Order" options={named(Object.values(ORDERS))} picked={ORDERS[stack().order]} {...offWith(off())} onPick={(name) => void setOrder(stack().look, name)} />
             <Field kind="text" label="Fade out" value={typed().fadeOut ?? String(stack().fadeOut)} saves="enter or leave" refuse={secondsFault} {...offWith(off())} onText={(text) => void setFadeOut(stack().look, text)} />
             <Field kind="text" label="Solo group" value={typed().soloGroup ?? stack().soloGroup} saves="enter or leave" {...offWith(off())} onText={(text) => void setSoloGroup(stack().look, text)} />
+          </section>
+        )}
+      </Show>
+      <Show when={shownUse()}>
+        {(use) => (
+          <section aria-label={`Used by ${use().name}`}>
+            <ul>
+              <For each={use().lines}>{(line) => <li>{line}</li>}</For>
+            </ul>
           </section>
         )}
       </Show>

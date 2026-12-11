@@ -127,6 +127,7 @@ pub enum Refusal {
     /// No output is set with that number.
     NoSuchOutput,
     WrongLookKind,
+    /// The look would refer to itself through its references: a loop (A 61).
     LookCycle,
     InvalidTiming,
     /// A Wave needs at least one swatch in its inline or referenced palette.

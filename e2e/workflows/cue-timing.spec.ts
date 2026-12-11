@@ -495,6 +495,167 @@ async function runsChase(page: Page, { engine, clock, recording }: Desk, debug: 
   await expectOutput(engine, debug, REST);
 }
 
+/** The values of a cue with the Mover only: the faders of the programmer, the output of the cue, the values of the fade channels and of the colour wheel. The UV wash stays at 0. */
+type Programmed = Pick<Cue, "faders" | "lit" | "values" | "wheel">;
+
+/** Cue 1 of Cue stack 3: the Mover at 60% with Green 100%: 153 at the dimmers and 255 at 1/17. The nearest colour of the wheel is Green: 54 at 1/8. */
+const GREEN: Programmed = {
+  faders: [["Intensity", 60], ["Green", 100]],
+  lit: { "1/6": 153, "1/8": 54, "1/14": 153, "1/17": 255, "1/21": 5 },
+  values: { "Spot: Dimmer": 153, "Wash: Dimmer": 153, Red: 0, Green: 255, Blue: 0, White: 0, "UV wash": 0 },
+  wheel: 54,
+};
+/** Cue 2 of Cue stack 3, the change: the Mover at 40% with Green 80% and Blue 100%: 102 at the dimmers, 204 at 1/17 and 255 at 1/18. The nearest colour of the wheel is Light blue: 108 at 1/8. */
+const LIGHT_BLUE: Programmed = {
+  faders: [["Intensity", 40], ["Green", 80], ["Blue", 100]],
+  lit: { "1/6": 102, "1/8": 108, "1/14": 102, "1/17": 204, "1/18": 255, "1/21": 5 },
+  values: { "Spot: Dimmer": 102, "Wash: Dimmer": 102, Red: 0, Green: 204, Blue: 255, White: 0, "UV wash": 0 },
+  wheel: 108,
+};
+/** Cue 1 of Cue stack 4: the Mover as in Cue 1 of Cue stack 1, at full with Red 100% and Green 60%, with no UV wash. The nearest colour of the wheel is Orange: 36 at 1/8. */
+const ORANGE: Programmed = {
+  faders: [["Intensity", 100], ["Red", 100], ["Green", 60]],
+  lit: { "1/6": 255, "1/8": 36, "1/14": 255, "1/16": 255, "1/17": 153, "1/21": 5 },
+  values: { "Spot: Dimmer": 255, "Wash: Dimmer": 255, Red: 255, Green: 153, Blue: 0, White: 0, "UV wash": 0 },
+  wheel: 36,
+};
+/** The cue of Cue stack 2: the Mover at 20% with Blue 100% (BLUE_LOW). */
+const BLUE: Programmed = {
+  faders: [["Intensity", 20], ["Blue", 100]],
+  lit: BLUE_LOW,
+  values: { "Spot: Dimmer": 51, "Wash: Dimmer": 51, Red: 0, Green: 0, Blue: 255, White: 0, "UV wash": 0 },
+  wheel: 72,
+};
+
+/** Cue stack 3 after the change: Cue 1, Cue 2, and Cue 3, which refers to Cue stack 2. Each cue has the Fade in 0 s and the Hold 1 s, so each plays 1 s. */
+const CHANGED = [GREEN, LIGHT_BLUE, BLUE];
+
+/** The cues of Cue stack 4 in its options: Cue 1 with its own values, and Cue 2, which refers to Cue stack 3, with the Fade in 0.5 s and the note "Chorus". */
+const PARENT_CUES = [NEW_CUE, { fadeIn: "0.5", hold: "1", note: "Chorus" }];
+const PARENT_NOTES = PARENT_CUES.map(({ note }) => note);
+/** The Fade in of Cue 2 of Cue stack 4, in milliseconds. */
+const REFER_FADE_MS = 500;
+/** The cues of Cue stack 3 in its options after the change: Cue 3, which refers to Cue stack 2, has the note "Verse". */
+const TARGET_CUES = [NEW_CUE, NEW_CUE, { ...NEW_CUE, note: "Verse" }];
+/** The Hold of each cue of Cue stack 3, in milliseconds: a new cue has the Hold 1 s (A 49). */
+const TARGET_HOLD_MS = 1000;
+
+/** What the desk shows when the engine refuses a loop of references (A 61). */
+const LOOP = "A loop of cue stacks is not possible.";
+
+/** The region Execute. */
+const executeOf = (page: Page) => page.getByRole("region", { name: "Execute", exact: true });
+
+/** The refusal that Execute shows. */
+const alertOf = (page: Page) => executeOf(page).getByRole("alert");
+
+/** The toggle button "Remove" of Execute (A 31). */
+const removeButton = (page: Page) => executeOf(page).getByRole("button", { name: "Remove", exact: true });
+
+/** The toggle button "Used by" of Execute (A 62). */
+const usedByButton = (page: Page) => executeOf(page).getByRole("button", { name: "Used by", exact: true });
+
+/** Opens the list "Refer to cue stack" in the options of a cue stack: it has the name of each other cue stack, `names`. Then picks `name`, and the list closes (A 59). */
+async function referTo(options: Locator, names: string[], name: string) {
+  await options.getByRole("combobox", { name: /^Refer to cue stack/ }).click();
+  await expect(options.getByRole("option")).toHaveText(names);
+  await options.getByRole("option", { name, exact: true }).click();
+  await expect(options.getByRole("option")).toHaveCount(0);
+}
+
+/**
+ * Checks the cue stack that each cue refers to in the options of a cue stack (A 59): one group for each item of `refers`. The group of a cue that refers to a cue stack
+ * shows the name of that cue stack. A cue with `null` holds its own values, and its group shows no cue stack.
+ */
+async function expectRefers(options: Locator, refers: Array<string | null>) {
+  await expect(cuesIn(options)).toHaveCount(refers.length);
+  for (const [at, name] of refers.entries()) {
+    if (name === null) await expect(cueIn(options, at + 1)).not.toContainText("Cue stack");
+    else await expect(cueIn(options, at + 1)).toContainText(name);
+  }
+}
+
+/** While "Used by" is on, presses the button of the cue stack `name`: its Used by list shows `lines`, in this order, and the press does not start or stop the cue stack (A 62). */
+async function expectUsedBy(page: Page, name: string, lines: string[]) {
+  const button = buttonOf(page, name);
+  const pressed = (await button.getAttribute("aria-pressed")) ?? "false";
+  await button.click();
+  const usedBy = page.getByRole("region", { name: `Used by ${name}`, exact: true });
+  await expect(usedBy).toHaveCount(1);
+  await expect(usedBy.getByRole("listitem")).toHaveText(lines);
+  await expect(button).toHaveAttribute("aria-pressed", pressed);
+}
+
+/**
+ * Presses Remove, then the button of the cue stack `name`: a cue of the cue stack `by` refers to it, so the engine refuses the removal (A 61).
+ * Execute shows the refusal, Remove is not pressed, and the cue stack stays: when it `runs`, it keeps on.
+ */
+async function removeRefused(page: Page, name: string, by: string, runs: boolean) {
+  await toggle(removeButton(page), true);
+  await buttonOf(page, name).click();
+  await expect(removeButton(page)).toHaveAttribute("aria-pressed", "false");
+  await expect(alertOf(page)).toHaveText(`${by} refers to ${name}.`);
+  await expect(buttonOf(page, name)).toHaveCount(1);
+  await expect(buttonOf(page, name)).toHaveAttribute("aria-pressed", String(runs));
+}
+
+/**
+ * The checks of each frame of Cue 2 of Cue stack 4 from the frame `go` of the press on Go to `end` (A 60). Cue 2 refers to Cue stack 3, whose cues are `cues`.
+ * Cue stack 3 starts with Cue 1 at the frame of the press, and each of its cues plays for 1 s, then the next cue starts, and after the last cue Cue 1 starts again.
+ * In the Fade in of Cue 2, each fade channel goes in a straight line from Cue 1 of Cue stack 4 to Cue 1 of Cue stack 3. The colour wheel jumps at the start of each cue (M20).
+ * The engine time of a frame is not exactly at the start of a cue, so the checks skip the one frame that is less than half a frame from the start of each later cue.
+ */
+function referChecks(recording: Recording, go: number, end: number, cues: Programmed[]): Checked[] {
+  const checks: Checked[] = [];
+  for (let at = go, step = 0; at < end - PERIOD / 2; at += TARGET_HOLD_MS, step += 1) {
+    const { values, wheel } = cues[step % cues.length];
+    const from = step === 0 ? go + REFER_FADE_MS : at + PERIOD / 2;
+    const until = Math.min(at + TARGET_HOLD_MS - PERIOD / 2, end);
+    for (const channel of ALL) {
+      const [fixture, name] = FADES[channel];
+      if (step === 0) checks.push(expectFade(recording, { fixture, channel: name, from: go, to: go + REFER_FADE_MS, start: ORANGE.values[channel], end: values[channel], tolerance: { frames: 0, value: 1 } }));
+      checks.push(expectValue(recording, { fixture, channel: name, from, to: until, value: values[channel] }));
+    }
+    checks.push(expectValue(recording, { fixture: "Mover", channel: "Color wheel", from: step === 0 ? go : at + PERIOD / 2, to: until, value: wheel }));
+  }
+  return checks;
+}
+
+/**
+ * Starts Cue stack 4 with cue timing alone with its button: Cue 1 holds its own values, ORANGE. After 1 s the operator presses Go: Cue 2 refers to Cue stack 3 (A 60),
+ * and the group "Active cue" shows "Cue 2: Chorus" (A 58). Cue 2 plays Cue stack 3 with the cues `cues`: the debug mode shows the values of each cue in the middle of its time.
+ * The test checks each frame at the fake DDP device `device`. Then its button stops it: its Fade out is 0 s, so the output is at rest at once.
+ */
+async function runsRefer(page: Page, { engine, clock, recording }: Desk, debug: Locator, device: string, check: (checked: Checked) => void, cues: Programmed[]) {
+  const button = buttonOf(page, "Cue stack 4");
+  await expectActive(page, "Cue stack 4", null, PARENT_NOTES);
+  await clock.advance(100);
+  const before = await clock.now();
+  await toggle(button, true);
+  await expectActive(page, "Cue stack 4", 0, PARENT_NOTES);
+  await clock.advance(1000);
+  await expectOutput(engine, debug, ORANGE.lit);
+  const going = await clock.now();
+  await stepOf(page, "Cue stack 4", "Go").click();
+  await expectActive(page, "Cue stack 4", 1, PARENT_NOTES);
+  await clock.advance(TARGET_HOLD_MS * 0.75);
+  await expectOutput(engine, debug, cues[0].lit);
+  for (let step = 1; step <= 3; step += 1) {
+    await clock.advance(TARGET_HOLD_MS);
+    await expectOutput(engine, debug, cues[step % cues.length].lit);
+  }
+  await expectActive(page, "Cue stack 4", 1, PARENT_NOTES);
+  const end = await clock.now();
+  const frames = recording.read();
+  for (const checked of referChecks(frames, jumpOf(frames.frames, device, going), end, cues)) check(checked);
+  check(expectNoDroppedFrames(frames, { fixture: "Mover", channel: "Spot: Dimmer", from: before, to: end }));
+  await expect(button).toHaveAttribute("aria-pressed", "true");
+
+  await toggle(button, false);
+  await expectOutput(engine, debug, REST);
+  await expectActive(page, "Cue stack 4", null, PARENT_NOTES);
+}
+
 // CUE-GO-BACK (Q20, M3, M4): a cue stack is one kind of list with a timing setting (M3). Chase timing runs on time. Cue timing waits for Go, with Go, Back and
 // a fade time for each cue, and no tracking (Q20). The operator records Cue stack 1 with Cue 1 on the Mover and the UV wash, and records Cue 2 and Cue 3 on the Mover only
 // with Record in its options, as in CHASE-CUES. The operator types the Fade in and the Hold of each cue. The options show the choice "Timing", first Chase timing.
@@ -525,8 +686,23 @@ async function runsChase(page: Page, { engine, clock, recording }: Desk, debug: 
 // (A 58) With Cue timing, the cell of the button of the cue stack in Execute also has the group "Active cue", after "Go" and "Back", while the cue stack runs. The text of the
 // group is the cue and its note, for example "Cue 2: Chorus". A cue with an empty note gives the text "Cue 2". The group shows the cue that the last Go or Back started, also in
 // the Fade in of that cue. A cue stack that is stopped and a cue stack with Chase timing have no group "Active cue".
-test("set the Timing of Cue stack 1 to Cue timing in its options: Go and Back show in its cell in Execute, Cue stack 1 stays on Cue 1 until a press on Go or Back, each press fades each channel in the Fade in of the new cue, a channel that the new cue does not hold goes to the value below, and the colour wheel jumps; each Go makes Cue stack 1 the latest, so its colour takes control from a cue stack that started later; the show file keeps the timing; set Chase timing again: Go and Back go away and Cue stack 1 runs from cue to cue on time with the Fade in and the Hold of each cue; type a Note for each cue in the options: with Cue timing the cell of Cue stack 1 shows the active cue and its note while it runs, at each Go and Back, a stopped cue stack and Chase timing show none, and the show file keeps each note", { tag: ["@CUE-GO-BACK", "@CUE-NOTE"] }, async ({ page, engine: ENGINE, show, reopen, network, clock, recording, check }, testInfo) => {
-  test.setTimeout(150_000); // the test advances the engine time by 37 s in parts of 100 ms, on 2 engines
+// CUE-REFER (Q20, M3, M4): a cue holds its own values, or it refers to a cue stack (M4). The operator records Cue stack 3 and Cue stack 4 with the Mover, sets Cue timing for
+// Cue stack 4 and picks Cue stack 3 in the list "Refer to cue stack" of its options: Cue stack 4 gets Cue 2, which refers to Cue stack 3. Go to Cue 2 fades to the values of
+// Cue stack 3. Remove of Cue stack 3 is refused while it runs, and it keeps on. The operator changes Cue stack 3: Record in its options adds Cue 2, and Cue 3 refers to Cue stack 2.
+// Cue 2 of Cue stack 4 then plays Cue stack 3 from cue to cue, also the values of Cue stack 2, with no new Record of Cue stack 4 (M1). The engine refuses each loop of references:
+// Cue stack 3 to Cue stack 4, and Cue stack 2 to Cue stack 4 or to Cue stack 3. Remove of Cue stack 2 is refused. "Used by" in Execute shows the cues that refer to each cue stack.
+// The show file keeps each reference: after the desk opens it again, the options, the Used by lists, the refusals and the frames are the same. Then Remove of Cue stack 4 and of
+// Cue stack 3 is possible, and the Used by lists become empty.
+// (A 59) The options of a cue stack have the list "Refer to cue stack" after the button "Record". The list has the name of each other cue stack of the show. A pick of a name adds
+// a cue after the last cue, and this cue refers to that cue stack, with the Fade in 0 s, the Hold 1 s and an empty note. The group of the cue shows the name of that cue stack.
+// (A 60) A cue that refers to a cue stack plays that cue stack, as a step of a QLC+ chaser plays its function. The cue stack starts with Cue 1 at the frame of the start of the cue,
+// and runs from cue to cue on time until the cue ends. In the Fade in of the cue, each fade channel goes in a straight line from its value at the output to the value of the cue stack.
+// (A 61) The engine refuses a loop of references: the desk shows "A loop of cue stacks is not possible.". It refuses Remove of a cue stack that a cue refers to: the desk shows,
+// for example, "Cue stack 4 refers to Cue stack 3.". The cue stack stays, and when it runs, it keeps on.
+// (A 62) Execute has the toggle button "Used by", as in the programmer (A 30). Press it, then the button of a cue stack: the region "Used by Cue stack 3" has one line for each cue
+// that refers to it, for example "Cue stack 4, Cue 2". The press does not start or stop the cue stack.
+test("set the Timing of Cue stack 1 to Cue timing in its options: Go and Back show in its cell in Execute, Cue stack 1 stays on Cue 1 until a press on Go or Back, each press fades each channel in the Fade in of the new cue, a channel that the new cue does not hold goes to the value below, and the colour wheel jumps; each Go makes Cue stack 1 the latest, so its colour takes control from a cue stack that started later; the show file keeps the timing; set Chase timing again: Go and Back go away and Cue stack 1 runs from cue to cue on time with the Fade in and the Hold of each cue; type a Note for each cue in the options: with Cue timing the cell of Cue stack 1 shows the active cue and its note while it runs, at each Go and Back, a stopped cue stack and Chase timing show none, and the show file keeps each note; pick a cue stack in the list Refer to cue stack in the options: the new cue plays the values of that cue stack, also after a change to it, the engine refuses a loop of references and Remove of a cue stack that a cue refers to, Used by in Execute shows the cues that refer to a cue stack, and the show file keeps each reference", { tag: ["@CUE-GO-BACK", "@CUE-NOTE", "@CUE-REFER"] }, async ({ page, engine: ENGINE, show, reopen, network, clock, recording, check }, testInfo) => {
+  test.setTimeout(240_000); // the test advances the engine time by 52 s in parts of 100 ms, on 2 engines
   await page.goto(`/?engine=ws://${ENGINE}/api`);
   await expect(page.getByTestId("status")).toHaveText("connected");
 
@@ -623,6 +799,101 @@ test("set the Timing of Cue stack 1 to Cue timing in its options: Go and Back sh
   await expectOutput(ENGINE, debug, REST);
   await expectActive(page, "Cue stack 1", null, EDITED);
 
+  // CUE-REFER: record Cue stack 3 with Record in the programmer: Cue 1 with the Mover at 60% with Green 100%. Record Cue stack 4: Cue 1 with the Mover at full with Red 100% and Green 60%.
+  await program(page, ENGINE, debug, GREEN.faders, GREEN.lit);
+  await recordNew(page, ENGINE, debug, GREEN.lit, "Cue stack 3");
+  await program(page, ENGINE, debug, ORANGE.faders, ORANGE.lit);
+  await recordNew(page, ENGINE, debug, ORANGE.lit, "Cue stack 4");
+
+  // In the options of Cue stack 4, set Cue timing. The list "Refer to cue stack" has each other cue stack. Pick Cue stack 3: Cue stack 4 gets Cue 2, which refers to Cue stack 3,
+  // with the Fade in 0 s, the Hold 1 s and an empty note (A 59). Cue 1 holds its own values. Type the Fade in 0.5 s and the note "Chorus" for Cue 2. Cue stack 4 does not start.
+  const parent = await optionsOf(page, "Cue stack 4");
+  await expectCues(parent, [NEW_CUE]);
+  await parent.getByRole("radiogroup", { name: "Timing", exact: true }).getByRole("radio", { name: "Cue timing", exact: true }).click();
+  await expectTiming(parent, "Cue timing");
+  await referTo(parent, ["Cue stack 1", "Cue stack 2", "Cue stack 3"], "Cue stack 3");
+  await expectCues(parent, [NEW_CUE, NEW_CUE]);
+  await expectRefers(parent, [null, "Cue stack 3"]);
+  await setField(parent, 2, "Fade in", PARENT_CUES[1].fadeIn);
+  await setField(parent, 2, "Note", PARENT_CUES[1].note);
+  await expectCues(parent, PARENT_CUES);
+  await toggle(optionsButton(page), false);
+  await expect(buttonOf(page, "Cue stack 4")).toHaveAttribute("aria-pressed", "false");
+  await expectGoBack(page, "Cue stack 4", "Cue timing");
+  await expectOutput(ENGINE, debug, REST);
+
+  // Press "Used by" in Execute, then the button of each cue stack (A 62): the list of Cue stack 3 shows Cue 2 of Cue stack 4. No cue refers to Cue stack 2 or Cue stack 4.
+  // The presses do not start a cue stack. Press "Used by" again: the list closes.
+  await toggle(usedByButton(page), true);
+  await expectUsedBy(page, "Cue stack 3", ["Cue stack 4, Cue 2"]);
+  await expectUsedBy(page, "Cue stack 2", []);
+  await expectUsedBy(page, "Cue stack 4", []);
+  await toggle(usedByButton(page), false);
+  await expect(page.getByRole("region", { name: /^Used by / })).toHaveCount(0);
+  await expectOutput(ENGINE, debug, REST);
+
+  // Start Cue stack 4 alone and press Go: Cue 2 plays the values of Cue stack 3, which has one cue. Each frame.
+  await runsRefer(page, { engine: ENGINE, clock, recording }, debug, device.name, check, [GREEN]);
+
+  // Start Cue stack 3 with its button. Press Remove, then the button of Cue stack 3: Cue 2 of Cue stack 4 refers to it, so the engine refuses the removal (A 61).
+  // Cue stack 3 stays and keeps on, and the output does not change. Then its button stops it.
+  await toggle(buttonOf(page, "Cue stack 3"), true);
+  await expectOutput(ENGINE, debug, GREEN.lit);
+  await removeRefused(page, "Cue stack 3", "Cue stack 4", true);
+  await expectOutput(ENGINE, debug, GREEN.lit);
+  await toggle(buttonOf(page, "Cue stack 3"), false);
+  await expectOutput(ENGINE, debug, REST);
+
+  // Change Cue stack 3 (M1): set the Mover to 40% with Green 80% and Blue 100% in the programmer, and press Record in the options of Cue stack 3: it gets Cue 2 (A 49).
+  await program(page, ENGINE, debug, LIGHT_BLUE.faders, LIGHT_BLUE.lit);
+  const target = await optionsOf(page, "Cue stack 3");
+  await expectCues(target, [NEW_CUE]);
+  await target.getByRole("button", { name: "Record", exact: true }).click();
+  await expectCues(target, [NEW_CUE, NEW_CUE]);
+  await expect(fixtureOf(page, "Mover")).toHaveAttribute("aria-pressed", "false");
+  await expectOutput(ENGINE, debug, REST);
+
+  // In the list "Refer to cue stack" of Cue stack 3, pick Cue stack 4: Cue stack 4 refers to Cue stack 3, so the engine refuses the loop and Cue stack 3 does not change (A 61).
+  // Pick Cue stack 2: Cue stack 3 gets Cue 3, which refers to Cue stack 2, and the refusal goes away. Type the note "Verse" for Cue 3.
+  await referTo(target, ["Cue stack 1", "Cue stack 2", "Cue stack 4"], "Cue stack 4");
+  await expect(alertOf(page)).toHaveText(LOOP);
+  await expectRefers(target, [null, null]);
+  await referTo(target, ["Cue stack 1", "Cue stack 2", "Cue stack 4"], "Cue stack 2");
+  await expect(alertOf(page)).toHaveCount(0);
+  await expectRefers(target, [null, null, "Cue stack 2"]);
+  await setField(target, 3, "Note", TARGET_CUES[2].note);
+  await expectCues(target, TARGET_CUES);
+  await toggle(optionsButton(page), false);
+  await expect(buttonOf(page, "Cue stack 3")).toHaveAttribute("aria-pressed", "false");
+  await expectOutput(ENGINE, debug, REST);
+
+  // In the list of Cue stack 2, pick Cue stack 4, then Cue stack 3: each makes a loop of references, through 3 and through 2 cue stacks, so the engine refuses each (A 61).
+  // Cue stack 2 keeps its one cue.
+  const below = await optionsOf(page, "Cue stack 2");
+  for (const name of ["Cue stack 4", "Cue stack 3"]) {
+    await referTo(below, ["Cue stack 1", "Cue stack 3", "Cue stack 4"], name);
+    await expect(alertOf(page)).toHaveText(LOOP);
+    await expectRefers(below, [null]);
+  }
+  await expectCues(below, [NEW_CUE]);
+  await toggle(optionsButton(page), false);
+  await expectOutput(ENGINE, debug, REST);
+
+  // The Used by lists follow the show live (A 62): Cue stack 2 shows Cue 3 of Cue stack 3. Press Remove, then the button of Cue stack 2: the engine refuses the removal (A 61).
+  await toggle(usedByButton(page), true);
+  await expectUsedBy(page, "Cue stack 2", ["Cue stack 3, Cue 3"]);
+  await expectUsedBy(page, "Cue stack 3", ["Cue stack 4, Cue 2"]);
+  await expectUsedBy(page, "Cue stack 4", []);
+  await toggle(usedByButton(page), false);
+  await removeRefused(page, "Cue stack 2", "Cue stack 3", false);
+  await expectOutput(ENGINE, debug, REST);
+
+  // Start Cue stack 4 alone and press Go: Cue 2 plays the changed Cue stack 3 from cue to cue, also Cue 3 with the values of Cue stack 2, with no new Record of Cue stack 4 (M1).
+  await runsRefer(page, { engine: ENGINE, clock, recording }, debug, device.name, check, CHANGED);
+
+  // The show file that holds the note "Verse" holds each change before it, also each reference.
+  await expect.poll(() => readFileSync(show, "utf8").includes(`"${TARGET_CUES[2].note}"`)).toBe(true);
+
   // The show file that holds Cue stack 2 holds each change before it, also the Cue timing of Cue stack 1.
   await expect.poll(() => readFileSync(show, "utf8").includes('"Cue stack 2"')).toBe(true);
 
@@ -661,4 +932,48 @@ test("set the Timing of Cue stack 1 to Cue timing in its options: Go and Back sh
   await expectCues(chased, withNotes(EDITED));
   await toggle(optionsButton(page), false);
   await runsChase(page, again, debugAgain, device.name, check);
+
+  // CUE-REFER: the show file keeps each reference (A 60). The options of Cue stack 4 show Cue timing and Cue 2, which refers to Cue stack 3, with its Fade in and its note.
+  // The options of Cue stack 3 show Cue 3, which refers to Cue stack 2, with its note. A pick of Cue stack 4 in its list is a loop, and the engine refuses it (A 61).
+  const keptParent = await optionsOf(page, "Cue stack 4");
+  await expectTiming(keptParent, "Cue timing");
+  await expectCues(keptParent, PARENT_CUES);
+  await expectRefers(keptParent, [null, "Cue stack 3"]);
+  await toggle(optionsButton(page), false);
+  await expectGoBack(page, "Cue stack 4", "Cue timing");
+  const keptTarget = await optionsOf(page, "Cue stack 3");
+  await expectTiming(keptTarget, "Chase timing");
+  await expectCues(keptTarget, TARGET_CUES);
+  await expectRefers(keptTarget, [null, null, "Cue stack 2"]);
+  await referTo(keptTarget, ["Cue stack 1", "Cue stack 2", "Cue stack 4"], "Cue stack 4");
+  await expect(alertOf(page)).toHaveText(LOOP);
+  await expectRefers(keptTarget, [null, null, "Cue stack 2"]);
+  await toggle(optionsButton(page), false);
+  await expectOutput(again.engine, debugAgain, REST);
+
+  // The Used by lists are the same as before (A 62), and the engine refuses Remove of Cue stack 3 (A 61).
+  await toggle(usedByButton(page), true);
+  await expectUsedBy(page, "Cue stack 2", ["Cue stack 3, Cue 3"]);
+  await expectUsedBy(page, "Cue stack 3", ["Cue stack 4, Cue 2"]);
+  await expectUsedBy(page, "Cue stack 4", []);
+  await toggle(usedByButton(page), false);
+  await removeRefused(page, "Cue stack 3", "Cue stack 4", false);
+  await expectOutput(again.engine, debugAgain, REST);
+
+  // Start Cue stack 4 alone and press Go: each frame is the same as before, from the references in the show file.
+  await runsRefer(page, again, debugAgain, device.name, check, CHANGED);
+
+  // Press Remove, then the button of Cue stack 4: no cue refers to it, so the desk removes it (A 31), and the Used by list of Cue stack 3 is empty at once (A 62).
+  // Then no cue refers to Cue stack 3: Remove of Cue stack 3 removes it, and the Used by list of Cue stack 2 is empty. The output stays at rest.
+  for (const [name, referred] of [["Cue stack 4", "Cue stack 3"], ["Cue stack 3", "Cue stack 2"]] as const) {
+    await toggle(removeButton(page), true);
+    await buttonOf(page, name).click();
+    await expect(removeButton(page)).toHaveAttribute("aria-pressed", "false");
+    await expect(buttonOf(page, name)).toHaveCount(0);
+    await expect(alertOf(page)).toHaveCount(0);
+    await toggle(usedByButton(page), true);
+    await expectUsedBy(page, referred, []);
+    await toggle(usedByButton(page), false);
+    await expectOutput(again.engine, debugAgain, REST);
+  }
 });

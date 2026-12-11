@@ -689,6 +689,11 @@ impl Base {
             },
             LookCommand::Record => Change::Record,
             LookCommand::RecordCue { look } => Change::RecordCue { look },
+            LookCommand::ReferCue { look, to } => {
+                let looks = self.looks.refer(look, to, &self.patch)?;
+                self.patch.fits_looks(looks.rows())?;
+                Change::PutLook { looks }
+            }
             LookCommand::SetPositionPalette { name, members } => Change::PositionPalette {
                 name,
                 runs: members

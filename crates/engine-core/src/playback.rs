@@ -47,6 +47,12 @@ pub enum LookCommand {
     RecordCue {
         look: u16,
     },
+    /// A new cue after the last cue of the cue stack `look` that refers to the cue stack
+    /// `to` (A 59).
+    ReferCue {
+        look: u16,
+        to: u16,
+    },
     /// The pan and tilt that the programmer holds on each light of `members` as the
     /// position palette `name`.
     SetPositionPalette {

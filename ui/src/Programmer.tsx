@@ -1,6 +1,6 @@
 import { createResource, createSignal, For, Index, Show, type Signal } from "solid-js";
 import type { Engine } from "./engine";
-import type { Cell, Command, Grid, GridCell, Grouped, HeldLight, Member, Patched, Position, Property, Reply, Rgb, SavedLook, Target } from "./engine-api";
+import type { Cell, Command, Cue, Grid, GridCell, Grouped, HeldLight, Member, Patched, Position, Property, Reply, Rgb, SavedLook, Target } from "./engine-api";
 import { sizeFault, travelOf } from "./Patch";
 import { commandError } from "./PlaybackControls";
 import { Button, Fader, Field, offWith } from "./kit/index";
@@ -76,11 +76,11 @@ interface PaletteOf {
 }
 
 /**
- * The Used by list of the palette `number` of the kind `kind` (A 30): one line for each cue that refers to it, in the order of the cue stacks and of their cues.
+ * A Used by list (A 30, A 62): one line for each cue for which `refers` is true, with its cue stack and the cue, in the order of the cue stacks and of their cues.
  * The n-th row of a look is Cue n.
  */
-const usedBy = (looks: readonly SavedLook[], kind: PaletteOf["kind"], number: number): string[] =>
-  looks.flatMap((look, at) => ("cue" in look && look.cue.entries.some((entry) => entry.values[kind] === number) ? [`${look.name}, Cue ${at - looks.findIndex((each) => each.look === look.look) + 1}`] : []));
+export const usedBy = (looks: readonly SavedLook[], refers: (cue: Cue) => boolean): string[] =>
+  looks.flatMap((look, at) => ("cue" in look && refers(look.cue) ? [`${look.name}, Cue ${at - looks.findIndex((each) => each.look === look.look) + 1}`] : []));
 
 export const sameCell = ([column, row]: GridCell, [otherColumn, otherRow]: GridCell): boolean => column === otherColumn && row === otherRow;
 
@@ -206,7 +206,7 @@ export function Programmer(props: { engine: Engine; selection: Signal<Selection>
     if (typeof open !== "object") return undefined;
     const kinds = open.kind === "colour_palette" ? palettes() : positionPalettes();
     const at = kinds.findIndex((each) => each.name === open.name);
-    return at < 0 ? undefined : { name: open.name, lines: usedBy(props.engine.picture()?.looks ?? [], open.kind, at + 1) };
+    return at < 0 ? undefined : { name: open.name, lines: usedBy(props.engine.picture()?.looks ?? [], (cue) => cue.entries.some((entry) => entry.values[open.kind] === at + 1)) };
   };
   /** A press on a palette button: while "Used by" is pressed, it shows the list of the palette, else it applies the palette. */
   const pressPalette = (palette: PaletteOf, command: (target: Target) => Command) => {

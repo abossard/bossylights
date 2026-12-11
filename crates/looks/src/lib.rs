@@ -38,10 +38,11 @@ pub enum Unrestored {
     Refused(Refusal),
 }
 
-/// Edges of the authored graph, including a Wave that reads the colours of a cue.
+/// Edges of the authored graph: a cue that refers to a cue stack (M4), and a Wave that reads
+/// the colours of a cue.
 fn references(definition: &Definition, uses: impl FnMut(u16) -> bool) -> bool {
     match definition {
-        Definition::Cue(_) => false,
+        Definition::Cue(cue) => cue.refers_to().is_some_and(uses),
         Definition::Pattern(pattern) => pattern::reference(pattern).is_some_and(uses),
     }
 }
@@ -462,6 +463,14 @@ impl Looks {
         self.replace(look, rows, patch)
     }
 
+    /// The looks with a new cue after the last cue of the cue stack `look` that refers to the
+    /// cue stack `to` (A 59). Refused as [`Self::record_cue`], when `to` is not a cue stack,
+    /// and with `LookCycle` when the cue makes a loop of references (A 61).
+    pub fn refer(&self, look: u16, to: u16, patch: &Patch) -> Result<Self, Refusal> {
+        self.cue_stack(to)?;
+        self.record_cue(look, Cue::refers(to), patch)
+    }
+
     /// The looks with the cue `cue` of the cue stack `look` changed by `change`.
     fn change_cue(
         &self,
@@ -491,6 +500,20 @@ impl Looks {
         } else {
             Err(Refusal::WrongLookKind)
         }
+    }
+
+    /// The cues of the cue stack `look`, Cue 1 first, and its order (A 52): for its plan, and
+    /// for each cue that refers to it (A 60).
+    fn cues_of(&self, look: u16) -> Result<(Vec<&Cue>, ChaseOrder), Refusal> {
+        let cues = self
+            .cue_stack(look)?
+            .iter()
+            .filter_map(|row| match &row.definition {
+                Definition::Cue(cue) => Some(cue),
+                Definition::Pattern(_) => None,
+            })
+            .collect();
+        Ok((cues, self.chase_order(look)))
     }
 
     /// Already compiled against this revision's patch.
@@ -699,12 +722,8 @@ impl Looks {
             let plan = match &saved.definition {
                 Definition::Cue(_) => Plan::cues(
                     look,
-                    rows.iter().filter_map(|row| match &row.definition {
-                        Definition::Cue(cue) => Some(cue),
-                        Definition::Pattern(_) => None,
-                    }),
-                    self.timing(look),
-                    (self.chase_order(look), self.fade_out(look).duration()),
+                    (self.timing(look), self.fade_out(look).duration()),
+                    &|look| self.cues_of(look),
                     patch,
                     room,
                 ),
