@@ -314,9 +314,11 @@ pub enum PatchEffect {
     /// Send this to the tick thread.
     Send(EngineCommand),
     /// Make `change` to each of these runs, all in one frame: a group of more than one run.
+    /// Each fade channel goes from the output to the value below in `fade` (A 65).
     Release {
         property: Property,
         runs: Vec<LightRun>,
+        fade: Duration,
     },
     /// The lights of an unpatched fixture: every grab lets go of them.
     Gone { lights: LightRun },
@@ -551,12 +553,20 @@ impl Patch {
                 None,
                 vec![self.grab(self.runs(target)?, value, (None, Duration::ZERO))?],
             )),
-            PatchCommand::Release { target, property } => {
+            PatchCommand::Release {
+                target,
+                property,
+                fade,
+            } => {
                 let runs = self.runs(target)?;
                 let effects = if runs.is_empty() {
                     vec![]
                 } else {
-                    vec![PatchEffect::Release { property, runs }]
+                    vec![PatchEffect::Release {
+                        property,
+                        runs,
+                        fade,
+                    }]
                 };
                 Ok((None, effects))
             }

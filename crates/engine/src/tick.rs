@@ -8,7 +8,7 @@ use crate::snapshot::{OutputHealth, Publication, Times};
 use crate::*;
 use engine_core::{
     AtPress, Brightness, ChannelSet, Elapsed, Fade, FadeStart, GRABS, GrabChange, GrabEntry,
-    GrabStarts, Grabs, Progress,
+    GrabStarts, Grabs, Leaves, Progress,
 };
 use rig::{FieldPlan, Words};
 
@@ -23,6 +23,12 @@ fn channels() -> Box<Channels> {
 #[inline(never)]
 fn starts() -> Box<GrabStarts> {
     Box::new(GrabStarts::NONE)
+}
+
+/// No field let go with a Fade, on the heap, in its own frame as [`channels`].
+#[inline(never)]
+fn leaves() -> Box<Leaves> {
+    Box::new(Leaves::NONE)
 }
 
 /// What the tick thread owns. Every buffer is made before it starts.
@@ -61,6 +67,9 @@ pub(crate) struct Ticker {
     /// The output at the start of each grab with a Fade: its fade channels fade from there
     /// (A 64).
     starts: Box<GrabStarts>,
+    /// The fields that the programmer let go of with a Fade: they fade from the output to the
+    /// value below (A 65).
+    leaves: Box<Leaves>,
     health: Box<[OutputHealth; MAX_OUTPUTS]>,
     latency: Times<LATENESS_BUCKETS>,
     applied: u64,
@@ -421,6 +430,7 @@ impl Ticker {
             grabs: Box::new(Grabs::NONE),
             boxes: std::iter::repeat_with(|| None).take(GRABS).collect(),
             starts: starts(),
+            leaves: leaves(),
             health: Box::new([OutputHealth::ZERO; MAX_OUTPUTS]),
             latency: Times::ZERO,
             applied: 0,
@@ -712,6 +722,9 @@ impl Ticker {
         }
         if let EngineCommand::ReleaseAll | EngineCommand::Rules { .. } = command {
             self.unboxed();
+            if matches!(command, EngineCommand::ReleaseAll) {
+                self.leaves.clear();
+            }
             // Rules can clear a natural hold before the sender has observed it.
             for slot in 0..PLAYS {
                 if !self.state.has_play(slot) {
@@ -798,12 +811,29 @@ impl Ticker {
                         entry: set.entry,
                         change: set.change,
                     });
+                    // lights that let go with a Fade fade from the output of the last frame
+                    // (A 65): the entry itself changes with the next change
+                    if let (GrabChange::Leave { time }, Some(words)) = (set.change, &set.words) {
+                        let (targets, _) = self.table.split();
+                        self.leaves.release(
+                            set.entry,
+                            (self.state.now, time),
+                            (&self.channels, &self.mixed[..]),
+                            |each| words.offer(targets, |field, _| each(field)),
+                        );
+                        continue;
+                    }
                     if let Some(place) = self.boxes.get_mut(set.entry.index()) {
                         if self.grabs.get(set.entry).is_none() {
                             *place = None;
                         } else if let Some(words) = &set.words {
                             *place = Some(Arc::clone(words));
                         }
+                    }
+                    // a new value on a field stops its fade out (A 65)
+                    if let Some(words) = &set.words {
+                        let (targets, _) = self.table.split();
+                        words.offer(targets, |field, _| self.leaves.cancel(field));
                     }
                     // a grab with a Fade fades from the output of the last frame (A 64)
                     if let (GrabChange::Start { fade }, Some(words)) = (set.change, &set.words)
@@ -1091,6 +1121,7 @@ impl Ticker {
             grabs,
             boxes,
             starts,
+            leaves,
             plans,
             frozen,
             mixed,
@@ -1163,6 +1194,8 @@ impl Ticker {
                     });
                 }
             }
+            // the fields that the programmer let go of fade out to the value below (A 65)
+            leaves.offer(offers, state.now, count);
             for (row, value) in mixed.iter_mut().zip(offers.values()).take(count) {
                 *row = *value;
             }

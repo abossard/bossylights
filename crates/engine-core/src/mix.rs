@@ -4,7 +4,7 @@
 //!
 //! | Step | Rule |
 //! |---|---|
-//! | 1 Offers | a live source offers a byte, or a 16-bit pair as one word. A source may offer nothing at a moment (a gap): a lower source shows through. A channel nobody offers keeps its rest. During the Fade in and the Fade out of a play, it offers on each fade channel a word between the value below and its own word. In its Fade out it offers no wheel, shutter or macro channel (M9, M20). In the Fade of a grab, it offers on each fade channel a word between the output at the start of the grab and its own word (M22, A 64). A play offers each intensity channel moved toward `dark` by its level, the fader of its cue stack (A 45) |
+//! | 1 Offers | a live source offers a byte, or a 16-bit pair as one word. A source may offer nothing at a moment (a gap): a lower source shows through. A channel nobody offers keeps its rest. During the Fade in and the Fade out of a play, it offers on each fade channel a word between the value below and its own word. In its Fade out it offers no wheel, shutter or macro channel (M9, M20). In the Fade of a grab, it offers on each fade channel a word between the output at the start of the grab and its own word (M22, A 64). A grab that let go of a field with a Fade offers on each fade channel a word between the output at the release and the value below (M22, A 65). A play offers each intensity channel moved toward `dark` by its level, the fader of its cue stack (A 45) |
 //! | 2 Priority level | the programmer (a direct grab) over High over Normal over Low (M14, M15) |
 //! | 3 Among equals | the latest start. A channel with `highest`: the greater brightness (the distance from `dark`, 16 bits on a pair), the latest on a tie |
 //! | 4 Raw hold | replaces the byte, also with 0 (`Channels`) |
@@ -21,7 +21,7 @@
 //! | a play, `StopLook` or a once look reaches its end | [`OtherEnd::Stay`] | kept; a channel in a gap keeps none |
 //! | a play, `ReleaseHold` | any | nothing |
 //! | a grab, `EndGrab` | any | kept: its offers at its start, until released |
-//! | a grab, `ReleaseProperty`, `ReleaseAll` | any | nothing; `ReleaseProperty` leaves the plays |
+//! | a grab, `ReleaseProperty`, `ReleaseAll` | any | nothing; `ReleaseProperty` leaves the plays. With a Fade, `ReleaseProperty` leaves each fade channel on its way to what is underneath (A 65) |
 //! | a kept play, rules change to `Reveal` | | nothing. A kept grab stays |
 
 use crate::channel::{
@@ -148,6 +148,11 @@ pub enum GrabChange {
     Offers,
     /// Its end: kept. Nothing on a free entry.
     Keep,
+    /// The lights of its words let go with a Fade: each fade channel that the grab had at the
+    /// output goes in a straight line to the value below in `time`, and the other channels jump
+    /// (M22, A 65). The entry stays as it is: a change after this one frees it, or gives it
+    /// the words of the lights that stay.
+    Leave { time: Duration },
     /// The entry is free: its offers go.
     Free,
 }
@@ -193,7 +198,7 @@ impl Grabs {
                 });
             }
             (GrabChange::Free, _) => *slot = None,
-            (GrabChange::Offers | GrabChange::Keep, _) => {}
+            (GrabChange::Offers | GrabChange::Keep | GrabChange::Leave { .. }, _) => {}
         }
         false
     }
@@ -201,6 +206,284 @@ impl Grabs {
     /// Every grab let go.
     pub(crate) fn release_all(&mut self) {
         self.0.fill(None);
+    }
+}
+
+/// No release: a channel that no release has a field on.
+const NO_RELEASE: u16 = u16::MAX;
+
+/// Releases with a Fade that go on at once. A release that finds no room jumps.
+pub const RELEASES: usize = 1024;
+
+/// What a channel is in a field that lets go: a byte, or the coarse or the fine channel of a
+/// pair.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Part {
+    Byte,
+    Coarse,
+    Fine,
+}
+
+/// A channel of a field that lets go: the release it belongs to, its value at the output when
+/// the field let go, and the other channel of its pair.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct Cell {
+    release: u16,
+    partner: u16,
+    start: u8,
+    part: Part,
+}
+
+impl Cell {
+    const NONE: Self = Self {
+        release: NO_RELEASE,
+        partner: 0,
+        start: 0,
+        part: Part::Byte,
+    };
+}
+
+/// A grab that let go of fields with a Fade: the frame of the release and the Fade, which its
+/// fields share, and how many of them still fade.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct Release {
+    entry: GrabEntry,
+    begun: Duration,
+    time: Duration,
+    fields: u32,
+}
+
+/// The fields that the programmer lets go of with a Fade (M22, A 65). The channel number
+/// indexes each channel, as in [`crate::GrabStarts`], so a release and a stop of a fade take
+/// the same short time for each field. Each fade channel goes in a straight line from its value at the
+/// output to the value below, in the Fade of the release. Wheels, shutter and macro channels
+/// jump at the frame of the release (M20). A new grab of a field, and `ReleaseAll`, stop its
+/// fade at once.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Leaves {
+    cells: [Cell; CHANNELS],
+    releases: [Option<Release>; RELEASES],
+    /// Where the search for a free place in `releases` starts.
+    next: usize,
+    /// The fields that fade now.
+    fields: usize,
+}
+
+impl Leaves {
+    pub const NONE: Self = Self {
+        cells: [Cell::NONE; CHANNELS],
+        releases: [None; RELEASES],
+        next: 0,
+        fields: 0,
+    };
+
+    /// The grab at `entry` lets go of the fields that `each` gives, at the frame `begun`, with
+    /// the Fade `time`. A field keeps the value of its channel in the last frame after the
+    /// offers (`mixed`), when that grab had the channel in the last frame of `channels`.
+    pub fn release(
+        &mut self,
+        entry: GrabEntry,
+        (begun, time): (Duration, Duration),
+        last: (&Channels, &[Levels]),
+        each: impl FnOnce(&mut dyn FnMut(Field)),
+    ) {
+        let Some(place) = (0..RELEASES)
+            .map(|step| (self.next + step) % RELEASES)
+            .find(|place| self.releases.get(*place).is_some_and(Option::is_none))
+        else {
+            return;
+        };
+        if let Some(slot) = self.releases.get_mut(place) {
+            *slot = Some(Release {
+                entry,
+                begun,
+                time,
+                fields: 0,
+            });
+        }
+        self.next = place + 1;
+        each(&mut |field| self.take(place, field, last));
+        if let Some(slot) = self.releases.get_mut(place)
+            && slot.is_some_and(|release| release.fields == 0)
+        {
+            *slot = None;
+        }
+    }
+
+    /// The release at `place` takes `field`, when its grab had the channel in the last frame.
+    fn take(&mut self, place: usize, field: Field, (channels, mixed): (&Channels, &[Levels])) {
+        let (Some(coarse), fine) = field.channels() else {
+            return;
+        };
+        let (Some(entry), Ok(release)) = (
+            self.release_at(place).map(|release| release.entry),
+            u16::try_from(place),
+        ) else {
+            return;
+        };
+        if SourceTag::of(PLAYS + entry.index()) != channels.sources().get(coarse).copied() {
+            return;
+        }
+        let cell = |start, part, partner| Cell {
+            release,
+            partner,
+            start,
+            part,
+        };
+        let cells = match (field, fine) {
+            (Field::Byte(_), _) => [
+                byte(mixed, coarse).map(|start| (coarse, cell(start, Part::Byte, NO_RELEASE))),
+                None,
+            ],
+            (Field::Word(_), Some(fine)) => match (
+                byte(mixed, coarse).zip(byte(mixed, fine)),
+                u16::try_from(coarse).ok().zip(u16::try_from(fine).ok()),
+            ) {
+                (Some((high, low)), Some((coarse_at, fine_at))) => [
+                    Some((coarse, cell(high, Part::Coarse, fine_at))),
+                    Some((fine, cell(low, Part::Fine, coarse_at))),
+                ],
+                _ => [None, None],
+            },
+            (Field::Word(_), None) => [None, None],
+        };
+        if cells.iter().all(Option::is_none) {
+            return;
+        }
+        self.cancel(field);
+        // the cancel stopped the last field of this release: it is free
+        if self.release_at(place).is_none() {
+            return;
+        }
+        for (at, new) in cells.into_iter().flatten() {
+            if let Some(cell) = self.cells.get_mut(at) {
+                *cell = new;
+            }
+        }
+        self.fields += 1;
+        if let Some(Some(release)) = self.releases.get_mut(place) {
+            release.fields += 1;
+        }
+    }
+
+    fn release_at(&self, place: usize) -> Option<Release> {
+        self.releases.get(place).copied().flatten()
+    }
+
+    /// A new value on `field`: its fade stops, and the new value or the value below shows.
+    pub fn cancel(&mut self, field: Field) {
+        if self.fields == 0 {
+            return;
+        }
+        let (coarse, fine) = field.channels();
+        for at in [coarse, fine].into_iter().flatten() {
+            let Some(cell) = self.cells.get(at).copied() else {
+                continue;
+            };
+            if cell.release == NO_RELEASE {
+                continue;
+            }
+            // the coarse channel of a pair names the field
+            self.stop(match cell.part {
+                Part::Fine => usize::from(cell.partner),
+                Part::Byte | Part::Coarse => at,
+            });
+        }
+    }
+
+    /// The field with the channel `coarse` fades no more: its cells are free, and so is its
+    /// release when it has no other field.
+    fn stop(&mut self, coarse: usize) {
+        let Some(cell) = self.cells.get(coarse).copied() else {
+            return;
+        };
+        let both = [
+            Some(coarse),
+            (cell.part == Part::Coarse).then_some(usize::from(cell.partner)),
+        ];
+        for at in both.into_iter().flatten() {
+            if let Some(slot) = self.cells.get_mut(at) {
+                *slot = Cell::NONE;
+            }
+        }
+        self.fields = self.fields.saturating_sub(1);
+        if let Some(slot) = self.releases.get_mut(usize::from(cell.release))
+            && let Some(release) = slot
+        {
+            release.fields = release.fields.saturating_sub(1);
+            if release.fields == 0 {
+                *slot = None;
+            }
+        }
+    }
+
+    /// Every fade stops (`ReleaseAll`).
+    pub fn clear(&mut self) {
+        if self.fields == 0 {
+            return;
+        }
+        self.cells.fill(Cell::NONE);
+        self.releases.fill(None);
+        self.fields = 0;
+    }
+
+    /// The frame `now` over the first `rows` universes: each field in its Fade offers its word
+    /// on the way to the value below, from the grab that let go of it. A Fade that is over
+    /// goes.
+    pub fn offer(&mut self, offers: &mut Offers<'_>, now: Duration, rows: usize) {
+        if self.fields == 0 {
+            return;
+        }
+        for at in 0..rows.saturating_mul(ADDRESSES).min(CHANNELS) {
+            let Some(cell) = self.cells.get(at).copied() else {
+                break;
+            };
+            if cell.release == NO_RELEASE || cell.part == Part::Fine {
+                continue;
+            }
+            let Some(release) = self.release_at(usize::from(cell.release)) else {
+                self.stop(at);
+                continue;
+            };
+            let since = now.saturating_sub(release.begun);
+            if since >= release.time {
+                self.stop(at);
+                continue;
+            }
+            let Ok(coarse) = u32::try_from(at) else {
+                break;
+            };
+            let (field, word) = match cell.part {
+                Part::Coarse => {
+                    let low = self
+                        .cells
+                        .get(usize::from(cell.partner))
+                        .map_or(0, |fine| fine.start);
+                    (
+                        Field::Word(Pair {
+                            coarse,
+                            fine: u32::from(cell.partner),
+                        }),
+                        u16::from_be_bytes([cell.start, low]),
+                    )
+                }
+                // a byte offers its high byte
+                Part::Byte | Part::Fine => (Field::Byte(coarse), u16::from(cell.start) << 8),
+            };
+            let fade = Fade {
+                from: FadeStart::Below,
+                to_below: false,
+                fade_in: Progress {
+                    elapsed: release.time,
+                    time: release.time,
+                },
+                fade_out: Some(Progress {
+                    elapsed: since,
+                    time: release.time,
+                }),
+            };
+            offers.leave(release.entry, field, word, fade);
+        }
     }
 }
 
@@ -302,6 +585,19 @@ impl Offers<'_> {
         self.offer(PLAYS + entry.index(), at, word, (fade, None));
     }
 
+    /// `word` on `at` from the grab at `entry`, which let go of it, as far as `fade` is. It
+    /// never wins over a grab that holds the channel.
+    pub fn leave(&mut self, entry: GrabEntry, at: Field, word: u16, fade: Fade) {
+        let Some(tag) = SourceTag::of(PLAYS + entry.index()) else {
+            return;
+        };
+        let source = Source {
+            level: Level::Programmer,
+            order: 0,
+        };
+        self.place((source, tag), at, word, (Some(fade), None));
+    }
+
     /// Entry `by` of the source table, while it sounds.
     fn source(&self, by: usize) -> Option<Source> {
         match by.checked_sub(PLAYS) {
@@ -323,16 +619,22 @@ impl Offers<'_> {
     }
 
     /// `word` on `at` from entry `by`, as far as `fade` is, and at `level` for a play.
-    fn offer(
+    fn offer(&mut self, by: usize, at: Field, word: u16, with: (Option<Fade>, Option<u8>)) {
+        let (Some(new), Some(tag)) = (self.source(by), SourceTag::of(by)) else {
+            return;
+        };
+        self.place((new, tag), at, word, with);
+    }
+
+    /// `word` on `at` from the source `new` with the tag `tag`, as far as `fade` is, and at
+    /// `level` for a play.
+    fn place(
         &mut self,
-        by: usize,
+        (new, tag): (Source, SourceTag),
         at: Field,
         word: u16,
         (fade, level): (Option<Fade>, Option<u8>),
     ) {
-        let (Some(new), Some(tag)) = (self.source(by), SourceTag::of(by)) else {
-            return;
-        };
         let place = |at: u32| usize::try_from(at).ok().filter(|at| *at < CHANNELS);
         let (Some(coarse), fine) = (match at {
             Field::Byte(at) => (place(at), None),

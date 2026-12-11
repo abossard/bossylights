@@ -37,8 +37,8 @@ pub use clock::{BEATS_PER_BAR, BeatTime, Bpm, Clock, Reading, Source, When, beat
 pub use evaluate::{Binding, Elapsed, MAX_DEPTH, Node, Program, Sampled};
 mod mix;
 pub use mix::{
-    End, Fade, FadeStart, GRABS, Grab, GrabChange, GrabEntry, Grabs, Holding, Offers, Progress,
-    SOURCES, stops, unkept, wins,
+    End, Fade, FadeStart, GRABS, Grab, GrabChange, GrabEntry, Grabs, Holding, Leaves, Offers,
+    Progress, SOURCES, stops, unkept, wins,
 };
 mod output;
 mod patch;
@@ -526,8 +526,16 @@ pub enum Command {
     /// is a harmless no-op.
     EndGrab { grab: GrabId },
     /// Let every direct hold of `property` go on the lights `target` names: each shows
-    /// what plays underneath, else the definition's default. The plays stay.
-    ReleaseProperty { target: Target, property: Property },
+    /// what plays underneath, else the definition's default. The plays stay. Each fade
+    /// channel goes from its value at the output to the value below in `fade` seconds, the
+    /// Fade of the programmer, and the other channels jump (M22, A 65).
+    ReleaseProperty {
+        target: Target,
+        property: Property,
+        #[serde(default)]
+        #[cfg_attr(feature = "ts", ts(optional = nullable))]
+        fade: Real,
+    },
     /// Make a group, or replace the one of this name. Its members are lights or fixtures,
     /// in the order given, each patched. Unpatching a fixture takes it out of its groups.
     /// The group is a list: a grid of one row, its members in their order.

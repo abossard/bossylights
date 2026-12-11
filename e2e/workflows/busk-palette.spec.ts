@@ -30,6 +30,9 @@ const COLOURS = Object.keys(COLOUR) as Array<keyof typeof COLOUR>;
 /** The index of the colour wheel of the Spot of the Mover at 1/8, and of its Pan at 1/1, in the channels of a frame. */
 const WHEEL_AT = 7;
 const PAN_AT = 0;
+/** The index of "Spot: Dimmer" in the channels of a frame. "Wash: Dimmer" is at 13. */
+const DIMMER_AT = 5;
+const DIMMERS = ["Spot: Dimmer", "Wash: Dimmer"] as const;
 
 /** A colour of the Mover: the values of Red, Green, Blue and White, and the colour wheel of the Spot, which goes to the nearest colour (A 20). */
 type Look = { colour: Colour; wheel: number };
@@ -168,16 +171,44 @@ function colourBefore(frames: Frame[], device: string, before: number): Colour {
 /**
  * The checks of a colour palette with the colour `look` that the operator applies at the frame `at`, with the Fade 1.5 s, until `until` (M22, A 64).
  * Each colour channel goes in a straight line from `start`, its value at the output, to the value of the palette in 1.5 s, and then stays there.
- * The colour wheel jumps to the value of the palette at the frame of the press, and the colour macro stays at 5 (M20). The palette does not change the dimmers.
+ * The colour wheel jumps to the value of the palette at the frame of the press, and the colour macro stays at 5 (M20). The palette does not change the dimmers:
+ * both stay at `dimmer`, or the check skips them when `dimmer` is null.
  */
-function colourChecks(recording: Recording, at: number, until: number, start: Colour, { colour, wheel }: Look): Checked[] {
+function colourChecks(recording: Recording, at: number, until: number, start: Colour, { colour, wheel }: Look, dimmer: number | null = 255): Checked[] {
   return [
     ...COLOURS.map((channel) => expectFade(recording, { fixture: "Mover", channel, from: at, to: at + FADE_MS, start: start[channel], end: colour[channel], tolerance: { frames: 0, value: 1 } })),
     expectValue(recording, { fixture: "Mover", channel: "Color wheel", from: at, to: until, value: wheel }),
     expectValue(recording, { fixture: "Mover", channel: "Color macro", from: at, to: until, value: 5 }),
-    expectValue(recording, { fixture: "Mover", channel: "Spot: Dimmer", from: at, to: until, value: 255 }),
-    expectValue(recording, { fixture: "Mover", channel: "Wash: Dimmer", from: at, to: until, value: 255 }),
+    ...(dimmer === null ? [] : DIMMERS.map((channel) => expectValue(recording, { fixture: "Mover", channel, from: at, to: until, value: dimmer }))),
   ];
+}
+
+/** The time of the frame of the press that starts a fade of the byte `at`: the last frame of `device` before the first change of that byte after `after` (A 64, A 65). */
+function startOf(frames: Frame[], device: string, at: number, after: number): number {
+  const first = changeOf(frames, device, at, after);
+  return timeOf(frames.filter((frame) => frame.device === device && timeOf(frame) < first).at(-1)!);
+}
+
+/**
+ * The checks of the colour of a Release with the Fade 1.5 s at the frame `at`, until `until` (M22, A 65). Each colour channel goes in a straight line from `start`,
+ * its value at the output, to the value of Cue stack 1 in 1.5 s. The colour wheel jumps to the value of Cue stack 1 at the frame of the press, and the colour macro stays at 5 (M20).
+ */
+function colourReleaseChecks(recording: Recording, at: number, until: number, start: Colour): Checked[] {
+  return [
+    ...COLOURS.map((channel) => expectFade(recording, { fixture: "Mover", channel, from: at, to: at + FADE_MS, start: start[channel], end: CUE.colour[channel], tolerance: { frames: 0, value: 1 } })),
+    expectValue(recording, { fixture: "Mover", channel: "Color wheel", from: at, to: until, value: CUE.wheel }),
+    expectValue(recording, { fixture: "Mover", channel: "Color macro", from: at, to: until, value: 5 }),
+  ];
+}
+
+/** The checks of the 16-bit pan and tilt of a Release with the Fade 1.5 s at the frame `at`: each goes in a straight line from `start` to the position of Cue stack 1 in 1.5 s. */
+function placeReleaseChecks(recording: Recording, at: number, start: Place): Checked[] {
+  return (["Pan", "Tilt"] as const).map((channel) => expectFade(recording, { fixture: "Mover", channel, from: at, to: at + FADE_MS, start: start.bytes[channel], end: CUE_PLACE.bytes[channel], tolerance: { frames: 0, value: 1 } }));
+}
+
+/** The checks of the dimmers of a Release with the Fade 1.5 s at the frame `at`: each goes in a straight line from `start` to the 255 of Cue stack 1 in 1.5 s. */
+function dimmerReleaseChecks(recording: Recording, at: number, start: number): Checked[] {
+  return DIMMERS.map((channel) => expectFade(recording, { fixture: "Mover", channel, from: at, to: at + FADE_MS, start, end: 255, tolerance: { frames: 0, value: 1 } }));
 }
 
 // PALETTE-FADE (M22, M20): the programmer has the field "Fade", with the first value 0 s. The operator records Cue stack 1 on the Mover: full intensity, Blue 100%,
@@ -188,11 +219,19 @@ function colourChecks(recording: Recording, at: number, until: number, start: Co
 // the fade to Orange starts from the colour at the output at the press, not from Lime and not from Orange. Stage moves the 16-bit pan and tilt in a straight line
 // from the position of Cue stack 1 in 1.5 s. With the Fade still at 1.5 s, a move of the Blue, Pan and Intensity faders goes to the output at once.
 // With the Fade at 0 s again, Lime goes to the output at once.
-// The decision for a missing decision, in DECISIONS.md:
+// RELEASE-FADE (M22, M20): the operator types 1.5 in "Fade" again and presses Release over Lime, 50% intensity and the pan of 500°. Green, Blue, the dimmers and the 16-bit pan and tilt
+// each go in a straight line from the output to the values of Cue stack 1 in 1.5 s, and the colour wheel jumps at once. The colour macro stays.
+// Then the operator holds the look of Orange and the Blue fader, Stage and 50% intensity, and presses Release: Red, Green, Blue and White go in a straight line too.
+// After 0.5 s a move of the Intensity fader stops the fade of the dimmers: they go to the new value at once and stay, while colour, pan and tilt go on.
+// Then Lime stops the fade of the colour: its fade starts from the colour at the output.
+// Last, the operator holds Lime, Stage and 40% intensity, presses Release, and after 0.6 s presses Release all: each channel goes to the home value at once, with no fade left.
+// The decisions for a missing decision, in DECISIONS.md:
 // (A 64) The field "Fade" of the programmer holds a time in seconds. Type a time, for example 1.5, then press Enter or leave the field, as for "Fade in" (A 39).
 // The fade of a palette starts at the frame of the press. There each fade channel has its value at the output.
-test("the programmer has the field Fade with the first value 0 s; type 1.5 in Fade and press a colour palette over a running cue stack: each colour channel goes in a straight line from the output to the palette in 1.5 s, and the colour wheel jumps at once; press another colour palette in the fade: the new fade starts from the colour at the output; press a position palette: pan and tilt go in a straight line to the palette in 1.5 s; a fader move goes to the output at once; with the Fade at 0 s a palette goes to the output at once", { tag: ["@PALETTE-FADE"] }, async ({ page, engine: ENGINE, network, clock, recording, check }) => {
-  test.setTimeout(120_000); // the test advances the engine time by about 10 s in parts of 100 ms, and moves many faders with a wait for each step
+// (A 65) A Release with a Fade time starts its fade at the frame of the press. There each fade channel of the programmer has its value at the output. Then it goes in a straight line
+// to the value below (M20). A new value on a channel stops the fade of that channel at once, and the fades of the other channels go on. Release all stops each fade at once.
+test("the programmer has the field Fade with the first value 0 s; type 1.5 in Fade and press a colour palette over a running cue stack: each colour channel goes in a straight line from the output to the palette in 1.5 s, and the colour wheel jumps at once; press another colour palette in the fade: the new fade starts from the colour at the output; press a position palette: pan and tilt go in a straight line to the palette in 1.5 s; a fader move goes to the output at once; with the Fade at 0 s a palette goes to the output at once; press Release with the Fade at 1.5 s: each fade channel goes in a straight line back to the cue stack below in 1.5 s, and the colour wheel jumps at once; a new value on a channel stops its fade and the other channels go on; Release all releases each fade at once", { tag: ["@PALETTE-FADE", "@RELEASE-FADE"] }, async ({ page, engine: ENGINE, network, clock, recording, check }) => {
+  test.setTimeout(120_000); // the test advances the engine time by about 25 s in parts of 100 ms, and moves many faders with a wait for each step
   await page.goto(`/?engine=ws://${ENGINE}/api`);
   await expect(page.getByTestId("status")).toHaveText("connected");
 
@@ -333,4 +372,90 @@ test("the programmer has the field Fade with the first value 0 s; type 1.5 in Fa
   for (const channel of COLOURS) check(expectValue(last, { fixture: "Mover", channel, from: at, to: jumped, value: LIME.colour[channel] }));
   check(expectValue(last, { fixture: "Mover", channel: "Color wheel", from: at, to: jumped, value: LIME.wheel }));
   await expectOutput(ENGINE, debug, moverLit(128, LIME, PUSHED_PLACE));
+
+  // Type 1.5 in "Fade" and press Release over Lime, 50% intensity and the pan of 500°. At the press the colour wheel jumps from Lime to the Blue of Cue stack 1 (M20).
+  // Green, Blue, the dimmers, and the 16-bit pan and tilt go in a straight line from the output to Cue stack 1 in 1.5 s, each from its own frame of the press (A 65). Red and White stay at 0.
+  await fadeOf(programmer, FADE);
+  await clock.advance(100);
+  const releasing = await clock.now();
+  await programmer.getByRole("button", { name: "Release", exact: true }).click();
+  await clock.advance(FADE_MS + 500);
+  const released = await clock.now();
+  const down = recording.read();
+  const colourDown = changeOf(down.frames, device.name, WHEEL_AT, releasing);
+  const placeDown = startOf(down.frames, device.name, PAN_AT, releasing);
+  const dimmerDown = startOf(down.frames, device.name, DIMMER_AT, releasing);
+  for (const checked of [...colourReleaseChecks(down, colourDown, released, LIME.colour), ...placeReleaseChecks(down, placeDown, PUSHED_PLACE), ...dimmerReleaseChecks(down, dimmerDown, 128)]) check(checked);
+  for (const channel of ["Pan fine", "Tilt fine"] as const) check(expectValue(down, { fixture: "Mover", channel, from: placeDown + FADE_MS, to: released, value: CUE_PLACE.bytes[channel] }));
+  for (const channel of DIMMERS) check(expectValue(down, { fixture: "Mover", channel, from: dimmerDown + FADE_MS, to: released, value: 255 }));
+  check(expectNoDroppedFrames(down, { fixture: "Mover", channel: "Red", from: releasing, to: released }));
+  await expectOutput(ENGINE, debug, UNDER);
+
+  // Hold new values with the Fade still at 1.5 s: Orange and Stage fade in, then the Blue fader goes to 100% and the Intensity fader to 50% at once.
+  // The output is the look of Orange and the Blue fader (Red 102, Green 0, Blue 102, White 153), 50% intensity and Stage.
+  await colours.getByRole("button", { name: ORANGE.name, exact: true }).click();
+  await places.getByRole("button", { name: STAGE.name, exact: true }).click();
+  await clock.advance(FADE_MS + 500);
+  await faderTo(programmer, "Blue", 100);
+  await faderTo(programmer, "Intensity", 50);
+  await expectOutput(ENGINE, debug, moverLit(128, PUSHED, STAGE));
+
+  // Press Release. Red, Green, Blue and White go in a straight line to Cue stack 1, also White, which has 153 at the press.
+  // After 0.5 s move the Intensity fader to 40%: the dimmers stop their fade and go to 102 at once, and they stay at 102 after the 1.5 s of the fade.
+  // The colour, the pan and the tilt go on, because the new value is only on the dimmers.
+  await clock.advance(100);
+  const holding = await clock.now();
+  await programmer.getByRole("button", { name: "Release", exact: true }).click();
+  await clock.advance(500);
+  const beforeFader = await clock.now();
+  await faderTo(programmer, "Intensity", 40);
+  const afterFader = await clock.now();
+
+  // Press Lime 0.4 s later, in the fade of the release: the colour fade stops, and each colour channel goes from its value at the output to Lime in 1.5 s.
+  // The pan and the tilt go on to Cue stack 1, and the dimmers stay at 102.
+  await clock.advance(400);
+  await colours.getByRole("button", { name: LIME.name, exact: true }).click();
+  await clock.advance(FADE_MS + 500);
+  const stopped = await clock.now();
+  const stops = recording.read();
+  const colourStart = changeOf(stops.frames, device.name, WHEEL_AT, holding);
+  const limeStart = changeOf(stops.frames, device.name, WHEEL_AT, colourStart);
+  expect(limeStart - colourStart, "the press on Lime comes in the fade of the release").toBeLessThan(FADE_MS);
+  const placeStart = startOf(stops.frames, device.name, PAN_AT, holding);
+  const dimmerStart = startOf(stops.frames, device.name, DIMMER_AT, holding);
+  const colourCut = { ...stops, frames: stops.frames.filter((frame) => timeOf(frame) < limeStart) };
+  const dimmerCut = { ...stops, frames: stops.frames.filter((frame) => timeOf(frame) <= beforeFader) };
+  for (const checked of colourReleaseChecks(colourCut, colourStart, limeStart, PUSHED.colour)) check(checked);
+  for (const checked of colourChecks(stops, limeStart, stopped, colourBefore(stops.frames, device.name, limeStart), LIME, 102)) check(checked);
+  for (const checked of dimmerReleaseChecks(dimmerCut, dimmerStart, 128)) check(checked);
+  for (const channel of DIMMERS) check(expectValue(stops, { fixture: "Mover", channel, from: afterFader, to: stopped, value: 102 }));
+  for (const checked of placeReleaseChecks(stops, placeStart, STAGE)) check(checked);
+  for (const channel of ["Pan fine", "Tilt fine"] as const) check(expectValue(stops, { fixture: "Mover", channel, from: placeStart + FADE_MS, to: stopped, value: CUE_PLACE.bytes[channel] }));
+  check(expectNoDroppedFrames(stops, { fixture: "Mover", channel: "Red", from: holding, to: stopped }));
+  await expectOutput(ENGINE, debug, moverLit(102, LIME, CUE_PLACE));
+
+  // Hold the position again: Stage fades in. The programmer holds Lime, Stage and 40% intensity. Press Release, and after 0.6 s press Release all:
+  // each fade of the release is in the middle of its line at that frame, and then each channel has its home value at once. Only the colour macro stays at 5.
+  await clock.advance(100);
+  await places.getByRole("button", { name: STAGE.name, exact: true }).click();
+  await clock.advance(FADE_MS + 500);
+  await expectOutput(ENGINE, debug, moverLit(102, LIME, STAGE));
+  const lettingAll = await clock.now();
+  await programmer.getByRole("button", { name: "Release", exact: true }).click();
+  await clock.advance(600);
+  const midway = await clock.now();
+  await page.getByRole("button", { name: "Release all", exact: true }).click();
+  await clock.advance(FADE_MS + 500);
+  const homed = await clock.now();
+  const homes = recording.read();
+  const allAt = changeOf(homes.frames, device.name, WHEEL_AT, midway);
+  expect(allAt - midway, "Release all comes in the fade of the release").toBeLessThan(FADE_MS);
+  const running = { ...homes, frames: homes.frames.filter((frame) => timeOf(frame) < allAt) };
+  for (const checked of colourReleaseChecks(running, changeOf(homes.frames, device.name, WHEEL_AT, lettingAll), allAt, LIME.colour)) check(checked);
+  for (const checked of placeReleaseChecks(running, startOf(homes.frames, device.name, PAN_AT, lettingAll), STAGE)) check(checked);
+  for (const checked of dimmerReleaseChecks(running, startOf(homes.frames, device.name, DIMMER_AT, lettingAll), 102)) check(checked);
+  for (const channel of [...COLOURS, "Color wheel", "Pan", "Pan fine", "Tilt", "Tilt fine", ...DIMMERS]) check(expectValue(homes, { fixture: "Mover", channel, from: allAt, to: homed, value: 0 }));
+  check(expectValue(homes, { fixture: "Mover", channel: "Color macro", from: allAt, to: homed, value: 5 }));
+  check(expectNoDroppedFrames(homes, { fixture: "Mover", channel: "Red", from: lettingAll, to: homed }));
+  await expectOutput(ENGINE, debug, REST);
 });

@@ -185,10 +185,12 @@ pub enum PatchCommand {
         target: Target,
         value: Value,
     },
-    /// Every direct hold of `property` on the lights `target` names let go.
+    /// Every direct hold of `property` on the lights `target` names let go, with the Fade
+    /// `fade`.
     Release {
         target: Target,
         property: Property,
+        fade: Duration,
     },
     SetGroup {
         name: Text,

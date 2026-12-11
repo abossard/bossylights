@@ -10,6 +10,9 @@
 //! | Live | Live without them, or (free) | Live, new words | Kept | Live without them, or (free) | Live, new words | (free) |
 //! | Kept | Kept without them, or (free) | nothing | nothing | Kept without them, or (free) | Kept, new words | (free) |
 //!
+//! A release with a Fade first sends one `GrabChange::Leave` for each grab that held a light,
+//! with the words of those lights, and then the change of the table above (A 65).
+//!
 //! The tick never frees a box: the book keeps a clone of every box the tick may hold,
 //! and lets one go only once the tick applied the command that dropped it ([`Grabs::passed`]).
 
@@ -205,7 +208,7 @@ impl Grabs {
         patch: &Patch,
     ) -> Vec<Change> {
         let property = value.property();
-        let mut changes = self.drop_holds(Some(property), &runs, patch);
+        let mut changes = self.drop_holds(Some(property), &runs, patch, Duration::ZERO);
         let Some(entry) = self
             .entries
             .iter()
@@ -324,31 +327,39 @@ impl Grabs {
 
     /// The lights of `runs` let `property` go, or every property when `None` (an
     /// unpatched fixture's lights): each grab that held one keeps the others, or is
-    /// free.
+    /// free. Each fade channel goes from the output to the value below in `fade`, the
+    /// other channels jump (A 65).
     pub(crate) fn let_go(
         &mut self,
         property: Option<Property>,
         runs: &[LightRun],
         patch: &Patch,
+        fade: Duration,
     ) -> Vec<Change> {
-        let mut changes = self.drop_holds(property, runs, patch);
+        let mut changes = self.drop_holds(property, runs, patch, fade);
         changes.extend(self.rescale(property, runs, patch));
         changes
     }
 
-    /// [`Grabs::let_go`], but each colour grab on the lights keeps its words.
+    /// [`Grabs::let_go`], but each colour grab on the lights keeps its words. With a `fade`
+    /// each grab that held a light first lets go of the words of its lights with it.
     fn drop_holds(
         &mut self,
         property: Option<Property>,
         runs: &[LightRun],
         patch: &Patch,
+        fade: Duration,
     ) -> Vec<Change> {
         let mut touched = Vec::new();
+        let mut leaving = Vec::new();
         for property in Property::ALL
             .into_iter()
             .filter(|p| property.is_none_or(|property| property == *p))
         {
             for (entry, taken) in self.holding(property, runs) {
+                if !fade.is_zero() {
+                    leaving.push(self.leave(entry, runs, patch, fade));
+                }
                 if let Some(grab) = self.entries.get_mut(entry.index()).and_then(Option::as_mut) {
                     grab.holds = grab.holds.saturating_sub(taken);
                 }
@@ -360,16 +371,31 @@ impl Grabs {
         }
         touched.sort_unstable();
         touched.dedup();
-        touched
-            .into_iter()
-            .map(|entry| {
-                let left = self.grab(entry).map_or(0, |grab| grab.holds);
-                if left == 0 {
-                    return self.free(entry);
-                }
-                self.bind(entry, patch)
-            })
-            .collect()
+        leaving.sort_unstable_by_key(|change| change.entry);
+        let freed = touched.into_iter().map(|entry| {
+            let left = self.grab(entry).map_or(0, |grab| grab.holds);
+            if left == 0 {
+                return self.free(entry);
+            }
+            self.bind(entry, patch)
+        });
+        leaving.into_iter().chain(freed).collect()
+    }
+
+    /// The grab at `entry` lets go of the lights of `runs` that it holds, with the Fade
+    /// `fade`: the words of those lights go with the change.
+    fn leave(&self, entry: GrabEntry, runs: &[LightRun], patch: &Patch, fade: Duration) -> Change {
+        let words = self.grab(entry).map(|grab| {
+            let gone = selected(runs, |light| {
+                self.holder(light, grab.property) == Some(entry)
+            });
+            Arc::new(self.words(&gone, grab.value, patch))
+        });
+        Change {
+            entry,
+            change: GrabChange::Leave { time: fade },
+            words,
+        }
     }
 
     /// Each grab that holds a light of `runs` takes its words again from `patch`: the

@@ -452,6 +452,7 @@ enum Change {
     ReleaseProperty {
         property: Property,
         runs: Vec<LightRun>,
+        fade: Duration,
     },
     UpdateGrab {
         grab: GrabId,
@@ -592,12 +593,15 @@ impl Base {
             Some(ProjectEffect::Send(command)) => Change::Send(command),
             Some(ProjectEffect::Blackout(ask)) => Change::Blackout(ask),
             Some(ProjectEffect::Look(command)) => self.look(command)?,
-            Some(ProjectEffect::Patch(engine_core::PatchCommand::Release { target, property })) => {
-                Change::ReleaseProperty {
-                    property,
-                    runs: self.patch.runs(target)?,
-                }
-            }
+            Some(ProjectEffect::Patch(engine_core::PatchCommand::Release {
+                target,
+                property,
+                fade,
+            })) => Change::ReleaseProperty {
+                property,
+                runs: self.patch.runs(target)?,
+                fade,
+            },
             Some(ProjectEffect::Patch(command)) => {
                 // A new colour of a palette keeps the lights and fields of each plan, and
                 // gives only new words: each running cue stack takes them (Q21).
@@ -1335,11 +1339,15 @@ impl Sender {
                 self.grabs.sent(self.sent, None);
                 Begun::Queued
             }
-            Change::ReleaseProperty { property, runs } => {
+            Change::ReleaseProperty {
+                property,
+                runs,
+                fade,
+            } => {
                 let held = self.grabs.releasing(property, &runs);
                 let patch = Arc::clone(&self.patch);
                 self.grab_changes(run_visits(&held), false, |grabs| {
-                    grabs.let_go(Some(property), &held, &patch)
+                    grabs.let_go(Some(property), &held, &patch, fade)
                 })?;
                 Begun::Queued
             }
@@ -1511,7 +1519,7 @@ impl Sender {
     fn let_go_recorded(&mut self, runs: &[LightRun]) -> Result<(), Refusal> {
         let patch = Arc::clone(&self.patch);
         self.grab_changes(run_visits(runs), false, |grabs| {
-            grabs.let_go(None, runs, &patch)
+            grabs.let_go(None, runs, &patch, Duration::ZERO)
         })
     }
 
@@ -1814,14 +1822,18 @@ impl Sender {
                     brings: Brings::Nothing,
                 }),
                 PatchEffect::Gone { lights } => {
-                    sets.extend(self.grabs.let_go(None, &[lights], patch));
+                    sets.extend(self.grabs.let_go(None, &[lights], patch, Duration::ZERO));
                 }
                 PatchEffect::Rebind { lights } => {
                     sets.extend(self.grabs.rebind(&[lights], patch));
                 }
-                PatchEffect::Release { property, runs } => {
+                PatchEffect::Release {
+                    property,
+                    runs,
+                    fade,
+                } => {
                     let held = self.grabs.releasing(property, &runs);
-                    sets.extend(self.grabs.let_go(Some(property), &held, patch));
+                    sets.extend(self.grabs.let_go(Some(property), &held, patch, fade));
                 }
                 PatchEffect::Grab {
                     value,

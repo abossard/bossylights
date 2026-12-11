@@ -15,6 +15,7 @@ use crate::{
     OutputNumber, PatchCommand, Property, Rate, Refusal, Rgb, Run, Universes, Value,
 };
 use core::num::NonZeroU32;
+use core::time::Duration;
 use serde::Serialize;
 
 /// What the front owns. Only [`Project::update`] changes it.
@@ -369,14 +370,22 @@ impl Project {
                 Command::ReleaseIntensity { target } => patch(PatchCommand::Release {
                     target,
                     property: Property::Intensity,
+                    fade: Duration::ZERO,
                 }),
                 Command::ReleaseColour { target } => patch(PatchCommand::Release {
                     target,
                     property: Property::Colour,
+                    fade: Duration::ZERO,
                 }),
-                Command::ReleaseProperty { target, property } => {
-                    patch(PatchCommand::Release { target, property })
-                }
+                Command::ReleaseProperty {
+                    target,
+                    property,
+                    fade,
+                } => patch(PatchCommand::Release {
+                    target,
+                    property,
+                    fade: fade.duration(),
+                }),
                 Command::UpdateGrab { grab, value } => {
                     look_effect(LookCommand::UpdateGrab { grab, value })
                 }

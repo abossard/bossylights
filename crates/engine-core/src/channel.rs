@@ -117,7 +117,7 @@ pub enum Field {
 impl Field {
     /// Its channel, the coarse channel of a pair, and the fine channel of a pair, counted
     /// from 0 over the space.
-    fn channels(self) -> (Option<usize>, Option<usize>) {
+    pub(crate) fn channels(self) -> (Option<usize>, Option<usize>) {
         match self {
             Field::Byte(at) => (usize::try_from(at).ok(), None),
             Field::Word(pair) => (

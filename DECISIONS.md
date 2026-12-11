@@ -88,6 +88,7 @@ The owner made these decisions in two interviews on 2026-12-09. `(Q n)` is a que
 - Update stores each value back to its source: the cue or the palette that controls the channel below the programmer. The desk shows the list first. For a palette you select: change the palette, or only this cue. (M13)
 - The programmer has a Fade field. The default is 0 s. The time applies to Release and to each palette that you apply. (M22)
 - The field "Fade" of the programmer holds a time in seconds. Type a time, for example 1.5, then press Enter or leave the field, as for "Fade in" (A 39). The fade of a palette starts at the frame of the press. There each fade channel has its value at the output. (A 64)
+- A Release with a Fade time starts its fade at the frame of the press. There each fade channel of the programmer has its value at the output. Then it goes in a straight line to the value below (M20). Wheels, shutter and macro channels jump at the frame of the press. A new value on a channel stops the fade of that channel at once, and the fades of the other channels go on. Release all stops each fade at once. (A 65)
 
 ## Times
 

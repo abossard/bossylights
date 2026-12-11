@@ -8,6 +8,7 @@ use engine_core::{
 };
 use fixture_library::Fixture;
 use rig::{Patch, PatchEffect};
+use std::time::Duration;
 
 fn text(text: &str) -> Text {
     Text::new(text).unwrap()
@@ -89,7 +90,9 @@ fn said(effect: &PatchEffect) -> String {
             let property = format!("{:?}", value.property()).to_lowercase();
             format!("{property} {}", runs(of))
         }
-        PatchEffect::Release { property, runs: of } => format!(
+        PatchEffect::Release {
+            property, runs: of, ..
+        } => format!(
             "release {} {}",
             format!("{property:?}").to_lowercase(),
             runs(of)
@@ -373,6 +376,7 @@ fn a_patch_command_makes_a_new_patch_and_says_what_follows() {
             PatchCommand::Release {
                 target: fixture_(2),
                 property: Property::Colour,
+                fade: Duration::ZERO,
             },
             Ok(&["release colour 1+9"]),
             &[
@@ -386,6 +390,7 @@ fn a_patch_command_makes_a_new_patch_and_says_what_follows() {
             PatchCommand::Release {
                 target: Target::Light { light: 10 },
                 property: Property::Intensity,
+                fade: Duration::ZERO,
             },
             Ok(&["release intensity 9+1"]),
             &[
@@ -399,6 +404,7 @@ fn a_patch_command_makes_a_new_patch_and_says_what_follows() {
             PatchCommand::Release {
                 target: Target::Light { light: 2 },
                 property: Property::Intensity,
+                fade: Duration::ZERO,
             },
             Err(Refusal::NoSuchLight),
             &["1 PAR 3: Generic RGB, RGB at 1.37 (3) lights 1+1"],
@@ -409,6 +415,7 @@ fn a_patch_command_makes_a_new_patch_and_says_what_follows() {
             PatchCommand::Release {
                 target: fixture_(2),
                 property: Property::Colour,
+                fade: Duration::ZERO,
             },
             Err(Refusal::NotPatched),
             &["1 PAR 3: Generic RGB, RGB at 1.37 (3) lights 1+1"],

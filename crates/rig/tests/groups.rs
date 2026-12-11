@@ -9,6 +9,7 @@ use engine_core::{
 };
 use fixture_library::Fixture;
 use rig::{Patch, PatchEffect};
+use std::time::Duration;
 
 fn text(text: &str) -> Text {
     Text::new(text).unwrap()
@@ -91,9 +92,9 @@ fn said(effect: &PatchEffect) -> String {
         PatchEffect::Send(command) => format!("{command:?}"),
         PatchEffect::Gone { lights } => format!("gone {}", run(*lights)),
         PatchEffect::Rebind { lights } => format!("rebind {}", run(*lights)),
-        PatchEffect::Release { property, runs: of } => {
-            runs(format!("release {}", lower(*property)), of)
-        }
+        PatchEffect::Release {
+            property, runs: of, ..
+        } => runs(format!("release {}", lower(*property)), of),
         PatchEffect::Grab {
             value, runs: of, ..
         } => runs(lower(value.property()), of),
@@ -273,6 +274,7 @@ fn a_group_command_makes_new_groups_and_says_what_follows() {
                     group: text("front"),
                 },
                 property: Property::Intensity,
+                fade: Duration::ZERO,
             },
             Ok(&["release intensity 0+3"]),
             &["front: F3 F1 F2"],

@@ -10,7 +10,7 @@ use engine::{
     Members, Patch, Property, Rate, Refusal, Rgb, RunNumbers, Sender, Target, Text, Universes,
     Value,
 };
-use engine_core::{Brightness, MixRules, PatchCommand, Pixels};
+use engine_core::{Brightness, MixRules, PatchCommand, Pixels, Real};
 use mock::Heard;
 use std::sync::Arc;
 
@@ -373,6 +373,7 @@ fn a_light_let_go_does_not_veto_an_update_of_the_lights_still_held() {
     let release = Command::ReleaseProperty {
         target: Target::Fixture { fixture: 2 },
         property: Property::Colour,
+        fade: Real::default(),
     };
     assert_eq!(send(&mut sender, release), Ok(None));
     // black: the PAR alone still holds the grab

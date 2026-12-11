@@ -5,7 +5,7 @@
 mod mock;
 
 use engine::*;
-use engine_core::{PLAYS, Period, Pixels};
+use engine_core::{PLAYS, Period, Pixels, Real};
 use std::time::Duration;
 
 /// A strip of `pixels` RGB pixels at address 1 of universe 1.
@@ -235,6 +235,7 @@ fn with_reclamation_stalled_every_release_needs_only_a_place_in_the_queue() {
             Gesture::ReleaseProperty(target) => vec![Command::ReleaseProperty {
                 target,
                 property: Property::Colour,
+                fade: Real::default(),
             }],
             Gesture::EndGrab => vec![Command::EndGrab { grab }],
             Gesture::ReleaseAll => vec![Command::ReleaseAll],
@@ -243,6 +244,7 @@ fn with_reclamation_stalled_every_release_needs_only_a_place_in_the_queue() {
                 Command::ReleaseProperty {
                     target: grabbed,
                     property: Property::Colour,
+                    fade: Real::default(),
                 },
             ],
         };
