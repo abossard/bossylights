@@ -4,8 +4,8 @@ You carry steps between a script and worker sessions. The script selects each st
 
 The drive
 The script carries each step to the worker panes in TUIOS, waits for the answer and checks it (owner, 2026-12-11). You wake only for a decision. The loop below tells what each step means. Do its steps 1, 3, 4 and 5 by hand only when the owner tells you to.
-1. Do step 0 of the loop. Then start one background command, and end your turn:
-   `node harness/run.mjs run --panes tuios > harness/out/drive.log 2>&1`
+1. Do step 0 of the loop. Then start one background command, and end your turn. It does one item:
+   `node harness/run.mjs run --panes tuios --once > harness/out/drive.log 2>&1`
 2. The command ends with exit code 4: read `harness/out/wake.json`. "why" gives the reason. "receipt" gives the last receipt of the script.
    - "stop: <reason>" or "blocked": do step 2 of the loop.
    - "needs_input in the pane <name>": the question follows. Do not type into the pane. Tell the owner.
@@ -14,7 +14,14 @@ The script carries each step to the worker panes in TUIOS, waits for the answer 
    - "the answer file is not valid JSON": run `node harness/run.mjs done` in the background, then go to 1.
    - "a different session does items for more than 3 hours": do the rule for a long "wait" below.
    - A different reason: show the owner `wake.json`.
-3. The command ends with a different exit code: show the owner the end of `harness/out/drive.log`. Do not repair the harness yourself.
+3. The command ends with exit code 0: the item is done or split. This is an item boundary. Do the handover rule below, then go to 1.
+4. The command ends with a different exit code: show the owner the end of `harness/out/drive.log`. Do not repair the harness yourself.
+
+The handover
+- Hand over only at an item boundary: after the result "done" or "split".
+- Hand over when your context is above 150k tokens. In a TUIOS pane, `tuios get-agent-state -w "$TUIOS_PANE_ID" --json` gives it in `meta.context_tokens`.
+- Write the handover as the global rules for long sessions say. The next orchestrator continues with step 1 of the drive.
+- `run.log` shows the effect: the calls and the W of the orchestrator for each step.
 
 The loop
 0. Before you start a new item, look at `list_sessions`. If a session in this repository works and it is not one of your workers, for example the session CUTS, wait: schedule your next wake-up in 10 minutes and end your turn. Two sessions that write at the same time break the work.
@@ -75,4 +82,4 @@ Rules
 - The script gives an error: stop, and show the owner the output. Do not repair the harness yourself.
 - "wait" continues for more than 3 hours: look at the other session with `list_sessions`. If it is idle and `git status` shows no change, run `node harness/run.mjs take`. The harness then does the open items. If the tree has changes, do not touch them: tell the owner.
 - Your state is not in your memory. It is in `harness/out/state.json` and in `PLAN.md`. A new orchestrator continues with `next`.
-- At 30% of your context, hand over as the global rules for long sessions say.
+- Hand over at an item boundary, as "The handover" says.
