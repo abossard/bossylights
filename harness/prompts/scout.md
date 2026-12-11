@@ -4,7 +4,7 @@ Read first: your notes about the product in `harness/out/scout/NOTES.md`, if the
 
 Item {ID}: {TEXT}
 
-Your job: find what the desk does today for this item. Look at the behaviour of the product, not only at the code. The plan agent and the test agent read your report first.
+Your job: find what the desk does today for this item. Look at the behaviour of the product, not only at the code. The plan agent, the test agent and the build agent read your report first.
 
 1. Read the last test report in `reports/latest`. It shows the behaviour that the tests prove: the steps, a picture and the DMX values of each step.
 2. Operate the real desk on the garage rig.

@@ -327,7 +327,13 @@ const steps = [
       { want: { phase: "review", worker: "Check", fresh: true }, answer: { verdict: "pass", findings: [] } },
       { want: { result: "done", id: "FIRST" } },
     ],
-    check: (r) => { assert.equal(r.plan().FIRST, true); assert.equal(r.git("rev-parse HEAD"), r.git("rev-parse origin/main")); assert.match(r.git("log --format=%b -1"), /The cue model is in one file\./); },
+    check: (r) => {
+      assert.equal(r.plan().FIRST, true);
+      assert.equal(r.git("rev-parse HEAD"), r.git("rev-parse origin/main"));
+      assert.match(r.git("log --format=%b -1"), /The cue model is in one file\./);
+      assert.match(readFileSync(join(r.root, "harness/out/FIRST/build-prompt.md"), "utf8"), /### The report of the scout\n\n- works in part\n/);
+      assert.doesNotMatch(readFileSync(join(r.root, "harness/out/FIRST/review-prompt.md"), "utf8"), /The report of the scout/);
+    },
   },
   {
     name: "a build that fails the gate gets the same step again, with the reason and a warm session",

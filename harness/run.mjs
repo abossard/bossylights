@@ -186,7 +186,7 @@ export function fixedContext({ phase, text, plan, decisions, log, glossary, scou
     "### The newest entry of the handover log", "", newestHandover(plan), "",
     "### `git log --oneline -8`", "", log.trim(), "",
     ...(["test", "retest", "build", "repair", "review"].includes(phase) && glossary ? ["### `GLOSSARY.md`", "", glossary.trim(), ""] : []),
-    ...(["plan", "test"].includes(phase) && scout ? ["### The report of the scout", "", scout.trim(), ""] : []),
+    ...(["plan", "test", "build"].includes(phase) && scout ? ["### The report of the scout", "", scout.trim(), ""] : []),
   ].join("\n");
 }
 
