@@ -399,7 +399,7 @@ test("Execute is a grid of 8 columns and 8 rows, and each new cue stack puts its
     const options = execute.getByRole("button", { name: "Cue stack options", exact: true });
     await toggle(options, true);
     await third.click();
-    const optionsOf = execute.getByRole("region", { name: "Options of Cue stack 3", exact: true });
+    const optionsOf = page.getByRole("region", { name: "Options of Cue stack 3", exact: true });
     const columns = optionsOf.getByLabel("Columns", { exact: true });
     const rows = optionsOf.getByLabel("Rows", { exact: true });
     await expect(columns).toHaveValue("1");
@@ -498,7 +498,7 @@ test("Execute is a grid of 8 columns and 8 rows, and each new cue stack puts its
     for (const row of PRESSES) {
       await toggle(options, true);
       await execute.getByRole("button", { name: named(row.name) }).click();
-      const optionsOfRow = execute.getByRole("region", { name: `Options of ${row.name}`, exact: true });
+      const optionsOfRow = page.getByRole("region", { name: `Options of ${row.name}`, exact: true });
       await expectPress(optionsOfRow, "Hybrid");
       await pressOf(optionsOfRow, row.press);
       await expectPress(optionsOfRow, row.press);
@@ -523,7 +523,7 @@ test("Execute is a grid of 8 columns and 8 rows, and each new cue stack puts its
     const NEW_BUTTON: Presses = { name: "Cue stack 6", press: "Hybrid", lit: UV_HALF, tapStays: true, holdStays: false };
     await toggle(options, true);
     await sixth.click();
-    await expectPress(execute.getByRole("region", { name: "Options of Cue stack 6", exact: true }), "Hybrid");
+    await expectPress(page.getByRole("region", { name: "Options of Cue stack 6", exact: true }), "Hybrid");
     await toggle(options, false);
     await expectPresses(execute, THIRD, debugThird, NEW_BUTTON);
 
@@ -542,7 +542,7 @@ test("Execute is a grid of 8 columns and 8 rows, and each new cue stack puts its
     for (const row of [...PRESSES, NEW_BUTTON]) {
       await toggle(options, true);
       await execute.getByRole("button", { name: named(row.name) }).click();
-      await expectPress(execute.getByRole("region", { name: `Options of ${row.name}`, exact: true }), row.press);
+      await expectPress(page.getByRole("region", { name: `Options of ${row.name}`, exact: true }), row.press);
       await toggle(options, false);
     }
     await expectOutput(FOURTH, debugFourth, REST);
@@ -646,7 +646,7 @@ for (const refusal of REFUSALS) {
 
       // Open the options of Cue stack 1 and set the size of its button for this case. The desk accepts it.
       const options = execute.getByRole("button", { name: "Cue stack options", exact: true });
-      const optionsOf = execute.getByRole("region", { name: "Options of Cue stack 1", exact: true });
+      const optionsOf = page.getByRole("region", { name: "Options of Cue stack 1", exact: true });
       const fields = { Columns: optionsOf.getByLabel("Columns", { exact: true }), Rows: optionsOf.getByLabel("Rows", { exact: true }) };
       const [columns, rows] = refusal.size;
       await toggle(options, true);
@@ -730,7 +730,7 @@ async function changeLayout(execute: Locator, control: Locked["control"]) {
   if (control === "Move" || control === "Add page") return execute.getByRole("button", { name: control, exact: true }).click();
   await toggle(execute.getByRole("button", { name: "Cue stack options", exact: true }), true);
   await execute.getByRole("button", { name: named("Cue stack 1") }).click();
-  const optionsOf = execute.getByRole("region", { name: "Options of Cue stack 1", exact: true });
+  const optionsOf = execute.page().getByRole("region", { name: "Options of Cue stack 1", exact: true });
   if (control === "Press") await pressOf(optionsOf, "Flash");
   else await setField(optionsOf.getByLabel(control, { exact: true }), 2);
 }
@@ -761,7 +761,7 @@ for (const locked of LOCKS) {
       const grid = execute.getByRole("grid");
       const pages = execute.getByRole("tablist", { name: "Page", exact: true });
       const options = execute.getByRole("button", { name: "Cue stack options", exact: true });
-      const optionsOf = execute.getByRole("region", { name: "Options of Cue stack 1", exact: true });
+      const optionsOf = page.getByRole("region", { name: "Options of Cue stack 1", exact: true });
       const move = execute.getByRole("button", { name: "Move", exact: true });
       await recordCue(page, ENGINE, debug, "UV wash", 100, UV_FULL);
       const first = execute.getByRole("button", { name: named("Cue stack 1") });

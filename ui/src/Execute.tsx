@@ -1,4 +1,5 @@
 import { createMemo, createSignal, For, Index, Show, type Accessor } from "solid-js";
+import { Portal } from "solid-js/web";
 import type { Engine } from "./engine";
 import type { Button as Placed, ChaseOrder, Command, GridCell, HeldPress, Play, Playback, PlayId, Press, PriorityLevel, Reply, StackTiming } from "./engine-api";
 import { commandError, inputTarget, masterLevel, masterPercent } from "./PlaybackControls";
@@ -137,6 +138,7 @@ type OptionField = "columns" | "rows" | "fadeOut" | "soloGroup" | `fadeIn ${numb
  * While Move is pressed, a press on a button selects its cell and does not start or stop its cue stack. A press on a tab shows that page,
  * and Move stays on. A press on a free cell then moves the button there, and Move ends (A 34).
  * While Cue stack options is pressed, a press on a button opens the options of its cue stack and does not start or stop it.
+ * The options open in the region at the right of the grid, in the element `optionsIn`, and not on the grid (A 70).
  * The options set the priority level of the cue stack, its setting "Press" and its choice "Playback".
  * They also set the size of its button, its Fade out (A 40) and its solo group (A 48). When a cue stack of a solo group starts, each other cue stack of the group stops with its Fade out.
  * After "Rows", the options show one group for each cue: "Cue 1", "Cue 2" and more. Each group sets the Fade in (A 39), the Hold (A 49) and the Note of its cue (A 57).
@@ -156,7 +158,7 @@ type OptionField = "columns" | "rows" | "fadeOut" | "soloGroup" | `fadeIn ${numb
  * The desk refuses the removal of a cue stack that a cue refers to: the cue stack stays, and keeps on when it runs (A 61).
  * While "Used by" is pressed, a press on a button shows the Used by list of its cue stack: each cue that refers to it (A 62). The press does not start or stop the cue stack.
  */
-export function Execute(props: { engine: Engine; clearSelection: () => void }) {
+export function Execute(props: { engine: Engine; optionsIn: Accessor<HTMLElement | undefined>; clearSelection: () => void }) {
   const session = createMemo(() => props.engine.ready() ? Symbol() : undefined);
   const [reason, setReason] = createSignal("");
   const [move, setMove] = createSignal<Mode>("off");
@@ -503,40 +505,48 @@ export function Execute(props: { engine: Engine; clearSelection: () => void }) {
           )}
         </For>
       </div>
-      <Button kind="toggle" label="Move" state={move() === "off" ? "off" : "on"} {...offWith(off())} onPress={toggleMove} />
-      <Button kind="toggle" label="Cue stack options" state={options() === "off" ? "off" : "on"} {...offWith(off())} onPress={toggleOptions} />
-      <Field kind="text" label="Default Fade out" value={typedDefault() ?? String(props.engine.picture()?.default_fade_out ?? 0)} saves="enter or leave" refuse={secondsFault} {...offWith(off())} onText={(text) => void setDefaultFadeOut(text)} />
-      <Button kind="toggle" label="Remove" state={removing() ? "on" : "off"} {...offWith(off())} onPress={toggleRemove} />
-      <Button kind="toggle" label="Used by" state={using() === "off" ? "off" : "on"} {...offWith(off())} onPress={toggleUsedBy} />
-      <Show when={opened()}>
-        {(stack) => (
-          <section aria-label={`Options of ${stack().name}`}>
-            <Picker kind="segments" label="Priority level" options={named(LEVELS)} picked={stack().priority} {...offWith(off())} onPick={(name) => void setPriority(stack().look, name)} />
-            <Picker kind="segments" label="Press" options={named(PRESSES)} picked={stack().button.press} {...offWith(off())} onPick={(name) => void setPress(stack().look, name)} />
-            <Picker kind="segments" label="Held press" options={named(Object.values(HELD))} picked={HELD[stack().button.held]} {...offWith(off())} onPick={(name) => void setHeld(stack().look, name)} />
-            <Picker kind="segments" label="Playback" options={named(PLAYBACKS)} picked={stack().button.playback} {...offWith(off())} onPick={(name) => void setPlayback(stack().look, name)} />
-            <Field kind="text" label="Columns" value={typed().columns ?? String(stack().button.columns)} saves="enter or leave" refuse={sizeFault} {...offWith(off())} onText={(text) => void setSize(stack().look, { columns: text })} />
-            <Field kind="text" label="Rows" value={typed().rows ?? String(stack().button.rows)} saves="enter or leave" refuse={sizeFault} {...offWith(off())} onText={(text) => void setSize(stack().look, { rows: text })} />
-            <Index each={stack().cues}>
-              {(cue, at) => {
-                const number = at + 1;
-                return (
-                  <div role="group" aria-label={`Cue ${number}`}>
-                    <Show when={nameOf(cue().refers_to)}>{(name) => <span>{name()}</span>}</Show>
-                    <Field kind="text" label="Fade in" value={typed()[`fadeIn ${number}`] ?? String(cue().fade_in)} saves="enter or leave" refuse={secondsFault} {...offWith(off())} onText={(text) => void setFadeIn(stack().look, number, text)} />
-                    <Field kind="text" label="Hold" value={typed()[`hold ${number}`] ?? String(cue().hold)} saves="enter or leave" refuse={secondsFault} {...offWith(off())} onText={(text) => void setHold(stack().look, number, text)} />
-                    <Field kind="text" label="Note" clears value={typed()[`note ${number}`] ?? cue().note} saves="enter or leave" {...offWith(off())} onText={(text) => void setNote(stack().look, number, text)} />
-                  </div>
-                );
-              }}
-            </Index>
-            <Button label="Record" {...offWith(off())} onPress={() => void recordCue(stack().look)} />
-            <Picker kind="list" label="Refer to cue stack" options={named(othersOf(stack().look).map((each) => each.name))} picked="" {...offWith(off())} onPick={(name) => void referTo(stack().look, name)} />
-            <Picker kind="segments" label="Timing" options={named(Object.values(TIMINGS))} picked={TIMINGS[stack().timing]} {...offWith(off())} onPick={(name) => void setTiming(stack().look, name)} />
-            <Picker kind="segments" label="Order" options={named(Object.values(ORDERS))} picked={ORDERS[stack().order]} {...offWith(off())} onPick={(name) => void setOrder(stack().look, name)} />
-            <Field kind="text" label="Fade out" value={typed().fadeOut ?? String(stack().fadeOut)} saves="enter or leave" refuse={secondsFault} {...offWith(off())} onText={(text) => void setFadeOut(stack().look, text)} />
-            <Field kind="text" label="Solo group" value={typed().soloGroup ?? stack().soloGroup} saves="enter or leave" {...offWith(off())} onText={(text) => void setSoloGroup(stack().look, text)} />
-          </section>
+      <div class="execute-tools">
+        <Button kind="toggle" label="Move" state={move() === "off" ? "off" : "on"} {...offWith(off())} onPress={toggleMove} />
+        <Button kind="toggle" label="Cue stack options" state={options() === "off" ? "off" : "on"} {...offWith(off())} onPress={toggleOptions} />
+        <Field kind="text" label="Default Fade out" value={typedDefault() ?? String(props.engine.picture()?.default_fade_out ?? 0)} saves="enter or leave" refuse={secondsFault} {...offWith(off())} onText={(text) => void setDefaultFadeOut(text)} />
+        <Button kind="toggle" label="Remove" state={removing() ? "on" : "off"} {...offWith(off())} onPress={toggleRemove} />
+        <Button kind="toggle" label="Used by" state={using() === "off" ? "off" : "on"} {...offWith(off())} onPress={toggleUsedBy} />
+      </div>
+      <Show when={props.optionsIn()}>
+        {(mount) => (
+          <Portal mount={mount()}>
+            <Show when={opened()}>
+              {(stack) => (
+                <section aria-label={`Options of ${stack().name}`}>
+                  <Picker kind="segments" label="Priority level" options={named(LEVELS)} picked={stack().priority} {...offWith(off())} onPick={(name) => void setPriority(stack().look, name)} />
+                  <Picker kind="segments" label="Press" options={named(PRESSES)} picked={stack().button.press} {...offWith(off())} onPick={(name) => void setPress(stack().look, name)} />
+                  <Picker kind="segments" label="Held press" options={named(Object.values(HELD))} picked={HELD[stack().button.held]} {...offWith(off())} onPick={(name) => void setHeld(stack().look, name)} />
+                  <Picker kind="segments" label="Playback" options={named(PLAYBACKS)} picked={stack().button.playback} {...offWith(off())} onPick={(name) => void setPlayback(stack().look, name)} />
+                  <Field kind="text" label="Columns" value={typed().columns ?? String(stack().button.columns)} saves="enter or leave" refuse={sizeFault} {...offWith(off())} onText={(text) => void setSize(stack().look, { columns: text })} />
+                  <Field kind="text" label="Rows" value={typed().rows ?? String(stack().button.rows)} saves="enter or leave" refuse={sizeFault} {...offWith(off())} onText={(text) => void setSize(stack().look, { rows: text })} />
+                  <Index each={stack().cues}>
+                    {(cue, at) => {
+                      const number = at + 1;
+                      return (
+                        <div role="group" aria-label={`Cue ${number}`}>
+                          <Show when={nameOf(cue().refers_to)}>{(name) => <span>{name()}</span>}</Show>
+                          <Field kind="text" label="Fade in" value={typed()[`fadeIn ${number}`] ?? String(cue().fade_in)} saves="enter or leave" refuse={secondsFault} {...offWith(off())} onText={(text) => void setFadeIn(stack().look, number, text)} />
+                          <Field kind="text" label="Hold" value={typed()[`hold ${number}`] ?? String(cue().hold)} saves="enter or leave" refuse={secondsFault} {...offWith(off())} onText={(text) => void setHold(stack().look, number, text)} />
+                          <Field kind="text" label="Note" clears value={typed()[`note ${number}`] ?? cue().note} saves="enter or leave" {...offWith(off())} onText={(text) => void setNote(stack().look, number, text)} />
+                        </div>
+                      );
+                    }}
+                  </Index>
+                  <Button label="Record" {...offWith(off())} onPress={() => void recordCue(stack().look)} />
+                  <Picker kind="list" label="Refer to cue stack" options={named(othersOf(stack().look).map((each) => each.name))} picked="" {...offWith(off())} onPick={(name) => void referTo(stack().look, name)} />
+                  <Picker kind="segments" label="Timing" options={named(Object.values(TIMINGS))} picked={TIMINGS[stack().timing]} {...offWith(off())} onPick={(name) => void setTiming(stack().look, name)} />
+                  <Picker kind="segments" label="Order" options={named(Object.values(ORDERS))} picked={ORDERS[stack().order]} {...offWith(off())} onPick={(name) => void setOrder(stack().look, name)} />
+                  <Field kind="text" label="Fade out" value={typed().fadeOut ?? String(stack().fadeOut)} saves="enter or leave" refuse={secondsFault} {...offWith(off())} onText={(text) => void setFadeOut(stack().look, text)} />
+                  <Field kind="text" label="Solo group" value={typed().soloGroup ?? stack().soloGroup} saves="enter or leave" {...offWith(off())} onText={(text) => void setSoloGroup(stack().look, text)} />
+                </section>
+              )}
+            </Show>
+          </Portal>
         )}
       </Show>
       <Show when={shownUse()}>

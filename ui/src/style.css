@@ -35,6 +35,34 @@ main {
   margin-inline: auto;
 }
 
+/* Show and Stage: the grid is at the left. Running and the options of a cue stack are in one region at the right, and each side scrolls on its own, so the grid never moves (A 70). */
+.layout-show {
+  display: flex;
+  gap: var(--sp-4);
+  height: 100%;
+}
+
+.layout-show[hidden] {
+  display: none;
+}
+
+.layout-grid {
+  flex: 1 1 0;
+  min-width: 0;
+  overflow: auto;
+}
+
+.layout-side {
+  flex: none;
+  width: 20rem;
+  overflow: auto;
+}
+
+.layout-side .pane {
+  max-width: none;
+  margin-inline: 0;
+}
+
 .bar {
   display: flex;
   flex-wrap: wrap;
@@ -315,12 +343,22 @@ main {
   height: auto;
 }
 
+/* The controls of Execute stay at the bottom of the column when the grid is taller than the window, so that a press on them never scrolls the grid (A 71). */
+.execute-tools {
+  position: sticky;
+  bottom: 0;
+  z-index: 2;
+  flex-basis: 100%;
+  background: var(--ground);
+}
+
 /* The selected cell: the button that Move moves. */
 .execute-cell[aria-selected="true"] {
   background: var(--paper);
 }
 
 .execute,
+.execute-tools,
 .patch-at,
 .programmer-fixtures,
 .programmer-groups,

@@ -50,6 +50,24 @@ async function faderTo(fader: Locator, percent: number) {
   await expect(fader).toHaveAttribute("aria-valuenow", String(percent));
 }
 
+/** Presses the toggle button `button` and checks that it is then `pressed`. */
+async function toggle(button: Locator, pressed: boolean) {
+  await button.click();
+  await expect(button).toHaveAttribute("aria-pressed", String(pressed));
+}
+
+/** The edges of a view on the screen, in whole pixels. */
+type Rect = { left: number; top: number; right: number; bottom: number };
+
+async function rectOf(view: Locator): Promise<Rect> {
+  const box = await view.boundingBox();
+  if (!box) throw new Error("The view is not on the screen.");
+  return { left: Math.round(box.x), top: Math.round(box.y), right: Math.round(box.x + box.width), bottom: Math.round(box.y + box.height) };
+}
+
+/** True when the two views have no area in common. */
+const apart = (a: Rect, b: Rect) => a.right <= b.left || b.right <= a.left || a.bottom <= b.top || b.bottom <= a.top;
+
 /** One press or move on a control of the bar, and the output after it. The Mover is at full intensity in the programmer, and the Grand Master at 100% until a row changes it. */
 type BarRow = { layout: Layout; control: string; act: (bar: Locator) => Promise<void>; mover: number; why: string };
 
@@ -98,7 +116,10 @@ const BAR_ROWS: BarRow[] = [
 // A press on a layout button changes no value. The selection and the intensity of the programmer, and the debug mode of the output, stay when the operator comes back (A 67).
 // The operator sets the Mover to full in Programmer. Then the operator operates the Grand Master, Blackout and Release in the bar, each from another layout.
 // Release in the bar removes the values of the selection from the programmer, in each layout (A 68).
-test("the bar holds Blackout, the layout buttons, Lock, Release and the Grand Master in each layout, and a press on a layout button shows its layout only", { tag: ["@DESK-BAR"] }, async ({ page, engine: ENGINE }) => {
+// OPTIONS-SIDE (owner, 2026-12-11; A 70): in Show, Running and the options of a cue stack are in one fixed region at the right of Execute. The options never open on the grid.
+// The operator records two cue stacks of the Mover, at 50% and at full, and shows Show. Running is at the right of the grid. "Cue stack options" and the button of Cue stack 1 open its options in the same region.
+// The grid does not move or change its size, and Running and the options are on the screen together. The options work there: High for Cue stack 1 gives the Mover 128, and Stop in Running gives the Mover 255.
+test("the bar holds Blackout, the layout buttons, Lock, Release and the Grand Master in each layout, and a press on a layout button shows its layout only; in Show, Running and the Cue stack options are in one fixed region at the right of the grid, and the options never open on the grid", { tag: ["@DESK-BAR", "@OPTIONS-SIDE"] }, async ({ page, engine: ENGINE }) => {
   const udp = createSocket("udp4");
   await new Promise<void>((bound) => udp.bind(0, "127.0.0.1", bound));
   const to = `127.0.0.1:${udp.address().port}`;
@@ -164,6 +185,95 @@ test("the bar holds Blackout, the layout buttons, Lock, Release and the Grand Ma
       await act(bar);
       await expect.poll(() => levels(ENGINE), { message: `${control} in ${layout}: ${why}` }).toEqual(levelsOf(mover));
     }
+
+    // OPTIONS-SIDE: the operator records two cue stacks of the Mover in Programmer. Cue stack 1 holds 50% and Cue stack 2 holds full. Both start on the level Normal: the higher intensity has control.
+    const execute = VIEWS.Execute(page);
+    const grid = execute.getByRole("grid");
+    const running = VIEWS.Running(page);
+    const stackButton = (name: string) => grid.getByRole("button", { name: new RegExp(`^${name}\\b`) });
+    const optionsOf = (name: string) => page.getByRole("region", { name: `Options of ${name}`, exact: true });
+    const optionsButton = execute.getByRole("button", { name: "Cue stack options", exact: true });
+    const itemOf = (name: string) => running.getByRole("listitem").filter({ has: page.getByText(name, { exact: true }) });
+    const mover = programmer.getByRole("button", { name: "Mover", exact: true });
+    const recordMover = async (percent: number, level: number, name: string) => {
+      await showLayout(page, "Programmer");
+      if ((await mover.getAttribute("aria-pressed")) !== "true") await mover.click();
+      await expect(mover).toHaveAttribute("aria-pressed", "true");
+      await faderTo(intensity, percent);
+      await expect.poll(() => levels(ENGINE), { message: `The Mover at ${percent}% in the programmer` }).toEqual(levelsOf(level));
+      await programmer.getByRole("button", { name: "Record", exact: true }).click();
+      await expect(mover).toHaveAttribute("aria-pressed", "false");
+      await showLayout(page, "Show");
+      await expect(stackButton(name), `${name} starts`).toHaveAttribute("aria-pressed", "true");
+      await expect.poll(() => levels(ENGINE), { message: `${name} plays the Mover at ${percent}%` }).toEqual(levelsOf(level));
+    };
+    await recordMover(50, 128, "Cue stack 1");
+    await recordMover(100, 255, "Cue stack 2");
+    await expect(running.getByRole("listitem")).toHaveCount(2);
+
+    // A view of the region is at the right of Execute and on the screen, and the page does not scroll. Its edges stay in the window.
+    const expectAtRight = async (view: Locator, name: string) => {
+      const at = await rectOf(view);
+      expect(at.left, `${name} is at the right of Execute`).toBeGreaterThanOrEqual((await rectOf(execute)).right);
+      expect(at.right, `${name} is inside the window`).toBeLessThanOrEqual(await page.evaluate(() => window.innerWidth));
+      await expect(view, `${name} is on the screen`).toBeInViewport();
+      expect(await scrolls(page), `the page does not scroll with ${name}`).toBe(false);
+    };
+    // The grid with its cells and its buttons: its place and its size.
+    const gridNow = async () => ({ execute: await rectOf(execute), grid: await rectOf(grid), button: await rectOf(stackButton("Cue stack 1")) });
+    const gridBefore = await gridNow();
+    await expectAtRight(running, "Running");
+    const runningBefore = await rectOf(running);
+
+    // "Cue stack options", then the button of Cue stack 1 (A 27): the options open at the right of the grid, beside Running and not over it. The press does not start or stop a cue stack: the Mover stays at full.
+    await toggle(optionsButton, true);
+    await stackButton("Cue stack 1").click();
+    const options = optionsOf("Cue stack 1");
+    await expect(options).toBeVisible();
+    await expect(stackButton("Cue stack 1")).toHaveAttribute("aria-pressed", "true");
+    await expect(stackButton("Cue stack 2")).toHaveAttribute("aria-pressed", "true");
+    await expect.poll(() => levels(ENGINE)).toEqual(levelsOf(255));
+    await expectAtRight(options, "The options of Cue stack 1");
+    await expectAtRight(running, "Running with the options open");
+    const optionsAt = await rectOf(options);
+    expect(apart(optionsAt, await rectOf(running)), "The options do not cover Running").toBe(true);
+    expect(apart(optionsAt, await rectOf(grid)), "The options do not open on the grid").toBe(true);
+    expect(await gridNow(), "The grid keeps its place and its size when the options open").toEqual(gridBefore);
+    const runningOpen = await rectOf(running);
+    expect([runningOpen.left, runningOpen.right], "Running stays in its column when the options open").toEqual([runningBefore.left, runningBefore.right]);
+
+    // The options work in the region. Cue stack 1 on the level High has control of the Mover at 50%: the output has 128 and not 255.
+    const high = options.getByRole("radiogroup", { name: "Priority level", exact: true }).getByRole("radio", { name: "High", exact: true });
+    await high.click();
+    await expect(high).toHaveAttribute("aria-checked", "true");
+    await expect.poll(() => levels(ENGINE), { message: "High: Cue stack 1 has control of the Mover" }).toEqual(levelsOf(128));
+
+    // Stop in Running works while the options are open. Cue stack 1 stops, and Cue stack 2 on the level Normal has the Mover at full again.
+    await itemOf("Cue stack 1").getByRole("button", { name: "Stop", exact: true }).click();
+    await expect(running.getByRole("listitem")).toHaveCount(1);
+    await expect(stackButton("Cue stack 1")).toHaveAttribute("aria-pressed", "false");
+    await expect.poll(() => levels(ENGINE), { message: "Stop in Running: Cue stack 2 keeps the Mover" }).toEqual(levelsOf(255));
+    await expectAtRight(running, "Running after a stop");
+
+    // The options of another cue stack open in the same region, with the same left and right edge, and do not start or stop the cue stack.
+    await stackButton("Cue stack 2").click();
+    const second = optionsOf("Cue stack 2");
+    await expect(second).toBeVisible();
+    await expect(stackButton("Cue stack 2")).toHaveAttribute("aria-pressed", "true");
+    await expectAtRight(second, "The options of Cue stack 2");
+    const secondAt = await rectOf(second);
+    expect([secondAt.left, secondAt.right], "The options of each cue stack have the same column").toEqual([optionsAt.left, optionsAt.right]);
+    expect(apart(secondAt, await rectOf(grid)), "The options of Cue stack 2 do not open on the grid").toBe(true);
+    expect(await gridNow(), "The grid keeps its place and its size for the options of Cue stack 2").toEqual(gridBefore);
+    await expect.poll(() => levels(ENGINE)).toEqual(levelsOf(255));
+
+    // "Cue stack options" again closes the options, and the grid has its first place and size. Stop in Running stops Cue stack 2: the Mover is at rest.
+    await toggle(optionsButton, false);
+    await expect(second).toHaveCount(0);
+    expect(await gridNow(), "The grid keeps its place and its size when the options close").toEqual(gridBefore);
+    await itemOf("Cue stack 2").getByRole("button", { name: "Stop", exact: true }).click();
+    await expect(running.getByRole("listitem")).toHaveCount(0);
+    await expect.poll(() => levels(ENGINE), { message: "Both cue stacks are stopped: the Mover is at rest" }).toEqual(levelsOf(0));
 
     // The view of the output in Outputs shows the same values: the Mover is released, so only the colour macro at 5 is lit.
     await showLayout(page, "Outputs");

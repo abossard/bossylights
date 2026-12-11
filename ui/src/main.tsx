@@ -156,9 +156,13 @@ function AddOutput(props: { engine: Engine }) {
   );
 }
 
+/** The views of the fixed regions: the grid at the left, and Running with the options of a cue stack at the right (A 70). */
+const SHOW_VIEWS: readonly View[] = ["Playback", "Execute", "Running"];
+
 /**
  * The desk is a frame in the window (A 66): the layout fills the window above the bar, and the page does not scroll.
  * Each view stays on the page and is hidden in a layout that does not show it, so a press on a layout button keeps the state of each view (A 67).
+ * Running and the options of a cue stack are in one region at the right of Execute. The options never open on the grid (A 70).
  */
 function App() {
   const address = engineAddress();
@@ -169,6 +173,8 @@ function App() {
   /** The Fade of the programmer: the Programmer sets it, and Release in the bar uses it. */
   const fade = createSignal(0);
   const layout = createSignal<Layout>("Show");
+  /** The place in the side region where Execute opens the options of a cue stack. */
+  const [options, setOptions] = createSignal<HTMLElement>();
   const Pane = (props: { view: View; children: JSX.Element }) => (
     <div class="pane" hidden={!shows(layout[0](), props.view)}>
       {props.children}
@@ -177,15 +183,24 @@ function App() {
   return (
     <main>
       <div class="layout">
-        <Pane view="Playback">
-          <PlaybackControls engine={engine} />
-        </Pane>
-        <Pane view="Execute">
-          <Execute engine={engine} clearSelection={() => setSelection(NONE)} />
-        </Pane>
-        <Pane view="Running">
-          <Running engine={engine} />
-        </Pane>
+        <div class="layout-show" hidden={!SHOW_VIEWS.some((view) => shows(layout[0](), view))}>
+          <div class="layout-grid">
+            <Pane view="Playback">
+              <PlaybackControls engine={engine} />
+            </Pane>
+            <Pane view="Execute">
+              <Execute engine={engine} optionsIn={options} clearSelection={() => setSelection(NONE)} />
+            </Pane>
+          </div>
+          <div class="layout-side">
+            <Pane view="Running">
+              <Running engine={engine} />
+            </Pane>
+            <Pane view="Execute">
+              <div ref={setOptions} />
+            </Pane>
+          </div>
+        </div>
         <Pane view="Outputs">
           <ShowFileControls engine={engine} />
           <AddOutput engine={engine} />

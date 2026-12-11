@@ -180,6 +180,8 @@ The owner made these decisions in two interviews on 2026-12-09. `(Q n)` is a que
 - A layout shows only its views. Show has Execute, Playback and Running. Programmer has the Programmer. Patch has Patch. Outputs has the output list, the show file controls and the frame. Stage has Execute and Running. A press on a layout button keeps the selection, the values of the programmer, the Fade and the Debug mode of each output. (A 67)
 - Release in the bar does what Release in the Programmer does, in each layout: it removes the values of the selection from the programmer, with the Fade of the programmer. (A 68)
 - The bar is at the bottom of the window, as the layout buttons in MagicQ. The status line with the connection and the engine address is under it. A layout that is taller than the window scrolls in its own area. (A 69)
+- In Show, Running and the options of a cue stack are in one fixed region at the right of Execute. The options open there and never on the grid. The grid, its cells and its buttons keep their place and size when the options open and close. Running and the options are on the screen together, and the page does not scroll. (owner, 2026-12-11; A 70)
+- When the window is lower than Execute, the left column of Show scrolls, and the controls of Execute (Move, Cue stack options, Default Fade out, Remove and Used by) stay at its bottom. A press on a control does not move the grid. (A 71)
 
 ## Outputs, controllers and music
 
