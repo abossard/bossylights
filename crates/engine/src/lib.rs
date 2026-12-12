@@ -325,6 +325,7 @@ impl Engine {
             timings,
         })?;
         let life = Arc::clone(&shared.life);
+        let ended = clock.clone();
         let (tick, priority) = rt_thread::spawn("tick", move |priority| {
             let mut ticker = ticker;
             // The joiner owns device cleanup, even on unwind. A failed ticker is only dropped.
@@ -332,6 +333,7 @@ impl Engine {
                 let _unwinds = TickGuard(&life);
                 ticker.run(priority);
             }));
+            ended.tick_ended();
             ticker
         })?;
         let (sends, open) = Sends::noting(open);

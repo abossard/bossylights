@@ -258,7 +258,7 @@ impl Device for HeldEnd {
     fn terminate(&mut self) {
         self.entered.store(true, Ordering::Release);
         while !self.release.load(Ordering::Acquire) {
-            thread::sleep(Duration::from_millis(1)); // poll
+            thread::yield_now();
         }
     }
 }

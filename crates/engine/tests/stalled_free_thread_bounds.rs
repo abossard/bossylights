@@ -74,17 +74,26 @@ fn each_live_plan_swap_reserves_a_return_and_release_keeps_its_place() {
     let play = start(&mut sender, 1);
     let at = wakes.wake().unwrap();
 
-    // The patch retired the empty writer table and the playing Wave owns one
-    // return. Every subsequent live replacement must book one additional entry.
+    // Every live replacement books one more return entry, and the stalled free thread
+    // gives none back. So the swaps go in until the return entries are full: the test
+    // measures that room from the state that it starts at, and assumes no count of entries
+    // that the setup took. A wake after each 32 swaps empties the command queue, so the
+    // refusal comes from the return entries.
     let returns = engine::QUEUE + engine::MAX_OUTPUTS;
     assert!(sender.looks().plan(1).unwrap().bytes() * returns < PLAN_BYTES);
-    let swaps = u16::try_from(returns - 2).unwrap();
-    for marker in 1..=swaps {
-        sender.send(wave(marker)).unwrap();
-        if marker % 32 == 0 {
+    let mut swaps: u16 = 0;
+    loop {
+        match sender.send(wave(swaps + 1)) {
+            Ok(()) => swaps += 1,
+            Err(Unsent::Refused(Refusal::QueueFull)) => break,
+            Err(other) => panic!("swap {}: {other:?}", swaps + 1),
+        }
+        if swaps.is_multiple_of(32) {
             wakes.wake_at(at).unwrap();
         }
     }
+    // Each swap took one of the return entries.
+    assert!(swaps > 0 && usize::from(swaps) < returns, "{swaps} swaps");
     engine.latest();
     wakes.wake_at(at).unwrap();
     assert_eq!(shown(engine.latest()), swaps);

@@ -1,14 +1,41 @@
+import { readFileSync } from "node:fs";
 import { sent } from "../api";
 import { expect, test } from "../engine";
 import { useLayout } from "../layout";
 import { plugWidget } from "../widget";
 
 // TEST-LIMITS-ENGINE (DP1 output pipeline, DP4 frame mixer): no wait and no poll of the tests in `crates/engine/tests/` and `crates/outputs/tests/` has a time limit that no requirement gives.
+// ENGINE-TESTS-DELTAS (FR1, DP1 output pipeline, DP4 frame mixer): no test of the 2 folders sleeps, and each test reads a frame as a delta from the frame that it starts at.
+// A test measures a room until the engine refuses, and assumes no count that its setup took.
 // The checks of these Rust files are Rust tests in the module `crates/outputs/tests/test_waits/mod.rs`. Each test target of the 2 folders has it, so the gate runs them
 // when a file of the folders changes. They keep the short read slice of the DMX USB Pro reader,
 // the end of the fake DMX USB Pro with no read limit, and the order of each test gate: it lets go when it drops, and it drops before the engine or the device.
 // Each test target of the 2 folders has `#![deny(warnings)]`, so a warning fails its build in the gate.
+// `Wakes::until` in `crates/engine/src/wake.rs` is a product file, so this spec reads it: the wait of a test for the stepped tick lasts until its event.
 // This test keeps the UI part: a press in the UI still gives the same DMX values at the output, on a DMX USB Pro and on a DDP device.
+
+const WAKE = "crates/engine/src/wake.rs";
+
+/** The code of a Rust source with no comment: a comment that names a limit is no limit. */
+const codeOf = (source: string) =>
+  source
+    .replace(/\/\*[\s\S]*?\*\//g, "")
+    .split("\n")
+    .map((line) => line.replace(/(^|\s)\/\/.*$/, "$1"))
+    .join("\n");
+
+/** The body of the first function `name` in `code`, with its braces. An empty text if the code has no such function. */
+const bodyOf = (code: string, name: string) => {
+  const at = code.search(new RegExp(`\\bfn\\s+${name}\\s*[(<]`));
+  const open = at < 0 ? -1 : code.indexOf("{", at);
+  if (open < 0) return "";
+  let depth = 0;
+  for (let i = open; i < code.length; i++) {
+    if (code[i] === "{") depth++;
+    else if (code[i] === "}" && --depth === 0) return code.slice(open, i + 1);
+  }
+  return code.slice(open);
+};
 
 /** The DMX values that output `output` of `engine` sends on universe 1: the 2 intensities of the Mover, its colour channels and its channel 21, and each channel that is not 0. */
 const universe1 = async (engine: string, output: number) => {
@@ -19,7 +46,7 @@ const universe1 = async (engine: string, output: number) => {
 
 test(
   "a press in the UI gives the same DMX values at a DMX USB Pro and a DDP output as before: the operator adds both outputs, records the Mover at full Red and at half intensity with full Blue, and both outputs send the HTP intensity and the LTP colour",
-  { tag: ["@TEST-LIMITS-ENGINE"] },
+  { tag: ["@TEST-LIMITS-ENGINE", "@ENGINE-TESTS-DELTAS"] },
   async ({ page, engine: ENGINE, adapters, network, frames, clock }) => {
     // DP1 output pipeline: a DMX USB Pro and a DDP device are on the network. The operator adds an output for each on universe 1 and turns on its debug mode.
     await page.goto(`/?engine=ws://${ENGINE}/api`);
@@ -117,5 +144,24 @@ test(
     } finally {
       await widget.unplug();
     }
+  },
+);
+
+test(
+  "`Wakes::until` waits for the stepped tick until its event: it has no time limit of 10 s, and the drop of `Wakes` still lets the tick run before the engine drops",
+  { tag: ["@ENGINE-TESTS-DELTAS"] },
+  () => {
+    const code = codeOf(readFileSync(WAKE, "utf8"));
+    const until = bodyOf(code, "until");
+    expect(until, `${WAKE} has Wakes::until`).not.toBe("");
+    // A slow run waits and does not fail: no wait of a test for the tick or the outputs gives up after a time.
+    expect.soft(code.match(/\bGIVE_UP\b/)?.[0], `${WAKE} gives a time limit to the waits of a test`).toBeUndefined();
+    expect.soft(until.match(/\belapsed\(\)|\bTimedOut\b/)?.[0], "Wakes::until compares the time since its start with a limit").toBeUndefined();
+    expect.soft(until, "Wakes::until looks again until `done` holds").toMatch(/\bwhile\s+!\s*done\(/);
+    // The order of the gate before the engine: `Wakes` drops before the engine, and its drop lets the tick wake on its own.
+    // So a test that fails while it holds the tick does not wait for ever in the drop of the engine.
+    const drop = code.search(/\bimpl\s+Drop\s+for\s+Wakes\b/);
+    expect(drop, `${WAKE} has a Drop for Wakes`).toBeGreaterThanOrEqual(0);
+    expect(bodyOf(code.slice(drop), "drop"), "the drop of Wakes lets the tick run").toMatch(/\bself\.run\(\)/);
   },
 );

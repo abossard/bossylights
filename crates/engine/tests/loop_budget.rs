@@ -100,18 +100,21 @@ fn releasing_a_full_budget_loop_leaves_room_for_the_next_manual_press() {
     let Begun::Started { play } = sender.begin(start(1), &[]).unwrap() else {
         panic!("the Wave did not start");
     };
+    // The frames of this test count from the frame that it starts at.
+    let first = heard.frames();
     engine.latest();
     wakes.wake().unwrap();
     assert!(engine.latest().active_plays().any(|row| row.play == play));
-    mock::wait_until(|| heard.frames() == 1);
+    wakes.written().unwrap();
 
     // Both commands precede the same cutoff. A released looping Wave has no
     // terminal sample, and only the new one-light cue can be mixed.
     sender.send(Command::ReleaseHold { play }).unwrap();
     let press = sender.send(start(2));
     wakes.wake().unwrap();
-    mock::wait_until(|| heard.frames() == 2);
-    let next = heard.first_channel_of(2);
+    wakes.written().unwrap();
+    // The frame of the second wake.
+    let next = heard.first_channel_of(first + 2);
     wakes.run();
 
     assert_eq!((press, next), (Ok(()), Some(255)));
@@ -146,8 +149,10 @@ fn a_palette_edit_fits_when_it_replaces_a_loop_with_the_same_work() {
     ] {
         sender.send(command).unwrap();
     }
+    let first = heard.frames();
     wakes.wake().unwrap();
-    mock::wait_until(|| heard.frames() == 1);
+    wakes.written().unwrap();
+    assert_eq!(heard.frames(), first + 1, "the wake wrote its frame");
     assert_eq!([heard.level(1, 1), heard.level(1, 2)], [255, 0]);
 
     // The only queued change swaps the plan before sampling this loop. No
@@ -159,7 +164,8 @@ fn a_palette_edit_fits_when_it_replaces_a_loop_with_the_same_work() {
         intensity: u16::MAX,
     });
     wakes.wake().unwrap();
-    mock::wait_until(|| heard.frames() == 2);
+    wakes.written().unwrap();
+    assert_eq!(heard.frames(), first + 2, "the second wake wrote its frame");
     let next = [heard.level(1, 1), heard.level(1, 2)];
     wakes.run();
 

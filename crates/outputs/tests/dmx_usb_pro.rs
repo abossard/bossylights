@@ -3,10 +3,6 @@
 //! new port by itself.
 
 #![deny(warnings)]
-#![expect(
-    clippy::disallowed_methods,
-    reason = "the test waits between frames; it is not the output thread"
-)]
 
 mod common;
 mod test_waits;
@@ -24,7 +20,7 @@ use std::time::Duration;
 /// Takes the frame once the link is free: a busy link drops it, so try again until it is accepted.
 fn take_when_free(device: &mut DmxUsbPro, frame: &[u8]) {
     while device.take(frame) != Outcome::Accepted {
-        thread::sleep(Duration::from_millis(1)); // poll
+        thread::yield_now();
     }
 }
 
@@ -89,7 +85,7 @@ fn an_unplugged_port_fails_until_the_port_thread_opens_a_new_one() {
     drop(fake.next_end()); // unplugged
     let mut seen = vec![];
     while seen.last() != Some(&Outcome::Accepted) || !seen.contains(&Outcome::Failed) {
-        thread::sleep(Duration::from_millis(25)); // poll
+        thread::yield_now();
         let outcome = device.take(&frame);
         if seen.last() != Some(&outcome) {
             seen.push(outcome);
@@ -122,10 +118,11 @@ struct Stuck {
 /// Takes a frame with a new level on channel 1 each time until the port thread waits in
 /// the middle of a message, one more queued (nobody reads the port). No clock: while the
 /// port is healthy, `take` drops only until the port thread took the queued frame, and the
-/// longest such run of drops is its pace, counted in polls (0 on a runner that polls
-/// slower than a link time). Once a healthy cycle was seen (3 frames accepted), a run of
-/// drops more than three times the pace, at least 6 polls, is a write that waits. A slow runner polls less often
-/// and so counts a shorter pace: the wait stays a few link times, far inside the 500 ms a
+/// longest such run of drops is its pace, counted in polls. A poll does not pause: it lets
+/// the other threads run. Once a healthy cycle was seen (3 frames accepted: the one
+/// written, the one that the port thread took after its link time, and the one queued), a
+/// run of drops more than three times the pace is a write that waits. A slow runner polls
+/// less often and so counts a shorter pace: the wait stays a few link times, far inside the 500 ms a
 /// stall may take. A runner that pauses past that loses the port on the way; the port
 /// thread opens a new one, which fills the same way, and `end` becomes its end. The new
 /// port counts its pace again from its first accepted frame: one long run (a late port
@@ -153,14 +150,14 @@ fn take_until_stuck(device: &mut DmxUsbPro, fake: &mut Fake, end: &mut TTYPort) 
             Outcome::Dropped => run += 1,
             Outcome::Failed => (lost, paced_here, run) = (true, false, 0),
         }
-        if accepted.len() >= 3 && run > 3 * pace.max(2) {
+        if accepted.len() >= 3 && run > 3 * pace {
             return Stuck {
                 accepted,
                 pace,
                 lost,
             };
         }
-        thread::sleep(Duration::from_millis(1)); // poll
+        thread::yield_now();
     }
 }
 
@@ -184,7 +181,7 @@ fn a_loss_throws_away_no_accepted_frame_they_go_out_first_on_the_new_port_in_ord
                 Outcome::Failed => failed = true,
                 Outcome::Accepted | Outcome::Dropped => {}
             }
-            thread::sleep(Duration::from_millis(5)); // poll
+            thread::yield_now();
         }
         let mut end = fake.next_end();
         let unsent: Vec<u8> = std::iter::repeat_with(|| read_message(&mut end)[5])
@@ -235,11 +232,11 @@ fn a_stop_in_the_middle_of_a_message_finishes_it_and_sends_what_the_driver_holds
             levels.push(message[5]);
             // The port thread has finished the message and reached the drain, which
             // waits for this read. A stop that closed early is done.
-            for _ in 0..if checks_drain { 3 * pace.max(2) } else { 0 } {
+            for _ in 0..if checks_drain { 3 * pace } else { 0 } {
                 if stopping.is_finished() {
                     break;
                 }
-                thread::sleep(Duration::from_millis(1)); // poll
+                thread::yield_now();
             }
             while end.read_exact(&mut message).is_ok() {
                 levels.push(message[5]);
@@ -273,7 +270,7 @@ fn a_route_finished_while_lost_never_replays_the_old_route_on_the_found_port() {
     fake.plugged().store(false, Ordering::Relaxed);
     drop(end); // unplugged with a message unsent and one queued
     while device.take(&[0; 512]) != Outcome::Failed {
-        thread::sleep(Duration::from_millis(5)); // poll
+        thread::yield_now();
     }
     device.finish_route();
     fake.plugged().store(true, Ordering::Relaxed);
@@ -360,7 +357,7 @@ fn settings_read(device: &DmxUsbPro) -> Settings {
         if let Some(settings) = reading.settings() {
             return settings;
         }
-        thread::sleep(Duration::from_millis(1)); // poll
+        thread::yield_now();
     }
 }
 
@@ -445,7 +442,7 @@ fn a_widget_that_never_answers_in_range_is_refused_as_not_a_dmx_usb_pro() {
             }
         }
         while device.take(&[7; 512]) != Outcome::Failed {
-            thread::sleep(Duration::from_millis(1)); // poll
+            thread::yield_now();
         }
         let why = device.lost_with().get().expect("a cause");
         assert_eq!(why.to_string(), "not a DMX USB Pro", "{case}");
@@ -512,7 +509,7 @@ fn a_port_found_again_is_asked_again_and_keeps_nothing_until_it_answers() {
     drop(end); // unplugged
     let frame = [42; 512];
     while device.take(&frame) != Outcome::Failed {
-        thread::sleep(Duration::from_millis(5)); // poll
+        thread::yield_now();
     }
     let mut end = fake.next_end();
     read_ask(&mut end);
@@ -591,7 +588,6 @@ fn a_0x7e_in_an_answer_after_label_5_is_data_not_a_start() {
             if end.read_exact(&mut extra).is_ok() && extra == ASKED {
                 let _ = end.write_all(&wire);
             }
-            thread::sleep(Duration::from_millis(5)); // poll
         }
 
         assert_eq!(

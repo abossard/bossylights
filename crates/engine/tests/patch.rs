@@ -319,9 +319,10 @@ fn an_open_takes_patch_and_looks_whole_on_a_front_as_it_starts_or_changes_nothin
 
 /// Sends `command` once the queue has room for it.
 fn queued(sender: &mut Sender, command: Command) -> Result<Option<GrabId>, Refusal> {
+    let library = library();
     loop {
-        match sender.begin(command, &library()) {
-            Err(Refusal::QueueFull) => std::thread::sleep(std::time::Duration::from_millis(1)), // poll
+        match sender.begin(command, &library) {
+            Err(Refusal::QueueFull) => std::thread::yield_now(),
             Ok(Begun::Grabbed { grab }) => return Ok(Some(grab)),
             Ok(_) => return Ok(None),
             Err(refused) => return Err(refused),

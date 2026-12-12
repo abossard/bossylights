@@ -99,12 +99,14 @@ fn a_saved_rgb_wave_leaves_room_to_light_its_first_pixel() {
             })
             .unwrap();
         let beat = Duration::from_secs(1);
+        // The frames of this case count from the frame that it starts at.
+        let start = heard.frames();
         let first_at = wakes.wake().unwrap() + beat;
-        mock::wait_until(|| heard.frames() == 1);
+        wakes.written().unwrap();
         wakes.set_time(first_at);
         sender.send(first).unwrap();
         wakes.wake_at(first_at).unwrap();
-        mock::wait_until(|| heard.frames() == 2);
+        wakes.written().unwrap();
         // A full beat later the first pixel is red for either start order.
         let second_at = first_at + beat;
         wakes.set_time(second_at);
@@ -123,7 +125,9 @@ fn a_saved_rgb_wave_leaves_room_to_light_its_first_pixel() {
             );
         }
         wakes.wake_at(second_at).unwrap();
-        mock::wait_until(|| heard.frames() == 3);
+        wakes.written().unwrap();
+        // Each of the 3 wakes wrote its frame: the levels below are those of the third.
+        assert_eq!(heard.frames(), start + 3, "{pixels} pixels");
         assert_eq!(
             [1, 2, 3].map(|address| heard.level(1, address)),
             [255, 0, 0]
@@ -131,7 +135,7 @@ fn a_saved_rgb_wave_leaves_room_to_light_its_first_pixel() {
         // The Wave's colour shows as it is, not only where a brightness is held. Spread 0:
         // every pixel at phase 0 (just started, or one whole period in), so each is red
         // 255, green and blue 0: one lit byte per pixel.
-        assert_eq!(heard.lit_of(3), Some(usize::from(pixels)));
+        assert_eq!(heard.lit_of(start + 3), Some(usize::from(pixels)));
         wakes.run();
     }
     assert_eq!(replies, [Ok(()); 4]);

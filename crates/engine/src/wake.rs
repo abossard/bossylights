@@ -98,6 +98,15 @@ impl Clock {
         }
     }
 
+    /// The tick thread ended, at its end or by an unwind: a wait of the test for the
+    /// tick ends. Noted only on a stepped clock.
+    pub(crate) fn tick_ended(&self) {
+        #[cfg(any(feature = "test-support", debug_assertions))]
+        if let Some(steps) = &self.test.stepped {
+            steps.ended();
+        }
+    }
+
     /// Since the engine started.
     pub(crate) fn now(&self) -> Duration {
         #[cfg(any(feature = "test-support", debug_assertions))]
@@ -223,8 +232,6 @@ mod stepped {
     const LOOK: Duration = Duration::from_micros(50);
     /// The longest a running tick sleeps before it looks at the mode again.
     const PACE: Duration = Duration::from_millis(1);
-    /// How long the test waits for the tick or the outputs before it gives up.
-    const GIVE_UP: Duration = Duration::from_secs(10);
 
     /// Each due hand-over and what came of it, in the order the tick saw them.
     #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -288,6 +295,8 @@ mod stepped {
         /// threads are done with.
         handed: AtomicU64,
         done: AtomicU64,
+        /// The tick thread ended: no wake comes again.
+        ended: AtomicBool,
     }
 
     impl Steps {
@@ -309,6 +318,10 @@ mod stepped {
 
         pub(super) fn done(&self) {
             self.done.fetch_add(1, Release);
+        }
+
+        pub(super) fn ended(&self) {
+            self.ended.store(true, SeqCst);
         }
 
         /// Only the stepped tick reads this test trigger.
@@ -406,6 +419,7 @@ mod stepped {
             asked: AtomicU64::new(0),
             handed: AtomicU64::new(0),
             done: AtomicU64::new(0),
+            ended: AtomicBool::new(false),
         });
         let (events, read) = rtrb::RingBuffer::new(EVENTS);
         let clock = Clock {
@@ -533,15 +547,12 @@ mod stepped {
             Ok(self.steps.woke.load(SeqCst) + 1)
         }
 
-        /// Waits until `done`, at most [`GIVE_UP`].
+        /// Waits until `done`, as long as the tick takes. Fails once the tick thread
+        /// ended: no wake comes again.
         fn until(&self, done: impl Fn(&Steps) -> bool) -> io::Result<()> {
-            let started = Instant::now();
             while !done(&self.steps) {
-                if started.elapsed() > GIVE_UP {
-                    return Err(io::Error::new(
-                        io::ErrorKind::TimedOut,
-                        "the tick did not get there within 10 s",
-                    ));
+                if self.steps.ended.load(SeqCst) {
+                    return Err(io::Error::other("the tick thread ended"));
                 }
                 thread::sleep(LOOK);
             }

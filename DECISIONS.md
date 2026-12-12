@@ -39,8 +39,12 @@ The owner made these decisions in two interviews on 2026-12-09. `(Q n)` is a que
     - `crates/engine-server/examples/send_to_frame.rs` had 2 tests. The example and the tests share the bursts in `crates/engine-server/examples/shared/burst.rs`.
       - `a_burst_at_the_limit_fills_one_wake_with_manual_sends_and_thirty_swaps` is in `crates/engine-server/tests/benchmark.rs`.
       - `measured_rigs_patch_all_the_pixels_and_run_the_expected_roots` is in `crates/engine-server/tests/benchmark.rs`.
-  - Open, no item: `crates/engine/tests/stalled_free_thread_bounds.rs` computes `returns - 2` and so assumes that the setup takes 2 returns. The owner decides if an item repairs it.
-  - No finding: the tests of `engine-core`, `fixture-library`, `looks`, `outputs`, `rig` and `wire`. `crates/engine-server/tests/admit.rs` and `crates/engine-server/tests/linked_sequences.rs` use `QUEUE` only as the limit of a loop that stops at the first refusal.
+  - Repaired by ENGINE-TESTS-DELTAS. No test in `crates/engine/tests/` and `crates/outputs/tests/` sleeps, and each test reads a frame as a delta from the frame that it starts at. `crates/outputs/tests/test_waits/mod.rs` checks both folders.
+    - `crates/engine/tests/stalled_free_thread_bounds.rs` computed `returns - 2` and so assumed that the setup takes 2 returns. It now sends swaps until the return entries are full and the engine refuses one.
+    - `crates/engine/tests/loop_budget.rs` and `crates/engine/tests/sequence_admission.rs` waited for frames 1, 2 and 3 of the mock. They now count from the frame that each test starts at, and `Wakes::written` waits for the frame of each wake.
+    - `crates/outputs/tests/ddp_loopback.rs` sent 120 frames at the rate of the output and expected the first refusal before frame 5. It now sends until the first refusal, and the frame after it is failed too. The host limits how often it answers, so the test checks no time in which the output stays failed.
+    - `crates/outputs/tests/dmx_usb_pro.rs`, `crates/engine/tests/mock/mod.rs`, `crates/engine/tests/lane.rs` and `crates/engine/tests/patch.rs` slept in each loop that looks again. Such a loop now lets the other threads run, and the pace of the DMX USB Pro port thread is a count of these looks.
+  - No finding: the tests of `engine-core`, `fixture-library`, `looks`, `rig` and `wire`. `crates/engine-server/tests/admit.rs` and `crates/engine-server/tests/linked_sequences.rs` use `QUEUE` only as the limit of a loop that stops at the first refusal.
 - A test has no time limit that a functional requirement does not give. (owner, 2026-12-12)
   - The hardware checks of `scripts/hardware-run.mjs` take `--wait 0` as no time limit, as Playwright takes `timeout: 0`. The Rust tests give `--wait 0`. With no `--wait`, the owner keeps the 20 s at the rig. (A 74)
 - One harness lets a person or an agent develop and test the software quickly.

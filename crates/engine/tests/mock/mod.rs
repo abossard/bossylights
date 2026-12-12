@@ -76,10 +76,11 @@ impl Heard {
     }
 }
 
-/// Waits until `done` holds. It has no time limit: the wait ends with its event.
+/// Waits until `done` holds. It has no time limit and no pause: the wait ends with its
+/// event, and between two looks it lets the other threads run.
 pub fn wait_until(mut done: impl FnMut() -> bool) {
     while !done() {
-        thread::sleep(Duration::from_millis(1)); // poll
+        thread::yield_now();
     }
 }
 

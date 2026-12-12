@@ -1,5 +1,6 @@
 //! A wait of a test in `crates/engine/tests/` and `crates/outputs/tests/` lasts until its event.
-//! No wait has a deadline from the clock of the computer, no timeout is a limit, and a test gate lets go when it drops.
+//! No wait has a deadline from the clock of the computer, no timeout is a limit, no test sleeps, and a test gate lets go when it drops.
+//! A test reads each frame as a delta from the frame that it starts at, and it measures a room until the engine refuses.
 //! A slow run waits and does not fail. The scan reads the folders as they are on disk, this file too.
 //! Each test target of the 2 folders has this module, and a warning fails its build. So a change of a file of the 2 folders runs the scan.
 
@@ -287,6 +288,72 @@ fn long_waits(code: &str) -> Vec<String> {
         .collect()
 }
 
+/// True when `text` starts with a number that is not 0, after spaces.
+fn starts_with_count(text: &str) -> bool {
+    text.trim_start()
+        .starts_with(|c: char| ('1'..='9').contains(&c))
+}
+
+/// Each call of a function with the name `sleep`: `thread::sleep(`, `std::thread::sleep(` or `time::sleep(`.
+/// A loop that looks again lets the other threads run, and a wait lasts until its event.
+fn sleeps(code: &str) -> Vec<String> {
+    let name = concat!("sle", "ep");
+    find_all(code, name)
+        .into_iter()
+        .filter(|&at| {
+            bounded_before(code, at) && code[at + name.len()..].trim_start().starts_with('(')
+        })
+        .map(|at| snippet(code, at))
+        .collect()
+}
+
+/// A frame of a mock that a test names by its absolute count: the count of frames compared with a number,
+/// or a number as the frame of `first_channel_of` or `lit_of`. The count of frames depends on the threads,
+/// so a test names a frame as a delta from the frame that it starts at.
+fn absolute_frames(code: &str) -> Vec<String> {
+    let mut found = Vec::new();
+    let count = concat!("frames", "()");
+    for at in find_all(code, count) {
+        let rest = code[at + count.len()..].trim_start();
+        let compared = ["==", "!=", ">=", "<=", ">", "<"]
+            .iter()
+            .find_map(|operator| rest.strip_prefix(operator));
+        if bounded_before(code, at) && compared.is_some_and(starts_with_count) {
+            found.push(snippet(code, at));
+        }
+    }
+    for call in [concat!("first_channel", "_of("), concat!("lit", "_of(")] {
+        for at in find_all(code, call) {
+            if bounded_before(code, at)
+                && first_argument(code, at + call.len()).parse::<u64>().is_ok()
+            {
+                found.push(snippet(code, at));
+            }
+        }
+    }
+    found
+}
+
+/// A room that a test assumes its setup took: a limit of the engine or the count of the return entries, then `-` and a number.
+/// A test measures a room: it sends until the engine refuses.
+fn assumed_rooms(code: &str) -> Vec<String> {
+    ["QUEUE", "MAX_OUTPUTS", "returns"]
+        .iter()
+        .flat_map(|name| {
+            find_all(code, name).into_iter().filter(move |&at| {
+                let rest = &code[at + name.len()..];
+                bounded_before(code, at)
+                    && !rest.starts_with(is_word)
+                    && rest
+                        .trim_start()
+                        .strip_prefix('-')
+                        .is_some_and(starts_with_count)
+            })
+        })
+        .map(|at| snippet(code, at))
+        .collect()
+}
+
 /// The kind of the call with `timeout(` at `at`: `timeout(`, `recv_timeout(`, `set_timeout(`, `set_read_timeout(` or `set_write_timeout(`. None for another name.
 fn wait_at(code: &str, at: usize) -> Option<Wait> {
     let before = &code[..at];
@@ -445,6 +512,40 @@ fn no_test_of_the_engine_or_the_outputs_waits_for_a_deadline_or_a_long_wait() {
     );
     if common.is_some_and(|source| source.code.contains(concat!("HANG_", "GUARD"))) {
         problems.push("outputs/tests/common/mod.rs has the guard of a hang".to_string());
+    }
+    assert!(problems.is_empty(), "{}", problems.join("\n"));
+}
+
+/// No test of the engine or of the outputs sleeps: a wait lasts until its event, and a loop that looks again lets the other threads run.
+#[test]
+fn no_test_of_the_engine_or_the_outputs_sleeps() {
+    let problems: Vec<String> = sources()
+        .iter()
+        .flat_map(|Source { name, code }| {
+            sleeps(code)
+                .into_iter()
+                .map(move |found| format!("{name} sleeps: {found}"))
+        })
+        .collect();
+    assert!(problems.is_empty(), "{}", problems.join("\n"));
+}
+
+/// No test of the engine or of the outputs names a frame by an absolute count, or assumes the room that its setup took.
+/// Each test reads a frame as a delta from the frame that it starts at, and it measures a room until the engine refuses.
+#[test]
+fn each_test_of_the_engine_or_the_outputs_counts_frames_from_the_frame_that_it_starts_at() {
+    let mut problems = Vec::new();
+    for Source { name, code } in sources() {
+        problems.extend(
+            absolute_frames(&code)
+                .into_iter()
+                .map(|found| format!("{name} names a frame by an absolute count: {found}")),
+        );
+        problems.extend(
+            assumed_rooms(&code)
+                .into_iter()
+                .map(|found| format!("{name} assumes the room that its setup took: {found}")),
+        );
     }
     assert!(problems.is_empty(), "{}", problems.join("\n"));
 }

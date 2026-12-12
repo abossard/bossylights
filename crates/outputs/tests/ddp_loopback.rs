@@ -1,16 +1,11 @@
 //! A DDP output sends to a socket on this machine; every byte that arrives is checked.
 
 #![deny(warnings)]
-#![expect(
-    clippy::disallowed_methods,
-    reason = "the test sends frames at the output's rate; it is not the output thread"
-)]
 
 mod test_waits;
 
-use outputs::{Color, Device, Outcome, OutputKind, Rate};
+use outputs::{Color, Outcome, OutputKind};
 use std::net::{SocketAddr, UdpSocket};
-use std::thread;
 
 fn receiver() -> (UdpSocket, std::net::SocketAddrV4) {
     let socket = UdpSocket::bind("127.0.0.1:0").unwrap();
@@ -67,13 +62,6 @@ fn every_byte_arrives_as_wled_expects() {
     }
 }
 
-/// One frame, then a wait of one period: the output's own rate.
-fn at_its_rate(device: &mut Box<dyn Device>, frame: &[u8]) -> Outcome {
-    let outcome = device.take(frame);
-    thread::sleep(Rate::Sixty.period()); // poll: frames go out at the output's rate
-    outcome
-}
-
 #[test]
 fn a_ddp_output_nobody_listens_to_is_steadily_failed_and_runs_again_when_one_listens() {
     let (socket, address) = receiver();
@@ -84,16 +72,24 @@ fn a_ddp_output_nobody_listens_to_is_steadily_failed_and_runs_again_when_one_lis
     })
     .unwrap();
     let frame = [7; 512];
-    // Two seconds. The host answers the first packet with a refusal, reported on a later
-    // send; from then on the output is failed, frame after frame.
-    let outcomes: Vec<_> = (0..120).map(|_| at_its_rate(&mut device, &frame)).collect();
-    let refused = outcomes.iter().position(|o| *o == Outcome::Failed);
-    assert!(refused.is_some_and(|at| at < 5), "{outcomes:?}");
-    let after = &outcomes[refused.unwrap()..];
-    assert!(after.iter().all(|o| *o == Outcome::Failed), "{outcomes:?}");
+    // The host answers a packet with a refusal, reported on a later send: frames go out
+    // until the first refusal. The wait ends with that event, after as many frames as the
+    // host takes.
+    let mut before = vec![];
+    loop {
+        match device.take(&frame) {
+            Outcome::Failed => break,
+            outcome @ (Outcome::Accepted | Outcome::Dropped) => before.push(outcome),
+        }
+    }
+    // The refusal comes on a later send: the first frame went out.
+    assert_eq!(before.first(), Some(&Outcome::Accepted), "{before:?}");
+    // From the refusal on the output is failed: the host reports a refusal once per
+    // answer and limits how often it answers, so the clean frame after it proves nothing.
+    assert_eq!(device.take(&frame), Outcome::Failed);
 
     let listener = UdpSocket::bind(address).unwrap();
-    while at_its_rate(&mut device, &frame) != Outcome::Accepted {}
+    while device.take(&frame) != Outcome::Accepted {}
     let mut packet = [0; 2000];
     let size = listener.recv(&mut packet).unwrap();
     assert_eq!(size, 10 + 510);
