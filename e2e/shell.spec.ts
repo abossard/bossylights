@@ -22,23 +22,30 @@ const ADDRESS = SHELL_ENGINE;
  * asked again. With `engine`, a wait for an engine the test has seen: it fails at once when the engine process ended. */
 async function until<T>(what: string, probe: () => T | Promise<T>, ready: (value: T) => boolean, { engine = false } = {}): Promise<T> {
   let last = "nothing yet";
-  for (;;) {
-    const answer = await Promise.resolve()
-      .then(probe)
-      .then((value) => ({ value }), (error: Error) => ({ error }));
-    if ("value" in answer && ready(answer.value)) return answer.value;
-    last = "value" in answer ? JSON.stringify(answer.value) : `an error: ${answer.error.message}`;
-    let over = false;
-    if (engine) {
-      try {
-        over = gone();
-      } catch (error) {
-        last += `; ${(error as Error).message}`; // not known: the next poll asks again
+  const matched: T[] = [];
+  await expect
+    .poll(async () => {
+      const answer = await Promise.resolve()
+        .then(probe)
+        .then((value) => ({ value }), (error: Error) => ({ error }));
+      if ("value" in answer && ready(answer.value)) {
+        matched.push(answer.value);
+        return true;
       }
-    }
-    if (over) throw new Error(`the engine ended: ${what}; last: ${last}`);
-    await new Promise((later) => setTimeout(later, 200)); // poll
-  }
+      last = "value" in answer ? JSON.stringify(answer.value) : `an error: ${answer.error.message}`;
+      let over = false;
+      if (engine) {
+        try {
+          over = gone();
+        } catch (error) {
+          last += `; ${(error as Error).message}`; // not known: the next poll asks again
+        }
+      }
+      if (over) throw new Error(`the engine ended: ${what}; last: ${last}`);
+      return false;
+    }, what)
+    .toBe(true);
+  return matched[0];
 }
 
 /** The text of a shell, once it holds `line`. */

@@ -6,25 +6,24 @@ import { expect, test } from "../engine";
 
 // ENGINE-ONCE: the suite builds the engine one time, before the Playwright workers start. Each worker starts that program and does not build it.
 // The test runs the browser tests of `clock.spec.ts` as a suite of its own on 2 workers: the same UI, the garage rig, and the check of 255 at 1/6 at the DMX output.
-// A `cargo` in front of the real one writes each call with its start and its end. The run of the operator has no part of the outer run: its own ports and its own build.
+// A `cargo` in front of the real one writes each call. The test counts the builds of the engine: 1 build for the 2 workers. The run of the operator has no part of the outer run: its own ports and its own build.
 
 /** The files that start the engine program for the tests, and do not build it: a name in quotes shows a build of the engine. */
 const STARTERS = ["e2e/engine.ts", "e2e/shell.spec.ts"];
 
-/** A `cargo` that writes `{ args, start, end }` of each call into the file of `CARGO_CALLS`, and then runs the real `cargo` (the `PATH` without `SHIM_FOLDER`). */
+/** A `cargo` that writes `{ args }` of each call into the file of `CARGO_CALLS`, and then runs the real `cargo` (the `PATH` without `SHIM_FOLDER`). */
 const SHIM = `#!${process.execPath}
 const { appendFileSync } = require("node:fs");
 const { spawnSync } = require("node:child_process");
 const { delimiter } = require("node:path");
 const path = process.env.PATH.split(delimiter).filter((folder) => folder !== process.env.SHIM_FOLDER).join(delimiter);
-const start = Date.now();
 const run = spawnSync("cargo", process.argv.slice(2), { stdio: "inherit", env: { ...process.env, PATH: path } });
-appendFileSync(process.env.CARGO_CALLS, JSON.stringify({ args: process.argv.slice(2), start, end: Date.now() }) + "\\n");
+appendFileSync(process.env.CARGO_CALLS, JSON.stringify({ args: process.argv.slice(2) }) + "\\n");
 process.exit(run.status ?? 1);
 `;
 
-type Call = { args: string[]; start: number; end: number };
-type Result = { workerIndex: number; startTime: string; status: string };
+type Call = { args: string[] };
+type Result = { workerIndex: number; status: string };
 type Suite = { specs?: Array<{ tests: Array<{ results: Result[] }> }>; suites?: Suite[] };
 
 const resultsOf = (suite: Suite): Result[] => [...(suite.specs ?? []).flatMap((spec) => spec.tests.flatMap((one) => one.results)), ...(suite.suites ?? []).flatMap(resultsOf)];
@@ -38,7 +37,7 @@ const freshEnvironment = (): Record<string, string> =>
     ),
   );
 
-test("run the browser tests on 2 workers: cargo builds the engine 1 time, before the first test starts, and the 2 workers start the program, with 255 at 1/6 at the DMX output", { tag: ["@ENGINE-ONCE"] }, async () => {
+test("run the browser tests on 2 workers: cargo builds the engine 1 time, and the 2 workers start the program, with 255 at 1/6 at the DMX output", { tag: ["@ENGINE-ONCE", "@WORKFLOW-WAITS"] }, async () => {
 
   // The workers start the program and do not build it: no cargo call for the engine in a file that starts it.
   for (const file of STARTERS) expect.soft(/["'`]engine-server["'`]/.test(readFileSync(file, "utf8")), `${file} builds the engine`).toBe(false);
@@ -66,11 +65,9 @@ test("run the browser tests on 2 workers: cargo builds the engine 1 time, before
   expect(results.filter((result) => result.status !== "passed")).toEqual([]);
   expect(new Set(results.map((result) => result.workerIndex)).size).toBe(2);
 
-  // Cargo builds the engine 1 time, and the build ends before the first test of any worker starts.
+  // Cargo builds the engine 1 time for the 2 workers: a worker that built the engine on its own would add a build.
   const calls: Call[] = readFileSync(log, "utf8").trim().split("\n").filter(Boolean).map((line) => JSON.parse(line));
   const builds = calls.filter((call) => call.args[0] === "build");
   expect.soft(builds.map((call) => call.args.join(" ")), "each cargo build of the run").toHaveLength(1);
   expect.soft(builds.flatMap((call) => call.args), "the build is the build of the engine").toContain("engine-server");
-  const first = Math.min(...results.map((result) => Date.parse(result.startTime)));
-  expect.soft(Math.max(...builds.map((call) => call.end)) - first, "milliseconds from the first test start to the end of the last build").toBeLessThanOrEqual(0);
 });

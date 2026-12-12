@@ -35,12 +35,13 @@ type Place = { show: string; folder: string; adapters: string; network: Network 
 
 /** The engine of a started program, once its show is open and it has read the fixture library. */
 async function opened(address: string, ended: () => boolean): Promise<string> {
-  for (;;) {
-    if (ended()) throw new Error("the program ended before its engine answered");
-    const library = await query(address).then((picture) => picture.library, () => "Reading");
-    if (library !== "Reading") return address;
-    await new Promise((later) => setTimeout(later, 50)); // poll
-  }
+  await expect
+    .poll(async () => {
+      if (ended()) throw new Error("the program ended before its engine answered");
+      return query(address).then((picture) => picture.library, () => "Reading");
+    }, "the engine reads the fixture library")
+    .not.toBe("Reading");
+  return address;
 }
 
 /** A free port on this computer. */
@@ -94,7 +95,7 @@ const APPS: Array<{ name: string; start: (place: Place) => Promise<Started> }> =
           shell.kill("SIGKILL");
           await exited(shell);
           await request(address, "Stop");
-          while (await fetch(`http://${address}/health`).then(() => true, () => false)) await new Promise((later) => setTimeout(later, 50)); // poll
+          await expect.poll(() => fetch(`http://${address}/health`).then(() => true, () => false), "the engine stops").toBe(false);
         },
       };
     },
@@ -129,7 +130,7 @@ async function levels(engine: string, output: number) {
 for (const { name } of APPS) {
   it.describe(name, () => {
     it.use({ app: name });
-    it(`start ${name} with no number of universes: it has 8 universes, and a DDP output for universes 1 to 8 sends the Mover at 8/406 in the debug mode, and universe 9 is refused`, { tag: ["@UNIVERSE-DEFAULT"] }, async ({ page, engine: ENGINE }) => {
+    it(`start ${name} with no number of universes: it has 8 universes, and a DDP output for universes 1 to 8 sends the Mover at 8/406 in the debug mode, and universe 9 is refused`, { tag: ["@UNIVERSE-DEFAULT", "@WORKFLOW-WAITS"] }, async ({ page, engine: ENGINE }) => {
       // The engine of the program: 8 universes of 512 channels in the picture and in its frame, and it keeps the show file with the Mover at universe 8.
       const picture = await query(ENGINE);
       expect(picture.universes.map((universe) => universe.length)).toEqual(Array(UNIVERSES).fill(CHANNELS));
