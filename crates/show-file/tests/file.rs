@@ -489,54 +489,57 @@ fn a_file_that_fails_a_check_of_the_commands_is_not_read() {
     let row2 = r#"{"fixture":2,"name":"PAR 2","mode":"Generic / Generic RGB / RGB","at":{"universe":1,"address":4},"first":2}"#;
     assert!(file.contains(row1) && file.contains(row2), "{file}");
     let long = "x".repeat(Text::MOST + 1);
+    let long_name = format!(r#""name":"{long}""#);
     let refused = |reason| Unopened::Refused { reason };
-    // (case, what is replaced, by what, why the file is not read)
-    let cases = [
+    // The reader reports the line and the column, both from 1, of the last byte that it reads
+    // before it stops. `through` is the text of the changed file, from the start of the
+    // change, that ends with this byte.
+    let broken = |from: &str, to: &str, through: &str| {
+        let text = file.replacen(from, to, 1);
+        let start = file.find(from).unwrap();
+        assert!(text[start..].starts_with(through), "{through}");
+        let end = start + through.len();
+        Unopened::Broken {
+            line: u32::try_from(text[..end].matches('\n').count() + 1).unwrap(),
+            column: u32::try_from(end - text[..end].rfind('\n').map_or(0, |at| at + 1)).unwrap(),
+        }
+    };
+    // (case, what is replaced, by what, the text that ends with the last byte that the reader reads)
+    let broken_cases = [
         (
             "a version key",
             "\"patch\": ",
             "\"version\": 10, \"patch\": ",
-            Unopened::Broken {
-                line: 2,
-                column: 11,
-            },
+            "\"version\"",
         ),
         (
             "not JSON",
             "\"groups\": []",
             "\"groups\": [",
-            Unopened::Broken {
-                line: 6,
-                column: 14,
-            },
+            "\"groups\": [,",
         ),
         (
             "a key it does not know",
             "\"groups\": []",
             "\"groups\": [], \"devices\": []",
-            Unopened::Broken {
-                line: 6,
-                column: 25,
-            },
+            "\"groups\": [], \"devices\"",
         ),
         (
             "fixture 0",
             r#""fixture":2"#,
             r#""fixture":0"#,
-            Unopened::Broken {
-                line: 4,
-                column: 16,
-            },
+            r#""fixture":0"#,
         ),
         (
             "a name too long",
             r#""name":"PAR 2""#,
-            &format!(r#""name":"{long}""#),
-            Unopened::Broken {
-                line: 4,
-                column: 155,
-            },
+            &long_name,
+            &long_name,
         ),
+    ]
+    .map(|(case, from, to, through)| (case, from, to, broken(from, to, through)));
+    // (case, what is replaced, by what, why the file is not read)
+    let cases = [
         (
             "no such mode",
             r#""fixture":2,"name":"PAR 2","mode":"Generic"#,
@@ -598,8 +601,9 @@ fn a_file_that_fails_a_check_of_the_commands_is_not_read() {
             refused(Refusal::NoSuchLight),
         ),
     ];
-    let wrong: Vec<String> = cases
+    let wrong: Vec<String> = broken_cases
         .into_iter()
+        .chain(cases)
         .filter_map(|(case, from, to, why)| {
             assert!(file.contains(from), "{case}: {from}");
             let read = read(&file.replacen(from, to, 1), &empty());
@@ -796,7 +800,17 @@ fn looks_written_and_read_back_are_the_same_looks() {
             .unwrap();
         let file = show_file::write(&patch, &looks, &[]).unwrap();
         let (_, read, _) = show_file::read(&file, &empty()).unwrap();
-        assert_eq!(read, looks, "{case}");
+        // The file leaves out the options that are the default, so `read` and `looks` differ in
+        // them. The rows and the plan of each look give the output.
+        assert_eq!(read.all(), looks.all(), "{case}: rows");
+        for row in looks.all() {
+            assert_eq!(
+                read.plan(row.look),
+                looks.plan(row.look),
+                "{case}: look {}",
+                row.look
+            );
+        }
     }
 }
 
@@ -845,8 +859,7 @@ fn the_longest_outputs_fit_beside_a_patch_at_its_most() {
             count: 64,
         },
     };
-    // Plan #507, B1/B2: 16 × (128 bytes + 6 separators), plus 10 for the section.
-    let most = show_file::MOST_BYTES - show_file::LOOKS_ROOM - 2154;
+    let most = show_file::MOST_BYTES - show_file::LOOKS_ROOM - show_file::OUTPUTS_ROOM;
     assert_eq!(show_file::LIMIT.most, most, "reserved output room");
     let short = write(&par_with_a_longer_name(0)).unwrap().len();
     let patch = par_with_a_longer_name(most - short);

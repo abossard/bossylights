@@ -17,6 +17,7 @@
   "e2e/workflows/priority.spec.ts": "d2b2520d43de906290290845c591ee46dee1602f068a8859071c3652ce14972b",
   "e2e/workflows/queue-delta.spec.ts": "eaf8698e1ad01633dc1bff9554be216a4b9adf791d40014b027663af802a3ea5",
   "e2e/workflows/rig-variants.spec.ts": "ba02459179a52b90c98c90a3cb7f3c29bad4c5825369c7dea60a7b593b9cf50c",
+  "e2e/workflows/show-file-delta.spec.ts": "87f3836dfba4c8b1a5e273718bae498341bcb2c189d95147433882b5b9335d8b",
   "e2e/workflows/show-open-room.spec.ts": "3741934f25846f3970cdff321cc9b57216a7ddeddde93c9834e614d3829fd556",
   "e2e/workflows/solo-release.spec.ts": "fc61412969063b66fcc58009f3a524221cd1573bbe2bb4f480d7686195ee5e09",
   "e2e/workflows/stack-fader.spec.ts": "d4e5036706abc690182aead6bbeb01c1aae6d6eeaf756348f02286d772d1ef82",

@@ -230,11 +230,9 @@ pub const LAYOUTS_ROOM: usize = Parts::optional_len(
     StoredLayout::MOST * LAYOUT_MOST,
 );
 
-/// The space guaranteed for every look row, line separators, settings, buttons, priority
-/// levels, Fade outs, solo groups, orders, timings, the Default Fade out and the stored
-/// layouts.
-pub const LOOKS_ROOM: usize = LOOKS * (ROW_MOST + 6)
-    + RULES_MOST
+/// The space guaranteed beside the look rows: settings, buttons, priority levels, Fade
+/// outs, solo groups, orders, timings, the Default Fade out and the stored layouts.
+pub const BESIDE_ROWS_ROOM: usize = RULES_MOST
     + EXECUTE_ROOM
     + PRIORITIES_ROOM
     + FADE_OUTS_ROOM
@@ -243,6 +241,10 @@ pub const LOOKS_ROOM: usize = LOOKS * (ROW_MOST + 6)
     + TIMINGS_ROOM
     + DEFAULT_FADE_OUT_MOST
     + LAYOUTS_ROOM;
+
+/// The space guaranteed for every look row and its line separator, and for the rest of the
+/// parts of the looks ([`BESIDE_ROWS_ROOM`]).
+pub const LOOKS_ROOM: usize = LOOKS * (ROW_MOST + 6) + BESIDE_ROWS_ROOM;
 
 /// The longest line of an output: DDP to `255.255.255.255:65535`, RGBW, 64 universes.
 pub const OUTPUT_MOST: usize = 128;

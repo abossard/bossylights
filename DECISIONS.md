@@ -23,9 +23,9 @@ The owner made these decisions in two interviews on 2026-12-09. `(Q n)` is a que
   - Repaired by WIRE-FIELDS. A test that reads the picture checks the fields that its action changes. `holds` in `crates/engine-server/tests/common/mod.rs` tests that the picture has each field that the test names.
     - `crates/engine-server/tests/patch.rs`, `crates/engine-server/tests/patch/hero_beams.rs` and `crates/engine-server/tests/scenarios/wire/pixels.rs` compared the whole `FixtureOptions`. A patch changes no option, so they name the fields of the row of the patch only.
     - `crates/engine-server/tests/saved_cue_at_manual.rs` and `crates/engine-server/tests/scenarios/wire/who_wins_on_the_wire.rs` compared the whole `Play`. A start changes the look, the priority and the state, so they name these fields only.
-  - Open, item SHOW-FILE-DELTA: the show file tests of `crates/show-file/tests/` depend on fixed numbers.
-    - `crates/show-file/tests/file.rs` has a fixed line and column of a broken place, the number 2154 for the room of the outputs, and a read-back test that fails on the default cue stack options.
-    - `crates/show-file/tests/rows.rs` subtracts each room constant from `LOOKS_ROOM`.
+  - Repaired by SHOW-FILE-DELTA: the show file tests of `crates/show-file/tests/`.
+    - `crates/show-file/tests/file.rs` found a broken place from a fixed line and column. It now computes them from the written text. It used the number 2154 for the room of the outputs. It now uses `OUTPUTS_ROOM`. The read-back test failed on the default cue stack options, because the file leaves them out. It now compares the rows and the plan of each look.
+    - `crates/show-file/tests/rows.rs` subtracted each room constant from `LOOKS_ROOM`. It now subtracts `BESIDE_ROWS_ROOM`, the one sum that `LOOKS_ROOM` adds to the rows.
   - Open, item PUBLIC-API-TESTS: these are unit tests, and the rule "No unit tests" forbids them.
     - `crates/engine-server/src/lib.rs` has 7 tests in its `cfg(test)` module.
     - `crates/engine-server/src/main.rs` compiles `tests/process/tick_failure.rs` into the program.
