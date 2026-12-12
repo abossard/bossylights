@@ -311,7 +311,7 @@ async fn a_file_the_engine_cannot_open_is_left_alone_and_the_picture_says_why() 
         (
             "past_the_universes",
             past,
-            json!({"Refused": {"reason": {"NoSuchUniverse": {"universes": 4}}}}),
+            json!({"Refused": {"reason": {"NoSuchUniverse": {"universes": 8}}}}),
         ),
         (
             "one_byte_over_the_most",

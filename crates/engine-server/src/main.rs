@@ -31,7 +31,7 @@ use std::time::{Duration, Instant};
 #[path = "report_line.rs"]
 mod report_line;
 
-const USAGE: &str = "usage: bossylights-engine [--listen 127.0.0.1:7744] [--universes 4] [--fixtures <folder>] [--show <file> | --show-locator <file>]";
+const USAGE: &str = "usage: bossylights-engine [--listen 127.0.0.1:7744] [--universes 8] [--fixtures <folder>] [--show <file> | --show-locator <file>]";
 /// The flag only a debug build knows.
 #[cfg(debug_assertions)]
 const DEBUG_USAGE: &str = " [--clock virtual]";
@@ -181,7 +181,7 @@ fn line(n: usize, c: Counters, lateness: Lateness) -> String {
 fn settings(args: &[String]) -> Result<Settings, String> {
     let mut settings = Settings {
         listen: SocketAddr::from(([127, 0, 0, 1], 7744)),
-        universes: Universes::new(4).ok_or("4 universes")?,
+        universes: Universes::DEFAULT,
         fixtures: None,
         show: None,
         #[cfg(debug_assertions)]

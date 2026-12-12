@@ -18,6 +18,8 @@ pub struct Universes(u16);
 
 impl Universes {
     pub const ONE: Self = Self(1);
+    /// What an engine has when no one asks for another count: the largest rig of Q7.
+    pub const DEFAULT: Self = Self(8);
 
     /// `None` outside 1 to [`MAX_UNIVERSES`].
     pub const fn new(count: u16) -> Option<Self> {

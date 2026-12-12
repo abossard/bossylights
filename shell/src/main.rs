@@ -31,8 +31,6 @@ const ADDRESS: &str = "127.0.0.1:7744";
 /// How long an engine this shell started may take to answer, or to end. Longer than the
 /// engine waits for the port of an engine that is stopping (3 s).
 const START: Duration = Duration::from_secs(5);
-/// How many universes the engine the desktop app starts has. The headless engine has 4.
-const UNIVERSES: u16 = 16;
 /// How often the shell asks the address again while something else holds it.
 const POLL: Duration = Duration::from_secs(1);
 
@@ -455,12 +453,7 @@ fn start_engine(args: &[OsString]) -> Option<Child> {
 /// What the shell starts the engine with. Without a shelf the engine reads no fixtures; without
 /// a data folder it keeps no show. A calculation.
 fn engine_args(address: SocketAddr, shelf: Option<&Path>, data: Option<&Path>) -> Vec<OsString> {
-    let mut args: Vec<OsString> = vec![
-        "--listen".into(),
-        address.to_string().into(),
-        "--universes".into(),
-        UNIVERSES.to_string().into(),
-    ];
+    let mut args: Vec<OsString> = vec!["--listen".into(), address.to_string().into()];
     if let Some(shelf) = shelf {
         args.extend(["--fixtures".into(), shelf.into()]);
     }
