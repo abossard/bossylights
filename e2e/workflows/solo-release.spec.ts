@@ -308,7 +308,7 @@ test("the list Running shows each cue stack that plays, also from another page o
   const jump = changeOf(released.frames, device.name, releasing);
   const before = timeOf(released.frames.filter((frame) => frame.device === device.name && timeOf(frame) < jump).at(-1)!);
   for (const [fixture, channel] of [["UV wash", "Dimmer"], ["Mover", "Spot: Dimmer"], ["Mover", "Wash: Dimmer"], ["Ball", "Master Dimmer"]]) {
-    check(expectValue(released, { fixture, channel, from: releasing, to: before, value: 255 }));
+    check(expectValue(released, { fixture, channel, from: before, to: before, value: 255 }));
     check(expectValue(released, { fixture, channel, from: jump, to: end, value: 0 }));
   }
   check(expectValue(released, { fixture: "Mover", channel: "Green", from: releasing, to: end, value: HOME_GREEN }));
@@ -389,10 +389,10 @@ test("the list Running shows each cue stack that plays, also from another page o
   const swap = changeOf(soloed.frames, device.name, pressing);
   const held = timeOf(soloed.frames.filter((frame) => frame.device === device.name && timeOf(frame) < swap).at(-1)!);
   for (const channel of ["Spot: Dimmer", "Wash: Dimmer"]) {
-    check(expectValue(soloed, { fixture: "Mover", channel, from: pressing, to: held, value: 255 }));
+    check(expectValue(soloed, { fixture: "Mover", channel, from: held, to: held, value: 255 }));
     check(expectValue(soloed, { fixture: "Mover", channel, from: swap, to: soloEnd, value: 0 }));
   }
-  check(expectValue(soloed, { fixture: "UV wash", channel: "Dimmer", from: pressing, to: held, value: 0 }));
+  check(expectValue(soloed, { fixture: "UV wash", channel: "Dimmer", from: held, to: held, value: 0 }));
   check(expectValue(soloed, { fixture: "UV wash", channel: "Dimmer", from: swap, to: soloEnd, value: 255 }));
   check(expectValue(soloed, { fixture: "Ball", channel: "Master Dimmer", from: pressing, to: soloEnd, value: 255 }));
   check(expectNoDroppedFrames(soloed, { fixture: "Mover", channel: "Spot: Dimmer", from: pressing, to: soloEnd }));

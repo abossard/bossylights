@@ -121,7 +121,7 @@ for (const { fault, rigs, frames, check, failures } of FAULTS) {
 
 test("the engine of the garage rig gives each mark its patch and its outputs: move the Mover from 1/1 to 1/101, and the check reads its Spot: Dimmer at 1/6, then at 1/106", { tag: ["@CHECK-RULES"] }, async ({ engine, adapters, network, clock, recording, check }) => {
   const [device, widget] = [await network.plug("Strip"), await plugWidget(adapters, "EN000001")];
-  // The commands go on one connection that stays open: the close of a connection runs 1 engine frame, between the Move and the mark.
+  // The commands go on one connection that stays open.
   const desk = await connect(engine);
   try {
     expect(await send(desk, { SetOutput: { output: 1, kind: { Ddp: { address: device.address, color: "Rgb" } }, universes: { first: 1, count: 5 }, rate: "60" } })).toBe("Accepted");

@@ -39,6 +39,7 @@ test("add a DDP output, then a DMX USB Pro and a DDP device that the desk finds,
 
     const line = page.getByTestId("outputs").getByRole("listitem").filter({ hasText: `DDP to ${to}` });
     await expect(line).toHaveCount(1);
+    await clock.advance(100);
 
     await line.getByRole("button", { name: "Debug" }).click();
     const debug = line.locator('[data-testid^="debug-"]');
@@ -124,6 +125,7 @@ test("add a DDP output, then a DMX USB Pro and a DDP device that the desk finds,
 
     const foundLine = page.getByTestId("outputs").getByRole("listitem").filter({ hasText: `DDP to ${chosen.address}` });
     await expect(foundLine).toHaveCount(1);
+    await clock.advance(100);
     await expect(line).toHaveCount(1);
     await expect(usbLine).toHaveCount(1);
 
@@ -190,6 +192,7 @@ test("add a DDP output, then a DMX USB Pro and a DDP device that the desk finds,
 
     const spreadLine = page.getByTestId("outputs").getByRole("listitem").filter({ hasText: `DDP to ${other.address}` });
     await expect(spreadLine).toHaveCount(1);
+    await clock.advance(100);
     await spreadLine.getByRole("button", { name: "Debug" }).click();
     const spreadDebug = spreadLine.locator('[data-testid^="debug-"]');
     await expect(spreadDebug).toHaveCount(1);
@@ -228,6 +231,7 @@ test("add a DDP output, then a DMX USB Pro and a DDP device that the desk finds,
 
     const secondLine = page.getByTestId("outputs").getByRole("listitem").filter({ hasText: `DDP to ${third.address}` });
     await expect(secondLine).toHaveCount(1);
+    await clock.advance(100);
     await expect(spreadLine).toHaveCount(1);
     await secondLine.getByRole("button", { name: "Debug" }).click();
     const secondDebug = secondLine.locator('[data-testid^="debug-"]');

@@ -1,4 +1,4 @@
-import { expect, test } from "../engine";
+import { expect, test, type Clock } from "../engine";
 import type { Locator, Page } from "@playwright/test";
 import { send, sent } from "../api";
 import { expectFade, expectNoDroppedFrames, expectValue, timeOf, type Checked, type Recording } from "../checks";
@@ -89,6 +89,19 @@ async function expectLit(debug: Locator, lit: Lit) {
 async function expectOutput(engine: string, debug: Locator, lit: Lit) {
   await expect.poll(() => litAt(engine)).toEqual({ first: 1, full: true, lit });
   await expectLit(debug, lit);
+}
+
+/**
+ * Waits until the faders of the programmer show `held`, the values of the palette that the operator pressed: the engine ran the frame of the press.
+ * Then checks that the output stays at that frame until `clock.advance`: 2 reads of the debug mode, one after the other, give `lit`, and the engine time does not move.
+ * Each read closes its connection, and a closed connection that holds no Blackout runs no engine frame (PALETTE-FADE-FRAMES). Gives the engine time of the frame of the press.
+ */
+async function pressedAt(programmer: Locator, engine: string, clock: Clock, held: Record<string, number>, lit: Lit): Promise<number> {
+  for (const [name, value] of Object.entries(held)) await expect(programmer.getByRole("slider", { name, exact: true })).toHaveAttribute("aria-valuenow", String(value));
+  const at = await clock.now();
+  for (const read of ["first", "second"]) expect(await litAt(engine), `the ${read} read of the debug mode after the press gives the frame of the press`).toEqual({ first: 1, full: true, lit });
+  expect(await clock.now(), "the reads of the debug mode run no engine frame").toBe(at);
+  return at;
 }
 
 /** Turns on the debug mode of the DDP output to `to` in the output list. */
@@ -232,12 +245,15 @@ function dimmerReleaseChecks(recording: Recording, at: number, start: number): C
 // After 0.5 s a move of the Intensity fader stops the fade of the dimmers: they go to the new value at once and stay, while colour, pan and tilt go on.
 // Then Lime stops the fade of the colour: its fade starts from the colour at the output.
 // Last, the operator holds Lime, Stage and 40% intensity, presses Release, and after 0.6 s presses Release all: each channel goes to the home value at once, with no fade left.
+// PALETTE-FADE-FRAMES (FR1, DP1, DP7): after the first press of Orange and of Stage, the output stays at the frame of the press until clock.advance.
+// A read of the debug mode closes its connection, which holds no Blackout, and runs no engine frame. So each frame of the 1.5 s fade comes in clock.advance,
+// and each span of clock.advance has only its own frames, also when a press or a read of the debug mode comes in during the span.
 // The decisions for a missing decision, in DECISIONS.md:
 // (A 64) The field "Fade" of the programmer holds a time in seconds. Type a time, for example 1.5, then press Enter or leave the field, as for "Fade in" (A 39).
 // The fade of a palette starts at the frame of the press. There each fade channel has its value at the output.
 // (A 65) A Release with a Fade time starts its fade at the frame of the press. There each fade channel of the programmer has its value at the output. Then it goes in a straight line
 // to the value below (M20). A new value on a channel stops the fade of that channel at once, and the fades of the other channels go on. Release all stops each fade at once.
-test("the programmer has the field Fade with the first value 0 s; type 1.5 in Fade and press a colour palette over a running cue stack: each colour channel goes in a straight line from the output to the palette in 1.5 s, and the colour wheel jumps at once; press another colour palette in the fade: the new fade starts from the colour at the output; press a position palette: pan and tilt go in a straight line to the palette in 1.5 s; a fader move goes to the output at once; with the Fade at 0 s a palette goes to the output at once; press Release with the Fade at 1.5 s: each fade channel goes in a straight line back to the cue stack below in 1.5 s, and the colour wheel jumps at once; a new value on a channel stops its fade and the other channels go on; Release all releases each fade at once", { tag: ["@PALETTE-FADE", "@RELEASE-FADE"] }, async ({ page, engine: ENGINE, network, clock, recording, check }) => {
+test("the programmer has the field Fade with the first value 0 s; type 1.5 in Fade and press a colour palette over a running cue stack: each colour channel goes in a straight line from the output to the palette in 1.5 s, and the colour wheel jumps at once; press another colour palette in the fade: the new fade starts from the colour at the output; press a position palette: pan and tilt go in a straight line to the palette in 1.5 s; a fader move goes to the output at once; with the Fade at 0 s a palette goes to the output at once; press Release with the Fade at 1.5 s: each fade channel goes in a straight line back to the cue stack below in 1.5 s, and the colour wheel jumps at once; a new value on a channel stops its fade and the other channels go on; Release all releases each fade at once", { tag: ["@PALETTE-FADE", "@RELEASE-FADE", "@PALETTE-FADE-FRAMES"] }, async ({ page, engine: ENGINE, network, clock, recording, check }) => {
   await page.goto(`/?engine=ws://${ENGINE}/api`);
   await expect(page.getByTestId("status")).toHaveText("connected");
 
@@ -300,14 +316,17 @@ test("the programmer has the field Fade with the first value 0 s; type 1.5 in Fa
   await expectOutput(ENGINE, debug, UNDER);
 
   // Press Orange: each colour channel goes from the colour of Cue stack 1 to Orange in 1.5 s, and the colour wheel jumps from Blue to Orange at the frame of the press.
+  // Until clock.advance the output stays at the frame of the press: the colour wheel of Orange and the colour of Cue stack 1. So each frame of the fade comes in clock.advance.
   await clock.advance(100);
   const before = await clock.now();
   await useLayout(page, "Programmer");
   await colours.getByRole("button", { name: ORANGE.name, exact: true }).click();
+  const orangeAt = await pressedAt(programmer, ENGINE, clock, { Red: 100, Green: 60 }, moverLit(255, { colour: CUE.colour, wheel: ORANGE.wheel }, CUE_PLACE));
   await clock.advance(FADE_MS + 500);
   const faded = await clock.now();
   const orange = recording.read();
   const pressed = changeOf(orange.frames, device.name, WHEEL_AT, before);
+  expect(pressed, "the frame of the press is the last engine frame before clock.advance").toBe(orangeAt);
   for (const checked of colourChecks(orange, pressed, faded, CUE.colour, ORANGE)) check(checked);
   check(expectNoDroppedFrames(orange, { fixture: "Mover", channel: "Red", from: before, to: faded }));
   await expectOutput(ENGINE, debug, moverLit(255, ORANGE, CUE_PLACE));
@@ -335,15 +354,18 @@ test("the programmer has the field Fade with the first value 0 s; type 1.5 in Fa
 
   // Press Stage: pan and tilt go from the position of Cue stack 1 to Stage in 1.5 s, as 16-bit values. The colour stays.
   // Stage changes no jump channel, and at the frame of the press pan and tilt have their values at the output (A 64): the frame of the press is the last frame before the first change of Pan.
+  // Until clock.advance the output stays at the frame of the press, with the position of Cue stack 1. So each frame of the fade comes in clock.advance.
   await clock.advance(100);
   const placing = await clock.now();
   await useLayout(page, "Programmer");
   await places.getByRole("button", { name: STAGE.name, exact: true }).click();
+  const stageAt = await pressedAt(programmer, ENGINE, clock, { Pan: STAGE.pan, Tilt: STAGE.tilt }, moverLit(255, ORANGE, CUE_PLACE));
   await clock.advance(FADE_MS + 500);
   const placed = await clock.now();
   const stage = recording.read();
   const moved = changeOf(stage.frames, device.name, PAN_AT, placing);
   const press = timeOf(stage.frames.filter((frame) => frame.device === device.name && timeOf(frame) < moved).at(-1)!);
+  expect(press, "the frame of the press is the last engine frame before clock.advance").toBe(stageAt);
   for (const channel of ["Pan", "Tilt"] as const) {
     check(expectFade(stage, { fixture: "Mover", channel, from: press, to: press + FADE_MS, start: CUE_PLACE.bytes[channel], end: STAGE.bytes[channel], tolerance: { frames: 0, value: 1 } }));
   }

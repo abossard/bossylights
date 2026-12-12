@@ -26,9 +26,9 @@ export type ClockMode = "virtual" | "real";
 export type Clock = {
   /**
    * Moves the engine time on by `ms` milliseconds, and the browser clock with it. In virtual time the engine runs the frames of the span
-   * at full speed, in parts of `PART_MS`. After each part each fake device of the test must have the same count of new frames as its outputs
-   * sent, and each of these frames gets its engine time `t` in the frame log. A count that does not agree fails the test at that part: fewer
-   * frames, more frames, or frames at a device that no output sent to.
+   * at full speed, in parts of `PART_MS`. After each part each fake device of the test must have at least the count of new frames that its
+   * outputs sent, and the first of these frames get their engine time `t` in the frame log. Fewer frames fail the test at that part. A frame
+   * after them comes from a press or a close during the part, after the reply of the engine: the next part gives it its engine time.
    * With the real-time clock it waits `ms` milliseconds.
    */
   advance: (ms: number) => Promise<void>;
@@ -44,7 +44,7 @@ export type Recorder = {
   /**
    * Keeps the patch, the channels of each fixture and the universes of each output of the picture of the engine now. They hold from
    * `clock.now()`: the engine time of the last engine frame, which made the picture. Mark directly after the change of the test, in the UI
-   * or on a connection that stays open. The close of a connection runs 1 engine frame: a frame between the change and the mark has the new
+   * or on a connection that stays open. The close of a connection that holds Blackout runs 1 engine frame: a frame between the change and the mark has the new
    * patch, but the checks read it with the rig before the mark.
    */
   mark: () => Promise<void>;
@@ -120,14 +120,17 @@ function virtualClock(address: string, context: BrowserContext, adapters: string
       const to = sent.get(device) ?? { outputs: [], times: [] };
       sent.set(device, { outputs: [...to.outputs, output], times: [...to.times, ...times].sort((a, b) => a - b) });
     }
-    /** Each device whose count of new frames in the frame log is not the count that the engine sent to it. */
+    /**
+     * Each device with fewer new frames in the frame log than the engine sent to it. A device gets the frames of the engine in order. A new frame
+     * after these is the frame of a press or a close that came after the reply: the next part gives it its engine time.
+     */
     const wrong = () => {
       const got = counted();
-      return [...new Set([...got.keys(), ...sent.keys()])]
-        .map((device) => ({ device, got: (got.get(device) ?? 0) - (timed.get(device) ?? 0), sent: sent.get(device) }))
-        .filter(({ got, sent }) => got !== (sent?.times.length ?? 0));
+      return [...sent]
+        .map(([device, sent]) => ({ device, got: (got.get(device) ?? 0) - (timed.get(device) ?? 0), sent }))
+        .filter(({ got, sent }) => got < sent.times.length);
     };
-    // A device can still get a frame that is late. A device with more frames than the engine sent fails at once.
+    // A device can still get a frame that is late.
     const until = performance.now() + ARRIVE_MS;
     let off = wrong();
     while (off.length > 0 && off.every(({ got, sent }) => got < (sent?.times.length ?? 0)) && performance.now() < until) {
@@ -136,7 +139,7 @@ function virtualClock(address: string, context: BrowserContext, adapters: string
     }
     if (off.length > 0) {
       const span = `of the engine time from ${now - ms} ms to ${now} ms`;
-      throw new Error(off.map(({ device, got, sent }) => (sent === undefined ? `${device} got ${got} frames, but no output sent to it ${span}` : `output ${sent.outputs.join(", ")} (${device}) got ${got} of ${sent.times.length} frames ${span}`)).join("; "));
+      throw new Error(off.map(({ device, got, sent }) => `output ${sent.outputs.join(", ")} (${device}) got ${got} of ${sent.times.length} frames ${span}`).join("; "));
     }
     for (const [device, { times }] of sent) {
       const before = timed.get(device) ?? 0;

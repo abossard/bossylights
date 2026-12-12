@@ -13,7 +13,7 @@ export const onCommand = (call: () => Promise<void>) => {
 
 /**
  * A connection to the engine that stays open. A `Query` or a `Controls` on it runs no engine frame.
- * The close runs 1 engine frame: the engine lets go of what the connection holds.
+ * The close lets go of the Blackout that the connection holds, in 1 engine frame. A close with no Blackout runs no engine frame.
  */
 export type Connection = { request: (message: Request) => Promise<Reply>; close: () => void };
 

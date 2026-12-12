@@ -2037,7 +2037,22 @@ impl Api {
         if !self.running() {
             return None;
         }
-        let publisher = &mut *turn.publisher;
+        let changed = self.publish(&mut turn.publisher, credit, change);
+        // In virtual time the change runs 1 engine frame, published before the reply.
+        if let Some(clock) = &self.clock {
+            clock.frame().await;
+        }
+        Some(changed)
+    }
+
+    /// Changes the front with `change` under a turn, and tells the reader the front as
+    /// `change` left it, as [`Api::changing`] says. Runs no engine frame.
+    fn publish<T>(
+        &self,
+        publisher: &mut Publisher,
+        credit: &mut Option<OwnedSemaphorePermit>,
+        change: impl FnOnce(&mut Sender) -> T,
+    ) -> T {
         let sender = &mut publisher.sender;
         let before = sender.project_for_snapshot();
         let changed = change(sender);
@@ -2061,11 +2076,7 @@ impl Api {
             let sent = sender.sent();
             publisher.through.store(sent, Ordering::Release);
         }
-        // In virtual time the change runs 1 engine frame, published before the reply.
-        if let Some(clock) = &self.clock {
-            clock.frame().await;
-        }
-        Some(changed)
+        changed
     }
 
     /// A turn at the front, of `kind`: an edit turn passes the gate first.
@@ -2089,13 +2100,23 @@ impl Api {
     }
 
     /// `hand` is gone: what it holds goes in the next frame. Nothing once the engine
-    /// stops.
+    /// stops. A hand that holds no Blackout queues nothing: in virtual time its let-go
+    /// runs no engine frame.
     async fn let_go(&self, hand: Hand) {
-        let mut credit = None;
+        let mut turn = self.turn(Turn::Press).await;
+        if !self.running() {
+            return;
+        }
+        let queued = turn.publisher.sender.sent();
         // never refused for room: its let-go kept a place in the queue
-        let _ = self
-            .changing(Turn::Press, &mut credit, |sender| sender.drop_hand(hand))
-            .await;
+        let _ = self.publish(&mut turn.publisher, &mut None, |sender| {
+            sender.drop_hand(hand)
+        });
+        if turn.publisher.sender.sent() != queued
+            && let Some(clock) = &self.clock
+        {
+            clock.frame().await;
+        }
     }
 
     /// Stops the engine: under the front, so every change admitted before is one the
