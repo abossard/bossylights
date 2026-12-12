@@ -10,7 +10,7 @@ import type { OutputKind } from "../ui/src/engine-api.ts";
 import { connect, controls, query, send, type Connection } from "./api";
 import { failureText, type Checked, type Recording, type Rig } from "./checks";
 import { openNetwork, type Network } from "./ddp";
-import { frameLogIn, now, readFrames, timeFrames, type Frame } from "./frames";
+import { frameLogIn, now, readFrames, timeFrames, untilWritten, type Frame } from "./frames";
 import { programs } from "./programs";
 import { recordSteps } from "./steps";
 
@@ -27,7 +27,8 @@ export type Clock = {
   /**
    * Moves the engine time on by `ms` milliseconds, and the browser clock with it. In virtual time the engine runs the frames of the span
    * at full speed, in parts of `PART_MS`. After each part each fake device of the test must have at least the count of new frames that its
-   * outputs sent, and the first of these frames get their engine time `t` in the frame log. Fewer frames fail the test at that part. A frame
+   * outputs sent, and the first of these frames get their engine time `t` in the frame log. The advance waits for the frames of a device that is
+   * plugged in, with no time limit. A device that is unplugged gets no frame: fewer frames fail the test at that part. A frame
    * after them comes from a press or a close during the part, after the reply of the engine: the next part gives it its engine time.
    * With the real-time clock it waits `ms` milliseconds.
    */
@@ -54,20 +55,24 @@ export type Recorder = {
 
 /** The engine time of one part of `clock.advance`: 6 frames at 60 a second. */
 const PART_MS = 100;
-/** How long a fake device can take to get the frames of one part. */
-const ARRIVE_MS = 2000;
 
 /** What `POST /test/advance` answers: for each output and each device that it sent to since the last answer, the engine time of each frame. */
 type Advanced = { now: number; outputs: { output: number; kind: OutputKind | null; times: number[] }[] };
 
+/** A fake device: its name in the frame log, and whether it is plugged in now. A device that is not plugged in gets no frame. */
+type Device = { name: string; plugged: boolean };
+
 /**
- * The name of the fake device of `kind` in the frame log (`ddp.ts`, `widget.ts`), or undefined when a DDP output sends to an address that is not
+ * The fake device of `kind` (`ddp.ts`, `widget.ts`), or undefined when a DDP output sends to an address that is not
  * a device of `network`. A DMX USB Pro is the adapter of that number in the folder `adapters`.
  */
-function deviceOf(kind: OutputKind, adapters: string, network: Network): string | undefined {
-  if ("Ddp" in kind) return network.names().find((name) => name === `ddp ${kind.Ddp.address}`);
+function deviceOf(kind: OutputKind, adapters: string, network: Network): Device | undefined {
+  if ("Ddp" in kind) {
+    const name = network.names().find((name) => name === `ddp ${kind.Ddp.address}`);
+    return name === undefined ? undefined : { name, plugged: network.plugged().includes(name) };
+  }
   const serial = readdirSync(adapters).sort()[kind.DmxUsbPro.adapter - 1];
-  return serial === undefined ? `DMX USB Pro ${kind.DmxUsbPro.adapter}, not plugged` : `usb-pro ${serial}`;
+  return serial === undefined ? { name: `DMX USB Pro ${kind.DmxUsbPro.adapter}, not plugged`, plugged: false } : { name: `usb-pro ${serial}`, plugged: true };
 }
 
 /** For each device in the frame log `log`: the count of its frames. */
@@ -111,14 +116,14 @@ function virtualClock(address: string, context: BrowserContext, adapters: string
     const reply = await fetch(`http://${address}/test/advance`, { method: "POST", body: String(ms) });
     if (!reply.ok) throw new Error(`the engine did not advance ${ms} ms: ${await reply.text()}`);
     const { now, outputs }: Advanced = await reply.json();
-    /** For each fake device: the outputs that sent to it, and the engine time of each frame that they sent, in order. */
-    const sent = new Map<string, { outputs: number[]; times: number[] }>();
+    /** For each fake device: if it is plugged in, the outputs that sent to it, and the engine time of each frame that they sent, in order. */
+    const sent = new Map<string, { plugged: boolean; outputs: number[]; times: number[] }>();
     for (const { output, kind, times } of outputs) {
       if (kind === null) throw new Error(`output ${output} got ${times.length} frames, but it has no device`);
       const device = deviceOf(kind, adapters, network);
       if (device === undefined) continue;
-      const to = sent.get(device) ?? { outputs: [], times: [] };
-      sent.set(device, { outputs: [...to.outputs, output], times: [...to.times, ...times].sort((a, b) => a - b) });
+      const to = sent.get(device.name) ?? { plugged: device.plugged, outputs: [], times: [] };
+      sent.set(device.name, { plugged: device.plugged, outputs: [...to.outputs, output], times: [...to.times, ...times].sort((a, b) => a - b) });
     }
     /**
      * Each device with fewer new frames in the frame log than the engine sent to it. A device gets the frames of the engine in order. A new frame
@@ -130,13 +135,9 @@ function virtualClock(address: string, context: BrowserContext, adapters: string
         .map(([device, sent]) => ({ device, got: (got.get(device) ?? 0) - (timed.get(device) ?? 0), sent }))
         .filter(({ got, sent }) => got < sent.times.length);
     };
-    // A device can still get a frame that is late.
-    const until = performance.now() + ARRIVE_MS;
-    let off = wrong();
-    while (off.length > 0 && off.every(({ got, sent }) => got < (sent?.times.length ?? 0)) && performance.now() < until) {
-      await new Promise((later) => setTimeout(later, 5)); // guard
-      off = wrong();
-    }
+    // A device that is plugged in gets each frame that the engine sent, and writes it into the frame log. Only a device that is not plugged in stays short.
+    await untilWritten(log, () => wrong().every(({ sent }) => !sent.plugged));
+    const off = wrong();
     if (off.length > 0) {
       const span = `of the engine time from ${now - ms} ms to ${now} ms`;
       throw new Error(off.map(({ device, got, sent }) => `output ${sent.outputs.join(", ")} (${device}) got ${got} of ${sent.times.length} frames ${span}`).join("; "));
@@ -180,7 +181,7 @@ function recorder(connection: Connection, clock: Clock, adapters: string, networ
       const outputs = picture.project.outputs.flatMap((output, at) => {
         const rate = picture.state.outputs[at]?.rate;
         if (!output || !("Kind" in output) || !rate) return [];
-        const device = deviceOf(output.Kind.kind, adapters, network);
+        const device = deviceOf(output.Kind.kind, adapters, network)?.name;
         return device === undefined ? [] : [{ output: at + 1, device, first: output.Kind.universes.first, count: output.Kind.universes.count, rate: Number(rate) }];
       });
       rigs.push({ t, fixtures, outputs });

@@ -1,3 +1,4 @@
+import type { Page } from "@playwright/test";
 import type { OutputKind } from "../ui/src/engine-api.ts";
 import { send } from "./api";
 import { expect, test } from "./engine";
@@ -11,6 +12,9 @@ import { plugWidget } from "./widget";
 /** Sets `output` on universe 1 at `rate` frames a second. */
 const setOutput = async (engine: string, output: number, kind: OutputKind, rate: "44" | "60") =>
   expect(await send(engine, { SetOutput: { output, kind, universes: { first: 1, count: 1 }, rate } })).toBe("Accepted");
+
+/** The time of the browser clock in milliseconds. In virtual time it moves only with `clock.advance`. */
+const browserTime = (page: Page): Promise<number> => page.evaluate(() => new Date().getTime());
 
 /** The time between each 2 frames that follow each other. */
 const intervals = (frames: Frame[]): number[] => frames.slice(1).map((frame, at) => frame.t! - frames[at].t!);
@@ -52,7 +56,7 @@ test.describe("in virtual time", () => {
       // Advance 1 s. Each frame of both devices has its engine time, in order, and 255 at 1/6. No frame is missing.
       // A request of the UI also runs 1 engine frame, so the span can have more frames.
       const start = Math.max(...frames().map((frame) => frame.t!));
-      const browser: number = await page.evaluate("Date.now()");
+      const browser = await browserTime(page);
       await clock.advance(1000);
       expect(frames().filter((frame) => frame.t === undefined)).toEqual([]);
       const ddp = of(device.name).filter((frame) => frame.t! > start);
@@ -64,22 +68,20 @@ test.describe("in virtual time", () => {
       for (const interval of intervals(usbPro)) expect(interval).toBeCloseTo(1000 / 44, 0);
 
       // The browser clock moved 1 s with the engine time.
-      const moved = Number(await page.evaluate("Date.now()")) - browser;
+      const moved = (await browserTime(page)) - browser;
       expect(moved).toBeGreaterThanOrEqual(1000);
     } finally {
       await widget.unplug();
     }
   });
 
-  test("advance 1 minute: the browser clock moves 1 minute, in less time on the real clock", { tag: ["@CLOCK-UI"] }, async ({ page, engine, clock }) => {
+  test("advance 1 minute: the browser clock moves 1 minute", { tag: ["@CLOCK-UI"] }, async ({ page, engine, clock }) => {
     await page.goto(`/?engine=ws://${engine}/api`);
     await expect(page.getByTestId("status")).toHaveText("connected");
-    const browser: number = await page.evaluate("Date.now()");
-    const wall = Date.now();
+    const browser = await browserTime(page);
     await clock.advance(60_000);
-    const moved = Number(await page.evaluate("Date.now()")) - browser;
+    const moved = (await browserTime(page)) - browser;
     expect(moved).toBeGreaterThanOrEqual(60_000);
-    expect(Date.now() - wall).toBeLessThan(60_000);
   });
 
   test("a DDP device that gets no frame fails the advance at the part of the lost frames, with its output and the engine time", { tag: ["@CLOCK-UI"] }, async ({ engine, network, clock }) => {
@@ -100,7 +102,8 @@ test.describe("with the real-time clock", () => {
   test("the frames come with no advance, and they have no engine time", { tag: ["@CLOCK-UI"] }, async ({ engine, network, frames, clock }) => {
     const device = await network.plug("Strip");
     await setOutput(engine, 1, { Ddp: { address: device.address, color: "Rgb" } }, "60");
-    await expect.poll(() => device.frames()).toBeGreaterThan(10);
+    const before = device.frames();
+    await expect.poll(() => device.frames()).toBeGreaterThan(before);
     await clock.advance(100);
     expect(frames().filter((frame) => frame.t !== undefined)).toEqual([]);
   });

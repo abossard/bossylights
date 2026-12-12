@@ -6,7 +6,8 @@ import { useLayout } from "../layout";
 
 // TEST-LIMITS-UI (DP10 monitoring, DP9 playback): no test and no wait of the browser tests has a time limit that no requirement gives.
 // Playwright has no limit for a test and no limit for an expect. A test file has no limit of its own, and a wait has no `timeout` option.
-// A time that the product keeps stays: a fade time, the speed check of the virtual clock and `ARRIVE_MS`, which the check of an unplugged device needs.
+// A time that the product keeps stays: a fade time. The virtual clock of a test has no time of its own (CLOCK-CHECK-DELTAS):
+// `clock.advance` waits for the frames that each output wrote, by their count, and an unplugged device still fails it with the part of the lost frames.
 // A press in the UI still gives the same DMX values at the output: the operator finds a DDP device, adds its output and patches a dimmer at full, and waits with no limit.
 // The tests that move the engine time in parts of 100 ms, and the other workflow tests, run in the same suite and keep each check that they have.
 
@@ -33,16 +34,24 @@ const LIMIT = /\b(?:test|testInfo)\.(?:setTimeout\(\s*(?!0\s*\))|slow\()|\btimeo
 /** The names of the shell test that race each wait against a deadline. */
 const HANG_NAMES = /\b(?:HANG_MS|TEARDOWN_MS|hangAt|inTime|deadline)\b/;
 
-/** The times that the product keeps, and what each one is for. */
-const KEPT = [
-  { file: "e2e/engine.ts", pattern: /\bARRIVE_MS\b/, what: "ARRIVE_MS, the time that a fake device can take to get the frames of one part" },
-  { file: "e2e/clock.spec.ts", pattern: /toBeLessThan\(\s*60_000\s*\)/, what: "the speed check of the virtual clock" },
-];
+/** The frame wait of the clock of a test: the part of `e2e/engine.ts` between `virtualClock` and `realClock`. */
+const frameWait = (source: string) => source.slice(source.indexOf("function virtualClock("), source.indexOf("const realClock"));
+
+/** What the clock of a test and the tests that use it must not have: a time of their own, a read of the wall clock, and a count that no requirement gives. */
+const OF_CLOCK = {
+  "a time that a fake device can take to get the frames": /\bARRIVE_MS\b/,
+  "a wall clock limit of 60 s": /toBeLessThan\(\s*60_000\s*\)/,
+  "a read of the wall clock": /\bDate\s*\.\s*now\b/,
+  "a fixed count, or a count of a baseline and a number": /toBeGreaterThan\(\s*(?:[1-9]\d*|\w+\s*\+\s*\d+)\s*\)/,
+};
+const TIMED = ["e2e/clock.spec.ts", "e2e/frames.spec.ts", "e2e/status.spec.ts", "e2e/workflows/cue-record.spec.ts"];
+/** The tests of these files run on the virtual clock: each one moves the engine time with `clock.advance`. */
+const VIRTUAL = ["e2e/frames.spec.ts", "e2e/status.spec.ts"];
 
 test(
   "no test and no wait of e2e/ has a time limit that no requirement gives: Playwright has no limit for a test and for an expect, and a press in the UI still gives the same DMX values at the output",
-  { tag: ["@TEST-LIMITS-UI"] },
-  async ({ page, engine: ENGINE, network }, testInfo) => {
+  { tag: ["@TEST-LIMITS-UI", "@CLOCK-CHECK-DELTAS"] },
+  async ({ page, engine: ENGINE, network, clock }, testInfo) => {
     // Playwright: the limit of a test is 0, which is no limit, and the limit of an expect is 0 too.
     expect.soft(testInfo.project.timeout, "the limit of a test in playwright.config.ts").toBe(0);
     expect.soft(testInfo.timeout, "the limit of this test").toBe(0);
@@ -56,8 +65,22 @@ test(
     }
     // The shell test waits for its events with no deadline.
     expect.soft(codeOf(readFileSync("e2e/shell.spec.ts", "utf8")).match(HANG_NAMES)?.[0], "e2e/shell.spec.ts races a wait against a deadline").toBeUndefined();
-    // The times that the product keeps stay.
-    for (const { file, pattern, what } of KEPT) expect.soft(codeOf(readFileSync(file, "utf8")), `${file} keeps ${what}`).toMatch(pattern);
+    // The clock of a test waits for the frames of each output by the count that the output wrote: it has no time of its own, no timer and no deadline clock.
+    const engineSource = codeOf(readFileSync("e2e/engine.ts", "utf8"));
+    expect.soft(engineSource, "e2e/engine.ts has a time that a fake device can take to get the frames").not.toMatch(OF_CLOCK["a time that a fake device can take to get the frames"]);
+    expect.soft(frameWait(engineSource), "e2e/engine.ts has no virtual clock between virtualClock and realClock").toContain("/test/advance");
+    expect.soft(frameWait(engineSource), "the virtual clock of e2e/engine.ts waits with a timer").not.toMatch(/\bset(?:Timeout|Interval)\b/);
+    expect.soft(frameWait(engineSource), "the virtual clock of e2e/engine.ts waits against a deadline clock").not.toMatch(/\bperformance\b/);
+    // The tests of the clock use the virtual clock and deltas: no limit on the wall clock, no read of it and no count that no requirement gives.
+    for (const file of TIMED) {
+      const source = codeOf(readFileSync(file, "utf8"));
+      for (const [what, pattern] of Object.entries(OF_CLOCK)) expect.soft(source, `${file} has ${what}`).not.toMatch(pattern);
+    }
+    for (const file of VIRTUAL) {
+      const source = codeOf(readFileSync(file, "utf8"));
+      expect.soft(source, `${file} runs on the real-time clock`).not.toMatch(/clockMode\s*:\s*["']real["']/);
+      expect.soft(source, `${file} never moves the engine time`).toMatch(/\bclock\.advance\(/);
+    }
 
     // A press in the UI: the operator finds a DDP device on the network and adds its output. The desk asks the network again after some seconds, so the wait has no limit.
     await page.goto(`/?engine=ws://${ENGINE}/api`);
@@ -118,5 +141,19 @@ test(
     await expect(debug.locator("[data-channel]")).toHaveCount(2);
     await expect(debug.locator(`[data-channel="1/${ADDRESS}"]`)).toHaveAttribute("data-value", "255");
     await expect(debug.locator('[data-channel="1/21"]')).toHaveAttribute("data-value", "5");
+
+    // The clock waits for the frames that the output wrote: after an advance the device got more frames than before, and the last one has 255 at 1/24.
+    const before = device.frames();
+    await clock.advance(100);
+    expect(device.frames()).toBeGreaterThan(before);
+    expect(device.last()?.channels[ADDRESS - 1]).toBe(255);
+    expect((await sent(ENGINE, output)).bytes[ADDRESS - 1]).toBe(255);
+
+    // The operator unplugs the device. The advance still fails, with the output, the device, 0 frames of the frames that the engine sent, and the engine time of the part.
+    await device.unplug();
+    const failed = await clock.advance(100).then(() => undefined, (error: Error) => error.message);
+    const span = new RegExp(`^output ${output} \\(${device.name}\\) got 0 of \\d+ frames of the engine time from ([\\d.]+) ms to ([\\d.]+) ms$`).exec(failed ?? "");
+    expect(span, failed).not.toBeNull();
+    expect(Number(span![2]) - Number(span![1])).toBeCloseTo(100, 6);
   },
 );

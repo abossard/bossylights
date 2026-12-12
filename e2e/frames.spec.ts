@@ -8,16 +8,13 @@ import { frameLogIn, type Frame } from "./frames";
 import TestReport from "./report";
 import { plugWidget } from "./widget";
 
-// The devices record the time that they get each frame on the real-time clock.
-test.use({ clockMode: "real" });
-
 const DIMMER = { maker: "Proel", model: "Analogue Dimmer 6Ch", mode: "1Ch Group Mode" };
 const ADDRESS = 24;
 
 // REC-FRAMES (Q59): a DMX USB Pro and a DDP device record each frame that they get, with its time and its sequence number, in the frame log of the test.
 // The operator adds both on universe 1, patches a dimmer at the free address 1/24 of the garage rig (Q58), and sets its intensity to full.
 // The fixture `frames` gives the frames of both devices: 0 at 1/24 until the press, then 255. The Mover rests at 5 at 1/21 in each frame.
-test("a DMX USB Pro and a DDP device record each frame with its time and its sequence number, and the test reads the frames of both", { tag: ["@REC-FRAMES"] }, async ({ page, engine: ENGINE, adapters, network, frames }, testInfo) => {
+test("a DMX USB Pro and a DDP device record each frame with its time and its sequence number, and the test reads the frames of both", { tag: ["@REC-FRAMES"] }, async ({ page, engine: ENGINE, adapters, network, frames, clock }, testInfo) => {
   await page.goto(`/?engine=ws://${ENGINE}/api`);
   await expect(page.getByTestId("status")).toHaveText("connected");
   await useLayout(page, "Outputs");
@@ -39,8 +36,9 @@ test("a DMX USB Pro and a DDP device record each frame with its time and its seq
     await expect(page.getByTestId("outputs").getByRole("listitem").filter({ hasText: `DDP to ${device.address}` })).toHaveCount(1);
 
     // Both devices record frames of universe 1: the Mover at 5 at 1/21.
-    await expect.poll(() => of(widget.name).at(-1)?.channels[20]).toBe(5);
-    await expect.poll(() => of(device.name).at(-1)?.channels[20]).toBe(5);
+    await clock.advance(100);
+    expect(of(widget.name).at(-1)?.channels[20]).toBe(5);
+    expect(of(device.name).at(-1)?.channels[20]).toBe(5);
 
     // Patch the dimmer at 1/24, select it in the programmer, and set its intensity to full.
     await useLayout(page, "Patch");
@@ -58,13 +56,14 @@ test("a DMX USB Pro and a DDP device record each frame with its time and its seq
     await programmer.getByRole("button", { name: patched.name, exact: true }).click();
     const intensity = programmer.getByRole("slider", { name: "Intensity" });
     await intensity.focus();
-    const pressed = Date.now();
+    const beforePress = frames();
     await intensity.press("End");
     await expect(intensity).toHaveAttribute("aria-valuenow", "100");
 
     // Each device records the full intensity, 255 at 1/24.
-    await expect.poll(() => of(widget.name).at(-1)?.channels[ADDRESS - 1]).toBe(255);
-    await expect.poll(() => of(device.name).at(-1)?.channels[ADDRESS - 1]).toBe(255);
+    await clock.advance(300);
+    expect(of(widget.name).at(-1)?.channels[ADDRESS - 1]).toBe(255);
+    expect(of(device.name).at(-1)?.channels[ADDRESS - 1]).toBe(255);
     const recorded = frames();
 
     for (const name of [widget.name, device.name]) {
@@ -76,7 +75,7 @@ test("a DMX USB Pro and a DDP device record each frame with its time and its seq
       // 1/24 is 0 until a frame after the press, then 255 in each frame.
       const full = own.findIndex((frame) => frame.channels[ADDRESS - 1] === 255);
       expect(full).toBeGreaterThan(0);
-      expect(own[full].received).toBeGreaterThanOrEqual(pressed);
+      expect(full).toBeGreaterThanOrEqual(beforePress.filter((frame) => frame.device === name).length);
       expect(own.map((frame) => frame.channels[ADDRESS - 1])).toEqual(own.map((_, at) => (at < full ? 0 : 255)));
     }
 
@@ -86,7 +85,8 @@ test("a DMX USB Pro and a DDP device record each frame with its time and its seq
     expect(recorded.filter((frame) => frame.device === widget.name).every((frame) => frame.seq === undefined)).toBe(true);
 
     // The frame log of the test has one line for each frame, in the output folder of the test. A line has the bytes as hex, or "same" when they did not change at that device.
-    const lines = readFileSync(frameLogIn(testInfo.outputPath()), "utf8").trim().split("\n").map((line) => JSON.parse(line));
+    // A line with the engine time `t` of a frame has no time of receipt: it is not a frame.
+    const lines = readFileSync(frameLogIn(testInfo.outputPath()), "utf8").trim().split("\n").map((line) => JSON.parse(line)).filter(({ received }) => received !== undefined);
     expect(lines.slice(0, recorded.length).map(({ device, n, seq, received }) => ({ device, n, seq, received }))).toEqual(recorded.map(({ device, n, seq, received }) => ({ device, n, seq, received })));
     const before = new Map<string, string>();
     recorded.forEach((frame, at) => {

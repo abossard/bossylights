@@ -7,9 +7,6 @@ import { send } from "./api";
 import { expect, test } from "./engine";
 import { useLayout } from "./layout";
 
-// These tests read real processes and sockets on the real-time clock (DESIGN 3.2).
-test.use({ clockMode: "real" });
-
 // [channel of universe 1, value]. DDP (3waylabs): a 10 byte header, then the data from its first channel.
 const levels = [
   [1, 200],
@@ -17,7 +14,7 @@ const levels = [
 ];
 
 for (const [address, value] of levels) {
-  test(`channel ${address} set through the API goes out as DDP and the page says where the output sends`, { tag: "@f-ddp" }, async ({ page, engine }) => {
+  test(`channel ${address} set through the API goes out as DDP and the page says where the output sends`, { tag: "@f-ddp" }, async ({ page, engine, clock }) => {
     const udp = createSocket("udp4");
     const packets: Buffer[] = [];
     udp.on("message", (packet) => packets.push(packet));
@@ -29,12 +26,14 @@ for (const [address, value] of levels) {
       await expect(page.getByTestId("status")).toHaveText("connected");
       const kind: OutputKind = { Ddp: { address: to, color: "Rgb" } };
       expect(await send(engine, { SetOutput: { output, kind, universes: { first: 1, count: 1 }, rate: "30" } })).toBe("Accepted");
+      await clock.advance(100);
       await useLayout(page, "Outputs");
       await expect(page.getByTestId("outputs")).toContainText(`DDP to ${to}, running, 30 a second`);
       const channel = { universe: 1, address };
       // First 0, then the value: a level left by another test cannot pass for this one.
       for (const level of [0, value]) {
         expect(await send(engine, { SetChannel: { channel, value: level } })).toBe("Accepted");
+        await clock.advance(100);
         await expect.poll(() => packets.at(-1)?.[10 + address - 1]).toBe(level);
       }
       // Header: version and push, sequence, RGB, destination.

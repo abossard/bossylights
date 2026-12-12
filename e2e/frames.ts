@@ -18,6 +18,9 @@ export const frameLogIn = (folder: string): string => join(folder, "frames.jsonl
 /** The time now in milliseconds since 1970, with a fraction of a millisecond. */
 export const now = (): number => performance.timeOrigin + performance.now();
 
+/** For each frame log: the checks that wait for a new frame in it. */
+const waiting = new Map<string, Set<() => void>>();
+
 /** Gives the function that writes each frame of the device `device` into the frame log `log`. */
 export function recordFrames(log: string, device: string): (frame: { seq?: number; received: number; channels: number[] }) => void {
   let n = 0;
@@ -27,7 +30,26 @@ export function recordFrames(log: string, device: string): (frame: { seq?: numbe
     const same = channels.length === before.length && channels.every((value, at) => value === before[at]);
     before = channels;
     appendFileSync(log, `${JSON.stringify({ device, n, seq, received, ...(same ? { same: 1 } : { data: Buffer.from(channels).toString("hex") }) })}\n`);
+    waiting.get(log)?.forEach((check) => check());
   };
+}
+
+/**
+ * Gives the promise that ends when `done()` is true. `done` runs now, and after each frame that a device writes into the frame log `log`.
+ * The wait has no time of its own: it ends on the frame.
+ */
+export function untilWritten(log: string, done: () => boolean): Promise<void> {
+  return new Promise((ended) => {
+    const checks = waiting.get(log) ?? new Set<() => void>();
+    waiting.set(log, checks);
+    const check = () => {
+      if (!done()) return;
+      checks.delete(check);
+      ended();
+    };
+    checks.add(check);
+    check();
+  });
 }
 
 /** Gives the frames of the device `device` from number `first` on their engine times `times`, in order, in the frame log `log`. */

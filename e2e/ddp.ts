@@ -34,6 +34,8 @@ export type Network = {
   plug: (model: string) => Promise<DdpDevice>;
   /** The name of each device that was plugged into the network, also of a device that is unplugged now. */
   names: () => string[];
+  /** The name of each device that is on the network now. */
+  plugged: () => string[];
   /** Stops each device and the network. */
   close: () => Promise<void>;
 };
@@ -57,7 +59,7 @@ const statusReply = (query: Buffer, model: string, mac: string) => {
 /** Opens a network whose devices write each frame into the frame log `log`. */
 export async function openNetwork(log: string): Promise<Network> {
   const broadcast = await open();
-  const devices: { socket: Socket; answer: (query: Buffer, from: RemoteInfo) => void }[] = [];
+  const devices: { name: string; socket: Socket; answer: (query: Buffer, from: RemoteInfo) => void }[] = [];
   const names: string[] = [];
   broadcast.on("message", (packet, from) => devices.forEach((device) => device.answer(packet, from)));
   return {
@@ -72,7 +74,7 @@ export async function openNetwork(log: string): Promise<Network> {
       const answer = (packet: Buffer, from: RemoteInfo) => {
         if (isStatusQuery(packet)) socket.send(statusReply(packet, model, mac), from.port, from.address);
       };
-      const device = { socket, answer };
+      const device = { name, socket, answer };
       devices.push(device);
       // A frame can come in more than one packet. Push marks the last packet of a frame.
       const shown: number[] = [];
@@ -100,6 +102,7 @@ export async function openNetwork(log: string): Promise<Network> {
       return { address, name, last: () => last, frames: () => frames, unplug };
     },
     names: () => [...names],
+    plugged: () => devices.map((device) => device.name),
     close: async () => {
       await Promise.all([broadcast, ...devices.map((device) => device.socket)].map((socket) => new Promise<void>((closed) => socket.close(() => closed()))));
     },
