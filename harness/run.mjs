@@ -256,7 +256,7 @@ function makeHarness(root) {
   const loadState = () => json(statePath, null);
   const saveState = (s) => writeFileSync(statePath, JSON.stringify(s, null, 2));
   const clearState = () => rmSync(statePath, { force: true });
-  const progress = () => json(progressPath, { done: [], notes: [], blocked: [] });
+  const progress = () => json(progressPath, { blocked: [] });
   const saveProgress = (p) => writeFileSync(progressPath, JSON.stringify(p, null, 2));
 
   const specs = (prefix) => {
@@ -313,15 +313,9 @@ function makeHarness(root) {
       prompt: `harness/out/${id}/${s.phase}-prompt.md`, answer };
   }
 
-  /** True when the last test run failed, and each failed test has the flaky tag. */
-  function onlyFlaky() {
-    const failed = failedTests(), tag = config.flaky.tag.replace(/^@/, "");
-    return failed.length > 0 && failed.every((f) => hasTag(f, tag));
-  }
-
   /** The failed tests of the last test run: the file in the repository, the line, the title, the tags and the first lines of the error. */
   function failedTests() {
-    const report = config.flaky ? json(join(root, config.flaky.results), null) : null;
+    const report = config.results ? json(join(root, config.results), null) : null;
     const specsOf = (suite) => [...(suite.specs ?? []), ...(suite.suites ?? []).flatMap(specsOf)];
     const base = report?.config?.rootDir;
     return (report?.suites ?? []).flatMap(specsOf).filter((x) => x.ok === false).map((x) => ({
@@ -332,7 +326,7 @@ function makeHarness(root) {
   const failureList = (failed) => failed.map((f) => `- ${f.file}:${f.line} ${f.title}${f.error ? `\n${f.error.replace(/^/gm, "    ")}` : ""}`).join("\n");
 
   /** The gate runs once for each step: the suite commands, then the checks on the tests. It gives the first failure.
-   * A failure of flaky tests only gets one more run. Its evidence is the latest test report and harness/out/gate.log. */
+   * Its evidence is the latest test report and harness/out/gate.log. */
   function gate(id) {
     const logPath = join(out, "gate.log");
     writeFileSync(logPath, "");
@@ -340,16 +334,10 @@ function makeHarness(root) {
     const flaky = [];
     // A re-implementation changes no test, so the gate also runs the Rust tests.
     for (const command of rework(id) ? [...config.gate, ...(config.reworkGate ?? [])] : config.gate) {
-      if (config.flaky) rmSync(join(root, config.flaky.results), { force: true });
+      if (config.results) rmSync(join(root, config.results), { force: true });
       let r = sh(command, { cwd: root, timeoutMs: config.timeoutMinutes.gate * 60_000 });
       writeFileSync(logPath, `$ ${command}\n${r.out}\n`, { flag: "a" });
       const failed = r.ok ? [] : failedTests();
-      if (!r.ok && config.flaky && onlyFlaky()) {
-        const again = sh(config.flaky.retry, { cwd: root, timeoutMs: config.timeoutMinutes.gate * 60_000 });
-        writeFileSync(logPath, `$ ${config.flaky.retry} (each failed test has the tag ${config.flaky.tag})\n${again.out}\n`, { flag: "a" });
-        log(`${id ?? "gate"}: flaky tests failed, and the second run ${again.ok ? "passed" : "failed"}`);
-        if (again.ok) { r = { ...again, seconds: r.seconds + again.seconds }; bypasses += 1; log(`BYPASS ${id ?? "gate"} gate: the flaky tests passed on a second run; replaced 1 build try`); }
-      }
       // Triage: failed tests of other items, in files that the change does not touch, run again twice. Two passes make them flaky, not a fault.
       const own = id ? [id, parentOf(id)] : [], changed = changedFiles();
       if (!r.ok && id && config.triage && failed.length && failed.every((f) => f.file && !own.some((t) => hasTag(f, t)) && !changed.includes(f.file))) {
@@ -432,18 +420,8 @@ function makeHarness(root) {
     return { result: "blocked", id, why };
   }
 
-  /** The run stops: write what the next session must know into the handover log of the plan. */
+  /** The run stops. The orchestrator owns the handover log, so the script writes no entry into the plan. */
   function stopWith(stop) {
-    const p = progress();
-    if (p.done.length || p.blocked.some((id) => !p.reported?.includes(id))) {
-      const entry = [`### ${new Date().toISOString().slice(0, 10)}, harness run`, "",
-        `- Done: ${p.done.join(", ") || "no item"}.`,
-        `- Next: the harness stopped because: ${stop}.`,
-        `- Traps: ${[...p.blocked.map((id) => `${id} is blocked, see \`harness/out/${id}/BLOCKED.md\` and \`git stash list\`.`), ...p.notes].join(" ") || "none."}`, "", ""].join("\n");
-      write("PLAN.md", read("PLAN.md").replace(/^## 6\. /m, `${entry}## 6. `));
-      if (dirty()) commit("RUN", "Add the handover entry of the harness run", `Done: ${p.done.join(", ") || "no item"}. Stop: ${stop}.`);
-      saveProgress({ done: [], notes: [], blocked: p.blocked, reported: p.blocked });
-    }
     log(`STOP: ${stop}`);
     return { stop };
   }
@@ -607,8 +585,6 @@ function makeHarness(root) {
       clearState();
       const short = commit(id, `${id}: ${s.item.text.split(/(?<=[.:]) /)[0].replace(/[.:]$/, "")}`.slice(0, 100),
         [`Gate: pass in ${s.gateSeconds} s.`, s.files.length ? `Tests: ${s.files.join(", ")}.` : null, `Tries: ${s.attempt}.`, flakyLine(s.flaky), tokensLine(s.tally), ...s.notes].filter(Boolean).join("\n"));
-      const p = progress();
-      saveProgress({ ...p, done: [...p.done, id], notes: [...p.notes, ...s.notes] });
       return { result: "done", id, commit: short };
     }
 
@@ -724,7 +700,7 @@ function makeHarness(root) {
 
   function unblock(id) {
     const p = progress();
-    saveProgress({ ...p, blocked: p.blocked.filter((b) => b !== id), reported: (p.reported ?? []).filter((b) => b !== id) });
+    saveProgress({ ...p, blocked: p.blocked.filter((b) => b !== id) });
     return { result: "unblocked", id };
   }
 
@@ -749,6 +725,9 @@ function makeHarness(root) {
 }
 
 // ---------- the command line
+
+/** True when the process exists. EPERM: it exists, and it belongs to a different user. */
+const alive = (pid) => { try { process.kill(pid, 0); return true; } catch (e) { return e.code === "EPERM"; } };
 
 function main(argv) {
   const root = resolve(process.env.HARNESS_ROOT_DIR ?? join(HERE, ".."));
@@ -778,7 +757,12 @@ function main(argv) {
   if (command !== "run") { console.error(`Unknown command: ${command}`); return 2; }
 
   const lock = join(h.out, "run.lock");
-  if (existsSync(lock)) { console.error(`A run is active or it stopped hard: ${lock}. Remove the file if no run is active.`); return 2; }
+  if (existsSync(lock)) {
+    const pid = Number(readFileSync(lock, "utf8"));
+    if (alive(pid)) { console.error(`A run is active: ${lock} names the process ${pid}.`); return 2; }
+    rmSync(lock);
+    h.log(`run.lock removed: its process ${pid} is not alive`);
+  }
   writeFileSync(lock, String(process.pid));
   // With --panes tuios, workers in TUIOS panes do the steps. Each receipt that the script cannot carry wakes the orchestrator:
   // it goes to harness/out/wake.json, and the run ends with exit code 4.

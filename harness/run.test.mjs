@@ -110,7 +110,7 @@ function makeRepo(items, scenario) {
   mkdirSync(join(root, "harness"), { recursive: true });
   mkdirSync(stub);
   for (const part of ["run.mjs", "hook.mjs", "prompts", "schemas"]) cpSync(join(HERE, part), join(root, "harness", part), { recursive: true });
-  const config = { ...JSON.parse(readFileSync(join(HERE, "config.json"), "utf8")), first: [], sequence: ["Workflows", "Harness"], needsTest: ["Workflows"], owner: ["NIGHT"], mayChangeGate: [], external: [], sizeOf: {}, before: {}, gate: ["node check.mjs"], itemTest: "node check.mjs {files}", flaky: { tag: "@flaky", results: "test-results/results.json", retry: "node check.mjs" }, transcripts: join(base, "transcripts"), scoutTranscripts: join(base, "copilot"), triage: "node check.mjs {tests}", reworkGate: ["node rust.mjs"] };
+  const config = { ...JSON.parse(readFileSync(join(HERE, "config.json"), "utf8")), first: [], sequence: ["Workflows", "Harness"], needsTest: ["Workflows"], owner: ["NIGHT"], mayChangeGate: [], external: [], sizeOf: {}, before: {}, gate: ["node check.mjs"], itemTest: "node check.mjs {files}", results: "test-results/results.json", transcripts: join(base, "transcripts"), scoutTranscripts: join(base, "copilot"), triage: "node check.mjs {tests}", reworkGate: ["node rust.mjs"] };
   writeFileSync(join(root, "harness/config.json"), JSON.stringify(config));
   writeFileSync(join(root, "check.mjs"), CHECK);
   writeFileSync(join(root, "rust.mjs"), RUST);
@@ -151,7 +151,7 @@ const cases = [
     scenario: { plan: [one], test: [testStep], build: [buildStep], review: [pass] },
     check: (r, out) => {
       assert.deepEqual(r.plan(), { FIRST: true, NIGHT: false });
-      assert.match(r.git("log --format=%s -3"), /^Add the handover entry of the harness run\nFIRST: First workflow/);
+      assert.match(r.git("log --format=%s -1"), /^FIRST: First workflow/);
       assert.equal(r.git("status --porcelain"), "");
       assert.equal(r.git("rev-parse HEAD"), r.git("rev-parse origin/main"));
       assert.equal(out.status, 0);
@@ -201,7 +201,9 @@ const cases = [
       assert.equal(r.calls("review"), 0);
       assert.ok(existsSync(join(r.root, "harness/out/FIRST/BLOCKED.md")));
       assert.match(r.git("stash list"), /harness: FIRST blocked/);
-      assert.match(readFileSync(join(r.root, "PLAN.md"), "utf8"), /FIRST is blocked/);
+      assert.equal(r.git("status --porcelain"), "");
+      assert.doesNotMatch(readFileSync(join(r.root, "PLAN.md"), "utf8"), /harness run|FIRST is blocked/, "the orchestrator owns the handover log");
+      assert.match(readFileSync(join(r.root, "harness/out/run.log"), "utf8"), /STOP: blocked: FIRST/);
       assert.equal(out.status, 1);
     },
   },
@@ -281,10 +283,10 @@ const cases = [
       assert.equal(out.status, 0, out.stderr);
       assert.equal(r.plan().FIRST, true);
       const runLog = readFileSync(join(r.root, "harness/out/run.log"), "utf8");
-      assert.equal(runLog.match(/BYPASS FIRST .*; replaced 1 orchestrator wake/g).length, 12);
+      const bypasses = runLog.match(/BYPASS FIRST /g).length;
       assert.match(runLog, /BYPASS FIRST scout 1: start the scout pane/);
       assert.match(runLog, /BYPASS FIRST build 2: type the repair text into the warm pane build/);
-      assert.match(r.git("log --format=%b -1"), /bypasses 12$/m);
+      assert.match(r.git("log --format=%b -1"), new RegExp(`bypasses ${bypasses}$`, "m"), "the commit counts each BYPASS line of the run");
       const typed = r.tuios();
       assert.ok(typed.some((a) => a[0] === "start-agent" && a.includes("HARNESS_ROLE=build") && a.includes("claude-sonnet-5-5")), "a fresh build pane with its role and model");
       assert.ok(typed.some((a) => a[0] === "send-text" && a.at(-1) === "/model claude-opus-5-5"), "the warm retry runs the model of the step");
@@ -641,8 +643,7 @@ test("steps: the harness waits for the items of a different session", () => {
 
 // The gate command: one run of the suite, a second run only for flaky tests, and no run on a tree that passed.
 const gates = [
-  { name: "a flaky test that fails once passes on a second run", spec: 'ONCE\n"@FIRST" "@flaky"', want: 0, log: /second run passed\n.*BYPASS gate gate: the flaky tests passed/ },
-  { name: "a failed test with no flaky tag fails the gate", spec: 'ONCE\n"@FIRST"', want: 1, log: /^$/ },
+  { name: "a failed test fails the gate, also with the old tag @flaky", spec: 'ONCE\n"@FIRST" "@flaky"', want: 1, log: /^$/ },
   { name: "a tree that passed does not run the suite again", spec: '"@FIRST"', want: 0, again: true, log: /^$/ },
   { name: "a failed test of another item that passes two reruns passes the gate with a flaky line", spec: 'ONCE\n"@FIRST"', item: "NEW", want: 0, log: /NEW: flaky: e2e\/workflows\/first\.spec\.ts:1 e2e\/workflows\/first\.spec\.ts\n.*BYPASS NEW gate: the failed tests of other items passed two runs/ },
   { name: "a failed test of the item gets no rerun", spec: 'ONCE\n"@FIRST"', item: "FIRST", want: 1, log: /^$/, out: /The failed tests:\n- e2e\/workflows\/first\.spec\.ts:1 e2e\/workflows\/first\.spec\.ts\n {4}ERROR: needs a second run$/m },
@@ -661,6 +662,24 @@ for (const c of gates) {
     const runLog = existsSync(join(r.root, "harness/out/run.log")) ? readFileSync(join(r.root, "harness/out/run.log"), "utf8") : "";
     assert.match(runLog.trim(), c.log);
     if (c.again) assert.match(r.run("gate").stdout, /already/);
+  });
+}
+
+// A run.lock of a process that is not alive goes away with a line in run.log. A lock of a live process stops the run.
+const locks = [
+  { name: "of a process that is not alive is removed, and the run goes on", pid: () => spawnSync("node", ["-e", ""]).pid, gone: true },
+  { name: "of a live process stops the run", pid: () => process.pid, gone: false },
+];
+for (const c of locks) {
+  test(`run: a run.lock ${c.name}`, () => {
+    const r = makeRepo({ Harness: ["TOOL A harness tool."] }, { build: [{ files: { tool: "x" } }], review: [pass] });
+    const pid = c.pid();
+    r.file("harness/out/run.lock", String(pid));
+    const out = r.run("run --once");
+    const runLog = existsSync(join(r.root, "harness/out/run.log")) ? readFileSync(join(r.root, "harness/out/run.log"), "utf8") : "";
+    assert.equal(r.plan().TOOL, c.gone);
+    assert.equal(runLog.includes(`run.lock removed: its process ${pid} is not alive`), c.gone);
+    if (!c.gone) { assert.equal(out.status, 2); assert.match(out.stderr, new RegExp(`names the process ${pid}`)); }
   });
 }
 

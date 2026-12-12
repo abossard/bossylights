@@ -17,7 +17,7 @@ A blocker is one of these. Each one that you find fails the review.
 4. The code makes the test pass with a fixed value, a special case for the test, or a placeholder.
 5. A UI text uses a word that is not in `GLOSSARY.md`, or a word from the list of words that must not be in the UI.
 6. The change does more than the item asks: an extra feature, document, tool, check or test.
-7. The change makes a check weaker: a test script, a Playwright configuration, the gate, a lint rule, or a new `@flaky` tag with no reason. Only the harness items can change the first four.
+7. The change makes a check weaker: a test script, a Playwright configuration, the gate, or a lint rule. Only the harness items can change them.
 8. A design fault that the next items will pay for: shared state with no owner, a side effect in a calculation, a module that leaks its details. Name the place and the repair.
 9. The change adds a coupling above the diagonal of the order in `harness/out/axiomatic/SUMMARY.md`: a later design parameter blocks or changes an earlier requirement. Name the requirement and the design parameter.
 10. A new or changed test checks a non-functional requirement. The list is below.
