@@ -73,6 +73,16 @@ fn text(patch: &Patch, outputs: &[SavedOutput]) -> String {
     show_file::write(patch, &Looks::new(), outputs).unwrap()
 }
 
+/// The commands that the open of a file with no output queues on a new engine. An open of
+/// outputs queues these and one more for each output.
+fn commands_of_an_open_with_no_output() -> u64 {
+    let (_engine, mut sender) = Engine::start(Universes::new(4).unwrap()).unwrap();
+    let file = text(&sender.patch(), &[]);
+    let sent = sender.sent();
+    open_show("bare", Some(&file), &mut sender);
+    sender.sent() - sent
+}
+
 /// The numbers of the outputs the project has.
 fn outputs_of(sender: &Sender) -> Vec<u8> {
     (1..)
@@ -197,6 +207,7 @@ fn a_show_opens_its_outputs_whole_or_not_at_all() {
             vec![],
         ),
     ];
+    let bare = commands_of_an_open_with_no_output();
     for (row, outputs, strip, refused, after) in cases {
         let (find, _fake) = Fake::new(false);
         let opens = Arc::new(AtomicUsize::new(0));
@@ -225,10 +236,10 @@ fn a_show_opens_its_outputs_whole_or_not_at_all() {
         };
         assert!(same, "{row}: {why:?}");
         assert_eq!(outputs_of(&sender), after, "{row}");
-        // the writers, the rules, the group masters and each output's attach in one chunk,
-        // or nothing
+        // the commands of an open with no output and each output's attach in one chunk, or
+        // nothing
         let chunk = match refused {
-            None => 3 + outputs.map_or(0, |outputs| outputs.len() as u64),
+            None => bare + outputs.map_or(0, |outputs| outputs.len() as u64),
             Some(_) => 0,
         };
         assert_eq!(sender.sent() - sent, chunk, "{row}");

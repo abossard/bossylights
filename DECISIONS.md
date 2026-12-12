@@ -11,6 +11,28 @@ The owner made these decisions in two interviews on 2026-12-09. `(Q n)` is a que
 - A thin slice that works from end to end comes first, with its test. Then the feature and the test grow together.
 - End-to-end and integration tests come first. Module tests at the public API of a crate are acceptable, with lower priority. No unit tests.
 - A test checks the true change that the action must cause, not a fixed state that includes other things. It measures the state before, does the action, and checks the change: the delta or the relation, with no fixed absolute number. For example, a start can add 1 place to the queue; a test must not break for that. A test is wrong when a change in another feature can break it. (owner, 2026-12-11)
+  - Assessment of the Rust tests under `crates/` (2026-12-12): 424 test functions in 98 files. The crates with tests are `engine`, `engine-core`, `engine-server`, `fixture-library`, `looks`, `outputs`, `rig`, `show-file` and `wire`.
+  - A finding is a test that a change in another feature can break. Each finding is repaired, or an item of `PLAN.md` repairs it, or this list says that no item exists.
+  - Repaired by QUEUE-DELTA. Each test measures the room or the commands of its own action:
+    - `crates/engine/tests/routes.rs` counted `QUEUE - 2` fillers. It now fills the queue until a send is refused, empties it with a wake, and sends one filler less before the grab update.
+    - `crates/engine-server/tests/scenarios/wire/show_outputs.rs` expected `3 + outputs.len()` commands. It now measures the open of a file with no output on a new engine. An open with outputs queues that count and one more for each output.
+    - `crates/engine-server/examples/send_to_frame.rs` gave 226, 227, 256 and 30 as numbers, and a burst was `QUEUE - waves` presses. The example now measures the room of one wake: it fills the queue until a send is refused, then a wake empties it. A burst is the swaps and a press for each other place of that room. The test derives the levels of the first 4 channels from the presses.
+    - `crates/engine-server/tests/routes/route_edits.rs` sent `QUEUE` holds before a wake. It now wakes after each hold.
+    - `crates/engine-server/tests/scenarios/wire/health_on_the_wire.rs` checked the API version as the number 25. The line is gone. `crates/wire/tests/wire.rs` checks the version against `ui/src/engine-api.ts`.
+  - Repaired by SHOW-OPEN-ROOM: `crates/engine-server/tests/show.rs`. The 2 tests of a show open took 2 places. They now find the room that the open needs.
+  - Open, item WIRE-FIELDS: a test compares a whole JSON object, and a new field breaks it.
+    - `crates/engine-server/tests/patch.rs`, `crates/engine-server/tests/patch/hero_beams.rs` and `crates/engine-server/tests/scenarios/wire/pixels.rs` compare the whole `FixtureOptions`.
+    - `crates/engine-server/tests/saved_cue_at_manual.rs` and `crates/engine-server/tests/scenarios/wire/who_wins_on_the_wire.rs` compare the whole `Play`.
+  - Open, item SHOW-FILE-DELTA: the show file tests of `crates/show-file/tests/` depend on fixed numbers.
+    - `crates/show-file/tests/file.rs` has a fixed line and column of a broken place, the number 2154 for the room of the outputs, and a read-back test that fails on the default cue stack options.
+    - `crates/show-file/tests/rows.rs` subtracts each room constant from `LOOKS_ROOM`.
+  - Open, item PUBLIC-API-TESTS: these are unit tests, and the rule "No unit tests" forbids them.
+    - `crates/engine-server/src/lib.rs` has 7 tests in its `cfg(test)` module.
+    - `crates/engine-server/src/main.rs` compiles `tests/process/tick_failure.rs` into the program.
+    - `crates/engine/src/tick/tests.rs` has 1 test, and it gives the command numbers 1, 2 and 3.
+    - `crates/engine-server/examples/send_to_frame.rs` has 2 tests.
+  - Open, no item: `crates/engine/tests/stalled_free_thread_bounds.rs` computes `returns - 2` and so assumes that the setup takes 2 returns. The owner decides if an item repairs it.
+  - No finding: the tests of `engine-core`, `fixture-library`, `looks`, `outputs`, `rig` and `wire`. `crates/engine-server/tests/admit.rs` and `crates/engine-server/tests/linked_sequences.rs` use `QUEUE` only as the limit of a loop that stops at the first refusal.
 - A test has no time limit that a functional requirement does not give. (owner, 2026-12-12)
 - One harness lets a person or an agent develop and test the software quickly.
 - All work is on `main`. No worktrees.

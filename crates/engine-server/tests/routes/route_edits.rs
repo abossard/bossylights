@@ -129,13 +129,11 @@ fn the_first_ddp_row_and_usb_mirror_carry_the_same_channel_values() {
     let (_engine, mut sender, wakes) = start(Box::new(outputs::open));
     let (socket, kind) = ddp(Color::Rgbw);
     let mut row = [0; 320];
-    // Fill the row before attaching the outputs. Each batch fits in the command queue.
+    // Fill the row before attaching the outputs. A wake after each hold keeps the queue empty.
     for (index, value) in (0u16..).zip(&mut row) {
         *value = (index % 251 + 1) as u8;
         hold(&mut sender, index, *value);
-        if usize::from(index) + 1 == engine::QUEUE {
-            wakes.wake().unwrap();
-        }
+        wakes.wake().unwrap();
     }
     let mut end = attach_usb(&mut sender, 0);
     attach_ddp(&mut sender, kind, &ROWS);

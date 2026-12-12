@@ -1,10 +1,8 @@
 use engine::Unsent;
 use engine::{
-    Begun, ChannelNumbers, Color, Command, Engine, OutputNumber, QUEUE, Refusal, Rgb, RunNumbers,
-    Target, Text, Universes, Value,
+    Begun, ChannelNumbers, Color, Command, Engine, OutputNumber, Refusal, Rgb, RunNumbers, Target,
+    Text, Universes, Value,
 };
-
-mod mock;
 
 #[expect(clippy::disallowed_types, reason = "the test listens to a real output")]
 #[path = "../../outputs/tests/common/stream.rs"]
@@ -20,7 +18,9 @@ fn a_grab_update_can_fill_the_last_place_left_by_an_output_resize() {
         universes: RunNumbers { first: 1, count },
         rate: None,
     };
-    let (mut engine, mut sender) = Engine::start(Universes::new(2).unwrap()).unwrap();
+    let (mut engine, mut sender, wakes) =
+        Engine::start_stepped(Universes::new(2).unwrap(), Box::new(outputs::open)).unwrap();
+    wakes.hold().unwrap();
     sender.send(set_output(1)).unwrap();
     sender
         .send(Command::PatchStrip {
@@ -56,26 +56,35 @@ fn a_grab_update_can_fill_the_last_place_left_by_an_output_resize() {
         }),
     };
 
-    // One place belongs to finish. From an empty FIFO the other QUEUE - 1
-    // places must fit QUEUE - 2 single commands and the grab update's chunk.
-    mock::wait_until("a wake drained every burst before the queue filled", || {
-        engine.fresh().unwrap();
-        for _ in 2..QUEUE {
-            sender.send(filler).unwrap();
+    // One place belongs to finish. The room that is left from an empty queue is as
+    // many fillers as fit. The grab update must fit in the last of those places.
+    let mut room = 0;
+    engine.latest();
+    wakes.wake().unwrap();
+    loop {
+        match sender.send(filler) {
+            Ok(()) => room += 1,
+            Err(Unsent::Refused(Refusal::QueueFull)) => break,
+            Err(other) => panic!("unexpected refusal: {other:?}"),
         }
-        assert_eq!(sender.send(update(0x1234)), Ok(()));
-        // Neither another chunk nor a single command may take finish's place.
-        // If a wake made room in between, repeat from an empty FIFO.
-        [update(0x4321), filler]
-            .into_iter()
-            .all(|command| match sender.send(command) {
-                Err(Unsent::Refused(Refusal::QueueFull)) => true,
-                Ok(()) => false,
-                Err(other) => panic!("unexpected refusal: {other:?}"),
-            })
-    });
+    }
+    engine.latest();
+    wakes.wake().unwrap();
+    for _ in 1..room {
+        sender.send(filler).unwrap();
+    }
+    assert_eq!(sender.send(update(0x1234)), Ok(()));
+    // Neither another chunk nor a single command may take finish's place.
+    for command in [update(0x4321), filler] {
+        assert_eq!(
+            sender.send(command),
+            Err(Unsent::Refused(Refusal::QueueFull))
+        );
+    }
     sender.finish(opened).unwrap();
-    let snapshot = engine.fresh().unwrap();
+    engine.latest();
+    wakes.wake().unwrap();
+    let snapshot = engine.latest();
     assert_eq!(snapshot.applied(), sender.sent());
     assert_eq!(snapshot.sent(1, 1), 0x12);
     assert_eq!(
