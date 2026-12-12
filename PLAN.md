@@ -211,6 +211,22 @@ Older entries are in `PLAN-HISTORY.md`.
   - A Copilot scout asked for approval to read a file outside the repository (DESK-FRAME). Put files for workers in `harness/out/`.
   - The notes of orchestrator 7 (questions, desk drafts, statuses) are in the notes folder of session `local_6aff00b6-…`.
 
+### 2026-12-12, orchestrator 8
+
+- Done: DESK-BAR (`b6cf48e0`, after `retest`: the layout steps in 4 check helpers), OPTIONS-SIDE (`3c3dc52c`), STORE-LAYOUT (`a3b264ae`). DESK-FRAME is complete. TEST-QUALITY is split into 5 slices (`9ba84901`). No step is active. Next: SHOW-OPEN-ROOM.
+- Harness items, built by the pane `harness-dev` between steps: SCOUT-SLIM `66457ff3`, SCOUT-TO-BUILD `3137c618`, SCOUT-RESTART `b4ae5a23`, REFACTOR-GUARD `4f728dd1`, DESIGN-RULE `727ce4fa`. `node --test harness/run.test.mjs`: 82 pass. The first drives with `run --panes tuios --once` work.
+- Axiomatic design (owner, 2026-12-12): a Copilot pane `axiomatic` (Gemini 4 Neon) wrote `DECOMPOSE.md`, `REVIEW.md` and `SUMMARY.md` in `harness/out/axiomatic/`. The plan, build and review prompts read `SUMMARY.md`.
+- Owner decisions 2026-12-12:
+  - Order after TEST-QUALITY: TEST-TIMEOUTS, the 9 re-implementation items (UNIVERSE-DEFAULT to PATCH-CHANNEL), the 7 fixes (OPTIONS-LIVE to NO-DIMMER), then PATCH-CUES and the features.
+  - A re-implementation changes no test. More findings of a later review go into section 3 by the same rules. Ask the owner first only when an item changes a decision or needs a change to a test.
+  - A fixture with no dimmer: HTP intensity. MIX-RULES may change its Rust test. A test has no time limit that no requirement gives.
+- Open for the owner: PORT-REFS recordings (as before).
+- Traps:
+  - The pre-push gate fails at times on `why-view.spec.ts:172`, a timeout at 30 s. TEST-TIMEOUTS repairs it. A push of plan text can fail on it: the next harness push carries the commit.
+  - The drive gives exit code 0 also for "blocked". Read the end of `drive.log` after each drive.
+  - A Copilot pane asks for approval to read files outside the repository, for example the tool `adx.py` of the axiomatic skills. Only the owner answers it.
+  - A worker can rename its pane. Wait on the pane id, not the name.
+
 ## 6. Removed code: where to find it
 
 The list is in `PLAN-HISTORY.md`.
