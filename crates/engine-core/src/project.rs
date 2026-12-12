@@ -12,7 +12,7 @@
 
 use crate::{
     BlackoutAsk, Command, EngineCommand, LookCommand, MAX_OUTPUTS, MemberList, Members, OutputKind,
-    OutputNumber, PatchCommand, Property, Rate, Refusal, Rgb, Run, Universes, Value,
+    OutputNumber, PatchCommand, Property, Rate, Refusal, Rgb, Run, Text, Universes, Value,
 };
 use core::num::NonZeroU32;
 use core::time::Duration;
@@ -186,6 +186,9 @@ pub enum ProjectEffect {
     Blackout(BlackoutAsk),
     /// The patch checks this and says what follows (`crates/rig`).
     Patch(PatchCommand),
+    /// The front sets the level of the group master of `group` and tells the tick. The
+    /// patch only names the group of each slot.
+    GroupMaster { group: Text, level: u8 },
     /// The saved looks and the plays check this and say what follows (`crates/looks`).
     Look(LookCommand),
     /// The output keeps its lane and run. Its rate may change.
@@ -399,7 +402,7 @@ impl Project {
                 Command::RemoveGroup { name } => patch(PatchCommand::RemoveGroup { name }),
                 Command::AddGroupMaster { group } => patch(PatchCommand::AddGroupMaster { group }),
                 Command::SetGroupMaster { group, level } => {
-                    patch(PatchCommand::SetGroupMaster { group, level })
+                    Ok((self, Some(ProjectEffect::GroupMaster { group, level })))
                 }
                 Command::SetGroupGrid {
                     name,

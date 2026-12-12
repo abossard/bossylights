@@ -212,10 +212,6 @@ pub enum PatchCommand {
     AddGroupMaster {
         group: Text,
     },
-    SetGroupMaster {
-        group: Text,
-        level: u8,
-    },
     SetColourPalette {
         name: Text,
         colour: Rgb,

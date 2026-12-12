@@ -2041,7 +2041,11 @@ impl Api {
         let sender = &mut publisher.sender;
         let before = sender.project_for_snapshot();
         let changed = change(sender);
-        let edited = self.patch.send_if_modified(|kept| kept.follow(sender));
+        let mut edited = false;
+        self.patch.send_if_modified(|kept| {
+            edited = kept.edited_by(sender);
+            kept.follow(sender)
+        });
         let outputs = !before.same_outputs(&sender.project_for_snapshot());
         let holds = sender.grabs_revision() != publisher.grabs;
         if edited || outputs || holds {
@@ -2116,7 +2120,9 @@ fn picture(now: &Picture, show: ShowFile) -> Option<String> {
         ddp: &now.finds.ddp,
         patch: &now.patch.fixtures(),
         groups: &now.patch.groups(),
-        group_masters: &now.patch.group_masters(),
+        group_masters: &now
+            .patch
+            .group_masters(&now.snapshot.performance().group_masters),
         palettes: &now.patch.palettes(),
         position_palettes: &now.patch.position_palettes(),
         looks: &now.looks,
@@ -2281,7 +2287,10 @@ fn changed(last: &Picture, now: &Picture, show: ShowFile) -> Option<String> {
     let new = !Arc::ptr_eq(&last.patch, &now.patch);
     let fixtures: Option<Vec<Patched>> = new.then(|| now.patch.fixtures());
     let groups: Option<Vec<Grouped>> = new.then(|| now.patch.groups());
-    let group_masters: Option<Vec<GroupMaster>> = new.then(|| now.patch.group_masters());
+    let levels = now.snapshot.performance().group_masters;
+    let group_masters: Option<Vec<GroupMaster>> = (new
+        || last.snapshot.performance().group_masters != levels)
+        .then(|| now.patch.group_masters(&levels));
     let palettes: Option<Vec<ColourPalette>> = new.then(|| now.patch.palettes());
     let position_palettes: Option<Vec<PositionPalette>> =
         new.then(|| now.patch.position_palettes());

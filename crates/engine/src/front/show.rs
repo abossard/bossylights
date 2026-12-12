@@ -61,8 +61,20 @@ impl Sender {
     ///
     /// On a refusal no output is attached and no frame goes out: each device is freed off
     /// this thread, each output goes back to what it was (`OpenFailed`), the patch and the
-    /// looks stay empty.
+    /// looks stay empty. Every group master of `patch` opens at full.
     pub fn open(&mut self, opened: Vec<Opened>, patch: Patch, looks: Looks) -> Result<(), Unsent> {
+        self.open_with_masters(opened, patch, looks, [u8::MAX; GROUP_MASTERS])
+    }
+
+    /// [`Sender::open`], with the level of each group master of `patch`, by slot: the
+    /// first frame of each output has them.
+    pub fn open_with_masters(
+        &mut self,
+        opened: Vec<Opened>,
+        patch: Patch,
+        looks: Looks,
+        group_masters: [u8; GROUP_MASTERS],
+    ) -> Result<(), Unsent> {
         let mut devices = Vec::with_capacity(opened.len());
         for Opened {
             lease,
@@ -101,7 +113,12 @@ impl Sender {
                     },
                     Brings::Nothing,
                 ),
-                (patch.group_master_levels(), Brings::Nothing),
+                (
+                    EngineCommand::GroupMasters {
+                        levels: group_masters,
+                    },
+                    Brings::Nothing,
+                ),
             ];
             commands.extend(devices.drain(..).filter_map(|(_, _, attach, device)| {
                 device.ok().map(|device| (attach, Brings::Device(device)))
@@ -122,6 +139,7 @@ impl Sender {
                 }
                 self.patch = Arc::new(patch);
                 self.looks = Arc::new(looks);
+                self.group_masters = group_masters;
                 Ok(())
             }
             Err(why) => {

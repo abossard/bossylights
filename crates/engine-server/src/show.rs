@@ -3,7 +3,7 @@
 //! holds: the `show-file` crate.
 
 use engine::{Begun, Looks, Opened, Opening, Patch, Sender, Unsent};
-use engine_core::{Command, MAX_OUTPUTS, Refusal, RunNumbers, ShowFile, Unopened};
+use engine_core::{Command, GROUP_MASTERS, MAX_OUTPUTS, Refusal, RunNumbers, ShowFile, Unopened};
 use show_file::SavedOutput;
 use std::fs::File;
 use std::io::{self, ErrorKind, Read, Write};
@@ -122,14 +122,19 @@ pub fn open(path: &Path, sender: &mut Sender) -> Result<ShowFile, Stopping> {
     let empty = sender.patch();
     let read = match File::open(path).and_then(|file| file.take(most + 1).read_to_string(&mut text))
     {
-        Ok(_) => show_file::read(&text, &empty),
-        Err(error) if error.kind() == ErrorKind::NotFound && !path.is_symlink() => {
-            Ok((Patch::clone(&empty), Looks::new(), Vec::new()))
-        }
+        Ok(_) => show_file::read_with_masters(&text, &empty),
+        Err(error) if error.kind() == ErrorKind::NotFound && !path.is_symlink() => Ok((
+            Patch::clone(&empty),
+            Looks::new(),
+            Vec::new(),
+            [u8::MAX; GROUP_MASTERS],
+        )),
         Err(_) => Err(Unopened::CannotRead),
     };
     let opened = match read {
-        Ok((patch, looks, outputs)) => start(sender, patch, looks, &outputs)?,
+        Ok((patch, looks, outputs, group_masters)) => {
+            start(sender, patch, looks, &outputs, group_masters)?
+        }
         Err(why) => Err(why),
     };
     Ok(match opened {
@@ -149,8 +154,9 @@ fn start(
     patch: Patch,
     looks: Looks,
     outputs: &[SavedOutput],
+    group_masters: [u8; GROUP_MASTERS],
 ) -> Result<Result<(), Unopened>, Stopping> {
-    match begin_and_open(sender, patch, looks, outputs) {
+    match begin_and_open(sender, patch, looks, outputs, group_masters) {
         Ok(()) => Ok(Ok(())),
         Err(Unsent::Refused(reason)) => Ok(Err(Unopened::Refused { reason })),
         Err(Unsent::Stopping) => Err(Stopping),
@@ -162,6 +168,7 @@ fn begin_and_open(
     patch: Patch,
     looks: Looks,
     outputs: &[SavedOutput],
+    group_masters: [u8; GROUP_MASTERS],
 ) -> Result<(), Unsent> {
     let commands: Vec<Command> = outputs.iter().map(SavedOutput::command).collect();
     sender.check_show(&commands, &patch)?;
@@ -180,15 +187,22 @@ fn begin_and_open(
         }
     }
     let devices: Vec<Opened> = openings.into_iter().map(Opening::open).collect();
-    sender.open(devices, patch.kept_in(show_file::LIMIT), looks)
+    sender.open_with_masters(
+        devices,
+        patch.kept_in(show_file::LIMIT),
+        looks,
+        group_masters,
+    )
 }
 
-/// What the show file keeps: the front's outputs, patch and looks after a change.
+/// What the show file keeps: the front's outputs, patch, looks and group master levels
+/// after a change.
 #[derive(Clone)]
 pub struct Kept {
     patch: Arc<Patch>,
     looks: Arc<Looks>,
     outputs: [Option<SavedOutput>; MAX_OUTPUTS],
+    group_masters: [u8; GROUP_MASTERS],
 }
 
 impl Kept {
@@ -211,17 +225,22 @@ impl Kept {
             patch: sender.patch(),
             looks: sender.looks(),
             outputs,
+            group_masters: sender.group_masters(),
         }
     }
 
-    fn same(&self, other: &Self) -> bool {
+    fn same_edit(&self, other: &Self) -> bool {
         Arc::ptr_eq(&self.patch, &other.patch)
             && Arc::ptr_eq(&self.looks, &other.looks)
             && self.outputs == other.outputs
     }
 
-    /// Takes the outputs, the patch and the looks of `sender` when any is another than
-    /// kept: whether it did.
+    fn same(&self, other: &Self) -> bool {
+        self.same_edit(other) && self.group_masters == other.group_masters
+    }
+
+    /// Takes the outputs, the patch, the looks and the group master levels of `sender`
+    /// when any is another than kept: whether it did.
     pub fn follow(&mut self, sender: &Sender) -> bool {
         let now = Self::of(sender);
         let other = !now.same(self);
@@ -231,10 +250,16 @@ impl Kept {
         other
     }
 
+    /// Whether the outputs, the patch or the looks of `sender` are other than kept. A
+    /// press that moves a group master is no edit.
+    pub fn edited_by(&self, sender: &Sender) -> bool {
+        !Self::of(sender).same_edit(self)
+    }
+
     /// The text of the file, `None` when it would be over [`show_file::MOST_BYTES`].
     fn text(&self) -> Option<String> {
         let outputs: Vec<SavedOutput> = self.outputs.iter().flatten().copied().collect();
-        show_file::write(&self.patch, &self.looks, &outputs)
+        show_file::write_with_masters(&self.patch, &self.looks, &outputs, &self.group_masters)
     }
 }
 

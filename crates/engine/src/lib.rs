@@ -52,8 +52,8 @@ pub use engine_core::{
     Speed, Swatches, Use, Value, WaveTarget, When,
 };
 use engine_core::{
-    EngineCommand, Histogram, LATENCY_BUCKETS, LATENESS_BUCKETS, Watch, bucket, due, percentile,
-    update, wait,
+    EngineCommand, GROUP_MASTERS, Histogram, LATENCY_BUCKETS, LATENESS_BUCKETS, Watch, bucket, due,
+    percentile, update, wait,
 };
 pub use fixture_library::Fixture;
 pub use looks::{Looks, PLAN_BYTES};

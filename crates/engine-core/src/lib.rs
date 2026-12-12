@@ -103,7 +103,7 @@ pub struct State {
     /// How much shows of every channel that follows Master: 255 full.
     pub master: u8,
     /// How much shows of every channel that follows each group master, by its slot: 255
-    /// full. The patch keeps them, and the picture shows them from there (A 37).
+    /// full. The picture shows them from here, beside the group of each slot (A 37).
     #[serde(skip)]
     #[cfg_attr(feature = "ts", ts(skip))]
     pub group_masters: [u8; GROUP_MASTERS],
@@ -817,8 +817,7 @@ impl Command {
             | Self::SetDefaultFadeOut { .. }
             | Self::StoreLayout { .. }
             | Self::SetMixRules { .. }
-            | Self::AddGroupMaster { .. }
-            | Self::SetGroupMaster { .. } => Kind::Edit,
+            | Self::AddGroupMaster { .. } => Kind::Edit,
             Self::SetOutput { .. }
             | Self::RemoveOutput { .. }
             | Self::SetAcceptableDelay { .. } => Kind::Output,
@@ -839,6 +838,7 @@ impl Command {
             | Self::Blackout { .. }
             | Self::SetBlackoutLatch { .. }
             | Self::SetMaster { .. }
+            | Self::SetGroupMaster { .. }
             | Self::StartLook { .. }
             | Self::EndFadeIn { .. }
             | Self::SetPlayLevel { .. }
@@ -1273,7 +1273,7 @@ pub fn frame(
 }
 
 /// The level of each modifier slot this frame: Master as `SetMaster` left it, Blackout 0
-/// while on, each group master as the patch gives it.
+/// while on, each group master as `SetGroupMaster` left it.
 fn modifiers(state: &State) -> [u8; MODIFIERS] {
     let mut levels = [u8::MAX; MODIFIERS];
     if let Some(master) = levels.get_mut(MASTER) {

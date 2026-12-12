@@ -115,10 +115,11 @@ use alloc::sync::Arc;
 use alloc::vec::Vec;
 use core::num::NonZeroU16;
 use engine_core::{
-    Button, ChannelNumbers, ChaseOrder, Command, Cue, FixtureOptions, Grid, GridCell, LOOKS,
-    LookChaseOrder, LookFadeOut, LookPriority, LookSoloGroup, LookTiming, MAX_OUTPUTS, Member,
-    Members, MixRules, OutputKind, OutputNumber, PatchCommand, Position, PriorityLevel, Rate, Real,
-    Refusal, Rgb, RunNumbers, SavedLook, StackTiming, StoredLayout, Text, Unopened,
+    Button, ChannelNumbers, ChaseOrder, Command, Cue, FixtureOptions, GROUP_MASTERS, Grid,
+    GridCell, LOOKS, LookChaseOrder, LookFadeOut, LookPriority, LookSoloGroup, LookTiming,
+    MAX_OUTPUTS, Member, Members, MixRules, OutputKind, OutputNumber, PatchCommand, Position,
+    PriorityLevel, Rate, Real, Refusal, Rgb, RunNumbers, SavedLook, StackTiming, StoredLayout,
+    Text, Unopened,
 };
 use fixture_library::Mode;
 use looks::{Looks, Unrestored};
@@ -254,7 +255,9 @@ pub const OUTPUT_MOST: usize = 128;
 pub const OUTPUTS_ROOM: usize = MAX_OUTPUTS * (OUTPUT_MOST + 6) + 10;
 
 fn fits(patch: &Patch, looks: &mut dyn Iterator<Item = &SavedLook>) -> bool {
-    let Some(room) = parts(patch).and_then(|parts| LIMIT.most.checked_sub(parts.len())) else {
+    let Some(room) = parts(patch, &[u8::MAX; GROUP_MASTERS])
+        .and_then(|parts| LIMIT.most.checked_sub(parts.len()))
+    else {
         return false;
     };
     // Most patches have room for all the longest cues without measuring a row.
@@ -464,7 +467,19 @@ impl Parts {
 /// saved looks, the buttons of Execute and the outputs in the order given. `None` when it would be over
 /// [`MOST_BYTES`]: that file would not open.
 pub fn write(patch: &Patch, looks: &Looks, outputs: &[SavedOutput]) -> Option<String> {
-    let mut parts = parts(patch)?;
+    write_with_masters(patch, looks, outputs, &[u8::MAX; GROUP_MASTERS])
+}
+
+/// [`write`], with the level of each group master of `patch`, by slot. A level takes 3
+/// digits at most: the room that [`LIMIT`] keeps for the group masters is the room of
+/// every level.
+pub fn write_with_masters(
+    patch: &Patch,
+    looks: &Looks,
+    outputs: &[SavedOutput],
+    levels: &[u8; GROUP_MASTERS],
+) -> Option<String> {
+    let mut parts = parts(patch, levels)?;
     parts.looks = looks.rows().map(line).collect::<Option<Vec<_>>>()?;
     parts.execute = looks
         .buttons()
@@ -514,7 +529,7 @@ pub fn write(patch: &Patch, looks: &Looks, outputs: &[SavedOutput]) -> Option<St
     (parts.len() <= MOST_BYTES).then(|| parts.text())
 }
 
-fn parts(patch: &Patch) -> Option<Parts> {
+fn parts(patch: &Patch, levels: &[u8; GROUP_MASTERS]) -> Option<Parts> {
     // each different mode under its own key, in the order the fixtures name them
     let mut modes: Vec<Mode3> = Vec::new();
     let mut rows = Vec::new();
@@ -558,7 +573,7 @@ fn parts(patch: &Patch) -> Option<Parts> {
             })
         })
         .collect::<Option<Vec<_>>>()?;
-    let group_masters = (patch.group_masters().iter())
+    let group_masters = (patch.group_masters(levels).iter())
         .map(line)
         .collect::<Option<Vec<_>>>()?;
     let colour_palettes = patch
@@ -622,6 +637,15 @@ fn parts(patch: &Patch) -> Option<Parts> {
 /// (one with less space in it than this engine writes) is too big too: it could not be
 /// saved.
 pub fn read(text: &str, empty: &Patch) -> Result<(Patch, Looks, Vec<SavedOutput>), Unopened> {
+    read_with_masters(text, empty).map(|(patch, looks, outputs, _)| (patch, looks, outputs))
+}
+
+/// [`read`], with the level of each group master of the patch, by slot: full where the
+/// patch has none.
+pub fn read_with_masters(
+    text: &str,
+    empty: &Patch,
+) -> Result<(Patch, Looks, Vec<SavedOutput>, [u8; GROUP_MASTERS]), Unopened> {
     let too_big = Unopened::TooBig {
         most: u32::try_from(MOST_BYTES).unwrap_or(u32::MAX),
     };
@@ -698,21 +722,22 @@ pub fn read(text: &str, empty: &Patch) -> Result<(Patch, Looks, Vec<SavedOutput>
                 .map_err(|reason| Unopened::Refused { reason })?;
         }
     }
+    let mut levels = [u8::MAX; GROUP_MASTERS];
     for master in group_masters {
         let add = PatchCommand::AddGroupMaster {
             group: master.group,
         };
-        let set = PatchCommand::SetGroupMaster {
-            group: master.group,
-            level: master.level,
-        };
-        for command in [add, set] {
-            let (changed, _) = patch
-                .update(command, &[])
-                .map_err(|reason| Unopened::Refused { reason })?;
-            if let Some(changed) = changed {
-                patch = changed;
-            }
+        let (changed, _) = patch
+            .update(add, &[])
+            .map_err(|reason| Unopened::Refused { reason })?;
+        if let Some(changed) = changed {
+            patch = changed;
+        }
+        let slot = patch
+            .group_master_slot(master.group.as_str())
+            .map_err(|reason| Unopened::Refused { reason })?;
+        if let Some(level) = levels.get_mut(slot) {
+            *level = master.level;
         }
     }
     for palette in colour_palettes {
@@ -763,8 +788,8 @@ pub fn read(text: &str, empty: &Patch) -> Result<(Patch, Looks, Vec<SavedOutput>
         Unrestored::Taken(look) => Unopened::LookTaken { look },
         Unrestored::Refused(reason) => Unopened::Refused { reason },
     })?;
-    write(&patch, &looks, &outputs)
-        .map(|_| (patch, looks, outputs))
+    write_with_masters(&patch, &looks, &outputs, &levels)
+        .map(|_| (patch, looks, outputs, levels))
         .ok_or(too_big)
 }
 

@@ -50,6 +50,9 @@ pub struct Sender {
     patch: Arc<Patch>,
     /// The saved looks. Shared with readers as they are: a change makes new ones.
     looks: Arc<Looks>,
+    /// The level of each group master slot of `patch`, as the tick has it once it applied
+    /// every command sent: full where the patch has no group master.
+    group_masters: [u8; GROUP_MASTERS],
     /// The plays queued for the tick thread, by slot: the tick thread's plays once it
     /// applied every command sent.
     plays: [Option<Live>; PLAYS],
@@ -366,6 +369,11 @@ pub struct Prepared {
 enum Change {
     Nothing,
     Send(EngineCommand),
+    /// The level of the group master at `slot`.
+    GroupMaster {
+        slot: usize,
+        level: u8,
+    },
     /// Who keeps Blackout on: the front decides with who asks.
     Blackout(engine_core::BlackoutAsk),
     Open {
@@ -579,6 +587,7 @@ impl Base {
             Some(ProjectEffect::Send(EngineCommand::RemoveOutput { .. })) => Some(project),
             Some(
                 ProjectEffect::Send(_)
+                | ProjectEffect::GroupMaster { .. }
                 | ProjectEffect::Blackout(_)
                 | ProjectEffect::Look(_)
                 | ProjectEffect::Patch(_),
@@ -591,6 +600,10 @@ impl Base {
         let change = match effect {
             None => Change::Nothing,
             Some(ProjectEffect::Send(command)) => Change::Send(command),
+            Some(ProjectEffect::GroupMaster { group, level }) => Change::GroupMaster {
+                slot: self.patch.group_master_slot(group.as_str())?,
+                level,
+            },
             Some(ProjectEffect::Blackout(ask)) => Change::Blackout(ask),
             Some(ProjectEffect::Look(command)) => self.look(command)?,
             Some(ProjectEffect::Patch(engine_core::PatchCommand::Release {
@@ -978,6 +991,7 @@ impl Sender {
                 Whole(|kind| outputs::limits(kind).whole),
             )),
             looks: Arc::new(Looks::new()),
+            group_masters: [u8::MAX; GROUP_MASTERS],
             plays: std::array::from_fn(|_| None),
             prefix_work: Default::default(),
             plan_bytes: 0,
@@ -1134,6 +1148,15 @@ impl Sender {
                 self.blackout(hand, blackout::Event::Ask(ask))?;
                 Begun::Queued
             }
+            Change::GroupMaster { slot, level } => {
+                let mut levels = self.group_masters;
+                if let Some(at) = levels.get_mut(slot) {
+                    *at = level;
+                }
+                self.push(EngineCommand::GroupMasters { levels }, Brings::Nothing)?;
+                self.group_masters = levels;
+                Begun::Queued
+            }
             Change::Send(command) => {
                 if let EngineCommand::Attach { output, .. }
                 | EngineCommand::RemoveOutput { output } = command
@@ -1247,7 +1270,16 @@ impl Sender {
                 }) {
                     return Err(Refusal::LookInUse { look: live.look });
                 }
+                // The live levels move with their slots, in the chunk of the new table.
+                let mut effects = effects;
+                let levels = patch.as_ref().map_or(self.group_masters, |new| {
+                    new.remastered_levels(&self.patch, &self.group_masters)
+                });
+                if levels != self.group_masters {
+                    effects.push(PatchEffect::Send(EngineCommand::GroupMasters { levels }));
+                }
                 let begun = self.publish(effects, rebound.as_ref(), patch.as_deref())?;
+                self.group_masters = levels;
                 if let Some(patch) = patch {
                     self.patch = Arc::new(*patch);
                 }
@@ -2248,6 +2280,11 @@ impl Sender {
     /// changes only with it.
     pub fn grabs_revision(&self) -> u64 {
         self.grabs.revision()
+    }
+
+    /// The level of each group master slot of the patch, as it is now.
+    pub fn group_masters(&self) -> [u8; GROUP_MASTERS] {
+        self.group_masters
     }
 
     /// The patch as it is now.

@@ -82,8 +82,9 @@ pub struct Patch {
     /// In the order they were made. Every member is patched.
     groups: Vec<Group>,
     /// The group masters of Playback, in the order they were added: the first takes the
-    /// first group master slot. Each names a group of `groups` (A 37).
-    group_masters: Vec<Master>,
+    /// first group master slot. Each is the name of a group of `groups` (A 37). The front
+    /// keeps the level of each slot.
+    group_masters: Vec<String>,
     /// The colour palettes, in the order they were made.
     palettes: Vec<NamedColour>,
     /// The position palettes, in the order they were made.
@@ -150,13 +151,6 @@ pub struct PaletteNumbers {
 struct NamedPositions {
     name: String,
     heads: Vec<(LightNumber, Position)>,
-}
-
-/// A group master: the group whose fixtures it scales, and its level, 255 full (A 37).
-#[derive(Clone, Debug, PartialEq, Eq)]
-struct Master {
-    group: String,
-    level: u8,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -615,7 +609,7 @@ impl Patch {
                 let mut patch = self.clone();
                 patch.groups.retain(|g| g.name != name.as_str());
                 Ok(if self.mastered(name.as_str()) {
-                    patch.group_masters.retain(|m| m.group != name.as_str());
+                    patch.group_masters.retain(|group| group != name.as_str());
                     patch.remastered()
                 } else {
                     (Some(patch), vec![])
@@ -632,20 +626,8 @@ impl Patch {
                     });
                 }
                 let mut patch = self.clone();
-                patch.group_masters.push(Master {
-                    group: group.as_str().to_string(),
-                    level: u8::MAX,
-                });
+                patch.group_masters.push(group.as_str().to_string());
                 Ok(patch.remastered())
-            }
-            PatchCommand::SetGroupMaster { group, level } => {
-                let mut patch = self.clone();
-                let master = (patch.group_masters.iter_mut())
-                    .find(|m| m.group == group.as_str())
-                    .ok_or(Refusal::NoSuchGroup)?;
-                master.level = level;
-                let levels = PatchEffect::Send(patch.group_master_levels());
-                Ok((Some(patch), vec![levels]))
             }
             PatchCommand::SetColourPalette { name, colour } => {
                 let palette = NamedColour {
@@ -1192,30 +1174,46 @@ impl Patch {
             .collect()
     }
 
-    /// Every group master, in the order they were added, as the picture shows it (A 37).
-    pub fn group_masters(&self) -> Vec<GroupMaster<'_>> {
+    /// Every group master, in the order they were added, with its level from `levels`, by
+    /// slot, as the picture shows it (A 37).
+    pub fn group_masters(&self, levels: &[u8; GROUP_MASTERS]) -> Vec<GroupMaster<'_>> {
         self.group_masters
             .iter()
-            .map(|m| GroupMaster {
-                group: &m.group,
-                level: m.level,
+            .zip(levels)
+            .map(|(group, level)| GroupMaster {
+                group,
+                level: *level,
             })
             .collect()
     }
 
-    /// The level of each group master for the tick, by its slot: full where there is
-    /// none.
-    pub fn group_master_levels(&self) -> EngineCommand {
-        let mut levels = [u8::MAX; GROUP_MASTERS];
-        for (level, master) in levels.iter_mut().zip(&self.group_masters) {
-            *level = master.level;
+    /// The slot of the group master of the group `name`.
+    pub fn group_master_slot(&self, name: &str) -> Result<usize, Refusal> {
+        (self.group_masters.iter())
+            .position(|group| group == name)
+            .ok_or(Refusal::NoSuchGroup)
+    }
+
+    /// The level of each group master slot of `self` after this patch took the place of
+    /// `before`: a group master keeps its level where its slot moved, a new slot is full.
+    /// `levels` are the levels by slot of `before`.
+    pub fn remastered_levels(
+        &self,
+        before: &Self,
+        levels: &[u8; GROUP_MASTERS],
+    ) -> [u8; GROUP_MASTERS] {
+        let mut kept = [u8::MAX; GROUP_MASTERS];
+        for (level, group) in kept.iter_mut().zip(&self.group_masters) {
+            if let Ok(slot) = before.group_master_slot(group) {
+                *level = levels.get(slot).copied().unwrap_or(u8::MAX);
+            }
         }
-        EngineCommand::GroupMasters { levels }
+        kept
     }
 
     /// Whether the group `name` has a group master.
     fn mastered(&self, name: &str) -> bool {
-        self.group_masters.iter().any(|m| m.group == name)
+        self.group_masters.iter().any(|group| group == name)
     }
 
     /// The group master slots of `entry`: one for each group master whose group holds one
@@ -1223,22 +1221,18 @@ impl Patch {
     fn masters_of(&self, entry: &Entry) -> Follows {
         (self.group_masters.iter().zip(0..))
             .filter(|(master, _)| {
-                self.group(&master.group)
+                self.group(master)
                     .is_ok_and(|group| group.members.iter().any(|m| entry.holds(*m)))
             })
             .filter_map(|(_, at)| Follows::group_master(at))
             .fold(Follows::NONE, Follows::with)
     }
 
-    /// This patch with its field table made anew, and what the tick takes: the table and
-    /// the level of each group master. After a change of the group masters, or of a group
-    /// that has one.
+    /// This patch with its field table made anew, and what the tick takes: the table.
+    /// After a change of the group masters, or of a group that has one.
     fn remastered(mut self) -> (Option<Self>, Vec<PatchEffect>) {
         self.table = Box::new(self.plan());
-        let effects = vec![
-            PatchEffect::Fields(self.prepare()),
-            PatchEffect::Send(self.group_master_levels()),
-        ];
+        let effects = vec![PatchEffect::Fields(self.prepare())];
         (Some(self), effects)
     }
 
