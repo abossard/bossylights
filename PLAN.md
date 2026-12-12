@@ -260,6 +260,27 @@ Older entries are in `PLAN-HISTORY.md`.
 - For the owner: the warm time of `cargo test -p engine-server` is 163.27 s (scout baseline 199.40 s). The run used a target folder of its own, after one build. All tests passed except the flaky test of the trap below.
 - Trap: `every_client_sees_the_same_library_in_the_same_frame` in `crates/engine-server/tests/library.rs` fails in about 3 of 8 runs, also on `3ee95ec1` before this item. The gate does not run it.
 
+### 2026-12-12, orchestrator 9
+
+- Done: SHOW-OPEN-ROOM `8d5004a4`, QUEUE-DELTA `98d34b06`, WIRE-FIELDS `ca84e220`, SHOW-FILE-DELTA `3ee95ec1`, PUBLIC-API-TESTS `7981f293` (TEST-QUALITY is complete). TEST-LIMITS-UI `e009c597`, TEST-LIMITS-SERVER `84e1cd23`, TEST-LIMITS-ENGINE `9b3689e4` (TEST-TIMEOUTS is complete). UNIVERSE-DEFAULT `5f00c04e`, MASTER-LIVE `85470688`. FUNCTIONAL-GUARD `48a666f8`. TEST-FUNCTIONAL has 8 slices (`dc500f13`): 6 are done, the last is SERVER-TESTS-VIRTUAL `743206c2`.
+- RECORD-CHUNK is blocked after its one rebuild. Its work is in the stash. The owner says: run `rebuild RECORD-CHUNK` after TEST-FUNCTIONAL.
+- Active: the pane `harness-dev` (`e17e1586`) builds RUN-HYGIENE, ONE-CHECKOUT and TEST-ITEM, removes the read copies in `harness/out/`, and writes `harness/out/harness-dev/OWNER-ANSWERS.md`. Its answer is `harness/out/harness-dev/answer.json`. No harness step is active.
+- Next:
+  - Start no drive before RUN-HYGIENE is pushed. Without it, the next stop writes 156 old notes into this plan.
+  - Then the drive does SPECS-NO-CARGO (a test item, it needs TEST-ITEM).
+  - Then a Claude worker pane builds LAB-IN-MAIN, then MANUAL-IN-MAIN. Tell the owner when `docs/` is in `main`.
+  - Then the 2 open slices of TEST-FUNCTIONAL, `rebuild RECORD-CHUNK`, and the re-implementations.
+- Owner decisions 2026-12-12:
+  - The orchestrator decides itself and asks the owner nothing. The exception is DOCS-PUSH: its question waits in `harness/out/QUESTIONS.md`.
+  - One checkout: no worktree, branch, copy, read copy, target folder or session folder of its own (ONE-CHECKOUT).
+  - The test step of TEST-FUNCTIONAL may change locked tests: run `retest` with no question.
+  - SCOUT-LEAN: only `--deny-tool task` now. Its 3 trials wait for the owner.
+  - The owner deletes the branch `gh-pages`, the 3 worktrees, and the old target and session folders. No agent deletes them.
+- Tell the owner: the content of `OWNER-ANSWERS.md`, and when `docs/` is in `main`.
+- Traps:
+  - The drive can stop with "no answer from the pane build after 60 minutes" while the pane still works. Wait for the pane, run `done`, then start the drive again.
+  - The pre-push gate fails at times on a frame count (`cue-fade.spec.ts:444`). The next harness push carries the commit. The suite takes 160 to 235 s.
+
 ## 6. Removed code: where to find it
 
 The list is in `PLAN-HISTORY.md`.
