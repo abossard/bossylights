@@ -6,7 +6,7 @@ import { useLayout } from "../layout";
 
 // TEST-LIMITS-UI (DP10 monitoring, DP9 playback): no test and no wait of the browser tests has a time limit that no requirement gives.
 // Playwright has no limit for a test and no limit for an expect. A test file has no limit of its own, and a wait has no `timeout` option.
-// A time that the product keeps stays: a fade time, the long press, the speed check of the virtual clock and `ARRIVE_MS`, which the check of an unplugged device needs.
+// A time that the product keeps stays: a fade time, the speed check of the virtual clock and `ARRIVE_MS`, which the check of an unplugged device needs.
 // A press in the UI still gives the same DMX values at the output: the operator finds a DDP device, adds its output and patches a dimmer at full, and waits with no limit.
 // The tests that move the engine time in parts of 100 ms, and the other workflow tests, run in the same suite and keep each check that they have.
 
@@ -37,8 +37,6 @@ const HANG_NAMES = /\b(?:HANG_MS|TEARDOWN_MS|hangAt|inTime|deadline)\b/;
 const KEPT = [
   { file: "e2e/engine.ts", pattern: /\bARRIVE_MS\b/, what: "ARRIVE_MS, the time that a fake device can take to get the frames of one part" },
   { file: "e2e/clock.spec.ts", pattern: /toBeLessThan\(\s*60_000\s*\)/, what: "the speed check of the virtual clock" },
-  { file: "e2e/workflows/cue-fade.spec.ts", pattern: /\bLONG_PRESS_REAL_MS\b/, what: "the long press of a button" },
-  { file: "e2e/workflows/exec-grid.spec.ts", pattern: /\bLONG_PRESS\b/, what: "the long press of a button" },
 ];
 
 test(

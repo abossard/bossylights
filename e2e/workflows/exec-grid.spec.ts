@@ -1,4 +1,4 @@
-import { expect, test } from "../engine";
+import { expect, test, type Clock } from "../engine";
 import type { Locator, Page } from "@playwright/test";
 import { createSocket } from "node:dgram";
 import { copyFileSync, readFileSync } from "node:fs";
@@ -155,21 +155,20 @@ async function pressOf(options: Locator, press: Press) {
   await options.getByRole("radiogroup", { name: "Press", exact: true }).getByRole("radio", { name: press, exact: true }).click();
 }
 
-/** A long press holds the button down for this time in milliseconds. A tap is shorter than 350 ms. */
-const LONG_PRESS = 600;
+/** A press of this time or more is a long press, in milliseconds (A 35). */
+const LONG_PRESS_MS = 350;
 
-/** Holds `button` down for a long press. While it is down, the output sends `held`. After the release, the output sends `released`. */
-async function longPress(button: Locator, engine: string, debug: Locator, held: Lit, released: Lit) {
+/** Holds `button` down for a long press: the browser clock moves 50 ms past the long press time. While it is down, the output sends `held`. After the release, the output sends `released`. */
+async function longPress(button: Locator, clock: Clock, engine: string, debug: Locator, held: Lit, released: Lit) {
   await button.scrollIntoViewIfNeeded();
   const box = await button.boundingBox();
   if (box === null) throw new Error("The button does not show");
   const mouse = button.page().mouse;
   await mouse.move(box.x + box.width / 2, box.y + box.height / 2);
-  const down = Date.now();
   await mouse.down();
   await expectHeld(engine, held);
   await expect(button).toHaveAttribute("aria-pressed", "true");
-  await button.page().waitForTimeout(Math.max(0, LONG_PRESS - (Date.now() - down)));
+  await clock.advance(LONG_PRESS_MS + 50);
   await expectHeld(engine, held);
   await mouse.up();
   await expectOutput(engine, debug, released);
@@ -179,14 +178,14 @@ async function longPress(button: Locator, engine: string, debug: Locator, held: 
 type Presses = { name: string; press: Press; lit: Lit; tapStays: boolean; holdStays: boolean };
 
 /** Taps the button of the cue stack of `row`, then holds it down for a long press, and checks the output after each press. At the end the output is at rest. */
-async function expectPresses(execute: Locator, engine: string, debug: Locator, row: Presses) {
+async function expectPresses(execute: Locator, clock: Clock, engine: string, debug: Locator, row: Presses) {
   const button = execute.getByRole("button", { name: named(row.name) });
   await button.click();
   await expect(button).toHaveAttribute("aria-pressed", String(row.tapStays));
   await expectOutput(engine, debug, row.tapStays ? row.lit : REST);
   if (row.tapStays) await toggle(button, false);
   await expectOutput(engine, debug, REST);
-  await longPress(button, engine, debug, row.lit, row.holdStays ? row.lit : REST);
+  await longPress(button, clock, engine, debug, row.lit, row.holdStays ? row.lit : REST);
   await expect(button).toHaveAttribute("aria-pressed", String(row.holdStays));
   if (row.holdStays) await toggle(button, false);
   await expectOutput(engine, debug, REST);
@@ -234,7 +233,7 @@ async function recordCue(page: Page, engine: string, debug: Locator, fixture: st
 // and the fields show its size. A move that the desk refuses also ends Move.
 // (A 34) Move a button to another page as with MOVE in MagicQ: press Move and the button, press the tab of the other page, then a free cell.
 // A press on a tab does not end Move. The button keeps its size on the new page.
-test("Execute is a grid of 8 columns and 8 rows, and each new cue stack puts its button in the next free cell. Move a button to another cell and press it there: the output sends the values of the cue. The show file keeps the cell of each button", { tag: ["@EXEC-CELLS", "@EXEC-LAYOUT", "@EXEC-BUTTON-MODES"] }, async ({ page, engine: ENGINE, show, openShow }, testInfo) => {
+test("Execute is a grid of 8 columns and 8 rows, and each new cue stack puts its button in the next free cell. Move a button to another cell and press it there: the output sends the values of the cue. The show file keeps the cell of each button", { tag: ["@EXEC-CELLS", "@EXEC-LAYOUT", "@EXEC-BUTTON-MODES", "@LONG-PRESS-VIRTUAL"] }, async ({ page, engine: ENGINE, show, openShow, clock }, testInfo) => {
   const udp = createSocket("udp4");
   await new Promise<void>((bound) => udp.bind(0, "127.0.0.1", bound));
   const to = `127.0.0.1:${udp.address().port}`;
@@ -508,7 +507,7 @@ test("Execute is a grid of 8 columns and 8 rows, and each new cue stack puts its
 
     // Tap each button, then hold it down for a long press. Hybrid: the tap starts and the next tap stops, the long press plays only while held.
     // Toggle: the tap and the long press start the cue stack, and it continues after the release. Flash: each press plays only while held.
-    for (const row of PRESSES) await expectPresses(execute, THIRD, debugThird, row);
+    for (const row of PRESSES) await expectPresses(execute, clock, THIRD, debugThird, row);
 
     // Record the UV wash at 50%. Cue stack 6 puts its button in the next free cell, column 5, row 1. Press its button to stop it.
     // Its options show that the new button has Hybrid.
@@ -524,7 +523,7 @@ test("Execute is a grid of 8 columns and 8 rows, and each new cue stack puts its
     await sixth.click();
     await expectPress(page.getByRole("region", { name: "Options of Cue stack 6", exact: true }), "Hybrid");
     await toggle(options, false);
-    await expectPresses(execute, THIRD, debugThird, NEW_BUTTON);
+    await expectPresses(execute, clock, THIRD, debugThird, NEW_BUTTON);
 
     // The show file that holds Cue stack 6 holds each setting before it. The desk opens a copy of that show file in a new engine. The output is at rest.
     await expect.poll(() => readFileSync(copyAgain, "utf8").includes('"Cue stack 6"')).toBe(true);
@@ -545,7 +544,7 @@ test("Execute is a grid of 8 columns and 8 rows, and each new cue stack puts its
       await toggle(options, false);
     }
     await expectOutput(FOURTH, debugFourth, REST);
-    for (const row of [...PRESSES, NEW_BUTTON]) await expectPresses(execute, FOURTH, debugFourth, row);
+    for (const row of [...PRESSES, NEW_BUTTON]) await expectPresses(execute, clock, FOURTH, debugFourth, row);
   } finally {
     udp.close();
   }
@@ -744,7 +743,7 @@ async function changeLayout(execute: Locator, control: Locked["control"]) {
 // After the refusal Move is not on, and the button keeps its page, cell, size and setting. A press on a button, on a tab of a page
 // and on "Cue stack options" still works. Press Lock again to end the lock.
 for (const locked of LOCKS) {
-  test(`Lock refuses a change with ${locked.control}, and a press on a button still plays its cue stack`, { tag: ["@EXEC-BUTTON-MODES", "@DESK-BAR"] }, async ({ page, engine: ENGINE }) => {
+  test(`Lock refuses a change with ${locked.control}, and a press on a button still plays its cue stack`, { tag: ["@EXEC-BUTTON-MODES", "@DESK-BAR", "@LONG-PRESS-VIRTUAL"] }, async ({ page, engine: ENGINE, clock }) => {
     const udp = createSocket("udp4");
     await new Promise<void>((bound) => udp.bind(0, "127.0.0.1", bound));
     const to = `127.0.0.1:${udp.address().port}`;
@@ -791,7 +790,7 @@ for (const locked of LOCKS) {
 
       // While Lock is on, presses on the button still play Cue stack 1 as Hybrid: a tap starts and stops it, and a long press plays it only while held.
       await expect(lock).toHaveAttribute("aria-pressed", "true");
-      await expectPresses(execute, ENGINE, debug, PRESSES_OF_FIRST.Hybrid);
+      await expectPresses(execute, clock, ENGINE, debug, PRESSES_OF_FIRST.Hybrid);
 
       // Press Lock again, and do the same change. The desk accepts it, so no refusal shows. A move ends with a press on column 3, row 2.
       await toggle(lock, false);
@@ -813,7 +812,7 @@ for (const locked of LOCKS) {
       await showPage(pages, "Page 1");
       await expectCells(grid, locked.placed);
       await expectCovers(grid, locked.covers);
-      await expectPresses(execute, ENGINE, debug, PRESSES_OF_FIRST[locked.press]);
+      await expectPresses(execute, clock, ENGINE, debug, PRESSES_OF_FIRST[locked.press]);
     } finally {
       udp.close();
     }

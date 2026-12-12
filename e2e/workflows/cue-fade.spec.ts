@@ -348,8 +348,6 @@ async function startsAndStops(page: Page, { engine, clock, recording }: { engine
 
 /** A press of this time or more is a long press, in milliseconds (A 35). */
 const LONG_PRESS_MS = 350;
-/** The operator holds the Hybrid button down for this time or more in real time, so that the press is a long press also with the real-time clock. */
-const LONG_PRESS_REAL_MS = 600;
 
 /**
  * Holds the Hybrid button of Cue stack 2 down for a long press from rest, while its setting "Held press" is At once, and releases it (A 42).
@@ -364,16 +362,14 @@ async function longPressAtOnce(page: Page, { engine, clock, recording }: { engin
 
   // Hold the button down. After 350 ms of engine time and of browser time the press is a long press: the output shows the values of the cue.
   const before = await clock.now();
-  const down = Date.now();
   await useLayout(page, "Show");
   await holdDown(button);
   await clock.advance(LONG_PRESS_MS + 50);
   await expectHeld(engine, ORANGE);
   const full = await clock.now();
 
-  // Hold the button for 1.5 s more. The output keeps the values of the cue. The press is longer than 350 ms also in real time.
+  // Hold the button for 1.5 s more. The output keeps the values of the cue.
   await clock.advance(FADE_MS);
-  await page.waitForTimeout(Math.max(0, LONG_PRESS_REAL_MS - (Date.now() - down)));
   const held = await clock.now();
   const frames = recording.read();
   const start = startOf(frames.frames, device, before);
@@ -441,7 +437,7 @@ async function longPressAtOnce(page: Page, { engine, clock, recording }: { engin
 // button starts its cue stack with its Fade in, because the desk knows only at 350 ms that the press is a long press. With At once, the output shows the full
 // values of the cue from the time that the press becomes a long press. A tap and a Toggle press always use the Fade in and the Fade out. The show file keeps
 // the setting of each button. A show file with no setting gives At once.
-test("set the Fade in of a cue stack to 1.5 s and its Fade out to 2.5 s in its options: when it starts, the intensity and the colour of the Mover go in a straight line from the value below to the values of the cue in 1.5 s, and when it stops, back to the value below in 2.5 s, from rest and over a cue stack on the level Low; the colour wheel jumps at once, and a Fade out of 0 s jumps; the show file keeps the Fade in and the Fade out; the Default Fade out, first 0 s, gives the Fade out of each new cue stack, and the show file keeps it; on one priority level the intensity is HTP and the other channels are LTP, in both start orders, as the default rule of the garage rig; a held button plays its cue stack At once by default, with the full values of the cue at the first frame of the hold and the value below at once at the release, or with Fade times, and the show file keeps the setting", { tag: ["@CUE-FADE-IN", "@STACK-FADE-OUT", "@FADE-OUT-DEFAULT", "@LEVEL-HTP-LTP", "@FLASH-FADE"] }, async ({ page, engine: ENGINE, show, reopen, network, clock, recording, check }, testInfo) => {
+test("set the Fade in of a cue stack to 1.5 s and its Fade out to 2.5 s in its options: when it starts, the intensity and the colour of the Mover go in a straight line from the value below to the values of the cue in 1.5 s, and when it stops, back to the value below in 2.5 s, from rest and over a cue stack on the level Low; the colour wheel jumps at once, and a Fade out of 0 s jumps; the show file keeps the Fade in and the Fade out; the Default Fade out, first 0 s, gives the Fade out of each new cue stack, and the show file keeps it; on one priority level the intensity is HTP and the other channels are LTP, in both start orders, as the default rule of the garage rig; a held button plays its cue stack At once by default, with the full values of the cue at the first frame of the hold and the value below at once at the release, or with Fade times, and the show file keeps the setting", { tag: ["@CUE-FADE-IN", "@STACK-FADE-OUT", "@FADE-OUT-DEFAULT", "@LEVEL-HTP-LTP", "@FLASH-FADE", "@LONG-PRESS-VIRTUAL"] }, async ({ page, engine: ENGINE, show, reopen, network, clock, recording, check }, testInfo) => {
   await page.goto(`/?engine=ws://${ENGINE}/api`);
   await expect(page.getByTestId("status")).toHaveText("connected");
 
