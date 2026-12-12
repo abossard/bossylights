@@ -22,6 +22,8 @@ The test
 - Run it with `npx playwright test --grep @{ID}`. It must fail now, for the reason that the feature is not there. A failure from a typing error or a wrong helper is not valid.
 - If an older test in `e2e/workflows/` is wrong because this item changes a behaviour on purpose, correct that test and say so in "notes".
 
+{NON_FUNCTIONAL}
+
 Feedback from the script on your last try:
 {FEEDBACK}
 

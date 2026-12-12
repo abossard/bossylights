@@ -344,6 +344,26 @@ const cases = [
       }
     },
   },
+  ...[
+    ["e2e/workflows/{ID}.spec.ts", "await page.waitForTimeout(100);"],
+    ["e2e/helper.ts", "await new Promise((later) => setTimeout(later, 20));"],
+    ["e2e/helper.ts", "const start = Date.now() + performance.now();"],
+    ["e2e/helper.ts", "expect(frames().length).toBe(10);"],
+    ["crates/rig/tests/patch.rs", "let start = Instant::now();"],
+    ["crates/rig/tests/patch.rs", "std::thread::sleep(WAIT);"],
+    ["crates/rig/tests/patch.rs", "assert_eq!(frames.len(), 10);"],
+  ].map(([path, line]) => ({
+    name: `a test step that adds "${line}" to ${path} gets the test step again`,
+    items: ["FIRST First workflow."],
+    scenario: { plan: [one], test: [{ files: { ...testStep.files, [path]: `${path.endsWith(".spec.ts") ? 'impl-{ID}\n"@{ID}"\n' : ""}${line}\n` } }, { files: { [path]: null, ...testStep.files } }], build: [buildStep], review: [pass] },
+    check: (r) => {
+      assert.equal(r.calls("test"), 2);
+      assert.equal(r.plan().FIRST, true);
+      const test = readFileSync(join(r.root, "harness/out/FIRST/test-prompt.md"), "utf8"), review = readFileSync(join(r.root, "harness/out/FIRST/review-prompt.md"), "utf8");
+      assert.ok(test.includes(`- ${path.replace("{ID}", "FIRST")}: ${line}`), "the refusal names the line");
+      for (const prompt of [test, review]) assert.match(prompt, /- a poll with a deadline\n.*\n.*\n- a fixed number that no requirement gives\nUse the virtual clock/);
+    },
+  })),
   {
     name: "a re-implementation goes from scout to build and review, and its gate also runs the Rust tests",
     items: ["REWORK Keep the behavior. (re-implementation)"],
@@ -536,6 +556,17 @@ const steps = [
       { want: { phase: "plan", attempt: 1 } },
     ],
     check: (r) => assert.match(readFileSync(join(r.root, "harness/out/FIRST/scout-prompt.md"), "utf8"), /outside harness\/out\/: e2e\//),
+  },
+  {
+    name: "a test step that removes a sleep, and adds a delta of frames, goes to the build",
+    files: { "e2e/helper.ts": "await sleep(5);\n" },
+    work: [
+      { want: { phase: "scout" } },
+      { want: { phase: "plan" }, answer: { slices: [{ name: "FIRST", text: "one", size: "normal" }] } },
+      { want: { phase: "test" }, files: { ...spec, "e2e/helper.ts": "await later();\nexpect(frames().length).toBeGreaterThan(last + 2);\n" } },
+      { want: { phase: "build", attempt: 1 } },
+    ],
+    check: () => {},
   },
   {
     name: "a scout that writes no report gets the step again",

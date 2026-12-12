@@ -55,6 +55,20 @@ export const isRework = (it) => /\(re-implementation\)/.test(it?.text ?? "");
 // The files that a re-implementation must not change: the tests, their locks and the Playwright configuration.
 const KEPT = /^(e2e\/|crates\/[^/]+\/tests\/|harness\/locks\.json$|playwright\.config\.)/;
 
+// The non-functional checks that a test must not make (TEST-FUNCTIONAL). The prompts of the test and review steps get this list.
+const NON_FUNCTIONAL = ["A test checks only the functional change. It must not check a non-functional requirement:",
+  "- a wall-clock time or a time limit", "- a sleep", "- a poll with a deadline", "- an absolute count of frames or ticks that depends on threads",
+  "- a performance budget or a rate", "- a fixed number that no requirement gives",
+  "Use the virtual clock (the fixture `clock`) and deltas: advance the clock, then compare the value with the value before."].join("\n");
+const TESTS = /^(e2e\/|crates\/[^/]+\/tests\/)/;
+const COMMENT = /^\s*(\/\/|\/\*|\*)/;
+const CLOCK = /\b(setTimeout|waitForTimeout|Date\.now|performance\.now|sleep|Instant::now)\b/;
+// A count of frames or ticks compared with a number literal, for example `frames().length).toBe(10)` or `assert_eq!(frames.len(), 10)`. A delta such as `last + 2` is not a literal.
+const FRAME_COUNT = /\b(frames|ticks)(\(\))?(?:(\.len\(\)|\.length)\)*\s*,|(\.len\(\)|\.length)?\)*\s*(\.to\w+\(|[=!<>]=+|[<>]))\s*[1-9]\d*\b(?!\s*[-+*/.])/i;
+
+/** The added lines of tests that make a non-functional check: a wall-clock time, a sleep, or an absolute count of frames or ticks. */
+export const nonFunctional = (lines) => lines.filter(({ file, text }) => TESTS.test(file) && !COMMENT.test(text) && (CLOCK.test(text) || FRAME_COUNT.test(text)));
+
 /** The next item to build, or the reason why the run stops. */
 export function nextItem(items, config, blocked = []) {
   const open = items.filter((it) => !it.done && !items.some((x) => x.parent === it.id));
@@ -255,6 +269,16 @@ function makeHarness(root) {
   const dirty = () => git("status --porcelain").out.trim();
   const changedFiles = () => git("status --porcelain -uall").out.split("\n").map((l) => l.slice(3).replace(/^"|"$/g, "")).filter(Boolean);
   const tree = () => sha(git("status --porcelain").out + git("diff HEAD").out);
+  /** The lines that the step adds: each line of a new file, and the added lines of a changed file. */
+  const addedLines = () => {
+    let file = "";
+    const changed = git("diff HEAD -U0 --no-color --no-ext-diff").out.split("\n").flatMap((line) => {
+      if (line.startsWith("+++ ")) file = line.slice("+++ b/".length);
+      return line.startsWith("+") && !line.startsWith("+++ ") ? [{ file, text: line.slice(1) }] : [];
+    });
+    const added = git("ls-files --others --exclude-standard").out.split("\n").filter((f) => TESTS.test(f));
+    return [...changed, ...added.flatMap((f) => read(f).split("\n").map((text) => ({ file: f, text })))];
+  };
   const itemOf = (id) => parsePlan(read("PLAN.md")).find((it) => it.id === id);
   const parentOf = (id) => { const it = itemOf(id); return it ? baseOf(it) : id; };
   const needsTest = (id) => config.needsTest.includes(itemOf(id)?.section);
@@ -275,7 +299,7 @@ function makeHarness(root) {
     mkdirSync(dir, { recursive: true });
     const answer = `harness/out/${id}/${s.phase}-answer.json`;
     const schema = read(`harness/schemas/${SCHEMA[s.phase]}.json`).trim();
-    const vars = { ID: id, TEXT: s.item.text, PARALLEL: config.parallelAgents ? PARALLEL : "", FILES: (s.files ?? []).join(", ") || "none", FEEDBACK: s.feedback, DIFF: `harness/out/${id}/diff.patch` };
+    const vars = { ID: id, TEXT: s.item.text, PARALLEL: config.parallelAgents ? PARALLEL : "", FILES: (s.files ?? []).join(", ") || "none", FEEDBACK: s.feedback, DIFF: `harness/out/${id}/diff.patch`, NON_FUNCTIONAL };
     let prompt = read(`harness/prompts/${s.phase}.md`);
     for (const [key, value] of Object.entries(vars)) prompt = prompt.replaceAll(`{${key}}`, value);
     const scout = join(dir, "scout.md");
@@ -368,7 +392,9 @@ function makeHarness(root) {
     const mine = (f) => f === locksPath || (f === "harness/config.json" && config.mayChangeGate.includes(parentOf(s.item.id)));
     const bad = changed.filter((f) => (f.startsWith("harness/") && !mine(f)) || f.startsWith(".claude/"));
     if (kept.length) return `ERROR: this item keeps the behavior, so it must not change a test: ${kept.join(", ")}. Put them back as they were.`;
-    return bad.length ? `ERROR: you changed protected files: ${bad.join(", ")}. Put them back as they were.` : null;
+    if (bad.length) return `ERROR: you changed protected files: ${bad.join(", ")}. Put them back as they were.`;
+    const slow = nonFunctional(addedLines());
+    return slow.length ? `ERROR: these added lines of a test check a time, a sleep or an absolute count of frames:\n${slow.map((l) => `- ${l.file}: ${l.text.trim()}`).join("\n")}\n${NON_FUNCTIONAL}` : null;
   }
 
   function commit(id, subject, body) {

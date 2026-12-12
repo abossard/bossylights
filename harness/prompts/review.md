@@ -20,6 +20,9 @@ A blocker is one of these. Each one that you find fails the review.
 7. The change makes a check weaker: a test script, a Playwright configuration, the gate, a lint rule, or a new `@flaky` tag with no reason. Only the harness items can change the first four.
 8. A design fault that the next items will pay for: shared state with no owner, a side effect in a calculation, a module that leaks its details. Name the place and the repair.
 9. The change adds a coupling above the diagonal of the order in `harness/out/axiomatic/SUMMARY.md`: a later design parameter blocks or changes an earlier requirement. Name the requirement and the design parameter.
+10. A new or changed test checks a non-functional requirement. The list is below.
+
+{NON_FUNCTIONAL}
 
 - Read the diff. Open the files around it when you must. Start the app and operate it if the diff does not make a point clear.
 - A fact with a reference (a link, a commit or a file) is proved. Do not check it again.
