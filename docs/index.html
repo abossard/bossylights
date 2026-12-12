@@ -1,0 +1,846 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Bossylights Operator Manual</title>
+<style>
+:root {
+  --bg: #131210;
+  --panel: #1b1916;
+  --panel-2: #22201c;
+  --border: #322f29;
+  --text: #f2efe9;
+  --muted: #a9a296;
+  --accent: #e5b84b;
+  --accent-dim: rgba(229, 184, 75, 0.14);
+  --danger: #d94b3d;
+  --ok: #6cc070;
+  --mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  --sans: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+}
+* { box-sizing: border-box; }
+html, body {
+  margin: 0;
+  padding: 0;
+  background: var(--bg);
+  color: var(--text);
+  font-family: var(--sans);
+  font-size: 15px;
+  line-height: 1.5;
+}
+header {
+  border-bottom: 1px solid var(--border);
+  background: var(--panel);
+  padding: 14px 20px;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+.brand {
+  display: flex;
+  align-items: baseline;
+  gap: 12px;
+}
+.brand h1 {
+  margin: 0;
+  font-size: 18px;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+.brand span {
+  color: var(--muted);
+  font-size: 13px;
+}
+.mode-tabs {
+  display: flex;
+  gap: 8px;
+}
+.tab-btn {
+  background: var(--panel-2);
+  color: var(--text);
+  border: 1px solid var(--border);
+  padding: 7px 14px;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.tab-btn[aria-selected="true"] {
+  background: var(--text);
+  color: var(--bg);
+  border-color: var(--text);
+}
+main {
+  max-width: 1240px;
+  margin: 0 auto;
+  padding: 20px;
+}
+.layout {
+  display: grid;
+  grid-template-columns: 260px 1fr;
+  gap: 20px;
+  align-items: start;
+}
+@media (max-width: 860px) {
+  .layout { grid-template-columns: 1fr; }
+}
+nav.workflow-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.wf-btn {
+  text-align: left;
+  background: var(--panel);
+  color: var(--text);
+  border: 1px solid var(--border);
+  padding: 10px 12px;
+  cursor: pointer;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+.wf-btn:hover {
+  border-color: var(--muted);
+}
+.wf-btn[aria-current="true"] {
+  background: var(--accent-dim);
+  border-color: var(--accent);
+}
+.wf-btn strong {
+  font-size: 14px;
+}
+.wf-btn small {
+  color: var(--muted);
+  font-size: 12px;
+  font-family: var(--mono);
+}
+.stage {
+  background: var(--panel);
+  border: 1px solid var(--border);
+  padding: 18px;
+}
+.stage-head {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 10px;
+  border-bottom: 1px solid var(--border);
+  padding-bottom: 12px;
+  margin-bottom: 14px;
+}
+.stage-head h2 {
+  margin: 0;
+  font-size: 18px;
+}
+.stage-meta {
+  font-family: var(--mono);
+  font-size: 12px;
+  color: var(--muted);
+}
+.stage-desc {
+  margin: 0 0 14px 0;
+  color: var(--muted);
+  font-size: 14px;
+}
+.step-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-bottom: 14px;
+}
+.step-pills {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.pill {
+  background: var(--panel-2);
+  color: var(--text);
+  border: 1px solid var(--border);
+  padding: 5px 10px;
+  font-family: var(--mono);
+  font-size: 12px;
+  cursor: pointer;
+}
+.pill[aria-current="step"] {
+  background: var(--accent);
+  color: var(--bg);
+  border-color: var(--accent);
+  font-weight: 700;
+}
+.nav-controls {
+  display: flex;
+  gap: 6px;
+}
+.nav-btn {
+  background: var(--panel-2);
+  color: var(--text);
+  border: 1px solid var(--border);
+  padding: 5px 11px;
+  font-size: 13px;
+  cursor: pointer;
+}
+.nav-btn:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+.step-card {
+  border: 1px solid var(--border);
+  background: var(--panel-2);
+  margin-bottom: 16px;
+}
+.step-card-head {
+  padding: 12px 14px;
+  border-bottom: 1px solid var(--border);
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 8px;
+}
+.step-num {
+  font-family: var(--mono);
+  font-size: 12px;
+  color: var(--accent);
+  text-transform: uppercase;
+}
+.step-press {
+  font-size: 15px;
+  font-weight: 600;
+}
+.step-body {
+  padding: 14px;
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 12px;
+}
+.step-note {
+  margin: 0;
+  font-size: 14px;
+}
+.shot-wrap {
+  background: #0b0a09;
+  border: 1px solid var(--border);
+  padding: 6px;
+}
+.shot-wrap img {
+  display: block;
+  width: 100%;
+  height: auto;
+  cursor: zoom-in;
+}
+.dmx-box {
+  background: #0f0e0c;
+  border: 1px solid var(--border);
+  padding: 10px 12px;
+  font-family: var(--mono);
+  font-size: 13px;
+}
+.dmx-box h4 {
+  margin: 0 0 6px 0;
+  font-size: 11px;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+.dmx-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.dmx-item {
+  background: var(--panel-2);
+  border: 1px solid var(--border);
+  padding: 4px 8px;
+}
+.dmx-ch { color: var(--accent); }
+.dmx-val { color: var(--ok); }
+.rules-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(290px, 1fr));
+  gap: 16px;
+}
+.rule-card {
+  background: var(--panel);
+  border: 1px solid var(--border);
+  padding: 16px;
+}
+.rule-card h3 {
+  margin: 0 0 10px 0;
+  font-size: 15px;
+  color: var(--accent);
+  border-bottom: 1px solid var(--border);
+  padding-bottom: 6px;
+}
+.rule-card ul {
+  margin: 0;
+  padding-left: 18px;
+}
+.rule-card li {
+  margin-bottom: 6px;
+  font-size: 14px;
+}
+table.spec {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 13px;
+}
+table.spec th, table.spec td {
+  border: 1px solid var(--border);
+  padding: 6px 8px;
+  text-align: left;
+}
+table.spec th {
+  background: var(--panel-2);
+  color: var(--muted);
+  font-weight: 600;
+}
+table.spec code {
+  font-family: var(--mono);
+  color: var(--accent);
+}
+.hidden { display: none; }
+.lightbox {
+  position: fixed;
+  inset: 0;
+  background: rgba(0, 0, 0, 0.9);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 20px;
+  z-index: 100;
+  cursor: zoom-out;
+}
+.lightbox.hidden { display: none; }
+.lightbox img {
+  max-width: 100%;
+  max-height: 100%;
+  border: 1px solid var(--border);
+}
+footer {
+  max-width: 1240px;
+  margin: 10px auto 30px;
+  padding: 0 20px;
+  color: var(--muted);
+  font-size: 12px;
+  font-family: var(--mono);
+}
+</style>
+</head>
+<body>
+<header>
+  <div class="brand">
+    <h1>Bossylights</h1>
+    <span>Operator manual. Always live.</span>
+  </div>
+  <div class="mode-tabs" role="tablist" aria-label="Manual sections">
+    <button class="tab-btn" role="tab" id="tab-workflows" aria-selected="true" aria-controls="panel-workflows">Workflows</button>
+    <button class="tab-btn" role="tab" id="tab-rules" aria-selected="false" aria-controls="panel-rules">Priority and rules</button>
+  </div>
+</header>
+
+<main>
+  <section id="panel-workflows" role="tabpanel" aria-labelledby="tab-workflows">
+    <div class="layout">
+      <nav class="workflow-list" id="workflow-nav" aria-label="Workflows"></nav>
+      <div class="stage" id="workflow-stage"></div>
+    </div>
+  </section>
+
+  <section id="panel-rules" role="tabpanel" aria-labelledby="tab-rules" class="hidden">
+    <div class="rules-grid">
+      <article class="rule-card">
+        <h3>Priority order</h3>
+        <table class="spec">
+          <thead>
+            <tr><th>Source</th><th>Rule</th></tr>
+          </thead>
+          <tbody>
+            <tr><td><code>Programmer</code></td><td>Controls all channels until you press Release or Release all.</td></tr>
+            <tr><td><code>High</code></td><td>Controls each channel that it sets over Normal and Low.</td></tr>
+            <tr><td><code>Normal</code></td><td>Default priority level of each new cue stack.</td></tr>
+            <tr><td><code>Low</code></td><td>Controls channels only when Normal, High and the programmer do not set them.</td></tr>
+            <tr><td><code>Home value</code></td><td>Output when no cue stack and no programmer value controls the channel.</td></tr>
+          </tbody>
+        </table>
+      </article>
+
+      <article class="rule-card">
+        <h3>HTP and LTP on one level</h3>
+        <ul>
+          <li><strong>HTP</strong> applies to intensity between cue stacks on the same priority level. The highest intensity has priority.</li>
+          <li><strong>LTP</strong> applies to colour, position, beam and gobo on the same priority level. The newest value has priority.</li>
+          <li>A higher priority level has control over a lower level, also when its intensity is lower.</li>
+          <li>A cue stack becomes the latest when it starts and when its fader leaves 0%.</li>
+          <li>Moving a running cue stack fader above 0% scales its intensity and does not make it the latest.</li>
+        </ul>
+      </article>
+
+      <article class="rule-card">
+        <h3>Masters and Blackout</h3>
+        <ul>
+          <li><strong>Grand Master</strong> scales the intensity of all fixtures from 0% to 100%. 50% gives 128 on a full channel.</li>
+          <li><strong>Group master</strong> scales the intensity of the fixtures of its group only. The desk allows at most 6 group masters.</li>
+          <li>Grand Master and all group masters on a fixture multiply. Full intensity with three faders at 50% gives 32.</li>
+          <li><strong>Blackout</strong> sets the intensity of all fixtures to 0. Positions, colour wheels and haze stay as they are.</li>
+          <li>Tap Blackout to latch it on or off. Hold Blackout for momentary action.</li>
+          <li>A fixture with Exclude from Grand Master still follows its group masters.</li>
+        </ul>
+      </article>
+
+      <article class="rule-card">
+        <h3>Fade times and jump channels</h3>
+        <ul>
+          <li><strong>Fade in</strong> sets the time in seconds for a cue to reach its values from the value below. Default is 0 s.</li>
+          <li><strong>Fade out</strong> sets the time in seconds for a cue stack to return to the value below after it stops.</li>
+          <li><strong>Default Fade out</strong> sets the Fade out of each new cue stack. Its first value is 0 s.</li>
+          <li>Intensity, colour mixing, pan and tilt fade in a straight line.</li>
+          <li>Colour wheels, shutter channels and macro channels jump at the start and at the stop.</li>
+          <li><strong>Held press</strong> is At once by default: full cue values at the first frame, value below at release. Set Fade times to use Fade in and Fade out.</li>
+        </ul>
+      </article>
+
+      <article class="rule-card">
+        <h3>Fixture options and dimmer curve</h3>
+        <ul>
+          <li><strong>Home value</strong> sets the DMX output (0 to 255) when nothing controls the channel.</li>
+          <li><strong>Pan and tilt limits</strong> clamp output in degrees to Minimum pan, Maximum pan, Minimum tilt and Maximum tilt.</li>
+          <li><strong>Linear</strong> sends intensity unchanged. <strong>Square law</strong> sends the square of the intensity (50% gives 25%).</li>
+          <li><strong>Maximum intensity</strong> scales full intensity to the set percent after the dimmer curve.</li>
+          <li>On a fixture with colour mixing and no dimmer channel, intensity scales the red, green and blue channels.</li>
+        </ul>
+      </article>
+
+      <article class="rule-card">
+        <h3>Execute and playback controls</h3>
+        <ul>
+          <li>Each page of Execute is a grid of 8 columns and 8 rows.</li>
+          <li><strong>Press</strong> sets button behaviour: Hybrid (default: tap toggles, 350 ms hold plays while held), Toggle, or Flash.</li>
+          <li><strong>Playback</strong> selects Button or Fader. A cue stack fader starts at 0% and stops the cue stack at 0%.</li>
+          <li><strong>Solo group</strong> stops all other cue stacks with the same name when one starts, using their Fade out.</li>
+          <li><strong>Lock</strong> refuses Move, Add page, Columns, Rows, Press, Held press and Playback changes while buttons still play.</li>
+          <li><strong>Release all</strong> stops all cue stacks and releases the programmer at once. Blackout stays as it is.</li>
+        </ul>
+      </article>
+    </div>
+  </section>
+</main>
+
+<footer>
+  Bossylights operator manual. Data and screenshots come from end-to-end workflow tests on the garage rig (Universe 1: Mover 1/1, Haze 1/25, UV wash 1/27, Ball 1/31, Strobe 1/81).
+</footer>
+
+<div class="lightbox hidden" id="lightbox" role="dialog" aria-label="Enlarged screenshot">
+  <img id="lightbox-img" src="" alt="">
+</div>
+
+<script>
+const WORKFLOWS = [
+  {
+    id: "patch",
+    title: "1. Patch and fixture options",
+    tag: "patch-grid, fixture-options",
+    summary: "Patch a fixture on the universe grid, move it to another address, and configure Fixture options.",
+    steps: [
+      {
+        press: "Select fixture at 1/100, then press free cell 1/200",
+        note: "Pressing a fixture cell selects the fixture. Pressing a free cell fills the Universe and Address fields for Move fixture.",
+        img: "img/patch-select.png",
+        alt: "Universe grid with cell 1/200 selected before moving the dimmer",
+        dmx: [
+          { ch: "1/100", val: "255 (dimmer at full before move)" },
+          { ch: "1/200", val: "0" }
+        ]
+      },
+      {
+        press: "Press Move fixture",
+        note: "The dimmer moves from 1/100 to 1/200. The old address drops to 0 and the new address sends the live intensity at once.",
+        img: "img/patch-move.png",
+        alt: "Universe grid after moving the dimmer to address 1/200",
+        dmx: [
+          { ch: "1/100", val: "255 -> 0" },
+          { ch: "1/200", val: "0 -> 255" }
+        ]
+      },
+      {
+        press: "Press 1/100, press Fixture options, press Exclude from Blackout",
+        note: "Fixture options set Grand Master exclusion, Blackout exclusion, Home value, Dimmer curve (Linear or Square law) and Maximum intensity. When Blackout turns on, excluded fixtures stay at 255 while Mover intensity drops to 0.",
+        img: "img/fixture-options.png",
+        alt: "Fixture options showing Exclude from Blackout, Home value, Linear, Square law and Maximum intensity",
+        dmx: [
+          { ch: "1/100 (excluded)", val: "255 during Blackout" },
+          { ch: "1/6, 1/14 (Mover)", val: "255 -> 0 during Blackout" }
+        ]
+      }
+    ]
+  },
+  {
+    id: "groups-palettes",
+    title: "2. Groups and palettes",
+    tag: "groups, palettes, why-view",
+    summary: "Store fixtures in a group grid, store a colour palette, and inspect Used by.",
+    steps: [
+      {
+        press: "Select Mover and UV wash, store group Stage, set Columns to 3 and Rows to 2",
+        note: "Each group is a grid. Pressing Stage selects all fixtures in the group. Pressing one cell selects that fixture.",
+        img: "img/group-grid.png",
+        alt: "Group Stage shown as a 3 by 2 grid with Mover and UV wash",
+        dmx: [
+          { ch: "1/6, 1/14 (Mover)", val: "0 -> 255 at full Intensity" },
+          { ch: "1/27 (UV wash)", val: "0 -> 255 at full Intensity" }
+        ]
+      },
+      {
+        press: "Set Red 100% and Green 60% on Strobe, type Orange, press Store colour palette",
+        note: "A colour palette applies to any selected fixture. On Mover, the colour wheel jumps to the nearest colour channel value. Storing a new colour on Orange updates every cue that refers to Orange live.",
+        img: "img/palette-colour.png",
+        alt: "Programmer showing colour palette Orange with Red 100 and Green 60",
+        dmx: [
+          { ch: "1/81, 1/82 (Strobe R/G)", val: "255, 153" },
+          { ch: "1/8 (Mover wheel)", val: "0 -> 36 (nearest wheel colour)" },
+          { ch: "1/16, 1/17 (Mover R/G)", val: "0 -> 255, 0 -> 153" }
+        ]
+      },
+      {
+        press: "Press Used by, then press Orange",
+        note: "Used by lists every cue stack and cue that refers to the palette without applying it. Record and Remove update the list live.",
+        img: "img/palette-used-by.png",
+        alt: "Used by list for palette Orange showing Cue stack 5, Cue 1",
+        dmx: [
+          { ch: "Output", val: "No channel changed (inspection only)" },
+          { ch: "Used by Orange", val: "Cue stack 5, Cue 1" }
+        ]
+      }
+    ]
+  },
+  {
+    id: "record",
+    title: "3. Record a cue",
+    tag: "cue-record",
+    summary: "Set live values in the programmer, press Record, and play the new cue stack in Execute.",
+    steps: [
+      {
+        press: "Press Stage, set Intensity to 100%",
+        note: "The programmer has priority over all cue stacks. Both Mover and UV wash go to full intensity immediately.",
+        img: "img/programmer-intensity.png",
+        alt: "Group Stage selected with Intensity fader at 100 percent",
+        dmx: [
+          { ch: "1/6, 1/14 (Mover)", val: "0 -> 255" },
+          { ch: "1/27 (UV wash)", val: "0 -> 255" }
+        ]
+      },
+      {
+        press: "Press Record",
+        note: "Record stores only changed attributes, puts Cue stack 1 in the first free cell of Execute, starts Cue stack 1, releases the programmer, and clears the selection. The DMX output does not change.",
+        img: "img/record-cue.png",
+        alt: "Programmer after pressing Record with selection cleared",
+        dmx: [
+          { ch: "At Record", val: "No channel changed (1/6=255, 1/14=255, 1/27=255)" },
+          { ch: "Press Cue stack 1 (stop)", val: "1/6, 1/14, 1/27: 255 -> 0" }
+        ]
+      }
+    ]
+  },
+  {
+    id: "execute",
+    title: "4. Execute grid and faders",
+    tag: "exec-grid, stack-fader",
+    summary: "Move buttons across pages, set size and button press modes, and switch a cue stack to a fader.",
+    steps: [
+      {
+        press: "Press Move, press Cue stack 1, press Column 3, row 2",
+        note: "Execute is an 8 by 8 grid per page. Pressing a button during Move selects its cell without starting or stopping the cue stack.",
+        img: "img/execute-move.png",
+        alt: "Execute 8 by 8 grid with Cue stack 1 moved to Column 3, row 2",
+        dmx: [
+          { ch: "During Move", val: "No channel changed" },
+          { ch: "Press Cue stack 1 at new cell", val: "1/27: 0 -> 255" }
+        ]
+      },
+      {
+        press: "Add pages, set Columns and Rows, and select Press mode Flash",
+        note: "Each button starts as Hybrid (tap toggles, 350 ms hold plays while held). Cue stack options also include Toggle, Flash, and button size in Columns and Rows. Lock refuses layout changes while buttons still play.",
+        img: "img/execute-pages-modes.png",
+        alt: "Execute with Page 1 to 3, a 2 by 2 button, and Flash selected in Cue stack options",
+        dmx: [
+          { ch: "On other pages", val: "Running cue stacks keep their output" },
+          { ch: "Flash press", val: "Plays only while held" }
+        ]
+      },
+      {
+        press: "Press Cue stack options, press Cue stack 1, press Fader",
+        note: "Playback selects Button or Fader. Switching to Fader places a fader at 0% in the same cell.",
+        img: "img/stack-fader-option.png",
+        alt: "Cue stack options showing Playback choice Button and Fader",
+        dmx: [
+          { ch: "At 0%", val: "Cue stack is stopped" }
+        ]
+      },
+      {
+        press: "Move Cue stack 1 fader above 0%, then return to 0%",
+        note: "Leaving 0% starts the cue stack as the latest. The fader scales intensity (50% gives 128 on dimmers and on colour channels of fixtures with no dimmer). Moving it above 0% does not make it the latest again. Returning to 0% stops the cue stack.",
+        img: "img/stack-fader-grid.png",
+        alt: "Execute grid with Cue stack 1 and Cue stack 2 as faders next to Cue stack 3 button",
+        dmx: [
+          { ch: "Fader at 50%", val: "1/6=128, 1/14=128 (Mover), 1/81..83 scaled (Strobe)" },
+          { ch: "Fader at 0%", val: "Cue stack stops; channels return to value below" }
+        ]
+      }
+    ]
+  },
+  {
+    id: "priority-fade",
+    title: "5. Priority and cue fade",
+    tag: "priority, cue-fade",
+    summary: "Set priority levels (Low, Normal, High), Fade in, Fade out, and Default Fade out.",
+    steps: [
+      {
+        press: "Press Cue stack options, press Cue stack 1, press High",
+        note: "Cue stack 1 has UV wash at 50% (128). Cue stack 2 (Normal) has UV wash at 100% (255). On the same level HTP gives 255. On High, Cue stack 1 takes control at 128.",
+        img: "img/priority-high.png",
+        alt: "Cue stack options with High priority level selected",
+        dmx: [
+          { ch: "Both Normal (HTP)", val: "1/27 = 255" },
+          { ch: "Cue stack 1 High", val: "1/27 = 128 (High overrides Normal)" }
+        ]
+      },
+      {
+        press: "In Cue stack options, type 1.5 in Fade in and press Enter",
+        note: "When Cue stack 2 starts, Mover intensity and RGB channels fade in a straight line over 1.5 s from the value below (home value or Low cue stack). The colour wheel jumps at once.",
+        img: "img/fade-in.png",
+        alt: "Cue stack options with Fade in set to 1.5 seconds",
+        dmx: [
+          { ch: "1/6, 1/14 (fade)", val: "0 -> 255 linear over 1.5 s" },
+          { ch: "1/17 (Green, home 51)", val: "51 -> 153 linear over 1.5 s" },
+          { ch: "1/8 (colour wheel)", val: "0 -> 36 jump at start" }
+        ]
+      },
+      {
+        press: "Type 2.5 in Fade out and press Enter",
+        note: "When Cue stack 2 stops, fade channels return in a straight line to the value below over 2.5 s. Wheels jump at the stop frame. Default Fade out sets the Fade out of each new cue stack.",
+        img: "img/fade-out.png",
+        alt: "Cue stack options with Fade out set to 2.5 seconds",
+        dmx: [
+          { ch: "1/6, 1/14 (fade)", val: "255 -> 0 (or 128 over Low) over 2.5 s" },
+          { ch: "1/17 (Green)", val: "153 -> 51 (home) over 2.5 s" },
+          { ch: "1/8 (colour wheel)", val: "36 -> 0 jump at stop" }
+        ]
+      }
+    ]
+  },
+  {
+    id: "masters",
+    title: "6. Masters and Blackout",
+    tag: "masters",
+    summary: "Scale intensity with Grand Master and group masters, and latch Blackout.",
+    steps: [
+      {
+        press: "Select group Stage, press Add group master",
+        note: "Group master of Stage scales only fixtures in Stage (Mover and UV wash). Adding Group master of Front (UV wash and Ball) multiplies both on UV wash, and Grand Master multiplies with them.",
+        img: "img/group-master.png",
+        alt: "Execute header with Blackout, Grand Master at 100 and Group master of Stage at 100",
+        dmx: [
+          { ch: "Stage 50%", val: "Mover 1/6=128, UV wash 1/27=128, Ball 1/36=255" },
+          { ch: "Stage 50% + Front 50% + GM 50%", val: "UV wash 1/27 = 32" }
+        ]
+      },
+      {
+        press: "Tap Blackout",
+        note: "Blackout latches on and turns red. All non-excluded intensity channels drop to 0 while Grand Master keeps its fader position. Tap again to restore.",
+        img: "img/blackout-on.png",
+        alt: "Blackout button latched on in red with Grand Master at 100",
+        dmx: [
+          { ch: "1/6, 1/14 (Mover)", val: "255 -> 0" },
+          { ch: "Non-intensity channels", val: "Unchanged" }
+        ]
+      }
+    ]
+  },
+  {
+    id: "solo-release",
+    title: "7. Running, Solo group, Release all",
+    tag: "solo-release",
+    summary: "Stop cue stacks from the Running list, link cue stacks in a Solo group, and clear everything with Release all.",
+    steps: [
+      {
+        press: "Press Stop next to Cue stack 1 in Running",
+        note: "Running lists every active cue stack across all pages. Stop ends that cue stack with its Fade out while other cue stacks and the programmer stay active.",
+        img: "img/running-stop.png",
+        alt: "Running list showing Cue stack 2 with Stop button, Release all, and live U1 DMX monitor",
+        dmx: [
+          { ch: "1/27 (Cue stack 1)", val: "255 -> 0 (over 1 s Fade out)" },
+          { ch: "1/6, 1/14 (Cue stack 2)", val: "255 (unchanged)" }
+        ]
+      },
+      {
+        press: "Press Release all",
+        note: "Release all stops every running cue stack and releases all programmer values at once. The Running list clears and DMX channels return to home values. Blackout stays as it is.",
+        img: "img/release-all.png",
+        alt: "After Release all with empty Running list and DMX monitor at home values",
+        dmx: [
+          { ch: "1/6, 1/14, 1/27, 1/36", val: "255 -> 0 at once" },
+          { ch: "Blackout", val: "Unchanged" }
+        ]
+      },
+      {
+        press: "In Cue stack options, type Front in Solo group and press Enter",
+        note: "Put two or more cue stacks in the same Solo group, also across pages. Starting one with its button or fader stops the others in the group in the same frame with their Fade out.",
+        img: "img/solo-group.png",
+        alt: "Cue stack options with Solo group set to Front",
+        dmx: [
+          { ch: "Start Cue stack 3 (Front)", val: "Cue stack 2 (Front) stops with Fade out" },
+          { ch: "Cue stacks outside Front", val: "Keep running" }
+        ]
+      }
+    ]
+  }
+];
+
+let activeWorkflow = 0;
+let activeStep = 0;
+let showAll = false;
+
+const navEl = document.getElementById("workflow-nav");
+const stageEl = document.getElementById("workflow-stage");
+const tabWorkflows = document.getElementById("tab-workflows");
+const tabRules = document.getElementById("tab-rules");
+const panelWorkflows = document.getElementById("panel-workflows");
+const panelRules = document.getElementById("panel-rules");
+const lightbox = document.getElementById("lightbox");
+const lightboxImg = document.getElementById("lightbox-img");
+
+function setTab(which) {
+  const isWf = which === "workflows";
+  tabWorkflows.setAttribute("aria-selected", String(isWf));
+  tabRules.setAttribute("aria-selected", String(!isWf));
+  panelWorkflows.classList.toggle("hidden", !isWf);
+  panelRules.classList.toggle("hidden", isWf);
+}
+tabWorkflows.addEventListener("click", () => setTab("workflows"));
+tabRules.addEventListener("click", () => setTab("rules"));
+
+function escapeHtml(s) {
+  return s.replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", "\"": "&quot;", "'": "&#39;" }[c]));
+}
+
+function renderNav() {
+  navEl.innerHTML = WORKFLOWS.map((wf, i) => `
+    <button class="wf-btn" data-wf="${i}" aria-current="${i === activeWorkflow ? "true" : "false"}">
+      <strong>${escapeHtml(wf.title)}</strong>
+      <small>${wf.steps.length} steps · ${escapeHtml(wf.tag)}</small>
+    </button>
+  `).join("");
+  navEl.querySelectorAll(".wf-btn").forEach(btn => {
+    btn.addEventListener("click", () => {
+      activeWorkflow = Number(btn.dataset.wf);
+      activeStep = 0;
+      render();
+    });
+  });
+}
+
+function renderStepCard(step, index, total) {
+  const dmxItems = step.dmx.map(d =>
+    `<li class="dmx-item"><span class="dmx-ch">${escapeHtml(d.ch)}</span>: <span class="dmx-val">${escapeHtml(d.val)}</span></li>`
+  ).join("");
+  return `
+    <article class="step-card">
+      <div class="step-card-head">
+        <span class="step-press">${escapeHtml(step.press)}</span>
+        <span class="step-num">Step ${index + 1} / ${total}</span>
+      </div>
+      <div class="step-body">
+        <p class="step-note">${escapeHtml(step.note)}</p>
+        <div class="shot-wrap">
+          <img src="${escapeHtml(step.img)}" alt="${escapeHtml(step.alt)}" loading="lazy">
+        </div>
+        <div class="dmx-box">
+          <h4>DMX output checked by test</h4>
+          <ul class="dmx-list">${dmxItems}</ul>
+        </div>
+      </div>
+    </article>
+  `;
+}
+
+function renderStage() {
+  const wf = WORKFLOWS[activeWorkflow];
+  const pills = wf.steps.map((_, i) => `
+    <button class="pill" data-step="${i}" aria-current="${!showAll && i === activeStep ? "step" : "false"}">
+      Step ${i + 1}
+    </button>
+  `).join("");
+
+  const cards = showAll
+    ? wf.steps.map((s, i) => renderStepCard(s, i, wf.steps.length)).join("")
+    : renderStepCard(wf.steps[activeStep], activeStep, wf.steps.length);
+
+  stageEl.innerHTML = `
+    <div class="stage-head">
+      <h2>${escapeHtml(wf.title)}</h2>
+      <span class="stage-meta">Test: e2e/workflows/${escapeHtml(wf.tag)}</span>
+    </div>
+    <p class="stage-desc">${escapeHtml(wf.summary)}</p>
+    <div class="step-bar">
+      <div class="step-pills">${pills}</div>
+      <div class="nav-controls">
+        <button class="nav-btn" id="btn-prev" ${showAll || activeStep === 0 ? "disabled" : ""}>Prev</button>
+        <button class="nav-btn" id="btn-next" ${showAll || activeStep === wf.steps.length - 1 ? "disabled" : ""}>Next</button>
+        <button class="nav-btn" id="btn-all">${showAll ? "One step" : "All steps"}</button>
+      </div>
+    </div>
+    ${cards}
+  `;
+
+  stageEl.querySelectorAll(".pill").forEach(btn => {
+    btn.addEventListener("click", () => {
+      showAll = false;
+      activeStep = Number(btn.dataset.step);
+      renderStage();
+    });
+  });
+  document.getElementById("btn-prev").addEventListener("click", () => {
+    if (activeStep > 0) { activeStep--; renderStage(); }
+  });
+  document.getElementById("btn-next").addEventListener("click", () => {
+    if (activeStep < wf.steps.length - 1) { activeStep++; renderStage(); }
+  });
+  document.getElementById("btn-all").addEventListener("click", () => {
+    showAll = !showAll;
+    renderStage();
+  });
+  stageEl.querySelectorAll(".shot-wrap img").forEach(img => {
+    img.addEventListener("click", () => {
+      lightboxImg.src = img.src;
+      lightboxImg.alt = img.alt;
+      lightbox.classList.remove("hidden");
+    });
+  });
+}
+
+lightbox.addEventListener("click", () => lightbox.classList.add("hidden"));
+document.addEventListener("keydown", e => {
+  if (e.key === "Escape") { lightbox.classList.add("hidden"); return; }
+  if (panelWorkflows.classList.contains("hidden") || showAll) return;
+  const wf = WORKFLOWS[activeWorkflow];
+  if (e.key === "ArrowRight" && activeStep < wf.steps.length - 1) { activeStep++; renderStage(); }
+  if (e.key === "ArrowLeft" && activeStep > 0) { activeStep--; renderStage(); }
+});
+
+function render() {
+  renderNav();
+  renderStage();
+}
+render();
+</script>
+</body>
+</html>
