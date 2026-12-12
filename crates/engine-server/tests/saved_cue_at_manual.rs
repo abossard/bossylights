@@ -6,7 +6,9 @@
 
 mod common;
 
-use common::{HANG_GUARD, Heard, Socket, answer, command, connect, open, record, send, taken};
+use common::{
+    HANG_GUARD, Heard, Socket, answer, command, connect, holds, open, record, send, taken,
+};
 use engine::{Engine, Universes};
 use serde_json::{Value, json};
 use std::path::{Path, PathBuf};
@@ -78,26 +80,13 @@ async fn once_read(socket: &mut Socket, sent: &Value) -> Value {
 }
 
 /// Waits until the picture at `pointer` is `wanted`: a picture may be a frame behind
-/// the wire.
-/// `seen` without the plays' start beats, which hang on when each frame was.
-fn timeless(mut seen: Value) -> Value {
-    for play in seen.as_array_mut().into_iter().flatten() {
-        if let Some(play) = play.as_object_mut() {
-            play.remove("start");
-        }
-    }
-    seen
-}
-
+/// the wire. The picture can have more fields than `wanted` names.
 async fn until_picture(socket: &mut Socket, pointer: &str, wanted: &Value) {
     let started = Instant::now();
     loop {
         send(socket, &json!("Query")).await;
-        let seen = answer(socket).await["Picture"]
-            .pointer(pointer)
-            .cloned()
-            .map(timeless);
-        if seen.as_ref() == Some(wanted) {
+        let seen = answer(socket).await["Picture"].pointer(pointer).cloned();
+        if seen.as_ref().is_some_and(|seen| holds(seen, wanted)) {
             return;
         }
         assert!(
@@ -147,7 +136,7 @@ async fn a_recorded_red_cue_plays_255_0_0_releases_and_replays_after_a_restart()
     until_picture(
         &mut socket,
         "/state/plays",
-        &json!([{"play": play, "look": 1, "priority": "Normal", "state": "Playing", "level": 255, "cue": 1}]),
+        &json!([{"play": play, "look": 1, "priority": "Normal", "state": "Playing"}]),
     )
     .await;
     until_picture(&mut socket, "/looks/0/look", &json!(1)).await;

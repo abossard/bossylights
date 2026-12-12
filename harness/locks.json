@@ -20,5 +20,6 @@
   "e2e/workflows/show-open-room.spec.ts": "3741934f25846f3970cdff321cc9b57216a7ddeddde93c9834e614d3829fd556",
   "e2e/workflows/solo-release.spec.ts": "fc61412969063b66fcc58009f3a524221cd1573bbe2bb4f480d7686195ee5e09",
   "e2e/workflows/stack-fader.spec.ts": "d4e5036706abc690182aead6bbeb01c1aae6d6eeaf756348f02286d772d1ef82",
-  "e2e/workflows/why-view.spec.ts": "80a9d7d96b09aec4b892539e9fea124eda20f124569ea63e22b0d5220db5511a"
+  "e2e/workflows/why-view.spec.ts": "80a9d7d96b09aec4b892539e9fea124eda20f124569ea63e22b0d5220db5511a",
+  "e2e/workflows/wire-fields.spec.ts": "88a9f989f9ec8bfebacf04956aa902d14c1c9a1144ff6a7bf7d6cd73eaf8ee83"
 }

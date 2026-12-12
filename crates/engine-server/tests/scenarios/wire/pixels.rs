@@ -5,7 +5,7 @@
 
 use crate::wire_common as common;
 
-use common::{HANG_GUARD, taken};
+use common::{HANG_GUARD, holds, taken};
 use engine::{Engine, Universes};
 use futures_util::{SinkExt, StreamExt};
 use serde_json::{Value, json};
@@ -103,13 +103,13 @@ async fn until_frame(udp: &UdpSocket, expected: &[u8]) {
     }
 }
 
-/// Asks until the picture shows `patch`.
+/// Asks until the picture shows `patch`. The picture can have more fields than `patch` names.
 async fn until_patch(socket: &mut Socket, patch: &Value) {
     let started = Instant::now();
     loop {
         send(socket, &json!("Query")).await;
         let seen = answer(socket).await["Picture"]["patch"].clone();
-        if seen == *patch {
+        if holds(&seen, patch) {
             return;
         }
         assert!(
@@ -161,7 +161,6 @@ async fn a_strip_of_300_rgbw_pixels_on_universes_1_to_3_pixel_171_green_sends_0_
             "fixture": 1, "name": "Strip", "maker": "Generic", "model": "RGBW strip",
             "mode": "300 pixels", "universe": 1, "address": 1, "channels": 1200, "first": 1,
             "lights": 300, "layout": {"width": 300, "height": 1},
-            "options": {"exclude_grand_master": false, "exclude_blackout": false, "home": [], "pan": null, "tilt": null, "dimmer_curve": "Linear", "maximum_intensity": 100},
         }]),
     )
     .await;

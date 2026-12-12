@@ -12,7 +12,7 @@ mod ddp;
 #[path = "patch/hero_beams.rs"]
 mod hero_beams;
 
-use common::{HANG_GUARD, Heard, Socket, answer, command, connect, open, send, taken};
+use common::{HANG_GUARD, Heard, Socket, answer, command, connect, holds, open, send, taken};
 use engine::{Engine, Open, Universes};
 use futures_util::StreamExt;
 use serde_json::{Value, json};
@@ -88,13 +88,14 @@ async fn patch_once_read(socket: &mut Socket, par: &Value) -> Value {
 }
 
 /// Asks until the picture shows `wanted` under `key` (`patch`, `groups`): a picture is of
-/// a frame, and the frame after a command may not be taken yet.
+/// a frame, and the frame after a command may not be taken yet. The picture can have more
+/// fields than `wanted` names.
 async fn until_picture(socket: &mut Socket, key: &str, wanted: &Value) {
     let started = Instant::now();
     loop {
         send(socket, &json!("Query")).await;
         let seen = answer(socket).await["Picture"][key].clone();
-        if seen == *wanted {
+        if holds(&seen, wanted) {
             return;
         }
         assert!(
@@ -138,7 +139,7 @@ async fn a_patched_par_made_red_sends_255_0_0_at_37_on_ddp_and_dmx_and_unpatched
         &json!([{
             "fixture": 1, "name": "PAR 3", "maker": "Generic", "model": "Generic RGB",
             "mode": "RGB", "universe": 1, "address": 37, "channels": 3, "first": 1,
-            "lights": 1, "layout": null, "options": {"exclude_grand_master": false, "exclude_blackout": false, "home": [], "pan": null, "tilt": null, "dimmer_curve": "Linear", "maximum_intensity": 100},
+            "lights": 1, "layout": null,
         }]),
     )
     .await;

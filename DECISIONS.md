@@ -20,9 +20,9 @@ The owner made these decisions in two interviews on 2026-12-09. `(Q n)` is a que
     - `crates/engine-server/tests/routes/route_edits.rs` sent `QUEUE` holds before a wake. It now wakes after each hold.
     - `crates/engine-server/tests/scenarios/wire/health_on_the_wire.rs` checked the API version as the number 25. The line is gone. `crates/wire/tests/wire.rs` checks the version against `ui/src/engine-api.ts`.
   - Repaired by SHOW-OPEN-ROOM: `crates/engine-server/tests/show.rs`. The 2 tests of a show open took 2 places. They now find the room that the open needs.
-  - Open, item WIRE-FIELDS: a test compares a whole JSON object, and a new field breaks it.
-    - `crates/engine-server/tests/patch.rs`, `crates/engine-server/tests/patch/hero_beams.rs` and `crates/engine-server/tests/scenarios/wire/pixels.rs` compare the whole `FixtureOptions`.
-    - `crates/engine-server/tests/saved_cue_at_manual.rs` and `crates/engine-server/tests/scenarios/wire/who_wins_on_the_wire.rs` compare the whole `Play`.
+  - Repaired by WIRE-FIELDS. A test that reads the picture checks the fields that its action changes. `holds` in `crates/engine-server/tests/common/mod.rs` tests that the picture has each field that the test names.
+    - `crates/engine-server/tests/patch.rs`, `crates/engine-server/tests/patch/hero_beams.rs` and `crates/engine-server/tests/scenarios/wire/pixels.rs` compared the whole `FixtureOptions`. A patch changes no option, so they name the fields of the row of the patch only.
+    - `crates/engine-server/tests/saved_cue_at_manual.rs` and `crates/engine-server/tests/scenarios/wire/who_wins_on_the_wire.rs` compared the whole `Play`. A start changes the look, the priority and the state, so they name these fields only.
   - Open, item SHOW-FILE-DELTA: the show file tests of `crates/show-file/tests/` depend on fixed numbers.
     - `crates/show-file/tests/file.rs` has a fixed line and column of a broken place, the number 2154 for the room of the outputs, and a read-back test that fails on the default cue stack options.
     - `crates/show-file/tests/rows.rs` subtracts each room constant from `LOOKS_ROOM`.

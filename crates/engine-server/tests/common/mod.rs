@@ -351,6 +351,21 @@ pub fn taken(reply: &Value) -> bool {
     reply == "Accepted" || reply["Grabbed"]["grab"].is_object()
 }
 
+/// Whether `seen` has what `wanted` names: each field of an object in `wanted`, each entry
+/// of an array in `wanted` and the same count of entries. A field that `wanted` does not
+/// name can have any value, so a new field of the wire does not break a test.
+pub fn holds(seen: &Value, wanted: &Value) -> bool {
+    match (seen, wanted) {
+        (Value::Object(seen), Value::Object(wanted)) => wanted
+            .iter()
+            .all(|(key, wanted)| seen.get(key).is_some_and(|seen| holds(seen, wanted))),
+        (Value::Array(seen), Value::Array(wanted)) => {
+            seen.len() == wanted.len() && seen.iter().zip(wanted).all(|(s, w)| holds(s, w))
+        }
+        _ => seen == wanted,
+    }
+}
+
 /// Sends each of `values` to the programmer, then `Record`. Returns the answer to `Record`.
 pub async fn record(socket: &mut Socket, values: &[Value]) -> Value {
     for value in values {

@@ -11,7 +11,7 @@
 
 use crate::wire_common as common;
 
-use common::{HANG_GUARD, Heard, Socket, answer, command, connect, open, send};
+use common::{HANG_GUARD, Heard, Socket, answer, command, connect, holds, open, send};
 use engine::{Engine, Universes};
 use serde_json::{Value, json};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -72,16 +72,14 @@ async fn once_read(socket: &mut Socket, sent: &Value) -> Value {
     }
 }
 
-/// Waits until the picture at `pointer` is `wanted`.
+/// Waits until the picture at `pointer` is `wanted`. The picture can have more fields than
+/// `wanted` names.
 async fn until_picture(socket: &mut Socket, pointer: &str, wanted: &Value) {
     let started = Instant::now();
     loop {
         send(socket, &json!("Query")).await;
-        let seen = answer(socket).await["Picture"]
-            .pointer(pointer)
-            .cloned()
-            .map(timeless);
-        if seen.as_ref() == Some(wanted) {
+        let seen = answer(socket).await["Picture"].pointer(pointer).cloned();
+        if seen.as_ref().is_some_and(|seen| holds(seen, wanted)) {
             return;
         }
         assert!(
@@ -89,16 +87,6 @@ async fn until_picture(socket: &mut Socket, pointer: &str, wanted: &Value) {
             "hang: {pointer}: {seen:?}, wanted {wanted}"
         );
     }
-}
-
-/// `seen` without the plays' start beats, which hang on when each frame was.
-fn timeless(mut seen: Value) -> Value {
-    for play in seen.as_array_mut().into_iter().flatten() {
-        if let Some(play) = play.as_object_mut() {
-            play.remove("start");
-        }
-    }
-    seen
 }
 
 /// Accepted, or the test stops.
@@ -248,9 +236,9 @@ async fn rank_stop_and_release_decide_each_light_on_dmx() {
         s,
         "/state/plays",
         &json!([
-            {"play": low, "look": 1, "priority": "Low", "state": "Playing", "level": 255, "cue": 1},
-            {"play": normal, "look": 2, "priority": "Normal", "state": "Playing", "level": 255, "cue": 1},
-            {"play": high, "look": 3, "priority": "High", "state": "Playing", "level": 255, "cue": 1},
+            {"play": low, "look": 1, "priority": "Low", "state": "Playing"},
+            {"play": normal, "look": 2, "priority": "Normal", "state": "Playing"},
+            {"play": high, "look": 3, "priority": "High", "state": "Playing"},
         ]),
     )
     .await;
@@ -332,7 +320,7 @@ async fn rank_stop_and_release_decide_each_light_on_dmx() {
     until_dmx(&heard, GREEN, BLUE).await;
     accepted(s, rules("Latest", "Reveal")).await;
     until_dmx(&heard, BLUE, BLUE).await;
-    let alone = json!([{"play": low, "look": 1, "priority": "Low", "state": "Playing", "level": 255, "cue": 1}]);
+    let alone = json!([{"play": low, "look": 1, "priority": "Low", "state": "Playing"}]);
     until_picture(s, "/state/plays", &alone).await;
 
     // a pad switched off under Reveal shows what is under it: red High over the Low blue
@@ -497,7 +485,7 @@ async fn a_grab_holds_until_its_end_or_release_on_dmx() {
     accepted(s, release("Intensity")).await; // nothing held: a no-op
     accepted(s, json!({"ReleaseHold": {"play": high}})).await;
     until_dmx(&heard, BLUE, BLUE).await;
-    let alone = json!([{"play": low, "look": 1, "priority": "Low", "state": "Playing", "level": 255, "cue": 1}]);
+    let alone = json!([{"play": low, "look": 1, "priority": "Low", "state": "Playing"}]);
     until_picture(s, "/state/plays", &alone).await;
 
     send(s, &json!("Stop")).await;
