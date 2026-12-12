@@ -52,6 +52,10 @@ const baseOf = (it) => it.parent ?? it.id;
 
 /** True when the item improves the design and keeps the behavior. It has no test step and changes no test. */
 export const isRework = (it) => /\(re-implementation\)/.test(it?.text ?? "");
+/** True when the item changes tests and not the product. Its steps are scout, test and review. */
+export const isTestItem = (it) => /\(test item\)/.test(it?.text ?? "");
+// The files that a test item can change: the tests, their locks, the decisions and the glossary.
+const TEST_ITEM_FILES = /^(e2e\/|crates\/[^/]+\/tests\/|harness\/locks\.json$|DECISIONS\.md$|GLOSSARY\.md$)/;
 // The files that a re-implementation must not change: the tests, their locks and the Playwright configuration.
 const KEPT = /^(e2e\/|crates\/[^/]+\/tests\/|harness\/locks\.json$|playwright\.config\.)/;
 
@@ -293,6 +297,16 @@ function makeHarness(root) {
   const parentOf = (id) => { const it = itemOf(id); return it ? baseOf(it) : id; };
   const needsTest = (id) => config.needsTest.includes(itemOf(id)?.section);
   const rework = (id) => isRework(itemOf(id));
+  const testOnly = (id) => isTestItem(itemOf(id));
+  /** One command for each crate with a changed Rust test: its changed test targets, or all its tests when a shared file changed. */
+  const rustTests = () => {
+    const targets = new Map();
+    for (const f of changedFiles().filter((f) => has(f))) {
+      const m = /^(crates\/[^/]+)\/tests\/(?:([^/]+)\.rs|([^/]+)\/main\.rs|.+)$/.exec(f);
+      if (m) targets.set(m[1], [...(targets.get(m[1]) ?? []), m[2] ?? m[3] ?? null]);
+    }
+    return [...targets].map(([crate, list]) => config.rustTest.replace("{crate}", crate).replace("{targets}", list.includes(null) ? "--tests" : [...new Set(list)].map((t) => `--test ${t}`).join(" ")));
+  };
   const markGatePass = () => writeFileSync(join(out, "gate-pass"), git("rev-parse HEAD^{tree}").out.trim());
   const gatePassed = () => existsSync(join(out, "gate-pass")) && readFileSync(join(out, "gate-pass"), "utf8") === git("rev-parse HEAD^{tree}").out.trim();
 
@@ -342,10 +356,11 @@ function makeHarness(root) {
     writeFileSync(logPath, "");
     let bypasses = 0;
     const flaky = [];
-    // A re-implementation changes no test, so the gate also runs the Rust tests.
-    for (const command of rework(id) ? [...config.gate, ...(config.reworkGate ?? [])] : config.gate) {
+    // A re-implementation changes no test, so the gate also runs the Rust tests. A test item: the gate also runs its changed Rust test targets once, in the shared target/.
+    const rust = id && testOnly(id) ? rustTests() : [];
+    for (const command of rework(id) ? [...config.gate, ...(config.reworkGate ?? [])] : [...config.gate, ...rust]) {
       if (config.results) rmSync(join(root, config.results), { force: true });
-      let r = sh(command, { cwd: root, timeoutMs: config.timeoutMinutes.gate * 60_000 });
+      let r = sh(command, { cwd: root, timeoutMs: config.timeoutMinutes.gate * 60_000, env: rust.includes(command) ? { CARGO_TARGET_DIR: join(root, "target") } : {} });
       writeFileSync(logPath, `$ ${command}\n${r.out}\n`, { flag: "a" });
       const failed = r.ok ? [] : failedTests();
       // Triage: failed tests of other items, in files that the change does not touch, run again twice. Two passes make them flaky, not a fault.
@@ -374,7 +389,7 @@ function makeHarness(root) {
     const items = parsePlan(read("PLAN.md"));
     for (const it of items.filter((i) => i.done || i.id === id)) {
       const sliced = items.some((x) => x.parent === it.id);
-      if (config.needsTest.includes(it.section) && !sliced && !isRework(it) && testFiles(it.id).length === 0) return { ok: false, why: `ERROR: no test in ${config.testDir} has the tag @${it.id}.` };
+      if (config.needsTest.includes(it.section) && !sliced && !isRework(it) && !isTestItem(it) && testFiles(it.id).length === 0) return { ok: false, why: `ERROR: no test in ${config.testDir} has the tag @${it.id}.` };
     }
     return { ok: true, bypasses, flaky };
   }
@@ -382,6 +397,7 @@ function makeHarness(root) {
   /** Take back what only the script can change. It gives the reason when an agent changed a protected file. */
   function guard(s) {
     const kept = rework(s.item.id) ? changedFiles().filter((f) => KEPT.test(f)) : [];
+    const product = testOnly(s.item.id) ? changedFiles().filter((f) => !TEST_ITEM_FILES.test(f) && f !== "PLAN.md") : [];
     const plan = read("PLAN.md");
     if (plan !== keepBoxes(s.planBefore, plan)) write("PLAN.md", keepBoxes(s.planBefore, plan));
     if (s.lockText === null) rmSync(join(root, locksPath), { force: true });
@@ -390,6 +406,7 @@ function makeHarness(root) {
     const mine = (f) => f === locksPath || (f === "harness/config.json" && config.mayChangeGate.includes(parentOf(s.item.id)));
     const bad = changed.filter((f) => (f.startsWith("harness/") && !mine(f)) || f.startsWith(".claude/"));
     if (kept.length) return `ERROR: this item keeps the behavior, so it must not change a test: ${kept.join(", ")}. Put them back as they were.`;
+    if (product.length) return `ERROR: this item is a test item: it changes tests and not the product. Put these files back as they were: ${product.join(", ")}.`;
     if (bad.length) return `ERROR: you changed protected files: ${bad.join(", ")}. Put them back as they were.`;
     const added = addedLines(), slow = nonFunctional(added), build = ownBuild(added), list = (ls) => ls.map((l) => `- ${l.file}: ${l.text.trim()}`).join("\n");
     if (build.length) return `ERROR: these added lines in e2e/ make a target folder of their own or run cargo:\n${list(build)}\nA test in e2e/ uses the shared target/. The gate runs the Rust tests.\n${ONE_CHECKOUT}`;
@@ -520,6 +537,7 @@ function makeHarness(root) {
       }
       writeFileSync(join(out, id, "scout-head"), s.head ?? "");
       if (rework(id)) return to("build", { attempt: 1 });
+      if (testOnly(id)) return to("test", { attempt: 1 });
       return to(!itemOf(id)?.parent && !existsSync(join(out, id, "one-slice")) ? "plan" : "test", { attempt: 1 });
     }
 
@@ -538,6 +556,19 @@ function makeHarness(root) {
       setSize(id, slices[0]?.size);
       writeFileSync(join(out, id, "one-slice"), "");
       return to("test");
+    }
+
+    // A test item: the tests are the change. The gate runs on them, then the review checks them.
+    if ((s.phase === "test" || s.phase === "retest") && testOnly(id)) {
+      const broken = guard(s);
+      if (broken) return retry(broken, "test");
+      lockTests();
+      const started = Date.now(), g = gate(id);
+      s.tally.bypasses += g.bypasses ?? 0;
+      s.flaky = g.flaky ?? [];
+      if (!g.ok) return retry(g.why, "test", g.cause ?? "guard");
+      return toReview({ files: testFiles(id), lockText: read(locksPath), gateSeconds: Math.round((Date.now() - started) / 1000),
+        feedback: [flakyLine(s.flaky), "The item is a test item: it changes tests and not the product, and it needs no workflow test with its tag. Blocker 3 applies to the changed tests: they still prove each check that they had. A change of the product is a blocker."].filter(Boolean).join("\n") });
     }
 
     if (s.phase === "test") {
@@ -586,6 +617,7 @@ function makeHarness(root) {
         // A blocker in a test goes to the test agent, because the build agent cannot change a test.
         const blockers = (answer.findings ?? []).filter((f) => f.severity === "blocker");
         const list = (fs) => fs.map((f) => `- ${f.file ?? ""}: ${f.text}`).join("\n");
+        if (testOnly(id)) return retry(`The review found blockers. Repair each one.\n${list(blockers)}`, "test", "review");
         const inTest = blockers.filter((f) => (f.file ?? "").startsWith(`${config.testDir}/`)), rest = blockers.filter((f) => !inTest.includes(f));
         if (!inTest.length) return retry(`The review found blockers. Repair each one.\n${list(blockers)}`, "build", "review");
         if (rework(id)) return block(s, `The review found blockers in a test, and this item changes no test. The owner decides.\n${list(inTest)}`);

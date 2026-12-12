@@ -6,7 +6,7 @@ Item {ID}: {TEXT}
 
 Your job: build this item so that its test passes and the full gate passes.
 
-Tests of this item (you cannot change them): {FILES}
+Tests of this item (you cannot change them): {FILES}. You cannot change a test in `e2e/workflows/` or `crates/*/tests/`.
 
 {PARALLEL}
 

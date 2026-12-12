@@ -3,7 +3,7 @@
 
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { test } from "node:test";
@@ -93,11 +93,11 @@ writeFileSync("test-results/results.json", JSON.stringify({ suites: [{ specs }] 
 for (const s of specs) if (!s.ok) { console.log("ERROR: " + s.title + " needs " + (s.missing.join(", ") || "a second run")); process.exit(1); }
 `;
 
-// The Rust tests of the small repository: they fail when the file "broken" exists. Each run leaves a mark.
+// The Rust tests of the small repository: they fail when the file "broken" or "harness/out/broken" exists. Each run adds its arguments and its target folder to a mark.
 const RUST = `
 import { existsSync, writeFileSync } from "node:fs";
-writeFileSync("harness/out/rust-ran", "");
-if (existsSync("broken")) { console.log("ERROR: a Rust test fails"); process.exit(1); }
+writeFileSync("harness/out/rust-ran", JSON.stringify({ args: process.argv.slice(2).join(" "), target: process.env.CARGO_TARGET_DIR ?? null }) + "\\n", { flag: "a" });
+if (existsSync("broken") || existsSync("harness/out/broken")) { console.log("ERROR: a Rust test fails"); process.exit(1); }
 `;
 
 const sh = (command, cwd, env = {}) => spawnSync(command, { cwd, shell: true, encoding: "utf8", env: { ...process.env, ...env } });
@@ -110,7 +110,7 @@ function makeRepo(items, scenario) {
   mkdirSync(join(root, "harness"), { recursive: true });
   mkdirSync(stub);
   for (const part of ["run.mjs", "hook.mjs", "prompts", "schemas"]) cpSync(join(HERE, part), join(root, "harness", part), { recursive: true });
-  const config = { ...JSON.parse(readFileSync(join(HERE, "config.json"), "utf8")), first: [], sequence: ["Workflows", "Harness"], needsTest: ["Workflows"], owner: ["NIGHT"], mayChangeGate: [], external: [], sizeOf: {}, before: {}, gate: ["node check.mjs"], itemTest: "node check.mjs {files}", results: "test-results/results.json", transcripts: join(base, "transcripts"), scoutTranscripts: join(base, "copilot"), triage: "node check.mjs {tests}", reworkGate: ["node rust.mjs"] };
+  const config = { ...JSON.parse(readFileSync(join(HERE, "config.json"), "utf8")), first: [], sequence: ["Workflows", "Harness"], needsTest: ["Workflows"], owner: ["NIGHT"], mayChangeGate: [], external: [], sizeOf: {}, before: {}, gate: ["node check.mjs"], itemTest: "node check.mjs {files}", results: "test-results/results.json", transcripts: join(base, "transcripts"), scoutTranscripts: join(base, "copilot"), triage: "node check.mjs {tests}", reworkGate: ["node rust.mjs"], rustTest: "node rust.mjs {crate} {targets}" };
   writeFileSync(join(root, "harness/config.json"), JSON.stringify(config));
   writeFileSync(join(root, "check.mjs"), CHECK);
   writeFileSync(join(root, "rust.mjs"), RUST);
@@ -392,6 +392,47 @@ const cases = [
       assert.match(readFileSync(join(r.root, "harness/out/REWORK/review-prompt.md"), "utf8"), /keeps the behavior and changes no test/);
     },
   },
+  {
+    name: "a test item goes from scout to test and review, and its gate runs each changed Rust test target once in the shared target folder",
+    items: ["SPECS Move the Rust checks. (test item)"],
+    scenario: { test: [{ files: { "crates/rig/tests/patch.rs": "x", "crates/rig/tests/show/main.rs": "x", "crates/looks/tests/common/mod.rs": "x", "e2e/workflows/first.spec.ts": "PLAN.md" } }], review: [pass] },
+    check: (r, out) => {
+      assert.equal(out.status, 0, out.stderr);
+      assert.deepEqual(r.plan(), { SPECS: true });
+      assert.deepEqual(["scout", "plan", "test", "build", "review"].map((role) => r.calls(role)), [1, 0, 1, 0, 1]);
+      const runs = readFileSync(join(r.root, "harness/out/rust-ran"), "utf8").trim().split("\n").map((l) => JSON.parse(l));
+      const target = join(realpathSync(r.root), "target");
+      assert.deepEqual(runs, [{ args: "crates/looks --tests", target }, { args: "crates/rig --test patch --test show", target }]);
+      assert.match(readFileSync(join(r.root, "harness/out/SPECS/review-prompt.md"), "utf8"), /The item is a test item: it changes tests and not the product/);
+    },
+  },
+  {
+    name: "a test item that changes the product gets the test step again",
+    items: ["SPECS Move the Rust checks. (test item)"],
+    scenario: { test: [{ files: { "crates/rig/tests/patch.rs": "x", "crates/rig/src/lib.rs": "x" } }, { files: { "crates/rig/src/lib.rs": null } }], review: [pass] },
+    check: (r) => {
+      assert.equal(r.calls("test"), 2);
+      assert.equal(r.plan().SPECS, true);
+      assert.match(readFileSync(join(r.root, "harness/out/SPECS/test-prompt.md"), "utf8"), /a test item: it changes tests and not the product\. Put these files back as they were: crates\/rig\/src\/lib\.rs\./);
+    },
+  },
+  ...[
+    { name: "a Rust test that fails in the gate", scenario: { test: [{ files: { "crates/rig/tests/patch.rs": "x", "harness/out/broken": "x" } }, { files: { "harness/out/broken": null } }], review: [pass] }, why: /ERROR: the gate command failed: node rust\.mjs crates\/rig --test patch/ },
+    { name: "a blocker of the review", scenario: { test: [{ files: { "crates/rig/tests/patch.rs": "x" } }], review: [fail, pass] }, why: /The review found blockers\. Repair each one\.\n- impl: The value is fixed\./ },
+  ].map((c) => ({
+    name: `${c.name} of a test item goes back to the warm test agent, not to a build agent`,
+    items: ["SPECS Move the Rust checks. (test item)"],
+    scenario: c.scenario,
+    args: "run --panes tuios --once",
+    check: (r, out) => {
+      assert.equal(out.status, 0, out.stderr);
+      assert.equal(r.plan().SPECS, true);
+      assert.equal(r.calls("build"), 0);
+      assert.equal(r.calls("test"), 2);
+      assert.match(readFileSync(join(r.root, "harness/out/SPECS/test-prompt.md"), "utf8"), c.why);
+      assert.match(readFileSync(join(r.root, "harness/out/run.log"), "utf8"), /BYPASS SPECS test 2: type the repair text into the warm pane test/);
+    },
+  })),
   ...["e2e/workflows/first.spec.ts", "crates/rig/tests/patch.rs", "harness/locks.json", "playwright.config.ts"].map((path) => ({
     name: `a re-implementation that changes ${path} gets the build step again`,
     items: ["REWORK Keep the behavior. (re-implementation)"],
@@ -738,6 +779,8 @@ const tools = [
   { name: "the test agent adds a decision", role: "test", tool: "Edit", input: { file_path: "/repo/DECISIONS.md" }, refused: false },
   { name: "the test agent adds a term to the glossary", role: "test", tool: "Edit", input: { file_path: "/repo/GLOSSARY.md" }, refused: false },
   { name: "the test agent does not write the implementation", role: "test", tool: "Edit", input: { file_path: "/repo/ui/src/main.tsx" }, refused: true },
+  { name: "the test agent writes a Rust test", role: "test", tool: "Edit", input: { file_path: "/repo/crates/engine-server/tests/show.rs" }, refused: false },
+  { name: "the build agent does not change a Rust test", role: "build", tool: "Edit", input: { file_path: "/repo/crates/engine-server/tests/show.rs" }, refused: true },
   { name: "the review agent changes no file", role: "review", tool: "Edit", input: { file_path: "/repo/ui/src/main.tsx" }, refused: true },
   { name: "the review agent writes its answer file", role: "review", tool: "Write", input: { file_path: "/repo/harness/out/CUE-RECORD/review-answer.json" }, refused: false },
   { name: "no agent writes the state of the harness", role: "build", tool: "Write", input: { file_path: "/repo/harness/out/state.json" }, refused: true },

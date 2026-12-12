@@ -7,7 +7,7 @@
 import { existsSync, readFileSync, readdirSync, writeFileSync, mkdirSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { isAbsolute, join, relative, resolve } from "node:path";
-import { covers, parsePlan } from "./run.mjs";
+import { covers, isTestItem, parsePlan } from "./run.mjs";
 
 const WRITE_TOOLS = ["Edit", "Write", "MultiEdit", "NotebookEdit"];
 const SUITE = /\b(npm\s+(?:test|run\s+test(?::e2e|:rust)?)(?=\s|$|[;&|])|cargo\s+(?:test|clippy)\s+(?:\S+\s+)*--workspace\b|playwright\s+test\s*(?:$|[;&|>]))/;
@@ -51,14 +51,15 @@ export function refuse({ role, root, testDir, mayChangeGate, item }, tool, input
   if (!inside) return relative(tmpdir(), target).startsWith("..") && !target.startsWith("/tmp/") && !target.startsWith("/private/tmp/") ? `Do not write outside the repository: ${target}` : null;
   if (rel.startsWith(".claude/")) return "Do not change .claude/.";
   if (rel.startsWith("harness/") && !(rel === "harness/config.json" && mayChangeGate)) return "Do not change the harness. Only H1 to H5 can change harness/config.json.";
-  if ((role === "test" || role === "retest") && !rel.startsWith("e2e/") && !["DECISIONS.md", "GLOSSARY.md"].includes(rel)) return `The test agent writes only in e2e/, DECISIONS.md and GLOSSARY.md. It does not write the implementation: ${rel}`;
-  if ((role === "build" || role === "repair") && rel.startsWith(`${testDir}/`)) return `Only the test agent can change a test: ${rel}. If the test is wrong, say why in "notes" and stop.`;
+  const rustTest = /^crates\/[^/]+\/tests\//.test(rel);
+  if ((role === "test" || role === "retest") && !rel.startsWith("e2e/") && !rustTest && !["DECISIONS.md", "GLOSSARY.md"].includes(rel)) return `The test agent writes only in e2e/, crates/*/tests/, DECISIONS.md and GLOSSARY.md. It does not write the implementation: ${rel}`;
+  if ((role === "build" || role === "repair") && (rel.startsWith(`${testDir}/`) || rustTest)) return `Only the test agent can change a test: ${rel}. If the test is wrong, say why in "notes" and stop.`;
   return null;
 }
 
 /** The reason why the test agent cannot stop yet, or null. The script runs the tests, so the hook runs none. */
-function refuseStop({ role, root, testDir, item }, event) {
-  if (event.stop_hook_active || !process.env.HARNESS_ROLE || role !== "test") return null;
+function refuseStop({ role, root, testDir, item, testItem }, event) {
+  if (event.stop_hook_active || !process.env.HARNESS_ROLE || role !== "test" || testItem) return null;
   const dir = join(root, testDir);
   const files = existsSync(dir) ? readdirSync(dir).filter((f) => f.endsWith(".spec.ts")).map((f) => `${testDir}/${f}`).filter((f) => covers(readFileSync(join(root, f), "utf8"), item)) : [];
   const counter = join(root, "harness/out", item, "stops");
@@ -79,7 +80,7 @@ function main() {
   const config = JSON.parse(readFileSync(join(root, "harness/config.json"), "utf8"));
   const item = process.env.HARNESS_ITEM ?? state?.item.id ?? "";
   const entry = parsePlan(readFileSync(join(root, "PLAN.md"), "utf8")).find((it) => it.id === item);
-  const context = { role, root, item, testDir: config.testDir, mayChangeGate: config.mayChangeGate.includes(entry?.parent ?? item) };
+  const context = { role, root, item, testDir: config.testDir, mayChangeGate: config.mayChangeGate.includes(entry?.parent ?? item), testItem: isTestItem(entry) };
   const why = event.hook_event_name === "Stop" ? refuseStop(context, event) : refuse(context, event.tool_name, event.tool_input ?? {});
   if (!why) return 0;
   process.stderr.write(`${why}\n`);

@@ -20,6 +20,7 @@ The test
 - No `test.skip`, `test.only` or `test.fixme`.
 - Run it with `npx playwright test --grep @{ID}`. It must fail now, for the reason that the feature is not there. A failure from a typing error or a wrong helper is not valid.
 - If an older test in `e2e/workflows/` is wrong because this item changes a behaviour on purpose, correct that test and say so in "notes".
+- If the item has the mark "(test item)", it changes tests and not the product. Write the Rust tests under `crates/*/tests/` and the browser tests in `e2e/`. The tests pass now, and they need no tag `@{ID}`. Keep each check: move it, do not remove it. Do not change a file outside `e2e/`, `crates/*/tests/`, `DECISIONS.md` and `GLOSSARY.md`. The script runs the gate and the changed Rust test targets once, then the review.
 
 {NON_FUNCTIONAL}
 

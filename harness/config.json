@@ -125,5 +125,6 @@
   "reworkGate": [
     "cargo test --workspace"
   ],
-  "results": "test-results/results.json"
+  "results": "test-results/results.json",
+  "rustTest": "cargo test --manifest-path {crate}/Cargo.toml {targets}"
 }
