@@ -34,17 +34,6 @@ pub struct Found {
     pub ddp: watch::Receiver<Arc<[SocketAddrV4]>>,
 }
 
-#[cfg(test)]
-impl Found {
-    /// Finds nothing, with no thread.
-    pub fn none() -> Self {
-        Self {
-            adapters: watch::channel(0).1,
-            ddp: watch::channel(Arc::from([])).1,
-        }
-    }
-}
-
 /// Starts both threads. A thread that cannot start finds nothing.
 pub fn start() -> Found {
     Found {

@@ -167,9 +167,6 @@ struct Shared {
     /// A test holds the free thread: what goes back is not freed while set.
     #[cfg(any(test, feature = "test-support"))]
     stalled: AtomicBool,
-    /// Samples in the first press bucket when the most recent lane took its frame.
-    #[cfg(all(test, feature = "test-support"))]
-    presses_at_handoff: AtomicU64,
 }
 
 impl Shared {
@@ -222,6 +219,19 @@ impl Engine {
         let (clock, trace, wakes) = wake::stepped();
         let (engine, sender) = Self::start_on(slot, universes, open, clock, trace, None)?;
         Ok((engine, sender, wakes))
+    }
+
+    /// [`Engine::start_stepped`], with the timing stream of [`Engine::start_measured`].
+    #[cfg(feature = "test-support")]
+    pub fn start_stepped_measured(
+        universes: Universes,
+        open: Open,
+    ) -> io::Result<(Self, Sender, Wakes, Timings)> {
+        let slot = engine_slot::take()?;
+        let (clock, trace, wakes) = wake::stepped();
+        let (writer, timings) = timing::TimingWriter::new(clock.clone());
+        let (engine, sender) = Self::start_on(slot, universes, open, clock, trace, Some(writer))?;
+        Ok((engine, sender, wakes, timings))
     }
 
     /// [`Engine::start_with`] in virtual time: a clock ([`Wakes`]) held from its start,
@@ -286,8 +296,6 @@ impl Engine {
             applied: AtomicU64::new(0),
             #[cfg(any(test, feature = "test-support"))]
             stalled: AtomicBool::new(false),
-            #[cfg(all(test, feature = "test-support"))]
-            presses_at_handoff: AtomicU64::new(0),
         });
         let (hand, queues) = publication::hand_over();
         let (commands, incoming) = rtrb::RingBuffer::new(QUEUE);

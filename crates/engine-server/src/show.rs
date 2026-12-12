@@ -361,6 +361,8 @@ async fn write_snapshot(
     locator: Option<PathBuf>,
 ) -> Result<PathBuf, SaveFailure> {
     tokio::task::spawn_blocking(move || {
+        #[cfg(feature = "test-support")]
+        held_write(&path);
         let target = if fresh {
             in_resolved_folder(&path).ok_or(SaveFailure::CannotWrite)?
         } else {
@@ -377,6 +379,38 @@ async fn write_snapshot(
     })
     .await
     .unwrap_or(Err(SaveFailure::CannotWrite))
+}
+
+/// Under `test-support`, a write that a test holds: the show file, where the write says
+/// that it waits, and the release.
+#[cfg(feature = "test-support")]
+type HeldWrite = (PathBuf, oneshot::Sender<()>, oneshot::Receiver<()>);
+
+/// Under `test-support`, the writes that tests hold, in this process.
+#[cfg(feature = "test-support")]
+static HELD_WRITES: std::sync::Mutex<Vec<HeldWrite>> = std::sync::Mutex::new(Vec::new());
+
+/// Under `test-support`: the next write of the show file `path` waits, as on a slow disk,
+/// until `release` gives a message or closes. `reached` hears when it waits.
+#[cfg(feature = "test-support")]
+pub fn hold_write(path: &Path, reached: oneshot::Sender<()>, release: oneshot::Receiver<()>) {
+    if let Ok(mut held) = HELD_WRITES.lock() {
+        held.push((path.to_owned(), reached, release));
+    }
+}
+
+/// Under `test-support`: waits while a test holds the write of `path`. On the thread of
+/// the writer.
+#[cfg(feature = "test-support")]
+fn held_write(path: &Path) {
+    let held = HELD_WRITES.lock().ok().and_then(|mut held| {
+        let at = held.iter().position(|(file, ..)| file == path)?;
+        Some(held.swap_remove(at))
+    });
+    if let Some((_, reached, release)) = held {
+        let _ = reached.send(());
+        let _ = release.blocking_recv();
+    }
 }
 
 /// Writes `show` into the locator at `locator`, as an autosave replaces a show file.

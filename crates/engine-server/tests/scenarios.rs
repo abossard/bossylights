@@ -20,6 +20,8 @@ mod dmx_usb_pro;
 mod falling_dimmer_on_the_wire;
 #[path = "scenarios/wire/fog_and_haze.rs"]
 mod fog_and_haze;
+#[path = "scenarios/wire/front_on_the_wire.rs"]
+mod front_on_the_wire;
 #[path = "scenarios/wire/hardware_checks.rs"]
 mod hardware_checks;
 #[path = "scenarios/wire/health_on_the_wire.rs"]

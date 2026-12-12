@@ -63,24 +63,11 @@ async fn main() {
         eprintln!("bossylights-engine: {problem}\n{USAGE}{DEBUG_USAGE}");
         exit(2);
     });
-    #[cfg(debug_assertions)]
-    let virtual_time = settings.virtual_time;
-    run(settings, move |universes| {
-        #[cfg(debug_assertions)]
-        if virtual_time {
-            return Virtual::start(universes)
-                .map(|(engine, sender, clock)| (engine, sender, Some(clock)));
-        }
-        Engine::start(universes).map(|(engine, sender)| (engine, sender, None))
-    })
-    .await;
+    run(settings).await;
 }
 
 /// Owns the port, engine and process exit for both clean stops and tick failures.
-async fn run(
-    settings: Settings,
-    start: impl FnOnce(Universes) -> std::io::Result<(Engine, engine::Sender, Option<Virtual>)>,
-) {
+async fn run(settings: Settings) {
     let locked = |port| {
         lock(port).unwrap_or_else(|problem| {
             eprintln!("bossylights-engine: {problem}");
@@ -106,7 +93,7 @@ async fn run(
     });
     let _lock = early.unwrap_or_else(|| locked(listening.port()));
     // No outputs yet: a client adds them with `SetOutput`.
-    let (engine, sender, clock) = start(settings.universes).unwrap_or_else(|error| {
+    let (engine, sender, clock) = start(&settings).unwrap_or_else(|error| {
         eprintln!("bossylights-engine: the tick thread did not start: {error}");
         exit(1);
     });
@@ -114,8 +101,7 @@ async fn run(
         "bossylights-engine listening on http://{listening}, {} universes",
         settings.universes.count()
     );
-    // On the heap: in a debug build the future of the server is too large for the stack
-    // of a test thread (tests/process/tick_failure.rs).
+    // On the heap: in a debug build the future of the server is large.
     let mut engine = Box::pin(engine_server::serve_on(
         listener,
         engine,
@@ -136,6 +122,16 @@ async fn run(
             exit(1);
         }
     }
+}
+
+/// The engine, in virtual time when a debug build is asked for it.
+fn start(settings: &Settings) -> std::io::Result<(Engine, engine::Sender, Option<Virtual>)> {
+    #[cfg(debug_assertions)]
+    if settings.virtual_time {
+        return Virtual::start(settings.universes)
+            .map(|(engine, sender, clock)| (engine, sender, Some(clock)));
+    }
+    Engine::start(settings.universes).map(|(engine, sender)| (engine, sender, None))
 }
 
 /// Holds the lock of `port` for as long as the process runs, or says who has it. Waits up
@@ -226,7 +222,3 @@ fn settings(args: &[String]) -> Result<Settings, String> {
     }
     Ok(settings)
 }
-
-#[cfg(test)]
-#[path = "../tests/process/tick_failure.rs"]
-mod tick_failure;

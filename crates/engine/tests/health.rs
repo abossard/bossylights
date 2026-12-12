@@ -2,8 +2,9 @@
 
 use engine::*;
 use engine_core::health::HealthSample;
+use engine_core::{LATENCY_BUCKETS, bucket};
 use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::thread;
 use std::time::{Duration, Instant};
 
@@ -154,4 +155,148 @@ fn a_returned_failure_counts_an_outage_only_in_its_own_generation() {
             "generation {generation}"
         );
     }
+}
+
+/// The scorecard of the benchmark: the timing stream stamps the admission of each command
+/// and the device handoff of each frame, and the press health measures the time between.
+#[test]
+fn scorecard_stamps_the_admission_and_the_device_handoff() {
+    struct Gated {
+        // Each frame carries a different first byte. Hold its take until
+        // the driver permits it to finish, including during a later wake.
+        byte: Arc<AtomicU64>,
+        permits: Arc<AtomicU64>,
+        calls: u64,
+    }
+    impl Device for Gated {
+        fn take(&mut self, frame: &[u8]) -> Outcome {
+            self.calls += 1;
+            let level = frame.first().copied().unwrap();
+            self.byte.store(u64::from(level), Ordering::Release);
+            let started = Instant::now();
+            while self.permits.load(Ordering::Acquire) < self.calls {
+                if started.elapsed() > Duration::from_secs(10) {
+                    return Outcome::Failed;
+                }
+                thread::yield_now();
+            }
+            Outcome::Accepted
+        }
+    }
+
+    let (mut engine, mut sender, wakes, mut timings) =
+        Engine::start_stepped_measured(Universes::ONE, Box::new(outputs::open)).unwrap();
+    wakes.hold().unwrap();
+    let byte = Arc::new(AtomicU64::new(u64::MAX));
+    let permits = Arc::new(AtomicU64::new(0));
+    let heard = |value| {
+        let started = Instant::now();
+        while byte.load(Ordering::Acquire) != value {
+            assert!(
+                started.elapsed() < Duration::from_secs(10),
+                "device never saw {value}"
+            );
+            thread::yield_now();
+        }
+    };
+    let device = Gated {
+        byte: byte.clone(),
+        permits: permits.clone(),
+        calls: 0,
+    };
+    let output = OutputNumber::try_from(1).unwrap();
+    let run = RunNumbers { first: 1, count: 1 }
+        .check(Universes::ONE)
+        .unwrap();
+    let rate = Rate::Sixty;
+    let first = timings.now() + Duration::from_secs(1);
+    wakes.set_time(first);
+    sender.attach(output, Box::new(device), run, rate).unwrap();
+    let attached = sender.sent();
+    wakes.wake_at(first).unwrap();
+    heard(0);
+    let due = first + rate.period();
+    let send = |sender: &mut Sender, value| {
+        sender
+            .send(Command::SetChannel {
+                channel: ChannelNumbers {
+                    universe: 1,
+                    address: 1,
+                },
+                value,
+            })
+            .unwrap();
+        sender.sent()
+    };
+
+    let admitted = first + Duration::from_millis(3);
+    wakes.set_time(admitted);
+    let pressed = send(&mut sender, 91);
+    assert_eq!(wakes.cut().unwrap(), due);
+    let after_cut = due + Duration::from_millis(1);
+    wakes.set_time(after_cut);
+    let late = send(&mut sender, 17);
+    wakes.finish().unwrap();
+
+    // Frame two waits behind the first device call. Its own device
+    // handoff, completion and the next tick poll each have a distinct stamp.
+    let handed = due + Duration::from_millis(5);
+    wakes.set_time(handed);
+    permits.store(1, Ordering::Release);
+    heard(91);
+    wakes.set_time(due + Duration::from_millis(8));
+    permits.store(u64::MAX, Ordering::Release);
+    let poll = due + rate.period();
+    wakes.wake_at(poll).unwrap();
+    heard(17); // frame two's result has been returned before this take
+    engine.latest();
+    wakes.wake_at(poll).unwrap();
+    let mut health = HealthSample::new(poll, 0, Status::NotFound);
+    assert!(engine.latest().health_sample(output, &mut health));
+    let latency = handed - admitted;
+    assert_eq!(
+        health.press.get(bucket::<LATENCY_BUCKETS>(latency)),
+        Some(&1)
+    );
+    assert_eq!(health.press_worst, latency);
+
+    let (mut commands, mut due_frames, mut finished) = (vec![], vec![], vec![]);
+    while let Some(event) = timings.pop().unwrap() {
+        match event {
+            Timing::Applied { number, at } => commands.push((number, at)),
+            Timing::Due {
+                output,
+                due,
+                applied,
+            } => due_frames.push((output, due, applied)),
+            Timing::Finished {
+                output,
+                due,
+                at,
+                outcome,
+            } if due < poll => {
+                finished.push((output, due, at, outcome));
+            }
+            Timing::Finished { .. } => {}
+        }
+    }
+    assert_eq!(
+        commands,
+        [(attached, first), (pressed, admitted), (late, after_cut)]
+    );
+    assert_eq!(
+        due_frames,
+        [
+            (output, first, attached),
+            (output, due, pressed),
+            (output, poll, late)
+        ]
+    );
+    assert_eq!(
+        finished,
+        [
+            (output, first, first, Outcome::Accepted),
+            (output, due, handed, Outcome::Accepted),
+        ]
+    );
 }

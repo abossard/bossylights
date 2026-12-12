@@ -8,6 +8,7 @@
 //! | `press` | the press to frame for each rate, its outputs together: samples, p50, p99, worst |
 //! | `load` | over `wall`: the CPU the system counted for the tick, all output threads, and the engine (the engine names each thread it starts; this example's own are `main` and threads with no name), `null` where not measured; the wakes of the tick and of all output threads |
 
+use burst::Performed;
 use engine::{
     ChannelNumbers, Color, Command, Device, Engine, Outcome, OutputKind, OutputNumber, Rate,
     RunNumbers, Timing, Timings, Universes,
@@ -22,8 +23,9 @@ use std::process::ExitCode;
 use std::sync::mpsc;
 use std::thread;
 use std::time::{Duration, Instant};
-use workload::Performed;
 
+#[path = "shared/burst.rs"]
+mod burst;
 #[path = "shared/rig.rs"]
 mod rig;
 
@@ -360,7 +362,7 @@ const FILLS: usize = 100;
 fn room(engine: &mut Engine, sender: &mut engine::Sender) -> Result<usize, Box<dyn Error>> {
     for _ in 0..FILLS {
         let before = engine.fresh()?.frame();
-        let room = workload::fill(sender)?;
+        let room = burst::fill(sender)?;
         if engine.fresh()?.frame() == before + 1 {
             return Ok(room);
         }
@@ -568,7 +570,7 @@ fn perform_bursts(
         events: 0,
         manual: Vec::new(),
     };
-    for burst in workload::burst_schedule(duration, room) {
+    for burst in burst::burst_schedule(duration, room) {
         let prepared = burst.prepare(sender)?;
         thread::sleep((started + burst.at).saturating_duration_since(Instant::now()));
         common_deadline
@@ -582,8 +584,9 @@ fn perform_bursts(
 }
 
 mod workload {
+    use crate::burst::{Performed, next_seed};
     use crate::rig::{Workload, colour, send, wave_group};
-    use engine::{ChannelNumbers, Command, Prepared, Refusal, Rgb, Sender, Target, Unsent};
+    use engine::{Command, Rgb, Sender, Target};
     use std::sync::Mutex;
     use std::thread;
     use std::time::{Duration, Instant};
@@ -619,12 +622,6 @@ mod workload {
         action: Action,
     }
 
-    fn next_seed(mut seed: u64) -> u64 {
-        seed ^= seed << 13;
-        seed ^= seed >> 7;
-        seed ^ (seed << 17)
-    }
-
     /// All runs use identical reproducible send slots and targets. Absolute offsets
     /// keep the next press independent of the preceding edit's compile time.
     fn schedule(duration: Duration) -> Vec<Event> {
@@ -654,124 +651,6 @@ mod workload {
                 }
             };
             events.push(Event { at, action });
-        }
-    }
-
-    pub(super) struct Performed {
-        pub(super) events: usize,
-        /// The one FIFO command for each press and release, in send order.
-        pub(super) manual: Vec<u64>,
-    }
-
-    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-    pub(super) struct Burst {
-        pub(super) at: Duration,
-        seed: u64,
-        reverse: bool,
-        /// The places of the queue that one wake takes: the burst fills them.
-        room: usize,
-    }
-
-    /// Sends a filler that changes nothing until the queue is full: the places that were
-    /// free.
-    pub(super) fn fill(sender: &mut Sender) -> Result<usize, String> {
-        let mut places = 0;
-        loop {
-            match sender.send(Command::SetMaster { level: u8::MAX }) {
-                Ok(()) => places += 1,
-                Err(Unsent::Refused(Refusal::QueueFull)) => return Ok(places),
-                Err(other) => return Err(format!("fill: {other:?}")),
-            }
-        }
-    }
-
-    /// Leave a common 44/60 Hz deadline for every burst, including the last.
-    pub(super) fn burst_schedule(duration: Duration, room: usize) -> Vec<Burst> {
-        let mut bursts = Vec::new();
-        let mut seed = 0x2545_f491_4f6c_dd1d;
-        let mut at = Duration::ZERO;
-        loop {
-            seed = next_seed(seed);
-            at += Duration::from_millis(450 + seed % 101);
-            if at + Duration::from_millis(350) >= duration {
-                return bursts;
-            }
-            bursts.push(Burst {
-                at,
-                seed,
-                reverse: bursts.len().is_multiple_of(2),
-                room,
-            });
-        }
-    }
-
-    impl Burst {
-        /// The channel writes of the burst in send order: a press for each place of the
-        /// room that the swaps of the waves leave.
-        fn presses(&self) -> Vec<(ChannelNumbers, u8)> {
-            let mut seed = self.seed ^ 0x9e37_79b9_7f4a_7c15;
-            (0..self.room.saturating_sub(Workload::Burst.waves()))
-                .map(|_| {
-                    seed = next_seed(seed);
-                    let channel = ChannelNumbers {
-                        universe: 1,
-                        address: 1 + (seed % 512) as u16,
-                    };
-                    (channel, (seed >> 32) as u8)
-                })
-                .collect()
-        }
-
-        /// Prepare every press and the group edit against the same revision.
-        /// Admitting the edit last keeps that revision valid for all presses.
-        pub(super) fn prepare(&self, sender: &Sender) -> Result<PreparedBurst, String> {
-            let base = sender.base();
-            let prepare = |command| {
-                base.prepare(command, &[])
-                    .map_err(|r| format!("burst prepare: {r:?}"))
-            };
-            let presses = self
-                .presses()
-                .into_iter()
-                .map(|(channel, value)| prepare(Command::SetChannel { channel, value }))
-                .collect::<Result<_, _>>()?;
-            Ok(PreparedBurst {
-                room: self.room,
-                presses,
-                reorder: prepare(wave_group(self.reverse))?,
-            })
-        }
-    }
-
-    pub(super) struct PreparedBurst {
-        room: usize,
-        presses: Vec<Prepared>,
-        reorder: Prepared,
-    }
-
-    impl PreparedBurst {
-        pub(super) fn admit(self, sender: &mut Sender) -> Result<Performed, String> {
-            let before = sender.sent();
-            for press in self.presses {
-                sender
-                    .admit(press)
-                    .map_err(|r| format!("burst press: {r:?}"))?;
-            }
-            let last_press = sender.sent();
-            sender
-                .admit(self.reorder)
-                .map_err(|r| format!("burst reorder: {r:?}"))?;
-            let swaps = sender.sent() - last_press;
-            let commands = sender.sent() - before;
-            if swaps != Workload::Burst.waves() as u64 || commands != self.room as u64 {
-                return Err(format!(
-                    "burst admitted {commands} commands including {swaps} swaps"
-                ));
-            }
-            Ok(Performed {
-                events: (last_press - before) as usize + 1,
-                manual: (before + 1..=last_press).collect(),
-            })
         }
     }
 
@@ -837,128 +716,5 @@ mod workload {
             events: events.len(),
             manual,
         })
-    }
-    #[cfg(test)]
-    mod tests {
-        use super::*;
-        use crate::Nowhere;
-        use crate::rig::{RED, prepare};
-        use engine::{Engine, OutputNumber, Rate, Refusal, RunNumbers, Universes};
-
-        /// Every universe streamed by each of all 16 outputs: the biggest show admitted.
-        fn stream(sender: &mut Sender, universes: Universes) {
-            let run = RunNumbers {
-                first: 1,
-                count: universes.count(),
-            }
-            .check(universes)
-            .unwrap();
-            for output in 1..=u8::try_from(engine::MAX_OUTPUTS).unwrap() {
-                sender
-                    .attach(
-                        OutputNumber::try_from(output).unwrap(),
-                        Box::new(Nowhere),
-                        run,
-                        Rate::Sixty,
-                    )
-                    .unwrap();
-            }
-        }
-
-        #[test]
-        fn a_burst_at_the_limit_fills_one_wake_with_manual_sends_and_thirty_swaps() {
-            let universes = Universes::new(64).unwrap();
-            let (mut engine, mut sender, wakes) =
-                Engine::start_stepped(universes, Box::new(outputs::open)).unwrap();
-            stream(&mut sender, universes);
-            prepare(&mut sender, Workload::Burst).unwrap();
-            let looks = sender.looks();
-            let picture = engine.fresh().unwrap();
-            assert_eq!(picture.active_plays().count(), 32);
-            assert_eq!(
-                picture
-                    .active_plays()
-                    .map(|p| 2 * looks.plan(p.look).unwrap().work())
-                    .sum::<usize>(),
-                65_536
-            );
-            wakes.hold().unwrap();
-            // The room of one wake: as many fillers as fit in the empty queue.
-            let room = fill(&mut sender).unwrap();
-            engine.latest();
-            wakes.wake().unwrap();
-            let bursts = burst_schedule(Duration::from_secs(5), room);
-            let waves = Workload::Burst.waves();
-            // The levels of the first 4 channels: the last press that wrote each one.
-            let mut levels = [0; 4];
-            for burst in &bursts[..2] {
-                let before = sender.sent();
-                let previous = sender.looks();
-                let performance = burst.prepare(&sender).unwrap().admit(&mut sender).unwrap();
-                let presses = burst.presses();
-                assert_eq!(
-                    performance.manual,
-                    (before + 1..=before + presses.len() as u64).collect::<Vec<_>>()
-                );
-                assert_eq!(performance.events, presses.len() + 1);
-                let next = sender.looks();
-                assert_eq!(
-                    (3..3 + waves as u16)
-                        .filter(|&look| !std::sync::Arc::ptr_eq(
-                            &previous.plan(look).unwrap(),
-                            &next.plan(look).unwrap()
-                        ))
-                        .count(),
-                    waves
-                );
-                assert_eq!(sender.sent() - before, room as u64);
-                assert_eq!(
-                    sender.send(Command::Blackout { on: true }),
-                    Err(engine::Unsent::Refused(Refusal::QueueFull))
-                );
-                engine.latest();
-                wakes.wake().unwrap();
-                let applied = engine.latest();
-                assert_eq!(applied.applied(), sender.sent());
-                for (channel, value) in presses {
-                    if let Some(level) = levels.get_mut(usize::from(channel.address) - 1) {
-                        *level = value;
-                    }
-                }
-                assert_eq!(applied.universes()[0].0[..4], levels);
-            }
-        }
-
-        #[test]
-        fn measured_rigs_patch_all_the_pixels_and_run_the_expected_roots() {
-            let universes = Universes::new(64).unwrap();
-            for (mode, pixels, roots) in [
-                (Workload::Show, 10_000, 3),
-                (Workload::Biggest, 10_922, engine_core::PLAYS),
-                (Workload::Idle, 10_000, 0),
-            ] {
-                let (mut engine, mut sender) = Engine::start(universes).unwrap();
-                stream(&mut sender, universes);
-                prepare(&mut sender, mode).unwrap();
-                let patch = sender.patch();
-                assert_eq!(
-                    patch
-                        .fixtures()
-                        .iter()
-                        .map(|fixture| fixture.lights)
-                        .sum::<u16>(),
-                    pixels
-                );
-                assert_eq!(engine.fresh().unwrap().active_plays().count(), roots);
-                let target = Target::Light { light: 1 };
-                send(&mut sender, colour(target, RED)).unwrap();
-                let shown = engine.fresh().unwrap();
-                assert_eq!([1, 2, 3].map(|at| shown.sent(1, at)), [255, 0, 0]);
-                send(&mut sender, Command::ReleaseColour { target }).unwrap();
-                // Exercise both clients' command paths at the admitted edge.
-                send(&mut sender, wave_group(true)).unwrap();
-                assert_eq!(engine.fresh().unwrap().active_plays().count(), roots);
-            }
-        }
     }
 }

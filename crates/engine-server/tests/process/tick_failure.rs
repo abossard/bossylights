@@ -1,13 +1,9 @@
-//! The production server and process exit path, with the real tick unwound on request.
+//! The engine server in a child process, with the real tick unwound on request.
 
-#[path = "child.rs"]
-mod child;
-#[path = "../common/mod.rs"]
-mod wire;
-
+use super::child::{Running, exited, stderr};
+use crate::common as wire;
 use wire::HANG_GUARD;
 
-use child::{Running, exited, stderr};
 use engine::{Engine, Universes};
 use futures_util::{SinkExt, StreamExt};
 use outputs::{Device, Limits, Outcome};
@@ -18,11 +14,11 @@ use std::process::{Command, Stdio};
 use std::thread;
 use std::time::Duration;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
-use tokio::net::{TcpStream, UdpSocket};
+use tokio::net::{TcpListener, TcpStream, UdpSocket};
 use tokio::sync::mpsc;
 use tokio_tungstenite::tungstenite::{Error, Message, error::ProtocolError};
 
-// Only this unit-test executable reads the child marker. The normal engine has no fault input.
+// Only this test executable reads the child marker. The engine program has no fault input.
 const CHILD: &str = "BOSSYLIGHTS_PROCESS_TEST_CHILD";
 const FAILED: &str = "test observed TickFailed";
 
@@ -50,9 +46,7 @@ impl Device for StuckWrite {
     }
 }
 
-fn stepped(
-    universes: Universes,
-) -> io::Result<(Engine, engine::Sender, Option<engine_server::Virtual>)> {
+fn stepped(universes: Universes) -> io::Result<(Engine, engine::Sender)> {
     let mut first = true;
     let open = move |kind| -> io::Result<Box<dyn Device>> {
         let device = outputs::open(kind)?;
@@ -74,7 +68,33 @@ fn stepped(
             println!("{FAILED}");
         }
     });
-    Ok((engine, sender, None))
+    Ok((engine, sender))
+}
+
+/// The child: the engine server on a free port, with the tick that the test unwinds. It
+/// ends as the engine program ends after a failed tick: the error on stderr, exit code 1.
+async fn child() {
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let listening = listener.local_addr().unwrap();
+    let (engine, sender) = stepped(Universes::new(4).unwrap()).unwrap();
+    println!("listening on http://{listening}, 4 universes");
+    // On the heap: in a debug build the future of the server is too large for the stack
+    // of a test thread.
+    let served = Box::pin(engine_server::serve_on(
+        listener, engine, sender, None, None, None,
+    ))
+    .await;
+    let error = served
+        .err()
+        .expect("the server ends only when the tick fails");
+    assert!(
+        error
+            .get_ref()
+            .is_some_and(|error| error.is::<engine::TickFailed>()),
+        "{error}"
+    );
+    eprintln!("{error}");
+    std::process::exit(1);
 }
 
 /// The child prints its address after obtaining the machine's slot. No deadline runs before that.
@@ -176,9 +196,7 @@ async fn closed(mut socket: wire::Socket) {
 #[tokio::test]
 async fn an_unwound_tick_closes_clients_and_exits_without_replacing_the_last_frame() {
     if std::env::var_os(CHILD).is_some() {
-        let settings = super::settings(&["--listen".into(), "127.0.0.1:0".into()]).unwrap();
-        super::run(settings, stepped).await;
-        return;
+        child().await;
     }
     let (mut child, mut lines, address) = child_listening().await;
     let stuck = UdpSocket::bind("127.0.0.1:0").await.unwrap();
@@ -247,7 +265,7 @@ async fn an_unwound_tick_closes_clients_and_exits_without_replacing_the_last_fra
         "{diagnostic}"
     );
     assert!(
-        diagnostic.contains("bossylights-engine: the tick thread failed"),
+        diagnostic.contains(&engine::TickFailed.to_string()),
         "{diagnostic}"
     );
     // All sends finished when the process exited. Drain any frames already queued by loopback.

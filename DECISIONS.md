@@ -26,11 +26,19 @@ The owner made these decisions in two interviews on 2026-12-09. `(Q n)` is a que
   - Repaired by SHOW-FILE-DELTA: the show file tests of `crates/show-file/tests/`.
     - `crates/show-file/tests/file.rs` found a broken place from a fixed line and column. It now computes them from the written text. It used the number 2154 for the room of the outputs. It now uses `OUTPUTS_ROOM`. The read-back test failed on the default cue stack options, because the file leaves them out. It now compares the rows and the plan of each look.
     - `crates/show-file/tests/rows.rs` subtracted each room constant from `LOOKS_ROOM`. It now subtracts `BESIDE_ROWS_ROOM`, the one sum that `LOOKS_ROOM` adds to the rows.
-  - Open, item PUBLIC-API-TESTS: these are unit tests, and the rule "No unit tests" forbids them.
-    - `crates/engine-server/src/lib.rs` has 7 tests in its `cfg(test)` module.
-    - `crates/engine-server/src/main.rs` compiles `tests/process/tick_failure.rs` into the program.
-    - `crates/engine/src/tick/tests.rs` has 1 test, and it gives the command numbers 1, 2 and 3.
-    - `crates/engine-server/examples/send_to_frame.rs` has 2 tests.
+  - Repaired by PUBLIC-API-TESTS. The rule "No unit tests" forbade 11 tests. Each line names a unit test and its successor: the moved test, or an existing test that covers it.
+    - `crates/engine-server/src/lib.rs` had 7 tests in its `cfg(test)` module:
+      - `a_picture_joins_the_looks_and_holds_of_its_own_snapshot_when_revision_b_overtakes_it` is in `crates/engine-server/tests/scenarios/wire/front_on_the_wire.rs`. It reads the pictures with Query and Subscribe.
+      - `a_press_pays_for_its_moment_as_the_history_table_says`, `an_ended_grab_leaves_the_spare_for_release_all` and `a_stalled_reader_holds_at_most_the_history_of_hold_presses_on_all_16384_lights` are `a_stalled_reader_holds_at_most_the_history_of_hold_presses` in `crates/engine-server/tests/scenarios/wire/front_on_the_wire.rs`. It holds the tick and sends hold presses until the history refuses one. It gives no size of the history.
+      - The moment of all 16,384 lights fits in one revision: a check in `crates/engine-server/src/lib.rs` proves it when the crate compiles. Over the API, so many held lights stop at the work limit of the engine first.
+      - `a_press_behind_an_edit_turn_is_in_the_very_next_frame` is in `crates/engine-server/tests/scenarios/wire/front_on_the_wire.rs`. The hook `hold_edit_turn` of `test-support` holds an edit turn with the gate and the front. Edit turns a and b and a press queue behind it. The press goes before b, and it is in the very next frame before the edit of b is accepted.
+      - `a_save_that_waits_for_the_show_writer_holds_no_turn` is in `crates/engine-server/tests/scenarios/wire/front_on_the_wire.rs`. The hook `show::hold_write` of `test-support` holds the writer of the show. Meanwhile a second client sends a press and an edit.
+      - `an_output_edit_that_waits_for_a_cutover_holds_no_turn` is in `a_second_clients_picture_keeps_the_old_run_until_the_reroute_is_accepted` in `crates/engine-server/tests/scenarios/reroute/reroute_drain_seen_by_a_second_client.rs`. While a reroute waits for the drain, a third client sends an output edit of the same output, and it waits for the cutover. Meanwhile a second client sends a press and an edit, and both go. The output edit is answered only after the drain.
+    - `crates/engine/src/tick/tests.rs` had 1 test: `scorecard_stamps_the_admission_and_the_device_handoff` is in `crates/engine/tests/health.rs`. It takes the command numbers from `Sender::sent`, not 1, 2 and 3.
+    - `crates/engine-server/src/main.rs` compiled 1 test into the program: `an_unwound_tick_closes_clients_and_exits_without_replacing_the_last_frame` is in `crates/engine-server/tests/process/tick_failure.rs`, in the test target `process`. Its child process serves with `serve_on`.
+    - `crates/engine-server/examples/send_to_frame.rs` had 2 tests. The example and the tests share the bursts in `crates/engine-server/examples/shared/burst.rs`.
+      - `a_burst_at_the_limit_fills_one_wake_with_manual_sends_and_thirty_swaps` is in `crates/engine-server/tests/benchmark.rs`.
+      - `measured_rigs_patch_all_the_pixels_and_run_the_expected_roots` is in `crates/engine-server/tests/benchmark.rs`.
   - Open, no item: `crates/engine/tests/stalled_free_thread_bounds.rs` computes `returns - 2` and so assumes that the setup takes 2 returns. The owner decides if an item repairs it.
   - No finding: the tests of `engine-core`, `fixture-library`, `looks`, `outputs`, `rig` and `wire`. `crates/engine-server/tests/admit.rs` and `crates/engine-server/tests/linked_sequences.rs` use `QUEUE` only as the limit of a loop that stops at the first refusal.
 - A test has no time limit that a functional requirement does not give. (owner, 2026-12-12)

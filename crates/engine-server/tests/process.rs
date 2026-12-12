@@ -1,10 +1,12 @@
-//! The engine process: an orderly stop over the API.
+//! The engine process: an orderly stop over the API, and the end after a failed tick.
 
 #[path = "process/child.rs"]
 mod child;
 mod common;
 #[path = "process/stop_send.rs"]
 mod stop_send;
+#[path = "process/tick_failure.rs"]
+mod tick_failure;
 
 use child::{Running, exited, stderr};
 use common::HANG_GUARD;

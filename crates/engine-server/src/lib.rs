@@ -267,6 +267,8 @@ async fn run(
         shelf,
         test_page: test_page(),
         clock: asks,
+        #[cfg(feature = "test-support")]
+        turns_waiting: watch::channel(0).0,
     });
     let keeper = tokio::spawn(keeper);
     let (finish_reader, finished) = oneshot::channel();
@@ -381,6 +383,9 @@ struct Api {
     shelf: watch::Receiver<Arc<Shelf>>,
     /// In virtual time: each command asks the reader for 1 engine frame.
     clock: Option<clock::Asks>,
+    /// Under `test-support`: how many turns wait for the gate or the front.
+    #[cfg(feature = "test-support")]
+    turns_waiting: watch::Sender<usize>,
 }
 
 /// A frame as every connection shows it: the engine's snapshot, the library, the adapters
@@ -1631,6 +1636,73 @@ pub fn handed_to_the_pool(name: &str) -> bool {
         .is_ok_and(|names| names.iter().any(|handed| handed == name))
 }
 
+/// Under `test-support`, an edit turn that a test holds: the name of the group, where the
+/// turn gives the number of turns that wait behind it, and the release.
+#[cfg(feature = "test-support")]
+type HeldTurn = (String, watch::Sender<Option<usize>>, oneshot::Receiver<()>);
+
+/// Under `test-support`, the edit turns that tests hold, in this process.
+#[cfg(feature = "test-support")]
+static HELD_TURNS: std::sync::Mutex<Vec<HeldTurn>> = std::sync::Mutex::new(Vec::new());
+
+/// Under `test-support`: the next edit of the group named `name` holds its edit turn, the
+/// gate and the front, until `release` gives a message or closes. While it holds them,
+/// `waiting` gives the number of turns that wait behind it for the gate or the front.
+#[cfg(feature = "test-support")]
+pub fn hold_edit_turn(
+    name: &str,
+    waiting: watch::Sender<Option<usize>>,
+    release: oneshot::Receiver<()>,
+) {
+    if let Ok(mut held) = HELD_TURNS.lock() {
+        held.push((name.to_owned(), waiting, release));
+    }
+}
+
+/// Under `test-support`: holds the turn of `command` while a test holds it.
+#[cfg(feature = "test-support")]
+async fn held_turn(api: &Api, command: &Command) {
+    let Command::SetGroup { name, .. } = command else {
+        return;
+    };
+    let held = HELD_TURNS.lock().ok().and_then(|mut held| {
+        let at = held.iter().position(|(group, ..)| group == name.as_str())?;
+        Some(held.swap_remove(at))
+    });
+    if let Some((_, waiting, mut release)) = held {
+        let mut turns = api.turns_waiting.subscribe();
+        loop {
+            waiting.send_replace(Some(*turns.borrow_and_update()));
+            tokio::select! {
+                _ = &mut release => break,
+                changed = turns.changed() => if changed.is_err() {
+                    break;
+                },
+            }
+        }
+    }
+}
+
+/// Under `test-support`: a turn that waits for the gate or the front, counted in
+/// `turns_waiting` until it has the front.
+#[cfg(feature = "test-support")]
+struct Waits<'a>(&'a watch::Sender<usize>);
+
+#[cfg(feature = "test-support")]
+impl<'a> Waits<'a> {
+    fn new(count: &'a watch::Sender<usize>) -> Self {
+        count.send_modify(|waiting| *waiting += 1);
+        Self(count)
+    }
+}
+
+#[cfg(feature = "test-support")]
+impl Drop for Waits<'_> {
+    fn drop(&mut self) {
+        self.0.send_modify(|waiting| *waiting -= 1);
+    }
+}
+
 /// Even an edit which shares all its plans needs a place in snapshot history.
 const REVISION_BYTES: usize = engine::PLAN_BYTES.div_ceil(engine::QUEUE);
 
@@ -1816,6 +1888,8 @@ async fn edit(
         // Refusal and stop can both end the wait while the engine clock is held.
         let base = loop {
             let front = api.turn(Turn::Edit).await;
+            #[cfg(feature = "test-support")]
+            held_turn(api, &command).await;
             if !api.running() {
                 return Edited::Stopped;
             }
@@ -1992,6 +2066,8 @@ impl Api {
 
     /// A turn at the front, of `kind`: an edit turn passes the gate first.
     async fn turn(&self, kind: Turn) -> FrontTurn<'_> {
+        #[cfg(feature = "test-support")]
+        let _waits = Waits::new(&self.turns_waiting);
         let gate = match kind {
             Turn::Press => None,
             Turn::Edit => Some(self.edits.lock().await),
@@ -2284,754 +2360,4 @@ fn held_changes(last: &[Held], now: &[Held]) -> Vec<HeldLight> {
 /// A reply is plain numbers and names: this does not fail.
 fn json(reply: &Reply) -> Option<String> {
     serde_json::to_string(reply).ok()
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    use engine::{ChannelNumbers, Rgb, Target, Text, Universes};
-    use serde_json::Value;
-    use std::io;
-    use std::task::{Context, Poll, Waker};
-
-    /// The test definition of a Generic RGB, read when the test is built.
-    const GENERIC_RGB: &[u8] =
-        include_bytes!("../../fixture-library/tests/definitions/Generic-Generic-RGB.qxf");
-
-    /// Fixture 1 in `colour`, in the programmer.
-    fn colour(Rgb { red, green, blue }: Rgb) -> Command {
-        Command::SetColour {
-            target: Target::Fixture { fixture: 1 },
-            red,
-            green,
-            blue,
-        }
-    }
-
-    #[test]
-    fn a_picture_joins_the_looks_and_holds_of_its_own_snapshot_when_revision_b_overtakes_it() {
-        let green = Rgb {
-            red: 0,
-            green: u16::MAX,
-            blue: 0,
-        };
-        let blue = Rgb {
-            red: 0,
-            green: 0,
-            blue: u16::MAX,
-        };
-        let library = [fixture_library::parse("Generic-Generic-RGB.qxf", GENERIC_RGB).unwrap()];
-        let (mut engine, mut sender) = Engine::start(Universes::new(1).unwrap()).unwrap();
-        let (moments, taken) = mpsc::unbounded_channel();
-        let mut front = Front {
-            shelf: library::start(None),
-            found: found::Found::none(),
-            moments: taken,
-            kept: VecDeque::from([Moment::of(&sender)]),
-        };
-        // as `changing` does: each change, then its moment
-        let mut change = |command| {
-            let begun = sender.begin(command, &library).unwrap();
-            sender.revise();
-            moments.send(Moment::of(&sender)).unwrap();
-            begun
-        };
-        let patch = Command::Patch {
-            name: Text::new("PAR").unwrap(),
-            maker: Text::new("Generic").unwrap(),
-            model: Text::new("Generic RGB").unwrap(),
-            mode: Text::new("RGB").unwrap(),
-            at: ChannelNumbers {
-                universe: 1,
-                address: 1,
-            },
-        };
-        change(patch);
-        // revision A: Record makes look 1 green, and it plays. A's snapshot is taken
-        change(colour(green));
-        let Begun::Started { play } = change(Command::Record) else {
-            panic!("look 1 plays");
-        };
-        let a = engine.fresh().unwrap().clone();
-        // revision B overtakes it before it is painted: Record makes look 2 blue, then
-        // both plays are released and look 1 is removed
-        change(colour(blue));
-        let Begun::Started { play: second } = change(Command::Record) else {
-            panic!("look 2 plays");
-        };
-        change(Command::ReleaseHold { play: second });
-        change(Command::ReleaseHold { play });
-        change(Command::RemoveLook { look: 1 });
-        let health = health::View::default();
-        let a = front
-            .picture(&a, Instant::now(), health.clone())
-            .expect("A's moment is kept");
-        let b = engine.fresh().unwrap().clone();
-        let b = front
-            .picture(&b, Instant::now(), health)
-            .expect("B's moment is kept");
-
-        // (picture, saved looks, the play's look, light 1's bytes)
-        let cases = [
-            (&a, vec![1], Some(1), [0, 255, 0]),
-            (&b, vec![2], None, [0, 0, 0]),
-        ];
-        for (picture, looks, playing, bytes) in cases {
-            let saved: Vec<u16> = picture.looks.iter().map(|saved| saved.look).collect();
-            assert_eq!(saved, looks);
-            let plays: Vec<u16> = picture
-                .snapshot
-                .active_plays()
-                .map(|play| play.look)
-                .collect();
-            assert_eq!(plays.first().copied(), playing);
-            assert_eq!([1, 2, 3].map(|at| picture.snapshot.sent(1, at)), bytes);
-        }
-        // Query: each picture as it is
-        let query: Value = serde_json::from_str(&picture(&a, ShowFile::None).unwrap()).unwrap();
-        assert_eq!(query["Picture"]["looks"][0]["look"], 1);
-        assert_eq!(query["Picture"]["state"]["plays"][play.slot()]["look"], 1);
-        // Subscribe: A delivered, then B's change carries B's looks
-        let mut subscription = Subscription::new(Arc::new(a), ShowFile::None);
-        let changed: Value =
-            serde_json::from_str(&subscription.changed(Arc::new(b), ShowFile::None).unwrap())
-                .unwrap();
-        let looks = &changed["Changed"]["looks"];
-        assert_eq!(
-            (looks[0]["look"].clone(), looks[1].clone()),
-            (2.into(), Value::Null)
-        );
-        assert!(changed["Changed"]["state"]["plays"][play.slot()].is_null());
-    }
-
-    /// An `Api` over `sender` whose reader is stalled: the test holds its moments in
-    /// the returned front and passes a snapshot only when it says so ([`pass`]).
-    fn stalled(engine: &mut Engine, sender: Sender) -> (Arc<Api>, Front) {
-        let shelf = library::start(None);
-        let found = found::Found::none();
-        let (state, show) = watch::channel(ShowFile::None);
-        let first = Moment::of(&sender);
-        let saved = show::Kept::of(&sender);
-        let picture = Picture::of(
-            engine.latest().clone(),
-            Instant::now(),
-            &first,
-            &shelf,
-            &found,
-            health::View::default(),
-        );
-        let (moments, taken) = mpsc::unbounded_channel();
-        let (history, spare) = history();
-        let (patch, changes) = watch::channel(saved.clone());
-        let (saves, _keeper) =
-            show::keep(None, None, saved, changes, state, watch::channel(false).1);
-        let api = Api {
-            test_page: None,
-            sender: Mutex::new(Publisher {
-                through: Arc::clone(&first.through),
-                grabs: sender.grabs_revision(),
-                sender,
-            }),
-            edits: Mutex::new(()),
-            history,
-            spare,
-            moments,
-            patch,
-            saves,
-            show,
-            tick: engine.tick_status(),
-            sends: engine.sends(),
-            life: watch::channel(ServerLife::Running).0,
-            reply_wait: end::REPLY_WAIT,
-            connections: watch::channel(()).0,
-            places: AtomicU16::new(0),
-            pictures: watch::channel(Arc::new(picture)).1,
-            shelf: shelf.clone(),
-            clock: None,
-        };
-        let front = Front {
-            shelf,
-            found,
-            moments: taken,
-            kept: VecDeque::from([first]),
-        };
-        (Arc::new(api), front)
-    }
-
-    /// The bytes history has free, the release's spare included.
-    fn free(api: &Api) -> usize {
-        api.history.available_permits() + api.spare.available_permits()
-    }
-
-    /// The reader takes a snapshot of everything sent so far and pairs it with its
-    /// moment: every moment before it goes, and its bytes with it.
-    fn pass(engine: &mut Engine, wakes: &engine::Wakes, front: &mut Front, case: &str) {
-        let _ = engine.latest(); // asks for the next wake's picture
-        wakes.wake().unwrap();
-        let snapshot = engine.latest().clone();
-        assert!(
-            front
-                .picture(&snapshot, Instant::now(), health::View::default())
-                .is_some(),
-            "{case}: the reader passes every moment"
-        );
-    }
-
-    /// The moments the stalled reader has not taken yet.
-    fn waiting(front: &mut Front) -> Vec<Moment> {
-        std::iter::from_fn(|| front.moments.try_recv().ok()).collect()
-    }
-
-    /// The byte of channel 1/`address` in the next frame.
-    fn next_frame(engine: &mut Engine, wakes: &engine::Wakes, address: u16) -> u8 {
-        let _ = engine.latest();
-        wakes.wake().unwrap();
-        engine.latest().sent(1, address)
-    }
-
-    /// A stepped engine of `universes`, its tick held, with `patch` sent, under a
-    /// stalled reader.
-    fn desk(
-        universes: u16,
-        library: &[fixture_library::Fixture],
-        patch: impl IntoIterator<Item = Command>,
-    ) -> (Engine, engine::Wakes, Arc<Api>, Front) {
-        let none: engine::Open = Box::new(|_| Err(io::Error::other("no devices")));
-        let (mut engine, mut sender, wakes) =
-            Engine::start_stepped(Universes::new(universes).unwrap(), none).unwrap();
-        wakes.hold().unwrap();
-        for command in patch {
-            sender.begin(command, library).unwrap();
-            wakes.wake().unwrap();
-        }
-        let (api, front) = stalled(&mut engine, sender);
-        (engine, wakes, api, front)
-    }
-
-    /// An RGB strip of 2 pixels from 1/1: fixture 1, channels 1 to 6.
-    fn two_pixels() -> Command {
-        Command::PatchStrip {
-            name: Text::new("pixel").unwrap(),
-            pixels: engine_core::Pixels::try_from(2).unwrap(),
-            color: engine::Color::Rgb,
-            at: ChannelNumbers {
-                universe: 1,
-                address: 1,
-            },
-        }
-    }
-
-    /// A press that sets a hold: every light of `target` at `intensity`.
-    fn hold(target: Target, intensity: u16) -> Command {
-        Command::SetIntensity { target, intensity }
-    }
-
-    /// A press that releases the intensity of `target`.
-    fn release(target: Target) -> Command {
-        Command::ReleaseIntensity { target }
-    }
-
-    /// A press that changes no hold: channel 1/`address` at `value`.
-    fn raw(address: u16, value: u8) -> Command {
-        Command::SetChannel {
-            channel: ChannelNumbers {
-                universe: 1,
-                address,
-            },
-            value,
-        }
-    }
-
-    /// History without the spare, in revisions: (64 MiB - 256 KiB) / 256 KiB, by hand.
-    const PAID_MOMENTS: usize = 255;
-    /// One revision, by hand: 64 MiB / 256.
-    const REVISION: usize = 262_144;
-    /// 64 MiB, by hand.
-    const ALL: usize = 67_108_864;
-
-    #[tokio::test]
-    async fn a_press_pays_for_its_moment_as_the_history_table_says() {
-        let fixture = Target::Fixture { fixture: 1 };
-        // (history, press, reply, bytes free after it, a moment kept)
-        let cases = [
-            ("in step", "sets a hold", Ok(()), ALL - REVISION, true),
-            ("in step", "releases a hold", Ok(()), ALL - REVISION, true),
-            ("in step", "changes no hold", Ok(()), ALL, false),
-            (
-                "behind, room left",
-                "sets a hold",
-                Ok(()),
-                ALL - 2 * REVISION,
-                true,
-            ),
-            (
-                "behind, room left",
-                "releases a hold",
-                Ok(()),
-                ALL - 2 * REVISION,
-                true,
-            ),
-            (
-                "behind, room left",
-                "changes no hold",
-                Ok(()),
-                ALL - REVISION,
-                false,
-            ),
-            (
-                "behind, full",
-                "sets a hold",
-                Err(Refusal::WorkLimit),
-                REVISION,
-                false,
-            ),
-            ("behind, full", "releases a hold", Ok(()), 0, true),
-            ("behind, full", "changes no hold", Ok(()), REVISION, false),
-            (
-                "behind, full, spare used",
-                "sets a hold",
-                Err(Refusal::WorkLimit),
-                0,
-                false,
-            ),
-            (
-                "behind, full, spare used",
-                "releases a hold",
-                Err(Refusal::WorkLimit),
-                0,
-                false,
-            ),
-            (
-                "behind, full, spare used",
-                "changes no hold",
-                Ok(()),
-                0,
-                false,
-            ),
-        ];
-        for (history, press, reply, left, kept) in cases {
-            let case = format!("{history}, {press}");
-            let (mut engine, wakes, api, mut front) = desk(1, &[], [two_pixels()]);
-            let behind = match history {
-                "in step" | "behind, room left" => 1,
-                _ => PAID_MOMENTS,
-            };
-            for at in 0..behind {
-                let at = u16::try_from(at).unwrap();
-                assert!(
-                    send(&api, hold(fixture, at), Hand::ENGINE).await.is_ok(),
-                    "{case}"
-                );
-                wakes.wake().unwrap();
-            }
-            if history == "behind, full, spare used" {
-                let first = Target::Light { light: 1 };
-                assert_eq!(
-                    send(&api, release(first), Hand::ENGINE).await,
-                    Ok(Reply::Accepted),
-                    "{case}"
-                );
-                wakes.wake().unwrap();
-            }
-            if history == "in step" {
-                let waited = waiting(&mut front);
-                front.kept.extend(waited);
-                pass(&mut engine, &wakes, &mut front, &case);
-            }
-            let before = free(&api);
-            let waited = waiting(&mut front);
-            front.kept.extend(waited);
-            let (grabs, held) = {
-                let front = api.sender.lock().await;
-                (front.sender.grabs_revision(), front.sender.held_lights())
-            };
-            let command = match press {
-                "sets a hold" => hold(fixture, u16::MAX),
-                "releases a hold" => release(fixture),
-                _ => raw(3, 7),
-            };
-            let answer = send(&api, command, Hand::ENGINE).await.map(|_| ());
-            assert_eq!(answer, reply, "{case}");
-            assert_eq!(free(&api), left, "{case}: history, {before} free before");
-            let made = waiting(&mut front);
-            assert_eq!(made.len(), usize::from(kept), "{case}: moment");
-            front.kept.extend(made);
-            if reply.is_err() {
-                let front = api.sender.lock().await;
-                assert_eq!(front.sender.grabs_revision(), grabs, "{case}: grabs");
-                assert_eq!(front.sender.held_lights(), held, "{case}: holds");
-            }
-            if press == "changes no hold" {
-                assert_eq!(
-                    next_frame(&mut engine, &wakes, 3),
-                    7,
-                    "{case}: in the next frame"
-                );
-            }
-            if history == "in step" {
-                pass(&mut engine, &wakes, &mut front, &case);
-                assert_eq!(free(&api), ALL, "{case}: all free again");
-            }
-            wakes.run();
-        }
-    }
-
-    /// Failure list row 5 and row O1 of docs/history/process/plans/530.md: a press turn holds the front, edit turns
-    /// a and b queue, then a press. When the holder and a give the front back, one poll
-    /// admits the press, before b, and the press is in the very next frame.
-    #[tokio::test]
-    async fn a_press_behind_an_edit_turn_is_in_the_very_next_frame() {
-        let (mut engine, wakes, api, _front) = desk(1, &[], []);
-        let mut context = Context::from_waker(Waker::noop());
-        let held = api.turn(Turn::Press).await;
-        let mut a = Box::pin(api.turn(Turn::Edit));
-        let mut b = Box::pin(api.turn(Turn::Edit));
-        assert!(a.as_mut().poll(&mut context).is_pending(), "a waits");
-        assert!(b.as_mut().poll(&mut context).is_pending(), "b waits");
-        let mut credit = None;
-        let mut press = Box::pin(api.changing(Turn::Press, &mut credit, |sender| {
-            sender.begin_as(Hand::ENGINE, raw(5, 77), &[])
-        }));
-        assert!(
-            press.as_mut().poll(&mut context).is_pending(),
-            "the press waits"
-        );
-        drop(held);
-        let Poll::Ready(given) = a.as_mut().poll(&mut context) else {
-            panic!("a is next");
-        };
-        drop(given);
-        let admitted = press.as_mut().poll(&mut context);
-        assert!(
-            matches!(admitted, Poll::Ready(Some(Ok(Begun::Queued)))),
-            "the press is admitted before b"
-        );
-        drop(press);
-        assert_eq!(next_frame(&mut engine, &wakes, 5), 77);
-    }
-
-    /// Row W of docs/history/process/plans/530.md, while a change waits off the front: a press turn and an edit
-    /// turn are each given at once, a press is in the very next frame, and an edit is
-    /// accepted.
-    async fn no_turn_is_held(
-        engine: &mut Engine,
-        wakes: &engine::Wakes,
-        api: &Arc<Api>,
-        case: &str,
-    ) {
-        let mut context = Context::from_waker(Waker::noop());
-        for kind in [Turn::Press, Turn::Edit] {
-            let mut turn = Box::pin(api.turn(kind));
-            assert!(
-                turn.as_mut().poll(&mut context).is_ready(),
-                "{case}: a {kind:?} turn waits"
-            );
-        }
-        let mut credit = None;
-        let mut press = Box::pin(api.changing(Turn::Press, &mut credit, |sender| {
-            sender.begin_as(Hand::ENGINE, raw(5, 77), &[])
-        }));
-        assert!(
-            matches!(
-                press.as_mut().poll(&mut context),
-                Poll::Ready(Some(Ok(Begun::Queued)))
-            ),
-            "{case}: the press is admitted"
-        );
-        drop(press);
-        assert_eq!(next_frame(engine, wakes, 5), 77, "{case}");
-        let group = serde_json::json!({"SetGroup": {"name": "y", "members": []}});
-        let edit = send(api, serde_json::from_value(group).unwrap(), Hand::ENGINE);
-        let edited = tokio::time::timeout(Duration::from_secs(10), edit).await;
-        assert_eq!(
-            edited.expect("hang: the edit waits for a turn"),
-            Ok(Reply::Accepted),
-            "{case}"
-        );
-    }
-
-    /// Row W of docs/history/process/plans/530.md: a save that waits for the writer of the show holds no turn.
-    #[tokio::test]
-    async fn a_save_that_waits_for_the_show_writer_holds_no_turn() {
-        let (mut engine, wakes, api, _front) = desk(1, &[], []);
-        // The writer is never run: the save waits for it as for a slow disk.
-        let (saves, _writer) = show::keep(
-            None,
-            None,
-            api.patch.borrow().clone(),
-            api.patch.subscribe(),
-            watch::channel(ShowFile::None).0,
-            watch::channel(false).1,
-        );
-        let api = Arc::new(Api {
-            saves,
-            ..Arc::into_inner(api).unwrap()
-        });
-        let mut save =
-            Box::pin(async { api.begin_save(Ok(show::Destination::Current)).await.await });
-        let mut context = Context::from_waker(Waker::noop());
-        assert!(
-            save.as_mut().poll(&mut context).is_pending(),
-            "the save waits"
-        );
-        no_turn_is_held(&mut engine, &wakes, &api, "a save").await;
-    }
-
-    /// A device that takes every frame. Its first route ends only when the test lets it go.
-    struct Draining {
-        held: Option<(std::sync::mpsc::Sender<()>, std::sync::mpsc::Receiver<()>)>,
-    }
-
-    impl engine::Device for Draining {
-        fn take(&mut self, _: &[u8]) -> engine::Outcome {
-            engine::Outcome::Accepted
-        }
-
-        fn finish_route(&mut self) {
-            if let Some((entered, release)) = self.held.take() {
-                let _ = entered.send(());
-                let _ = release.recv();
-            }
-        }
-    }
-
-    /// Row W of docs/history/process/plans/530.md: an output edit that waits for a cutover (T12), and the reroute
-    /// before it that waits in `handoff.wait()` for the old route to drain, hold no turn.
-    #[tokio::test(flavor = "multi_thread")]
-    async fn an_output_edit_that_waits_for_a_cutover_holds_no_turn() {
-        let (entered, draining) = std::sync::mpsc::channel();
-        let (release, released) = std::sync::mpsc::channel();
-        let mut held = Some((entered, released));
-        let open: engine::Open = Box::new(move |_| Ok(Box::new(Draining { held: held.take() })));
-        let (mut engine, sender, wakes) =
-            Engine::start_stepped(Universes::new(2).unwrap(), open).unwrap();
-        // declared after the engine, so dropped before it: on an unwind the engine's drop
-        // joins a route that waits for this release (#624)
-        let release = release;
-        wakes.hold().unwrap();
-        let (api, _front) = stalled(&mut engine, sender);
-        let route = |first: u16| {
-            serde_json::from_value::<Command>(serde_json::json!({"SetOutput": {
-                "output": 1,
-                "kind": {"Ddp": {"address": "127.0.0.1:9", "color": "Rgb"}},
-                "universes": {"first": first, "count": 1},
-                "rate": null,
-            }}))
-            .unwrap()
-        };
-        assert_eq!(
-            send(&api, route(1), Hand::ENGINE).await,
-            Ok(Reply::Accepted)
-        );
-        let at = wakes.wake().unwrap();
-        let rerouted = tokio::spawn({
-            let api = Arc::clone(&api);
-            async move { send(&api, route(2), Hand::ENGINE).await }
-        });
-        tokio::time::timeout(Duration::from_secs(10), async {
-            while draining.try_recv().is_err() {
-                wakes.wake_at(at).unwrap();
-                tokio::task::yield_now().await;
-            }
-        })
-        .await
-        .expect("hang: the old route does not drain");
-        let output = engine::OutputNumber::try_from(1).unwrap();
-        let pending = tokio::time::timeout(Duration::from_secs(10), api.turn(Turn::Press))
-            .await
-            .expect("hang: a press turn waits")
-            .publisher
-            .sender
-            .cutover_pending(output);
-        assert!(pending, "the cutover waits for the old route");
-        let mut waiting = Box::pin(send(&api, route(1), Hand::ENGINE));
-        let mut context = Context::from_waker(Waker::noop());
-        assert!(
-            waiting.as_mut().poll(&mut context).is_pending(),
-            "the output edit waits for the cutover"
-        );
-        no_turn_is_held(&mut engine, &wakes, &api, "a cutover").await;
-        drop(waiting);
-        drop(release);
-        assert_eq!(rerouted.await.unwrap(), Ok(Reply::Accepted));
-    }
-
-    /// Letting go of a fader keeps its value (#416), so `EndGrab` pays as a hold: with
-    /// history full it is refused, and the spare stays for a release (#524).
-    #[tokio::test]
-    async fn an_ended_grab_leaves_the_spare_for_release_all() {
-        let fixture = Target::Fixture { fixture: 1 };
-        let red = engine_core::Value::Colour(engine_core::Rgb {
-            red: u16::MAX,
-            green: 0,
-            blue: 0,
-        });
-        let (mut engine, wakes, api, mut front) = desk(1, &[], [two_pixels()]);
-        let grabbed = Command::SetProperty {
-            target: fixture,
-            value: red,
-        };
-        let Ok(Reply::Grabbed { grab }) = send(&api, grabbed, Hand::ENGINE).await else {
-            panic!("a grab");
-        };
-        wakes.wake().unwrap();
-        for at in 1..PAID_MOMENTS {
-            let at = u16::try_from(at).unwrap();
-            assert!(
-                send(&api, hold(fixture, u16::MAX - at), Hand::ENGINE)
-                    .await
-                    .is_ok(),
-                "press {at}"
-            );
-            wakes.wake().unwrap();
-        }
-        let filled = waiting(&mut front);
-        front.kept.extend(filled);
-        assert_eq!(free(&api), REVISION, "only the release's spare is left");
-        // In order: (history, press, reply, bytes free after it, moments kept, red of pixel 1
-        // in the next frame). The grab is live, then `ReleaseAll` lets it go.
-        let steps = [
-            (
-                "behind, full",
-                Command::EndGrab { grab },
-                Err(Refusal::WorkLimit),
-                REVISION,
-                0,
-                255,
-            ),
-            ("behind, full", Command::ReleaseAll, Ok(()), 0, 1, 0),
-            (
-                "behind, full, spare used",
-                Command::EndGrab { grab },
-                Err(Refusal::WorkLimit),
-                0,
-                0,
-                0,
-            ),
-            // an ended grab: nothing changes, no moment, its credit comes back
-            ("in step", Command::EndGrab { grab }, Ok(()), ALL, 0, 0),
-        ];
-        for (history, press, reply, left, kept, byte) in steps {
-            let case = format!("{history}, {press:?}");
-            if history == "in step" {
-                pass(&mut engine, &wakes, &mut front, &case);
-            }
-            let grabs = api.sender.lock().await.sender.grabs_revision();
-            let answer = send(&api, press, Hand::ENGINE).await.map(|_| ());
-            assert_eq!(answer, reply, "{case}");
-            if reply.is_err() {
-                let after = api.sender.lock().await.sender.grabs_revision();
-                assert_eq!(after, grabs, "{case}: a refused press changes no grab");
-            }
-            assert_eq!(free(&api), left, "{case}: history");
-            let made = waiting(&mut front);
-            assert_eq!(made.len(), kept, "{case}: moment");
-            front.kept.extend(made);
-            assert_eq!(
-                next_frame(&mut engine, &wakes, 1),
-                byte,
-                "{case}: next frame"
-            );
-        }
-    }
-
-    /// A test fixture of 32 lights, one dimmer channel each.
-    fn heads_32() -> fixture_library::Fixture {
-        let channels: String = (1..=32)
-            .map(|at| format!(r#"<Channel Name="Dimmer {at}" Preset="IntensityDimmer"/>"#))
-            .collect();
-        let mode: String = (0..32)
-            .map(|at| format!(r#"<Channel Number="{at}">Dimmer {}</Channel>"#, at + 1))
-            .collect();
-        let heads: String = (0..32)
-            .map(|at| format!("<Head><Channel>{at}</Channel></Head>"))
-            .collect();
-        let qxf = format!(
-            r#"<?xml version="1.0" encoding="UTF-8"?>
-<FixtureDefinition xmlns="http://www.qlcplus.org/FixtureDefinition">
-<Manufacturer>Test</Manufacturer><Model>Heads 32</Model><Type>LED Bar (Pixels)</Type>
-{channels}<Mode Name="32">{mode}{heads}</Mode></FixtureDefinition>"#
-        );
-        fixture_library::parse("Test-Heads-32.qxf", qxf.as_bytes()).unwrap()
-    }
-
-    #[tokio::test]
-    async fn a_stalled_reader_holds_at_most_the_history_of_hold_presses_on_all_16384_lights() {
-        // 512 fixtures of 32 lights, 16 a universe over 32 universes: 16,384 lights
-        let patch = (0..512u16).map(|at| Command::Patch {
-            name: Text::new("bar").unwrap(),
-            maker: Text::new("Test").unwrap(),
-            model: Text::new("Heads 32").unwrap(),
-            mode: Text::new("32").unwrap(),
-            at: ChannelNumbers {
-                universe: at / 16 + 1,
-                address: at % 16 * 32 + 1,
-            },
-        });
-        let members: Vec<engine_core::Member> = (1..=512)
-            .map(|fixture| engine_core::Member::Fixture { fixture })
-            .collect();
-        let group = Command::SetGroup {
-            name: Text::new("all").unwrap(),
-            members: engine_core::MemberList::Fits(engine_core::Members::new(&members).unwrap()),
-        };
-        let all = Target::Group {
-            group: Text::new("all").unwrap(),
-        };
-        let (mut engine, wakes, api, mut front) = desk(64, &[heads_32()], patch.chain([group]));
-        let mut kept = Vec::new();
-        for at in 0..PAID_MOMENTS {
-            let at = u16::try_from(at).unwrap();
-            assert!(
-                send(&api, hold(all, at), Hand::ENGINE).await.is_ok(),
-                "press {at}"
-            );
-            wakes.wake().unwrap();
-            kept.extend(waiting(&mut front));
-        }
-        assert_eq!(kept.len(), PAID_MOMENTS);
-        assert!(kept.iter().all(|moment| moment.held.len() == 16_384));
-        let held: usize = kept
-            .iter()
-            .map(|moment| moment.held.len() * size_of::<Held>())
-            .sum();
-        assert!(held <= ALL, "{held} bytes of held lights");
-        assert_eq!(free(&api), REVISION, "only the release's spare is left");
-        assert_eq!(
-            send(&api, hold(all, u16::MAX), Hand::ENGINE).await,
-            Err(Refusal::WorkLimit)
-        );
-        assert!(
-            waiting(&mut front).is_empty(),
-            "a refused press keeps no moment"
-        );
-        // a release still goes, paid from the spare, and keeps all lights but one
-        let first = Target::Light { light: 1 };
-        assert_eq!(
-            send(&api, release(first), Hand::ENGINE).await,
-            Ok(Reply::Accepted)
-        );
-        let released = waiting(&mut front);
-        assert_eq!(
-            released
-                .iter()
-                .map(|moment| moment.held.len())
-                .collect::<Vec<_>>(),
-            [16_383]
-        );
-        assert_eq!(free(&api), 0);
-        // a press that changes no hold is still in the next frame
-        assert_eq!(
-            send(&api, raw(1, 7), Hand::ENGINE).await,
-            Ok(Reply::Accepted)
-        );
-        assert_eq!(next_frame(&mut engine, &wakes, 1), 7);
-        // the reader passes: every byte comes back, a hold press is taken again
-        front.kept.extend(kept.into_iter().chain(released));
-        pass(&mut engine, &wakes, &mut front, "stalled");
-        assert_eq!(free(&api), ALL);
-        assert!(send(&api, hold(all, u16::MAX), Hand::ENGINE).await.is_ok());
-        wakes.run();
-    }
 }

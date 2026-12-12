@@ -244,14 +244,6 @@ impl Ticker {
             }
         });
     }
-
-    #[cfg(all(test, feature = "test-support"))]
-    fn presses_in_first_bucket(&self) -> u64 {
-        self.health
-            .iter()
-            .filter_map(|health| health.press.counts.first())
-            .sum()
-    }
 }
 
 /// Capacity of each send-time history. Overwritten press stamps count as missing.
@@ -990,10 +982,6 @@ impl Ticker {
             } else {
                 self.handed_one(slot);
             }
-            #[cfg(all(test, feature = "test-support"))]
-            self.shared
-                .presses_at_handoff
-                .store(self.presses_in_first_bucket(), Ordering::Relaxed);
         }
         let dropped = match handed {
             lane::Hand::Replaced(sent) => Some((sent.due, sent.at)),
@@ -1202,6 +1190,3 @@ impl Ticker {
         });
     }
 }
-
-#[cfg(test)]
-mod tests;

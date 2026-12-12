@@ -68,6 +68,7 @@ async fn a_second_clients_picture_keeps_the_old_run_until_the_reroute_is_accepte
     let address = common::serve(engine, sender, None).await;
     let mut writer = common::connect(address).await;
     let mut reader = common::connect(address).await;
+    let mut waiter = common::connect(address).await;
     wakes.hold().unwrap();
 
     let set = |first| {
@@ -105,18 +106,37 @@ async fn a_second_clients_picture_keeps_the_old_run_until_the_reroute_is_accepte
     })
     .await
     .expect("hang: the old adapter starts draining");
+    // A third client sends an output edit of output 1: it waits for the cutover.
+    common::send(&mut waiter, &json!({"Send": {"command": set(2)}})).await;
     let pending = next_picture(&mut reader, &wakes, at).await;
     let early = writer.next().now_or_never();
+    // The reroute that waits for the drain and the output edit that waits for the cutover
+    // hold no turn: a press and an edit of the second client are taken, and the press is
+    // in the next picture.
+    let set = json!({"SetChannel": {"channel": {"universe": 1, "address": 2}, "value": 7}});
+    assert_eq!(common::command(&mut reader, set).await, "Accepted");
+    let group = json!({"SetGroup": {"name": "y", "members": []}});
+    assert_eq!(common::command(&mut reader, group).await, "Accepted");
+    assert_eq!(
+        next_picture(&mut reader, &wakes, at).await["frame"][0][1],
+        7
+    );
 
+    let waited = waiter.next().now_or_never();
     release.send(()).unwrap();
     assert!(
         early.is_none(),
         "reply before the old adapter drained: {early:?}"
     );
+    assert!(
+        waited.is_none(),
+        "reply to the output edit before the cutover: {waited:?}"
+    );
     assert_eq!(common::answer(&mut writer).await, "Accepted");
     wakes.wake_at(at + Rate::Sixty.period()).unwrap();
     assert_eq!(first_slot(), 91);
     wakes.run();
+    assert_eq!(common::answer(&mut waiter).await, "Accepted");
     common::send(&mut writer, &json!("Stop")).await;
 
     let state_run = &pending["state"]["outputs"][0]["universes"]["first"];

@@ -16,10 +16,6 @@ path = "src/lib.rs"
 name = "bossylights-engine"
 path = "src/main.rs"
 
-[[example]]
-name = "send_to_frame"
-test = true
-
 [[test]]
 name = "admit"
 required-features = ["test-support"]
@@ -45,7 +41,8 @@ tungstenite = { version = "0.29.0", default-features = false } # the error of a 
 [features]
 # Hooks for this crate's own tests: which looks' edits reached the blocking pool,
 # and `serve_waiting` with another listener and limits for HTTP connections and
-# WebSocket replies at Stop (#591, #589).
+# WebSocket replies at Stop (#591, #589). An edit turn and a show write that a test
+# holds.
 test-support = []
 
 [dev-dependencies]
