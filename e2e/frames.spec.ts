@@ -32,7 +32,7 @@ test("a DMX USB Pro and a DDP device record each frame with its time and its seq
     await expect(page.getByTestId("outputs").getByRole("listitem").filter({ hasText: "DMX USB Pro" })).toHaveCount(1);
 
     // Add the DDP device that the desk finds on universe 1.
-    await expect(addOutput.getByRole("radio", { name: `DDP ${device.address}`, exact: true })).toHaveCount(1, { timeout: 10_000 });
+    await expect(addOutput.getByRole("radio", { name: `DDP ${device.address}`, exact: true })).toHaveCount(1);
     await addOutput.getByRole("radio", { name: `DDP ${device.address}`, exact: true }).click();
     await addOutput.getByLabel("First universe", { exact: true }).fill("1");
     await addOutput.getByRole("button", { name: "Add output" }).click();

@@ -203,7 +203,6 @@ function buttonOf(page: Page, name: string) {
 // The decision for a missing decision, which the build agent adds to DECISIONS.md:
 // (A 21) A Wave that refers to a cue takes the colour of each entry of the cue as a swatch, in the order of the entries. An entry with no colour gives no swatch.
 test("press the group button Stage, set the intensity to full and press Record: the new cue stack starts, the programmer releases the values, the output does not change, and a Release in the programmer leaves the values of the cue at the output. The button of each new cue stack in Execute stops and starts it. One cue holds many fixtures and groups with the intensity, colour, pan and tilt that you changed: Record stores only these, and the button plays each of them at the output. A colour on the Mover gives the slot of the nearest colour of its colour wheel, also when the button plays the cue. The desk has no step and no sequence: the engine refuses both, a Wave plays a recorded cue, and the desk has no old look pad", { tag: ["@CUE-RECORD-FIRST", "@CUE-PLAY-BUTTON", "@CUE-MANY-FIXTURES", "@CUE-WHEEL-COLOUR", "@STEP-REMOVE", "@CUE-RECORD-FRAMES", "@SEQUENCE-REMOVE"] }, async ({ page, engine: ENGINE, network, frames: allFrames, clock }) => {
-  test.setTimeout(90_000); // the test shows a layout for each step, and each press on a layout button takes time
   const device = await network.plug("Strip");
   const to = device.address;
   /** The channels of each frame that the fake device received, in the order of arrival. */

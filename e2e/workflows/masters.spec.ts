@@ -131,7 +131,6 @@ const TWO_GROUP_MASTERS: Array<{ fader: string; percent: number; output: Output;
 // holds each change before it. A new engine opens a copy of that show file: Playback shows the two group masters at 50%, and the button of Cue stack 1
 // gives the scaled output with no move of a group master.
 test("add a group master for the groups Stage and Front in Playback: each fader scales the intensity of its group only, the two group masters multiply on the UV wash that is in both groups, and the Grand Master multiplies with them, also after the desk opens the show file again", { tag: ["@GROUP-MASTER"] }, async ({ page, engine: ENGINE, show, openShow }, testInfo) => {
-  test.setTimeout(60_000); // the test opens the show file again, and moves the faders with about 40 key presses
   const udp = createSocket("udp4");
   await new Promise<void>((bound) => udp.bind(0, "127.0.0.1", bound));
   const to = `127.0.0.1:${udp.address().port}`;

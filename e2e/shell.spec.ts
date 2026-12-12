@@ -1,6 +1,6 @@
 // The real shell and engine processes: the engine outlives the window (#107).
 // Its own free port, so it never meets the engine of `npm run dev`, the other tests or another run.
-import { expect as base, test } from "@playwright/test";
+import { expect, test } from "@playwright/test";
 import { type ChildProcess, execFileSync, spawn, spawnSync } from "node:child_process";
 import { createSocket } from "node:dgram";
 import { copyFileSync, mkdtempSync } from "node:fs";
@@ -18,64 +18,26 @@ import { programs } from "./programs";
 
 const ADDRESS = SHELL_ENGINE;
 
-/** How long one test may wait for its events, all waits together: far past any run on a busy machine (docs/history/process/plans/469.md). No wait has a limit of its own. */
-const HANG_MS = 600_000;
-/** How long `afterEach` may take to stop what the test left. */
-const TEARDOWN_MS = 120_000;
-// #334: a hang ends at the named deadline, before the test's limit. The limit has room for `afterEach` too: once to end the programs
-// (on the runner's display with their pictures), once to stop the engine.
-test.describe.configure({ timeout: HANG_MS + 2 * TEARDOWN_MS + 60_000 });
-/** A locator expect ends on its event; a text that never comes ends at the test's limit, which names the locator. */
-const expect = base.configure({ timeout: HANG_MS });
-
-/** When the running test, or its `afterEach`, hangs, and how the failure says so. */
-let deadline = { at: 0, hang: "a hang" };
-
-/** Rejects with a named hang at the deadline; `stop` ends it. Every wait races it, so none outlives the deadline. */
-function hangAt(what: string, last: () => string) {
-  let stop = () => {};
-  const hang = new Promise<never>((_, failed) => {
-    const left = Math.max(0, deadline.at - Date.now()); // guard
-    const timer = setTimeout(() => failed(new Error(`${deadline.hang}: ${what}; last: ${last()}`)), left);
-    stop = () => clearTimeout(timer);
-  });
-  return { hang, stop };
-}
-
-/** `answer`, or a named hang at the deadline. */
-async function inTime<T>(what: string, answer: Promise<T>): Promise<T> {
-  const { hang, stop } = hangAt(what, () => "no answer");
-  try {
-    return await Promise.race([answer, hang]);
-  } finally {
-    stop();
-  }
-}
-
 /** Asks `probe` until its value is `ready`, and gives that value: the caller's expect compares it once. A probe that throws is
  * asked again. With `engine`, a wait for an engine the test has seen: it fails at once when the engine process ended. */
 async function until<T>(what: string, probe: () => T | Promise<T>, ready: (value: T) => boolean, { engine = false } = {}): Promise<T> {
   let last = "nothing yet";
-  const { hang, stop } = hangAt(what, () => last);
-  try {
-    for (;;) {
-      const asked = Promise.resolve().then(probe).then((value) => ({ value }), (error: Error) => ({ error }));
-      const answer = await Promise.race([asked, hang]);
-      if ("value" in answer && ready(answer.value)) return answer.value;
-      last = "value" in answer ? JSON.stringify(answer.value) : `an error: ${answer.error.message}`;
-      let over = false;
-      if (engine) {
-        try {
-          over = gone();
-        } catch (error) {
-          last += `; ${(error as Error).message}`; // not known: the next poll asks again
-        }
+  for (;;) {
+    const answer = await Promise.resolve()
+      .then(probe)
+      .then((value) => ({ value }), (error: Error) => ({ error }));
+    if ("value" in answer && ready(answer.value)) return answer.value;
+    last = "value" in answer ? JSON.stringify(answer.value) : `an error: ${answer.error.message}`;
+    let over = false;
+    if (engine) {
+      try {
+        over = gone();
+      } catch (error) {
+        last += `; ${(error as Error).message}`; // not known: the next poll asks again
       }
-      if (over) throw new Error(`the engine ended: ${what}; last: ${last}`);
-      await Promise.race([new Promise((later) => setTimeout(later, 200)), hang]); // poll
     }
-  } finally {
-    stop();
+    if (over) throw new Error(`the engine ended: ${what}; last: ${last}`);
+    await new Promise((later) => setTimeout(later, 200)); // poll
   }
 }
 
@@ -83,17 +45,14 @@ async function until<T>(what: string, probe: () => T | Promise<T>, ready: (value
 const said = (shell: Shell, line: string, engine = false) =>
   until(`the shell says "${line}"`, shell.said, (text) => text.includes(line), { engine });
 
-/** The engine API, each answer raced against the deadline: a frozen engine is named. */
-const request = (address: string, message: Parameters<typeof api.request>[1]) => inTime(`the engine's answer to ${JSON.stringify(message)}`, api.request(address, message));
-const send = (address: string, command: Command) => inTime(`the engine's answer to ${JSON.stringify(command)}`, api.send(address, command));
-const query = (address: string) => inTime("the engine's answer to a Query", api.query(address));
+const { request, send, query } = api;
 
 interface Shell {
   process: ChildProcess;
   said: () => string;
 }
 
-/** Every program a test started. A test that times out never reaches its `finally`, and its worker ends without them: `afterEach` stops them, so none meets the next test (#317). */
+/** Every program a test started. A stopped test never reaches its `finally`, and its worker ends without them: `afterEach` stops them, so none meets the next test (#317). */
 const started = new Set<ChildProcess>();
 
 /** The Linux runner uses an Xvfb display, which no person looks at. There a shell shows the page of the run. */
@@ -142,12 +101,9 @@ const gone = () => {
 };
 
 const health = () =>
-  inTime(
-    "health",
-    fetch(`http://${ADDRESS}/health`).then(
-      (response) => response.status,
-      () => "nobody",
-    ),
+  fetch(`http://${ADDRESS}/health`).then(
+    (response) => response.status,
+    () => "nobody",
   );
 
 /** The library once the engine is past `Reading`: a slow read is no failure (#468). A query that has no answer while the
@@ -157,16 +113,10 @@ const libraryRead = (): Promise<Library> =>
     engine: true,
   });
 
-test.beforeEach(() => {
-  deadline = { at: Date.now() + HANG_MS, hang: "a hang" };
-});
-
-// However the test ended, also at its deadline: no window, no engine on the test port and no data folder are left.
+// However the test ended: no window, no engine on the test port and no data folder are left.
 test.afterEach(async () => {
-  deadline = { at: Date.now() + TEARDOWN_MS, hang: "a hang in teardown" };
   for (const child of started) await kill(child);
   started.clear();
-  deadline = { at: Date.now() + TEARDOWN_MS, hang: "a hang in teardown" };
   if ((await health()) === 200) expect(await request(ADDRESS, "Stop")).toBe("Stopping");
   await until("the engine stops listening", health, (status) => status === "nobody");
   await until("the engine process ends", gone, (ended) => ended);

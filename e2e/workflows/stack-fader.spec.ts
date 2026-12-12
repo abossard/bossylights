@@ -390,7 +390,6 @@ async function moves(page: Page, { engine, clock, recording }: { engine: string;
 // (A 45) When the fader of a cue stack leaves 0%, the cue stack starts as the latest (M17). The percent of the fader scales the intensity of the cue stack,
 // as the Grand Master does: 50% is 128. On a fixture with no dimmer channel, it scales the colour (A 19). At 0% the cue stack stops with its Fade out (M18).
 test("set the control of a cue stack in Execute to a fader in its options: when the fader leaves 0%, the cue stack starts as the latest and the fader scales its intensity, 50% gives 128 at the dimmers of the Mover and at the colour of the Strobe, which has no dimmer channel; at 0% the cue stack stops and each channel goes back to the value below; the show file keeps the fader; a move of the fader above 0% changes the intensity, and a cue stack that started later keeps its colour and position", { tag: ["@STACK-FADER-START", "@STACK-FADER-MOVE"] }, async ({ page, engine: ENGINE, show, reopen, network, clock, recording, check }, testInfo) => {
-  test.setTimeout(90_000); // each play and each move advances the engine time in parts of 100 ms, on 2 engines
   await page.goto(`/?engine=ws://${ENGINE}/api`);
   await expect(page.getByTestId("status")).toHaveText("connected");
 

@@ -34,7 +34,7 @@ test.describe("in virtual time", () => {
       const found = await network.plug("Strip");
       await useLayout(page, "Outputs");
       const addOutput = page.getByRole("button", { name: "Add output" }).locator("..");
-      await expect(addOutput.getByRole("radio", { name: `DDP ${found.address}`, exact: true })).toHaveCount(1, { timeout: 10_000 });
+      await expect(addOutput.getByRole("radio", { name: `DDP ${found.address}`, exact: true })).toHaveCount(1);
       expect(frames()).toHaveLength(still);
 
       // Select the Mover in the programmer and set the intensity to full: 1 engine frame with 255 at 1/6, the dimmer of the Mover.

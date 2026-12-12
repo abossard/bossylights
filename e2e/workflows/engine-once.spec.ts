@@ -39,7 +39,6 @@ const freshEnvironment = (): Record<string, string> =>
   );
 
 test("run the browser tests on 2 workers: cargo builds the engine 1 time, before the first test starts, and the 2 workers start the program, with 255 at 1/6 at the DMX output", { tag: ["@ENGINE-ONCE"] }, async () => {
-  test.setTimeout(600_000); // a build with no cache compiles the engine
 
   // The workers start the program and do not build it: no cargo call for the engine in a file that starts it.
   for (const file of STARTERS) expect.soft(/["'`]engine-server["'`]/.test(readFileSync(file, "utf8")), `${file} builds the engine`).toBe(false);

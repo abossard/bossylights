@@ -112,7 +112,7 @@ test("add a DDP output, then a DMX USB Pro and a DDP device that the desk finds,
     const ddpDevices = addOutput.getByRole("radio", { name: /^DDP / });
     await expect(ddpDevices).toHaveCount(0);
     const [other, chosen] = [await network.plug("Strip"), await network.plug("Panel")];
-    await expect(ddpDevices).toHaveCount(2, { timeout: 10_000 });
+    await expect(ddpDevices).toHaveCount(2);
     await expect(addOutput.getByRole("radio", { name: `DDP ${other.address}`, exact: true })).toHaveCount(1);
     await expect(addOutput.getByRole("radio", { name: `DDP ${chosen.address}`, exact: true })).toHaveCount(1);
 
@@ -219,7 +219,7 @@ test("add a DDP output, then a DMX USB Pro and a DDP device that the desk finds,
 
     // A third device comes on the network. Add it with first universe 2 and 1 universe: it sends universe 2 only.
     const third = await network.plug("Bar");
-    await expect(ddpDevices).toHaveCount(3, { timeout: 10_000 });
+    await expect(ddpDevices).toHaveCount(3);
     await addOutput.getByRole("radio", { name: `DDP ${third.address}`, exact: true }).click();
     await expect(addOutput.getByLabel("IP address", { exact: true })).toHaveValue(third.address);
     await addOutput.getByLabel("First universe", { exact: true }).fill("2");

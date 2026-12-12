@@ -63,7 +63,7 @@ function sentence(moves: Move[]): string {
 
 /** The accessible name of the control of `locator`, as the operator reads it. */
 async function nameOf(locator: Locator): Promise<string> {
-  const line = (await locator.ariaSnapshot({ timeout: 5000 }).catch(() => "")).split("\n")[0];
+  const line = (await locator.ariaSnapshot().catch(() => "")).split("\n")[0];
   // A name with a colon is in single quotes, and a single quote in it is doubled.
   const name = /^- '?[\w-]+ ("(?:[^"\\]|\\.)*")/.exec(line.startsWith("- '") ? line.replaceAll("''", "'") : line)?.[1];
   return name ? (JSON.parse(name) as string) : String(locator);

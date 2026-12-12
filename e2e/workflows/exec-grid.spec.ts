@@ -235,7 +235,6 @@ async function recordCue(page: Page, engine: string, debug: Locator, fixture: st
 // (A 34) Move a button to another page as with MOVE in MagicQ: press Move and the button, press the tab of the other page, then a free cell.
 // A press on a tab does not end Move. The button keeps its size on the new page.
 test("Execute is a grid of 8 columns and 8 rows, and each new cue stack puts its button in the next free cell. Move a button to another cell and press it there: the output sends the values of the cue. The show file keeps the cell of each button", { tag: ["@EXEC-CELLS", "@EXEC-LAYOUT", "@EXEC-BUTTON-MODES"] }, async ({ page, engine: ENGINE, show, openShow }, testInfo) => {
-  test.setTimeout(60_000); // the test opens the show file 3 times, and each long press holds the button for 600 ms
   const udp = createSocket("udp4");
   await new Promise<void>((bound) => udp.bind(0, "127.0.0.1", bound));
   const to = `127.0.0.1:${udp.address().port}`;
