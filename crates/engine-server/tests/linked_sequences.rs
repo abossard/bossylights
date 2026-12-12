@@ -1,6 +1,7 @@
 //! Cues and Waves through /api, sampled on the stepped clock and read on a DMX USB Pro.
 
 mod common;
+mod test_waits;
 
 use common::{Heard, Socket, answer, command, connect, open, saved_cue, send, serve, taken};
 use engine::{Engine, Universes, Wakes};

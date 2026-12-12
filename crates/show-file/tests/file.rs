@@ -1161,3 +1161,162 @@ fn a_directional_random_strobe_survives_reopening() {
         );
     }
 }
+
+/// The text of a file of this crate, from its path in the crate.
+fn source(path: &str) -> String {
+    std::fs::read_to_string(Path::new(env!("CARGO_MANIFEST_DIR")).join(path)).unwrap()
+}
+
+/// The text of one test: its doc comment, its attribute and its body.
+/// The doc comment starts after the blank line before the test.
+/// The body ends at the first closing brace in column 0. The text is empty if the file has no such test.
+fn text_of(source: &str, name: &str) -> String {
+    let Some(at) = source.find(&format!("fn {name}(")) else {
+        return String::new();
+    };
+    let start = source[..at].rfind("\n\n").map_or(0, |blank| blank + 2);
+    let end = source[at..]
+        .find("\n}\n")
+        .map_or(source.len(), |close| at + close + 2);
+    source[start..end].to_string()
+}
+
+fn is_word(byte: u8) -> bool {
+    byte.is_ascii_alphanumeric() || byte == b'_'
+}
+
+/// True when `word` is in `text` with no word character before it and none after it.
+fn has_word(text: &str, word: &str) -> bool {
+    text.match_indices(word).any(|(at, _)| {
+        let before = text[..at].bytes().next_back();
+        let after = text[at + word.len()..].bytes().next();
+        !before.is_some_and(is_word) && !after.is_some_and(is_word)
+    })
+}
+
+/// True when `needle` is in `text` and no word character follows it.
+fn has_whole_name(text: &str, needle: &str) -> bool {
+    text.match_indices(needle).any(|(at, _)| {
+        !text[at + needle.len()..]
+            .bytes()
+            .next()
+            .is_some_and(is_word)
+    })
+}
+
+/// The word at the start of `text`, and the rest of `text`.
+fn word_and_rest(text: &str) -> (&str, &str) {
+    text.split_at(
+        text.bytes()
+            .position(|byte| !is_word(byte))
+            .unwrap_or(text.len()),
+    )
+}
+
+/// True when an `assert_eq!` or an `assert_ne!` in `text` compares the whole `read` with the whole `looks`.
+fn compares_the_whole_looks(text: &str) -> bool {
+    text.match_indices("assert_").any(|(at, _)| {
+        let rest = &text[at + "assert_".len()..];
+        let Some(rest) = rest
+            .strip_prefix("eq!(")
+            .or_else(|| rest.strip_prefix("ne!("))
+        else {
+            return false;
+        };
+        let (first, rest) = word_and_rest(rest.trim_start());
+        let Some(rest) = rest.trim_start().strip_prefix(',') else {
+            return false;
+        };
+        let (second, _) = word_and_rest(rest.trim_start());
+        ["read", "looks"].contains(&first) && ["read", "looks"].contains(&second)
+    })
+}
+
+/// True when `text` gives a line or a column as a number, for example `line: 3`.
+fn gives_a_place_as_a_number(text: &str) -> bool {
+    ["line", "column"].iter().any(|key| {
+        text.match_indices(key).any(|(at, _)| {
+            let before = text[..at].bytes().next_back();
+            let rest = text[at + key.len()..].trim_start();
+            !before.is_some_and(is_word)
+                && rest.strip_prefix(':').is_some_and(|number| {
+                    number
+                        .trim_start()
+                        .starts_with(|c: char| c.is_ascii_digit())
+                })
+        })
+    })
+}
+
+/// The looks that the writer leaves out because they are the default (the options of a cue stack) are not a difference.
+/// So the test compares the plan of each look, and it compares no whole `Looks` value. It keeps its 5 cases.
+#[test]
+fn the_looks_read_back_are_compared_by_the_plan_of_each_look() {
+    const NAME: &str = "looks_written_and_read_back_are_the_same_looks";
+    let text = text_of(&source("tests/file.rs"), NAME);
+    assert!(!text.is_empty(), "tests/file.rs has the test {NAME}");
+    assert!(
+        !compares_the_whole_looks(&text),
+        "{NAME} compares the whole looks read with the whole looks written: their private options differ for the default cue stack options"
+    );
+    assert!(
+        text.contains(".plan("),
+        "{NAME} compares the plan of each look"
+    );
+    for case in ["none", "red", "zero and black", "a rest", "two"] {
+        assert!(
+            text.contains(&format!("\"{case}\"")),
+            "{NAME} keeps the case \"{case}\""
+        );
+    }
+}
+
+/// The broken place comes from the written text: no number gives a line or a column.
+/// The test keeps `Unopened::Broken` and its 5 cases.
+#[test]
+fn the_broken_place_of_a_file_comes_from_the_written_text() {
+    const NAME: &str = "a_file_that_fails_a_check_of_the_commands_is_not_read";
+    let text = text_of(&source("tests/file.rs"), NAME);
+    assert!(!text.is_empty(), "tests/file.rs has the test {NAME}");
+    assert!(
+        !gives_a_place_as_a_number(&text),
+        "{NAME} gives the line or the column of a broken place as a number"
+    );
+    assert!(
+        text.contains("Unopened::Broken"),
+        "{NAME} still checks `Unopened::Broken`"
+    );
+    for case in [
+        "a version key",
+        "not JSON",
+        "a key it does not know",
+        "fixture 0",
+        "a name too long",
+    ] {
+        assert!(
+            text.contains(&format!("\"{case}\"")),
+            "{NAME} keeps the case \"{case}\""
+        );
+    }
+}
+
+/// The room of the outputs is the constant `OUTPUTS_ROOM`, not its value.
+/// The test keeps the check of the reserved room: `show_file::LIMIT.most`.
+#[test]
+fn the_room_of_the_outputs_comes_from_the_constant() {
+    const NAME: &str = "the_longest_outputs_fit_beside_a_patch_at_its_most";
+    let text = text_of(&source("tests/file.rs"), NAME);
+    assert!(!text.is_empty(), "tests/file.rs has the test {NAME}");
+    assert!(
+        !has_word(&text, "2154"),
+        "{NAME} gives the room of the outputs as the number 2154"
+    );
+    assert!(
+        has_whole_name(&text, "show_file::OUTPUTS_ROOM"),
+        "{NAME} takes the room of the outputs from `show_file::OUTPUTS_ROOM`"
+    );
+    assert!(
+        text.contains("show_file::LIMIT.most"),
+        "{NAME} still checks the reserved room: `show_file::LIMIT.most`"
+    );
+}

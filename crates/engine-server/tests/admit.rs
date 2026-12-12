@@ -7,6 +7,7 @@
 //! thread of the blocking pool, and an edit admitted after `Stop` is refused.
 
 mod common;
+mod test_waits;
 
 use common::{Heard, Socket, answer, command, connect, open, send, serve};
 use engine::Unsent;

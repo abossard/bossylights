@@ -2,12 +2,14 @@
 //! end and checks every byte; "unplugging" closes that end, and the port thread opens a
 //! new port by itself.
 
+#![deny(warnings)]
 #![expect(
     clippy::disallowed_methods,
     reason = "the test waits between frames; it is not the output thread"
 )]
 
 mod common;
+mod test_waits;
 
 use common::{ASKED, Fake, read_message};
 use outputs::dmx_usb_pro::{DmxUsbPro, Find, MESSAGE, Settings};

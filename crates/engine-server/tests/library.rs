@@ -3,6 +3,7 @@
 //! `Fixture` and `Failures`. A broken file is counted and named; the engine runs on.
 
 mod common;
+mod test_waits;
 
 use futures_util::{SinkExt, StreamExt};
 use serde_json::{Value, json};
@@ -446,6 +447,204 @@ async fn every_client_sees_the_same_library_in_the_same_frame() {
         }
     }
     assert_eq!(asked, subscribed);
+}
+
+/// The code of the test `every_client_sees_the_same_library_in_the_same_frame`, with no comment:
+/// a comment that names a count is no count.
+fn same_frame_test_code() -> String {
+    let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/library.rs");
+    let code = code_without_comments(&fs::read_to_string(path).unwrap());
+    let name = "every_client_sees_the_same_library_in_the_same_frame";
+    let at = code
+        .match_indices(&format!("fn {name}("))
+        .map(|(at, _)| at)
+        .next()
+        .unwrap_or_else(|| panic!("tests/library.rs has the test {name}"));
+    let line = code[..at].rfind('\n').map_or(0, |end| end + 1);
+    let indent: String = code[line..at]
+        .chars()
+        .take_while(|c| c.is_whitespace())
+        .collect();
+    let end = code[at..].find(&format!("\n{indent}}}\n")).unwrap() + at;
+    code[at..end + indent.len() + 3].to_string()
+}
+
+/// The code of a Rust source with no comment: a block comment and a line comment that
+/// starts a line or follows a space are gone.
+fn code_without_comments(source: &str) -> String {
+    let (open, close) = (concat!("/", "*"), concat!("*", "/"));
+    let mut kept = String::new();
+    let mut rest = source;
+    while let Some(from) = rest.find(open) {
+        let Some(length) = rest[from + open.len()..].find(close) else {
+            break;
+        };
+        kept.push_str(&rest[..from]);
+        rest = &rest[from + open.len() + length + close.len()..];
+    }
+    kept.push_str(rest);
+    let marker = concat!("/", "/");
+    let before_comment = |line: &str| -> String {
+        if line.starts_with(marker) {
+            return String::new();
+        }
+        for (at, c) in line.char_indices() {
+            let end = at + c.len_utf8();
+            if c.is_whitespace() && line[end..].starts_with(marker) {
+                return line[..end].to_string();
+            }
+        }
+        line.to_string()
+    };
+    kept.split('\n')
+        .map(before_comment)
+        .collect::<Vec<_>>()
+        .join("\n")
+}
+
+fn is_word(byte: u8) -> bool {
+    byte.is_ascii_alphanumeric() || byte == b'_'
+}
+
+/// True when `text` has `word` with no word character before it or after it.
+fn has_word(text: &str, word: &str) -> bool {
+    text.match_indices(word).any(|(at, _)| {
+        (at == 0 || !is_word(text.as_bytes()[at - 1]))
+            && text
+                .as_bytes()
+                .get(at + word.len())
+                .is_none_or(|byte| !is_word(*byte))
+    })
+}
+
+/// The text from `at`, with its leading space cut.
+fn after_space(text: &str, at: usize) -> &str {
+    text[at..].trim_start()
+}
+
+/// The text after each comparison sign `<` or `>` that is no part of `=>` or `->`, with an `=` and the space cut.
+fn after_comparisons(code: &str) -> Vec<&str> {
+    let bytes = code.as_bytes();
+    (0..bytes.len())
+        .filter(|&at| matches!(bytes[at], b'<' | b'>'))
+        .filter(|&at| at == 0 || !matches!(bytes[at - 1], b'=' | b'-'))
+        .map(|at| after_space(code, at + 1 + usize::from(bytes.get(at + 1) == Some(&b'='))))
+        .collect()
+}
+
+/// A number that no requirement gives: a loop from 0 to a number (the copies of the
+/// definitions), and a count compared with 5 or 200, or with a digit after `.count()`.
+fn fixed_number(body: &str) -> Option<&str> {
+    let from_zero = body.match_indices("0..").find(|(at, _)| {
+        let rest = body[at + 3..].strip_prefix('=').unwrap_or(&body[at + 3..]);
+        (*at == 0 || !is_word(body.as_bytes()[at - 1]))
+            && rest.trim_start().starts_with(|c: char| c.is_ascii_digit())
+    });
+    let counted = body.match_indices(".count()").find(|(at, text)| {
+        let rest = after_space(body, at + text.len());
+        let rest = rest
+            .strip_prefix(['<', '>'])
+            .map(|rest| rest.strip_prefix('=').unwrap_or(rest));
+        rest.is_some_and(|rest| rest.trim_start().starts_with(|c: char| c.is_ascii_digit()))
+    });
+    let compared = after_comparisons(body).into_iter().find(|rest| {
+        ["5", "200"].iter().any(|number| {
+            rest.strip_prefix(number)
+                .is_some_and(|tail| tail.bytes().next().is_none_or(|byte| !is_word(byte)))
+        })
+    });
+    from_zero
+        .map(|(at, _)| &body[at..])
+        .or(counted.map(|(at, _)| &body[at..]))
+        .or(compared)
+}
+
+/// True when the code finds the first picture of a frame: a search from the start with the word `frame` in its test.
+fn picks_the_first_picture(code: &str) -> bool {
+    code.match_indices(".iter()").any(|(at, text)| {
+        let search = || -> Option<bool> {
+            let rest = after_space(code, at + text.len()).strip_prefix('.')?;
+            let rest = rest
+                .strip_prefix("find")
+                .or_else(|| rest.strip_prefix("position"))?;
+            let rest = rest.strip_prefix('(')?.trim_start().strip_prefix('|')?;
+            let rest = rest[rest.find(['|', '\n'])?..].strip_prefix('|')?;
+            Some(has_word(
+                &rest[..rest.find([')', '\n']).unwrap_or(rest.len())],
+                "frame",
+            ))
+        };
+        search() == Some(true)
+    })
+}
+
+/// True when the code finds the last picture of a frame: a search from the end, the last item, or a map that a later picture replaces.
+fn picks_the_last_picture(code: &str) -> bool {
+    [".rfind(", ".rev()", ".last()", ".insert(", ".and_modify("]
+        .iter()
+        .any(|form| code.contains(form))
+        || code.match_indices(".collect::<").any(|(at, text)| {
+            let rest = after_space(code, at + text.len());
+            rest.starts_with("BTreeMap") || rest.starts_with("HashMap")
+        })
+}
+
+/// True when the code asserts that a client saw the picture `Reading`: an `assert!` with `.any(` and the word.
+fn needs_the_picture_reading(code: &str) -> bool {
+    code.match_indices("assert!(").any(|(at, text)| {
+        let from = at + text.len();
+        let end = code[from..]
+            .find(';')
+            .map_or(code.len(), |length| from + length);
+        let statement = &code[from..end];
+        statement
+            .find(".any(")
+            .is_some_and(|any| statement[any..].contains("\"Reading\""))
+    })
+}
+
+/// The test of the same library in the same frame starts its engine with the virtual clock,
+/// and it has no number that no requirement gives, such as the copies of the definitions
+/// or a fixed count of pictures: the clock gives the frames.
+#[test]
+fn the_same_library_test_runs_on_the_virtual_clock_with_no_fixed_count() {
+    let body = same_frame_test_code();
+    let flag = concat!("\"--", "clock\"");
+    let virtual_clock = body.match_indices(flag).any(|(at, _)| {
+        body[at + flag.len()..]
+            .trim_start()
+            .strip_prefix(',')
+            .is_some_and(|rest| rest.trim_start().starts_with("\"virtual\""))
+    });
+    assert!(
+        virtual_clock,
+        "the test starts the engine with --clock virtual"
+    );
+    assert_eq!(
+        fixed_number(&body),
+        None,
+        "the test has a number that no requirement gives: the copies of the definitions, or a fixed count of pictures"
+    );
+}
+
+/// The test of the same library in the same frame compares the last picture of each frame:
+/// a frame can have a second picture. It does not assert that a client saw the picture
+/// `Reading`, because the engine can read the folder before the client looks.
+#[test]
+fn the_same_library_test_compares_the_last_picture_of_each_frame() {
+    let body = same_frame_test_code();
+    assert!(
+        !picks_the_first_picture(&body),
+        "the test compares the first picture of a frame, and a frame can have a second one"
+    );
+    assert!(
+        picks_the_last_picture(&body),
+        "the test compares the last picture of each frame"
+    );
+    assert!(
+        !needs_the_picture_reading(&body),
+        "the test asserts that a client saw the picture Reading, and the folder can be read before the client looks"
+    );
 }
 
 /// The Generic RGB definition, its maker and model replaced.

@@ -1,3 +1,5 @@
+#![deny(warnings)]
+
 use engine::Unsent;
 use engine::{
     Begun, ChannelNumbers, Color, Command, Engine, OutputNumber, Refusal, Rgb, RunNumbers, Target,
@@ -7,6 +9,8 @@ use engine::{
 #[expect(clippy::disallowed_types, reason = "the test listens to a real output")]
 #[path = "../../outputs/tests/common/stream.rs"]
 mod stream;
+#[path = "../../outputs/tests/test_waits/mod.rs"]
+mod test_waits;
 
 #[test]
 fn a_grab_update_can_fill_the_last_place_left_by_an_output_resize() {
@@ -94,5 +98,24 @@ fn a_grab_update_can_fill_the_last_place_left_by_an_output_resize() {
             .universes
             .count(),
         2
+    );
+}
+
+/// A test of a route checks the change that its action causes, not a count of queue places.
+/// So no word of this file gives the size of the queue.
+#[test]
+fn the_route_tests_count_no_queue_places() {
+    let source = include_str!("routes.rs");
+    let size = concat!("QUE", "UE");
+    assert!(!source.is_empty(), "tests/routes.rs has text");
+    let counts_places = source.match_indices(size).any(|(at, _)| {
+        let before = source[..at].bytes().next_back();
+        let after = source[at + size.len()..].bytes().next();
+        let word = |byte: u8| byte.is_ascii_alphanumeric() || byte == b'_';
+        !before.is_some_and(word) && !after.is_some_and(word)
+    });
+    assert!(
+        !counts_places,
+        "tests/routes.rs counts queue places: the loop over the places and the comment on the last place give the size of the queue"
     );
 }

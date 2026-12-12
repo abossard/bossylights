@@ -1,8 +1,12 @@
 //! A stalled free thread bounds the occupied return entries while the tick drains its
 //! command FIFO and the reader stops polling.
+
+#![deny(warnings)]
 #![cfg(feature = "test-support")]
 
 mod mock;
+#[path = "../../outputs/tests/test_waits/mod.rs"]
+mod test_waits;
 
 use engine::Unsent;
 use engine::{

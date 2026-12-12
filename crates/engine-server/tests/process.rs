@@ -5,6 +5,8 @@ mod child;
 mod common;
 #[path = "process/stop_send.rs"]
 mod stop_send;
+mod test_text;
+mod test_waits;
 #[path = "process/tick_failure.rs"]
 mod tick_failure;
 

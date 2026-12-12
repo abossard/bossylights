@@ -9,6 +9,7 @@
 //! `Reveal` shows what is under it; a hand stays above every look until released, whatever
 //! the settings (#416).
 
+use crate::test_text::{PLAY_KEYS, PLAYING};
 use crate::wire_common as common;
 
 use common::{Heard, Socket, Wire, answer, command, connect, holds, open_virtual, send};
@@ -460,4 +461,26 @@ async fn a_grab_holds_until_its_end_or_release_on_dmx() {
     send(s, &json!("Stop")).await;
     assert_eq!(answer(s).await, json!("Stopping"));
     stop_adapter.store(true, Ordering::Relaxed);
+}
+
+/// A play test checks the look, the priority and the state of a play. It compares no
+/// level, cue or start, because the action changes none of them, and it still checks that
+/// a play has the state Playing.
+#[test]
+fn the_priority_test_checks_the_look_the_priority_and_the_state_of_a_play_and_no_level_cue_or_start()
+ {
+    let source = include_str!("who_wins_on_the_wire.rs");
+    assert!(
+        !source.is_empty(),
+        "scenarios/wire/who_wins_on_the_wire.rs has text"
+    );
+    assert_eq!(
+        PLAY_KEYS.iter().find(|key| source.contains(**key)),
+        None,
+        "scenarios/wire/who_wins_on_the_wire.rs compares the level, the cue or the start of a play, and the action changes none of them"
+    );
+    assert!(
+        source.contains(PLAYING),
+        "scenarios/wire/who_wins_on_the_wire.rs still checks that a play has the state Playing"
+    );
 }

@@ -1,87 +1,20 @@
-import { spawn } from "node:child_process";
-import { readFileSync } from "node:fs";
-import { join } from "node:path";
 import { connect, query, sent } from "../api";
 import { expect, test } from "../engine";
 import { useLayout } from "../layout";
-import { targetArgs } from "../rust-tests";
 
-// LIBRARY-SAME-FRAME (FR10 monitoring, DP10.1 decoder, DP2 rig library): every client sees the same library in the same frame, and the Rust test of this rule runs on the virtual clock.
-// The test `every_client_sees_the_same_library_in_the_same_frame` has no UI path: it reads the pictures that the engine sends on the wire. So this test reads its source and runs it.
-// The engine of the test starts with `--clock virtual`, so its engine time stands still until a command or an advance. It compares the last picture of each frame, because a frame can have 2 pictures:
-// `Reading::look` sends the second one when the library or a found device changes. The test has no copies of the definitions and no fixed count of pictures: the clock gives the frames.
-// The second picture stays. The operator finds a DDP device and a fixture type while the engine time stands still, patches the dimmer from the library, and sets its Intensity to 100%.
+// LIBRARY-SAME-FRAME (FR10 monitoring, DP10.1 decoder, DP2 rig library): every client sees the same library in the same frame.
+// The Rust test `every_client_sees_the_same_library_in_the_same_frame` has no UI path: it reads the pictures that the engine sends on the wire. Its checks are in `crates/engine-server/tests/library.rs`.
+// The gate runs them with the test. The engine of the test starts with `--clock virtual`, so its engine time stands still until a command or an advance.
+// The second picture of a frame stays. The operator finds a DDP device and a fixture type while the engine time stands still, patches the dimmer from the library, and sets its Intensity to 100%.
 // Two clients that ask the engine see the same frame and the same library, and the debug mode of the output shows the exact DMX values.
 
-const FILE = "crates/engine-server/tests/library.rs";
-const NAME = "every_client_sees_the_same_library_in_the_same_frame";
-const SERVER = "crates/engine-server/src/lib.rs";
 const DIMMER = { maker: "Proel", model: "Analogue Dimmer 6Ch", mode: "1Ch Group Mode" };
 const ADDRESS = 24;
 
-/** The code of a Rust source with no comment: a comment that names a count is no count. */
-const codeOf = (source: string) =>
-  source
-    .replace(/\/\*[\s\S]*?\*\//g, "")
-    .split("\n")
-    .map((line) => line.replace(/(^|\s)\/\/.*$/, "$1"))
-    .join("\n");
-
-/** The code of one Rust test: from its `fn` to the closing brace at the indent of the `fn`. */
-const bodyOf = (code: string, name: string): string => {
-  const at = code.search(new RegExp(`\\bfn ${name}\\(`));
-  if (at < 0) return "";
-  const indent = code.slice(code.lastIndexOf("\n", at) + 1, at).match(/^\s*/)?.[0] ?? "";
-  return code.slice(at, code.indexOf(`\n${indent}}\n`, at) + indent.length + 3);
-};
-
-/** The engine starts with the virtual clock: the arguments `"--clock", "virtual"`. */
-const VIRTUAL = /"--clock"\s*,\s*"virtual"/;
-/** A number that no requirement gives: a loop from 0 to a number (the 50 copies of the definitions), and a count compared with a number (`< 5`, `< 200`). */
-const FIXED = /\b0\.\.=?\s*\d+|\.count\(\)\s*[<>]=?\s*\d|(?<![-=])[<>]=?\s*(?:5|200)\b/;
-/** The first picture of a frame wins: a search from the start for the frame. */
-const FIRST_WINS = /\.iter\(\)\s*\.(?:find|position)\(\s*\|[^|\n]*\|[^)\n]*\bframe\b/;
-/** The last picture of a frame wins: a search from the end, the last item, or a map that a later picture replaces. */
-const LAST_WINS = /\.rfind\(|\.rev\(\)|\.last\(\)|\.insert\(|\.and_modify\(|\.collect::<\s*(?:BTreeMap|HashMap)/;
-/** An assert that the engine had a picture `"Reading"`. The folder can be read before the client looks, so the result hangs on the threads. */
-const NEEDS_READING = /assert!\([^;]*\.any\([^;]*"Reading"/;
-/** `Reading::look` sends a picture when the finds change, also in the same frame. */
-const SECOND_PICTURE = /Finds::of\([^)]*\)\s*!=\s*\w+\.finds/;
-
-/** Runs `cargo test` in a target folder of its own. `cargo test` for `engine-server` replaces the engine program of the browser tests with a program for tests. */
-const cargoTest = (args: string[], names: string[]) =>
-  new Promise<{ code: number | null; out: string; err: string }>((done) => {
-    const child = spawn("cargo", ["test", ...args, "--", ...names, "--exact"], {
-      env: { ...process.env, CARGO_TARGET_DIR: join(process.cwd(), "target", "library-same-frame") },
-    });
-    const [out, err] = [[] as Buffer[], [] as Buffer[]];
-    child.stdout.on("data", (chunk: Buffer) => out.push(chunk));
-    child.stderr.on("data", (chunk: Buffer) => err.push(chunk));
-    child.on("close", (code) => done({ code, out: Buffer.concat(out).toString(), err: Buffer.concat(err).toString() }));
-  });
-
 test(
-  "every client sees the same library in the same frame: the Rust test runs on the virtual clock and compares the last picture of each frame with no fixed counts, and the operator finds a device and a fixture type while the engine time stands still, patches the dimmer from the library and sees 255 at 1/24",
+  "every client sees the same library in the same frame: the operator finds a device and a fixture type while the engine time stands still, patches the dimmer from the library and sees 255 at 1/24",
   { tag: ["@LIBRARY-SAME-FRAME"] },
   async ({ page, engine: ENGINE, network, clock }) => {
-    // The Rust test: the engine starts with the virtual clock, no fixed count is there, and the last picture of each frame is the one that is compared.
-    const body = bodyOf(codeOf(readFileSync(FILE, "utf8")), NAME);
-    expect(body, `${FILE} has the test ${NAME}`).not.toEqual("");
-    expect.soft(body, `${NAME} starts the engine with --clock virtual`).toMatch(VIRTUAL);
-    expect.soft(body.match(FIXED)?.[0], `${NAME} has a number that no requirement gives: the copies of the definitions, or a fixed count of pictures`).toBeUndefined();
-    expect.soft(body.match(FIRST_WINS)?.[0], `${NAME} compares the first picture of a frame, and a frame can have a second one`).toBeUndefined();
-    expect.soft(body, `${NAME} compares the last picture of each frame`).toMatch(LAST_WINS);
-    expect.soft(body.match(NEEDS_READING)?.[0], `${NAME} asserts that a client saw the picture Reading, and the folder can be read before the client looks`).toBeUndefined();
-    // The second picture of the same frame stays: `Reading::look` still sends it when the finds change.
-    expect.soft(codeOf(readFileSync(SERVER, "utf8")), `${SERVER} keeps the second picture of the same frame in Reading::look`).toMatch(SECOND_PICTURE);
-
-    // The Rust test passes, in the target that compiles its file.
-    const args = targetArgs(FILE) ?? [];
-    const run = await cargoTest(args, [NAME]);
-    expect.soft(run.out, `the module test ${NAME} of ${args.join(" ")}`).toMatch(new RegExp(`^test (?:\\S*::)?${NAME} \\.\\.\\. ok$`, "m"));
-    expect.soft(run.out, `the result of ${args.join(" ")}`).toMatch(/^test result: ok\. 1 passed; 0 failed;/m);
-    expect.soft(run.code, `${run.out.slice(-3000)}\n${run.err.slice(-1500)}`).toBe(0);
-
     // 2 clients that ask the engine see the same frame and the same library. The engine has read its library, and no engine frame ran for the 2 questions.
     const desk = await connect(ENGINE);
     try {

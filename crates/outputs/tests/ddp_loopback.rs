@@ -1,9 +1,12 @@
 //! A DDP output sends to a socket on this machine; every byte that arrives is checked.
 
+#![deny(warnings)]
 #![expect(
     clippy::disallowed_methods,
     reason = "the test sends frames at the output's rate; it is not the output thread"
 )]
+
+mod test_waits;
 
 use outputs::{Color, Device, Outcome, OutputKind, Rate};
 use std::net::{SocketAddr, UdpSocket};

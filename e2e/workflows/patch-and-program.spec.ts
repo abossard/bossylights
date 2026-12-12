@@ -10,7 +10,7 @@ const DIMMER ={ maker: "Proel", model: "Analogue Dimmer 6Ch", mode: "1Ch Group M
 // The Mover of the garage rig (Q58) is at 1/1 to 1/23, so the dimmer goes to the free address 1/24.
 // The debug mode of the output (Q50) shows 255 at 1/24, the Mover at rest (5 at 1/21), and 0 on each other channel of universe 1.
 const ADDRESS = 24;
-test("patch one dimmer at universe 1, address 24, set its intensity to full: the output sends 255 at 1/24", { tag: ["@PATCH-DIMMER"] }, async ({ page, engine: ENGINE }) => {
+test("patch one dimmer at universe 1, address 24, set its intensity to full: the output sends 255 at 1/24", { tag: ["@PATCH-DIMMER", "@WIRE-FIELDS"] }, async ({ page, engine: ENGINE }) => {
   const udp = createSocket("udp4");
   await new Promise<void>((bound) => udp.bind(0, "127.0.0.1", bound));
   const to = `127.0.0.1:${udp.address().port}`;

@@ -8,6 +8,7 @@
 //! the file the locator names, and a Save as names its new file there or does not happen.
 
 mod common;
+mod test_waits;
 
 use common::taken;
 use futures_util::{SinkExt, StreamExt};
@@ -1828,4 +1829,76 @@ async fn a_show_saved_as_opens_from_the_locator_and_lights_up() {
     assert!(taken(&command(&mut socket, red).await));
     until_ddp(&udp, &[255, 0, 0]).await;
     stop(&mut socket, &mut second).await;
+}
+
+/// The text of one test: its doc comment, its attribute and its body. The doc comment
+/// starts after the blank line before the test. The body ends at the first closing
+/// brace in column 0.
+fn text_of<'a>(source: &'a str, name: &str) -> &'a str {
+    let Some(at) = source.find(&format!("fn {name}(")) else {
+        return "";
+    };
+    let start = source[..at].rfind("\n\n").map_or(0, |blank| blank + 2);
+    let end = source[at..]
+        .find("\n}\n")
+        .map_or(source.len(), |close| at + close + 3);
+    &source[start..end]
+}
+
+/// A count of queue places that is a number in the text: the queue limit with a sign
+/// and a digit, or a digit run before "place" or "places".
+fn fixed_count(text: &str) -> Option<&str> {
+    let bytes = text.as_bytes();
+    let word = |at: usize| {
+        bytes
+            .get(at)
+            .is_some_and(|b| b.is_ascii_alphanumeric() || *b == b'_')
+    };
+    let limit = concat!("QUE", "UE");
+    for (at, _) in text.match_indices(limit) {
+        let after = text[at + limit.len()..].trim_start();
+        if let Some(rest) = after.strip_prefix(['-', '+'])
+            && rest.trim_start().starts_with(|c: char| c.is_ascii_digit())
+        {
+            return Some(&text[at..at + limit.len()]);
+        }
+    }
+    for (at, _) in text.match_indices(|c: char| c.is_ascii_digit()) {
+        if at > 0 && word(at - 1) {
+            continue;
+        }
+        let digits = text[at..].bytes().take_while(u8::is_ascii_digit).count();
+        let rest = &text[at + digits..];
+        let Some(noun) = rest
+            .strip_prefix(char::is_whitespace)
+            .map(str::trim_start)
+            .and_then(|rest| rest.strip_prefix("place"))
+        else {
+            continue;
+        };
+        let plural = noun.strip_prefix('s').unwrap_or(noun);
+        if !plural.starts_with(|c: char| c.is_ascii_alphanumeric() || c == '_') {
+            return Some(&text[at..at + digits]);
+        }
+    }
+    None
+}
+
+/// The two tests that fill the queue give no count of queue places as a number. The
+/// room that is left comes from the commands that the open needs.
+#[test]
+fn the_tests_of_a_refused_show_open_give_no_count_of_queue_places() {
+    let source = include_str!("show.rs");
+    for name in [
+        "a_show_open_is_atomic_if_admission_runs_out_of_room",
+        "a_show_opens_whole_or_not_at_all",
+    ] {
+        let text = text_of(source, name);
+        assert!(!text.is_empty(), "show.rs has the test {name}");
+        assert_eq!(
+            fixed_count(text),
+            None,
+            "the test {name} gives a count of queue places as a number"
+        );
+    }
 }

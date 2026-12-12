@@ -1,7 +1,11 @@
 //! The state leaves the tick thread as one snapshot: a reader sends an empty box, the
 //! tick thread fills it at the end of a wake and sends it back.
 
+#![deny(warnings)]
+
 mod mock;
+#[path = "../../outputs/tests/test_waits/mod.rs"]
+mod test_waits;
 
 use engine::{ChannelNumbers, Command, Engine, OutputNumber, Rate, RunNumbers, Universes};
 

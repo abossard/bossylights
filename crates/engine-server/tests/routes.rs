@@ -4,6 +4,7 @@ mod common;
 #[path = "../../outputs/tests/common/stream.rs"]
 mod stream;
 use stream::receiver as ddp;
+mod test_waits;
 #[path = "../../outputs/tests/common/mod.rs"]
 mod usb;
 

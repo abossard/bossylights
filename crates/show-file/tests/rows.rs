@@ -144,3 +144,67 @@ fn a_wave_with_four_swatches_fits_the_room_of_a_row() {
     let line = serde_json::to_string(&saved).unwrap();
     assert!(line.len() <= room, "{} bytes", line.len());
 }
+
+/// The text of a file of this crate, from its path in the crate.
+fn source(path: &str) -> String {
+    std::fs::read_to_string(std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join(path)).unwrap()
+}
+
+/// The text of one test: its doc comment, its attribute and its body.
+/// The doc comment starts after the blank line before the test.
+/// The body ends at the first closing brace in column 0. The text is empty if the file has no such test.
+fn text_of(source: &str, name: &str) -> String {
+    let Some(at) = source.find(&format!("fn {name}(")) else {
+        return String::new();
+    };
+    let start = source[..at].rfind("\n\n").map_or(0, |blank| blank + 2);
+    let end = source[at..]
+        .find("\n}\n")
+        .map_or(source.len(), |close| at + close + 2);
+    source[start..end].to_string()
+}
+
+fn is_word(byte: u8) -> bool {
+    byte.is_ascii_alphanumeric() || byte == b'_'
+}
+
+/// True when `needle` is in `text` and no word character follows it.
+fn has_whole_name(text: &str, needle: &str) -> bool {
+    text.match_indices(needle).any(|(at, _)| {
+        !text[at + needle.len()..]
+            .bytes()
+            .next()
+            .is_some_and(is_word)
+    })
+}
+
+/// True when an `assert!` in `text` compares the length of a value with `room`.
+fn asserts_the_length_within_the_room(text: &str) -> bool {
+    text.match_indices("assert!(").any(|(at, _)| {
+        let arguments = &text[at + "assert!(".len()..];
+        let arguments = &arguments[..arguments.find(';').unwrap_or(arguments.len())];
+        arguments.match_indices(".len()").any(|(len, _)| {
+            arguments[len + ".len()".len()..]
+                .trim_start()
+                .strip_prefix("<=")
+                .is_some_and(|rest| rest.trim_start().starts_with("room"))
+        })
+    })
+}
+
+/// The room of a row is `LOOKS_ROOM` less the sum of all other rooms. The test takes the room from `show_file::LOOKS_ROOM`
+/// and checks the length of the row against it. A test that subtracts each room by name breaks, or goes wrong without an error, when a room is new.
+#[test]
+fn the_room_of_a_row_is_the_looks_room_less_the_one_sum_of_the_other_rooms() {
+    const NAME: &str = "a_wave_with_four_swatches_fits_the_room_of_a_row";
+    let wave = text_of(&source("tests/rows.rs"), NAME);
+    assert!(!wave.is_empty(), "tests/rows.rs has the test {NAME}");
+    assert!(
+        has_whole_name(&wave, "show_file::LOOKS_ROOM"),
+        "{NAME} takes the room of a row from `show_file::LOOKS_ROOM`"
+    );
+    assert!(
+        asserts_the_length_within_the_room(&wave),
+        "{NAME} still checks the length of the row against the room"
+    );
+}

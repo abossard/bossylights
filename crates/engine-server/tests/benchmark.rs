@@ -4,6 +4,8 @@
 mod burst;
 #[path = "../examples/shared/rig.rs"]
 mod rig;
+mod test_text;
+mod test_waits;
 
 use burst::{burst_schedule, fill};
 use engine::{
@@ -12,6 +14,7 @@ use engine::{
 };
 use rig::{RED, Workload, colour, prepare, send, wave_group};
 use std::time::Duration;
+use test_text::{test_names, text_of, words};
 
 /// Takes every frame and sends it nowhere.
 struct Nowhere;
@@ -146,4 +149,27 @@ fn measured_rigs_patch_all_the_pixels_and_run_the_expected_roots() {
             "{case}"
         );
     }
+}
+
+/// The burst test and the test of the measured rigs are the successors of the 2 unit tests
+/// of the same name in the example. The burst keeps the delta rule: it gives no count of
+/// queue places as a number.
+#[test]
+fn the_successors_of_the_unit_tests_of_the_example_are_here_and_the_burst_counts_no_queue_places() {
+    const BURST: &str = "a_burst_at_the_limit_fills_one_wake_with_manual_sends_and_thirty_swaps";
+    const RIGS: &str = "measured_rigs_patch_all_the_pixels_and_run_the_expected_roots";
+    let source = include_str!("benchmark.rs");
+    for name in [BURST, RIGS] {
+        assert!(
+            test_names(source).contains(&name),
+            "tests/benchmark.rs has the test {name}, the successor of the unit test {name} of the example"
+        );
+    }
+    let burst = text_of(source, BURST);
+    assert!(!burst.is_empty(), "tests/benchmark.rs has the test {BURST}");
+    assert_eq!(
+        words(&burst).find(|word| [concat!("QUE", "UE"), "226", "227", "256"].contains(word)),
+        None,
+        "{BURST}, the successor of the unit test {BURST}, counts queue places"
+    );
 }

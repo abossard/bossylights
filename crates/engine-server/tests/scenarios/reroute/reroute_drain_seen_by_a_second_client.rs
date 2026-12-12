@@ -1,6 +1,7 @@
 //! A second client observes the run while the adapter drains its last old write.
 
 use crate::output_stream as stream;
+use crate::test_text::test_names;
 use crate::wire_common as common;
 
 use engine::{Color, Device, Engine, Outcome, Rate, Universes, Wakes};
@@ -134,5 +135,16 @@ async fn a_second_clients_picture_keeps_the_old_run_until_the_reroute_is_accepte
         (state_run, project_run),
         (&json!(1), &json!(1)),
         "picture during drain, before the writer gets Accepted"
+    );
+}
+
+/// The unit test `an_output_edit_that_waits_for_a_cutover_holds_no_turn` has its successor
+/// in this file: the test of the picture of a second client during a reroute covers it.
+#[test]
+fn the_unit_test_of_an_output_edit_behind_a_cutover_has_its_successor_here() {
+    let successor = "a_second_clients_picture_keeps_the_old_run_until_the_reroute_is_accepted";
+    assert!(
+        test_names(include_str!("reroute_drain_seen_by_a_second_client.rs")).contains(&successor),
+        "scenarios/reroute/reroute_drain_seen_by_a_second_client.rs has the test {successor}, the successor of an_output_edit_that_waits_for_a_cutover_holds_no_turn"
     );
 }

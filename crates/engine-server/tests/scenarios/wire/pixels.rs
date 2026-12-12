@@ -3,6 +3,7 @@
 //! stream (universe 2, addresses 169 to 172), every other byte 0. The strip is refused
 //! until an output streams its universes, and that output cannot go while it is patched.
 
+use crate::test_text::OPTIONS_KEYS;
 use crate::wire_common as common;
 
 use common::{holds, taken};
@@ -154,4 +155,17 @@ async fn a_strip_of_300_rgbw_pixels_on_universes_1_to_3_pixel_171_green_sends_0_
     assert!(taken(&command(&mut socket, white).await));
     expected[680..684].copy_from_slice(&[0, 0, 0, 255]);
     until_frame(&udp, &expected).await;
+}
+
+/// A patch test checks the row that the patch adds. It compares no key of the options of
+/// the fixture, because a patch changes no option.
+#[test]
+fn the_pixel_test_checks_the_row_that_the_patch_adds_and_no_option_of_the_fixture() {
+    let source = include_str!("pixels.rs");
+    assert!(!source.is_empty(), "scenarios/wire/pixels.rs has text");
+    assert_eq!(
+        OPTIONS_KEYS.iter().find(|key| source.contains(**key)),
+        None,
+        "scenarios/wire/pixels.rs compares the options of a fixture, and a patch changes no option"
+    );
 }

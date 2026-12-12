@@ -1,6 +1,9 @@
+#![deny(warnings)]
 #![cfg(feature = "test-support")]
 
 mod mock;
+#[path = "../../outputs/tests/test_waits/mod.rs"]
+mod test_waits;
 
 use engine::{
     Begun, ChannelNumbers, Color, Command, Engine, Palette, Pattern, Rate, Rgb, RunNumbers, Sender,

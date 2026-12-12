@@ -2,6 +2,7 @@
 
 use super::child::{Running, exited, stderr};
 use crate::common as wire;
+use crate::test_text::test_names;
 
 use engine::{Engine, Universes};
 use futures_util::{SinkExt, StreamExt};
@@ -274,4 +275,15 @@ async fn an_unwound_tick_closes_clients_and_exits_without_replacing_the_last_fra
             }
         }
     }
+}
+
+/// The unit test of the same name in `main.rs` has its successor in this file: the moved
+/// test.
+#[test]
+fn the_unit_test_of_an_unwound_tick_has_its_successor_here() {
+    let successor = "an_unwound_tick_closes_clients_and_exits_without_replacing_the_last_frame";
+    assert!(
+        test_names(include_str!("tick_failure.rs")).contains(&successor),
+        "process/tick_failure.rs has the test {successor}, the successor of the unit test {successor}"
+    );
 }

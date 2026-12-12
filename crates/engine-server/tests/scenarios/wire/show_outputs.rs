@@ -859,3 +859,63 @@ async fn a_shown_output_reroutes_through_the_cutover() {
     assert!(!slots.is_empty(), "no frame on the adapter");
     assert!(slots.iter().all(|slot| *slot == 0x80), "{slots:02X?}");
 }
+
+/// A number and the word of the outputs that a plus joins, as in "a number plus the
+/// outputs of the show": the start of the number in the text.
+fn number_plus_outputs(text: &str) -> Option<usize> {
+    let outputs = concat!("out", "puts");
+    for (plus, _) in text.match_indices('+') {
+        if !text[plus + 1..].trim_start().starts_with(outputs) {
+            continue;
+        }
+        let before = text[..plus].trim_end();
+        let digits = before.bytes().rev().take_while(u8::is_ascii_digit).count();
+        let start = before.len() - digits;
+        let word_before = before[..start]
+            .bytes()
+            .next_back()
+            .is_some_and(|b| b.is_ascii_alphanumeric() || b == b'_');
+        if digits > 0 && !word_before && before.as_bytes()[start] != b'0' {
+            return Some(start);
+        }
+    }
+    None
+}
+
+/// A call of the length that a plus joins to a number in the same statement: the text
+/// from the call to the end of its line.
+fn length_plus_number(text: &str) -> Option<&str> {
+    let call = concat!("len", "()");
+    for (at, _) in text.match_indices(call) {
+        let from = at + call.len();
+        let rest = &text[from..];
+        let line = rest.find([';', '\n']).unwrap_or(rest.len());
+        for (plus, _) in rest[..line].match_indices('+') {
+            if rest[plus + 1..]
+                .trim_start()
+                .starts_with(|c: char| ('1'..='9').contains(&c))
+            {
+                return Some(&text[at..from + line]);
+            }
+        }
+    }
+    None
+}
+
+/// The test of a show with outputs counts no command as a number. The open takes its
+/// commands from the outputs that the show lists.
+#[test]
+fn a_show_open_counts_its_commands_from_its_outputs_and_not_as_a_number() {
+    let source = include_str!("show_outputs.rs");
+    assert!(!source.is_empty(), "show_outputs.rs has text");
+    assert_eq!(
+        number_plus_outputs(source),
+        None,
+        "show_outputs.rs gives the commands of a show open as a number plus the outputs"
+    );
+    assert_eq!(
+        length_plus_number(source),
+        None,
+        "show_outputs.rs gives the commands of a show open as a length plus a number"
+    );
+}

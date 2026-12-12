@@ -107,7 +107,7 @@ async function expectLevel(options: Locator, level: "Low" | "Normal" | "High") {
 // A press on a level sets it on the cue stack at once. Press "Cue stack options" again to close the options: the next press on a button starts or stops its cue stack.
 // The glossary gets the term "Cue stack options": the settings of one cue stack, for example its priority level.
 // "Cue stack options" is a button of Execute, so the older test in cue-record.spec.ts now counts the cue stack buttons only on the grid of Execute.
-test("Set the priority level of a cue stack to High in Execute. Start it and a Normal cue stack with a higher intensity on the same fixture: the output sends the values of the High cue stack", { tag: ["@PRIORITY-HIGH", "@EXEC-BUTTON-MODES"] }, async ({ page, engine: ENGINE, show, openShow }, testInfo) => {
+test("Set the priority level of a cue stack to High in Execute. Start it and a Normal cue stack with a higher intensity on the same fixture: the output sends the values of the High cue stack", { tag: ["@PRIORITY-HIGH", "@EXEC-BUTTON-MODES", "@PUBLIC-API-TESTS"] }, async ({ page, engine: ENGINE, show, openShow }, testInfo) => {
   const udp = createSocket("udp4");
   await new Promise<void>((bound) => udp.bind(0, "127.0.0.1", bound));
   const to = `127.0.0.1:${udp.address().port}`;

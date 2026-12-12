@@ -2,6 +2,8 @@
 //! engine and real stream packets. Expected values from output-cutover.md (T4, T9) and
 //! docs/engine.md ("No invalid patch": `StreamsFixture`).
 
+#![deny(warnings)]
+
 #[path = "../../outputs/tests/common/stream.rs"]
 #[expect(
     clippy::disallowed_types,
@@ -10,6 +12,8 @@
 mod stream;
 
 mod mock;
+#[path = "../../outputs/tests/test_waits/mod.rs"]
+mod test_waits;
 
 use engine::*;
 use engine_core::Pixels;

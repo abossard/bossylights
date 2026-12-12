@@ -1,5 +1,10 @@
 //! From the unit tests of the tick: output health through the stepped engine.
 
+#![deny(warnings)]
+
+#[path = "../../outputs/tests/test_waits/mod.rs"]
+mod test_waits;
+
 use engine::*;
 use engine_core::health::HealthSample;
 use engine_core::{LATENCY_BUCKETS, bucket};
@@ -300,5 +305,150 @@ fn scorecard_stamps_the_admission_and_the_device_handoff() {
             (output, first, first, Outcome::Accepted),
             (output, due, handed, Outcome::Accepted),
         ]
+    );
+}
+
+fn is_word(byte: u8) -> bool {
+    byte.is_ascii_alphanumeric() || byte == b'_'
+}
+
+/// The text of one test: its doc comment, its attributes and its body, with the definitions of the constants of its file that it uses.
+/// The doc comment starts after the blank line before the test.
+/// The body ends at the first closing brace at the indent of the `fn`. The text is empty if the file has no such test.
+fn text_of(source: &str, name: &str) -> String {
+    let head = format!("fn {name}(");
+    let Some(at) = source
+        .match_indices(&head)
+        .map(|(at, _)| at)
+        .find(|at| !source[..*at].bytes().next_back().is_some_and(is_word))
+    else {
+        return String::new();
+    };
+    let line = source[..at].rfind('\n').map_or(0, |newline| newline + 1);
+    let indent = &source[line..at][..source[line..at].len() - source[line..at].trim_start().len()];
+    let start = source[..at].rfind("\n\n").map_or(0, |blank| blank + 2);
+    let end = source[at..]
+        .find(&format!("\n{indent}}}\n"))
+        .map_or(source.len(), |close| at + close + indent.len() + 3);
+    let body = &source[start..end];
+    let constants = source.match_indices("const ").filter_map(|(at, _)| {
+        let name: String = source[at + "const ".len()..]
+            .bytes()
+            .take_while(|byte| byte.is_ascii_uppercase() || byte.is_ascii_digit() || *byte == b'_')
+            .map(char::from)
+            .collect();
+        let line = source[..at].rfind('\n').map_or(0, |newline| newline + 1);
+        let declaration = source[line..at].trim_start();
+        let declares = declaration.is_empty() || declaration.starts_with("pub");
+        let uses = name.starts_with(|c: char| c.is_ascii_uppercase())
+            && body.match_indices(&name).any(|(at, _)| {
+                !body[..at].bytes().next_back().is_some_and(is_word)
+                    && !body[at + name.len()..].bytes().next().is_some_and(is_word)
+            });
+        (declares && uses).then(|| {
+            source[line..source[at..]
+                .find(';')
+                .map_or(source.len(), |end| at + end + 1)]
+                .to_string()
+        })
+    });
+    std::iter::once(body.to_string())
+        .chain(constants)
+        .collect::<Vec<_>>()
+        .join("\n")
+}
+
+/// The arguments of each assert in `text`: the text between `assert!(` and the first `);`.
+fn assert_arguments(text: &str) -> Vec<&str> {
+    let mut found = Vec::new();
+    let mut from = 0;
+    while let Some(at) = text[from..].find("assert") {
+        let start = from + at + "assert".len();
+        let rest = &text[start..];
+        let rest = rest
+            .strip_prefix("_eq")
+            .or_else(|| rest.strip_prefix("_ne"))
+            .unwrap_or(rest);
+        let Some(arguments) = rest.strip_prefix("!(") else {
+            from = start;
+            continue;
+        };
+        let Some(end) = arguments.find(");") else {
+            break;
+        };
+        found.push(&arguments[..end]);
+        from = text.len() - arguments.len() + end + 2;
+    }
+    found
+}
+
+/// The items of a tuple of 2 to 4 items that follows an opening parenthesis: names (`first`) and numbers (`1`).
+fn tuple_items(text: &str) -> Option<Vec<&str>> {
+    let mut items = Vec::new();
+    let mut rest = text;
+    loop {
+        rest = rest.trim_start();
+        let end = if rest.starts_with(|c: char| c.is_ascii_lowercase() || c == '_') {
+            rest.bytes().position(|byte| !is_word(byte))
+        } else if rest.starts_with(|c: char| c.is_ascii_digit()) {
+            rest.bytes()
+                .position(|byte| !(byte.is_ascii_digit() || byte == b'_'))
+        } else {
+            return None;
+        };
+        let (item, after) = rest.split_at(end.unwrap_or(rest.len()));
+        items.push(item);
+        rest = after.trim_start();
+        if let Some(next) = rest.strip_prefix(',') {
+            if items.len() == 4 {
+                return None;
+            }
+            rest = next;
+        } else if rest.starts_with(')') {
+            return (items.len() >= 2).then_some(items);
+        } else {
+            return None;
+        }
+    }
+}
+
+/// A command number as a number: a tuple in an assert with a number beside a name, for example `(1, first)`.
+fn command_number(text: &str) -> Option<String> {
+    assert_arguments(text)
+        .into_iter()
+        .flat_map(|arguments| {
+            arguments
+                .match_indices('(')
+                .filter_map(|(open, _)| tuple_items(&arguments[open + 1..]))
+                .collect::<Vec<_>>()
+        })
+        .find(|items| {
+            items
+                .iter()
+                .any(|item| item.starts_with(|c: char| c.is_ascii_digit()))
+                && items
+                    .iter()
+                    .any(|item| item.starts_with(|c: char| c.is_ascii_lowercase() || c == '_'))
+        })
+        .map(|items| format!("({})", items.join(", ")))
+}
+
+/// The scorecard test is the successor of the unit test of the same name in the tick.
+/// It checks the command numbers that the engine sent, not numbers that a person wrote down.
+/// So no tuple in its asserts has a number beside a name.
+#[test]
+fn the_scorecard_test_takes_the_command_numbers_from_the_commands_that_it_sent() {
+    const NAME: &str = "scorecard_stamps_the_admission_and_the_device_handoff";
+    let text = text_of(include_str!("health.rs"), NAME);
+    assert!(!text.is_empty(), "tests/health.rs has the test {NAME}");
+    let attributes = &text[..text.find(&format!("fn {NAME}(")).unwrap_or(0)];
+    assert!(
+        attributes.lines().any(|line| line.trim() == "#[test]"),
+        "tests/health.rs has {NAME} as a test, the successor of the unit test {NAME} of the tick"
+    );
+    assert_eq!(
+        command_number(&text),
+        None,
+        "{NAME} gives a command number as a number, not from the commands that it sent"
     );
 }

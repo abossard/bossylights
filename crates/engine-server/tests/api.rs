@@ -4,6 +4,7 @@
 mod common;
 #[path = "api/stop_send.rs"]
 mod stop_send;
+mod test_waits;
 
 use common::{Heard, Socket, answer, command, connect as open, send, taken};
 use engine::{Engine, Event, Universes};

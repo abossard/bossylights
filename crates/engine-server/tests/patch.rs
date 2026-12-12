@@ -11,6 +11,8 @@ mod controls;
 mod ddp;
 #[path = "patch/hero_beams.rs"]
 mod hero_beams;
+mod test_text;
+mod test_waits;
 
 use common::{Heard, Socket, advance, answer, command, connect, holds, open_virtual, send, taken};
 use engine::{Open, Universes};
@@ -21,6 +23,7 @@ use std::net::SocketAddr;
 use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
+use test_text::OPTIONS_KEYS;
 use tokio::net::UdpSocket;
 
 /// The number of frames that output `output` sent since the last reply of an advance.
@@ -326,4 +329,21 @@ async fn a_group_of_three_pars_made_red_sends_nine_bytes_on_ddp_and_dmx() {
         json!({"Refused": {"reason": "NoSuchGroup"}})
     );
     stop.store(true, Ordering::Relaxed);
+}
+
+/// A patch test checks the row that the patch adds. It compares no key of the options
+/// of the fixture, because a patch changes no option.
+#[test]
+fn a_patch_test_checks_the_row_that_the_patch_adds_and_no_option_of_the_fixture() {
+    for (file, source) in [
+        ("patch.rs", include_str!("patch.rs")),
+        ("patch/hero_beams.rs", include_str!("patch/hero_beams.rs")),
+    ] {
+        assert!(!source.is_empty(), "{file} has text");
+        assert_eq!(
+            OPTIONS_KEYS.iter().find(|key| source.contains(**key)),
+            None,
+            "{file} compares the options of a fixture, and a patch changes no option"
+        );
+    }
 }

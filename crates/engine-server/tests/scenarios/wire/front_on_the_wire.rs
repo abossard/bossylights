@@ -3,6 +3,7 @@
 //! at most one edit turn queued before it, and a save that waits for the disk holds no
 //! turn.
 
+use crate::test_text::{test_names, text_of, words};
 use crate::wire_common::{Socket, answer, command, connect, record, send, serve, taken};
 
 use engine::{Engine, Universes, Wakes};
@@ -357,4 +358,86 @@ async fn a_save_that_waits_for_the_show_writer_holds_no_turn() {
     assert_eq!(answer(&mut saver).await, "Accepted");
     assert!(file.exists());
     block_in_place(|| wakes.run());
+}
+
+/// The successor of the 3 unit tests of the history of hold presses.
+const HISTORY_TEST: &str = "a_stalled_reader_holds_at_most_the_history_of_hold_presses";
+
+/// The 6 unit tests of the front and their successors in this file: the moved test, or an
+/// existing test that covers it.
+const SUCCESSORS: [(&str, &str); 6] = [
+    (
+        "a_picture_joins_the_looks_and_holds_of_its_own_snapshot_when_revision_b_overtakes_it",
+        "a_picture_joins_the_looks_and_holds_of_its_own_snapshot_when_revision_b_overtakes_it",
+    ),
+    (
+        "a_press_pays_for_its_moment_as_the_history_table_says",
+        HISTORY_TEST,
+    ),
+    (
+        "a_press_behind_an_edit_turn_is_in_the_very_next_frame",
+        "a_press_behind_an_edit_turn_is_in_the_very_next_frame",
+    ),
+    (
+        "a_save_that_waits_for_the_show_writer_holds_no_turn",
+        "a_save_that_waits_for_the_show_writer_holds_no_turn",
+    ),
+    (
+        "an_ended_grab_leaves_the_spare_for_release_all",
+        HISTORY_TEST,
+    ),
+    (
+        "a_stalled_reader_holds_at_most_the_history_of_hold_presses_on_all_16384_lights",
+        HISTORY_TEST,
+    ),
+];
+
+/// A size of the history that a test gives by hand: the size of a revision (256 KiB) or of
+/// the history (64 MiB) in a word with or without underscores, or a count of 255 or 256
+/// revisions.
+fn history_size(text: &str) -> Option<String> {
+    if let Some(number) = words(text).find(|word| {
+        let digits = word.replace('_', "");
+        digits == "262144" || digits == "67108864"
+    }) {
+        return Some(number.to_owned());
+    }
+    for (at, _) in text.match_indices('=') {
+        let before = text[..at].trim_end();
+        let digits = before.bytes().rev().take_while(u8::is_ascii_digit).count();
+        let typed = before.ends_with("usize")
+            || (digits > 0 && before[..before.len() - digits].ends_with('u'));
+        let number = text[at + 1..]
+            .trim_start()
+            .strip_prefix("25")
+            .and_then(|rest| rest.strip_prefix(['5', '6']));
+        if typed && number.is_some_and(|rest| rest.trim_start().starts_with(';')) {
+            return Some(text[at..].lines().next().unwrap_or("").to_owned());
+        }
+    }
+    None
+}
+
+/// Each unit test of the front has its successor in this file. The successor of the 3 unit
+/// tests of the history keeps the delta rule: it gives no size of the history by hand.
+#[test]
+fn the_successors_of_the_unit_tests_of_the_front_are_here_and_give_no_size_of_the_history() {
+    let source = include_str!("front_on_the_wire.rs");
+    let tests = test_names(source);
+    for (unit_test, successor) in SUCCESSORS {
+        assert!(
+            tests.contains(&successor),
+            "scenarios/wire/front_on_the_wire.rs has the test {successor}, the successor of {unit_test}"
+        );
+    }
+    let history = text_of(source, HISTORY_TEST);
+    assert!(
+        !history.is_empty(),
+        "scenarios/wire/front_on_the_wire.rs has the test {HISTORY_TEST}"
+    );
+    assert_eq!(
+        history_size(&history),
+        None,
+        "{HISTORY_TEST}, the successor of 3 unit tests, gives a size of the history by hand"
+    );
 }

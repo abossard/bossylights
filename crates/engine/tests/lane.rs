@@ -2,7 +2,11 @@
 //! the new one, through the engine. Expected values from the `Device` docs (`outputs`)
 //! and output-cutover.md, "Lane recovery".
 
+#![deny(warnings)]
+
 mod mock;
+#[path = "../../outputs/tests/test_waits/mod.rs"]
+mod test_waits;
 
 use engine::*;
 use engine_core::health::HealthSample;

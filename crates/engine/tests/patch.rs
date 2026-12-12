@@ -2,7 +2,11 @@
 //! the frame carries the lights. A light that stays patched keeps its held values through
 //! any change of the patch.
 
+#![deny(warnings)]
+
 mod mock;
+#[path = "../../outputs/tests/test_waits/mod.rs"]
+mod test_waits;
 
 use engine::Unsent;
 use engine::{

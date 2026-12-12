@@ -278,6 +278,7 @@ The owner made these decisions in two interviews on 2026-12-09. `(Q n)` is a que
 - Reference files from the fork prove that the scripts and the audio code are ported 1 to 1. A tool in the fork plays fixed recordings. It writes the audio values of each block and the picture of each script. The new engine must give the same values in a tolerance. The owner supplies 2 or 3 short recordings. (M30)
 - A re-implementation improves the design and keeps the behavior. It changes no test: each end-to-end test and each Rust test passes with no edit. It comes after TEST-QUALITY and before the next feature. (owner, 2026-12-12)
 - Each plan, build and review step reads the axiomatic summary `harness/out/axiomatic/SUMMARY.md`. A change stays below the diagonal of the order of the design parameters: output and beat clock, rig model, modifiers, frame mixer, programmer, palettes, show content, playback, then monitoring and show file. (owner, 2026-12-12)
+- A test of the repository checks code and the DMX values. It does not check the text of `DECISIONS.md`, `PLAN.md` or `PLAN-HISTORY.md`: a record or a handover entry is not a behaviour of the desk. A Rust check of a Rust test file is in the test target that compiles the file. A scan of a folder of tests is a module in each test target of the folder. So the gate runs a check when its file changes. A check of a product file (a source file, a manifest or an example) is a file read in a workflow spec, with no `cargo`: the gate runs a Rust test only when a test file of its target changes. (A 75)
 
 ## Not decided
 

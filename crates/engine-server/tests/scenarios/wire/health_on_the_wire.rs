@@ -1094,3 +1094,33 @@ async fn a_fresh_engine_has_no_health_and_a_slow_socket_counts_what_it_missed_an
     assert!(wire.iter().all(|level| *level == LEVEL), "{wire:?}");
     rig.stop().await;
 }
+
+/// The API version as a number: the name of the version, then a comma or two equal
+/// signs, then a digit. The text from the name to the digit.
+fn api_version_as_number(text: &str) -> Option<&str> {
+    let name = concat!("API_", "VERSION");
+    for (at, _) in text.match_indices(name) {
+        let from = at + name.len();
+        let rest = text[from..].trim_start();
+        let Some(after) = rest.strip_prefix(',').or_else(|| rest.strip_prefix("==")) else {
+            continue;
+        };
+        if after.trim_start().starts_with(|c: char| c.is_ascii_digit()) {
+            return Some(&text[at..from]);
+        }
+    }
+    None
+}
+
+/// The test of the health on the wire takes the API version from the engine, and gives
+/// no number for it.
+#[test]
+fn the_health_on_the_wire_gives_the_api_version_as_no_number() {
+    let source = include_str!("health_on_the_wire.rs");
+    assert!(!source.is_empty(), "health_on_the_wire.rs has text");
+    assert_eq!(
+        api_version_as_number(source),
+        None,
+        "health_on_the_wire.rs gives the API version as a number"
+    );
+}

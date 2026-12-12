@@ -1,7 +1,11 @@
 //! From the unit tests of the front: #251, Blackout, through the engine. Expected values
 //! from docs/engine.md, `Blackout` and `SetBlackoutLatch`.
 
+#![deny(warnings)]
+
 mod mock;
+#[path = "../../outputs/tests/test_waits/mod.rs"]
+mod test_waits;
 
 use engine::*;
 use engine_core::{BlackoutHold, Pixels};

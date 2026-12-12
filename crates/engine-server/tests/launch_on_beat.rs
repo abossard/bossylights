@@ -9,6 +9,7 @@
 //! ```
 
 mod common;
+mod test_waits;
 
 use common::{Heard, Socket, answer, command, connect, open, saved_cue, send};
 use engine::{Device, Engine, Event, Open, Outcome, Universes, Wakes};

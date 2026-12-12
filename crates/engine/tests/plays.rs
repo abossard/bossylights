@@ -2,7 +2,11 @@
 //! engine. Expected values from docs/engine.md ("Released", `StopLook`, `SetMixRules`,
 //! `use.repeat`) and #416.
 
+#![deny(warnings)]
+
 mod mock;
+#[path = "../../outputs/tests/test_waits/mod.rs"]
+mod test_waits;
 
 use engine::*;
 use engine_core::{PLAYS, Period, Pixels, Real};

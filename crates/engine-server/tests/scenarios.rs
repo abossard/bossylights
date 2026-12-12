@@ -50,6 +50,8 @@ mod shared_channel;
 mod show_outputs;
 #[path = "scenarios/reroute/stop_during_switches.rs"]
 mod stop_during_switches;
+mod test_text;
+mod test_waits;
 #[path = "scenarios/reroute/two_outputs_open_side_by_side.rs"]
 mod two_outputs_open_side_by_side;
 #[path = "scenarios/wire/waves_on_the_wire.rs"]

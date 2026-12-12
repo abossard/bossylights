@@ -4,6 +4,7 @@
 
 #[path = "common/mod.rs"]
 mod common;
+mod test_waits;
 
 use common::{Heard, command, connect, send, taken};
 use engine::{Adapter, Engine, Open, OutputKind, OutputNumber, Universes};
