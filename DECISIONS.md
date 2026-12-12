@@ -11,6 +11,7 @@ The owner made these decisions in two interviews on 2026-12-09. `(Q n)` is a que
 - A thin slice that works from end to end comes first, with its test. Then the feature and the test grow together.
 - End-to-end and integration tests come first. Module tests at the public API of a crate are acceptable, with lower priority. No unit tests.
 - A test checks the true change that the action must cause, not a fixed state that includes other things. It measures the state before, does the action, and checks the change: the delta or the relation, with no fixed absolute number. For example, a start can add 1 place to the queue; a test must not break for that. A test is wrong when a change in another feature can break it. (owner, 2026-12-11)
+- A test has no time limit that a functional requirement does not give. (owner, 2026-12-12)
 - One harness lets a person or an agent develop and test the software quickly.
 - All work is on `main`. No worktrees.
 
