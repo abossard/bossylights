@@ -1,0 +1,57 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta
+      name="description"
+      content="A live, reversible simulation of the Bossylights theory."
+    />
+    <meta name="theme-color" content="#1c1a17" />
+    <title>Bossylights Theory Lab</title>
+    <meta name="claude:search" content="The Bossylights Theory Lab with round 1 of the desk layout. It has four lighting desks that play one 3D garage stage: the Fable desk, the Gemini desk, concept A (fixed desk) and concept B (free workspace). A guided path says what to try, and each element has a rating from 1 to 5 and a comment. Dark lighting console, DMX simulator." />
+    <style>
+      @media (min-width: 901px) { .guide-fit { display: none; } }
+      @media (max-width: 900px) {
+        html[data-desk-fit] .desk-pan { height: calc(640px * var(--fit, 1)); overflow: hidden; }
+        html[data-desk-fit] .lab[data-own] .desk-frame { transform: scale(var(--fit, 1)); transform-origin: 0 0; }
+        html[data-desk-fit] .guide-pan { display: none; }
+      }
+    </style>
+    <script>
+      // Fit: the whole desk at its true proportions, scaled to the screen width. 100%: the desk at real size, moved sideways.
+      (function () {
+        var KEY = "bossylights-round2-fit";
+        var root = document.documentElement;
+        function on() { try { return localStorage.getItem(KEY) === "1"; } catch (e) { return false; } }
+        function apply() {
+          root.toggleAttribute("data-desk-fit", on());
+          root.style.setProperty("--fit", Math.min(1, window.innerWidth / 1000));
+          var b = document.querySelector(".guide-fit");
+          if (b) { b.textContent = on() ? "100%" : "Fit"; b.setAttribute("aria-label", on() ? "Show the desk at real size" : "Show the whole desk"); }
+        }
+        function inject() {
+          var bar = document.querySelector(".guide-bar");
+          if (!bar || bar.querySelector(".guide-fit")) return;
+          var b = document.createElement("button");
+          b.type = "button";
+          b.className = "guide-btn guide-fit";
+          b.style.fontSize = "16px";
+          b.addEventListener("click", function () {
+            try { localStorage.setItem(KEY, on() ? "0" : "1"); } catch (e) { /* no storage */ }
+            apply();
+          });
+          bar.insertBefore(b, bar.lastElementChild);
+          apply();
+        }
+        new MutationObserver(inject).observe(document.documentElement, { childList: true, subtree: true });
+        window.addEventListener("resize", apply);
+        apply();
+      })();
+    </script>
+  </head>
+  <body>
+    <div id="root"></div>
+    <script type="module" src="/src/main.jsx"></script>
+  </body>
+</html>

@@ -1,0 +1,54 @@
+/* The guided path and the ratings of round 1. A reading page inside the Lab: one column, the rating beside each element. */
+.round { max-width: 1180px; display: grid; gap: var(--sp-5); padding-bottom: 64px; }
+.round h2 { margin: 0; font: 900 38px / 1 var(--font-display); letter-spacing: 0.02em; text-wrap: balance; }
+.round h3 { margin: 0 0 var(--sp-2); display: flex; align-items: center; gap: var(--sp-3); font: 800 26px / 1 var(--font-display); letter-spacing: 0.02em; }
+.round h4 { margin: 0; font-size: 15px; font-weight: 700; }
+.round p { margin: 0; max-width: 68ch; line-height: 1.45; }
+.round section { display: grid; gap: var(--sp-3); padding-top: var(--sp-4); border-top: var(--rule) solid var(--line); }
+.round-top { display: grid; gap: var(--sp-2); }
+.round-state { display: flex; align-items: center; gap: var(--sp-2); font-size: var(--text-sm); font-weight: 700; color: var(--mute); }
+.round-state b { margin-left: var(--sp-3); color: var(--paper); font-variant-numeric: tabular-nums; }
+.round-sub { margin-top: var(--sp-3) !important; color: var(--mute); }
+.round-go { display: flex; gap: var(--sp-2); }
+.step { flex: none; min-width: 30px; padding: 3px 6px; background: var(--paper); color: var(--ink); font: 900 22px / 1 var(--font-display); text-align: center; }
+.elements, .screens { list-style: none; margin: 0; padding: 0; display: grid; }
+.element { display: grid; grid-template-columns: minmax(0, 1fr) 420px; gap: var(--sp-4); align-items: start; padding: var(--sp-3) 0; border-bottom: 1px solid var(--line); }
+.element-text { display: grid; gap: 6px; justify-items: start; }
+.element-text p { color: var(--mute); }
+.screens li { display: grid; grid-template-columns: minmax(0, 1fr) 420px; gap: 6px var(--sp-4); padding: var(--sp-3) 0; border-bottom: 1px solid var(--line); }
+.screens .element-text { grid-row: span 2; }
+.pair { display: flex; align-items: flex-start; gap: var(--sp-2); }
+.pair .rate { flex: 1; }
+.tag { flex: none; width: 30px; height: 30px; display: grid; place-items: center; background: var(--paper); color: var(--ink); font: 900 20px / 1 var(--font-display); }
+.swatches { display: flex; flex-wrap: wrap; gap: 4px; }
+.swatches span { min-width: 104px; padding: 22px 8px 6px; border: 1px solid var(--line); font-size: var(--text-sm); font-weight: 700; }
+
+/* the rating: 5 pads, as the pads of a controller, and a comment */
+.rate { display: grid; gap: 6px; min-width: 0; }
+.rate-pads { display: flex; align-items: center; gap: 4px; }
+.rate-pad { width: 44px; height: 30px; background: var(--s1); color: var(--mute); border: var(--rule) solid var(--edge); font: 800 16px / 1 var(--font-display); cursor: pointer; }
+.rate-pad:hover { border-color: var(--paper); color: var(--paper); }
+.rate-pad[data-lit] { background: var(--s2); color: var(--paper); border-color: var(--paper); }
+.rate-pad[aria-checked="true"] { background: var(--paper); color: var(--ink); border-color: var(--paper); }
+.rate-end { min-width: 34px; font-size: 12px; font-weight: 700; color: var(--mute); }
+.rate-end:last-child { text-align: right; }
+.rate-comment { width: 100%; min-height: 30px; box-sizing: border-box; padding: 5px 8px; resize: vertical; field-sizing: content; background: var(--s1); color: var(--paper); border: var(--rule) solid var(--line); font: inherit; font-size: var(--text-sm); }
+.rate-comment:hover, .rate-comment:focus { border-color: var(--edge); }
+.rate[data-compact] { grid-template-columns: auto minmax(160px, 1fr); align-items: center; }
+
+/* the desk bar: which desk plays, what to try, its rating */
+.desk-bar { display: grid; grid-template-columns: auto minmax(0, 1fr) 520px; gap: var(--sp-4); align-items: center; margin-bottom: var(--sp-2); }
+.desk-try { margin: 0; font-size: var(--text-sm); color: var(--mute); }
+.lab[data-tab="round-1"] .lab-main, .lab[data-tab="round-2"] .lab-main { grid-template-columns: minmax(0, 1fr); grid-template-areas: "round"; }
+.lab[data-tab="round-1"] .lab-stage, .lab[data-tab="round-2"] .lab-stage, .lab[data-own] .lab-stage { display: none; }
+.lab[data-tab="desk"][data-own] .lab-main { grid-template-columns: minmax(0, 1fr); grid-template-areas: "desk"; }
+.lab-round { grid-area: round; min-width: 0; }
+.lab[data-own] .desk-frame { height: calc(100vh - var(--top) - var(--tabs) - 2 * var(--sp-4) - 56px); min-height: 600px; }
+@media (max-width: 900px) {
+  .element, .screens li, .desk-bar { grid-template-columns: minmax(0, 1fr); }
+  .screens .element-text { grid-row: auto; }
+}
+
+/* round 2: a change without a rating, and the guided path */
+.element.r2-change { grid-template-columns: minmax(0, 1fr); padding: var(--sp-2) 0; }
+.r2-path { margin: 0; padding-left: 24px; display: grid; gap: 6px; max-width: 78ch; line-height: 1.45; }

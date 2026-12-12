@@ -1,0 +1,161 @@
+/* Round 2: the language of concept B. New parts: controls of Execute other than a button, the fixture
+   selection, the attribute rail, the APC overlay, Why with its sources, the 2D Visualizer. Pink is the hand. */
+
+.desk[data-concept="r2"] { --target: 44px; --head: 30px; --fader-h: 120px; }
+.desk[data-concept="r2"] .x-btn-name { font-size: clamp(14px, 2.1vh, 19px); }
+.desk[data-concept="r2"] .v-execute[data-size="full"] .x-btn { padding: 5px 6px 4px 16px; }
+
+/* ---- Execute */
+.r2-cell { position: relative; min-width: 0; min-height: 0; display: flex; background: var(--s1); border: 2px solid var(--s2); overflow: hidden; }
+.r2-cell[data-picked] { outline: 3px solid var(--paper); outline-offset: -3px; }
+.r2-cover { position: absolute; inset: 0; z-index: 4; background: rgba(15, 14, 12, 0.35); border: 2px dashed var(--paper); cursor: pointer; }
+.r2-fader { flex: 1; min-height: 0; display: flex; justify-content: center; padding: 4px 2px 2px; border-top: 6px solid color-mix(in srgb, var(--own, var(--edge)) 55%, transparent); }
+.r2-fader[data-on] { border-top-color: var(--own); background: color-mix(in srgb, var(--own) 14%, var(--s1)); }
+.r2-master { border-top-color: var(--paper); }
+.r2-fader .k-fader { height: 100%; min-width: 0; width: 100%; }
+.r2-fader .k-fader-track, .desk .r2-fader .k-fader-track { flex: 1; height: auto; min-height: 40px; width: min(100%, 52px); }
+.r2-fader .k-fader-label { max-width: 100%; font-size: 13px; line-height: 1.1; text-align: center; overflow-wrap: anywhere; }
+.r2-go { flex: 1; min-width: 0; display: grid; grid-template-rows: auto auto auto 1fr; gap: 2px; padding: 6px 8px; border-left: 10px solid color-mix(in srgb, #e08a14 55%, transparent); }
+.r2-go[data-on] { border-left-color: #e08a14; }
+.r2-go-name { font-size: var(--text-sm); font-weight: 700; color: var(--mute); }
+.r2-go-cue b { font: 800 22px / 1.05 var(--font-display); letter-spacing: 0.02em; }
+.r2-go-keys { display: grid; grid-template-columns: 1fr 2fr; gap: 6px; align-self: end; }
+.desk .r2-go-keys .k-btn, .desk .r2-tap .k-btn { min-height: 34px; }
+.r2-go-keys .k-btn { width: 100%; justify-content: center; }
+.r2-tap { flex: 1; display: flex; flex-direction: column; align-items: flex-start; justify-content: space-between; gap: 4px; padding: 6px 8px; }
+.r2-tap .v-bpm { font-size: 34px; }
+.r2-tap .v-bpm small { font: 700 13px var(--font-ui); color: var(--mute); }
+.r2-tap .k-btn { width: 100%; justify-content: center; }
+.r2-xy { flex: 1; min-height: 0; display: flex; padding: 6px; }
+.r2-xy .k-xy-wrap { flex: 1; min-height: 0; }
+.r2-xy .k-xy { width: 100%; height: auto; flex: 1; min-height: 60px; }
+.r2-xy .k-xy-read { font-size: 12px; color: var(--mute); }
+.r2-colours { flex: 1; min-height: 0; display: flex; flex-direction: column; gap: 4px; padding: 6px; overflow: auto; }
+.r2-chips { display: flex; flex-wrap: wrap; gap: 6px; }
+.r2-colours .r2-chips { flex: 1; min-height: 0; display: grid; grid-template-columns: 1fr 1fr; grid-auto-rows: minmax(0, 1fr); gap: 4px; }
+.r2-colours .r2-chip { min-height: 0; }
+.r2-chip { position: relative; min-height: 36px; padding: 0 10px 0 22px; background: var(--bg); color: var(--paper); border: 2px solid var(--line); font: inherit; font-size: var(--text-sm); font-weight: 700; text-align: left; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; cursor: pointer; }
+.r2-chip::before { content: ""; position: absolute; left: 0; top: 0; bottom: 0; width: 14px; background: var(--own); }
+.r2-chip.r2-plain { padding-left: 10px; }
+.r2-chip.r2-plain::before { display: none; }
+.r2-chip:hover:not(:disabled) { border-color: var(--paper); }
+.r2-chip[data-on] { border-color: var(--layer-manual); box-shadow: inset 0 0 0 2px var(--layer-manual); }
+.r2-chip:disabled { color: var(--mute); border-style: dashed; cursor: default; }
+.v-execute[data-size="compact"] .r2-go-cue b { font-size: 15px; }
+.v-execute[data-size="compact"] .r2-go-name, .v-execute[data-size="compact"] .r2-go .v-sub, .v-execute[data-size="compact"] .r2-tap .v-beats, .v-execute[data-size="compact"] .k-fader-value, .v-execute[data-size="compact"] .k-xy-read, .v-execute[data-size="compact"] .r2-colours .v-label { display: none; }
+.v-execute[data-size="compact"] .r2-go { padding: 3px 6px; }
+.v-execute[data-size="compact"] .r2-go-keys .k-btn, .v-execute[data-size="compact"] .r2-tap .k-btn { min-height: 26px; }
+.v-execute[data-size="compact"] .r2-tap .v-bpm { font-size: 18px; }
+.v-execute[data-size="compact"] .r2-chip { min-height: 20px; font-size: 11px; }
+.v-execute[data-size="compact"] .k-fader-label { font-size: 10px; }
+.v-execute[data-size="compact"] .r2-fader { padding: 2px 1px 1px; }
+
+/* ---- the fixed region: Running and the Cue stack options */
+.r2-running li { align-items: center; }
+.r2-run-text { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.r2-run-text .v-sub { white-space: normal; line-height: 1.25; }
+.r2-cues { margin: 0; padding-left: 22px; columns: 2; font-size: var(--text-sm); }
+.r2-cues li[data-on] { font-weight: 800; color: var(--paper); }
+.v-options .k-field { width: 100%; }
+.v-options .k-input { width: 100%; }
+
+/* ---- Programmer: selection, rail, centre */
+.r2-selection { display: grid; grid-template-columns: repeat(10, minmax(0, 1fr)); gap: 6px; height: 100%; padding: 6px 0; }
+.r2-pick { position: relative; min-width: 0; display: flex; flex-direction: column; justify-content: center; align-items: flex-start; gap: 2px; padding: 4px 8px 4px 34px; background: var(--s2); color: var(--paper); border: 2px solid var(--s2); font: inherit; text-align: left; cursor: pointer; overflow: hidden; }
+.r2-pick:hover { border-color: var(--edge); }
+.r2-pick[aria-pressed="true"] { background: var(--paper); border-color: var(--paper); color: var(--ink); }
+.r2-pick[data-hand]::after { content: ""; position: absolute; top: 0; right: 0; border-style: solid; border-width: 0 16px 16px 0; border-color: transparent var(--layer-manual) transparent transparent; }
+.r2-look { position: absolute; left: 6px; top: 50%; width: 20px; height: 20px; margin-top: -10px; border-radius: 50%; box-shadow: 0 0 0 2px var(--bg); }
+.r2-pick-name { max-width: 100%; font: 800 17px / 1.05 var(--font-display); letter-spacing: 0.02em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.r2-pick-sub { font-size: 11px; font-weight: 600; color: var(--mute); white-space: nowrap; }
+.r2-pick[aria-pressed="true"] .r2-pick-sub { color: var(--ink); }
+.r2-rail { display: flex; flex-direction: column; gap: 6px; height: 100%; }
+.r2-attr { position: relative; flex: 1; max-height: 72px; min-height: 36px; display: flex; flex-direction: column; justify-content: center; padding: 0 12px; background: none; border: 2px solid var(--line); color: var(--mute); font: 800 19px / 1 var(--font-display); letter-spacing: 0.02em; text-align: left; cursor: pointer; }
+.r2-attr small { font: 600 11px var(--font-ui); letter-spacing: 0; }
+.r2-attr:hover { color: var(--paper); background: var(--s1); }
+.r2-attr[aria-selected="true"] { background: var(--paper); border-color: var(--paper); color: var(--ink); }
+.r2-attr[data-hand]::after { content: ""; position: absolute; right: 8px; top: 50%; width: 10px; height: 10px; margin-top: -5px; border-radius: 50%; background: var(--layer-manual); }
+.r2-centre { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(0, 1fr); gap: 14px; }
+.r2-centre[data-apc] { grid-template-columns: minmax(0, 1fr) auto; }
+.r2-work { min-width: 0; min-height: 0; display: flex; flex-direction: column; gap: 8px; }
+.r2-selected { margin: 0; font-size: var(--text-sm); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.r2-pane-wrap { flex: 1; min-height: 0; overflow: auto; }
+.r2-pane { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 14px 24px; }
+.desk .r2-pane .k-fader-track { height: 200px; }
+.desk .r2-intensity .k-fader-track { height: clamp(140px, 38vh, 330px); width: 72px; }
+.r2-quick { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; max-width: 360px; }
+.r2-faders { display: flex; gap: 10px; align-items: flex-end; }
+.r2-colour .k-xy, .r2-position .k-xy { width: clamp(150px, 26vh, 240px); height: clamp(150px, 26vh, 240px); }
+.r2-position .k-xy { width: clamp(220px, 46vh, 400px); height: clamp(150px, 34vh, 300px); }
+.desk .r2-colour .r2-faders .k-fader-track, .desk .r2-position .r2-faders .k-fader-track { height: clamp(110px, 24vh, 220px); }
+.r2-palettes { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; flex-basis: 100%; }
+.r2-colour .r2-palettes { flex-basis: 260px; flex-grow: 1; }
+.r2-beam { flex-direction: column; flex-wrap: nowrap; gap: 10px; }
+.r2-beam-row { display: flex; flex-direction: column; gap: 4px; }
+.r2-fx { flex-direction: column; flex-wrap: nowrap; gap: 10px; }
+.r2-fx-row { display: flex; align-items: flex-end; gap: 24px; }
+.desk .r2-fx-row .k-fader-track { height: 90px; }
+.r2-channels { flex-direction: column; flex-wrap: nowrap; gap: 8px; }
+.r2-channels > .v-bar { width: 100%; }
+.r2-channel-faders { display: grid; grid-template-columns: repeat(12, minmax(0, 1fr)); gap: 6px; width: 100%; }
+.r2-channel { min-width: 0; display: flex; flex-direction: column; align-items: center; gap: 2px; }
+.r2-channel .k-fader { width: 100%; }
+.desk .r2-channel .k-fader-track { height: clamp(100px, 26vh, 230px); width: min(100%, 44px); }
+.r2-channel .k-fader-label { max-width: 100%; height: 2.3em; overflow: hidden; font-size: 11px; line-height: 1.15; text-align: center; overflow-wrap: anywhere; }
+.r2-cap { max-width: 100%; height: 2.3em; overflow: hidden; font-size: 10px; line-height: 1.15; color: var(--mute); text-align: center; overflow-wrap: anywhere; }
+.r2-palette-pane { flex-direction: column; flex-wrap: nowrap; }
+.r2-palette-pane .v-list { width: 100%; }
+
+/* ---- the APC mini mk2 overlay */
+.r2-apc { margin: 0; padding: 10px; display: flex; flex-direction: column; gap: 8px; background: #1b1a18; border: 2px solid var(--edge); border-radius: 6px; min-height: 0; overflow: auto; }
+.r2-apc figcaption { font-size: var(--text-sm); }
+.r2-apc figcaption b { font: 800 16px var(--font-display); letter-spacing: 0.03em; }
+.r2-apc-grid { --pad: clamp(24px, 3.9vh, 40px); display: grid; grid-template-columns: repeat(8, var(--pad)) calc(var(--pad) * 1.7); grid-template-rows: repeat(8, var(--pad)) calc(var(--pad) * 0.8); gap: 4px; }
+.r2-pad { position: relative; padding: 1px; background: color-mix(in srgb, var(--led) 70%, #111); border: 1px solid #000; border-radius: 3px; color: #fff; font: 700 9px / 1 var(--font-ui); font-stretch: var(--tight); cursor: pointer; overflow: hidden; text-shadow: 0 0 2px #000, 0 0 2px #000; }
+.r2-pad span { display: block; overflow: hidden; max-height: 100%; overflow-wrap: anywhere; }
+.r2-pad:hover:not(:disabled) { filter: brightness(1.25); }
+.r2-pad[data-empty] { background: #252321; cursor: default; }
+.r2-pad[data-ring] { outline: 3px solid var(--paper); outline-offset: 1px; z-index: 1; box-shadow: 0 0 0 6px rgba(255, 255, 255, 0.25); }
+.r2-apc-side, .r2-apc-low { padding: 0 3px; background: #2c2a27; border: 1px solid #000; border-radius: 10px; color: var(--mute); font: 700 10px / 1 var(--font-ui); font-stretch: var(--tight); cursor: pointer; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.r2-apc-side[data-on], .r2-apc-low[data-on] { background: #3c8a3c; color: #fff; }
+.r2-apc-faders { display: grid; grid-template-columns: repeat(9, minmax(0, 1fr)); gap: 4px; }
+.r2-apc-fader { display: flex; flex-direction: column; align-items: center; gap: 2px; min-width: 0; font-size: 10px; font-weight: 600; color: var(--mute); }
+.r2-apc-fader input { writing-mode: vertical-lr; direction: rtl; width: 22px; height: clamp(50px, 9vh, 80px); accent-color: var(--paper); }
+.r2-apc-fader span { max-width: 100%; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+
+/* ---- Why */
+.r2-why { display: flex; flex-direction: column; gap: 8px; }
+.r2-why h3 { margin: 6px 0 0; }
+.r2-graph { width: 100%; height: 48px; flex: none; background: var(--s1); }
+.r2-graph line { stroke: var(--line); stroke-width: 1; }
+.r2-graph polyline { fill: none; stroke: var(--paper); stroke-width: 1.5; vector-effect: non-scaling-stroke; }
+.r2-graph-label { margin-top: -4px; }
+.r2-sources { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 4px; }
+.r2-sources li { display: flex; flex-direction: column; gap: 1px; padding: 6px 8px; border: 2px solid var(--line); font-size: var(--text-sm); }
+.r2-sources li[data-control] { border-color: var(--paper); }
+.r2-sources li b { font-size: var(--text-md); }
+.r2-masters { margin: 0; padding: 0; list-style: none; font-size: var(--text-sm); }
+.r2-masters li { display: flex; justify-content: space-between; gap: 8px; padding: 3px 0; border-bottom: 1px solid var(--line); }
+
+/* ---- Visualizer, bar and status */
+.r2-vis-bar { top: auto; bottom: 6px; display: flex; gap: 6px; align-items: flex-end; }
+.desk[data-concept="r2"] .r2-vis-bar .k-pick-opt { min-height: 30px; padding: 0 10px; font-size: 13px; }
+.r2-layouts { overflow-x: auto; overflow-y: hidden; scrollbar-width: thin; }
+.desk .r2-layouts .v-switch-btn { flex: none; height: 52px; padding: 0 10px; font-size: clamp(15px, 1.3vw, 19px); }
+.r2-status { gap: 10px; font-size: 13px; overflow: hidden; }
+.r2-status .k-btn[data-size="small"], .desk .r2-status .k-btn { min-height: 30px; }
+.r2-store { display: inline-flex; gap: 4px; }
+.r2-store input { width: 130px; height: 30px; padding: 0 8px; background: var(--s1); color: var(--paper); border: 2px solid var(--edge); font: inherit; user-select: text; -webkit-user-select: text; }
+.r2-midi-line { min-width: 0; overflow: hidden; text-overflow: ellipsis; color: var(--mute); font-weight: 600; }
+.r2-status .v-fault { flex: none; }
+.v-execute[data-size="compact"] .x-grid { gap: 3px; }
+.desk[data-concept="r2"][data-density] .v-execute[data-size="compact"] .x-btn { padding: 1px 4px 1px 12px; justify-content: center; }
+.v-execute[data-size="compact"] .x-btn-name { font: 700 12px / 1 var(--font-ui); font-stretch: var(--tight); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.v-execute[data-size="compact"] .r2-go-keys .k-btn, .v-execute[data-size="compact"] .r2-tap .k-btn, .v-execute[data-size="compact"] .r2-chip { min-height: 0; height: 100%; }
+.v-execute[data-size="compact"] .r2-go { grid-template-rows: auto 1fr; }
+.v-execute[data-size="compact"] .r2-tap { flex-direction: row; align-items: center; padding: 3px 6px; }
+.v-execute[data-size="compact"] .r2-colours { padding: 2px; }
+.v-execute[data-size="compact"] .r2-colours .r2-chips { flex: 1; grid-auto-rows: 1fr; }
+.v-execute[data-size="compact"] .r2-xy { padding: 2px; }
+.v-execute[data-size="compact"] .k-xy { min-height: 20px; }
+.r2-labelled { display: flex; flex-direction: column; gap: 4px; }

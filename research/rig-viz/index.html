@@ -1,0 +1,83 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <meta name="theme-color" content="#131617" />
+    <link rel="icon" href="data:," />
+    <title>Garage · Bossylights</title>
+    <link rel="stylesheet" href="style.css" />
+    <script type="importmap">
+      { "imports": { "three": "./vendor/three/three.module.min.js" } }
+    </script>
+  </head>
+  <body>
+    <header>
+      <span class="wordmark"><i class="mark" aria-hidden="true"></i>Bossylights</span>
+      <span class="app-name">Rig viewer</span>
+      <span class="connection"
+        ><i class="led" id="socket-led"></i><span id="connection">Connecting</span></span
+      >
+    </header>
+    <main>
+      <section class="stage" aria-label="3D garage">
+        <div class="stage-title">
+          <div>
+            <h1 id="room-name">Garage</h1>
+            <p id="dimensions"></p>
+          </div>
+          <div class="cameras" aria-label="Camera presets"></div>
+        </div>
+        <div class="viewport">
+          <canvas
+            id="view"
+            aria-label="Rendered lighting rig. Drag to orbit and scroll to zoom."
+          ></canvas>
+          <div id="error" role="status">Opening the room…</div>
+          <div class="view-label"><i></i><span id="view-name">Audience</span></div>
+          <div class="lens" id="lens"></div>
+        </div>
+        <div class="monitor">
+          <strong id="monitor-source">Waiting for DMX</strong><span id="monitor-frames"></span
+          ><span id="timecode"></span>
+        </div>
+      </section>
+      <aside aria-label="Rig and source">
+        <section class="source-panel">
+          <label class="section-label" for="source">DMX source</label>
+          <select id="source">
+            <option value="">Follow newest</option>
+          </select>
+          <div id="desks" class="desk-links"></div>
+        </section>
+        <section class="patch-panel">
+          <div class="section-head">
+            <h2>Patch</h2>
+            <span id="patch-count"></span>
+          </div>
+          <div id="patch"></div>
+        </section>
+        <section class="detail" aria-live="off">
+          <div class="section-head"><h2 id="detail-title">Room</h2></div>
+          <p id="detail-model">Select a fixture to inspect its output.</p>
+          <output id="telemetry"></output>
+        </section>
+        <div class="audio">
+          <button
+            type="button"
+            id="mic"
+            aria-pressed="false"
+            title="Use a microphone for fixture sound modes"
+          >
+            Enable microphone</button
+          ><span id="mic-status" role="status"></span>
+        </div>
+      </aside>
+    </main>
+    <footer>
+      <span id="footer-patch">Local DMX</span
+      ><span>Drag to orbit <b>·</b> Scroll to zoom <b>·</b> 1–3 cameras</span>
+    </footer>
+    <script type="module" src="app.mjs"></script>
+  </body>
+</html>
