@@ -333,6 +333,18 @@ const cases = [
     },
   },
   {
+    name: "the plan, build and review steps get the design rule of the axiomatic summary",
+    items: ["FIRST First workflow."],
+    scenario: { plan: [one], test: [testStep], build: [buildStep], review: [pass] },
+    check: (r) => {
+      for (const phase of ["plan", "build", "review"]) {
+        const prompt = readFileSync(join(r.root, `harness/out/FIRST/${phase}-prompt.md`), "utf8");
+        assert.match(prompt, /`harness\/out\/axiomatic\/SUMMARY\.md`/, phase);
+        assert.match(prompt, /coupling above the diagonal/, phase);
+      }
+    },
+  },
+  {
     name: "a re-implementation goes from scout to build and review, and its gate also runs the Rust tests",
     items: ["REWORK Keep the behavior. (re-implementation)"],
     scenario: { build: [buildStep], review: [pass] },

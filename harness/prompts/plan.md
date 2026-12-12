@@ -7,6 +7,7 @@ Item {ID}: {TEXT}
 Your job: decide the size of this item. Do not write code. Do not change a file.
 
 - Look at the code that the item needs. Search first: do not assume that a part is not there.
+- Design rule: read `harness/out/axiomatic/SUMMARY.md`. Name the requirement and the design parameter that each slice touches in its text. A slice adds no coupling above the diagonal of the order of the design parameters.
 - One slice is one tested behaviour and one change that one agent can complete in about one hour. Its test can be a new end-to-end test or more steps in an existing test.
 - Make one slice for each new code path. Clauses that use the same engine command, the same data source and the same kind of control go into one slice.
 - Do not split the modes or the levels of one setting into different slices. For example, Toggle, Flash and Hybrid are one slice. Low, Normal and High are one slice.

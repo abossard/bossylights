@@ -15,6 +15,7 @@ Tests of this item (you cannot change them): {FILES}
 - Build it complete. No TODO, no placeholder, no value that is fixed only to make the test pass.
 - The operator must be able to use the feature in the UI in `ui/`. An engine function with no UI is not done.
 - Follow Grokking Simplicity and A Philosophy of Software Design. Match the patterns of the code that is there.
+- Design rule: read `harness/out/axiomatic/SUMMARY.md`. Name the requirement and the design parameter that your change touches in "notes". Add no coupling above the diagonal of the order: a later design parameter must not block or change an earlier requirement.
 - If the item says "Remove the old type", remove it and its commands in this change.
 - If the item has the mark "(re-implementation)", it improves the design and keeps the behavior. Do not change a file in `e2e/`, `crates/*/tests/`, `harness/locks.json` or `playwright.config.*`. The script refuses the change. A test that fails in the gate blocks the item for the owner.
 - If you think that a test is wrong, do not work around it. Say why in "notes" and stop: the script gives it to a test agent.
