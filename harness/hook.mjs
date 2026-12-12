@@ -46,20 +46,20 @@ export function refuse({ role, root, testDir, mayChangeGate, item }, tool, input
   const target = resolve(root, String(input.file_path ?? input.notebook_path ?? ""));
   const rel = relative(root, target);
   if (rel === `harness/out/${item}/${role}-answer.json`) return null;
-  if (role === "plan" || role === "review") return `The ${role} agent must not change a file. Write only your answer file.`;
+  if (role === "size-item" || role === "review") return `The ${role} agent must not change a file. Write only your answer file.`;
   const inside = !rel.startsWith("..") && !isAbsolute(rel);
   if (!inside) return relative(tmpdir(), target).startsWith("..") && !target.startsWith("/tmp/") && !target.startsWith("/private/tmp/") ? `Do not write outside the repository: ${target}` : null;
   if (rel.startsWith(".claude/")) return "Do not change .claude/.";
   if (rel.startsWith("harness/") && !(rel === "harness/config.json" && mayChangeGate)) return "Do not change the harness. Only H1 to H5 can change harness/config.json.";
   const rustTest = /^crates\/[^/]+\/tests\//.test(rel);
-  if ((role === "test" || role === "retest") && !rel.startsWith("e2e/") && !rustTest && !["DECISIONS.md", "GLOSSARY.md"].includes(rel)) return `The test agent writes only in e2e/, crates/*/tests/, DECISIONS.md and GLOSSARY.md. It does not write the implementation: ${rel}`;
-  if ((role === "build" || role === "repair") && (rel.startsWith(`${testDir}/`) || rustTest)) return `Only the test agent can change a test: ${rel}. If the test is wrong, say why in "notes" and stop.`;
+  if ((role === "write-tests" || role === "change-locked-tests") && !rel.startsWith("e2e/") && !rustTest && !["DECISIONS.md", "GLOSSARY.md"].includes(rel)) return `The test agent writes only in e2e/, crates/*/tests/, DECISIONS.md and GLOSSARY.md. It does not write the implementation: ${rel}`;
+  if ((role === "write-code" || role === "repair-gate") && (rel.startsWith(`${testDir}/`) || rustTest)) return `Only the test agent can change a test: ${rel}. If the test is wrong, say why in "notes" and stop.`;
   return null;
 }
 
 /** The reason why the test agent cannot stop yet, or null. The script runs the tests, so the hook runs none. */
 function refuseStop({ role, root, testDir, item, testItem }, event) {
-  if (event.stop_hook_active || !process.env.HARNESS_ROLE || role !== "test" || testItem) return null;
+  if (event.stop_hook_active || !process.env.HARNESS_ROLE || role !== "write-tests" || testItem) return null;
   const dir = join(root, testDir);
   const files = existsSync(dir) ? readdirSync(dir).filter((f) => f.endsWith(".spec.ts")).map((f) => `${testDir}/${f}`).filter((f) => covers(readFileSync(join(root, f), "utf8"), item)) : [];
   const counter = join(root, "harness/out", item, "stops");

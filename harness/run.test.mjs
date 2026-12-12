@@ -135,8 +135,8 @@ function makeRepo(items, scenario) {
   };
 }
 
-const testStep = { files: { "e2e/workflows/{ID}.spec.ts": 'impl-{ID}\n"@{ID}"' } };
-const buildStep = { files: { "impl-{ID}": "x" } };
+const writeTestsStep = { files: { "e2e/workflows/{ID}.spec.ts": 'impl-{ID}\n"@{ID}"' } };
+const writeCodeStep = { files: { "impl-{ID}": "x" } };
 const pass = { answer: { verdict: "pass", findings: [] } };
 const fail = { answer: { verdict: "fail", findings: [{ severity: "blocker", file: "impl", text: "The value is fixed." }] } };
 const one = { answer: { slices: [{ name: "ONE", text: "one" }] } };
@@ -148,7 +148,7 @@ const cases = [
   {
     name: "a workflow goes from a failing test to a commit that is pushed",
     items: ["FIRST First workflow. (Q1)", "NIGHT The night."],
-    scenario: { plan: [one], test: [testStep], build: [buildStep], review: [pass] },
+    scenario: { "size-item": [one], "write-tests": [writeTestsStep], "write-code": [writeCodeStep], review: [pass] },
     check: (r, out) => {
       assert.deepEqual(r.plan(), { FIRST: true, NIGHT: false });
       assert.match(r.git("log --format=%s -1"), /^FIRST: First workflow/);
@@ -158,29 +158,29 @@ const cases = [
     },
   },
   {
-    name: "a test that passes before the build goes back to the test agent",
+    name: "a test that passes before the write-code step goes back to the test agent",
     items: ["FIRST First workflow."],
-    scenario: { plan: [one], test: [{ files: { "e2e/workflows/{ID}.spec.ts": 'PLAN.md\n"@{ID}"' } }, testStep], build: [buildStep], review: [pass] },
-    check: (r) => { assert.equal(r.calls("test"), 2); assert.equal(r.plan().FIRST, true); },
+    scenario: { "size-item": [one], "write-tests": [{ files: { "e2e/workflows/{ID}.spec.ts": 'PLAN.md\n"@{ID}"' } }, writeTestsStep], "write-code": [writeCodeStep], review: [pass] },
+    check: (r) => { assert.equal(r.calls("write-tests"), 2); assert.equal(r.plan().FIRST, true); },
   },
   {
     name: "a test with no tag of the item goes back to the test agent",
     items: ["FIRST First workflow."],
-    scenario: { plan: [one], test: [{ files: { "e2e/workflows/{ID}.spec.ts": 'impl-{ID}\n"@OTHER"' } }, testStep], build: [buildStep], review: [pass] },
-    check: (r) => { assert.equal(r.calls("test"), 2); assert.equal(r.plan().FIRST, true); },
+    scenario: { "size-item": [one], "write-tests": [{ files: { "e2e/workflows/{ID}.spec.ts": 'impl-{ID}\n"@OTHER"' } }, writeTestsStep], "write-code": [writeCodeStep], review: [pass] },
+    check: (r) => { assert.equal(r.calls("write-tests"), 2); assert.equal(r.plan().FIRST, true); },
   },
   {
     name: "an item can extend the test of an earlier item",
     items: ["FIRST First workflow.", "SECOND Second workflow."],
     scenario: {
-      plan: [one],
-      test: [testStep, { files: { "e2e/workflows/FIRST.spec.ts": 'impl-FIRST\nimpl-SECOND\n"@FIRST" "@SECOND"' } }],
-      build: [buildStep],
+      "size-item": [one],
+      "write-tests": [writeTestsStep, { files: { "e2e/workflows/FIRST.spec.ts": 'impl-FIRST\nimpl-SECOND\n"@FIRST" "@SECOND"' } }],
+      "write-code": [writeCodeStep],
       review: [pass],
     },
     check: (r) => {
       assert.deepEqual(r.plan(), { FIRST: true, SECOND: true });
-      assert.equal(r.calls("test"), 2);
+      assert.equal(r.calls("write-tests"), 2);
       assert.equal(existsSync(join(r.root, "e2e/workflows/SECOND.spec.ts")), false);
       assert.match(r.git("log --format=%b -2"), /Tests: e2e\/workflows\/FIRST\.spec\.ts/);
     },
@@ -188,16 +188,16 @@ const cases = [
   {
     name: "a build agent that changes the test does not pass the gate",
     items: ["FIRST First workflow."],
-    scenario: { plan: [one], test: [testStep], build: [{ files: { "e2e/workflows/{ID}.spec.ts": 'PLAN.md\n"@{ID}"' } }, { files: { "e2e/workflows/{ID}.spec.ts": 'impl-{ID}\n"@{ID}"', "impl-{ID}": "x" } }], review: [pass] },
-    check: (r) => { assert.equal(r.calls("build"), 2); assert.equal(r.calls("review"), 1); assert.equal(r.plan().FIRST, true); },
+    scenario: { "size-item": [one], "write-tests": [writeTestsStep], "write-code": [{ files: { "e2e/workflows/{ID}.spec.ts": 'PLAN.md\n"@{ID}"' } }, { files: { "e2e/workflows/{ID}.spec.ts": 'impl-{ID}\n"@{ID}"', "impl-{ID}": "x" } }], review: [pass] },
+    check: (r) => { assert.equal(r.calls("write-code"), 2); assert.equal(r.calls("review"), 1); assert.equal(r.plan().FIRST, true); },
   },
   {
     name: "an item that does not pass the gate in three tries is blocked and put away",
     items: ["FIRST First workflow.", "SECOND Second workflow."],
-    scenario: { plan: [one], test: [testStep], build: [{}], review: [pass] },
+    scenario: { "size-item": [one], "write-tests": [writeTestsStep], "write-code": [{}], review: [pass] },
     check: (r, out) => {
       assert.deepEqual(r.plan(), { FIRST: false, SECOND: false });
-      assert.equal(r.calls("build"), 3);
+      assert.equal(r.calls("write-code"), 3);
       assert.equal(r.calls("review"), 0);
       assert.ok(existsSync(join(r.root, "harness/out/FIRST/BLOCKED.md")));
       assert.match(r.git("stash list"), /harness: FIRST blocked/);
@@ -210,7 +210,7 @@ const cases = [
   {
     name: "an item that is blocked after a review puts its new files away",
     items: ["FIRST First workflow."],
-    scenario: { plan: [one], test: [testStep], build: [buildStep, { answer: { status: "needs_owner", question: "May I change the test?" } }], review: [fail] },
+    scenario: { "size-item": [one], "write-tests": [writeTestsStep], "write-code": [writeCodeStep, { answer: { status: "needs_owner", question: "May I change the test?" } }], review: [fail] },
     check: (r) => {
       assert.equal(r.plan().FIRST, false);
       assert.equal(r.git("status --porcelain"), "");
@@ -221,49 +221,49 @@ const cases = [
   {
     name: "a blocker of the review goes back to the build agent",
     items: ["FIRST First workflow."],
-    scenario: { plan: [one], test: [testStep], build: [buildStep], review: [fail, pass] },
-    check: (r) => { assert.equal(r.calls("build"), 2); assert.equal(r.plan().FIRST, true); assert.match(r.git("log --format=%b -2"), /Tries: 2/); },
+    scenario: { "size-item": [one], "write-tests": [writeTestsStep], "write-code": [writeCodeStep], review: [fail, pass] },
+    check: (r) => { assert.equal(r.calls("write-code"), 2); assert.equal(r.plan().FIRST, true); assert.match(r.git("log --format=%b -2"), /Tries: 2/); },
   },
   {
     name: "an agent cannot set a checkbox",
     items: ["FIRST First workflow.", "SECOND Second workflow."],
-    scenario: { plan: [one], test: [testStep], build: [{ ...buildStep, tick: "SECOND" }], review: [pass] },
+    scenario: { "size-item": [one], "write-tests": [writeTestsStep], "write-code": [{ ...writeCodeStep, tick: "SECOND" }], review: [pass] },
     args: "--once",
     check: (r) => assert.deepEqual(r.plan(), { FIRST: true, SECOND: false }),
   },
   {
     name: "a large item becomes named slices, and the parent is done with its last slice",
     items: ["FIRST Large workflow. (Q1, M2)"],
-    scenario: { plan: [{ answer: { slices: [{ name: "THIN", text: "Thin slice." }, { name: "MORE", text: "Second slice." }] } }], test: [testStep], build: [buildStep], review: [pass] },
+    scenario: { "size-item": [{ answer: { slices: [{ name: "THIN", text: "Thin slice." }, { name: "MORE", text: "Second slice." }] } }], "write-tests": [writeTestsStep], "write-code": [writeCodeStep], review: [pass] },
     check: (r) => {
       assert.deepEqual(r.plan(), { FIRST: true, THIN: true, MORE: true });
       assert.match(readFileSync(join(r.root, "PLAN.md"), "utf8"), / {2}- \[x\] THIN Thin slice\. \(Q1, M2\)/);
-      assert.equal(r.calls("plan"), 1);
+      assert.equal(r.calls("size-item"), 1);
       assert.equal(r.calls("scout"), 2);
     },
   },
   {
-    name: "a slice with a name that is not valid goes back to the plan agent",
+    name: "a slice with a name that is not valid goes back to the size-item agent",
     items: ["FIRST Large workflow.", "SECOND Second workflow."],
-    scenario: { plan: [{ answer: { slices: [{ name: "SECOND", text: "A." }, { name: "b slice", text: "B." }] } }, { answer: { slices: [{ name: "THIN", text: "A." }, { name: "MORE", text: "B." }] } }], test: [testStep], build: [buildStep], review: [pass] },
+    scenario: { "size-item": [{ answer: { slices: [{ name: "SECOND", text: "A." }, { name: "b slice", text: "B." }] } }, { answer: { slices: [{ name: "THIN", text: "A." }, { name: "MORE", text: "B." }] } }], "write-tests": [writeTestsStep], "write-code": [writeCodeStep], review: [pass] },
     args: "--once",
-    check: (r) => { assert.equal(r.calls("plan"), 2); assert.deepEqual(r.plan(), { FIRST: false, THIN: false, MORE: false, SECOND: false }); },
+    check: (r) => { assert.equal(r.calls("size-item"), 2); assert.deepEqual(r.plan(), { FIRST: false, THIN: false, MORE: false, SECOND: false }); },
   },
   {
     name: "an item that is not a workflow needs no test",
     items: { Harness: ["TOOL A harness tool."] },
-    scenario: { build: [{ files: { tool: "x" } }], review: [pass] },
-    check: (r) => { assert.equal(r.calls("test"), 0); assert.equal(r.plan().TOOL, true); },
+    scenario: { "write-code": [{ files: { tool: "x" } }], review: [pass] },
+    check: (r) => { assert.equal(r.calls("write-tests"), 0); assert.equal(r.plan().TOOL, true); },
   },
   {
     name: "the size of an item selects the model, and a second try gets the next size",
     items: ["FIRST First workflow."],
-    scenario: { plan: [{ answer: { slices: [{ name: "FIRST", text: "one", size: "normal" }] } }], test: [testStep], build: [{}, buildStep], review: [pass] },
+    scenario: { "size-item": [{ answer: { slices: [{ name: "FIRST", text: "one", size: "normal" }] } }], "write-tests": [writeTestsStep], "write-code": [{}, writeCodeStep], review: [pass] },
     check: (r) => {
-      assert.equal(r.model("plan", 1), "opus medium");
-      assert.equal(r.model("test", 1), "sonnet xhigh");
-      assert.equal(r.model("build", 1), "sonnet xhigh");
-      assert.equal(r.model("build", 2), "opus xhigh");
+      assert.equal(r.model("size-item", 1), "opus medium");
+      assert.equal(r.model("write-tests", 1), "sonnet xhigh");
+      assert.equal(r.model("write-code", 1), "sonnet xhigh");
+      assert.equal(r.model("write-code", 2), "opus xhigh");
       assert.equal(r.model("review", 1), "opus high");
       assert.equal(r.plan().FIRST, true);
     },
@@ -271,24 +271,24 @@ const cases = [
   {
     name: "an agent that needs the owner stops the item",
     items: ["FIRST First workflow."],
-    scenario: { plan: [one], test: [{ answer: { status: "needs_owner", question: "Which colour?" } }] },
+    scenario: { "size-item": [one], "write-tests": [{ answer: { status: "needs_owner", question: "Which colour?" } }] },
     check: (r) => { assert.equal(r.plan().FIRST, false); assert.match(readFileSync(join(r.root, "harness/out/FIRST/BLOCKED.md"), "utf8"), /Which colour\?/); },
   },
   {
-    name: "the drive with panes goes from scout to a commit, with a BYPASS line for each receipt",
+    name: "build-plan with panes goes from scout to a commit, with a BYPASS line for each receipt",
     items: ["FIRST First workflow."],
-    scenario: { plan: [one], test: [testStep], build: [{}, buildStep], review: [pass] },
-    args: "run --panes tuios --once",
+    scenario: { "size-item": [one], "write-tests": [writeTestsStep], "write-code": [{}, writeCodeStep], review: [pass] },
+    args: "build-plan --panes tuios --once",
     check: (r, out) => {
       assert.equal(out.status, 0, out.stderr);
       assert.equal(r.plan().FIRST, true);
       const runLog = readFileSync(join(r.root, "harness/out/run.log"), "utf8");
       const bypasses = runLog.match(/BYPASS FIRST /g).length;
       assert.match(runLog, /BYPASS FIRST scout 1: start the scout pane/);
-      assert.match(runLog, /BYPASS FIRST build 2: type the repair text into the warm pane build/);
+      assert.match(runLog, /BYPASS FIRST write-code 2: type the repair text into the warm pane build/);
       assert.match(r.git("log --format=%b -1"), new RegExp(`bypasses ${bypasses}$`, "m"), "the commit counts each BYPASS line of the run");
       const typed = r.tuios();
-      assert.ok(typed.some((a) => a[0] === "start-agent" && a.includes("HARNESS_ROLE=build") && a.includes("claude-sonnet-5-5")), "a fresh build pane with its role and model");
+      assert.ok(typed.some((a) => a[0] === "start-agent" && a.includes("HARNESS_ROLE=write-code") && a.includes("claude-sonnet-5-5")), "a fresh build pane with its role and model");
       assert.ok(typed.some((a) => a[0] === "send-text" && a.at(-1) === "/model claude-opus-5-5"), "the warm retry runs the model of the step");
     },
   },
@@ -297,9 +297,9 @@ const cases = [
     items: ["FIRST First workflow.", "SECOND Second workflow."],
     scenario: {
       scout: [{ files: { "../copilot/{ID}/events.jsonl": longScout } }, { files: { "../copilot/{ID}/events.jsonl": longScout, "harness/out/scout/NOTES.md": "- The cue list works." } }, {}],
-      plan: [one], test: [testStep], build: [buildStep], review: [pass],
+      "size-item": [one], "write-tests": [writeTestsStep], "write-code": [writeCodeStep], review: [pass],
     },
-    args: "run --panes tuios",
+    args: "build-plan --panes tuios",
     check: (r) => {
       assert.deepEqual(r.plan(), { FIRST: true, SECOND: true });
       assert.match(readFileSync(join(r.root, "harness/out/FIRST/scout-prompt.md"), "utf8"), /your context passed 300k tokens\. Write your notes to harness\/out\/scout\/NOTES\.md\./);
@@ -310,10 +310,10 @@ const cases = [
     },
   },
   {
-    name: "a blocked item ends the drive with exit code 4 and the receipt in wake.json",
+    name: "a blocked item ends build-plan with exit code 4 and the receipt in wake.json",
     items: ["FIRST First workflow."],
-    scenario: { plan: [one], test: [{ answer: { status: "needs_owner", question: "Which colour?" } }] },
-    args: "run --panes tuios",
+    scenario: { "size-item": [one], "write-tests": [{ answer: { status: "needs_owner", question: "Which colour?" } }] },
+    args: "build-plan --panes tuios",
     check: (r, out) => {
       assert.equal(out.status, 4);
       const wake = JSON.parse(readFileSync(join(r.root, "harness/out/wake.json"), "utf8"));
@@ -322,24 +322,24 @@ const cases = [
     },
   },
   {
-    name: "needs_input in a pane ends the drive with exit code 4",
+    name: "needs_input in a pane ends build-plan with exit code 4",
     items: ["FIRST First workflow."],
-    scenario: { plan: [one], test: [testStep], build: [{ state: "needs_input" }] },
-    args: "run --panes tuios",
+    scenario: { "size-item": [one], "write-tests": [writeTestsStep], "write-code": [{ state: "needs_input" }] },
+    args: "build-plan --panes tuios",
     check: (r, out) => {
       assert.equal(out.status, 4);
       const wake = JSON.parse(readFileSync(join(r.root, "harness/out/wake.json"), "utf8"));
       assert.match(wake.why, /^needs_input in the pane build: .*Allow the command\?/);
-      assert.equal(wake.receipt.phase, "build");
+      assert.equal(wake.receipt.phase, "write-code");
       assert.ok(existsSync(join(r.root, "harness/out/state.json")), "the step stays active");
     },
   },
   {
-    name: "the plan, build and review steps get the design rule of the axiomatic summary",
+    name: "the size-item, write-code and review steps get the design rule of the axiomatic summary",
     items: ["FIRST First workflow."],
-    scenario: { plan: [one], test: [testStep], build: [buildStep], review: [pass] },
+    scenario: { "size-item": [one], "write-tests": [writeTestsStep], "write-code": [writeCodeStep], review: [pass] },
     check: (r) => {
-      for (const phase of ["plan", "build", "review"]) {
+      for (const phase of ["size-item", "write-code", "review"]) {
         const prompt = readFileSync(join(r.root, `harness/out/FIRST/${phase}-prompt.md`), "utf8");
         assert.match(prompt, /`harness\/out\/axiomatic\/SUMMARY\.md`/, phase);
         assert.match(prompt, /coupling above the diagonal/, phase);
@@ -349,9 +349,9 @@ const cases = [
   {
     name: "the prompt of each step and of the scout has the rule of one checkout",
     items: ["FIRST First workflow."],
-    scenario: { plan: [one], test: [testStep], build: [buildStep], review: [pass] },
+    scenario: { "size-item": [one], "write-tests": [writeTestsStep], "write-code": [writeCodeStep], review: [pass] },
     check: (r) => {
-      for (const phase of ["scout", "plan", "test", "build", "review"]) {
+      for (const phase of ["scout", "size-item", "write-tests", "write-code", "review"]) {
         const prompt = readFileSync(join(r.root, `harness/out/FIRST/${phase}-prompt.md`), "utf8");
         assert.match(prompt, /Make no worktree, no branch, no copy of the repository, no copy of a file to read, and no target folder \(`CARGO_TARGET_DIR`\)/, phase);
         assert.match(prompt, /write only in `harness\/out\/` and in the shared `target\/`/, phase);
@@ -369,37 +369,37 @@ const cases = [
     ["e2e/helper.ts", 'const env = { ...process.env, CARGO_TARGET_DIR: "target/own" };'],
     ["e2e/workflows/{ID}.spec.ts", 'const child = spawn("cargo", ["test", "-p", "engine-server"]);'],
   ].map(([path, line]) => ({
-    name: `a test step that adds "${line}" to ${path} gets the test step again`,
+    name: `a write-tests step that adds "${line}" to ${path} gets the write-tests step again`,
     items: ["FIRST First workflow."],
-    scenario: { plan: [one], test: [{ files: { ...testStep.files, [path]: `${path.endsWith(".spec.ts") ? 'impl-{ID}\n"@{ID}"\n' : ""}${line}\n` } }, { files: { [path]: null, ...testStep.files } }], build: [buildStep], review: [pass] },
+    scenario: { "size-item": [one], "write-tests": [{ files: { ...writeTestsStep.files, [path]: `${path.endsWith(".spec.ts") ? 'impl-{ID}\n"@{ID}"\n' : ""}${line}\n` } }, { files: { [path]: null, ...writeTestsStep.files } }], "write-code": [writeCodeStep], review: [pass] },
     check: (r) => {
-      assert.equal(r.calls("test"), 2);
+      assert.equal(r.calls("write-tests"), 2);
       assert.equal(r.plan().FIRST, true);
-      const test = readFileSync(join(r.root, "harness/out/FIRST/test-prompt.md"), "utf8"), review = readFileSync(join(r.root, "harness/out/FIRST/review-prompt.md"), "utf8");
+      const test = readFileSync(join(r.root, "harness/out/FIRST/write-tests-prompt.md"), "utf8"), review = readFileSync(join(r.root, "harness/out/FIRST/review-prompt.md"), "utf8");
       assert.ok(test.includes(`- ${path.replace("{ID}", "FIRST")}: ${line}`), "the refusal names the line");
       for (const prompt of [test, review]) assert.match(prompt, /- a poll with a deadline\n.*\n.*\n- a fixed number that no requirement gives\nUse the virtual clock/);
     },
   })),
   {
-    name: "a re-implementation goes from scout to build and review, and its gate also runs the Rust tests",
+    name: "a re-implementation goes from scout to write-code and review, and its gate also runs the Rust tests",
     items: ["REWORK Keep the behavior. (re-implementation)"],
-    scenario: { build: [buildStep], review: [pass] },
+    scenario: { "write-code": [writeCodeStep], review: [pass] },
     check: (r, out) => {
       assert.equal(out.status, 0);
       assert.deepEqual(r.plan(), { REWORK: true });
-      assert.deepEqual(["scout", "plan", "test", "build", "review"].map((role) => r.calls(role)), [1, 0, 0, 1, 1]);
+      assert.deepEqual(["scout", "size-item", "write-tests", "write-code", "review"].map((role) => r.calls(role)), [1, 0, 0, 1, 1]);
       assert.ok(existsSync(join(r.root, "harness/out/rust-ran")), "the gate runs the Rust tests");
       assert.match(readFileSync(join(r.root, "harness/out/REWORK/review-prompt.md"), "utf8"), /keeps the behavior and changes no test/);
     },
   },
   {
-    name: "a test item goes from scout to test and review, and its gate runs each changed Rust test target once in the shared target folder",
+    name: "a test item goes from scout to write-tests and review, and its gate runs each changed Rust test target once in the shared target folder",
     items: ["SPECS Move the Rust checks. (test item)"],
-    scenario: { test: [{ files: { "crates/rig/tests/patch.rs": "x", "crates/rig/tests/show/main.rs": "x", "crates/looks/tests/common/mod.rs": "x", "e2e/workflows/first.spec.ts": "PLAN.md" } }], review: [pass] },
+    scenario: { "write-tests": [{ files: { "crates/rig/tests/patch.rs": "x", "crates/rig/tests/show/main.rs": "x", "crates/looks/tests/common/mod.rs": "x", "e2e/workflows/first.spec.ts": "PLAN.md" } }], review: [pass] },
     check: (r, out) => {
       assert.equal(out.status, 0, out.stderr);
       assert.deepEqual(r.plan(), { SPECS: true });
-      assert.deepEqual(["scout", "plan", "test", "build", "review"].map((role) => r.calls(role)), [1, 0, 1, 0, 1]);
+      assert.deepEqual(["scout", "size-item", "write-tests", "write-code", "review"].map((role) => r.calls(role)), [1, 0, 1, 0, 1]);
       const runs = readFileSync(join(r.root, "harness/out/rust-ran"), "utf8").trim().split("\n").map((l) => JSON.parse(l));
       const target = join(realpathSync(r.root), "target");
       assert.deepEqual(runs, [{ args: "crates/looks --tests", target }, { args: "crates/rig --test patch --test show", target }]);
@@ -407,55 +407,55 @@ const cases = [
     },
   },
   {
-    name: "a test item that changes the product gets the test step again",
+    name: "a test item that changes the product gets the write-tests step again",
     items: ["SPECS Move the Rust checks. (test item)"],
-    scenario: { test: [{ files: { "crates/rig/tests/patch.rs": "x", "crates/rig/src/lib.rs": "x" } }, { files: { "crates/rig/src/lib.rs": null } }], review: [pass] },
+    scenario: { "write-tests": [{ files: { "crates/rig/tests/patch.rs": "x", "crates/rig/src/lib.rs": "x" } }, { files: { "crates/rig/src/lib.rs": null } }], review: [pass] },
     check: (r) => {
-      assert.equal(r.calls("test"), 2);
+      assert.equal(r.calls("write-tests"), 2);
       assert.equal(r.plan().SPECS, true);
-      assert.match(readFileSync(join(r.root, "harness/out/SPECS/test-prompt.md"), "utf8"), /a test item: it changes tests and not the product\. Put these files back as they were: crates\/rig\/src\/lib\.rs\./);
+      assert.match(readFileSync(join(r.root, "harness/out/SPECS/write-tests-prompt.md"), "utf8"), /a test item: it changes tests and not the product\. Put these files back as they were: crates\/rig\/src\/lib\.rs\./);
     },
   },
   ...[
-    { name: "a Rust test that fails in the gate", scenario: { test: [{ files: { "crates/rig/tests/patch.rs": "x", "harness/out/broken": "x" } }, { files: { "harness/out/broken": null } }], review: [pass] }, why: /ERROR: the gate command failed: node rust\.mjs crates\/rig --test patch/ },
-    { name: "a blocker of the review", scenario: { test: [{ files: { "crates/rig/tests/patch.rs": "x" } }], review: [fail, pass] }, why: /The review found blockers\. Repair each one\.\n- impl: The value is fixed\./ },
+    { name: "a Rust test that fails in the gate", scenario: { "write-tests": [{ files: { "crates/rig/tests/patch.rs": "x", "harness/out/broken": "x" } }, { files: { "harness/out/broken": null } }], review: [pass] }, why: /ERROR: the gate command failed: node rust\.mjs crates\/rig --test patch/ },
+    { name: "a blocker of the review", scenario: { "write-tests": [{ files: { "crates/rig/tests/patch.rs": "x" } }], review: [fail, pass] }, why: /The review found blockers\. Repair each one\.\n- impl: The value is fixed\./ },
   ].map((c) => ({
     name: `${c.name} of a test item goes back to the warm test agent, not to a build agent`,
     items: ["SPECS Move the Rust checks. (test item)"],
     scenario: c.scenario,
-    args: "run --panes tuios --once",
+    args: "build-plan --panes tuios --once",
     check: (r, out) => {
       assert.equal(out.status, 0, out.stderr);
       assert.equal(r.plan().SPECS, true);
-      assert.equal(r.calls("build"), 0);
-      assert.equal(r.calls("test"), 2);
-      assert.match(readFileSync(join(r.root, "harness/out/SPECS/test-prompt.md"), "utf8"), c.why);
-      assert.match(readFileSync(join(r.root, "harness/out/run.log"), "utf8"), /BYPASS SPECS test 2: type the repair text into the warm pane test/);
+      assert.equal(r.calls("write-code"), 0);
+      assert.equal(r.calls("write-tests"), 2);
+      assert.match(readFileSync(join(r.root, "harness/out/SPECS/write-tests-prompt.md"), "utf8"), c.why);
+      assert.match(readFileSync(join(r.root, "harness/out/run.log"), "utf8"), /BYPASS SPECS write-tests 2: type the repair text into the warm pane test/);
     },
   })),
   ...["e2e/workflows/first.spec.ts", "crates/rig/tests/patch.rs", "harness/locks.json", "playwright.config.ts"].map((path) => ({
-    name: `a re-implementation that changes ${path} gets the build step again`,
+    name: `a re-implementation that changes ${path} gets the write-code step again`,
     items: ["REWORK Keep the behavior. (re-implementation)"],
-    scenario: { build: [{ files: { [path]: "x" } }, { files: { [path]: null, ...buildStep.files } }], review: [pass] },
+    scenario: { "write-code": [{ files: { [path]: "x" } }, { files: { [path]: null, ...writeCodeStep.files } }], review: [pass] },
     check: (r) => {
-      assert.equal(r.calls("build"), 2);
+      assert.equal(r.calls("write-code"), 2);
       assert.equal(r.plan().REWORK, true);
-      assert.match(readFileSync(join(r.root, "harness/out/REWORK/build-prompt.md"), "utf8"), new RegExp(`must not change a test: ${path.replaceAll(".", "\\.")}`));
+      assert.match(readFileSync(join(r.root, "harness/out/REWORK/write-code-prompt.md"), "utf8"), new RegExp(`must not change a test: ${path.replaceAll(".", "\\.")}`));
     },
   })),
   ...[
-    { name: "a Rust test that fails", scenario: { build: [{ files: { broken: "x" } }] }, why: /A test fails, and this item must keep the behavior/ },
-    { name: "a review blocker in a test", scenario: { build: [buildStep], review: [{ answer: { verdict: "fail", findings: [{ severity: "blocker", file: "e2e/workflows/first.spec.ts", text: "The check is weak." }] } }] }, why: /blockers in a test, and this item changes no test/ },
+    { name: "a Rust test that fails", scenario: { "write-code": [{ files: { broken: "x" } }] }, why: /A test fails, and this item must keep the behavior/ },
+    { name: "a review blocker in a test", scenario: { "write-code": [writeCodeStep], review: [{ answer: { verdict: "fail", findings: [{ severity: "blocker", file: "e2e/workflows/first.spec.ts", text: "The check is weak." }] } }] }, why: /blockers in a test, and this item changes no test/ },
   ].map((c) => ({
-    name: `${c.name} blocks a re-implementation for the owner, and retest is refused`,
+    name: `${c.name} blocks a re-implementation for the owner, and change-locked-tests is refused`,
     items: ["REWORK Keep the behavior. (re-implementation)"],
     scenario: c.scenario,
     check: (r, out) => {
       assert.equal(out.status, 1);
-      assert.equal(r.calls("build"), 1);
-      assert.equal(r.calls("retest"), 0);
+      assert.equal(r.calls("write-code"), 1);
+      assert.equal(r.calls("change-locked-tests"), 0);
       assert.match(readFileSync(join(r.root, "harness/out/REWORK/BLOCKED.md"), "utf8"), c.why);
-      assert.match(r.step("retest REWORK").error, /re-implementation\. It changes no test, so retest is refused/);
+      assert.match(r.step("change-locked-tests REWORK").error, /re-implementation\. It changes no test, so change-locked-tests is refused/);
     },
   })),
 ];
@@ -468,16 +468,16 @@ for (const c of cases) {
   });
 }
 
-// The step commands: a session gets each step with `next` and reports with `done`. The test does the work of the sessions.
+// The step commands: a session gets each step with `start-next-item` and reports with `check-answer`. The test does the work of the sessions.
 const spec = { "e2e/workflows/first.spec.ts": 'impl-FIRST\n"@FIRST"' };
 const steps = [
   {
-    name: "the steps of a workflow go from scout to plan, test, build and review",
+    name: "the steps of a workflow go from scout to size-item, write-tests, write-code and review",
     work: [
       { want: { phase: "scout", worker: "Scout", model: "gemini-4-neon", effort: "xhigh", fresh: false }, files: { "harness/out/FIRST/scout.md": "- works in part" } },
-      { want: { phase: "plan", worker: "Check", model: "opus", fresh: true }, answer: { slices: [{ name: "FIRST", text: "one", size: "hard" }] } },
-      { want: { phase: "test", worker: "Test", model: "opus", effort: "xhigh", attempt: 1 }, files: spec, answer: { status: "done" } },
-      { want: { phase: "build", worker: "Build", fresh: true }, files: { "impl-FIRST": "x" }, answer: { status: "done", notes: "The cue model is in one file." } },
+      { want: { phase: "size-item", worker: "Check", model: "opus", fresh: true }, answer: { slices: [{ name: "FIRST", text: "one", size: "hard" }] } },
+      { want: { phase: "write-tests", worker: "Test", model: "opus", effort: "xhigh", attempt: 1 }, files: spec, answer: { status: "done" } },
+      { want: { phase: "write-code", worker: "Build", fresh: true }, files: { "impl-FIRST": "x" }, answer: { status: "done", notes: "The cue model is in one file." } },
       { want: { phase: "review", worker: "Check", fresh: true }, answer: { verdict: "pass", findings: [] } },
       { want: { result: "done", id: "FIRST" } },
     ],
@@ -485,28 +485,28 @@ const steps = [
       assert.equal(r.plan().FIRST, true);
       assert.equal(r.git("rev-parse HEAD"), r.git("rev-parse origin/main"));
       assert.match(r.git("log --format=%b -1"), /The cue model is in one file\./);
-      assert.match(readFileSync(join(r.root, "harness/out/FIRST/build-prompt.md"), "utf8"), /### The report of the scout\n\n- works in part\n/);
+      assert.match(readFileSync(join(r.root, "harness/out/FIRST/write-code-prompt.md"), "utf8"), /### The report of the scout\n\n- works in part\n/);
       assert.doesNotMatch(readFileSync(join(r.root, "harness/out/FIRST/review-prompt.md"), "utf8"), /The report of the scout/);
     },
   },
   {
-    name: "a build that fails the gate gets the same step again, with the reason and a warm session",
+    name: "a write-code step that fails the gate gets the same step again, with the reason and a warm session",
     work: [
       { want: { phase: "scout" } },
-      { want: { phase: "plan" }, answer: { slices: [{ name: "FIRST", text: "one", size: "normal" }] } },
-      { want: { phase: "test" }, files: spec },
-      { want: { phase: "build", attempt: 1, fresh: true } },
-      { want: { phase: "build", attempt: 2, fresh: false, effort: "xhigh" }, files: { "impl-FIRST": "x" } },
+      { want: { phase: "size-item" }, answer: { slices: [{ name: "FIRST", text: "one", size: "normal" }] } },
+      { want: { phase: "write-tests" }, files: spec },
+      { want: { phase: "write-code", attempt: 1, fresh: true } },
+      { want: { phase: "write-code", attempt: 2, fresh: false, effort: "xhigh" }, files: { "impl-FIRST": "x" } },
       { want: { phase: "review" }, answer: { verdict: "fail", findings: [{ severity: "blocker", text: "Fixed value." }] } },
-      { want: { phase: "build", attempt: 3, fresh: false } },
+      { want: { phase: "write-code", attempt: 3, fresh: false } },
       { want: { phase: "review" }, answer: { verdict: "pass", findings: [] } },
       { want: { result: "done" } },
     ],
     check: (r) => {
       assert.equal(r.plan().FIRST, true);
-      assert.match(readFileSync(join(r.root, "harness/out/FIRST/build-prompt.md"), "utf8"), /Fixed value\./);
+      assert.match(readFileSync(join(r.root, "harness/out/FIRST/write-code-prompt.md"), "utf8"), /Fixed value\./);
       const runLog = readFileSync(join(r.root, "harness/out/run.log"), "utf8");
-      for (const [attempt, cause] of [[1, "first"], [2, "gate-suite"], [3, "review"]]) assert.match(runLog, new RegExp(`FIRST build ${attempt} usage: .*, W 0k, ctxMax 0k, prologue 0, cause ${cause}\n`));
+      for (const [attempt, cause] of [[1, "first"], [2, "gate-suite"], [3, "review"]]) assert.match(runLog, new RegExp(`FIRST write-code ${attempt} usage: .*, W 0k, ctxMax 0k, prologue 0, cause ${cause}\n`));
       assert.match(runLog, /FIRST review 2 orchestrator: calls 0, W 0k/);
       assert.match(r.git("log --format=%b -1"), /^Tokens: W 0k \(workers 0k, scout 0k, orchestrator 0k\), calls 0, bypasses 0$/m);
     },
@@ -515,55 +515,55 @@ const steps = [
     name: "a blocker of the review in a test goes to the test agent, and then to the warm build agent",
     work: [
       { want: { phase: "scout" } },
-      { want: { phase: "plan" }, answer: { slices: [{ name: "FIRST", text: "one", size: "normal" }] } },
-      { want: { phase: "test" }, files: spec },
-      { want: { phase: "build", attempt: 1 }, files: { "impl-FIRST": "x" } },
+      { want: { phase: "size-item" }, answer: { slices: [{ name: "FIRST", text: "one", size: "normal" }] } },
+      { want: { phase: "write-tests" }, files: spec },
+      { want: { phase: "write-code", attempt: 1 }, files: { "impl-FIRST": "x" } },
       { want: { phase: "review" }, answer: { verdict: "fail", findings: [{ severity: "blocker", file: "e2e/workflows/first.spec.ts", text: "No check of the fade." }, { severity: "blocker", file: "ui/src/Execute.tsx", text: "Fixed value." }] } },
-      { want: { phase: "retest", worker: "Test", attempt: 2, fresh: false } },
-      { want: { phase: "build", attempt: 2, fresh: false } },
+      { want: { phase: "change-locked-tests", worker: "Test", attempt: 2, fresh: false } },
+      { want: { phase: "write-code", attempt: 2, fresh: false } },
       { want: { phase: "review" }, answer: { verdict: "pass", findings: [] } },
       { want: { result: "done" } },
     ],
     check: (r) => {
-      assert.match(readFileSync(join(r.root, "harness/out/FIRST/retest-prompt.md"), "utf8"), /No check of the fade\./);
-      assert.doesNotMatch(readFileSync(join(r.root, "harness/out/FIRST/retest-prompt.md"), "utf8"), /Fixed value\./);
-      assert.match(readFileSync(join(r.root, "harness/out/FIRST/build-prompt.md"), "utf8"), /Fixed value\./);
+      assert.match(readFileSync(join(r.root, "harness/out/FIRST/change-locked-tests-prompt.md"), "utf8"), /No check of the fade\./);
+      assert.doesNotMatch(readFileSync(join(r.root, "harness/out/FIRST/change-locked-tests-prompt.md"), "utf8"), /Fixed value\./);
+      assert.match(readFileSync(join(r.root, "harness/out/FIRST/write-code-prompt.md"), "utf8"), /Fixed value\./);
     },
   },
   {
-    name: "a feature that is already there goes from the test to the review, and a pass marks it done with the test only",
+    name: "a feature that is already there goes from the write-tests step to the review, and a pass marks it done with the test only",
     work: [
       { want: { phase: "scout" } },
-      { want: { phase: "plan" }, answer: { slices: [{ name: "FIRST", text: "one", size: "normal" }] } },
-      { want: { phase: "test" }, files: { ...spec, "impl-FIRST": "x" }, answer: { status: "already_there", notes: "The fader already sets the value." } },
+      { want: { phase: "size-item" }, answer: { slices: [{ name: "FIRST", text: "one", size: "normal" }] } },
+      { want: { phase: "write-tests" }, files: { ...spec, "impl-FIRST": "x" }, answer: { status: "already_there", notes: "The fader already sets the value." } },
       { want: { phase: "review", worker: "Check", fresh: true }, answer: { verdict: "pass", findings: [] } },
       { want: { result: "done", id: "FIRST" } },
     ],
     check: (r) => { assert.equal(r.plan().FIRST, true); assert.match(readFileSync(join(r.root, "harness/out/FIRST/review-prompt.md"), "utf8"), /already there.*The fader already sets the value\./s); },
   },
   {
-    name: "the first slice on an unchanged tree starts at its test step with the scout report of its parent",
+    name: "the first slice on an unchanged tree starts at its write-tests step with the scout report of its parent",
     work: [
       { want: { phase: "scout", id: "FIRST" }, files: { "harness/out/FIRST/scout.md": "- The cue list works." } },
-      { want: { phase: "plan", id: "FIRST" }, answer: { slices: [{ name: "THIN", text: "Thin slice.", size: "normal" }, { name: "MORE", text: "Second slice.", size: "normal" }] } },
+      { want: { phase: "size-item", id: "FIRST" }, answer: { slices: [{ name: "THIN", text: "Thin slice.", size: "normal" }, { name: "MORE", text: "Second slice.", size: "normal" }] } },
       { want: { result: "split", id: "FIRST" } },
-      { want: { phase: "test", id: "THIN", attempt: 1 } },
+      { want: { phase: "write-tests", id: "THIN", attempt: 1 } },
     ],
     check: (r) => {
       assert.match(readFileSync(join(r.root, "harness/out/THIN/scout.md"), "utf8"), new RegExp(`^From the scout of FIRST at ${r.git("rev-parse HEAD~1").slice(0, 8)}\n\n- The cue list works\.`));
-      assert.match(readFileSync(join(r.root, "harness/out/run.log"), "utf8"), /BYPASS THIN test 1: use the scout report of FIRST; replaced the scout step/);
+      assert.match(readFileSync(join(r.root, "harness/out/run.log"), "utf8"), /BYPASS THIN write-tests 1: use the scout report of FIRST; replaced the scout step/);
     },
   },
   {
-    name: "a slice gets its own scout step before its test step when the tree changed after the scout of its parent",
+    name: "a slice gets its own scout step before its write-tests step when the tree changed after the scout of its parent",
     work: [
       { want: { phase: "scout", id: "FIRST" } },
-      { want: { phase: "plan", id: "FIRST" }, answer: { slices: [{ name: "THIN", text: "Thin slice.", size: "normal" }, { name: "MORE", text: "Second slice.", size: "normal" }] } },
+      { want: { phase: "size-item", id: "FIRST" }, answer: { slices: [{ name: "THIN", text: "Thin slice.", size: "normal" }, { name: "MORE", text: "Second slice.", size: "normal" }] } },
       { want: { result: "split", id: "FIRST" }, files: { "ui/new.ts": "x" } },
       { want: { phase: "scout", id: "THIN", attempt: 1 } },
-      { want: { phase: "test", id: "THIN", attempt: 1 } },
+      { want: { phase: "write-tests", id: "THIN", attempt: 1 } },
     ],
-    check: (r) => assert.match(readFileSync(join(r.root, "harness/out/THIN/test-prompt.md"), "utf8"), /### The report of the scout\n\n- works\n/),
+    check: (r) => assert.match(readFileSync(join(r.root, "harness/out/THIN/write-tests-prompt.md"), "utf8"), /### The report of the scout\n\n- works\n/),
   },
   {
     name: "the prompt of a step has the decision lines that the item names and the newest handover entry",
@@ -574,12 +574,12 @@ const steps = [
     },
     work: [
       { want: { phase: "scout" }, files: { "harness/out/FIRST/scout.md": "- The cue list works." } },
-      { want: { phase: "plan" }, answer: { slices: [{ name: "FIRST", text: "one", size: "normal" }] } },
-      { want: { phase: "test" } },
+      { want: { phase: "size-item" }, answer: { slices: [{ name: "FIRST", text: "one", size: "normal" }] } },
+      { want: { phase: "write-tests" } },
     ],
     check: (r) => {
       const prompt = (phase) => readFileSync(join(r.root, `harness/out/FIRST/${phase}-prompt.md`), "utf8");
-      for (const phase of ["plan", "test"]) {
+      for (const phase of ["size-item", "write-tests"]) {
         assert.match(prompt(phase), /The context below is current\. Read more only when you need it\./);
         assert.match(prompt(phase), /- One\. \(Q1\)\n- Five\. \(M3, A 5\)\n/);
         assert.doesNotMatch(prompt(phase), /Ten\.|Fifty\.|Old entry\./);
@@ -588,15 +588,15 @@ const steps = [
         assert.match(prompt(phase), /- The cue list works\./);
         assert.doesNotMatch(prompt(phase), /AGENTS\.md|parallel/);
       }
-      assert.doesNotMatch(prompt("plan"), /Cue: a state of the stage\./);
-      assert.match(prompt("test"), /Cue: a state of the stage\./);
+      assert.doesNotMatch(prompt("size-item"), /Cue: a state of the stage\./);
+      assert.match(prompt("write-tests"), /Cue: a state of the stage\./);
     },
   },
   {
     name: "the scout prompt asks for the verdicts, the traps, the locked tests, one probe script and the screenshots, and for no build design",
     work: [
       { want: { phase: "scout" } },
-      { want: { phase: "plan" } },
+      { want: { phase: "size-item" } },
     ],
     check: (r) => {
       const prompt = readFileSync(join(r.root, "harness/out/FIRST/scout-prompt.md"), "utf8");
@@ -610,18 +610,18 @@ const steps = [
     work: [
       { want: { phase: "scout", attempt: 1 }, files: { "e2e/scratch.spec.ts": "x", "harness/out/FIRST/scout.md": "- missing" } },
       { want: { phase: "scout", attempt: 2, fresh: false }, files: { "e2e/scratch.spec.ts": null } },
-      { want: { phase: "plan", attempt: 1 } },
+      { want: { phase: "size-item", attempt: 1 } },
     ],
     check: (r) => assert.match(readFileSync(join(r.root, "harness/out/FIRST/scout-prompt.md"), "utf8"), /outside harness\/out\/: e2e\//),
   },
   {
-    name: "a test step that removes a sleep, and adds a delta of frames, goes to the build",
+    name: "a write-tests step that removes a sleep, and adds a delta of frames, goes to write-code",
     files: { "e2e/helper.ts": "await sleep(5);\n" },
     work: [
       { want: { phase: "scout" } },
-      { want: { phase: "plan" }, answer: { slices: [{ name: "FIRST", text: "one", size: "normal" }] } },
-      { want: { phase: "test" }, files: { ...spec, "e2e/helper.ts": "await later();\nexpect(frames().length).toBeGreaterThan(last + 2);\n" } },
-      { want: { phase: "build", attempt: 1 } },
+      { want: { phase: "size-item" }, answer: { slices: [{ name: "FIRST", text: "one", size: "normal" }] } },
+      { want: { phase: "write-tests" }, files: { ...spec, "e2e/helper.ts": "await later();\nexpect(frames().length).toBeGreaterThan(last + 2);\n" } },
+      { want: { phase: "write-code", attempt: 1 } },
     ],
     check: () => {},
   },
@@ -630,7 +630,7 @@ const steps = [
     work: [
       { want: { phase: "scout", attempt: 1 }, noReport: true },
       { want: { phase: "scout", attempt: 2, fresh: false } },
-      { want: { phase: "plan", attempt: 1 } },
+      { want: { phase: "size-item", attempt: 1 } },
     ],
     check: (r) => assert.match(readFileSync(join(r.root, "harness/out/FIRST/scout-prompt.md"), "utf8"), /scout\.md does not exist/),
   },
@@ -640,34 +640,34 @@ for (const c of steps) {
     const r = makeRepo(["FIRST First workflow."], {});
     for (const [path, text] of Object.entries(c.files ?? {})) r.file(path, text);
     if (c.files) r.git("add -A") + r.git("commit -q -m files");
-    let got = r.step("next");
-    assert.deepEqual(r.step("next"), got, "next gives the same step again");
+    let got = r.step("start-next-item");
+    assert.deepEqual(r.step("start-next-item"), got, "start-next-item gives the same step again");
     for (const w of c.work) {
       for (const [key, value] of Object.entries(w.want)) assert.equal(got[key], value, `${key} of ${JSON.stringify(got)}`);
       if (got.result) {
         if (w === c.work.at(-1)) break;
         for (const [path, text] of Object.entries(w.files ?? {})) r.file(path, text);
         if (w.files) r.git("add -A") + r.git("commit -q -m change");
-        got = r.step("next");
+        got = r.step("start-next-item");
         continue;
       }
       assert.ok(existsSync(join(r.root, got.prompt)));
       for (const [path, text] of Object.entries(w.files ?? {})) r.file(path, text);
       if (got.phase === "scout" && !w.noReport && !existsSync(join(r.root, "harness/out", got.id, "scout.md"))) r.file(`harness/out/${got.id}/scout.md`, "- works");
       if (w.answer) r.file(got.answer, JSON.stringify(w.answer));
-      got = r.step("done");
+      got = r.step("check-answer");
     }
     c.check(r);
   });
 }
 
 const returns = [
-  { command: "retest", phase: "retest", worker: "Test", work: (r) => r.file("e2e/workflows/FIRST.spec.ts", 'fixture\n"@FIRST"') },
-  { command: "rebuild", phase: "build", worker: "Build", work: () => {} },
+  { command: "change-locked-tests", phase: "change-locked-tests", worker: "Test", work: (r) => r.file("e2e/workflows/FIRST.spec.ts", 'fixture\n"@FIRST"') },
+  { command: "repair-code", phase: "write-code", worker: "Build", work: () => {} },
 ];
 for (const c of returns) {
   test(`steps: ${c.command} gives a blocked item back with its work and the reason of the block`, () => {
-    const r = makeRepo({ Workflows: ["FIRST First workflow."], Harness: ["FIXTURE A test fixture."] }, { plan: [one], test: [testStep], build: [buildStep, { files: { fixture: "x" }, answer: { status: "needs_owner", question: "Can FIRST use the fixture?" } }], review: [pass] });
+    const r = makeRepo({ Workflows: ["FIRST First workflow."], Harness: ["FIXTURE A test fixture."] }, { "size-item": [one], "write-tests": [writeTestsStep], "write-code": [writeCodeStep, { files: { fixture: "x" }, answer: { status: "needs_owner", question: "Can FIRST use the fixture?" } }], review: [pass] });
     assert.equal(r.run().status, 1);
     let got = r.step(`${c.command} FIXTURE`);
     assert.equal(got.phase, c.phase);
@@ -676,10 +676,10 @@ for (const c of returns) {
     assert.match(readFileSync(join(r.root, got.prompt), "utf8"), /Can FIRST use the fixture\?/);
     c.work(r);
     r.file(got.answer, JSON.stringify({ status: "done" }));
-    got = r.step("done");
-    if (got.phase === "build") { r.file(got.answer, JSON.stringify({ status: "done" })); got = r.step("done"); }
+    got = r.step("check-answer");
+    if (got.phase === "write-code") { r.file(got.answer, JSON.stringify({ status: "done" })); got = r.step("check-answer"); }
     r.file(got.answer, JSON.stringify({ verdict: "pass", findings: [] }));
-    assert.deepEqual(r.step("done"), { result: "done", id: "FIXTURE", commit: r.git("rev-parse --short HEAD") });
+    assert.deepEqual(r.step("check-answer"), { result: "done", id: "FIXTURE", commit: r.git("rev-parse --short HEAD") });
     assert.equal(r.plan().FIXTURE, true);
     assert.doesNotMatch(r.git("stash list"), /FIXTURE/);
   });
@@ -690,10 +690,10 @@ test("steps: the harness waits for the items of a different session", () => {
   const path = join(r.root, "harness/config.json");
   writeFileSync(path, JSON.stringify({ ...JSON.parse(readFileSync(path, "utf8")), external: ["CUT"], sequence: ["Cuts", "Harness"] }));
   r.git("commit -q -am config");
-  assert.match(r.step("next").wait, /^CUT/);
+  assert.match(r.step("start-next-item").wait, /^CUT/);
   r.file("PLAN.md", readFileSync(join(r.root, "PLAN.md"), "utf8").replace("- [ ] CUT", "- [x] CUT"));
   r.git("commit -q -am cut");
-  assert.equal(r.step("next").id, "TOOL");
+  assert.equal(r.step("start-next-item").id, "TOOL");
 });
 
 // The gate command: one run of the suite, a second run only for flaky tests, and no run on a tree that passed.
@@ -726,11 +726,11 @@ const locks = [
   { name: "of a live process stops the run", pid: () => process.pid, gone: false },
 ];
 for (const c of locks) {
-  test(`run: a run.lock ${c.name}`, () => {
-    const r = makeRepo({ Harness: ["TOOL A harness tool."] }, { build: [{ files: { tool: "x" } }], review: [pass] });
+  test(`build-plan: a run.lock ${c.name}`, () => {
+    const r = makeRepo({ Harness: ["TOOL A harness tool."] }, { "write-code": [{ files: { tool: "x" } }], review: [pass] });
     const pid = c.pid();
     r.file("harness/out/run.lock", String(pid));
-    const out = r.run("run --once");
+    const out = r.run("build-plan --once");
     const runLog = existsSync(join(r.root, "harness/out/run.log")) ? readFileSync(join(r.root, "harness/out/run.log"), "utf8") : "";
     assert.equal(r.plan().TOOL, c.gone);
     assert.equal(runLog.includes(`run.lock removed: its process ${pid} is not alive`), c.gone);
@@ -761,47 +761,47 @@ for (const c of order) {
 
 const ctx = (role, mayChangeGate = false) => ({ role, root: "/repo", item: "CUE-RECORD", testDir: "e2e/workflows", mayChangeGate });
 const tools = [
-  { name: "no agent pushes", role: "build", tool: "Bash", input: { command: "git push origin main" }, refused: true },
-  { name: "no agent commits", role: "build", tool: "Bash", input: { command: "cd x && git commit -m a" }, refused: true },
-  { name: "no agent runs the e2e suite", role: "build", tool: "Bash", input: { command: "npm run test:e2e 2>&1 | tail -5" }, refused: true },
-  { name: "no agent runs npm test", role: "repair", tool: "Bash", input: { command: "npm test" }, refused: true },
-  { name: "no agent runs the Rust tests of the workspace", role: "build", tool: "Bash", input: { command: "cargo test --workspace -q" }, refused: true },
-  { name: "no agent runs clippy on the workspace", role: "build", tool: "Bash", input: { command: "cargo clippy --workspace --all-targets -- -D warnings" }, refused: true },
-  { name: "no agent runs all Playwright tests", role: "test", tool: "Bash", input: { command: "npx playwright test > out.txt" }, refused: true },
-  { name: "an agent runs the tests of its item", role: "build", tool: "Bash", input: { command: "npx playwright test e2e/workflows/fixture-options.spec.ts --grep @FIXT-HOME" }, refused: false },
-  { name: "an agent runs the module tests of one crate", role: "build", tool: "Bash", input: { command: "cargo test -p engine-server --test patch" }, refused: false },
-  { name: "an agent reads the history", role: "build", tool: "Bash", input: { command: "git log --oneline -5 && git diff" }, refused: false },
-  { name: "the build agent does not change a test", role: "build", tool: "Edit", input: { file_path: "/repo/e2e/workflows/record-a-cue.spec.ts" }, refused: true },
-  { name: "the build agent changes the code", role: "build", tool: "Write", input: { file_path: "/repo/crates/engine/src/cue.rs" }, refused: false },
-  { name: "the test agent writes a test", role: "test", tool: "Write", input: { file_path: "/repo/e2e/workflows/record-a-cue.spec.ts" }, refused: false },
-  { name: "the retest agent changes a locked test", role: "retest", tool: "Edit", input: { file_path: "/repo/e2e/workflows/add-a-ddp-output.spec.ts" }, refused: false },
-  { name: "the retest agent does not write the implementation", role: "retest", tool: "Edit", input: { file_path: "/repo/ui/src/main.tsx" }, refused: true },
-  { name: "the test agent adds a decision", role: "test", tool: "Edit", input: { file_path: "/repo/DECISIONS.md" }, refused: false },
-  { name: "the test agent adds a term to the glossary", role: "test", tool: "Edit", input: { file_path: "/repo/GLOSSARY.md" }, refused: false },
-  { name: "the test agent does not write the implementation", role: "test", tool: "Edit", input: { file_path: "/repo/ui/src/main.tsx" }, refused: true },
-  { name: "the test agent writes a Rust test", role: "test", tool: "Edit", input: { file_path: "/repo/crates/engine-server/tests/show.rs" }, refused: false },
-  { name: "the build agent does not change a Rust test", role: "build", tool: "Edit", input: { file_path: "/repo/crates/engine-server/tests/show.rs" }, refused: true },
+  { name: "no agent pushes", role: "write-code", tool: "Bash", input: { command: "git push origin main" }, refused: true },
+  { name: "no agent commits", role: "write-code", tool: "Bash", input: { command: "cd x && git commit -m a" }, refused: true },
+  { name: "no agent runs the e2e suite", role: "write-code", tool: "Bash", input: { command: "npm run test:e2e 2>&1 | tail -5" }, refused: true },
+  { name: "no agent runs npm test", role: "repair-gate", tool: "Bash", input: { command: "npm test" }, refused: true },
+  { name: "no agent runs the Rust tests of the workspace", role: "write-code", tool: "Bash", input: { command: "cargo test --workspace -q" }, refused: true },
+  { name: "no agent runs clippy on the workspace", role: "write-code", tool: "Bash", input: { command: "cargo clippy --workspace --all-targets -- -D warnings" }, refused: true },
+  { name: "no agent runs all Playwright tests", role: "write-tests", tool: "Bash", input: { command: "npx playwright test > out.txt" }, refused: true },
+  { name: "an agent runs the tests of its item", role: "write-code", tool: "Bash", input: { command: "npx playwright test e2e/workflows/fixture-options.spec.ts --grep @FIXT-HOME" }, refused: false },
+  { name: "an agent runs the module tests of one crate", role: "write-code", tool: "Bash", input: { command: "cargo test -p engine-server --test patch" }, refused: false },
+  { name: "an agent reads the history", role: "write-code", tool: "Bash", input: { command: "git log --oneline -5 && git diff" }, refused: false },
+  { name: "the build agent does not change a test", role: "write-code", tool: "Edit", input: { file_path: "/repo/e2e/workflows/record-a-cue.spec.ts" }, refused: true },
+  { name: "the build agent changes the code", role: "write-code", tool: "Write", input: { file_path: "/repo/crates/engine/src/cue.rs" }, refused: false },
+  { name: "the test agent writes a test", role: "write-tests", tool: "Write", input: { file_path: "/repo/e2e/workflows/record-a-cue.spec.ts" }, refused: false },
+  { name: "the change-locked-tests agent changes a locked test", role: "change-locked-tests", tool: "Edit", input: { file_path: "/repo/e2e/workflows/add-a-ddp-output.spec.ts" }, refused: false },
+  { name: "the change-locked-tests agent does not write the implementation", role: "change-locked-tests", tool: "Edit", input: { file_path: "/repo/ui/src/main.tsx" }, refused: true },
+  { name: "the test agent adds a decision", role: "write-tests", tool: "Edit", input: { file_path: "/repo/DECISIONS.md" }, refused: false },
+  { name: "the test agent adds a term to the glossary", role: "write-tests", tool: "Edit", input: { file_path: "/repo/GLOSSARY.md" }, refused: false },
+  { name: "the test agent does not write the implementation", role: "write-tests", tool: "Edit", input: { file_path: "/repo/ui/src/main.tsx" }, refused: true },
+  { name: "the test agent writes a Rust test", role: "write-tests", tool: "Edit", input: { file_path: "/repo/crates/engine-server/tests/show.rs" }, refused: false },
+  { name: "the build agent does not change a Rust test", role: "write-code", tool: "Edit", input: { file_path: "/repo/crates/engine-server/tests/show.rs" }, refused: true },
   { name: "the review agent changes no file", role: "review", tool: "Edit", input: { file_path: "/repo/ui/src/main.tsx" }, refused: true },
   { name: "the review agent writes its answer file", role: "review", tool: "Write", input: { file_path: "/repo/harness/out/CUE-RECORD/review-answer.json" }, refused: false },
-  { name: "no agent writes the state of the harness", role: "build", tool: "Write", input: { file_path: "/repo/harness/out/state.json" }, refused: true },
-  { name: "no agent changes the harness", role: "build", tool: "Edit", input: { file_path: "/repo/harness/run.mjs" }, refused: true },
-  { name: "a harness item can change the gate command", role: "build", gate: true, tool: "Edit", input: { file_path: "/repo/harness/config.json" }, refused: false },
-  { name: "no agent writes outside the repository", role: "build", tool: "Write", input: { file_path: "/Users/someone/notes.txt" }, refused: true },
+  { name: "no agent writes the state of the harness", role: "write-code", tool: "Write", input: { file_path: "/repo/harness/out/state.json" }, refused: true },
+  { name: "no agent changes the harness", role: "write-code", tool: "Edit", input: { file_path: "/repo/harness/run.mjs" }, refused: true },
+  { name: "a harness item can change the gate command", role: "write-code", gate: true, tool: "Edit", input: { file_path: "/repo/harness/config.json" }, refused: false },
+  { name: "no agent writes outside the repository", role: "write-code", tool: "Write", input: { file_path: "/Users/someone/notes.txt" }, refused: true },
   { name: "no agent makes a worktree", role: "scout", tool: "Bash", input: { command: "git worktree add ../bossy-copy main" }, refused: true },
-  { name: "no agent makes a branch", role: "test", tool: "Bash", input: { command: "git branch wip/try" }, refused: true },
-  { name: "no agent copies the repository beside it", role: "build", tool: "Bash", input: { command: "rsync -a ./ ../bossylights-copy/" }, refused: true },
-  { name: "no agent copies a file to a temporary folder", role: "build", tool: "Bash", input: { command: "cd ui && cp -r /repo/crates/engine /tmp/engine 2>&1" }, refused: true },
-  { name: "no agent makes a read copy in harness/out", role: "test", tool: "Bash", input: { command: "cp DECISIONS.md harness/out/CUE-RECORD/" }, refused: true },
-  { name: "no agent moves a file out of the repository", role: "build", tool: "Bash", input: { command: "ls && mv e2e/old.ts ~/old.ts" }, refused: true },
-  { name: "an agent moves a file inside the repository", role: "build", tool: "Bash", input: { command: "mv ui/src/a.ts ui/src/b.ts" }, refused: false },
-  { name: "an agent copies its scratch file inside harness/out", role: "test", tool: "Bash", input: { command: "cp harness/out/CUE-RECORD/a.png harness/out/CUE-RECORD/b.png" }, refused: false },
+  { name: "no agent makes a branch", role: "write-tests", tool: "Bash", input: { command: "git branch wip/try" }, refused: true },
+  { name: "no agent copies the repository beside it", role: "write-code", tool: "Bash", input: { command: "rsync -a ./ ../bossylights-copy/" }, refused: true },
+  { name: "no agent copies a file to a temporary folder", role: "write-code", tool: "Bash", input: { command: "cd ui && cp -r /repo/crates/engine /tmp/engine 2>&1" }, refused: true },
+  { name: "no agent makes a read copy in harness/out", role: "write-tests", tool: "Bash", input: { command: "cp DECISIONS.md harness/out/CUE-RECORD/" }, refused: true },
+  { name: "no agent moves a file out of the repository", role: "write-code", tool: "Bash", input: { command: "ls && mv e2e/old.ts ~/old.ts" }, refused: true },
+  { name: "an agent moves a file inside the repository", role: "write-code", tool: "Bash", input: { command: "mv ui/src/a.ts ui/src/b.ts" }, refused: false },
+  { name: "an agent copies its scratch file inside harness/out", role: "write-tests", tool: "Bash", input: { command: "cp harness/out/CUE-RECORD/a.png harness/out/CUE-RECORD/b.png" }, refused: false },
 ];
 for (const c of tools) {
   test(`hook: ${c.name}`, () => assert.equal(refuse(ctx(c.role, c.gate), c.tool, c.input) !== null, c.refused));
 }
 
 // The usage of a step: Claude Code transcripts with subagents, a GitHub Copilot session (the scout), and the orchestrator.
-const prompt = "harness/out/FIRST/build-prompt.md";
+const prompt = "harness/out/FIRST/write-code-prompt.md";
 const said = (at, content) => ({ type: "user", timestamp: at, message: { content } });
 const tool = (name, input) => ({ type: "tool_use", name, input });
 const answered = (at, id, model, out, content = []) => ({ type: "assistant", timestamp: at, message: { id, model, content, usage: { input_tokens: 1, output_tokens: out, cache_read_input_tokens: 100, cache_creation_input_tokens: 10 } } });
@@ -832,7 +832,7 @@ const usages = [
     name: "the orchestrator: a session that runs the harness and did not get the prompt",
     files: {
       "claude/worker.jsonl": [said("2026-12-11T06:00:00Z", `Read the file \`${prompt}\``), answered("2026-12-11T06:01:00Z", "a", "claude-opus-5-5", 300, [tool("Bash", { command: "node harness/run.mjs status" })])],
-      "claude/orchestrator.jsonl": [answered("2026-12-11T06:00:00Z", "o1", "claude-opus-5-5", 100, [tool("Bash", { command: "node harness/run.mjs done > harness/out/last.json" })]), answered("2026-12-11T06:30:00Z", "o2", "claude-opus-5-5", 100)],
+      "claude/orchestrator.jsonl": [answered("2026-12-11T06:00:00Z", "o1", "claude-opus-5-5", 100, [tool("Bash", { command: "node harness/run.mjs check-answer > harness/out/last.json" })]), answered("2026-12-11T06:30:00Z", "o2", "claude-opus-5-5", 100)],
       "claude/other.jsonl": [answered("2026-12-11T06:01:00Z", "x", "claude-opus-5-5", 100, [tool("Bash", { command: "ls" })])],
     },
     get: (dir) => orchestratorUsage(join(dir, "claude"), prompt, "2026-12-11T05:30:00Z"),

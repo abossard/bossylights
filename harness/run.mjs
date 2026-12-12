@@ -3,17 +3,17 @@
 // The script owns each transition: it selects the item and its phase, checks the work of each agent,
 // runs the gate itself, sets the checkbox, makes the commit and pushes. An agent cannot mark an item done.
 //
-// Two ways to drive it. The checks are the same.
-//   Desktop sessions: an orchestrator session calls `next`, gives the step to a worker session, then calls `done`.
-//     node harness/run.mjs next [--item W5]   the next step as JSON, or the reason to stop
-//     node harness/run.mjs done               check the step, then the next step or the result
+// Two ways to build the plan. The checks are the same.
+//   Desktop sessions: an orchestrator session calls `start-next-item`, gives the step to a worker session, then calls `check-answer`.
+//     node harness/run.mjs start-next-item [--item W5]   the next step as JSON, or the reason to stop
+//     node harness/run.mjs check-answer                  check the step, then the next step or the result
 //   Headless: the script starts one `claude -p` call for each step.
-//     node harness/run.mjs run [--once] [--item W5]
+//     node harness/run.mjs build-plan [--once] [--item W5]
 //   Panes: workers in TUIOS panes do the steps. A receipt that needs a decision goes to harness/out/wake.json, with exit code 4.
-//     node harness/run.mjs run --panes tuios [--once] [--item W5]
-// More commands: status, gate, unblock <id>, abort, take (do the items that a different session had),
-//   retest <id> (the owner allows a change in a locked test: the blocked work comes back, and the test agent changes the tests).
-//   rebuild <id> (the blocked work comes back, and a new build step repairs it with the reason of the block).
+//     node harness/run.mjs build-plan --panes tuios [--once] [--item W5]
+// More commands: status, gate, retry-from-zero <id>, stash-active-step, do-external-items (do the items that a different session had),
+//   change-locked-tests <id> (the owner allows a change in a locked test: the blocked work comes back, and the test agent changes the tests).
+//   repair-code <id> (the blocked work comes back, and a new write-code step repairs it with the reason of the block).
 
 import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
@@ -50,16 +50,16 @@ export const covers = (text, id) => new RegExp(`["'\`]@${id}(?![A-Z0-9-])`).test
 
 const baseOf = (it) => it.parent ?? it.id;
 
-/** True when the item improves the design and keeps the behavior. It has no test step and changes no test. */
+/** True when the item improves the design and keeps the behavior. It has no write-tests step and changes no test. */
 export const isRework = (it) => /\(re-implementation\)/.test(it?.text ?? "");
-/** True when the item changes tests and not the product. Its steps are scout, test and review. */
+/** True when the item changes tests and not the product. Its steps are scout, write-tests and review. */
 export const isTestItem = (it) => /\(test item\)/.test(it?.text ?? "");
 // The files that a test item can change: the tests, their locks, the decisions and the glossary.
 const TEST_ITEM_FILES = /^(e2e\/|crates\/[^/]+\/tests\/|harness\/locks\.json$|DECISIONS\.md$|GLOSSARY\.md$)/;
 // The files that a re-implementation must not change: the tests, their locks and the Playwright configuration.
 const KEPT = /^(e2e\/|crates\/[^/]+\/tests\/|harness\/locks\.json$|playwright\.config\.)/;
 
-// The non-functional checks that a test must not make (TEST-FUNCTIONAL). The prompts of the test and review steps get this list.
+// The non-functional checks that a test must not make (TEST-FUNCTIONAL). The prompts of the write-tests and review steps get this list.
 const NON_FUNCTIONAL = ["A test checks only the functional change. It must not check a non-functional requirement:",
   "- a wall-clock time or a time limit", "- a sleep", "- a poll with a deadline", "- an absolute count of frames or ticks that depends on threads",
   "- a performance budget or a rate", "- a fixed number that no requirement gives",
@@ -174,7 +174,7 @@ const jsonlIn = (dir) => (existsSync(dir) ? readdirSync(dir).filter((f) => f.end
 /** The Claude Code sessions that changed since a time, each with the entries of its subagents. */
 const claudeSessions = (dir, since) => recent(jsonlIn(dir), since).map((f) => ({ own: entries(f, since), agents: jsonlIn(join(f.slice(0, -".jsonl".length), "subagents")).flatMap((a) => entries(a, since)) }));
 const gotPrompt = (es, prompt) => es.some((e) => e.type === "user" && typeof e.message?.content === "string" && e.message.content.includes(prompt));
-const runsHarness = (es) => es.some((e) => e.type === "assistant" && Array.isArray(e.message?.content) && e.message.content.some((b) => b.type === "tool_use" && /harness\/run\.mjs (next|done|retest|rebuild|run)\b|cycle\.sh/.test(b.input?.command ?? "")));
+const runsHarness = (es) => es.some((e) => e.type === "assistant" && Array.isArray(e.message?.content) && e.message.content.some((b) => b.type === "tool_use" && /harness\/run\.mjs (start-next-item|check-answer|change-locked-tests|repair-code|build-plan)\b|cycle\.sh/.test(b.input?.command ?? "")));
 
 /** The usage of the sessions that got the prompt of a step, since the step started: Claude Code sessions with their subagents,
  * and GitHub Copilot sessions (the scout). A session counts when a prompt that it got names the prompt file. */
@@ -218,8 +218,8 @@ export function fixedContext({ phase, text, plan, decisions, log, glossary, scou
     "### The decisions that the item names", "", lines.join("\n") || "none", "",
     "### The newest entry of the handover log", "", newestHandover(plan), "",
     "### `git log --oneline -8`", "", log.trim(), "",
-    ...(["test", "retest", "build", "repair", "review"].includes(phase) && glossary ? ["### `GLOSSARY.md`", "", glossary.trim(), ""] : []),
-    ...(["plan", "test", "build"].includes(phase) && scout ? ["### The report of the scout", "", scout.trim(), ""] : []),
+    ...(["write-tests", "change-locked-tests", "write-code", "repair-gate", "review"].includes(phase) && glossary ? ["### `GLOSSARY.md`", "", glossary.trim(), ""] : []),
+    ...(["size-item", "write-tests", "write-code"].includes(phase) && scout ? ["### The report of the scout", "", scout.trim(), ""] : []),
   ].join("\n");
 }
 
@@ -244,9 +244,9 @@ function sh(command, { cwd, timeoutMs, env } = {}) {
 const tail = (text, lines = 60) => text.trimEnd().split("\n").slice(-lines).join("\n");
 const sha = (text) => createHash("sha256").update(text).digest("hex");
 const SIZES = ["small", "normal", "hard"];
-const WORKER = { scout: "Scout", plan: "Check", review: "Check", test: "Test", retest: "Test", build: "Build", repair: "Build" };
+const WORKER = { scout: "Scout", "size-item": "Check", review: "Check", "write-tests": "Test", "change-locked-tests": "Test", "write-code": "Build", "repair-gate": "Build" };
 const MODEL_IDS = { opus: "claude-opus-5-5", sonnet: "claude-sonnet-5-5" };
-const SCHEMA = { scout: "work", plan: "plan", review: "review", test: "work", retest: "work", build: "work", repair: "work" };
+const SCHEMA = { scout: "work", "size-item": "size-item", review: "review", "write-tests": "work", "change-locked-tests": "work", "write-code": "work", "repair-gate": "work" };
 const PARALLEL = ["Work fast. Use parallel agents inside this job.",
   "- Start read-only agents to search the code, each with one question.",
   "- When the item has parts that do not touch the same files, for example the engine and the UI, agree the interface between them first. Then start one agent for each part at the same time.",
@@ -374,7 +374,7 @@ function makeHarness(root) {
           flaky.push(...failed.map((f) => `${f.file}:${f.line} ${f.title}`));
           bypasses += 1;
           log(`${id}: flaky: ${flaky.join("; ")}`);
-          log(`BYPASS ${id} gate: the failed tests of other items passed two runs; replaced 1 build try`);
+          log(`BYPASS ${id} gate: the failed tests of other items passed two runs; replaced 1 write-code try`);
         }
       }
       if (!r.ok) return { ok: false, cause: r.timedOut ? "gate-time" : "gate-suite", why: `ERROR: the gate command failed: ${command}${r.timedOut ? " (time limit)" : ""}. The full output is in harness/out/gate.log.\n${failed.length ? `The failed tests:\n${failureList(failed)}` : tail(r.out)}` };
@@ -436,7 +436,7 @@ function makeHarness(root) {
     mkdirSync(join(out, id), { recursive: true });
     writeFileSync(join(out, id, "BLOCKED.md"), `# ${id} is blocked\n\n${why}\n`);
     if (dirty()) {
-      // The build step marks new files with `git add -N`, and `git stash` refuses such an entry.
+      // The write-code step marks new files with `git add -N`, and `git stash` refuses such an entry.
       git("reset -q");
       const r = git(`stash push -u -m "harness: ${id} blocked"`);
       if (!r.ok) throw new Error(`The stash of the work of ${id} failed:\n${tail(r.out, 20)}`);
@@ -469,8 +469,8 @@ function makeHarness(root) {
     if (!gatePassed()) {
       log("smoke: the gate runs on the clean tree");
       const g = gate(null);
-      if (!g.ok && progress().blocked.includes("REPAIR")) return stopWith("the gate fails on a clean tree, and the repair did not work");
-      if (!g.ok) { const s = { ...base, item: { id: "REPAIR", text: "The gate fails on a clean tree." }, phase: "repair", feedback: g.why }; saveState(s); return step(s); }
+      if (!g.ok && progress().blocked.includes("REPAIR")) return stopWith("the gate fails on a clean tree, and the repair-gate step did not work");
+      if (!g.ok) { const s = { ...base, item: { id: "REPAIR", text: "The gate fails on a clean tree." }, phase: "repair-gate", feedback: g.why }; saveState(s); return step(s); }
       markGatePass();
     }
     const items = parsePlan(read("PLAN.md"));
@@ -478,7 +478,7 @@ function makeHarness(root) {
     const n = want ? (wanted && !wanted.done ? { item: wanted } : { stop: `not open: ${want}` }) : nextItem(items, config, progress().blocked);
     if (!n.item) return stopWith(n.stop);
     const id = n.item.id;
-    const s = { ...base, item: { id, text: n.item.text }, phase: needsTest(id) ? "scout" : "build", files: testFiles(id) };
+    const s = { ...base, item: { id, text: n.item.text }, phase: needsTest(id) ? "scout" : "write-code", files: testFiles(id) };
     // The first slice after a split uses the scout report of its parent, when only PLAN.md changed since that scout started.
     const parent = n.item.parent, headFile = parent && join(out, parent, "scout-head"), report = parent && join(out, parent, "scout.md");
     const head = headFile && existsSync(headFile) && existsSync(report) ? readFileSync(headFile, "utf8").trim() : null;
@@ -487,7 +487,7 @@ function makeHarness(root) {
     if (reuse) {
       mkdirSync(join(out, id), { recursive: true });
       writeFileSync(join(out, id, "scout.md"), `From the scout of ${parent} at ${head.slice(0, 8)}\n\n${readFileSync(report, "utf8")}`);
-      s.phase = "test";
+      s.phase = "write-tests";
     }
     saveState(s);
     log(`${id} START: ${n.item.text}`);
@@ -498,8 +498,8 @@ function makeHarness(root) {
   /** Check the work of the active step. It gives the next step, or the result of the item. */
   function done() {
     const s = loadState();
-    if (!s) return { error: "No step is active. Run next." };
-    if (s.head && s.head !== git("rev-parse HEAD").out.trim()) return { error: `A commit was made during the step of ${s.item.id}, and the harness did not make it. A different session writes in this repository. Stop it, then run done again.` };
+    if (!s) return { error: "No step is active. Run start-next-item." };
+    if (s.head && s.head !== git("rev-parse HEAD").out.trim()) return { error: `A commit was made during the step of ${s.item.id}, and the harness did not make it. A different session writes in this repository. Stop it, then run check-answer again.` };
     const id = s.item.id, answerPath = join(out, id, `${s.phase}-answer.json`);
     const answer = json(answerPath, null);
     rmSync(answerPath, { force: true });
@@ -536,12 +536,12 @@ function makeHarness(root) {
         writeFileSync(join(out, "scout-restart"), "");
       }
       writeFileSync(join(out, id, "scout-head"), s.head ?? "");
-      if (rework(id)) return to("build", { attempt: 1 });
-      if (testOnly(id)) return to("test", { attempt: 1 });
-      return to(!itemOf(id)?.parent && !existsSync(join(out, id, "one-slice")) ? "plan" : "test", { attempt: 1 });
+      if (rework(id)) return to("write-code", { attempt: 1 });
+      if (testOnly(id)) return to("write-tests", { attempt: 1 });
+      return to(!itemOf(id)?.parent && !existsSync(join(out, id, "one-slice")) ? "size-item" : "write-tests", { attempt: 1 });
     }
 
-    if (s.phase === "plan") {
+    if (s.phase === "size-item") {
       const slices = (answer?.slices ?? []).slice(0, 8);
       if (slices.length > 1) {
         const names = slices.map((x) => x.name);
@@ -555,49 +555,49 @@ function makeHarness(root) {
       }
       setSize(id, slices[0]?.size);
       writeFileSync(join(out, id, "one-slice"), "");
-      return to("test");
+      return to("write-tests");
     }
 
     // A test item: the tests are the change. The gate runs on them, then the review checks them.
-    if ((s.phase === "test" || s.phase === "retest") && testOnly(id)) {
+    if ((s.phase === "write-tests" || s.phase === "change-locked-tests") && testOnly(id)) {
       const broken = guard(s);
-      if (broken) return retry(broken, "test");
+      if (broken) return retry(broken, "write-tests");
       lockTests();
       const started = Date.now(), g = gate(id);
       s.tally.bypasses += g.bypasses ?? 0;
       s.flaky = g.flaky ?? [];
-      if (!g.ok) return retry(g.why, "test", g.cause ?? "guard");
+      if (!g.ok) return retry(g.why, "write-tests", g.cause ?? "guard");
       return toReview({ files: testFiles(id), lockText: read(locksPath), gateSeconds: Math.round((Date.now() - started) / 1000),
         feedback: [flakyLine(s.flaky), "The item is a test item: it changes tests and not the product, and it needs no workflow test with its tag. Blocker 3 applies to the changed tests: they still prove each check that they had. A change of the product is a blocker."].filter(Boolean).join("\n") });
     }
 
-    if (s.phase === "test") {
+    if (s.phase === "write-tests") {
       const broken = guard(s), files = testFiles(id);
       const red = files.length ? sh(config.itemTest.replace("{files}", files.join(" ")), { cwd: root, timeoutMs: config.timeoutMinutes.gate * 60_000 }) : null;
       if (broken) return retry(broken);
       if (!files.length) return retry(`ERROR: no test in ${config.testDir} has the tag @${id}.`);
-      if (red.ok && answer?.status !== "already_there") return retry(`ERROR: the test passes before the build. It must fail first, for the reason that the feature is not there. If the feature is already there, answer with the status "already_there" and the proof.\n${tail(red.out, 30)}`);
+      if (red.ok && answer?.status !== "already_there") return retry(`ERROR: the test passes before the write-code step. It must fail first, for the reason that the feature is not there. If the feature is already there, answer with the status "already_there" and the proof.\n${tail(red.out, 30)}`);
       lockTests();
-      if (!red.ok) return to("build", { attempt: 1, files, lockText: read(locksPath) });
+      if (!red.ok) return to("write-code", { attempt: 1, files, lockText: read(locksPath) });
       // The feature is already there: the review checks the proof of the test agent, and a pass marks the item done with the test only.
       const started = Date.now(), g = gate(id);
       s.tally.bypasses += g.bypasses ?? 0;
       s.flaky = g.flaky ?? [];
-      if (!g.ok) return to("build", { attempt: 1, files, lockText: read(locksPath), feedback: `The test agent says that the feature is already there, but the gate fails. Make it pass.\n${g.why}` });
+      if (!g.ok) return to("write-code", { attempt: 1, files, lockText: read(locksPath), feedback: `The test agent says that the feature is already there, but the gate fails. Make it pass.\n${g.why}` });
       return toReview({ files, lockText: read(locksPath), gateSeconds: Math.round((Date.now() - started) / 1000),
-        feedback: `${flakyLine(s.flaky) ? `${flakyLine(s.flaky)}\n` : ""}The test agent says that the feature is already there: the test of the item passed before any build, so the change has only the test. Its proof: ${answer.notes ?? "none"}\nCheck with blockers 1 and 3 that the operator can use each part of the item in the real UI, and that the test proves each clause. If a part is not built or not proved, the verdict is "fail".` });
+        feedback: `${flakyLine(s.flaky) ? `${flakyLine(s.flaky)}\n` : ""}The test agent says that the feature is already there: the test of the item passed before any write-code step, so the change has only the test. Its proof: ${answer.notes ?? "none"}\nCheck with blockers 1 and 3 that the operator can use each part of the item in the real UI, and that the test proves each clause. If a part is not built or not proved, the verdict is "fail".` });
     }
 
-    if (s.phase === "retest") {
+    if (s.phase === "change-locked-tests") {
       const broken = guard(s);
       if (broken) return retry(broken);
       lockTests();
       const fromReview = s.afterReview !== undefined, feedback = s.afterReview ?? "The test agent changed the locked tests, as the owner allowed. Finish the item. The gate must pass.";
       delete s.afterReview;
-      return to("build", { attempt: fromReview ? s.attempt : 1, fresh: !fromReview, files: testFiles(id), lockText: read(locksPath), feedback, cause: fromReview ? "review" : "owner" });
+      return to("write-code", { attempt: fromReview ? s.attempt : 1, fresh: !fromReview, files: testFiles(id), lockText: read(locksPath), feedback, cause: fromReview ? "review" : "owner" });
     }
 
-    if (s.phase === "build") {
+    if (s.phase === "write-code") {
       let why = guard(s), cause = "guard";
       const started = Date.now();
       if (!why) { const g = gate(id); s.tally.bypasses += g.bypasses ?? 0; s.flaky = g.flaky ?? []; if (!g.ok) ({ why, cause = "guard" } = g); }
@@ -608,7 +608,7 @@ function makeHarness(root) {
     }
 
     if (s.phase === "review") {
-      if (tree() !== s.treeAtReview) return retry("ERROR: the review agent changed files. Look at `git status` and make the tree correct again.", "build");
+      if (tree() !== s.treeAtReview) return retry("ERROR: the review agent changed files. Look at `git status` and make the tree correct again.", "write-code");
       if (!answer) {
         if (s.reviews + 1 >= config.attempts) return block(s, "The review agent gave no verdict.");
         return to("review", { reviews: s.reviews + 1 });
@@ -617,12 +617,12 @@ function makeHarness(root) {
         // A blocker in a test goes to the test agent, because the build agent cannot change a test.
         const blockers = (answer.findings ?? []).filter((f) => f.severity === "blocker");
         const list = (fs) => fs.map((f) => `- ${f.file ?? ""}: ${f.text}`).join("\n");
-        if (testOnly(id)) return retry(`The review found blockers. Repair each one.\n${list(blockers)}`, "test", "review");
+        if (testOnly(id)) return retry(`The review found blockers. Repair each one.\n${list(blockers)}`, "write-tests", "review");
         const inTest = blockers.filter((f) => (f.file ?? "").startsWith(`${config.testDir}/`)), rest = blockers.filter((f) => !inTest.includes(f));
-        if (!inTest.length) return retry(`The review found blockers. Repair each one.\n${list(blockers)}`, "build", "review");
+        if (!inTest.length) return retry(`The review found blockers. Repair each one.\n${list(blockers)}`, "write-code", "review");
         if (rework(id)) return block(s, `The review found blockers in a test, and this item changes no test. The owner decides.\n${list(inTest)}`);
         s.afterReview = rest.length ? `The test agent repaired the blockers of the review in the test. The review also found these blockers. Repair each one.\n${list(rest)}` : "The test agent repaired the blockers of the review in the test. Make the gate pass with the changed test.";
-        return retry(`The review found blockers in the test. Repair each one, and keep each check of the test.\n${list(inTest)}`, "retest", "review");
+        return retry(`The review found blockers in the test. Repair each one, and keep each check of the test.\n${list(inTest)}`, "change-locked-tests", "review");
       }
       write("PLAN.md", tick(read("PLAN.md"), id));
       clearState();
@@ -631,7 +631,7 @@ function makeHarness(root) {
       return { result: "done", id, commit: short };
     }
 
-    // repair
+    // repair-gate
     const g = gate(null);
     s.tally.bypasses += g.bypasses ?? 0;
     if (!g.ok) return retry(g.why, s.phase, g.cause ?? "guard");
@@ -719,7 +719,7 @@ function makeHarness(root) {
       if (now.state === "needs_input") return `needs_input in the pane ${name}: ${JSON.stringify(tuios("peek-prompt", "-s", session, "-w", name, "--json"))}`;
       if (existsSync(answer)) {
         if (json(answer, null) === null) return `the answer file ${st.answer} is not valid JSON`;
-        bypass(`run done after the answer of the pane ${name}`);
+        bypass(`run check-answer after the answer of the pane ${name}`);
         return null;
       }
       // The worker waits for its own agents: wait until it works again.
@@ -730,9 +730,9 @@ function makeHarness(root) {
   function abort() {
     const s = loadState();
     if (!s) return { result: "no step is active" };
-    if (dirty()) git(`stash push -u -m "harness: ${s.item.id} aborted"`);
+    if (dirty()) git(`stash push -u -m "harness: ${s.item.id} stashed"`);
     clearState();
-    return { result: "aborted", id: s.item.id };
+    return { result: "stashed", id: s.item.id };
   }
 
   /** The harness does the items of the other session from now on. */
@@ -741,30 +741,30 @@ function makeHarness(root) {
     return { result: "taken" };
   }
 
-  function unblock(id) {
+  function retryFromZero(id) {
     const p = progress();
     saveProgress({ ...p, blocked: p.blocked.filter((b) => b !== id) });
     return { result: "unblocked", id };
   }
 
-  /** The blocked work comes back. retest: the owner allows a change in a locked test, and the test agent changes the tests.
-   * rebuild: a new build step repairs the work, with the reason of the block as its feedback. */
-  function retest(id, phase = "retest") {
-    if (loadState()) return { error: "A step is active. Finish it, or abort it." };
+  /** The blocked work comes back. change-locked-tests: the owner allows a change in a locked test, and the test agent changes the tests.
+   * repair-code: a new write-code step repairs the work, with the reason of the block as its feedback. */
+  function changeLockedTests(id, phase = "change-locked-tests") {
+    if (loadState()) return { error: "A step is active. Finish it, or run stash-active-step." };
     if (!progress().blocked.includes(id)) return { error: `${id} is not blocked.` };
-    if (phase === "retest" && rework(id)) return { error: `${id} is a re-implementation. It changes no test, so retest is refused.` };
+    if (phase === "change-locked-tests" && rework(id)) return { error: `${id} is a re-implementation. It changes no test, so change-locked-tests is refused.` };
     if (dirty()) return { error: "The tree has changes that the harness did not make. Commit them or put them away." };
     const stash = git("stash list").out.split("\n").find((line) => line.endsWith(`harness: ${id} blocked`))?.split(":")[0];
     if (stash && !git(`stash pop -q "${stash}"`).ok) return { error: `The blocked work of ${id} does not apply on HEAD. It stays in the stash.` };
-    unblock(id);
+    retryFromZero(id);
     const item = parsePlan(read("PLAN.md")).find((it) => it.id === id);
-    const s = { ...start(), item: { id, text: item.text }, phase, files: phase === "retest" ? specs("") : testFiles(id), feedback: readFileSync(join(out, id, "BLOCKED.md"), "utf8"), cause: phase === "retest" ? "owner" : "block" };
+    const s = { ...start(), item: { id, text: item.text }, phase, files: phase === "change-locked-tests" ? specs("") : testFiles(id), feedback: readFileSync(join(out, id, "BLOCKED.md"), "utf8"), cause: phase === "change-locked-tests" ? "owner" : "block" };
     saveState(s);
-    log(`${id} ${phase === "retest" ? "RETEST" : "REBUILD"}`);
+    log(`${id} ${phase === "change-locked-tests" ? "CHANGE-LOCKED-TESTS" : "REPAIR-CODE"}`);
     return step(s);
   }
 
-  return { config, out, read, gate, gatePassed, markGatePass, dirty, next, done, agent, pane, bypass, abort, unblock, retest, take, loadState, progress, log };
+  return { config, out, read, gate, gatePassed, markGatePass, dirty, next, done, agent, pane, bypass, abort, retryFromZero, changeLockedTests, take, loadState, progress, log };
 }
 
 // ---------- the command line
@@ -775,16 +775,16 @@ const alive = (pid) => { try { process.kill(pid, 0); return true; } catch (e) { 
 function main(argv) {
   const root = resolve(process.env.HARNESS_ROOT_DIR ?? join(HERE, ".."));
   const h = makeHarness(root);
-  const command = argv[0] && !argv[0].startsWith("--") ? argv[0] : "run";
+  const command = argv[0] && !argv[0].startsWith("--") ? argv[0] : "build-plan";
   const want = argv.includes("--item") ? argv[argv.indexOf("--item") + 1] : null;
   const print = (value) => { console.log(JSON.stringify(value, null, 2)); return value; };
 
-  if (command === "next") return print(h.next(want)).stop ? 3 : 0;
-  if (command === "done") return print(h.done()).error ? 2 : 0;
-  if (command === "abort") { print(h.abort()); return 0; }
-  if (command === "take") { print(h.take()); return 0; }
-  if (command === "unblock") { print(h.unblock(argv[1])); return 0; }
-  if (command === "retest" || command === "rebuild") return print(h.retest(argv[1], command === "retest" ? "retest" : "build")).error ? 2 : 0;
+  if (command === "start-next-item") return print(h.next(want)).stop ? 3 : 0;
+  if (command === "check-answer") return print(h.done()).error ? 2 : 0;
+  if (command === "stash-active-step") { print(h.abort()); return 0; }
+  if (command === "do-external-items") { print(h.take()); return 0; }
+  if (command === "retry-from-zero") { print(h.retryFromZero(argv[1])); return 0; }
+  if (command === "change-locked-tests" || command === "repair-code") return print(h.changeLockedTests(argv[1], command === "change-locked-tests" ? "change-locked-tests" : "write-code")).error ? 2 : 0;
   if (command === "gate") {
     if (h.gatePassed() && !h.dirty()) { console.log("The gate passed on this tree already."); return 0; }
     const g = h.gate(want);
@@ -797,7 +797,7 @@ function main(argv) {
     print({ active: s ? { id: s.item.id, phase: s.phase, attempt: s.attempt } : null, next: nextItem(parsePlan(h.read("PLAN.md")), h.config, h.progress().blocked), blocked: h.progress().blocked });
     return 0;
   }
-  if (command !== "run") { console.error(`Unknown command: ${command}`); return 2; }
+  if (command !== "build-plan") { console.error(`Unknown command: ${command}`); return 2; }
 
   const lock = join(h.out, "run.lock");
   if (existsSync(lock)) {
@@ -820,7 +820,7 @@ function main(argv) {
       if (r.wait) {
         if (panes && waited + r.minutes > 180) { wakeOn(r, "a different session does items for more than 3 hours"); break; }
         h.log(`WAIT: ${r.wait}`); sh(`sleep ${r.minutes * 60}`); waited += r.minutes;
-        if (panes) h.bypass(`wait ${r.minutes} minutes, then run next`);
+        if (panes) h.bypass(`wait ${r.minutes} minutes, then run start-next-item`);
         continue;
       }
       waited = 0;
@@ -832,8 +832,8 @@ function main(argv) {
       if (wake) break;
       if (panes && !["done", "split", "repaired"].includes(r.result)) { wakeOn(r, r.result ?? r.error ?? "an unknown receipt"); break; }
       if ((argv.includes("--once") || want) && r.result !== "repaired") stop = `one item: ${r.result}`;
-      else if (total > h.config.budgetUsd.run) stop = `the budget of ${h.config.budgetUsd.run} USD is used`;
-      else if (panes) h.bypass(`run next after the result ${r.result} of ${r.id ?? "the repair"}`);
+      else if (total > h.config.budgetUsd["build-plan"]) stop = `the budget of ${h.config.budgetUsd["build-plan"]} USD is used`;
+      else if (panes) h.bypass(`run start-next-item after the result ${r.result} of ${r.id ?? "the repair-gate step"}`);
     }
   } finally {
     rmSync(lock, { force: true });

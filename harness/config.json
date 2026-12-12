@@ -53,23 +53,23 @@
   "attempts": 3,
   "budgetUsd": {
     "scout": 10,
-    "plan": 2,
-    "test": 10,
-    "build": 30,
+    "size-item": 2,
+    "write-tests": 10,
+    "write-code": 30,
     "review": 5,
-    "repair": 15,
-    "run": 300,
-    "retest": 10
+    "repair-gate": 15,
+    "build-plan": 300,
+    "change-locked-tests": 10
   },
   "timeoutMinutes": {
     "scout": 40,
-    "plan": 10,
-    "test": 40,
-    "build": 120,
+    "size-item": 10,
+    "write-tests": 40,
+    "write-code": 120,
     "review": 20,
-    "repair": 60,
+    "repair-gate": 60,
     "gate": 30,
-    "retest": 40
+    "change-locked-tests": 40
   },
   "push": {
     "remote": "origin",
@@ -81,7 +81,7 @@
       "model": "gemini-4-neon",
       "effort": "xhigh"
     },
-    "plan": {
+    "size-item": {
       "model": "opus",
       "effort": "medium"
     },
@@ -89,7 +89,7 @@
       "model": "opus",
       "effort": "high"
     },
-    "repair": {
+    "repair-gate": {
       "model": "opus",
       "effort": "high"
     }
