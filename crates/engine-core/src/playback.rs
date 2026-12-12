@@ -123,6 +123,10 @@ pub enum LookCommand {
     SetDefaultFadeOut {
         seconds: crate::Real,
     },
+    StoreLayout {
+        name: crate::Text,
+        views: crate::LayoutViews,
+    },
     StartLook {
         look: u16,
         when: When,

@@ -48,9 +48,9 @@ mod show;
 
 pub use api::{
     Button, ChaseOrder, Cue, CueColour, CueEntry, CuePosition, CueValues, Definition, HeldLight,
-    HeldPress, LookChaseOrder, LookFadeOut, LookPriority, LookSoloGroup, LookTiming, OutOfRange,
-    Palette, Pattern, Percent, Period, Playback, Press, Real, Repeat, SavedLook, Speed,
-    StackTiming, Swatches, Use, WaveTarget,
+    HeldPress, LayoutViews, LookChaseOrder, LookFadeOut, LookPriority, LookSoloGroup, LookTiming,
+    OutOfRange, Palette, Pattern, Percent, Period, Playback, Press, Real, Repeat, SavedLook, Speed,
+    StackTiming, StoredLayout, Swatches, Use, View, WaveTarget,
 };
 pub use channel::{
     ADDRESSES, AtPress, CHANNELS, Channel, ChannelLevel, ChannelNumbers, ChannelSet, Channels,
@@ -686,6 +686,13 @@ pub enum Command {
     /// Set the Default Fade out to `seconds` (M21): the Fade out of each new cue stack. The
     /// cue stacks that exist keep their Fade out.
     SetDefaultFadeOut { seconds: Real },
+    /// Store the layout `name` with `views` (A 72): the desk keeps it in the show file, in the
+    /// order of storing. A layout of that name that is stored already keeps its views.
+    StoreLayout {
+        #[cfg_attr(feature = "ts", ts(type = "string"))]
+        name: Text,
+        views: LayoutViews,
+    },
     /// Play a saved look at its priority level: answered `Started` with its play. The look
     /// playing or kept already starts afresh, as the latest start.
     StartLook {
@@ -808,6 +815,7 @@ impl Command {
             | Self::SetTiming { .. }
             | Self::SetChaseOrder { .. }
             | Self::SetDefaultFadeOut { .. }
+            | Self::StoreLayout { .. }
             | Self::SetMixRules { .. }
             | Self::AddGroupMaster { .. }
             | Self::SetGroupMaster { .. } => Kind::Edit,

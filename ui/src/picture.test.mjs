@@ -7,7 +7,7 @@ const read = { Read: { read: 10, failed: 1 } };
 const none = { outputs: [null, null] };
 const ddp = { outputs: [{ Kind: { kind: { Ddp: { address: "127.0.0.1:4048", color: "Rgb" } } } }, null] };
 const saved = [{ look: 2, name: "Cue stack 2", cue: { entries: [] } }];
-const picture = { show: "Kept", looks: saved, buttons: [{ look: 2, page: 1, cell: [1, 1], columns: 1, rows: 1, press: "Hybrid", held: "AtOnce", playback: "Button" }], pages: 1, locked: false, priorities: [{ look: 2, priority: "Normal" }], fade_outs: [{ look: 2, seconds: 0 }], solo_groups: [{ look: 2, group: "Front" }], chase_orders: [{ look: 2, order: "PingPong" }], timings: [{ look: 2, timing: "Cue" }], default_fade_out: 0, state: state(1), project: none, library: "Reading", universes: [[0, 0, 0], [0, 0, 0]], frame: [[0, 0, 0], [0, 0, 0]], patch: [], groups: [], group_masters: [], palettes: [], position_palettes: [], lights: [], adapters: 0, ddp: [] };
+const picture = { show: "Kept", looks: saved, buttons: [{ look: 2, page: 1, cell: [1, 1], columns: 1, rows: 1, press: "Hybrid", held: "AtOnce", playback: "Button" }], pages: 1, locked: false, priorities: [{ look: 2, priority: "Normal" }], fade_outs: [{ look: 2, seconds: 0 }], solo_groups: [{ look: 2, group: "Front" }], chase_orders: [{ look: 2, order: "PingPong" }], timings: [{ look: 2, timing: "Cue" }], default_fade_out: 0, layouts: [], state: state(1), project: none, library: "Reading", universes: [[0, 0, 0], [0, 0, 0]], frame: [[0, 0, 0], [0, 0, 0]], patch: [], groups: [], group_masters: [], palettes: [], position_palettes: [], lights: [], adapters: 0, ddp: [] };
 
 // [picture before, reply, picture after]
 const table = [
@@ -23,7 +23,7 @@ const table = [
   [
     picture,
     { Changed: { state: state(2), project: ddp, library: read, show: "NotSaved", channels: [], frame: [[0, 7, 0]], patch: null, groups: null, group_masters: null, palettes: null, position_palettes: null, lights: [], adapters: 2, ddp: ["127.0.0.1:4048"] } },
-    { looks: saved, buttons: picture.buttons, pages: picture.pages, locked: picture.locked, priorities: picture.priorities, fade_outs: picture.fade_outs, solo_groups: picture.solo_groups, chase_orders: picture.chase_orders, timings: picture.timings, default_fade_out: picture.default_fade_out, state: state(2), project: ddp, library: read, show: "NotSaved", universes: picture.universes, frame: [[0, 7, 0]], patch: [], groups: [], group_masters: [], palettes: [], position_palettes: [], lights: [], adapters: 2, ddp: ["127.0.0.1:4048"] },
+    { looks: saved, buttons: picture.buttons, pages: picture.pages, locked: picture.locked, priorities: picture.priorities, fade_outs: picture.fade_outs, solo_groups: picture.solo_groups, chase_orders: picture.chase_orders, timings: picture.timings, default_fade_out: picture.default_fade_out, layouts: picture.layouts, state: state(2), project: ddp, library: read, show: "NotSaved", universes: picture.universes, frame: [[0, 7, 0]], patch: [], groups: [], group_masters: [], palettes: [], position_palettes: [], lights: [], adapters: 2, ddp: ["127.0.0.1:4048"] },
   ],
   [
     picture,
@@ -45,7 +45,7 @@ const table = [
         ddp: [],
       },
     },
-    { looks: saved, buttons: picture.buttons, pages: picture.pages, locked: picture.locked, priorities: picture.priorities, fade_outs: picture.fade_outs, solo_groups: picture.solo_groups, chase_orders: picture.chase_orders, timings: picture.timings, default_fade_out: picture.default_fade_out, state: state(3), project: none, library: "Reading", show: "None", universes: [[0, 0, 0], [0, 0, 9]], frame: [[0, 0, 0], [0, 0, 9]], patch: [], groups: [], group_masters: [], palettes: [], position_palettes: [], lights: [], adapters: 0, ddp: [] },
+    { looks: saved, buttons: picture.buttons, pages: picture.pages, locked: picture.locked, priorities: picture.priorities, fade_outs: picture.fade_outs, solo_groups: picture.solo_groups, chase_orders: picture.chase_orders, timings: picture.timings, default_fade_out: picture.default_fade_out, layouts: picture.layouts, state: state(3), project: none, library: "Reading", show: "None", universes: [[0, 0, 0], [0, 0, 9]], frame: [[0, 0, 0], [0, 0, 9]], patch: [], groups: [], group_masters: [], palettes: [], position_palettes: [], lights: [], adapters: 0, ddp: [] },
   ],
 ];
 for (const [before, reply, after] of table) {
@@ -78,7 +78,7 @@ for (const [channels, expected] of merges) {
 
 // A reply as text, whether this UI can read it. serde's externally tagged JSON: a unit variant is a string,
 // any other an object of exactly one key. Picture and Changed carry a state with outputs, a project and a library.
-const parts = { show: "Kept", looks: [], buttons: [], pages: 1, locked: false, priorities: [], fade_outs: [], solo_groups: [], chase_orders: [], timings: [], default_fade_out: 0, state: state(1), project: { outputs: [] }, library: "Reading", frame: [[0, 255]], patch: [], groups: [], lights: [] };
+const parts = { show: "Kept", looks: [], buttons: [], pages: 1, locked: false, priorities: [], fade_outs: [], solo_groups: [], chase_orders: [], timings: [], default_fade_out: 0, layouts: [], state: state(1), project: { outputs: [] }, library: "Reading", frame: [[0, 255]], patch: [], groups: [], lights: [] };
 const chan = { universe: 1, address: 2, value: 3 };
 const texts = [
   [JSON.stringify({ SaveFailed: { why: "AlreadyExists" } }), true],

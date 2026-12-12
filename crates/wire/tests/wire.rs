@@ -2,11 +2,12 @@ use engine_core::health::{AfterHandoff, HandoffPart, HandoffSpan};
 use engine_core::{
     Adapter, BestEffort, BlackoutHold, Bpm, Brightness, Button, ChannelNumbers, ChaseOrder, Color,
     Counters, Cue, CueColour, CueEntry, CuePosition, CueValues, DimmerCurve, FixtureOptions, Gobo,
-    Grid, GridCell, HeldPress, Home, Layout, Light, Limits, LookChaseOrder, LookFadeOut,
-    LookPriority, LookSoloGroup, LookTiming, Member, MixRules, OpenFailure, OtherEnd, Output,
-    OutputKind, OutputNumber, Palette, Pattern, Pixels, Play, PlayState, Playback, Position, Press,
-    Priority, PriorityLevel, ProjectOutput, Property, Rate, Reading, Repeat, Rgb, Run, RunNumbers,
-    Speed, StackTiming, Status, Swatches, Target, Unopened, Use, Value, WaveTarget, Wheel, When,
+    Grid, GridCell, HeldPress, Home, Layout, LayoutViews, Light, Limits, LookChaseOrder,
+    LookFadeOut, LookPriority, LookSoloGroup, LookTiming, Member, MixRules, OpenFailure, OtherEnd,
+    Output, OutputKind, OutputNumber, Palette, Pattern, Pixels, Play, PlayState, Playback,
+    Position, Press, Priority, PriorityLevel, ProjectOutput, Property, Rate, Reading, Repeat, Rgb,
+    Run, RunNumbers, Speed, StackTiming, Status, StoredLayout, Swatches, Target, Unopened, Use,
+    Value, View, WaveTarget, Wheel, When,
 };
 use engine_core::{
     ChannelLevel, ColourPalette, Command, GrabId, GroupMaster, Grouped, HeldLight, Levels, Patched,
@@ -83,6 +84,9 @@ fn typescript_types_match_the_rust_types() {
             LookChaseOrder::decl(&config),
             StackTiming::decl(&config),
             LookTiming::decl(&config),
+            View::decl(&config),
+            LayoutViews::decl(&config),
+            StoredLayout::decl(&config),
             Cue::decl(&config),
             CueEntry::decl(&config),
             CueValues::decl(&config),

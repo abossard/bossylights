@@ -1,6 +1,7 @@
 import { expect, test } from "../engine";
 import type { Locator, Page } from "@playwright/test";
 import { createSocket } from "node:dgram";
+import { copyFileSync, readFileSync } from "node:fs";
 import { send, sent } from "../api";
 import { barOf, LAYOUTS, showLayout, type Layout } from "../layout";
 
@@ -119,7 +120,10 @@ const BAR_ROWS: BarRow[] = [
 // OPTIONS-SIDE (owner, 2026-12-11; A 70): in Show, Running and the options of a cue stack are in one fixed region at the right of Execute. The options never open on the grid.
 // The operator records two cue stacks of the Mover, at 50% and at full, and shows Show. Running is at the right of the grid. "Cue stack options" and the button of Cue stack 1 open its options in the same region.
 // The grid does not move or change its size, and Running and the options are on the screen together. The options work there: High for Cue stack 1 gives the Mover 128, and Stop in Running gives the Mover 255.
-test("the bar holds Blackout, the layout buttons, Lock, Release and the Grand Master in each layout, and a press on a layout button shows its layout only; in Show, Running and the Cue stack options are in one fixed region at the right of the grid, and the options never open on the grid", { tag: ["@DESK-BAR", "@OPTIONS-SIDE"] }, async ({ page, engine: ENGINE }) => {
+// STORE-LAYOUT (owner, 2026-12-11; A 72): the field "Layout name" and the button "Store layout" are on the screen in each layout. The operator sets the Mover to full, then stores the layout Programmer as "Gig programmer" and the layout Stage as "Gig stage".
+// Each new layout button comes after the last layout button and shows the views that its layout had, and no other view. No press changes a value. The name of a layout button that exists adds no button, and that layout keeps its views.
+// The show file keeps each stored layout. A new engine opens a copy of it, and the page has no browser storage: the buttons come back in their order, and the operator works the Mover from them.
+test("the bar holds Blackout, the layout buttons, Lock, Release and the Grand Master in each layout, and a press on a layout button shows its layout only; in Show, Running and the Cue stack options are in one fixed region at the right of the grid, and the options never open on the grid; Store layout adds a layout button that shows the stored views, and the show file keeps it", { tag: ["@DESK-BAR", "@OPTIONS-SIDE", "@STORE-LAYOUT"] }, async ({ page, engine: ENGINE, show, openShow }, testInfo) => {
   const udp = createSocket("udp4");
   await new Promise<void>((bound) => udp.bind(0, "127.0.0.1", bound));
   const to = `127.0.0.1:${udp.address().port}`;
@@ -279,6 +283,116 @@ test("the bar holds Blackout, the layout buttons, Lock, Release and the Grand Ma
     await showLayout(page, "Outputs");
     await expect(debug.locator("[data-channel]")).toHaveCount(1);
     await expect(debug.locator(`[data-channel="1/21"]`)).toHaveAttribute("data-value", "5");
+
+    // STORE-LAYOUT: the field "Layout name", the button "Store layout" and the layout buttons that the operator stores.
+    const layoutName = page.getByLabel("Layout name", { exact: true });
+    const storeLayout = page.getByRole("button", { name: "Store layout", exact: true });
+    const stored: Array<{ name: string; views: Layout }> = [];
+    const buttonOf = (name: string) => bar.getByRole("button", { name, exact: true });
+    /** True when a layout button is after the layout button before it: at its right in the same row, or in a row below. */
+    const follows = (at: Rect, before: Rect) => at.top >= before.bottom || (at.bottom > before.top && at.left >= before.right);
+    /** Each layout button is one button on the screen, in this order: the five layouts of the desk, then each stored layout in the order of storing. */
+    const expectButtons = async () => {
+      let before: Rect | undefined;
+      for (const name of [...LAYOUTS, ...stored.map((each) => each.name)]) {
+        await expect(buttonOf(name), `${name} is one layout button`).toHaveCount(1);
+        await expect(buttonOf(name), `${name} is on the screen`).toBeInViewport();
+        const at = await rectOf(buttonOf(name));
+        if (before) expect(follows(at, before), `${name} is after the layout button before it`).toBe(true);
+        before = at;
+      }
+    };
+    /** The layout button `name` is the only one that is pressed. Its layout shows the views of `views` and no other view. */
+    const expectStored = async (name: string, views: Layout) => {
+      for (const other of [...LAYOUTS, ...stored.map((each) => each.name)]) await expect(buttonOf(other), `${other} is pressed in ${name}: ${other === name}`).toHaveAttribute("aria-pressed", String(other === name));
+      for (const view of SHOWS[views].shown) await expect(VIEWS[view](page), `${view} shows in ${name}`).toBeVisible();
+      for (const view of SHOWS[views].hidden) await expect(VIEWS[view](page), `${view} is not on the page in ${name}`).toBeHidden();
+      for (const control of [...controls, layoutName, storeLayout]) await expect(control, `the bar is on the screen in ${name}`).toBeInViewport();
+      expect(await scrolls(page), `the page does not scroll in ${name}`).toBe(false);
+    };
+    const showStored = async (name: string, views: Layout) => {
+      await buttonOf(name).click();
+      await expectStored(name, views);
+    };
+    /** Shows the layout `from`, types `name` in the field and presses "Store layout". */
+    const store = async (from: Layout, name: string) => {
+      await showLayout(page, from);
+      await expect(layoutName, `the field Layout name is on the screen in ${from}`).toBeInViewport();
+      await expect(storeLayout, `the button Store layout is on the screen in ${from}`).toBeInViewport();
+      await layoutName.fill(name);
+      await storeLayout.click();
+    };
+
+    // The operator sets the Mover to full in Programmer. Then the operator stores the layout Programmer as "Gig programmer" and the layout Stage as "Gig stage".
+    // The new layout button is after the last layout button. A press on "Store layout" changes no value: the output keeps 255 on the two dimmer channels.
+    await showLayout(page, "Programmer");
+    if ((await mover.getAttribute("aria-pressed")) !== "true") await mover.click();
+    await expect(mover).toHaveAttribute("aria-pressed", "true");
+    await faderTo(intensity, 100);
+    await expect.poll(() => levels(ENGINE), { message: "The Mover at full in the programmer" }).toEqual(levelsOf(255));
+    for (const { from, name } of [{ from: "Programmer", name: "Gig programmer" }, { from: "Stage", name: "Gig stage" }] as const) {
+      await store(from, name);
+      stored.push({ name, views: from });
+      await expectButtons();
+      await expect.poll(() => levels(ENGINE), { message: `Store layout ${name} changes no value` }).toEqual(levelsOf(255));
+    }
+
+    // The name of a layout button that the bar has adds no button, and that layout keeps its views: Show shows Execute, Playback and Running, and Gig stage shows what Stage shows.
+    for (const { from, name, views } of [{ from: "Patch", name: "Show", views: "Show" }, { from: "Programmer", name: "Gig stage", views: "Stage" }] as const) {
+      await store(from, name);
+      await expectButtons();
+      await showStored(name, views);
+    }
+
+    // A press on a stored layout button shows its views and no other view, from another layout. It changes no value.
+    for (const from of ["Patch", "Outputs"] as const) {
+      for (const { name, views } of stored) {
+        await showLayout(page, from);
+        await showStored(name, views);
+        await expect.poll(() => levels(ENGINE), { message: `${name} after ${from} changes no value` }).toEqual(levelsOf(255));
+      }
+    }
+
+    // "Gig programmer" shows Programmer with the selection and the intensity that it had, and the debug mode of the output stays on.
+    await showStored("Gig programmer", "Programmer");
+    await expect(mover).toHaveAttribute("aria-pressed", "true");
+    await expect(intensity).toHaveAttribute("aria-valuenow", "100");
+    await showLayout(page, "Outputs");
+    await expect(debug).toHaveCount(1);
+    for (const address of [SPOT, WASH]) await expect(debug.locator(`[data-channel="1/${address}"]`)).toHaveAttribute("data-value", "255");
+
+    // The engine saves each stored layout into the show file. A new engine opens a copy of that file, and the page has no browser storage: the desk gets the layouts from the show file.
+    await expect.poll(() => readFileSync(show, "utf8").includes('"Gig programmer"') && readFileSync(show, "utf8").includes('"Gig stage"'), { message: "The show file keeps each stored layout" }).toBe(true);
+    const copy = testInfo.outputPath("layouts.bossylights");
+    copyFileSync(show, copy);
+    const AGAIN = await openShow(copy);
+    await page.evaluate(() => {
+      localStorage.clear();
+      sessionStorage.clear();
+    });
+    await page.goto(`/?engine=ws://${AGAIN}/api`);
+    await expect(page.getByTestId("status")).toHaveText("connected");
+
+    // The desk starts in Show. The bar has the same layout buttons in the same order, and the programmer has no value: only the colour macro at 5 is lit.
+    await expectLayout("Show");
+    await expectButtons();
+    await showLayout(page, "Outputs");
+    await line.getByRole("button", { name: "Debug" }).click();
+    await expect(debug).toHaveCount(1);
+    await expect.poll(() => levels(AGAIN), { message: "The new engine has the Mover at rest" }).toEqual(levelsOf(0));
+
+    // The stored layouts work after the restart. "Gig programmer" shows Programmer: the operator selects the Mover and sets its intensity to full. The output has 255 on its two dimmer channels.
+    await showStored("Gig programmer", "Programmer");
+    await mover.click();
+    await expect(mover).toHaveAttribute("aria-pressed", "true");
+    await faderTo(intensity, 100);
+    await expect.poll(() => levels(AGAIN), { message: "The Mover at full from the stored layout Gig programmer" }).toEqual(levelsOf(255));
+
+    // "Gig stage" shows Execute and Running and keeps the value. Release in the bar removes it: the Mover is at rest.
+    await showStored("Gig stage", "Stage");
+    await expect.poll(() => levels(AGAIN), { message: "Gig stage changes no value" }).toEqual(levelsOf(255));
+    await bar.getByRole("button", { name: "Release", exact: true }).click();
+    await expect.poll(() => levels(AGAIN), { message: "Release in Gig stage removes the intensity of the Mover" }).toEqual(levelsOf(0));
   } finally {
     udp.close();
   }

@@ -782,6 +782,95 @@ pub struct LookTiming {
     pub timing: StackTiming,
 }
 
+/// A view of the desk (A 67).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+pub enum View {
+    Execute,
+    Playback,
+    Running,
+    Programmer,
+    Patch,
+    Outputs,
+}
+
+impl View {
+    const ALL: [Self; 6] = [
+        Self::Execute,
+        Self::Playback,
+        Self::Running,
+        Self::Programmer,
+        Self::Patch,
+        Self::Outputs,
+    ];
+
+    const fn bit(self) -> u8 {
+        1 << self as u8
+    }
+}
+
+/// The views that a stored layout shows (A 72): a set. On the wire it is a list of views.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(type = "Array<View>"))]
+pub struct LayoutViews(u8);
+
+impl LayoutViews {
+    pub fn new(views: &[View]) -> Self {
+        Self(views.iter().fold(0, |set, view| set | view.bit()))
+    }
+
+    pub const fn contains(self, view: View) -> bool {
+        self.0 & view.bit() != 0
+    }
+}
+
+impl Serialize for LayoutViews {
+    fn serialize<S: Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
+        s.collect_seq(View::ALL.iter().filter(|view| self.contains(**view)))
+    }
+}
+
+impl<'de> Deserialize<'de> for LayoutViews {
+    fn deserialize<D: Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
+        struct List;
+        impl<'de> serde::de::Visitor<'de> for List {
+            type Value = LayoutViews;
+
+            fn expecting(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+                f.write_str("a list of views")
+            }
+
+            fn visit_seq<A: serde::de::SeqAccess<'de>>(
+                self,
+                mut list: A,
+            ) -> Result<LayoutViews, A::Error> {
+                let mut views = LayoutViews::default();
+                while let Some(view) = list.next_element::<View>()? {
+                    views.0 |= view.bit();
+                }
+                Ok(views)
+            }
+        }
+        d.deserialize_seq(List)
+    }
+}
+
+/// A layout that the operator stored (A 72): its name and its views. A pair `{name, views}`
+/// on the wire.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+pub struct StoredLayout {
+    #[cfg_attr(feature = "ts", ts(type = "string"))]
+    pub name: Text,
+    pub views: LayoutViews,
+}
+
+impl StoredLayout {
+    /// The most layouts that the desk stores.
+    pub const MOST: usize = 16;
+}
+
 /// The order of a cue stack with chase timing (Q19, A 52): Loop plays Cue 1 to the last cue
 /// again and again, One time plays them once and then stops, Ping-pong plays them to the
 /// last cue and back, and Random plays a random cue that is not the cue before it.

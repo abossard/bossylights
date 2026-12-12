@@ -1,9 +1,9 @@
-import { createMemo, For, Show, type Signal } from "solid-js";
+import { createMemo, createSignal, For, Show, type Signal } from "solid-js";
 import type { Engine } from "./engine";
-import { LAYOUTS, type Layout } from "./layouts";
+import { layoutsOf } from "./layouts";
 import { BlackoutButton, commandFeedback, MasterFader, type ConnectedControl } from "./PlaybackControls";
 import { ReleaseButton, type Selection } from "./Programmer";
-import { Button, offWith } from "./kit/index";
+import { Button, Field, offWith } from "./kit/index";
 import { ENGINE_GONE } from "./kit/situations";
 
 /** Lock (A 36): while it is on, the desk refuses a change of the buttons and pages in Execute. The engine keeps it. */
@@ -22,18 +22,44 @@ function LockButton(props: ConnectedControl) {
 }
 
 /**
- * The bar (A 66): it stays on the screen in each layout. It holds Blackout, the layout buttons, Lock, Release and the Grand Master.
- * A press on a layout button shows its layout. It changes no value (A 67).
+ * "Layout name" and "Store layout" (A 72): a press stores the views of the layout that shows as a new layout button.
+ * A name that a layout button has adds no button. The press changes no value.
  */
-export function Bar(props: { engine: Engine; layout: Signal<Layout>; selection: Signal<Selection>; fade: number }) {
+function StoreLayout(props: ConnectedControl & { layout: string }) {
+  const feedback = commandFeedback(props);
+  const [name, setName] = createSignal("");
+  const layouts = () => layoutsOf(props.engine.picture()?.layouts ?? []);
+  const off = () => (!props.engine.ready() ? ENGINE_GONE : name().trim() === "" ? "Type a layout name" : undefined);
+  const store = () => {
+    feedback.clear();
+    const views = layouts().find((each) => each.name === props.layout)?.views;
+    if (views && layouts().every((each) => each.name !== name().trim())) void feedback.send({ StoreLayout: { name: name().trim(), views } });
+  };
+  return (
+    <div class="bar-store">
+      <Field kind="text" label="Layout name" value={name()} saves="each letter" onText={setName} />
+      <Button label="Store layout" {...offWith(off())} onPress={store} />
+      <Show when={feedback.reason()}>{(reason) => <p class="refusal" role="alert">{reason()}</p>}</Show>
+    </div>
+  );
+}
+
+/**
+ * The bar (A 66): it stays on the screen in each layout. It holds Blackout, the layout buttons, Layout name with Store layout, Lock, Release and the Grand Master.
+ * A press on a layout button shows its layout. It changes no value (A 67). The layout buttons that the operator stored come after the layouts of the desk (A 72).
+ */
+export function Bar(props: { engine: Engine; layout: Signal<string>; selection: Signal<Selection>; fade: number }) {
   const session = createMemo(() => (props.engine.ready() ? Symbol() : undefined));
   const [layout, setLayout] = props.layout;
+  /** The names of the layout buttons. A name keeps its button when the engine reports a new frame. */
+  const names = () => layoutsOf(props.engine.picture()?.layouts ?? []).map((each) => each.name);
   return (
     <header class="bar" data-testid="bar">
       <BlackoutButton engine={props.engine} session={session} />
       <div class="bar-layouts" role="group" aria-label="Layouts">
-        <For each={LAYOUTS}>{(each) => <Button kind="toggle" label={each} state={layout() === each ? "on" : "off"} onPress={() => setLayout(each)} />}</For>
+        <For each={names()}>{(name) => <Button kind="toggle" label={name} state={layout() === name ? "on" : "off"} onPress={() => setLayout(name)} />}</For>
       </div>
+      <StoreLayout engine={props.engine} session={session} layout={layout()} />
       <LockButton engine={props.engine} session={session} />
       <ReleaseButton engine={props.engine} selection={props.selection} fade={props.fade} />
       <MasterFader engine={props.engine} session={session} label="Grand Master" level={props.engine.picture()?.state.master ?? 255} command={(level) => ({ SetMaster: { level } })} />

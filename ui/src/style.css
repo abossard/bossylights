@@ -75,6 +75,13 @@ main {
 
 .bar-layouts {
   display: flex;
+  flex-wrap: wrap;
+  gap: var(--sp-1);
+}
+
+.bar-store {
+  display: flex;
+  align-items: center;
   gap: var(--sp-1);
 }
 

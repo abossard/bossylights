@@ -1,5 +1,5 @@
 //! The saved look graph, its immutable playback plans, the button of each cue stack in
-//! Execute and the priority level of each look. Edits compile off the tick thread. A new
+//! Execute, the priority level of each look and the layouts that the operator stored. Edits compile off the tick thread. A new
 //! revision shares every plan outside the edited look's parent chain.
 
 #![no_std]
@@ -21,9 +21,9 @@ use alloc::collections::{BTreeMap, BTreeSet};
 use alloc::sync::Arc;
 use alloc::vec::Vec;
 use engine_core::{
-    Button, ChaseOrder, Cue, Definition, GridCell, HeldPress, LOOKS, LookChaseOrder, LookFadeOut,
-    LookPriority, LookSoloGroup, LookTiming, MixRules, Playback, Press, PriorityLevel, Real,
-    Refusal, SavedLook, StackTiming, Text,
+    Button, ChaseOrder, Cue, Definition, GridCell, HeldPress, LOOKS, LayoutViews, LookChaseOrder,
+    LookFadeOut, LookPriority, LookSoloGroup, LookTiming, MixRules, Playback, Press, PriorityLevel,
+    Real, Refusal, SavedLook, StackTiming, StoredLayout, Text,
 };
 use rig::Patch;
 
@@ -66,6 +66,8 @@ pub struct Looks {
     options: BTreeMap<u16, StackOptions>,
     /// The Fade out of each new cue stack, in seconds (M21). Its first value is 0 s.
     default_fade_out: Real,
+    /// The layouts that the operator stored, in the order of storing (A 72).
+    layouts: Vec<StoredLayout>,
 }
 
 /// The options of a cue stack: its priority level (M16), its Fade out in seconds (M9,
@@ -412,6 +414,26 @@ impl Looks {
         }
     }
 
+    /// The layouts that the operator stored, in the order of storing (A 72).
+    pub fn layouts(&self) -> impl Iterator<Item = StoredLayout> + '_ {
+        self.layouts.iter().copied()
+    }
+
+    /// The looks with the layout `name` stored with `views`, after the last layout (A 72). A
+    /// layout of that name keeps its views.
+    pub fn with_layout(&self, name: Text, views: LayoutViews) -> Result<Self, Refusal> {
+        let mut next = self.clone();
+        if next.layouts.iter().all(|layout| layout.name != name) {
+            if next.layouts.len() == StoredLayout::MOST {
+                return Err(Refusal::TooManyLayouts {
+                    most: u16::try_from(StoredLayout::MOST).unwrap_or(u16::MAX),
+                });
+            }
+            next.layouts.push(StoredLayout { name, views });
+        }
+        Ok(next)
+    }
+
     fn options(&self, look: u16) -> StackOptions {
         self.options.get(&look).copied().unwrap_or_default()
     }
@@ -601,6 +623,7 @@ impl Looks {
         chase_orders: impl IntoIterator<Item = LookChaseOrder>,
         timings: impl IntoIterator<Item = LookTiming>,
         default_fade_out: Real,
+        layouts: impl IntoIterator<Item = StoredLayout>,
         patch: &Patch,
     ) -> Result<Self, Unrestored> {
         let more_pages = pages
@@ -664,7 +687,11 @@ impl Looks {
             all.with_timing(row.look, row.timing, patch)
                 .map_err(Unrestored::Refused)
         })?;
-        Ok(all.with_default_fade_out(default_fade_out))
+        let all = all.with_default_fade_out(default_fade_out);
+        layouts.into_iter().try_fold(all, |all, row| {
+            all.with_layout(row.name, row.views)
+                .map_err(Unrestored::Refused)
+        })
     }
 
     /// Remove an unreferenced definition. The sender also checks play reservations.

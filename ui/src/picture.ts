@@ -1,5 +1,5 @@
 // What the engine reported last, kept in step with its replies. A calculation.
-import type { Button, ChannelLevel, ColourPalette, Grouped, GroupMaster, HeldLight, Levels, Library, LookChaseOrder, LookFadeOut, LookPriority, LookSoloGroup, LookTiming, Output, Patched, PositionPalette, Project, ProjectOutput, Reply, SavedLook, ShowFile, State, Status, Unopened } from "./engine-api";
+import type { Button, ChannelLevel, ColourPalette, Grouped, GroupMaster, HeldLight, Levels, Library, LookChaseOrder, LookFadeOut, LookPriority, LookSoloGroup, LookTiming, Output, Patched, PositionPalette, Project, ProjectOutput, Reply, SavedLook, ShowFile, State, Status, StoredLayout, Unopened } from "./engine-api";
 
 export interface Picture {
   state: State;
@@ -28,6 +28,8 @@ export interface Picture {
   timings: LookTiming[];
   /** The Default Fade out: the Fade out of each new cue stack, in seconds. */
   default_fade_out: number;
+  /** The layouts that the operator stored, in the order of storing (A 72). */
+  layouts: StoredLayout[];
   /** Every patched fixture, by number. */
   patch: Patched[];
   /** Every group, in the order they were made. */
@@ -63,8 +65,8 @@ export function decode(text: string): Reply | undefined {
   const keys = Object.keys(value);
   if (keys.length !== 1) return undefined;
   const body = value[keys[0] ?? ""];
-  if (keys[0] === "Picture" && !(isParts(body) && isLooks(body.looks) && isButtons(body.buttons) && isPage(body.pages) && typeof body.locked === "boolean" && isPriorities(body.priorities) && isFadeOuts(body.fade_outs) && isSoloGroups(body.solo_groups) && isChaseOrders(body.chase_orders) && isTimings(body.timings) && typeof body.default_fade_out === "number" && Array.isArray(body.universes) && body.universes.every(Array.isArray))) return undefined;
-  if (keys[0] === "Changed" && !(isParts(body) && (body.looks === null || isLooks(body.looks)) && (body.buttons === null || isButtons(body.buttons)) && (body.pages === null || isPage(body.pages)) && (body.locked === null || typeof body.locked === "boolean") && (body.priorities === null || isPriorities(body.priorities)) && (body.fade_outs === null || isFadeOuts(body.fade_outs)) && (body.solo_groups === null || isSoloGroups(body.solo_groups)) && (body.chase_orders === null || isChaseOrders(body.chase_orders)) && (body.timings === null || isTimings(body.timings)) && (body.default_fade_out === null || typeof body.default_fade_out === "number") && Array.isArray(body.channels) && body.channels.every(isChannel))) return undefined;
+  if (keys[0] === "Picture" && !(isParts(body) && isLooks(body.looks) && isButtons(body.buttons) && isPage(body.pages) && typeof body.locked === "boolean" && isPriorities(body.priorities) && isFadeOuts(body.fade_outs) && isSoloGroups(body.solo_groups) && isChaseOrders(body.chase_orders) && isTimings(body.timings) && typeof body.default_fade_out === "number" && isLayouts(body.layouts) && Array.isArray(body.universes) && body.universes.every(Array.isArray))) return undefined;
+  if (keys[0] === "Changed" && !(isParts(body) && (body.looks === null || isLooks(body.looks)) && (body.buttons === null || isButtons(body.buttons)) && (body.pages === null || isPage(body.pages)) && (body.locked === null || typeof body.locked === "boolean") && (body.priorities === null || isPriorities(body.priorities)) && (body.fade_outs === null || isFadeOuts(body.fade_outs)) && (body.solo_groups === null || isSoloGroups(body.solo_groups)) && (body.chase_orders === null || isChaseOrders(body.chase_orders)) && (body.timings === null || isTimings(body.timings)) && (body.default_fade_out === null || typeof body.default_fade_out === "number") && (body.layouts === null || isLayouts(body.layouts)) && Array.isArray(body.channels) && body.channels.every(isChannel))) return undefined;
   if (keys[0] === "Started" && !(isObject(body) && isPlayId(body.play))) return undefined;
   if (keys[0] === "SaveFailed" && !(isObject(body) && typeof body.why === "string" && Object.hasOwn(SAVE_FAILURE, body.why))) return undefined;
   return value as Reply;
@@ -133,6 +135,10 @@ const isChaseOrders = (orders: unknown): boolean =>
 const isTimings = (timings: unknown): boolean =>
   Array.isArray(timings) && timings.every((each) => isObject(each) && Number.isSafeInteger(each.look) && (each.timing === "Chase" || each.timing === "Cue"));
 
+/** The bar reads the name and the views of each stored layout (A 72). */
+const isLayouts = (layouts: unknown): boolean =>
+  Array.isArray(layouts) && layouts.every((each) => isObject(each) && typeof each.name === "string" && Array.isArray(each.views) && each.views.every((view) => typeof view === "string"));
+
 /** The fader of a cue stack reads the level of its play. */
 const isPlay = (play: unknown): boolean =>
   isObject(play) && isPlayId(play.play) && Number.isSafeInteger(play.look) &&
@@ -197,8 +203,8 @@ export function receive(picture: Picture | undefined, reply: Reply): Picture | u
   if (typeof reply === "string") return picture;
   if ("Picture" in reply) return reply.Picture;
   if (!("Changed" in reply) || picture === undefined) return picture;
-  const { state, project, show, library, channels, looks, buttons, pages, locked, priorities, fade_outs, solo_groups, chase_orders, timings, default_fade_out, frame, patch, groups, group_masters, palettes, position_palettes, lights, adapters, ddp } = reply.Changed;
-  return { state, project, show, library, looks: looks ?? picture.looks, buttons: buttons ?? picture.buttons, pages: pages ?? picture.pages, locked: locked ?? picture.locked, priorities: priorities ?? picture.priorities, fade_outs: fade_outs ?? picture.fade_outs, solo_groups: solo_groups ?? picture.solo_groups, chase_orders: chase_orders ?? picture.chase_orders, timings: timings ?? picture.timings, default_fade_out: default_fade_out ?? picture.default_fade_out, universes: merge(picture.universes, channels), frame, patch: patch ?? picture.patch, groups: groups ?? picture.groups, group_masters: group_masters ?? picture.group_masters, palettes: palettes ?? picture.palettes, position_palettes: position_palettes ?? picture.position_palettes, lights: hold(picture.lights, lights), adapters, ddp };
+  const { state, project, show, library, channels, looks, buttons, pages, locked, priorities, fade_outs, solo_groups, chase_orders, timings, default_fade_out, layouts, frame, patch, groups, group_masters, palettes, position_palettes, lights, adapters, ddp } = reply.Changed;
+  return { state, project, show, library, looks: looks ?? picture.looks, buttons: buttons ?? picture.buttons, pages: pages ?? picture.pages, locked: locked ?? picture.locked, priorities: priorities ?? picture.priorities, fade_outs: fade_outs ?? picture.fade_outs, solo_groups: solo_groups ?? picture.solo_groups, chase_orders: chase_orders ?? picture.chase_orders, timings: timings ?? picture.timings, default_fade_out: default_fade_out ?? picture.default_fade_out, layouts: layouts ?? picture.layouts, universes: merge(picture.universes, channels), frame, patch: patch ?? picture.patch, groups: groups ?? picture.groups, group_masters: group_masters ?? picture.group_masters, palettes: palettes ?? picture.palettes, position_palettes: position_palettes ?? picture.position_palettes, lights: hold(picture.lights, lights), adapters, ddp };
 }
 
 /** The lights after a change: a changed light replaces the one before, and a light that holds no part goes. */

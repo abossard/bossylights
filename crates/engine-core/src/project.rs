@@ -514,6 +514,9 @@ impl Project {
                 Command::SetDefaultFadeOut { seconds } => {
                     look_effect(LookCommand::SetDefaultFadeOut { seconds })
                 }
+                Command::StoreLayout { name, views } => {
+                    look_effect(LookCommand::StoreLayout { name, views })
+                }
                 Command::StartLook {
                     look,
                     when,

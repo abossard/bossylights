@@ -2,7 +2,7 @@ import { createEffect, createMemo, createSignal, For, Index, onCleanup, Show, un
 import { render } from "solid-js/web";
 import { Bar } from "./Bar";
 import { FrameView } from "./FrameView";
-import { shows, type Layout, type View } from "./layouts";
+import { shows } from "./layouts";
 import { Patch, universeFault } from "./Patch";
 import { Execute } from "./Execute";
 import { Running } from "./Running";
@@ -11,7 +11,7 @@ import { NONE, Programmer } from "./Programmer";
 import { ShowFileControls } from "./ShowFileControls";
 import { commandError } from "./PlaybackControls";
 import { connectEngine, engineAddress, type Engine } from "./engine";
-import type { Reply } from "./engine-api";
+import type { Reply, View } from "./engine-api";
 import { Button, Field, named, offWith, Picker } from "./kit/index";
 import { ENGINE_GONE } from "./kit/situations";
 import { adapterName, freeOutput, outputLines, sentLevels, sentText } from "./picture";
@@ -172,18 +172,22 @@ function App() {
   const [selection, setSelection] = createSignal(NONE);
   /** The Fade of the programmer: the Programmer sets it, and Release in the bar uses it. */
   const fade = createSignal(0);
-  const layout = createSignal<Layout>("Show");
+  const layout = createSignal("Show");
+  /** The layouts that the operator stored. The list changes only when the looks change, not at each frame. */
+  const stored = createMemo(() => engine.picture()?.layouts ?? []);
+  /** True when the layout that shows has the view `view`: a layout of the desk or a stored layout (A 72). */
+  const showing = (view: View) => shows(stored(), layout[0](), view);
   /** The place in the side region where Execute opens the options of a cue stack. */
   const [options, setOptions] = createSignal<HTMLElement>();
   const Pane = (props: { view: View; children: JSX.Element }) => (
-    <div class="pane" hidden={!shows(layout[0](), props.view)}>
+    <div class="pane" hidden={!showing(props.view)}>
       {props.children}
     </div>
   );
   return (
     <main>
       <div class="layout">
-        <div class="layout-show" hidden={!SHOW_VIEWS.some((view) => shows(layout[0](), view))}>
+        <div class="layout-show" hidden={!SHOW_VIEWS.some(showing)}>
           <div class="layout-grid">
             <Pane view="Playback">
               <PlaybackControls engine={engine} />

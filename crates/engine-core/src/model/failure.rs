@@ -102,6 +102,10 @@ pub enum Refusal {
     TooManyGroupMasters {
         most: u16,
     },
+    /// The desk stores at most `most` layouts ([`crate::StoredLayout::MOST`]).
+    TooManyLayouts {
+        most: u16,
+    },
     /// A grid has 1 to `most` cells ([`crate::Grid::MOST`]). For Add page: Execute has
     /// `most` pages ([`crate::Button::PAGES`]).
     GridSize {

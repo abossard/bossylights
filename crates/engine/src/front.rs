@@ -376,7 +376,7 @@ enum Change {
     },
     /// The new patch, `None` when it stays, and the saved looks whose lights it changes.
     Patch {
-        patch: Option<Patch>,
+        patch: Option<Box<Patch>>,
         effects: Vec<PatchEffect>,
         rebound: Option<Looks>,
         invalid: Vec<Arc<Plan>>,
@@ -406,8 +406,8 @@ enum Change {
     Layout {
         looks: Looks,
     },
-    /// The looks with another solo group of a cue stack, which its next start takes, or
-    /// another Default Fade out.
+    /// The looks with another solo group of a cue stack, which its next start takes,
+    /// another Default Fade out, or one more stored layout.
     Options {
         looks: Looks,
     },
@@ -637,7 +637,7 @@ impl Base {
                     }
                 }
                 Change::Patch {
-                    patch,
+                    patch: patch.map(Box::new),
                     effects,
                     rebound,
                     invalid,
@@ -765,6 +765,9 @@ impl Base {
             },
             LookCommand::SetDefaultFadeOut { seconds } => Change::Options {
                 looks: self.looks.with_default_fade_out(seconds),
+            },
+            LookCommand::StoreLayout { name, views } => Change::Options {
+                looks: self.looks.with_layout(name, views)?,
             },
             LookCommand::StartLook {
                 look,
@@ -1244,9 +1247,9 @@ impl Sender {
                 }) {
                     return Err(Refusal::LookInUse { look: live.look });
                 }
-                let begun = self.publish(effects, rebound.as_ref(), patch.as_ref())?;
+                let begun = self.publish(effects, rebound.as_ref(), patch.as_deref())?;
                 if let Some(patch) = patch {
-                    self.patch = Arc::new(patch);
+                    self.patch = Arc::new(*patch);
                 }
                 if let Some(looks) = rebound {
                     self.looks = Arc::new(looks);
