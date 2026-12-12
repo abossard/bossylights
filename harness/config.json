@@ -126,5 +126,8 @@
     "results": "test-results/results.json",
     "retry": "npx playwright test --last-failed"
   },
-  "triage": "npx playwright test {tests} --repeat-each 2"
+  "triage": "npx playwright test {tests} --repeat-each 2",
+  "reworkGate": [
+    "cargo test --workspace"
+  ]
 }

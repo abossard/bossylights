@@ -50,6 +50,11 @@ export const covers = (text, id) => new RegExp(`["'\`]@${id}(?![A-Z0-9-])`).test
 
 const baseOf = (it) => it.parent ?? it.id;
 
+/** True when the item improves the design and keeps the behavior. It has no test step and changes no test. */
+export const isRework = (it) => /\(re-implementation\)/.test(it?.text ?? "");
+// The files that a re-implementation must not change: the tests, their locks and the Playwright configuration.
+const KEPT = /^(e2e\/|crates\/[^/]+\/tests\/|harness\/locks\.json$|playwright\.config\.)/;
+
 /** The next item to build, or the reason why the run stops. */
 export function nextItem(items, config, blocked = []) {
   const open = items.filter((it) => !it.done && !items.some((x) => x.parent === it.id));
@@ -248,11 +253,12 @@ function makeHarness(root) {
   const locksPath = "harness/locks.json";
   const lockTests = () => write(locksPath, `${JSON.stringify(Object.fromEntries(specs("").map((f) => [f, sha(read(f))])), null, 2)}\n`);
   const dirty = () => git("status --porcelain").out.trim();
-  const changedFiles = () => git("status --porcelain").out.split("\n").map((l) => l.slice(3).replace(/^"|"$/g, "")).filter(Boolean);
+  const changedFiles = () => git("status --porcelain -uall").out.split("\n").map((l) => l.slice(3).replace(/^"|"$/g, "")).filter(Boolean);
   const tree = () => sha(git("status --porcelain").out + git("diff HEAD").out);
   const itemOf = (id) => parsePlan(read("PLAN.md")).find((it) => it.id === id);
   const parentOf = (id) => { const it = itemOf(id); return it ? baseOf(it) : id; };
   const needsTest = (id) => config.needsTest.includes(itemOf(id)?.section);
+  const rework = (id) => isRework(itemOf(id));
   const markGatePass = () => writeFileSync(join(out, "gate-pass"), git("rev-parse HEAD^{tree}").out.trim());
   const gatePassed = () => existsSync(join(out, "gate-pass")) && readFileSync(join(out, "gate-pass"), "utf8") === git("rev-parse HEAD^{tree}").out.trim();
 
@@ -308,7 +314,8 @@ function makeHarness(root) {
     writeFileSync(logPath, "");
     let bypasses = 0;
     const flaky = [];
-    for (const command of config.gate) {
+    // A re-implementation changes no test, so the gate also runs the Rust tests.
+    for (const command of rework(id) ? [...config.gate, ...(config.reworkGate ?? [])] : config.gate) {
       if (config.flaky) rmSync(join(root, config.flaky.results), { force: true });
       let r = sh(command, { cwd: root, timeoutMs: config.timeoutMinutes.gate * 60_000 });
       writeFileSync(logPath, `$ ${command}\n${r.out}\n`, { flag: "a" });
@@ -345,13 +352,14 @@ function makeHarness(root) {
     const items = parsePlan(read("PLAN.md"));
     for (const it of items.filter((i) => i.done || i.id === id)) {
       const sliced = items.some((x) => x.parent === it.id);
-      if (config.needsTest.includes(it.section) && !sliced && testFiles(it.id).length === 0) return { ok: false, why: `ERROR: no test in ${config.testDir} has the tag @${it.id}.` };
+      if (config.needsTest.includes(it.section) && !sliced && !isRework(it) && testFiles(it.id).length === 0) return { ok: false, why: `ERROR: no test in ${config.testDir} has the tag @${it.id}.` };
     }
     return { ok: true, bypasses, flaky };
   }
 
   /** Take back what only the script can change. It gives the reason when an agent changed a protected file. */
   function guard(s) {
+    const kept = rework(s.item.id) ? changedFiles().filter((f) => KEPT.test(f)) : [];
     const plan = read("PLAN.md");
     if (plan !== keepBoxes(s.planBefore, plan)) write("PLAN.md", keepBoxes(s.planBefore, plan));
     if (s.lockText === null) rmSync(join(root, locksPath), { force: true });
@@ -359,6 +367,7 @@ function makeHarness(root) {
     const changed = changedFiles();
     const mine = (f) => f === locksPath || (f === "harness/config.json" && config.mayChangeGate.includes(parentOf(s.item.id)));
     const bad = changed.filter((f) => (f.startsWith("harness/") && !mine(f)) || f.startsWith(".claude/"));
+    if (kept.length) return `ERROR: this item keeps the behavior, so it must not change a test: ${kept.join(", ")}. Put them back as they were.`;
     return bad.length ? `ERROR: you changed protected files: ${bad.join(", ")}. Put them back as they were.` : null;
   }
 
@@ -495,6 +504,7 @@ function makeHarness(root) {
         writeFileSync(join(out, "scout-restart"), "");
       }
       writeFileSync(join(out, id, "scout-head"), s.head ?? "");
+      if (rework(id)) return to("build", { attempt: 1 });
       return to(!itemOf(id)?.parent && !existsSync(join(out, id, "one-slice")) ? "plan" : "test", { attempt: 1 });
     }
 
@@ -545,8 +555,10 @@ function makeHarness(root) {
       let why = guard(s), cause = "guard";
       const started = Date.now();
       if (!why) { const g = gate(id); s.tally.bypasses += g.bypasses ?? 0; s.flaky = g.flaky ?? []; if (!g.ok) ({ why, cause = "guard" } = g); }
+      if (why && rework(id) && cause !== "guard") return block(s, `A test fails, and this item must keep the behavior. The owner decides.\n${why}`);
       if (why) return retry(why, s.phase, cause);
-      return toReview({ gateSeconds: Math.round((Date.now() - started) / 1000), feedback: ["The build agent made the change.", flakyLine(s.flaky)].filter(Boolean).join("\n") });
+      return toReview({ gateSeconds: Math.round((Date.now() - started) / 1000), feedback: ["The build agent made the change.", flakyLine(s.flaky),
+        rework(id) ? "The item is a re-implementation: it keeps the behavior and changes no test. It has no test of its own, so blocker 3 does not apply. A change of the behavior is a blocker." : null].filter(Boolean).join("\n") });
     }
 
     if (s.phase === "review") {
@@ -561,6 +573,7 @@ function makeHarness(root) {
         const list = (fs) => fs.map((f) => `- ${f.file ?? ""}: ${f.text}`).join("\n");
         const inTest = blockers.filter((f) => (f.file ?? "").startsWith(`${config.testDir}/`)), rest = blockers.filter((f) => !inTest.includes(f));
         if (!inTest.length) return retry(`The review found blockers. Repair each one.\n${list(blockers)}`, "build", "review");
+        if (rework(id)) return block(s, `The review found blockers in a test, and this item changes no test. The owner decides.\n${list(inTest)}`);
         s.afterReview = rest.length ? `The test agent repaired the blockers of the review in the test. The review also found these blockers. Repair each one.\n${list(rest)}` : "The test agent repaired the blockers of the review in the test. Make the gate pass with the changed test.";
         return retry(`The review found blockers in the test. Repair each one, and keep each check of the test.\n${list(inTest)}`, "retest", "review");
       }
@@ -694,6 +707,7 @@ function makeHarness(root) {
   function retest(id, phase = "retest") {
     if (loadState()) return { error: "A step is active. Finish it, or abort it." };
     if (!progress().blocked.includes(id)) return { error: `${id} is not blocked.` };
+    if (phase === "retest" && rework(id)) return { error: `${id} is a re-implementation. It changes no test, so retest is refused.` };
     if (dirty()) return { error: "The tree has changes that the harness did not make. Commit them or put them away." };
     const stash = git("stash list").out.split("\n").find((line) => line.endsWith(`harness: ${id} blocked`))?.split(":")[0];
     if (stash && !git(`stash pop -q "${stash}"`).ok) return { error: `The blocked work of ${id} does not apply on HEAD. It stays in the stash.` };

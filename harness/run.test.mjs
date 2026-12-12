@@ -93,6 +93,13 @@ writeFileSync("test-results/results.json", JSON.stringify({ suites: [{ specs }] 
 for (const s of specs) if (!s.ok) { console.log("ERROR: " + s.title + " needs " + (s.missing.join(", ") || "a second run")); process.exit(1); }
 `;
 
+// The Rust tests of the small repository: they fail when the file "broken" exists. Each run leaves a mark.
+const RUST = `
+import { existsSync, writeFileSync } from "node:fs";
+writeFileSync("harness/out/rust-ran", "");
+if (existsSync("broken")) { console.log("ERROR: a Rust test fails"); process.exit(1); }
+`;
+
 const sh = (command, cwd, env = {}) => spawnSync(command, { cwd, shell: true, encoding: "utf8", env: { ...process.env, ...env } });
 
 // Items: a list of workflows, or an object with a list for each section.
@@ -103,9 +110,10 @@ function makeRepo(items, scenario) {
   mkdirSync(join(root, "harness"), { recursive: true });
   mkdirSync(stub);
   for (const part of ["run.mjs", "hook.mjs", "prompts", "schemas"]) cpSync(join(HERE, part), join(root, "harness", part), { recursive: true });
-  const config = { ...JSON.parse(readFileSync(join(HERE, "config.json"), "utf8")), first: [], sequence: ["Workflows", "Harness"], needsTest: ["Workflows"], owner: ["NIGHT"], mayChangeGate: [], external: [], sizeOf: {}, before: {}, gate: ["node check.mjs"], itemTest: "node check.mjs {files}", flaky: { tag: "@flaky", results: "test-results/results.json", retry: "node check.mjs" }, transcripts: join(base, "transcripts"), scoutTranscripts: join(base, "copilot"), triage: "node check.mjs {tests}" };
+  const config = { ...JSON.parse(readFileSync(join(HERE, "config.json"), "utf8")), first: [], sequence: ["Workflows", "Harness"], needsTest: ["Workflows"], owner: ["NIGHT"], mayChangeGate: [], external: [], sizeOf: {}, before: {}, gate: ["node check.mjs"], itemTest: "node check.mjs {files}", flaky: { tag: "@flaky", results: "test-results/results.json", retry: "node check.mjs" }, transcripts: join(base, "transcripts"), scoutTranscripts: join(base, "copilot"), triage: "node check.mjs {tests}", reworkGate: ["node rust.mjs"] };
   writeFileSync(join(root, "harness/config.json"), JSON.stringify(config));
   writeFileSync(join(root, "check.mjs"), CHECK);
+  writeFileSync(join(root, "rust.mjs"), RUST);
   writeFileSync(join(root, ".gitignore"), "/harness/out\n/test-results\n/.once\n");
   writeFileSync(join(root, "PLAN.md"), `# Plan\n\n${Object.entries(sections).map(([name, list], i) => `## ${i + 1}. ${name}\n\n${list.map((it) => `- [ ] ${it}`).join("\n")}\n`).join("\n")}\n## 5. Handover log\n\n## 6. Removed code\n`);
   writeFileSync(join(stub, "agent.mjs"), STUB);
@@ -324,6 +332,43 @@ const cases = [
       assert.ok(existsSync(join(r.root, "harness/out/state.json")), "the step stays active");
     },
   },
+  {
+    name: "a re-implementation goes from scout to build and review, and its gate also runs the Rust tests",
+    items: ["REWORK Keep the behavior. (re-implementation)"],
+    scenario: { build: [buildStep], review: [pass] },
+    check: (r, out) => {
+      assert.equal(out.status, 0);
+      assert.deepEqual(r.plan(), { REWORK: true });
+      assert.deepEqual(["scout", "plan", "test", "build", "review"].map((role) => r.calls(role)), [1, 0, 0, 1, 1]);
+      assert.ok(existsSync(join(r.root, "harness/out/rust-ran")), "the gate runs the Rust tests");
+      assert.match(readFileSync(join(r.root, "harness/out/REWORK/review-prompt.md"), "utf8"), /keeps the behavior and changes no test/);
+    },
+  },
+  ...["e2e/workflows/first.spec.ts", "crates/rig/tests/patch.rs", "harness/locks.json", "playwright.config.ts"].map((path) => ({
+    name: `a re-implementation that changes ${path} gets the build step again`,
+    items: ["REWORK Keep the behavior. (re-implementation)"],
+    scenario: { build: [{ files: { [path]: "x" } }, { files: { [path]: null, ...buildStep.files } }], review: [pass] },
+    check: (r) => {
+      assert.equal(r.calls("build"), 2);
+      assert.equal(r.plan().REWORK, true);
+      assert.match(readFileSync(join(r.root, "harness/out/REWORK/build-prompt.md"), "utf8"), new RegExp(`must not change a test: ${path.replaceAll(".", "\\.")}`));
+    },
+  })),
+  ...[
+    { name: "a Rust test that fails", scenario: { build: [{ files: { broken: "x" } }] }, why: /A test fails, and this item must keep the behavior/ },
+    { name: "a review blocker in a test", scenario: { build: [buildStep], review: [{ answer: { verdict: "fail", findings: [{ severity: "blocker", file: "e2e/workflows/first.spec.ts", text: "The check is weak." }] } }] }, why: /blockers in a test, and this item changes no test/ },
+  ].map((c) => ({
+    name: `${c.name} blocks a re-implementation for the owner, and retest is refused`,
+    items: ["REWORK Keep the behavior. (re-implementation)"],
+    scenario: c.scenario,
+    check: (r, out) => {
+      assert.equal(out.status, 1);
+      assert.equal(r.calls("build"), 1);
+      assert.equal(r.calls("retest"), 0);
+      assert.match(readFileSync(join(r.root, "harness/out/REWORK/BLOCKED.md"), "utf8"), c.why);
+      assert.match(r.step("retest REWORK").error, /re-implementation\. It changes no test, so retest is refused/);
+    },
+  })),
 ];
 
 for (const c of cases) {

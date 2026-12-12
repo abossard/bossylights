@@ -16,6 +16,7 @@ Tests of this item (you cannot change them): {FILES}
 - The operator must be able to use the feature in the UI in `ui/`. An engine function with no UI is not done.
 - Follow Grokking Simplicity and A Philosophy of Software Design. Match the patterns of the code that is there.
 - If the item says "Remove the old type", remove it and its commands in this change.
+- If the item has the mark "(re-implementation)", it improves the design and keeps the behavior. Do not change a file in `e2e/`, `crates/*/tests/`, `harness/locks.json` or `playwright.config.*`. The script refuses the change. A test that fails in the gate blocks the item for the owner.
 - If you think that a test is wrong, do not work around it. Say why in "notes" and stop: the script gives it to a test agent.
 - Run only the tests of the item while you work: `npx playwright test {FILES} --grep @{ID}`. Write long output to a file and read the tail.
 - Do not run the full suite, `cargo test --workspace`, `cargo clippy --workspace` or `npm test`. The hook refuses them. The script runs the gate once after you stop. If it fails, you get its output in the feedback.
