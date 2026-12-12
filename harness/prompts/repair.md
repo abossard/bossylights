@@ -12,6 +12,8 @@ Your job: the gate fails on a clean tree. Repair it. Do nothing else.
 The failure:
 {FEEDBACK}
 
+{ONE_CHECKOUT}
+
 Rules that the script enforces. A call that breaks one is refused or the work is thrown away.
 - Do not commit, push, stash or reset. The script makes the commit.
 - Do not change a checkbox in `PLAN.md`. The script sets it when the gate passes.

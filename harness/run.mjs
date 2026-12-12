@@ -60,11 +60,21 @@ const NON_FUNCTIONAL = ["A test checks only the functional change. It must not c
   "- a wall-clock time or a time limit", "- a sleep", "- a poll with a deadline", "- an absolute count of frames or ticks that depends on threads",
   "- a performance budget or a rate", "- a fixed number that no requirement gives",
   "Use the virtual clock (the fixture `clock`) and deltas: advance the clock, then compare the value with the value before."].join("\n");
+// One checkout (ONE-CHECKOUT): each prompt of a worker and of the scout gets this rule.
+const ONE_CHECKOUT = ["One checkout: all work happens in this checkout on `main`.",
+  "- Make no worktree, no branch, no copy of the repository, no copy of a file to read, and no target folder (`CARGO_TARGET_DIR`) or session folder of your own.",
+  "- Apart from the files of the item, write only in `harness/out/` and in the shared `target/`."].join("\n");
 const TESTS = /^(e2e\/|crates\/[^/]+\/tests\/)/;
 const COMMENT = /^\s*(\/\/|\/\*|\*)/;
 const CLOCK = /\b(setTimeout|waitForTimeout|Date\.now|performance\.now|sleep|Instant::now)\b/;
 // A count of frames or ticks compared with a number literal, for example `frames().length).toBe(10)` or `assert_eq!(frames.len(), 10)`. A delta such as `last + 2` is not a literal.
 const FRAME_COUNT = /\b(frames|ticks)(\(\))?(?:(\.len\(\)|\.length)\)*\s*,|(\.len\(\)|\.length)?\)*\s*(\.to\w+\(|[=!<>]=+|[<>]))\s*[1-9]\d*\b(?!\s*[-+*/.])/i;
+
+// A test in e2e/ that makes a target folder of its own, or runs cargo: a quoted "cargo" or a `cargo` command.
+const OWN_BUILD = /CARGO_TARGET_DIR|["'`]cargo(["'`]|\s+\w)/;
+
+/** The added lines in e2e/ that make a target folder of their own or run cargo. */
+export const ownBuild = (lines) => lines.filter(({ file, text }) => file.startsWith("e2e/") && !COMMENT.test(text) && OWN_BUILD.test(text));
 
 /** The added lines of tests that make a non-functional check: a wall-clock time, a sleep, or an absolute count of frames or ticks. */
 export const nonFunctional = (lines) => lines.filter(({ file, text }) => TESTS.test(file) && !COMMENT.test(text) && (CLOCK.test(text) || FRAME_COUNT.test(text)));
@@ -299,7 +309,7 @@ function makeHarness(root) {
     mkdirSync(dir, { recursive: true });
     const answer = `harness/out/${id}/${s.phase}-answer.json`;
     const schema = read(`harness/schemas/${SCHEMA[s.phase]}.json`).trim();
-    const vars = { ID: id, TEXT: s.item.text, PARALLEL: config.parallelAgents ? PARALLEL : "", FILES: (s.files ?? []).join(", ") || "none", FEEDBACK: s.feedback, DIFF: `harness/out/${id}/diff.patch`, NON_FUNCTIONAL };
+    const vars = { ID: id, TEXT: s.item.text, PARALLEL: config.parallelAgents ? PARALLEL : "", FILES: (s.files ?? []).join(", ") || "none", FEEDBACK: s.feedback, DIFF: `harness/out/${id}/diff.patch`, NON_FUNCTIONAL, ONE_CHECKOUT };
     let prompt = read(`harness/prompts/${s.phase}.md`);
     for (const [key, value] of Object.entries(vars)) prompt = prompt.replaceAll(`{${key}}`, value);
     const scout = join(dir, "scout.md");
@@ -381,8 +391,9 @@ function makeHarness(root) {
     const bad = changed.filter((f) => (f.startsWith("harness/") && !mine(f)) || f.startsWith(".claude/"));
     if (kept.length) return `ERROR: this item keeps the behavior, so it must not change a test: ${kept.join(", ")}. Put them back as they were.`;
     if (bad.length) return `ERROR: you changed protected files: ${bad.join(", ")}. Put them back as they were.`;
-    const slow = nonFunctional(addedLines());
-    return slow.length ? `ERROR: these added lines of a test check a time, a sleep or an absolute count of frames:\n${slow.map((l) => `- ${l.file}: ${l.text.trim()}`).join("\n")}\n${NON_FUNCTIONAL}` : null;
+    const added = addedLines(), slow = nonFunctional(added), build = ownBuild(added), list = (ls) => ls.map((l) => `- ${l.file}: ${l.text.trim()}`).join("\n");
+    if (build.length) return `ERROR: these added lines in e2e/ make a target folder of their own or run cargo:\n${list(build)}\nA test in e2e/ uses the shared target/. The gate runs the Rust tests.\n${ONE_CHECKOUT}`;
+    return slow.length ? `ERROR: these added lines of a test check a time, a sleep or an absolute count of frames:\n${list(slow)}\n${NON_FUNCTIONAL}` : null;
   }
 
   function commit(id, subject, body) {

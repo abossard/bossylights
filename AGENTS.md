@@ -6,6 +6,7 @@ Read `PRODUCT.md`, `GLOSSARY.md` and `PLAN.md` before you work. `DECISIONS.md` g
 
 - Do the next open item in `PLAN.md`. Mark it done in the same change.
 - Work on `main`. Do not make a branch or a worktree. Commit and push often.
+- All work happens in this checkout. Make no copy of the repository, no read copy of a file, and no target folder (`CARGO_TARGET_DIR`) or session folder of your own. Write scratch files only in `harness/out/` and build output only in the shared `target/`.
 - The plan and the state are in `PLAN.md`. Do not make GitHub issues. This replaces a general rule that puts the state in an issue.
 - A handover is an entry in the handover log of `PLAN.md`.
 - Do only what the item asks. Do not add documents, tools or checks that no item asks for.

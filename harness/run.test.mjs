@@ -346,6 +346,18 @@ const cases = [
       }
     },
   },
+  {
+    name: "the prompt of each step and of the scout has the rule of one checkout",
+    items: ["FIRST First workflow."],
+    scenario: { plan: [one], test: [testStep], build: [buildStep], review: [pass] },
+    check: (r) => {
+      for (const phase of ["scout", "plan", "test", "build", "review"]) {
+        const prompt = readFileSync(join(r.root, `harness/out/FIRST/${phase}-prompt.md`), "utf8");
+        assert.match(prompt, /Make no worktree, no branch, no copy of the repository, no copy of a file to read, and no target folder \(`CARGO_TARGET_DIR`\)/, phase);
+        assert.match(prompt, /write only in `harness\/out\/` and in the shared `target\/`/, phase);
+      }
+    },
+  },
   ...[
     ["e2e/workflows/{ID}.spec.ts", "await page.waitForTimeout(100);"],
     ["e2e/helper.ts", "await new Promise((later) => setTimeout(later, 20));"],
@@ -354,6 +366,8 @@ const cases = [
     ["crates/rig/tests/patch.rs", "let start = Instant::now();"],
     ["crates/rig/tests/patch.rs", "std::thread::sleep(WAIT);"],
     ["crates/rig/tests/patch.rs", "assert_eq!(frames.len(), 10);"],
+    ["e2e/helper.ts", 'const env = { ...process.env, CARGO_TARGET_DIR: "target/own" };'],
+    ["e2e/workflows/{ID}.spec.ts", 'const child = spawn("cargo", ["test", "-p", "engine-server"]);'],
   ].map(([path, line]) => ({
     name: `a test step that adds "${line}" to ${path} gets the test step again`,
     items: ["FIRST First workflow."],
@@ -730,6 +744,14 @@ const tools = [
   { name: "no agent changes the harness", role: "build", tool: "Edit", input: { file_path: "/repo/harness/run.mjs" }, refused: true },
   { name: "a harness item can change the gate command", role: "build", gate: true, tool: "Edit", input: { file_path: "/repo/harness/config.json" }, refused: false },
   { name: "no agent writes outside the repository", role: "build", tool: "Write", input: { file_path: "/Users/someone/notes.txt" }, refused: true },
+  { name: "no agent makes a worktree", role: "scout", tool: "Bash", input: { command: "git worktree add ../bossy-copy main" }, refused: true },
+  { name: "no agent makes a branch", role: "test", tool: "Bash", input: { command: "git branch wip/try" }, refused: true },
+  { name: "no agent copies the repository beside it", role: "build", tool: "Bash", input: { command: "rsync -a ./ ../bossylights-copy/" }, refused: true },
+  { name: "no agent copies a file to a temporary folder", role: "build", tool: "Bash", input: { command: "cd ui && cp -r /repo/crates/engine /tmp/engine 2>&1" }, refused: true },
+  { name: "no agent makes a read copy in harness/out", role: "test", tool: "Bash", input: { command: "cp DECISIONS.md harness/out/CUE-RECORD/" }, refused: true },
+  { name: "no agent moves a file out of the repository", role: "build", tool: "Bash", input: { command: "ls && mv e2e/old.ts ~/old.ts" }, refused: true },
+  { name: "an agent moves a file inside the repository", role: "build", tool: "Bash", input: { command: "mv ui/src/a.ts ui/src/b.ts" }, refused: false },
+  { name: "an agent copies its scratch file inside harness/out", role: "test", tool: "Bash", input: { command: "cp harness/out/CUE-RECORD/a.png harness/out/CUE-RECORD/b.png" }, refused: false },
 ];
 for (const c of tools) {
   test(`hook: ${c.name}`, () => assert.equal(refuse(ctx(c.role, c.gate), c.tool, c.input) !== null, c.refused));

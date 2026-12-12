@@ -29,8 +29,10 @@ Your job: find what the desk does today for this item. Look at the behaviour of 
 Feedback from the script on your last try:
 {FEEDBACK}
 
+{ONE_CHECKOUT}
+
 Rules that the script enforces. A change that breaks one is refused or the work is thrown away.
-- Write only in `harness/out/`. Do not write in `e2e/`, `crates/`, `ui/` or in a file that git tracks.
+- Write only in `harness/out/` and in the shared `target/`. Do not write in `e2e/`, `crates/`, `ui/` or in a file that git tracks.
 - Do not run git commands.
 - Do not change a checkbox in `PLAN.md`.
 

@@ -44,7 +44,7 @@ The owner made these decisions in two interviews on 2026-12-09. `(Q n)` is a que
 - A test has no time limit that a functional requirement does not give. (owner, 2026-12-12)
   - The hardware checks of `scripts/hardware-run.mjs` take `--wait 0` as no time limit, as Playwright takes `timeout: 0`. The Rust tests give `--wait 0`. With no `--wait`, the owner keeps the 20 s at the rig. (A 74)
 - One harness lets a person or an agent develop and test the software quickly.
-- All work is on `main`. No worktrees.
+- All work is on `main`, in the main checkout `/Users/abossard/Desktop/projects/bossylights`. No agent, worker, scout or harness makes a worktree, a branch, a copy of the repository, a read copy of a file, its own target folder (`CARGO_TARGET_DIR`) or its own session folder in or beside the repository. Scratch files go into `harness/out/`, and build output goes into the shared `target/`. (owner, 2026-12-12)
 
 ## Product
 

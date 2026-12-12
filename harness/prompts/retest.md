@@ -16,6 +16,8 @@ The reason:
 - Change only what the reason asks. Keep each check of each test.
 - Run the tests that you changed with `npx playwright test <files>`. Write long output to a file and read the tail. If a test fails, say why in "notes".
 
+{ONE_CHECKOUT}
+
 Rules that the script enforces. A call that breaks one is refused or the work is thrown away.
 - Write only in `e2e/`, `DECISIONS.md` and `GLOSSARY.md`.
 - Do not commit, push, stash or reset. The script makes the commit.

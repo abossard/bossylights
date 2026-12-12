@@ -29,3 +29,5 @@ A blocker is one of these. Each one that you find fails the review.
 - Give each finding a file and one or two sentences. Say what to change, not only what is wrong.
 - "minor" is for a thing that is not on the list. Minor findings do not fail the review.
 - The verdict is "fail" when you have one blocker or more. If not, it is "pass".
+
+{ONE_CHECKOUT}

@@ -5,20 +5,37 @@
 // The orchestrator and the owner can work while a step is active. The item comes from the headless call, or from harness/out/state.json.
 
 import { existsSync, readFileSync, readdirSync, writeFileSync, mkdirSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { homedir, tmpdir } from "node:os";
 import { isAbsolute, join, relative, resolve } from "node:path";
 import { covers, parsePlan } from "./run.mjs";
 
 const WRITE_TOOLS = ["Edit", "Write", "MultiEdit", "NotebookEdit"];
 const SUITE = /\b(npm\s+(?:test|run\s+test(?::e2e|:rust)?)(?=\s|$|[;&|])|cargo\s+(?:test|clippy)\s+(?:\S+\s+)*--workspace\b|playwright\s+test\s*(?:$|[;&|>]))/;
-const GIT = /\bgit\s+(?:-\S+\s+)*(push|commit|stash|rebase|merge|reset|clean|switch|worktree|tag|branch\s+-[dDmM]|checkout\s+-[bB])\b/;
+const GIT = /\bgit\s+(?:-\S+\s+)*(push|commit|stash|rebase|merge|reset|clean|switch|worktree|tag|branch|checkout\s+-[bB])\b/;
+const COPY = /(?:^|[;&|(]|\b(?:then|do))\s*(?:\w+=\S*\s+)*(cp|rsync|mv)\s+([^;&|)]*)/g;
+
+/** The cp, rsync or mv that puts a file of the repository into a different folder: outside the repository, or into harness/out/. */
+function copyOut(root, command) {
+  const where = (p) => { const rel = relative(root, p); return rel.startsWith("..") || isAbsolute(rel) ? "outside" : rel === "harness/out" || rel.startsWith("harness/out/") ? "out" : "repo"; };
+  for (const m of command.matchAll(COPY)) {
+    const paths = m[2].split(/\s\d*[<>]/)[0].trim().split(/\s+/).filter((a) => a && !a.startsWith("-"))
+      .map((a) => resolve(root, a.replace(/^["']|["']$/g, "").replace(/^~(?=\/|$)/, homedir())));
+    if (paths.length < 2) continue;
+    const to = where(paths.at(-1));
+    if (to !== "repo" && paths.slice(0, -1).some((p) => where(p) === "repo")) return m[1];
+  }
+  return null;
+}
 
 /** The reason to refuse a tool call, or null. */
 export function refuse({ role, root, testDir, mayChangeGate, item }, tool, input) {
   if (tool === "Bash") {
     const command = String(input.command ?? "");
     const git = GIT.exec(command);
+    if (git && /^(worktree|branch|switch|checkout)/.test(git[1])) return "All work happens in this checkout on main. Do not make a worktree or a branch.";
     if (git) return `The script owns git ${git[1].split(/\s/)[0]}. Do not run it. Leave your changes in the tree.`;
+    const copy = copyOut(root, command);
+    if (copy) return `Do not ${copy} files of the repository to a different folder. All work happens in this checkout. Read a file where it is.`;
     const suite = SUITE.exec(command);
     if (suite) return `Do not run the full suite (${suite[1]}). Run only the tests of your item: npx playwright test <files> --grep @${item}. The script runs the gate once after you stop.`;
     if (/--no-verify\b/.test(command)) return "Do not skip a check with --no-verify.";
