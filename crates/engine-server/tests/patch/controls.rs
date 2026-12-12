@@ -1,15 +1,16 @@
 //! `Controls` on a real engine (#396): what the app asks, what the engine answers, and a
 //! channel named in the answer driving its byte on the wire.
 
-use super::common::{
-    self, ExclusiveDmx, Heard, Socket, answer, command, connect, record, send, taken,
-};
+use super::common::{self, Heard, Socket, advance, answer, command, connect, record, send, taken};
 use super::ddp::{Desk, raw};
-use super::patch_once_read;
-use engine::{Engine, Open, Universes};
+use super::{open_virtual, patch_once_read};
+use engine::{Open, Universes};
+use engine_server::Virtual;
 use serde_json::{Value, json};
+use std::net::SocketAddr;
 use std::path::{Path, PathBuf};
-use std::time::Duration;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 
 /// The channel of the control labelled `label` in the fixture's own cell.
 fn channel_of(controls: &Value, label: &str) -> Value {
@@ -84,10 +85,11 @@ async fn patch(
     model: &str,
     mode: &str,
     address: u16,
-) -> Socket {
-    let (engine, sender) = Engine::start_with(Universes::ONE, open).unwrap();
+) -> (SocketAddr, Socket) {
+    let (engine, sender, clock) = Virtual::start_with(Universes::ONE, open).unwrap();
     let folder = Path::new(env!("CARGO_MANIFEST_DIR")).join(folder);
-    let mut socket = connect(common::serve(engine, sender, Some(folder)).await).await;
+    let served = common::serve_virtual(engine, sender, clock, Some(folder)).await;
+    let mut socket = connect(served).await;
     let patch = json!({"Patch": {
         "name": model, "maker": maker, "model": model, "mode": mode,
         "at": {"universe": 1, "address": address},
@@ -96,7 +98,7 @@ async fn patch(
         patch_once_read(&mut socket, &patch).await,
         json!({"Patched": {"fixture": 1}})
     );
-    socket
+    (served, socket)
 }
 
 async fn set_brightness(socket: &mut Socket, brightness: &str) {
@@ -138,7 +140,8 @@ fn channel_rule(reply: &Value, address: u16) -> &Value {
 }
 
 /// Require a new message since the previous observed value, not a match in old frames.
-async fn dmx_at_1(heard: &Heard, after: usize, expected: [u8; 4]) -> usize {
+/// The engine runs more frames until the fake adapter has it.
+async fn dmx_at_1(address: SocketAddr, heard: &Heard, after: usize, expected: [u8; 4]) -> usize {
     loop {
         let (count, seen) = {
             let frames = heard.lock().unwrap();
@@ -152,16 +155,17 @@ async fn dmx_at_1(heard: &Heard, after: usize, expected: [u8; 4]) -> usize {
         if count > after && seen == Some(expected) {
             return count;
         }
-        tokio::time::sleep(Duration::from_millis(1)).await; // poll
+        advance(address, 1).await;
     }
 }
 
 /// Expected answers: Who wins, rules 1 to 3, and Generic RGB in mode `Dimmer RGB`.
 #[tokio::test]
 async fn controls_reports_both_dimmer_rules_while_dmx_shows_which_look_wins() {
-    let (open, dmx) = ExclusiveDmx::new();
-    let mut socket = patch(
-        open,
+    let heard = Heard::default();
+    let stop = Arc::new(AtomicBool::new(false));
+    let (served, mut socket) = patch(
+        open_virtual(Some(Arc::clone(&heard)), Arc::clone(&stop)),
         "../fixture-library/tests/definitions",
         "Generic",
         "Generic RGB",
@@ -196,12 +200,12 @@ async fn controls_reports_both_dimmer_rules_while_dmx_shows_which_look_wins() {
         );
         let start = command(&mut socket, json!({"StartLook": {"look": look}})).await;
         assert!(start["Started"]["play"].is_object(), "{start}");
-        after = dmx_at_1(&dmx.heard, after, [out, 0, 0, 0]).await;
+        after = dmx_at_1(served, &heard, after, [out, 0, 0, 0]).await;
     }
 
     for (brightness, bytes) in [("Latest", [64, 0, 0, 0]), ("Highest", [192, 0, 0, 0])] {
         set_brightness(&mut socket, brightness).await;
-        after = dmx_at_1(&dmx.heard, after, bytes).await;
+        after = dmx_at_1(served, &heard, after, bytes).await;
         eprintln!("Query: {brightness}; DMX slots 1 to 4: {bytes:?} (message {after})");
         let reply = read_controls(&mut socket).await;
         for (address, function, expected) in [
@@ -223,13 +227,14 @@ async fn controls_reports_both_dimmer_rules_while_dmx_shows_which_look_wins() {
             json!({"Refused": {"reason": "NotPatched"}})
         );
     }
+    stop.store(true, Ordering::Relaxed);
 }
 
 /// Expected answers: Robe `1 - 27-Channel`, patched at 1:101, and Who wins, rules 1 to 3.
 #[tokio::test]
 async fn controls_reports_one_rule_for_both_dimmer_bytes_at_a_patch_offset() {
-    let mut socket = patch(
-        Box::new(outputs::open),
+    let (_, mut socket) = patch(
+        Box::new(outputs::open_virtual),
         "../rig/tests/definitions",
         "Robe",
         "ColorSpot 575 AT",
@@ -276,8 +281,9 @@ fn definitions(files: &[&str], written: &[(String, String)]) -> tempfile::TempDi
 
 /// A desk of four universes that reads the definitions in `folder`.
 async fn desk(folder: &Path) -> Socket {
-    let (engine, sender) = Engine::start(Universes::new(4).unwrap()).unwrap();
-    connect(common::serve(engine, sender, Some(folder.to_path_buf())).await).await
+    let (engine, sender, clock) =
+        Virtual::start_with(Universes::new(4).unwrap(), Box::new(outputs::open_virtual)).unwrap();
+    connect(common::serve_virtual(engine, sender, clock, Some(folder.to_path_buf())).await).await
 }
 
 /// A `Patch` of the mode `mode` of the definition `file` (from the repository), named `name`,

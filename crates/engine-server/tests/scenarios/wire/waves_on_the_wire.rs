@@ -104,7 +104,7 @@ impl Desk {
             if let Some(frame) = self.heard.lock().unwrap().get(next) {
                 return *frame;
             }
-            tokio::time::sleep(Duration::from_millis(1)).await; // poll
+            tokio::task::yield_now().await;
         }
     }
 

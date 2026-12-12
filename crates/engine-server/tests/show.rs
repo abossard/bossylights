@@ -15,8 +15,6 @@ use serde_json::{Value, json};
 use std::io::{BufRead, BufReader};
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
-use std::thread;
-use std::time::Duration;
 use tokio::net::{TcpStream, UdpSocket};
 use tokio_tungstenite::tungstenite::Message;
 use tokio_tungstenite::{MaybeTlsStream, WebSocketStream};
@@ -68,7 +66,7 @@ fn engine_with(show: Option<(&str, &Path)>, library: bool) -> (Running, String) 
     let definitions =
         Path::new(env!("CARGO_MANIFEST_DIR")).join("../fixture-library/tests/definitions");
     let mut command = Command::new(env!("CARGO_BIN_EXE_bossylights-engine"));
-    command.args(["--listen", "127.0.0.1:0"]);
+    command.args(["--listen", "127.0.0.1:0", "--clock", "virtual"]);
     if let Some((flag, path)) = show {
         command.arg(flag).arg(path);
     }
@@ -100,13 +98,8 @@ fn listening_on(line: &str) -> String {
 /// Sends `Stop` and waits for the process to end well.
 async fn stop(socket: &mut Socket, Running(engine): &mut Running) {
     assert_eq!(answer_to(socket, &json!("Stop")).await, json!("Stopping"));
-    loop {
-        if let Some(status) = engine.try_wait().unwrap() {
-            assert!(status.success(), "{status}");
-            return;
-        }
-        thread::sleep(Duration::from_millis(50)); // poll
-    }
+    let status = engine.wait().unwrap();
+    assert!(status.success(), "{status}");
 }
 
 async fn connect(listen: &str) -> Socket {
@@ -148,6 +141,33 @@ async fn until_picture(socket: &mut Socket, key: &str, wanted: &Value) -> Value 
 
 async fn until_show(socket: &mut Socket, wanted: &Value) -> Value {
     until_picture(socket, "show", wanted).await
+}
+
+/// The parts of a picture that the show file keeps: the outputs, the patch with its groups,
+/// group masters and palettes, and the looks with their settings and the layouts.
+const KEPT: [&str; 17] = [
+    "project",
+    "patch",
+    "groups",
+    "group_masters",
+    "palettes",
+    "position_palettes",
+    "looks",
+    "buttons",
+    "pages",
+    "locked",
+    "priorities",
+    "fade_outs",
+    "solo_groups",
+    "chase_orders",
+    "timings",
+    "default_fade_out",
+    "layouts",
+];
+
+/// What the show file keeps of `picture` ([`KEPT`]).
+fn kept(picture: &Value) -> Vec<Value> {
+    KEPT.iter().map(|part| picture[part].clone()).collect()
 }
 
 fn par(name: &str, address: u16) -> Value {
@@ -671,11 +691,12 @@ async fn a_change_that_would_take_the_file_over_the_most_is_refused_and_the_file
 
     // A desk served without --show must apply the same limit to a patch it already
     // holds. Reuse these exact boundary bytes; this front has no file or file budget.
-    let (desk, mut sender) = engine::Engine::start(engine::Universes::new(1).unwrap()).unwrap();
+    let (desk, mut sender, clock) =
+        engine_server::Virtual::start(engine::Universes::new(1).unwrap()).unwrap();
     let (patch, looks, _) = show_file::read(&saved, &sender.patch()).unwrap();
     sender.open(Vec::new(), patch, looks).unwrap();
     drop(saved);
-    let address = common::serve(desk, sender, None).await;
+    let address = common::serve_virtual(desk, sender, clock, None).await;
     let mut socket = common::connect(address).await;
     until_show(&mut socket, &json!("None")).await;
     assert_eq!(command(&mut socket, rename("PAR 23")).await, full);
@@ -891,6 +912,7 @@ async fn a_refused_edit_after_a_save_that_failed_leaves_the_file_as_it_was() {
     assert_eq!(command(&mut socket, release).await, json!("Accepted"));
     until_show(&mut socket, &json!("NotSaved")).await;
     std::fs::remove_dir(saving(&file)).unwrap();
+    let before = answer_to(&mut socket, &json!("Query")).await["Picture"].clone();
     // refused edits and a press: none of them saves look 2
     let refused = [
         (
@@ -909,13 +931,19 @@ async fn a_refused_edit_after_a_save_that_failed_leaves_the_file_as_it_was() {
     for (edit, reply) in refused {
         assert_eq!(command(&mut socket, edit.clone()).await, reply, "{edit}");
     }
-    // a save would be on disk well within this
-    tokio::time::sleep(Duration::from_secs(1)).await;
+    // the picture after the replies: what the file keeps did not change, so the keeper has
+    // no change to save, and the file and the picture say so
+    let after = answer_to(&mut socket, &json!("Query")).await["Picture"].clone();
+    assert_eq!(
+        kept(&after),
+        kept(&before),
+        "a refusal or a press changed what the file keeps"
+    );
     assert!(
         std::fs::read_to_string(&file).unwrap() == saved,
         "saved by a refusal or a press"
     );
-    until_show(&mut socket, &json!("NotSaved")).await;
+    assert_eq!(after["show"], json!("NotSaved"));
 
     // the next accepted edit saves both
     let recorded = common::record(&mut socket, &[red_colour()]).await;
@@ -938,7 +966,10 @@ async fn an_edit_admitted_before_the_keeper_first_looks_is_saved_on_stop() {
     use engine_server::show::{Kept, keep};
     let file = show_file("first-edit");
     let library = [fixture_library::parse("Generic-Generic-RGB.qxf", GENERIC_RGB).unwrap()];
-    let (_engine, mut sender) = engine::Engine::start(engine::Universes::new(1).unwrap()).unwrap();
+    let (_engine, mut sender, wakes) =
+        engine::Engine::start_stepped(engine::Universes::new(1).unwrap(), Box::new(outputs::open))
+            .unwrap();
+    wakes.hold().unwrap();
     // as `serve` starts: the file opened, the keeper made
     let opened = Kept::of(&sender);
     let (patches, _) = tokio::sync::watch::channel(opened.clone());

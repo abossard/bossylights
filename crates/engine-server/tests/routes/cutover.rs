@@ -5,13 +5,18 @@ fn a_fresh_device_waits_for_the_last_old_send_before_accepting_a_reroute() {
     let (release, resume) = mpsc::channel();
     let (fresh, reopened) = mpsc::channel();
     let (record, completed) = mpsc::sync_channel(2);
-    let mut first = Some((entered, resume, record));
+    let (stage, observed) = mpsc::channel();
+    let (drained, drain) = mpsc::channel();
+    let mut first = Some((entered, resume, record, (stage.clone(), drain)));
     let (mut engine, mut sender, mut wakes) = start(Box::new(move |kind| {
         let ddp = outputs::open(kind)?;
-        if let Some((entered, resume, record)) = first.take() {
-            Ok(Box::new(HoldFirstFrame {
-                ddp: Box::new(RecordSend { ddp, record }),
-                gate: Some((entered, resume)),
+        if let Some((entered, resume, record, drain)) = first.take() {
+            Ok(Box::new(HoldDrain {
+                device: Box::new(HoldFirstFrame {
+                    ddp: Box::new(RecordSend { ddp, record }),
+                    gate: Some((entered, resume)),
+                }),
+                gate: Some(drain),
             }))
         } else {
             fresh.send(()).unwrap();
@@ -63,6 +68,7 @@ fn a_fresh_device_waits_for_the_last_old_send_before_accepting_a_reroute() {
     old_send_at_acceptance(
         &socket,
         release,
+        (drained, stage, observed),
         completed,
         &[11, 73],
         || sender.finish(restart.open()).unwrap(),
@@ -87,27 +93,66 @@ impl engine::Device for RecordSend {
     }
 }
 
+/// What the writer of a reroute comes to, in the order it comes: the old adapter drains
+/// after its last write, and the writer is accepted after the drain.
+enum Stage {
+    Drained,
+    Accepted(Vec<(u8, Outcome)>),
+}
+
+/// An adapter whose drain says so on its stage and waits until the test lets it go.
+struct HoldDrain {
+    device: Box<dyn engine::Device>,
+    gate: Option<(mpsc::Sender<Stage>, mpsc::Receiver<()>)>,
+}
+
+impl engine::Device for HoldDrain {
+    fn take(&mut self, frame: &[u8]) -> Outcome {
+        self.device.take(frame)
+    }
+
+    fn finish_route(&mut self) {
+        if let Some((stage, release)) = self.gate.take() {
+            let _ = stage.send(Stage::Drained);
+            let _ = release.recv();
+        }
+        self.device.finish_route();
+    }
+}
+
+/// `gates` hold the drain of the old adapter, and give the stage that the writer reports
+/// on and its reader.
 fn old_send_at_acceptance(
     socket: &UdpSocket,
     release: mpsc::Sender<()>,
+    gates: (mpsc::Sender<()>, mpsc::Sender<Stage>, mpsc::Receiver<Stage>),
     completed: mpsc::Receiver<(u8, Outcome)>,
     old_markers: &[u8],
     complete: impl FnOnce() + Send,
     ready: impl FnOnce(),
 ) {
-    let (finished, accepted) = mpsc::channel();
+    let (drained, stage, observed) = gates;
     thread::scope(|threads| {
+        // A failed assert drops the gates with this closure, and the writer can end.
+        let (release, drained) = (release, drained);
         threads.spawn(move || {
             complete();
             // Take only sends that have already completed when the writer returns.
-            finished
-                .send(completed.try_iter().collect::<Vec<_>>())
+            stage
+                .send(Stage::Accepted(completed.try_iter().collect()))
                 .unwrap();
         });
         ready();
-        let early = accepted.recv_timeout(Duration::from_secs(1));
         release.send(()).unwrap();
-        let sent = early.unwrap_or_else(|_| accepted.recv().unwrap());
+        // The old adapter drains after its last write, and the writer waits for its drain.
+        assert!(
+            matches!(observed.recv().unwrap(), Stage::Drained),
+            "the writer was accepted before the old adapter drained"
+        );
+        drop(drained);
+        let Stage::Accepted(sent) = observed.recv().unwrap() else {
+            panic!("the writer is accepted once");
+        };
         let expected: Vec<_> = old_markers
             .iter()
             .map(|&marker| (marker, Outcome::Accepted))
@@ -125,14 +170,20 @@ fn an_explicit_reroute_waits_for_the_last_send_in_the_old_lane() {
     let (entered, taking) = mpsc::channel();
     let (release, resume) = mpsc::channel();
     let (record, completed) = mpsc::sync_channel(1);
+    let (stage, observed) = mpsc::channel();
+    let (drained, drain) = mpsc::channel();
     let mut gate = Some((entered, resume));
+    let mut drain = Some((stage.clone(), drain));
     let (_engine, mut sender, wakes) = start(Box::new(move |kind| {
-        Ok(Box::new(HoldFirstFrame {
-            ddp: Box::new(RecordSend {
-                ddp: outputs::open(kind)?,
-                record: record.clone(),
+        Ok(Box::new(HoldDrain {
+            device: Box::new(HoldFirstFrame {
+                ddp: Box::new(RecordSend {
+                    ddp: outputs::open(kind)?,
+                    record: record.clone(),
+                }),
+                gate: gate.take(),
             }),
-            gate: gate.take(),
+            gate: drain.take(),
         }))
     }));
     // After the engine: a failed assert drops the gate first, and the engine can stop.
@@ -156,6 +207,7 @@ fn an_explicit_reroute_waits_for_the_last_send_in_the_old_lane() {
     old_send_at_acceptance(
         &socket,
         release,
+        (drained, stage, observed),
         completed,
         &[11],
         || {
@@ -317,14 +369,9 @@ fn a_reroute_after_cutoff_keeps_the_due_press_on_the_old_run() {
             receipt.wait();
             done.send(()).unwrap();
         });
-        // Allow an early acknowledgement to finish taking the port while the tick
-        // is held. A correct handoff may still be waiting for the last old write.
-        let early = finished.recv_timeout(Duration::from_secs(1));
         wakes.finish().unwrap();
         wakes.wake().unwrap();
-        if early.is_err() {
-            finished.recv().unwrap();
-        }
+        finished.recv().unwrap();
     });
     for marker in [73, 91] {
         let (from, _, frame) = packet(&socket, 0x41, 0x0B, 0, 510);

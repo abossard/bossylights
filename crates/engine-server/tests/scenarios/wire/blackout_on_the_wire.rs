@@ -29,14 +29,14 @@
 
 use crate::wire_common as common;
 
-use common::{Heard, Socket, answer, command, connect, send, serve};
-use engine::{Engine, Universes};
+use common::{FRAME_TIME, Heard, Socket, advance, answer, command, connect, send, serve_virtual};
+use engine::Universes;
+use engine_server::Virtual;
 use serde_json::{Value, json};
 use std::net::SocketAddr;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::time::Duration;
 use std::{fs, process};
 
 /// The Stairville AF-180 LED Fogger Co2 FX, 7 Channel, as its file has it, less channel 3
@@ -163,7 +163,8 @@ fn folder() -> PathBuf {
     folder
 }
 
-/// A served engine on universe 1 of a fake DMX USB Pro, these fixtures patched.
+/// A served engine in virtual time on universe 1 of a fake DMX USB Pro, these fixtures
+/// patched.
 struct Desk {
     address: SocketAddr,
     socket: Socket,
@@ -175,9 +176,9 @@ impl Desk {
     /// Patches each `(maker, model, mode, address)` in order: fixtures 1, 2, ...
     async fn new(fixtures: &[(&str, &str, &str, u16)]) -> Self {
         let (heard, stop) = (Heard::default(), Arc::new(AtomicBool::new(false)));
-        let open = common::open(Some(Arc::clone(&heard)), Arc::clone(&stop));
-        let (engine, sender) = Engine::start_with(Universes::ONE, open).unwrap();
-        let address = serve(engine, sender, Some(folder())).await;
+        let open = common::open_virtual(Some(Arc::clone(&heard)), Arc::clone(&stop));
+        let (engine, sender, clock) = Virtual::start_with(Universes::ONE, open).unwrap();
+        let address = serve_virtual(engine, sender, clock, Some(folder())).await;
         let mut socket = connect(address).await;
         let usb = json!({"SetOutput": {
             "output": 1, "kind": {"DmxUsbPro": {"adapter": 1}},
@@ -225,32 +226,26 @@ impl Desk {
         assert_eq!(command(&mut self.socket, command_).await, json!("Accepted"));
     }
 
-    /// Waits until the adapter's last frame shows `want` at the addresses `at`, in order.
+    /// Waits until the adapter's last frame shows `want` at the addresses `at`, in order. The
+    /// engine runs on while it does not.
     async fn heard(&self, at: Vec<u16>, want: Vec<u8>) {
-        let heard = Arc::clone(&self.heard);
-        tokio::task::spawn_blocking(move || until_heard(&heard, &at, &want))
-            .await
-            .unwrap();
+        loop {
+            let last = self.heard.lock().unwrap().last().map(|frame| {
+                at.iter()
+                    .map(|a| frame[usize::from(*a) - 1])
+                    .collect::<Vec<u8>>()
+            });
+            if last.as_deref() == Some(&want[..]) {
+                return;
+            }
+            advance(self.address, FRAME_TIME).await;
+        }
     }
 }
 
 impl Drop for Desk {
     fn drop(&mut self) {
         self.stop.store(true, Ordering::Relaxed);
-    }
-}
-
-/// The bytes at `at` (addresses of universe 1), in order, once the adapter's last frame
-/// shows them.
-fn until_heard(heard: &Heard, at: &[u16], want: &[u8]) {
-    let bytes =
-        |frame: &[u8; 512]| -> Vec<u8> { at.iter().map(|a| frame[usize::from(*a) - 1]).collect() };
-    loop {
-        let last = heard.lock().unwrap().last().map(bytes);
-        if last.as_deref() == Some(want) {
-            return;
-        }
-        std::thread::sleep(Duration::from_millis(10)); // poll
     }
 }
 
@@ -339,15 +334,16 @@ async fn master_scales_only_what_follows_it() {
     desk.heard(at, held).await;
 }
 
-/// Waits until the picture reads back `want` as `state.blackout_hold`.
-async fn until_read(socket: &mut Socket, want: Value) {
+/// Waits until the picture reads back `want` as `state.blackout_hold`. The engine runs on
+/// while it does not.
+async fn until_read(address: SocketAddr, socket: &mut Socket, want: Value) {
     loop {
         send(socket, &json!("Query")).await;
         let read = answer(socket).await["Picture"]["state"]["blackout_hold"].clone();
         if read == want {
             return;
         }
-        tokio::time::sleep(Duration::from_millis(10)).await; // poll
+        advance(address, FRAME_TIME).await;
     }
 }
 
@@ -380,7 +376,7 @@ async fn two_hands_hold_blackout_until_both_let_go() {
         let socket = if from_a { &mut a.socket } else { &mut b };
         assert_eq!(command(socket, command_).await, json!("Accepted"), "{step}");
         a.heard(at(), bytes.clone()).await;
-        until_read(&mut a.socket, read).await;
+        until_read(a.address, &mut a.socket, read).await;
     }
     // a third connection holds, then its socket closes
     let mut c = connect(a.address).await;
@@ -388,16 +384,16 @@ async fn two_hands_hold_blackout_until_both_let_go() {
     a.heard(at(), dark.clone()).await;
     drop(c);
     a.heard(at(), lit.clone()).await;
-    until_read(&mut a.socket, hold(false, 0)).await;
+    until_read(a.address, &mut a.socket, hold(false, 0)).await;
     // the latch is nobody's: it stays when a holder closes, until any connection lets it go
     a.accepted(latch(true)).await;
     let mut d = connect(a.address).await;
     assert_eq!(command(&mut d, blackout(true)).await, json!("Accepted"));
-    until_read(&mut a.socket, hold(true, 1)).await;
+    until_read(a.address, &mut a.socket, hold(true, 1)).await;
     drop(d);
-    until_read(&mut a.socket, hold(true, 0)).await;
+    until_read(a.address, &mut a.socket, hold(true, 0)).await;
     a.heard(at(), dark).await;
     assert_eq!(command(&mut b, latch(false)).await, json!("Accepted"));
     a.heard(at(), lit).await;
-    until_read(&mut a.socket, hold(false, 0)).await;
+    until_read(a.address, &mut a.socket, hold(false, 0)).await;
 }

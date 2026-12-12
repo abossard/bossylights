@@ -19,7 +19,6 @@ async fn painted(client: &mut Socket, frame: u64) -> Value {
         if picture["state"]["frame"].as_u64().unwrap() >= frame {
             return picture;
         }
-        tokio::time::sleep(engine::BEAT / 2).await; // let the reader poll
     }
 }
 

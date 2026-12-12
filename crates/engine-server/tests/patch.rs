@@ -12,22 +12,34 @@ mod ddp;
 #[path = "patch/hero_beams.rs"]
 mod hero_beams;
 
-use common::{Heard, Socket, answer, command, connect, holds, open, send, taken};
-use engine::{Engine, Open, Universes};
+use common::{Heard, Socket, advance, answer, command, connect, holds, open_virtual, send, taken};
+use engine::{Open, Universes};
+use engine_server::Virtual;
 use futures_util::StreamExt;
 use serde_json::{Value, json};
 use std::net::SocketAddr;
 use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
-use std::time::Duration;
 use tokio::net::UdpSocket;
 
-/// Waits until the channels of universe 1 from 37 on are `bytes` on the DDP socket and in
-/// the last message of the fake adapter. Frames computed while a command travelled may
-/// still lack it. With `before`, every DDP frame on the way is either `before` or `bytes`:
-/// a command is never half in a frame.
+/// The number of frames that output `output` sent since the last reply of an advance.
+fn sent_by(reply: &Value, output: u64) -> usize {
+    reply["outputs"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|sent| sent["output"] == output)
+        .map(|sent| sent["times"].as_array().unwrap().len())
+        .sum()
+}
+
+/// Runs engine frames until the channels of universe 1 from 37 on are `bytes` on the DDP
+/// socket (output 1) and in the last message of the fake adapter. The frame of a command
+/// may reach only one of the two outputs. With `before`, every DDP frame on the way is
+/// either `before` or `bytes`: a command is never half in a frame.
 async fn until_both<const N: usize>(
+    address: SocketAddr,
     udp: &UdpSocket,
     heard: &Heard,
     before: Option<[u8; N]>,
@@ -36,9 +48,8 @@ async fn until_both<const N: usize>(
     let mut packet = vec![0; 1500];
     let mut ddp = None;
     loop {
-        if let Ok(Ok(size)) =
-            tokio::time::timeout(Duration::from_millis(100), udp.recv(&mut packet)).await
-        {
+        for _ in 0..sent_by(&advance(address, 1).await, 1) {
+            let size = udp.recv(&mut packet).await.unwrap();
             ddp = (size >= 10 + 36 + N).then_some(packet[10 + 36..10 + 36 + N].to_vec());
             if let (Some(before), Some(seen)) = (before, &ddp) {
                 assert!(
@@ -54,12 +65,12 @@ async fn until_both<const N: usize>(
     }
 }
 
-/// A served engine with the test definitions, its devices opened by `open`.
+/// A served engine in virtual time with the test definitions, its devices opened by `open`.
 async fn serve(open: Open) -> SocketAddr {
-    let (engine, sender) = Engine::start_with(Universes::new(2).unwrap(), open).unwrap();
+    let (engine, sender, clock) = Virtual::start_with(Universes::new(2).unwrap(), open).unwrap();
     let definitions =
         Path::new(env!("CARGO_MANIFEST_DIR")).join("../fixture-library/tests/definitions");
-    common::serve(engine, sender, Some(definitions)).await
+    common::serve_virtual(engine, sender, clock, Some(definitions)).await
 }
 
 fn par(name: &str, address: u16) -> Value {
@@ -97,7 +108,7 @@ async fn until_picture(socket: &mut Socket, key: &str, wanted: &Value) {
 async fn a_patched_par_made_red_sends_255_0_0_at_37_on_ddp_and_dmx_and_unpatched_0_0_0() {
     let heard: Heard = Arc::new(Mutex::new(Vec::new()));
     let stop = Arc::new(AtomicBool::new(false));
-    let address = serve(open(Some(Arc::clone(&heard)), Arc::clone(&stop))).await;
+    let address = serve(open_virtual(Some(Arc::clone(&heard)), Arc::clone(&stop))).await;
     let mut socket = connect(address).await;
     let udp = UdpSocket::bind("127.0.0.1:0").await.unwrap();
     let ddp = json!({"Ddp": {"address": udp.local_addr().unwrap().to_string(), "color": "Rgb"}});
@@ -119,7 +130,7 @@ async fn a_patched_par_made_red_sends_255_0_0_at_37_on_ddp_and_dmx_and_unpatched
     let red = json!({"SetColour": {"target": fixture, "red": 65535, "green": 0, "blue": 0}});
     assert!(taken(&command(&mut socket, full).await));
     assert!(taken(&command(&mut socket, red).await));
-    until_both(&udp, &heard, None, [255, 0, 0]).await;
+    until_both(address, &udp, &heard, None, [255, 0, 0]).await;
 
     until_picture(
         &mut socket,
@@ -134,7 +145,7 @@ async fn a_patched_par_made_red_sends_255_0_0_at_37_on_ddp_and_dmx_and_unpatched
 
     let unpatch = json!({"Unpatch": {"fixture": 1}});
     assert_eq!(command(&mut socket, unpatch).await, json!("Accepted"));
-    until_both(&udp, &heard, None, [0, 0, 0]).await;
+    until_both(address, &udp, &heard, None, [0, 0, 0]).await;
     until_picture(&mut socket, "patch", &json!([])).await;
     stop.store(true, Ordering::Relaxed);
 }
@@ -145,7 +156,7 @@ async fn a_patched_par_made_red_sends_255_0_0_at_37_on_ddp_and_dmx_and_unpatched
 async fn a_red_par_under_raw_38_at_9_sends_255_9_0_released_255_0_0_blackout_0_0_0() {
     let heard: Heard = Arc::new(Mutex::new(Vec::new()));
     let stop = Arc::new(AtomicBool::new(false));
-    let address = serve(open(Some(Arc::clone(&heard)), Arc::clone(&stop))).await;
+    let address = serve(open_virtual(Some(Arc::clone(&heard)), Arc::clone(&stop))).await;
     let mut socket = connect(address).await;
     let udp = UdpSocket::bind("127.0.0.1:0").await.unwrap();
     let ddp = json!({"Ddp": {"address": udp.local_addr().unwrap().to_string(), "color": "Rgb"}});
@@ -208,7 +219,7 @@ async fn a_red_par_under_raw_38_at_9_sends_255_9_0_released_255_0_0_blackout_0_0
     ];
     for (step, bytes) in steps {
         assert!(taken(&command(&mut socket, step.clone()).await), "{step}");
-        until_both(&udp, &heard, None, bytes).await;
+        until_both(address, &udp, &heard, None, bytes).await;
     }
     let none = json!({"ReleaseColour": {"target": {"Fixture": {"fixture": 2}}}});
     assert_eq!(
@@ -224,7 +235,7 @@ async fn a_red_par_under_raw_38_at_9_sends_255_9_0_released_255_0_0_blackout_0_0
 async fn a_group_of_three_pars_made_red_sends_nine_bytes_on_ddp_and_dmx() {
     let heard: Heard = Arc::new(Mutex::new(Vec::new()));
     let stop = Arc::new(AtomicBool::new(false));
-    let address = serve(open(Some(Arc::clone(&heard)), Arc::clone(&stop))).await;
+    let address = serve(open_virtual(Some(Arc::clone(&heard)), Arc::clone(&stop))).await;
     let mut socket = connect(address).await;
     let udp = UdpSocket::bind("127.0.0.1:0").await.unwrap();
     let ddp = json!({"Ddp": {"address": udp.local_addr().unwrap().to_string(), "color": "Rgb"}});
@@ -298,7 +309,7 @@ async fn a_group_of_three_pars_made_red_sends_nine_bytes_on_ddp_and_dmx() {
     let mut before = [0; 9];
     for (step, bytes) in steps {
         assert!(taken(&command(&mut socket, step.clone()).await), "{step}");
-        until_both(&udp, &heard, Some(before), bytes).await;
+        until_both(address, &udp, &heard, Some(before), bytes).await;
         before = bytes;
     }
     let left = json!([{"name": "front", "members": [f(3), f(1)],

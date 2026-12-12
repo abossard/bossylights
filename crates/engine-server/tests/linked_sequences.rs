@@ -56,7 +56,7 @@ async fn shows<const N: usize>(wakes: &Wakes, heard: &Heard, at: Duration, expec
             assert_eq!(frame[..N], expected, "at {at:?}");
             return;
         }
-        tokio::time::sleep(Duration::from_millis(1)).await; // poll
+        tokio::task::yield_now().await;
     }
 }
 
@@ -87,19 +87,24 @@ async fn pixel_desk(pixels: u16) -> (Socket, Wakes, Heard, Arc<AtomicBool>, Dura
     (socket, wakes, heard, stop, zero)
 }
 
-/// Wait until the reader has published the last stepped frame, including any wake
-/// needed to hand back an outstanding snapshot. The clock then stays on that frame.
+/// Wait until the reader has published the last stepped frame. The reader asks for the next
+/// frame whenever it publishes one, so a new picture before the last frame means that a wake
+/// now hands back its snapshot. The clock then stays on that frame.
 async fn picture_at(socket: &mut Socket, wakes: &Wakes, at: Duration) -> Value {
+    let mut waked_after = None;
     loop {
         send(socket, &json!("Query")).await;
         let reply = answer(socket).await;
         let picture = &reply["Picture"];
-        let frame = wakes.woke();
-        if picture["state"]["frame"].as_u64() == Some(frame) {
+        let frame = picture["state"]["frame"].as_u64();
+        if frame == Some(wakes.woke()) {
             return picture.clone();
         }
-        block_in_place(|| wakes.wake_at(at)).unwrap();
-        tokio::time::sleep(engine::BEAT).await; // let the snapshot reader poll
+        if frame != waked_after {
+            waked_after = frame;
+            block_in_place(|| wakes.wake_at(at)).unwrap();
+        }
+        tokio::task::yield_now().await;
     }
 }
 

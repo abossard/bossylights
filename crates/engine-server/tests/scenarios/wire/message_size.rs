@@ -2,12 +2,15 @@
 //! Every other connection goes on. Plan #550, part 7.
 
 use crate::wire_common::{
-    Socket, answer, closed, closed_for_size, command, connect, send, serve, too_big, two_frames,
+    Socket, advance, answer, closed, closed_for_size, command, connect, send, serve, serve_virtual,
+    too_big, two_frames,
 };
 
 use engine::{Engine, Event, Universes};
+use engine_server::Virtual;
 use futures_util::SinkExt;
 use serde_json::{Value, json};
+use std::net::SocketAddr;
 use std::path::Path;
 use std::{fs, process};
 use tokio::net::UdpSocket;
@@ -33,12 +36,15 @@ async fn receiver() -> (UdpSocket, Value) {
 }
 
 /// Reads DDP packets until universe 1, address 1 is `value`. The DDP header is 10 bytes.
-async fn until_packet(udp: &UdpSocket, value: u8) {
+/// When no packet waits, the engine of `address` runs the frames of one more frame time.
+async fn until_packet(udp: &UdpSocket, address: SocketAddr, value: u8) {
     let mut packet = [0; 1500];
     let mut last = None;
     while last != Some(value) {
-        let size = udp.recv(&mut packet).await.unwrap();
-        last = (size > 10).then_some(packet[10]);
+        match udp.try_recv(&mut packet) {
+            Ok(size) => last = (size > 10).then_some(packet[10]),
+            Err(_) => drop(advance(address, 17).await),
+        }
     }
 }
 
@@ -60,8 +66,8 @@ async fn a_connection_closed_for_size_lets_go_what_it_held() {
     let file = "Generic-Generic-RGB.qxf";
     let here = Path::new(env!("CARGO_MANIFEST_DIR")).join("../fixture-library/tests/definitions");
     fs::copy(here.join(file), folder.join(file)).unwrap();
-    let (engine, sender) = Engine::start(Universes::ONE).unwrap();
-    let address = serve(engine, sender, Some(folder)).await;
+    let (engine, sender, clock) = Virtual::start(Universes::ONE).unwrap();
+    let address = serve_virtual(engine, sender, clock, Some(folder)).await;
     let (udp, add) = receiver().await;
     let (mut desk, mut other) = (connect(address).await, connect(address).await);
     send(&mut other, &add).await;
@@ -81,20 +87,20 @@ async fn a_connection_closed_for_size_lets_go_what_it_held() {
     }
     send(&mut other, &press(1, 200)).await;
     assert_eq!(answer(&mut other).await, "Accepted");
-    until_packet(&udp, 200).await;
+    until_packet(&udp, address, 200).await;
     send(
         &mut desk,
         &json!({"Send": {"command": {"Blackout": {"on": true}}}}),
     )
     .await;
     assert_eq!(answer(&mut desk).await, "Accepted");
-    until_packet(&udp, 0).await;
+    until_packet(&udp, address, 0).await;
 
     for frame in two_frames(too_big(), Data::Text) {
         desk.send(frame).await.unwrap();
     }
     assert_eq!(closed(&mut desk).await, closed_for_size());
-    until_packet(&udp, 200).await;
+    until_packet(&udp, address, 200).await;
     stop(&mut other).await;
 }
 

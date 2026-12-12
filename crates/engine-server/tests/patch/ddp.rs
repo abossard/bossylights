@@ -1,8 +1,9 @@
 //! A fresh engine, a patched fixture and the DDP universe sent by its output.
 
-use super::common::{Socket, command, connect, serve, taken};
+use super::common::{Socket, command, connect, serve_virtual, taken};
 use super::patch_once_read;
-use engine::{Engine, Universes};
+use engine::Universes;
+use engine_server::Virtual;
 use serde_json::{Value, json};
 use std::path::Path;
 use tokio::net::UdpSocket;
@@ -29,9 +30,10 @@ impl Desk {
         model: &str,
         mode: &str,
     ) -> Self {
-        let (engine, sender) = Engine::start(Universes::ONE).unwrap();
+        let (engine, sender, clock) =
+            Virtual::start_with(Universes::ONE, Box::new(outputs::open_virtual)).unwrap();
         let folder = Path::new(env!("CARGO_MANIFEST_DIR")).join(folder);
-        let mut socket = connect(serve(engine, sender, Some(folder)).await).await;
+        let mut socket = connect(serve_virtual(engine, sender, clock, Some(folder)).await).await;
         let patch = json!({"Patch": {
             "name": name, "maker": maker, "model": model, "mode": mode,
             "at": {"universe": 1, "address": 1}

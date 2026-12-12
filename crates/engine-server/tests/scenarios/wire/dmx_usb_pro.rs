@@ -60,7 +60,7 @@ pub(crate) fn take_all(
     while keep.try_recv() == Err(mpsc::TryRecvError::Empty) {
         let Ok(read) = end.read(&mut chunk) else {
             // No port open on the other side fails at once.
-            thread::sleep(Duration::from_millis(5)); // poll
+            thread::yield_now();
             continue;
         };
         tail.extend_from_slice(chunk.get(..read).unwrap_or_default());
@@ -139,7 +139,8 @@ fn a_dmx_usb_pro_output_is_set_again_replaced_and_moved_through_send() {
     ];
     for (level, (commands, answers, drives)) in (1..).zip(cases) {
         let (open, end, _) = exclusive_adapter();
-        let (mut engine, mut sender) = Engine::start_with(Universes::ONE, open).unwrap();
+        let (mut engine, mut sender, wakes) = Engine::start_stepped(Universes::ONE, open).unwrap();
+        wakes.hold().unwrap();
         let (heard, hearing) = mpsc::channel();
         let (_keep, reading) = mpsc::channel();
         thread::spawn(move || take_all(end, level, &heard, &reading));
@@ -152,10 +153,15 @@ fn a_dmx_usb_pro_output_is_set_again_replaced_and_moved_through_send() {
             value: level,
         };
         assert_eq!(sender.send(set), Ok(()), "{commands:?}");
-        hearing.recv().unwrap();
+        // Each wake gives the adapter a frame: the one with the level comes once the port is
+        // open and its widget answered.
+        while hearing.try_recv().is_err() {
+            wakes.wake().unwrap();
+        }
         // The level is heard above; the status may come a wake later: what came of a frame is
         // counted when its box comes back from the output's thread (#174).
         let running = loop {
+            wakes.wake().unwrap();
             let picture = engine.latest();
             let running = (0..engine::MAX_OUTPUTS).find(|slot| {
                 OutputNumber::from_slot(*slot)
@@ -165,7 +171,6 @@ fn a_dmx_usb_pro_output_is_set_again_replaced_and_moved_through_send() {
             if running.is_some() {
                 break running;
             }
-            thread::sleep(Duration::from_millis(1)); // poll
         };
         assert_eq!(running, Some(usize::from(drives) - 1), "{commands:?}");
     }

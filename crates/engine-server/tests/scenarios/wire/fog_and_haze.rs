@@ -5,8 +5,9 @@
 
 use crate::wire_common as common;
 
-use common::{command, connect, serve, taken};
-use engine::{Engine, Universes};
+use common::{command, connect, serve_virtual, taken};
+use engine::Universes;
+use engine_server::Virtual;
 use serde_json::{Value, json};
 use std::path::{Path, PathBuf};
 use std::{fs, process};
@@ -48,8 +49,8 @@ async fn when_the_par_shows(udp: &UdpSocket, par: [u8; 4]) -> Vec<u8> {
 // proves: f-fixlib
 #[tokio::test(flavor = "multi_thread")]
 async fn a_brightness_never_moves_fog_or_haze() {
-    let (engine, sender) = Engine::start(Universes::ONE).unwrap();
-    let address = serve(engine, sender, Some(folder())).await;
+    let (engine, sender, clock) = Virtual::start(Universes::ONE).unwrap();
+    let address = serve_virtual(engine, sender, clock, Some(folder())).await;
     let mut socket = connect(address).await;
     let udp = UdpSocket::bind("127.0.0.1:0").await.unwrap();
     let ddp = json!({"Ddp": {"address": udp.local_addr().unwrap().to_string(), "color": "Rgb"}});

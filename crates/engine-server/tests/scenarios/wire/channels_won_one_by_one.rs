@@ -5,25 +5,17 @@
 
 use crate::wire_common as common;
 
-use common::{Heard, Socket, command, connect, open};
-use engine::{Engine, Universes};
+use common::{Heard, Socket, Wire, command, connect, open_virtual};
+use engine::Universes;
+use engine_server::Virtual;
 use serde_json::{Value, json};
 use std::sync::atomic::AtomicBool;
 use std::sync::{Arc, Mutex};
 
 /// Waits until the adapter's last frame has `wanted` at each 0-based slot.
-async fn until_dmx(heard: &Heard, wanted: &[(usize, u8)]) {
-    loop {
-        let seen: Option<Vec<(usize, u8)>> = heard
-            .lock()
-            .unwrap()
-            .last()
-            .map(|frame| wanted.iter().map(|&(at, _)| (at, frame[at])).collect());
-        if seen.as_deref() == Some(wanted) {
-            return;
-        }
-        tokio::task::yield_now().await;
-    }
+async fn until_dmx(wire: &Wire, wanted: &[(usize, u8)]) {
+    wire.until(|frame| wanted.iter().all(|&(at, byte)| frame[at] == byte))
+        .await;
 }
 
 async fn accepted(socket: &mut Socket, sent: Value) {
@@ -75,12 +67,12 @@ async fn record(socket: &mut Socket, cue: &Cue) {
 /// An engine with a fake DMX USB Pro on universe 1 and the fixtures read from `folder`,
 /// each `(maker, model, mode, address)` patched as fixtures 1, 2, ..., and `cues` recorded
 /// as looks 1, 2, ... The output starts after Record, so no frame shows the programmer.
-async fn desk(folder: &str, fixtures: &[(&str, &str, &str, u16)], cues: &[Cue]) -> (Socket, Heard) {
+async fn desk(folder: &str, fixtures: &[(&str, &str, &str, u16)], cues: &[Cue]) -> (Socket, Wire) {
     let heard: Heard = Arc::new(Mutex::new(Vec::new()));
-    let opens = open(Some(Arc::clone(&heard)), Arc::new(AtomicBool::new(false)));
-    let (engine, sender) = Engine::start_with(Universes::new(1).unwrap(), opens).unwrap();
+    let opens = open_virtual(Some(Arc::clone(&heard)), Arc::new(AtomicBool::new(false)));
+    let (engine, sender, clock) = Virtual::start_with(Universes::new(1).unwrap(), opens).unwrap();
     let definitions = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join(folder);
-    let address = common::serve(engine, sender, Some(definitions)).await;
+    let address = common::serve_virtual(engine, sender, clock, Some(definitions)).await;
     let mut socket = connect(address).await;
     for (fixture, (maker, model, mode, address)) in (1u16..).zip(fixtures) {
         let patch = json!({"Patch": {
@@ -107,7 +99,8 @@ async fn desk(folder: &str, fixtures: &[(&str, &str, &str, u16)], cues: &[Cue]) 
         }}),
     )
     .await;
-    (socket, heard)
+    let wire = Wire { address, heard };
+    (socket, wire)
 }
 
 /// The Robe ColorSpot 575 AT in its 27-channel mode at 1:1 has its dimmer word at slots
@@ -120,7 +113,7 @@ async fn desk(folder: &str, fixtures: &[(&str, &str, &str, u16)], cues: &[Cue]) 
 #[tokio::test(flavor = "multi_thread")]
 async fn a_sixteen_bit_dimmer_is_won_as_one_word_in_both_orders() {
     let (high, low) = (0x80FF, 0x8001);
-    let (mut socket, heard) = desk(
+    let (mut socket, wire) = desk(
         "../rig/tests/definitions",
         &[("Robe", "ColorSpot 575 AT", "1 - 27-Channel", 1)],
         &[
@@ -155,11 +148,11 @@ async fn a_sixteen_bit_dimmer_is_won_as_one_word_in_both_orders() {
             );
         }
         let plays = [start(s, first).await, start(s, then).await];
-        until_dmx(&heard, &word(shows)).await;
+        until_dmx(&wire, &word(shows)).await;
         for play in plays {
             accepted(s, json!({"ReleaseHold": {"play": play}})).await;
         }
-        until_dmx(&heard, &word(0)).await;
+        until_dmx(&wire, &word(0)).await;
     }
 }
 
@@ -175,7 +168,7 @@ async fn a_chase_cue_that_leaves_a_light_out_reveals_the_autopilot_under_it() {
         let colour = json!({"Colour": {"red": byte * 257, "green": 0, "blue": 0}});
         (fixture, vec![json!({"Intensity": 65535}), colour])
     };
-    let (mut socket, heard) = desk(
+    let (mut socket, wire) = desk(
         "../fixture-library/tests/definitions",
         &[(par.0, par.1, par.2, 1), (par.0, par.1, par.2, 4)],
         &[red(1, 17), red(1, 91)],
@@ -185,11 +178,11 @@ async fn a_chase_cue_that_leaves_a_light_out_reveals_the_autopilot_under_it() {
     hold(s, &red(2, 50)).await;
     accepted(s, json!({"RecordCue": {"look": 2}})).await;
     start(s, 1).await;
-    until_dmx(&heard, &[(0, 17), (3, 0)]).await;
+    until_dmx(&wire, &[(0, 17), (3, 0)]).await;
     start(s, 2).await;
-    until_dmx(&heard, &[(0, 91), (3, 0)]).await;
-    until_dmx(&heard, &[(0, 17), (3, 50)]).await;
-    until_dmx(&heard, &[(0, 91), (3, 0)]).await;
+    until_dmx(&wire, &[(0, 91), (3, 0)]).await;
+    until_dmx(&wire, &[(0, 17), (3, 50)]).await;
+    until_dmx(&wire, &[(0, 91), (3, 0)]).await;
 }
 
 /// Rule B: a Generic RGB PAR has no dimmer, so its brightness lives in its colour bytes.
@@ -202,7 +195,7 @@ async fn a_chase_cue_that_leaves_a_light_out_reveals_the_autopilot_under_it() {
 async fn brightness_on_a_dimmerless_par_is_baked_into_its_colour() {
     let par = ("Generic", "Generic RGB", "RGB");
     let colour = |[red, green, blue]: [u16; 3]| json!({"Colour": {"red": red, "green": green, "blue": blue}});
-    let (mut socket, heard) = desk(
+    let (mut socket, wire) = desk(
         "../fixture-library/tests/definitions",
         &[(par.0, par.1, par.2, 1), (par.0, par.1, par.2, 4)],
         &[
@@ -215,7 +208,7 @@ async fn brightness_on_a_dimmerless_par_is_baked_into_its_colour() {
     let s = &mut socket;
     let blue = [(0, 0), (1, 0), (2, 255)];
     start(s, 1).await;
-    until_dmx(&heard, &blue).await;
+    until_dmx(&wire, &blue).await;
     // (row, look started or a grab, what PAR 1 shows)
     type Shows = [(usize, u8); 3];
     let rows: [(&str, Value, Shows); 3] = [
@@ -244,7 +237,7 @@ async fn brightness_on_a_dimmerless_par_is_baked_into_its_colour() {
         .await;
         let mut marked = shows.to_vec();
         marked.push((5, 9));
-        until_dmx(&heard, &marked).await;
+        until_dmx(&wire, &marked).await;
         let play = &reply["Started"]["play"];
         let release = if play.is_null() {
             json!({"ReleaseIntensity": {"target": {"Fixture": {"fixture": 1}}}})
@@ -253,7 +246,7 @@ async fn brightness_on_a_dimmerless_par_is_baked_into_its_colour() {
         };
         accepted(s, release).await;
         accepted(s, json!("ReleaseChannels")).await;
-        until_dmx(&heard, &[blue[0], blue[1], blue[2], (5, 0)]).await;
+        until_dmx(&wire, &[blue[0], blue[1], blue[2], (5, 0)]).await;
     }
 }
 
@@ -270,7 +263,7 @@ async fn a_stopped_show_stays_or_reveals_per_channel_and_a_kept_play_is_released
         let colour = json!({"Colour": {"red": byte * 257, "green": 0, "blue": 0}});
         (fixture, vec![json!({"Intensity": 65535}), colour])
     };
-    let (mut socket, heard) = desk(
+    let (mut socket, wire) = desk(
         "../fixture-library/tests/definitions",
         &[(par.0, par.1, par.2, 1), (par.0, par.1, par.2, 4)],
         &[red(1, 17), red(2, 33), red(1, 91)],
@@ -282,7 +275,7 @@ async fn a_stopped_show_stays_or_reveals_per_channel_and_a_kept_play_is_released
     accepted(s, json!({"SetHold": {"look": 3, "cue": 2, "seconds": 10}})).await;
     start(s, 1).await;
     start(s, 2).await;
-    until_dmx(&heard, &[(0, 17), (3, 33)]).await;
+    until_dmx(&wire, &[(0, 17), (3, 33)]).await;
     // (other end rule, PAR 1 and PAR 2 after the stop)
     for (other_end, stopped) in [("Stay", [(0, 17), (3, 50)]), ("Reveal", [(0, 17), (3, 33)])] {
         accepted(
@@ -293,8 +286,8 @@ async fn a_stopped_show_stays_or_reveals_per_channel_and_a_kept_play_is_released
         )
         .await;
         let play = start(s, 3).await;
-        until_dmx(&heard, &[(0, 91), (3, 33)]).await;
-        until_dmx(&heard, &[(0, 17), (3, 50)]).await; // Cue 2, ten seconds long
+        until_dmx(&wire, &[(0, 91), (3, 33)]).await;
+        until_dmx(&wire, &[(0, 17), (3, 50)]).await; // Cue 2, ten seconds long
         accepted(s, json!({"StopLook": {"play": play}})).await;
         accepted(
             s,
@@ -303,9 +296,9 @@ async fn a_stopped_show_stays_or_reveals_per_channel_and_a_kept_play_is_released
         .await;
         let mut marked = stopped.to_vec();
         marked.push((8, 7));
-        until_dmx(&heard, &marked).await;
+        until_dmx(&wire, &marked).await;
         accepted(s, json!({"ReleaseHold": {"play": play}})).await;
         accepted(s, json!("ReleaseChannels")).await;
-        until_dmx(&heard, &[(0, 17), (3, 33), (8, 0)]).await;
+        until_dmx(&wire, &[(0, 17), (3, 33), (8, 0)]).await;
     }
 }

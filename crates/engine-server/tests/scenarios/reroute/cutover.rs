@@ -8,7 +8,7 @@ use engine::{Color, Device, Engine, Outcome, OutputKind, Universes, Unsent};
 use serde_json::{Value, json};
 use std::io;
 use std::net::UdpSocket;
-use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, mpsc};
 use std::time::Duration;
 
@@ -90,7 +90,10 @@ async fn stop_discards_the_held_frame_and_answers_the_waiting_writer() {
 async fn walk(action: DuringDrain) {
     let (wire, kind) = stream::receiver(Color::Rgb);
     let (third_wire, third_kind) = stream::receiver(Color::Rgb);
+    // Whether the second route was visible when the third open began.
     let (opening, third_opened) = mpsc::channel();
+    let visible = Arc::new(AtomicBool::new(false));
+    let visible_on_open = Arc::clone(&visible);
     let (entered, draining) = mpsc::channel();
     let (release, wait) = mpsc::channel();
     let mut gate = Some((entered, wait));
@@ -100,7 +103,7 @@ async fn walk(action: DuringDrain) {
         Universes::new(3).unwrap(),
         Box::new(move |requested| {
             if requested == third_kind {
-                let _ = opening.send(());
+                let _ = opening.send(visible_on_open.load(Ordering::Acquire));
             }
             let device = outputs::open(requested)?;
             live_on_open.fetch_add(1, Ordering::Release);
@@ -167,9 +170,6 @@ async fn walk(action: DuringDrain) {
                 &json!({"Send": {"command": route(third_kind, 3, 1)}}),
             )
             .await;
-            let premature =
-                tokio::task::block_in_place(|| third_opened.recv_timeout(Duration::from_secs(1)));
-            assert_eq!(premature, Err(mpsc::RecvTimeoutError::Timeout));
             drop(release);
             assert_eq!(common::answer(&mut writer).await, "Accepted");
             assert_eq!(
@@ -178,18 +178,12 @@ async fn walk(action: DuringDrain) {
                 "the newest held frame goes without a wake"
             );
             empty(&wire);
-            let premature =
-                tokio::task::block_in_place(|| third_opened.recv_timeout(Duration::from_secs(1)));
-            assert_eq!(
-                premature,
-                Err(mpsc::RecvTimeoutError::Timeout),
-                "a second open preceded T9"
-            );
             // T9 makes the second route visible. Only now may the third open.
+            visible.store(true, Ordering::Release);
             wakes.wake().unwrap();
             assert_eq!(read(&wire, 1023), 67);
             assert_eq!(common::answer(&mut second).await, "Accepted");
-            third_opened.recv().unwrap();
+            assert!(third_opened.recv().unwrap(), "a second open preceded T9");
             wakes.wake().unwrap();
             assert_eq!(read(&third_wire, 510), 93);
             common::send(&mut performer, &json!("Stop")).await;

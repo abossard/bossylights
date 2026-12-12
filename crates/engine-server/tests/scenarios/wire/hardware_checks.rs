@@ -14,20 +14,20 @@
 
 use crate::wire_common as common;
 
-use common::{Heard, answer, command, connect, send, serve};
-use engine::{Engine, Universes};
+use common::{FRAME_TIME, Heard, advance, answer, command, connect, send, serve_virtual};
+use engine::Universes;
+use engine_server::Virtual;
 use serde_json::{Value, json};
+use std::fs;
 use std::io::{BufRead, BufReader};
 use std::net::SocketAddr;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Output, Stdio};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::time::Duration;
-use std::{fs, thread};
 
-/// A served engine with no output, adapter 1 a fake DMX USB Pro that answers label 3 with
-/// the defaults and keeps every whole label 6 message.
+/// A served engine in virtual time with no output, adapter 1 a fake DMX USB Pro that answers
+/// label 3 with the defaults and keeps every whole label 6 message.
 struct Rig {
     address: SocketAddr,
     heard: Heard,
@@ -42,9 +42,9 @@ impl Rig {
     /// The engine with `universes`, its library read from `fixtures`.
     async fn with(fixtures: Option<PathBuf>, universes: Universes) -> Self {
         let (heard, stop) = (Heard::default(), Arc::new(AtomicBool::new(false)));
-        let open = common::open(Some(Arc::clone(&heard)), Arc::clone(&stop));
-        let (engine, sender) = Engine::start_with(universes, open).unwrap();
-        let address = serve(engine, sender, fixtures).await;
+        let open = common::open_virtual(Some(Arc::clone(&heard)), Arc::clone(&stop));
+        let (engine, sender, clock) = Virtual::start_with(universes, open).unwrap();
+        let address = serve_virtual(engine, sender, clock, fixtures).await;
         Self {
             address,
             heard,
@@ -53,9 +53,21 @@ impl Rig {
     }
 
     /// Runs `npm run hardware:<check>` as the owner does, with `options`. With `--wait 0`,
-    /// its waits have no limit. The test waits for it off the threads of the served engine.
+    /// its waits have no limit. The engine runs on meanwhile.
     async fn check(&self, check: &str, options: &[&str]) -> Output {
-        finish(self.start(check, options)).await
+        self.finish(self.start(check, options)).await
+    }
+
+    /// What a started check printed, once it ended. The check waits for frames of the engine:
+    /// the engine time moves on until it ends.
+    async fn finish(&self, child: Child) -> Output {
+        let mut child = child;
+        while child.try_wait().unwrap().is_none() {
+            advance(self.address, FRAME_TIME).await;
+        }
+        tokio::task::spawn_blocking(move || child.wait_with_output().unwrap())
+            .await
+            .unwrap()
     }
 
     /// Starts the check and leaves it running: the test acts on the engine meanwhile.
@@ -103,17 +115,47 @@ impl Rig {
             if patch == json!([]) {
                 return;
             }
-            tokio::time::sleep(Duration::from_millis(10)).await; // poll
+            advance(self.address, FRAME_TIME).await;
         }
     }
-}
 
-/// What a started check printed, once it ended. The test waits for it off the served
-/// engine's threads.
-async fn finish(child: Child) -> Output {
-    tokio::task::spawn_blocking(move || child.wait_with_output().unwrap())
-        .await
-        .unwrap()
+    /// Waits until the adapter heard a frame after the one at `lit`, with every slot at 0.
+    async fn until_dark(&self, lit: usize) {
+        loop {
+            let dark = {
+                let heard = self.heard.lock().unwrap();
+                heard.len() > lit + 1 && heard.last() == Some(&[0; 512])
+            };
+            if dark {
+                return;
+            }
+            advance(self.address, FRAME_TIME).await;
+        }
+    }
+
+    /// Waits until the adapter heard the frame of a light that is on: `on` from slot 1. Its place.
+    async fn until_lit(&self, on: &[u8]) -> usize {
+        let on = frame(on);
+        loop {
+            if let Some(at) = self
+                .heard
+                .lock()
+                .unwrap()
+                .iter()
+                .position(|slots| slots == &on)
+            {
+                return at;
+            }
+            advance(self.address, FRAME_TIME).await;
+        }
+    }
+
+    /// Waits until the adapter heard 2 frames more than `count`.
+    async fn until_more(&self, count: usize) {
+        while self.heard.lock().unwrap().len() < count + 2 {
+            advance(self.address, FRAME_TIME).await;
+        }
+    }
 }
 
 impl Drop for Rig {
@@ -130,7 +172,7 @@ fn text(bytes: &[u8]) -> String {
 #[tokio::test(flavor = "multi_thread")]
 async fn dmx_out_sends_each_channel_at_0_and_counts_the_frames() {
     let rig = Rig::new().await;
-    let run = rig.check("dmx-out", &["--seconds", "1"]).await;
+    let run = rig.check("dmx-out", &["--seconds", "0"]).await;
     let (out, err) = (text(&run.stdout), text(&run.stderr));
     assert!(run.status.success(), "{out}{err}");
     let heard = rig.heard.lock().unwrap().clone();
@@ -146,7 +188,7 @@ async fn dmx_out_sends_each_channel_at_0_and_counts_the_frames() {
         .and_then(|n| n.parse().ok())
         .unwrap_or_else(|| panic!("no count: {out}"));
     assert!(accepted > 0, "{out}");
-    assert!(counted.ends_with(" dropped, 0 failed in 1 s"), "{out}");
+    assert!(counted.ends_with(" dropped, 0 failed in 0 s"), "{out}");
 }
 
 /// A new folder with these files of the library of the repository (`fixtures/qlcplus`): a
@@ -164,20 +206,6 @@ fn library(files: &[&str]) -> PathBuf {
         fs::copy(qlcplus.join(file), to).unwrap();
     }
     folder
-}
-
-/// Waits until the adapter heard a frame after the one at `lit`, with every slot at 0.
-fn until_dark(heard: &Heard, lit: usize) {
-    loop {
-        let dark = {
-            let heard = heard.lock().unwrap();
-            heard.len() > lit + 1 && heard.last() == Some(&[0; 512])
-        };
-        if dark {
-            return;
-        }
-        thread::sleep(Duration::from_millis(10)); // poll
-    }
 }
 
 /// A frame of 512 slots: `on` from slot 1, every other slot 0.
@@ -199,27 +227,6 @@ fn options(light: &Light, seconds: &'static str) -> [&'static str; 10] {
     let named = ["--maker", maker, "--model", model, "--mode", mode];
     let [a, b, c, d, e, f] = named;
     [a, b, c, d, e, f, "--address", "1", "--seconds", seconds]
-}
-
-/// Waits until the adapter heard the frame of a light that is on: `on` from slot 1. Its place.
-async fn until_lit(heard: &Heard, on: &[u8]) -> usize {
-    let (heard, on) = (Arc::clone(heard), frame(on));
-    let lit = move || {
-        loop {
-            if let Some(at) = heard.lock().unwrap().iter().position(|slots| slots == &on) {
-                return at;
-            }
-            thread::sleep(Duration::from_millis(10)); // poll
-        }
-    };
-    tokio::task::spawn_blocking(lit).await.unwrap()
-}
-
-/// Waits until the adapter heard 2 frames more than `count`.
-fn until_more(heard: &Heard, count: usize) {
-    while heard.lock().unwrap().len() < count + 2 {
-        thread::sleep(Duration::from_millis(10)); // poll
-    }
 }
 
 /// The rows of `hardware:light` (`docs/history/process/plans/505.md`, part 3), each at address 1 and a test of its
@@ -247,8 +254,8 @@ async fn answers(light: Light, on: &[u8], universe: u16) {
     let (out, err) = (text(&run.stdout), text(&run.stderr));
     assert!(run.status.success(), "{out}{err}");
     // a frame the adapter accepted is on its way to the widget: it can come after the check ends
-    let lit = until_lit(&rig.heard, on).await;
-    until_dark(&rig.heard, lit);
+    let lit = rig.until_lit(on).await;
+    rig.until_dark(lit).await;
 }
 
 // proves: f-usbdmx
@@ -338,7 +345,7 @@ async fn refused(light: Light) {
     );
     assert_eq!(rig.patch().await, json!([]));
     let count = rig.heard.lock().unwrap().len();
-    until_more(&rig.heard, count);
+    rig.until_more(count).await;
     let heard = rig.heard.lock().unwrap().clone();
     assert!(
         heard.iter().all(|slots| slots == &[0; 512]),
@@ -385,7 +392,7 @@ async fn a_fixture_an_earlier_check_left_is_removed_first() {
     while command(&mut socket, left.clone()).await
         == json!({"Refused": {"reason": "NoSuchFixture"}})
     {
-        tokio::time::sleep(Duration::from_millis(10)).await; // poll
+        tokio::task::yield_now().await;
     }
     let run = rig.check("light", &options(&GENERIC_RGB, "0")).await;
     let (out, err) = (text(&run.stdout), text(&run.stderr));
@@ -394,8 +401,8 @@ async fn a_fixture_an_earlier_check_left_is_removed_first() {
         out.starts_with("Fixture 1 was left by an earlier check"),
         "{out}"
     );
-    let lit = until_lit(&rig.heard, &[255; 3]).await;
-    until_dark(&rig.heard, lit);
+    let lit = rig.until_lit(&[255; 3]).await;
+    rig.until_dark(lit).await;
     rig.until_unpatched().await;
 }
 
@@ -404,10 +411,10 @@ async fn a_fixture_an_earlier_check_left_is_removed_first() {
 async fn blackout_while_the_light_is_on_ends_the_check() {
     let rig = Rig::with(Some(library(&[RGB])), Universes::ONE).await;
     let check = rig.start("light", &options(&GENERIC_RGB, "600"));
-    until_lit(&rig.heard, &[255; 3]).await;
+    rig.until_lit(&[255; 3]).await;
     let latch = json!({"SetBlackoutLatch": {"on": true}});
     assert_eq!(rig.ask(latch).await, json!("Accepted"));
-    let run = finish(check).await;
+    let run = rig.finish(check).await;
     let (out, err) = (text(&run.stdout), text(&run.stderr));
     assert!(!run.status.success(), "{out}{err}");
     assert!(
@@ -434,14 +441,17 @@ async fn ctrl_c_while_the_light_is_on_makes_it_dark() {
             }
         }
     });
+    while !on.is_finished() {
+        advance(rig.address, FRAME_TIME).await;
+    }
     let lines = on.await.unwrap();
-    let lit = until_lit(&rig.heard, &[255; 3]).await;
+    let lit = rig.until_lit(&[255; 3]).await;
     let interrupt = Command::new("kill")
         .args(["-INT", &check.id().to_string()])
         .status()
         .unwrap();
     assert!(interrupt.success());
-    let run = finish(check).await;
+    let run = rig.finish(check).await;
     let rest = tokio::task::spawn_blocking(move || lines.map_while(Result::ok).collect::<Vec<_>>());
     let rest = rest.await.unwrap();
     assert!(run.status.success(), "{rest:?}{}", text(&run.stderr));
@@ -450,6 +460,6 @@ async fn ctrl_c_while_the_light_is_on_makes_it_dark() {
         last,
         Some("The light is dark again. Did it go on, then dark?")
     );
-    until_dark(&rig.heard, lit);
+    rig.until_dark(lit).await;
     rig.until_unpatched().await;
 }

@@ -4,6 +4,7 @@
 #![allow(dead_code, reason = "each test binary uses a part")]
 
 use engine::{Adapter, Device, Engine, Open, OutputKind, Sender};
+use engine_server::Virtual;
 use futures_util::{SinkExt, Stream, StreamExt};
 use outputs::dmx_usb_pro::{DmxUsbPro, Find, MESSAGE, never_wait};
 use serde_json::Value;
@@ -16,7 +17,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::Duration;
-use tokio::io::AsyncReadExt;
+use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::{TcpSocket, TcpStream};
 use tokio_tungstenite::tungstenite::client::IntoClientRequest;
 use tokio_tungstenite::tungstenite::http::HeaderValue;
@@ -148,6 +149,23 @@ pub fn open(heard: Option<Heard>, stop: Arc<AtomicBool>) -> Open {
     })
 }
 
+/// [`open`] for an engine in virtual time ([`Virtual`]): adapter 1 is a fake DMX USB Pro that
+/// waits for no link and drops no frame ([`DmxUsbPro::open_virtual`]).
+pub fn open_virtual(heard: Option<Heard>, stop: Arc<AtomicBool>) -> Open {
+    let mut first = Some(find(heard.clone(), Arc::clone(&stop)));
+    Box::new(move |kind| match kind {
+        OutputKind::DmxUsbPro {
+            adapter: Adapter::FIRST,
+        } => {
+            let find = first
+                .take()
+                .unwrap_or_else(|| find(heard.clone(), Arc::clone(&stop)));
+            Ok(Box::new(DmxUsbPro::open_virtual(find)?))
+        }
+        OutputKind::Ddp { .. } | OutputKind::DmxUsbPro { .. } => outputs::open_virtual(kind),
+    })
+}
+
 fn ready_usb(find: Find) -> std::io::Result<Box<dyn Device>> {
     let device = DmxUsbPro::open(find)?;
     while device.reading().settings().is_none() {
@@ -269,6 +287,64 @@ pub async fn serve(engine: Engine, sender: Sender, fixtures: Option<PathBuf>) ->
         listener, engine, sender, fixtures, None,
     ));
     address
+}
+
+/// [`serve`], in virtual time: each command runs 1 engine frame, and [`advance`] runs the
+/// frames of a time span.
+pub async fn serve_virtual(
+    engine: Engine,
+    sender: Sender,
+    clock: Virtual,
+    fixtures: Option<PathBuf>,
+) -> SocketAddr {
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let address = listener.local_addr().unwrap();
+    tokio::spawn(engine_server::serve_on(
+        listener,
+        engine,
+        sender,
+        Some(clock),
+        fixtures,
+        None,
+    ));
+    address
+}
+
+/// `POST /test/advance` with `span` milliseconds: its reply, once the engine ran the frames
+/// of the span and each output wrote them.
+pub async fn advance(address: SocketAddr, span: u64) -> Value {
+    let body = span.to_string();
+    let request = format!(
+        "POST /test/advance HTTP/1.1\r\nHost: {address}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+        body.len()
+    );
+    let mut tcp = TcpStream::connect(address).await.unwrap();
+    tcp.write_all(request.as_bytes()).await.unwrap();
+    let mut response = String::new();
+    tcp.read_to_string(&mut response).await.unwrap();
+    assert!(response.starts_with("HTTP/1.1 200"), "{response}");
+    let (_, body) = response.split_once("\r\n\r\n").unwrap();
+    serde_json::from_str(body).unwrap()
+}
+
+/// The engine time, in milliseconds, that a wait lets pass each time that what it waits for did
+/// not come yet: more than the time of a frame of an output at 44 or 60 a second.
+pub const FRAME_TIME: u64 = 25;
+
+/// The messages of a fake adapter, and the address of the engine in virtual time that sends them.
+pub struct Wire {
+    pub address: SocketAddr,
+    pub heard: Heard,
+}
+
+impl Wire {
+    /// Waits until the last message that the adapter got satisfies `wanted`. While it does not,
+    /// the engine runs the frames of one more [`FRAME_TIME`].
+    pub async fn until(&self, wanted: impl Fn(&[u8; 512]) -> bool) {
+        while !self.heard.lock().unwrap().last().is_some_and(&wanted) {
+            advance(self.address, FRAME_TIME).await;
+        }
+    }
 }
 
 pub async fn connect(address: SocketAddr) -> Socket {

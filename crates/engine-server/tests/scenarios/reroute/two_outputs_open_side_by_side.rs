@@ -8,7 +8,7 @@ use crate::wire_common as common;
 
 use engine::{
     Adapter, Begun, ChannelNumbers, Color, Command, Device, Engine, Open, OutputKind, OutputNumber,
-    RunNumbers, Sender, Status, Universes,
+    RunNumbers, Sender, Status, Universes, Wakes,
 };
 use serde_json::{Value, json};
 use std::io;
@@ -16,7 +16,6 @@ use std::net::UdpSocket;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, mpsc};
 use std::thread;
-use std::time::Duration;
 
 /// The device calls of one engine: counted, and the first call for `held` waits until
 /// the test lets it go.
@@ -294,15 +293,15 @@ fn admit(sender: &mut Sender, command: Command) -> engine::Opening {
     opening
 }
 
-/// Waits until `output` is `status`.
-fn wait_for(engine: &mut Engine, output: u8, status: Status) {
+/// Wakes the engine until `output` is `status`.
+fn wait_for(engine: &mut Engine, wakes: &Wakes, output: u8, status: Status) {
     let output = OutputNumber::try_from(output).unwrap();
     while !engine
         .latest()
         .output(output)
         .is_some_and(|it| it.has_status(status))
     {
-        thread::sleep(Duration::from_millis(1)); // poll
+        wakes.wake().unwrap();
     }
 }
 
@@ -331,7 +330,8 @@ fn two_outputs_open_one_adapter_side_by_side() {
         let (adapter, end, _) = exclusive_adapter();
         let a_next = if gives_up { ddp } else { dmx_usb_pro_1() };
         let (open, hook) = Hook::new(Some(a_next), adapter);
-        let (mut engine, mut sender) = Engine::start_with(Universes::ONE, open).unwrap();
+        let (mut engine, mut sender, wakes) = Engine::start_stepped(Universes::ONE, open).unwrap();
+        wakes.hold().unwrap();
         // After the engine: a failed assert drops the gate first, and the engine can stop.
         let hook = hook;
         // the port hears this level only from B: A gives up the port before it
@@ -342,7 +342,7 @@ fn two_outputs_open_one_adapter_side_by_side() {
         sender.send(press_dmx(77)).unwrap();
         if gives_up {
             sender.send(set(1, dmx_usb_pro_1())).unwrap();
-            wait_for(&mut engine, 1, Status::Running);
+            wait_for(&mut engine, &wakes, 1, Status::Running);
         }
         let a = admit(&mut sender, set(1, a_next));
         let a = thread::spawn(move || a.open());
@@ -354,10 +354,10 @@ fn two_outputs_open_one_adapter_side_by_side() {
         assert_eq!(sender.finish(b.join().unwrap()), Ok(()), "{case}: B");
         if gives_up {
             sender.send(press_dmx(level)).unwrap();
-            wait_for(&mut engine, 2, Status::Running);
+            wait_for(&mut engine, &wakes, 2, Status::Running);
             hearing.recv().unwrap();
         } else {
-            wait_for(&mut engine, 1, Status::Running);
+            wait_for(&mut engine, &wakes, 1, Status::Running);
             let b = OutputNumber::try_from(2).unwrap();
             assert!(
                 engine

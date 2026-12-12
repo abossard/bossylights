@@ -1,16 +1,33 @@
 use engine::{ChannelNumbers, Command, Engine, OutputNumber, Rate, RunNumbers, Universes};
 use outputs::{Device, Outcome};
+use std::cell::RefCell;
 use std::sync::mpsc;
-use std::time::Duration;
+
+thread_local! {
+    /// Held by the thread of an output that took a frame: it says when that thread ends.
+    static ENDS: RefCell<Option<Ends>> = const { RefCell::new(None) };
+}
+
+/// Says `None` on its channel when the thread of the output ends: no write comes after it.
+struct Ends(mpsc::Sender<Option<u8>>);
+
+impl Drop for Ends {
+    fn drop(&mut self) {
+        let _ = self.0.send(None);
+    }
+}
 
 struct HeldOutput {
-    heard: mpsc::Sender<u8>,
+    heard: mpsc::Sender<Option<u8>>,
     release_first: Option<mpsc::Receiver<()>>,
 }
 
 impl Device for HeldOutput {
     fn take(&mut self, bytes: &[u8]) -> Outcome {
-        self.heard.send(bytes[0]).unwrap();
+        ENDS.with_borrow_mut(|ends| {
+            ends.get_or_insert_with(|| Ends(self.heard.clone()));
+        });
+        self.heard.send(Some(bytes[0])).unwrap();
         if let Some(release_first) = self.release_first.take() {
             release_first.recv().unwrap();
         }
@@ -46,7 +63,7 @@ fn stopping_cancels_a_queued_frame_even_with_a_remove_at_the_next_cutoff() {
 
     let first = wakes.wake().unwrap();
     let first_frame = frames.recv().unwrap();
-    assert_eq!(first_frame, 0);
+    assert_eq!(first_frame, Some(0));
     sender
         .send(Command::SetChannel {
             channel: ChannelNumbers {
@@ -63,7 +80,8 @@ fn stopping_cancels_a_queued_frame_even_with_a_remove_at_the_next_cutoff() {
     release_first.send(()).unwrap();
 
     // No further wake: the output is still installed on the tick. T13 must
-    // prevent a new write after the already-started one is released.
-    let next = frames.recv_timeout(Duration::from_secs(2));
-    assert!(next.is_err(), "frame after stop: {next:?}");
+    // prevent a new write after the already-started one is released. The thread of the
+    // output ends at the stop: a write would come before that.
+    let next = frames.recv().unwrap();
+    assert_eq!(next, None, "frame after stop: {next:?}");
 }

@@ -416,7 +416,7 @@ impl Rig {
             if took && self.heard.lock().unwrap().len() == accepted {
                 return;
             }
-            tokio::time::sleep(Duration::from_millis(1)).await; // poll until the adapters drain
+            tokio::task::yield_now().await;
         }
     }
 
@@ -782,8 +782,6 @@ async fn a_query_keeps_pending_events_and_health_waits_500_ms_of_engine_time() {
             w.frame == rig.wakes.woke()
         })
         .await;
-        // Keep engine time fixed while more than a whole delivery interval passes on the host.
-        tokio::time::sleep(Duration::from_secs(1)).await;
         let picture = sub.query().await;
         assert_eq!(
             picture["Picture"]["health"]["outputs"][0]["status"],

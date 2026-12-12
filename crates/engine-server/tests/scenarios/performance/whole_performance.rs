@@ -275,7 +275,7 @@ impl Desk {
                     self.dmx_index += 1;
                     break;
                 }
-                tokio::time::sleep(Duration::from_millis(1)).await; // poll
+                tokio::task::yield_now().await;
             }
         }
         if handed[1] {
@@ -369,7 +369,6 @@ impl Desk {
                 assert_eq!(picture["lights"][0]["intensity"], 65535);
                 return;
             }
-            tokio::time::sleep(engine::BEAT).await; // poll
         }
     }
 

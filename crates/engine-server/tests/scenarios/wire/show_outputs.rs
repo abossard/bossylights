@@ -4,9 +4,10 @@
 use crate::output_common::{ASKED, Fake, read_message};
 use engine::{
     Adapter, ChannelNumbers, Color, Device, Engine, Looks, Open, OpenFailure, OutputKind,
-    OutputNumber, Patch, Rate, Refusal, RunNumbers, Sender, Status, Text, Universes,
+    OutputNumber, Patch, Rate, Refusal, RunNumbers, Sender, Status, Text, Universes, Wakes,
 };
 use engine_core::{PatchCommand, Pixels, ShowFile, Unopened};
+use engine_server::Virtual;
 use outputs::dmx_usb_pro::{DmxUsbPro, MESSAGE};
 use serialport::TTYPort;
 use show_file::SavedOutput;
@@ -14,7 +15,6 @@ use std::io::Read;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::thread;
-use std::time::Duration;
 
 fn output(id: u8, kind: OutputKind, rate: Rate, first: u16, count: u16) -> SavedOutput {
     SavedOutput {
@@ -36,15 +36,15 @@ const PRO: OutputKind = OutputKind::DmxUsbPro {
     adapter: Adapter::FIRST,
 };
 
-/// The engine's own `open`, but adapter 1 is the fake that `find` gives.
+/// The engine's own `open` in virtual time, but adapter 1 is the fake that `find` gives.
 fn with_adapter(find: outputs::dmx_usb_pro::Find) -> Open {
     let mut find = Some(find);
     Box::new(move |kind| match (kind, find.take()) {
         (OutputKind::DmxUsbPro { .. }, Some(find)) => {
-            Ok(Box::new(DmxUsbPro::open(find)?) as Box<dyn Device>)
+            Ok(Box::new(DmxUsbPro::open_virtual(find)?) as Box<dyn Device>)
         }
         (OutputKind::DmxUsbPro { .. }, None) => Err(std::io::Error::other("one adapter")),
-        (OutputKind::Ddp { .. }, _) => outputs::open(kind),
+        (OutputKind::Ddp { .. }, _) => outputs::open_virtual(kind),
     })
 }
 
@@ -74,7 +74,8 @@ fn text(patch: &Patch, outputs: &[SavedOutput]) -> String {
 /// The commands that the open of a file with no output queues on a new engine. An open of
 /// outputs queues these and one more for each output.
 fn commands_of_an_open_with_no_output() -> u64 {
-    let (_engine, mut sender) = Engine::start(Universes::new(4).unwrap()).unwrap();
+    let (_engine, mut sender, _wakes) =
+        Engine::start_virtual(Universes::new(4).unwrap(), Box::new(outputs::open_virtual)).unwrap();
     let file = text(&sender.patch(), &[]);
     let sent = sender.sent();
     open_show("bare", Some(&file), &mut sender);
@@ -210,7 +211,8 @@ fn a_show_opens_its_outputs_whole_or_not_at_all() {
         let (find, _fake) = Fake::new(false);
         let opens = Arc::new(AtomicUsize::new(0));
         let open = counted(with_adapter(find), &opens);
-        let (_engine, mut sender) = Engine::start_with(Universes::new(4).unwrap(), open).unwrap();
+        let (_engine, mut sender, _wakes) =
+            Engine::start_virtual(Universes::new(4).unwrap(), open).unwrap();
         let before = sender.project();
         let mut patch = Patch::clone(&sender.patch());
         if strip {
@@ -281,9 +283,10 @@ fn status(engine: &mut Engine) -> Option<Status> {
         .map(|output| output.connection())
 }
 
-fn until_status(engine: &mut Engine, wanted: Status) {
+/// Lets the engine wake until output 1 has the status `wanted`.
+fn until_status(engine: &mut Engine, wakes: &Wakes, wanted: Status) {
     while status(engine) != Some(wanted) {
-        thread::sleep(Duration::from_millis(5)); // poll
+        wakes.wake().unwrap();
     }
 }
 
@@ -291,16 +294,17 @@ fn until_status(engine: &mut Engine, wanted: Status) {
 #[test]
 fn the_first_frame_of_a_shown_output_has_the_rest_of_its_channels() {
     let (find, mut fake) = Fake::new(true);
-    let (mut engine, mut sender) = Engine::start_with(Universes::ONE, with_adapter(find)).unwrap();
+    let (mut engine, mut sender, wakes) =
+        Engine::start_virtual(Universes::ONE, with_adapter(find)).unwrap();
     let opened = open_show("head", Some(&a_head_on_adapter_1()), &mut sender);
     assert_eq!(opened, ShowFile::Kept);
     let mut end = fake.next_end();
-    // O1b: from the first frame on, slot 1 has the rest of the Pan
-    for frame in 1..=3 {
-        assert_eq!(read_message(&mut end), at_rest(), "frame {frame}");
+    // O1: no command was sent, the output runs. O1b: from the first frame on, and in each
+    // frame until it runs, slot 1 has the rest of the Pan
+    while status(&mut engine) != Some(Status::Running) {
+        wakes.wake().unwrap();
+        assert_eq!(read_message(&mut end), at_rest());
     }
-    // O1: no command was sent, the output runs
-    until_status(&mut engine, Status::Running);
 }
 
 // proves: f-project, f-usbdmx
@@ -308,16 +312,18 @@ fn the_first_frame_of_a_shown_output_has_the_rest_of_its_channels() {
 fn a_shown_output_with_no_adapter_runs_once_it_is_plugged_in() {
     let (find, mut fake) = Fake::new(false);
     let plugged = fake.plugged();
-    let (mut engine, mut sender) = Engine::start_with(Universes::ONE, with_adapter(find)).unwrap();
+    let (mut engine, mut sender, wakes) =
+        Engine::start_virtual(Universes::ONE, with_adapter(find)).unwrap();
     let opened = open_show("unplugged", Some(&a_head_on_adapter_1()), &mut sender);
     // O2: the show is kept, the output is not found
     assert_eq!(opened, ShowFile::Kept);
-    until_status(&mut engine, Status::NotFound);
+    until_status(&mut engine, &wakes, Status::NotFound);
     // O3: plugged in, it runs with no command, the head at rest
     plugged.store(true, std::sync::atomic::Ordering::Relaxed);
     let mut end = fake.next_end();
+    wakes.wake().unwrap();
     assert_eq!(read_message(&mut end), at_rest());
-    until_status(&mut engine, Status::Running);
+    until_status(&mut engine, &wakes, Status::Running);
 }
 
 /// Every byte on `end` until the port thread closes the port.
@@ -334,7 +340,8 @@ fn until_closed(end: &mut TTYPort) -> Vec<u8> {
 #[test]
 fn a_show_with_an_output_that_cannot_open_attaches_no_output() {
     let (find, mut fake) = Fake::new(true);
-    let (_engine, mut sender) = Engine::start_with(Universes::ONE, with_adapter(find)).unwrap();
+    let (_engine, mut sender, _wakes) =
+        Engine::start_virtual(Universes::ONE, with_adapter(find)).unwrap();
     let head = a_head_on_adapter_1();
     // output 2 sends to port 0, which the socket refuses
     let ddp = r#"{"id":2,"kind":{"Ddp":{"address":"10.0.0.5:0","color":"Rgb"}},"rate":"60","universes":{"first":1,"count":1}}"#;
@@ -364,22 +371,24 @@ fn a_show_with_an_output_that_cannot_open_attaches_no_output() {
     );
 }
 
-/// Serves `engine` with the show file at `path`, sends each of `commands`, stops, and
-/// returns the replies. The last change is saved before the engine ends.
+/// Serves `engine` in virtual time with the show file at `path`, sends each of `commands`,
+/// stops, and returns the replies. The last change is saved before the engine ends.
 async fn serve_and_stop(
     path: &std::path::Path,
     engine: Engine,
     sender: Sender,
+    clock: Virtual,
     commands: &[serde_json::Value],
 ) -> Vec<serde_json::Value> {
     use crate::wire_common::{answer, command, connect, send};
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let address = listener.local_addr().unwrap();
     let show = engine_server::show::Source::File(path.to_path_buf());
-    let serving = tokio::spawn(engine_server::serve(
+    let serving = tokio::spawn(engine_server::serve_on(
         listener,
         engine,
         sender,
+        Some(clock),
         None,
         Some(show),
     ));
@@ -493,23 +502,23 @@ async fn the_show_file_keeps_each_output_change_the_engine_accepts() {
         let folder = tempfile::tempdir().unwrap();
         let path = folder.path().join("w.bossylights");
         let (find, _fake) = Fake::new(false);
-        let (engine, sender) =
-            Engine::start_with(Universes::new(2).unwrap(), with_adapter(find)).unwrap();
+        let (engine, sender, clock) =
+            Virtual::start_with(Universes::new(2).unwrap(), with_adapter(find)).unwrap();
         let mut patch = Patch::clone(&sender.patch());
         if strip {
             patch = patch.update(across, &[]).unwrap().0.unwrap();
         }
         let written = text(&patch, &before);
         std::fs::write(&path, &written).unwrap();
-        let answered = serve_and_stop(&path, engine, sender, &commands).await;
+        let answered = serve_and_stop(&path, engine, sender, clock, &commands).await;
         assert_eq!(answered, replies, "{row}");
         let saved = std::fs::read_to_string(&path).unwrap();
         // W9: a status that changes while the engine runs saves nothing either
         let expected = after.map_or_else(|| written.clone(), |after| text(&patch, &after));
         assert_eq!(saved, expected, "{row}");
         // W8: the file opens again with the same outputs
-        let (_engine, mut again) =
-            Engine::start_with(Universes::new(2).unwrap(), with_adapter(Fake::new(false).0))
+        let (_engine, mut again, _wakes) =
+            Engine::start_virtual(Universes::new(2).unwrap(), with_adapter(Fake::new(false).0))
                 .unwrap();
         assert_eq!(
             open_show("again", Some(&saved), &mut again),
@@ -555,14 +564,22 @@ impl Device for HeldReturn {
     }
 }
 
+/// Waits until the show file at `path` is not `before` any more, and checks it. The engine
+/// runs on while it is.
 #[cfg(unix)]
-async fn next_save(path: &std::path::Path, before: &str, expected: &str, row: &str) {
+async fn next_save(
+    address: std::net::SocketAddr,
+    path: &std::path::Path,
+    before: &str,
+    expected: &str,
+    row: &str,
+) {
     let saved = loop {
         let text = std::fs::read_to_string(path).unwrap();
         if text != before {
             break text;
         }
-        tokio::task::yield_now().await;
+        crate::wire_common::advance(address, crate::wire_common::FRAME_TIME).await;
     };
     assert_eq!(saved, expected, "{row}: the next save");
 }
@@ -618,7 +635,7 @@ async fn the_show_file_keeps_the_output_that_settled_before_stop() {
             }
             adapter(kind)
         });
-        let (engine, sender) = Engine::start_with(Universes::ONE, open).unwrap();
+        let (engine, sender, clock) = Virtual::start_with(Universes::ONE, open).unwrap();
         let was = [output(1, PRO, Rate::FortyFour, 1, 1)];
         let to = [output(1, kind, Rate::Sixty, 1, 1)];
         let patch = sender.patch();
@@ -646,10 +663,11 @@ async fn the_show_file_keeps_the_output_that_settled_before_stop() {
         std::fs::write(&path, &before).unwrap();
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
         let address = listener.local_addr().unwrap();
-        let serving = tokio::spawn(engine_server::serve(
+        let serving = tokio::spawn(engine_server::serve_on(
             listener,
             engine,
             sender,
+            Some(clock),
             None,
             Some(engine_server::show::Source::File(path.clone())),
         ));
@@ -687,7 +705,7 @@ async fn the_show_file_keeps_the_output_that_settled_before_stop() {
                     "{row}"
                 );
                 let during = text(&patched, &was);
-                next_save(&path, &before, &during, row).await;
+                next_save(address, &path, &before, &during, row).await;
                 let held_file = File::open(&path).unwrap();
                 resume.send(()).unwrap();
                 let reply = answer(&mut writer).await;
@@ -695,7 +713,7 @@ async fn the_show_file_keeps_the_output_that_settled_before_stop() {
                     assert_eq!(reply, "Accepted", "{row}");
                     let expected = text(&patched, &to);
                     // The settle alone must trigger this save. Do not send Stop first.
-                    next_save(&path, &during, &expected, row).await;
+                    next_save(address, &path, &during, &expected, row).await;
                     (expected, None)
                 } else {
                     assert!(
@@ -725,7 +743,8 @@ async fn the_show_file_keeps_the_output_that_settled_before_stop() {
             );
         }
         if case == Case::StopAfterPublish {
-            let (_engine, mut again) = Engine::start(Universes::ONE).unwrap();
+            let (_engine, mut again, _wakes) =
+                Engine::start_virtual(Universes::ONE, Box::new(outputs::open_virtual)).unwrap();
             assert_eq!(
                 engine_server::show::open(&path, &mut again).unwrap(),
                 ShowFile::Kept,
@@ -764,7 +783,7 @@ fn slot_1_of_each_frame(mut end: TTYPort) -> Vec<u8> {
 async fn a_shown_output_reroutes_through_the_cutover() {
     use crate::cutover::Drain;
     use crate::output_stream as stream;
-    use crate::wire_common::{answer, command, connect, send};
+    use crate::wire_common::{FRAME_TIME, advance, answer, command, connect, send};
     use serde_json::json;
     use std::sync::atomic::AtomicUsize;
     use std::sync::{Arc, mpsc};
@@ -775,29 +794,32 @@ async fn a_shown_output_reroutes_through_the_cutover() {
     let mut first = Some((find, (entered, wait)));
     let open: Open = Box::new(move |kind| match (kind, first.take()) {
         (OutputKind::DmxUsbPro { .. }, Some((find, gate))) => Ok(Box::new(Drain {
-            device: Box::new(DmxUsbPro::open(find)?),
+            device: Box::new(DmxUsbPro::open_virtual(find)?),
             live: Arc::new(AtomicUsize::new(1)),
             gate: Some(gate),
         }) as Box<dyn Device>),
         (OutputKind::DmxUsbPro { .. }, None) => Err(std::io::Error::other("one adapter")),
-        (OutputKind::Ddp { .. }, _) => outputs::open(kind),
+        (OutputKind::Ddp { .. }, _) => outputs::open_virtual(kind),
     });
     let folder = tempfile::tempdir().unwrap();
     let path = folder.path().join("w16.bossylights");
     std::fs::write(&path, a_head_on_adapter_1()).unwrap();
-    let (engine, sender) = Engine::start_with(Universes::ONE, open).unwrap();
+    let (engine, sender, clock) = Virtual::start_with(Universes::ONE, open).unwrap();
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let address = listener.local_addr().unwrap();
     let show = engine_server::show::Source::File(path.clone());
-    let serving = tokio::spawn(engine_server::serve(
+    let serving = tokio::spawn(engine_server::serve_on(
         listener,
         engine,
         sender,
+        Some(clock),
         None,
         Some(show),
     ));
     let end = fake.next_end();
     let reading = thread::spawn(move || slot_1_of_each_frame(end));
+    // the old device gets frames before the reroute
+    advance(address, FRAME_TIME).await;
     let mut socket = connect(address).await;
     let to_ddp = json!({"SetOutput": {"output": 1, "kind": kind,
         "universes": {"first": 1, "count": 1}, "rate": "60"}});
@@ -816,6 +838,7 @@ async fn a_shown_output_reroutes_through_the_cutover() {
     let_go.send(()).unwrap();
     let (mut socket, reply) = reply.await.unwrap();
     assert_eq!(reply, json!("Accepted"));
+    advance(address, FRAME_TIME).await;
     // the first DDP packet: version 1 and push, RGB 8 bits, the head at rest
     let mut packet = [0; 1500];
     wire.recv(&mut packet).expect("hang: no DDP packet came");

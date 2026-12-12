@@ -6,7 +6,8 @@
 use crate::wire_common as common;
 
 use common::{holds, taken};
-use engine::{Engine, Universes};
+use engine::Universes;
+use engine_server::Virtual;
 use futures_util::{SinkExt, StreamExt};
 use serde_json::{Value, json};
 use std::net::SocketAddr;
@@ -42,13 +43,10 @@ async fn command(socket: &mut Socket, command: Value) -> Value {
     answer(socket).await
 }
 
-/// A served engine of three universes, its outputs opened as the engine opens them.
+/// A served engine of three universes in virtual time, its outputs opened as the engine opens them.
 async fn serve() -> SocketAddr {
-    let (engine, sender) = Engine::start(Universes::new(3).unwrap()).unwrap();
-    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-    let address = listener.local_addr().unwrap();
-    tokio::spawn(engine_server::serve(listener, engine, sender, None, None));
-    address
+    let (engine, sender, clock) = Virtual::start(Universes::new(3).unwrap()).unwrap();
+    common::serve_virtual(engine, sender, clock, None).await
 }
 
 /// The bytes of one whole frame on the DDP socket: its packets put together by their
