@@ -2,14 +2,14 @@
 
 use crate::wire_common as common;
 
-use common::{HANG_GUARD, Heard, Socket, command, connect, open, send, serve};
+use common::{Heard, Socket, command, connect, open, send, serve};
 use engine::{Engine, Universes, Wakes};
 use serde_json::{Value, json};
 use std::fmt::Write;
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::time::{Duration, Instant};
+use std::time::Duration;
 use tokio::task::block_in_place;
 
 const RED: [u8; 3] = [255, 0, 0];
@@ -100,15 +100,10 @@ impl Desk {
         let at = self.zero + Duration::from_millis(ms);
         let next = self.heard.lock().unwrap().len();
         assert_eq!(block_in_place(|| self.wakes.wake_at(at)).unwrap(), at);
-        let started = Instant::now();
         loop {
             if let Some(frame) = self.heard.lock().unwrap().get(next) {
                 return *frame;
             }
-            assert!(
-                started.elapsed() < HANG_GUARD, // guard
-                "hang: no DMX at {ms} ms"
-            );
             tokio::time::sleep(Duration::from_millis(1)).await; // poll
         }
     }
@@ -217,17 +212,12 @@ async fn a_grid_with_a_spare_place_takes_its_heads_row_by_row() {
         let mut desk = Desk::new(Some(folder.clone())).await;
         let patch = json!({"Patch":{"name":"panel","maker":"Test","model":"Panel","mode":"Grid",
             "at":{"universe":1,"address":1}}});
-        let waited = Instant::now();
         loop {
             let reply = command(&mut desk.socket, patch.clone()).await;
             if reply != json!({"Refused":{"reason":"NoSuchFixture"}}) {
                 assert_eq!(reply, json!({"Patched":{"fixture":1}}), "{whose}");
                 break;
             }
-            assert!(
-                waited.elapsed() < HANG_GUARD, // guard
-                "hang: fixture not loaded"
-            );
             tokio::task::yield_now().await;
         }
         std::fs::remove_file(folder.join("Panel.qxf")).unwrap();
@@ -265,17 +255,12 @@ async fn matrix_columns_follow_head_order_at_beat_tempo_and_wrap_boundaries() {
     let mut desk = Desk::new(Some(folder.clone())).await;
     let patch = json!({"Patch":{"name":"panel","maker":"Test","model":"Panel","mode":"Grid",
         "at":{"universe":1,"address":1}}});
-    let waited = Instant::now();
     loop {
         let reply = command(&mut desk.socket, patch.clone()).await;
         if reply != json!({"Refused":{"reason":"NoSuchFixture"}}) {
             assert_eq!(reply, json!({"Patched":{"fixture":1}}));
             break;
         }
-        assert!(
-            waited.elapsed() < HANG_GUARD, // guard
-            "hang: fixture not loaded"
-        );
         tokio::task::yield_now().await;
     }
     std::fs::remove_file(folder.join("Panel.qxf")).unwrap();

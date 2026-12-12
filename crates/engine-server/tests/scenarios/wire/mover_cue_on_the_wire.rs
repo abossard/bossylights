@@ -8,13 +8,13 @@
 
 use crate::wire_common as common;
 
-use common::{HANG_GUARD, Heard, Socket, command, connect, open};
+use common::{Heard, Socket, command, connect, open};
 use engine::{Engine, Event, Outcome, Universes, Wakes};
 use serde_json::{Value, json};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
-use std::time::{Duration, Instant};
+use std::time::Duration;
 use tokio::task::block_in_place;
 
 /// A folder of the three definitions: two from the fixture library's tests, the Martin
@@ -62,14 +62,12 @@ async fn patched(heard: &Heard, stop: &Arc<AtomicBool>, fixture: [&str; 3]) -> (
         "at": {"universe": 1, "address": 1},
     }});
     // the library is read on a thread of its own: patch once it is there
-    let started = Instant::now();
     loop {
         let reply = command(&mut socket, patch.clone()).await;
         if reply != json!({"Refused": {"reason": "NoSuchFixture"}}) {
             assert_eq!(reply, json!({"Patched": {"fixture": 1}}), "{model}");
             return (socket, wakes);
         }
-        assert!(started.elapsed() < HANG_GUARD, "hang: no library"); // guard
         tokio::task::yield_now().await;
     }
 }
@@ -121,12 +119,7 @@ impl Handed {
     async fn drain(&mut self, wakes: &mut Wakes, heard: &Heard) {
         self.collect(wakes);
         let handed = self.dues.len();
-        let started = Instant::now();
         while self.came.len() != handed || heard.lock().unwrap().len() + self.dropped < handed {
-            assert!(
-                started.elapsed() < HANG_GUARD, // guard
-                "hang: frames handed over but not heard"
-            );
             tokio::task::yield_now().await;
             // wake_at never goes back: this collects outcomes at the last wake's time.
             block_in_place(|| wakes.wake_at(Duration::ZERO)).unwrap();
@@ -177,7 +170,6 @@ impl<'a> Held<'a> {
 /// Waits until the adapter's last frame shows `bytes` (channel from 1, byte). The index
 /// of that frame.
 async fn until_dmx(heard: &Heard, bytes: &[Bytes]) -> usize {
-    let started = Instant::now();
     loop {
         {
             let frames = heard.lock().unwrap();
@@ -188,11 +180,6 @@ async fn until_dmx(heard: &Heard, bytes: &[Bytes]) -> usize {
             {
                 return frames.len() - 1;
             }
-            assert!(
-                started.elapsed() < HANG_GUARD, // guard
-                "hang: wanted {bytes:?}, last frame {:?}",
-                frames.last().map(|f| &f[..14])
-            );
         }
         tokio::task::yield_now().await;
     }

@@ -1,4 +1,3 @@
-use crate::wire_common::HANG_GUARD;
 use engine::{ChannelNumbers, Command, Engine, OutputNumber, Rate, RunNumbers, Universes};
 use outputs::{Device, Outcome};
 use std::sync::mpsc;
@@ -46,9 +45,7 @@ fn stopping_cancels_a_queued_frame_even_with_a_remove_at_the_next_cutoff() {
         .unwrap();
 
     let first = wakes.wake().unwrap();
-    let first_frame = frames
-        .recv_timeout(HANG_GUARD)
-        .expect("hang: no first frame");
+    let first_frame = frames.recv().unwrap();
     assert_eq!(first_frame, 0);
     sender
         .send(Command::SetChannel {

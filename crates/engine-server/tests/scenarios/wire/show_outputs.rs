@@ -14,9 +14,7 @@ use std::io::Read;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::thread;
-use std::time::{Duration, Instant};
-
-const HANG_GUARD: Duration = crate::wire_common::HANG_GUARD;
+use std::time::Duration;
 
 fn output(id: u8, kind: OutputKind, rate: Rate, first: u16, count: u16) -> SavedOutput {
     SavedOutput {
@@ -284,9 +282,7 @@ fn status(engine: &mut Engine) -> Option<Status> {
 }
 
 fn until_status(engine: &mut Engine, wanted: Status) {
-    let started = Instant::now();
     while status(engine) != Some(wanted) {
-        assert!(started.elapsed() < HANG_GUARD, "hang: {:?}", status(engine)); // guard
         thread::sleep(Duration::from_millis(5)); // poll
     }
 }
@@ -394,10 +390,7 @@ async fn serve_and_stop(
     }
     send(&mut socket, &serde_json::json!("Stop")).await;
     assert_eq!(answer(&mut socket).await, serde_json::json!("Stopping"));
-    let ended = tokio::time::timeout(HANG_GUARD, serving)
-        .await
-        .expect("hang: the engine did not end"); // guard
-    let engine = ended.unwrap().unwrap();
+    let engine = serving.await.unwrap().unwrap();
     tokio::task::spawn_blocking(move || drop(engine))
         .await
         .unwrap();
@@ -564,17 +557,13 @@ impl Device for HeldReturn {
 
 #[cfg(unix)]
 async fn next_save(path: &std::path::Path, before: &str, expected: &str, row: &str) {
-    let saved = tokio::time::timeout(HANG_GUARD, async {
-        loop {
-            let text = std::fs::read_to_string(path).unwrap();
-            if text != before {
-                break text;
-            }
-            tokio::task::yield_now().await;
+    let saved = loop {
+        let text = std::fs::read_to_string(path).unwrap();
+        if text != before {
+            break text;
         }
-    })
-    .await
-    .unwrap_or_else(|_| panic!("{row}: hang: the show file did not change")); // guard
+        tokio::task::yield_now().await;
+    };
     assert_eq!(saved, expected, "{row}: the next save");
 }
 
@@ -669,10 +658,7 @@ async fn the_show_file_keeps_the_output_that_settled_before_stop() {
         let set = json!({"SetOutput": {"output": 1, "kind": kind, "rate": "60",
             "universes": {"first": 1, "count": 1}}});
         send(&mut writer, &json!({"Send": {"command": set}})).await;
-        tokio::time::timeout(HANG_GUARD, waiting)
-            .await
-            .expect("hang: the switch did not reach its gate")
-            .unwrap(); // guard
+        waiting.await.unwrap();
         let (expected, held_file) = match case {
             Case::StopBeforePublish | Case::StopAfterPublish => {
                 send(&mut operator, &json!("Stop")).await;
@@ -723,11 +709,7 @@ async fn the_show_file_keeps_the_output_that_settled_before_stop() {
                 (expected, held_file)
             }
         };
-        let engine = tokio::time::timeout(HANG_GUARD, serving)
-            .await
-            .expect("hang: the engine did not end")
-            .unwrap()
-            .unwrap(); // guard
+        let engine = serving.await.unwrap().unwrap();
         tokio::task::spawn_blocking(move || drop(engine))
             .await
             .unwrap();
@@ -823,11 +805,10 @@ async fn a_shown_output_reroutes_through_the_cutover() {
         let reply = command(&mut socket, to_ddp).await;
         (socket, reply)
     });
-    let at_the_gate = tokio::task::spawn_blocking(move || returning.recv_timeout(HANG_GUARD));
-    assert!(
-        at_the_gate.await.unwrap().is_ok(),
-        "hang: the old device never got finish_route"
-    );
+    tokio::task::spawn_blocking(move || returning.recv())
+        .await
+        .unwrap()
+        .unwrap();
     assert!(
         !reply.is_finished(),
         "no reply before the old device returned"
@@ -846,10 +827,7 @@ async fn a_shown_output_reroutes_through_the_cutover() {
     );
     send(&mut socket, &json!("Stop")).await;
     assert_eq!(answer(&mut socket).await, json!("Stopping"));
-    let ended = tokio::time::timeout(HANG_GUARD, serving)
-        .await
-        .expect("hang: the engine did not end"); // guard
-    let engine = ended.unwrap().unwrap();
+    let engine = serving.await.unwrap().unwrap();
     tokio::task::spawn_blocking(move || drop(engine))
         .await
         .unwrap();

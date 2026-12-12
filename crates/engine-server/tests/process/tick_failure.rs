@@ -2,7 +2,6 @@
 
 use super::child::{Running, exited, stderr};
 use crate::common as wire;
-use wire::HANG_GUARD;
 
 use engine::{Engine, Universes};
 use futures_util::{SinkExt, StreamExt};
@@ -202,61 +201,57 @@ async fn an_unwound_tick_closes_clients_and_exits_without_replacing_the_last_fra
     let stuck = UdpSocket::bind("127.0.0.1:0").await.unwrap();
     let live = UdpSocket::bind("127.0.0.1:0").await.unwrap();
     let mut packet = [0; 1500];
-    tokio::time::timeout(HANG_GUARD, async {
-        let response = health(address).await.unwrap();
-        assert_eq!(response.split_whitespace().nth(1), Some("200"));
-        assert!(response.ends_with("\r\n\r\nok"));
-        let mut writer = wire::connect(address).await;
-        let mut observer = wire::connect(address).await;
-        for socket in [&mut writer, &mut observer] {
-            wire::send(socket, &json!("Query")).await;
-            assert!(wire::answer(socket).await["Picture"].is_object());
-        }
-        for (output, socket) in [(1, &stuck), (2, &live)] {
-            let configure = json!({"SetOutput":{"output":output,
-                "kind":{"Ddp":{"address":socket.local_addr().unwrap().to_string(),"color":"Rgb"}},
-                "universes":{"first":1,"count":1},"rate":"30"}});
-            assert_eq!(wire::command(&mut writer, configure).await, "Accepted");
-        }
-        assert_eq!(wire::command(&mut writer, level(91)).await, "Accepted");
-        for socket in [&stuck, &live] {
-            loop {
-                let size = socket.recv(&mut packet).await.unwrap();
-                if channel_one(&packet[..size]) == 91 {
-                    break;
-                }
-            }
-        }
-        child.0.stdin.take().unwrap().write_all(&[1]).unwrap();
-        while let Some(line) = lines.recv().await {
-            if line.ends_with(FAILED) {
+    let response = health(address).await.unwrap();
+    assert_eq!(response.split_whitespace().nth(1), Some("200"));
+    assert!(response.ends_with("\r\n\r\nok"));
+    let mut writer = wire::connect(address).await;
+    let mut observer = wire::connect(address).await;
+    for socket in [&mut writer, &mut observer] {
+        wire::send(socket, &json!("Query")).await;
+        assert!(wire::answer(socket).await["Picture"].is_object());
+    }
+    for (output, socket) in [(1, &stuck), (2, &live)] {
+        let configure = json!({"SetOutput":{"output":output,
+            "kind":{"Ddp":{"address":socket.local_addr().unwrap().to_string(),"color":"Rgb"}},
+            "universes":{"first":1,"count":1},"rate":"30"}});
+        assert_eq!(wire::command(&mut writer, configure).await, "Accepted");
+    }
+    assert_eq!(wire::command(&mut writer, level(91)).await, "Accepted");
+    for socket in [&stuck, &live] {
+        loop {
+            let size = socket.recv(&mut packet).await.unwrap();
+            if channel_one(&packet[..size]) == 91 {
                 break;
             }
         }
-        // The failure is published or the process has already exited.
-        let probe = json!({"Send":{"command":level(217)}});
-        let _ = tokio::join!(
-            writer.send(Message::text(probe.to_string())),
-            observer.send(Message::text(json!("Stop").to_string())),
-        );
-        match health(address).await {
-            Ok(response) if !response.is_empty() => {
-                assert_eq!(
-                    response.split_whitespace().nth(1),
-                    Some("503"),
-                    "{response}"
-                );
-            }
-            Ok(_) => {}
-            Err(error) => assert!(
-                error.kind() == io::ErrorKind::ConnectionRefused || disconnected(error.kind()),
-                "{error}"
-            ),
+    }
+    child.0.stdin.take().unwrap().write_all(&[1]).unwrap();
+    while let Some(line) = lines.recv().await {
+        if line.ends_with(FAILED) {
+            break;
         }
-        tokio::join!(closed(writer), closed(observer));
-    })
-    .await
-    .expect("hang: the engine must close its sockets after the tick unwinds");
+    }
+    // The failure is published or the process has already exited.
+    let probe = json!({"Send":{"command":level(217)}});
+    let _ = tokio::join!(
+        writer.send(Message::text(probe.to_string())),
+        observer.send(Message::text(json!("Stop").to_string())),
+    );
+    match health(address).await {
+        Ok(response) if !response.is_empty() => {
+            assert_eq!(
+                response.split_whitespace().nth(1),
+                Some("503"),
+                "{response}"
+            );
+        }
+        Ok(_) => {}
+        Err(error) => assert!(
+            error.kind() == io::ErrorKind::ConnectionRefused || disconnected(error.kind()),
+            "{error}"
+        ),
+    }
+    tokio::join!(closed(writer), closed(observer));
     let status = exited(&mut child);
     let diagnostic = stderr(&mut child);
     assert_eq!(status.code(), Some(1), "{diagnostic}");

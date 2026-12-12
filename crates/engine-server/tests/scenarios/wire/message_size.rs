@@ -2,15 +2,13 @@
 //! Every other connection goes on. Plan #550, part 7.
 
 use crate::wire_common::{
-    HANG_GUARD, Socket, answer, closed, closed_for_size, command, connect, send, serve, too_big,
-    two_frames,
+    Socket, answer, closed, closed_for_size, command, connect, send, serve, too_big, two_frames,
 };
 
 use engine::{Engine, Event, Universes};
 use futures_util::SinkExt;
 use serde_json::{Value, json};
 use std::path::Path;
-use std::time::Instant;
 use std::{fs, process};
 use tokio::net::UdpSocket;
 use tokio::task::block_in_place;
@@ -38,17 +36,10 @@ async fn receiver() -> (UdpSocket, Value) {
 async fn until_packet(udp: &UdpSocket, value: u8) {
     let mut packet = [0; 1500];
     let mut last = None;
-    let came = tokio::time::timeout(HANG_GUARD, async {
-        while last != Some(value) {
-            let size = udp.recv(&mut packet).await.unwrap();
-            last = (size > 10).then_some(packet[10]);
-        }
-    })
-    .await;
-    assert!(
-        came.is_ok(),
-        "hang: 1/1 never came to {value}, last {last:?}"
-    );
+    while last != Some(value) {
+        let size = udp.recv(&mut packet).await.unwrap();
+        last = (size > 10).then_some(packet[10]);
+    }
 }
 
 fn press(address: u16, value: u8) -> Value {
@@ -80,14 +71,12 @@ async fn a_connection_closed_for_size_lets_go_what_it_held() {
         "at": {"universe": 1, "address": 1},
     }});
     // the library is read in the background: the first patches may find nothing
-    let started = Instant::now();
     loop {
         let reply = command(&mut other, patch.clone()).await;
         if reply != json!({"Refused": {"reason": "NoSuchFixture"}}) {
             assert_eq!(reply, json!({"Patched": {"fixture": 1}}));
             break;
         }
-        assert!(started.elapsed() < HANG_GUARD, "hang: no library"); // guard
         tokio::task::yield_now().await;
     }
     send(&mut other, &press(1, 200)).await;
@@ -130,23 +119,18 @@ async fn a_press_of_another_connection_goes_on_while_a_message_above_1_mib_comes
     assert_eq!(answer(&mut other).await, "Accepted");
 
     // the first frame of output 1 after the press
-    let at = tokio::time::timeout(HANG_GUARD, async {
-        loop {
-            let at = block_in_place(|| wakes.wake()).unwrap();
-            let handed = wakes.events().into_iter().any(|event| {
-                matches!(event, Event::Handed { output, at: handed, .. }
-                    if output.slot() == 0 && handed == at)
-            });
-            if handed {
-                return at;
-            }
+    let at = loop {
+        let at = block_in_place(|| wakes.wake()).unwrap();
+        let handed = wakes.events().into_iter().any(|event| {
+            matches!(event, Event::Handed { output, at: handed, .. }
+                if output.slot() == 0 && handed == at)
+        });
+        if handed {
+            break at;
         }
-    })
-    .await
-    .expect("hang: no frame of output 1");
+    };
     let mut packet = [0; 1500];
-    let size = tokio::time::timeout(HANG_GUARD, udp.recv(&mut packet)).await;
-    let size = size.expect("hang: no packet came").unwrap();
+    let size = udp.recv(&mut packet).await.unwrap();
     assert!(size > 10);
     assert_eq!(packet[10], 77, "the frame at {at:?}");
 

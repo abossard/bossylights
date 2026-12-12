@@ -4,7 +4,6 @@
 
 mod common;
 
-use common::HANG_GUARD;
 use futures_util::{SinkExt, StreamExt};
 use serde_json::{Value, json};
 use std::io::{BufRead, BufReader};
@@ -107,11 +106,7 @@ fn listening_on(line: &str) -> String {
 }
 
 async fn next(socket: &mut Socket) -> Value {
-    let message = tokio::time::timeout(HANG_GUARD, socket.next())
-        .await
-        .expect("hang: no message came")
-        .unwrap()
-        .unwrap();
+    let message = socket.next().await.unwrap().unwrap();
     serde_json::from_str(message.to_text().unwrap()).unwrap()
 }
 
@@ -131,23 +126,18 @@ async fn read(socket: &mut Socket) -> Value {
     }
 }
 
-/// The answer to `request`, past the `Changed` of a subscription. None in 10 s fails.
+/// The answer to `request`, past the `Changed` of a subscription.
 async fn ask(socket: &mut Socket, request: &Value) -> Value {
     socket
         .send(Message::text(request.to_string()))
         .await
         .unwrap();
-    let answer = async {
-        loop {
-            let reply = next(socket).await;
-            if reply.get("Changed").is_none() {
-                return reply;
-            }
+    loop {
+        let reply = next(socket).await;
+        if reply.get("Changed").is_none() {
+            return reply;
         }
-    };
-    tokio::time::timeout(HANG_GUARD, answer)
-        .await
-        .unwrap_or_else(|_| panic!("hang: no answer to {request}"))
+    }
 }
 
 /// The replies to patching each of `modes` (by name, at addresses 1, 2, ...) from files
@@ -391,9 +381,7 @@ async fn a_named_pipe_is_a_failure_and_the_rest_is_read() {
         .unwrap();
     assert!(made.success());
     let (_running, mut socket) = engine(&["--fixtures", folder.to_str().unwrap()]).await;
-    let library = tokio::time::timeout(HANG_GUARD, read(&mut socket))
-        .await
-        .expect("hang: the library was not read");
+    let library = read(&mut socket).await;
     assert_eq!(library, json!({"Read": {"read": 1, "failed": 1}}));
     let failures = ask(&mut socket, &json!("Failures")).await;
     assert_eq!(

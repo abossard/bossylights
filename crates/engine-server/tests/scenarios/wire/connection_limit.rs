@@ -3,8 +3,8 @@
 //! #566, part 7: one function on one engine, one step after the other (N2 to N8).
 
 use crate::wire_common::{
-    HANG_GUARD, Socket, answer, closed, closed_for_size, connect, connect_as, send, too_big,
-    two_frames, upgrade,
+    Socket, answer, closed, closed_for_size, connect, connect_as, send, too_big, two_frames,
+    upgrade,
 };
 
 use engine::{Engine, Event, Universes};
@@ -30,8 +30,7 @@ fn no_place() -> (u16, String) {
 /// the close 1013 first.
 async fn placed(socket: &mut Socket) -> bool {
     let _ = socket.send(Message::text(json!("Query").to_string())).await;
-    let next = tokio::time::timeout(HANG_GUARD, socket.next()).await;
-    match next.expect("hang: nothing came") {
+    match socket.next().await {
         Some(Ok(Message::Text(text))) => {
             let reply: Value = serde_json::from_str(&text).unwrap();
             assert!(reply.get("Picture").is_some(), "{reply}");
@@ -49,16 +48,12 @@ async fn placed(socket: &mut Socket) -> bool {
 /// A new app window asks again until it holds a place: a place goes back when the task of
 /// its connection ends.
 async fn until_placed(address: SocketAddr) -> Socket {
-    tokio::time::timeout(HANG_GUARD, async {
-        loop {
-            let mut window = connect_as(address, WINDOW).await.unwrap();
-            if placed(&mut window).await {
-                return window;
-            }
+    loop {
+        let mut window = connect_as(address, WINDOW).await.unwrap();
+        if placed(&mut window).await {
+            return window;
         }
-    })
-    .await
-    .expect("hang: no place came back")
+    }
 }
 
 /// The answer of `GET /version`, read as text.
@@ -67,22 +62,17 @@ async fn version(address: SocketAddr) -> String {
     let request = format!("GET /version HTTP/1.1\r\nHost: {address}\r\nConnection: close\r\n\r\n");
     tcp.write_all(request.as_bytes()).await.unwrap();
     let mut answer = String::new();
-    let read = tokio::time::timeout(HANG_GUARD, tcp.read_to_string(&mut answer)).await;
-    read.expect("hang: no version came").unwrap();
+    tcp.read_to_string(&mut answer).await.unwrap();
     answer
 }
 
 /// Reads `socket` to its end: replies and a close, a reset, or nothing more.
 async fn ends(socket: &mut Socket) {
-    tokio::time::timeout(HANG_GUARD, async {
-        while let Some(Ok(message)) = socket.next().await {
-            if matches!(message, Message::Close(_)) {
-                return;
-            }
+    while let Some(Ok(message)) = socket.next().await {
+        if matches!(message, Message::Close(_)) {
+            return;
         }
-    })
-    .await
-    .expect("hang: the connection did not end");
+    }
 }
 
 /// The rows A1 to A9 of plan #566, one step after the other on one engine.
@@ -138,27 +128,19 @@ async fn sixty_four_connections_keep_their_places_and_the_next_gets_1013() {
     }}}});
     send(&mut open[0], &press).await;
     assert_eq!(answer(&mut open[0]).await, "Accepted");
-    tokio::time::timeout(HANG_GUARD, async {
-        loop {
-            let at = block_in_place(|| wakes.wake()).unwrap();
-            let handed = wakes.events().into_iter().any(|event| {
-                matches!(event, Event::Handed { output, at: handed, .. }
-                    if output.slot() == 0 && handed == at)
-            });
-            if handed {
-                return;
-            }
+    loop {
+        let at = block_in_place(|| wakes.wake()).unwrap();
+        let handed = wakes.events().into_iter().any(|event| {
+            matches!(event, Event::Handed { output, at: handed, .. }
+                if output.slot() == 0 && handed == at)
+        });
+        if handed {
+            break;
         }
-    })
-    .await
-    .expect("hang: no frame of output 1");
+    }
     // frames before the press carry 0: the first 77 is of the one wake after it
     let mut packet = [0; 1500];
-    tokio::time::timeout(HANG_GUARD, async {
-        while udp.recv(&mut packet).await.unwrap() <= 10 || packet[10] != 77 {}
-    })
-    .await
-    .expect("hang: the press is not in the frame");
+    while udp.recv(&mut packet).await.unwrap() <= 10 || packet[10] != 77 {}
     wakes.run();
 
     // N7, rows A8 and K1 (floor T15): each way to end gives its place back, once
@@ -191,16 +173,11 @@ async fn sixty_four_connections_keep_their_places_and_the_next_gets_1013() {
         ends(client).await;
     }
     let after = tokio_tungstenite::connect_async(format!("ws://{address}/api"));
-    let after = tokio::time::timeout(HANG_GUARD, after).await;
-    match after.expect("hang: no answer after the stop") {
+    match after.await {
         Err(Error::Http(response)) => assert_eq!(response.status().as_u16(), 503),
         Err(Error::Io(_)) => {} // the listener closed at the stop
         Err(error) => panic!("a client after the stop: {error}"),
         Ok(_) => panic!("a client after the stop got a connection"),
     }
-    tokio::time::timeout(HANG_GUARD, served)
-        .await
-        .expect("hang: serve did not end")
-        .unwrap()
-        .unwrap();
+    served.await.unwrap().unwrap();
 }

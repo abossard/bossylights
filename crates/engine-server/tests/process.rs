@@ -9,7 +9,6 @@ mod stop_send;
 mod tick_failure;
 
 use child::{Running, exited, stderr};
-use common::HANG_GUARD;
 use std::io::{BufRead, BufReader};
 use std::process::{Command, Stdio};
 
@@ -46,16 +45,8 @@ fn spawn(mut command: Command) -> Running {
 /// The address it listens on.
 fn listening(running: &mut Running) -> String {
     let stdout = running.0.stdout.take().unwrap();
-    let (read, line) = std::sync::mpsc::channel();
-    std::thread::spawn(move || {
-        let mut text = String::new();
-        let result = BufReader::new(stdout).read_line(&mut text).map(|_| text);
-        let _ = read.send(result);
-    });
-    let line = line
-        .recv_timeout(HANG_GUARD)
-        .expect("hang: no listening line")
-        .unwrap();
+    let mut line = String::new();
+    BufReader::new(stdout).read_line(&mut line).unwrap();
     line.split_once("listening on http://")
         .and_then(|(_, rest)| rest.split_once(','))
         .map(|(address, _)| address.to_string())

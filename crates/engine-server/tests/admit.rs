@@ -8,7 +8,7 @@
 
 mod common;
 
-use common::{HANG_GUARD, Heard, Socket, answer, command, connect, open, send, serve};
+use common::{Heard, Socket, answer, command, connect, open, send, serve};
 use engine::Unsent;
 use engine::{
     Adapter, Begun, ChannelNumbers, Color, Command, Engine, Event, Fixture, Outcome, OutputKind,
@@ -19,7 +19,7 @@ use serde_json::{Value, json};
 use std::path::Path;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 /// The test definition of a Generic RGB, read when the test is built.
 const GENERIC_RGB: &[u8] =
@@ -163,7 +163,6 @@ impl Front {
     /// The bytes at 1:1 to 1:3 the adapter got once the tick let three wakes through,
     /// each frame heard: every command admitted before is in it.
     fn frame(&mut self) -> [u8; 3] {
-        let started = Instant::now();
         let mut last = None;
         for _ in 0..3 {
             let heard = self.heard.lock().unwrap().len();
@@ -175,10 +174,6 @@ impl Front {
                     break;
                 }
                 drop(frames);
-                assert!(
-                    started.elapsed() < HANG_GUARD, // guard
-                    "hang: no frame heard"
-                );
                 std::thread::yield_now();
             }
         }
@@ -608,22 +603,11 @@ impl Served {
 
     /// Collects outcomes without advancing the clock, then waits to hear every accepted frame.
     fn settle(&mut self, at: Duration) {
-        let started = Instant::now();
         while self.out != 0 {
-            assert!(
-                started.elapsed() < HANG_GUARD, // guard
-                "hang: no frame outcome"
-            );
             self.wakes.wake_at(at).unwrap();
             assert_eq!(self.count_frames(), 0, "an early wake handed a frame");
         }
-        let started = Instant::now();
         while self.heard.lock().unwrap().len() != self.accepted {
-            assert!(
-                started.elapsed() < HANG_GUARD, // guard
-                "hang: waiting to hear {} accepted frames",
-                self.accepted
-            );
             std::thread::yield_now();
         }
     }
@@ -631,7 +615,6 @@ impl Served {
     /// Reads slots 1 to 3 of the very next frame. The port is idle before each press.
     fn first_frame(&mut self) -> [u8; 3] {
         let before = self.accepted;
-        let started = Instant::now();
         let at = loop {
             let at = self.wakes.wake().unwrap();
             let handed = self.count_frames();
@@ -639,10 +622,6 @@ impl Served {
                 assert_eq!(handed, 1, "one frame at the first due wake");
                 break at;
             }
-            assert!(
-                started.elapsed() < HANG_GUARD, // guard
-                "hang: no frame handed"
-            );
         };
         self.settle(at);
         assert_eq!(
@@ -712,11 +691,7 @@ fn a_press_over_the_api_is_in_the_first_frame_after_it_while_the_blocking_pool_i
             let release = busy().await;
             let press = json!({"Send": {"command": press(served.play)}});
             send(&mut served.socket, &press).await;
-            let answered = tokio::time::timeout(HANG_GUARD, answer(&mut served.socket))
-                .await
-                .unwrap_or_else(|_| {
-                    panic!("hang: {name}: no answer while the blocking pool is busy")
-                });
+            let answered = answer(&mut served.socket).await;
             assert_eq!(named(&answered), reply, "{name}: {answered}");
             assert_eq!(served.first_frame(), frame, "{name}");
             drop(release);
@@ -762,23 +737,17 @@ fn an_edit_admitted_after_stop_is_answered_stopping_so_every_accepted_one_is_sav
                 "name": "PAR", "maker": "Generic", "model": "Generic RGB", "mode": "RGB",
                 "at": {"universe": 1, "address": 1},
             }});
-            let started = Instant::now();
             loop {
                 let reply = command(&mut a, par.clone()).await;
                 if reply != json!({"Refused": {"reason": "NoSuchFixture"}}) {
                     assert_eq!(reply, json!({"Patched": {"fixture": 1}}));
                     break;
                 }
-                assert!(started.elapsed() < HANG_GUARD, "hang: no library"); // guard
             }
             let group =
                 json!({"SetGroup": {"name": "PARs", "members": [{"Fixture": {"fixture": 1}}]}});
             assert_eq!(command(&mut a, group).await, json!("Accepted"));
             while !std::fs::read_to_string(&file).is_ok_and(|text| text.contains("\"PARs\"")) {
-                assert!(
-                    started.elapsed() < HANG_GUARD, // guard
-                    "hang: the patch and the group not saved"
-                );
                 tokio::task::yield_now().await;
             }
             // A's Wave is prepared on the blocking pool, which is busy: it waits there
@@ -790,12 +759,7 @@ fn an_edit_admitted_after_stop_is_answered_stopping_so_every_accepted_one_is_sav
                 "palette": {"Inline": [{"red": 65535, "green": 0, "blue": 0}]},
             }}}});
             send(&mut a, &json!({"Send": {"command": red}})).await;
-            let waiting = Instant::now();
             while !engine_server::handed_to_the_pool(&look) {
-                assert!(
-                    waiting.elapsed() < HANG_GUARD, // guard
-                    "hang: {name}: A's Wave never reached the blocking pool"
-                );
                 tokio::task::yield_now().await;
             }
             // B stops the engine: the last save is taken now

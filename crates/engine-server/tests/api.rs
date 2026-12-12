@@ -5,14 +5,14 @@ mod common;
 #[path = "api/stop_send.rs"]
 mod stop_send;
 
-use common::{HANG_GUARD, Heard, Socket, answer, command, connect as open, send, taken};
+use common::{Heard, Socket, answer, command, connect as open, send, taken};
 use engine::{Engine, Event, Universes};
 use futures_util::{FutureExt, SinkExt, StreamExt};
 use serde_json::{Value, json};
 use std::net::SocketAddr;
 use std::sync::Arc;
 use std::sync::atomic::AtomicBool;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::{TcpStream, UdpSocket};
 use tokio::task::JoinHandle;
@@ -49,21 +49,14 @@ async fn receiver() -> (UdpSocket, Value) {
 /// The next DDP packet: header and data.
 async fn packet(udp: &UdpSocket) -> Vec<u8> {
     let mut packet = vec![0; 1500];
-    let size = tokio::time::timeout(HANG_GUARD, udp.recv(&mut packet))
-        .await
-        .expect("hang: no packet came")
-        .unwrap();
+    let size = udp.recv(&mut packet).await.unwrap();
     packet.truncate(size);
     packet
 }
 
 /// The next message from the engine, as JSON.
 async fn next(socket: &mut Socket) -> Value {
-    let message = tokio::time::timeout(HANG_GUARD, socket.next())
-        .await
-        .expect("hang: no message came")
-        .unwrap()
-        .unwrap();
+    let message = socket.next().await.unwrap().unwrap();
     serde_json::from_str(message.to_text().unwrap()).unwrap()
 }
 
@@ -160,18 +153,14 @@ async fn subscribed_requests_skip_queued_health() {
     for (socket, request) in clients.into_iter().zip([set(1, 1, 91), json!("Query")]) {
         let mut socket = std::pin::pin!(socket.peekable());
         // Leave the first Health at the head of this client's queue.
-        tokio::time::timeout(HANG_GUARD, async {
-            loop {
-                let message = socket.as_mut().peek().await.unwrap().as_ref().unwrap();
-                let reply: Value = serde_json::from_str(message.to_text().unwrap()).unwrap();
-                if reply.get("Health").is_some() {
-                    break;
-                }
-                socket.next().await.unwrap().unwrap();
+        loop {
+            let message = socket.as_mut().peek().await.unwrap().as_ref().unwrap();
+            let reply: Value = serde_json::from_str(message.to_text().unwrap()).unwrap();
+            if reply.get("Health").is_some() {
+                break;
             }
-        })
-        .await
-        .expect("hang: the first Health after attach");
+            socket.next().await.unwrap().unwrap();
+        }
         socket
             .send(Message::text(request.to_string()))
             .await
@@ -184,9 +173,7 @@ async fn subscribed_requests_skip_queued_health() {
         });
     }
     assert_eq!(received, [json!("Accepted"), json!("Picture")]);
-    tokio::time::timeout(HANG_GUARD, async { while packet(&udp).await[10] != 91 {} })
-        .await
-        .expect("hang: channel 1 reaches the DDP output");
+    while packet(&udp).await[10] != 91 {}
 }
 
 /// docs/engine.md: health at most once per 500 ms of engine time. The first Health may
@@ -212,18 +199,14 @@ fn a_second_health_comes_no_closer_than_500_ms_of_engine_time_to_the_first() {
 async fn check_health_spacing(request: &str, reader: &tokio::runtime::Runtime) {
     async fn published(desk: &mut Socket, wakes: &engine::Wakes, at: Duration) {
         let previous = wakes.woke();
-        tokio::time::timeout(HANG_GUARD, async {
-            loop {
-                assert_eq!(wakes.wake_at(at).unwrap(), at);
-                send(desk, &json!("Query")).await;
-                let picture = answer(desk).await;
-                if picture["Picture"]["state"]["frame"].as_u64().unwrap() > previous {
-                    break;
-                }
+        loop {
+            assert_eq!(wakes.wake_at(at).unwrap(), at);
+            send(desk, &json!("Query")).await;
+            let picture = answer(desk).await;
+            if picture["Picture"]["state"]["frame"].as_u64().unwrap() > previous {
+                break;
             }
-        })
-        .await
-        .expect("hang: the reader publishes a new frame");
+        }
     }
 
     let (first_udp, first_attach) = receiver().await;
@@ -236,9 +219,7 @@ async fn check_health_spacing(request: &str, reader: &tokio::runtime::Runtime) {
         if matches!(kind, engine::OutputKind::Ddp { address, .. } if SocketAddr::V4(address) == slow_address)
         {
             opening.send(()).unwrap();
-            released
-                .recv_timeout(HANG_GUARD)
-                .expect("hang: the test did not release the open");
+            let _ = released.recv();
         }
         outputs::open(kind)
     });
@@ -279,10 +260,10 @@ async fn check_health_spacing(request: &str, reader: &tokio::runtime::Runtime) {
     }
     // The open waits on the subscriber's worker: its socket keeps sending pictures and health.
     send(&mut subscriber, &second_attach).await;
-    tokio::task::spawn_blocking(move || opened.recv_timeout(HANG_GUARD))
+    tokio::task::spawn_blocking(move || opened.recv())
         .await
         .unwrap()
-        .expect("hang: no open began");
+        .unwrap();
     let first = before + Duration::from_secs(1);
     publish(&mut desk, first);
     assert_eq!(packet(&first_udp).await[10], 91);
@@ -399,16 +380,11 @@ async fn set_channel_reaches_the_state_stream_and_the_ddp_socket_in_the_next_fra
     send(&mut socket, &set(1, 3, 200)).await;
     assert_eq!(answer(&mut socket).await, json!("Accepted"));
     // Frames computed while the command travelled may still lack it: read until one has it.
-    let started = Instant::now();
     let carried = loop {
         let frame = packet(&udp).await;
         if frame[10 + 2] == 200 {
             break frame;
         }
-        assert!(
-            started.elapsed() < HANG_GUARD, // guard
-            "hang: channel 3 never arrived"
-        );
     };
     let others = carried[10..].iter().enumerate().filter(|(n, _)| *n != 2);
     assert!(others.into_iter().all(|(_, level)| *level == 0));
@@ -429,16 +405,11 @@ async fn set_channel_reaches_the_state_stream_and_the_ddp_socket_in_the_next_fra
     }
     // The packet is checked above; the status may come a wake later: what came of a frame is
     // counted when its box comes back from the output's thread (#174).
-    let started = Instant::now();
     loop {
         let reply = next(&mut socket).await;
         if reply["Changed"]["state"]["outputs"][0]["status"] == json!("Running") {
             break;
         }
-        assert!(
-            started.elapsed() < HANG_GUARD, // guard
-            "hang: the output never ran"
-        );
     }
 }
 
@@ -661,16 +632,11 @@ async fn a_request_that_cannot_be_right_is_refused_and_changes_nothing() {
     let master = json!({"Send": {"command": {"SetMaster": {"level": 128}}}});
     send(&mut socket, &master).await;
     assert_eq!(answer(&mut socket).await, json!("Accepted"));
-    let started = std::time::Instant::now();
     loop {
         send(&mut socket, &json!("Query")).await;
         if answer(&mut socket).await["Picture"]["state"]["master"] == json!(128) {
             break;
         }
-        assert!(
-            started.elapsed() < HANG_GUARD, // guard
-            "hang: the picture never showed Master 128"
-        );
     }
     // Forget the packets sent before the refused requests: the next one is computed after them.
     let mut stale = vec![0; 1500];
@@ -720,23 +686,17 @@ async fn a_press_behind_a_pending_open_on_its_connection_reaches_the_output_at_o
     second["Send"]["command"]["SetOutput"]["output"] = json!(2);
     second["Send"]["command"]["SetOutput"]["universes"]["first"] = json!(2);
     send(&mut desk, &second).await;
-    tokio::time::timeout(HANG_GUARD, opened)
-        .await
-        .expect("hang: no open began")
-        .unwrap();
+    opened.await.unwrap();
     send(&mut desk, &set(1, 1, 123)).await;
     send(&mut desk, &set(1, 513, 9)).await;
     send(&mut other, &set(1, 2, 42)).await;
     assert_eq!(answer(&mut other).await, "Accepted");
 
     let mut seen = [0, 0];
-    let _ = tokio::time::timeout(Duration::from_secs(5), async {
-        while seen != [123, 42] {
-            let frame = packet(&udp).await;
-            seen.copy_from_slice(&frame[10..12]);
-        }
-    })
-    .await;
+    while seen != [123, 42] {
+        let frame = packet(&udp).await;
+        seen.copy_from_slice(&frame[10..12]);
+    }
     release.send(()).unwrap();
     // the replies in request order: the edit, the press, the refused press
     assert_eq!(answer(&mut desk).await, "Accepted");
@@ -762,8 +722,7 @@ async fn health(address: SocketAddr) -> String {
     let request = format!("GET /health HTTP/1.1\r\nHost: {address}\r\nConnection: close\r\n\r\n");
     tcp.write_all(request.as_bytes()).await.unwrap();
     let mut response = String::new();
-    let read = tokio::time::timeout(HANG_GUARD, tcp.read_to_string(&mut response)).await;
-    read.expect("hang: no health").unwrap();
+    tcp.read_to_string(&mut response).await.unwrap();
     response
 }
 
@@ -771,18 +730,15 @@ async fn health(address: SocketAddr) -> String {
 async fn stop(socket: &mut Socket) {
     send(socket, &json!("Stop")).await;
     assert_eq!(answer(socket).await, "Stopping");
-    let closed = tokio::time::timeout(HANG_GUARD, async {
+    let closed = async {
         while let Some(Ok(message)) = socket.next().await {
             if matches!(message, Message::Close(_)) {
                 return true;
             }
         }
         false
-    });
-    assert!(
-        closed.await.expect("hang: B was not closed"),
-        "B ended with no close frame"
-    );
+    };
+    assert!(closed.await, "B ended with no close frame");
 }
 
 /// Plan #591, row H1 and its bytes: H sent `G` and stays. At `Stop`, `serve` waits for H at
@@ -807,29 +763,21 @@ async fn a_stop_ends_the_wait_for_a_half_request_and_hands_no_frame_after_it() {
     wakes.events();
     let press = json!({"SetChannel": {"channel": {"universe": 1, "address": 1}, "value": 200}});
     assert!(taken(&command(&mut b, press).await));
-    tokio::time::timeout(HANG_GUARD, async {
-        loop {
-            let at = block_in_place(|| wakes.wake()).unwrap();
-            let handed = wakes.events().into_iter().any(|event| {
-                matches!(event, Event::Handed { output, at: handed, .. }
-                    if output.slot() == 0 && handed == at)
-            });
-            if handed {
-                return;
-            }
+    loop {
+        let at = block_in_place(|| wakes.wake()).unwrap();
+        let handed = wakes.events().into_iter().any(|event| {
+            matches!(event, Event::Handed { output, at: handed, .. }
+                if output.slot() == 0 && handed == at)
+        });
+        if handed {
+            break;
         }
-    })
-    .await
-    .expect("hang: no frame of output 1");
+    }
     let mut frame = [0; 512];
     frame[0] = 200;
-    tokio::time::timeout(HANG_GUARD, async {
-        while !heard.lock().unwrap().contains(&frame) {
-            tokio::time::sleep(Duration::from_millis(1)).await; // poll
-        }
-    })
-    .await
-    .expect("hang: the press is not on the port");
+    while !heard.lock().unwrap().contains(&frame) {
+        tokio::time::sleep(Duration::from_millis(1)).await; // poll
+    }
 
     let mut h = TcpStream::connect(address).await.unwrap();
     h.write_all(b"G").await.unwrap();
@@ -843,8 +791,7 @@ async fn a_stop_ends_the_wait_for_a_half_request_and_hands_no_frame_after_it() {
         .any(|event| matches!(event, Event::Handed { output, .. } if output.slot() == 0));
     assert!(!handed, "a frame after the Stop: {after:?}");
     wakes.run();
-    let served = tokio::time::timeout(HANG_GUARD, server).await;
-    served.expect("hang: serve waits for H").unwrap().unwrap();
+    server.await.unwrap().unwrap();
     stopped.store(true, std::sync::atomic::Ordering::Relaxed);
     drop(h);
 }

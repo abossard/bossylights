@@ -1,7 +1,7 @@
 //! #530: a press behind a slow output edit on its own connection reaches the output while
 //! the edit waits. The socket table in docs/engine.md.
 
-use crate::wire_common::{HANG_GUARD, answer, connect, send, serve};
+use crate::wire_common::{answer, connect, send, serve};
 
 use engine::{Engine, Universes};
 use serde_json::{Value, json};
@@ -54,31 +54,21 @@ async fn press_41_behind_a_held_output_open_reaches_the_output_while_the_open_wa
     assert_eq!(answer(&mut desk).await, "Accepted", "output 1");
     let (_second_udp, second) = receiver(2, 2).await;
     send(&mut desk, &second).await;
-    tokio::time::timeout(HANG_GUARD, opened)
-        .await
-        .expect("hang: no open began")
-        .unwrap();
+    opened.await.unwrap();
 
     // requests 2 to 41 of this connection, behind its held edit
     for value in 1..=40 {
         send(&mut desk, &press(value)).await;
     }
     let (mut packet, mut seen) = ([0; 1500], 0);
-    let reached = tokio::time::timeout(HANG_GUARD, async {
-        while seen != 40 {
-            let size = first_udp.recv(&mut packet).await.unwrap();
-            // the DDP header is 10 bytes: byte 10 is universe 1, address 1
-            if size > 10 {
-                seen = packet[10];
-            }
+    while seen != 40 {
+        let size = first_udp.recv(&mut packet).await.unwrap();
+        // the DDP header is 10 bytes: byte 10 is universe 1, address 1
+        if size > 10 {
+            seen = packet[10];
         }
-    })
-    .await;
+    }
     release.send(()).unwrap();
-    assert!(
-        reached.is_ok(),
-        "hang: output 1 shows {seen}, not request 41 (40), while the open waits"
-    );
 
     // the replies in request order: the edit, then each press
     assert_eq!(answer(&mut desk).await, "Accepted", "output 2");

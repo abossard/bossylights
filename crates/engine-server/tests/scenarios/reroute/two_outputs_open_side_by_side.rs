@@ -5,7 +5,6 @@ use crate::cutover::Drain;
 use crate::dmx_usb_pro::{exclusive_adapter, take_all};
 use crate::output_stream as stream;
 use crate::wire_common as common;
-use crate::wire_common::HANG_GUARD;
 
 use engine::{
     Adapter, Begun, ChannelNumbers, Color, Command, Device, Engine, Open, OutputKind, OutputNumber,
@@ -17,7 +16,7 @@ use std::net::UdpSocket;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, mpsc};
 use std::thread;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 /// The device calls of one engine: counted, and the first call for `held` waits until
 /// the test lets it go.
@@ -42,7 +41,7 @@ impl Hook {
                 calls.fetch_add(1, Ordering::Relaxed);
                 if held.take_if(|it| *it == kind).is_some() {
                     let _ = reach.send(());
-                    let _ = released.recv_timeout(HANG_GUARD);
+                    let _ = released.recv();
                 }
                 wrap(kind)
             }
@@ -63,9 +62,7 @@ impl Hook {
 
     /// Returns once the held call is in the hook.
     fn wait_for_the_held_call(&self) {
-        self.reached
-            .recv_timeout(HANG_GUARD)
-            .expect("hang: the held device call never came");
+        self.reached.recv().unwrap();
     }
 }
 
@@ -95,10 +92,7 @@ fn channel_1(wire: &UdpSocket) -> u8 {
 
 /// Reads packets until channel 1 is `level`.
 fn until(wire: &UdpSocket, level: u8) {
-    let started = Instant::now();
-    while channel_1(wire) != level {
-        assert!(started.elapsed() < HANG_GUARD, "hang: never {level}"); // guard
-    }
+    while channel_1(wire) != level {}
 }
 
 fn drain(wire: &UdpSocket) {
@@ -260,8 +254,7 @@ async fn walk(case: Beside) {
             )
             .await;
             wakes.run();
-            tokio::task::block_in_place(|| returning.recv_timeout(HANG_GUARD))
-                .expect("hang: the old device never came back");
+            tokio::task::block_in_place(|| returning.recv()).unwrap();
             let (first, last) = if case == AReturnsLast {
                 (&mut b, &mut a)
             } else {
@@ -276,13 +269,7 @@ async fn walk(case: Beside) {
         assert_eq!(stop(&mut performer).await, "Stopping");
     }
     // the next case waits for the one engine slot of the machine
-    drop(
-        tokio::time::timeout(HANG_GUARD, server)
-            .await
-            .expect("hang: the server did not end")
-            .unwrap()
-            .unwrap(),
-    );
+    drop(server.await.unwrap().unwrap());
 }
 
 fn dmx_usb_pro_1() -> OutputKind {
@@ -310,13 +297,11 @@ fn admit(sender: &mut Sender, command: Command) -> engine::Opening {
 /// Waits until `output` is `status`.
 fn wait_for(engine: &mut Engine, output: u8, status: Status) {
     let output = OutputNumber::try_from(output).unwrap();
-    let started = Instant::now();
     while !engine
         .latest()
         .output(output)
         .is_some_and(|it| it.has_status(status))
     {
-        assert!(started.elapsed() < HANG_GUARD, "hang: never {status:?}"); // guard
         thread::sleep(Duration::from_millis(1)); // poll
     }
 }
@@ -347,6 +332,8 @@ fn two_outputs_open_one_adapter_side_by_side() {
         let a_next = if gives_up { ddp } else { dmx_usb_pro_1() };
         let (open, hook) = Hook::new(Some(a_next), adapter);
         let (mut engine, mut sender) = Engine::start_with(Universes::ONE, open).unwrap();
+        // After the engine: a failed assert drops the gate first, and the engine can stop.
+        let hook = hook;
         // the port hears this level only from B: A gives up the port before it
         let level = 78;
         let (heard, hearing) = mpsc::channel();
@@ -368,9 +355,7 @@ fn two_outputs_open_one_adapter_side_by_side() {
         if gives_up {
             sender.send(press_dmx(level)).unwrap();
             wait_for(&mut engine, 2, Status::Running);
-            hearing
-                .recv_timeout(HANG_GUARD)
-                .expect("hang: B never sent its frame");
+            hearing.recv().unwrap();
         } else {
             wait_for(&mut engine, 1, Status::Running);
             let b = OutputNumber::try_from(2).unwrap();

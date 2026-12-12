@@ -3,31 +3,22 @@
 //! at most one edit turn queued before it, and a save that waits for the disk holds no
 //! turn.
 
-use crate::wire_common::{
-    HANG_GUARD, Socket, answer, command, connect, record, send, serve, taken,
-};
+use crate::wire_common::{Socket, answer, command, connect, record, send, serve, taken};
 
 use engine::{Engine, Universes, Wakes};
 use futures_util::{FutureExt, StreamExt};
 use serde_json::{Value, json};
-use std::time::Instant;
 use tokio::sync::{oneshot, watch};
 use tokio::task::block_in_place;
-use tokio::time::timeout;
 
 /// The picture of frame `frame` or a later one, without a wake: the reader paints it.
 async fn painted(client: &mut Socket, frame: u64) -> Value {
-    let started = Instant::now();
     loop {
         send(client, &json!("Query")).await;
         let picture = answer(client).await["Picture"].clone();
         if picture["state"]["frame"].as_u64().unwrap() >= frame {
             return picture;
         }
-        assert!(
-            started.elapsed() < HANG_GUARD,
-            "hang: no picture of frame {frame}"
-        ); // guard
         tokio::time::sleep(engine::BEAT / 2).await; // let the reader poll
     }
 }
@@ -121,18 +112,14 @@ async fn a_picture_joins_the_looks_and_holds_of_its_own_snapshot_when_revision_b
     }
     // Subscribe: the change of B's frame carries B's looks and no play
     let frame = b["state"]["frame"].as_u64().unwrap();
-    let changed = tokio::time::timeout(HANG_GUARD, async {
-        loop {
-            let message = observer.next().await.unwrap().unwrap();
-            let message: Value = serde_json::from_str(message.to_text().unwrap()).unwrap();
-            let changed = &message["Changed"];
-            if changed["state"]["frame"].as_u64() >= Some(frame) {
-                return changed.clone();
-            }
+    let changed = loop {
+        let message = observer.next().await.unwrap().unwrap();
+        let message: Value = serde_json::from_str(message.to_text().unwrap()).unwrap();
+        let changed = &message["Changed"];
+        if changed["state"]["frame"].as_u64() >= Some(frame) {
+            break changed.clone();
         }
-    })
-    .await
-    .expect("hang: no change of B's frame");
+    };
     assert_eq!(looks(&changed), [json!(2)]);
     assert_eq!(playing(&changed), Vec::<Value>::new());
     block_in_place(|| wakes.run());
@@ -191,7 +178,6 @@ async fn a_stalled_reader_holds_at_most_the_history_of_hold_presses() {
         // Hold presses until the history is full. The queue still has room.
         let mut presses = 0;
         let mut grab = Value::Null;
-        let started = Instant::now();
         loop {
             let reply = command(&mut desk, hold(u16::MAX - presses)).await;
             if !taken(&reply) {
@@ -205,7 +191,6 @@ async fn a_stalled_reader_holds_at_most_the_history_of_hold_presses() {
                 grab = reply["Grabbed"]["grab"].clone();
             }
             presses += 1;
-            assert!(started.elapsed() < HANG_GUARD, "hang: {case}"); // guard
         }
         assert!(presses > 0, "{case}");
         filled.push(presses);
@@ -285,10 +270,9 @@ fn held_edit_turn(name: &str) -> (watch::Receiver<Option<usize>>, oneshot::Sende
 }
 
 /// Waits until the held edit turn holds the front and `turns` turns wait behind it.
-async fn behind(held: &mut watch::Receiver<Option<usize>>, turns: usize, what: &str) {
-    timeout(HANG_GUARD, held.wait_for(|waiting| *waiting >= Some(turns)))
+async fn behind(held: &mut watch::Receiver<Option<usize>>, turns: usize) {
+    held.wait_for(|waiting| *waiting >= Some(turns))
         .await
-        .unwrap_or_else(|_| panic!("hang: {what}"))
         .unwrap();
 }
 
@@ -299,14 +283,6 @@ fn held_write(file: &std::path::Path) -> (oneshot::Receiver<()>, oneshot::Sender
     let (release, released) = oneshot::channel();
     engine_server::show::hold_write(file, reached, released);
     (writing, release)
-}
-
-/// Waits until the held write waits.
-async fn waits(held: oneshot::Receiver<()>, what: &str) {
-    timeout(HANG_GUARD, held)
-        .await
-        .unwrap_or_else(|_| panic!("hang: {what} does not wait"))
-        .unwrap();
 }
 
 /// Row 5 and row O1 of the failure list of docs/history/process/plans/530.md: an edit turn
@@ -334,15 +310,15 @@ async fn a_press_behind_an_edit_turn_is_in_the_very_next_frame() {
     let (mut held, release_holder) = held_edit_turn("turn holder");
     let (mut b_held, release_b) = held_edit_turn("turn b");
     send(holder, &json!({"Send": {"command": group("turn holder")}})).await;
-    behind(&mut held, 0, "the holder holds no turn").await;
+    behind(&mut held, 0).await;
     send(first, &json!({"Send": {"command": group("turn a")}})).await;
     send(second, &json!({"Send": {"command": group("turn b")}})).await;
-    behind(&mut held, 2, "edit turns a and b do not queue").await;
+    behind(&mut held, 2).await;
     send(presser, &json!({"Send": {"command": press(77)}})).await;
-    behind(&mut held, 3, "the press does not queue").await;
+    behind(&mut held, 3).await;
 
     release_holder.send(()).unwrap();
-    behind(&mut b_held, 0, "edit turn b holds no turn").await;
+    behind(&mut b_held, 0).await;
     // b holds its turn now: the press went before it
     assert_eq!(answer(presser).await, "Accepted");
     assert_eq!(next_picture(presser, &wakes).await["frame"][0][4], 77);
@@ -372,7 +348,7 @@ async fn a_save_that_waits_for_the_show_writer_holds_no_turn() {
     block_in_place(|| wakes.hold()).unwrap();
     send(&mut saver, &json!({"SaveShowAs": {"path": file}})).await;
     // the writer waits, as on a slow disk
-    waits(writing, "the writer").await;
+    writing.await.unwrap();
 
     assert_eq!(command(&mut other, press(77)).await, "Accepted");
     assert_eq!(next_picture(&mut other, &wakes).await["frame"][0][4], 77);

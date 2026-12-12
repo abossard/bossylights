@@ -15,7 +15,7 @@ use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::thread;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 use tokio::io::AsyncReadExt;
 use tokio::net::{TcpSocket, TcpStream};
 use tokio_tungstenite::tungstenite::client::IntoClientRequest;
@@ -25,10 +25,6 @@ use tokio_tungstenite::tungstenite::protocol::frame::Frame;
 use tokio_tungstenite::tungstenite::protocol::frame::coding::{Data, OpCode};
 use tokio_tungstenite::tungstenite::{Error, Message};
 use tokio_tungstenite::{MaybeTlsStream, WebSocketStream};
-
-/// The limit of a wait for something that must come: a guard for a test that hangs. A
-/// passing test never comes near it, so no verdict depends on load (`docs/coding.md`, rule 8).
-pub const HANG_GUARD: Duration = Duration::from_secs(60);
 
 pub type Socket = WebSocketStream<MaybeTlsStream<TcpStream>>;
 
@@ -154,14 +150,7 @@ pub fn open(heard: Option<Heard>, stop: Arc<AtomicBool>) -> Open {
 
 fn ready_usb(find: Find) -> std::io::Result<Box<dyn Device>> {
     let device = DmxUsbPro::open(find)?;
-    let started = Instant::now();
     while device.reading().settings().is_none() {
-        let hung = started.elapsed() > HANG_GUARD; // guard
-        if hung {
-            let hang = "hang: the fake widget never answered";
-            eprintln!("{hang}"); // the engine refuses the open and drops this text
-            return Err(std::io::Error::new(std::io::ErrorKind::TimedOut, hang));
-        }
         thread::sleep(Duration::from_millis(1)); // poll
     }
     Ok(Box::new(device))
@@ -222,10 +211,7 @@ pub async fn connect_unread(address: SocketAddr) -> Socket {
     use nix::sys::socket::{getsockopt, setsockopt, sockopt::RcvBuf};
     let socket = TcpSocket::new_v4().unwrap();
     setsockopt(socket.as_raw_fd(), RcvBuf, &SMALL_BUFFER).unwrap();
-    let tcp = tokio::time::timeout(HANG_GUARD, socket.connect(address))
-        .await
-        .expect("hang: TCP connect")
-        .unwrap();
+    let tcp = socket.connect(address).await.unwrap();
     setsockopt(tcp.as_raw_fd(), RcvBuf, &SMALL_BUFFER).unwrap();
     let received = getsockopt(tcp.as_raw_fd(), RcvBuf).unwrap();
     assert!(
@@ -234,11 +220,7 @@ pub async fn connect_unread(address: SocketAddr) -> Socket {
     );
     let upgrade =
         tokio_tungstenite::client_async(format!("ws://{address}/api"), MaybeTlsStream::Plain(tcp));
-    tokio::time::timeout(HANG_GUARD, upgrade)
-        .await
-        .expect("hang: no upgrade")
-        .unwrap()
-        .0
+    upgrade.await.unwrap().0
 }
 
 fn plain(socket: &mut Socket) -> &mut TcpStream {
@@ -251,37 +233,28 @@ fn plain(socket: &mut Socket) -> &mut TcpStream {
 /// Wait for a final text frame to start, without freeing space for its payload.
 pub async fn reply_started(socket: &mut Socket) {
     let mut byte = [0];
-    let size = tokio::time::timeout(HANG_GUARD, plain(socket).peek(&mut byte))
-        .await
-        .expect("hang: no reply started")
-        .unwrap();
+    let size = plain(socket).peek(&mut byte).await.unwrap();
     assert_eq!((size, byte), (1, [0x81]));
 }
 
 /// Consume the bytes of an already cut reply, then expect the TCP connection to end.
 pub async fn reply_cut(socket: &mut Socket) -> usize {
     let tcp = plain(socket);
-    tokio::time::timeout(HANG_GUARD, async {
-        let mut bytes = [0; 8192];
-        let mut read = 0;
-        loop {
-            match tcp.read(&mut bytes).await {
-                Ok(0) => return read,
-                Ok(size) => read += size,
-                Err(error) if error.kind() == std::io::ErrorKind::ConnectionReset => return read,
-                Err(error) => panic!("read after a cut: {error}"),
-            }
+    let mut bytes = [0; 8192];
+    let mut read = 0;
+    loop {
+        match tcp.read(&mut bytes).await {
+            Ok(0) => return read,
+            Ok(size) => read += size,
+            Err(error) if error.kind() == std::io::ErrorKind::ConnectionReset => return read,
+            Err(error) => panic!("read after a cut: {error}"),
         }
-    })
-    .await
-    .expect("hang: the unread socket did not end")
+    }
 }
 
 /// A drained, unsubscribed client gets the actual Stop close frame, not only EOF.
 pub async fn stop_close(socket: &mut Socket) {
-    let message = tokio::time::timeout(HANG_GUARD, socket.next())
-        .await
-        .expect("hang: no close frame");
+    let message = socket.next().await;
     assert!(
         matches!(message, Some(Ok(Message::Close(None)))),
         "not a Stop close: {message:?}"
@@ -300,8 +273,7 @@ pub async fn serve(engine: Engine, sender: Sender, fixtures: Option<PathBuf>) ->
 
 pub async fn connect(address: SocketAddr) -> Socket {
     let upgrade = tokio_tungstenite::connect_async(format!("ws://{address}/api"));
-    let answer = tokio::time::timeout(HANG_GUARD, upgrade).await;
-    let (socket, _) = answer.expect("hang: no answer to the upgrade").unwrap();
+    let (socket, _) = upgrade.await.unwrap();
     socket
 }
 
@@ -311,8 +283,7 @@ pub async fn connect_as(address: SocketAddr, origin: &str) -> Result<Socket, u16
     let mut request = format!("ws://{address}/api").into_client_request().unwrap();
     let origin = HeaderValue::from_str(origin).unwrap();
     request.headers_mut().insert(ORIGIN, origin);
-    let answer = tokio::time::timeout(HANG_GUARD, tokio_tungstenite::connect_async(request)).await;
-    match answer.expect("hang: no answer to the upgrade") {
+    match tokio_tungstenite::connect_async(request).await {
         Ok((socket, _)) => Ok(socket),
         Err(Error::Http(response)) => Err(response.status().as_u16()),
         Err(error) => panic!("no answer to the upgrade: {error}"),
@@ -320,20 +291,16 @@ pub async fn connect_as(address: SocketAddr, origin: &str) -> Result<Socket, u16
 }
 
 pub async fn send(socket: &mut Socket, request: &Value) {
-    tokio::time::timeout(HANG_GUARD, socket.send(Message::text(request.to_string())))
+    socket
+        .send(Message::text(request.to_string()))
         .await
-        .expect("hang: the engine read nothing")
         .unwrap();
 }
 
 /// The reply to a request, skipping subscription updates.
 pub async fn answer(socket: &mut (impl Stream<Item = Result<Message, Error>> + Unpin)) -> Value {
     loop {
-        let message = tokio::time::timeout(HANG_GUARD, socket.next())
-            .await
-            .expect("hang: no reply came")
-            .unwrap()
-            .unwrap();
+        let message = socket.next().await.unwrap().unwrap();
         let reply: Value = serde_json::from_str(message.to_text().unwrap()).unwrap();
         if reply.get("Changed").is_none() && reply.get("Health").is_none() {
             return reply;
@@ -431,9 +398,7 @@ pub fn two_frames(mut bytes: Vec<u8>, kind: Data) -> [Message; 2] {
 pub async fn closed(
     socket: &mut (impl Stream<Item = Result<Message, Error>> + Unpin),
 ) -> (u16, String) {
-    let message = tokio::time::timeout(HANG_GUARD, socket.next())
-        .await
-        .expect("hang: nothing came");
+    let message = socket.next().await;
     match message {
         Some(Ok(Message::Close(Some(frame)))) => (u16::from(frame.code), frame.reason.to_string()),
         other => panic!("not a close frame with a code: {other:?}"),

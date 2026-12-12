@@ -2,14 +2,13 @@
 
 use super::{engine, engine_command, exited, listening, spawn, stderr};
 use crate::common::{
-    HANG_GUARD, LARGE_REPLY, LARGE_SHOW_GROUPS, Socket, answer, command, connect_as,
-    connect_unread, reply_cut, reply_started, seed_large_show, send, stop_close, taken,
+    LARGE_REPLY, LARGE_SHOW_GROUPS, Socket, answer, command, connect_as, connect_unread, reply_cut,
+    reply_started, seed_large_show, send, stop_close, taken,
 };
 use futures_util::StreamExt;
 use serde_json::{Value, json};
 use std::net::SocketAddr;
 use tokio::net::UdpSocket;
-use tokio::time::timeout;
 
 /// DDP v1 with push, RGB24, destination 1, offset 0, and 510 payload bytes.
 fn channel_one(packet: &[u8]) -> u8 {
@@ -71,23 +70,15 @@ async fn stop_exits_with_one_reply_unread_and_preserves_the_show() {
         "Accepted"
     );
     let mut packet = [0; 1500];
-    timeout(HANG_GUARD, async {
-        loop {
-            let size = udp.recv(&mut packet).await.unwrap();
-            if channel_one(&packet[..size]) == 200 {
-                return;
-            }
+    loop {
+        let size = udp.recv(&mut packet).await.unwrap();
+        if channel_one(&packet[..size]) == 200 {
+            break;
         }
-    })
-    .await
-    .expect("hang: no DDP frame at 1/1 = 200");
+    }
 
     send(&mut window, &json!("Query")).await;
-    let sample = timeout(HANG_GUARD, window.next())
-        .await
-        .expect("hang: no sample reply")
-        .unwrap()
-        .unwrap();
+    let sample = window.next().await.unwrap().unwrap();
     assert!(
         sample.len() > LARGE_REPLY,
         "the actual reply was {} bytes",

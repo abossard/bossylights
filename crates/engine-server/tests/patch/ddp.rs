@@ -1,6 +1,6 @@
 //! A fresh engine, a patched fixture and the DDP universe sent by its output.
 
-use super::common::{HANG_GUARD, Socket, command, connect, serve, taken};
+use super::common::{Socket, command, connect, serve, taken};
 use super::patch_once_read;
 use engine::{Engine, Universes};
 use serde_json::{Value, json};
@@ -71,27 +71,23 @@ impl Desk {
     pub(super) async fn expect(&mut self, bytes: &[u8]) {
         self.marker += 1;
         self.send(raw(MARKER, self.marker)).await;
-        tokio::time::timeout(HANG_GUARD, async {
-            let mut packet = [0; 1500];
-            loop {
-                let size = self.udp.recv(&mut packet).await.unwrap();
-                assert_eq!(size, 522);
-                assert_eq!(packet[0], 0x41);
-                assert_eq!(packet[2..10], [0x1b, 1, 0, 0, 0, 0, 2, 0]);
-                if packet[10 + MARKER - 1] == if self.dark { 0 } else { self.marker } {
-                    let payload = &packet[10..size];
-                    assert_eq!(&payload[..bytes.len()], bytes, "marker {}", self.marker);
-                    assert!(
-                        payload[bytes.len()..MARKER - 1]
-                            .iter()
-                            .all(|&byte| byte == 0)
-                    );
-                    assert!(payload[MARKER..].iter().all(|&byte| byte == 0));
-                    break;
-                }
+        let mut packet = [0; 1500];
+        loop {
+            let size = self.udp.recv(&mut packet).await.unwrap();
+            assert_eq!(size, 522);
+            assert_eq!(packet[0], 0x41);
+            assert_eq!(packet[2..10], [0x1b, 1, 0, 0, 0, 0, 2, 0]);
+            if packet[10 + MARKER - 1] == if self.dark { 0 } else { self.marker } {
+                let payload = &packet[10..size];
+                assert_eq!(&payload[..bytes.len()], bytes, "marker {}", self.marker);
+                assert!(
+                    payload[bytes.len()..MARKER - 1]
+                        .iter()
+                        .all(|&byte| byte == 0)
+                );
+                assert!(payload[MARKER..].iter().all(|&byte| byte == 0));
+                break;
             }
-        })
-        .await
-        .expect("hang: a complete DDP frame with the new marker");
+        }
     }
 }

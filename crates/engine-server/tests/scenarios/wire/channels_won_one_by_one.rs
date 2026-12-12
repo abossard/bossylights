@@ -5,16 +5,14 @@
 
 use crate::wire_common as common;
 
-use common::{HANG_GUARD, Heard, Socket, command, connect, open};
+use common::{Heard, Socket, command, connect, open};
 use engine::{Engine, Universes};
 use serde_json::{Value, json};
 use std::sync::atomic::AtomicBool;
 use std::sync::{Arc, Mutex};
-use std::time::Instant;
 
 /// Waits until the adapter's last frame has `wanted` at each 0-based slot.
 async fn until_dmx(heard: &Heard, wanted: &[(usize, u8)]) {
-    let started = Instant::now();
     loop {
         let seen: Option<Vec<(usize, u8)>> = heard
             .lock()
@@ -24,10 +22,6 @@ async fn until_dmx(heard: &Heard, wanted: &[(usize, u8)]) {
         if seen.as_deref() == Some(wanted) {
             return;
         }
-        assert!(
-            started.elapsed() < HANG_GUARD, // guard
-            "hang: {seen:?}, wanted {wanted:?}"
-        );
         tokio::task::yield_now().await;
     }
 }
@@ -93,14 +87,12 @@ async fn desk(folder: &str, fixtures: &[(&str, &str, &str, u16)], cues: &[Cue]) 
             "name": format!("{model} {fixture}"), "maker": maker, "model": model,
             "mode": mode, "at": {"universe": 1, "address": address},
         }});
-        let started = Instant::now();
         loop {
             let reply = command(&mut socket, patch.clone()).await;
             if reply == json!({"Patched": {"fixture": fixture}}) {
                 break;
             }
             assert_eq!(reply, json!({"Refused": {"reason": "NoSuchFixture"}}));
-            assert!(started.elapsed() < HANG_GUARD, "hang: no library"); // guard
             tokio::task::yield_now().await;
         }
     }

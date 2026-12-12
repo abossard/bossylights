@@ -42,6 +42,7 @@ The owner made these decisions in two interviews on 2026-12-09. `(Q n)` is a que
   - Open, no item: `crates/engine/tests/stalled_free_thread_bounds.rs` computes `returns - 2` and so assumes that the setup takes 2 returns. The owner decides if an item repairs it.
   - No finding: the tests of `engine-core`, `fixture-library`, `looks`, `outputs`, `rig` and `wire`. `crates/engine-server/tests/admit.rs` and `crates/engine-server/tests/linked_sequences.rs` use `QUEUE` only as the limit of a loop that stops at the first refusal.
 - A test has no time limit that a functional requirement does not give. (owner, 2026-12-12)
+  - The hardware checks of `scripts/hardware-run.mjs` take `--wait 0` as no time limit, as Playwright takes `timeout: 0`. The Rust tests give `--wait 0`. With no `--wait`, the owner keeps the 20 s at the rig. (A 74)
 - One harness lets a person or an agent develop and test the software quickly.
 - All work is on `main`. No worktrees.
 

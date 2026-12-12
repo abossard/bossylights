@@ -5,12 +5,11 @@
 
 use crate::wire_common as common;
 
-use common::{HANG_GUARD, holds, taken};
+use common::{holds, taken};
 use engine::{Engine, Universes};
 use futures_util::{SinkExt, StreamExt};
 use serde_json::{Value, json};
 use std::net::SocketAddr;
-use std::time::Instant;
 use tokio::net::{TcpStream, UdpSocket};
 use tokio_tungstenite::tungstenite::Message;
 use tokio_tungstenite::{MaybeTlsStream, WebSocketStream};
@@ -30,11 +29,7 @@ async fn send(socket: &mut Socket, request: &Value) {
 /// The next message that is not a `Changed`.
 async fn answer(socket: &mut Socket) -> Value {
     loop {
-        let message = tokio::time::timeout(HANG_GUARD, socket.next())
-            .await
-            .expect("hang: no message came")
-            .unwrap()
-            .unwrap();
+        let message = socket.next().await.unwrap().unwrap();
         let reply: Value = serde_json::from_str(message.to_text().unwrap()).unwrap();
         if reply.get("Changed").is_none() {
             return reply;
@@ -62,10 +57,7 @@ async fn frame(udp: &UdpSocket) -> Vec<u8> {
     let mut stream = vec![None; STREAM];
     let mut packet = vec![0; 1500];
     loop {
-        let size = tokio::time::timeout(HANG_GUARD, udp.recv(&mut packet))
-            .await
-            .expect("hang: no packet came")
-            .unwrap();
+        let size = udp.recv(&mut packet).await.unwrap();
         let offset = u32::from_be_bytes(packet[4..8].try_into().unwrap()) as usize;
         let length = usize::from(u16::from_be_bytes(packet[8..10].try_into().unwrap()));
         assert_eq!(size, 10 + length);
@@ -84,38 +76,22 @@ async fn frame(udp: &UdpSocket) -> Vec<u8> {
 /// Waits until a whole frame on the DDP socket is `expected`. Frames computed while a
 /// command travelled may still lack it.
 async fn until_frame(udp: &UdpSocket, expected: &[u8]) {
-    let started = Instant::now();
     loop {
         let bytes = frame(udp).await;
         if bytes == expected {
             return;
         }
-        let lit: Vec<(usize, u8)> = bytes
-            .iter()
-            .copied()
-            .enumerate()
-            .filter(|&(_, b)| b != 0)
-            .collect();
-        assert!(
-            started.elapsed() < HANG_GUARD, // guard
-            "hang: the bytes not 0: {lit:?}"
-        );
     }
 }
 
 /// Asks until the picture shows `patch`. The picture can have more fields than `patch` names.
 async fn until_patch(socket: &mut Socket, patch: &Value) {
-    let started = Instant::now();
     loop {
         send(socket, &json!("Query")).await;
         let seen = answer(socket).await["Picture"]["patch"].clone();
         if holds(&seen, patch) {
             return;
         }
-        assert!(
-            started.elapsed() < HANG_GUARD, // guard
-            "hang: the patch: {seen}, wanted {patch}"
-        );
     }
 }
 

@@ -2,14 +2,14 @@
 //! channel named in the answer driving its byte on the wire.
 
 use super::common::{
-    self, ExclusiveDmx, HANG_GUARD, Heard, Socket, answer, command, connect, record, send, taken,
+    self, ExclusiveDmx, Heard, Socket, answer, command, connect, record, send, taken,
 };
 use super::ddp::{Desk, raw};
 use super::patch_once_read;
 use engine::{Engine, Open, Universes};
 use serde_json::{Value, json};
 use std::path::{Path, PathBuf};
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 /// The channel of the control labelled `label` in the fixture's own cell.
 fn channel_of(controls: &Value, label: &str) -> Value {
@@ -107,20 +107,16 @@ async fn set_brightness(socket: &mut Socket, brightness: &str) {
 }
 
 async fn until_brightness(socket: &mut Socket, brightness: &str) {
-    tokio::time::timeout(HANG_GUARD, async {
-        loop {
-            send(socket, &json!("Query")).await;
-            let reply = answer(socket).await;
-            let picture = &reply["Picture"];
-            if picture["patch"][0]["fixture"] == 1
-                && picture["state"]["rules"]["brightness"] == brightness
-            {
-                return;
-            }
+    loop {
+        send(socket, &json!("Query")).await;
+        let reply = answer(socket).await;
+        let picture = &reply["Picture"];
+        if picture["patch"][0]["fixture"] == 1
+            && picture["state"]["rules"]["brightness"] == brightness
+        {
+            return;
         }
-    })
-    .await
-    .unwrap_or_else(|_| panic!("hang: Query did not show fixture 1 with {brightness}"));
+    }
 }
 
 async fn read_controls(socket: &mut Socket) -> Value {
@@ -143,7 +139,6 @@ fn channel_rule(reply: &Value, address: u16) -> &Value {
 
 /// Require a new message since the previous observed value, not a match in old frames.
 async fn dmx_at_1(heard: &Heard, after: usize, expected: [u8; 4]) -> usize {
-    let started = Instant::now();
     loop {
         let (count, seen) = {
             let frames = heard.lock().unwrap();
@@ -157,10 +152,6 @@ async fn dmx_at_1(heard: &Heard, after: usize, expected: [u8; 4]) -> usize {
         if count > after && seen == Some(expected) {
             return count;
         }
-        assert!(
-            started.elapsed() < HANG_GUARD, // guard
-            "hang: expected DMX {expected:?} after message {after}; got {seen:?} at {count}"
-        );
         tokio::time::sleep(Duration::from_millis(1)).await; // poll
     }
 }

@@ -12,7 +12,7 @@ mod ddp;
 #[path = "patch/hero_beams.rs"]
 mod hero_beams;
 
-use common::{HANG_GUARD, Heard, Socket, answer, command, connect, holds, open, send, taken};
+use common::{Heard, Socket, answer, command, connect, holds, open, send, taken};
 use engine::{Engine, Open, Universes};
 use futures_util::StreamExt;
 use serde_json::{Value, json};
@@ -20,7 +20,7 @@ use std::net::SocketAddr;
 use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
-use std::time::{Duration, Instant};
+use std::time::Duration;
 use tokio::net::UdpSocket;
 
 /// Waits until the channels of universe 1 from 37 on are `bytes` on the DDP socket and in
@@ -33,7 +33,6 @@ async fn until_both<const N: usize>(
     before: Option<[u8; N]>,
     bytes: [u8; N],
 ) {
-    let started = Instant::now();
     let mut packet = vec![0; 1500];
     let mut ddp = None;
     loop {
@@ -52,10 +51,6 @@ async fn until_both<const N: usize>(
         if ddp.as_deref() == Some(&bytes[..]) && dmx.as_deref() == Some(&bytes[..]) {
             return;
         }
-        assert!(
-            started.elapsed() < HANG_GUARD, // guard
-            "hang: from 37: DDP {ddp:?}, DMX {dmx:?}, wanted {bytes:?}"
-        );
     }
 }
 
@@ -76,13 +71,11 @@ fn par(name: &str, address: u16) -> Value {
 
 /// Patches `par`, again until the library is read. The reply.
 async fn patch_once_read(socket: &mut Socket, par: &Value) -> Value {
-    let started = Instant::now();
     loop {
         let reply = command(socket, par.clone()).await;
         if reply != json!({"Refused": {"reason": "NoSuchFixture"}}) {
             return reply;
         }
-        assert!(started.elapsed() < HANG_GUARD, "hang: no library"); // guard
         tokio::task::yield_now().await;
     }
 }
@@ -91,17 +84,12 @@ async fn patch_once_read(socket: &mut Socket, par: &Value) -> Value {
 /// a frame, and the frame after a command may not be taken yet. The picture can have more
 /// fields than `wanted` names.
 async fn until_picture(socket: &mut Socket, key: &str, wanted: &Value) {
-    let started = Instant::now();
     loop {
         send(socket, &json!("Query")).await;
         let seen = answer(socket).await["Picture"][key].clone();
         if holds(&seen, wanted) {
             return;
         }
-        assert!(
-            started.elapsed() < HANG_GUARD, // guard
-            "hang: the {key}: {seen}, wanted {wanted}"
-        );
     }
 }
 
@@ -271,21 +259,12 @@ async fn a_group_of_three_pars_made_red_sends_nine_bytes_on_ddp_and_dmx() {
     let cell = |column: u16| json!([column, 1]);
     let made = json!([{"name": "front", "members": [f(3), f(1), f(2)],
         "grid": {"columns": 3, "rows": 1, "cells": [cell(1), cell(2), cell(3)]}}]);
-    let started = Instant::now();
     loop {
-        let message = tokio::time::timeout(HANG_GUARD, subscriber.next())
-            .await
-            .expect("hang: no message came")
-            .unwrap()
-            .unwrap();
+        let message = subscriber.next().await.unwrap().unwrap();
         let reply: Value = serde_json::from_str(message.to_text().unwrap()).unwrap();
         if reply["Changed"]["groups"] == made {
             break;
         }
-        assert!(
-            started.elapsed() < HANG_GUARD, // guard
-            "hang: no Changed with the groups"
-        );
     }
     until_picture(&mut socket, "groups", &made).await;
     let group = json!({"Group": {"group": "front"}});

@@ -1,7 +1,6 @@
 //! A health reader that samples before the reroute and after the same USB port returns.
 
 use crate::output_common as usb;
-use crate::wire_common::HANG_GUARD;
 
 use engine::{
     Adapter, Begun, ChannelNumbers, Command, Device, Engine, Event, Outcome, OutputKind,
@@ -10,7 +9,7 @@ use engine::{
 use engine_core::health::{HealthEvent, HealthSample, RecoveredReason, status_events};
 use outputs::dmx_usb_pro::DmxUsbPro;
 use std::sync::atomic::Ordering;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 const RATE: Rate = Rate::FortyFour;
 
@@ -24,30 +23,19 @@ fn health_until(
     at: Duration,
     ready: impl Fn(Status) -> bool,
 ) -> HealthSample {
-    let started = Instant::now();
     loop {
         let mut sample = HealthSample::new(Duration::ZERO, 0, Status::NotFound);
         if engine.latest().health_sample(output(), &mut sample) && ready(sample.status) {
             return sample;
         }
-        assert!(
-            started.elapsed() < HANG_GUARD,
-            "hang: last sample: {:?}",
-            sample.status
-        ); // guard
         wakes.wake_at(at).unwrap();
     }
 }
 
 fn frame_with(wakes: &mut Wakes, mut at: Duration, expected: Outcome) -> Duration {
-    let started = Instant::now();
     loop {
         at = wakes.wake_at(at + RATE.period()).unwrap();
         loop {
-            assert!(
-                started.elapsed() < HANG_GUARD,
-                "hang: no frame with outcome {expected:?}"
-            ); // guard
             if let Some(outcome) = wakes.events().into_iter().find_map(|event| match event {
                 Event::Came { outcome, due, .. } if due == at => Some(outcome),
                 Event::Came { .. } | Event::Handed { .. } | Event::Counted { .. } => None,

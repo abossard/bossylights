@@ -11,12 +11,11 @@
 
 use crate::wire_common as common;
 
-use common::{HANG_GUARD, Heard, Socket, answer, command, connect, holds, open, send};
+use common::{Heard, Socket, answer, command, connect, holds, open, send};
 use engine::{Engine, Universes};
 use serde_json::{Value, json};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
-use std::time::Instant;
 
 const BLUE: [u8; 3] = [0, 0, 255];
 const GREEN: [u8; 3] = [0, 255, 0];
@@ -25,7 +24,6 @@ const DARK: [u8; 3] = [0, 0, 0];
 
 /// Waits until the adapter's last frame shows PAR 1 at `one` and PAR 2 at `two`.
 async fn until_dmx(heard: &Heard, one: [u8; 3], two: [u8; 3]) {
-    let started = Instant::now();
     loop {
         let dmx = heard
             .lock()
@@ -35,39 +33,28 @@ async fn until_dmx(heard: &Heard, one: [u8; 3], two: [u8; 3]) {
         if dmx == Some((one, two)) {
             return;
         }
-        assert!(
-            started.elapsed() < HANG_GUARD, // guard
-            "hang: 1 to 6: {dmx:?}, wanted {one:?} {two:?}"
-        );
         tokio::task::yield_now().await;
     }
 }
 
 /// Waits until the adapter's last frame shows PAR 2's dimmer at `byte`.
 async fn until_dimmer(heard: &Heard, byte: u8) {
-    let started = Instant::now();
     loop {
         let dimmer = heard.lock().unwrap().last().map(|c| c[6]);
         if dimmer == Some(byte) {
             return;
         }
-        assert!(
-            started.elapsed() < HANG_GUARD, // guard
-            "hang: 7: {dimmer:?}, wanted {byte}"
-        );
         tokio::task::yield_now().await;
     }
 }
 
 /// Sends `command` until the library is read, then its answer.
 async fn once_read(socket: &mut Socket, sent: &Value) -> Value {
-    let started = Instant::now();
     loop {
         let reply = command(socket, sent.clone()).await;
         if reply != json!({"Refused": {"reason": "NoSuchFixture"}}) {
             return reply;
         }
-        assert!(started.elapsed() < HANG_GUARD, "hang: no library"); // guard
         tokio::task::yield_now().await;
     }
 }
@@ -75,17 +62,12 @@ async fn once_read(socket: &mut Socket, sent: &Value) -> Value {
 /// Waits until the picture at `pointer` is `wanted`. The picture can have more fields than
 /// `wanted` names.
 async fn until_picture(socket: &mut Socket, pointer: &str, wanted: &Value) {
-    let started = Instant::now();
     loop {
         send(socket, &json!("Query")).await;
         let seen = answer(socket).await["Picture"].pointer(pointer).cloned();
         if seen.as_ref().is_some_and(|seen| holds(seen, wanted)) {
             return;
         }
-        assert!(
-            started.elapsed() < HANG_GUARD, // guard
-            "hang: {pointer}: {seen:?}, wanted {wanted}"
-        );
     }
 }
 

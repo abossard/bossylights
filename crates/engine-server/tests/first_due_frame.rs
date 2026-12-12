@@ -13,13 +13,13 @@
 
 mod common;
 
-use common::{HANG_GUARD, Heard, Socket, command, connect, open, send, serve};
+use common::{Heard, Socket, command, connect, open, send, serve};
 use engine::{Engine, Event, Outcome, Rate, Universes, Wakes};
 use serde_json::{Value, json};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::thread;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 use tokio::net::UdpSocket;
 use tokio::task::block_in_place;
 
@@ -116,7 +116,6 @@ impl Seen {
 
     /// Waits until every frame handed over so far is on the wire: each output drained.
     async fn drain(&mut self) {
-        let started = Instant::now();
         let mut packet = vec![0; 1500];
         while self
             .wire()
@@ -137,12 +136,6 @@ impl Seen {
             for (on_wire, handed) in wire.iter().zip(&self.handed) {
                 assert!(on_wire.len() <= handed.len(), "more frames than hand-overs");
             }
-            assert!(
-                started.elapsed() < HANG_GUARD, // guard
-                "hang: on the wire {:?}, handed over {:?}",
-                wire.map(|w| w.len()),
-                self.handed.each_ref().map(Vec::len)
-            );
         }
     }
 
@@ -234,18 +227,11 @@ async fn first_frame(side: Side, ddp: &str, dmx: &str) {
         start + periods[n] * u32::try_from(k).unwrap()
     });
     // until each output was handed that slot, and what came of every slot up to it is back
-    let started = Instant::now();
     while (0..OUTPUTS).any(|n| {
         seen.handed[n].last().is_none_or(|last| last.due < first[n])
             || seen.outcomes(n, first[n]).is_none()
     }) {
         seen.wake(&mut wakes).await;
-        assert!(
-            started.elapsed() < HANG_GUARD, // guard
-            "hang: {case}: first slots {first:?}, handed {:?}, came {:?}",
-            seen.handed,
-            seen.came
-        );
     }
     let wire = seen.wire();
     for (n, on_wire) in wire.iter().enumerate() {
@@ -305,7 +291,6 @@ async fn a_full_adapter_queue_drops_the_frame_and_does_not_hold_the_output_besid
     let udp = UdpSocket::bind("127.0.0.1:0").await.unwrap();
     let (mut socket, mut wakes) = start(None, &stop, &udp, "60", "44").await;
     let mut seen = Seen::new(udp, Heard::default());
-    let started = Instant::now();
     let dropped = loop {
         let now = block_in_place(|| wakes.wake()).unwrap();
         seen.take(&mut wakes);
@@ -315,12 +300,6 @@ async fn a_full_adapter_queue_drops_the_frame_and_does_not_hold_the_output_besid
             thread::sleep(Duration::from_millis(2)); // poll: the output's thread takes the frame
             block_in_place(|| wakes.wake_at(now)).unwrap();
             seen.take(&mut wakes);
-            assert!(
-                started.elapsed() < HANG_GUARD, // guard
-                "hang: handed {:?}, came {:?}",
-                seen.handed[1],
-                seen.came[1]
-            );
         }
         if let Some(at) = seen.came[1]
             .iter()
@@ -328,11 +307,6 @@ async fn a_full_adapter_queue_drops_the_frame_and_does_not_hold_the_output_besid
         {
             break at;
         }
-        assert!(
-            started.elapsed() < HANG_GUARD, // guard
-            "hang: the adapter took every frame: {:?}",
-            seen.came[1]
-        );
     };
     // The adapter took frames until its queue was full, then dropped the newest at once:
     // no newer frame was handed over before it came back, so none was passed over.
@@ -355,29 +329,18 @@ async fn a_full_adapter_queue_drops_the_frame_and_does_not_hold_the_output_besid
         came.iter()
             .any(|came| came.due > drop.due && came.outcome == Outcome::Accepted)
     };
-    let started = Instant::now();
     while seen.outcomes(0, until).is_none() || !taken_after(&seen.came[0]) {
         block_in_place(|| wakes.wake()).unwrap();
         seen.take(&mut wakes);
-        assert!(
-            started.elapsed() < HANG_GUARD, // guard
-            "hang: DDP came {:?}",
-            seen.came[0]
-        );
     }
     // the picture counts it
     block_in_place(|| wakes.run());
-    let started = Instant::now();
     loop {
         send(&mut socket, &json!("Query")).await;
         let picture = common::answer(&mut socket).await;
         if picture["Picture"]["state"]["outputs"][1]["counters"]["dropped"].as_u64() > Some(0) {
             break;
         }
-        assert!(
-            started.elapsed() < HANG_GUARD, // guard
-            "hang: {picture}"
-        );
     }
     send(&mut socket, &json!("Stop")).await;
     stop.store(true, Ordering::Relaxed);

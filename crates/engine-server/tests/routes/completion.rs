@@ -11,6 +11,8 @@ fn a_press_already_due_on_the_old_run_reaches_the_wire_before_reroute_acceptance
                 gate: gate.take(),
             }))
         }));
+        // After the engine: a failed assert drops the gate first, and the engine can stop.
+        let release = release;
         let set = |first| Command::SetOutput {
             output: output(1),
             kind,
@@ -21,7 +23,7 @@ fn a_press_already_due_on_the_old_run_reaches_the_wire_before_reroute_acceptance
         hold(&mut sender, 512, 91);
         sender.send(set(1)).unwrap();
         let first = wakes.wake().unwrap();
-        taking.recv_timeout(HANG_GUARD).expect("hang: the adapter took no frame");
+        taking.recv().unwrap();
 
         let Begun::Opening(opening) = sender.begin(set(2), &[]).unwrap() else {
             panic!("a shifted run needs a new lane");
@@ -94,7 +96,6 @@ fn a_reroute_keeps_the_old_lanes_last_completed_failure() {
     wakes.wake_at(first).unwrap();
     let ready = opening.open();
     let mut read = |at, first, failed| {
-        let started = Instant::now();
         loop {
             engine.latest();
             wakes.wake_at(at).unwrap();
@@ -107,16 +108,11 @@ fn a_reroute_keeps_the_old_lanes_last_completed_failure() {
                 assert!(snapshot.health_sample(output(1), &mut health));
                 break (out.connection(), health.status);
             }
-            assert!(
-                started.elapsed() < HANG_GUARD,
-                "hang: last state: {:?}",
-                snapshot.output(output(1))
-            ); // guard
         }
     };
     hold(&mut sender, 0, 73);
     let due = wakes.wake().unwrap();
-    assert_eq!(failures.recv_timeout(HANG_GUARD).expect("hang: no failure came"), 73);
+    assert_eq!(failures.recv().unwrap(), 73);
     let reconnecting = Status::Reconnecting { failures: 1 };
     assert_eq!(read(due, 1, 1), (reconnecting, reconnecting));
 
@@ -124,9 +120,9 @@ fn a_reroute_keeps_the_old_lanes_last_completed_failure() {
     // tick to collect its result. The first new-route send then fails as well.
     wakes.wake().unwrap();
     sender.finish(ready).unwrap();
-    assert_eq!(failures.recv_timeout(HANG_GUARD).expect("hang: no failure came"), 73);
+    assert_eq!(failures.recv().unwrap(), 73);
     let due = wakes.wake().unwrap();
-    assert_eq!(failures.recv_timeout(HANG_GUARD).expect("hang: no failure came"), 91);
+    assert_eq!(failures.recv().unwrap(), 91);
     let status = read(due, 2, 1);
     hold(&mut sender, 512, 21);
     wakes.wake().unwrap();
@@ -160,9 +156,9 @@ fn stopping_at_an_unfinished_cutoff_returns_the_writer_without_another_wake() {
     thread::scope(|scope| {
         scope.spawn(move || finished.send(handoff.wait()).unwrap());
         sender.stop_outputs();
-        let result = answer.recv_timeout(HANG_GUARD);
+        let result = answer.recv();
         wakes.finish().unwrap();
-        let result = result.expect("hang: the writer did not answer");
+        let result = result.unwrap();
         assert!(!result, "T13 cancels the writer waiting at T5");
     });
     socket.set_nonblocking(true).unwrap();

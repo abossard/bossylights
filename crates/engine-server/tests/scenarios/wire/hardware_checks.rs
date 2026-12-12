@@ -14,7 +14,7 @@
 
 use crate::wire_common as common;
 
-use common::{HANG_GUARD, Heard, answer, command, connect, send, serve};
+use common::{Heard, answer, command, connect, send, serve};
 use engine::{Engine, Universes};
 use serde_json::{Value, json};
 use std::io::{BufRead, BufReader};
@@ -23,7 +23,7 @@ use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Output, Stdio};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::time::{Duration, Instant};
+use std::time::Duration;
 use std::{fs, thread};
 
 /// A served engine with no output, adapter 1 a fake DMX USB Pro that answers label 3 with
@@ -52,9 +52,8 @@ impl Rig {
         }
     }
 
-    /// Runs `npm run hardware:<check>` as the owner does, with `options`. Its waits are
-    /// hang guards as long as the test's; the test waits for it off the served engine's
-    /// threads.
+    /// Runs `npm run hardware:<check>` as the owner does, with `options`. With `--wait 0`,
+    /// its waits have no limit. The test waits for it off the threads of the served engine.
     async fn check(&self, check: &str, options: &[&str]) -> Output {
         finish(self.start(check, options)).await
     }
@@ -66,7 +65,7 @@ impl Rig {
             .arg(script)
             .arg(check)
             .args(["--engine", &self.address.to_string()])
-            .args(["--wait", &HANG_GUARD.as_secs().to_string()])
+            .args(["--wait", "0"])
             .args(options)
             .stdout(Stdio::piped())
             .stderr(Stdio::piped())
@@ -98,15 +97,12 @@ impl Rig {
     /// Waits until the patch is empty: the engine takes an `Unpatch` for its next frame.
     async fn until_unpatched(&self) {
         let mut socket = connect(self.address).await;
-        let started = Instant::now();
         loop {
             send(&mut socket, &json!("Query")).await;
             let patch = answer(&mut socket).await["Picture"]["patch"].clone();
             if patch == json!([]) {
                 return;
             }
-            let hung = started.elapsed() > HANG_GUARD; // guard
-            assert!(!hung, "hang: a fixture stays patched: {patch}");
             tokio::time::sleep(Duration::from_millis(10)).await; // poll
         }
     }
@@ -115,11 +111,8 @@ impl Rig {
 /// What a started check printed, once it ended. The test waits for it off the served
 /// engine's threads.
 async fn finish(child: Child) -> Output {
-    let run = tokio::task::spawn_blocking(move || child.wait_with_output().unwrap());
-    let limit = HANG_GUARD * 2; // guard
-    tokio::time::timeout(limit, run)
+    tokio::task::spawn_blocking(move || child.wait_with_output().unwrap())
         .await
-        .expect("hang: the check never ended")
         .unwrap()
 }
 
@@ -175,7 +168,6 @@ fn library(files: &[&str]) -> PathBuf {
 
 /// Waits until the adapter heard a frame after the one at `lit`, with every slot at 0.
 fn until_dark(heard: &Heard, lit: usize) {
-    let started = Instant::now();
     loop {
         let dark = {
             let heard = heard.lock().unwrap();
@@ -184,8 +176,6 @@ fn until_dark(heard: &Heard, lit: usize) {
         if dark {
             return;
         }
-        let hung = started.elapsed() > HANG_GUARD; // guard
-        assert!(!hung, "hang: the light never went dark");
         thread::sleep(Duration::from_millis(10)); // poll
     }
 }
@@ -215,13 +205,10 @@ fn options(light: &Light, seconds: &'static str) -> [&'static str; 10] {
 async fn until_lit(heard: &Heard, on: &[u8]) -> usize {
     let (heard, on) = (Arc::clone(heard), frame(on));
     let lit = move || {
-        let started = Instant::now();
         loop {
             if let Some(at) = heard.lock().unwrap().iter().position(|slots| slots == &on) {
                 return at;
             }
-            let hung = started.elapsed() > HANG_GUARD; // guard
-            assert!(!hung, "hang: the light never went on");
             thread::sleep(Duration::from_millis(10)); // poll
         }
     };
@@ -230,10 +217,7 @@ async fn until_lit(heard: &Heard, on: &[u8]) -> usize {
 
 /// Waits until the adapter heard 2 frames more than `count`.
 fn until_more(heard: &Heard, count: usize) {
-    let started = Instant::now();
     while heard.lock().unwrap().len() < count + 2 {
-        let hung = started.elapsed() > HANG_GUARD; // guard
-        assert!(!hung, "hang: no frame came");
         thread::sleep(Duration::from_millis(10)); // poll
     }
 }
@@ -398,12 +382,9 @@ async fn a_fixture_an_earlier_check_left_is_removed_first() {
     }});
     // the library is read in the background: the first patches may find nothing
     let mut socket = connect(rig.address).await;
-    let started = Instant::now();
     while command(&mut socket, left.clone()).await
         == json!({"Refused": {"reason": "NoSuchFixture"}})
     {
-        let hung = started.elapsed() > HANG_GUARD; // guard
-        assert!(!hung, "hang: no library");
         tokio::time::sleep(Duration::from_millis(10)).await; // poll
     }
     let run = rig.check("light", &options(&GENERIC_RGB, "0")).await;
@@ -453,11 +434,7 @@ async fn ctrl_c_while_the_light_is_on_makes_it_dark() {
             }
         }
     });
-    let limit = HANG_GUARD; // guard
-    let lines = tokio::time::timeout(limit, on)
-        .await
-        .expect("hang: the light never went on")
-        .unwrap();
+    let lines = on.await.unwrap();
     let lit = until_lit(&rig.heard, &[255; 3]).await;
     let interrupt = Command::new("kill")
         .args(["-INT", &check.id().to_string()])

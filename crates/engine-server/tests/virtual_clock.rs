@@ -5,7 +5,7 @@
 #[path = "common/mod.rs"]
 mod common;
 
-use common::{HANG_GUARD, Heard, command, connect, send, taken};
+use common::{Heard, command, connect, send, taken};
 use engine::{Adapter, Engine, Open, OutputKind, OutputNumber, Universes};
 use engine_server::Virtual;
 use outputs::dmx_usb_pro::DmxUsbPro;
@@ -80,14 +80,9 @@ async fn run() -> Run {
     );
     advanced.push(measured);
     send(&mut socket, &json!("Stop")).await;
-    let mut engine = tokio::time::timeout(HANG_GUARD, served)
-        .await
-        .expect("hang: the server did not stop")
-        .unwrap()
-        .unwrap();
+    let mut engine = served.await.unwrap().unwrap();
     let [ddp, dmx] = [1, 2].map(|n| accepted(&mut engine, n));
-    let started = Instant::now();
-    while heard.lock().unwrap().len() < dmx && started.elapsed() < HANG_GUARD {
+    while heard.lock().unwrap().len() < dmx {
         thread::sleep(Duration::from_millis(1)); // poll the reader of the fake port
     }
     stop.store(true, Ordering::Relaxed);
@@ -123,10 +118,7 @@ async fn advance(address: SocketAddr, span: u64) -> Value {
     let mut tcp = TcpStream::connect(address).await.unwrap();
     tcp.write_all(request.as_bytes()).await.unwrap();
     let mut response = String::new();
-    tokio::time::timeout(HANG_GUARD, tcp.read_to_string(&mut response))
-        .await
-        .expect("hang: no reply to the advance")
-        .unwrap();
+    tcp.read_to_string(&mut response).await.unwrap();
     assert!(response.starts_with("HTTP/1.1 200"), "{response}");
     let (_, body) = response.split_once("\r\n\r\n").unwrap();
     let mut reply: Value = serde_json::from_str(body).unwrap();

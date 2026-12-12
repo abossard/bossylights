@@ -2,8 +2,8 @@
 
 use super::{answer, command, open, send, set};
 use crate::common::{
-    ExclusiveDmx, HANG_GUARD, LARGE_REPLY, SMALL_BUFFER, Socket, connect_unread, reply_cut,
-    reply_started, seed_large_show, stop_close, taken,
+    ExclusiveDmx, LARGE_REPLY, SMALL_BUFFER, Socket, connect_unread, reply_cut, reply_started,
+    seed_large_show, stop_close, taken,
 };
 use axum::serve::ListenerExt;
 use engine::{Engine, Event, Sender, Universes};
@@ -16,7 +16,6 @@ use std::path::PathBuf;
 use std::time::Duration;
 use tokio::net::TcpListener;
 use tokio::task::{JoinHandle, block_in_place};
-use tokio::time::timeout;
 
 type Served = JoinHandle<io::Result<Engine>>;
 
@@ -57,11 +56,7 @@ async fn serve(
 /// The actual reply is larger than the two effective TCP buffers put together.
 async fn query_fills_socket(address: SocketAddr, reader: &mut Socket) -> Socket {
     send(reader, &json!("Query")).await;
-    let sample = timeout(HANG_GUARD, reader.next())
-        .await
-        .expect("hang: no sample reply")
-        .unwrap()
-        .unwrap();
+    let sample = reader.next().await.unwrap().unwrap();
     assert!(
         sample.len() > LARGE_REPLY,
         "the actual reply was {} bytes",
@@ -80,10 +75,7 @@ async fn stop(reader: &mut Socket) {
 }
 
 async fn ended(server: Served) -> io::Result<Engine> {
-    timeout(HANG_GUARD, server)
-        .await
-        .expect("hang: serve did not return with the reply held")
-        .unwrap()
+    server.await.unwrap()
 }
 
 /// S1: a client that does not read cannot keep a clean Stop from returning the engine.
@@ -101,17 +93,13 @@ async fn a_stop_releases_a_blocked_reply_without_handing_new_dmx() {
         "name": "PAR 1", "maker": "Generic", "model": "Generic RGB", "mode": "RGB",
         "at": {"universe": 1, "address": 37},
     }});
-    let patched = timeout(HANG_GUARD, async {
-        loop {
-            let reply = command(&mut b, patch.clone()).await;
-            if reply != json!({"Refused": {"reason": "NoSuchFixture"}}) {
-                break reply;
-            }
-            tokio::task::yield_now().await;
+    let patched = loop {
+        let reply = command(&mut b, patch.clone()).await;
+        if reply != json!({"Refused": {"reason": "NoSuchFixture"}}) {
+            break reply;
         }
-    })
-    .await
-    .expect("hang: the library was not read");
+        tokio::task::yield_now().await;
+    };
     assert_eq!(patched, json!({"Patched": {"fixture": 1}}));
     assert_eq!(
         command(
@@ -130,14 +118,10 @@ async fn a_stop_releases_a_blocked_reply_without_handing_new_dmx() {
     assert!(taken(&answer(&mut b).await));
     let mut frame = [0; 512];
     frame[0] = 200;
-    timeout(HANG_GUARD, async {
-        while !usb.heard.lock().unwrap().contains(&frame) {
-            block_in_place(|| wakes.wake()).unwrap();
-            tokio::time::sleep(Duration::from_millis(1)).await; // poll
-        }
-    })
-    .await
-    .expect("hang: no complete ENTTEC frame at 1/1 = 200");
+    while !usb.heard.lock().unwrap().contains(&frame) {
+        block_in_place(|| wakes.wake()).unwrap();
+        tokio::time::sleep(Duration::from_millis(1)).await; // poll
+    }
     assert!(
         serialport::new(&usb.port, 0).open_native().is_err(),
         "the engine holds the port exclusively"
@@ -168,14 +152,10 @@ async fn a_stop_releases_a_blocked_reply_without_handing_new_dmx() {
         "Generic RGB"
     );
     let port = usb.port.clone();
-    timeout(
-        HANG_GUARD,
-        tokio::task::spawn_blocking(move || serialport::new(port, 0).open_native()),
-    )
-    .await
-    .expect("hang: the USB port did not reopen")
-    .unwrap()
-    .unwrap();
+    tokio::task::spawn_blocking(move || serialport::new(port, 0).open_native())
+        .await
+        .unwrap()
+        .unwrap();
     let heard = usb.heard.lock().unwrap();
     assert!(heard.contains(&frame));
     assert!(

@@ -6,15 +6,12 @@
 
 mod common;
 
-use common::{
-    HANG_GUARD, Heard, Socket, answer, command, connect, holds, open, record, send, taken,
-};
+use common::{Heard, Socket, answer, command, connect, holds, open, record, send, taken};
 use engine::{Engine, Universes};
 use serde_json::{Value, json};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
-use std::time::Instant;
 use tokio::task::JoinHandle;
 
 type Served = JoinHandle<std::io::Result<Engine>>;
@@ -52,29 +49,22 @@ async fn serve(
 
 /// Waits until the adapter's last frame has `bytes` from 37 on.
 async fn until_dmx(heard: &Heard, bytes: [u8; 3]) {
-    let started = Instant::now();
     loop {
         let dmx = heard.lock().unwrap().last().map(|c| [c[36], c[37], c[38]]);
         if dmx == Some(bytes) {
             return;
         }
-        assert!(
-            started.elapsed() < HANG_GUARD, // guard
-            "hang: from 37: {dmx:?}, wanted {bytes:?}"
-        );
         tokio::task::yield_now().await;
     }
 }
 
 /// Sends `command` until the library is read, then its answer.
 async fn once_read(socket: &mut Socket, sent: &Value) -> Value {
-    let started = Instant::now();
     loop {
         let reply = command(socket, sent.clone()).await;
         if reply != json!({"Refused": {"reason": "NoSuchFixture"}}) {
             return reply;
         }
-        assert!(started.elapsed() < HANG_GUARD, "hang: no library"); // guard
         tokio::task::yield_now().await;
     }
 }
@@ -82,17 +72,12 @@ async fn once_read(socket: &mut Socket, sent: &Value) -> Value {
 /// Waits until the picture at `pointer` is `wanted`: a picture may be a frame behind
 /// the wire. The picture can have more fields than `wanted` names.
 async fn until_picture(socket: &mut Socket, pointer: &str, wanted: &Value) {
-    let started = Instant::now();
     loop {
         send(socket, &json!("Query")).await;
         let seen = answer(socket).await["Picture"].pointer(pointer).cloned();
         if seen.as_ref().is_some_and(|seen| holds(seen, wanted)) {
             return;
         }
-        assert!(
-            started.elapsed() < HANG_GUARD, // guard
-            "hang: {pointer}: {seen:?}, wanted {wanted}"
-        );
     }
 }
 

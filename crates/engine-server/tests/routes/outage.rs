@@ -11,7 +11,7 @@ async fn a_refused_reroute_keeps_the_old_run_sending_during_open() {
                 return outputs::open(kind);
             }
             entered.send(()).unwrap();
-            gate.recv_timeout(HANG_GUARD).expect("hang: the test did not open the gate");
+            let _ = gate.recv();
             Err(std::io::ErrorKind::NotFound.into())
         }),
     )
@@ -35,8 +35,7 @@ async fn a_refused_reroute_keeps_the_old_run_sending_during_open() {
     wakes.events();
 
     common::send(&mut writer, &json!({"Send": {"command": set(2)}})).await;
-    tokio::task::block_in_place(|| reopening.recv_timeout(HANG_GUARD))
-        .expect("hang: no reopen came");
+    tokio::task::block_in_place(|| reopening.recv()).unwrap();
     assert_eq!(common::command(&mut other, press(91)).await, "Accepted");
     let period = Rate::Sixty.period();
     let at = wakes.wake_at(at + period).unwrap();
@@ -70,17 +69,13 @@ async fn a_refused_reroute_keeps_the_old_run_sending_during_open() {
 }
 
 async fn output_picture(desk: &mut common::Socket, until: impl Fn(&Value) -> bool) -> Value {
-    tokio::time::timeout(HANG_GUARD, async {
-        loop {
-            common::send(desk, &json!("Query")).await;
-            let reply = common::answer(desk).await;
-            if until(&reply["Picture"]["state"]["outputs"][0]) {
-                return reply;
-            }
+    loop {
+        common::send(desk, &json!("Query")).await;
+        let reply = common::answer(desk).await;
+        if until(&reply["Picture"]["state"]["outputs"][0]) {
+            return reply;
         }
-    })
-    .await
-    .expect("hang: an output picture matching the requested state")
+    }
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
@@ -139,7 +134,6 @@ async fn accepting_a_reroute_does_not_hide_the_adapters_existing_outage() {
 }
 
 fn state_until(engine: &mut Engine, ready: impl Fn(Output) -> bool) -> Output {
-    let started = Instant::now();
     loop {
         let state = engine
             .fresh()
@@ -148,10 +142,6 @@ fn state_until(engine: &mut Engine, ready: impl Fn(Output) -> bool) -> Output {
         if let Some(state) = state.filter(|state| ready(*state)) {
             return state;
         }
-        assert!(
-            started.elapsed() < HANG_GUARD,
-            "hang: last output state: {state:?}"
-        ); // guard
     }
 }
 
@@ -250,11 +240,13 @@ fn a_resize_that_will_be_refused_keeps_sending_the_old_run_while_it_opens() {
                 return outputs::open(kind);
             }
             entered.send(()).unwrap();
-            gate.recv_timeout(HANG_GUARD).expect("hang: the test did not open the gate");
+            let _ = gate.recv();
             Err(std::io::ErrorKind::NotFound.into())
         }),
     )
     .unwrap();
+    // After the engine: a failed assert drops the gate first, and the engine can stop.
+    let release = release;
     let set = |count| Command::SetOutput {
         output: output(1),
         kind,
@@ -272,7 +264,7 @@ fn a_resize_that_will_be_refused_keeps_sending_the_old_run_while_it_opens() {
     };
     wakes.wake_at(initial).unwrap();
     let worker = thread::spawn(|| restart.open());
-    opening.recv_timeout(HANG_GUARD).expect("hang: no open began");
+    opening.recv().unwrap();
 
     wakes.events();
     sender
@@ -285,7 +277,6 @@ fn a_resize_that_will_be_refused_keeps_sending_the_old_run_while_it_opens() {
         })
         .unwrap();
     let due = wakes.wake().unwrap();
-    let started = Instant::now();
     let outcome = loop {
         if let Some(outcome) = wakes.events().into_iter().find_map(|event| match event {
             Event::Came {
@@ -297,7 +288,6 @@ fn a_resize_that_will_be_refused_keeps_sending_the_old_run_while_it_opens() {
         }) {
             break outcome;
         }
-        assert!(started.elapsed() < HANG_GUARD, "hang: due frame never completed"); // guard
         wakes.wake_at(due).unwrap();
     };
     let marker = (outcome == Outcome::Accepted).then(|| first_rgb_slot(&wire));
@@ -369,14 +359,10 @@ async fn a_press_reaches_the_accepted_output_while_its_replacement_lane_starts()
     .await;
 
     // Apply the pending route work without advancing the output's due time.
-    tokio::time::timeout(HANG_GUARD, async {
-        while starting.try_recv().is_err() {
-            wakes.wake_at(start).unwrap();
-            tokio::task::yield_now().await;
-        }
-    })
-    .await
-    .expect("hang: the replacement reaches Lane::start");
+    while starting.try_recv().is_err() {
+        wakes.wake_at(start).unwrap();
+        tokio::task::yield_now().await;
+    }
     let _ = wakes.events();
     socket.set_nonblocking(true).unwrap();
     while socket.recv(&mut [0; 1500]).is_ok() {}

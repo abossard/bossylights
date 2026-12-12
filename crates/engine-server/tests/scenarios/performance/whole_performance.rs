@@ -4,13 +4,13 @@
 
 use crate::wire_common as common;
 
-use common::{HANG_GUARD, Heard, Socket, answer, command, connect, open, send};
+use common::{Heard, Socket, answer, command, connect, open, send};
 use engine::{Engine, Event, Outcome, Universes, Wakes};
 use serde_json::{Value, json};
 use std::path::Path;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::time::{Duration, Instant};
+use std::time::Duration;
 use tokio::net::{TcpListener, UdpSocket};
 use tokio::task::{JoinHandle, block_in_place};
 
@@ -269,26 +269,18 @@ impl Desk {
         }
         let bytes = pixels.concat();
         if handed[0] {
-            let waited = Instant::now();
             loop {
                 if let Some(frame) = self.heard.lock().unwrap().get(self.dmx_index) {
                     assert_eq!(&frame[..6], &bytes, "DMX at {at:?}");
                     self.dmx_index += 1;
                     break;
                 }
-                assert!(
-                    waited.elapsed() < HANG_GUARD, // guard
-                    "hang: no DMX at {at:?}"
-                );
                 tokio::time::sleep(Duration::from_millis(1)).await; // poll
             }
         }
         if handed[1] {
             let mut packet = [0; 1500];
-            let count = tokio::time::timeout(HANG_GUARD, self.udp.recv(&mut packet))
-                .await
-                .expect("hang: no DDP frame came")
-                .unwrap();
+            let count = self.udp.recv(&mut packet).await.unwrap();
             // One universe of whole RGB pixels, from offset zero, with PUSH.
             assert_eq!(count, 10 + 510);
             assert_eq!(packet[0] & 1, 1);
@@ -365,7 +357,6 @@ impl Desk {
         self.accepted(json!({"SetChannel":{"channel":{"universe":1,"address":7},"value":91}}))
             .await;
         let at = self.launch + Duration::from_millis(1008);
-        let waited = Instant::now();
         loop {
             block_in_place(|| self.wakes.wake_at(at)).unwrap();
             let picture = self.picture().await;
@@ -378,7 +369,6 @@ impl Desk {
                 assert_eq!(picture["lights"][0]["intensity"], 65535);
                 return;
             }
-            assert!(waited.elapsed() < HANG_GUARD, "hang: no live picture"); // guard
             tokio::time::sleep(engine::BEAT).await; // poll
         }
     }

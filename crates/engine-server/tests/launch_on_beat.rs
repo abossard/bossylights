@@ -10,12 +10,12 @@
 
 mod common;
 
-use common::{HANG_GUARD, Heard, Socket, answer, command, connect, open, saved_cue, send};
+use common::{Heard, Socket, answer, command, connect, open, saved_cue, send};
 use engine::{Device, Engine, Event, Open, Outcome, Universes, Wakes};
 use serde_json::{Value, json};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
-use std::time::{Duration, Instant};
+use std::time::Duration;
 use tokio::task::block_in_place;
 
 const RED: [u8; 3] = [255, 0, 0];
@@ -96,10 +96,7 @@ impl Desk {
             "name": "PAR", "maker": "Generic", "model": "Generic RGB",
             "mode": "RGB", "at": {"universe": 1, "address": 1},
         }});
-        let started = Instant::now();
-        while command(s, patch.clone()).await != json!({"Patched": {"fixture": 1}}) {
-            assert!(started.elapsed() < HANG_GUARD, "hang: no library"); // guard
-        }
+        while command(s, patch.clone()).await != json!({"Patched": {"fixture": 1}}) {}
         // looks 1, 2 and 3
         for colour in [RED, GREEN, BLUE] {
             saved_cue(s, colour).await;
@@ -167,12 +164,7 @@ impl Desk {
         let at = self.time(ms);
         assert_eq!(block_in_place(|| self.wakes.wake_at(at)).unwrap(), at);
         let (due, mut dropped) = self.count_at(at);
-        let started = Instant::now();
         while self.heard.lock().unwrap().len() + self.dropped < self.handed {
-            assert!(
-                started.elapsed() < HANG_GUARD, // guard
-                "hang: frames not on the wire"
-            );
             tokio::time::sleep(Duration::from_millis(1)).await; // poll
             assert_eq!(block_in_place(|| self.wakes.wake_at(at)).unwrap(), at);
             dropped.extend(self.count_at(at).1);
@@ -217,16 +209,11 @@ impl Desk {
     async fn picture(&mut self, ms: u64) -> Value {
         self.at(ms).await;
         let first = self.wakes.woke();
-        let started = Instant::now();
         loop {
             let state = self.query().await;
             if state["frame"].as_u64().unwrap() >= first {
                 return state;
             }
-            assert!(
-                started.elapsed() < HANG_GUARD, // guard
-                "hang: not painted: {state}"
-            );
             self.at(ms).await;
         }
     }

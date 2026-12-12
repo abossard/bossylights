@@ -2,14 +2,12 @@
 
 mod common;
 
-use common::{
-    HANG_GUARD, Heard, Socket, answer, command, connect, open, saved_cue, send, serve, taken,
-};
+use common::{Heard, Socket, answer, command, connect, open, saved_cue, send, serve, taken};
 use engine::{Engine, Universes, Wakes};
 use serde_json::{Value, json};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::time::{Duration, Instant};
+use std::time::Duration;
 use tokio::task::block_in_place;
 
 /// Only one test holds the fake port at a time.
@@ -53,16 +51,11 @@ async fn start(socket: &mut Socket, look: u16) -> Value {
 async fn shows<const N: usize>(wakes: &Wakes, heard: &Heard, at: Duration, expected: [u8; N]) {
     let next = heard.lock().unwrap().len();
     assert_eq!(block_in_place(|| wakes.wake_at(at)).unwrap(), at);
-    let waited = Instant::now();
     loop {
         if let Some(frame) = heard.lock().unwrap().get(next) {
             assert_eq!(frame[..N], expected, "at {at:?}");
             return;
         }
-        assert!(
-            waited.elapsed() < HANG_GUARD, // guard
-            "hang: no DMX at {at:?}"
-        );
         tokio::time::sleep(Duration::from_millis(1)).await; // poll
     }
 }
@@ -97,7 +90,6 @@ async fn pixel_desk(pixels: u16) -> (Socket, Wakes, Heard, Arc<AtomicBool>, Dura
 /// Wait until the reader has published the last stepped frame, including any wake
 /// needed to hand back an outstanding snapshot. The clock then stays on that frame.
 async fn picture_at(socket: &mut Socket, wakes: &Wakes, at: Duration) -> Value {
-    let waited = Instant::now();
     loop {
         send(socket, &json!("Query")).await;
         let reply = answer(socket).await;
@@ -106,10 +98,6 @@ async fn picture_at(socket: &mut Socket, wakes: &Wakes, at: Duration) -> Value {
         if picture["state"]["frame"].as_u64() == Some(frame) {
             return picture.clone();
         }
-        assert!(
-            waited.elapsed() < HANG_GUARD, // guard
-            "hang: no picture of frame {frame}"
-        );
         block_in_place(|| wakes.wake_at(at)).unwrap();
         tokio::time::sleep(engine::BEAT).await; // let the snapshot reader poll
     }

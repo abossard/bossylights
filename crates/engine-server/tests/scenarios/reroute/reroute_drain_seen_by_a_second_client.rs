@@ -2,7 +2,6 @@
 
 use crate::output_stream as stream;
 use crate::wire_common as common;
-use crate::wire_common::HANG_GUARD;
 
 use engine::{Color, Device, Engine, Outcome, Rate, Universes, Wakes};
 use futures_util::{FutureExt, StreamExt};
@@ -24,9 +23,7 @@ impl Device for Drain {
     fn finish_route(&mut self) {
         if let Some((entered, release)) = self.gate.take() {
             entered.send(()).unwrap();
-            release
-                .recv_timeout(HANG_GUARD)
-                .expect("hang: the test did not release");
+            let _ = release.recv();
         }
         self.device.finish_route();
     }
@@ -34,18 +31,14 @@ impl Device for Drain {
 
 async fn next_picture(client: &mut common::Socket, wakes: &Wakes, at: Duration) -> Value {
     let before = wakes.woke();
-    tokio::time::timeout(HANG_GUARD, async {
-        loop {
-            wakes.wake_at(at).unwrap();
-            common::send(client, &json!("Query")).await;
-            let answer = common::answer(client).await;
-            if answer["Picture"]["state"]["frame"].as_u64().unwrap() > before {
-                return answer["Picture"].clone();
-            }
+    loop {
+        wakes.wake_at(at).unwrap();
+        common::send(client, &json!("Query")).await;
+        let answer = common::answer(client).await;
+        if answer["Picture"]["state"]["frame"].as_u64().unwrap() > before {
+            return answer["Picture"].clone();
         }
-    })
-    .await
-    .expect("hang: a picture from a new wake")
+    }
 }
 
 // proves: f-reroute
@@ -98,14 +91,10 @@ async fn a_second_clients_picture_keeps_the_old_run_until_the_reroute_is_accepte
     assert_eq!(first_slot(), 11);
 
     common::send(&mut writer, &json!({"Send": {"command": set(2)}})).await;
-    tokio::time::timeout(HANG_GUARD, async {
-        while draining.try_recv().is_err() {
-            wakes.wake_at(at).unwrap();
-            tokio::task::yield_now().await;
-        }
-    })
-    .await
-    .expect("hang: the old adapter starts draining");
+    while draining.try_recv().is_err() {
+        wakes.wake_at(at).unwrap();
+        tokio::task::yield_now().await;
+    }
     // A third client sends an output edit of output 1: it waits for the cutover.
     common::send(&mut waiter, &json!({"Send": {"command": set(2)}})).await;
     let pending = next_picture(&mut reader, &wakes, at).await;

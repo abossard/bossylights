@@ -1,7 +1,6 @@
 //! A same-adapter reroute preserves failures already reported by the old lane.
 
 use crate::output_stream as stream;
-use crate::wire_common::HANG_GUARD;
 
 use engine::{
     Begun, ChannelNumbers, Color, Command, Device, Engine, Event, Outcome, OutputNumber, Rate,
@@ -9,7 +8,6 @@ use engine::{
 };
 use std::net::UdpSocket;
 use std::sync::mpsc::{self, Receiver, Sender};
-use std::time::{Duration, Instant};
 
 struct LosingAdapter {
     ddp: Box<dyn Device>,
@@ -23,7 +21,7 @@ impl Device for LosingAdapter {
         match bytes[0] {
             31 => {
                 self.attempted.send(31).unwrap();
-                let _ = self.fail_first_write.recv_timeout(Duration::from_secs(10)); // #415 slice 2
+                let _ = self.fail_first_write.recv();
                 Outcome::Failed
             }
             32 => {
@@ -31,7 +29,7 @@ impl Device for LosingAdapter {
                 Outcome::Failed
             }
             91 => {
-                let _ = self.restored.recv_timeout(Duration::from_secs(10)); // #415 slice 2
+                let _ = self.restored.recv();
                 self.ddp.take(bytes)
             }
             _ => self.ddp.take(bytes),
@@ -68,6 +66,8 @@ fn a_failure_returned_before_reroute_is_kept_on_the_same_adapter() {
         }),
     )
     .unwrap();
+    // After the engine: a failed assert drops the gate first, and the engine can stop.
+    let (release, restore) = (release, restore);
     wakes.hold().unwrap();
     let set = |first| Command::SetOutput {
         output,
@@ -90,7 +90,6 @@ fn a_failure_returned_before_reroute_is_kept_on_the_same_adapter() {
     assert_eq!(first_slot(&socket), 11);
     let at = wakes.wake().unwrap();
     assert_eq!(first_slot(&socket), 11);
-    let started = Instant::now();
     loop {
         if engine
             .latest()
@@ -99,10 +98,6 @@ fn a_failure_returned_before_reroute_is_kept_on_the_same_adapter() {
         {
             break;
         }
-        assert!(
-            started.elapsed() < HANG_GUARD,
-            "hang: adapter never reached Running"
-        ); // guard
         wakes.wake_at(at).unwrap();
     }
 
@@ -114,21 +109,11 @@ fn a_failure_returned_before_reroute_is_kept_on_the_same_adapter() {
 
     sender.send(hold(1, 31)).unwrap();
     let lost_at = wakes.wake().unwrap();
-    assert_eq!(
-        attempts
-            .recv_timeout(HANG_GUARD)
-            .expect("hang: no attempt came"),
-        31
-    );
+    assert_eq!(attempts.recv().unwrap(), 31);
     sender.send(hold(1, 32)).unwrap();
     wakes.wake().unwrap();
     release.send(()).unwrap();
-    assert_eq!(
-        attempts
-            .recv_timeout(HANG_GUARD)
-            .expect("hang: no attempt came"),
-        32
-    );
+    assert_eq!(attempts.recv().unwrap(), 32);
     // The adapter can only start 32 after it has returned 31's failure to the tick.
     // The tick is held and so has yet to consume that result.
     sender.finish(opened).unwrap();

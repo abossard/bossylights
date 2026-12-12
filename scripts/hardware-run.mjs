@@ -31,7 +31,7 @@ const { values: options, positionals } = parseArgs({
   allowPositionals: true,
   options: {
     engine: { type: "string", default: "127.0.0.1:7744" },
-    // A hang guard for what must come: the adapter, its answer, a frame.
+    // A hang guard for what must come: the adapter, its answer, a frame. 0 is no limit.
     wait: { type: "string", default: "20" },
     seconds: { type: "string" },
     maker: { type: "string" },
@@ -41,6 +41,12 @@ const { values: options, positionals } = parseArgs({
     help: { type: "boolean", default: false },
   },
 });
+
+/** Calls `then` after `--wait` seconds: the timer to clear. `--wait 0` is no limit: no timer. */
+function hangGuard(then) {
+  const seconds = Number(options.wait);
+  return seconds === 0 ? undefined : setTimeout(then, seconds * 1000);
+}
 
 /** One connection to the engine: replies in the order of the requests, and the picture kept up to date. */
 function connect(address) {
@@ -63,7 +69,7 @@ function connect(address) {
       },
       /**
        * Resolves with the first value of `look(picture)` other than "wait", "closed" when the engine is gone, or
-       * "guard" after `--wait` seconds when `guarded`.
+       * "guard" after `--wait` seconds when `guarded` and `--wait` is not 0.
        */
       until(look, guarded = true) {
         return new Promise((done) => {
@@ -72,7 +78,7 @@ function connect(address) {
             const seen = engine.picture === null ? "wait" : look(engine.picture);
             if (seen !== "wait") finish(seen);
           };
-          const guard = guarded ? setTimeout(() => finish("guard"), Number(options.wait) * 1000) : undefined;
+          const guard = guarded ? hangGuard(() => finish("guard")) : undefined;
           const finish = (value) => {
             clearTimeout(guard);
             watchers.delete(check);
@@ -174,7 +180,7 @@ async function dmxOut(engine) {
   };
   const timer = setTimeout(() => {
     next("passed")();
-    guard = setTimeout(next("hung"), Number(options.wait) * 1000);
+    guard = hangGuard(next("hung"));
   }, seconds * 1000);
   const seen = await engine.until((picture) => dmxOutStep(before, counters(), status(picture), phase), false);
   clearTimeout(timer);

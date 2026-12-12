@@ -12,7 +12,7 @@
 
 use crate::wire_common as common;
 
-use common::{HANG_GUARD, Heard, Socket, command, connect, send, serve};
+use common::{Heard, Socket, command, connect, send, serve};
 use engine::{Adapter, Device, Engine, Event, Open, Outcome, OutputKind, Universes, Wakes};
 use futures_util::StreamExt;
 use outputs::Reading;
@@ -21,7 +21,7 @@ use serde_json::{Value, json};
 use std::net::SocketAddr;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
-use std::time::{Duration, Instant};
+use std::time::Duration;
 use tokio::task::block_in_place;
 
 const PERIOD: Duration = Duration::from_nanos(1_000_000_000 / 30);
@@ -188,18 +188,12 @@ impl Watcher {
     }
 
     async fn next(&mut self) -> Value {
-        self.within(HANG_GUARD)
-            .await
-            .expect("hang: no message came")
+        self.read().await.expect("the connection ended")
     }
 
-    /// The next message, if one comes within `limit`.
-    async fn within(&mut self, limit: Duration) -> Option<Value> {
-        let message = tokio::time::timeout(limit, self.socket.next())
-            .await
-            .ok()?
-            .unwrap()
-            .unwrap();
+    /// The next message, or `None` when the connection ended.
+    async fn read(&mut self) -> Option<Value> {
+        let message = self.socket.next().await?.unwrap();
         let reply: Value = serde_json::from_str(message.to_text().unwrap()).unwrap();
         if let Some(picture) = reply.get("Picture") {
             self.pictures += 1;
@@ -214,14 +208,12 @@ impl Watcher {
         Some(reply)
     }
 
-    /// Reads until `done`, at most [`HANG_GUARD`].
+    /// Reads until `done`.
     async fn until(&mut self, what: &str, done: impl Fn(&Self) -> bool) {
-        let started = Instant::now();
         while !done(self) {
-            let left = HANG_GUARD.saturating_sub(started.elapsed()); // guard
-            if self.within(left).await.is_none() {
+            if self.read().await.is_none() {
                 panic!(
-                    "hang: {what}: frame {}, last Health {:?}",
+                    "{what}: the connection ended: frame {}, last Health {:?}",
                     self.frame,
                     self.healths.last()
                 );
@@ -341,9 +333,7 @@ impl Rig {
         }
         self.outputs = outputs;
         self.handed = vec![vec![]; outputs];
-        let started = Instant::now();
         while self.handed.iter().any(Vec::is_empty) {
-            assert!(started.elapsed() < HANG_GUARD, "hang: no first frame"); // guard
             let at = block_in_place(|| self.wakes.wake()).unwrap();
             self.after(at).await;
             if self.windows_from == Duration::MAX && !self.watcher.state["outputs"][0].is_null() {
@@ -418,7 +408,6 @@ impl Rig {
     /// Waits until every adapter took each frame it was handed, and the fake port got
     /// each one adapter 1 accepted.
     async fn drain(&mut self) {
-        let started = Instant::now();
         loop {
             let took = (0..self.outputs).all(|slot| {
                 self.devices.took[slot].load(Ordering::SeqCst) == self.handed[slot].len()
@@ -427,12 +416,6 @@ impl Rig {
             if took && self.heard.lock().unwrap().len() == accepted {
                 return;
             }
-            assert!(
-                started.elapsed() < HANG_GUARD, // guard
-                "hang: handed {:?}, on the wire {} of {accepted}",
-                self.handed.iter().map(Vec::len).collect::<Vec<_>>(),
-                self.heard.lock().unwrap().len()
-            );
             tokio::time::sleep(Duration::from_millis(1)).await; // poll until the adapters drain
         }
     }
@@ -593,12 +576,7 @@ async fn a_row_names_what_follows_its_handoff_for_its_kind_and_patched_slots() {
     assert_eq!(command(&mut rig.desk, ddp).await, json!("Accepted"));
     // output 2's hand-overs: kept, never drained, its device is no fake adapter
     rig.handed.push(vec![]);
-    let started = Instant::now();
     let rows = loop {
-        assert!(
-            started.elapsed() < HANG_GUARD,
-            "hang: no row for the DDP output"
-        ); // guard
         rig.step(ON_TIME).await;
         let rows = rows(rig.watcher.query().await);
         if !rows[1].is_null() {
@@ -638,17 +616,12 @@ async fn a_widget_that_answers_has_its_own_break_mark_and_rate_in_its_row() {
     rig.step(ON_TIME).await;
     assert_eq!(rig.wire().last(), Some(&255), "the press on the wire");
     let read = usb_parts((33_334, "AdapterRead"), (344, 2_501, "Dmx512AdapterRead"));
-    let started = Instant::now();
     loop {
         let picture = rig.watcher.query().await;
         let after_handoff = &picture["Picture"]["health"]["outputs"][0]["after_handoff"];
         if *after_handoff == read {
             break;
         }
-        assert!(
-            started.elapsed() < HANG_GUARD,
-            "hang: never read: {after_handoff}"
-        ); // guard
         rig.step(ON_TIME).await;
     }
 
@@ -660,12 +633,7 @@ async fn a_widget_that_answers_has_its_own_break_mark_and_rate_in_its_row() {
     assert_eq!(command(&mut rig.desk, ddp).await, json!("Accepted"));
     // output 2's hand-overs: kept, never drained, its device is no fake adapter
     rig.handed.push(vec![]);
-    let started = Instant::now();
     let rows = loop {
-        assert!(
-            started.elapsed() < HANG_GUARD,
-            "hang: no row for the DDP output"
-        ); // guard
         rig.step(ON_TIME).await;
         let rows = rig.watcher.query().await["Picture"]["health"]["outputs"].clone();
         if !rows[1].is_null() {
@@ -937,12 +905,7 @@ async fn a_loss_at_the_last_grid_time_resets_the_timing_state() {
     assert_eq!(rig.window(end)["outputs"][0]["state"], "Healthy");
     assert_eq!(rig.wire().last(), Some(&LEVEL));
 
-    let started = Instant::now();
     while !reconnecting(status(&rig.watcher.state, 0)) {
-        assert!(
-            started.elapsed() < HANG_GUARD,
-            "hang: no failed frame result"
-        ); // guard
         rig.wake_at(end).await;
     }
     let loss = json!({"output": 1, "generation": 1, "at_ms": ms(end), "event": "OutputLost"});
@@ -979,12 +942,7 @@ async fn an_unavailable_repeat_cannot_confirm_lateness_on_the_wire() {
     rig.devices.fail_only.store(1, Ordering::SeqCst);
     rig.wake_at(first).await;
     assert_eq!(rig.window(first)["outputs"][0]["status"], "Running");
-    let started = Instant::now();
     while !reconnecting(status(&rig.watcher.state, 0)) {
-        assert!(
-            started.elapsed() < HANG_GUARD,
-            "hang: no failed frame result"
-        ); // guard
         rig.wake_at(first).await;
     }
     let picture = rig.watcher.query().await;

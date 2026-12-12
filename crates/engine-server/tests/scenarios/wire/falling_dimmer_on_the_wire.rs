@@ -9,11 +9,10 @@
 
 use crate::wire_common as common;
 
-use common::{HANG_GUARD, command, connect, serve, taken};
+use common::{command, connect, serve, taken};
 use engine::{Engine, Universes};
 use serde_json::{Value, json};
 use std::path::{Path, PathBuf};
-use std::time::Instant;
 use std::{fs, process};
 use tokio::net::UdpSocket;
 
@@ -43,21 +42,13 @@ fn folder() -> PathBuf {
 
 /// Waits for a packet of DDP whose channel 37 of universe 1 is `byte`.
 async fn when_37_shows(udp: &UdpSocket, byte: u8) {
-    let started = Instant::now();
     let mut packet = vec![0; 1500];
     loop {
-        let size = tokio::time::timeout(HANG_GUARD, udp.recv(&mut packet))
-            .await
-            .expect("hang: no packet came")
-            .unwrap();
+        let size = udp.recv(&mut packet).await.unwrap();
         let seen = packet.get(10 + 36).filter(|_| size > 10 + 36).copied();
         if seen == Some(byte) {
             return;
         }
-        assert!(
-            started.elapsed() < HANG_GUARD, // guard
-            "hang: channel 37 is {seen:?}, never {byte}"
-        );
     }
 }
 
@@ -77,14 +68,12 @@ async fn a_falling_dimmer_is_0_at_full_and_255_at_none() {
         "name": "Inverted Dimmer", "maker": "Test", "model": "Inverted Dimmer", "mode": "1ch",
         "at": {"universe": 1, "address": 37},
     }});
-    let started = Instant::now();
     // the library is read in the background: the first patches may find nothing
     let reply = loop {
         let reply = command(&mut socket, patch.clone()).await;
         if reply != json!({"Refused": {"reason": "NoSuchFixture"}}) {
             break reply;
         }
-        assert!(started.elapsed() < HANG_GUARD, "hang: no library"); // guard
         tokio::task::yield_now().await;
     };
     assert_eq!(reply, json!({"Patched": {"fixture": 1}}));

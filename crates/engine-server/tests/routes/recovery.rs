@@ -52,24 +52,20 @@ async fn health_event(
 ) -> Value {
     use futures_util::StreamExt;
 
-    tokio::time::timeout(HANG_GUARD, async {
-        loop {
-            let message = watch.next().await.unwrap().unwrap();
-            let reply: Value = serde_json::from_str(message.to_text().unwrap()).unwrap();
-            if let Some(rows) = reply["Health"]["events"].as_array() {
-                events.extend(
-                    rows.iter()
-                        .filter(|e| e["output"] == 1)
-                        .map(|e| e["event"].clone()),
-                );
-                if events.contains(wanted) {
-                    return reply;
-                }
+    loop {
+        let message = watch.next().await.unwrap().unwrap();
+        let reply: Value = serde_json::from_str(message.to_text().unwrap()).unwrap();
+        if let Some(rows) = reply["Health"]["events"].as_array() {
+            events.extend(
+                rows.iter()
+                    .filter(|e| e["output"] == 1)
+                    .map(|e| e["event"].clone()),
+            );
+            if events.contains(wanted) {
+                return reply;
             }
         }
-    })
-    .await
-    .expect("hang: health event for output 1")
+    }
 }
 
 async fn check_recovery(ever_sent: bool) {
@@ -112,9 +108,7 @@ async fn check_recovery(ever_sent: bool) {
             }
             _ => {
                 entered.send(()).unwrap();
-                available
-                    .recv_timeout(HANG_GUARD)
-                    .expect("hang: the test did not make the adapter available");
+                let _ = available.recv();
                 outputs::open(kind)
             }
         }
@@ -137,18 +131,14 @@ async fn check_recovery(ever_sent: bool) {
     } else {
         ("dropped", "NotFound")
     };
-    let before = tokio::time::timeout(HANG_GUARD, async {
-        loop {
-            common::send(&mut other, &json!("Query")).await;
-            let picture = common::answer(&mut other).await;
-            let old = &picture["Picture"]["state"]["outputs"][0];
-            if old["counters"][counter].as_u64().is_some_and(|n| n >= 2) {
-                break old.clone();
-            }
+    let before = loop {
+        common::send(&mut other, &json!("Query")).await;
+        let picture = common::answer(&mut other).await;
+        let old = &picture["Picture"]["state"]["outputs"][0];
+        if old["counters"][counter].as_u64().is_some_and(|n| n >= 2) {
+            break old.clone();
         }
-    })
-    .await
-    .expect("hang: old device handed two frames");
+    };
     assert_eq!(before["status"], expected);
 
     // Hold the tick before it can return the old device, forcing a fresh open.
@@ -158,8 +148,7 @@ async fn check_recovery(ever_sent: bool) {
         json!({"Refused": {"reason": {"CannotOpen": {"why": {"Device": {"with": null}}}}}})
     );
     wakes.run();
-    tokio::task::block_in_place(|| retrying.recv_timeout(HANG_GUARD))
-        .expect("hang: no retry of the old run came");
+    tokio::task::block_in_place(|| retrying.recv()).unwrap();
     let mut events = Vec::new();
     let lost = json!("OutputLost");
     let report = health_event(&mut watch, &lost, &mut events).await;
@@ -175,13 +164,11 @@ async fn check_recovery(ever_sent: bool) {
     assert_eq!(common::command(&mut other, press).await, "Accepted");
     release.send(()).unwrap();
     tokio::task::block_in_place(|| {
-        let started = Instant::now();
         loop {
             let (_, _, payload) = packet(&socket, 0x41, 0x0B, 0, 1023);
             if payload[1021] == 73 {
                 break;
             }
-            assert!(started.elapsed() < HANG_GUARD, "hang: old run never resumed"); // guard
         }
     });
     let recovered = json!({"Recovered": {"reason": "OutputAvailable"}});
@@ -308,7 +295,6 @@ impl engine::Device for ObserveLane {
 #[test]
 fn shifting_one_universe_restarts_the_lane_and_keeps_the_device() {
     let socket = UdpSocket::bind("127.0.0.1:0").unwrap();
-    socket.set_read_timeout(Some(HANG_GUARD)).unwrap();
     let SocketAddr::V4(address) = socket.local_addr().unwrap() else {
         unreachable!("bound to IPv4 loopback");
     };
@@ -345,10 +331,10 @@ fn shifting_one_universe_restarts_the_lane_and_keeps_the_device() {
     }
     let read = |marker| {
         let mut packet = [0; 1500];
-        let (size, peer) = socket.recv_from(&mut packet).expect("hang: no packet came");
+        let (size, peer) = socket.recv_from(&mut packet).unwrap();
         assert_eq!(size, 520, "510 RGB bytes and the 10-byte DDP header");
         assert_eq!(packet[10], marker);
-        (peer, lane.recv_timeout(HANG_GUARD).expect("hang: no lane came"))
+        (peer, lane.recv().unwrap())
     };
 
     sender.send(set(1)).unwrap();

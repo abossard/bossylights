@@ -8,9 +8,7 @@ impl engine::Device for HoldFirstFrame {
     fn take(&mut self, frame: &[u8]) -> Outcome {
         if let Some((entered, release)) = self.gate.take() {
             entered.send(()).unwrap();
-            release
-                .recv_timeout(HANG_GUARD)
-                .expect("hang: the test did not release the first frame");
+            let _ = release.recv();
         }
         self.ddp.take(frame)
     }
@@ -19,7 +17,6 @@ impl engine::Device for HoldFirstFrame {
 #[test]
 fn an_accepted_reroute_sends_only_the_newest_queued_old_frame_first() {
     let socket = UdpSocket::bind("127.0.0.1:0").unwrap();
-    socket.set_read_timeout(Some(HANG_GUARD)).unwrap();
     let SocketAddr::V4(address) = socket.local_addr().unwrap() else {
         unreachable!("bound to IPv4 loopback");
     };
@@ -42,6 +39,8 @@ fn an_accepted_reroute_sends_only_the_newest_queued_old_frame_first() {
     });
     let (_engine, mut sender, mut wakes) =
         Engine::start_stepped(Universes::new(2).unwrap(), open).unwrap();
+    // After the engine: a failed assert drops the gate first, and the engine can stop.
+    let release = release;
     wakes.hold().unwrap();
     let set = |first| Command::SetOutput {
         output: OutputNumber::try_from(1).unwrap(),
@@ -58,7 +57,7 @@ fn an_accepted_reroute_sends_only_the_newest_queued_old_frame_first() {
     };
     let read = || {
         let mut packet = [0; 1500];
-        assert_eq!(socket.recv(&mut packet).expect("hang: no packet came"), 520);
+        assert_eq!(socket.recv(&mut packet).unwrap(), 520);
         packet[10]
     };
     sender.send(hold(1, 11)).unwrap();
@@ -66,7 +65,7 @@ fn an_accepted_reroute_sends_only_the_newest_queued_old_frame_first() {
     sender.send(set(1)).unwrap();
     let mut at = wakes.wake().unwrap();
     let first = at;
-    taking.recv_timeout(HANG_GUARD).expect("hang: the adapter took no frame");
+    taking.recv().unwrap();
     // Occupy both remaining lane boxes while the first send is in progress.
     let period = Rate::Sixty.period();
     for marker in [22, 33] {
