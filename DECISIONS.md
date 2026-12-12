@@ -134,6 +134,7 @@ The owner made these decisions in two interviews on 2026-12-09. `(Q n)` is a que
 ## Priority and release
 
 - Priority: the levels stay. On one level, HTP for intensity and LTP for the other channels. (Q24)
+- A fixture with no dimmer follows the same rule: its intensity is HTP and its colour is LTP. The engine mixes them before it scales the colour channels. (owner, 2026-12-12; Q24)
 - A cue stack has one of three priority levels: Low, Normal or High. The default is Normal. The programmer is above High. (M14)
 - The higher level has control of each channel that it sets, also when its intensity is lower. HTP applies only between cue stacks on the same level. (M15)
 - You set the priority level on the cue stack. (M16)
