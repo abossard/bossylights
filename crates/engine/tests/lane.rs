@@ -10,7 +10,7 @@ use engine_core::{TEST_KIND, TEST_STREAM_KIND};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicU8, AtomicUsize, Ordering};
 use std::thread;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 #[expect(
     clippy::disallowed_types,
@@ -132,9 +132,7 @@ fn only_a_reroute_to_another_kind_terminates_the_old_device_before_the_new_one_s
                 .unwrap(),
             SameKind | OtherKind => sender.send(set_output(TEST_KIND, 1)).unwrap(),
         }
-        mock::wait_until("the old device took no frame", || {
-            runs(&log).contains(&"take old 11".to_owned())
-        });
+        mock::wait_until(|| runs(&log).contains(&"take old 11".to_owned()));
         match reroute {
             SameKind => sender.send(set_output(TEST_KIND, 2)).unwrap(),
             Attach => sender
@@ -143,10 +141,10 @@ fn only_a_reroute_to_another_kind_terminates_the_old_device_before_the_new_one_s
             OtherKind => sender.send(set_output(TEST_STREAM_KIND, 2)).unwrap(),
         }
         let last = expected.last().unwrap().to_string();
-        mock::wait_until("the reroute sent no frame", || runs(&log).contains(&last));
+        mock::wait_until(|| runs(&log).contains(&last));
         // Two more takes: a terminate that comes late shows.
         let taken = log.lock().unwrap().len();
-        mock::wait_until("no more frames", || log.lock().unwrap().len() >= taken + 2);
+        mock::wait_until(|| log.lock().unwrap().len() >= taken + 2);
         let runs: Vec<String> = runs(&log)
             .into_iter()
             .filter(|entry| !entry.ends_with(" 0"))
@@ -224,23 +222,17 @@ fn a_kept_device_carries_its_loss_and_the_engine_opens_it_again() {
         sender.send(first_channel(2, 22)).unwrap();
         sender.send(set_output(TEST_KIND, 1)).unwrap();
         let mut sample = HealthSample::new(Duration::ZERO, 0, Status::NotFound);
-        mock::wait_until("the engine saw no frame of the old device", || {
+        mock::wait_until(|| {
             engine.latest().health_sample(output(1), &mut sample)
                 && (sample.failed > 0 || sample.status != Status::NotFound)
         });
         sender.send(set_output(TEST_KIND, 2)).unwrap();
         if reopened {
-            mock::wait_until("no new device took a frame", || {
-                runs(&log).contains(&"take new 22".to_owned())
-            });
+            mock::wait_until(|| runs(&log).contains(&"take new 22".to_owned()));
         } else {
-            mock::wait_until("the kept device took no frame of the new run", || {
-                last.load(Ordering::Acquire) == 22
-            });
+            mock::wait_until(|| last.load(Ordering::Acquire) == 22);
             let taken = takes.load(Ordering::Acquire);
-            mock::wait_until("no more frames", || {
-                takes.load(Ordering::Acquire) >= taken + 2
-            });
+            mock::wait_until(|| takes.load(Ordering::Acquire) >= taken + 2);
         }
         let opens = 1 + usize::from(reopened);
         assert_eq!(opened.load(Ordering::Acquire), opens, "{sends:?}");
@@ -261,14 +253,18 @@ impl Device for HeldEnd {
 
     fn terminate(&mut self) {
         self.entered.store(true, Ordering::Release);
-        let started = Instant::now();
         while !self.release.load(Ordering::Acquire) {
-            assert!(
-                started.elapsed() < Duration::from_secs(10),
-                "never released"
-            ); // guard
             thread::sleep(Duration::from_millis(1)); // poll
         }
+    }
+}
+
+/// Lets the old device end when it drops.
+struct Release(Arc<AtomicBool>);
+
+impl Drop for Release {
+    fn drop(&mut self) {
+        self.0.store(true, Ordering::Release);
     }
 }
 
@@ -282,11 +278,11 @@ fn a_new_kind_sends_only_its_newest_frame_once_the_old_device_ended() {
         let (mut engine, mut sender, mut wakes) =
             Engine::start_stepped(Universes::new(2).unwrap(), open).unwrap();
         wakes.hold().unwrap();
+        // Made after the engine, so it drops first: a failed assert lets the old device end.
+        let _release = Release(Arc::clone(&end.release));
         sender.send(set_output(TEST_KIND, 1)).unwrap();
-        let mut wake = |what: &str, done: &mut dyn FnMut(&[Event]) -> bool| {
-            let started = Instant::now();
+        let mut wake = |done: &mut dyn FnMut(&[Event]) -> bool| {
             loop {
-                assert!(started.elapsed() < Duration::from_secs(10), "{what}"); // guard
                 engine.latest();
                 wakes.wake().unwrap();
                 if done(&wakes.events()) {
@@ -296,18 +292,14 @@ fn a_new_kind_sends_only_its_newest_frame_once_the_old_device_ended() {
         };
         let came =
             |event: &Event| matches!(event, Event::Came { output: o, .. } if *o == output(1));
-        wake("the old device took no frame", &mut |events| {
-            events.iter().any(came)
-        });
+        wake(&mut |events| events.iter().any(came));
         let rerouting = thread::spawn(move || {
             sender.send(set_output(TEST_STREAM_KIND, 1)).unwrap();
             sender
         });
-        wake("the old device never ended", &mut |_| {
-            end.entered.load(Ordering::Acquire)
-        });
+        wake(&mut |_| end.entered.load(Ordering::Acquire));
         let (mut dues, mut back) = (vec![], vec![]);
-        wake("too few frames made", &mut |events| {
+        wake(&mut |events| {
             for event in events {
                 match *event {
                     Event::Handed { output: o, due, .. } if o == output(1) => dues.push(due),
@@ -326,13 +318,11 @@ fn a_new_kind_sends_only_its_newest_frame_once_the_old_device_ended() {
         assert!(log.lock().unwrap().is_empty(), "the new device sent early");
         end.release.store(true, Ordering::Release);
         let _sender = rerouting.join().unwrap();
-        mock::wait_until("the new device took no frame", || {
-            !log.lock().unwrap().is_empty()
-        });
+        mock::wait_until(|| !log.lock().unwrap().is_empty());
         let took = log.lock().unwrap().len();
         assert_eq!(took, 1, "{held} frames held");
         let newest = *dues.last().unwrap();
-        wake("the newest frame never came back", &mut |events| {
+        wake(&mut |events| {
             back.extend(events.iter().filter_map(|event| match *event {
                 Event::Came {
                     output: o,

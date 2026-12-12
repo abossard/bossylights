@@ -86,9 +86,7 @@ fn once_drained(
 }
 
 fn drained(engine: &mut Engine, sender: &Sender) {
-    mock::wait_until("the tick never drained the queue", || {
-        engine.fresh().unwrap().applied() >= sender.sent()
-    });
+    mock::wait_until(|| engine.fresh().unwrap().applied() >= sender.sent());
 }
 
 /// The first nine channels of a frame made after every command sent so far was applied.

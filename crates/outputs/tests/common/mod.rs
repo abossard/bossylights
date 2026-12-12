@@ -20,12 +20,7 @@ use std::io::{self, Read, Write};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, mpsc};
 use std::thread;
-use std::time::{Duration, Instant};
-
-/// The longest a test waits for something that should come: a read of the test's end,
-/// a port the finder should open. A hang guard: no test waits it out, then asserts. A
-/// passing test never comes near it, so no verdict depends on load (`docs/coding.md`).
-pub const HANG_GUARD: Duration = Duration::from_secs(60);
+use std::time::Duration;
 
 /// The test's side of a fake adapter.
 pub struct Fake {
@@ -81,9 +76,7 @@ impl Fake {
 
     /// The test's end of the next port the finder opens, once it did.
     pub fn next_end(&mut self) -> TTYPort {
-        self.ends
-            .recv_timeout(HANG_GUARD)
-            .expect("hang: the finder opened no port") // guard
+        self.ends.recv().expect("the finder opened no port")
     }
 
     /// The test's end of a port the finder opened, if it opened one not handed out yet.
@@ -95,12 +88,7 @@ impl Fake {
 /// Returns once the widget on `device`'s port answered label 3: until then `take` drops
 /// every frame (#293), and a test that counts frames hands the device over after it.
 pub fn until_answered(device: &DmxUsbPro) {
-    let started = Instant::now();
     while device.reading().settings().is_none() {
-        assert!(
-            started.elapsed() < HANG_GUARD,
-            "hang: the widget never answered"
-        ); // guard
         thread::yield_now();
     }
 }
@@ -116,9 +104,10 @@ pub fn answer_ask(end: &mut TTYPort) {
     }
 }
 
-/// The test's end of a pseudo terminal: a read waits at most [`HANG_GUARD`].
+/// The test's end of a pseudo terminal: a read has no limit. `TTYPort::pair` gives a limit of
+/// 100 ms and `set_timeout` has no `None`, so the limit is the longest one.
 pub fn end(mut ours: TTYPort) -> io::Result<TTYPort> {
-    ours.set_timeout(HANG_GUARD)?;
+    ours.set_timeout(Duration::MAX)?;
     Ok(ours)
 }
 

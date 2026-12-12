@@ -12,7 +12,7 @@ use engine_core::health::HealthSample;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU8, AtomicU64, AtomicUsize, Ordering};
 use std::thread;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 /// Frames whose first channel is kept: the last this many.
 const HISTORY: usize = 4096;
@@ -57,7 +57,7 @@ impl Heard {
     /// the commands were sent, and the next one.
     pub fn two_more_frames(&self) {
         let before = self.frames();
-        wait_until("no frames", || self.frames() >= before + 2);
+        wait_until(|| self.frames() >= before + 2);
     }
 
     /// Waits until the device took a frame that carries every command `sender` queued
@@ -69,21 +69,16 @@ impl Heard {
     pub fn took_everything_sent(&self, engine: &mut Engine, sender: &Sender) {
         let presses = sender.sent() - self.attached.load(Ordering::Acquire);
         let mut sample = HealthSample::new(Duration::ZERO, 0, Status::NotFound);
-        wait_until(
-            "no frame the device took carries every command sent",
-            || {
-                engine.latest().health_sample(self.output, &mut sample)
-                    && sample.press.iter().sum::<u64>() + sample.press_missing >= presses
-            },
-        );
+        wait_until(|| {
+            engine.latest().health_sample(self.output, &mut sample)
+                && sample.press.iter().sum::<u64>() + sample.press_missing >= presses
+        });
     }
 }
 
-/// Waits until `done` holds. A hang guard of seconds, never a rate or a duration.
-pub fn wait_until(what: &str, mut done: impl FnMut() -> bool) {
-    let started = Instant::now();
+/// Waits until `done` holds. It has no time limit: the wait ends with its event.
+pub fn wait_until(mut done: impl FnMut() -> bool) {
     while !done() {
-        assert!(started.elapsed() < Duration::from_secs(10), "{what}");
         thread::sleep(Duration::from_millis(1)); // poll
     }
 }

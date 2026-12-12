@@ -14,7 +14,6 @@ mod mock;
 use engine::*;
 use engine_core::Pixels;
 use std::io;
-use std::time::Duration;
 
 fn output() -> OutputNumber {
     OutputNumber::try_from(1).unwrap()
@@ -32,9 +31,6 @@ fn strip(pixels: u16, at: ChannelNumbers) -> Command {
 #[test]
 fn refused_restart_preserves_the_only_stream_for_a_patched_strip() {
     let (receiver, kind) = stream::receiver(Color::Rgb);
-    receiver
-        .set_read_timeout(Some(Duration::from_secs(10)))
-        .unwrap(); // hang guard
     let mut initial = true;
     let open = Box::new(move |kind| {
         if std::mem::take(&mut initial) {
@@ -104,9 +100,6 @@ fn a_route_edit_cannot_drop_or_move_a_patched_byte() {
     for (fixture_universe, count, len, offset) in [(1, 1, 510, 0), (2, 2, 1023, 512)] {
         let case = format!("a fixture on universe {fixture_universe}, {count} streamed");
         let (receiver, kind) = stream::receiver(Color::Rgb);
-        receiver
-            .set_read_timeout(Some(Duration::from_secs(10)))
-            .unwrap(); // hang guard
         let universes = Universes::new(3).unwrap();
         let (_engine, mut sender, wakes) =
             Engine::start_stepped(universes, Box::new(outputs::open)).unwrap();

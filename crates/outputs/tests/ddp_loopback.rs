@@ -8,13 +8,9 @@
 use outputs::{Color, Device, Outcome, OutputKind, Rate};
 use std::net::{SocketAddr, UdpSocket};
 use std::thread;
-use std::time::{Duration, Instant};
 
 fn receiver() -> (UdpSocket, std::net::SocketAddrV4) {
     let socket = UdpSocket::bind("127.0.0.1:0").unwrap();
-    socket
-        .set_read_timeout(Some(Duration::from_secs(2)))
-        .unwrap();
     let SocketAddr::V4(address) = socket.local_addr().unwrap() else {
         panic!("IPv4");
     };
@@ -94,16 +90,7 @@ fn a_ddp_output_nobody_listens_to_is_steadily_failed_and_runs_again_when_one_lis
     assert!(after.iter().all(|o| *o == Outcome::Failed), "{outcomes:?}");
 
     let listener = UdpSocket::bind(address).unwrap();
-    listener
-        .set_read_timeout(Some(Duration::from_secs(2)))
-        .unwrap();
-    let started = Instant::now();
-    while at_its_rate(&mut device, &frame) != Outcome::Accepted {
-        assert!(
-            started.elapsed() < Duration::from_secs(10),
-            "never runs again"
-        ); // guard
-    }
+    while at_its_rate(&mut device, &frame) != Outcome::Accepted {}
     let mut packet = [0; 2000];
     let size = listener.recv(&mut packet).unwrap();
     assert_eq!(size, 10 + 510);

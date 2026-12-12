@@ -114,14 +114,11 @@ fn each_live_plan_swap_reserves_a_return_and_release_keeps_its_place() {
         Err(Unsent::Refused(Refusal::QueueFull))
     );
     engine.stall_reclamation(false);
-    mock::wait_until(
-        "no return entry reclaimed for the next start",
-        || match sender.send(restart) {
-            Ok(()) => true,
-            Err(Unsent::Refused(Refusal::QueueFull)) => false,
-            Err(other) => panic!("restart: {other:?}"),
-        },
-    );
+    mock::wait_until(|| match sender.send(restart) {
+        Ok(()) => true,
+        Err(Unsent::Refused(Refusal::QueueFull)) => false,
+        Err(other) => panic!("restart: {other:?}"),
+    });
     engine.latest();
     wakes.wake_at(at).unwrap();
     assert_eq!(shown(engine.latest()), swaps);

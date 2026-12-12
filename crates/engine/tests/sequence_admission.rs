@@ -97,13 +97,11 @@ fn a_saved_rgb_wave_leaves_room_to_light_its_first_pixel() {
             .unwrap();
         let beat = Duration::from_secs(1);
         let first_at = wakes.wake().unwrap() + beat;
-        mock::wait_until("the patch frame did not arrive", || heard.frames() == 1);
+        mock::wait_until(|| heard.frames() == 1);
         wakes.set_time(first_at);
         sender.send(first).unwrap();
         wakes.wake_at(first_at).unwrap();
-        mock::wait_until("the first command's frame did not arrive", || {
-            heard.frames() == 2
-        });
+        mock::wait_until(|| heard.frames() == 2);
         // A full beat later the first pixel is red for either start order.
         let second_at = first_at + beat;
         wakes.set_time(second_at);
@@ -122,9 +120,7 @@ fn a_saved_rgb_wave_leaves_room_to_light_its_first_pixel() {
             );
         }
         wakes.wake_at(second_at).unwrap();
-        mock::wait_until("the second command's frame did not arrive", || {
-            heard.frames() == 3
-        });
+        mock::wait_until(|| heard.frames() == 3);
         assert_eq!(
             [1, 2, 3].map(|address| heard.level(1, address)),
             [255, 0, 0]

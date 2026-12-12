@@ -40,9 +40,7 @@ fn lit_strip() -> (Engine, Sender, Arc<Heard>) {
 
 /// The nine channels of a frame made after every command sent so far was applied.
 fn after(engine: &mut Engine, sender: &Sender, heard: &Heard) -> [u8; 9] {
-    mock::wait_until("the tick never applied the commands", || {
-        engine.fresh().unwrap().applied() >= sender.sent()
-    });
+    mock::wait_until(|| engine.fresh().unwrap().applied() >= sender.sent());
     heard.two_more_frames();
     std::array::from_fn(|at| heard.level(1, at as u16 + 1))
 }

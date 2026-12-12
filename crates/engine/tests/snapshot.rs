@@ -33,7 +33,7 @@ fn every_picture_is_one_wake_its_frame_outputs_and_levels_belong_together() {
         for value in 1..=40 {
             assert_eq!(sender.send(set(value)), Ok(()));
             // Reads while the tick thread applies the commands, every picture checked.
-            mock::wait_until("the command never reached a picture", || {
+            mock::wait_until(|| {
                 let picture = engine.latest();
                 if picture.output(output).is_none() {
                     return false;
@@ -54,7 +54,7 @@ fn every_picture_is_one_wake_its_frame_outputs_and_levels_belong_together() {
         );
         // The output's thread sends each frame a little after its wake.
         let last = pictures.iter().map(|(handed, _)| *handed).max().unwrap();
-        mock::wait_until("the output never got its frames", || heard.frames() >= last);
+        mock::wait_until(|| heard.frames() >= last);
         for (handed, held) in pictures {
             assert_eq!(
                 heard.first_channel_of(handed),

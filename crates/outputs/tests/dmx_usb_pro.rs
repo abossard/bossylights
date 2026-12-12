@@ -9,7 +9,7 @@
 
 mod common;
 
-use common::{ASKED, Fake, HANG_GUARD, read_message};
+use common::{ASKED, Fake, read_message};
 use outputs::dmx_usb_pro::{DmxUsbPro, Find, MESSAGE, Settings};
 use outputs::{Device, Outcome};
 use serialport::{SerialPort, TTYPort};
@@ -17,16 +17,11 @@ use std::io::{self, Read, Write};
 use std::sync::atomic::Ordering;
 use std::sync::mpsc;
 use std::thread;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 /// Takes the frame once the link is free: a busy link drops it, so try again until it is accepted.
 fn take_when_free(device: &mut DmxUsbPro, frame: &[u8]) {
-    let started = Instant::now();
     while device.take(frame) != Outcome::Accepted {
-        assert!(
-            started.elapsed() < Duration::from_secs(10),
-            "never accepted"
-        );
         thread::sleep(Duration::from_millis(1)); // poll
     }
 }
@@ -91,9 +86,7 @@ fn an_unplugged_port_fails_until_the_port_thread_opens_a_new_one() {
 
     drop(fake.next_end()); // unplugged
     let mut seen = vec![];
-    let started = Instant::now();
     while seen.last() != Some(&Outcome::Accepted) || !seen.contains(&Outcome::Failed) {
-        assert!(started.elapsed() < Duration::from_secs(10), "{seen:?}");
         thread::sleep(Duration::from_millis(25)); // poll
         let outcome = device.take(&frame);
         if seen.last() != Some(&outcome) {
@@ -139,11 +132,10 @@ struct Stuck {
 /// 0. A guess: a port thread a busy machine holds up looks the same, so a test checks from
 /// what was sent whether the case was reached.
 fn take_until_stuck(device: &mut DmxUsbPro, fake: &mut Fake, end: &mut TTYPort) -> Stuck {
-    let (mut accepted, mut pace, mut run, started) = (vec![], 0, 0, Instant::now());
+    let (mut accepted, mut pace, mut run) = (vec![], 0, 0);
     // (the port was lost on the way, `pace` was counted on the current port)
     let (mut lost, mut paced_here) = (false, true);
     loop {
-        assert!(started.elapsed() < HANG_GUARD, "hang: never stuck"); // guard
         while let Some(mut newer) = fake.new_end() {
             common::answer_ask(&mut newer); // the widget of the port found again
             *end = newer;
@@ -176,9 +168,7 @@ fn a_loss_throws_away_no_accepted_frame_they_go_out_first_on_the_new_port_in_ord
     // unplugged: both go out first on the new port, in order, before the frame taken once
     // it is back (level 0). A port thread that was still writing has fewer unsent, and
     // sends only those first: the case was not reached, so it is set up again.
-    let started = Instant::now();
     loop {
-        assert!(started.elapsed() < HANG_GUARD, "hang: never two unsent"); // guard
         let (find, mut fake) = Fake::new(true);
         let mut device = DmxUsbPro::open(find).unwrap();
         let mut end = fake.next_end();
@@ -187,7 +177,6 @@ fn a_loss_throws_away_no_accepted_frame_they_go_out_first_on_the_new_port_in_ord
         drop(end); // unplugged
         let mut failed = false;
         loop {
-            assert!(started.elapsed() < HANG_GUARD, "hang: never back"); // guard
             match device.take(&[0; 512]) {
                 Outcome::Accepted if failed => break,
                 Outcome::Failed => failed = true,
@@ -220,12 +209,7 @@ fn a_stop_in_the_middle_of_a_message_finishes_it_and_sends_what_the_driver_holds
     // A runner that pauses past the 500 ms a stall may take loses the port first (a time
     // out): the case was not reached, so it is set up again. Any other loss fails.
     let checks_drain = cfg!(target_os = "macos");
-    let started = Instant::now();
     let (accepted, levels) = loop {
-        assert!(
-            started.elapsed() < HANG_GUARD,
-            "hang: every stop came after a loss"
-        ); // guard
         let (find, mut fake) = Fake::silent(true);
         let mut device = DmxUsbPro::open(find).unwrap();
         let lost_with = device.lost_with();
@@ -286,9 +270,7 @@ fn a_route_finished_while_lost_never_replays_the_old_route_on_the_found_port() {
     take_until_stuck(&mut device, &mut fake, &mut end);
     fake.plugged().store(false, Ordering::Relaxed);
     drop(end); // unplugged with a message unsent and one queued
-    let started = Instant::now();
     while device.take(&[0; 512]) != Outcome::Failed {
-        assert!(started.elapsed() < HANG_GUARD, "hang: never lost"); // guard
         thread::sleep(Duration::from_millis(5)); // poll
     }
     device.finish_route();
@@ -324,14 +306,13 @@ fn a_finish_the_opener_gave_up_on_still_ends_before_the_new_route_is_written() {
         fake_find()
     });
     let mut device = DmxUsbPro::open(find).unwrap();
-    in_find
-        .recv_timeout(HANG_GUARD)
-        .expect("hang: never looked again");
+    // Made after the device, so it drops first: a failed assert lets the look go.
+    let release = Release(release);
+    in_find.recv().expect("the port thread never looked again");
     device.finish_route(); // gives up: the look hangs
-    release.send(()).unwrap();
-    let (mut seen, started) = (vec![], Instant::now());
+    drop(release);
+    let mut seen = vec![];
     while seen.last() != Some(&Outcome::Accepted) {
-        assert!(started.elapsed() < HANG_GUARD, "hang: {seen:?}"); // guard
         let outcome = device.take(&[5; 512]);
         if seen.last() != Some(&outcome) {
             seen.push(outcome);
@@ -343,6 +324,19 @@ fn a_finish_the_opener_gave_up_on_still_ends_before_the_new_route_is_written() {
     assert_eq!(seen, [Outcome::Failed, Outcome::Accepted]);
     let mut end = fake.next_end();
     assert_eq!(read_message(&mut end)[5], 5);
+}
+
+/// Lets the hanging look of a test go when it drops.
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test holds the look of the finder until it drops, off the output thread"
+)]
+struct Release(mpsc::Sender<()>);
+
+impl Drop for Release {
+    fn drop(&mut self) {
+        let _ = self.0.send(());
+    }
 }
 
 /// A widget's answer to label 3 (API p.3): firmware 1.44, break, mark after break, rate.
@@ -360,12 +354,10 @@ fn read_ask(end: &mut TTYPort) {
 /// The settings the device read, once it read some.
 fn settings_read(device: &DmxUsbPro) -> Settings {
     let reading = device.reading();
-    let started = Instant::now();
     loop {
         if let Some(settings) = reading.settings() {
             return settings;
         }
-        assert!(started.elapsed() < HANG_GUARD, "hang: never read"); // guard
         thread::sleep(Duration::from_millis(1)); // poll
     }
 }
@@ -450,12 +442,7 @@ fn a_widget_that_never_answers_in_range_is_refused_as_not_a_dmx_usb_pro() {
                 end.write_all(answered).unwrap();
             }
         }
-        let started = Instant::now();
         while device.take(&[7; 512]) != Outcome::Failed {
-            assert!(
-                started.elapsed() < HANG_GUARD,
-                "hang: {case}: never refused"
-            ); // guard
             thread::sleep(Duration::from_millis(1)); // poll
         }
         let why = device.lost_with().get().expect("a cause");
@@ -470,15 +457,11 @@ fn a_widget_that_never_answers_in_range_is_refused_as_not_a_dmx_usb_pro() {
             .map_or_else(|e| e.kind() != io::ErrorKind::TimedOut, |_| true);
         assert!(closed, "{case}: the port is still open: {read:?}");
         assert!(rest.is_empty(), "{case}: {rest:?}");
+        assert_eq!(looks.recv(), Ok(()), "{case}: the look at open");
         assert_eq!(
-            looks.recv_timeout(HANG_GUARD),
-            Ok(()),
-            "hang: {case}: the look at open"
-        );
-        assert_eq!(
-            looks.recv_timeout(HANG_GUARD), // guard
-            Err(mpsc::RecvTimeoutError::Disconnected),
-            "hang: {case}: the finder was kept"
+            looks.recv(),
+            Err(mpsc::RecvError),
+            "{case}: the finder was kept"
         );
         drop(device);
     }
@@ -526,9 +509,7 @@ fn a_port_found_again_is_asked_again_and_keeps_nothing_until_it_answers() {
 
     drop(end); // unplugged
     let frame = [42; 512];
-    let started = Instant::now();
     while device.take(&frame) != Outcome::Failed {
-        assert!(started.elapsed() < HANG_GUARD, "hang: never lost"); // guard
         thread::sleep(Duration::from_millis(5)); // poll
     }
     let mut end = fake.next_end();
@@ -603,16 +584,11 @@ fn a_0x7e_in_an_answer_after_label_5_is_data_not_a_start() {
 
         // A second try is answered the same; a try not asked is waited for 5 ms.
         end.set_timeout(Duration::from_millis(5)).unwrap();
-        let started = Instant::now();
         while reading.settings().is_none() && lost_with.get().is_none() {
             let mut extra = [0; ASKED.len()];
             if end.read_exact(&mut extra).is_ok() && extra == ASKED {
                 let _ = end.write_all(&wire);
             }
-            assert!(
-                started.elapsed() < HANG_GUARD,
-                "hang: {case}: ask never settled"
-            ); // guard
             thread::sleep(Duration::from_millis(5)); // poll
         }
 

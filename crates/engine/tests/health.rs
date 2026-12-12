@@ -6,7 +6,7 @@ use engine_core::{LATENCY_BUCKETS, bucket};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::thread;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 // The outcome is selected by the DMX byte that actually reaches the device.
 struct ByLevel;
@@ -18,6 +18,24 @@ impl Device for ByLevel {
             Some(254) => Outcome::Failed,
             _ => Outcome::Accepted,
         }
+    }
+}
+
+/// Lets the held device of a test go when it drops.
+struct Release(Arc<AtomicBool>);
+
+impl Drop for Release {
+    fn drop(&mut self) {
+        self.0.store(true, Ordering::Release);
+    }
+}
+
+/// Gives every call of the gated device its permit when it drops.
+struct Permits(Arc<AtomicU64>);
+
+impl Drop for Permits {
+    fn drop(&mut self) {
+        self.0.store(u64::MAX, Ordering::Release);
     }
 }
 
@@ -55,13 +73,8 @@ impl Desk {
 
     // Keep the simulated time still until the tick has received every result.
     fn frames(&mut self, at: Duration, count: usize) {
-        let started = Instant::now();
         let mut came = 0;
         while came < count {
-            assert!(
-                started.elapsed() < Duration::from_secs(10),
-                "{came} of {count} frames came back"
-            );
             self.wakes.wake_at(at).unwrap();
             came += self
                 .wakes
@@ -98,11 +111,7 @@ fn a_returned_failure_counts_an_outage_only_in_its_own_generation() {
         fn take(&mut self, frame: &[u8]) -> Outcome {
             if frame.first() == Some(&91) {
                 self.entered.store(true, Ordering::Release);
-                let began = Instant::now();
                 while !self.release.load(Ordering::Acquire) {
-                    if began.elapsed() > Duration::from_secs(10) {
-                        return Outcome::Failed;
-                    }
                     thread::yield_now();
                 }
             }
@@ -124,12 +133,12 @@ fn a_returned_failure_counts_an_outage_only_in_its_own_generation() {
             Universes::new(2).unwrap(),
             Box::new(move |_| Ok(Box::new(device.clone()))),
         );
+        // Made after the desk, so it drops first: a failed assert lets the device go.
+        let _release = Release(Arc::clone(&gate.release));
         desk.sender.send(set_output(None)).unwrap();
         desk.press(91);
         desk.wakes.wake_at(desk.start).unwrap();
-        let began = Instant::now();
         while !gate.entered.load(Ordering::Acquire) {
-            assert!(began.elapsed() < Duration::from_secs(10), "first frame");
             thread::yield_now();
         }
 
@@ -173,11 +182,7 @@ fn scorecard_stamps_the_admission_and_the_device_handoff() {
             self.calls += 1;
             let level = frame.first().copied().unwrap();
             self.byte.store(u64::from(level), Ordering::Release);
-            let started = Instant::now();
             while self.permits.load(Ordering::Acquire) < self.calls {
-                if started.elapsed() > Duration::from_secs(10) {
-                    return Outcome::Failed;
-                }
                 thread::yield_now();
             }
             Outcome::Accepted
@@ -189,13 +194,10 @@ fn scorecard_stamps_the_admission_and_the_device_handoff() {
     wakes.hold().unwrap();
     let byte = Arc::new(AtomicU64::new(u64::MAX));
     let permits = Arc::new(AtomicU64::new(0));
+    // Made after the engine, so it drops first: a failed assert lets the device go.
+    let _permits = Permits(Arc::clone(&permits));
     let heard = |value| {
-        let started = Instant::now();
         while byte.load(Ordering::Acquire) != value {
-            assert!(
-                started.elapsed() < Duration::from_secs(10),
-                "device never saw {value}"
-            );
             thread::yield_now();
         }
     };

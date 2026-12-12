@@ -7,7 +7,6 @@ use engine::{
 };
 use mock::Heard;
 use std::sync::{Arc, mpsc};
-use std::time::Duration;
 
 /// An engine with two universes and one mock output that takes both, at 60 a second.
 fn start() -> (Engine, Sender, Arc<Heard>) {
@@ -149,7 +148,7 @@ fn outputs_are_attached_changed_and_removed() {
         if let (Some(_), Some(heard)) = (rate, &heard) {
             heard.took_everything_sent(&mut engine, &sender);
             // Running from its second frame taken; the first may carry the command.
-            mock::wait_until("output 3 never ran", || {
+            mock::wait_until(|| {
                 engine
                     .latest()
                     .output(output(3))
@@ -221,7 +220,7 @@ fn tick_failure_ends_admission_before_device_cleanup() {
             )
             .unwrap();
         sender.send(set(1, 1, 91)).unwrap();
-        writing.recv_timeout(Duration::from_secs(10)).unwrap();
+        writing.recv().unwrap();
         let project = sender.project();
         let set_output = Command::SetOutput {
             output: output(2),
@@ -243,7 +242,7 @@ fn tick_failure_ends_admission_before_device_cleanup() {
             "an ordinary stop still permits the final report"
         );
         wakes.fail_tick();
-        mock::wait_until("the failed tick waited for the device", || status.failed());
+        mock::wait_until(|| status.failed());
         let sent = sender.sent();
         assert_eq!(
             sender.finish(opening.open()),

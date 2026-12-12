@@ -100,16 +100,14 @@ fn releasing_a_full_budget_loop_leaves_room_for_the_next_manual_press() {
     engine.latest();
     wakes.wake().unwrap();
     assert!(engine.latest().active_plays().any(|row| row.play == play));
-    mock::wait_until("the first Wave frame did not arrive", || {
-        heard.frames() == 1
-    });
+    mock::wait_until(|| heard.frames() == 1);
 
     // Both commands precede the same cutoff. A released looping Wave has no
     // terminal sample, and only the new one-light cue can be mixed.
     sender.send(Command::ReleaseHold { play }).unwrap();
     let press = sender.send(start(2));
     wakes.wake().unwrap();
-    mock::wait_until("the applying frame did not arrive", || heard.frames() == 2);
+    mock::wait_until(|| heard.frames() == 2);
     let next = heard.first_channel_of(2);
     wakes.run();
 
@@ -146,7 +144,7 @@ fn a_palette_edit_fits_when_it_replaces_a_loop_with_the_same_work() {
         sender.send(command).unwrap();
     }
     wakes.wake().unwrap();
-    mock::wait_until("the red frame did not arrive", || heard.frames() == 1);
+    mock::wait_until(|| heard.frames() == 1);
     assert_eq!([heard.level(1, 1), heard.level(1, 2)], [255, 0]);
 
     // The only queued change swaps the plan before sampling this loop. No
@@ -158,7 +156,7 @@ fn a_palette_edit_fits_when_it_replaces_a_loop_with_the_same_work() {
         intensity: u16::MAX,
     });
     wakes.wake().unwrap();
-    mock::wait_until("the applying frame did not arrive", || heard.frames() == 2);
+    mock::wait_until(|| heard.frames() == 2);
     let next = [heard.level(1, 1), heard.level(1, 2)];
     wakes.run();
 
