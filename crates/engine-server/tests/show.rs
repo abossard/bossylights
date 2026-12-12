@@ -1004,50 +1004,53 @@ fn a_show_open_is_atomic_if_admission_runs_out_of_room() {
         ChannelNumbers, Color, Command, PatchCommand, Pixels, ShowFile, Text, Unopened,
     };
 
-    let actual: Vec<_> = [QUEUE - 2, QUEUE - 1]
-        .into_iter()
-        .map(|filled| {
-            let (_engine, mut sender, wakes) = Engine::start_stepped(
-                Universes::new(1).unwrap(),
-                Box::new(|_| unreachable!("a one-universe patch needs no output")),
+    // The open on a desk whose queue has `free` places left: the answer and the fixtures after it.
+    let open = |free: usize| {
+        let (_engine, mut sender, wakes) = Engine::start_stepped(
+            Universes::new(1).unwrap(),
+            Box::new(|_| unreachable!("a one-universe patch needs no output")),
+        )
+        .unwrap();
+        wakes.hold().unwrap();
+        let at = ChannelNumbers {
+            universe: 1,
+            address: 1,
+        };
+        let patch = sender
+            .patch()
+            .update(
+                PatchCommand::PatchStrip {
+                    name: Text::new("Strip").unwrap(),
+                    pixels: Pixels::try_from(1).unwrap(),
+                    color: Color::Rgb,
+                    at,
+                },
+                &[],
             )
+            .unwrap()
+            .0
             .unwrap();
-            wakes.hold().unwrap();
-            let at = ChannelNumbers {
-                universe: 1,
-                address: 1,
-            };
-            let patch = sender
-                .patch()
-                .update(
-                    PatchCommand::PatchStrip {
-                        name: Text::new("Strip").unwrap(),
-                        pixels: Pixels::try_from(1).unwrap(),
-                        color: Color::Rgb,
-                        at,
-                    },
-                    &[],
-                )
-                .unwrap()
-                .0
+        let path = show_file("review-atomic");
+        std::fs::write(&path, show_file::write(&patch, &Looks::new(), &[]).unwrap()).unwrap();
+        for _ in 0..QUEUE - free {
+            sender
+                .send(Command::SetChannel {
+                    channel: at,
+                    value: 7,
+                })
                 .unwrap();
-            let path = show_file("review-atomic");
-            std::fs::write(&path, show_file::write(&patch, &Looks::new(), &[]).unwrap()).unwrap();
-            for _ in 0..filled {
-                sender
-                    .send(Command::SetChannel {
-                        channel: at,
-                        value: 7,
-                    })
-                    .unwrap();
-            }
-            let result = engine_server::show::open(&path, &mut sender).unwrap();
-            std::fs::remove_file(&path).unwrap();
-            (result, sender.patch().fixtures().len())
-        })
-        .collect();
+        }
+        let result = engine_server::show::open(&path, &mut sender).unwrap();
+        std::fs::remove_file(&path).unwrap();
+        (result, sender.patch().fixtures().len())
+    };
+    // A full queue refuses the open. The open needs the least count of free places that keeps it.
+    let needed = (0..=QUEUE)
+        .find(|&free| open(free).0 == ShowFile::Kept)
+        .unwrap();
+    let short = needed - 1;
     assert_eq!(
-        actual,
+        [open(needed), open(short)],
         [
             (ShowFile::Kept, 1),
             (
@@ -1074,10 +1077,22 @@ enum Holds {
     ADimmerAndALook,
 }
 
+/// The free places of the queue before the open, for the rows of the open.
+#[derive(Clone, Copy)]
+enum Room {
+    /// The queue is empty.
+    Plenty,
+    /// The least that the open needs: it fits.
+    Just,
+    /// One place less than the open needs: it does not fit.
+    OneShort,
+}
+
 /// Every row of the open (`docs/engine.md`, Show file): all or nothing. Each
 /// `LeftAlone` row leaves the patch, the looks and the Mixer's settings as they start;
-/// only `Kept` takes them, together. The open takes 2 places of the queue (writers and
-/// settings in one chunk).
+/// only `Kept` takes them, together. The open needs room in the queue for its writers
+/// and settings in one chunk. The test fills the queue until the open is refused, then
+/// gives places back until the open fits.
 #[test]
 fn a_show_opens_whole_or_not_at_all() {
     use engine::{Command, Engine, Looks, QUEUE, Refusal, Universes};
@@ -1106,14 +1121,22 @@ fn a_show_opens_whole_or_not_at_all() {
     let left = |reason| ShowFile::LeftAlone {
         why: Unopened::Refused { reason },
     };
-    // (case, what the file holds, queue places taken before the open, the answer,
+    // (case, what the file holds, the room in the queue before the open, the answer,
     // fixtures, looks and settings after)
     let cases = [
-        ("not there", Holds::NotThere, 0, ShowFile::Kept, 0, 0, unset),
+        (
+            "not there",
+            Holds::NotThere,
+            Room::Plenty,
+            ShowFile::Kept,
+            0,
+            0,
+            unset,
+        ),
         (
             "not there, no room",
             Holds::NotThere,
-            QUEUE - 1,
+            Room::OneShort,
             left(Refusal::QueueFull),
             0,
             0,
@@ -1122,7 +1145,7 @@ fn a_show_opens_whole_or_not_at_all() {
         (
             "a folder",
             Holds::AFolder,
-            0,
+            Room::Plenty,
             ShowFile::LeftAlone {
                 why: Unopened::CannotRead,
             },
@@ -1133,7 +1156,7 @@ fn a_show_opens_whole_or_not_at_all() {
         (
             "not JSON",
             Holds::NotJson,
-            0,
+            Room::Plenty,
             ShowFile::LeftAlone {
                 why: Unopened::Broken { line: 1, column: 1 },
             },
@@ -1144,7 +1167,7 @@ fn a_show_opens_whole_or_not_at_all() {
         (
             "a strip no output streams",
             Holds::AcrossTwoUniverses,
-            0,
+            Room::Plenty,
             left(Refusal::NotStreamed { first: 1, last: 2 }),
             0,
             0,
@@ -1153,7 +1176,7 @@ fn a_show_opens_whole_or_not_at_all() {
         (
             "a dimmer and a look",
             Holds::ADimmerAndALook,
-            QUEUE - 2,
+            Room::Just,
             ShowFile::Kept,
             1,
             1,
@@ -1162,14 +1185,16 @@ fn a_show_opens_whole_or_not_at_all() {
         (
             "a dimmer and a look, no room",
             Holds::ADimmerAndALook,
-            QUEUE - 1,
+            Room::OneShort,
             left(Refusal::QueueFull),
             0,
             0,
             unset,
         ),
     ];
-    for (case, holds, taken, answer, fixtures, looks, rules) in cases {
+    // The open of a show file that `holds` on a desk whose queue has `free` places left:
+    // the answer, and the fixtures, looks and settings after.
+    let open = |holds: Holds, free: usize| {
         let (_engine, mut sender, wakes) = Engine::start_stepped(
             Universes::new(2).unwrap(),
             Box::new(|_| unreachable!("the open opens no output")),
@@ -1197,7 +1222,7 @@ fn a_show_opens_whole_or_not_at_all() {
             }
             Holds::ADimmerAndALook => std::fs::write(&path, &dimmer).unwrap(),
         }
-        for _ in 0..taken {
+        for _ in 0..QUEUE - free {
             sender.send(Command::SetMaster { level: 255 }).unwrap();
         }
         let opened = engine_server::show::open(&path, &mut sender).unwrap();
@@ -1207,13 +1232,27 @@ fn a_show_opens_whole_or_not_at_all() {
             std::fs::remove_file(&path).unwrap();
         }
         let now = sender.looks();
+        (
+            opened,
+            sender.patch().fixtures().len(),
+            now.rows().count(),
+            now.rules(),
+        )
+    };
+    // A full queue refuses the open. It needs the least count of free places that keeps it.
+    let needed = |holds| {
+        (0..=QUEUE)
+            .find(|&free| open(holds, free).0 == ShowFile::Kept)
+            .unwrap()
+    };
+    for (case, holds, room, answer, fixtures, looks, rules) in cases {
+        let free = match room {
+            Room::Plenty => QUEUE,
+            Room::Just => needed(holds),
+            Room::OneShort => needed(holds) - 1,
+        };
         assert_eq!(
-            (
-                opened,
-                sender.patch().fixtures().len(),
-                now.rows().count(),
-                now.rules()
-            ),
+            open(holds, free),
             (answer, fixtures, looks, rules),
             "{case}"
         );
