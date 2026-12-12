@@ -6,6 +6,7 @@ mod common;
 
 use futures_util::{SinkExt, StreamExt};
 use serde_json::{Value, json};
+use std::collections::BTreeMap;
 use std::io::{BufRead, BufReader};
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
@@ -392,76 +393,59 @@ async fn a_named_pipe_is_a_failure_and_the_rest_is_read() {
     );
 }
 
-/// Every client sees one library per frame: a subscriber and a client that asks again and
-/// again see the same one for the same frame, also in the frame the library is read.
+/// Every client sees one library per frame: a subscriber and a client that asks see the
+/// same one in each frame, also in the frame the library is read. The engine runs in
+/// virtual time, so a frame comes only with a command. A frame has a second picture when
+/// the library is read after its first one: the last picture of a frame is the one to
+/// compare.
 #[tokio::test]
 async fn every_client_sees_the_same_library_in_the_same_frame() {
-    let folder = empty(&format!("many-{}", process::id()));
-    let definitions =
-        Path::new(env!("CARGO_MANIFEST_DIR")).join("../fixture-library/tests/definitions");
-    for copy in 0..50 {
-        let into = folder.join(copy.to_string());
-        fs::create_dir_all(&into).unwrap();
-        for entry in fs::read_dir(&definitions).unwrap() {
-            let path = entry.unwrap().path();
-            fs::copy(&path, into.join(path.file_name().unwrap())).unwrap();
-        }
-    }
-    let (running, mut subscriber) = engine(&["--fixtures", folder.to_str().unwrap()]).await;
+    let folder = folder("same-frame");
+    let (running, mut subscriber) =
+        engine(&["--clock", "virtual", "--fixtures", folder.to_str().unwrap()]).await;
     let (mut asker, _) = tokio_tungstenite::connect_async(format!("ws://{}/api", running.1))
         .await
         .unwrap();
-    // (frame, library) as each client saw them, until a few frames after the library is read.
-    let seen = |reply: &Value| {
-        let picture = reply
-            .get("Picture")
-            .or_else(|| reply.get("Changed"))
-            .unwrap();
-        (
-            picture["state"]["frame"].as_u64().unwrap(),
-            picture["library"].clone(),
-        )
-    };
-    let subscribed = async {
-        subscriber
-            .send(Message::text("\"Subscribe\""))
-            .await
-            .unwrap();
-        let mut frames = Vec::new();
-        while frames
-            .iter()
-            .filter(|(_, l)| *l != json!("Reading"))
-            .count()
-            < 5
-        {
-            frames.push(seen(&next(&mut subscriber).await));
+    // The library of the last picture of each frame, as each client saw it. A reply that is
+    // no picture, such as a health report, is none of them.
+    let keep = |seen: &mut BTreeMap<u64, Value>, reply: &Value| {
+        if let Some(picture) = reply.get("Picture").or_else(|| reply.get("Changed")) {
+            seen.insert(
+                picture["state"]["frame"].as_u64().unwrap(),
+                picture["library"].clone(),
+            );
         }
-        frames
     };
-    let asked = async {
-        let mut frames = Vec::new();
-        while frames
-            .iter()
-            .filter(|(_, l)| *l != json!("Reading"))
-            .count()
-            < 200
-        {
-            frames.push(seen(&ask(&mut asker, &json!("Query")).await));
-        }
-        frames
-    };
-    let (subscribed, asked) = tokio::join!(subscribed, asked);
-    assert!(
-        subscribed
-            .iter()
-            .any(|(_, library)| *library == json!("Reading")),
-        "the folder was read before the test could look: make it larger"
-    );
-    for (frame, library) in &asked {
-        if let Some((_, seen)) = subscribed.iter().find(|(f, _)| f == frame) {
-            assert_eq!(library, seen, "frame {frame}");
+    let mut subscribed = BTreeMap::new();
+    let mut asked = BTreeMap::new();
+
+    // The frame the library is read in: the engine time stands still, so it is one frame.
+    subscriber
+        .send(Message::text("\"Subscribe\""))
+        .await
+        .unwrap();
+    while subscribed
+        .last_key_value()
+        .is_none_or(|(_, library)| *library == json!("Reading"))
+    {
+        keep(&mut subscribed, &next(&mut subscriber).await);
+    }
+    keep(&mut asked, &ask(&mut asker, &json!("Query")).await);
+    assert_eq!(asked, subscribed);
+
+    // Each command runs one engine frame, and both clients see it.
+    for value in [255, 128, 0] {
+        let set = json!({"Send": {"command": {"SetChannel": {
+            "channel": {"universe": 1, "address": 1}, "value": value
+        }}}});
+        assert!(common::taken(&ask(&mut asker, &set).await));
+        keep(&mut asked, &ask(&mut asker, &json!("Query")).await);
+        let frame = *asked.last_key_value().unwrap().0;
+        while !subscribed.contains_key(&frame) {
+            keep(&mut subscribed, &next(&mut subscriber).await);
         }
     }
+    assert_eq!(asked, subscribed);
 }
 
 /// The Generic RGB definition, its maker and model replaced.

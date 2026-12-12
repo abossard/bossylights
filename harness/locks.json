@@ -9,6 +9,7 @@
   "e2e/workflows/exec-grid.spec.ts": "31aa4bf6eb12541e0f63bc98da3cd6996a6ba9b5c06b4956dc8c832d6f7cf52d",
   "e2e/workflows/fixture-options.spec.ts": "660dbbaafd76a0b90facf83167f1e27c9a2905b50e1b4dabc87edaa12492c739",
   "e2e/workflows/groups.spec.ts": "a5e6509edb086dbf51436db1ae9bc7576f0d0c143b8937af9c4184454d58f81d",
+  "e2e/workflows/library-same-frame.spec.ts": "783075df25a87768b7be392e10c08eeead4f4ae517b65bf1032c85ddd5ec2952",
   "e2e/workflows/masters.spec.ts": "96efdfb6f96b83c4ef9a2b8fdcd29935e79d1d2f43797ad43615138722bf2f6c",
   "e2e/workflows/output-setup.spec.ts": "0a471e4b1b8e31aaf1717de266fcf2ab294e279e7d097127a6afff4a0cf3d20e",
   "e2e/workflows/palettes.spec.ts": "e07a82793d6c0057d80f36b7e92da03d1f12fb1977182a491efd5a1af50da6b7",
