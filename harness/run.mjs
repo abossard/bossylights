@@ -218,6 +218,28 @@ export function usage(dirs, prompt, since) {
   return tally([...claude, ...copilot]);
 }
 
+/** The reason of a stop with no answer, from the newest transcript that got the prompt (IDLE-NUDGE): the time and the type of its last event,
+ * and the tool calls of its last message that did not run. A Claude Code tool ran when a tool_result names it; a Copilot tool ran when it has a tool.execution_start. */
+export function stopReason(dirs, prompt, since) {
+  const claude = claudeSessions(dirs.claude, since).map((s) => s.own).filter((es) => gotPrompt(es, prompt)).map((es) => {
+    const blocks = (type, kind) => es.filter((e) => e.type === type && Array.isArray(e.message?.content)).flatMap((e) => e.message.content.filter((b) => b.type === kind).map((b) => ({ ...b, message: e.message.id })));
+    const ran = new Set(blocks("user", "tool_result").map((b) => b.tool_use_id)), calls = blocks("assistant", "tool_use");
+    const last = es.findLast((e) => e.type === "assistant")?.message?.id;
+    return { events: es, open: calls.filter((b) => b.message === last && !ran.has(b.id)).map((b) => b.name) };
+  });
+  const copilotDirs = existsSync(dirs.copilot) ? readdirSync(dirs.copilot).map((d) => join(dirs.copilot, d, "events.jsonl")) : [];
+  const copilot = recent(copilotDirs, since).map((f) => entries(f, ""))
+    .filter((es) => es.some((e) => e.type === "user.message" && (e.timestamp ?? "") >= since && (e.data?.content ?? "").includes(prompt))).map((es) => {
+      const ran = new Set(es.filter((e) => e.type === "tool.execution_start").map((e) => e.data?.toolCallId));
+      const last = es.findLast((e) => e.type === "assistant.message");
+      return { events: es, open: (last?.data?.toolRequests ?? []).filter((t) => !ran.has(t.toolCallId)).map((t) => t.name) };
+    });
+  const t = [...claude, ...copilot].filter((s) => s.events.length).sort((a, b) => (a.events.at(-1).timestamp ?? "").localeCompare(b.events.at(-1).timestamp ?? "")).at(-1);
+  if (!t) return "no transcript";
+  const e = t.events.at(-1);
+  return `last event ${e.timestamp} ${e.type}, tool calls that did not run: ${t.open.join(", ") || "none"}`;
+}
+
 /** The usage of the orchestrator since a time: the Claude Code sessions that run the harness and did not get the prompt of the step. */
 export function orchestratorUsage(dir, prompt, since) {
   return tally(claudeSessions(dir, since).filter((s) => !gotPrompt(s.own, prompt) && runsHarness(s.own)).flatMap((s) => claudeCalls(s.own, false)));
@@ -664,6 +686,9 @@ function makeHarness(root) {
     return step(s);
   }
 
+  /** The folders of the transcripts: Claude Code sessions of this checkout, and GitHub Copilot sessions (the scout). */
+  const transcripts = () => ({ claude: config.transcripts ?? join(homedir(), ".claude/projects", root.replace(/[^A-Za-z0-9-]/g, "-")), copilot: config.scoutTranscripts ?? join(homedir(), ".copilot/session-state") });
+
   /** Check the work of the active step. It gives the next step, or the result of the item. */
   function done() {
     const s = loadState();
@@ -673,9 +698,9 @@ function makeHarness(root) {
     const answer = json(answerPath, null);
     rmSync(answerPath, { force: true });
     log(`${id} ${s.phase} ${s.attempt}: ${answer ? (answer.status ?? answer.verdict ?? "answer") : "no answer"}`);
-    const prompt = `harness/out/${id}/${s.phase}-prompt.md`, claude = config.transcripts ?? join(homedir(), ".claude/projects", root.replace(/[^A-Za-z0-9-]/g, "-"));
-    const u = usage({ claude, copilot: config.scoutTranscripts ?? join(homedir(), ".copilot/session-state") }, prompt, s.since ?? "");
-    const o = orchestratorUsage(claude, prompt, s.since ?? "");
+    const prompt = `harness/out/${id}/${s.phase}-prompt.md`, dirs = transcripts();
+    const u = usage(dirs, prompt, s.since ?? "");
+    const o = orchestratorUsage(dirs.claude, prompt, s.since ?? "");
     s.tally ??= { workers: 0, scout: 0, orchestrator: 0, calls: 0, bypasses: 0 };
     s.tally[s.phase === "scout" ? "scout" : "workers"] += u.W;
     s.tally.orchestrator += o.W;
@@ -911,10 +936,13 @@ function makeHarness(root) {
     }
     if (state().error) return `the pane ${name} does not start`;
     const end = Date.now() + 60 * 60_000, answer = join(root, st.answer);
-    tuios("wait-for", "agent-state", "-s", session, "-w", name, "--until", "working", "--timeout", "120000", "--json");
+    const toWork = (ms) => tuios("wait-for", "agent-state", "-s", session, "-w", name, "--until", "working", "--timeout", String(Math.max(1, ms)), "--json");
+    const stopped = () => log(`${st.id} ${st.phase} ${st.attempt}: stop with no answer: ${stopReason(transcripts(), st.prompt, loadState()?.since ?? "")}`);
+    let nudged = false;
+    toWork(120_000);
     for (;;) {
       const left = end - Date.now();
-      if (left <= 0) return `no answer from the pane ${name} after 60 minutes`;
+      if (left <= 0) { stopped(); return `no answer from the pane ${name} after 60 minutes`; }
       const waited = tuios("wait-for", "agent-state", "-s", session, "-w", name, "--until", "idle,done,needs_input", "--timeout", String(left), "--json");
       const now = state();
       if (now.error) return `the pane ${name} is gone`;
@@ -925,8 +953,14 @@ function makeHarness(root) {
         bypass(`run check-answer after the answer of the pane ${name}`);
         return null;
       }
-      // The worker waits for its own agents: wait until it works again.
-      tuios("wait-for", "agent-state", "-s", session, "-w", name, "--until", "working", "--timeout", String(Math.max(1, end - Date.now())), "--json");
+      // The worker can wait for its own agents. A stop is 15 minutes with no work and no answer: the first stop gets one nudge, the second wakes the orchestrator.
+      if (!toWork(Math.min(15 * 60_000, end - Date.now())).error || existsSync(answer) || Date.now() >= end) continue;
+      stopped();
+      if (nudged) return `the pane ${name} stopped again with no answer after the nudge`;
+      type(`Your turn ended before you wrote your answer. Continue the job of \`${st.prompt}\`, write the answer file that it names, then stop. Do the actions with tool calls. Do not end your turn until the answer file exists.`);
+      nudged = true;
+      bypass(`type the nudge into the pane ${name}`);
+      toWork(120_000);
     }
   }
 

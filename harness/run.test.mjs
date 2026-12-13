@@ -33,10 +33,10 @@ for (const [path, content] of Object.entries(step.files ?? {})) {
 }
 if (role === "scout" && !existsSync(join(root, "harness/out", id, "scout.md"))) { mkdirSync(join(root, "harness/out", id), { recursive: true }); writeFileSync(join(root, "harness/out", id, "scout.md"), "- works"); }
 if (step.tick) writeFileSync(join(root, "PLAN.md"), readFileSync(join(root, "PLAN.md"), "utf8").replace("- [ ] " + step.tick, "- [x] " + step.tick));
-console.log(JSON.stringify({ session_id: "stub", total_cost_usd: 0.01, structured_output: step.answer ?? { status: "done" }, state: step.state }));
+console.log(JSON.stringify({ session_id: "stub", total_cost_usd: 0.01, structured_output: step.answer ?? { status: "done" }, state: step.state, silent: step.silent }));
 `;
 
-// The stub of TUIOS: a pane runs the stub agent when it gets a prompt, and its answer goes to the answer file of the prompt.
+// The stub of TUIOS: a pane runs the stub agent when it gets a prompt, and its answer goes to the answer file of the prompt. A silent step writes no answer.
 // An agent can write the file "mute" with "/model" or "/effort": that command then shows no confirmation. It can write the file "gone"
 // with the name of a pane: that pane then gives no state until a new agent starts.
 const TUIOS = `
@@ -56,7 +56,7 @@ const work = (p, text) => {
   const r = spawnSync("node", [join(dir, "agent.mjs")], { encoding: "utf8", env: { ...process.env, HARNESS_ROLE: role, HARNESS_ITEM: id, HARNESS_ROOT: process.cwd() } });
   const out = JSON.parse(r.stdout);
   p.state = out.state ?? "idle";
-  if (p.state !== "needs_input") writeFileSync(prompt + "-answer.json", JSON.stringify(out.structured_output));
+  if (p.state !== "needs_input" && !out.silent) writeFileSync(prompt + "-answer.json", JSON.stringify(out.structured_output));
   save(p);
 };
 const [verb, what] = args;
@@ -71,6 +71,7 @@ else if (verb === "send-keys") {
   if (command.startsWith("/")) save(pane);
   else work(pane, pane.typed);
 }
+else if (verb === "wait-for" && what === "agent-state") print(pane && opt("--until").split(",").includes(pane.state) ? { success: true } : { error: "timed out" });
 else if (verb === "wait-for" && what === "window-output") print(pane?.screen.includes(opt("--pattern")) ? { success: true } : { error: "timed out" });
 else if (verb === "peek-prompt") print({ prompt: "Allow the command?" });
 else print({ success: true });
@@ -162,6 +163,17 @@ const one = { answer: { slices: [{ name: "ONE", text: "one" }] } };
 // A GitHub Copilot transcript of a scout step with 400k tokens of context.
 const longScout = [{ type: "user.message", timestamp: "2999-01-01T00:00:00Z", data: { content: "Read the file `harness/out/{ID}/scout-prompt.md`" } },
   { type: "session.usage_record", timestamp: "2999-01-01T00:01:00Z", id: "{ID}-1", data: { usage: { model: "gemini-4-neon", copilotUsage: { tokenDetails: [{ tokenType: "input", tokenCount: 1000 }, { tokenType: "cache_read", tokenCount: 400000 }, { tokenType: "output", tokenCount: 100 }] } } } }].map((e) => JSON.stringify(e)).join("\n");
+// Transcripts of a turn that ends with tool calls that did not run (IDLE-NUDGE): a Claude Code build pane, and a GitHub Copilot scout pane.
+const jsonl = (list) => list.map((e) => JSON.stringify(e)).join("\n");
+const claudeStop = jsonl([{ type: "user", timestamp: "2999-01-01T00:00:00Z", message: { content: "Read the file `harness/out/{ID}/write-code-prompt.md`" } },
+  { type: "assistant", timestamp: "2999-01-01T00:01:00Z", message: { id: "m1", content: [{ type: "tool_use", id: "t1", name: "Bash" }] } },
+  { type: "user", timestamp: "2999-01-01T00:01:30Z", message: { content: [{ type: "tool_result", tool_use_id: "t1" }] } },
+  { type: "assistant", timestamp: "2999-01-01T00:01:50Z", message: { id: "m2", content: [{ type: "tool_use", id: "t2", name: "Grep" }] } },
+  { type: "assistant", timestamp: "2999-01-01T00:02:00Z", message: { id: "m2", content: [{ type: "tool_use", id: "t3", name: "Read" }] } }]);
+const copilotStop = jsonl([{ type: "user.message", timestamp: "2999-01-01T00:00:00Z", data: { content: "Read the file `harness/out/{ID}/scout-prompt.md`" } },
+  { type: "assistant.message", timestamp: "2999-01-01T00:01:00Z", data: { toolRequests: [{ toolCallId: "c1", name: "grep" }, { toolCallId: "c2", name: "view" }] } },
+  { type: "hook.end", timestamp: "2999-01-01T00:01:30Z", data: { hookType: "preToolUse" } },
+  { type: "assistant.turn_end", timestamp: "2999-01-01T00:02:00Z", data: {} }]);
 
 const cases = [
   {
@@ -362,6 +374,27 @@ const cases = [
       const runLog = readFileSync(join(r.root, "harness/out/run.log"), "utf8");
       assert.ok(runLog.includes("BYPASS FIRST write-code 1: start the pane build fresh (cause: the step is fresh);"), runLog);
       assert.ok(runLog.includes(`BYPASS FIRST write-code 2: start the pane build fresh (cause: ${c.cause});`), runLog);
+    },
+  })),
+  ...[
+    { name: "a build pane that stops with no answer gets one nudge, and then writes its answer", phase: "write-code", pane: "build", status: 0, stops: 1,
+      scenario: { "write-code": [{ silent: true, files: { "../transcripts/build.jsonl": claudeStop } }, writeCodeStep] }, reason: "assistant, tool calls that did not run: Grep, Read" },
+    { name: "a scout pane that stops again after the nudge wakes the orchestrator", phase: "scout", pane: "scout", status: 4, stops: 2,
+      scenario: { scout: [{ silent: true, files: { "../copilot/{ID}/events.jsonl": copilotStop } }, { silent: true }] }, reason: "assistant.turn_end, tool calls that did not run: grep, view" },
+  ].map((c) => ({
+    name: `${c.name}, and run.log gives the reason of each stop from the transcript`,
+    items: ["FIRST First workflow."],
+    scenario: { "size-item": [one], "write-tests": [writeTestsStep], "write-code": [writeCodeStep], review: [pass], ...c.scenario },
+    args: "build-plan --panes tuios --once",
+    check: (r, out) => {
+      assert.equal(out.status, c.status, out.stderr);
+      const runLog = readFileSync(join(r.root, "harness/out/run.log"), "utf8");
+      assert.equal(runLog.split(`FIRST ${c.phase} 1: stop with no answer: last event 2999-01-01T00:02:00Z ${c.reason}\n`).length - 1, c.stops, runLog);
+      const nudges = r.tuios().filter((a) => a[0] === "send-text" && a.at(-1).startsWith("Your turn ended"));
+      assert.deepEqual(nudges.map((a) => a.at(-1)), [`Your turn ended before you wrote your answer. Continue the job of \`harness/out/FIRST/${c.phase}-prompt.md\`, write the answer file that it names, then stop. Do the actions with tool calls. Do not end your turn until the answer file exists.`]);
+      assert.match(runLog, new RegExp(`BYPASS FIRST ${c.phase} 1: type the nudge into the pane ${c.pane};`));
+      if (c.status === 4) assert.equal(JSON.parse(readFileSync(join(r.root, "harness/out/wake.json"), "utf8")).why, `the pane ${c.pane} stopped again with no answer after the nudge`);
+      else assert.equal(r.plan().FIRST, true);
     },
   })),
   {
