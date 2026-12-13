@@ -19,7 +19,7 @@ The script carries each step to the worker panes in TUIOS, waits for the answer 
 
 The handover
 - Hand over only at an item boundary: after the result "done" or "split".
-- Hand over when your context is above 150k tokens. In a TUIOS pane, `tuios get-agent-state -w "$TUIOS_PANE_ID" --json` gives it in `meta.context_tokens`.
+- Hand over when your context is above 300k tokens. In a TUIOS pane, `tuios get-agent-state -w "$TUIOS_PANE_ID" --json` gives it in `meta.context_tokens`.
 - Write the handover as the global rules for long sessions say. The next orchestrator continues with step 1 of Build the plan.
 - `run.log` shows the effect: the calls and the W of the orchestrator for each step.
 
