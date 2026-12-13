@@ -525,8 +525,10 @@ function makeHarness(root) {
     log(`gate: the push changes only ${files.join(", ")}. The gate runs ${commands.join(" and ")}, not the full suite.`);
     const logPath = join(out, "gate.log");
     writeFileSync(logPath, "");
+    // The harness tests print no line until they end, so only the browser tests have the limit of silence.
+    const gateMs = config.timeoutMinutes.gate * 60_000;
     for (const command of commands) {
-      const r = watch(command, { cwd: root, silentMs: config.timeoutMinutes.silent * 60_000, timeoutMs: config.timeoutMinutes.gate * 60_000 });
+      const r = watch(command, { cwd: root, silentMs: readers.length && command === commands.at(-1) ? config.timeoutMinutes.silent * 60_000 : gateMs, timeoutMs: gateMs });
       writeFileSync(logPath, `$ ${command}\n${r.out}\n`, { flag: "a" });
       if (!r.ok) return { ok: false, why: `ERROR: the gate command failed: ${command}. The full output is in harness/out/gate.log.\n${tail(r.out)}` };
     }

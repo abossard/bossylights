@@ -935,7 +935,7 @@ for (const c of gates) {
 }
 
 // The gate of a push (DOCS-PUSH): a push that changes only the docs and the harness runs the harness tests and the browser tests that read a changed file.
-// Each other push runs the full suite. A test that names a file only in a comment does not read it.
+// Each other push runs the full suite. A test that names a file only in a comment does not read it. The harness tests print no line for longer than the limit of silence.
 const pushes = [
   { name: "a push that changes only the docs and the harness runs the harness tests and the browser tests that read a changed file", files: { "DECISIONS.md": "- Two.\n", "PLAN-HISTORY.md": "- Old.\n", "harness/prompts/scout.md": "Scout.\n" }, docs: true, ran: ["e2e/workflows/decisions.spec.ts"] },
   { name: "a push that changes only the plan runs no browser test that names the plan in a comment", files: { "PLAN.md": "# Plan\n" }, docs: true, ran: null },
@@ -945,7 +945,7 @@ for (const c of pushes) {
   test(`gate: ${c.name}`, () => {
     const r = makeRepo(["FIRST First workflow."], {});
     const path = join(r.root, "harness/config.json");
-    r.file("harness/config.json", JSON.stringify({ ...JSON.parse(readFileSync(path, "utf8")), docsGate: ["node -e \"require('fs').writeFileSync('harness/out/docs-ran', '')\""] }));
+    r.file("harness/config.json", JSON.stringify({ ...JSON.parse(readFileSync(path, "utf8")), timeoutMinutes: { gate: 1, silent: 0.02 }, docsGate: ["node -e \"setTimeout(() => require('fs').writeFileSync('harness/out/docs-ran', ''), 2000)\""] }));
     r.file("DECISIONS.md", "- One.\n");
     r.file("e2e/workflows/decisions.spec.ts", 'DECISIONS.md\n"@FIRST"');
     r.file("e2e/workflows/first.spec.ts", '// PLAN.md\n"@FIRST"');
