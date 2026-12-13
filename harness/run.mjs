@@ -241,6 +241,11 @@ function sh(command, { cwd, timeoutMs, env } = {}) {
   return { ok: r.status === 0, out: `${r.stdout ?? ""}${r.stderr ?? ""}`, seconds: Math.round((Date.now() - started) / 1000), timedOut: r.error?.code === "ETIMEDOUT" };
 }
 
+/** The local date and time with the offset of the zone, for example 2026-12-13 03:08:12+01:00. Each log of the harness writes its time in this format. */
+const stamp = (date = new Date()) => {
+  const two = (n) => String(Math.abs(n)).padStart(2, "0"), offset = -date.getTimezoneOffset();
+  return `${date.getFullYear()}-${two(date.getMonth() + 1)}-${two(date.getDate())} ${two(date.getHours())}:${two(date.getMinutes())}:${two(date.getSeconds())}${offset < 0 ? "-" : "+"}${two(Math.trunc(offset / 60))}:${two(offset % 60)}`;
+};
 const tail = (text, lines = 60) => text.trimEnd().split("\n").slice(-lines).join("\n");
 const sha = (text) => createHash("sha256").update(text).digest("hex");
 const SIZES = ["small", "normal", "hard"];
@@ -261,7 +266,7 @@ function makeHarness(root) {
   const has = (path) => existsSync(join(root, path));
   const git = (args) => sh(`git ${args}`, { cwd: root });
   const log = (line) => {
-    const text = `${new Date().toISOString().slice(11, 19)} ${line}`;
+    const text = `${stamp()} ${line}`;
     console.error(text);
     writeFileSync(join(out, "run.log"), `${text}\n`, { flag: "a" });
   };
@@ -839,7 +844,7 @@ function main(argv) {
     rmSync(lock, { force: true });
   }
   h.log(`END: ${stop}. Cost: ${total.toFixed(2)} USD.`);
-  if (wake) { writeFileSync(wakePath, `${JSON.stringify({ at: new Date().toISOString(), ...wake }, null, 2)}\n`); return 4; }
+  if (wake) { writeFileSync(wakePath, `${JSON.stringify({ at: stamp(), ...wake }, null, 2)}\n`); return 4; }
   return stop === "complete" || stop.startsWith("owner") || stop === "one item: done" || stop === "one item: split" ? 0 : 1;
 }
 

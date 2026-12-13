@@ -3,7 +3,7 @@
 
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { test } from "node:test";
@@ -319,6 +319,20 @@ const cases = [
       const wake = JSON.parse(readFileSync(join(r.root, "harness/out/wake.json"), "utf8"));
       assert.equal(wake.why, "blocked");
       assert.match(wake.receipt.why, /Which colour\?/);
+    },
+  },
+  {
+    name: "run.log and wake.json give the local date and time with the offset of the zone",
+    items: ["FIRST First workflow."],
+    scenario: { "size-item": [one], "write-tests": [{ answer: { status: "needs_owner", question: "Which colour?" } }] },
+    args: "build-plan --panes tuios",
+    check: (r) => {
+      const runLog = readFileSync(join(r.root, "harness/out/run.log"), "utf8").trim().split("\n"), wake = JSON.parse(readFileSync(join(r.root, "harness/out/wake.json"), "utf8"));
+      for (const [path, time] of [["harness/out/run.log", runLog.at(-1).slice(0, 25)], ["harness/out/wake.json", wake.at]]) {
+        assert.match(time, /^\d{4}-\d\d-\d\d \d\d:\d\d:\d\d[+-]\d\d:\d\d$/, path);
+        assert.ok(Math.abs(Date.parse(time.replace(" ", "T")) - statSync(join(r.root, path)).mtimeMs) < 2000, `${path}: ${time} is the time of the write`);
+      }
+      for (const line of runLog) assert.match(line, /^\d{4}-\d\d-\d\d \d\d:\d\d:\d\d[+-]\d\d:\d\d \S/);
     },
   },
   {
