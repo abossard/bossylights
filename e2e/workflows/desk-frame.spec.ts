@@ -1,8 +1,8 @@
 import { expect, test } from "../engine";
 import type { Locator, Page } from "@playwright/test";
 import { createSocket } from "node:dgram";
-import { copyFileSync, readFileSync } from "node:fs";
-import { send, sent } from "../api";
+import { copyFileSync, readFileSync, writeFileSync } from "node:fs";
+import { query, send, sent } from "../api";
 import { barOf, LAYOUTS, showLayout, type Layout } from "../layout";
 
 const OUTPUT = 12;
@@ -393,6 +393,200 @@ test("the bar holds Blackout, the layout buttons, Lock, Release and the Grand Ma
     await expect.poll(() => levels(AGAIN), { message: "Gig stage changes no value" }).toEqual(levelsOf(255));
     await bar.getByRole("button", { name: "Release", exact: true }).click();
     await expect.poll(() => levels(AGAIN), { message: "Release in Gig stage removes the intensity of the Mover" }).toEqual(levelsOf(0));
+  } finally {
+    udp.close();
+  }
+});
+
+/** The names of the layouts that the engine keeps, in the order of storing. */
+const layoutsOf = async (engine: string) => (await query(engine)).layouts.map((layout) => layout.name);
+
+/** The names of the layouts in the show file `file`, in order. A file that the engine did not finish writing gives no name. */
+function layoutsIn(file: string): string[] {
+  try {
+    return ((JSON.parse(readFileSync(file, "utf8")).layouts ?? []) as Array<{ name: string }>).map((layout) => layout.name);
+  } catch {
+    return [];
+  }
+}
+
+/** The 16 layouts of the operator. Each one stores the views of the layout `from`, and the layouts of the desk are each the source of at least 3 of them. */
+const OWN = Array.from({ length: 16 }, (_, at) => ({ name: `Own ${at + 1}`, from: LAYOUTS[at % LAYOUTS.length] }));
+const OWN_NAMES = OWN.map((own) => own.name);
+/** The stored layout whose views are the views of Stage: Execute with the cue stacks, and Running. */
+const OWN_PLAYS = OWN.find((own) => own.from === "Stage")!.name;
+
+/** The views that a show file can give to the name of a built-in layout. They are not the views of that layout. */
+const OTHER_VIEWS: Record<Layout, string[]> = { Show: ["Patch"], Programmer: ["Outputs"], Patch: ["Programmer"], Outputs: ["Execute"], Stage: ["Playback"] };
+
+// LAYOUT-BUILT-IN (owner, 2026-12-13; A 76): the names of the built-in layouts, Show, Programmer, Patch, Outputs and Stage, are in the engine. The bar and the show file use them.
+// Store layout with one of these names leaves the stored layouts unchanged: from the field "Layout name", and from another client of the engine, which gets the answer Accepted. It does not use one of the 16 places.
+// The operator stores 16 layouts of their own from the five layouts of the desk, and the 17th gets the refusal. The show file keeps the 16 in their order and holds no built-in name.
+// A new engine that opens a copy of the file has the same layouts, in the same order, and the same DMX output: Cue stack 1 plays the Mover at full from a stored layout.
+// A show file that holds the names of the five built-in layouts, with other views, between the layouts of the operator, opens without them: the layouts are the same, the five buttons of the desk keep their views, and the places that are left are free.
+test("a built-in layout name stores no layout, from the field and from another client; the operator stores 16 layouts, and a new engine that opens the show file has the same layouts and the same DMX output; a show file that holds built-in names opens without them", { tag: ["@LAYOUT-BUILT-IN"] }, async ({ page, engine: ENGINE, show, openShow }, testInfo) => {
+  const udp = createSocket("udp4");
+  await new Promise<void>((bound) => udp.bind(0, "127.0.0.1", bound));
+  const to = `127.0.0.1:${udp.address().port}`;
+  try {
+    await page.goto(`/?engine=ws://${ENGINE}/api`);
+    await expect(page.getByTestId("status")).toHaveText("connected");
+    expect(await send(ENGINE, { SetOutput: { output: OUTPUT, kind: { Ddp: { address: to, color: "Rgbw" } }, universes: { first: 1, count: 1 }, rate: null } })).toBe("Accepted");
+
+    const bar = barOf(page);
+    const layoutName = page.getByLabel("Layout name", { exact: true });
+    const storeLayout = page.getByRole("button", { name: "Store layout", exact: true });
+    const layoutButtons = bar.getByRole("group", { name: "Layouts", exact: true }).getByRole("button");
+    const pressedButtons = bar.getByRole("group", { name: "Layouts", exact: true }).locator('button[aria-pressed="true"]');
+    const buttonOf = (name: string) => bar.getByRole("button", { name, exact: true });
+    const refusal = bar.getByRole("alert");
+
+    /** Shows the layout `from`, types `name` in the field and presses "Store layout". */
+    const store = async (from: Layout, name: string) => {
+      await showLayout(page, from);
+      await layoutName.fill(name);
+      await storeLayout.click();
+    };
+    /** The bar has one button for each of the five layouts of the desk, then one for each name of `own`, in this order and no other. All of them are on the screen, and the page does not scroll. */
+    const expectButtons = async (own: string[]) => {
+      await expect(layoutButtons, "the layout buttons").toHaveText([...LAYOUTS, ...own]);
+      for (const name of [...LAYOUTS, ...own]) await expect(buttonOf(name), `${name} is on the screen`).toBeInViewport();
+      expect(await scrolls(page), "the page does not scroll").toBe(false);
+    };
+    /** A press on the layout button `name` shows the views of the layout `views` and no other view, and only that button is pressed. */
+    const showStored = async (name: string, views: Layout) => {
+      await buttonOf(name).click();
+      await expect(pressedButtons, `${name} is the pressed button`).toHaveText([name]);
+      for (const view of SHOWS[views].shown) await expect(VIEWS[view](page), `${view} shows in ${name}`).toBeVisible();
+      for (const view of SHOWS[views].hidden) await expect(VIEWS[view](page), `${view} is not on the page in ${name}`).toBeHidden();
+    };
+    /** Another client of the engine sends Store layout with each name of a built-in layout, with other views. Each answer is Accepted, and the stored layouts of `engine` are `own` still. */
+    const expectBuiltInStoresNothing = async (engine: string, own: string[]) => {
+      for (const name of LAYOUTS) {
+        expect(await send(engine, { StoreLayout: { name, views: ["Patch"] } }), `Store layout ${name} from another client`).toBe("Accepted");
+        expect(await layoutsOf(engine), `Store layout ${name} from another client leaves the stored layouts`).toEqual(own);
+      }
+    };
+    /** The debug mode of the output: the Mover is at rest, then the operator plays Cue stack 1 from the stored layout `OWN_PLAYS`, and the output has 255 on its two dimmer channels. */
+    const expectPlaysFromStored = async (engine: string) => {
+      await showLayout(page, "Outputs");
+      const line = VIEWS.Outputs(page).getByRole("listitem").filter({ hasText: `DDP to ${to}` });
+      await line.getByRole("button", { name: "Debug" }).click();
+      await expect(line.getByTestId(`debug-${OUTPUT}`)).toHaveCount(1);
+      await expect.poll(() => levels(engine), { message: "The new engine has the Mover at rest" }).toEqual(levelsOf(0));
+      await showStored(OWN_PLAYS, "Stage");
+      const cueStack = VIEWS.Execute(page).getByRole("grid").getByRole("button", { name: /^Cue stack 1\b/ });
+      await cueStack.click();
+      await expect(cueStack).toHaveAttribute("aria-pressed", "true");
+      await expect.poll(() => levels(engine), { message: `Cue stack 1 from ${OWN_PLAYS} plays the Mover at full` }).toEqual(levelsOf(255));
+    };
+
+    // The operator records the Mover at full as Cue stack 1. It plays: the output has 255 on its two dimmer channels.
+    await showLayout(page, "Outputs");
+    const line = VIEWS.Outputs(page).getByRole("listitem").filter({ hasText: `DDP to ${to}` });
+    await line.getByRole("button", { name: "Debug" }).click();
+    await expect(line.getByTestId(`debug-${OUTPUT}`)).toHaveCount(1);
+    await showLayout(page, "Programmer");
+    const programmer = VIEWS.Programmer(page);
+    await programmer.getByRole("button", { name: "Mover", exact: true }).click();
+    await faderTo(programmer.getByRole("slider", { name: "Intensity" }), 100);
+    await programmer.getByRole("button", { name: "Record", exact: true }).click();
+    await showLayout(page, "Show");
+    await expect(VIEWS.Execute(page).getByRole("grid").getByRole("button", { name: /^Cue stack 1\b/ })).toHaveAttribute("aria-pressed", "true");
+    await expect.poll(() => levels(ENGINE), { message: "Cue stack 1 plays the Mover at full" }).toEqual(levelsOf(255));
+
+    // The name of a built-in layout in the field stores no layout. The five buttons stay, and each shows its own views.
+    for (const [at, name] of LAYOUTS.entries()) {
+      await store(LAYOUTS[(at + 1) % LAYOUTS.length], name);
+      expect(await layoutsOf(ENGINE), `the field with ${name} stores no layout`).toEqual([]);
+    }
+    await expectButtons([]);
+    // The same names from another client of the engine: Accepted, and nothing is stored.
+    await expectBuiltInStoresNothing(ENGINE, []);
+    for (const layout of LAYOUTS) await showStored(layout, layout);
+    await expect.poll(() => levels(ENGINE), { message: "Store layout with a built-in name changes no value" }).toEqual(levelsOf(255));
+
+    // The operator stores 16 layouts of their own. Each one is a new button after the last button, and it changes no value.
+    const own: string[] = [];
+    for (const { name, from } of OWN) {
+      await store(from, name);
+      own.push(name);
+      await expect(layoutButtons, `${name} is the last layout button`).toHaveText([...LAYOUTS, ...own]);
+    }
+    await expectButtons(OWN_NAMES);
+    expect(await layoutsOf(ENGINE), "the engine keeps the 16 layouts in the order of storing").toEqual(OWN_NAMES);
+    await expect.poll(() => levels(ENGINE), { message: "Store layout changes no value" }).toEqual(levelsOf(255));
+
+    // The 17th layout gets the refusal and no button. A built-in name is Accepted from another client, and the 16 layouts stay.
+    await store("Show", "Own 17");
+    await expect(refusal).toHaveText("The desk has at most 16 stored layouts.");
+    await expectButtons(OWN_NAMES);
+    expect(await layoutsOf(ENGINE), "the 17th layout is not stored").toEqual(OWN_NAMES);
+    await expectBuiltInStoresNothing(ENGINE, OWN_NAMES);
+
+    // The show file keeps the 16 layouts in their order and no name of a built-in layout.
+    await expect.poll(() => layoutsIn(show), { message: "The show file keeps the 16 layouts and no built-in name" }).toEqual(OWN_NAMES);
+    await expect.poll(async () => (await query(ENGINE)).show, { message: "The engine has saved the show file" }).toBe("Kept");
+    const saved = testInfo.outputPath("own-layouts.bossylights");
+    copyFileSync(show, saved);
+
+    // A new engine opens a copy of the file, and the page has no browser storage. The layouts are the same, each one shows the views that it stored, and the output is the same.
+    const AGAIN = await openShow(saved);
+    await page.evaluate(() => {
+      localStorage.clear();
+      sessionStorage.clear();
+    });
+    await page.goto(`/?engine=ws://${AGAIN}/api`);
+    await expect(page.getByTestId("status")).toHaveText("connected");
+    expect((await query(AGAIN)).show).toBe("Kept");
+    expect(await layoutsOf(AGAIN), "the new engine has the same layouts in the same order").toEqual(OWN_NAMES);
+    await expectButtons(OWN_NAMES);
+    for (const { name, from } of OWN) await showStored(name, from);
+    await expectPlaysFromStored(AGAIN);
+    await expectBuiltInStoresNothing(AGAIN, OWN_NAMES);
+
+    // A show file that holds the five built-in names, with other views, between 12 layouts of the operator. It has 17 entries. The new engine opens it, and it has the 12 layouts and no built-in name.
+    const kept = OWN_NAMES.slice(0, 12);
+    const file = JSON.parse(readFileSync(saved, "utf8"));
+    const entry = (name: string) => file.layouts.find((layout: { name: string }) => layout.name === name);
+    const [first, second, third, fourth] = [kept.slice(0, 4), kept.slice(4, 8), kept.slice(8, 10), kept.slice(10)];
+    file.layouts = [
+      { name: "Show", views: OTHER_VIEWS.Show },
+      ...first.map(entry),
+      { name: "Programmer", views: OTHER_VIEWS.Programmer },
+      ...second.map(entry),
+      { name: "Patch", views: OTHER_VIEWS.Patch },
+      { name: "Outputs", views: OTHER_VIEWS.Outputs },
+      ...third.map(entry),
+      { name: "Stage", views: OTHER_VIEWS.Stage },
+      ...fourth.map(entry),
+    ];
+    expect(file.layouts, "the show file of the test holds the 12 layouts and the 5 built-in names").toHaveLength(17);
+    const named = testInfo.outputPath("built-in-names.bossylights");
+    writeFileSync(named, JSON.stringify(file));
+    const OPENED = await openShow(named);
+    await page.goto(`/?engine=ws://${OPENED}/api`);
+    await expect(page.getByTestId("status")).toHaveText("connected");
+    expect((await query(OPENED)).show, "the show file with built-in names opens").toBe("Kept");
+    expect(await layoutsOf(OPENED), "the new engine has the 12 layouts and no built-in name").toEqual(kept);
+    await expectButtons(kept);
+    // The five buttons of the desk keep their own views, and the 12 layouts of the operator keep theirs.
+    for (const layout of LAYOUTS) await showStored(layout, layout);
+    for (const { name, from } of OWN.slice(0, 12)) await showStored(name, from);
+    await expectPlaysFromStored(OPENED);
+    await expectBuiltInStoresNothing(OPENED, kept);
+
+    // The 4 places that are left are free: the operator stores 4 more layouts, and the 17th layout gets the refusal.
+    const more = OWN.slice(12);
+    for (const { name, from } of more) {
+      await store(from, name);
+      await expect(layoutButtons, `${name} is the last layout button`).toHaveText([...LAYOUTS, ...OWN_NAMES.slice(0, OWN_NAMES.indexOf(name) + 1)]);
+    }
+    expect(await layoutsOf(OPENED), "the engine keeps the 16 layouts").toEqual(OWN_NAMES);
+    await store("Show", "Own 17");
+    await expect(refusal).toHaveText("The desk has at most 16 stored layouts.");
+    await expectButtons(OWN_NAMES);
+    await expect.poll(() => levels(OPENED), { message: "Store layout changes no value" }).toEqual(levelsOf(255));
   } finally {
     udp.close();
   }

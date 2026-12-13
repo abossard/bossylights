@@ -83,7 +83,7 @@
 //! | `timings` | the timing of each cue stack that is not Chase timing, by look (M3, A 54). Only when there is one |
 //! | `pages` | the number of pages of Execute. Only when Execute has more than Page 1 |
 //! | `default_fade_out` | the Default Fade out in seconds: the Fade out of each new cue stack (M21, A 41). Only when it is not 0 |
-//! | `layouts` | the layouts that the operator stored, in the order of storing, each with its name and its views (A 72). Only when there is one |
+//! | `layouts` | the layouts that the operator stored, in the order of storing, each with its name and its views (A 72). A name of a built-in layout is not kept, and a file that holds one opens without it (A 76). Only when there is one |
 //! | `rules` | the Mixer's three settings |
 //! | `modes` | each mode a fixture is patched in, with its maker and model, by key |
 //! | `outputs` | each output as `SetOutput` sets it, with its rate: one entry for each output number |

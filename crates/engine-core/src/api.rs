@@ -869,6 +869,10 @@ pub struct StoredLayout {
 impl StoredLayout {
     /// The most layouts that the desk stores.
     pub const MOST: usize = 16;
+
+    /// The names of the layouts that the desk builds in, in the order of their buttons (A 76).
+    /// The desk stores no layout with one of these names.
+    pub const BUILT_IN: [&'static str; 5] = ["Show", "Programmer", "Patch", "Outputs", "Stage"];
 }
 
 /// The order of a cue stack with chase timing (Q19, A 52): Loop plays Cue 1 to the last cue

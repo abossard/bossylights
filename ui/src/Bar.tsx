@@ -23,7 +23,7 @@ function LockButton(props: ConnectedControl) {
 
 /**
  * "Layout name" and "Store layout" (A 72): a press stores the views of the layout that shows as a new layout button.
- * A name that a layout button has adds no button. The press changes no value.
+ * The engine adds no button for a name that a layout button has, and for the name of a layout of the desk (A 72, A 76). The press changes no value.
  */
 function StoreLayout(props: ConnectedControl & { layout: string }) {
   const feedback = commandFeedback(props);
@@ -33,7 +33,7 @@ function StoreLayout(props: ConnectedControl & { layout: string }) {
   const store = () => {
     feedback.clear();
     const views = layouts().find((each) => each.name === props.layout)?.views;
-    if (views && layouts().every((each) => each.name !== name().trim())) void feedback.send({ StoreLayout: { name: name().trim(), views } });
+    if (views) void feedback.send({ StoreLayout: { name: name().trim(), views } });
   };
   return (
     <div class="bar-store">

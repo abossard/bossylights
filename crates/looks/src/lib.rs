@@ -405,10 +405,11 @@ impl Looks {
     }
 
     /// The looks with the layout `name` stored with `views`, after the last layout (A 72). A
-    /// layout of that name keeps its views.
+    /// layout of that name keeps its views, and a built-in name stores nothing (A 76).
     pub fn with_layout(&self, name: Text, views: LayoutViews) -> Result<Self, Refusal> {
         let mut next = self.clone();
-        if next.layouts.iter().all(|layout| layout.name != name) {
+        let built_in = StoredLayout::BUILT_IN.contains(&name.as_str());
+        if !built_in && next.layouts.iter().all(|layout| layout.name != name) {
             if next.layouts.len() == StoredLayout::MOST {
                 return Err(Refusal::TooManyLayouts {
                     most: u16::try_from(StoredLayout::MOST).unwrap_or(u16::MAX),

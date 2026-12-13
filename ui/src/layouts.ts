@@ -12,10 +12,9 @@ const SHOWN: Record<(typeof LAYOUTS)[number], readonly View[]> = {
   Stage: ["Execute", "Running"],
 };
 
-/** The layouts of the bar, in the order of their buttons: the layouts of the desk, then the layouts that the operator stored. A stored layout with the name of a button that is there adds no button (A 72). */
+/** The layouts of the bar, in the order of their buttons: the layouts of the desk, then the layouts that the operator stored. The engine stores no layout with the name of a layout of the desk (A 76). */
 export function layoutsOf(stored: readonly StoredLayout[]): StoredLayout[] {
-  const own = LAYOUTS.map((name) => ({ name, views: [...SHOWN[name]] }));
-  return [...own, ...stored.filter((each) => !own.some((layout) => layout.name === each.name))];
+  return [...LAYOUTS.map((name) => ({ name, views: [...SHOWN[name]] })), ...stored];
 }
 
 /** True when the layout `name` shows the view `view`. */
