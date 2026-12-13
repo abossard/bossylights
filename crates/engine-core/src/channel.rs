@@ -772,7 +772,7 @@ impl ChannelSet {
     }
 
     /// The addresses in the set, in order.
-    pub(crate) fn addresses(&self) -> impl Iterator<Item = usize> + '_ {
+    pub fn addresses(&self) -> impl Iterator<Item = usize> + '_ {
         (0..).zip(&self.0).flat_map(|(word, bits)| {
             let mut bits = *bits;
             core::iter::from_fn(move || {

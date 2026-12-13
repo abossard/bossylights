@@ -30,6 +30,8 @@ pub struct FieldPlan {
     spans: Vec<(u32, u16)>,
     fields: Vec<Field>,
     fades: Vec<bool>,
+    /// Each field of `fields` in the order of its channel, the coarse channel of a pair.
+    by_channel: Vec<Field>,
     /// Room to sample the light with the most fields.
     scratch: Vec<Option<u16>>,
 }
@@ -40,12 +42,14 @@ impl fmt::Debug for FieldPlan {
     }
 }
 
-/// Each light's fields and fades, borrowed from a [`FieldPlan`].
+/// Each light's fields and fades, and the field at each channel, borrowed from a
+/// [`FieldPlan`].
 #[derive(Clone, Copy)]
 pub struct Targets<'a> {
     spans: &'a [(u32, u16)],
     fields: &'a [Field],
     fades: &'a [bool],
+    by_channel: &'a [Field],
 }
 
 impl<'a> Targets<'a> {
@@ -61,6 +65,25 @@ impl<'a> Targets<'a> {
             self.fades.get(range).unwrap_or_default(),
         )
     }
+
+    /// The field whose channel, the coarse channel of a pair, is `channel` (counted from 0
+    /// over the space). `None` for a channel that no field starts at, for example the fine
+    /// channel of a pair.
+    pub fn at(&self, channel: u32) -> Option<Field> {
+        let at = self
+            .by_channel
+            .binary_search_by_key(&channel, |field| coarse(*field))
+            .ok()?;
+        self.by_channel.get(at).copied()
+    }
+}
+
+/// The channel of `field`, the coarse channel of a pair.
+fn coarse(field: Field) -> u32 {
+    match field {
+        Field::Byte(at) => at,
+        Field::Word(pair) => pair.coarse,
+    }
 }
 
 impl FieldPlan {
@@ -75,10 +98,7 @@ impl FieldPlan {
     ) -> Self {
         let fades_at: BTreeMap<u32, bool> =
             configured.iter().map(|c| (c.at, c.flags.fades())).collect();
-        followers.sort_unstable_by_key(|field| match field {
-            Field::Byte(at) => *at,
-            Field::Word(pair) => pair.coarse,
-        });
+        followers.sort_unstable_by_key(|field| coarse(*field));
         let mut plan = Self {
             configured,
             followers,
@@ -98,13 +118,9 @@ impl FieldPlan {
             }
             most = most.max(count);
             for field in fields.fields() {
-                let coarse = match field {
-                    Field::Byte(at) => at,
-                    Field::Word(pair) => pair.coarse,
-                };
                 plan.fields.push(field);
                 plan.fades
-                    .push(fades_at.get(&coarse).copied().unwrap_or(false));
+                    .push(fades_at.get(&coarse(field)).copied().unwrap_or(false));
             }
             plan.dimmers.extend(
                 fields
@@ -116,6 +132,8 @@ impl FieldPlan {
                     .flatten(),
             );
         }
+        plan.by_channel = plan.fields.clone();
+        plan.by_channel.sort_unstable_by_key(|field| coarse(*field));
         plan.scratch = alloc::vec![None; most];
         plan
     }
@@ -151,6 +169,7 @@ impl FieldPlan {
                 spans: &self.spans,
                 fields: &self.fields,
                 fades: &self.fades,
+                by_channel: &self.by_channel,
             },
             &mut self.scratch,
         )
@@ -162,6 +181,7 @@ impl FieldPlan {
             spans: &self.spans,
             fields: &self.fields,
             fades: &self.fades,
+            by_channel: &self.by_channel,
         }
     }
 }
