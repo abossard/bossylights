@@ -2,7 +2,7 @@ import { expect, test, type Clock } from "../engine";
 import type { Locator, Page } from "@playwright/test";
 import { createSocket } from "node:dgram";
 import { copyFileSync, readFileSync, statSync } from "node:fs";
-import type { Reply } from "../../ui/src/engine-api.ts";
+import type { Command, Reply } from "../../ui/src/engine-api.ts";
 import { request, send, sent } from "../api";
 import { barOf, useLayout } from "../layout";
 
@@ -159,37 +159,93 @@ async function pressOf(options: Locator, press: Press) {
 /** A press of this time or more is a long press, in milliseconds (A 35). */
 const LONG_PRESS_MS = 350;
 
-/** Holds `button` down for a long press: the browser clock moves 50 ms past the long press time. While it is down, the output sends `held`. After the release, the output sends `released`. */
-async function longPress(button: Locator, clock: Clock, engine: string, debug: Locator, held: Lit, released: Lit) {
+/**
+ * Keeps each command that the page sends to the engine from now on, in the order of the sends, in the page (BUTTON-GESTURE).
+ * The page sends a command in the handler of its event, so the list has it when the press or the release of the mouse ends. A second call changes nothing.
+ */
+async function recordCommands(page: Page) {
+  await page.evaluate(() => {
+    const own = window as unknown as { sentCommands?: unknown[] };
+    if (own.sentCommands !== undefined) return;
+    const sentCommands: unknown[] = [];
+    own.sentCommands = sentCommands;
+    const send = WebSocket.prototype.send;
+    WebSocket.prototype.send = function (this: WebSocket, data: Parameters<WebSocket["send"]>[0]) {
+      try {
+        const request: unknown = JSON.parse(String(data));
+        if (typeof request === "object" && request !== null && "Send" in request) sentCommands.push((request as { Send: { command: unknown } }).Send.command);
+      } catch {
+        // Another socket of the page, for example the one of the dev server, can send a message that is not JSON.
+      }
+      send.call(this, data);
+    };
+  });
+}
+
+/** Each command that the page sent to the engine since `recordCommands`. */
+const commandsOf = (page: Page): Promise<Command[]> => page.evaluate(() => [...(window as unknown as { sentCommands: Command[] }).sentCommands]);
+
+/**
+ * Holds `button` down for a long press: the engine clock and the browser clock move 50 ms past the long press time. While it is down, the output sends `held`.
+ * After the release, the output sends `released`. It gives the commands that the page sent while the operator held the button, and all commands of the press.
+ */
+async function longPress(button: Locator, clock: Clock, engine: string, debug: Locator, held: Lit, released: Lit): Promise<{ holding: Command[]; gesture: Command[] }> {
+  const page = button.page();
   await button.scrollIntoViewIfNeeded();
   const box = await button.boundingBox();
   if (box === null) throw new Error("The button does not show");
-  const mouse = button.page().mouse;
+  const mouse = page.mouse;
   await mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+  const from = (await commandsOf(page)).length;
   await mouse.down();
   await expectHeld(engine, held);
   await expect(button).toHaveAttribute("aria-pressed", "true");
   await clock.advance(LONG_PRESS_MS + 50);
   await expectHeld(engine, held);
+  const holding = (await commandsOf(page)).slice(from);
   await mouse.up();
   await expectOutput(engine, debug, released);
+  return { holding, gesture: (await commandsOf(page)).slice(from) };
 }
 
 /** The button of a cue stack with its setting "Press", the output of its cue, and what stays after a tap and after a long press (Q27). */
 type Presses = { name: string; press: Press; lit: Lit; tapStays: boolean; holdStays: boolean };
 
-/** Taps the button of the cue stack of `row`, then holds it down for a long press, and checks the output after each press. At the end the output is at rest. */
-async function expectPresses(execute: Locator, clock: Clock, engine: string, debug: Locator, row: Presses) {
+/**
+ * Taps the button of the cue stack of `row`, then holds it down for a long press, and checks the output after each press. At the end the output is at rest.
+ * BUTTON-GESTURE: each press sends only the press and the release of the button, and no command while the operator holds it: the page keeps no timer.
+ * The press and the release are the same commands for a start and a stop, and for a tap and a long press: the engine applies the setting "Press".
+ * It gives the press and the release.
+ */
+async function expectPresses(execute: Locator, clock: Clock, engine: string, debug: Locator, row: Presses): Promise<Command[]> {
+  const page = execute.page();
+  await recordCommands(page);
   const button = execute.getByRole("button", { name: named(row.name) });
-  await button.click();
-  await expect(button).toHaveAttribute("aria-pressed", String(row.tapStays));
-  await expectOutput(engine, debug, row.tapStays ? row.lit : REST);
-  if (row.tapStays) await toggle(button, false);
+  /** The commands that the page sent for each press, in order. */
+  const gestures: Command[][] = [];
+  const sentFor = async (press: () => Promise<void>) => {
+    const from = (await commandsOf(page)).length;
+    await press();
+    gestures.push((await commandsOf(page)).slice(from));
+  };
+  await sentFor(async () => {
+    await button.click();
+    await expect(button).toHaveAttribute("aria-pressed", String(row.tapStays));
+    await expectOutput(engine, debug, row.tapStays ? row.lit : REST);
+  });
+  if (row.tapStays) await sentFor(() => toggle(button, false));
   await expectOutput(engine, debug, REST);
-  await longPress(button, clock, engine, debug, row.lit, row.holdStays ? row.lit : REST);
+  const { holding, gesture } = await longPress(button, clock, engine, debug, row.lit, row.holdStays ? row.lit : REST);
+  gestures.push(gesture);
   await expect(button).toHaveAttribute("aria-pressed", String(row.holdStays));
-  if (row.holdStays) await toggle(button, false);
+  if (row.holdStays) await sentFor(() => toggle(button, false));
   await expectOutput(engine, debug, REST);
+  const [tap] = gestures;
+  expect(tap, `${row.name}: a tap sends the press and the release of the button`).toHaveLength(2);
+  expect(tap[0], `${row.name}: the press and the release are two different commands`).not.toEqual(tap[1]);
+  expect(holding, `${row.name}: while the operator holds the button, the page sent only the press`).toEqual([tap[0]]);
+  for (const each of gestures) expect(each, `${row.name}: each press sends the same press and release, for a start, a stop and a long press`).toEqual(tap);
+  return tap;
 }
 
 /** In the programmer, presses the fixture button `fixture`, sets the intensity to `percent` and presses Record. Before Record the output sends `lit`. */
@@ -234,7 +290,7 @@ async function recordCue(page: Page, engine: string, debug: Locator, fixture: st
 // and the fields show its size. A move that the desk refuses also ends Move.
 // (A 34) Move a button to another page as with MOVE in MagicQ: press Move and the button, press the tab of the other page, then a free cell.
 // A press on a tab does not end Move. The button keeps its size on the new page.
-test("Execute is a grid of 8 columns and 8 rows, and each new cue stack puts its button in the next free cell. Move a button to another cell and press it there: the output sends the values of the cue. The show file keeps the cell of each button", { tag: ["@EXEC-CELLS", "@EXEC-LAYOUT", "@EXEC-BUTTON-MODES", "@LONG-PRESS-VIRTUAL"] }, async ({ page, engine: ENGINE, show, openShow, clock }, testInfo) => {
+test("Execute is a grid of 8 columns and 8 rows, and each new cue stack puts its button in the next free cell. Move a button to another cell and press it there: the output sends the values of the cue. The show file keeps the cell of each button", { tag: ["@EXEC-CELLS", "@EXEC-LAYOUT", "@EXEC-BUTTON-MODES", "@LONG-PRESS-VIRTUAL", "@BUTTON-GESTURE"] }, async ({ page, engine: ENGINE, show, openShow, reopen }, testInfo) => {
   const udp = createSocket("udp4");
   await new Promise<void>((bound) => udp.bind(0, "127.0.0.1", bound));
   const to = `127.0.0.1:${udp.address().port}`;
@@ -444,7 +500,7 @@ test("Execute is a grid of 8 columns and 8 rows, and each new cue stack puts its
     await expect.poll(() => readFileSync(copy, "utf8").includes('"Cue stack 5"')).toBe(true);
     const copyAgain = testInfo.outputPath("reopened-again.bossylights");
     copyFileSync(copy, copyAgain);
-    const THIRD = await openShow(copyAgain);
+    const { engine: THIRD, clock: clockThird } = await reopen(copyAgain);
     await page.goto(`/?engine=ws://${THIRD}/api`);
     await expect(page.getByTestId("status")).toHaveText("connected");
     const debugThird = await debugOf(page, to);
@@ -485,6 +541,8 @@ test("Execute is a grid of 8 columns and 8 rows, and each new cue stack puts its
     // A tap is a press shorter than 350 ms, and a long press is a press of 350 ms or more. Hybrid: a tap starts or stops the cue stack,
     // and a long press plays it only while you hold the button. Toggle: each press starts or stops the cue stack. Flash: each press plays it only while you hold the button.
     // The show file keeps the setting of each button. A show file with no setting gives Hybrid.
+    // BUTTON-GESTURE (FR9.2, DP9.2): the engine does the press and the release of each button with the rules of its setting "Press" and its setting "Held press",
+    // and the long press of 350 ms runs on the engine clock. The page sends only the press and the release, the same for each setting, and keeps no timer.
     const PRESSES: Presses[] = [
       { name: "Cue stack 3", press: "Hybrid", lit: UV_HALF, tapStays: true, holdStays: false },
       { name: "Cue stack 1", press: "Toggle", lit: UV_FULL, tapStays: true, holdStays: true },
@@ -508,7 +566,11 @@ test("Execute is a grid of 8 columns and 8 rows, and each new cue stack puts its
 
     // Tap each button, then hold it down for a long press. Hybrid: the tap starts and the next tap stops, the long press plays only while held.
     // Toggle: the tap and the long press start the cue stack, and it continues after the release. Flash: each press plays only while held.
-    for (const row of PRESSES) await expectPresses(execute, clock, THIRD, debugThird, row);
+    // BUTTON-GESTURE: the page sends the press and the release with the same commands for each setting "Press". The engine applies the setting.
+    const gestures: Command[][] = [];
+    for (const row of PRESSES) gestures.push(await expectPresses(execute, clockThird, THIRD, debugThird, row));
+    const nameOf = (command: Command) => (typeof command === "string" ? command : Object.keys(command)[0]);
+    for (const gesture of gestures) expect(gesture.map(nameOf)).toEqual(gestures[0].map(nameOf));
 
     // Record the UV wash at 50%. Cue stack 6 puts its button in the next free cell, column 5, row 1. Press its button to stop it.
     // Its options show that the new button has Hybrid.
@@ -524,13 +586,13 @@ test("Execute is a grid of 8 columns and 8 rows, and each new cue stack puts its
     await sixth.click();
     await expectPress(page.getByRole("region", { name: "Options of Cue stack 6", exact: true }), "Hybrid");
     await toggle(options, false);
-    await expectPresses(execute, clock, THIRD, debugThird, NEW_BUTTON);
+    await expectPresses(execute, clockThird, THIRD, debugThird, NEW_BUTTON);
 
     // The show file that holds Cue stack 6 holds each setting before it. The desk opens a copy of that show file in a new engine. The output is at rest.
     await expect.poll(() => readFileSync(copyAgain, "utf8").includes('"Cue stack 6"')).toBe(true);
     const copyFourth = testInfo.outputPath("reopened-presses.bossylights");
     copyFileSync(copyAgain, copyFourth);
-    const FOURTH = await openShow(copyFourth);
+    const { engine: FOURTH, clock: clockFourth } = await reopen(copyFourth);
     await page.goto(`/?engine=ws://${FOURTH}/api`);
     await expect(page.getByTestId("status")).toHaveText("connected");
     const debugFourth = await debugOf(page, to);
@@ -545,7 +607,7 @@ test("Execute is a grid of 8 columns and 8 rows, and each new cue stack puts its
       await toggle(options, false);
     }
     await expectOutput(FOURTH, debugFourth, REST);
-    for (const row of [...PRESSES, NEW_BUTTON]) await expectPresses(execute, clock, FOURTH, debugFourth, row);
+    for (const row of [...PRESSES, NEW_BUTTON]) await expectPresses(execute, clockFourth, FOURTH, debugFourth, row);
   } finally {
     udp.close();
   }
@@ -817,7 +879,7 @@ async function changeLayout(execute: Locator, control: Locked["control"]) {
 // While Lock is on, the desk refuses each of the 6 changes of the layout: also the setting "Held press" and the choice "Playback".
 // A move that the operator started before Lock gets the refusal too. Cue stack 1 plays on with the same output while the operator presses Lock.
 for (const locked of LOCKS) {
-  test(`Lock refuses a change with ${locked.control}, and a press on a button still plays its cue stack`, { tag: ["@EXEC-BUTTON-MODES", "@DESK-BAR", "@LONG-PRESS-VIRTUAL", "@LOCK-LIVE"] }, async ({ page, engine: ENGINE, show, clock }) => {
+  test(`Lock refuses a change with ${locked.control}, and a press on a button still plays its cue stack`, { tag: ["@EXEC-BUTTON-MODES", "@DESK-BAR", "@LONG-PRESS-VIRTUAL", "@LOCK-LIVE", "@BUTTON-GESTURE"] }, async ({ page, engine: ENGINE, show, clock }) => {
     const udp = createSocket("udp4");
     await new Promise<void>((bound) => udp.bind(0, "127.0.0.1", bound));
     const to = `127.0.0.1:${udp.address().port}`;

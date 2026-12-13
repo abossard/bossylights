@@ -162,6 +162,8 @@ struct Shared {
     ended: [AtomicU32; PLAYS],
     /// FIFO command number of the version frozen in each slot.
     kept: [AtomicU64; PLAYS],
+    /// The last generation in each slot that went into its Fade out (A 40).
+    fading: [AtomicU32; PLAYS],
     /// Tail of the most recently completed frame. Prefix work can then be reused.
     applied: AtomicU64,
     /// A test holds the free thread: what goes back is not freed while set.
@@ -293,6 +295,7 @@ impl Engine {
             revision: AtomicU64::new(0),
             ended: [const { AtomicU32::new(0) }; PLAYS],
             kept: [const { AtomicU64::new(0) }; PLAYS],
+            fading: [const { AtomicU32::new(0) }; PLAYS],
             applied: AtomicU64::new(0),
             #[cfg(any(test, feature = "test-support"))]
             stalled: AtomicBool::new(false),

@@ -523,6 +523,8 @@ impl Project {
                 Command::StoreLayout { name, views } => {
                     look_effect(LookCommand::StoreLayout { name, views })
                 }
+                Command::PressButton { look } => look_effect(LookCommand::PressButton { look }),
+                Command::ReleaseButton { look } => look_effect(LookCommand::ReleaseButton { look }),
                 Command::StartLook {
                     look,
                     when,

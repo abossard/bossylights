@@ -6,7 +6,6 @@ import { commandError, inputTarget, masterLevel, masterPercent } from "./Playbac
 import { cellName, sameCell, secondsFault, usedBy } from "./Programmer";
 import { sizeFault } from "./Patch";
 import { Button, Fader, Field, named, offWith, Picker } from "./kit/index";
-import { LONG_PRESS_MS, pressUp } from "./kit/machines";
 import { ENGINE_GONE } from "./kit/situations";
 
 const COLUMNS = 8;
@@ -43,21 +42,6 @@ const referError = (reply: Reply | undefined): string | undefined =>
 /** The cue stack that uses the cue stack of a refused command: with a play of it, or with a cue that refers to it (A 61). */
 const inUseBy = (reply: Reply | undefined): number | undefined =>
   typeof reply === "object" && "Refused" in reply && typeof reply.Refused.reason === "object" && "LookInUse" in reply.Refused.reason ? reply.Refused.reason.LookInUse.look : undefined;
-
-/** Toggle and Hybrid stop a cue stack that runs on the way down. Flash stops it only on the release (A 35). */
-const stopsOnDown = (press: Press): boolean => press !== "Flash";
-
-/** Flash stops its cue stack on the release, and Hybrid stops it after a long press that started it (A 35). */
-const stopsOnRelease = (press: Press, started: boolean, long: boolean): boolean => press === "Flash" || (press === "Hybrid" && started && long);
-
-/** A Flash press with At once starts the cue stack with no Fade in. Each other press starts it with its Fade in (A 42). */
-const startOf = (look: number, press: Press, held: HeldPress): Command => (press === "Flash" && held === "AtOnce" ? { StartLook: { look, at_once: true } } : { StartLook: { look } });
-
-/** A Hybrid press with At once that started the cue stack ends its Fade in when the press becomes a long press (A 42). */
-const endsFadeInWhenLong = (press: Press, held: HeldPress, started: boolean): boolean => press === "Hybrid" && held === "AtOnce" && started;
-
-/** The release stops a play at once with At once, so that each channel has the value below at once, and with its Fade out with Fade times (A 42). */
-const releaseOf = (held: HeldPress, play: PlayId): Command => (held === "AtOnce" ? { ReleaseHold: { play } } : { StopLook: { play } });
 
 /** A play runs until it stops: a play in its Fade out is stopped for the operator (A 40). */
 export const runsNow = (play: Play): boolean => !(typeof play.state === "object" && "FadingOut" in play.state);
@@ -127,10 +111,9 @@ type OptionField = "columns" | "rows" | "fadeOut" | "soloGroup" | `fadeIn ${numb
  * and "Add page" adds an empty page after the last page and shows it (A 32). A cue stack keeps its output on each page.
  * A button fills its cell and the cells to its right and below it, as its size in columns and rows gives (A 33).
  * The button is pressed while its cue stack runs. A cue stack in its Fade out is stopped (A 40). Its setting "Press" gives what a press does: Hybrid, Toggle or Flash (A 35).
- * The press starts a cue stack that is stopped on the way down. Toggle and Hybrid stop a cue stack that runs on the way down.
- * The release stops the cue stack for Flash, and for Hybrid after a long press that started it.
  * The setting "Held press" of the button applies to a Flash press and to a long Hybrid press: At once or Fade times (A 42).
- * With At once, the output shows the full values of the cue during the hold, and the release gives the value below at once.
+ * The button sends only the press and the release to the engine. The engine starts or stops the cue stack with these settings,
+ * and it makes a press of 350 ms or more a long press on its own clock.
  * The choice "Playback" puts a button or a fader with the name of the cue stack in its cell (A 44). The fader shows the level of the cue stack that runs, else 0%.
  * When the fader leaves 0%, the cue stack starts as the latest with the level of the fader, as the Grand Master: 50% is 128.
  * While it runs, a move of the fader sets its level. At 0% the cue stack stops with its Fade out (A 45).
@@ -182,35 +165,23 @@ export function Execute(props: { engine: Engine; optionsIn: Accessor<HTMLElement
   /** The plays of the cue stack `look` that run. */
   const runs = (look: number) => plays(look).filter(runsNow);
   const locked = () => props.engine.picture()?.locked ?? false;
-  const pressOf = (look: number): Press => props.engine.picture()?.buttons.find((each) => each.look === look)?.press ?? "Hybrid";
-  const heldOf = (look: number): HeldPress => props.engine.picture()?.buttons.find((each) => each.look === look)?.held ?? "AtOnce";
   const send = async (commands: Command[]) => {
     const replies = await Promise.all(commands.map((command) => props.engine.command(command)));
     setReason(replies.map(commandError).find((why) => why !== undefined) ?? "");
     return replies;
   };
-  /** Each button that is down, by look: its settings "Press" and "Held press", whether the press started the cue stack, and the plays that the release can stop. */
-  const down = new Map<number, Promise<{ press: Press; held: HeldPress; started: boolean; stops: PlayId[] }>>();
-  /** The press on the button of `look` goes down: it starts the cue stack when it is stopped, and else stops it unless the setting is Flash. */
+  /** The looks of the buttons whose press went to the engine and did not come up. */
+  const down = new Set<number>();
+  /** The press on the button of `look` goes down. The engine starts or stops the cue stack with the settings "Press" and "Held press" of the button (A 35, A 42). */
   const playDown = (look: number) => {
-    const press = pressOf(look);
-    const held = heldOf(look);
-    const running = runs(look).map((each) => each.play);
-    const started = running.length === 0;
-    const commands: Command[] = started ? [startOf(look, press, held)] : stopsOnDown(press) ? running.map((play) => ({ StopLook: { play } })) : [];
-    const pressed = send(commands).then((replies) => ({
-      press,
-      held,
-      started,
-      stops: started ? startedOf(replies) : running,
-    }));
-    down.set(look, pressed);
-    if (endsFadeInWhenLong(press, held, started)) setTimeout(() => void pressBecomesLong(look, pressed), LONG_PRESS_MS);
+    down.add(look);
+    void send([{ PressButton: { look } }]);
   };
-  /** The press on the button of `look` becomes a long press: while the same press is down, the plays that it started show the full values of the cue (A 42). */
-  const pressBecomesLong = async (look: number, pressed: Promise<{ stops: PlayId[] }>) => {
-    const { stops } = await pressed;
-    if (down.get(look) === pressed) await send(stops.map((play) => ({ EndFadeIn: { play } })));
+  /** The press on the button of `look` comes up, after a tap or a long press, or the system took the touch. A refusal of the release shows, and a refusal of the press stays. */
+  const playUp = async (look: number) => {
+    if (!down.delete(look)) return;
+    const why = commandError(await props.engine.command({ ReleaseButton: { look } }));
+    if (why !== undefined) setReason(why);
   };
   /** Whether the cue stack `look` has Cue timing: its cell has Go and Back (A 54). */
   const stepsCues = (look: number) => props.engine.picture()?.timings.find((each) => each.look === look)?.timing === "Cue";
@@ -229,14 +200,6 @@ export function Execute(props: { engine: Engine; optionsIn: Accessor<HTMLElement
   };
   /** Back: each play of the cue stack `look` that runs starts the cue before (A 56). */
   const back = (look: number) => void send(runs(look).map((each) => ({ Back: { play: each.play } })));
-  /** The press on the button of `look` comes up after a tap or a long press: it stops the cue stack when the setting "Press" asks for it. */
-  const playUp = async (look: number, long: boolean) => {
-    const pressed = down.get(look);
-    down.delete(look);
-    if (pressed === undefined) return;
-    const { press, held, started, stops } = await pressed;
-    if (stopsOnRelease(press, started, long)) await send(stops.map((play) => releaseOf(held, play)));
-  };
   /** The name of the cue stack `look`. */
   const nameOf = (look: number | undefined): string | undefined => props.engine.picture()?.looks.find((each) => each.look === look)?.name;
   /** Why the desk refuses the removal of the cue stack `look`: a cue of another cue stack refers to it, for example "Cue stack 4 refers to Cue stack 3." (A 61), or another refusal. */
@@ -463,7 +426,7 @@ export function Execute(props: { engine: Engine; optionsIn: Accessor<HTMLElement
                                 label={stack().name}
                                 state={runs(stack().look).length > 0 ? "on" : "off"}
                                 {...offWith(off())}
-                                held={{ onDown: () => pressButton(stack().look), onUp: (heldMs) => void playUp(stack().look, pressUp(heldMs) === "upLong"), onLost: () => void playUp(stack().look, true) }}
+                                held={{ onDown: () => pressButton(stack().look), onUp: () => void playUp(stack().look), onLost: () => void playUp(stack().look) }}
                                 onPress={() => {}}
                               />
                             }

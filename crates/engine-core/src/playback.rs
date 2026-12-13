@@ -124,6 +124,14 @@ pub enum LookCommand {
         name: crate::Text,
         views: crate::LayoutViews,
     },
+    /// The press on the button of the cue stack `look` goes down.
+    PressButton {
+        look: u16,
+    },
+    /// The press on the button of the cue stack `look` comes up.
+    ReleaseButton {
+        look: u16,
+    },
     StartLook {
         look: u16,
         when: When,
@@ -251,9 +259,9 @@ pub struct CueStep {
 
 /// A play on the tick thread: which look, its priority level, where it is, its start order,
 /// the elapsed count of the clock at its start (its own beat is the clock's less this), the
-/// time of its start (its Fade in counts from it), whether it has no Fade in (A 42), how
-/// much of the intensity of its cue shows, 255 full (A 45), and its cue with cue timing
-/// (A 55). A waiting play takes its order and start at its launch; until then `order` is
+/// time of its start (its Fade in counts from it), whether it has no Fade in (A 42), when
+/// the press on a button that started it becomes a long press (A 42), how much of the
+/// intensity of its cue shows, 255 full (A 45), and its cue with cue timing (A 55). A waiting play takes its order and start at its launch; until then `order` is
 /// its request's.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
 #[cfg_attr(feature = "ts", derive(ts_rs::TS))]
@@ -275,6 +283,11 @@ pub struct Play {
     #[serde(skip)]
     #[cfg_attr(feature = "ts", ts(skip))]
     pub at_once: bool,
+    /// While the press on a button that started it is down: the time when the press
+    /// becomes a long press and its Fade in ends (A 42).
+    #[serde(skip)]
+    #[cfg_attr(feature = "ts", ts(skip))]
+    pub long_press: Option<Duration>,
     /// The level of the fader of its cue stack: the picture shows it.
     pub level: u8,
     /// The cue that the play shows, counted from 1 as in the commands: the picture shows
@@ -364,6 +377,7 @@ impl Plays {
                 start: clock.beat_at(now),
                 begun: now,
                 at_once,
+                long_press: None,
                 level,
                 step: CueStep::default(),
             });
@@ -435,6 +449,29 @@ impl Plays {
             && matches!(now.state, PlayState::Waiting { .. } | PlayState::Playing)
         {
             now.at_once = true;
+        }
+    }
+
+    /// The press on a button that started `play` becomes a long press at `at`, if the play
+    /// is there. `None`: the press was a tap, and the play keeps its Fade in (A 42).
+    pub fn long_press(&mut self, play: PlayId, at: Option<Duration>) {
+        if let Some(Some(now)) = self.0.get_mut(play.slot())
+            && now.play == play
+        {
+            now.long_press = at;
+        }
+    }
+
+    /// Each press on a button that is a long press by `at` ends the Fade in of the play that
+    /// it started, if the play waits or plays (A 42).
+    pub fn pressed_long(&mut self, at: Duration) {
+        for play in self.0.iter_mut().flatten() {
+            if play.long_press.is_some_and(|long| long <= at) {
+                play.long_press = None;
+                if matches!(play.state, PlayState::Waiting { .. } | PlayState::Playing) {
+                    play.at_once = true;
+                }
+            }
         }
     }
 

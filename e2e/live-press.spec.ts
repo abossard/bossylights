@@ -133,8 +133,8 @@ function sentCommands(engine: string, page: Page): Command[] {
 }
 
 // Cut only this browser's connection. The next socket goes to the same running engine.
-// A delayed Started and the replies behind it are lost with the old socket.
-async function interruptible(engine: string, page: Page, delayStarted = false) {
+// From the time that the test arms `delay`, the old socket holds back each message of the engine: the reply of the next press and the messages behind it are lost with the old socket.
+async function interruptible(engine: string, page: Page, delay?: { armed: boolean }) {
   const newCommands: Command[] = [];
   let opened = 0;
   let disconnect: () => Promise<void>;
@@ -148,12 +148,9 @@ async function interruptible(engine: string, page: Page, delayStarted = false) {
         if (typeof request === "object" && "Send" in request) newCommands.push(request.Send.command);
         server.send(message);
       });
-    } else if (delayStarted) {
-      let delayed = false;
+    } else if (delay) {
       server.onMessage((message) => {
-        const reply: Reply = JSON.parse(String(message));
-        if (typeof reply === "object" && "Started" in reply) delayed = true;
-        if (!delayed) client.send(message);
+        if (!delay.armed) client.send(message);
       });
     }
   });
@@ -313,7 +310,7 @@ test("Space, the pointer and another desk each keep Blackout dark until their ow
 
 // STEP-REMOVE: the test records its cue in the UI, and the button of the cue stack in Execute takes the place of the old look pad.
 // The button is a toggle: a press starts or stops the cue stack (Flash and Hybrid come with EXEC-GRID).
-test("the button of a recorded cue stack follows the engine on two desks, through Space, Enter and reconnect", { tag: ["@r-first60", "@STEP-REMOVE"] }, async ({ page, context, engine, rig }) => {
+test("the button of a recorded cue stack follows the engine on two desks, through Space, Enter and reconnect", { tag: ["@r-first60", "@STEP-REMOVE", "@BUTTON-GESTURE"] }, async ({ page, context, engine, rig }) => {
   const commands = sentCommands(engine, page);
   await openDesk(engine, page);
   await recordBlueCue(page, rig);
@@ -333,23 +330,27 @@ test("the button of a recorded cue stack follows the engine on two desks, throug
   await rig.frame(200);
 
   // A press on one desk starts the cue stack, and the other desk shows it. A press on the other desk stops it.
+  // BUTTON-GESTURE: each press sends the press and the release of the button. The engine starts or stops the cue stack, so a start and a stop send the same two commands.
+  const pressed = commands.length;
   await stack(page).click();
   await expect(stack(other)).toHaveAttribute("aria-pressed", "true");
   await rig.frame(200, 255);
   await stack(other).click();
   await expect(stack(page)).toHaveAttribute("aria-pressed", "false");
   await rig.frame(200);
-  expect(otherCommands.map((command) => Object.keys(command)[0])).toEqual(["StopLook"]);
+  const gesture = commands.slice(pressed);
+  expect(gesture).toHaveLength(2);
 
-  // Enter on the focused button starts the cue stack, and a held Enter stops it. Each press sends one command.
+  // Enter on the focused button starts the cue stack, and a held Enter stops it. Each press sends the same press and release as a click.
   await stack(page).focus();
   for (const running of [true, false]) {
     const start = commands.length;
     await enter(page, !running);
     await expect(stack(other)).toHaveAttribute("aria-pressed", String(running));
     await (running ? rig.frame(200, 255) : rig.frame(200));
-    expect(commands.slice(start).map((command) => Object.keys(command)[0])).toEqual([running ? "StartLook" : "StopLook"]);
+    expect(commands.slice(start)).toEqual(gesture);
   }
+  expect(otherCommands).toEqual(gesture);
 
   // A reload shows the state of the engine.
   await stack(other).click();
@@ -360,12 +361,14 @@ test("the button of a recorded cue stack follows the engine on two desks, throug
   await expect(stack(other)).toHaveAttribute("aria-pressed", "false");
   await rig.frame(200);
 
-  // The connection breaks while the Started reply of a press is in transit. The new connection shows the cue stack that runs and sends no command again.
-  const reconnect = await interruptible(engine, page, true);
+  // The connection breaks while the reply of a press is in transit. The new connection shows the cue stack that runs and sends no command again.
+  const delay = { armed: false };
+  const reconnect = await interruptible(engine, page, delay);
   await page.reload();
   await expect(stack(page)).toBeEnabled();
+  delay.armed = true;
   await stack(page).click();
-  await rig.frame(200, 255); // The cue stack really started. Its Started reply is still in transit.
+  await rig.frame(200, 255); // The cue stack really started. Its reply is still in transit.
   const newCommands = await reconnect();
   await expect(stack(page)).toHaveAttribute("aria-pressed", "true");
   // Exercise the fresh connection so a delayed command from the old one cannot hide.
@@ -377,45 +380,36 @@ test("the button of a recorded cue stack follows the engine on two desks, throug
   expect(newCommands).toEqual([{ Blackout: { on: true } }, { Blackout: { on: false } }]);
 });
 
-test("a refused press is shown without moving the button, and a health push cannot take the next Started reply", { tag: ["@r-first60", "@STEP-REMOVE"] }, async ({ page, engine, rig }) => {
+test("a refused press is shown without moving the button, and a health push cannot take the reply of the next command", { tag: ["@r-first60", "@STEP-REMOVE"] }, async ({ page, engine, rig }) => {
   const health: Reply = { Health: { health: (await query(engine)).health, events: [], missed: 0 } };
   const refused: Reply = { Refused: { reason: "QueueFull" } };
-  type Id = Extract<Reply, { Started: unknown }>["Started"]["play"];
-  const started: Id[] = [];
-  const stopped: Id[] = [];
-  let refuseFirstStart = true;
+  /** The test sets it before a click: the next command of the page, the press of the button, gets the refusal QueueFull and does not go to the engine. */
+  let refuseNext = false;
   await page.routeWebSocket(`ws://${engine}/api`, (client) => {
     const server = client.connectToServer();
     client.onMessage((message) => {
       const request: Request = JSON.parse(String(message));
-      if (typeof request === "object" && "Send" in request && typeof request.Send.command === "object") {
-        const command = request.Send.command;
-        if ("StartLook" in command && command.StartLook.look === look && refuseFirstStart) {
-          refuseFirstStart = false;
-          client.send(JSON.stringify(refused));
-          return;
-        }
-        if ("StopLook" in command) stopped.push(command.StopLook.play);
+      if (refuseNext && typeof request === "object" && "Send" in request) {
+        refuseNext = false;
+        client.send(JSON.stringify(refused));
+        return;
       }
       server.send(message);
     });
     server.onMessage((message) => {
       const reply: Reply = JSON.parse(String(message));
-      if (typeof reply === "object" && "Started" in reply) {
-        started.push(reply.Started.play);
-        client.send(JSON.stringify(health)); // A subscription push between Send and its ordered reply.
-      }
+      const pushed = typeof reply === "object" && ("Picture" in reply || "Changed" in reply || "Health" in reply);
+      if (!pushed) client.send(JSON.stringify(health)); // A subscription push between each Send and its ordered reply.
       client.send(message);
     });
   });
 
   await openDesk(engine, page);
-  // Record started the cue stack, and the press on its button stopped the play of that Started reply.
+  // Record started the cue stack, and the press on its button stopped it, with a health push before each reply.
   await recordBlueCue(page, rig);
-  await expect.poll(() => stopped).toEqual(started);
-  expect(started).toHaveLength(1);
 
   const before = await stack(page).boundingBox();
+  refuseNext = true;
   await stack(page).click();
   await expect(page.getByRole("alert")).toHaveText("The engine's command queue is full.");
   expect(await stack(page).boundingBox(), "#433: the refusal line does not move the button").toEqual(before);
@@ -425,10 +419,8 @@ test("a refused press is shown without moving the button, and a health push cann
   await stack(page).click();
   await expect(page.getByRole("alert")).toHaveCount(0);
   await rig.frame(200, 255);
-  await expect.poll(() => started).toHaveLength(2);
   await expect(stack(page)).toHaveAttribute("aria-pressed", "true");
   await stack(page).click();
-  await expect.poll(() => stopped).toEqual(started);
   await expect(stack(page)).toHaveAttribute("aria-pressed", "false");
   await rig.frame(200);
 });

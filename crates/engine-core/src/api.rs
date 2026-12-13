@@ -638,6 +638,80 @@ pub enum HeldPress {
     FadeTimes,
 }
 
+/// A press of this time or more is a long press (A 35).
+pub const LONG_PRESS: core::time::Duration = core::time::Duration::from_millis(350);
+
+/// What a press on a button does on the way down (A 35, A 42). This is data: the front has
+/// not yet applied it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ButtonDown {
+    /// The cue stack starts: with no Fade in when `at_once`. When `long`, the rest of its
+    /// Fade in goes when the press becomes a long press.
+    Start { at_once: bool, long: bool },
+    /// The cue stack stops with its Fade out.
+    Stop,
+    /// Nothing changes now.
+    Nothing,
+}
+
+/// What the release of a press on a button does (A 35, A 42). This is data: the front has
+/// not yet applied it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ButtonUp {
+    /// Nothing changes.
+    Nothing,
+    /// The press was a tap: the play that it started keeps its Fade in.
+    Tap,
+    /// The play of the press stops: when `at_once` each channel has the value below at
+    /// once, else the play stops with its Fade out.
+    Stop { at_once: bool },
+}
+
+impl Press {
+    /// Returns what the press does on the way down, with the setting "Held press" `held`,
+    /// on a cue stack that `runs` or not. A cue stack in its Fade out does not run (A 40).
+    /// This is the statechart of a button. It changes no state.
+    ///
+    /// | Press \ cue stack | does not run | runs |
+    /// |---|---|---|
+    /// | Hybrid | start with the Fade in. At once: the Fade in ends at the long press | stop |
+    /// | Toggle | start with the Fade in | stop |
+    /// | Flash | start. At once: with no Fade in | nothing |
+    #[must_use]
+    pub const fn down(self, held: HeldPress, runs: bool) -> ButtonDown {
+        let at_once = matches!(held, HeldPress::AtOnce);
+        match (self, runs) {
+            (_, false) => ButtonDown::Start {
+                at_once: at_once && matches!(self, Self::Flash),
+                long: at_once && matches!(self, Self::Hybrid),
+            },
+            (Self::Hybrid | Self::Toggle, true) => ButtonDown::Stop,
+            (Self::Flash, true) => ButtonDown::Nothing,
+        }
+    }
+
+    /// Returns what the release does, with the setting "Held press" `held`, after a press
+    /// that `started` the cue stack or not, and that was `long` or a tap. It changes no
+    /// state.
+    ///
+    /// | Press \ release | after a tap | after a long press |
+    /// |---|---|---|
+    /// | Hybrid, the press started it | At once: the play keeps its Fade in | stop |
+    /// | Hybrid, the press did not start it | nothing | nothing |
+    /// | Toggle | nothing | nothing |
+    /// | Flash | stop | stop |
+    #[must_use]
+    pub const fn up(self, held: HeldPress, started: bool, long: bool) -> ButtonUp {
+        let at_once = matches!(held, HeldPress::AtOnce);
+        match self {
+            Self::Flash => ButtonUp::Stop { at_once },
+            Self::Hybrid if started && long => ButtonUp::Stop { at_once },
+            Self::Hybrid if started && at_once => ButtonUp::Tap,
+            Self::Hybrid | Self::Toggle => ButtonUp::Nothing,
+        }
+    }
+}
+
 /// The control of a cue stack in Execute (Q33, A 44).
 #[derive(
     Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize,

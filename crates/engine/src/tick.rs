@@ -630,7 +630,12 @@ impl Ticker {
             .filter(|p| p.play == id)
             .map(|p| p.state)
         {
-            Some(PlayState::Playing) => self.apply(EngineCommand::FadeOut { play: id, time }),
+            Some(PlayState::Playing) => {
+                self.apply(EngineCommand::FadeOut { play: id, time });
+                if let Some(fading) = self.shared.fading.get(id.slot()) {
+                    fading.store(id.generation, Ordering::Release);
+                }
+            }
             Some(PlayState::Waiting { .. }) => self.ended(id),
             Some(PlayState::Kept | PlayState::FadingOut { .. }) | None => {}
         }

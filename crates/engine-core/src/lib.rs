@@ -47,10 +47,11 @@ mod project;
 mod show;
 
 pub use api::{
-    Button, ChaseOrder, Cue, CueColour, CueEntry, CuePosition, CueValues, Definition, HeldLight,
-    HeldPress, LayoutViews, LookChaseOrder, LookFadeOut, LookPriority, LookSoloGroup, LookTiming,
-    OutOfRange, Palette, Pattern, Percent, Period, Playback, Press, Real, Repeat, SavedLook, Speed,
-    StackTiming, StoredLayout, Swatches, Use, View, WaveTarget,
+    Button, ButtonDown, ButtonUp, ChaseOrder, Cue, CueColour, CueEntry, CuePosition, CueValues,
+    Definition, HeldLight, HeldPress, LONG_PRESS, LayoutViews, LookChaseOrder, LookFadeOut,
+    LookPriority, LookSoloGroup, LookTiming, OutOfRange, Palette, Pattern, Percent, Period,
+    Playback, Press, Real, Repeat, SavedLook, Speed, StackTiming, StoredLayout, Swatches, Use,
+    View, WaveTarget,
 };
 pub use channel::{
     ADDRESSES, AtPress, CHANNELS, Channel, ChannelLevel, ChannelNumbers, ChannelSet, Channels,
@@ -698,6 +699,15 @@ pub enum Command {
         name: Text,
         views: LayoutViews,
     },
+    /// The press on the button of the cue stack `look` goes down, and the connection holds
+    /// the button until its `ReleaseButton`. The settings "Press" and "Held press" of the
+    /// button give what it does ([`Press::down`]): answered `Started` with its play when it
+    /// starts the cue stack. A press of 350 ms or more is a long press, on the clock of the
+    /// engine (A 35, A 42).
+    PressButton { look: u16 },
+    /// The press on the button of the cue stack `look` that this connection holds comes up
+    /// ([`Press::up`]). Nothing happens when it holds no press on that button.
+    ReleaseButton { look: u16 },
     /// Play a saved look at its priority level: answered `Started` with its play. The look
     /// playing or kept already starts afresh, as the latest start.
     StartLook {
@@ -844,6 +854,8 @@ impl Command {
             | Self::SetMaster { .. }
             | Self::SetGroupMaster { .. }
             | Self::LockExecute { .. }
+            | Self::PressButton { .. }
+            | Self::ReleaseButton { .. }
             | Self::StartLook { .. }
             | Self::EndFadeIn { .. }
             | Self::SetPlayLevel { .. }
@@ -964,6 +976,13 @@ pub enum EngineCommand {
     EndFadeIn {
         play: PlayId,
     },
+    /// The press on a button that started `play` is down, and it becomes a long press at
+    /// `at`: then the rest of the Fade in of the play goes (A 42). `None`: the press came up
+    /// before, as a tap, and the play keeps its Fade in.
+    LongPress {
+        play: PlayId,
+        at: Option<Duration>,
+    },
     /// From this frame `play` offers `level` of the intensity of its cue (A 45).
     Level {
         play: PlayId,
@@ -992,8 +1011,8 @@ pub enum EngineCommand {
         play: PlayId,
     },
     /// Time reaches `at`, if it was not there yet: the commands sent by then are
-    /// applied, the waiting plays whose beat the grid reaches launch, one tap lapses.
-    /// The tick settles before each command at the time it was sent, and at the frame.
+    /// applied, the waiting plays whose beat the grid reaches launch, one tap lapses, and
+    /// each press on a button that is a long press by then ends a Fade in. The tick settles before each command at the time it was sent, and at the frame.
     Settle {
         at: Duration,
     },
@@ -1175,6 +1194,11 @@ impl State {
                 plays.end_fade_in(play);
                 State { plays, ..state }
             }
+            EngineCommand::LongPress { play, at } => {
+                let mut plays = state.plays;
+                plays.long_press(play, at);
+                State { plays, ..state }
+            }
             EngineCommand::Level { play, level } => {
                 let mut plays = state.plays;
                 plays.set_level(play, level);
@@ -1218,6 +1242,7 @@ impl State {
                     ..state
                 }
                 .launch()
+                .pressed_long(at)
             }
             EngineCommand::Tap => State {
                 clock: state.clock.tap(),
@@ -1247,6 +1272,14 @@ impl State {
             launches,
             ..self
         }
+    }
+
+    /// Each press on a button that is a long press by `at` ends the Fade in of the play that
+    /// it started (A 42).
+    fn pressed_long(self, at: Duration) -> State {
+        let mut plays = self.plays;
+        plays.pressed_long(at);
+        State { plays, ..self }
     }
 
     /// After a change of tempo: the plays started at once begin at the frame as it is now.

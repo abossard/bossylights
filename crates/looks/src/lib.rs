@@ -117,6 +117,11 @@ impl Looks {
         self.buttons.values().copied()
     }
 
+    /// The button of the cue stack `look` in Execute.
+    pub fn button(&self, look: u16) -> Option<Button> {
+        self.buttons.get(&look).copied()
+    }
+
     /// The number of pages of Execute: at least 1.
     pub const fn pages(&self) -> u16 {
         self.more_pages + 1

@@ -5,6 +5,7 @@ use crate::blackout::{self, Blackout};
 use crate::grabs::{Change as GrabSet, Changes, Grabs, InFlight};
 use crate::lane::Lane;
 use crate::*;
+use engine_core::{ButtonDown, ButtonUp, LONG_PRESS};
 use looks::Plan;
 use rig::{FieldPlan, PatchEffect, Whole};
 
@@ -27,6 +28,21 @@ impl Hand {
     /// The engine's own: [`Sender::begin`], [`Sender::send`] and [`Sender::admit`] send
     /// with it. Never given to a connection.
     pub const ENGINE: Self = Self(0);
+}
+
+/// A press on the button of a cue stack that a hand holds down (A 35, A 42): the settings
+/// of the button at the press, whether the press started the cue stack, the play that the
+/// release can stop, and when the press becomes a long press on the clock of the engine.
+#[derive(Clone, Copy, Debug)]
+struct Pressed {
+    hand: Hand,
+    look: u16,
+    press: Press,
+    held: HeldPress,
+    started: bool,
+    /// The play that the press started, or the play of the cue stack that ran.
+    play: Option<PlayId>,
+    long: Duration,
 }
 
 pub struct Sender {
@@ -74,6 +90,8 @@ pub struct Sender {
     grabbed: u32,
     /// The last hand given to a connection.
     hands: u64,
+    /// The presses on buttons that the hands hold down, in the order of the presses.
+    presses: Vec<Pressed>,
     /// Who keeps Blackout on.
     blackout: Blackout,
     /// Boxes this sender sent back from the tick thread, so far. The free thread counts
@@ -442,6 +460,19 @@ enum Change {
         usage: Use,
         at_once: bool,
         level: u8,
+    },
+    /// A press on the button of `look` goes down: its cue stack, if it starts, at
+    /// `priority` with `plan`, and the settings of the button.
+    PressButton {
+        look: u16,
+        priority: PriorityLevel,
+        plan: Arc<Plan>,
+        press: Press,
+        held: HeldPress,
+    },
+    /// The press on the button of `look` comes up.
+    ReleaseButton {
+        look: u16,
     },
     EndFadeIn {
         play: PlayId,
@@ -820,6 +851,17 @@ impl Base {
                     level,
                 }
             }
+            LookCommand::PressButton { look } => {
+                let button = self.looks.button(look).ok_or(Refusal::NoSuchLook)?;
+                Change::PressButton {
+                    look,
+                    priority: self.looks.priority(look),
+                    plan: self.looks.plan(look)?,
+                    press: button.press,
+                    held: button.held,
+                }
+            }
+            LookCommand::ReleaseButton { look } => Change::ReleaseButton { look },
             LookCommand::EndFadeIn { play } => Change::EndFadeIn { play },
             LookCommand::SetPlayLevel { play, level } => Change::PlayLevel { play, level },
             LookCommand::Go { play } => Change::Go { play },
@@ -912,6 +954,9 @@ struct Live {
     play: PlayId,
     look: u16,
     hold: Hold,
+    /// The play is in its Fade out: the front stopped it, or the tick ended its cues
+    /// (A 52). For a press it does not run (A 40).
+    fading: bool,
     current: Version,
     /// A once-use can finish just before a pending plan swap. The tick publishes
     /// the version it kept before acknowledging that FIFO prefix.
@@ -1018,6 +1063,7 @@ impl Sender {
             in_flight,
             grabbed: 0,
             hands: 0,
+            presses: Vec::new(),
             blackout: Blackout::new(),
             retired: 0,
             devices: 0,
@@ -1355,7 +1401,27 @@ impl Sender {
                 usage,
                 at_once,
                 level,
-            } => self.start((look, priority), (when, at_once, level), usage, plan, &[])?,
+            } => Begun::Started {
+                play: self.start(
+                    (look, priority),
+                    (when, at_once, level),
+                    usage,
+                    plan,
+                    None,
+                    &[],
+                )?,
+            },
+            Change::PressButton {
+                look,
+                priority,
+                plan,
+                press,
+                held,
+            } => self.press_button(hand, (look, priority), plan, (press, held))?,
+            Change::ReleaseButton { look } => {
+                self.release_button(hand, look)?;
+                Begun::Queued
+            }
             Change::EndFadeIn { play } => {
                 if self.live(play).is_some() {
                     self.push(EngineCommand::EndFadeIn { play }, Brings::Nothing)?;
@@ -1381,16 +1447,11 @@ impl Sender {
                 Begun::Queued
             }
             Change::StopLook { play } => {
-                if let Some(stop) = self.live(play).and_then(|live| self.stop_of(live)) {
-                    self.push(stop, Brings::Nothing)?;
-                    self.stopped(stop);
-                }
+                self.stop(play)?;
                 Begun::Queued
             }
             Change::ReleaseHold { play } => {
-                if self.live(play).is_some() {
-                    self.release(play)?;
-                }
+                self.release_hold(play)?;
                 Begun::Queued
             }
             Change::ReleaseAll => {
@@ -1447,17 +1508,19 @@ impl Sender {
     }
 
     /// Starts the play of `look` at `priority` with `plan`: with no Fade in when `at_once`,
-    /// and with `level` of the intensity of its cue. Each other cue stack of its solo group
-    /// that runs stops in the same frame, as Stop stops it (A 48). The programmer lets go
-    /// of `released` in the chunk of the start ([`Sender::push_all`]).
+    /// and with `level` of the intensity of its cue. With `long_press`, its Fade in ends at
+    /// that time unless the press that started it comes up before (A 42). Each other cue
+    /// stack of its solo group that runs stops in the same frame, as Stop stops it (A 48).
+    /// The programmer lets go of `released` in the chunk of the start ([`Sender::push_all`]).
     fn start(
         &mut self,
         (look, priority): (u16, PriorityLevel),
         (when, at_once, level): (When, bool, u8),
         usage: Use,
         plan: Arc<Plan>,
+        long_press: Option<Duration>,
         released: &[LightRun],
-    ) -> Result<Begun, Refusal> {
+    ) -> Result<PlayId, Refusal> {
         // No play has generation zero. The `Shared::ended` of each slot starts at zero.
         let held = self.plays.iter().map(|live| live.as_ref().map(|l| l.look));
         let play = PlayId::next(held, look, self.generation).ok_or(Refusal::PlayFull)?;
@@ -1481,6 +1544,10 @@ impl Sender {
             level,
         };
         let mut commands = vec![(start, Brings::Plan(version.clone()))];
+        commands.extend(long_press.map(|at| {
+            let long = EngineCommand::LongPress { play, at: Some(at) };
+            (long, Brings::Nothing)
+        }));
         commands.extend(solo.iter().map(|&stop| (stop, Brings::Nothing)));
         self.push_all(commands, released)?;
         for stop in solo {
@@ -1498,12 +1565,129 @@ impl Sender {
                     play,
                     look,
                     hold,
+                    fading: false,
                     current: version,
                     earlier: None,
                 });
             }
         }
-        Ok(Begun::Started { play })
+        Ok(play)
+    }
+
+    /// The press of `hand` on the button of the cue stack `look` goes down, with the
+    /// settings `press` and `held` of the button ([`Press::down`]). The cue stack starts at
+    /// `priority` with `plan`, stops, or does not change. The hand holds the press until
+    /// its release: a new press of the hand on the same button takes its place.
+    fn press_button(
+        &mut self,
+        hand: Hand,
+        (look, priority): (u16, PriorityLevel),
+        plan: Arc<Plan>,
+        (press, held): (Press, HeldPress),
+    ) -> Result<Begun, Refusal> {
+        let long = self.clock.now() + LONG_PRESS;
+        let runs = self.runs(look);
+        let down = press.down(held, runs.is_some());
+        let (play, begun) = match down {
+            ButtonDown::Start {
+                at_once,
+                long: ends,
+            } => {
+                let play = self.start(
+                    (look, priority),
+                    (When::Now, at_once, u8::MAX),
+                    Use::default(),
+                    plan,
+                    ends.then_some(long),
+                    &[],
+                )?;
+                (Some(play), Begun::Started { play })
+            }
+            ButtonDown::Stop => {
+                if let Some(play) = runs {
+                    self.stop(play)?;
+                }
+                (runs, Begun::Queued)
+            }
+            ButtonDown::Nothing => (runs, Begun::Queued),
+        };
+        self.presses
+            .retain(|pressed| (pressed.hand, pressed.look) != (hand, look));
+        self.presses.push(Pressed {
+            hand,
+            look,
+            press,
+            held,
+            started: matches!(down, ButtonDown::Start { .. }),
+            play,
+            long,
+        });
+        Ok(begun)
+    }
+
+    /// The press of `hand` on the button of the cue stack `look` comes up, with the settings
+    /// of the button at the press ([`Press::up`]). It is a long press from 350 ms after the
+    /// press on the clock of the engine. Nothing happens when the hand holds no press on it.
+    fn release_button(&mut self, hand: Hand, look: u16) -> Result<(), Refusal> {
+        let Some((at, pressed)) = self
+            .presses
+            .iter()
+            .copied()
+            .enumerate()
+            .find(|(_, pressed)| (pressed.hand, pressed.look) == (hand, look))
+        else {
+            return Ok(());
+        };
+        let Pressed {
+            press,
+            held,
+            started,
+            play,
+            long,
+            ..
+        } = pressed;
+        if let Some(play) = play {
+            match press.up(held, started, self.clock.now() >= long) {
+                ButtonUp::Nothing => {}
+                ButtonUp::Tap => {
+                    if self.live(play).is_some() {
+                        let tap = EngineCommand::LongPress { play, at: None };
+                        self.push(tap, Brings::Nothing)?;
+                    }
+                }
+                ButtonUp::Stop { at_once: true } => self.release_hold(play)?,
+                ButtonUp::Stop { at_once: false } => self.stop(play)?,
+            }
+        }
+        self.presses.remove(at);
+        Ok(())
+    }
+
+    /// The play of the cue stack `look` that runs. A play in its Fade out does not run (A 40).
+    fn runs(&self, look: u16) -> Option<PlayId> {
+        self.plays
+            .iter()
+            .flatten()
+            .find(|live| live.look == look && !live.fading)
+            .map(|live| live.play)
+    }
+
+    /// Stops `play` as Stop does, if it runs ([`Self::stop_of`]).
+    fn stop(&mut self, play: PlayId) -> Result<(), Refusal> {
+        if let Some(stop) = self.live(play).and_then(|live| self.stop_of(live)) {
+            self.push(stop, Brings::Nothing)?;
+            self.stopped(stop);
+        }
+        Ok(())
+    }
+
+    /// Ends `play`, playing or kept, if it is there: what it held shows what is underneath
+    /// in the next frame.
+    fn release_hold(&mut self, play: PlayId) -> Result<(), Refusal> {
+        if self.live(play).is_some() {
+            self.release(play)?;
+        }
+        Ok(())
     }
 
     /// Record: every value of the programmer becomes the cue of a new cue stack, in real
@@ -1542,15 +1726,16 @@ impl Sender {
         self.patch.fits_looks(looks.rows())?;
         let plan = looks.plan(look)?;
         // No play uses a new look number: its looks need no publish.
-        let begun = self.start(
+        let play = self.start(
             (look, looks.priority(look)),
             (When::Now, false, u8::MAX),
             Use::default(),
             plan,
+            None,
             &runs,
         )?;
         self.looks = Arc::new(looks);
-        Ok(begun)
+        Ok(Begun::Started { play })
     }
 
     /// Record a cue into the cue stack `look`: every value of the programmer becomes a new
@@ -1665,6 +1850,12 @@ impl Sender {
 
     /// The front keeps up with `stop` of [`Self::stop_of`], which the queue took.
     fn stopped(&mut self, stop: EngineCommand) {
+        if let EngineCommand::FadeOut { play, .. } = stop
+            && let Some(Some(live)) = self.plays.get_mut(play.slot())
+            && live.play == play
+        {
+            live.fading = true;
+        }
         if let EngineCommand::Keep { play } = stop
             && let Some(slot) = self.plays.get_mut(play.slot())
         {
@@ -1712,17 +1903,21 @@ impl Sender {
         {
             self.prefix_work.pop_front();
         }
-        for ((slot, ended), kept) in self
+        for (((slot, ended), kept), fading) in self
             .plays
             .iter_mut()
             .zip(&self.shared.ended)
             .zip(&self.shared.kept)
+            .zip(&self.shared.fading)
         {
             let Some(live) = slot else { continue };
             if live.play.generation == ended.load(Ordering::Acquire) {
                 apply_hold(slot, HoldEvent::Released);
                 self.retired += 1;
                 continue;
+            }
+            if live.play.generation == fading.load(Ordering::Acquire) {
+                live.fading = true;
             }
             let frozen = kept.load(Ordering::Acquire);
             let version = live.versions().find(|v| v.sent == frozen).cloned();
@@ -2452,6 +2647,7 @@ impl Sender {
             | EngineCommand::Priority { .. }
             | EngineCommand::Keep { .. }
             | EngineCommand::EndFadeIn { .. }
+            | EngineCommand::LongPress { .. }
             | EngineCommand::Level { .. }
             | EngineCommand::Go { .. }
             | EngineCommand::Back { .. }
