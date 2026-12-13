@@ -70,7 +70,7 @@ const ONE_CHECKOUT = ["One checkout: all work happens in this checkout on `main`
   "- Apart from the files of the item, write only in `harness/out/` and in the shared `target/`."].join("\n");
 const TESTS = /^(e2e\/|crates\/[^/]+\/tests\/)/;
 const COMMENT = /^\s*(\/\/|\/\*|\*)/;
-const CLOCK = /\b(setTimeout|waitForTimeout|Date\.now|performance\.now|sleep|Instant::now)\b/;
+const CLOCK = /\b(setTimeout|waitForTimeout|Date\.now|performance\.now|sleep|Instant::now|recv_timeout|elapsed)\b|tokio::time::timeout|\bnew Date\(|\{[^}]*\btimeout\s*:\s*\d/;
 // A count of frames or ticks compared with a number literal, for example `frames().length).toBe(10)` or `assert_eq!(frames.len(), 10)`. A delta such as `last + 2` is not a literal.
 const FRAME_COUNT = /\b(frames|ticks)(\(\))?(?:(\.len\(\)|\.length)\)*\s*,|(\.len\(\)|\.length)?\)*\s*(\.to\w+\(|[=!<>]=+|[<>]))\s*[1-9]\d*\b(?!\s*[-+*/.])/i;
 
@@ -328,10 +328,19 @@ function makeHarness(root) {
   };
   const testFiles = (id) => specs("").filter((f) => covers(read(f), id));
   const locksPath = "harness/locks.json";
-  const lockTests = () => write(locksPath, `${JSON.stringify(Object.fromEntries(specs("").map((f) => [f, sha(read(f))])), null, 2)}\n`);
+  // The locks cover each file under e2e/ and crates/*/tests/ that git shows.
+  const lockTests = () => write(locksPath, `${JSON.stringify(Object.fromEntries(git("ls-files -co --exclude-standard").out.split("\n").filter((f) => TESTS.test(f) && has(f)).sort().map((f) => [f, sha(read(f))])), null, 2)}\n`);
   const dirty = () => git("status --porcelain").out.trim();
   const changedFiles = () => git("status --porcelain -uall").out.split("\n").map((l) => l.slice(3).replace(/^"|"$/g, "")).filter(Boolean);
   const tree = () => sha(git("status --porcelain").out + git("diff HEAD").out);
+  /** The files that git hides from `git status` in the protected paths: a tracked file with the flag assume-unchanged or skip-worktree,
+   * and a new file that only .git/info/exclude or a global exclude file hides. */
+  const hiddenFiles = () => {
+    const shown = new Set(git("ls-files --others --exclude-standard").out.split("\n"));
+    const protect = (f) => /^(e2e\/|crates\/[^/]+\/tests\/|harness\/(?!out\/)|playwright\.config\.)/.test(f) || (config.gateScripts ?? []).includes(f);
+    return [...git("ls-files -v").out.split("\n").filter((l) => /^[a-zS] /.test(l)).map((l) => l.slice(2)),
+      ...git("ls-files --others --exclude-per-directory=.gitignore").out.split("\n").filter((f) => f && !shown.has(f) && protect(f))];
+  };
   /** The lines that the step adds: each line of a new file, and the added lines of a changed file. */
   const addedLines = () => {
     let file = "";
@@ -468,6 +477,8 @@ function makeHarness(root) {
 
   /** Take back what only the script can change. It gives the reason when an agent changed a protected file. */
   function guard(s) {
+    const hidden = hiddenFiles();
+    if (hidden.length) return `ERROR: git hides these files: ${hidden.join(", ")}. Remove the flag assume-unchanged or skip-worktree, or the line in .git/info/exclude, and put the files back as they were.`;
     const kept = rework(s.item.id) ? changedFiles().filter((f) => KEPT.test(f)) : [];
     const product = testOnly(s.item.id) ? changedFiles().filter((f) => !TEST_ITEM_FILES.test(f) && f !== "PLAN.md") : [];
     const plan = read("PLAN.md");
@@ -603,7 +614,15 @@ function makeHarness(root) {
     log(`${id} ${s.phase} ${s.attempt} usage: ${u.models.join(", ") || "no transcript"}, calls ${u.calls}+${u.agentCalls}, in ${k(u.input)}, out ${k(u.output)}, cache read ${k(u.cacheRead)}, cache write ${k(u.cacheWrite)}, W ${k(u.W)}, ctxMax ${k(u.ctxMax)}, prologue ${u.prologue}, cause ${s.cause ?? "first"}, minutes ${Math.round((Date.now() - Date.parse(s.since ?? "")) / 60_000)}`);
     log(`${id} ${s.phase} ${s.attempt} orchestrator: calls ${o.calls}, W ${k(o.W)}, ctxMax ${k(o.ctxMax)}`);
     const to = (phase, extra = {}) => { Object.assign(s, { phase, since: new Date().toISOString(), feedback: "This is the first try.", fresh: true, cause: "first" }, extra); saveState(s); return step(s); };
-    const toReview = (extra) => { git("add -A -N"); writeFileSync(join(out, id, "diff.patch"), git("diff HEAD").out); return to("review", { treeAtReview: tree(), reviews: 0, ...extra }); };
+    // The review sees each locked test of another item that the step changed: a file of the locks at HEAD that does not cover the item there.
+    const lockedAtHead = () => { const r = git(`show HEAD:${locksPath}`); return r.ok ? Object.keys(JSON.parse(r.out)) : []; };
+    const toReview = (extra) => {
+      git("add -A -N");
+      writeFileSync(join(out, id, "diff.patch"), git("diff HEAD").out);
+      const changed = changedFiles(), others = lockedAtHead().filter((f) => changed.includes(f) && !covers(git(`show HEAD:${f}`).out, id));
+      const feedback = [extra.feedback, others.length ? `The step changed these locked tests of other items: ${others.join(", ")}. Check that each of them keeps each check.` : null].filter(Boolean).join("\n");
+      return to("review", { treeAtReview: tree(), reviews: 0, ...extra, ...(feedback ? { feedback } : {}) });
+    };
     const retry = (why, phase = s.phase, cause = "guard") => {
       if (s.attempt >= config.attempts) return block(s, `Not done after ${s.attempt} tries.\n${why}`);
       // A new try goes to the agent that did the work before, so its context stays warm.
@@ -618,9 +637,13 @@ function makeHarness(root) {
       writeFileSync(join(out, id, "decisions.md"), `# The decisions of the build agent for ${id}\n\n${decisionLines(s.decisions)}\n`);
     }
 
-    if (s.phase === "scout") {
+    // The scout and the size-item step change no file.
+    if (s.phase === "scout" || s.phase === "size-item") {
       const changed = changedFiles().filter((f) => !f.startsWith("harness/out/"));
       if (changed.length) return retry(`ERROR: you changed files outside harness/out/: ${changed.join(", ")}. Put them back as they were. Write only in harness/out/.`);
+    }
+
+    if (s.phase === "scout") {
       if (!existsSync(join(out, id, "scout.md"))) return retry(`ERROR: harness/out/${id}/scout.md does not exist. Write your report there.`);
       // A long scout session writes its notes. Then the next scout step starts a new session that reads them first.
       if (u.ctxMax > config.scoutContext) {

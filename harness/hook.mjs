@@ -11,7 +11,8 @@ import { covers, isTestItem, parsePlan } from "./run.mjs";
 
 const WRITE_TOOLS = ["Edit", "Write", "MultiEdit", "NotebookEdit"];
 const SUITE = /\b(npm\s+(?:test|run\s+test(?::e2e|:rust)?)(?=\s|$|[;&|])|cargo\s+(?:test|clippy)\s+(?:\S+\s+)*--workspace\b|playwright\s+test\s*(?:$|[;&|>]))/;
-const GIT = /\bgit\s+(?:-\S+\s+)*(push|commit|stash|rebase|merge|reset|clean|switch|worktree|tag|branch|checkout\s+-[bB])\b/;
+// The git subcommand after the options of git. An option with a value, for example `-C <path>` or `-c core.hooksPath=<path>`, takes 2 words.
+const GIT = /\bgit\s+(?:(?:-C|-c|--git-dir|--work-tree|--namespace|--exec-path|--config-env)\s+(?:"[^"]*"|'[^']*'|\S+)\s+|-\S+\s+)*(push|commit|stash|rebase|merge|reset|clean|switch|worktree|tag|branch|checkout\s+-[bB])\b/;
 const COPY = /(?:^|[;&|(]|\b(?:then|do))\s*(?:\w+=\S*\s+)*(cp|rsync|mv)\s+([^;&|)]*)/g;
 
 /** The cp, rsync or mv that puts a file of the repository into a different folder: outside the repository, or into harness/out/. */
@@ -28,7 +29,7 @@ function copyOut(root, command) {
 }
 
 /** The reason to refuse a tool call, or null. */
-export function refuse({ role, root, testDir, mayChangeGate, item }, tool, input) {
+export function refuse({ role, root, testDir, mayChangeGate, item, gateScripts = [] }, tool, input) {
   if (tool === "Bash") {
     const command = String(input.command ?? "");
     const git = GIT.exec(command);
@@ -53,7 +54,9 @@ export function refuse({ role, root, testDir, mayChangeGate, item }, tool, input
   if (rel.startsWith("harness/") && !(rel === "harness/config.json" && mayChangeGate)) return "Do not change the harness. Only H1 to H5 can change harness/config.json.";
   const rustTest = /^crates\/[^/]+\/tests\//.test(rel);
   if ((role === "write-tests" || role === "change-locked-tests") && !rel.startsWith("e2e/") && !rustTest && !["DECISIONS.md", "GLOSSARY.md"].includes(rel)) return `The test agent writes only in e2e/, crates/*/tests/, DECISIONS.md and GLOSSARY.md. It does not write the implementation: ${rel}`;
-  if ((role === "write-code" || role === "repair-gate") && (rel.startsWith(`${testDir}/`) || rustTest)) return `Only the test agent can change a test: ${rel}. If the test is wrong, say why in "notes" and stop.`;
+  const build = role === "write-code" || role === "repair-gate";
+  if (build && (rel.startsWith("e2e/") || rel.startsWith(`${testDir}/`) || rustTest)) return `Only the test agent can change a test: ${rel}. If the test is wrong, say why in "notes" and stop.`;
+  if (build && !mayChangeGate && (/^playwright\.config\./.test(rel) || gateScripts.includes(rel))) return `The build agent does not change the gate: ${rel}.`;
   return null;
 }
 
@@ -80,7 +83,7 @@ function main() {
   const config = JSON.parse(readFileSync(join(root, "harness/config.json"), "utf8"));
   const item = process.env.HARNESS_ITEM ?? state?.item.id ?? "";
   const entry = parsePlan(readFileSync(join(root, "PLAN.md"), "utf8")).find((it) => it.id === item);
-  const context = { role, root, item, testDir: config.testDir, mayChangeGate: config.mayChangeGate.includes(entry?.parent ?? item), testItem: isTestItem(entry) };
+  const context = { role, root, item, testDir: config.testDir, mayChangeGate: config.mayChangeGate.includes(entry?.parent ?? item), testItem: isTestItem(entry), gateScripts: config.gateScripts ?? [] };
   const why = event.hook_event_name === "Stop" ? refuseStop(context, event) : refuse(context, event.tool_name, event.tool_input ?? {});
   if (!why) return 0;
   process.stderr.write(`${why}\n`);

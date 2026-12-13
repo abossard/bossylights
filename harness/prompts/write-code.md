@@ -6,7 +6,7 @@ Item {ID}: {TEXT}
 
 Your job: build this item so that its test passes and the full gate passes.
 
-Tests of this item (you cannot change them): {FILES}. You cannot change a test in `e2e/workflows/` or `crates/*/tests/`.
+Tests of this item (you cannot change them): {FILES}. You cannot change a file in `e2e/` or `crates/*/tests/`, `playwright.config.*`, `package.json`, `scripts/e2e-run.mjs` or `scripts/pre-push`.
 
 {PARALLEL}
 

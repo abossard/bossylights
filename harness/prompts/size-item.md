@@ -22,4 +22,7 @@ Your job: decide the size of this item. Do not write code. Do not change a file.
   - normal: the usual case.
   - hard: only a new model or a new algorithm in the engine, or a risk of faults that are difficult to see. Work in the engine and the UI together is normal.
 
+Feedback from the script on your last try:
+{FEEDBACK}
+
 {ONE_CHECKOUT}

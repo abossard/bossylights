@@ -39,6 +39,11 @@
   "gate": [
     "npm run test:e2e"
   ],
+  "gateScripts": [
+    "package.json",
+    "scripts/e2e-run.mjs",
+    "scripts/pre-push"
+  ],
   "itemTest": "npx playwright test {files}",
   "suiteBudgetSeconds": 120,
   "mayChangeGate": [

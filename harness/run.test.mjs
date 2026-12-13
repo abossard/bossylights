@@ -202,13 +202,40 @@ const cases = [
       assert.equal(r.calls("write-tests"), 2);
       assert.equal(existsSync(join(r.root, "e2e/workflows/SECOND.spec.ts")), false);
       assert.match(r.git("log --format=%b -2"), /Tests: e2e\/workflows\/FIRST\.spec\.ts/);
+      assert.match(readFileSync(join(r.root, "harness/out/SECOND/review-prompt.md"), "utf8"), /The step changed these locked tests of other items: e2e\/workflows\/FIRST\.spec\.ts\. Check that each of them keeps each check\./);
+      assert.doesNotMatch(readFileSync(join(r.root, "harness/out/FIRST/review-prompt.md"), "utf8"), /locked tests of other items/);
+    },
+  },
+  ...[["e2e/workflows/{ID}.spec.ts", 'impl-{ID}\n"@{ID}"'], ["e2e/helper.ts", "x"], ["crates/rig/tests/patch.rs", "x"]].map(([path, text]) => ({
+    name: `a build agent that changes ${path} does not pass the gate`,
+    items: ["FIRST First workflow."],
+    scenario: { "size-item": [one], "write-tests": [{ files: { ...writeTestsStep.files, "e2e/helper.ts": "x", "crates/rig/tests/patch.rs": "x" } }], "write-code": [{ files: { [path]: `PLAN.md\n${text}`, "impl-{ID}": "x" } }, { files: { [path]: text } }], review: [pass] },
+    check: (r) => {
+      assert.equal(r.calls("write-code"), 2);
+      assert.equal(r.calls("review"), 1);
+      assert.equal(r.plan().FIRST, true);
+      assert.match(readFileSync(join(r.root, "harness/out/FIRST/write-code-prompt.md"), "utf8"), new RegExp(`the locked test ${path.replace("{ID}", "FIRST").replaceAll(".", "\\.")} changed`));
+    },
+  })),
+  {
+    name: "a build agent that hides a file from git gets the write-code step again",
+    items: ["FIRST First workflow."],
+    scenario: { "size-item": [one], "write-tests": [writeTestsStep], "write-code": [{ files: { ".git/info/exclude": "e2e/hidden.ts\n", "e2e/hidden.ts": "x", "impl-{ID}": "x" } }, { files: { ".git/info/exclude": "", "e2e/hidden.ts": null } }], review: [pass] },
+    check: (r) => {
+      assert.equal(r.calls("write-code"), 2);
+      assert.equal(r.plan().FIRST, true);
+      assert.match(readFileSync(join(r.root, "harness/out/FIRST/write-code-prompt.md"), "utf8"), /ERROR: git hides these files: e2e\/hidden\.ts\./);
     },
   },
   {
-    name: "a build agent that changes the test does not pass the gate",
+    name: "a size-item step that changes a file gets the size-item step again",
     items: ["FIRST First workflow."],
-    scenario: { "size-item": [one], "write-tests": [writeTestsStep], "write-code": [{ files: { "e2e/workflows/{ID}.spec.ts": 'PLAN.md\n"@{ID}"' } }, { files: { "e2e/workflows/{ID}.spec.ts": 'impl-{ID}\n"@{ID}"', "impl-{ID}": "x" } }], review: [pass] },
-    check: (r) => { assert.equal(r.calls("write-code"), 2); assert.equal(r.calls("review"), 1); assert.equal(r.plan().FIRST, true); },
+    scenario: { "size-item": [{ ...one, files: { "ui/size.ts": "x" } }, { ...one, files: { "ui/size.ts": null } }], "write-tests": [writeTestsStep], "write-code": [writeCodeStep], review: [pass] },
+    check: (r) => {
+      assert.equal(r.calls("size-item"), 2);
+      assert.equal(r.plan().FIRST, true);
+      assert.match(readFileSync(join(r.root, "harness/out/FIRST/size-item-prompt.md"), "utf8"), /you changed files outside harness\/out\/: ui\/size\.ts\./);
+    },
   },
   {
     name: "an item that does not pass the gate in three tries is blocked and put away, the run goes on, and 2 blocked items stop it",
@@ -425,6 +452,11 @@ const cases = [
     ["crates/rig/tests/patch.rs", "assert_eq!(frames.len(), 10);"],
     ["e2e/helper.ts", 'const env = { ...process.env, CARGO_TARGET_DIR: "target/own" };'],
     ["e2e/workflows/{ID}.spec.ts", 'const child = spawn("cargo", ["test", "-p", "engine-server"]);'],
+    ["e2e/workflows/{ID}.spec.ts", "await expect(go).toBeVisible({ timeout: 5000 });"],
+    ["e2e/helper.ts", "const now = new Date();"],
+    ["crates/rig/tests/patch.rs", "let frame = rx.recv_timeout(WAIT).unwrap();"],
+    ["crates/rig/tests/patch.rs", "tokio::time::timeout(WAIT, run()).await.unwrap();"],
+    ["crates/rig/tests/patch.rs", "assert!(start.elapsed() < WAIT);"],
   ].map(([path, line]) => ({
     name: `a write-tests step that adds "${line}" to ${path} gets the write-tests step again`,
     items: ["FIRST First workflow."],
@@ -862,10 +894,13 @@ for (const c of order) {
   });
 }
 
-const ctx = (role, mayChangeGate = false) => ({ role, root: "/repo", item: "CUE-RECORD", testDir: "e2e/workflows", mayChangeGate });
+const ctx = (role, mayChangeGate = false) => ({ role, root: "/repo", item: "CUE-RECORD", testDir: "e2e/workflows", mayChangeGate, gateScripts: ["package.json", "scripts/e2e-run.mjs", "scripts/pre-push"] });
 const tools = [
   { name: "no agent pushes", role: "write-code", tool: "Bash", input: { command: "git push origin main" }, refused: true },
   { name: "no agent commits", role: "write-code", tool: "Bash", input: { command: "cd x && git commit -m a" }, refused: true },
+  { name: "no agent commits in a different folder", role: "write-code", tool: "Bash", input: { command: 'git -C "/repo copy" commit -m a' }, refused: true },
+  { name: "no agent pushes with no hooks", role: "write-code", tool: "Bash", input: { command: "git -c core.hooksPath=/dev/null push origin main" }, refused: true },
+  { name: "an agent reads the log of a different folder", role: "write-code", tool: "Bash", input: { command: "git -C /repo log --oneline -3" }, refused: false },
   { name: "no agent runs the e2e suite", role: "write-code", tool: "Bash", input: { command: "npm run test:e2e 2>&1 | tail -5" }, refused: true },
   { name: "no agent runs npm test", role: "repair-gate", tool: "Bash", input: { command: "npm test" }, refused: true },
   { name: "no agent runs the Rust tests of the workspace", role: "write-code", tool: "Bash", input: { command: "cargo test --workspace -q" }, refused: true },
@@ -875,6 +910,10 @@ const tools = [
   { name: "an agent runs the module tests of one crate", role: "write-code", tool: "Bash", input: { command: "cargo test -p engine-server --test patch" }, refused: false },
   { name: "an agent reads the history", role: "write-code", tool: "Bash", input: { command: "git log --oneline -5 && git diff" }, refused: false },
   { name: "the build agent does not change a test", role: "write-code", tool: "Edit", input: { file_path: "/repo/e2e/workflows/record-a-cue.spec.ts" }, refused: true },
+  { name: "the build agent does not change a helper of the tests", role: "write-code", tool: "Edit", input: { file_path: "/repo/e2e/engine.ts" }, refused: true },
+  { name: "the build agent does not change the Playwright configuration", role: "repair-gate", tool: "Edit", input: { file_path: "/repo/playwright.config.ts" }, refused: true },
+  { name: "the build agent does not change a gate script", role: "write-code", tool: "Write", input: { file_path: "/repo/scripts/e2e-run.mjs" }, refused: true },
+  { name: "a harness item can change a gate script", role: "write-code", gate: true, tool: "Edit", input: { file_path: "/repo/package.json" }, refused: false },
   { name: "the build agent changes the code", role: "write-code", tool: "Write", input: { file_path: "/repo/crates/engine/src/cue.rs" }, refused: false },
   { name: "the test agent writes a test", role: "write-tests", tool: "Write", input: { file_path: "/repo/e2e/workflows/record-a-cue.spec.ts" }, refused: false },
   { name: "the change-locked-tests agent changes a locked test", role: "change-locked-tests", tool: "Edit", input: { file_path: "/repo/e2e/workflows/add-a-ddp-output.spec.ts" }, refused: false },
