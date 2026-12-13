@@ -781,6 +781,9 @@ for (const c of returns) {
   test(`steps: ${c.command} gives a blocked item back with its work and the reason of the block`, () => {
     const r = makeRepo({ Workflows: ["FIRST First workflow."], Harness: ["FIXTURE A test fixture."] }, { "size-item": [one], "write-tests": [writeTestsStep], "write-code": [writeCodeStep, { files: { fixture: "x" }, answer: { status: "needs_owner", question: "Can FIRST use the fixture?" } }], review: [pass] });
     assert.equal(r.run().status, 1);
+    const tally = join(r.root, "harness/out/FIXTURE/tally.json");
+    assert.deepEqual(JSON.parse(readFileSync(tally, "utf8")), { workers: 0, scout: 0, orchestrator: 0, calls: 0, bypasses: 0, tries: 1, blocks: 1 }, "the blocked item keeps its W, its calls and its tries");
+    r.file("harness/out/FIXTURE/tally.json", JSON.stringify({ ...JSON.parse(readFileSync(tally, "utf8")), workers: 5000, calls: 3 }));
     let got = r.step(`${c.command} FIXTURE`);
     assert.equal(got.phase, c.phase);
     assert.equal(got.worker, c.worker);
@@ -794,6 +797,8 @@ for (const c of returns) {
     assert.deepEqual(r.step("check-answer"), { result: "done", id: "FIXTURE", commit: r.git("rev-parse --short HEAD") });
     assert.equal(r.plan().FIXTURE, true);
     assert.doesNotMatch(r.git("stash list"), /FIXTURE/);
+    assert.match(r.git("log --format=%b -1"), /^Blocks: 1\. Tries before the blocks: 1\.$/m);
+    assert.match(r.git("log --format=%b -1"), /^Tokens: W 5k \(workers 5k, scout 0k, orchestrator 0k\), calls 3, bypasses 0$/m, "the new step adds the kept W and calls");
   });
 }
 

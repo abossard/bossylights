@@ -534,6 +534,8 @@ function makeHarness(root) {
     const id = s.item.id;
     mkdirSync(join(out, id), { recursive: true });
     writeFileSync(join(out, id, "BLOCKED.md"), `# ${id} is blocked\n\n${why}\n`);
+    // The item keeps its W, its calls and its tries. change-locked-tests and repair-code add them to the new step.
+    writeFileSync(join(out, id, "tally.json"), `${JSON.stringify({ ...s.tally, tries: (s.before?.tries ?? 0) + s.attempt, blocks: (s.before?.blocks ?? 0) + 1 }, null, 2)}\n`);
     ask(id, why, answer);
     if (dirty()) {
       // The write-code step marks new files with `git add -N`, and `git stash` refuses such an entry.
@@ -743,7 +745,8 @@ function makeHarness(root) {
       write("PLAN.md", tick(read("PLAN.md"), id));
       clearState();
       const short = commit(id, `${id}: ${s.item.text.split(/(?<=[.:]) /)[0].replace(/[.:]$/, "")}`.slice(0, 100),
-        [`Gate: pass in ${s.gateSeconds} s.`, s.files.length ? `Tests: ${s.files.join(", ")}.` : null, `Tries: ${s.attempt}.`, flakyLine(s.flaky), tokensLine(s.tally), ...s.notes].filter(Boolean).join("\n"));
+        [`Gate: pass in ${s.gateSeconds} s.`, s.files.length ? `Tests: ${s.files.join(", ")}.` : null, `Tries: ${s.attempt}.`,
+          s.before ? `Blocks: ${s.before.blocks}. Tries before the blocks: ${s.before.tries}.` : null, flakyLine(s.flaky), tokensLine(s.tally), ...s.notes].filter(Boolean).join("\n"));
       return { result: "done", id, commit: short };
     }
 
@@ -874,8 +877,10 @@ function makeHarness(root) {
     const stash = git("stash list").out.split("\n").find((line) => line.endsWith(`harness: ${id} blocked`))?.split(":")[0];
     if (stash && !git(`stash pop -q "${stash}"`).ok) return { error: `The blocked work of ${id} does not apply on HEAD. It stays in the stash.` };
     retryFromZero(id);
-    const item = parsePlan(read("PLAN.md")).find((it) => it.id === id);
-    const s = { ...start(), item: { id, text: item.text }, phase, files: phase === "change-locked-tests" ? specs("") : testFiles(id), feedback: readFileSync(join(out, id, "BLOCKED.md"), "utf8"), cause: phase === "change-locked-tests" ? "owner" : "block" };
+    const item = parsePlan(read("PLAN.md")).find((it) => it.id === id), base = start();
+    const { tries, blocks, ...tally } = json(join(out, id, "tally.json"), {});
+    const kept = blocks ? { tally: { ...base.tally, ...tally }, before: { tries, blocks } } : {};
+    const s = { ...base, ...kept, item: { id, text: item.text }, phase, files: phase === "change-locked-tests" ? specs("") : testFiles(id), feedback: readFileSync(join(out, id, "BLOCKED.md"), "utf8"), cause: phase === "change-locked-tests" ? "owner" : "block" };
     saveState(s);
     log(`${id} ${phase === "change-locked-tests" ? "CHANGE-LOCKED-TESTS" : "REPAIR-CODE"}`);
     return step(s);
