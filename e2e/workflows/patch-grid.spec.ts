@@ -447,3 +447,182 @@ for (const used of [1, 10, 23]) {
     }
   });
 }
+
+// PATCH-CHANNEL: the Patch has one selected channel. A press on a cell of the universe grid sets it, and the grid and the Why view show it.
+// The Universe and Address fields hold the target of "Add fixture" and "Move fixture". A press on a cell also fills them with its channel.
+// Typing in them only sets that target. It does not select a channel, and it does not change the Why view. The Universe field still shows the grid of its universe.
+// The operator records the UV wash at 50% as Cue stack 1, so the Why view of 1/27 names that cue stack. The output covers universes 1 and 2.
+
+/** Each channel of the universes of the output that is not 0, with its value, for example { "1/21": 5 }. */
+async function litOf(engine: string) {
+  const { first, bytes } = await sent(engine, OUTPUT);
+  return { first, full: bytes.length >= 1024, lit: Object.fromEntries(bytes.flatMap((value, at): [string, number][] => (value > 0 ? [[`${first + Math.floor(at / 512)}/${(at % 512) + 1}`, value]] : []))) };
+}
+
+/** Checks the lines of the Why view: the element with the label of a line has the text of the line. */
+async function expectWhy(why: Locator, lines: Record<string, string>) {
+  await useLayout(why.page(), "Patch");
+  for (const [label, text] of Object.entries(lines)) await expect(why.getByLabel(label, { exact: true })).toHaveText(text);
+}
+
+/** The Why view of 1/27: the UV wash gets its value from Cue 1 of Cue stack 1, on the button in column 1, row 1. */
+const WHY_UV_WASH = { Channel: "1/27", Fixture: "UV wash", Playback: "Button in column 1, row 1", "Cue stack": "Cue stack 1", Cue: "Cue 1" };
+const NO_CHANNEL = "Select a channel on the universe grid.";
+
+test("press the cell 1/27 of the universe grid, then type Universe and Address: the typed channel is only the target of Add fixture and Move fixture, and the selected cell and the Why view stay on the pressed channel", { tag: ["@PATCH-CHANNEL"] }, async ({ page, engine: ENGINE }) => {
+  const udp = createSocket("udp4");
+  await new Promise<void>((bound) => udp.bind(0, "127.0.0.1", bound));
+  const to = `127.0.0.1:${udp.address().port}`;
+  try {
+    await page.goto(`/?engine=ws://${ENGINE}/api`);
+    await expect(page.getByTestId("status")).toHaveText("connected");
+
+    // The output of universes 1 and 2, in debug mode. At rest only the colour macro of the Mover sends: 5 at 1/21.
+    expect(await send(ENGINE, { SetOutput: { output: OUTPUT, kind: { Ddp: { address: to, color: "Rgbw" } }, universes: { first: 1, count: 2 }, rate: null } })).toBe("Accepted");
+    await useLayout(page, "Outputs");
+    const line = page.getByTestId("outputs").getByRole("listitem").filter({ hasText: `DDP to ${to}` });
+    await line.getByRole("button", { name: "Debug" }).click();
+    const debug = line.getByTestId(`debug-${OUTPUT}`);
+    await expect(debug).toHaveCount(1);
+    /** Checks the output at the engine and in the debug mode of the UI: `lit` and no other channel that is not 0. */
+    const expectOutput = async (lit: Record<string, number>) => {
+      await expect.poll(() => litOf(ENGINE)).toEqual({ first: 1, full: true, lit });
+      await useLayout(page, "Outputs");
+      await expect(debug.locator("[data-channel]")).toHaveCount(Object.keys(lit).length);
+      for (const [channel, value] of Object.entries(lit)) await expect(debug.locator(`[data-channel="${channel}"]`)).toHaveAttribute("data-value", String(value));
+    };
+    await expectOutput({ "1/21": 5 });
+
+    // Record the UV wash at 50% as Cue stack 1. It runs, and the output sends 128 at 1/27.
+    await useLayout(page, "Programmer");
+    const programmer = page.getByRole("region", { name: "Programmer" });
+    const fixtures = programmer.getByRole("group", { name: "Fixtures", exact: true });
+    await fixtures.getByRole("button", { name: "UV wash", exact: true }).click();
+    await faderTo(programmer, "Intensity", 50);
+    await programmer.getByRole("button", { name: "Record", exact: true }).click();
+    await expect(fixtures.getByRole("button", { name: "UV wash", exact: true })).toHaveAttribute("aria-pressed", "false");
+    const rest = { "1/21": 5, "1/27": 128 };
+    await expectOutput(rest);
+
+    // Open the Why view with no press on the grid: it asks for a channel.
+    await useLayout(page, "Patch");
+    const patch = page.getByRole("region", { name: "Patch" });
+    const universe = patch.getByLabel("Universe", { exact: true });
+    const address = patch.getByLabel("Address", { exact: true });
+    const why = page.getByRole("region", { name: "Why", exact: true });
+    const gridOf = (number: number) => patch.getByRole("grid", { name: `Universe ${number}`, exact: true });
+    const cellOf = (number: number, channel: number) => gridOf(number).getByRole("gridcell", { name: `${number}/${channel}`, exact: true });
+    const selected = (number: number) => gridOf(number).locator('[aria-selected="true"]');
+    await patch.getByRole("button", { name: "Why", exact: true }).click();
+    await expect(why).toContainText(NO_CHANNEL);
+
+    // Type the channel 1/27 into the fields and press Enter. It is only a target: no cell is selected, and the Why view still asks for a channel.
+    await universe.fill("1");
+    await address.fill("27");
+    await address.press("Enter");
+    await expect(selected(1)).toHaveCount(0);
+    await expect(why).toContainText(NO_CHANNEL);
+
+    // Press the cell 1/27 of the UV wash: it is the selected channel. The Why view names Cue stack 1, and the fields keep the channel.
+    await cellOf(1, 27).click();
+    await expect(cellOf(1, 27)).toHaveAttribute("aria-selected", "true");
+    await expect(universe).toHaveValue("1");
+    await expect(address).toHaveValue("27");
+    await expectWhy(why, WHY_UV_WASH);
+
+    // Type the address 100 and press Enter: the free cell 1/100 is not selected, 1/27 stays selected, and the Why view stays on 1/27.
+    await address.fill("100");
+    await address.press("Enter");
+    await expect(address).toHaveValue("100");
+    await expect(cellOf(1, 100)).not.toHaveAttribute("aria-selected", "true");
+    await expect(cellOf(1, 27)).toHaveAttribute("aria-selected", "true");
+    await expectWhy(why, WHY_UV_WASH);
+
+    // Type the universe 2 and the address 400. The Universe field shows the grid of universe 2 (its LED Matrix line is on 2/1 to 2/320).
+    // The cell 2/27 is not selected, because the selected channel is 1/27. The Why view stays on 1/27.
+    await universe.fill("2");
+    await expect(gridOf(2)).toBeVisible();
+    await address.fill("400");
+    await address.press("Enter");
+    await expect(cellOf(2, 27)).not.toHaveAttribute("aria-selected", "true");
+    await expect(cellOf(2, 400)).not.toHaveAttribute("aria-selected", "true");
+    await expectWhy(why, WHY_UV_WASH);
+
+    // Add the dimmer. The typed channel is its target: it goes to 2/400, and not to the selected channel 1/27.
+    await patch.getByLabel("Fixture type", { exact: true }).fill("Analogue Dimmer");
+    await patch.getByRole("option", { name: `${DIMMER.maker} ${DIMMER.model}` }).click();
+    await patch.getByRole("radio", { name: DIMMER.mode }).click();
+    await patch.getByRole("button", { name: "Add fixture", exact: true }).click();
+    const dimmerAt = (universe: number, address: number): Block[] => [
+      ...(universe === 1 ? UNIVERSE_1.slice(0, -1) : [{ fixture: "LED Matrix line 1", from: 1, to: 320 }]),
+      { fixture: null, from: universe === 1 ? 88 : 321, to: address - 1 },
+      { fixture: DIMMER.model, from: address, to: address },
+      { fixture: null, from: address + 1, to: 512 },
+    ];
+    await expect.poll(() => blocksOf(gridOf(2), 2)).toEqual({ cells: 512, channels: 512, blocks: dimmerAt(2, 400) });
+    await expect(patch.getByRole("alert")).toHaveCount(0);
+    const placeOf = async () => (await query(ENGINE)).patch.filter((p) => p.model === DIMMER.model).map(({ fixture, universe, address, channels }) => ({ fixture, universe, address, channels }));
+    const [{ fixture }] = await placeOf();
+    expect(await placeOf()).toEqual([{ fixture, universe: 2, address: 400, channels: 1 }]);
+    await expect(cellOf(2, 400)).not.toHaveAttribute("aria-selected", "true");
+    await expectWhy(why, WHY_UV_WASH);
+
+    // Set the intensity of the dimmer to full in the programmer: the output sends 255 at 2/400, and the UV wash stays at 128.
+    await useLayout(page, "Programmer");
+    await fixtures.getByRole("button", { name: DIMMER.model, exact: true }).click();
+    await faderTo(programmer, "Intensity", 100);
+    const full = { ...rest, "2/400": 255 };
+    await expectOutput(full);
+    await expectWhy(why, WHY_UV_WASH);
+
+    // Type the universe 1 again: the grid of universe 1 shows 1/27 as the selected cell. The address field still holds 400, but 1/400 is not selected.
+    await universe.fill("1");
+    await expect(gridOf(1)).toBeVisible();
+    await expect(cellOf(1, 27)).toHaveAttribute("aria-selected", "true");
+    await expect(cellOf(1, 400)).not.toHaveAttribute("aria-selected", "true");
+    await expectWhy(why, WHY_UV_WASH);
+
+    // Select the dimmer on the grid of universe 2: its cell 2/400 is the selected channel and the selected fixture. The fields get 2/400.
+    await universe.fill("2");
+    await cellOf(2, 400).click();
+    await expect(cellOf(2, 400)).toHaveAttribute("aria-selected", "true");
+    await expect(universe).toHaveValue("2");
+    await expect(address).toHaveValue("400");
+    await expectWhy(why, { Channel: "2/400", Fixture: DIMMER.model });
+
+    // Type the target 1/200 and press Enter. The grid of universe 1 shows, and 1/200 is not selected. The Why view stays on 2/400.
+    await universe.fill("1");
+    await expect(gridOf(1)).toBeVisible();
+    await address.fill("200");
+    await address.press("Enter");
+    await expect(cellOf(1, 200)).not.toHaveAttribute("aria-selected", "true");
+    await expectWhy(why, { Channel: "2/400", Fixture: DIMMER.model });
+
+    // Move the dimmer: it goes to the typed channel 1/200. The output sends 255 at 1/200 and no value at 2/400.
+    await patch.getByRole("button", { name: "Move fixture", exact: true }).click();
+    await expect.poll(() => blocksOf(gridOf(1), 1)).toEqual({ cells: 512, channels: 512, blocks: dimmerAt(1, 200) });
+    await expect(patch.getByRole("alert")).toHaveCount(0);
+    expect(await placeOf()).toEqual([{ fixture, universe: 1, address: 200, channels: 1 }]);
+    await expectOutput({ ...rest, "1/200": 255 });
+
+    // The selected channel is still 2/400, and no fixture is on it now. The Why view shows that channel.
+    await useLayout(page, "Patch");
+    await expectWhy(why, { Channel: "2/400" });
+    await expect(why.getByLabel("Fixture", { exact: true })).toHaveCount(0);
+
+    // A press on a free cell is the selected channel again, and it fills the fields: the typed target is gone.
+    await cellOf(1, 150).click();
+    await expect(cellOf(1, 150)).toHaveAttribute("aria-selected", "true");
+    await expect(universe).toHaveValue("1");
+    await expect(address).toHaveValue("150");
+    await expectWhy(why, { Channel: "1/150" });
+    await expect(why.getByLabel("Fixture", { exact: true })).toHaveCount(0);
+  } finally {
+    for (const p of (await query(ENGINE)).patch.filter((p) => p.model === DIMMER.model)) {
+      await send(ENGINE, { ReleaseIntensity: { target: { Fixture: { fixture: p.fixture } } } });
+      await send(ENGINE, { Unpatch: { fixture: p.fixture } });
+    }
+    await send(ENGINE, { RemoveOutput: { output: OUTPUT } });
+    udp.close();
+  }
+});

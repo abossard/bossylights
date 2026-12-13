@@ -92,8 +92,9 @@ const overlap = (reply: Awaited<ReturnType<Engine["command"]>>, patch: Patched[]
  * The universe grid: each channel of one universe is a cell. Each fixture is a block on its channels, with its name on its first cell in each row.
  * A press on a cell selects its channel. A press on a cell of a fixture also selects that fixture (A 28).
  * The cell of the selected channel and the cells of the selected fixture are selected cells.
+ * `selected` is the address of the selected channel when it is in this universe.
  */
-function UniverseGrid(props: { universe: number; patch: Patched[]; selected: number; chosen?: number; onSelect: (address: number) => void; onChoose: (fixture: number) => void }) {
+function UniverseGrid(props: { universe: number; patch: Patched[]; selected?: number; chosen?: number; onSelect: (at: ChannelNumbers) => void; onChoose: (fixture: number) => void }) {
   const on = createMemo(() => fixturesOn(props.patch, props.universe));
   return (
     <div class="patch-grid" role="grid" aria-label={`Universe ${props.universe}`} aria-multiselectable="true">
@@ -119,7 +120,7 @@ function UniverseGrid(props: { universe: number; patch: Patched[]; selected: num
                     onClick={() => {
                       const fixture = on()[at];
                       if (fixture) props.onChoose(fixture.fixture);
-                      props.onSelect(at + 1);
+                      props.onSelect({ universe: props.universe, address: at + 1 });
                     }}
                   >
                     <Show when={run() > 0}>
@@ -141,7 +142,8 @@ function UniverseGrid(props: { universe: number; patch: Patched[]; selected: num
 /**
  * The patch: find a fixture type in the library, select its mode, type its universe and address, and add the fixture.
  * The universe grid (Q10) shows the universe in the Universe field, or universe 1 when the field is empty.
- * A press on a cell of the grid sets the Universe and Address fields to its channel: the selected channel.
+ * A press on a cell of the grid selects its channel, and sets the Universe and Address fields to it. The grid and the Why view show the selected channel.
+ * The Universe and Address fields only hold the target of "Add fixture", "Move fixture" and "Add pixel panel". Typing in them does not select a channel.
  * A press on a cell of a fixture also selects that fixture. "Move fixture" moves it to the universe and address of the fields. "Remove fixture" removes it.
  * "Why" opens the Why view of the selected channel (A 28).
  * "Fixture options" opens the options of the selected fixture. There the operator sets the home value of each channel: its value at rest. The operator selects its dimmer curve and types its maximum intensity in percent. For a fixture with pan and tilt, the operator also sets their limits in degrees.
@@ -158,16 +160,19 @@ export function Patch(props: { engine: Engine }) {
   const [columns, setColumns] = createSignal("");
   const [rows, setRows] = createSignal("");
   const [reason, setReason] = createSignal("");
+  const [channel, setChannel] = createSignal<ChannelNumbers>();
   const [chosen, setChosen] = createSignal<number>();
   const [opened, setOpened] = createSignal<number>();
   const [why, setWhy] = createSignal(false);
   const options = () => props.engine.picture()?.patch.find(({ fixture }) => fixture === opened());
   const [controls] = createResource(opened, (fixture) => props.engine.controls(fixture));
   const shown = () => Number(universe() || "1");
-  const selected = () => (address() ? { universe: shown(), address: Number(address()) } : undefined);
-  const select = (channel: number) => {
-    setUniverse(String(shown()));
-    setAddress(String(channel));
+  /** The address of the selected channel when it is in the universe that the grid shows. */
+  const selectedHere = () => (channel()?.universe === shown() ? channel()?.address : undefined);
+  const select = (at: ChannelNumbers) => {
+    setChannel(at);
+    setUniverse(String(at.universe));
+    setAddress(String(at.address));
   };
   // Only the answer to the last text counts: an older one can come after it.
   let asked = 0;
@@ -277,7 +282,7 @@ export function Patch(props: { engine: Engine }) {
       </div>
       <Show when={reason()}>{(refusal) => <p class="refusal" role="alert">{refusal()}</p>}</Show>
       <Show when={why()}>
-        <Why engine={props.engine} channel={selected()} />
+        <Why engine={props.engine} channel={channel()} />
       </Show>
       <Show when={options()}>
         {(fixture) => (
@@ -306,7 +311,7 @@ export function Patch(props: { engine: Engine }) {
           </section>
         )}
       </Show>
-      <UniverseGrid universe={shown()} patch={props.engine.picture()?.patch ?? []} selected={Number(address())} chosen={chosen()} onSelect={select} onChoose={setChosen} />
+      <UniverseGrid universe={shown()} patch={props.engine.picture()?.patch ?? []} selected={selectedHere()} chosen={chosen()} onSelect={select} onChoose={setChosen} />
       <ul class="patch-list">
         <For each={props.engine.picture()?.patch ?? []}>
           {(fixture) => (
