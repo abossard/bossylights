@@ -306,9 +306,15 @@ impl Looks {
     }
 
     /// The looks with the Fade out of the cue stack `look` set to `seconds` (M9, M21). Its
-    /// plan takes it, for the stop after one round in the order One time (A 52).
+    /// plan takes it only in the order One time, for the stop after one round (A 52): the
+    /// plans stay as they are in each other order.
     pub fn with_fade_out(&self, look: u16, seconds: Real, patch: &Patch) -> Result<Self, Refusal> {
-        self.change_options(look, |options| options.fade_out = seconds, patch)
+        let change = |options: &mut StackOptions| options.fade_out = seconds;
+        if self.chase_order(look) == ChaseOrder::OneTime {
+            self.change_options(look, change, patch)
+        } else {
+            self.set_options(look, change)
+        }
     }
 
     /// The solo group of `look`: none when the operator set none (A 48).
@@ -394,10 +400,22 @@ impl Looks {
         change: impl FnOnce(&mut StackOptions),
         patch: &Patch,
     ) -> Result<Self, Refusal> {
-        let rows = self.saved.get(&look).ok_or(Refusal::NoSuchLook)?;
+        let rows = Arc::clone(self.saved.get(&look).ok_or(Refusal::NoSuchLook)?);
+        self.set_options(look, change)?.replace(look, rows, patch)
+    }
+
+    /// The looks with the options of `look` changed by `change`, and the plans as they are.
+    fn set_options(
+        &self,
+        look: u16,
+        change: impl FnOnce(&mut StackOptions),
+    ) -> Result<Self, Refusal> {
+        if !self.saved.contains_key(&look) {
+            return Err(Refusal::NoSuchLook);
+        }
         let mut next = self.clone();
         change(next.options.entry(look).or_default());
-        next.replace(look, Arc::clone(rows), patch)
+        Ok(next)
     }
 
     /// The Default Fade out: the Fade out of each new cue stack (M21).
@@ -461,14 +479,13 @@ impl Looks {
     }
 
     /// The looks with the note of the cue `cue` of the cue stack `look` set to `note`
-    /// (A 57): Cue 1 is `cue` 1. Refused for a look that is not a cue stack.
-    pub fn note(
-        &self,
-        (look, cue): (u16, u16),
-        note: Text,
-        patch: &Patch,
-    ) -> Result<Self, Refusal> {
-        self.change_cue((look, cue), |each| each.with_note(note), patch)
+    /// (A 57): Cue 1 is `cue` 1. Refused for a look that is not a cue stack. A plan keeps no
+    /// note, so the plans stay as they are.
+    pub fn note(&self, (look, cue): (u16, u16), note: Text) -> Result<Self, Refusal> {
+        let rows = self.changed_rows((look, cue), |each| each.with_note(note))?;
+        let mut next = self.clone();
+        next.saved.insert(look, rows);
+        Ok(next)
     }
 
     /// The looks with `cue` after the last cue of the cue stack `look` (A 49). Refused for a
@@ -500,6 +517,16 @@ impl Looks {
         change: impl FnOnce(Cue) -> Cue,
         patch: &Patch,
     ) -> Result<Self, Refusal> {
+        let rows = self.changed_rows((look, cue), change)?;
+        self.replace(look, rows, patch)
+    }
+
+    /// The rows of the cue stack `look` with the cue `cue` changed by `change`.
+    fn changed_rows(
+        &self,
+        (look, cue): (u16, u16),
+        change: impl FnOnce(Cue) -> Cue,
+    ) -> Result<Arc<[SavedLook]>, Refusal> {
         let mut rows: Vec<SavedLook> = self.cue_stack(look)?.to_vec();
         let row = usize::from(cue)
             .checked_sub(1)
@@ -508,7 +535,7 @@ impl Looks {
         if let Definition::Cue(each) = row.definition {
             row.definition = Definition::Cue(change(each));
         }
-        self.replace(look, rows.into(), patch)
+        Ok(rows.into())
     }
 
     /// The rows of the cue stack `look`.

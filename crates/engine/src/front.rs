@@ -415,7 +415,7 @@ enum Change {
         looks: Looks,
     },
     /// The looks with another solo group of a cue stack, which its next start takes,
-    /// another Default Fade out, or one more stored layout.
+    /// another note of a cue, another Default Fade out, or one more stored layout.
     Options {
         looks: Looks,
     },
@@ -760,9 +760,9 @@ impl Base {
                 Change::PutLook { looks }
             }
             LookCommand::SetNote { look, cue, note } => {
-                let looks = self.looks.note((look, cue), note, &self.patch)?;
+                let looks = self.looks.note((look, cue), note)?;
                 self.patch.fits_looks(looks.rows())?;
-                Change::PutLook { looks }
+                Change::Options { looks }
             }
             LookCommand::SetFadeOut { look, seconds } => Change::PutLook {
                 looks: self.looks.with_fade_out(look, seconds, &self.patch)?,

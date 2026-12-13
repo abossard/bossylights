@@ -9,8 +9,9 @@ use alloc::{boxed::Box, vec::Vec};
 use core::mem::{size_of, size_of_val};
 use core::time::Duration;
 use engine_core::{
-    AtPress, Binding, ChannelSet, ChaseOrder, Cue, CueStep, Elapsed, Fade, FadeStart, Field, Light,
-    LightNumber, Lights, Node, Program, Progress, Refusal, Sampled, StackTiming, Swatches, Use,
+    AtPress, Binding, ChannelSet, ChaseOrder, Cue, CueEntry, CueStep, Elapsed, Fade, FadeStart,
+    Field, Light, LightNumber, Lights, Node, Program, Progress, Refusal, Sampled, StackTiming,
+    Swatches, Use,
 };
 use rig::{LightFields, Patch, Targets, WaveBinding, Words};
 
@@ -34,11 +35,34 @@ pub(crate) fn sample_work(lights: usize, visits_per_light: usize) -> Result<usiz
 /// share the same immutable objects until their last owner lets go.
 pub const PLAN_BYTES: usize = 64 * 1024 * 1024;
 
-/// A cue and its words on the checked lights of its entries, shared by static playback
-/// and timed compilation, for validating changes against held samples.
+/// What a plan keeps of the time of a cue: its Fade in and its Hold. A plan keeps no note of
+/// a cue (A 57), so a change of a note leaves the plans as they are.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct Times {
+    fade_in: Duration,
+    hold: Duration,
+}
+
+impl Times {
+    fn of(cue: &Cue) -> Self {
+        Self {
+            fade_in: cue.fade_in(),
+            hold: cue.hold(),
+        }
+    }
+
+    /// The time from the start of the cue to the end of its Hold.
+    fn length(self) -> Duration {
+        self.fade_in.saturating_add(self.hold)
+    }
+}
+
+/// The entries of a cue, its times and its words on the checked lights of its entries, shared
+/// by static playback and timed compilation, for validating changes against held samples.
 #[derive(Debug, PartialEq, Eq)]
 pub(crate) struct Leaf {
-    pub cue: Box<Cue>,
+    entries: Box<[CueEntry]>,
+    times: Times,
     pub words: Words,
 }
 
@@ -48,13 +72,16 @@ impl Leaf {
             return Err(Refusal::WorkLimit);
         }
         Ok(Self {
-            cue: Box::new(*cue),
+            entries: cue.as_slice().into(),
+            times: Times::of(cue),
             words: patch.bind_cue(cue)?,
         })
     }
 
     fn matches(&self, patch: &Patch) -> bool {
-        patch.bind_cue(&self.cue).is_ok_and(|now| now == self.words)
+        Cue::new(&self.entries)
+            .and_then(|cue| patch.bind_cue(&cue).ok())
+            .is_some_and(|now| now == self.words)
     }
 }
 
@@ -169,7 +196,7 @@ pub(crate) type Stacks<'a> = dyn Fn(u16) -> Result<(Vec<&'a Cue>, ChaseOrder), R
 enum Item {
     Own(Leaf),
     Refers {
-        cue: Box<Cue>,
+        times: Times,
         look: u16,
         stack: Stack,
     },
@@ -181,10 +208,10 @@ enum Item {
 type Showing<'a> = (&'a Leaf, Option<(Option<&'a Leaf>, Progress)>);
 
 impl Item {
-    fn cue(&self) -> &Cue {
+    fn times(&self) -> Times {
         match self {
-            Self::Own(leaf) => &leaf.cue,
-            Self::Refers { cue, .. } => cue,
+            Self::Own(leaf) => leaf.times,
+            Self::Refers { times, .. } => *times,
         }
     }
 
@@ -228,7 +255,7 @@ impl Item {
 
     /// The leaf that the cue shows at the end of its Fade in and its Hold.
     fn last(&self) -> Option<&Leaf> {
-        let end = self.cue().fade_in().saturating_add(self.cue().hold());
+        let end = self.times().length();
         self.shows(end.saturating_sub(Duration::from_nanos(1)), Duration::MAX)
             .map(|(leaf, _)| leaf)
     }
@@ -267,7 +294,7 @@ impl Stack {
                 None => Item::Own(Leaf::new(cue, patch)?),
                 Some(to) if path.contains(&to) => return Err(Refusal::LookCycle),
                 Some(to) => Item::Refers {
-                    cue: Box::new(*cue),
+                    times: Times::of(cue),
                     look: to,
                     stack: Self::compile(
                         to,
@@ -298,9 +325,8 @@ impl Stack {
         (order, fade_out): (ChaseOrder, Duration),
     ) -> Self {
         let length = |cue: usize| {
-            cues.get(cue).map_or(Duration::ZERO, |item| {
-                item.cue().fade_in().saturating_add(item.cue().hold())
-            })
+            cues.get(cue)
+                .map_or(Duration::ZERO, |item| item.times().length())
         };
         let mut end = Duration::ZERO;
         let steps = cues_of(order, cues.len(), look)
@@ -360,7 +386,7 @@ impl Stack {
             let time = self
                 .cues
                 .first()
-                .map_or(Duration::ZERO, |item| item.cue().fade_in());
+                .map_or(Duration::ZERO, |item| item.times().fade_in);
             return (
                 0,
                 None,
@@ -394,7 +420,7 @@ impl Stack {
             time: self
                 .cues
                 .get(cue)
-                .map_or(Duration::ZERO, |item| item.cue().fade_in()),
+                .map_or(Duration::ZERO, |item| item.times().fade_in),
         };
         (cue, before, fade_in)
     }
@@ -410,7 +436,7 @@ impl Stack {
             time: self
                 .cues
                 .get(cue)
-                .map_or(Duration::ZERO, |item| item.cue().fade_in()),
+                .map_or(Duration::ZERO, |item| item.times().fade_in),
         };
         (cue, fade_in)
     }
