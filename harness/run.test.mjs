@@ -545,7 +545,7 @@ const cases = [
       assert.equal(r.calls("write-code"), 1);
       assert.equal(r.calls("change-locked-tests"), 0);
       assert.match(readFileSync(join(r.root, "harness/out/REWORK/BLOCKED.md"), "utf8"), c.why);
-      assert.match(readFileSync(join(r.root, "harness/out/QUESTIONS.md"), "utf8"), /the mark "\(re-implementation\)" goes from the item text, then `node harness\/run\.mjs repair-code REWORK`/);
+      assert.match(readFileSync(join(r.root, "harness/out/QUESTIONS.md"), "utf8"), /the mark "\(re-implementation\)" goes from the item text, then `node harness\/run\.mjs retry-from-zero REWORK`\. The item then takes the normal path with its write-tests step\./);
       assert.match(r.step("change-locked-tests REWORK").error, /re-implementation\. It changes no test, so change-locked-tests is refused/);
     },
   })),

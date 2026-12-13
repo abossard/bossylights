@@ -524,7 +524,7 @@ function makeHarness(root) {
       `- Question: ${answer?.question ?? `how does ${id} go on?`}`,
       `- Recommendation: ${answer?.recommendation ?? "none. No agent gave a recommendation."}`,
       "- Commands for each answer:",
-      rework(id) ? `  - A test must change: the mark "(re-implementation)" goes from the item text, then ${run("repair-code")}.` : `  - The owner allows a change in a locked test: ${run("change-locked-tests")}.`,
+      rework(id) ? `  - A test must change: the mark "(re-implementation)" goes from the item text, then ${run("retry-from-zero")}. The item then takes the normal path with its write-tests step.` : `  - The owner allows a change in a locked test: ${run("change-locked-tests")}.`,
       `  - A decision for the code: the decision goes into \`DECISIONS.md\`, then ${run("repair-code")}.`,
       `  - Start again from zero: ${run("retry-from-zero")}.`,
       "- Answer: write the command here. The item waits until then.", ""].join("\n");
