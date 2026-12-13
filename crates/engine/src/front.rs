@@ -128,8 +128,8 @@ struct CommandQueue {
     fifo: rtrb::Producer<Sent>,
     /// The places of the replacements that open now: one for each.
     reserved: usize,
-    /// One place for the let-go of each hand that holds something: a hand's let-go is
-    /// never refused.
+    /// One place for the let-go of each hand that holds Blackout, and one for the release
+    /// of each button that a hand holds: a let-go is never refused for room.
     held: usize,
 }
 
@@ -1131,10 +1131,22 @@ impl Sender {
         Hand(self.hands)
     }
 
-    /// `hand` is gone: what it holds goes in the next frame. Its let-go kept a place in
-    /// the queue since it first held something, so it is never refused for room.
+    /// `hand` is gone: what it holds goes in the next frame. Each button that it holds
+    /// comes up as at its release ([`Press::up`]), then its Blackout goes. Each let-go
+    /// kept a place in the queue since the hand first held it, so it is never refused
+    /// for room.
     pub fn drop_hand(&mut self, hand: Hand) -> Result<(), Refusal> {
         require_tick(&self.shared.life)?;
+        self.reap();
+        let looks: Vec<u16> = self
+            .presses
+            .iter()
+            .filter(|pressed| pressed.hand == hand)
+            .map(|pressed| pressed.look)
+            .collect();
+        for look in looks {
+            self.release_button(hand, look)?;
+        }
         self.blackout(hand, blackout::Event::Drops)
     }
 
@@ -1577,7 +1589,8 @@ impl Sender {
     /// The press of `hand` on the button of the cue stack `look` goes down, with the
     /// settings `press` and `held` of the button ([`Press::down`]). The cue stack starts at
     /// `priority` with `plan`, stops, or does not change. The hand holds the press until
-    /// its release: a new press of the hand on the same button takes its place.
+    /// its release: a new press of the hand on the same button takes its place. The press
+    /// keeps a place in the queue for its release; refused (`QueueFull`), nothing changes.
     fn press_button(
         &mut self,
         hand: Hand,
@@ -1586,31 +1599,43 @@ impl Sender {
         (press, held): (Press, HeldPress),
     ) -> Result<Begun, Refusal> {
         let long = self.clock.now() + LONG_PRESS;
+        // A new press on the same button keeps the place of the press that it replaces.
+        let keeps = !self
+            .presses
+            .iter()
+            .any(|pressed| (pressed.hand, pressed.look) == (hand, look));
+        if keeps {
+            if self.commands.slots() == 0 {
+                return Err(Refusal::QueueFull);
+            }
+            self.commands.held += 1;
+        }
         let runs = self.runs(look);
         let down = press.down(held, runs.is_some());
-        let (play, begun) = match down {
+        let pressed = match down {
             ButtonDown::Start {
                 at_once,
                 long: ends,
-            } => {
-                let play = self.start(
+            } => self
+                .start(
                     (look, priority),
                     (When::Now, at_once, u8::MAX),
                     Use::default(),
                     plan,
                     ends.then_some(long),
                     &[],
-                )?;
-                (Some(play), Begun::Started { play })
-            }
-            ButtonDown::Stop => {
-                if let Some(play) = runs {
-                    self.stop(play)?;
-                }
-                (runs, Begun::Queued)
-            }
-            ButtonDown::Nothing => (runs, Begun::Queued),
+                )
+                .map(|play| (Some(play), Begun::Started { play })),
+            ButtonDown::Stop => runs
+                .map_or(Ok(()), |play| self.stop(play))
+                .map(|()| (runs, Begun::Queued)),
+            ButtonDown::Nothing => Ok((runs, Begun::Queued)),
         };
+        let (play, begun) = pressed.inspect_err(|_| {
+            if keeps {
+                self.commands.held -= 1;
+            }
+        })?;
         self.presses
             .retain(|pressed| (pressed.hand, pressed.look) != (hand, look));
         self.presses.push(Pressed {
@@ -1628,6 +1653,7 @@ impl Sender {
     /// The press of `hand` on the button of the cue stack `look` comes up, with the settings
     /// of the button at the press ([`Press::up`]). It is a long press from 350 ms after the
     /// press on the clock of the engine. Nothing happens when the hand holds no press on it.
+    /// The release goes in the place in the queue that the press kept.
     fn release_button(&mut self, hand: Hand, look: u16) -> Result<(), Refusal> {
         let Some((at, pressed)) = self
             .presses
@@ -1638,6 +1664,15 @@ impl Sender {
         else {
             return Ok(());
         };
+        self.commands.held -= 1;
+        self.button_up(pressed)
+            .inspect_err(|_| self.commands.held += 1)?;
+        self.presses.remove(at);
+        Ok(())
+    }
+
+    /// Queues what the release of `pressed` does ([`Press::up`]): at most one command.
+    fn button_up(&mut self, pressed: Pressed) -> Result<(), Refusal> {
         let Pressed {
             press,
             held,
@@ -1659,7 +1694,6 @@ impl Sender {
                 ButtonUp::Stop { at_once: false } => self.stop(play)?,
             }
         }
-        self.presses.remove(at);
         Ok(())
     }
 

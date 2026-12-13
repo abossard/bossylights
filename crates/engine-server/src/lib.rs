@@ -2098,8 +2098,8 @@ impl Api {
     }
 
     /// `hand` is gone: what it holds goes in the next frame. Nothing once the engine
-    /// stops. A hand that holds no Blackout queues nothing: in virtual time its let-go
-    /// runs no engine frame.
+    /// stops. A let-go that changes nothing queues nothing, for example of a hand that
+    /// holds no button and no Blackout: in virtual time it runs no engine frame.
     async fn let_go(&self, hand: Hand) {
         let mut turn = self.turn(Turn::Press).await;
         if !self.running() {

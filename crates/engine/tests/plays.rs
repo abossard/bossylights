@@ -456,3 +456,72 @@ fn a_kept_wave_keeps_its_bytes_when_the_tempo_doubles() {
     );
     wakes.run();
 }
+
+/// BUTTON-HAND-RELEASE: each button that a hand holds keeps a place in the queue for its
+/// let-go. With the queue full, the release of each button or the drop of the hand still
+/// goes in. Flash and a long press on Hybrid stop with the rules of a release, At once, and
+/// a Toggle press stays on.
+#[test]
+fn each_held_button_keeps_a_place_in_the_queue_for_its_let_go() {
+    // (case, press, how long the hand holds, the hand releases each button (else the hand
+    // drops), red of each light after the let-go)
+    let cases = [
+        ("Flash, release", Press::Flash, 0, true, 0),
+        ("Flash, drop", Press::Flash, 0, false, 0),
+        ("Hybrid long press, drop", Press::Hybrid, 400, false, 0),
+        ("Toggle, drop", Press::Toggle, 0, false, 255),
+    ];
+    for (case, press, hold, release, red) in cases {
+        let (mut engine, mut sender, wakes) =
+            Engine::start_stepped(Universes::ONE, Box::new(outputs::open)).unwrap();
+        wakes.hold().unwrap();
+        sender.send(strip("buttons", 2)).unwrap();
+        // Cue stack 1 is red on light 1, and Cue stack 2 is red on light 2.
+        let looks = [1, 2];
+        for look in looks {
+            red_cue(&mut sender, Target::Light { light: look }, Some(u16::MAX));
+            sender.send(Command::ReleaseAll).unwrap();
+            sender
+                .send(Command::SetButtonPress { look, press })
+                .unwrap();
+        }
+        let mut reds = |at: Duration| {
+            engine.latest();
+            wakes.wake_at(at).unwrap();
+            let snapshot = engine.latest();
+            [snapshot.sent(1, 1), snapshot.sent(1, 4)]
+        };
+        let at = wakes.wake().unwrap();
+        assert_eq!(reds(at), [0, 0], "{case}: at rest");
+        let hand = sender.hand();
+        for look in looks {
+            sender
+                .begin_as(hand, Command::PressButton { look }, &[])
+                .unwrap();
+        }
+        let held = at + Duration::from_millis(hold);
+        assert_eq!(reds(held), [255, 255], "{case}: held");
+        let filler = Command::SetMaster { level: 255 };
+        loop {
+            match sender.send(filler) {
+                Ok(()) => {}
+                Err(Unsent::Refused(Refusal::QueueFull)) => break,
+                Err(other) => panic!("{case}: {other:?}"),
+            }
+        }
+        if release {
+            for look in looks {
+                let released = sender.begin_as(hand, Command::ReleaseButton { look }, &[]);
+                assert_eq!(
+                    released.err(),
+                    None,
+                    "{case}: the release of Cue stack {look}"
+                );
+            }
+        } else {
+            assert_eq!(sender.drop_hand(hand), Ok(()), "{case}: the drop");
+        }
+        assert_eq!(reds(held), [red, red], "{case}: after the let-go");
+        wakes.run();
+    }
+}

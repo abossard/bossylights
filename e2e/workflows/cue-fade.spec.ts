@@ -1,5 +1,5 @@
 import { expect, test, type Clock, type Recorder } from "../engine";
-import type { Locator, Page } from "@playwright/test";
+import type { BrowserContext, Locator, Page } from "@playwright/test";
 import { copyFileSync, readFileSync } from "node:fs";
 import { isDeepStrictEqual } from "node:util";
 import { send, sent } from "../api";
@@ -270,8 +270,52 @@ async function holdDown(button: Locator) {
   await expect(button).toHaveAttribute("aria-pressed", "true");
 }
 
-/** Releases the mouse button from the button that `holdDown` holds. The button shows its cue stack stopped at once (A 40). */
-async function release(button: Locator) {
+/** A second desk on the engine: its page, and the loss of its connection while the operator holds buttons there (BUTTON-HAND-RELEASE). */
+type Desk = { page: Page; lose: () => Promise<void> };
+
+/**
+ * Opens a second desk on `engine` in a new page of `context`, in the layout Show. `lose` cuts the connection of the desk to the engine, as a network that breaks.
+ * The desk then connects again, and the operator lifts the finger. The press belonged to the lost connection, so the desk sends nothing for it.
+ */
+async function secondDesk(context: BrowserContext, engine: string): Promise<Desk> {
+  const page = await context.newPage();
+  let opened = 0;
+  let cut = async () => {};
+  await page.routeWebSocket(`ws://${engine}/api`, (client) => {
+    const server = client.connectToServer();
+    opened++;
+    cut = async () => {
+      await Promise.all([server.close(), client.close()]);
+    };
+  });
+  await page.goto(`/?engine=ws://${engine}/api`);
+  await expect(page.getByTestId("status")).toHaveText("connected");
+  await useLayout(page, "Show");
+  return {
+    page,
+    lose: async () => {
+      const before = opened;
+      await cut();
+      await expect.poll(() => opened).toBe(before + 1);
+      await expect(page.getByTestId("status")).toHaveText("connected");
+      await page.mouse.up();
+    },
+  };
+}
+
+/** Holds the button `button` down with one more finger, the pointer `finger`, while the mouse holds another button. */
+async function fingerDown(button: Locator, finger: number) {
+  await button.dispatchEvent("pointerdown", { pointerId: finger, isPrimary: false, button: 0, pointerType: "touch" });
+  await expect(button).toHaveAttribute("aria-pressed", "true");
+}
+
+/**
+ * Releases the mouse button from the button that `holdDown` holds. The button shows its cue stack stopped at once (A 40).
+ * With `desk`, the hold is on that desk, and its connection breaks in place of the release: the engine releases the button with the same rules (BUTTON-HAND-RELEASE).
+ * The caller then checks the frames first, and the button after them.
+ */
+async function release(button: Locator, desk?: Desk) {
+  if (desk) return desk.lose();
   await button.page().mouse.up();
   await useLayout(button.page(), "Show");
   await expect(button).toHaveAttribute("aria-pressed", "false");
@@ -286,9 +330,9 @@ async function release(button: Locator) {
  * For the hold At once each fade channel has the value of the cue from the first frame of the hold.
  * At the frame of the stop the colour wheel has the value below at once. With a Fade out of 0 s, and at the release At once, each fade channel also has
  * the value below at once. Else each fade channel has the value of the cue at the frame of the stop, then goes in a straight line to the value below
- * in the Fade out, and stays there.
+ * in the Fade out, and stays there. With `desk`, the operator holds the button on that desk, and the connection of the desk breaks in place of the release.
  */
-async function startsAndStops(page: Page, { engine, clock, recording }: { engine: string; clock: Clock; recording: Recorder }, debug: Locator, device: string, fadeOut: number, check: (checked: Checked) => void, play: "Tap" | HeldPress = "Tap") {
+async function startsAndStops(page: Page, { engine, clock, recording }: { engine: string; clock: Clock; recording: Recorder }, debug: Locator, device: string, fadeOut: number, check: (checked: Checked) => void, play: "Tap" | HeldPress = "Tap", desk?: Desk) {
   const button = buttonOf(page, "Cue stack 2");
   for (const { over, below, wheel, fades } of STARTS) {
     // Over Cue stack 1: start it first. Its Fade in is 0 s, so its values are at the output at once.
@@ -303,7 +347,7 @@ async function startsAndStops(page: Page, { engine, clock, recording }: { engine
     const before = await clock.now();
     await useLayout(page, "Show");
     if (play === "Tap") await toggle(button, true);
-    else await holdDown(button);
+    else await holdDown(desk ? buttonOf(desk.page, "Cue stack 2") : button);
     await clock.advance(FADE_MS + 500);
     const end = await clock.now();
     const frames = recording.read();
@@ -324,7 +368,7 @@ async function startsAndStops(page: Page, { engine, clock, recording }: { engine
     if (play === "Tap") {
       await useLayout(page, "Show");
       await toggle(button, false);
-    } else await release(button);
+    } else await release(button, desk);
     await clock.advance(fadeOut + 500);
     const last = await clock.now();
     const stopped = recording.read();
@@ -336,6 +380,8 @@ async function startsAndStops(page: Page, { engine, clock, recording }: { engine
     }
     check(expectNoDroppedFrames(stopped, { fixture: "Mover", channel: "Spot: Dimmer", from: running, to: last }));
     await expectOutput(engine, debug, below);
+    await useLayout(page, "Show");
+    await expect(button).toHaveAttribute("aria-pressed", "false");
 
     // Stop Cue stack 1: its Fade out is 0 s. The output is at rest.
     if (over) {
@@ -358,8 +404,9 @@ const FRAME_MS = 1000 / 60;
  * The engine makes the press a long press on the engine clock, 350 ms after the press (BUTTON-GESTURE). The press comes to the engine at most one frame
  * before the frame of the start. So each fade channel goes on the line of the Fade in until 2 frames before 350 ms, and has the value of the cue from one frame after 350 ms.
  * At the release each channel has the value below at once, also with the Fade out of 2.5 s, and the cue stack stops.
+ * With `desk`, the operator holds the button on that desk, and the connection of the desk breaks in place of the release.
  */
-async function longPressAtOnce(page: Page, { engine, clock, recording }: { engine: string; clock: Clock; recording: Recorder }, debug: Locator, device: string, check: (checked: Checked) => void) {
+async function longPressAtOnce(page: Page, { engine, clock, recording }: { engine: string; clock: Clock; recording: Recorder }, debug: Locator, device: string, check: (checked: Checked) => void, desk?: Desk) {
   const button = buttonOf(page, "Cue stack 2");
   const [{ below, wheel, fades }] = STARTS;
   await clock.advance(100);
@@ -367,7 +414,7 @@ async function longPressAtOnce(page: Page, { engine, clock, recording }: { engin
   // Hold the button down. After 350 ms of engine time the press is a long press: the output shows the values of the cue.
   const before = await clock.now();
   await useLayout(page, "Show");
-  await holdDown(button);
+  await holdDown(desk ? buttonOf(desk.page, "Cue stack 2") : button);
   await clock.advance(LONG_PRESS_MS + 50);
   await expectHeld(engine, ORANGE);
   const full = await clock.now();
@@ -387,7 +434,7 @@ async function longPressAtOnce(page: Page, { engine, clock, recording }: { engin
   await expectHeld(engine, ORANGE);
 
   // Release the button, and advance the Fade out and 0.5 s more. The cue stack stops, and each channel has the value below at once.
-  await release(button);
+  await release(button, desk);
   await clock.advance(FADE_OUT_MS + 500);
   const last = await clock.now();
   const stopped = recording.read();
@@ -396,6 +443,8 @@ async function longPressAtOnce(page: Page, { engine, clock, recording }: { engin
   check(expectValue(stopped, { fixture: "Mover", channel: WHEEL.channel, from: stop, to: last, value: wheel }));
   check(expectNoDroppedFrames(stopped, { fixture: "Mover", channel: "Spot: Dimmer", from: before, to: last }));
   await expectOutput(engine, debug, below);
+  await useLayout(page, "Show");
+  await expect(button).toHaveAttribute("aria-pressed", "false");
 }
 
 // CUE-FADE-IN (Q17, Q24, M9, M20, M21): each cue has a Fade in time in seconds (Q17, M9). The operator records two cue stacks on the Mover in the programmer, as in CUE-RECORD.
@@ -448,7 +497,11 @@ async function longPressAtOnce(page: Page, { engine, clock, recording }: { engin
 // BUTTON-GESTURE (FR9.2, DP9.2): the engine does the press and the release of a button with the rules of its setting "Press" and its setting "Held press".
 // The long press of 350 ms runs on the engine clock: with At once, the full values of the cue show from 350 ms of engine time after the press, and the browser
 // sends no command for it. A long press on the Hybrid button with Fade times gives the same frames as a hold of the Flash button with Fade times.
-test("set the Fade in of a cue stack to 1.5 s and its Fade out to 2.5 s in its options: when it starts, the intensity and the colour of the Mover go in a straight line from the value below to the values of the cue in 1.5 s, and when it stops, back to the value below in 2.5 s, from rest and over a cue stack on the level Low; the colour wheel jumps at once, and a Fade out of 0 s jumps; the show file keeps the Fade in and the Fade out; the Default Fade out, first 0 s, gives the Fade out of each new cue stack, and the show file keeps it; on one priority level the intensity is HTP and the other channels are LTP, in both start orders, as the default rule of the garage rig; a held button plays its cue stack At once by default, with the full values of the cue at the first frame of the hold and the value below at once at the release, or with Fade times, and the show file keeps the setting; the engine makes a held Hybrid press a long press at 350 ms of engine time", { tag: ["@CUE-FADE-IN", "@STACK-FADE-OUT", "@FADE-OUT-DEFAULT", "@LEVEL-HTP-LTP", "@FLASH-FADE", "@LONG-PRESS-VIRTUAL", "@BUTTON-GESTURE"] }, async ({ page, engine: ENGINE, show, reopen, network, clock, recording, check }, testInfo) => {
+// BUTTON-HAND-RELEASE (FR9.2, DP9.2): when a desk loses its connection, the engine releases each button that the desk holds with the same rules as a release.
+// The operator holds buttons on a second desk, and the connection of that desk breaks. A Flash hold with Fade times and a long press on the Hybrid button with
+// At once give the same frames as after the release. A release before 350 ms is a tap: the Hybrid cue stack stays on with its Fade in. A Toggle press stays on.
+// The desk can hold more buttons at a time, one for each finger: the engine releases each of them, and a button that another desk holds stays.
+test("set the Fade in of a cue stack to 1.5 s and its Fade out to 2.5 s in its options: when it starts, the intensity and the colour of the Mover go in a straight line from the value below to the values of the cue in 1.5 s, and when it stops, back to the value below in 2.5 s, from rest and over a cue stack on the level Low; the colour wheel jumps at once, and a Fade out of 0 s jumps; the show file keeps the Fade in and the Fade out; the Default Fade out, first 0 s, gives the Fade out of each new cue stack, and the show file keeps it; on one priority level the intensity is HTP and the other channels are LTP, in both start orders, as the default rule of the garage rig; a held button plays its cue stack At once by default, with the full values of the cue at the first frame of the hold and the value below at once at the release, or with Fade times, and the show file keeps the setting; the engine makes a held Hybrid press a long press at 350 ms of engine time; when a desk loses its connection, the engine releases each button that the desk holds as a release, and a Hybrid tap and a Toggle press stay on", { tag: ["@CUE-FADE-IN", "@STACK-FADE-OUT", "@FADE-OUT-DEFAULT", "@LEVEL-HTP-LTP", "@FLASH-FADE", "@LONG-PRESS-VIRTUAL", "@BUTTON-GESTURE", "@BUTTON-HAND-RELEASE"] }, async ({ page, context, engine: ENGINE, show, reopen, network, clock, recording, check }, testInfo) => {
   await page.goto(`/?engine=ws://${ENGINE}/api`);
   await expect(page.getByTestId("status")).toHaveText("connected");
 
@@ -613,6 +666,11 @@ test("set the Fade in of a cue stack to 1.5 s and its Fade out to 2.5 s in its o
   await expectOutput(again.engine, debugAgain, REST);
   await startsAndStops(page, again, debugAgain, device.name, FADE_OUT_MS, check, "Fade times");
 
+  // BUTTON-HAND-RELEASE: hold the Flash button of Cue stack 2 on a second desk, from rest and over Cue stack 1, and the connection of that desk breaks.
+  // The engine releases the button with the rules of a release: each frame is the same as after the release, with the Fade out of 2.5 s for Fade times.
+  const desk = await secondDesk(context, again.engine);
+  await startsAndStops(page, again, debugAgain, device.name, FADE_OUT_MS, check, "Fade times", desk);
+
   // BUTTON-GESTURE: set "Press" back to Hybrid. The button keeps Fade times. A long press on the Hybrid button starts Cue stack 2 with its Fade in,
   // the Fade in goes on when the press becomes a long press, and the release after the long press stops it with its Fade out: each hold gives the same frames as with Flash.
   const hybridAgain = await optionsOf(page, "Cue stack 2");
@@ -631,6 +689,78 @@ test("set the Fade in of a cue stack to 1.5 s and its Fade out to 2.5 s in its o
   await toggle(optionsButton(page), false);
   await expectOutput(again.engine, debugAgain, REST);
   await longPressAtOnce(page, again, debugAgain, device.name, check);
+
+  // BUTTON-HAND-RELEASE: a long press on the Hybrid button on the second desk, and the connection of that desk breaks. Each channel has the value below at once,
+  // as after the release.
+  await longPressAtOnce(page, again, debugAgain, device.name, check, desk);
+
+  // BUTTON-HAND-RELEASE: the second desk holds the Hybrid button for 100 ms, and its connection breaks. A release before 350 ms is a tap, so Cue stack 2 stays on.
+  // At the frame of the start each fade channel has the value below. Then it goes in a straight line to the value of the cue in 1.5 s, also after 350 ms, and stays there.
+  // A tap on the button on this desk stops it with its Fade out of 2.5 s.
+  const tapped = buttonOf(page, "Cue stack 2");
+  const [{ fades }] = STARTS;
+  await useLayout(page, "Show");
+  await again.clock.advance(100);
+  const pressed = await again.clock.now();
+  await holdDown(buttonOf(desk.page, "Cue stack 2"));
+  await again.clock.advance(100);
+  await desk.lose();
+  await again.clock.advance(FADE_MS + 500);
+  const faded = await again.clock.now();
+  const tap = again.recording.read();
+  const tapStart = startOf(tap.frames, device.name, pressed);
+  for (const { channel, start: value } of fades) check(expectValue(tap, { fixture: "Mover", channel, from: tapStart, to: tapStart, value }));
+  for (const { channel, start: from, end: to } of fades) check(expectFade(tap, { fixture: "Mover", channel, from: tapStart, to: tapStart + FADE_MS, start: from, end: to, tolerance: { frames: 0, value: 1 } }));
+  check(expectValue(tap, { fixture: "Mover", channel: WHEEL.channel, from: tapStart, to: faded, value: WHEEL.value }));
+  check(expectNoDroppedFrames(tap, { fixture: "Mover", channel: "Spot: Dimmer", from: pressed, to: faded }));
+  await expectOutput(again.engine, debugAgain, ORANGE);
+  await useLayout(page, "Show");
+  await expect(tapped).toHaveAttribute("aria-pressed", "true");
+  await toggle(tapped, false);
+  await again.clock.advance(FADE_OUT_MS + 500);
+  await expectOutput(again.engine, debugAgain, REST);
+
+  // BUTTON-HAND-RELEASE: the engine releases each button that the second desk holds, and only these. Set "Press" of Cue stack 3 to Toggle and of Cue stack 4 to Flash.
+  for (const [name, press] of [["Cue stack 3", "Toggle"], ["Cue stack 4", "Flash"]]) {
+    const pressOptions = await optionsOf(page, name);
+    await pick(pressOptions, "Press", press);
+    await toggle(optionsButton(page), false);
+  }
+  await expectOutput(again.engine, debugAgain, REST);
+
+  // This desk holds the Hybrid button of Cue stack 1. The second desk holds the Hybrid button of Cue stack 2 with the mouse, and the Flash button of Cue stack 4
+  // and the Toggle button of Cue stack 3 with two more fingers. After 400 ms each Hybrid press is a long press. The Mover shows Cue stack 2 over Cue stack 1 on the
+  // level Low. The UV wash shows Cue stack 4 at full over Cue stack 3 at 50% (HTP).
+  await useLayout(page, "Show");
+  await holdDown(buttonOf(page, "Cue stack 1"));
+  await holdDown(buttonOf(desk.page, "Cue stack 2"));
+  await fingerDown(buttonOf(desk.page, "Cue stack 4"), 2);
+  await fingerDown(buttonOf(desk.page, "Cue stack 3"), 3);
+  await again.clock.advance(LONG_PRESS_MS + 50);
+  await expectHeld(again.engine, { ...ORANGE, "1/27": 255 });
+
+  // The connection of the second desk breaks. Cue stack 2 and Cue stack 4 stop with the rules of a release, At once: from the frame of the stop the Mover has the values
+  // of Cue stack 1, and the UV wash the value of Cue stack 3. The Toggle press stays on, and the hold on this desk stays.
+  const holding = await again.clock.now();
+  await desk.lose();
+  await again.clock.advance(100);
+  const lost = await again.clock.now();
+  const dropped = again.recording.read();
+  const drop = startOf(dropped.frames, device.name, holding);
+  const [, { fades: underFades, wheel: underWheel }] = STARTS;
+  for (const { channel, start: value } of underFades) check(expectValue(dropped, { fixture: "Mover", channel, from: drop, to: lost, value }));
+  check(expectValue(dropped, { fixture: "Mover", channel: WHEEL.channel, from: drop, to: lost, value: underWheel }));
+  check(expectValue(dropped, { fixture: "UV wash", channel: "Dimmer", from: drop, to: lost, value: UV_HALF["1/27"] }));
+  const RUNS: Array<[name: string, runs: boolean]> = [["Cue stack 1", true], ["Cue stack 2", false], ["Cue stack 3", true], ["Cue stack 4", false]];
+  for (const [name, runs] of RUNS) await expect(buttonOf(page, name)).toHaveAttribute("aria-pressed", String(runs));
+  await expectHeld(again.engine, { ...LIGHT_BLUE, "1/27": 128 });
+
+  // Release the button of Cue stack 1 on this desk: the Mover is at rest. A press on the Toggle button of Cue stack 3 stops it: the output is at rest.
+  await release(buttonOf(page, "Cue stack 1"));
+  await expectOutput(again.engine, debugAgain, UV_HALF);
+  await useLayout(page, "Show");
+  await toggle(buttonOf(page, "Cue stack 3"), false);
+  await expectOutput(again.engine, debugAgain, REST);
 
   // LEVEL-HTP-LTP: the options of Cue stack 1 show the level Low from the show file. Set it to Normal. Cue stack 2 is on Normal.
   const levelOf = (options: Locator, level: string) => options.getByRole("radiogroup", { name: "Priority level", exact: true }).getByRole("radio", { name: level, exact: true });
