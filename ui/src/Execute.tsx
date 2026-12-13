@@ -1,7 +1,7 @@
 import { createMemo, createSignal, For, Index, Show, type Accessor } from "solid-js";
 import { Portal } from "solid-js/web";
 import type { Engine } from "./engine";
-import type { Button as Placed, ChaseOrder, Command, GridCell, HeldPress, Play, Playback, PlayId, Press, PriorityLevel, Reply, StackTiming } from "./engine-api";
+import type { Button as Placed, ChaseOrder, Command, GridCell, HeldPress, Play, Playback, Press, PriorityLevel, Reply, StackTiming } from "./engine-api";
 import { commandError, inputTarget, masterLevel, masterPercent } from "./PlaybackControls";
 import { cellName, sameCell, secondsFault, usedBy } from "./Programmer";
 import { sizeFault } from "./Patch";
@@ -46,16 +46,6 @@ const inUseBy = (reply: Reply | undefined): number | undefined =>
 /** A play runs until it stops: a play in its Fade out is stopped for the operator (A 40). */
 export const runsNow = (play: Play): boolean => !(typeof play.state === "object" && "FadingOut" in play.state);
 
-/** The plays that the replies to StartLook started. */
-const startedOf = (replies: (Reply | undefined)[]): PlayId[] => replies.flatMap((reply) => (typeof reply === "object" && "Started" in reply ? [reply.Started.play] : []));
-
-/** A move of the fader of the cue stack `look` to `level` (A 45): at 0 it stops each play that runs. Else it starts the cue stack as the latest, or sets the level of each play that runs. */
-const faderCommands = (look: number, level: number, running: PlayId[]): Command[] => {
-  if (level === 0) return running.map((play) => ({ StopLook: { play } }));
-  if (running.length === 0) return [{ StartLook: { look, level } }];
-  return running.map((play) => ({ SetPlayLevel: { play, level } }));
-};
-
 /** The name of a page of Execute, for example "Page 2". */
 const pageName = (page: number): string => `Page ${page}`;
 
@@ -71,30 +61,18 @@ const layoutError = (reply: Reply | undefined): string | undefined => {
 const spanOf = (button: Placed | undefined) => ({ "--span-columns": button?.columns ?? 1, "--span-rows": button?.rows ?? 1 });
 
 /**
- * The fader of a cue stack (A 44, A 45). It shows the level of the play that runs, else 0%. Each move sends one step, and the steps go to the engine one after the other.
- * A fast step can come before the picture shows the play that the step before it started. So a step starts from the plays after the step before it, until the first picture after that reply.
- * While Move, Cue stack options or Remove is on, a move does not change the level: the press on its cell selects the cue stack.
+ * The fader of a cue stack (A 44, A 45). It shows the level `level` of the play that runs, else 0%. Each move sends one command with the cue stack and the level,
+ * and the engine starts, sets or stops the cue stack. After a move, the fader shows the level that it sent until the first picture after the reply,
+ * so a fast next move starts from it. While Move, Cue stack options or Remove is on, a move does not change the level: the press on its cell selects the cue stack.
  */
-function StackFader(props: { engine: Engine; session: Accessor<symbol | undefined>; look: number; name: string; plays: Play[]; selects: boolean; send: (commands: Command[]) => Promise<(Reply | undefined)[]> }) {
+function StackFader(props: { engine: Engine; session: Accessor<symbol | undefined>; look: number; name: string; level: number; selects: boolean; send: (commands: Command[]) => Promise<(Reply | undefined)[]> }) {
   const level = inputTarget<number>(props);
-  /** The plays that run after the last step, until the first picture after its reply. */
-  const running = inputTarget<PlayId[]>(props);
-  let steps = Promise.resolve();
-  /** Starts, sets or stops the plays that run. It tells if the engine accepted each command. */
-  const step = async (percent: number): Promise<boolean> => {
-    const plays = running.read(props.plays.map((each) => each.play));
-    const to = masterLevel(percent);
-    const replies = await props.send(faderCommands(props.look, to, plays));
-    // The reply is here: the next step starts from the plays after this step, until the first picture after this reply.
-    running.expect(to === 0 ? [] : plays.length > 0 ? plays : startedOf(replies))(true);
-    return replies.every((reply) => commandError(reply) === undefined);
-  };
   const change = (percent: number) => {
     if (props.selects) return;
     const settle = level.expect(percent);
-    steps = steps.then(() => step(percent)).then(settle);
+    void props.send([{ SetFader: { look: props.look, level: masterLevel(percent) } }]).then(([reply]) => settle(commandError(reply) === undefined));
   };
-  return <Fader label={props.name} most={100} value={level.read(masterPercent(props.plays[0]?.level ?? 0))} off={props.engine.ready() ? undefined : ENGINE_GONE} onChange={change} />;
+  return <Fader label={props.name} most={100} value={level.read(masterPercent(props.level))} off={props.engine.ready() ? undefined : ENGINE_GONE} onChange={change} />;
 }
 
 /** The tools of Execute: Move, as the MOVE key of MagicQ, Cue stack options, as SET in MagicQ (A 27), Remove and Used by (A 62). */
@@ -431,7 +409,7 @@ export function Execute(props: { engine: Engine; optionsIn: Accessor<HTMLElement
                               />
                             }
                           >
-                            <StackFader engine={props.engine} session={session} look={stack().look} name={stack().name} plays={runs(stack().look)} selects={selecting()} send={send} />
+                            <StackFader engine={props.engine} session={session} look={stack().look} name={stack().name} level={runs(stack().look)[0]?.level ?? 0} selects={selecting()} send={send} />
                           </Show>
                           <Show when={stepsCues(stack().look)}>
                             <div class="execute-steps">

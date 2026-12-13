@@ -525,6 +525,9 @@ impl Project {
                 }
                 Command::PressButton { look } => look_effect(LookCommand::PressButton { look }),
                 Command::ReleaseButton { look } => look_effect(LookCommand::ReleaseButton { look }),
+                Command::SetFader { look, level } => {
+                    look_effect(LookCommand::SetFader { look, level })
+                }
                 Command::StartLook {
                     look,
                     when,

@@ -2,8 +2,10 @@ import { expect, test, type Clock, type Recorder } from "../engine";
 import type { Locator, Page } from "@playwright/test";
 import { copyFileSync, readFileSync } from "node:fs";
 import { isDeepStrictEqual } from "node:util";
+import type { Command } from "../../ui/src/engine-api.ts";
 import { send, sent } from "../api";
-import { expectNoDroppedFrames, expectValue, timeOf, type Checked } from "../checks";
+import { expectFade, expectNoDroppedFrames, expectValue, timeOf, type Checked, type Recording } from "../checks";
+import { commandsOf, recordCommands } from "../commands";
 import type { Frame } from "../frames";
 import { useLayout } from "../layout";
 
@@ -13,6 +15,12 @@ const STEP = 10;
 const FIRST_LEVEL = 26;
 /** The fader of each play goes up to 50%: the level 128 (A 45). */
 const HALF = 50;
+/** The Fade out of Cue stack 1 in `fadesOut`: the text in the field "Fade out", and the time in milliseconds. */
+const FADE_OUT = "2";
+const FADE_OUT_MS = 2000;
+/** Two steps of the fader, 20%: the level 51 (A 45). */
+const QUICK = 2;
+const QUICK_LEVEL = 51;
 
 /** Each channel of universe 1 that is not 0, with its value, for example { "1/21": 5 }. */
 type Lit = Record<string, number>;
@@ -32,6 +40,8 @@ const POSITION_3: Lit = { "1/1": 47, "1/2": 104, "1/3": 67, "1/4": 94 };
 const LIGHT_BLUE_FULL: Lit = { ...POSITION_1, "1/6": 255, "1/8": 108, "1/14": 255, "1/17": 204, "1/18": 255, "1/21": 5 };
 /** Cue stack 1 with its fader at 50%: the fader scales the two dimmers to 128. The colour, the colour wheel and the position are not the intensity: they do not change. */
 const LIGHT_BLUE_HALF: Lit = { ...POSITION_1, "1/6": 128, "1/8": 108, "1/14": 128, "1/17": 204, "1/18": 255, "1/21": 5 };
+/** Cue stack 1 with the dimmers at `dimmer`: the colour, the colour wheel and the position of Cue stack 1 do not change. */
+const lightBlueAt = (dimmer: number): Lit => ({ ...LIGHT_BLUE_FULL, "1/6": dimmer, "1/14": dimmer });
 /** Cue stack 2: the Strobe at Blue 100%, 255 at 1/83. */
 const STROBE_FULL: Lit = { "1/21": 5, "1/83": 255 };
 /** Cue stack 2 with its fader at 50%: the Strobe has no dimmer channel, so the fader scales its colour (A 19, A 45): 128 at 1/83. */
@@ -137,6 +147,30 @@ const MOVES: Array<{ to: number; dimmer: number }> = [
 
 /** The output with Cue stack 3 as the latest over Cue stack 1: Orange and the position of Cue stack 3, and `dimmer` at the two dimmers. */
 const orangeAt = (dimmer: number): Lit => ({ ...ORANGE_LOW, "1/6": dimmer, "1/14": dimmer });
+
+/** The name of a command, for example "StartLook". A command with no fields is its own name. */
+const nameOf = (command: Command): string => (typeof command === "string" ? command : Object.keys(command)[0]);
+
+/** The commands that the desk had in the past for a start, a level and a stop. A fader command replaces them (FADER-GESTURE). */
+const PLAY_COMMANDS = ["StartLook", "SetPlayLevel", "StopLook"];
+
+/**
+ * FADER-GESTURE: `commands` are the commands that the page sent for `moves` moves of a fader. Each move sends one command, and it is the same fader command
+ * for a start from 0%, a new level and a stop at 0%. The page keeps no list of plays: no command names a play.
+ */
+function expectFaderCommands(commands: Command[], moves: number, what: string) {
+  expect(commands, `${what}: each move of the fader sends one command`).toHaveLength(moves);
+  expect(commands.map(nameOf), `${what}: a start, a level and a stop are the same command`).toEqual(Array(moves).fill(nameOf(commands[0])));
+  expect(PLAY_COMMANDS, `${what}: the page sends a fader command, not the command of a start, a level or a stop`).not.toContain(nameOf(commands[0]));
+  for (const command of commands) expect(JSON.stringify(command), `${what}: the command names no play`).not.toContain('"play"');
+}
+
+/** The commands that the page sends while `act` runs. `act` ends when the output shows the last move, so the page has sent each command. */
+async function sentBy(page: Page, act: () => Promise<void>): Promise<Command[]> {
+  const from = (await commandsOf(page)).length;
+  await act();
+  return (await commandsOf(page)).slice(from);
+}
 
 /** The debug mode of the output (Q50): each channel of universe 1 that is not 0. */
 async function litAt(engine: string) {
@@ -267,6 +301,7 @@ function changeOf(frames: Frame[], device: string, after: number): number {
 
 /** Does each play of `PLAYS` on `engine`, and checks each frame at the fake DDP device `device` and the debug mode of the output. */
 async function plays(page: Page, { engine, clock, recording }: { engine: string; clock: Clock; recording: Recorder }, debug: Locator, device: string, check: (checked: Checked) => void) {
+  await recordCommands(page);
   for (const { fader: name, over, below, up, first, half, stopped } of PLAYS) {
     await useLayout(page, "Show");
     const fader = faderOf(page, name);
@@ -281,11 +316,13 @@ async function plays(page: Page, { engine, clock, recording }: { engine: string;
     const before = await clock.now();
     await useLayout(page, "Show");
     await fader.focus();
-    for (let at = STEP; at <= HALF; at += STEP) {
-      await fader.press("PageUp");
-      await expect(fader).toHaveAttribute("aria-valuenow", String(at));
-    }
-    await expectOutput(engine, debug, up);
+    const raising = await sentBy(page, async () => {
+      for (let at = STEP; at <= HALF; at += STEP) {
+        await fader.press("PageUp");
+        await expect(fader).toHaveAttribute("aria-valuenow", String(at));
+      }
+      await expectOutput(engine, debug, up);
+    });
     const raised = await clock.now();
     await clock.advance(500);
     const end = await clock.now();
@@ -299,15 +336,18 @@ async function plays(page: Page, { engine, clock, recording }: { engine: string;
     // Move the fader to 0% with Home: the cue stack stops. Each channel has the value below at once, and keeps it.
     const running = await clock.now();
     await useLayout(page, "Show");
-    await fader.press("Home");
-    await expect(fader).toHaveAttribute("aria-valuenow", "0");
-    await clock.advance(500);
+    const stopping = await sentBy(page, async () => {
+      await fader.press("Home");
+      await expect(fader).toHaveAttribute("aria-valuenow", "0");
+      await clock.advance(500);
+      await expectOutput(engine, debug, below);
+    });
     const last = await clock.now();
     const after = recording.read();
     const stop = changeOf(after.frames, device, running);
     for (const [fixture, channel, value] of stopped) check(expectValue(after, { fixture, channel, from: stop, to: last, value }));
     check(expectNoDroppedFrames(after, { fixture: stopped[0][0], channel: stopped[0][1], from: running, to: last }));
-    await expectOutput(engine, debug, below);
+    expectFaderCommands([...raising, ...stopping], HALF / STEP + 1, `${name}${over ? ` over ${over}` : ""}: from 0% to 50% and back to 0%`);
 
     // Stop the cue stack below with its button: the output is at rest.
     if (over) {
@@ -337,20 +377,29 @@ async function moveTo(fader: Locator, to: number) {
  * At the end the fader goes to 0% and the button stops Cue stack 3: the output is at rest.
  */
 async function moves(page: Page, { engine, clock, recording }: { engine: string; clock: Clock; recording: Recorder }, debug: Locator, check: (checked: Checked) => void) {
+  await recordCommands(page);
   const fader = faderOf(page, "Cue stack 1");
   await useLayout(page, "Show");
   await expect(fader).toHaveAttribute("aria-valuenow", "0");
-  await moveTo(fader, HALF);
-  await expectOutput(engine, debug, LIGHT_BLUE_HALF);
+  const starting = await sentBy(page, async () => {
+    await moveTo(fader, HALF);
+    await expectOutput(engine, debug, LIGHT_BLUE_HALF);
+  });
+  expectFaderCommands(starting, HALF / STEP, "Cue stack 1: from 0% to 50%");
   await useLayout(page, "Show");
   await toggle(buttonOf(page, "Cue stack 3"), true);
   await expectOutput(engine, debug, orangeAt(128));
 
+  let level = HALF;
   for (const { to, dimmer } of MOVES) {
     await clock.advance(100);
     const before = await clock.now();
-    await moveTo(fader, to);
-    await expectOutput(engine, debug, orangeAt(dimmer));
+    const sentMoves = await sentBy(page, async () => {
+      await moveTo(fader, to);
+      await expectOutput(engine, debug, orangeAt(dimmer));
+    });
+    expectFaderCommands(sentMoves, Math.abs(to - level) / STEP, `Cue stack 1: from ${level}% to ${to}%`);
+    level = to;
     const moved = await clock.now();
     await clock.advance(500);
     const end = await clock.now();
@@ -363,12 +412,121 @@ async function moves(page: Page, { engine, clock, recording }: { engine: string;
 
   // The fader at 0% stops Cue stack 1: Cue stack 3 alone. Its button stops it: the output is at rest.
   await useLayout(page, "Show");
-  await fader.press("Home");
-  await expect(fader).toHaveAttribute("aria-valuenow", "0");
-  await expectOutput(engine, debug, ORANGE_LOW);
+  const stopping = await sentBy(page, async () => {
+    await fader.press("Home");
+    await expect(fader).toHaveAttribute("aria-valuenow", "0");
+    await expectOutput(engine, debug, ORANGE_LOW);
+  });
+  expectFaderCommands(stopping, 1, `Cue stack 1: from ${level}% to 0%`);
   await useLayout(page, "Show");
   await toggle(buttonOf(page, "Cue stack 3"), false);
   await expectOutput(engine, debug, REST);
+}
+
+/** The channels of the Mover that go in a straight line to the value below when Cue stack 1 stops: the two dimmers at `dimmer`, Green and Blue. The colour wheel jumps (A 40). */
+const fadesOf = (dimmer: number): Array<[channel: string, from: number]> => [["Spot: Dimmer", dimmer], ["Wash: Dimmer", dimmer], ["Green", 204], ["Blue", 255]];
+
+/**
+ * FADER-GESTURE: the Fade out of Cue stack 1 is 2 s. The fader moves from 0% to 50% and back to 0%: the cue stack stops with its Fade out, and the engine does it,
+ * with the same fader command as for each other move. The fader moves from 0% to 50% and back to 0% again, and in the middle of the Fade out from 0% to 10%:
+ * the cue stack starts again as the latest at the level 26, and the Fade out of the play that stops does not take it down. At 0% it stops with its Fade out again.
+ * Two steps of the fader in one turn of the page, from 0%, send two commands: the output has the level of the second step.
+ */
+async function fadesOut(page: Page, { engine, clock, recording }: { engine: string; clock: Clock; recording: Recorder }, debug: Locator, device: string, check: (checked: Checked) => void) {
+  await recordCommands(page);
+  const fader = faderOf(page, "Cue stack 1");
+  /** Moves the fader from 0% to 50% with PageUp. It gives the commands that the page sent. */
+  const toHalf = () =>
+    sentBy(page, async () => {
+      await moveTo(fader, HALF);
+      await expectOutput(engine, debug, LIGHT_BLUE_HALF);
+    });
+  /** Moves the fader to 0% with Home. It gives the commands that the page sent. */
+  const toZero = () =>
+    sentBy(page, async () => {
+      await useLayout(page, "Show");
+      await fader.press("Home");
+      await expect(fader).toHaveAttribute("aria-valuenow", "0");
+    });
+  /** Checks that Cue stack 1 stops in `fadesOf(dimmer)` in a straight line from the frame of the stop `stop` to the value below, and that the colour wheel jumps there at once. */
+  const expectFadeOut = (frames: Recording, stop: number, last: number, dimmer: number) => {
+    for (const [channel, start] of fadesOf(dimmer)) check(expectFade(frames, { fixture: "Mover", channel, from: stop, to: stop + FADE_OUT_MS, start, end: 0, tolerance: { frames: 0, value: 1 } }));
+    check(expectValue(frames, { fixture: "Mover", channel: "Color wheel", from: stop, to: last, value: 0 }));
+  };
+
+  // Set the Fade out of Cue stack 1 to 2 s in its options. With Cue stack options on, a press on its fader selects it and does not move it.
+  await useLayout(page, "Show");
+  await toggle(optionsButton(page), true);
+  await fader.click();
+  const fadeOut = page.getByRole("region", { name: "Options of Cue stack 1", exact: true }).getByLabel("Fade out", { exact: true });
+  await fadeOut.fill(FADE_OUT);
+  await fadeOut.press("Enter");
+  await expect(fadeOut).toHaveValue(FADE_OUT);
+  await toggle(optionsButton(page), false);
+  await expect(fader).toHaveAttribute("aria-valuenow", "0");
+  await expectOutput(engine, debug, REST);
+
+  // The fader moves to 50% and to 0%: the cue stack stops with its Fade out. The fader shows 0% at once, and the output goes to the value below in 2 s.
+  const raising = await toHalf();
+  await clock.advance(100);
+  const running = await clock.now();
+  const stopping = await toZero();
+  await clock.advance(FADE_OUT_MS + 500);
+  const last = await clock.now();
+  const stopped = recording.read();
+  expectFadeOut(stopped, changeOf(stopped.frames, device, running), last, 128);
+  check(expectNoDroppedFrames(stopped, { fixture: "Mover", channel: "Spot: Dimmer", from: running, to: last }));
+  await expectOutput(engine, debug, REST);
+  expectFaderCommands([...raising, ...stopping], HALF / STEP + 1, "Cue stack 1 with a Fade out of 2 s: from 0% to 50% and back to 0%");
+
+  // The fader moves to 50% and to 0% again. After 1 s of the Fade out it moves from 0% to 10%: the cue stack starts as the latest at the level 26, with its colour and its position.
+  // The Fade out of the play that stops does not take the new play down: when it ends, the dimmers keep 26.
+  const raisingAgain = await toHalf();
+  await clock.advance(100);
+  const runningAgain = await clock.now();
+  const stoppingAgain = await toZero();
+  await clock.advance(FADE_OUT_MS / 2);
+  const raised = await clock.now();
+  await useLayout(page, "Show");
+  await fader.focus();
+  const restarting = await sentBy(page, async () => {
+    await fader.press("PageUp");
+    await expect(fader).toHaveAttribute("aria-valuenow", String(STEP));
+  });
+  await clock.advance(FADE_OUT_MS);
+  const end = await clock.now();
+  const restarted = recording.read();
+  const stoppedAt = changeOf(restarted.frames, device, runningAgain);
+  const restart = changeOf(restarted.frames, device, raised);
+  for (const [fixture, channel, value] of lightBlue(FIRST_LEVEL).filter(([, channel]) => !channel.endsWith("Dimmer"))) check(expectValue(restarted, { fixture, channel, from: restart, to: end, value }));
+  for (const channel of ["Spot: Dimmer", "Wash: Dimmer"]) check(expectValue(restarted, { fixture: "Mover", channel, from: stoppedAt + FADE_OUT_MS, to: end, value: FIRST_LEVEL }));
+  check(expectNoDroppedFrames(restarted, { fixture: "Mover", channel: "Spot: Dimmer", from: raised, to: end }));
+  await expect(fader).toHaveAttribute("aria-valuenow", String(STEP));
+  await expectOutput(engine, debug, lightBlueAt(FIRST_LEVEL));
+
+  // The fader moves to 0%: the new play stops with its Fade out, from the level 26.
+  const runningThird = await clock.now();
+  const stoppingThird = await toZero();
+  await clock.advance(FADE_OUT_MS + 500);
+  const lastThird = await clock.now();
+  const stoppedThird = recording.read();
+  expectFadeOut(stoppedThird, changeOf(stoppedThird.frames, device, runningThird), lastThird, FIRST_LEVEL);
+  await expectOutput(engine, debug, REST);
+  expectFaderCommands([...raisingAgain, ...stoppingAgain, ...restarting, ...stoppingThird], HALF / STEP + 3, "Cue stack 1 with a Fade out of 2 s: a move from 0% during the Fade out");
+
+  // Two steps of the fader in one turn of the page, from 0%: the page sends two commands, and the output has the level of the second. The fader moves to 0%.
+  await useLayout(page, "Show");
+  const quick = await sentBy(page, async () => {
+    await fader.evaluate((element, count) => {
+      for (let step = 0; step < count; step++) element.dispatchEvent(new KeyboardEvent("keydown", { key: "PageUp", bubbles: true }));
+    }, QUICK);
+    await expect(fader).toHaveAttribute("aria-valuenow", String(QUICK * STEP));
+    await expectOutput(engine, debug, lightBlueAt(QUICK_LEVEL));
+    await toZero();
+    await clock.advance(FADE_OUT_MS + 500);
+    await expectOutput(engine, debug, REST);
+  });
+  expectFaderCommands(quick, QUICK + 1, "Cue stack 1: two steps in one turn of the page, then 0%");
 }
 
 // STACK-FADER-START (Q33, M17, M18): a control in Execute can be a fader for the intensity of a cue stack (Q33). The operator records Cue stack 1 on the Mover,
@@ -383,13 +541,19 @@ async function moves(page: Page, { engine, clock, recording }: { engine: string;
 // become the latest (M17). Cue stack 3 keeps its colour and its position in each frame. Only a fader that leaves 0% makes the cue stack the latest.
 // The test reads each frame of a fake DDP device in virtual time, and the debug mode of the output. The show file keeps the fader: the desk opens
 // the show file again, the faders of Cue stack 1 and Cue stack 2 are on the grid at 0%, Cue stack 3 has its button, and each play gives the same frames again.
+// FADER-GESTURE (FR9.2, DP9.2): the engine does the fader of a cue stack, and the page sends one fader command for each move and keeps no list of plays.
+// Each move of a fader sends one command: the same command for a start from 0%, a new level and a stop at 0%, and it names no play. Then the operator sets the Fade out
+// of Cue stack 1 to 2 s in its options. The fader moves to 50% and to 0%: the dimmers, Green and Blue of the Mover go in a straight line to the value below in 2 s, and
+// the colour wheel jumps. The fader moves to 50% and to 0% again, and after 1 s of the Fade out from 0% to 10%: Cue stack 1 starts again as the latest at the level 26,
+// so its colour and its position have control at once, and the dimmers keep 26 when the Fade out of the old play ends. At 0% it stops with its Fade out again.
+// Two steps of the fader in one turn of the page, from 0%, send two commands and give the level of the second step.
 // The decisions for a missing decision, in DECISIONS.md:
 // (A 44) The options of a cue stack have the choice "Playback" with "Button" and "Fader", after "Held press". It is the type of an item in the Execute window
 // of MagicQ. A new cue stack has Button. A press on Fader puts a fader with the name of the cue stack in the cell of its button, at 0%. The show file keeps
 // the choice, and the fader opens at 0%.
 // (A 45) When the fader of a cue stack leaves 0%, the cue stack starts as the latest (M17). The percent of the fader scales the intensity of the cue stack,
 // as the Grand Master does: 50% is 128. On a fixture with no dimmer channel, it scales the colour (A 19). At 0% the cue stack stops with its Fade out (M18).
-test("set the control of a cue stack in Execute to a fader in its options: when the fader leaves 0%, the cue stack starts as the latest and the fader scales its intensity, 50% gives 128 at the dimmers of the Mover and at the colour of the Strobe, which has no dimmer channel; at 0% the cue stack stops and each channel goes back to the value below; the show file keeps the fader; a move of the fader above 0% changes the intensity, and a cue stack that started later keeps its colour and position", { tag: ["@STACK-FADER-START", "@STACK-FADER-MOVE"] }, async ({ page, engine: ENGINE, show, reopen, network, clock, recording, check }, testInfo) => {
+test("set the control of a cue stack in Execute to a fader in its options: when the fader leaves 0%, the cue stack starts as the latest and the fader scales its intensity, 50% gives 128 at the dimmers of the Mover and at the colour of the Strobe, which has no dimmer channel; at 0% the cue stack stops and each channel goes back to the value below; the show file keeps the fader; a move of the fader above 0% changes the intensity, and a cue stack that started later keeps its colour and position; each move of a fader sends one fader command that names no play, also for a start and a stop; a cue stack with a Fade out stops with it at 0%, and a move from 0% during the Fade out starts it again as the latest at the level of the fader", { tag: ["@STACK-FADER-START", "@STACK-FADER-MOVE", "@FADER-GESTURE"] }, async ({ page, engine: ENGINE, show, reopen, network, clock, recording, check }, testInfo) => {
   await page.goto(`/?engine=ws://${ENGINE}/api`);
   await expect(page.getByTestId("status")).toHaveText("connected");
 
@@ -450,4 +614,7 @@ test("set the control of a cue stack in Execute to a fader in its options: when 
   // Each play and each move gives the same frames again.
   await plays(page, again, debugAgain, device.name, check);
   await moves(page, again, debugAgain, check);
+
+  // Cue stack 1 with a Fade out of 2 s: the stop of the fader, a move from 0% during the Fade out, and two steps in one turn of the page.
+  await fadesOut(page, again, debugAgain, device.name, check);
 });

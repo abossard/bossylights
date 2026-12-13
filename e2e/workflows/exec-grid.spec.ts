@@ -4,6 +4,7 @@ import { createSocket } from "node:dgram";
 import { copyFileSync, readFileSync, statSync } from "node:fs";
 import type { Command, Reply } from "../../ui/src/engine-api.ts";
 import { request, send, sent } from "../api";
+import { commandsOf, recordCommands } from "../commands";
 import { barOf, useLayout } from "../layout";
 
 const OUTPUT = 12;
@@ -158,32 +159,6 @@ async function pressOf(options: Locator, press: Press) {
 
 /** A press of this time or more is a long press, in milliseconds (A 35). */
 const LONG_PRESS_MS = 350;
-
-/**
- * Keeps each command that the page sends to the engine from now on, in the order of the sends, in the page (BUTTON-GESTURE).
- * The page sends a command in the handler of its event, so the list has it when the press or the release of the mouse ends. A second call changes nothing.
- */
-async function recordCommands(page: Page) {
-  await page.evaluate(() => {
-    const own = window as unknown as { sentCommands?: unknown[] };
-    if (own.sentCommands !== undefined) return;
-    const sentCommands: unknown[] = [];
-    own.sentCommands = sentCommands;
-    const send = WebSocket.prototype.send;
-    WebSocket.prototype.send = function (this: WebSocket, data: Parameters<WebSocket["send"]>[0]) {
-      try {
-        const request: unknown = JSON.parse(String(data));
-        if (typeof request === "object" && request !== null && "Send" in request) sentCommands.push((request as { Send: { command: unknown } }).Send.command);
-      } catch {
-        // Another socket of the page, for example the one of the dev server, can send a message that is not JSON.
-      }
-      send.call(this, data);
-    };
-  });
-}
-
-/** Each command that the page sent to the engine since `recordCommands`. */
-const commandsOf = (page: Page): Promise<Command[]> => page.evaluate(() => [...(window as unknown as { sentCommands: Command[] }).sentCommands]);
 
 /**
  * Holds `button` down for a long press: the engine clock and the browser clock move 50 ms past the long press time. While it is down, the output sends `held`.

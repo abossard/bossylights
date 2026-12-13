@@ -132,6 +132,11 @@ pub enum LookCommand {
     ReleaseButton {
         look: u16,
     },
+    /// The fader of the cue stack `look` moves to `level`.
+    SetFader {
+        look: u16,
+        level: u8,
+    },
     StartLook {
         look: u16,
         when: When,

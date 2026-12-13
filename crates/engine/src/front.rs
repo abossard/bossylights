@@ -474,6 +474,14 @@ enum Change {
     ReleaseButton {
         look: u16,
     },
+    /// The fader of `look` moves to `level`: its cue stack, if it starts, at `priority`
+    /// with `plan`.
+    SetFader {
+        look: u16,
+        priority: PriorityLevel,
+        plan: Arc<Plan>,
+        level: u8,
+    },
     EndFadeIn {
         play: PlayId,
     },
@@ -862,6 +870,12 @@ impl Base {
                 }
             }
             LookCommand::ReleaseButton { look } => Change::ReleaseButton { look },
+            LookCommand::SetFader { look, level } => Change::SetFader {
+                look,
+                priority: self.looks.priority(look),
+                plan: self.looks.plan(look)?,
+                level,
+            },
             LookCommand::EndFadeIn { play } => Change::EndFadeIn { play },
             LookCommand::SetPlayLevel { play, level } => Change::PlayLevel { play, level },
             LookCommand::Go { play } => Change::Go { play },
@@ -1434,6 +1448,12 @@ impl Sender {
                 self.release_button(hand, look)?;
                 Begun::Queued
             }
+            Change::SetFader {
+                look,
+                priority,
+                plan,
+                level,
+            } => self.set_fader((look, priority), plan, level)?,
             Change::EndFadeIn { play } => {
                 if self.live(play).is_some() {
                     self.push(EngineCommand::EndFadeIn { play }, Brings::Nothing)?;
@@ -1695,6 +1715,36 @@ impl Sender {
             }
         }
         Ok(())
+    }
+
+    /// The fader of the cue stack `look` moves to `level` (A 45). At 0 the cue stack that
+    /// runs stops with its Fade out, as Stop stops it. Above 0 the play that runs offers
+    /// `level` of its intensity and keeps its start order. If no play runs, also when the
+    /// last play is in its Fade out (A 40), the cue stack starts at `priority` with `plan` as
+    /// the latest start with `level`, and each other cue stack of its solo group stops.
+    fn set_fader(
+        &mut self,
+        (look, priority): (u16, PriorityLevel),
+        plan: Arc<Plan>,
+        level: u8,
+    ) -> Result<Begun, Refusal> {
+        match (self.runs(look), level) {
+            (Some(play), 0) => self.stop(play).map(|()| Begun::Queued),
+            (Some(play), level) => self
+                .push(EngineCommand::Level { play, level }, Brings::Nothing)
+                .map(|()| Begun::Queued),
+            (None, 0) => Ok(Begun::Queued),
+            (None, level) => self
+                .start(
+                    (look, priority),
+                    (When::Now, false, level),
+                    Use::default(),
+                    plan,
+                    None,
+                    &[],
+                )
+                .map(|play| Begun::Started { play }),
+        }
     }
 
     /// The play of the cue stack `look` that runs. A play in its Fade out does not run (A 40).

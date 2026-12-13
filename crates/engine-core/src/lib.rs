@@ -708,6 +708,12 @@ pub enum Command {
     /// The press on the button of the cue stack `look` that this connection holds comes up
     /// ([`Press::up`]). Nothing happens when it holds no press on that button.
     ReleaseButton { look: u16 },
+    /// The fader of the cue stack `look` moves to `level`, 255 full (A 45). At 0 the cue stack
+    /// stops with its Fade out, and nothing happens when it does not run. Above 0 a cue stack
+    /// that runs offers `level` of its intensity and keeps its start order. A cue stack that
+    /// does not run, also one in its Fade out, starts as the latest start with `level`:
+    /// answered `Started` with its play (A 40).
+    SetFader { look: u16, level: u8 },
     /// Play a saved look at its priority level: answered `Started` with its play. The look
     /// playing or kept already starts afresh, as the latest start.
     StartLook {
@@ -856,6 +862,7 @@ impl Command {
             | Self::LockExecute { .. }
             | Self::PressButton { .. }
             | Self::ReleaseButton { .. }
+            | Self::SetFader { .. }
             | Self::StartLook { .. }
             | Self::EndFadeIn { .. }
             | Self::SetPlayLevel { .. }
