@@ -710,9 +710,20 @@ function makeHarness(root) {
       const broken = guard(s);
       if (broken) return retry(broken);
       lockTests();
-      const fromReview = s.afterReview !== undefined, feedback = s.afterReview ?? "The test agent changed the locked tests, as the owner allowed. Finish the item. The gate must pass.";
-      delete s.afterReview;
-      return to("write-code", { attempt: fromReview ? s.attempt : 1, fresh: !fromReview, files: testFiles(id), lockText: read(locksPath), feedback, cause: fromReview ? "review" : "owner" });
+      // After a blocker of the review or a "test_wrong" answer, the work goes back to the warm build agent.
+      const back = s.handBack, feedback = back?.feedback ?? "The test agent changed the locked tests, as the owner allowed. Finish the item. The gate must pass.";
+      delete s.handBack;
+      return to("write-code", { attempt: back ? s.attempt : 1, fresh: !back, files: testFiles(id), lockText: read(locksPath), feedback, cause: back?.cause ?? "owner" });
+    }
+
+    // The build agent says that a locked test is wrong: the test agent changes its locators and helpers once for each item, then the warm build agent continues.
+    if (s.phase === "write-code" && answer?.status === "test_wrong") {
+      const tests = (answer.tests ?? []).join(", ") || "none", reason = answer.reason ?? "none";
+      if (rework(id) || s.routed) return block(s, `The build agent says that a locked test is wrong${rework(id) ? ", and this item changes no test" : " again, after the test agent changed it once"}. The owner decides.\nTests: ${tests}\nReason: ${reason}`, answer);
+      s.routed = true;
+      s.handBack = { cause: "test_wrong", feedback: `The test agent changed the locators and helpers of the locked tests that you named: ${tests}. Finish the item. The gate must pass.` };
+      return to("change-locked-tests", { files: answer.tests ?? [], cause: "test_wrong",
+        feedback: `The build agent says that these locked tests are wrong: ${tests}.\nIts reason: ${reason}\nChange only locators and helpers, and keep each check, as DECISIONS.md allows. If a check or an expected value must change, answer with the status "needs_owner".` });
     }
 
     if (s.phase === "write-code") {
@@ -739,7 +750,7 @@ function makeHarness(root) {
         const inTest = blockers.filter((f) => (f.file ?? "").startsWith(`${config.testDir}/`)), rest = blockers.filter((f) => !inTest.includes(f));
         if (!inTest.length) return retry(`The review found blockers. Repair each one.\n${list(blockers)}`, "write-code", "review");
         if (rework(id)) return block(s, `The review found blockers in a test, and this item changes no test. The owner decides.\n${list(inTest)}`);
-        s.afterReview = rest.length ? `The test agent repaired the blockers of the review in the test. The review also found these blockers. Repair each one.\n${list(rest)}` : "The test agent repaired the blockers of the review in the test. Make the gate pass with the changed test.";
+        s.handBack = { cause: "review", feedback: rest.length ? `The test agent repaired the blockers of the review in the test. The review also found these blockers. Repair each one.\n${list(rest)}` : "The test agent repaired the blockers of the review in the test. Make the gate pass with the changed test." };
         return retry(`The review found blockers in the test. Repair each one, and keep each check of the test.\n${list(inTest)}`, "change-locked-tests", "review");
       }
       write("PLAN.md", tick(read("PLAN.md"), id));

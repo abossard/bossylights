@@ -55,7 +55,7 @@ export function refuse({ role, root, testDir, mayChangeGate, item, gateScripts =
   const rustTest = /^crates\/[^/]+\/tests\//.test(rel);
   if ((role === "write-tests" || role === "change-locked-tests") && !rel.startsWith("e2e/") && !rustTest && !["DECISIONS.md", "GLOSSARY.md"].includes(rel)) return `The test agent writes only in e2e/, crates/*/tests/, DECISIONS.md and GLOSSARY.md. It does not write the implementation: ${rel}`;
   const build = role === "write-code" || role === "repair-gate";
-  if (build && (rel.startsWith("e2e/") || rel.startsWith(`${testDir}/`) || rustTest)) return `Only the test agent can change a test: ${rel}. If the test is wrong, say why in "notes" and stop.`;
+  if (build && (rel.startsWith("e2e/") || rel.startsWith(`${testDir}/`) || rustTest)) return `Only the test agent can change a test: ${rel}. If the test is wrong, answer with the status "test_wrong".`;
   if (build && !mayChangeGate && (/^playwright\.config\./.test(rel) || gateScripts.includes(rel))) return `The build agent does not change the gate: ${rel}.`;
   return null;
 }

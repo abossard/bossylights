@@ -534,6 +534,7 @@ const cases = [
   })),
   ...[
     { name: "a Rust test that fails", scenario: { "write-code": [{ files: { broken: "x" } }] }, why: /A test fails, and this item must keep the behavior/ },
+    { name: "a test_wrong answer", scenario: { "write-code": [{ answer: { status: "test_wrong", tests: ["e2e/workflows/first.spec.ts"], reason: "The name changed." } }] }, why: /a locked test is wrong, and this item changes no test\. The owner decides\./ },
     { name: "a review blocker in a test", scenario: { "write-code": [writeCodeStep], review: [{ answer: { verdict: "fail", findings: [{ severity: "blocker", file: "e2e/workflows/first.spec.ts", text: "The check is weak." }] } }] }, why: /blockers in a test, and this item changes no test/ },
   ].map((c) => ({
     name: `${c.name} blocks a re-implementation for the owner, and change-locked-tests is refused`,
@@ -618,6 +619,24 @@ const steps = [
       assert.match(readFileSync(join(r.root, "harness/out/FIRST/change-locked-tests-prompt.md"), "utf8"), /No check of the fade\./);
       assert.doesNotMatch(readFileSync(join(r.root, "harness/out/FIRST/change-locked-tests-prompt.md"), "utf8"), /Fixed value\./);
       assert.match(readFileSync(join(r.root, "harness/out/FIRST/write-code-prompt.md"), "utf8"), /Fixed value\./);
+    },
+  },
+  {
+    name: "a test_wrong answer of the build agent goes once to the test agent and back to the warm build agent, and a second one blocks the item",
+    work: [
+      { want: { phase: "scout" } },
+      { want: { phase: "size-item" }, answer: { slices: [{ name: "FIRST", text: "one", size: "normal" }] } },
+      { want: { phase: "write-tests" }, files: spec },
+      { want: { phase: "write-code", attempt: 1 }, answer: { status: "test_wrong", tests: ["e2e/workflows/first.spec.ts"], reason: "The button Go has the name Play now." } },
+      { want: { phase: "change-locked-tests", worker: "Test", fresh: true, attempt: 1 } },
+      { want: { phase: "write-code", worker: "Build", attempt: 1, fresh: false }, answer: { status: "test_wrong", tests: ["e2e/workflows/first.spec.ts"], reason: "The fade is wrong." } },
+      { want: { result: "blocked", id: "FIRST" } },
+    ],
+    check: (r) => {
+      const read = (path) => readFileSync(join(r.root, "harness/out/FIRST", path), "utf8");
+      assert.match(read("change-locked-tests-prompt.md"), /Locked tests: e2e\/workflows\/first\.spec\.ts\n[\s\S]*these locked tests are wrong: e2e\/workflows\/first\.spec\.ts\.\nIts reason: The button Go has the name Play now\.\nChange only locators and helpers, and keep each check/);
+      assert.match(read("write-code-prompt.md"), /The test agent changed the locators and helpers of the locked tests that you named/);
+      assert.match(read("BLOCKED.md"), /a locked test is wrong again, after the test agent changed it once\. The owner decides\.\nTests: e2e\/workflows\/first\.spec\.ts\nReason: The fade is wrong\./);
     },
   },
   {
