@@ -327,6 +327,12 @@ fn a_refused_admission_keeps_the_project_the_looks_and_the_next_frame() {
             Before::Full,
             &[Refusal::QueueFull],
         ),
+        (
+            "removing a playing look",
+            |_| Command::RemoveLook { look: 1 },
+            Before::Full,
+            &[Refusal::QueueFull],
+        ),
         // every play slot taken
         (
             "a start of another look",
@@ -344,12 +350,6 @@ fn a_refused_admission_keeps_the_project_the_looks_and_the_next_frame() {
         (
             "an unpatch under a play",
             |_| Command::Unpatch { fixture: 1 },
-            Before::Nothing,
-            &[Refusal::LookInUse { look: 1 }],
-        ),
-        (
-            "removing a playing look",
-            |_| Command::RemoveLook { look: 1 },
             Before::Nothing,
             &[Refusal::LookInUse { look: 1 }],
         ),

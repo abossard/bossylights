@@ -39,7 +39,7 @@ const LOOP = "A loop of cue stacks is not possible.";
 const referError = (reply: Reply | undefined): string | undefined =>
   typeof reply === "object" && "Refused" in reply && reply.Refused.reason === "LookCycle" ? LOOP : commandError(reply);
 
-/** The cue stack that uses the cue stack of a refused command: with a play of it, or with a cue that refers to it (A 61). */
+/** The cue stack that uses the cue stack of a refused command: with a cue that refers to it (A 61). */
 const inUseBy = (reply: Reply | undefined): number | undefined =>
   typeof reply === "object" && "Refused" in reply && typeof reply.Refused.reason === "object" && "LookInUse" in reply.Refused.reason ? reply.Refused.reason.LookInUse.look : undefined;
 
@@ -115,7 +115,7 @@ type OptionField = "columns" | "rows" | "fadeOut" | "soloGroup" | `fadeIn ${numb
  * The field "Default Fade out" gives the Fade out of each new cue stack (A 41).
  * While Lock is on (the bar has it), the desk refuses Move, Add page, and a change of the size, of the setting "Press", of the setting "Held press" or of the choice "Playback" (A 36, A 43).
  * The other presses and the faders still work.
- * While Remove is pressed, a press on a button removes its cue stack, and Remove ends (A 31). A cue stack that runs stops at once first.
+ * While Remove is pressed, a press on a button removes its cue stack, and Remove ends (A 31). The engine stops each play of a cue stack that runs or fades out at once.
  * The desk refuses the removal of a cue stack that a cue refers to: the cue stack stays, and keeps on when it runs (A 61).
  * While "Used by" is pressed, a press on a button shows the Used by list of its cue stack: each cue that refers to it (A 62). The press does not start or stop the cue stack.
  */
@@ -179,22 +179,17 @@ export function Execute(props: { engine: Engine; optionsIn: Accessor<HTMLElement
   const nameOf = (look: number | undefined): string | undefined => props.engine.picture()?.looks.find((each) => each.look === look)?.name;
   /** Why the desk refuses the removal of the cue stack `look`: a cue of another cue stack refers to it, for example "Cue stack 4 refers to Cue stack 3." (A 61), or another refusal. */
   const removeError = (reply: Reply | undefined, look: number): string | undefined => {
-    const by = inUseBy(reply);
-    const user = by === look ? undefined : nameOf(by);
+    const user = nameOf(inUseBy(reply));
     const name = nameOf(look);
     return user === undefined || name === undefined ? commandError(reply) : `${user} refers to ${name}.`;
   };
   /**
-   * Removes the cue stack `look`. The engine refuses this while a play of the cue stack runs: then each play stops at once, so that its channels go to the value below,
-   * and the desk removes the cue stack. The engine also refuses it while a cue refers to the cue stack: then the cue stack stays, and keeps on when it runs (A 61).
+   * Removes the cue stack `look` with one command. The engine stops each play of the cue stack at once, also a play in its Fade out, so that its channels go to the value below,
+   * and removes the cue stack in the same frame. The engine refuses it while a cue refers to the cue stack: then the cue stack stays, and keeps on when it runs (A 61).
    */
   const remove = async (look: number) => {
     setMode(undefined);
-    const first = await props.engine.command({ RemoveLook: { look } });
-    const stops = inUseBy(first) === look ? plays(look) : [];
-    const released = await Promise.all(stops.map((each) => props.engine.command({ ReleaseHold: { play: each.play } })));
-    const replies = stops.length === 0 ? [first] : [...released, await props.engine.command({ RemoveLook: { look } })];
-    setReason(replies.map((reply) => removeError(reply, look)).find((why) => why !== undefined) ?? "");
+    setReason(removeError(await props.engine.command({ RemoveLook: { look } }), look) ?? "");
   };
   /** Whether the tool `tool` is on. */
   const active = (tool: Tool): boolean => mode()?.tool === tool;

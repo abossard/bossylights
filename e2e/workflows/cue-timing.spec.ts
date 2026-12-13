@@ -3,7 +3,7 @@ import type { Locator, Page } from "@playwright/test";
 import { copyFileSync, readFileSync } from "node:fs";
 import { isDeepStrictEqual } from "node:util";
 import type { Command } from "../../ui/src/engine-api.ts";
-import { send, sent } from "../api";
+import { query, send, sent } from "../api";
 import { nameOf, recordCommands, sentBy } from "../commands";
 import { inLayout, useLayout } from "../layout";
 import { expectFade, expectNoDroppedFrames, expectValue, timeOf, type Checked, type Recording } from "../checks";
@@ -493,15 +493,15 @@ function expectGoCommands(commands: Command[], presses: number, what: string) {
   for (const command of commands) expect(JSON.stringify(command), `${what}: the command names no play`).not.toContain('"play"');
 }
 
-/** In the options of Cue stack 1, types `text` in the field "Fade out" and presses Enter. Cue stack 1 does not start: the output is at rest. */
-async function setFadeOut(page: Page, engine: string, debug: Locator, text: string) {
-  const options = await optionsOf(page, "Cue stack 1");
+/** In the options of the cue stack `name`, Cue stack 1 at first, types `text` in the field "Fade out" and presses Enter. The cue stack does not start: the output is at rest. */
+async function setFadeOut(page: Page, engine: string, debug: Locator, text: string, name = "Cue stack 1") {
+  const options = await optionsOf(page, name);
   const fadeOut = options.getByLabel("Fade out", { exact: true });
   await fadeOut.fill(text);
   await fadeOut.press("Enter");
   await expect(fadeOut).toHaveValue(text);
   await toggle(optionsButton(page), false);
-  await expect(buttonOf(page, "Cue stack 1")).toHaveAttribute("aria-pressed", "false");
+  await expect(buttonOf(page, name)).toHaveAttribute("aria-pressed", "false");
   await expectOutput(engine, debug, REST);
 }
 
@@ -745,18 +745,127 @@ async function expectUsedBy(page: Page, name: string, lines: string[]) {
   await expect(button).toHaveAttribute("aria-pressed", pressed);
 }
 
+/** The command that the desk had in the past to stop a play of the cue stack that Remove removes. A press on Remove does not send it (REMOVE-ONE-STEP). */
+const RELEASE_COMMAND = "ReleaseHold";
+
 /**
- * Presses Remove, then the button of the cue stack `name`: a cue of the cue stack `by` refers to it, so the engine refuses the removal (A 61).
- * Execute shows the refusal, Remove is not pressed, and the cue stack stays: when it `runs`, it keeps on.
+ * REMOVE-ONE-STEP: `commands` are the commands that the page sent for one press on Remove, then on the button of a cue stack. The press sends one command, for a stopped cue stack,
+ * a cue stack that runs, a cue stack in its Fade out and a cue stack that the engine refuses to remove. The page keeps no list of plays: it stops no play, and no command names a play.
  */
-async function removeRefused(page: Page, name: string, by: string, runs: boolean) {
+function expectRemoveCommands(commands: Command[], what: string) {
+  expect(commands, `${what}: a press on Remove sends one command`).toHaveLength(1);
+  expect(nameOf(commands[0]), `${what}: the page does not stop a play`).not.toBe(RELEASE_COMMAND);
+  expect(JSON.stringify(commands[0]), `${what}: the command names no play`).not.toContain('"play"');
+}
+
+/**
+ * Presses Remove, then the button of the cue stack `name`, and waits for `done`: the result on the desk. It gives the commands that the page sent,
+ * and `ran`, the count of engine frames that these commands ran. The engine runs one frame for each command, and none for a question.
+ */
+async function pressRemove(page: Page, engine: string, name: string, done: () => Promise<void>) {
+  await recordCommands(page);
   await useLayout(page, "Show");
   await toggle(removeButton(page), true);
-  await buttonOf(page, name).click();
+  const before = (await query(engine)).state.frame;
+  const commands = await sentBy(page, async () => {
+    await buttonOf(page, name).click();
+    await done();
+  });
+  return { commands, ran: (await query(engine)).state.frame - before };
+}
+
+/**
+ * Presses Remove, then the button of the cue stack `name`: a cue of the cue stack `by` refers to it, so the engine refuses the removal (A 61).
+ * Execute shows the refusal, Remove is not pressed, and the cue stack stays: when it `runs`, it keeps on. The press sends one command (REMOVE-ONE-STEP). It gives that command.
+ */
+async function removeRefused(page: Page, engine: string, name: string, by: string, runs: boolean) {
+  const { commands } = await pressRemove(page, engine, name, () => expect(alertOf(page)).toHaveText(`${by} refers to ${name}.`));
+  expectRemoveCommands(commands, `Remove of ${name}, which ${by} refers to`);
   await expect(removeButton(page)).toHaveAttribute("aria-pressed", "false");
-  await expect(alertOf(page)).toHaveText(`${by} refers to ${name}.`);
   await expect(buttonOf(page, name)).toHaveCount(1);
   await expect(buttonOf(page, name)).toHaveAttribute("aria-pressed", String(runs));
+  return commands;
+}
+
+/** The item of the cue stack `name` in the list "Running" (A 47). */
+const runningItem = (page: Page, name: string) => page.getByRole("region", { name: "Running", exact: true }).getByRole("listitem").filter({ hasText: name });
+
+/**
+ * REMOVE-ONE-STEP: the cue stacks that the operator removes, each with its cue and the state that it is in at the press on Remove: it runs, it is in its Fade out after a stop,
+ * or it runs again while its first play is still in the Fade out. Each has the Fade out 2 s, so a removal that waits for a Fade out takes 2 s.
+ */
+const REMOVALS: Array<{ name: string; cue: Programmed; state: "running" | "in its Fade out" | "running and in its Fade out" }> = [
+  { name: "Cue stack 5", cue: ORANGE, state: "running" },
+  { name: "Cue stack 6", cue: GREEN, state: "running and in its Fade out" },
+  { name: "Cue stack 7", cue: LIGHT_BLUE, state: "in its Fade out" },
+];
+
+/** Records the cue stacks of `REMOVALS` with Record in the programmer, one after the other, and sets the Fade out 2 s in the options of each. The output is at rest. */
+async function recordRemovable(page: Page, engine: string, debug: Locator) {
+  for (const { name, cue } of REMOVALS) {
+    await program(page, engine, debug, cue.faders, cue.lit);
+    await recordNew(page, engine, debug, cue.lit, name);
+    await setFadeOut(page, engine, debug, GO_FADE_OUT, name);
+  }
+}
+
+/**
+ * REMOVE-ONE-STEP (FR9.2, DP9.2): Remove of a cue stack is one engine command. Cue stack 2 runs: its values are the value below. For each cue stack of `REMOVALS`, the cue stack starts as the latest,
+ * and has its state: it runs, it is in its Fade out, or it runs again with its first play in the Fade out. The operator presses Remove, then its button: the page sends one command, and the engine
+ * stops each play of the cue stack, also the play in its Fade out, and removes the cue stack in the same frame. The output has the values of Cue stack 2 at the first frame after the press,
+ * with no Fade out of the cue stack, and it stays at them when the Fade out of the first play would have ended. The cue stack goes from the grid and from the list "Running".
+ * Then Cue stack 2 stops, and the output is at rest. It gives the commands that the page sent.
+ */
+async function removesPlaying(page: Page, { engine, clock, recording }: Desk, debug: Locator, device: string, check: (checked: Checked) => void) {
+  const removed: Command[] = [];
+  await useLayout(page, "Show");
+  await toggle(buttonOf(page, "Cue stack 2"), true);
+  await expectOutput(engine, debug, BLUE_LOW);
+  for (const { name, cue, state } of REMOVALS) {
+    const button = buttonOf(page, name);
+    await toggle(button, true);
+    await expectOutput(engine, debug, cue.lit);
+    if (state !== "running") {
+      // The button stops the cue stack, and 1 s later Green is between the value of the cue and the value below: the Fade out runs, and the cue stack is not in the list "Running".
+      await toggle(button, false);
+      await clock.advance(GO_FADE_OUT_MS / 2);
+      const { lit } = await litAt(engine);
+      expect(lit["1/17"], `${name} ${state}: Green has left the value of the cue`).toBeLessThan(cue.lit["1/17"]);
+      expect(lit["1/17"], `${name} ${state}: Green has not reached the value below`).toBeGreaterThan(0);
+      await expect(runningItem(page, name)).toHaveCount(0);
+    }
+    if (state === "running and in its Fade out") {
+      // The button starts the cue stack again: its second play has the values of the cue, while its first play is in the Fade out.
+      await toggle(button, true);
+      await expectOutput(engine, debug, cue.lit);
+    }
+    if (state !== "in its Fade out") await expect(runningItem(page, name)).toHaveCount(1);
+    await expect(runningItem(page, "Cue stack 2")).toHaveCount(1);
+
+    const before = await clock.now();
+    const { commands, ran } = await pressRemove(page, engine, name, () => expect(button).toHaveCount(0));
+    expectRemoveCommands(commands, `Remove of ${name} ${state}`);
+    expect(ran, `Remove of ${name} ${state}: the engine removes it in one frame`).toBe(1);
+    removed.push(...commands);
+    await expectOutput(engine, debug, BLUE_LOW);
+    await expect(runningItem(page, name)).toHaveCount(0);
+    await expect(runningItem(page, "Cue stack 2")).toHaveCount(1);
+    await clock.advance(GO_FADE_OUT_MS + 500);
+    await expectOutput(engine, debug, BLUE_LOW);
+
+    // Each frame from the first frame after the press has the values of Cue stack 2: no Fade out of the removed cue stack, and nothing of it after the Fade out of its first play.
+    const end = await clock.now();
+    const frames = recording.read();
+    const from = changeOf(frames.frames, device, before);
+    for (const channel of ALL) {
+      const [fixture, fade] = FADES[channel];
+      check(expectValue(frames, { fixture, channel: fade, from, to: end, value: BLUE.values[channel] }));
+    }
+    check(expectValue(frames, { fixture: "Mover", channel: "Color wheel", from, to: end, value: BLUE.wheel }));
+  }
+  await toggle(buttonOf(page, "Cue stack 2"), false);
+  await expectOutput(engine, debug, REST);
+  return removed;
 }
 
 /**
@@ -834,6 +943,10 @@ async function runsRefer(page: Page, { engine, clock, recording }: Desk, debug: 
 // starts Cue 1, and Go on the running Cue stack 1 starts Cue 2, with the same command. Go in the middle of the Fade out, after a stop from Cue 2, starts Cue 1: the colour wheel jumps,
 // the UV wash comes back, and the values of Cue 1 stay when the Fade out of the old play ends. Two presses on Go in one turn of the page, from the stopped Cue stack 1, send two commands
 // and start Cue 2. The command is not the command of a start, and it names no play.
+// REMOVE-ONE-STEP (FR9.2, DP9.2): the engine does Remove, and the page sends one command for each press on Remove, then on a button, and keeps no list of plays. The engine refuses it while a cue
+// of another cue stack refers to the cue stack: the cue stack keeps its output in each frame. Else it stops each play of the cue stack, also a play in its Fade out, and removes the cue stack in the
+// same frame: the output has the values below at the first frame, with no Fade out (A 31). The test records Cue stack 5, Cue stack 6 and Cue stack 7 with the Fade out 2 s, and removes one that runs, one that
+// runs again with its first play in the Fade out, and one that is in its Fade out, over Cue stack 2. The show file keeps the result: after the desk opens it again, these cue stacks are gone.
 // (A 54) The options of a cue stack have the choice "Timing" with "Chase timing" and "Cue timing", before "Order", as the chase setting of a cue stack in MagicQ.
 // A new cue stack has Chase timing. With Cue timing, the cell of the button of the cue stack in Execute also has the buttons "Go" and "Back", as the GO and BACK keys
 // of a playback in MagicQ. With Chase timing, the cell has no Go and no Back. A change of the timing does not start or stop the cue stack, and each cue keeps its
@@ -867,9 +980,11 @@ async function runsRefer(page: Page, { engine, clock, recording }: Desk, debug: 
 // for example, "Cue stack 4 refers to Cue stack 3.". The cue stack stays, and when it runs, it keeps on.
 // (A 62) Execute has the toggle button "Used by", as in the programmer (A 30). Press it, then the button of a cue stack: the region "Used by Cue stack 3" has one line for each cue
 // that refers to it, for example "Cue stack 4, Cue 2". The press does not start or stop the cue stack.
-test("set the Timing of Cue stack 1 to Cue timing in its options: Go and Back show in its cell in Execute, Cue stack 1 stays on Cue 1 until a press on Go or Back, each press fades each channel in the Fade in of the new cue, a channel that the new cue does not hold goes to the value below, and the colour wheel jumps; each Go makes Cue stack 1 the latest, so its colour takes control from a cue stack that started later; the show file keeps the timing; set Chase timing again: Go and Back go away and Cue stack 1 runs from cue to cue on time with the Fade in and the Hold of each cue; type a Note for each cue in the options: with Cue timing the cell of Cue stack 1 shows the active cue and its note while it runs, at each Go and Back, a stopped cue stack and Chase timing show none, and the show file keeps each note; pick a cue stack in the list Refer to cue stack in the options: the new cue plays the values of that cue stack, also after a change to it, the engine refuses a loop of references and Remove of a cue stack that a cue refers to, Used by in Execute shows the cues that refer to a cue stack, and the show file keeps each reference; with a Fade out of 2 s, Go on the stopped Cue stack 1 starts Cue 1, Go on the running Cue stack 1 starts Cue 2, and Go in the Fade out starts Cue 1 again, also two presses in one turn of the page, and each press sends one Go command that names no play", { tag: ["@CUE-GO-BACK", "@CUE-NOTE", "@CUE-REFER", "@GO-STARTS-STACK"] }, async ({ page, engine: ENGINE, show, reopen, network, clock, recording, check }, testInfo) => {
+test("set the Timing of Cue stack 1 to Cue timing in its options: Go and Back show in its cell in Execute, Cue stack 1 stays on Cue 1 until a press on Go or Back, each press fades each channel in the Fade in of the new cue, a channel that the new cue does not hold goes to the value below, and the colour wheel jumps; each Go makes Cue stack 1 the latest, so its colour takes control from a cue stack that started later; the show file keeps the timing; set Chase timing again: Go and Back go away and Cue stack 1 runs from cue to cue on time with the Fade in and the Hold of each cue; type a Note for each cue in the options: with Cue timing the cell of Cue stack 1 shows the active cue and its note while it runs, at each Go and Back, a stopped cue stack and Chase timing show none, and the show file keeps each note; pick a cue stack in the list Refer to cue stack in the options: the new cue plays the values of that cue stack, also after a change to it, the engine refuses a loop of references and Remove of a cue stack that a cue refers to, Used by in Execute shows the cues that refer to a cue stack, and the show file keeps each reference; with a Fade out of 2 s, Go on the stopped Cue stack 1 starts Cue 1, Go on the running Cue stack 1 starts Cue 2, and Go in the Fade out starts Cue 1 again, also two presses in one turn of the page, and each press sends one Go command that names no play; each press on Remove, then on a button, sends one command that names no play and removes the cue stack in one engine frame, also while it runs or fades out, and the show file keeps the result", { tag: ["@CUE-GO-BACK", "@CUE-NOTE", "@CUE-REFER", "@GO-STARTS-STACK", "@REMOVE-ONE-STEP"] }, async ({ page, engine: ENGINE, show, reopen, network, clock, recording, check }, testInfo) => {
   await page.goto(`/?engine=ws://${ENGINE}/api`);
   await expect(page.getByTestId("status")).toHaveText("connected");
+  /** Each command that the page sends for a press on Remove, then on a button, whatever the state of the cue stack and the answer of the engine (REMOVE-ONE-STEP). */
+  const removals: Command[] = [];
 
   // The output of OUT-DDP to a fake DDP device, set before the item, in debug mode. The output is at rest. The mark keeps the patch and the output for the checks.
   const device = await network.plug("Strip");
@@ -1010,8 +1125,17 @@ test("set the Timing of Cue stack 1 to Cue timing in its options: Go and Back sh
   // Cue stack 3 stays and keeps on, and the output does not change. Then its button stops it.
   await toggle(buttonOf(page, "Cue stack 3"), true);
   await expectOutput(ENGINE, debug, GREEN.lit);
-  await removeRefused(page, "Cue stack 3", "Cue stack 4", true);
+  await clock.advance(100);
+  const refusing = await clock.now();
+  removals.push(...(await removeRefused(page, ENGINE, "Cue stack 3", "Cue stack 4", true)));
   await expectOutput(ENGINE, debug, GREEN.lit);
+  // REMOVE-ONE-STEP: the engine refuses before it stops a play, so Cue stack 3 keeps each channel in each frame of the press: no frame has a lower value.
+  await clock.advance(100);
+  const refused = recording.read();
+  for (const channel of ALL) {
+    const [fixture, name] = FADES[channel];
+    check(expectValue(refused, { fixture, channel: name, from: refusing, to: await clock.now(), value: GREEN.values[channel] }));
+  }
   await useLayout(page, "Show");
   await toggle(buttonOf(page, "Cue stack 3"), false);
   await expectOutput(ENGINE, debug, REST);
@@ -1059,13 +1183,18 @@ test("set the Timing of Cue stack 1 to Cue timing in its options: Go and Back sh
   await expectUsedBy(page, "Cue stack 3", ["Cue stack 4, Cue 2"]);
   await expectUsedBy(page, "Cue stack 4", []);
   await toggle(usedByButton(page), false);
-  await removeRefused(page, "Cue stack 2", "Cue stack 3", false);
+  removals.push(...(await removeRefused(page, ENGINE, "Cue stack 2", "Cue stack 3", false)));
   await expectOutput(ENGINE, debug, REST);
 
   // Start Cue stack 4 alone and press Go: Cue 2 plays the changed Cue stack 3 from cue to cue, also Cue 3 with the values of Cue stack 2, with no new Record of Cue stack 4 (M1).
   await runsRefer(page, { engine: ENGINE, clock, recording }, debug, device.name, check, CHANGED);
 
-  // The show file that holds the note "Verse" holds each change before it, also each reference.
+  // REMOVE-ONE-STEP: record 3 more cue stacks with the Fade out 2 s. With Cue stack 2 below, remove one that runs, one that runs again with its first play in the Fade out, and one that is in its Fade out.
+  await recordRemovable(page, ENGINE, debug);
+  removals.push(...(await removesPlaying(page, { engine: ENGINE, clock, recording }, debug, device.name, check)));
+
+  // The show file that holds the note "Verse" holds each change before it, also each reference. It holds none of the cue stacks that the operator removed.
+  await expect.poll(() => REMOVALS.some(({ name }) => readFileSync(show, "utf8").includes(`"${name}"`))).toBe(false);
   await expect.poll(() => readFileSync(show, "utf8").includes(`"${TARGET_CUES[2].note}"`)).toBe(true);
 
   // The show file that holds Cue stack 2 holds each change before it, also the Cue timing of Cue stack 1.
@@ -1095,6 +1224,13 @@ test("set the Timing of Cue stack 1 to Cue timing in its options: Go and Back sh
   await expectCues(keptSecond, [NEW_CUE]);
   await toggle(optionsButton(page), false);
   await expectGoBack(page, "Cue stack 2", "Chase timing");
+  await expectOutput(again.engine, debugAgain, REST);
+
+  // REMOVE-ONE-STEP: the show file has none of the cue stacks that the operator removed, and Cue stack 2 gives the same output as below them.
+  for (const { name } of REMOVALS) await expect(buttonOf(page, name)).toHaveCount(0);
+  await toggle(buttonOf(page, "Cue stack 2"), true);
+  await expectOutput(again.engine, debugAgain, BLUE_LOW);
+  await toggle(buttonOf(page, "Cue stack 2"), false);
   await expectOutput(again.engine, debugAgain, REST);
 
   // Start Cue stack 1 alone again, and press Go, Go, Back and Back: each frame is the same as before, and its cell shows each cue with its changed note from the show file.
@@ -1132,7 +1268,7 @@ test("set the Timing of Cue stack 1 to Cue timing in its options: Go and Back sh
   await expectUsedBy(page, "Cue stack 3", ["Cue stack 4, Cue 2"]);
   await expectUsedBy(page, "Cue stack 4", []);
   await toggle(usedByButton(page), false);
-  await removeRefused(page, "Cue stack 3", "Cue stack 4", false);
+  removals.push(...(await removeRefused(page, again.engine, "Cue stack 3", "Cue stack 4", false)));
   await expectOutput(again.engine, debugAgain, REST);
 
   // Start Cue stack 4 alone and press Go: each frame is the same as before, from the references in the show file.
@@ -1141,15 +1277,18 @@ test("set the Timing of Cue stack 1 to Cue timing in its options: Go and Back sh
   // Press Remove, then the button of Cue stack 4: no cue refers to it, so the desk removes it (A 31), and the Used by list of Cue stack 3 is empty at once (A 62).
   // Then no cue refers to Cue stack 3: Remove of Cue stack 3 removes it, and the Used by list of Cue stack 2 is empty. The output stays at rest.
   for (const [name, referred] of [["Cue stack 4", "Cue stack 3"], ["Cue stack 3", "Cue stack 2"]] as const) {
-  await useLayout(page, "Show");
-    await toggle(removeButton(page), true);
-    await buttonOf(page, name).click();
+    const { commands, ran } = await pressRemove(page, again.engine, name, () => expect(buttonOf(page, name)).toHaveCount(0));
+    expectRemoveCommands(commands, `Remove of the stopped ${name}`);
+    expect(ran, `Remove of the stopped ${name}: the engine removes it in one frame`).toBe(1);
+    removals.push(...commands);
     await expect(removeButton(page)).toHaveAttribute("aria-pressed", "false");
-    await expect(buttonOf(page, name)).toHaveCount(0);
     await expect(alertOf(page)).toHaveCount(0);
     await toggle(usedByButton(page), true);
     await expectUsedBy(page, referred, []);
     await toggle(usedByButton(page), false);
     await expectOutput(again.engine, debugAgain, REST);
   }
+
+  // REMOVE-ONE-STEP: a press on Remove sent the same command for a cue stack that is stopped, that runs, that is in its Fade out, and that the engine refused to remove.
+  expect(new Set(removals.map(nameOf)).size, "Remove sends the same command for each cue stack state").toBe(1);
 });

@@ -128,13 +128,9 @@ async fn a_recorded_red_cue_plays_255_0_0_releases_and_replays_after_a_restart()
     )
     .await;
     until_picture(&mut socket, "/looks/0/look", &json!(1)).await;
-    // the fixture a play shows cannot be unpatched, nor the look removed
+    // the fixture a play shows cannot be unpatched
     assert_eq!(
         command(&mut socket, json!({"Unpatch": {"fixture": 1}})).await,
-        json!({"Refused": {"reason": {"LookInUse": {"look": 1}}}})
-    );
-    assert_eq!(
-        command(&mut socket, json!({"RemoveLook": {"look": 1}})).await,
         json!({"Refused": {"reason": {"LookInUse": {"look": 1}}}})
     );
 
@@ -163,6 +159,14 @@ async fn a_recorded_red_cue_plays_255_0_0_releases_and_replays_after_a_restart()
     let started = command(&mut socket, start.clone()).await;
     assert!(started["Started"]["play"].is_object(), "{started}");
     until_dmx(&heard, [255, 0, 0]).await;
+    // Remove of a look that plays is one command: its play stops, and the look goes
+    assert_eq!(
+        command(&mut socket, json!({"RemoveLook": {"look": 1}})).await,
+        json!("Accepted")
+    );
+    until_dmx(&heard, [0, 0, 0]).await;
+    until_picture(&mut socket, "/state/plays", &json!([])).await;
+    until_picture(&mut socket, "/looks", &json!([])).await;
     stop(&mut socket, served).await;
     stop_adapter.store(true, Ordering::Relaxed);
     let _ = std::fs::remove_dir_all(file.parent().unwrap());

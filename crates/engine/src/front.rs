@@ -1399,13 +1399,32 @@ impl Sender {
                 Begun::Queued
             }
             Change::RemoveLook { look, looks } => {
+                // a play of another cue stack that refers to `look` keeps it (A 61)
                 if let Some(live) = self
                     .plays
                     .iter()
                     .flatten()
-                    .find(|p| p.versions().any(|v| v.plan.uses(look)))
+                    .find(|p| p.look != look && p.versions().any(|v| v.plan.uses(look)))
                 {
                     return Err(Refusal::LookInUse { look: live.look });
+                }
+                // each play of `look` ends in the frame of the removal, also in its Fade out (A 31)
+                let ends: Vec<PlayId> = self
+                    .plays
+                    .iter()
+                    .flatten()
+                    .filter(|p| p.look == look)
+                    .map(|p| p.play)
+                    .collect();
+                if !ends.is_empty() {
+                    let releases = ends
+                        .iter()
+                        .map(|&play| (EngineCommand::Release { play }, Brings::Nothing))
+                        .collect();
+                    self.push_all(releases, &[])?;
+                    for play in ends {
+                        self.released(play);
+                    }
                 }
                 self.looks = Arc::new(looks);
                 Begun::Queued
