@@ -660,6 +660,26 @@ const steps = [
     check: () => {},
   },
   {
+    name: "the decisions of each write-code try go to decisions.md and to the review prompt, and no other step has the list",
+    work: [
+      { want: { phase: "scout" } },
+      { want: { phase: "size-item" }, answer: { slices: [{ name: "FIRST", text: "one", size: "normal" }] } },
+      { want: { phase: "write-tests" }, files: spec },
+      { want: { phase: "write-code", attempt: 1 }, answer: { status: "done", decisions: [{ decision: "A fade keeps its old time.", options: ["keep the time", "reset the time"], why: "The item does not say." }] } },
+      { want: { phase: "write-code", attempt: 2 }, files: { "impl-FIRST": "x" }, answer: { status: "done", decisions: [{ decision: "I assume one universe.", options: ["one", "all"], why: "The rig has one." }] } },
+      { want: { phase: "review" }, answer: { verdict: "pass", findings: [] } },
+      { want: { result: "done" } },
+    ],
+    check: (r) => {
+      const read = (path) => readFileSync(join(r.root, "harness/out/FIRST", path), "utf8");
+      const list = "- A fade keeps its old time. Options: keep the time; reset the time. Why: The item does not say.\n- I assume one universe. Options: one; all. Why: The rig has one.";
+      assert.equal(read("decisions.md"), `# The decisions of the build agent for FIRST\n\n${list}\n`);
+      assert.ok(read("review-prompt.md").includes(`not in the item text or in \`DECISIONS.md\` (also in \`harness/out/FIRST/decisions.md\`):\n${list}\n`));
+      assert.match(read("write-code-prompt.md"), /into "decisions": what you decided or assumed, the options, and why\..*"decisions": \{"type": "array"/s);
+      for (const phase of ["scout", "size-item", "write-tests"]) assert.doesNotMatch(read(`${phase}-prompt.md`), /decisions"/, phase);
+    },
+  },
+  {
     name: "a scout that writes no report gets the step again",
     work: [
       { want: { phase: "scout", attempt: 1 }, noReport: true },

@@ -39,3 +39,4 @@ A missing decision
 - Large: scope, a new feature, a new word for a main concept, a conflict between two decisions. Stop and answer with status "needs_owner" and one question with your recommendation.
 
 Answer with the object that the schema asks for. Put into "notes" only what the next agent must know and cannot see in the code. Two sentences at most.
+Put each decision or assumption that is not in the item text or in `DECISIONS.md` into "decisions": what you decided or assumed, the options, and why. An example: you accept a change of behavior. The review agent gets this list.

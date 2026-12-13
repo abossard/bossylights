@@ -195,6 +195,8 @@ export function orchestratorUsage(dir, prompt, since) {
 const k = (n) => `${Math.round(n / 1000)}k`;
 const mega = (n) => (n >= 1e6 ? `${(n / 1e6).toFixed(2)}M` : k(n));
 /** The line that names the tests of other items that failed once and then passed two runs. */
+/** The decisions and assumptions of the build agent that are not in the item text or in DECISIONS.md, one line for each. */
+const decisionLines = (list) => (list?.length ? list.map((d) => `- ${d.decision} Options: ${(d.options ?? []).join("; ") || "none"}. Why: ${d.why}`).join("\n") : "none");
 const flakyLine = (list) => (list?.length ? `Flaky: ${list.join("; ")}. These tests of other items failed in the gate and passed two more runs.` : null);
 export const tokensLine = (t) => `Tokens: W ${mega(t.workers + t.scout + t.orchestrator)} (workers ${mega(t.workers)}, scout ${mega(t.scout)}, orchestrator ${mega(t.orchestrator)}), calls ${t.calls}, bypasses ${t.bypasses}`;
 
@@ -251,7 +253,7 @@ const sha = (text) => createHash("sha256").update(text).digest("hex");
 const SIZES = ["small", "normal", "hard"];
 const WORKER = { scout: "Scout", "size-item": "Check", review: "Check", "write-tests": "Test", "change-locked-tests": "Test", "write-code": "Build", "repair-gate": "Build" };
 const MODEL_IDS = { opus: "claude-opus-5-5", sonnet: "claude-sonnet-5-5" };
-const SCHEMA = { scout: "work", "size-item": "size-item", review: "review", "write-tests": "work", "change-locked-tests": "work", "write-code": "work", "repair-gate": "work" };
+const SCHEMA = { scout: "work", "size-item": "size-item", review: "review", "write-tests": "work", "change-locked-tests": "work", "write-code": "write-code", "repair-gate": "work" };
 const PARALLEL = ["Work fast. Use parallel agents inside this job.",
   "- Start read-only agents to search the code, each with one question.",
   "- When the item has parts that do not touch the same files, for example the engine and the UI, agree the interface between them first. Then start one agent for each part at the same time.",
@@ -328,7 +330,7 @@ function makeHarness(root) {
     mkdirSync(dir, { recursive: true });
     const answer = `harness/out/${id}/${s.phase}-answer.json`;
     const schema = read(`harness/schemas/${SCHEMA[s.phase]}.json`).trim();
-    const vars = { ID: id, TEXT: s.item.text, PARALLEL: config.parallelAgents ? PARALLEL : "", FILES: (s.files ?? []).join(", ") || "none", FEEDBACK: s.feedback, DIFF: `harness/out/${id}/diff.patch`, NON_FUNCTIONAL, ONE_CHECKOUT };
+    const vars = { ID: id, TEXT: s.item.text, PARALLEL: config.parallelAgents ? PARALLEL : "", FILES: (s.files ?? []).join(", ") || "none", FEEDBACK: s.feedback, DIFF: `harness/out/${id}/diff.patch`, DECISIONS: decisionLines(s.decisions), NON_FUNCTIONAL, ONE_CHECKOUT };
     let prompt = read(`harness/prompts/${s.phase}.md`);
     for (const [key, value] of Object.entries(vars)) prompt = prompt.replaceAll(`{${key}}`, value);
     const scout = join(dir, "scout.md");
@@ -529,6 +531,10 @@ function makeHarness(root) {
     };
     if (answer?.status === "needs_owner") return block(s, `The ${s.phase} agent needs the owner: ${answer.question ?? ""}`);
     if (answer?.notes && s.phase !== "review") s.notes.push(answer.notes);
+    if (s.phase === "write-code" && answer?.decisions?.length) {
+      s.decisions = [...(s.decisions ?? []), ...answer.decisions];
+      writeFileSync(join(out, id, "decisions.md"), `# The decisions of the build agent for ${id}\n\n${decisionLines(s.decisions)}\n`);
+    }
 
     if (s.phase === "scout") {
       const changed = changedFiles().filter((f) => !f.startsWith("harness/out/"));
