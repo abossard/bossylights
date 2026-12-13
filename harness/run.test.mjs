@@ -530,7 +530,7 @@ const steps = [
       { want: { phase: "size-item" }, answer: { slices: [{ name: "FIRST", text: "one", size: "normal" }] } },
       { want: { phase: "write-tests" }, files: spec },
       { want: { phase: "write-code", attempt: 1, fresh: true } },
-      { want: { phase: "write-code", attempt: 2, fresh: false, effort: "xhigh" }, files: { "impl-FIRST": "x" } },
+      { want: { phase: "write-code", attempt: 2, fresh: false, effort: "xhigh" }, files: { "impl-FIRST": "x" }, ago: 7 },
       { want: { phase: "review" }, answer: { verdict: "fail", findings: [{ severity: "blocker", text: "Fixed value." }] } },
       { want: { phase: "write-code", attempt: 3, fresh: false } },
       { want: { phase: "review" }, answer: { verdict: "pass", findings: [] } },
@@ -540,7 +540,7 @@ const steps = [
       assert.equal(r.plan().FIRST, true);
       assert.match(readFileSync(join(r.root, "harness/out/FIRST/write-code-prompt.md"), "utf8"), /Fixed value\./);
       const runLog = readFileSync(join(r.root, "harness/out/run.log"), "utf8");
-      for (const [attempt, cause] of [[1, "first"], [2, "gate-suite"], [3, "review"]]) assert.match(runLog, new RegExp(`FIRST write-code ${attempt} usage: .*, W 0k, ctxMax 0k, prologue 0, cause ${cause}\n`));
+      for (const [attempt, cause, minutes] of [[1, "first", 0], [2, "gate-suite", 7], [3, "review", 0]]) assert.match(runLog, new RegExp(`FIRST write-code ${attempt} usage: .*, W 0k, ctxMax 0k, prologue 0, cause ${cause}, minutes ${minutes}\n`));
       assert.match(runLog, /FIRST review 2 orchestrator: calls 0, W 0k/);
       assert.match(r.git("log --format=%b -1"), /^Tokens: W 0k \(workers 0k, scout 0k, orchestrator 0k\), calls 0, bypasses 0$/m);
     },
@@ -689,6 +689,8 @@ for (const c of steps) {
       for (const [path, text] of Object.entries(w.files ?? {})) r.file(path, text);
       if (got.phase === "scout" && !w.noReport && !existsSync(join(r.root, "harness/out", got.id, "scout.md"))) r.file(`harness/out/${got.id}/scout.md`, "- works");
       if (w.answer) r.file(got.answer, JSON.stringify(w.answer));
+      // "ago": the step started this many minutes before check-answer.
+      if (w.ago) { const state = JSON.parse(readFileSync(join(r.root, "harness/out/state.json"), "utf8")); r.file("harness/out/state.json", JSON.stringify({ ...state, since: new Date(Date.now() - w.ago * 60_000).toISOString() })); }
       got = r.step("check-answer");
     }
     c.check(r);

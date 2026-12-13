@@ -516,7 +516,7 @@ function makeHarness(root) {
     s.tally[s.phase === "scout" ? "scout" : "workers"] += u.W;
     s.tally.orchestrator += o.W;
     s.tally.calls += u.calls + u.agentCalls + o.calls;
-    log(`${id} ${s.phase} ${s.attempt} usage: ${u.models.join(", ") || "no transcript"}, calls ${u.calls}+${u.agentCalls}, in ${k(u.input)}, out ${k(u.output)}, cache read ${k(u.cacheRead)}, cache write ${k(u.cacheWrite)}, W ${k(u.W)}, ctxMax ${k(u.ctxMax)}, prologue ${u.prologue}, cause ${s.cause ?? "first"}`);
+    log(`${id} ${s.phase} ${s.attempt} usage: ${u.models.join(", ") || "no transcript"}, calls ${u.calls}+${u.agentCalls}, in ${k(u.input)}, out ${k(u.output)}, cache read ${k(u.cacheRead)}, cache write ${k(u.cacheWrite)}, W ${k(u.W)}, ctxMax ${k(u.ctxMax)}, prologue ${u.prologue}, cause ${s.cause ?? "first"}, minutes ${Math.round((Date.now() - Date.parse(s.since ?? "")) / 60_000)}`);
     log(`${id} ${s.phase} ${s.attempt} orchestrator: calls ${o.calls}, W ${k(o.W)}, ctxMax ${k(o.ctxMax)}`);
     const to = (phase, extra = {}) => { Object.assign(s, { phase, since: new Date().toISOString(), feedback: "This is the first try.", fresh: true, cause: "first" }, extra); saveState(s); return step(s); };
     const toReview = (extra) => { git("add -A -N"); writeFileSync(join(out, id, "diff.patch"), git("diff HEAD").out); return to("review", { treeAtReview: tree(), reviews: 0, ...extra }); };
