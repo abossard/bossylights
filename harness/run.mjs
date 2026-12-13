@@ -156,11 +156,16 @@ function claudeCalls(entries, agent) {
   return [...calls.values()];
 }
 
-/** One record for each model call of a GitHub Copilot session (the scout). It has no tool list. */
-function copilotCalls(entries) {
-  return entries.filter((e) => e.type === "session.usage_record").map((e) => {
+/** One record for each model call of a GitHub Copilot session (the scout) since a time. It has no tool list.
+ * A call of another model than the model of the session is a call of an agent (SCOUT-LEAN). The model of the session is the model of its start,
+ * or of its last model change that no agent made. */
+function copilotCalls(all, since) {
+  const records = all.filter((e) => e.type === "session.usage_record" && (e.timestamp ?? "") >= since);
+  const own = all.filter((e) => e.type === "session.start" || (e.type === "session.model_change" && e.data?.source !== "agent"))
+    .map((e) => e.data?.selectedModel ?? e.data?.newModel).filter(Boolean).at(-1) ?? records[0]?.data.usage.model;
+  return records.map((e) => {
     const u = e.data.usage, n = (type) => u.copilotUsage?.tokenDetails?.find((d) => d.tokenType === type)?.tokenCount ?? 0;
-    return { id: e.id, model: u.model, agent: false, input: n("input"), output: n("output"), cacheRead: n("cache_read"), cacheWrite: n("cache_write"), tools: null };
+    return { id: e.id, model: u.model, agent: u.model !== own, input: n("input"), output: n("output"), cacheRead: n("cache_read"), cacheWrite: n("cache_write"), tools: null };
   });
 }
 
@@ -189,8 +194,8 @@ const runsHarness = (es) => es.some((e) => e.type === "assistant" && Array.isArr
 export function usage(dirs, prompt, since) {
   const claude = claudeSessions(dirs.claude, since).filter((s) => gotPrompt(s.own, prompt)).flatMap((s) => [...claudeCalls(s.own, false), ...claudeCalls(s.agents, true)]);
   const copilotDirs = existsSync(dirs.copilot) ? readdirSync(dirs.copilot).map((d) => join(dirs.copilot, d, "events.jsonl")) : [];
-  const copilot = recent(copilotDirs, since).map((f) => entries(f, since))
-    .filter((es) => es.some((e) => e.type === "user.message" && (e.data?.content ?? "").includes(prompt))).flatMap(copilotCalls);
+  const copilot = recent(copilotDirs, since).map((f) => entries(f, ""))
+    .filter((es) => es.some((e) => e.type === "user.message" && (e.timestamp ?? "") >= since && (e.data?.content ?? "").includes(prompt))).flatMap((es) => copilotCalls(es, since));
   return tally([...claude, ...copilot]);
 }
 
@@ -867,7 +872,7 @@ function makeHarness(root) {
       }
       if (state().error) {
         tuios("start-agent", "copilot", "-s", session, "--name", name, "--cwd", root, "--json", "--", "--model", model, "--reasoning-effort", st.effort, "--context", "long_context",
-          "--allow-all-tools", "--allow-all-paths", "--deny-tool", "shell(git:*)", "-i", `${brief}\n${job}`);
+          "--allow-all-tools", "--allow-all-paths", "--deny-tool", "shell(git:*)", "--deny-tool", "task", "-i", `${brief}\n${job}`);
         bypass("start the scout pane");
       } else { type(job); bypass("type the prompt into the scout pane"); }
     } else if (st.fresh) startFresh("the step is fresh");

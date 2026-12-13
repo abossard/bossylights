@@ -343,6 +343,8 @@ const cases = [
       const typed = r.tuios();
       assert.ok(typed.some((a) => a[0] === "start-agent" && a.includes("HARNESS_ROLE=write-code") && a.includes("claude-sonnet-5-5")), "a fresh build pane with its role and model");
       assert.ok(typed.some((a) => a[0] === "send-text" && a.at(-1) === "/model claude-opus-5-5"), "the warm retry runs the model of the step");
+      const scout = typed.find((a) => a[0] === "start-agent" && a[1] === "copilot");
+      assert.equal(scout[scout.indexOf("task") - 1], "--deny-tool", "the scout pane starts no agents");
     },
   },
   ...[
@@ -721,6 +723,7 @@ const steps = [
       const prompt = readFileSync(join(r.root, "harness/out/FIRST/scout-prompt.md"), "utf8");
       for (const section of ["Verdicts", "Traps for the test", "Traps for the build", "Locked tests", "Probe script", "Screenshots"]) assert.match(prompt, new RegExp(`- "${section}": `));
       assert.match(prompt, /Do not design the build/);
+      assert.match(prompt, /Start no agents\. Do the job yourself, as `DECISIONS\.md` asks\./);
       assert.doesNotMatch(prompt, /Find the interfaces|The interfaces and the data sources/);
     },
   },
@@ -1038,7 +1041,7 @@ const prompt = "harness/out/FIRST/write-code-prompt.md";
 const said = (at, content) => ({ type: "user", timestamp: at, message: { content } });
 const tool = (name, input) => ({ type: "tool_use", name, input });
 const answered = (at, id, model, out, content = []) => ({ type: "assistant", timestamp: at, message: { id, model, content, usage: { input_tokens: 1, output_tokens: out, cache_read_input_tokens: 100, cache_creation_input_tokens: 10 } } });
-const scoutCall = (at, id, out) => ({ type: "session.usage_record", timestamp: at, id, data: { usage: { model: "gemini-4-neon", copilotUsage: { tokenDetails: [{ tokenType: "input", tokenCount: 1000 }, { tokenType: "cache_read", tokenCount: 20000 }, { tokenType: "cache_write", tokenCount: 0 }, { tokenType: "output", tokenCount: out }] } } } });
+const scoutCall = (at, id, out, model = "gemini-4-neon") => ({ type: "session.usage_record", timestamp: at, id, data: { usage: { model, copilotUsage: { tokenDetails: [{ tokenType: "input", tokenCount: 1000 }, { tokenType: "cache_read", tokenCount: 20000 }, { tokenType: "cache_write", tokenCount: 0 }, { tokenType: "output", tokenCount: out }] } } } });
 const usages = [
   {
     name: "the sessions that got the prompt of the step, and their subagents, since the step started",
@@ -1053,13 +1056,15 @@ const usages = [
     want: { models: ["claude-opus-5-5", "claude-sonnet-5-5"], calls: 3, agentCalls: 1, input: 4, output: 500, cacheRead: 400, cacheWrite: 40, ctxMax: 111, prologue: 1, W: 2574 },
   },
   {
-    name: "the GitHub Copilot session of the scout that got the prompt of the step",
+    name: "the GitHub Copilot session of the scout that got the prompt of the step, with the calls of another model as calls of agents",
     files: {
-      "copilot/scout/events.jsonl": [scoutCall("2026-12-11T05:00:00Z", "old", 9000), { type: "user.message", timestamp: "2026-12-11T06:00:00Z", data: { content: `Read the file \`${prompt}\`` } }, scoutCall("2026-12-11T06:01:00Z", "s1", 100), scoutCall("2026-12-11T06:02:00Z", "s2", 300)],
+      "copilot/scout/events.jsonl": [{ type: "session.start", timestamp: "2026-12-11T04:00:00Z", data: { selectedModel: "gemini-4-neon" } }, scoutCall("2026-12-11T05:00:00Z", "old", 9000),
+        { type: "user.message", timestamp: "2026-12-11T06:00:00Z", data: { content: `Read the file \`${prompt}\`` } }, { type: "session.model_change", timestamp: "2026-12-11T06:00:30Z", data: { source: "agent", newModel: "mai-code-2-flash" } },
+        scoutCall("2026-12-11T06:00:40Z", "a1", 50, "mai-code-2-flash"), scoutCall("2026-12-11T06:01:00Z", "s1", 100), scoutCall("2026-12-11T06:02:00Z", "s2", 300)],
       "copilot/other/events.jsonl": [scoutCall("2026-12-11T06:01:00Z", "x", 100)],
     },
     get: (dir) => usage({ claude: join(dir, "claude"), copilot: join(dir, "copilot") }, prompt, "2026-12-11T05:30:00Z"),
-    want: { models: ["gemini-4-neon"], calls: 2, agentCalls: 0, input: 2000, output: 400, cacheRead: 40000, cacheWrite: 0, ctxMax: 21000, prologue: 0, W: 6000 },
+    want: { models: ["gemini-4-neon", "mai-code-2-flash"], calls: 2, agentCalls: 1, input: 3000, output: 450, cacheRead: 60000, cacheWrite: 0, ctxMax: 21000, prologue: 0, W: 8250 },
   },
   {
     name: "the orchestrator: a session that runs the harness and did not get the prompt",
