@@ -205,7 +205,7 @@
   "e2e/workflows/desk-frame.spec.ts": "d4665ec9c495cf9f1f518e505edc09c1774d28b9112feb9eacc9b42ec7800752",
   "e2e/workflows/engine-once.spec.ts": "073780a7af00ce5b4d2d1014a8df74febad56bac53b816210834b33623585d7d",
   "e2e/workflows/exec-grid.spec.ts": "879e42480ece54080a4b110f32d0fd44d0bc6afb76413d4ffa6e65f1204e7499",
-  "e2e/workflows/fixture-options.spec.ts": "660dbbaafd76a0b90facf83167f1e27c9a2905b50e1b4dabc87edaa12492c739",
+  "e2e/workflows/fixture-options.spec.ts": "c9c077ffca336acb87f5f691c6685855cf441adff1360a9160c9c7c84906caa5",
   "e2e/workflows/groups.spec.ts": "a5e6509edb086dbf51436db1ae9bc7576f0d0c143b8937af9c4184454d58f81d",
   "e2e/workflows/library-same-frame.spec.ts": "fb2f290b2e06630a6268d35bc4fc2fa89743ad0e438df3ec8359a4ae06e81dc4",
   "e2e/workflows/masters.spec.ts": "d85360b132c8fcbb1b8b92870121e152d6bac88fdc527552180fe1c5491154f0",

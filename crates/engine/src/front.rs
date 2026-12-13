@@ -670,9 +670,14 @@ impl Base {
                 fade,
             },
             Some(ProjectEffect::Patch(command)) => {
-                // A new colour of a palette keeps the lights and fields of each plan, and
-                // gives only new words: each running cue stack takes them (Q21).
-                let palette = matches!(command, engine_core::PatchCommand::SetColourPalette { .. });
+                // A new colour of a palette and new options of a fixture keep the lights and
+                // fields of each plan, and give only new words: each running cue stack takes
+                // them (Q21).
+                let new_words = matches!(
+                    command,
+                    engine_core::PatchCommand::SetColourPalette { .. }
+                        | engine_core::PatchCommand::SetOptions { .. }
+                );
                 let (patch, effects) =
                     self.patch
                         .update_with_looks(command, library, self.looks.rows())?;
@@ -686,7 +691,7 @@ impl Base {
                     .map(|new| self.looks.rebind(new))
                     .transpose()?;
                 let mut invalid = Vec::new();
-                if let Some(new) = patch.as_ref().filter(|_| !palette) {
+                if let Some(new) = patch.as_ref().filter(|_| !new_words) {
                     // A press can start or stop any saved root while this prepare runs.
                     // Check its bindings, and those of earlier versions a stop could freeze.
                     for saved in self.looks.all() {

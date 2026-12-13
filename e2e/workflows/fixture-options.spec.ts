@@ -523,3 +523,139 @@ test("set a home value in the options of a fixture, pan and tilt limits in the o
     udp.close();
   }
 });
+
+/** Each channel of universe 1 that is not 0, with its value, for example { "1/21": 5 }. */
+type Lit = Record<string, number>;
+
+/** The debug mode of the output for OPTIONS-LIVE: each channel of universe 1 that is not 0. */
+async function outputOf(engine: string) {
+  const { first, bytes } = await sent(engine, OUTPUT);
+  return { first, full: bytes.length >= 512, lit: Object.fromEntries(bytes.flatMap((value, at): [string, number][] => (value > 0 ? [[`1/${at + 1}`, value]] : []))) };
+}
+
+/** Checks the debug mode in the UI: each channel of `lit` with its value, and no other channel that is not 0. */
+async function expectOutput(debug: Locator, lit: Lit) {
+  await useLayout(debug.page(), "Outputs");
+  await expect(debug.locator("[data-channel]")).toHaveCount(Object.keys(lit).length);
+  for (const [channel, value] of Object.entries(lit)) await expect(debug.locator(`[data-channel="${channel}"]`)).toHaveAttribute("data-value", String(value));
+}
+
+/** The button of Cue stack `n` in Execute. */
+function stackButton(page: Page, n: number) {
+  return page.getByRole("region", { name: "Execute", exact: true }).getByRole("button", { name: new RegExp(`^Cue stack ${n}\\b`) });
+}
+
+/** Programmer: press Record. The desk stores the values as the next cue stack, and that cue stack runs. */
+async function record(page: Page, n: number) {
+  await useLayout(page, "Programmer");
+  await page.getByRole("region", { name: "Programmer" }).getByRole("button", { name: "Record", exact: true }).click();
+  await useLayout(page, "Show");
+  await expect(stackButton(page, n)).toHaveAttribute("aria-pressed", "true");
+}
+
+/** Presses the button of Cue stack `n` in Execute: it stops a running cue stack, and it starts a stopped one. */
+async function pressStack(page: Page, n: number, running: boolean) {
+  await useLayout(page, "Show");
+  await stackButton(page, n).click();
+  await expect(stackButton(page, n)).toHaveAttribute("aria-pressed", String(running));
+}
+
+// OPTIONS-LIVE (owner, 2026-12-12): the operator records Cue stack 1 with the UV wash at 50% intensity (128 at 1/27) and Cue stack 2 with the Mover at full intensity
+// (255 at 1/6 and 1/14). Both run. In the options of the UV wash the operator selects Square law: the desk does not refuse it, and the running Cue stack 1 sends
+// the square of 50%, which is 64 at 1/27. A maximum intensity of 50% then gives 32. In the options of the Mover a maximum intensity of 50% gives 128 at 1/6 and 1/14,
+// and the UV wash does not change. Linear at the UV wash gives 64 (50% of the maximum of 50%). The maximum of the Mover at 100% gives 255 again, and the maximum of
+// the UV wash at 100% gives 128 again. A change of the options goes to the running cue stacks as a palette store does: no cue stack stops or restarts.
+// The operator stops Cue stack 1, selects Square law (the desk does not refuse it either), and starts Cue stack 1: the UV wash sends 64 at 1/27, and the Mover stays at 255.
+test("change the dimmer curve and the maximum intensity in the options of a fixture while its cue stack runs: the desk does not refuse it, and the output of the running cue stacks follows at once, as for a palette store", { tag: ["@OPTIONS-LIVE"] }, async ({ page, engine: ENGINE }) => {
+  const udp = createSocket("udp4");
+  await new Promise<void>((bound) => udp.bind(0, "127.0.0.1", bound));
+  const to = `127.0.0.1:${udp.address().port}`;
+  const REST: Lit = { "1/21": 5 };
+  const uv = (value: number): Lit => ({ ...REST, "1/6": 255, "1/14": 255, "1/27": value });
+  const mover = (value: number): Lit => ({ ...REST, "1/6": value, "1/14": value });
+  try {
+    await page.goto(`/?engine=ws://${ENGINE}/api`);
+    await expect(page.getByTestId("status")).toHaveText("connected");
+    expect(await send(ENGINE, { SetOutput: { output: OUTPUT, kind: { Ddp: { address: to, color: "Rgbw" } }, universes: { first: 1, count: 1 }, rate: null } })).toBe("Accepted");
+    const debug = await debugOf(page, to);
+    await expect.poll(() => outputOf(ENGINE)).toEqual({ first: 1, full: true, lit: REST });
+
+    // Programmer: the UV wash at 50% intensity. Record stores Cue stack 1, and it runs: 128 at 1/27. The output does not change at Record (M12).
+    await full(page, "UV wash");
+    await intensityOf(page, "UV wash", 100, 50);
+    await expect.poll(() => outputOf(ENGINE)).toEqual({ first: 1, full: true, lit: { ...REST, "1/27": 128 } });
+    await record(page, 1);
+    await expect.poll(() => outputOf(ENGINE)).toEqual({ first: 1, full: true, lit: { ...REST, "1/27": 128 } });
+
+    // Programmer: the Mover at full intensity. Record stores Cue stack 2, and it runs: 255 at 1/6 and 1/14. Cue stack 1 still runs.
+    await full(page, "Mover");
+    await record(page, 2);
+    await expect.poll(() => outputOf(ENGINE)).toEqual({ first: 1, full: true, lit: uv(128) });
+    await expectOutput(debug, uv(128));
+
+    // Patch: in the options of the UV wash, Square law. 50% intensity gives 25%: 64 at 1/27. The desk shows no refusal, and the Mover stays at 255.
+    await useLayout(page, "Patch");
+    const patch = page.getByRole("region", { name: "Patch" });
+    const uvOptions = await optionsOf(page, 27, "UV wash");
+    const curves = uvOptions.getByRole("radiogroup", { name: "Dimmer curve", exact: true });
+    await curves.getByRole("radio", { name: "Square law", exact: true }).click();
+    await expect.poll(() => outputOf(ENGINE)).toEqual({ first: 1, full: true, lit: uv(64) });
+    await expect(patch.getByRole("alert")).toHaveCount(0);
+    await expect(curves.getByRole("radio", { name: "Square law", exact: true })).toHaveAttribute("aria-checked", "true");
+    await expectOutput(debug, uv(64));
+
+    // Maximum intensity 50%: 50% of the maximum of 50%, squared, gives 32 at 1/27.
+    await useLayout(page, "Patch");
+    await maximum(uvOptions, 50);
+    await expect.poll(() => outputOf(ENGINE)).toEqual({ first: 1, full: true, lit: uv(32) });
+    await expect(patch.getByRole("alert")).toHaveCount(0);
+    await expectOutput(debug, uv(32));
+
+    // Patch: in the options of the Mover, the maximum intensity 50%. Full intensity gives 128 at 1/6 and 1/14. The UV wash does not change.
+    await useLayout(page, "Patch");
+    const moverOptions = await optionsOf(page, 1, "Mover");
+    await maximum(moverOptions, 50);
+    await expect.poll(() => outputOf(ENGINE)).toEqual({ first: 1, full: true, lit: { ...mover(128), "1/27": 32 } });
+    await expect(patch.getByRole("alert")).toHaveCount(0);
+    await expectOutput(debug, { ...mover(128), "1/27": 32 });
+
+    // Linear at the UV wash: 50% of the maximum of 50% gives 64 at 1/27.
+    await useLayout(page, "Patch");
+    const uvAgain = await optionsOf(page, 27, "UV wash");
+    await uvAgain.getByRole("radiogroup", { name: "Dimmer curve", exact: true }).getByRole("radio", { name: "Linear", exact: true }).click();
+    await expect.poll(() => outputOf(ENGINE)).toEqual({ first: 1, full: true, lit: { ...mover(128), "1/27": 64 } });
+    await expect(patch.getByRole("alert")).toHaveCount(0);
+
+    // The maximum intensity of the Mover at 100% gives 255 at 1/6 and 1/14. The maximum of the UV wash at 100% gives 128 at 1/27.
+    await useLayout(page, "Patch");
+    await maximum(await optionsOf(page, 1, "Mover"), 100);
+    await expect.poll(() => outputOf(ENGINE)).toEqual({ first: 1, full: true, lit: uv(64) });
+    await useLayout(page, "Patch");
+    await maximum(await optionsOf(page, 27, "UV wash"), 100);
+    await expect.poll(() => outputOf(ENGINE)).toEqual({ first: 1, full: true, lit: uv(128) });
+    await expect(patch.getByRole("alert")).toHaveCount(0);
+    await expectOutput(debug, uv(128));
+
+    // The changes did not stop a cue stack: both buttons in Execute are still pressed.
+    await useLayout(page, "Show");
+    await expect(stackButton(page, 1)).toHaveAttribute("aria-pressed", "true");
+    await expect(stackButton(page, 2)).toHaveAttribute("aria-pressed", "true");
+
+    // Stop Cue stack 1: the UV wash goes dark, and the Mover stays at 255. Select Square law while it is stopped: the desk does not refuse it.
+    await pressStack(page, 1, false);
+    await expect.poll(() => outputOf(ENGINE)).toEqual({ first: 1, full: true, lit: mover(255) });
+    await useLayout(page, "Patch");
+    await (await optionsOf(page, 27, "UV wash")).getByRole("radiogroup", { name: "Dimmer curve", exact: true }).getByRole("radio", { name: "Square law", exact: true }).click();
+    await expect(patch.getByRole("alert")).toHaveCount(0);
+    await expect.poll(() => outputOf(ENGINE)).toEqual({ first: 1, full: true, lit: mover(255) });
+
+    // Start Cue stack 1 again: the UV wash sends the square of 50%, 64 at 1/27. The Mover stays at 255.
+    await pressStack(page, 1, true);
+    await expect.poll(() => outputOf(ENGINE)).toEqual({ first: 1, full: true, lit: uv(64) });
+    await expectOutput(debug, uv(64));
+    await useLayout(page, "Show");
+    await expect(stackButton(page, 2)).toHaveAttribute("aria-pressed", "true");
+  } finally {
+    udp.close();
+  }
+});
