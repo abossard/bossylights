@@ -682,15 +682,15 @@ function makeHarness(root) {
     const tuios = (...args) => { const r = spawnSync(bin, [...pre, ...args], { cwd: root, encoding: "utf8" }); try { return JSON.parse(r.stdout); } catch { return { error: `${r.stdout ?? ""}${r.stderr ?? ""}`.trim() || "no output" }; } };
     const state = () => tuios("get-agent-state", "-s", session, "-w", name, "--json");
     const type = (text) => { tuios("send-text", "-s", session, "-w", name, text); tuios("send-keys", "-s", session, "-w", name, "enter"); };
-    const shows = (pattern) => !tuios("wait-for", "window-output", "-s", session, "-w", name, "--pattern", pattern, "--timeout", "15000", "--json").error;
+    const missing = (pattern) => (tuios("wait-for", "window-output", "-s", session, "-w", name, "--pattern", pattern, "--timeout", "15000", "--json").error ? `no "${pattern}" in 15 s` : null);
     const model = MODEL_IDS[st.model] ?? st.model;
     const job = `Read the file \`${st.prompt}\` and do the job that it gives. Write your answer to \`${st.answer}\`. Then stop.`;
     const brief = "You are a worker of the Bossylights agent harness. A script checks your work, makes the commit and pushes. Work in this checkout on `main`. Do not make a branch or a worktree. The rules are in `AGENTS.md` and in your brief.";
-    const startFresh = () => {
+    const startFresh = (cause) => {
       if (!state().error) tuios("close-window", "-s", session, name);
       tuios("start-agent", "claude", "-s", session, "--name", name, "--cwd", root, "--env", `HARNESS_ROLE=${st.phase}`, "--model", model, "--effort", st.effort,
         "--permission-mode", "auto", "--prompt", `${brief}\nDo not rename your pane or the session.\n${job}`, "--json");
-      bypass(`start the pane ${name} fresh`);
+      bypass(`start the pane ${name} fresh (cause: ${cause})`);
     };
     if (st.phase === "scout") {
       const restart = join(out, "scout-restart");
@@ -704,12 +704,13 @@ function makeHarness(root) {
           "--allow-all-tools", "--allow-all-paths", "--deny-tool", "shell(git:*)", "-i", `${brief}\n${job}`);
         bypass("start the scout pane");
       } else { type(job); bypass("type the prompt into the scout pane"); }
-    } else if (st.fresh || state().error) startFresh();
+    } else if (st.fresh) startFresh("the step is fresh");
+    else if (state().error) startFresh("tuios get-agent-state gives an error");
     else {
       type(`/model ${model}`);
-      const warm = shows(`Set model to`) && (type(`/effort ${st.effort}`), shows(`Set effort level to ${st.effort}`));
-      if (warm) { type(`Read \`${st.prompt}\` again. It has feedback on your last try. Repair the work, write your answer file, then stop.`); bypass(`type the repair text into the warm pane ${name}`); }
-      else startFresh();
+      const cold = missing("Set model to") ?? (type(`/effort ${st.effort}`), missing(`Set effort level to ${st.effort}`));
+      if (!cold) { type(`Read \`${st.prompt}\` again. It has feedback on your last try. Repair the work, write your answer file, then stop.`); bypass(`type the repair text into the warm pane ${name}`); }
+      else startFresh(cold);
     }
     if (state().error) return `the pane ${name} does not start`;
     const end = Date.now() + 60 * 60_000, answer = join(root, st.answer);

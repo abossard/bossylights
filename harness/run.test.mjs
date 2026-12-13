@@ -37,6 +37,8 @@ console.log(JSON.stringify({ session_id: "stub", total_cost_usd: 0.01, structure
 `;
 
 // The stub of TUIOS: a pane runs the stub agent when it gets a prompt, and its answer goes to the answer file of the prompt.
+// An agent can write the file "mute" with "/model" or "/effort": that command then shows no confirmation. It can write the file "gone"
+// with the name of a pane: that pane then gives no state until a new agent starts.
 const TUIOS = `
 import { spawnSync } from "node:child_process";
 import { existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
@@ -47,6 +49,7 @@ const opt = (flag) => (args.includes(flag) ? args[args.indexOf(flag) + 1] : unde
 const name = opt("--name") ?? opt("-w") ?? args[3], file = join(dir, "pane-" + name + ".json");
 const pane = existsSync(file) ? JSON.parse(readFileSync(file, "utf8")) : null;
 const save = (p) => writeFileSync(file, JSON.stringify(p));
+const flag = (f) => (existsSync(join(dir, f)) ? readFileSync(join(dir, f), "utf8") : "");
 const print = (o) => console.log(JSON.stringify(o));
 const work = (p, text) => {
   const prompt = /\`(harness\\/out\\/[^\`]+)-prompt\\.md\`/.exec(text)[1], [, , id, role] = prompt.split("/");
@@ -57,14 +60,14 @@ const work = (p, text) => {
   save(p);
 };
 const [verb, what] = args;
-if (verb === "get-agent-state") print(pane ? { success: true, state: pane.state } : { error: "no window" });
+if (verb === "get-agent-state") print(pane && flag("gone") !== name ? { success: true, state: pane.state } : { error: "no window" });
 else if (verb === "close-window") { rmSync(file, { force: true }); print({ success: true }); }
-else if (verb === "start-agent") { const p = { state: "idle", screen: "" }; save(p); work(p, opt("--prompt") ?? opt("-i")); print({ success: true }); }
+else if (verb === "start-agent") { rmSync(join(dir, "gone"), { force: true }); const p = { state: "idle", screen: "" }; save(p); work(p, opt("--prompt") ?? opt("-i")); print({ success: true }); }
 else if (verb === "send-text") { pane.typed = args.at(-1); save(pane); print({ success: true }); }
 else if (verb === "send-keys") {
   const [command, value] = pane.typed.split(" ");
-  if (command === "/model") pane.screen += "Set model to " + value;
-  else if (command === "/effort") pane.screen += "Set effort level to " + value;
+  if (command === "/model" && flag("mute") !== "/model") pane.screen += "Set model to " + value;
+  else if (command === "/effort" && flag("mute") !== "/effort") pane.screen += "Set effort level to " + value;
   if (command.startsWith("/")) save(pane);
   else work(pane, pane.typed);
 }
@@ -292,6 +295,23 @@ const cases = [
       assert.ok(typed.some((a) => a[0] === "send-text" && a.at(-1) === "/model claude-opus-5-5"), "the warm retry runs the model of the step");
     },
   },
+  ...[
+    { name: "a pane that shows no confirmation of /model", scenario: { "write-code": [{ files: { "../stub/mute": "/model" } }, writeCodeStep] }, cause: 'no "Set model to" in 15 s' },
+    { name: "a pane that shows no confirmation of /effort", scenario: { "write-code": [{ files: { "../stub/mute": "/effort" } }, writeCodeStep] }, cause: 'no "Set effort level to xhigh" in 15 s' },
+    { name: "a pane with no state", scenario: { "write-code": [writeCodeStep], review: [{ ...fail, files: { "../stub/gone": "build" } }, pass] }, cause: "tuios get-agent-state gives an error" },
+  ].map((c) => ({
+    name: `${c.name} starts fresh for the next try, and run.log gives the cause`,
+    items: ["FIRST First workflow."],
+    scenario: { "size-item": [one], "write-tests": [writeTestsStep], review: [pass], ...c.scenario },
+    args: "build-plan --panes tuios --once",
+    check: (r, out) => {
+      assert.equal(out.status, 0, out.stderr);
+      assert.equal(r.plan().FIRST, true);
+      const runLog = readFileSync(join(r.root, "harness/out/run.log"), "utf8");
+      assert.ok(runLog.includes("BYPASS FIRST write-code 1: start the pane build fresh (cause: the step is fresh);"), runLog);
+      assert.ok(runLog.includes(`BYPASS FIRST write-code 2: start the pane build fresh (cause: ${c.cause});`), runLog);
+    },
+  })),
   {
     name: "a scout that passes 300k tokens of context writes its notes, and the next scout step starts a new scout pane",
     items: ["FIRST First workflow.", "SECOND Second workflow."],
