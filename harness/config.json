@@ -69,7 +69,8 @@
     "review": 20,
     "repair-gate": 60,
     "gate": 30,
-    "change-locked-tests": 40
+    "change-locked-tests": 40,
+    "silent": 5
   },
   "push": {
     "remote": "origin",
@@ -122,6 +123,7 @@
     "CUT-ISSUES"
   ],
   "triage": "npx playwright test {tests} --repeat-each 2",
+  "rustTriage": "cargo test {rerun} -- --exact {tests}",
   "reworkGate": [
     "cargo test --workspace"
   ],

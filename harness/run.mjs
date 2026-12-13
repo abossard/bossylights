@@ -247,6 +247,44 @@ function sh(command, { cwd, timeoutMs, env } = {}) {
   return { ok: r.status === 0, out: `${r.stdout ?? ""}${r.stderr ?? ""}`, seconds: Math.round((Date.now() - started) / 1000), timedOut: r.error?.code === "ETIMEDOUT" };
 }
 
+// The runner of a gate command. It writes stdout and stderr into one stream in their order. After `silentMs` with no output,
+// or after `timeoutMs` in all, it stops the command: SIGINT first, so that Playwright writes its report, then SIGKILL after 30 s.
+const WATCH = `
+const { spawn } = require("node:child_process");
+const [command, silentMs, timeoutMs] = process.argv.slice(1);
+const child = spawn(command, { shell: true, detached: true, stdio: ["ignore", "pipe", "pipe"] });
+let stopped = 0, timer;
+const stop = (code) => { if (stopped) return; stopped = code; try { process.kill(-child.pid, "SIGINT"); } catch {} setTimeout(() => { try { process.kill(-child.pid, "SIGKILL"); } catch {} }, 30000).unref(); };
+const arm = () => { clearTimeout(timer); timer = setTimeout(() => stop(124), Number(silentMs)); };
+setTimeout(() => stop(125), Number(timeoutMs)).unref();
+arm();
+for (const s of [child.stdout, child.stderr]) s.on("data", (d) => { process.stdout.write(d); if (!stopped) arm(); });
+child.on("close", (code) => { clearTimeout(timer); process.exit(stopped || (code ?? 1)); });
+`;
+
+/** Run a command of the gate. `silent` is true when it printed no output for `silentMs`, and `timedOut` when it passed `timeoutMs`. */
+function watch(command, { cwd, env, silentMs, timeoutMs }) {
+  const started = Date.now();
+  const r = spawnSync(process.execPath, ["-e", WATCH, command, String(silentMs), String(timeoutMs)], { cwd, encoding: "utf8", env: { ...process.env, ...env }, maxBuffer: 256 * 1024 * 1024 });
+  return { ok: r.status === 0, out: r.stdout ?? "", seconds: Math.round((Date.now() - started) / 1000), silent: r.status === 124, timedOut: r.status === 125 };
+}
+
+/** The failed tests in the output of `cargo test`: the name, the crate, the file and the line of the panic, the first lines of the panic,
+ * and the arguments that run the target again. */
+export function rustFailures(out) {
+  return out.split(/^\s*Running (?:unittests )?/m).slice(1).flatMap((part) => {
+    const target = /^\S+/.exec(part)[0], rerun = /to rerun pass `([^`]+)`/.exec(part)?.[1] ?? null;
+    return [...part.matchAll(/^---- (\S+) stdout ----\n([\s\S]*?)(?=^---- |^failures:)/gm)].map(([, title, body]) => {
+      const panic = /panicked at ([^\n]+?):(\d+):\d+:\n([\s\S]*)/.exec(body);
+      return { file: panic?.[1] ?? target, line: Number(panic?.[2] ?? 0), title, tags: [], crate: /-p (\S+)/.exec(rerun ?? "")?.[1] ?? null, rerun,
+        error: (panic?.[3] ?? body).split("\n").filter((l) => l.trim() && !l.startsWith("note: ")).slice(0, 5).join("\n") };
+    });
+  });
+}
+
+/** The Rust tests that did not end: cargo test names each test that runs for more than 60 seconds, and a result line when it ends. */
+const rustUnfinished = (out) => [...out.matchAll(/^test (\S+) has been running for over 60 seconds$/gm)].map((m) => m[1]).filter((name) => !out.split("\n").some((l) => l.startsWith(`test ${name} ... `)));
+
 /** The local date and time with the offset of the zone, for example 2026-12-13 03:08:12+01:00. Each log of the harness writes its time in this format. */
 const stamp = (date = new Date()) => {
   const two = (n) => String(Math.abs(n)).padStart(2, "0"), offset = -date.getTimezoneOffset();
@@ -349,16 +387,20 @@ function makeHarness(root) {
   }
 
   /** The failed tests of the last test run: the file in the repository, the line, the title, the tags and the first lines of the error. */
-  function failedTests() {
+  function reportSpecs() {
     const report = config.results ? json(join(root, config.results), null) : null;
     const specsOf = (suite) => [...(suite.specs ?? []), ...(suite.suites ?? []).flatMap(specsOf)];
     const base = report?.config?.rootDir;
-    return (report?.suites ?? []).flatMap(specsOf).filter((x) => x.ok === false).map((x) => ({
-      file: base && x.file ? relative(root, join(base, x.file)) : (x.file ?? ""), line: x.line, title: x.title, tags: x.tags ?? [],
-      error: ((x.tests ?? []).flatMap((t) => t.results ?? []).map((r) => r.error?.message).find(Boolean) ?? "").replace(/\x1b\[[0-9;]*m/g, "").trim().split("\n").slice(0, 5).join("\n") }));
+    return (report?.suites ?? []).flatMap(specsOf).map((x) => ({ ...x, file: base && x.file ? relative(root, join(base, x.file)) : (x.file ?? ""), results: (x.tests ?? []).flatMap((t) => t.results ?? []) }));
   }
+  const failedTests = () => reportSpecs().filter((x) => x.ok === false).map((x) => ({ file: x.file, line: x.line, title: x.title, tags: x.tags ?? [],
+    error: (x.results.map((r) => r.error?.message).find(Boolean) ?? "").replace(/\x1b\[[0-9;]*m/g, "").trim().split("\n").slice(0, 5).join("\n") }));
+  /** The browser tests that did not end: Playwright marks them "interrupted" in its report when the gate stops it. */
+  const browserUnfinished = () => reportSpecs().filter((x) => x.results.some((r) => r.status === "interrupted")).map((x) => `${x.file}:${x.line} ${x.title}`);
   const hasTag = (test, tag) => test.tags.some((t) => t.replace(/^@/, "") === tag) || new RegExp(`@${tag}(?![A-Z0-9-])`).test(test.title);
-  const failureList = (failed) => failed.map((f) => `- ${f.file}:${f.line} ${f.title}${f.error ? `\n${f.error.replace(/^/gm, "    ")}` : ""}`).join("\n");
+  const failureList = (failed) => failed.map((f) => `- ${f.file}:${f.line} ${f.title}${f.crate ? ` (crate ${f.crate})` : ""}${f.error ? `\n${f.error.replace(/^/gm, "    ")}` : ""}`).join("\n");
+  /** Add the tests that failed and then passed two runs to harness/out/flaky.json. */
+  const addFlaky = (id, tests) => writeFileSync(join(out, "flaky.json"), `${JSON.stringify([...json(join(out, "flaky.json"), []), ...tests.map((test) => ({ at: stamp(), item: id, test }))], null, 2)}\n`);
 
   /** The gate runs once for each step: the suite commands, then the checks on the tests. It gives the first failure.
    * Its evidence is the latest test report and harness/out/gate.log. */
@@ -369,26 +411,45 @@ function makeHarness(root) {
     const flaky = [];
     // A re-implementation changes no test, so the gate also runs the Rust tests. A test item: the gate also runs its changed Rust test targets once, in the shared target/.
     const rust = id && testOnly(id) ? rustTests() : [];
+    const limits = { cwd: root, silentMs: config.timeoutMinutes.silent * 60_000, timeoutMs: config.timeoutMinutes.gate * 60_000 };
+    // The failure list of each try stays in harness/out/<ID>/, with the phase and the try in its name.
+    const fail = (result) => {
+      const s = loadState();
+      if (id) { mkdirSync(join(out, id), { recursive: true }); writeFileSync(join(out, id, `failures-${s?.item.id === id ? `${s.phase}-${s.attempt}` : "gate"}.txt`), `${result.why}\n`); }
+      return result;
+    };
     for (const command of rework(id) ? [...config.gate, ...(config.reworkGate ?? [])] : [...config.gate, ...rust]) {
       if (config.results) rmSync(join(root, config.results), { force: true });
-      let r = sh(command, { cwd: root, timeoutMs: config.timeoutMinutes.gate * 60_000, env: rust.includes(command) ? { CARGO_TARGET_DIR: join(root, "target") } : {} });
+      let r = watch(command, { ...limits, env: rust.includes(command) ? { CARGO_TARGET_DIR: join(root, "target") } : {} });
       writeFileSync(logPath, `$ ${command}\n${r.out}\n`, { flag: "a" });
-      const failed = r.ok ? [] : failedTests();
+      if (r.silent) {
+        const unfinished = [...rustUnfinished(r.out), ...browserUnfinished()];
+        return fail({ ok: false, cause: "gate-time", why: `ERROR: the gate command printed no line for ${config.timeoutMinutes.silent} minutes, and the gate stopped it: ${command}. The full output is in harness/out/gate.log.\n${unfinished.length ? `These tests did not end:\n${unfinished.map((t) => `- ${t}`).join("\n")}` : tail(r.out)}` });
+      }
+      const failed = r.ok ? [] : [...failedTests(), ...rustFailures(r.out)];
       // Triage: failed tests of other items, in files that the change does not touch, run again twice. Two passes make them flaky, not a fault.
+      // A browser test runs again with the triage command. A Rust test runs again twice with the arguments that cargo test gives for its target.
       const own = id ? [id, parentOf(id)] : [], changed = changedFiles();
-      if (!r.ok && id && config.triage && failed.length && failed.every((f) => f.file && !own.some((t) => hasTag(f, t)) && !changed.includes(f.file))) {
-        const rerun = config.triage.replace("{tests}", failed.map((f) => `${f.file}:${f.line}`).join(" "));
-        const again = sh(rerun, { cwd: root, timeoutMs: config.timeoutMinutes.gate * 60_000 });
-        writeFileSync(logPath, `$ ${rerun} (the failed tests of other items run again twice)\n${again.out}\n`, { flag: "a" });
-        if (again.ok) {
-          r = { ...again, seconds: r.seconds + again.seconds };
-          flaky.push(...failed.map((f) => `${f.file}:${f.line} ${f.title}`));
+      const browser = failed.filter((f) => !("rerun" in f)), rustFailed = failed.filter((f) => "rerun" in f);
+      if (!r.ok && id && config.triage && failed.length && failed.every((f) => f.file && !own.some((t) => hasTag(f, t)) && !changed.includes(f.file)) && rustFailed.every((f) => f.rerun && config.rustTriage)) {
+        const targets = [...new Set(rustFailed.map((f) => f.rerun))].map((rerun) => config.rustTriage.replace("{rerun}", rerun).replace("{tests}", rustFailed.filter((f) => f.rerun === rerun).map((f) => f.title).join(" ")));
+        const reruns = [...(browser.length ? [config.triage.replace("{tests}", browser.map((f) => `${f.file}:${f.line}`).join(" "))] : []), ...targets.flatMap((t) => [t, t])];
+        const again = reruns.map((rerun) => {
+          const a = watch(rerun, limits);
+          writeFileSync(logPath, `$ ${rerun} (the failed tests of other items run again twice)\n${a.out}\n`, { flag: "a" });
+          return a;
+        });
+        if (again.every((a) => a.ok)) {
+          r = { ...r, ok: true, seconds: again.reduce((n, a) => n + a.seconds, r.seconds) };
+          const tests = failed.map((f) => `${f.file}:${f.line} ${f.title}`);
+          flaky.push(...tests);
+          addFlaky(id, tests);
           bypasses += 1;
           log(`${id}: flaky: ${flaky.join("; ")}`);
           log(`BYPASS ${id} gate: the failed tests of other items passed two runs; replaced 1 write-code try`);
         }
       }
-      if (!r.ok) return { ok: false, cause: r.timedOut ? "gate-time" : "gate-suite", why: `ERROR: the gate command failed: ${command}${r.timedOut ? " (time limit)" : ""}. The full output is in harness/out/gate.log.\n${failed.length ? `The failed tests:\n${failureList(failed)}` : tail(r.out)}` };
+      if (!r.ok) return fail({ ok: false, cause: r.timedOut ? "gate-time" : "gate-suite", why: `ERROR: the gate command failed: ${command}${r.timedOut ? " (time limit)" : ""}. The full output is in harness/out/gate.log.\n${failed.length ? `The failed tests:\n${failureList(failed)}` : tail(r.out)}` });
       if (config.suiteBudgetSeconds && command === config.gate.at(-1) && r.seconds > config.suiteBudgetSeconds) log(`${id ?? "gate"}: the suite took ${r.seconds} s, more than the budget of ${config.suiteBudgetSeconds} s`);
     }
     for (const file of specs("")) {

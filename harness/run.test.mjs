@@ -77,7 +77,8 @@ else print({ success: true });
 `;
 
 // The gate and the item test of the small repository. Each line of a test file names a file that must exist.
-// A line in quotes holds the tags. The line ONCE fails on the first run only. The run writes a results file like Playwright.
+// A line in quotes holds the tags. The line ONCE fails on the first run only. The line HANG prints one line and then waits:
+// on SIGINT it marks its test "interrupted". The run writes a results file like Playwright.
 const CHECK = `
 import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 const dir = "e2e/workflows";
@@ -87,20 +88,35 @@ const specs = files.map((f) => {
   const tags = lines.filter((l) => l.startsWith('"')).join(" ").match(/@[A-Za-z0-9-]+/g) ?? [];
   const once = lines.includes("ONCE") && !existsSync(".once");
   if (once) writeFileSync(".once", "");
-  const missing = lines.filter((l) => !l.startsWith('"') && l !== "ONCE" && !existsSync(l));
+  const missing = lines.filter((l) => !l.startsWith('"') && l !== "ONCE" && l !== "HANG" && !existsSync(l));
   const ok = !once && missing.length === 0;
-  return { title: f, file: f, line: 1, tags, ok, missing, tests: [{ results: [{ error: ok ? undefined : { message: "\\x1b[31mERROR: needs " + (missing.join(", ") || "a second run") + "\\x1b[39m" } }] }] };
+  return { title: f, file: f, line: 1, tags, ok, missing, hang: lines.includes("HANG"), tests: [{ results: [{ error: ok ? undefined : { message: "\\x1b[31mERROR: needs " + (missing.join(", ") || "a second run") + "\\x1b[39m" } }] }] };
 });
 mkdirSync("test-results", { recursive: true });
-writeFileSync("test-results/results.json", JSON.stringify({ suites: [{ specs }] }));
-for (const s of specs) if (!s.ok) { console.log("ERROR: " + s.title + " needs " + (s.missing.join(", ") || "a second run")); process.exit(1); }
+const hang = specs.filter((s) => s.hang);
+if (hang.length) {
+  process.on("SIGINT", () => { writeFileSync("test-results/results.json", JSON.stringify({ suites: [{ specs: hang.map((s) => ({ ...s, ok: false, tests: [{ results: [{ status: "interrupted" }] }] })) }] })); process.exit(130); });
+  console.log("test rig::slow has been running for over 60 seconds");
+  setInterval(() => {}, 1000);
+} else {
+  writeFileSync("test-results/results.json", JSON.stringify({ suites: [{ specs }] }));
+  for (const s of specs) if (!s.ok) { console.log("ERROR: " + s.title + " needs " + (s.missing.join(", ") || "a second run")); process.exit(1); }
+}
 `;
 
 // The Rust tests of the small repository: they fail when the file "broken" or "harness/out/broken" exists. Each run adds its arguments and its target folder to a mark.
+// The file "harness/out/rust-fails" makes the test patch_dimmer fail with the output of cargo test: always, or "once" on the first run only.
 const RUST = `
-import { existsSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync, writeFileSync } from "node:fs";
 writeFileSync("harness/out/rust-ran", JSON.stringify({ args: process.argv.slice(2).join(" "), target: process.env.CARGO_TARGET_DIR ?? null }) + "\\n", { flag: "a" });
 if (existsSync("broken") || existsSync("harness/out/broken")) { console.log("ERROR: a Rust test fails"); process.exit(1); }
+const fails = existsSync("harness/out/rust-fails") && (readFileSync("harness/out/rust-fails", "utf8") !== "once" || !existsSync("harness/out/rust-once"));
+if (fails) {
+  writeFileSync("harness/out/rust-once", "");
+  console.log("     Running tests/patch.rs (target/debug/deps/patch-1)\\n\\nrunning 2 tests\\ntest patch_dimmer ... FAILED\\ntest patch_rgb ... ok\\n\\nfailures:\\n\\n---- patch_dimmer stdout ----\\n\\nthread 'patch_dimmer' panicked at crates/rig/tests/patch.rs:7:5:\\nassertion \`left == right\` failed\\n  left: 0\\n right: 255\\nnote: run with \`RUST_BACKTRACE=1\` environment variable to display a backtrace\\n\\n\\nfailures:\\n    patch_dimmer\\n\\ntest result: FAILED. 1 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s\\n");
+  console.log("error: test failed, to rerun pass \`-p rig --test patch\`");
+  process.exit(101);
+}
 `;
 
 const sh = (command, cwd, env = {}) => spawnSync(command, { cwd, shell: true, encoding: "utf8", env: { ...process.env, ...env } });
@@ -113,7 +129,7 @@ function makeRepo(items, scenario) {
   mkdirSync(join(root, "harness"), { recursive: true });
   mkdirSync(stub);
   for (const part of ["run.mjs", "hook.mjs", "prompts", "schemas"]) cpSync(join(HERE, part), join(root, "harness", part), { recursive: true });
-  const config = { ...JSON.parse(readFileSync(join(HERE, "config.json"), "utf8")), first: [], sequence: ["Workflows", "Harness"], needsTest: ["Workflows"], owner: ["NIGHT"], mayChangeGate: [], external: [], sizeOf: {}, before: {}, gate: ["node check.mjs"], itemTest: "node check.mjs {files}", results: "test-results/results.json", transcripts: join(base, "transcripts"), scoutTranscripts: join(base, "copilot"), triage: "node check.mjs {tests}", reworkGate: ["node rust.mjs"], rustTest: "node rust.mjs {crate} {targets}" };
+  const config = { ...JSON.parse(readFileSync(join(HERE, "config.json"), "utf8")), first: [], sequence: ["Workflows", "Harness"], needsTest: ["Workflows"], owner: ["NIGHT"], mayChangeGate: [], external: [], sizeOf: {}, before: {}, gate: ["node check.mjs"], itemTest: "node check.mjs {files}", results: "test-results/results.json", transcripts: join(base, "transcripts"), scoutTranscripts: join(base, "copilot"), triage: "node check.mjs {tests}", rustTriage: "node rust.mjs {rerun} -- --exact {tests}", reworkGate: ["node rust.mjs"], rustTest: "node rust.mjs {crate} {targets}" };
   writeFileSync(join(root, "harness/config.json"), JSON.stringify(config));
   writeFileSync(join(root, "check.mjs"), CHECK);
   writeFileSync(join(root, "rust.mjs"), RUST);
@@ -767,20 +783,36 @@ const gates = [
   { name: "a failed test of another item that passes two reruns passes the gate with a flaky line", spec: 'ONCE\n"@FIRST"', item: "NEW", want: 0, log: /NEW: flaky: e2e\/workflows\/first\.spec\.ts:1 e2e\/workflows\/first\.spec\.ts\n.*BYPASS NEW gate: the failed tests of other items passed two runs/ },
   { name: "a failed test of the item gets no rerun", spec: 'ONCE\n"@FIRST"', item: "FIRST", want: 1, log: /^$/, out: /The failed tests:\n- e2e\/workflows\/first\.spec\.ts:1 e2e\/workflows\/first\.spec\.ts\n {4}ERROR: needs a second run$/m },
   { name: "a failed test in a file that the change touches gets no rerun", spec: 'ONCE\n"@FIRST"', item: "NEW", touch: true, want: 1, log: /^$/ },
+  { name: "a suite that prints no line stops, and the gate names the tests that did not end", spec: 'HANG\n"@FIRST"', item: "NEW", config: { timeoutMinutes: { gate: 1, silent: 0.05 } }, want: 1, log: /^$/,
+    out: /printed no line for 0\.05 minutes, and the gate stopped it: node check\.mjs\.[\s\S]*These tests did not end:\n- rig::slow\n- e2e\/workflows\/first\.spec\.ts:1 e2e\/workflows\/first\.spec\.ts$/m,
+    failures: "harness/out/NEW/failures-gate.txt" },
+  { name: "the gate keeps the order of stdout and stderr", spec: '"@FIRST"', config: { gate: ["node -e \"const say = (s, t) => setTimeout(() => s.write(t), t.length * 100); say(process.stdout, 'a\\n'); say(process.stderr, 'bb\\n'); say(process.stdout, 'ccc\\n'); setTimeout(() => process.exit(1), 500)\""] }, want: 1, log: /^$/, out: /^a\nbb\nccc$/m },
+  { name: "a failed Rust test gives its panic and its crate, and its failure list stays", spec: '"@FIRST"', item: "NEW", files: { "harness/out/rust-fails": "always" }, config: { gate: ["node check.mjs", "node rust.mjs"] }, want: 1, log: /^$/,
+    out: /The failed tests:\n- crates\/rig\/tests\/patch\.rs:7 patch_dimmer \(crate rig\)\n {4}assertion `left == right` failed\n {6}left: 0\n {5}right: 255$/m, failures: "harness/out/NEW/failures-gate.txt" },
+  { name: "a failed Rust test of another item that passes two reruns passes the gate, and flaky.json has it", spec: '"@FIRST"', item: "NEW", files: { "harness/out/rust-fails": "once" }, config: { gate: ["node check.mjs", "node rust.mjs"] }, want: 0,
+    log: /NEW: flaky: crates\/rig\/tests\/patch\.rs:7 patch_dimmer\n.*BYPASS NEW gate/,
+    after: (r) => {
+      assert.deepEqual(JSON.parse(readFileSync(join(r.root, "harness/out/flaky.json"), "utf8")).map((f) => [f.item, f.test]), [["NEW", "crates/rig/tests/patch.rs:7 patch_dimmer"]]);
+      assert.deepEqual(readFileSync(join(r.root, "harness/out/rust-ran"), "utf8").trim().split("\n").map((l) => JSON.parse(l).args), ["", "-p rig --test patch -- --exact patch_dimmer", "-p rig --test patch -- --exact patch_dimmer"]);
+    } },
 ];
 for (const c of gates) {
   test(`gate: ${c.name}`, () => {
     const r = makeRepo(["FIRST First workflow."], {});
     r.file("e2e/workflows/first.spec.ts", c.spec);
+    if (c.config) { const path = join(r.root, "harness/config.json"), config = JSON.parse(readFileSync(path, "utf8")); r.file("harness/config.json", JSON.stringify({ ...config, ...c.config, timeoutMinutes: { ...config.timeoutMinutes, ...c.config.timeoutMinutes } })); }
     r.git("add -A");
     r.git("commit -q -m spec");
+    for (const [path, text] of Object.entries(c.files ?? {})) r.file(path, text);
     if (c.touch) r.file("e2e/workflows/first.spec.ts", `${c.spec}\n`);
     const out = r.run(c.item ? `gate --item ${c.item}` : "gate");
     assert.equal(out.status, c.want, out.stdout);
     if (c.out) assert.match(out.stdout, c.out);
     const runLog = existsSync(join(r.root, "harness/out/run.log")) ? readFileSync(join(r.root, "harness/out/run.log"), "utf8") : "";
     assert.match(runLog.trim(), c.log);
+    if (c.failures) assert.equal(readFileSync(join(r.root, c.failures), "utf8"), `${out.stdout.trimEnd()}\n`, "the failure list stays");
     if (c.again) assert.match(r.run("gate").stdout, /already/);
+    c.after?.(r);
   });
 }
 
