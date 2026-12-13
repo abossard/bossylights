@@ -77,7 +77,7 @@ else print({ success: true });
 `;
 
 // The gate and the item test of the small repository. Each line of a test file names a file that must exist.
-// A line in quotes holds the tags. The line ONCE fails on the first run only. The line HANG prints one line and then waits:
+// A line in quotes holds the tags, and a line that starts with // is a comment. The line ONCE fails on the first run only. The line HANG prints one line and then waits:
 // on SIGINT it marks its test "interrupted". The run writes a results file like Playwright.
 const CHECK = `
 import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
@@ -88,7 +88,7 @@ const specs = files.map((f) => {
   const tags = lines.filter((l) => l.startsWith('"')).join(" ").match(/@[A-Za-z0-9-]+/g) ?? [];
   const once = lines.includes("ONCE") && !existsSync(".once");
   if (once) writeFileSync(".once", "");
-  const missing = lines.filter((l) => !l.startsWith('"') && l !== "ONCE" && l !== "HANG" && !existsSync(l));
+  const missing = lines.filter((l) => !l.startsWith('"') && !l.startsWith("//") && l !== "ONCE" && l !== "HANG" && !existsSync(l));
   const ok = !once && missing.length === 0;
   return { title: f, file: f, line: 1, tags, ok, missing, hang: lines.includes("HANG"), tests: [{ results: [{ error: ok ? undefined : { message: "\\x1b[31mERROR: needs " + (missing.join(", ") || "a second run") + "\\x1b[39m" } }] }] };
 });
@@ -661,15 +661,15 @@ const steps = [
     check: (r) => { assert.equal(r.plan().FIRST, true); assert.match(readFileSync(join(r.root, "harness/out/FIRST/review-prompt.md"), "utf8"), /already there.*The fader already sets the value\./s); },
   },
   {
-    name: "the first slice on an unchanged tree starts at its write-tests step with the scout report of its parent",
+    name: "the first slice after a change of only the docs and the harness starts at its write-tests step with the scout report of its parent",
     work: [
       { want: { phase: "scout", id: "FIRST" }, files: { "harness/out/FIRST/scout.md": "- The cue list works." } },
       { want: { phase: "size-item", id: "FIRST" }, answer: { slices: [{ name: "THIN", text: "Thin slice.", size: "normal" }, { name: "MORE", text: "Second slice.", size: "normal" }] } },
-      { want: { result: "split", id: "FIRST" } },
+      { want: { result: "split", id: "FIRST" }, files: { "DECISIONS.md": "- One.\n", "GLOSSARY.md": "- Cue.\n", "PLAN-HISTORY.md": "- Old.\n", "harness/prompts/scout.md": "Scout.\n" } },
       { want: { phase: "write-tests", id: "THIN", attempt: 1 } },
     ],
     check: (r) => {
-      assert.match(readFileSync(join(r.root, "harness/out/THIN/scout.md"), "utf8"), new RegExp(`^From the scout of FIRST at ${r.git("rev-parse HEAD~1").slice(0, 8)}\n\n- The cue list works\.`));
+      assert.match(readFileSync(join(r.root, "harness/out/THIN/scout.md"), "utf8"), new RegExp(`^From the scout of FIRST at ${r.git("rev-parse HEAD~2").slice(0, 8)}\n\n- The cue list works\.`));
       assert.match(readFileSync(join(r.root, "harness/out/run.log"), "utf8"), /BYPASS THIN write-tests 1: use the scout report of FIRST; replaced the scout step/);
     },
   },
@@ -904,6 +904,38 @@ for (const c of gates) {
     if (c.failures) assert.equal(readFileSync(join(r.root, c.failures), "utf8"), `${out.stdout.trimEnd()}\n`, "the failure list stays");
     if (c.again) assert.match(r.run("gate").stdout, /already/);
     c.after?.(r);
+  });
+}
+
+// The gate of a push (DOCS-PUSH): a push that changes only the docs and the harness runs the harness tests and the browser tests that read a changed file.
+// Each other push runs the full suite. A test that names a file only in a comment does not read it.
+const pushes = [
+  { name: "a push that changes only the docs and the harness runs the harness tests and the browser tests that read a changed file", files: { "DECISIONS.md": "- Two.\n", "PLAN-HISTORY.md": "- Old.\n", "harness/prompts/scout.md": "Scout.\n" }, docs: true, ran: ["e2e/workflows/decisions.spec.ts"] },
+  { name: "a push that changes only the plan runs no browser test that names the plan in a comment", files: { "PLAN.md": "# Plan\n" }, docs: true, ran: null },
+  { name: "a push that also changes code runs the full suite", files: { "DECISIONS.md": "- Two.\n", "ui/main.ts": "x" }, docs: false, ran: ["e2e/workflows/decisions.spec.ts", "e2e/workflows/first.spec.ts"] },
+];
+for (const c of pushes) {
+  test(`gate: ${c.name}`, () => {
+    const r = makeRepo(["FIRST First workflow."], {});
+    const path = join(r.root, "harness/config.json");
+    r.file("harness/config.json", JSON.stringify({ ...JSON.parse(readFileSync(path, "utf8")), docsGate: ["node -e \"require('fs').writeFileSync('harness/out/docs-ran', '')\""] }));
+    r.file("DECISIONS.md", "- One.\n");
+    r.file("e2e/workflows/decisions.spec.ts", 'DECISIONS.md\n"@FIRST"');
+    r.file("e2e/workflows/first.spec.ts", '// PLAN.md\n"@FIRST"');
+    r.git("add -A");
+    r.git("commit -q -m specs");
+    r.git("push -q origin main");
+    for (const [file, text] of Object.entries(c.files)) r.file(file, text);
+    r.git("add -A");
+    r.git("commit -q -m change");
+    const out = r.run("gate");
+    assert.equal(out.status, 0, out.stdout);
+    assert.equal(existsSync(join(r.root, "harness/out/docs-ran")), c.docs);
+    const results = join(r.root, "test-results/results.json");
+    assert.deepEqual(existsSync(results) ? JSON.parse(readFileSync(results, "utf8")).suites[0].specs.map((x) => x.file).sort() : null, c.ran);
+    const runLog = existsSync(join(r.root, "harness/out/run.log")) ? readFileSync(join(r.root, "harness/out/run.log"), "utf8") : "";
+    assert.equal(/gate: the push changes only .*, not the full suite\./.test(runLog), c.docs, runLog);
+    assert.match(r.run("gate").stdout, /already/, "the tree passed");
   });
 }
 

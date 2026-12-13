@@ -19,7 +19,7 @@ import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
-import { dirname, join, relative, resolve } from "node:path";
+import { basename, dirname, join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
@@ -74,6 +74,8 @@ const CLOCK = /\b(setTimeout|waitForTimeout|Date\.now|performance\.now|sleep|Ins
 // A count of frames or ticks compared with a number literal, for example `frames().length).toBe(10)` or `assert_eq!(frames.len(), 10)`. A delta such as `last + 2` is not a literal.
 // A check in a test: `expect(...)`, `expect.poll(...)`, `assert!(...)`, `assert_eq!(...)` or `assert.equal(...)`.
 const CHECK = /\bexpect(\.\w+)?\s*\(|\bassert(_eq|_ne)?!\s*\(|\bassert\.\w+\(/;
+// The files of a push that need no full suite (DOCS-PUSH): the plan, its history, the decisions, the glossary and the harness.
+const DOCS = /^(PLAN\.md|PLAN-HISTORY\.md|DECISIONS\.md|GLOSSARY\.md|harness\/)/;
 const FRAME_COUNT = /\b(frames|ticks)(\(\))?(?:(\.len\(\)|\.length)\)*\s*,|(\.len\(\)|\.length)?\)*\s*(\.to\w+\(|[=!<>]=+|[<>]))\s*[1-9]\d*\b(?!\s*[-+*/.])/i;
 
 // A test in e2e/ that makes a target folder of its own, or runs cargo: a quoted "cargo" or a `cargo` command.
@@ -488,6 +490,25 @@ function makeHarness(root) {
     return { ok: true, bypasses, flaky };
   }
 
+  /** DOCS-PUSH: a push that changes only the docs and the harness runs the harness tests and the browser tests that read a changed file,
+   * not the full suite. It gives null for each other push: the gate then runs the full suite (Q54). */
+  function docsGate() {
+    const diff = config.push ? git(`diff --name-only ${config.push.remote}/${config.push.branch} HEAD`) : null;
+    const files = diff?.ok ? diff.out.split("\n").filter(Boolean) : [];
+    if (!files.length || !files.every((f) => DOCS.test(f))) return null;
+    const readers = specs("").filter((spec) => read(spec).split("\n").some((line) => !COMMENT.test(line) && files.some((f) => line.includes(basename(f)))));
+    const commands = [...(config.docsGate ?? []), ...(readers.length ? [config.itemTest.replace("{files}", readers.join(" "))] : [])];
+    log(`gate: the push changes only ${files.join(", ")}. The gate runs ${commands.join(" and ")}, not the full suite.`);
+    const logPath = join(out, "gate.log");
+    writeFileSync(logPath, "");
+    for (const command of commands) {
+      const r = watch(command, { cwd: root, silentMs: config.timeoutMinutes.silent * 60_000, timeoutMs: config.timeoutMinutes.gate * 60_000 });
+      writeFileSync(logPath, `$ ${command}\n${r.out}\n`, { flag: "a" });
+      if (!r.ok) return { ok: false, why: `ERROR: the gate command failed: ${command}. The full output is in harness/out/gate.log.\n${tail(r.out)}` };
+    }
+    return { ok: true, docs: true };
+  }
+
   /** Take back what only the script can change. It gives the reason when an agent changed a protected file. */
   function guard(s) {
     const hidden = hiddenFiles();
@@ -601,11 +622,11 @@ function makeHarness(root) {
     if (!n.item) return stopWith(n.stop);
     const id = n.item.id;
     const s = { ...base, item: { id, text: n.item.text }, phase: needsTest(id) ? "scout" : "write-code", files: testFiles(id) };
-    // The first slice after a split uses the scout report of its parent, when only PLAN.md changed since that scout started.
+    // The first slice after a split uses the scout report of its parent, when only the docs and the harness changed since that scout started (DOCS-PUSH).
     const parent = n.item.parent, headFile = parent && join(out, parent, "scout-head"), report = parent && join(out, parent, "scout.md");
     const head = headFile && existsSync(headFile) && existsSync(report) ? readFileSync(headFile, "utf8").trim() : null;
     const diff = head && items.find((it) => it.parent === parent)?.id === id ? git(`diff --name-only ${head}..HEAD`) : null;
-    const reuse = s.phase === "scout" && diff?.ok && diff.out.split("\n").filter(Boolean).every((f) => f === "PLAN.md");
+    const reuse = s.phase === "scout" && diff?.ok && diff.out.split("\n").filter(Boolean).every((f) => DOCS.test(f));
     if (reuse) {
       mkdirSync(join(out, id), { recursive: true });
       writeFileSync(join(out, id, "scout.md"), `From the scout of ${parent} at ${head.slice(0, 8)}\n\n${readFileSync(report, "utf8")}`);
@@ -944,7 +965,7 @@ function makeHarness(root) {
     return { result: "report", path: "harness/out/REPORT.txt" };
   }
 
-  return { config, out, read, gate, gatePassed, markGatePass, dirty, next, done, agent, pane, bypass, abort, retryFromZero, changeLockedTests, take, report, loadState, progress, log };
+  return { config, out, read, gate, docsGate, gatePassed, markGatePass, dirty, next, done, agent, pane, bypass, abort, retryFromZero, changeLockedTests, take, report, loadState, progress, log };
 }
 
 // ---------- the command line
@@ -967,9 +988,9 @@ function main(argv) {
   if (command === "change-locked-tests" || command === "repair-code") return print(h.changeLockedTests(argv[1], command === "change-locked-tests" ? "change-locked-tests" : "write-code")).error ? 2 : 0;
   if (command === "gate") {
     if (h.gatePassed() && !h.dirty()) { console.log("The gate passed on this tree already."); return 0; }
-    const g = h.gate(want);
+    const g = (!want && !h.dirty() && h.docsGate()) || h.gate(want);
     if (g.ok && !h.dirty()) h.markGatePass();
-    console.log(g.ok ? "The gate passes." : g.why);
+    console.log(g.ok ? (g.docs ? "The push changes only the docs and the harness. Their tests pass." : "The gate passes.") : g.why);
     return g.ok ? 0 : 1;
   }
   if (command === "report") { print(h.report()); return 0; }
