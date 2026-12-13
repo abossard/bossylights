@@ -821,6 +821,31 @@ for (const c of returns) {
   });
 }
 
+test("report: the owner gets the step now, the commits, each blocked item with its question, the W, the flaky tests and the last suite", () => {
+  const r = makeRepo(["FIRST First workflow.", "SECOND Second workflow."], { "size-item": [one], "write-tests": [writeTestsStep], "write-code": [writeCodeStep, { answer: { status: "needs_owner", question: "Which colour?", recommendation: "Red, as the rig gives." } }], review: [pass] });
+  assert.equal(r.run().status, 1);
+  r.git('commit --allow-empty -q -m "OTHER: Other work" -m "Tokens: W 1.50M (workers 1.50M, scout 0k, orchestrator 0k), calls 9, bypasses 0"');
+  r.file("harness/out/flaky.json", JSON.stringify([{ at: "2000-01-01 00:00:00+00:00", item: "FIRST", test: "e2e/workflows/x.spec.ts:4 fades" }]));
+  const report = () => { assert.deepEqual(r.step("report"), { result: "report", path: "harness/out/REPORT.txt" }); return readFileSync(join(r.root, "harness/out/REPORT.txt"), "utf8"); };
+  const [other, first, start] = r.git("log --format=%h -3").split("\n");
+  const time = "\\d{4}-\\d\\d-\\d\\d \\d\\d:\\d\\d:\\d\\d[+-]\\d\\d:\\d\\d";
+  assert.match(report(), new RegExp(`^This report is from ${time}\\.
+No step is active\\.
+This is the first report\\. The log has 3 commits in the last 24 hours\\.
+- ${other} OTHER: Other work
+- ${first} FIRST: First workflow
+- ${start} start
+The harness has 1 blocked item\\.
+- SECOND\\. Question: Which colour\\? Recommendation: Red, as the rig gives\\.
+The W of these commits and of the active step is 1\\.50M\\.
+The gate found 1 flaky test since the last report\\.
+- e2e/workflows/x\\.spec\\.ts:4 fades \\(item FIRST\\)
+The last suite started at ${time}\\. It took \\d+ s and it passed\\.
+$`));
+  assert.equal(r.step("start-next-item --item SECOND").phase, "scout");
+  assert.match(report(), /^This report is from .*\nThe item SECOND is in the step scout, try 1\.\nThe log has no commits since the last report\.\nThe harness has 1 blocked item\.\n.*\nThe W of these commits and of the active step is 0k\.\nThe gate found no flaky tests since the last report\.\n/);
+});
+
 test("steps: the harness waits for the items of a different session", () => {
   const r = makeRepo({ Cuts: ["CUT A cut."], Harness: ["TOOL A harness tool."] }, {});
   const path = join(r.root, "harness/config.json");

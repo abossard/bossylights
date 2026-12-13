@@ -11,7 +11,7 @@
 //     node harness/run.mjs build-plan [--once] [--item W5]
 //   Panes: workers in TUIOS panes do the steps. A receipt that needs a decision goes to harness/out/wake.json, with exit code 4.
 //     node harness/run.mjs build-plan --panes tuios [--once] [--item W5]
-// More commands: status, gate, retry-from-zero <id>, stash-active-step, do-external-items (do the items that a different session had),
+// More commands: status, report (a short status for the owner in harness/out/REPORT.txt), gate, retry-from-zero <id>, stash-active-step, do-external-items (do the items that a different session had),
 //   change-locked-tests <id> (the owner allows a change in a locked test: the blocked work comes back, and the test agent changes the tests).
 //   repair-code <id> (the blocked work comes back, and a new write-code step repairs it with the reason of the block).
 
@@ -429,8 +429,10 @@ function makeHarness(root) {
     };
     for (const command of rework(id) ? [...config.gate, ...(config.reworkGate ?? [])] : [...config.gate, ...rust]) {
       if (config.results) rmSync(join(root, config.results), { force: true });
+      const at = stamp();
       let r = watch(command, { ...limits, env: rust.includes(command) ? { CARGO_TARGET_DIR: join(root, "target") } : {} });
       writeFileSync(logPath, `$ ${command}\n${r.out}\n`, { flag: "a" });
+      if (command === config.gate.at(-1)) writeFileSync(join(out, "suite.json"), `${JSON.stringify({ at, seconds: r.seconds, ok: r.ok })}\n`);
       if (r.silent) {
         const unfinished = [...rustUnfinished(r.out), ...browserUnfinished()];
         return fail({ ok: false, cause: "gate-time", why: `ERROR: the gate command printed no line for ${config.timeoutMinutes.silent} minutes, and the gate stopped it: ${command}. The full output is in harness/out/gate.log.\n${unfinished.length ? `These tests did not end:\n${unfinished.map((t) => `- ${t}`).join("\n")}` : tail(r.out)}` });
@@ -897,7 +899,34 @@ function makeHarness(root) {
     return step(s);
   }
 
-  return { config, out, read, gate, gatePassed, markGatePass, dirty, next, done, agent, pane, bypass, abort, retryFromZero, changeLockedTests, take, loadState, progress, log };
+  /** A short status for the owner in harness/out/REPORT.txt. Each line is a fixed sentence, so no model writes it.
+   * harness/out/report.json keeps the time and the commit of the last report. */
+  function report() {
+    const last = json(join(out, "report.json"), null), now = stamp(), s = loadState();
+    const commits = git(last ? `log --format=%h%x09%s%x09%b%x00 ${last.head}..HEAD` : "log --format=%h%x09%s%x09%b%x00 --since=24.hours").out.split("\0").map((c) => c.trim()).filter(Boolean).map((c) => c.split("\t"));
+    const w = (body) => { const m = /^Tokens: W ([\d.]+)([kM])/m.exec(body ?? ""); return m ? Number(m[1]) * (m[2] === "M" ? 1e6 : 1e3) : 0; };
+    const W = commits.reduce((n, c) => n + w(c[2]), s?.tally ? s.tally.workers + s.tally.scout + s.tally.orchestrator : 0);
+    const questions = existsSync(join(out, "QUESTIONS.md")) ? readFileSync(join(out, "QUESTIONS.md"), "utf8") : "";
+    const entry = (id) => questions.split(/^(?=## )/m).filter((e) => e.startsWith(`## ${id} (blocked`)).at(-1) ?? "";
+    const field = (text, name) => new RegExp(`^- ${name}: (.*)$`, "m").exec(text)?.[1] ?? "none";
+    const blocked = progress().blocked, flaky = json(join(out, "flaky.json"), []).filter((f) => !last || f.at >= last.at), suite = json(join(out, "suite.json"), null);
+    const count = (n, word) => `${n || "no"} ${word}${n === 1 ? "" : "s"}`;
+    const lines = [`This report is from ${now}.`,
+      s ? `The item ${s.item.id} is in the step ${s.phase}, try ${s.attempt}.` : "No step is active.",
+      last ? `The log has ${count(commits.length, "commit")} since the last report.` : `This is the first report. The log has ${count(commits.length, "commit")} in the last 24 hours.`,
+      ...commits.map((c) => `- ${c[0]} ${c[1]}`),
+      `The harness has ${count(blocked.length, "blocked item")}.`,
+      ...blocked.map((id) => `- ${id}. Question: ${field(entry(id), "Question")} Recommendation: ${field(entry(id), "Recommendation")}`),
+      `The W of these commits and of the active step is ${mega(W)}.`,
+      `The gate found ${count(flaky.length, "flaky test")} since the last report.`,
+      ...flaky.map((f) => `- ${f.test} (item ${f.item})`),
+      suite ? `The last suite started at ${suite.at}. It took ${suite.seconds} s and it ${suite.ok ? "passed" : "failed"}.` : "No suite ran yet."];
+    writeFileSync(join(out, "REPORT.txt"), `${lines.join("\n")}\n`);
+    writeFileSync(join(out, "report.json"), `${JSON.stringify({ at: now, head: git("rev-parse HEAD").out.trim() })}\n`);
+    return { result: "report", path: "harness/out/REPORT.txt" };
+  }
+
+  return { config, out, read, gate, gatePassed, markGatePass, dirty, next, done, agent, pane, bypass, abort, retryFromZero, changeLockedTests, take, report, loadState, progress, log };
 }
 
 // ---------- the command line
@@ -925,6 +954,7 @@ function main(argv) {
     console.log(g.ok ? "The gate passes." : g.why);
     return g.ok ? 0 : 1;
   }
+  if (command === "report") { print(h.report()); return 0; }
   if (command === "status") {
     const s = h.loadState();
     print({ active: s ? { id: s.item.id, phase: s.phase, attempt: s.attempt } : null, next: nextItem(parsePlan(h.read("PLAN.md")), h.config, h.progress().blocked), blocked: h.progress().blocked });

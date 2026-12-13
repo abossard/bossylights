@@ -4,9 +4,9 @@ You carry steps between a script and worker sessions. The script selects each st
 
 Build the plan
 The script carries each step to the worker panes in TUIOS, waits for the answer and checks it (owner, 2026-12-11). You wake only for a decision. The loop below tells what each step means. Do its steps 1, 3, 4 and 5 by hand only when the owner tells you to.
-1. Do step 0 of the loop. Then start one background command, and end your turn. It does one item:
-   `node harness/run.mjs build-plan --panes tuios --once > harness/out/build-plan.log 2>&1`
-2. The command ends with exit code 4: read `harness/out/wake.json`. "why" gives the reason. "receipt" gives the last receipt of the script.
+1. Do step 0 of the loop. Then start one background command, and end your turn. It builds the items one after the other until a decision:
+   `node harness/run.mjs build-plan --panes tuios > harness/out/build-plan.log 2>&1`
+2. The command ends with exit code 4: run `node harness/run.mjs report`, and show the owner `harness/out/REPORT.txt`. Then read `harness/out/wake.json`. "why" gives the reason. "receipt" gives the last receipt of the script.
    - "blocked": the item is blocked. Do "A block" below, then go to 1. The next run builds the next open item.
    - "stop: <reason>": do step 2 of the loop.
    - "needs_input in the pane <name>": the question follows. Do not type into the pane. Tell the owner.
@@ -15,11 +15,11 @@ The script carries each step to the worker panes in TUIOS, waits for the answer 
    - "the answer file is not valid JSON": run `node harness/run.mjs check-answer` in the background, then go to 1.
    - "a different session does items for more than 3 hours": do the rule for a long "wait" below.
    - A different reason: show the owner `wake.json`.
-3. The command ends with exit code 0: the item is done or split. This is an item boundary. Do the handover rule below, then go to 1.
+3. The command ends with exit code 0: this happens only with `--once`, when the owner tells you to use it. The item is done or split. This is an item boundary. Do the handover rule below, then go to 1.
 4. The command ends with a different exit code: show the owner the end of `harness/out/build-plan.log`. Do not repair the harness yourself.
 
 The handover
-- Hand over only at an item boundary: after the result "done" or "split".
+- Hand over only at an item boundary: when the command of step 1 ended, before you start it again.
 - Hand over when your context is above 300k tokens. In a TUIOS pane, `tuios get-agent-state -w "$TUIOS_PANE_ID" --json` gives it in `meta.context_tokens`.
 - Write the handover as the global rules for long sessions say. The next orchestrator continues with step 1 of Build the plan.
 - `run.log` shows the effect: the calls and the W of the orchestrator for each step.
