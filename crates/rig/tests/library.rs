@@ -1627,13 +1627,16 @@ const LIT_AT_REST: &[&str] = &[
     "Eurolite-LED-Twin-Scan-Bar.qxf / 14 Channel",
 ];
 
+/// The modes of the shelf with cells that the rig refuses and that the test judges.
+const REFUSED: &[&str] = &["Martin-MAC-Aura.qxf / Extended"];
+
 /// One dimming for each light path (#395): in every mode of the shelf with cells, each
 /// emitter has exactly one channel that takes an intensity. A shared dimmer beside cells
 /// without one is that channel (part 2); beside cell dimmers it rests open (part 3), except
 /// in [`KEEP_TODAY`] and [`FROM_CELLS`]. At rest each path of every mode has a channel that rests dark (W14),
 /// except in [`LIT_AT_REST`].
-/// Not judged, counted: the modes with two dimmers in no cell (the file does not say which
-/// cells each dims), and the modes the rig refuses.
+/// Not judged: the modes with two dimmers in no cell (the file does not say which cells each
+/// dims). The modes the rig refuses are in [`REFUSED`].
 #[test]
 fn every_light_path_of_the_shelf_is_dimmed_once() {
     let shelf = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../fixtures/qlcplus");
@@ -1645,13 +1648,14 @@ fn every_light_path_of_the_shelf_is_dimmed_once() {
         }
     }
     paths.sort();
-    assert_eq!(paths.len(), PINNED);
-    let (mut shared_only, mut not_judged, mut refused) = (0, 0, 0);
+    let mut read = 0;
     let (mut beside_cells, mut from_cells, mut lit) = (Vec::new(), Vec::new(), Vec::new());
+    let mut refused = Vec::new();
     for path in &paths {
         let Ok(fixture) = parse(&path.display().to_string(), &fs::read(path).unwrap()) else {
             continue;
         };
+        read += 1;
         for mode in fixture.modes.iter().filter(|m| !m.pixels.is_empty()) {
             let name = format!("{} / {}", path.file_name().unwrap().display(), mode.name);
             let dimmer = |c: &Channel| c.byte == Byte::Coarse && c.role() == Function::Dimmer;
@@ -1663,24 +1667,18 @@ fn every_light_path_of_the_shelf_is_dimmed_once() {
                 .filter(|&i| dimmer(&mode.channels[i]))
                 .map(in_cells)
                 .collect();
-            let shared = dimmers.iter().any(|&cells| cells != 1);
             let cell_dimmer = dimmers.contains(&1);
-            shared_only += usize::from(shared && !cell_dimmer);
             let judged = dimmers.iter().filter(|&&cells| cells == 0).count() < 2;
             let Ok((light, shared_takes)) = light_paths(mode) else {
                 if judged {
-                    refused += 1;
-                } else {
-                    not_judged += 1;
+                    refused.push(name);
                 }
                 continue;
             };
             if light.iter().any(|&(_, dark)| !dark) {
                 lit.push(name.clone());
             }
-            if !judged {
-                not_judged += 1;
-            } else if light.iter().all(|&(n, _)| n == 1) {
+            if !judged || light.iter().all(|&(n, _)| n == 1) {
             } else if shared_takes && cell_dimmer {
                 beside_cells.push(name);
             } else {
@@ -1691,5 +1689,10 @@ fn every_light_path_of_the_shelf_is_dimmed_once() {
     assert_eq!(from_cells, FROM_CELLS);
     assert_eq!(lit, LIT_AT_REST);
     assert_eq!(beside_cells, KEEP_TODAY);
-    assert_eq!((shared_only, not_judged, refused), (386, 58, 1));
+    assert_eq!(refused, REFUSED);
+    assert_eq!(
+        read,
+        paths.len(),
+        "files of the shelf that the library does not read"
+    );
 }

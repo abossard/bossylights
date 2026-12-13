@@ -13,7 +13,7 @@ const ADDRESS = 24;
 
 test(
   "every client sees the same library in the same frame: the operator finds a device and a fixture type while the engine time stands still, patches the dimmer from the library and sees 255 at 1/24",
-  { tag: ["@LIBRARY-SAME-FRAME"] },
+  { tag: ["@LIBRARY-SAME-FRAME", "@LIBRARY-FIXED-NUMBERS"] },
   async ({ page, engine: ENGINE, network, clock }) => {
     // 2 clients that ask the engine see the same frame and the same library. The engine has read its library, and no engine frame ran for the 2 questions.
     const desk = await connect(ENGINE);

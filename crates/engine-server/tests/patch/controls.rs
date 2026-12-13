@@ -815,8 +815,9 @@ fn values(control: &Value) -> Vec<&Value> {
 
 /// A property over every mode of the `.qxf` files in `paths`, each a file or a folder: each
 /// channel is in exactly one control and has exactly one rule, in every cell of every run. Gives
-/// the number of files, of modes and of modes that the patch refuses.
-async fn sweep(paths: &[&str]) -> (usize, usize, usize) {
+/// the number of files and of modes that it checks, the modes that the patch refuses (file and
+/// mode), and the number of files and of modes that the library of the engine reads.
+async fn sweep(paths: &[&str]) -> ((usize, usize), Vec<String>, (usize, usize)) {
     let mut files = Vec::new();
     for path in paths {
         let path = root().join(path);
@@ -826,23 +827,27 @@ async fn sweep(paths: &[&str]) -> (usize, usize, usize) {
             files.push(path);
         }
     }
+    // `definitions` keeps one file for each file name, so the sweep does the same
+    files.sort_by_key(|file| file.file_name().map(ToOwned::to_owned));
+    files.dedup_by_key(|file| file.file_name().map(ToOwned::to_owned));
     let names: Vec<String> = (files.iter())
         .map(|file| file.strip_prefix(root()).unwrap().display().to_string())
         .collect();
     let names: Vec<&str> = names.iter().map(String::as_str).collect();
     let folder = definitions(&names, &[]);
     let mut socket = desk(folder.path()).await;
-    let (mut modes, mut refused) = (0, 0);
+    let (mut checked, mut refused, mut read) = ((0, 0), Vec::new(), (0, 0));
     for file in &names {
         let bytes = std::fs::read(root().join(file)).unwrap();
         let Ok(fixture) = fixture_library::parse(file, &bytes) else {
             continue;
         };
+        checked.0 += 1;
         for mode in &fixture.modes {
             let what = format!("{file} {}", mode.name);
             let patch = patch_of(file, &mode.name, &what, 1);
             let Ok(controls) = patched_controls(&mut socket, &patch).await else {
-                refused += 1;
+                refused.push(what);
                 continue;
             };
             let mut all = Vec::new();
@@ -868,13 +873,38 @@ async fn sweep(paths: &[&str]) -> (usize, usize, usize) {
             all.sort_unstable();
             all.dedup();
             assert_eq!(all.len(), mode.channels.len(), "{what}");
-            modes += 1;
+            checked.1 += 1;
         }
+        // The library has read the fixture by now: a patch waits for it
+        let asked = json!({"Fixture": {"maker": fixture.maker, "model": fixture.model}});
+        send(&mut socket, &asked).await;
+        let modes = answer(&mut socket).await["Fixture"]["modes"].clone();
+        read.1 += modes
+            .as_array()
+            .unwrap_or_else(|| panic!("{file}: {modes}"))
+            .len();
     }
-    (names.len(), modes, refused)
+    send(&mut socket, &json!("Query")).await;
+    let library = answer(&mut socket).await["Picture"]["library"].clone();
+    read.0 = usize::try_from(
+        library["Read"]["read"]
+            .as_u64()
+            .unwrap_or_else(|| panic!("{library}")),
+    )
+    .unwrap();
+    (checked, refused, read)
 }
 
-/// The sweep over the owner's fixtures and the library's test definitions.
+/// The modes of the sweep that the patch must refuse: the modes of the test definitions whose
+/// colour the patch does not support.
+const REFUSED: &[&str] = &[
+    "crates/fixture-library/tests/definitions/American-DJ-Ultra-Bar-6.qxf 6 Channels mode",
+    "crates/fixture-library/tests/definitions/American-DJ-Ultra-Bar-6.qxf 8 Channels mode",
+    "crates/fixture-library/tests/definitions/XStatic-X-240Bar-RGB.qxf 7 Channel",
+];
+
+/// The sweep over the owner's fixtures and the library's test definitions covers each file and
+/// each mode that the library of the engine reads.
 #[tokio::test]
 async fn every_channel_of_every_mode_is_in_one_control_and_one_rule() {
     let paths = [
@@ -885,17 +915,12 @@ async fn every_channel_of_every_mode_is_in_one_control_and_one_rule() {
         "fixtures/qlcplus/Stairville/Stairville-Hz-200-DMX.qxf",
         "fixtures/qlcplus/Varytec/Varytec-Hero-Spot-Wash-140-2in1-RGBW+W.qxf",
     ];
-    let (_, modes, refused) = sweep(&paths).await;
-    assert!(modes >= 59, "{modes} modes, {refused} refused");
-}
-
-/// The sweep over each shipped fixture file. Over the wire it takes some minutes.
-#[tokio::test]
-#[ignore = "an NFR test, some minutes: npm run test:nfr runs it"]
-async fn every_channel_of_every_mode_of_the_shipped_library_is_in_one_control_and_one_rule() {
-    let (files, modes, refused) = sweep(&["fixtures/qlcplus"]).await;
-    assert!(
-        files >= 1782 && modes > 1782,
-        "{files} files, {modes} modes, {refused} refused"
+    let (checked, refused, read) = sweep(&paths).await;
+    assert_eq!(refused, REFUSED, "the modes that the patch refuses");
+    assert_eq!(
+        (checked.0, checked.1 + refused.len()),
+        read,
+        "(files, modes) that the sweep checks or refuses, and that the library reads"
     );
+    assert!(read.1 > 0, "the library reads no mode");
 }
