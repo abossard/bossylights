@@ -402,7 +402,6 @@ struct Picture {
     looks: Arc<[SavedLook]>,
     buttons: Arc<[Button]>,
     pages: u16,
-    locked: bool,
     priorities: Arc<[LookPriority]>,
     fade_outs: Arc<[LookFadeOut]>,
     solo_groups: Arc<[LookSoloGroup]>,
@@ -440,7 +439,6 @@ impl Picture {
                     .get_or_init(|| moment.looks.buttons().collect()),
             ),
             pages: moment.looks.pages(),
-            locked: moment.looks.locked(),
             default_fade_out: moment.looks.default_fade_out(),
             priorities: Arc::clone(
                 moment
@@ -2149,7 +2147,7 @@ fn picture(now: &Picture, show: ShowFile) -> Option<String> {
         looks: &now.looks,
         buttons: &now.buttons,
         pages: now.pages,
-        locked: now.locked,
+        locked: now.snapshot.performance().locked,
         priorities: &now.priorities,
         fade_outs: &now.fade_outs,
         solo_groups: &now.solo_groups,
@@ -2319,7 +2317,8 @@ fn changed(last: &Picture, now: &Picture, show: ShowFile) -> Option<String> {
     let looks = new_looks.then_some(now.looks.as_ref());
     let buttons = new_looks.then_some(now.buttons.as_ref());
     let pages = new_looks.then_some(now.pages);
-    let locked = new_looks.then_some(now.locked);
+    let lock = now.snapshot.performance().locked;
+    let locked = (last.snapshot.performance().locked != lock).then_some(lock);
     let priorities = new_looks.then_some(now.priorities.as_ref());
     let fade_outs = new_looks.then_some(now.fade_outs.as_ref());
     let solo_groups = new_looks.then_some(now.solo_groups.as_ref());

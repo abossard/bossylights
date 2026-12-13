@@ -225,8 +225,8 @@ pub enum Reply<'a> {
         /// The number of pages of Execute when the looks changed since the last message,
         /// else `None`.
         pages: Option<u16>,
-        /// Whether Execute is locked (Q23) when the looks changed since the last message,
-        /// else `None`.
+        /// Whether Execute is locked (Q23) when it changed since the last message, else
+        /// `None`.
         locked: Option<bool>,
         /// The priority level of every saved look when the looks changed since the last
         /// message, else `None`.

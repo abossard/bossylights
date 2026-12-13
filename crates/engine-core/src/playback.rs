@@ -82,9 +82,6 @@ pub enum LookCommand {
         look: u16,
         playback: crate::Playback,
     },
-    LockExecute {
-        on: bool,
-    },
     SetPriorityLevel {
         look: u16,
         priority: PriorityLevel,

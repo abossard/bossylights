@@ -1,10 +1,11 @@
 //! The front prepares a command off its lock and admits it under it
 //! (`docs/history/looks-slice-3.md`, "Prepare an edit" and "Admit"). A press is admitted
 //! while another client's edit is still being prepared. A refused admission, for a stale
-//! base, a full queue or an edit the project refuses, keeps the project, the patch and
-//! the looks (what the show file saves) and the next DMX frame. The tick is stepped, so a
-//! held tick takes no command and a full queue stays full. Over `/api`, a press needs no
-//! thread of the blocking pool, and an edit admitted after `Stop` is refused.
+//! base, a full queue, an edit the project refuses or a change of the layout prepared
+//! before Lock, keeps the project, the patch and the looks (what the show file saves) and
+//! the next DMX frame. The tick is stepped, so a held tick takes no command and a full
+//! queue stays full. Over `/api`, a press needs no thread of the blocking pool, and an
+//! edit admitted after `Stop` is refused.
 
 mod common;
 mod test_waits;
@@ -15,7 +16,7 @@ use engine::{
     Adapter, Begun, ChannelNumbers, Color, Command, Engine, Event, Fixture, Outcome, OutputKind,
     OutputNumber, PlayId, QUEUE, Refusal, RunNumbers, Sender, Target, Text, Universes, Wakes,
 };
-use engine_core::PLAYS;
+use engine_core::{GridCell, PLAYS};
 use serde_json::{Value, json};
 use std::path::Path;
 use std::sync::Arc;
@@ -237,8 +238,13 @@ enum Before {
     PlaysFull,
 }
 
-/// (what, the command, what came before it, why it is refused)
-type Case = (&'static str, fn(PlayId) -> Command, Before, Refusal);
+/// (what, the command, what came before it, each refusal that is right for it)
+type Case = (
+    &'static str,
+    fn(PlayId) -> Command,
+    Before,
+    &'static [Refusal],
+);
 
 #[test]
 fn a_refused_admission_keeps_the_project_the_looks_and_the_next_frame() {
@@ -247,6 +253,7 @@ fn a_refused_admission_keeps_the_project_the_looks_and_the_next_frame() {
         name: text("renamed"),
     };
     let record_cue = || Command::Record;
+    let lock = || Command::LockExecute { on: true };
     // RGB DDP sends 510 channels of universe 1: a PAR at 1:510 would lose two
     let ddp = || Command::SetOutput {
         output: OutputNumber::try_from(2).unwrap(),
@@ -257,13 +264,13 @@ fn a_refused_admission_keeps_the_project_the_looks_and_the_next_frame() {
         universes: RunNumbers { first: 1, count: 1 },
         rate: None,
     };
-    let cases: [Case; 11] = [
+    let cases: [Case; 12] = [
         // stale base: another client's edit admitted while this one was prepared
         (
             "a record over a renamed patch",
             |_| Command::Record,
             Before::Admitted(rename),
-            Refusal::Stale,
+            &[Refusal::Stale],
         ),
         (
             "a start over new looks",
@@ -275,7 +282,7 @@ fn a_refused_admission_keeps_the_project_the_looks_and_the_next_frame() {
                 level: u8::MAX,
             },
             Before::Admitted(record_cue),
-            Refusal::Stale,
+            &[Refusal::Stale],
         ),
         (
             "a move over new looks",
@@ -287,20 +294,20 @@ fn a_refused_admission_keeps_the_project_the_looks_and_the_next_frame() {
                 },
             },
             Before::Admitted(record_cue),
-            Refusal::Stale,
+            &[Refusal::Stale],
         ),
         (
             "a patch over a new output",
             |_| par(510),
             Before::Admitted(ddp),
-            Refusal::Stale,
+            &[Refusal::Stale],
         ),
         // exhausted credits: no place in the queue
         (
             "a record",
             |_| Command::Record,
             Before::Full,
-            Refusal::QueueFull,
+            &[Refusal::QueueFull],
         ),
         (
             "a start",
@@ -312,13 +319,13 @@ fn a_refused_admission_keeps_the_project_the_looks_and_the_next_frame() {
                 level: u8::MAX,
             },
             Before::Full,
-            Refusal::QueueFull,
+            &[Refusal::QueueFull],
         ),
         (
             "a release",
             |play| Command::ReleaseHold { play },
             Before::Full,
-            Refusal::QueueFull,
+            &[Refusal::QueueFull],
         ),
         // every play slot taken
         (
@@ -331,29 +338,42 @@ fn a_refused_admission_keeps_the_project_the_looks_and_the_next_frame() {
                 level: u8::MAX,
             },
             Before::PlaysFull,
-            Refusal::PlayFull,
+            &[Refusal::PlayFull],
         ),
         // refused edits
         (
             "an unpatch under a play",
             |_| Command::Unpatch { fixture: 1 },
             Before::Nothing,
-            Refusal::LookInUse { look: 1 },
+            &[Refusal::LookInUse { look: 1 }],
         ),
         (
             "removing a playing look",
             |_| Command::RemoveLook { look: 1 },
             Before::Nothing,
-            Refusal::LookInUse { look: 1 },
+            &[Refusal::LookInUse { look: 1 }],
         ),
         (
             "unpatching the fixture of an idle cue stack",
             |_| Command::Unpatch { fixture: 2 },
             Before::IdleCue,
-            Refusal::LookInUse { look: 3 },
+            &[Refusal::LookInUse { look: 3 }],
+        ),
+        // Lock is not in the looks (LOCK-LIVE): a move of a button prepared before another
+        // client's Lock is refused all the same. Over `/api` a stale base prepares again
+        // and gets `Locked`.
+        (
+            "a move of a button prepared before Lock",
+            |_| Command::MoveButton {
+                look: 1,
+                page: 1,
+                cell: GridCell(3, 2),
+            },
+            Before::Admitted(lock),
+            &[Refusal::Stale, Refusal::Locked],
         ),
     ];
-    for (name, command, before, refusal) in cases {
+    for (name, command, before, refusals) in cases {
         let (mut front, play) = Front::start();
         let command = command(play);
         // An opening dropped unfinished is undone by the next edit (output-cutover T4):
@@ -382,7 +402,11 @@ fn a_refused_admission_keeps_the_project_the_looks_and_the_next_frame() {
         };
         let kept = front.kept();
         let admitted = prepared.and_then(|prepared| front.sender.admit(prepared));
-        assert_eq!(admitted.err(), Some(refusal), "{name}");
+        let refused = admitted.err();
+        assert!(
+            refused.as_ref().is_some_and(|why| refusals.contains(why)),
+            "{name}: refused with {refused:?}, not one of {refusals:?}"
+        );
         drop(opening);
         assert_eq!(
             front.kept(),

@@ -1,8 +1,9 @@
 import { expect, test, type Clock } from "../engine";
 import type { Locator, Page } from "@playwright/test";
 import { createSocket } from "node:dgram";
-import { copyFileSync, readFileSync } from "node:fs";
-import { send, sent } from "../api";
+import { copyFileSync, readFileSync, statSync } from "node:fs";
+import type { Reply } from "../../ui/src/engine-api.ts";
+import { request, send, sent } from "../api";
 import { barOf, useLayout } from "../layout";
 
 const OUTPUT = 12;
@@ -694,27 +695,94 @@ for (const refusal of REFUSALS) {
 /** The refusal of a change of the layout while Lock is on (A 36). */
 const LOCKED = "Execute is locked.";
 
+/** The setting "Held press" of a button (A 42), and the choice "Playback" of a cue stack (A 44). */
+type Held = "At once" | "Fade times";
+type Playback = "Button" | "Fader";
+
 /** One change of the layout that Lock refuses (Q23), and the layout after the same change when Lock is off. */
 type Locked = {
-  /** The control of the change: Move, Add page, the field Columns or Rows, or Flash in the choice "Press" of Cue stack 1. */
-  control: "Move" | "Add page" | "Columns" | "Rows" | "Press";
+  /** The control of the change: Move, Add page, the field Columns or Rows, Flash in the choice "Press", Fade times in the choice "Held press", or Fader in the choice "Playback" of Cue stack 1. */
+  control: "Move" | "Add page" | "Columns" | "Rows" | "Press" | "Held press" | "Playback";
   /** The tabs of the pages and the page that shows after the change. */
   pages: string[];
   shows: string;
   /** The button of Cue stack 1 on its cell after the change, and what a press at the centre of each cell hits. */
   placed: Array<[column: number, row: number, name: string]>;
   covers: Array<[column: number, row: number, name: string]>;
-  /** The setting "Press" of the button of Cue stack 1 after the change. */
+  /** The settings "Press" and "Held press" and the choice "Playback" of Cue stack 1 after the change. */
   press: Press;
+  held: Held;
+  playback: Playback;
 };
 
 const LOCKS: Locked[] = [
-  { control: "Move", pages: ["Page 1"], shows: "Page 1", placed: [[3, 2, "Cue stack 1"]], covers: [[3, 2, "Cue stack 1"], [1, 1, ""]], press: "Hybrid" },
-  { control: "Add page", pages: ["Page 1", "Page 2"], shows: "Page 2", placed: [[1, 1, "Cue stack 1"]], covers: [[1, 1, "Cue stack 1"], [2, 1, ""], [1, 2, ""]], press: "Hybrid" },
-  { control: "Columns", pages: ["Page 1"], shows: "Page 1", placed: [[1, 1, "Cue stack 1"]], covers: [[1, 1, "Cue stack 1"], [2, 1, "Cue stack 1"], [1, 2, ""]], press: "Hybrid" },
-  { control: "Rows", pages: ["Page 1"], shows: "Page 1", placed: [[1, 1, "Cue stack 1"]], covers: [[1, 1, "Cue stack 1"], [2, 1, ""], [1, 2, "Cue stack 1"]], press: "Hybrid" },
-  { control: "Press", pages: ["Page 1"], shows: "Page 1", placed: [[1, 1, "Cue stack 1"]], covers: [[1, 1, "Cue stack 1"], [2, 1, ""], [1, 2, ""]], press: "Flash" },
+  { control: "Move", pages: ["Page 1"], shows: "Page 1", placed: [[3, 2, "Cue stack 1"]], covers: [[3, 2, "Cue stack 1"], [1, 1, ""]], press: "Hybrid", held: "At once", playback: "Button" },
+  { control: "Add page", pages: ["Page 1", "Page 2"], shows: "Page 2", placed: [[1, 1, "Cue stack 1"]], covers: [[1, 1, "Cue stack 1"], [2, 1, ""], [1, 2, ""]], press: "Hybrid", held: "At once", playback: "Button" },
+  { control: "Columns", pages: ["Page 1"], shows: "Page 1", placed: [[1, 1, "Cue stack 1"]], covers: [[1, 1, "Cue stack 1"], [2, 1, "Cue stack 1"], [1, 2, ""]], press: "Hybrid", held: "At once", playback: "Button" },
+  { control: "Rows", pages: ["Page 1"], shows: "Page 1", placed: [[1, 1, "Cue stack 1"]], covers: [[1, 1, "Cue stack 1"], [2, 1, ""], [1, 2, "Cue stack 1"]], press: "Hybrid", held: "At once", playback: "Button" },
+  { control: "Press", pages: ["Page 1"], shows: "Page 1", placed: [[1, 1, "Cue stack 1"]], covers: [[1, 1, "Cue stack 1"], [2, 1, ""], [1, 2, ""]], press: "Flash", held: "At once", playback: "Button" },
+  { control: "Held press", pages: ["Page 1"], shows: "Page 1", placed: [[1, 1, "Cue stack 1"]], covers: [[1, 1, "Cue stack 1"], [2, 1, ""], [1, 2, ""]], press: "Hybrid", held: "Fade times", playback: "Button" },
+  { control: "Playback", pages: ["Page 1"], shows: "Page 1", placed: [], covers: [[2, 1, ""], [1, 2, ""]], press: "Hybrid", held: "At once", playback: "Fader" },
 ];
+
+/** Checks the choice `name` in the options of a cue stack: each of `all`, and only `picked` is selected. */
+async function expectChoice(options: Locator, name: string, all: string[], picked: string) {
+  const choice = options.getByRole("radiogroup", { name, exact: true });
+  await expect(choice.getByRole("radio")).toHaveCount(all.length);
+  for (const each of all) await expect(choice.getByRole("radio", { name: each, exact: true })).toHaveAttribute("aria-checked", String(each === picked));
+}
+
+/** Selects `picked` in the choice `name` in the options of a cue stack. */
+async function choose(options: Locator, name: string, picked: string) {
+  await options.getByRole("radiogroup", { name, exact: true }).getByRole("radio", { name: picked, exact: true }).click();
+}
+
+/** The fader of Cue stack 1 on column 1, row 1 starts at 0%. At 100% the output sends the UV wash at full, and at 0% the output is at rest (A 44). */
+async function expectFader(grid: Locator, engine: string, debug: Locator) {
+  const fader = cellOf(grid, 1, 1).getByRole("slider", { name: "Cue stack 1", exact: true });
+  await expect(fader).toHaveAttribute("aria-valuenow", "0");
+  for (const [key, percent, lit] of [["End", 100, UV_FULL], ["Home", 0, REST]] as const) {
+    await fader.focus();
+    await fader.press(key);
+    await expect(fader).toHaveAttribute("aria-valuenow", String(percent));
+    await expectOutput(engine, debug, lit);
+  }
+}
+
+type Changed = Extract<Reply, { Changed: unknown }>["Changed"];
+
+/** The fields of `Changed` that hold a part of the show only when it changed since the last message, else null. */
+const PARTS = ["patch", "groups", "group_masters", "palettes", "position_palettes", "looks", "buttons", "pages", "locked", "priorities", "fade_outs", "solo_groups", "chase_orders", "timings", "default_fade_out", "layouts"] as const;
+
+/** Subscribes to the engine at `engine`, as the UI does. `changes` gets each `Changed` that comes after the first picture. */
+async function subscribe(engine: string) {
+  const socket = new WebSocket(`ws://${engine}/api`);
+  await new Promise((opened, failed) => {
+    socket.onopen = opened;
+    socket.onerror = failed;
+  });
+  const changes: Changed[] = [];
+  const pictured = new Promise<void>((pictured) => {
+    socket.onmessage = (event) => {
+      const reply: Reply = JSON.parse(String(event.data));
+      if (typeof reply === "object" && "Picture" in reply) pictured();
+      if (typeof reply === "object" && "Changed" in reply) changes.push(reply.Changed);
+    };
+  });
+  socket.send(JSON.stringify("Subscribe"));
+  await pictured;
+  return { changes, close: () => socket.close() };
+}
+
+/** The parts that the first `Changed` of `changes` from `from` on with `locked` at `on` sends: each field of `PARTS` that is not null, with its value. */
+async function lockChange(changes: Changed[], from: number, on: boolean) {
+  await expect.poll(() => changes.slice(from).some((change) => change.locked === on)).toBe(true);
+  const change = changes.slice(from).find((change) => change.locked === on)!;
+  return Object.fromEntries(PARTS.flatMap((part) => (change[part] === null ? [] : [[part, change[part]]])));
+}
+
+/** The show file at `show`: the file on the disk and its text. Each save writes a new file and puts it in the place of the old file. */
+const fileAt = (show: string) => ({ file: statSync(show).ino, text: readFileSync(show, "utf8") });
 
 /** The presses on the button of Cue stack 1 (the UV wash at full) for each setting (Q27). */
 const PRESSES_OF_FIRST: Record<Press, Presses> = {
@@ -723,13 +791,15 @@ const PRESSES_OF_FIRST: Record<Press, Presses> = {
   Flash: { name: "Cue stack 1", press: "Flash", lit: UV_FULL, tapStays: false, holdStays: false },
 };
 
-/** Does the change of `control` on Cue stack 1: presses Move or Add page, or opens the options of Cue stack 1 and sets 2 columns, 2 rows or Flash. */
+/** Does the change of `control` on Cue stack 1: presses Move or Add page, or opens the options of Cue stack 1 and sets 2 columns, 2 rows, Flash, Fade times or Fader. */
 async function changeLayout(execute: Locator, control: Locked["control"]) {
   if (control === "Move" || control === "Add page") return execute.getByRole("button", { name: control, exact: true }).click();
   await toggle(execute.getByRole("button", { name: "Cue stack options", exact: true }), true);
   await execute.getByRole("button", { name: named("Cue stack 1") }).click();
   const optionsOf = execute.page().getByRole("region", { name: "Options of Cue stack 1", exact: true });
   if (control === "Press") await pressOf(optionsOf, "Flash");
+  else if (control === "Held press") await choose(optionsOf, control, "Fade times");
+  else if (control === "Playback") await choose(optionsOf, control, "Fader");
   else await setField(optionsOf.getByLabel(control, { exact: true }), 2);
 }
 
@@ -742,11 +812,16 @@ async function changeLayout(execute: Locator, control: Locked["control"]) {
 // of the layout with "Execute is locked.": a press on Move or Add page, a change of Columns or Rows, and a change of the setting "Press".
 // After the refusal Move is not on, and the button keeps its page, cell, size and setting. A press on a button, on a tab of a page
 // and on "Cue stack options" still works. Press Lock again to end the lock.
+// LOCK-LIVE (FR9.1): Lock is live state, as the lock of the Execute window in MagicQ: the show file does not keep it.
+// A press on Lock in the bar does not write the show file, and the engine sends only "locked" for it.
+// While Lock is on, the desk refuses each of the 6 changes of the layout: also the setting "Held press" and the choice "Playback".
+// A move that the operator started before Lock gets the refusal too. Cue stack 1 plays on with the same output while the operator presses Lock.
 for (const locked of LOCKS) {
-  test(`Lock refuses a change with ${locked.control}, and a press on a button still plays its cue stack`, { tag: ["@EXEC-BUTTON-MODES", "@DESK-BAR", "@LONG-PRESS-VIRTUAL"] }, async ({ page, engine: ENGINE, clock }) => {
+  test(`Lock refuses a change with ${locked.control}, and a press on a button still plays its cue stack`, { tag: ["@EXEC-BUTTON-MODES", "@DESK-BAR", "@LONG-PRESS-VIRTUAL", "@LOCK-LIVE"] }, async ({ page, engine: ENGINE, show, clock }) => {
     const udp = createSocket("udp4");
     await new Promise<void>((bound) => udp.bind(0, "127.0.0.1", bound));
     const to = `127.0.0.1:${udp.address().port}`;
+    const changed = await subscribe(ENGINE);
     try {
       await page.goto(`/?engine=ws://${ENGINE}/api`);
       await expect(page.getByTestId("status")).toHaveText("connected");
@@ -754,7 +829,7 @@ for (const locked of LOCKS) {
       const debug = await debugOf(page, to);
       await expectOutput(ENGINE, debug, REST);
 
-      // Record Cue stack 1 and stop it.
+      // Record Cue stack 1. It plays: the UV wash is at full.
       const execute = page.getByRole("region", { name: "Execute", exact: true });
       const grid = execute.getByRole("grid");
       const pages = execute.getByRole("tablist", { name: "Page", exact: true });
@@ -763,22 +838,52 @@ for (const locked of LOCKS) {
       const move = execute.getByRole("button", { name: "Move", exact: true });
       await recordCue(page, ENGINE, debug, "UV wash", 100, UV_FULL);
       const first = execute.getByRole("button", { name: named("Cue stack 1") });
+      await expect(first).toHaveAttribute("aria-pressed", "true");
+      await expectOutput(ENGINE, debug, UV_FULL);
+
+      // The engine saves the show now. Then the show file holds each change before, and the test keeps the file and its text.
+      expect(await request(ENGINE, "RetrySave")).toBe("Accepted");
+      const saved = fileAt(show);
+
+      // Start a move before Lock: press Move, then the button of Cue stack 1. Its cell is selected, and Cue stack 1 plays on.
+      await toggle(move, true);
+      await first.click();
+      await expect(cellOf(grid, 1, 1)).toHaveAttribute("aria-selected", "true");
+      await expect(first).toHaveAttribute("aria-pressed", "true");
+
+      // Press Lock. The engine sends only "locked" for it. No refusal shows, and Cue stack 1 plays on with the same output.
+      // The test reads the output at the engine here: a press on a layout button for the debug mode in the UI can end the move.
+      const lock = barOf(page).getByRole("button", { name: "Lock", exact: true });
+      const beforeLock = changed.changes.length;
+      await toggle(lock, true);
+      expect(await lockChange(changed.changes, beforeLock, true)).toEqual({ locked: true });
+      await expect(execute.getByRole("alert")).toHaveCount(0);
+      await expect.poll(() => litAt(ENGINE)).toEqual({ first: 1, full: true, lit: UV_FULL });
+
+      // Press the free cell on column 3, row 2 to end the move. The desk refuses it, because Lock is on. Move is not on, and the button keeps its cell.
+      await cellOf(grid, 3, 2).click();
+      await expect(execute.getByRole("alert")).toHaveText(LOCKED);
+      await expect(move).toHaveAttribute("aria-pressed", "false");
+      await expectCells(grid, [[1, 1, "Cue stack 1"]]);
+      await expectOutput(ENGINE, debug, UV_FULL);
+
+      // Press the button of Cue stack 1: it stops, and the output is at rest. The press works, so the refusal goes.
       await toggle(first, false);
       await expectOutput(ENGINE, debug, REST);
-
-      // Press Lock, then do the change of the row. The desk refuses it and names the reason. Move is not on.
-      const lock = barOf(page).getByRole("button", { name: "Lock", exact: true });
-      await toggle(lock, true);
       await expect(execute.getByRole("alert")).toHaveCount(0);
+
+      // Do the change of the row while Lock is on. The desk refuses it and names the reason. Move is not on.
       await changeLayout(execute, locked.control);
       await expect(execute.getByRole("alert")).toHaveText(LOCKED);
       await expect(move).toHaveAttribute("aria-pressed", "false");
 
-      // In the options the fields show 1 column and 1 row, and the button keeps Hybrid. Close the options.
+      // In the options the fields show 1 column and 1 row, the button keeps Hybrid and At once, and Cue stack 1 keeps its button. Close the options.
       if (await options.getAttribute("aria-pressed") === "true") {
         await expect(optionsOf.getByLabel("Columns", { exact: true })).toHaveValue("1");
         await expect(optionsOf.getByLabel("Rows", { exact: true })).toHaveValue("1");
         await expectPress(optionsOf, "Hybrid");
+        await expectChoice(optionsOf, "Held press", ["At once", "Fade times"], "At once");
+        await expectChoice(optionsOf, "Playback", ["Button", "Fader"], "Button");
         await toggle(options, false);
       }
 
@@ -792,8 +897,15 @@ for (const locked of LOCKS) {
       await expect(lock).toHaveAttribute("aria-pressed", "true");
       await expectPresses(execute, clock, ENGINE, debug, PRESSES_OF_FIRST.Hybrid);
 
-      // Press Lock again, and do the same change. The desk accepts it, so no refusal shows. A move ends with a press on column 3, row 2.
+      // Press Lock again. The engine sends only "locked" for it.
+      const beforeUnlock = changed.changes.length;
       await toggle(lock, false);
+      expect(await lockChange(changed.changes, beforeUnlock, false)).toEqual({ locked: false });
+
+      // The presses on Lock and the refused changes did not write the show file: it is the same file with the same text.
+      expect(fileAt(show)).toEqual(saved);
+
+      // Do the same change. The desk accepts it, so no refusal shows. A move ends with a press on column 3, row 2.
       await changeLayout(execute, locked.control);
       if (locked.control === "Move") {
         await expect(move).toHaveAttribute("aria-pressed", "true");
@@ -804,16 +916,21 @@ for (const locked of LOCKS) {
       await expect(execute.getByRole("alert")).toHaveCount(0);
       if (await options.getAttribute("aria-pressed") === "true") {
         await expectPress(optionsOf, locked.press);
+        await expectChoice(optionsOf, "Held press", ["At once", "Fade times"], locked.held);
+        await expectChoice(optionsOf, "Playback", ["Button", "Fader"], locked.playback);
         await toggle(options, false);
       }
 
       // The layout has the change. On Page 1 each press on the button gives the output of its setting, and at the end the output is at rest.
+      // With Fader, the fader of Cue stack 1 is in the cell of its button and plays it.
       await expectPages(pages, locked.pages, locked.shows);
       await showPage(pages, "Page 1");
       await expectCells(grid, locked.placed);
       await expectCovers(grid, locked.covers);
-      await expectPresses(execute, clock, ENGINE, debug, PRESSES_OF_FIRST[locked.press]);
+      if (locked.playback === "Fader") await expectFader(grid, ENGINE, debug);
+      else await expectPresses(execute, clock, ENGINE, debug, PRESSES_OF_FIRST[locked.press]);
     } finally {
+      changed.close();
       udp.close();
     }
   });

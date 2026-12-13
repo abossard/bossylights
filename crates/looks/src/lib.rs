@@ -60,8 +60,6 @@ pub struct Looks {
     buttons: BTreeMap<u16, Button>,
     /// The pages of Execute after Page 1.
     more_pages: u16,
-    /// Whether Execute is locked (Q23). The show file does not keep it.
-    locked: bool,
     /// The options of each cue stack that the operator set, by look.
     options: BTreeMap<u16, StackOptions>,
     /// The Fade out of each new cue stack, in seconds (M21). Its first value is 0 s.
@@ -124,11 +122,6 @@ impl Looks {
         self.more_pages + 1
     }
 
-    /// Whether Execute is locked (Q23).
-    pub const fn locked(&self) -> bool {
-        self.locked
-    }
-
     /// The first cell that no button fills: its page and the cell. Page by page, and row
     /// by row on a page (A 22).
     pub fn free_cell(&self) -> Option<(u16, GridCell)> {
@@ -164,9 +157,6 @@ impl Looks {
     /// press, its held press and its playback: 1 by 1, Hybrid, At once and Button when the
     /// cue stack has no button.
     pub fn move_button(&self, look: u16, page: u16, cell: GridCell) -> Result<Self, Refusal> {
-        if self.locked {
-            return Err(Refusal::Locked);
-        }
         let (columns, rows, press, held, playback) = self.buttons.get(&look).map_or(
             (1, 1, Press::Hybrid, HeldPress::AtOnce, Playback::Button),
             |button| {
@@ -199,9 +189,6 @@ impl Looks {
         columns: Option<u16>,
         rows: Option<u16>,
     ) -> Result<Self, Refusal> {
-        if self.locked {
-            return Err(Refusal::Locked);
-        }
         let button = self.buttons.get(&look).ok_or(Refusal::NoSuchLook)?;
         self.place(Button {
             columns: columns.unwrap_or(button.columns),
@@ -212,9 +199,6 @@ impl Looks {
 
     /// Add an empty page after the last page of Execute.
     pub fn add_page(&self) -> Result<Self, Refusal> {
-        if self.locked {
-            return Err(Refusal::Locked);
-        }
         if self.pages() == Button::PAGES {
             return Err(Refusal::GridSize {
                 most: Button::PAGES,
@@ -227,9 +211,6 @@ impl Looks {
 
     /// Set what a press on the button of the cue stack `look` does.
     pub fn set_press(&self, look: u16, press: Press) -> Result<Self, Refusal> {
-        if self.locked {
-            return Err(Refusal::Locked);
-        }
         let mut next = self.clone();
         next.buttons
             .get_mut(&look)
@@ -240,9 +221,6 @@ impl Looks {
 
     /// Set how a held press on the button of the cue stack `look` plays it (M23, A 42).
     pub fn set_held(&self, look: u16, held: HeldPress) -> Result<Self, Refusal> {
-        if self.locked {
-            return Err(Refusal::Locked);
-        }
         let mut next = self.clone();
         next.buttons.get_mut(&look).ok_or(Refusal::NoSuchLook)?.held = held;
         Ok(next)
@@ -250,23 +228,12 @@ impl Looks {
 
     /// Set the control of the cue stack `look` in Execute: a button or a fader (Q33, A 44).
     pub fn set_playback(&self, look: u16, playback: Playback) -> Result<Self, Refusal> {
-        if self.locked {
-            return Err(Refusal::Locked);
-        }
         let mut next = self.clone();
         next.buttons
             .get_mut(&look)
             .ok_or(Refusal::NoSuchLook)?
             .playback = playback;
         Ok(next)
-    }
-
-    /// Lock Execute when `on`, or unlock it (Q23).
-    pub fn lock(&self, on: bool) -> Self {
-        Self {
-            locked: on,
-            ..self.clone()
-        }
     }
 
     /// The priority level of `look`: Normal when the operator set none (M14).
@@ -634,7 +601,7 @@ impl Looks {
     /// Restore the complete graph before following references, then the `pages` pages
     /// of Execute and its buttons, then the priority level, the Fade out, the solo group, the
     /// order and the timing of each look, and the Default Fade out. File order is by ID, so a child can occur after its
-    /// parents. Execute is unlocked.
+    /// parents.
     #[expect(
         clippy::too_many_arguments,
         reason = "one argument for each key of the show file"

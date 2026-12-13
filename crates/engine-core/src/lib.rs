@@ -107,6 +107,10 @@ pub struct State {
     #[serde(skip)]
     #[cfg_attr(feature = "ts", ts(skip))]
     pub group_masters: [u8; GROUP_MASTERS],
+    /// Whether Execute is locked (Q23). The picture shows it from here.
+    #[serde(skip)]
+    #[cfg_attr(feature = "ts", ts(skip))]
+    pub locked: bool,
     /// The outputs, by number. `None` where no output is set.
     #[cfg_attr(feature = "ts", ts(type = "Array<Output | null>"))]
     outputs: [Option<Output>; MAX_OUTPUTS],
@@ -146,6 +150,7 @@ impl State {
             blackout_hold: BlackoutHold::NONE,
             master: u8::MAX,
             group_masters: [u8::MAX; GROUP_MASTERS],
+            locked: false,
             outputs: [None; MAX_OUTPUTS],
             now: Duration::ZERO,
             beat: BEAT,
@@ -805,7 +810,6 @@ impl Command {
             | Self::SetButtonPress { .. }
             | Self::SetHeldPress { .. }
             | Self::SetPlayback { .. }
-            | Self::LockExecute { .. }
             | Self::SetPriorityLevel { .. }
             | Self::SetFadeIn { .. }
             | Self::SetHold { .. }
@@ -839,6 +843,7 @@ impl Command {
             | Self::SetBlackoutLatch { .. }
             | Self::SetMaster { .. }
             | Self::SetGroupMaster { .. }
+            | Self::LockExecute { .. }
             | Self::StartLook { .. }
             | Self::EndFadeIn { .. }
             | Self::SetPlayLevel { .. }
@@ -897,6 +902,10 @@ pub enum EngineCommand {
     /// The level of each group master, by its slot.
     GroupMasters {
         levels: [u8; GROUP_MASTERS],
+    },
+    /// Execute is locked when `on` (Q23). Only the picture reads it.
+    Lock {
+        on: bool,
     },
     /// An opened device takes the place of `output`, or the device there stays and only
     /// its run and rate change. Its counters start at zero.
@@ -1105,6 +1114,10 @@ impl State {
             },
             EngineCommand::GroupMasters { levels } => State {
                 group_masters: levels,
+                ..state
+            },
+            EngineCommand::Lock { on } => State {
+                locked: on,
                 ..state
             },
             // `Plan`: the plays stay; whether its plan installs is `Plays::takes_plan`.

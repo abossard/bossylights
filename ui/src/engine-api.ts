@@ -172,8 +172,8 @@ buttons: Array<Button> | null,
  */
 pages: number | null, 
 /**
- * Whether Execute is locked (Q23) when the looks changed since the last message,
- * else `None`.
+ * Whether Execute is locked (Q23) when it changed since the last message, else
+ * `None`.
  */
 locked: boolean | null, 
 /**

@@ -189,6 +189,9 @@ pub enum ProjectEffect {
     /// The front sets the level of the group master of `group` and tells the tick. The
     /// patch only names the group of each slot.
     GroupMaster { group: Text, level: u8 },
+    /// The front locks Execute when `on`, or unlocks it, and tells the tick. The saved looks
+    /// and the show file do not keep it (Q23).
+    Lock { on: bool },
     /// The saved looks and the plays check this and say what follows (`crates/looks`).
     Look(LookCommand),
     /// The output keeps its lane and run. Its rate may change.
@@ -489,7 +492,7 @@ impl Project {
                 Command::SetPlayback { look, playback } => {
                     look_effect(LookCommand::SetPlayback { look, playback })
                 }
-                Command::LockExecute { on } => look_effect(LookCommand::LockExecute { on }),
+                Command::LockExecute { on } => Ok((self, Some(ProjectEffect::Lock { on }))),
                 Command::SetPriorityLevel { look, priority } => {
                     look_effect(LookCommand::SetPriorityLevel { look, priority })
                 }

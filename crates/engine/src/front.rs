@@ -53,6 +53,9 @@ pub struct Sender {
     /// The level of each group master slot of `patch`, as the tick has it once it applied
     /// every command sent: full where the patch has no group master.
     group_masters: [u8; GROUP_MASTERS],
+    /// Whether Execute is locked (Q23): a press changes it, so an edit prepared before
+    /// is checked again when it is admitted. The show file does not keep it.
+    locked: bool,
     /// The plays queued for the tick thread, by slot: the tick thread's plays once it
     /// applied every command sent.
     plays: [Option<Live>; PLAYS],
@@ -214,6 +217,7 @@ pub struct Base {
     routed: Arc<AttachedRoutes>,
     patch: Arc<Patch>,
     looks: Arc<Looks>,
+    locked: bool,
 }
 
 /// Only explicit attachments need a span list here. A run from `SetOutput` supplies its own span.
@@ -374,6 +378,10 @@ enum Change {
         slot: usize,
         level: u8,
     },
+    /// Execute locked when `on`, or unlocked.
+    Lock {
+        on: bool,
+    },
     /// Who keeps Blackout on: the front decides with who asks.
     Blackout(engine_core::BlackoutAsk),
     Open {
@@ -410,7 +418,8 @@ enum Change {
         runs: Vec<LightRun>,
     },
     /// The looks with another layout of Execute: a button on another cell, a button of
-    /// another size, press or held press, one more page, or Execute locked or unlocked.
+    /// another size, press, held press or playback, or one more page. Refused while
+    /// Execute is locked.
     Layout {
         looks: Looks,
     },
@@ -588,6 +597,7 @@ impl Base {
             Some(
                 ProjectEffect::Send(_)
                 | ProjectEffect::GroupMaster { .. }
+                | ProjectEffect::Lock { .. }
                 | ProjectEffect::Blackout(_)
                 | ProjectEffect::Look(_)
                 | ProjectEffect::Patch(_),
@@ -604,6 +614,7 @@ impl Base {
                 slot: self.patch.group_master_slot(group.as_str())?,
                 level,
             },
+            Some(ProjectEffect::Lock { on }) => Change::Lock { on },
             Some(ProjectEffect::Blackout(ask)) => Change::Blackout(ask),
             Some(ProjectEffect::Look(command)) => self.look(command)?,
             Some(ProjectEffect::Patch(engine_core::PatchCommand::Release {
@@ -693,6 +704,15 @@ impl Base {
         })
     }
 
+    /// The looks, for a change of the layout of Execute: `Locked` while Execute is locked.
+    fn unlocked(&self) -> Result<&Looks, Refusal> {
+        if self.locked {
+            Err(Refusal::Locked)
+        } else {
+            Ok(&self.looks)
+        }
+    }
+
     fn look(&self, command: LookCommand) -> Result<Change, Refusal> {
         Ok(match command {
             LookCommand::Put(saved) => {
@@ -720,29 +740,26 @@ impl Base {
                     .collect::<Result<Vec<_>, _>>()?,
             },
             LookCommand::MoveButton { look, page, cell } => Change::Layout {
-                looks: self.looks.move_button(look, page, cell)?,
+                looks: self.unlocked()?.move_button(look, page, cell)?,
             },
             LookCommand::SetButtonSize {
                 look,
                 columns,
                 rows,
             } => Change::Layout {
-                looks: self.looks.size_button(look, columns, rows)?,
+                looks: self.unlocked()?.size_button(look, columns, rows)?,
             },
             LookCommand::AddPage => Change::Layout {
-                looks: self.looks.add_page()?,
+                looks: self.unlocked()?.add_page()?,
             },
             LookCommand::SetButtonPress { look, press } => Change::Layout {
-                looks: self.looks.set_press(look, press)?,
+                looks: self.unlocked()?.set_press(look, press)?,
             },
             LookCommand::SetHeldPress { look, held } => Change::Layout {
-                looks: self.looks.set_held(look, held)?,
+                looks: self.unlocked()?.set_held(look, held)?,
             },
             LookCommand::SetPlayback { look, playback } => Change::Layout {
-                looks: self.looks.set_playback(look, playback)?,
-            },
-            LookCommand::LockExecute { on } => Change::Layout {
-                looks: self.looks.lock(on),
+                looks: self.unlocked()?.set_playback(look, playback)?,
             },
             LookCommand::SetPriorityLevel { look, priority } => Change::Priority {
                 looks: self.looks.prioritise(look, priority)?,
@@ -992,6 +1009,7 @@ impl Sender {
             )),
             looks: Arc::new(Looks::new()),
             group_masters: [u8::MAX; GROUP_MASTERS],
+            locked: false,
             plays: std::array::from_fn(|_| None),
             prefix_work: Default::default(),
             plan_bytes: 0,
@@ -1113,12 +1131,14 @@ impl Sender {
             routed: Arc::clone(&self.routed),
             patch: Arc::clone(&self.patch),
             looks: Arc::clone(&self.looks),
+            locked: self.locked,
         }
     }
 
     /// Queues what `prepared` does, all of it or none of it. `Stale` when another change
     /// replaced its base since: nothing changes, prepare it again. Checks here only what
-    /// a play or the queue decides: which plays a change touches, a play slot, room.
+    /// a play, Lock or the queue decides: which plays a change touches, a play slot, a
+    /// change of the layout while Execute is locked, room.
     pub fn admit(&mut self, prepared: Prepared) -> Result<Begun, Refusal> {
         self.admit_as(Hand::ENGINE, prepared)
     }
@@ -1155,6 +1175,11 @@ impl Sender {
                 }
                 self.push(EngineCommand::GroupMasters { levels }, Brings::Nothing)?;
                 self.group_masters = levels;
+                Begun::Queued
+            }
+            Change::Lock { on } => {
+                self.push(EngineCommand::Lock { on }, Brings::Nothing)?;
+                self.locked = on;
                 Begun::Queued
             }
             Change::Send(command) => {
@@ -1308,6 +1333,7 @@ impl Sender {
             Change::Record => self.record_cue()?,
             Change::RecordCue { look } => self.record_into(look)?,
             Change::PositionPalette { name, runs } => self.store_positions(name, &runs)?,
+            Change::Layout { .. } if self.locked => return Err(Refusal::Locked),
             Change::Layout { looks } | Change::Options { looks } => {
                 self.looks = Arc::new(looks);
                 Begun::Queued
@@ -2418,6 +2444,7 @@ impl Sender {
             | EngineCommand::Blackout { .. }
             | EngineCommand::Master { .. }
             | EngineCommand::GroupMasters { .. }
+            | EngineCommand::Lock { .. }
             | EngineCommand::Fields
             | EngineCommand::Grab { .. }
             | EngineCommand::Grabs
