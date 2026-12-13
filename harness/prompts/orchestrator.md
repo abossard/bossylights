@@ -7,7 +7,8 @@ The script carries each step to the worker panes in TUIOS, waits for the answer 
 1. Do step 0 of the loop. Then start one background command, and end your turn. It does one item:
    `node harness/run.mjs build-plan --panes tuios --once > harness/out/build-plan.log 2>&1`
 2. The command ends with exit code 4: read `harness/out/wake.json`. "why" gives the reason. "receipt" gives the last receipt of the script.
-   - "stop: <reason>" or "blocked": do step 2 of the loop.
+   - "blocked": the item is blocked. Do "A block" below, then go to 1. The next run builds the next open item.
+   - "stop: <reason>": do step 2 of the loop.
    - "needs_input in the pane <name>": the question follows. Do not type into the pane. Tell the owner.
    - "no answer from the pane <name> after 60 minutes": read the pane with `tuios capture-pane`, and tell the owner.
    - "the pane <name> does not start" or "is gone": go to 1. The second time for the same step, tell the owner.
@@ -29,6 +30,7 @@ The loop
    - The object has "wait": a different session still does an item. Schedule your next wake-up in 10 minutes, end your turn, then do step 1 again.
 2. The object has "stop": tell the owner the reason in three lines, then end the loop.
    - "complete" or "owner: N1": version 1 is ready for the owner.
+   - "blocked: X" or "blocked: X, Y": no open item can start, or 2 items are blocked. Do "A block" below for each item that has no answer yet.
    - "blocked: X": the reason is in `harness/out/X/BLOCKED.md`. The failed work is in `git stash list`.
    - X needs a change in a locked test, and the owner allows it: run `node harness/run.mjs change-locked-tests X`. It gives a step: go to 3.
    - X is blocked after the last try, the reason is a blocker in the code, and no question waits for the owner: run `node harness/run.mjs repair-code X`. The work comes back, and a new write-code step gets the reason. Tell the owner in one line. Do it once for each item.
@@ -44,6 +46,14 @@ The loop
 5. When you continue: run `node harness/run.mjs check-answer`. It checks the work and prints the next step or a result.
    - A step: go to 3.
    - A result ("done", "split", "blocked", "repaired"): tell the owner one line with the item, the result and the commit. Go to 1.
+
+A block
+- A blocked item does not stop the run. The script goes to the next open item. It does not start a slice of the same parent, an item that the plan orders after the blocked item, or an item whose text names it. 2 blocked items stop the run.
+- The script adds the question of each block to `harness/out/QUESTIONS.md`: the facts, the question, the recommendation of the agent and the commands for each answer. The owner reads only that file.
+- Apply the standing rules of `DECISIONS.md` first: the lines that start with "Standing rule". When a rule applies, do its command, and write the rule and the command into "Answer" of the entry in `QUESTIONS.md`.
+  - A re-implementation must change a test, because its item text gives a decided value: remove the mark "(re-implementation)" from the item text, then run `node harness/run.mjs repair-code X`.
+  - A test failed and passed again (a line "Flaky:" in a commit body, or "flaky:" in `run.log`): add a repair slice for the test to `PLAN.md`, before the next open re-implementation.
+- When no rule applies, the question waits in `QUESTIONS.md`. Do not ask the owner in a different place.
 
 How to run the script
 - `start-next-item` and `check-answer` can take more than 10 minutes, because they run the build and the full suite.

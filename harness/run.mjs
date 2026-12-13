@@ -83,23 +83,27 @@ export const ownBuild = (lines) => lines.filter(({ file, text }) => file.startsW
 /** The added lines of tests that make a non-functional check: a wall-clock time, a sleep, or an absolute count of frames or ticks. */
 export const nonFunctional = (lines) => lines.filter(({ file, text }) => TESTS.test(file) && !COMMENT.test(text) && (CLOCK.test(text) || FRAME_COUNT.test(text)));
 
-/** The next item to build, or the reason why the run stops. */
+/** The next item to build, or the reason why the run stops. A blocked item does not stop the run: the next open item follows,
+ * except a slice of the same parent, an item that `before` orders after it, or an item whose text names it. 2 blocked items stop the run. */
 export function nextItem(items, config, blocked = []) {
   const open = items.filter((it) => !it.done && !items.some((x) => x.parent === it.id));
-  const isBlocked = (it) => blocked.includes(it.id) || blocked.includes(baseOf(it));
+  if (blocked.length >= 2) return { stop: `blocked: ${blocked.join(", ")}` };
+  const bases = blocked.map((id) => { const b = items.find((x) => x.id === id); return b ? baseOf(b) : id; });
+  const names = (text, id) => new RegExp(`(?<![A-Z0-9-])${id}(?![A-Z0-9-])`).test(text);
+  const waits = (it) => bases.includes(baseOf(it)) || [...blocked, ...bases].some((id) => config.before[id] === baseOf(it) || names(it.text, id));
   const openOf = (id) => open.find((it) => baseOf(it) === id);
   for (const id of config.first) {
     const it = openOf(id);
-    if (it) return isBlocked(it) ? { stop: `blocked: ${it.id}` } : { item: it };
+    if (it) return waits(it) ? { stop: `blocked: ${blocked.join(", ")}` } : { item: it };
   }
   for (const it of open) {
     if (!config.sequence.includes(it.section) || config.first.includes(baseOf(it))) continue;
     const earlier = Object.keys(config.before).find((id) => config.before[id] === baseOf(it) && openOf(id));
     const candidate = earlier ? openOf(earlier) : it;
-    if (config.owner.includes(baseOf(candidate))) return { stop: `owner: ${candidate.id}` };
-    return isBlocked(candidate) ? { stop: `blocked: ${candidate.id}` } : { item: candidate };
+    if (!waits(candidate) && !waits(it)) return config.owner.includes(baseOf(candidate)) ? { stop: `owner: ${candidate.id}` } : { item: candidate };
+    if (config.owner.includes(baseOf(it))) return { stop: `owner: ${it.id}` };
   }
-  return { stop: "complete" };
+  return { stop: blocked.length ? `blocked: ${blocked.join(", ")}` : "complete" };
 }
 
 /** The plan text with the checkbox of one item set. A parent is set when each of its slices is done. */
@@ -437,11 +441,28 @@ function makeHarness(root) {
     return short;
   }
 
+  /** Add the question of a block to harness/out/QUESTIONS.md: the facts, the question, the recommendation of the agent and the commands for each answer.
+   * The owner reads that one file. */
+  function ask(id, why, answer) {
+    const path = join(out, "QUESTIONS.md"), run = (command) => `\`node harness/run.mjs ${command} ${id}\``;
+    const entry = [`## ${id} (blocked ${stamp().slice(0, 16)})`, "",
+      "- Facts:", `  - ${why.split("\n")[0]} The reason is in \`harness/out/${id}/BLOCKED.md\`. The work is in \`git stash\` as "harness: ${id} blocked".`,
+      `- Question: ${answer?.question ?? `how does ${id} go on?`}`,
+      `- Recommendation: ${answer?.recommendation ?? "none. No agent gave a recommendation."}`,
+      "- Commands for each answer:",
+      rework(id) ? `  - A test must change: the mark "(re-implementation)" goes from the item text, then ${run("repair-code")}.` : `  - The owner allows a change in a locked test: ${run("change-locked-tests")}.`,
+      `  - A decision for the code: the decision goes into \`DECISIONS.md\`, then ${run("repair-code")}.`,
+      `  - Start again from zero: ${run("retry-from-zero")}.`,
+      "- Answer: write the command here. The item waits until then.", ""].join("\n");
+    writeFileSync(path, `${existsSync(path) ? `${readFileSync(path, "utf8").trimEnd()}\n\n` : "# Questions for the owner\n\n"}${entry}`);
+  }
+
   /** Put the failed work away. `git stash list` shows it. */
-  function block(s, why) {
+  function block(s, why, answer = null) {
     const id = s.item.id;
     mkdirSync(join(out, id), { recursive: true });
     writeFileSync(join(out, id, "BLOCKED.md"), `# ${id} is blocked\n\n${why}\n`);
+    ask(id, why, answer);
     if (dirty()) {
       // The write-code step marks new files with `git add -N`, and `git stash` refuses such an entry.
       git("reset -q");
@@ -529,7 +550,7 @@ function makeHarness(root) {
       saveState(s);
       return step(s);
     };
-    if (answer?.status === "needs_owner") return block(s, `The ${s.phase} agent needs the owner: ${answer.question ?? ""}`);
+    if (answer?.status === "needs_owner") return block(s, `The ${s.phase} agent stopped with "needs_owner".\n${answer.question ?? ""}`, answer);
     if (answer?.notes && s.phase !== "review") s.notes.push(answer.notes);
     if (s.phase === "write-code" && answer?.decisions?.length) {
       s.decisions = [...(s.decisions ?? []), ...answer.decisions];

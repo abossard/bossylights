@@ -195,18 +195,21 @@ const cases = [
     check: (r) => { assert.equal(r.calls("write-code"), 2); assert.equal(r.calls("review"), 1); assert.equal(r.plan().FIRST, true); },
   },
   {
-    name: "an item that does not pass the gate in three tries is blocked and put away",
+    name: "an item that does not pass the gate in three tries is blocked and put away, the run goes on, and 2 blocked items stop it",
     items: ["FIRST First workflow.", "SECOND Second workflow."],
     scenario: { "size-item": [one], "write-tests": [writeTestsStep], "write-code": [{}], review: [pass] },
     check: (r, out) => {
       assert.deepEqual(r.plan(), { FIRST: false, SECOND: false });
-      assert.equal(r.calls("write-code"), 3);
+      assert.equal(r.calls("write-code"), 6);
       assert.equal(r.calls("review"), 0);
       assert.ok(existsSync(join(r.root, "harness/out/FIRST/BLOCKED.md")));
-      assert.match(r.git("stash list"), /harness: FIRST blocked/);
+      assert.match(r.git("stash list"), /harness: SECOND blocked[\s\S]*harness: FIRST blocked/);
       assert.equal(r.git("status --porcelain"), "");
       assert.doesNotMatch(readFileSync(join(r.root, "PLAN.md"), "utf8"), /harness run|FIRST is blocked/, "the orchestrator owns the handover log");
-      assert.match(readFileSync(join(r.root, "harness/out/run.log"), "utf8"), /STOP: blocked: FIRST/);
+      assert.match(readFileSync(join(r.root, "harness/out/run.log"), "utf8"), /STOP: blocked: FIRST, SECOND/);
+      const questions = readFileSync(join(r.root, "harness/out/QUESTIONS.md"), "utf8");
+      assert.match(questions, /^# Questions for the owner\n\n## FIRST \(blocked \d{4}-\d\d-\d\d \d\d:\d\d\)\n\n- Facts:\n {2}- Not done after 3 tries\./);
+      assert.match(questions, /## SECOND [\s\S]*- Recommendation: none\.[\s\S]*`node harness\/run\.mjs change-locked-tests SECOND`[\s\S]*`node harness\/run\.mjs repair-code SECOND`/);
       assert.equal(out.status, 1);
     },
   },
@@ -274,8 +277,12 @@ const cases = [
   {
     name: "an agent that needs the owner stops the item",
     items: ["FIRST First workflow."],
-    scenario: { "size-item": [one], "write-tests": [{ answer: { status: "needs_owner", question: "Which colour?" } }] },
-    check: (r) => { assert.equal(r.plan().FIRST, false); assert.match(readFileSync(join(r.root, "harness/out/FIRST/BLOCKED.md"), "utf8"), /Which colour\?/); },
+    scenario: { "size-item": [one], "write-tests": [{ answer: { status: "needs_owner", question: "Which colour?", recommendation: "Red, as the rig gives." } }] },
+    check: (r) => {
+      assert.equal(r.plan().FIRST, false);
+      assert.match(readFileSync(join(r.root, "harness/out/FIRST/BLOCKED.md"), "utf8"), /Which colour\?/);
+      assert.match(readFileSync(join(r.root, "harness/out/QUESTIONS.md"), "utf8"), /- Question: Which colour\?\n- Recommendation: Red, as the rig gives\./);
+    },
   },
   {
     name: "build-plan with panes goes from scout to a commit, with a BYPASS line for each receipt",
@@ -489,6 +496,7 @@ const cases = [
       assert.equal(r.calls("write-code"), 1);
       assert.equal(r.calls("change-locked-tests"), 0);
       assert.match(readFileSync(join(r.root, "harness/out/REWORK/BLOCKED.md"), "utf8"), c.why);
+      assert.match(readFileSync(join(r.root, "harness/out/QUESTIONS.md"), "utf8"), /the mark "\(re-implementation\)" goes from the item text, then `node harness\/run\.mjs repair-code REWORK`/);
       assert.match(r.step("change-locked-tests REWORK").error, /re-implementation\. It changes no test, so change-locked-tests is refused/);
     },
   })),
@@ -795,9 +803,11 @@ for (const c of locks) {
 }
 
 const config = { first: ["CUT", "LICENSE", "TOOL", "FIRST"], sequence: ["Workflows"], before: { SCRIPTS: "FX", NIGHTLY: "NIGHT" }, owner: ["NIGHT"] };
-// A name that ends with ! is done. A name that starts with a space is a slice of the item above it.
-const plan = (sections) => parsePlan(Object.entries(sections).map(([name, ids], i) =>
-  [`## ${i + 1}. ${name}`, ...ids.map((id) => `${id.startsWith(" ") ? "  " : ""}- [${id.endsWith("!") ? "x" : " "}] ${id.trim().replace("!", "")} text`)].join("\n")).join("\n"));
+// A name that ends with ! is done. A name that starts with a space is a slice of the item above it. Words after the name are the text.
+const plan = (sections) => parsePlan(Object.entries(sections).map(([name, ids], i) => [`## ${i + 1}. ${name}`, ...ids.map((id) => {
+  const [n, ...words] = id.trim().split(" ");
+  return `${id.startsWith(" ") ? "  " : ""}- [${n.endsWith("!") ? "x" : " "}] ${n.replace("!", "")} ${words.join(" ") || "text"}`;
+})].join("\n")).join("\n"));
 const order = [
   { name: "the first list comes before the workflows", sections: { Cuts: ["CUT"], Harness: ["TOOL"], Workflows: ["FIRST", "SECOND"] }, want: "CUT" },
   { name: "the workflows follow the order of the file", sections: { Cuts: ["CUT!"], Harness: ["TOOL!"], Workflows: ["FIRST!", "SETUP", "SECOND"] }, want: "SETUP" },
@@ -805,8 +815,13 @@ const order = [
   { name: "a slice comes before the next item", sections: { Workflows: ["FIRST!", "CUE", " CUE-REC!", " CUE-PLAY", "FADE"] }, want: "CUE-PLAY" },
   { name: "the run stops at the item of the owner", sections: { Harness: ["NIGHTLY!"], Workflows: ["FIRST!", "NIGHT", "TIMELINE"] }, want: "owner: NIGHT" },
   { name: "the item before the night comes first", sections: { Harness: ["NIGHTLY"], Workflows: ["FIRST!", "NIGHT"] }, want: "NIGHTLY" },
-  { name: "a blocked item stops the run", sections: { Workflows: ["FIRST!", "SECOND", "THIRD"] }, blocked: ["SECOND"], want: "blocked: SECOND" },
-  { name: "a blocked parent stops its slices", sections: { Workflows: ["FIRST!", "CUE", " CUE-REC"] }, blocked: ["CUE"], want: "blocked: CUE-REC" },
+  { name: "a blocked item does not stop the run", sections: { Workflows: ["FIRST!", "SECOND", "THIRD"] }, blocked: ["SECOND"], want: "THIRD" },
+  { name: "a blocked parent stops its slices", sections: { Workflows: ["FIRST!", "CUE", " CUE-REC"] }, blocked: ["CUE"], want: "blocked: CUE" },
+  { name: "a blocked slice stops the slices of the same parent", sections: { Workflows: ["FIRST!", "CUE", " CUE-REC", " CUE-PLAY", "FADE"] }, blocked: ["CUE-REC"], want: "FADE" },
+  { name: "an item that the plan orders after a blocked item waits", sections: { Workflows: ["FIRST!", "FX", "LAST"], Rounds: ["SCRIPTS"] }, blocked: ["SCRIPTS"], want: "LAST" },
+  { name: "an item whose text names a blocked item waits", sections: { Workflows: ["FIRST!", "SECOND", "THIRD After SECOND.", "FOURTH"] }, blocked: ["SECOND"], want: "FOURTH" },
+  { name: "a blocked item does not take the run past the item of the owner", sections: { Workflows: ["FIRST!", "SECOND", "NIGHT", "TIMELINE"] }, blocked: ["SECOND"], want: "owner: NIGHT" },
+  { name: "2 blocked items stop the run", sections: { Workflows: ["FIRST!", "SECOND", "THIRD", "FOURTH"] }, blocked: ["SECOND", "THIRD"], want: "blocked: SECOND, THIRD" },
 ];
 for (const c of order) {
   test(`next item: ${c.name}`, () => {

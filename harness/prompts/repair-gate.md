@@ -22,6 +22,6 @@ Rules that the script enforces. A call that breaks one is refused or the work is
 
 A missing decision
 - Small, in one view or one behaviour: take the MagicQ behaviour. If MagicQ has none, take the QLC+ behaviour. Add one line to `DECISIONS.md` with the mark (A n). Continue.
-- Large: scope, a new feature, a new word for a main concept, a conflict between two decisions. Stop and answer with status "needs_owner" and one question with your recommendation.
+- Large: scope, a new feature, a new word for a main concept, a conflict between two decisions. Stop and answer with status "needs_owner", one question in "question" and your recommendation in "recommendation".
 
 Answer with the object that the schema asks for. Put into "notes" only what the next agent must know and cannot see in the code. Two sentences at most.

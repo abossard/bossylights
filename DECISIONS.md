@@ -284,6 +284,8 @@ The owner made these decisions in two interviews on 2026-12-09. `(Q n)` is a que
 - Each plan, build and review step reads the axiomatic summary `harness/out/axiomatic/SUMMARY.md`. A change stays below the diagonal of the order of the design parameters: output and beat clock, rig model, modifiers, frame mixer, programmer, palettes, show content, playback, then monitoring and show file. (owner, 2026-12-12)
 - A test of the repository checks code and the DMX values. It does not check the text of `DECISIONS.md`, `PLAN.md` or `PLAN-HISTORY.md`: a record or a handover entry is not a behaviour of the desk. A Rust check of a Rust test file is in the test target that compiles the file. A scan of a folder of tests is a module in each test target of the folder. So the gate runs a check when its file changes. A check of a product file (a source file, a manifest or an example) is a file read in a workflow spec, with no `cargo`: the gate runs a Rust test only when a test file of its target changes. (A 75)
 - The orchestrator hands over at an item boundary when its context is above 300k tokens, not above 150k. The owner set this limit on 2026-12-13, as the global rule "about 30% context" says. The old limit of 150k came from an estimate of cost with no measurement. (owner, 2026-12-13)
+- Standing rule: a re-implementation that must change a test, because its item text gives a decided value, loses the mark "(re-implementation)". (owner, 2026-12-12)
+- Standing rule: a test that failed and passed again gets a repair slice before the next re-implementation. (owner, 2026-12-12)
 
 ## Not decided
 

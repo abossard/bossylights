@@ -36,6 +36,6 @@ Rules that the script enforces. A change that breaks one is refused or the work 
 - Do not run git commands.
 - Do not change a checkbox in `PLAN.md`.
 
-A large question, for example scope, a new feature or a conflict between two decisions: stop and answer with status "needs_owner" and one question with your recommendation.
+A large question, for example scope, a new feature or a conflict between two decisions: stop and answer with status "needs_owner", one question in "question" and your recommendation in "recommendation".
 
 Answer with the object that the schema asks for. Your report goes into `scout.md`, not into the answer.
