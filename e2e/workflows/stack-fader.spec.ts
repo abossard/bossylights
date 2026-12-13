@@ -5,7 +5,7 @@ import { isDeepStrictEqual } from "node:util";
 import type { Command } from "../../ui/src/engine-api.ts";
 import { send, sent } from "../api";
 import { expectFade, expectNoDroppedFrames, expectValue, timeOf, type Checked, type Recording } from "../checks";
-import { commandsOf, recordCommands } from "../commands";
+import { nameOf, recordCommands, sentBy } from "../commands";
 import type { Frame } from "../frames";
 import { useLayout } from "../layout";
 
@@ -148,9 +148,6 @@ const MOVES: Array<{ to: number; dimmer: number }> = [
 /** The output with Cue stack 3 as the latest over Cue stack 1: Orange and the position of Cue stack 3, and `dimmer` at the two dimmers. */
 const orangeAt = (dimmer: number): Lit => ({ ...ORANGE_LOW, "1/6": dimmer, "1/14": dimmer });
 
-/** The name of a command, for example "StartLook". A command with no fields is its own name. */
-const nameOf = (command: Command): string => (typeof command === "string" ? command : Object.keys(command)[0]);
-
 /** The commands that the desk had in the past for a start, a level and a stop. A fader command replaces them (FADER-GESTURE). */
 const PLAY_COMMANDS = ["StartLook", "SetPlayLevel", "StopLook"];
 
@@ -163,13 +160,6 @@ function expectFaderCommands(commands: Command[], moves: number, what: string) {
   expect(commands.map(nameOf), `${what}: a start, a level and a stop are the same command`).toEqual(Array(moves).fill(nameOf(commands[0])));
   expect(PLAY_COMMANDS, `${what}: the page sends a fader command, not the command of a start, a level or a stop`).not.toContain(nameOf(commands[0]));
   for (const command of commands) expect(JSON.stringify(command), `${what}: the command names no play`).not.toContain('"play"');
-}
-
-/** The commands that the page sends while `act` runs. `act` ends when the output shows the last move, so the page has sent each command. */
-async function sentBy(page: Page, act: () => Promise<void>): Promise<Command[]> {
-  const from = (await commandsOf(page)).length;
-  await act();
-  return (await commandsOf(page)).slice(from);
 }
 
 /** The debug mode of the output (Q50): each channel of universe 1 that is not 0. */

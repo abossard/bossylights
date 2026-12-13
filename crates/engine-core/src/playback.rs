@@ -152,7 +152,7 @@ pub enum LookCommand {
         level: u8,
     },
     Go {
-        play: PlayId,
+        look: u16,
     },
     Back {
         play: PlayId,

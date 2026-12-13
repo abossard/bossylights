@@ -489,8 +489,12 @@ enum Change {
         play: PlayId,
         level: u8,
     },
+    /// The cue stack `look` goes to its next cue, or starts with Cue 1: at `priority` with
+    /// `plan`.
     Go {
-        play: PlayId,
+        look: u16,
+        priority: PriorityLevel,
+        plan: Arc<Plan>,
     },
     Back {
         play: PlayId,
@@ -878,7 +882,11 @@ impl Base {
             },
             LookCommand::EndFadeIn { play } => Change::EndFadeIn { play },
             LookCommand::SetPlayLevel { play, level } => Change::PlayLevel { play, level },
-            LookCommand::Go { play } => Change::Go { play },
+            LookCommand::Go { look } => Change::Go {
+                look,
+                priority: self.looks.priority(look),
+                plan: self.looks.plan(look)?,
+            },
             LookCommand::Back { play } => Change::Back { play },
             LookCommand::StopLook { play } => Change::StopLook { play },
             LookCommand::ReleaseHold { play } => Change::ReleaseHold { play },
@@ -1466,12 +1474,11 @@ impl Sender {
                 }
                 Begun::Queued
             }
-            Change::Go { play } => {
-                if let Some(cues) = self.live(play).and_then(Live::cue_steps) {
-                    self.push(EngineCommand::Go { play, cues }, Brings::Nothing)?;
-                }
-                Begun::Queued
-            }
+            Change::Go {
+                look,
+                priority,
+                plan,
+            } => self.go((look, priority), plan)?,
             Change::Back { play } => {
                 if let Some(cues) = self.live(play).and_then(Live::cue_steps) {
                     self.push(EngineCommand::Back { play, cues }, Brings::Nothing)?;
@@ -1744,6 +1751,37 @@ impl Sender {
                     &[],
                 )
                 .map(|play| Begun::Started { play }),
+        }
+    }
+
+    /// Go on the cue stack `look` (A 56). The play that runs starts its next cue. If no play
+    /// runs, also when the last play is in its Fade out (A 40), a cue stack with cue timing
+    /// starts at `priority` with `plan` as the latest start, with Cue 1 and the full level,
+    /// and each other cue stack of its solo group stops. Chase timing and a play that is
+    /// kept do nothing.
+    fn go(
+        &mut self,
+        (look, priority): (u16, PriorityLevel),
+        plan: Arc<Plan>,
+    ) -> Result<Begun, Refusal> {
+        match self.runs(look) {
+            Some(play) => {
+                if let Some(cues) = self.live(play).and_then(Live::cue_steps) {
+                    self.push(EngineCommand::Go { play, cues }, Brings::Nothing)?;
+                }
+                Ok(Begun::Queued)
+            }
+            None if plan.cue_steps().is_some() => self
+                .start(
+                    (look, priority),
+                    (When::Now, false, u8::MAX),
+                    Use::default(),
+                    plan,
+                    None,
+                    &[],
+                )
+                .map(|play| Begun::Started { play }),
+            None => Ok(Begun::Queued),
         }
     }
 

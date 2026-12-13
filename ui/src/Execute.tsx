@@ -171,11 +171,8 @@ export function Execute(props: { engine: Engine; optionsIn: Accessor<HTMLElement
     const note = row !== undefined && "cue" in row ? row.cue.note : "";
     return note === "" ? `Cue ${play.cue}` : `Cue ${play.cue}: ${note}`;
   };
-  /** Go: each play of the cue stack `look` that runs starts its next cue. A cue stack that is stopped starts with Cue 1 (A 56). */
-  const go = (look: number) => {
-    const running = runs(look).map((each) => each.play);
-    void send(running.length === 0 ? [{ StartLook: { look } }] : running.map((play) => ({ Go: { play } })));
-  };
+  /** Go: the engine starts the next cue of the cue stack `look`. A cue stack that is stopped, or in its Fade out, starts with Cue 1 (A 56). */
+  const go = (look: number) => void send([{ Go: { look } }]);
   /** Back: each play of the cue stack `look` that runs starts the cue before (A 56). */
   const back = (look: number) => void send(runs(look).map((each) => ({ Back: { play: each.play } })));
   /** The name of the cue stack `look`. */

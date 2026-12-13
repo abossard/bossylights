@@ -2,7 +2,9 @@ import { expect, test, type Clock, type Recorder } from "../engine";
 import type { Locator, Page } from "@playwright/test";
 import { copyFileSync, readFileSync } from "node:fs";
 import { isDeepStrictEqual } from "node:util";
+import type { Command } from "../../ui/src/engine-api.ts";
 import { send, sent } from "../api";
+import { nameOf, recordCommands, sentBy } from "../commands";
 import { inLayout, useLayout } from "../layout";
 import { expectFade, expectNoDroppedFrames, expectValue, timeOf, type Checked, type Recording } from "../checks";
 import type { Frame } from "../frames";
@@ -471,6 +473,138 @@ async function runsCues(page: Page, { engine, clock, recording }: Desk, debug: L
   await expectActive(page, "Cue stack 1", null, notes);
 }
 
+/** The Fade out of Cue stack 1 in `goes`: the text in the field "Fade out", and the time in milliseconds. */
+const GO_FADE_OUT = "2";
+const GO_FADE_OUT_MS = 2000;
+/** The Fade out that Cue stack 1 has again after `goes`: a new cue stack has 0 s. */
+const NO_FADE_OUT = "0";
+
+/** The command that the desk had in the past for a Go on a stopped cue stack. A Go command replaces it (GO-STARTS-STACK). */
+const START_COMMAND = "StartLook";
+
+/**
+ * GO-STARTS-STACK: `commands` are the commands that the page sent for `presses` presses on Go. Each press sends one command, and it is the same command for a stopped cue stack,
+ * a running cue stack and a cue stack in its Fade out. The page keeps no list of plays: no command names a play.
+ */
+function expectGoCommands(commands: Command[], presses: number, what: string) {
+  expect(commands, `${what}: each press on Go sends one command`).toHaveLength(presses);
+  expect(commands.map(nameOf), `${what}: each press on Go sends the same command`).toEqual(Array(presses).fill(nameOf(commands[0])));
+  expect(nameOf(commands[0]), `${what}: the page sends a Go command, not the command of a start`).not.toBe(START_COMMAND);
+  for (const command of commands) expect(JSON.stringify(command), `${what}: the command names no play`).not.toContain('"play"');
+}
+
+/** In the options of Cue stack 1, types `text` in the field "Fade out" and presses Enter. Cue stack 1 does not start: the output is at rest. */
+async function setFadeOut(page: Page, engine: string, debug: Locator, text: string) {
+  const options = await optionsOf(page, "Cue stack 1");
+  const fadeOut = options.getByLabel("Fade out", { exact: true });
+  await fadeOut.fill(text);
+  await fadeOut.press("Enter");
+  await expect(fadeOut).toHaveValue(text);
+  await toggle(optionsButton(page), false);
+  await expect(buttonOf(page, "Cue stack 1")).toHaveAttribute("aria-pressed", "false");
+  await expectOutput(engine, debug, REST);
+}
+
+/**
+ * GO-STARTS-STACK (FR9.2, DP9.2): the engine does Go, and the page sends one Go command for each press and keeps no list of plays. Cue stack 1 has Cue timing and the Fade out 2 s.
+ * Go on the stopped Cue stack 1 starts Cue 1: it fades in from the value below, and the cell shows Cue 1 with its note. Go on the running Cue stack 1 starts Cue 2 (A 55), with the same command.
+ * The button stops Cue stack 1 from Cue 2, and 1 s later, in the middle of its Fade out, Go starts Cue 1, and not Cue 2 or Cue 3: the colour wheel jumps to Cue 1,
+ * the UV wash comes back, and each channel keeps the value of Cue 1 when the Fade out of the old play ends. Two presses on Go in one turn of the page, from the stopped Cue stack 1,
+ * send two commands: Cue 1 starts and Cue 2 follows. Then Cue stack 1 has the Fade out 0 s again.
+ */
+async function goes(page: Page, { engine, clock, recording }: Desk, debug: Locator, device: string, check: (checked: Checked) => void, notes: string[]) {
+  await recordCommands(page);
+  const button = buttonOf(page, "Cue stack 1");
+  /** Presses Go in the cell of Cue stack 1 and waits for its cell to show Cue `cue`. It gives the commands that the page sent. */
+  const pressGo = (cue: number) =>
+    sentBy(page, async () => {
+      await useLayout(page, "Show");
+      await stepOf(page, "Cue stack 1", "Go").click();
+      await expectActive(page, "Cue stack 1", cue, notes);
+    });
+  await setFadeOut(page, engine, debug, GO_FADE_OUT);
+  await expectActive(page, "Cue stack 1", null, notes);
+
+  // Go on the stopped Cue stack 1: Cue 1 starts and stays for 3 s. Go on the running Cue stack 1: Cue 2 fades in.
+  await clock.advance(100);
+  const before = await clock.now();
+  const starting = await pressGo(0);
+  expectGoCommands(starting, 1, "Go on the stopped Cue stack 1");
+  await expect(button).toHaveAttribute("aria-pressed", "true");
+  await clock.advance(WAIT_MS);
+  await expectActive(page, "Cue stack 1", 0, notes);
+  await expectOutput(engine, debug, CUES[0].lit);
+  const going = await clock.now();
+  const next = await pressGo(1);
+  expectGoCommands(next, 1, "Go on the running Cue stack 1");
+  await clock.advance(CUES[1].fadeMs + WAIT_MS);
+  await expectActive(page, "Cue stack 1", 1, notes);
+  await expectOutput(engine, debug, CUES[1].lit);
+
+  // The button stops Cue stack 1 from Cue 2: its cell has no active cue, and each channel goes to the value below in 2 s. After 1 s Go starts Cue 1.
+  await useLayout(page, "Show");
+  const stopped = await clock.now();
+  await toggle(button, false);
+  await expectActive(page, "Cue stack 1", null, notes);
+  await clock.advance(GO_FADE_OUT_MS / 2);
+  const pressing = await clock.now();
+  const restarting = await pressGo(0);
+  expectGoCommands(restarting, 1, "Go on Cue stack 1 in its Fade out");
+  await expect(button).toHaveAttribute("aria-pressed", "true");
+  await clock.advance(GO_FADE_OUT_MS + WAIT_MS);
+  await expectActive(page, "Cue stack 1", 0, notes);
+  await expectOutput(engine, debug, CUES[0].lit);
+  const end = await clock.now();
+
+  // Each frame: Cue 1 and Cue 2 as for a press on the button and on Go. The Fade out ran in a straight line from Cue 2 to the press on Go, and the colour wheel was at 0.
+  // From the press, the colour wheel and each fade channel have the value of Cue 1 when its Fade in ends, until the end: the Fade out of the old play does not take them down.
+  const frames = recording.read();
+  const steps = [
+    { cue: 0, at: jumpOf(frames.frames, device, before), start: BELOW },
+    { cue: 1, at: jumpOf(frames.frames, device, going), start: CUES[0].values },
+  ];
+  for (const checked of stepChecks(frames, steps, stopped)) check(checked);
+  const stop = jumpOf(frames.frames, device, stopped);
+  const restart = jumpOf(frames.frames, device, pressing);
+  const fading = { ...frames, frames: frames.frames.filter((frame) => timeOf(frame) < restart) };
+  for (const channel of ALL) {
+    const [fixture, name] = FADES[channel];
+    check(expectFade(fading, { fixture, channel: name, from: stop, to: stop + GO_FADE_OUT_MS, start: CUES[1].values[channel], end: 0, tolerance: { frames: 0, value: 1 } }));
+    check(expectValue(frames, { fixture, channel: name, from: restart + CUES[0].fadeMs, to: end, value: CUES[0].values[channel] }));
+  }
+  check(expectValue(frames, { fixture: "Mover", channel: "Color wheel", from: stop, to: restart - PERIOD / 2, value: 0 }));
+  check(expectValue(frames, { fixture: "Mover", channel: "Color wheel", from: restart, to: end, value: CUES[0].wheel }));
+  check(expectNoDroppedFrames(frames, { fixture: "Mover", channel: "Spot: Dimmer", from: before, to: end }));
+
+  // The button stops Cue stack 1 and its Fade out ends. Two presses on Go in one turn of the page, from the stopped Cue stack 1: the page sends two Go commands,
+  // and the engine starts Cue 1 and then Cue 2. The cell shows Cue 2, and the output has Cue 2, with the UV wash at 0.
+  await toggle(button, false);
+  await clock.advance(GO_FADE_OUT_MS + WAIT_MS);
+  await expectActive(page, "Cue stack 1", null, notes);
+  await expectOutput(engine, debug, REST);
+  await useLayout(page, "Show");
+  const quick = await sentBy(page, async () => {
+    await stepOf(page, "Cue stack 1", "Go").evaluate((element) => {
+      (element as HTMLButtonElement).click();
+      (element as HTMLButtonElement).click();
+    });
+    await expectActive(page, "Cue stack 1", 1, notes);
+  });
+  expectGoCommands(quick, 2, "Two presses on Go in one turn of the page, on the stopped Cue stack 1");
+  await clock.advance(CUES[1].fadeMs + WAIT_MS);
+  await expectActive(page, "Cue stack 1", 1, notes);
+  await expectOutput(engine, debug, CUES[1].lit);
+  await expect(button).toHaveAttribute("aria-pressed", "true");
+  expect(new Set([...starting, ...next, ...restarting, ...quick].map(nameOf)).size, "Go sends the same command for each cue stack state").toBe(1);
+
+  // The button stops Cue stack 1: its Fade out ends and the output is at rest. Cue stack 1 has the Fade out 0 s again.
+  await toggle(button, false);
+  await clock.advance(GO_FADE_OUT_MS + WAIT_MS);
+  await expectActive(page, "Cue stack 1", null, notes);
+  await expectOutput(engine, debug, REST);
+  await setFadeOut(page, engine, debug, NO_FADE_OUT);
+}
+
 /**
  * The checks of each frame of Cue stack 1 with chase timing from the frame of its start `start` to `end` (A 50), on the fade channels of the Mover: Cue 1, Cue 2, Cue 3, then Cue 1 again.
  * Each cue starts when the Hold of the cue before it ends. In the Fade in of the cue, each fade channel goes in a straight line from the value of the cue before it to the value of the cue.
@@ -696,6 +830,10 @@ async function runsRefer(page: Page, { engine, clock, recording }: Desk, debug: 
 // M3: the show file keeps the timing: the desk opens the show file again, the options show Cue timing, and Cue stack 1 gives the same frames again.
 // Then the operator sets Chase timing again: Go and Back go away, each cue keeps its Fade in and Hold, and Cue stack 1 runs from cue to cue on time.
 // The decisions for a missing decision, in DECISIONS.md:
+// GO-STARTS-STACK (FR9.2, DP9.2): the engine does Go, and the page sends one Go command for each press and keeps no list of plays. With the Fade out 2 s, Go on the stopped Cue stack 1
+// starts Cue 1, and Go on the running Cue stack 1 starts Cue 2, with the same command. Go in the middle of the Fade out, after a stop from Cue 2, starts Cue 1: the colour wheel jumps,
+// the UV wash comes back, and the values of Cue 1 stay when the Fade out of the old play ends. Two presses on Go in one turn of the page, from the stopped Cue stack 1, send two commands
+// and start Cue 2. The command is not the command of a start, and it names no play.
 // (A 54) The options of a cue stack have the choice "Timing" with "Chase timing" and "Cue timing", before "Order", as the chase setting of a cue stack in MagicQ.
 // A new cue stack has Chase timing. With Cue timing, the cell of the button of the cue stack in Execute also has the buttons "Go" and "Back", as the GO and BACK keys
 // of a playback in MagicQ. With Chase timing, the cell has no Go and no Back. A change of the timing does not start or stop the cue stack, and each cue keeps its
@@ -729,7 +867,7 @@ async function runsRefer(page: Page, { engine, clock, recording }: Desk, debug: 
 // for example, "Cue stack 4 refers to Cue stack 3.". The cue stack stays, and when it runs, it keeps on.
 // (A 62) Execute has the toggle button "Used by", as in the programmer (A 30). Press it, then the button of a cue stack: the region "Used by Cue stack 3" has one line for each cue
 // that refers to it, for example "Cue stack 4, Cue 2". The press does not start or stop the cue stack.
-test("set the Timing of Cue stack 1 to Cue timing in its options: Go and Back show in its cell in Execute, Cue stack 1 stays on Cue 1 until a press on Go or Back, each press fades each channel in the Fade in of the new cue, a channel that the new cue does not hold goes to the value below, and the colour wheel jumps; each Go makes Cue stack 1 the latest, so its colour takes control from a cue stack that started later; the show file keeps the timing; set Chase timing again: Go and Back go away and Cue stack 1 runs from cue to cue on time with the Fade in and the Hold of each cue; type a Note for each cue in the options: with Cue timing the cell of Cue stack 1 shows the active cue and its note while it runs, at each Go and Back, a stopped cue stack and Chase timing show none, and the show file keeps each note; pick a cue stack in the list Refer to cue stack in the options: the new cue plays the values of that cue stack, also after a change to it, the engine refuses a loop of references and Remove of a cue stack that a cue refers to, Used by in Execute shows the cues that refer to a cue stack, and the show file keeps each reference", { tag: ["@CUE-GO-BACK", "@CUE-NOTE", "@CUE-REFER"] }, async ({ page, engine: ENGINE, show, reopen, network, clock, recording, check }, testInfo) => {
+test("set the Timing of Cue stack 1 to Cue timing in its options: Go and Back show in its cell in Execute, Cue stack 1 stays on Cue 1 until a press on Go or Back, each press fades each channel in the Fade in of the new cue, a channel that the new cue does not hold goes to the value below, and the colour wheel jumps; each Go makes Cue stack 1 the latest, so its colour takes control from a cue stack that started later; the show file keeps the timing; set Chase timing again: Go and Back go away and Cue stack 1 runs from cue to cue on time with the Fade in and the Hold of each cue; type a Note for each cue in the options: with Cue timing the cell of Cue stack 1 shows the active cue and its note while it runs, at each Go and Back, a stopped cue stack and Chase timing show none, and the show file keeps each note; pick a cue stack in the list Refer to cue stack in the options: the new cue plays the values of that cue stack, also after a change to it, the engine refuses a loop of references and Remove of a cue stack that a cue refers to, Used by in Execute shows the cues that refer to a cue stack, and the show file keeps each reference; with a Fade out of 2 s, Go on the stopped Cue stack 1 starts Cue 1, Go on the running Cue stack 1 starts Cue 2, and Go in the Fade out starts Cue 1 again, also two presses in one turn of the page, and each press sends one Go command that names no play", { tag: ["@CUE-GO-BACK", "@CUE-NOTE", "@CUE-REFER", "@GO-STARTS-STACK"] }, async ({ page, engine: ENGINE, show, reopen, network, clock, recording, check }, testInfo) => {
   await page.goto(`/?engine=ws://${ENGINE}/api`);
   await expect(page.getByTestId("status")).toHaveText("connected");
 
@@ -765,6 +903,10 @@ test("set the Timing of Cue stack 1 to Cue timing in its options: Go and Back sh
   // Set Cue timing in the options of Cue stack 1: Go and Back show in its cell. Start Cue stack 1 alone, and press Go, Go, Back and Back: each frame.
   await setTiming(page, ENGINE, debug, "Chase timing", "Cue timing");
   await runsCues(page, { engine: ENGINE, clock, recording }, debug, device.name, check, NOTES);
+
+  // GO-STARTS-STACK: with the Fade out 2 s, Go starts Cue 1 on the stopped Cue stack 1, Go goes to Cue 2 on the running Cue stack 1, and Go in the Fade out starts Cue 1 again.
+  // Each press sends one Go command that names no play, also two presses in one turn of the page from the stopped Cue stack 1.
+  await goes(page, { engine: ENGINE, clock, recording }, debug, device.name, check, NOTES);
 
   // Change the note of Cue 2 and clear the note of Cue 3 in the options of Cue stack 1. Cue stack 1 does not start: the output is at rest, and its cell has no active cue.
   const edit = await optionsOf(page, "Cue stack 1");

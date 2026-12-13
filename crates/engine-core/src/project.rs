@@ -545,7 +545,7 @@ impl Project {
                 Command::SetPlayLevel { play, level } => {
                     look_effect(LookCommand::SetPlayLevel { play, level })
                 }
-                Command::Go { play } => look_effect(LookCommand::Go { play }),
+                Command::Go { look } => look_effect(LookCommand::Go { look }),
                 Command::Back { play } => look_effect(LookCommand::Back { play }),
                 Command::SetInternalTempo { bpm } => send(EngineCommand::Feed { bpm }),
                 Command::TapTempo => send(EngineCommand::Tap),

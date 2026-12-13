@@ -27,3 +27,13 @@ export async function recordCommands(page: Page) {
 
 /** Each command that the page sent to the engine since `recordCommands`. */
 export const commandsOf = (page: Page): Promise<Command[]> => page.evaluate(() => [...(window as unknown as { sentCommands: Command[] }).sentCommands]);
+
+/** The name of a command, for example "StartLook". A command with no fields is its own name. */
+export const nameOf = (command: Command): string => (typeof command === "string" ? command : Object.keys(command)[0]);
+
+/** The commands that the page sends while `act` runs. `act` ends when the page shows the result of the last press, so the page has sent each command. */
+export async function sentBy(page: Page, act: () => Promise<void>): Promise<Command[]> {
+  const from = (await commandsOf(page)).length;
+  await act();
+  return (await commandsOf(page)).slice(from);
+}
