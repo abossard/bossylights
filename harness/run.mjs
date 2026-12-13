@@ -81,6 +81,25 @@ const FRAME_COUNT = /\b(frames|ticks)(\(\))?(?:(\.len\(\)|\.length)\)*\s*,|(\.le
 // A test in e2e/ that makes a target folder of its own, or runs cargo: a quoted "cargo" or a `cargo` command.
 const OWN_BUILD = /CARGO_TARGET_DIR|["'`]cargo(["'`]|\s+\w)/;
 
+/** The checks of a test text, each with no whitespace beside a sign: each `expect` call with its matchers, and each check of a Rust test. */
+export function checks(text) {
+  const code = text.split("\n").filter((line) => !COMMENT.test(line)).join("\n");
+  return [...code.matchAll(new RegExp(CHECK.source, "g"))].map((m) => {
+    let depth = 0, i = m.index;
+    for (; i < code.length; i += 1) {
+      if ("([{".includes(code[i])) depth += 1;
+      else if (")]}".includes(code[i]) && (depth -= 1) === 0 && !/^\s*\./.test(code.slice(i + 1, i + 80))) break;
+    }
+    return code.slice(m.index, i + 1).replace(/\s+/g, " ").replace(/ (?=\W)|(?<=\W) /g, "");
+  });
+}
+
+/** The checks of `before` that `after` does not have: a removed check, or the old form of a changed check. */
+const lostChecks = (before, after) => { const left = [...after]; return before.filter((c) => { const i = left.indexOf(c); if (i >= 0) left.splice(i, 1); return i < 0; }); };
+
+/** True when the item text allows a change of the test file: "the tests may change", "may change tests", or "may change" with the name of the file. */
+const allowsChange = (text, file) => /\btests may change\b|\bmay change (the |its |locked )?tests\b/.test(text) || (/\bmay change\b/.test(text) && text.includes(basename(file)));
+
 /** The added lines in e2e/ that make a target folder of their own or run cargo. */
 export const ownBuild = (lines) => lines.filter(({ file, text }) => file.startsWith("e2e/") && !COMMENT.test(text) && OWN_BUILD.test(text));
 
@@ -755,6 +774,10 @@ function makeHarness(root) {
     if (s.phase === "change-locked-tests") {
       const broken = guard(s);
       if (broken) return retry(broken);
+      // After a "test_wrong" answer, each check of each locked test stays (CHECK-GUARD).
+      const lost = Object.entries(s.checks ?? {}).filter(([f]) => !allowsChange(s.item.text, f)).flatMap(([f, before]) => lostChecks(before, has(f) ? checks(read(f)) : []).map((c) => `- ${f}: ${c}`));
+      if (lost.length) return retry(`ERROR: you changed or removed these checks of locked tests:\n${lost.join("\n")}\nPut them back as they were. Change only locators and helpers. If a check or an expected value must change, answer with the status "needs_owner".`);
+      delete s.checks;
       lockTests();
       // After a blocker of the review or a "test_wrong" answer, the work goes back to the warm build agent.
       const back = s.handBack, feedback = back?.feedback ?? "The test agent changed the locked tests, as the owner allowed. Finish the item. The gate must pass.";
@@ -767,6 +790,7 @@ function makeHarness(root) {
       const tests = (answer.tests ?? []).join(", ") || "none", reason = answer.reason ?? "none";
       if (rework(id) || s.routed) return block(s, `The build agent says that a locked test is wrong${rework(id) ? ", and this item changes no test" : " again, after the test agent changed it once"}. The owner decides.\nTests: ${tests}\nReason: ${reason}`, answer);
       s.routed = true;
+      s.checks = Object.fromEntries(Object.keys(s.lockText ? JSON.parse(s.lockText) : {}).filter((f) => has(f)).map((f) => [f, checks(read(f))]));
       s.handBack = { cause: "test_wrong", feedback: `The test agent changed the locators and helpers of the locked tests that you named: ${tests}. Finish the item. The gate must pass.` };
       return to("change-locked-tests", { files: answer.tests ?? [], cause: "test_wrong",
         feedback: `The build agent says that these locked tests are wrong: ${tests}.\nIts reason: ${reason}\nChange only locators and helpers, and keep each check, as DECISIONS.md allows. If a check or an expected value must change, answer with the status "needs_owner".` });

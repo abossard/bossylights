@@ -651,6 +651,30 @@ const steps = [
       assert.match(read("BLOCKED.md"), /a locked test is wrong again, after the test agent changed it once\. The owner decides\.\nTests: e2e\/workflows\/first\.spec\.ts\nReason: The fade is wrong\./);
     },
   },
+  // CHECK-GUARD: after a "test_wrong" answer, the test agent keeps each check of each locked test, unless the item text allows a change of that test.
+  ...[
+    { name: "changes the value of a check", test: 'impl-FIRST\nawait page.getByRole("button", { name: "Go" }).click();\nexpect(dmx(1))\n  .toBe(0);\nassert_eq!(frame[0], 255);\n"@FIRST"', lost: /- e2e\/workflows\/first\.spec\.ts: expect\(dmx\(1\)\)\.toBe\(255\)\n/ },
+    { name: "removes a check of a Rust test", test: 'impl-FIRST\nawait page.getByRole("button", { name: "Go" }).click();\nexpect(dmx(1))\n  .toBe(255);\n"@FIRST"', lost: /- e2e\/workflows\/first\.spec\.ts: assert_eq!\(frame\[0\],255\)\n/ },
+    { name: "changes only a locator", test: 'impl-FIRST\nawait page.getByRole("button", { name: "Play" }).click();\nexpect(dmx(1)).toBe(255);\nassert_eq!(frame[0], 255);\n"@FIRST"', lost: null },
+    { name: "changes a check that the item text allows", items: ["FIRST First workflow. (the tests may change: owner, 2026-12-13)"], test: 'impl-FIRST\n"@FIRST"', lost: null },
+  ].map((c) => ({
+    name: `after a test_wrong answer, a test agent that ${c.name} ${c.lost ? "gets the step again" : "gives the work back to the build agent"}`,
+    items: c.items,
+    work: [
+      { want: { phase: "scout" } },
+      { want: { phase: "size-item" }, answer: { slices: [{ name: "FIRST", text: "one", size: "normal" }] } },
+      { want: { phase: "write-tests" }, files: { "e2e/workflows/first.spec.ts": 'impl-FIRST\nawait page.getByRole("button", { name: "Go" }).click();\nexpect(dmx(1))\n  .toBe(255);\nassert_eq!(frame[0], 255);\n"@FIRST"' } },
+      { want: { phase: "write-code", attempt: 1 }, answer: { status: "test_wrong", tests: ["e2e/workflows/first.spec.ts"], reason: "The button Go has the name Play now." } },
+      { want: { phase: "change-locked-tests", attempt: 1 }, files: { "e2e/workflows/first.spec.ts": c.test } },
+      ...(c.lost ? [{ want: { phase: "change-locked-tests", attempt: 2, fresh: false }, files: { "e2e/workflows/first.spec.ts": 'impl-FIRST\nawait page.getByRole("button", { name: "Play" }).click();\nexpect(dmx(1)).toBe(255);\nassert_eq!(frame[0], 255);\n"@FIRST"' } }] : []),
+      { want: { phase: "write-code", worker: "Build", fresh: false } },
+    ],
+    check: (r) => {
+      const read = readFileSync(join(r.root, "harness/out/FIRST/change-locked-tests-prompt.md"), "utf8");
+      if (c.lost) assert.match(read, new RegExp(`ERROR: you changed or removed these checks of locked tests:\n${c.lost.source}`));
+      else assert.doesNotMatch(read, /ERROR/);
+    },
+  })),
   {
     name: "a feature that is already there goes from the write-tests step to the review, and a pass marks it done with the test only",
     work: [
@@ -779,7 +803,7 @@ const steps = [
 ];
 for (const c of steps) {
   test(`steps: ${c.name}`, () => {
-    const r = makeRepo(["FIRST First workflow."], {});
+    const r = makeRepo(c.items ?? ["FIRST First workflow."], {});
     for (const [path, text] of Object.entries(c.files ?? {})) r.file(path, text);
     if (c.files) r.git("add -A") + r.git("commit -q -m files");
     let got = r.step("start-next-item");
