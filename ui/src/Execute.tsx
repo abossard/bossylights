@@ -113,11 +113,11 @@ function StackFader(props: { engine: Engine; session: Accessor<symbol | undefine
   return <Fader label={props.name} most={100} value={level.read(masterPercent(props.plays[0]?.level ?? 0))} off={props.engine.ready() ? undefined : ENGINE_GONE} onChange={change} />;
 }
 
-/**
- * Move, as the MOVE key of MagicQ, Cue stack options, as SET in MagicQ (A 27), and Used by (A 62): off, on with no button selected,
- * or on with the look of the selected button. Only one of Move, Cue stack options, Remove and Used by is on at a time.
- */
-type Mode = "off" | "on" | { look: number };
+/** The tools of Execute: Move, as the MOVE key of MagicQ, Cue stack options, as SET in MagicQ (A 27), Remove and Used by (A 62). */
+type Tool = "move" | "options" | "remove" | "usedBy";
+
+/** The tool that is on, with the look of the selected button when it has one. Only one tool is on at a time. */
+type Mode = { tool: Tool; look?: number };
 
 /** A field of the options. The fields of a cue have the number of the cue, for example "hold 2". */
 type OptionField = "columns" | "rows" | "fadeOut" | "soloGroup" | `fadeIn ${number}` | `hold ${number}` | `note ${number}`;
@@ -161,10 +161,7 @@ type OptionField = "columns" | "rows" | "fadeOut" | "soloGroup" | `fadeIn ${numb
 export function Execute(props: { engine: Engine; optionsIn: Accessor<HTMLElement | undefined>; clearSelection: () => void }) {
   const session = createMemo(() => props.engine.ready() ? Symbol() : undefined);
   const [reason, setReason] = createSignal("");
-  const [move, setMove] = createSignal<Mode>("off");
-  const [options, setOptions] = createSignal<Mode>("off");
-  const [removing, setRemoving] = createSignal(false);
-  const [using, setUsing] = createSignal<Mode>("off");
+  const [mode, setMode] = createSignal<Mode>();
   const [page, setPage] = createSignal(1);
   /** The size, the Fade in, the Hold and the Note of each cue, the Fade out and the solo group that the operator typed in the options, until the desk refuses it: then the fields show the values of the desk again. */
   const [typed, setTyped] = createSignal<Partial<Record<OptionField, string>>>({});
@@ -254,65 +251,52 @@ export function Execute(props: { engine: Engine; optionsIn: Accessor<HTMLElement
    * and the desk removes the cue stack. The engine also refuses it while a cue refers to the cue stack: then the cue stack stays, and keeps on when it runs (A 61).
    */
   const remove = async (look: number) => {
-    setRemoving(false);
+    setMode(undefined);
     const first = await props.engine.command({ RemoveLook: { look } });
     const stops = inUseBy(first) === look ? plays(look) : [];
     const released = await Promise.all(stops.map((each) => props.engine.command({ ReleaseHold: { play: each.play } })));
     const replies = stops.length === 0 ? [first] : [...released, await props.engine.command({ RemoveLook: { look } })];
     setReason(replies.map((reply) => removeError(reply, look)).find((why) => why !== undefined) ?? "");
   };
+  /** Whether the tool `tool` is on. */
+  const active = (tool: Tool): boolean => mode()?.tool === tool;
+  /** The cue stack of the button that the tool `tool` has selected: `undefined` when the tool is off or has no button. */
+  const pickedBy = (tool: Tool): number | undefined => {
+    const current = mode();
+    return current?.tool === tool ? current.look : undefined;
+  };
   const pressButton = (look: number) => {
-    if (removing()) void remove(look);
-    else if (move() !== "off") setMove({ look });
-    else if (using() !== "off") setUsing({ look });
-    else if (options() !== "off") {
-      setTyped({});
-      setOptions({ look });
+    const current = mode();
+    if (current === undefined) playDown(look);
+    else if (current.tool === "remove") void remove(look);
+    else {
+      if (current.tool === "options") setTyped({});
+      setMode({ tool: current.tool, look });
     }
-    else playDown(look);
   };
   /** While Move, Cue stack options, Remove or Used by is on, a press selects a cue stack. */
-  const selecting = () => removing() || move() !== "off" || options() !== "off" || using() !== "off";
+  const selecting = () => mode() !== undefined;
+  /** A cell is selected when Move or Cue stack options has its button. Used by and Remove select no cell. */
   const selected = (cell: GridCell): boolean => {
-    const chosen = move() === "off" ? options() : move();
-    return typeof chosen === "object" && buttonOn(cell)?.look === chosen.look;
+    const look = pickedBy("move") ?? pickedBy("options");
+    return look !== undefined && buttonOn(cell)?.look === look;
   };
-  const toggleMove = () => {
-    if (move() === "off" && locked()) {
+  /** Turns the tool `tool` on, or off when it is on. Move is refused while Lock is on, and then the tool that is on stays on. */
+  const toggle = (tool: Tool) => {
+    if (tool === "move" && !active("move") && locked()) {
       setReason(LOCKED);
       return;
     }
-    setOptions("off");
-    setRemoving(false);
-    setUsing("off");
-    setMove(move() === "off" ? "on" : "off");
-  };
-  const toggleOptions = () => {
-    setTyped({});
-    setMove("off");
-    setRemoving(false);
-    setUsing("off");
-    setOptions(options() === "off" ? "on" : "off");
-  };
-  const toggleRemove = () => {
-    setMove("off");
-    setOptions("off");
-    setUsing("off");
-    setRemoving(!removing());
-  };
-  const toggleUsedBy = () => {
-    setMove("off");
-    setOptions("off");
-    setRemoving(false);
-    setUsing(using() === "off" ? "on" : "off");
+    if (tool === "options") setTyped({});
+    setMode(active(tool) ? undefined : { tool });
   };
   /** The cue stack whose Used by list shows, with the list: one line for each cue that refers to it (A 62). */
   const shownUse = () => {
-    const open = using();
-    if (typeof open !== "object") return undefined;
+    const look = pickedBy("usedBy");
+    if (look === undefined) return undefined;
     const looks = props.engine.picture()?.looks ?? [];
-    const name = nameOf(open.look);
-    return name === undefined ? undefined : { name, lines: usedBy(looks, (cue) => cue.refers_to === open.look) };
+    const name = nameOf(look);
+    return name === undefined ? undefined : { name, lines: usedBy(looks, (cue) => cue.refers_to === look) };
   };
   /** Each other cue stack of the show, in the order of the cue stacks: a cue of the cue stack `look` can refer to it (A 59). */
   const othersOf = (look: number) => {
@@ -321,17 +305,17 @@ export function Execute(props: { engine: Engine; optionsIn: Accessor<HTMLElement
   };
   /** The cue stack whose options are open, with its priority level, its Fade out, its solo group, its timing, its order, its button and its cues: the n-th row of the look is Cue n. */
   const opened = () => {
-    const open = options();
-    if (typeof open !== "object") return undefined;
+    const look = pickedBy("options");
+    if (look === undefined) return undefined;
     const picture = props.engine.picture();
-    const rows = picture?.looks.filter((each) => each.look === open.look) ?? [];
+    const rows = picture?.looks.filter((each) => each.look === look) ?? [];
     const stack = rows[0];
-    const level = picture?.priorities.find((each) => each.look === open.look);
-    const fadeOut = picture?.fade_outs.find((each) => each.look === open.look);
-    const soloGroup = picture?.solo_groups.find((each) => each.look === open.look)?.group ?? "";
-    const timing = picture?.timings.find((each) => each.look === open.look)?.timing ?? "Chase";
-    const order = picture?.chase_orders.find((each) => each.look === open.look)?.order ?? "Loop";
-    const button = picture?.buttons.find((each) => each.look === open.look);
+    const level = picture?.priorities.find((each) => each.look === look);
+    const fadeOut = picture?.fade_outs.find((each) => each.look === look);
+    const soloGroup = picture?.solo_groups.find((each) => each.look === look)?.group ?? "";
+    const timing = picture?.timings.find((each) => each.look === look)?.timing ?? "Chase";
+    const order = picture?.chase_orders.find((each) => each.look === look)?.order ?? "Loop";
+    const button = picture?.buttons.find((each) => each.look === look);
     return stack && level && fadeOut && button ? { look: stack.look, name: stack.name, priority: level.priority, fadeOut: fadeOut.seconds, soloGroup, timing, order, button, cues: rows.flatMap((each) => ("cue" in each ? [each.cue] : [])) } : undefined;
   };
   /** Sets the number of columns or rows of the button of the cue stack `look`. The other number stays. */
@@ -444,10 +428,10 @@ export function Execute(props: { engine: Engine; optionsIn: Accessor<HTMLElement
   const pressCell = async (cell: GridCell) => {
     const placed = buttonOn(cell);
     if (placed?.playback === "Fader" && selecting()) pressButton(placed.look);
-    const moving = move();
-    if (typeof moving !== "object" || placed !== undefined) return;
-    const reply = await props.engine.command({ MoveButton: { look: moving.look, page: shown(), cell } });
-    setMove("off");
+    const moving = pickedBy("move");
+    if (moving === undefined || placed !== undefined) return;
+    const reply = await props.engine.command({ MoveButton: { look: moving, page: shown(), cell } });
+    setMode((now) => (now?.tool === "move" ? undefined : now));
     setReason(layoutError(reply) ?? "");
   };
   return (
@@ -506,11 +490,11 @@ export function Execute(props: { engine: Engine; optionsIn: Accessor<HTMLElement
         </For>
       </div>
       <div class="execute-tools">
-        <Button kind="toggle" label="Move" state={move() === "off" ? "off" : "on"} {...offWith(off())} onPress={toggleMove} />
-        <Button kind="toggle" label="Cue stack options" state={options() === "off" ? "off" : "on"} {...offWith(off())} onPress={toggleOptions} />
+        <Button kind="toggle" label="Move" state={active("move") ? "on" : "off"} {...offWith(off())} onPress={() => toggle("move")} />
+        <Button kind="toggle" label="Cue stack options" state={active("options") ? "on" : "off"} {...offWith(off())} onPress={() => toggle("options")} />
         <Field kind="text" label="Default Fade out" value={typedDefault() ?? String(props.engine.picture()?.default_fade_out ?? 0)} saves="enter or leave" refuse={secondsFault} {...offWith(off())} onText={(text) => void setDefaultFadeOut(text)} />
-        <Button kind="toggle" label="Remove" state={removing() ? "on" : "off"} {...offWith(off())} onPress={toggleRemove} />
-        <Button kind="toggle" label="Used by" state={using() === "off" ? "off" : "on"} {...offWith(off())} onPress={toggleUsedBy} />
+        <Button kind="toggle" label="Remove" state={active("remove") ? "on" : "off"} {...offWith(off())} onPress={() => toggle("remove")} />
+        <Button kind="toggle" label="Used by" state={active("usedBy") ? "on" : "off"} {...offWith(off())} onPress={() => toggle("usedBy")} />
       </div>
       <Show when={props.optionsIn()}>
         {(mount) => (
