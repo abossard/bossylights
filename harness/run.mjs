@@ -50,7 +50,7 @@ export const covers = (text, id) => new RegExp(`["'\`]@${id}(?![A-Z0-9-])`).test
 
 const baseOf = (it) => it.parent ?? it.id;
 
-/** True when the item improves the design and keeps the behavior. It has no write-tests step and changes no test. */
+/** True when the item improves the design and keeps the behavior. Its write-tests step only adds tests and tags, and its write-code step changes no test. */
 export const isRework = (it) => /\(re-implementation\)/.test(it?.text ?? "");
 /** True when the item changes tests and not the product. Its steps are scout, write-tests and review. */
 export const isTestItem = (it) => /\(test item\)/.test(it?.text ?? "");
@@ -72,6 +72,8 @@ const TESTS = /^(e2e\/|crates\/[^/]+\/tests\/)/;
 const COMMENT = /^\s*(\/\/|\/\*|\*)/;
 const CLOCK = /\b(setTimeout|waitForTimeout|Date\.now|performance\.now|sleep|Instant::now|recv_timeout|elapsed)\b|tokio::time::timeout|\bnew Date\(|\{[^}]*\btimeout\s*:\s*\d/;
 // A count of frames or ticks compared with a number literal, for example `frames().length).toBe(10)` or `assert_eq!(frames.len(), 10)`. A delta such as `last + 2` is not a literal.
+// A check in a test: `expect(...)`, `expect.poll(...)`, `assert!(...)`, `assert_eq!(...)` or `assert.equal(...)`.
+const CHECK = /\bexpect(\.\w+)?\s*\(|\bassert(_eq|_ne)?!\s*\(|\bassert\.\w+\(/;
 const FRAME_COUNT = /\b(frames|ticks)(\(\))?(?:(\.len\(\)|\.length)\)*\s*,|(\.len\(\)|\.length)?\)*\s*(\.to\w+\(|[=!<>]=+|[<>]))\s*[1-9]\d*\b(?!\s*[-+*/.])/i;
 
 // A test in e2e/ that makes a target folder of its own, or runs cargo: a quoted "cargo" or a `cargo` command.
@@ -351,6 +353,14 @@ function makeHarness(root) {
     const added = git("ls-files --others --exclude-standard").out.split("\n").filter((f) => TESTS.test(f));
     return [...changed, ...added.flatMap((f) => read(f).split("\n").map((text) => ({ file: f, text })))];
   };
+  /** The checks that the step changes or removes in a test: the removed lines of a changed or deleted test file that make a check. */
+  const removedChecks = () => {
+    let file = "";
+    return git("diff HEAD -U0 --no-color --no-ext-diff").out.split("\n").flatMap((line) => {
+      if (line.startsWith("--- ")) file = line.slice("--- a/".length);
+      return line.startsWith("-") && !line.startsWith("--- ") ? [{ file, text: line.slice(1) }] : [];
+    }).filter(({ file, text }) => TESTS.test(file) && !COMMENT.test(text) && CHECK.test(text));
+  };
   const itemOf = (id) => parsePlan(read("PLAN.md")).find((it) => it.id === id);
   const parentOf = (id) => { const it = itemOf(id); return it ? baseOf(it) : id; };
   const needsTest = (id) => config.needsTest.includes(itemOf(id)?.section);
@@ -472,7 +482,8 @@ function makeHarness(root) {
     const items = parsePlan(read("PLAN.md"));
     for (const it of items.filter((i) => i.done || i.id === id)) {
       const sliced = items.some((x) => x.parent === it.id);
-      if (config.needsTest.includes(it.section) && !sliced && !isRework(it) && !isTestItem(it) && testFiles(it.id).length === 0) return { ok: false, why: `ERROR: no test in ${config.testDir} has the tag @${it.id}.` };
+      // A re-implementation needs a test with its tag since REWORK-PATH. A re-implementation that was done before has none, so the gate checks only the item that it builds.
+      if (config.needsTest.includes(it.section) && !sliced && !(isRework(it) && it.id !== id) && !isTestItem(it) && testFiles(it.id).length === 0) return { ok: false, why: `ERROR: no test in ${config.testDir} has the tag @${it.id}.` };
     }
     return { ok: true, bypasses, flaky };
   }
@@ -481,7 +492,13 @@ function makeHarness(root) {
   function guard(s) {
     const hidden = hiddenFiles();
     if (hidden.length) return `ERROR: git hides these files: ${hidden.join(", ")}. Remove the flag assume-unchanged or skip-worktree, or the line in .git/info/exclude, and put the files back as they were.`;
-    const kept = rework(s.item.id) ? changedFiles().filter((f) => KEPT.test(f)) : [];
+    // A re-implementation: its write-tests step only adds tests and tags, and its write-code step changes no test.
+    const addOnly = rework(s.item.id) && s.phase === "write-tests";
+    // A test file differs when its content is not the content in the locks of the step: the write-tests step locked its new tests.
+    const lock = s.lockText ? JSON.parse(s.lockText) : {};
+    const differs = (f) => (f === locksPath ? (has(f) ? read(f) : null) !== s.lockText : !(f in lock) || !has(f) || sha(read(f)) !== lock[f]);
+    const kept = rework(s.item.id) ? changedFiles().filter((f) => KEPT.test(f) && !(addOnly && TESTS.test(f)) && differs(f)) : [];
+    const removed = addOnly ? removedChecks() : [];
     const product = testOnly(s.item.id) ? changedFiles().filter((f) => !TEST_ITEM_FILES.test(f) && f !== "PLAN.md") : [];
     const plan = read("PLAN.md");
     if (plan !== keepBoxes(s.planBefore, plan)) write("PLAN.md", keepBoxes(s.planBefore, plan));
@@ -491,6 +508,7 @@ function makeHarness(root) {
     const mine = (f) => f === locksPath || (f === "harness/config.json" && config.mayChangeGate.includes(parentOf(s.item.id)));
     const bad = changed.filter((f) => (f.startsWith("harness/") && !mine(f)) || f.startsWith(".claude/"));
     if (kept.length) return `ERROR: this item keeps the behavior, so it must not change a test: ${kept.join(", ")}. Put them back as they were.`;
+    if (removed.length) return `ERROR: this item keeps the behavior: its tests only add checks and tags. These removed lines change or remove an existing check:\n${removed.map((l) => `- ${l.file}: ${l.text.trim()}`).join("\n")}\nPut them back as they were.`;
     if (product.length) return `ERROR: this item is a test item: it changes tests and not the product. Put these files back as they were: ${product.join(", ")}.`;
     if (bad.length) return `ERROR: you changed protected files: ${bad.join(", ")}. Put them back as they were.`;
     const added = addedLines(), slow = nonFunctional(added), build = ownBuild(added), list = (ls) => ls.map((l) => `- ${l.file}: ${l.text.trim()}`).join("\n");
@@ -656,7 +674,6 @@ function makeHarness(root) {
         writeFileSync(join(out, "scout-restart"), "");
       }
       writeFileSync(join(out, id, "scout-head"), s.head ?? "");
-      if (rework(id)) return to("write-code", { attempt: 1 });
       if (testOnly(id)) return to("write-tests", { attempt: 1 });
       return to(!itemOf(id)?.parent && !existsSync(join(out, id, "one-slice")) ? "size-item" : "write-tests", { attempt: 1 });
     }
@@ -696,9 +713,10 @@ function makeHarness(root) {
       const red = files.length ? sh(config.itemTest.replace("{files}", files.join(" ")), { cwd: root, timeoutMs: config.timeoutMinutes.gate * 60_000 }) : null;
       if (broken) return retry(broken);
       if (!files.length) return retry(`ERROR: no test in ${config.testDir} has the tag @${id}.`);
-      if (red.ok && answer?.status !== "already_there") return retry(`ERROR: the test passes before the write-code step. It must fail first, for the reason that the feature is not there. If the feature is already there, answer with the status "already_there" and the proof.\n${tail(red.out, 30)}`);
+      if (red.ok && answer?.status !== "already_there" && !rework(id)) return retry(`ERROR: the test passes before the write-code step. It must fail first, for the reason that the feature is not there. If the feature is already there, answer with the status "already_there" and the proof.\n${tail(red.out, 30)}`);
       lockTests();
-      if (!red.ok) return to("write-code", { attempt: 1, files, lockText: read(locksPath) });
+      // A re-implementation goes to write-code also when its test passes now: its tags can mark existing tests that prove the behavior.
+      if (!red.ok || rework(id)) return to("write-code", { attempt: 1, files, lockText: read(locksPath) });
       // The feature is already there: the review checks the proof of the test agent, and a pass marks the item done with the test only.
       const started = Date.now(), g = gate(id);
       s.tally.bypasses += g.bypasses ?? 0;
@@ -735,7 +753,7 @@ function makeHarness(root) {
       if (why && rework(id) && cause !== "guard") return block(s, `A test fails, and this item must keep the behavior. The owner decides.\n${why}`);
       if (why) return retry(why, s.phase, cause);
       return toReview({ gateSeconds: Math.round((Date.now() - started) / 1000), feedback: ["The build agent made the change.", flakyLine(s.flaky),
-        rework(id) ? "The item is a re-implementation: it keeps the behavior and changes no test. It has no test of its own, so blocker 3 does not apply. A change of the behavior is a blocker." : null].filter(Boolean).join("\n") });
+        rework(id) ? "The item is a re-implementation: it keeps the behavior. Its write-tests step only added checks and tags, and its write-code step changed no test. Blocker 3 applies to the checks with its tag. A change of the behavior is a blocker." : null].filter(Boolean).join("\n") });
     }
 
     if (s.phase === "review") {

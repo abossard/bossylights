@@ -469,18 +469,26 @@ const cases = [
       for (const prompt of [test, review]) assert.match(prompt, /- a poll with a deadline\n.*\n.*\n- a fixed number that no requirement gives\nUse the virtual clock/);
     },
   })),
-  {
-    name: "a re-implementation goes from scout to write-code and review, and its gate also runs the Rust tests",
+  ...[
+    { name: "adds a check of the repair that fails before the change", tests: [{ files: { ...writeTestsStep.files, "e2e/helper.ts": "expect(level).toBe(255);\nexpect(level).toBe(0);\n" } }] },
+    { name: "adds only the tag to a test that passes now", tests: [{ files: { "e2e/workflows/{ID}.spec.ts": 'PLAN.md\n"@{ID}"' } }] },
+    { name: "changes an existing check, gets the write-tests step again, and then", tests: [{ files: { ...writeTestsStep.files, "e2e/helper.ts": "expect(level).toBe(0);\n" } }, { files: { "e2e/helper.ts": "expect(level).toBe(255);\n" } }],
+      why: /ERROR: this item keeps the behavior: its tests only add checks and tags\. These removed lines change or remove an existing check:\n- e2e\/helper\.ts: expect\(level\)\.toBe\(255\);\nPut them back/ },
+  ].map((c) => ({
+    name: `a re-implementation whose write-tests step ${c.name} takes the normal path, and its gate also runs the Rust tests`,
     items: ["REWORK Keep the behavior. (re-implementation)"],
-    scenario: { "write-code": [writeCodeStep], review: [pass] },
+    files: { "e2e/helper.ts": "expect(level).toBe(255);\n" },
+    scenario: { "size-item": [one], "write-tests": c.tests, "write-code": [writeCodeStep], review: [pass] },
     check: (r, out) => {
-      assert.equal(out.status, 0);
+      assert.equal(out.status, 0, out.stderr);
       assert.deepEqual(r.plan(), { REWORK: true });
-      assert.deepEqual(["scout", "size-item", "write-tests", "write-code", "review"].map((role) => r.calls(role)), [1, 0, 0, 1, 1]);
+      assert.deepEqual(["scout", "size-item", "write-tests", "write-code", "review"].map((role) => r.calls(role)), [1, 1, c.tests.length, 1, 1]);
+      assert.match(r.git("log --format=%b -1"), /^Tests: e2e\/workflows\/REWORK\.spec\.ts\.$/m, "the gate needs a test with its tag");
       assert.ok(existsSync(join(r.root, "harness/out/rust-ran")), "the gate runs the Rust tests");
-      assert.match(readFileSync(join(r.root, "harness/out/REWORK/review-prompt.md"), "utf8"), /keeps the behavior and changes no test/);
+      assert.match(readFileSync(join(r.root, "harness/out/REWORK/review-prompt.md"), "utf8"), /re-implementation: it keeps the behavior\. Its write-tests step only added checks and tags, and its write-code step changed no test\. Blocker 3 applies/);
+      if (c.why) assert.match(readFileSync(join(r.root, "harness/out/REWORK/write-tests-prompt.md"), "utf8"), c.why);
     },
-  },
+  })),
   {
     name: "a test item goes from scout to write-tests and review, and its gate runs each changed Rust test target once in the shared target folder",
     items: ["SPECS Move the Rust checks. (test item)"],
@@ -525,7 +533,7 @@ const cases = [
   ...["e2e/workflows/first.spec.ts", "crates/rig/tests/patch.rs", "harness/locks.json", "playwright.config.ts"].map((path) => ({
     name: `a re-implementation that changes ${path} gets the write-code step again`,
     items: ["REWORK Keep the behavior. (re-implementation)"],
-    scenario: { "write-code": [{ files: { [path]: "x" } }, { files: { [path]: null, ...writeCodeStep.files } }], review: [pass] },
+    scenario: { "size-item": [one], "write-tests": [writeTestsStep], "write-code": [{ files: { [path]: "x" } }, { files: { ...(path === "harness/locks.json" ? {} : { [path]: null }), ...writeCodeStep.files } }], review: [pass] },
     check: (r) => {
       assert.equal(r.calls("write-code"), 2);
       assert.equal(r.plan().REWORK, true);
@@ -539,7 +547,7 @@ const cases = [
   ].map((c) => ({
     name: `${c.name} blocks a re-implementation for the owner, and change-locked-tests is refused`,
     items: ["REWORK Keep the behavior. (re-implementation)"],
-    scenario: c.scenario,
+    scenario: { "size-item": [one], "write-tests": [writeTestsStep], ...c.scenario },
     check: (r, out) => {
       assert.equal(out.status, 1);
       assert.equal(r.calls("write-code"), 1);
@@ -554,6 +562,8 @@ const cases = [
 for (const c of cases) {
   test(c.name, () => {
     const r = makeRepo(c.items, c.scenario);
+    for (const [path, text] of Object.entries(c.files ?? {})) r.file(path, text);
+    if (c.files) r.git("add -A") + r.git("commit -q -m files");
     const out = r.run(c.args);
     c.check(r, out);
   });
