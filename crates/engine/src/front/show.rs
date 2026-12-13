@@ -123,7 +123,7 @@ impl Sender {
             commands.extend(devices.drain(..).filter_map(|(_, _, attach, device)| {
                 device.ok().map(|device| (attach, Brings::Device(device)))
             }));
-            self.push_all(commands)?;
+            self.push_all(commands, &[])?;
             Ok((project, looks))
         });
         for (.., device) in devices {

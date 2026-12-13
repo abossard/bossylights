@@ -1278,7 +1278,7 @@ impl Sender {
                 if levels != self.group_masters {
                     effects.push(PatchEffect::Send(EngineCommand::GroupMasters { levels }));
                 }
-                let begun = self.publish(effects, rebound.as_ref(), patch.as_deref())?;
+                let begun = self.publish(effects, rebound.as_ref(), patch.as_deref(), &[])?;
                 self.group_masters = levels;
                 if let Some(patch) = patch {
                     self.patch = Arc::new(*patch);
@@ -1289,7 +1289,7 @@ impl Sender {
                 begun
             }
             Change::PutLook { looks } => {
-                self.publish(Vec::new(), Some(&looks), None)?;
+                self.publish(Vec::new(), Some(&looks), None, &[])?;
                 self.looks = Arc::new(looks);
                 Begun::Queued
             }
@@ -1329,7 +1329,7 @@ impl Sender {
                 usage,
                 at_once,
                 level,
-            } => self.start((look, priority), (when, at_once, level), usage, plan)?,
+            } => self.start((look, priority), (when, at_once, level), usage, plan, &[])?,
             Change::EndFadeIn { play } => {
                 if self.live(play).is_some() {
                     self.push(EngineCommand::EndFadeIn { play }, Brings::Nothing)?;
@@ -1422,13 +1422,15 @@ impl Sender {
 
     /// Starts the play of `look` at `priority` with `plan`: with no Fade in when `at_once`,
     /// and with `level` of the intensity of its cue. Each other cue stack of its solo group
-    /// that runs stops in the same frame, as Stop stops it (A 48).
+    /// that runs stops in the same frame, as Stop stops it (A 48). The programmer lets go
+    /// of `released` in the chunk of the start ([`Sender::push_all`]).
     fn start(
         &mut self,
         (look, priority): (u16, PriorityLevel),
         (when, at_once, level): (When, bool, u8),
         usage: Use,
         plan: Arc<Plan>,
+        released: &[LightRun],
     ) -> Result<Begun, Refusal> {
         // No play has generation zero. The `Shared::ended` of each slot starts at zero.
         let held = self.plays.iter().map(|live| live.as_ref().map(|l| l.look));
@@ -1454,7 +1456,7 @@ impl Sender {
         };
         let mut commands = vec![(start, Brings::Plan(version.clone()))];
         commands.extend(solo.iter().map(|&stop| (stop, Brings::Nothing)));
-        self.push_all(commands)?;
+        self.push_all(commands, released)?;
         for stop in solo {
             self.stopped(stop);
         }
@@ -1480,8 +1482,8 @@ impl Sender {
 
     /// Record: every value of the programmer becomes the cue of a new cue stack, in real
     /// units (M5), at the first free look number. The cue stack starts first, then the
-    /// programmer lets its values go: the cue stack is the latest start, so the
-    /// output does not change.
+    /// programmer lets its values go, in the same chunk: the cue stack is the latest start,
+    /// so the output does not change.
     fn record_cue(&mut self) -> Result<Begun, Refusal> {
         let (cue, runs) = self.programmer_cue()?;
         let look = (1..=u16::MAX)
@@ -1519,9 +1521,9 @@ impl Sender {
             (When::Now, false, u8::MAX),
             Use::default(),
             plan,
+            &runs,
         )?;
         self.looks = Arc::new(looks);
-        self.let_go_recorded(&runs)?;
         Ok(begun)
     }
 
@@ -1533,9 +1535,8 @@ impl Sender {
         let (cue, runs) = self.programmer_cue()?;
         let looks = self.looks.record_cue(look, cue, &self.patch)?;
         self.patch.fits_looks(looks.rows())?;
-        let begun = self.publish(Vec::new(), Some(&looks), None)?;
+        let begun = self.publish(Vec::new(), Some(&looks), None, &runs)?;
         self.looks = Arc::new(looks);
-        self.let_go_recorded(&runs)?;
         Ok(begun)
     }
 
@@ -1550,14 +1551,6 @@ impl Sender {
         Ok((cue, held.iter().map(|(run, _, _)| *run).collect()))
     }
 
-    /// The programmer lets its values on `runs` go after Record (M12).
-    fn let_go_recorded(&mut self, runs: &[LightRun]) -> Result<(), Refusal> {
-        let patch = Arc::clone(&self.patch);
-        self.grab_changes(run_visits(runs), false, |grabs| {
-            grabs.let_go(None, runs, &patch, Duration::ZERO)
-        })
-    }
-
     /// Store position palette: the position that the programmer holds on each light of
     /// `runs` becomes the position palette `name` (M8). The programmer keeps its values.
     /// Each running cue stack that refers to the palette takes the new positions (Q21).
@@ -1568,7 +1561,7 @@ impl Sender {
         }
         let patch = self.patch.with_position_palette(name.as_str(), heads);
         let looks = self.looks.rebind(&patch)?;
-        let begun = self.publish(Vec::new(), Some(&looks), Some(&patch))?;
+        let begun = self.publish(Vec::new(), Some(&looks), Some(&patch), &[])?;
         self.patch = Arc::new(patch);
         self.looks = Arc::new(looks);
         Ok(begun)
@@ -1778,22 +1771,26 @@ impl Sender {
 
     /// Publish every effect of one edit in one FIFO chunk. Starts admitted since
     /// prepare participate. Each replacement reserves a return even if the play
-    /// naturally ends or keeps its older version before the chunk is applied.
+    /// naturally ends or keeps its older version before the chunk is applied. The
+    /// programmer lets go of `released` in the same chunk, as Record does (M12): their
+    /// holds are booked already, so they add no work to the check.
     fn publish(
         &mut self,
         effects: Vec<PatchEffect>,
         looks: Option<&Looks>,
         patch: Option<&Patch>,
+        released: &[LightRun],
     ) -> Result<Begun, Refusal> {
-        let grabbing = effects.iter().any(|e| {
-            matches!(
-                e,
-                PatchEffect::Grab { .. }
-                    | PatchEffect::Release { .. }
-                    | PatchEffect::Gone { .. }
-                    | PatchEffect::Rebind { .. }
-            )
-        });
+        let grabbing = !released.is_empty()
+            || effects.iter().any(|e| {
+                matches!(
+                    e,
+                    PatchEffect::Grab { .. }
+                        | PatchEffect::Release { .. }
+                        | PatchEffect::Gone { .. }
+                        | PatchEffect::Rebind { .. }
+                )
+            });
         let places = effects.iter().map(places).sum::<usize>() + usize::from(grabbing);
         let mut changed = Vec::new();
         let mut playing = self.playing_work();
@@ -1824,8 +1821,8 @@ impl Sender {
         let returns = tables + changed.len();
         self.room(places + changed.len(), returns)?;
         let bytes = changed.iter().map(|v| v.plan.bytes() as u64).sum();
-        let lights = effects.iter().map(light_visits).sum();
-        let mut book = lights;
+        let visits = effects.iter().map(light_visits).sum::<usize>();
+        let mut book = visits;
         for effect in &effects {
             if let PatchEffect::Grab { value, runs, .. } = effect {
                 book += self.grabs.fits(value.property(), runs)?;
@@ -1885,6 +1882,7 @@ impl Sender {
                 }
             }
         }
+        sets.extend(self.grabs.let_go(None, released, patch, Duration::ZERO));
         // one command for every grab change of the edit, in the place booked for it
         let sets: Option<Changes> = grabbing.then(|| sets.into());
         if let Some(sets) = &sets {
@@ -1905,6 +1903,7 @@ impl Sender {
         }
         self.retired += returns as u64;
         self.plan_bytes += bytes;
+        let lights = visits + run_visits(released);
         if lights > 0 {
             self.prefix_work
                 .push_back((self.sent, PrefixWork::Lights(lights)));
@@ -2340,8 +2339,14 @@ impl Sender {
     }
 
     /// Queues `commands` in one chunk, in order: the tick takes all of them in one wake.
-    /// All or nothing: with no room, each device they bring is freed off this thread.
-    fn push_all(&mut self, commands: Vec<(EngineCommand, Brings)>) -> Result<(), Refusal> {
+    /// The programmer lets go of `released` in the same chunk, after them (M12): their
+    /// holds are booked already, so they add no work to the check. All or nothing: with
+    /// no room, each device they bring is freed off this thread.
+    fn push_all(
+        &mut self,
+        commands: Vec<(EngineCommand, Brings)>,
+        released: &[LightRun],
+    ) -> Result<(), Refusal> {
         let needs: Vec<Needs> = commands
             .iter()
             .map(|(command, brings)| self.needs(*command, brings))
@@ -2353,24 +2358,42 @@ impl Sender {
             }
             Err(reason)
         };
-        if let Err(reason) = self.room(commands.len(), adds) {
+        let places = commands.len() + usize::from(!released.is_empty());
+        if let Err(reason) = self.room(places, adds) {
             return refuse(commands, reason);
         }
         let at = self.clock.now();
-        let chunk = match self
-            .commands
-            .write_chunk_uninit(commands.len(), &self.shared.life)
-        {
+        let chunk = match self.commands.write_chunk_uninit(places, &self.shared.life) {
             Ok(chunk) => chunk,
             Err(reason) => return refuse(commands, reason),
         };
-        chunk.fill_from_iter(commands.into_iter().map(|(command, brings)| Sent {
-            command,
-            at,
-            brings,
-        }));
+        let sets: Option<Changes> = (!released.is_empty()).then(|| {
+            self.grabs
+                .let_go(None, released, &self.patch, Duration::ZERO)
+                .into()
+        });
+        chunk.fill_from_iter(
+            commands
+                .into_iter()
+                .map(|(command, brings)| Sent {
+                    command,
+                    at,
+                    brings,
+                })
+                .chain(sets.iter().map(|sets| Sent {
+                    command: EngineCommand::Grabs,
+                    at,
+                    brings: Brings::Grabs(Arc::clone(sets)),
+                })),
+        );
         for needs in needs {
             self.record(needs);
+        }
+        if let Some(sets) = sets {
+            self.sent += 1;
+            self.grabs.sent(self.sent, Some(sets));
+            self.prefix_work
+                .push_back((self.sent, PrefixWork::Lights(run_visits(released))));
         }
         Ok(())
     }
