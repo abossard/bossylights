@@ -19,7 +19,7 @@ export function onFor(at, now) {
   return s < 60 ? `on for ${s} s` : `on for ${Math.floor(s / 60)} min ${s % 60} s`;
 }
 // How a value started: by hand, or by the Go of a cue stack with cue timing.
-const startedBy = (x) => (x.by ? `by ${x.by.stack.name}, Cue ${x.by.cue + 1}` : "by hand");
+export const startedBy = (x) => (x.by ? `by ${x.by.stack.name}, Cue ${x.by.cue + 1}` : "by hand");
 
 // The live colour and intensity of a fixture, from its DMX values: the small picture on a selection button.
 export function lookOf(id, universes) {
@@ -241,7 +241,7 @@ function Execute(props) {
 }
 
 // ---- the fixed region at the right edge: Running, or the Cue stack options when that tool is on
-function Running(props) {
+export function Running(props) {
   const d = props.ctx.desk;
   const now = () => (d.frame(), Date.now());
   const list = createMemo(() => Object.keys(d.state.running).map((id) => d.state.stacks[id]).filter(Boolean).sort((x, y) => d.state.running[y.id].since - d.state.running[x.id].since));
@@ -273,7 +273,7 @@ function Running(props) {
   );
 }
 
-function Options(props) {
+export function Options(props) {
   const d = props.ctx.desk;
   const stack = () => d.state.stacks[d.state.optionsOf];
   const cell = () => { for (const [page, p] of d.state.pages.entries()) { const c = p.cells.find((x) => x.stack === d.state.optionsOf); if (c) return { ...c, page }; } return null; };
@@ -343,7 +343,7 @@ function Selection(props) {
   );
 }
 
-function Rail(props) {
+export function Rail(props) {
   const d = props.ctx.desk;
   const key = { Intensity: "intensity", Colour: "colour", Position: "position", Beam: "beam", Channels: "channels" };
   return (
@@ -359,7 +359,7 @@ function Rail(props) {
   );
 }
 
-function rgbToHs([r, g, b]) {
+export function rgbToHs([r, g, b]) {
   const max = Math.max(r, g, b);
   const min = Math.min(r, g, b);
   const s = max ? (max - min) / max : 0;
@@ -367,12 +367,12 @@ function rgbToHs([r, g, b]) {
   if (max !== min) h = max === r ? (g - b) / (max - min) + (g < b ? 6 : 0) : max === g ? (b - r) / (max - min) + 2 : (r - g) / (max - min) + 4;
   return [(h / 6) * 100, s * 100];
 }
-function hsToRgb(h, s) {
+export function hsToRgb(h, s) {
   const f = (n) => { const k = (n + (h / 100) * 6) % 6; return 1 - s * Math.max(0, Math.min(k, 4 - k, 1)); };
   return [f(5), f(3), f(1)];
 }
 
-function IntensityPane(props) {
+export function IntensityPane(props) {
   const d = props.ctx.desk;
   const a = act(d);
   const value = (attribute) => d.programmed(attribute);
@@ -388,7 +388,7 @@ function IntensityPane(props) {
   );
 }
 
-function ColourPane(props) {
+export function ColourPane(props) {
   const d = props.ctx.desk;
   const a = act(d);
   const colour = () => { const c = d.programmed("colour"); return Array.isArray(c) ? c : c?.palette ? PALETTES[c.palette] : [0, 0, 0, 0]; };
@@ -420,7 +420,7 @@ function ColourPane(props) {
   );
 }
 
-function PositionPane(props) {
+export function PositionPane(props) {
   const d = props.ctx.desk;
   const a = act(d);
   const [fine, setFine] = createSignal(null);
@@ -447,7 +447,7 @@ function PositionPane(props) {
   );
 }
 
-function BeamPane(props) {
+export function BeamPane(props) {
   const d = props.ctx.desk;
   const a = act(d);
   const beam = () => d.state.programmer.hero?.beam ?? {};
@@ -469,7 +469,7 @@ function BeamPane(props) {
   );
 }
 
-function FxPane(props) {
+export function FxPane(props) {
   const d = props.ctx.desk;
   const a = act(d);
   const fx = a.fx;
@@ -541,7 +541,7 @@ function ChannelsPane(props) {
   );
 }
 
-function PalettesPane(props) {
+export function PalettesPane(props) {
   const d = props.ctx.desk;
   const a = act(d);
   const [used, setUsed] = createSignal(null);
@@ -629,7 +629,7 @@ function Centre(props) {
 }
 
 // ---- Why: each source of the attribute, how long it is on, how it started, the masters, 60 s of the value
-function Why(props) {
+export function Why(props) {
   const d = props.ctx.desk;
   const now = () => (d.frame(), Date.now());
   const info = createMemo(() => {
@@ -694,7 +694,7 @@ function Why(props) {
 
 // ---- Visualizer: 2D costs almost nothing, 3D is one light renderer at 30 frames a second at most
 const ROOM = garageRig.room;
-function drawTop(canvas, universes) {
+export function drawTop(canvas, universes) {
   const w = canvas.clientWidth;
   const h = canvas.clientHeight;
   if (canvas.width !== w || canvas.height !== h) [canvas.width, canvas.height] = [w, h];

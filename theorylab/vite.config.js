@@ -58,6 +58,7 @@ export default defineConfig({
         "concept-a": fileURLToPath(new URL("./desks/concept-a.html", import.meta.url)),
         "concept-b": fileURLToPath(new URL("./desks/concept-b.html", import.meta.url)),
         "round-2": fileURLToPath(new URL("./desks/round-2.html", import.meta.url)),
+        "round-3": fileURLToPath(new URL("./desks/round-3.html", import.meta.url)),
       },
     },
   },

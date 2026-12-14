@@ -5,10 +5,10 @@ import {
   Field,
   named,
   offWith,
-  Pad,
   Picker,
   Status,
 } from "../../../ui/src/kit/index.ts";
+import { Pad } from "../kit/Pad.tsx";
 import { frameTimecode, msFromTimecode } from "../engine/clock.js";
 import { useLab } from "../state/solid.js";
 import { labStore } from "../state/store.js";

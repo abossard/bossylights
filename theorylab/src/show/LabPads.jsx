@@ -1,5 +1,6 @@
 import { createSignal, For, on, onCleanup, createEffect } from "solid-js";
-import { named, Pad, Picker } from "../../../ui/src/kit/index.ts";
+import { named, Picker } from "../../../ui/src/kit/index.ts";
+import { Pad } from "../kit/Pad.tsx";
 import { padCancelCommand, padReleaseCommand, padStatus } from "./pad-logic.js";
 
 const MODES = { Flash: "flash", Toggle: "toggle", Hybrid: "hybrid" };

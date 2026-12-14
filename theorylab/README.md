@@ -7,9 +7,11 @@ It uses the real UI kit (`ui/src/kit`) and opens no hardware, mic, controller or
 
 | Tab | What it shows |
 |---|---|
+| Round 3 | The last desk layout round: what changed, the guided path, the design language and the ratings. It opens first. |
+| Round 2 | The guided path and the ratings of the desk layout round 2. |
 | Round 1 | The guided path and the ratings of the desk layout round 1. In the artifact, each rating is saved in its database. |
 | Stage | The 3D garage from [`research/rig-viz`](../research/rig-viz/README.md). Haze, beams and the LED Matrix come from the DMX bytes of the selected source. The rail has pads, Master, Haze (80 % at start), Room light and the patch. |
-| Desk | Four desks: the two desk pages of the #386 bake-off (Fable, Gemini) and the two layout concepts (Concept A, Concept B) in `src/concepts`. The DMX of each desk goes to the stage by postMessage. A concept has its own Visualizer, so the Lab gives it the full width. |
+| Desk | Six desks: Round 3 in `src/round3` (you arrange each layout in the desk), Round 2 in `src/round2`, the two desk pages of the #386 bake-off (Fable, Gemini) and the two layout concepts (Concept A, Concept B) in `src/concepts`. The DMX of each desk goes to the stage by postMessage. A concept has its own Visualizer, so the Lab gives it the full width. |
 | Look stack | Choose a fixture and attribute to see the final value and what contributed. Edit, remove or layer a look. A covered value still updates; it reaches the rig only if it wins. |
 | Bench | The technical sandbox: stepwise history, clock feeds, recording, scripts, packet bytes and capability evidence. |
 

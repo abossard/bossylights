@@ -1,0 +1,27 @@
+/* The tab Round 3: the design language as live samples. */
+.r3t-why { margin-top: 4px !important; font-size: var(--text-sm); color: var(--mute); font-style: italic; }
+.r3t-group { margin: var(--sp-4) 0 var(--sp-2); font: 800 20px / 1.1 var(--font-display); letter-spacing: 0.03em; color: var(--mute); }
+.r3t-lang { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 340px), 1fr)); gap: var(--sp-3); }
+.r3t-block { min-width: 0; display: grid; align-content: start; gap: var(--sp-2); padding: var(--sp-3); background: var(--s1); border: 1px solid var(--line); }
+.r3t-block h4 { margin: 0; font: 800 19px / 1.1 var(--font-display); letter-spacing: 0.03em; }
+.r3t-block p { margin: 0; font-size: var(--text-sm); color: var(--mute); }
+.r3t-colours, .r3t-sizes, .r3t-rules { margin: 0; padding: 0; list-style: none; display: grid; gap: 6px; }
+.r3t-colours li { display: grid; grid-template-columns: 28px 92px minmax(0, 1fr); align-items: center; gap: 8px; font-size: var(--text-sm); }
+.r3t-colours i { height: 28px; border: 1px solid var(--edge); }
+.r3t-colours span { color: var(--mute); }
+.r3t-type .r3t-display { font: 800 22px / 1 var(--font-display); letter-spacing: 0.03em; color: var(--paper); }
+.r3t-sizes { grid-template-columns: repeat(auto-fit, minmax(128px, 1fr)); }
+.r3t-sizes li { display: flex; justify-content: space-between; gap: 8px; padding: 4px 8px; background: var(--s2); font-size: var(--text-sm); }
+.r3t-kit { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 10px; }
+.r3t-kit .k-fader-track { height: 84px; }
+.r3t-kit .k-xy { width: 120px; }
+.r3t-rules { list-style: decimal; padding-left: 1.4em; font-size: var(--text-sm); }
+.r3t-data { margin: 0; max-height: 220px; overflow: auto; padding: 8px; background: var(--bg); border: 1px solid var(--line); font: 12px / 1.35 ui-monospace, Menlo, monospace; color: var(--mute); }
+.r3t-block:last-child { grid-column: 1 / -1; }
+.r3t-thumbs { display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: 10px; }
+.r3t-thumb { margin: 0; display: grid; gap: 2px; }
+.r3t-grid { aspect-ratio: 16 / 9; display: grid; gap: 2px; padding: 2px; background: #0f0e0c; }
+.r3t-grid span { min-width: 0; min-height: 0; display: grid; place-items: center; padding: 1px; background: var(--s2); font-size: 10px; font-weight: 700; text-align: center; line-height: 1.05; overflow: hidden; }
+.r3t-bar { display: grid; grid-template-columns: 2fr 7fr 2fr 2fr; gap: 2px; padding: 0 2px 2px; background: #0f0e0c; }
+.r3t-bar i { height: 12px; background: var(--s1); font-size: 7px; font-style: normal; text-align: center; color: var(--mute); overflow: hidden; }
+.r3t-thumb figcaption { font: 800 15px / 1.2 var(--font-display); letter-spacing: 0.03em; }

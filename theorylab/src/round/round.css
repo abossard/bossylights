@@ -39,8 +39,8 @@
 /* the desk bar: which desk plays, what to try, its rating */
 .desk-bar { display: grid; grid-template-columns: auto minmax(0, 1fr) 520px; gap: var(--sp-4); align-items: center; margin-bottom: var(--sp-2); }
 .desk-try { margin: 0; font-size: var(--text-sm); color: var(--mute); }
-.lab[data-tab="round-1"] .lab-main, .lab[data-tab="round-2"] .lab-main { grid-template-columns: minmax(0, 1fr); grid-template-areas: "round"; }
-.lab[data-tab="round-1"] .lab-stage, .lab[data-tab="round-2"] .lab-stage, .lab[data-own] .lab-stage { display: none; }
+.lab[data-tab="round-1"] .lab-main, .lab[data-tab="round-2"] .lab-main, .lab[data-tab="round-3"] .lab-main { grid-template-columns: minmax(0, 1fr); grid-template-areas: "round"; }
+.lab[data-tab="round-1"] .lab-stage, .lab[data-tab="round-2"] .lab-stage, .lab[data-tab="round-3"] .lab-stage, .lab[data-own] .lab-stage { display: none; }
 .lab[data-tab="desk"][data-own] .lab-main { grid-template-columns: minmax(0, 1fr); grid-template-areas: "desk"; }
 .lab-round { grid-area: round; min-width: 0; }
 .lab[data-own] .desk-frame { height: calc(100vh - var(--top) - var(--tabs) - 2 * var(--sp-4) - 56px); min-height: 600px; }

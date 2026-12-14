@@ -4,6 +4,7 @@ import { Rate } from "../round/Round.jsx";
 
 // `own`: the desk has its own Visualizer, so the Lab gives it the full width.
 export const DESKS = [
+  { source: "round-3", name: "Round 3", rating: "r3-desk", own: true, note: "The final layout: you arrange each layout in the desk, store it and recall it.", tryIt: "Follow the guided path of the tab Round 3. Start with Arrange in the line under the bar." },
   { source: "round-2", name: "Round 2", rating: "r2-desk", own: true, note: "Concept B for show running: faders and Go in Execute, a full Programmer, Why with times.", tryIt: "Follow the guided path of the tab Round 2. Start with the layout Show." },
   { source: "fable", name: "Fable", rating: "desk-fable", note: "White is you: the pads above a fader show your hand in white.", tryIt: "Follow the ringed pad. Then press Example show and play." },
   { source: "gemini", name: "Gemini", rating: "desk-gemini", note: "Magnetic matrix: a red track key opens that fixture on the grid.", tryIt: "Press the jobs 1 to 7 above the grid, in order. Then press Play." },

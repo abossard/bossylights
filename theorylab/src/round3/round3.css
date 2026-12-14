@@ -1,0 +1,104 @@
+/* Round 3: the final frame. The grid of a layout, one fixed region for options, the bar and the tool line.
+   The tokens and the views come from the kit, concepts.css and round2.css. */
+
+.desk.r3 { --target: 44px; --head: 30px; --fader-h: 120px; grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(0, 1fr) 76px 40px; }
+.desk.r3 .x-btn-name { font-size: clamp(14px, 2.1vh, 19px); }
+.desk.r3 .v-execute[data-size="full"] .x-btn { padding: 5px 6px 4px 16px; }
+.desk.r3 .r2-vis-bar .k-pick-opt { min-height: 30px; padding: 0 10px; font-size: 13px; }
+.desk.r3[data-density] .v-execute[data-size="compact"] .x-btn { padding: 1px 4px 1px 12px; justify-content: center; }
+
+.r3-main { min-width: 0; min-height: 0; display: flex; gap: var(--gap); }
+.r3-grid { flex: 1; min-width: 0; min-height: 0; display: grid; gap: var(--gap); }
+.r3-grid > .region { position: relative; }
+.r3-bar { min-width: 0; display: grid; grid-template-columns: minmax(120px, 1.6fr) minmax(0, 7fr) minmax(196px, 2fr) minmax(170px, 2fr); gap: var(--gap); }
+.r3-bar > .region { justify-content: center; }
+
+/* ---- Arrange: a cover on each view takes the press, and each free cell is a target */
+.r3-cover { position: absolute; inset: 0; z-index: 5; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; background: color-mix(in srgb, var(--bg) 62%, transparent); color: var(--paper); border: 2px dashed var(--paper); font: inherit; cursor: pointer; }
+.r3-cover b { padding: 2px 10px; background: var(--bg); font: 800 clamp(18px, 2.6vh, 28px) / 1.1 var(--font-display); letter-spacing: 0.03em; }
+.r3-cover span { padding: 1px 8px; background: var(--bg); font-size: var(--text-sm); font-weight: 700; color: var(--mute); }
+.r3-cover[aria-pressed="true"] { border: 4px solid var(--paper); background: color-mix(in srgb, var(--paper) 16%, transparent); }
+.r3-cover[aria-pressed="true"] b { background: var(--paper); color: var(--ink); }
+.r3-free { min-width: 0; min-height: 0; padding: 0; background: none; border: 2px dotted var(--edge); cursor: pointer; }
+.r3-free:hover { border-color: var(--paper); }
+.r3-free[aria-pressed="true"] { border: 4px solid var(--paper); background: color-mix(in srgb, var(--paper) 16%, transparent); }
+
+/* ---- the fixed region for options, at the right edge */
+.r3-options { flex: none; width: clamp(232px, 21vw, 288px); min-height: 0; display: flex; flex-direction: column; background: var(--bg); box-shadow: inset 3px 0 0 var(--paper); }
+.r3-options-body { flex: 1; min-height: 0; overflow-y: auto; padding: var(--pad); }
+.r3-options .v-options { gap: 12px; }
+.r3-layout-options { display: flex; flex-direction: column; gap: 14px; }
+.r3-layout-options section { display: flex; flex-direction: column; gap: 8px; }
+.r3-layout-options p { margin: 0; }
+.r3-layout-part { padding-top: 12px; border-top: 1px solid var(--line); }
+.r3-options .v-steps { display: grid; grid-template-columns: 1fr var(--target) 2ch var(--target); align-items: center; gap: 6px; }
+.r3-options .v-steps b { text-align: center; font: 800 20px / 1 var(--font-display); }
+.r3-view-list { display: grid; grid-template-columns: 1fr 1fr; gap: 4px; }
+.r3-view-pick { min-height: 40px; padding: 4px 8px; display: flex; flex-direction: column; justify-content: center; text-align: left; background: var(--s2); color: var(--paper); border: 2px solid var(--s2); font: inherit; font-size: var(--text-sm); font-weight: 700; cursor: pointer; }
+.r3-view-pick small { font-size: 10px; font-weight: 600; color: var(--mute); }
+.r3-view-pick[aria-pressed="true"] { background: var(--paper); color: var(--ink); border-color: var(--paper); }
+.r3-view-pick:hover { border-color: var(--paper); }
+
+/* ---- the bar: the layout buttons in a group with a name, in 2 lines when there are many */
+.r3-layouts { height: 100%; min-width: 0; display: flex; align-items: center; gap: 10px; padding: 0 var(--pad); }
+.r3-layouts-name { flex: none; font: 800 15px / 1 var(--font-display); letter-spacing: 0.06em; text-transform: uppercase; color: var(--mute); writing-mode: vertical-rl; transform: rotate(180deg); }
+.r3-layouts-list { flex: 1; min-width: 0; max-height: 100%; display: flex; flex-wrap: wrap; align-content: center; gap: 4px; overflow-y: auto; scrollbar-width: thin; }
+.desk .r3-layout { position: relative; flex: none; height: 30px; padding: 0 10px; font-size: 16px; white-space: nowrap; border: 2px solid var(--line); }
+.r3-layouts { container-type: inline-size; }
+@container (min-width: 620px) { .r3-layouts-list:has(> :nth-child(-n + 8):last-child) .r3-layout { height: 52px; padding: 0 12px; font-size: clamp(16px, 1.4vw, 20px); } }
+.r3-layout[data-own] { border-style: dashed; }
+.r3-layout[aria-pressed="true"] { border-style: solid; }
+.r3-changed { position: absolute; top: 3px; right: 3px; width: 8px; height: 8px; border-radius: 50%; background: var(--layer-manual); }
+
+/* ---- the tool line */
+.r3-line-region { background: var(--bg); }
+.r3-line { gap: 8px; font-size: 13px; overflow: hidden; }
+.r3-line .r2-midi-line { min-width: 0; flex: 0 1 auto; overflow: hidden; text-overflow: ellipsis; color: var(--mute); }
+.r3-note { color: var(--ok, #8fd18a); font-weight: 700; white-space: nowrap; }
+.r3-line .v-armed { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+
+/* ---- Execute: Go with one row for each cue stack in a cue stack */
+.r3-go { flex: 1; min-width: 0; min-height: 0; display: flex; flex-direction: column; gap: 4px; padding: 4px 6px; border-left: 10px solid color-mix(in srgb, #e08a14 55%, transparent); overflow: hidden; }
+.r3-go-row { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(0, 1fr) auto auto; align-items: center; gap: 6px; }
+.r3-go-row[data-depth="1"] { margin-left: 14px; padding-left: 8px; border-left: 3px solid var(--edge); }
+.r3-go-row[data-depth="2"] { margin-left: 28px; padding-left: 8px; border-left: 3px solid var(--edge); }
+.r3-go-text { min-width: 0; display: flex; flex-direction: column; justify-content: center; gap: 1px; font-size: var(--text-sm); line-height: 1.1; }
+.r3-go-text > * { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.r3-go-text b { font: 800 16px / 1.05 var(--font-display); letter-spacing: 0.02em; }
+.r3-go-row[data-on] .r3-go-text b { color: #f0a63a; }
+.r3-go-row .k-btn { min-height: 0; height: 100%; max-height: 52px; }
+
+/* ---- the fixture selection: a search, then the groups and the fixtures. One line in a strip, 2 lines in a larger region. */
+.r3-selection { height: 100%; min-height: 0; display: grid; grid-template-columns: 104px minmax(0, 1fr); align-items: stretch; gap: 8px; }
+.r3-search { align-self: start; height: 40px; min-width: 0; padding: 0 8px; background: var(--s1); color: var(--paper); border: 2px solid var(--line); font: inherit; font-size: var(--text-sm); }
+.r3-search:focus { outline: 0; border-color: var(--paper); }
+.r3-pick-lists { min-width: 0; min-height: 0; display: flex; flex-direction: column; gap: 4px; overflow: auto; scrollbar-width: thin; }
+.region[data-size="strip"] .r3-pick-lists { flex-direction: row; gap: 10px; }
+.region[data-size="strip"] .r3-search { align-self: center; }
+.region[data-view="selection"]:not([data-size="strip"]) .view-body { padding-top: 6px; padding-bottom: 6px; }
+.r3-picks { flex: 1; min-height: 36px; min-width: 0; display: flex; align-items: stretch; gap: 4px; }
+.r3-picks-name { flex: none; width: 58px; align-self: center; font: 800 13px / 1 var(--font-display); letter-spacing: 0.05em; text-transform: uppercase; color: var(--mute); }
+.r3-picks .r2-pick { flex: 1 1 0; min-width: 60px; max-width: 190px; flex-direction: row; align-items: center; justify-content: flex-start; gap: 8px; padding: 2px 6px 2px 30px; }
+.r3-picks .r2-pick-name { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.r3-picks .r2-pick-sub { flex: none; }
+
+/* ---- the Programmer: the 2D preview beside Record and Release, and the tools of Channels */
+.r3-actions { align-items: center; }
+.r3-held { flex: 1; min-width: 0; margin: 0; display: flex; flex-direction: column; gap: 2px; font-size: var(--text-sm); }
+.r3-held > * { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.r3-preview { flex: none; width: clamp(150px, 26%, 320px); height: clamp(48px, 9vh, 72px); background: #0b0a09; border: 1px solid var(--line); }
+.desk.r3 .r2-apc-grid { --pad: clamp(18px, 3.3vh, 38px); }
+.desk.r3 .r2-apc { padding: 8px; gap: 6px; }
+.r3-grid .view-head h2 { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.r3-grid .view-head h2 small { margin-left: 6px; font: 600 12px / 1 var(--font-ui); letter-spacing: 0; }
+.r3-ch-bar { align-items: flex-end; }
+.r3-ch-bar .k-field { width: 132px; }
+.r3-ch-pick { width: 100%; min-height: 26px; padding: 0; background: var(--s2); color: var(--paper); border: 2px solid var(--s2); font: 800 14px / 1 var(--font-display); cursor: pointer; }
+.r3-ch-pick[aria-pressed="true"] { background: var(--paper); color: var(--ink); border-color: var(--paper); }
+.r2-channel[data-picked] { outline: 2px solid var(--paper); outline-offset: 2px; }
+.r2-apc-fader[data-free] { opacity: 0.35; }
+.r3-apc-record { color: var(--layer-manual); }
+.r3-monitor { cursor: crosshair; }
+/* A narrow desk: the selection buttons keep their names and drop the second text. */
+.r3-pick-lists { container-type: inline-size; }
+@container (max-width: 1040px) { .r3-picks .r2-pick-sub { display: none; } }

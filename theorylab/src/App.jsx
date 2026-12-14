@@ -7,6 +7,8 @@ import { LookStack } from "./look/LookStack.jsx";
 import { startRatings } from "./round/ratings.js";
 import { Round } from "./round/Round.jsx";
 import { Guide, guideEdge } from "./round2/Guide.jsx";
+import { RoundThree } from "./round3/RoundThree.jsx";
+import { guide3 } from "./round3/path.js";
 import { RoundTwo } from "./round2/RoundTwo.jsx";
 import { createLabShow } from "./show/lab-show.js";
 import { LabPads } from "./show/LabPads.jsx";
@@ -16,13 +18,13 @@ import { PatchList } from "./stage/PatchList.jsx";
 import { createSources, LAB_SOURCE } from "./stage/sources.js";
 import { StageView } from "./stage/StageView.jsx";
 
-const TABS = ["Round 2", "Round 1", "Stage", "Desk", "Look stack", "Bench"];
+const TABS = ["Round 3", "Round 2", "Round 1", "Stage", "Desk", "Look stack", "Bench"];
 const SOURCES = [{ source: LAB_SOURCE, name: "Lab show" }, ...DESKS];
 
 export function App() {
   const show = createLabShow(garagePatch);
   const sources = createSources(show);
-  const [tab, setTab] = createSignal("Round 2");
+  const [tab, setTab] = createSignal("Round 3");
   startRatings();
   const [source, setSource] = createSignal(LAB_SOURCE);
   const [desk, setDesk] = createSignal(null);
@@ -41,7 +43,7 @@ export function App() {
     chooseSource(next);
     setTab("Desk");
   }
-  const guided = () => tab() === "Desk" && desk() === "round-2";
+  const guided = () => tab() === "Desk" && ["round-2", "round-3"].includes(desk());
   const ownStage = () => tab() === "Desk" && DESKS.find((d) => d.source === desk())?.own;
 
   function selectFixture(id) {
@@ -99,6 +101,11 @@ export function App() {
         <div class="lab-desk" hidden={tab() !== "Desk"}>
           <DeskView desk={desk()} onSource={chooseSource} />
         </div>
+        <Show when={tab() === "Round 3"}>
+          <div class="lab-round">
+            <RoundThree onOpen={openDesk} onTab={setTab} />
+          </div>
+        </Show>
         <Show when={tab() === "Round 2"}>
           <div class="lab-round">
             <RoundTwo onOpen={openDesk} onTab={setTab} />
@@ -127,7 +134,7 @@ export function App() {
         </Show>
       </main>
       <Show when={guided()}>
-        <Guide />
+        <Show when={desk() === "round-3"} fallback={<Guide />}><guide3.Guide /></Show>
       </Show>
       <Show when={show.refusal()}>
         <p class="lab-refusal" role="alert">{show.refusal()}</p>

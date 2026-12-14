@@ -214,12 +214,14 @@ export function createDesk({ show = firstShow } = {}) {
     }
     return null;
   };
+  // A page has its own grid: 8 by 8 when it gives no columns and rows.
+  const gridOf = (page) => [state.pages[page].cols ?? 8, state.pages[page].rows ?? 8];
   const freeAt = (page, col, row, cols, rows, but) =>
-    col + cols - 1 <= 8 && row + rows - 1 <= 8 &&
+    col + cols - 1 <= gridOf(page)[0] && row + rows - 1 <= gridOf(page)[1] &&
     !state.pages[page].cells.some((c) => keyOf(c) !== but && col < c.col + c.cols && c.col < col + cols && row < c.row + c.rows && c.row < row + rows);
   const firstFree = () => {
     for (const [index] of state.pages.entries())
-      for (let row = 1; row <= 8; row += 1) for (let col = 1; col <= 8; col += 1) if (freeAt(index, col, row, 1, 1)) return { page: index, col, row };
+      for (let row = 1; row <= gridOf(index)[1]; row += 1) for (let col = 1; col <= gridOf(index)[0]; col += 1) if (freeAt(index, col, row, 1, 1)) return { page: index, col, row };
     return null;
   };
 
@@ -227,8 +229,7 @@ export function createDesk({ show = firstShow } = {}) {
   const start = (id, flash = false, by = null) => set("running", id, { since: (order += 1), flash, at: Date.now(), by });
   const stop = (id) => {
     if (state.stacks[id]?.cues) {
-      const refs = Object.keys(state.running).filter((ref) => state.running[ref].by?.stack === id);
-      set("running", produce((r) => { for (const ref of refs) delete r[ref]; }));
+      for (const ref of Object.keys(state.running).filter((ref) => state.running[ref].by?.stack === id)) stop(ref);
       set("stacks", id, "at", -1);
     }
     set("running", produce((r) => { delete r[id]; }));
@@ -241,17 +242,21 @@ export function createDesk({ show = firstShow } = {}) {
     else if (was === 0 || !state.running[id]) start(id);
   }
   // Go and Back of a cue stack with cue timing: the cue starts the cue stacks it refers to (M4).
-  function go(id, by = 1) {
+  // `from`: the cue of the cue stack above that starts this cue stack (a cue stack in a cue stack).
+  function go(id, by = 1, from = null) {
     const stack = state.stacks[id];
     const next = stack.at + by;
     if (next >= stack.cues.length) return refuse(`${stack.cues[stack.cues.length - 1].name} is the last cue.`);
     if (next < 0) return refuse(stack.at < 0 ? "Press Go first." : `${stack.cues[0].name} is the first cue.`);
     const before = stack.at >= 0 ? stack.cues[stack.at].refs : [];
     const now = stack.cues[next].refs;
-    for (const ref of before) if (!now.includes(ref) && state.running[ref]?.by?.stack === id) set("running", produce((r) => { delete r[ref]; }));
+    for (const ref of before) if (!now.includes(ref) && state.running[ref]?.by?.stack === id) stop(ref);
     set("stacks", id, "at", next);
-    start(id);
-    for (const ref of now) start(ref, false, { stack: id, cue: next });
+    start(id, false, from ?? state.running[id]?.by ?? null);
+    for (const ref of now) {
+      if (!state.stacks[ref].cues) start(ref, false, { stack: id, cue: next });
+      else if (!state.running[ref]) go(ref, 1, { stack: id, cue: next });
+    }
   }
 
   // A press on the button of a cue stack. The tools Move, Cue stack options and Remove take the press first.
@@ -283,7 +288,7 @@ export function createDesk({ show = firstShow } = {}) {
   function pressCell(col, row) {
     if (state.tool !== "Move" || !state.moving) return;
     const cell = cellOf(state.moving);
-    if (!freeAt(state.page, col, row, cell.cols, cell.rows, keyOf(cell))) refuse(col + cell.cols - 1 > 8 || row + cell.rows - 1 > 8 ? "The button goes past the edge of the page." : "The button covers another control.");
+    if (!freeAt(state.page, col, row, cell.cols, cell.rows, keyOf(cell))) refuse(col + cell.cols - 1 > gridOf(state.page)[0] || row + cell.rows - 1 > gridOf(state.page)[1] ? "The button goes past the edge of the page." : "The button covers another control.");
     else {
       const { page: _, ...moved } = cell;
       set("pages", cell.page, "cells", (cells) => cells.filter((c) => keyOf(c) !== keyOf(cell)));
@@ -299,7 +304,7 @@ export function createDesk({ show = firstShow } = {}) {
   function size(id, cols, rows) {
     if (state.lock) return refuse("Execute is locked.");
     const cell = cellOf(id);
-    if (cell.col + cols - 1 > 8 || cell.row + rows - 1 > 8) return refuse("The button goes past the edge of the page.");
+    if (cell.col + cols - 1 > gridOf(cell.page)[0] || cell.row + rows - 1 > gridOf(cell.page)[1]) return refuse("The button goes past the edge of the page.");
     if (!freeAt(cell.page, cell.col, cell.row, cols, rows, id)) return refuse("The button covers another control.");
     set("pages", cell.page, "cells", (c) => keyOf(c) === id, { cols, rows });
   }
@@ -519,7 +524,7 @@ export function createDesk({ show = firstShow } = {}) {
   }
 
   return {
-    state, set, frame, resolve, whyOf, cellOf, keyOf,
+    state, set, frame, resolve, whyOf, cellOf, keyOf, gridOf,
     fade, go, setChannel, sourcesOf, mastersOf, storePalette,
     history: () => history,
     down, up, pressCell, tool, size, start, stop,
