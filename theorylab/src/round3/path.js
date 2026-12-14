@@ -44,6 +44,7 @@ export const ELEMENTS = {
   "r3-vis": ["The numbers of the Visualizer", "The head shows the frames a second and the time of one frame, in 2D and in 3D."],
   "r3-word-arrange": ["New word: Arrange", "The tool that changes the layout that shows. The glossary says: \"Execute: pages of buttons and faders that you arrange\"."],
   "r3-word-undo": ["New word: Undo", "Take back the last change of the layout. The item UNDO after version 1 can give the same word to the show."],
+  "r3-word-region": ["New word: Region", "A place on the grid of a layout that holds one view: column, row, columns, rows. The Layout options say \"View in this region\" and \"the free region\"."],
   "r3-word-hide": ["New word: Hide view", "Take a view out of the layout that shows. The view and its state stay in the desk."],
   "r3-word-remove": ["New word: Remove layout", "Take a stored layout out of the show file. Today the glossary has Remove for a cue stack only."],
   "r3-desk": ["The Round 3 desk as a whole", "Is this the layout to build on the real desk?"],
@@ -60,7 +61,7 @@ export const GROUPS = [
   ["The design language", ["r3-lang-tokens", "r3-lang-components", "r3-lang-grammar"]],
   ["The screens", ["r3-show", "r3-programmer", "r3-patch", "r3-outputs", "r3-stage", "r3-why"]],
   ["The repairs of round 2", ["r3-nested", "r3-page", "r3-apc", "r3-channels", "r3-vis"]],
-  ["The new words", ["r3-word-arrange", "r3-word-undo", "r3-word-hide", "r3-word-remove"]],
+  ["The new words", ["r3-word-arrange", "r3-word-region", "r3-word-undo", "r3-word-hide", "r3-word-remove"]],
   ["The desk", ["r3-desk"]],
 ];
 export const QUESTIONS = ["r3-q-lost", "r3-q-desk", "r3-q-why", "r3-q-grid", "r3-q-below", "r3-q-midi"];
@@ -77,7 +78,7 @@ export const PATH = [
   ["Program", "Press the layout Programmer. Press the group LED Matrix. Press Channels at the right. Type 1 to 4 in Channels and 200 in Value. Then press MIDI controller, press Colour, and press a pad. Move fader 1 of the APC.", ["r3-programmer", "r3-channels", "r3-apc"]],
   ["Ask Why", "Press the layout Why. Press Mover in the Fixture selection. Then press a channel in the DMX monitor.", ["r3-why"]],
   ["Patch, Outputs, Stage", "Look at the layouts Patch, Outputs and Stage. In Stage, read the head of the Visualizer: the frames a second and the time of one frame.", ["r3-patch", "r3-outputs", "r3-stage", "r3-vis"]],
-  ["The language and the words", "With Arrange, show the view \"Layout as data\". Then go to the tab Round 3: read the design language, rate each new word, and rate the desk.", ["r3-data", "r3-lang-tokens", "r3-lang-components", "r3-lang-grammar", "r3-word-arrange", "r3-word-undo", "r3-word-hide", "r3-word-remove", "r3-desk"]],
+  ["The language and the words", "With Arrange, show the view \"Layout as data\". Then go to the tab Round 3: read the design language, rate each new word, and rate the desk.", ["r3-data", "r3-lang-tokens", "r3-lang-components", "r3-lang-grammar", "r3-word-arrange", "r3-word-region", "r3-word-undo", "r3-word-hide", "r3-word-remove", "r3-desk"]],
 ];
 
 export const guide3 = createGuide(PATH, ELEMENTS, "bossylights-round3-step");
