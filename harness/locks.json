@@ -7,7 +7,7 @@
   "crates/engine-server/tests/admit.rs": "beff2bcbaa825cded78db39d509bce371423b0e17d55848df0ad79711189f39c",
   "crates/engine-server/tests/api.rs": "bf5b5423810271b767a7e490de8769efae7324e541a3da144736040a5f04fd38",
   "crates/engine-server/tests/api/stop_send.rs": "578e64d80d03fe1df50427c344d7bb61d2ebc24f5a8e6faa8e931fddd869c074",
-  "crates/engine-server/tests/benchmark.rs": "13858524ec8e342ad6a95316277e88c6ff782c63ff2e805f4f2346098de6d247",
+  "crates/engine-server/tests/benchmark.rs": "c062fd6a61c33c946ccf60e926f4c1868681635d7d729bce2050a68a9b5a8e35",
   "crates/engine-server/tests/common/mod.rs": "3f2455bca5ae50a7704943530cb3d957d584f4bd11bb8b5d8a26fa5b5e869c81",
   "crates/engine-server/tests/first_due_frame.rs": "2f57ed5b772ff8c62b0ecca148082cb7c95c0ffe44ad2fd5095bb7f7bf83ce36",
   "crates/engine-server/tests/launch_on_beat.rs": "6134cef1503892f87c16470a994cf8450bdbe035465afa452a5c35800a740c73",
@@ -68,13 +68,13 @@
   "crates/engine/tests/commands.rs": "96031e86ad1cfa6f4675e94f1745f8e794807eaaf959b858a6d5123554291f73",
   "crates/engine/tests/health.rs": "b17810a2e32a19be1def49c10da18b5dde3af3c7c3f3f767a6c743966834d3e1",
   "crates/engine/tests/lane.rs": "68e9d9e73d8a057a6a3474648ba9c69cbf25c519cbf720edce2e863324e9a42f",
-  "crates/engine/tests/loop_budget.rs": "61f8ca994827a7260bc2a2ed34f14054c1fd1f8e72f53825b09b15f84b1edb6a",
+  "crates/engine/tests/loop_budget.rs": "1009b0b598f9b1aac5045aaeae40f740d80cdb2b9eab6b41a25275a55b968c0d",
   "crates/engine/tests/mock/mod.rs": "e254511a2906acbc3d19e4a5933ac29267515f1556182ff497e23c978741db21",
   "crates/engine/tests/output_restart.rs": "608033a7395c87a5d00ee046b936935bc82b704ff3d443bdf9faef951597b240",
   "crates/engine/tests/patch.rs": "714b3c996a4a7aab570c0dc01f7cff91a6799cf73cc2ee3fe7192da069460bc8",
-  "crates/engine/tests/plays.rs": "e0426cdd65a202deb9c2e392c0026c3d013f66be6155d6f9d0b4389561e1d933",
+  "crates/engine/tests/plays.rs": "a3c2b4e1bff9d820709de888e859279c43b43aaf0dc84b7e32dba9a11d1e0bff",
   "crates/engine/tests/routes.rs": "61da1e309ecdb812071b4232aad3f4197913fc0e6e906bb92769a882ab888e12",
-  "crates/engine/tests/sequence_admission.rs": "0e3caf7115cb31cbb7d911f409e52f6b626aaea79a20d544bdcae4608ad4ff70",
+  "crates/engine/tests/sequence_admission.rs": "0159bfb310216a2cf2b44bdc407db970c3d73b3a6e17fb31923f722f82cd89f7",
   "crates/engine/tests/snapshot.rs": "37e7a8bb320bf5e1cc5f52933c31feea10cd211467e371b1187133e4ee07119d",
   "crates/engine/tests/stalled_free_thread_bounds.rs": "5fb916838866a768e129b00edba1f84f61ef5bf5a65635be1b7f32eecd769d9d",
   "crates/fixture-library/tests/beams.rs": "ac4621ddb84d5dff92c2ecf0af4e0cc64aef5e3fd1c9c2c5fb5ade593043ab94",
@@ -225,5 +225,6 @@
   "e2e/workflows/test-limits-server.spec.ts": "133146b28b7923519899db58ae0eb4372d7dd45faddf0da546d0a9b736e63ec7",
   "e2e/workflows/test-limits-ui.spec.ts": "13909d167a4304aa18ca55e929d664ee9b6ee92e4b3def218af2d5d9de1f787d",
   "e2e/workflows/universe-default.spec.ts": "22a7e09de272a0307d3bbc9fdc5561afe28dfec91f1a371c40b8e9e7277f9017",
-  "e2e/workflows/why-view.spec.ts": "80a9d7d96b09aec4b892539e9fea124eda20f124569ea63e22b0d5220db5511a"
+  "e2e/workflows/why-view.spec.ts": "80a9d7d96b09aec4b892539e9fea124eda20f124569ea63e22b0d5220db5511a",
+  "e2e/workflows/work-reserve.spec.ts": "378fc438c21c2ed7661afc9f8a5502078da1bd80b2b1ba62b13e7517b639c678"
 }

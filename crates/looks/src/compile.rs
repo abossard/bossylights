@@ -16,8 +16,8 @@ use engine_core::{
 };
 use rig::{LightFields, Patch, Targets, WaveBinding, Words};
 
-/// Maximum play visits booked for one wake. The engine shares unused visits
-/// with light commands and guarantees room for one direct light grab.
+/// Maximum visits booked for one wake. The engine keeps a reserve of it for the
+/// programmer, a palette store and Record, and the plays get the rest.
 pub const WORK_LIMIT: usize = 65_536;
 
 /// A play reserves its frame sample and a possible terminal sample in the same wake.

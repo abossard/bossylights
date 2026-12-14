@@ -275,12 +275,35 @@ fn with_reclamation_stalled_every_release_needs_only_a_place_in_the_queue() {
     }
 }
 
-/// A saved Wave over 4096 lights plays alone at the work limit (`WorkLimit`,
-/// docs/engine.md); a stop under `Stay` samples it at the stop.
-#[test]
-fn a_saved_wave_can_start_alone_at_the_work_limit() {
+/// The pixels of the panel of `wall`: it fills exactly 24 universes. A Wave over all of
+/// them needs the whole work limit.
+const PANEL: u16 = 4096;
+
+/// A Wave in red over `target`, saved as `look`.
+fn wall_wave(look: u16, target: WaveTarget) -> Command {
+    const RED: Rgb = Rgb {
+        red: u16::MAX,
+        green: 0,
+        blue: 0,
+    };
+    Command::PutPattern {
+        look,
+        name: Text::new("wall").unwrap(),
+        pattern: Pattern::Wave {
+            target,
+            period: Period::new(1).unwrap(),
+            palette: Palette::Inline(Swatches::new(&[RED]).unwrap()),
+        },
+    }
+}
+
+/// The same rig of 4097 lights for each `pixels`: the panel is a strip of `pixels` pixels
+/// at 1/1 and a strip of the other pixels after it. The extra pixel begins universe 25.
+/// The group "wall" holds each strip. Wave 1 is on the first strip, and Wave 2 on the
+/// extra pixel.
+fn wall(pixels: u16) -> (Engine, Sender, Wakes) {
     let universes = Universes::new(25).unwrap();
-    let (mut engine, mut sender, wakes) =
+    let (engine, mut sender, wakes) =
         Engine::start_stepped(universes, Box::new(outputs::open)).unwrap();
     wakes.hold().unwrap();
     let run = RunNumbers {
@@ -289,58 +312,90 @@ fn a_saved_wave_can_start_alone_at_the_work_limit() {
     };
     mock::attach(&mut sender, universes, 1, run, Rate::Sixty);
     let name = Text::new("wall").unwrap();
-    // The panel fills exactly 24 universes. The extra pixel begins the next one.
-    for (pixels, universe) in [(4096, 1), (1, 25)] {
+    let after = 3 * pixels;
+    let strips = [
+        (pixels, 1, 1),
+        (1, 25, 1),
+        (PANEL - pixels, after / 512 + 1, after % 512 + 1),
+    ];
+    let mut members = Vec::new();
+    for (pixels, universe, address) in strips.into_iter().filter(|strip| strip.0 > 0) {
         sender
             .send(Command::PatchStrip {
                 name,
                 pixels: Pixels::try_from(pixels).unwrap(),
                 color: Color::Rgb,
-                at: ChannelNumbers {
-                    universe,
-                    address: 1,
-                },
+                at: ChannelNumbers { universe, address },
             })
             .unwrap();
+        members.push(Member::Fixture {
+            fixture: u16::try_from(members.len() + 1).unwrap(),
+        });
     }
     sender
         .send(Command::SetGroup {
             name,
-            members: MemberList::Fits(
-                Members::new(&[
-                    Member::Fixture { fixture: 1 },
-                    Member::Fixture { fixture: 2 },
-                ])
-                .unwrap(),
-            ),
+            members: MemberList::Fits(Members::new(&members).unwrap()),
         })
         .unwrap();
-    const RED: Rgb = Rgb {
-        red: u16::MAX,
-        green: 0,
-        blue: 0,
+    sender
+        .send(wall_wave(1, WaveTarget::Matrix { fixture: 1 }))
+        .unwrap();
+    sender
+        .send(wall_wave(2, WaveTarget::Matrix { fixture: 2 }))
+        .unwrap();
+    (engine, sender, wakes)
+}
+
+/// The most pixels of the first strip of `wall` whose Wave starts alone: the room of the
+/// cue stacks that play. The test measures it until the engine refuses (WORK-RESERVE).
+fn room_of_one_wave() -> u16 {
+    let starts = |pixels| {
+        let (_engine, mut sender, wakes) = wall(pixels);
+        wakes.wake().unwrap();
+        let started = match sender.send(start(1, Repeat::Loop)) {
+            Ok(()) => true,
+            Err(refused) => {
+                assert_eq!(refused, Unsent::Refused(Refusal::WorkLimit), "{pixels}");
+                false
+            }
+        };
+        wakes.run();
+        started
     };
-    let wave = |look, target| Command::PutPattern {
-        look,
-        name,
-        pattern: Pattern::Wave {
-            target,
-            period: Period::new(1).unwrap(),
-            palette: Palette::Inline(Swatches::new(&[RED]).unwrap()),
-        },
-    };
-    let wall = wave(1, WaveTarget::Matrix { fixture: 1 });
+    assert!(starts(1), "a Wave of 1 pixel starts");
+    let (mut most, mut refused) = (1, PANEL + 1);
+    while refused - most > 1 {
+        let middle = (most + refused) / 2;
+        if starts(middle) {
+            most = middle;
+        } else {
+            refused = middle;
+        }
+    }
+    most
+}
+
+/// A saved Wave plays alone at the room of the cue stacks (`WorkLimit`, docs/engine.md);
+/// a stop under `Stay` samples it at the stop. The reserve of the programmer, a palette
+/// store and Record comes out of the work limit (WORK-RESERVE), so a Wave over the full
+/// panel does not start.
+#[test]
+fn a_saved_wave_can_start_alone_at_the_room_of_the_cue_stacks() {
+    let edge = room_of_one_wave();
+    assert!(edge < PANEL, "a Wave of {edge} pixels starts");
+    let (mut engine, mut sender, wakes) = wall(edge);
+    let name = Text::new("wall").unwrap();
+    let wave = wall_wave;
     assert!(
-        edits(&wall),
+        edits(&wave(1, WaveTarget::Matrix { fixture: 1 })),
         "Wave compilation belongs in off-lock edit preparation"
     );
-    sender.send(wall).unwrap();
-    sender
-        .send(wave(2, WaveTarget::Matrix { fixture: 2 }))
-        .unwrap();
     let start = |look| start(look, Repeat::Loop);
     let clock = wakes.wake().unwrap();
     let play = begun(&mut sender, start(1));
+    // The red of the last pixel of Wave 1.
+    let last = 3 * (edge - 1);
     let applying_frame = |engine: &mut Engine| {
         engine.latest();
         wakes.wake_at(clock).unwrap();
@@ -350,8 +405,7 @@ fn a_saved_wave_can_start_alone_at_the_work_limit() {
                 .active_plays()
                 .map(|row| row.play)
                 .collect::<Vec<_>>(),
-            // Light 4096's red: universe 24, address 3 * 4095 - 23 * 512 + 1.
-            snapshot.sent(24, 510),
+            snapshot.sent(last / 512 + 1, last % 512 + 1),
         )
     };
     let before = applying_frame(&mut engine);

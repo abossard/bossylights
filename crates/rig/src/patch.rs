@@ -1082,6 +1082,11 @@ impl Patch {
         joined
     }
 
+    /// The number of lights of all the patched fixtures.
+    pub fn patched_lights(&self) -> usize {
+        self.fixtures.iter().map(|e| usize::from(e.lights)).sum()
+    }
+
     /// Every patched fixture, by number, as the picture shows it.
     pub fn fixtures(&self) -> Vec<Patched<'_>> {
         self.fixtures

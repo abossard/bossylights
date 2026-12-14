@@ -1588,7 +1588,11 @@ impl Sender {
         let held = self.plays.iter().map(|live| live.as_ref().map(|l| l.look));
         let play = PlayId::next(held, look, self.generation).ok_or(Refusal::PlayFull)?;
         let (slot, generation) = (play.slot(), play.generation);
-        self.check_work(self.playing_work() + looks::play_work(plan.work()), 0)?;
+        self.check_work(
+            self.playing_work() + looks::play_work(plan.work()),
+            0,
+            released,
+        )?;
         let bytes = plan.bytes() as u64;
         self.check_plan_bytes(bytes)?;
         let version = Version {
@@ -1928,16 +1932,28 @@ impl Sender {
         self.plays.iter().flatten().map(Live::wake_work).sum()
     }
 
-    /// Even a full set of plans leaves room to write one light property, end
-    /// its grab and release it. Other commands share the unused play budget.
-    fn check_work(&self, mut playing: usize, extra_lights: usize) -> Result<(), Refusal> {
-        const ONE_GRAB: usize = 3;
+    /// Checks the work of a command: the plays book `playing` after it, and the lights it
+    /// changes `extra_lights` more. A command that adds play work keeps the plays of the
+    /// wake in the [`play_room`] of the rig. Record, which lets go of `released` in the
+    /// programmer, takes the work of its play from the reserve, as the programmer and a
+    /// palette store do. Even a full set of plans leaves room to write one light property,
+    /// end its grab and release it.
+    fn check_work(
+        &self,
+        mut playing: usize,
+        extra_lights: usize,
+        released: &[LightRun],
+    ) -> Result<(), Refusal> {
+        let adds = playing > self.playing_work();
         let mut lights = self.grabs.reserved() + extra_lights;
         for (_, work) in &self.prefix_work {
             match work {
                 PrefixWork::Plan(visits) => playing += visits,
                 PrefixWork::Lights(visits) => lights += visits,
             }
+        }
+        if adds && released.is_empty() && playing > play_room(self.patch.patched_lights()) {
+            return Err(Refusal::WorkLimit);
         }
         let remaining = looks::WORK_LIMIT
             .checked_sub(playing)
@@ -2196,7 +2212,7 @@ impl Sender {
             }
         }
         if !changed.is_empty() || book > 0 {
-            self.check_work(playing, book)?;
+            self.check_work(playing, book, released)?;
             self.check_plan_bytes(bytes)?;
         }
         let at = self.clock.now();
@@ -2304,7 +2320,7 @@ impl Sender {
             return Ok(());
         }
         if check {
-            self.check_work(self.playing_work(), visits)?;
+            self.check_work(self.playing_work(), visits, &[])?;
         }
         let chunk = self.commands.write_chunk_uninit(1, &self.shared.life)?;
         let sets: Changes = make(&mut self.grabs).into();
@@ -2919,6 +2935,21 @@ enum Generation {
     Next {
         cutover: bool,
     },
+}
+
+/// The visits to write one light property, end its grab and release it.
+const ONE_GRAB: usize = 3;
+
+/// The visits of one wake that the plays can book on a rig of `lights`: the work limit
+/// less the reserve of the programmer, a palette store and Record. For each light, the
+/// reserve holds a grab of each property and the play of a Record of the light.
+/// It takes at most a quarter of the work limit, so the plays keep three quarters on a
+/// very large rig.
+pub const fn play_room(lights: usize) -> usize {
+    let each = Property::ALL.len() * ONE_GRAB + looks::play_work(1);
+    let full = lights.saturating_mul(each);
+    let most = looks::WORK_LIMIT / 4;
+    looks::WORK_LIMIT - if full < most { full } else { most }
 }
 
 fn run_visits(runs: &[LightRun]) -> usize {

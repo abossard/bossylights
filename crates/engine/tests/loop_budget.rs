@@ -6,8 +6,8 @@ mod mock;
 mod test_waits;
 
 use engine::{
-    Begun, ChannelNumbers, Color, Command, Engine, Palette, Pattern, Rate, Rgb, RunNumbers, Sender,
-    Swatches, Target, Text, Universes, Wakes, WaveTarget, When,
+    Begun, ChannelNumbers, Color, Command, Engine, Palette, Pattern, Rate, Refusal, Rgb,
+    RunNumbers, Sender, Swatches, Target, Text, Universes, Unsent, Wakes, WaveTarget, When,
 };
 use engine_core::Pixels;
 use std::sync::Arc;
@@ -63,19 +63,75 @@ fn wave(look: u16, palette: Palette) -> Command {
     }
 }
 
+/// The pixels of the panel: 24 universes. A Wave over all of them needs the whole work limit.
+const PANEL: u16 = 4096;
+
+/// The same rig of 4096 lights for each `pixels`: the strip of `wall` with `pixels` pixels,
+/// and a strip of the other pixels of the panel after it.
+fn panel(pixels: u16) -> (Engine, Sender, Wakes, Arc<mock::Heard>) {
+    let (engine, mut sender, wakes, heard) = wall(pixels, 24);
+    let after = 3 * pixels;
+    if pixels < PANEL {
+        sender
+            .send(Command::PatchStrip {
+                name: Text::new("rest").unwrap(),
+                pixels: Pixels::try_from(PANEL - pixels).unwrap(),
+                color: Color::Rgb,
+                at: ChannelNumbers {
+                    universe: after / 512 + 1,
+                    address: after % 512 + 1,
+                },
+            })
+            .unwrap();
+    }
+    (engine, sender, wakes, heard)
+}
+
+/// The most pixels of the first strip of `panel` whose Wave `wave` starts alone: the room
+/// of the cue stacks that play. The test measures it until the engine refuses
+/// (WORK-RESERVE). The reserve of the programmer, a palette store and Record comes out
+/// of the work limit.
+fn room_of_one_wave(wave: Command) -> u16 {
+    let starts = |pixels| {
+        let (_engine, mut sender, wakes, _) = panel(pixels);
+        sender.send(wave).unwrap();
+        wakes.wake().unwrap();
+        let started = match sender.send(start(1)) {
+            Ok(()) => true,
+            Err(refused) => {
+                assert_eq!(refused, Unsent::Refused(Refusal::WorkLimit), "{pixels}");
+                false
+            }
+        };
+        wakes.run();
+        started
+    };
+    assert!(starts(1), "a Wave of 1 pixel starts");
+    let (mut most, mut refused) = (1, PANEL + 1);
+    while refused - most > 1 {
+        let middle = (most + refused) / 2;
+        if starts(middle) {
+            most = middle;
+        } else {
+            refused = middle;
+        }
+    }
+    most
+}
+
+/// The full budget loop is the Wave that books the whole room of the cue stacks.
 #[test]
 fn releasing_a_full_budget_loop_leaves_room_for_the_next_manual_press() {
-    let (mut engine, mut sender, wakes, heard) = wall(4096, 24);
     let red = Rgb {
         red: u16::MAX,
         ..Rgb::BLACK
     };
-    sender
-        .send(wave(
-            1,
-            Palette::Inline(Swatches::new(&[red, Rgb::BLACK]).unwrap()),
-        ))
-        .unwrap();
+    let full = wave(
+        1,
+        Palette::Inline(Swatches::new(&[red, Rgb::BLACK]).unwrap()),
+    );
+    let (mut engine, mut sender, wakes, heard) = panel(room_of_one_wave(full));
+    sender.send(full).unwrap();
     // Record makes cue 2, full red on light 1, and starts it. Release it: the press below
     // starts it again.
     let light = Target::Light { light: 1 };

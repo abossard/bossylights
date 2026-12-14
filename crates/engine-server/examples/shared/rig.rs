@@ -34,11 +34,12 @@ impl Workload {
     }
 
     /// The normal show runs on 10,000 pixels. In the biggest show all 10,922 whole
-    /// RGB pixels fit, and the three target sizes jointly fill the visit budget.
+    /// RGB pixels fit, and the three target sizes jointly fill the room of the plays: the
+    /// work limit less the reserve of the programmer.
     pub(crate) fn strips(self) -> (u16, u16, u16) {
         match self {
             Self::Show | Self::Idle => (1024, 256, 10_000 - 1024 - 256),
-            Self::Biggest | Self::Burst => (77, 3366, 10_922 - 77 - 3366),
+            Self::Biggest | Self::Burst => (42, 3574, 10_922 - 42 - 3574),
         }
     }
 
@@ -171,16 +172,6 @@ pub(crate) fn prepare_strips(
         ),
     )?;
     send(sender, wave_group(false))?;
-    let probe = "two lights";
-    if matches!(workload, Workload::Biggest | Workload::Burst) {
-        send(
-            sender,
-            group(
-                probe,
-                &[Member::Light { light: 1 }, Member::Light { light: 2 }],
-            ),
-        )?;
-    }
     // 1 the background, 2 green and then amber: each cue fades in for a second
     let target = Target::Fixture { fixture: 3 };
     cue(sender, all, BACKGROUND, Some(u16::MAX))?;
@@ -270,10 +261,9 @@ pub(crate) fn prepare_strips(
         )?;
     }
     if matches!(workload, Workload::Biggest | Workload::Burst) {
-        // With all variable visits booked, the desk guarantees a one-light grab.
-        // Prove this is the admitted edge before measuring it.
-        let refused = sender.send(colour(Target::Group { group: text(probe) }, RED));
-        check_worst(visits, refused)?;
+        // Prove that the roots are at the admitted edge before measuring it: they fill the
+        // room of the plays, and the reserve of the programmer stays free.
+        check_worst(visits, usize::from(wave + chase + background))?;
     }
     eprintln!(
         "{} RGB pixels, {} roots ({waves} Waves on {wave} pixels, chase on {chase}, background), {visits} reserved visits",
@@ -283,10 +273,12 @@ pub(crate) fn prepare_strips(
     Ok(())
 }
 
-pub(crate) fn check_worst(visits: usize, probe: Result<(), engine::Unsent>) -> Result<(), String> {
-    if visits != 65_536 || probe != Err(engine::Unsent::Refused(Refusal::WorkLimit)) {
+/// The roots book `visits`: all the room of the plays on a rig of `lights`.
+pub(crate) fn check_worst(visits: usize, lights: usize) -> Result<(), String> {
+    let room = engine::play_room(lights);
+    if visits != room {
         return Err(format!(
-            "expected a full work budget, booked {visits} and two-light grab gave {probe:?}"
+            "expected the room of the plays, {room} visits, booked {visits}"
         ));
     }
     Ok(())

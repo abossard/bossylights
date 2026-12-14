@@ -69,6 +69,7 @@ mod timing;
 
 pub use front::{
     Base, Begun, Hand, Handoff, Open, Opened, Opening, Prepared, ProjectView, Sender, Unsent,
+    play_room,
 };
 use front::{free, recover};
 use tick::{Ticker, TickerStart};
