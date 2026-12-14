@@ -78,13 +78,13 @@ async function full(page: Page, fixture: string) {
   await expect(intensity).toHaveAttribute("aria-valuenow", "100");
 }
 
-/** The fader `name`: "Grand Master" in the bar, or "Group master of Stage" in Playback for the group master of Stage (A 37). */
-const faderOf = async (page: Page, name: string) => (name === "Grand Master" ? await barControls(page) : page.getByRole("region", { name: "Playback" })).getByRole("slider", { name, exact: true });
+/** The fader `name`: "Grand Master" in the bar, or "Group master of Stage" in Masters for the group master of Stage (A 37). */
+const faderOf = async (page: Page, name: string) => (name === "Grand Master" ? await barControls(page) : page.getByRole("region", { name: "Masters", exact: true })).getByRole("slider", { name, exact: true });
 
 /** The name of the fader of the group master of `group` (A 37). */
 const masterOf = (group: string) => `Group master of ${group}`;
 
-/** Sets the fader `name` in Playback to `percent`: from 100% down in steps of 10%. */
+/** Sets the fader `name` in Masters to `percent`: from 100% down in steps of 10%. */
 async function faderTo(page: Page, name: string, percent: number) {
   await useLayout(page, "Show");
   const fader = await faderOf(page, name);
@@ -94,10 +94,10 @@ async function faderTo(page: Page, name: string, percent: number) {
   await expect(fader).toHaveAttribute("aria-valuenow", String(percent));
 }
 
-/** Playback: select `group` in the choice "Group" and press "Add group master". The new fader shows at 100% (A 37). */
+/** Masters: select `group` in the choice "Group" and press "Add group master". The new fader shows at 100% (A 37). */
 async function addGroupMaster(page: Page, group: string) {
   await useLayout(page, "Show");
-  const playback = page.getByRole("region", { name: "Playback" });
+  const playback = page.getByRole("region", { name: "Masters", exact: true });
   const choice = playback.getByRole("radiogroup", { name: "Group", exact: true }).getByRole("radio", { name: group, exact: true });
   await choice.click();
   await expect(choice).toHaveAttribute("aria-checked", "true");
@@ -106,7 +106,7 @@ async function addGroupMaster(page: Page, group: string) {
 }
 
 /**
- * Each row sets one fader in Playback and gives the output with the Mover, the UV wash and the Ball at full intensity.
+ * Each row sets one fader in Masters and gives the output with the Mover, the UV wash and the Ball at full intensity.
  * A master at `percent` gives the level round(percent × 255 / 100): 50% is 128. The masters on one fixture multiply, with one rounding:
  * 255 × 128/255 = 128, 255 × (128/255)² = 64.25 gives 64, and 255 × (128/255)³ = 32.25 gives 32.
  */
@@ -124,13 +124,13 @@ const TWO_GROUP_MASTERS: Array<{ fader: string; percent: number; output: Output;
 
 // GROUP-MASTER (Q26, A 37): the operator stores two groups in the programmer: Stage with the Mover and the UV wash, and Front with the UV wash and the Ball.
 // The programmer sets the Mover, the UV wash and the Ball to full: 255 at 1/6, 1/14, 1/27 and 1/36. The colour macro of the Mover stays at 5 at 1/21.
-// In Playback the operator selects Stage in the choice "Group" and presses "Add group master": the fader "Group master of Stage" shows at 100%.
+// In Masters the operator selects Stage in the choice "Group" and presses "Add group master": the fader "Group master of Stage" shows at 100%.
 // The fader scales the intensity of the fixtures of Stage only. Then the operator adds the group master of Front. On the UV wash the two group masters
 // multiply, and the Grand Master multiplies with each group master. The colour macro is not an intensity: it stays at 5.
 // The operator presses Record: Cue stack 1 holds the full intensities and plays them, so the output does not change. The show file that holds Cue stack 1
-// holds each change before it. A new engine opens a copy of that show file: Playback shows the two group masters at 50%, and the button of Cue stack 1
+// holds each change before it. A new engine opens a copy of that show file: Masters shows the two group masters at 50%, and the button of Cue stack 1
 // gives the scaled output with no move of a group master.
-test("add a group master for the groups Stage and Front in Playback: each fader scales the intensity of its group only, the two group masters multiply on the UV wash that is in both groups, and the Grand Master multiplies with them, also after the desk opens the show file again", { tag: ["@GROUP-MASTER", "@SHOW-FILE-DELTA"] }, async ({ page, engine: ENGINE, show, openShow }, testInfo) => {
+test("add a group master for the groups Stage and Front in Masters: each fader scales the intensity of its group only, the two group masters multiply on the UV wash that is in both groups, and the Grand Master multiplies with them, also after the desk opens the show file again", { tag: ["@GROUP-MASTER", "@SHOW-FILE-DELTA"] }, async ({ page, engine: ENGINE, show, openShow }, testInfo) => {
   const udp = createSocket("udp4");
   await new Promise<void>((bound) => udp.bind(0, "127.0.0.1", bound));
   const to = `127.0.0.1:${udp.address().port}`;
@@ -153,7 +153,7 @@ test("add a group master for the groups Stage and Front in Playback: each fader 
     await full(page, "Ball");
     await expectOutput(ENGINE, debug, { mover: 255, uv: 255, ball: 255 });
 
-    // Add the group master of Stage in Playback. At 100% it does not change the output.
+    // Add the group master of Stage in Masters. At 100% it does not change the output.
     await addGroupMaster(page, STAGE);
     await expect(await faderOf(page, "Grand Master")).toHaveAttribute("aria-valuenow", "100");
     await expectOutput(ENGINE, debug, { mover: 255, uv: 255, ball: 255 });
@@ -191,7 +191,7 @@ test("add a group master for the groups Stage and Front in Playback: each fader 
     const debugAgain = await debugOf(page, to);
     await expectOutput(AGAIN, debugAgain, { mover: 0, uv: 0, ball: 0 });
 
-    // The show file keeps each group master and its level: Playback shows Stage and Front at 50%. The Grand Master is at 100%.
+    // The show file keeps each group master and its level: Masters shows Stage and Front at 50%. The Grand Master is at 100%.
     await faderTo(page, "Grand Master", 100);
     await expect(await faderOf(page, masterOf(STAGE))).toHaveAttribute("aria-valuenow", "50");
     await expect(await faderOf(page, masterOf(FRONT))).toHaveAttribute("aria-valuenow", "50");

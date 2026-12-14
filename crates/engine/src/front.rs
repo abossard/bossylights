@@ -844,8 +844,8 @@ impl Base {
             LookCommand::SetDefaultFadeOut { seconds } => Change::Options {
                 looks: self.looks.with_default_fade_out(seconds),
             },
-            LookCommand::StoreLayout { name, views } => Change::Options {
-                looks: self.looks.with_layout(name, views)?,
+            LookCommand::StoreLayout(layout) => Change::Options {
+                looks: self.looks.with_layout(layout)?,
             },
             LookCommand::StartLook {
                 look,

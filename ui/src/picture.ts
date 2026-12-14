@@ -135,9 +135,18 @@ const isChaseOrders = (orders: unknown): boolean =>
 const isTimings = (timings: unknown): boolean =>
   Array.isArray(timings) && timings.every((each) => isObject(each) && Number.isSafeInteger(each.look) && (each.timing === "Chase" || each.timing === "Cue"));
 
-/** The bar reads the name and the views of each stored layout (A 72). */
+/** The desk draws each stored layout from its name, its columns, its rows and its regions (A 78). */
 const isLayouts = (layouts: unknown): boolean =>
-  Array.isArray(layouts) && layouts.every((each) => isObject(each) && typeof each.name === "string" && Array.isArray(each.views) && each.views.every((view) => typeof view === "string"));
+  Array.isArray(layouts) &&
+  layouts.every(
+    (each) =>
+      isObject(each) &&
+      typeof each.name === "string" &&
+      Number.isSafeInteger(each.columns) &&
+      Number.isSafeInteger(each.rows) &&
+      Array.isArray(each.regions) &&
+      each.regions.every((region) => isObject(region) && typeof region.view === "string" && Array.isArray(region.at) && region.at.length === 4 && region.at.every(Number.isSafeInteger)),
+  );
 
 /** The fader of a cue stack reads the level of its play. */
 const isPlay = (play: unknown): boolean =>

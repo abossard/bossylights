@@ -21,9 +21,9 @@ use alloc::collections::{BTreeMap, BTreeSet};
 use alloc::sync::Arc;
 use alloc::vec::Vec;
 use engine_core::{
-    Button, ChaseOrder, Cue, Definition, GridCell, HeldPress, LOOKS, LayoutViews, LookChaseOrder,
-    LookFadeOut, LookPriority, LookSoloGroup, LookTiming, MixRules, Playback, Press, PriorityLevel,
-    Real, Refusal, SavedLook, StackTiming, StoredLayout, Text,
+    Button, ChaseOrder, Cue, Definition, GridCell, HeldPress, LOOKS, LookChaseOrder, LookFadeOut,
+    LookPriority, LookSoloGroup, LookTiming, MixRules, Playback, Press, PriorityLevel, Real,
+    Refusal, SavedLook, StackTiming, StoredLayout, Text,
 };
 use rig::Patch;
 
@@ -409,18 +409,18 @@ impl Looks {
         self.layouts.iter().copied()
     }
 
-    /// The looks with the layout `name` stored with `views`, after the last layout (A 72). A
-    /// layout of that name keeps its views, and a built-in name stores nothing (A 76).
-    pub fn with_layout(&self, name: Text, views: LayoutViews) -> Result<Self, Refusal> {
+    /// The looks with `layout` stored after the last layout (A 72). A layout of that name keeps
+    /// its regions, and a built-in name stores nothing (A 76).
+    pub fn with_layout(&self, layout: StoredLayout) -> Result<Self, Refusal> {
         let mut next = self.clone();
-        let built_in = StoredLayout::BUILT_IN.contains(&name.as_str());
-        if !built_in && next.layouts.iter().all(|layout| layout.name != name) {
+        let built_in = StoredLayout::BUILT_IN.contains(&layout.name.as_str());
+        if !built_in && next.layouts.iter().all(|stored| stored.name != layout.name) {
             if next.layouts.len() == StoredLayout::MOST {
                 return Err(Refusal::TooManyLayouts {
                     most: u16::try_from(StoredLayout::MOST).unwrap_or(u16::MAX),
                 });
             }
-            next.layouts.push(StoredLayout { name, views });
+            next.layouts.push(layout);
         }
         Ok(next)
     }
@@ -689,8 +689,7 @@ impl Looks {
         })?;
         let all = all.with_default_fade_out(default_fade_out);
         layouts.into_iter().try_fold(all, |all, row| {
-            all.with_layout(row.name, row.views)
-                .map_err(Unrestored::Refused)
+            all.with_layout(row).map_err(Unrestored::Refused)
         })
     }
 

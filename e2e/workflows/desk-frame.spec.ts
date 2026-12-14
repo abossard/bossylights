@@ -1,4 +1,4 @@
-import { expect, test } from "../engine";
+import { expect, GARAGE, test } from "../engine";
 import type { Locator, Page } from "@playwright/test";
 import { createSocket } from "node:dgram";
 import { copyFileSync, readFileSync, writeFileSync } from "node:fs";
@@ -13,7 +13,7 @@ const WASH = 14;
 /** The views of the desk. A region has its name, and the output list and the show file controls have their own controls. */
 const VIEWS = {
   Execute: (page: Page) => page.getByRole("region", { name: "Execute", exact: true }),
-  Playback: (page: Page) => page.getByRole("region", { name: "Playback", exact: true }),
+  Masters: (page: Page) => page.getByRole("region", { name: "Masters", exact: true }),
   Running: (page: Page) => page.getByRole("region", { name: "Running", exact: true }),
   Programmer: (page: Page) => page.getByRole("region", { name: "Programmer", exact: true }),
   Patch: (page: Page) => page.getByRole("region", { name: "Patch", exact: true }),
@@ -24,11 +24,11 @@ type View = keyof typeof VIEWS;
 
 /** The views that each layout shows, and the views of the other layouts that it does not show (A 67). */
 const SHOWS: Record<Layout, { shown: View[]; hidden: View[] }> = {
-  Show: { shown: ["Execute", "Playback", "Running"], hidden: ["Programmer", "Patch", "Outputs", "Show file"] },
-  Programmer: { shown: ["Programmer"], hidden: ["Execute", "Playback", "Running", "Patch", "Outputs", "Show file"] },
-  Patch: { shown: ["Patch"], hidden: ["Execute", "Playback", "Running", "Programmer", "Outputs", "Show file"] },
-  Outputs: { shown: ["Outputs", "Show file"], hidden: ["Execute", "Playback", "Running", "Programmer", "Patch"] },
-  Stage: { shown: ["Execute", "Running"], hidden: ["Playback", "Programmer", "Patch", "Outputs", "Show file"] },
+  Show: { shown: ["Execute", "Masters", "Running"], hidden: ["Programmer", "Patch", "Outputs", "Show file"] },
+  Programmer: { shown: ["Programmer"], hidden: ["Execute", "Masters", "Running", "Patch", "Outputs", "Show file"] },
+  Patch: { shown: ["Patch"], hidden: ["Execute", "Masters", "Running", "Programmer", "Outputs", "Show file"] },
+  Outputs: { shown: ["Outputs", "Show file"], hidden: ["Execute", "Masters", "Running", "Programmer", "Patch"] },
+  Stage: { shown: ["Execute", "Running"], hidden: ["Masters", "Programmer", "Patch", "Outputs", "Show file"] },
 };
 
 /** The debug mode of the output (Q50): the dimmer channels of the Mover, 1/21, and the number of channels of universe 1 that are not 0. */
@@ -68,6 +68,113 @@ async function rectOf(view: Locator): Promise<Rect> {
 
 /** True when the two views have no area in common. */
 const apart = (a: Rect, b: Rect) => a.right <= b.left || b.right <= a.left || a.bottom <= b.top || b.bottom <= a.top;
+
+/** A layout has 12 columns and 8 rows at first (A 67). */
+const COLUMNS = 12;
+const ROWS = 8;
+
+/** The views that a layout holds. A region of a view is its column, its row, its columns and its rows, counted from 1, as a control on a page of Execute (A 33, A 67, A 78). */
+type DataView = "Execute" | "Masters" | "Running" | "Programmer" | "Patch" | "Outputs";
+type Region = [column: number, row: number, columns: number, rows: number];
+type Regions = Partial<Record<DataView, Region>>;
+const DATA_VIEWS: DataView[] = ["Execute", "Masters", "Running", "Programmer", "Patch", "Outputs"];
+
+/** The regions of the five layouts of the desk (owner, 2026-12-14). The regions of each layout cover the 12 columns and the 8 rows. */
+const REGIONS: Record<Layout, Regions> = {
+  Show: { Execute: [1, 1, 9, 8], Masters: [10, 1, 3, 3], Running: [10, 4, 3, 5] },
+  Programmer: { Programmer: [1, 1, 12, 8] },
+  Patch: { Patch: [1, 1, 12, 8] },
+  Outputs: { Outputs: [1, 1, 12, 8] },
+  Stage: { Execute: [1, 1, 9, 8], Running: [10, 1, 3, 8] },
+};
+
+/** The elements of a view on the screen. The view Outputs has no name of its own: its list of outputs and the controls of the show file are its parts. */
+const PARTS: Record<DataView, (page: Page) => Locator[]> = {
+  Execute: (page) => [VIEWS.Execute(page)],
+  Masters: (page) => [VIEWS.Masters(page)],
+  Running: (page) => [VIEWS.Running(page)],
+  Programmer: (page) => [VIEWS.Programmer(page)],
+  Patch: (page) => [VIEWS.Patch(page)],
+  Outputs: (page) => [VIEWS.Outputs(page), VIEWS["Show file"](page)],
+};
+
+/** The edges of a view on the screen: the edges of all its parts. */
+async function viewRect(page: Page, view: DataView): Promise<Rect> {
+  const rects = await Promise.all(PARTS[view](page).map(rectOf));
+  return { left: Math.min(...rects.map((at) => at.left)), top: Math.min(...rects.map((at) => at.top)), right: Math.max(...rects.map((at) => at.right)), bottom: Math.max(...rects.map((at) => at.bottom)) };
+}
+
+/** The grid of a layout on the screen: the window above the bar (A 66, A 69). A cell is a twelfth of its width and an eighth of its height. */
+async function gridOf(page: Page) {
+  const width = await page.evaluate(() => window.innerWidth);
+  const height = (await rectOf(barOf(page))).top;
+  return { width, height, cell: { width: width / COLUMNS, height: height / ROWS } };
+}
+
+/**
+ * Each view of `regions` is in its region on the screen: each edge is less than half a cell from its grid line, so the line is the nearest one.
+ * The height of the view Outputs comes from its content, so its bottom edge has no check. No view covers another view.
+ */
+async function expectRegions(page: Page, regions: Regions, where: string) {
+  const grid = await gridOf(page);
+  const placed: Array<[string, Rect]> = [];
+  for (const [view, [column, row, columns, rows]] of Object.entries(regions) as Array<[DataView, Region]>) {
+    const at = await viewRect(page, view);
+    placed.push([view, at]);
+    const lines = { left: (column - 1) * grid.cell.width, right: (column - 1 + columns) * grid.cell.width, top: (row - 1) * grid.cell.height, bottom: (row - 1 + rows) * grid.cell.height };
+    for (const edge of ["left", "right", "top", "bottom"] as const) {
+      if (view === "Outputs" && edge === "bottom") continue;
+      const half = (edge === "left" || edge === "right" ? grid.cell.width : grid.cell.height) / 2;
+      expect(Math.abs(at[edge] - lines[edge]), `${view} has its ${edge} edge at ${lines[edge].toFixed(0)} px in ${where}: the region is column ${column}, row ${row}, ${columns} columns and ${rows} rows`).toBeLessThanOrEqual(half);
+    }
+  }
+  expectApart(placed, where);
+}
+
+/** No view of `placed` covers another view. */
+function expectApart(placed: Array<[string, Rect]>, where: string) {
+  for (const [at, [view, rect]] of placed.entries()) for (const [other, otherRect] of placed.slice(at + 1)) expect(apart(rect, otherRect), `${view} does not cover ${other} in ${where}`).toBe(true);
+}
+
+/** Each view of `views` has a region of its own inside the grid, when the show file gives no region (A 78). The height of the view Outputs comes from its content. */
+async function expectDefaultRegions(page: Page, views: DataView[], where: string) {
+  const grid = await gridOf(page);
+  const placed: Array<[string, Rect]> = [];
+  for (const view of views) {
+    const at = await viewRect(page, view);
+    placed.push([view, at]);
+    expect(at.right - at.left, `${view} has a width in ${where}`).toBeGreaterThan(0);
+    expect(at.bottom - at.top, `${view} has a height in ${where}`).toBeGreaterThan(0);
+    expect(at.left, `${view} is inside the grid in ${where}`).toBeGreaterThanOrEqual(-grid.cell.width / 2);
+    expect(at.right, `${view} is inside the grid in ${where}`).toBeLessThanOrEqual(grid.width + grid.cell.width / 2);
+    expect(at.top, `${view} is inside the grid in ${where}`).toBeGreaterThanOrEqual(-grid.cell.height / 2);
+    if (view !== "Outputs") expect(at.bottom, `${view} is inside the grid in ${where}`).toBeLessThanOrEqual(grid.height + grid.cell.height / 2);
+  }
+  expectApart(placed, where);
+}
+
+/** A stored layout in the show file: its grid, and its views with the region of each (A 78). */
+type Entry = { name: string; columns: number; rows: number; regions: Array<{ view: DataView; at: Region }> };
+
+const regionsOf = (regions: Regions) => Object.entries(regions).map(([view, at]) => ({ view: view as DataView, at }));
+const regionsIn = (entry: Entry): Regions => Object.fromEntries(entry.regions.map(({ view, at }) => [view, at]));
+/** The regions as sorted lines, for a comparison that does not depend on their order. */
+const linesOf = (regions: Entry["regions"]) => regions.map(({ view, at }) => `${view} ${at.join(",")}`).sort();
+/** True when the region `a` has a cell of the region `b`. */
+const covers = (a: Region, b: Region) => a[0] < b[0] + b[2] && b[0] < a[0] + a[2] && a[1] < b[1] + b[3] && b[1] < a[1] + a[3];
+
+/** The stored layouts in the show file `file`, in order. A file that the engine did not finish writing gives none. A layout with no regions has an empty list. */
+function entriesIn(file: string): Entry[] {
+  try {
+    return ((JSON.parse(readFileSync(file, "utf8")).layouts ?? []) as Array<Partial<Entry> & { name: string }>).map((entry) => ({ name: entry.name, columns: entry.columns ?? 0, rows: entry.rows ?? 0, regions: entry.regions ?? [] }));
+  } catch {
+    return [];
+  }
+}
+
+/** What the show file keeps of a layout that has the regions `regions`: the name, the grid and the regions. */
+const dataOf = (name: string, regions: Regions) => ({ name, columns: COLUMNS, rows: ROWS, regions: linesOf(regionsOf(regions)) });
+const dataIn = (entry: Entry) => ({ name: entry.name, columns: entry.columns, rows: entry.rows, regions: linesOf(entry.regions) });
 
 /** One press or move on a control of the bar, and the output after it. The Mover is at full intensity in the programmer, and the Grand Master at 100% until a row changes it. */
 type BarRow = { layout: Layout; control: string; act: (bar: Locator) => Promise<void>; mover: number; why: string };
@@ -123,7 +230,9 @@ const BAR_ROWS: BarRow[] = [
 // STORE-LAYOUT (owner, 2026-12-11; A 72): the field "Layout name" and the button "Store layout" are on the screen in each layout. The operator sets the Mover to full, then stores the layout Programmer as "Gig programmer" and the layout Stage as "Gig stage".
 // Each new layout button comes after the last layout button and shows the views that its layout had, and no other view. No press changes a value. The name of a layout button that exists adds no button, and that layout keeps its views.
 // The show file keeps each stored layout. A new engine opens a copy of it, and the page has no browser storage: the buttons come back in their order, and the operator works the Mover from them.
-test("the bar holds Blackout, the layout buttons, Lock, Release and the Grand Master in each layout, and a press on a layout button shows its layout only; in Show, Running and the Cue stack options are in one fixed region at the right of the grid, and the options never open on the grid; Store layout adds a layout button that shows the stored views, and the show file keeps it", { tag: ["@DESK-BAR", "@OPTIONS-SIDE", "@STORE-LAYOUT"] }, async ({ page, engine: ENGINE, show, openShow }, testInfo) => {
+// LAYOUT-DATA (owner, 2026-12-14; A 67, A 78): a layout is data, with 12 columns, 8 rows and one region for each view. The desk draws each layout from it: the regions of the five layouts are on the screen, with the view Masters in Show.
+// Store layout stores the regions of the layout that shows, also for Show. The show file keeps them as data, and a copy of it gives the same regions on the screen. A press on a layout button changes no value.
+test("the bar holds Blackout, the layout buttons, Lock, Release and the Grand Master in each layout, and a press on a layout button shows its layout only; in Show, Running and the Cue stack options are in one fixed region at the right of the grid, and the options never open on the grid; Store layout adds a layout button that shows the stored views, and the show file keeps it; each layout has its regions on the grid of 12 columns and 8 rows, and a stored layout keeps them in the show file", { tag: ["@DESK-BAR", "@OPTIONS-SIDE", "@STORE-LAYOUT", "@LAYOUT-DATA"] }, async ({ page, engine: ENGINE, show, openShow }, testInfo) => {
   const udp = createSocket("udp4");
   await new Promise<void>((bound) => udp.bind(0, "127.0.0.1", bound));
   const to = `127.0.0.1:${udp.address().port}`;
@@ -131,6 +240,10 @@ test("the bar holds Blackout, the layout buttons, Lock, Release and the Grand Ma
     await page.goto(`/?engine=ws://${ENGINE}/api`);
     await expect(page.getByTestId("status")).toHaveText("connected");
     expect(await send(ENGINE, { SetOutput: { output: OUTPUT, kind: { Ddp: { address: to, color: "Rgbw" } }, universes: { first: 1, count: 1 }, rate: null } })).toBe("Accepted");
+
+    // The view with the group masters is Masters (GLOSSARY.md).
+    await expect(VIEWS.Execute(page)).toBeVisible();
+    expect(await VIEWS.Masters(page).count(), "the desk has the view Masters").toBe(1);
 
     // The bar holds the controls. The desk starts in Show.
     const bar = barOf(page);
@@ -145,6 +258,7 @@ test("the bar holds Blackout, the layout buttons, Lock, Release and the Grand Ma
       for (const view of SHOWS[layout].hidden) await expect(VIEWS[view](page), `${view} is not on the page in ${layout}`).toBeHidden();
       for (const control of controls) await expect(control, `the bar is on the screen in ${layout}`).toBeInViewport();
       expect(await scrolls(page), `the page does not scroll in ${layout}`).toBe(false);
+      await expectRegions(page, REGIONS[layout], layout);
     };
     await expectLayout("Show");
     for (const layout of [...LAYOUTS.slice(1), "Show" as const]) {
@@ -309,6 +423,7 @@ test("the bar holds Blackout, the layout buttons, Lock, Release and the Grand Ma
       for (const view of SHOWS[views].hidden) await expect(VIEWS[view](page), `${view} is not on the page in ${name}`).toBeHidden();
       for (const control of [...controls, layoutName, storeLayout]) await expect(control, `the bar is on the screen in ${name}`).toBeInViewport();
       expect(await scrolls(page), `the page does not scroll in ${name}`).toBe(false);
+      await expectRegions(page, REGIONS[views], name);
     };
     const showStored = async (name: string, views: Layout) => {
       await buttonOf(name).click();
@@ -323,21 +438,21 @@ test("the bar holds Blackout, the layout buttons, Lock, Release and the Grand Ma
       await storeLayout.click();
     };
 
-    // The operator sets the Mover to full in Programmer. Then the operator stores the layout Programmer as "Gig programmer" and the layout Stage as "Gig stage".
+    // The operator sets the Mover to full in Programmer. Then the operator stores the layout Programmer as "Gig programmer", the layout Stage as "Gig stage" and the layout Show as "Gig show".
     // The new layout button is after the last layout button. A press on "Store layout" changes no value: the output keeps 255 on the two dimmer channels.
     await showLayout(page, "Programmer");
     if ((await mover.getAttribute("aria-pressed")) !== "true") await mover.click();
     await expect(mover).toHaveAttribute("aria-pressed", "true");
     await faderTo(intensity, 100);
     await expect.poll(() => levels(ENGINE), { message: "The Mover at full in the programmer" }).toEqual(levelsOf(255));
-    for (const { from, name } of [{ from: "Programmer", name: "Gig programmer" }, { from: "Stage", name: "Gig stage" }] as const) {
+    for (const { from, name } of [{ from: "Programmer", name: "Gig programmer" }, { from: "Stage", name: "Gig stage" }, { from: "Show", name: "Gig show" }] as const) {
       await store(from, name);
       stored.push({ name, views: from });
       await expectButtons();
       await expect.poll(() => levels(ENGINE), { message: `Store layout ${name} changes no value` }).toEqual(levelsOf(255));
     }
 
-    // The name of a layout button that the bar has adds no button, and that layout keeps its views: Show shows Execute, Playback and Running, and Gig stage shows what Stage shows.
+    // The name of a layout button that the bar has adds no button, and that layout keeps its views: Show shows Execute, Masters and Running, and Gig stage shows what Stage shows.
     for (const { from, name, views } of [{ from: "Patch", name: "Show", views: "Show" }, { from: "Programmer", name: "Gig stage", views: "Stage" }] as const) {
       await store(from, name);
       await expectButtons();
@@ -363,6 +478,8 @@ test("the bar holds Blackout, the layout buttons, Lock, Release and the Grand Ma
 
     // The engine saves each stored layout into the show file. A new engine opens a copy of that file, and the page has no browser storage: the desk gets the layouts from the show file.
     await expect.poll(() => readFileSync(show, "utf8").includes('"Gig programmer"') && readFileSync(show, "utf8").includes('"Gig stage"'), { message: "The show file keeps each stored layout" }).toBe(true);
+    // Each stored layout is data in the show file: 12 columns, 8 rows, and the regions of the layout that showed when the operator stored it (A 78).
+    await expect.poll(() => entriesIn(show).map(dataIn), { message: "The show file keeps the regions of each stored layout" }).toEqual(stored.map(({ name, views }) => dataOf(name, REGIONS[views])));
     const copy = testInfo.outputPath("layouts.bossylights");
     copyFileSync(show, copy);
     const AGAIN = await openShow(copy);
@@ -376,6 +493,8 @@ test("the bar holds Blackout, the layout buttons, Lock, Release and the Grand Ma
     // The desk starts in Show. The bar has the same layout buttons in the same order, and the programmer has no value: only the colour macro at 5 is lit.
     await expectLayout("Show");
     await expectButtons();
+    // Each stored layout has its regions on the screen: the show file kept them.
+    for (const { name, views } of stored) await showStored(name, views);
     await showLayout(page, "Outputs");
     await line.getByRole("button", { name: "Debug" }).click();
     await expect(debug).toHaveCount(1);
@@ -416,7 +535,7 @@ const OWN_NAMES = OWN.map((own) => own.name);
 /** The stored layout whose views are the views of Stage: Execute with the cue stacks, and Running. */
 const OWN_PLAYS = OWN.find((own) => own.from === "Stage")!.name;
 
-/** The views that a show file can give to the name of a built-in layout. They are not the views of that layout. */
+/** The views that a show file can give to the name of a built-in layout. They are not the views of that layout. Playback is the old name of Masters: a list of views with it opens (A 78). */
 const OTHER_VIEWS: Record<Layout, string[]> = { Show: ["Patch"], Programmer: ["Outputs"], Patch: ["Programmer"], Outputs: ["Execute"], Stage: ["Playback"] };
 
 // LAYOUT-BUILT-IN (owner, 2026-12-13; A 76): the names of the built-in layouts, Show, Programmer, Patch, Outputs and Stage, are in the engine. The bar and the show file use them.
@@ -424,7 +543,8 @@ const OTHER_VIEWS: Record<Layout, string[]> = { Show: ["Patch"], Programmer: ["O
 // The operator stores 16 layouts of their own from the five layouts of the desk, and the 17th gets the refusal. The show file keeps the 16 in their order and holds no built-in name.
 // A new engine that opens a copy of the file has the same layouts, in the same order, and the same DMX output: Cue stack 1 plays the Mover at full from a stored layout.
 // A show file that holds the names of the five built-in layouts, with other views, between the layouts of the operator, opens without them: the layouts are the same, the five buttons of the desk keep their views, and the places that are left are free.
-test("a built-in layout name stores no layout, from the field and from another client; the operator stores 16 layouts, and a new engine that opens the show file has the same layouts and the same DMX output; a show file that holds built-in names opens without them", { tag: ["@LAYOUT-BUILT-IN"] }, async ({ page, engine: ENGINE, show, openShow }, testInfo) => {
+// LAYOUT-DATA (owner, 2026-12-14; A 78): each layout button shows the regions of its layout, also after the show file opens again. The command Store layout holds the grid and the regions, and a list of views in the show file still opens.
+test("a built-in layout name stores no layout, from the field and from another client; the operator stores 16 layouts, and a new engine that opens the show file has the same layouts and the same DMX output; a show file that holds built-in names opens without them", { tag: ["@LAYOUT-BUILT-IN", "@LAYOUT-DATA"] }, async ({ page, engine: ENGINE, show, openShow }, testInfo) => {
   const udp = createSocket("udp4");
   await new Promise<void>((bound) => udp.bind(0, "127.0.0.1", bound));
   const to = `127.0.0.1:${udp.address().port}`;
@@ -459,11 +579,12 @@ test("a built-in layout name stores no layout, from the field and from another c
       await expect(pressedButtons, `${name} is the pressed button`).toHaveText([name]);
       for (const view of SHOWS[views].shown) await expect(VIEWS[view](page), `${view} shows in ${name}`).toBeVisible();
       for (const view of SHOWS[views].hidden) await expect(VIEWS[view](page), `${view} is not on the page in ${name}`).toBeHidden();
+      await expectRegions(page, REGIONS[views], name);
     };
     /** Another client of the engine sends Store layout with each name of a built-in layout, with other views. Each answer is Accepted, and the stored layouts of `engine` are `own` still. */
     const expectBuiltInStoresNothing = async (engine: string, own: string[]) => {
       for (const name of LAYOUTS) {
-        expect(await send(engine, { StoreLayout: { name, views: ["Patch"] } }), `Store layout ${name} from another client`).toBe("Accepted");
+        expect(await send(engine, { StoreLayout: { name, columns: COLUMNS, rows: ROWS, regions: regionsOf({ Patch: [1, 1, 12, 8] }) } }), `Store layout ${name} from another client`).toBe("Accepted");
         expect(await layoutsOf(engine), `Store layout ${name} from another client leaves the stored layouts`).toEqual(own);
       }
     };
@@ -587,6 +708,159 @@ test("a built-in layout name stores no layout, from the field and from another c
     await expect(refusal).toHaveText("The desk has at most 16 stored layouts.");
     await expectButtons(OWN_NAMES);
     await expect.poll(() => levels(OPENED), { message: "Store layout changes no value" }).toEqual(levelsOf(255));
+  } finally {
+    udp.close();
+  }
+});
+
+/** A stored layout that is not one of the five layouts of the desk: Masters is a strip of 2 rows above Execute and Running. */
+const STRIP: Regions = { Masters: [1, 1, 12, 2], Execute: [1, 3, 8, 6], Running: [9, 3, 4, 6] };
+
+/** The lists of views of old show files: a stored layout with `views` and no regions. Playback is the old name of Masters. `shows` is what each list shows. */
+const OLD_LISTS: Array<{ name: string; views: string[]; shows: DataView[] }> = [
+  { name: "Old show", views: ["Execute", "Playback", "Running"], shows: ["Execute", "Masters", "Running"] },
+  { name: "Old pair", views: ["Programmer", "Masters"], shows: ["Programmer", "Masters"] },
+  { name: "Old two", views: ["Programmer", "Patch"], shows: ["Programmer", "Patch"] },
+  { name: "Old lone", views: ["Running"], shows: ["Running"] },
+];
+
+// LAYOUT-DATA (owner, 2026-12-14; A 67, A 78): the desk draws each layout from its data: 12 columns, 8 rows and one region for each view. The show file holds the layout Strip as data, with regions that no layout of the desk has,
+// and 4 stored layouts with a list of views and no regions. The show file opens. Strip shows its views in its regions, and each list shows its views, each in a region of its own that covers no other view. Playback in a list is the view Masters.
+// The operator sets the Mover to full. A press on each layout button changes no value. Store layout stores the layout that shows with its regions: a copy of Strip has the regions of Strip, and a copy of a list has the regions that its list showed.
+// The show file keeps them as data: 12 columns, 8 rows, and the regions with the name Masters. A new engine opens a copy of the file, and each layout button shows the same regions as before.
+test("the desk draws a stored layout from its regions in the show file, a show file with a list of views opens and each view gets a region, and Store layout stores the regions of the layout that shows", { tag: ["@LAYOUT-DATA"] }, async ({ page, openShow }, testInfo) => {
+  const udp = createSocket("udp4");
+  await new Promise<void>((bound) => udp.bind(0, "127.0.0.1", bound));
+  const to = `127.0.0.1:${udp.address().port}`;
+  try {
+    const garage = JSON.parse(readFileSync(GARAGE, "utf8"));
+    garage.layouts = [{ name: "Strip", columns: COLUMNS, rows: ROWS, regions: regionsOf(STRIP) }, ...OLD_LISTS.map(({ name, views }) => ({ name, views }))];
+    const written = testInfo.outputPath("regions.bossylights");
+    writeFileSync(written, JSON.stringify(garage));
+    const OPENED = await openShow(written);
+    expect((await query(OPENED)).show, "the show file with a layout as data and lists of views opens").toBe("Kept");
+    await page.goto(`/?engine=ws://${OPENED}/api`);
+    await expect(page.getByTestId("status")).toHaveText("connected");
+    expect(await send(OPENED, { SetOutput: { output: OUTPUT, kind: { Ddp: { address: to, color: "Rgbw" } }, universes: { first: 1, count: 1 }, rate: null } })).toBe("Accepted");
+
+    const bar = barOf(page);
+    const layoutName = page.getByLabel("Layout name", { exact: true });
+    const storeLayout = page.getByRole("button", { name: "Store layout", exact: true });
+    const layoutButtons = bar.getByRole("group", { name: "Layouts", exact: true }).getByRole("button");
+    const pressedButtons = bar.getByRole("group", { name: "Layouts", exact: true }).locator('button[aria-pressed="true"]');
+    const buttonOf = (name: string) => bar.getByRole("button", { name, exact: true });
+    const fileNames = ["Strip", ...OLD_LISTS.map((old) => old.name)];
+    await expect(layoutButtons, "the layout buttons: the five layouts of the desk, then each layout of the show file in its order").toHaveText([...LAYOUTS, ...fileNames]);
+
+    /** A press on the layout button `name` shows the views `shows` and no other view. The page does not scroll, and the output has the Mover at full on `engine`: a press changes no value. */
+    const press = async (name: string, shows: DataView[], engine: string) => {
+      await buttonOf(name).click();
+      await expect(pressedButtons, `${name} is the pressed button`).toHaveText([name]);
+      for (const view of DATA_VIEWS) {
+        for (const part of PARTS[view](page)) {
+          if (shows.includes(view)) await expect(part, `${view} shows in ${name}`).toBeVisible();
+          else await expect(part, `${view} is not on the page in ${name}`).toBeHidden();
+        }
+      }
+      expect(await scrolls(page), `the page does not scroll in ${name}`).toBe(false);
+      await expect.poll(() => levels(engine), { message: `${name} changes no value` }).toEqual(levelsOf(255));
+    };
+    /** The debug mode of the output is on in Outputs. */
+    const line = VIEWS.Outputs(page).getByRole("listitem").filter({ hasText: `DDP to ${to}` });
+    const debugOn = async () => {
+      await showLayout(page, "Outputs");
+      await line.getByRole("button", { name: "Debug" }).click();
+      await expect(line.getByTestId(`debug-${OUTPUT}`)).toHaveCount(1);
+    };
+    /** The operator selects the Mover and sets its intensity to full in Programmer. The output has 255 on its two dimmer channels. */
+    const moverToFull = async (engine: string) => {
+      await showLayout(page, "Programmer");
+      const programmer = VIEWS.Programmer(page);
+      await programmer.getByRole("button", { name: "Mover", exact: true }).click();
+      await faderTo(programmer.getByRole("slider", { name: "Intensity" }), 100);
+      await expect.poll(() => levels(engine), { message: "The Mover at full in the programmer" }).toEqual(levelsOf(255));
+    };
+
+    // The debug mode of the output is on. The Mover is at full.
+    await debugOn();
+    await moverToFull(OPENED);
+
+    // Strip shows its regions from the show file, and each list shows its views. The layouts of the desk keep their own regions.
+    await press("Strip", ["Masters", "Execute", "Running"], OPENED);
+    await expectRegions(page, STRIP, "Strip");
+    const defaults: Record<string, Partial<Record<DataView, Rect>>> = {};
+    for (const { name, shows } of OLD_LISTS) {
+      await press(name, shows, OPENED);
+      await expectDefaultRegions(page, shows, name);
+      defaults[name] = Object.fromEntries(await Promise.all(shows.map(async (view) => [view, await viewRect(page, view)])));
+    }
+    for (const layout of LAYOUTS) {
+      await press(layout, Object.keys(REGIONS[layout]) as DataView[], OPENED);
+      await expectRegions(page, REGIONS[layout], layout);
+    }
+
+    // Store layout from Strip and from "Old show". Each new layout button comes after the last one, and no press changes a value.
+    const store = async (from: string, name: string) => {
+      await buttonOf(from).click();
+      await layoutName.fill(name);
+      await storeLayout.click();
+    };
+    const copies = ["Strip copy", "Old show copy"];
+    await store("Strip", copies[0]);
+    await store("Old show", copies[1]);
+    await expect(layoutButtons, "each stored layout is a new button after the last one").toHaveText([...LAYOUTS, ...fileNames, ...copies]);
+    await expect.poll(() => levels(OPENED), { message: "Store layout changes no value" }).toEqual(levelsOf(255));
+
+    // The show file keeps each copy as data. The copy of Strip has the regions of Strip. The copy of "Old show" has 3 regions in the 12 columns and 8 rows, with the name Masters, and they cover no other region.
+    await expect.poll(() => entriesIn(written).map((entry) => entry.name), { message: "The show file keeps each layout in the order of storing" }).toEqual([...fileNames, ...copies]);
+    const entryOf = (name: string) => entriesIn(written).find((entry) => entry.name === name)!;
+    expect(dataIn(entryOf("Strip")), "the show file keeps the layout Strip as it was").toEqual(dataOf("Strip", STRIP));
+    expect(dataIn(entryOf(copies[0])), "Store layout stores the regions of Strip").toEqual(dataOf(copies[0], STRIP));
+    const oldCopy = entryOf(copies[1]);
+    expect([oldCopy.columns, oldCopy.rows], "Store layout stores the grid of the layout that shows").toEqual([COLUMNS, ROWS]);
+    expect(oldCopy.regions.map(({ view }) => view).sort(), "the copy of Old show has a region for each of its views, and Masters has its new name").toEqual(["Execute", "Masters", "Running"]);
+    for (const { view, at } of oldCopy.regions) {
+      expect(at.every((number) => Number.isInteger(number) && number >= 1) && at[0] + at[2] - 1 <= COLUMNS && at[1] + at[3] - 1 <= ROWS, `${view} has a region inside the grid`).toBe(true);
+    }
+    for (const [at, a] of oldCopy.regions.entries()) for (const b of oldCopy.regions.slice(at + 1)) expect(covers(a.at, b.at), `the region of ${a.view} covers no cell of ${b.view}`).toBe(false);
+
+    // The copies show the stored regions, and "Old show" shows the same regions as its copy. A press changes no value.
+    await press("Strip copy", ["Masters", "Execute", "Running"], OPENED);
+    await expectRegions(page, STRIP, "Strip copy");
+    await press("Old show", OLD_LISTS[0].shows, OPENED);
+    await expectRegions(page, regionsIn(oldCopy), "Old show, with the regions of its copy");
+    await press("Old show copy", OLD_LISTS[0].shows, OPENED);
+    await expectRegions(page, regionsIn(oldCopy), "Old show copy");
+
+    // A new engine opens a copy of the show file, and the page has no browser storage. Each layout button comes back, and shows the regions that it had.
+    const copy = testInfo.outputPath("regions-again.bossylights");
+    copyFileSync(written, copy);
+    const AGAIN = await openShow(copy);
+    await page.evaluate(() => {
+      localStorage.clear();
+      sessionStorage.clear();
+    });
+    await page.goto(`/?engine=ws://${AGAIN}/api`);
+    await expect(page.getByTestId("status")).toHaveText("connected");
+    expect((await query(AGAIN)).show, "the copy of the show file opens").toBe("Kept");
+    await expect(layoutButtons, "the layout buttons come back in their order").toHaveText([...LAYOUTS, ...fileNames, ...copies]);
+    await debugOn();
+    await moverToFull(AGAIN);
+    for (const layout of LAYOUTS) {
+      await press(layout, Object.keys(REGIONS[layout]) as DataView[], AGAIN);
+      await expectRegions(page, REGIONS[layout], `${layout} after the show file opens again`);
+    }
+    for (const name of ["Strip", copies[0]]) {
+      await press(name, ["Masters", "Execute", "Running"], AGAIN);
+      await expectRegions(page, STRIP, `${name} after the show file opens again`);
+    }
+    await press(copies[1], OLD_LISTS[0].shows, AGAIN);
+    await expectRegions(page, regionsIn(oldCopy), "Old show copy after the show file opens again");
+    // Each list gets the same default regions as before.
+    for (const { name, shows } of OLD_LISTS) {
+      await press(name, shows, AGAIN);
+      for (const view of shows) expect(await viewRect(page, view), `${view} in ${name} has the same region after the show file opens again`).toEqual(defaults[name][view]);
+    }
   } finally {
     udp.close();
   }

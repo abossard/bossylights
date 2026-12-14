@@ -120,10 +120,7 @@ pub enum LookCommand {
     SetDefaultFadeOut {
         seconds: crate::Real,
     },
-    StoreLayout {
-        name: crate::Text,
-        views: crate::LayoutViews,
-    },
+    StoreLayout(crate::StoredLayout),
     /// The press on the button of the cue stack `look` goes down.
     PressButton {
         look: u16,

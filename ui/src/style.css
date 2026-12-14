@@ -17,7 +17,7 @@ body {
   font-family: "Archivo", system-ui, sans-serif;
 }
 
-/* The desk is a frame in the window: the layout above, the bar, and the status line. Only the layout scrolls (A 66). */
+/* The desk is a frame in the window: the layout above, the bar, and the status line. Each view scrolls in its own region (A 66, A 78). */
 main {
   display: grid;
   grid-template-rows: minmax(0, 1fr) auto auto;
@@ -25,42 +25,44 @@ main {
   text-align: center;
 }
 
+/* The layout is a grid of the columns and the rows of its data. Each view has its region in it, and a view scrolls in its own region (A 78). */
 .layout {
-  overflow: auto;
-  padding: 1rem;
+  display: grid;
+  grid-template-columns: repeat(var(--columns, 12), minmax(0, 1fr));
+  grid-template-rows: repeat(var(--rows, 8), minmax(0, 1fr));
+  gap: var(--sp-2);
+  min-height: 0;
+  padding: var(--sp-2);
+  overflow: hidden;
 }
 
 .pane {
-  max-width: 64rem;
-  margin-inline: auto;
-}
-
-/* Show and Stage: the grid is at the left. Running and the options of a cue stack are in one region at the right, and each side scrolls on its own, so the grid never moves (A 70). */
-.layout-show {
   display: flex;
-  gap: var(--sp-4);
-  height: 100%;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
 }
 
-.layout-show[hidden] {
+.pane[hidden] {
   display: none;
 }
 
-.layout-grid {
+/* The view fills its region and scrolls in it, so its edges are the edges of the region. */
+.pane > * {
   flex: 1 1 0;
-  min-width: 0;
+  min-height: 0;
   overflow: auto;
+  align-content: flex-start;
 }
 
-.layout-side {
-  flex: none;
-  width: 20rem;
-  overflow: auto;
+/* The options of a cue stack open below Running, in its region. Running keeps the rest of the region (A 70). */
+.pane > .options-place {
+  flex: 0 1 auto;
+  max-height: 70%;
 }
 
-.layout-side .pane {
-  max-width: none;
-  margin-inline: 0;
+.options-place:not(:empty) {
+  margin-block-start: var(--sp-2);
 }
 
 .bar {

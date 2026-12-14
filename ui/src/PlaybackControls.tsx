@@ -180,13 +180,13 @@ function AddGroupMaster(props: ConnectedControl) {
   );
 }
 
-/** The group masters of the Playback view. Blackout and the Grand Master are in the bar. The gestures belong to this window. Every label and play state comes from its engine subscription. */
+/** The group masters of the view Masters. Blackout and the Grand Master are in the bar. The gestures belong to this window. Every label and play state comes from its engine subscription. */
 export function PlaybackControls(props: { engine: Engine }) {
   const session = createMemo(() => props.engine.ready() ? Symbol() : undefined);
   const masters = () => props.engine.picture()?.group_masters ?? [];
   const levelOf = (group: string) => masters().find((master) => master.group === group)?.level ?? 255;
   return (
-    <section aria-label="Playback" class="playback" classList={{ "is-dark": props.engine.ready() && props.engine.picture()?.state.blackout }}>
+    <section aria-label="Masters" class="playback" classList={{ "is-dark": props.engine.ready() && props.engine.picture()?.state.blackout }}>
       <div class="masters">
         {/* By name, so that a fader keeps its sent value and its focus when a new picture comes. */}
         <For each={masters().map((master) => master.group)}>

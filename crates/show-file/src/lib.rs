@@ -51,7 +51,7 @@
 //!   "pages": 2,
 //!   "default_fade_out": 2,
 //!   "layouts": [
-//!     {"name":"Gig stage","views":["Execute","Running"]}
+//!     {"name":"Gig stage","columns":12,"rows":8,"regions":[{"view":"Execute","at":[1,1,9,8]},{"view":"Running","at":[10,1,3,8]}]}
 //!   ],
 //!   "rules": {"brightness":"Latest","other_end":"Reveal"},
 //!   "modes": {
@@ -71,7 +71,7 @@
 //! |---|---|
 //! | `patch` | each fixture by number: its name, its mode (a key of `modes`), where, its first light, and its options when they are not the default |
 //! | `groups` | in the order they were made, each member a light or a fixture, and the grid when it is not a list: its columns, its rows and the cell of each member |
-//! | `group_masters` | the group masters of Playback in the order they were added, each with its group and its level from 0 to 255 (A 37). Only when there is one |
+//! | `group_masters` | the group masters of Masters in the order they were added, each with its group and its level from 0 to 255 (A 37). Only when there is one |
 //! | `colour_palettes` | in the order they were made, each with its one general colour (M8). Only when there is one |
 //! | `position_palettes` | in the order they were made, each with the position of each light that it holds, by light number (M8). Only when there is one |
 //! | `looks` | each saved look by number: its name and a Wave or a cue. A cue stack has one row for each cue, one after the other, Cue 1 first, each with the number and the name of the cue stack. A cue holds an entry for each run of lights with the same values, in real units, and the slot of each gobo wheel in `gobos`. It also holds its Fade in in seconds in `fade_in`: 0 when there is none, its Hold in seconds in `hold`: 1 when there is none (A 49), and its note in `note`: empty when there is none (A 57). A cue that refers to a cue stack holds no entries, and the number of that cue stack in `refers_to` (A 60). The file holds at most `LOOKS` rows |
@@ -83,7 +83,7 @@
 //! | `timings` | the timing of each cue stack that is not Chase timing, by look (M3, A 54). Only when there is one |
 //! | `pages` | the number of pages of Execute. Only when Execute has more than Page 1 |
 //! | `default_fade_out` | the Default Fade out in seconds: the Fade out of each new cue stack (M21, A 41). Only when it is not 0 |
-//! | `layouts` | the layouts that the operator stored, in the order of storing, each with its name and its views (A 72). A name of a built-in layout is not kept, and a file that holds one opens without it (A 76). Only when there is one |
+//! | `layouts` | the layouts that the operator stored, in the order of storing, each with its name, its columns, its rows and its regions: a region holds a view and its place `[column, row, columns, rows]` (A 72, A 78). A layout with a list of `views` and no regions opens: it has 12 columns and 8 rows, and each view gets a region (A 78). A name of a built-in layout is not kept, and a file that holds one opens without it (A 76). Only when there is one |
 //! | `rules` | the Mixer's three settings |
 //! | `modes` | each mode a fixture is patched in, with its maker and model, by key |
 //! | `outputs` | each output as `SetOutput` sets it, with its rate: one entry for each output number |
@@ -218,10 +218,9 @@ pub const TIMINGS_ROOM: usize = Parts::optional_len("timings", LOOKS, LOOKS * TI
 /// The longest line of the Default Fade out: the file has no line for 0 s.
 const DEFAULT_FADE_OUT_MOST: usize = "\n  \"default_fade_out\": 429496.7295,".len();
 
-/// The longest line of a stored layout, with its fully escaped name and all its views (A 72).
-const LAYOUT_MOST: usize =
-    r#"{"name":"","views":["Execute","Playback","Running","Programmer","Patch","Outputs"]}"#.len()
-        + 6 * Text::MOST;
+/// The longest line of a stored layout, with its fully escaped name and a region for each view (A 78).
+const LAYOUT_MOST: usize = r#"{"name":"","columns":255,"rows":255,"regions":[{"view":"Execute","at":[255,255,255,255]},{"view":"Masters","at":[255,255,255,255]},{"view":"Running","at":[255,255,255,255]},{"view":"Programmer","at":[255,255,255,255]},{"view":"Patch","at":[255,255,255,255]},{"view":"Outputs","at":[255,255,255,255]}]}"#.len()
+    + 6 * Text::MOST;
 
 /// The space guaranteed for the stored layouts: [`StoredLayout::MOST`] lines, and the
 /// separators.

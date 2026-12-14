@@ -2,7 +2,7 @@ import { createEffect, createMemo, createSignal, For, Index, onCleanup, Show, un
 import { render } from "solid-js/web";
 import { Bar } from "./Bar";
 import { FrameView } from "./FrameView";
-import { shows } from "./layouts";
+import { layoutsOf, regionOf } from "./layouts";
 import { Patch, universeFault } from "./Patch";
 import { Execute } from "./Execute";
 import { Running } from "./Running";
@@ -156,13 +156,11 @@ function AddOutput(props: { engine: Engine }) {
   );
 }
 
-/** The views of the fixed regions: the grid at the left, and Running with the options of a cue stack at the right (A 70). */
-const SHOW_VIEWS: readonly View[] = ["Playback", "Execute", "Running"];
-
 /**
  * The desk is a frame in the window (A 66): the layout fills the window above the bar, and the page does not scroll.
- * Each view stays on the page and is hidden in a layout that does not show it, so a press on a layout button keeps the state of each view (A 67).
- * Running and the options of a cue stack are in one region at the right of Execute. The options never open on the grid (A 70).
+ * The desk draws each layout from its data: its columns, its rows and one region for each view (A 78).
+ * Each view stays on the page and is hidden in a layout that has no region for it, so a press on a layout button keeps the state of each view (A 67).
+ * The options of a cue stack open below Running, in its region, and never on the grid (A 70).
  */
 function App() {
   const address = engineAddress();
@@ -175,41 +173,42 @@ function App() {
   const layout = createSignal("Show");
   /** The layouts that the operator stored. The list changes only when the looks change, not at each frame. */
   const stored = createMemo(() => engine.picture()?.layouts ?? []);
-  /** True when the layout that shows has the view `view`: a layout of the desk or a stored layout (A 72). */
-  const showing = (view: View) => shows(stored(), layout[0](), view);
-  /** The place in the side region where Execute opens the options of a cue stack. */
+  /** The layout that shows: a layout of the desk or a stored layout (A 72). */
+  const shown = () => layoutsOf(stored()).find((each) => each.name === layout[0]());
+  /** The place in the region of Running where Execute opens the options of a cue stack. */
   const [options, setOptions] = createSignal<HTMLElement>();
-  const Pane = (props: { view: View; children: JSX.Element }) => (
-    <div class="pane" hidden={!showing(props.view)}>
-      {props.children}
-    </div>
-  );
+  const Pane = (props: { view: View; children: JSX.Element }) => {
+    /** The grid area of the region of the view, or nothing when the layout has no region for it. */
+    const place = () => {
+      const at = regionOf(stored(), layout[0](), props.view);
+      return at && { "grid-area": `${at[1]} / ${at[0]} / span ${at[3]} / span ${at[2]}` };
+    };
+    return (
+      <div class="pane" hidden={!place()} style={place()}>
+        {props.children}
+      </div>
+    );
+  };
   return (
     <main>
-      <div class="layout">
-        <div class="layout-show" hidden={!SHOW_VIEWS.some(showing)}>
-          <div class="layout-grid">
-            <Pane view="Playback">
-              <PlaybackControls engine={engine} />
-            </Pane>
-            <Pane view="Execute">
-              <Execute engine={engine} optionsIn={options} clearSelection={() => setSelection(NONE)} />
-            </Pane>
-          </div>
-          <div class="layout-side">
-            <Pane view="Running">
-              <Running engine={engine} />
-            </Pane>
-            <Pane view="Execute">
-              <div ref={setOptions} />
-            </Pane>
-          </div>
-        </div>
+      <div class="layout" style={{ "--columns": shown()?.columns, "--rows": shown()?.rows }}>
+        <Pane view="Masters">
+          <PlaybackControls engine={engine} />
+        </Pane>
+        <Pane view="Execute">
+          <Execute engine={engine} optionsIn={options} clearSelection={() => setSelection(NONE)} />
+        </Pane>
+        <Pane view="Running">
+          <Running engine={engine} />
+          <div class="options-place" ref={setOptions} />
+        </Pane>
         <Pane view="Outputs">
-          <ShowFileControls engine={engine} />
-          <AddOutput engine={engine} />
-          <Outputs engine={engine} />
-          <FrameView frame={engine.picture()?.frame ?? []} outputs={engine.picture()?.project.outputs ?? []} connected={engine.ready()} />
+          <div class="outputs-view">
+            <ShowFileControls engine={engine} />
+            <AddOutput engine={engine} />
+            <Outputs engine={engine} />
+            <FrameView frame={engine.picture()?.frame ?? []} outputs={engine.picture()?.project.outputs ?? []} connected={engine.ready()} />
+          </div>
         </Pane>
         <Pane view="Patch">
           <Patch engine={engine} />

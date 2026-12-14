@@ -50,8 +50,8 @@ pub use api::{
     Button, ButtonDown, ButtonUp, ChaseOrder, Cue, CueColour, CueEntry, CuePosition, CueValues,
     Definition, HeldLight, HeldPress, LONG_PRESS, LayoutViews, LookChaseOrder, LookFadeOut,
     LookPriority, LookSoloGroup, LookTiming, OutOfRange, Palette, Pattern, Percent, Period,
-    Playback, Press, Real, Repeat, SavedLook, Speed, StackTiming, StoredLayout, Swatches, Use,
-    View, WaveTarget,
+    Playback, Press, Real, Regions, Repeat, SavedLook, Speed, StackTiming, StoredLayout, Swatches,
+    Use, View, WaveTarget,
 };
 pub use channel::{
     ADDRESSES, AtPress, CHANNELS, Channel, ChannelLevel, ChannelNumbers, ChannelSet, Channels,
@@ -692,13 +692,9 @@ pub enum Command {
     /// Set the Default Fade out to `seconds` (M21): the Fade out of each new cue stack. The
     /// cue stacks that exist keep their Fade out.
     SetDefaultFadeOut { seconds: Real },
-    /// Store the layout `name` with `views` (A 72): the desk keeps it in the show file, in the
-    /// order of storing. A layout of that name that is stored already keeps its views.
-    StoreLayout {
-        #[cfg_attr(feature = "ts", ts(type = "string"))]
-        name: Text,
-        views: LayoutViews,
-    },
+    /// Store the layout (A 72, A 78): the desk keeps it in the show file, in the order of
+    /// storing. A layout of that name that is stored already keeps its regions.
+    StoreLayout(StoredLayout),
     /// The press on the button of the cue stack `look` goes down, and the connection holds
     /// the button until its `ReleaseButton`. The settings "Press" and "Held press" of the
     /// button give what it does ([`Press::down`]): answered `Started` with its play when it
@@ -836,7 +832,7 @@ impl Command {
             | Self::SetTiming { .. }
             | Self::SetChaseOrder { .. }
             | Self::SetDefaultFadeOut { .. }
-            | Self::StoreLayout { .. }
+            | Self::StoreLayout(_)
             | Self::SetMixRules { .. }
             | Self::AddGroupMaster { .. } => Kind::Edit,
             Self::SetOutput { .. }

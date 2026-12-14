@@ -856,12 +856,13 @@ pub struct LookTiming {
     pub timing: StackTiming,
 }
 
-/// A view of the desk (A 67).
+/// A view of the desk (A 67). Playback is the old name of Masters, and an old show file holds it (A 78).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub enum View {
     Execute,
-    Playback,
+    #[serde(alias = "Playback")]
+    Masters,
     Running,
     Programmer,
     Patch,
@@ -871,7 +872,7 @@ pub enum View {
 impl View {
     const ALL: [Self; 6] = [
         Self::Execute,
-        Self::Playback,
+        Self::Masters,
         Self::Running,
         Self::Programmer,
         Self::Patch,
@@ -883,24 +884,14 @@ impl View {
     }
 }
 
-/// The views that a stored layout shows (A 72): a set. On the wire it is a list of views.
+/// The views that an old stored layout shows (A 72): a set. On the wire it is a list of views. A stored layout has regions now (A 78): this list only opens an old show file.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 #[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(type = "Array<View>"))]
 pub struct LayoutViews(u8);
 
 impl LayoutViews {
-    pub fn new(views: &[View]) -> Self {
-        Self(views.iter().fold(0, |set, view| set | view.bit()))
-    }
-
     pub const fn contains(self, view: View) -> bool {
         self.0 & view.bit() != 0
-    }
-}
-
-impl Serialize for LayoutViews {
-    fn serialize<S: Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
-        s.collect_seq(View::ALL.iter().filter(|view| self.contains(**view)))
     }
 }
 
@@ -929,20 +920,200 @@ impl<'de> Deserialize<'de> for LayoutViews {
     }
 }
 
-/// A layout that the operator stored (A 72): its name and its views. A pair `{name, views}`
-/// on the wire.
+/// The place of a view in a layout (A 78): its column, its row, its columns and its rows,
+/// counted from 1, as a control on a page of Execute (A 33). A pair `{view, at}` on the wire.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
+struct Region {
+    view: View,
+    at: [u8; 4],
+}
+
+/// The regions of a layout (A 78): one place for each view at most, so a view shows one time.
+/// On the wire it is a list of regions, in the order of the views.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Regions([Option<[u8; 4]>; View::ALL.len()]);
+
+impl Regions {
+    /// The region of `view`, or `None` when the layout does not show it.
+    fn at(&self, view: View) -> Option<[u8; 4]> {
+        self.0.get(view as usize).copied().flatten()
+    }
+
+    /// Gives `view` the region `at`, and returns the region that it had before.
+    fn put(&mut self, view: View, at: [u8; 4]) -> Option<[u8; 4]> {
+        self.0.get_mut(view as usize)?.replace(at)
+    }
+
+    /// A place for each view of `views`, side by side in the order of the views. Each place has
+    /// all rows of the grid and the same share of its columns, and covers no other place.
+    fn side_by_side(views: LayoutViews) -> Self {
+        let shown = View::ALL.iter().filter(|view| views.contains(**view));
+        let count = shown.clone().count() as u8;
+        let mut regions = Self::default();
+        for (at, view) in (0..).zip(shown) {
+            let (from, to) = (
+                at * StoredLayout::COLUMNS / count,
+                (at + 1) * StoredLayout::COLUMNS / count,
+            );
+            regions.put(*view, [from + 1, 1, to - from, StoredLayout::ROWS]);
+        }
+        regions
+    }
+
+    /// True when each region is inside a grid of `columns` and `rows`, and no region covers a cell of another.
+    fn fit(&self, columns: u8, rows: u8) -> bool {
+        let places = || self.0.iter().flatten().map(|at| at.map(u16::from));
+        let inside = |[column, row, wide, high]: [u16; 4]| {
+            column >= 1
+                && row >= 1
+                && wide >= 1
+                && high >= 1
+                && column + wide - 1 <= columns.into()
+                && row + high - 1 <= rows.into()
+        };
+        let apart =
+            |[column, row, wide, high]: [u16; 4],
+             [other_column, other_row, other_wide, other_high]: [u16; 4]| {
+                column + wide <= other_column
+                    || other_column + other_wide <= column
+                    || row + high <= other_row
+                    || other_row + other_high <= row
+            };
+        places().all(inside)
+            && places()
+                .enumerate()
+                .all(|(at, place)| places().skip(at + 1).all(|other| apart(place, other)))
+    }
+}
+
+impl Serialize for Regions {
+    fn serialize<S: Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
+        s.collect_seq(
+            View::ALL
+                .iter()
+                .filter_map(|view| self.at(*view).map(|at| Region { view: *view, at })),
+        )
+    }
+}
+
+impl<'de> Deserialize<'de> for Regions {
+    fn deserialize<D: Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
+        struct List;
+        impl<'de> serde::de::Visitor<'de> for List {
+            type Value = Regions;
+
+            fn expecting(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+                f.write_str("a list of regions")
+            }
+
+            fn visit_seq<A: serde::de::SeqAccess<'de>>(
+                self,
+                mut list: A,
+            ) -> Result<Regions, A::Error> {
+                let mut regions = Regions::default();
+                while let Some(Region { view, at }) = list.next_element()? {
+                    if regions.put(view, at).is_some() {
+                        return Err(serde::de::Error::custom("a view has one region"));
+                    }
+                }
+                Ok(regions)
+            }
+        }
+        d.deserialize_seq(List)
+    }
+}
+
+/// A stored layout as a show file or a client holds it: with regions, or an old list of views (A 78).
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Stored {
+    name: Text,
+    columns: Option<u8>,
+    rows: Option<u8>,
+    regions: Option<Regions>,
+    views: Option<LayoutViews>,
+}
+
+/// An error that says what a stored layout lacks.
+struct Unfit(&'static str);
+
+impl core::fmt::Display for Unfit {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        f.write_str(self.0)
+    }
+}
+
+impl TryFrom<Stored> for StoredLayout {
+    type Error = Unfit;
+
+    fn try_from(stored: Stored) -> Result<Self, Unfit> {
+        let layout = match stored {
+            Stored {
+                name,
+                columns: Some(columns),
+                rows: Some(rows),
+                regions: Some(regions),
+                views: None,
+            } => Self {
+                name,
+                columns,
+                rows,
+                regions,
+            },
+            Stored {
+                name,
+                columns: None,
+                rows: None,
+                regions: None,
+                views: Some(views),
+            } => Self {
+                name,
+                columns: Self::COLUMNS,
+                rows: Self::ROWS,
+                regions: Regions::side_by_side(views),
+            },
+            _ => {
+                return Err(Unfit(
+                    "a layout has columns, rows and regions, or a list of views",
+                ));
+            }
+        };
+        if layout.regions.fit(layout.columns, layout.rows) {
+            Ok(layout)
+        } else {
+            Err(Unfit(
+                "a region is inside the grid and covers no other region",
+            ))
+        }
+    }
+}
+
+/// A layout that the operator stored (A 72, A 78): its name, its grid of columns and rows, and
+/// one region for each view that it shows. A show file with a list of views, and no regions, in
+/// a layout opens: the layout has 12 columns and 8 rows, and each view gets a region.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(try_from = "Stored")]
 #[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub struct StoredLayout {
     #[cfg_attr(feature = "ts", ts(type = "string"))]
     pub name: Text,
-    pub views: LayoutViews,
+    pub columns: u8,
+    pub rows: u8,
+    #[cfg_attr(
+        feature = "ts",
+        ts(type = "Array<{ view: View, at: [number, number, number, number] }>")
+    )]
+    pub regions: Regions,
 }
 
 impl StoredLayout {
     /// The most layouts that the desk stores.
     pub const MOST: usize = 16;
+
+    /// The columns and the rows of a layout at first (A 78).
+    pub const COLUMNS: u8 = 12;
+    pub const ROWS: u8 = 8;
 
     /// The names of the layouts that the desk builds in, in the order of their buttons (A 76).
     /// The desk stores no layout with one of these names.
