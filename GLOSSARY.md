@@ -6,6 +6,7 @@ Product terms only. A term is here when the operator sees it in the UI. Each ter
 |---|---|---|
 | Active cue | The cue that a running cue stack with cue timing plays now. Execute shows it with its note. | none |
 | Address | The first channel of a fixture in its universe. | Address |
+| Arrange | The tool that changes the layout that shows: press Arrange, then a view or a free cell. Each view stays live and the output continues. | none |
 | Attribute | One kind of control on a fixture: intensity, colour, position, beam or gobo. | Channel type |
 | Back | Return to the cue before, in a cue stack with cue timing. | Previous cue |
 | Base value | The value that a channel has without the FX. | none |
@@ -38,6 +39,7 @@ Product terms only. A term is here when the operator sees it in the UI. Each ter
 | Group master | One fader that scales the intensity of a set of fixtures. | none |
 | Head | One part of a fixture that you control separately, for example one cell of an LED bar. | Head |
 | Held press | The setting of a button for a press that you hold: At once or Fade times. At once gives the full values of the cue at the first frame of the hold. | none |
+| Hide view | Take a view out of the layout that shows. The view and its state stay in the desk. | none |
 | Hold | The time that a cue stack with chase timing stays on one cue after its fade. | Hold |
 | Home value | The value that a channel has when no cue stack and no programmer value controls it. | none |
 | HTP | Highest takes precedence. The highest value has priority. It is the rule for intensity on one priority level. | HTP |
@@ -71,9 +73,11 @@ Product terms only. A term is here when the operator sees it in the UI. Each ter
 | Programmer | The values that you set by hand. They have priority over all cue stacks until you release them. | Simple Desk |
 | Record | Store the values of the programmer as a cue. | DMX Dump |
 | Refer to cue stack | The list of the other cue stacks in the options of a cue stack. Pick one to add a cue that plays it. | Add |
+| Region | A place on the grid of a layout that holds one view: column, row, columns and rows. | none |
 | Release | Remove a value from the programmer. The cue stacks below get control again. | Reset |
 | Release all | Stop each cue stack that you started, and release each value in the programmer. | Stop All Functions |
 | Remove | Take a cue stack and its cue out of the show: press Remove in Execute, then the button of the cue stack. | Delete |
+| Remove layout | Take a stored layout out of the show file: press Remove layout in the Layout options, then press it again. | none |
 | Running | The list of all cue stacks that play now. | none |
 | Show file | The file that holds one show: patch, cues, cue stacks, Execute and outputs. | Workspace |
 | Solo group | A set of cue stacks. When one cue stack of the set starts, the others stop. | Solo Frame |
@@ -87,9 +91,11 @@ Product terms only. A term is here when the operator sees it in the UI. Each ter
 | Tilt | The movement of a fixture up and down, in degrees. | Tilt |
 | Timing | The setting of a cue stack: Chase timing or Cue timing. | none |
 | Toggle | The setting of a button: each press starts or stops its cue stack. | Toggle |
+| Undo | Take back the last change of the layout that shows. | none |
 | Universe | One DMX line with 512 channels. | Universe |
 | Update | Store a value of the programmer back into the cue or the palette that it came from. | none |
 | Used by | The list of all cues and cue stacks that refer to a palette, a group, an FX or a cue stack. | none |
+| View | One part of the desk with one job, for example Execute or Patch. A layout gives each view a region. | none |
 | Visualizer | The 3D view of your rig that shows the light beams live. | 3D view |
 | Why | The view that shows which playback, cue stack, cue and palette give a channel its value. | none |
 | XY pad | A square control that sets pan and tilt with one finger. | XY Pad |

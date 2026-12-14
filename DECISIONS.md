@@ -68,6 +68,7 @@ The owner made these decisions in two interviews on 2026-12-09. `(Q n)` is a que
 - The words Look, Scene, Chaser, Cue list and Effect are not in the UI. (M2, follow-up)
 - The view for the show is Execute. Its controls are Button and Fader. A button or a fader that plays a cue stack is a Playback. Pad is a control on a MIDI controller. (M2, follow-up)
 - Fixture, Fixture type, Head, Attribute, Intensity, Grand Master, Priority, Visualizer: see `GLOSSARY.md`.
+- Arrange, Region, Undo, Hide view and Remove layout are terms of the UI: see `GLOSSARY.md`. View is a term since desk layout round 1. (owner, 2026-12-14)
 
 ## Patch and fixtures
 
@@ -128,6 +129,8 @@ The owner made these decisions in two interviews on 2026-12-09. `(Q n)` is a que
 - The programmer has a Fade field. The default is 0 s. The time applies to Release and to each palette that you apply. (M22)
 - The field "Fade" of the programmer holds a time in seconds. Type a time, for example 1.5, then press Enter or leave the field, as for "Fade in" (A 39). The fade of a palette starts at the frame of the press. There each fade channel has its value at the output. (A 64)
 - A Release with a Fade time starts its fade at the frame of the press. There each fade channel of the programmer has its value at the output. Then it goes in a straight line to the value below (M20). Wheels, shutter and macro channels jump at the frame of the press. A new value on a channel stops the fade of that channel at once, and the fades of the other channels go on. Release all stops each fade at once. (A 65)
+- The Fixture selection of the Programmer shows the groups, then the fixtures, and a search by name. The Programmer shows a small 2D preview of the rig with a mark on each selected fixture. (owner, 2026-12-14)
+- The attribute Channels of the Programmer takes more than one channel at a time. A press on the number of a channel selects it, the field "Channels" takes a range, and the field "Value" takes a number. A selected fader moves each selected channel. (owner, 2026-12-14)
 
 ## Times
 
@@ -213,15 +216,24 @@ The owner made these decisions in two interviews on 2026-12-09. `(Q n)` is a que
 - The desk has at most 6 group masters: the engine has room for 6 beside the Grand Master and Blackout. The desk refuses a 7th with "The desk has at most 6 group masters." A group master goes with its group when the group is removed. A fixture excluded from the Grand Master still follows its group masters. (A 38)
 - Controls in Execute: button for a cue stack, fader for the intensity of a cue stack, Go and Back, tap tempo and speed, XY pad, colour picker. (Q33)
 - No keyboard keys and no second window. (Q34)
-- The bar stays on the screen in each layout. It holds Blackout, the layout buttons Show, Programmer, Patch, Outputs and Stage, Lock, Release and the Grand Master. The desk starts in Show. The page does not scroll: the desk fills the window. (A 66)
-- A layout shows only its views. Show has Execute, Playback and Running. Programmer has the Programmer. Patch has Patch. Outputs has the output list, the show file controls and the frame. Stage has Execute and Running. A press on a layout button keeps the selection, the values of the programmer, the Fade and the Debug mode of each output. (A 67)
+- The bar stays on the screen in each layout. It holds Blackout, the group "Layouts" with the layout buttons, Release and the Grand Master. The line under the bar holds the tools of the layout: Arrange, Undo, Lock, the field "Layout name" and "Store layout". The desk starts in Show. The page does not scroll: the desk fills the window. (owner, 2026-12-14; A 66)
+- A layout is data: its columns and rows, then one region for each view. A region is a column, a row, columns and rows, as a control on a page of Execute (A 33). A view fills one region, and a view shows one time in a layout at most. A layout shows only its views. The size of the region gives how much the view shows: a region with 1 row shows a strip. The show file keeps each stored layout as this data. A press on a layout button keeps the selection, the values of the programmer, the Fade and the Debug mode of each output. (owner, 2026-12-14; A 67)
 - Release in the bar does what Release in the Programmer does, in each layout: it removes the values of the selection from the programmer, with the Fade of the programmer. (A 68)
 - The bar is at the bottom of the window, as the layout buttons in MagicQ. The status line with the connection and the engine address is under it. A layout that is taller than the window scrolls in its own area. (A 69)
-- In Show, Running and the options of a cue stack are in one fixed region at the right of Execute. The options open there and never on the grid. The grid, its cells and its buttons keep their place and size when the options open and close. Running and the options are on the screen together, and the page does not scroll. (owner, 2026-12-11; A 70)
+- Options never open on the grid. One fixed region at the right edge of the desk shows the options of the tool that is on, in each layout: the Layout options, the Cue stack options or the Page options. The grid of the layout gets narrower while the region shows, and no view is covered. Running is a view of its own. (owner, 2026-12-14; A 70)
 - When the window is lower than Execute, the left column of Show scrolls, and the controls of Execute (Move, Cue stack options, Default Fade out, Remove and Used by) stay at its bottom. A press on a control does not move the grid. (A 71)
-- The bar holds the field "Layout name" and the button "Store layout" in each layout. A press on "Store layout" stores the views of the layout that shows, as MagicQ stores the windows of a layout, because the desk has no other way to arrange views. It adds a layout button with the name from the field, after the last layout button. A press on that button shows the stored views and no other view (A 67). A press on "Store layout" changes no value. The desk adds no button when the bar has a layout button with that name, and that layout keeps its views. The show file keeps each stored layout, with its name, in the order of storing. (A 72)
+- "Store layout" stores the layout that shows, with its regions, under the name of the field "Layout name". A new name adds a layout button after the last layout button. The name of a stored layout stores it again. A press on a layout button shows the layout as the show file holds it, as in MagicQ, so a change that is not stored goes. The lit layout button has a mark while its layout has a change that is not stored, and Undo gives the change back. A press on "Store layout" changes no value. The show file keeps each stored layout, with its name, in the order of storing. (owner, 2026-12-14; A 72)
 - The desk stores at most 16 layouts. Over that, "Store layout" shows the refusal "The desk has at most 16 stored layouts." The button "Store layout" is off while the field "Layout name" is empty, as "Store group" is off while "Group name" is empty. (A 73)
-- The engine holds the names of the built-in layouts: Show, Programmer, Patch, Outputs and Stage. A command Store layout with one of these names gets the answer Accepted and changes nothing, as the name of a stored layout does. It never uses one of the 16 places. A show file that holds one of these names opens without that layout. (A 76)
+- The operator cannot change the 6 layouts of the desk: Show, Programmer, Patch, Outputs, Stage and Why. The operator stores a change under a new name, so the button Show always gives a desk that works. The engine holds the 6 names. "Store layout" with one of these names gets the refusal "Show is a layout of the desk. Type another name.", with the name that the operator typed. The name never uses one of the 16 places. A show file that holds one of these names opens without that layout. (owner, 2026-12-14; A 76)
+- The Round 3 desk of the Lab (`theorylab/src/round3`) is the layout to build on the real desk. The regions of the 6 layouts of the desk are `DESK_LAYOUTS` in `theorylab/src/round3/layouts.js`. Show has Execute, the Visualizer in 2D and Running. Programmer has the Programmer, Attribute and the Fixture selection. Patch has Patch, Why and the DMX monitor. Outputs has Outputs, Show file and the DMX monitor. Stage has the Visualizer in 3D, Execute and Running. (owner, 2026-12-14)
+- Why is the sixth layout of the desk: Why, the DMX monitor, Running and the Fixture selection. A press on a fixture of the Fixture selection or on a channel of the DMX monitor asks Why. Why stays in the layout Patch also. (owner, 2026-12-14)
+- The operator changes a layout in the desk with the tool Arrange. While Arrange is on, a cover on each view takes the press: a press selects the view and starts no cue stack. Each view stays live and the output continues (Q23). (owner, 2026-12-14)
+- The Layout options change the size of the region of the selected view with "Columns" and "Rows", 1 cell for each press. A view grows to the right or down, and at that edge of the desk to the left or up. The view at that side gives its cells. "Hide view" takes the selected view out of the layout that shows and makes free cells. A press on a free cell lists the views that do not show, and a press on one shows it there. The list "View in this region" puts another view in the region, and 2 views that show change places. (owner, 2026-12-14)
+- Undo takes back the last change of the layout that shows. It also gives back a change that a press on a layout button removed. (owner, 2026-12-14)
+- "Remove layout" takes a stored layout out of the show file. (owner, 2026-12-14)
+- Each layout has its own grid, and each page of Execute has its own grid. The Layout options and the Page options have "Columns" and "Rows". A page of Execute has 4 to 12 columns and 4 to 12 rows, 8 by 8 at first: this replaces the fixed grid of A 22. Only a page of 8 by 8 mirrors the MIDI controller one to one. (owner, 2026-12-14)
+- A cue stack whose cue refers to a cue stack gets 1 more row of Go and Back in its control for each level. The row shows while its cue is active. (owner, 2026-12-14)
+- The design language of the Round 3 desk is final: its tokens, its components and its layout grammar of 8 rules (`theorylab/src/round3/RoundThree.jsx`). Each colour has one job: paper for the selection, the layout that shows and a tool that is on, pink for the programmer and a layout with a change that is not stored, red for Blackout, Remove and a refusal, green for an output that runs and for what the desk stored. A cue stack that plays fills its control with its own colour. The parts of the desk are components of the kit: the view head, the layout button, the selection button, the palette button and the cover of Arrange. (owner, 2026-12-14)
 
 ## Outputs, controllers and music
 
@@ -240,12 +252,15 @@ The owner made these decisions in two interviews on 2026-12-09. `(Q n)` is a que
 - Ported: capture, tempo and onset, mel banks, and the audio values for the scripts. (M28, follow-up)
 - These parts stay in the fork: the OSC source for Synesthesia, the diagnostics, the upstream beat tracker, more than one audio profile, the audio triggers. (M28, follow-up)
 - Audio comes from input devices only. A loopback driver such as BlackHole is an input device. The desk has no capture of its own for the sound of the laptop. (M27, note)
+- While the layout Programmer shows, the APC mini mk2 is its control surface. Faders 1 to 8 set the linear values of the attribute that shows. In Colour, the pads are a field of hue and saturation. The eighth button at the right is Record. The 8 buttons below the pads select the fixtures, because a selection is the most frequent press. (owner, 2026-12-14)
+- A layout button has no fixed place on the MIDI controller. Learn maps each layout button, with LED feedback, as each other control. (owner, 2026-12-14)
 
 ## Visualizer and show file
 
 - The visualizer is a live monitor in the desk. It shows each patched fixture, and the engine sends DMX to it. (Q43)
 - It shows beams, colours, gobos, prism, haze and pixels. Fixtures stand in rows by group with a general 3D model. No audience figures, no laser. (Q44)
 - Show file: Open, New, recent files, automatic copies of the last 10 states, and the last file opens at start. (Q45)
+- The view head of the Visualizer shows the frames per second and the time of one frame, in 2D and in 3D. (owner, 2026-12-14)
 
 ## Repository
 
