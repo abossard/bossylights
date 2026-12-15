@@ -1710,8 +1710,8 @@ test("with Arrange on, Hide view takes the selected view out of the layout and t
 
 const GRID_COLUMNS = "A layout has 6 to 16 columns.";
 const GRID_ROWS = "A layout has 4 to 12 rows.";
-const LAST_COLUMN = "A view is in the last column. Make it smaller first.";
-const LAST_ROW = "A view is in the last row. Make it smaller first.";
+const LAST_COLUMN = "A view is in the last column. Move it or hide it first.";
+const LAST_ROW = "A view is in the last row. Move it or hide it first.";
 const GRID_REFUSALS = [LAYOUT_LOCKED, GRID_COLUMNS, GRID_ROWS, LAST_COLUMN, LAST_ROW];
 
 /** "Columns" and "Rows" of the layout that shows: one control for each step of 1 cell, named for the layout (A 85). */
@@ -1800,12 +1800,12 @@ const GRID_LEAST: GridRow[] = [
 
 // LAYOUT-GRID (owner, 2026-12-14; desk layout round 3; the rules are the functions of `theorylab/src/round3/layouts.js`; the names of the controls are A 85).
 // The Layout options have "Columns" and "Rows" of the layout that shows, 1 for each press: 6 to 16 columns and 4 to 12 rows. They show with no view selected and with a view selected.
-// A new column or row is free. The desk refuses a step past a limit with "A layout has 6 to 16 columns." or "A layout has 4 to 12 rows.", and a step that cuts a view with "A view is in the last column. Make it smaller first." or "A view is in the last row. Make it smaller first."
+// A new column or row is free. The desk refuses a step past a limit with "A layout has 6 to 16 columns." or "A layout has 4 to 12 rows.", and a step that cuts a view with "A view is in the last column. Move it or hide it first." or "A view is in the last row. Move it or hide it first."
 // The limit has priority over the cut. While Lock is on, the desk refuses each step with "The layout is locked."
 // The operator records Cue stack 1 (the Mover at full) and Cue stack 2 (the Mover at 50%), and stops Cue stack 1: the output has 128 on the two dimmer channels of the Mover, with Debug on in Outputs.
 // In Show with Arrange on, the operator steps the grid up to 16 columns and 12 rows, back down, and to 6 columns and 4 rows. After each press the regions on the screen, the free cells, the covers and the output have the exact values.
 // "+" adds a layout with the grid that shows (STORE-AGAIN): a new engine that opens a copy of the show file draws the stored layout on its grid, and a press on Execute there gives the Mover.
-test("with Arrange on, the Layout options step the columns and rows of the layout that shows by 1 cell for each press, with free new columns and rows, the limits of 6 to 16 columns and 4 to 12 rows, the refusal of a step that cuts a view, and Lock; the output continues, and + keeps the grid in the show file", { tag: ["@LAYOUT-GRID", "@STORE-AGAIN", "@ARRANGE-READ"] }, async ({ page, openShow }, testInfo) => {
+test("with Arrange on, the Layout options step the columns and rows of the layout that shows by 1 cell for each press, with free new columns and rows, the limits of 6 to 16 columns and 4 to 12 rows, the refusal of a step that cuts a view, and Lock; the output continues, and + keeps the grid in the show file", { tag: ["@LAYOUT-GRID", "@STORE-AGAIN", "@ARRANGE-READ", "@LAST-COLUMN-TEXT"] }, async ({ page, openShow }, testInfo) => {
   const udp = createSocket("udp4");
   await new Promise<void>((bound) => udp.bind(0, "127.0.0.1", bound));
   const to = `127.0.0.1:${udp.address().port}`;

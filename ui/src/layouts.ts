@@ -130,7 +130,7 @@ export function sizeGrid(layout: StoredLayout, axis: Axis, by: 1 | -1): StoredLa
   const word = axis === 0 ? "column" : "row";
   const to = (axis === 0 ? layout.columns : layout.rows) + by;
   if (to < least || to > most) return `A layout has ${least} to ${most} ${word}s.`;
-  if (by < 0 && layout.regions.some((region) => region.at[axis] + region.at[axis + 2] - 1 > to)) return `A view is in the last ${word}. Make it smaller first.`;
+  if (by < 0 && layout.regions.some((region) => region.at[axis] + region.at[axis + 2] - 1 > to)) return `A view is in the last ${word}. Move it or hide it first.`;
   return axis === 0 ? { ...layout, columns: to } : { ...layout, rows: to };
 }
 
