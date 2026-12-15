@@ -336,6 +336,7 @@ The owner made these decisions in two interviews on 2026-12-09. `(Q n)` is a que
 - A Playwright test gets a large time limit that only catches a hang, and the script ends the full process tree of a test run at its time limit (HANG-STOP). This is an exception to the rule "a test has no time limit that a functional requirement does not give": the limit checks no requirement, it only stops a hang. (owner, 2026-12-15)
 - The text of the harness for the owner says "full test run" or "test run", not "gate" (RUN-WORDS). (owner, 2026-12-15)
 - From the review of the module boundaries: one decision with a missing test case goes out of an action (ACTION-DECISION), and `controls.rs` moves to `wire` (CONTROLS-WIRE). (owner, 2026-12-15)
+- Fable does the hardest design tasks that need a long context. Counter reviews keep it honest: the skills `ousterhout-review`, `axiomatic-review` and `simplicity-review`, and Copilot panes with Gemini at effort xhigh and a context of 1M tokens. (owner, 2026-12-15)
 - Standing rule: a re-implementation that must change a test, because its item text gives a decided value, loses the mark "(re-implementation)". (owner, 2026-12-12)
 - Standing rule: a test that failed and passed again gets a repair slice before the next re-implementation. (owner, 2026-12-12)
 
