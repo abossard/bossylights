@@ -73,6 +73,7 @@ The owner chose TUIOS panes for the workers instead of desktop sessions (owner, 
   - "needs_input": read the question with `tuios peek-prompt -s bossylights -w <name>`. Do not type into the pane. Tell the owner.
   - "idle" or "done", and the answer file exists: go to step 5.
   - "idle" or "done", and no answer file: the worker waits for its own agents. Start the wait again.
+- Right after you start a pane, minimize it: `tuios set-window -s bossylights -w <name> --minimize`. A minimized pane keeps its agent state, and you type into it as before. This applies to each pane that you start, also the pane `scout`.
 - Close only the panes of the workers. Do not stop the TUIOS session.
 
 The Scout worker

@@ -904,6 +904,7 @@ function makeHarness(root) {
     const tuios = (...args) => { const r = spawnSync(bin, [...pre, ...args], { cwd: root, encoding: "utf8" }); try { return JSON.parse(r.stdout); } catch { return { error: `${r.stdout ?? ""}${r.stderr ?? ""}`.trim() || "no output" }; } };
     const state = () => tuios("get-agent-state", "-s", session, "-w", name, "--json");
     const type = (text) => { tuios("send-text", "-s", session, "-w", name, text); tuios("send-keys", "-s", session, "-w", name, "enter"); };
+    const minimize = () => tuios("set-window", "-s", session, "-w", name, "--minimize");
     const missing = (pattern) => (tuios("wait-for", "window-output", "-s", session, "-w", name, "--pattern", pattern, "--timeout", "15000", "--json").error ? `no "${pattern}" in 15 s` : null);
     const model = MODEL_IDS[st.model] ?? st.model;
     const job = `Read the file \`${st.prompt}\` and do the job that it gives. Write your answer to \`${st.answer}\`. Then stop.`;
@@ -912,6 +913,7 @@ function makeHarness(root) {
       if (!state().error) tuios("close-window", "-s", session, name);
       tuios("start-agent", "claude", "-s", session, "--name", name, "--cwd", root, "--env", `HARNESS_ROLE=${st.phase}`, "--model", model, "--effort", st.effort,
         "--permission-mode", "auto", "--prompt", `${brief}\nDo not rename your pane or the session.\n${job}`, "--json");
+      minimize();
       bypass(`start the pane ${name} fresh (cause: ${cause})`);
     };
     if (st.phase === "scout") {
@@ -924,6 +926,7 @@ function makeHarness(root) {
       if (state().error) {
         tuios("start-agent", "copilot", "-s", session, "--name", name, "--cwd", root, "--json", "--", "--model", model, "--reasoning-effort", st.effort, "--context", "long_context",
           "--allow-all-tools", "--allow-all-paths", "--deny-tool", "shell(git:*)", "--deny-tool", "task", "-i", `${brief}\n${job}`);
+        minimize();
         bypass("start the scout pane");
       } else { type(job); bypass("type the prompt into the scout pane"); }
     } else if (st.fresh) startFresh("the step is fresh");

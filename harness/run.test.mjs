@@ -340,7 +340,7 @@ const cases = [
     },
   },
   {
-    name: "build-plan with panes goes from scout to a commit, with a BYPASS line for each receipt",
+    name: "build-plan with panes goes from scout to a commit, with a BYPASS line for each receipt, and minimizes each pane right after its start",
     items: ["FIRST First workflow."],
     scenario: { "size-item": [one], "write-tests": [writeTestsStep], "write-code": [{}, writeCodeStep], review: [pass] },
     args: "build-plan --panes tuios --once",
@@ -357,6 +357,9 @@ const cases = [
       assert.ok(typed.some((a) => a[0] === "send-text" && a.at(-1) === "/model claude-opus-5-5"), "the warm retry runs the model of the step");
       const scout = typed.find((a) => a[0] === "start-agent" && a[1] === "copilot");
       assert.equal(scout[scout.indexOf("task") - 1], "--deny-tool", "the scout pane starts no agents");
+      const starts = typed.flatMap((a, i) => (a[0] === "start-agent" ? [[a[a.indexOf("--name") + 1], typed[i + 1]]] : []));
+      assert.deepEqual(starts.map(([, next]) => next), starts.map(([name]) => ["set-window", "-s", "bossylights", "-w", name, "--minimize"]), "each pane is minimized right after its start");
+      assert.deepEqual([...new Set(starts.map(([name]) => name))].sort(), ["build", "check", "scout", "test"]);
     },
   },
   ...[
