@@ -47,6 +47,7 @@ export const UI_FILES = {
   "Execute.tsx": "view",
   "Running.tsx": "view",
   "Bar.tsx": "view",
+  "Arrange.tsx": "view",
   "FrameView.tsx": "view", // the frame bytes of the last picture. They are the value on each light (#634)
   "Why.tsx": "view",
   "kit/": "kit", // the pure components the controls are drawn with, and their state machines: props in, a gesture out (#102)

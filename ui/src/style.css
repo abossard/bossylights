@@ -17,10 +17,10 @@ body {
   font-family: "Archivo", system-ui, sans-serif;
 }
 
-/* The desk is a frame in the window: the layout above, the bar, and the status line. Each view scrolls in its own region (A 66, A 78). */
+/* The desk is a frame in the window: the layout above, the bar, the line of the tools of the layout, and the status line. Each view scrolls in its own region (A 66, A 78, A 82). */
 main {
   display: grid;
-  grid-template-rows: minmax(0, 1fr) auto auto;
+  grid-template-rows: minmax(0, 1fr) auto auto auto;
   height: 100vh;
   text-align: center;
 }
@@ -71,10 +71,27 @@ main {
 }
 
 .pane {
+  position: relative;
   display: flex;
   flex-direction: column;
   min-width: 0;
   min-height: 0;
+}
+
+/* While Arrange is on, the cover is on the whole view and takes the press. The view under it stays live. It is above each control of the view (A 82). */
+.cover {
+  position: absolute;
+  inset: 0;
+  z-index: 5;
+  padding: 0;
+  background: color-mix(in oklab, var(--ground) 62%, transparent);
+  border: var(--rule) dashed var(--paper);
+  cursor: pointer;
+}
+
+.cover[aria-pressed="true"] {
+  background: color-mix(in oklab, var(--paper) 16%, transparent);
+  border: 4px solid var(--paper);
 }
 
 .pane[hidden] {
@@ -89,6 +106,99 @@ main {
   align-content: flex-start;
 }
 
+/*
+ * A region with 1 row shows its view as a strip (A 82): its live controls in one line. The line has no scrollbar and cuts nothing:
+ * a part that needs more height than one row, or has a setting more than a control, is not in the strip. The operator makes the region taller to use it.
+ */
+.pane[data-size="strip"] > * {
+  display: flex;
+  flex-flow: row nowrap;
+  align-items: center;
+  justify-content: flex-start;
+  gap: var(--sp-2);
+  margin: 0;
+  padding: 0;
+  overflow: auto hidden;
+}
+
+.pane[data-size="strip"] > * > * {
+  flex: none;
+  margin: 0;
+}
+
+.pane[data-size="strip"] :is(.add-group-master, .execute-tools, .execute-row:not(:first-child), .k-pick-after, .execute-active, .patch-grid, .programmer-grid, .frame) {
+  display: none;
+}
+
+.pane[data-size="strip"] .masters,
+.pane[data-size="strip"] .running-list {
+  display: flex;
+  flex-flow: row nowrap;
+  gap: var(--sp-2);
+  margin: 0;
+  padding: 0;
+}
+
+.pane[data-size="strip"] .master {
+  flex: none;
+}
+
+.pane[data-size="strip"] .running-list > li {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+}
+
+.pane[data-size="strip"] .k-fader {
+  flex-direction: row;
+  min-width: 0;
+}
+
+.pane[data-size="strip"] .k-fader-track {
+  height: 36px;
+}
+
+.pane[data-size="strip"] .k-fader-label {
+  max-width: 6.5rem;
+  line-height: 1.1;
+}
+
+.pane[data-size="strip"] .refusal {
+  margin: 0;
+}
+
+.pane[data-size="strip"] .k-field {
+  flex-direction: row;
+  align-items: center;
+  gap: var(--sp-1);
+}
+
+/* A line of the display font is as high as its glyphs, so that no part of it is cut. */
+.pane[data-size="strip"] .k-pick[data-kind="tabs"] .k-label,
+.pane[data-size="strip"] .k-status-label {
+  line-height: 1.2;
+}
+
+.pane[data-size="strip"] .execute-grid {
+  --active-row: 0px;
+  flex: 1 1 0;
+  min-width: 0;
+}
+
+.pane[data-size="strip"] .execute-row {
+  justify-content: start;
+}
+
+.pane[data-size="strip"] .execute-button {
+  height: calc(100% - 2 * var(--rule));
+}
+
+.pane[data-size="strip"] .execute-button .k-btn {
+  padding: 0 var(--sp-1);
+  font-size: 12px;
+  white-space: normal;
+}
+
 .bar {
   display: flex;
   flex-wrap: wrap;
@@ -97,6 +207,48 @@ main {
   gap: var(--sp-2) var(--sp-4);
   padding: var(--sp-2) var(--sp-4);
   border-block-start: 1px solid var(--line);
+}
+
+/* The line under the bar holds the tools of the layout: Arrange and Lock (A 82). A refusal in it takes no more height than its buttons. */
+.tools {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--sp-2) var(--sp-4);
+  padding: var(--sp-1) var(--sp-4);
+  border-block-start: 1px solid var(--line);
+}
+
+.tools .refusal {
+  margin: 0;
+}
+
+/* The Layout options in the region at the right edge: the selected view, and its columns and rows with one button for each step. */
+.layout-options {
+  display: grid;
+  gap: var(--sp-2);
+  text-align: start;
+}
+
+.layout-options p {
+  margin: 0;
+}
+
+.layout-options-title,
+.layout-view {
+  font-weight: 700;
+}
+
+.layout-steps {
+  display: grid;
+  grid-template-columns: 1fr 2ch auto auto;
+  align-items: center;
+  gap: var(--sp-2);
+}
+
+.layout-size {
+  text-align: center;
+  font-variant-numeric: tabular-nums;
 }
 
 .bar-layouts {

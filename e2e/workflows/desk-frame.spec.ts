@@ -3,7 +3,7 @@ import type { Locator, Page } from "@playwright/test";
 import { createSocket } from "node:dgram";
 import { copyFileSync, readFileSync, writeFileSync } from "node:fs";
 import { query, send, sent } from "../api";
-import { barOf, LAYOUTS, showLayout, type Layout } from "../layout";
+import { barOf, LAYOUTS, showLayout, toolsOf, type Layout } from "../layout";
 
 const OUTPUT = 12;
 /** The Mover of the garage rig (Q58) at 1/1 to 1/23: its intensity sets its two dimmer channels, Spot at 1/6 and Wash at 1/14. Its colour macro at 1/21 stays at 5. */
@@ -280,7 +280,8 @@ const ONLY_EXECUTE_NAME = "Only Execute";
 const ONLY_EXECUTE: Regions = { Execute: [1, 1, 12, 8] };
 
 // DESK-BAR (owner, 2026-12-11; desk layout round 2): the desk is a frame in the window, with a bar, and not one long column. The page does not scroll (A 66).
-// The bar holds Blackout, the layout buttons Show, Programmer, Patch, Outputs and Stage, Lock, Release and the Grand Master. It is on the screen in each layout.
+// The bar holds Blackout, the layout buttons Show, Programmer, Patch, Outputs and Stage, Release and the Grand Master. It is on the screen in each layout.
+// ARRANGE-SIZE (owner, 2026-12-14): the line under the bar holds the tools of the layout, Arrange and Lock. Lock moved there from the bar.
 // The desk starts in Show. A press on a layout button shows its layout and no other view (A 67): the view of another layout is not on the page.
 // A press on a layout button changes no value. The selection and the intensity of the programmer, and the debug mode of the output, stay when the operator comes back (A 67).
 // The operator sets the Mover to full in Programmer. Then the operator operates the Grand Master, Blackout and Release in the bar, each from another layout.
@@ -297,7 +298,7 @@ const ONLY_EXECUTE: Regions = { Execute: [1, 1, 12, 8] };
 // The show file keeps each stored layout. A new engine opens a copy of it, and the page has no browser storage: the buttons come back in their order, and the operator works the Mover from them.
 // LAYOUT-DATA (owner, 2026-12-14; A 67, A 78): a layout is data, with 12 columns, 8 rows and one region for each view. The desk draws each layout from it: the regions of the five layouts are on the screen, with the view Masters in Show.
 // Store layout stores the regions of the layout that shows, also for Show. The show file keeps them as data, and a copy of it gives the same regions on the screen. A press on a layout button changes no value.
-test("the bar holds Blackout, the layout buttons, Lock, Release and the Grand Master in each layout, and a press on a layout button shows its layout only; one fixed region at the right edge shows the options of the tool that is on, in each layout, and the grid gets narrower with no view covered, and with no tool on no region shows; Running is a view of its own, and the options work in a layout with no Running; Store layout adds a layout button that shows the stored views, and the show file keeps it; each layout has its regions on the grid of 12 columns and 8 rows, and a stored layout keeps them in the show file", { tag: ["@DESK-BAR", "@OPTIONS-SIDE", "@OPTIONS-EDGE", "@STORE-LAYOUT", "@LAYOUT-DATA"] }, async ({ page, engine: ENGINE, show, openShow }, testInfo) => {
+test("the bar holds Blackout, the layout buttons, Release and the Grand Master, and the line under it holds Arrange and Lock, in each layout, and a press on a layout button shows its layout only; one fixed region at the right edge shows the options of the tool that is on, in each layout, and the grid gets narrower with no view covered, and with no tool on no region shows; Running is a view of its own, and the options work in a layout with no Running; Store layout adds a layout button that shows the stored views, and the show file keeps it; each layout has its regions on the grid of 12 columns and 8 rows, and a stored layout keeps them in the show file", { tag: ["@DESK-BAR", "@OPTIONS-SIDE", "@OPTIONS-EDGE", "@STORE-LAYOUT", "@LAYOUT-DATA", "@ARRANGE-SIZE"] }, async ({ page, engine: ENGINE, show, openShow }, testInfo) => {
   const udp = createSocket("udp4");
   await new Promise<void>((bound) => udp.bind(0, "127.0.0.1", bound));
   const to = `127.0.0.1:${udp.address().port}`;
@@ -313,7 +314,11 @@ test("the bar holds Blackout, the layout buttons, Lock, Release and the Grand Ma
     // The bar holds the controls. The desk starts in Show.
     const bar = barOf(page);
     await expect(bar).toBeVisible();
-    const controls = [blackout(bar), ...LAYOUTS.map((layout) => bar.getByRole("button", { name: layout, exact: true })), bar.getByRole("button", { name: "Lock", exact: true }), bar.getByRole("button", { name: "Release", exact: true }), grandMaster(bar)];
+    // ARRANGE-SIZE: the line under the bar holds Arrange and Lock, and the bar holds no Lock.
+    const tools = toolsOf(page);
+    expect(await tools.count(), "the line under the bar holds the tools of the layout").toBe(1);
+    expect(await bar.getByRole("button", { name: "Lock", exact: true }).count(), "Lock is not in the bar").toBe(0);
+    const controls = [blackout(bar), ...LAYOUTS.map((layout) => bar.getByRole("button", { name: layout, exact: true })), tools.getByRole("button", { name: "Arrange", exact: true }), tools.getByRole("button", { name: "Lock", exact: true }), bar.getByRole("button", { name: "Release", exact: true }), grandMaster(bar)];
     for (const control of controls) await expect(control).toHaveCount(1);
 
     // A layout shows its views and hides the views of the other layouts. The bar stays on the screen with all its controls, and the page does not scroll.
@@ -1016,6 +1021,344 @@ test("the desk draws a stored layout from its regions in the show file, a show f
       await press(name, shows, AGAIN);
       for (const view of shows) expect(await viewRect(page, view), `${view} in ${name} has the same region after the show file opens again`).toEqual(defaults[name][view]);
     }
+  } finally {
+    udp.close();
+  }
+});
+
+/** The tools of the layout in the line under the bar, and the cover that Arrange puts on a view. A cover has the name of its view (A 81). */
+const arrangeOf = (page: Page) => toolsOf(page).getByRole("button", { name: "Arrange", exact: true });
+const lockOf = (page: Page) => toolsOf(page).getByRole("button", { name: "Lock", exact: true });
+const coverOf = (page: Page, view: DataView) => page.getByRole("button", { name: `Arrange: ${view}`, exact: true });
+const coversOf = (page: Page) => page.getByRole("button", { name: /^Arrange: / });
+
+/** The Layout options show in the region at the right edge. */
+const layoutOptionsOf = (page: Page) => edgeOf(page).getByText("Layout options", { exact: true }).or(edgeOf(page).getByLabel("Layout options", { exact: true })).first();
+
+/** "Columns" and "Rows" of the selected view: one control for each step of 1 cell, named for the view (A 81). */
+type Axis = "columns" | "rows";
+type Step = "More" | "Fewer";
+const stepOf = (page: Page, step: Step, axis: Axis, view: DataView) => edgeOf(page).getByRole("button", { name: `${step} ${axis} of ${view}`, exact: true });
+
+const LAYOUT_LOCKED = "The layout is locked.";
+const noRoom = (view: DataView, axis: Axis) => `No room: ${view} has 1 ${axis === "rows" ? "row" : "column"}. Hide it or move it first.`;
+
+/** The refusal `text` shows on the page, and the operator can see it. */
+async function expectRefusal(page: Page, text: string, where: string) {
+  const refusal = page.getByRole("alert").filter({ hasText: text }).first();
+  await expect(refusal, `the desk refuses ${where} with "${text}"`).toBeVisible();
+  await expect(refusal, `the refusal of ${where} is on the screen`).toBeInViewport();
+}
+
+/** A press with the pointer at the middle of `target`, as the operator makes it: the control that is on top of `target` takes the press. */
+async function pressAt(page: Page, target: Locator) {
+  const at = await rectOf(target);
+  await page.mouse.click((at.left + at.right) / 2, (at.top + at.bottom) / 2);
+}
+
+/** A tap on the pad of a MIDI controller for the cue stack `name`: a press and a release at once. It goes to the engine and not through the page. */
+async function tapPad(engine: string, name: string) {
+  const look = (await query(engine)).looks.find((each) => each.name === name)?.look;
+  if (look === undefined) throw new Error(`the show has no ${name}`);
+  await send(engine, { PressButton: { look } });
+  await send(engine, { ReleaseButton: { look } });
+}
+
+/** Each view of `views` has one cover, and no other view has one. A cover is on the whole view. */
+async function expectCovers(page: Page, views: DataView[], where: string) {
+  expect(await coversOf(page).count(), `each view that shows has one cover and no other cover shows in ${where}`).toBe(views.length);
+  for (const view of views) {
+    const cover = await rectOf(coverOf(page, view));
+    const at = await viewRect(page, view);
+    expect(cover.left <= at.left + 1 && cover.top <= at.top + 1 && cover.right >= at.right - 1 && cover.bottom >= at.bottom - 1, `the cover of ${view} is on the whole view in ${where}`).toBe(true);
+  }
+}
+
+/** The cover of `view` is pressed, and no other cover is: the view is selected. */
+async function expectSelected(page: Page, view: DataView | undefined, views: DataView[], where: string) {
+  for (const each of views) await expect(coverOf(page, each), `${each} is ${each === view ? "" : "not "}selected ${where}`).toHaveAttribute("aria-pressed", String(each === view));
+}
+
+/**
+ * A region with 1 row shows its view as a strip: each text and control that shows is whole and inside the region, the region does not scroll,
+ * and the strip keeps at least one control. This is a check of readability and not of pixels (owner, 2026-12-15).
+ */
+async function expectStrip(page: Page, view: DataView, where: string) {
+  const [region] = PARTS[view](page);
+  const { problems, controls } = await region.evaluate((root: HTMLElement, box: Rect) => {
+    const problems: string[] = [];
+    let controls = 0;
+    const name = (element: Element) => `${element.tagName.toLowerCase()} "${(element.getAttribute("aria-label") ?? element.textContent ?? "").trim().slice(0, 30)}"`;
+    if (root.scrollHeight > root.clientHeight + 1 || root.scrollWidth > root.clientWidth + 1) problems.push("the region scrolls");
+    for (const element of root.querySelectorAll<HTMLElement>("*")) {
+      if (!element.checkVisibility() || element.closest("[aria-label^='Arrange: ']")) continue;
+      const at = element.getBoundingClientRect();
+      if (at.width <= 1 || at.height <= 1) continue;
+      const control = element.matches("button, input, select, textarea, [role=slider], [role=radio], [role=tab]");
+      const text = [...element.childNodes].some((node) => node.nodeType === Node.TEXT_NODE && (node.textContent ?? "").trim() !== "");
+      if (!control && !text) continue;
+      if (control) controls += 1;
+      if (at.left < box.left - 1 || at.right > box.right + 1 || at.top < box.top - 1 || at.bottom > box.bottom + 1) problems.push(`${name(element)} is outside the region`);
+      if (element.scrollWidth > element.clientWidth + 1 || element.scrollHeight > element.clientHeight + 1) problems.push(`${name(element)} is cut off`);
+    }
+    return { problems, controls };
+  }, await rectOf(region));
+  expect(problems, `${view} shows as a strip in ${where}: each text and control shows in full inside its row`).toEqual([]);
+  expect(controls, `${view} keeps a control in its strip in ${where}`).toBeGreaterThan(0);
+}
+
+/** The Mover at the output in the tests of Arrange: Cue stack 2 plays it at 50%, and Cue stack 1 plays it at full when it runs. */
+const HALF = 128;
+const FULL = 255;
+
+/**
+ * One change of the size of a view with Arrange on: the operator presses the cover of `view`, then `step` of `axis` `times` times.
+ * `regions` are all the regions after it: the rules are the functions of `theorylab/src/round3/layouts.js`. A refusal changes no region.
+ * `minimum` is a press on a control of a view that has 1 column or 1 row: nothing changes, and the press may or may not show a text.
+ */
+type Size = { view: DataView; step: Step; axis: Axis; times: number; regions: Regions; why: string; refusal?: string; minimum?: true };
+
+/** From Show, with Cue stack 2 at the output: the first rows have Masters and Running at the right edge of the desk, and no view has 1 row at first. */
+const SIZES_SHOW: Size[] = [
+  { view: "Masters", step: "Fewer", axis: "rows", times: 2, regions: { Execute: [1, 1, 9, 8], Masters: [10, 1, 3, 1], Running: [10, 4, 3, 5] }, why: "Masters gets smaller and leaves free cells below it. A region with 1 row shows a strip." },
+  { view: "Masters", step: "More", axis: "rows", times: 2, regions: REGIONS.Show, why: "Masters grows down into the free cells. No other view gives a row." },
+  { view: "Execute", step: "More", axis: "columns", times: 1, regions: { Execute: [1, 1, 10, 8], Masters: [11, 1, 2, 3], Running: [11, 4, 2, 5] }, why: "Execute grows to the right. Masters and Running are at that side, and each gives 1 column." },
+  { view: "Execute", step: "Fewer", axis: "columns", times: 1, regions: { Execute: [1, 1, 9, 8], Masters: [11, 1, 2, 3], Running: [11, 4, 2, 5] }, why: "Execute gets smaller and leaves column 10 free. Masters and Running stay." },
+  { view: "Running", step: "More", axis: "columns", times: 1, regions: { Execute: [1, 1, 9, 8], Masters: [11, 1, 2, 3], Running: [10, 4, 3, 5] }, why: "Running is at the right edge of the desk. It grows to the left, into the free column." },
+  { view: "Running", step: "More", axis: "columns", times: 1, regions: { Execute: [1, 1, 8, 8], Masters: [11, 1, 2, 3], Running: [9, 4, 4, 5] }, why: "Running grows to the left again. Execute is at that side and gives 1 column." },
+  { view: "Running", step: "Fewer", axis: "columns", times: 1, regions: { Execute: [1, 1, 8, 8], Masters: [11, 1, 2, 3], Running: [10, 4, 3, 5] }, why: "Running stays at the right edge when it gets smaller, and the free column is at its left." },
+  { view: "Running", step: "More", axis: "columns", times: 1, regions: { Execute: [1, 1, 8, 8], Masters: [11, 1, 2, 3], Running: [9, 4, 4, 5] }, why: "Running grows into the free column again. Execute keeps its columns." },
+  { view: "Running", step: "More", axis: "rows", times: 1, regions: { Execute: [1, 1, 8, 8], Masters: [11, 1, 2, 2], Running: [9, 3, 4, 6] }, why: "Running is at the bottom edge of the desk. It grows up, and Masters at that side gives 1 row." },
+  { view: "Running", step: "Fewer", axis: "rows", times: 1, regions: { Execute: [1, 1, 8, 8], Masters: [11, 1, 2, 2], Running: [9, 4, 4, 5] }, why: "Running stays at the bottom edge when it gets smaller, and the free row is above it." },
+  { view: "Masters", step: "More", axis: "rows", times: 1, regions: { Execute: [1, 1, 8, 8], Masters: [11, 1, 2, 3], Running: [9, 4, 4, 5] }, why: "Masters grows down into the free row. Running does not change." },
+];
+
+/** The same Arrange after the lock: Masters grows down, and Running at that side gives 1 row each time, until Running has 1 row. */
+const SIZES_STRIP: Size[] = [
+  { view: "Masters", step: "More", axis: "rows", times: 3, regions: { Execute: [1, 1, 8, 8], Masters: [11, 1, 2, 7], Running: [9, 8, 4, 1] }, why: "Masters grows down, and Running gives 1 row each time. Running has 1 row and shows a strip." },
+  { view: "Masters", step: "More", axis: "rows", times: 1, regions: { Execute: [1, 1, 8, 8], Masters: [11, 1, 2, 7], Running: [9, 8, 4, 1] }, why: "Running has 1 row, so Masters cannot grow down.", refusal: noRoom("Running", "rows") },
+  { view: "Execute", step: "Fewer", axis: "rows", times: 7, regions: { Execute: [1, 1, 8, 1], Masters: [11, 1, 2, 7], Running: [9, 8, 4, 1] }, why: "Execute gets smaller to 1 row and shows a strip. The free rows stay free." },
+  { view: "Execute", step: "Fewer", axis: "rows", times: 1, regions: { Execute: [1, 1, 8, 1], Masters: [11, 1, 2, 7], Running: [9, 8, 4, 1] }, why: "A view has 1 row at least.", minimum: true },
+  { view: "Execute", step: "More", axis: "columns", times: 3, regions: { Execute: [1, 1, 11, 1], Masters: [12, 1, 1, 7], Running: [9, 8, 4, 1] }, why: "Execute grows to the right through 2 free columns, then Masters gives its second column. Running is in another row." },
+  { view: "Execute", step: "More", axis: "columns", times: 1, regions: { Execute: [1, 1, 11, 1], Masters: [12, 1, 1, 7], Running: [9, 8, 4, 1] }, why: "Masters has 1 column, so Execute cannot grow to the right.", refusal: noRoom("Masters", "columns") },
+  { view: "Masters", step: "Fewer", axis: "columns", times: 1, regions: { Execute: [1, 1, 11, 1], Masters: [12, 1, 1, 7], Running: [9, 8, 4, 1] }, why: "A view has 1 column at least.", minimum: true },
+];
+
+/** The steps that the desk refuses while Lock is on. Each one works with Lock off: Masters has free cells and Running at the side. */
+const LOCKED_STEPS: Array<{ step: Step; axis: Axis }> = [
+  { step: "More", axis: "rows" },
+  { step: "Fewer", axis: "rows" },
+  { step: "More", axis: "columns" },
+  { step: "Fewer", axis: "columns" },
+];
+
+/** The tools of Execute. Arrange and one of them are not on at the same time. */
+const EXECUTE_TOOLS = ["Move", "Cue stack options", "Remove", "Used by"] as const;
+
+// ARRANGE-SIZE (owner, 2026-12-14; desk layout round 3; the rules are the functions of `theorylab/src/round3/layouts.js`): the line under the bar holds the tools of the layout, Arrange and Lock.
+// While Arrange is on, a cover on each view takes the press: a press selects the view and starts no cue stack, each view stays live, and the output continues. Arrange and a tool of Execute are not on at the same time.
+// The Layout options show in the region at the right edge, with "Columns" and "Rows" of the selected view, 1 cell for each press. A view grows to the right or down, and at that edge of the desk to the left or up.
+// The view at that side gives 1 column or 1 row. When that view has only 1, the desk refuses. A view that gets smaller leaves free cells, and a view has 1 column and 1 row at least. A region with 1 row shows a strip.
+// While Lock is on, the desk refuses Arrange and each change of the layout with "The layout is locked."
+// The operator records Cue stack 1 (the Mover at full) and Cue stack 2 (the Mover at 50%), and stops Cue stack 1: the output has 128 on the two dimmer channels of the Mover, and Cue stack 1 starts with 255.
+test("Arrange and Lock are in the line under the bar; with Arrange on, a cover on each view takes the press and the output continues; the Layout options change the size of the selected view by 1 cell for each press, with the neighbour giving its cell, the refusals, the free cells and the strip; Lock refuses Arrange and each change of the layout", { tag: ["@ARRANGE-SIZE"] }, async ({ page, engine: ENGINE }) => {
+  const udp = createSocket("udp4");
+  await new Promise<void>((bound) => udp.bind(0, "127.0.0.1", bound));
+  const to = `127.0.0.1:${udp.address().port}`;
+  try {
+    await page.goto(`/?engine=ws://${ENGINE}/api`);
+    await expect(page.getByTestId("status")).toHaveText("connected");
+    expect(await send(ENGINE, { SetOutput: { output: OUTPUT, kind: { Ddp: { address: to, color: "Rgbw" } }, universes: { first: 1, count: 1 }, rate: null } })).toBe("Accepted");
+
+    // The line under the bar holds Arrange and Lock, and the bar holds no Lock. The line is on the screen, and the page does not scroll.
+    const bar = barOf(page);
+    const tools = toolsOf(page);
+    expect(await tools.count(), "the line under the bar holds the tools of the layout").toBe(1);
+    for (const name of ["Arrange", "Lock"]) expect(await tools.getByRole("button", { name, exact: true }).count(), `${name} is in the line under the bar`).toBe(1);
+    expect(await bar.getByRole("button", { name: "Lock", exact: true }).count(), "Lock is not in the bar").toBe(0);
+    await expect(tools).toBeInViewport();
+    expect((await rectOf(tools)).top, "the line is under the bar").toBeGreaterThanOrEqual((await rectOf(bar)).bottom - 1);
+    expect(await scrolls(page), "the page does not scroll with the line under the bar").toBe(false);
+    await expect(arrangeOf(page)).toHaveAttribute("aria-pressed", "false");
+    await expect(lockOf(page)).toHaveAttribute("aria-pressed", "false");
+    expect(await edgeOf(page).isVisible(), "with no tool on, no region shows at the right edge").toBe(false);
+    expect(await coversOf(page).count(), "with Arrange off, no view has a cover").toBe(0);
+
+    // The debug mode of the output shows the DMX values: the Mover is at rest.
+    await showLayout(page, "Outputs");
+    const line = VIEWS.Outputs(page).getByRole("listitem").filter({ hasText: `DDP to ${to}` });
+    await line.getByRole("button", { name: "Debug" }).click();
+    await expect(line.getByTestId(`debug-${OUTPUT}`)).toHaveCount(1);
+    await expect.poll(() => levels(ENGINE)).toEqual(levelsOf(0));
+
+    // The operator records Cue stack 1 with the Mover at full and Cue stack 2 with the Mover at 50%, and stops Cue stack 1. Cue stack 2 plays: the Mover is at 128.
+    const programmer = VIEWS.Programmer(page);
+    const mover = programmer.getByRole("button", { name: "Mover", exact: true });
+    const intensity = programmer.getByRole("slider", { name: "Intensity" });
+    const execute = VIEWS.Execute(page);
+    const running = VIEWS.Running(page);
+    const stackButton = (name: string) => execute.getByRole("grid").getByRole("button", { name: new RegExp(`^${name}\\b`) });
+    const itemOf = (name: string) => running.getByRole("listitem").filter({ has: page.getByText(name, { exact: true }) });
+    // Masters holds a group master of the group Movers, so its strip has a fader to show.
+    await showLayout(page, "Programmer");
+    await mover.click();
+    await expect(mover).toHaveAttribute("aria-pressed", "true");
+    await programmer.getByLabel("Group name", { exact: true }).fill("Movers");
+    await programmer.getByRole("button", { name: "Store group", exact: true }).click();
+    await showLayout(page, "Show");
+    const masters = VIEWS.Masters(page);
+    await masters.getByRole("radio", { name: "Movers", exact: true }).click();
+    await masters.getByRole("button", { name: "Add group master", exact: true }).click();
+    await expect(masters.getByRole("slider", { name: "Group master of Movers", exact: true })).toHaveCount(1);
+    for (const { percent, level, name } of [{ percent: 100, level: FULL, name: "Cue stack 1" }, { percent: 50, level: HALF, name: "Cue stack 2" }]) {
+      await showLayout(page, "Programmer");
+      if ((await mover.getAttribute("aria-pressed")) !== "true") await mover.click();
+      await expect(mover).toHaveAttribute("aria-pressed", "true");
+      await faderTo(intensity, percent);
+      await expect.poll(() => levels(ENGINE), { message: `The Mover at ${percent}% in the programmer` }).toEqual(levelsOf(level));
+      await programmer.getByRole("button", { name: "Record", exact: true }).click();
+      await expect(mover).toHaveAttribute("aria-pressed", "false");
+      await showLayout(page, "Show");
+      await expect(stackButton(name), `${name} starts`).toHaveAttribute("aria-pressed", "true");
+    }
+    await expect.poll(() => levels(ENGINE), { message: "Both cue stacks play: the higher intensity has control" }).toEqual(levelsOf(FULL));
+    await itemOf("Cue stack 1").getByRole("button", { name: "Stop", exact: true }).click();
+    await expect(running.getByRole("listitem")).toHaveCount(1);
+    await expect(stackButton("Cue stack 1")).toHaveAttribute("aria-pressed", "false");
+    const output = (why: string) => expect.poll(() => levels(ENGINE), { message: why });
+    await output("Cue stack 2 plays the Mover at 50%").toEqual(levelsOf(HALF));
+    await expectRegions(page, REGIONS.Show, "Show before Arrange");
+
+    // Lock before Arrange: the desk refuses Arrange. Arrange stays off, no region shows, and no view has a cover. The output stays.
+    await toggle(lockOf(page), true);
+    await arrangeOf(page).click();
+    await expectRefusal(page, LAYOUT_LOCKED, "Arrange while Lock is on");
+    await expect(arrangeOf(page)).toHaveAttribute("aria-pressed", "false");
+    expect(await edgeOf(page).isVisible(), "the refused Arrange shows no region").toBe(false);
+    expect(await coversOf(page).count(), "the refused Arrange puts no cover on a view").toBe(0);
+    await output("A refused Arrange changes no value").toEqual(levelsOf(HALF));
+    await toggle(lockOf(page), false);
+
+    // Arrange and a tool of Execute are not on at the same time. A press on Arrange turns the tool off, also a tool that shows no options. Arrange off closes the region.
+    for (const name of EXECUTE_TOOLS) {
+      const tool = execute.getByRole("button", { name, exact: true });
+      await toggle(tool, true);
+      await toggle(arrangeOf(page), true);
+      await expect(tool, `${name} is off when Arrange is on`).toHaveAttribute("aria-pressed", "false");
+      await expect(layoutOptionsOf(page), `Arrange shows the Layout options in the region, not the options of ${name}`).toBeVisible();
+      await toggle(arrangeOf(page), false);
+      await expect(tool, `${name} stays off when Arrange is off`).toHaveAttribute("aria-pressed", "false");
+      expect(await edgeOf(page).isVisible(), `Arrange off closes the region after ${name}`).toBe(false);
+    }
+
+    // Arrange on: the Layout options show in the region at the right edge, with the same left edge, right edge and top as the options of a cue stack. The refusal of Lock is gone.
+    await toggle(arrangeOf(page), true);
+    await expect(page.getByRole("alert").filter({ hasText: LAYOUT_LOCKED }), "the refusal goes with the next press that works").toHaveCount(0);
+    await expect(layoutOptionsOf(page)).toBeVisible();
+    const views: DataView[] = ["Execute", "Masters", "Running"];
+    const edgeAt = await expectEdge(page, REGIONS.Show, "Show with Arrange on");
+    await expectCovers(page, views, "Show");
+    await output("Arrange changes no value").toEqual(levelsOf(HALF));
+
+    // A cover on each view takes the press: a press on the button of Cue stack 1 in Execute starts no cue stack, and a press on Stop or Release all in Running stops nothing.
+    // Each press selects its view. Only the controls of the selected view are in the Layout options.
+    await pressAt(page, stackButton("Cue stack 1"));
+    await expectSelected(page, "Execute", views, "after the press on the button of Cue stack 1");
+    await expect(stackButton("Cue stack 1"), "the press under the cover starts no cue stack").toHaveAttribute("aria-pressed", "false");
+    await expect(running.getByRole("listitem")).toHaveCount(1);
+    await output("The press under the cover starts no cue stack").toEqual(levelsOf(HALF));
+    for (const word of ["Columns", "Rows"]) await expect(edgeOf(page).getByText(word, { exact: true }).or(edgeOf(page).getByLabel(word, { exact: true })).first(), `the Layout options show ${word}`).toBeVisible();
+    expect(await stepOf(page, "More", "columns", "Execute").count(), "the Layout options have the steps of the selected view").toBe(1);
+    expect(await stepOf(page, "More", "columns", "Running").count(), "the Layout options have no step of another view").toBe(0);
+    await pressAt(page, itemOf("Cue stack 2").getByRole("button", { name: "Stop", exact: true }));
+    await expectSelected(page, "Running", views, "after the press on Stop");
+    await expect(running.getByRole("listitem"), "the press on Stop under the cover stops no cue stack").toHaveCount(1);
+    await pressAt(page, running.getByRole("button", { name: "Release all", exact: true }));
+    await expect(running.getByRole("listitem"), "the press on Release all under the cover stops no cue stack").toHaveCount(1);
+    await output("The presses on Running under the cover change no value").toEqual(levelsOf(HALF));
+    for (const name of ["Move", "Cue stack options"]) {
+      await pressAt(page, execute.getByRole("button", { name, exact: true }));
+      await expect(execute.getByRole("button", { name, exact: true }), `the press on ${name} under the cover turns no tool on`).toHaveAttribute("aria-pressed", "false");
+    }
+    await expectSelected(page, "Execute", views, "after the press on a tool of Execute");
+    await expect(arrangeOf(page)).toHaveAttribute("aria-pressed", "true");
+    await expect(layoutOptionsOf(page), "the Layout options stay in the region").toBeVisible();
+
+    // Each view stays live and the output continues. A tap on the pad of a MIDI controller starts Cue stack 1 under the covers: Running lists it, its button in Execute is on, and the Mover is at full.
+    // A second tap stops it again.
+    await tapPad(ENGINE, "Cue stack 1");
+    await expect(running.getByRole("listitem"), "Running stays live under its cover").toHaveCount(2);
+    await expect(stackButton("Cue stack 1"), "Execute stays live under its cover").toHaveAttribute("aria-pressed", "true");
+    await output("Cue stack 1 plays the Mover at full under the covers").toEqual(levelsOf(FULL));
+    await tapPad(ENGINE, "Cue stack 1");
+    await expect(running.getByRole("listitem")).toHaveCount(1);
+    await expect(stackButton("Cue stack 1")).toHaveAttribute("aria-pressed", "false");
+    await output("Cue stack 1 stops: Cue stack 2 plays the Mover at 50%").toEqual(levelsOf(HALF));
+
+    const select = async (view: DataView) => {
+      if ((await coverOf(page, view).getAttribute("aria-pressed")) !== "true") await coverOf(page, view).click();
+    };
+    /**
+     * Each row presses the cover of its view, then the control of the Layout options that many times. Then each view is in the regions of the row, in the same region at the right edge,
+     * with a cover on it, and the output has the same values. A region with 1 row shows a strip. A refusal shows its text and changes no region.
+     */
+    const size = async ({ view, step, axis, times, regions, why, refusal, minimum }: Size) => {
+      const where = `${view} ${step} ${axis} ${times} times: ${why}`;
+      await select(view);
+      await expectSelected(page, view, Object.keys(regions) as DataView[], where);
+      for (let press = 0; press < times; press += 1) await stepOf(page, step, axis, view).click({ force: minimum });
+      if (refusal) await expectRefusal(page, refusal, where);
+      else if (!minimum) await expect(page.getByRole("alert").filter({ hasText: "No room" }), `no refusal shows after a change that works: ${where}`).toHaveCount(0);
+      await expectEdge(page, regions, where, edgeAt);
+      await expectCovers(page, Object.keys(regions) as DataView[], where);
+      for (const [each, [, , , rows]] of Object.entries(regions) as Array<[DataView, Region]>) if (rows === 1) await expectStrip(page, each, where);
+      await output(`The output continues: ${where}`).toEqual(levelsOf(HALF));
+    };
+    for (const row of SIZES_SHOW) await size(row);
+    const arranged = SIZES_SHOW.at(-1)!.regions;
+
+    // Lock while Arrange is on: the covers stay and the view stays selected. The desk refuses each step of Columns and Rows, and no region changes.
+    await select("Masters");
+    await toggle(lockOf(page), true);
+    await expect(arrangeOf(page), "Lock does not turn Arrange off").toHaveAttribute("aria-pressed", "true");
+    await select("Masters");
+    for (const { step, axis } of LOCKED_STEPS) {
+      await stepOf(page, step, axis, "Masters").click();
+      await expectRefusal(page, LAYOUT_LOCKED, `${step} ${axis} of Masters while Lock is on`);
+      await expectEdge(page, arranged, `${step} ${axis} of Masters while Lock is on`, edgeAt);
+      await output(`A refused step changes no value: ${step} ${axis}`).toEqual(levelsOf(HALF));
+    }
+    // Lock off: the same step works. Masters grows down into the free row, and Running gives 1 row.
+    await toggle(lockOf(page), false);
+    await select("Masters");
+    await stepOf(page, "More", "rows", "Masters").click();
+    await expectEdge(page, { Execute: [1, 1, 8, 8], Masters: [11, 1, 2, 4], Running: [9, 5, 4, 4] }, "More rows of Masters with Lock off", edgeAt);
+
+    // Arrange off: the covers go, the region closes, and the layout keeps the sizes. The views take the press again: the button of Cue stack 1 starts it and stops it.
+    await toggle(arrangeOf(page), false);
+    expect(await coversOf(page).count(), "Arrange off takes the covers away").toBe(0);
+    expect(await edgeOf(page).isVisible(), "Arrange off closes the region").toBe(false);
+    await expectRegions(page, { Execute: [1, 1, 8, 8], Masters: [11, 1, 2, 4], Running: [9, 5, 4, 4] }, "Show after Arrange, with the sizes that the operator set");
+    await stackButton("Cue stack 1").click();
+    await expect(stackButton("Cue stack 1")).toHaveAttribute("aria-pressed", "true");
+    await output("With Arrange off, the button of Cue stack 1 starts it").toEqual(levelsOf(FULL));
+    await stackButton("Cue stack 1").click();
+    await expect(stackButton("Cue stack 1")).toHaveAttribute("aria-pressed", "false");
+    await output("With Arrange off, the button of Cue stack 1 stops it").toEqual(levelsOf(HALF));
+    // The region of the options of a cue stack has the place of the Layout options.
+    const optionsButton = execute.getByRole("button", { name: "Cue stack options", exact: true });
+    await toggle(optionsButton, true);
+    await expectEdge(page, { Execute: [1, 1, 8, 8], Masters: [11, 1, 2, 4], Running: [9, 5, 4, 4] }, "Show with Cue stack options on after Arrange", edgeAt);
+    await toggle(optionsButton, false);
+
+    // Arrange on again with Lock off: the strip rows. Running gets 1 row, so Masters cannot grow down. Each view with 1 row is a strip, also Execute.
+    await toggle(arrangeOf(page), true);
+    await expectEdge(page, { Execute: [1, 1, 8, 8], Masters: [11, 1, 2, 4], Running: [9, 5, 4, 4] }, "Show with Arrange on again", edgeAt);
+    for (const row of SIZES_STRIP) await size(row);
+    await toggle(arrangeOf(page), false);
+    expect(await coversOf(page).count(), "Arrange off takes the covers away").toBe(0);
+    await expectRegions(page, SIZES_STRIP.at(-1)!.regions, "Show after the last change of Arrange");
+    await output("The output is the same after Arrange").toEqual(levelsOf(HALF));
   } finally {
     udp.close();
   }

@@ -1,8 +1,9 @@
-import { createEffect, createMemo, createSignal, For, Index, onCleanup, Show, untrack, type JSX } from "solid-js";
-import { render } from "solid-js/web";
+import { createEffect, createMemo, createSignal, For, Index, on, onCleanup, Show, untrack, type JSX } from "solid-js";
+import { Portal, render } from "solid-js/web";
+import { LayoutOptions, ToolLine } from "./Arrange";
 import { Bar } from "./Bar";
 import { FrameView } from "./FrameView";
-import { layoutsOf, regionOf } from "./layouts";
+import { isStrip, layoutsOf, regionOf } from "./layouts";
 import { Patch, universeFault } from "./Patch";
 import { Execute, hasOptions, type Mode } from "./Execute";
 import { Running } from "./Running";
@@ -11,7 +12,7 @@ import { NONE, Programmer } from "./Programmer";
 import { ShowFileControls } from "./ShowFileControls";
 import { commandError } from "./PlaybackControls";
 import { connectEngine, engineAddress, type Engine } from "./engine";
-import type { Reply, View } from "./engine-api";
+import type { Reply, StoredLayout, View } from "./engine-api";
 import { Button, Field, named, offWith, Picker } from "./kit/index";
 import { ENGINE_GONE } from "./kit/situations";
 import { adapterName, freeOutput, outputLines, sentLevels, sentText } from "./picture";
@@ -157,10 +158,11 @@ function AddOutput(props: { engine: Engine }) {
 }
 
 /**
- * The desk is a frame in the window (A 66): the layout fills the window above the bar, and the page does not scroll.
+ * The desk is a frame in the window (A 66): the layout fills the window above the bar and the line under it, and the page does not scroll.
  * The desk draws each layout from its data: its columns, its rows and one region for each view (A 78).
  * Each view stays on the page and is hidden in a layout that has no region for it, so a press on a layout button keeps the state of each view (A 67).
  * One fixed region at the right edge of the desk shows the options of the tool that is on, in each layout. The grid gets narrower while it shows (A 70, A 80).
+ * While Arrange is on, a cover on each view takes the press, and the region at the right edge shows the Layout options for the selected view (A 82).
  */
 function App() {
   const address = engineAddress();
@@ -173,21 +175,44 @@ function App() {
   const layout = createSignal("Show");
   /** The layouts that the operator stored. The list changes only when the looks change, not at each frame. */
   const stored = createMemo(() => engine.picture()?.layouts ?? []);
+  /** The layout that shows with the sizes that the operator gave its views with Arrange. A press on a layout button shows the layout as the show file holds it again (A 72). */
+  const [edited, setEdited] = createSignal<StoredLayout>();
   /** The layout that shows: a layout of the desk or a stored layout (A 72). */
-  const shown = () => layoutsOf(stored()).find((each) => each.name === layout[0]());
+  const shown = () => edited() ?? layoutsOf(stored()).find((each) => each.name === layout[0]());
+  const show = (name: string) => {
+    layout[1](name);
+    setEdited(undefined);
+  };
   /** The tool of Execute that is on. It stays on while the operator shows another layout. */
   const tool = createSignal<Mode>();
+  /** Whether Arrange is on, and the view that the operator selected with its cover. Arrange and a tool of Execute are not on at the same time (A 82). */
+  const [arranging, setArranging] = createSignal(false);
+  const [picked, setPicked] = createSignal<View>();
+  const arrange = (on: boolean) => {
+    if (on) tool[1](undefined);
+    else setPicked(undefined);
+    setArranging(on);
+  };
+  createEffect(on(tool[0], (mode) => mode && arrange(false), { defer: true }));
+  /** The selected view, while the layout that shows has a region for it. */
+  const selected = () => {
+    const view = picked();
+    return view && regionOf(shown(), view) ? view : undefined;
+  };
   /** The place in the region at the right edge where Execute opens the options of a cue stack. */
   const [options, setOptions] = createSignal<HTMLElement>();
   const Pane = (props: { view: View; children: JSX.Element }) => {
     /** The grid area of the region of the view, or nothing when the layout has no region for it. */
     const place = () => {
-      const at = regionOf(stored(), layout[0](), props.view);
+      const at = regionOf(shown(), props.view);
       return at && { "grid-area": `${at[1]} / ${at[0]} / span ${at[3]} / span ${at[2]}` };
     };
     return (
-      <div class="pane" hidden={!place()} style={place()}>
+      <div class="pane" hidden={!place()} style={place()} data-size={isStrip(regionOf(shown(), props.view)) ? "strip" : undefined}>
         {props.children}
+        <Show when={arranging() && place()}>
+          <button type="button" class="cover" aria-label={`Arrange: ${props.view}`} aria-pressed={selected() === props.view} onClick={() => setPicked(props.view)} />
+        </Show>
       </div>
     );
   };
@@ -219,9 +244,17 @@ function App() {
             <Programmer engine={engine} selection={[selection, setSelection]} fade={fade} />
           </Pane>
         </div>
-        <div class="options-edge" data-testid="options-edge" hidden={!hasOptions(tool[0]())} ref={setOptions} />
+        <div class="options-edge" data-testid="options-edge" hidden={!arranging() && !hasOptions(tool[0]())} ref={setOptions} />
+        <Show when={arranging() && options()}>
+          {(mount) => (
+            <Portal mount={mount()}>
+              <LayoutOptions engine={engine} layout={shown} view={selected} change={setEdited} />
+            </Portal>
+          )}
+        </Show>
       </div>
-      <Bar engine={engine} layout={layout} selection={[selection, setSelection]} fade={fade[0]()} />
+      <Bar engine={engine} layout={layout[0]} show={show} shown={shown} selection={[selection, setSelection]} fade={fade[0]()} />
+      <ToolLine engine={engine} arranging={arranging()} arrange={arrange} />
       <footer class="desk-status">
         <p class="status" data-status={engine.connection()} data-testid="status">
           {engine.connection()}

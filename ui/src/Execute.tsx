@@ -116,7 +116,7 @@ type OptionField = "columns" | "rows" | "fadeOut" | "soloGroup" | `fadeIn ${numb
  * While the cue stack runs, the cell also has the group "Active cue" with the cue that the last Go or Back started and its note (A 58).
  * The setting "Order" gives the sequence of the cues: Loop, One time, Ping-pong or Random (A 52). A new cue stack has Loop.
  * The field "Default Fade out" gives the Fade out of each new cue stack (A 41).
- * While Lock is on (the bar has it), the desk refuses Move, Add page, and a change of the size, of the setting "Press", of the setting "Held press" or of the choice "Playback" (A 36, A 43).
+ * While Lock is on (the line under the bar has it), the desk refuses Move, Add page, and a change of the size, of the setting "Press", of the setting "Held press" or of the choice "Playback" (A 36, A 43).
  * The other presses and the faders still work.
  * While Remove is pressed, a press on a button removes its cue stack, and Remove ends (A 31). The engine stops each play of a cue stack that runs or fades out at once.
  * The desk refuses the removal of a cue stack that a cue refers to: the cue stack stays, and keeps on when it runs (A 61).

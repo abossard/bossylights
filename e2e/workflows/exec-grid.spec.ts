@@ -5,7 +5,7 @@ import { copyFileSync, readFileSync, statSync } from "node:fs";
 import type { Command, Reply } from "../../ui/src/engine-api.ts";
 import { request, send, sent } from "../api";
 import { commandsOf, recordCommands } from "../commands";
-import { barOf, useLayout } from "../layout";
+import { toolsOf, useLayout } from "../layout";
 
 const OUTPUT = 12;
 
@@ -890,7 +890,8 @@ for (const locked of LOCKS) {
 
       // Press Lock. The engine sends only "locked" for it. No refusal shows, and Cue stack 1 plays on with the same output.
       // The test reads the output at the engine here: a press on a layout button for the debug mode in the UI can end the move.
-      const lock = barOf(page).getByRole("button", { name: "Lock", exact: true });
+      const lock = toolsOf(page).getByRole("button", { name: "Lock", exact: true });
+      expect(await lock.count(), "Lock is in the line under the bar").toBe(1);
       const beforeLock = changed.changes.length;
       await toggle(lock, true);
       expect(await lockChange(changed.changes, beforeLock, true)).toEqual({ locked: true });

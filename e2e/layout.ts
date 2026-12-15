@@ -1,5 +1,5 @@
 // The bar and the layouts of the desk (DESK-BAR, A 66, A 67).
-// The bar holds Blackout, the layout buttons, Lock, Release and the Grand Master. A layout button shows its layout and has `aria-pressed`.
+// The bar holds Blackout, the layout buttons, Release and the Grand Master. The line under the bar holds Arrange and Lock (ARRANGE-SIZE). A layout button shows its layout and has `aria-pressed`.
 import { expect, type Locator, type Page } from "@playwright/test";
 
 /** The layouts of the desk, in the order of their buttons in the bar. */
@@ -8,6 +8,9 @@ export type Layout = (typeof LAYOUTS)[number];
 
 /** The bar of the desk. */
 export const barOf = (page: Page) => page.getByTestId("bar");
+
+/** The line under the bar: it holds the tools of the layout, Arrange and Lock (ARRANGE-SIZE). */
+export const toolsOf = (page: Page) => page.getByTestId("tools");
 
 /** Presses the layout button `layout` in the bar. Its layout shows, and the button is pressed. */
 export async function showLayout(page: Page, layout: Layout) {
@@ -39,7 +42,7 @@ export async function inLayout(page: Page, layout: Layout, check: () => Promise<
   await useLayout(page, before);
 }
 
-/** Where Blackout, Lock, Release and the Grand Master are: the bar, or the whole page on a desk with no bar. */
+/** Where Blackout, Release and the Grand Master are: the bar, or the whole page on a desk with no bar. */
 export async function barControls(page: Page): Promise<Locator> {
   return (await barOf(page).count()) === 0 ? page.locator("body") : barOf(page);
 }
