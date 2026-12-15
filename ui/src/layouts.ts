@@ -38,11 +38,17 @@ export function layoutsOf(stored: readonly StoredLayout[]): StoredLayout[] {
 /** The region of the view `view` in the layout `layout`: its column, its row, its columns and its rows. `undefined` when the layout does not show the view. */
 export const regionOf = (layout: StoredLayout | undefined, view: View): Region["at"] | undefined => layout?.regions.find((region) => region.view === view)?.at;
 
+/** The views of the desk, in the order of the list "View in this region". */
+export const VIEWS: readonly View[] = ["Execute", "Masters", "Running", "Programmer", "Patch", "Outputs"];
+
 /** A region with 1 row shows its view as a strip. */
 export const isStrip = (at: Region["at"] | undefined): boolean => at?.[3] === 1;
 
 /** Whether two regions share a cell. */
 const covers = (a: Region["at"], b: Region["at"]): boolean => a[0] < b[0] + b[2] && b[0] < a[0] + a[2] && a[1] < b[1] + b[3] && b[1] < a[1] + a[3];
+
+/** The regions of a layout as new values, so that a change of a region leaves the layout as it was. */
+const copied = (layout: StoredLayout): StoredLayout["regions"] => layout.regions.map((region) => ({ view: region.view, at: [...region.at] as Region["at"] }));
 
 /** The columns or the rows of a view: its first cell and its size. `axis` 0 is the columns and 1 is the rows. */
 export type Axis = 0 | 1;
@@ -53,7 +59,7 @@ export type Axis = 0 | 1;
  * A view that gets smaller leaves free cells. A view that touches the right edge or the bottom edge stays there when it gets smaller. A view has 1 column and 1 row at least.
  */
 export function sizeView(layout: StoredLayout, view: View, axis: Axis, by: 1 | -1): StoredLayout | string {
-  const regions = layout.regions.map((region) => ({ view: region.view, at: [...region.at] as Region["at"] }));
+  const regions = copied(layout);
   const region = regions.find((each) => each.view === view);
   if (!region) return `${view} does not show.`;
   const word = axis === 0 ? "column" : "row";
@@ -81,5 +87,61 @@ export function sizeView(layout: StoredLayout, view: View, axis: Axis, by: 1 | -
   }
   if (!forward) region.at[axis] -= 1;
   region.at[axis + 2] += 1;
+  return { ...layout, regions };
+}
+
+/** One cell of the grid of a layout: its column and its row, counted from 1. */
+export type Cell = [column: number, row: number];
+
+/** Whether a view covers the cell `cell`. */
+const covered = (layout: StoredLayout, cell: Cell): boolean => layout.regions.some((region) => covers(region.at, [...cell, 1, 1]));
+
+/** The cells of the grid that no view covers, row by row. */
+export function freeCells(layout: StoredLayout): Cell[] {
+  const cells: Cell[] = [];
+  for (let row = 1; row <= layout.rows; row += 1) for (let column = 1; column <= layout.columns; column += 1) if (!covered(layout, [column, row])) cells.push([column, row]);
+  return cells;
+}
+
+/** The layout without the view `view`. Its cells are free then. */
+export const hideView = (layout: StoredLayout, view: View): StoredLayout => ({ ...layout, regions: copied(layout).filter((region) => region.view !== view) });
+
+/** The free region at the free cell `cell`: from the cell to the right across the free cells of its row, then down across the free cells of all these columns. */
+function freeRegion(layout: StoredLayout, [column, row]: Cell): Region["at"] {
+  let columns = 0;
+  while (column + columns <= layout.columns && !covered(layout, [column + columns, row])) columns += 1;
+  const free = (at: number) => Array.from({ length: columns }, (_, each) => column + each).every((each) => !covered(layout, [each, at]));
+  let rows = 1;
+  while (row + rows <= layout.rows && free(row + rows)) rows += 1;
+  return [column, row, columns, rows];
+}
+
+/** The layout after `view`, a view that does not show, takes the free region at the free cell `cell`, or the refusal as a text. */
+export function showView(layout: StoredLayout, view: View, cell: Cell): StoredLayout | string {
+  if (regionOf(layout, view)) return `${view} shows.`;
+  if (covered(layout, cell)) return "The cell is not free.";
+  return { ...layout, regions: [...copied(layout), { view, at: freeRegion(layout, cell) }] };
+}
+
+/** The layout after the view `other`, a view that is not `view`, takes the region of `view`. A view that shows changes places with `view`, and a view that does not show takes the region of `view` and `view` does not show then. */
+export function putView(layout: StoredLayout, view: View, other: View): StoredLayout {
+  const regions = copied(layout);
+  const mine = regions.find((region) => region.view === view);
+  const theirs = regions.find((region) => region.view === other);
+  if (!mine) return layout;
+  if (theirs) [mine.at, theirs.at] = [theirs.at, mine.at];
+  else mine.view = other;
+  return { ...layout, regions };
+}
+
+/** The layout after the first cell of `view` goes to the cell `cell`, or the refusal as a text. The view keeps its columns and its rows, and its new region may have cells of its old region. */
+export function moveView(layout: StoredLayout, view: View, cell: Cell): StoredLayout | string {
+  const regions = copied(layout);
+  const region = regions.find((each) => each.view === view);
+  if (!region) return `${view} does not show.`;
+  const at: Region["at"] = [cell[0], cell[1], region.at[2], region.at[3]];
+  if (at[0] + at[2] - 1 > layout.columns || at[1] + at[3] - 1 > layout.rows) return "The view goes past the edge of the desk.";
+  if (regions.some((other) => other !== region && covers(other.at, at))) return "The view covers another view.";
+  region.at = at;
   return { ...layout, regions };
 }

@@ -1,6 +1,6 @@
 import { createEffect, createMemo, createSignal, For, Index, on, onCleanup, Show, untrack, type JSX } from "solid-js";
 import { Portal, render } from "solid-js/web";
-import { LayoutOptions, ToolLine } from "./Arrange";
+import { createArrangement, FreeCells, LayoutOptions, ToolLine } from "./Arrange";
 import { Bar } from "./Bar";
 import { FrameView } from "./FrameView";
 import { isStrip, layoutsOf, regionOf } from "./layouts";
@@ -162,7 +162,7 @@ function AddOutput(props: { engine: Engine }) {
  * The desk draws each layout from its data: its columns, its rows and one region for each view (A 78).
  * Each view stays on the page and is hidden in a layout that has no region for it, so a press on a layout button keeps the state of each view (A 67).
  * One fixed region at the right edge of the desk shows the options of the tool that is on, in each layout. The grid gets narrower while it shows (A 70, A 80).
- * While Arrange is on, a cover on each view takes the press, and the region at the right edge shows the Layout options for the selected view (A 82).
+ * While Arrange is on, a cover on each view takes the press, a button on each free cell takes the press, and the region at the right edge shows the Layout options (A 82, A 83).
  */
 function App() {
   const address = engineAddress();
@@ -179,26 +179,23 @@ function App() {
   const [edited, setEdited] = createSignal<StoredLayout>();
   /** The layout that shows: a layout of the desk or a stored layout (A 72). */
   const shown = () => edited() ?? layoutsOf(stored()).find((each) => each.name === layout[0]());
+  /** The view that the operator selected with its cover, and the free cell that the operator picked. Each change of the layout that shows comes through it (A 82, A 83). */
+  const arrangement = createArrangement({ engine, shown, change: setEdited });
   const show = (name: string) => {
     layout[1](name);
     setEdited(undefined);
+    arrangement.clear();
   };
   /** The tool of Execute that is on. It stays on while the operator shows another layout. */
   const tool = createSignal<Mode>();
-  /** Whether Arrange is on, and the view that the operator selected with its cover. Arrange and a tool of Execute are not on at the same time (A 82). */
+  /** Whether Arrange is on. Arrange and a tool of Execute are not on at the same time (A 82). */
   const [arranging, setArranging] = createSignal(false);
-  const [picked, setPicked] = createSignal<View>();
   const arrange = (on: boolean) => {
     if (on) tool[1](undefined);
-    else setPicked(undefined);
+    else arrangement.clear();
     setArranging(on);
   };
   createEffect(on(tool[0], (mode) => mode && arrange(false), { defer: true }));
-  /** The selected view, while the layout that shows has a region for it. */
-  const selected = () => {
-    const view = picked();
-    return view && regionOf(shown(), view) ? view : undefined;
-  };
   /** The place in the region at the right edge where Execute opens the options of a cue stack. */
   const [options, setOptions] = createSignal<HTMLElement>();
   const Pane = (props: { view: View; children: JSX.Element }) => {
@@ -211,7 +208,7 @@ function App() {
       <div class="pane" hidden={!place()} style={place()} data-size={isStrip(regionOf(shown(), props.view)) ? "strip" : undefined}>
         {props.children}
         <Show when={arranging() && place()}>
-          <button type="button" class="cover" aria-label={`Arrange: ${props.view}`} aria-pressed={selected() === props.view} onClick={() => setPicked(props.view)} />
+          <button type="button" class="cover" aria-label={`Arrange: ${props.view}`} aria-pressed={arrangement.view() === props.view} onClick={() => arrangement.select(props.view)} />
         </Show>
       </div>
     );
@@ -243,12 +240,15 @@ function App() {
           <Pane view="Programmer">
             <Programmer engine={engine} selection={[selection, setSelection]} fade={fade} />
           </Pane>
+          <Show when={arranging()}>
+            <FreeCells layout={shown} arrangement={arrangement} />
+          </Show>
         </div>
         <div class="options-edge" data-testid="options-edge" hidden={!arranging() && !hasOptions(tool[0]())} ref={setOptions} />
         <Show when={arranging() && options()}>
           {(mount) => (
             <Portal mount={mount()}>
-              <LayoutOptions engine={engine} layout={shown} view={selected} change={setEdited} />
+              <LayoutOptions layout={shown} arrangement={arrangement} />
             </Portal>
           )}
         </Show>

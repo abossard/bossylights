@@ -1363,3 +1363,287 @@ test("Arrange and Lock are in the line under the bar; with Arrange on, a cover o
     udp.close();
   }
 });
+
+/** A cell of the grid: its column and its row, counted from 1. */
+type Cell = [column: number, row: number];
+
+/** One change of the layout with Arrange on, as the operator makes it (A 83). */
+type Change =
+  | { hide: DataView }
+  | { show: DataView; at: Cell }
+  | { put: DataView; inRegionOf: DataView }
+  | { move: DataView; to: Cell };
+
+/** A change, and either the regions after it or the refusal of the desk. A refusal changes no region. */
+type Arranged = { change: Change; why: string } & ({ regions: Regions } | { refusal: string });
+
+const COVERS_ANOTHER = "The view covers another view.";
+const PAST_EDGE = "The view goes past the edge of the desk.";
+const REFUSALS = [LAYOUT_LOCKED, COVERS_ANOTHER, PAST_EDGE];
+
+const hideOf = (page: Page) => edgeOf(page).getByRole("button", { name: "Hide view", exact: true });
+/** A text of the Layout options, by its words. */
+const textOf = (page: Page, words: string) => edgeOf(page).getByText(words, { exact: true }).or(edgeOf(page).getByLabel(words, { exact: true })).first();
+/** The button of a view in a list of the Layout options: "View in this region", or the views that do not show. */
+const viewButton = (page: Page, view: DataView) => edgeOf(page).getByRole("button", { name: view, exact: true });
+
+/** A press with the pointer at the middle of the free cell `cell`. The grid starts at the top left of the window. */
+async function pressCell(page: Page, [column, row]: Cell) {
+  const grid = await gridOf(page);
+  await page.mouse.click((column - 0.5) * grid.cell.width, (row - 0.5) * grid.cell.height);
+}
+
+/** The list "View in this region" has a button for each of the 6 views. */
+async function expectViewList(page: Page, where: string) {
+  expect(await textOf(page, "View in this region").count(), `the Layout options have the list "View in this region" ${where}`).toBe(1);
+  for (const view of DATA_VIEWS) expect(await viewButton(page, view).count(), `the list "View in this region" has a button for ${view} ${where}`).toBe(1);
+}
+
+/** The list "Views that do not show" has a button for each view of `hidden`, and no button for another view. */
+async function expectHiddenList(page: Page, hidden: DataView[], where: string) {
+  expect(await textOf(page, "Views that do not show").count(), `the Layout options have the list "Views that do not show" ${where}`).toBe(1);
+  for (const view of DATA_VIEWS) expect(await viewButton(page, view).count(), `the list "Views that do not show" has ${hidden.includes(view) ? "a" : "no"} button for ${view} ${where}`).toBe(hidden.includes(view) ? 1 : 0);
+}
+
+/** A view that does not show has no part on the screen. */
+async function expectHidden(page: Page, view: DataView, where: string) {
+  for (const part of PARTS[view](page)) expect(await part.isVisible(), `${view} is not on the screen in ${where}`).toBe(false);
+}
+
+const HIDE_AND_SHOW: Arranged[] = [
+  { change: { hide: "Masters" }, regions: { Execute: [1, 1, 9, 8], Running: [10, 4, 3, 5] }, why: "Hide view takes Masters out of the layout. Execute and Running stay in their regions." },
+  { change: { show: "Masters", at: [10, 1] }, regions: REGIONS.Show, why: "The free region at column 10, row 1 has 3 columns and 3 rows. Masters fills it." },
+  { change: { put: "Running", inRegionOf: "Masters" }, regions: { Execute: [1, 1, 9, 8], Masters: [10, 4, 3, 5], Running: [10, 1, 3, 3] }, why: "Masters and Running show, so they change places and each keeps the size of the other region." },
+  { change: { hide: "Masters" }, regions: { Execute: [1, 1, 9, 8], Running: [10, 1, 3, 3] }, why: "Hide view takes Masters out again. Its region is free." },
+  { change: { show: "Masters", at: [11, 6] }, regions: { Execute: [1, 1, 9, 8], Running: [10, 1, 3, 3], Masters: [11, 6, 2, 3] }, why: "A press on a cell inside the free region: the region goes from this cell to the right edge and down to the bottom." },
+  { change: { show: "Patch", at: [10, 4] }, regions: { Execute: [1, 1, 9, 8], Running: [10, 1, 3, 3], Masters: [11, 6, 2, 3], Patch: [10, 4, 3, 2] }, why: "The free cells are not a rectangle. The free region goes right first, then down: 3 columns and 2 rows. Column 10 below stays free." },
+];
+
+/** The 4 changes that the desk refuses while Lock is on. Each one works with Lock off. The first one has no view selected; the others select Masters first. */
+const LOCKED_CHANGES: Array<{ what: string; select?: DataView; act: (page: Page) => Promise<void> }> = [
+  {
+    what: "a press on a view that does not show, after a press on a free cell",
+    act: async (page) => {
+      await pressCell(page, [10, 7]);
+      expect(await viewButton(page, "Programmer").count(), "the list of the views that do not show shows while Lock is on").toBe(1);
+      await viewButton(page, "Programmer").click();
+    },
+  },
+  {
+    what: "Hide view",
+    select: "Masters",
+    act: async (page) => {
+      expect(await hideOf(page).count(), "Hide view is in the Layout options").toBe(1);
+      await hideOf(page).click();
+    },
+  },
+  {
+    what: "a press on Running in the list View in this region",
+    select: "Masters",
+    act: async (page) => {
+      expect(await viewButton(page, "Running").count(), "the list View in this region has a button for Running").toBe(1);
+      await viewButton(page, "Running").click();
+    },
+  },
+  { what: "a press on a free cell with Masters selected", select: "Masters", act: (page) => pressCell(page, [10, 6]) },
+];
+
+const MOVES_AND_REFUSALS: Arranged[] = [
+  { change: { move: "Patch", to: [10, 6] }, refusal: COVERS_ANOTHER, why: "The first cell of Patch goes to a free cell, but its 3 columns cover Masters." },
+  { change: { move: "Masters", to: [10, 8] }, refusal: PAST_EDGE, why: "Masters has 3 rows. From row 8 it goes past the bottom of the desk." },
+  { change: { move: "Masters", to: [10, 6] }, regions: { Execute: [1, 1, 9, 8], Running: [10, 1, 3, 3], Masters: [10, 6, 2, 3], Patch: [10, 4, 3, 2] }, why: "Masters moves 1 column to the left. Its new region has cells of its old region, and no other view is there." },
+  { change: { move: "Masters", to: [12, 6] }, refusal: PAST_EDGE, why: "Masters has 2 columns. From column 12 it goes past the right edge of the desk." },
+];
+
+const EXECUTE_OUT: Arranged = { change: { put: "Programmer", inRegionOf: "Execute" }, regions: { Programmer: [1, 1, 9, 8], Running: [10, 1, 3, 3], Masters: [10, 6, 2, 3], Patch: [10, 4, 3, 2] }, why: "Programmer does not show, so it takes the region of Execute. Execute does not show then." };
+const EXECUTE_BACK: Arranged = { change: { put: "Execute", inRegionOf: "Programmer" }, regions: { Execute: [1, 1, 9, 8], Running: [10, 1, 3, 3], Masters: [10, 6, 2, 3], Patch: [10, 4, 3, 2] }, why: "Execute does not show, so it takes the region of Programmer back." };
+
+const RUNNING_OUT_AND_BACK: Arranged[] = [
+  { change: { hide: "Running" }, regions: { Execute: [1, 1, 9, 8], Masters: [10, 6, 2, 3], Patch: [10, 4, 3, 2] }, why: "Hide view takes Running out of the layout. The cue stack that plays goes on." },
+  { change: { show: "Running", at: [10, 1] }, regions: { Execute: [1, 1, 9, 8], Running: [10, 1, 3, 3], Masters: [10, 6, 2, 3], Patch: [10, 4, 3, 2] }, why: "The free region at column 10, row 1 has 3 columns and 3 rows. Running fills it." },
+];
+
+/** In the layout Programmer: the operator hides the only view, so no view shows. Then Outputs, then Programmer take the whole grid. */
+const PROGRAMMER_ROWS: Arranged[] = [
+  { change: { hide: "Programmer" }, regions: {}, why: "Hide view takes the only view out of the layout. No view shows." },
+  { change: { show: "Outputs", at: [1, 1] }, regions: { Outputs: [1, 1, 12, 8] }, why: "The whole grid is free. The free region from column 1, row 1 is the whole grid." },
+  { change: { put: "Programmer", inRegionOf: "Outputs" }, regions: { Programmer: [1, 1, 12, 8] }, why: "Programmer does not show, so it takes the region of Outputs." },
+];
+
+// ARRANGE-VIEWS (owner, 2026-12-14; desk layout round 3; the rules are the functions of `theorylab/src/round3/layouts.js`; the names of the controls are A 83).
+// "Hide view" in the Layout options takes the selected view out of the layout that shows. The view keeps its state, and a cue stack that plays keeps its output.
+// A press on a free cell with no view selected lists the views that do not show, and a press on one shows it in the free region at that cell: from the cell to the right, then down.
+// The list "View in this region" puts another view in the region of the selected view, and 2 views that show change places. A press on a free cell moves the selected view there.
+// The desk refuses with "The view covers another view." and "The view goes past the edge of the desk." While Lock is on, the desk refuses each of these changes with "The layout is locked."
+// The operator records Cue stack 1 (the Mover at full) and Cue stack 2 (the Mover at 50%), and stops Cue stack 1. The output has 128 on the two dimmer channels of the Mover, with Debug on in Outputs.
+// In Show with Arrange on, the operator hides, shows, swaps and moves views. After each change the regions on the screen, the covers and the output have the exact values. Programmer and Outputs keep their state while they do not show.
+test("with Arrange on, Hide view takes the selected view out of the layout and the view keeps its state; a press on a free cell lists the views that do not show and shows one in the free region; View in this region puts a view in the region of the selected view; a press on a free cell moves the selected view; the desk refuses a view that covers another view or goes past the edge, and Lock refuses each change; the output continues", { tag: ["@ARRANGE-VIEWS"] }, async ({ page, engine: ENGINE }) => {
+  const udp = createSocket("udp4");
+  await new Promise<void>((bound) => udp.bind(0, "127.0.0.1", bound));
+  const to = `127.0.0.1:${udp.address().port}`;
+  try {
+    await page.goto(`/?engine=ws://${ENGINE}/api`);
+    await expect(page.getByTestId("status")).toHaveText("connected");
+    expect(await send(ENGINE, { SetOutput: { output: OUTPUT, kind: { Ddp: { address: to, color: "Rgbw" } }, universes: { first: 1, count: 1 }, rate: null } })).toBe("Accepted");
+    const output = (why: string) => expect.poll(() => levels(ENGINE), { message: why });
+
+    // Debug mode of the output on: the DMX values show the Mover at rest.
+    await showLayout(page, "Outputs");
+    const line = VIEWS.Outputs(page).getByRole("listitem").filter({ hasText: `DDP to ${to}` });
+    await line.getByRole("button", { name: "Debug" }).click();
+    await expect(line.getByTestId(`debug-${OUTPUT}`)).toHaveCount(1);
+    await output("The Mover is at rest").toEqual(levelsOf(0));
+
+    // The operator records Cue stack 1 with the Mover at full and Cue stack 2 with the Mover at 50%, and stops Cue stack 1. Cue stack 2 plays: the Mover is at 128.
+    const programmer = VIEWS.Programmer(page);
+    const mover = programmer.getByRole("button", { name: "Mover", exact: true });
+    const intensity = programmer.getByRole("slider", { name: "Intensity" });
+    const execute = VIEWS.Execute(page);
+    const running = VIEWS.Running(page);
+    const stackButton = (name: string) => execute.getByRole("grid").getByRole("button", { name: new RegExp(`^${name}\\b`) });
+    const itemOf = (name: string) => running.getByRole("listitem").filter({ has: page.getByText(name, { exact: true }) });
+    for (const { percent, level, name } of [{ percent: 100, level: FULL, name: "Cue stack 1" }, { percent: 50, level: HALF, name: "Cue stack 2" }]) {
+      await showLayout(page, "Programmer");
+      if ((await mover.getAttribute("aria-pressed")) !== "true") await mover.click();
+      await expect(mover).toHaveAttribute("aria-pressed", "true");
+      await faderTo(intensity, percent);
+      await expect.poll(() => levels(ENGINE), { message: `The Mover at ${percent}% in the programmer` }).toEqual(levelsOf(level));
+      await programmer.getByRole("button", { name: "Record", exact: true }).click();
+      await expect(mover).toHaveAttribute("aria-pressed", "false");
+      await showLayout(page, "Show");
+      await expect(stackButton(name), `${name} starts`).toHaveAttribute("aria-pressed", "true");
+    }
+    await itemOf("Cue stack 1").getByRole("button", { name: "Stop", exact: true }).click();
+    await expect(running.getByRole("listitem")).toHaveCount(1);
+    await output("Cue stack 2 plays the Mover at 50%").toEqual(levelsOf(HALF));
+
+    // Arrange on in Show. The region at the right edge shows the Layout options, and it keeps its place in each step.
+    await toggle(arrangeOf(page), true);
+    let current: Regions = REGIONS.Show;
+    const edgeAt = await expectEdge(page, current, "Show with Arrange on");
+    /** The level of the Mover that the cue stacks that play give. */
+    let playing = HALF;
+
+    const select = async (view: DataView) => {
+      if ((await coverOf(page, view).getAttribute("aria-pressed")) !== "true") await coverOf(page, view).click();
+    };
+    /** No view is selected. A press on the cover of the selected view keeps it selected, so the operator turns Arrange off and on. */
+    const deselect = async () => {
+      if ((await page.locator('button[aria-label^="Arrange: "][aria-pressed="true"]').count()) === 0) return;
+      await toggle(arrangeOf(page), false);
+      await toggle(arrangeOf(page), true);
+    };
+    /** The regions, the covers, the views that do not show, and the output are as they must be after a change, or after a refusal. */
+    const expectLayout = async (regions: Regions, where: string) => {
+      await expectEdge(page, regions, where, edgeAt);
+      await expectCovers(page, Object.keys(regions) as DataView[], where);
+      for (const view of DATA_VIEWS) if (!(view in regions)) await expectHidden(page, view, where);
+      await output(`The output continues: ${where}`).toEqual(levelsOf(playing));
+    };
+    const arrange = async ({ change, why, ...result }: Arranged) => {
+      const where = `${JSON.stringify(change)}: ${why}`;
+      const shown = Object.keys(current) as DataView[];
+      if ("hide" in change) {
+        await select(change.hide);
+        await expectSelected(page, change.hide, shown, where);
+        expect(await hideOf(page).count(), `Hide view is in the Layout options of the selected view: ${where}`).toBe(1);
+        await expectViewList(page, where);
+        await hideOf(page).click();
+      } else if ("show" in change) {
+        await deselect();
+        await expectSelected(page, undefined, shown, where);
+        expect(await hideOf(page).count(), `with no view selected, the Layout options have no Hide view: ${where}`).toBe(0);
+        expect(await textOf(page, "View in this region").count(), `with no view selected, the Layout options have no list View in this region: ${where}`).toBe(0);
+        await pressCell(page, change.at);
+        await expectHiddenList(page, DATA_VIEWS.filter((view) => !shown.includes(view)), where);
+        await viewButton(page, change.show).click();
+      } else if ("put" in change) {
+        await select(change.inRegionOf);
+        await expectViewList(page, where);
+        await viewButton(page, change.put).click();
+      } else {
+        await select(change.move);
+        await expectSelected(page, change.move, shown, where);
+        await pressCell(page, change.to);
+      }
+      if ("refusal" in result) {
+        await expectRefusal(page, result.refusal, where);
+        for (const other of REFUSALS.filter((text) => text !== result.refusal)) await expect(page.getByRole("alert").filter({ hasText: other }), `the refusal "${other}" is not on the screen: ${where}`).toHaveCount(0);
+      } else {
+        for (const text of REFUSALS) await expect(page.getByRole("alert").filter({ hasText: text }), `no refusal shows after a change that works: ${where}`).toHaveCount(0);
+        current = result.regions;
+      }
+      await expectLayout(current, where);
+    };
+
+    // Hide view, the free cell, the free region, and View in this region. Cue stack 2 plays all the time: the output does not change.
+    for (const row of HIDE_AND_SHOW) await arrange(row);
+    // Running keeps its list of the cue stacks that play, also while it does not show.
+    await expect(itemOf("Cue stack 2"), "Running shows the cue stack that plays").toHaveCount(1);
+
+    // Lock while Arrange is on: the list of the views that do not show shows, and each change is refused with the same text. No region changes, and no view shows or hides.
+    await deselect();
+    await toggle(lockOf(page), true);
+    await expect(arrangeOf(page), "Lock does not turn Arrange off").toHaveAttribute("aria-pressed", "true");
+    for (const { what, select: view, act } of LOCKED_CHANGES) {
+      if (view) await select(view);
+      await act(page);
+      await expectRefusal(page, LAYOUT_LOCKED, `${what} while Lock is on`);
+      await expectLayout(current, `${what} while Lock is on`);
+    }
+    await toggle(lockOf(page), false);
+
+    // Lock off: the same changes work, and a refusal of the desk shows its own text. A move into a free region that has cells of the old region of the view works.
+    for (const row of MOVES_AND_REFUSALS) await arrange(row);
+
+    // Execute does not show and a cue stack plays: a tap on the pad of a MIDI controller starts Cue stack 1. Running lists it, and the Mover is at full.
+    await arrange(EXECUTE_OUT);
+    await tapPad(ENGINE, "Cue stack 1");
+    await expect(running.getByRole("listitem"), "Running stays live while Execute does not show").toHaveCount(2);
+    playing = FULL;
+    await output("Cue stack 1 plays the Mover at full while Execute does not show").toEqual(levelsOf(FULL));
+    // Execute shows again: its buttons are live and show the cue stacks that play.
+    await arrange(EXECUTE_BACK);
+    await expect(stackButton("Cue stack 1"), "Execute shows Cue stack 1 as it plays").toHaveAttribute("aria-pressed", "true");
+    await expect(stackButton("Cue stack 2"), "Execute shows Cue stack 2 as it plays").toHaveAttribute("aria-pressed", "true");
+    await tapPad(ENGINE, "Cue stack 1");
+    await expect(running.getByRole("listitem")).toHaveCount(1);
+    await expect(stackButton("Cue stack 1")).toHaveAttribute("aria-pressed", "false");
+    playing = HALF;
+    await output("Cue stack 1 stops: Cue stack 2 plays the Mover at 50%").toEqual(levelsOf(HALF));
+
+    // Running does not show and shows again: it lists the cue stack that plays.
+    await arrange(RUNNING_OUT_AND_BACK[0]);
+    await arrange(RUNNING_OUT_AND_BACK[1]);
+    await expect(itemOf("Cue stack 2"), "Running shows the cue stack that plays after it shows again").toHaveCount(1);
+
+    // Arrange off: the covers go, and the layout keeps the regions. The button of Cue stack 1 in Execute starts it and stops it.
+    await toggle(arrangeOf(page), false);
+    expect(await coversOf(page).count(), "Arrange off takes the covers away").toBe(0);
+    await expectRegions(page, current, "Show after Arrange off");
+    await stackButton("Cue stack 1").click();
+    await expect(stackButton("Cue stack 1")).toHaveAttribute("aria-pressed", "true");
+    await output("With Arrange off, the button of Cue stack 1 starts it").toEqual(levelsOf(FULL));
+    await stackButton("Cue stack 1").click();
+    await expect(stackButton("Cue stack 1")).toHaveAttribute("aria-pressed", "false");
+    await output("With Arrange off, the button of Cue stack 1 stops it").toEqual(levelsOf(HALF));
+
+    // The state of a view that does not show. In the layout Programmer, the operator types a group name and does not store it. Then no view shows, Outputs shows, and Programmer comes back.
+    await showLayout(page, "Programmer");
+    const groupName = programmer.getByLabel("Group name", { exact: true });
+    await groupName.fill("Gig movers");
+    await toggle(arrangeOf(page), true);
+    current = REGIONS.Programmer;
+    await expectEdge(page, current, "Programmer with Arrange on", edgeAt);
+    await arrange(PROGRAMMER_ROWS[0]);
+    await arrange(PROGRAMMER_ROWS[1]);
+    await expect(line.getByTestId(`debug-${OUTPUT}`), "Outputs keeps Debug on while it does not show").toHaveCount(1);
+    await arrange(PROGRAMMER_ROWS[2]);
+    await expect(groupName, "Programmer keeps the group name that the operator typed while it does not show").toHaveValue("Gig movers");
+    await toggle(arrangeOf(page), false);
+    await expectRegions(page, current, "Programmer after Arrange off");
+    await output("The output is the same after Arrange").toEqual(levelsOf(HALF));
+  } finally {
+    udp.close();
+  }
+});

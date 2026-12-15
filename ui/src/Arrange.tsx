@@ -1,7 +1,7 @@
-import { createMemo, createSignal, Show, type Accessor } from "solid-js";
+import { createMemo, createSignal, For, Show, type Accessor } from "solid-js";
 import type { Engine } from "./engine";
 import type { StoredLayout, View } from "./engine-api";
-import { type Axis, regionOf, sizeView } from "./layouts";
+import { type Axis, type Cell, freeCells, hideView, moveView, putView, regionOf, showView, sizeView, VIEWS } from "./layouts";
 import { commandFeedback, type ConnectedControl } from "./PlaybackControls";
 import { Button, offWith } from "./kit/index";
 import { ENGINE_GONE } from "./kit/situations";
@@ -45,6 +45,95 @@ export function ToolLine(props: { engine: Engine; arranging: boolean; arrange: (
   );
 }
 
+/** What Arrange picked: a view with its cover, or a free cell where the operator wants to show a view that does not show. */
+type Picked = { view: View } | { cell: Cell };
+
+/**
+ * What Arrange picked, and what the desk said about the last change of the layout (A 82, A 83, A 84). `change` takes the layout after a change that works.
+ * A press on a cover selects a view. A press on a free cell moves the selected view there. With no view selected, it picks the cell, and the Layout options list the views that do not show.
+ * The desk refuses each change while Lock is on, and each change that its rules refuse. A refusal changes nothing, and the next change that works removes it.
+ * After a change that works, no view is selected after Hide view, and the view that shows at the cell, or that takes the region, is selected.
+ */
+export function createArrangement(props: { engine: Engine; shown: Accessor<StoredLayout | undefined>; change: (layout: StoredLayout) => void }) {
+  const [picked, setPicked] = createSignal<Picked>();
+  const [reason, setReason] = createSignal("");
+  /** The selected view, while the layout that shows has a region for it. */
+  const view = () => {
+    const now = picked();
+    return now && "view" in now && regionOf(props.shown(), now.view) ? now.view : undefined;
+  };
+  const cell = () => {
+    const now = picked();
+    return now && "cell" in now ? now.cell : undefined;
+  };
+  const change = (next: StoredLayout | string, then: Picked | undefined) => {
+    if (props.engine.picture()?.locked ?? false) return setReason(LAYOUT_LOCKED);
+    if (typeof next === "string") return setReason(next);
+    setReason("");
+    props.change(next);
+    setPicked(then);
+  };
+  /** A change of the selected view. */
+  const ofView = (calculate: (layout: StoredLayout, view: View) => StoredLayout | string, then: (view: View) => Picked | undefined) => {
+    const layout = props.shown();
+    const selected = view();
+    if (layout && selected) change(calculate(layout, selected), then(selected));
+  };
+  return {
+    view,
+    cell,
+    reason,
+    /** A press on the cover of a view. */
+    select: (next: View) => setPicked({ view: next }),
+    /** Nothing is picked and no refusal shows. */
+    clear: () => {
+      setPicked(undefined);
+      setReason("");
+    },
+    size: (axis: Axis, by: 1 | -1) => ofView((layout, selected) => sizeView(layout, selected, axis, by), (selected) => ({ view: selected })),
+    hide: () => ofView(hideView, () => undefined),
+    /** The view `other` takes the region of the selected view. */
+    put: (other: View) => {
+      if (other !== view()) ofView((layout, selected) => putView(layout, selected, other), () => ({ view: other }));
+    },
+    /** A press on a free cell. */
+    press: (next: Cell) => {
+      if (view()) ofView((layout, selected) => moveView(layout, selected, next), (selected) => ({ view: selected }));
+      else setPicked({ cell: next });
+    },
+    /** The view `other` does not show: it takes the free region at the picked cell. */
+    place: (other: View) => {
+      const layout = props.shown();
+      const at = cell();
+      if (layout && at) change(showView(layout, other, at), { view: other });
+    },
+  };
+}
+
+export type Arrangement = ReturnType<typeof createArrangement>;
+
+/** One button for each free cell of the layout that shows, while Arrange is on. The picked cell is pressed. */
+export function FreeCells(props: { layout: Accessor<StoredLayout | undefined>; arrangement: Arrangement }) {
+  const cells = () => {
+    const layout = props.layout();
+    return layout ? freeCells(layout) : [];
+  };
+  return (
+    <For each={cells()}>
+      {([column, row]) => (
+        <button
+          type="button"
+          class="free-cell"
+          aria-label={`Free cell at column ${column}, row ${row}`}
+          aria-pressed={props.arrangement.cell()?.[0] === column && props.arrangement.cell()?.[1] === row}
+          style={{ "grid-area": `${row} / ${column}` }}
+          onClick={() => props.arrangement.press([column, row])}
+        />
+      )}
+    </For>
+  );
+}
+
 /** The steps of one axis of the selected view: its name, its size, and one press for each column or row more or fewer. */
 function Steps(props: { axis: Axis; view: View; size: number; step: (axis: Axis, by: 1 | -1) => void }) {
   const name = () => (props.axis === 0 ? "columns" : "rows");
@@ -59,33 +148,48 @@ function Steps(props: { axis: Axis; view: View; size: number; step: (axis: Axis,
 }
 
 /**
- * The Layout options (A 82): they show in the region at the right edge while Arrange is on. "Columns" and "Rows" change the size of the selected view by 1 cell for each press.
- * `change` takes the layout after a step that works. The desk refuses a step while Lock is on and a step that no view can give room for. A refusal changes nothing, and the next step that works removes it.
+ * The Layout options (A 82, A 83): they show in the region at the right edge while Arrange is on.
+ * For the selected view: "Columns" and "Rows" change its size by 1 cell for each press, "Hide view" takes it out of the layout, and the list "View in this region" puts another view in its region.
+ * With no view selected and a free cell picked, the list "Views that do not show" shows each view that the layout does not show: a press on one shows it in the free region at the cell.
+ * The refusal is below the title, so the operator sees it without a scroll.
  */
-export function LayoutOptions(props: { engine: Engine; layout: Accessor<StoredLayout | undefined>; view: Accessor<View | undefined>; change: (layout: StoredLayout) => void }) {
-  const [reason, setReason] = createSignal("");
-  const step = (view: View, axis: Axis, by: 1 | -1) => {
-    const layout = props.layout();
-    if (!layout) return;
-    const next = (props.engine.picture()?.locked ?? false) ? LAYOUT_LOCKED : sizeView(layout, view, axis, by);
-    if (typeof next === "string") return setReason(next);
-    setReason("");
-    props.change(next);
-  };
+export function LayoutOptions(props: { layout: Accessor<StoredLayout | undefined>; arrangement: Arrangement }) {
+  const arrangement = props.arrangement;
   const at = (view: View) => regionOf(props.layout(), view);
   return (
     <section class="layout-options" aria-label="Layout options">
       <p class="layout-options-title">Layout options</p>
-      <Show when={props.view()} fallback={<p class="label">Press a view.</p>}>
+      <Show when={arrangement.reason()}>{(why) => <p class="refusal" role="alert">{why()}</p>}</Show>
+      <Show
+        when={arrangement.view()}
+        fallback={
+          <Show when={arrangement.cell()} fallback={<p class="label">Press a view or a free cell.</p>}>
+            <section aria-label="Views that do not show">
+              <p class="k-field-label">Views that do not show</p>
+              <div class="layout-views">
+                <For each={VIEWS.filter((view) => !at(view))} fallback={<p class="label">Each view shows.</p>}>
+                  {(view) => <Button size="small" label={view} onPress={() => arrangement.place(view)} />}
+                </For>
+              </div>
+            </section>
+          </Show>
+        }
+      >
         {(view) => (
           <>
             <p class="layout-view">{view()}</p>
-            <Steps axis={0} view={view()} size={at(view())?.[2] ?? 1} step={(axis, by) => step(view(), axis, by)} />
-            <Steps axis={1} view={view()} size={at(view())?.[3] ?? 1} step={(axis, by) => step(view(), axis, by)} />
+            <Steps axis={0} view={view()} size={at(view())?.[2] ?? 1} step={arrangement.size} />
+            <Steps axis={1} view={view()} size={at(view())?.[3] ?? 1} step={arrangement.size} />
+            <Button label="Hide view" onPress={arrangement.hide} />
+            <section aria-label="View in this region">
+              <p class="k-field-label">View in this region</p>
+              <div class="layout-views">
+                <For each={VIEWS}>{(other) => <Button kind="toggle" size="small" label={other} state={other === view() ? "on" : "off"} onPress={() => arrangement.put(other)} />}</For>
+              </div>
+            </section>
           </>
         )}
       </Show>
-      <Show when={reason()}>{(why) => <p class="refusal" role="alert">{why()}</p>}</Show>
     </section>
   );
 }
