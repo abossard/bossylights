@@ -119,48 +119,28 @@ async function gridOf(page: Page, size: Grid = FIRST_GRID) {
 }
 
 /**
- * The region at the right edge shows in the layout whose views are `regions` (A 70). It is at the right edge of the window, from the top of the desk, and it covers neither the bar nor a view.
- * The grid of the layout ends at the region, so it is narrower than the window and each view is in its region of that narrower grid. The page does not scroll.
- * Running is a view of its own: its button Release all stays inside it. The bar puts its controls on more lines in a layout with more layout buttons, so the region ends at the top of the bar, and its height changes (owner, 2026-12-15).
- * `same` is the place of the region before: the region keeps its left edge, its right edge and its top in each layout and for each cue stack. Each option in the region fits its width and shows its text in full, so the operator can read it; the region scrolls up and down. Gives the place of the region.
+ * The layout that shows is as the operator needs it (ARRANGE-READ). This is a check of readability and not of pixels (owner, 2026-12-15).
+ * The shared check reads the layout: no view covers another view, the bar or the region at the right edge, and each control can be reached and each text shows in full, also in the region at the right edge.
+ * Each view of `regions` is in its region of the grid `size`. While the region at the right edge shows (A 70), the grid ends at its left edge, so the grid is narrower than the window and each view is in its region of that narrower grid.
+ * The region is at the right edge of the window and starts at the top of the desk. The page does not scroll. Running is a view of its own: its button Release all stays inside it.
  */
-async function expectEdge(page: Page, regions: Regions, where: string, same?: Rect, size: Grid = FIRST_GRID): Promise<Rect> {
-  expect(await edgeOf(page).isVisible(), `the region at the right edge shows in ${where}`).toBe(true);
-  const at = await rectOf(edgeOf(page));
-  const full = await page.evaluate(() => window.innerWidth);
-  const grid = await gridOf(page, size);
-  expect(grid.width, `the grid is narrower than the window in ${where}`).toBeLessThan(full);
-  expect(full - at.right, `the region is at the right edge of the window in ${where}`).toBeLessThanOrEqual(grid.cell.width / 2);
-  expect(at.top, `the region starts at the top of the desk in ${where}`).toBeLessThanOrEqual(grid.cell.height / 2);
-  const bar = await rectOf(barOf(page));
-  expect(apart(at, bar), `the region does not cover the bar in ${where}`).toBe(true);
-  expect(bar.top - at.bottom, `the region ends at the top of the bar in ${where}`).toBeLessThanOrEqual(1);
-  if (same) expect({ left: at.left, right: at.right, top: at.top }, `the region keeps its left edge, its right edge and its top in ${where}`).toEqual({ left: same.left, right: same.right, top: same.top });
-  const cut = await edgeOf(page).locator("button, input, select, textarea, [role=radio]").evaluateAll(
-    (options, edge) => options.filter((element) => { const box = element.getBoundingClientRect(); return !(box.left >= edge.left && box.right <= edge.right && element.scrollWidth <= element.clientWidth + 1); }).map((element) => `${element.tagName} ${element.getAttribute("aria-label") ?? element.textContent}`),
-    at,
-  );
-  expect(cut, `each option in the region shows in full in ${where}`).toEqual([]);
-  for (const view of Object.keys(regions) as DataView[]) expect(apart(await viewRect(page, view), at), `the region does not cover ${view} in ${where}`).toBe(true);
-  expect(await scrolls(page), `the page does not scroll with the region in ${where}`).toBe(false);
+async function expectShown(page: Page, regions: Regions, where: string, size: Grid = FIRST_GRID) {
+  await checkLayout(page, where);
+  if (await edgeOf(page).isVisible()) {
+    const at = await rectOf(edgeOf(page));
+    const full = await page.evaluate(() => window.innerWidth);
+    const grid = await gridOf(page, size);
+    expect(grid.width, `the grid is narrower than the window in ${where}`).toBeLessThan(full);
+    expect(full - at.right, `the region is at the right edge of the window in ${where}`).toBeLessThanOrEqual(grid.cell.width / 2);
+    expect(at.top, `the region starts at the top of the desk in ${where}`).toBeLessThanOrEqual(grid.cell.height / 2);
+  }
+  expect(await scrolls(page), `the page does not scroll in ${where}`).toBe(false);
   await expectRegions(page, regions, where, size);
   if ("Running" in regions) {
     const running = await rectOf(VIEWS.Running(page));
     const release = await rectOf(VIEWS.Running(page).getByRole("button", { name: "Release all", exact: true }));
     expect(release.top >= running.top && release.bottom <= running.bottom, `Release all is inside Running in ${where}`).toBe(true);
   }
-  return at;
-}
-
-/** Execute and its grid in the first layout: their edges on the screen, and the edges of one button. */
-type Spot = { execute: Rect; grid: Rect; button: Rect };
-
-/** `now` is the Execute of `before` with a narrower grid: it keeps its left edge, its top and its bottom, and its right edge is more to the left. Its grid and its button are not wider. */
-function expectNarrower(now: Spot, before: Spot, why: string) {
-  expect([now.execute.left, now.execute.top, now.execute.bottom], `Execute keeps its left edge, its top and its bottom ${why}`).toEqual([before.execute.left, before.execute.top, before.execute.bottom]);
-  expect(now.execute.right, `Execute is narrower ${why}`).toBeLessThan(before.execute.right);
-  expect(now.grid.right, `The grid of Execute is not wider ${why}`).toBeLessThanOrEqual(before.grid.right);
-  expect(now.button.right, `The button of Cue stack 1 is not wider ${why}`).toBeLessThanOrEqual(before.button.right);
 }
 
 /**
@@ -313,7 +293,8 @@ const ONLY_EXECUTE: Regions = { Execute: [1, 1, 12, 8] };
 // The operator records two cue stacks of the Mover, at 50% and at full, and shows Show. Running is at the right of the grid. "Cue stack options" and the button of Cue stack 1 open its options in the same region.
 // Running and the options are on the screen together. The options work there: High for Cue stack 1 gives the Mover 128, and Stop in Running gives the Mover 255. (OPTIONS-EDGE replaces the place of the region: the grid gets narrower.)
 // OPTIONS-EDGE (owner, 2026-12-14; replaces the side region of A 70): one fixed region at the right edge of the desk shows the options of the tool that is on, in each layout. With no tool on, no region shows.
-// "Cue stack options" shows the region at once, and the grid of the layout gets narrower: each view keeps its region of the narrower grid, and no view or Running button is covered. The region keeps its left edge, its right edge and its top in each layout and for each cue stack, and its bottom is the top of the bar.
+// "Cue stack options" shows the region at once, and the grid of the layout gets narrower: each view keeps its region of the narrower grid, and no view or Running button is covered. The region is at the right edge in each layout and for each cue stack, and it covers no view and not the bar.
+// ARRANGE-READ (owner, 2026-12-15): the test checks the intent of each layout and not pixels. It calls the shared check of the layout that shows after each change of the layout: a press on a layout button, "+", Store layout, a stored layout, and the options at the right edge.
 // The operator changes the priority level of Cue stack 1 in the region from Programmer, Patch, Outputs, Stage and Show, and the output has the exact value of the Mover each time. Move has no options: no region shows.
 // The stored layout "Only Execute" has Execute and no Running. The options of a cue stack work there, in the region: Running is a view of its own.
 // STORE-LAYOUT (owner, 2026-12-11; A 72), STORE-AGAIN (owner, 2026-12-14; A 86 to A 89 replace A 72): the button "+" in the bar and the button "Store layout" in the line under the bar are on the screen in each layout, and the field "Layout name" is gone.
@@ -322,7 +303,7 @@ const ONLY_EXECUTE: Regions = { Execute: [1, 1, 12, 8] };
 // The show file keeps each stored layout. A new engine opens a copy of it, and the page has no browser storage: the buttons come back in their order, and the operator works the Mover from them.
 // LAYOUT-DATA (owner, 2026-12-14; A 67, A 78): a layout is data, with 12 columns, 8 rows and one region for each view. The desk draws each layout from it: the regions of the five layouts are on the screen, with the view Masters in Show.
 // A layout that the operator adds keeps the regions of the layout that showed, also for Show. The show file keeps them as data, and a copy of it gives the same regions on the screen. A press on a layout button changes no value.
-test("the bar holds Blackout, the layout buttons, Release and the Grand Master, and the line under it holds Arrange and Lock, in each layout, and a press on a layout button shows its layout only; one fixed region at the right edge shows the options of the tool that is on, in each layout, and the grid gets narrower with no view covered, and with no tool on no region shows; Running is a view of its own, and the options work in a layout with no Running; + adds a layout button that shows the stored views, Store layout stores the layout that shows in its place, and the show file keeps them; each layout has its regions on the grid of 12 columns and 8 rows, and a stored layout keeps them in the show file", { tag: ["@DESK-BAR", "@OPTIONS-SIDE", "@OPTIONS-EDGE", "@STORE-LAYOUT", "@LAYOUT-DATA", "@ARRANGE-SIZE", "@STORE-AGAIN", "@STACK-LABEL-FIT"] }, async ({ page, engine: ENGINE, show, openShow }, testInfo) => {
+test("the bar holds Blackout, the layout buttons, Release and the Grand Master, and the line under it holds Arrange and Lock, in each layout, and a press on a layout button shows its layout only; one fixed region at the right edge shows the options of the tool that is on, in each layout, and the grid gets narrower with no view covered, and with no tool on no region shows; Running is a view of its own, and the options work in a layout with no Running; + adds a layout button that shows the stored views, Store layout stores the layout that shows in its place, and the show file keeps them; each layout has its regions on the grid of 12 columns and 8 rows, and a stored layout keeps them in the show file", { tag: ["@DESK-BAR", "@OPTIONS-SIDE", "@OPTIONS-EDGE", "@STORE-LAYOUT", "@LAYOUT-DATA", "@ARRANGE-SIZE", "@STORE-AGAIN", "@STACK-LABEL-FIT", "@ARRANGE-READ"] }, async ({ page, engine: ENGINE, show, openShow }, testInfo) => {
   const udp = createSocket("udp4");
   await new Promise<void>((bound) => udp.bind(0, "127.0.0.1", bound));
   const to = `127.0.0.1:${udp.address().port}`;
@@ -353,7 +334,7 @@ test("the bar holds Blackout, the layout buttons, Release and the Grand Master, 
       for (const control of controls) await expect(control, `the bar is on the screen in ${layout}`).toBeInViewport();
       expect(await scrolls(page), `the page does not scroll in ${layout}`).toBe(false);
       expect(await edgeOf(page).isVisible(), `with no tool on, no region shows at the right edge in ${layout}`).toBe(false);
-      await expectRegions(page, REGIONS[layout], layout);
+      await expectShown(page, REGIONS[layout], layout);
     };
     await expectLayout("Show");
     for (const layout of [...LAYOUTS.slice(1), "Show" as const]) {
@@ -432,21 +413,17 @@ test("the bar holds Blackout, the layout buttons, Release and the Grand Master, 
       await expect(view, `${name} is on the screen`).toBeInViewport();
       expect(await scrolls(page), `the page does not scroll with ${name}`).toBe(false);
     };
-    // The grid with its cells and its buttons: its place and its size.
-    const gridNow = async () => ({ execute: await rectOf(execute), grid: await rectOf(grid), button: await rectOf(stackButton("Cue stack 1")) });
-    const gridBefore = await gridNow();
+    // The width of Execute with no tool on: it gets narrower while the region at the right edge shows.
+    const executeBefore = await rectOf(execute);
     await expectAtRight(running, "Running");
-    const runningBefore = await rectOf(running);
 
     // OPTIONS-EDGE: with no tool on, no region shows and the grid has the width of the window (the layout loop above checked it too). "Cue stack options" shows the region at the right edge at once, with no options in it before the operator picks a cue stack.
-    // The grid gets narrower: Execute keeps its left edge, its top and its bottom, and the regions of the layout stay on the lines of the narrower grid. The press does not start or stop a cue stack.
+    // The grid gets narrower: Execute is narrower, and the regions of the layout stay on the lines of the narrower grid. The press does not start or stop a cue stack.
     expect(await edgeOf(page).isVisible(), "With no tool on, no region shows at the right edge").toBe(false);
     await toggle(optionsButton, true);
-    const edgeAt = await expectEdge(page, REGIONS.Show, "Show with Cue stack options on");
-    await checkLayout(page);
+    await expectShown(page, REGIONS.Show, "Show with Cue stack options on");
     await expect(optionsOf("Cue stack 1"), "No cue stack is picked: the region has no options").toHaveCount(0);
-    const gridTool = await gridNow();
-    expectNarrower(gridTool, gridBefore, "while Cue stack options is on");
+    expect((await rectOf(execute)).right, "Execute is narrower while Cue stack options is on").toBeLessThan(executeBefore.right);
 
     // The button of Cue stack 1 (A 27): its options open in the region at the right edge, beside Running and not over it. The press does not start or stop a cue stack: the Mover stays at full.
     await stackButton("Cue stack 1").click();
@@ -458,16 +435,13 @@ test("the bar holds Blackout, the layout buttons, Release and the Grand Master, 
     await expectAtRight(options, "The options of Cue stack 1");
     await expectAtRight(running, "Running with the options open");
     const optionsAt = await rectOf(options);
+    const edgeAt = await rectOf(edgeOf(page));
     expect(optionsAt.left >= edgeAt.left && optionsAt.right <= edgeAt.right, "The options are in the region at the right edge").toBe(true);
     expect(apart(optionsAt, await rectOf(running)), "The options do not cover Running").toBe(true);
     expect(apart(optionsAt, await rectOf(grid)), "The options do not open on the grid").toBe(true);
-    await expectEdge(page, REGIONS.Show, "Show with the options of Cue stack 1", edgeAt);
-    await checkLayout(page);
-    expect(await gridNow(), "The grid keeps its place and its size when the operator picks a cue stack").toEqual(gridTool);
-    // Running is a view of its own: it keeps its rows and its height, and it ends at the grid, at the left of the region.
-    const runningOpen = await rectOf(running);
-    expect([runningOpen.top, runningOpen.bottom], "Running keeps its rows when the options open").toEqual([runningBefore.top, runningBefore.bottom]);
-    expect(runningOpen.right, "Running ends at the grid, left of the region").toBeLessThanOrEqual(edgeAt.left);
+    await expectShown(page, REGIONS.Show, "Show with the options of Cue stack 1");
+    // Running is a view of its own: it is in its rows, and it ends at the grid, at the left of the region.
+    expect((await rectOf(running)).right, "Running ends at the grid, left of the region").toBeLessThanOrEqual(edgeAt.left);
 
     // The options work in the region. Cue stack 1 on the level High has control of the Mover at 50%: the output has 128 and not 255.
     const high = options.getByRole("radiogroup", { name: "Priority level", exact: true }).getByRole("radio", { name: "High", exact: true });
@@ -475,11 +449,11 @@ test("the bar holds Blackout, the layout buttons, Release and the Grand Master, 
     await expect(high).toHaveAttribute("aria-checked", "true");
     await expect.poll(() => levels(ENGINE), { message: "High: Cue stack 1 has control of the Mover" }).toEqual(levelsOf(128));
 
-    // The tool stays on in each layout, and so does the region: the same left edge, right edge and top, and the options of Cue stack 1. No layout has a view under it, also a layout with no Running.
+    // The tool stays on in each layout, and so does the region, with the options of Cue stack 1. No layout has a view under it, also a layout with no Running.
     // The operator sets the level of Cue stack 1 in the region of each layout, and the output has the exact value of the Mover: Normal gives the Mover at full, High gives it at 50%.
     for (const { layout, level, value } of EDGE_ROWS) {
       await showLayout(page, layout);
-      await expectEdge(page, REGIONS[layout], `${layout} with the options of Cue stack 1`, edgeAt);
+      await expectShown(page, REGIONS[layout], `${layout} with the options of Cue stack 1`);
       const here = optionsOf("Cue stack 1");
       await expect(here, `The options of Cue stack 1 show in ${layout}`).toBeVisible();
       const radio = here.getByRole("radiogroup", { name: "Priority level", exact: true }).getByRole("radio", { name: level, exact: true });
@@ -489,7 +463,7 @@ test("the bar holds Blackout, the layout buttons, Release and the Grand Master, 
     }
     // A press on a layout button changes no value, and Show has the region as before: the level High stays.
     await showLayout(page, "Show");
-    await expectEdge(page, REGIONS.Show, "Show again with the options of Cue stack 1", edgeAt);
+    await expectShown(page, REGIONS.Show, "Show again with the options of Cue stack 1");
     await expect(options).toBeVisible();
     await expect(high).toHaveAttribute("aria-checked", "true");
     await expect.poll(() => levels(ENGINE), { message: "Show again: Cue stack 1 on High keeps the Mover at 128" }).toEqual(levelsOf(128));
@@ -501,40 +475,36 @@ test("the bar holds Blackout, the layout buttons, Release and the Grand Master, 
     await expect.poll(() => levels(ENGINE), { message: "Stop in Running: Cue stack 2 keeps the Mover" }).toEqual(levelsOf(255));
     await expectAtRight(running, "Running after a stop");
 
-    // The options of another cue stack open in the same region, with the same left and right edge, and do not start or stop the cue stack.
+    // The options of another cue stack open in the same region, and do not start or stop the cue stack.
     await stackButton("Cue stack 2").click();
     const second = optionsOf("Cue stack 2");
     await expect(second).toBeVisible();
     await expect(stackButton("Cue stack 2")).toHaveAttribute("aria-pressed", "true");
     await expectAtRight(second, "The options of Cue stack 2");
     const secondAt = await rectOf(second);
-    expect([secondAt.left, secondAt.right], "The options of each cue stack have the same column").toEqual([optionsAt.left, optionsAt.right]);
     expect(apart(secondAt, await rectOf(grid)), "The options of Cue stack 2 do not open on the grid").toBe(true);
-    expect(secondAt.left >= edgeAt.left && secondAt.right <= edgeAt.right, "The options of Cue stack 2 are in the region at the right edge").toBe(true);
-    await expectEdge(page, REGIONS.Show, "Show with the options of Cue stack 2", edgeAt);
-    await checkLayout(page);
-    expect(await gridNow(), "The grid keeps its place and its size for the options of Cue stack 2").toEqual(gridTool);
+    const secondEdge = await rectOf(edgeOf(page));
+    expect(secondAt.left >= secondEdge.left && secondAt.right <= secondEdge.right, "The options of Cue stack 2 are in the region at the right edge").toBe(true);
+    await expectShown(page, REGIONS.Show, "Show with the options of Cue stack 2");
     await expect.poll(() => levels(ENGINE)).toEqual(levelsOf(255));
 
-    // "Cue stack options" again closes the options and the region, and the grid has its first place and size. Stop in Running stops Cue stack 2: the Mover is at rest.
+    // "Cue stack options" again closes the options and the region, and the grid has the width of the window again. Stop in Running stops Cue stack 2: the Mover is at rest.
     await toggle(optionsButton, false);
     await expect(second).toHaveCount(0);
     expect(await edgeOf(page).isVisible(), "With no tool on, no region shows at the right edge").toBe(false);
-    expect(await gridNow(), "The grid keeps its place and its size when the options close").toEqual(gridBefore);
-    await expectRegions(page, REGIONS.Show, "Show after the options close");
-    await checkLayout(page);
+    await expectShown(page, REGIONS.Show, "Show after the options close");
     // Move has no options: with Move on, no region shows. Cue stack options and Move are not on together, so the press on Move closes the region.
     const moveButton = execute.getByRole("button", { name: "Move", exact: true });
     await toggle(moveButton, true);
     expect(await edgeOf(page).isVisible(), "Move has no options: no region shows").toBe(false);
-    expect(await gridNow(), "The grid keeps its place and its size with Move on").toEqual(gridBefore);
+    await expectShown(page, REGIONS.Show, "Show with Move on");
     await toggle(optionsButton, true);
-    await expectEdge(page, REGIONS.Show, "Show with Cue stack options on again", edgeAt);
+    await expectShown(page, REGIONS.Show, "Show with Cue stack options on again");
     await expect(moveButton).toHaveAttribute("aria-pressed", "false");
     await toggle(moveButton, true);
     await expect(optionsButton).toHaveAttribute("aria-pressed", "false");
     expect(await edgeOf(page).isVisible(), "The press on Move closes the region of Cue stack options").toBe(false);
-    expect(await gridNow(), "The grid keeps its place and its size after the press on Move").toEqual(gridBefore);
+    await expectShown(page, REGIONS.Show, "Show after the press on Move");
     await toggle(moveButton, false);
     await itemOf("Cue stack 2").getByRole("button", { name: "Stop", exact: true }).click();
     await expect(running.getByRole("listitem")).toHaveCount(0);
@@ -574,7 +544,7 @@ test("the bar holds Blackout, the layout buttons, Release and the Grand Master, 
       for (const view of SHOWS[views].hidden) await expect(VIEWS[view](page), `${view} is not on the page in ${name}`).toBeHidden();
       for (const control of [...controls, plus, storeLayout]) await expect(control, `the bar is on the screen in ${name}`).toBeInViewport();
       expect(await scrolls(page), `the page does not scroll in ${name}`).toBe(false);
-      await expectRegions(page, REGIONS[views], name);
+      await expectShown(page, REGIONS[views], name);
     };
     const showStored = async (name: string, views: Layout) => {
       await buttonOf(name).click();
@@ -678,24 +648,23 @@ test("the bar holds Blackout, the layout buttons, Release and the Grand Master, 
     await expect(VIEWS.Execute(page)).toBeVisible();
     for (const view of DATA_VIEWS.filter((each) => each !== "Execute")) for (const part of PARTS[view](page)) await expect(part, `${view} is not on the page in ${ONLY_EXECUTE_NAME}`).toBeHidden();
     expect(await edgeOf(page).isVisible(), `With no tool on, no region shows at the right edge in ${ONLY_EXECUTE_NAME}`).toBe(false);
-    await expectRegions(page, ONLY_EXECUTE, ONLY_EXECUTE_NAME);
+    await expectShown(page, ONLY_EXECUTE, ONLY_EXECUTE_NAME);
     await stackButton("Cue stack 1").click();
     await stackButton("Cue stack 2").click();
     await expect(stackButton("Cue stack 1")).toHaveAttribute("aria-pressed", "true");
     await expect(stackButton("Cue stack 2")).toHaveAttribute("aria-pressed", "true");
 
-    // "Cue stack options" shows the region with the same left edge, right edge and top as in the other layouts, and the grid is narrower. The button of Cue stack 1 opens its options there, and does not stop the cue stack.
+    // "Cue stack options" shows the region at the right edge as in the other layouts, and the grid is narrower. The button of Cue stack 1 opens its options there, and does not stop the cue stack.
     await toggle(optionsButton, true);
-    await expectEdge(page, ONLY_EXECUTE, `${ONLY_EXECUTE_NAME} with Cue stack options on`, edgeAt);
-    await checkLayout(page);
+    await expectShown(page, ONLY_EXECUTE, `${ONLY_EXECUTE_NAME} with Cue stack options on`);
     await stackButton("Cue stack 1").click();
     const onlyOptions = optionsOf("Cue stack 1");
     await expect(onlyOptions, `The options of Cue stack 1 show in ${ONLY_EXECUTE_NAME}, with no Running`).toBeVisible();
     await expect(stackButton("Cue stack 1")).toHaveAttribute("aria-pressed", "true");
     const onlyAt = await rectOf(onlyOptions);
-    expect(onlyAt.left >= edgeAt.left && onlyAt.right <= edgeAt.right, `The options are in the region at the right edge in ${ONLY_EXECUTE_NAME}`).toBe(true);
-    await expectEdge(page, ONLY_EXECUTE, `${ONLY_EXECUTE_NAME} with the options of Cue stack 1`, edgeAt);
-    await checkLayout(page);
+    const onlyEdge = await rectOf(edgeOf(page));
+    expect(onlyAt.left >= onlyEdge.left && onlyAt.right <= onlyEdge.right, `The options are in the region at the right edge in ${ONLY_EXECUTE_NAME}`).toBe(true);
+    await expectShown(page, ONLY_EXECUTE, `${ONLY_EXECUTE_NAME} with the options of Cue stack 1`);
 
     // The options work there: Normal gives the Mover at full, High gives it at 50%.
     for (const { level, value } of [{ level: "Normal", value: 255 }, { level: "High", value: 128 }]) {
@@ -709,8 +678,7 @@ test("the bar holds Blackout, the layout buttons, Release and the Grand Master, 
     await toggle(optionsButton, false);
     await expect(onlyOptions).toHaveCount(0);
     expect(await edgeOf(page).isVisible(), `With no tool on, no region shows at the right edge in ${ONLY_EXECUTE_NAME}`).toBe(false);
-    await expectRegions(page, ONLY_EXECUTE, `${ONLY_EXECUTE_NAME} after the options close`);
-    await checkLayout(page);
+    await expectShown(page, ONLY_EXECUTE, `${ONLY_EXECUTE_NAME} after the options close`);
   } finally {
     udp.close();
   }
@@ -733,7 +701,7 @@ const OWN_PLAYS = OWN.find((own) => own.from === "Stage")!.name;
 // A new engine that opens a copy of the file has the same layouts, in the same order, and the same DMX output: Cue stack 1 plays the Mover at full from a stored layout.
 // A show file that holds 12 of the 16 layouts opens with them: the five buttons of the desk keep their views, and the 4 places that are left are free.
 // LAYOUT-DATA (owner, 2026-12-14; A 78): each layout button shows the regions of its layout, also after the show file opens again. The command Store layout holds the grid and the regions, and a list of views in the show file still opens.
-test("Store layout on a layout of the desk adds no layout; the operator adds 16 layouts with +, and a new engine that opens the show file has the same layouts and the same DMX output; a show file with 12 of them opens, and the 4 free places work", { tag: ["@LAYOUT-BUILT-IN", "@LAYOUT-DATA", "@STORE-AGAIN"] }, async ({ page, engine: ENGINE, show, openShow }, testInfo) => {
+test("Store layout on a layout of the desk adds no layout; the operator adds 16 layouts with +, and a new engine that opens the show file has the same layouts and the same DMX output; a show file with 12 of them opens, and the 4 free places work", { tag: ["@LAYOUT-BUILT-IN", "@LAYOUT-DATA", "@STORE-AGAIN", "@ARRANGE-READ"] }, async ({ page, engine: ENGINE, show, openShow }, testInfo) => {
   const udp = createSocket("udp4");
   await new Promise<void>((bound) => udp.bind(0, "127.0.0.1", bound));
   const to = `127.0.0.1:${udp.address().port}`;
@@ -757,6 +725,7 @@ test("Store layout on a layout of the desk adds no layout; the operator adds 16 
       await showLayout(page, from);
       await plus.click();
       await expect(pressedButtons, `+ adds the layout ${name} and shows it`).toHaveText([name]);
+      await expectShown(page, REGIONS[from], `the new layout ${name}, added from ${from}`);
     };
     /** The bar has one button for each of the five layouts of the desk, then one for each name of `own`, in this order and no other. All of them are on the screen, and the page does not scroll. */
     const expectButtons = async (own: string[]) => {
@@ -770,7 +739,7 @@ test("Store layout on a layout of the desk adds no layout; the operator adds 16 
       await expect(pressedButtons, `${name} is the pressed button`).toHaveText([name]);
       for (const view of SHOWS[views].shown) await expect(VIEWS[view](page), `${view} shows in ${name}`).toBeVisible();
       for (const view of SHOWS[views].hidden) await expect(VIEWS[view](page), `${view} is not on the page in ${name}`).toBeHidden();
-      await expectRegions(page, REGIONS[views], name);
+      await expectShown(page, REGIONS[views], name);
     };
     /** The debug mode of the output: the Mover is at rest, then the operator plays Cue stack 1 from the stored layout `OWN_PLAYS`, and the output has 255 on its two dimmer channels. */
     const expectPlaysFromStored = async (engine: string) => {
@@ -897,7 +866,7 @@ const OLD_LISTS: Array<{ name: string; views: string[]; shows: DataView[] }> = [
 // and 4 stored layouts with a list of views and no regions. The show file opens. Strip shows its views in its regions, and each list shows its views, each in a region of its own that covers no other view. Playback in a list is the view Masters.
 // The operator sets the Mover to full. A press on each layout button changes no value. "+" adds a layout from the layout that shows, with its regions: a copy of Strip has the regions of Strip, and a copy of a list has the regions that its list showed (STORE-AGAIN).
 // The show file keeps them as data: 12 columns, 8 rows, and the regions with the name Masters. A new engine opens a copy of the file, and each layout button shows the same regions as before.
-test("the desk draws a stored layout from its regions in the show file, a show file with a list of views opens and each view gets a region, and + adds a layout with the regions of the layout that shows", { tag: ["@LAYOUT-DATA", "@STORE-AGAIN"] }, async ({ page, openShow }, testInfo) => {
+test("the desk draws a stored layout from its regions in the show file, a show file with a list of views opens and each view gets a region, and + adds a layout with the regions of the layout that shows", { tag: ["@LAYOUT-DATA", "@STORE-AGAIN", "@ARRANGE-READ"] }, async ({ page, openShow }, testInfo) => {
   const udp = createSocket("udp4");
   await new Promise<void>((bound) => udp.bind(0, "127.0.0.1", bound));
   const to = `127.0.0.1:${udp.address().port}`;
@@ -931,6 +900,7 @@ test("the desk draws a stored layout from its regions in the show file, a show f
         }
       }
       expect(await scrolls(page), `the page does not scroll in ${name}`).toBe(false);
+      await checkLayout(page, name);
       await expect.poll(() => levels(engine), { message: `${name} changes no value` }).toEqual(levelsOf(255));
     };
     /** The debug mode of the output is on in Outputs. */
@@ -956,11 +926,9 @@ test("the desk draws a stored layout from its regions in the show file, a show f
     // Strip shows its regions from the show file, and each list shows its views. The layouts of the desk keep their own regions.
     await press("Strip", ["Masters", "Execute", "Running"], OPENED);
     await expectRegions(page, STRIP, "Strip");
-    const defaults: Record<string, Partial<Record<DataView, Rect>>> = {};
     for (const { name, shows } of OLD_LISTS) {
       await press(name, shows, OPENED);
       await expectDefaultRegions(page, shows, name);
-      defaults[name] = Object.fromEntries(await Promise.all(shows.map(async (view) => [view, await viewRect(page, view)])));
     }
     for (const layout of LAYOUTS) {
       await press(layout, Object.keys(REGIONS[layout]) as DataView[], OPENED);
@@ -974,6 +942,7 @@ test("the desk draws a stored layout from its regions in the show file, a show f
       await buttonOf(from).click();
       await plus.click();
       await expect(pressedButtons, `+ adds the layout ${name} and shows it`).toHaveText([name]);
+      await checkLayout(page, `the new layout ${name}, added from ${from}`);
     };
     await addFrom("Strip", copies[0]);
     await addFrom("Old show", copies[1]);
@@ -1025,10 +994,10 @@ test("the desk draws a stored layout from its regions in the show file, a show f
     }
     await press(copies[1], OLD_LISTS[0].shows, AGAIN);
     await expectRegions(page, regionsIn(oldCopy), "the copy of Old show after the show file opens again");
-    // Each list gets the same default regions as before.
+    // Each list gets a region of its own for each view again, and no view covers another view.
     for (const { name, shows } of OLD_LISTS) {
       await press(name, shows, AGAIN);
-      for (const view of shows) expect(await viewRect(page, view), `${view} in ${name} has the same region after the show file opens again`).toEqual(defaults[name][view]);
+      await expectDefaultRegions(page, shows, `${name} after the show file opens again`);
     }
   } finally {
     udp.close();
@@ -1170,7 +1139,7 @@ const EXECUTE_TOOLS = ["Move", "Cue stack options", "Remove", "Used by"] as cons
 // The view at that side gives 1 column or 1 row. When that view has only 1, the desk refuses. A view that gets smaller leaves free cells, and a view has 1 column and 1 row at least. A region with 1 row shows a strip.
 // While Lock is on, the desk refuses Arrange and each change of the layout with "The layout is locked."
 // The operator records Cue stack 1 (the Mover at full) and Cue stack 2 (the Mover at 50%), and stops Cue stack 1: the output has 128 on the two dimmer channels of the Mover, and Cue stack 1 starts with 255.
-test("Arrange and Lock are in the line under the bar; with Arrange on, a cover on each view takes the press and the output continues; the Layout options change the size of the selected view by 1 cell for each press, with the neighbour giving its cell, the refusals, the free cells and the strip; Lock refuses Arrange and each change of the layout", { tag: ["@ARRANGE-SIZE"] }, async ({ page, engine: ENGINE }) => {
+test("Arrange and Lock are in the line under the bar; with Arrange on, a cover on each view takes the press and the output continues; the Layout options change the size of the selected view by 1 cell for each press, with the neighbour giving its cell, the refusals, the free cells and the strip; Lock refuses Arrange and each change of the layout", { tag: ["@ARRANGE-SIZE", "@ARRANGE-READ"] }, async ({ page, engine: ENGINE }) => {
   const udp = createSocket("udp4");
   await new Promise<void>((bound) => udp.bind(0, "127.0.0.1", bound));
   const to = `127.0.0.1:${udp.address().port}`;
@@ -1236,7 +1205,7 @@ test("Arrange and Lock are in the line under the bar; with Arrange on, a cover o
     await expect(stackButton("Cue stack 1")).toHaveAttribute("aria-pressed", "false");
     const output = (why: string) => expect.poll(() => levels(ENGINE), { message: why });
     await output("Cue stack 2 plays the Mover at 50%").toEqual(levelsOf(HALF));
-    await expectRegions(page, REGIONS.Show, "Show before Arrange");
+    await expectShown(page, REGIONS.Show, "Show before Arrange");
 
     // Lock before Arrange: the desk refuses Arrange. Arrange stays off, no region shows, and no view has a cover. The output stays.
     await toggle(lockOf(page), true);
@@ -1255,17 +1224,19 @@ test("Arrange and Lock are in the line under the bar; with Arrange on, a cover o
       await toggle(arrangeOf(page), true);
       await expect(tool, `${name} is off when Arrange is on`).toHaveAttribute("aria-pressed", "false");
       await expect(layoutOptionsOf(page), `Arrange shows the Layout options in the region, not the options of ${name}`).toBeVisible();
+      await expectShown(page, REGIONS.Show, `Show with Arrange on after ${name}`);
       await toggle(arrangeOf(page), false);
       await expect(tool, `${name} stays off when Arrange is off`).toHaveAttribute("aria-pressed", "false");
       expect(await edgeOf(page).isVisible(), `Arrange off closes the region after ${name}`).toBe(false);
+      await expectShown(page, REGIONS.Show, `Show with Arrange off after ${name}`);
     }
 
-    // Arrange on: the Layout options show in the region at the right edge, with the same left edge, right edge and top as the options of a cue stack. The refusal of Lock is gone.
+    // Arrange on: the Layout options show in the region at the right edge, the region of the options of a cue stack. The refusal of Lock is gone.
     await toggle(arrangeOf(page), true);
     await expect(page.getByRole("alert").filter({ hasText: LAYOUT_LOCKED }), "the refusal goes with the next press that works").toHaveCount(0);
     await expect(layoutOptionsOf(page)).toBeVisible();
     const views: DataView[] = ["Execute", "Masters", "Running"];
-    const edgeAt = await expectEdge(page, REGIONS.Show, "Show with Arrange on");
+    await expectShown(page, REGIONS.Show, "Show with Arrange on");
     await expectCovers(page, views, "Show");
     await output("Arrange changes no value").toEqual(levelsOf(HALF));
 
@@ -1308,8 +1279,8 @@ test("Arrange and Lock are in the line under the bar; with Arrange on, a cover o
       if ((await coverOf(page, view).getAttribute("aria-pressed")) !== "true") await coverOf(page, view).click();
     };
     /**
-     * Each row presses the cover of its view, then the control of the Layout options that many times. Then each view is in the regions of the row, in the same region at the right edge,
-     * with a cover on it, and the output has the same values. A region with 1 row shows a strip. A refusal shows its text and changes no region.
+     * Each row presses the cover of its view, then the control of the Layout options that many times. Then each view is in the regions of the row, the shared check reads the layout,
+     * each view has a cover, and the output has the same values. A region with 1 row shows a strip. A refusal shows its text and changes no region.
      */
     const size = async ({ view, step, axis, times, regions, why, refusal, minimum }: Size) => {
       const where = `${view} ${step} ${axis} ${times} times: ${why}`;
@@ -1318,7 +1289,7 @@ test("Arrange and Lock are in the line under the bar; with Arrange on, a cover o
       for (let press = 0; press < times; press += 1) await stepOf(page, step, axis, view).click({ force: minimum });
       if (refusal) await expectRefusal(page, refusal, where);
       else if (!minimum) await expect(page.getByRole("alert").filter({ hasText: "No room" }), `no refusal shows after a change that works: ${where}`).toHaveCount(0);
-      await expectEdge(page, regions, where, edgeAt);
+      await expectShown(page, regions, where);
       await expectCovers(page, Object.keys(regions) as DataView[], where);
       for (const [each, [, , , rows]] of Object.entries(regions) as Array<[DataView, Region]>) if (rows === 1) await expectStrip(page, each, where);
       await output(`The output continues: ${where}`).toEqual(levelsOf(HALF));
@@ -1334,20 +1305,20 @@ test("Arrange and Lock are in the line under the bar; with Arrange on, a cover o
     for (const { step, axis } of LOCKED_STEPS) {
       await stepOf(page, step, axis, "Masters").click();
       await expectRefusal(page, LAYOUT_LOCKED, `${step} ${axis} of Masters while Lock is on`);
-      await expectEdge(page, arranged, `${step} ${axis} of Masters while Lock is on`, edgeAt);
+      await expectShown(page, arranged, `${step} ${axis} of Masters while Lock is on`);
       await output(`A refused step changes no value: ${step} ${axis}`).toEqual(levelsOf(HALF));
     }
     // Lock off: the same step works. Masters grows down into the free row, and Running gives 1 row.
     await toggle(lockOf(page), false);
     await select("Masters");
     await stepOf(page, "More", "rows", "Masters").click();
-    await expectEdge(page, { Execute: [1, 1, 8, 8], Masters: [11, 1, 2, 4], Running: [9, 5, 4, 4] }, "More rows of Masters with Lock off", edgeAt);
+    await expectShown(page, { Execute: [1, 1, 8, 8], Masters: [11, 1, 2, 4], Running: [9, 5, 4, 4] }, "More rows of Masters with Lock off");
 
     // Arrange off: the covers go, the region closes, and the layout keeps the sizes. The views take the press again: the button of Cue stack 1 starts it and stops it.
     await toggle(arrangeOf(page), false);
     expect(await coversOf(page).count(), "Arrange off takes the covers away").toBe(0);
     expect(await edgeOf(page).isVisible(), "Arrange off closes the region").toBe(false);
-    await expectRegions(page, { Execute: [1, 1, 8, 8], Masters: [11, 1, 2, 4], Running: [9, 5, 4, 4] }, "Show after Arrange, with the sizes that the operator set");
+    await expectShown(page, { Execute: [1, 1, 8, 8], Masters: [11, 1, 2, 4], Running: [9, 5, 4, 4] }, "Show after Arrange, with the sizes that the operator set");
     await stackButton("Cue stack 1").click();
     await expect(stackButton("Cue stack 1")).toHaveAttribute("aria-pressed", "true");
     await output("With Arrange off, the button of Cue stack 1 starts it").toEqual(levelsOf(FULL));
@@ -1357,16 +1328,16 @@ test("Arrange and Lock are in the line under the bar; with Arrange on, a cover o
     // The region of the options of a cue stack has the place of the Layout options.
     const optionsButton = execute.getByRole("button", { name: "Cue stack options", exact: true });
     await toggle(optionsButton, true);
-    await expectEdge(page, { Execute: [1, 1, 8, 8], Masters: [11, 1, 2, 4], Running: [9, 5, 4, 4] }, "Show with Cue stack options on after Arrange", edgeAt);
+    await expectShown(page, { Execute: [1, 1, 8, 8], Masters: [11, 1, 2, 4], Running: [9, 5, 4, 4] }, "Show with Cue stack options on after Arrange");
     await toggle(optionsButton, false);
 
     // Arrange on again with Lock off: the strip rows. Running gets 1 row, so Masters cannot grow down. Each view with 1 row is a strip, also Execute.
     await toggle(arrangeOf(page), true);
-    await expectEdge(page, { Execute: [1, 1, 8, 8], Masters: [11, 1, 2, 4], Running: [9, 5, 4, 4] }, "Show with Arrange on again", edgeAt);
+    await expectShown(page, { Execute: [1, 1, 8, 8], Masters: [11, 1, 2, 4], Running: [9, 5, 4, 4] }, "Show with Arrange on again");
     for (const row of SIZES_STRIP) await size(row);
     await toggle(arrangeOf(page), false);
     expect(await coversOf(page).count(), "Arrange off takes the covers away").toBe(0);
-    await expectRegions(page, SIZES_STRIP.at(-1)!.regions, "Show after the last change of Arrange");
+    await expectShown(page, SIZES_STRIP.at(-1)!.regions, "Show after the last change of Arrange");
     await output("The output is the same after Arrange").toEqual(levelsOf(HALF));
   } finally {
     udp.close();
@@ -1486,7 +1457,7 @@ const PROGRAMMER_ROWS: Arranged[] = [
 // The desk refuses with "The view covers another view." and "The view goes past the edge of the desk." While Lock is on, the desk refuses each of these changes with "The layout is locked."
 // The operator records Cue stack 1 (the Mover at full) and Cue stack 2 (the Mover at 50%), and stops Cue stack 1. The output has 128 on the two dimmer channels of the Mover, with Debug on in Outputs.
 // In Show with Arrange on, the operator hides, shows, swaps and moves views. After each change the regions on the screen, the covers and the output have the exact values. Programmer and Outputs keep their state while they do not show.
-test("with Arrange on, Hide view takes the selected view out of the layout and the view keeps its state; a press on a free cell lists the views that do not show and shows one in the free region; View in this region puts a view in the region of the selected view; a press on a free cell moves the selected view; the desk refuses a view that covers another view or goes past the edge, and Lock refuses each change; the output continues", { tag: ["@ARRANGE-VIEWS"] }, async ({ page, engine: ENGINE }) => {
+test("with Arrange on, Hide view takes the selected view out of the layout and the view keeps its state; a press on a free cell lists the views that do not show and shows one in the free region; View in this region puts a view in the region of the selected view; a press on a free cell moves the selected view; the desk refuses a view that covers another view or goes past the edge, and Lock refuses each change; the output continues", { tag: ["@ARRANGE-VIEWS", "@ARRANGE-READ"] }, async ({ page, engine: ENGINE }) => {
   const udp = createSocket("udp4");
   await new Promise<void>((bound) => udp.bind(0, "127.0.0.1", bound));
   const to = `127.0.0.1:${udp.address().port}`;
@@ -1526,10 +1497,10 @@ test("with Arrange on, Hide view takes the selected view out of the layout and t
     await expect(running.getByRole("listitem")).toHaveCount(1);
     await output("Cue stack 2 plays the Mover at 50%").toEqual(levelsOf(HALF));
 
-    // Arrange on in Show. The region at the right edge shows the Layout options, and it keeps its place in each step.
+    // Arrange on in Show. The region at the right edge shows the Layout options, and the shared check reads the layout after each step.
     await toggle(arrangeOf(page), true);
     let current: Regions = REGIONS.Show;
-    const edgeAt = await expectEdge(page, current, "Show with Arrange on");
+    await expectShown(page, current, "Show with Arrange on");
     /** The level of the Mover that the cue stacks that play give. */
     let playing = HALF;
 
@@ -1544,7 +1515,7 @@ test("with Arrange on, Hide view takes the selected view out of the layout and t
     };
     /** The regions, the covers, the views that do not show, and the output are as they must be after a change, or after a refusal. */
     const expectLayout = async (regions: Regions, where: string) => {
-      await expectEdge(page, regions, where, edgeAt);
+      await expectShown(page, regions, where);
       await expectCovers(page, Object.keys(regions) as DataView[], where);
       for (const view of DATA_VIEWS) if (!(view in regions)) await expectHidden(page, view, where);
       await output(`The output continues: ${where}`).toEqual(levelsOf(playing));
@@ -1629,7 +1600,7 @@ test("with Arrange on, Hide view takes the selected view out of the layout and t
     // Arrange off: the covers go, and the layout keeps the regions. The button of Cue stack 1 in Execute starts it and stops it.
     await toggle(arrangeOf(page), false);
     expect(await coversOf(page).count(), "Arrange off takes the covers away").toBe(0);
-    await expectRegions(page, current, "Show after Arrange off");
+    await expectShown(page, current, "Show after Arrange off");
     await stackButton("Cue stack 1").click();
     await expect(stackButton("Cue stack 1")).toHaveAttribute("aria-pressed", "true");
     await output("With Arrange off, the button of Cue stack 1 starts it").toEqual(levelsOf(FULL));
@@ -1643,14 +1614,14 @@ test("with Arrange on, Hide view takes the selected view out of the layout and t
     await groupName.fill("Gig movers");
     await toggle(arrangeOf(page), true);
     current = REGIONS.Programmer;
-    await expectEdge(page, current, "Programmer with Arrange on", edgeAt);
+    await expectShown(page, current, "Programmer with Arrange on");
     await arrange(PROGRAMMER_ROWS[0]);
     await arrange(PROGRAMMER_ROWS[1]);
     await expect(line.getByTestId(`debug-${OUTPUT}`), "Outputs keeps Debug on while it does not show").toHaveCount(1);
     await arrange(PROGRAMMER_ROWS[2]);
     await expect(groupName, "Programmer keeps the group name that the operator typed while it does not show").toHaveValue("Gig movers");
     await toggle(arrangeOf(page), false);
-    await expectRegions(page, current, "Programmer after Arrange off");
+    await expectShown(page, current, "Programmer after Arrange off");
     await output("The output is the same after Arrange").toEqual(levelsOf(HALF));
   } finally {
     udp.close();
@@ -1754,7 +1725,7 @@ const GRID_LEAST: GridRow[] = [
 // The operator records Cue stack 1 (the Mover at full) and Cue stack 2 (the Mover at 50%), and stops Cue stack 1: the output has 128 on the two dimmer channels of the Mover, with Debug on in Outputs.
 // In Show with Arrange on, the operator steps the grid up to 16 columns and 12 rows, back down, and to 6 columns and 4 rows. After each press the regions on the screen, the free cells, the covers and the output have the exact values.
 // "+" adds a layout with the grid that shows (STORE-AGAIN): a new engine that opens a copy of the show file draws the stored layout on its grid, and a press on Execute there gives the Mover.
-test("with Arrange on, the Layout options step the columns and rows of the layout that shows by 1 cell for each press, with free new columns and rows, the limits of 6 to 16 columns and 4 to 12 rows, the refusal of a step that cuts a view, and Lock; the output continues, and + keeps the grid in the show file", { tag: ["@LAYOUT-GRID", "@STORE-AGAIN"] }, async ({ page, openShow }, testInfo) => {
+test("with Arrange on, the Layout options step the columns and rows of the layout that shows by 1 cell for each press, with free new columns and rows, the limits of 6 to 16 columns and 4 to 12 rows, the refusal of a step that cuts a view, and Lock; the output continues, and + keeps the grid in the show file", { tag: ["@LAYOUT-GRID", "@STORE-AGAIN", "@ARRANGE-READ"] }, async ({ page, openShow }, testInfo) => {
   const udp = createSocket("udp4");
   await new Promise<void>((bound) => udp.bind(0, "127.0.0.1", bound));
   const to = `127.0.0.1:${udp.address().port}`;
@@ -1804,7 +1775,7 @@ test("with Arrange on, the Layout options step the columns and rows of the layou
     await toggle(arrangeOf(page), true);
     let size = g(COLUMNS, ROWS);
     let current: Regions = REGIONS.Show;
-    const edgeAt = await expectEdge(page, current, "Show with Arrange on");
+    await expectShown(page, current, "Show with Arrange on");
     await expectSelected(page, undefined, ["Execute", "Masters", "Running"], "after Arrange on");
     for (const word of ["Columns", "Rows"]) {
       expect(await textOf(page, word).count(), `the Layout options have ${word} of the layout with no view selected`).toBe(1);
@@ -1821,7 +1792,7 @@ test("with Arrange on, the Layout options step the columns and rows of the layou
     };
     /** The regions, the free cells, the covers, the views that do not show, and the output are as they must be after a press, or after a refusal. */
     const expectLayout = async (regions: Regions, grid: Grid, where: string) => {
-      await expectEdge(page, regions, where, edgeAt, grid);
+      await expectShown(page, regions, where, grid);
       await expectCovers(page, Object.keys(regions) as DataView[], where);
       for (const view of DATA_VIEWS) if (!(view in regions)) await expectHidden(page, view, where);
       await expectFree(page, grid, regions, where);
@@ -1885,7 +1856,7 @@ test("with Arrange on, the Layout options step the columns and rows of the layou
     // Arrange off: the covers go, and the layout keeps the grid. Execute fills the 6 columns and 4 rows. A press on the button of Cue stack 1 starts it and stops it.
     await toggle(arrangeOf(page), false);
     expect(await coversOf(page).count(), "Arrange off takes the covers away").toBe(0);
-    await expectRegions(page, EXECUTE_SMALL, "Show with the grid that the operator set", g(6, 4));
+    await expectShown(page, EXECUTE_SMALL, "Show with the grid that the operator set", g(6, 4));
     await stackButton("Cue stack 1").click();
     await expect(stackButton("Cue stack 1")).toHaveAttribute("aria-pressed", "true");
     await output("With Arrange off, the button of Cue stack 1 starts it").toEqual(levelsOf(FULL));
@@ -1898,12 +1869,13 @@ test("with Arrange on, the Layout options step the columns and rows of the layou
     const buttonOf = (name: string) => barOf(page).getByRole("button", { name, exact: true });
     expect(await plusOf(page).count(), "the bar has the button +").toBe(1);
     await plusOf(page).click();
+    await expectShown(page, EXECUTE_SMALL, `${small} after +`, g(6, 4));
     await expect.poll(() => ownIn(written).map((entry) => entry.name), { message: "The show file keeps the stored layout" }).toEqual([small]);
     expect(dataIn(ownIn(written)[0]), "the show file keeps the grid and the region").toEqual({ name: small, columns: 6, rows: 4, regions: linesOf(regionsOf(EXECUTE_SMALL)) });
     await showLayout(page, "Show");
-    await expectRegions(page, REGIONS.Show, "Show after the stored layout");
+    await expectShown(page, REGIONS.Show, "Show after the stored layout");
     await buttonOf(small).click();
-    await expectRegions(page, EXECUTE_SMALL, small, g(6, 4));
+    await expectShown(page, EXECUTE_SMALL, small, g(6, 4));
     await output("+ and a press on a layout button change no value").toEqual(levelsOf(HALF));
 
     // A new engine opens a copy of the show file, and the page has no browser storage. The layout button comes back with its grid, and a press on Execute there gives the Mover.
@@ -1921,14 +1893,14 @@ test("with Arrange on, the Layout options step the columns and rows of the layou
     await debugOn();
     await output("The Mover is at rest in the new engine", AGAIN).toEqual(levelsOf(0));
     await buttonOf(small).click();
-    await expectRegions(page, EXECUTE_SMALL, `${small} after the show file opens again`, g(6, 4));
+    await expectShown(page, EXECUTE_SMALL, `${small} after the show file opens again`, g(6, 4));
     await stackButton("Cue stack 1").click();
     await expect(stackButton("Cue stack 1")).toHaveAttribute("aria-pressed", "true");
     await output("Execute in the stored grid starts Cue stack 1: the Mover is at full", AGAIN).toEqual(levelsOf(FULL));
     await stackButton("Cue stack 1").click();
     await output("Execute in the stored grid stops Cue stack 1: the Mover is at rest", AGAIN).toEqual(levelsOf(0));
     await showLayout(page, "Show");
-    await expectRegions(page, REGIONS.Show, "Show after the show file opens again");
+    await expectShown(page, REGIONS.Show, "Show after the show file opens again");
   } finally {
     udp.close();
   }
@@ -1996,7 +1968,7 @@ const removeAnyOf = (page: Page) => edgeOf(page).getByRole("button", { name: /^(
 // A press on a layout button shows the layout as the show file holds it. "Rename", "Reset layout" and "Remove layout" are in the Layout options: Rename and Remove layout are off for a layout of the desk, Reset layout is off for a stored layout.
 // The layout buttons are in the group "Layouts", in 2 lines when 1 line is too short. While Lock is on, the desk refuses each of these changes with "The layout is locked."
 // The operator sets the Mover to full in Programmer: it stays at 255 in each step, and the output has the exact value after each press. A new engine that opens a copy of the show file has the same layouts, and the same DMX output.
-test("Store layout stores the layout that shows in its place; + adds a layout with the next free number; the lit layout button has a mark while its layout has a change that is not stored; Rename, Reset layout and Remove layout work in the Layout options and are off where they cannot work; the layout buttons wrap to 2 lines; Lock refuses each change; the show file keeps them", { tag: ["@STORE-AGAIN"] }, async ({ page, engine: ENGINE, show, openShow }, testInfo) => {
+test("Store layout stores the layout that shows in its place; + adds a layout with the next free number; the lit layout button has a mark while its layout has a change that is not stored; Rename, Reset layout and Remove layout work in the Layout options and are off where they cannot work; the layout buttons wrap to 2 lines; Lock refuses each change; the show file keeps them", { tag: ["@STORE-AGAIN", "@ARRANGE-READ"] }, async ({ page, engine: ENGINE, show, openShow }, testInfo) => {
   const udp = createSocket("udp4");
   await new Promise<void>((bound) => udp.bind(0, "127.0.0.1", bound));
   const to = `127.0.0.1:${udp.address().port}`;
@@ -2042,22 +2014,17 @@ test("Store layout stores the layout that shows in its place; + adds a layout wi
     /** The level of the Mover that the output must have: full while the programmer holds it, 0 in a new engine. */
     let mover = 255;
     const output = (why: string) => expect.poll(() => levels(engine), { message: why }).toEqual(levelsOf(mover));
-    let edgeAt: Rect;
-    /** The layout that shows has `regions` on the screen: the region at the right edge shows with Arrange on, and then it keeps its place. */
-    const expectRegionsNow = async (regions: Regions, where: string) => {
-      if (await edgeOf(page).isVisible()) await expectEdge(page, regions, where, edgeAt);
-      else await expectRegions(page, regions, where);
-    };
     /**
      * The desk after a step: the layout button `lit` is the only lit one and its layout shows `regions`, and the layout buttons are those of `names()`.
-     * The mark of a change that is not stored is on `lit` when `changed`, and on no layout button else. The mark has no text, so each button keeps its name. The output continues.
+     * The mark of a change that is not stored is on `lit` when `changed`, and on no layout button else. The mark has no text, so each button keeps its name.
+     * The shared check reads the layout, with the region at the right edge while Arrange is on. The output continues.
      */
     const expectDesk = async (lit: string, regions: Regions, changed: boolean, where: string, lines?: number) => {
       await expectBar(page, names(), lines, where);
       for (const name of names()) await expect(buttonOf(name), `${name} is ${name === lit ? "" : "not "}the lit layout button in ${where}`).toHaveAttribute("aria-pressed", String(name === lit));
       await expect(changedOf(page), `the mark of a change that is not stored is ${changed ? "on the lit layout button" : "on no layout button"} in ${where}`).toHaveCount(changed ? 1 : 0);
       if (changed) await expect(buttonOf(lit).getByTestId("layout-changed"), `the mark is on ${lit} and shows in ${where}`).toBeVisible();
-      await expectRegionsNow(regions, where);
+      await expectShown(page, regions, where);
       await output(`The output continues in ${where}`);
     };
     /** The engine and the show file keep the layouts of the operator in `own`, in their order. */
@@ -2090,7 +2057,7 @@ test("Store layout stores the layout that shows in its place; + adds a layout wi
 
     // A change of Show that is not stored: Masters has 1 row. The lit button of Show has the mark, and no other button has it.
     await arrange(true);
-    edgeAt = await expectEdge(page, REGIONS.Show, "Show with Arrange on");
+    await expectShown(page, REGIONS.Show, "Show with Arrange on");
     await change("Masters", "Fewer", "rows", 2);
     await expectDesk("Show", SHOW_STRIP, true, "Show with a change that is not stored");
     await arrange(false);
@@ -2441,7 +2408,7 @@ function gridAfter(count: number): Grid {
 // In Show with Arrange on, the operator makes 10 changes: each kind of step of Arrange. A refusal and a press that changes nothing are no change. Then Undo takes the changes back one after the other, with Arrange on and with Arrange off.
 // A press on a layout button removes a change that was not stored: Undo gives it back and the layout that had it shows again. A press on a layout button that removes no change is no change.
 // A page that opens again has no change to undo. After 51 changes the desk keeps the last 50. A layout that the operator removes has no change in Undo, also not after "+" gives its number to a new layout.
-test("Undo in the line under the bar takes back the last change of the layout that shows, with Arrange on and off, and gives back a change that a press on a layout button removed; with no change it is off and says No change to undo; a refusal and a press that changes nothing are no change; the desk keeps the last 50 changes while it is open; Undo does not bring a removed layout back; Lock refuses Undo; the output continues", { tag: ["@LAYOUT-UNDO"] }, async ({ page, engine: ENGINE }) => {
+test("Undo in the line under the bar takes back the last change of the layout that shows, with Arrange on and off, and gives back a change that a press on a layout button removed; with no change it is off and says No change to undo; a refusal and a press that changes nothing are no change; the desk keeps the last 50 changes while it is open; Undo does not bring a removed layout back; Lock refuses Undo; the output continues", { tag: ["@LAYOUT-UNDO", "@ARRANGE-READ"] }, async ({ page, engine: ENGINE }) => {
   const udp = createSocket("udp4");
   await new Promise<void>((bound) => udp.bind(0, "127.0.0.1", bound));
   const to = `127.0.0.1:${udp.address().port}`;
@@ -2463,7 +2430,6 @@ test("Undo in the line under the bar takes back the last change of the layout th
     const push = (before: Desk) => {
       history = [...history, before].slice(-MOST_UNDO);
     };
-    let edgeAt: Rect | undefined;
 
     const buttonOf = (name: string) => barOf(page).getByRole("button", { name, exact: true });
     const arranging = async () => (await arrangeOf(page).getAttribute("aria-pressed")) === "true";
@@ -2494,12 +2460,11 @@ test("Undo in the line under the bar takes back the last change of the layout th
       for (const name of names()) await expect(buttonOf(name), `${name} is ${name === now.lit ? "" : "not "}the lit layout button in ${where}`).toHaveAttribute("aria-pressed", String(name === now.lit));
       await expect(changedOf(page), `the mark of a change that is not stored is ${changed ? "on the lit layout button" : "on no layout button"} in ${where}`).toHaveCount(changed ? 1 : 0);
       if (changed) await expect(buttonOf(now.lit).getByTestId("layout-changed"), `the mark is on ${now.lit} and shows in ${where}`).toBeVisible();
+      await expectShown(page, now.regions, where, now.grid);
       if (await edgeOf(page).isVisible()) {
-        edgeAt = await expectEdge(page, now.regions, where, edgeAt, now.grid);
         await expectFree(page, now.grid, now.regions, where);
         await expectCovers(page, Object.keys(now.regions) as DataView[], where);
       } else {
-        await expectRegions(page, now.regions, where, now.grid);
         expect(await coversOf(page).count(), `with Arrange off, no view has a cover in ${where}`).toBe(0);
       }
       await expectUndo(page, history.length > 0, where);
@@ -2718,6 +2683,8 @@ test("Undo in the line under the bar takes back the last change of the layout th
       push(now);
       now = { lit: "Show", grid: gridAfter(count), regions: REGIONS.Show };
       await expectFree(page, now.grid, now.regions, `change ${count} of the round`);
+      // The shared check reads the layout at each corner of the round: 16 columns and 8 rows, 16 columns and 12 rows, and back.
+      if (count % 4 === 0) await checkLayout(page, `change ${count} of the round`);
     }
     await expectDesk("Show after 51 changes");
     expect(history.length, `Undo keeps ${MOST_UNDO} changes`).toBe(MOST_UNDO);
@@ -2778,6 +2745,12 @@ const addButton = (css: Record<string, string>, wrap?: Record<string, string>) =
     parent.append(button);
     if (wrap) view.append(parent);
   }, { css, wrap });
+
+/** Turns Arrange on, then makes the fault: a cover is on each view, and the Layout options show in the region at the right edge (ARRANGE-READ). */
+const whileArranging = (fault: (page: Page) => Promise<void>) => async (page: Page) => {
+  await toggle(arrangeOf(page), true);
+  await fault(page);
+};
 
 /** Adds a cell to Execute with the text `words` in the style `css`, on the ground `ground`. With `fader`, the cell holds a fader. */
 const addCell = (words: string, css: Record<string, string>, ground: string, fader = false) => (page: Page) =>
@@ -2842,6 +2815,24 @@ const READ_ROWS: ReadRow[] = [
   { why: "a note in Execute that ends with an ellipsis on purpose is not a fault", tag: ["@STACK-LABEL-FIT"], layout: "Show", fault: addCell(LONG_TEXT, { ...CUT, textOverflow: "ellipsis" }, INK), presses: ["useLayout"], target: "Show", fails: false },
   { why: "the value of a fader in Execute in the colour of its ground cannot be read", tag: ["@STACK-LABEL-FIT"], layout: "Show", fault: addCell("50", { color: PAPER }, PAPER, true), presses: ["useLayout"], target: "Show", fails: /50\W+in Execute has a contrast of 1\.00 to 1/ },
   { why: "the value of a fader in Execute in ink on paper can be read", tag: ["@STACK-LABEL-FIT"], layout: "Show", fault: addCell("50", { color: INK }, PAPER, true), presses: ["useLayout"], target: "Show", fails: false },
+  // ARRANGE-READ: while Arrange is on, a cover on each view takes the press. The check presses the cover of each view, and not the controls under it. The region at the right edge and the free cells are read as the views are.
+  { why: "with Arrange on, a control under the cover of its view is not a fault: the check presses the cover", tag: ["@ARRANGE-READ"], layout: "Show", fault: whileArranging(putOver(releaseAllOf)), presses: ["useLayout"], target: "Show", fails: false },
+  { why: "with Arrange on, a cover that another element covers", tag: ["@ARRANGE-READ"], layout: "Show", fault: whileArranging(putOver((page) => coverOf(page, "Execute"))), presses: ["useLayout"], target: "Show", fails: /Arrange: Execute in Execute is covered by/ },
+  { why: "with Arrange on, a control in the region at the right edge under a cover", tag: ["@ARRANGE-READ"], layout: "Show", fault: whileArranging(putOver((page) => gridStepOf(page, "More", "columns"))), presses: ["useLayout"], target: "Show", fails: /in the region at the right edge is covered by/ },
+  { why: "with Arrange on, a view that covers the region at the right edge", tag: ["@ARRANGE-READ"], layout: "Show", fault: whileArranging(restyleView("Masters", { width: "calc(100% + 600px)", zIndex: "10" })), presses: ["useLayout"], target: "Show", fails: /Masters covers the region at the right edge/ },
+  {
+    why: "with Arrange on, a free cell under a cover",
+    tag: ["@ARRANGE-READ"],
+    layout: "Show",
+    fault: whileArranging(async (page) => {
+      await coverOf(page, "Execute").click();
+      await stepOf(page, "Fewer", "columns", "Execute").click();
+      await putOver((again) => again.getByRole("button", { name: "Free cell at column 9, row 1", exact: true }))(page);
+    }),
+    presses: ["useLayout"],
+    target: "Show",
+    fails: /Free cell at column 9, row 1 is covered by/,
+  },
 ];
 
 /** Each text in the display font of the desk that does not show in full: a value or a tab. A hidden text is not in the list, and a text that ends with an ellipsis on purpose is cut to its side only. */

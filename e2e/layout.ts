@@ -20,7 +20,9 @@ const CONTROLS = 'button, input:not([type="hidden"]), select, textarea, a[href],
  * The faults of the layout that shows, in words, with no fault when the list is empty. One page evaluation reads the page:
  * - each view is in its region of the layout, and no view covers another view or the bar;
  * - each control in the bar and the line under it is in the window and not covered;
- * - each control in a view can be reached in its region with a scroll, and no view overflows to the side. While Arrange is on, a cover on each view takes the press on purpose;
+ * - each control in a view can be reached in its region with a scroll, and no view overflows to the side. While Arrange is on, a cover on each view takes the press on purpose, so the check presses the cover and not the controls under it;
+ * - the region at the right edge, with the options of the tool that is on, is in the window, covers no view and no bar, and each control in it is reached as a control in a view is (ARRANGE-READ);
+ * - each free cell, while Arrange is on, is in the window and not covered, so a press on it takes it (ARRANGE-READ);
  * - each text shows in full. A hidden text is not read. A text that ends with an ellipsis on purpose is not cut to its side. The name that the desk gives to a cue stack, for example "Cue stack 1", and the value of a fader in Execute never end with an ellipsis (STACK-LABEL-FIT). A note that the operator types does;
  * - each text in the cell of a fader in Execute can be read: its colour has a contrast of 4.5 to 1 with its ground (WCAG 2.2, 1.4.3), also when Cue stack options or Move select the cell. The button in the cell has its own check.
  */
@@ -81,6 +83,9 @@ const faultsOf = (page: Page): Promise<string[]> =>
     // The views: each one is in its region of the grid of the layout, and apart from the others and from the bar.
     const layout = document.querySelector('[data-testid="layout"]');
     const panes = [...document.querySelectorAll<HTMLElement>("[data-view]")].filter((pane) => pane.checkVisibility());
+    // The region at the right edge shows the options of the tool that is on. It is not a view: it has no region in the grid, and no view is under it.
+    const EDGE = "the region at the right edge";
+    const edges = [...document.querySelectorAll<HTMLElement>('[data-testid="options-edge"]')].filter((edge) => edge.checkVisibility());
     const bars = [...document.querySelectorAll('[data-testid="bar"], [data-testid="tools"]')].filter((bar) => bar.checkVisibility());
     const regionOf = (pane: Element): Box | undefined => {
       if (!layout) return undefined;
@@ -100,7 +105,12 @@ const faultsOf = (page: Page): Promise<string[]> =>
       if (region && !inside(boxOf(pane), region)) faults.push(`${nameOf(pane)} is not in its region`);
       for (const other of panes.slice(at + 1)) if (overlap(boxOf(pane), boxOf(other))) faults.push(`${nameOf(pane)} covers ${nameOf(other)}`);
       for (const bar of bars) if (overlap(boxOf(pane), boxOf(bar))) faults.push(`${nameOf(pane)} covers ${nameOf(bar)}`);
+      for (const edge of edges) if (overlap(boxOf(pane), boxOf(edge))) faults.push(`${nameOf(pane)} covers ${EDGE}`);
     });
+    for (const edge of edges) {
+      if (!inside(boxOf(edge), { left: 0, top: 0, right: window.innerWidth, bottom: window.innerHeight })) faults.push(`${EDGE} is not in the window`);
+      for (const bar of bars) if (overlap(boxOf(edge), boxOf(bar))) faults.push(`${EDGE} covers ${nameOf(bar)}`);
+    }
 
     // The bar and the line under it: each control is in the window, and the press on it takes it.
     for (const bar of bars)
@@ -110,9 +120,9 @@ const faultsOf = (page: Page): Promise<string[]> =>
         else if (!takes(control, document.elementFromPoint(...centreOf(at)))) faults.push(`${nameOf(control)} in ${bar.getAttribute("data-testid")} is covered by ${nameOf(document.elementFromPoint(...centreOf(at)))}`);
       }
 
-    // A view: no part of it overflows to the side, and a scroll in its region reaches each control.
-    for (const pane of panes) {
-      const view = nameOf(pane);
+    // A view, and the region at the right edge: no part of it overflows to the side, and a scroll in its region reaches each control.
+    for (const pane of [...panes, ...edges]) {
+      const view = edges.includes(pane) ? EDGE : nameOf(pane);
       for (const part of [pane, ...pane.children]) {
         const style = getComputedStyle(part);
         if ((style.overflowX === "auto" || style.overflowX === "scroll") && part.scrollWidth > part.clientWidth + SLACK) faults.push(`${view} overflows to the side`);
@@ -147,6 +157,15 @@ const faultsOf = (page: Page): Promise<string[]> =>
           scroller.scrollTop = top;
         }
       }
+    }
+
+    // A free cell, while Arrange is on: it is in the window, and the press on it takes it.
+    for (const cell of document.querySelectorAll<HTMLElement>(".free-cell")) {
+      if (!cell.checkVisibility()) continue;
+      const at = boxOf(cell);
+      const hit = document.elementFromPoint(...centreOf(at));
+      if (!inside(at, { left: 0, top: 0, right: window.innerWidth, bottom: window.innerHeight })) faults.push(`${nameOf(cell)} is not in the window`);
+      else if (!takes(cell, hit)) faults.push(`${nameOf(cell)} is covered by ${nameOf(hit)}`);
     }
 
     // Each text shows in full: no part of the clip of an element cuts it. An element that ends a text with an ellipsis on purpose cuts it to its side.
@@ -197,9 +216,9 @@ const faultsOf = (page: Page): Promise<string[]> =>
     return faults;
   }, CONTROLS);
 
-/** Reads the layout that shows. It fails with each fault of the layout. Call it after a change in a view that a layout button does not show again, for example after Cue stack options select a cell. */
-export async function checkLayout(page: Page) {
-  expect(await faultsOf(page), "the layout that shows has no fault").toEqual([]);
+/** Reads the layout that shows. It fails with each fault of the layout, and with `where` when it has it. Call it after a change in a view that a layout button does not show again, for example after Cue stack options select a cell. */
+export async function checkLayout(page: Page, where?: string) {
+  expect(await faultsOf(page), `the layout that shows has no fault${where ? ` in ${where}` : ""}`).toEqual([]);
 }
 
 /** Presses the layout button `layout` in the bar. Its layout shows, and the button is pressed. Then it reads the layout. */

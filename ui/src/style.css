@@ -329,6 +329,23 @@ main {
   gap: var(--sp-4);
 }
 
+/* The group picker and the button of Masters are as wide as the view at most, also in a region of 1 column: their words go on a second line when they must. */
+.add-group-master .k-pick-wrap,
+.add-group-master .k-pick {
+  max-width: 100%;
+}
+
+.add-group-master .k-pick[data-kind="segments"] .k-pick-opt {
+  flex: 1 1 auto;
+  min-width: 0;
+  padding: 0 var(--sp-2);
+}
+
+.add-group-master .k-btn {
+  max-width: 100%;
+  white-space: normal;
+}
+
 .status {
   font-size: 13px;
   font-weight: 700;
@@ -545,6 +562,16 @@ main {
   font-size: clamp(10px, calc((100cqw - 12px) / 6.2), 14px);
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+/* The name of a button that does not fit on one line at 10 px goes on a second line, and an ellipsis ends it after that (A 98). */
+.pane:not([data-size="strip"]) .execute-button > .k-btn .k-label {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-height: 1.1;
+  overflow-wrap: anywhere;
+  white-space: normal;
 }
 
 /* Go and Back of a cue stack with cue timing, one above the other, beside its button or fader (A 54). */
