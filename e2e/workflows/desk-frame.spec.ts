@@ -701,7 +701,7 @@ const OWN_PLAYS = OWN.find((own) => own.from === "Stage")!.name;
 // A new engine that opens a copy of the file has the same layouts, in the same order, and the same DMX output: Cue stack 1 plays the Mover at full from a stored layout.
 // A show file that holds 12 of the 16 layouts opens with them: the five buttons of the desk keep their views, and the 4 places that are left are free.
 // LAYOUT-DATA (owner, 2026-12-14; A 78): each layout button shows the regions of its layout, also after the show file opens again. The command Store layout holds the grid and the regions, and a list of views in the show file still opens.
-test("Store layout on a layout of the desk adds no layout; the operator adds 16 layouts with +, and a new engine that opens the show file has the same layouts and the same DMX output; a show file with 12 of them opens, and the 4 free places work", { tag: ["@LAYOUT-BUILT-IN", "@LAYOUT-DATA", "@STORE-AGAIN", "@ARRANGE-READ"] }, async ({ page, engine: ENGINE, show, openShow }, testInfo) => {
+test("Store layout on a layout of the desk adds no layout; the operator adds 16 layouts with +, and a new engine that opens the show file has the same layouts and the same DMX output; a show file with 12 of them opens, and the 4 free places work", { tag: ["@LAYOUT-BUILT-IN", "@LAYOUT-DATA", "@STORE-AGAIN", "@ARRANGE-READ", "@BAR-ROW"] }, async ({ page, engine: ENGINE, show, openShow }, testInfo) => {
   const udp = createSocket("udp4");
   await new Promise<void>((bound) => udp.bind(0, "127.0.0.1", bound));
   const to = `127.0.0.1:${udp.address().port}`;
@@ -866,7 +866,7 @@ const OLD_LISTS: Array<{ name: string; views: string[]; shows: DataView[] }> = [
 // and 4 stored layouts with a list of views and no regions. The show file opens. Strip shows its views in its regions, and each list shows its views, each in a region of its own that covers no other view. Playback in a list is the view Masters.
 // The operator sets the Mover to full. A press on each layout button changes no value. "+" adds a layout from the layout that shows, with its regions: a copy of Strip has the regions of Strip, and a copy of a list has the regions that its list showed (STORE-AGAIN).
 // The show file keeps them as data: 12 columns, 8 rows, and the regions with the name Masters. A new engine opens a copy of the file, and each layout button shows the same regions as before.
-test("the desk draws a stored layout from its regions in the show file, a show file with a list of views opens and each view gets a region, and + adds a layout with the regions of the layout that shows", { tag: ["@LAYOUT-DATA", "@STORE-AGAIN", "@ARRANGE-READ"] }, async ({ page, openShow }, testInfo) => {
+test("the desk draws a stored layout from its regions in the show file, a show file with a list of views opens and each view gets a region, and + adds a layout with the regions of the layout that shows", { tag: ["@LAYOUT-DATA", "@STORE-AGAIN", "@ARRANGE-READ", "@BAR-ROW"] }, async ({ page, openShow }, testInfo) => {
   const udp = createSocket("udp4");
   await new Promise<void>((bound) => udp.bind(0, "127.0.0.1", bound));
   const to = `127.0.0.1:${udp.address().port}`;
@@ -2048,7 +2048,7 @@ const removeAnyOf = (page: Page) => edgeOf(page).getByRole("button", { name: /^(
 // A press on a layout button shows the layout as the show file holds it. "Rename", "Reset layout" and "Remove layout" are in the Layout options: Rename and Remove layout are off for a layout of the desk, Reset layout is off for a stored layout.
 // The layout buttons are in the group "Layouts", in 2 lines when 1 line is too short. While Lock is on, the desk refuses each of these changes with "The layout is locked."
 // The operator sets the Mover to full in Programmer: it stays at 255 in each step, and the output has the exact value after each press. A new engine that opens a copy of the show file has the same layouts, and the same DMX output.
-test("Store layout stores the layout that shows in its place; + adds a layout with the next free number; the lit layout button has a mark while its layout has a change that is not stored; Rename, Reset layout and Remove layout work in the Layout options and are off where they cannot work; the layout buttons wrap to 2 lines; Lock refuses each change; the show file keeps them", { tag: ["@STORE-AGAIN", "@ARRANGE-READ"] }, async ({ page, engine: ENGINE, show, openShow }, testInfo) => {
+test("Store layout stores the layout that shows in its place; + adds a layout with the next free number; the lit layout button has a mark while its layout has a change that is not stored; Rename, Reset layout and Remove layout work in the Layout options and are off where they cannot work; the layout buttons wrap to 2 lines; Lock refuses each change; the show file keeps them", { tag: ["@STORE-AGAIN", "@ARRANGE-READ", "@BAR-ROW"] }, async ({ page, engine: ENGINE, show, openShow }, testInfo) => {
   const udp = createSocket("udp4");
   await new Promise<void>((bound) => udp.bind(0, "127.0.0.1", bound));
   const to = `127.0.0.1:${udp.address().port}`;
@@ -2388,6 +2388,16 @@ test("Store layout stores the layout that shows in its place; + adds a layout wi
     await pressLayout(withProgrammer.name);
     await moverToFull();
     await expectDesk(withProgrammer.name, withProgrammer.regions, false, `${withProgrammer.name} with the Mover at full`, 2);
+
+    // BAR-ROW: with 21 layouts and a long layout name, Blackout, the Grand Master and Release work in the bar in each layout of the desk, and the output has the exact value after each press.
+    expect(names().length, "the desk has 21 layouts").toBe(21);
+    expect(names(), "one of the layouts has the long name").toContain(LONG_NAME);
+    for (const { layout, control, act, mover: level, why } of BAR_ROWS) {
+      await showLayout(page, layout);
+      await act(bar);
+      mover = level;
+      await output(`${control} in ${layout} with 21 layouts and a long layout name: ${why}`);
+    }
   } finally {
     udp.close();
   }
@@ -2787,6 +2797,7 @@ const LONG_TEXT = "A name that is longer than its place";
 const CUT: Record<string, string> = { display: "inline-block", width: "24px", overflow: "hidden", whiteSpace: "nowrap" };
 
 const blackoutOf = (page: Page) => blackout(barOf(page));
+const layoutGroupOf = (page: Page) => barOf(page).getByRole("group", { name: "Layouts", exact: true });
 const releaseOf = (page: Page) => barOf(page).getByRole("button", { name: "Release", exact: true });
 const releaseAllOf = (page: Page) => VIEWS.Running(page).getByRole("button", { name: "Release all", exact: true });
 
@@ -2920,6 +2931,10 @@ const READ_ROWS: ReadRow[] = [
   { why: "a control in a strip of Masters that is taller than its row", tag: ["@REGION-FIT"], layout: "Show", fault: inStrip(addButton({ height: "200px" })), presses: ["useLayout"], target: "Show", fails: /Probe in Masters is not in full in its strip/ },
   { why: "a text in a strip of Masters that goes below its row", tag: ["@REGION-FIT"], layout: "Show", fault: inStrip(addText((page) => VIEWS.Masters(page), { display: "block", marginTop: "200px" })), presses: ["useLayout"], target: "Show", fails: /A name that is longer than its place in Masters is not in full in its strip/ },
   { why: "a strip of Masters with each control in its row", tag: ["@REGION-FIT"], layout: "Show", fault: inStrip(addButton({ height: "16px", minHeight: "0" })), presses: ["useLayout"], target: "Show", fails: false },
+  // BAR-ROW: the bar keeps its parts in one row. It is as high as its tallest part, and the layout buttons are on 2 lines at most, so the bar takes little room from the views.
+  { why: "a bar with the layout buttons in a row of their own: Blackout is above them, and Release and the Grand Master are below them", tag: ["@BAR-ROW"], layout: "Show", fault: restyle(layoutGroupOf, { flexBasis: "100%" }), presses: ["useLayout"], target: "Show", fails: /Blackout and Layouts in the bar are not in one row/ },
+  { why: "a bar that is higher than its tallest part", tag: ["@BAR-ROW"], layout: "Show", fault: restyle(barOf, { minHeight: "50vh" }), presses: ["useLayout"], target: "Show", fails: /The bar is taller than its tallest part/ },
+  { why: "layout buttons on more than 2 lines in the bar", tag: ["@BAR-ROW"], layout: "Show", fault: restyle(layoutGroupOf, { flex: "0 0 100px" }), presses: ["useLayout"], target: "Show", fails: /The layout buttons in the bar are on \d+ lines: 2 lines at most/ },
   // STACK-LABEL-FIT: the name that the desk gives to a cue stack and the value of a fader in Execute show in full and can be read. A note that the operator types may end with an ellipsis.
   { why: "the name of a cue stack in Execute that ends with an ellipsis is cut", tag: ["@STACK-LABEL-FIT"], layout: "Show", fault: addCell("Cue stack 9", { ...CUT, textOverflow: "ellipsis" }, INK), presses: ["useLayout"], target: "Show", fails: /Cue stack 9\W+is cut by/ },
   { why: "a note in Execute that ends with an ellipsis on purpose is not a fault", tag: ["@STACK-LABEL-FIT"], layout: "Show", fault: addCell(LONG_TEXT, { ...CUT, textOverflow: "ellipsis" }, INK), presses: ["useLayout"], target: "Show", fails: false },

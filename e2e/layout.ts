@@ -20,6 +20,7 @@ const CONTROLS = 'button, input:not([type="hidden"]), select, textarea, a[href],
  * The faults of the layout that shows, in words, with no fault when the list is empty. One page evaluation reads the page:
  * - each view is in its region of the layout, and no view covers another view or the bar;
  * - each control in the bar and the line under it is in the window and not covered;
+ * - the parts of the bar, Blackout, the layout buttons, Release and the Grand Master, are in one row. The bar is as high as its tallest part, and the layout buttons are on 2 lines at most. So the bar takes little room from the views (BAR-ROW);
  * - each control in a view can be reached in its region with a scroll, and no view overflows to the side. While Arrange is on, a cover on each view takes the press on purpose, so the check presses the cover and not the controls under it;
  * - each group master fader in Masters shows in full in the region of its view, and so does each control and each text of a strip, a view with 1 row, in Masters, Running and Execute, with no scroll (REGION-FIT);
  * - the region at the right edge, with the options of the tool that is on, is in the window, covers no view and no bar, and each control in it is reached as a control in a view is (ARRANGE-READ);
@@ -120,6 +121,37 @@ const faultsOf = (page: Page): Promise<string[]> =>
         if (!inside(at, { left: 0, top: 0, right: window.innerWidth, bottom: window.innerHeight })) faults.push(`${nameOf(control)} in ${bar.getAttribute("data-testid")} is not in the window`);
         else if (!takes(control, document.elementFromPoint(...centreOf(at)))) faults.push(`${nameOf(control)} in ${bar.getAttribute("data-testid")} is covered by ${nameOf(document.elementFromPoint(...centreOf(at)))}`);
       }
+
+    // The bar keeps its parts in one row: each part shares its height with the part before it. The bar is as high as its tallest part, and the layout buttons are on 2 lines at most, so the views keep their room (BAR-ROW).
+    const main = bars.find((bar) => bar.getAttribute("data-testid") === "bar");
+    if (main) {
+      const parts = [...main.children].filter((part) => part.checkVisibility() && boxOf(part).right - boxOf(part).left > SLACK && boxOf(part).bottom - boxOf(part).top > SLACK);
+      /** The name of a part: its own label, or the label of a control in it, or its first text. */
+      const partName = (part: Element) => {
+        const first = document.createTreeWalker(part, NodeFilter.SHOW_TEXT);
+        let words = "";
+        for (let node = first.nextNode(); node && !words; node = first.nextNode()) words = node.textContent?.trim() ?? "";
+        return part.getAttribute("aria-label") ?? part.querySelector("[aria-label]")?.getAttribute("aria-label") ?? (words || nameOf(part));
+      };
+      parts.slice(1).forEach((part, at) => {
+        const [before, now] = [boxOf(parts[at]), boxOf(part)];
+        if (Math.min(before.bottom, now.bottom) - Math.max(before.top, now.top) <= SLACK) faults.push(`${partName(parts[at])} and ${partName(part)} in the bar are not in one row`);
+      });
+      const style = getComputedStyle(main);
+      const tallest = Math.max(0, ...parts.map((part) => boxOf(part).bottom - boxOf(part).top));
+      if (main.clientHeight - parseFloat(style.paddingTop) - parseFloat(style.paddingBottom) > tallest + SLACK) faults.push("The bar is taller than its tallest part");
+      const group = main.querySelector('[role="group"][aria-label="Layouts"]');
+      let lines = 0;
+      let line = Number.NEGATIVE_INFINITY;
+      for (const button of group ? controlsIn(group) : []) {
+        const at = boxOf(button);
+        if (at.top > line + (at.bottom - at.top) / 2) {
+          lines += 1;
+          line = at.top;
+        }
+      }
+      if (lines > 2) faults.push(`The layout buttons in the bar are on ${lines} lines: 2 lines at most`);
+    }
 
     // A view, and the region at the right edge: no part of it overflows to the side, and a scroll in its region reaches each control.
     for (const pane of [...panes, ...edges]) {

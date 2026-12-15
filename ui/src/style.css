@@ -343,9 +343,13 @@ main {
   font-variant-numeric: tabular-nums;
 }
 
+/* The layout buttons take the room that Blackout, Release and the Grand Master leave, so the 4 parts of the bar stay in one row. The buttons go on a second line when one line is too short (BAR-ROW). */
 .bar-layouts {
   display: flex;
+  flex: 1 1 0;
   flex-wrap: wrap;
+  justify-content: center;
+  min-width: 0;
   gap: var(--sp-1);
 }
 
