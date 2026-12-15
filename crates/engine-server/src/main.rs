@@ -18,7 +18,8 @@
 
 #![forbid(unsafe_code)]
 
-use engine::{Counters, Engine, Lateness, MAX_OUTPUTS, OutputNumber, TickFailed, Universes};
+use engine::{Engine, Lateness, TickFailed};
+use engine_core::{Counters, MAX_OUTPUTS, OutputNumber, Universes};
 use engine_server::Virtual;
 use engine_server::show::Source;
 use std::fs::{File, TryLockError};
@@ -202,7 +203,7 @@ fn settings(args: &[String]) -> Result<Settings, String> {
                     .parse()
                     .ok()
                     .and_then(Universes::new)
-                    .ok_or(format!("universes are 1 to {}", engine::MAX_UNIVERSES))?;
+                    .ok_or(format!("universes are 1 to {}", engine_core::MAX_UNIVERSES))?;
             }
             "--fixtures" => settings.fixtures = Some(PathBuf::from(value)),
             "--show" | "--show-locator" if settings.show.is_some() => {

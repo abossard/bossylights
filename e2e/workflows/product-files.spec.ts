@@ -12,6 +12,8 @@ const SERVER = "crates/engine-server/src/lib.rs";
 const EXAMPLE = "crates/engine-server/examples/send_to_frame.rs";
 const SHOW_LIB = "crates/show-file/src/lib.rs";
 const ROWS_TESTS = "crates/show-file/tests/rows.rs";
+const SERVER_SRC = "crates/engine-server/src";
+const SERVER_MANIFEST = "crates/engine-server/Cargo.toml";
 const WAVE = "a_wave_with_four_swatches_fits_the_room_of_a_row";
 
 /** The names of the test functions in a Rust source: each `fn` after a `#[test]` or `#[tokio::test]` attribute and the attributes below it. */
@@ -25,6 +27,34 @@ const codeOf = (source: string) =>
     .split("\n")
     .map((line) => line.replace(/(^|\s)\/\/.*$/, "$1"))
     .join("\n");
+
+/** The paths that the tree of a `use` names, one for each leaf: `a::{b, c::d as e}` gives `a::b` and `a::c::d`. A `self` leaf gives its module. */
+const leaves = (tree: string, prefix = ""): string[] => {
+  const parts: string[] = [];
+  let depth = 0;
+  let start = 0;
+  for (let at = 0; at <= tree.length; at++) {
+    if (tree[at] === "{") depth++;
+    else if (tree[at] === "}") depth--;
+    else if (at === tree.length || (tree[at] === "," && depth === 0)) {
+      parts.push(tree.slice(start, at));
+      start = at + 1;
+    }
+  }
+  return parts.flatMap((part) => {
+    const brace = part.indexOf("{");
+    if (brace >= 0) return leaves(part.slice(brace + 1, part.lastIndexOf("}")), prefix + part.slice(0, brace).replace(/\s/g, ""));
+    const name = part.replace(/\s+as\s+\w+\s*$/, "").replace(/\s/g, "");
+    return name === "" ? [] : [(prefix + name).replace(/::self$/, "")];
+  });
+};
+
+/** The paths of the other crates of the workspace that a Rust source names, from its `use` statements and from its written paths. The source has no comment. */
+const pathsOf = (code: string, crates: Set<string>): string[] => {
+  const used = [...code.matchAll(/^[ \t]*(?:pub(?:\([^)]*\))?\s+)?use\s+([^;]+);/gm)].flatMap((found) => leaves(found[1]));
+  const written = [...code.replace(/^[ \t]*(?:pub(?:\([^)]*\))?\s+)?use\s+[^;]+;/gm, "").matchAll(/(?<![:\w])(\w+)((?:::\w+)+)/g)].map((found) => found[0]);
+  return [...used, ...written].filter((path) => crates.has(path.split("::")[0]));
+};
 
 /**
  * The text of one Rust test: its doc comment, its attribute and its body.
@@ -88,4 +118,39 @@ test("the room of a row is `LOOKS_ROOM` less one sum: `LOOKS_ROOM` adds one publ
   const named = publicConstantsIn(lib, wave).filter((name) => name !== "LOOKS_ROOM");
   expect.soft(named, `${WAVE} names ${named.join(", ")}. It must name the one sum of the rooms: ${terms.join(", ")}`).toEqual(terms);
   expect.soft(lib, `${SHOW_LIB} makes the sum public: \`pub const ${terms[0] ?? ""}\``).toMatch(new RegExp(`pub const ${terms[0] ?? "NO_SUM"}\\b`));
+});
+
+test("the `src` files of `engine-server` name each item at the crate that defines it, and `looks` is a direct dependency of `engine-server`", { tag: ["@ONE-PATH-USERS"] }, () => {
+  // A crate that only re-exports an item (`pub use`) does not define it: no `pub struct`, `pub fn`, `pub const` or `pub mod` of that name is in its source.
+  const folders = readdirSync(CRATES).filter((name) => existsSync(join(CRATES, name, "Cargo.toml")) && name !== "engine-server");
+  const crates = new Set(folders.map((name) => name.replaceAll("-", "_")));
+  const sources = new Map(folders.map((name) => [name.replaceAll("-", "_"), rustFiles(join(CRATES, name, "src")).map((path) => codeOf(readFileSync(path, "utf8"))).join("\n")]));
+  const defines = (crate: string, name: string) => new RegExp(`\\bpub(?:\\([^)]*\\))?\\s+(?:(?:const|async|unsafe)\\s+)*(?:struct|enum|trait|type|const|static|fn|union|mod|macro_rules!?)\\s+${name}\\b`).test(sources.get(crate) ?? "");
+  const definers = (name: string) => [...crates].filter((crate) => defines(crate, name)).join(", ") || "no crate";
+  const files = rustFiles(SERVER_SRC);
+  expect(files.length, `${SERVER_SRC} has source files`).toBeGreaterThan(0);
+
+  const wrong: string[] = [];
+  for (const file of files) {
+    for (const path of new Set(pathsOf(codeOf(readFileSync(file, "utf8")), crates))) {
+      const [crate, ...names] = path.split("::");
+      if (names.includes("*")) {
+        wrong.push(`${file}: \`${path}\` is a glob, so it does not name each item`);
+        continue;
+      }
+      // Check each name up to the first type or constant: a module or a function must be in the crate, and so must the type below the module.
+      for (const name of names) {
+        if (!defines(crate, name)) {
+          wrong.push(`${file}: \`${path}\` names \`${name}\` at \`${crate}\`, which does not define it (defined in: ${definers(name)})`);
+          break;
+        }
+        if (/^[A-Z]/.test(name)) break;
+      }
+    }
+  }
+  expect.soft(wrong, "each path in the `src` files of `engine-server` names the crate that defines the item").toEqual([]);
+
+  const manifest = readFileSync(SERVER_MANIFEST, "utf8");
+  const dependencies = manifest.split(/^\[dependencies\]\s*$/m)[1]?.split(/^\[/m)[0] ?? "";
+  expect.soft(dependencies, `${SERVER_MANIFEST} lists \`looks\` under [dependencies]`).toMatch(/^looks\s*=/m);
 });

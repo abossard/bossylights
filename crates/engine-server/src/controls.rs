@@ -13,12 +13,14 @@
 //! one universe, are one run: a strip of 170 pixels is one row.
 
 use crate::library::function;
-use engine_core::{Brightness, ChannelNumbers, LightNumber, Lights, Refusal, Target};
+use engine_core::{
+    Brightness, ChannelNumbers, Field, Follows, LightNumber, Lights, Refusal, Target,
+};
 use fixture_library::{
     Channel, Does as FileDoes, Function, Mode, Pace as FilePace, Range, Turn as FileTurn,
 };
 use rig::Patch;
-use rig::channels::{self, Config, Field, Follows, Lowered, Shape, Slot, Ties as RigTies};
+use rig::channels::{self, Config, Lowered, Shape, Slot, Ties as RigTies};
 use std::collections::{BTreeMap, BTreeSet};
 use wire::{
     Axis, Band, Cell, Change, ChannelFollows, ChannelRule, ChoiceItem, ColourPart, Control,

@@ -38,10 +38,8 @@ mod on {
     use axum::http::StatusCode;
     use axum::response::{IntoResponse, Response};
     use axum::routing::post;
-    use engine::{
-        Engine, Event, Open, ProjectView, Sender, Snapshot, TickFailed, Universes, Wakes,
-    };
-    use engine_core::{Outcome, OutputKind, OutputNumber, Project, ProjectOutput};
+    use engine::{Engine, Event, Open, ProjectView, Sender, Snapshot, TickFailed, Wakes};
+    use engine_core::{Outcome, OutputKind, OutputNumber, Project, ProjectOutput, Universes};
     use std::io;
     use std::sync::Arc;
     use std::time::Duration;

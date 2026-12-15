@@ -2,8 +2,10 @@
 //! one save at a time on the blocking pool, never on the tick thread. What the file
 //! holds: the `show-file` crate.
 
-use engine::{Begun, Looks, Opened, Opening, Patch, Sender, Unsent};
+use engine::{Begun, Opened, Opening, Sender, Unsent};
 use engine_core::{Command, GROUP_MASTERS, MAX_OUTPUTS, Refusal, RunNumbers, ShowFile, Unopened};
+use looks::Looks;
+use rig::Patch;
 use show_file::SavedOutput;
 use std::fs::File;
 use std::io::{self, ErrorKind, Read, Write};

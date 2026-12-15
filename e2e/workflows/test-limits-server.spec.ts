@@ -12,7 +12,7 @@ import { useLayout } from "../layout";
 
 test(
   "a press in the UI gives the same DMX values at the output as before, also from the show file: the operator adds a DDP output, records the Mover at full, opens the show file again and presses Cue stack 1",
-  { tag: ["@TEST-LIMITS-SERVER", "@SERVER-TESTS-VIRTUAL"] },
+  { tag: ["@TEST-LIMITS-SERVER", "@SERVER-TESTS-VIRTUAL", "@ONE-PATH-USERS"] },
   async ({ page, engine: ENGINE, network, show, clock, reopen }, testInfo) => {
     // DP1 output pipeline: the operator finds a DDP device on the network, adds its output on universe 1 and turns on its debug mode.
     await page.goto(`/?engine=ws://${ENGINE}/api`);

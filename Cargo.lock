@@ -863,6 +863,7 @@ dependencies = [
  "engine-server",
  "fixture-library",
  "futures-util",
+ "looks",
  "nix",
  "outputs",
  "rig",

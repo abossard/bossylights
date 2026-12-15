@@ -45,17 +45,16 @@ use axum::http::header::{ACCESS_CONTROL_ALLOW_ORIGIN, ORIGIN};
 use axum::http::{HeaderMap, HeaderValue, StatusCode};
 use axum::response::{IntoResponse, Response};
 use axum::routing::get;
-use engine::{
-    Begun, Button, ChannelLevel, ChannelNumbers, Command, Engine, Grouped, Hand, Looks,
-    OutputNumber, Patch, Patched, Project, ProjectOutput, ProjectView, Refusal, SavedLook, Sender,
-    Sends, Snapshot, TickStatus,
-};
+use engine::{Begun, Engine, Hand, ProjectView, Sender, Sends, Snapshot, TickStatus};
 use engine_core::{
-    ColourPalette, Definition, GroupMaster, HeldLight, Kind, LookChaseOrder, LookFadeOut,
-    LookPriority, LookSoloGroup, LookTiming, Position, PositionPalette, Real, Rgb, ShowFile,
-    StoredLayout, Text,
+    Button, ChannelLevel, ChannelNumbers, ColourPalette, Command, Definition, GroupMaster, Grouped,
+    HeldLight, Kind, LookChaseOrder, LookFadeOut, LookPriority, LookSoloGroup, LookTiming,
+    OutputNumber, Patched, Position, PositionPalette, Project, ProjectOutput, Real, Refusal, Rgb,
+    SavedLook, ShowFile, StoredLayout, Text,
 };
 use library::Shelf;
+use looks::Looks;
+use rig::Patch;
 use std::collections::VecDeque;
 use std::future::poll_fn;
 use std::io;
@@ -752,7 +751,7 @@ async fn read(
     mut ticking: Option<clock::Ticking>,
     mut finished: oneshot::Receiver<()>,
 ) -> Engine {
-    let mut poll = tokio::time::interval(engine::BEAT / 2);
+    let mut poll = tokio::time::interval(engine_core::BEAT / 2);
     poll.set_missed_tick_behavior(MissedTickBehavior::Skip);
     loop {
         let ask = tokio::select! {
@@ -1547,7 +1546,7 @@ fn sent(sends: &Sends, project: &Project, output: OutputNumber) -> Option<String
 
 /// The answer to `Controls`: the patch and brightness rule of the same picture.
 fn fixture_controls(
-    patch: &engine::Patch,
+    patch: &rig::Patch,
     fixture: u16,
     brightness: engine_core::Brightness,
 ) -> Option<String> {
@@ -1702,7 +1701,7 @@ impl Drop for Waits<'_> {
 }
 
 /// Even an edit which shares all its plans needs a place in snapshot history.
-const REVISION_BYTES: usize = engine::PLAN_BYTES.div_ceil(engine::QUEUE);
+const REVISION_BYTES: usize = looks::PLAN_BYTES.div_ceil(engine::QUEUE);
 
 // One revision pays for a moment holding all lights: 16,384 x 15 bytes and the moment.
 const _: () = assert!(
@@ -1716,7 +1715,7 @@ const _: () = assert!(
 /// the spare.
 fn history() -> (Arc<Semaphore>, Arc<Semaphore>) {
     (
-        Arc::new(Semaphore::new(engine::PLAN_BYTES - REVISION_BYTES)),
+        Arc::new(Semaphore::new(looks::PLAN_BYTES - REVISION_BYTES)),
         Arc::new(Semaphore::new(REVISION_BYTES)),
     )
 }
@@ -1906,7 +1905,7 @@ async fn edit(
             if let Some(clock) = &api.clock {
                 clock.frame().await;
             }
-            tokio::time::sleep(engine::BEAT).await;
+            tokio::time::sleep(engine_core::BEAT).await;
         };
         // Bound in-flight edits too. A full history refuses before compiling.
         let mut credit = match reserve(&api.history, REVISION_BYTES) {

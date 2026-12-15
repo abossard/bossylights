@@ -3,7 +3,8 @@
 
 #![allow(dead_code, reason = "each user takes its own part")]
 
-use engine::{Counters, Lateness};
+use engine::Lateness;
+use engine_core::Counters;
 use engine_core::OFF_BEAT;
 
 /// "lateness p99 120 µs, worst 3500 µs".
