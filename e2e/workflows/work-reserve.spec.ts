@@ -2,6 +2,7 @@ import { expect, test } from "../engine";
 import type { Locator, Page } from "@playwright/test";
 import { send, sent } from "../api";
 import { recordCommands, sentBy } from "../commands";
+import { changes, expectShown, type Lit } from "../delta";
 import { barControls, inLayout, useLayout } from "../layout";
 
 const OUTPUT = 1;
@@ -19,9 +20,6 @@ const CHAIN = 13;
 const LAST = 14;
 /** The cue stacks from the largest to the smallest: Cue stack 13 to Cue stack 2, then Cue stack 1 and Cue stack 14. */
 const LARGEST_FIRST = [...Array.from({ length: CHAIN - 1 }, (_, at) => CHAIN - at), 1, LAST];
-
-/** Each channel from universe 1 that is not 0, with its value, for example { "1/21": 5 }. */
-type Lit = Record<string, number>;
 
 const litOf = (first: number, channels: number[]): Lit =>
   Object.fromEntries(channels.flatMap((value, at): [string, number][] => (value > 0 ? [[`${first + Math.floor(at / 512)}/${(at % 512) + 1}`, value]] : [])));
@@ -44,17 +42,13 @@ const matrix = (colour: Colour, value: number): Lit =>
 /** Each LED of the Ball at `value` on the channel of `colour`. */
 const ball = (colour: Colour, value: number): Lit => Object.fromEntries(Array.from({ length: LEDS }, (_, led): [string, number] => [`1/${37 + 4 * led + colour}`, value]));
 
-/** The output at rest: the colour macro of the Mover, 5 at 1/21. */
-const REST: Lit = { "1/21": 5 };
-
 /**
- * The output when the cue stacks give each fixture full intensity and `colour` at 100%.
+ * The channels that the cue stacks set when they give each fixture full intensity and `colour` at 100%. A channel that no value controls stays out: the test compares the output only where an action changes it (FRAME-DELTA).
  * 255 at the dimmers: the Spot and the Wash of the Mover at 1/6 and 1/14, the UV wash at 1/27 and the Ball at 1/36.
  * The Wash of the Mover mixes the colour at 1/16 to 1/18, and its colour wheel goes to the slot of the colour. The Ball shows the colour on its 10 LEDs,
  * the Strobe at 1/81 to 1/83, and each pixel of the LED Matrix.
  */
 const stacksIn = (colour: Colour): Lit => ({
-  ...REST,
   "1/6": 255,
   "1/8": WHEEL[colour],
   "1/14": 255,
@@ -67,14 +61,13 @@ const stacksIn = (colour: Colour): Lit => ({
 });
 
 /**
- * The output when the programmer holds the full rig at 50% intensity, Red 100%, pan 540° and tilt 190°. The programmer has priority over the cue stacks.
+ * The channels that the programmer sets when it holds the full rig at 50% intensity, Red 100%, pan 540° and tilt 190°. The programmer has priority over the cue stacks.
  * 128 at the dimmers of the Mover, the UV wash and the Ball. The Strobe and the LED Matrix have no dimmer, so the intensity of 50% scales the red: 128 (A 19).
  * Red 100% gives 255 on the Wash of the Mover and on the 10 LEDs of the Ball, and the colour wheel goes to red, 18 at 1/8.
  * The Mover is at the end of its pan and its tilt: 255 at 1/1 to 1/4. The Ball gets the same degrees: pan 540° is the end of its pan, 255 at 1/31 and 1/32,
  * and tilt 190° gives 191 and 255 at 1/33 and 1/34.
  */
 const PROGRAMMED: Lit = {
-  ...REST,
   "1/1": 255,
   "1/2": 255,
   "1/3": 255,
@@ -110,11 +103,23 @@ async function debugOf(page: Page, to: string) {
   return debug;
 }
 
-/** After 100 ms the output at `engine` sends `lit`, and the debug mode in the UI shows a channel for each channel of `lit`. */
-async function expectOutput(engine: string, debug: Locator, clock: { advance: (ms: number) => Promise<void> }, lit: Lit) {
+/** After 100 ms the output at `engine` sends all its universes. Gives the frame: each channel that is not 0. */
+async function frameOf(engine: string, clock: { advance: (ms: number) => Promise<void> }): Promise<Lit> {
   await clock.advance(100);
-  expect(await litAt(engine)).toEqual({ first: 1, full: true, lit });
-  await inLayout(debug.page(), "Outputs", () => expect(debug.locator("[data-channel]")).toHaveCount(Object.keys(lit).length));
+  const { first, full, lit } = await litAt(engine);
+  expect({ first, full }).toEqual({ first: 1, full: true });
+  return lit;
+}
+
+/**
+ * After 100 ms the frame of the output at `engine` differs from the frame `before` in the channels of `changed` and in no other channel, with the values of `changed`.
+ * The debug mode in the UI shows the value of each channel of `changed`. Gives the new frame.
+ */
+async function expectOutput(engine: string, debug: Locator, clock: { advance: (ms: number) => Promise<void> }, before: Lit, changed: Lit): Promise<Lit> {
+  const lit = await frameOf(engine, clock);
+  expect(changes(before, lit)).toEqual(changed);
+  await inLayout(debug.page(), "Outputs", () => expectShown(debug, changed));
+  return lit;
 }
 
 /** The button of the cue stack `name` on the grid of Execute. Its name starts with the name of the cue stack. */
@@ -212,7 +217,7 @@ async function pressOn(page: Page, answers: string[], fader: Locator, key: strin
 // Then the operator programs the full rig: 50% intensity, Red 100%, pan and tilt. The operator stores the colour palette Wash again from the red of the programmer,
 // and the running cue stacks show red after a Release. The operator records the full rig in Blue 100%: the new cue stack starts, and the output does not change.
 // The reserve is fixed: the cue stacks that play do not get it, also when the programmer holds no value. A cue stack that stops gives its room to the next cue stack.
-test("record 14 cue stacks of the full rig and start them in Execute until the engine refuses a start for its work limit: the programmer still sets the intensity, the colour, the pan and the tilt of the full rig, a store of the colour palette goes to the running cue stacks, and Record starts a new cue stack with no change at the output; a cue stack that the engine refused stays refused with an empty programmer, and starts when another cue stack stops", { tag: ["@WORK-RESERVE"] }, async ({ page, engine: ENGINE, network, clock }) => {
+test("record 14 cue stacks of the full rig and start them in Execute until the engine refuses a start for its work limit: the programmer still sets the intensity, the colour, the pan and the tilt of the full rig, a store of the colour palette goes to the running cue stacks, and Record starts a new cue stack with no change at the output; a cue stack that the engine refused stays refused with an empty programmer, and starts when another cue stack stops", { tag: ["@WORK-RESERVE", "@FRAME-DELTA"] }, async ({ page, engine: ENGINE, network, clock }) => {
   const answers = answersOf(page);
   await page.goto(`/?engine=ws://${ENGINE}/api`);
   await expect(page.getByTestId("status")).toHaveText("connected");
@@ -222,7 +227,14 @@ test("record 14 cue stacks of the full rig and start them in Execute until the e
   const device = await network.plug("Strip");
   expect(await send(ENGINE, { SetOutput: { output: OUTPUT, kind: { Ddp: { address: device.address, color: "Rgbw" } }, universes: { first: 1, count: UNIVERSES }, rate: "60" } })).toBe("Accepted");
   const debug = await debugOf(page, device.address);
-  await expectOutput(ENGINE, debug, clock, REST);
+  // Each check of the output compares it with the frame before the action and lists only the channels that the action changes (FRAME-DELTA).
+  // `was` holds the channels that the programmer and the cue stacks set now, and `outputIs` gives the change from `was` to `to`.
+  let frame = await frameOf(ENGINE, clock);
+  let was: Lit = {};
+  const outputIs = async (to: Lit) => {
+    frame = await expectOutput(ENGINE, debug, clock, frame, changes(was, to));
+    was = to;
+  };
 
   // Select each fixture of the garage rig and store the group Rig. Set the full rig to full intensity and Green 100%, and store the colour palette Wash.
   // Press Wash: Cue 1 refers to the palette. Record: Cue stack 1 starts, and the programmer releases the values and clears the selection (A 17).
@@ -265,7 +277,7 @@ test("record 14 cue stacks of the full rig and start them in Execute until the e
     await expect(options.getByRole("radio", { name: "Cue timing", exact: true })).toBeChecked();
     await expect(alertOf(page)).toHaveCount(0);
   }
-  await expectOutput(ENGINE, debug, clock, REST);
+  await outputIs({});
 
   // Start the cue stacks from the largest to the smallest. The engine starts a cue stack while the cue stacks that play have room for it.
   // Else it refuses the start for its work limit: Execute shows the alert, and the button is not pressed.
@@ -288,7 +300,7 @@ test("record 14 cue stacks of the full rig and start them in Execute until the e
   }
   expect(refused.length, "the cue stacks need more than the work limit").toBeGreaterThan(0);
   expect(running.length).toBeGreaterThan(0);
-  await expectOutput(ENGINE, debug, clock, stacksIn(2));
+  await outputIs(stacksIn(2));
 
   // The cue stacks that play have no more room. The programmer still sets the full rig: Red 100%, 50% intensity, pan 540° and tilt 190°. The engine refuses no command.
   await useLayout(page, "Programmer");
@@ -299,7 +311,7 @@ test("record 14 cue stacks of the full rig and start them in Execute until the e
   await pressOn(page, answers, slider("Pan"), "End", 540);
   await pressOn(page, answers, slider("Tilt"), "End", 190);
   await expect(programmer.getByRole("alert")).toHaveCount(0);
-  await expectOutput(ENGINE, debug, clock, PROGRAMMED);
+  await outputIs(PROGRAMMED);
 
   // Store the colour palette Wash again: it takes the red of the programmer. The engine changes the running cue stacks that refer to it and refuses nothing.
   // The programmer has priority, so the output does not change.
@@ -307,23 +319,23 @@ test("record 14 cue stacks of the full rig and start them in Execute until the e
   await programmer.getByLabel("Palette name", { exact: true }).fill(WASH);
   await taken(page, answers, () => programmer.getByRole("button", { name: "Store colour palette", exact: true }).click());
   await expect(programmer.getByRole("alert")).toHaveCount(0);
-  await expectOutput(ENGINE, debug, clock, PROGRAMMED);
+  await outputIs(PROGRAMMED);
 
   // Release in the bar: the running cue stacks get control again, at full intensity, and they show Wash in red.
   await useLayout(page, "Programmer");
   await taken(page, answers, async () => (await barControls(page)).getByRole("button", { name: "Release", exact: true }).click());
-  await expectOutput(ENGINE, debug, clock, stacksIn(1));
+  await outputIs(stacksIn(1));
 
   // Blue 100% on the full rig, then Record. The engine starts the new Cue stack 15, and the output does not change: the new cue stack gives the blue.
   await useLayout(page, "Programmer");
   await pressOn(page, answers, slider("Blue"), "End", 100);
-  await expectOutput(ENGINE, debug, clock, stacksIn(3));
+  await outputIs(stacksIn(3));
   await useLayout(page, "Programmer");
   await taken(page, answers, () => programmer.getByRole("button", { name: "Record", exact: true }).click());
   await expect(programmer.getByRole("alert")).toHaveCount(0);
   await execute(page);
   await expect(buttonOf(page, `Cue stack ${LAST + 1}`)).toHaveAttribute("aria-pressed", "true");
-  await expectOutput(ENGINE, debug, clock, stacksIn(3));
+  await outputIs(stacksIn(3));
 
   // The programmer holds no value now, and the reserve stays fixed: the engine refuses the first refused cue stack again, and the output does not change.
   await execute(page);
@@ -331,17 +343,17 @@ test("record 14 cue stacks of the full rig and start them in Execute until the e
   expect(again).toContain(REFUSED);
   await expect(alertOf(page)).toHaveText(WORK_LIMIT);
   await expect(buttonOf(page, refused[0])).toHaveAttribute("aria-pressed", "false");
-  await expectOutput(ENGINE, debug, clock, stacksIn(3));
+  await outputIs(stacksIn(3));
 
   // Stop the largest running cue stack: the output does not change. Its room goes to the cue stacks that play: the refused cue stack starts,
   // and as the latest cue stack it gives Wash in red.
   await execute(page);
   await taken(page, answers, () => buttonOf(page, running[0]).click());
   await expect(buttonOf(page, running[0])).toHaveAttribute("aria-pressed", "false");
-  await expectOutput(ENGINE, debug, clock, stacksIn(3));
+  await outputIs(stacksIn(3));
   await execute(page);
   await taken(page, answers, () => buttonOf(page, refused[0]).click());
   await expect(buttonOf(page, refused[0])).toHaveAttribute("aria-pressed", "true");
   await expect(alertOf(page)).toHaveCount(0);
-  await expectOutput(ENGINE, debug, clock, stacksIn(1));
+  await outputIs(stacksIn(1));
 });
