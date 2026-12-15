@@ -1,9 +1,9 @@
 import { createEffect, createMemo, createSignal, For, Index, on, onCleanup, Show, untrack, type JSX } from "solid-js";
 import { Portal, render } from "solid-js/web";
-import { createArrangement, FreeCells, LayoutOptions, ToolLine } from "./Arrange";
+import { createArrangement, createLayoutStore, FreeCells, LayoutOptions, ToolLine } from "./Arrange";
 import { Bar } from "./Bar";
 import { FrameView } from "./FrameView";
-import { isStrip, layoutsOf, regionOf } from "./layouts";
+import { changedOf, isStrip, layoutsOf, regionOf, shownOf } from "./layouts";
 import { Patch, universeFault } from "./Patch";
 import { Execute, hasOptions, type Mode } from "./Execute";
 import { Running } from "./Running";
@@ -175,16 +175,22 @@ function App() {
   const layout = createSignal("Show");
   /** The layouts that the operator stored. The list changes only when the looks change, not at each frame. */
   const stored = createMemo(() => engine.picture()?.layouts ?? []);
-  /** The layout that shows with the sizes that the operator gave its views with Arrange. A press on a layout button shows the layout as the show file holds it again (A 72). */
+  /** The layout that shows with the sizes that the operator gave its views with Arrange. A press on a layout button shows the layout as the show file holds it again (A 72, A 86). */
   const [edited, setEdited] = createSignal<StoredLayout>();
-  /** The layout that shows: a layout of the desk or a stored layout (A 72). */
-  const shown = () => edited() ?? layoutsOf(stored()).find((each) => each.name === layout[0]());
+  /** The layout that shows as the show file holds it: a layout of the desk or a stored layout. */
+  const held = () => layoutsOf(stored()).find((each) => each.name === layout[0]());
+  /** The layout that shows, with the changes of the operator that are not stored. */
+  const shown = () => shownOf(edited(), held());
   /** The view that the operator selected with its cover, and the free cell that the operator picked. Each change of the layout that shows comes through it (A 82, A 83). */
   const arrangement = createArrangement({ engine, shown, change: setEdited });
-  const show = (name: string) => {
+  /** Stores the layout that shows, adds a layout, and renames, resets and removes it. */
+  const store = createLayoutStore({ engine, shown, show: (name, draft) => show(name, draft) });
+  /** Shows the layout `name`. A press on a layout button shows it as the show file holds it, so a change that is not stored goes. `draft` is a layout that the engine is about to hold (A 86). */
+  const show = (name: string, draft?: StoredLayout) => {
     layout[1](name);
-    setEdited(undefined);
+    setEdited(draft);
     arrangement.clear();
+    store.clear();
   };
   /** The tool of Execute that is on. It stays on while the operator shows another layout. */
   const tool = createSignal<Mode>();
@@ -192,7 +198,10 @@ function App() {
   const [arranging, setArranging] = createSignal(false);
   const arrange = (on: boolean) => {
     if (on) tool[1](undefined);
-    else arrangement.clear();
+    else {
+      arrangement.clear();
+      store.clear();
+    }
     setArranging(on);
   };
   createEffect(on(tool[0], (mode) => mode && arrange(false), { defer: true }));
@@ -248,13 +257,13 @@ function App() {
         <Show when={arranging() && options()}>
           {(mount) => (
             <Portal mount={mount()}>
-              <LayoutOptions layout={shown} arrangement={arrangement} />
+              <LayoutOptions layout={shown} arrangement={arrangement} store={store} />
             </Portal>
           )}
         </Show>
       </div>
-      <Bar engine={engine} layout={layout[0]} show={show} shown={shown} selection={[selection, setSelection]} fade={fade[0]()} />
-      <ToolLine engine={engine} arranging={arranging()} arrange={arrange} />
+      <Bar engine={engine} names={store.names} layout={layout[0]} show={show} changed={changedOf(edited(), held())} add={store.add} selection={[selection, setSelection]} fade={fade[0]()} />
+      <ToolLine engine={engine} arranging={arranging()} arrange={arrange} store={store} />
       <footer class="desk-status">
         <p class="status" data-status={engine.connection()} data-testid="status">
           {engine.connection()}

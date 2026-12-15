@@ -692,9 +692,25 @@ pub enum Command {
     /// Set the Default Fade out to `seconds` (M21): the Fade out of each new cue stack. The
     /// cue stacks that exist keep their Fade out.
     SetDefaultFadeOut { seconds: Real },
-    /// Store the layout (A 72, A 78): the desk keeps it in the show file, in the order of
-    /// storing. A layout of that name that is stored already keeps its regions.
+    /// Store the layout (A 72, A 78, A 86): the desk keeps it in the show file. A layout of
+    /// that name that is stored already gets the new regions in its place. Another name
+    /// comes after the last layout. Refused while Execute is locked.
     StoreLayout(StoredLayout),
+    /// Change the name of the stored layout `from` to `to` (A 88). The layout keeps its
+    /// place and its regions. Refused while Execute is locked.
+    RenameLayout {
+        #[cfg_attr(feature = "ts", ts(type = "string"))]
+        from: Text,
+        #[cfg_attr(feature = "ts", ts(type = "string"))]
+        to: Text,
+    },
+    /// Take the layout `name` out of the show file (A 88). For a layout of the desk it
+    /// takes out the regions that the operator stored, so the layout has its default
+    /// regions again. Refused while Execute is locked.
+    RemoveLayout {
+        #[cfg_attr(feature = "ts", ts(type = "string"))]
+        name: Text,
+    },
     /// The press on the button of the cue stack `look` goes down, and the connection holds
     /// the button until its `ReleaseButton`. The settings "Press" and "Held press" of the
     /// button give what it does ([`Press::down`]): answered `Started` with its play when it
@@ -833,6 +849,8 @@ impl Command {
             | Self::SetChaseOrder { .. }
             | Self::SetDefaultFadeOut { .. }
             | Self::StoreLayout(_)
+            | Self::RenameLayout { .. }
+            | Self::RemoveLayout { .. }
             | Self::SetMixRules { .. }
             | Self::AddGroupMaster { .. } => Kind::Edit,
             Self::SetOutput { .. }

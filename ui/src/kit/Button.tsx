@@ -41,6 +41,8 @@ interface Shared extends Pressable {
   held?: { onDown: () => void; onUp: (heldMs: number) => void; onLost: () => void };
   /** Something is dragged over it and can be dropped here: it turns paper. */
   over?: boolean;
+  /** A mark in its corner: what it stands for has a change that is not stored. The mark has no text, so the name of the button stays. The value is the test id of the mark. */
+  unstored?: string;
   onPress: () => void;
 }
 
@@ -141,6 +143,9 @@ export function Button(props: ButtonProps) {
     >
       <Show when={props.mapped}>
         <i class="k-mapped" aria-hidden="true" />
+      </Show>
+      <Show when={props.unstored}>
+        {(id) => <i class="k-unstored" data-testid={id()} aria-hidden="true" />}
       </Show>
       <Show when={mark() === "lamp" || signal() !== undefined}>
         <i class="k-lamp" data-colour={lampColour()} data-fill={signal() === undefined ? lampOf(state() ?? "off").fill : "solid"} aria-hidden="true" />

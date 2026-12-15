@@ -1,9 +1,9 @@
-import { createMemo, createSignal, For, Show, type Accessor } from "solid-js";
+import { createMemo, createSignal, createUniqueId, For, Show, type Accessor } from "solid-js";
 import type { Engine } from "./engine";
-import type { StoredLayout, View } from "./engine-api";
-import { type Axis, type Cell, freeCells, hideView, moveView, putView, regionOf, showView, sizeGrid, sizeView, VIEWS } from "./layouts";
-import { commandFeedback, type ConnectedControl } from "./PlaybackControls";
-import { Button, offWith } from "./kit/index";
+import type { Command, StoredLayout, View } from "./engine-api";
+import { type Axis, type Cell, deskLayout, freeCells, hideView, isDesk, layoutsOf, moveView, nextNumber, putView, regionOf, showView, sizeGrid, sizeView, VIEWS } from "./layouts";
+import { commandError, commandFeedback, type ConnectedControl } from "./PlaybackControls";
+import { Button, Field, offWith } from "./kit/index";
 import { ENGINE_GONE } from "./kit/situations";
 
 /** What the desk says while Lock is on and the operator tries to change the layout. */
@@ -25,10 +25,74 @@ function LockButton(props: ConnectedControl) {
 }
 
 /**
- * The line under the bar (A 82): it holds the tools of the layout, Arrange and Lock, and it stays on the screen in each layout.
- * A press on Arrange turns it on or off. While Lock is on, the desk refuses to turn Arrange on, and Arrange stays off. A press that turns Arrange off always works.
+ * The stored layouts (A 86, A 87, A 88): "Store layout" stores the layout that shows in its place, "+" adds a layout from it with the next free number as its name, and Rename, Reset layout and Remove layout are in the Layout options.
+ * The engine refuses each of them while Lock is on and gives the other refusals. The refusal stays until the next press on one of them, or until the operator shows a layout.
+ * `show` shows the layout `name`, with the layout `draft` until the picture of the engine has it: the layout never goes blank in between.
  */
-export function ToolLine(props: { engine: Engine; arranging: boolean; arrange: (on: boolean) => void }) {
+export function createLayoutStore(props: { engine: Engine; shown: Accessor<StoredLayout | undefined>; show: (name: string, draft?: StoredLayout) => void }) {
+  const [reason, setReason] = createSignal("");
+  /** The first press on Remove layout is made: the next press removes the layout that shows. */
+  const [armed, setArmed] = createSignal(false);
+  /** The names of the layout buttons. */
+  const names = createMemo(() => layoutsOf(props.engine.picture()?.layouts ?? []).map((each) => each.name));
+  const send = async (command: Command, then?: () => void) => {
+    setReason("");
+    const reply = await props.engine.command(command);
+    const refusal = typeof reply === "object" && "Refused" in reply && reply.Refused.reason === "Locked" ? LAYOUT_LOCKED : commandError(reply);
+    if (refusal) setReason(refusal);
+    else then?.();
+  };
+  const ofShown = (use: (layout: StoredLayout) => void) => {
+    const layout = props.shown();
+    if (layout) use(layout);
+  };
+  return {
+    reason,
+    armed,
+    names,
+    /** The refusal is gone and the first press on Remove layout is not made. */
+    clear: () => {
+      setReason("");
+      setArmed(false);
+    },
+    /** The layout that shows has its place in the show file. */
+    store: () => ofShown((layout) => void send({ StoreLayout: layout })),
+    /** A new layout from the layout that shows, and it shows. */
+    add: () =>
+      ofShown((layout) => {
+        const copy = { ...layout, name: nextNumber(names()) };
+        void send({ StoreLayout: copy }, () => props.show(copy.name, copy));
+      }),
+    /** The stored layout that shows has the name `to`. */
+    rename: (to: string) =>
+      ofShown((layout) => {
+        const renamed = { ...layout, name: to };
+        void send({ RenameLayout: { from: layout.name, to } }, () => props.show(to, renamed));
+      }),
+    /** The layout of the desk that shows has its default regions again. */
+    reset: () =>
+      ofShown((layout) => {
+        const regions = deskLayout(layout.name);
+        if (regions) void send({ RemoveLayout: { name: layout.name } }, () => props.show(layout.name, regions));
+      }),
+    /** The first press makes the second press remove the stored layout that shows, and then Show shows. */
+    remove: () =>
+      ofShown((layout) => {
+        setReason("");
+        if (!armed()) setArmed(true);
+        else void send({ RemoveLayout: { name: layout.name } }, () => props.show("Show"));
+      }),
+  };
+}
+
+export type LayoutStore = ReturnType<typeof createLayoutStore>;
+
+/**
+ * The line under the bar (A 82): it holds the tools of the layout, Arrange, Store layout and Lock, and it stays on the screen in each layout.
+ * A press on Arrange turns it on or off. While Lock is on, the desk refuses to turn Arrange on, and Arrange stays off. A press that turns Arrange off always works.
+ * The refusals of the stored layouts show here too, also with Arrange off (A 86).
+ */
+export function ToolLine(props: { engine: Engine; arranging: boolean; arrange: (on: boolean) => void; store: LayoutStore }) {
   const session = createMemo(() => (props.engine.ready() ? Symbol() : undefined));
   const [reason, setReason] = createSignal("");
   const press = () => {
@@ -39,8 +103,10 @@ export function ToolLine(props: { engine: Engine; arranging: boolean; arrange: (
   return (
     <div class="tools" data-testid="tools" role="group" aria-label="Tools of the layout">
       <Button kind="toggle" label="Arrange" state={props.arranging ? "on" : "off"} {...offWith(props.engine.ready() ? undefined : ENGINE_GONE)} onPress={press} />
+      <Button label="Store layout" {...offWith(props.engine.ready() ? undefined : ENGINE_GONE)} onPress={props.store.store} />
       <LockButton engine={props.engine} session={session} />
       <Show when={reason()}>{(why) => <p class="refusal" role="alert">{why()}</p>}</Show>
+      <Show when={props.store.reason()}>{(why) => <p class="refusal" role="alert">{why()}</p>}</Show>
     </div>
   );
 }
@@ -155,13 +221,36 @@ function Steps(props: { axis: Axis; of: string; size: number; step: (axis: Axis,
 }
 
 /**
+ * Rename, Reset layout and Remove layout of the layout that shows (A 88). They are the last options, so the title, the refusal and the steps above them stay on the screen when the operator presses a view option. A layout of the desk keeps its name and stays in the desk, so Rename and Remove layout are off for it. A stored layout has no default regions, so Reset layout is off for it.
+ * The field Rename is empty and takes the new name: a long name of a layout does not fit in it. It starts again for each layout, so a text that was not saved does not go to the next layout. The second press on Remove layout removes the layout.
+ */
+function LayoutNames(props: { name: string; store: LayoutStore }) {
+  const reason = createUniqueId();
+  const desk = () => isDesk(props.name);
+  return (
+    <div class="layout-names">
+      <For each={[props.name]}>
+        {() => <Field kind="text" label="Rename" value="" saves="enter" {...offWith(desk() ? { by: reason } : undefined)} onText={props.store.rename} />}
+      </For>
+      <Show when={desk()}>
+        <p class="k-reason" id={reason}>
+          A layout of the desk keeps its name.
+        </p>
+      </Show>
+      <Button label="Reset layout" {...offWith(desk() ? undefined : "A stored layout has no default regions.")} onPress={props.store.reset} />
+      <Button label={props.store.armed() ? `Press again to remove ${props.name}` : "Remove layout"} {...offWith(desk() ? "A layout of the desk stays in the desk." : undefined)} onPress={props.store.remove} />
+    </div>
+  );
+}
+
+/**
  * The Layout options (A 82, A 83): they show in the region at the right edge while Arrange is on.
  * "Columns" and "Rows" of the layout change its columns and its rows by 1 for each press (A 85). They show with no view selected and with a view selected, above the options of the view, so the refusal and these steps stay on the screen.
  * For the selected view: "Columns" and "Rows" change its size by 1 cell for each press, "Hide view" takes it out of the layout, and the list "View in this region" puts another view in its region.
  * With no view selected and a free cell picked, the list "Views that do not show" shows each view that the layout does not show: a press on one shows it in the free region at the cell.
- * The refusal is below the title, so the operator sees it without a scroll.
+ * Rename, Reset layout and Remove layout come last (A 88). The refusal is below the title, so the operator sees it without a scroll.
  */
-export function LayoutOptions(props: { layout: Accessor<StoredLayout | undefined>; arrangement: Arrangement }) {
+export function LayoutOptions(props: { layout: Accessor<StoredLayout | undefined>; arrangement: Arrangement; store: LayoutStore }) {
   const arrangement = props.arrangement;
   const at = (view: View) => regionOf(props.layout(), view);
   return (
@@ -207,6 +296,7 @@ export function LayoutOptions(props: { layout: Accessor<StoredLayout | undefined
           </>
         )}
       </Show>
+      <Show when={props.layout()}>{(layout) => <LayoutNames name={layout().name} store={props.store} />}</Show>
     </section>
   );
 }

@@ -121,6 +121,13 @@ pub enum LookCommand {
         seconds: crate::Real,
     },
     StoreLayout(crate::StoredLayout),
+    RenameLayout {
+        from: crate::Text,
+        to: crate::Text,
+    },
+    RemoveLayout {
+        name: crate::Text,
+    },
     /// The press on the button of the cue stack `look` goes down.
     PressButton {
         look: u16,

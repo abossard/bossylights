@@ -1108,7 +1108,7 @@ pub struct StoredLayout {
 }
 
 impl StoredLayout {
-    /// The most layouts that the desk stores.
+    /// The most layouts of the operator that the desk stores.
     pub const MOST: usize = 16;
 
     /// The columns and the rows of a layout at first (A 78).
@@ -1116,8 +1116,13 @@ impl StoredLayout {
     pub const ROWS: u8 = 8;
 
     /// The names of the layouts that the desk builds in, in the order of their buttons (A 76).
-    /// The desk stores no layout with one of these names.
+    /// A stored layout with one of these names holds the regions that the operator stored in
+    /// place for that layout (A 86). It is not one of the [`StoredLayout::MOST`] layouts.
     pub const BUILT_IN: [&'static str; 5] = ["Show", "Programmer", "Patch", "Outputs", "Stage"];
+
+    /// The most stored layouts of all kinds: the layouts of the operator, and the layouts of
+    /// the desk that the operator stored in place.
+    pub const ROOM: usize = Self::MOST + Self::BUILT_IN.len();
 }
 
 /// The order of a cue stack with chase timing (Q19, A 52): Loop plays Cue 1 to the last cue

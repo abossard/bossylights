@@ -83,7 +83,7 @@
 //! | `timings` | the timing of each cue stack that is not Chase timing, by look (M3, A 54). Only when there is one |
 //! | `pages` | the number of pages of Execute. Only when Execute has more than Page 1 |
 //! | `default_fade_out` | the Default Fade out in seconds: the Fade out of each new cue stack (M21, A 41). Only when it is not 0 |
-//! | `layouts` | the layouts that the operator stored, in the order of storing, each with its name, its columns, its rows and its regions: a region holds a view and its place `[column, row, columns, rows]` (A 72, A 78). A layout with a list of `views` and no regions opens: it has 12 columns and 8 rows, and each view gets a region (A 78). A name of a built-in layout is not kept, and a file that holds one opens without it (A 76). Only when there is one |
+//! | `layouts` | the layouts that the operator stored, in the order of storing, and the layouts of the desk that the operator stored in place (A 86), each with its name, its columns, its rows and its regions: a region holds a view and its place `[column, row, columns, rows]` (A 72, A 78). A layout with a list of `views` and no regions opens: it has 12 columns and 8 rows, and each view gets a region (A 78). A name of a built-in layout holds the regions that the operator stored for that layout (A 86). Only when there is one |
 //! | `rules` | the Mixer's three settings |
 //! | `modes` | each mode a fixture is patched in, with its maker and model, by key |
 //! | `outputs` | each output as `SetOutput` sets it, with its rate: one entry for each output number |
@@ -222,12 +222,12 @@ const DEFAULT_FADE_OUT_MOST: usize = "\n  \"default_fade_out\": 429496.7295,".le
 const LAYOUT_MOST: usize = r#"{"name":"","columns":255,"rows":255,"regions":[{"view":"Execute","at":[255,255,255,255]},{"view":"Masters","at":[255,255,255,255]},{"view":"Running","at":[255,255,255,255]},{"view":"Programmer","at":[255,255,255,255]},{"view":"Patch","at":[255,255,255,255]},{"view":"Outputs","at":[255,255,255,255]}]}"#.len()
     + 6 * Text::MOST;
 
-/// The space guaranteed for the stored layouts: [`StoredLayout::MOST`] lines, and the
+/// The space guaranteed for the stored layouts: [`StoredLayout::ROOM`] lines, and the
 /// separators.
 pub const LAYOUTS_ROOM: usize = Parts::optional_len(
     "layouts",
-    StoredLayout::MOST,
-    StoredLayout::MOST * LAYOUT_MOST,
+    StoredLayout::ROOM,
+    StoredLayout::ROOM * LAYOUT_MOST,
 );
 
 /// The space guaranteed beside the look rows: settings, buttons, priority levels, Fade

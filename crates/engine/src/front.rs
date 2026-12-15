@@ -436,13 +436,13 @@ enum Change {
         runs: Vec<LightRun>,
     },
     /// The looks with another layout of Execute: a button on another cell, a button of
-    /// another size, press, held press or playback, or one more page. Refused while
-    /// Execute is locked.
+    /// another size, press, held press or playback, or one more page. Or another stored
+    /// layout of the desk: stored, renamed or removed. Refused while Execute is locked.
     Layout {
         looks: Looks,
     },
     /// The looks with another solo group of a cue stack, which its next start takes,
-    /// another note of a cue, another Default Fade out, or one more stored layout.
+    /// another note of a cue, or another Default Fade out.
     Options {
         looks: Looks,
     },
@@ -844,8 +844,14 @@ impl Base {
             LookCommand::SetDefaultFadeOut { seconds } => Change::Options {
                 looks: self.looks.with_default_fade_out(seconds),
             },
-            LookCommand::StoreLayout(layout) => Change::Options {
-                looks: self.looks.with_layout(layout)?,
+            LookCommand::StoreLayout(layout) => Change::Layout {
+                looks: self.unlocked()?.with_layout(layout)?,
+            },
+            LookCommand::RenameLayout { from, to } => Change::Layout {
+                looks: self.unlocked()?.with_layout_renamed(&from, to)?,
+            },
+            LookCommand::RemoveLayout { name } => Change::Layout {
+                looks: self.unlocked()?.without_layout(&name),
             },
             LookCommand::StartLook {
                 look,

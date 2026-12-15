@@ -80,13 +80,15 @@ Product terms only. A term is here when the operator sees it in the UI. Each ter
 | Release all | Stop each cue stack that you started, and release each value in the programmer. | Stop All Functions |
 | Remove | Take a cue stack and its cue out of the show: press Remove in Execute, then the button of the cue stack. | Delete |
 | Remove layout | Take a stored layout out of the show file: press Remove layout in the Layout options, then press it again. | none |
+| Rename | Change the name of the stored layout that shows: type the new name in the field Rename in the Layout options, then press Enter. It is off for a layout of the desk. | none |
+| Reset layout | Give a layout of the desk its default regions again: press Reset layout in the Layout options. It is off for a stored layout. | none |
 | Running | The list of all cue stacks that play now. | none |
 | Show file | The file that holds one show: patch, cues, cue stacks, Execute and outputs. | Workspace |
 | Solo group | A set of cue stacks. When one cue stack of the set starts, the others stop. | Solo Frame |
 | Square law | The dimmer curve that gives the square of the intensity at the DMX output. For example, 50% gives 25%. | none |
 | Start | The setting of a button for when its cue stack starts: Now, Beat or Bar. | none |
 | Stop | The button of a cue stack in Running. A press stops the cue stack with its Fade out. | none |
-| Store layout | Store the regions of the layout that shows as a new layout button. Type its name in the field Layout name, then press Store layout. The show file keeps it. | none |
+| Store layout | Store the layout that shows in its place: a layout of the desk or a stored layout. The button is in the line under the bar. The show file keeps it. | none |
 | Tap tempo | Press Tap on each beat to set the tempo. | Tap |
 | Tempo | The speed of the music in beats per minute. Cue stacks with chase timing and FX follow it. | BPM |
 | Tempo source | Where the tempo comes from: Number, VirtualDJ or Audio. You select it. | Beat generator |

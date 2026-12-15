@@ -521,6 +521,10 @@ impl Project {
                     look_effect(LookCommand::SetDefaultFadeOut { seconds })
                 }
                 Command::StoreLayout(layout) => look_effect(LookCommand::StoreLayout(layout)),
+                Command::RenameLayout { from, to } => {
+                    look_effect(LookCommand::RenameLayout { from, to })
+                }
+                Command::RemoveLayout { name } => look_effect(LookCommand::RemoveLayout { name }),
                 Command::PressButton { look } => look_effect(LookCommand::PressButton { look }),
                 Command::ReleaseButton { look } => look_effect(LookCommand::ReleaseButton { look }),
                 Command::SetFader { look, level } => {

@@ -59,6 +59,8 @@
 .k-ghost::before { content: attr(data-line); }
 /* a hardware control is mapped to it */
 .k-mapped { position: absolute; top: 0; left: 0; width: 9px; height: 9px; background: var(--paper); outline: 1px solid var(--ink); }
+/* what it stands for has a change that is not stored */
+.k-unstored { position: absolute; top: 3px; right: 3px; width: 9px; height: 9px; border-radius: 50%; background: currentColor; }
 /* a lamp: round, because a lamp is round */
 .k-lamp { flex: none; width: 12px; height: 12px; border-radius: 50%; border: var(--rule) solid var(--c, var(--mute)); background: var(--c, var(--mute)); }
 .k-lamp[data-colour="plain"] { --c: var(--mute); }

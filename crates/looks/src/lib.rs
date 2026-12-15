@@ -404,18 +404,31 @@ impl Looks {
         }
     }
 
-    /// The layouts that the operator stored, in the order of storing (A 72).
+    /// The layouts that the operator stored, in the order of storing (A 72). A layout of the
+    /// desk that the operator stored in place is one of them, at the place of its storing (A 86).
     pub fn layouts(&self) -> impl Iterator<Item = StoredLayout> + '_ {
         self.layouts.iter().copied()
     }
 
-    /// The looks with `layout` stored after the last layout (A 72). A layout of that name keeps
-    /// its regions, and a built-in name stores nothing (A 76).
+    /// The looks with `layout` stored (A 72, A 86): a layout of that name that is stored already
+    /// gets the new regions in its place, and another name comes after the last layout. A layout
+    /// of the desk is stored in the same way, and it is not one of the [`StoredLayout::MOST`]
+    /// layouts of the operator.
     pub fn with_layout(&self, layout: StoredLayout) -> Result<Self, Refusal> {
         let mut next = self.clone();
-        let built_in = StoredLayout::BUILT_IN.contains(&layout.name.as_str());
-        if !built_in && next.layouts.iter().all(|stored| stored.name != layout.name) {
-            if next.layouts.len() == StoredLayout::MOST {
+        if let Some(stored) = next
+            .layouts
+            .iter_mut()
+            .find(|stored| stored.name == layout.name)
+        {
+            *stored = layout;
+        } else {
+            let own = next
+                .layouts
+                .iter()
+                .filter(|stored| !Self::is_built_in(&stored.name))
+                .count();
+            if !Self::is_built_in(&layout.name) && own == StoredLayout::MOST {
                 return Err(Refusal::TooManyLayouts {
                     most: u16::try_from(StoredLayout::MOST).unwrap_or(u16::MAX),
                 });
@@ -423,6 +436,39 @@ impl Looks {
             next.layouts.push(layout);
         }
         Ok(next)
+    }
+
+    /// The looks with the stored layout `from` named `to` (A 88). The layout keeps its place and
+    /// its regions. A layout of the desk keeps its name, and `to` is a name that no layout has.
+    pub fn with_layout_renamed(&self, from: &Text, to: Text) -> Result<Self, Refusal> {
+        let mut next = self.clone();
+        let named = to.as_str().trim();
+        let invalid = named.is_empty()
+            || named != to.as_str()
+            || Self::is_built_in(&to)
+            || self.layouts.iter().any(|stored| stored.name == to);
+        let stored = next
+            .layouts
+            .iter_mut()
+            .find(|stored| stored.name == *from && !Self::is_built_in(from))
+            .ok_or(Refusal::NoSuchLayout)?;
+        if invalid {
+            return Err(Refusal::InvalidLayoutName);
+        }
+        stored.name = to;
+        Ok(next)
+    }
+
+    /// The looks without the stored layout `name` (A 88). For a layout of the desk this takes out
+    /// the regions that the operator stored, so the layout has its default regions again.
+    pub fn without_layout(&self, name: &Text) -> Self {
+        let mut next = self.clone();
+        next.layouts.retain(|stored| stored.name != *name);
+        next
+    }
+
+    fn is_built_in(name: &Text) -> bool {
+        StoredLayout::BUILT_IN.contains(&name.as_str())
     }
 
     fn options(&self, look: u16) -> StackOptions {

@@ -106,6 +106,11 @@ pub enum Refusal {
     TooManyLayouts {
         most: u16,
     },
+    /// The desk stores no layout of that name that can have another name: a layout of the desk
+    /// keeps its name.
+    NoSuchLayout,
+    /// The new name of a layout is empty, or a layout of the desk or a stored layout has it.
+    InvalidLayoutName,
     /// A grid has 1 to `most` cells ([`crate::Grid::MOST`]). For Add page: Execute has
     /// `most` pages ([`crate::Button::PAGES`]).
     GridSize {

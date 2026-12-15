@@ -245,8 +245,28 @@ main {
 /* The Layout options in the region at the right edge: the selected view, and its columns and rows with one button for each step. */
 .layout-options {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: var(--sp-2);
   text-align: start;
+}
+
+/* The options of the layout that shows as a whole, under the options of its views. */
+.layout-names {
+  display: grid;
+  gap: var(--sp-2);
+  padding-block-start: var(--sp-2);
+  border-block-start: 1px solid var(--line);
+}
+
+/* A button or a field is as wide as the region at most: the text of a button goes on a second line when it must, for example a long name of a layout. */
+.layout-options .k-btn {
+  white-space: normal;
+}
+
+.layout-options .k-input {
+  box-sizing: border-box;
+  width: 100%;
+  min-width: 0;
 }
 
 .layout-options p {
@@ -279,12 +299,6 @@ main {
 .bar-layouts {
   display: flex;
   flex-wrap: wrap;
-  gap: var(--sp-1);
-}
-
-.bar-store {
-  display: flex;
-  align-items: center;
   gap: var(--sp-1);
 }
 

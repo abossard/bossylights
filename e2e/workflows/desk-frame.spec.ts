@@ -228,6 +228,26 @@ function entriesIn(file: string): Entry[] {
 const dataOf = (name: string, regions: Regions) => ({ name, columns: COLUMNS, rows: ROWS, regions: linesOf(regionsOf(regions)) });
 const dataIn = (entry: Entry) => ({ name: entry.name, columns: entry.columns, rows: entry.rows, regions: linesOf(entry.regions) });
 
+/** The stored layouts of the operator in the show file `file`: the entries that are not a layout of the desk. The show file may also keep a layout of the desk that the operator stored in place (STORE-AGAIN, A 86). */
+const ownIn = (file: string) => entriesIn(file).filter((entry) => !(LAYOUTS as readonly string[]).includes(entry.name));
+
+/** The first number that "+" gives to a new layout: the layouts of the desk have the numbers before it (A 87). */
+const FIRST_NUMBER = LAYOUTS.length + 1;
+/** The name that "+" gives next: the smallest whole number from `FIRST_NUMBER` that no layout button has as its name (A 87). */
+function nextNumber(names: string[]): string {
+  let number = FIRST_NUMBER;
+  while (names.includes(String(number))) number += 1;
+  return String(number);
+}
+
+/** "Store layout" is in the line under the bar, and "+" is in the bar after the layout buttons (STORE-AGAIN). */
+const storeOf = (page: Page) => toolsOf(page).getByRole("button", { name: "Store layout", exact: true });
+const plusOf = (page: Page) => barOf(page).getByRole("button", { name: "+", exact: true });
+/** The layout buttons in the group "Layouts": each has `aria-pressed`, so a button "+" in the group is not one of them. */
+const layoutButtonsOf = (page: Page) => barOf(page).getByRole("group", { name: "Layouts", exact: true }).locator("button[aria-pressed]");
+/** The mark of a change that is not stored: it is in the lit layout button and has no text, so the name of the button stays (A 86). */
+const changedOf = (page: Page) => barOf(page).getByTestId("layout-changed");
+
 /** One press or move on a control of the bar, and the output after it. The Mover is at full intensity in the programmer, and the Grand Master at 100% until a row changes it. */
 type BarRow = { layout: Layout; control: string; act: (bar: Locator) => Promise<void>; mover: number; why: string };
 
@@ -296,12 +316,13 @@ const ONLY_EXECUTE: Regions = { Execute: [1, 1, 12, 8] };
 // "Cue stack options" shows the region at once, and the grid of the layout gets narrower: each view keeps its region of the narrower grid, and no view or Running button is covered. The region keeps its left edge, its right edge and its top in each layout and for each cue stack, and its bottom is the top of the bar.
 // The operator changes the priority level of Cue stack 1 in the region from Programmer, Patch, Outputs, Stage and Show, and the output has the exact value of the Mover each time. Move has no options: no region shows.
 // The stored layout "Only Execute" has Execute and no Running. The options of a cue stack work there, in the region: Running is a view of its own.
-// STORE-LAYOUT (owner, 2026-12-11; A 72): the field "Layout name" and the button "Store layout" are on the screen in each layout. The operator sets the Mover to full, then stores the layout Programmer as "Gig programmer" and the layout Stage as "Gig stage".
-// Each new layout button comes after the last layout button and shows the views that its layout had, and no other view. No press changes a value. The name of a layout button that exists adds no button, and that layout keeps its views.
+// STORE-LAYOUT (owner, 2026-12-11; A 72), STORE-AGAIN (owner, 2026-12-14; A 86 to A 89 replace A 72): the button "+" in the bar and the button "Store layout" in the line under the bar are on the screen in each layout, and the field "Layout name" is gone.
+// The operator sets the Mover to full, then adds a layout from Programmer, from Stage and from Show with "+". Each new layout button has the next free number as its name, comes after the last layout button, shows the views that its layout had and no other view, and is the lit button. No press changes a value.
+// A press on "Store layout" stores the layout that shows in its place: it adds no button, and that layout keeps its views.
 // The show file keeps each stored layout. A new engine opens a copy of it, and the page has no browser storage: the buttons come back in their order, and the operator works the Mover from them.
 // LAYOUT-DATA (owner, 2026-12-14; A 67, A 78): a layout is data, with 12 columns, 8 rows and one region for each view. The desk draws each layout from it: the regions of the five layouts are on the screen, with the view Masters in Show.
-// Store layout stores the regions of the layout that shows, also for Show. The show file keeps them as data, and a copy of it gives the same regions on the screen. A press on a layout button changes no value.
-test("the bar holds Blackout, the layout buttons, Release and the Grand Master, and the line under it holds Arrange and Lock, in each layout, and a press on a layout button shows its layout only; one fixed region at the right edge shows the options of the tool that is on, in each layout, and the grid gets narrower with no view covered, and with no tool on no region shows; Running is a view of its own, and the options work in a layout with no Running; Store layout adds a layout button that shows the stored views, and the show file keeps it; each layout has its regions on the grid of 12 columns and 8 rows, and a stored layout keeps them in the show file", { tag: ["@DESK-BAR", "@OPTIONS-SIDE", "@OPTIONS-EDGE", "@STORE-LAYOUT", "@LAYOUT-DATA", "@ARRANGE-SIZE"] }, async ({ page, engine: ENGINE, show, openShow }, testInfo) => {
+// A layout that the operator adds keeps the regions of the layout that showed, also for Show. The show file keeps them as data, and a copy of it gives the same regions on the screen. A press on a layout button changes no value.
+test("the bar holds Blackout, the layout buttons, Release and the Grand Master, and the line under it holds Arrange and Lock, in each layout, and a press on a layout button shows its layout only; one fixed region at the right edge shows the options of the tool that is on, in each layout, and the grid gets narrower with no view covered, and with no tool on no region shows; Running is a view of its own, and the options work in a layout with no Running; + adds a layout button that shows the stored views, Store layout stores the layout that shows in its place, and the show file keeps them; each layout has its regions on the grid of 12 columns and 8 rows, and a stored layout keeps them in the show file", { tag: ["@DESK-BAR", "@OPTIONS-SIDE", "@OPTIONS-EDGE", "@STORE-LAYOUT", "@LAYOUT-DATA", "@ARRANGE-SIZE", "@STORE-AGAIN"] }, async ({ page, engine: ENGINE, show, openShow }, testInfo) => {
   const udp = createSocket("udp4");
   await new Promise<void>((bound) => udp.bind(0, "127.0.0.1", bound));
   const to = `127.0.0.1:${udp.address().port}`;
@@ -520,9 +541,13 @@ test("the bar holds Blackout, the layout buttons, Release and the Grand Master, 
     await expect(debug.locator("[data-channel]")).toHaveCount(1);
     await expect(debug.locator(`[data-channel="1/21"]`)).toHaveAttribute("data-value", "5");
 
-    // STORE-LAYOUT: the field "Layout name", the button "Store layout" and the layout buttons that the operator stores.
-    const layoutName = page.getByLabel("Layout name", { exact: true });
-    const storeLayout = page.getByRole("button", { name: "Store layout", exact: true });
+    // STORE-LAYOUT, STORE-AGAIN: the button "+" in the bar, the button "Store layout" in the line under the bar, and the layout buttons that the operator adds. The field "Layout name" is gone.
+    const plus = plusOf(page);
+    const storeLayout = storeOf(page);
+    expect(await page.getByLabel("Layout name", { exact: true }).count(), "the field Layout name is gone").toBe(0);
+    expect(await plus.count(), "the bar has the button +").toBe(1);
+    expect(await storeLayout.count(), "the line under the bar has the button Store layout").toBe(1);
+    expect(await bar.getByRole("button", { name: "Store layout", exact: true }).count(), "the bar has no button Store layout").toBe(0);
     const stored: Array<{ name: string; views: Layout }> = [];
     const buttonOf = (name: string) => bar.getByRole("button", { name, exact: true });
     /** True when a layout button is after the layout button before it: at its right in the same row, or in a row below. */
@@ -543,7 +568,7 @@ test("the bar holds Blackout, the layout buttons, Release and the Grand Master, 
       for (const other of [...LAYOUTS, ...stored.map((each) => each.name)]) await expect(buttonOf(other), `${other} is pressed in ${name}: ${other === name}`).toHaveAttribute("aria-pressed", String(other === name));
       for (const view of SHOWS[views].shown) await expect(VIEWS[view](page), `${view} shows in ${name}`).toBeVisible();
       for (const view of SHOWS[views].hidden) await expect(VIEWS[view](page), `${view} is not on the page in ${name}`).toBeHidden();
-      for (const control of [...controls, layoutName, storeLayout]) await expect(control, `the bar is on the screen in ${name}`).toBeInViewport();
+      for (const control of [...controls, plus, storeLayout]) await expect(control, `the bar is on the screen in ${name}`).toBeInViewport();
       expect(await scrolls(page), `the page does not scroll in ${name}`).toBe(false);
       await expectRegions(page, REGIONS[views], name);
     };
@@ -551,34 +576,38 @@ test("the bar holds Blackout, the layout buttons, Release and the Grand Master, 
       await buttonOf(name).click();
       await expectStored(name, views);
     };
-    /** Shows the layout `from`, types `name` in the field and presses "Store layout". */
-    const store = async (from: Layout, name: string) => {
+    /** Shows the layout `from` and presses "+": the new layout button has the next free number as its name (A 87). */
+    const add = async (from: Layout) => {
       await showLayout(page, from);
-      await expect(layoutName, `the field Layout name is on the screen in ${from}`).toBeInViewport();
+      await expect(plus, `the button + is on the screen in ${from}`).toBeInViewport();
       await expect(storeLayout, `the button Store layout is on the screen in ${from}`).toBeInViewport();
-      await layoutName.fill(name);
-      await storeLayout.click();
+      const name = nextNumber([...LAYOUTS, ...stored.map((each) => each.name)]);
+      await plus.click();
+      stored.push({ name, views: from });
     };
 
-    // The operator sets the Mover to full in Programmer. Then the operator stores the layout Programmer as "Gig programmer", the layout Stage as "Gig stage" and the layout Show as "Gig show".
-    // The new layout button is after the last layout button. A press on "Store layout" changes no value: the output keeps 255 on the two dimmer channels.
+    // The operator sets the Mover to full in Programmer. Then the operator adds a layout from the layout Programmer, from the layout Stage and from the layout Show with "+".
+    // The new layout button is after the last layout button, and its layout shows. A press on "+" changes no value: the output keeps 255 on the two dimmer channels.
     await showLayout(page, "Programmer");
     if ((await mover.getAttribute("aria-pressed")) !== "true") await mover.click();
     await expect(mover).toHaveAttribute("aria-pressed", "true");
     await faderTo(intensity, 100);
     await expect.poll(() => levels(ENGINE), { message: "The Mover at full in the programmer" }).toEqual(levelsOf(255));
-    for (const { from, name } of [{ from: "Programmer", name: "Gig programmer" }, { from: "Stage", name: "Gig stage" }, { from: "Show", name: "Gig show" }] as const) {
-      await store(from, name);
-      stored.push({ name, views: from });
+    for (const from of ["Programmer", "Stage", "Show"] as const) {
+      await add(from);
       await expectButtons();
-      await expect.poll(() => levels(ENGINE), { message: `Store layout ${name} changes no value` }).toEqual(levelsOf(255));
+      await expectStored(stored.at(-1)!.name, from);
+      await expect.poll(() => levels(ENGINE), { message: `+ from ${from} changes no value` }).toEqual(levelsOf(255));
     }
+    const [programmerCopy, stageCopy] = stored.map((each) => each.name);
 
-    // The name of a layout button that the bar has adds no button, and that layout keeps its views: Show shows Execute, Masters and Running, and Gig stage shows what Stage shows.
-    for (const { from, name, views } of [{ from: "Patch", name: "Show", views: "Show" }, { from: "Programmer", name: "Gig stage", views: "Stage" }] as const) {
-      await store(from, name);
-      await expectButtons();
+    // Store layout stores the layout that shows in its place: it adds no button, and that layout keeps its views. Patch shows Patch, and the first added layout shows what Programmer shows.
+    for (const { name, views } of [{ name: "Patch", views: "Patch" }, { name: programmerCopy, views: "Programmer" }] as Array<{ name: string; views: Layout }>) {
       await showStored(name, views);
+      await storeLayout.click();
+      await expectButtons();
+      await expectStored(name, views);
+      await expect.poll(() => levels(ENGINE), { message: `Store layout in ${name} changes no value` }).toEqual(levelsOf(255));
     }
 
     // A press on a stored layout button shows its views and no other view, from another layout. It changes no value.
@@ -590,8 +619,8 @@ test("the bar holds Blackout, the layout buttons, Release and the Grand Master, 
       }
     }
 
-    // "Gig programmer" shows Programmer with the selection and the intensity that it had, and the debug mode of the output stays on.
-    await showStored("Gig programmer", "Programmer");
+    // The first added layout shows Programmer with the selection and the intensity that it had, and the debug mode of the output stays on.
+    await showStored(programmerCopy, "Programmer");
     await expect(mover).toHaveAttribute("aria-pressed", "true");
     await expect(intensity).toHaveAttribute("aria-valuenow", "100");
     await showLayout(page, "Outputs");
@@ -599,9 +628,9 @@ test("the bar holds Blackout, the layout buttons, Release and the Grand Master, 
     for (const address of [SPOT, WASH]) await expect(debug.locator(`[data-channel="1/${address}"]`)).toHaveAttribute("data-value", "255");
 
     // The engine saves each stored layout into the show file. A new engine opens a copy of that file, and the page has no browser storage: the desk gets the layouts from the show file.
-    await expect.poll(() => readFileSync(show, "utf8").includes('"Gig programmer"') && readFileSync(show, "utf8").includes('"Gig stage"'), { message: "The show file keeps each stored layout" }).toBe(true);
-    // Each stored layout is data in the show file: 12 columns, 8 rows, and the regions of the layout that showed when the operator stored it (A 78).
-    await expect.poll(() => entriesIn(show).map(dataIn), { message: "The show file keeps the regions of each stored layout" }).toEqual(stored.map(({ name, views }) => dataOf(name, REGIONS[views])));
+    await expect.poll(() => ownIn(show).map((entry) => entry.name), { message: "The show file keeps each stored layout" }).toEqual(stored.map((each) => each.name));
+    // Each stored layout is data in the show file: 12 columns, 8 rows, and the regions of the layout that showed when the operator added it (A 78).
+    await expect.poll(() => ownIn(show).map(dataIn), { message: "The show file keeps the regions of each stored layout" }).toEqual(stored.map(({ name, views }) => dataOf(name, REGIONS[views])));
     const copy = testInfo.outputPath("layouts.bossylights");
     copyFileSync(show, copy);
     // The copy also holds one more stored layout, as data: "Only Execute" has Execute on the whole grid and no Running (OPTIONS-EDGE).
@@ -626,18 +655,18 @@ test("the bar holds Blackout, the layout buttons, Release and the Grand Master, 
     await expect(debug).toHaveCount(1);
     await expect.poll(() => levels(AGAIN), { message: "The new engine has the Mover at rest" }).toEqual(levelsOf(0));
 
-    // The stored layouts work after the restart. "Gig programmer" shows Programmer: the operator selects the Mover and sets its intensity to full. The output has 255 on its two dimmer channels.
-    await showStored("Gig programmer", "Programmer");
+    // The stored layouts work after the restart. The first added layout shows Programmer: the operator selects the Mover and sets its intensity to full. The output has 255 on its two dimmer channels.
+    await showStored(programmerCopy, "Programmer");
     await mover.click();
     await expect(mover).toHaveAttribute("aria-pressed", "true");
     await faderTo(intensity, 100);
-    await expect.poll(() => levels(AGAIN), { message: "The Mover at full from the stored layout Gig programmer" }).toEqual(levelsOf(255));
+    await expect.poll(() => levels(AGAIN), { message: `The Mover at full from the stored layout ${programmerCopy}` }).toEqual(levelsOf(255));
 
-    // "Gig stage" shows Execute and Running and keeps the value. Release in the bar removes it: the Mover is at rest.
-    await showStored("Gig stage", "Stage");
-    await expect.poll(() => levels(AGAIN), { message: "Gig stage changes no value" }).toEqual(levelsOf(255));
+    // The second added layout shows Execute and Running and keeps the value. Release in the bar removes it: the Mover is at rest.
+    await showStored(stageCopy, "Stage");
+    await expect.poll(() => levels(AGAIN), { message: `${stageCopy} changes no value` }).toEqual(levelsOf(255));
     await bar.getByRole("button", { name: "Release", exact: true }).click();
-    await expect.poll(() => levels(AGAIN), { message: "Release in Gig stage removes the intensity of the Mover" }).toEqual(levelsOf(0));
+    await expect.poll(() => levels(AGAIN), { message: `Release in ${stageCopy} removes the intensity of the Mover` }).toEqual(levelsOf(0));
 
     // OPTIONS-EDGE: "Only Execute" shows Execute on the whole grid and no Running. With no tool on, no region shows. The operator starts Cue stack 1 and Cue stack 2 with their buttons.
     await buttonOf(ONLY_EXECUTE_NAME).click();
@@ -683,31 +712,21 @@ test("the bar holds Blackout, the layout buttons, Release and the Grand Master, 
 /** The names of the layouts that the engine keeps, in the order of storing. */
 const layoutsOf = async (engine: string) => (await query(engine)).layouts.map((layout) => layout.name);
 
-/** The names of the layouts in the show file `file`, in order. A file that the engine did not finish writing gives no name. */
-function layoutsIn(file: string): string[] {
-  try {
-    return ((JSON.parse(readFileSync(file, "utf8")).layouts ?? []) as Array<{ name: string }>).map((layout) => layout.name);
-  } catch {
-    return [];
-  }
-}
+/** The names of the stored layouts of the operator that the engine keeps, in the order of storing. A layout of the desk that the operator stored in place is not one of them (A 87). */
+const ownOf = async (engine: string) => (await layoutsOf(engine)).filter((name) => !(LAYOUTS as readonly string[]).includes(name));
 
-/** The 16 layouts of the operator. Each one stores the views of the layout `from`, and the layouts of the desk are each the source of at least 3 of them. */
-const OWN = Array.from({ length: 16 }, (_, at) => ({ name: `Own ${at + 1}`, from: LAYOUTS[at % LAYOUTS.length] }));
+/** The 16 layouts that the operator adds with "+". Each one is a copy of the layout `from`, and the layouts of the desk are each the source of at least 3 of them. Their names are numbers (A 87). */
+const OWN = Array.from({ length: 16 }, (_, at) => ({ name: String(FIRST_NUMBER + at), from: LAYOUTS[at % LAYOUTS.length] }));
 const OWN_NAMES = OWN.map((own) => own.name);
 /** The stored layout whose views are the views of Stage: Execute with the cue stacks, and Running. */
 const OWN_PLAYS = OWN.find((own) => own.from === "Stage")!.name;
 
-/** The views that a show file can give to the name of a built-in layout. They are not the views of that layout. Playback is the old name of Masters: a list of views with it opens (A 78). */
-const OTHER_VIEWS: Record<Layout, string[]> = { Show: ["Patch"], Programmer: ["Outputs"], Patch: ["Programmer"], Outputs: ["Execute"], Stage: ["Playback"] };
-
-// LAYOUT-BUILT-IN (owner, 2026-12-13; A 76): the names of the built-in layouts, Show, Programmer, Patch, Outputs and Stage, are in the engine. The bar and the show file use them.
-// Store layout with one of these names leaves the stored layouts unchanged: from the field "Layout name", and from another client of the engine, which gets the answer Accepted. It does not use one of the 16 places.
-// The operator stores 16 layouts of their own from the five layouts of the desk, and the 17th gets the refusal. The show file keeps the 16 in their order and holds no built-in name.
+// LAYOUT-BUILT-IN (owner, 2026-12-13; A 76), STORE-AGAIN (owner, 2026-12-14; A 86 to A 89 replace A 76): Store layout in the line under the bar stores the layout that shows in its place. On a layout of the desk it adds no layout button and no stored layout.
+// The operator adds 16 layouts of their own with "+" from the five layouts of the desk, and the 17th gets the refusal. The show file keeps the 16 in their order.
 // A new engine that opens a copy of the file has the same layouts, in the same order, and the same DMX output: Cue stack 1 plays the Mover at full from a stored layout.
-// A show file that holds the names of the five built-in layouts, with other views, between the layouts of the operator, opens without them: the layouts are the same, the five buttons of the desk keep their views, and the places that are left are free.
+// A show file that holds 12 of the 16 layouts opens with them: the five buttons of the desk keep their views, and the 4 places that are left are free.
 // LAYOUT-DATA (owner, 2026-12-14; A 78): each layout button shows the regions of its layout, also after the show file opens again. The command Store layout holds the grid and the regions, and a list of views in the show file still opens.
-test("a built-in layout name stores no layout, from the field and from another client; the operator stores 16 layouts, and a new engine that opens the show file has the same layouts and the same DMX output; a show file that holds built-in names opens without them", { tag: ["@LAYOUT-BUILT-IN", "@LAYOUT-DATA"] }, async ({ page, engine: ENGINE, show, openShow }, testInfo) => {
+test("Store layout on a layout of the desk adds no layout; the operator adds 16 layouts with +, and a new engine that opens the show file has the same layouts and the same DMX output; a show file with 12 of them opens, and the 4 free places work", { tag: ["@LAYOUT-BUILT-IN", "@LAYOUT-DATA", "@STORE-AGAIN"] }, async ({ page, engine: ENGINE, show, openShow }, testInfo) => {
   const udp = createSocket("udp4");
   await new Promise<void>((bound) => udp.bind(0, "127.0.0.1", bound));
   const to = `127.0.0.1:${udp.address().port}`;
@@ -717,18 +736,20 @@ test("a built-in layout name stores no layout, from the field and from another c
     expect(await send(ENGINE, { SetOutput: { output: OUTPUT, kind: { Ddp: { address: to, color: "Rgbw" } }, universes: { first: 1, count: 1 }, rate: null } })).toBe("Accepted");
 
     const bar = barOf(page);
-    const layoutName = page.getByLabel("Layout name", { exact: true });
-    const storeLayout = page.getByRole("button", { name: "Store layout", exact: true });
-    const layoutButtons = bar.getByRole("group", { name: "Layouts", exact: true }).getByRole("button");
+    const plus = plusOf(page);
+    const storeLayout = storeOf(page);
+    const layoutButtons = layoutButtonsOf(page);
     const pressedButtons = bar.getByRole("group", { name: "Layouts", exact: true }).locator('button[aria-pressed="true"]');
     const buttonOf = (name: string) => bar.getByRole("button", { name, exact: true });
-    const refusal = bar.getByRole("alert");
+    const MOST = "The desk has at most 16 stored layouts.";
+    expect(await plus.count(), "the bar has the button +").toBe(1);
+    expect(await storeLayout.count(), "the line under the bar has the button Store layout").toBe(1);
 
-    /** Shows the layout `from`, types `name` in the field and presses "Store layout". */
-    const store = async (from: Layout, name: string) => {
+    /** Shows the layout `from` and presses "+": the new layout button has the number `name`, and its layout shows (A 87). */
+    const add = async (from: Layout, name: string) => {
       await showLayout(page, from);
-      await layoutName.fill(name);
-      await storeLayout.click();
+      await plus.click();
+      await expect(pressedButtons, `+ adds the layout ${name} and shows it`).toHaveText([name]);
     };
     /** The bar has one button for each of the five layouts of the desk, then one for each name of `own`, in this order and no other. All of them are on the screen, and the page does not scroll. */
     const expectButtons = async (own: string[]) => {
@@ -743,13 +764,6 @@ test("a built-in layout name stores no layout, from the field and from another c
       for (const view of SHOWS[views].shown) await expect(VIEWS[view](page), `${view} shows in ${name}`).toBeVisible();
       for (const view of SHOWS[views].hidden) await expect(VIEWS[view](page), `${view} is not on the page in ${name}`).toBeHidden();
       await expectRegions(page, REGIONS[views], name);
-    };
-    /** Another client of the engine sends Store layout with each name of a built-in layout, with other views. Each answer is Accepted, and the stored layouts of `engine` are `own` still. */
-    const expectBuiltInStoresNothing = async (engine: string, own: string[]) => {
-      for (const name of LAYOUTS) {
-        expect(await send(engine, { StoreLayout: { name, columns: COLUMNS, rows: ROWS, regions: regionsOf({ Patch: [1, 1, 12, 8] }) } }), `Store layout ${name} from another client`).toBe("Accepted");
-        expect(await layoutsOf(engine), `Store layout ${name} from another client leaves the stored layouts`).toEqual(own);
-      }
     };
     /** The debug mode of the output: the Mover is at rest, then the operator plays Cue stack 1 from the stored layout `OWN_PLAYS`, and the output has 255 on its two dimmer channels. */
     const expectPlaysFromStored = async (engine: string) => {
@@ -779,37 +793,36 @@ test("a built-in layout name stores no layout, from the field and from another c
     await expect(VIEWS.Execute(page).getByRole("grid").getByRole("button", { name: /^Cue stack 1\b/ })).toHaveAttribute("aria-pressed", "true");
     await expect.poll(() => levels(ENGINE), { message: "Cue stack 1 plays the Mover at full" }).toEqual(levelsOf(255));
 
-    // The name of a built-in layout in the field stores no layout. The five buttons stay, and each shows its own views.
-    for (const [at, name] of LAYOUTS.entries()) {
-      await store(LAYOUTS[(at + 1) % LAYOUTS.length], name);
-      expect(await layoutsOf(ENGINE), `the field with ${name} stores no layout`).toEqual([]);
+    // Store layout on a layout of the desk stores that layout in its place. It adds no button and no stored layout, and each button shows its own views.
+    for (const layout of LAYOUTS) {
+      await showLayout(page, layout);
+      await storeLayout.click();
+      expect(await ownOf(ENGINE), `Store layout in ${layout} adds no layout`).toEqual([]);
     }
     await expectButtons([]);
-    // The same names from another client of the engine: Accepted, and nothing is stored.
-    await expectBuiltInStoresNothing(ENGINE, []);
     for (const layout of LAYOUTS) await showStored(layout, layout);
-    await expect.poll(() => levels(ENGINE), { message: "Store layout with a built-in name changes no value" }).toEqual(levelsOf(255));
+    await expect.poll(() => levels(ENGINE), { message: "Store layout changes no value" }).toEqual(levelsOf(255));
 
-    // The operator stores 16 layouts of their own. Each one is a new button after the last button, and it changes no value.
+    // The operator adds 16 layouts with "+". Each one is a new button after the last button, and it changes no value.
     const own: string[] = [];
     for (const { name, from } of OWN) {
-      await store(from, name);
+      await add(from, name);
       own.push(name);
       await expect(layoutButtons, `${name} is the last layout button`).toHaveText([...LAYOUTS, ...own]);
     }
     await expectButtons(OWN_NAMES);
-    expect(await layoutsOf(ENGINE), "the engine keeps the 16 layouts in the order of storing").toEqual(OWN_NAMES);
-    await expect.poll(() => levels(ENGINE), { message: "Store layout changes no value" }).toEqual(levelsOf(255));
+    expect(await ownOf(ENGINE), "the engine keeps the 16 layouts in the order of storing").toEqual(OWN_NAMES);
+    await expect.poll(() => levels(ENGINE), { message: "+ changes no value" }).toEqual(levelsOf(255));
 
-    // The 17th layout gets the refusal and no button. A built-in name is Accepted from another client, and the 16 layouts stay.
-    await store("Show", "Own 17");
-    await expect(refusal).toHaveText("The desk has at most 16 stored layouts.");
+    // The 17th layout gets the refusal and no button.
+    await showLayout(page, "Show");
+    await plus.click();
+    await expectRefusal(page, MOST, "the 17th layout");
     await expectButtons(OWN_NAMES);
-    expect(await layoutsOf(ENGINE), "the 17th layout is not stored").toEqual(OWN_NAMES);
-    await expectBuiltInStoresNothing(ENGINE, OWN_NAMES);
+    expect(await ownOf(ENGINE), "the 17th layout is not stored").toEqual(OWN_NAMES);
 
-    // The show file keeps the 16 layouts in their order and no name of a built-in layout.
-    await expect.poll(() => layoutsIn(show), { message: "The show file keeps the 16 layouts and no built-in name" }).toEqual(OWN_NAMES);
+    // The show file keeps the 16 layouts in their order.
+    await expect.poll(() => ownIn(show).map((entry) => entry.name), { message: "The show file keeps the 16 layouts" }).toEqual(OWN_NAMES);
     await expect.poll(async () => (await query(ENGINE)).show, { message: "The engine has saved the show file" }).toBe("Kept");
     const saved = testInfo.outputPath("own-layouts.bossylights");
     copyFileSync(show, saved);
@@ -823,54 +836,40 @@ test("a built-in layout name stores no layout, from the field and from another c
     await page.goto(`/?engine=ws://${AGAIN}/api`);
     await expect(page.getByTestId("status")).toHaveText("connected");
     expect((await query(AGAIN)).show).toBe("Kept");
-    expect(await layoutsOf(AGAIN), "the new engine has the same layouts in the same order").toEqual(OWN_NAMES);
+    expect(await ownOf(AGAIN), "the new engine has the same layouts in the same order").toEqual(OWN_NAMES);
     await expectButtons(OWN_NAMES);
     for (const { name, from } of OWN) await showStored(name, from);
     await expectPlaysFromStored(AGAIN);
-    await expectBuiltInStoresNothing(AGAIN, OWN_NAMES);
 
-    // A show file that holds the five built-in names, with other views, between 12 layouts of the operator. It has 17 entries. The new engine opens it, and it has the 12 layouts and no built-in name.
+    // A show file that holds 12 of the 16 layouts. The new engine opens it, and it has the 12 layouts.
     const kept = OWN_NAMES.slice(0, 12);
     const file = JSON.parse(readFileSync(saved, "utf8"));
-    const entry = (name: string) => file.layouts.find((layout: { name: string }) => layout.name === name);
-    const [first, second, third, fourth] = [kept.slice(0, 4), kept.slice(4, 8), kept.slice(8, 10), kept.slice(10)];
-    file.layouts = [
-      { name: "Show", views: OTHER_VIEWS.Show },
-      ...first.map(entry),
-      { name: "Programmer", views: OTHER_VIEWS.Programmer },
-      ...second.map(entry),
-      { name: "Patch", views: OTHER_VIEWS.Patch },
-      { name: "Outputs", views: OTHER_VIEWS.Outputs },
-      ...third.map(entry),
-      { name: "Stage", views: OTHER_VIEWS.Stage },
-      ...fourth.map(entry),
-    ];
-    expect(file.layouts, "the show file of the test holds the 12 layouts and the 5 built-in names").toHaveLength(17);
-    const named = testInfo.outputPath("built-in-names.bossylights");
+    file.layouts = file.layouts.filter((layout: { name: string }) => kept.includes(layout.name));
+    expect(file.layouts, "the show file of the test holds the 12 layouts").toHaveLength(12);
+    const named = testInfo.outputPath("twelve-layouts.bossylights");
     writeFileSync(named, JSON.stringify(file));
     const OPENED = await openShow(named);
     await page.goto(`/?engine=ws://${OPENED}/api`);
     await expect(page.getByTestId("status")).toHaveText("connected");
-    expect((await query(OPENED)).show, "the show file with built-in names opens").toBe("Kept");
-    expect(await layoutsOf(OPENED), "the new engine has the 12 layouts and no built-in name").toEqual(kept);
+    expect((await query(OPENED)).show, "the show file with 12 layouts opens").toBe("Kept");
+    expect(await ownOf(OPENED), "the new engine has the 12 layouts").toEqual(kept);
     await expectButtons(kept);
     // The five buttons of the desk keep their own views, and the 12 layouts of the operator keep theirs.
     for (const layout of LAYOUTS) await showStored(layout, layout);
     for (const { name, from } of OWN.slice(0, 12)) await showStored(name, from);
     await expectPlaysFromStored(OPENED);
-    await expectBuiltInStoresNothing(OPENED, kept);
 
-    // The 4 places that are left are free: the operator stores 4 more layouts, and the 17th layout gets the refusal.
-    const more = OWN.slice(12);
-    for (const { name, from } of more) {
-      await store(from, name);
+    // The 4 places that are left are free: the operator adds 4 more layouts with "+", and the 17th layout gets the refusal.
+    for (const { name, from } of OWN.slice(12)) {
+      await add(from, name);
       await expect(layoutButtons, `${name} is the last layout button`).toHaveText([...LAYOUTS, ...OWN_NAMES.slice(0, OWN_NAMES.indexOf(name) + 1)]);
     }
-    expect(await layoutsOf(OPENED), "the engine keeps the 16 layouts").toEqual(OWN_NAMES);
-    await store("Show", "Own 17");
-    await expect(refusal).toHaveText("The desk has at most 16 stored layouts.");
+    expect(await ownOf(OPENED), "the engine keeps the 16 layouts").toEqual(OWN_NAMES);
+    await showLayout(page, "Show");
+    await plus.click();
+    await expectRefusal(page, MOST, "the 17th layout");
     await expectButtons(OWN_NAMES);
-    await expect.poll(() => levels(OPENED), { message: "Store layout changes no value" }).toEqual(levelsOf(255));
+    await expect.poll(() => levels(OPENED), { message: "+ changes no value" }).toEqual(levelsOf(255));
   } finally {
     udp.close();
   }
@@ -889,9 +888,9 @@ const OLD_LISTS: Array<{ name: string; views: string[]; shows: DataView[] }> = [
 
 // LAYOUT-DATA (owner, 2026-12-14; A 67, A 78): the desk draws each layout from its data: 12 columns, 8 rows and one region for each view. The show file holds the layout Strip as data, with regions that no layout of the desk has,
 // and 4 stored layouts with a list of views and no regions. The show file opens. Strip shows its views in its regions, and each list shows its views, each in a region of its own that covers no other view. Playback in a list is the view Masters.
-// The operator sets the Mover to full. A press on each layout button changes no value. Store layout stores the layout that shows with its regions: a copy of Strip has the regions of Strip, and a copy of a list has the regions that its list showed.
+// The operator sets the Mover to full. A press on each layout button changes no value. "+" adds a layout from the layout that shows, with its regions: a copy of Strip has the regions of Strip, and a copy of a list has the regions that its list showed (STORE-AGAIN).
 // The show file keeps them as data: 12 columns, 8 rows, and the regions with the name Masters. A new engine opens a copy of the file, and each layout button shows the same regions as before.
-test("the desk draws a stored layout from its regions in the show file, a show file with a list of views opens and each view gets a region, and Store layout stores the regions of the layout that shows", { tag: ["@LAYOUT-DATA"] }, async ({ page, openShow }, testInfo) => {
+test("the desk draws a stored layout from its regions in the show file, a show file with a list of views opens and each view gets a region, and + adds a layout with the regions of the layout that shows", { tag: ["@LAYOUT-DATA", "@STORE-AGAIN"] }, async ({ page, openShow }, testInfo) => {
   const udp = createSocket("udp4");
   await new Promise<void>((bound) => udp.bind(0, "127.0.0.1", bound));
   const to = `127.0.0.1:${udp.address().port}`;
@@ -907,9 +906,8 @@ test("the desk draws a stored layout from its regions in the show file, a show f
     expect(await send(OPENED, { SetOutput: { output: OUTPUT, kind: { Ddp: { address: to, color: "Rgbw" } }, universes: { first: 1, count: 1 }, rate: null } })).toBe("Accepted");
 
     const bar = barOf(page);
-    const layoutName = page.getByLabel("Layout name", { exact: true });
-    const storeLayout = page.getByRole("button", { name: "Store layout", exact: true });
-    const layoutButtons = bar.getByRole("group", { name: "Layouts", exact: true }).getByRole("button");
+    const plus = plusOf(page);
+    const layoutButtons = layoutButtonsOf(page);
     const pressedButtons = bar.getByRole("group", { name: "Layouts", exact: true }).locator('button[aria-pressed="true"]');
     const buttonOf = (name: string) => bar.getByRole("button", { name, exact: true });
     const fileNames = ["Strip", ...OLD_LISTS.map((old) => old.name)];
@@ -962,25 +960,26 @@ test("the desk draws a stored layout from its regions in the show file, a show f
       await expectRegions(page, REGIONS[layout], layout);
     }
 
-    // Store layout from Strip and from "Old show". Each new layout button comes after the last one, and no press changes a value.
-    const store = async (from: string, name: string) => {
+    // "+" from Strip and from "Old show". Each new layout button has the next free number as its name, comes after the last one, and shows. No press changes a value.
+    const copies = [String(FIRST_NUMBER), String(FIRST_NUMBER + 1)];
+    expect(await plus.count(), "the bar has the button +").toBe(1);
+    const addFrom = async (from: string, name: string) => {
       await buttonOf(from).click();
-      await layoutName.fill(name);
-      await storeLayout.click();
+      await plus.click();
+      await expect(pressedButtons, `+ adds the layout ${name} and shows it`).toHaveText([name]);
     };
-    const copies = ["Strip copy", "Old show copy"];
-    await store("Strip", copies[0]);
-    await store("Old show", copies[1]);
+    await addFrom("Strip", copies[0]);
+    await addFrom("Old show", copies[1]);
     await expect(layoutButtons, "each stored layout is a new button after the last one").toHaveText([...LAYOUTS, ...fileNames, ...copies]);
-    await expect.poll(() => levels(OPENED), { message: "Store layout changes no value" }).toEqual(levelsOf(255));
+    await expect.poll(() => levels(OPENED), { message: "+ changes no value" }).toEqual(levelsOf(255));
 
     // The show file keeps each copy as data. The copy of Strip has the regions of Strip. The copy of "Old show" has 3 regions in the 12 columns and 8 rows, with the name Masters, and they cover no other region.
-    await expect.poll(() => entriesIn(written).map((entry) => entry.name), { message: "The show file keeps each layout in the order of storing" }).toEqual([...fileNames, ...copies]);
-    const entryOf = (name: string) => entriesIn(written).find((entry) => entry.name === name)!;
+    await expect.poll(() => ownIn(written).map((entry) => entry.name), { message: "The show file keeps each layout in the order of storing" }).toEqual([...fileNames, ...copies]);
+    const entryOf = (name: string) => ownIn(written).find((entry) => entry.name === name)!;
     expect(dataIn(entryOf("Strip")), "the show file keeps the layout Strip as it was").toEqual(dataOf("Strip", STRIP));
-    expect(dataIn(entryOf(copies[0])), "Store layout stores the regions of Strip").toEqual(dataOf(copies[0], STRIP));
+    expect(dataIn(entryOf(copies[0])), "+ stores the regions of Strip").toEqual(dataOf(copies[0], STRIP));
     const oldCopy = entryOf(copies[1]);
-    expect([oldCopy.columns, oldCopy.rows], "Store layout stores the grid of the layout that shows").toEqual([COLUMNS, ROWS]);
+    expect([oldCopy.columns, oldCopy.rows], "+ stores the grid of the layout that shows").toEqual([COLUMNS, ROWS]);
     expect(oldCopy.regions.map(({ view }) => view).sort(), "the copy of Old show has a region for each of its views, and Masters has its new name").toEqual(["Execute", "Masters", "Running"]);
     for (const { view, at } of oldCopy.regions) {
       expect(at.every((number) => Number.isInteger(number) && number >= 1) && at[0] + at[2] - 1 <= COLUMNS && at[1] + at[3] - 1 <= ROWS, `${view} has a region inside the grid`).toBe(true);
@@ -988,12 +987,12 @@ test("the desk draws a stored layout from its regions in the show file, a show f
     for (const [at, a] of oldCopy.regions.entries()) for (const b of oldCopy.regions.slice(at + 1)) expect(covers(a.at, b.at), `the region of ${a.view} covers no cell of ${b.view}`).toBe(false);
 
     // The copies show the stored regions, and "Old show" shows the same regions as its copy. A press changes no value.
-    await press("Strip copy", ["Masters", "Execute", "Running"], OPENED);
-    await expectRegions(page, STRIP, "Strip copy");
+    await press(copies[0], ["Masters", "Execute", "Running"], OPENED);
+    await expectRegions(page, STRIP, "the copy of Strip");
     await press("Old show", OLD_LISTS[0].shows, OPENED);
     await expectRegions(page, regionsIn(oldCopy), "Old show, with the regions of its copy");
-    await press("Old show copy", OLD_LISTS[0].shows, OPENED);
-    await expectRegions(page, regionsIn(oldCopy), "Old show copy");
+    await press(copies[1], OLD_LISTS[0].shows, OPENED);
+    await expectRegions(page, regionsIn(oldCopy), "the copy of Old show");
 
     // A new engine opens a copy of the show file, and the page has no browser storage. Each layout button comes back, and shows the regions that it had.
     const copy = testInfo.outputPath("regions-again.bossylights");
@@ -1018,7 +1017,7 @@ test("the desk draws a stored layout from its regions in the show file, a show f
       await expectRegions(page, STRIP, `${name} after the show file opens again`);
     }
     await press(copies[1], OLD_LISTS[0].shows, AGAIN);
-    await expectRegions(page, regionsIn(oldCopy), "Old show copy after the show file opens again");
+    await expectRegions(page, regionsIn(oldCopy), "the copy of Old show after the show file opens again");
     // Each list gets the same default regions as before.
     for (const { name, shows } of OLD_LISTS) {
       await press(name, shows, AGAIN);
@@ -1747,8 +1746,8 @@ const GRID_LEAST: GridRow[] = [
 // The limit has priority over the cut. While Lock is on, the desk refuses each step with "The layout is locked."
 // The operator records Cue stack 1 (the Mover at full) and Cue stack 2 (the Mover at 50%), and stops Cue stack 1: the output has 128 on the two dimmer channels of the Mover, with Debug on in Outputs.
 // In Show with Arrange on, the operator steps the grid up to 16 columns and 12 rows, back down, and to 6 columns and 4 rows. After each press the regions on the screen, the free cells, the covers and the output have the exact values.
-// Store layout stores the grid that shows: a new engine that opens a copy of the show file draws the stored layout on its grid, and a press on Execute there gives the Mover.
-test("with Arrange on, the Layout options step the columns and rows of the layout that shows by 1 cell for each press, with free new columns and rows, the limits of 6 to 16 columns and 4 to 12 rows, the refusal of a step that cuts a view, and Lock; the output continues, and Store layout keeps the grid in the show file", { tag: ["@LAYOUT-GRID"] }, async ({ page, openShow }, testInfo) => {
+// "+" adds a layout with the grid that shows (STORE-AGAIN): a new engine that opens a copy of the show file draws the stored layout on its grid, and a press on Execute there gives the Mover.
+test("with Arrange on, the Layout options step the columns and rows of the layout that shows by 1 cell for each press, with free new columns and rows, the limits of 6 to 16 columns and 4 to 12 rows, the refusal of a step that cuts a view, and Lock; the output continues, and + keeps the grid in the show file", { tag: ["@LAYOUT-GRID", "@STORE-AGAIN"] }, async ({ page, openShow }, testInfo) => {
   const udp = createSocket("udp4");
   await new Promise<void>((bound) => udp.bind(0, "127.0.0.1", bound));
   const to = `127.0.0.1:${udp.address().port}`;
@@ -1887,18 +1886,18 @@ test("with Arrange on, the Layout options step the columns and rows of the layou
     await expect(stackButton("Cue stack 1")).toHaveAttribute("aria-pressed", "false");
     await output("With Arrange off, the button of Cue stack 1 stops it").toEqual(levelsOf(HALF));
 
-    // Store layout stores the grid that shows. The show file keeps 6 columns, 4 rows and the region of Execute. A press on Show shows the layout as the show file holds it: its own grid.
-    const layoutName = page.getByLabel("Layout name", { exact: true });
+    // "+" adds a layout with the grid that shows: it has the next free number as its name. The show file keeps 6 columns, 4 rows and the region of Execute. A press on Show shows the layout as the show file holds it: its own grid.
+    const small = String(FIRST_NUMBER);
     const buttonOf = (name: string) => barOf(page).getByRole("button", { name, exact: true });
-    await layoutName.fill("Small");
-    await page.getByRole("button", { name: "Store layout", exact: true }).click();
-    await expect.poll(() => entriesIn(written).map((entry) => entry.name), { message: "The show file keeps the stored layout" }).toEqual(["Small"]);
-    expect(dataIn(entriesIn(written)[0]), "the show file keeps the grid and the region").toEqual({ name: "Small", columns: 6, rows: 4, regions: linesOf(regionsOf(EXECUTE_SMALL)) });
+    expect(await plusOf(page).count(), "the bar has the button +").toBe(1);
+    await plusOf(page).click();
+    await expect.poll(() => ownIn(written).map((entry) => entry.name), { message: "The show file keeps the stored layout" }).toEqual([small]);
+    expect(dataIn(ownIn(written)[0]), "the show file keeps the grid and the region").toEqual({ name: small, columns: 6, rows: 4, regions: linesOf(regionsOf(EXECUTE_SMALL)) });
     await showLayout(page, "Show");
     await expectRegions(page, REGIONS.Show, "Show after the stored layout");
-    await buttonOf("Small").click();
-    await expectRegions(page, EXECUTE_SMALL, "Small", g(6, 4));
-    await output("Store layout and a press on a layout button change no value").toEqual(levelsOf(HALF));
+    await buttonOf(small).click();
+    await expectRegions(page, EXECUTE_SMALL, small, g(6, 4));
+    await output("+ and a press on a layout button change no value").toEqual(levelsOf(HALF));
 
     // A new engine opens a copy of the show file, and the page has no browser storage. The layout button comes back with its grid, and a press on Execute there gives the Mover.
     const copy = testInfo.outputPath("grid-again.bossylights");
@@ -1911,11 +1910,11 @@ test("with Arrange on, the Layout options step the columns and rows of the layou
     await page.goto(`/?engine=ws://${AGAIN}/api`);
     await expect(page.getByTestId("status")).toHaveText("connected");
     expect((await query(AGAIN)).show, "the copy of the show file opens").toBe("Kept");
-    await expect(barOf(page).getByRole("group", { name: "Layouts", exact: true }).getByRole("button"), "the layout buttons come back in their order").toHaveText([...LAYOUTS, "Small"]);
+    await expect(layoutButtonsOf(page), "the layout buttons come back in their order").toHaveText([...LAYOUTS, small]);
     await debugOn();
     await output("The Mover is at rest in the new engine", AGAIN).toEqual(levelsOf(0));
-    await buttonOf("Small").click();
-    await expectRegions(page, EXECUTE_SMALL, "Small after the show file opens again", g(6, 4));
+    await buttonOf(small).click();
+    await expectRegions(page, EXECUTE_SMALL, `${small} after the show file opens again`, g(6, 4));
     await stackButton("Cue stack 1").click();
     await expect(stackButton("Cue stack 1")).toHaveAttribute("aria-pressed", "true");
     await output("Execute in the stored grid starts Cue stack 1: the Mover is at full", AGAIN).toEqual(levelsOf(FULL));
@@ -1923,6 +1922,418 @@ test("with Arrange on, the Layout options step the columns and rows of the layou
     await output("Execute in the stored grid stops Cue stack 1: the Mover is at rest", AGAIN).toEqual(levelsOf(0));
     await showLayout(page, "Show");
     await expectRegions(page, REGIONS.Show, "Show after the show file opens again");
+  } finally {
+    udp.close();
+  }
+});
+
+/** The regions that the test of STORE-AGAIN gives to the layouts: the first press of the operator on a control of the Layout options (the rules are `sizeView` of `ui/src/layouts.ts`). */
+const SHOW_STRIP: Regions = SIZES_SHOW[0].regions;
+/** SHOW_STRIP after "Fewer columns of Execute": Execute gives up 1 column, and the free column stays free. */
+const SHOW_NARROW: Regions = { Execute: [1, 1, 8, 8], Masters: [10, 1, 3, 1], Running: [10, 4, 3, 5] };
+/** SHOW_NARROW after "Fewer columns of Running": Running is at the right edge of the desk, so it stays there. */
+const SHOW_RUNNING: Regions = { Execute: [1, 1, 8, 8], Masters: [10, 1, 3, 1], Running: [11, 4, 2, 5] };
+/** Stage after "Fewer columns of Execute". */
+const STAGE_NARROW: Regions = { Execute: [1, 1, 8, 8], Running: [10, 1, 3, 8] };
+
+const MOST_STORED = "The desk has at most 16 stored layouts.";
+/** A name that is wide: with it the 21 layout buttons are wider than the window, so 1 line is too short for them. */
+const LONG_NAME = "A layout of the operator with a long name";
+
+/**
+ * The layout buttons are one button for each name of `names`, in the group "Layouts" and in this order, each one whole and on the screen, and no one covers another one.
+ * The button "+" is after the last layout button, and it covers no layout button. With `lines`, the buttons are on that many lines: a button is on a new line when it is lower than half its height under the line before.
+ * Each control of the bar and of the line under it is on the screen, and the page does not scroll. This is a check of readability and not of pixels (owner, 2026-12-15).
+ */
+async function expectBar(page: Page, names: string[], lines: number | undefined, where: string) {
+  const buttons = layoutButtonsOf(page);
+  await expect(buttons, `the layout buttons in ${where} are in the group Layouts, one for each layout, in this order`).toHaveText(names);
+  const group = await rectOf(barOf(page).getByRole("group", { name: "Layouts", exact: true }));
+  const view = await page.evaluate(() => ({ width: window.innerWidth, height: window.innerHeight }));
+  const shown = await buttons.evaluateAll((all) => all.map((button) => { const at = button.getBoundingClientRect(); return { left: at.left, top: at.top, right: at.right, bottom: at.bottom, cut: button.scrollWidth > button.clientWidth + 1 }; }));
+  expect(shown.filter((at) => at.cut).length, `each text of a layout button shows in full in ${where}`).toBe(0);
+  for (const at of shown) {
+    expect(at.left >= 0 && at.top >= 0 && at.right <= view.width && at.bottom <= view.height, `each layout button is inside the window in ${where}`).toBe(true);
+    expect(at.left >= group.left - 1 && at.top >= group.top - 1 && at.right <= group.right + 1 && at.bottom <= group.bottom + 1, `each layout button is inside the group Layouts in ${where}`).toBe(true);
+  }
+  const plusAt = await rectOf(plusOf(page));
+  expectApart([...shown.map((at, index) => [names[index], at] as [string, Rect]), ["+", plusAt] as [string, Rect]], `the layout buttons and the button + in ${where}`);
+  let counted = 0;
+  let line = Number.NEGATIVE_INFINITY;
+  for (const at of shown) {
+    if (at.top > line + (at.bottom - at.top) / 2) {
+      counted += 1;
+      line = at.top;
+    }
+  }
+  expect(counted, `the layout buttons are on 2 lines at most in ${where}`).toBeLessThanOrEqual(2);
+  if (lines !== undefined) expect(counted, `the layout buttons are on ${lines} line${lines === 1 ? "" : "s"} in ${where}`).toBe(lines);
+  const last = await buttons.last().elementHandle();
+  expect(await plusOf(page).evaluate((plus, before) => Boolean(before!.compareDocumentPosition(plus) & Node.DOCUMENT_POSITION_FOLLOWING), last), `the button + is after the last layout button in ${where}`).toBe(true);
+  const bar = barOf(page);
+  for (const control of [blackout(bar), bar.getByRole("button", { name: "Release", exact: true }), grandMaster(bar), arrangeOf(page), lockOf(page), storeOf(page), plusOf(page)]) await expect(control, `the controls of the bar and of the line under it are on the screen in ${where}`).toBeInViewport();
+  expect(await scrolls(page), `the page does not scroll in ${where}`).toBe(false);
+}
+
+/** The controls of the Layout options for the layout that shows (STORE-AGAIN, A 88). */
+const renameOf = (page: Page) => edgeOf(page).getByLabel("Rename", { exact: true });
+const resetOf = (page: Page) => edgeOf(page).getByRole("button", { name: "Reset layout", exact: true });
+const removeOf = (page: Page) => edgeOf(page).getByRole("button", { name: "Remove layout", exact: true });
+const armedOf = (page: Page, name: string) => edgeOf(page).getByRole("button", { name: `Press again to remove ${name}`, exact: true });
+/** The button "Remove layout", before and after its first press. */
+const removeAnyOf = (page: Page) => edgeOf(page).getByRole("button", { name: /^(Remove layout|Press again to remove )/ });
+
+// STORE-AGAIN (owner, 2026-12-14; desk layout round 3; store, new, rename and reset, owner, 2026-12-14; A 86 to A 89, they replace A 72 and A 76).
+// "Store layout" in the line under the bar stores the layout that shows in its place, for a layout of the desk and for a stored layout. The field "Layout name" is gone.
+// "+" in the bar adds a layout from the layout that shows, with the next free number as its name, and shows it. The lit layout button has a mark while its layout has a change that is not stored.
+// A press on a layout button shows the layout as the show file holds it. "Rename", "Reset layout" and "Remove layout" are in the Layout options: Rename and Remove layout are off for a layout of the desk, Reset layout is off for a stored layout.
+// The layout buttons are in the group "Layouts", in 2 lines when 1 line is too short. While Lock is on, the desk refuses each of these changes with "The layout is locked."
+// The operator sets the Mover to full in Programmer: it stays at 255 in each step, and the output has the exact value after each press. A new engine that opens a copy of the show file has the same layouts, and the same DMX output.
+test("Store layout stores the layout that shows in its place; + adds a layout with the next free number; the lit layout button has a mark while its layout has a change that is not stored; Rename, Reset layout and Remove layout work in the Layout options and are off where they cannot work; the layout buttons wrap to 2 lines; Lock refuses each change; the show file keeps them", { tag: ["@STORE-AGAIN"] }, async ({ page, engine: ENGINE, show, openShow }, testInfo) => {
+  const udp = createSocket("udp4");
+  await new Promise<void>((bound) => udp.bind(0, "127.0.0.1", bound));
+  const to = `127.0.0.1:${udp.address().port}`;
+  try {
+    let engine = ENGINE;
+    let file = show;
+    await page.goto(`/?engine=ws://${engine}/api`);
+    await expect(page.getByTestId("status")).toHaveText("connected");
+    expect(await send(engine, { SetOutput: { output: OUTPUT, kind: { Ddp: { address: to, color: "Rgbw" } }, universes: { first: 1, count: 1 }, rate: null } })).toBe("Accepted");
+
+    // The field "Layout name" is gone. "Store layout" is in the line under the bar and not in the bar, and "+" is in the bar.
+    const bar = barOf(page);
+    const plus = plusOf(page);
+    const storeLayout = storeOf(page);
+    expect(await page.getByLabel("Layout name", { exact: true }).count(), "the field Layout name is gone").toBe(0);
+    expect(await storeLayout.count(), "the line under the bar has the button Store layout").toBe(1);
+    expect(await bar.getByRole("button", { name: "Store layout", exact: true }).count(), "the bar has no button Store layout").toBe(0);
+    expect(await plus.count(), "the bar has the button +").toBe(1);
+
+    const buttonOf = (name: string) => bar.getByRole("button", { name, exact: true });
+    const pressLayout = async (name: string) => {
+      await buttonOf(name).click();
+      await expect(buttonOf(name), `${name} is the lit layout button`).toHaveAttribute("aria-pressed", "true");
+    };
+    const arrange = async (on: boolean) => {
+      if ((await arrangeOf(page).getAttribute("aria-pressed")) !== String(on)) await toggle(arrangeOf(page), on);
+    };
+    const select = async (view: DataView) => {
+      await arrange(true);
+      if ((await coverOf(page, view).getAttribute("aria-pressed")) !== "true") await coverOf(page, view).click();
+    };
+    /** The operator presses the cover of `view`, then the control of the Layout options `times` times. */
+    const change = async (view: DataView, step: Step, axis: Axis, times: number) => {
+      await select(view);
+      for (let press = 0; press < times; press += 1) await stepOf(page, step, axis, view).click();
+    };
+
+    // The layouts of the operator, in the order of their buttons, and the regions that each layout of the desk has now.
+    const own: Array<{ name: string; regions: Regions }> = [];
+    const names = () => [...LAYOUTS, ...own.map((each) => each.name)];
+    const desk: Record<Layout, Regions> = { ...REGIONS };
+    const dataOfOwn = () => own.map(({ name, regions }) => dataOf(name, regions));
+    /** The level of the Mover that the output must have: full while the programmer holds it, 0 in a new engine. */
+    let mover = 255;
+    const output = (why: string) => expect.poll(() => levels(engine), { message: why }).toEqual(levelsOf(mover));
+    let edgeAt: Rect;
+    /** The layout that shows has `regions` on the screen: the region at the right edge shows with Arrange on, and then it keeps its place. */
+    const expectRegionsNow = async (regions: Regions, where: string) => {
+      if (await edgeOf(page).isVisible()) await expectEdge(page, regions, where, edgeAt);
+      else await expectRegions(page, regions, where);
+    };
+    /**
+     * The desk after a step: the layout button `lit` is the only lit one and its layout shows `regions`, and the layout buttons are those of `names()`.
+     * The mark of a change that is not stored is on `lit` when `changed`, and on no layout button else. The mark has no text, so each button keeps its name. The output continues.
+     */
+    const expectDesk = async (lit: string, regions: Regions, changed: boolean, where: string, lines?: number) => {
+      await expectBar(page, names(), lines, where);
+      for (const name of names()) await expect(buttonOf(name), `${name} is ${name === lit ? "" : "not "}the lit layout button in ${where}`).toHaveAttribute("aria-pressed", String(name === lit));
+      await expect(changedOf(page), `the mark of a change that is not stored is ${changed ? "on the lit layout button" : "on no layout button"} in ${where}`).toHaveCount(changed ? 1 : 0);
+      if (changed) await expect(buttonOf(lit).getByTestId("layout-changed"), `the mark is on ${lit} and shows in ${where}`).toBeVisible();
+      await expectRegionsNow(regions, where);
+      await output(`The output continues in ${where}`);
+    };
+    /** The engine and the show file keep the layouts of the operator in `own`, in their order. */
+    const expectKept = async (where: string) => {
+      expect(await ownOf(engine), `the engine keeps the layouts of the operator in order: ${where}`).toEqual(own.map((each) => each.name));
+      await expect.poll(() => ownIn(file).map(dataIn), { message: `the show file keeps the layouts of the operator in order: ${where}` }).toEqual(dataOfOwn());
+    };
+
+    // The debug mode of the output is on. The operator selects the Mover in Programmer and sets its intensity to full: the output has 255 on its two dimmer channels.
+    const line = VIEWS.Outputs(page).getByRole("listitem").filter({ hasText: `DDP to ${to}` });
+    const debugOn = async () => {
+      await showLayout(page, "Outputs");
+      await line.getByRole("button", { name: "Debug" }).click();
+      await expect(line.getByTestId(`debug-${OUTPUT}`)).toHaveCount(1);
+    };
+    const moverToFull = async () => {
+      const programmer = VIEWS.Programmer(page);
+      await programmer.getByRole("button", { name: "Mover", exact: true }).click();
+      await faderTo(programmer.getByRole("slider", { name: "Intensity" }), 100);
+      mover = 255;
+      await output("The Mover at full in the programmer");
+    };
+    await debugOn();
+    mover = 0;
+    await output("The Mover is at rest");
+    await showLayout(page, "Programmer");
+    await moverToFull();
+    await showLayout(page, "Show");
+    await expectDesk("Show", REGIONS.Show, false, "Show at the start", 1);
+
+    // A change of Show that is not stored: Masters has 1 row. The lit button of Show has the mark, and no other button has it.
+    await arrange(true);
+    edgeAt = await expectEdge(page, REGIONS.Show, "Show with Arrange on");
+    await change("Masters", "Fewer", "rows", 2);
+    await expectDesk("Show", SHOW_STRIP, true, "Show with a change that is not stored");
+    await arrange(false);
+    await expectDesk("Show", SHOW_STRIP, true, "Show with a change that is not stored, Arrange off");
+
+    // "+" adds a layout from the layout that shows, with its change. The new layout has the next free number as its name. It shows, and it has no mark: the show file holds it as it shows.
+    const first = nextNumber(names());
+    expect(first, "the first number is after the layouts of the desk").toBe(String(LAYOUTS.length + 1));
+    await plus.click();
+    own.push({ name: first, regions: SHOW_STRIP });
+    await expectDesk(first, SHOW_STRIP, false, `${first}, added from Show with its change`, 1);
+    await expectKept(`${first} added`);
+    // The change of Show was not stored: a press on Show shows it as the show file holds it.
+    await pressLayout("Show");
+    await expectDesk("Show", REGIONS.Show, false, "Show after +: the change that was not stored is gone");
+
+    // Store layout stores the layout of the desk in its place: no new button, no new stored layout, and no value changes. A press on another layout and back shows the stored regions.
+    await change("Masters", "Fewer", "rows", 2);
+    await expectDesk("Show", SHOW_STRIP, true, "Show with a change that is not stored, before Store layout");
+    await storeLayout.click();
+    desk.Show = SHOW_STRIP;
+    await expectDesk("Show", SHOW_STRIP, false, "Show after Store layout: stored in its place");
+    await expectKept("Store layout in Show adds no layout of the operator");
+    await pressLayout("Programmer");
+    await pressLayout("Show");
+    await expectDesk("Show", SHOW_STRIP, false, "Show as the show file holds it");
+
+    // The mark follows the stored layout. The default regions of Show differ from the stored regions, so they have the mark. The stored regions that the operator gives back have none.
+    // A press on the lit layout button shows the layout as the show file holds it, so the change goes.
+    await change("Masters", "More", "rows", 2);
+    await expectDesk("Show", REGIONS.Show, true, "Show with the default regions, that differ from the stored regions");
+    await change("Masters", "Fewer", "rows", 2);
+    await expectDesk("Show", SHOW_STRIP, false, "Show with the stored regions again: no mark");
+    await change("Masters", "More", "rows", 2);
+    await expectDesk("Show", REGIONS.Show, true, "Show with a change that is not stored, again");
+    await pressLayout("Show");
+    await expectDesk("Show", SHOW_STRIP, false, "a press on the lit layout button: the change is gone");
+
+    // Reset layout gives Show its default regions again, and stores them: the mark is not on, and a press on another layout and back shows the default regions.
+    await arrange(true);
+    expect(await resetOf(page).count(), "the Layout options have the button Reset layout").toBe(1);
+    await expect(resetOf(page), "Reset layout works for a layout of the desk").not.toHaveAttribute("aria-disabled", "true");
+    await resetOf(page).click();
+    desk.Show = REGIONS.Show;
+    await expectDesk("Show", REGIONS.Show, false, "Show after Reset layout: its default regions");
+    await pressLayout("Programmer");
+    await pressLayout("Show");
+    await expectDesk("Show", REGIONS.Show, false, "Show as the show file holds it after Reset layout");
+
+    // Reset layout is off for a stored layout: a press on it changes nothing.
+    await pressLayout(first);
+    await arrange(true);
+    await expect(resetOf(page), `Reset layout is off for ${first}`).toHaveAttribute("aria-disabled", "true");
+    await resetOf(page).click({ force: true });
+    await expectDesk(first, SHOW_STRIP, false, `${first} after a press on Reset layout that is off`);
+
+    // The operator stores a change of Stage in its place: it stays in the show file with its regions, as the stored layout of a desk. This layout keeps it until the end of the test.
+    await pressLayout("Stage");
+    await change("Execute", "Fewer", "columns", 1);
+    await expectDesk("Stage", STAGE_NARROW, true, "Stage with a change that is not stored");
+    await storeLayout.click();
+    desk.Stage = STAGE_NARROW;
+    await expectDesk("Stage", STAGE_NARROW, false, "Stage after Store layout");
+    await expectKept("Store layout in Stage adds no layout of the operator");
+
+    // Rename is off for a layout of the desk: Show keeps its name when the operator types a name.
+    await pressLayout("Show");
+    await arrange(true);
+    expect(await renameOf(page).count(), "the Layout options have the field Rename").toBe(1);
+    await expect(renameOf(page), "Rename is off for Show").toHaveAttribute("aria-disabled", "true");
+    await renameOf(page).focus();
+    await page.keyboard.type("Other");
+    await page.keyboard.press("Enter");
+    expect(await buttonOf("Other").count(), "Show has no new name").toBe(0);
+    await expectDesk("Show", REGIONS.Show, false, "Show after a name in the field Rename that is off");
+
+    // Rename changes the name of the stored layout that shows. The layout keeps its place in the bar, its regions and its show file entry.
+    await pressLayout(first);
+    await arrange(true);
+    await expect(renameOf(page), `Rename works for ${first}`).not.toHaveAttribute("aria-disabled", "true");
+    await renameOf(page).fill("Gig");
+    await renameOf(page).press("Enter");
+    own[0].name = "Gig";
+    await expectDesk("Gig", SHOW_STRIP, false, `${first} renamed to Gig`);
+    await expectKept("Rename");
+    expect(await buttonOf(first).count(), `${first} has no button after Rename`).toBe(0);
+
+    // The number is free again: "+" gives it to the next new layout, a copy of Gig. A name that another layout button has, also the name of a layout of the desk, is refused: the layout keeps its name.
+    const again = nextNumber(names());
+    expect(again, "Rename gave up the first number").toBe(first);
+    await plus.click();
+    own.push({ name: again, regions: SHOW_STRIP });
+    await expectDesk(again, SHOW_STRIP, false, `${again}, added from Gig`);
+    for (const refused of ["Gig", "Show"]) {
+      await arrange(true);
+      await renameOf(page).fill(refused);
+      await renameOf(page).press("Enter");
+      await expectDesk(again, SHOW_STRIP, false, `${again} keeps its name when Rename gets "${refused}"`);
+    }
+    await expectKept("Rename with a name that is refused");
+
+    // Store layout stores a stored layout in its place: it keeps its place in the bar and in the show file.
+    await pressLayout("Gig");
+    await change("Execute", "Fewer", "columns", 1);
+    await expectDesk("Gig", SHOW_NARROW, true, "Gig with a change that is not stored");
+    await storeLayout.click();
+    own[0].regions = SHOW_NARROW;
+    await expectDesk("Gig", SHOW_NARROW, false, "Gig after Store layout: stored in its place");
+    await expectKept("Store layout in Gig");
+    await pressLayout("Show");
+    await pressLayout("Gig");
+    await expectDesk("Gig", SHOW_NARROW, false, "Gig as the show file holds it");
+
+    // Lock: the desk refuses Store layout, +, Rename and Remove layout in a stored layout with a change that is not stored, and Reset layout in a layout of the desk. It changes nothing.
+    await change("Running", "Fewer", "columns", 1);
+    await expectDesk("Gig", SHOW_RUNNING, true, "Gig with a change that is not stored, before Lock");
+    await toggle(lockOf(page), true);
+    await expect(arrangeOf(page), "Lock does not turn Arrange off").toHaveAttribute("aria-pressed", "true");
+    const LOCKED: Array<{ what: string; act: () => Promise<void> }> = [
+      { what: "Store layout", act: () => storeLayout.click() },
+      { what: "+", act: () => plus.click() },
+      {
+        what: "Rename",
+        act: async () => {
+          await renameOf(page).fill("Locked name");
+          await renameOf(page).press("Enter");
+        },
+      },
+      {
+        what: "Remove layout",
+        act: async () => {
+          await removeAnyOf(page).click();
+          await removeAnyOf(page).click();
+        },
+      },
+    ];
+    for (const { what, act } of LOCKED) {
+      await act();
+      await expectRefusal(page, LAYOUT_LOCKED, `${what} while Lock is on`);
+      await expectDesk("Gig", SHOW_RUNNING, true, `${what} while Lock is on`);
+      await expectKept(`${what} while Lock is on`);
+    }
+    await toggle(lockOf(page), false);
+    await pressLayout("Stage");
+    await arrange(true);
+    await toggle(lockOf(page), true);
+    await resetOf(page).click();
+    await expectRefusal(page, LAYOUT_LOCKED, "Reset layout while Lock is on");
+    await expectDesk("Stage", STAGE_NARROW, false, "Reset layout while Lock is on");
+    await toggle(lockOf(page), false);
+    await pressLayout("Gig");
+    await expectDesk("Gig", SHOW_NARROW, false, "Gig after a press on its button: the change that was not stored is gone");
+
+    // The operator adds 14 more layouts with "+", each from another layout of the desk: Stage has its stored change, Show has its default regions. The stored layout of a desk does not use one of the 16 places.
+    for (let at = 0; at < 14; at += 1) {
+      const from = LAYOUTS[at % LAYOUTS.length];
+      await pressLayout(from);
+      const name = nextNumber(names());
+      await plus.click();
+      own.push({ name, regions: desk[from] });
+      await expectDesk(name, desk[from], false, `${name}, added from ${from}`);
+    }
+    expect(own.length, "the operator has 16 stored layouts").toBe(16);
+    // The last layout gets a long name with Rename. Its layout button is wider, so the 21 layout buttons are wider than the window: they are on 2 lines.
+    await arrange(true);
+    await renameOf(page).fill(LONG_NAME);
+    await renameOf(page).press("Enter");
+    own.at(-1)!.name = LONG_NAME;
+    await expectDesk(LONG_NAME, own.at(-1)!.regions, false, "the layout with a long name", 2);
+    // The 17th layout gets the refusal and no button.
+    await arrange(false);
+    await expectDesk(own.at(-1)!.name, own.at(-1)!.regions, false, "16 stored layouts", 2);
+    await pressLayout("Show");
+    await plus.click();
+    await expectRefusal(page, MOST_STORED, "the 17th layout");
+    await expectDesk("Show", REGIONS.Show, false, "the 17th layout is refused", 2);
+    await expectKept("16 stored layouts");
+    await pressLayout("Stage");
+    await expectDesk("Stage", STAGE_NARROW, false, "Stage keeps its stored change with 16 stored layouts", 2);
+
+    // Remove layout removes the stored layout that shows at the second press, and then Show shows. The first press removes nothing and says "Press again to remove", with the name.
+    const goneAt = 2;
+    const gone = own[goneAt].name;
+    expect(gone, "the first of the 14 layouts has the number after the number of the second layout").toBe(String(FIRST_NUMBER + 1));
+    await pressLayout(gone);
+    await arrange(true);
+    expect(await removeOf(page).count(), "the Layout options have the button Remove layout").toBe(1);
+    await expect(removeOf(page), `Remove layout works for ${gone}`).not.toHaveAttribute("aria-disabled", "true");
+    await removeOf(page).click();
+    await expect(armedOf(page, gone), `the first press on Remove layout asks to press again to remove ${gone}`).toBeVisible();
+    await expectDesk(gone, own[goneAt].regions, false, `${gone} after the first press on Remove layout`, 2);
+    await expectKept("the first press on Remove layout");
+    await armedOf(page, gone).click();
+    own.splice(goneAt, 1);
+    await expectDesk("Show", REGIONS.Show, false, `Show shows after the second press on Remove layout removes ${gone}`, 2);
+    expect(await buttonOf(gone).count(), `${gone} has no button after Remove layout`).toBe(0);
+    await expectKept(`Remove layout of ${gone}`);
+
+    // Remove layout is off for a layout of the desk: 2 presses change nothing.
+    for (const layout of ["Show", "Stage"] as const) {
+      await pressLayout(layout);
+      await arrange(true);
+      await expect(removeOf(page), `Remove layout is off for ${layout}`).toHaveAttribute("aria-disabled", "true");
+      await removeAnyOf(page).click({ force: true });
+      await removeAnyOf(page).click({ force: true });
+      await expectDesk(layout, desk[layout], false, `${layout} after 2 presses on Remove layout that is off`, 2);
+    }
+
+    // The removed layout freed its place and its number: "+" adds the layout again with the same number, and the 17th layout gets the refusal.
+    await pressLayout("Show");
+    const back = nextNumber(names());
+    expect(back, "the number of the removed layout is free").toBe(gone);
+    await plus.click();
+    own.push({ name: back, regions: REGIONS.Show });
+    await expectDesk(back, REGIONS.Show, false, `${back} added after Remove layout`, 2);
+    await expectKept("the free place after Remove layout");
+
+    // The show file keeps the layouts of the operator in their order, and the stored changes of the layouts of the desk. A new engine opens a copy of it, and the page has no browser storage.
+    await expect.poll(async () => (await query(engine)).show, { message: "The engine has saved the show file" }).toBe("Kept");
+    const copy = testInfo.outputPath("store-again.bossylights");
+    copyFileSync(file, copy);
+    engine = await openShow(copy);
+    file = copy;
+    await page.evaluate(() => {
+      localStorage.clear();
+      sessionStorage.clear();
+    });
+    await page.goto(`/?engine=ws://${engine}/api`);
+    await expect(page.getByTestId("status")).toHaveText("connected");
+    expect((await query(engine)).show).toBe("Kept");
+    await debugOn();
+    mover = 0;
+    await output("The new engine has the Mover at rest");
+    expect(await ownOf(engine), "the new engine has the same layouts in the same order").toEqual(own.map((each) => each.name));
+
+    // Each layout shows its regions: Show has its default regions again (Reset layout was stored), Stage has its stored change, and each layout of the operator has its regions. No layout has the mark.
+    await pressLayout("Show");
+    await expectDesk("Show", REGIONS.Show, false, "Show after the show file opens again", 2);
+    await pressLayout("Stage");
+    await expectDesk("Stage", STAGE_NARROW, false, "Stage after the show file opens again", 2);
+    for (const { name, regions } of own) {
+      await pressLayout(name);
+      await expectDesk(name, regions, false, `${name} after the show file opens again`, 2);
+    }
+
+    // A layout of the operator works after the restart: the one that shows Programmer lets the operator select the Mover and set its intensity to full. The output has 255 on its two dimmer channels.
+    const withProgrammer = own.find((each) => "Programmer" in each.regions)!;
+    await pressLayout(withProgrammer.name);
+    await moverToFull();
+    await expectDesk(withProgrammer.name, withProgrammer.regions, false, `${withProgrammer.name} with the Mover at full`, 2);
   } finally {
     udp.close();
   }

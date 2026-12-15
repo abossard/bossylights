@@ -30,13 +30,40 @@ const BUILT_IN: Record<(typeof LAYOUTS)[number], StoredLayout> = {
   ]),
 };
 
-/** The layouts of the bar, in the order of their buttons: the layouts of the desk, then the layouts that the operator stored. The engine stores no layout with the name of a layout of the desk (A 76). */
+/** Whether `name` is the name of a layout of the desk. */
+export const isDesk = (name: string): boolean => (LAYOUTS as readonly string[]).includes(name);
+
+/** The layout `name` of the desk with its default regions. The operator gets them back with Reset layout (A 88). */
+export const deskLayout = (name: string): StoredLayout | undefined => (isDesk(name) ? BUILT_IN[name as (typeof LAYOUTS)[number]] : undefined);
+
+/**
+ * The layouts of the bar, in the order of their buttons: the layouts of the desk, then the layouts that the operator stored.
+ * A layout of the desk that the operator stored in place has its stored regions (A 86). The show file keeps it with the stored layouts, and the bar has one button for it.
+ */
 export function layoutsOf(stored: readonly StoredLayout[]): StoredLayout[] {
-  return [...LAYOUTS.map((name) => BUILT_IN[name]), ...stored];
+  return [...LAYOUTS.map((name) => stored.find((each) => each.name === name) ?? BUILT_IN[name]), ...stored.filter((each) => !isDesk(each.name))];
+}
+
+/** The name that "+" gives to a new layout: the smallest whole number, from the count of the layouts of the desk plus 1, that no layout button has as its name (A 87). */
+export function nextNumber(names: readonly string[]): string {
+  let number = LAYOUTS.length + 1;
+  while (names.includes(String(number))) number += 1;
+  return String(number);
 }
 
 /** The region of the view `view` in the layout `layout`: its column, its row, its columns and its rows. `undefined` when the layout does not show the view. */
 export const regionOf = (layout: StoredLayout | undefined, view: View): Region["at"] | undefined => layout?.regions.find((region) => region.view === view)?.at;
+
+/** Whether two layouts have the same columns, rows and regions. The order of the regions and the name do not count. */
+export function sameLayout(a: StoredLayout, b: StoredLayout): boolean {
+  return a.columns === b.columns && a.rows === b.rows && a.regions.length === b.regions.length && a.regions.every((region) => regionOf(b, region.view)?.join() === region.at.join());
+}
+
+/** The layout that shows: the layout with the changes of the operator while it differs from the layout as the show file holds it, else the layout as the show file holds it (A 86). */
+export const shownOf = (edited: StoredLayout | undefined, held: StoredLayout | undefined): StoredLayout | undefined => (edited && (!held || !sameLayout(edited, held)) ? edited : (held ?? edited));
+
+/** Whether the layout that shows has a change that is not stored. */
+export const changedOf = (edited: StoredLayout | undefined, held: StoredLayout | undefined): boolean => edited !== undefined && held !== undefined && !sameLayout(edited, held);
 
 /** The views of the desk, in the order of the list "View in this region". */
 export const VIEWS: readonly View[] = ["Execute", "Masters", "Running", "Programmer", "Patch", "Outputs"];
