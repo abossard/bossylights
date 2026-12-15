@@ -326,6 +326,9 @@ The owner made these decisions in two interviews on 2026-12-09. `(Q n)` is a que
 - A check of a layout in a test is semantic and checks readability: which view is in which region, the order and the neighbours of the regions, no view covers another view or the bar, and each text and control shows in full and can be read. A check compares no fixed number of pixels for a place or a size. (owner, 2026-12-15)
 - The delta rule of line 13 applies to the workflow tests also. A test of a fixture option or of the reserve compares only the channels that the action changes, before and after, not each lit channel of the frame. (owner, 2026-12-15; review panel finding 7)
 - A Columns step that a view in the last column refuses gives the text "A view is in the last column. Move it or hide it first." The old advice "Make it smaller first." does not work. (owner, 2026-12-15; review panel finding 9)
+- The plays of Record get their own part of the work limit. A Record never takes room from the fixed reserve of the programmer and a palette store, so the reserve stays fixed. (owner, 2026-12-15; review panel finding 2)
+- After version 1, the work limit grows for large shows, for example large LED walls and thousands of fixtures. (owner, 2026-12-15)
+- The script answers "Yes" to the dialog "Switch model?" of Claude Code after it types `/model`. It answers no other question of a pane. (owner, 2026-12-15)
 - Standing rule: a re-implementation that must change a test, because its item text gives a decided value, loses the mark "(re-implementation)". (owner, 2026-12-12)
 - Standing rule: a test that failed and passed again gets a repair slice before the next re-implementation. (owner, 2026-12-12)
 
