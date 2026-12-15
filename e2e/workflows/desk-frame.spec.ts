@@ -3,7 +3,7 @@ import type { Locator, Page } from "@playwright/test";
 import { createSocket } from "node:dgram";
 import { copyFileSync, readFileSync, writeFileSync } from "node:fs";
 import { query, send, sent } from "../api";
-import { barOf, LAYOUTS, showLayout, toolsOf, useLayout, type Layout } from "../layout";
+import { barOf, checkLayout, LAYOUTS, showLayout, toolsOf, useLayout, type Layout } from "../layout";
 
 const OUTPUT = 12;
 /** The Mover of the garage rig (Q58) at 1/1 to 1/23: its intensity sets its two dimmer channels, Spot at 1/6 and Wash at 1/14. Its colour macro at 1/21 stays at 5. */
@@ -322,7 +322,7 @@ const ONLY_EXECUTE: Regions = { Execute: [1, 1, 12, 8] };
 // The show file keeps each stored layout. A new engine opens a copy of it, and the page has no browser storage: the buttons come back in their order, and the operator works the Mover from them.
 // LAYOUT-DATA (owner, 2026-12-14; A 67, A 78): a layout is data, with 12 columns, 8 rows and one region for each view. The desk draws each layout from it: the regions of the five layouts are on the screen, with the view Masters in Show.
 // A layout that the operator adds keeps the regions of the layout that showed, also for Show. The show file keeps them as data, and a copy of it gives the same regions on the screen. A press on a layout button changes no value.
-test("the bar holds Blackout, the layout buttons, Release and the Grand Master, and the line under it holds Arrange and Lock, in each layout, and a press on a layout button shows its layout only; one fixed region at the right edge shows the options of the tool that is on, in each layout, and the grid gets narrower with no view covered, and with no tool on no region shows; Running is a view of its own, and the options work in a layout with no Running; + adds a layout button that shows the stored views, Store layout stores the layout that shows in its place, and the show file keeps them; each layout has its regions on the grid of 12 columns and 8 rows, and a stored layout keeps them in the show file", { tag: ["@DESK-BAR", "@OPTIONS-SIDE", "@OPTIONS-EDGE", "@STORE-LAYOUT", "@LAYOUT-DATA", "@ARRANGE-SIZE", "@STORE-AGAIN"] }, async ({ page, engine: ENGINE, show, openShow }, testInfo) => {
+test("the bar holds Blackout, the layout buttons, Release and the Grand Master, and the line under it holds Arrange and Lock, in each layout, and a press on a layout button shows its layout only; one fixed region at the right edge shows the options of the tool that is on, in each layout, and the grid gets narrower with no view covered, and with no tool on no region shows; Running is a view of its own, and the options work in a layout with no Running; + adds a layout button that shows the stored views, Store layout stores the layout that shows in its place, and the show file keeps them; each layout has its regions on the grid of 12 columns and 8 rows, and a stored layout keeps them in the show file", { tag: ["@DESK-BAR", "@OPTIONS-SIDE", "@OPTIONS-EDGE", "@STORE-LAYOUT", "@LAYOUT-DATA", "@ARRANGE-SIZE", "@STORE-AGAIN", "@STACK-LABEL-FIT"] }, async ({ page, engine: ENGINE, show, openShow }, testInfo) => {
   const udp = createSocket("udp4");
   await new Promise<void>((bound) => udp.bind(0, "127.0.0.1", bound));
   const to = `127.0.0.1:${udp.address().port}`;
@@ -443,6 +443,7 @@ test("the bar holds Blackout, the layout buttons, Release and the Grand Master, 
     expect(await edgeOf(page).isVisible(), "With no tool on, no region shows at the right edge").toBe(false);
     await toggle(optionsButton, true);
     const edgeAt = await expectEdge(page, REGIONS.Show, "Show with Cue stack options on");
+    await checkLayout(page);
     await expect(optionsOf("Cue stack 1"), "No cue stack is picked: the region has no options").toHaveCount(0);
     const gridTool = await gridNow();
     expectNarrower(gridTool, gridBefore, "while Cue stack options is on");
@@ -461,6 +462,7 @@ test("the bar holds Blackout, the layout buttons, Release and the Grand Master, 
     expect(apart(optionsAt, await rectOf(running)), "The options do not cover Running").toBe(true);
     expect(apart(optionsAt, await rectOf(grid)), "The options do not open on the grid").toBe(true);
     await expectEdge(page, REGIONS.Show, "Show with the options of Cue stack 1", edgeAt);
+    await checkLayout(page);
     expect(await gridNow(), "The grid keeps its place and its size when the operator picks a cue stack").toEqual(gridTool);
     // Running is a view of its own: it keeps its rows and its height, and it ends at the grid, at the left of the region.
     const runningOpen = await rectOf(running);
@@ -510,6 +512,7 @@ test("the bar holds Blackout, the layout buttons, Release and the Grand Master, 
     expect(apart(secondAt, await rectOf(grid)), "The options of Cue stack 2 do not open on the grid").toBe(true);
     expect(secondAt.left >= edgeAt.left && secondAt.right <= edgeAt.right, "The options of Cue stack 2 are in the region at the right edge").toBe(true);
     await expectEdge(page, REGIONS.Show, "Show with the options of Cue stack 2", edgeAt);
+    await checkLayout(page);
     expect(await gridNow(), "The grid keeps its place and its size for the options of Cue stack 2").toEqual(gridTool);
     await expect.poll(() => levels(ENGINE)).toEqual(levelsOf(255));
 
@@ -519,6 +522,7 @@ test("the bar holds Blackout, the layout buttons, Release and the Grand Master, 
     expect(await edgeOf(page).isVisible(), "With no tool on, no region shows at the right edge").toBe(false);
     expect(await gridNow(), "The grid keeps its place and its size when the options close").toEqual(gridBefore);
     await expectRegions(page, REGIONS.Show, "Show after the options close");
+    await checkLayout(page);
     // Move has no options: with Move on, no region shows. Cue stack options and Move are not on together, so the press on Move closes the region.
     const moveButton = execute.getByRole("button", { name: "Move", exact: true });
     await toggle(moveButton, true);
@@ -683,6 +687,7 @@ test("the bar holds Blackout, the layout buttons, Release and the Grand Master, 
     // "Cue stack options" shows the region with the same left edge, right edge and top as in the other layouts, and the grid is narrower. The button of Cue stack 1 opens its options there, and does not stop the cue stack.
     await toggle(optionsButton, true);
     await expectEdge(page, ONLY_EXECUTE, `${ONLY_EXECUTE_NAME} with Cue stack options on`, edgeAt);
+    await checkLayout(page);
     await stackButton("Cue stack 1").click();
     const onlyOptions = optionsOf("Cue stack 1");
     await expect(onlyOptions, `The options of Cue stack 1 show in ${ONLY_EXECUTE_NAME}, with no Running`).toBeVisible();
@@ -690,6 +695,7 @@ test("the bar holds Blackout, the layout buttons, Release and the Grand Master, 
     const onlyAt = await rectOf(onlyOptions);
     expect(onlyAt.left >= edgeAt.left && onlyAt.right <= edgeAt.right, `The options are in the region at the right edge in ${ONLY_EXECUTE_NAME}`).toBe(true);
     await expectEdge(page, ONLY_EXECUTE, `${ONLY_EXECUTE_NAME} with the options of Cue stack 1`, edgeAt);
+    await checkLayout(page);
 
     // The options work there: Normal gives the Mover at full, High gives it at 50%.
     for (const { level, value } of [{ level: "Normal", value: 255 }, { level: "High", value: 128 }]) {
@@ -704,6 +710,7 @@ test("the bar holds Blackout, the layout buttons, Release and the Grand Master, 
     await expect(onlyOptions).toHaveCount(0);
     expect(await edgeOf(page).isVisible(), `With no tool on, no region shows at the right edge in ${ONLY_EXECUTE_NAME}`).toBe(false);
     await expectRegions(page, ONLY_EXECUTE, `${ONLY_EXECUTE_NAME} after the options close`);
+    await checkLayout(page);
   } finally {
     udp.close();
   }
@@ -2772,8 +2779,32 @@ const addButton = (css: Record<string, string>, wrap?: Record<string, string>) =
     if (wrap) view.append(parent);
   }, { css, wrap });
 
+/** Adds a cell to Execute with the text `words` in the style `css`, on the ground `ground`. With `fader`, the cell holds a fader. */
+const addCell = (words: string, css: Record<string, string>, ground: string, fader = false) => (page: Page) =>
+  VIEWS.Execute(page).evaluate((view, { words, css, ground, fader }) => {
+    const cell = document.createElement("div");
+    cell.setAttribute("role", "gridcell");
+    Object.assign(cell.style, { width: "80px", background: ground });
+    if (fader) {
+      const slider = document.createElement("div");
+      slider.setAttribute("role", "slider");
+      cell.append(slider);
+    }
+    const text = document.createElement("span");
+    text.textContent = words;
+    Object.assign(text.style, css);
+    cell.append(text);
+    view.append(cell);
+  }, { words, css, ground, fader });
+
+/** The paper and the ink of the desk. */
+const PAPER = "#f4efe6";
+const INK = "#1c1a17";
+
 type ReadRow = {
   why: string;
+  /** More tags of the test of the row. */
+  tag?: string[];
   /** The layout that shows when the fault is made. */
   layout: Layout;
   /** The fault, with no fault when it is not there. */
@@ -2806,6 +2837,11 @@ const READ_ROWS: ReadRow[] = [
   // Each text shows in full.
   { why: "a text in the bar that is cut", layout: "Show", fault: addText(toolsOf, CUT), presses: ["useLayout"], target: "Show", fails: /is cut by/ },
   { why: "a text in a view that is cut", layout: "Show", fault: addText((page) => VIEWS.Running(page), CUT), presses: ["useLayout"], target: "Show", fails: /is cut by/ },
+  // STACK-LABEL-FIT: the name that the desk gives to a cue stack and the value of a fader in Execute show in full and can be read. A note that the operator types may end with an ellipsis.
+  { why: "the name of a cue stack in Execute that ends with an ellipsis is cut", tag: ["@STACK-LABEL-FIT"], layout: "Show", fault: addCell("Cue stack 9", { ...CUT, textOverflow: "ellipsis" }, INK), presses: ["useLayout"], target: "Show", fails: /Cue stack 9\W+is cut by/ },
+  { why: "a note in Execute that ends with an ellipsis on purpose is not a fault", tag: ["@STACK-LABEL-FIT"], layout: "Show", fault: addCell(LONG_TEXT, { ...CUT, textOverflow: "ellipsis" }, INK), presses: ["useLayout"], target: "Show", fails: false },
+  { why: "the value of a fader in Execute in the colour of its ground cannot be read", tag: ["@STACK-LABEL-FIT"], layout: "Show", fault: addCell("50", { color: PAPER }, PAPER, true), presses: ["useLayout"], target: "Show", fails: /50\W+in Execute has a contrast of 1\.00 to 1/ },
+  { why: "the value of a fader in Execute in ink on paper can be read", tag: ["@STACK-LABEL-FIT"], layout: "Show", fault: addCell("50", { color: INK }, PAPER, true), presses: ["useLayout"], target: "Show", fails: false },
 ];
 
 /** Each text in the display font of the desk that does not show in full: a value or a tab. A hidden text is not in the list, and a text that ends with an ellipsis on purpose is cut to its side only. */
@@ -2824,7 +2860,7 @@ const cutDisplay = (page: Page) =>
   );
 
 for (const row of READ_ROWS) {
-  test(`the check of the layout that shows: ${row.why}`, { tag: ["@LAYOUT-READ"] }, async ({ page, engine: ENGINE }) => {
+  test(`the check of the layout that shows: ${row.why}`, { tag: ["@LAYOUT-READ", ...(row.tag ?? [])] }, async ({ page, engine: ENGINE }) => {
     const udp = createSocket("udp4");
     await new Promise<void>((bound) => udp.bind(0, "127.0.0.1", bound));
     const to = `127.0.0.1:${udp.address().port}`;

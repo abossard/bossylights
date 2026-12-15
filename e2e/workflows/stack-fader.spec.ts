@@ -253,6 +253,8 @@ async function optionsOf(page: Page, name: string) {
   await buttonOf(page, name).click();
   const options = page.getByRole("region", { name: `Options of ${name}`, exact: true });
   await expect(options).toHaveCount(1);
+  // STACK-LABEL-FIT: with the options open, each cue stack button and each fader in Execute shows its full name, and the value of the selected fader can be read.
+  await useLayout(page, "Show");
   return options;
 }
 
@@ -274,7 +276,9 @@ async function setFader(page: Page, engine: string, debug: Locator, name: string
   await expectPlayback(options, "Button");
   await playbackOf(options).getByRole("radio", { name: "Fader", exact: true }).click();
   await expectPlayback(options, "Fader");
+  await useLayout(page, "Show");
   await toggle(optionsButton(page), false);
+  await useLayout(page, "Show");
   await expect(buttonOf(page, name)).toHaveCount(0);
   await expect(faderOf(page, name)).toHaveAttribute("aria-valuenow", "0");
   await expectOutput(engine, debug, REST);
@@ -413,6 +417,81 @@ async function moves(page: Page, { engine, clock, recording }: { engine: string;
   await expectOutput(engine, debug, REST);
 }
 
+/** The button "Move" of Execute. */
+const moveButton = (page: Page) => page.getByRole("region", { name: "Execute", exact: true }).getByRole("button", { name: "Move", exact: true });
+
+/**
+ * STACK-LABEL-FIT: the fader of Cue stack 2 is at 50% and the Strobe has 128. A press on the fader with Cue stack options on, and a press on it with Move on, select its cell:
+ * the cell has a light ground, and the value of the fader and its name stay readable. The press does not move the fader, and the output keeps 128.
+ * Then the fader goes to 0%, and the output is at rest.
+ */
+async function readsSelected(page: Page, engine: string, debug: Locator) {
+  await useLayout(page, "Show");
+  const fader = faderOf(page, "Cue stack 2");
+  const cell = gridOf(page).getByRole("gridcell").filter({ has: page.getByRole("slider", { name: "Cue stack 2", exact: true }) });
+  await moveTo(fader, HALF);
+  await expectOutput(engine, debug, STROBE_HALF);
+  for (const tool of [optionsButton(page), moveButton(page)]) {
+    await useLayout(page, "Show");
+    await toggle(tool, true);
+    await fader.click();
+    await expect(cell).toHaveAttribute("aria-selected", "true");
+    await useLayout(page, "Show");
+    await expect(fader).toHaveAttribute("aria-valuenow", String(HALF));
+    await expectOutput(engine, debug, STROBE_HALF);
+    await useLayout(page, "Show");
+    await toggle(tool, false);
+    await useLayout(page, "Show");
+  }
+  await fader.focus();
+  await fader.press("Home");
+  await expect(fader).toHaveAttribute("aria-valuenow", "0");
+  await expectOutput(engine, debug, REST);
+}
+
+/**
+ * STACK-LABEL-FIT (A 96): the fader of Cue stack 2 is in a cell of 1 by 1. Set Cue timing in its options: Go and Back show in its cell, at the right of the value of the fader.
+ * The layout is read with the options open and closed, and with the active cue. The fader moves to 50%: Cue stack 2 starts with Cue 1, and the Strobe has 128.
+ * Cue stack 2 has one cue, so Go starts Cue 1 again: the fader stays at 50% and the Strobe keeps 128. Then the fader goes to 0%, and the output is at rest.
+ */
+async function goesOnFader(page: Page, engine: string, debug: Locator) {
+  await useLayout(page, "Show");
+  const fader = faderOf(page, "Cue stack 2");
+  const cell = gridOf(page).getByRole("gridcell").filter({ has: page.getByRole("slider", { name: "Cue stack 2", exact: true }) });
+  const active = cell.getByRole("group", { name: "Active cue", exact: true });
+  const options = page.getByRole("region", { name: "Options of Cue stack 2", exact: true });
+  const cueTiming = options.getByRole("radiogroup", { name: "Timing", exact: true }).getByRole("radio", { name: "Cue timing", exact: true });
+  await expect(fader).toHaveAttribute("aria-valuenow", "0");
+  await toggle(optionsButton(page), true);
+  await fader.click();
+  await expect(options).toHaveCount(1);
+  for (const size of ["Columns", "Rows"]) await expect(options.getByLabel(size, { exact: true })).toHaveValue("1");
+  await cueTiming.click();
+  await expect(cueTiming).toHaveAttribute("aria-checked", "true");
+  for (const press of ["Go", "Back"]) await expect(cell.getByRole("button", { name: press, exact: true })).toHaveCount(1);
+  await useLayout(page, "Show");
+  await toggle(optionsButton(page), false);
+  await useLayout(page, "Show");
+  await expect(fader).toHaveAttribute("aria-valuenow", "0");
+  await expect(active).toHaveCount(0);
+  await expectOutput(engine, debug, REST);
+
+  await moveTo(fader, HALF);
+  await expectOutput(engine, debug, STROBE_HALF);
+  await useLayout(page, "Show");
+  await expect(active).toHaveText("Cue 1");
+  await cell.getByRole("button", { name: "Go", exact: true }).click();
+  await expect(active).toHaveText("Cue 1");
+  await expect(fader).toHaveAttribute("aria-valuenow", String(HALF));
+  await useLayout(page, "Show");
+  await expectOutput(engine, debug, STROBE_HALF);
+  await useLayout(page, "Show");
+  await fader.focus();
+  await fader.press("Home");
+  await expect(fader).toHaveAttribute("aria-valuenow", "0");
+  await expectOutput(engine, debug, REST);
+}
+
 /** The channels of the Mover that go in a straight line to the value below when Cue stack 1 stops: the two dimmers at `dimmer`, Green and Blue. The colour wheel jumps (A 40). */
 const fadesOf = (dimmer: number): Array<[channel: string, from: number]> => [["Spot: Dimmer", dimmer], ["Wash: Dimmer", dimmer], ["Green", 204], ["Blue", 255]];
 
@@ -452,7 +531,9 @@ async function fadesOut(page: Page, { engine, clock, recording }: { engine: stri
   await fadeOut.fill(FADE_OUT);
   await fadeOut.press("Enter");
   await expect(fadeOut).toHaveValue(FADE_OUT);
+  await useLayout(page, "Show");
   await toggle(optionsButton(page), false);
+  await useLayout(page, "Show");
   await expect(fader).toHaveAttribute("aria-valuenow", "0");
   await expectOutput(engine, debug, REST);
 
@@ -543,7 +624,7 @@ async function fadesOut(page: Page, { engine, clock, recording }: { engine: stri
 // the choice, and the fader opens at 0%.
 // (A 45) When the fader of a cue stack leaves 0%, the cue stack starts as the latest (M17). The percent of the fader scales the intensity of the cue stack,
 // as the Grand Master does: 50% is 128. On a fixture with no dimmer channel, it scales the colour (A 19). At 0% the cue stack stops with its Fade out (M18).
-test("set the control of a cue stack in Execute to a fader in its options: when the fader leaves 0%, the cue stack starts as the latest and the fader scales its intensity, 50% gives 128 at the dimmers of the Mover and at the colour of the Strobe, which has no dimmer channel; at 0% the cue stack stops and each channel goes back to the value below; the show file keeps the fader; a move of the fader above 0% changes the intensity, and a cue stack that started later keeps its colour and position; each move of a fader sends one fader command that names no play, also for a start and a stop; a cue stack with a Fade out stops with it at 0%, and a move from 0% during the Fade out starts it again as the latest at the level of the fader", { tag: ["@STACK-FADER-START", "@STACK-FADER-MOVE", "@FADER-GESTURE"] }, async ({ page, engine: ENGINE, show, reopen, network, clock, recording, check }, testInfo) => {
+test("set the control of a cue stack in Execute to a fader in its options: when the fader leaves 0%, the cue stack starts as the latest and the fader scales its intensity, 50% gives 128 at the dimmers of the Mover and at the colour of the Strobe, which has no dimmer channel; at 0% the cue stack stops and each channel goes back to the value below; the show file keeps the fader; a move of the fader above 0% changes the intensity, and a cue stack that started later keeps its colour and position; each move of a fader sends one fader command that names no play, also for a start and a stop; a cue stack with a Fade out stops with it at 0%, and a move from 0% during the Fade out starts it again as the latest at the level of the fader", { tag: ["@STACK-FADER-START", "@STACK-FADER-MOVE", "@FADER-GESTURE", "@STACK-LABEL-FIT"] }, async ({ page, engine: ENGINE, show, reopen, network, clock, recording, check }, testInfo) => {
   await page.goto(`/?engine=ws://${ENGINE}/api`);
   await expect(page.getByTestId("status")).toHaveText("connected");
 
@@ -574,6 +655,9 @@ test("set the control of a cue stack in Execute to a fader in its options: when 
 
   // Move the fader of Cue stack 1 above 0% while Cue stack 3, which started later, runs.
   await moves(page, { engine: ENGINE, clock, recording }, debug, check);
+
+  // The press on a fader with Cue stack options on, or with Move on, selects its cell: the value of the fader stays readable.
+  await readsSelected(page, ENGINE, debug);
 
   // The show file that holds Cue stack 3 holds each change before it, also the faders of Cue stack 1 and Cue stack 2.
   await expect.poll(() => readFileSync(show, "utf8").includes('"Cue stack 3"')).toBe(true);
@@ -607,4 +691,7 @@ test("set the control of a cue stack in Execute to a fader in its options: when 
 
   // Cue stack 1 with a Fade out of 2 s: the stop of the fader, a move from 0% during the Fade out, and two steps in one turn of the page.
   await fadesOut(page, again, debugAgain, device.name, check);
+
+  // The fader of Cue stack 2 with Cue timing in its cell of 1 by 1: its name, its value, Go and Back show in full, and Go keeps the level of the fader.
+  await goesOnFader(page, again.engine, debugAgain);
 });

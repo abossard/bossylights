@@ -21,7 +21,8 @@ const CONTROLS = 'button, input:not([type="hidden"]), select, textarea, a[href],
  * - each view is in its region of the layout, and no view covers another view or the bar;
  * - each control in the bar and the line under it is in the window and not covered;
  * - each control in a view can be reached in its region with a scroll, and no view overflows to the side. While Arrange is on, a cover on each view takes the press on purpose;
- * - each text shows in full. A hidden text is not read. A text that ends with an ellipsis on purpose is not cut to its side.
+ * - each text shows in full. A hidden text is not read. A text that ends with an ellipsis on purpose is not cut to its side. The name that the desk gives to a cue stack, for example "Cue stack 1", and the value of a fader in Execute never end with an ellipsis (STACK-LABEL-FIT). A note that the operator types does;
+ * - each text in the cell of a fader in Execute can be read: its colour has a contrast of 4.5 to 1 with its ground (WCAG 2.2, 1.4.3), also when Cue stack options or Move select the cell. The button in the cell has its own check.
  */
 const faultsOf = (page: Page): Promise<string[]> =>
   page.evaluate(async (controls) => {
@@ -46,6 +47,36 @@ const faultsOf = (page: Page): Promise<string[]> =>
     const takes = (control: Element, hit: Element | null) => hit !== null && (hit === control || control.contains(hit));
     const controlsIn = (parent: Element) => [...parent.querySelectorAll(controls)].filter((control) => control.checkVisibility({ visibilityProperty: true }));
     const centreOf = (box: Box): [number, number] => [(box.left + box.right) / 2, (box.top + box.bottom) / 2];
+    /** The colour as red, green, blue and alpha: the canvas reads each syntax that the page uses, also color-mix. */
+    const canvas = document.createElement("canvas").getContext("2d", { willReadFrequently: true })!;
+    const rgbaOf = (colour: string): [number, number, number, number] => {
+      canvas.clearRect(0, 0, 1, 1);
+      canvas.fillStyle = colour;
+      canvas.fillRect(0, 0, 1, 1);
+      const [red, green, blue, alpha] = canvas.getImageData(0, 0, 1, 1).data;
+      return [red, green, blue, alpha / 255];
+    };
+    const over = (top: [number, number, number, number], under: [number, number, number]): [number, number, number] => [0, 1, 2].map((at) => top[at] * top[3] + under[at] * (1 - top[3])) as [number, number, number];
+    /** The colour of the ground of an element: the layers of background from the element up to the first layer with no alpha. */
+    const groundOf = (element: Element): [number, number, number] => {
+      const layers: Array<[number, number, number, number]> = [];
+      for (let up: Element | null = element; up; up = up.parentElement) {
+        const layer = rgbaOf(getComputedStyle(up).backgroundColor);
+        if (layer[3] > 0) layers.push(layer);
+        if (layer[3] === 1) break;
+      }
+      return layers.reduceRight((under, layer) => over(layer, under), [255, 255, 255] as [number, number, number]);
+    };
+    /** The relative luminance of a colour (WCAG 2.2). */
+    const lightOf = (colour: [number, number, number]) => {
+      const [red, green, blue] = colour.map((part) => (part / 255 <= 0.04045 ? part / 255 / 12.92 : ((part / 255 + 0.055) / 1.055) ** 2.4));
+      return 0.2126 * red + 0.7152 * green + 0.0722 * blue;
+    };
+    const contrastOf = (element: Element) => {
+      const ground = groundOf(element);
+      const [high, low] = [lightOf(over(rgbaOf(getComputedStyle(element).color), ground)), lightOf(ground)].sort((a, b) => b - a);
+      return (high + 0.05) / (low + 0.05);
+    };
 
     // The views: each one is in its region of the grid of the layout, and apart from the others and from the bar.
     const layout = document.querySelector('[data-testid="layout"]');
@@ -125,6 +156,8 @@ const faultsOf = (page: Page): Promise<string[]> =>
       const element = node.parentElement;
       const words = node.textContent?.trim();
       if (!element || !words || element.closest("script, style, template, noscript") || !element.checkVisibility({ visibilityProperty: true })) continue;
+      // The text that the desk gives, a name like "Cue stack 1" and the value of a fader, has no ellipsis on purpose in a cell of Execute. The note of an active cue and a name that the operator typed have.
+      const given = element.closest('[data-view="Execute"] [role="gridcell"]') !== null && /^(Cue stack )?\d+$/.test(words);
       range.selectNodeContents(node);
       const lines = [...range.getClientRects()].filter((line) => line.width > 0 && line.height > 0);
       if (lines.length === 0) continue;
@@ -138,7 +171,7 @@ const faultsOf = (page: Page): Promise<string[]> =>
         const inner = innerOf(clip);
         const clips = (overflow: string) => overflow === "hidden" || overflow === "clip";
         if (style.overflowX !== "visible") {
-          if (clips(style.overflowX) && style.textOverflow !== "ellipsis" && (seen.left < inner.left - SLACK || seen.right > inner.right + SLACK)) cutBy = clip;
+          if (clips(style.overflowX) && (style.textOverflow !== "ellipsis" || given) && (seen.left < inner.left - SLACK || seen.right > inner.right + SLACK)) cutBy = clip;
           seen = { ...seen, left: Math.max(seen.left, inner.left), right: Math.min(seen.right, inner.right) };
         }
         if (style.overflowY !== "visible") {
@@ -148,11 +181,24 @@ const faultsOf = (page: Page): Promise<string[]> =>
       }
       if (cutBy) faults.push(`The text "${words.slice(0, 40)}" is cut by ${cutBy.tagName.toLowerCase()}.${cutBy.classList[0] ?? ""}`);
     }
+
+    // Each text in the cell of a fader in Execute can be read, also in a selected cell. A button has a ground of its own, and its colour changes in a transition.
+    for (const cell of document.querySelectorAll('[data-view="Execute"] [role="gridcell"]')) {
+      if (!cell.checkVisibility() || cell.querySelector('[role="slider"]') === null) continue;
+      const parts = document.createTreeWalker(cell, NodeFilter.SHOW_TEXT);
+      for (let node = parts.nextNode(); node; node = parts.nextNode()) {
+        const element = node.parentElement;
+        const words = node.textContent?.trim();
+        if (!element || !words || element.closest("button") || !element.checkVisibility({ visibilityProperty: true })) continue;
+        const contrast = contrastOf(element);
+        if (contrast < 4.5) faults.push(`The text "${words.slice(0, 40)}" in ${cell.getAttribute("aria-label") ?? "Execute"} has a contrast of ${contrast.toFixed(2)} to 1 with its ground`);
+      }
+    }
     return faults;
   }, CONTROLS);
 
-/** Reads the layout that shows. It fails with each fault of the layout. */
-async function checkLayout(page: Page) {
+/** Reads the layout that shows. It fails with each fault of the layout. Call it after a change in a view that a layout button does not show again, for example after Cue stack options select a cell. */
+export async function checkLayout(page: Page) {
   expect(await faultsOf(page), "the layout that shows has no fault").toEqual([]);
 }
 
