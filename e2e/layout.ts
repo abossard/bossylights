@@ -21,6 +21,7 @@ const CONTROLS = 'button, input:not([type="hidden"]), select, textarea, a[href],
  * - each view is in its region of the layout, and no view covers another view or the bar;
  * - each control in the bar and the line under it is in the window and not covered;
  * - each control in a view can be reached in its region with a scroll, and no view overflows to the side. While Arrange is on, a cover on each view takes the press on purpose, so the check presses the cover and not the controls under it;
+ * - each group master fader in Masters shows in full in the region of its view, and so does each control and each text of a strip, a view with 1 row, in Masters, Running and Execute, with no scroll (REGION-FIT);
  * - the region at the right edge, with the options of the tool that is on, is in the window, covers no view and no bar, and each control in it is reached as a control in a view is (ARRANGE-READ);
  * - each free cell, while Arrange is on, is in the window and not covered, so a press on it takes it (ARRANGE-READ);
  * - each text shows in full. A hidden text is not read. A text that ends with an ellipsis on purpose is not cut to its side. The name that the desk gives to a cue stack, for example "Cue stack 1", and the value of a fader in Execute never end with an ellipsis (STACK-LABEL-FIT). A note that the operator types does;
@@ -156,6 +157,42 @@ const faultsOf = (page: Page): Promise<string[]> =>
           scroller.scrollLeft = left;
           scroller.scrollTop = top;
         }
+      }
+    }
+
+    // A group master fader in Masters shows in full in the region of its view. So does each control and each text of a strip in Masters, Running and Execute, with no scroll (REGION-FIT, A 82). Programmer, Patch and Outputs scroll on purpose.
+    // A scroll that an earlier press made does not count: each part that scrolls is at its start when the box is read.
+    for (const pane of panes.filter((each) => ["Masters", "Running", "Execute"].includes(each.getAttribute("data-view") ?? ""))) {
+      const view = nameOf(pane);
+      const region = boxOf(pane);
+      const atStart = (element: Element): Box => {
+        const scrollers: Array<readonly [Element, number, number]> = [];
+        for (let parent = element.parentElement; parent && parent !== pane.parentElement; parent = parent.parentElement) {
+          const style = getComputedStyle(parent);
+          if (/auto|scroll/.test(style.overflowX + style.overflowY)) scrollers.push([parent, parent.scrollLeft, parent.scrollTop]);
+        }
+        for (const [scroller] of scrollers) {
+          scroller.scrollLeft = 0;
+          scroller.scrollTop = 0;
+        }
+        const box = boxOf(element);
+        for (const [scroller, left, top] of scrollers) {
+          scroller.scrollLeft = left;
+          scroller.scrollTop = top;
+        }
+        return box;
+      };
+      for (const slider of pane.getAttribute("data-view") === "Masters" ? pane.querySelectorAll('[role="slider"]') : []) {
+        if (!slider.checkVisibility()) continue;
+        if (!inside(atStart(slider.closest(".k-fader") ?? slider), region)) faults.push(`The fader "${(slider.getAttribute("aria-label") ?? "").slice(0, 40)}" is not in full in ${view}`);
+      }
+      if (pane.getAttribute("data-size") !== "strip") continue;
+      for (const element of pane.querySelectorAll(":scope *")) {
+        if (!element.checkVisibility() || element.closest(".cover")) continue;
+        const at = boxOf(element);
+        if (at.right - at.left <= SLACK || at.bottom - at.top <= SLACK) continue;
+        const words = [...element.childNodes].some((node) => node.nodeType === Node.TEXT_NODE && (node.textContent ?? "").trim() !== "");
+        if ((element.matches(controls) || words) && !inside(atStart(element), region)) faults.push(`${nameOf(element)} in ${view} is not in full in its strip`);
       }
     }
 

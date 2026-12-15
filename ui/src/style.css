@@ -125,6 +125,12 @@ main {
   align-content: flex-start;
 }
 
+/* The height of one row is the room of a control: a control has the height of its row, or its full height when the row has more (A 100). */
+.pane[data-size="strip"] {
+  --fit: min(var(--target), 100cqh);
+  container-type: size;
+}
+
 /*
  * A region with 1 row shows its view as a strip (A 82): its live controls in one line. The line has no scrollbar and cuts nothing:
  * a part that needs more height than one row, or has a setting more than a control, is not in the strip. The operator makes the region taller to use it.
@@ -174,7 +180,28 @@ main {
 }
 
 .pane[data-size="strip"] .k-fader-track {
-  height: 36px;
+  height: calc(var(--fit) - 2 * var(--rule));
+}
+
+.pane[data-size="strip"] .k-btn {
+  min-height: var(--fit);
+}
+
+/* The tabs have no room for a focus ring outside of them, because the strip cuts it. */
+.pane[data-size="strip"] .k-pick[data-kind="tabs"] {
+  padding: 0;
+  margin: 0;
+}
+
+.pane[data-size="strip"] .k-pick[data-kind="tabs"] .k-pick-opt {
+  height: var(--fit);
+}
+
+/* A control that is as high as its row has its focus ring inside, because the strip cuts what lies outside of it. */
+@container (height < 54px) {
+  .pane[data-size="strip"] :focus-visible {
+    outline-offset: -3px !important;
+  }
 }
 
 .pane[data-size="strip"] .k-fader-label {
@@ -208,11 +235,31 @@ main {
   justify-content: start;
 }
 
+.pane[data-size="strip"] .execute-cell {
+  height: calc(100cqh - 2 * var(--rule));
+}
+
 .pane[data-size="strip"] .execute-button {
   height: calc(100% - 2 * var(--rule));
 }
 
+/* A fader in a cell of a strip: its track has the height of the cell and is narrow, so its name has room on 2 lines. The value is not in the strip (A 100). */
+.pane[data-size="strip"] .execute-button .k-fader-track {
+  width: 24px;
+  height: auto;
+}
+
+.pane[data-size="strip"] .execute-button .k-fader-value {
+  display: none;
+}
+
+.pane[data-size="strip"] .execute-button .k-fader-label {
+  font-size: 11px;
+  line-height: 1;
+}
+
 .pane[data-size="strip"] .execute-button .k-btn {
+  min-height: 0;
   padding: 0 var(--sp-1);
   font-size: 12px;
   white-space: normal;
@@ -322,11 +369,39 @@ main {
   margin: 0;
 }
 
+.playback {
+  display: flex;
+  flex-direction: column;
+}
+
+/*
+ * A group master fader shows in full in the region of Masters, also in a region of 3 rows: the track has the height that the region leaves, at most its full height.
+ * The controls to add a group master are below the faders. The operator scrolls to them (A 100).
+ */
 .masters {
   display: flex;
-  align-items: center;
+  flex: none;
+  align-items: stretch;
   justify-content: center;
   gap: var(--sp-4);
+  max-height: 100%;
+}
+
+.pane:not([data-size="strip"]) .master {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  min-height: 0;
+}
+
+.pane:not([data-size="strip"]) .master .k-fader {
+  min-height: 0;
+}
+
+.pane:not([data-size="strip"]) .master .k-fader-track {
+  flex: 0 1 168px;
+  height: auto;
+  min-height: 24px;
 }
 
 /* The group picker and the button of Masters are as wide as the view at most, also in a region of 1 column: their words go on a second line when they must. */
@@ -381,8 +456,9 @@ main {
   padding: 0;
 }
 
+/* The show file part is as wide as the region at most, also in a region of 3 columns: "Save as…" stays in it (A 100). */
 .show-file {
-  width: min(32rem, calc(100vw - 2rem));
+  width: min(32rem, 100%);
   margin: 0 auto var(--sp-4);
   padding-block: var(--sp-2);
   border-block-end: 1px solid var(--line);
@@ -443,10 +519,10 @@ main {
   text-align: end;
 }
 
-/* 512 channels in 16 rows of 32 channels. The first row has channels 1 to 32. */
+/* 512 channels in 16 rows of 32 channels. The first row has channels 1 to 32. A cell is 10 px wide at most, and it gets narrower in a narrow region, so the grid stays in it (A 100). */
 .frame-grid {
   display: grid;
-  grid-template-columns: repeat(32, 10px);
+  grid-template-columns: repeat(32, minmax(0, 10px));
   gap: 1px;
 }
 

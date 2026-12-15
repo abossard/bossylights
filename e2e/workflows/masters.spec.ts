@@ -3,7 +3,7 @@ import type { Locator, Page } from "@playwright/test";
 import { createSocket } from "node:dgram";
 import { copyFileSync, readFileSync } from "node:fs";
 import { send, sent } from "../api";
-import { barControls, useLayout } from "../layout";
+import { barControls, checkLayout, useLayout } from "../layout";
 
 const OUTPUT = 12;
 /** The Mover of the garage rig (Q58) at 1/1 to 1/23: its intensity sets its two dimmer channels, Spot at 1/6 and Wash at 1/14. Its colour macro at 1/21 stays at 5. */
@@ -103,6 +103,8 @@ async function addGroupMaster(page: Page, group: string) {
   await expect(choice).toHaveAttribute("aria-checked", "true");
   await playback.getByRole("button", { name: "Add group master", exact: true }).click();
   await expect(await faderOf(page, masterOf(group))).toHaveAttribute("aria-valuenow", "100");
+  // REGION-FIT: Masters has a region of 3 rows. Each group master fader shows in full in it: its value, its track and its name.
+  await checkLayout(page, `Masters with the group master of ${group}`);
 }
 
 /**
@@ -130,7 +132,7 @@ const TWO_GROUP_MASTERS: Array<{ fader: string; percent: number; output: Output;
 // The operator presses Record: Cue stack 1 holds the full intensities and plays them, so the output does not change. The show file that holds Cue stack 1
 // holds each change before it. A new engine opens a copy of that show file: Masters shows the two group masters at 50%, and the button of Cue stack 1
 // gives the scaled output with no move of a group master.
-test("add a group master for the groups Stage and Front in Masters: each fader scales the intensity of its group only, the two group masters multiply on the UV wash that is in both groups, and the Grand Master multiplies with them, also after the desk opens the show file again", { tag: ["@GROUP-MASTER", "@SHOW-FILE-DELTA"] }, async ({ page, engine: ENGINE, show, openShow }, testInfo) => {
+test("add a group master for the groups Stage and Front in Masters: each fader scales the intensity of its group only, the two group masters multiply on the UV wash that is in both groups, and the Grand Master multiplies with them, also after the desk opens the show file again", { tag: ["@GROUP-MASTER", "@SHOW-FILE-DELTA", "@REGION-FIT"] }, async ({ page, engine: ENGINE, show, openShow }, testInfo) => {
   const udp = createSocket("udp4");
   await new Promise<void>((bound) => udp.bind(0, "127.0.0.1", bound));
   const to = `127.0.0.1:${udp.address().port}`;

@@ -1094,7 +1094,7 @@ const FULL = 255;
  * `regions` are all the regions after it: the rules are the functions of `theorylab/src/round3/layouts.js`. A refusal changes no region.
  * `minimum` is a press on a control of a view that has 1 column or 1 row: nothing changes, and the press may or may not show a text.
  */
-type Size = { view: DataView; step: Step; axis: Axis; times: number; regions: Regions; why: string; refusal?: string; minimum?: true };
+type Size = { view: DataView; step: Step; axis: Axis; times: number; regions: Regions; why: string; refusal?: string; minimum?: true; grid?: Grid };
 
 /** From Show, with Cue stack 2 at the output: the first rows have Masters and Running at the right edge of the desk, and no view has 1 row at first. */
 const SIZES_SHOW: Size[] = [
@@ -1122,6 +1122,21 @@ const SIZES_STRIP: Size[] = [
   { view: "Masters", step: "Fewer", axis: "columns", times: 1, regions: { Execute: [1, 1, 11, 1], Masters: [12, 1, 1, 7], Running: [9, 8, 4, 1] }, why: "A view has 1 column at least.", minimum: true },
 ];
 
+/** The grid of 12 rows, the most that a layout has (LAYOUT-GRID): in a window of 720 px a row is 39 px high. A row is a literal here, because `g` is below. */
+const TWELVE_ROWS: Grid = { columns: COLUMNS, rows: 12 };
+
+/**
+ * From Show with 12 rows and no change of a region: Running gets the column that Execute gives, so its strip has room for 2 cue stacks and Release all. Then each view gets a region of 1 row and shows a strip.
+ * The free rows stay free (REGION-FIT).
+ */
+const SIZES_TWELVE: Size[] = [
+  { view: "Execute", step: "Fewer", axis: "columns", times: 1, grid: TWELVE_ROWS, regions: { Execute: [1, 1, 8, 8], Masters: [10, 1, 3, 3], Running: [10, 4, 3, 5] }, why: "Execute gets smaller and leaves column 9 free." },
+  { view: "Running", step: "More", axis: "columns", times: 1, grid: TWELVE_ROWS, regions: { Execute: [1, 1, 8, 8], Masters: [10, 1, 3, 3], Running: [9, 4, 4, 5] }, why: "Running grows to the left, into the free column." },
+  { view: "Masters", step: "Fewer", axis: "rows", times: 2, grid: TWELVE_ROWS, regions: { Execute: [1, 1, 8, 8], Masters: [10, 1, 3, 1], Running: [9, 4, 4, 5] }, why: "Masters gets smaller to 1 row of the 12 rows. A region with 1 row shows a strip." },
+  { view: "Running", step: "Fewer", axis: "rows", times: 4, grid: TWELVE_ROWS, regions: { Execute: [1, 1, 8, 8], Masters: [10, 1, 3, 1], Running: [9, 4, 4, 1] }, why: "Running is not at the bottom edge of the 12 rows, so it keeps its first row and shows a strip." },
+  { view: "Execute", step: "Fewer", axis: "rows", times: 7, grid: TWELVE_ROWS, regions: { Execute: [1, 1, 8, 1], Masters: [10, 1, 3, 1], Running: [9, 4, 4, 1] }, why: "Execute gets smaller to 1 row and shows a strip." },
+];
+
 /** The steps that the desk refuses while Lock is on. Each one works with Lock off: Masters has free cells and Running at the side. */
 const LOCKED_STEPS: Array<{ step: Step; axis: Axis }> = [
   { step: "More", axis: "rows" },
@@ -1139,7 +1154,9 @@ const EXECUTE_TOOLS = ["Move", "Cue stack options", "Remove", "Used by"] as cons
 // The view at that side gives 1 column or 1 row. When that view has only 1, the desk refuses. A view that gets smaller leaves free cells, and a view has 1 column and 1 row at least. A region with 1 row shows a strip.
 // While Lock is on, the desk refuses Arrange and each change of the layout with "The layout is locked."
 // The operator records Cue stack 1 (the Mover at full) and Cue stack 2 (the Mover at 50%), and stops Cue stack 1: the output has 128 on the two dimmer channels of the Mover, and Cue stack 1 starts with 255.
-test("Arrange and Lock are in the line under the bar; with Arrange on, a cover on each view takes the press and the output continues; the Layout options change the size of the selected view by 1 cell for each press, with the neighbour giving its cell, the refusals, the free cells and the strip; Lock refuses Arrange and each change of the layout", { tag: ["@ARRANGE-SIZE", "@ARRANGE-READ"] }, async ({ page, engine: ENGINE }) => {
+// REGION-FIT (owner, 2026-12-15): each view fits the region that the operator gives it. The shared check reads it: the show file part of Outputs stays in a region of 3 columns with "Save as…" in it, the group master fader of Masters shows in full in a region of 3 rows,
+// and a strip of 1 row on a grid of 12 rows shows its controls in full. The operator uses the group master and the strips, and the output follows with exact values.
+test("Arrange and Lock are in the line under the bar; with Arrange on, a cover on each view takes the press and the output continues; the Layout options change the size of the selected view by 1 cell for each press, with the neighbour giving its cell, the refusals, the free cells and the strip; Lock refuses Arrange and each change of the layout; each view fits the region that the operator gives it: Outputs in 3 columns with Save as…, the group master of Masters in 3 rows of 12, and a strip of 1 row of 12 in Execute, Masters and Running", { tag: ["@ARRANGE-SIZE", "@ARRANGE-READ", "@REGION-FIT"] }, async ({ page, engine: ENGINE }) => {
   const udp = createSocket("udp4");
   await new Promise<void>((bound) => udp.bind(0, "127.0.0.1", bound));
   const to = `127.0.0.1:${udp.address().port}`;
@@ -1282,14 +1299,14 @@ test("Arrange and Lock are in the line under the bar; with Arrange on, a cover o
      * Each row presses the cover of its view, then the control of the Layout options that many times. Then each view is in the regions of the row, the shared check reads the layout,
      * each view has a cover, and the output has the same values. A region with 1 row shows a strip. A refusal shows its text and changes no region.
      */
-    const size = async ({ view, step, axis, times, regions, why, refusal, minimum }: Size) => {
+    const size = async ({ view, step, axis, times, regions, why, refusal, minimum, grid }: Size) => {
       const where = `${view} ${step} ${axis} ${times} times: ${why}`;
       await select(view);
       await expectSelected(page, view, Object.keys(regions) as DataView[], where);
       for (let press = 0; press < times; press += 1) await stepOf(page, step, axis, view).click({ force: minimum });
       if (refusal) await expectRefusal(page, refusal, where);
       else if (!minimum) await expect(page.getByRole("alert").filter({ hasText: "No room" }), `no refusal shows after a change that works: ${where}`).toHaveCount(0);
-      await expectShown(page, regions, where);
+      await expectShown(page, regions, where, grid);
       await expectCovers(page, Object.keys(regions) as DataView[], where);
       for (const [each, [, , , rows]] of Object.entries(regions) as Array<[DataView, Region]>) if (rows === 1) await expectStrip(page, each, where);
       await output(`The output continues: ${where}`).toEqual(levelsOf(HALF));
@@ -1339,6 +1356,69 @@ test("Arrange and Lock are in the line under the bar; with Arrange on, a cover o
     expect(await coversOf(page).count(), "Arrange off takes the covers away").toBe(0);
     await expectShown(page, SIZES_STRIP.at(-1)!.regions, "Show after the last change of Arrange");
     await output("The output is the same after Arrange").toEqual(levelsOf(HALF));
+
+    // REGION-FIT (owner, 2026-12-15): each view fits the region that the operator gives it, and the shared check reads it. A press on a layout button shows the layout as the show file holds it, so the changes of Show go.
+    const arranging = async (on: boolean) => {
+      if ((await arrangeOf(page).getAttribute("aria-pressed")) !== String(on)) await toggle(arrangeOf(page), on);
+    };
+
+    // Outputs in a region of 3 columns: the show file part stays in the region, with "Save as…" in it, with Arrange on (the region at the right edge makes the grid narrower) and with Arrange off.
+    const NARROW: Regions = { Outputs: [1, 1, 3, 8] };
+    const expectSaveAs = async (where: string) => {
+      const line = (await gridOf(page)).cell.width * 3;
+      const saveAs = await rectOf(VIEWS["Show file"](page).getByRole("button", { name: "Save as…", exact: true }));
+      expect(saveAs.right, `Save as… is left of the right edge of the region of Outputs, at ${line.toFixed(0)} px, in ${where}`).toBeLessThanOrEqual(line + 1);
+    };
+    await showLayout(page, "Outputs");
+    await arranging(true);
+    await select("Outputs");
+    for (let press = 0; press < 9; press += 1) await stepOf(page, "Fewer", "columns", "Outputs").click();
+    await expectShown(page, NARROW, "Outputs in 3 columns with Arrange on");
+    await expectSaveAs("Outputs in 3 columns with Arrange on");
+    await arranging(false);
+    await expectShown(page, NARROW, "Outputs in 3 columns with Arrange off");
+    await expectSaveAs("Outputs in 3 columns with Arrange off");
+    await output("The output continues with Outputs in 3 columns").toEqual(levelsOf(HALF));
+
+    // Show with 12 rows: Masters has 3 rows of 39 px. The group master of Movers shows in full in it, and the operator drags it down to its end with the pointer: the Mover goes dark, and the keyboard gives it back.
+    await showLayout(page, "Show");
+    await arranging(true);
+    await expectShown(page, REGIONS.Show, "Show with its first regions again");
+    for (let press = 0; press < 4; press += 1) await gridStepOf(page, "More", "rows").click();
+    await expectShown(page, REGIONS.Show, "Show with 12 rows", TWELVE_ROWS);
+    await arranging(false);
+    await expectShown(page, REGIONS.Show, "Show with 12 rows and Arrange off", TWELVE_ROWS);
+    const master = VIEWS.Masters(page).getByRole("slider", { name: "Group master of Movers", exact: true });
+    const track = await rectOf(master);
+    const across = (track.left + track.right) / 2;
+    await page.mouse.move(across, (track.top + track.bottom) / 2);
+    await page.mouse.down();
+    await page.mouse.move(across, track.bottom + 300, { steps: 4 });
+    await page.mouse.up();
+    await expect(master, "a drag with the pointer moves the group master of Movers to its end").toHaveAttribute("aria-valuenow", "0");
+    await output("The group master of Movers at 0% in a region of 3 rows: the Mover is at rest").toEqual(levelsOf(0));
+    await master.focus();
+    await master.press("End");
+    await expect(master).toHaveAttribute("aria-valuenow", "100");
+    await output("The group master of Movers at 100% again").toEqual(levelsOf(HALF));
+
+    // Each view gets a region of 1 row of the 12 rows and shows a strip: each control and each text shows in full. The operator uses each strip with the pointer or the keyboard, and the output follows.
+    await arranging(true);
+    for (const row of SIZES_TWELVE) await size(row);
+    await arranging(false);
+    const strips = SIZES_TWELVE.at(-1)!.regions;
+    await expectShown(page, strips, "Show with 3 strips and Arrange off", TWELVE_ROWS);
+    for (const strip of ["Execute", "Masters", "Running"] as const) await expectStrip(page, strip, "Show with 3 strips and Arrange off");
+    await pressAt(page, stackButton("Cue stack 1"));
+    await expect(stackButton("Cue stack 1"), "a press in the strip of Execute starts Cue stack 1").toHaveAttribute("aria-pressed", "true");
+    await output("Cue stack 1 plays the Mover at full from its button in the strip").toEqual(levelsOf(FULL));
+    await master.focus();
+    await master.press("End");
+    for (let at = 100; at > 50; at -= 10) await master.press("PageDown");
+    await expect(master, "the group master of Movers in the strip of Masters").toHaveAttribute("aria-valuenow", "50");
+    await output("The group master of Movers at 50% scales the Mover").toEqual(levelsOf(HALF));
+    await pressAt(page, running.getByRole("button", { name: "Release all", exact: true }));
+    await output("Release all in the strip of Running stops each cue stack: the Mover is at rest").toEqual(levelsOf(0));
   } finally {
     udp.close();
   }
@@ -2746,6 +2826,30 @@ const addButton = (css: Record<string, string>, wrap?: Record<string, string>) =
     if (wrap) view.append(parent);
   }, { css, wrap });
 
+/** Adds a fader to Masters, with a track of `height` px, as the desk makes one: the box holds the track and its name. */
+const addFader = (height: number) => (page: Page) =>
+  VIEWS.Masters(page).evaluate((view, height) => {
+    const fader = document.createElement("div");
+    fader.className = "k-fader";
+    const track = document.createElement("div");
+    track.setAttribute("role", "slider");
+    track.setAttribute("aria-label", "Probe fader");
+    track.style.height = `${height}px`;
+    const name = document.createElement("span");
+    name.textContent = "Probe fader";
+    fader.append(track, name);
+    view.append(fader);
+  }, height);
+
+/** Makes Masters a strip as the operator does: Arrange on, then 2 steps of Fewer rows of Masters. Arrange goes off, then it makes the fault. */
+const inStrip = (fault: (page: Page) => Promise<void>) => async (page: Page) => {
+  await toggle(arrangeOf(page), true);
+  await coverOf(page, "Masters").click();
+  for (let press = 0; press < 2; press += 1) await stepOf(page, "Fewer", "rows", "Masters").click();
+  await toggle(arrangeOf(page), false);
+  await fault(page);
+};
+
 /** Turns Arrange on, then makes the fault: a cover is on each view, and the Layout options show in the region at the right edge (ARRANGE-READ). */
 const whileArranging = (fault: (page: Page) => Promise<void>) => async (page: Page) => {
   await toggle(arrangeOf(page), true);
@@ -2810,6 +2914,12 @@ const READ_ROWS: ReadRow[] = [
   // Each text shows in full.
   { why: "a text in the bar that is cut", layout: "Show", fault: addText(toolsOf, CUT), presses: ["useLayout"], target: "Show", fails: /is cut by/ },
   { why: "a text in a view that is cut", layout: "Show", fault: addText((page) => VIEWS.Running(page), CUT), presses: ["useLayout"], target: "Show", fails: /is cut by/ },
+  // REGION-FIT: a fader in Masters and a strip of Masters show in full in the region of their view. A fader that fits and a strip that fits are no fault.
+  { why: "a fader in Masters that is taller than its view", tag: ["@REGION-FIT"], layout: "Show", fault: addFader(400), presses: ["useLayout"], target: "Show", fails: /The fader\W+Probe fader\W+is not in full in Masters/ },
+  { why: "a fader in Masters that fits its view", tag: ["@REGION-FIT"], layout: "Show", fault: addFader(30), presses: ["useLayout"], target: "Show", fails: false },
+  { why: "a control in a strip of Masters that is taller than its row", tag: ["@REGION-FIT"], layout: "Show", fault: inStrip(addButton({ height: "200px" })), presses: ["useLayout"], target: "Show", fails: /Probe in Masters is not in full in its strip/ },
+  { why: "a text in a strip of Masters that goes below its row", tag: ["@REGION-FIT"], layout: "Show", fault: inStrip(addText((page) => VIEWS.Masters(page), { display: "block", marginTop: "200px" })), presses: ["useLayout"], target: "Show", fails: /A name that is longer than its place in Masters is not in full in its strip/ },
+  { why: "a strip of Masters with each control in its row", tag: ["@REGION-FIT"], layout: "Show", fault: inStrip(addButton({ height: "16px", minHeight: "0" })), presses: ["useLayout"], target: "Show", fails: false },
   // STACK-LABEL-FIT: the name that the desk gives to a cue stack and the value of a fader in Execute show in full and can be read. A note that the operator types may end with an ellipsis.
   { why: "the name of a cue stack in Execute that ends with an ellipsis is cut", tag: ["@STACK-LABEL-FIT"], layout: "Show", fault: addCell("Cue stack 9", { ...CUT, textOverflow: "ellipsis" }, INK), presses: ["useLayout"], target: "Show", fails: /Cue stack 9\W+is cut by/ },
   { why: "a note in Execute that ends with an ellipsis on purpose is not a fault", tag: ["@STACK-LABEL-FIT"], layout: "Show", fault: addCell(LONG_TEXT, { ...CUT, textOverflow: "ellipsis" }, INK), presses: ["useLayout"], target: "Show", fails: false },
