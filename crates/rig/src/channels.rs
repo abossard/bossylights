@@ -147,8 +147,8 @@ pub enum Ties {
     Highest,
 }
 
-/// The modifiers a channel follows, one bit per slot: the tick's own type.
-pub use engine_core::Follows;
+// The modifiers a channel follows, one bit per slot: the tick's own type.
+use engine_core::Follows;
 
 /// Master and Blackout.
 const BOTH: Follows = Follows::MASTER.with(Follows::BLACKOUT);
@@ -168,8 +168,8 @@ pub enum Sense {
     Falling,
 }
 
-/// One value of a compound: a channel, or a coarse and fine pair as one 16-bit value.
-pub use engine_core::{Field, Pair};
+// One value of a compound: a channel, or a coarse and fine pair as one 16-bit value.
+use engine_core::{Field, Pair};
 
 /// A byte or a word, for [`to_native`].
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

@@ -14,10 +14,12 @@
 //! Every state change, every interval off by more than 2 ms and every `take` slower than
 //! 2 ms is printed with the time it was seen (within 10 ms), so a failed run says when.
 
-use engine::{
-    ChannelNumbers, Command, Counters, Device, Engine, Outcome, Output, OutputKind, OutputNumber,
-    Rate, RunNumbers, State, Status, Universes,
+use engine::Engine;
+use engine_core::{
+    ChannelNumbers, Command, Counters, Outcome, Output, OutputKind, OutputNumber, Rate, RunNumbers,
+    State, Status, Universes,
 };
+use outputs::Device;
 #[path = "../src/report_line.rs"]
 mod report_line;
 
@@ -137,7 +139,7 @@ struct Watch<'a> {
     started: Instant,
     steps: u32,
     level: u8,
-    seen: [Option<engine::Output>; 2],
+    seen: [Option<engine_core::Output>; 2],
     lost_with: LostWith,
     slowest: Arc<AtomicU64>,
 }
@@ -209,14 +211,14 @@ impl Watch<'_> {
     }
 }
 
-fn outputs(state: &State) -> [Option<engine::Output>; 2] {
+fn outputs(state: &State) -> [Option<engine_core::Output>; 2] {
     [
         OutputNumber::from_slot(0).and_then(|output| state.attached_output(output)),
         OutputNumber::from_slot(1).and_then(|output| state.attached_output(output)),
     ]
 }
 
-fn describe(output: Option<engine::Output>) -> String {
+fn describe(output: Option<engine_core::Output>) -> String {
     output.map_or("none".into(), |o| {
         let c = o.counters;
         format!(
@@ -230,7 +232,7 @@ fn describe(output: Option<engine::Output>) -> String {
     })
 }
 
-fn counters(output: Option<engine::Output>) -> Counters {
+fn counters(output: Option<engine_core::Output>) -> Counters {
     output.map(|o| o.counters).unwrap_or_default()
 }
 

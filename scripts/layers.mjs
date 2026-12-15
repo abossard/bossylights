@@ -79,9 +79,21 @@ export function crateViolations(name, deps, crates) {
     .map((d) => `${name} -> ${d.name} is not an allowed edge`);
 }
 
-/** What is wrong with a crate's source for its kind: core and calc have no std, core no alloc. */
-export function sourceViolations(name, kind, source) {
+/** The workspace crates whose items a source gives a second path with `pub use`. `pub(crate) use` stays inside. */
+function reexportsOf(source, crates) {
+  const found = source.matchAll(/^\s*pub\s+use\s+(?:::)?([a-z][a-z0-9_]*)::/gm);
+  return [...new Set([...found].map((m) => m[1].replaceAll("_", "-")))].filter((crate) => crates.includes(crate));
+}
+
+/**
+ * What is wrong with a crate's source for its kind: core and calc have no std, core no alloc.
+ * No crate re-exports an item of another workspace crate (`crates`: their names): one path for each item.
+ */
+export function sourceViolations(name, kind, source, crates = []) {
   const violations = [];
+  for (const other of reexportsOf(source, crates)) {
+    if (other !== name) violations.push(`${name} re-exports ${other}: name an item at the crate that defines it`);
+  }
   if ((kind === "core" || kind === "calc") && !NO_STD.test(source)) violations.push(`${name} has std: it needs #![no_std]`);
   if ((kind === "core" || kind === "calc") && externStd(source)) {
     violations.push(`${name} has std: no \`extern crate std\` outside a test`);

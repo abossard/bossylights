@@ -9,10 +9,11 @@
 //! | `load` | over `wall`: the CPU the system counted for the tick, all output threads, and the engine (the engine names each thread it starts; this example's own are `main` and threads with no name), `null` where not measured; the wakes of the tick and of all output threads |
 
 use burst::Performed;
-use engine::{
-    ChannelNumbers, Color, Command, Device, Engine, Outcome, OutputKind, OutputNumber, Rate,
-    RunNumbers, Timing, Timings, Universes,
+use engine::{Engine, Timing, Timings};
+use engine_core::{
+    ChannelNumbers, Color, Command, Outcome, OutputKind, OutputNumber, Rate, RunNumbers, Universes,
 };
+use outputs::Device;
 use rig::Workload;
 use serde_json::json;
 use std::collections::BTreeMap;
@@ -375,10 +376,10 @@ fn measure(
     duration: Duration,
     address: SocketAddrV4,
 ) -> Result<serde_json::Value, Box<dyn Error>> {
-    let universes = Universes::new(engine::MAX_UNIVERSES).ok_or("invalid universe count")?;
+    let universes = Universes::new(engine_core::MAX_UNIVERSES).ok_or("invalid universe count")?;
     let (mut engine, mut sender, mut timings) = Engine::start_measured(universes)?;
     let outputs = if matches!(profile, Workload::Biggest | Workload::Burst) {
-        engine::MAX_OUTPUTS
+        engine_core::MAX_OUTPUTS
     } else {
         2
     };
@@ -586,7 +587,8 @@ fn perform_bursts(
 mod workload {
     use crate::burst::{Performed, next_seed};
     use crate::rig::{Workload, colour, send, wave_group};
-    use engine::{Command, Rgb, Sender, Target};
+    use engine::Sender;
+    use engine_core::{Command, Rgb, Target};
     use std::sync::Mutex;
     use std::thread;
     use std::time::{Duration, Instant};

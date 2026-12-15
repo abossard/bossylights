@@ -1,7 +1,9 @@
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
+import { spawnSync } from "node:child_process";
 import { expect, test } from "../engine";
 import { rustFiles } from "../rust-tests";
+import { CRATES as LAYERS, sourceViolations as sourceRule } from "../../scripts/layers.mjs";
 
 // The rules of the product files. Each rule reads a file of the product: a source file, a manifest or an example. A Rust test gives no such check to the gate,
 // because the gate runs a Rust test only when a test file of its target changes. So these tests read the files. They run no `cargo`, and they read no plan file.
@@ -154,3 +156,141 @@ test("the `src` files of `engine-server` name each item at the crate that define
   const dependencies = manifest.split(/^\[dependencies\]\s*$/m)[1]?.split(/^\[/m)[0] ?? "";
   expect.soft(dependencies, `${SERVER_MANIFEST} lists \`looks\` under [dependencies]`).toMatch(/^looks\s*=/m);
 });
+
+const SHELL = "shell";
+const SCRIPTS = "scripts";
+const CHECK_LAYERS = "scripts/check-layers.mjs";
+const LAYERS_TESTS = "scripts/layers.test.mjs";
+/** The 4 files that give an item of another crate a second path with `pub use`. Each keeps a private `use` line with only the names that its crate needs. */
+const REEXPORTERS = ["crates/engine/src/lib.rs", "crates/outputs/src/lib.rs", "crates/rt-thread/src/lib.rs", "crates/rig/src/channels.rs"];
+const USE_STATEMENT = /^[ \t]*(?:pub(?:\([^)]*\))?\s+)?use\s+[^;]+;/gm;
+
+/** The workspace crates: the name of each crate in a Rust path, and the folder that holds its `src` and its `examples`. */
+const workspaceFolders = (): Map<string, string> =>
+  new Map([
+    ...readdirSync(CRATES).filter((name) => existsSync(join(CRATES, name, "Cargo.toml"))).map((name): [string, string] => [name.replaceAll("-", "_"), join(CRATES, name)]),
+    [SHELL, SHELL] as [string, string],
+  ]);
+
+/** The code of each Rust file of a folder, with no comment. A folder that does not exist has no file. */
+const codeUnder = (folder: string): { path: string; code: string }[] =>
+  existsSync(folder) ? rustFiles(folder).map((path) => ({ path, code: codeOf(readFileSync(path, "utf8")) })) : [];
+
+test(
+  "no crate gives an item of another workspace crate a second path with `pub use`: the 4 crates that did keep a private `use` line with only the names that they need, and each example names each item at the crate that defines it",
+  { tag: ["@ONE-PATH-RULE"] },
+  () => {
+    const workspace = workspaceFolders();
+    const sources = new Map([...workspace].map(([crate, folder]) => [crate, codeUnder(join(folder, "src"))]));
+    expect(sources.get("engine")?.length, "the crate `engine` has source files").toBeGreaterThan(0);
+
+    // No `pub use` of another workspace crate in any `src` file. `pub(crate) use` and `pub use` of a module of the same crate stay.
+    const reexports: string[] = [];
+    for (const [crate, files] of sources) {
+      for (const { path, code } of files) {
+        for (const found of code.matchAll(/^[ \t]*pub\s+use\s+(?:::)?(\w+)::/gm)) {
+          if (found[1] !== crate && workspace.has(found[1])) reexports.push(`${path}: \`pub use ${found[1]}::\` gives an item of \`${found[1]}\` a second path`);
+        }
+      }
+    }
+    expect.soft(reexports, "no `src` file has a `pub use` of another workspace crate").toEqual([]);
+
+    // The 4 files keep a private `use` line for each name that their crate needs, and no name more: a name that no code of the crate uses is not imported.
+    const unused: string[] = [];
+    for (const file of REEXPORTERS) {
+      const crate = file.split("/")[1].replaceAll("-", "_");
+      const files = sources.get(crate) ?? [];
+      const own = files.find(({ path }) => path === file);
+      expect(own, `${file} is a source file of \`${crate}\``).toBeDefined();
+      const body = files.map(({ code }) => code.replace(USE_STATEMENT, "")).join("\n");
+      const imported = [...(own?.code ?? "").matchAll(/^[ \t]*use\s+([^;]+);/gm)].flatMap((found) => leaves(found[1])).filter((path) => path.split("::")[0] !== crate && workspace.has(path.split("::")[0]));
+      expect.soft(imported.length, `${file} imports items of other workspace crates with a private \`use\` line`).toBeGreaterThan(0);
+      for (const path of imported) {
+        const name = path.split("::").pop() ?? path;
+        if (!new RegExp(`\\b${name}\\b`).test(body)) unused.push(`${file}: \`use ${path}\` imports \`${name}\`, which no code of \`${crate}\` uses`);
+      }
+    }
+    expect.soft(unused, "each name of a private `use` line is a name that the crate needs").toEqual([]);
+
+    // Each example names each item at the crate that defines it: a crate that has no `pub struct`, `pub fn`, `pub const` or `pub mod` of the name does not define it.
+    // A macro can define the item: `bounded!(Percent(u8, "u8"), 0, 100)`.
+    const defines = (crate: string, name: string) =>
+      new RegExp(
+        `\\bpub(?:\\([^)]*\\))?\\s+(?:(?:const|async|unsafe)\\s+)*(?:struct|enum|trait|type|const|static|fn|union|mod|macro_rules!?)\\s+${name}\\b|\\b\\w+!\\(\\s*${name}\\(`,
+      ).test((sources.get(crate) ?? []).map(({ code }) => code).join("\n"));
+    const crates = new Set(workspace.keys());
+    const examples = [...workspace].flatMap(([crate, folder]) => codeUnder(join(folder, "examples")).map((file) => ({ crate, ...file })));
+    expect(examples.length, "the crates have example files").toBeGreaterThan(0);
+    const wrong: string[] = [];
+    for (const { crate: own, path: file, code } of examples) {
+      for (const path of new Set(pathsOf(code, crates))) {
+        const [crate, ...names] = path.split("::");
+        // A module of the example with the name of a crate, for example `mod rig;`, is not the crate.
+        if (crate === own || new RegExp(`^[ \\t]*(?:pub\\s+)?mod\\s+${crate}\\b`, "m").test(code)) continue;
+        for (const name of names) {
+          if (name === "*") {
+            wrong.push(`${file}: \`${path}\` is a glob, so it does not name each item`);
+            break;
+          }
+          if (!defines(crate, name)) {
+            wrong.push(`${file}: \`${path}\` names \`${name}\` at \`${crate}\`, which does not define it`);
+            break;
+          }
+          if (/^[A-Z]/.test(name)) break;
+        }
+      }
+    }
+    expect.soft(wrong, "each path in the examples names the crate that defines the item").toEqual([]);
+  },
+);
+
+test(
+  "the check of the layers refuses a `pub use` of another workspace crate and permits `pub(crate) use`, `check-layers` gives it the workspace crates, and the tests of the tools pass",
+  { tag: ["@ONE-PATH-RULE"] },
+  () => {
+    const crates = Object.keys(LAYERS);
+    const rule = sourceRule as (name: string, kind: string, source: string, crates: string[]) => string[];
+    const kinds = LAYERS as Record<string, { kind: string }>;
+    // One row for each source: the crate that has it and the crates that its violations name. A violation names a crate once.
+    const cases: [string, string, string, string[]][] = [
+      ["engine", "tick", "pub use engine_core::Command;", ["engine-core"]],
+      ["engine", "tick", "pub use engine_core::{\n    Command, Refusal,\n};", ["engine-core"]],
+      ["rig", "calc", "#![no_std]\npub use engine_core::Field;\npub use fixture_library::Fixture;", ["engine-core", "fixture-library"]],
+      ["engine", "tick", "pub use outputs::Device;", ["outputs"]],
+      ["engine", "tick", "pub(crate) use engine_core::Watch;\nuse engine_core::Command;", []],
+      ["engine", "tick", "mod front;\npub use front::Sender;", []],
+      ["engine", "tick", "// pub use engine_core::Command;", []],
+      ["engine-server", "action", "pub use serde::Serialize;", []],
+    ];
+    for (const [name, kind, source, named] of cases) {
+      const found = rule(name, kind, source, crates);
+      expect.soft(found, `${name}: ${JSON.stringify(source)} has ${named.length} violation(s)`).toHaveLength(named.length);
+      expect.soft(
+        named.map((crate) => found.filter((violation) => violation.includes(crate)).length),
+        `${name}: ${JSON.stringify(source)} names each of ${named.join(", ") || "no crate"} once`,
+      ).toEqual(named.map(() => 1));
+    }
+
+    // The source of each workspace crate, as `check-layers` reads it, has no violation of the rule.
+    const workspace = workspaceFolders();
+    for (const [crate, folder] of workspace) {
+      const name = crate.replaceAll("_", "-");
+      const source = codeUnder(join(folder, "src")).map(({ code }) => code).join("\n");
+      expect.soft(rule(name, kinds[name]?.kind ?? "action", source, crates), `${name} breaks no rule of the layers`).toEqual([]);
+    }
+
+    // The script gives the rule the names of the workspace crates: with no names, the rule has no effect.
+    expect.soft(codeOf(readFileSync(CHECK_LAYERS, "utf8")), `${CHECK_LAYERS} gives \`sourceViolations\` a fourth argument, the crates`).toMatch(
+      /sourceViolations\(\s*[\w.]+\s*,\s*[\w.]+\s*,\s*[\w.]+\s*,\s*[^)\s]/,
+    );
+    const toolTests = readFileSync(LAYERS_TESTS, "utf8");
+    expect.soft(toolTests, `${LAYERS_TESTS} has a case of a \`pub use\` of another crate`).toMatch(/pub use \w+::/);
+    expect.soft(toolTests, `${LAYERS_TESTS} has a case of a \`pub(crate) use\` that stays permitted`).toMatch(/pub\(crate\) use \w+::/);
+
+    // `npm run test:tools` passes: each `*.test.mjs` file of the scripts runs with the test runner of Node.
+    const files = readdirSync(SCRIPTS).filter((name) => name.endsWith(".test.mjs")).map((name) => join(SCRIPTS, name));
+    expect(files, "the scripts have tests").toContain(LAYERS_TESTS);
+    const run = spawnSync(process.execPath, ["--test", ...files], { encoding: "utf8", env: { ...process.env, NODE_OPTIONS: "" } });
+    expect.soft(run.status, `the tests of the tools fail:\n${run.stdout.split("\n").filter((line) => /^\s*not ok|^# (?:fail|pass)/.test(line)).join("\n")}`).toBe(0);
+  },
+);

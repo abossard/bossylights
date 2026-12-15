@@ -7,8 +7,9 @@
 //! It drives the engine like any client: one `SetOutput`, then `SetChannel` and
 //! `ReleaseChannel` commands. At the end it prints the output's state and counters.
 
-use engine::{
-    ChannelNumbers, Color, Command, Engine, OutputKind, OutputNumber, RunNumbers, Universes,
+use engine::Engine;
+use engine_core::{
+    ChannelNumbers, Color, Command, OutputKind, OutputNumber, RunNumbers, Universes,
 };
 use std::net::SocketAddrV4;
 use std::process::ExitCode;

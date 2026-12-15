@@ -1,5 +1,5 @@
 // Fails when a crate or a ui file has an edge that scripts/layers.mjs does not allow,
-// or when a core crate could reach std or alloc.
+// when a core crate could reach std or alloc, or when a crate re-exports an item of another crate.
 import { execFileSync } from "node:child_process";
 import { readdirSync, readFileSync } from "node:fs";
 import { dirname, join, relative } from "node:path";
@@ -28,7 +28,7 @@ const crates = metadata.packages.flatMap((p) => {
     .map((file) => readFileSync(file, "utf8"))
     .join("\n");
   const kind = CRATES[p.name]?.kind ?? "action";
-  return [...crateViolations(p.name, deps, CRATES), ...sourceViolations(p.name, kind, source)];
+  return [...crateViolations(p.name, deps, CRATES), ...sourceViolations(p.name, kind, source, Object.keys(CRATES))];
 });
 
 const uiSources = Object.fromEntries(

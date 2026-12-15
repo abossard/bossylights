@@ -12,10 +12,12 @@
 //! It drives the engine like any client: `SetOutput`, `Patch`, `SetIntensity`,
 //! `SetColour`, `Unpatch`.
 
-use engine::{
-    Adapter, Begun, ChannelNumbers, Color, Command, Engine, Fixture, OutputKind, OutputNumber,
-    RunNumbers, Sender, Target, Text, Universes,
+use engine::{Begun, Engine, Sender};
+use engine_core::{
+    Adapter, ChannelNumbers, Color, Command, OutputKind, OutputNumber, RunNumbers, Target, Text,
+    Universes,
 };
+use fixture_library::Fixture;
 use std::net::SocketAddrV4;
 use std::process::ExitCode;
 use std::thread;

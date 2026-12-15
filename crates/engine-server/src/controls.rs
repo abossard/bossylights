@@ -14,7 +14,7 @@
 
 use crate::library::function;
 use engine_core::{
-    Brightness, ChannelNumbers, Field, Follows, LightNumber, Lights, Refusal, Target,
+    Brightness, ChannelNumbers, Field, Follows, LightNumber, Lights, Pair, Refusal, Target,
 };
 use fixture_library::{
     Channel, Does as FileDoes, Function, Mode, Pace as FilePace, Range, Turn as FileTurn,
@@ -151,7 +151,7 @@ pub(crate) fn cells<'a>(
         }
         // a slot is always on a coarse byte: its pair is its fine
         let field = match info.pair {
-            Some(fine) => Field::Word(channels::Pair { coarse: *at, fine }),
+            Some(fine) => Field::Word(Pair { coarse: *at, fine }),
             None => Field::Byte(*at),
         };
         let Some(value) = value(field, &by_at) else {
@@ -174,7 +174,7 @@ pub(crate) fn cells<'a>(
             continue;
         }
         let field = match info.pair {
-            Some(fine) => Field::Word(channels::Pair { coarse: at, fine }),
+            Some(fine) => Field::Word(Pair { coarse: at, fine }),
             None => Field::Byte(at),
         };
         let Some(value) = value(field, &by_at) else {

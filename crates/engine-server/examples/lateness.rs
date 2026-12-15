@@ -11,11 +11,13 @@
 //! | 10 000 lights, each a Generic RGB, on 59 of 64 universes | 1, 64 | 60 s | `cargo run -q --release -p engine-server --example lateness -- lights` |
 //! | 10 000 pixels, one generic RGB strip over 59 of 64 universes | 1, 64 | 60 s | `cargo run -q --release -p engine-server --example lateness -- pixels` |
 
-use engine::{
-    Begun, ChannelNumbers, Color, Command, Engine, Fixture, MAX_OUTPUTS, MAX_UNIVERSES, OutputKind,
-    OutputNumber, Rate, Refusal, RunNumbers, Sender, Target, Text, Universes,
-};
+use engine::{Begun, Engine, Sender};
 use engine_core::Pixels;
+use engine_core::{
+    ChannelNumbers, Color, Command, MAX_OUTPUTS, MAX_UNIVERSES, OutputKind, OutputNumber, Rate,
+    Refusal, RunNumbers, Target, Text, Universes,
+};
+use fixture_library::Fixture;
 use std::net::{SocketAddr, UdpSocket};
 use std::process::ExitCode;
 use std::sync::Arc;

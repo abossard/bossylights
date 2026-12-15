@@ -2,7 +2,8 @@
 //! the swaps of one group edit, as `send_to_frame` sends them.
 
 use crate::rig::{Workload, wave_group};
-use engine::{ChannelNumbers, Command, Prepared, Refusal, Sender, Unsent};
+use engine::{Prepared, Sender, Unsent};
+use engine_core::{ChannelNumbers, Command, Refusal};
 use std::time::Duration;
 
 pub(crate) fn next_seed(mut seed: u64) -> u64 {

@@ -51,10 +51,17 @@ const sourceCases = [
   ["calc", "#![no_std]\nextern crate std; // a comment after it", ["x has std: no `extern crate std` outside a test"]],
   ["action", "use std::fs;", []],
   ["tick", "use std::thread;", []],
+  // one path for each item: no `pub use` of another workspace crate
+  ["tick", "pub use engine_core::Command;", ["x re-exports engine-core: name an item at the crate that defines it"], ["x", "engine-core"]],
+  ["tick", "pub use engine_core::{\n    Command, Refusal,\n};", ["x re-exports engine-core: name an item at the crate that defines it"], ["x", "engine-core"]],
+  ["calc", "#![no_std]\n    pub use rig::Patch;\npub use engine_core::Field;", ["x re-exports rig: name an item at the crate that defines it", "x re-exports engine-core: name an item at the crate that defines it"], ["x", "engine-core", "rig"]],
+  ["tick", "pub(crate) use engine_core::Watch;\nuse engine_core::Command;", [], ["x", "engine-core"]],
+  ["tick", "mod front;\npub use front::Sender;\npub use x::Thing;", [], ["x", "engine-core"]],
+  ["action", "pub use serde::Serialize;", [], ["x", "engine-core"]],
 ];
-for (const [kind, source, expected] of sourceCases) {
+for (const [kind, source, expected, crates] of sourceCases) {
   test(`${kind} source ${JSON.stringify(source)}`, () => {
-    assert.deepEqual(sourceViolations("x", kind, source), expected);
+    assert.deepEqual(sourceViolations("x", kind, source, crates), expected);
   });
 }
 

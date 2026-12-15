@@ -19,9 +19,10 @@
 //! | a mark is a press | lights 1 to 64 show B = 0 with G > 0 only while a press holds them, as [m, 255 - m, 0] |
 //! | nothing lost | every DDP frame whole, its sequence one after the last |
 
-use engine::{Color, Command, Engine, OutputKind, OutputNumber, Rate, RunNumbers, Universes};
+use engine::Engine;
 use engine_core::LATENCY_BUCKETS;
 use engine_core::health::WINDOW_DURATION as WINDOW;
+use engine_core::{Color, Command, OutputKind, OutputNumber, Rate, RunNumbers, Universes};
 use futures_util::{SinkExt, StreamExt};
 use nix::errno::Errno;
 use nix::sys::socket::{ControlMessageOwned, MsgFlags, SockaddrIn, recvmsg, setsockopt, sockopt};
@@ -684,7 +685,7 @@ async fn drive(
 
 fn agree(workload: Workload, windows: u32) -> Result<Value, Box<dyn Error>> {
     let outputs = if workload == Workload::Biggest {
-        engine::MAX_OUTPUTS
+        engine_core::MAX_OUTPUTS
     } else {
         2
     };
@@ -698,7 +699,7 @@ fn agree(workload: Workload, windows: u32) -> Result<Value, Box<dyn Error>> {
             SocketAddr::V6(_) => Err("expected a loopback IPv4 address".into()),
         })
         .collect::<Result<Vec<_>, Box<dyn Error>>>()?;
-    let universes = Universes::new(engine::MAX_UNIVERSES).ok_or("invalid universe count")?;
+    let universes = Universes::new(engine_core::MAX_UNIVERSES).ok_or("invalid universe count")?;
     let (engine, mut sender, timings) = Engine::start_measured(universes)?;
     // The engine clock's zero: its time and an instant read together.
     let start = Instant::now() - timings.now();

@@ -34,30 +34,26 @@
     clippy::indexing_slicing
 )]
 
-pub use engine_core::{
-    ADDRESSES, Adapter, BEAT, BestEffort, ChannelLevel, ChannelNumbers, Color, Command, Counters,
-    Grouped, Levels, MAX_OUTPUTS, MAX_UNIVERSES, Member, MemberList, Members, OpenFailure, Outcome,
-    Output, OutputKind, OutputNumber, Patched, Priority, Project, ProjectOutput, Rate, Refusal,
-    RouteFault, Run, RunNumbers, Span, State, Status, Target, Text, Universes, changes,
+use engine_core::{
+    ADDRESSES, Button, ChannelLevel, ChannelNumbers, Command, GrabId, HeldPress, Levels,
+    MAX_OUTPUTS, MAX_UNIVERSES, MixRules, OpenFailure, Outcome, Output, OutputKind, OutputNumber,
+    PlayId, PlayState, Playback, Press, Priority, PriorityLevel, Project, ProjectOutput, Property,
+    Rate, Refusal, Repeat, Run, RunNumbers, SavedLook, Span, State, Status, Text, Universes, Use,
+    Value, When, changes,
 };
+use fixture_library::Fixture;
+use looks::Looks;
+use rig::Patch;
 /// A test's device refused the route it was given.
 #[cfg(any(test, feature = "test-support"))]
 const REFUSED_ROUTE: Refusal = Refusal::CannotOpen {
     why: OpenFailure::Device { with: None },
 };
 
-pub use engine_core::{
-    Bpm, Brightness, Button, GrabId, HeldPress, Light, MixRules, OtherEnd, Palette, Pattern,
-    PlayId, PlayState, Playback, Press, PriorityLevel, Property, Repeat, Rgb, SavedLook, Source,
-    Speed, Swatches, Use, Value, WaveTarget, When,
-};
 use engine_core::{
     EngineCommand, GROUP_MASTERS, Histogram, LATENCY_BUCKETS, LATENESS_BUCKETS, Watch, bucket, due,
     percentile, update, wait,
 };
-pub use fixture_library::Fixture;
-pub use looks::{Looks, PLAN_BYTES};
-pub use rig::Patch;
 mod blackout;
 mod front;
 mod grabs;
@@ -78,7 +74,7 @@ use engine_core::{
     Channels, End, LightRun, Lights, LookCommand, PLAYS, ProjectEffect, ProjectEvent, stops, unkept,
 };
 
-pub use outputs::Device;
+use outputs::Device;
 mod readings;
 pub use readings::Readings;
 mod sends;

@@ -66,10 +66,10 @@ use alloc::format;
 use alloc::string::String;
 use alloc::vec;
 use alloc::vec::Vec;
-use channels::{Carry, Field};
+use channels::Carry;
 use engine_core::{
-    ADDRESSES, Channel, ChannelNumbers, Color, Configured, Flags, LightNumber, Lights, Pixels,
-    Refusal, Universes,
+    ADDRESSES, Channel, ChannelNumbers, Color, Configured, Field, Flags, Follows, LightNumber,
+    Lights, Pixels, Refusal, Universes,
 };
 use fixture_library::{Byte, Function, Layout, Mode};
 use writer::{Less, Part, Place, Scale, Sense, Take, Travel, Writer};
@@ -237,7 +237,7 @@ fn configured(lowered: &channels::Lowered) -> Vec<Configured> {
             } else {
                 Flags::NONE
             };
-            let intensity = if c.follows.has(channels::Follows::MASTER) {
+            let intensity = if c.follows.has(Follows::MASTER) {
                 Flags::INTENSITY
             } else {
                 Flags::NONE
@@ -259,7 +259,7 @@ fn followers(lowered: &channels::Lowered) -> Vec<Field> {
     lowered
         .channels
         .iter()
-        .filter(|c| c.follows != channels::Follows::NONE)
+        .filter(|c| c.follows != Follows::NONE)
         .filter_map(|c| {
             if lowered.pairs.iter().any(|p| p.fine == c.at) {
                 return None;

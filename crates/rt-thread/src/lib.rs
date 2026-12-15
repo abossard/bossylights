@@ -21,7 +21,7 @@
     clippy::indexing_slicing
 )]
 
-pub use engine_core::{BestEffort, Priority};
+use engine_core::{BestEffort, Priority};
 
 #[cfg(feature = "test-support")]
 mod cpu;

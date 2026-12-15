@@ -28,10 +28,9 @@
 //! through the dimmer curve, times the maximum intensity (A 12). So a dimmer and a colour
 //! scaled by the brightness both follow them.
 
-use crate::channels::Field;
 use crate::writer::{Part, Scale, Take, Writer, pick, times};
 use alloc::vec::Vec;
-use engine_core::{DimmerCurve, FixtureOptions, Light, Property};
+use engine_core::{DimmerCurve, Field, FixtureOptions, Light, Property};
 
 /// One light's fields in channel order, what a value of the light offers on each, and how
 /// the options of its fixture change the brightness of the value.

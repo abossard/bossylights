@@ -1,9 +1,10 @@
 //! The benchmark rig: each workload's strips, groups and looks, as `send_to_frame` and
 //! `delay_agreement` set them up.
 
-use engine::{
-    Begun, ChannelNumbers, Color, Command, Member, MemberList, Members, Palette, Pattern,
-    PriorityLevel, Refusal, Rgb, Sender, Swatches, Target, Text, Use, WaveTarget, When,
+use engine::{Begun, Sender};
+use engine_core::{
+    ChannelNumbers, Color, Command, Member, MemberList, Members, Palette, Pattern, PriorityLevel,
+    Refusal, Rgb, Swatches, Target, Text, Use, WaveTarget, When,
 };
 use engine_core::{Pixels, Real};
 use std::thread;
