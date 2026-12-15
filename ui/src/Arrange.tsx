@@ -1,7 +1,7 @@
 import { createMemo, createSignal, For, Show, type Accessor } from "solid-js";
 import type { Engine } from "./engine";
 import type { StoredLayout, View } from "./engine-api";
-import { type Axis, type Cell, freeCells, hideView, moveView, putView, regionOf, showView, sizeView, VIEWS } from "./layouts";
+import { type Axis, type Cell, freeCells, hideView, moveView, putView, regionOf, showView, sizeGrid, sizeView, VIEWS } from "./layouts";
 import { commandFeedback, type ConnectedControl } from "./PlaybackControls";
 import { Button, offWith } from "./kit/index";
 import { ENGINE_GONE } from "./kit/situations";
@@ -62,9 +62,11 @@ export function createArrangement(props: { engine: Engine; shown: Accessor<Store
     const now = picked();
     return now && "view" in now && regionOf(props.shown(), now.view) ? now.view : undefined;
   };
+  /** The picked free cell, while it is in the columns and the rows of the layout that shows. */
   const cell = () => {
     const now = picked();
-    return now && "cell" in now ? now.cell : undefined;
+    const layout = props.shown();
+    return now && "cell" in now && layout && now.cell[0] <= layout.columns && now.cell[1] <= layout.rows ? now.cell : undefined;
   };
   const change = (next: StoredLayout | string, then: Picked | undefined) => {
     if (props.engine.picture()?.locked ?? false) return setReason(LAYOUT_LOCKED);
@@ -91,6 +93,11 @@ export function createArrangement(props: { engine: Engine; shown: Accessor<Store
       setReason("");
     },
     size: (axis: Axis, by: 1 | -1) => ofView((layout, selected) => sizeView(layout, selected, axis, by), (selected) => ({ view: selected })),
+    /** A step of the columns or the rows of the layout that shows. What is picked stays picked. */
+    grid: (axis: Axis, by: 1 | -1) => {
+      const layout = props.shown();
+      if (layout) change(sizeGrid(layout, axis, by), picked());
+    },
     hide: () => ofView(hideView, () => undefined),
     /** The view `other` takes the region of the selected view. */
     put: (other: View) => {
@@ -134,21 +141,22 @@ export function FreeCells(props: { layout: Accessor<StoredLayout | undefined>; a
   );
 }
 
-/** The steps of one axis of the selected view: its name, its size, and one press for each column or row more or fewer. */
-function Steps(props: { axis: Axis; view: View; size: number; step: (axis: Axis, by: 1 | -1) => void }) {
+/** The steps of one axis of the selected view or of the layout (`of` is its name): its name, its size, and one press for each column or row more or fewer. */
+function Steps(props: { axis: Axis; of: string; size: number; step: (axis: Axis, by: 1 | -1) => void }) {
   const name = () => (props.axis === 0 ? "columns" : "rows");
   return (
     <div class="layout-steps">
       <span class="k-field-label">{props.axis === 0 ? "Columns" : "Rows"}</span>
       <span class="layout-size">{props.size}</span>
-      <Button size="small" glyph="−" label={`Fewer ${name()} of ${props.view}`} onPress={() => props.step(props.axis, -1)} />
-      <Button size="small" glyph="+" label={`More ${name()} of ${props.view}`} onPress={() => props.step(props.axis, 1)} />
+      <Button size="small" glyph="−" label={`Fewer ${name()} of ${props.of}`} onPress={() => props.step(props.axis, -1)} />
+      <Button size="small" glyph="+" label={`More ${name()} of ${props.of}`} onPress={() => props.step(props.axis, 1)} />
     </div>
   );
 }
 
 /**
  * The Layout options (A 82, A 83): they show in the region at the right edge while Arrange is on.
+ * "Columns" and "Rows" of the layout change its columns and its rows by 1 for each press (A 85). They show with no view selected and with a view selected, above the options of the view, so the refusal and these steps stay on the screen.
  * For the selected view: "Columns" and "Rows" change its size by 1 cell for each press, "Hide view" takes it out of the layout, and the list "View in this region" puts another view in its region.
  * With no view selected and a free cell picked, the list "Views that do not show" shows each view that the layout does not show: a press on one shows it in the free region at the cell.
  * The refusal is below the title, so the operator sees it without a scroll.
@@ -160,6 +168,15 @@ export function LayoutOptions(props: { layout: Accessor<StoredLayout | undefined
     <section class="layout-options" aria-label="Layout options">
       <p class="layout-options-title">Layout options</p>
       <Show when={arrangement.reason()}>{(why) => <p class="refusal" role="alert">{why()}</p>}</Show>
+      <Show when={props.layout()}>
+        {(layout) => (
+          <>
+            <p class="layout-view">Layout</p>
+            <Steps axis={0} of="the layout" size={layout().columns} step={arrangement.grid} />
+            <Steps axis={1} of="the layout" size={layout().rows} step={arrangement.grid} />
+          </>
+        )}
+      </Show>
       <Show
         when={arrangement.view()}
         fallback={
@@ -178,8 +195,8 @@ export function LayoutOptions(props: { layout: Accessor<StoredLayout | undefined
         {(view) => (
           <>
             <p class="layout-view">{view()}</p>
-            <Steps axis={0} view={view()} size={at(view())?.[2] ?? 1} step={arrangement.size} />
-            <Steps axis={1} view={view()} size={at(view())?.[3] ?? 1} step={arrangement.size} />
+            <Steps axis={0} of={view()} size={at(view())?.[2] ?? 1} step={arrangement.size} />
+            <Steps axis={1} of={view()} size={at(view())?.[3] ?? 1} step={arrangement.size} />
             <Button label="Hide view" onPress={arrangement.hide} />
             <section aria-label="View in this region">
               <p class="k-field-label">View in this region</p>

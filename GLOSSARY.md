@@ -47,7 +47,7 @@ Product terms only. A term is here when the operator sees it in the UI. Each ter
 | Intensity | How much light a fixture gives, from 0 to 100%. | Intensity |
 | IP address | The network address and port of a DDP output, for example 192.168.1.50:4048. | IP Address |
 | Layout | One arrangement of the views of the desk. A press on its layout button in the bar shows it: Show, Programmer, Patch, Outputs or Stage. | none |
-| Layout options | The settings of the layout that shows. They show in the region at the right edge while Arrange is on. "Columns" and "Rows" change the size of the selected view, 1 cell for each press. | none |
+| Layout options | The settings of the layout that shows. They show in the region at the right edge while Arrange is on. "Columns" and "Rows" of the layout change its columns and its rows, 1 for each press: 6 to 16 columns and 4 to 12 rows. "Columns" and "Rows" of the selected view change its size, 1 cell for each press. | none |
 | Learn | Map a hardware control to a control in the UI: press Learn, touch the control, move the hardware. | Auto Detect |
 | LED feedback | The LEDs of the MIDI controller show the state of the desk. | Feedback |
 | Linear | The dimmer curve that gives the intensity unchanged at the DMX output. | Linear |

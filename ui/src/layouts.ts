@@ -90,6 +90,23 @@ export function sizeView(layout: StoredLayout, view: View, axis: Axis, by: 1 | -
   return { ...layout, regions };
 }
 
+/** A layout has 6 to 16 columns and 4 to 12 rows. The first entry is the columns and the second entry is the rows. */
+const GRID_LIMITS = [[6, 16], [4, 12]] as const;
+
+/**
+ * The layout after a change of its columns or its rows by 1 (`by` is 1 or -1), or the refusal as a text. These are the rules of `theorylab/src/round3/layouts.js`.
+ * A new column or row is free. The limits have priority: a step past a limit gives the text of the limit, also when a view is in the last column or row.
+ * A step to fewer columns or rows refuses when a view is in the last one, so no view changes.
+ */
+export function sizeGrid(layout: StoredLayout, axis: Axis, by: 1 | -1): StoredLayout | string {
+  const [least, most] = GRID_LIMITS[axis];
+  const word = axis === 0 ? "column" : "row";
+  const to = (axis === 0 ? layout.columns : layout.rows) + by;
+  if (to < least || to > most) return `A layout has ${least} to ${most} ${word}s.`;
+  if (by < 0 && layout.regions.some((region) => region.at[axis] + region.at[axis + 2] - 1 > to)) return `A view is in the last ${word}. Make it smaller first.`;
+  return axis === 0 ? { ...layout, columns: to } : { ...layout, rows: to };
+}
+
 /** One cell of the grid of a layout: its column and its row, counted from 1. */
 export type Cell = [column: number, row: number];
 

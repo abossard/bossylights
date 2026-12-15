@@ -72,6 +72,9 @@ const apart = (a: Rect, b: Rect) => a.right <= b.left || b.right <= a.left || a.
 /** A layout has 12 columns and 8 rows at first (A 67). */
 const COLUMNS = 12;
 const ROWS = 8;
+/** The grid of a layout: its columns and its rows. A check takes it as the last argument, and has the first grid when it gets none (LAYOUT-GRID). */
+type Grid = { columns: number; rows: number };
+const FIRST_GRID: Grid = { columns: COLUMNS, rows: ROWS };
 
 /** The views that a layout holds. A region of a view is its column, its row, its columns and its rows, counted from 1, as a control on a page of Execute (A 33, A 67, A 78). */
 type DataView = "Execute" | "Masters" | "Running" | "Programmer" | "Patch" | "Outputs";
@@ -107,12 +110,12 @@ async function viewRect(page: Page, view: DataView): Promise<Rect> {
 /** The fixed region at the right edge of the desk. It shows the options of the tool that is on, and it does not show with no tool on (OPTIONS-EDGE, A 70). */
 const edgeOf = (page: Page) => page.getByTestId("options-edge");
 
-/** The grid of a layout on the screen: the window above the bar, and left of the region at the right edge while it shows (A 66, A 69, A 70). A cell is a twelfth of its width and an eighth of its height. */
-async function gridOf(page: Page) {
+/** The grid of a layout on the screen: the window above the bar, and left of the region at the right edge while it shows (A 66, A 69, A 70). A cell is its width divided by the columns of the layout and its height divided by the rows. */
+async function gridOf(page: Page, size: Grid = FIRST_GRID) {
   const edge = edgeOf(page);
   const width = (await edge.isVisible()) ? (await rectOf(edge)).left : await page.evaluate(() => window.innerWidth);
   const height = (await rectOf(barOf(page))).top;
-  return { width, height, cell: { width: width / COLUMNS, height: height / ROWS } };
+  return { width, height, cell: { width: width / size.columns, height: height / size.rows } };
 }
 
 /**
@@ -121,11 +124,11 @@ async function gridOf(page: Page) {
  * Running is a view of its own: its button Release all stays inside it. The bar puts its controls on more lines in a layout with more layout buttons, so the region ends at the top of the bar, and its height changes (owner, 2026-12-15).
  * `same` is the place of the region before: the region keeps its left edge, its right edge and its top in each layout and for each cue stack. Each option in the region fits its width and shows its text in full, so the operator can read it; the region scrolls up and down. Gives the place of the region.
  */
-async function expectEdge(page: Page, regions: Regions, where: string, same?: Rect): Promise<Rect> {
+async function expectEdge(page: Page, regions: Regions, where: string, same?: Rect, size: Grid = FIRST_GRID): Promise<Rect> {
   expect(await edgeOf(page).isVisible(), `the region at the right edge shows in ${where}`).toBe(true);
   const at = await rectOf(edgeOf(page));
   const full = await page.evaluate(() => window.innerWidth);
-  const grid = await gridOf(page);
+  const grid = await gridOf(page, size);
   expect(grid.width, `the grid is narrower than the window in ${where}`).toBeLessThan(full);
   expect(full - at.right, `the region is at the right edge of the window in ${where}`).toBeLessThanOrEqual(grid.cell.width / 2);
   expect(at.top, `the region starts at the top of the desk in ${where}`).toBeLessThanOrEqual(grid.cell.height / 2);
@@ -140,7 +143,7 @@ async function expectEdge(page: Page, regions: Regions, where: string, same?: Re
   expect(cut, `each option in the region shows in full in ${where}`).toEqual([]);
   for (const view of Object.keys(regions) as DataView[]) expect(apart(await viewRect(page, view), at), `the region does not cover ${view} in ${where}`).toBe(true);
   expect(await scrolls(page), `the page does not scroll with the region in ${where}`).toBe(false);
-  await expectRegions(page, regions, where);
+  await expectRegions(page, regions, where, size);
   if ("Running" in regions) {
     const running = await rectOf(VIEWS.Running(page));
     const release = await rectOf(VIEWS.Running(page).getByRole("button", { name: "Release all", exact: true }));
@@ -164,8 +167,8 @@ function expectNarrower(now: Spot, before: Spot, why: string) {
  * Each view of `regions` is in its region on the screen: each edge is less than half a cell from its grid line, so the line is the nearest one.
  * The height of the view Outputs comes from its content, so its bottom edge has no check. No view covers another view.
  */
-async function expectRegions(page: Page, regions: Regions, where: string) {
-  const grid = await gridOf(page);
+async function expectRegions(page: Page, regions: Regions, where: string, size: Grid = FIRST_GRID) {
+  const grid = await gridOf(page, size);
   const placed: Array<[string, Rect]> = [];
   for (const [view, [column, row, columns, rows]] of Object.entries(regions) as Array<[DataView, Region]>) {
     const at = await viewRect(page, view);
@@ -1388,8 +1391,8 @@ const textOf = (page: Page, words: string) => edgeOf(page).getByText(words, { ex
 const viewButton = (page: Page, view: DataView) => edgeOf(page).getByRole("button", { name: view, exact: true });
 
 /** A press with the pointer at the middle of the free cell `cell`. The grid starts at the top left of the window. */
-async function pressCell(page: Page, [column, row]: Cell) {
-  const grid = await gridOf(page);
+async function pressCell(page: Page, [column, row]: Cell, size: Grid = FIRST_GRID) {
+  const grid = await gridOf(page, size);
   await page.mouse.click((column - 0.5) * grid.cell.width, (row - 0.5) * grid.cell.height);
 }
 
@@ -1643,6 +1646,283 @@ test("with Arrange on, Hide view takes the selected view out of the layout and t
     await toggle(arrangeOf(page), false);
     await expectRegions(page, current, "Programmer after Arrange off");
     await output("The output is the same after Arrange").toEqual(levelsOf(HALF));
+  } finally {
+    udp.close();
+  }
+});
+
+const GRID_COLUMNS = "A layout has 6 to 16 columns.";
+const GRID_ROWS = "A layout has 4 to 12 rows.";
+const LAST_COLUMN = "A view is in the last column. Make it smaller first.";
+const LAST_ROW = "A view is in the last row. Make it smaller first.";
+const GRID_REFUSALS = [LAYOUT_LOCKED, GRID_COLUMNS, GRID_ROWS, LAST_COLUMN, LAST_ROW];
+
+/** "Columns" and "Rows" of the layout that shows: one control for each step of 1 cell, named for the layout (A 85). */
+const gridStepOf = (page: Page, step: Step, axis: Axis) => edgeOf(page).getByRole("button", { name: `${step} ${axis} of the layout`, exact: true });
+
+/** The cells that no view of `regions` covers in the grid `size` are the free cells on the screen, and no other cell is. A new column or row has free cells only. */
+async function expectFree(page: Page, size: Grid, regions: Regions, where: string) {
+  const free: string[] = [];
+  for (let row = 1; row <= size.rows; row += 1) {
+    for (let column = 1; column <= size.columns; column += 1) {
+      if (!Object.values(regions).some((at) => covers(at, [column, row, 1, 1]))) free.push(`Free cell at column ${column}, row ${row}`);
+    }
+  }
+  const shown = await page.locator('button[aria-label^="Free cell at column"]').evaluateAll((cells) => cells.map((cell) => cell.getAttribute("aria-label") ?? ""));
+  expect(shown.sort(), `the free cells are the cells that no view covers, in ${size.columns} columns and ${size.rows} rows in ${where}`).toEqual(free.sort());
+}
+
+/**
+ * One press of the operator with Arrange on, and the layout after it. `of` is "the layout" for a step of the grid, or a view for a step of its size: the operator presses its cover first.
+ * A step of the layout may have `select`: a view that is selected while the operator presses it. `move` and `hide` are the changes that free the last column or row.
+ * `regions` and `grid` are all the layout after the press: the rules are the functions of `theorylab/src/round3/layouts.js`. A refusal changes nothing.
+ */
+type GridRow = { grid: Grid; regions: Regions; why: string; refusal?: string } & (
+  | { of: "the layout" | DataView; step: Step; axis: Axis; times: number; select?: DataView }
+  | { move: DataView; to: Cell }
+  | { hide: DataView }
+);
+
+const g = (columns: number, rows: number): Grid => ({ columns, rows });
+const MOVED: Regions = { Execute: [1, 1, 6, 8], Masters: [7, 1, 3, 3], Running: [7, 4, 3, 5] };
+const EXECUTE_LEFT: Regions = { Execute: [1, 1, 6, 8] };
+const EXECUTE_SMALL: Regions = { Execute: [1, 1, 6, 4] };
+
+/** From Show with Arrange on and no view selected. A new column or row is free: the 3 views keep their regions. */
+const GRID_FIRST: GridRow[] = [
+  { of: "the layout", step: "More", axis: "columns", times: 2, grid: g(14, 8), regions: REGIONS.Show, why: "2 new columns at the right are free." },
+  { of: "the layout", step: "More", axis: "rows", times: 2, grid: g(14, 10), regions: REGIONS.Show, why: "2 new rows at the bottom are free." },
+];
+
+/** The same steps with Lock off, 1 press each. Each one works at 14 columns and 10 rows, so the refusal of Lock before was the refusal of Lock and not of a limit. */
+const GRID_EACH: GridRow[] = [
+  { of: "the layout", step: "More", axis: "columns", times: 1, grid: g(15, 10), regions: REGIONS.Show, why: "More columns works with Lock off." },
+  { of: "the layout", step: "Fewer", axis: "columns", times: 1, grid: g(14, 10), regions: REGIONS.Show, why: "Fewer columns works: column 15 is free." },
+  { of: "the layout", step: "More", axis: "rows", times: 1, grid: g(14, 11), regions: REGIONS.Show, why: "More rows works with Lock off." },
+  { of: "the layout", step: "Fewer", axis: "rows", times: 1, grid: g(14, 10), regions: REGIONS.Show, why: "Fewer rows works: row 11 is free." },
+];
+
+/** Up to the limits, with Masters selected: the options show the steps of the view and the steps of the layout, and the refusal is on the screen. */
+const GRID_UP: GridRow[] = [
+  { of: "the layout", select: "Masters", step: "More", axis: "columns", times: 2, grid: g(16, 10), regions: REGIONS.Show, why: "16 columns is the most." },
+  { of: "the layout", select: "Masters", step: "More", axis: "columns", times: 1, grid: g(16, 10), regions: REGIONS.Show, refusal: GRID_COLUMNS, why: "A layout has 16 columns at most." },
+  { of: "the layout", select: "Masters", step: "More", axis: "rows", times: 2, grid: g(16, 12), regions: REGIONS.Show, why: "12 rows is the most." },
+  { of: "the layout", select: "Masters", step: "More", axis: "rows", times: 1, grid: g(16, 12), regions: REGIONS.Show, refusal: GRID_ROWS, why: "A layout has 12 rows at most." },
+];
+
+/** Back down: the free rows and columns go. A step that cuts a view is refused with its own text, and the view stays. */
+const GRID_DOWN: GridRow[] = [
+  { of: "the layout", step: "Fewer", axis: "rows", times: 4, grid: g(16, 8), regions: REGIONS.Show, why: "Rows 9 to 12 are free, so they go." },
+  { of: "the layout", step: "Fewer", axis: "rows", times: 1, grid: g(16, 8), regions: REGIONS.Show, refusal: LAST_ROW, why: "Running is in row 8: a step to 7 rows cuts it." },
+  { of: "the layout", step: "Fewer", axis: "columns", times: 4, grid: g(12, 8), regions: REGIONS.Show, why: "Columns 13 to 16 are free, so they go." },
+  { of: "the layout", step: "Fewer", axis: "columns", times: 1, grid: g(12, 8), regions: REGIONS.Show, refusal: LAST_COLUMN, why: "Masters and Running are in column 12: a step to 11 columns cuts them." },
+];
+
+/**
+ * A view in the last column stays there when it gets smaller (the rule of the Lab), so the operator makes room: Execute gets smaller, then Masters and Running move to the free cells at its right.
+ * Then the last columns are free, and the step that was refused works.
+ */
+const GRID_MAKE_ROOM: GridRow[] = [
+  { of: "Execute", step: "Fewer", axis: "columns", times: 3, grid: g(12, 8), regions: { Execute: [1, 1, 6, 8], Masters: [10, 1, 3, 3], Running: [10, 4, 3, 5] }, why: "Execute gets smaller and leaves columns 7 to 9 free." },
+  { move: "Masters", to: [7, 1], grid: g(12, 8), regions: { Execute: [1, 1, 6, 8], Masters: [7, 1, 3, 3], Running: [10, 4, 3, 5] }, why: "Masters moves to the free cells." },
+  { move: "Running", to: [7, 4], grid: g(12, 8), regions: MOVED, why: "Running moves to the free cells. Columns 10 to 12 are free." },
+  { of: "the layout", step: "Fewer", axis: "columns", times: 3, grid: g(9, 8), regions: MOVED, why: "The step works now: no view is in columns 10 to 12." },
+  { of: "the layout", step: "Fewer", axis: "columns", times: 1, grid: g(9, 8), regions: MOVED, refusal: LAST_COLUMN, why: "Masters and Running are in column 9." },
+];
+
+/** Hide view takes the views out. Then the limits show: a layout has 6 columns and 4 rows at least, and a view in the last column or row does not change that refusal. */
+const GRID_LEAST: GridRow[] = [
+  { hide: "Masters", grid: g(9, 8), regions: { Execute: [1, 1, 6, 8], Running: [7, 4, 3, 5] }, why: "Hide view takes Masters out." },
+  { hide: "Running", grid: g(9, 8), regions: EXECUTE_LEFT, why: "Hide view takes Running out." },
+  { of: "the layout", step: "Fewer", axis: "columns", times: 3, grid: g(6, 8), regions: EXECUTE_LEFT, why: "6 columns is the least. Execute is in column 6." },
+  { of: "the layout", step: "Fewer", axis: "columns", times: 1, grid: g(6, 8), regions: EXECUTE_LEFT, refusal: GRID_COLUMNS, why: "The limit has priority: Execute is in column 6, and the refusal is not the one of the last column." },
+  { of: "Execute", step: "Fewer", axis: "rows", times: 4, grid: g(6, 8), regions: EXECUTE_SMALL, why: "Execute gets smaller to 4 rows." },
+  { of: "the layout", step: "Fewer", axis: "rows", times: 4, grid: g(6, 4), regions: EXECUTE_SMALL, why: "4 rows is the least. Execute is in row 4." },
+  { of: "the layout", step: "Fewer", axis: "rows", times: 1, grid: g(6, 4), regions: EXECUTE_SMALL, refusal: GRID_ROWS, why: "The limit has priority: Execute is in row 4, and the refusal is not the one of the last row." },
+];
+
+// LAYOUT-GRID (owner, 2026-12-14; desk layout round 3; the rules are the functions of `theorylab/src/round3/layouts.js`; the names of the controls are A 85).
+// The Layout options have "Columns" and "Rows" of the layout that shows, 1 for each press: 6 to 16 columns and 4 to 12 rows. They show with no view selected and with a view selected.
+// A new column or row is free. The desk refuses a step past a limit with "A layout has 6 to 16 columns." or "A layout has 4 to 12 rows.", and a step that cuts a view with "A view is in the last column. Make it smaller first." or "A view is in the last row. Make it smaller first."
+// The limit has priority over the cut. While Lock is on, the desk refuses each step with "The layout is locked."
+// The operator records Cue stack 1 (the Mover at full) and Cue stack 2 (the Mover at 50%), and stops Cue stack 1: the output has 128 on the two dimmer channels of the Mover, with Debug on in Outputs.
+// In Show with Arrange on, the operator steps the grid up to 16 columns and 12 rows, back down, and to 6 columns and 4 rows. After each press the regions on the screen, the free cells, the covers and the output have the exact values.
+// Store layout stores the grid that shows: a new engine that opens a copy of the show file draws the stored layout on its grid, and a press on Execute there gives the Mover.
+test("with Arrange on, the Layout options step the columns and rows of the layout that shows by 1 cell for each press, with free new columns and rows, the limits of 6 to 16 columns and 4 to 12 rows, the refusal of a step that cuts a view, and Lock; the output continues, and Store layout keeps the grid in the show file", { tag: ["@LAYOUT-GRID"] }, async ({ page, openShow }, testInfo) => {
+  const udp = createSocket("udp4");
+  await new Promise<void>((bound) => udp.bind(0, "127.0.0.1", bound));
+  const to = `127.0.0.1:${udp.address().port}`;
+  try {
+    const written = testInfo.outputPath("grid.bossylights");
+    copyFileSync(GARAGE, written);
+    const ENGINE = await openShow(written);
+    await page.goto(`/?engine=ws://${ENGINE}/api`);
+    await expect(page.getByTestId("status")).toHaveText("connected");
+    expect(await send(ENGINE, { SetOutput: { output: OUTPUT, kind: { Ddp: { address: to, color: "Rgbw" } }, universes: { first: 1, count: 1 }, rate: null } })).toBe("Accepted");
+    const output = (why: string, engine = ENGINE) => expect.poll(() => levels(engine), { message: why });
+
+    // Debug mode of the output on: the DMX values show the Mover at rest.
+    const line = VIEWS.Outputs(page).getByRole("listitem").filter({ hasText: `DDP to ${to}` });
+    const debugOn = async () => {
+      await showLayout(page, "Outputs");
+      await line.getByRole("button", { name: "Debug" }).click();
+      await expect(line.getByTestId(`debug-${OUTPUT}`)).toHaveCount(1);
+    };
+    await debugOn();
+    await output("The Mover is at rest").toEqual(levelsOf(0));
+
+    // The operator records Cue stack 1 with the Mover at full and Cue stack 2 with the Mover at 50%, and stops Cue stack 1. Cue stack 2 plays: the Mover is at 128.
+    const programmer = VIEWS.Programmer(page);
+    const mover = programmer.getByRole("button", { name: "Mover", exact: true });
+    const intensity = programmer.getByRole("slider", { name: "Intensity" });
+    const execute = VIEWS.Execute(page);
+    const running = VIEWS.Running(page);
+    const stackButton = (name: string) => execute.getByRole("grid").getByRole("button", { name: new RegExp(`^${name}\\b`) });
+    const itemOf = (name: string) => running.getByRole("listitem").filter({ has: page.getByText(name, { exact: true }) });
+    for (const { percent, level, name } of [{ percent: 100, level: FULL, name: "Cue stack 1" }, { percent: 50, level: HALF, name: "Cue stack 2" }]) {
+      await showLayout(page, "Programmer");
+      if ((await mover.getAttribute("aria-pressed")) !== "true") await mover.click();
+      await expect(mover).toHaveAttribute("aria-pressed", "true");
+      await faderTo(intensity, percent);
+      await expect.poll(() => levels(ENGINE), { message: `The Mover at ${percent}% in the programmer` }).toEqual(levelsOf(level));
+      await programmer.getByRole("button", { name: "Record", exact: true }).click();
+      await expect(mover).toHaveAttribute("aria-pressed", "false");
+      await showLayout(page, "Show");
+      await expect(stackButton(name), `${name} starts`).toHaveAttribute("aria-pressed", "true");
+    }
+    await itemOf("Cue stack 1").getByRole("button", { name: "Stop", exact: true }).click();
+    await expect(running.getByRole("listitem")).toHaveCount(1);
+    await output("Cue stack 2 plays the Mover at 50%").toEqual(levelsOf(HALF));
+
+    // Arrange on in Show with no view selected: the Layout options have "Columns" and "Rows" of the layout, and the 4 steps. They have no step of a view.
+    await toggle(arrangeOf(page), true);
+    let size = g(COLUMNS, ROWS);
+    let current: Regions = REGIONS.Show;
+    const edgeAt = await expectEdge(page, current, "Show with Arrange on");
+    await expectSelected(page, undefined, ["Execute", "Masters", "Running"], "after Arrange on");
+    for (const word of ["Columns", "Rows"]) {
+      expect(await textOf(page, word).count(), `the Layout options have ${word} of the layout with no view selected`).toBe(1);
+      expect(await textOf(page, word).isVisible(), `the Layout options show ${word} of the layout with no view selected`).toBe(true);
+    }
+    for (const axis of ["columns", "rows"] as const) {
+      for (const step of ["More", "Fewer"] as const) expect(await gridStepOf(page, step, axis).count(), `the Layout options have "${step} ${axis} of the layout" with no view selected`).toBe(1);
+      expect(await stepOf(page, "More", axis, "Execute").count(), `the Layout options have no step of a view with no view selected`).toBe(0);
+    }
+    await expectFree(page, size, current, "Show with Arrange on");
+
+    const select = async (view: DataView) => {
+      if ((await coverOf(page, view).getAttribute("aria-pressed")) !== "true") await coverOf(page, view).click();
+    };
+    /** The regions, the free cells, the covers, the views that do not show, and the output are as they must be after a press, or after a refusal. */
+    const expectLayout = async (regions: Regions, grid: Grid, where: string) => {
+      await expectEdge(page, regions, where, edgeAt, grid);
+      await expectCovers(page, Object.keys(regions) as DataView[], where);
+      for (const view of DATA_VIEWS) if (!(view in regions)) await expectHidden(page, view, where);
+      await expectFree(page, grid, regions, where);
+      await output(`The output continues: ${where}`).toEqual(levelsOf(HALF));
+    };
+    const press = async (row: GridRow) => {
+      const where = `${"of" in row ? `${row.step} ${row.axis} of ${row.of} ${row.times} times` : "move" in row ? `${row.move} to ${row.to}` : `Hide view of ${row.hide}`}: ${row.why}`;
+      if ("hide" in row) {
+        await select(row.hide);
+        await hideOf(page).click();
+      } else if ("move" in row) {
+        await select(row.move);
+        await pressCell(page, row.to, size);
+      } else {
+        if (row.of !== "the layout") await select(row.of);
+        else if (row.select) await select(row.select);
+        const button = row.of === "the layout" ? gridStepOf(page, row.step, row.axis) : stepOf(page, row.step, row.axis, row.of);
+        if (row.of === "the layout" && row.select) expect(await stepOf(page, "More", row.axis, row.select).count(), `the Layout options have the steps of the selected view and the steps of the layout: ${where}`).toBe(1);
+        for (let each = 0; each < row.times; each += 1) await button.click();
+      }
+      if (row.refusal) {
+        await expectRefusal(page, row.refusal, where);
+        for (const other of GRID_REFUSALS.filter((text) => text !== row.refusal)) await expect(page.getByRole("alert").filter({ hasText: other }), `the refusal "${other}" is not on the screen: ${where}`).toHaveCount(0);
+      } else {
+        for (const text of GRID_REFUSALS) await expect(page.getByRole("alert").filter({ hasText: text }), `no refusal shows after a press that works: ${where}`).toHaveCount(0);
+        current = row.regions;
+        size = row.grid;
+      }
+      await expectLayout(current, size, where);
+    };
+
+    // 2 columns and 2 rows more: the new cells are free, and no view changes its region.
+    for (const row of GRID_FIRST) await press(row);
+
+    // Lock while Arrange is on: each step of the layout is refused, and the grid and the free cells stay.
+    await toggle(lockOf(page), true);
+    await expect(arrangeOf(page), "Lock does not turn Arrange off").toHaveAttribute("aria-pressed", "true");
+    for (const { step, axis } of LOCKED_STEPS) {
+      await gridStepOf(page, step, axis).click();
+      await expectRefusal(page, LAYOUT_LOCKED, `${step} ${axis} of the layout while Lock is on`);
+      await expectLayout(current, size, `${step} ${axis} of the layout while Lock is on`);
+    }
+    await toggle(lockOf(page), false);
+    for (const row of GRID_EACH) await press(row);
+
+    // The limits at 16 columns and 12 rows, with a view selected.
+    for (const row of GRID_UP) await press(row);
+
+    // Each view stays live on the large grid: a tap on the pad of a MIDI controller starts Cue stack 1. Running lists it, its button in Execute is on, and the Mover is at full.
+    await tapPad(ENGINE, "Cue stack 1");
+    await expect(running.getByRole("listitem"), "Running stays live on the large grid").toHaveCount(2);
+    await expect(stackButton("Cue stack 1"), "Execute stays live on the large grid").toHaveAttribute("aria-pressed", "true");
+    await output("Cue stack 1 plays the Mover at full on the large grid").toEqual(levelsOf(FULL));
+    await tapPad(ENGINE, "Cue stack 1");
+    await expect(running.getByRole("listitem")).toHaveCount(1);
+    await output("Cue stack 1 stops: Cue stack 2 plays the Mover at 50%").toEqual(levelsOf(HALF));
+
+    // Down again, the refusals of a step that cuts a view, the views that make room, Hide view, and the least grid of 6 columns and 4 rows.
+    for (const row of [...GRID_DOWN, ...GRID_MAKE_ROOM, ...GRID_LEAST]) await press(row);
+
+    // Arrange off: the covers go, and the layout keeps the grid. Execute fills the 6 columns and 4 rows. A press on the button of Cue stack 1 starts it and stops it.
+    await toggle(arrangeOf(page), false);
+    expect(await coversOf(page).count(), "Arrange off takes the covers away").toBe(0);
+    await expectRegions(page, EXECUTE_SMALL, "Show with the grid that the operator set", g(6, 4));
+    await stackButton("Cue stack 1").click();
+    await expect(stackButton("Cue stack 1")).toHaveAttribute("aria-pressed", "true");
+    await output("With Arrange off, the button of Cue stack 1 starts it").toEqual(levelsOf(FULL));
+    await stackButton("Cue stack 1").click();
+    await expect(stackButton("Cue stack 1")).toHaveAttribute("aria-pressed", "false");
+    await output("With Arrange off, the button of Cue stack 1 stops it").toEqual(levelsOf(HALF));
+
+    // Store layout stores the grid that shows. The show file keeps 6 columns, 4 rows and the region of Execute. A press on Show shows the layout as the show file holds it: its own grid.
+    const layoutName = page.getByLabel("Layout name", { exact: true });
+    const buttonOf = (name: string) => barOf(page).getByRole("button", { name, exact: true });
+    await layoutName.fill("Small");
+    await page.getByRole("button", { name: "Store layout", exact: true }).click();
+    await expect.poll(() => entriesIn(written).map((entry) => entry.name), { message: "The show file keeps the stored layout" }).toEqual(["Small"]);
+    expect(dataIn(entriesIn(written)[0]), "the show file keeps the grid and the region").toEqual({ name: "Small", columns: 6, rows: 4, regions: linesOf(regionsOf(EXECUTE_SMALL)) });
+    await showLayout(page, "Show");
+    await expectRegions(page, REGIONS.Show, "Show after the stored layout");
+    await buttonOf("Small").click();
+    await expectRegions(page, EXECUTE_SMALL, "Small", g(6, 4));
+    await output("Store layout and a press on a layout button change no value").toEqual(levelsOf(HALF));
+
+    // A new engine opens a copy of the show file, and the page has no browser storage. The layout button comes back with its grid, and a press on Execute there gives the Mover.
+    const copy = testInfo.outputPath("grid-again.bossylights");
+    copyFileSync(written, copy);
+    const AGAIN = await openShow(copy);
+    await page.evaluate(() => {
+      localStorage.clear();
+      sessionStorage.clear();
+    });
+    await page.goto(`/?engine=ws://${AGAIN}/api`);
+    await expect(page.getByTestId("status")).toHaveText("connected");
+    expect((await query(AGAIN)).show, "the copy of the show file opens").toBe("Kept");
+    await expect(barOf(page).getByRole("group", { name: "Layouts", exact: true }).getByRole("button"), "the layout buttons come back in their order").toHaveText([...LAYOUTS, "Small"]);
+    await debugOn();
+    await output("The Mover is at rest in the new engine", AGAIN).toEqual(levelsOf(0));
+    await buttonOf("Small").click();
+    await expectRegions(page, EXECUTE_SMALL, "Small after the show file opens again", g(6, 4));
+    await stackButton("Cue stack 1").click();
+    await expect(stackButton("Cue stack 1")).toHaveAttribute("aria-pressed", "true");
+    await output("Execute in the stored grid starts Cue stack 1: the Mover is at full", AGAIN).toEqual(levelsOf(FULL));
+    await stackButton("Cue stack 1").click();
+    await output("Execute in the stored grid stops Cue stack 1: the Mover is at rest", AGAIN).toEqual(levelsOf(0));
+    await showLayout(page, "Show");
+    await expectRegions(page, REGIONS.Show, "Show after the show file opens again");
   } finally {
     udp.close();
   }
