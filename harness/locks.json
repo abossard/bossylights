@@ -202,7 +202,7 @@
   "e2e/workflows/cue-fade.spec.ts": "9e20fa7d18786e3ea865ee8d02e9409d676dd9f42a193477cc4e8c4ead047b72",
   "e2e/workflows/cue-record.spec.ts": "6e24080bf455a8df665bbbfdc1db850d8c0ac9927e0d74915b4fd92b6467fa0b",
   "e2e/workflows/cue-timing.spec.ts": "ff98024cb2078d631c0b9140e91f369cf041f3facf602c0303d1c3556b9d89c8",
-  "e2e/workflows/desk-frame.spec.ts": "c7ea50ad7e90de97a739004133e577a521fcac813101a194ef859924bf4ce9d8",
+  "e2e/workflows/desk-frame.spec.ts": "56b5f431b53d7822a893b65d5c8efec64e430e734617916ba4f8e8e157365e2a",
   "e2e/workflows/engine-once.spec.ts": "073780a7af00ce5b4d2d1014a8df74febad56bac53b816210834b33623585d7d",
   "e2e/workflows/exec-grid.spec.ts": "769a2cec599a8a2b61a48feb20ea367d01e2bb6bbeb45ab4dd1638d86b0ac131",
   "e2e/workflows/fixture-options.spec.ts": "c9c077ffca336acb87f5f691c6685855cf441adff1360a9160c9c7c84906caa5",

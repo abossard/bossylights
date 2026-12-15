@@ -1,6 +1,6 @@
 import { createEffect, createMemo, createSignal, For, Index, on, onCleanup, Show, untrack, type JSX } from "solid-js";
 import { Portal, render } from "solid-js/web";
-import { createArrangement, createLayoutStore, FreeCells, LayoutOptions, ToolLine } from "./Arrange";
+import { createArrangement, createLayoutStore, createUndo, FreeCells, LayoutOptions, ToolLine } from "./Arrange";
 import { Bar } from "./Bar";
 import { FrameView } from "./FrameView";
 import { changedOf, isStrip, layoutsOf, regionOf, shownOf } from "./layouts";
@@ -181,16 +181,31 @@ function App() {
   const held = () => layoutsOf(stored()).find((each) => each.name === layout[0]());
   /** The layout that shows, with the changes of the operator that are not stored. */
   const shown = () => shownOf(edited(), held());
+  /** The changes that Undo takes back (A 91, A 92). */
+  const undo = createUndo({ engine, shown, restore: (before) => show(before.name, before) });
   /** The view that the operator selected with its cover, and the free cell that the operator picked. Each change of the layout that shows comes through it (A 82, A 83). */
-  const arrangement = createArrangement({ engine, shown, change: setEdited });
+  const arrangement = createArrangement({
+    engine,
+    shown,
+    change: (next) => {
+      undo.keep();
+      setEdited(next);
+    },
+  });
   /** Stores the layout that shows, adds a layout, and renames, resets and removes it. */
-  const store = createLayoutStore({ engine, shown, show: (name, draft) => show(name, draft) });
-  /** Shows the layout `name`. A press on a layout button shows it as the show file holds it, so a change that is not stored goes. `draft` is a layout that the engine is about to hold (A 86). */
+  const store = createLayoutStore({ engine, shown, show: (name, draft) => show(name, draft), renamed: undo.renamed, removed: undo.removed });
+  /** Shows the layout `name`. A press on a layout button shows it as the show file holds it, so a change that is not stored goes. `draft` is the layout that shows in place of the layout as the show file holds it: a layout that the engine is about to hold, or a layout that Undo gives back (A 86, A 92). */
   const show = (name: string, draft?: StoredLayout) => {
     layout[1](name);
     setEdited(draft);
     arrangement.clear();
     store.clear();
+    undo.clear();
+  };
+  /** A press on a layout button. A change that is not stored goes, so Undo keeps it (A 92). */
+  const press = (name: string) => {
+    if (changedOf(edited(), held())) undo.keep();
+    show(name);
   };
   /** The tool of Execute that is on. It stays on while the operator shows another layout. */
   const tool = createSignal<Mode>();
@@ -262,8 +277,8 @@ function App() {
           )}
         </Show>
       </div>
-      <Bar engine={engine} names={store.names} layout={layout[0]} show={show} changed={changedOf(edited(), held())} add={store.add} selection={[selection, setSelection]} fade={fade[0]()} />
-      <ToolLine engine={engine} arranging={arranging()} arrange={arrange} store={store} />
+      <Bar engine={engine} names={store.names} layout={layout[0]} show={press} changed={changedOf(edited(), held())} add={store.add} selection={[selection, setSelection]} fade={fade[0]()} />
+      <ToolLine engine={engine} arranging={arranging()} arrange={arrange} store={store} undo={undo} />
       <footer class="desk-status">
         <p class="status" data-status={engine.connection()} data-testid="status">
           {engine.connection()}

@@ -2338,3 +2338,388 @@ test("Store layout stores the layout that shows in its place; + adds a layout wi
     udp.close();
   }
 });
+
+/** "Undo" is a button in the line under the bar. While no change can be taken back it is off, and it says "No change to undo" (LAYOUT-UNDO, A 91, A 92). */
+const undoOf = (page: Page) => toolsOf(page).getByRole("button", { name: "Undo", exact: true });
+const NO_CHANGE = "No change to undo";
+/** The desk keeps the last 50 changes of the layouts while it is open. */
+const MOST_UNDO = 50;
+
+/**
+ * Undo is in the line under the bar and not in the bar. It is on, or it is off with the text "No change to undo" and the same words as its description.
+ * Each control of the line under the bar shows in full on the screen, and no one covers another one, in both states. This is a check of readability and not of pixels (owner, 2026-12-15).
+ */
+async function expectUndo(page: Page, on: boolean, where: string) {
+  const undo = undoOf(page);
+  expect(await undo.count(), `Undo is in the line under the bar in ${where}`).toBe(1);
+  expect(await barOf(page).getByRole("button", { name: "Undo", exact: true }).count(), `Undo is not in the bar in ${where}`).toBe(0);
+  const says = toolsOf(page).getByText(NO_CHANGE, { exact: true });
+  if (on) {
+    await expect(undo, `Undo is on in ${where}`).not.toHaveAttribute("aria-disabled", "true");
+    await expect(says, `Undo does not say "${NO_CHANGE}" while it is on in ${where}`).toHaveCount(0);
+  } else {
+    await expect(undo, `Undo is off in ${where}`).toHaveAttribute("aria-disabled", "true");
+    await expect(undo, `Undo says why it is off in ${where}`).toHaveAccessibleDescription(NO_CHANGE);
+    await expect(says, `Undo shows "${NO_CHANGE}" in ${where}`).toBeVisible();
+  }
+  const names = ["Arrange", "Store layout", "Lock", "Undo"];
+  const controls = [arrangeOf(page), storeOf(page), lockOf(page), undo];
+  for (const [at, control] of controls.entries()) await expect(control, `${names[at]} is on the screen in ${where}`).toBeInViewport();
+  expectApart(await Promise.all(controls.map(async (control, at): Promise<[string, Rect]> => [names[at], await rectOf(control)])), `the line under the bar in ${where}`);
+  expect(await undo.evaluate((element) => element.scrollWidth <= element.clientWidth + 1 && element.scrollHeight <= element.clientHeight + 1), `the text of Undo shows in full in ${where}`).toBe(true);
+  expect(await scrolls(page), `the page does not scroll in ${where}`).toBe(false);
+}
+
+/** One press of the operator with Arrange on: the cover of a view first, when the press needs a selected view (A 83, A 85). */
+type UndoPress =
+  | { size: DataView; step: Step; axis: Axis }
+  | { grid: Step; axis: Axis }
+  | { hide: DataView }
+  | { show: DataView; at: Cell }
+  | { put: DataView; inRegionOf: DataView }
+  | { move: DataView; to: Cell };
+
+/** A press, and the layout after it: its grid and its regions, or the refusal of the desk, or nothing when the press changes nothing. A refusal and a press that changes nothing are no change for Undo. */
+type UndoRow = { press: UndoPress; why: string } & ({ grid: Grid; regions: Regions } | { refusal: string } | { nothing: true });
+
+const FIRST_REGIONS: Regions = REGIONS.Show;
+/** Masters with 2 rows: the first press of "Fewer rows of Masters" in Show. */
+const MASTERS_TWO: Regions = { Execute: [1, 1, 9, 8], Masters: [10, 1, 3, 2], Running: [10, 4, 3, 5] };
+/** Execute with 8 columns in Show, the other views as they are. */
+const EXECUTE_EIGHT: Regions = { Execute: [1, 1, 8, 8], Masters: [10, 1, 3, 3], Running: [10, 4, 3, 5] };
+/** Programmer with 7 rows in the layout Programmer. */
+const PROGRAMMER_SEVEN: Regions = { Programmer: [1, 1, 12, 7] };
+
+const MASTERS_FEWER: UndoRow = { press: { size: "Masters", step: "Fewer", axis: "rows" }, grid: FIRST_GRID, regions: MASTERS_TWO, why: "Masters has 1 row less." };
+const EXECUTE_FEWER: UndoRow = { press: { size: "Execute", step: "Fewer", axis: "columns" }, grid: FIRST_GRID, regions: EXECUTE_EIGHT, why: "Execute has 1 column less." };
+const PROGRAMMER_FEWER: UndoRow = { press: { size: "Programmer", step: "Fewer", axis: "rows" }, grid: FIRST_GRID, regions: PROGRAMMER_SEVEN, why: "Programmer has 1 row less." };
+const MORE_COLUMNS: UndoRow = { press: { grid: "More", axis: "columns" }, grid: g(13, 8), regions: FIRST_REGIONS, why: "A new column at the right is free." };
+const FEWER_COLUMNS: UndoRow = { press: { grid: "Fewer", axis: "columns" }, grid: FIRST_GRID, regions: FIRST_REGIONS, why: "The new column goes. The layout is the layout that the show file holds again." };
+
+/** From Show with Arrange on: each kind of step of Arrange, 10 changes, with a refusal and a press that changes nothing between them. The rules are the functions of `ui/src/layouts.ts`. */
+const UNDO_ROWS: UndoRow[] = [
+  MASTERS_FEWER,
+  { press: { size: "Masters", step: "Fewer", axis: "rows" }, grid: FIRST_GRID, regions: SHOW_STRIP, why: "Masters has 1 row." },
+  { press: { put: "Masters", inRegionOf: "Masters" }, nothing: true, why: "The button of the selected view in View in this region changes nothing." },
+  { press: { move: "Masters", to: [11, 3] }, refusal: PAST_EDGE, why: "Masters has 3 columns. From column 11 it goes past the right edge of the desk." },
+  { press: { size: "Execute", step: "Fewer", axis: "columns" }, grid: FIRST_GRID, regions: SHOW_NARROW, why: "Execute has 1 column less. Column 9 is free." },
+  { press: { grid: "More", axis: "columns" }, grid: g(13, 8), regions: SHOW_NARROW, why: "A new column at the right is free." },
+  { press: { grid: "Fewer", axis: "columns" }, grid: FIRST_GRID, regions: SHOW_NARROW, why: "The new column goes." },
+  { press: { hide: "Masters" }, grid: FIRST_GRID, regions: { Execute: [1, 1, 8, 8], Running: [10, 4, 3, 5] }, why: "Hide view takes Masters out." },
+  { press: { show: "Masters", at: [10, 1] }, grid: FIRST_GRID, regions: { Execute: [1, 1, 8, 8], Masters: [10, 1, 3, 3], Running: [10, 4, 3, 5] }, why: "The free region at column 10, row 1 has 3 columns and 3 rows." },
+  { press: { put: "Running", inRegionOf: "Masters" }, grid: FIRST_GRID, regions: { Execute: [1, 1, 8, 8], Masters: [10, 4, 3, 5], Running: [10, 1, 3, 3] }, why: "Masters and Running change places." },
+  { press: { move: "Running", to: [9, 1] }, grid: FIRST_GRID, regions: { Execute: [1, 1, 8, 8], Masters: [10, 4, 3, 5], Running: [9, 1, 3, 3] }, why: "Running moves 1 column to the left, into the free column 9." },
+  { press: { grid: "More", axis: "rows" }, grid: g(12, 9), regions: { Execute: [1, 1, 8, 8], Masters: [10, 4, 3, 5], Running: [9, 1, 3, 3] }, why: "A new row at the bottom is free." },
+  { press: { move: "Masters", to: [12, 1] }, refusal: PAST_EDGE, why: "Masters has 3 columns. From column 12 it goes past the right edge of the desk." },
+];
+
+/** 16 steps of the grid that go up to 16 columns and 12 rows and back: 4 more columns, 4 more rows, 4 fewer rows, 4 fewer columns. Each grid of the 16 is different from the grid before it, and no view is in a last column or row that goes. */
+type GridStep = { step: Step; axis: Axis };
+const times = (count: number, step: GridStep): GridStep[] => Array.from({ length: count }, () => step);
+const GRID_ROUND: GridStep[] = [...times(4, { step: "More", axis: "columns" }), ...times(4, { step: "More", axis: "rows" }), ...times(4, { step: "Fewer", axis: "rows" }), ...times(4, { step: "Fewer", axis: "columns" })];
+
+/** The grid of Show after `count` steps of `GRID_ROUND`, from the first grid. */
+function gridAfter(count: number): Grid {
+  let at = FIRST_GRID;
+  for (let each = 0; each < count; each += 1) {
+    const { step, axis } = GRID_ROUND[each % GRID_ROUND.length];
+    at = { ...at, [axis]: at[axis] + (step === "More" ? 1 : -1) };
+  }
+  return at;
+}
+
+// LAYOUT-UNDO (owner, 2026-12-14; desk layout round 3; A 91, A 92): "Undo" in the line under the bar takes back the last change of the layout that shows: a step of Arrange, and a press on a layout button that removed a change that was not stored.
+// With no change it is off with "No change to undo". The desk keeps the last 50 changes while it is open. Undo does not bring a removed layout back. Lock refuses Undo with "The layout is locked."
+// The operator sets the Mover to full in Programmer: it stays at 255 in each step, and the output has the exact value after each press.
+// In Show with Arrange on, the operator makes 10 changes: each kind of step of Arrange. A refusal and a press that changes nothing are no change. Then Undo takes the changes back one after the other, with Arrange on and with Arrange off.
+// A press on a layout button removes a change that was not stored: Undo gives it back and the layout that had it shows again. A press on a layout button that removes no change is no change.
+// A page that opens again has no change to undo. After 51 changes the desk keeps the last 50. A layout that the operator removes has no change in Undo, also not after "+" gives its number to a new layout.
+test("Undo in the line under the bar takes back the last change of the layout that shows, with Arrange on and off, and gives back a change that a press on a layout button removed; with no change it is off and says No change to undo; a refusal and a press that changes nothing are no change; the desk keeps the last 50 changes while it is open; Undo does not bring a removed layout back; Lock refuses Undo; the output continues", { tag: ["@LAYOUT-UNDO"] }, async ({ page, engine: ENGINE }) => {
+  const udp = createSocket("udp4");
+  await new Promise<void>((bound) => udp.bind(0, "127.0.0.1", bound));
+  const to = `127.0.0.1:${udp.address().port}`;
+  try {
+    const address = `/?engine=ws://${ENGINE}/api`;
+    await page.goto(address);
+    await expect(page.getByTestId("status")).toHaveText("connected");
+    expect(await send(ENGINE, { SetOutput: { output: OUTPUT, kind: { Ddp: { address: to, color: "Rgbw" } }, universes: { first: 1, count: 1 }, rate: null } })).toBe("Accepted");
+    const output = (why: string) => expect.poll(() => levels(ENGINE), { message: why }).toEqual(levelsOf(FULL));
+
+    // The model of the desk: the layout that shows, the layouts as the show file holds them, the layouts of the operator, and the changes that Undo can take back, the last one at the end.
+    type Desk = { lit: string; grid: Grid; regions: Regions };
+    const same = (a: Desk, b: Desk) => JSON.stringify([a.lit, a.grid, Object.entries(a.regions).sort()]) === JSON.stringify([b.lit, b.grid, Object.entries(b.regions).sort()]);
+    const kept: Record<string, Desk> = Object.fromEntries(LAYOUTS.map((name) => [name, { lit: name, grid: FIRST_GRID, regions: REGIONS[name] }]));
+    const own: string[] = [];
+    const names = () => [...LAYOUTS, ...own];
+    let now: Desk = kept.Show;
+    let history: Desk[] = [];
+    const push = (before: Desk) => {
+      history = [...history, before].slice(-MOST_UNDO);
+    };
+    let edgeAt: Rect | undefined;
+
+    const buttonOf = (name: string) => barOf(page).getByRole("button", { name, exact: true });
+    const arranging = async () => (await arrangeOf(page).getAttribute("aria-pressed")) === "true";
+    const arrange = async (on: boolean) => {
+      if ((await arranging()) !== on) await toggle(arrangeOf(page), on);
+    };
+    const select = async (view: DataView) => {
+      await arrange(true);
+      if ((await coverOf(page, view).getAttribute("aria-pressed")) !== "true") await coverOf(page, view).click();
+    };
+    /** No view is selected. A press on the cover of the selected view keeps it selected, so the operator turns Arrange off and on. */
+    const deselect = async () => {
+      await arrange(true);
+      if ((await page.locator('button[aria-label^="Arrange: "][aria-pressed="true"]').count()) === 0) return;
+      await toggle(arrangeOf(page), false);
+      await toggle(arrangeOf(page), true);
+    };
+    const expectNoRefusal = async (where: string) => {
+      for (const text of REFUSALS) await expect(page.getByRole("alert").filter({ hasText: text }), `the refusal "${text}" is not on the screen: ${where}`).toHaveCount(0);
+    };
+
+    /**
+     * The desk is as the model says: the layout buttons, the lit layout button and the mark of a change that is not stored, the regions on the screen with the free cells and the covers while Arrange is on, Undo (on while the model has a change), and the output.
+     */
+    const expectDesk = async (where: string) => {
+      const changed = !same(now, kept[now.lit]);
+      await expect(layoutButtonsOf(page), `the layout buttons are ${names().join(", ")} in ${where}`).toHaveText(names());
+      for (const name of names()) await expect(buttonOf(name), `${name} is ${name === now.lit ? "" : "not "}the lit layout button in ${where}`).toHaveAttribute("aria-pressed", String(name === now.lit));
+      await expect(changedOf(page), `the mark of a change that is not stored is ${changed ? "on the lit layout button" : "on no layout button"} in ${where}`).toHaveCount(changed ? 1 : 0);
+      if (changed) await expect(buttonOf(now.lit).getByTestId("layout-changed"), `the mark is on ${now.lit} and shows in ${where}`).toBeVisible();
+      if (await edgeOf(page).isVisible()) {
+        edgeAt = await expectEdge(page, now.regions, where, edgeAt, now.grid);
+        await expectFree(page, now.grid, now.regions, where);
+        await expectCovers(page, Object.keys(now.regions) as DataView[], where);
+      } else {
+        await expectRegions(page, now.regions, where, now.grid);
+        expect(await coversOf(page).count(), `with Arrange off, no view has a cover in ${where}`).toBe(0);
+      }
+      await expectUndo(page, history.length > 0, where);
+      await output(`The output continues in ${where}`);
+    };
+
+    /** The operator makes the press of `row`. A change goes into the model and Undo has it. A refusal and a press that changes nothing leave the model as it is. */
+    const apply = async (row: UndoRow) => {
+      const where = `${JSON.stringify(row.press)}: ${row.why}`;
+      const action = row.press;
+      if ("size" in action) {
+        await select(action.size);
+        await stepOf(page, action.step, action.axis, action.size).click();
+      } else if ("grid" in action) {
+        await arrange(true);
+        await gridStepOf(page, action.grid, action.axis).click();
+      } else if ("hide" in action) {
+        await select(action.hide);
+        await hideOf(page).click();
+      } else if ("show" in action) {
+        await deselect();
+        await pressCell(page, action.at, now.grid);
+        await viewButton(page, action.show).click();
+      } else if ("put" in action) {
+        await select(action.inRegionOf);
+        await viewButton(page, action.put).click();
+      } else {
+        await select(action.move);
+        await pressCell(page, action.to, now.grid);
+      }
+      if ("refusal" in row) {
+        await expectRefusal(page, row.refusal, where);
+      } else {
+        if ("regions" in row) {
+          push(now);
+          now = { lit: now.lit, grid: row.grid, regions: row.regions };
+        }
+        await expectNoRefusal(where);
+      }
+      await expectDesk(where);
+    };
+
+    /**
+     * A press on Undo takes back the last change, the layout that had it shows again, and nothing is selected, no free cell is picked and no refusal shows, as after a press on a layout button (A 92).
+     * `light` checks the free cells and Undo only: it is for the long rounds.
+     */
+    const undo = async (where: string, light = false) => {
+      expect(history.length, `the test has a change to take back: ${where}`).toBeGreaterThan(0);
+      await undoOf(page).click();
+      now = history[history.length - 1];
+      history = history.slice(0, -1);
+      if (light) {
+        await expectFree(page, now.grid, now.regions, where);
+        await expectUndo(page, history.length > 0, where);
+      } else {
+        await expectDesk(where);
+      }
+      await expectNoRefusal(where);
+      if (await arranging()) await expectSelected(page, undefined, Object.keys(now.regions) as DataView[], where);
+      await expect(page.locator('button[aria-label^="Free cell at column"][aria-pressed="true"]'), `no free cell is picked: ${where}`).toHaveCount(0);
+    };
+
+    /** A press on a layout button. It removes the change that the layout that shows has and that is not stored, and then Undo has that change. With no such change nothing goes into Undo. */
+    const recall = async (name: string, where: string) => {
+      if (!same(now, kept[now.lit])) push(now);
+      now = kept[name];
+      await buttonOf(name).click();
+      await expect(buttonOf(name), `${name} is the lit layout button`).toHaveAttribute("aria-pressed", "true");
+      await expectDesk(where);
+    };
+
+    /** "+" adds a layout from the layout that shows, which has no change that is not stored, with the next free number, and shows it. It is no change for Undo. */
+    const add = async (where: string) => {
+      expect(same(now, kept[now.lit]), `the test adds a layout from a layout with no change: ${where}`).toBe(true);
+      const name = nextNumber(names());
+      await plusOf(page).click();
+      own.push(name);
+      kept[name] = { lit: name, grid: now.grid, regions: now.regions };
+      now = kept[name];
+      await expectDesk(where);
+      return name;
+    };
+
+    /** The second press on Remove layout takes the stored layout that shows out, and then Show shows. The changes of the removed layout are not in Undo any more. */
+    const remove = async (name: string, where: string) => {
+      await arrange(true);
+      await removeOf(page).click();
+      await expect(armedOf(page, name), `the first press on Remove layout asks to press again to remove ${name}`).toBeVisible();
+      await armedOf(page, name).click();
+      own.splice(own.indexOf(name), 1);
+      delete kept[name];
+      history = history.filter((entry) => entry.lit !== name);
+      now = kept.Show;
+      await expectDesk(where);
+    };
+
+    // The debug mode of the output is on. The operator selects the Mover in Programmer and sets its intensity to full: the output has 255 on its two dimmer channels.
+    await showLayout(page, "Outputs");
+    const line = VIEWS.Outputs(page).getByRole("listitem").filter({ hasText: `DDP to ${to}` });
+    await line.getByRole("button", { name: "Debug" }).click();
+    await expect(line.getByTestId(`debug-${OUTPUT}`)).toHaveCount(1);
+    await showLayout(page, "Programmer");
+    const programmer = VIEWS.Programmer(page);
+    await programmer.getByRole("button", { name: "Mover", exact: true }).click();
+    await faderTo(programmer.getByRole("slider", { name: "Intensity" }), 100);
+    await output("The Mover at full in the programmer");
+    await showLayout(page, "Show");
+
+    // The start: no change, so Undo is off and says why. The presses on the layout buttons above removed no change, so they are no change. A press on Undo that is off changes nothing.
+    await expectDesk("Show at the start");
+    await undoOf(page).click({ force: true });
+    await expectDesk("Show after a press on Undo that is off");
+
+    // Each kind of step of Arrange is one change. A refusal and a press that changes nothing are no change: the model has no entry for them, so the rounds of Undo below show a wrong entry.
+    await arrange(true);
+    await expectDesk("Show with Arrange on");
+    for (const row of UNDO_ROWS) await apply(row);
+    expect(history.length, "the table has 10 changes").toBe(10);
+
+    // Undo takes the changes back one after the other. The first press also removes the selected view and the refusal. Arrange on, then off, then on again: Undo works in each.
+    for (let press = 1; press <= 3; press += 1) await undo(`Undo ${press}, Arrange on`);
+    await arrange(false);
+    await expectDesk("Show with Arrange off, before the next Undo");
+    for (let press = 4; press <= 7; press += 1) await undo(`Undo ${press}, Arrange off`);
+    await arrange(true);
+    for (let press = 8; press <= 10; press += 1) await undo(`Undo ${press}, Arrange on`);
+    await expectDesk("Show with no change after the last Undo");
+    await undoOf(page).click({ force: true });
+    await expectDesk("Show after a press on Undo that is off, again");
+
+    // A press on a layout button that removes no change is no change. A press on the lit layout button, and a press on another one and back, leave Undo off.
+    await recall("Show", "a press on the lit layout button with no change");
+    await recall("Programmer", "a press on Programmer with no change in Show");
+    await recall("Show", "a press on Show with no change in Programmer");
+
+    // A press on another layout button removes the change of Show that is not stored. Undo gives it back: Show is the lit layout button again, with its change and its mark.
+    await apply(MASTERS_FEWER);
+    await recall("Programmer", "a press on Programmer removes the change of Show");
+    await undo("Undo gives back the change of Show that a press on Programmer removed");
+    await undo("Undo takes back the change of Show");
+    await expectDesk("Show with no change after both Undo");
+
+    // The same for a press on the lit layout button, with Arrange off. The change comes back, and Show stays lit.
+    await apply(EXECUTE_FEWER);
+    await arrange(false);
+    await recall("Show", "a press on the lit layout button removes the change of Show");
+    await undo("Undo gives back the change that a press on the lit layout button removed, Arrange off");
+    await undo("Undo takes back the change of Show, Arrange off");
+
+    // The changes of 2 layouts: Show, then Programmer. Undo goes back through both, and the layout that shows changes with it.
+    await apply(MASTERS_FEWER);
+    await recall("Programmer", "a press on Programmer removes the change of Show, before a change of Programmer");
+    await apply(PROGRAMMER_FEWER);
+    await undo("Undo takes back the change of Programmer: Programmer has its regions");
+    await undo("Undo gives back the change of Show: Show shows again");
+    await undo("Undo takes back the change of Show, after Programmer");
+    await expectDesk("Show with no change after the changes of 2 layouts");
+
+    // A change that the operator gives back is no change: the layout is the layout that the show file holds, so a press on its layout button removes nothing.
+    await apply(MORE_COLUMNS);
+    await apply(FEWER_COLUMNS);
+    await recall("Show", "a press on the lit layout button when the change was given back");
+    await undo("Undo takes back the second step");
+    await undo("Undo takes back the first step");
+    await expectDesk("Show with no change after the steps that were given back");
+
+    // Lock: the desk refuses Undo with the text of Lock, takes no change back, and keeps the change for later. With Lock off, Undo takes it back.
+    await apply(MASTERS_FEWER);
+    await toggle(lockOf(page), true);
+    await undoOf(page).click();
+    await expectRefusal(page, LAYOUT_LOCKED, "Undo while Lock is on");
+    await expectDesk("Show after Undo while Lock is on: the change stays");
+    await toggle(lockOf(page), false);
+    await undo("Undo takes the change back with Lock off");
+
+    // Undo does not bring a removed layout back. The operator adds a layout from Programmer, changes it and removes it: its change is not in Undo, and Undo is off.
+    await recall("Programmer", "a press on Programmer with no change");
+    const first = await add("a new layout from Programmer");
+    expect(first, "the first layout of the operator has the first number").toBe(String(FIRST_NUMBER));
+    await apply(PROGRAMMER_FEWER);
+    await expectDesk(`${first} with a change that is not stored`);
+    await remove(first, `${first} removed with a change that is not stored`);
+    await undoOf(page).click({ force: true });
+    await expectDesk(`Show after Remove layout of ${first}: Undo does not bring it back`);
+
+    // The same with a change of Show before it: Show has a change, a press on Programmer removes it, then the operator adds, changes and removes a layout.
+    // Undo gives back the change of Show and takes it back. It does not show the removed layout, and the number that "+" gives next starts with no change.
+    await arrange(true);
+    await apply(MASTERS_FEWER);
+    await recall("Programmer", "a press on Programmer removes the change of Show, before the new layout");
+    const second = await add("a new layout from Programmer, after the change of Show");
+    expect(second, "the number of the removed layout is free").toBe(first);
+    await apply(PROGRAMMER_FEWER);
+    await remove(second, `${second} removed after its change`);
+    await undo("Undo gives back the change of Show, and not the removed layout");
+    await undo("Undo takes back the change of Show, and not the removed layout");
+    await expectDesk("Show with no change to undo after the removed layout");
+    const third = await add("a new layout with the number of the removed layout");
+    expect(third, "the new layout has the number of the removed layout").toBe(first);
+    await expectDesk(`${third} has no change to undo, also when it has the number of the removed layout`);
+
+    // The page opens again: the desk keeps no change of the layouts for the next time. Show shows as the show file holds it, and Undo is off.
+    await recall("Show", "a press on Show with no change, before the page opens again");
+    await apply(MASTERS_FEWER);
+    await page.goto(address);
+    await expect(page.getByTestId("status")).toHaveText("connected");
+    history = [];
+    now = kept.Show;
+    await expectDesk("Show after the page opens again");
+
+    // The desk keeps the last 50 changes: 51 steps of the grid, and 50 presses on Undo. The 50th press shows the layout after the first change, then Undo is off.
+    await arrange(true);
+    for (let count = 1; count <= MOST_UNDO + 1; count += 1) {
+      const { step, axis } = GRID_ROUND[(count - 1) % GRID_ROUND.length];
+      await gridStepOf(page, step, axis).click();
+      push(now);
+      now = { lit: "Show", grid: gridAfter(count), regions: REGIONS.Show };
+      await expectFree(page, now.grid, now.regions, `change ${count} of the round`);
+    }
+    await expectDesk("Show after 51 changes");
+    expect(history.length, `Undo keeps ${MOST_UNDO} changes`).toBe(MOST_UNDO);
+    for (let press = 1; press < MOST_UNDO; press += 1) await undo(`Undo ${press} of ${MOST_UNDO}`, true);
+    await undo(`Undo ${MOST_UNDO} of ${MOST_UNDO}`);
+    expect(now.grid, "the last Undo shows the layout after the first change").toEqual(gridAfter(1));
+    await undoOf(page).click({ force: true });
+    await expectDesk("the layout after the first change, with no more change to undo");
+  } finally {
+    udp.close();
+  }
+});
