@@ -525,6 +525,16 @@ main {
   overflow: hidden;
 }
 
+/* A name that is longer than its cell ends with an ellipsis: the cell keeps its size (#433). A strip makes the name go on a second line. */
+.pane:not([data-size="strip"]) .execute-button > .k-btn .k-label,
+.pane:not([data-size="strip"]) .execute-button > .k-fader .k-fader-label {
+  max-width: 100%;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 /* Go and Back of a cue stack with cue timing, one above the other, beside its button or fader (A 54). */
 .execute-steps {
   display: flex;

@@ -3,7 +3,7 @@ import type { Locator, Page } from "@playwright/test";
 import { createSocket } from "node:dgram";
 import { copyFileSync, readFileSync, writeFileSync } from "node:fs";
 import { query, send, sent } from "../api";
-import { barOf, LAYOUTS, showLayout, toolsOf, type Layout } from "../layout";
+import { barOf, LAYOUTS, showLayout, toolsOf, useLayout, type Layout } from "../layout";
 
 const OUTPUT = 12;
 /** The Mover of the garage rig (Q58) at 1/1 to 1/23: its intensity sets its two dimmer channels, Spot at 1/6 and Wash at 1/14. Its colour macro at 1/21 stays at 5. */
@@ -2723,3 +2723,150 @@ test("Undo in the line under the bar takes back the last change of the layout th
     udp.close();
   }
 });
+
+// LAYOUT-READ: `showLayout` and `useLayout` read the layout that shows, also when it shows already, so each workflow test checks each layout that it uses.
+// A row makes one fault in the page, or none, and presses a layout button. The press must fail with a fault, and it must pass with no fault.
+// A text that ends with an ellipsis on purpose and a hidden text are no fault. A view that scrolls is no fault: the operator reaches each control in it with a scroll.
+
+/** A text that is longer than its place. */
+const LONG_TEXT = "A name that is longer than its place";
+const CUT: Record<string, string> = { display: "inline-block", width: "24px", overflow: "hidden", whiteSpace: "nowrap" };
+
+const blackoutOf = (page: Page) => blackout(barOf(page));
+const releaseOf = (page: Page) => barOf(page).getByRole("button", { name: "Release", exact: true });
+const releaseAllOf = (page: Page) => VIEWS.Running(page).getByRole("button", { name: "Release all", exact: true });
+
+/** Puts an element with no text on `control`: it takes each press on the control, as a view or a frame that lies on it would. */
+const putOver = (control: (page: Page) => Locator) => (page: Page) =>
+  control(page).evaluate((element) => {
+    const at = element.getBoundingClientRect();
+    const over = document.createElement("div");
+    Object.assign(over.style, { position: "fixed", left: `${at.left}px`, top: `${at.top}px`, width: `${at.width}px`, height: `${at.height}px`, zIndex: "1000" });
+    document.body.append(over);
+  });
+
+/** Gives `control` the style `css`. */
+const restyle = (control: (page: Page) => Locator, css: Record<string, string>) => (page: Page) => control(page).evaluate((element, css) => void Object.assign((element as HTMLElement).style, css), css);
+
+/** Gives the place of `view` in the layout the style `css`. */
+const restyleView = (view: View, css: Record<string, string>) => (page: Page) => VIEWS[view](page).evaluate((element, css) => void Object.assign(((element.closest(".pane") ?? element) as HTMLElement).style, css), css);
+
+/** Adds a text with the style `css` to `parent`. */
+const addText = (parent: (page: Page) => Locator, css: Record<string, string>) => (page: Page) =>
+  parent(page).evaluate((element, { css, words }) => {
+    const text = document.createElement("span");
+    text.textContent = words;
+    Object.assign(text.style, css);
+    element.append(text);
+  }, { css, words: LONG_TEXT });
+
+/** Adds a button to Masters, with the style `css`. With `wrap`, the button is in a box with the style `wrap`. */
+const addButton = (css: Record<string, string>, wrap?: Record<string, string>) => (page: Page) =>
+  VIEWS.Masters(page).evaluate((view, { css, wrap }) => {
+    const button = document.createElement("button");
+    button.textContent = "Probe";
+    Object.assign(button.style, css);
+    const parent = wrap ? document.createElement("div") : view;
+    if (wrap) Object.assign((parent as HTMLElement).style, wrap);
+    parent.append(button);
+    if (wrap) view.append(parent);
+  }, { css, wrap });
+
+type ReadRow = {
+  why: string;
+  /** The layout that shows when the fault is made. */
+  layout: Layout;
+  /** The fault, with no fault when it is not there. */
+  fault?: (page: Page) => Promise<void>;
+  /** The presses on layout buttons, in order, and the layout of each. A press passes, or its first press fails. */
+  presses: Array<"showLayout" | "useLayout">;
+  target: Layout;
+  /** The text of the fault when the layout has a fault, so the press fails with it. False when the layout has no fault. */
+  fails: RegExp | false;
+};
+
+const READ_ROWS: ReadRow[] = [
+  // The layouts as the operator reaches them, with the Mover selected in Programmer and the debug mode of the output on.
+  ...LAYOUTS.map((target): ReadRow => ({ why: `the layout ${target} as the desk shows it passes, and it passes again when it shows already`, layout: "Show", presses: ["showLayout", "useLayout"], target, fails: false })),
+  { why: "a text that ends with an ellipsis on purpose is not a fault", layout: "Show", fault: addText(toolsOf, { ...CUT, textOverflow: "ellipsis" }), presses: ["useLayout"], target: "Show", fails: false },
+  { why: "a hidden text is not a fault", layout: "Show", fault: addText(toolsOf, { ...CUT, visibility: "hidden" }), presses: ["useLayout"], target: "Show", fails: false },
+  // Each view shows in its region, and no view covers another view or the bar.
+  { why: "a view that is not in its region", layout: "Show", fault: restyleView("Execute", { transform: "translateY(-3000px)" }), presses: ["useLayout"], target: "Show", fails: /Execute is not in its region/ },
+  { why: "a view that covers another view", layout: "Show", fault: restyleView("Masters", { height: "calc(100% + 120px)", zIndex: "10" }), presses: ["useLayout"], target: "Show", fails: /Masters covers/ },
+  { why: "a view that covers the bar", layout: "Show", fault: restyleView("Execute", { position: "fixed", left: "0", bottom: "0", width: "50vw", height: "40vh", zIndex: "100" }), presses: ["useLayout"], target: "Show", fails: /Execute covers Blackout/ },
+  // Each control in the bar and the line under it is in the window and not covered.
+  { why: "a control in the bar under a cover, when the layout shows already", layout: "Show", fault: putOver(blackoutOf), presses: ["useLayout"], target: "Show", fails: /Blackout in bar is covered by/ },
+  { why: "a control in the bar under a cover, when a press shows the next layout", layout: "Show", fault: putOver(releaseOf), presses: ["showLayout"], target: "Patch", fails: /Release in bar is covered by/ },
+  { why: "a control in the line under the bar under a cover", layout: "Show", fault: putOver(arrangeOf), presses: ["useLayout"], target: "Show", fails: /Arrange in tools is covered by/ },
+  { why: "a control in the bar outside the window", layout: "Show", fault: restyle(releaseOf, { transform: "translateX(4000px)" }), presses: ["useLayout"], target: "Show", fails: /Release in bar is not in the window/ },
+  // Each control in a view can be reached in its region with a scroll, with no overflow to the side.
+  { why: "a control in a view under a cover", layout: "Show", fault: putOver(releaseAllOf), presses: ["useLayout"], target: "Show", fails: /Release all in Running is covered by/ },
+  { why: "a control in a view that overflows to the side", layout: "Show", fault: addButton({ marginLeft: "3000px" }), presses: ["useLayout"], target: "Show", fails: /Masters overflows to the side/ },
+  { why: "a control in a view that no scroll reaches", layout: "Show", fault: addButton({ marginTop: "200px" }, { height: "20px", overflow: "hidden" }), presses: ["useLayout"], target: "Show", fails: /Probe in Masters (is not reached with a scroll|is covered by)/ },
+  // Each text shows in full.
+  { why: "a text in the bar that is cut", layout: "Show", fault: addText(toolsOf, CUT), presses: ["useLayout"], target: "Show", fails: /is cut by/ },
+  { why: "a text in a view that is cut", layout: "Show", fault: addText((page) => VIEWS.Running(page), CUT), presses: ["useLayout"], target: "Show", fails: /is cut by/ },
+];
+
+/** Each text in the display font of the desk that does not show in full: a value or a tab. A hidden text is not in the list, and a text that ends with an ellipsis on purpose is cut to its side only. */
+const cutDisplay = (page: Page) =>
+  page.evaluate(() =>
+    [...document.querySelectorAll<HTMLElement>("body *")]
+      .filter((element) => {
+        const style = getComputedStyle(element);
+        const box = element.getBoundingClientRect();
+        const text = [...element.childNodes].some((node) => node.nodeType === Node.TEXT_NODE && (node.textContent ?? "").trim() !== "");
+        if (!style.fontFamily.includes("Big Shoulders Display") || !text || style.visibility === "hidden" || box.width === 0 || box.height === 0) return false;
+        // An ellipsis ends a text on purpose to its side. It never cuts the text at its top or its bottom.
+        return element.scrollHeight > element.clientHeight + 1 || (style.textOverflow !== "ellipsis" && element.scrollWidth > element.clientWidth + 1);
+      })
+      .map((element) => `${element.textContent?.trim()} (${element.scrollWidth} by ${element.scrollHeight} in ${element.clientWidth} by ${element.clientHeight})`),
+  );
+
+for (const row of READ_ROWS) {
+  test(`the check of the layout that shows: ${row.why}`, { tag: ["@LAYOUT-READ"] }, async ({ page, engine: ENGINE }) => {
+    const udp = createSocket("udp4");
+    await new Promise<void>((bound) => udp.bind(0, "127.0.0.1", bound));
+    const to = `127.0.0.1:${udp.address().port}`;
+    try {
+      await page.goto(`/?engine=ws://${ENGINE}/api`);
+      await expect(page.getByTestId("status")).toHaveText("connected");
+      expect(await send(ENGINE, { SetOutput: { output: OUTPUT, kind: { Ddp: { address: to, color: "Rgbw" } }, universes: { first: 1, count: 1 }, rate: null } })).toBe("Accepted");
+      const output = (why: string) => expect.poll(() => levels(ENGINE), { message: why }).toEqual(levelsOf(FULL));
+
+      // The debug mode of the output is on. The operator selects the Mover in Programmer and sets its intensity to full: the output has 255 on its two dimmer channels.
+      await showLayout(page, "Outputs");
+      const line = VIEWS.Outputs(page).getByRole("listitem").filter({ hasText: `DDP to ${to}` });
+      await line.getByRole("button", { name: "Debug" }).click();
+      await expect(line.getByTestId(`debug-${OUTPUT}`)).toHaveCount(1);
+      await showLayout(page, "Programmer");
+      const programmer = VIEWS.Programmer(page);
+      await programmer.getByRole("button", { name: "Mover", exact: true }).click();
+      await faderTo(programmer.getByRole("slider", { name: "Intensity" }), 100);
+      await output("The Mover at full in the programmer");
+
+      // The fault is in the page. The press on the layout button reads the layout that shows.
+      await showLayout(page, row.layout);
+      await row.fault?.(page);
+      for (const press of row.presses) {
+        const shown = press === "showLayout" ? showLayout(page, row.target) : useLayout(page, row.target);
+        if (row.fails) {
+          await expect(shown, `${press} fails: ${row.why}`).rejects.toThrow(row.fails);
+          break;
+        }
+        await shown;
+      }
+      await output("The output continues");
+
+      // With no fault, the texts in the display font show in full in the layout, and Outputs has a region of its own.
+      if (!row.fails) {
+        expect.soft(await cutDisplay(page), `each value and each tab in the display font shows in full in ${row.target}`).toEqual([]);
+        const outputs = page.getByRole("region", { name: "Outputs", exact: true });
+        expect.soft(await outputs.isVisible(), `the region Outputs shows in ${row.target} only when the layout is Outputs`).toBe(row.target === "Outputs");
+        if (row.target === "Outputs") expect.soft(await outputs.getByTestId("outputs").count(), "the list of outputs is in the region Outputs").toBe(1);
+      }
+    } finally {
+      udp.close();
+    }
+  });
+}

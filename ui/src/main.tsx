@@ -229,7 +229,7 @@ function App() {
       return at && { "grid-area": `${at[1]} / ${at[0]} / span ${at[3]} / span ${at[2]}` };
     };
     return (
-      <div class="pane" hidden={!place()} style={place()} data-size={isStrip(regionOf(shown(), props.view)) ? "strip" : undefined}>
+      <div class="pane" data-view={props.view} hidden={!place()} style={place()} data-size={isStrip(regionOf(shown(), props.view)) ? "strip" : undefined}>
         {props.children}
         <Show when={arranging() && place()}>
           <button type="button" class="cover" aria-label={`Arrange: ${props.view}`} aria-pressed={arrangement.view() === props.view} onClick={() => arrangement.select(props.view)} />
@@ -240,7 +240,7 @@ function App() {
   return (
     <main>
       <div class="desk">
-        <div class="layout" style={{ "--columns": shown()?.columns, "--rows": shown()?.rows }}>
+        <div class="layout" data-testid="layout" style={{ "--columns": shown()?.columns, "--rows": shown()?.rows }}>
           <Pane view="Masters">
             <PlaybackControls engine={engine} />
           </Pane>
@@ -251,12 +251,12 @@ function App() {
             <Running engine={engine} />
           </Pane>
           <Pane view="Outputs">
-            <div class="outputs-view">
+            <section class="outputs-view" aria-label="Outputs">
               <ShowFileControls engine={engine} />
               <AddOutput engine={engine} />
               <Outputs engine={engine} />
               <FrameView frame={engine.picture()?.frame ?? []} outputs={engine.picture()?.project.outputs ?? []} connected={engine.ready()} />
-            </div>
+            </section>
           </Pane>
           <Pane view="Patch">
             <Patch engine={engine} />

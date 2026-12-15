@@ -90,7 +90,8 @@
 .k-status[data-kind="flag"] .k-status-label { padding: 3px 6px; background: var(--paper); color: var(--ink); font: 800 14px / 1 var(--font-display); letter-spacing: 0.02em; }
 /* value */
 .k-status[data-kind="value"] { flex-direction: column; align-items: flex-start; gap: 0; }
-.k-status[data-kind="value"] .k-status-label { font: 800 var(--display-md) / 1 var(--font-display); }
+/* a line of the display font is as high as its glyphs, so that no part of it is cut */
+.k-status[data-kind="value"] .k-status-label { font: 800 var(--display-md) / 1.2 var(--font-display); }
 .k-status[data-kind="value"][data-colour="mute"] .k-status-label { color: var(--mute); }
 
 /* ---- Button: action and toggle */
@@ -216,7 +217,7 @@
 .k-pick[data-kind="tabs"] { gap: var(--sp-1); max-width: 100%; overflow-x: auto; }
 .k-pick-wrap:has(> .k-pick-row > .k-pick[data-kind="tabs"]) { max-width: 100%; }
 .k-pick[data-kind="tabs"] .k-pick-opt { min-width: var(--target); height: var(--target); padding: 0 12px; justify-content: center; color: var(--mute); }
-.k-pick[data-kind="tabs"] .k-label { font: 800 20px / 1 var(--font-display); letter-spacing: 0.02em; }
+.k-pick[data-kind="tabs"] .k-label { font: 800 20px / 1.2 var(--font-display); letter-spacing: 0.02em; }
 .k-pick[data-kind="tabs"] .k-pick-opt:hover:not([aria-disabled="true"]) { background: var(--s1); color: var(--paper); }
 .k-pick[data-kind="tabs"] .k-pick-opt[aria-selected="true"], .k-pick[data-kind="tabs"] .k-pick-opt[aria-selected="true"]:hover { background: var(--paper); color: var(--ink); }
 /* segments */

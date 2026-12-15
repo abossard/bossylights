@@ -1,5 +1,6 @@
 // The bar and the layouts of the desk (DESK-BAR, A 66, A 67).
 // The bar holds Blackout, the layout buttons, Release and the Grand Master. The line under the bar holds Arrange and Lock (ARRANGE-SIZE). A layout button shows its layout and has `aria-pressed`.
+// `showLayout` and `useLayout` read the layout that shows (LAYOUT-READ): one check in one page evaluation, so each workflow test checks each layout that it uses.
 import { expect, type Locator, type Page } from "@playwright/test";
 
 /** The layouts of the desk, in the order of their buttons in the bar. */
@@ -12,21 +13,166 @@ export const barOf = (page: Page) => page.getByTestId("bar");
 /** The line under the bar: it holds the tools of the layout, Arrange and Lock (ARRANGE-SIZE). */
 export const toolsOf = (page: Page) => page.getByTestId("tools");
 
-/** Presses the layout button `layout` in the bar. Its layout shows, and the button is pressed. */
+/** What the operator presses, moves or types in. */
+const CONTROLS = 'button, input:not([type="hidden"]), select, textarea, a[href], [tabindex]:not([tabindex="-1"])';
+
+/**
+ * The faults of the layout that shows, in words, with no fault when the list is empty. One page evaluation reads the page:
+ * - each view is in its region of the layout, and no view covers another view or the bar;
+ * - each control in the bar and the line under it is in the window and not covered;
+ * - each control in a view can be reached in its region with a scroll, and no view overflows to the side. While Arrange is on, a cover on each view takes the press on purpose;
+ * - each text shows in full. A hidden text is not read. A text that ends with an ellipsis on purpose is not cut to its side.
+ */
+const faultsOf = (page: Page): Promise<string[]> =>
+  page.evaluate(async (controls) => {
+    await document.fonts.ready;
+    type Box = { left: number; top: number; right: number; bottom: number };
+    const SLACK = 1;
+    const faults: string[] = [];
+    const boxOf = (element: Element): Box => {
+      const { left, top, right, bottom } = element.getBoundingClientRect();
+      return { left, top, right, bottom };
+    };
+    /** The box inside the border of an element: the part that it clips to. */
+    const innerOf = (element: Element): Box => {
+      const { left, top } = boxOf(element);
+      return { left: left + element.clientLeft, top: top + element.clientTop, right: left + element.clientLeft + element.clientWidth, bottom: top + element.clientTop + element.clientHeight };
+    };
+    const overlap = (a: Box, b: Box) => Math.min(a.right, b.right) - Math.max(a.left, b.left) > SLACK && Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top) > SLACK;
+    const inside = (a: Box, b: Box) => a.left >= b.left - SLACK && a.top >= b.top - SLACK && a.right <= b.right + SLACK && a.bottom <= b.bottom + SLACK;
+    const nameOf = (element: Element | null) =>
+      element ? (element.getAttribute("aria-label") || element.getAttribute("data-view") || element.textContent?.trim().replace(/\s+/g, " ") || element.tagName.toLowerCase()).slice(0, 40) : "nothing";
+    /** An element is the control, or inside it. */
+    const takes = (control: Element, hit: Element | null) => hit !== null && (hit === control || control.contains(hit));
+    const controlsIn = (parent: Element) => [...parent.querySelectorAll(controls)].filter((control) => control.checkVisibility({ visibilityProperty: true }));
+    const centreOf = (box: Box): [number, number] => [(box.left + box.right) / 2, (box.top + box.bottom) / 2];
+
+    // The views: each one is in its region of the grid of the layout, and apart from the others and from the bar.
+    const layout = document.querySelector('[data-testid="layout"]');
+    const panes = [...document.querySelectorAll<HTMLElement>("[data-view]")].filter((pane) => pane.checkVisibility());
+    const bars = [...document.querySelectorAll('[data-testid="bar"], [data-testid="tools"]')].filter((bar) => bar.checkVisibility());
+    const regionOf = (pane: Element): Box | undefined => {
+      if (!layout) return undefined;
+      const grid = getComputedStyle(layout);
+      const own = getComputedStyle(pane);
+      const [columns, rows] = [grid.gridTemplateColumns, grid.gridTemplateRows].map((list) => list.split(" ").map(parseFloat));
+      const [across, down, gapX, gapY] = [parseInt(own.gridColumnEnd.replace("span", "")) || 1, parseInt(own.gridRowEnd.replace("span", "")) || 1, parseFloat(grid.columnGap) || 0, parseFloat(grid.rowGap) || 0];
+      const [column, row] = [(parseInt(own.gridColumnStart) || 1) - 1, (parseInt(own.gridRowStart) || 1) - 1];
+      const sum = (tracks: number[]) => tracks.reduce((all, track) => all + track, 0);
+      const inner = innerOf(layout);
+      const left = inner.left + parseFloat(grid.paddingLeft) + sum(columns.slice(0, column)) + gapX * column;
+      const top = inner.top + parseFloat(grid.paddingTop) + sum(rows.slice(0, row)) + gapY * row;
+      return { left, top, right: left + sum(columns.slice(column, column + across)) + gapX * (across - 1), bottom: top + sum(rows.slice(row, row + down)) + gapY * (down - 1) };
+    };
+    panes.forEach((pane, at) => {
+      const region = regionOf(pane);
+      if (region && !inside(boxOf(pane), region)) faults.push(`${nameOf(pane)} is not in its region`);
+      for (const other of panes.slice(at + 1)) if (overlap(boxOf(pane), boxOf(other))) faults.push(`${nameOf(pane)} covers ${nameOf(other)}`);
+      for (const bar of bars) if (overlap(boxOf(pane), boxOf(bar))) faults.push(`${nameOf(pane)} covers ${nameOf(bar)}`);
+    });
+
+    // The bar and the line under it: each control is in the window, and the press on it takes it.
+    for (const bar of bars)
+      for (const control of controlsIn(bar)) {
+        const at = boxOf(control);
+        if (!inside(at, { left: 0, top: 0, right: window.innerWidth, bottom: window.innerHeight })) faults.push(`${nameOf(control)} in ${bar.getAttribute("data-testid")} is not in the window`);
+        else if (!takes(control, document.elementFromPoint(...centreOf(at)))) faults.push(`${nameOf(control)} in ${bar.getAttribute("data-testid")} is covered by ${nameOf(document.elementFromPoint(...centreOf(at)))}`);
+      }
+
+    // A view: no part of it overflows to the side, and a scroll in its region reaches each control.
+    for (const pane of panes) {
+      const view = nameOf(pane);
+      for (const part of [pane, ...pane.children]) {
+        const style = getComputedStyle(part);
+        if ((style.overflowX === "auto" || style.overflowX === "scroll") && part.scrollWidth > part.clientWidth + SLACK) faults.push(`${view} overflows to the side`);
+      }
+      // While Arrange is on, a cover on the view takes the press on purpose.
+      const covered = pane.querySelector(":scope > .cover") !== null;
+      for (const control of controlsIn(pane)) {
+        if (covered && !control.matches(".cover")) continue;
+        const scrollers: Element[] = [];
+        for (let parent = control.parentElement; parent && parent !== pane.parentElement; parent = parent.parentElement) {
+          const style = getComputedStyle(parent);
+          if (/auto|scroll/.test(style.overflowX + style.overflowY)) scrollers.push(parent);
+        }
+        const before = scrollers.map((scroller) => [scroller, scroller.scrollLeft, scroller.scrollTop] as const);
+        // Scroll to the control as the operator does: the control goes to the middle of each region that scrolls.
+        for (const scroller of scrollers) {
+          const [x, y] = centreOf(boxOf(control));
+          const [middleX, middleY] = centreOf(innerOf(scroller));
+          if (!inside({ left: x, top: y, right: x, bottom: y }, innerOf(scroller))) {
+            scroller.scrollLeft += x - middleX;
+            scroller.scrollTop += y - middleY;
+          }
+        }
+        const shown = boxOf(control);
+        const region = boxOf(pane);
+        const point = centreOf({ left: Math.max(shown.left, region.left), top: Math.max(shown.top, region.top), right: Math.min(shown.right, region.right), bottom: Math.min(shown.bottom, region.bottom) });
+        const hit = document.elementFromPoint(...point);
+        if (!overlap(shown, region)) faults.push(`${nameOf(control)} in ${view} is not reached with a scroll`);
+        else if (!takes(control, hit)) faults.push(`${nameOf(control)} in ${view} is covered by ${nameOf(hit)} after a scroll`);
+        for (const [scroller, left, top] of before) {
+          scroller.scrollLeft = left;
+          scroller.scrollTop = top;
+        }
+      }
+    }
+
+    // Each text shows in full: no part of the clip of an element cuts it. An element that ends a text with an ellipsis on purpose cuts it to its side.
+    const range = document.createRange();
+    const texts = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+    for (let node = texts.nextNode(); node; node = texts.nextNode()) {
+      const element = node.parentElement;
+      const words = node.textContent?.trim();
+      if (!element || !words || element.closest("script, style, template, noscript") || !element.checkVisibility({ visibilityProperty: true })) continue;
+      range.selectNodeContents(node);
+      const lines = [...range.getClientRects()].filter((line) => line.width > 0 && line.height > 0);
+      if (lines.length === 0) continue;
+      let seen: Box = { left: Math.min(...lines.map((line) => line.left)), top: Math.min(...lines.map((line) => line.top)), right: Math.max(...lines.map((line) => line.right)), bottom: Math.max(...lines.map((line) => line.bottom)) };
+      const high = Math.max(SLACK, 0.1 * parseFloat(getComputedStyle(element).fontSize));
+      let cutBy: Element | undefined;
+      // A part that scrolls does not cut: the text that lies outside of it is reached with a scroll. So the box of the text goes to the box of that part.
+      for (let clip: Element | null = element; clip && !cutBy; clip = clip.parentElement) {
+        const style = getComputedStyle(clip);
+        if (style.display === "inline" || style.display === "contents") continue;
+        const inner = innerOf(clip);
+        const clips = (overflow: string) => overflow === "hidden" || overflow === "clip";
+        if (style.overflowX !== "visible") {
+          if (clips(style.overflowX) && style.textOverflow !== "ellipsis" && (seen.left < inner.left - SLACK || seen.right > inner.right + SLACK)) cutBy = clip;
+          seen = { ...seen, left: Math.max(seen.left, inner.left), right: Math.min(seen.right, inner.right) };
+        }
+        if (style.overflowY !== "visible") {
+          if (clips(style.overflowY) && (seen.top < inner.top - high || seen.bottom > inner.bottom + high)) cutBy = clip;
+          seen = { ...seen, top: Math.max(seen.top, inner.top), bottom: Math.min(seen.bottom, inner.bottom) };
+        }
+      }
+      if (cutBy) faults.push(`The text "${words.slice(0, 40)}" is cut by ${cutBy.tagName.toLowerCase()}.${cutBy.classList[0] ?? ""}`);
+    }
+    return faults;
+  }, CONTROLS);
+
+/** Reads the layout that shows. It fails with each fault of the layout. */
+async function checkLayout(page: Page) {
+  expect(await faultsOf(page), "the layout that shows has no fault").toEqual([]);
+}
+
+/** Presses the layout button `layout` in the bar. Its layout shows, and the button is pressed. Then it reads the layout. */
 export async function showLayout(page: Page, layout: Layout) {
   const button = barOf(page).getByRole("button", { name: layout, exact: true });
   await button.click();
   await expect(button).toHaveAttribute("aria-pressed", "true");
+  await checkLayout(page);
 }
 
 /**
- * For the tests of other items: shows `layout` when the desk shows another layout. A desk with no bar has no layouts, and each view is on the page.
+ * For the tests of other items: shows `layout` when the desk shows another layout, and reads the layout that shows, also when it shows already. A desk with no bar has no layouts, and each view is on the page.
  * Call it before the first use of a view of `layout`, and again after a view of another layout.
  */
 export async function useLayout(page: Page, layout: Layout) {
   if ((await barOf(page).count()) === 0) return;
   const button = barOf(page).getByRole("button", { name: layout, exact: true });
   if ((await button.getAttribute("aria-pressed")) !== "true") await showLayout(page, layout);
+  else await checkLayout(page);
 }
 
 /**
