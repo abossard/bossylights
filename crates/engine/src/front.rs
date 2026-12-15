@@ -1005,6 +1005,15 @@ impl Live {
             .flatten()
     }
 
+    /// What a Back sends to this play: the step to the cue before, only while it plays a
+    /// cue stack with cue timing. Any other play ignores Back.
+    fn back_of(&self) -> Option<EngineCommand> {
+        self.cue_steps().map(|cues| EngineCommand::Back {
+            play: self.play,
+            cues,
+        })
+    }
+
     fn versions(&self) -> impl Iterator<Item = &Version> {
         core::iter::once(&self.current).chain(self.earlier.iter().flat_map(|v| v.iter()))
     }
@@ -1510,8 +1519,8 @@ impl Sender {
                 plan,
             } => self.go((look, priority), plan)?,
             Change::Back { play } => {
-                if let Some(cues) = self.live(play).and_then(Live::cue_steps) {
-                    self.push(EngineCommand::Back { play, cues }, Brings::Nothing)?;
+                if let Some(back) = self.live(play).and_then(Live::back_of) {
+                    self.push(back, Brings::Nothing)?;
                 }
                 Begun::Queued
             }

@@ -11,8 +11,8 @@ mod test_waits;
 use engine::*;
 use engine_core::{
     Bpm, ChannelNumbers, Color, Command, Member, MemberList, Members, MixRules, OtherEnd, Palette,
-    Pattern, PlayId, Press, Property, Rate, Refusal, Repeat, Rgb, RunNumbers, Swatches, Target,
-    Text, Universes, Use, WaveTarget, When,
+    Pattern, PlayId, Press, Property, Rate, Refusal, Repeat, Rgb, RunNumbers, StackTiming,
+    Swatches, Target, Text, Universes, Use, WaveTarget, When,
 };
 use engine_core::{PLAYS, Period, Pixels, Real};
 use std::time::Duration;
@@ -581,6 +581,92 @@ fn each_held_button_keeps_a_place_in_the_queue_for_its_let_go() {
             assert_eq!(sender.drop_hand(hand), Ok(()), "{case}: the drop");
         }
         assert_eq!(reds(held), [red, red], "{case}: after the let-go");
+        wakes.run();
+    }
+}
+
+/// ACTION-DECISION: a Back of a play that is not there, is kept or has chase timing is a
+/// harmless no-op (docs of `Command::Back`): the front queues nothing and the output stays.
+/// Only a play of a cue stack with cue timing that plays goes to the cue before. Cue 1 is red
+/// on light 1, and Cue 2 is red on light 2.
+#[test]
+fn back_queues_a_step_only_for_a_play_with_cue_timing_that_plays() {
+    #[derive(Clone, Copy, Debug)]
+    enum Then {
+        Plays,
+        Kept,
+        Ended,
+    }
+    // (case, timing, what became of the play, reds of light 1 and light 2 before Back,
+    // Back queued, the same after Back)
+    let cases = [
+        (
+            "Cue timing, plays",
+            StackTiming::Cue,
+            Then::Plays,
+            [0, 255],
+            true,
+            [255, 0],
+        ),
+        (
+            "Chase timing, plays",
+            StackTiming::Chase,
+            Then::Plays,
+            [255, 0],
+            false,
+            [255, 0],
+        ),
+        (
+            "Cue timing, kept",
+            StackTiming::Cue,
+            Then::Kept,
+            [0, 255],
+            false,
+            [0, 255],
+        ),
+        (
+            "Cue timing, ended",
+            StackTiming::Cue,
+            Then::Ended,
+            [0, 0],
+            false,
+            [0, 0],
+        ),
+    ];
+    for (case, timing, then, before, queued, after) in cases {
+        let (mut engine, mut sender, wakes) =
+            Engine::start_stepped(Universes::ONE, Box::new(outputs::open)).unwrap();
+        wakes.hold().unwrap();
+        sender.send(strip("steps", 2)).unwrap();
+        sender.send(rules(OtherEnd::Stay)).unwrap();
+        let play = red_cue(&mut sender, Target::Light { light: 1 }, Some(u16::MAX));
+        sender
+            .send(Command::SetColour {
+                target: Target::Light { light: 2 },
+                red: u16::MAX,
+                green: 0,
+                blue: 0,
+            })
+            .unwrap();
+        sender.send(Command::RecordCue { look: 1 }).unwrap();
+        sender.send(Command::SetTiming { look: 1, timing }).unwrap();
+        sender.send(Command::Go { look: 1 }).unwrap();
+        match then {
+            Then::Plays => {}
+            Then::Kept => sender.send(Command::StopLook { play }).unwrap(),
+            Then::Ended => sender.send(Command::ReleaseHold { play }).unwrap(),
+        }
+        let mut reds = || {
+            engine.latest();
+            wakes.wake().unwrap();
+            let snapshot = engine.latest();
+            [snapshot.sent(1, 1), snapshot.sent(1, 4)]
+        };
+        assert_eq!(reds(), before, "{case}: before Back");
+        let sent = sender.sent();
+        assert_eq!(sender.send(Command::Back { play }), Ok(()), "{case}: Back");
+        assert_eq!(sender.sent() - sent, u64::from(queued), "{case}: queued");
+        assert_eq!(reds(), after, "{case}: after Back");
         wakes.run();
     }
 }
