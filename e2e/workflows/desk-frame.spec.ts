@@ -104,11 +104,60 @@ async function viewRect(page: Page, view: DataView): Promise<Rect> {
   return { left: Math.min(...rects.map((at) => at.left)), top: Math.min(...rects.map((at) => at.top)), right: Math.max(...rects.map((at) => at.right)), bottom: Math.max(...rects.map((at) => at.bottom)) };
 }
 
-/** The grid of a layout on the screen: the window above the bar (A 66, A 69). A cell is a twelfth of its width and an eighth of its height. */
+/** The fixed region at the right edge of the desk. It shows the options of the tool that is on, and it does not show with no tool on (OPTIONS-EDGE, A 70). */
+const edgeOf = (page: Page) => page.getByTestId("options-edge");
+
+/** The grid of a layout on the screen: the window above the bar, and left of the region at the right edge while it shows (A 66, A 69, A 70). A cell is a twelfth of its width and an eighth of its height. */
 async function gridOf(page: Page) {
-  const width = await page.evaluate(() => window.innerWidth);
+  const edge = edgeOf(page);
+  const width = (await edge.isVisible()) ? (await rectOf(edge)).left : await page.evaluate(() => window.innerWidth);
   const height = (await rectOf(barOf(page))).top;
   return { width, height, cell: { width: width / COLUMNS, height: height / ROWS } };
+}
+
+/**
+ * The region at the right edge shows in the layout whose views are `regions` (A 70). It is at the right edge of the window, from the top of the desk, and it covers neither the bar nor a view.
+ * The grid of the layout ends at the region, so it is narrower than the window and each view is in its region of that narrower grid. The page does not scroll.
+ * Running is a view of its own: its button Release all stays inside it. The bar puts its controls on more lines in a layout with more layout buttons, so the region ends at the top of the bar, and its height changes (owner, 2026-12-15).
+ * `same` is the place of the region before: the region keeps its left edge, its right edge and its top in each layout and for each cue stack. Each option in the region fits its width and shows its text in full, so the operator can read it; the region scrolls up and down. Gives the place of the region.
+ */
+async function expectEdge(page: Page, regions: Regions, where: string, same?: Rect): Promise<Rect> {
+  expect(await edgeOf(page).isVisible(), `the region at the right edge shows in ${where}`).toBe(true);
+  const at = await rectOf(edgeOf(page));
+  const full = await page.evaluate(() => window.innerWidth);
+  const grid = await gridOf(page);
+  expect(grid.width, `the grid is narrower than the window in ${where}`).toBeLessThan(full);
+  expect(full - at.right, `the region is at the right edge of the window in ${where}`).toBeLessThanOrEqual(grid.cell.width / 2);
+  expect(at.top, `the region starts at the top of the desk in ${where}`).toBeLessThanOrEqual(grid.cell.height / 2);
+  const bar = await rectOf(barOf(page));
+  expect(apart(at, bar), `the region does not cover the bar in ${where}`).toBe(true);
+  expect(bar.top - at.bottom, `the region ends at the top of the bar in ${where}`).toBeLessThanOrEqual(1);
+  if (same) expect({ left: at.left, right: at.right, top: at.top }, `the region keeps its left edge, its right edge and its top in ${where}`).toEqual({ left: same.left, right: same.right, top: same.top });
+  const cut = await edgeOf(page).locator("button, input, select, textarea, [role=radio]").evaluateAll(
+    (options, edge) => options.filter((element) => { const box = element.getBoundingClientRect(); return !(box.left >= edge.left && box.right <= edge.right && element.scrollWidth <= element.clientWidth + 1); }).map((element) => `${element.tagName} ${element.getAttribute("aria-label") ?? element.textContent}`),
+    at,
+  );
+  expect(cut, `each option in the region shows in full in ${where}`).toEqual([]);
+  for (const view of Object.keys(regions) as DataView[]) expect(apart(await viewRect(page, view), at), `the region does not cover ${view} in ${where}`).toBe(true);
+  expect(await scrolls(page), `the page does not scroll with the region in ${where}`).toBe(false);
+  await expectRegions(page, regions, where);
+  if ("Running" in regions) {
+    const running = await rectOf(VIEWS.Running(page));
+    const release = await rectOf(VIEWS.Running(page).getByRole("button", { name: "Release all", exact: true }));
+    expect(release.top >= running.top && release.bottom <= running.bottom, `Release all is inside Running in ${where}`).toBe(true);
+  }
+  return at;
+}
+
+/** Execute and its grid in the first layout: their edges on the screen, and the edges of one button. */
+type Spot = { execute: Rect; grid: Rect; button: Rect };
+
+/** `now` is the Execute of `before` with a narrower grid: it keeps its left edge, its top and its bottom, and its right edge is more to the left. Its grid and its button are not wider. */
+function expectNarrower(now: Spot, before: Spot, why: string) {
+  expect([now.execute.left, now.execute.top, now.execute.bottom], `Execute keeps its left edge, its top and its bottom ${why}`).toEqual([before.execute.left, before.execute.top, before.execute.bottom]);
+  expect(now.execute.right, `Execute is narrower ${why}`).toBeLessThan(before.execute.right);
+  expect(now.grid.right, `The grid of Execute is not wider ${why}`).toBeLessThanOrEqual(before.grid.right);
+  expect(now.button.right, `The button of Cue stack 1 is not wider ${why}`).toBeLessThanOrEqual(before.button.right);
 }
 
 /**
@@ -218,6 +267,18 @@ const BAR_ROWS: BarRow[] = [
   },
 ];
 
+/** The level of Cue stack 1 that the operator sets in the region at the right edge in `layout`, and the Mover at the output: Cue stack 1 plays the Mover at 50%, Cue stack 2 at full. High gives 128, Normal gives 255. The first row changes the level that Show had. */
+const EDGE_ROWS: Array<{ layout: Layout; level: "Normal" | "High"; value: number }> = [
+  { layout: "Programmer", level: "Normal", value: 255 },
+  { layout: "Patch", level: "High", value: 128 },
+  { layout: "Outputs", level: "Normal", value: 255 },
+  { layout: "Stage", level: "High", value: 128 },
+];
+
+/** A stored layout with Execute on the whole grid and no Running: the options of a cue stack must work without the view Running. */
+const ONLY_EXECUTE_NAME = "Only Execute";
+const ONLY_EXECUTE: Regions = { Execute: [1, 1, 12, 8] };
+
 // DESK-BAR (owner, 2026-12-11; desk layout round 2): the desk is a frame in the window, with a bar, and not one long column. The page does not scroll (A 66).
 // The bar holds Blackout, the layout buttons Show, Programmer, Patch, Outputs and Stage, Lock, Release and the Grand Master. It is on the screen in each layout.
 // The desk starts in Show. A press on a layout button shows its layout and no other view (A 67): the view of another layout is not on the page.
@@ -226,13 +287,17 @@ const BAR_ROWS: BarRow[] = [
 // Release in the bar removes the values of the selection from the programmer, in each layout (A 68).
 // OPTIONS-SIDE (owner, 2026-12-11; A 70): in Show, Running and the options of a cue stack are in one fixed region at the right of Execute. The options never open on the grid.
 // The operator records two cue stacks of the Mover, at 50% and at full, and shows Show. Running is at the right of the grid. "Cue stack options" and the button of Cue stack 1 open its options in the same region.
-// The grid does not move or change its size, and Running and the options are on the screen together. The options work there: High for Cue stack 1 gives the Mover 128, and Stop in Running gives the Mover 255.
+// Running and the options are on the screen together. The options work there: High for Cue stack 1 gives the Mover 128, and Stop in Running gives the Mover 255. (OPTIONS-EDGE replaces the place of the region: the grid gets narrower.)
+// OPTIONS-EDGE (owner, 2026-12-14; replaces the side region of A 70): one fixed region at the right edge of the desk shows the options of the tool that is on, in each layout. With no tool on, no region shows.
+// "Cue stack options" shows the region at once, and the grid of the layout gets narrower: each view keeps its region of the narrower grid, and no view or Running button is covered. The region keeps its left edge, its right edge and its top in each layout and for each cue stack, and its bottom is the top of the bar.
+// The operator changes the priority level of Cue stack 1 in the region from Programmer, Patch, Outputs, Stage and Show, and the output has the exact value of the Mover each time. Move has no options: no region shows.
+// The stored layout "Only Execute" has Execute and no Running. The options of a cue stack work there, in the region: Running is a view of its own.
 // STORE-LAYOUT (owner, 2026-12-11; A 72): the field "Layout name" and the button "Store layout" are on the screen in each layout. The operator sets the Mover to full, then stores the layout Programmer as "Gig programmer" and the layout Stage as "Gig stage".
 // Each new layout button comes after the last layout button and shows the views that its layout had, and no other view. No press changes a value. The name of a layout button that exists adds no button, and that layout keeps its views.
 // The show file keeps each stored layout. A new engine opens a copy of it, and the page has no browser storage: the buttons come back in their order, and the operator works the Mover from them.
 // LAYOUT-DATA (owner, 2026-12-14; A 67, A 78): a layout is data, with 12 columns, 8 rows and one region for each view. The desk draws each layout from it: the regions of the five layouts are on the screen, with the view Masters in Show.
 // Store layout stores the regions of the layout that shows, also for Show. The show file keeps them as data, and a copy of it gives the same regions on the screen. A press on a layout button changes no value.
-test("the bar holds Blackout, the layout buttons, Lock, Release and the Grand Master in each layout, and a press on a layout button shows its layout only; in Show, Running and the Cue stack options are in one fixed region at the right of the grid, and the options never open on the grid; Store layout adds a layout button that shows the stored views, and the show file keeps it; each layout has its regions on the grid of 12 columns and 8 rows, and a stored layout keeps them in the show file", { tag: ["@DESK-BAR", "@OPTIONS-SIDE", "@STORE-LAYOUT", "@LAYOUT-DATA"] }, async ({ page, engine: ENGINE, show, openShow }, testInfo) => {
+test("the bar holds Blackout, the layout buttons, Lock, Release and the Grand Master in each layout, and a press on a layout button shows its layout only; one fixed region at the right edge shows the options of the tool that is on, in each layout, and the grid gets narrower with no view covered, and with no tool on no region shows; Running is a view of its own, and the options work in a layout with no Running; Store layout adds a layout button that shows the stored views, and the show file keeps it; each layout has its regions on the grid of 12 columns and 8 rows, and a stored layout keeps them in the show file", { tag: ["@DESK-BAR", "@OPTIONS-SIDE", "@OPTIONS-EDGE", "@STORE-LAYOUT", "@LAYOUT-DATA"] }, async ({ page, engine: ENGINE, show, openShow }, testInfo) => {
   const udp = createSocket("udp4");
   await new Promise<void>((bound) => udp.bind(0, "127.0.0.1", bound));
   const to = `127.0.0.1:${udp.address().port}`;
@@ -258,6 +323,7 @@ test("the bar holds Blackout, the layout buttons, Lock, Release and the Grand Ma
       for (const view of SHOWS[layout].hidden) await expect(VIEWS[view](page), `${view} is not on the page in ${layout}`).toBeHidden();
       for (const control of controls) await expect(control, `the bar is on the screen in ${layout}`).toBeInViewport();
       expect(await scrolls(page), `the page does not scroll in ${layout}`).toBe(false);
+      expect(await edgeOf(page).isVisible(), `with no tool on, no region shows at the right edge in ${layout}`).toBe(false);
       await expectRegions(page, REGIONS[layout], layout);
     };
     await expectLayout("Show");
@@ -343,8 +409,16 @@ test("the bar holds Blackout, the layout buttons, Lock, Release and the Grand Ma
     await expectAtRight(running, "Running");
     const runningBefore = await rectOf(running);
 
-    // "Cue stack options", then the button of Cue stack 1 (A 27): the options open at the right of the grid, beside Running and not over it. The press does not start or stop a cue stack: the Mover stays at full.
+    // OPTIONS-EDGE: with no tool on, no region shows and the grid has the width of the window (the layout loop above checked it too). "Cue stack options" shows the region at the right edge at once, with no options in it before the operator picks a cue stack.
+    // The grid gets narrower: Execute keeps its left edge, its top and its bottom, and the regions of the layout stay on the lines of the narrower grid. The press does not start or stop a cue stack.
+    expect(await edgeOf(page).isVisible(), "With no tool on, no region shows at the right edge").toBe(false);
     await toggle(optionsButton, true);
+    const edgeAt = await expectEdge(page, REGIONS.Show, "Show with Cue stack options on");
+    await expect(optionsOf("Cue stack 1"), "No cue stack is picked: the region has no options").toHaveCount(0);
+    const gridTool = await gridNow();
+    expectNarrower(gridTool, gridBefore, "while Cue stack options is on");
+
+    // The button of Cue stack 1 (A 27): its options open in the region at the right edge, beside Running and not over it. The press does not start or stop a cue stack: the Mover stays at full.
     await stackButton("Cue stack 1").click();
     const options = optionsOf("Cue stack 1");
     await expect(options).toBeVisible();
@@ -354,17 +428,40 @@ test("the bar holds Blackout, the layout buttons, Lock, Release and the Grand Ma
     await expectAtRight(options, "The options of Cue stack 1");
     await expectAtRight(running, "Running with the options open");
     const optionsAt = await rectOf(options);
+    expect(optionsAt.left >= edgeAt.left && optionsAt.right <= edgeAt.right, "The options are in the region at the right edge").toBe(true);
     expect(apart(optionsAt, await rectOf(running)), "The options do not cover Running").toBe(true);
     expect(apart(optionsAt, await rectOf(grid)), "The options do not open on the grid").toBe(true);
-    expect(await gridNow(), "The grid keeps its place and its size when the options open").toEqual(gridBefore);
+    await expectEdge(page, REGIONS.Show, "Show with the options of Cue stack 1", edgeAt);
+    expect(await gridNow(), "The grid keeps its place and its size when the operator picks a cue stack").toEqual(gridTool);
+    // Running is a view of its own: it keeps its rows and its height, and it ends at the grid, at the left of the region.
     const runningOpen = await rectOf(running);
-    expect([runningOpen.left, runningOpen.right], "Running stays in its column when the options open").toEqual([runningBefore.left, runningBefore.right]);
+    expect([runningOpen.top, runningOpen.bottom], "Running keeps its rows when the options open").toEqual([runningBefore.top, runningBefore.bottom]);
+    expect(runningOpen.right, "Running ends at the grid, left of the region").toBeLessThanOrEqual(edgeAt.left);
 
     // The options work in the region. Cue stack 1 on the level High has control of the Mover at 50%: the output has 128 and not 255.
     const high = options.getByRole("radiogroup", { name: "Priority level", exact: true }).getByRole("radio", { name: "High", exact: true });
     await high.click();
     await expect(high).toHaveAttribute("aria-checked", "true");
     await expect.poll(() => levels(ENGINE), { message: "High: Cue stack 1 has control of the Mover" }).toEqual(levelsOf(128));
+
+    // The tool stays on in each layout, and so does the region: the same left edge, right edge and top, and the options of Cue stack 1. No layout has a view under it, also a layout with no Running.
+    // The operator sets the level of Cue stack 1 in the region of each layout, and the output has the exact value of the Mover: Normal gives the Mover at full, High gives it at 50%.
+    for (const { layout, level, value } of EDGE_ROWS) {
+      await showLayout(page, layout);
+      await expectEdge(page, REGIONS[layout], `${layout} with the options of Cue stack 1`, edgeAt);
+      const here = optionsOf("Cue stack 1");
+      await expect(here, `The options of Cue stack 1 show in ${layout}`).toBeVisible();
+      const radio = here.getByRole("radiogroup", { name: "Priority level", exact: true }).getByRole("radio", { name: level, exact: true });
+      await radio.click();
+      await expect(radio).toHaveAttribute("aria-checked", "true");
+      await expect.poll(() => levels(ENGINE), { message: `${level} for Cue stack 1 in ${layout} gives the Mover ${value}` }).toEqual(levelsOf(value));
+    }
+    // A press on a layout button changes no value, and Show has the region as before: the level High stays.
+    await showLayout(page, "Show");
+    await expectEdge(page, REGIONS.Show, "Show again with the options of Cue stack 1", edgeAt);
+    await expect(options).toBeVisible();
+    await expect(high).toHaveAttribute("aria-checked", "true");
+    await expect.poll(() => levels(ENGINE), { message: "Show again: Cue stack 1 on High keeps the Mover at 128" }).toEqual(levelsOf(128));
 
     // Stop in Running works while the options are open. Cue stack 1 stops, and Cue stack 2 on the level Normal has the Mover at full again.
     await itemOf("Cue stack 1").getByRole("button", { name: "Stop", exact: true }).click();
@@ -382,13 +479,30 @@ test("the bar holds Blackout, the layout buttons, Lock, Release and the Grand Ma
     const secondAt = await rectOf(second);
     expect([secondAt.left, secondAt.right], "The options of each cue stack have the same column").toEqual([optionsAt.left, optionsAt.right]);
     expect(apart(secondAt, await rectOf(grid)), "The options of Cue stack 2 do not open on the grid").toBe(true);
-    expect(await gridNow(), "The grid keeps its place and its size for the options of Cue stack 2").toEqual(gridBefore);
+    expect(secondAt.left >= edgeAt.left && secondAt.right <= edgeAt.right, "The options of Cue stack 2 are in the region at the right edge").toBe(true);
+    await expectEdge(page, REGIONS.Show, "Show with the options of Cue stack 2", edgeAt);
+    expect(await gridNow(), "The grid keeps its place and its size for the options of Cue stack 2").toEqual(gridTool);
     await expect.poll(() => levels(ENGINE)).toEqual(levelsOf(255));
 
-    // "Cue stack options" again closes the options, and the grid has its first place and size. Stop in Running stops Cue stack 2: the Mover is at rest.
+    // "Cue stack options" again closes the options and the region, and the grid has its first place and size. Stop in Running stops Cue stack 2: the Mover is at rest.
     await toggle(optionsButton, false);
     await expect(second).toHaveCount(0);
+    expect(await edgeOf(page).isVisible(), "With no tool on, no region shows at the right edge").toBe(false);
     expect(await gridNow(), "The grid keeps its place and its size when the options close").toEqual(gridBefore);
+    await expectRegions(page, REGIONS.Show, "Show after the options close");
+    // Move has no options: with Move on, no region shows. Cue stack options and Move are not on together, so the press on Move closes the region.
+    const moveButton = execute.getByRole("button", { name: "Move", exact: true });
+    await toggle(moveButton, true);
+    expect(await edgeOf(page).isVisible(), "Move has no options: no region shows").toBe(false);
+    expect(await gridNow(), "The grid keeps its place and its size with Move on").toEqual(gridBefore);
+    await toggle(optionsButton, true);
+    await expectEdge(page, REGIONS.Show, "Show with Cue stack options on again", edgeAt);
+    await expect(moveButton).toHaveAttribute("aria-pressed", "false");
+    await toggle(moveButton, true);
+    await expect(optionsButton).toHaveAttribute("aria-pressed", "false");
+    expect(await edgeOf(page).isVisible(), "The press on Move closes the region of Cue stack options").toBe(false);
+    expect(await gridNow(), "The grid keeps its place and its size after the press on Move").toEqual(gridBefore);
+    await toggle(moveButton, false);
     await itemOf("Cue stack 2").getByRole("button", { name: "Stop", exact: true }).click();
     await expect(running.getByRole("listitem")).toHaveCount(0);
     await expect.poll(() => levels(ENGINE), { message: "Both cue stacks are stopped: the Mover is at rest" }).toEqual(levelsOf(0));
@@ -482,6 +596,10 @@ test("the bar holds Blackout, the layout buttons, Lock, Release and the Grand Ma
     await expect.poll(() => entriesIn(show).map(dataIn), { message: "The show file keeps the regions of each stored layout" }).toEqual(stored.map(({ name, views }) => dataOf(name, REGIONS[views])));
     const copy = testInfo.outputPath("layouts.bossylights");
     copyFileSync(show, copy);
+    // The copy also holds one more stored layout, as data: "Only Execute" has Execute on the whole grid and no Running (OPTIONS-EDGE).
+    const file = JSON.parse(readFileSync(copy, "utf8"));
+    file.layouts.push({ name: ONLY_EXECUTE_NAME, columns: COLUMNS, rows: ROWS, regions: regionsOf(ONLY_EXECUTE) });
+    writeFileSync(copy, JSON.stringify(file));
     const AGAIN = await openShow(copy);
     await page.evaluate(() => {
       localStorage.clear();
@@ -512,6 +630,43 @@ test("the bar holds Blackout, the layout buttons, Lock, Release and the Grand Ma
     await expect.poll(() => levels(AGAIN), { message: "Gig stage changes no value" }).toEqual(levelsOf(255));
     await bar.getByRole("button", { name: "Release", exact: true }).click();
     await expect.poll(() => levels(AGAIN), { message: "Release in Gig stage removes the intensity of the Mover" }).toEqual(levelsOf(0));
+
+    // OPTIONS-EDGE: "Only Execute" shows Execute on the whole grid and no Running. With no tool on, no region shows. The operator starts Cue stack 1 and Cue stack 2 with their buttons.
+    await buttonOf(ONLY_EXECUTE_NAME).click();
+    await expect(buttonOf(ONLY_EXECUTE_NAME)).toHaveAttribute("aria-pressed", "true");
+    await expect(VIEWS.Execute(page)).toBeVisible();
+    for (const view of DATA_VIEWS.filter((each) => each !== "Execute")) for (const part of PARTS[view](page)) await expect(part, `${view} is not on the page in ${ONLY_EXECUTE_NAME}`).toBeHidden();
+    expect(await edgeOf(page).isVisible(), `With no tool on, no region shows at the right edge in ${ONLY_EXECUTE_NAME}`).toBe(false);
+    await expectRegions(page, ONLY_EXECUTE, ONLY_EXECUTE_NAME);
+    await stackButton("Cue stack 1").click();
+    await stackButton("Cue stack 2").click();
+    await expect(stackButton("Cue stack 1")).toHaveAttribute("aria-pressed", "true");
+    await expect(stackButton("Cue stack 2")).toHaveAttribute("aria-pressed", "true");
+
+    // "Cue stack options" shows the region with the same left edge, right edge and top as in the other layouts, and the grid is narrower. The button of Cue stack 1 opens its options there, and does not stop the cue stack.
+    await toggle(optionsButton, true);
+    await expectEdge(page, ONLY_EXECUTE, `${ONLY_EXECUTE_NAME} with Cue stack options on`, edgeAt);
+    await stackButton("Cue stack 1").click();
+    const onlyOptions = optionsOf("Cue stack 1");
+    await expect(onlyOptions, `The options of Cue stack 1 show in ${ONLY_EXECUTE_NAME}, with no Running`).toBeVisible();
+    await expect(stackButton("Cue stack 1")).toHaveAttribute("aria-pressed", "true");
+    const onlyAt = await rectOf(onlyOptions);
+    expect(onlyAt.left >= edgeAt.left && onlyAt.right <= edgeAt.right, `The options are in the region at the right edge in ${ONLY_EXECUTE_NAME}`).toBe(true);
+    await expectEdge(page, ONLY_EXECUTE, `${ONLY_EXECUTE_NAME} with the options of Cue stack 1`, edgeAt);
+
+    // The options work there: Normal gives the Mover at full, High gives it at 50%.
+    for (const { level, value } of [{ level: "Normal", value: 255 }, { level: "High", value: 128 }]) {
+      const radio = onlyOptions.getByRole("radiogroup", { name: "Priority level", exact: true }).getByRole("radio", { name: level, exact: true });
+      await radio.click();
+      await expect(radio).toHaveAttribute("aria-checked", "true");
+      await expect.poll(() => levels(AGAIN), { message: `${level} for Cue stack 1 in ${ONLY_EXECUTE_NAME} gives the Mover ${value}` }).toEqual(levelsOf(value));
+    }
+
+    // "Cue stack options" again closes the region, and Execute has the whole grid again.
+    await toggle(optionsButton, false);
+    await expect(onlyOptions).toHaveCount(0);
+    expect(await edgeOf(page).isVisible(), `With no tool on, no region shows at the right edge in ${ONLY_EXECUTE_NAME}`).toBe(false);
+    await expectRegions(page, ONLY_EXECUTE, `${ONLY_EXECUTE_NAME} after the options close`);
   } finally {
     udp.close();
   }

@@ -1,4 +1,4 @@
-import { createMemo, createSignal, For, Index, Show, type Accessor } from "solid-js";
+import { createMemo, createSignal, For, Index, Show, type Accessor, type Signal } from "solid-js";
 import { Portal } from "solid-js/web";
 import type { Engine } from "./engine";
 import type { Button as Placed, ChaseOrder, Command, GridCell, HeldPress, Play, Playback, Press, PriorityLevel, Reply, StackTiming } from "./engine-api";
@@ -78,8 +78,11 @@ function StackFader(props: { engine: Engine; session: Accessor<symbol | undefine
 /** The tools of Execute: Move, as the MOVE key of MagicQ, Cue stack options, as SET in MagicQ (A 27), Remove and Used by (A 62). */
 type Tool = "move" | "options" | "remove" | "usedBy";
 
-/** The tool that is on, with the look of the selected button when it has one. Only one tool is on at a time. */
-type Mode = { tool: Tool; look?: number };
+/** The tool that is on, with the look of the selected button when it has one. Only one tool is on at a time. The desk keeps it, so that it stays on in each layout. */
+export type Mode = { tool: Tool; look?: number };
+
+/** Whether the tool that is on has options: the desk shows its region at the right edge then (A 80). */
+export const hasOptions = (mode: Mode | undefined): boolean => mode?.tool === "options";
 
 /** A field of the options. The fields of a cue have the number of the cue, for example "hold 2". */
 type OptionField = "columns" | "rows" | "fadeOut" | "soloGroup" | `fadeIn ${number}` | `hold ${number}` | `note ${number}`;
@@ -99,7 +102,7 @@ type OptionField = "columns" | "rows" | "fadeOut" | "soloGroup" | `fadeIn ${numb
  * While Move is pressed, a press on a button selects its cell and does not start or stop its cue stack. A press on a tab shows that page,
  * and Move stays on. A press on a free cell then moves the button there, and Move ends (A 34).
  * While Cue stack options is pressed, a press on a button opens the options of its cue stack and does not start or stop it.
- * The options open in the region at the right of the grid, in the element `optionsIn`, and not on the grid (A 70).
+ * The options open in the region at the right edge of the desk, in the element `optionsIn`, and not on the grid (A 70, A 80).
  * The options set the priority level of the cue stack, its setting "Press" and its choice "Playback".
  * They also set the size of its button, its Fade out (A 40) and its solo group (A 48). When a cue stack of a solo group starts, each other cue stack of the group stops with its Fade out.
  * After "Rows", the options show one group for each cue: "Cue 1", "Cue 2" and more. Each group sets the Fade in (A 39), the Hold (A 49) and the Note of its cue (A 57).
@@ -119,10 +122,10 @@ type OptionField = "columns" | "rows" | "fadeOut" | "soloGroup" | `fadeIn ${numb
  * The desk refuses the removal of a cue stack that a cue refers to: the cue stack stays, and keeps on when it runs (A 61).
  * While "Used by" is pressed, a press on a button shows the Used by list of its cue stack: each cue that refers to it (A 62). The press does not start or stop the cue stack.
  */
-export function Execute(props: { engine: Engine; optionsIn: Accessor<HTMLElement | undefined>; clearSelection: () => void }) {
+export function Execute(props: { engine: Engine; mode: Signal<Mode | undefined>; optionsIn: Accessor<HTMLElement | undefined>; clearSelection: () => void }) {
   const session = createMemo(() => props.engine.ready() ? Symbol() : undefined);
   const [reason, setReason] = createSignal("");
-  const [mode, setMode] = createSignal<Mode>();
+  const [mode, setMode] = props.mode;
   const [page, setPage] = createSignal(1);
   /** The size, the Fade in, the Hold and the Note of each cue, the Fade out and the solo group that the operator typed in the options, until the desk refuses it: then the fields show the values of the desk again. */
   const [typed, setTyped] = createSignal<Partial<Record<OptionField, string>>>({});

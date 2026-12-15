@@ -25,6 +25,40 @@ main {
   text-align: center;
 }
 
+/* The desk is the layout, and at its right the region of the options of the tool that is on. The layout gets the width that the region leaves (A 80). */
+.desk {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  grid-template-rows: minmax(0, 1fr);
+  min-height: 0;
+}
+
+/* The region at the right edge has the same place and size in each layout. Its options scroll in it, and no view is under it. */
+.options-edge {
+  box-sizing: border-box;
+  width: clamp(232px, 21vw, 288px);
+  min-height: 0;
+  padding: var(--sp-2);
+  overflow-y: auto;
+  border-inline-start: 1px solid var(--line);
+}
+
+.options-edge[hidden] {
+  display: none;
+}
+
+/* A group of options is as wide as the region at most: its settings share the width, and their words go on a second line when they must. */
+.options-edge .k-pick-wrap,
+.options-edge .k-pick {
+  max-width: 100%;
+}
+
+.options-edge .k-pick[data-kind="segments"] .k-pick-opt {
+  flex: 1 1 auto;
+  min-width: 0;
+  padding: 0 var(--sp-2);
+}
+
 /* The layout is a grid of the columns and the rows of its data. Each view has its region in it, and a view scrolls in its own region (A 78). */
 .layout {
   display: grid;
@@ -53,16 +87,6 @@ main {
   min-height: 0;
   overflow: auto;
   align-content: flex-start;
-}
-
-/* The options of a cue stack open below Running, in its region. Running keeps the rest of the region (A 70). */
-.pane > .options-place {
-  flex: 0 1 auto;
-  max-height: 70%;
-}
-
-.options-place:not(:empty) {
-  margin-block-start: var(--sp-2);
 }
 
 .bar {

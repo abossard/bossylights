@@ -4,7 +4,7 @@ import { Bar } from "./Bar";
 import { FrameView } from "./FrameView";
 import { layoutsOf, regionOf } from "./layouts";
 import { Patch, universeFault } from "./Patch";
-import { Execute } from "./Execute";
+import { Execute, hasOptions, type Mode } from "./Execute";
 import { Running } from "./Running";
 import { PlaybackControls } from "./PlaybackControls";
 import { NONE, Programmer } from "./Programmer";
@@ -160,7 +160,7 @@ function AddOutput(props: { engine: Engine }) {
  * The desk is a frame in the window (A 66): the layout fills the window above the bar, and the page does not scroll.
  * The desk draws each layout from its data: its columns, its rows and one region for each view (A 78).
  * Each view stays on the page and is hidden in a layout that has no region for it, so a press on a layout button keeps the state of each view (A 67).
- * The options of a cue stack open below Running, in its region, and never on the grid (A 70).
+ * One fixed region at the right edge of the desk shows the options of the tool that is on, in each layout. The grid gets narrower while it shows (A 70, A 80).
  */
 function App() {
   const address = engineAddress();
@@ -175,7 +175,9 @@ function App() {
   const stored = createMemo(() => engine.picture()?.layouts ?? []);
   /** The layout that shows: a layout of the desk or a stored layout (A 72). */
   const shown = () => layoutsOf(stored()).find((each) => each.name === layout[0]());
-  /** The place in the region of Running where Execute opens the options of a cue stack. */
+  /** The tool of Execute that is on. It stays on while the operator shows another layout. */
+  const tool = createSignal<Mode>();
+  /** The place in the region at the right edge where Execute opens the options of a cue stack. */
   const [options, setOptions] = createSignal<HTMLElement>();
   const Pane = (props: { view: View; children: JSX.Element }) => {
     /** The grid area of the region of the view, or nothing when the layout has no region for it. */
@@ -191,31 +193,33 @@ function App() {
   };
   return (
     <main>
-      <div class="layout" style={{ "--columns": shown()?.columns, "--rows": shown()?.rows }}>
-        <Pane view="Masters">
-          <PlaybackControls engine={engine} />
-        </Pane>
-        <Pane view="Execute">
-          <Execute engine={engine} optionsIn={options} clearSelection={() => setSelection(NONE)} />
-        </Pane>
-        <Pane view="Running">
-          <Running engine={engine} />
-          <div class="options-place" ref={setOptions} />
-        </Pane>
-        <Pane view="Outputs">
-          <div class="outputs-view">
-            <ShowFileControls engine={engine} />
-            <AddOutput engine={engine} />
-            <Outputs engine={engine} />
-            <FrameView frame={engine.picture()?.frame ?? []} outputs={engine.picture()?.project.outputs ?? []} connected={engine.ready()} />
-          </div>
-        </Pane>
-        <Pane view="Patch">
-          <Patch engine={engine} />
-        </Pane>
-        <Pane view="Programmer">
-          <Programmer engine={engine} selection={[selection, setSelection]} fade={fade} />
-        </Pane>
+      <div class="desk">
+        <div class="layout" style={{ "--columns": shown()?.columns, "--rows": shown()?.rows }}>
+          <Pane view="Masters">
+            <PlaybackControls engine={engine} />
+          </Pane>
+          <Pane view="Execute">
+            <Execute engine={engine} mode={tool} optionsIn={options} clearSelection={() => setSelection(NONE)} />
+          </Pane>
+          <Pane view="Running">
+            <Running engine={engine} />
+          </Pane>
+          <Pane view="Outputs">
+            <div class="outputs-view">
+              <ShowFileControls engine={engine} />
+              <AddOutput engine={engine} />
+              <Outputs engine={engine} />
+              <FrameView frame={engine.picture()?.frame ?? []} outputs={engine.picture()?.project.outputs ?? []} connected={engine.ready()} />
+            </div>
+          </Pane>
+          <Pane view="Patch">
+            <Patch engine={engine} />
+          </Pane>
+          <Pane view="Programmer">
+            <Programmer engine={engine} selection={[selection, setSelection]} fade={fade} />
+          </Pane>
+        </div>
+        <div class="options-edge" data-testid="options-edge" hidden={!hasOptions(tool[0]())} ref={setOptions} />
       </div>
       <Bar engine={engine} layout={layout} selection={[selection, setSelection]} fade={fade[0]()} />
       <footer class="desk-status">
