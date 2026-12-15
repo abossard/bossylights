@@ -329,6 +329,19 @@ Older entries are in `PLAN-HISTORY.md`.
 - Next: the pending plan item IDLE-NUDGE goes into `PLAN.md` (text in `harness/out/orch10-pending.md`), then a worker pane builds it between 2 items. Then `build-plan` continues.
 - Tell the owner: the owner sets the Pages source to `main` `/docs`, and deletes `gh-pages`, the 3 worktrees and the old target folders.
 
+### 2026-12-15, orchestrator 11
+
+- Done (each on `origin/main`): IDLE-NUDGE `61f473af`, OPTIONS-LIVE `23abcec8`, WORK-RESERVE `13e3e527`, DESK-LAYOUT round 3 (`697327e3`, `87d6c6d2`, plan items `d409e2c9`), LAYOUT-DATA `fae20609`, OPTIONS-EDGE `ac6e5ea1`, ARRANGE-SIZE `d27e3aeb`, ARRANGE-VIEWS `db3b0c5e`, LAYOUT-GRID `1dd5ddb9`, STORE-AGAIN `d440d1f2`.
+- Owner decisions 2026-12-14 and 2026-12-15 (in `DECISIONS.md` and the item texts): the reserve of WORK-RESERVE comes out of the work limit of 65,536; the 6 layouts of the desk change in place, with "Reset layout", "Store layout" stores the layout that shows, "+" adds a numbered layout, "Rename" in the Layout options; a check of a layout is semantic and checks readability, not pixels; new items LAYOUT-INTENT and PANES-MINIMIZED.
+- Open questions for the owner: is "Rename" off for the 6 layouts of the desk (assumed yes)? Push the branch `wip/photoreal-people` and the 4 untracked items of the worktree `theorylab-stage-624a86`?
+- Traps:
+  - The script commits with `git add -A`. A file that the orchestrator writes in the checkout during a step goes into the commit of the item. Change `PLAN.md` and `DECISIONS.md` only at an item boundary.
+  - `change-locked-tests` can fail with "does not apply on HEAD" when the orchestrator changed `DECISIONS.md` while the item was blocked. Repair the conflict, stash the work again with the same message, drop the old stash, then run it again.
+  - A pane in the state "errored" (an API error) gets no nudge. Type the nudge text by hand.
+  - After a restart of the orchestrator session, TUIOS read the pane in "default" mode and refused each `start-agent --permission-mode auto`. So `build-plan` cannot start its panes. Start the orchestrator from outside in auto mode.
+- The owner asks for a wake-up each 15 minutes, and minimized worker panes.
+- Next: a worker pane builds PANES-MINIMIZED (brief `harness/out/harness-dev/BRIEF-PANES-MINIMIZED.md`). Run `node --test harness/run.test.mjs`. Then `build-plan --once`: LAYOUT-UNDO, LAYOUT-INTENT, LAYOUT-VIEWS, DESK-PARTS.
+
 ## 6. Removed code: where to find it
 
 The list is in `PLAN-HISTORY.md`.
