@@ -3,7 +3,8 @@
 use crate::wire_common as common;
 
 use common::{Heard, Socket, command, connect, open, send, serve};
-use engine::{Engine, Universes, Wakes};
+use engine::{Engine, Wakes};
+use engine_core::Universes;
 use serde_json::{Value, json};
 use std::fmt::Write;
 use std::path::PathBuf;

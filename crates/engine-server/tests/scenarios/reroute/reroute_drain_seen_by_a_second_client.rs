@@ -4,8 +4,10 @@ use crate::output_stream as stream;
 use crate::test_text::test_names;
 use crate::wire_common as common;
 
-use engine::{Color, Device, Engine, Outcome, Rate, Universes, Wakes};
+use engine::{Engine, Wakes};
+use engine_core::{Color, Outcome, Rate, Universes};
 use futures_util::{FutureExt, StreamExt};
+use outputs::Device;
 use serde_json::{Value, json};
 use std::io;
 use std::sync::mpsc;

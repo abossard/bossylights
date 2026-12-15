@@ -9,7 +9,8 @@ mod test_text;
 mod test_waits;
 
 use common::{Heard, Socket, answer, command, connect, holds, open, record, send, taken};
-use engine::{Engine, Universes};
+use engine::Engine;
+use engine_core::Universes;
 use serde_json::{Value, json};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};

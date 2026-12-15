@@ -3,7 +3,8 @@
 
 use crate::wire_common::{answer, connect, send, serve};
 
-use engine::{Engine, Universes};
+use engine::Engine;
+use engine_core::Universes;
 use serde_json::{Value, json};
 use std::sync::mpsc;
 use tokio::net::UdpSocket;

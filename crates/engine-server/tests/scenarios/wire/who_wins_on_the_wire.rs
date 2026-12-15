@@ -13,7 +13,7 @@ use crate::test_text::{PLAY_KEYS, PLAYING};
 use crate::wire_common as common;
 
 use common::{Heard, Socket, Wire, answer, command, connect, holds, open_virtual, send};
-use engine::Universes;
+use engine_core::Universes;
 use engine_server::Virtual;
 use serde_json::{Value, json};
 use std::sync::atomic::{AtomicBool, Ordering};

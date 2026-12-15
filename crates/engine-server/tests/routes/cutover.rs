@@ -81,11 +81,11 @@ fn a_fresh_device_waits_for_the_last_old_send_before_accepting_a_reroute() {
 
 /// Record the result after the real adapter has sent and before its worker returns.
 struct RecordSend {
-    ddp: Box<dyn engine::Device>,
+    ddp: Box<dyn outputs::Device>,
     record: mpsc::SyncSender<(u8, Outcome)>,
 }
 
-impl engine::Device for RecordSend {
+impl outputs::Device for RecordSend {
     fn take(&mut self, frame: &[u8]) -> Outcome {
         let result = self.ddp.take(frame);
         self.record.try_send((frame[0], result)).unwrap();
@@ -102,11 +102,11 @@ enum Stage {
 
 /// An adapter whose drain says so on its stage and waits until the test lets it go.
 struct HoldDrain {
-    device: Box<dyn engine::Device>,
+    device: Box<dyn outputs::Device>,
     gate: Option<(mpsc::Sender<Stage>, mpsc::Receiver<()>)>,
 }
 
-impl engine::Device for HoldDrain {
+impl outputs::Device for HoldDrain {
     fn take(&mut self, frame: &[u8]) -> Outcome {
         self.device.take(frame)
     }

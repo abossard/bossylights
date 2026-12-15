@@ -1,4 +1,4 @@
-use outputs::{Color, OutputKind};
+use engine_core::{Color, OutputKind};
 use std::net::{SocketAddr, UdpSocket};
 
 /// Listen at the other end of a real DDP output. A read has no limit.

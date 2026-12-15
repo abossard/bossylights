@@ -15,7 +15,8 @@ mod test_text;
 mod test_waits;
 
 use common::{Heard, Socket, advance, answer, command, connect, holds, open_virtual, send, taken};
-use engine::{Open, Universes};
+use engine::Open;
+use engine_core::Universes;
 use engine_server::Virtual;
 use futures_util::StreamExt;
 use serde_json::{Value, json};

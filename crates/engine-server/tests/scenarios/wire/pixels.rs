@@ -7,7 +7,7 @@ use crate::test_text::OPTIONS_KEYS;
 use crate::wire_common as common;
 
 use common::{holds, taken};
-use engine::Universes;
+use engine_core::Universes;
 use engine_server::Virtual;
 use futures_util::{SinkExt, StreamExt};
 use serde_json::{Value, json};

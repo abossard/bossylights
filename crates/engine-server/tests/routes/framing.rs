@@ -1,11 +1,11 @@
 #[test]
 fn one_rgb_universe_hands_the_device_a_510_byte_box() {
     struct Measured {
-        ddp: Box<dyn engine::Device>,
+        ddp: Box<dyn outputs::Device>,
         length: Arc<AtomicUsize>,
     }
 
-    impl engine::Device for Measured {
+    impl outputs::Device for Measured {
         fn take(&mut self, bytes: &[u8]) -> Outcome {
             self.length.store(bytes.len(), Ordering::Release);
             self.ddp.take(bytes)

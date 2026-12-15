@@ -72,11 +72,11 @@ async fn check_recovery(ever_sent: bool) {
     use std::sync::atomic::AtomicBool;
 
     struct Removable {
-        ddp: Box<dyn engine::Device>,
+        ddp: Box<dyn outputs::Device>,
         missing: Arc<AtomicBool>,
         accepts: bool,
     }
-    impl engine::Device for Removable {
+    impl outputs::Device for Removable {
         fn take(&mut self, frame: &[u8]) -> Outcome {
             if self.missing.load(Ordering::Acquire) {
                 Outcome::Failed
@@ -227,7 +227,7 @@ fn a_refused_restart_keeps_the_only_stream_for_a_patched_strip() {
     assert_eq!(
         result,
         Err(Unsent::Refused(Refusal::CannotOpen {
-            why: engine::OpenFailure::Device { with: None }
+            why: engine_core::OpenFailure::Device { with: None }
         }))
     );
     let after = sender.project();
@@ -280,11 +280,11 @@ fn replacing_a_route_cannot_drop_a_patched_pixel() {
 }
 
 struct ObserveLane {
-    ddp: Box<dyn engine::Device>,
+    ddp: Box<dyn outputs::Device>,
     sent: mpsc::Sender<ThreadId>,
 }
 
-impl engine::Device for ObserveLane {
+impl outputs::Device for ObserveLane {
     fn take(&mut self, frame: &[u8]) -> Outcome {
         let outcome = self.ddp.take(frame);
         let _ = self.sent.send(thread::current().id());
@@ -307,7 +307,7 @@ fn shifting_one_universe_restarts_the_lane_and_keeps_the_device() {
         Ok(Box::new(ObserveLane {
             ddp: outputs::open(kind)?,
             sent: sent.clone(),
-        }) as Box<dyn engine::Device>)
+        }) as Box<dyn outputs::Device>)
     });
     let (_engine, mut sender, wakes) =
         Engine::start_stepped(Universes::new(2).unwrap(), open).unwrap();

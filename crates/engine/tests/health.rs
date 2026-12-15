@@ -7,7 +7,11 @@ mod test_waits;
 
 use engine::*;
 use engine_core::health::HealthSample;
+use engine_core::{
+    ChannelNumbers, Command, Outcome, OutputNumber, Rate, RunNumbers, Status, Universes,
+};
 use engine_core::{LATENCY_BUCKETS, bucket};
+use outputs::Device;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::thread;

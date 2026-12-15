@@ -7,7 +7,8 @@ use crate::wire_common::{
     upgrade,
 };
 
-use engine::{Engine, Event, Universes};
+use engine::{Engine, Event};
+use engine_core::Universes;
 use futures_util::{SinkExt, StreamExt};
 use serde_json::{Value, json};
 use std::net::SocketAddr;

@@ -1,9 +1,10 @@
 #![deny(warnings)]
 
 use engine::Unsent;
-use engine::{
-    Begun, ChannelNumbers, Color, Command, Engine, OutputNumber, Refusal, Rgb, RunNumbers, Target,
-    Text, Universes, Value,
+use engine::{Begun, Engine};
+use engine_core::{
+    ChannelNumbers, Color, Command, OutputNumber, Refusal, Rgb, RunNumbers, Target, Text,
+    Universes, Value,
 };
 
 #[expect(clippy::disallowed_types, reason = "the test listens to a real output")]

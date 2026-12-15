@@ -5,7 +5,8 @@
 use crate::wire_common as common;
 
 use common::{Heard, Socket, answer, command, connect, open, send};
-use engine::{Engine, Event, Outcome, Universes, Wakes};
+use engine::{Engine, Event, Wakes};
+use engine_core::{Outcome, Universes};
 use serde_json::{Value, json};
 use std::path::Path;
 use std::sync::Arc;

@@ -4,7 +4,9 @@
 use crate::output_stream as stream;
 use crate::wire_common as common;
 
-use engine::{Color, Device, Engine, Outcome, OutputKind, Universes, Unsent};
+use engine::{Engine, Unsent};
+use engine_core::{Color, Outcome, OutputKind, Universes};
+use outputs::Device;
 use serde_json::{Value, json};
 use std::io;
 use std::net::UdpSocket;
@@ -214,7 +216,8 @@ async fn walk(action: DuringDrain) {
 // proves: f-reroute
 #[test]
 fn an_old_retry_in_flight_at_cutover_recovers_the_reused_adapter() {
-    use engine::{Begun, ChannelNumbers, Command, Rate, Refusal, RunNumbers};
+    use engine::Begun;
+    use engine_core::{ChannelNumbers, Command, Rate, Refusal, RunNumbers};
 
     struct LostAfterFirst(Box<dyn Device>, bool);
     impl Device for LostAfterFirst {
@@ -277,7 +280,7 @@ fn an_old_retry_in_flight_at_cutover_recovers_the_reused_adapter() {
     assert_eq!(
         sender.send(set(2)),
         Err(Unsent::Refused(Refusal::CannotOpen {
-            why: engine::OpenFailure::Device { with: None }
+            why: engine_core::OpenFailure::Device { with: None }
         }))
     );
     let at = wakes.wake().unwrap();
@@ -316,7 +319,8 @@ fn an_old_retry_in_flight_at_cutover_recovers_the_reused_adapter() {
 // proves: f-reroute
 #[test]
 fn a_removal_after_acceptance_cannot_bring_back_the_accepted_lane() {
-    use engine::{Begun, ChannelNumbers, Command, Event, Refusal, RunNumbers};
+    use engine::{Begun, Event};
+    use engine_core::{ChannelNumbers, Command, Refusal, RunNumbers};
     let (wire, kind) = stream::receiver(Color::Rgb);
     let (mut engine, mut sender, mut wakes) =
         Engine::start_stepped(Universes::new(2).unwrap(), Box::new(outputs::open)).unwrap();
@@ -376,7 +380,8 @@ fn a_removal_after_acceptance_cannot_bring_back_the_accepted_lane() {
 // proves: f-reroute
 #[test]
 fn a_fresh_adapter_on_the_same_route_waits_for_the_old_frames_and_drain() {
-    use engine::{ChannelNumbers, Command, Rate, Route, Span};
+    use engine::Route;
+    use engine_core::{ChannelNumbers, Command, Rate, Span};
 
     #[derive(Debug, PartialEq)]
     enum Stage {
@@ -484,8 +489,9 @@ fn a_fresh_adapter_on_the_same_route_waits_for_the_old_frames_and_drain() {
 // proves: f-health
 #[test]
 fn the_new_run_shows_how_late_its_held_frames_were() {
-    use engine::{Begun, Command, Event, OutputNumber, Rate, RunNumbers, Status};
+    use engine::{Begun, Event};
     use engine_core::health::HealthSample;
+    use engine_core::{Command, OutputNumber, Rate, RunNumbers, Status};
 
     let (wire, kind) = stream::receiver(Color::Rgb);
     let (mut engine, mut sender, mut wakes) =
@@ -554,7 +560,8 @@ fn the_new_run_shows_how_late_its_held_frames_were() {
 // proves: f-health
 #[test]
 fn t9_counts_its_own_outputs_old_frames_before_any_other() {
-    use engine::{Begun, Command, Event, OutputNumber, Rate, RunNumbers};
+    use engine::{Begun, Event};
+    use engine_core::{Command, OutputNumber, Rate, RunNumbers};
 
     let wires = [stream::receiver(Color::Rgb), stream::receiver(Color::Rgb)];
     let (_engine, mut sender, mut wakes) =
@@ -603,11 +610,12 @@ fn t9_counts_its_own_outputs_old_frames_before_any_other() {
 // proves: f-reroute
 #[test]
 fn an_open_begun_before_t9_waits_for_it_or_is_refused() {
-    use engine::{Begun, Command, OutputNumber, Rate, Refusal, RunNumbers};
+    use engine::Begun;
+    use engine_core::{Command, OutputNumber, Rate, Refusal, RunNumbers};
 
     // (T9 comes while the open waits, devices opened for the third route, the answer)
     let unavailable = Refusal::CannotOpen {
-        why: engine::OpenFailure::Unavailable,
+        why: engine_core::OpenFailure::Unavailable,
     };
     for (shown, opened, answer) in [(true, 1, Ok(())), (false, 0, Err(unavailable))] {
         let (wire, kind) = stream::receiver(Color::Rgb);
@@ -665,8 +673,9 @@ fn an_open_begun_before_t9_waits_for_it_or_is_refused() {
 // proves: f-health
 #[test]
 fn the_old_runs_counters_end_at_the_last_snapshot_before_t9() {
-    use engine::{Begun, ChannelNumbers, Command, Event, OutputNumber, Rate, RunNumbers, Status};
+    use engine::{Begun, Event};
     use engine_core::health::HealthSample;
+    use engine_core::{ChannelNumbers, Command, OutputNumber, Rate, RunNumbers, Status};
 
     let (wire, kind) = stream::receiver(Color::Rgb);
     let (mut engine, mut sender, mut wakes) =

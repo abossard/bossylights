@@ -15,7 +15,7 @@
 use crate::wire_common as common;
 
 use common::{FRAME_TIME, Heard, advance, answer, command, connect, send, serve_virtual};
-use engine::Universes;
+use engine_core::Universes;
 use engine_server::Virtual;
 use serde_json::{Value, json};
 use std::fs;

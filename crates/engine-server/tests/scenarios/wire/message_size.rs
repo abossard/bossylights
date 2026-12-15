@@ -6,7 +6,8 @@ use crate::wire_common::{
     too_big, two_frames,
 };
 
-use engine::{Engine, Event, Universes};
+use engine::{Engine, Event};
+use engine_core::Universes;
 use engine_server::Virtual;
 use futures_util::SinkExt;
 use serde_json::{Value, json};

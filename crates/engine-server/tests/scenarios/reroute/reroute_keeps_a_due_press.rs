@@ -2,10 +2,11 @@
 
 use crate::output_stream as stream;
 
-use engine::{
-    Begun, ChannelNumbers, Color, Command, Device, Engine, Event, Outcome, OutputNumber, Rate,
-    RunNumbers, Universes,
+use engine::{Begun, Engine, Event};
+use engine_core::{
+    ChannelNumbers, Color, Command, Outcome, OutputNumber, Rate, RunNumbers, Universes,
 };
+use outputs::Device;
 use std::net::UdpSocket;
 use std::sync::mpsc::{self, Receiver, Sender};
 

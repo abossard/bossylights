@@ -110,7 +110,7 @@ fn a_paired_fine_keeps_its_own_link_at_the_patched_address() {
     let result = lower(&mode(src, "M"), 511, 1024).unwrap();
     assert_eq!(
         result.pairs,
-        [rig::channels::Pair {
+        [engine_core::Pair {
             coarse: 511,
             fine: 512
         }]

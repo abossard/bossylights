@@ -9,13 +9,16 @@ mod mock;
 mod test_waits;
 
 use engine::Unsent;
-use engine::{
-    Begun, ChannelNumbers, Color, Command, Engine, Fixture, GrabId, Looks, Member, MemberList,
-    Members, Patch, Property, Rate, Refusal, Rgb, RunNumbers, Sender, Target, Text, Universes,
-    Value,
-};
+use engine::{Begun, Engine, Sender};
 use engine_core::{Brightness, MixRules, PatchCommand, Pixels, Real};
+use engine_core::{
+    ChannelNumbers, Color, Command, GrabId, Member, MemberList, Members, Property, Rate, Refusal,
+    Rgb, RunNumbers, Target, Text, Universes, Value,
+};
+use fixture_library::Fixture;
+use looks::Looks;
 use mock::Heard;
+use rig::Patch;
 use std::sync::Arc;
 
 /// The test definition of a Generic RGB, read when the test is built.

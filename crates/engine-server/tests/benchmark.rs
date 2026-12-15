@@ -8,10 +8,9 @@ mod test_text;
 mod test_waits;
 
 use burst::{burst_schedule, fill};
-use engine::{
-    Command, Device, Engine, Outcome, OutputNumber, Rate, Refusal, RunNumbers, Sender, Target,
-    Universes,
-};
+use engine::{Engine, Sender};
+use engine_core::{Command, Outcome, OutputNumber, Rate, Refusal, RunNumbers, Target, Universes};
+use outputs::Device;
 use rig::{RED, Workload, colour, prepare, send, wave_group};
 use std::time::Duration;
 use test_text::{test_names, text_of, words};
@@ -33,7 +32,7 @@ fn stream(sender: &mut Sender, universes: Universes) {
     }
     .check(universes)
     .unwrap();
-    for output in 1..=u8::try_from(engine::MAX_OUTPUTS).unwrap() {
+    for output in 1..=u8::try_from(engine_core::MAX_OUTPUTS).unwrap() {
         sender
             .attach(
                 OutputNumber::try_from(output).unwrap(),

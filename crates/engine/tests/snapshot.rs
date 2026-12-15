@@ -7,7 +7,8 @@ mod mock;
 #[path = "../../outputs/tests/test_waits/mod.rs"]
 mod test_waits;
 
-use engine::{ChannelNumbers, Command, Engine, OutputNumber, Rate, RunNumbers, Universes};
+use engine::Engine;
+use engine_core::{ChannelNumbers, Command, OutputNumber, Rate, RunNumbers, Universes};
 
 fn set(value: u8) -> Command {
     Command::SetChannel {

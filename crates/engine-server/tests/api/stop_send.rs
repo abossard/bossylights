@@ -6,7 +6,8 @@ use crate::common::{
     seed_large_show, stop_close, taken,
 };
 use axum::serve::ListenerExt;
-use engine::{Engine, Event, Sender, Universes};
+use engine::{Engine, Event, Sender};
+use engine_core::Universes;
 use futures_util::StreamExt;
 use serde_json::{Value, json};
 use std::io;

@@ -5,10 +5,10 @@
 
 #![allow(dead_code, reason = "each test binary uses only part of it")]
 
-use engine::{
-    ADDRESSES, Device, Engine, Outcome, OutputNumber, Rate, RunNumbers, Sender, Status, Universes,
-};
+use engine::{Engine, Sender};
 use engine_core::health::HealthSample;
+use engine_core::{ADDRESSES, Outcome, OutputNumber, Rate, RunNumbers, Status, Universes};
+use outputs::Device;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU8, AtomicU64, AtomicUsize, Ordering};
 use std::thread;

@@ -6,10 +6,12 @@ use crate::dmx_usb_pro::{exclusive_adapter, take_all};
 use crate::output_stream as stream;
 use crate::wire_common as common;
 
-use engine::{
-    Adapter, Begun, ChannelNumbers, Color, Command, Device, Engine, Open, OutputKind, OutputNumber,
-    RunNumbers, Sender, Status, Universes, Wakes,
+use engine::{Begun, Engine, Open, Sender, Wakes};
+use engine_core::{
+    Adapter, ChannelNumbers, Color, Command, OutputKind, OutputNumber, RunNumbers, Status,
+    Universes,
 };
+use outputs::Device;
 use serde_json::{Value, json};
 use std::io;
 use std::net::UdpSocket;

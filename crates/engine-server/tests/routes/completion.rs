@@ -56,9 +56,9 @@ fn a_press_already_due_on_the_old_run_reaches_the_wire_before_reroute_acceptance
 
 #[test]
 fn a_reroute_keeps_the_old_lanes_last_completed_failure() {
-    struct FailsOnMarker(Box<dyn engine::Device>, mpsc::Sender<u8>);
+    struct FailsOnMarker(Box<dyn outputs::Device>, mpsc::Sender<u8>);
 
-    impl engine::Device for FailsOnMarker {
+    impl outputs::Device for FailsOnMarker {
         fn take(&mut self, frame: &[u8]) -> Outcome {
             match frame[0] {
                 marker @ (73 | 91) => {

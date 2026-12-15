@@ -4,11 +4,11 @@
 mod common;
 
 use common::{at, fixture, light, lights, mode, whole};
+use engine_core::Field;
 use engine_core::{
     ChannelNumbers, FixtureOptions, Light, LightNumber, Lights, PatchCommand, Position, Rgb, Text,
     Universes,
 };
-use rig::channels::Field;
 use rig::{Patch, Placed, compile};
 use std::num::NonZeroU16;
 

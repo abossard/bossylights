@@ -5,11 +5,12 @@ mod mock;
 #[path = "../../outputs/tests/test_waits/mod.rs"]
 mod test_waits;
 
-use engine::{
-    Begun, ChannelNumbers, Color, Command, Engine, Palette, Pattern, Rate, Refusal, Rgb,
-    RunNumbers, Sender, Swatches, Target, Text, Universes, Unsent, Wakes, WaveTarget, When,
-};
+use engine::{Begun, Engine, Sender, Unsent, Wakes};
 use engine_core::Pixels;
+use engine_core::{
+    ChannelNumbers, Color, Command, Palette, Pattern, Rate, Refusal, Rgb, RunNumbers, Swatches,
+    Target, Text, Universes, WaveTarget, When,
+};
 use std::sync::Arc;
 
 fn wall(pixels: u16, streams: u16) -> (Engine, Sender, Wakes, Arc<mock::Heard>) {

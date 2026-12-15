@@ -10,7 +10,7 @@
 use crate::wire_common as common;
 
 use common::{command, connect, serve_virtual, taken};
-use engine::Universes;
+use engine_core::Universes;
 use engine_server::Virtual;
 use serde_json::{Value, json};
 use std::path::{Path, PathBuf};

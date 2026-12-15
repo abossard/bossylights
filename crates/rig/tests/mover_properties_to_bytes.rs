@@ -946,7 +946,8 @@ fn each_hybrid_holds_its_wheel_where_the_mix_goes_through() {
 /// The two named beams of this headless mover have independent DMX controls.
 #[test]
 fn a_spot_wheel_and_a_wash_mix_have_their_own_targets() {
-    use rig::channels::{Field, Shape, lower};
+    use engine_core::Field;
+    use rig::channels::{Shape, lower};
 
     let fixture = fixture_library::parse("hero.qxf", HERO).unwrap();
     let mode = fixture

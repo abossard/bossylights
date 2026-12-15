@@ -7,7 +7,8 @@ mod common;
 mod test_waits;
 
 use common::{Heard, command, connect, send, taken};
-use engine::{Adapter, Engine, Open, OutputKind, OutputNumber, Universes};
+use engine::{Engine, Open};
+use engine_core::{Adapter, OutputKind, OutputNumber, Universes};
 use engine_server::Virtual;
 use outputs::dmx_usb_pro::DmxUsbPro;
 use serde_json::{Value, json};

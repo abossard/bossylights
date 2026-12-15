@@ -2,11 +2,13 @@
 
 use crate::output_common as usb;
 
-use engine::{
-    Adapter, Begun, ChannelNumbers, Command, Device, Engine, Event, Outcome, OutputKind,
-    OutputNumber, Rate, RunNumbers, Status, Universes, Wakes,
-};
+use engine::{Begun, Engine, Event, Wakes};
 use engine_core::health::{HealthEvent, HealthSample, RecoveredReason, status_events};
+use engine_core::{
+    Adapter, ChannelNumbers, Command, Outcome, OutputKind, OutputNumber, Rate, RunNumbers, Status,
+    Universes,
+};
+use outputs::Device;
 use outputs::dmx_usb_pro::DmxUsbPro;
 use std::sync::atomic::Ordering;
 use std::time::Duration;

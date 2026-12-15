@@ -693,7 +693,7 @@ async fn a_change_that_would_take_the_file_over_the_most_is_refused_and_the_file
     // A desk served without --show must apply the same limit to a patch it already
     // holds. Reuse these exact boundary bytes; this front has no file or file budget.
     let (desk, mut sender, clock) =
-        engine_server::Virtual::start(engine::Universes::new(1).unwrap()).unwrap();
+        engine_server::Virtual::start(engine_core::Universes::new(1).unwrap()).unwrap();
     let (patch, looks, _) = show_file::read(&saved, &sender.patch()).unwrap();
     sender.open(Vec::new(), patch, looks).unwrap();
     drop(saved);
@@ -818,7 +818,7 @@ async fn mix_rules_must_fit_before_the_next_frame_or_save() {
         std::fs::write(&file, &opened).unwrap();
 
         let (_engine, mut sender, wakes) = engine::Engine::start_stepped(
-            engine::Universes::new(1).unwrap(),
+            engine_core::Universes::new(1).unwrap(),
             Box::new(outputs::open),
         )
         .unwrap();
@@ -828,19 +828,19 @@ async fn mix_rules_must_fit_before_the_next_frame_or_save() {
 
         let udp = UdpSocket::bind("127.0.0.1:0").await.unwrap();
         // a test's own device: the show file does not keep it (#507, row W10)
-        let kind = engine::OutputKind::Ddp {
+        let kind = engine_core::OutputKind::Ddp {
             address: udp.local_addr().unwrap().to_string().parse().unwrap(),
-            color: engine::Color::Rgb,
+            color: engine_core::Color::Rgb,
         };
-        let run = engine::RunNumbers { first: 1, count: 1 }
-            .check(engine::Universes::ONE)
+        let run = engine_core::RunNumbers { first: 1, count: 1 }
+            .check(engine_core::Universes::ONE)
             .unwrap();
         sender
             .attach(
-                engine::OutputNumber::try_from(1).unwrap(),
+                engine_core::OutputNumber::try_from(1).unwrap(),
                 outputs::open(kind).unwrap(),
                 run,
-                engine::Rate::Sixty,
+                engine_core::Rate::Sixty,
             )
             .unwrap();
         let start = |look| json!({"StartLook": {"look": look}});
@@ -963,9 +963,11 @@ async fn an_edit_admitted_before_the_keeper_first_looks_is_saved_on_stop() {
     use engine_server::show::{Kept, keep};
     let file = show_file("first-edit");
     let library = [fixture_library::parse("Generic-Generic-RGB.qxf", GENERIC_RGB).unwrap()];
-    let (_engine, mut sender, wakes) =
-        engine::Engine::start_stepped(engine::Universes::new(1).unwrap(), Box::new(outputs::open))
-            .unwrap();
+    let (_engine, mut sender, wakes) = engine::Engine::start_stepped(
+        engine_core::Universes::new(1).unwrap(),
+        Box::new(outputs::open),
+    )
+    .unwrap();
     wakes.hold().unwrap();
     // as `serve` starts: the file opened, the keeper made
     let opened = Kept::of(&sender);
@@ -996,10 +998,12 @@ async fn an_edit_admitted_before_the_keeper_first_looks_is_saved_on_stop() {
 
 #[test]
 fn a_show_open_is_atomic_if_admission_runs_out_of_room() {
-    use engine::{Engine, Looks, QUEUE, Refusal, Universes};
+    use engine::{Engine, QUEUE};
     use engine_core::{
         ChannelNumbers, Color, Command, PatchCommand, Pixels, ShowFile, Text, Unopened,
     };
+    use engine_core::{Refusal, Universes};
+    use looks::Looks;
 
     // The open on a desk whose queue has `free` places left: the answer and the fixtures after it.
     let open = |free: usize| {
@@ -1092,11 +1096,13 @@ enum Room {
 /// gives places back until the open fits.
 #[test]
 fn a_show_opens_whole_or_not_at_all() {
-    use engine::{Command, Engine, Looks, QUEUE, Refusal, Universes};
+    use engine::{Engine, QUEUE};
     use engine_core::{
         Brightness, ChannelNumbers, Color, MixRules, OtherEnd, PatchCommand, Pixels, ShowFile,
         Text, Unopened,
     };
+    use engine_core::{Command, Refusal, Universes};
+    use looks::Looks;
 
     let dimmer = r#"{
           "patch": [{"fixture":1,"name":"Dimmer","mode":"m","at":{"universe":1,"address":1},"first":1}],

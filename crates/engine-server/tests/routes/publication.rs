@@ -1,10 +1,10 @@
 
 struct HoldFirstFrame {
-    ddp: Box<dyn engine::Device>,
+    ddp: Box<dyn outputs::Device>,
     gate: Option<(mpsc::Sender<()>, mpsc::Receiver<()>)>,
 }
 
-impl engine::Device for HoldFirstFrame {
+impl outputs::Device for HoldFirstFrame {
     fn take(&mut self, frame: &[u8]) -> Outcome {
         if let Some((entered, release)) = self.gate.take() {
             entered.send(()).unwrap();
@@ -35,7 +35,7 @@ fn an_accepted_reroute_sends_only_the_newest_queued_old_frame_first() {
                 record: record.clone(),
             }),
             gate: gate.take(),
-        }) as Box<dyn engine::Device>)
+        }) as Box<dyn outputs::Device>)
     });
     let (_engine, mut sender, mut wakes) =
         Engine::start_stepped(Universes::new(2).unwrap(), open).unwrap();

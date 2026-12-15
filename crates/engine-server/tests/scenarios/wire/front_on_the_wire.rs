@@ -6,7 +6,8 @@
 use crate::test_text::{test_names, text_of, words};
 use crate::wire_common::{Socket, answer, command, connect, record, send, serve, taken};
 
-use engine::{Engine, Universes, Wakes};
+use engine::{Engine, Wakes};
+use engine_core::Universes;
 use futures_util::{FutureExt, StreamExt};
 use serde_json::{Value, json};
 use tokio::sync::{oneshot, watch};

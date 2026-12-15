@@ -10,7 +10,12 @@ mod test_waits;
 
 use engine::*;
 use engine_core::health::HealthSample;
+use engine_core::{
+    ChannelNumbers, Command, Outcome, OutputKind, OutputNumber, Rate, Run, RunNumbers, Status,
+    Universes,
+};
 use engine_core::{TEST_KIND, TEST_STREAM_KIND};
+use outputs::Device;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicU8, AtomicUsize, Ordering};
 use std::thread;

@@ -5,9 +5,10 @@ mod mock;
 mod test_waits;
 
 use engine::Unsent;
-use engine::{
-    Begun, ChannelNumbers, Command, Engine, Levels, Output, OutputNumber, Rate, Refusal,
-    RunNumbers, Sender, Status, Universes,
+use engine::{Begun, Engine, Sender};
+use engine_core::{
+    ChannelNumbers, Command, Levels, Output, OutputNumber, Rate, Refusal, RunNumbers, Status,
+    Universes,
 };
 use mock::Heard;
 use std::sync::{Arc, mpsc};
@@ -192,13 +193,13 @@ fn tick_failure_ends_admission_before_device_cleanup() {
         entered: mpsc::Sender<()>,
         release: mpsc::Receiver<()>,
     }
-    impl engine::Device for InWrite {
-        fn take(&mut self, bytes: &[u8]) -> engine::Outcome {
+    impl outputs::Device for InWrite {
+        fn take(&mut self, bytes: &[u8]) -> engine_core::Outcome {
             if bytes.first() == Some(&91) {
                 let _ = self.entered.send(());
                 let _ = self.release.recv();
             }
-            engine::Outcome::Accepted
+            engine_core::Outcome::Accepted
         }
     }
 

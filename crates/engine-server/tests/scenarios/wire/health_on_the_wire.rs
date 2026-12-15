@@ -13,8 +13,10 @@
 use crate::wire_common as common;
 
 use common::{Heard, Socket, command, connect, send, serve};
-use engine::{Adapter, Device, Engine, Event, Open, Outcome, OutputKind, Universes, Wakes};
+use engine::{Engine, Event, Open, Wakes};
+use engine_core::{Adapter, Outcome, OutputKind, Universes};
 use futures_util::StreamExt;
+use outputs::Device;
 use outputs::Reading;
 use outputs::dmx_usb_pro::DmxUsbPro;
 use serde_json::{Value, json};

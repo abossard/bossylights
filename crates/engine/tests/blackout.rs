@@ -9,6 +9,7 @@ mod test_waits;
 
 use engine::*;
 use engine_core::{BlackoutHold, Pixels};
+use engine_core::{ChannelNumbers, Color, Command, Rate, RunNumbers, Text, Universes};
 use mock::Heard;
 use std::sync::Arc;
 

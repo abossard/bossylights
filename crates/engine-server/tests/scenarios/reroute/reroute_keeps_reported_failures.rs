@@ -2,10 +2,11 @@
 
 use crate::output_stream as stream;
 
-use engine::{
-    Begun, ChannelNumbers, Color, Command, Device, Engine, Event, Outcome, OutputNumber, Rate,
-    RunNumbers, Status, Universes,
+use engine::{Begun, Engine, Event};
+use engine_core::{
+    ChannelNumbers, Color, Command, Outcome, OutputNumber, Rate, RunNumbers, Status, Universes,
 };
+use outputs::Device;
 use std::net::UdpSocket;
 use std::sync::mpsc::{self, Receiver, Sender};
 
@@ -94,7 +95,7 @@ fn a_failure_returned_before_reroute_is_kept_on_the_same_adapter() {
         if engine
             .latest()
             .output(output)
-            .is_some_and(engine::Output::is_running)
+            .is_some_and(engine_core::Output::is_running)
         {
             break;
         }

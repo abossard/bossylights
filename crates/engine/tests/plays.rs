@@ -9,6 +9,11 @@ mod mock;
 mod test_waits;
 
 use engine::*;
+use engine_core::{
+    Bpm, ChannelNumbers, Color, Command, Member, MemberList, Members, MixRules, OtherEnd, Palette,
+    Pattern, PlayId, Press, Property, Rate, Refusal, Repeat, Rgb, RunNumbers, Swatches, Target,
+    Text, Universes, Use, WaveTarget, When,
+};
 use engine_core::{PLAYS, Period, Pixels, Real};
 use std::time::Duration;
 

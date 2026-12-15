@@ -17,6 +17,10 @@ mod test_waits;
 
 use engine::*;
 use engine_core::Pixels;
+use engine_core::{
+    ChannelNumbers, Color, Command, OpenFailure, OutputNumber, Rate, Refusal, RunNumbers, Text,
+    Universes,
+};
 use std::io;
 
 fn output() -> OutputNumber {

@@ -4,11 +4,12 @@
 mod common;
 
 use common::mode;
+use engine_core::{Field, Follows};
 use engine_core::{Levels, Light, Rgb, Universes};
 use fixture_library::{Byte, Direction, Does, Function, Mode, Range};
 use rig::channels::{
-    Change, Compound, Config, Field, Follows, Sense, Shape, Ties, Travel, Width, lower, slot_byte,
-    to_native, word_join, word_split,
+    Change, Compound, Config, Sense, Shape, Ties, Travel, Width, lower, slot_byte, to_native,
+    word_join, word_split,
 };
 
 const SHEHDS: &str = "Shehds-LED-Spot-100W.qxf";
@@ -1100,7 +1101,7 @@ fn tagged_emitters_pair_and_mix_beside_a_fog_channel() {
     for (mode, pair, expected) in [
         (
             emitter_first,
-            Some(rig::channels::Pair { coarse: 0, fine: 1 }),
+            Some(engine_core::Pair { coarse: 0, fine: 1 }),
             [light, light, independent, bypass],
         ),
         (fog_before_fine, None, [light, independent, light, bypass]),
@@ -1234,7 +1235,7 @@ fn named_beams_constrain_pairs_and_dimmer_followers() {
         .modes
         .remove(0);
     let lowered = lower(&mode, 0, SPACE).unwrap();
-    assert_eq!(lowered.pairs, [rig::channels::Pair { coarse: 3, fine: 6 }]);
+    assert_eq!(lowered.pairs, [engine_core::Pair { coarse: 3, fine: 6 }]);
     let both = Follows::MASTER.with(Follows::BLACKOUT);
     assert_eq!(
         lowered.channels[6].follows, both,

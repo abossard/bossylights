@@ -4,9 +4,11 @@ use super::child::{Running, exited, stderr};
 use crate::common as wire;
 use crate::test_text::test_names;
 
-use engine::{Engine, Universes};
+use engine::Engine;
+use engine_core::Outcome;
+use engine_core::Universes;
 use futures_util::{SinkExt, StreamExt};
-use outputs::{Device, Limits, Outcome};
+use outputs::{Device, Limits};
 use serde_json::{Value, json};
 use std::io::{self, BufRead, BufReader, Read, Write};
 use std::net::SocketAddr;

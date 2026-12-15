@@ -1,5 +1,7 @@
-use engine::{ChannelNumbers, Command, Engine, OutputNumber, Rate, RunNumbers, Universes};
-use outputs::{Device, Outcome};
+use engine::Engine;
+use engine_core::Outcome;
+use engine_core::{ChannelNumbers, Command, OutputNumber, Rate, RunNumbers, Universes};
+use outputs::Device;
 use std::cell::RefCell;
 use std::sync::mpsc;
 

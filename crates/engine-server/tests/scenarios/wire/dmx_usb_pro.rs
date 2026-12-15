@@ -4,10 +4,12 @@
 use crate::output_common as common;
 
 use common::ASKED;
-use engine::{
-    Adapter, ChannelNumbers, Command, Device, Engine, Open, OutputKind, OutputNumber, Rate,
-    Refusal, RunNumbers, Sender, Universes,
+use engine::{Engine, Open, Sender};
+use engine_core::{
+    Adapter, ChannelNumbers, Command, OutputKind, OutputNumber, Rate, Refusal, RunNumbers,
+    Universes,
 };
+use outputs::Device;
 use outputs::dmx_usb_pro::{DmxUsbPro, Find, MESSAGE, never_wait};
 use serialport::{SerialPort, TTYPort};
 use std::io::{Read, Write};
@@ -163,10 +165,10 @@ fn a_dmx_usb_pro_output_is_set_again_replaced_and_moved_through_send() {
         let running = loop {
             wakes.wake().unwrap();
             let picture = engine.latest();
-            let running = (0..engine::MAX_OUTPUTS).find(|slot| {
+            let running = (0..engine_core::MAX_OUTPUTS).find(|slot| {
                 OutputNumber::from_slot(*slot)
                     .and_then(|output| picture.output(output))
-                    .is_some_and(engine::Output::is_running)
+                    .is_some_and(engine_core::Output::is_running)
             });
             if running.is_some() {
                 break running;

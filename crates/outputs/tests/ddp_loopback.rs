@@ -4,7 +4,7 @@
 
 mod test_waits;
 
-use outputs::{Color, Outcome, OutputKind};
+use engine_core::{Color, Outcome, OutputKind};
 use std::net::{SocketAddr, UdpSocket};
 
 fn receiver() -> (UdpSocket, std::net::SocketAddrV4) {

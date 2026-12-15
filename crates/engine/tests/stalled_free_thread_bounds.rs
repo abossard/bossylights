@@ -9,14 +9,16 @@ mod mock;
 mod test_waits;
 
 use engine::Unsent;
-use engine::{
-    Begun, ChannelNumbers, Color, Command, Engine, PLAN_BYTES, Palette, Pattern, Refusal, Rgb,
-    Sender, Swatches, Text, Universes, WaveTarget, When,
+use engine::{Begun, Engine, Sender};
+use engine_core::{
+    ChannelNumbers, Color, Command, Palette, Pattern, Refusal, Rgb, Swatches, Text, Universes,
+    WaveTarget, When,
 };
 use engine_core::{Period, Pixels};
+use looks::PLAN_BYTES;
 use std::sync::Arc;
 
-fn start(sender: &mut Sender, look: u16) -> engine::PlayId {
+fn start(sender: &mut Sender, look: u16) -> engine_core::PlayId {
     let command = Command::StartLook {
         look,
         when: When::Now,
@@ -79,7 +81,7 @@ fn each_live_plan_swap_reserves_a_return_and_release_keeps_its_place() {
     // measures that room from the state that it starts at, and assumes no count of entries
     // that the setup took. A wake after each 32 swaps empties the command queue, so the
     // refusal comes from the return entries.
-    let returns = engine::QUEUE + engine::MAX_OUTPUTS;
+    let returns = engine::QUEUE + engine_core::MAX_OUTPUTS;
     assert!(sender.looks().plan(1).unwrap().bytes() * returns < PLAN_BYTES);
     let mut swaps: u16 = 0;
     loop {

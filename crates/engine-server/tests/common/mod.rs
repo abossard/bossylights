@@ -3,9 +3,11 @@
 
 #![allow(dead_code, reason = "each test binary uses a part")]
 
-use engine::{Adapter, Device, Engine, Open, OutputKind, Sender};
+use engine::{Engine, Open, Sender};
+use engine_core::{Adapter, OutputKind};
 use engine_server::Virtual;
 use futures_util::{SinkExt, Stream, StreamExt};
+use outputs::Device;
 use outputs::dmx_usb_pro::{DmxUsbPro, Find, MESSAGE, never_wait};
 use serde_json::Value;
 use serialport::{SerialPort, TTYPort};

@@ -4,7 +4,8 @@ mod common;
 mod test_waits;
 
 use common::{Heard, Socket, answer, command, connect, open, saved_cue, send, serve, taken};
-use engine::{Engine, Universes, Wakes};
+use engine::{Engine, Wakes};
+use engine_core::Universes;
 use serde_json::{Value, json};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};

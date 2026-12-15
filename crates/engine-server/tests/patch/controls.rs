@@ -4,7 +4,8 @@
 use super::common::{self, Heard, Socket, advance, answer, command, connect, record, send, taken};
 use super::ddp::{Desk, raw};
 use super::{open_virtual, patch_once_read};
-use engine::{Open, Universes};
+use engine::Open;
+use engine_core::Universes;
 use engine_server::Virtual;
 use serde_json::{Value, json};
 use std::net::SocketAddr;

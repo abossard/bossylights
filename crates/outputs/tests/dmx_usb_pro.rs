@@ -8,8 +8,9 @@ mod common;
 mod test_waits;
 
 use common::{ASKED, Fake, read_message};
+use engine_core::Outcome;
+use outputs::Device;
 use outputs::dmx_usb_pro::{DmxUsbPro, Find, MESSAGE, Settings};
-use outputs::{Device, Outcome};
 use serialport::{SerialPort, TTYPort};
 use std::io::{self, Read, Write};
 use std::sync::atomic::Ordering;

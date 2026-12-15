@@ -5,9 +5,10 @@ mod mock;
 #[path = "../../outputs/tests/test_waits/mod.rs"]
 mod test_waits;
 
+use engine::Engine;
 use engine::Unsent;
-use engine::{
-    ChannelNumbers, Color, Command, Engine, Rate, Rgb, RunNumbers, Target, Text, Universes, When,
+use engine_core::{
+    ChannelNumbers, Color, Command, Rate, Rgb, RunNumbers, Target, Text, Universes, When,
 };
 use engine_core::{Palette, Pattern, Period, Pixels, Swatches, WaveTarget};
 use std::sync::Arc;
@@ -104,7 +105,7 @@ fn room_of_one_wave(wave: Command) -> u16 {
             Err(refused) => {
                 assert_eq!(
                     refused,
-                    Unsent::Refused(engine::Refusal::WorkLimit),
+                    Unsent::Refused(engine_core::Refusal::WorkLimit),
                     "{pixels}"
                 );
                 false
@@ -161,7 +162,7 @@ fn a_saved_rgb_wave_leaves_room_to_light_its_first_pixel() {
         sender.send(wave).unwrap();
         sender
             .send(Command::SetInternalTempo {
-                bpm: engine::Bpm::new(60).unwrap(),
+                bpm: engine_core::Bpm::new(60).unwrap(),
             })
             .unwrap();
         let beat = Duration::from_secs(1);
@@ -242,15 +243,17 @@ fn hold_lights(sender: &mut engine::Sender, count: usize) {
     assert_eq!(lights.len(), count, "the panel has {count} lights to hold");
     let group = Text::new("fill").unwrap();
     for property in lights.chunk_by(|one, next| one.1 == next.1) {
-        for run in property.chunks(engine::Members::MOST) {
+        for run in property.chunks(engine_core::Members::MOST) {
             let members: Vec<_> = run
                 .iter()
-                .map(|&(light, _)| engine::Member::Light { light })
+                .map(|&(light, _)| engine_core::Member::Light { light })
                 .collect();
             sender
                 .send(Command::SetGroup {
                     name: group,
-                    members: engine::MemberList::Fits(engine::Members::new(&members).unwrap()),
+                    members: engine_core::MemberList::Fits(
+                        engine_core::Members::new(&members).unwrap(),
+                    ),
                 })
                 .unwrap();
             let target = Target::Group { group };
@@ -287,7 +290,7 @@ fn direct_grabs_beside_a_wave_at_the_room_of_the_cue_stacks_end_and_release() {
     let tail = sender.sent();
     assert_eq!(
         sender.send(press(11)),
-        Err(Unsent::Refused(engine::Refusal::WorkLimit))
+        Err(Unsent::Refused(engine_core::Refusal::WorkLimit))
     );
     assert_eq!(sender.sent(), tail);
 
@@ -324,13 +327,13 @@ fn a_fragmented_fixture_release_fits_in_one_wake() {
     let group = Text::new("evens").unwrap();
     let evens: Vec<_> = (2..=pixels)
         .step_by(2)
-        .map(|light| engine::Member::Light { light })
+        .map(|light| engine_core::Member::Light { light })
         .collect();
-    for members in evens.chunks(engine::Members::MOST) {
+    for members in evens.chunks(engine_core::Members::MOST) {
         sender
             .send(Command::SetGroup {
                 name: group,
-                members: engine::MemberList::Fits(engine::Members::new(members).unwrap()),
+                members: engine_core::MemberList::Fits(engine_core::Members::new(members).unwrap()),
             })
             .unwrap();
         sender

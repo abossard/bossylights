@@ -296,7 +296,7 @@ fn a_resize_that_will_be_refused_keeps_sending_the_old_run_while_it_opens() {
     assert_eq!(
         sender.finish(worker.join().unwrap()),
         Err(Unsent::Refused(Refusal::CannotOpen {
-            why: engine::OpenFailure::Device { with: None }
+            why: engine_core::OpenFailure::Device { with: None }
         }))
     );
     engine.stall_reclamation(false);

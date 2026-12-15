@@ -7,7 +7,8 @@ mod stop_send;
 mod test_waits;
 
 use common::{Heard, Socket, answer, command, connect as open, send, taken};
-use engine::{Engine, Event, Universes};
+use engine::{Engine, Event};
+use engine_core::Universes;
 use futures_util::{FutureExt, SinkExt, StreamExt};
 use serde_json::{Value, json};
 use std::net::SocketAddr;
@@ -217,7 +218,7 @@ async fn check_health_spacing(request: &str, reader: &tokio::runtime::Runtime) {
     let (opening, opened) = std::sync::mpsc::channel();
     let (release, released) = std::sync::mpsc::channel();
     let slow_open: engine::Open = Box::new(move |kind| {
-        if matches!(kind, engine::OutputKind::Ddp { address, .. } if SocketAddr::V4(address) == slow_address)
+        if matches!(kind, engine_core::OutputKind::Ddp { address, .. } if SocketAddr::V4(address) == slow_address)
         {
             opening.send(()).unwrap();
             let _ = released.recv();

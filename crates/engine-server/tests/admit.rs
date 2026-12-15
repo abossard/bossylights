@@ -12,11 +12,13 @@ mod test_waits;
 
 use common::{Heard, Socket, answer, command, connect, open, send, serve};
 use engine::Unsent;
-use engine::{
-    Adapter, Begun, ChannelNumbers, Color, Command, Engine, Event, Fixture, Outcome, OutputKind,
-    OutputNumber, PlayId, QUEUE, Refusal, RunNumbers, Sender, Target, Text, Universes, Wakes,
+use engine::{Begun, Engine, Event, QUEUE, Sender, Wakes};
+use engine_core::{
+    Adapter, ChannelNumbers, Color, Command, Outcome, OutputKind, OutputNumber, PlayId, Refusal,
+    RunNumbers, Target, Text, Universes,
 };
 use engine_core::{GridCell, PLAYS};
+use fixture_library::Fixture;
 use serde_json::{Value, json};
 use std::path::Path;
 use std::sync::Arc;
@@ -99,7 +101,7 @@ impl Drop for Front {
 /// What a refused admission must keep.
 #[derive(Debug, PartialEq)]
 struct Kept {
-    project: engine::Project,
+    project: engine_core::Project,
     patch: usize,
     looks: usize,
     sent: u64,
@@ -147,7 +149,7 @@ impl Front {
         front.begin(full).unwrap();
         let Ok(Begun::Started { play }) = front.begin(Command::StartLook {
             look: 1,
-            when: engine::When::Now,
+            when: engine_core::When::Now,
             usage: Default::default(),
             at_once: false,
             level: u8::MAX,
@@ -276,7 +278,7 @@ fn a_refused_admission_keeps_the_project_the_looks_and_the_next_frame() {
             "a start over new looks",
             |_| Command::StartLook {
                 look: 2,
-                when: engine::When::Now,
+                when: engine_core::When::Now,
                 usage: Default::default(),
                 at_once: false,
                 level: u8::MAX,
@@ -313,7 +315,7 @@ fn a_refused_admission_keeps_the_project_the_looks_and_the_next_frame() {
             "a start",
             |_| Command::StartLook {
                 look: 2,
-                when: engine::When::Now,
+                when: engine_core::When::Now,
                 usage: Default::default(),
                 at_once: false,
                 level: u8::MAX,
@@ -338,7 +340,7 @@ fn a_refused_admission_keeps_the_project_the_looks_and_the_next_frame() {
             "a start of another look",
             |_| Command::StartLook {
                 look: 2,
-                when: engine::When::Now,
+                when: engine_core::When::Now,
                 usage: Default::default(),
                 at_once: false,
                 level: u8::MAX,
@@ -464,7 +466,7 @@ fn with_every_play_slot_taken_a_release_and_a_fresh_start_need_only_room_in_the_
                 assert!(matches!(release, Ok(Begun::Queued)));
                 let started = front.begin(Command::StartLook {
                     look: 2,
-                    when: engine::When::Now,
+                    when: engine_core::When::Now,
                     usage: Default::default(),
                     at_once: false,
                     level: u8::MAX,
@@ -478,7 +480,7 @@ fn with_every_play_slot_taken_a_release_and_a_fresh_start_need_only_room_in_the_
             |front, play| {
                 let started = front.begin(Command::StartLook {
                     look: 1,
-                    when: engine::When::Now,
+                    when: engine_core::When::Now,
                     usage: Default::default(),
                     at_once: false,
                     level: u8::MAX,
@@ -577,7 +579,7 @@ impl Served {
         // look 3 blue plays under look 1 red, the later start
         let start = |look| Command::StartLook {
             look,
-            when: engine::When::Now,
+            when: engine_core::When::Now,
             usage: Default::default(),
             at_once: false,
             level: u8::MAX,

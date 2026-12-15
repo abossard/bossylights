@@ -6,8 +6,9 @@
 mod common;
 
 use engine_core::Universes;
+use engine_core::{Field, Follows};
 use fixture_library::{Byte, Channel, Does, Function, Kind, Mode, parse};
-use rig::channels::{Field, Follows, Lowered, Shape, lower};
+use rig::channels::{Lowered, Shape, lower};
 use rig::writer::{Part, Place, Scale, Take, Writer};
 use rig::{Unfit, compile};
 use std::collections::BTreeMap;
@@ -1199,7 +1200,7 @@ fn the_oracle_refuses_a_changed_pair() {
         lowered.pairs.retain(|p| !out.contains(&(p.coarse, p.fine)));
         lowered.pairs.extend(
             put.iter()
-                .map(|&(coarse, fine)| rig::channels::Pair { coarse, fine }),
+                .map(|&(coarse, fine)| engine_core::Pair { coarse, fine }),
         );
         let after = check_mode(file, &mode, &fixture.kind, &lowered);
         if !before.is_empty() || after.is_empty() {

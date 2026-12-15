@@ -9,13 +9,13 @@ mod test_waits;
 mod usb;
 
 use engine::Unsent;
-use engine::{
-    Adapter, Begun, ChannelNumbers, Color, Command, Engine, Event, Open, Outcome, Output,
-    OutputKind, OutputNumber, Rate, Refusal, Route, RunNumbers, Sender, Span, Status, Text,
-    Universes, Wakes,
-};
+use engine::{Begun, Engine, Event, Open, Route, Sender, Wakes};
 use engine_core::Pixels;
 use engine_core::health::HealthSample;
+use engine_core::{
+    Adapter, ChannelNumbers, Color, Command, Outcome, Output, OutputKind, OutputNumber, Rate,
+    Refusal, RunNumbers, Span, Status, Text, Universes,
+};
 use outputs::dmx_usb_pro::DmxUsbPro;
 use serde_json::{Value, json};
 use std::net::{SocketAddr, UdpSocket};
