@@ -33,12 +33,14 @@ for (const [path, content] of Object.entries(step.files ?? {})) {
 }
 if (role === "scout" && !existsSync(join(root, "harness/out", id, "scout.md"))) { mkdirSync(join(root, "harness/out", id), { recursive: true }); writeFileSync(join(root, "harness/out", id, "scout.md"), "- works"); }
 if (step.tick) writeFileSync(join(root, "PLAN.md"), readFileSync(join(root, "PLAN.md"), "utf8").replace("- [ ] " + step.tick, "- [x] " + step.tick));
-console.log(JSON.stringify({ session_id: "stub", total_cost_usd: 0.01, structured_output: step.answer ?? { status: "done" }, state: step.state, silent: step.silent }));
+console.log(JSON.stringify({ session_id: "stub", total_cost_usd: 0.01, structured_output: step.answer ?? { status: "done" }, state: step.state, silent: step.silent, after: step.after }));
 `;
 
 // The stub of TUIOS: a pane runs the stub agent when it gets a prompt, and its answer goes to the answer file of the prompt. A silent step writes no answer.
 // An agent can write the file "mute" with "/model" or "/effort": that command then shows no confirmation. It can write the file "gone"
-// with the name of a pane: that pane then gives no state until a new agent starts.
+// with the name of a pane: that pane then gives no state until a new agent starts. It can write the file "ask" with a question: "/model" then shows that
+// question, and only the answer "choose 1" to "Switch model?" sets the model. It can write the file "visible" with the name of a pane: that pane then
+// refuses "--minimize". A step with "after" changes the pane in the wait of 15 minutes for work: "work" runs the next step, another value is the new state.
 const TUIOS = `
 import { spawnSync } from "node:child_process";
 import { existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
@@ -56,6 +58,8 @@ const work = (p, text) => {
   const r = spawnSync("node", [join(dir, "agent.mjs")], { encoding: "utf8", env: { ...process.env, HARNESS_ROLE: role, HARNESS_ITEM: id, HARNESS_ROOT: process.cwd() } });
   const out = JSON.parse(r.stdout);
   p.state = out.state ?? "idle";
+  p.after = out.after;
+  p.text = text;
   if (p.state !== "needs_input" && !out.silent) writeFileSync(prompt + "-answer.json", JSON.stringify(out.structured_output));
   save(p);
 };
@@ -66,14 +70,25 @@ else if (verb === "start-agent") { rmSync(join(dir, "gone"), { force: true }); c
 else if (verb === "send-text") { pane.typed = args.at(-1); save(pane); print({ success: true }); }
 else if (verb === "send-keys") {
   const [command, value] = pane.typed.split(" ");
-  if (command === "/model" && flag("mute") !== "/model") pane.screen += "Set model to " + value;
+  if (command === "/model" && flag("ask")) { pane.state = "needs_input"; pane.ask = { lines: [flag("ask")], prompt_id: "p1", value }; }
+  else if (command === "/model" && flag("mute") !== "/model") pane.screen += "Set model to " + value;
   else if (command === "/effort" && flag("mute") !== "/effort") pane.screen += "Set effort level to " + value;
   if (command.startsWith("/")) save(pane);
   else work(pane, pane.typed);
 }
+else if (verb === "wait-for" && what === "agent-state" && pane?.after && opt("--until") === "working" && opt("--timeout") === "900000") {
+  const after = pane.after;
+  if (after === "work") { work(pane, pane.text); print({ success: true }); }
+  else { pane.state = after; pane.after = undefined; save(pane); print({ error: "timed out" }); }
+}
 else if (verb === "wait-for" && what === "agent-state") print(pane && opt("--until").split(",").includes(pane.state) ? { success: true } : { error: "timed out" });
-else if (verb === "wait-for" && what === "window-output") print(pane?.screen.includes(opt("--pattern")) ? { success: true } : { error: "timed out" });
-else if (verb === "peek-prompt") print({ prompt: "Allow the command?" });
+else if (verb === "wait-for" && what === "window-output") print(pane && new RegExp(opt("--pattern")).test(pane.screen + (pane.ask?.lines.join("\\n") ?? "")) ? { success: true } : { error: "timed out" });
+else if (verb === "peek-prompt") print(pane?.ask ?? { prompt: "Allow the command?" });
+else if (verb === "respond" && pane?.ask?.lines[0].includes("Switch model?") && opt("--prompt-id") === pane.ask.prompt_id && args.slice(-3).join(" ") === "choose 1 --json") {
+  pane.screen += "Set model to " + pane.ask.value; pane.state = "idle"; pane.ask = undefined; save(pane); print({ success: true });
+}
+else if (verb === "respond") print({ error: "prompt_changed" });
+else if (verb === "set-window" && args.includes("--minimize") && flag("visible") === name) print({ error: "the pane cannot be minimized" });
 else print({ success: true });
 `;
 
@@ -340,9 +355,10 @@ const cases = [
     },
   },
   {
-    name: "build-plan with panes goes from scout to a commit, with a BYPASS line for each receipt, and minimizes each pane right after its start",
+    name: "build-plan with panes goes from scout to a commit, with a BYPASS line for each receipt, answers \"Switch model?\" in the warm pane, minimizes each pane right after its start, and logs a pane that stays visible",
     items: ["FIRST First workflow."],
-    scenario: { "size-item": [one], "write-tests": [writeTestsStep], "write-code": [{}, writeCodeStep], review: [pass] },
+    scenario: { "size-item": [{ ...one, files: { "../stub/visible": "check" } }], "write-tests": [writeTestsStep],
+      "write-code": [{ files: { "../stub/ask": "Switch model? Switching to Opus 5.5 means the full history gets re-read. 1. Yes, switch to Opus 5.5 2. No, go back" } }, writeCodeStep], review: [pass] },
     args: "build-plan --panes tuios --once",
     check: (r, out) => {
       assert.equal(out.status, 0, out.stderr);
@@ -355,10 +371,12 @@ const cases = [
       const typed = r.tuios();
       assert.ok(typed.some((a) => a[0] === "start-agent" && a.includes("HARNESS_ROLE=write-code") && a.includes("claude-sonnet-5-5")), "a fresh build pane with its role and model");
       assert.ok(typed.some((a) => a[0] === "send-text" && a.at(-1) === "/model claude-opus-5-5"), "the warm retry runs the model of the step");
+      assert.deepEqual(typed.filter((a) => a[0] === "respond"), [["respond", "-s", "bossylights", "-w", "build", "--prompt-id", "p1", "choose", "1", "--json"]], "the script answers Yes to \"Switch model?\"");
+      assert.match(runLog, /the pane check stays visible: set-window --minimize gives an error: the pane cannot be minimized/);
       const scout = typed.find((a) => a[0] === "start-agent" && a[1] === "copilot");
       assert.equal(scout[scout.indexOf("task") - 1], "--deny-tool", "the scout pane starts no agents");
       const starts = typed.flatMap((a, i) => (a[0] === "start-agent" ? [[a[a.indexOf("--name") + 1], typed[i + 1]]] : []));
-      assert.deepEqual(starts.map(([, next]) => next), starts.map(([name]) => ["set-window", "-s", "bossylights", "-w", name, "--minimize"]), "each pane is minimized right after its start");
+      assert.deepEqual(starts.map(([, next]) => next), starts.map(([name]) => ["set-window", "-s", "bossylights", "-w", name, "--minimize", "--json"]), "each pane is minimized right after its start");
       assert.deepEqual([...new Set(starts.map(([name]) => name))].sort(), ["build", "check", "scout", "test"]);
     },
   },
@@ -366,6 +384,7 @@ const cases = [
     { name: "a pane that shows no confirmation of /model", scenario: { "write-code": [{ files: { "../stub/mute": "/model" } }, writeCodeStep] }, cause: 'no "Set model to" in 15 s' },
     { name: "a pane that shows no confirmation of /effort", scenario: { "write-code": [{ files: { "../stub/mute": "/effort" } }, writeCodeStep] }, cause: 'no "Set effort level to xhigh" in 15 s' },
     { name: "a pane with no state", scenario: { "write-code": [writeCodeStep], review: [{ ...fail, files: { "../stub/gone": "build" } }, pass] }, cause: "tuios get-agent-state gives an error" },
+    { name: "a pane that asks another question after /model", scenario: { "write-code": [{ files: { "../stub/ask": "Allow the command?" } }, writeCodeStep] }, cause: 'no "Set model to" in 15 s' },
   ].map((c) => ({
     name: `${c.name} starts fresh for the next try, and run.log gives the cause`,
     items: ["FIRST First workflow."],
@@ -377,6 +396,7 @@ const cases = [
       const runLog = readFileSync(join(r.root, "harness/out/run.log"), "utf8");
       assert.ok(runLog.includes("BYPASS FIRST write-code 1: start the pane build fresh (cause: the step is fresh);"), runLog);
       assert.ok(runLog.includes(`BYPASS FIRST write-code 2: start the pane build fresh (cause: ${c.cause});`), runLog);
+      assert.deepEqual(r.tuios().filter((a) => a[0] === "respond"), [], "the script answers no question");
     },
   })),
   ...[
@@ -384,6 +404,8 @@ const cases = [
       scenario: { "write-code": [{ silent: true, files: { "../transcripts/build.jsonl": claudeStop } }, writeCodeStep] }, reason: "assistant, tool calls that did not run: Grep, Read" },
     { name: "a scout pane that stops again after the nudge wakes the orchestrator", phase: "scout", pane: "scout", status: 4, stops: 2,
       scenario: { scout: [{ silent: true, files: { "../copilot/{ID}/events.jsonl": copilotStop } }, { silent: true }] }, reason: "assistant.turn_end, tool calls that did not run: grep, view" },
+    { name: "a build pane that works again in the wait of 15 minutes gets no nudge, and then writes its answer", phase: "write-code", pane: "build", status: 0, stops: 0,
+      scenario: { "write-code": [{ silent: true, after: "work" }, writeCodeStep] } },
   ].map((c) => ({
     name: `${c.name}, and run.log gives the reason of each stop from the transcript`,
     items: ["FIRST First workflow."],
@@ -392,10 +414,14 @@ const cases = [
     check: (r, out) => {
       assert.equal(out.status, c.status, out.stderr);
       const runLog = readFileSync(join(r.root, "harness/out/run.log"), "utf8");
-      assert.equal(runLog.split(`FIRST ${c.phase} 1: stop with no answer: last event 2999-01-01T00:02:00Z ${c.reason}\n`).length - 1, c.stops, runLog);
+      const stops = runLog.split("\n").filter((line) => line.includes(`FIRST ${c.phase} 1: stop with no answer: `));
+      assert.deepEqual(stops.map((line) => line.split(": stop with no answer: ")[1]), Array(c.stops).fill(`last event 2999-01-01T00:02:00Z ${c.reason}`), runLog);
       const nudges = r.tuios().filter((a) => a[0] === "send-text" && a.at(-1).startsWith("Your turn ended"));
-      assert.deepEqual(nudges.map((a) => a.at(-1)), [`Your turn ended before you wrote your answer. Continue the job of \`harness/out/FIRST/${c.phase}-prompt.md\`, write the answer file that it names, then stop. Do the actions with tool calls. Do not end your turn until the answer file exists.`]);
-      assert.match(runLog, new RegExp(`BYPASS FIRST ${c.phase} 1: type the nudge into the pane ${c.pane};`));
+      assert.deepEqual(nudges.map((a) => a.at(-1)), c.stops ? [`Your turn ended before you wrote your answer. Continue the job of \`harness/out/FIRST/${c.phase}-prompt.md\`, write the answer file that it names, then stop. Do the actions with tool calls. Do not end your turn until the answer file exists.`] : []);
+      assert.equal(new RegExp(`BYPASS FIRST ${c.phase} 1: type the nudge into the pane ${c.pane};`).test(runLog), c.stops > 0);
+      const timeouts = (until) => r.tuios().filter((a) => a[0] === "wait-for" && a[1] === "agent-state" && a.includes(c.pane) && a.includes(until)).map((a) => Number(a[a.indexOf("--timeout") + 1]));
+      assert.ok(timeouts("idle,done,needs_input")[0] > 59 * 60_000 && timeouts("idle,done,needs_input")[0] <= 60 * 60_000, `the first wait for the answer is 60 minutes: ${timeouts("idle,done,needs_input")}`);
+      assert.ok(timeouts("working").includes(15 * 60_000), `the wait for work after a stop is 15 minutes: ${timeouts("working")}`);
       if (c.status === 4) assert.equal(JSON.parse(readFileSync(join(r.root, "harness/out/wake.json"), "utf8")).why, `the pane ${c.pane} stopped again with no answer after the nudge`);
       else assert.equal(r.plan().FIRST, true);
     },
@@ -443,10 +469,13 @@ const cases = [
       for (const line of runLog) assert.match(line, /^\d{4}-\d\d-\d\d \d\d:\d\d:\d\d[+-]\d\d:\d\d \S/);
     },
   },
-  {
-    name: "needs_input in a pane ends build-plan with exit code 4",
+  ...[
+    { name: "needs_input in a pane", step: { state: "needs_input" } },
+    { name: "needs_input in the wait of 15 minutes for work gives no nudge to the pane and", step: { silent: true, after: "needs_input" } },
+  ].map((c) => ({
+    name: `${c.name} ends build-plan with exit code 4`,
     items: ["FIRST First workflow."],
-    scenario: { "size-item": [one], "write-tests": [writeTestsStep], "write-code": [{ state: "needs_input" }] },
+    scenario: { "size-item": [one], "write-tests": [writeTestsStep], "write-code": [c.step] },
     args: "build-plan --panes tuios",
     check: (r, out) => {
       assert.equal(out.status, 4);
@@ -454,8 +483,9 @@ const cases = [
       assert.match(wake.why, /^needs_input in the pane build: .*Allow the command\?/);
       assert.equal(wake.receipt.phase, "write-code");
       assert.ok(existsSync(join(r.root, "harness/out/state.json")), "the step stays active");
+      assert.deepEqual(r.tuios().filter((a) => a[0] === "send-text" && a.at(-1).startsWith("Your turn ended")), [], "no nudge");
     },
-  },
+  })),
   {
     name: "the size-item, write-code and review steps get the design rule of the axiomatic summary",
     items: ["FIRST First workflow."],

@@ -904,7 +904,8 @@ function makeHarness(root) {
     const tuios = (...args) => { const r = spawnSync(bin, [...pre, ...args], { cwd: root, encoding: "utf8" }); try { return JSON.parse(r.stdout); } catch { return { error: `${r.stdout ?? ""}${r.stderr ?? ""}`.trim() || "no output" }; } };
     const state = () => tuios("get-agent-state", "-s", session, "-w", name, "--json");
     const type = (text) => { tuios("send-text", "-s", session, "-w", name, text); tuios("send-keys", "-s", session, "-w", name, "enter"); };
-    const minimize = () => tuios("set-window", "-s", session, "-w", name, "--minimize");
+    const minimize = () => { const r = tuios("set-window", "-s", session, "-w", name, "--minimize", "--json"); if (r.error) log(`the pane ${name} stays visible: set-window --minimize gives an error: ${r.error}`); };
+    const asks = () => `needs_input in the pane ${name}: ${JSON.stringify(tuios("peek-prompt", "-s", session, "-w", name, "--json"))}`;
     const missing = (pattern) => (tuios("wait-for", "window-output", "-s", session, "-w", name, "--pattern", pattern, "--timeout", "15000", "--json").error ? `no "${pattern}" in 15 s` : null);
     const model = MODEL_IDS[st.model] ?? st.model;
     const job = `Read the file \`${st.prompt}\` and do the job that it gives. Write your answer to \`${st.answer}\`. Then stop.`;
@@ -933,6 +934,8 @@ function makeHarness(root) {
     else if (state().error) startFresh("tuios get-agent-state gives an error");
     else {
       type(`/model ${model}`);
+      const ask = missing("Switch model\\?|Set model to") ? {} : tuios("peek-prompt", "-s", session, "-w", name, "--json");
+      if (ask.lines?.join("\n").includes("Switch model?")) tuios("respond", "-s", session, "-w", name, "--prompt-id", ask.prompt_id, "choose", "1", "--json");
       const cold = missing("Set model to") ?? (type(`/effort ${st.effort}`), missing(`Set effort level to ${st.effort}`));
       if (!cold) { type(`Read \`${st.prompt}\` again. It has feedback on your last try. Repair the work, write your answer file, then stop.`); bypass(`type the repair text into the warm pane ${name}`); }
       else startFresh(cold);
@@ -950,7 +953,7 @@ function makeHarness(root) {
       const now = state();
       if (now.error) return `the pane ${name} is gone`;
       if (waited.error) continue;
-      if (now.state === "needs_input") return `needs_input in the pane ${name}: ${JSON.stringify(tuios("peek-prompt", "-s", session, "-w", name, "--json"))}`;
+      if (now.state === "needs_input") return asks();
       if (existsSync(answer)) {
         if (json(answer, null) === null) return `the answer file ${st.answer} is not valid JSON`;
         bypass(`run check-answer after the answer of the pane ${name}`);
@@ -958,6 +961,7 @@ function makeHarness(root) {
       }
       // The worker can wait for its own agents. A stop is 15 minutes with no work and no answer: the first stop gets one nudge, the second wakes the orchestrator.
       if (!toWork(Math.min(15 * 60_000, end - Date.now())).error || existsSync(answer) || Date.now() >= end) continue;
+      if (state().state === "needs_input") return asks();
       stopped();
       if (nudged) return `the pane ${name} stopped again with no answer after the nudge`;
       type(`Your turn ended before you wrote your answer. Continue the job of \`${st.prompt}\`, write the answer file that it names, then stop. Do the actions with tool calls. Do not end your turn until the answer file exists.`);
