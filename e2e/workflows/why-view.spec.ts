@@ -1,7 +1,10 @@
 import { expect, test } from "../engine";
 import type { Locator, Page } from "@playwright/test";
 import { createSocket } from "node:dgram";
+import { isDeepStrictEqual } from "node:util";
 import { send, sent } from "../api";
+import { expectFade, timeOf, type Checked, type Recording } from "../checks";
+import type { Frame } from "../frames";
 import { barControls, expectDeskEdge, expectHeldThumbs, expectPinkText, expectRedButton, useLayout } from "../layout";
 
 const OUTPUT = 12;
@@ -580,6 +583,100 @@ const LIME_DRUMS: Lit = { ...LIME_ONLY, "1/1": 237, "1/2": 9, "1/3": 202, "1/4":
 /** The Strobe at its own Red 50%: 128 at 1/81. */
 const RED_HALF: Lit = { ...REST, "1/81": 128 };
 
+/** The Fade out of Cue stack 1 with Chase timing: the text in the field "Fade out", and the time in milliseconds. */
+const FADE_OUT = "2";
+const FADE_OUT_MS = 2000;
+/**
+ * Each cue of Cue stack 1 with Chase timing (A 50): its output, the palette that it refers to for the red channel of the Strobe, the red and the green of the Strobe,
+ * and its Fade in and its Hold together, in milliseconds. Cue 1 and Cue 3 keep the Fade in 0 s of a new cue (A 39), and Cue 1 and Cue 2 keep the Hold 1 s (A 49).
+ * The operator types the Fade in 0.4 s for Cue 2 and the Hold 1.5 s for Cue 3, so each cue has a different time. Cue 2 gives the red channel the value 0 of Lime.
+ */
+const CHASE = [
+  { lit: ORANGE_ONLY, palette: "Orange", strobe: { Red: 255, Green: 153 }, ms: 1000 },
+  { lit: LIME_DRUMS, palette: "Lime", strobe: { Red: 0, Green: 255 }, ms: 400 + 1000 },
+  { lit: RED_HALF, palette: undefined, strobe: { Red: 128, Green: 0 }, ms: 1500 },
+];
+type ChaseCue = (typeof CHASE)[number];
+/** The time from the start of a cue to the read of the test: in the Hold of each cue, after the Fade in of Cue 2 and before the end of the Hold of Cue 1. */
+const READ_MS = 700;
+/** In the order Random the test finds the cue of a step at the output. */
+const AT_OUTPUT = 0;
+/**
+ * The orders of Chase timing (A 52), each with the cue of each step that the test reads, from Cue 1 (A 50). The operator presses Stop in Running in the last step
+ * of Loop, Ping-pong and Random. One time stops by itself after the Hold of Cue 3.
+ */
+const ORDERS = [
+  { order: "Loop", cues: [1, 2, 3, 1, 2] },
+  { order: "Ping-pong", cues: [1, 2, 3, 2, 1] },
+  { order: "Random", cues: [1, AT_OUTPUT, AT_OUTPUT, AT_OUTPUT, AT_OUTPUT, AT_OUTPUT] },
+  { order: "One time", cues: [1, 2, 3] },
+] as const;
+
+/** The number of the cue of Cue stack 1 with Chase timing that has the values `lit` at the output. */
+function cueAt(lit: Lit): number {
+  const at = CHASE.findIndex((cue) => isDeepStrictEqual(cue.lit, lit));
+  expect(at, `the output ${JSON.stringify(lit)} has the values of a cue of Cue stack 1`).toBeGreaterThanOrEqual(0);
+  return at + 1;
+}
+
+/** Types `text` in the time field `field` and presses Enter. The field keeps the time. */
+async function typeTime(field: Locator, text: string) {
+  await field.fill(text);
+  await field.press("Enter");
+  await expect(field).toHaveValue(text);
+}
+
+/** The time of the first frame of `device` after the time `after` that is not the same as the frame at `after`. */
+function changeOf(frames: Frame[], device: string, after: number): number {
+  const own = frames.filter((frame) => frame.device === device);
+  const last = own.filter((frame) => timeOf(frame) <= after).at(-1);
+  const changed = own.find((frame) => timeOf(frame) > after && !isDeepStrictEqual(frame.channels, last?.channels));
+  if (!changed) throw new Error(`The output did not change after ${after} ms.`);
+  return timeOf(changed);
+}
+
+/**
+ * The checks of each frame of the Fade out of `cue` (A 40) after the time `before` in the Hold of the cue: from the first frame that changes, the red and the green
+ * of the Strobe go in a straight line from the values of the cue to 0 in the Fade out, and then stay at 0. The Fade out starts at the frame of the stop, 1 frame before that change.
+ */
+function fadeOutChecks(recording: Recording, device: string, before: number, cue: ChaseCue): Checked[] {
+  const start = changeOf(recording.frames, device, before);
+  return Object.entries(cue.strobe).map(([channel, value]) =>
+    expectFade(recording, { fixture: "Strobe", channel, from: start, to: start + FADE_OUT_MS, start: value, end: 0, tolerance: { frames: 1, value: 1 } }),
+  );
+}
+
+/**
+ * A slow connection between the desk and the engine: after `hold`, it holds the next answer to Why, and each answer after it, until `release`.
+ * The pictures still come through. The desk matches each answer to its request in order, so the answers after the held answer wait with it.
+ */
+async function slowConnection(page: Page, engine: string) {
+  let armed = false;
+  let held: (() => void)[] | undefined;
+  await page.routeWebSocket(`ws://${engine}/api`, (desk) => {
+    const server = desk.connectToServer();
+    server.onMessage((message) => {
+      const reply: unknown = JSON.parse(String(message));
+      const object = typeof reply === "object" && reply !== null;
+      const forward = () => desk.send(message);
+      if (held && !(object && ("Picture" in reply || "Changed" in reply || "Health" in reply))) held.push(forward);
+      else if (armed && object && "Why" in reply) [armed, held] = [false, [forward]];
+      else forward();
+    });
+  });
+  return {
+    hold: () => {
+      armed = true;
+    },
+    holding: () => held !== undefined,
+    release: () => {
+      const answers = held ?? [];
+      held = undefined;
+      for (const answer of answers) answer();
+    },
+  };
+}
+
 /** Presses the cell `channel` of `fixture` on the universe grid of the Patch: the Why view then shows that channel (A 28). */
 async function selectChannel(page: Page, channel: string, fixture: string) {
   await useLayout(page, "Patch");
@@ -631,145 +728,238 @@ async function recordCueInto(page: Page, engine: string, debug: Locator, n: numb
 // The operator sets the Timing of Cue stack 1 to Cue timing and starts it. The test reads each press at the output in the debug mode, and then the Why view of a channel:
 // - Cue 1: Cue 1 and the palette Orange. - Go: Cue 2 with Lime on the green channel and Drums on the pan and the tilt. - Go: Cue 3 with no line "Palette" on the red channel.
 // - Back: Cue 2 with Lime again. - Back: Cue 1 with Orange again, also with no new press on the channel. The playback and the cue stack stay the same.
-test("record Cue stack 1 with three cues, Cue 1 at the colour palette Orange, Cue 2 at the colour palette Lime and the position palette Drums, Cue 3 at its own Red 50%, and set Cue timing: the Why view names the active cue and its palette at the start and after each press on Go and Back, and the cue with its own value shows no palette", { tag: ["@WHY-CUE-GO"] }, async ({ page, engine: ENGINE }) => {
-  const udp = createSocket("udp4");
-  await new Promise<void>((bound) => udp.bind(0, "127.0.0.1", bound));
-  const to = `127.0.0.1:${udp.address().port}`;
-  try {
-    await page.goto(`/?engine=ws://${ENGINE}/api`);
-    await expect(page.getByTestId("status")).toHaveText("connected");
-    expect(await send(ENGINE, { SetOutput: { output: OUTPUT, kind: { Ddp: { address: to, color: "Rgbw" } }, universes: { first: 1, count: 1 }, rate: null } })).toBe("Accepted");
-    const debug = await debugOf(page, to);
-    await expectOutput(ENGINE, debug, REST);
+// WHY-CHASE-CUE (FR10.2, DP10.2): with Chase timing, the Why view names the cue at the output and its palette while the cue stack plays, and while it fades out after Stop.
+// It follows the output live with no new press. The operator stops Cue stack 1, sets Chase timing, types the Fade in 0.4 s for Cue 2, the Hold 1.5 s for Cue 3 and the Fade out 2 s.
+// The red channel of the Strobe stays selected. For each Order the operator starts Cue stack 1, and the test reads the output and the Why view in the Hold of each cue:
+// - Loop: Cue 1, Cue 2, Cue 3, Cue 1, Cue 2. - Ping-pong: Cue 1, Cue 2, Cue 3, Cue 2, Cue 1. - Random: Cue 1, then the cue at the output. - One time: Cue 1, Cue 2, Cue 3.
+// Cue 1 names Orange, Cue 2 names Lime, and Cue 3 has no line "Palette". The test reads in virtual time, so each read is at a known time of the chase.
+// Stop in Running in the last cue: half of the Fade out later the cue stack is past the end of that cue in its chase, but the output fades from that cue, and the Why view names it.
+// One time stops by itself after the Hold of Cue 3: in its Fade out the Why view names Cue 3. After each Fade out the output is at rest, and the Why view gives its home line.
+// At the end of the Fade out of One time the connection is slow: the answer to Why comes after the last picture. The Why view then asks again, so it gives its home line with no new frame.
+test("record Cue stack 1 with three cues, Cue 1 at the colour palette Orange, Cue 2 at the colour palette Lime and the position palette Drums, Cue 3 at its own Red 50%, and set Cue timing: the Why view names the active cue and its palette at the start and after each press on Go and Back, and the cue with its own value shows no palette; set Chase timing: in the orders Loop, Ping-pong, Random and One time the Why view of the selected channel follows the cue at the output and its palette with no new press, also in the Fade out after Stop and after the last cue of One time, and also when an answer to the Why view comes late", { tag: ["@WHY-CUE-GO", "@WHY-CHASE-CUE"] }, async ({ page, engine: ENGINE, network, clock, recording, check }) => {
+  // The output of OUT-DDP to a fake DDP device, in debug mode. The output is at rest. The mark keeps the patch and the output for the checks of the frames.
+  // The connection of the desk goes through a slow connection that holds no answer until the test asks for it.
+  const device = await network.plug("Strip");
+  const slow = await slowConnection(page, ENGINE);
+  await page.goto(`/?engine=ws://${ENGINE}/api`);
+  await expect(page.getByTestId("status")).toHaveText("connected");
+  expect(await send(ENGINE, { SetOutput: { output: OUTPUT, kind: { Ddp: { address: device.address, color: "Rgbw" } }, universes: { first: 1, count: 1 }, rate: "60" } })).toBe("Accepted");
+  const debug = await debugOf(page, device.address);
+  await expectOutput(ENGINE, debug, REST);
+  await clock.advance(100);
+  await recording.mark();
 
-    const programmer = page.getByRole("region", { name: "Programmer" });
-    const fixtures = programmer.getByRole("group", { name: "Fixtures", exact: true });
-    const strobe = fixtures.getByRole("button", { name: "Strobe", exact: true });
-    const mover = fixtures.getByRole("button", { name: "Mover", exact: true });
-    const execute = page.getByRole("region", { name: "Execute", exact: true });
-    const first = execute.getByRole("grid").getByRole("button", { name: /^Cue stack 1\b/ });
-    const cellOne = execute.getByRole("grid").getByRole("gridcell", { name: "Column 1, row 1", exact: true });
-    const why = page.getByRole("region", { name: "Why", exact: true });
-    const release = async () => (await barControls(page)).getByRole("button", { name: "Release", exact: true }).click();
-    /** The lines of Why for a channel of Cue stack 1 on its button in column 1, row 1. */
-    const lines = (channel: string, fixture: string, cue: number, palette?: string): Why => ({
-      Channel: channel, Fixture: fixture, Playback: "Button in column 1, row 1", "Cue stack": "Cue stack 1", Cue: `Cue ${cue}`, ...(palette === undefined ? {} : { Palette: palette }),
-    });
-    /** Presses Go or Back in the cell of Cue stack 1 in Execute. */
-    const press = async (button: "Go" | "Back") => {
-      await useLayout(page, "Show");
-      await cellOne.getByRole("button", { name: button, exact: true }).click();
-    };
-
-    // Record Cue 1: the Strobe at Red 100% and Green 60%, stored as the colour palette Orange. Release, then press Orange: the programmer refers to the palette.
-    // Record makes Cue stack 1, which runs: Orange at the output. Its button stops it, and the output is at rest.
-    await useLayout(page, "Programmer");
-    await toggle(strobe, true);
-    await faderTo(programmer, "Red", 100);
-    await faderTo(programmer, "Green", 60);
-    await expectOutput(ENGINE, debug, ORANGE_ONLY);
-    const orange = await storePalette(programmer, "colour", "Orange");
-    await release();
-    await expectOutput(ENGINE, debug, REST);
-    await useLayout(page, "Programmer");
-    await orange.click();
-    await expect(programmer.getByRole("alert")).toHaveCount(0);
-    await expectOutput(ENGINE, debug, ORANGE_ONLY);
-    await useLayout(page, "Programmer");
-    await programmer.getByRole("button", { name: "Record", exact: true }).click();
-    await expect(strobe).toHaveAttribute("aria-pressed", "false");
+  const programmer = page.getByRole("region", { name: "Programmer" });
+  const fixtures = programmer.getByRole("group", { name: "Fixtures", exact: true });
+  const strobe = fixtures.getByRole("button", { name: "Strobe", exact: true });
+  const mover = fixtures.getByRole("button", { name: "Mover", exact: true });
+  const execute = page.getByRole("region", { name: "Execute", exact: true });
+  const first = execute.getByRole("grid").getByRole("button", { name: /^Cue stack 1\b/ });
+  const cellOne = execute.getByRole("grid").getByRole("gridcell", { name: "Column 1, row 1", exact: true });
+  const why = page.getByRole("region", { name: "Why", exact: true });
+  const release = async () => (await barControls(page)).getByRole("button", { name: "Release", exact: true }).click();
+  /** The lines of Why for a channel of Cue stack 1 on its button in column 1, row 1. */
+  const lines = (channel: string, fixture: string, cue: number, palette?: string): Why => ({
+    Channel: channel, Fixture: fixture, Playback: "Button in column 1, row 1", "Cue stack": "Cue stack 1", Cue: `Cue ${cue}`, ...(palette === undefined ? {} : { Palette: palette }),
+  });
+  /** Presses Go or Back in the cell of Cue stack 1 in Execute. */
+  const press = async (button: "Go" | "Back") => {
     await useLayout(page, "Show");
-    await expect(cellOne.getByRole("button", { name: /^Cue stack 1\b/ })).toHaveCount(1);
-    await expect(first).toHaveAttribute("aria-pressed", "true");
-    await expectOutput(ENGINE, debug, ORANGE_ONLY);
-    await useLayout(page, "Show");
-    await toggle(first, false);
-    await expectOutput(ENGINE, debug, REST);
+    await cellOne.getByRole("button", { name: button, exact: true }).click();
+  };
 
-    // Record Cue 2: the Strobe at Green 100%, stored as the colour palette Lime, and the Mover at 500° pan and 150° tilt, stored as the position palette Drums.
-    // The programmer refers to both palettes. Record in the options of Cue stack 1 adds Cue 2.
-    await useLayout(page, "Programmer");
-    await toggle(strobe, true);
-    await faderTo(programmer, "Green", 100);
-    await expectOutput(ENGINE, debug, LIME_ONLY);
-    const lime = await storePalette(programmer, "colour", "Lime");
-    await release();
-    await expectOutput(ENGINE, debug, REST);
-    await useLayout(page, "Programmer");
-    await lime.click();
-    await expect(programmer.getByRole("alert")).toHaveCount(0);
-    await expectOutput(ENGINE, debug, LIME_ONLY);
-    await useLayout(page, "Programmer");
-    await toggle(mover, true);
-    await degreesTo(programmer.getByRole("slider", { name: "Pan", exact: true }), 500);
-    await degreesTo(programmer.getByRole("slider", { name: "Tilt", exact: true }), 150);
-    await expectOutput(ENGINE, debug, LIME_DRUMS);
-    const drums = await storePalette(programmer, "position", "Drums");
-    await drums.click();
-    await expect(programmer.getByRole("alert")).toHaveCount(0);
-    await expectOutput(ENGINE, debug, LIME_DRUMS);
-    await recordCueInto(page, ENGINE, debug, 2);
+  // Record Cue 1: the Strobe at Red 100% and Green 60%, stored as the colour palette Orange. Release, then press Orange: the programmer refers to the palette.
+  // Record makes Cue stack 1, which runs: Orange at the output. Its button stops it, and the output is at rest.
+  await useLayout(page, "Programmer");
+  await toggle(strobe, true);
+  await faderTo(programmer, "Red", 100);
+  await faderTo(programmer, "Green", 60);
+  await expectOutput(ENGINE, debug, ORANGE_ONLY);
+  const orange = await storePalette(programmer, "colour", "Orange");
+  await release();
+  await expectOutput(ENGINE, debug, REST);
+  await useLayout(page, "Programmer");
+  await orange.click();
+  await expect(programmer.getByRole("alert")).toHaveCount(0);
+  await expectOutput(ENGINE, debug, ORANGE_ONLY);
+  await useLayout(page, "Programmer");
+  await programmer.getByRole("button", { name: "Record", exact: true }).click();
+  await expect(strobe).toHaveAttribute("aria-pressed", "false");
+  await useLayout(page, "Show");
+  await expect(cellOne.getByRole("button", { name: /^Cue stack 1\b/ })).toHaveCount(1);
+  await expect(first).toHaveAttribute("aria-pressed", "true");
+  await expectOutput(ENGINE, debug, ORANGE_ONLY);
+  await useLayout(page, "Show");
+  await toggle(first, false);
+  await expectOutput(ENGINE, debug, REST);
 
-    // Record Cue 3: the Strobe at its own Red 50%, 128 at 1/81. It refers to no palette.
-    await useLayout(page, "Programmer");
-    await toggle(strobe, true);
-    await faderTo(programmer, "Red", 50);
-    await expectOutput(ENGINE, debug, RED_HALF);
-    await recordCueInto(page, ENGINE, debug, 3);
+  // Record Cue 2: the Strobe at Green 100%, stored as the colour palette Lime, and the Mover at 500° pan and 150° tilt, stored as the position palette Drums.
+  // The programmer refers to both palettes. Record in the options of Cue stack 1 adds Cue 2.
+  await useLayout(page, "Programmer");
+  await toggle(strobe, true);
+  await faderTo(programmer, "Green", 100);
+  await expectOutput(ENGINE, debug, LIME_ONLY);
+  const lime = await storePalette(programmer, "colour", "Lime");
+  await release();
+  await expectOutput(ENGINE, debug, REST);
+  await useLayout(page, "Programmer");
+  await lime.click();
+  await expect(programmer.getByRole("alert")).toHaveCount(0);
+  await expectOutput(ENGINE, debug, LIME_ONLY);
+  await useLayout(page, "Programmer");
+  await toggle(mover, true);
+  await degreesTo(programmer.getByRole("slider", { name: "Pan", exact: true }), 500);
+  await degreesTo(programmer.getByRole("slider", { name: "Tilt", exact: true }), 150);
+  await expectOutput(ENGINE, debug, LIME_DRUMS);
+  const drums = await storePalette(programmer, "position", "Drums");
+  await drums.click();
+  await expect(programmer.getByRole("alert")).toHaveCount(0);
+  await expectOutput(ENGINE, debug, LIME_DRUMS);
+  await recordCueInto(page, ENGINE, debug, 2);
 
-    // Set the Timing of Cue stack 1 to Cue timing in its options (A 54), then start it with its button: it stays on Cue 1, Orange at the output.
+  // Record Cue 3: the Strobe at its own Red 50%, 128 at 1/81. It refers to no palette.
+  await useLayout(page, "Programmer");
+  await toggle(strobe, true);
+  await faderTo(programmer, "Red", 50);
+  await expectOutput(ENGINE, debug, RED_HALF);
+  await recordCueInto(page, ENGINE, debug, 3);
+
+  // Set the Timing of Cue stack 1 to Cue timing in its options (A 54), then start it with its button: it stays on Cue 1, Orange at the output.
+  await inOptionsOfStack(page, async (options) => {
+    const radio = options.getByRole("radiogroup", { name: "Timing", exact: true }).getByRole("radio", { name: "Cue timing", exact: true });
+    await radio.click();
+    await expect(radio).toHaveAttribute("aria-checked", "true");
+  });
+  await expectOutput(ENGINE, debug, REST);
+  await useLayout(page, "Show");
+  await expect(cellOne.getByRole("button", { name: "Go", exact: true })).toHaveCount(1);
+  await expect(cellOne.getByRole("button", { name: "Back", exact: true })).toHaveCount(1);
+  await toggle(first, true);
+  await expectOutput(ENGINE, debug, ORANGE_ONLY);
+
+  // Cue 1: Why names Cue 1 and the palette Orange for the red channel and the green channel of the Strobe. The green channel stays selected for the next press.
+  await selectChannel(page, "1/81", "Strobe");
+  await expectWhy(why, lines("1/81", "Strobe", 1, "Orange"));
+  await selectChannel(page, "1/82", "Strobe");
+  await expectWhy(why, lines("1/82", "Strobe", 1, "Orange"));
+
+  // Go: Cue 2 at the output, Lime and Drums. The Why view of the green channel follows with no new press on the channel: Cue 2 and Lime, and no more Orange.
+  // The pan and the tilt of the Mover name Cue 2 and the palette Drums.
+  await press("Go");
+  await expectOutput(ENGINE, debug, LIME_DRUMS);
+  await expectWhy(why, lines("1/82", "Strobe", 2, "Lime"));
+  for (const channel of ["1/1", "1/3"]) {
+    await selectChannel(page, channel, "Mover");
+    await expectWhy(why, lines(channel, "Mover", 2, "Drums"));
+  }
+  await expectOutput(ENGINE, debug, LIME_DRUMS);
+
+  // Go: Cue 3 at the output, its own Red 50% with the Mover at rest. The Why view of the red channel names Cue 3 and has no line "Palette": the Orange of Cue 1 does not stay.
+  await press("Go");
+  await expectOutput(ENGINE, debug, RED_HALF);
+  await selectChannel(page, "1/81", "Strobe");
+  await expectWhy(why, lines("1/81", "Strobe", 3));
+  await expectOutput(ENGINE, debug, RED_HALF);
+
+  // Back: Cue 2 at the output. The green channel names Cue 2 and Lime, and the pan names Cue 2 and Drums.
+  await press("Back");
+  await expectOutput(ENGINE, debug, LIME_DRUMS);
+  await selectChannel(page, "1/1", "Mover");
+  await expectWhy(why, lines("1/1", "Mover", 2, "Drums"));
+  await selectChannel(page, "1/82", "Strobe");
+  await expectWhy(why, lines("1/82", "Strobe", 2, "Lime"));
+
+  // Back: Cue 1 at the output. The green channel stays selected and follows with no new press: Cue 1 and Orange again. The red channel names Cue 1 and Orange.
+  await press("Back");
+  await expectOutput(ENGINE, debug, ORANGE_ONLY);
+  await expectWhy(why, lines("1/82", "Strobe", 1, "Orange"));
+  await selectChannel(page, "1/81", "Strobe");
+  await expectWhy(why, lines("1/81", "Strobe", 1, "Orange"));
+  await expectOutput(ENGINE, debug, ORANGE_ONLY);
+
+  // WHY-CHASE-CUE: stop Cue stack 1 with its button. Its Fade out is 0 s, so the output is at rest at once.
+  await useLayout(page, "Show");
+  await toggle(first, false);
+  await expectOutput(ENGINE, debug, REST);
+
+  // Set the Timing of Cue stack 1 to Chase timing in its options (A 54). Type the Fade in 0.4 s for Cue 2, the Hold 1.5 s for Cue 3 and the Fade out 2 s (A 40, A 49).
+  // The Order is Loop, as for each new cue stack (A 52). Cue stack 1 does not start: the output is at rest.
+  await inOptionsOfStack(page, async (options) => {
+    const radio = options.getByRole("radiogroup", { name: "Timing", exact: true }).getByRole("radio", { name: "Chase timing", exact: true });
+    await radio.click();
+    await expect(radio).toHaveAttribute("aria-checked", "true");
+    await typeTime(options.getByRole("group", { name: "Cue 2", exact: true }).getByLabel("Fade in", { exact: true }), "0.4");
+    await typeTime(options.getByRole("group", { name: "Cue 3", exact: true }).getByLabel("Hold", { exact: true }), "1.5");
+    await typeTime(options.getByLabel("Fade out", { exact: true }), FADE_OUT);
+    await expect(options.getByRole("radiogroup", { name: "Order", exact: true }).getByRole("radio", { name: "Loop", exact: true })).toHaveAttribute("aria-checked", "true");
+  });
+  await expectOutput(ENGINE, debug, REST);
+
+  const stop = page.getByRole("region", { name: "Running", exact: true }).getByRole("button", { name: "Stop", exact: true });
+  /** Advances the engine time to `at`, in whole milliseconds. */
+  const advanceTo = async (at: number) => clock.advance(Math.round(at - (await clock.now())));
+  for (const { order, cues } of ORDERS) {
+    // Set the Order in the options of Cue stack 1. Cue stack 1 does not start: the output is at rest.
     await inOptionsOfStack(page, async (options) => {
-      const radio = options.getByRole("radiogroup", { name: "Timing", exact: true }).getByRole("radio", { name: "Cue timing", exact: true });
+      const radio = options.getByRole("radiogroup", { name: "Order", exact: true }).getByRole("radio", { name: order, exact: true });
       await radio.click();
       await expect(radio).toHaveAttribute("aria-checked", "true");
     });
     await expectOutput(ENGINE, debug, REST);
+
+    // Start Cue stack 1 with its button. The red channel of the Strobe stays selected. In the Hold of each cue the output has the values of the cue, and the Why view names
+    // the cue and its palette with no new press: Orange for Cue 1, Lime for Cue 2 also with the red at 0, and no line "Palette" for Cue 3. In the order Random the cue comes from the output.
     await useLayout(page, "Show");
-    await expect(cellOne.getByRole("button", { name: "Go", exact: true })).toHaveCount(1);
-    await expect(cellOne.getByRole("button", { name: "Back", exact: true })).toHaveCount(1);
     await toggle(first, true);
-    await expectOutput(ENGINE, debug, ORANGE_ONLY);
-
-    // Cue 1: Why names Cue 1 and the palette Orange for the red channel and the green channel of the Strobe. The green channel stays selected for the next press.
-    await selectChannel(page, "1/81", "Strobe");
-    await expectWhy(why, lines("1/81", "Strobe", 1, "Orange"));
-    await selectChannel(page, "1/82", "Strobe");
-    await expectWhy(why, lines("1/82", "Strobe", 1, "Orange"));
-
-    // Go: Cue 2 at the output, Lime and Drums. The Why view of the green channel follows with no new press on the channel: Cue 2 and Lime, and no more Orange.
-    // The pan and the tilt of the Mover name Cue 2 and the palette Drums.
-    await press("Go");
-    await expectOutput(ENGINE, debug, LIME_DRUMS);
-    await expectWhy(why, lines("1/82", "Strobe", 2, "Lime"));
-    for (const channel of ["1/1", "1/3"]) {
-      await selectChannel(page, channel, "Mover");
-      await expectWhy(why, lines(channel, "Mover", 2, "Drums"));
+    let at = await clock.now();
+    let cue = 1;
+    for (const step of cues) {
+      await useLayout(page, "Patch");
+      await advanceTo(at + READ_MS);
+      cue = step === AT_OUTPUT ? cueAt((await litAt(ENGINE)).lit) : step;
+      await expectWhy(why, lines("1/81", "Strobe", cue, CHASE[cue - 1].palette));
+      await expectOutput(ENGINE, debug, CHASE[cue - 1].lit);
+      at += CHASE[cue - 1].ms;
     }
-    await expectOutput(ENGINE, debug, LIME_DRUMS);
+    const before = await clock.now();
 
-    // Go: Cue 3 at the output, its own Red 50% with the Mover at rest. The Why view of the red channel names Cue 3 and has no line "Palette": the Orange of Cue 1 does not stay.
-    await press("Go");
-    await expectOutput(ENGINE, debug, RED_HALF);
-    await selectChannel(page, "1/81", "Strobe");
-    await expectWhy(why, lines("1/81", "Strobe", 3));
-    await expectOutput(ENGINE, debug, RED_HALF);
+    if (order === "One time") {
+      // One time: after the Hold of Cue 3, Cue stack 1 stops by itself with its Fade out (A 52). Half of the Fade out later the output still fades from Cue 3,
+      // and the Why view names Cue 3 with no line "Palette".
+      await useLayout(page, "Patch");
+      await advanceTo(at + FADE_OUT_MS / 2);
+      await expectWhy(why, lines("1/81", "Strobe", cue));
+      // The connection becomes slow: the next answer to Why stays on its way until the Fade out ends and the output is at rest. When that late answer comes, the Why view
+      // asks again for the picture that came in the meantime, so it gives its home line with no new press and no new engine frame.
+      slow.hold();
+      await clock.advance(100);
+      await expect.poll(slow.holding).toBe(true);
+      await advanceTo(at + FADE_OUT_MS + 500);
+      await expect.poll(() => litAt(ENGINE)).toEqual({ first: 1, full: true, lit: REST });
+      const ended = await clock.now();
+      slow.release();
+      await expect(why.getByText(HOME_LINE, { exact: true })).toHaveCount(1);
+      expect(await clock.now(), "the Why view gives its home line with no new engine frame").toBe(ended);
+      // The debug mode of the output asks for the DMX values again only at a new picture. Thus the engine time moves on 0.1 s before the test reads the debug mode.
+      await clock.advance(100);
+    } else {
+      // Press Stop in Running in the Hold of the cue: Running removes Cue stack 1 at once, and the output fades out from the cue (A 40). Half of the Fade out later
+      // the cue stack is past the end of that cue in its chase, but the output still fades from that cue. The Why view names that cue and its palette.
+      await useLayout(page, "Show");
+      await stop.click();
+      await expect(stop).toHaveCount(0);
+      await useLayout(page, "Patch");
+      await clock.advance(FADE_OUT_MS / 2);
+      await expectWhy(why, lines("1/81", "Strobe", cue, CHASE[cue - 1].palette));
+      // After the Fade out no cue stack controls the red channel: the Why view gives its home line with no new press.
+      await clock.advance(FADE_OUT_MS / 2 + 500);
+      await expect(why.getByText(HOME_LINE, { exact: true })).toHaveCount(1);
+    }
 
-    // Back: Cue 2 at the output. The green channel names Cue 2 and Lime, and the pan names Cue 2 and Drums.
-    await press("Back");
-    await expectOutput(ENGINE, debug, LIME_DRUMS);
-    await selectChannel(page, "1/1", "Mover");
-    await expectWhy(why, lines("1/1", "Mover", 2, "Drums"));
-    await selectChannel(page, "1/82", "Strobe");
-    await expectWhy(why, lines("1/82", "Strobe", 2, "Lime"));
-
-    // Back: Cue 1 at the output. The green channel stays selected and follows with no new press: Cue 1 and Orange again. The red channel names Cue 1 and Orange.
-    await press("Back");
-    await expectOutput(ENGINE, debug, ORANGE_ONLY);
-    await expectWhy(why, lines("1/82", "Strobe", 1, "Orange"));
-    await selectChannel(page, "1/81", "Strobe");
-    await expectWhy(why, lines("1/81", "Strobe", 1, "Orange"));
-    await expectOutput(ENGINE, debug, ORANGE_ONLY);
-  } finally {
-    udp.close();
+    // Each frame of the Fade out goes in a straight line from the cue that the Why view named to 0. The output is at rest, and Cue stack 1 is stopped.
+    for (const checked of fadeOutChecks(recording.read(), device.name, before, CHASE[cue - 1])) check(checked);
+    await expectOutput(ENGINE, debug, REST);
+    await useLayout(page, "Show");
+    await expect(first).toHaveAttribute("aria-pressed", "false");
   }
 });

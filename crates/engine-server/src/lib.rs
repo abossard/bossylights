@@ -48,8 +48,8 @@ use engine::{Begun, Engine, Hand, ProjectView, Sender, Sends, Snapshot, TickStat
 use engine_core::{
     Button, ChannelLevel, ChannelNumbers, ColourPalette, Command, Cue, Definition, GroupMaster,
     Grouped, HeldLight, Kind, LookChaseOrder, LookFadeOut, LookPriority, LookSoloGroup, LookTiming,
-    OutputNumber, Patched, Play, Position, PositionPalette, Project, ProjectOutput, Real, Refusal,
-    Rgb, SavedLook, ShowFile, StackTiming, StoredLayout, Text,
+    OutputNumber, Patched, Play, PlayState, Position, PositionPalette, Project, ProjectOutput,
+    Real, Refusal, Rgb, SavedLook, ShowFile, StoredLayout, Text,
 };
 use library::Shelf;
 use looks::Looks;
@@ -407,7 +407,8 @@ struct Picture {
     timings: Arc<[LookTiming]>,
     default_fade_out: Real,
     layouts: Arc<[StoredLayout]>,
-    /// Compare authored revisions for deltas without pinning their compiled plans.
+    /// Compare authored revisions for deltas without pinning their compiled plans. Why
+    /// reads the plan of a play through it ([`shown_cue`]).
     source: Weak<Looks>,
     /// What the grabs hold, in light order.
     held: Arc<[Held]>,
@@ -1520,31 +1521,31 @@ fn why(picture: &Picture, channel: ChannelNumbers) -> Option<String> {
     json(&Reply::Why { channel, origin })
 }
 
-/// The cue that `play` shows, counted from 1, with its values. A cue stack with Cue timing
-/// shows the cue of its last Go or Back, and a cue past the last cue shows as the last cue
-/// (A 55). A cue stack with Chase timing shows Cue 1 for now. A pattern has no cue.
+/// The cue that `play` shows in the picture's frame, counted from 1, with its values: the cue
+/// that its plan offers at the time of the frame ([`looks::Plan::shown_cue`]). A cue stack
+/// with Cue timing shows the cue of its last Go or Back (A 55). A cue stack with Chase
+/// timing shows the cue of its chase, and in its Fade out the cue at its stop, as the tick
+/// samples it. A kept play keeps a time that the picture does not have: with Chase timing
+/// it has no cue. A pattern has no cue.
 fn shown_cue<'a>(picture: &'a Picture, play: &Play) -> Option<(u16, &'a Cue)> {
-    let mut cues = picture
+    let since = match play.state {
+        PlayState::Playing => Some(picture.snapshot.now().saturating_sub(play.begun)),
+        PlayState::FadingOut { since, .. } => Some(since.saturating_sub(play.begun)),
+        PlayState::Kept | PlayState::Waiting { .. } => None,
+    };
+    let plan = picture.source.upgrade()?.plan(play.look).ok()?;
+    let at = plan.shown_cue(play.step, since)?;
+    let number = u16::try_from(at).ok()?.checked_add(1)?;
+    picture
         .looks
         .iter()
         .filter(|saved| saved.look == play.look)
         .filter_map(|saved| match &saved.definition {
             Definition::Cue(cue) => Some(cue),
             Definition::Pattern(_) => None,
-        });
-    let last = cues.clone().count().checked_sub(1)?;
-    let timing = picture
-        .timings
-        .iter()
-        .find(|each| each.look == play.look)
-        .map(|each| each.timing)
-        .unwrap_or_default();
-    let at = match timing {
-        StackTiming::Cue => usize::from(play.step.cue).min(last),
-        StackTiming::Chase => 0,
-    };
-    let number = u16::try_from(at).ok()?.checked_add(1)?;
-    cues.nth(at).map(|cue| (number, cue))
+        })
+        .nth(at)
+        .map(|cue| (number, cue))
 }
 
 /// The answer to `Sent`: the last bytes of the device that the output opened, from the

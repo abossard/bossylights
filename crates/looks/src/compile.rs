@@ -388,6 +388,19 @@ impl Stack {
         };
         (cue, fade_in)
     }
+
+    /// Where the cue stack is `since` its start: with chase timing the cue of the chase
+    /// ([`Self::chase`]), with cue timing the cue of `step` ([`Self::step`]), which has no
+    /// cue before it to fade from.
+    fn at(&self, step: CueStep, since: Duration) -> (usize, Option<usize>, Progress) {
+        match self.timing {
+            StackTiming::Chase => self.chase(since),
+            StackTiming::Cue => {
+                let (cue, fade_in) = self.step(step, since);
+                (cue, None, fade_in)
+            }
+        }
+    }
 }
 
 /// The cue stack of a plan with each cue stack that its cues refer to, also through other
@@ -698,6 +711,19 @@ impl Plan {
         }
     }
 
+    /// The cue that [`Self::offer`] offers `since` the start of the cue stack, counted from 0
+    /// ([`Stack::at`]): with chase timing the cue of the chase at that time (A 50, A 52), with
+    /// cue timing the cue of `step` (A 55). `since` is `None` when the time is not known: then
+    /// a cue stack with chase timing has no cue. A timed plan has no cue.
+    pub fn shown_cue(&self, step: CueStep, since: Option<Duration>) -> Option<usize> {
+        match &self.kind {
+            PlanKind::Cues(cues) if cues.top.timing == StackTiming::Cue || since.is_some() => {
+                Some(cues.top.at(step, since.unwrap_or_default()).0)
+            }
+            PlanKind::Cues(_) | PlanKind::Timed(_) => None,
+        }
+    }
+
     /// Whether the plan can stop by itself: a cue stack with chase timing and the order One
     /// time (A 52).
     pub fn ends(&self) -> bool {
@@ -780,13 +806,7 @@ impl Plan {
         match &self.kind {
             PlanKind::Cues(cues) => {
                 let stack = &cues.top;
-                let (now, before, fade_in) = match stack.timing {
-                    StackTiming::Chase => stack.chase(since),
-                    StackTiming::Cue => {
-                        let (cue, fade_in) = stack.step(step, since);
-                        (cue, None, fade_in)
-                    }
-                };
+                let (now, before, fade_in) = stack.at(step, since);
                 let Some((leaf, later)) = stack
                     .cues
                     .get(now)
