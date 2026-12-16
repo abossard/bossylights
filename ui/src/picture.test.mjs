@@ -7,7 +7,9 @@ const read = { Read: { read: 10, failed: 1 } };
 const none = { outputs: [null, null] };
 const ddp = { outputs: [{ Kind: { kind: { Ddp: { address: "127.0.0.1:4048", color: "Rgb" } } } }, null] };
 const saved = [{ look: 2, name: "Cue stack 2", cue: { entries: [] } }];
-const picture = { show: "Kept", looks: saved, buttons: [{ look: 2, page: 1, cell: [1, 1], columns: 1, rows: 1, press: "Hybrid", held: "AtOnce", playback: "Button" }], pages: 1, locked: false, priorities: [{ look: 2, priority: "Normal" }], fade_outs: [{ look: 2, seconds: 0 }], solo_groups: [{ look: 2, group: "Front" }], chase_orders: [{ look: 2, order: "PingPong" }], timings: [{ look: 2, timing: "Cue" }], default_fade_out: 0, layouts: [], state: state(1), project: none, library: "Reading", universes: [[0, 0, 0], [0, 0, 0]], frame: [[0, 0, 0], [0, 0, 0]], patch: [], groups: [], group_masters: [], palettes: [], position_palettes: [], lights: [], adapters: 0, ddp: [] };
+const picture = { show: "Kept", looks: saved, buttons: [{ look: 2, page: 1, cell: [1, 1], columns: 1, rows: 1, press: "Hybrid", held: "AtOnce", playback: "Button" }], pages: 1, locked: false, priorities: [{ look: 2, priority: "Normal" }], fade_outs: [{ look: 2, seconds: 0 }], solo_groups: [{ look: 2, group: "Front" }], chase_orders: [{ look: 2, order: "PingPong" }], timings: [{ look: 2, timing: "Cue" }], default_fade_out: 0, layouts: [], state: state(1), project: none, library: "Reading", universes: [[0, 0, 0], [0, 0, 0]], frame: [[0, 0, 0], [0, 0, 0]], patch: [], groups: [], group_masters: [], palettes: [], position_palettes: [], lights: [], adapters: 0, ddp: [], unread: [] };
+// A Changed reply with no new part of Execute.
+const sameExecute = { buttons: null, pages: null, locked: null, priorities: null, fade_outs: null, solo_groups: null, chase_orders: null, timings: null, default_fade_out: null };
 
 // [picture before, reply, picture after]
 const table = [
@@ -22,8 +24,8 @@ const table = [
   [undefined, { Changed: { state: state(2), project: none, library: read, show: "NotSaved", channels: [], frame: [], patch: null, groups: null, group_masters: null, palettes: null, position_palettes: null, lights: [], adapters: 0, ddp: [] } }, undefined],
   [
     picture,
-    { Changed: { state: state(2), project: ddp, library: read, show: "NotSaved", channels: [], frame: [[0, 7, 0]], patch: null, groups: null, group_masters: null, palettes: null, position_palettes: null, lights: [], adapters: 2, ddp: ["127.0.0.1:4048"] } },
-    { looks: saved, buttons: picture.buttons, pages: picture.pages, locked: picture.locked, priorities: picture.priorities, fade_outs: picture.fade_outs, solo_groups: picture.solo_groups, chase_orders: picture.chase_orders, timings: picture.timings, default_fade_out: picture.default_fade_out, layouts: picture.layouts, state: state(2), project: ddp, library: read, show: "NotSaved", universes: picture.universes, frame: [[0, 7, 0]], patch: [], groups: [], group_masters: [], palettes: [], position_palettes: [], lights: [], adapters: 2, ddp: ["127.0.0.1:4048"] },
+    { Changed: { state: state(2), project: ddp, library: read, show: "NotSaved", channels: [], frame: [[0, 7, 0]], patch: null, groups: null, group_masters: null, palettes: null, position_palettes: null, lights: [], adapters: 2, ddp: ["127.0.0.1:4048"], ...sameExecute } },
+    { looks: saved, buttons: picture.buttons, pages: picture.pages, locked: picture.locked, priorities: picture.priorities, fade_outs: picture.fade_outs, solo_groups: picture.solo_groups, chase_orders: picture.chase_orders, timings: picture.timings, default_fade_out: picture.default_fade_out, layouts: picture.layouts, state: state(2), project: ddp, library: read, show: "NotSaved", universes: picture.universes, frame: [[0, 7, 0]], patch: [], groups: [], group_masters: [], palettes: [], position_palettes: [], lights: [], adapters: 2, ddp: ["127.0.0.1:4048"], unread: [] },
   ],
   [
     picture,
@@ -43,9 +45,10 @@ const table = [
         lights: [],
         adapters: 0,
         ddp: [],
+        ...sameExecute,
       },
     },
-    { looks: saved, buttons: picture.buttons, pages: picture.pages, locked: picture.locked, priorities: picture.priorities, fade_outs: picture.fade_outs, solo_groups: picture.solo_groups, chase_orders: picture.chase_orders, timings: picture.timings, default_fade_out: picture.default_fade_out, layouts: picture.layouts, state: state(3), project: none, library: "Reading", show: "None", universes: [[0, 0, 0], [0, 0, 9]], frame: [[0, 0, 0], [0, 0, 9]], patch: [], groups: [], group_masters: [], palettes: [], position_palettes: [], lights: [], adapters: 0, ddp: [] },
+    { looks: saved, buttons: picture.buttons, pages: picture.pages, locked: picture.locked, priorities: picture.priorities, fade_outs: picture.fade_outs, solo_groups: picture.solo_groups, chase_orders: picture.chase_orders, timings: picture.timings, default_fade_out: picture.default_fade_out, layouts: picture.layouts, state: state(3), project: none, library: "Reading", show: "None", universes: [[0, 0, 0], [0, 0, 9]], frame: [[0, 0, 0], [0, 0, 9]], patch: [], groups: [], group_masters: [], palettes: [], position_palettes: [], lights: [], adapters: 0, ddp: [], unread: [] },
   ],
 ];
 for (const [before, reply, after] of table) {

@@ -46,12 +46,15 @@ export interface Picture {
   adapters: number;
   /** The IP address of each DDP device that the engine finds now, with its port, in order. */
   ddp: string[];
+  /** The parts of Execute that the desk could not read in the last `Changed` reply that had them (FR10.1). The picture keeps the last good value of each, and Execute shows a fault. */
+  unread: ExecutePart[];
 }
 
 /**
  * A reply as the engine sends it: a unit variant as a string, any other as an object of exactly one key
  * (serde's externally tagged form). `Picture` and `Changed` also carry the parts the picture is made of.
  * Anything else is undefined: the engine said something this UI cannot read.
+ * A bad part of Execute in a `Changed` reply does not make the reply unreadable: `receive` takes each part of Execute on its own (FR10.1).
  */
 export function decode(text: string): Reply | undefined {
   let value: unknown;
@@ -65,8 +68,8 @@ export function decode(text: string): Reply | undefined {
   const keys = Object.keys(value);
   if (keys.length !== 1) return undefined;
   const body = value[keys[0] ?? ""];
-  if (keys[0] === "Picture" && !(isParts(body) && isLooks(body.looks) && isButtons(body.buttons) && isPage(body.pages) && typeof body.locked === "boolean" && isPriorities(body.priorities) && isFadeOuts(body.fade_outs) && isSoloGroups(body.solo_groups) && isChaseOrders(body.chase_orders) && isTimings(body.timings) && typeof body.default_fade_out === "number" && isLayouts(body.layouts) && Array.isArray(body.universes) && body.universes.every(Array.isArray))) return undefined;
-  if (keys[0] === "Changed" && !(isParts(body) && (body.looks === null || isLooks(body.looks)) && (body.buttons === null || isButtons(body.buttons)) && (body.pages === null || isPage(body.pages)) && (body.locked === null || typeof body.locked === "boolean") && (body.priorities === null || isPriorities(body.priorities)) && (body.fade_outs === null || isFadeOuts(body.fade_outs)) && (body.solo_groups === null || isSoloGroups(body.solo_groups)) && (body.chase_orders === null || isChaseOrders(body.chase_orders)) && (body.timings === null || isTimings(body.timings)) && (body.default_fade_out === null || typeof body.default_fade_out === "number") && (body.layouts === null || isLayouts(body.layouts)) && Array.isArray(body.channels) && body.channels.every(isChannel))) return undefined;
+  if (keys[0] === "Picture" && !(isParts(body) && isLooks(body.looks) && EXECUTE_PARTS.every((part) => EXECUTE[part](body[part])) && isLayouts(body.layouts) && Array.isArray(body.universes) && body.universes.every(Array.isArray))) return undefined;
+  if (keys[0] === "Changed" && !(isParts(body) && (body.looks === null || isLooks(body.looks)) && (body.layouts === null || isLayouts(body.layouts)) && Array.isArray(body.channels) && body.channels.every(isChannel))) return undefined;
   if (keys[0] === "Started" && !(isObject(body) && isPlayId(body.play))) return undefined;
   if (keys[0] === "SaveFailed" && !(isObject(body) && typeof body.why === "string" && Object.hasOwn(SAVE_FAILURE, body.why))) return undefined;
   return value as Reply;
@@ -134,6 +137,24 @@ const isChaseOrders = (orders: unknown): boolean =>
 /** The options of a cue stack read its timing. */
 const isTimings = (timings: unknown): boolean =>
   Array.isArray(timings) && timings.every((each) => isObject(each) && Number.isSafeInteger(each.look) && (each.timing === "Chase" || each.timing === "Cue"));
+
+/** Each part of Execute in a reply, with its check (FR10.1). */
+const EXECUTE = {
+  buttons: isButtons,
+  pages: isPage,
+  locked: (locked: unknown): boolean => typeof locked === "boolean",
+  priorities: isPriorities,
+  fade_outs: isFadeOuts,
+  solo_groups: isSoloGroups,
+  chase_orders: isChaseOrders,
+  timings: isTimings,
+  default_fade_out: (seconds: unknown): boolean => typeof seconds === "number",
+} satisfies Partial<Record<keyof Picture, (value: unknown) => boolean>>;
+
+/** A part of Execute in a reply. */
+export type ExecutePart = keyof typeof EXECUTE;
+
+const EXECUTE_PARTS = Object.keys(EXECUTE) as ExecutePart[];
 
 /** The desk draws each stored layout from its name, its columns, its rows and its regions (A 78). */
 const isLayouts = (layouts: unknown): boolean =>
@@ -210,10 +231,20 @@ const isChannel = (value: unknown): boolean =>
 /** The picture after a reply. `undefined` until the first `Picture`. Answers to a request change nothing. */
 export function receive(picture: Picture | undefined, reply: Reply): Picture | undefined {
   if (typeof reply === "string") return picture;
-  if ("Picture" in reply) return reply.Picture;
+  if ("Picture" in reply) return { ...reply.Picture, unread: [] };
   if (!("Changed" in reply) || picture === undefined) return picture;
-  const { state, project, show, library, channels, looks, buttons, pages, locked, priorities, fade_outs, solo_groups, chase_orders, timings, default_fade_out, layouts, frame, patch, groups, group_masters, palettes, position_palettes, lights, adapters, ddp } = reply.Changed;
-  return { state, project, show, library, looks: looks ?? picture.looks, buttons: buttons ?? picture.buttons, pages: pages ?? picture.pages, locked: locked ?? picture.locked, priorities: priorities ?? picture.priorities, fade_outs: fade_outs ?? picture.fade_outs, solo_groups: solo_groups ?? picture.solo_groups, chase_orders: chase_orders ?? picture.chase_orders, timings: timings ?? picture.timings, default_fade_out: default_fade_out ?? picture.default_fade_out, layouts: layouts ?? picture.layouts, universes: merge(picture.universes, channels), frame, patch: patch ?? picture.patch, groups: groups ?? picture.groups, group_masters: group_masters ?? picture.group_masters, palettes: palettes ?? picture.palettes, position_palettes: position_palettes ?? picture.position_palettes, lights: hold(picture.lights, lights), adapters, ddp };
+  const { state, project, show, library, channels, looks, layouts, frame, patch, groups, group_masters, palettes, position_palettes, lights, adapters, ddp } = reply.Changed;
+  return { state, project, show, library, looks: looks ?? picture.looks, ...execute(picture, reply.Changed), layouts: layouts ?? picture.layouts, universes: merge(picture.universes, channels), frame, patch: patch ?? picture.patch, groups: groups ?? picture.groups, group_masters: group_masters ?? picture.group_masters, palettes: palettes ?? picture.palettes, position_palettes: position_palettes ?? picture.position_palettes, lights: hold(picture.lights, lights), adapters, ddp };
+}
+
+/**
+ * The parts of Execute after a `Changed` reply, each on its own (FR10.1). A good part replaces the part before, and its fault goes.
+ * A bad part keeps the last good value and is unread. A part with no new value (null) keeps its value, and its fault stays.
+ */
+function execute(picture: Picture, changed: Record<ExecutePart, unknown>): Pick<Picture, ExecutePart | "unread"> {
+  const good = (part: ExecutePart) => changed[part] !== null && EXECUTE[part](changed[part]);
+  const parts = Object.fromEntries(EXECUTE_PARTS.map((part) => [part, good(part) ? changed[part] : picture[part]])) as Pick<Picture, ExecutePart>;
+  return { ...parts, unread: EXECUTE_PARTS.filter((part) => (changed[part] === null ? picture.unread.includes(part) : !good(part))) };
 }
 
 /** The lights after a change: a changed light replaces the one before, and a light that holds no part goes. */

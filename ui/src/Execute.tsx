@@ -32,6 +32,9 @@ const ORDERS: Record<ChaseOrder, string> = { Loop: "Loop", OneTime: "One time", 
 /** Why the desk refuses a change of the layout while Lock is on (A 36). */
 const LOCKED = "Execute is locked.";
 
+/** The fault of Execute when the engine sends a part of Execute that the desk cannot read. Execute keeps the last good values (FR10.1). */
+const UNREAD = "The desk cannot read a change of Execute from the engine. Execute shows the last good values.";
+
 /** Why the desk refuses a cue that refers to a cue stack when the references make a loop (A 61). */
 const LOOP = "A loop of cue stacks is not possible.";
 
@@ -487,6 +490,9 @@ export function Execute(props: { engine: Engine; mode: Signal<Mode | undefined>;
         )}
       </Show>
       <Show when={reason()}>{(why) => <p class="refusal" role="alert">{why()}</p>}</Show>
+      <Show when={(props.engine.picture()?.unread.length ?? 0) > 0}>
+        <p class="refusal" role="alert">{UNREAD}</p>
+      </Show>
     </section>
   );
 }
