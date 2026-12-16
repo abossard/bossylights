@@ -1,10 +1,9 @@
-import { createMemo, createResource, createSignal, For, Show } from "solid-js";
+import { createMemo, createResource, createSignal, For, Show, type Signal } from "solid-js";
 import type { Engine } from "./engine";
 import type { Cell, ChannelNumbers, Command, Degrees, DimmerCurve, FixtureOptions, Limits, Match, Patched, Reply } from "./engine-api";
 import { commandError } from "./PlaybackControls";
 import { Button, Field, named, offWith, Picker } from "./kit/index";
 import { ENGINE_GONE } from "./kit/situations";
-import { Why } from "./Why";
 
 /** Why a text is not a universe number. */
 export const universeFault = (text: string): string | undefined => (/^[1-9]\d*$/.test(text.trim()) ? undefined : "Type a universe number from 1");
@@ -142,15 +141,14 @@ function UniverseGrid(props: { universe: number; patch: Patched[]; selected?: nu
 /**
  * The patch: find a fixture type in the library, select its mode, type its universe and address, and add the fixture.
  * The universe grid (Q10) shows the universe in the Universe field, or universe 1 when the field is empty.
- * A press on a cell of the grid selects its channel, and sets the Universe and Address fields to it. The grid and the Why view show the selected channel.
+ * A press on a cell of the grid selects its channel, and sets the Universe and Address fields to it. The grid and the Why view show the selected channel. The desk holds the selected channel, so the Why view has it in each layout that shows it (A 105).
  * The Universe and Address fields only hold the target of "Add fixture", "Move fixture" and "Add pixel panel". Typing in them does not select a channel.
  * A press on a cell of a fixture also selects that fixture. "Move fixture" moves it to the universe and address of the fields. "Remove fixture" removes it.
- * "Why" opens the Why view of the selected channel (A 28).
  * "Fixture options" opens the options of the selected fixture. There the operator sets the home value of each channel: its value at rest. The operator selects its dimmer curve and types its maximum intensity in percent. For a fixture with pan and tilt, the operator also sets their limits in degrees.
  * A fixture gets the model of its fixture type as its name (A 3). The list shows each patched fixture.
  * "Add pixel panel" adds a pixel panel of RGB pixels at the Universe and Address fields. "Columns" and "Rows" set its size (A 14).
  */
-export function Patch(props: { engine: Engine }) {
+export function Patch(props: { engine: Engine; channel: Signal<ChannelNumbers | undefined> }) {
   const [text, setText] = createSignal("");
   const [found, setFound] = createSignal<Match[]>([]);
   const [type, setType] = createSignal<Match>();
@@ -160,10 +158,9 @@ export function Patch(props: { engine: Engine }) {
   const [columns, setColumns] = createSignal("");
   const [rows, setRows] = createSignal("");
   const [reason, setReason] = createSignal("");
-  const [channel, setChannel] = createSignal<ChannelNumbers>();
+  const [channel, setChannel] = props.channel;
   const [chosen, setChosen] = createSignal<number>();
   const [opened, setOpened] = createSignal<number>();
-  const [why, setWhy] = createSignal(false);
   const options = () => props.engine.picture()?.patch.find(({ fixture }) => fixture === opened());
   const [controls] = createResource(opened, (fixture) => props.engine.controls(fixture));
   const shown = () => Number(universe() || "1");
@@ -273,7 +270,6 @@ export function Patch(props: { engine: Engine }) {
         <Button label="Move fixture" {...offWith(props.engine.ready() ? undefined : ENGINE_GONE)} onPress={() => void move()} />
         <Button label="Remove fixture" {...offWith(props.engine.ready() ? undefined : ENGINE_GONE)} onPress={() => void remove()} />
         <Button label="Fixture options" {...offWith(props.engine.ready() ? undefined : ENGINE_GONE)} onPress={open} />
-        <Button kind="toggle" label="Why" state={why() ? "on" : "off"} {...offWith(props.engine.ready() ? undefined : ENGINE_GONE)} onPress={() => setWhy(!why())} />
       </div>
       <div class="patch-at">
         <Field kind="text" label="Columns" value={columns()} placeholder="1" saves="enter or leave" refuse={sizeFault} onText={(typed) => setColumns(typed.trim())} />
@@ -281,9 +277,6 @@ export function Patch(props: { engine: Engine }) {
         <Button label="Add pixel panel" {...offWith(props.engine.ready() ? undefined : ENGINE_GONE)} onPress={() => void addPanel()} />
       </div>
       <Show when={reason()}>{(refusal) => <p class="refusal" role="alert">{refusal()}</p>}</Show>
-      <Show when={why()}>
-        <Why engine={props.engine} channel={channel()} />
-      </Show>
       <Show when={options()}>
         {(fixture) => (
           <section aria-label={`Options of ${fixture().name}`}>

@@ -203,7 +203,7 @@
   "e2e/workflows/cue-fade.spec.ts": "9e20fa7d18786e3ea865ee8d02e9409d676dd9f42a193477cc4e8c4ead047b72",
   "e2e/workflows/cue-record.spec.ts": "6e24080bf455a8df665bbbfdc1db850d8c0ac9927e0d74915b4fd92b6467fa0b",
   "e2e/workflows/cue-timing.spec.ts": "be06b1ee74054c9bd94d71722666f0ddae21104a55ec1ccd19ca191b7646d90e",
-  "e2e/workflows/desk-frame.spec.ts": "66efc4cf7590adeada8e176625a8fb3310cc3ea338a60a4cefc80d55a01d1dbc",
+  "e2e/workflows/desk-frame.spec.ts": "7b8c0d9381e56c03715c700db67f7f78b898f3dc2adcd89814ae564ae2e9e322",
   "e2e/workflows/engine-once.spec.ts": "073780a7af00ce5b4d2d1014a8df74febad56bac53b816210834b33623585d7d",
   "e2e/workflows/exec-grid.spec.ts": "769a2cec599a8a2b61a48feb20ea367d01e2bb6bbeb45ab4dd1638d86b0ac131",
   "e2e/workflows/fixture-options.spec.ts": "15565f83323b7024004d4295b5dbff34c7c4eccfaf697929dfddf287ddfbb09c",
@@ -214,7 +214,7 @@
   "e2e/workflows/output-setup.spec.ts": "d6d4b77fc5fd4593d42ee30b904169c21df9a98e80640b4be0fe11ced2f93805",
   "e2e/workflows/palettes.spec.ts": "e07a82793d6c0057d80f36b7e92da03d1f12fb1977182a491efd5a1af50da6b7",
   "e2e/workflows/patch-and-program.spec.ts": "c0435f4d8f8f821cf22a28c155f7718005a47aaab3ebd7574fddc711a93032c2",
-  "e2e/workflows/patch-grid.spec.ts": "2e7a66114a99c6f3d3abf3d9000f53bb503be81149e63401720aabf00efd564d",
+  "e2e/workflows/patch-grid.spec.ts": "26a92809ab2625d1a8b09bf517bdd986140dfe23cba3951b788a0a2afb418e89",
   "e2e/workflows/priority.spec.ts": "ea8c5b09e542062dbebfa7ecfffc054c480a26e7cfb721040329666309eab430",
   "e2e/workflows/product-files.spec.ts": "78d0689a2b5e29d65f8f5a08c930d3304eac22ee0086b35ed5d06d7468c3cbce",
   "e2e/workflows/refer-share.spec.ts": "ef6550995836ed09146808afcf474df768de0d44846351a7d40b530fdcd768ac",
@@ -226,6 +226,6 @@
   "e2e/workflows/test-limits-server.spec.ts": "04c5bc4cb755589897d528e0505e48ab62ef442d3030ff0f00ccaf678672f7bb",
   "e2e/workflows/test-limits-ui.spec.ts": "13909d167a4304aa18ca55e929d664ee9b6ee92e4b3def218af2d5d9de1f787d",
   "e2e/workflows/universe-default.spec.ts": "22a7e09de272a0307d3bbc9fdc5561afe28dfec91f1a371c40b8e9e7277f9017",
-  "e2e/workflows/why-view.spec.ts": "80a9d7d96b09aec4b892539e9fea124eda20f124569ea63e22b0d5220db5511a",
+  "e2e/workflows/why-view.spec.ts": "9ed358a748d28c6b82ba0637cd72337eb0aedd727b003e027c8be722811860cd",
   "e2e/workflows/work-reserve.spec.ts": "de7176002e2f1468115d3c81788a229351c9eaeb27081c15d0ce85081ccd7744"
 }

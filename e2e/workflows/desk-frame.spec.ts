@@ -21,16 +21,17 @@ const VIEWS = {
   Patch: (page: Page) => page.getByRole("region", { name: "Patch", exact: true }),
   Outputs: (page: Page) => page.getByTestId("outputs"),
   "Show file": (page: Page) => page.getByRole("region", { name: "Show file", exact: true }),
+  Why: (page: Page) => page.getByRole("region", { name: "Why", exact: true }),
 };
 type View = keyof typeof VIEWS;
 
 /** The views that each layout shows, and the views of the other layouts that it does not show (A 67). */
 const SHOWS: Record<Layout, { shown: View[]; hidden: View[] }> = {
-  Show: { shown: ["Execute", "Masters", "Running"], hidden: ["Programmer", "Patch", "Outputs", "Show file"] },
-  Programmer: { shown: ["Programmer"], hidden: ["Execute", "Masters", "Running", "Patch", "Outputs", "Show file"] },
-  Patch: { shown: ["Patch"], hidden: ["Execute", "Masters", "Running", "Programmer", "Outputs", "Show file"] },
-  Outputs: { shown: ["Outputs", "Show file"], hidden: ["Execute", "Masters", "Running", "Programmer", "Patch"] },
-  Stage: { shown: ["Execute", "Running"], hidden: ["Masters", "Programmer", "Patch", "Outputs", "Show file"] },
+  Show: { shown: ["Execute", "Masters", "Running"], hidden: ["Programmer", "Patch", "Outputs", "Show file", "Why"] },
+  Programmer: { shown: ["Programmer"], hidden: ["Execute", "Masters", "Running", "Patch", "Outputs", "Show file", "Why"] },
+  Patch: { shown: ["Patch", "Why"], hidden: ["Execute", "Masters", "Running", "Programmer", "Outputs", "Show file"] },
+  Outputs: { shown: ["Outputs", "Show file"], hidden: ["Execute", "Masters", "Running", "Programmer", "Patch", "Why"] },
+  Stage: { shown: ["Execute", "Running"], hidden: ["Masters", "Programmer", "Patch", "Outputs", "Show file", "Why"] },
 };
 
 /** The debug mode of the output (Q50): the dimmer channels of the Mover, 1/21, and the number of channels of universe 1 that are not 0. */
@@ -79,16 +80,16 @@ type Grid = { columns: number; rows: number };
 const FIRST_GRID: Grid = { columns: COLUMNS, rows: ROWS };
 
 /** The views that a layout holds. A region of a view is its column, its row, its columns and its rows, counted from 1, as a control on a page of Execute (A 33, A 67, A 78). */
-type DataView = "Execute" | "Masters" | "Running" | "Programmer" | "Patch" | "Outputs" | "Show file";
+type DataView = "Execute" | "Masters" | "Running" | "Programmer" | "Patch" | "Outputs" | "Show file" | "Why";
 type Region = [column: number, row: number, columns: number, rows: number];
 type Regions = Partial<Record<DataView, Region>>;
-const DATA_VIEWS: DataView[] = ["Execute", "Masters", "Running", "Programmer", "Patch", "Outputs", "Show file"];
+const DATA_VIEWS: DataView[] = ["Execute", "Masters", "Running", "Programmer", "Patch", "Outputs", "Show file", "Why"];
 
-/** The regions of the five layouts of the desk (owner, 2026-12-14). The regions of each layout cover the 12 columns and the 8 rows. Show file is a view of its own: Outputs has 5 rows and Show file has the 3 rows below it (SHOW-FILE-PANE). */
+/** The regions of the five layouts of the desk (owner, 2026-12-14). The regions of each layout cover the 12 columns and the 8 rows. Show file is a view of its own: Outputs has 5 rows and Show file has the 3 rows below it (SHOW-FILE-PANE). Why is a view of its own: Patch has 8 columns and Why has the 4 columns right of it (WHY-PANE). */
 const REGIONS: Record<Layout, Regions> = {
   Show: { Execute: [1, 1, 9, 8], Masters: [10, 1, 3, 3], Running: [10, 4, 3, 5] },
   Programmer: { Programmer: [1, 1, 12, 8] },
-  Patch: { Patch: [1, 1, 12, 8] },
+  Patch: { Patch: [1, 1, 8, 8], Why: [9, 1, 4, 8] },
   Outputs: { Outputs: [1, 1, 12, 5], "Show file": [1, 6, 12, 3] },
   Stage: { Execute: [1, 1, 9, 8], Running: [10, 1, 3, 8] },
 };
@@ -102,6 +103,7 @@ const PARTS: Record<DataView, (page: Page) => Locator[]> = {
   Patch: (page) => [VIEWS.Patch(page)],
   Outputs: (page) => [page.getByRole("region", { name: "Outputs", exact: true })],
   "Show file": (page) => [VIEWS["Show file"](page)],
+  Why: (page) => [VIEWS.Why(page)],
 };
 
 /** The edges of a view on the screen: the edges of all its parts. */
@@ -290,7 +292,7 @@ const ONLY_EXECUTE: Regions = { Execute: [1, 1, 12, 8] };
 // The show file keeps each stored layout. A new engine opens a copy of it, and the page has no browser storage: the buttons come back in their order, and the operator works the Mover from them.
 // LAYOUT-DATA (owner, 2026-12-14; A 67, A 78): a layout is data, with 12 columns, 8 rows and one region for each view. The desk draws each layout from it: the regions of the five layouts are on the screen, with the view Masters in Show.
 // A layout that the operator adds keeps the regions of the layout that showed, also for Show. The show file keeps them as data, and a copy of it gives the same regions on the screen. A press on a layout button changes no value.
-test("the bar holds Blackout, the layout buttons, Release and the Grand Master, and the line under it holds Arrange and Lock, in each layout, and a press on a layout button shows its layout only; one fixed region at the right edge shows the options of the tool that is on, in each layout, and the grid gets narrower with no view covered, and with no tool on no region shows; Running is a view of its own, and the options work in a layout with no Running; + adds a layout button that shows the stored views, Store layout stores the layout that shows in its place, and the show file keeps them; each layout has its regions on the grid of 12 columns and 8 rows, and a stored layout keeps them in the show file", { tag: ["@DESK-BAR", "@OPTIONS-SIDE", "@OPTIONS-EDGE", "@STORE-LAYOUT", "@LAYOUT-DATA", "@ARRANGE-SIZE", "@STORE-AGAIN", "@STACK-LABEL-FIT", "@ARRANGE-READ", "@SHOW-FILE-PANE"] }, async ({ page, engine: ENGINE, show, openShow }, testInfo) => {
+test("the bar holds Blackout, the layout buttons, Release and the Grand Master, and the line under it holds Arrange and Lock, in each layout, and a press on a layout button shows its layout only; one fixed region at the right edge shows the options of the tool that is on, in each layout, and the grid gets narrower with no view covered, and with no tool on no region shows; Running is a view of its own, and the options work in a layout with no Running; + adds a layout button that shows the stored views, Store layout stores the layout that shows in its place, and the show file keeps them; each layout has its regions on the grid of 12 columns and 8 rows, and a stored layout keeps them in the show file", { tag: ["@DESK-BAR", "@OPTIONS-SIDE", "@OPTIONS-EDGE", "@STORE-LAYOUT", "@LAYOUT-DATA", "@ARRANGE-SIZE", "@STORE-AGAIN", "@STACK-LABEL-FIT", "@ARRANGE-READ", "@SHOW-FILE-PANE", "@WHY-PANE"] }, async ({ page, engine: ENGINE, show, openShow }, testInfo) => {
   const udp = createSocket("udp4");
   await new Promise<void>((bound) => udp.bind(0, "127.0.0.1", bound));
   const to = `127.0.0.1:${udp.address().port}`;
@@ -688,7 +690,7 @@ const OWN_PLAYS = OWN.find((own) => own.from === "Stage")!.name;
 // A new engine that opens a copy of the file has the same layouts, in the same order, and the same DMX output: Cue stack 1 plays the Mover at full from a stored layout.
 // A show file that holds 12 of the 16 layouts opens with them: the five buttons of the desk keep their views, and the 4 places that are left are free.
 // LAYOUT-DATA (owner, 2026-12-14; A 78): each layout button shows the regions of its layout, also after the show file opens again. The command Store layout holds the grid and the regions, and a list of views in the show file still opens.
-test("Store layout on a layout of the desk adds no layout; the operator adds 16 layouts with +, and a new engine that opens the show file has the same layouts and the same DMX output; a show file with 12 of them opens, and the 4 free places work", { tag: ["@LAYOUT-BUILT-IN", "@LAYOUT-DATA", "@STORE-AGAIN", "@ARRANGE-READ", "@BAR-ROW", "@SHOW-FILE-PANE"] }, async ({ page, engine: ENGINE, show, openShow }, testInfo) => {
+test("Store layout on a layout of the desk adds no layout; the operator adds 16 layouts with +, and a new engine that opens the show file has the same layouts and the same DMX output; a show file with 12 of them opens, and the 4 free places work", { tag: ["@LAYOUT-BUILT-IN", "@LAYOUT-DATA", "@STORE-AGAIN", "@ARRANGE-READ", "@BAR-ROW", "@SHOW-FILE-PANE", "@WHY-PANE"] }, async ({ page, engine: ENGINE, show, openShow }, testInfo) => {
   const udp = createSocket("udp4");
   await new Promise<void>((bound) => udp.bind(0, "127.0.0.1", bound));
   const to = `127.0.0.1:${udp.address().port}`;
@@ -899,7 +901,7 @@ const LAB_INSIDE_CELLS: Array<{ where: string; layout: ReturnType<typeof grid>; 
 // LAYOUT-SIZE-GUARD (owner, 2026-12-15; A 79): a layout of 6 to 16 columns and 4 to 12 rows opens and is stored. Each layout with a grid outside these limits is refused, also a layout with no regions, and so is each of the 3 broken layouts (a view 2 times, 2 regions on one cell, a region past column 12).
 // A show file with one of them is left alone, and the file on disk stays as it is. Store layout refuses the same layouts. The layouts and the DMX output of the Mover stay as they were.
 // LAB-PLACE-GUARD (A 102): the test calls `place` of the Lab, `theorylab/src/round3/layouts.js`, for a cell on each side outside the grid and for cells inside it. The Mover stays at full.
-test("the desk draws a stored layout from its regions in the show file, a show file with a list of views opens and each view gets its default regions, + adds a layout with the regions of the layout that shows, and the engine refuses a layout with a grid outside 6 to 16 columns and 4 to 12 rows or with a broken region", { tag: ["@LAYOUT-DATA", "@STORE-AGAIN", "@ARRANGE-READ", "@BAR-ROW", "@LAYOUT-SIZE-GUARD", "@LAB-PLACE-GUARD", "@SHOW-FILE-PANE"] }, async ({ page, openShow }, testInfo) => {
+test("the desk draws a stored layout from its regions in the show file, a show file with a list of views opens and each view gets its default regions, + adds a layout with the regions of the layout that shows, and the engine refuses a layout with a grid outside 6 to 16 columns and 4 to 12 rows or with a broken region", { tag: ["@LAYOUT-DATA", "@STORE-AGAIN", "@ARRANGE-READ", "@BAR-ROW", "@LAYOUT-SIZE-GUARD", "@LAB-PLACE-GUARD", "@SHOW-FILE-PANE", "@WHY-PANE"] }, async ({ page, openShow }, testInfo) => {
   const udp = createSocket("udp4");
   await new Promise<void>((bound) => udp.bind(0, "127.0.0.1", bound));
   const to = `127.0.0.1:${udp.address().port}`;
@@ -1647,6 +1649,34 @@ const OUTPUTS_ROWS: Arranged[] = [
 /** The path that the operator types in "Save as…" of Show file and does not save. */
 const TYPED_PATH = "/tmp/never-saved.bossylights";
 
+/**
+ * In the layout Patch: Why is a view of its own (WHY-PANE). The operator hides it, shows it in the free region, moves it, and puts it in the region of Patch and back.
+ * Patch has 8 columns and the 4 columns at its right are free while Why does not show. A move that goes past the edge is refused.
+ */
+const PATCH_ROWS: Arranged[] = [
+  { change: { hide: "Why" }, regions: { Patch: [1, 1, 8, 8] }, why: "Hide view takes Why out of the layout. Patch stays in its region." },
+  { change: { show: "Why", at: [9, 4] }, regions: { Patch: [1, 1, 8, 8], Why: [9, 4, 4, 5] }, why: "The free region from column 9, row 4 goes right to column 12 and down to row 8: 4 columns and 5 rows. Why fills it." },
+  { change: { move: "Why", to: [9, 1] }, regions: { Patch: [1, 1, 8, 8], Why: [9, 1, 4, 5] }, why: "Why moves to the free cells above. Its new region has no cell of Patch." },
+  { change: { move: "Why", to: [10, 6] }, refusal: PAST_EDGE, why: "Why has 4 columns. From column 10 it goes past the right edge of the desk." },
+  { change: { hide: "Why" }, regions: { Patch: [1, 1, 8, 8] }, why: "Hide view takes Why out again." },
+  { change: { put: "Why", inRegionOf: "Patch" }, regions: { Why: [1, 1, 8, 8] }, why: "Why does not show, so it takes the region of Patch. Patch does not show then." },
+  { change: { put: "Patch", inRegionOf: "Why" }, regions: { Patch: [1, 1, 8, 8] }, why: "Patch does not show, so it takes the region of Why back. Why does not show then." },
+  { change: { show: "Why", at: [9, 1] }, regions: REGIONS.Patch, why: "The free region from column 9, row 1 is the 4 columns and the 8 rows at the right of Patch: the first region of Why." },
+];
+
+/** The text of Why while no channel is selected (A 28). */
+const NO_CHANNEL = "Select a channel on the universe grid.";
+/** The cell of a channel on the universe grid of Patch. A press on it selects the channel (A 28). */
+const channelOf = (page: Page, channel: string) => VIEWS.Patch(page).getByRole("grid", { name: "Universe 1", exact: true }).getByRole("gridcell", { name: channel, exact: true });
+/** The lines of Why for 1/14, the dimmer of the Wash of the Mover: the cue stack that has control at the output, and the button that plays it (A 28). */
+const WHY_CUE_STACK_2 = { Channel: "1/14", Fixture: "Mover", Playback: "Button in column 2, row 1", "Cue stack": "Cue stack 2", Cue: "Cue 1" };
+const WHY_CUE_STACK_1 = { Channel: "1/14", Fixture: "Mover", Playback: "Button in column 1, row 1", "Cue stack": "Cue stack 1", Cue: "Cue 1" };
+
+/** Each line of Why has its text: the element with the label of the line has the text of the line (A 28). */
+async function expectWhy(page: Page, lines: Record<string, string>, where: string) {
+  for (const [label, text] of Object.entries(lines)) await expect(VIEWS.Why(page).getByLabel(label, { exact: true }), `Why shows ${label} ${where}`).toHaveText(text);
+}
+
 // ARRANGE-VIEWS (owner, 2026-12-14; desk layout round 3; the rules are the functions of `theorylab/src/round3/layouts.js`; the names of the controls are A 83).
 // "Hide view" in the Layout options takes the selected view out of the layout that shows. The view keeps its state, and a cue stack that plays keeps its output.
 // A press on a free cell with no view selected lists the views that do not show, and a press on one shows it in the free region at that cell: from the cell to the right, then down.
@@ -1655,7 +1685,9 @@ const TYPED_PATH = "/tmp/never-saved.bossylights";
 // The operator records Cue stack 1 (the Mover at full) and Cue stack 2 (the Mover at 50%), and stops Cue stack 1. The output has 128 on the two dimmer channels of the Mover, with Debug on in Outputs.
 // In Show with Arrange on, the operator hides, shows, swaps and moves views. After each change the regions on the screen, the covers and the output have the exact values. Programmer and Outputs keep their state while they do not show.
 // SHOW-FILE-PANE (owner, 2026-12-14; desk layout round 3): Show file is a view of its own, in the lists of the Layout options. In Outputs the operator types a path in "Save as…", then Show file does not show, shows again, moves, and changes places with Outputs. It keeps the path while it does not show.
-test("with Arrange on, Hide view takes the selected view out of the layout and the view keeps its state; a press on a free cell lists the views that do not show and shows one in the free region; View in this region puts a view in the region of the selected view; a press on a free cell moves the selected view; the desk refuses a view that covers another view or goes past the edge, and Lock refuses each change; the output continues", { tag: ["@ARRANGE-VIEWS", "@ARRANGE-READ", "@SHOW-FILE-PANE"] }, async ({ page, engine: ENGINE }) => {
+// WHY-PANE (owner, 2026-12-14; desk layout round 3): Why is a view of its own, in the lists of the Layout options. The layout Patch has Patch at 1, 1, 8, 8 and Why at 9, 1, 4, 8, and Patch has no button Why.
+// The operator presses 1/14 of the Mover on the universe grid: Why names Cue stack 2 on the button in column 2, row 1. Then Why does not show, shows again, moves, and changes places with Patch. It keeps its channel while it does not show.
+test("with Arrange on, Hide view takes the selected view out of the layout and the view keeps its state; a press on a free cell lists the views that do not show and shows one in the free region; View in this region puts a view in the region of the selected view; a press on a free cell moves the selected view; the desk refuses a view that covers another view or goes past the edge, and Lock refuses each change; the output continues", { tag: ["@ARRANGE-VIEWS", "@ARRANGE-READ", "@SHOW-FILE-PANE", "@WHY-PANE"] }, async ({ page, engine: ENGINE }) => {
   const udp = createSocket("udp4");
   await new Promise<void>((bound) => udp.bind(0, "127.0.0.1", bound));
   const to = `127.0.0.1:${udp.address().port}`;
@@ -1841,6 +1873,26 @@ test("with Arrange on, Hide view takes the selected view out of the layout and t
     await expectShown(page, current, "Outputs after Arrange off");
     await expect(typed, "Show file keeps the path after Arrange off").toHaveValue(TYPED_PATH);
     await output("The output is the same after Arrange in Outputs").toEqual(levelsOf(HALF));
+
+    // WHY-PANE: in Patch, Why has the 4 columns right of Patch and asks for a channel. The Patch has no button Why. A press on 1/14 of the Mover gives the lines of Why: Cue stack 2 on the button in column 2, row 1.
+    await showLayout(page, "Patch");
+    current = REGIONS.Patch;
+    await expectShown(page, current, "Patch with Why in its region");
+    expect(await VIEWS.Patch(page).getByRole("button", { name: "Why", exact: true }).count(), "Patch has no button Why: Why is a view of its own").toBe(0);
+    await expect(VIEWS.Why(page), "Why asks for a channel before the first press").toContainText(NO_CHANNEL);
+    await channelOf(page, "1/14").click();
+    await expect(channelOf(page, "1/14")).toHaveAttribute("aria-selected", "true");
+    await expectWhy(page, WHY_CUE_STACK_2, "after a press on 1/14 in Patch");
+    await output("A press on a channel of Patch changes no value").toEqual(levelsOf(HALF));
+    await toggle(arrangeOf(page), true);
+    await expectShown(page, current, "Patch with Arrange on");
+    await expectCovers(page, ["Patch", "Why"], "Patch with Arrange on");
+    for (const row of PATCH_ROWS) await arrange(row);
+    await toggle(arrangeOf(page), false);
+    await expectShown(page, current, "Patch after Arrange off");
+    await expect(channelOf(page, "1/14"), "Patch keeps the selected channel while Why does not show").toHaveAttribute("aria-selected", "true");
+    await expectWhy(page, WHY_CUE_STACK_2, "after Why did not show and shows again: it keeps its channel");
+    await output("The output is the same after Arrange in Patch").toEqual(levelsOf(HALF));
   } finally {
     udp.close();
   }
@@ -1945,7 +1997,10 @@ const GRID_LEAST: GridRow[] = [
 // "+" adds a layout with the grid that shows (STORE-AGAIN): a new engine that opens a copy of the show file draws the stored layout on its grid, and a press on Execute there gives the Mover.
 // SHOW-FILE-PANE (owner, 2026-12-14; desk layout round 3): in Outputs the operator makes Show file 6 columns narrower, moves it to the free cells at the right, and presses Store layout.
 // The show file keeps the regions of Outputs, with the name Show file (A 103). A new engine that opens a copy of it shows the same regions in Outputs, and the Mover has the same DMX values.
-test("with Arrange on, the Layout options step the columns and rows of the layout that shows by 1 cell for each press, with free new columns and rows, the limits of 6 to 16 columns and 4 to 12 rows, the refusal of a step that cuts a view, and Lock; the output continues, and + keeps the grid in the show file", { tag: ["@LAYOUT-GRID", "@STORE-AGAIN", "@ARRANGE-READ", "@LAST-COLUMN-TEXT", "@SHOW-FILE-PANE"] }, async ({ page, openShow }, testInfo) => {
+// WHY-PANE (owner, 2026-12-14; desk layout round 3): the operator presses 1/14 of the Mover in Patch. In Stage, with Arrange on, Why takes the region of Running, and Store layout stores Stage in its place.
+// Why in Stage is live: Cue stack 1 starts and Why names it, the Mover is at full; it stops and Why names Cue stack 2 again. A new engine that opens a copy of the show file shows Stage with Why in the same region, and Why asks for a channel again.
+// A press on 1/14 in Patch gives the same lines in Stage, and the Mover has the same DMX values as in the first engine.
+test("with Arrange on, the Layout options step the columns and rows of the layout that shows by 1 cell for each press, with free new columns and rows, the limits of 6 to 16 columns and 4 to 12 rows, the refusal of a step that cuts a view, and Lock; the output continues, and + keeps the grid in the show file", { tag: ["@LAYOUT-GRID", "@STORE-AGAIN", "@ARRANGE-READ", "@LAST-COLUMN-TEXT", "@SHOW-FILE-PANE", "@WHY-PANE"] }, async ({ page, openShow }, testInfo) => {
   const udp = createSocket("udp4");
   await new Promise<void>((bound) => udp.bind(0, "127.0.0.1", bound));
   const to = `127.0.0.1:${udp.address().port}`;
@@ -2120,6 +2175,40 @@ test("with Arrange on, the Layout options step the columns and rows of the layou
     await expectShown(page, OUTPUTS_MOVED, "Outputs as the show file holds it");
     await output("Store layout in Outputs changes no value").toEqual(levelsOf(HALF));
 
+    // WHY-PANE: a press on 1/14 of the Mover in Patch gives the lines of Why there. With Arrange on in Stage, Why takes the region of Running and Running does not show. Store layout stores Stage in its place.
+    await showLayout(page, "Patch");
+    await expectShown(page, REGIONS.Patch, "Patch with Why in its region");
+    await expect(VIEWS.Why(page), "Why asks for a channel before the first press").toContainText(NO_CHANNEL);
+    await channelOf(page, "1/14").click();
+    await expectWhy(page, WHY_CUE_STACK_2, "in Patch after a press on 1/14");
+    await output("A press on a channel of Patch changes no value").toEqual(levelsOf(HALF));
+    await showLayout(page, "Stage");
+    await expectShown(page, REGIONS.Stage, "Stage before Arrange");
+    await toggle(arrangeOf(page), true);
+    await select("Running");
+    await viewButton(page, "Why").click();
+    await expectShown(page, STAGE_WHY, "Stage with Why in the region of Running");
+    await expectCovers(page, ["Execute", "Why"], "Stage with Why in the region of Running");
+    await expectWhy(page, WHY_CUE_STACK_2, "in Stage: the channel that the press in Patch selected");
+    await output("Arrange in Stage changes no value").toEqual(levelsOf(HALF));
+    await storeOf(page).click();
+    await toggle(arrangeOf(page), false);
+    await expectShown(page, STAGE_WHY, "Stage after Store layout");
+    await expect.poll(() => entriesIn(written).filter((entry) => entry.name === "Stage").map(dataIn), { message: "The show file keeps the regions of Stage, with the name Why" }).toEqual([dataOf("Stage", STAGE_WHY)]);
+    await expect.poll(() => ownIn(written).map((entry) => entry.name), { message: "Store layout in Stage adds no stored layout of the operator" }).toEqual([small]);
+    await showLayout(page, "Programmer");
+    await showLayout(page, "Stage");
+    await expectShown(page, STAGE_WHY, "Stage as the show file holds it");
+    await expectWhy(page, WHY_CUE_STACK_2, "in Stage as the show file holds it");
+    await stackButton("Cue stack 1").click();
+    await expect(stackButton("Cue stack 1"), "Execute in Stage starts Cue stack 1").toHaveAttribute("aria-pressed", "true");
+    await output("Cue stack 1 plays the Mover at full").toEqual(levelsOf(FULL));
+    await expectWhy(page, WHY_CUE_STACK_1, "in Stage while Cue stack 1 plays: Why follows the output");
+    await stackButton("Cue stack 1").click();
+    await expect(stackButton("Cue stack 1"), "Execute in Stage stops Cue stack 1").toHaveAttribute("aria-pressed", "false");
+    await output("Cue stack 2 plays the Mover at 50% again").toEqual(levelsOf(HALF));
+    await expectWhy(page, WHY_CUE_STACK_2, "in Stage after Cue stack 1 stops: Why follows the output");
+
     // A new engine opens a copy of the show file, and the page has no browser storage. The layout button comes back with its grid, and a press on Execute there gives the Mover.
     const copy = testInfo.outputPath("grid-again.bossylights");
     copyFileSync(written, copy);
@@ -2152,6 +2241,22 @@ test("with Arrange on, the Layout options step the columns and rows of the layou
     await stackButton("Cue stack 2").click();
     await expect(stackButton("Cue stack 2")).toHaveAttribute("aria-pressed", "true");
     await output("Cue stack 2 plays the Mover at 50% in the new engine, as in the first engine", AGAIN).toEqual(levelsOf(HALF));
+
+    // WHY-PANE: Stage shows Execute and Why in the stored regions. Why asks for a channel in the new engine. A press on 1/14 in Patch gives the same lines in Stage, and the Mover has the same DMX values as in the first engine.
+    await showLayout(page, "Stage");
+    await expectShown(page, STAGE_WHY, "Stage after the show file opens again");
+    await expect(VIEWS.Why(page), "Why asks for a channel in the new engine").toContainText(NO_CHANNEL);
+    await showLayout(page, "Patch");
+    await expectShown(page, REGIONS.Patch, "Patch after the show file opens again");
+    await channelOf(page, "1/14").click();
+    await expectWhy(page, WHY_CUE_STACK_2, "in Patch of the new engine");
+    await showLayout(page, "Stage");
+    await expectWhy(page, WHY_CUE_STACK_2, "in Stage of the new engine");
+    await output("Why in Stage of the new engine: Cue stack 2 plays the Mover at 50%, as in the first engine", AGAIN).toEqual(levelsOf(HALF));
+    await stackButton("Cue stack 1").click();
+    await expect(stackButton("Cue stack 1")).toHaveAttribute("aria-pressed", "true");
+    await output("Cue stack 1 plays the Mover at full in the new engine", AGAIN).toEqual(levelsOf(FULL));
+    await expectWhy(page, WHY_CUE_STACK_1, "in Stage of the new engine while Cue stack 1 plays");
   } finally {
     udp.close();
   }
@@ -2161,6 +2266,8 @@ test("with Arrange on, the Layout options step the columns and rows of the layou
 const OUTPUTS_NARROW: Regions = { Outputs: [1, 1, 12, 5], "Show file": [1, 6, 6, 3] };
 /** OUTPUTS_NARROW after a press on the free cell at column 7, row 6: Show file moves there. */
 const OUTPUTS_MOVED: Regions = { Outputs: [1, 1, 12, 5], "Show file": [7, 6, 6, 3] };
+/** Stage after "View in this region" of Running with Why: Why does not show, so it takes the region of Running, and Running does not show then. */
+const STAGE_WHY: Regions = { Execute: [1, 1, 9, 8], Why: [10, 1, 3, 8] };
 
 /** The regions that the test of STORE-AGAIN gives to the layouts: the first press of the operator on a control of the Layout options (the rules are `sizeView` of `ui/src/layouts.ts`). */
 const SHOW_STRIP: Regions = SIZES_SHOW[0].regions;

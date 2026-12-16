@@ -15,6 +15,8 @@ const litOf = (channels: number[]): Lit => Object.fromEntries(channels.flatMap((
 const REST: Lit = { "1/21": 5 };
 /** The UV wash of the garage rig (Q58) has its dimmer at 1/27: 50% gives 128. */
 const UV_HALF: Lit = { ...REST, "1/27": 128 };
+/** The text of Why while no channel is selected (A 28). */
+const NO_CHANNEL = "Select a channel on the universe grid.";
 /** The UV wash at full, 255 at 1/27, and the Mover at full: its intensity sets its two dimmer channels, Spot at 1/6 and Wash at 1/14. */
 const ALL_FULL: Lit = { ...REST, "1/6": 255, "1/14": 255, "1/27": 255 };
 /** The High cue stack has control of the UV wash at 50%, 128 at 1/27. It does not set the Mover, so the Normal cue stack keeps it at full. */
@@ -150,11 +152,12 @@ async function degreesTo(fader: Locator, to: number) {
 // the free cell column 2, row 1, so the Why view must name the real cell of the button.
 // The decision for a missing decision, which the build agent adds to DECISIONS.md. The glossary has each word of the Why view, so it gets no new term.
 // (A 28) A press on a cell of a fixture on the universe grid also selects the channel of that cell, because the grid has one cell for each channel.
-// The toggle button "Why" in the Patch opens and closes the Why view of the selected channel: the region "Why". The view has the lines "Channel", "Fixture",
+// The view "Why" shows the selected channel: the region "Why". The view has the lines "Channel", "Fixture",
 // "Playback", "Cue stack" and "Cue", for example "1/27", "UV wash", "Button in column 1, row 1", "Cue stack 1" and "Cue 1". The element of each line
 // has the label of the line, for example with aria-label, and its text is the value. A cue has the name "Cue" and its number in its cue stack.
 // The lines name the cue stack that has control of the channel at the output now: first by priority level, then by HTP or LTP. The view follows the output live,
 // and a press on another cell shows that channel.
+// WHY-PANE (owner, 2026-12-14; desk layout round 3): Why is a view of its own in the layout Patch, at the right of the Patch (A 105). The Patch has no toggle button "Why": the view shows with no press, and it asks for a channel until the operator presses a cell.
 // WHY-PALETTE (M1): the Why view also names the palette that gives the channel its value. The operator stores the colour palette Orange from the Strobe and
 // the position palette Drums from the Mover, as in PALETTE-COLOUR and PALETTE-POSITION. A press on the palette button and Record give a cue that refers to the palette (Q21).
 // The Why view names Orange for the red and the green channel of the Strobe, and Drums for the pan and the tilt of the Mover. A channel that gets its own value
@@ -169,7 +172,7 @@ async function degreesTo(fader: Locator, to: number) {
 // "Cue stack 5, Cue 1", in the order of the cue stacks. The programmer is not in the list. The list follows the show live. Press "Used by" again to close it.
 // (A 31) Execute has the toggle button "Remove", as the REMOVE key of MagicQ. Press Remove, then the button of a cue stack: the desk removes the cue stack and
 // its cue, and the cell is free. When the cue stack runs, its channels go to the value below at once. After the press, Remove is not pressed.
-test("select a channel of a fixture on the universe grid and press Why: the Why view shows the playback, the cue stack and the cue that give the channel its DMX value. When two cue stacks set the channel, it shows the cue stack that has control at the output: the latest with the higher intensity, the High cue stack, and the latest for colour. When the cue refers to a colour palette or a position palette, it also names the palette. Each palette shows its Used by list, and Record and Remove change it", { tag: ["@WHY-CHANNEL", "@WHY-PALETTE", "@PALETTE-USED-BY"] }, async ({ page, engine: ENGINE }) => {
+test("select a channel of a fixture on the universe grid and press Why: the Why view shows the playback, the cue stack and the cue that give the channel its DMX value. When two cue stacks set the channel, it shows the cue stack that has control at the output: the latest with the higher intensity, the High cue stack, and the latest for colour. When the cue refers to a colour palette or a position palette, it also names the palette. Each palette shows its Used by list, and Record and Remove change it", { tag: ["@WHY-CHANNEL", "@WHY-PALETTE", "@PALETTE-USED-BY", "@WHY-PANE"] }, async ({ page, engine: ENGINE }) => {
   test.setTimeout(0); // no requirement gives a time limit: the test runs 193 steps in about 26 s
   const udp = createSocket("udp4");
   await new Promise<void>((bound) => udp.bind(0, "127.0.0.1", bound));
@@ -200,17 +203,20 @@ test("select a channel of a fixture on the universe grid and press Why: the Why 
     await expect(first).toHaveAttribute("aria-pressed", "true");
     await expectOutput(ENGINE, debug, UV_HALF);
 
-    // Press the cell 1/27 of the UV wash on the universe grid: it selects the UV wash and its channel 1/27 (A 7, A 28). The Why view is not open yet.
-    const uvDimmer = channelOf("1/27");
+    // The Patch has no button Why (WHY-PANE): the Why view shows at the right of the Patch with no press, and it asks for a channel. It is not inside the Patch.
     await useLayout(page, "Patch");
+    await expect(whyButton, "the Patch has no button Why: Why is a view of its own").toHaveCount(0);
+    await expect(why).toHaveCount(1);
+    await expect(why).toContainText(NO_CHANNEL);
+    await expect(patch.getByRole("region", { name: "Why", exact: true }), "Why is not inside the Patch").toHaveCount(0);
+
+    // Press the cell 1/27 of the UV wash on the universe grid: it selects the UV wash and its channel 1/27 (A 7, A 28).
+    const uvDimmer = channelOf("1/27");
     await expect(uvDimmer).toHaveAttribute("data-fixture", "UV wash");
     await uvDimmer.click();
     await expect(uvDimmer).toHaveAttribute("aria-selected", "true");
-    await expect(whyButton).toHaveAttribute("aria-pressed", "false");
-    await expect(why).toHaveCount(0);
 
-    // Press Why: the Why view shows that the button on column 1, row 1 plays Cue 1 of Cue stack 1, which gives 1/27 its value. The output does not change.
-    await toggle(whyButton, true);
+    // The Why view shows that the button on column 1, row 1 plays Cue 1 of Cue stack 1, which gives 1/27 its value. The output does not change.
     await expect(why).toHaveCount(1);
     await expectWhy(why, { Channel: "1/27", Fixture: "UV wash", Playback: "Button in column 1, row 1", "Cue stack": "Cue stack 1", Cue: "Cue 1" });
     await expectOutput(ENGINE, debug, UV_HALF);
@@ -426,9 +432,10 @@ test("select a channel of a fixture on the universe grid and press Why: the Why 
     await expect(washDimmer).toHaveAttribute("aria-selected", "true");
     await expectWhy(why, { Channel: "1/14", Fixture: "Mover", Playback: "Button in column 3, row 2", "Cue stack": "Cue stack 2", Cue: "Cue 1" });
 
-    // Press Why again: the Why view closes. The output does not change.
-    await toggle(whyButton, false);
-    await expect(why).toHaveCount(0);
+    // The Why view stays at the right of the Patch: the Patch has no button Why that closes it. The output does not change.
+    await expect(whyButton, "the Patch has no button Why to close the view").toHaveCount(0);
+    await expect(why).toHaveCount(1);
+    await expect(patch.getByRole("region", { name: "Why", exact: true }), "Why is not inside the Patch").toHaveCount(0);
     await expectOutput(ENGINE, debug, MOVER_DRUMS);
 
     // PALETTE-USED-BY: press "Used by" in the programmer, then the palette button Orange: the Used by list of Orange shows Cue 1 of Cue stack 5 (A 30).

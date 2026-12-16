@@ -1,4 +1,4 @@
-import { createEffect, createSignal, createUniqueId, Index, Show } from "solid-js";
+import { createEffect, createSignal, createUniqueId, Index, Show, untrack } from "solid-js";
 import type { Engine } from "./engine";
 import type { ChannelNumbers, Patched, Reply } from "./engine-api";
 import type { Picture } from "./picture";
@@ -39,19 +39,23 @@ const NOTES: Record<Exclude<Answer["origin"], object>, string> = {
 
 /**
  * The Why view of the selected channel (M1, A 28): the playback, the cue stack, the cue and the palette that give the channel its value at the output now.
- * It asks the engine again at each new picture, so it follows the output live.
+ * It asks the engine again at each new picture, so it follows the output live. While it waits for an answer, a new picture does not ask again. If the channel changed in that time, it asks for the new channel at once.
  */
 export function Why(props: { engine: Engine; channel: ChannelNumbers | undefined }) {
   const [answer, setAnswer] = createSignal<Answer>();
+  const [again, askAgain] = createSignal(0);
   let asking = false;
   createEffect(() => {
     props.engine.picture();
+    again();
     const channel = props.channel;
     if (asking || channel === undefined) return;
     asking = true;
     void props.engine.why(channel).then((reply) => {
       asking = false;
       setAnswer(typeof reply === "object" && "Why" in reply ? reply.Why : undefined);
+      const now = untrack(() => props.channel);
+      if (now && !sameChannel(now, channel)) askAgain((count) => count + 1);
     });
   });
   /** The lines and the note for the selected channel. An answer for the channel before is not shown. */

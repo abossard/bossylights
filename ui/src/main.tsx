@@ -6,13 +6,14 @@ import { FrameView } from "./FrameView";
 import { changedOf, isStrip, layoutsOf, regionOf, shownOf } from "./layouts";
 import { Patch, universeFault } from "./Patch";
 import { Execute, hasOptions, type Mode } from "./Execute";
+import { Why } from "./Why";
 import { Running } from "./Running";
 import { PlaybackControls } from "./PlaybackControls";
 import { NONE, Programmer } from "./Programmer";
 import { ShowFileControls } from "./ShowFileControls";
 import { commandError } from "./PlaybackControls";
 import { connectEngine, engineAddress, type Engine } from "./engine";
-import type { Reply, StoredLayout, View } from "./engine-api";
+import type { ChannelNumbers, Reply, StoredLayout, View } from "./engine-api";
 import { Button, Field, named, offWith, Picker } from "./kit/index";
 import { ENGINE_GONE } from "./kit/situations";
 import { adapterName, freeOutput, outputLines, sentLevels, sentText } from "./picture";
@@ -172,6 +173,8 @@ function App() {
   const [selection, setSelection] = createSignal(NONE);
   /** The Fade of the programmer: the Programmer sets it, and Release in the bar uses it. */
   const fade = createSignal(0);
+  /** The channel that the operator selected on the universe grid of the Patch. The Why view shows it in each layout that shows Why (A 105). */
+  const channel = createSignal<ChannelNumbers>();
   const layout = createSignal("Show");
   /** The layouts that the operator stored. The list changes only when the looks change, not at each frame. */
   const stored = createMemo(() => engine.picture()?.layouts ?? []);
@@ -261,7 +264,10 @@ function App() {
             <ShowFileControls engine={engine} />
           </Pane>
           <Pane view="Patch">
-            <Patch engine={engine} />
+            <Patch engine={engine} channel={channel} />
+          </Pane>
+          <Pane view="Why">
+            <Why engine={engine} channel={channel[0]()} />
           </Pane>
           <Pane view="Programmer">
             <Programmer engine={engine} selection={[selection, setSelection]} fade={fade} />

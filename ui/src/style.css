@@ -858,16 +858,45 @@ main {
   padding: 0;
 }
 
-/* The Why view: each line has its label and its text. */
+/* The Why view fills its region. Each line has its label and its text: the label is above the text, and from 20rem of room it is at its left. A long text wraps in the room, so no line goes past the region (A 106). */
+.why {
+  container-type: inline-size;
+  padding-block: var(--sp-2);
+  text-align: start;
+}
+
 .why-lines {
   display: grid;
-  grid-template-columns: max-content max-content;
-  gap: var(--sp-1) var(--sp-2);
+  grid-template-columns: minmax(0, 1fr);
+  column-gap: var(--sp-2);
   margin: 0;
 }
 
+.why-lines dt,
 .why-lines dd {
   margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.why-lines dd {
+  margin-block-end: var(--sp-1);
+}
+
+@container (width >= 20rem) {
+  .why-lines {
+    grid-template-columns: max-content minmax(0, 1fr);
+  }
+}
+
+/* In a strip the lines are in one row, because a row cuts a second line. */
+.pane[data-size="strip"] .why-lines {
+  display: flex;
+  flex-flow: row nowrap;
+  gap: var(--sp-2);
+}
+
+.pane[data-size="strip"] .why-lines > * {
+  flex: none;
 }
 
 /* The universe grid of the patch: 512 channels in 16 rows of 32, as the frame view. */

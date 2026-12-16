@@ -469,7 +469,7 @@ async function expectWhy(why: Locator, lines: Record<string, string>) {
 const WHY_UV_WASH = { Channel: "1/27", Fixture: "UV wash", Playback: "Button in column 1, row 1", "Cue stack": "Cue stack 1", Cue: "Cue 1" };
 const NO_CHANNEL = "Select a channel on the universe grid.";
 
-test("press the cell 1/27 of the universe grid, then type Universe and Address: the typed channel is only the target of Add fixture and Move fixture, and the selected cell and the Why view stay on the pressed channel", { tag: ["@PATCH-CHANNEL"] }, async ({ page, engine: ENGINE }) => {
+test("press the cell 1/27 of the universe grid, then type Universe and Address: the typed channel is only the target of Add fixture and Move fixture, and the selected cell and the Why view stay on the pressed channel", { tag: ["@PATCH-CHANNEL", "@WHY-PANE"] }, async ({ page, engine: ENGINE }) => {
   const udp = createSocket("udp4");
   await new Promise<void>((bound) => udp.bind(0, "127.0.0.1", bound));
   const to = `127.0.0.1:${udp.address().port}`;
@@ -504,7 +504,7 @@ test("press the cell 1/27 of the universe grid, then type Universe and Address: 
     const rest = { "1/21": 5, "1/27": 128 };
     await expectOutput(rest);
 
-    // Open the Why view with no press on the grid: it asks for a channel.
+    // Why is a view of its own at the right of the Patch (WHY-PANE): the Patch has no button Why, and the view asks for a channel with no press on the grid.
     await useLayout(page, "Patch");
     const patch = page.getByRole("region", { name: "Patch" });
     const universe = patch.getByLabel("Universe", { exact: true });
@@ -513,7 +513,8 @@ test("press the cell 1/27 of the universe grid, then type Universe and Address: 
     const gridOf = (number: number) => patch.getByRole("grid", { name: `Universe ${number}`, exact: true });
     const cellOf = (number: number, channel: number) => gridOf(number).getByRole("gridcell", { name: `${number}/${channel}`, exact: true });
     const selected = (number: number) => gridOf(number).locator('[aria-selected="true"]');
-    await patch.getByRole("button", { name: "Why", exact: true }).click();
+    await expect(patch.getByRole("button", { name: "Why", exact: true }), "the Patch has no button Why: Why is a view of its own").toHaveCount(0);
+    await expect(why).toHaveCount(1);
     await expect(why).toContainText(NO_CHANNEL);
 
     // Type the channel 1/27 into the fields and press Enter. It is only a target: no cell is selected, and the Why view still asks for a channel.
