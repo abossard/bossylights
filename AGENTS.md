@@ -14,7 +14,7 @@ Read `PRODUCT.md` and `GLOSSARY.md` before you work. `node harness/run.mjs plan-
 ## Harness
 
 - The agent harness in `harness/` builds the items of `plan/`. `node harness/run.mjs status` shows its state.
-- To build the plan with desktop sessions, an orchestrator session follows `harness/prompts/orchestrator.md`. To build the plan with no app, run `node harness/run.mjs build-plan`.
+- To build the plan, an orchestrator in a TUIOS pane follows `harness/prompts/orchestrator.md`: it runs `node harness/run.mjs build-plan --panes tuios`. Without panes, `node harness/run.mjs build-plan` runs each step as a headless call.
 - While a step of the harness is active, the script owns `git commit`, `git push` and `plan/`. A hook refuses these to each agent.
 - The harness makes one commit for each item or slice, and pushes it to `origin/main`.
 - The tests of the workflows are in `e2e/workflows/<workflow>.spec.ts`. A test shows the items that it covers with tags, for example `{ tag: ["@CUE-RECORD"] }`. Only the test agent changes these files.

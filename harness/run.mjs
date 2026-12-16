@@ -4,8 +4,9 @@
 // runs the gate itself, moves the item folder to done, makes the commit and pushes. An agent cannot mark an item done.
 //
 // Two ways to build the plan. The checks are the same.
-//   Desktop sessions: an orchestrator session calls `start-next-item`, gives the step to a worker session, then calls `check-answer`.
+//   By hand, one step at a time: the same commands that build-plan runs, each in its own process.
 //     node harness/run.mjs start-next-item [--item W5]   the next step as JSON, or the reason to stop
+//     node harness/run.mjs do-step [--panes]             the worker of the active step, in a TUIOS pane or headless
 //     node harness/run.mjs check-answer                  check the step, then the next step or the result
 //   Headless: the script starts one `claude -p` call for each step.
 //     node harness/run.mjs build-plan [--once] [--item W5]
