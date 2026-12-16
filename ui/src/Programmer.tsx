@@ -18,12 +18,6 @@ export const secondsFault = (text: string) => (/^\d+(\.\d+)?$/.test(text.trim())
 /** The percent of a 16-bit word. */
 const percentOf = (word: number): number => Math.round((word * 100) / 65535);
 
-/** The intensity in percent that the programmer holds for a fixture: the value of its first light, 0 when it holds none. */
-function heldPercent(lights: readonly HeldLight[], fixture: Patched): number {
-  const held = lights.find((light) => light.light === fixture.first)?.intensity ?? 0;
-  return percentOf(held);
-}
-
 /** True when a fixture has colour mixing, from its Controls reply. */
 const mixesColour = (reply: Reply | undefined): boolean =>
   typeof reply === "object" && "Controls" in reply && reply.Controls.cells.some((cell: Cell) => cell.controls.some((control) => "Colour" in control));
@@ -135,7 +129,7 @@ function fixtureToMove(group: Grouped, fixtures: readonly number[]): number | un
   return fixtures.length === 1 && group.members.some((member) => "Fixture" in member && member.Fixture.fixture === one) ? one : undefined;
 }
 
-/** The programmer: select fixtures or a group, then set their intensity by hand. A press on a fixture adds it to the selection; "Store group" keeps the selection as a group with the name in "Group name". A press on a group button shows the grid of the group until a press on another group button. A press on a cell of a fixture selects the fixture as its button does. A press on a free cell selects the cell, and "Move fixture" moves the one selected fixture there. "Columns" and "Rows" set the size of the grid. "Store colour palette" stores the colour of the first selected fixture as a colour palette with the name in "Palette name". A press on a colour palette button gives the selection the colour of the palette. "Store position palette" stores the pan and tilt of each selected fixture as a position palette with the name in "Palette name". A press on a position palette button gives each selected fixture that is in the palette its own position. "Fade" holds a time in seconds. Its first value is 0 s. Each fade channel of a palette goes from the output to the palette in that time, and wheels, shutter and macro channels jump. "Release" in the bar lets go in the same time: each fade channel goes from the output to the value below. When the first selected fixture has pan and tilt, a Pan and a Tilt fader in degrees show. When it has colour mixing, a Red, a Green and a Blue fader in percent show. Each fader shows the value that the engine holds for the first selected fixture. Record stores the values of the programmer as a cue in a new cue stack, starts it, releases the programmer and clears the selection. While "Used by" is pressed, a press on a palette button shows the Used by list of the palette and does not apply it. */
+/** The programmer: select fixtures or a group, then set their intensity by hand. A press on a fixture adds it to the selection; "Store group" keeps the selection as a group with the name in "Group name". A press on a group button shows the grid of the group until a press on another group button. A press on a cell of a fixture selects the fixture as its button does. A press on a free cell selects the cell, and "Move fixture" moves the one selected fixture there. "Columns" and "Rows" set the size of the grid. "Store colour palette" stores the colour of the first selected fixture as a colour palette with the name in "Palette name". A press on a colour palette button gives the selection the colour of the palette. "Store position palette" stores the pan and tilt of each selected fixture as a position palette with the name in "Palette name". A press on a position palette button gives each selected fixture that is in the palette its own position. "Fade" holds a time in seconds. Its first value is 0 s. Each fade channel of a palette goes from the output to the palette in that time, and wheels, shutter and macro channels jump. "Release" in the bar lets go in the same time: each fade channel goes from the output to the value below. When the first selected fixture has pan and tilt, a Pan and a Tilt fader in degrees show. When it has colour mixing, a Red, a Green and a Blue fader in percent show. Each fader shows the value that the engine holds for the first selected fixture, and its thumb is pink while the programmer holds that value, also at 0. Record stores the values of the programmer as a cue in a new cue stack, starts it, releases the programmer and clears the selection. While "Used by" is pressed, a press on a palette button shows the Used by list of the palette and does not apply it. */
 export function Programmer(props: { engine: Engine; selection: Signal<Selection>; fade: Signal<number> }) {
   const [selection, setSelection] = props.selection;
   const [name, setName] = createSignal("");
@@ -167,13 +161,14 @@ export function Programmer(props: { engine: Engine; selection: Signal<Selection>
     return group && fixtureToMove(group, selection().fixtures);
   };
   const moveOff = () => (!props.engine.ready() ? ENGINE_GONE : moving() === undefined ? "Select one fixture of the group" : freeCell() === undefined ? "Select a free cell" : undefined);
-  const shown = () => {
-    const each = fixture();
-    return each ? heldPercent(props.engine.picture()?.lights ?? [], each) : 0;
-  };
+  /** What the programmer holds for the first light of the first selected fixture: the light that the faders show. A value that it does not hold is null. */
+  const heldLight = (): HeldLight | undefined => props.engine.picture()?.lights.find((light) => light.light === fixture()?.first);
+  const shown = () => percentOf(heldLight()?.intensity ?? 0);
   const [controls] = createResource(() => fixture()?.fixture, (each) => props.engine.controls(each));
-  const held = (): Position => props.engine.picture()?.lights.find((light) => light.light === fixture()?.first)?.position ?? { pan: 0, tilt: 0 };
-  const heldColour = (): Rgb => props.engine.picture()?.lights.find((light) => light.light === fixture()?.first)?.colour ?? { red: 0, green: 0, blue: 0 };
+  const held = (): Position => heldLight()?.position ?? { pan: 0, tilt: 0 };
+  const heldColour = (): Rgb => heldLight()?.colour ?? { red: 0, green: 0, blue: 0 };
+  /** The thumb is pink while the programmer holds the value, also at 0. The picture holds the colour as one value and the position as one value (A 11, A 15). */
+  const holds = (value: "intensity" | "colour" | "position"): boolean => (heldLight()?.[value] ?? null) !== null;
   const apply = async (command: (target: Target) => Command | Command[]) => setReason(await applyTo(props.engine, props.selection, command));
   const store = async () => {
     const reply = await props.engine.command({ SetGroup: { name: name().trim(), members: selection().fixtures.map((each) => ({ Fixture: { fixture: each } })) } });
@@ -315,21 +310,21 @@ export function Programmer(props: { engine: Engine; selection: Signal<Selection>
           </>
         )}
       </Show>
-      <Fader label="Intensity" most={100} value={shown()} off={off()} onChange={(percent) => void apply((target) => ({ SetIntensity: { target, intensity: intensityOf(percent) } }))} />
+      <Fader label="Intensity" most={100} value={shown()} held={holds("intensity")} off={off()} onChange={(percent) => void apply((target) => ({ SetIntensity: { target, intensity: intensityOf(percent) } }))} />
       <Show when={fixture() && travelOf(controls())}>
         {(travel) => (
           <>
-            <Fader label="Pan" most={travel().pan} value={degreesOf(held().pan, travel().pan)} off={off()} onChange={(degrees) => void apply((target) => ({ SetProperty: { target, value: { Position: { ...held(), pan: wordOf(degrees, travel().pan) } } } }))} />
-            <Fader label="Tilt" most={travel().tilt} value={degreesOf(held().tilt, travel().tilt)} off={off()} onChange={(degrees) => void apply((target) => ({ SetProperty: { target, value: { Position: { ...held(), tilt: wordOf(degrees, travel().tilt) } } } }))} />
+            <Fader label="Pan" most={travel().pan} held={holds("position")} value={degreesOf(held().pan, travel().pan)} off={off()} onChange={(degrees) => void apply((target) => ({ SetProperty: { target, value: { Position: { ...held(), pan: wordOf(degrees, travel().pan) } } } }))} />
+            <Fader label="Tilt" most={travel().tilt} held={holds("position")} value={degreesOf(held().tilt, travel().tilt)} off={off()} onChange={(degrees) => void apply((target) => ({ SetProperty: { target, value: { Position: { ...held(), tilt: wordOf(degrees, travel().tilt) } } } }))} />
           </>
         )}
       </Show>
       <Show when={fixture() && mixesColour(controls())}>
-        <Fader label="Red" most={100} value={percentOf(heldColour().red)} off={off()} onChange={(percent) => void apply((target) => ({ SetColour: { target, ...heldColour(), red: intensityOf(percent) } }))} />
-        <Fader label="Green" most={100} value={percentOf(heldColour().green)} off={off()} onChange={(percent) => void apply((target) => ({ SetColour: { target, ...heldColour(), green: intensityOf(percent) } }))} />
-        <Fader label="Blue" most={100} value={percentOf(heldColour().blue)} off={off()} onChange={(percent) => void apply((target) => ({ SetColour: { target, ...heldColour(), blue: intensityOf(percent) } }))} />
+        <Fader label="Red" most={100} held={holds("colour")} value={percentOf(heldColour().red)} off={off()} onChange={(percent) => void apply((target) => ({ SetColour: { target, ...heldColour(), red: intensityOf(percent) } }))} />
+        <Fader label="Green" most={100} held={holds("colour")} value={percentOf(heldColour().green)} off={off()} onChange={(percent) => void apply((target) => ({ SetColour: { target, ...heldColour(), green: intensityOf(percent) } }))} />
+        <Fader label="Blue" most={100} held={holds("colour")} value={percentOf(heldColour().blue)} off={off()} onChange={(percent) => void apply((target) => ({ SetColour: { target, ...heldColour(), blue: intensityOf(percent) } }))} />
       </Show>
-      <Button label="Record" {...offWith(props.engine.ready() ? undefined : ENGINE_GONE)} onPress={() => void record()} />
+      <Button filled colour="manual" label="Record" {...offWith(props.engine.ready() ? undefined : ENGINE_GONE)} onPress={() => void record()} />
       <Show when={reason()}>{(why) => <p class="refusal" role="alert">{why()}</p>}</Show>
     </section>
   );
@@ -341,7 +336,7 @@ export function ReleaseButton(props: { engine: Engine; selection: Signal<Selecti
   const release = async () => setReason(await applyTo(props.engine, props.selection, (target) => SET.map((property) => ({ ReleaseProperty: { target, property, fade: props.fade } }))));
   return (
     <div>
-      <Button label="Release" {...offWith(selectionOff(props.engine, props.selection[0]()))} onPress={() => void release()} />
+      <Button colour="manual" label="Release" {...offWith(selectionOff(props.engine, props.selection[0]()))} onPress={() => void release()} />
       <Show when={reason()}>{(why) => <p class="refusal" role="alert">{why()}</p>}</Show>
     </div>
   );

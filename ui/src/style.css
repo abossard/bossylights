@@ -901,6 +901,11 @@ main[data-edge="danger"]::after {
   margin-block-end: var(--sp-1);
 }
 
+/* The line of the programmer is pink, as everything that the programmer holds (A 109). */
+.why .why-programmer {
+  color: var(--layer-manual);
+}
+
 @container (width >= 20rem) {
   .why-lines {
     grid-template-columns: max-content minmax(0, 1fr);

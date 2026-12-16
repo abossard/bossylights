@@ -330,10 +330,11 @@ export async function barControls(page: Page): Promise<Locator> {
 // The edge of the desk (TOOL-EDGE, A 108). The operator sees it at the edge of the window, so the tests read the pixels of a screenshot. A style that no one sees does not pass.
 // A screenshot is taken with the animations at their end, so a transition does not change a read. The reads do not wait: a state that is not there fails at once.
 
-/** The colours of the kit as red, green and blue: paper is `--paper`, red is `--danger`. */
+/** The colours of the kit as red, green and blue: paper is `--paper`, red is `--danger`, pink is `--layer-manual`. */
 type Pixel = [number, number, number];
 export const PAPER: Pixel = [244, 239, 230];
 export const RED: Pixel = [255, 74, 61];
+export const PINK: Pixel = [239, 62, 123];
 /** The colour of the edge of the desk: paper for a tool, red for Remove and Blackout, and none with no tool on. */
 export type Edge = "paper" | "red" | "none";
 
@@ -400,8 +401,8 @@ export async function expectOptionsEdge(page: Page, where: string) {
   expect(`${run} paper pixels from ${first < 0 ? "nowhere" : first - 1}`, `the region at the right edge has a paper edge of 3 px at its left side ${where}`).toMatch(/^3 paper pixels from (-1|0)$/);
 }
 
-/** The button is red: its border or its ground is `--danger`, as the button Blackout has it (A 108). The kit changes a colour in a transition, so the read takes each transition of the button to its end. */
-export async function expectRedButton(button: Locator, where: string) {
+/** The button has the colour `colour`: its border or its ground has it. The kit changes a colour in a transition, so the read takes each transition of the button to its end. */
+async function expectButtonColour(button: Locator, colour: Pixel, name: string, where: string) {
   const colours = await button.evaluate((element) => {
     void getComputedStyle(element).borderTopColor;
     for (const animation of element.getAnimations()) animation.finish();
@@ -415,6 +416,58 @@ export async function expectRedButton(button: Locator, where: string) {
     };
     return { border: rgbaOf(style.borderTopColor), ground: rgbaOf(style.backgroundColor) };
   });
-  const red = (rgba: number[]) => rgba[3] === 255 && isColour(RED)(rgba);
-  expect(red(colours.border) || red(colours.ground), `${where}: the border is rgba(${colours.border}) and the ground is rgba(${colours.ground}), and one of them is red`).toBe(true);
+  const has = (rgba: number[]) => rgba[3] === 255 && isColour(colour)(rgba);
+  expect(has(colours.border) || has(colours.ground), `${where}: the border is rgba(${colours.border}) and the ground is rgba(${colours.ground}), and one of them is ${name}`).toBe(true);
+}
+
+/** The button is red: its border or its ground is `--danger`, as the button Blackout has it (A 108). */
+export const expectRedButton = (button: Locator, where: string) => expectButtonColour(button, RED, "red", where);
+
+// Pink shows the programmer (PROGRAMMER-PINK, A 109). The reads do not wait: the test waits for the DMX values of the change in the UI first, and the picture of the engine holds the values and the DMX channels together.
+
+/** The button is pink: its border or its ground is `--layer-manual`, as `Record` and `Release` have it (A 109). */
+export const expectPinkButton = (button: Locator, where: string) => expectButtonColour(button, PINK, "pink", where);
+
+/** The count of pink pixels in a screenshot of `element`. */
+async function pinkPixelsIn(element: Locator): Promise<number> {
+  const picture = (await element.screenshot({ animations: "disabled" })).toString("base64");
+  return element.page().evaluate(
+    async ({ picture, pink }) => {
+      const image = new Image();
+      image.src = `data:image/png;base64,${picture}`;
+      await image.decode();
+      const context = document.createElement("canvas").getContext("2d", { willReadFrequently: true })!;
+      context.canvas.width = image.naturalWidth;
+      context.canvas.height = image.naturalHeight;
+      context.drawImage(image, 0, 0);
+      const { data } = context.getImageData(0, 0, image.naturalWidth, image.naturalHeight);
+      let count = 0;
+      for (let at = 0; at < data.length; at += 4) if (data[at] === pink[0] && data[at + 1] === pink[1] && data[at + 2] === pink[2] && data[at + 3] === 255) count += 1;
+      return count;
+    },
+    { picture, pink: PINK },
+  );
+}
+
+/**
+ * Each fader of `held` in `root` shows what the operator sees (A 109): `true` when its thumb is pink, because the programmer holds its value, also at 0%, and `false` when its thumb is not pink.
+ * The test reads the pixels of the fader, so a style that no one sees does not pass. Each fader of `held` is there once.
+ */
+export async function expectHeldThumbs(root: Locator, held: Record<string, boolean>, where: string) {
+  for (const [name, pink] of Object.entries(held)) {
+    const fader = root.getByRole("slider", { name, exact: true });
+    expect(await fader.count(), `the fader ${name} is there once ${where}`).toBe(1);
+    expect((await pinkPixelsIn(fader)) > 0, `the thumb of the fader ${name} is ${pink ? "pink" : "not pink"} ${where}`).toBe(pink);
+  }
+}
+
+/** The text of `line` is pink, as the line of Why for the programmer (A 109), or it is not pink. */
+export async function expectPinkText(line: Locator, pink: boolean, where: string) {
+  const colour = await line.evaluate((element) => {
+    const canvas = document.createElement("canvas").getContext("2d", { willReadFrequently: true })!;
+    canvas.fillStyle = getComputedStyle(element).color;
+    canvas.fillRect(0, 0, 1, 1);
+    return [...canvas.getImageData(0, 0, 1, 1).data];
+  });
+  expect(colour[3] === 255 && isColour(PINK)(colour), `${where}: the text is rgba(${colour}) and it is ${pink ? "pink" : "not pink"}`).toBe(pink);
 }

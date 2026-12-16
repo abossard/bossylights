@@ -204,9 +204,10 @@
 .k-fader-thumb { position: absolute; left: 0; right: 0; bottom: calc((100% - 14px) * var(--at)); box-sizing: border-box; height: 14px; background: var(--paper); border: var(--rule) solid var(--ink); }
 .k-fader-label { font-size: var(--text-sm); font-weight: 700; }
 .k-fader.is-off .k-fader-track { border-style: dashed; cursor: default; }
-.k-fader.is-off .k-fader-thumb { background: var(--mute); }
 /* a hand holds it: pink, as the crosshair of XY */
 .k-fader.is-held .k-fader-thumb { background: var(--layer-manual); }
+/* off wins over held, as in XY: a fader that cannot move is not a hand's */
+.k-fader.is-off .k-fader-thumb { background: var(--mute); }
 
 
 /* ---- XY pad */

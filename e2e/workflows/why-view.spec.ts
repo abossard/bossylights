@@ -2,7 +2,7 @@ import { expect, test } from "../engine";
 import type { Locator, Page } from "@playwright/test";
 import { createSocket } from "node:dgram";
 import { send, sent } from "../api";
-import { expectDeskEdge, expectRedButton, useLayout } from "../layout";
+import { barControls, expectDeskEdge, expectHeldThumbs, expectPinkText, expectRedButton, useLayout } from "../layout";
 
 const OUTPUT = 12;
 
@@ -17,6 +17,9 @@ const REST: Lit = { "1/21": 5 };
 const UV_HALF: Lit = { ...REST, "1/27": 128 };
 /** The text of Why while no channel is selected (A 28). */
 const NO_CHANNEL = "Select a channel on the universe grid.";
+/** The texts of Why when the programmer gives the channel its value, and when no cue stack and no programmer value does (A 109). */
+const PROGRAMMER_LINE = "The programmer gives this channel its value.";
+const HOME_LINE = "No cue stack and no programmer value controls this channel.";
 /** The UV wash at full, 255 at 1/27, and the Mover at full: its intensity sets its two dimmer channels, Spot at 1/6 and Wash at 1/14. */
 const ALL_FULL: Lit = { ...REST, "1/6": 255, "1/14": 255, "1/27": 255 };
 /** The High cue stack has control of the UV wash at 50%, 128 at 1/27. It does not set the Mover, so the Normal cue stack keeps it at full. */
@@ -157,6 +160,8 @@ async function degreesTo(fader: Locator, to: number) {
 // has the label of the line, for example with aria-label, and its text is the value. A cue has the name "Cue" and its number in its cue stack.
 // The lines name the cue stack that has control of the channel at the output now: first by priority level, then by HTP or LTP. The view follows the output live,
 // and a press on another cell shows that channel.
+// PROGRAMMER-PINK (owner, 2026-12-14; desk layout round 3, A 109): the line of Why for the programmer is pink, and no other line of Why is pink. Release takes the pink away: the Why view names the cue stack again,
+// and the output is the same as before the programmer held the colour.
 // WHY-PANE (owner, 2026-12-14; desk layout round 3): Why is a view of its own in the layout Patch, at the right of the Patch (A 105). The Patch has no toggle button "Why": the view shows with no press, and it asks for a channel until the operator presses a cell.
 // WHY-PALETTE (M1): the Why view also names the palette that gives the channel its value. The operator stores the colour palette Orange from the Strobe and
 // the position palette Drums from the Mover, as in PALETTE-COLOUR and PALETTE-POSITION. A press on the palette button and Record give a cue that refers to the palette (Q21).
@@ -172,7 +177,7 @@ async function degreesTo(fader: Locator, to: number) {
 // "Cue stack 5, Cue 1", in the order of the cue stacks. The programmer is not in the list. The list follows the show live. Press "Used by" again to close it.
 // (A 31) Execute has the toggle button "Remove", as the REMOVE key of MagicQ. Press Remove, then the button of a cue stack: the desk removes the cue stack and
 // its cue, and the cell is free. When the cue stack runs, its channels go to the value below at once. After the press, Remove is not pressed.
-test("select a channel of a fixture on the universe grid and press Why: the Why view shows the playback, the cue stack and the cue that give the channel its DMX value. When two cue stacks set the channel, it shows the cue stack that has control at the output: the latest with the higher intensity, the High cue stack, and the latest for colour. When the cue refers to a colour palette or a position palette, it also names the palette. Each palette shows its Used by list, and Record and Remove change it", { tag: ["@WHY-CHANNEL", "@WHY-PALETTE", "@PALETTE-USED-BY", "@WHY-PANE", "@TOOL-EDGE"] }, async ({ page, engine: ENGINE }) => {
+test("select a channel of a fixture on the universe grid and press Why: the Why view shows the playback, the cue stack and the cue that give the channel its DMX value. When two cue stacks set the channel, it shows the cue stack that has control at the output: the latest with the higher intensity, the High cue stack, and the latest for colour. When the cue refers to a colour palette or a position palette, it also names the palette. Each palette shows its Used by list, and Record and Remove change it", { tag: ["@WHY-CHANNEL", "@WHY-PALETTE", "@PALETTE-USED-BY", "@WHY-PANE", "@TOOL-EDGE", "@PROGRAMMER-PINK"] }, async ({ page, engine: ENGINE }) => {
   test.setTimeout(0); // no requirement gives a time limit: the test runs 193 steps in about 26 s
   const udp = createSocket("udp4");
   await new Promise<void>((bound) => udp.bind(0, "127.0.0.1", bound));
@@ -220,6 +225,9 @@ test("select a channel of a fixture on the universe grid and press Why: the Why 
     await expect(why).toHaveCount(1);
     await expectWhy(why, { Channel: "1/27", Fixture: "UV wash", Playback: "Button in column 1, row 1", "Cue stack": "Cue stack 1", Cue: "Cue 1" });
     await expectOutput(ENGINE, debug, UV_HALF);
+    // PROGRAMMER-PINK: the lines of a cue stack are not pink.
+    await useLayout(page, "Patch");
+    await expectPinkText(why.getByLabel("Cue stack", { exact: true }), false, "the line Cue stack of Why");
 
     // Record the UV wash and the Mover at full: Cue stack 2, with its button on column 2, row 1. Cue stack 1 still runs, so two cue stacks set 1/27.
     // Cue stack 2 started last with the higher intensity, so it has control (Q24, M17): 255 at 1/27, 1/6 and 1/14. The Why view follows the output (A 28).
@@ -249,6 +257,12 @@ test("select a channel of a fixture on the universe grid and press Why: the Why 
     await toggle(first, false);
     await toggle(second, false);
     await expectOutput(ENGINE, debug, REST);
+
+    // PROGRAMMER-PINK: no cue stack and no programmer value controls 1/27 now, so Why gives its home line, and it is not pink.
+    await useLayout(page, "Patch");
+    await expect(why.getByText(HOME_LINE, { exact: true })).toHaveCount(1);
+    await expect(why.getByText(PROGRAMMER_LINE, { exact: true })).toHaveCount(0);
+    await expectPinkText(why.getByText(HOME_LINE, { exact: true }), false, "the home line of Why");
 
     // Press Move, the button of Cue stack 2, and the free cell on column 3, row 2 (A 23): the button goes there, and column 2, row 1 is free.
     const move = execute.getByRole("button", { name: "Move", exact: true });
@@ -346,6 +360,15 @@ test("select a channel of a fixture on the universe grid and press Why: the Why 
     await faderTo(programmer, "Green", 60);
     await expectOutput(ENGINE, debug, STROBE_ORANGE);
 
+    // PROGRAMMER-PINK: the programmer holds the colour of the Strobe. Red, Green and Blue have a pink thumb together, and the Intensity fader has none: the programmer holds no intensity of the Strobe.
+    // The Why view of 1/81 gives the programmer line, in pink, and it names no cue stack.
+    await useLayout(page, "Programmer");
+    await expectHeldThumbs(programmer, { Intensity: false, Red: true, Green: true, Blue: true }, "while the programmer holds the colour of the Strobe");
+    await useLayout(page, "Patch");
+    await expect(why.getByText(PROGRAMMER_LINE, { exact: true })).toHaveCount(1);
+    await expect(why.getByLabel("Cue stack", { exact: true })).toHaveCount(0);
+    await expectPinkText(why.getByText(PROGRAMMER_LINE, { exact: true }), true, "the programmer line of Why");
+
     // Type the name Orange and press "Store colour palette" (A 24). Press the palette button Orange: the programmer refers to the palette. The output does not change.
     await useLayout(page, "Programmer");
     await programmer.getByLabel("Palette name", { exact: true }).fill("Orange");
@@ -353,6 +376,18 @@ test("select a channel of a fixture on the universe grid and press Why: the Why 
     await expect(programmer.getByRole("alert")).toHaveCount(0);
     const orange = programmer.getByRole("group", { name: "Colour palettes", exact: true }).getByRole("button", { name: "Orange", exact: true });
     await expect(orange).toHaveCount(1);
+    await orange.click();
+    await expect(programmer.getByRole("alert")).toHaveCount(0);
+    await expectOutput(ENGINE, debug, STROBE_ORANGE);
+
+    // PROGRAMMER-PINK: Release in the bar takes the pink away. The output is the same as before the programmer held the colour, 128 at 1/81. The thumbs are not pink,
+    // and the Why view names Cue stack 3 again, with no programmer line. The palette Orange then gives the Strobe its colour again, as before.
+    await (await barControls(page)).getByRole("button", { name: "Release", exact: true }).click();
+    await expectOutput(ENGINE, debug, STROBE_HALF);
+    await expectWhy(why, { Channel: "1/81", Fixture: "Strobe", Playback: "Button in column 2, row 1", "Cue stack": "Cue stack 3", Cue: "Cue 1" });
+    await expect(why.getByText(PROGRAMMER_LINE, { exact: true })).toHaveCount(0);
+    await useLayout(page, "Programmer");
+    await expectHeldThumbs(programmer, { Intensity: false, Red: false, Green: false, Blue: false }, "after Release of the colour of the Strobe");
     await orange.click();
     await expect(programmer.getByRole("alert")).toHaveCount(0);
     await expectOutput(ENGINE, debug, STROBE_ORANGE);

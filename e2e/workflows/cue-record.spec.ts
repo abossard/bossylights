@@ -3,7 +3,7 @@ import type { Locator, Page } from "@playwright/test";
 import { isDeepStrictEqual } from "node:util";
 import type { Command } from "../../ui/src/engine-api.ts";
 import { query, request, send, sent } from "../api";
-import { barControls, inLayout, useLayout } from "../layout";
+import { barControls, expectHeldThumbs, expectPinkButton, inLayout, useLayout } from "../layout";
 
 const OUTPUT = 12;
 /** The Mover of the garage rig (Q58) at 1/1 to 1/23: its intensity sets its two dimmer channels, Spot at 1/6 and Wash at 1/14. Its colour macro at 1/21 stays at 5. */
@@ -202,7 +202,10 @@ function buttonOf(page: Page, name: string) {
 // the output does not change, the engine has no look for it, and the Wave stays until FX-2D.
 // The decision for a missing decision, which the build agent adds to DECISIONS.md:
 // (A 21) A Wave that refers to a cue takes the colour of each entry of the cue as a swatch, in the order of the entries. An entry with no colour gives no swatch.
-test("press the group button Stage, set the intensity to full and press Record: the new cue stack starts, the programmer releases the values, the output does not change, and a Release in the programmer leaves the values of the cue at the output. The button of each new cue stack in Execute stops and starts it. One cue holds many fixtures and groups with the intensity, colour, pan and tilt that you changed: Record stores only these, and the button plays each of them at the output. A colour on the Mover gives the slot of the nearest colour of its colour wheel, also when the button plays the cue. The desk has no step and no sequence: the engine refuses both, a Wave plays a recorded cue, and the desk has no old look pad", { tag: ["@CUE-RECORD-FIRST", "@CUE-PLAY-BUTTON", "@CUE-MANY-FIXTURES", "@CUE-WHEEL-COLOUR", "@STEP-REMOVE", "@CUE-RECORD-FRAMES", "@SEQUENCE-REMOVE", "@CLOCK-CHECK-DELTAS"] }, async ({ page, engine: ENGINE, network, frames: allFrames, clock }) => {
+// PROGRAMMER-PINK (owner, 2026-12-14; desk layout round 3, A 109): pink shows the programmer. A fader of a value that the programmer holds has a pink thumb, also at 0%, and Record and Release are pink.
+// The picture holds the colour as one value and the position as one value: Red, Green and Blue have a pink thumb together, and so have Pan and Tilt. A Release or a Record gives the thumbs their normal colour,
+// and a Release gives the same DMX output as before the programmer held the values. The test reads the thumbs from the pixels of the screen, and the DMX values at the output.
+test("press the group button Stage, set the intensity to full and press Record: the new cue stack starts, the programmer releases the values, the output does not change, and a Release in the programmer leaves the values of the cue at the output. The button of each new cue stack in Execute stops and starts it. One cue holds many fixtures and groups with the intensity, colour, pan and tilt that you changed: Record stores only these, and the button plays each of them at the output. A colour on the Mover gives the slot of the nearest colour of its colour wheel, also when the button plays the cue. The desk has no step and no sequence: the engine refuses both, a Wave plays a recorded cue, and the desk has no old look pad", { tag: ["@CUE-RECORD-FIRST", "@CUE-PLAY-BUTTON", "@CUE-MANY-FIXTURES", "@CUE-WHEEL-COLOUR", "@STEP-REMOVE", "@CUE-RECORD-FRAMES", "@SEQUENCE-REMOVE", "@CLOCK-CHECK-DELTAS", "@PROGRAMMER-PINK"] }, async ({ page, engine: ENGINE, network, frames: allFrames, clock }) => {
   const device = await network.plug("Strip");
   const to = device.address;
   /** The channels of each frame that the fake device received, in the order of arrival. */
@@ -237,6 +240,14 @@ test("press the group button Stage, set the intensity to full and press Record: 
   await expect.poll(() => frames().length > 0 && lookOf(frames().at(-1)!)).toEqual(FULL);
   await expectDebug(debug, 255);
 
+  // PROGRAMMER-PINK: the programmer holds the intensity of Stage, so the Intensity fader has a pink thumb. It holds no pan, tilt or colour, so these faders of the Mover have a paper thumb.
+  // Record and Release are pink. The Grand Master is not a value of the programmer, so its thumb is not pink.
+  await useLayout(page, "Programmer");
+  await expectHeldThumbs(programmer, { Intensity: true, Pan: false, Tilt: false, Red: false, Green: false, Blue: false }, "while the programmer holds Intensity 100% of Stage");
+  await expectHeldThumbs(await barControls(page), { "Grand Master": false }, "while the programmer holds Intensity 100% of Stage");
+  await expectPinkButton(programmer.getByRole("button", { name: "Record", exact: true }), "Record in the programmer");
+  await expectPinkButton((await barControls(page)).getByRole("button", { name: "Release", exact: true }), "Release in the bar");
+
   // Press Record. The programmer clears the selection (A 17).
   const atRecord = frames().length;
   await useLayout(page, "Programmer");
@@ -249,6 +260,7 @@ test("press the group button Stage, set the intensity to full and press Record: 
   await toggle(group, true);
   const intensity = programmer.getByRole("slider", { name: "Intensity" });
   await expect(intensity).toHaveAttribute("aria-valuenow", "0");
+  await expectHeldThumbs(programmer, { Intensity: false, Pan: false, Tilt: false, Red: false, Green: false, Blue: false }, "after Record: the programmer holds no value");
 
   // The new cue stack plays the cue: the output does not change. Each frame from the press on Record gives 255 at 1/6, 1/14 and 1/27.
   const released = frames().length;
@@ -269,13 +281,16 @@ test("press the group button Stage, set the intensity to full and press Record: 
   await intensityTo(page, 50);
   await expect.poll(() => levels(ENGINE)).toEqual({ first: 1, full: true, ...HALF });
   await expectDebug(debug, 128);
+  await useLayout(page, "Programmer");
+  await expectHeldThumbs(programmer, { Intensity: true }, "while the programmer holds Intensity 50% over Cue stack 1");
 
-  // Release: the cue stack below gets control again, and the output gives the 255 of the cue. The Intensity fader shows 0.
+  // Release: the cue stack below gets control again, and the output gives the 255 of the cue. The Intensity fader shows 0, and its thumb is not pink.
   await (await barControls(page)).getByRole("button", { name: "Release", exact: true }).click();
   await expect.poll(() => levels(ENGINE)).toEqual({ first: 1, full: true, ...FULL });
   await expectDebug(debug, 255);
   await useLayout(page, "Programmer");
   await expect(intensity).toHaveAttribute("aria-valuenow", "0");
+  await expectHeldThumbs(programmer, { Intensity: false }, "after Release");
 
   // No frame from the press on Record went below the values of the programmer or the cue: 128 to 255 at 1/6, 1/14 and 1/27, 5 at 1/21, and no other channel.
   const last = frames().length;
@@ -284,6 +299,23 @@ test("press the group button Stage, set the intensity to full and press Record: 
   expect(frames().slice(atRecord).map(lookOf).filter((look) => look.lit !== 4 || look.at21 !== 5 || Math.min(look.spot, look.wash, look.uv) < 128)).toEqual([]);
   expect(lookOf(frames().at(-1)!)).toEqual(FULL);
 
+  // PROGRAMMER-PINK: Home on the Intensity fader sets 0%. The programmer holds 0% over the cue stack, so the output goes to rest, and the thumb at 0% is pink.
+  await useLayout(page, "Programmer");
+  await intensity.focus();
+  await intensity.press("Home");
+  await expect.poll(() => levels(ENGINE)).toEqual({ first: 1, full: true, ...REST });
+  await expectDebug(debug, 0);
+  await useLayout(page, "Programmer");
+  await expect(intensity).toHaveAttribute("aria-valuenow", "0");
+  await expectHeldThumbs(programmer, { Intensity: true }, "while the programmer holds Intensity 0% over Cue stack 1");
+
+  // Release takes the pink away and gives the output of before: the 255 of the cue.
+  await (await barControls(page)).getByRole("button", { name: "Release", exact: true }).click();
+  await expect.poll(() => levels(ENGINE)).toEqual({ first: 1, full: true, ...FULL });
+  await expectDebug(debug, 255);
+  await useLayout(page, "Programmer");
+  await expectHeldThumbs(programmer, { Intensity: false }, "after Release of Intensity 0%");
+
   // Execute has one button for the new cue stack, with its name "Cue stack 1" (A 18). It is pressed, because the cue stack runs.
   await useLayout(page, "Show");
   const execute = page.getByRole("region", { name: "Execute", exact: true });
@@ -291,6 +323,17 @@ test("press the group button Stage, set the intensity to full and press Record: 
   await expect(first).toHaveCount(1);
   await expect(first).toContainText("Cue stack 1");
   await expect(execute.getByRole("grid").getByRole("button", { name: /^Cue stack/ })).toHaveCount(1);
+  await expect(first).toHaveAttribute("aria-pressed", "true");
+
+  // PROGRAMMER-PINK: Record in the options of a cue stack is pink too. The press on the button of the cue stack in Cue stack options does not stop it.
+  const optionsButton = execute.getByRole("button", { name: "Cue stack options", exact: true });
+  await toggle(optionsButton, true);
+  await first.click();
+  const options = page.getByLabel("Options of Cue stack 1", { exact: true });
+  await expect(options).toHaveCount(1);
+  await expectPinkButton(options.getByRole("button", { name: "Record", exact: true }), "Record in the options of Cue stack 1");
+  await toggle(optionsButton, false);
+  await expect(options).toHaveCount(0);
   await expect(first).toHaveAttribute("aria-pressed", "true");
 
   // Press the button: the cue stack stops, and its channels go back to the home value. The output is at rest again: 0 at 1/6, 1/14 and 1/27, 5 at 1/21.
@@ -382,17 +425,22 @@ test("press the group button Stage, set the intensity to full and press Record: 
   await expect(front).toHaveAttribute("aria-pressed", "false");
   await faderTo(programmer, "Red", 100);
   await faderTo(programmer, "Green", 50);
+  // PROGRAMMER-PINK: the programmer holds the intensity of the Ball from Front and its colour. The colour is one value, so Blue at 0% has a pink thumb with Red and Green.
+  await expectHeldThumbs(programmer, { Intensity: true, Red: true, Green: true, Blue: true }, "while the programmer holds the intensity and the colour of the Ball");
 
   // A tap on the Strobe starts a new selection: Blue 100%.
   await toggle(strobe, true);
   await expect(ball).toHaveAttribute("aria-pressed", "false");
   await faderTo(programmer, "Blue", 100);
+  await expectHeldThumbs(programmer, { Intensity: true, Red: true, Green: true, Blue: true }, "while the programmer holds the intensity and the colour of the Strobe");
 
   // A tap on the Mover starts a new selection: pan 300° and tilt 100°.
   await toggle(mover, true);
   await expect(strobe).toHaveAttribute("aria-pressed", "false");
   await faderTo(programmer, "Pan", 300);
   await faderTo(programmer, "Tilt", 100);
+  // PROGRAMMER-PINK: the programmer holds the intensity of the Mover from Stage and its position, and no colour. The position is one value: Pan and Tilt have a pink thumb together.
+  await expectHeldThumbs(programmer, { Intensity: true, Pan: true, Tilt: true, Red: false, Green: false, Blue: false }, "while the programmer holds the intensity and the position of the Mover");
 
   // The output sends each value of the programmer, and the UI shows them in the debug mode.
   await expect.poll(() => litAt(ENGINE)).toEqual({ first: 1, full: true, lit: MANY });
@@ -459,6 +507,18 @@ test("press the group button Stage, set the intensity to full and press Record: 
   await expect(programmer.getByRole("alert")).toHaveCount(0);
   await expect.poll(() => litAt(ENGINE)).toEqual({ first: 1, full: true, lit: LIGHT_BLUE });
   await expectLit(debug, LIGHT_BLUE);
+
+  // PROGRAMMER-PINK: the programmer holds the intensity and the colour of the Mover, and no position. Red has a pink thumb at 0%, with Green and Blue.
+  await useLayout(page, "Programmer");
+  await expectHeldThumbs(programmer, { Intensity: true, Pan: false, Tilt: false, Red: true, Green: true, Blue: true }, "while the programmer holds the intensity and the colour of the Mover");
+
+  // Release: the thumbs are not pink, and the output is the same as before the programmer held the values: only the home values. The intensity goes back to full for the next colour.
+  await (await barControls(page)).getByRole("button", { name: "Release", exact: true }).click();
+  await expect.poll(() => litAt(ENGINE)).toEqual({ first: 1, full: true, lit: HOMED });
+  await expectLit(debug, HOMED);
+  await useLayout(page, "Programmer");
+  await expectHeldThumbs(programmer, { Intensity: false, Pan: false, Tilt: false, Red: false, Green: false, Blue: false }, "after Release of the colour of the Mover");
+  await intensityTo(page, 100);
 
   // Red 100%, Green 60% and Blue 0%: the nearest colour of the wheel is now Orange, 36 at 1/8.
   await faderTo(programmer, "Red", 100);

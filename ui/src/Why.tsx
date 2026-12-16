@@ -62,7 +62,7 @@ export function Why(props: { engine: Engine; channel: ChannelNumbers | undefined
   const view = () => {
     const [picture, now, channel] = [props.engine.picture(), answer(), props.channel];
     if (!picture || !now || !channel || !sameChannel(now.channel, channel)) return undefined;
-    return { lines: linesOf(picture, now), note: typeof now.origin === "object" ? undefined : NOTES[now.origin] };
+    return { lines: linesOf(picture, now), note: typeof now.origin === "object" ? undefined : NOTES[now.origin], programmer: now.origin === "Programmer" };
   };
   return (
     <section aria-label="Why" class="why">
@@ -85,7 +85,7 @@ export function Why(props: { engine: Engine; channel: ChannelNumbers | undefined
                   }}
                 </Index>
               </dl>
-              <Show when={now().note}>{(note) => <p class="label">{note()}</p>}</Show>
+              <Show when={now().note}>{(note) => <p class="label" classList={{ "why-programmer": now().programmer }}>{note()}</p>}</Show>
             </>
           )}
         </Show>

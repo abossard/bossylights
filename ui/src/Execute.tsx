@@ -465,7 +465,7 @@ export function Execute(props: { engine: Engine; mode: Signal<Mode | undefined>;
                       );
                     }}
                   </Index>
-                  <Button label="Record" {...offWith(off())} onPress={() => void recordCue(stack().look)} />
+                  <Button filled colour="manual" label="Record" {...offWith(off())} onPress={() => void recordCue(stack().look)} />
                   <Picker kind="list" label="Refer to cue stack" options={named(othersOf(stack().look).map((each) => each.name))} picked="" {...offWith(off())} onPick={(name) => void referTo(stack().look, name)} />
                   <Picker kind="segments" label="Timing" options={named(Object.values(TIMINGS))} picked={TIMINGS[stack().timing]} {...offWith(off())} onPick={(name) => void setTiming(stack().look, name)} />
                   <Picker kind="segments" label="Order" options={named(Object.values(ORDERS))} picked={ORDERS[stack().order]} {...offWith(off())} onPick={(name) => void setOrder(stack().look, name)} />
