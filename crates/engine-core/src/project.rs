@@ -12,7 +12,7 @@
 
 use crate::{
     BlackoutAsk, Command, EngineCommand, LookCommand, MAX_OUTPUTS, MemberList, Members, OutputKind,
-    OutputNumber, PatchCommand, Property, Rate, Refusal, Rgb, Run, Text, Universes, Value,
+    OutputNumber, PatchCommand, Property, Rate, Refusal, Rgb, Run, Target, Text, Universes, Value,
 };
 use core::num::NonZeroU32;
 use core::time::Duration;
@@ -186,6 +186,9 @@ pub enum ProjectEffect {
     Blackout(BlackoutAsk),
     /// The patch checks this and says what follows (`crates/rig`).
     Patch(PatchCommand),
+    /// The front lets go of each property that the programmer holds on the lights `target`
+    /// names, in one change of the grabs, with the Fade `fade` (A 65).
+    Release { target: Target, fade: Duration },
     /// The front sets the level of the group master of `group` and tells the tick. The
     /// patch only names the group of each slot.
     GroupMaster { group: Text, level: u8 },
@@ -392,6 +395,13 @@ impl Project {
                     property,
                     fade: fade.duration(),
                 }),
+                Command::Release { target, fade } => Ok((
+                    self,
+                    Some(ProjectEffect::Release {
+                        target,
+                        fade: fade.duration(),
+                    }),
+                )),
                 Command::UpdateGrab { grab, value } => {
                     look_effect(LookCommand::UpdateGrab { grab, value })
                 }

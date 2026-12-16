@@ -326,8 +326,8 @@ impl Grabs {
     }
 
     /// The lights of `runs` let `property` go, or every property when `None` (an
-    /// unpatched fixture's lights): each grab that held one keeps the others, or is
-    /// free. Each fade channel goes from the output to the value below in `fade`, the
+    /// unpatched fixture's lights, and Release): each grab that held one keeps the others,
+    /// or is free. Each fade channel goes from the output to the value below in `fade`, the
     /// other channels jump (A 65).
     pub(crate) fn let_go(
         &mut self,
@@ -499,9 +499,15 @@ impl Grabs {
         })
     }
 
-    /// Whether a grab holds `property` on a light of `runs`: a release has work.
-    pub fn releasing(&self, property: Property, runs: &[LightRun]) -> Vec<LightRun> {
-        selected(runs, |light| self.holder(light, property).is_some())
+    /// The lights of `runs` where a grab holds `property`, or any property when `None`: a
+    /// release has work there.
+    pub fn releasing(&self, property: Option<Property>, runs: &[LightRun]) -> Vec<LightRun> {
+        selected(runs, |light| {
+            Property::ALL
+                .into_iter()
+                .filter(|p| property.is_none_or(|property| property == *p))
+                .any(|p| self.holder(light, p).is_some())
+        })
     }
 
     /// What the lights hold, in light order, with the numbers of the palettes that give

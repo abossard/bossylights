@@ -13,11 +13,15 @@ use core::time::Duration;
 use serde::de::{Deserializer, Error, SeqAccess, Visitor};
 use serde::{Deserialize, Serialize};
 
-/// What a light command names: one light, every light of a fixture, or every member of a
-/// group. Counted from 1, as a client sends them. Not checked yet.
+/// What a light command names: one light, every light of a fixture, every member of a
+/// group, or every member of a list. Counted from 1, as a client sends them. Not checked yet.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 #[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+#[expect(
+    clippy::large_enum_variant,
+    reason = "no heap in a client's command: the members travel in place (`Members::MOST` says why)"
+)]
 pub enum Target {
     Light {
         light: u16,
@@ -28,6 +32,12 @@ pub enum Target {
     Group {
         #[cfg_attr(feature = "ts", ts(type = "string"))]
         group: Text,
+    },
+    /// Every light of each member, as in a group: the fixtures that the programmer selects
+    /// one by one. More than [`Members::MOST`] is not a command.
+    Members {
+        #[cfg_attr(feature = "ts", ts(type = "Array<Member>"))]
+        members: Members,
     },
 }
 
@@ -87,6 +97,12 @@ impl Eq for Members {}
 impl fmt::Debug for Members {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         fmt::Debug::fmt(self.as_slice(), f)
+    }
+}
+
+impl Serialize for Members {
+    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        self.as_slice().serialize(serializer)
     }
 }
 

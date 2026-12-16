@@ -542,6 +542,10 @@ pub enum Command {
         #[cfg_attr(feature = "ts", ts(optional = nullable))]
         fade: Real,
     },
+    /// The Release of the programmer: let every direct hold of each property go on the
+    /// lights `target` names, in one step. As `ReleaseProperty` otherwise: each fade channel
+    /// starts its fade at the same frame, and no property shows a value between (A 65).
+    Release { target: Target, fade: Real },
     /// Make a group, or replace the one of this name. Its members are lights or fixtures,
     /// in the order given, each patched. Unpatching a fixture takes it out of its groups.
     /// The group is a list: a grid of one row, its members in their order.
@@ -866,6 +870,7 @@ impl Command {
             Self::ReleaseIntensity { .. }
             | Self::ReleaseColour { .. }
             | Self::ReleaseProperty { .. }
+            | Self::Release { .. }
             | Self::ReleaseAll => Kind::Release,
             Self::SetChannel { .. }
             | Self::ReleaseChannel { .. }

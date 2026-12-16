@@ -1,6 +1,6 @@
 import { createResource, createSignal, For, Index, Show, type Signal } from "solid-js";
 import type { Engine } from "./engine";
-import type { Cell, Command, Cue, Grid, GridCell, Grouped, HeldLight, Member, Patched, Position, Property, Reply, Rgb, SavedLook, Target } from "./engine-api";
+import type { Cell, Command, Cue, Grid, GridCell, Grouped, HeldLight, Member, Patched, Position, Reply, Rgb, SavedLook, Target } from "./engine-api";
 import { sizeFault, travelOf } from "./Patch";
 import { commandError, Unread } from "./PlaybackControls";
 import { Button, Fader, Field, offWith } from "./kit/index";
@@ -8,9 +8,6 @@ import { ENGINE_GONE } from "./kit/situations";
 
 /** The 16-bit word that `SetIntensity` and `SetColour` send for a fader at `percent`. */
 const intensityOf = (percent: number): number => Math.round((percent * 65535) / 100);
-
-/** The properties that the programmer sets. Release lets go of each. */
-const SET: readonly Property[] = ["Intensity", "Colour", "Position"];
 
 /** Why the fields "Fade", "Fade in", "Hold", "Fade out" and "Default Fade out" refuse a text: each takes a time in seconds from 0 (A 39, A 40, A 41, A 49, A 64). */
 export const secondsFault = (text: string) => (/^\d+(\.\d+)?$/.test(text.trim()) ? undefined : "Type a time in seconds, for example 1.5");
@@ -66,6 +63,10 @@ function pressGroup(selection: Selection, group: Grouped, patch: readonly Patche
 const targetsOf = (selection: Selection): Target[] =>
   selection.group !== undefined ? [{ Group: { group: selection.group } }] : selection.fixtures.map((fixture) => ({ Fixture: { fixture } }));
 
+/** The full selection as one target: the group when a group button made the selection, else the list of the selected fixtures. */
+const oneTargetOf = (selection: Selection): Target =>
+  selection.group !== undefined ? { Group: { group: selection.group } } : { Members: { members: selection.fixtures.map((fixture) => ({ Fixture: { fixture } })) } };
+
 /** The first selected fixture, when the patch has it. */
 const firstOf = (engine: Engine, selection: Selection): Patched | undefined => engine.picture()?.patch.find((each) => each.fixture === selection.fixtures[0]);
 
@@ -73,15 +74,19 @@ const firstOf = (engine: Engine, selection: Selection): Patched | undefined => e
 const selectionOff = (engine: Engine, selection: Selection): string | undefined => (!engine.ready() ? ENGINE_GONE : firstOf(engine, selection) === undefined ? "Select a fixture" : undefined);
 
 /**
- * Sends the commands of `command` for each target of the selection. The next press on a fixture then starts a new selection.
+ * Sends the commands that `commands` makes from the selection. The next press on a fixture then starts a new selection.
  * It gives the reason of the first refusal, or an empty text.
  */
-async function applyTo(engine: Engine, [selection, setSelection]: Signal<Selection>, command: (target: Target) => Command | Command[]): Promise<string> {
-  const targets = targetsOf(selection());
+async function sendFor(engine: Engine, [selection, setSelection]: Signal<Selection>, commands: (selection: Selection) => Command[]): Promise<string> {
+  const sent = commands(selection());
   setSelection({ ...selection(), applied: true });
-  const replies = await Promise.all(targets.flatMap(command).map((each) => engine.command(each)));
+  const replies = await Promise.all(sent.map((each) => engine.command(each)));
   return replies.map(commandError).find((why) => why !== undefined) ?? "";
 }
+
+/** Sends the commands of `command` for each target of the selection, as `sendFor` does. */
+const applyTo = (engine: Engine, selection: Signal<Selection>, command: (target: Target) => Command | Command[]): Promise<string> =>
+  sendFor(engine, selection, (selected) => targetsOf(selected).flatMap(command));
 
 /** A palette by its kind and name. Its number is its place in the palettes of its kind, from 1 (Q21). */
 interface PaletteOf {
@@ -331,10 +336,10 @@ export function Programmer(props: { engine: Engine; selection: Signal<Selection>
   );
 }
 
-/** Release (A 68): it removes the values of the selection from the programmer, with the Fade of the programmer. The bar has it in each layout. */
+/** Release (A 68): it removes each value of the selection from the programmer in one step, with the Fade of the programmer. The bar has it in each layout. */
 export function ReleaseButton(props: { engine: Engine; selection: Signal<Selection>; fade: number }) {
   const [reason, setReason] = createSignal("");
-  const release = async () => setReason(await applyTo(props.engine, props.selection, (target) => SET.map((property) => ({ ReleaseProperty: { target, property, fade: props.fade } }))));
+  const release = async () => setReason(await sendFor(props.engine, props.selection, (selected) => [{ Release: { target: oneTargetOf(selected), fade: props.fade } }]));
   return (
     <div>
       <Button colour="manual" label="Release" {...offWith(selectionOff(props.engine, props.selection[0]()))} onPress={() => void release()} />

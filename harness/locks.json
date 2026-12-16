@@ -198,7 +198,7 @@
   "e2e/trace.spec.ts": "5b20f33b72473498d5b8ee42c7efadf24a9e335471a8f770e2f22841b1a8e79f",
   "e2e/tsconfig.json": "a29b031405cd362e8a9518a959d7c01be9a757084613f43aaee5c79fe1b5bfd2",
   "e2e/widget.ts": "9db74e5b8d224d67410fd9b3c33274c7f79c354b3cb73a1c3fd7e0c70bd51d59",
-  "e2e/workflows/busk-palette.spec.ts": "c9443ed4576c8057687cc5228d4f4992149e598a5809b7ea4aa158069b978703",
+  "e2e/workflows/busk-palette.spec.ts": "2bbaa4e042da28d298e3d7a7cef672007cbe60c887ccd00e308882cbd17b7015",
   "e2e/workflows/chase.spec.ts": "8bf6c0ce552571812e61404243e99fb2ed0ec05a3e32e93f7ed83316b343b2d3",
   "e2e/workflows/cue-fade.spec.ts": "9e20fa7d18786e3ea865ee8d02e9409d676dd9f42a193477cc4e8c4ead047b72",
   "e2e/workflows/cue-record.spec.ts": "83a9a5253532b2285b827a81fe9ee43b252aa8081ed0aa297ee3afca7e45bbe0",

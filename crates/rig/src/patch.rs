@@ -1035,7 +1035,7 @@ impl Patch {
     }
 
     /// The lights `target` names: one run for a light or a fixture, the fewest runs for a
-    /// group, lowest first. Refused when it names nothing patched.
+    /// group or a list of members, lowest first. Refused when it names nothing patched.
     pub fn runs(&self, target: Target) -> Result<Vec<LightRun>, Refusal> {
         Ok(match target {
             Target::Light { light } => vec![self.member(Member::Light { light })?],
@@ -1046,14 +1046,19 @@ impl Patch {
                     .iter()
                     .find(|g| g.name == group.as_str())
                     .ok_or(Refusal::NoSuchGroup)?;
-                let runs = group
-                    .members
-                    .iter()
-                    .map(|member| self.member(*member))
-                    .collect::<Result<Vec<_>, _>>()?;
-                self.joined(runs)
+                self.members_runs(&group.members)?
             }
+            Target::Members { members } => self.members_runs(members.as_slice())?,
         })
+    }
+
+    /// The lights of `members` as the fewest runs, lowest first.
+    fn members_runs(&self, members: &[Member]) -> Result<Vec<LightRun>, Refusal> {
+        let runs = members
+            .iter()
+            .map(|member| self.member(*member))
+            .collect::<Result<Vec<_>, _>>()?;
+        Ok(self.joined(runs))
     }
 
     /// `runs` as the fewest runs that hold the same lights, lowest first.

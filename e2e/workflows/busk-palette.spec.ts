@@ -48,6 +48,12 @@ const LIME = { name: "Lime", colour: { Red: 0, Green: 255, Blue: 0, White: 0 }, 
  * and 102 on Red and Blue. The colour wheel goes to the nearest colour, White, 2.
  */
 const PUSHED: Look = { colour: { Red: 102, Green: 0, Blue: 102, White: 153 }, wheel: 2 };
+/** The Red fader of the programmer at 100% and no other colour: 255 on Red. The colour wheel goes to Red, 18. */
+const RED: Look = { colour: { Red: 255, Green: 0, Blue: 0, White: 0 }, wheel: 18 };
+/** The index of "Dimmer" of the UV wash at 1/27, and of "Red" and "Blue" of the Strobe at 1/81 and 1/83, in the channels of a frame. The Strobe has no dimmer channel. */
+const UV_DIMMER_AT = 26;
+const STROBE_RED_AT = 80;
+const STROBE_BLUE_AT = 82;
 
 /**
  * A position of the Mover in degrees, with its bytes: a pan or tilt in degrees gives the 16-bit value round(d × 65535 / travel), with the high byte on "Pan" or "Tilt"
@@ -245,6 +251,10 @@ function dimmerReleaseChecks(recording: Recording, at: number, start: number): C
 // After 0.5 s a move of the Intensity fader stops the fade of the dimmers: they go to the new value at once and stay, while colour, pan and tilt go on.
 // Then Lime stops the fade of the colour: its fade starts from the colour at the output.
 // Last, the operator holds Lime, Stage and 40% intensity, presses Release, and after 0.6 s presses Release all: each channel goes to the home value at once, with no fade left.
+// RELEASE-CHUNK: Release with a Fade lets go of all attributes of all selected fixtures in one step. The operator starts Cue stack 1 again and records Cue stack 2 with the Strobe
+// at Blue 100%. Then the operator selects the Mover, the UV wash and the Strobe, presses Stage, holds Red 100% and 40% intensity, and presses Release.
+// The colour wheel of the Mover jumps at the frame of the press, and each fade channel of the three fixtures starts its fade at the same frame. The Strobe has no dimmer channel:
+// its colour does not change before that frame, and Red goes from 102 at the output to 0 with no frame at full Red.
 // PALETTE-FADE-FRAMES (FR1, DP1, DP7): after the first press of Orange and of Stage, the output stays at the frame of the press until clock.advance.
 // A read of the debug mode closes its connection, which holds no Blackout, and runs no engine frame. So each frame of the 1.5 s fade comes in clock.advance,
 // and each span of clock.advance has only its own frames, also when a press or a read of the debug mode comes in during the span.
@@ -253,7 +263,7 @@ function dimmerReleaseChecks(recording: Recording, at: number, start: number): C
 // The fade of a palette starts at the frame of the press. There each fade channel has its value at the output.
 // (A 65) A Release with a Fade time starts its fade at the frame of the press. There each fade channel of the programmer has its value at the output. Then it goes in a straight line
 // to the value below (M20). A new value on a channel stops the fade of that channel at once, and the fades of the other channels go on. Release all stops each fade at once.
-test("the programmer has the field Fade with the first value 0 s; type 1.5 in Fade and press a colour palette over a running cue stack: each colour channel goes in a straight line from the output to the palette in 1.5 s, and the colour wheel jumps at once; press another colour palette in the fade: the new fade starts from the colour at the output; press a position palette: pan and tilt go in a straight line to the palette in 1.5 s; a fader move goes to the output at once; with the Fade at 0 s a palette goes to the output at once; press Release with the Fade at 1.5 s: each fade channel goes in a straight line back to the cue stack below in 1.5 s, and the colour wheel jumps at once; a new value on a channel stops its fade and the other channels go on; Release all releases each fade at once", { tag: ["@PALETTE-FADE", "@RELEASE-FADE", "@PALETTE-FADE-FRAMES"] }, async ({ page, engine: ENGINE, network, clock, recording, check }) => {
+test("the programmer has the field Fade with the first value 0 s; type 1.5 in Fade and press a colour palette over a running cue stack: each colour channel goes in a straight line from the output to the palette in 1.5 s, and the colour wheel jumps at once; press another colour palette in the fade: the new fade starts from the colour at the output; press a position palette: pan and tilt go in a straight line to the palette in 1.5 s; a fader move goes to the output at once; with the Fade at 0 s a palette goes to the output at once; press Release with the Fade at 1.5 s: each fade channel goes in a straight line back to the cue stack below in 1.5 s, and the colour wheel jumps at once; a new value on a channel stops its fade and the other channels go on; Release all releases each fade at once; press Release with the Fade at 1.5 s over the Mover, the UV wash and the Strobe: each attribute of each selected fixture starts its fade at the same frame, and the colour of the Strobe goes from the output to the cue stack below with no frame at full Red", { tag: ["@PALETTE-FADE", "@RELEASE-FADE", "@PALETTE-FADE-FRAMES", "@RELEASE-CHUNK"] }, async ({ page, engine: ENGINE, network, clock, recording, check }) => {
   await page.goto(`/?engine=ws://${ENGINE}/api`);
   await expect(page.getByTestId("status")).toHaveText("connected");
 
@@ -410,7 +420,7 @@ test("the programmer has the field Fade with the first value 0 s; type 1.5 in Fa
   await expectOutput(ENGINE, debug, moverLit(128, LIME, PUSHED_PLACE));
 
   // Type 1.5 in "Fade" and press Release over Lime, 50% intensity and the pan of 500°. At the press the colour wheel jumps from Lime to the Blue of Cue stack 1 (M20).
-  // Green, Blue, the dimmers, and the 16-bit pan and tilt go in a straight line from the output to Cue stack 1 in 1.5 s, each from its own frame of the press (A 65). Red and White stay at 0.
+  // Green, Blue, the dimmers, and the 16-bit pan and tilt go in a straight line from the output to Cue stack 1 in 1.5 s, all from the frame of the press (A 65, RELEASE-CHUNK). Red and White stay at 0.
   await fadeOf(programmer, FADE);
   await clock.advance(100);
   const releasing = await clock.now();
@@ -421,6 +431,7 @@ test("the programmer has the field Fade with the first value 0 s; type 1.5 in Fa
   const colourDown = changeOf(down.frames, device.name, WHEEL_AT, releasing);
   const placeDown = startOf(down.frames, device.name, PAN_AT, releasing);
   const dimmerDown = startOf(down.frames, device.name, DIMMER_AT, releasing);
+  expect({ placeDown, dimmerDown }, "the pan and the dimmers start their fade at the frame where the colour wheel jumps").toEqual({ placeDown: colourDown, dimmerDown: colourDown });
   for (const checked of [...colourReleaseChecks(down, colourDown, released, LIME.colour), ...placeReleaseChecks(down, placeDown, PUSHED_PLACE), ...dimmerReleaseChecks(down, dimmerDown, 128)]) check(checked);
   for (const channel of ["Pan fine", "Tilt fine"] as const) check(expectValue(down, { fixture: "Mover", channel, from: placeDown + FADE_MS, to: released, value: CUE_PLACE.bytes[channel] }));
   for (const channel of DIMMERS) check(expectValue(down, { fixture: "Mover", channel, from: dimmerDown + FADE_MS, to: released, value: 255 }));
@@ -497,4 +508,57 @@ test("the programmer has the field Fade with the first value 0 s; type 1.5 in Fa
   check(expectValue(homes, { fixture: "Mover", channel: "Color macro", from: allAt, to: homed, value: 5 }));
   check(expectNoDroppedFrames(homes, { fixture: "Mover", channel: "Red", from: lettingAll, to: homed }));
   await expectOutput(ENGINE, debug, REST);
+
+  // RELEASE-CHUNK: press Cue stack 1 in Execute: it plays again. Select the Strobe, move the Intensity fader and the Blue fader to 100%, and press Record:
+  // Cue stack 2 plays the Strobe with Blue at full, 255 at 1/83. The Strobe has no dimmer channel, so its intensity scales its colour.
+  const fixtures = programmer.getByRole("group", { name: "Fixtures", exact: true });
+  const uvWash = fixtures.getByRole("button", { name: "UV wash", exact: true });
+  const strobe = fixtures.getByRole("button", { name: "Strobe", exact: true });
+  const BELOW: Lit = { ...UNDER, "1/83": 255 };
+  await useLayout(page, "Show");
+  await buttonOf(page, "Cue stack 1").click();
+  await expect(buttonOf(page, "Cue stack 1")).toHaveAttribute("aria-pressed", "true");
+  await expectOutput(ENGINE, debug, UNDER);
+  await useLayout(page, "Programmer");
+  await toggle(strobe, true);
+  await expect(mover).toHaveAttribute("aria-pressed", "false");
+  await faderTo(programmer, "Intensity", 100);
+  await faderTo(programmer, "Blue", 100);
+  await programmer.getByRole("button", { name: "Record", exact: true }).click();
+  await expect(strobe).toHaveAttribute("aria-pressed", "false");
+  await useLayout(page, "Show");
+  await expect(buttonOf(page, "Cue stack 2")).toHaveAttribute("aria-pressed", "true");
+  await expectOutput(ENGINE, debug, BELOW);
+
+  // Select the Mover, the UV wash and the Strobe, each with its button. Press Stage: the Mover goes to Stage in 1.5 s. Then move the Red fader to 100% and the Intensity fader to 40%.
+  // The Mover has Red 255, the colour wheel at Red, its dimmers at 102 and Stage. The UV wash has its dimmer at 102 at 1/27. The Strobe has Red 102 at 1/81 and Blue 0.
+  await useLayout(page, "Programmer");
+  for (const fixture of [mover, uvWash, strobe]) await toggle(fixture, true);
+  await places.getByRole("button", { name: STAGE.name, exact: true }).click();
+  await clock.advance(FADE_MS + 500);
+  await faderTo(programmer, "Red", 100);
+  await faderTo(programmer, "Intensity", 40);
+  await expectOutput(ENGINE, debug, { ...moverLit(102, RED, STAGE), "1/27": 102, "1/81": 102 });
+
+  // Press Release with the Fade at 1.5 s. Release lets go of all attributes of the three fixtures in one step: at the frame of the press the colour wheel of the Mover jumps
+  // to the Blue of Cue stack 1, and each fade channel of the three fixtures starts its fade at the same frame, from its value at the output (A 65).
+  // The Strobe keeps its colour until that frame. Then its Red goes in a straight line from 102 to 0, and its Blue from 0 to the 255 of Cue stack 2: no frame has full Red.
+  await clock.advance(100);
+  const chunking = await clock.now();
+  await (await barControls(page)).getByRole("button", { name: "Release", exact: true }).click();
+  await clock.advance(FADE_MS + 500);
+  const chunked = await clock.now();
+  const chunk = recording.read();
+  const chunkAt = changeOf(chunk.frames, device.name, WHEEL_AT, chunking);
+  const fadeChannels = { "Mover, Spot: Dimmer": DIMMER_AT, "Mover, Red": COLOUR.Red, "Mover, Pan": PAN_AT, "UV wash, Dimmer": UV_DIMMER_AT, "Strobe, Red": STROBE_RED_AT, "Strobe, Blue": STROBE_BLUE_AT };
+  const starts = Object.fromEntries(Object.entries(fadeChannels).map(([channel, at]) => [channel, startOf(chunk.frames, device.name, at, chunking)]));
+  expect(starts, "each fade channel of the selected fixtures starts its fade at the frame where the colour wheel of the Mover jumps").toEqual(Object.fromEntries(Object.keys(fadeChannels).map((channel) => [channel, chunkAt])));
+  check(expectValue(chunk, { fixture: "Strobe", channel: "Red", from: chunking, to: chunkAt, value: 102 }));
+  check(expectFade(chunk, { fixture: "Strobe", channel: "Red", from: chunkAt, to: chunkAt + FADE_MS, start: 102, end: 0, tolerance: { frames: 0, value: 1 } }));
+  check(expectFade(chunk, { fixture: "Strobe", channel: "Blue", from: chunkAt, to: chunkAt + FADE_MS, start: 0, end: 255, tolerance: { frames: 0, value: 1 } }));
+  check(expectFade(chunk, { fixture: "UV wash", channel: "Dimmer", from: chunkAt, to: chunkAt + FADE_MS, start: 102, end: 0, tolerance: { frames: 0, value: 1 } }));
+  for (const checked of [...colourReleaseChecks(chunk, chunkAt, chunked, RED.colour), ...placeReleaseChecks(chunk, chunkAt, STAGE), ...dimmerReleaseChecks(chunk, chunkAt, 102)]) check(checked);
+  for (const channel of ["Pan fine", "Tilt fine"] as const) check(expectValue(chunk, { fixture: "Mover", channel, from: chunkAt + FADE_MS, to: chunked, value: CUE_PLACE.bytes[channel] }));
+  check(expectNoDroppedFrames(chunk, { fixture: "Strobe", channel: "Red", from: chunking, to: chunked }));
+  await expectOutput(ENGINE, debug, BELOW);
 });

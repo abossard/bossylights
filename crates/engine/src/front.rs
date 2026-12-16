@@ -509,8 +509,9 @@ enum Change {
     Rules {
         looks: Looks,
     },
+    /// Every property when `property` is `None`: the Release of the programmer.
     ReleaseProperty {
-        property: Property,
+        property: Option<Property>,
         runs: Vec<LightRun>,
         fade: Duration,
     },
@@ -643,7 +644,8 @@ impl Base {
                 | ProjectEffect::Lock { .. }
                 | ProjectEffect::Blackout(_)
                 | ProjectEffect::Look(_)
-                | ProjectEffect::Patch(_),
+                | ProjectEffect::Patch(_)
+                | ProjectEffect::Release { .. },
             )
             | None => None,
         };
@@ -665,7 +667,12 @@ impl Base {
                 property,
                 fade,
             })) => Change::ReleaseProperty {
-                property,
+                property: Some(property),
+                runs: self.patch.runs(target)?,
+                fade,
+            },
+            Some(ProjectEffect::Release { target, fade }) => Change::ReleaseProperty {
+                property: None,
                 runs: self.patch.runs(target)?,
                 fade,
             },
@@ -1549,7 +1556,7 @@ impl Sender {
                 let held = self.grabs.releasing(property, &runs);
                 let patch = Arc::clone(&self.patch);
                 self.grab_changes(run_visits(&held), false, |grabs| {
-                    grabs.let_go(Some(property), &held, &patch, fade)
+                    grabs.let_go(property, &held, &patch, fade)
                 })?;
                 Begun::Queued
             }
@@ -2284,7 +2291,7 @@ impl Sender {
                     runs,
                     fade,
                 } => {
-                    let held = self.grabs.releasing(property, &runs);
+                    let held = self.grabs.releasing(Some(property), &runs);
                     sets.extend(self.grabs.let_go(Some(property), &held, patch, fade));
                 }
                 PatchEffect::Grab {
