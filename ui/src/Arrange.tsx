@@ -43,12 +43,15 @@ export function createLayoutStore(props: {
   removed: (name: string) => void;
 }) {
   const [reason, setReason] = createSignal("");
+  /** The name of the layout that the last press on Store layout stored in its place, or nothing (A 111). */
+  const [stored, setStored] = createSignal("");
   /** The first press on Remove layout is made: the next press removes the layout that shows. */
   const [armed, setArmed] = createSignal(false);
   /** The names of the layout buttons. */
   const names = createMemo(() => layoutsOf(props.engine.picture()?.layouts ?? []).map((each) => each.name));
   const send = async (command: Command, then?: () => void) => {
     setReason("");
+    setStored("");
     const reply = await props.engine.command(command);
     const refusal = typeof reply === "object" && "Refused" in reply && reply.Refused.reason === "Locked" ? LAYOUT_LOCKED : commandError(reply);
     if (refusal) setReason(refusal);
@@ -60,15 +63,19 @@ export function createLayoutStore(props: {
   };
   return {
     reason,
+    stored,
     armed,
     names,
-    /** The refusal is gone and the first press on Remove layout is not made. */
+    /** The refusal and the confirmation are gone, and the first press on Remove layout is not made. */
     clear: () => {
       setReason("");
+      setStored("");
       setArmed(false);
     },
+    /** The confirmation is gone: the layout that shows has a change after Store layout. */
+    forget: () => setStored(""),
     /** The layout that shows has its place in the show file. */
-    store: () => ofShown((layout) => void send({ StoreLayout: layout })),
+    store: () => ofShown((layout) => void send({ StoreLayout: layout }, () => setStored(layout.name))),
     /** A new layout from the layout that shows, and it shows. */
     add: () =>
       ofShown((layout) => {
@@ -161,6 +168,7 @@ export function ToolLine(props: { engine: Engine; arranging: boolean; arrange: (
       <LockButton engine={props.engine} session={session} />
       <Show when={reason()}>{(why) => <p class="refusal" role="alert">{why()}</p>}</Show>
       <Show when={props.store.reason()}>{(why) => <p class="refusal" role="alert">{why()}</p>}</Show>
+      <Show when={props.store.stored()}>{(name) => <p class="stored" role="status">Stored the layout {name()}.</p>}</Show>
       <Show when={props.undo.reason()}>{(why) => <p class="refusal" role="alert">{why()}</p>}</Show>
     </div>
   );

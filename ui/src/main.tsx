@@ -195,6 +195,7 @@ function App() {
     change: (next) => {
       undo.keep();
       setEdited(next);
+      store.forget();
     },
   });
   /** Stores the layout that shows, adds a layout, and renames, resets and removes it. */

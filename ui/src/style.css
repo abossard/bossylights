@@ -302,8 +302,16 @@ main[data-edge="danger"]::after {
   border-block-start: 1px solid var(--line);
 }
 
-.tools .refusal {
+.tools .refusal,
+.tools .stored {
   margin: 0;
+}
+
+/* The confirmation of Store layout (A 111). It wraps, so a long name does not push a control out of the window. */
+.tools .stored {
+  color: var(--ok);
+  font-size: var(--text-sm);
+  font-weight: 600;
 }
 
 /* The Layout options in the region at the right edge: the selected view, and its columns and rows with one button for each step. */
@@ -513,6 +521,11 @@ main[data-edge="danger"]::after {
 
 .save-status.trouble {
   color: var(--danger);
+}
+
+/* Green shows what the desk stored (A 111): "Autosave on" only, never the fallback "Save status unknown". */
+.save-status.kept {
+  color: var(--ok);
 }
 
 .save-form {

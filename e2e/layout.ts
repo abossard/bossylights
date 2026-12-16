@@ -528,6 +528,16 @@ export async function expectLamp(line: Locator, lit: boolean, where: string) {
 }
 
 /**
+ * Green shows what the desk stored (STORED-GREEN, A 111): the pixels of `element` have the exact green (`--ok`), or none of them has it.
+ * With `red`, they also have the exact red (`--danger`), or none of them has it. The reads do not wait: the test waits for the words of the state first.
+ */
+export async function expectGreen(element: Locator, green: boolean, where: string, red?: boolean) {
+  const colours = await coloursIn(element);
+  expect(colours.green > 0, `${where}: the element has ${colours.green} exact green pixels, and it has ${green ? "green" : "no green"}`).toBe(green);
+  if (red !== undefined) expect(colours.red > 0, `${where}: the element has ${colours.red} exact red pixels, and it has ${red ? "red" : "no red"}`).toBe(red);
+}
+
+/**
  * The text of the status line has no cyan, no yellow and no green. It is red (`--danger`) when the desk has no engine: disconnected, unreadable reply or no address.
  * Otherwise it is light and has no hue: connected and connecting (A 110).
  */

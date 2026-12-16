@@ -1,10 +1,11 @@
 import { expect, GARAGE, test } from "../engine";
 import type { Locator, Page } from "@playwright/test";
 import { createSocket } from "node:dgram";
-import { copyFileSync, readFileSync, writeFileSync } from "node:fs";
+import { copyFileSync, mkdirSync, readFileSync, rmSync, rmdirSync, writeFileSync } from "node:fs";
+import { connect, createServer, type AddressInfo, type Socket } from "node:net";
 import { query, send, sent } from "../api";
 import type { StoredLayout } from "../../ui/src/engine-api.ts";
-import { barOf, checkLayout, expectDeskEdge, expectOptionsEdge, expectRedButton, LAYOUTS, showLayout, toolsOf, useLayout, type Edge, type Layout } from "../layout";
+import { barOf, checkLayout, expectDeskEdge, expectGreen, expectOptionsEdge, expectRedButton, LAYOUTS, showLayout, toolsOf, useLayout, type Edge, type Layout } from "../layout";
 import { DESK_LAYOUTS, faultOf, grid, hide, place } from "../../theorylab/src/round3/layouts.js";
 
 const OUTPUT = 12;
@@ -2596,7 +2597,8 @@ const removeAnyOf = (page: Page) => edgeOf(page).getByRole("button", { name: /^(
 // The layout buttons are in the group "Layouts", in 2 lines when 1 line is too short. While Lock is on, the desk refuses each of these changes with "The layout is locked."
 // LAYOUT-BUTTON-EDGE (owner, 2026-12-14): in each step a stored layout that does not show has a dashed edge, each other layout button has a solid edge, and the mark of a change that is not stored is pink on the lit paper button, also after the show file opens again.
 // The operator sets the Mover to full in Programmer: it stays at 255 in each step, and the output has the exact value after each press. A new engine that opens a copy of the show file has the same layouts, and the same DMX output.
-test("Store layout stores the layout that shows in its place; + adds a layout with the next free number; the lit layout button has a mark while its layout has a change that is not stored; Rename, Reset layout and Remove layout work in the Layout options and are off where they cannot work; the layout buttons wrap to 2 lines; Lock refuses each change; the show file keeps them", { tag: ["@STORE-AGAIN", "@ARRANGE-READ", "@BAR-ROW", "@VIEW-HEAD", "@LAYOUT-BUTTON-EDGE", "@ARRANGE-COVER", "@TOOL-EDGE"] }, async ({ page, engine: ENGINE, show, openShow }, testInfo) => {
+// STORED-GREEN (owner, 2026-12-14; A 111): Green shows what the desk stored. In Show file, "Autosave on" is green, before and after the show file opens again. A press on Store layout that the desk accepts shows the green words "Stored the layout NAME." in the line under the bar: with Arrange on and off, with and with no change, for a layout of the desk and for a stored layout. A press that the desk refuses shows no green, and the next press on a layout button or the next change of the layout takes the words away.
+test("Store layout stores the layout that shows in its place; + adds a layout with the next free number; the lit layout button has a mark while its layout has a change that is not stored; Rename, Reset layout and Remove layout work in the Layout options and are off where they cannot work; the layout buttons wrap to 2 lines; Lock refuses each change; the show file keeps them", { tag: ["@STORE-AGAIN", "@ARRANGE-READ", "@BAR-ROW", "@VIEW-HEAD", "@LAYOUT-BUTTON-EDGE", "@ARRANGE-COVER", "@TOOL-EDGE", "@STORED-GREEN"] }, async ({ page, engine: ENGINE, show, openShow }, testInfo) => {
   const udp = createSocket("udp4");
   await new Promise<void>((bound) => udp.bind(0, "127.0.0.1", bound));
   const to = `127.0.0.1:${udp.address().port}`;
@@ -2642,6 +2644,16 @@ test("Store layout stores the layout that shows in its place; + adds a layout wi
     /** The level of the Mover that the output must have: full while the programmer holds it, 0 in a new engine. */
     let mover = 255;
     const output = (why: string) => expect.poll(() => levels(engine), { message: why }).toEqual(levelsOf(mover));
+    /** STORED-GREEN: a press on Store layout that the desk accepts shows the green words "Stored the layout NAME." in the line under the bar. */
+    const expectStored = async (name: string, where: string) => {
+      await expect(toolsOf(page).getByText(`Stored the layout ${name}.`, { exact: true }), `Store layout says that it stored ${name} in the line under the bar: ${where}`).toBeVisible();
+      await expectGreen(toolsOf(page), true, `the line under the bar after Store layout: ${where}`);
+    };
+    /** STORED-GREEN: the line under the bar has no confirmation of Store layout and no green pixel. */
+    const expectNotStored = async (where: string) => {
+      await expect(toolsOf(page).getByText(/^Stored the layout /), `the line under the bar has no confirmation of Store layout: ${where}`).toHaveCount(0);
+      await expectGreen(toolsOf(page), false, `the line under the bar: ${where}`);
+    };
     /**
      * The desk after a step: the layout button `lit` is the only lit one and its layout shows `regions`, and the layout buttons are those of `names()`.
      * The mark of a change that is not stored is on `lit` when `changed`, and on no layout button else. The mark has no text, so each button keeps its name.
@@ -2664,8 +2676,14 @@ test("Store layout stores the layout that shows in its place; + adds a layout wi
 
     // The debug mode of the output is on. The operator selects the Mover in Programmer and sets its intensity to full: the output has 255 on its two dimmer channels.
     const line = VIEWS.Outputs(page).getByRole("listitem").filter({ hasText: `DDP to ${to}` });
+    // STORED-GREEN: the Show file of the Outputs layout says "Autosave on" in green.
+    const expectAutosave = async (where: string) => {
+      await expect(VIEWS["Show file"](page).getByRole("status"), `the Show file says that autosave is on: ${where}`).toHaveText("Autosave on");
+      await expectGreen(VIEWS["Show file"](page), true, `the Show file with "Autosave on": ${where}`);
+    };
     const debugOn = async () => {
       await showLayout(page, "Outputs");
+      await expectAutosave("the show file is open");
       await line.getByRole("button", { name: "Debug" }).click();
       await expect(line.getByTestId(`debug-${OUTPUT}`)).toHaveCount(1);
     };
@@ -2683,6 +2701,12 @@ test("Store layout stores the layout that shows in its place; + adds a layout wi
     await moverToFull();
     await showLayout(page, "Show");
     await expectDesk("Show", REGIONS.Show, false, "Show at the start", 1);
+    await expectNotStored("Show at the start");
+
+    // STORED-GREEN: Store layout works with Arrange off and with no change to store. It says so in green, and the output continues.
+    await storeLayout.click();
+    await expectStored("Show", "Arrange off, no change, Show");
+    await expectDesk("Show", REGIONS.Show, false, "Show after Store layout with no change and Arrange off", 1);
 
     // A change of Show that is not stored: Masters has 1 row. The lit button of Show has the mark, and no other button has it.
     await arrange(true);
@@ -2710,10 +2734,13 @@ test("Store layout stores the layout that shows in its place; + adds a layout wi
     await change("Masters", "Fewer", "rows", 2);
     await expectDesk("Show", SHOW_STRIP, true, "Show with a change that is not stored, before Store layout");
     await storeLayout.click();
+    await expectStored("Show", "Arrange on, with a change, Show");
     desk.Show = SHOW_STRIP;
     await expectDesk("Show", SHOW_STRIP, false, "Show after Store layout: stored in its place");
     await expectKept("Store layout in Show adds no layout of the operator");
+    // STORED-GREEN: the next press on a layout button takes the green words away.
     await pressLayout("Programmer");
+    await expectNotStored("after a press on a layout button");
     await pressLayout("Show");
     await expectDesk("Show", SHOW_STRIP, false, "Show as the show file holds it");
 
@@ -2751,9 +2778,14 @@ test("Store layout stores the layout that shows in its place; + adds a layout wi
     await change("Execute", "Fewer", "columns", 1);
     await expectDesk("Stage", STAGE_NARROW, true, "Stage with a change that is not stored");
     await storeLayout.click();
+    await expectStored("Stage", "Arrange on, with a change, Stage");
     desk.Stage = STAGE_NARROW;
     await expectDesk("Stage", STAGE_NARROW, false, "Stage after Store layout");
     await expectKept("Store layout in Stage adds no layout of the operator");
+    // STORED-GREEN: the next change of the layout takes the green words away. The press on Show drops the change that is not stored.
+    await change("Execute", "More", "columns", 1);
+    await expectNotStored("after a change of Stage");
+    await output("The output continues after a change of Stage");
 
     // Rename is off for a layout of the desk: Show keeps its name when the operator types a name.
     await pressLayout("Show");
@@ -2796,6 +2828,7 @@ test("Store layout stores the layout that shows in its place; + adds a layout wi
     await change("Execute", "Fewer", "columns", 1);
     await expectDesk("Gig", SHOW_NARROW, true, "Gig with a change that is not stored");
     await storeLayout.click();
+    await expectStored("Gig", "Arrange on, with a change, a stored layout");
     own[0].regions = SHOW_NARROW;
     await expectDesk("Gig", SHOW_NARROW, false, "Gig after Store layout: stored in its place");
     await expectKept("Store layout in Gig");
@@ -2829,6 +2862,7 @@ test("Store layout stores the layout that shows in its place; + adds a layout wi
     for (const { what, act } of LOCKED) {
       await act();
       await expectRefusal(page, LAYOUT_LOCKED, `${what} while Lock is on`);
+      await expectNotStored(`${what} while Lock is on: the desk refuses it`);
       await expectDesk("Gig", SHOW_RUNNING, true, `${what} while Lock is on`);
       await expectKept(`${what} while Lock is on`);
     }
@@ -2861,10 +2895,14 @@ test("Store layout stores the layout that shows in its place; + adds a layout wi
     await expectDesk(LONG_NAME, own.at(-1)!.regions, false, "the layout with a long name", 2);
     // The 17th layout gets the refusal and no button.
     await arrange(false);
+    // STORED-GREEN: Store layout with Arrange off, with no change and with a long name says so in green. The words wrap: each control of the line stays on the screen.
+    await storeLayout.click();
+    await expectStored(LONG_NAME, "Arrange off, no change, a long name");
     await expectDesk(own.at(-1)!.name, own.at(-1)!.regions, false, "16 stored layouts", 2);
     await pressLayout("Show");
     await plus.click();
     await expectRefusal(page, MOST_STORED, "the 17th layout");
+    await expectNotStored("the 17th layout is refused");
     await expectDesk("Show", REGIONS.Show, false, "the 17th layout is refused", 2);
     await expectKept("16 stored layouts");
     await pressLayout("Stage");
@@ -2916,6 +2954,10 @@ test("Store layout stores the layout that shows in its place; + adds a layout wi
 
     // The show file keeps the layouts of the operator in their order, and the stored changes of the layouts of the desk. A new engine opens a copy of it, and the page has no browser storage.
     await expect.poll(async () => (await query(engine)).show, { message: "The engine has saved the show file" }).toBe("Kept");
+    await showLayout(page, "Outputs");
+    // The cover of Arrange lies over the view, so the exact green of the Show file shows with Arrange off.
+    await arrange(false);
+    await expectAutosave("after the stored layouts, before the show file opens again");
     const copy = testInfo.outputPath("store-again.bossylights");
     copyFileSync(file, copy);
     engine = await openShow(copy);
@@ -2928,6 +2970,7 @@ test("Store layout stores the layout that shows in its place; + adds a layout wi
     await expect(page.getByTestId("status")).toHaveText("connected");
     expect((await query(engine)).show).toBe("Kept");
     await debugOn();
+    await expectNotStored("the show file opens again");
     mover = 0;
     await output("The new engine has the Mover at rest");
     expect(await ownOf(engine), "the new engine has the same layouts in the same order").toEqual(own.map((each) => each.name));
@@ -2972,6 +3015,97 @@ test("Store layout stores the layout that shows in its place; + adds a layout wi
     udp.close();
   }
 });
+
+// STORED-GREEN (owner, 2026-12-14; A 111): the Show file view says "Autosave on" in green, and only then. A trouble keeps its red words, and a desk with no connection to the engine does not know the state: no green and no red.
+const BROKEN_SHOW = "The show file has an error at line 1, column 2. Changes are unsaved.";
+
+/** The window reaches the engine through a pipe. `cut()` ends each connection and takes no new one, as a lost network does. */
+async function pipeTo(engine: string) {
+  const [host, port] = engine.split(":");
+  const ends = new Set<Socket>();
+  let cut = false;
+  const server = createServer((window) => {
+    if (cut) return window.destroy();
+    const upstream = connect(Number(port), host);
+    for (const end of [window, upstream]) {
+      ends.add(end);
+      end.on("error", () => end.destroy());
+      end.on("close", () => ends.delete(end));
+    }
+    window.pipe(upstream);
+    upstream.pipe(window);
+  });
+  await new Promise<void>((listening) => server.listen(0, "127.0.0.1", listening));
+  const lose = () => {
+    cut = true;
+    ends.forEach((end) => end.destroy());
+  };
+  return { address: `127.0.0.1:${(server.address() as AddressInfo).port}`, cut: lose, close: async () => { lose(); await new Promise((closed) => server.close(closed)); } };
+}
+
+/** One state of the Show file: the engine that the page opens, and the steps. A step has an action of the operator or of the world, then the words of the Show file and their colour. */
+type ShowFileScene = { address: string; close: () => Promise<void>; steps: Array<{ act?: () => Promise<void>; text: string; colour: "green" | "red" | "none" }> };
+type ShowFileWorld = { page: Page; engine: string; show: string; openShow: (show: string) => Promise<string>; outputPath: (name: string) => string };
+
+const SHOW_FILE_STATES: Array<{ state: string; scene: (world: ShowFileWorld) => Promise<ShowFileScene> }> = [
+  {
+    // The engine cannot write the show file: the operator presses Store layout, and the Show file says that changes are unsaved. The operator then frees the file and presses Retry save.
+    state: "changes that are unsaved, then Autosave on after Retry save",
+    scene: async ({ page, engine, show }) => {
+      const blocked = `${show}.saving`;
+      return {
+        address: engine,
+        close: async () => rmSync(blocked, { recursive: true, force: true }),
+        steps: [
+          { text: "Autosave on", colour: "green" },
+          { act: async () => { mkdirSync(blocked); await storeOf(page).click(); }, text: "Changes are unsaved.", colour: "red" },
+          { act: async () => { rmdirSync(blocked); await VIEWS["Show file"](page).getByRole("button", { name: "Retry save" }).click(); }, text: "Autosave on", colour: "green" },
+        ],
+      };
+    },
+  },
+  {
+    state: "the error of a show file that is left alone",
+    scene: async ({ openShow, outputPath }) => {
+      const broken = outputPath("broken.bossylights");
+      writeFileSync(broken, "{}");
+      return { address: await openShow(broken), close: async () => {}, steps: [{ text: BROKEN_SHOW, colour: "red" }] };
+    },
+  },
+  {
+    state: "Save status unknown when the connection to the engine is lost",
+    scene: async ({ page, engine }) => {
+      const pipe = await pipeTo(engine);
+      return {
+        address: pipe.address,
+        close: pipe.close,
+        steps: [
+          { text: "Autosave on", colour: "green" },
+          { act: async () => { pipe.cut(); await expect(page.getByTestId("status")).toHaveText("disconnected"); }, text: "Save status unknown", colour: "none" },
+        ],
+      };
+    },
+  },
+];
+
+for (const { state, scene } of SHOW_FILE_STATES) {
+  test(`the Show file shows ${state}: only Autosave on is green`, { tag: ["@STORED-GREEN"] }, async ({ page, engine, show, openShow }, testInfo) => {
+    const { address, steps, close } = await scene({ page, engine, show, openShow, outputPath: (name) => testInfo.outputPath(name) });
+    try {
+      await page.goto(`/?engine=ws://${address}/api`);
+      await expect(page.getByTestId("status")).toHaveText("connected");
+      await showLayout(page, "Outputs");
+      const file = VIEWS["Show file"](page);
+      for (const { act, text, colour } of steps) {
+        await act?.();
+        await expect(file.getByRole("status"), `the Show file says "${text}"`).toHaveText(text);
+        await expectGreen(file, colour === "green", `the Show file with "${text}"`, colour === "green" ? undefined : colour === "red");
+      }
+    } finally {
+      await close();
+    }
+  });
+}
 
 /** "Undo" is a button in the line under the bar. While no change can be taken back it is off, and it says "No change to undo" (LAYOUT-UNDO, A 91, A 92). */
 const undoOf = (page: Page) => toolsOf(page).getByRole("button", { name: "Undo", exact: true });

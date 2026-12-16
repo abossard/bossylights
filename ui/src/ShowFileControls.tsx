@@ -68,7 +68,7 @@ function ConnectedShowFile(props: { show: ShowFile; save: Engine["save"] }) {
   return (
     <>
       <div class="save-summary">
-        <p class="save-status" classList={{ trouble: !!trouble() }} role="status">{trouble() ?? "Autosave on"}</p>
+        <p class="save-status" classList={{ trouble: !!trouble(), kept: !trouble() }} role="status">{trouble() ?? "Autosave on"}</p>
         <Show when={path() === undefined}>
           <div class="save-actions">
             <Show when={props.show === "NotSaved"}>
