@@ -37,6 +37,7 @@
   ],
   "testDir": "e2e/workflows",
   "gate": [
+    "npm run test:checks",
     "npm run test:e2e"
   ],
   "docsGate": [

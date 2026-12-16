@@ -997,6 +997,13 @@ const gates = [
     name: `a suite that ${what} stops with each process of its tree, and the gate names the tests that did not end`, spec: 'HANG\n"@FIRST"', item: "NEW", config: { timeoutMinutes }, want: 1, log: /^$/,
     out: new RegExp(`a command of the full test run ${limit}, and the script stopped it: node check\\.mjs\\.[\\s\\S]*These tests did not end:\\n- rig::slow\\n- e2e\\/workflows\\/first\\.spec\\.ts:1 e2e\\/workflows\\/first\\.spec\\.ts$`, "m"),
     failures: "harness/out/NEW/failures-gate.txt", after: treeGone })),
+  { name: "a fault of the checks stops the full test run before the browser tests, and harness/config.json runs the checks first", spec: '"@FIRST"', item: "NEW",
+    config: { gate: ["node -e \"console.error('a test depends on a time under one second: e2e/x.ts:1'); process.exit(1)\"", "node check.mjs"] }, want: 1, log: /^$/,
+    out: /a command of the full test run failed: node -e [\s\S]*\na test depends on a time under one second: e2e\/x\.ts:1$/m, failures: "harness/out/NEW/failures-gate.txt",
+    after: (r) => {
+      assert.equal(existsSync(join(r.root, "test-results/results.json")), false, "the browser tests did not run");
+      assert.deepEqual(JSON.parse(readFileSync(join(HERE, "config.json"), "utf8")).gate, ["npm run test:checks", "npm run test:e2e"]);
+    } },
   { name: "the gate keeps the order of stdout and stderr", spec: '"@FIRST"', config: { gate: ["node -e \"const say = (s, t) => setTimeout(() => s.write(t), t.length * 100); say(process.stdout, 'a\\n'); say(process.stderr, 'bb\\n'); say(process.stdout, 'ccc\\n'); setTimeout(() => process.exit(1), 500)\""] }, want: 1, log: /^$/, out: /^a\nbb\nccc$/m },
   { name: "a failed Rust test gives its panic and its crate, and its failure list stays", spec: '"@FIRST"', item: "NEW", files: { "harness/out/rust-fails": "always" }, config: { gate: ["node check.mjs", "node rust.mjs"] }, want: 1, log: /^$/,
     out: /The failed tests:\n- crates\/rig\/tests\/patch\.rs:7 patch_dimmer \(crate rig\)\n {4}assertion `left == right` failed\n {6}left: 0\n {5}right: 255$/m, failures: "harness/out/NEW/failures-gate.txt" },
