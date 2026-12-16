@@ -85,7 +85,6 @@
     "remote": "origin",
     "branch": "main"
   },
-  "scoutContext": 300000,
   "roles": {
     "scout": {
       "model": "gemini-4-neon",

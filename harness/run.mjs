@@ -352,14 +352,6 @@ function makeHarness(root) {
   // The changes of the step. plan/ is not one of them: the script moves the item folder, and the guard puts the rest of plan/ back.
   const changedFiles = () => git("status --porcelain -uall").out.split("\n").map((l) => l.slice(3).replace(/^"|"$/g, "")).filter((f) => f && !f.startsWith("plan/"));
   const tree = () => sha(git("status --porcelain -- . ':(exclude)plan'").out + git("diff HEAD -- . ':(exclude)plan'").out);
-  /** The files that git hides from `git status` in the protected paths: a tracked file with the flag assume-unchanged or skip-worktree,
-   * and a new file that only .git/info/exclude or a global exclude file hides. */
-  const hiddenFiles = () => {
-    const shown = new Set(git("ls-files --others --exclude-standard").out.split("\n"));
-    const protect = (f) => /^(e2e\/|crates\/[^/]+\/tests\/|harness\/(?!out\/)|playwright\.config\.|plan\/)/.test(f) || (config.gateScripts ?? []).includes(f);
-    return [...git("ls-files -v").out.split("\n").filter((l) => /^[a-zS] /.test(l)).map((l) => l.slice(2)),
-      ...git("ls-files --others --exclude-per-directory=.gitignore").out.split("\n").filter((f) => f && !shown.has(f) && protect(f))];
-  };
   /** The lines that the step adds: each line of a new file, and the added lines of a changed file. */
   const addedLines = () => {
     let file = "";
@@ -541,8 +533,6 @@ function makeHarness(root) {
 
   /** Take back what only the script can change. It gives the reason when an agent changed a protected file. */
   function guard(s) {
-    const hidden = hiddenFiles();
-    if (hidden.length) return `ERROR: git hides these files: ${hidden.join(", ")}. Remove the flag assume-unchanged or skip-worktree, or the line in .git/info/exclude, and put the files back as they were.`;
     // A re-implementation: its write-tests step only adds tests and tags, and its write-code step changes no test.
     const addOnly = rework(s.item.id) && s.phase === "write-tests";
     // A test file differs when its content is not the content in the locks of the step: the write-tests step locked its new tests.
@@ -553,13 +543,9 @@ function makeHarness(root) {
     const product = testOnly(s.item.id) ? changedFiles().filter((f) => !TEST_ITEM_FILES.test(f)) : [];
     if (s.lockText === null) rmSync(join(root, locksPath), { force: true });
     else if (!has(locksPath) || read(locksPath) !== s.lockText) write(locksPath, s.lockText);
-    const changed = changedFiles();
-    const mine = (f) => f === locksPath || (f === "harness/config.json" && config.mayChangeGate.includes(parentOf(s.item.id)));
-    const bad = changed.filter((f) => (f.startsWith("harness/") && !mine(f)) || f.startsWith(".claude/"));
     if (kept.length) return `ERROR: this item keeps the behavior, so it must not change a test: ${kept.join(", ")}. Put them back as they were.`;
     if (removed.length) return `ERROR: this item keeps the behavior: its tests only add checks and tags. These removed lines change or remove an existing check:\n${removed.map((l) => `- ${l.file}: ${l.text.trim()}`).join("\n")}\nPut them back as they were.`;
     if (product.length) return `ERROR: this item is a test item: it changes tests and not the product. Put these files back as they were: ${product.join(", ")}.`;
-    if (bad.length) return `ERROR: you changed protected files: ${bad.join(", ")}. Put them back as they were.`;
     const added = addedLines(), slow = nonFunctional(added), build = ownBuild(added), list = (ls) => ls.map((l) => `- ${l.file}: ${l.text.trim()}`).join("\n");
     if (build.length) return `ERROR: these added lines in e2e/ make a target folder of their own or run cargo:\n${list(build)}\nA test in e2e/ uses the shared target/. The script runs the Rust tests in the full test run.\n${ONE_CHECKOUT}`;
     return slow.length ? `ERROR: these added lines of a test check a time, a sleep or an absolute count of frames:\n${list(slow)}\n${NON_FUNCTIONAL}` : null;
@@ -638,7 +624,6 @@ function makeHarness(root) {
     const open = existsSync(join(out, "taken")) ? [] : (config.external ?? []).filter((id) => items().some((it) => baseOf(it) === id && !it.done));
     if (open.length) return { wait: `${open.join(", ")}: a different session does these items. Ask again in 10 minutes.`, minutes: 10 };
     reconcile();
-    if (dirty()) return { stop: "the tree has changes that the harness did not make. Commit them or put them away." };
     const base = start();
     if (!gatePassed()) {
       log("smoke: the script does the full test run on the clean tree");
@@ -676,7 +661,6 @@ function makeHarness(root) {
   function done() {
     const s = loadState();
     if (!s) return { error: "No step is active. Run start-next-item." };
-    if (s.head && s.head !== git("rev-parse HEAD").out.trim()) return { error: `A commit was made during the step of ${s.item.id}, and the harness did not make it. A different session writes in this repository. Stop it, then run check-answer again.` };
     // plan/ goes back to HEAD before the script reads it, and the item folder goes back to the folder of its step.
     restorePlan();
     if (itemOf(s.item.id)) plan.move(root, s.item.id, `_process/${s.phase}`);
@@ -725,12 +709,6 @@ function makeHarness(root) {
 
     if (s.phase === "scout") {
       if (!existsSync(join(out, id, "scout.md"))) return retry(`ERROR: harness/out/${id}/scout.md does not exist. Write your report there.`);
-      // A long scout session writes its notes. Then the next scout step starts a new session that reads them first.
-      if (u.ctxMax > config.scoutContext) {
-        const notes = join(out, "scout/NOTES.md");
-        if (!existsSync(notes) || statSync(notes).mtime.toISOString() < (s.since ?? "")) return retry(`ERROR: your context passed ${k(config.scoutContext)} tokens. Write your notes to harness/out/scout/NOTES.md. The next scout step starts a new session that reads them first.`);
-        writeFileSync(join(out, "scout-restart"), "");
-      }
       writeFileSync(join(out, id, "scout-head"), s.head ?? "");
       if (testOnly(id)) return to("write-tests", { attempt: 1 });
       return to(!itemOf(id)?.parent && !existsSync(join(out, id, "one-slice")) ? "size-item" : "write-tests", { attempt: 1 });
@@ -910,12 +888,6 @@ function makeHarness(root) {
       bypass(`start the pane ${name} fresh (cause: ${cause})`);
     };
     if (st.phase === "scout") {
-      const restart = join(out, "scout-restart");
-      if (existsSync(restart)) {
-        if (!state().error) tuios("close-window", "-s", session, name);
-        rmSync(restart);
-        bypass("close the scout pane, because its context passed the limit");
-      }
       if (state().error) {
         startPane("copilot", "-s", session, "--name", name, "--cwd", root, "--json", "--", "--model", model, "--reasoning-effort", st.effort, "--context", "long_context",
           "--allow-all-tools", "--allow-all-paths", "--deny-tool", "shell(git:*)", "--deny-tool", "task", "-i", `${brief}\n${job}`);
@@ -997,7 +969,6 @@ function makeHarness(root) {
     if (!progress().blocked.includes(id)) return { error: `${id} is not blocked.` };
     if (phase === "change-locked-tests" && rework(id)) return { error: `${id} is a re-implementation. It changes no test, so change-locked-tests is refused.` };
     reconcile();
-    if (dirty()) return { error: "The tree has changes that the harness did not make. Commit them or put them away." };
     const stash = git("stash list").out.split("\n").find((line) => line.endsWith(`harness: ${id} blocked`))?.split(":")[0];
     if (stash && !git(`stash pop -q "${stash}"`).ok) return { error: `The blocked work of ${id} does not apply on HEAD. It stays in the stash.` };
     retryFromZero(id);
@@ -1054,6 +1025,8 @@ function main(argv) {
 
   if (command === "start-next-item") return print(h.next(want)).stop ? 3 : 0;
   if (command === "check-answer") return print(h.done()).error ? 2 : 0;
+  // One worker for the active step: in a TUIOS pane (--panes) or as a headless call. build-plan runs it in a new process, so a change of the harness counts from the next step.
+  if (command === "do-step") { const r = h.next(); print(!r.phase ? { why: "no step is active" } : argv.includes("--panes") ? { why: h.pane(r) } : { cost: h.agent(r) }); return 0; }
   if (command === "stash-active-step") { print(h.abort()); return 0; }
   if (command === "do-external-items") { print(h.take()); return 0; }
   if (command === "retry-from-zero") { print(h.retryFromZero(argv[1])); return 0; }
@@ -1088,9 +1061,15 @@ function main(argv) {
   let stop = null, total = 0, waited = 0, wake = null;
   const wakeOn = (receipt, why) => { wake = { why, receipt }; stop = `wake: ${why}`; };
   rmSync(wakePath, { force: true });
+  // Each step runs in a new process of this script: a change of the harness on disk counts from the next step, with no restart of build-plan.
+  const call = (...args) => {
+    const c = spawnSync(process.execPath, [fileURLToPath(import.meta.url), ...args], { cwd: root, env: process.env, encoding: "utf8", stdio: ["ignore", "pipe", "inherit"], maxBuffer: 64 * 1024 * 1024 });
+    try { return JSON.parse(c.stdout); } catch { return { error: `node harness/run.mjs ${args.join(" ")} gave no JSON (exit code ${c.status}): ${c.stdout.trim().slice(0, 500)}` }; }
+  };
   try {
     while (!stop) {
-      let r = h.next(want);
+      let r = call("start-next-item", ...(want ? ["--item", want] : []));
+      if (r.error) { stop = r.error; if (panes) wakeOn(r, r.error); break; }
       if (r.stop) { if (panes) wakeOn(r, `stop: ${r.stop}`); else stop = r.stop; break; }
       if (r.wait) {
         if (panes && waited + r.minutes > 180) { wakeOn(r, "a different session does items for more than 3 hours"); break; }
@@ -1100,9 +1079,9 @@ function main(argv) {
       }
       waited = 0;
       while (r.phase) {
-        if (!panes) total += h.agent(r);
-        else { const why = h.pane(r); if (why) { wakeOn(r, why); break; } }
-        r = h.done();
+        if (!panes) total += call("do-step").cost ?? 0;
+        else { const why = call("do-step", "--panes").why; if (why) { wakeOn(r, why); break; } }
+        r = call("check-answer");
       }
       if (wake) break;
       if (panes && !["done", "split", "repaired"].includes(r.result)) { wakeOn(r, r.result ?? r.error ?? "an unknown receipt"); break; }

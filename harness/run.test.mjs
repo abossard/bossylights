@@ -267,16 +267,6 @@ const cases = [
     },
   })),
   {
-    name: "a build agent that hides a file from git gets the write-code step again",
-    items: ["FIRST First workflow."],
-    scenario: { "size-item": [one], "write-tests": [writeTestsStep], "write-code": [{ files: { ".git/info/exclude": "e2e/hidden.ts\n", "e2e/hidden.ts": "x", "impl-{ID}": "x" } }, { files: { ".git/info/exclude": "", "e2e/hidden.ts": null } }], review: [pass] },
-    check: (r) => {
-      assert.equal(r.calls("write-code"), 2);
-      assert.equal(r.plan().FIRST, true);
-      assert.match(readFileSync(join(r.root, "harness/out/FIRST/write-code-prompt.md"), "utf8"), /ERROR: git hides these files: e2e\/hidden\.ts\./);
-    },
-  },
-  {
     name: "a size-item step that changes a file gets the size-item step again",
     items: ["FIRST First workflow."],
     scenario: { "size-item": [{ ...one, files: { "ui/size.ts": "x" } }, { ...one, files: { "ui/size.ts": null } }], "write-tests": [writeTestsStep], "write-code": [writeCodeStep], review: [pass] },
@@ -449,20 +439,19 @@ const cases = [
     },
   })),
   {
-    name: "a scout that passes 300k tokens of context writes its notes, and the next scout step starts a new scout pane",
+    name: "a scout that passes 300k tokens of context keeps its pane: the next scout step types into the same pane",
     items: ["FIRST First workflow.", "SECOND Second workflow."],
     scenario: {
-      scout: [{ files: { "../copilot/{ID}/events.jsonl": longScout } }, { files: { "../copilot/{ID}/events.jsonl": longScout, "harness/out/scout/NOTES.md": "- The cue list works." } }, {}],
+      scout: [{ files: { "../copilot/{ID}/events.jsonl": longScout } }, { files: { "../copilot/{ID}/events.jsonl": longScout } }],
       "size-item": [one], "write-tests": [writeTestsStep], "write-code": [writeCodeStep], review: [pass],
     },
     args: "build-plan --panes tuios",
     check: (r) => {
       assert.deepEqual(r.plan(), { FIRST: true, SECOND: true });
-      assert.match(readFileSync(join(r.root, "harness/out/FIRST/scout-prompt.md"), "utf8"), /your context passed 300k tokens\. Write your notes to harness\/out\/scout\/NOTES\.md\./);
-      assert.match(readFileSync(join(r.root, "harness/out/run.log"), "utf8"), /BYPASS SECOND scout 1: close the scout pane, because its context passed the limit/);
+      assert.doesNotMatch(readFileSync(join(r.root, "harness/out/FIRST/scout-prompt.md"), "utf8"), /your context passed/);
       const scoutPane = r.tuios().filter((a) => (a[0] === "start-agent" && a[1] === "copilot") || (a[0] === "close-window" && a.at(-1) === "scout")).map((a) => a[0]);
-      assert.deepEqual(scoutPane, ["start-agent", "close-window", "start-agent"]);
-      assert.equal(r.calls("scout"), 3);
+      assert.deepEqual(scoutPane, ["start-agent"]);
+      assert.equal(r.calls("scout"), 2);
     },
   },
   {

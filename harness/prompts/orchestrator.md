@@ -82,7 +82,6 @@ The Scout worker
   `tuios start-agent copilot -s bossylights --name scout --cwd <repository> -- --model gemini-4-neon --reasoning-effort xhigh --context long_context --allow-all-tools --deny-tool 'shell(git:*)' -i "<text>"`
 - The pane `scout` exists: never close it. Type the prompt of step 3 with `tuios send-text -s bossylights -w scout "<prompt>"`, then `tuios send-keys -s bossylights -w scout enter`.
 - The wait is the same as for the other workers.
-- When the context of the scout is nearly full, the scout writes `harness/out/scout/NOTES.md`. Then close the pane and start it again as above. The new scout reads the notes first.
 
 Rules
 - One step at a time. Never start two workers at the same time: they share one checkout.
