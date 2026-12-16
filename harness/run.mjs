@@ -894,6 +894,9 @@ function makeHarness(root) {
     const state = () => tuios("get-agent-state", "-s", session, "-w", name, "--json");
     const type = (text) => { tuios("send-text", "-s", session, "-w", name, text); tuios("send-keys", "-s", session, "-w", name, "enter"); };
     const minimize = () => { const r = tuios("set-window", "-s", session, "-w", name, "--minimize", "--json"); if (r.error) log(`the pane ${name} stays visible: set-window --minimize gives an error: ${r.error}`); };
+    // A start that tuios refuses gives its reason in the log and in the wake reason.
+    let refused = null;
+    const startPane = (...args) => { const r = tuios("start-agent", ...args); if (r.error) { refused = r.error.split("\n")[0]; log(`the pane ${name} does not start: ${r.error}`); } };
     const asks = () => `needs_input in the pane ${name}: ${JSON.stringify(tuios("peek-prompt", "-s", session, "-w", name, "--json"))}`;
     const missing = (pattern) => (tuios("wait-for", "window-output", "-s", session, "-w", name, "--pattern", pattern, "--timeout", "15000", "--json").error ? `no "${pattern}" in 15 s` : null);
     const model = MODEL_IDS[st.model] ?? st.model;
@@ -901,7 +904,7 @@ function makeHarness(root) {
     const brief = "You are a worker of the Bossylights agent harness. A script checks your work, makes the commit and pushes. Work in this checkout on `main`. Do not make a branch or a worktree. The rules are in `AGENTS.md` and in your brief.";
     const startFresh = (cause) => {
       if (!state().error) tuios("close-window", "-s", session, name);
-      tuios("start-agent", "claude", "-s", session, "--name", name, "--cwd", root, "--env", `HARNESS_ROLE=${st.phase}`, "--model", model, "--effort", st.effort,
+      startPane("claude", "-s", session, "--name", name, "--cwd", root, "--env", `HARNESS_ROLE=${st.phase}`, "--model", model, "--effort", st.effort,
         "--permission-mode", "auto", "--prompt", `${brief}\nDo not rename your pane or the session.\n${job}`, "--json");
       minimize();
       bypass(`start the pane ${name} fresh (cause: ${cause})`);
@@ -914,7 +917,7 @@ function makeHarness(root) {
         bypass("close the scout pane, because its context passed the limit");
       }
       if (state().error) {
-        tuios("start-agent", "copilot", "-s", session, "--name", name, "--cwd", root, "--json", "--", "--model", model, "--reasoning-effort", st.effort, "--context", "long_context",
+        startPane("copilot", "-s", session, "--name", name, "--cwd", root, "--json", "--", "--model", model, "--reasoning-effort", st.effort, "--context", "long_context",
           "--allow-all-tools", "--allow-all-paths", "--deny-tool", "shell(git:*)", "--deny-tool", "task", "-i", `${brief}\n${job}`);
         minimize();
         bypass("start the scout pane");
@@ -929,7 +932,7 @@ function makeHarness(root) {
       if (!cold) { type(`Read \`${st.prompt}\` again. It has feedback on your last try. Repair the work, write your answer file, then stop.`); bypass(`type the repair text into the warm pane ${name}`); }
       else startFresh(cold);
     }
-    if (state().error) return `the pane ${name} does not start`;
+    if (state().error) return `the pane ${name} does not start${refused ? `: ${refused}` : ""}`;
     const end = Date.now() + 60 * 60_000, answer = join(root, st.answer);
     const toWork = (ms) => tuios("wait-for", "agent-state", "-s", session, "-w", name, "--until", "working", "--timeout", String(Math.max(1, ms)), "--json");
     const stopped = () => log(`${st.id} ${st.phase} ${st.attempt}: stop with no answer: ${stopReason(transcripts(), st.prompt, loadState()?.since ?? "")}`);

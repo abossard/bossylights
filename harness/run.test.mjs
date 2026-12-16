@@ -68,6 +68,7 @@ const work = (p, text) => {
 const [verb, what] = args;
 if (verb === "get-agent-state") print(pane && flag("gone") !== name ? { success: true, state: pane.state } : { error: "no window" });
 else if (verb === "close-window") { rmSync(file, { force: true }); print({ success: true }); }
+else if (verb === "start-agent" && flag("refuse-start")) print({ error: flag("refuse-start"), success: false });
 else if (verb === "start-agent") { rmSync(join(dir, "gone"), { force: true }); const p = { state: "idle", screen: "" }; save(p); work(p, opt("--prompt") ?? opt("-i")); print({ success: true }); }
 else if (verb === "send-text") { pane.typed = args.at(-1); save(pane); print({ success: true }); }
 else if (verb === "send-keys") {
@@ -472,6 +473,18 @@ const cases = [
       const wake = JSON.parse(readFileSync(join(r.root, "harness/out/wake.json"), "utf8"));
       assert.equal(wake.why, "blocked");
       assert.match(wake.receipt.why, /Which colour\?/);
+    },
+  },
+  {
+    name: "a pane that tuios refuses to start ends build-plan with exit code 4, and run.log and wake.json give the reason of tuios",
+    items: ["FIRST First workflow."],
+    files: { "../stub/refuse-start": "start-agent is refused: the new agent asks for a wider permission mode.\nNothing was started." },
+    scenario: {},
+    args: "build-plan --panes tuios",
+    check: (r, out) => {
+      assert.equal(out.status, 4);
+      assert.equal(JSON.parse(readFileSync(join(r.root, "harness/out/wake.json"), "utf8")).why, "the pane scout does not start: start-agent is refused: the new agent asks for a wider permission mode.");
+      assert.match(readFileSync(join(r.root, "harness/out/run.log"), "utf8"), /the pane scout does not start: start-agent is refused: .*\nNothing was started\./);
     },
   },
   {
