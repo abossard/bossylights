@@ -2,8 +2,6 @@
   --ground: #1c1a17;
   --paper: #f4efe6;
   --mute: #c4bbad;
-  --connected: #20b2c9;
-  --waiting: #f2b705;
   --danger: #ff4a3d;
   color-scheme: dark;
 }
@@ -449,11 +447,7 @@ main[data-edge="danger"]::after {
   font-weight: 700;
   text-transform: uppercase;
   letter-spacing: 0.08em;
-  color: var(--waiting);
-}
-
-.status[data-status="connected"] {
-  color: var(--connected);
+  color: var(--paper);
 }
 
 .status[data-status="disconnected"],
@@ -477,6 +471,19 @@ main[data-edge="danger"]::after {
 .running-list {
   list-style: none;
   padding: 0;
+}
+
+/* One line of Outputs: the lamp, the words and Debug. The DMX values of Debug have a line of their own, so no line goes past a narrow region. */
+.outputs li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: var(--sp-2);
+}
+
+.outputs li > p {
+  flex-basis: 100%;
 }
 
 /* The view Show file fills its region, also in a region of 3 columns: "Save as…" stays in it (A 100). */
@@ -857,7 +864,7 @@ main[data-edge="danger"]::after {
 }
 
 .programmer-cell[data-fixture] {
-  background: color-mix(in oklab, var(--connected) 35%, var(--s1));
+  background: var(--line);
 }
 
 /* A selected fixture has the mark of a selected option. */
@@ -944,7 +951,7 @@ main[data-edge="danger"]::after {
 }
 
 .patch-cell[data-fixture] {
-  background: color-mix(in oklab, var(--connected) 35%, var(--s1));
+  background: var(--line);
 }
 
 /* The selected fixture: its block has the mark of a selected option. */

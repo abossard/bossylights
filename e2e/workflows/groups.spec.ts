@@ -3,7 +3,7 @@ import type { Locator, Page } from "@playwright/test";
 import { createSocket } from "node:dgram";
 import { copyFileSync, readFileSync } from "node:fs";
 import { send, sent } from "../api";
-import { useLayout } from "../layout";
+import { expectNeutralCells, useLayout } from "../layout";
 
 const OUTPUT = 12;
 /** The Mover of the garage rig (Q58) at 1/1 to 1/23: its intensity sets its two dimmer channels, Spot at 1/6 and Wash at 1/14. Its colour macro at 1/21 stays at 5. */
@@ -62,6 +62,8 @@ async function expectGrid(page: Page, name: string, rows: Array<Array<string | n
   await expect(programmer.getByLabel("Columns", { exact: true })).toHaveValue(String(rows[0].length));
   await expect(programmer.getByLabel("Rows", { exact: true })).toHaveValue(String(rows.length));
   await expect(grid.getByRole("gridcell")).toHaveCount(rows.length * rows[0].length);
+  // OUTPUT-LAMP (A 110): each cell of a fixture that is not selected has a ground with no hue, apart from the ground of a free cell. The cyan of the cells goes.
+  await expectNeutralCells(grid.locator('[data-fixture]:not([aria-selected="true"])'), `the group grid ${name}`);
   for (const [row, fixtures] of rows.entries())
     for (const [column, fixture] of fixtures.entries()) {
       const cell = cellOf(grid, column + 1, row + 1);
@@ -118,7 +120,7 @@ async function stageGrid(page: Page, engine: string) {
 // Stage is a list: the Mover on column 1 and the UV wash on column 2. A press on a cell and an intensity give the value at its fixture only.
 // The operator sets 3 columns and 2 rows and moves the Mover to column 3, row 2: a press on that cell gives the value at the Mover.
 // A second group, Front, of the UV wash and then the Mover, is a new list in that order. A new engine opens the show file: it keeps both grids.
-test("store the Mover and the UV wash as the group Stage: the group button and the intensity give the value at each fixture; arrange Stage as a grid of 3 columns and 2 rows: a press on a cell gives the value at its fixture, also after the desk opens the show file again", { tag: ["@GROUP-MAKE", "@GROUP-GRID-LAYOUT"] }, async ({ page, engine: ENGINE, show, openShow }, testInfo) => {
+test("store the Mover and the UV wash as the group Stage: the group button and the intensity give the value at each fixture; arrange Stage as a grid of 3 columns and 2 rows: a press on a cell gives the value at its fixture, also after the desk opens the show file again", { tag: ["@GROUP-MAKE", "@GROUP-GRID-LAYOUT", "@OUTPUT-LAMP"] }, async ({ page, engine: ENGINE, show, openShow }, testInfo) => {
   const udp = createSocket("udp4");
   await new Promise<void>((bound) => udp.bind(0, "127.0.0.1", bound));
   const to = `127.0.0.1:${udp.address().port}`;

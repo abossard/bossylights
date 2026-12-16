@@ -67,6 +67,7 @@ function Outputs(props: { engine: Engine }) {
       <Index each={lines()}>
         {(line) => (
           <li class="label">
+            <i class="k-lamp" data-colour={line().running ? "ok" : "plain"} data-fill={line().running ? "solid" : "outline"} aria-hidden="true" />
             {line().text}
             <Button kind="toggle" size="small" label="Debug" state={debug().has(line().output) ? "on" : "off"} onPress={() => toggle(line().output)} />
             <Show when={debug().has(line().output)}>

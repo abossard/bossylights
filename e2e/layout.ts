@@ -471,3 +471,95 @@ export async function expectPinkText(line: Locator, pink: boolean, where: string
   });
   expect(colour[3] === 255 && isColour(PINK)(colour), `${where}: the text is rgba(${colour}) and it is ${pink ? "pink" : "not pink"}`).toBe(pink);
 }
+
+// Green shows an output that runs (OUTPUT-LAMP, A 110). The desk has no colour without a job: the status line and the patched cells have no hue. The reads do not wait: the test waits for the words of the state first.
+
+/** The green of an output that runs: `--ok`. */
+export const GREEN: Pixel = [95, 207, 128];
+/** The ground of a free cell: `--s1`. */
+export const SURFACE: Pixel = [38, 35, 31];
+
+/** What the pixels of a screenshot of an element show: the exact green and its box, the exact red, and the pixels with a cyan hue, a yellow hue, or a light colour with no hue. */
+type Colours = { green: number; lamp: { width: number; height: number } | null; red: number; cyan: number; yellow: number; light: number };
+
+async function coloursIn(element: Locator): Promise<Colours> {
+  const picture = (await element.screenshot({ animations: "disabled" })).toString("base64");
+  return element.page().evaluate(
+    async ({ picture, green, red }) => {
+      const image = new Image();
+      image.src = `data:image/png;base64,${picture}`;
+      await image.decode();
+      const context = document.createElement("canvas").getContext("2d", { willReadFrequently: true })!;
+      context.canvas.width = image.naturalWidth;
+      context.canvas.height = image.naturalHeight;
+      context.drawImage(image, 0, 0);
+      const { data } = context.getImageData(0, 0, image.naturalWidth, image.naturalHeight);
+      const counts = { green: 0, red: 0, cyan: 0, yellow: 0, light: 0 };
+      const box = { left: Infinity, right: -1, top: Infinity, bottom: -1 };
+      for (let at = 0; at < data.length; at += 4) {
+        const [r, g, b, a] = [data[at], data[at + 1], data[at + 2], data[at + 3]];
+        if (a !== 255) continue;
+        if (r === green[0] && g === green[1] && b === green[2]) {
+          counts.green += 1;
+          const [x, y] = [(at / 4) % image.naturalWidth, Math.floor(at / 4 / image.naturalWidth)];
+          box.left = Math.min(box.left, x);
+          box.right = Math.max(box.right, x);
+          box.top = Math.min(box.top, y);
+          box.bottom = Math.max(box.bottom, y);
+        } else if (r === red[0] && g === red[1] && b === red[2]) counts.red += 1;
+        else if (b - r >= 15 && g - r >= 10) counts.cyan += 1;
+        else if (r - b >= 60 && g - b >= 40) counts.yellow += 1;
+        if (Math.min(r, g, b) >= 150 && Math.max(r, g, b) - Math.min(r, g, b) <= 40) counts.light += 1;
+      }
+      return { ...counts, lamp: counts.green === 0 ? null : { width: box.right - box.left + 1, height: box.bottom - box.top + 1 } };
+    },
+    { picture, green: GREEN, red: RED },
+  );
+}
+
+/**
+ * The line of an output has a green lamp that the operator sees: a mark of 8 px or more in each direction, in the exact green. Or it has no green pixel at all.
+ * The lamp is green only while the output runs. It is not there while the output connects, reconnects, is not found, or has a state that the desk does not know.
+ */
+export async function expectLamp(line: Locator, lit: boolean, where: string) {
+  const { green, lamp } = await coloursIn(line);
+  if (lit) expect(lamp && lamp.width >= 8 && lamp.height >= 8 ? "a green lamp" : `${green} green pixels in a box of ${lamp ? `${lamp.width} x ${lamp.height}` : "nothing"}`, `${where}: the line has a green lamp`).toBe("a green lamp");
+  else expect(green, `${where}: the line has no green pixel`).toBe(0);
+}
+
+/**
+ * The text of the status line has no cyan, no yellow and no green. It is red (`--danger`) when the desk has no engine: disconnected, unreadable reply or no address.
+ * Otherwise it is light and has no hue: connected and connecting (A 110).
+ */
+export async function expectStatusColour(status: Locator, colour: "neutral" | "red", where: string) {
+  const { green, red, cyan, yellow, light } = await coloursIn(status);
+  expect({ green, cyan, yellow }, `${where}: the status has no green, no cyan and no yellow pixel`).toEqual({ green: 0, cyan: 0, yellow: 0 });
+  if (colour === "red") expect(red > 0, `${where}: the status is red`).toBe(true);
+  else expect({ red, light: light > 0 }, `${where}: the status is light and has no hue`).toEqual({ red: 0, light: true });
+}
+
+/**
+ * Each cell of `cells` is a patched cell with a ground that has no hue (its red, green and blue are within 24 of each other), and that is apart from the ground of a free cell by 24 or more
+ * in the sum of the three (A 110). The cells have text over their ground, so the test reads the ground from the style and not from a screenshot.
+ */
+export async function expectNeutralCells(cells: Locator, where: string) {
+  const grounds = await cells.evaluateAll((all) => {
+    const canvas = document.createElement("canvas").getContext("2d", { willReadFrequently: true })!;
+    return all.map((cell): [number, number, number, number] => {
+      for (const animation of cell.getAnimations()) animation.finish();
+      canvas.clearRect(0, 0, 1, 1);
+      canvas.fillStyle = getComputedStyle(cell).backgroundColor;
+      canvas.fillRect(0, 0, 1, 1);
+      const [red, green, blue, alpha] = canvas.getImageData(0, 0, 1, 1).data;
+      return [red, green, blue, alpha];
+    });
+  });
+  const faults = new Set<string>();
+  for (const [red, green, blue, alpha] of grounds) {
+    const ground = `rgba(${red}, ${green}, ${blue}, ${alpha})`;
+    if (alpha !== 255) faults.add(`${ground} is not a solid ground`);
+    if (Math.max(red, green, blue) - Math.min(red, green, blue) > 24) faults.add(`${ground} has a hue`);
+    if (Math.abs(red - SURFACE[0]) + Math.abs(green - SURFACE[1]) + Math.abs(blue - SURFACE[2]) < 24) faults.add(`${ground} is not apart from the ground of a free cell`);
+  }
+  expect([...faults], `${where}: each patched cell has a ground with no hue, apart from a free cell`).toEqual([]);
+}

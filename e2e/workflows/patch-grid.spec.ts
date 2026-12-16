@@ -2,7 +2,7 @@ import { expect, test } from "../engine";
 import type { Locator } from "@playwright/test";
 import { createSocket } from "node:dgram";
 import { query, send, sent } from "../api";
-import { expectRedButton, useLayout } from "../layout";
+import { expectNeutralCells, expectRedButton, useLayout } from "../layout";
 
 const OUTPUT = 12;
 const DIMMER = { maker: "Proel", model: "Analogue Dimmer 6Ch", mode: "1Ch Group Mode" };
@@ -79,7 +79,7 @@ async function faderTo(programmer: Locator, name: string, percent: 0 | 50 | 100)
   await expect(fader).toHaveAttribute("aria-valuenow", String(percent));
 }
 
-test("patch a dimmer on the free cell 1/100 of the universe grid, set its intensity to full, then move it and the Mover to free cells: the output sends their values at the new channels; remove them, add a pixel panel on 1/100 and set a colour: the output sends the colour at each pixel; press the group of the panel and set a colour: the output sends the colour at each pixel", { tag: ["@PATCH-ADD-GRID", "@PATCH-MOVE", "@PATCH-REMOVE", "@PIXEL-PANEL", "@PIXEL-PANEL-GROUP", "@TOOL-EDGE"] }, async ({ page, engine: ENGINE }) => {
+test("patch a dimmer on the free cell 1/100 of the universe grid, set its intensity to full, then move it and the Mover to free cells: the output sends their values at the new channels; remove them, add a pixel panel on 1/100 and set a colour: the output sends the colour at each pixel; press the group of the panel and set a colour: the output sends the colour at each pixel", { tag: ["@PATCH-ADD-GRID", "@PATCH-MOVE", "@PATCH-REMOVE", "@PIXEL-PANEL", "@PIXEL-PANEL-GROUP", "@TOOL-EDGE", "@OUTPUT-LAMP"] }, async ({ page, engine: ENGINE }) => {
   const udp = createSocket("udp4");
   await new Promise<void>((bound) => udp.bind(0, "127.0.0.1", bound));
   const to = `127.0.0.1:${udp.address().port}`;
@@ -116,6 +116,9 @@ test("patch a dimmer on the free cell 1/100 of the universe grid, set its intens
     }
     await universe.fill("1");
     await expect.poll(() => blocksOf(universe1, 1)).toEqual({ cells: 512, channels: 512, blocks: UNIVERSE_1 });
+
+    // OUTPUT-LAMP (A 110): no fixture is selected, and each cell of a fixture has a ground with no hue, apart from the ground of a free cell. The cyan of the cells goes.
+    await expectNeutralCells(universe1.locator("[data-fixture]"), "the universe grid");
 
     // Select the free cell 1/100. The Universe and Address fields get its universe and its channel.
     const cell = universe1.getByRole("gridcell", { name: `1/${ADDRESS}`, exact: true });

@@ -316,9 +316,11 @@ export function merge(universes: Levels[], channels: ChannelLevel[]): Levels[] {
 /** Whether the picture is what the engine says now, or the last one before the connection went. */
 export type Seen = "now" | "before";
 
-/** Every output the engine runs, by its number from 1, in plain words: where it sends, its state, and how often while it runs. */
-export function outputLines(picture: Picture, seen: Seen): Array<{ output: number; text: string }> {
-  return picture.state.outputs.flatMap((output, at) => (output ? [{ output: at + 1, text: outputLine(output, picture.project.outputs[at], seen) }] : []));
+/** Every output the engine runs, by its number from 1, in plain words: where it sends, its state, and how often while it runs. `running` is true only when the engine says now that the output runs. */
+export function outputLines(picture: Picture, seen: Seen): Array<{ output: number; text: string; running: boolean }> {
+  return picture.state.outputs.flatMap((output, at) =>
+    output ? [{ output: at + 1, text: outputLine(output, picture.project.outputs[at], seen), running: seen === "now" && output.status === "Running" }] : [],
+  );
 }
 
 /** The first output number with no output set, counted from 1. Undefined when each number has one. */
