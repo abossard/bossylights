@@ -1,0 +1,1 @@
+In the Lab (`theorylab/src/round3/layouts.js`), `place` refuses a cell outside the grid with a text and keeps placement inside the grid (FR9.1 layouts, DP9.1 `Execute` and layouts in the Lab prototype). The workflow test of the desk frame calls `place` for cells on each side outside the grid and for one cell inside it. (owner, 2026-12-15; review panel findings 3, 5, 6 and 8)

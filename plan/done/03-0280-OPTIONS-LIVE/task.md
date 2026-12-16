@@ -1,0 +1,1 @@
+A change of the fixture options, for example the dimmer curve or the maximum intensity, goes to the cue stacks that run, as a palette store does. The desk does not refuse it. The change keeps the same fixtures and attributes (`front.rs:581, 593-609`). The analysis is `harness/out/axiomatic/REVIEW.md`. (owner, 2026-12-12)

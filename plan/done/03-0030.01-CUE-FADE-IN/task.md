@@ -1,0 +1,1 @@
+Set the Fade in time of a cue in seconds. When the cue stack starts, its fade channels go from the value below to the cue values in that time, and wheels, shutter and macro channels jump; the show file keeps the time. (Q17, Q24, M9, M20, M21)

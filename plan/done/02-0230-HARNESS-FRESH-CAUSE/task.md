@@ -1,0 +1,1 @@
+The line "start the pane <name> fresh" in `run.log` gives its cause, for example `start the pane build fresh (cause: no "Set effort level to xhigh" in 15 s)`. A new pane starts for 3 causes: the step is fresh, `tuios get-agent-state` gives an error, or `/model` or `/effort` shows no confirmation in 15 s. (owner, 2026-12-13)

@@ -1,0 +1,1 @@
+Record a cue into an existing cue stack, so that the cue stack has Cue 1, Cue 2 and more. The cue stack runs from cue to cue on time in a loop, with a Fade in and a Hold for each cue in the options of the cue stack, and a cue step does not make the cue stack the latest. (Q19, M3)

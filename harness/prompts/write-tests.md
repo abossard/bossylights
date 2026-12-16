@@ -32,7 +32,7 @@ Feedback from the script on your last try:
 
 Rules that the script enforces. A call that breaks one is refused or the work is thrown away.
 - Do not commit, push, stash or reset. The script makes the commit.
-- Do not change a checkbox in `PLAN.md`. The script sets it when the full test run passes.
+- Do not change `plan/`. The script moves the item to done when the full test run passes.
 - Do not change `harness/` or `.claude/`.
 - Write text for a person in ASD-STE100. Use only the words of `GLOSSARY.md` in the UI. Add a new term to the glossary first.
 

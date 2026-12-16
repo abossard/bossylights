@@ -1,0 +1,1 @@
+The Layout options have "Columns" and "Rows" of the layout that shows, 1 for each press: 6 to 16 columns and 4 to 12 rows. A new column or row is free. The desk refuses a step past a limit with "A layout has 6 to 16 columns.", and a step that cuts a view with "A view is in the last column. Make it smaller first." (owner, 2026-12-14; desk layout round 3)

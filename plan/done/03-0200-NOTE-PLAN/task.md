@@ -1,0 +1,1 @@
+The note of a cue is not in `Plan` or `Leaf`. A change of a note or of a Fade out does not compile the plans again, except for the Order One time (`looks/src/lib.rs:314, 459`, `looks/src/compile.rs:33-36`). The analysis is `harness/out/axiomatic/REVIEW.md`. (re-implementation) (owner, 2026-12-12)

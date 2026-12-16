@@ -1,0 +1,1 @@
+Add pages to Execute, move a button to another page, and set the size of a button in columns and rows. Select a page to see its controls while cue stacks on other pages keep their output; the desk refuses a size or move that covers another control, and the show file keeps each page and size. (Q23, Q32)

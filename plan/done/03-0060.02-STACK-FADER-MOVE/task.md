@@ -1,0 +1,1 @@
+Move the fader of a running cue stack above zero: it changes the intensity of the cue stack, and the cue stack does not become the latest. Another cue stack that started later keeps its colour and position. (Q33, M17, M18)

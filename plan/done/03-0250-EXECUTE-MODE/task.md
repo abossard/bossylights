@@ -1,0 +1,1 @@
+Execute has one signal for its mode in place of the 4 signals `move`, `options`, `removing` and `using` (`ui/src/Execute.tsx:160-163, 262-289`). The analysis is `harness/out/axiomatic/REVIEW.md`. (re-implementation) (owner, 2026-12-12)

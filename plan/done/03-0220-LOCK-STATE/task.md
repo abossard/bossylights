@@ -1,0 +1,1 @@
+Lock is live state outside `Looks`, so a Lock does not save the show file. The names of the built-in layouts are in `engine-core`, and the UI and the show file use them (`looks/src/lib.rs:64, 423`, `engine-server/src/show.rs:220`, `ui/src/layouts.ts:4`). The analysis is `harness/out/axiomatic/REVIEW.md`. (owner, 2026-12-12) (the tests may change: owner, 2026-12-13)

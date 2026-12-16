@@ -1,0 +1,1 @@
+Green shows what the desk stored (FR11 show file and FR9.1 layouts, DP11 Show file and DP9.1 stored layouts): Autosave on is green, and a press on Store layout shows a green confirmation. The operator opens the show again and sees the same layout and the same DMX output. (owner, 2026-12-14; desk layout round 3)

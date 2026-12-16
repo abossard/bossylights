@@ -1,0 +1,1 @@
+Why and Show file are views of their own, so the operator can place each with Arrange. The layout Patch has Patch at 1, 1, 8, 8 and Why at 9, 1, 4, 8. The layout Outputs has Outputs at 1, 1, 12, 5 and Show file at 1, 6, 12, 3. A press on a channel of the Patch asks Why as before. After LAYOUT-EDIT. (owner, 2026-12-14; desk layout round 3)

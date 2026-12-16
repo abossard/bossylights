@@ -1,0 +1,1 @@
+A cue that refers to a cue stack shares the plan of that cue stack and does not copy it. Go and Back visit only the controlled leaves (`looks/src/compile.rs:235-268, 514-523, 672-682`). The analysis is `harness/out/axiomatic/REVIEW.md`. (re-implementation) (owner, 2026-12-12)

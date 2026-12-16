@@ -7,7 +7,8 @@
 import { existsSync, readFileSync, readdirSync, writeFileSync, mkdirSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { isAbsolute, join, relative, resolve } from "node:path";
-import { covers, isTestItem, parsePlan } from "./run.mjs";
+import { covers, isTestItem } from "./run.mjs";
+import { headItem } from "./plan.mjs";
 
 const WRITE_TOOLS = ["Edit", "Write", "MultiEdit", "NotebookEdit"];
 const SUITE = /\b(npm\s+(?:test|run\s+test(?::e2e|:rust)?)(?=\s|$|[;&|])|cargo\s+(?:test|clippy)\s+(?:\S+\s+)*--workspace\b|playwright\s+test\s*(?:$|[;&|>]))/;
@@ -51,6 +52,7 @@ export function refuse({ role, root, testDir, mayChangeGate, item, gateScripts =
   const inside = !rel.startsWith("..") && !isAbsolute(rel);
   if (!inside) return relative(tmpdir(), target).startsWith("..") && !target.startsWith("/tmp/") && !target.startsWith("/private/tmp/") ? `Do not write outside the repository: ${target}` : null;
   if (rel.startsWith(".claude/")) return "Do not change .claude/.";
+  if (rel.startsWith("plan/")) return "Only the script changes the plan: plan/.";
   if (rel.startsWith("harness/") && !(rel === "harness/config.json" && mayChangeGate)) return "Do not change the harness. Only H1 to H5 can change harness/config.json.";
   const rustTest = /^crates\/[^/]+\/tests\//.test(rel);
   if ((role === "write-tests" || role === "change-locked-tests") && !rel.startsWith("e2e/") && !rustTest && !["DECISIONS.md", "GLOSSARY.md"].includes(rel)) return `The test agent writes only in e2e/, crates/*/tests/, DECISIONS.md and GLOSSARY.md. It does not write the implementation: ${rel}`;
@@ -82,7 +84,9 @@ function main() {
   if (!role) return 0;
   const config = JSON.parse(readFileSync(join(root, "harness/config.json"), "utf8"));
   const item = process.env.HARNESS_ITEM ?? state?.item.id ?? "";
-  const entry = parsePlan(readFileSync(join(root, "PLAN.md"), "utf8")).find((it) => it.id === item);
+  // The item as HEAD has it: an agent that renames a folder in plan/ gets no more rights.
+  let entry = null;
+  try { entry = item ? headItem(root, item) : null; } catch { entry = null; }
   const context = { role, root, item, testDir: config.testDir, mayChangeGate: config.mayChangeGate.includes(entry?.parent ?? item), testItem: isTestItem(entry), gateScripts: config.gateScripts ?? [] };
   const why = event.hook_event_name === "Stop" ? refuseStop(context, event) : refuse(context, event.tool_name, event.tool_input ?? {});
   if (!why) return 0;

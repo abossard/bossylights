@@ -1,0 +1,1 @@
+"Undo" in the line under the bar takes back the last change of the layout that shows: a step of Arrange, and a press on a layout button that removed a change that was not stored. With no change it is off with "No change to undo". The desk keeps the last 50 changes while it is open. Undo does not bring a removed layout back. (owner, 2026-12-14; desk layout round 3)

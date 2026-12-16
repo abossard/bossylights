@@ -1,0 +1,1 @@
+The Why view shows the active cue of the cue stack and its palette, not Cue 1 (`engine-server/src/lib.rs:1505-1526`, `engine/src/snapshot.rs:163-179`). The analysis is `harness/out/axiomatic/REVIEW.md`. (owner, 2026-12-12)

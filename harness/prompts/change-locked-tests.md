@@ -21,7 +21,7 @@ The reason:
 Rules that the script enforces. A call that breaks one is refused or the work is thrown away.
 - Write only in `e2e/`, `crates/*/tests/`, `DECISIONS.md` and `GLOSSARY.md`.
 - Do not commit, push, stash or reset. The script makes the commit.
-- Do not change a checkbox in `PLAN.md`.
+- Do not change `plan/`.
 - Do not change `harness/` or `.claude/`.
 
 Answer with the object that the schema asks for. Put into "notes" only what the build agent must know. Two sentences at most.

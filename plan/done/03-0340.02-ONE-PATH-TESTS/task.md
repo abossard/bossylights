@@ -1,0 +1,1 @@
+(test item) The Rust tests name each item at the crate that defines it. The part `tests` of the script changes only imports and written paths in 69 files of `crates/*/tests/`: no check changes. A file with `use engine::*` gets a `use` line for each name that it took through a re-export.

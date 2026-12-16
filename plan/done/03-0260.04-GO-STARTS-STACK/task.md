@@ -1,0 +1,1 @@
+Go on a stopped cue stack, or on a cue stack in its Fade out, starts Cue 1 in the engine, and Go on a running cue stack goes to the next cue. The UI sends one Go for each press (FR9.2 engine playback gestures, DP9.2 engine gestures; `ui/src/Execute.tsx:226-229`, `crates/engine/src/front.rs:1371-1376`). (the tests may change: owner, 2026-12-13)

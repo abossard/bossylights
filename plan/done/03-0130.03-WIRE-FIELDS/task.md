@@ -1,0 +1,1 @@
+Tests that compare a whole `FixtureOptions` or `Play` JSON object check only the fields that the action changes: `engine-server/tests/patch.rs:141`, `patch/hero_beams.rs:112`, `scenarios/wire/pixels.rs:164`, `saved_cue_at_manual.rs:150` and `scenarios/wire/who_wins_on_the_wire.rs:251-253,335,500` (FR2.2 options DP2.2, FR9 playback DP9.1, FR10 monitoring DP10). (owner, 2026-12-11)

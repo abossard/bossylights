@@ -1,0 +1,1 @@
+A Columns step that a view in the last column refuses shows "A view is in the last column. Move it or hide it first." The workflow test of the desk frame (near `desk-frame.spec.ts:1717`) expects this text. (owner, 2026-12-15; review panel finding 9)

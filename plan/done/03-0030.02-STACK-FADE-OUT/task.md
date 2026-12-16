@@ -1,0 +1,1 @@
+Set the Fade out time of a cue stack in seconds. When it stops, its fade channels go to the value below (the next cue stack that controls the channel, or the home value) in that time, a Fade out of 0 s jumps, and the show file keeps the time. (Q17, Q24, M9, M20, M21)

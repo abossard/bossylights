@@ -1,0 +1,1 @@
+`engine-once.spec.ts` shows one build of the engine with a count of the builds and not with `Date.now`, and `universe-default.spec.ts` and `shell.spec.ts` wait for the shell with `expect.poll` and no `setTimeout` (FR1 default universe count, DP1 output pipeline). A press in the UI still gives the same DMX values at the output. (owner, 2026-12-12)

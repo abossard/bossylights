@@ -1,0 +1,1 @@
+A test shows the repair of REFER-SHARE: a cue that refers to a cue stack shares the plan of that cue stack and does not copy it, and Go and Back visit only the controlled leaves. The test only adds checks. (test item) (owner, 2026-12-13)

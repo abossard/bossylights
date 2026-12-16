@@ -1,0 +1,1 @@
+Pink shows the programmer (FR6 programmer, DP6 Programmer state as the picture gives it): a fader of a value that the programmer holds has a pink thumb, also at 0%, Record and Release are pink, and the line of Why for the programmer is pink. Release takes the pink away and gives the same DMX output as before. (owner, 2026-12-14; desk layout round 3)

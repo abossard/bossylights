@@ -1,0 +1,1 @@
+Add the term Store layout to `GLOSSARY.md` first. "Store layout" with the field "Layout name" adds a layout button, and the show file keeps each layout, as in MagicQ. (owner, 2026-12-11; desk layout round 2)

@@ -1,0 +1,1 @@
+Remove each time limit of a wait or a poll in `crates/engine/tests/` and `crates/outputs/tests/` that no requirement gives (`HANG_GUARD` in `outputs`, the 10 s and 2 s waits) (DP1 output pipeline, DP4 frame mixer; test only). Keep the short read slices of the DMX USB Pro reader, and drop each test gate before the engine so that a failed test does not lock. (owner, 2026-12-12)

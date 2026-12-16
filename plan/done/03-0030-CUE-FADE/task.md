@@ -1,0 +1,1 @@
+Fade a cue stack in and out in seconds. When it stops, its channels fade to the value below. Two cue stacks on one level: HTP for intensity, LTP for the other channels. The test reads the frames of a fake device, and `cue-record.spec.ts` does the same in place of its own `framesOf(udp)`. (Q17, Q24, M9, M20, M21)

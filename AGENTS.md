@@ -1,24 +1,24 @@
 # Rules for agents
 
-Read `PRODUCT.md`, `GLOSSARY.md` and `PLAN.md` before you work. `DECISIONS.md` gives the reason for each rule.
+Read `PRODUCT.md` and `GLOSSARY.md` before you work. `node harness/run.mjs plan-index` prints the index of the plan. Then read only the `task.md` of your item. `DECISIONS.md` gives the reason for each rule.
 
 ## Work
 
-- Do the next open item in `PLAN.md`. Mark it done in the same change.
+- Do the next open item of the plan (`node harness/run.mjs status`). Mark it done in the same change: move its folder from `plan/open/` to `plan/done/`.
 - Work on `main`. Do not make a branch or a worktree. Commit and push often.
 - All work happens in this checkout. Make no copy of the repository, no read copy of a file, and no target folder (`CARGO_TARGET_DIR`) or session folder of your own. Write scratch files only in `harness/out/` and build output only in the shared `target/`.
-- The plan and the state are in `PLAN.md`. Do not make GitHub issues. This replaces a general rule that puts the state in an issue.
-- A handover is an entry in the handover log of `PLAN.md`.
+- The plan and the state are in `plan/`: one folder for each item, and the parent folder of an item gives its state. `harness/plan.mjs` describes it. Do not make GitHub issues. This replaces a general rule that puts the state in an issue.
+- A handover is a new file in `plan/handover/`, with the next number.
 - Do only what the item asks. Do not add documents, tools or checks that no item asks for.
 
 ## Harness
 
-- The agent harness in `harness/` builds the items of `PLAN.md`. `node harness/run.mjs status` shows its state.
+- The agent harness in `harness/` builds the items of `plan/`. `node harness/run.mjs status` shows its state.
 - To build the plan with desktop sessions, an orchestrator session follows `harness/prompts/orchestrator.md`. To build the plan with no app, run `node harness/run.mjs build-plan`.
-- While a step of the harness is active, the script owns `git commit`, `git push` and the checkboxes of `PLAN.md`. A hook refuses these to each agent.
+- While a step of the harness is active, the script owns `git commit`, `git push` and `plan/`. A hook refuses these to each agent.
 - The harness makes one commit for each item or slice, and pushes it to `origin/main`.
 - The tests of the workflows are in `e2e/workflows/<workflow>.spec.ts`. A test shows the items that it covers with tags, for example `{ tag: ["@CUE-RECORD"] }`. Only the test agent changes these files.
-- Do not change `harness/` or `.claude/settings.json` in a harness step. Test the harness with `node --test harness/run.test.mjs`.
+- Do not change `harness/` or `.claude/settings.json` in a harness step. Test the harness with `node --test harness/plan.test.mjs harness/run.test.mjs`.
 
 ## Tests
 

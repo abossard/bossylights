@@ -1,0 +1,1 @@
+Set the timing of a cue stack to Cue timing or Chase timing in its options. With Cue timing the cue stack waits on its cue until you press Go or Back in Execute, each step fades with the Fade in of the new cue and does not track, and each Go makes the cue stack the latest; the show file keeps the timing. (Q20, M3, M4)

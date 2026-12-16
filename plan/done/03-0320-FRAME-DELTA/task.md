@@ -1,0 +1,1 @@
+The workflow tests `e2e/workflows/fixture-options.spec.ts` (near line 533) and `e2e/workflows/work-reserve.spec.ts` (near line 116) compare only the channels that the action changes, before and after the action, for example 1/6, 1/14 and 1/27. They do not compare each lit channel of the frame. Each check keeps its value. (owner, 2026-12-15; review panel finding 7)

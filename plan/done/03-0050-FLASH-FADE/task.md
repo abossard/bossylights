@@ -1,0 +1,1 @@
+Set how a held button plays its cue stack: at once, or with the fade times of the cue stack. The default is at once, and the output shows the full values of the cue at the first frame of the hold. (Q23, Q27, Q32, M23)

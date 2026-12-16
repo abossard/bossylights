@@ -1,0 +1,1 @@
+The Running list shows each cue stack that plays now, also from other pages of Execute. Press Stop on a cue stack in the list: it stops with its Fade out time, and the other cue stacks and the programmer stay. (Q28, Q29)

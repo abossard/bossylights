@@ -1,0 +1,1 @@
+A cue refers to another cue stack and plays its values, also after a change to that cue stack. The engine refuses a loop of references and the removal of a cue stack that a cue uses, Used by shows the cues that refer to a cue stack, and the show file keeps each reference. (Q20, M3, M4)

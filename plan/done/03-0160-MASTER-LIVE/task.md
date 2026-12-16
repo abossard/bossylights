@@ -1,0 +1,1 @@
+The group master levels are live state outside `Patch`. `Patch` keeps only the slots, and `SetGroupMaster` is a free command (`rig/src/patch.rs:641-648`, `engine-core/src/lib.rs:821`). The show file keeps the levels as now. The analysis is `harness/out/axiomatic/REVIEW.md`. (re-implementation) (owner, 2026-12-12)

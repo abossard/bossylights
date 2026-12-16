@@ -41,7 +41,7 @@
     "npm run test:e2e"
   ],
   "docsGate": [
-    "node --test harness/run.test.mjs"
+    "node --test harness/plan.test.mjs harness/run.test.mjs"
   ],
   "gateScripts": [
     "package.json",

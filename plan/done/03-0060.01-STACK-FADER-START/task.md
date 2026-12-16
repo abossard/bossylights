@@ -1,0 +1,1 @@
+Set the control of a cue stack in Execute to a fader: when the fader leaves zero, the cue stack starts as the latest and the fader sets its intensity; zero stops the cue stack. The show file keeps the fader. (Q33, M17, M18)

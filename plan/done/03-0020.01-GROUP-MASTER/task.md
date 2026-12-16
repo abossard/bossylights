@@ -1,0 +1,1 @@
+Add group masters for groups in Playback. Each fader scales the intensity of the fixtures of its group only, multiplies with the Grand Master and with any other group master on the same fixture, and the show file keeps each group master and its level. (Q26)

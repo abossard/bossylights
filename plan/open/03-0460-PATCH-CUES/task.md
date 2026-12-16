@@ -1,0 +1,1 @@
+Remove fixture removes the fixture from each cue, as the delete of a fixture in MagicQ. The cue keeps its other fixtures. Move fixture: the cues follow the fixture, because a cue holds the fixture and not the address. A cue stack that runs plays at the new address at once. (owner, 2026-12-11)

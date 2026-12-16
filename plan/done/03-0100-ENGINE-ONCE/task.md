@@ -1,0 +1,1 @@
+The suite builds the engine one time, before the Playwright workers start. Each worker starts that program and does not build it. Today each worker calls `cargoBuild` in the fixture `program` of `e2e/engine.ts`. macOS then refuses a program that one worker copies while another worker starts it. This failed the gate 3 times. (owner, 2026-12-11)

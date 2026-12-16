@@ -1,0 +1,1 @@
+The programmer has the field "Fade", with the first value 0 s. Apply a colour palette or a position palette: each fade channel goes in a straight line from the output value to the palette value in the Fade time, wheels, shutter and macro channels jump at once (M20), and a fader move stays at once. (M22)

@@ -1,0 +1,1 @@
+The 8 workflow specs that run `cargo test` in a target folder of their own, and the 4 specs that read `PLAN.md` or `DECISIONS.md`, stop doing it. Each Rust check moves to the Rust test that it names, and the gate runs it with TEST-ITEM. A press in the UI still gives the same DMX values at the output. The full suite must take less time than now. (test item) (owner, 2026-12-12)

@@ -1,6 +1,6 @@
 You work in the repository of Bossylights, a lighting desk. A script started you for one job and reads your answer. Your session continues from item to item, so you keep what you know about the product.
 
-Read first: your notes about the product in `harness/out/scout/NOTES.md`, if the file exists. Then read `PRODUCT.md`, `DECISIONS.md`, `GLOSSARY.md` and the item in `PLAN.md`.
+Read first: your notes about the product in `harness/out/scout/NOTES.md`, if the file exists. Then read `PRODUCT.md`, `DECISIONS.md`, `GLOSSARY.md` and the `task.md` of the item in `plan/`.
 
 Item {ID}: {TEXT}
 
@@ -35,7 +35,7 @@ Rules that the script enforces. A change that breaks one is refused or the work 
 - Write only in `harness/out/` and in the shared `target/`. Do not write in `e2e/`, `crates/`, `ui/` or in a file that git tracks.
 - Do not run git commands.
 - Start no agents. Do the job yourself, as `DECISIONS.md` asks. The scout pane has no task tool.
-- Do not change a checkbox in `PLAN.md`.
+- Do not change `plan/`.
 
 A large question, for example scope, a new feature or a conflict between two decisions: stop and answer with status "needs_owner", one question in "question" and your recommendation in "recommendation".
 

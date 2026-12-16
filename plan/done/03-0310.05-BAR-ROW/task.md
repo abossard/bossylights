@@ -1,0 +1,1 @@
+With 21 layouts and a long layout name, the bar keeps Blackout, the layouts, Release and the Grand Master readable and does not take the room of the views. The workflow test of the desk frame adds the layouts and calls the shared check in Show (FR9.1, DP9.1 `Execute` and layouts). (owner, 2026-12-15)

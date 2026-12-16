@@ -1,0 +1,1 @@
+One workflow test plays a song of 4 minutes in virtual time, with audio and 2D FX, through the real UI. It checks the peaks on the beats with `expectPeaksOnBeats`, that no frame is lost, and that 2 runs give equal frames. Put it directly after FX-2D. After CHECK-RULES, BEAT-AUDIO, *FX-2D*. (DESIGN 3.4)

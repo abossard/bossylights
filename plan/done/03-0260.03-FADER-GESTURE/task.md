@@ -1,0 +1,1 @@
+The engine does the cue stack fader: 0% stops the cue stack with its Fade out, a move from 0% starts it as latest at the fader level, and a move above 0% sets the level. The UI sends one fader command for each move and keeps no list of plays (FR9.2 engine playback gestures, DP9.2 engine gestures; `ui/src/Execute.tsx:69-73, 94-112`). (the tests may change: owner, 2026-12-13)

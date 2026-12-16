@@ -1,0 +1,1 @@
+When the first `Picture` reply has one bad part, the desk connects, the view of that part shows a fault and no old value, and the other views become live and set the DMX output. A message that is not a reply (`"not json"`, `{"Picture": null}`) still shows `unreadable reply` (FR10.1 fault-isolated UI decode, DP10.1 the decoder). (owner, 2026-12-12)

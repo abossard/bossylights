@@ -1,0 +1,1 @@
+On a fixture with no dimmer, the intensity is HTP and the colour is LTP, as on a fixture with a dimmer. The engine mixes them as light values, then scales the colour channels (`rig/src/fields.rs:11-22, 102-107`, `engine-core/src/mix.rs:648-680`). (Q24) The analysis is `harness/out/axiomatic/REVIEW.md`. (owner, 2026-12-12)

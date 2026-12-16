@@ -1,0 +1,1 @@
+Add the term Layout to `GLOSSARY.md` first. The desk has a frame instead of one long column: a bar holds Blackout, the layout buttons, Lock, Release and the Grand Master, and a press on a layout button shows its layout: Show, Programmer, Patch, Outputs, Stage. (owner, 2026-12-11; desk layout round 2)

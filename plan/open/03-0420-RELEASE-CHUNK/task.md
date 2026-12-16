@@ -1,0 +1,1 @@
+Release with a fade releases all attributes of all selected fixtures in one step. The colour does not change for 1 frame before the fade (`ui/src/Programmer.tsx:287-293`, `engine/src/grabs.rs:365-380`). The analysis is `harness/out/axiomatic/REVIEW.md`. (owner, 2026-12-12)

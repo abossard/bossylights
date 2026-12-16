@@ -1,0 +1,1 @@
+When a desk loses its connection, the engine releases each cue stack button that its hand holds with the same rules as a release, and a queue slot is kept for each held button. A Hybrid tap and a Toggle press stay on (FR9.2 engine playback gestures, DP9.2 engine gestures; `crates/engine/src/front.rs:1090-1122`). (the tests may change: owner, 2026-12-13)

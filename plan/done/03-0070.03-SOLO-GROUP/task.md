@@ -1,0 +1,1 @@
+Put cue stacks in a solo group in the options of a cue stack. When a cue stack of the group starts with its button or its fader, the other cue stacks of the group stop with their Fade out time, and a cue stack out of the group keeps on; the show file keeps the solo group. (Q28, Q29)

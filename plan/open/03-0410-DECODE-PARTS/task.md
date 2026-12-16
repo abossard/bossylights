@@ -1,0 +1,1 @@
+The UI checks each part of the reply of the engine on its own. A bad part shows a fault in its own view only, and the other views stay live with the last good part (`ui/src/picture.ts:52-55`, `ui/src/engine.ts:87`). The analysis is `harness/out/axiomatic/REVIEW.md`. (owner, 2026-12-12)

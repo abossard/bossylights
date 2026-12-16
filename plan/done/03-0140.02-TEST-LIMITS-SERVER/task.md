@@ -1,0 +1,1 @@
+Remove `HANG_GUARD` and each other time limit of a wait or a poll in `crates/engine-server/tests/` that no requirement gives, so that a slow run waits and does not fail (DP1 output pipeline, DP4.4 queue budget, DP11 show file; test only). Keep the windows that check that a frame or an answer does not come, and the short read slices of the listener loops. (owner, 2026-12-12)

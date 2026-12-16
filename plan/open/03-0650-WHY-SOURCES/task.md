@@ -1,0 +1,1 @@
+The Why view lists each source of the attribute, the source in control first. Each line gives the reason for control, the time that it is on, and "by hand" or the cue stack and the cue that started it, for example "by Sodium and steel, Cue 3". Then the masters with the value before and after, and a graph of the value in the last 60 s. (owner, 2026-12-11; desk layout round 2)

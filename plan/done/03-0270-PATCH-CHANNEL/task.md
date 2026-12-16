@@ -1,0 +1,1 @@
+The Patch has one signal for the selected channel, for the press on the grid and for Why. Typing in Universe and Address sets only the target of Add and Move (`ui/src/Patch.tsx:167-179, 270-285, 313`). The analysis is `harness/out/axiomatic/REVIEW.md`. (re-implementation) (owner, 2026-12-12)

@@ -1,0 +1,1 @@
+Each log of the harness writes the local date and time with the offset, for example `2026-12-13 03:08:12+01:00`. Before, `log()` wrote a UTC time with no date and no zone. `run.log` and the time "at" of `wake.json` use this format. (owner, 2026-12-13)

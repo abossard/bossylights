@@ -1,0 +1,1 @@
+Press Release with a Fade time: each fade channel of the programmer goes in a straight line back to the value below in the Fade time, and wheels, shutter and macro channels jump at once (M20). A new value on a channel stops its fade, and Release all releases at once. (M22)

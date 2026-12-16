@@ -1,0 +1,1 @@
+Record and Record cue push the start or the plan and the release of the programmer in one chunk, after one check of the room in the queue (`engine/src/front.rs:1553-1577`). The analysis is `harness/out/axiomatic/REVIEW.md`. (re-implementation) (owner, 2026-12-12)
