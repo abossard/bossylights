@@ -856,7 +856,7 @@ pub struct LookTiming {
     pub timing: StackTiming,
 }
 
-/// A view of the desk (A 67). Playback is the old name of Masters, and an old show file holds it (A 78).
+/// A view of the desk (A 67). Playback is the old name of Masters, and an old show file holds it (A 78). Show file has two words as the operator reads it (A 103).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub enum View {
@@ -867,16 +867,19 @@ pub enum View {
     Programmer,
     Patch,
     Outputs,
+    #[serde(rename = "Show file")]
+    ShowFile,
 }
 
 impl View {
-    const ALL: [Self; 6] = [
+    const ALL: [Self; 7] = [
         Self::Execute,
         Self::Masters,
         Self::Running,
         Self::Programmer,
         Self::Patch,
         Self::Outputs,
+        Self::ShowFile,
     ];
 
     const fn bit(self) -> u8 {

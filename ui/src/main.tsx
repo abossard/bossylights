@@ -252,11 +252,13 @@ function App() {
           </Pane>
           <Pane view="Outputs">
             <section class="outputs-view" aria-label="Outputs">
-              <ShowFileControls engine={engine} />
               <AddOutput engine={engine} />
               <Outputs engine={engine} />
               <FrameView frame={engine.picture()?.frame ?? []} outputs={engine.picture()?.project.outputs ?? []} connected={engine.ready()} />
             </section>
+          </Pane>
+          <Pane view="Show file">
+            <ShowFileControls engine={engine} />
           </Pane>
           <Pane view="Patch">
             <Patch engine={engine} />

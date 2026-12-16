@@ -344,6 +344,8 @@ The owner made these decisions in two interviews on 2026-12-09. `(Q n)` is a que
 - Standing rule: a re-implementation that must change a test, because its item text gives a decided value, loses the mark "(re-implementation)". (owner, 2026-12-12)
 - Standing rule: a test that failed and passed again gets a repair slice before the next re-implementation. (owner, 2026-12-12)
 - In the Lab, `place` of `theorylab/src/round3/layouts.js` refuses a cell outside the grid with "The cell is outside the desk." and changes no layout. The text has the form of the refusal "The cell is not free.". MagicQ and QLC+ have no such text. (A 102)
+- The view Show file has the name "Show file" (two words) in the layout of the desk, in the stored layouts and in the show file, as `GLOSSARY.md` names it and as the Lab (`VIEW_NAMES` in `theorylab/src/round3/layouts.js`) names it. The UI shows this name in "Arrange: Show file", in "More columns of Show file" and in the lists of the Layout options. In a region of Show file only its content has a height: its bottom edge is not at the line of its last row, as for Outputs. MagicQ and QLC+ have no such view. (A 103) (assumed by the test agent, the owner can change it)
+- An old stored layout with a list of views that holds Outputs gets Outputs only, with no Show file: the operator shows Show file with Arrange. The version of the engine API is 28, because a client of version 27 does not draw the view Show file. MagicQ and QLC+ have no such view. (A 104)
 
 ## Not decided
 

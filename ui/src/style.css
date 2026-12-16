@@ -460,12 +460,9 @@ main {
   padding: 0;
 }
 
-/* The show file part is as wide as the region at most, also in a region of 3 columns: "Save as…" stays in it (A 100). */
+/* The view Show file fills its region, also in a region of 3 columns: "Save as…" stays in it (A 100). */
 .show-file {
-  width: min(32rem, 100%);
-  margin: 0 auto var(--sp-4);
   padding-block: var(--sp-2);
-  border-block-end: 1px solid var(--line);
   text-align: start;
 }
 
