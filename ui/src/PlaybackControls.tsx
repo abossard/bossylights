@@ -12,7 +12,7 @@ export interface ConnectedControl {
   session: Accessor<symbol | undefined>;
 }
 
-/** The fault of a place when the engine sends a part that the place reads and the desk cannot read. The place keeps the last good values (FR10.1). */
+/** The fault of a place when the engine sends a part that the place reads and the desk cannot read. The place shows only the values that the desk can read (FR10.1). */
 export function Unread(props: { engine: Engine; place: Place }) {
   return (
     <Show when={unreadIn(props.engine.picture(), props.place)}>

@@ -78,6 +78,7 @@ for (const [channels, expected] of merges) {
 
 // A reply as text, whether this UI can read it. serde's externally tagged JSON: a unit variant is a string,
 // any other an object of exactly one key. Picture and Changed carry a state with outputs, a project and a library.
+// A Picture or a Changed reply with a bad part is read: `receive` marks the part as unread (FR10.1, A 113).
 const parts = { show: "Kept", looks: [], buttons: [], pages: 1, locked: false, priorities: [], fade_outs: [], solo_groups: [], chase_orders: [], timings: [], default_fade_out: 0, layouts: [], state: state(1), project: { outputs: [] }, library: "Reading", frame: [[0, 255]], patch: [], groups: [], group_masters: [], palettes: [], position_palettes: [], lights: [], adapters: 0, ddp: [] };
 const chan = { universe: 1, address: 2, value: 3 };
 const texts = [
@@ -87,17 +88,17 @@ const texts = [
   [JSON.stringify({ Started: { play: { slot: 1, generation: 9 } } }), true],
   [JSON.stringify({ Started: { play: { slot: 1 } } }), false],
   [JSON.stringify({ Picture: { ...parts, universes: [], looks: saved } }), true],
-  [JSON.stringify({ Picture: { ...parts, universes: [], looks: [{ look: 1, name: "Incomplete", cue: {} }] } }), false],
-  [JSON.stringify({ Picture: { ...parts, universes: [], looks: [{ look: 1, name: "Incomplete", pattern: {} }] } }), false],
+  [JSON.stringify({ Picture: { ...parts, universes: [], looks: [{ look: 1, name: "Incomplete", cue: {} }] } }), true],
+  [JSON.stringify({ Picture: { ...parts, universes: [], looks: [{ look: 1, name: "Incomplete", pattern: {} }] } }), true],
   ['"Accepted"', true],
   ['{"Refused":{"reason":"QueueFull"}}', true],
   [JSON.stringify({ Picture: { ...parts, universes: [] } }), true],
   [JSON.stringify({ Changed: { ...parts, channels: [] } }), true],
-  [JSON.stringify({ Picture: { ...parts, universes: [], looks: null } }), false],
+  [JSON.stringify({ Picture: { ...parts, universes: [], looks: null } }), true],
   [JSON.stringify({ Changed: { ...parts, channels: [], looks: null } }), true],
   [JSON.stringify({ Changed: { ...parts, channels: [], looks: ["Blue"] } }), true], // a bad part of the rig: the looks are an unread part
-  [JSON.stringify({ Picture: { ...parts, universes: [], state: { ...state(1), blackout_hold: {} } } }), false],
-  [JSON.stringify({ Picture: { ...parts, universes: [], state: { ...state(1), plays: [null] } } }), false],
+  [JSON.stringify({ Picture: { ...parts, universes: [], state: { ...state(1), blackout_hold: {} } } }), true],
+  [JSON.stringify({ Picture: { ...parts, universes: [], state: { ...state(1), plays: [null] } } }), true],
   ["null", false],
   ["[]", false],
   ["{}", false],
@@ -106,22 +107,22 @@ const texts = [
   ["not json", false],
   ['{"Picture":null}', false],
   ['{"Changed":null}', false],
-  [JSON.stringify({ Picture: parts }), false], // no universes
+  [JSON.stringify({ Picture: parts }), true], // no universes
   [JSON.stringify({ Changed: { ...parts, channels: [], frame: undefined } }), true], // no frame: the frame is an unread part
-  [JSON.stringify({ Picture: { ...parts, universes: [], frame: [7] } }), false], // a frame of no universes
+  [JSON.stringify({ Picture: { ...parts, universes: [], frame: [7] } }), true], // a frame of no universes
   [JSON.stringify({ Changed: { ...parts, state: {} } }), true], // a state without outputs: the state is an unread part
   [JSON.stringify({ Picture: { ...parts, universes: [[0, 255]] } }), true],
   [JSON.stringify({ Changed: { ...parts, channels: [chan] } }), true],
-  [JSON.stringify({ Picture: { ...parts, project: {}, universes: [] } }), false], // a project without outputs
+  [JSON.stringify({ Picture: { ...parts, project: {}, universes: [] } }), true], // a project without outputs
   [JSON.stringify({ Changed: { ...parts, channels: [null] } }), true],
   [JSON.stringify({ Changed: { ...parts, channels: [{ ...chan, value: "3" }] } }), true],
-  [JSON.stringify({ Picture: { ...parts, universes: [null] } }), false],
+  [JSON.stringify({ Picture: { ...parts, universes: [null] } }), true],
   // Master and the frame bytes are bytes: the Master fader and the frame view draw them (#673 Phase 3)
-  [JSON.stringify({ Picture: { ...parts, universes: [], state: { ...state(1), master: "half" } } }), false],
-  [JSON.stringify({ Picture: { ...parts, universes: [], state: { ...state(1), master: 256 } } }), false],
-  [JSON.stringify({ Picture: { ...parts, universes: [], frame: [["bad"]] } }), false],
+  [JSON.stringify({ Picture: { ...parts, universes: [], state: { ...state(1), master: "half" } } }), true],
+  [JSON.stringify({ Picture: { ...parts, universes: [], state: { ...state(1), master: 256 } } }), true],
+  [JSON.stringify({ Picture: { ...parts, universes: [], frame: [["bad"]] } }), true],
   [JSON.stringify({ Changed: { ...parts, channels: [], frame: [[0, 300]] } }), true],
-  [JSON.stringify({ Picture: { ...parts, universes: [], state: { ...state(1), master: -1 } } }), false],
+  [JSON.stringify({ Picture: { ...parts, universes: [], state: { ...state(1), master: -1 } } }), true],
   [JSON.stringify({ Changed: { ...parts, channels: [], frame: [[0, 1.5]] } }), true],
   [JSON.stringify({ Changed: { ...parts, channels: [], frame: [[0, 255], [0, 300]] } }), true], // the second universe is bad
   [JSON.stringify({ Changed: { ...parts, channels: [], frame: [[0, 255]] } }), true],
@@ -169,8 +170,9 @@ for (const show of [
   { LeftAlone: { why: "CannotRead" }, Kept: {} },
   ...badReasons.map((why) => ({ LeftAlone: { why } })),
 ]) {
-  test(`refuses a first picture, and marks a change as unread, with an unreadable show state ${JSON.stringify(show)}`, () => {
-    assert.equal(decode(JSON.stringify({ Picture: { ...picture, show } })), undefined);
+  test(`marks the show as unread, in a first picture and in a change, with an unreadable show state ${JSON.stringify(show)}`, () => {
+    const first = receive(undefined, decode(JSON.stringify({ Picture: { ...picture, show } })));
+    assert.deepEqual([first.show, first.unread], [undefined, ["show"]]);
     const changed = decode(JSON.stringify({ Changed: { ...parts, show, looks: null, channels: [] } }));
     assert.deepEqual([receive(picture, changed)?.show, receive(picture, changed)?.unread], [picture.show, ["show"]]);
   });

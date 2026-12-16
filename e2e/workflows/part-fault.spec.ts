@@ -1,6 +1,7 @@
 import { expect, test } from "../engine";
 import type { Locator, Page } from "@playwright/test";
 import { createSocket } from "node:dgram";
+import type { Command } from "../../ui/src/engine-api.ts";
 import { query, send, sent } from "../api";
 import { LAYOUTS, barControls, barOf, expectLamp, expectStatusColour, toolsOf, useLayout } from "../layout";
 import { plugWidget } from "../widget";
@@ -251,10 +252,12 @@ const showFileOf = (page: Page) => page.getByRole("region", { name: "Show file",
 
 /**
  * The connection of the desk to the engine goes through the test. `corrupt(change)` changes each `Changed` reply that goes to the desk from now on, until `repair()`.
- * `picture(part)` sends a `Picture` reply to the desk: the picture of the engine now, with `part` in place of its own. `opened()` and `closed()` count the connections that the desk opened and closed.
+ * `first(change)` changes the first `Picture` reply that goes to the desk after the call. `picture(part)` sends a `Picture` reply to the desk: the picture of the engine now, with `part` in place of its own.
+ * `opened()` and `closed()` count the connections that the desk opened and closed.
  */
 async function through(page: Page, engine: string) {
   let change: ((changed: Changed) => void) | undefined;
+  let beginning: ((picture: Changed) => void) | undefined;
   let toDesk: ((text: string) => void) | undefined;
   let opened = 0;
   let closed = 0;
@@ -267,12 +270,20 @@ async function through(page: Page, engine: string) {
     });
     server.onMessage((message) => {
       const reply: unknown = JSON.parse(String(message));
+      if (typeof reply === "object" && reply !== null && "Picture" in reply && beginning !== undefined) {
+        beginning(reply.Picture as Changed);
+        beginning = undefined;
+        return desk.send(JSON.stringify(reply));
+      }
       if (change === undefined || typeof reply !== "object" || reply === null || !("Changed" in reply)) return desk.send(message);
       change(reply.Changed as Changed);
       desk.send(JSON.stringify(reply));
     });
   });
   return {
+    first: (next: (picture: Changed) => void) => {
+      beginning = next;
+    },
     corrupt: (next: (changed: Changed) => void) => {
       change = next;
     },
@@ -772,5 +783,366 @@ for (const { part, bad, value, via } of PROGRAMMER_PARTS) {
     } finally {
       udp.close();
     }
+  });
+}
+
+// FIRST-PICTURE-FAULT (FR10.1, DP10.1, A 113): the first `Picture` reply of the engine has one bad part. The desk has no picture yet, so it has no last good value of that part.
+// The engine has a show with a value in each part: Cue stack 1 plays the Mover at full with the colour palette Warm, the groups Back and Front, the group master of Front, the Grand Master at 90%, and more.
+// A first desk, with the good first reply, shows the show. A second desk gets the bad part in its first reply. It connects, and its status stays connected. Each view that reads the part shows one fault and no old value,
+// and each other view shows what the first desk shows. The views of the second desk set the DMX output: a press on the button of Cue stack 1, the Grand Master, or the Programmer.
+// The next replies have no new value of the part: the fault stays. Then the engine sends a good value of the part: the fault goes, and the second desk shows what the first desk shows.
+
+const GRAND_MASTER = (page: Page) => barControls(page).then((bar) => bar.getByRole("slider", { name: "Grand Master", exact: true }));
+
+/** The control `control` is there once, and the desk does not refuse a press on it. */
+const pressable = async (control: Locator) => (await control.count()) === 1 && (await control.getAttribute("aria-disabled")) !== "true";
+
+/** A command that the engine takes. */
+async function accepts(engine: string, command: Command) {
+  const reply = await send(engine, command);
+  expect(typeof reply === "string" ? reply : Object.keys(reply)[0], `the engine takes ${JSON.stringify(command)}`).toMatch(/^(Accepted|Grabbed|Started)$/);
+}
+
+/**
+ * The show that the engine has before the first desk opens, made with the commands that a second operator sends. Each part has a value that is not the value of a new show:
+ * the output 12 on a DDP device, the groups Back and Front, the group master of Front, the colour palette Warm, the position palette Center, Cue stack 1 with the Mover at full and Warm,
+ * the Mover that holds Red and its Pan, the stored layout 6, and the Grand Master at 90%. `more(look)` adds the commands of one part, with `look` the number of Cue stack 1. It gives `look`.
+ */
+async function showOf(engine: string, address: string, more: (look: number) => Command[]) {
+  const mover = { Fixture: { fixture: 1 } };
+  const uv = { Fixture: { fixture: 3 } };
+  for (const command of [
+    { SetOutput: { output: OUTPUT, kind: { Ddp: { address, color: "Rgbw" } }, universes: { first: 1, count: 1 }, rate: null } },
+    { SetGroup: { name: "Back", members: [uv] } },
+    { SetGroup: { name: "Front", members: [mover, uv] } },
+    { AddGroupMaster: { group: "Front" } },
+    { SetColourPalette: { name: "Warm", red: 65535, green: 32768, blue: 0 } },
+    { SetProperty: { target: mover, value: { Position: { pan: 32768, tilt: 32768 } } } },
+    { SetPositionPalette: { name: "Center", members: [mover] } },
+    { ReleaseProperty: { target: mover, property: "Position" } },
+    { SetIntensity: { target: mover, intensity: 65535 } },
+    { ApplyPalette: { target: mover, palette: "Warm", fade: 0 } },
+    "Record",
+  ] satisfies Command[]) await accepts(engine, command);
+  const look = (await query(engine)).looks.find((each) => each.name === "Cue stack 1")?.look ?? 0;
+  expect(look, "Record made Cue stack 1").toBeGreaterThan(0);
+  for (const command of [
+    { StoreLayout: { name: "6", columns: 12, rows: 8, regions: [{ view: "Execute", at: [1, 1, 9, 8] }, { view: "Running", at: [10, 1, 3, 8] }] } },
+    ...more(look),
+    { SetColour: { target: mover, red: 65535, green: 0, blue: 0 } },
+    { SetProperty: { target: mover, value: { Position: { pan: 32768, tilt: 0 } } } },
+    { SetMaster: { level: 230 } },
+  ] satisfies Command[]) await accepts(engine, command);
+  return look;
+}
+
+/**
+ * What the operator reads in a desk that is new: it shows the layout Show, and the options of Cue stack 1 when its button is there. Then the Programmer with the Mover selected, Patch and Outputs.
+ * A view with no value gives an empty list. The reads do not wait. The desk shows the layout Show again.
+ */
+async function reading(page: Page) {
+  await useLayout(page, "Show");
+  const execute = executeOf(page);
+  const stack = buttonOf(page, "Cue stack 1");
+  const optionsButton = execute.getByRole("button", { name: "Cue stack options", exact: true });
+  const options = page.getByRole("region", { name: "Options of Cue stack 1", exact: true });
+  const valuesOf = (field: Locator) => field.evaluateAll((inputs) => inputs.map((input) => (input as HTMLInputElement).value));
+  const pickedIn = (name: string) => options.getByRole("radiogroup", { name, exact: true }).getByRole("radio", { checked: true }).allInnerTexts();
+  const opens = (await stack.count()) === 1 && (await pressable(optionsButton));
+  if (opens) {
+    await optionsButton.click();
+    await stack.click();
+  }
+  const masters = mastersOf(page);
+  const faders = (region: Locator) => region.getByRole("slider").evaluateAll((all) => all.map((fader) => `${fader.getAttribute("aria-label")} ${fader.getAttribute("aria-valuenow")}`));
+  const show = {
+    pages: await execute.getByRole("tablist", { name: "Page", exact: true }).getByRole("tab").allInnerTexts(),
+    buttons: await execute.getByRole("grid").getByRole("button").evaluateAll((all) => all.map((button) => ({ name: (button as HTMLElement).innerText, pressed: button.getAttribute("aria-pressed") }))),
+    lock: await lockOf(page).evaluateAll((all) => all.map((button) => button.getAttribute("aria-pressed"))),
+    defaultFadeOut: await valuesOf(execute.getByLabel("Default Fade out", { exact: true })),
+    priority: await pickedIn("Priority level"),
+    fadeOut: await valuesOf(options.getByLabel("Fade out", { exact: true })),
+    soloGroup: await valuesOf(options.getByLabel("Solo group", { exact: true })),
+    timing: await pickedIn("Timing"),
+    order: await pickedIn("Order"),
+    running: await runningOf(page).getByRole("listitem").evaluateAll((all) => all.map((item) => item.firstElementChild?.textContent ?? "")),
+    masterFaders: (await faders(masters)).sort(),
+    masterGroups: (await masters.getByRole("radiogroup", { name: "Group", exact: true }).getByRole("radio").allInnerTexts()).sort(),
+    grandMaster: await (await GRAND_MASTER(page)).getAttribute("aria-valuenow"),
+  };
+  if (opens) await optionsButton.click();
+
+  await useLayout(page, "Programmer");
+  const mover = fixturesOf(page).getByRole("button", { name: "Mover", exact: true });
+  const picks = (await pressable(mover)) && (await mover.getAttribute("aria-pressed")) !== "true";
+  if (picks) await mover.click();
+  if (await pressable(mover)) await expect(programmerOf(page).getByRole("slider", { name: "Red", exact: true })).toHaveCount(1);
+  const programmer = {
+    fixtures: await namesIn(page, "Fixtures").allInnerTexts(),
+    groups: (await groupsOf(page).getByRole("button").allInnerTexts()).filter((name) => !name.startsWith("Store group")).sort(),
+    colours: (await namesIn(page, "Colour palettes").allInnerTexts()).sort(),
+    positions: (await namesIn(page, "Position palettes").allInnerTexts()).sort(),
+    faders: await faders(programmerOf(page)),
+  };
+  if (picks) await mover.click();
+
+  await useLayout(page, "Patch");
+  const patch = await patchOf(page).locator(".patch-list li").allInnerTexts();
+
+  await useLayout(page, "Outputs");
+  const setup = outputsOf(page).getByRole("button", { name: "Add output", exact: true }).locator("..");
+  const outputs = {
+    lines: await outputsOf(page).getByTestId("outputs").getByRole("listitem").allInnerTexts(),
+    kinds: await setup.getByRole("radio").allInnerTexts(),
+    save: await showFileOf(page).getByRole("status").allInnerTexts(),
+    frame: await outputsOf(page).getByTestId("frame-lit").allInnerTexts(),
+  };
+  const layouts = await layoutButtonsOf(page).allInnerTexts();
+  await useLayout(page, "Show");
+  return { ...show, ...programmer, patch, ...outputs, layouts };
+}
+
+type Reading = Awaited<ReturnType<typeof reading>>;
+
+/** The values of `Reading` that each view gives. The Grand Master is in the bar: only a bad `state` changes it. */
+const READINGS: Record<string, Array<keyof Reading>> = {
+  Execute: ["pages", "buttons", "lock", "defaultFadeOut", "priority", "fadeOut", "soloGroup", "timing", "order"],
+  Running: ["running"],
+  Masters: ["masterFaders", "masterGroups"],
+  Programmer: ["fixtures", "groups", "colours", "positions", "faders"],
+  Patch: ["patch"],
+  Outputs: ["lines", "kinds", "frame"],
+  "Show file": ["save"],
+  Bar: ["layouts"],
+};
+
+/**
+ * The desk shows what `before` shows, in each view that does not read the bad part: those views are live. A view that reads it, or a value in `also`, is free.
+ * The value `main` of the view of the part is not the value of `before`: the desk shows no old value.
+ */
+function expectOtherViews(now: Reading, before: Reading, readers: string[], main: keyof Reading | undefined, also: Array<keyof Reading>, why: string) {
+  const free = new Set<keyof Reading>([...readers.flatMap((view) => READINGS[view] ?? []), ...also]);
+  const others = (reading: Reading) => Object.fromEntries(Object.entries(reading).filter(([key]) => !free.has(key as keyof Reading)));
+  expect(others(now), `${why}: each view that does not read the part shows the values of the engine`).toEqual(others(before));
+  if (main !== undefined) expect(now[main], `${why}: the view of the part shows no old value`).not.toEqual(before[main]);
+}
+
+/** A part that is bad in the first `Picture` reply. */
+interface First {
+  part: string;
+  bad: string;
+  readers: string[];
+  /** Puts the bad part in `reply`. `now` is the picture of the engine, `look` the number of Cue stack 1. */
+  spoil: (reply: Changed, now: Now, look: number) => void;
+  /** Each `Changed` reply has the part whole (the part of each frame): the test spoils each of them too, until it repairs them. */
+  perFrame: boolean;
+}
+
+/** The first row of each part of `parts`. */
+const firstOf = <T extends { part: string }>(parts: T[]) => parts.filter((each, at) => parts.findIndex((other) => other.part === each.part) === at);
+
+/** One bad value for each part of Execute, the outputs, the show, the rig and the programmer, and `null` for the patch and the layouts: `null` is no value of a part in a first `Picture`. */
+const FIRST_PARTS: First[] = [
+  ...PARTS.map(({ part, bad }): First => ({ part, bad: "a value of another kind", readers: ["Execute"], spoil: (reply, _now, look) => void (reply[part] = bad(look)), perFrame: false })),
+  ...firstOf(OUTPUT_PARTS.filter(({ part }) => part !== "channels")).map(
+    ({ part, bad, readers, spoil }): First => ({ part, bad, readers, spoil: "changed" in spoil ? spoil.changed : (reply) => void Object.assign(reply, spoil.picture), perFrame: "changed" in spoil }),
+  ),
+  ...firstOf(PROGRAMMER_PARTS.filter(({ via }) => via === undefined)).map(({ part, bad, value }): First => ({ part, bad, readers: GOOD[part].readers, spoil: (reply, now) => void (reply[part] = value(now)), perFrame: false })),
+  { part: "patch", bad: "null", readers: GOOD.patch.readers, spoil: (reply) => void (reply.patch = null), perFrame: false },
+  { part: "layouts", bad: "null", readers: GOOD.layouts.readers, spoil: (reply) => void (reply.layouts = null), perFrame: false },
+];
+
+/** The commands that make the engine send each part of the looks again: the buttons, the pages, the options of the cue stacks, the looks and the layouts. */
+const LOOKS_AGAIN: Command[] = [{ SetDefaultFadeOut: { seconds: 0 } }];
+/** The commands that make the engine send the patch, the groups, the group masters and the palettes again. */
+const PATCH_AGAIN: Command[] = [{ SetColourPalette: { name: "Warm", red: 65535, green: 32768, blue: 0 } }];
+
+/** The kinds that Add output offers, and the line of the output 12, when a DDP device and a DMX USB Pro are plugged in and the output runs. */
+const KINDS = (device: string) => ["DDP", `DDP ${device}`, "DMX USB Pro"];
+const LINES = (device: string) => [`DDP to ${device}, running, 60 a second\nDebug`];
+
+/** The list of Patch for the garage rig. */
+const GARAGE_PATCH = [
+  "1: Varytec Hero Spot Wash 140 2in1 RGBW+W, 23 Channel, 1/1",
+  "2: Stairville Hz-200 DMX, Default, 1/25",
+  "3: Cameo Thunderwash 600 UV, 4 Channel, 1/27",
+  "4: Stairville Beam Ball 100 Quad LED, 49-Channel, 1/31",
+  "5: Eurolite LED IP PIX Strobe Frost, 7 Channel, 1/81",
+  "6: Generic RGBW strip, 80 pixels, 2/1",
+  "7: Generic RGBW strip, 80 pixels, 3/1",
+  "8: Generic RGBW strip, 80 pixels, 4/1",
+  "9: Generic RGBW strip, 80 pixels, 5/1",
+];
+
+/**
+ * For each part:
+ * - `seed`: the commands that give the part a value that the view shows. Each other part has the value of a new show, or the value of the show of the test.
+ * - `main` and `seen`: the value of `Reading` that the view of the part gives, and its value for the good first reply. `seen` gets the address of the DDP device.
+ * - `also`: values of `Reading` that the bad part may change in a view that does not read it.
+ * - `again`: the commands that make the engine send a good value of the part. A part of each frame needs none: the engine sends it in each reply.
+ * - `fadeOut`: the Fade out of Cue stack 1 in seconds. The Mover goes to 0 only after it.
+ */
+const SHOWS: Record<string, { seed?: (look: number) => Command[]; main?: keyof Reading; seen?: (device: string) => unknown; also?: Array<keyof Reading>; again?: Command[]; fadeOut?: number }> = {
+  buttons: { main: "buttons", seen: () => [{ name: "Cue stack 1", pressed: "true" }], again: LOOKS_AGAIN },
+  pages: { seed: () => ["AddPage"], main: "pages", seen: () => ["Page 1", "Page 2"], again: LOOKS_AGAIN },
+  locked: { seed: () => [{ LockExecute: { on: true } }], main: "lock", seen: () => ["true"], again: [{ LockExecute: { on: false } }] },
+  priorities: { seed: (look) => [{ SetPriorityLevel: { look, priority: "High" } }], main: "priority", seen: () => ["High"], again: LOOKS_AGAIN },
+  fade_outs: { seed: (look) => [{ SetFadeOut: { look, seconds: 2 } }], main: "fadeOut", seen: () => ["2"], again: LOOKS_AGAIN, fadeOut: 2 },
+  solo_groups: { seed: (look) => [{ SetSoloGroup: { look, group: "Front" } }], main: "soloGroup", seen: () => ["Front"], again: LOOKS_AGAIN },
+  chase_orders: { seed: (look) => [{ SetChaseOrder: { look, order: "PingPong" } }], main: "order", seen: () => ["Ping-pong"], again: LOOKS_AGAIN },
+  timings: { seed: (look) => [{ SetTiming: { look, timing: "Cue" } }], main: "timing", seen: () => ["Cue timing"], also: ["order"], again: LOOKS_AGAIN },
+  default_fade_out: { seed: () => [{ SetDefaultFadeOut: { seconds: 1.5 } }], main: "defaultFadeOut", seen: () => ["1.5"], again: [{ SetDefaultFadeOut: { seconds: 1.5 } }] },
+  show: { main: "save", seen: () => ["Autosave on"] },
+  frame: { main: "frame", seen: () => ["1/1 128 · 1/6 230 · 1/8 18 · 1/14 230 · 1/16 255 · 1/21 5"] },
+  universes: {},
+  adapters: { main: "kinds", seen: KINDS },
+  ddp: { main: "kinds", seen: KINDS },
+  state: { main: "running", seen: () => ["Cue stack 1"], also: ["grandMaster"] },
+  project: { main: "lines", seen: LINES },
+  "state.outputs": { main: "lines", seen: LINES },
+  "project.outputs": { main: "lines", seen: LINES },
+  patch: { main: "patch", seen: () => GARAGE_PATCH, again: PATCH_AGAIN },
+  groups: { main: "groups", seen: () => ["Back", "Front"], again: PATCH_AGAIN },
+  group_masters: { main: "masterFaders", seen: () => ["Group master of Front 100"], again: PATCH_AGAIN },
+  palettes: { main: "colours", seen: () => ["Warm"], again: PATCH_AGAIN },
+  position_palettes: { main: "positions", seen: () => ["Center"], again: PATCH_AGAIN },
+  lights: { main: "faders", seen: () => ["Intensity 0", "Pan 270", "Tilt 0", "Red 100", "Green 0", "Blue 0"], again: [{ ReleaseProperty: { target: { Fixture: { fixture: 1 } }, property: "Position" } }] },
+  looks: { main: "buttons", seen: () => [{ name: "Cue stack 1", pressed: "true" }], again: LOOKS_AGAIN },
+  layouts: { main: "layouts", seen: () => ["Show", "Programmer", "Patch", "Outputs", "Stage", "6"], again: LOOKS_AGAIN },
+};
+
+for (const { part, bad, readers, spoil, perFrame } of FIRST_PARTS) {
+  const { seed = () => [], main, seen, also = [], again = [], fadeOut = 0 } = SHOWS[part];
+  test(`a bad ${part} (${bad}) in the first reply of the engine: the desk connects, the views that read it show a fault in ${readers.join(", ") || "no view"} only and no old value, the other views are live and set the DMX output, and a good ${part} removes the fault`, { tag: ["@FIRST-PICTURE-FAULT"] }, async ({ page, context, engine: ENGINE, adapters, network, clock }) => {
+    const errors: string[] = [];
+    page.on("pageerror", (error) => errors.push(error.message));
+    const device = await network.plug("Strip");
+    const widget = await plugWidget(adapters, "EN000001");
+    try {
+      const look = await showOf(ENGINE, device.address, seed);
+      await clock.advance(120);
+      const address = `/?engine=ws://${ENGINE}/api`;
+
+      // The first desk gets the good first reply. It shows the show, with a value in the part.
+      await page.goto(address);
+      await expect(statusOf(page)).toHaveText("connected");
+      await useLayout(page, "Outputs");
+      await expect(page.getByTestId("outputs")).toContainText(`DDP to ${device.address}, running`);
+      for (const name of [`DDP ${device.address}`, "DMX USB Pro"]) await expect(outputsOf(page).getByRole("radio", { name, exact: true })).toHaveCount(1);
+      await useLayout(page, "Show");
+      await expectDimmers(ENGINE, 230, 0, "Cue stack 1 plays the Mover with the Grand Master at 90%");
+      await expectFaultsIn(page, [], "the first desk shows no fault");
+      const before = await reading(page);
+      if (main !== undefined && seen !== undefined) expect(before[main], `the first desk shows the value of ${part}`).toEqual(seen(device.address));
+
+      // The second desk gets the bad part in its first reply. It has no picture before. It connects, and the status stays connected.
+      const second = await context.newPage();
+      second.on("pageerror", (error) => errors.push(error.message));
+      const desk = await through(second, ENGINE);
+      const now = await query(ENGINE);
+      desk.first((reply) => spoil(reply, now, look));
+      if (perFrame) desk.corrupt((reply) => spoil(reply, now, look));
+      await second.goto(address);
+      const plus = barOf(second).getByRole("button", { name: "+", exact: true });
+      await expect.poll(async () => (await statusOf(second).textContent()) === "unreadable reply" || (await plus.getAttribute("aria-disabled")) !== "true").toBe(true);
+      /** The desk has no error, its one connection, and the status connected. The reads do not wait. */
+      const expectKept = async (why: string) => expect({ errors, opened: desk.opened(), closed: desk.closed(), status: await statusOf(second).textContent() }, why).toEqual({ errors: [], opened: 1, closed: 0, status: "connected" });
+      const gone = () => errors.length > 0 || desk.closed() > 0;
+      await expectKept(`a bad ${part} in the first reply: the desk connects`);
+      await expectStatusColour(statusOf(second), "neutral", `a bad ${part} in the first reply`);
+
+      // The views that read the part show one fault and no old value. Each other view shows what the first desk shows.
+      await expectFaultsIn(second, readers, `a bad ${part} in the first reply shows a fault in ${readers.join(", ") || "no view"} only`);
+      expectOtherViews(await reading(second), before, readers, main, also, `a bad ${part} in the first reply`);
+
+      // The other views are live. A press on the button of Cue stack 1 stops it and starts it again.
+      if (!readers.includes("Execute")) {
+        const stack = buttonOf(second, "Cue stack 1");
+        expect(await pressable(stack), `the button of Cue stack 1 works after a bad ${part}`).toBe(true);
+        await stack.click();
+        await expect(stack).toHaveAttribute("aria-pressed", "false");
+        await clock.advance(fadeOut * 1000);
+        await expectDimmers(ENGINE, 0, 0, `the button of Cue stack 1 stops it after a bad ${part}`);
+        await stack.click();
+        await expect(stack).toHaveAttribute("aria-pressed", "true");
+        await expectDimmers(ENGINE, 230, 0, `the button of Cue stack 1 starts it after a bad ${part}`);
+      }
+      if (part === "state") {
+        // The Grand Master and Execute read the state: the Programmer sets the DMX output. The Intensity of the Mover goes to full and to 0, and Release gives the Mover back to Cue stack 1.
+        await useLayout(second, "Programmer");
+        const mover = fixturesOf(second).getByRole("button", { name: "Mover", exact: true });
+        expect(await pressable(mover), `the Mover works in the Programmer after a bad ${part}`).toBe(true);
+        await toggle(mover, true);
+        const intensity = programmerOf(second).getByRole("slider", { name: "Intensity", exact: true });
+        await intensity.focus();
+        for (const [key, value, level] of [["End", "100", 230], ["Home", "0", 0]] as const) {
+          await intensity.press(key);
+          await expect(intensity).toHaveAttribute("aria-valuenow", value);
+          await expectDimmers(ENGINE, level, 0, `the Intensity of the Mover at ${value}% in the Programmer sets the DMX output after a bad ${part}`);
+        }
+        const release = (await barControls(second)).getByRole("button", { name: "Release", exact: true });
+        expect(await pressable(release), `Release in the bar works after a bad ${part}`).toBe(true);
+        await release.click();
+        await expectDimmers(ENGINE, 230, 0, `Release in the bar gives the Mover back to Cue stack 1 after a bad ${part}`);
+        await useLayout(second, "Show");
+      } else {
+        // The Grand Master shows the level of the engine, and a press on it moves it to 80%.
+        const master = await GRAND_MASTER(second);
+        expect(await master.getAttribute("aria-disabled"), `the Grand Master works after a bad ${part}`).not.toBe("true");
+        expect(await master.getAttribute("aria-valuenow"), `the Grand Master shows the level of the engine after a bad ${part}`).toBe("90");
+        await master.focus();
+        await master.press("PageDown");
+        await expect.poll(async () => gone() || (await statusOf(second).textContent()) !== "connected" || (await master.getAttribute("aria-valuenow")) === "80").toBe(true);
+        await expectDimmers(ENGINE, 204, 0, `the Grand Master at 80% sets the DMX output after a bad ${part}`);
+      }
+      await expectKept(`a bad ${part}: the presses make no error and no new connection`);
+      await expectFaultsIn(second, readers, `the next replies have no new ${part}: the fault stays`);
+
+      // The engine sends a good value of the part. The next reply, with the Grand Master at 70%, finds the fault gone: the second desk shows what the first desk shows.
+      desk.repair();
+      for (const command of again) await accepts(ENGINE, command);
+      await accepts(ENGINE, { SetMaster: { level: 179 } });
+      for (const desker of [page, second]) {
+        const master = await GRAND_MASTER(desker);
+        await expect.poll(async () => gone() || (await statusOf(second).textContent()) !== "connected" || (await master.getAttribute("aria-valuenow")) === "70").toBe(true);
+      }
+      await expectKept(`a good ${part} makes no error and no new connection`);
+      await expectFaultsIn(second, [], `a good ${part} removes the fault`);
+      expect(await reading(second), `the second desk shows what the first desk shows after a good ${part}`).toEqual(await reading(page));
+      await expectDimmers(ENGINE, 179, 0, `the Grand Master at 70% sets the DMX output after a good ${part}`);
+
+      // Execute works with the good values: a press on the button of Cue stack 1 stops it.
+      const stack = buttonOf(second, "Cue stack 1");
+      expect(await pressable(stack), `the button of Cue stack 1 works after a good ${part}`).toBe(true);
+      await stack.click();
+      await expect(stack).toHaveAttribute("aria-pressed", "false");
+      await clock.advance(fadeOut * 1000);
+      await expectDimmers(ENGINE, 0, 0, `the button of Cue stack 1 stops it after a good ${part}`);
+    } finally {
+      await widget.unplug();
+    }
+  });
+}
+
+// A message of the engine that is not a reply still makes the desk show "unreadable reply" (A 110): the status is red, the desk closes the connection, and no control works. No view shows a fault.
+for (const text of ["not json", '{"Picture": null}']) {
+  test(`a message that is not a reply (${text}) shows unreadable reply: the desk closes the connection, shows no fault, and its controls do not work`, { tag: ["@FIRST-PICTURE-FAULT"] }, async ({ page, engine: ENGINE }) => {
+    const errors: string[] = [];
+    page.on("pageerror", (error) => errors.push(error.message));
+    let closed = 0;
+    await page.routeWebSocket(`ws://${ENGINE}/api`, (desk) => {
+      desk.onClose(() => {
+        closed += 1;
+      });
+      desk.onMessage(() => desk.send(text));
+    });
+    await page.goto(`/?engine=ws://${ENGINE}/api`);
+    await expect.poll(async () => (await statusOf(page).textContent()) === "unreadable reply").toBe(true);
+    await expect.poll(() => closed).toBeGreaterThan(0);
+    await expectStatusColour(statusOf(page), "red", `the message ${text}`);
+    expect({ errors, faults: await page.getByRole("alert").count() }, `the message ${text} makes no error and no fault`).toEqual({ errors: [], faults: 0 });
+    const master = await GRAND_MASTER(page);
+    expect(await master.getAttribute("aria-disabled"), `the Grand Master does not work after the message ${text}`).toBe("true");
+    expect(await barOf(page).getByRole("button", { name: "+", exact: true }).getAttribute("aria-disabled"), `the bar does not work after the message ${text}`).toBe("true");
   });
 }

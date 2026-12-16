@@ -88,7 +88,7 @@ export function connectEngine(address: Address): Engine {
             send("lost");
           },
           reply: (text) => {
-            const reply = decode(text, picture() !== undefined);
+            const reply = decode(text);
             if (reply === undefined) send("garbled");
             else if (typeof reply === "object" && ("Picture" in reply || "Changed" in reply)) {
               setPicture((before) => receive(before, reply));

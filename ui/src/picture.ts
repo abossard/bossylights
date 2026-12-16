@@ -1,10 +1,14 @@
 // What the engine reported last, kept in step with its replies. A calculation.
 import type { Button, ChannelLevel, ColourPalette, Grouped, GroupMaster, HeldLight, Levels, Library, LookChaseOrder, LookFadeOut, LookPriority, LookSoloGroup, LookTiming, Output, Patched, PositionPalette, Project, ProjectOutput, Reply, SavedLook, ShowFile, State, Status, StoredLayout, Unopened, View } from "./engine-api";
 
+/** What the desk reads of the state: the frame number, Blackout and its hold, the Grand Master, the outputs and the plays (`isState`). */
+type StateRead = Pick<State, "frame" | "blackout" | "blackout_hold" | "master" | "outputs" | "plays">;
+
 export interface Picture {
-  state: State;
-  project: Project;
-  show: ShowFile;
+  state: StateRead;
+  project: Pick<Project, "outputs">;
+  /** Undefined while the first `Picture` has a bad `show`: the desk does not know the save state. */
+  show: ShowFile | undefined;
   library: Library;
   universes: Levels[];
   /** The bytes of the last frame, every universe: what the outputs send. Whole in each reply. */
@@ -46,7 +50,7 @@ export interface Picture {
   adapters: number;
   /** The IP address of each DDP device that the engine finds now, with its port, in order. */
   ddp: string[];
-  /** The parts that the desk could not read in the last reply that had them (FR10.1). The picture keeps the last good value of each, and each place that reads a part shows a fault (A 112, A 114). */
+  /** The parts that the desk could not read in the last reply that had them (FR10.1). The picture keeps the last good value of each, or the value of `blank` when the first `Picture` had none. Each place that reads a part shows a fault (A 112, A 114). */
   unread: Part[];
 }
 
@@ -54,11 +58,10 @@ export interface Picture {
  * A reply as the engine sends it: a unit variant as a string, any other as an object of exactly one key
  * (serde's externally tagged form). `Picture` and `Changed` also carry the parts the picture is made of.
  * Anything else is undefined: the engine said something this UI cannot read.
- * A bad part of Execute, of the outputs, of the show, of the rig or of the programmer in a `Changed` reply does not make the reply unreadable: `receive` takes each part on its own (FR10.1).
- * The same holds for a `Picture` reply when `known` is true: the desk has a picture already, so it can keep the last good value of a bad part.
- * A first `Picture` with a bad part is unreadable.
+ * A bad part of Execute, of the outputs, of the show, of the rig or of the programmer in a `Changed` or a `Picture` reply does not make the reply unreadable: `receive` takes each part on its own (FR10.1).
+ * The first `Picture` too: the part has no last good value, and its view shows none (A 113).
  */
-export function decode(text: string, known = false): Reply | undefined {
+export function decode(text: string): Reply | undefined {
   let value: unknown;
   try {
     value = JSON.parse(text);
@@ -70,8 +73,7 @@ export function decode(text: string, known = false): Reply | undefined {
   const keys = Object.keys(value);
   if (keys.length !== 1) return undefined;
   const body = value[keys[0] ?? ""];
-  if (keys[0] === "Picture" && !(isParts(body) && EXECUTE_PARTS.every((part) => EXECUTE[part](body[part])) && (known || (isLevels(body.universes) && unreadOutputs(body).length === 0 && unreadRig(body).length === 0)))) return undefined;
-  if (keys[0] === "Changed" && !isParts(body)) return undefined;
+  if ((keys[0] === "Picture" || keys[0] === "Changed") && !isParts(body)) return undefined;
   if (keys[0] === "Started" && !(isObject(body) && isPlayId(body.play))) return undefined;
   if (keys[0] === "SaveFailed" && !(isObject(body) && typeof body.why === "string" && Object.hasOwn(SAVE_FAILURE, body.why))) return undefined;
   return value as Reply;
@@ -358,11 +360,6 @@ const RIG = {
 
 type RigPart = keyof typeof RIG | "lights";
 
-const RIG_PARTS = Object.keys(RIG) as Array<keyof typeof RIG>;
-
-/** The parts of the rig and the programmer in `body` that the desk cannot read. */
-const unreadRig = (body: Record<string, unknown>): RigPart[] => [...RIG_PARTS.filter((part) => !RIG[part](body[part])), ...(isLights(body.lights) ? [] : ["lights" as const])];
-
 /** A part of a reply that the desk reads. */
 export type Part = ExecutePart | OutputPart | RigPart;
 
@@ -395,7 +392,7 @@ export const unreadIn = (picture: Picture | undefined, place: Place): boolean =>
 
 /** The fault that a place shows while `unreadIn` is true. */
 export const unreadText = (place: Place): string =>
-  place === "Bar" ? "The desk cannot read a change of the layouts from the engine. The bar shows the last good layouts." : `The desk cannot read a change of ${place} from the engine. ${place} shows the last good values.`;
+  place === "Bar" ? "The desk cannot read the layouts from the engine. The bar shows only the layouts that the desk can read." : `The desk cannot read ${place} from the engine. ${place} shows only the values that the desk can read.`;
 
 /** A reply is an object that holds the library. Each other part has a check of its own. */
 const isParts = (value: unknown): value is Record<string, unknown> => isObject(value) && value.library !== undefined;
@@ -403,10 +400,40 @@ const isParts = (value: unknown): value is Record<string, unknown> => isObject(v
 /** A channel at its level: universe, address and value from the wire. */
 const isChannel = (value: unknown): boolean => isObject(value) && positive(value.universe) && positive(value.address) && isByte(value.value);
 
+/** The picture before the first `Picture`: no part has a value. A part that is bad in the first `Picture` keeps its value here (A 113). The Grand Master is at full, as the bar shows it with no picture. */
+const blank = (library: Library): Picture => ({
+  state: { frame: 0, blackout: false, blackout_hold: { latched: false, holders: 0 }, master: 255, outputs: [], plays: [] },
+  project: { outputs: [] },
+  show: undefined,
+  library,
+  universes: [],
+  frame: [],
+  looks: [],
+  buttons: [],
+  pages: 1,
+  locked: false,
+  priorities: [],
+  fade_outs: [],
+  solo_groups: [],
+  chase_orders: [],
+  timings: [],
+  default_fade_out: 0,
+  layouts: [],
+  patch: [],
+  groups: [],
+  group_masters: [],
+  palettes: [],
+  position_palettes: [],
+  lights: [],
+  adapters: 0,
+  ddp: [],
+  unread: [],
+});
+
 /** The picture after a reply. `undefined` until the first `Picture`. Answers to a request change nothing. */
 export function receive(picture: Picture | undefined, reply: Reply): Picture | undefined {
   if (typeof reply === "string") return picture;
-  if ("Picture" in reply) return picture === undefined ? { ...reply.Picture, unread: [] } : reconnected(picture, reply.Picture);
+  if ("Picture" in reply) return restated(picture ?? blank(reply.Picture.library), reply.Picture);
   if (!("Changed" in reply) || picture === undefined) return picture;
   const { library, channels } = reply.Changed;
   const read = delta(EXECUTE, picture, reply.Changed);
@@ -416,23 +443,25 @@ export function receive(picture: Picture | undefined, reply: Reply): Picture | u
   return { ...outputs.parts, library, ...read.parts, ...rig.parts, lights: lights.lights, universes: Array.isArray(channels) && channels.every(isChannel) ? merge(picture.universes, channels) : picture.universes, unread: [...read.unread, ...rig.unread, ...lights.unread, ...outputs.unread] };
 }
 
-/** A `Picture` after the first: the desk had a picture before the connection went. Its parts are each on their own, as in a `Changed` reply (FR10.1, A 113, A 114). */
-function reconnected(picture: Picture, body: Extract<Reply, { Picture: unknown }>["Picture"]): Picture {
+/** A `Picture`: the first, or one after the connection went. `picture` is what the desk had before (`blank` for the first). Its parts are each on their own, as in a `Changed` reply (FR10.1, A 113, A 114). */
+function restated(picture: Picture, body: Extract<Reply, { Picture: unknown }>["Picture"]): Picture {
   const outputs = readOutputs(picture, body);
-  const rig = delta(RIG, picture, body);
+  const read = delta(EXECUTE, picture, body, true);
+  const rig = delta(RIG, picture, body, true);
   const lights = readLights(picture, body.lights, true);
-  return { ...body, ...outputs.parts, ...rig.parts, lights: lights.lights, universes: isLevels(body.universes) ? body.universes : picture.universes, unread: [...rig.unread, ...lights.unread, ...outputs.unread] };
+  return { ...body, ...outputs.parts, ...read.parts, ...rig.parts, lights: lights.lights, universes: isLevels(body.universes) ? body.universes : picture.universes, unread: [...read.unread, ...rig.unread, ...lights.unread, ...outputs.unread] };
 }
 
 /**
  * The parts of `checks` after a reply, each on its own (FR10.1). A good part replaces the part before, and its fault goes.
  * A bad part keeps the last good value and is unread. A part with no new value (null) keeps its value, and its fault stays.
+ * `whole` is true for a `Picture`: it has each part, so null is a bad part.
  */
-function delta<Name extends Part & keyof Picture>(checks: Record<Name, (value: unknown) => boolean>, picture: Picture, changed: NoInfer<Record<Name, unknown>>): { parts: Pick<Picture, Name>; unread: Name[] } {
+function delta<Name extends Part & keyof Picture>(checks: Record<Name, (value: unknown) => boolean>, picture: Picture, changed: NoInfer<Record<Name, unknown>>, whole = false): { parts: Pick<Picture, Name>; unread: Name[] } {
   const names = Object.keys(checks) as Name[];
   const good = (part: Name) => changed[part] !== null && checks[part](changed[part]);
   const parts = Object.fromEntries(names.map((part) => [part, good(part) ? changed[part] : picture[part]])) as Pick<Picture, Name>;
-  return { parts, unread: names.filter((part) => (changed[part] === null ? picture.unread.includes(part) : !good(part))) };
+  return { parts, unread: names.filter((part) => (changed[part] === null && !whole ? picture.unread.includes(part) : !good(part))) };
 }
 
 /**
@@ -457,8 +486,8 @@ function readOutputs(picture: Picture, body: Record<string, unknown>): { parts: 
   return {
     parts: {
       ...whole,
-      state: isState(state) ? { ...(state as State), outputs: kept(picture.state.outputs, state.outputs, isOutput) } : picture.state,
-      project: isProject(project) ? { ...(project as Project), outputs: kept(picture.project.outputs, project.outputs, isProjectOutput) } : picture.project,
+      state: isState(state) ? { ...(state as StateRead), outputs: kept(picture.state.outputs, state.outputs, isOutput) } : picture.state,
+      project: isProject(project) ? { ...(project as Pick<Project, "outputs">), outputs: kept(picture.project.outputs, project.outputs, isProjectOutput) } : picture.project,
     },
     unread,
   };
