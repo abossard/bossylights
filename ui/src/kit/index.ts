@@ -13,6 +13,8 @@
 // | Block     | a thing placed in time or on a grid       | bar, frame                              |
 // | Handle    | the edge of a thing: only dragged         | edge, corner                            |
 // | Preview   | see it before it plays. Never pressed     | matrix                                  |
+//
+// ViewHead is a part of the desk and not a control, so it is not in the table: the name of a view at the top of its pane.
 import "./kit.css";
 
 export { Block, type BlockProps } from "./Block.tsx";
@@ -24,5 +26,6 @@ export { Item, type ItemKind, type ItemProps } from "./Item.tsx";
 export { Disc, named, Picker, type PickerKind, type PickOption } from "./Picker.tsx";
 export { Preview, type PreviewProps } from "./Preview.tsx";
 export { Status, type StatusFill, type StatusKind, type StatusProps } from "./Status.tsx";
+export { ViewHead } from "./ViewHead.tsx";
 export { XY, type XYKind } from "./XY.tsx";
 export { COLOURS, offWith, type Colour, type Off, type Pressable, type Signal, type Standing } from "./common.ts";

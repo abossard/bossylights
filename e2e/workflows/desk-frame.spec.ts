@@ -124,6 +124,99 @@ async function gridOf(page: Page, size: Grid = FIRST_GRID) {
 }
 
 /**
+ * The view head (VIEW-HEAD, A 107): the tokens of the tab Round 3 of the Lab, `theorylab/src/round3/RoundThree.jsx` and `theorylab/src/concepts/concepts.css`.
+ * A view in a region of 2 rows or more shows its name in a head at the top of its pane: a heading with the name of the view, in a bar of 30 px over the whole width of the pane. The bar has the ground --s1, and the name has the colour --mute in the display font at weight 800.
+ * The pane is a flat panel in the ground --bg, with no shadow and no round corner, in a room that is darker. A view in a strip of 1 row shows no head.
+ * The reads do not wait: a head that is not there fails at once.
+ */
+type Colour = [number, number, number];
+const HEAD_HEIGHT = 30;
+const PANEL: Colour = [28, 26, 23];
+const HEAD_GROUND: Colour = [38, 35, 31];
+const HEAD_NAME: Colour = [196, 187, 173];
+const brightness = ([red, green, blue]: Colour) => 0.2126 * red + 0.7152 * green + 0.0722 * blue;
+
+/** The panes on the screen: each with its box, its ground and its head, the bar of the heading with the name of the view. The room is the ground behind the grid of the layout. */
+const readHeads = (page: Page) =>
+  page.evaluate(async () => {
+    await document.fonts.ready;
+    const canvas = document.createElement("canvas").getContext("2d", { willReadFrequently: true })!;
+    /** The colour as red, green, blue and alpha: the canvas reads each syntax that the page uses. */
+    const rgbaOf = (colour: string): [number, number, number, number] => {
+      canvas.clearRect(0, 0, 1, 1);
+      canvas.fillStyle = colour;
+      canvas.fillRect(0, 0, 1, 1);
+      const [red, green, blue, alpha] = canvas.getImageData(0, 0, 1, 1).data;
+      return [red, green, blue, alpha];
+    };
+    const groundOf = (element: Element) => rgbaOf(getComputedStyle(element).backgroundColor);
+    /** The colour behind an element: its layers of background from the first layer with no alpha up to the element, over the white of the page. */
+    const roomOf = (element: Element | null): Colour => {
+      const layers: Array<[number, number, number, number]> = [];
+      for (let up = element; up; up = up.parentElement) {
+        const layer = groundOf(up);
+        if (layer[3] > 0) layers.push(layer);
+        if (layer[3] === 255) break;
+      }
+      let colour: Colour = [255, 255, 255];
+      for (const [red, green, blue, alpha] of layers.reverse()) colour = [red, green, blue].map((part, at) => Math.round((part * alpha) / 255 + colour[at] * (1 - alpha / 255))) as Colour;
+      return colour;
+    };
+    const boxOf = (element: Element) => {
+      const { left, top, width, height } = element.getBoundingClientRect();
+      return { left, top, width, height };
+    };
+    const flatOf = (element: Element) => {
+      const { boxShadow, borderRadius } = getComputedStyle(element);
+      return [boxShadow, borderRadius];
+    };
+    const panes = [...document.querySelectorAll<HTMLElement>("[data-view]")]
+      .filter((pane) => pane.checkVisibility())
+      .map((pane) => {
+        const view = pane.getAttribute("data-view") ?? "";
+        const name = [...pane.querySelectorAll<HTMLElement>('h1, h2, h3, h4, h5, h6, [role="heading"]')].find((heading) => heading.checkVisibility() && (heading.textContent ?? "").trim() === view);
+        /** The head is the nearest part around the name that has a ground of its own. */
+        let bar: HTMLElement | null = name ?? null;
+        while (bar && bar !== pane && groundOf(bar)[3] === 0) bar = bar.parentElement;
+        const head =
+          name && bar
+            ? { box: boxOf(bar), ground: groundOf(bar), flat: flatOf(bar), ownGround: bar !== pane, colour: rgbaOf(getComputedStyle(name).color), family: getComputedStyle(name).fontFamily, weight: getComputedStyle(name).fontWeight }
+            : null;
+        return { view, box: boxOf(pane), ground: groundOf(pane), flat: flatOf(pane), head };
+      });
+    return { room: roomOf(document.querySelector('[data-testid="layout"]')), panes };
+  });
+
+/** Each view of `regions` is a flat panel in a darker room. A view with 2 rows or more shows its name in a head in a bar of 30 px at the top, and a view with 1 row, a strip, shows no head. */
+async function expectHeads(page: Page, regions: Regions, where: string) {
+  const { room, panes } = await readHeads(page);
+  for (const [view, [, , , rows]] of Object.entries(regions) as Array<[DataView, Region]>) {
+    const read = panes.find((each) => each.view === view);
+    expect(read, `${view} has a pane on the screen in ${where}`).toBeDefined();
+    const { box, ground, flat, head } = read!;
+    const heads = await page.locator(`[data-view="${view}"]`).getByRole("heading", { name: view, exact: true }).count();
+    if (rows === 1) expect(heads, `${view} has 1 row in ${where}: a strip shows no head`).toBe(0);
+    else {
+      expect(heads, `${view} shows its name in a head in ${where}`).toBe(1);
+      expect(head?.ownGround, `the head of ${view} has a ground of its own in ${where}`).toBe(true);
+      const bar = head!;
+      expect(Math.abs(bar.box.top - box.top), `the head of ${view} is at the top of its pane in ${where}`).toBeLessThanOrEqual(1);
+      expect(Math.abs(bar.box.left - box.left), `the head of ${view} starts at the left edge of its pane in ${where}`).toBeLessThanOrEqual(1);
+      expect(Math.abs(bar.box.width - box.width), `the head of ${view} has the width of its pane in ${where}`).toBeLessThanOrEqual(1);
+      expect(Math.abs(bar.box.height - HEAD_HEIGHT), `the head of ${view} is ${HEAD_HEIGHT} px high in ${where}`).toBeLessThanOrEqual(0.5);
+      expect(bar.ground, `the head of ${view} has the ground ${HEAD_GROUND} in ${where}`).toEqual([...HEAD_GROUND, 255]);
+      expect(bar.flat, `the head of ${view} has no shadow and no round corner in ${where}`).toEqual(["none", "0px"]);
+      expect(bar.colour, `the name in the head of ${view} has the colour ${HEAD_NAME} in ${where}`).toEqual([...HEAD_NAME, 255]);
+      expect(bar.family, `the name in the head of ${view} is in the display font in ${where}`).toContain("Big Shoulders Display");
+      expect(bar.weight, `the name in the head of ${view} has weight 800 in ${where}`).toBe("800");
+    }
+    expect(ground, `the pane of ${view} is a flat panel in the ground ${PANEL} in ${where}`).toEqual([...PANEL, 255]);
+    expect(flat, `the pane of ${view} has no shadow and no round corner in ${where}`).toEqual(["none", "0px"]);
+    expect(brightness(room), `the room behind the panels is darker than the panel of ${view} in ${where}`).toBeLessThan(brightness(PANEL));
+  }
+}
+
+/**
  * The layout that shows is as the operator needs it (ARRANGE-READ). This is a check of readability and not of pixels (owner, 2026-12-15).
  * The shared check reads the layout: no view covers another view, the bar or the region at the right edge, and each control can be reached and each text shows in full, also in the region at the right edge.
  * Each view of `regions` is in its region of the grid `size`. While the region at the right edge shows (A 70), the grid ends at its left edge, so the grid is narrower than the window and each view is in its region of that narrower grid.
@@ -131,6 +224,7 @@ async function gridOf(page: Page, size: Grid = FIRST_GRID) {
  */
 async function expectShown(page: Page, regions: Regions, where: string, size: Grid = FIRST_GRID) {
   await checkLayout(page, where);
+  await expectHeads(page, regions, where);
   if (await edgeOf(page).isVisible()) {
     const at = await rectOf(edgeOf(page));
     const full = await page.evaluate(() => window.innerWidth);
@@ -292,7 +386,7 @@ const ONLY_EXECUTE: Regions = { Execute: [1, 1, 12, 8] };
 // The show file keeps each stored layout. A new engine opens a copy of it, and the page has no browser storage: the buttons come back in their order, and the operator works the Mover from them.
 // LAYOUT-DATA (owner, 2026-12-14; A 67, A 78): a layout is data, with 12 columns, 8 rows and one region for each view. The desk draws each layout from it: the regions of the five layouts are on the screen, with the view Masters in Show.
 // A layout that the operator adds keeps the regions of the layout that showed, also for Show. The show file keeps them as data, and a copy of it gives the same regions on the screen. A press on a layout button changes no value.
-test("the bar holds Blackout, the layout buttons, Release and the Grand Master, and the line under it holds Arrange and Lock, in each layout, and a press on a layout button shows its layout only; one fixed region at the right edge shows the options of the tool that is on, in each layout, and the grid gets narrower with no view covered, and with no tool on no region shows; Running is a view of its own, and the options work in a layout with no Running; + adds a layout button that shows the stored views, Store layout stores the layout that shows in its place, and the show file keeps them; each layout has its regions on the grid of 12 columns and 8 rows, and a stored layout keeps them in the show file", { tag: ["@DESK-BAR", "@OPTIONS-SIDE", "@OPTIONS-EDGE", "@STORE-LAYOUT", "@LAYOUT-DATA", "@ARRANGE-SIZE", "@STORE-AGAIN", "@STACK-LABEL-FIT", "@ARRANGE-READ", "@SHOW-FILE-PANE", "@WHY-PANE"] }, async ({ page, engine: ENGINE, show, openShow }, testInfo) => {
+test("the bar holds Blackout, the layout buttons, Release and the Grand Master, and the line under it holds Arrange and Lock, in each layout, and a press on a layout button shows its layout only; one fixed region at the right edge shows the options of the tool that is on, in each layout, and the grid gets narrower with no view covered, and with no tool on no region shows; Running is a view of its own, and the options work in a layout with no Running; + adds a layout button that shows the stored views, Store layout stores the layout that shows in its place, and the show file keeps them; each layout has its regions on the grid of 12 columns and 8 rows, and a stored layout keeps them in the show file", { tag: ["@DESK-BAR", "@OPTIONS-SIDE", "@OPTIONS-EDGE", "@STORE-LAYOUT", "@LAYOUT-DATA", "@ARRANGE-SIZE", "@STORE-AGAIN", "@STACK-LABEL-FIT", "@ARRANGE-READ", "@SHOW-FILE-PANE", "@WHY-PANE", "@VIEW-HEAD"] }, async ({ page, engine: ENGINE, show, openShow }, testInfo) => {
   const udp = createSocket("udp4");
   await new Promise<void>((bound) => udp.bind(0, "127.0.0.1", bound));
   const to = `127.0.0.1:${udp.address().port}`;
@@ -586,6 +680,11 @@ test("the bar holds Blackout, the layout buttons, Release and the Grand Master, 
     await showStored(programmerCopy, "Programmer");
     await expect(mover).toHaveAttribute("aria-pressed", "true");
     await expect(intensity).toHaveAttribute("aria-valuenow", "100");
+    // VIEW-HEAD: after Store layout, a press in a view with a head gives the same output. The fader of the intensity in Programmer sets the Mover to 50%: 128. Then it sets it to full again.
+    await faderTo(intensity, 50);
+    await expect.poll(() => levels(ENGINE), { message: "Store layout, then the intensity of the Mover at 50% in the head view Programmer" }).toEqual(levelsOf(128));
+    await faderTo(intensity, 100);
+    await expect.poll(() => levels(ENGINE), { message: "Store layout, then the intensity of the Mover at 100% in the head view Programmer" }).toEqual(levelsOf(255));
     await showLayout(page, "Outputs");
     await expect(debug).toHaveCount(1);
     for (const address of [SPOT, WASH]) await expect(debug.locator(`[data-channel="1/${address}"]`)).toHaveAttribute("data-value", "255");
@@ -613,6 +712,15 @@ test("the bar holds Blackout, the layout buttons, Release and the Grand Master, 
     await expectButtons();
     // Each stored layout has its regions on the screen: the show file kept them.
     for (const { name, views } of stored) await showStored(name, views);
+    // VIEW-HEAD: when the show opens again, a press in a view with a head gives the same output. In Show, the button of Cue stack 1 in Execute starts it: the Mover is at 128. Stop in Running stops it: the Mover is at rest.
+    await showLayout(page, "Show");
+    await stackButton("Cue stack 1").click();
+    await expect(stackButton("Cue stack 1")).toHaveAttribute("aria-pressed", "true");
+    await expect.poll(() => levels(AGAIN), { message: "The show is open again, then the button of Cue stack 1 in the head view Execute" }).toEqual(levelsOf(128));
+    await itemOf("Cue stack 1").getByRole("button", { name: "Stop", exact: true }).click();
+    await expect(running.getByRole("listitem")).toHaveCount(0);
+    await expect(stackButton("Cue stack 1")).toHaveAttribute("aria-pressed", "false");
+    await expect.poll(() => levels(AGAIN), { message: "The show is open again, then Stop in the head view Running" }).toEqual(levelsOf(0));
     await showLayout(page, "Outputs");
     await line.getByRole("button", { name: "Debug" }).click();
     await expect(debug).toHaveCount(1);
@@ -690,7 +798,7 @@ const OWN_PLAYS = OWN.find((own) => own.from === "Stage")!.name;
 // A new engine that opens a copy of the file has the same layouts, in the same order, and the same DMX output: Cue stack 1 plays the Mover at full from a stored layout.
 // A show file that holds 12 of the 16 layouts opens with them: the five buttons of the desk keep their views, and the 4 places that are left are free.
 // LAYOUT-DATA (owner, 2026-12-14; A 78): each layout button shows the regions of its layout, also after the show file opens again. The command Store layout holds the grid and the regions, and a list of views in the show file still opens.
-test("Store layout on a layout of the desk adds no layout; the operator adds 16 layouts with +, and a new engine that opens the show file has the same layouts and the same DMX output; a show file with 12 of them opens, and the 4 free places work", { tag: ["@LAYOUT-BUILT-IN", "@LAYOUT-DATA", "@STORE-AGAIN", "@ARRANGE-READ", "@BAR-ROW", "@SHOW-FILE-PANE", "@WHY-PANE"] }, async ({ page, engine: ENGINE, show, openShow }, testInfo) => {
+test("Store layout on a layout of the desk adds no layout; the operator adds 16 layouts with +, and a new engine that opens the show file has the same layouts and the same DMX output; a show file with 12 of them opens, and the 4 free places work", { tag: ["@LAYOUT-BUILT-IN", "@LAYOUT-DATA", "@STORE-AGAIN", "@ARRANGE-READ", "@BAR-ROW", "@SHOW-FILE-PANE", "@WHY-PANE", "@VIEW-HEAD"] }, async ({ page, engine: ENGINE, show, openShow }, testInfo) => {
   const udp = createSocket("udp4");
   await new Promise<void>((bound) => udp.bind(0, "127.0.0.1", bound));
   const to = `127.0.0.1:${udp.address().port}`;
@@ -1256,7 +1364,7 @@ const EXECUTE_TOOLS = ["Move", "Cue stack options", "Remove", "Used by"] as cons
 // The operator records Cue stack 1 (the Mover at full) and Cue stack 2 (the Mover at 50%), and stops Cue stack 1: the output has 128 on the two dimmer channels of the Mover, and Cue stack 1 starts with 255.
 // REGION-FIT (owner, 2026-12-15): each view fits the region that the operator gives it. The shared check reads it: the show file part of Outputs stays in a region of 3 columns with "Save as…" in it, the group master fader of Masters shows in full in a region of 3 rows,
 // and a strip of 1 row on a grid of 12 rows shows its controls in full. The operator uses the group master and the strips, and the output follows with exact values.
-test("Arrange and Lock are in the line under the bar; with Arrange on, a cover on each view takes the press and the output continues; the Layout options change the size of the selected view by 1 cell for each press, with the neighbour giving its cell, the refusals, the free cells and the strip; Lock refuses Arrange and each change of the layout; each view fits the region that the operator gives it: Outputs in 3 columns with Save as…, the group master of Masters in 3 rows of 12, and a strip of 1 row of 12 in Execute, Masters and Running", { tag: ["@ARRANGE-SIZE", "@ARRANGE-READ", "@REGION-FIT", "@SHOW-FILE-PANE"] }, async ({ page, engine: ENGINE }) => {
+test("Arrange and Lock are in the line under the bar; with Arrange on, a cover on each view takes the press and the output continues; the Layout options change the size of the selected view by 1 cell for each press, with the neighbour giving its cell, the refusals, the free cells and the strip; Lock refuses Arrange and each change of the layout; each view fits the region that the operator gives it: Outputs in 3 columns with Save as…, the group master of Masters in 3 rows of 12, and a strip of 1 row of 12 in Execute, Masters and Running", { tag: ["@ARRANGE-SIZE", "@ARRANGE-READ", "@REGION-FIT", "@SHOW-FILE-PANE", "@VIEW-HEAD"] }, async ({ page, engine: ENGINE }) => {
   const udp = createSocket("udp4");
   await new Promise<void>((bound) => udp.bind(0, "127.0.0.1", bound));
   const to = `127.0.0.1:${udp.address().port}`;
@@ -1687,7 +1795,7 @@ async function expectWhy(page: Page, lines: Record<string, string>, where: strin
 // SHOW-FILE-PANE (owner, 2026-12-14; desk layout round 3): Show file is a view of its own, in the lists of the Layout options. In Outputs the operator types a path in "Save as…", then Show file does not show, shows again, moves, and changes places with Outputs. It keeps the path while it does not show.
 // WHY-PANE (owner, 2026-12-14; desk layout round 3): Why is a view of its own, in the lists of the Layout options. The layout Patch has Patch at 1, 1, 8, 8 and Why at 9, 1, 4, 8, and Patch has no button Why.
 // The operator presses 1/14 of the Mover on the universe grid: Why names Cue stack 2 on the button in column 2, row 1. Then Why does not show, shows again, moves, and changes places with Patch. It keeps its channel while it does not show.
-test("with Arrange on, Hide view takes the selected view out of the layout and the view keeps its state; a press on a free cell lists the views that do not show and shows one in the free region; View in this region puts a view in the region of the selected view; a press on a free cell moves the selected view; the desk refuses a view that covers another view or goes past the edge, and Lock refuses each change; the output continues", { tag: ["@ARRANGE-VIEWS", "@ARRANGE-READ", "@SHOW-FILE-PANE", "@WHY-PANE"] }, async ({ page, engine: ENGINE }) => {
+test("with Arrange on, Hide view takes the selected view out of the layout and the view keeps its state; a press on a free cell lists the views that do not show and shows one in the free region; View in this region puts a view in the region of the selected view; a press on a free cell moves the selected view; the desk refuses a view that covers another view or goes past the edge, and Lock refuses each change; the output continues", { tag: ["@ARRANGE-VIEWS", "@ARRANGE-READ", "@SHOW-FILE-PANE", "@WHY-PANE", "@VIEW-HEAD"] }, async ({ page, engine: ENGINE }) => {
   const udp = createSocket("udp4");
   await new Promise<void>((bound) => udp.bind(0, "127.0.0.1", bound));
   const to = `127.0.0.1:${udp.address().port}`;
@@ -2000,7 +2108,7 @@ const GRID_LEAST: GridRow[] = [
 // WHY-PANE (owner, 2026-12-14; desk layout round 3): the operator presses 1/14 of the Mover in Patch. In Stage, with Arrange on, Why takes the region of Running, and Store layout stores Stage in its place.
 // Why in Stage is live: Cue stack 1 starts and Why names it, the Mover is at full; it stops and Why names Cue stack 2 again. A new engine that opens a copy of the show file shows Stage with Why in the same region, and Why asks for a channel again.
 // A press on 1/14 in Patch gives the same lines in Stage, and the Mover has the same DMX values as in the first engine.
-test("with Arrange on, the Layout options step the columns and rows of the layout that shows by 1 cell for each press, with free new columns and rows, the limits of 6 to 16 columns and 4 to 12 rows, the refusal of a step that cuts a view, and Lock; the output continues, and + keeps the grid in the show file", { tag: ["@LAYOUT-GRID", "@STORE-AGAIN", "@ARRANGE-READ", "@LAST-COLUMN-TEXT", "@SHOW-FILE-PANE", "@WHY-PANE"] }, async ({ page, openShow }, testInfo) => {
+test("with Arrange on, the Layout options step the columns and rows of the layout that shows by 1 cell for each press, with free new columns and rows, the limits of 6 to 16 columns and 4 to 12 rows, the refusal of a step that cuts a view, and Lock; the output continues, and + keeps the grid in the show file", { tag: ["@LAYOUT-GRID", "@STORE-AGAIN", "@ARRANGE-READ", "@LAST-COLUMN-TEXT", "@SHOW-FILE-PANE", "@WHY-PANE", "@VIEW-HEAD"] }, async ({ page, openShow }, testInfo) => {
   const udp = createSocket("udp4");
   await new Promise<void>((bound) => udp.bind(0, "127.0.0.1", bound));
   const to = `127.0.0.1:${udp.address().port}`;
@@ -2331,7 +2439,7 @@ const removeAnyOf = (page: Page) => edgeOf(page).getByRole("button", { name: /^(
 // A press on a layout button shows the layout as the show file holds it. "Rename", "Reset layout" and "Remove layout" are in the Layout options: Rename and Remove layout are off for a layout of the desk, Reset layout is off for a stored layout.
 // The layout buttons are in the group "Layouts", in 2 lines when 1 line is too short. While Lock is on, the desk refuses each of these changes with "The layout is locked."
 // The operator sets the Mover to full in Programmer: it stays at 255 in each step, and the output has the exact value after each press. A new engine that opens a copy of the show file has the same layouts, and the same DMX output.
-test("Store layout stores the layout that shows in its place; + adds a layout with the next free number; the lit layout button has a mark while its layout has a change that is not stored; Rename, Reset layout and Remove layout work in the Layout options and are off where they cannot work; the layout buttons wrap to 2 lines; Lock refuses each change; the show file keeps them", { tag: ["@STORE-AGAIN", "@ARRANGE-READ", "@BAR-ROW"] }, async ({ page, engine: ENGINE, show, openShow }, testInfo) => {
+test("Store layout stores the layout that shows in its place; + adds a layout with the next free number; the lit layout button has a mark while its layout has a change that is not stored; Rename, Reset layout and Remove layout work in the Layout options and are off where they cannot work; the layout buttons wrap to 2 lines; Lock refuses each change; the show file keeps them", { tag: ["@STORE-AGAIN", "@ARRANGE-READ", "@BAR-ROW", "@VIEW-HEAD"] }, async ({ page, engine: ENGINE, show, openShow }, testInfo) => {
   const udp = createSocket("udp4");
   await new Promise<void>((bound) => udp.bind(0, "127.0.0.1", bound));
   const to = `127.0.0.1:${udp.address().port}`;
@@ -2781,7 +2889,7 @@ function gridAfter(count: number): Grid {
 // In Show with Arrange on, the operator makes 10 changes: each kind of step of Arrange. A refusal and a press that changes nothing are no change. Then Undo takes the changes back one after the other, with Arrange on and with Arrange off.
 // A press on a layout button removes a change that was not stored: Undo gives it back and the layout that had it shows again. A press on a layout button that removes no change is no change.
 // A page that opens again has no change to undo. After 51 changes the desk keeps the last 50. A layout that the operator removes has no change in Undo, also not after "+" gives its number to a new layout.
-test("Undo in the line under the bar takes back the last change of the layout that shows, with Arrange on and off, and gives back a change that a press on a layout button removed; with no change it is off and says No change to undo; a refusal and a press that changes nothing are no change; the desk keeps the last 50 changes while it is open; Undo does not bring a removed layout back; Lock refuses Undo; the output continues", { tag: ["@LAYOUT-UNDO", "@ARRANGE-READ"] }, async ({ page, engine: ENGINE }) => {
+test("Undo in the line under the bar takes back the last change of the layout that shows, with Arrange on and off, and gives back a change that a press on a layout button removed; with no change it is off and says No change to undo; a refusal and a press that changes nothing are no change; the desk keeps the last 50 changes while it is open; Undo does not bring a removed layout back; Lock refuses Undo; the output continues", { tag: ["@LAYOUT-UNDO", "@ARRANGE-READ", "@VIEW-HEAD"] }, async ({ page, engine: ENGINE }) => {
   const udp = createSocket("udp4");
   await new Promise<void>((bound) => udp.bind(0, "127.0.0.1", bound));
   const to = `127.0.0.1:${udp.address().port}`;

@@ -68,14 +68,17 @@ main {
   min-height: 0;
   padding: var(--sp-2);
   overflow: hidden;
+  background: var(--room);
 }
 
+/* A view is a flat panel in the dark room of the layout. */
 .pane {
   position: relative;
   display: flex;
   flex-direction: column;
   min-width: 0;
   min-height: 0;
+  background: var(--bg);
 }
 
 /* While Arrange is on, the cover is on the whole view and takes the press. The view under it stays live. It is above each control of the view (A 82). */
@@ -123,6 +126,17 @@ main {
   min-height: 0;
   overflow: auto;
   align-content: flex-start;
+}
+
+/* The head is on the top of the pane, over the whole width. The view that follows it starts under it: the border keeps the head clear of the scroll of the view, and the region of the view is still the whole pane. A region with 1 row has no head. */
+.pane > .k-view-head {
+  position: absolute;
+  inset: 0 0 auto;
+  overflow: hidden;
+}
+
+.pane > .k-view-head + * {
+  border-top: var(--head) solid transparent;
 }
 
 /* The height of one row is the room of a control: a control has the height of its row, or its full height when the row has more (A 100). */

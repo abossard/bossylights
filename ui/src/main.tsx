@@ -14,7 +14,7 @@ import { ShowFileControls } from "./ShowFileControls";
 import { commandError } from "./PlaybackControls";
 import { connectEngine, engineAddress, type Engine } from "./engine";
 import type { ChannelNumbers, Reply, StoredLayout, View } from "./engine-api";
-import { Button, Field, named, offWith, Picker } from "./kit/index";
+import { Button, Field, named, offWith, Picker, ViewHead } from "./kit/index";
 import { ENGINE_GONE } from "./kit/situations";
 import { adapterName, freeOutput, outputLines, sentLevels, sentText } from "./picture";
 import "./style.css";
@@ -226,13 +226,17 @@ function App() {
   /** The place in the region at the right edge where Execute opens the options of a cue stack. */
   const [options, setOptions] = createSignal<HTMLElement>();
   const Pane = (props: { view: View; children: JSX.Element }) => {
+    const region = () => regionOf(shown(), props.view);
     /** The grid area of the region of the view, or nothing when the layout has no region for it. */
     const place = () => {
-      const at = regionOf(shown(), props.view);
+      const at = region();
       return at && { "grid-area": `${at[1]} / ${at[0]} / span ${at[3]} / span ${at[2]}` };
     };
     return (
-      <div class="pane" data-view={props.view} hidden={!place()} style={place()} data-size={isStrip(regionOf(shown(), props.view)) ? "strip" : undefined}>
+      <div class="pane" data-view={props.view} hidden={!place()} style={place()} data-size={isStrip(region()) ? "strip" : undefined}>
+        <Show when={region() && !isStrip(region())}>
+          <ViewHead name={props.view} />
+        </Show>
         {props.children}
         <Show when={arranging() && place()}>
           <button type="button" class="cover" aria-label={`Arrange: ${props.view}`} aria-pressed={arrangement.view() === props.view} onClick={() => arrangement.select(props.view)} />

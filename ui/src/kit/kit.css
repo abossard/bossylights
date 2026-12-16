@@ -35,6 +35,9 @@
   --sp-4: 16px;
   --sp-5: 24px;
   --target: 44px;
+  /* the bar with the name of a view, and the dark room that the flat panels of the views lie in (theorylab round 3) */
+  --head: 30px;
+  --room: #0f0e0c;
   --rule: 2px;
   --t-fast: 150ms;
 }
@@ -93,6 +96,10 @@
 /* a line of the display font is as high as its glyphs, so that no part of it is cut */
 .k-status[data-kind="value"] .k-status-label { font: 800 var(--display-md) / 1.2 var(--font-display); }
 .k-status[data-kind="value"][data-colour="mute"] .k-status-label { color: var(--mute); }
+
+/* ---- ViewHead: the name of a view. A line of the display font is as high as its glyphs, so that no part of it is cut */
+.k-view-head { display: flex; align-items: center; height: var(--head); padding: 0 var(--sp-2); background: var(--s1); }
+.k-view-head h2 { min-width: 0; margin: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: 800 calc(var(--head) * 0.62) / 1.2 var(--font-display); letter-spacing: 0.03em; color: var(--mute); }
 
 /* ---- Button: action and toggle */
 .k-btn {
