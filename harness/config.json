@@ -1,29 +1,9 @@
 {
-  "first": [
-    "CUT-RUST-TESTS",
-    "CUT-WORKTREES",
-    "CUT-LASER",
-    "CUT-ARTNET-SACN",
-    "CUT-VIZ-RELAY",
-    "CUT-ISSUES",
-    "LICENSE-GPL",
-    "LICENSE-LEDFX",
-    "OUT-DEBUG",
-    "OUT-FIRST",
-    "TEST-PARALLEL",
-    "RIG-SHOW",
-    "TEST-REPORT",
-    "TEST-PREPUSH",
-    "TEST-STORY"
-  ],
+  "first": [],
   "sequence": [
     "Operator workflows"
   ],
   "before": {
-    "REC-FRAMES": "CUE-FADE",
-    "CLOCK-VIRTUAL": "CUE-FADE",
-    "CLOCK-UI": "CUE-FADE",
-    "CHECK-RULES": "CUE-FADE",
     "HUE-SCRIPTS-RUN": "FX-2D",
     "PORT-REFS": "BEAT-AUDIO",
     "RIG-CHECK": "NIGHT-V1",
@@ -50,15 +30,7 @@
   ],
   "itemTest": "npx playwright test {files}",
   "suiteBudgetSeconds": 120,
-  "mayChangeGate": [
-    "OUT-DEBUG",
-    "TEST-PARALLEL",
-    "TEST-PREPUSH",
-    "TEST-REPORT",
-    "RIG-SHOW",
-    "TEST-STORY",
-    "CLOCK-UI"
-  ],
+  "mayChangeGate": [],
   "attempts": 3,
   "budgetUsd": {
     "scout": 10,
@@ -117,19 +89,10 @@
       "effort": "xhigh"
     }
   },
-  "sizeOf": {
-    "CUT-WORKTREES": "small",
-    "CUT-ISSUES": "small",
-    "LICENSE-GPL": "small"
-  },
+  "sizeOf": {},
   "parallelAgents": false,
   "ultracode": [],
-  "external": [
-    "CUT-LASER",
-    "CUT-ARTNET-SACN",
-    "CUT-VIZ-RELAY",
-    "CUT-ISSUES"
-  ],
+  "external": [],
   "triage": "npx playwright test {tests} --repeat-each 2",
   "rustTriage": "cargo test {rerun} -- --exact {tests}",
   "reworkGate": [

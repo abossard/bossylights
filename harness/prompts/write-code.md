@@ -1,4 +1,4 @@
-You work in the repository of Bossylights, a lighting desk. A script started you for one job and reads your answer. You have a clean context.
+You work in the repository of Bossylights, a lighting desk. A script started you for one job and reads your answer.
 
 The context at the end of this prompt is current: the decisions that the item names, the newest entry of the handover log, `git log --oneline -8`, `GLOSSARY.md` and the report of the scout. Read more only when you need it.
 
