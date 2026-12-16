@@ -2425,6 +2425,44 @@ async function expectBar(page: Page, names: string[], lines: number | undefined,
   expect(await scrolls(page), `the page does not scroll in ${where}`).toBe(false);
 }
 
+const EDGE_SIDES = ["borderTopStyle", "borderRightStyle", "borderBottomStyle", "borderLeftStyle"] as const;
+/** The fill of the lit layout button: paper. The mark of a change that is not stored is pink (`--layer-manual`). Each is red, green, blue and alpha. */
+const PAPER_FILL = [244, 239, 230, 255];
+const PINK_MARK = [239, 62, 123, 255];
+
+/** The background of `element` as red, green, blue and alpha: the canvas reads each syntax that the page uses. */
+const fillOf = (element: Locator) =>
+  element.evaluate((node) => {
+    const canvas = document.createElement("canvas").getContext("2d", { willReadFrequently: true })!;
+    canvas.fillStyle = getComputedStyle(node).backgroundColor;
+    canvas.fillRect(0, 0, 1, 1);
+    return Array.from(canvas.getImageData(0, 0, 1, 1).data);
+  });
+
+/**
+ * LAYOUT-BUTTON-EDGE (owner, 2026-12-14; desk layout round 3): a stored layout that does not show has a dashed edge on each of its 4 sides. Each other layout button has a solid edge: the lit one, and each layout of the desk, also one that the operator stored in place.
+ * A layout button is never off. The mark of a change that is not stored is pink on the lit layout button, and the lit layout button has the paper fill. The colours change with a transition, so the check polls.
+ * `names` are the layout buttons in their order, `lit` is the lit one.
+ */
+async function expectEdges(page: Page, names: string[], lit: string, changed: boolean, where: string) {
+  const dashedOf = (name: string) => !(LAYOUTS as readonly string[]).includes(name) && name !== lit;
+  const expected = names.map((name) => ({ edges: Array<string>(EDGE_SIDES.length).fill(dashedOf(name) ? "dashed" : "solid"), off: false }));
+  await expect
+    .poll(
+      () =>
+        layoutButtonsOf(page).evaluateAll(
+          (all, sides) => all.map((button) => ({ edges: sides.map((side) => getComputedStyle(button)[side]), off: button.matches(':disabled, [aria-disabled="true"]') })),
+          [...EDGE_SIDES],
+        ),
+      { message: `a stored layout that does not show has a dashed edge on 4 sides, each other layout button has a solid edge, and no layout button is off in ${where}` },
+    )
+    .toEqual(expected);
+  if (!changed) return;
+  const button = barOf(page).getByRole("button", { name: lit, exact: true });
+  await expect.poll(() => fillOf(button), { message: `the lit layout button ${lit} has the paper fill in ${where}` }).toEqual(PAPER_FILL);
+  await expect.poll(() => fillOf(button.getByTestId("layout-changed")), { message: `the mark of a change that is not stored is pink on the lit layout button ${lit} in ${where}` }).toEqual(PINK_MARK);
+}
+
 /** The controls of the Layout options for the layout that shows (STORE-AGAIN, A 88). */
 const renameOf = (page: Page) => edgeOf(page).getByLabel("Rename", { exact: true });
 const resetOf = (page: Page) => edgeOf(page).getByRole("button", { name: "Reset layout", exact: true });
@@ -2438,8 +2476,9 @@ const removeAnyOf = (page: Page) => edgeOf(page).getByRole("button", { name: /^(
 // "+" in the bar adds a layout from the layout that shows, with the next free number as its name, and shows it. The lit layout button has a mark while its layout has a change that is not stored.
 // A press on a layout button shows the layout as the show file holds it. "Rename", "Reset layout" and "Remove layout" are in the Layout options: Rename and Remove layout are off for a layout of the desk, Reset layout is off for a stored layout.
 // The layout buttons are in the group "Layouts", in 2 lines when 1 line is too short. While Lock is on, the desk refuses each of these changes with "The layout is locked."
+// LAYOUT-BUTTON-EDGE (owner, 2026-12-14): in each step a stored layout that does not show has a dashed edge, each other layout button has a solid edge, and the mark of a change that is not stored is pink on the lit paper button, also after the show file opens again.
 // The operator sets the Mover to full in Programmer: it stays at 255 in each step, and the output has the exact value after each press. A new engine that opens a copy of the show file has the same layouts, and the same DMX output.
-test("Store layout stores the layout that shows in its place; + adds a layout with the next free number; the lit layout button has a mark while its layout has a change that is not stored; Rename, Reset layout and Remove layout work in the Layout options and are off where they cannot work; the layout buttons wrap to 2 lines; Lock refuses each change; the show file keeps them", { tag: ["@STORE-AGAIN", "@ARRANGE-READ", "@BAR-ROW", "@VIEW-HEAD"] }, async ({ page, engine: ENGINE, show, openShow }, testInfo) => {
+test("Store layout stores the layout that shows in its place; + adds a layout with the next free number; the lit layout button has a mark while its layout has a change that is not stored; Rename, Reset layout and Remove layout work in the Layout options and are off where they cannot work; the layout buttons wrap to 2 lines; Lock refuses each change; the show file keeps them", { tag: ["@STORE-AGAIN", "@ARRANGE-READ", "@BAR-ROW", "@VIEW-HEAD", "@LAYOUT-BUTTON-EDGE"] }, async ({ page, engine: ENGINE, show, openShow }, testInfo) => {
   const udp = createSocket("udp4");
   await new Promise<void>((bound) => udp.bind(0, "127.0.0.1", bound));
   const to = `127.0.0.1:${udp.address().port}`;
@@ -2495,6 +2534,7 @@ test("Store layout stores the layout that shows in its place; + adds a layout wi
       for (const name of names()) await expect(buttonOf(name), `${name} is ${name === lit ? "" : "not "}the lit layout button in ${where}`).toHaveAttribute("aria-pressed", String(name === lit));
       await expect(changedOf(page), `the mark of a change that is not stored is ${changed ? "on the lit layout button" : "on no layout button"} in ${where}`).toHaveCount(changed ? 1 : 0);
       if (changed) await expect(buttonOf(lit).getByTestId("layout-changed"), `the mark is on ${lit} and shows in ${where}`).toBeVisible();
+      await expectEdges(page, names(), lit, changed, where);
       await expectShown(page, regions, where);
       await output(`The output continues in ${where}`);
     };
@@ -2544,6 +2584,9 @@ test("Store layout stores the layout that shows in its place; + adds a layout wi
     // The change of Show was not stored: a press on Show shows it as the show file holds it.
     await pressLayout("Show");
     await expectDesk("Show", REGIONS.Show, false, "Show after +: the change that was not stored is gone");
+    // A stored layout that does not show keeps its dashed edge while the pointer is over its button.
+    await buttonOf(first).hover();
+    await expectEdges(page, names(), "Show", false, `the pointer over ${first}`);
 
     // Store layout stores the layout of the desk in its place: no new button, no new stored layout, and no value changes. A press on another layout and back shows the stored regions.
     await change("Masters", "Fewer", "rows", 2);
@@ -2889,7 +2932,7 @@ function gridAfter(count: number): Grid {
 // In Show with Arrange on, the operator makes 10 changes: each kind of step of Arrange. A refusal and a press that changes nothing are no change. Then Undo takes the changes back one after the other, with Arrange on and with Arrange off.
 // A press on a layout button removes a change that was not stored: Undo gives it back and the layout that had it shows again. A press on a layout button that removes no change is no change.
 // A page that opens again has no change to undo. After 51 changes the desk keeps the last 50. A layout that the operator removes has no change in Undo, also not after "+" gives its number to a new layout.
-test("Undo in the line under the bar takes back the last change of the layout that shows, with Arrange on and off, and gives back a change that a press on a layout button removed; with no change it is off and says No change to undo; a refusal and a press that changes nothing are no change; the desk keeps the last 50 changes while it is open; Undo does not bring a removed layout back; Lock refuses Undo; the output continues", { tag: ["@LAYOUT-UNDO", "@ARRANGE-READ", "@VIEW-HEAD"] }, async ({ page, engine: ENGINE }) => {
+test("Undo in the line under the bar takes back the last change of the layout that shows, with Arrange on and off, and gives back a change that a press on a layout button removed; with no change it is off and says No change to undo; a refusal and a press that changes nothing are no change; the desk keeps the last 50 changes while it is open; Undo does not bring a removed layout back; Lock refuses Undo; the output continues", { tag: ["@LAYOUT-UNDO", "@ARRANGE-READ", "@VIEW-HEAD", "@LAYOUT-BUTTON-EDGE"] }, async ({ page, engine: ENGINE }) => {
   const udp = createSocket("udp4");
   await new Promise<void>((bound) => udp.bind(0, "127.0.0.1", bound));
   const to = `127.0.0.1:${udp.address().port}`;
@@ -2941,6 +2984,7 @@ test("Undo in the line under the bar takes back the last change of the layout th
       for (const name of names()) await expect(buttonOf(name), `${name} is ${name === now.lit ? "" : "not "}the lit layout button in ${where}`).toHaveAttribute("aria-pressed", String(name === now.lit));
       await expect(changedOf(page), `the mark of a change that is not stored is ${changed ? "on the lit layout button" : "on no layout button"} in ${where}`).toHaveCount(changed ? 1 : 0);
       if (changed) await expect(buttonOf(now.lit).getByTestId("layout-changed"), `the mark is on ${now.lit} and shows in ${where}`).toBeVisible();
+      await expectEdges(page, names(), now.lit, changed, where);
       await expectShown(page, now.regions, where, now.grid);
       if (await edgeOf(page).isVisible()) {
         await expectFree(page, now.grid, now.regions, where);

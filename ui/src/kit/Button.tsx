@@ -43,6 +43,8 @@ interface Shared extends Pressable {
   over?: boolean;
   /** A mark in its corner: what it stands for has a change that is not stored. The mark has no text, so the name of the button stays. The value is the test id of the mark. */
   unstored?: string;
+  /** Its edge is dashed though it is not off: it is the operator's own and it is not on. */
+  dashed?: boolean;
   onPress: () => void;
 }
 
@@ -127,6 +129,7 @@ export function Button(props: ButtonProps) {
       data-size={props.size ?? "regular"}
       data-mark={mark()}
       data-state={state()}
+      data-edge={props.dashed === true ? "dashed" : undefined}
       style={props.own === undefined ? {} : { "--own": props.own }}
       role={mark() === "knob" ? "switch" : undefined}
       aria-checked={mark() === "knob" ? state() === "on" : undefined}

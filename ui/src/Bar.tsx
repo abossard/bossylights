@@ -2,7 +2,8 @@ import { createMemo, For, type Accessor, type Signal } from "solid-js";
 import type { Engine } from "./engine";
 import { BlackoutButton, MasterFader } from "./PlaybackControls";
 import { ReleaseButton, type Selection } from "./Programmer";
-import { Button, offWith } from "./kit/index";
+import { isDesk } from "./layouts";
+import { Button, LayoutButton, offWith } from "./kit/index";
 import { ENGINE_GONE } from "./kit/situations";
 
 /**
@@ -18,7 +19,7 @@ export function Bar(props: { engine: Engine; names: Accessor<string[]>; layout: 
       <BlackoutButton engine={props.engine} session={session} />
       <div class="bar-layouts" role="group" aria-label="Layouts">
         <For each={props.names()}>
-          {(name) => <Button kind="toggle" label={name} state={props.layout() === name ? "on" : "off"} unstored={props.layout() === name && props.changed ? "layout-changed" : undefined} onPress={() => props.show(name)} />}
+          {(name) => <LayoutButton name={name} lit={props.layout() === name} stored={!isDesk(name)} changed={props.changed} onPress={() => props.show(name)} />}
         </For>
         <Button label="+" {...offWith(props.engine.ready() ? undefined : ENGINE_GONE)} onPress={props.add} />
       </div>

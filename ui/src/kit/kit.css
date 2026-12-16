@@ -63,7 +63,7 @@
 /* a hardware control is mapped to it */
 .k-mapped { position: absolute; top: 0; left: 0; width: 9px; height: 9px; background: var(--paper); outline: 1px solid var(--ink); }
 /* what it stands for has a change that is not stored */
-.k-unstored { position: absolute; top: 3px; right: 3px; width: 9px; height: 9px; border-radius: 50%; background: currentColor; }
+.k-unstored { position: absolute; top: 3px; right: 3px; width: 9px; height: 9px; border-radius: 50%; background: var(--layer-manual); }
 /* a lamp: round, because a lamp is round */
 .k-lamp { flex: none; width: 12px; height: 12px; border-radius: 50%; border: var(--rule) solid var(--c, var(--mute)); background: var(--c, var(--mute)); }
 .k-lamp[data-colour="plain"] { --c: var(--mute); }
@@ -130,6 +130,8 @@
 .k-btn.is-filled .k-lamp, .k-btn.is-over .k-lamp { background: var(--ink); border-color: var(--ink); }
 /* off: dashed, and it says why */
 .k-btn:is(:disabled, [aria-disabled="true"]) { cursor: default; background: none; color: var(--mute); border-color: var(--line); border-style: dashed; padding-block: 5px; }
+/* the operator's own and not on: dashed, and not off */
+.k-btn[data-edge="dashed"] { border-style: dashed; }
 /* a colour of its own: a swatch */
 .k-btn[style*="--own"] { background: var(--own); color: var(--ink); border-color: var(--ink); outline: var(--rule) solid var(--line); }
 .k-btn[style*="--own"]:hover:not(:disabled, [aria-disabled="true"]) { background: var(--own); border-color: var(--ink); outline-color: var(--paper); }
