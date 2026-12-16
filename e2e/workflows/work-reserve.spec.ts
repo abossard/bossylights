@@ -1,5 +1,6 @@
 import { expect, test } from "../engine";
 import type { Locator, Page } from "@playwright/test";
+import type { Value } from "../../ui/src/engine-api.ts";
 import { send, sent } from "../api";
 import { recordCommands, sentBy } from "../commands";
 import { changes, expectShown, type Lit } from "../delta";
@@ -86,6 +87,24 @@ const PROGRAMMED: Lit = {
   "1/81": 128,
   ...matrix(1, 128),
 };
+
+/** RECORD-ROOM: the count of the Records of the full rig at the full room of the cue stacks. */
+const RECORDS = 9;
+
+/**
+ * The 4 properties that no control in the desk sets: the zoom, and slot 2 of each of the 3 gobo wheels. The test sets them on the group Rig from the engine.
+ * With the intensity, the colour and the position from the faders, the programmer holds 7 properties for each light of the full rig.
+ */
+const BEAM: Value[] = [{ Zoom: 32768 }, { Gobo: { wheel: 1, slot: 2 } }, { Gobo: { wheel: 2, slot: 2 } }, { Gobo: { wheel: 3, slot: 2 } }];
+
+/**
+ * The channels that BEAM sets. Slot 1 of a gobo wheel is Open and slot 2 is Gobo 1, at the middle of its range: 11 on the static gobo wheel of the Mover at 1/9 (8 to 15),
+ * and 12 on its gobo wheel at 1/10 (8 to 17). No fixture of the garage rig has a zoom or a third gobo wheel.
+ */
+const GOBOS: Lit = { "1/9": 11, "1/10": 12 };
+
+/** The channels when the full rig has full intensity, Blue 100%, pan and tilt 0° and BEAM. Pan and tilt 0° give 0 at the Mover and at the Ball. */
+const RECORDED: Lit = { ...stacksIn(3), ...GOBOS };
 
 /** The debug mode of the output (Q50): each channel from universe 1 on that is not 0, and whether the output sent all its universes. */
 async function litAt(engine: string) {
@@ -217,7 +236,9 @@ async function pressOn(page: Page, answers: string[], fader: Locator, key: strin
 // Then the operator programs the full rig: 50% intensity, Red 100%, pan and tilt. The operator stores the colour palette Wash again from the red of the programmer,
 // and the running cue stacks show red after a Release. The operator records the full rig in Blue 100%: the new cue stack starts, and the output does not change.
 // The reserve is fixed: the cue stacks that play do not get it, also when the programmer holds no value. A cue stack that stops gives its room to the next cue stack.
-test("record 14 cue stacks of the full rig and start them in Execute until the engine refuses a start for its work limit: the programmer still sets the intensity, the colour, the pan and the tilt of the full rig, a store of the colour palette goes to the running cue stacks, and Record starts a new cue stack with no change at the output; a cue stack that the engine refused stays refused with an empty programmer, and starts when another cue stack stops", { tag: ["@WORK-RESERVE", "@FRAME-DELTA"] }, async ({ page, engine: ENGINE, network, clock }) => {
+// RECORD-ROOM: the plays of Record have their own part of the work limit. The operator records the full rig with 7 properties 9 times, one after the other.
+// The engine refuses no Record and no value of the programmer, also after the 9 Records. The plays of Record do not take the room of the cue stacks.
+test("record 14 cue stacks of the full rig and start them in Execute until the engine refuses a start for its work limit: the programmer still sets the intensity, the colour, the pan and the tilt of the full rig, a store of the colour palette goes to the running cue stacks, and Record of the full rig with 7 properties starts 9 new cue stacks, one after the other, with no refusal and no change at the output; after them the programmer still sets the full rig; a cue stack that the engine refused stays refused with an empty programmer, and starts when another cue stack stops", { tag: ["@WORK-RESERVE", "@FRAME-DELTA", "@RECORD-ROOM"] }, async ({ page, engine: ENGINE, network, clock }) => {
   const answers = answersOf(page);
   await page.goto(`/?engine=ws://${ENGINE}/api`);
   await expect(page.getByTestId("status")).toHaveText("connected");
@@ -326,16 +347,41 @@ test("record 14 cue stacks of the full rig and start them in Execute until the e
   await taken(page, answers, async () => (await barControls(page)).getByRole("button", { name: "Release", exact: true }).click());
   await outputIs(stacksIn(1));
 
-  // Blue 100% on the full rig, then Record. The engine starts the new Cue stack 15, and the output does not change: the new cue stack gives the blue.
+  // RECORD-ROOM: Record the full rig 9 times at the full room of the cue stacks. Each time the programmer holds 7 properties for each light: full intensity,
+  // Blue 100% and pan and tilt 0° from the faders, and BEAM from the engine. Pan and tilt 0° because Record refuses a pan or a tilt that a fixture with no travel cannot show.
+  // The engine refuses no value of the programmer and no Record. Each Record starts the next new cue stack, Cue stack 15 first,
+  // and the output does not change: the new cue stack gives the values of the programmer.
+  for (let record = 1; record <= RECORDS; record += 1) {
+    await useLayout(page, "Programmer");
+    if ((await rig.getAttribute("aria-pressed")) !== "true") await toggle(rig, true);
+    await pressOn(page, answers, slider("Intensity"), "End", 100);
+    await pressOn(page, answers, slider("Blue"), "End", 100);
+    await pressOn(page, answers, slider("Pan"), "Home", 0);
+    for (const value of BEAM) expect(await send(ENGINE, { SetProperty: { target: { Group: { group: RIG } }, value } }), `${JSON.stringify(value)} before Record ${record}`).toMatchObject({ Grabbed: {} });
+    await expect(programmer.getByRole("alert")).toHaveCount(0);
+    await outputIs(RECORDED);
+    await useLayout(page, "Programmer");
+    await taken(page, answers, () => programmer.getByRole("button", { name: "Record", exact: true }).click());
+    await expect(programmer.getByRole("alert")).toHaveCount(0);
+    await execute(page);
+    await expect(buttonOf(page, `Cue stack ${LAST + record}`)).toHaveAttribute("aria-pressed", "true");
+    await outputIs(RECORDED);
+  }
+
+  // After the 9 Records the reserve of the programmer is the same: the programmer still sets the full rig to Red 100%, 50% intensity, pan 540° and tilt 190°.
+  // The engine refuses no command, and the gobos of the new cue stacks stay. Release in the bar: the new cue stacks get control again.
   await useLayout(page, "Programmer");
-  await pressOn(page, answers, slider("Blue"), "End", 100);
-  await outputIs(stacksIn(3));
-  await useLayout(page, "Programmer");
-  await taken(page, answers, () => programmer.getByRole("button", { name: "Record", exact: true }).click());
+  await toggle(rig, true);
+  await pressOn(page, answers, slider("Red"), "End", 100);
+  await pressOn(page, answers, slider("Intensity"), "End", 100);
+  for (let percent = 90; percent >= 50; percent -= 10) await pressOn(page, answers, slider("Intensity"), "PageDown", percent);
+  await pressOn(page, answers, slider("Pan"), "End", 540);
+  await pressOn(page, answers, slider("Tilt"), "End", 190);
   await expect(programmer.getByRole("alert")).toHaveCount(0);
-  await execute(page);
-  await expect(buttonOf(page, `Cue stack ${LAST + 1}`)).toHaveAttribute("aria-pressed", "true");
-  await outputIs(stacksIn(3));
+  await outputIs({ ...PROGRAMMED, ...GOBOS });
+  await useLayout(page, "Programmer");
+  await taken(page, answers, async () => (await barControls(page)).getByRole("button", { name: "Release", exact: true }).click());
+  await outputIs(RECORDED);
 
   // The programmer holds no value now, and the reserve stays fixed: the engine refuses the first refused cue stack again, and the output does not change.
   await execute(page);
@@ -343,17 +389,17 @@ test("record 14 cue stacks of the full rig and start them in Execute until the e
   expect(again).toContain(REFUSED);
   await expect(alertOf(page)).toHaveText(WORK_LIMIT);
   await expect(buttonOf(page, refused[0])).toHaveAttribute("aria-pressed", "false");
-  await outputIs(stacksIn(3));
+  await outputIs(RECORDED);
 
-  // Stop the largest running cue stack: the output does not change. Its room goes to the cue stacks that play: the refused cue stack starts,
-  // and as the latest cue stack it gives Wash in red.
+  // Stop the largest running cue stack: the output does not change. Its room goes to the cue stacks that play, and the 9 plays of Record do not take it:
+  // the refused cue stack starts, and as the latest cue stack it gives Wash in red. The gobos of the new cue stacks stay.
   await execute(page);
   await taken(page, answers, () => buttonOf(page, running[0]).click());
   await expect(buttonOf(page, running[0])).toHaveAttribute("aria-pressed", "false");
-  await outputIs(stacksIn(3));
+  await outputIs(RECORDED);
   await execute(page);
   await taken(page, answers, () => buttonOf(page, refused[0]).click());
   await expect(buttonOf(page, refused[0])).toHaveAttribute("aria-pressed", "true");
   await expect(alertOf(page)).toHaveCount(0);
-  await outputIs(stacksIn(1));
+  await outputIs({ ...stacksIn(1), ...GOBOS });
 });

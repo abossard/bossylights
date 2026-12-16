@@ -990,6 +990,8 @@ struct Live {
     /// The play is in its Fade out: the front stopped it, or the tick ended its cues
     /// (A 52). For a press it does not run (A 40).
     fading: bool,
+    /// Record started the play: its work goes first into the part of Record (RECORD-ROOM).
+    recorded: bool,
     current: Version,
     /// A once-use can finish just before a pending plan swap. The tick publishes
     /// the version it kept before acknowledging that FIFO prefix.
@@ -1589,7 +1591,8 @@ impl Sender {
     /// and with `level` of the intensity of its cue. With `long_press`, its Fade in ends at
     /// that time unless the press that started it comes up before (A 42). Each other cue
     /// stack of its solo group that runs stops in the same frame, as Stop stops it (A 48).
-    /// The programmer lets go of `released` in the chunk of the start ([`Sender::push_all`]).
+    /// The programmer lets go of `released` in the chunk of the start ([`Sender::push_all`]):
+    /// Record started the play.
     fn start(
         &mut self,
         (look, priority): (u16, PriorityLevel),
@@ -1648,6 +1651,7 @@ impl Sender {
                     look,
                     hold,
                     fading: false,
+                    recorded: !released.is_empty(),
                     current: version,
                     earlier: None,
                 });
@@ -1947,12 +1951,24 @@ impl Sender {
         self.plays.iter().flatten().map(Live::wake_work).sum()
     }
 
+    /// The work of the plays that Record started (RECORD-ROOM).
+    fn record_work(&self) -> usize {
+        self.plays
+            .iter()
+            .flatten()
+            .filter(|live| live.recorded)
+            .map(Live::wake_work)
+            .sum()
+    }
+
     /// Checks the work of a command: the plays book `playing` after it, and the lights it
     /// changes `extra_lights` more. A command that adds play work keeps the plays of the
-    /// wake in the [`play_room`] of the rig. Record, which lets go of `released` in the
-    /// programmer, takes the work of its play from the reserve, as the programmer and a
-    /// palette store do. Even a full set of plans leaves room to write one light property,
-    /// end its grab and release it.
+    /// wake in the [`play_room`] of the rig and a part of its [`record_room`]: all of it
+    /// for Record, which lets go of `released` in the programmer, else only the part that
+    /// the plays of Record use. So the plays never take the reserve of the programmer and
+    /// a palette store, and the cue stacks leave the record room to Record (RECORD-ROOM).
+    /// Even a full set of plans leaves room to write one light property, end its grab and
+    /// release it.
     fn check_work(
         &self,
         mut playing: usize,
@@ -1967,7 +1983,13 @@ impl Sender {
                 PrefixWork::Lights(visits) => lights += visits,
             }
         }
-        if adds && released.is_empty() && playing > play_room(self.patch.patched_lights()) {
+        let rig = self.patch.patched_lights();
+        let records = if released.is_empty() {
+            self.record_work().min(record_room(rig))
+        } else {
+            record_room(rig)
+        };
+        if adds && playing > play_room(rig) + records {
             return Err(Refusal::WorkLimit);
         }
         let remaining = looks::WORK_LIMIT
@@ -2955,16 +2977,37 @@ enum Generation {
 /// The visits to write one light property, end its grab and release it.
 const ONE_GRAB: usize = 3;
 
-/// The visits of one wake that the plays can book on a rig of `lights`: the work limit
-/// less the reserve of the programmer, a palette store and Record. For each light, the
-/// reserve holds a grab of each property and the play of a Record of the light.
+/// The Records of the full rig that the part of Record holds (RECORD-ROOM).
+const RECORDS: usize = 9;
+
+/// The visits of the part of Record for one light: the plays of [`RECORDS`] Records.
+const RECORD_EACH: usize = RECORDS * looks::play_work(1);
+
+/// The visits of the reserve for one light: a grab of each property for the programmer
+/// and a palette store, and the part of Record.
+const RESERVE_EACH: usize = Property::ALL.len() * ONE_GRAB + RECORD_EACH;
+
+/// The visits of one wake that the work limit keeps from the cue stacks on a rig of
+/// `lights`: the reserve of the programmer and a palette store, and the part of Record.
 /// It takes at most a quarter of the work limit, so the plays keep three quarters on a
 /// very large rig.
-pub const fn play_room(lights: usize) -> usize {
-    let each = Property::ALL.len() * ONE_GRAB + looks::play_work(1);
-    let full = lights.saturating_mul(each);
+const fn reserve(lights: usize) -> usize {
+    let full = lights.saturating_mul(RESERVE_EACH);
     let most = looks::WORK_LIMIT / 4;
-    looks::WORK_LIMIT - if full < most { full } else { most }
+    if full < most { full } else { most }
+}
+
+/// The visits of one wake that the plays of the cue stacks can book on a rig of `lights`:
+/// the work limit less the reserve of the programmer, a palette store and Record.
+pub const fn play_room(lights: usize) -> usize {
+    looks::WORK_LIMIT - reserve(lights)
+}
+
+/// The part of Record in the reserve on a rig of `lights` (RECORD-ROOM). The plays of
+/// Record book it before the room of the cue stacks, so they never take the reserve of the
+/// programmer and a palette store. In a reserve at its cap, the part keeps its share.
+const fn record_room(lights: usize) -> usize {
+    reserve(lights) * RECORD_EACH / RESERVE_EACH
 }
 
 fn run_visits(runs: &[LightRun]) -> usize {
