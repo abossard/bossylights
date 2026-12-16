@@ -21,7 +21,7 @@ The test
 - Run it with `npx playwright test --grep @{ID}`. It must fail now, for the reason that the feature is not there. A failure from a typing error or a wrong helper is not valid.
 - If an older test in `e2e/workflows/` is wrong because this item changes a behaviour on purpose, correct that test and say so in "notes".
 - If the item has the mark "(re-implementation)", it keeps the behavior. Only add tests and tags: a check of the repair that fails before the change, or the tag `@{ID}` on the existing tests that prove the behavior. Do not change or remove an existing check: the script refuses it. Each existing test must pass with no edit. A test with only new tags can pass now: then answer with the status "done", not "already_there".
-- If the item has the mark "(test item)", it changes tests and not the product. Write the Rust tests under `crates/*/tests/` and the browser tests in `e2e/`. The tests pass now, and they need no tag `@{ID}`. Keep each check: move it, do not remove it. Do not change a file outside `e2e/`, `crates/*/tests/`, `DECISIONS.md` and `GLOSSARY.md`. The script runs the gate and the changed Rust test targets once, then the review.
+- If the item has the mark "(test item)", it changes tests and not the product. Write the Rust tests under `crates/*/tests/` and the browser tests in `e2e/`. The tests pass now, and they need no tag `@{ID}`. Keep each check: move it, do not remove it. Do not change a file outside `e2e/`, `crates/*/tests/`, `DECISIONS.md` and `GLOSSARY.md`. The script does the full test run and runs the changed Rust test targets once, then the review.
 
 {NON_FUNCTIONAL}
 
@@ -32,7 +32,7 @@ Feedback from the script on your last try:
 
 Rules that the script enforces. A call that breaks one is refused or the work is thrown away.
 - Do not commit, push, stash or reset. The script makes the commit.
-- Do not change a checkbox in `PLAN.md`. The script sets it when the gate passes.
+- Do not change a checkbox in `PLAN.md`. The script sets it when the full test run passes.
 - Do not change `harness/` or `.claude/`.
 - Write text for a person in ASD-STE100. Use only the words of `GLOSSARY.md` in the UI. Add a new term to the glossary first.
 

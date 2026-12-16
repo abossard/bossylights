@@ -38,7 +38,7 @@ export function refuse({ role, root, testDir, mayChangeGate, item, gateScripts =
     const copy = copyOut(root, command);
     if (copy) return `Do not ${copy} files of the repository to a different folder. All work happens in this checkout. Read a file where it is.`;
     const suite = SUITE.exec(command);
-    if (suite) return `Do not run the full suite (${suite[1]}). Run only the tests of your item: npx playwright test <files> --grep @${item}. The script runs the gate once after you stop.`;
+    if (suite) return `Do not run the full suite (${suite[1]}). Run only the tests of your item: npx playwright test <files> --grep @${item}. The script does the full test run once after you stop.`;
     if (/--no-verify\b/.test(command)) return "Do not skip a check with --no-verify.";
     if (/\bgh\s+(pr|release|repo)\b/.test(command)) return "Do not make a pull request, a release or a repository.";
     return null;
@@ -56,7 +56,7 @@ export function refuse({ role, root, testDir, mayChangeGate, item, gateScripts =
   if ((role === "write-tests" || role === "change-locked-tests") && !rel.startsWith("e2e/") && !rustTest && !["DECISIONS.md", "GLOSSARY.md"].includes(rel)) return `The test agent writes only in e2e/, crates/*/tests/, DECISIONS.md and GLOSSARY.md. It does not write the implementation: ${rel}`;
   const build = role === "write-code" || role === "repair-gate";
   if (build && (rel.startsWith("e2e/") || rel.startsWith(`${testDir}/`) || rustTest)) return `Only the test agent can change a test: ${rel}. If the test is wrong, answer with the status "test_wrong".`;
-  if (build && !mayChangeGate && (/^playwright\.config\./.test(rel) || gateScripts.includes(rel))) return `The build agent does not change the gate: ${rel}.`;
+  if (build && !mayChangeGate && (/^playwright\.config\./.test(rel) || gateScripts.includes(rel))) return `The build agent does not change a file of the full test run: ${rel}.`;
   return null;
 }
 

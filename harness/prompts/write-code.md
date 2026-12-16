@@ -4,7 +4,7 @@ The context at the end of this prompt is current: the decisions that the item na
 
 Item {ID}: {TEXT}
 
-Your job: build this item so that its test passes and the full gate passes.
+Your job: build this item so that its test passes and the full test run passes.
 
 Tests of this item (you cannot change them): {FILES}. You cannot change a file in `e2e/` or `crates/*/tests/`, `playwright.config.*`, `package.json`, `scripts/e2e-run.mjs` or `scripts/pre-push`.
 
@@ -17,10 +17,10 @@ Tests of this item (you cannot change them): {FILES}. You cannot change a file i
 - Follow Grokking Simplicity and A Philosophy of Software Design. Match the patterns of the code that is there.
 - Design rule: read `harness/out/axiomatic/SUMMARY.md`. Name the requirement and the design parameter that your change touches in "notes". Add no coupling above the diagonal of the order: a later design parameter must not block or change an earlier requirement.
 - If the item says "Remove the old type", remove it and its commands in this change.
-- If the item has the mark "(re-implementation)", it improves the design and keeps the behavior. Do not change a file in `e2e/`, `crates/*/tests/`, `harness/locks.json` or `playwright.config.*`. The script refuses the change. A test that fails in the gate blocks the item for the owner.
+- If the item has the mark "(re-implementation)", it improves the design and keeps the behavior. Do not change a file in `e2e/`, `crates/*/tests/`, `harness/locks.json` or `playwright.config.*`. The script refuses the change. A test that fails in the full test run blocks the item for the owner.
 - If you think that a locked test is wrong, for example a locator or a helper, do not work around it. Answer with the status "test_wrong", the test files in "tests" and the reason in "reason", and stop. The script gives them once to the test agent, which changes only locators and helpers and keeps each check. Then you continue the item. In a re-implementation, or the second time, "test_wrong" blocks the item for the owner.
 - Run only the tests of the item while you work: `npx playwright test {FILES} --grep @{ID}`. Write long output to a file and read the tail.
-- Do not run the full suite, `cargo test --workspace`, `cargo clippy --workspace` or `npm test`. The hook refuses them. The script runs the gate once after you stop. If it fails, you get its output in the feedback.
+- Do not run the full suite, `cargo test --workspace`, `cargo clippy --workspace` or `npm test`. The hook refuses them. The script does the full test run once after you stop. If it fails, you get its output in the feedback.
 - Before you answer, read `harness/prompts/review.md` and check your change against each blocker on its list. Repair each blocker that you find.
 
 Feedback from the script on your last try:
@@ -30,7 +30,7 @@ Feedback from the script on your last try:
 
 Rules that the script enforces. A call that breaks one is refused or the work is thrown away.
 - Do not commit, push, stash or reset. The script makes the commit.
-- Do not change a checkbox in `PLAN.md`. The script sets it when the gate passes.
+- Do not change a checkbox in `PLAN.md`. The script sets it when the full test run passes.
 - Do not change `harness/` or `.claude/`.
 - Write text for a person in ASD-STE100. Use only the words of `GLOSSARY.md` in the UI. Add a new term to the glossary first.
 

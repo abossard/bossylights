@@ -12,7 +12,7 @@ Your job: find what the desk does today for this item. Look at the behaviour of 
    - Use the helpers of `e2e/`. The `test` of `e2e/engine.ts` starts the engine on the garage rig. The `sent` of `e2e/api.ts` reads the DMX output in debug mode.
    - Press in the UI as an operator does. Then read the DMX values at the output.
    - The main Playwright configuration finds tests only in `e2e/`. Put a small `playwright.config.ts` in your folder, and run your scripts with it.
-   - Run each script with `--reporter=list --output harness/out/{ID}/scout/results`. Do not write over `reports/latest`: it is the report of the last gate run.
+   - Run each script with `--reporter=list --output harness/out/{ID}/scout/results`. Do not write over `reports/latest`: it is the report of the last test run.
 3. Find the traps: the facts that make a test or a build fail when the agent does not know them. Examples: a locked test that the change breaks, a term that is not in `GLOSSARY.md`, a fault that you see only on the rig.
 4. Write your report to `harness/out/{ID}/scout.md`. Write only facts and traps. Do not design the build: no interfaces, types or steps of the change. The report has these sections:
    - "Verdicts": for each clause of the item text, one of these:

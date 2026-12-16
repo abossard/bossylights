@@ -11,7 +11,7 @@ Your job: review the change for this item. You are the last check before the scr
 The decisions and assumptions of the build agent that are not in the item text or in `DECISIONS.md` (also in `harness/out/{ID}/decisions.md`):
 {DECISIONS}
 
-The change is in `{DIFF}`. The tests of the item: {FILES}. The gate passed. Do not run the suite again: the script ran it once. Its evidence is the latest test report, with a picture and the DMX values of each step (the reporter in `playwright.config.ts` names its folder), and `harness/out/gate.log`.
+The change is in `{DIFF}`. The tests of the item: {FILES}. The full test run passed. Do not run the suite again: the script ran it once. Its evidence is the latest test report, with a picture and the DMX values of each step (the reporter in `playwright.config.ts` names its folder), and `harness/out/gate.log`.
 
 A blocker is one of these. Each one that you find fails the review.
 1. The operator cannot use the feature in the real UI, or a part of the item text is not built.
@@ -20,7 +20,7 @@ A blocker is one of these. Each one that you find fails the review.
 4. The code makes the test pass with a fixed value, a special case for the test, or a placeholder.
 5. A UI text uses a word that is not in `GLOSSARY.md`, or a word from the list of words that must not be in the UI.
 6. The change does more than the item asks: an extra feature, document, tool, check or test.
-7. The change makes a check weaker: a test script, a Playwright configuration, the gate, or a lint rule. Only the harness items can change them.
+7. The change makes a check weaker: a test script, a Playwright configuration, a command of the full test run, or a lint rule. Only the harness items can change them.
 8. A design fault that the next items will pay for: shared state with no owner, a side effect in a calculation, a module that leaks its details. Name the place and the repair.
 9. The change adds a coupling above the diagonal of the order in `harness/out/axiomatic/SUMMARY.md`: a later design parameter blocks or changes an earlier requirement. Name the requirement and the design parameter.
 10. A new or changed test checks a non-functional requirement. The list is below.

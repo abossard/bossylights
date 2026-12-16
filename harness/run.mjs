@@ -251,7 +251,7 @@ const mega = (n) => (n >= 1e6 ? `${(n / 1e6).toFixed(2)}M` : k(n));
 /** The line that names the tests of other items that failed once and then passed two runs. */
 /** The decisions and assumptions of the build agent that are not in the item text or in DECISIONS.md, one line for each. */
 const decisionLines = (list) => (list?.length ? list.map((d) => `- ${d.decision} Options: ${(d.options ?? []).join("; ") || "none"}. Why: ${d.why}`).join("\n") : "none");
-const flakyLine = (list) => (list?.length ? `Flaky: ${list.join("; ")}. These tests of other items failed in the gate and passed two more runs.` : null);
+const flakyLine = (list) => (list?.length ? `Flaky: ${list.join("; ")}. These tests of other items failed in the full test run and passed two more runs.` : null);
 export const tokensLine = (t) => `Tokens: W ${mega(t.workers + t.scout + t.orchestrator)} (workers ${mega(t.workers)}, scout ${mega(t.scout)}, orchestrator ${mega(t.orchestrator)}), calls ${t.calls}, bypasses ${t.bypasses}`;
 
 // ---------- data: the fixed context of a prompt
@@ -508,7 +508,7 @@ function makeHarness(root) {
       writeFileSync(logPath, `$ ${command}\n${r.out}\n`, { flag: "a" });
       if (command === config.gate.at(-1)) writeFileSync(join(out, "suite.json"), `${JSON.stringify({ at, seconds: r.seconds, ok: r.ok })}\n`);
       const stop = stopped(r);
-      if (stop) return fail({ ok: false, cause: "gate-time", why: `ERROR: the gate command ${stop.limit}, and the gate stopped it: ${command}. The full output is in harness/out/gate.log.\n${stop.tests.length ? `These tests did not end:\n${stop.tests.map((t) => `- ${t}`).join("\n")}` : tail(r.out)}` });
+      if (stop) return fail({ ok: false, cause: "gate-time", why: `ERROR: a command of the full test run ${stop.limit}, and the script stopped it: ${command}. The full output is in harness/out/gate.log.\n${stop.tests.length ? `These tests did not end:\n${stop.tests.map((t) => `- ${t}`).join("\n")}` : tail(r.out)}` });
       const failed = r.ok ? [] : [...failedTests(), ...rustFailures(r.out)];
       // Triage: failed tests of other items, in files that the change does not touch, run again twice. Two passes make them flaky, not a fault.
       // A browser test runs again with the triage command. A Rust test runs again twice with the arguments that cargo test gives for its target.
@@ -529,11 +529,11 @@ function makeHarness(root) {
           addFlaky(id, tests);
           bypasses += 1;
           log(`${id}: flaky: ${flaky.join("; ")}`);
-          log(`BYPASS ${id} gate: the failed tests of other items passed two runs; replaced 1 write-code try`);
+          log(`BYPASS ${id} full test run: the failed tests of other items passed two runs; replaced 1 write-code try`);
         }
       }
-      if (!r.ok) return fail({ ok: false, cause: "gate-suite", why: `ERROR: the gate command failed: ${command}. The full output is in harness/out/gate.log.\n${failed.length ? `The failed tests:\n${failureList(failed)}` : tail(r.out)}` });
-      if (config.suiteBudgetSeconds && command === config.gate.at(-1) && r.seconds > config.suiteBudgetSeconds) log(`${id ?? "gate"}: the suite took ${r.seconds} s, more than the budget of ${config.suiteBudgetSeconds} s`);
+      if (!r.ok) return fail({ ok: false, cause: "gate-suite", why: `ERROR: a command of the full test run failed: ${command}. The full output is in harness/out/gate.log.\n${failed.length ? `The failed tests:\n${failureList(failed)}` : tail(r.out)}` });
+      if (config.suiteBudgetSeconds && command === config.gate.at(-1) && r.seconds > config.suiteBudgetSeconds) log(`${id ?? "full test run"}: the suite took ${r.seconds} s, more than the budget of ${config.suiteBudgetSeconds} s`);
     }
     for (const file of specs("")) {
       if (/\b(test|it|describe)\.(only|skip|fixme)\s*\(/.test(read(file))) return { ok: false, why: `ERROR: ${file} has a test with only, skip or fixme.` };
@@ -558,7 +558,7 @@ function makeHarness(root) {
     if (!files.length || !files.every((f) => DOCS.test(f))) return null;
     const readers = specs("").filter((spec) => read(spec).split("\n").some((line) => !COMMENT.test(line) && files.some((f) => line.includes(basename(f)))));
     const commands = [...(config.docsGate ?? []), ...(readers.length ? [config.itemTest.replace("{files}", readers.join(" "))] : [])];
-    log(`gate: the push changes only ${files.join(", ")}. The gate runs ${commands.join(" and ")}, not the full suite.`);
+    log(`test run: the push changes only ${files.join(", ")}. The script runs ${commands.join(" and ")}, not the full test run.`);
     const logPath = join(out, "gate.log");
     writeFileSync(logPath, "");
     // The harness tests print no line until they end, so only the browser tests have the limit of silence.
@@ -566,7 +566,7 @@ function makeHarness(root) {
     for (const command of commands) {
       const r = watch(command, { cwd: root, silentMs: readers.length && command === commands.at(-1) ? config.timeoutMinutes.silent * 60_000 : gateMs, timeoutMs: gateMs });
       writeFileSync(logPath, `$ ${command}\n${r.out}\n`, { flag: "a" });
-      if (!r.ok) return { ok: false, why: `ERROR: the gate command failed: ${command}. The full output is in harness/out/gate.log.\n${tail(r.out)}` };
+      if (!r.ok) return { ok: false, why: `ERROR: a command of the test run failed: ${command}. The full output is in harness/out/gate.log.\n${tail(r.out)}` };
     }
     return { ok: true, docs: true };
   }
@@ -595,7 +595,7 @@ function makeHarness(root) {
     if (product.length) return `ERROR: this item is a test item: it changes tests and not the product. Put these files back as they were: ${product.join(", ")}.`;
     if (bad.length) return `ERROR: you changed protected files: ${bad.join(", ")}. Put them back as they were.`;
     const added = addedLines(), slow = nonFunctional(added), build = ownBuild(added), list = (ls) => ls.map((l) => `- ${l.file}: ${l.text.trim()}`).join("\n");
-    if (build.length) return `ERROR: these added lines in e2e/ make a target folder of their own or run cargo:\n${list(build)}\nA test in e2e/ uses the shared target/. The gate runs the Rust tests.\n${ONE_CHECKOUT}`;
+    if (build.length) return `ERROR: these added lines in e2e/ make a target folder of their own or run cargo:\n${list(build)}\nA test in e2e/ uses the shared target/. The script runs the Rust tests in the full test run.\n${ONE_CHECKOUT}`;
     return slow.length ? `ERROR: these added lines of a test check a time, a sleep or an absolute count of frames:\n${list(slow)}\n${NON_FUNCTIONAL}` : null;
   }
 
@@ -672,10 +672,10 @@ function makeHarness(root) {
     if (dirty()) return { stop: "the tree has changes that the harness did not make. Commit them or put them away." };
     const base = start();
     if (!gatePassed()) {
-      log("smoke: the gate runs on the clean tree");
+      log("smoke: the script does the full test run on the clean tree");
       const g = gate(null);
-      if (!g.ok && progress().blocked.includes("REPAIR")) return stopWith("the gate fails on a clean tree, and the repair-gate step did not work");
-      if (!g.ok) { const s = { ...base, item: { id: "REPAIR", text: "The gate fails on a clean tree." }, phase: "repair-gate", feedback: g.why }; saveState(s); return step(s); }
+      if (!g.ok && progress().blocked.includes("REPAIR")) return stopWith("the full test run fails on a clean tree, and the repair-gate step did not work");
+      if (!g.ok) { const s = { ...base, item: { id: "REPAIR", text: "The full test run fails on a clean tree." }, phase: "repair-gate", feedback: g.why }; saveState(s); return step(s); }
       markGatePass();
     }
     const items = parsePlan(read("PLAN.md"));
@@ -809,7 +809,7 @@ function makeHarness(root) {
       const started = Date.now(), g = gate(id);
       s.tally.bypasses += g.bypasses ?? 0;
       s.flaky = g.flaky ?? [];
-      if (!g.ok) return to("write-code", { attempt: 1, files, lockText: read(locksPath), feedback: `The test agent says that the feature is already there, but the gate fails. Make it pass.\n${g.why}` });
+      if (!g.ok) return to("write-code", { attempt: 1, files, lockText: read(locksPath), feedback: `The test agent says that the feature is already there, but the full test run fails. Make it pass.\n${g.why}` });
       return toReview({ files, lockText: read(locksPath), gateSeconds: Math.round((Date.now() - started) / 1000),
         feedback: `${flakyLine(s.flaky) ? `${flakyLine(s.flaky)}\n` : ""}The test agent says that the feature is already there: the test of the item passed before any write-code step, so the change has only the test. Its proof: ${answer.notes ?? "none"}\nCheck with blockers 1 and 3 that the operator can use each part of the item in the real UI, and that the test proves each clause. If a part is not built or not proved, the verdict is "fail".` });
     }
@@ -823,7 +823,7 @@ function makeHarness(root) {
       delete s.checks;
       lockTests();
       // After a blocker of the review or a "test_wrong" answer, the work goes back to the warm build agent.
-      const back = s.handBack, feedback = back?.feedback ?? "The test agent changed the locked tests, as the owner allowed. Finish the item. The gate must pass.";
+      const back = s.handBack, feedback = back?.feedback ?? "The test agent changed the locked tests, as the owner allowed. Finish the item. The full test run must pass.";
       delete s.handBack;
       return to("write-code", { attempt: back ? s.attempt : 1, fresh: !back, files: testFiles(id), lockText: read(locksPath), feedback, cause: back?.cause ?? "owner" });
     }
@@ -834,7 +834,7 @@ function makeHarness(root) {
       if (rework(id) || s.routed) return block(s, `The build agent says that a locked test is wrong${rework(id) ? ", and this item changes no test" : " again, after the test agent changed it once"}. The owner decides.\nTests: ${tests}\nReason: ${reason}`, answer);
       s.routed = true;
       s.checks = Object.fromEntries(Object.keys(s.lockText ? JSON.parse(s.lockText) : {}).filter((f) => has(f)).map((f) => [f, checks(read(f))]));
-      s.handBack = { cause: "test_wrong", feedback: `The test agent changed the locators and helpers of the locked tests that you named: ${tests}. Finish the item. The gate must pass.` };
+      s.handBack = { cause: "test_wrong", feedback: `The test agent changed the locators and helpers of the locked tests that you named: ${tests}. Finish the item. The full test run must pass.` };
       return to("change-locked-tests", { files: answer.tests ?? [], cause: "test_wrong",
         feedback: `The build agent says that these locked tests are wrong: ${tests}.\nIts reason: ${reason}\nChange only locators and helpers, and keep each check, as DECISIONS.md allows. If a check or an expected value must change, answer with the status "needs_owner".` });
     }
@@ -863,13 +863,13 @@ function makeHarness(root) {
         const inTest = blockers.filter((f) => (f.file ?? "").startsWith(`${config.testDir}/`)), rest = blockers.filter((f) => !inTest.includes(f));
         if (!inTest.length) return retry(`The review found blockers. Repair each one.\n${list(blockers)}`, "write-code", "review");
         if (rework(id)) return block(s, `The review found blockers in a test, and this item changes no test. The owner decides.\n${list(inTest)}`);
-        s.handBack = { cause: "review", feedback: rest.length ? `The test agent repaired the blockers of the review in the test. The review also found these blockers. Repair each one.\n${list(rest)}` : "The test agent repaired the blockers of the review in the test. Make the gate pass with the changed test." };
+        s.handBack = { cause: "review", feedback: rest.length ? `The test agent repaired the blockers of the review in the test. The review also found these blockers. Repair each one.\n${list(rest)}` : "The test agent repaired the blockers of the review in the test. Make the full test run pass with the changed test." };
         return retry(`The review found blockers in the test. Repair each one, and keep each check of the test.\n${list(inTest)}`, "change-locked-tests", "review");
       }
       write("PLAN.md", tick(read("PLAN.md"), id));
       clearState();
       const short = commit(id, `${id}: ${s.item.text.split(/(?<=[.:]) /)[0].replace(/[.:]$/, "")}`.slice(0, 100),
-        [`Gate: pass in ${s.gateSeconds} s.`, s.files.length ? `Tests: ${s.files.join(", ")}.` : null, `Tries: ${s.attempt}.`,
+        [`Full test run: pass in ${s.gateSeconds} s.`, s.files.length ? `Tests: ${s.files.join(", ")}.` : null, `Tries: ${s.attempt}.`,
           s.before ? `Blocks: ${s.before.blocks}. Tries before the blocks: ${s.before.tries}.` : null, flakyLine(s.flaky), tokensLine(s.tally), ...s.notes].filter(Boolean).join("\n"));
       return { result: "done", id, commit: short };
     }
@@ -879,7 +879,7 @@ function makeHarness(root) {
     s.tally.bypasses += g.bypasses ?? 0;
     if (!g.ok) return retry(g.why, s.phase, g.cause ?? "guard");
     clearState();
-    if (dirty()) commit("REPAIR", "Repair the gate", `The gate failed on a clean tree.\n${tokensLine(s.tally)}`);
+    if (dirty()) commit("REPAIR", "Repair the full test run", `The full test run failed on a clean tree.\n${tokensLine(s.tally)}`);
     markGatePass();
     return { result: "repaired" };
   }
@@ -1045,7 +1045,7 @@ function makeHarness(root) {
       `The harness has ${count(blocked.length, "blocked item")}.`,
       ...blocked.map((id) => `- ${id}. Question: ${field(entry(id), "Question")} Recommendation: ${field(entry(id), "Recommendation")}`),
       `The W of these commits and of the active step is ${mega(W)}.`,
-      `The gate found ${count(flaky.length, "flaky test")} since the last report.`,
+      `The full test run found ${count(flaky.length, "flaky test")} since the last report.`,
       ...flaky.map((f) => `- ${f.test} (item ${f.item})`),
       suite ? `The last suite started at ${suite.at}. It took ${suite.seconds} s and it ${suite.ok ? "passed" : "failed"}.` : "No suite ran yet."];
     writeFileSync(join(out, "REPORT.txt"), `${lines.join("\n")}\n`);
@@ -1075,10 +1075,10 @@ function main(argv) {
   if (command === "retry-from-zero") { print(h.retryFromZero(argv[1])); return 0; }
   if (command === "change-locked-tests" || command === "repair-code") return print(h.changeLockedTests(argv[1], command === "change-locked-tests" ? "change-locked-tests" : "write-code")).error ? 2 : 0;
   if (command === "gate") {
-    if (h.gatePassed() && !h.dirty()) { console.log("The gate passed on this tree already."); return 0; }
+    if (h.gatePassed() && !h.dirty()) { console.log("The full test run passed on this tree already."); return 0; }
     const g = (!want && !h.dirty() && h.docsGate()) || h.gate(want);
     if (g.ok && !h.dirty()) h.markGatePass();
-    console.log(g.ok ? (g.docs ? "The push changes only the docs and the harness. Their tests pass." : "The gate passes.") : g.why);
+    console.log(g.ok ? (g.docs ? "The push changes only the docs and the harness. Their tests pass." : "The full test run passes.") : g.why);
     return g.ok ? 0 : 1;
   }
   if (command === "report") { print(h.report()); return 0; }

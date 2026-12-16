@@ -593,7 +593,7 @@ const cases = [
     },
   },
   ...[
-    { name: "a Rust test that fails in the gate", scenario: { "write-tests": [{ files: { "crates/rig/tests/patch.rs": "x", "harness/out/broken": "x" } }, { files: { "harness/out/broken": null } }], review: [pass] }, why: /ERROR: the gate command failed: node rust\.mjs crates\/rig --test patch/ },
+    { name: "a Rust test that fails in the gate", scenario: { "write-tests": [{ files: { "crates/rig/tests/patch.rs": "x", "harness/out/broken": "x" } }, { files: { "harness/out/broken": null } }], review: [pass] }, why: /ERROR: a command of the full test run failed: node rust\.mjs crates\/rig --test patch/ },
     { name: "a blocker of the review", scenario: { "write-tests": [{ files: { "crates/rig/tests/patch.rs": "x" } }], review: [fail, pass] }, why: /The review found blockers\. Repair each one\.\n- impl: The value is fixed\./ },
   ].map((c) => ({
     name: `${c.name} of a test item goes back to the warm test agent, not to a build agent`,
@@ -967,12 +967,12 @@ This is the first report\\. The log has 3 commits in the last 24 hours\\.
 The harness has 1 blocked item\\.
 - SECOND\\. Question: Which colour\\? Recommendation: Red, as the rig gives\\.
 The W of these commits and of the active step is 1\\.50M\\.
-The gate found 1 flaky test since the last report\\.
+The full test run found 1 flaky test since the last report\\.
 - e2e/workflows/x\\.spec\\.ts:4 fades \\(item FIRST\\)
 The last suite started at ${time}\\. It took \\d+ s and it passed\\.
 $`));
   assert.equal(r.step("start-next-item --item SECOND").phase, "scout");
-  assert.match(report(), /^This report is from .*\nThe item SECOND is in the step scout, try 1\.\nThe log has no commits since the last report\.\nThe harness has 1 blocked item\.\n.*\nThe W of these commits and of the active step is 0k\.\nThe gate found no flaky tests since the last report\.\n/);
+  assert.match(report(), /^This report is from .*\nThe item SECOND is in the step scout, try 1\.\nThe log has no commits since the last report\.\nThe harness has 1 blocked item\.\n.*\nThe W of these commits and of the active step is 0k\.\nThe full test run found no flaky tests since the last report\.\n/);
 });
 
 test("steps: the harness waits for the items of a different session", () => {
@@ -990,18 +990,18 @@ test("steps: the harness waits for the items of a different session", () => {
 const gates = [
   { name: "a failed test fails the gate, also with the old tag @flaky", spec: 'ONCE\n"@FIRST" "@flaky"', want: 1, log: /^$/ },
   { name: "a tree that passed does not run the suite again", spec: '"@FIRST"', want: 0, again: true, log: /^$/ },
-  { name: "a failed test of another item that passes two reruns passes the gate with a flaky line", spec: 'ONCE\n"@FIRST"', item: "NEW", want: 0, log: /NEW: flaky: e2e\/workflows\/first\.spec\.ts:1 e2e\/workflows\/first\.spec\.ts\n.*BYPASS NEW gate: the failed tests of other items passed two runs/ },
+  { name: "a failed test of another item that passes two reruns passes the gate with a flaky line", spec: 'ONCE\n"@FIRST"', item: "NEW", want: 0, log: /NEW: flaky: e2e\/workflows\/first\.spec\.ts:1 e2e\/workflows\/first\.spec\.ts\n.*BYPASS NEW full test run: the failed tests of other items passed two runs/ },
   { name: "a failed test of the item gets no rerun", spec: 'ONCE\n"@FIRST"', item: "FIRST", want: 1, log: /^$/, out: /The failed tests:\n- e2e\/workflows\/first\.spec\.ts:1 e2e\/workflows\/first\.spec\.ts\n {4}ERROR: needs a second run$/m },
   { name: "a failed test in a file that the change touches gets no rerun", spec: 'ONCE\n"@FIRST"', item: "NEW", touch: true, want: 1, log: /^$/ },
   ...[["prints no line", { gate: 1, silent: 0.05 }, "printed no line for 0\\.05 minutes"], ["passes its time limit", { gate: 0.05, silent: 1 }, "passed its time limit of 0\\.05 minutes"]].map(([what, timeoutMinutes, limit]) => ({
     name: `a suite that ${what} stops with each process of its tree, and the gate names the tests that did not end`, spec: 'HANG\n"@FIRST"', item: "NEW", config: { timeoutMinutes }, want: 1, log: /^$/,
-    out: new RegExp(`${limit}, and the gate stopped it: node check\\.mjs\\.[\\s\\S]*These tests did not end:\\n- rig::slow\\n- e2e\\/workflows\\/first\\.spec\\.ts:1 e2e\\/workflows\\/first\\.spec\\.ts$`, "m"),
+    out: new RegExp(`a command of the full test run ${limit}, and the script stopped it: node check\\.mjs\\.[\\s\\S]*These tests did not end:\\n- rig::slow\\n- e2e\\/workflows\\/first\\.spec\\.ts:1 e2e\\/workflows\\/first\\.spec\\.ts$`, "m"),
     failures: "harness/out/NEW/failures-gate.txt", after: treeGone })),
   { name: "the gate keeps the order of stdout and stderr", spec: '"@FIRST"', config: { gate: ["node -e \"const say = (s, t) => setTimeout(() => s.write(t), t.length * 100); say(process.stdout, 'a\\n'); say(process.stderr, 'bb\\n'); say(process.stdout, 'ccc\\n'); setTimeout(() => process.exit(1), 500)\""] }, want: 1, log: /^$/, out: /^a\nbb\nccc$/m },
   { name: "a failed Rust test gives its panic and its crate, and its failure list stays", spec: '"@FIRST"', item: "NEW", files: { "harness/out/rust-fails": "always" }, config: { gate: ["node check.mjs", "node rust.mjs"] }, want: 1, log: /^$/,
     out: /The failed tests:\n- crates\/rig\/tests\/patch\.rs:7 patch_dimmer \(crate rig\)\n {4}assertion `left == right` failed\n {6}left: 0\n {5}right: 255$/m, failures: "harness/out/NEW/failures-gate.txt" },
   { name: "a failed Rust test of another item that passes two reruns passes the gate, and flaky.json has it", spec: '"@FIRST"', item: "NEW", files: { "harness/out/rust-fails": "once" }, config: { gate: ["node check.mjs", "node rust.mjs"] }, want: 0,
-    log: /NEW: flaky: crates\/rig\/tests\/patch\.rs:7 patch_dimmer\n.*BYPASS NEW gate/,
+    log: /NEW: flaky: crates\/rig\/tests\/patch\.rs:7 patch_dimmer\n.*BYPASS NEW full test run/,
     after: (r) => {
       assert.deepEqual(JSON.parse(readFileSync(join(r.root, "harness/out/flaky.json"), "utf8")).map((f) => [f.item, f.test]), [["NEW", "crates/rig/tests/patch.rs:7 patch_dimmer"]]);
       assert.deepEqual(readFileSync(join(r.root, "harness/out/rust-ran"), "utf8").trim().split("\n").map((l) => JSON.parse(l).args), ["", "-p rig --test patch -- --exact patch_dimmer", "-p rig --test patch -- --exact patch_dimmer"]);
@@ -1054,7 +1054,7 @@ for (const c of pushes) {
     const results = join(r.root, "test-results/results.json");
     assert.deepEqual(existsSync(results) ? JSON.parse(readFileSync(results, "utf8")).suites[0].specs.map((x) => x.file).sort() : null, c.ran);
     const runLog = existsSync(join(r.root, "harness/out/run.log")) ? readFileSync(join(r.root, "harness/out/run.log"), "utf8") : "";
-    assert.equal(/gate: the push changes only .*, not the full suite\./.test(runLog), c.docs, runLog);
+    assert.equal(/test run: the push changes only .*, not the full test run\./.test(runLog), c.docs, runLog);
     assert.match(r.run("gate").stdout, /already/, "the tree passed");
   });
 }

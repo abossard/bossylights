@@ -4,7 +4,7 @@ The context at the end of this prompt is current: the decisions that the item na
 
 Item {ID}: {TEXT}
 
-Your job: the gate fails on a clean tree. Repair it. Do nothing else.
+Your job: the full test run fails on a clean tree. Repair it. Do nothing else.
 
 - Find the cause first. Do not weaken, skip or remove a test to get a pass.
 - You cannot change the tests in `e2e/workflows/`. If one of them is wrong, say why in "notes".
@@ -16,7 +16,7 @@ The failure:
 
 Rules that the script enforces. A call that breaks one is refused or the work is thrown away.
 - Do not commit, push, stash or reset. The script makes the commit.
-- Do not change a checkbox in `PLAN.md`. The script sets it when the gate passes.
+- Do not change a checkbox in `PLAN.md`. The script sets it when the full test run passes.
 - Do not change `harness/` or `.claude/`.
 - Write text for a person in ASD-STE100. Use only the words of `GLOSSARY.md` in the UI. Add a new term to the glossary first.
 
