@@ -291,28 +291,42 @@ export function addSlices(text, id, slices) {
 
 // ---------- actions
 
-function sh(command, { cwd, timeoutMs, env } = {}) {
-  const started = Date.now();
-  const r = spawnSync(command, { cwd, shell: true, encoding: "utf8", timeout: timeoutMs, env: { ...process.env, ...env }, maxBuffer: 256 * 1024 * 1024 });
-  return { ok: r.status === 0, out: `${r.stdout ?? ""}${r.stderr ?? ""}`, seconds: Math.round((Date.now() - started) / 1000), timedOut: r.error?.code === "ETIMEDOUT" };
+function sh(command, { cwd, env } = {}) {
+  const r = spawnSync(command, { cwd, shell: true, encoding: "utf8", env: { ...process.env, ...env }, maxBuffer: 256 * 1024 * 1024 });
+  return { ok: r.status === 0, out: `${r.stdout ?? ""}${r.stderr ?? ""}` };
 }
 
-// The runner of a gate command. It writes stdout and stderr into one stream in their order. After `silentMs` with no output,
-// or after `timeoutMs` in all, it stops the command: SIGINT first, so that Playwright writes its report, then SIGKILL after 30 s.
+// The runner of a test run. It writes stdout and stderr into one stream in their order. After `silentMs` with no output,
+// or after `timeoutMs` in all, it stops the full process tree of the command: the processes of the command, their children and so on,
+// also each process that starts a process group of its own. It sends SIGINT to the process group of the command first, so that Playwright
+// writes its report. When the command ends, or after 30 s, it sends SIGKILL to each process of the tree.
 const WATCH = `
-const { spawn } = require("node:child_process");
+const { execFileSync, spawn } = require("node:child_process");
 const [command, silentMs, timeoutMs] = process.argv.slice(1);
 const child = spawn(command, { shell: true, detached: true, stdio: ["ignore", "pipe", "pipe"] });
-let stopped = 0, timer;
-const stop = (code) => { if (stopped) return; stopped = code; try { process.kill(-child.pid, "SIGINT"); } catch {} setTimeout(() => { try { process.kill(-child.pid, "SIGKILL"); } catch {} }, 30000).unref(); };
+const tree = () => {
+  const rows = execFileSync("ps", ["-A", "-o", "pid=,ppid="], { encoding: "utf8" }).trim().split("\\n").map((l) => l.trim().split(/\\s+/).map(Number));
+  const pids = [child.pid];
+  for (const pid of pids) pids.push(...rows.filter((r) => r[1] === pid).map((r) => r[0]));
+  return pids;
+};
+let stopped = 0, timer, pids = [];
+const end = () => { for (const pid of pids) try { process.kill(pid, "SIGKILL"); } catch {} try { process.kill(-child.pid, "SIGKILL"); } catch {} };
+const stop = (code) => {
+  if (stopped) return;
+  stopped = code;
+  pids = tree();
+  try { process.kill(-child.pid, "SIGINT"); } catch {}
+  setTimeout(() => { end(); setTimeout(() => process.exit(code), 1000); }, 30000).unref();
+};
 const arm = () => { clearTimeout(timer); timer = setTimeout(() => stop(124), Number(silentMs)); };
 setTimeout(() => stop(125), Number(timeoutMs)).unref();
 arm();
 for (const s of [child.stdout, child.stderr]) s.on("data", (d) => { process.stdout.write(d); if (!stopped) arm(); });
-child.on("close", (code) => { clearTimeout(timer); process.exit(stopped || (code ?? 1)); });
+child.on("close", (code) => { clearTimeout(timer); if (stopped) end(); process.exit(stopped || (code ?? 1)); });
 `;
 
-/** Run a command of the gate. `silent` is true when it printed no output for `silentMs`, and `timedOut` when it passed `timeoutMs`. */
+/** Run a test run. `silent` is true when it printed no output for `silentMs`, and `timedOut` when it passed `timeoutMs`. */
 function watch(command, { cwd, env, silentMs, timeoutMs }) {
   const started = Date.now();
   const r = spawnSync(process.execPath, ["-e", WATCH, command, String(silentMs), String(timeoutMs)], { cwd, encoding: "utf8", env: { ...process.env, ...env }, maxBuffer: 256 * 1024 * 1024 });
@@ -464,6 +478,9 @@ function makeHarness(root) {
     error: (x.results.map((r) => r.error?.message).find(Boolean) ?? "").replace(/\x1b\[[0-9;]*m/g, "").trim().split("\n").slice(0, 5).join("\n") }));
   /** The browser tests that did not end: Playwright marks them "interrupted" in its report when the gate stops it. */
   const browserUnfinished = () => reportSpecs().filter((x) => x.results.some((r) => r.status === "interrupted")).map((x) => `${x.file}:${x.line} ${x.title}`);
+  /** A test run that the script stopped: the limit that it passed, and the tests that did not end. Null for a run that ended. */
+  const stopped = (r) => (r.silent || r.timedOut ? { limit: r.silent ? `printed no line for ${config.timeoutMinutes.silent} minutes` : `passed its time limit of ${config.timeoutMinutes.gate} minutes`, tests: [...rustUnfinished(r.out), ...browserUnfinished()] } : null);
+  const limits = { cwd: root, silentMs: config.timeoutMinutes.silent * 60_000, timeoutMs: config.timeoutMinutes.gate * 60_000 };
   const hasTag = (test, tag) => test.tags.some((t) => t.replace(/^@/, "") === tag) || new RegExp(`@${tag}(?![A-Z0-9-])`).test(test.title);
   const failureList = (failed) => failed.map((f) => `- ${f.file}:${f.line} ${f.title}${f.crate ? ` (crate ${f.crate})` : ""}${f.error ? `\n${f.error.replace(/^/gm, "    ")}` : ""}`).join("\n");
   /** Add the tests that failed and then passed two runs to harness/out/flaky.json. */
@@ -478,7 +495,6 @@ function makeHarness(root) {
     const flaky = [];
     // A re-implementation changes no test, so the gate also runs the Rust tests. A test item: the gate also runs its changed Rust test targets once, in the shared target/.
     const rust = id && testOnly(id) ? rustTests() : [];
-    const limits = { cwd: root, silentMs: config.timeoutMinutes.silent * 60_000, timeoutMs: config.timeoutMinutes.gate * 60_000 };
     // The failure list of each try stays in harness/out/<ID>/, with the phase and the try in its name.
     const fail = (result) => {
       const s = loadState();
@@ -491,10 +507,8 @@ function makeHarness(root) {
       let r = watch(command, { ...limits, env: rust.includes(command) ? { CARGO_TARGET_DIR: join(root, "target") } : {} });
       writeFileSync(logPath, `$ ${command}\n${r.out}\n`, { flag: "a" });
       if (command === config.gate.at(-1)) writeFileSync(join(out, "suite.json"), `${JSON.stringify({ at, seconds: r.seconds, ok: r.ok })}\n`);
-      if (r.silent) {
-        const unfinished = [...rustUnfinished(r.out), ...browserUnfinished()];
-        return fail({ ok: false, cause: "gate-time", why: `ERROR: the gate command printed no line for ${config.timeoutMinutes.silent} minutes, and the gate stopped it: ${command}. The full output is in harness/out/gate.log.\n${unfinished.length ? `These tests did not end:\n${unfinished.map((t) => `- ${t}`).join("\n")}` : tail(r.out)}` });
-      }
+      const stop = stopped(r);
+      if (stop) return fail({ ok: false, cause: "gate-time", why: `ERROR: the gate command ${stop.limit}, and the gate stopped it: ${command}. The full output is in harness/out/gate.log.\n${stop.tests.length ? `These tests did not end:\n${stop.tests.map((t) => `- ${t}`).join("\n")}` : tail(r.out)}` });
       const failed = r.ok ? [] : [...failedTests(), ...rustFailures(r.out)];
       // Triage: failed tests of other items, in files that the change does not touch, run again twice. Two passes make them flaky, not a fault.
       // A browser test runs again with the triage command. A Rust test runs again twice with the arguments that cargo test gives for its target.
@@ -518,7 +532,7 @@ function makeHarness(root) {
           log(`BYPASS ${id} gate: the failed tests of other items passed two runs; replaced 1 write-code try`);
         }
       }
-      if (!r.ok) return fail({ ok: false, cause: r.timedOut ? "gate-time" : "gate-suite", why: `ERROR: the gate command failed: ${command}${r.timedOut ? " (time limit)" : ""}. The full output is in harness/out/gate.log.\n${failed.length ? `The failed tests:\n${failureList(failed)}` : tail(r.out)}` });
+      if (!r.ok) return fail({ ok: false, cause: "gate-suite", why: `ERROR: the gate command failed: ${command}. The full output is in harness/out/gate.log.\n${failed.length ? `The failed tests:\n${failureList(failed)}` : tail(r.out)}` });
       if (config.suiteBudgetSeconds && command === config.gate.at(-1) && r.seconds > config.suiteBudgetSeconds) log(`${id ?? "gate"}: the suite took ${r.seconds} s, more than the budget of ${config.suiteBudgetSeconds} s`);
     }
     for (const file of specs("")) {
@@ -781,8 +795,10 @@ function makeHarness(root) {
     }
 
     if (s.phase === "write-tests") {
-      const broken = guard(s), files = testFiles(id);
-      const red = files.length ? sh(config.itemTest.replace("{files}", files.join(" ")), { cwd: root, timeoutMs: config.timeoutMinutes.gate * 60_000 }) : null;
+      const broken = guard(s), files = testFiles(id), test = config.itemTest.replace("{files}", files.join(" "));
+      if (files.length && config.results) rmSync(join(root, config.results), { force: true });
+      const red = files.length ? watch(test, limits) : null, stop = red && stopped(red);
+      if (stop) log(`${id} write-tests: the test run of the new tests ${stop.limit}, and the script stopped it: ${test}.${stop.tests.length ? ` These tests did not end: ${stop.tests.join("; ")}.` : ""}`);
       if (broken) return retry(broken);
       if (!files.length) return retry(`ERROR: no test in ${config.testDir} has the tag @${id}.`);
       if (red.ok && answer?.status !== "already_there" && !rework(id)) return retry(`ERROR: the test passes before the write-code step. It must fail first, for the reason that the feature is not there. If the feature is already there, answer with the status "already_there" and the proof.\n${tail(red.out, 30)}`);

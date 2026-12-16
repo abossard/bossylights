@@ -93,9 +93,11 @@ else print({ success: true });
 `;
 
 // The gate and the item test of the small repository. Each line of a test file names a file that must exist.
-// A line in quotes holds the tags, and a line that starts with // is a comment. The line ONCE fails on the first run only. The line HANG prints one line and then waits:
-// on SIGINT it marks its test "interrupted". The run writes a results file like Playwright.
+// A line in quotes holds the tags, and a line that starts with // is a comment. The line ONCE fails on the first run only. The line HANG prints one line,
+// starts a process that waits in the process group of the run and one that waits in a process group of its own, and then waits: on SIGINT it marks its test
+// "interrupted". Each pid that it starts goes to harness/out/tree.json. The run writes a results file like Playwright.
 const CHECK = `
+import { spawn } from "node:child_process";
 import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 const dir = "e2e/workflows";
 const files = process.argv.length > 2 ? process.argv.slice(2).map((f) => f.replace(/:\\d+$/, "")) : existsSync(dir) ? readdirSync(dir).map((f) => dir + "/" + f) : [];
@@ -113,6 +115,7 @@ const hang = specs.filter((s) => s.hang);
 if (hang.length) {
   process.on("SIGINT", () => { writeFileSync("test-results/results.json", JSON.stringify({ suites: [{ specs: hang.map((s) => ({ ...s, ok: false, tests: [{ results: [{ status: "interrupted" }] }] })) }] })); process.exit(130); });
   console.log("test rig::slow has been running for over 60 seconds");
+  for (const detached of [false, true]) writeFileSync("harness/out/tree.json", spawn(process.execPath, ["-e", "setInterval(() => {}, 1000)"], { detached, stdio: detached ? "ignore" : "inherit" }).pid + "\\n", { flag: "a" });
   setInterval(() => {}, 1000);
 } else {
   writeFileSync("test-results/results.json", JSON.stringify({ suites: [{ specs }] }));
@@ -136,6 +139,13 @@ if (fails) {
 `;
 
 const sh = (command, cwd, env = {}) => spawnSync(command, { cwd, shell: true, encoding: "utf8", env: { ...process.env, ...env } });
+
+/** Each process that a HANG run started is gone at the end of the run. A zombie is gone. */
+const treeGone = (r) => {
+  const pids = readFileSync(join(r.root, "harness/out/tree.json"), "utf8").trim().split("\n");
+  assert.ok(pids.length >= 2, "the run started a tree");
+  assert.deepEqual(spawnSync("ps", ["-o", "pid=,stat=", "-p", pids.join(",")], { encoding: "utf8" }).stdout.split("\n").filter((l) => l.trim() && !/\sZ/.test(l)), [], "no process of the tree is alive");
+};
 
 // Items: a list of workflows, or an object with a list for each section.
 function makeRepo(items, scenario) {
@@ -161,6 +171,7 @@ function makeRepo(items, scenario) {
     root,
     run: (args = "") => sh(`node harness/run.mjs ${args}`, root, env),
     step: (command) => JSON.parse(sh(`node harness/run.mjs ${command}`, root, env).stdout),
+    config: (extra) => { const path = join(root, "harness/config.json"), now = JSON.parse(readFileSync(path, "utf8")); writeFileSync(path, JSON.stringify({ ...now, ...extra, timeoutMinutes: { ...now.timeoutMinutes, ...extra.timeoutMinutes } })); },
     file: (path, text) => { if (text === null) return rmSync(join(root, path), { force: true }); mkdirSync(dirname(join(root, path)), { recursive: true }); writeFileSync(join(root, path), text); },
     plan: () => Object.fromEntries(parsePlan(readFileSync(join(root, "PLAN.md"), "utf8")).map((it) => [it.id, it.done])),
     model: (role, n) => { const args = JSON.parse(readFileSync(join(stub, `args-${role}-${n}.json`), "utf8")); return `${args[args.indexOf("--model") + 1]} ${args[args.indexOf("--effort") + 1]}`; },
@@ -659,6 +670,20 @@ const steps = [
     },
   },
   {
+    name: "a new test that hangs in the check that it fails first stops with each process of its tree, and run.log names the tests that did not end",
+    config: { timeoutMinutes: { silent: 0.05 } },
+    work: [
+      { want: { phase: "scout" } },
+      { want: { phase: "size-item" }, answer: { slices: [{ name: "FIRST", text: "one", size: "normal" }] } },
+      { want: { phase: "write-tests" }, files: { "e2e/workflows/first.spec.ts": 'HANG\n"@FIRST"' } },
+      { want: { phase: "write-code", attempt: 1 } },
+    ],
+    check: (r) => {
+      treeGone(r);
+      assert.match(readFileSync(join(r.root, "harness/out/run.log"), "utf8"), /FIRST write-tests: the test run of the new tests printed no line for 0\.05 minutes, and the script stopped it: node check\.mjs e2e\/workflows\/first\.spec\.ts\. These tests did not end: rig::slow; e2e\/workflows\/first\.spec\.ts:1 e2e\/workflows\/first\.spec\.ts\.\n/);
+    },
+  },
+  {
     name: "a write-code step that fails the gate gets the same step again, with the reason and a warm session",
     work: [
       { want: { phase: "scout" } },
@@ -871,7 +896,8 @@ for (const c of steps) {
   test(`steps: ${c.name}`, () => {
     const r = makeRepo(c.items ?? ["FIRST First workflow."], {});
     for (const [path, text] of Object.entries(c.files ?? {})) r.file(path, text);
-    if (c.files) r.git("add -A") + r.git("commit -q -m files");
+    if (c.config) r.config(c.config);
+    if (c.files || c.config) r.git("add -A") + r.git("commit -q -m files");
     let got = r.step("start-next-item");
     assert.deepEqual(r.step("start-next-item"), got, "start-next-item gives the same step again");
     for (const w of c.work) {
@@ -967,9 +993,10 @@ const gates = [
   { name: "a failed test of another item that passes two reruns passes the gate with a flaky line", spec: 'ONCE\n"@FIRST"', item: "NEW", want: 0, log: /NEW: flaky: e2e\/workflows\/first\.spec\.ts:1 e2e\/workflows\/first\.spec\.ts\n.*BYPASS NEW gate: the failed tests of other items passed two runs/ },
   { name: "a failed test of the item gets no rerun", spec: 'ONCE\n"@FIRST"', item: "FIRST", want: 1, log: /^$/, out: /The failed tests:\n- e2e\/workflows\/first\.spec\.ts:1 e2e\/workflows\/first\.spec\.ts\n {4}ERROR: needs a second run$/m },
   { name: "a failed test in a file that the change touches gets no rerun", spec: 'ONCE\n"@FIRST"', item: "NEW", touch: true, want: 1, log: /^$/ },
-  { name: "a suite that prints no line stops, and the gate names the tests that did not end", spec: 'HANG\n"@FIRST"', item: "NEW", config: { timeoutMinutes: { gate: 1, silent: 0.05 } }, want: 1, log: /^$/,
-    out: /printed no line for 0\.05 minutes, and the gate stopped it: node check\.mjs\.[\s\S]*These tests did not end:\n- rig::slow\n- e2e\/workflows\/first\.spec\.ts:1 e2e\/workflows\/first\.spec\.ts$/m,
-    failures: "harness/out/NEW/failures-gate.txt" },
+  ...[["prints no line", { gate: 1, silent: 0.05 }, "printed no line for 0\\.05 minutes"], ["passes its time limit", { gate: 0.05, silent: 1 }, "passed its time limit of 0\\.05 minutes"]].map(([what, timeoutMinutes, limit]) => ({
+    name: `a suite that ${what} stops with each process of its tree, and the gate names the tests that did not end`, spec: 'HANG\n"@FIRST"', item: "NEW", config: { timeoutMinutes }, want: 1, log: /^$/,
+    out: new RegExp(`${limit}, and the gate stopped it: node check\\.mjs\\.[\\s\\S]*These tests did not end:\\n- rig::slow\\n- e2e\\/workflows\\/first\\.spec\\.ts:1 e2e\\/workflows\\/first\\.spec\\.ts$`, "m"),
+    failures: "harness/out/NEW/failures-gate.txt", after: treeGone })),
   { name: "the gate keeps the order of stdout and stderr", spec: '"@FIRST"', config: { gate: ["node -e \"const say = (s, t) => setTimeout(() => s.write(t), t.length * 100); say(process.stdout, 'a\\n'); say(process.stderr, 'bb\\n'); say(process.stdout, 'ccc\\n'); setTimeout(() => process.exit(1), 500)\""] }, want: 1, log: /^$/, out: /^a\nbb\nccc$/m },
   { name: "a failed Rust test gives its panic and its crate, and its failure list stays", spec: '"@FIRST"', item: "NEW", files: { "harness/out/rust-fails": "always" }, config: { gate: ["node check.mjs", "node rust.mjs"] }, want: 1, log: /^$/,
     out: /The failed tests:\n- crates\/rig\/tests\/patch\.rs:7 patch_dimmer \(crate rig\)\n {4}assertion `left == right` failed\n {6}left: 0\n {5}right: 255$/m, failures: "harness/out/NEW/failures-gate.txt" },
@@ -984,7 +1011,7 @@ for (const c of gates) {
   test(`gate: ${c.name}`, () => {
     const r = makeRepo(["FIRST First workflow."], {});
     r.file("e2e/workflows/first.spec.ts", c.spec);
-    if (c.config) { const path = join(r.root, "harness/config.json"), config = JSON.parse(readFileSync(path, "utf8")); r.file("harness/config.json", JSON.stringify({ ...config, ...c.config, timeoutMinutes: { ...config.timeoutMinutes, ...c.config.timeoutMinutes } })); }
+    if (c.config) r.config(c.config);
     r.git("add -A");
     r.git("commit -q -m spec");
     for (const [path, text] of Object.entries(c.files ?? {})) r.file(path, text);
