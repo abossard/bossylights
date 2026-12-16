@@ -168,23 +168,6 @@ function expectApart(placed: Array<[string, Rect]>, where: string) {
   for (const [at, [view, rect]] of placed.entries()) for (const [other, otherRect] of placed.slice(at + 1)) expect(apart(rect, otherRect), `${view} does not cover ${other} in ${where}`).toBe(true);
 }
 
-/** Each view of `views` has a region of its own inside the grid, when the show file gives no region (A 78). The height of the view Outputs comes from its content. */
-async function expectDefaultRegions(page: Page, views: DataView[], where: string) {
-  const grid = await gridOf(page);
-  const placed: Array<[string, Rect]> = [];
-  for (const view of views) {
-    const at = await viewRect(page, view);
-    placed.push([view, at]);
-    expect(at.right - at.left, `${view} has a width in ${where}`).toBeGreaterThan(0);
-    expect(at.bottom - at.top, `${view} has a height in ${where}`).toBeGreaterThan(0);
-    expect(at.left, `${view} is inside the grid in ${where}`).toBeGreaterThanOrEqual(-grid.cell.width / 2);
-    expect(at.right, `${view} is inside the grid in ${where}`).toBeLessThanOrEqual(grid.width + grid.cell.width / 2);
-    expect(at.top, `${view} is inside the grid in ${where}`).toBeGreaterThanOrEqual(-grid.cell.height / 2);
-    if (view !== "Outputs") expect(at.bottom, `${view} is inside the grid in ${where}`).toBeLessThanOrEqual(grid.height + grid.cell.height / 2);
-  }
-  expectApart(placed, where);
-}
-
 /** A stored layout in the show file: its grid, and its views with the region of each (A 78). */
 type Entry = { name: string; columns: number; rows: number; regions: Array<{ view: DataView; at: Region }> };
 
@@ -854,19 +837,46 @@ test("Store layout on a layout of the desk adds no layout; the operator adds 16 
 /** A stored layout that is not one of the five layouts of the desk: Masters is a strip of 2 rows above Execute and Running. */
 const STRIP: Regions = { Masters: [1, 1, 12, 2], Execute: [1, 3, 8, 6], Running: [9, 3, 4, 6] };
 
-/** The lists of views of old show files: a stored layout with `views` and no regions. Playback is the old name of Masters. `shows` is what each list shows. */
-const OLD_LISTS: Array<{ name: string; views: string[]; shows: DataView[] }> = [
-  { name: "Old show", views: ["Execute", "Playback", "Running"], shows: ["Execute", "Masters", "Running"] },
-  { name: "Old pair", views: ["Programmer", "Masters"], shows: ["Programmer", "Masters"] },
-  { name: "Old two", views: ["Programmer", "Patch"], shows: ["Programmer", "Patch"] },
-  { name: "Old lone", views: ["Running"], shows: ["Running"] },
+/**
+ * The lists of views of old show files: a stored layout with `views` and no regions. Playback is the old name of Masters. `shows` is what each list shows.
+ * `regions` are the fixed default regions (A 79): the views side by side in the order Execute, Masters, Running, Programmer, Patch, Outputs, whatever the order in `views`. Each view has all 8 rows and an equal share of the 12 columns.
+ */
+const OLD_LISTS: Array<{ name: string; views: string[]; shows: DataView[]; regions: Regions }> = [
+  { name: "Old show", views: ["Execute", "Playback", "Running"], shows: ["Execute", "Masters", "Running"], regions: { Execute: [1, 1, 4, 8], Masters: [5, 1, 4, 8], Running: [9, 1, 4, 8] } },
+  { name: "Old pair", views: ["Programmer", "Masters"], shows: ["Programmer", "Masters"], regions: { Masters: [1, 1, 6, 8], Programmer: [7, 1, 6, 8] } },
+  { name: "Old two", views: ["Programmer", "Patch"], shows: ["Programmer", "Patch"], regions: { Programmer: [1, 1, 6, 8], Patch: [7, 1, 6, 8] } },
+  { name: "Old lone", views: ["Running"], shows: ["Running"], regions: { Running: [1, 1, 12, 8] } },
+];
+
+/** The grid of a stored layout has 6 to 16 columns and 4 to 12 rows. A layout at each limit opens and is stored. */
+const FITTING_LAYOUTS: Entry[] = [
+  { name: "Smallest", columns: 6, rows: 4, regions: regionsOf({ Execute: [1, 1, 6, 4] }) },
+  { name: "Largest", columns: 16, rows: 12, regions: regionsOf({ Execute: [1, 1, 16, 12] }) },
+];
+
+/**
+ * A stored layout that the engine refuses, with the reason. The 3 broken layouts have a good grid. The layouts of a size outside the limits have regions that fit their grid, or no region at all: the grid alone is the fault.
+ * 255 is the most that a number of the grid holds.
+ */
+const REFUSED_LAYOUTS: Array<{ why: string; layout: Entry }> = [
+  { why: "a view 2 times", layout: { name: "Twice", columns: COLUMNS, rows: ROWS, regions: [{ view: "Execute", at: [1, 1, 6, 8] }, { view: "Execute", at: [7, 1, 6, 8] }] } },
+  { why: "2 regions on one cell", layout: { name: "Shared", columns: COLUMNS, rows: ROWS, regions: regionsOf({ Execute: [1, 1, 6, 8], Masters: [6, 1, 7, 8] }) } },
+  { why: "a region past column 12", layout: { name: "Past", columns: COLUMNS, rows: ROWS, regions: regionsOf({ Execute: [10, 1, 4, 8] }) } },
+  { why: "5 columns", layout: { name: "Narrow", columns: 5, rows: 8, regions: regionsOf({ Execute: [1, 1, 5, 8] }) } },
+  { why: "17 columns", layout: { name: "Wide", columns: 17, rows: 8, regions: regionsOf({ Execute: [1, 1, 12, 8] }) } },
+  { why: "3 rows", layout: { name: "Flat", columns: 12, rows: 3, regions: regionsOf({ Execute: [1, 1, 12, 3] }) } },
+  { why: "13 rows", layout: { name: "Tall", columns: 12, rows: 13, regions: regionsOf({ Execute: [1, 1, 12, 8] }) } },
+  { why: "13 rows and no region", layout: { name: "Bare", columns: 12, rows: 13, regions: [] } },
+  { why: "255 columns, 255 rows and no region", layout: { name: "Huge", columns: 255, rows: 255, regions: [] } },
 ];
 
 // LAYOUT-DATA (owner, 2026-12-14; A 67, A 78): the desk draws each layout from its data: 12 columns, 8 rows and one region for each view. The show file holds the layout Strip as data, with regions that no layout of the desk has,
-// and 4 stored layouts with a list of views and no regions. The show file opens. Strip shows its views in its regions, and each list shows its views, each in a region of its own that covers no other view. Playback in a list is the view Masters.
+// and 4 stored layouts with a list of views and no regions. The show file opens. Strip shows its views in its regions, and each list shows its views, each in its fixed default region (Execute 1, 1, 4, 8, Masters 5, 1, 4, 8, Running 9, 1, 4, 8 for the list with 3 views). Playback in a list is the view Masters.
 // The operator sets the Mover to full. A press on each layout button changes no value. "+" adds a layout from the layout that shows, with its regions: a copy of Strip has the regions of Strip, and a copy of a list has the regions that its list showed (STORE-AGAIN).
 // The show file keeps them as data: 12 columns, 8 rows, and the regions with the name Masters. A new engine opens a copy of the file, and each layout button shows the same regions as before.
-test("the desk draws a stored layout from its regions in the show file, a show file with a list of views opens and each view gets a region, and + adds a layout with the regions of the layout that shows", { tag: ["@LAYOUT-DATA", "@STORE-AGAIN", "@ARRANGE-READ", "@BAR-ROW"] }, async ({ page, openShow }, testInfo) => {
+// LAYOUT-SIZE-GUARD (owner, 2026-12-15; A 79): a layout of 6 to 16 columns and 4 to 12 rows opens and is stored. Each layout with a grid outside these limits is refused, also a layout with no regions, and so is each of the 3 broken layouts (a view 2 times, 2 regions on one cell, a region past column 12).
+// A show file with one of them is left alone, and the file on disk stays as it is. Store layout refuses the same layouts. The layouts and the DMX output of the Mover stay as they were.
+test("the desk draws a stored layout from its regions in the show file, a show file with a list of views opens and each view gets its default regions, + adds a layout with the regions of the layout that shows, and the engine refuses a layout with a grid outside 6 to 16 columns and 4 to 12 rows or with a broken region", { tag: ["@LAYOUT-DATA", "@STORE-AGAIN", "@ARRANGE-READ", "@BAR-ROW", "@LAYOUT-SIZE-GUARD"] }, async ({ page, openShow }, testInfo) => {
   const udp = createSocket("udp4");
   await new Promise<void>((bound) => udp.bind(0, "127.0.0.1", bound));
   const to = `127.0.0.1:${udp.address().port}`;
@@ -926,9 +936,9 @@ test("the desk draws a stored layout from its regions in the show file, a show f
     // Strip shows its regions from the show file, and each list shows its views. The layouts of the desk keep their own regions.
     await press("Strip", ["Masters", "Execute", "Running"], OPENED);
     await expectRegions(page, STRIP, "Strip");
-    for (const { name, shows } of OLD_LISTS) {
+    for (const { name, shows, regions } of OLD_LISTS) {
       await press(name, shows, OPENED);
-      await expectDefaultRegions(page, shows, name);
+      await expectRegions(page, regions, name);
     }
     for (const layout of LAYOUTS) {
       await press(layout, Object.keys(REGIONS[layout]) as DataView[], OPENED);
@@ -955,12 +965,7 @@ test("the desk draws a stored layout from its regions in the show file, a show f
     expect(dataIn(entryOf("Strip")), "the show file keeps the layout Strip as it was").toEqual(dataOf("Strip", STRIP));
     expect(dataIn(entryOf(copies[0])), "+ stores the regions of Strip").toEqual(dataOf(copies[0], STRIP));
     const oldCopy = entryOf(copies[1]);
-    expect([oldCopy.columns, oldCopy.rows], "+ stores the grid of the layout that shows").toEqual([COLUMNS, ROWS]);
-    expect(oldCopy.regions.map(({ view }) => view).sort(), "the copy of Old show has a region for each of its views, and Masters has its new name").toEqual(["Execute", "Masters", "Running"]);
-    for (const { view, at } of oldCopy.regions) {
-      expect(at.every((number) => Number.isInteger(number) && number >= 1) && at[0] + at[2] - 1 <= COLUMNS && at[1] + at[3] - 1 <= ROWS, `${view} has a region inside the grid`).toBe(true);
-    }
-    for (const [at, a] of oldCopy.regions.entries()) for (const b of oldCopy.regions.slice(at + 1)) expect(covers(a.at, b.at), `the region of ${a.view} covers no cell of ${b.view}`).toBe(false);
+    expect(dataIn(oldCopy), "+ stores the grid and the default regions of Old show, and Masters has its new name").toEqual(dataOf(copies[1], OLD_LISTS[0].regions));
 
     // The copies show the stored regions, and "Old show" shows the same regions as its copy. A press changes no value.
     await press(copies[0], ["Masters", "Execute", "Running"], OPENED);
@@ -994,10 +999,64 @@ test("the desk draws a stored layout from its regions in the show file, a show f
     }
     await press(copies[1], OLD_LISTS[0].shows, AGAIN);
     await expectRegions(page, regionsIn(oldCopy), "the copy of Old show after the show file opens again");
-    // Each list gets a region of its own for each view again, and no view covers another view.
-    for (const { name, shows } of OLD_LISTS) {
+    // Each list gets its default regions again.
+    for (const { name, shows, regions } of OLD_LISTS) {
       await press(name, shows, AGAIN);
-      await expectDefaultRegions(page, shows, `${name} after the show file opens again`);
+      await expectRegions(page, regions, `${name} after the show file opens again`);
+    }
+
+    // The grid of a stored layout has 6 to 16 columns and 4 to 12 rows. The Mover is still at full in the programmer, and the output has its values before each step and after it.
+    const rig = JSON.parse(readFileSync(GARAGE, "utf8"));
+    const layoutNamesOf = async (engine: string) => (await query(engine)).layouts.map((layout) => layout.name);
+    const moverAtFull = async (where: string) => expect(await levels(AGAIN), `the output of the Mover is unchanged ${where}`).toEqual(levelsOf(255));
+    /** A new engine opens a show file with the layout `layout` and nothing else that the file did not have. The show file is on disk in the test folder. */
+    const openWith = (layout: Entry) => {
+      const file = testInfo.outputPath(`${layout.name}.bossylights`);
+      writeFileSync(file, JSON.stringify({ ...rig, layouts: [layout] }));
+      return { file, text: readFileSync(file, "utf8") };
+    };
+    const kept = FITTING_LAYOUTS.map(({ name }) => name);
+    const layoutsBefore = await layoutNamesOf(AGAIN);
+    await moverAtFull("before the layouts of the limits");
+
+    // A layout at each limit opens as it is, and Store layout accepts it.
+    for (const layout of FITTING_LAYOUTS) {
+      const { file } = openWith(layout);
+      const picture = await query(await openShow(file));
+      expect(picture.show, `the show file with the layout ${layout.name} (${layout.columns} columns, ${layout.rows} rows) opens`).toBe("Kept");
+      expect(picture.layouts.map(({ name, columns, rows }) => ({ name, columns, rows })), `the engine keeps the layout ${layout.name}`).toEqual([{ name: layout.name, columns: layout.columns, rows: layout.rows }]);
+      expect(await send(AGAIN, { StoreLayout: layout }), `Store layout accepts the layout ${layout.name}`).toBe("Accepted");
+      await moverAtFull(`after Store layout of ${layout.name}`);
+    }
+    expect(await layoutNamesOf(AGAIN), "the engine keeps the layouts of the limits after the layouts that it had").toEqual([...layoutsBefore, ...kept]);
+
+    // Each other layout is refused: a show file with it is left alone, and Store layout refuses it.
+    for (const { why, layout } of REFUSED_LAYOUTS) {
+      const { file, text } = openWith(layout);
+      const BAD = await openShow(file);
+      const picture = await query(BAD);
+      expect(picture.show, `the show file with ${why} is left alone`).toMatchObject({ LeftAlone: { why: { Broken: { line: expect.any(Number), column: expect.any(Number) } } } });
+      expect([picture.layouts, picture.patch], `the show file with ${why} gives no layout and no fixture`).toEqual([[], []]);
+      expect(readFileSync(file, "utf8"), `the show file with ${why} stays as it is on disk`).toBe(text);
+
+      expect(await send(AGAIN, { StoreLayout: layout }), `Store layout refuses ${why}`).toEqual({ Refused: { reason: "NotACommand" } });
+      expect(await layoutNamesOf(AGAIN), `Store layout of ${why} changes no layout`).toEqual([...layoutsBefore, ...kept]);
+      await moverAtFull(`after Store layout of ${why}`);
+
+      // The operator sees the refusal in Outputs, in the Show file.
+      await page.goto(`/?engine=ws://${BAD}/api`);
+      await expect(page.getByTestId("status")).toHaveText("connected");
+      await showLayout(page, "Outputs");
+      await expect(VIEWS["Show file"](page).getByRole("status"), `the Show file view tells that the show file with ${why} has an error`).toHaveText(/^The show file has an error at line \d+, column \d+\. Changes are unsaved\.$/);
+    }
+
+    // The desk that holds the Mover shows the same layout buttons, and the layouts of the limits show in their regions of their grids.
+    await page.goto(`/?engine=ws://${AGAIN}/api`);
+    await expect(page.getByTestId("status")).toHaveText("connected");
+    await expect(layoutButtons, "the layout buttons are the same, with the layouts of the limits after them").toHaveText([...LAYOUTS, ...fileNames, ...copies, ...kept]);
+    for (const layout of FITTING_LAYOUTS) {
+      await press(layout.name, Object.keys(regionsIn(layout)) as DataView[], AGAIN);
+      await expectRegions(page, regionsIn(layout), `the layout ${layout.name}`, layout);
     }
   } finally {
     udp.close();

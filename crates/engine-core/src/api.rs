@@ -1079,7 +1079,11 @@ impl TryFrom<Stored> for StoredLayout {
                 ));
             }
         };
-        if layout.regions.fit(layout.columns, layout.rows) {
+        if !Self::COLUMNS_BETWEEN.contains(&layout.columns)
+            || !Self::ROWS_BETWEEN.contains(&layout.rows)
+        {
+            Err(Unfit("a layout has 6 to 16 columns and 4 to 12 rows"))
+        } else if layout.regions.fit(layout.columns, layout.rows) {
             Ok(layout)
         } else {
             Err(Unfit(
@@ -1114,6 +1118,11 @@ impl StoredLayout {
     /// The columns and the rows of a layout at first (A 78).
     pub const COLUMNS: u8 = 12;
     pub const ROWS: u8 = 8;
+
+    /// The columns and the rows that a layout has at least and at most (A 79). A show file or
+    /// a client with a layout outside them does not decode, also when the layout has no region.
+    pub const COLUMNS_BETWEEN: core::ops::RangeInclusive<u8> = 6..=16;
+    pub const ROWS_BETWEEN: core::ops::RangeInclusive<u8> = 4..=12;
 
     /// The names of the layouts that the desk builds in, in the order of their buttons (A 76).
     /// A stored layout with one of these names holds the regions that the operator stored in
