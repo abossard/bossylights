@@ -679,7 +679,7 @@ const steps = [
   {
     name: "the steps of a workflow go from scout to size-item, write-tests, write-code and review",
     work: [
-      { want: { phase: "scout", worker: "Scout", model: "gemini-4-neon", effort: "xhigh", fresh: false }, files: { "harness/out/FIRST/scout.md": "- works in part" } },
+      { want: { phase: "scout", worker: "Scout", model: "gpt-6.2-sol", effort: "xhigh", fresh: false }, files: { "harness/out/FIRST/scout.md": "- works in part" } },
       { want: { phase: "size-item", worker: "Check", model: "opus", fresh: true }, answer: { slices: [{ name: "FIRST", text: "one", size: "hard" }] } },
       { want: { phase: "write-tests", worker: "Test", model: "opus", effort: "xhigh", attempt: 1 }, files: spec, answer: { status: "done" } },
       { want: { phase: "write-code", worker: "Build", fresh: true }, files: { "impl-FIRST": "x" }, answer: { status: "done", notes: "The cue model is in one file." } },

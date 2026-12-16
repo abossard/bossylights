@@ -77,9 +77,9 @@ The owner chose TUIOS panes for the workers instead of desktop sessions (owner, 
 - Close only the panes of the workers. Do not stop the TUIOS session.
 
 The Scout worker
-- The Scout is the first step of each item and of each slice. It is a long Gemini session in the GitHub Copilot CLI, in the pane `scout`. It keeps what it knows about the product from item to item, so "fresh" is always false.
+- The Scout is the first step of each item and of each slice. It is a long GPT 6.2 Sol session in the GitHub Copilot CLI, in the pane `scout`. It keeps what it knows about the product from item to item, so "fresh" is always false.
 - The pane `scout` does not exist: start it with this command. The text after `-i` is the background text of step 3, then the prompt of step 3:
-  `tuios start-agent copilot -s bossylights --name scout --cwd <repository> -- --model gemini-4-neon --reasoning-effort xhigh --context long_context --allow-all-tools --deny-tool 'shell(git:*)' -i "<text>"`
+  `tuios start-agent copilot -s bossylights --name scout --cwd <repository> -- --model gpt-6.2-sol --reasoning-effort xhigh --context long_context --allow-all-tools --deny-tool 'shell(git:*)' -i "<text>"`
 - The pane `scout` exists: never close it. Type the prompt of step 3 with `tuios send-text -s bossylights -w scout "<prompt>"`, then `tuios send-keys -s bossylights -w scout enter`.
 - The wait is the same as for the other workers.
 

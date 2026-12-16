@@ -87,7 +87,7 @@
   },
   "roles": {
     "scout": {
-      "model": "gemini-4-neon",
+      "model": "gpt-6.2-sol",
       "effort": "xhigh"
     },
     "size-item": {
