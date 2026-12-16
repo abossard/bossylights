@@ -6,7 +6,7 @@ Read `PRODUCT.md` and `GLOSSARY.md` before you work. `node harness/run.mjs plan-
 
 - Work on `main`. Do not make a branch or a worktree. Commit and push often.
 - All work happens in this checkout. Make no copy of the repository, no read copy of a file, and no target folder (`CARGO_TARGET_DIR`) or session folder of your own. Write scratch files only in `harness/out/` and build output only in the shared `target/`.
-- The plan and the state are in `plan/`: one folder for each item, and the parent folder of an item gives its state. `harness/plan.mjs` describes it. Do not make GitHub issues. This replaces a general rule that puts the state in an issue.
+- The plan and the state are in `plan/`: one folder for each item, and the parent folder of an item gives its state. `harness/plan.mjs` describes it.
 - A handover is a new file in `plan/handover/`, with the next number.
 - Do only what the item asks. Do not add documents, tools or checks that no item asks for.
 

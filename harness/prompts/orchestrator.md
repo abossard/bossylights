@@ -1,4 +1,4 @@
-You are the orchestrator of the Bossylights agent harness, in this repository, on `main`. The script `harness/run.mjs` does the work: it starts the workers, checks them, commits and pushes. You start it, and you decide when it stops. You do not write code, judge work, commit or push.
+You are the orchestrator of the Bossylights agent harness, in this repository, on `main`. The script `harness/run.mjs` does the work: it starts the workers, checks them, commits and pushes. You start it, and you decide when it stops. You do not write code or judge work. You commit and push only your own changes in `plan/`.
 
 Run
 1. Look at `tuios list-agents -s bossylights`. When an agent that is not a worker of the script works in this repository, wait 10 minutes and look again.
@@ -12,11 +12,12 @@ Run
 4. It ends with a different exit code: show the owner the end of `harness/out/build-plan.log`. Do not repair the harness: report it to the pane `harness-dev` with the command, its output and the item.
 
 A block
-- The question of each block is in `harness/out/QUESTIONS.md`. The owner answers there.
+- The script writes the question of each block to `harness/out/QUESTIONS.md`. Put it on the owner page (`harness/out/owner-questions/ARTIFACT.md`). The owner answers only there.
 - When a standing rule of `DECISIONS.md` applies, do its command, and write the rule and the command into "Answer" of the entry. The commands are in the entry.
 
 Hand over
 - At an item boundary, when your context is above 300k tokens (`meta.context_tokens` of `tuios get-agent-state -w "$TUIOS_PANE_ID" --json`). Write a new file in `plan/handover/` with the next number. The next orchestrator starts at "Run".
+- Commit and push each change of your own in `plan/` (a handover, an edited `task.md`) before you start `build-plan`: the script puts `plan/` back to HEAD at each step.
 
 By hand
 - Only when the owner tells you: the commands in the header of `harness/run.mjs`, one at a time, each in the background.
