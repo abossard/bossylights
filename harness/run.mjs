@@ -921,7 +921,8 @@ function makeHarness(root) {
           "--allow-all-tools", "--allow-all-paths", "--deny-tool", "shell(git:*)", "--deny-tool", "task", "-i", `${brief}\n${job}`);
         minimize();
         bypass("start the scout pane");
-      } else { type(job); bypass("type the prompt into the scout pane"); }
+      } else if (state().state === "working") bypass("the scout pane works on the job already: wait for its answer", "1 job typed twice");
+      else { type(job); bypass("type the prompt into the scout pane"); }
     } else if (st.fresh) startFresh("the step is fresh");
     else if (state().error) startFresh("tuios get-agent-state gives an error");
     else {

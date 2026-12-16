@@ -84,6 +84,8 @@ else if (verb === "wait-for" && what === "agent-state" && pane?.after && opt("--
   if (after === "work") { work(pane, pane.text); print({ success: true }); }
   else { pane.state = after; pane.after = undefined; save(pane); print({ error: "timed out" }); }
 }
+// "finish": a pane that works on a job ends it at the first wait for its end.
+else if (verb === "wait-for" && what === "agent-state" && pane?.finish && opt("--until").split(",").includes("idle")) { pane.state = "idle"; pane.finish = undefined; save(pane); print({ success: true }); }
 else if (verb === "wait-for" && what === "agent-state") print(pane && opt("--until").split(",").includes(pane.state) ? { success: true } : { error: "timed out" });
 else if (verb === "wait-for" && what === "window-output") print(pane && new RegExp(opt("--pattern")).test(pane.screen + (pane.ask?.lines.join("\\n") ?? "")) ? { success: true } : { error: "timed out" });
 else if (verb === "peek-prompt") print(pane?.ask ?? { prompt: "Allow the command?" });
@@ -485,6 +487,19 @@ const cases = [
       assert.equal(out.status, 4);
       assert.equal(JSON.parse(readFileSync(join(r.root, "harness/out/wake.json"), "utf8")).why, "the pane scout does not start: start-agent is refused: the new agent asks for a wider permission mode.");
       assert.match(readFileSync(join(r.root, "harness/out/run.log"), "utf8"), /the pane scout does not start: start-agent is refused: .*\nNothing was started\./);
+    },
+  },
+  {
+    name: "a scout pane that works on the job already gets no second job: build-plan waits for its answer",
+    items: ["FIRST First workflow."],
+    files: { "../stub/pane-scout.json": JSON.stringify({ state: "working", finish: true }), "harness/out/FIRST/scout-answer.json": JSON.stringify({ status: "done" }), "harness/out/FIRST/scout.md": "- works" },
+    scenario: { "size-item": [one], "write-tests": [writeTestsStep], "write-code": [writeCodeStep], review: [pass] },
+    args: "build-plan --panes tuios --once",
+    check: (r, out) => {
+      assert.equal(out.status, 0, out.stdout);
+      assert.deepEqual(r.tuios().filter((a) => a[0] === "send-text" && a.includes("scout")), [], "no text typed into the scout pane");
+      assert.match(readFileSync(join(r.root, "harness/out/run.log"), "utf8"), /BYPASS FIRST scout 1: the scout pane works on the job already: wait for its answer/);
+      assert.equal(r.plan().FIRST, true);
     },
   },
   {
