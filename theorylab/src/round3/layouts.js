@@ -93,9 +93,12 @@ export function freeRegion(l, col, row) {
   return [col, row, cols, rows];
 }
 
+const inGrid = (l, col, row) => Number.isInteger(col) && Number.isInteger(row) && col >= 1 && col <= l.columns && row >= 1 && row <= l.rows;
+
 // Show a view at a free cell. It fills the free region there.
 export function place(l, view, col, row) {
   if (regionOf(l, view)) return `${nameOf(view)} shows in this layout.`;
+  if (!inGrid(l, col, row)) return "The cell is outside the desk.";
   if (viewAt(l, col, row)) return "The cell is not free.";
   const next = copy(l);
   next.regions.push({ view, at: freeRegion(l, col, row) });

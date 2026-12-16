@@ -4,6 +4,7 @@ import { createSocket } from "node:dgram";
 import { copyFileSync, readFileSync, writeFileSync } from "node:fs";
 import { query, send, sent } from "../api";
 import { barOf, checkLayout, LAYOUTS, showLayout, toolsOf, useLayout, type Layout } from "../layout";
+import { DESK_LAYOUTS, faultOf, grid, hide, place } from "../../theorylab/src/round3/layouts.js";
 
 const OUTPUT = 12;
 /** The Mover of the garage rig (Q58) at 1/1 to 1/23: its intensity sets its two dimmer channels, Spot at 1/6 and Wash at 1/14. Its colour macro at 1/21 stays at 5. */
@@ -870,13 +871,32 @@ const REFUSED_LAYOUTS: Array<{ why: string; layout: Entry }> = [
   { why: "255 columns, 255 rows and no region", layout: { name: "Huge", columns: 255, rows: 255, regions: [] } },
 ];
 
+/**
+ * LAB-PLACE-GUARD (A 102): in the Lab, `place` of `theorylab/src/round3/layouts.js` shows a view at a free cell. A cell outside the grid gets the refusal "The cell is outside the desk."
+ * `layout` is the layout of the call. The 4 cells outside the grid are on each side of Show: left, right, above and below. The right cell is the cell of the stale pick: the operator picks column 13 with 13 columns, then steps back to 12 columns.
+ */
+const LAB_SHOW = DESK_LAYOUTS.find(({ name }) => name === "Show")!;
+const LAB_OUTSIDE = "The cell is outside the desk.";
+const LAB_OUTSIDE_CELLS: Array<{ side: string; layout: ReturnType<typeof grid>; cell: [number, number] }> = [
+  { side: "left of the grid", layout: LAB_SHOW, cell: [0, 1] },
+  { side: "right of the grid, after the grid has 13 columns and then 12", layout: grid(grid(LAB_SHOW, 0, 1), 0, -1), cell: [LAB_SHOW.columns + 1, 1] },
+  { side: "above the grid", layout: LAB_SHOW, cell: [1, 0] },
+  { side: "below the grid", layout: LAB_SHOW, cell: [1, LAB_SHOW.rows + 1] },
+];
+/** A cell inside the grid: Masters takes the free region there. In the second row the grid has 13 columns, and the cell is in the last column. */
+const LAB_INSIDE_CELLS: Array<{ where: string; layout: ReturnType<typeof grid>; cell: [number, number]; at: number[] }> = [
+  { where: "the free cell of Running, after Hide view of Running", layout: hide(LAB_SHOW, "running"), cell: [10, 4], at: [10, 4, 3, 5] },
+  { where: "the last column of a grid with 13 columns", layout: grid(LAB_SHOW, 0, 1), cell: [LAB_SHOW.columns + 1, 1], at: [LAB_SHOW.columns + 1, 1, 1, LAB_SHOW.rows] },
+];
+
 // LAYOUT-DATA (owner, 2026-12-14; A 67, A 78): the desk draws each layout from its data: 12 columns, 8 rows and one region for each view. The show file holds the layout Strip as data, with regions that no layout of the desk has,
 // and 4 stored layouts with a list of views and no regions. The show file opens. Strip shows its views in its regions, and each list shows its views, each in its fixed default region (Execute 1, 1, 4, 8, Masters 5, 1, 4, 8, Running 9, 1, 4, 8 for the list with 3 views). Playback in a list is the view Masters.
 // The operator sets the Mover to full. A press on each layout button changes no value. "+" adds a layout from the layout that shows, with its regions: a copy of Strip has the regions of Strip, and a copy of a list has the regions that its list showed (STORE-AGAIN).
 // The show file keeps them as data: 12 columns, 8 rows, and the regions with the name Masters. A new engine opens a copy of the file, and each layout button shows the same regions as before.
 // LAYOUT-SIZE-GUARD (owner, 2026-12-15; A 79): a layout of 6 to 16 columns and 4 to 12 rows opens and is stored. Each layout with a grid outside these limits is refused, also a layout with no regions, and so is each of the 3 broken layouts (a view 2 times, 2 regions on one cell, a region past column 12).
 // A show file with one of them is left alone, and the file on disk stays as it is. Store layout refuses the same layouts. The layouts and the DMX output of the Mover stay as they were.
-test("the desk draws a stored layout from its regions in the show file, a show file with a list of views opens and each view gets its default regions, + adds a layout with the regions of the layout that shows, and the engine refuses a layout with a grid outside 6 to 16 columns and 4 to 12 rows or with a broken region", { tag: ["@LAYOUT-DATA", "@STORE-AGAIN", "@ARRANGE-READ", "@BAR-ROW", "@LAYOUT-SIZE-GUARD"] }, async ({ page, openShow }, testInfo) => {
+// LAB-PLACE-GUARD (A 102): the test calls `place` of the Lab, `theorylab/src/round3/layouts.js`, for a cell on each side outside the grid and for cells inside it. The Mover stays at full.
+test("the desk draws a stored layout from its regions in the show file, a show file with a list of views opens and each view gets its default regions, + adds a layout with the regions of the layout that shows, and the engine refuses a layout with a grid outside 6 to 16 columns and 4 to 12 rows or with a broken region", { tag: ["@LAYOUT-DATA", "@STORE-AGAIN", "@ARRANGE-READ", "@BAR-ROW", "@LAYOUT-SIZE-GUARD", "@LAB-PLACE-GUARD"] }, async ({ page, openShow }, testInfo) => {
   const udp = createSocket("udp4");
   await new Promise<void>((bound) => udp.bind(0, "127.0.0.1", bound));
   const to = `127.0.0.1:${udp.address().port}`;
@@ -1058,6 +1078,22 @@ test("the desk draws a stored layout from its regions in the show file, a show f
       await press(layout.name, Object.keys(regionsIn(layout)) as DataView[], AGAIN);
       await expectRegions(page, regionsIn(layout), `the layout ${layout.name}`, layout);
     }
+
+    // LAB-PLACE-GUARD: in the Lab, `place` refuses a cell outside the grid with a text, on each side, and it keeps the layout as it was. A cell inside the grid gives a layout that holds Masters in the free region there.
+    for (const { side, layout, cell } of LAB_OUTSIDE_CELLS) {
+      const before = JSON.parse(JSON.stringify(layout));
+      expect(faultOf(layout), `the layout for the cell ${side} is a good layout`).toBe("");
+      expect(place(layout, "masters", cell[0], cell[1]), `place refuses the cell at column ${cell[0]}, row ${cell[1]}, ${side}`).toBe(LAB_OUTSIDE);
+      expect(layout, `the refusal of the cell ${side} leaves the layout as it was`).toEqual(before);
+    }
+    for (const { where, layout, cell, at } of LAB_INSIDE_CELLS) {
+      const before = JSON.parse(JSON.stringify(layout));
+      const placed = place(layout, "masters", cell[0], cell[1]);
+      expect(placed, `place shows Masters at column ${cell[0]}, row ${cell[1]}: ${where}`).toEqual({ ...before, regions: [...before.regions, { view: "masters", at }] });
+      expect(faultOf(placed), `the layout after place at ${where} is a good layout`).toBe("");
+      expect(layout, `place at ${where} leaves the layout that it got as it was`).toEqual(before);
+    }
+    await moverAtFull("after the calls of place in the Lab");
   } finally {
     udp.close();
   }

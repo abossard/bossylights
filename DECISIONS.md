@@ -343,6 +343,7 @@ The owner made these decisions in two interviews on 2026-12-09. `(Q n)` is a que
 - aubio is not fixed: a Rust library that is better than aubio, measured against the values of the fork, is also acceptable. The interface of the crate `audio` lets the library and its parameters change. Its parameters take ideas from the audio engine of Arkestra (envelope, cutoff). M26 changes when the comparison selects a library. (owner, 2026-12-15)
 - Standing rule: a re-implementation that must change a test, because its item text gives a decided value, loses the mark "(re-implementation)". (owner, 2026-12-12)
 - Standing rule: a test that failed and passed again gets a repair slice before the next re-implementation. (owner, 2026-12-12)
+- In the Lab, `place` of `theorylab/src/round3/layouts.js` refuses a cell outside the grid with "The cell is outside the desk." and changes no layout. The text has the form of the refusal "The cell is not free.". MagicQ and QLC+ have no such text. (A 102)
 
 ## Not decided
 
