@@ -8,7 +8,7 @@ import { Patch, universeFault } from "./Patch";
 import { edgeOf, Execute, hasOptions, type Mode } from "./Execute";
 import { Why } from "./Why";
 import { Running } from "./Running";
-import { blackoutOn, PlaybackControls } from "./PlaybackControls";
+import { blackoutOn, PlaybackControls, Unread } from "./PlaybackControls";
 import { NONE, Programmer } from "./Programmer";
 import { ShowFileControls } from "./ShowFileControls";
 import { commandError } from "./PlaybackControls";
@@ -267,6 +267,7 @@ function App() {
               <AddOutput engine={engine} />
               <Outputs engine={engine} />
               <FrameView frame={engine.picture()?.frame ?? []} outputs={engine.picture()?.project.outputs ?? []} connected={engine.ready()} />
+              <Unread engine={engine} view="Outputs" />
             </section>
           </Pane>
           <Pane view="Show file">

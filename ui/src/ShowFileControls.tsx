@@ -2,6 +2,7 @@ import { createEffect, createSignal, on, onCleanup, Show } from "solid-js";
 import type { Engine, SaveRequest } from "./engine";
 import type { ShowFile } from "./engine-api";
 import { Button } from "./kit/index";
+import { Unread } from "./PlaybackControls";
 import { nativeShowPath, saveError, showTrouble } from "./picture";
 
 /** This window can pick a local file for its own desktop engine. A browser names a file on its engine's machine. */
@@ -111,6 +112,7 @@ export function ShowFileControls(props: { engine: Engine }) {
       <Show when={props.engine.ready() && props.engine.picture()?.show} fallback={<p class="save-status" role="status">Save status unknown</p>}>
         {(show) => <ConnectedShowFile show={show()} save={props.engine.save} />}
       </Show>
+      <Unread engine={props.engine} view="Show file" />
     </section>
   );
 }

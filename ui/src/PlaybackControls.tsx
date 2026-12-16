@@ -2,13 +2,23 @@ import { createEffect, createMemo, createSignal, For, on, onCleanup, onMount, Sh
 import { blackoutGesture, pressUp, shownValue, targetStep, type BlackoutGesture, type PressEvent, type Target } from "./kit/machines";
 import { ENGINE_GONE } from "./kit/situations";
 import type { Engine } from "./engine";
-import type { Command, Reply } from "./engine-api";
+import type { Command, Reply, View } from "./engine-api";
 import { Button, Fader, named, offWith, Picker } from "./kit/index";
+import { unreadIn, unreadText } from "./picture";
 
 export interface ConnectedControl {
   engine: Engine;
   /** Identifies the connection that owns the gesture, from its first picture until it closes. */
   session: Accessor<symbol | undefined>;
+}
+
+/** The fault of a view when the engine sends a part that the view reads and the desk cannot read. The view keeps the last good values (FR10.1). */
+export function Unread(props: { engine: Engine; view: View }) {
+  return (
+    <Show when={unreadIn(props.engine.picture(), props.view)}>
+      <p class="refusal" role="alert">{unreadText(props.view)}</p>
+    </Show>
+  );
 }
 
 /** Blackout is on, latched or held. A lost connection says it is off: the last picture can still hold it on. */
@@ -202,6 +212,7 @@ export function PlaybackControls(props: { engine: Engine }) {
         </For>
       </div>
       <AddGroupMaster engine={props.engine} session={session} />
+      <Unread engine={props.engine} view="Masters" />
     </section>
   );
 }

@@ -214,7 +214,7 @@
   "e2e/workflows/output-lamp.spec.ts": "e41f6f735e5875b670d5daabf028c6f0ee05131b1891af5d4ba2ead1a1a1f7a7",
   "e2e/workflows/output-setup.spec.ts": "d6d4b77fc5fd4593d42ee30b904169c21df9a98e80640b4be0fe11ced2f93805",
   "e2e/workflows/palettes.spec.ts": "e07a82793d6c0057d80f36b7e92da03d1f12fb1977182a491efd5a1af50da6b7",
-  "e2e/workflows/part-fault.spec.ts": "6ba35c15b7e3cfb9f6c7eb57747b27720588d3109badf1fd88df76015fc7841a",
+  "e2e/workflows/part-fault.spec.ts": "32c688385ed55b3dbb8dab9231024f758e928000f35df85c3b65e1f1ffb79b94",
   "e2e/workflows/patch-and-program.spec.ts": "c0435f4d8f8f821cf22a28c155f7718005a47aaab3ebd7574fddc711a93032c2",
   "e2e/workflows/patch-grid.spec.ts": "38e372136a5271e6477396de6f05c183f2d2aca0a3990f25b3144e77cd746e6e",
   "e2e/workflows/priority.spec.ts": "ea8c5b09e542062dbebfa7ecfffc054c480a26e7cfb721040329666309eab430",

@@ -5,7 +5,7 @@ import { decode, litChannels, nativeShowPath, merge, outputLine, outputLines, re
 const state = (frame) => ({ frame, priority: "RealTime", master: 255, blackout: false, blackout_hold: { latched: false, holders: 0 }, plays: [], outputs: [] });
 const read = { Read: { read: 10, failed: 1 } };
 const none = { outputs: [null, null] };
-const ddp = { outputs: [{ Kind: { kind: { Ddp: { address: "127.0.0.1:4048", color: "Rgb" } } } }, null] };
+const ddp = { outputs: [{ Kind: { kind: { Ddp: { address: "127.0.0.1:4048", color: "Rgb" } }, universes: { first: 1, count: 1 } } }, null] };
 const saved = [{ look: 2, name: "Cue stack 2", cue: { entries: [] } }];
 const picture = { show: "Kept", looks: saved, buttons: [{ look: 2, page: 1, cell: [1, 1], columns: 1, rows: 1, press: "Hybrid", held: "AtOnce", playback: "Button" }], pages: 1, locked: false, priorities: [{ look: 2, priority: "Normal" }], fade_outs: [{ look: 2, seconds: 0 }], solo_groups: [{ look: 2, group: "Front" }], chase_orders: [{ look: 2, order: "PingPong" }], timings: [{ look: 2, timing: "Cue" }], default_fade_out: 0, layouts: [], state: state(1), project: none, library: "Reading", universes: [[0, 0, 0], [0, 0, 0]], frame: [[0, 0, 0], [0, 0, 0]], patch: [], groups: [], group_masters: [], palettes: [], position_palettes: [], lights: [], adapters: 0, ddp: [], unread: [] };
 // A Changed reply with no new part of Execute.
@@ -81,7 +81,7 @@ for (const [channels, expected] of merges) {
 
 // A reply as text, whether this UI can read it. serde's externally tagged JSON: a unit variant is a string,
 // any other an object of exactly one key. Picture and Changed carry a state with outputs, a project and a library.
-const parts = { show: "Kept", looks: [], buttons: [], pages: 1, locked: false, priorities: [], fade_outs: [], solo_groups: [], chase_orders: [], timings: [], default_fade_out: 0, layouts: [], state: state(1), project: { outputs: [] }, library: "Reading", frame: [[0, 255]], patch: [], groups: [], lights: [] };
+const parts = { show: "Kept", looks: [], buttons: [], pages: 1, locked: false, priorities: [], fade_outs: [], solo_groups: [], chase_orders: [], timings: [], default_fade_out: 0, layouts: [], state: state(1), project: { outputs: [] }, library: "Reading", frame: [[0, 255]], patch: [], groups: [], lights: [], adapters: 0, ddp: [] };
 const chan = { universe: 1, address: 2, value: 3 };
 const texts = [
   [JSON.stringify({ SaveFailed: { why: "AlreadyExists" } }), true],
@@ -110,23 +110,23 @@ const texts = [
   ['{"Picture":null}', false],
   ['{"Changed":null}', false],
   [JSON.stringify({ Picture: parts }), false], // no universes
-  [JSON.stringify({ Changed: { ...parts, channels: [], frame: undefined } }), false], // no frame
+  [JSON.stringify({ Changed: { ...parts, channels: [], frame: undefined } }), true], // no frame: the frame is an unread part
   [JSON.stringify({ Picture: { ...parts, universes: [], frame: [7] } }), false], // a frame of no universes
-  [JSON.stringify({ Changed: { ...parts, state: {} } }), false], // a state without outputs
+  [JSON.stringify({ Changed: { ...parts, state: {} } }), true], // a state without outputs: the state is an unread part
   [JSON.stringify({ Picture: { ...parts, universes: [[0, 255]] } }), true],
   [JSON.stringify({ Changed: { ...parts, channels: [chan] } }), true],
   [JSON.stringify({ Picture: { ...parts, project: {}, universes: [] } }), false], // a project without outputs
-  [JSON.stringify({ Changed: { ...parts, channels: [null] } }), false],
-  [JSON.stringify({ Changed: { ...parts, channels: [{ ...chan, value: "3" }] } }), false],
+  [JSON.stringify({ Changed: { ...parts, channels: [null] } }), true],
+  [JSON.stringify({ Changed: { ...parts, channels: [{ ...chan, value: "3" }] } }), true],
   [JSON.stringify({ Picture: { ...parts, universes: [null] } }), false],
   // Master and the frame bytes are bytes: the Master fader and the frame view draw them (#673 Phase 3)
   [JSON.stringify({ Picture: { ...parts, universes: [], state: { ...state(1), master: "half" } } }), false],
   [JSON.stringify({ Picture: { ...parts, universes: [], state: { ...state(1), master: 256 } } }), false],
   [JSON.stringify({ Picture: { ...parts, universes: [], frame: [["bad"]] } }), false],
-  [JSON.stringify({ Changed: { ...parts, channels: [], frame: [[0, 300]] } }), false],
+  [JSON.stringify({ Changed: { ...parts, channels: [], frame: [[0, 300]] } }), true],
   [JSON.stringify({ Picture: { ...parts, universes: [], state: { ...state(1), master: -1 } } }), false],
-  [JSON.stringify({ Changed: { ...parts, channels: [], frame: [[0, 1.5]] } }), false],
-  [JSON.stringify({ Changed: { ...parts, channels: [], frame: [[0, 255], [0, 300]] } }), false], // the second universe is bad
+  [JSON.stringify({ Changed: { ...parts, channels: [], frame: [[0, 1.5]] } }), true],
+  [JSON.stringify({ Changed: { ...parts, channels: [], frame: [[0, 255], [0, 300]] } }), true], // the second universe is bad
   [JSON.stringify({ Changed: { ...parts, channels: [], frame: [[0, 255]] } }), true],
 ];
 for (const [text, readable] of texts) {
@@ -172,9 +172,10 @@ for (const show of [
   { LeftAlone: { why: "CannotRead" }, Kept: {} },
   ...badReasons.map((why) => ({ LeftAlone: { why } })),
 ]) {
-  test(`refuses a picture or change with an unreadable show state ${JSON.stringify(show)}`, () => {
+  test(`refuses a first picture, and marks a change as unread, with an unreadable show state ${JSON.stringify(show)}`, () => {
     assert.equal(decode(JSON.stringify({ Picture: { ...picture, show } })), undefined);
-    assert.equal(decode(JSON.stringify({ Changed: { ...parts, show, looks: null, channels: [] } })), undefined);
+    const changed = decode(JSON.stringify({ Changed: { ...parts, show, looks: null, channels: [] } }));
+    assert.deepEqual([receive(picture, changed)?.show, receive(picture, changed)?.unread], [picture.show, ["show"]]);
   });
 }
 

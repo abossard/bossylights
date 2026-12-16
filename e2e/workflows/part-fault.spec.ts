@@ -2,7 +2,8 @@ import { expect, test } from "../engine";
 import type { Locator, Page } from "@playwright/test";
 import { createSocket } from "node:dgram";
 import { query, send, sent } from "../api";
-import { LAYOUTS, barControls, expectStatusColour, toolsOf, useLayout } from "../layout";
+import { LAYOUTS, barControls, expectLamp, expectStatusColour, toolsOf, useLayout } from "../layout";
+import { plugWidget } from "../widget";
 
 const OUTPUT = 12;
 /** The Mover of the garage rig (Q58): its intensity sets its two dimmer channels, Spot at 1/6 and Wash at 1/14. Its colour macro at 1/21 stays at 5. */
@@ -217,6 +218,189 @@ for (const { part, bad, good } of PARTS) {
       await expectOutput(ENGINE, { mover: 0, uv }, `the button of Cue stack 1 stops it after a good ${part}`);
     } finally {
       udp.close();
+    }
+  });
+}
+
+/** A `Changed` reply as the test changes it. */
+type Changed = Record<string, unknown>;
+
+/** The outputs of `state` or of `project` in a `Changed` reply. */
+const outputsIn = (changed: Changed, part: "state" | "project") => (changed[part] as { outputs: unknown[] }).outputs;
+
+/** The views of the desk. A fault shows in the region of the view that reads the bad part. */
+const VIEWS = ["Masters", "Execute", "Running", "Outputs", "Show file", "Patch", "Why", "Programmer"];
+
+const outputsOf = (page: Page) => page.getByRole("region", { name: "Outputs", exact: true });
+const showFileOf = (page: Page) => page.getByRole("region", { name: "Show file", exact: true });
+
+/**
+ * The connection of the desk to the engine goes through the test. `corrupt(change)` changes each `Changed` reply that goes to the desk from now on, until `repair()`.
+ * `picture(part)` sends a `Picture` reply to the desk: the picture of the engine now, with `part` in place of its own. `opened()` and `closed()` count the connections that the desk opened and closed.
+ */
+async function through(page: Page, engine: string) {
+  let change: ((changed: Changed) => void) | undefined;
+  let toDesk: ((text: string) => void) | undefined;
+  let opened = 0;
+  let closed = 0;
+  await page.routeWebSocket(`ws://${engine}/api`, (desk) => {
+    opened += 1;
+    const server = desk.connectToServer();
+    toDesk = (text) => desk.send(text);
+    desk.onClose(() => {
+      closed += 1;
+    });
+    server.onMessage((message) => {
+      const reply: unknown = JSON.parse(String(message));
+      if (change === undefined || typeof reply !== "object" || reply === null || !("Changed" in reply)) return desk.send(message);
+      change(reply.Changed as Changed);
+      desk.send(JSON.stringify(reply));
+    });
+  });
+  return {
+    corrupt: (next: (changed: Changed) => void) => {
+      change = next;
+    },
+    repair: () => {
+      change = undefined;
+    },
+    picture: async (part: Record<string, unknown>) => toDesk?.(JSON.stringify({ Picture: { ...(await query(engine)), ...part } })),
+    opened: () => opened,
+    closed: () => closed,
+  };
+}
+
+/**
+ * In each layout, each view that shows has one fault when it is in `readers`, and none when it is not. The page has no fault outside these views. Then the layout Show shows again.
+ * The reads do not wait: the test waits for the bad reply first.
+ */
+async function expectFaultsIn(page: Page, readers: string[], why: string) {
+  for (const layout of LAYOUTS) {
+    await useLayout(page, layout);
+    const faults: Record<string, number> = {};
+    for (const view of VIEWS) {
+      const region = page.getByRole("region", { name: view, exact: true });
+      if (await region.isVisible()) faults[view] = await region.getByRole("alert").count();
+    }
+    const want = Object.fromEntries(Object.keys(faults).map((view) => [view, readers.includes(view) ? 1 : 0]));
+    expect({ layout, faults, page: await page.getByRole("alert").count() }, why).toEqual({ layout, faults: want, page: Object.values(want).reduce((sum, count) => sum + count, 0) });
+  }
+  await useLayout(page, "Show");
+}
+
+/** What Outputs and Show file show now, read in the layout Outputs: the lines of the outputs, the kinds that Add output offers, the save status of the show file, and the frame. */
+async function outputsShown(page: Page) {
+  await useLayout(page, "Outputs");
+  const setup = outputsOf(page).getByRole("button", { name: "Add output", exact: true }).locator("..");
+  return {
+    lines: await outputsOf(page).getByTestId("outputs").getByRole("listitem").allInnerTexts(),
+    kinds: await setup.getByRole("radio").allInnerTexts(),
+    save: await showFileOf(page).getByRole("status").allInnerTexts(),
+    frame: await outputsOf(page).getByTestId("frame-lit").innerText(),
+  };
+}
+
+/** The same without the frame, which changes with the DMX output. */
+const withoutFrame = ({ lines, kinds, save }: Awaited<ReturnType<typeof outputsShown>>) => ({ lines, kinds, save });
+
+/** A bad part: a change of each `Changed` reply, or a `Picture` reply that the engine sends after the first. */
+type Spoil = { changed: (changed: Changed) => void } | { picture: Record<string, unknown> };
+
+/**
+ * Each part of the outputs and the show, a bad value of it, and the views that read it (A 112, A 113). No view reads `channels` and `universes`.
+ * A desk that does not take the bad part on its own shows no fault in the view, shows a fault in another view, throws an error, or loses the connection.
+ */
+const OUTPUT_PARTS: Array<{ part: string; bad: string; readers: string[]; spoil: Spoil }> = [
+  { part: "show", bad: "a text that is no state", readers: ["Show file"], spoil: { changed: (changed) => void (changed.show = "Broken") } },
+  { part: "frame", bad: "a byte of 300", readers: ["Outputs"], spoil: { changed: (changed) => void (changed.frame = [[0, 300]]) } },
+  { part: "channels", bad: "a value that is a text", readers: [], spoil: { changed: (changed) => void (changed.channels = [{ universe: 1, address: 1, value: "full" }]) } },
+  { part: "universes", bad: "a universe that is a text", readers: [], spoil: { picture: { universes: ["bad"] } } },
+  { part: "adapters", bad: "a text", readers: ["Outputs"], spoil: { changed: (changed) => void (changed.adapters = "bad") } },
+  { part: "adapters", bad: "a count of 1e12", readers: ["Outputs"], spoil: { changed: (changed) => void (changed.adapters = 1e12) } },
+  { part: "ddp", bad: "a number", readers: ["Outputs"], spoil: { changed: (changed) => void (changed.ddp = 42) } },
+  { part: "ddp", bad: "a list with a number", readers: ["Outputs"], spoil: { changed: (changed) => void (changed.ddp = [42]) } },
+  { part: "state", bad: "a text", readers: ["Masters", "Execute", "Running", "Outputs"], spoil: { changed: (changed) => void (changed.state = "bad") } },
+  { part: "project", bad: "a text", readers: ["Outputs"], spoil: { changed: (changed) => void (changed.project = "bad") } },
+  { part: "state.outputs", bad: "an element that is a number", readers: ["Outputs"], spoil: { changed: (changed) => void (outputsIn(changed, "state")[OUTPUT - 1] = 42) } },
+  { part: "project.outputs", bad: "an element with no kind", readers: ["Outputs"], spoil: { changed: (changed) => void (outputsIn(changed, "project")[OUTPUT - 1] = { Kind: {} }) } },
+];
+
+// OUTPUT-PART-FAULT (FR10.1, DP10.1, A 112, A 113): the desk checks each part of the outputs and the show on its own. The garage rig has a DDP device on output 12 that runs, and a DMX USB Pro that is plugged in.
+// The operator records Cue stack 1 with the Mover at full. Then each reply of the engine brings a bad part, and the Grand Master moves to 90%. The desk throws no error and keeps its one connection, and the status stays connected.
+// The views that read the part show one fault, and no other view and no other place shows one. Each view keeps its last good values: the lines and the lamp of Outputs, the kinds in Add output, the save status of the show file, and the frame.
+// A press on the button of Cue stack 1 in Execute stops it (the Mover goes to 0), and a second press starts it (the Mover goes to 230). Then the replies are good again, and a press stops Cue stack 1: the fault goes, and the views show the good values.
+for (const { part, bad, readers, spoil } of OUTPUT_PARTS) {
+  test(`a bad ${part} (${bad}) in a reply of the engine shows a fault in ${readers.length === 0 ? "no view" : readers.join(", ")} only: no error, the status stays connected, each view keeps its last good values, a press in Execute sets the DMX output, and a good ${part} removes the fault`, { tag: ["@OUTPUT-PART-FAULT"] }, async ({ page, engine: ENGINE, adapters, network, clock }) => {
+    const errors: string[] = [];
+    page.on("pageerror", (error) => errors.push(error.message));
+    const device = await network.plug("Strip");
+    const widget = await plugWidget(adapters, "EN000001");
+    try {
+      const desk = await through(page, ENGINE);
+      await page.goto(`/?engine=ws://${ENGINE}/api`);
+      await expect(statusOf(page)).toHaveText("connected");
+      /** The desk has no error, its one connection, and the status connected. The reads do not wait. */
+      const expectKept = async (why: string) =>
+        expect({ errors, opened: desk.opened(), closed: desk.closed(), status: await statusOf(page).textContent() }, why).toEqual({ errors: [], opened: 1, closed: 0, status: "connected" });
+
+      // The output of OUT-DDP on the device runs. Cue stack 1 plays the Mover at full.
+      expect(await send(ENGINE, { SetOutput: { output: OUTPUT, kind: { Ddp: { address: device.address, color: "Rgbw" } }, universes: { first: 1, count: 1 }, rate: null } })).toBe("Accepted");
+      await clock.advance(120);
+      await useLayout(page, "Outputs");
+      await expect(page.getByTestId("outputs")).toContainText(`DDP to ${device.address}, running`);
+      for (const name of [`DDP ${device.address}`, "DMX USB Pro"]) await expect(outputsOf(page).getByRole("radio", { name, exact: true })).toHaveCount(1);
+      await record(page, "Mover");
+      await expect(buttonOf(page, "Cue stack 1")).toHaveAttribute("aria-pressed", "true");
+      await expectOutput(ENGINE, { mover: 255, uv: 0 }, "Cue stack 1 plays");
+      const before = await outputsShown(page);
+      expect(before.kinds, "Add output offers the DDP device and the DMX USB Pro").toEqual(["DDP", `DDP ${device.address}`, "DMX USB Pro"]);
+      expect({ lines: before.lines.length, save: before.save.length, frame: before.frame }, "Outputs and Show file before the bad part").toEqual({ lines: 1, save: 1, frame: "1/6 255 · 1/14 255 · 1/21 5" });
+      await expectLamp(page.getByTestId("outputs").getByRole("listitem"), true, "the output that runs, before the bad part");
+      await expectFaultsIn(page, [], "no fault before the bad part");
+
+      // A bad part comes in the replies of the engine. The Grand Master moves to 90%. The test goes on when the desk took the reply: it shows its effect, or it lost the connection, or it threw an error.
+      if ("changed" in spoil) desk.corrupt(spoil.changed);
+      else await desk.picture(spoil.picture);
+      const master = (await barControls(page)).getByRole("slider", { name: "Grand Master", exact: true });
+      await master.focus();
+      await master.press("PageDown");
+      // A bad state keeps the last good level in the Grand Master: its fault in Execute shows that the desk took the reply.
+      const took = async () => (readers.includes("Execute") ? (await executeOf(page).getByRole("alert").count()) === 1 : (await master.getAttribute("aria-valuenow")) === "90");
+      await expect.poll(async () => errors.length > 0 || desk.closed() > 0 || (await statusOf(page).textContent()) !== "connected" || (await took())).toBe(true);
+      await expectKept(`a bad ${part} makes no error and no new connection`);
+      await expectStatusColour(statusOf(page), "neutral", `a bad ${part}`);
+      await expectFaultsIn(page, readers, `a bad ${part} shows a fault in ${readers.join(", ") || "no view"} only`);
+
+      // Execute is live: a press stops Cue stack 1 and a second press starts it, with the Grand Master at 90%. Only a desk that takes a good state shows the button pressed or not.
+      const stack = buttonOf(page, "Cue stack 1");
+      const shows = !readers.includes("Execute");
+      await stack.click();
+      if (shows) await expect(stack).toHaveAttribute("aria-pressed", "false");
+      await expectOutput(ENGINE, { mover: 0, uv: 0 }, `the button of Cue stack 1 stops it after a bad ${part}`);
+      await stack.click();
+      if (shows) await expect(stack).toHaveAttribute("aria-pressed", "true");
+      await expectOutput(ENGINE, { mover: 230, uv: 0 }, `the button of Cue stack 1 starts it after a bad ${part}`);
+      await expectKept(`the presses in Execute after a bad ${part} make no error and no new connection`);
+
+      // Each view keeps its last good values. The frame follows the DMX output, except when the frame is the bad part.
+      const during = await outputsShown(page);
+      expect(withoutFrame(during), `Outputs and Show file keep their last good values after a bad ${part}`).toEqual(withoutFrame(before));
+      if (shows) expect(during.frame, `the frame after a bad ${part}`).toBe(part === "frame" ? before.frame : "1/6 230 · 1/14 230 · 1/21 5");
+      await expectLamp(page.getByTestId("outputs").getByRole("listitem"), true, `the output that runs, after a bad ${part}`);
+
+      // The replies are good again. A press stops Cue stack 1: the fault goes, and the views show the good values.
+      desk.repair();
+      await useLayout(page, "Show");
+      await stack.click();
+      await expect(stack).toHaveAttribute("aria-pressed", "false");
+      await expectOutput(ENGINE, { mover: 0, uv: 0 }, `the button of Cue stack 1 stops it after a good ${part}`);
+      await expectKept(`a good ${part} makes no error and no new connection`);
+      await expectFaultsIn(page, [], `a good ${part} removes the fault`);
+      const after = await outputsShown(page);
+      expect(withoutFrame(after), `Outputs and Show file show the good values after a good ${part}`).toEqual(withoutFrame(before));
+      expect(after.frame, `the frame after a good ${part}`).toBe("1/21 5");
+    } finally {
+      await widget.unplug();
     }
   });
 }

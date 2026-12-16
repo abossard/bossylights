@@ -2,7 +2,7 @@ import { createSignal, For, Show } from "solid-js";
 import type { Engine } from "./engine";
 import type { Play, PlayId } from "./engine-api";
 import { runsNow } from "./Execute";
-import { commandError } from "./PlaybackControls";
+import { commandError, Unread } from "./PlaybackControls";
 import { Button, offWith } from "./kit/index";
 import { ENGINE_GONE } from "./kit/situations";
 
@@ -42,6 +42,7 @@ export function Running(props: { engine: Engine }) {
       </ul>
       <Button label="Release all" {...offWith(off())} onPress={() => void releaseAll()} />
       <Show when={reason()}>{(why) => <p class="refusal" role="alert">{why()}</p>}</Show>
+      <Unread engine={props.engine} view="Running" />
     </section>
   );
 }

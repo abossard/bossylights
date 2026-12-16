@@ -1,5 +1,5 @@
 // What the engine reported last, kept in step with its replies. A calculation.
-import type { Button, ChannelLevel, ColourPalette, Grouped, GroupMaster, HeldLight, Levels, Library, LookChaseOrder, LookFadeOut, LookPriority, LookSoloGroup, LookTiming, Output, Patched, PositionPalette, Project, ProjectOutput, Reply, SavedLook, ShowFile, State, Status, StoredLayout, Unopened } from "./engine-api";
+import type { Button, ChannelLevel, ColourPalette, Grouped, GroupMaster, HeldLight, Levels, Library, LookChaseOrder, LookFadeOut, LookPriority, LookSoloGroup, LookTiming, Output, Patched, PositionPalette, Project, ProjectOutput, Reply, SavedLook, ShowFile, State, Status, StoredLayout, Unopened, View } from "./engine-api";
 
 export interface Picture {
   state: State;
@@ -46,17 +46,19 @@ export interface Picture {
   adapters: number;
   /** The IP address of each DDP device that the engine finds now, with its port, in order. */
   ddp: string[];
-  /** The parts of Execute that the desk could not read in the last `Changed` reply that had them (FR10.1). The picture keeps the last good value of each, and Execute shows a fault. */
-  unread: ExecutePart[];
+  /** The parts that the desk could not read in the last reply that had them (FR10.1). The picture keeps the last good value of each, and each view that reads a part shows a fault (A 112). */
+  unread: Part[];
 }
 
 /**
  * A reply as the engine sends it: a unit variant as a string, any other as an object of exactly one key
  * (serde's externally tagged form). `Picture` and `Changed` also carry the parts the picture is made of.
  * Anything else is undefined: the engine said something this UI cannot read.
- * A bad part of Execute in a `Changed` reply does not make the reply unreadable: `receive` takes each part of Execute on its own (FR10.1).
+ * A bad part of Execute, of the outputs or of the show in a `Changed` reply does not make the reply unreadable: `receive` takes each part on its own (FR10.1).
+ * The same holds for a `Picture` reply when `known` is true: the desk has a picture already, so it can keep the last good value of a bad part of the outputs and the show.
+ * A first `Picture` with a bad part is unreadable.
  */
-export function decode(text: string): Reply | undefined {
+export function decode(text: string, known = false): Reply | undefined {
   let value: unknown;
   try {
     value = JSON.parse(text);
@@ -68,8 +70,8 @@ export function decode(text: string): Reply | undefined {
   const keys = Object.keys(value);
   if (keys.length !== 1) return undefined;
   const body = value[keys[0] ?? ""];
-  if (keys[0] === "Picture" && !(isParts(body) && isLooks(body.looks) && EXECUTE_PARTS.every((part) => EXECUTE[part](body[part])) && isLayouts(body.layouts) && Array.isArray(body.universes) && body.universes.every(Array.isArray))) return undefined;
-  if (keys[0] === "Changed" && !(isParts(body) && (body.looks === null || isLooks(body.looks)) && (body.layouts === null || isLayouts(body.layouts)) && Array.isArray(body.channels) && body.channels.every(isChannel))) return undefined;
+  if (keys[0] === "Picture" && !(isParts(body) && isLooks(body.looks) && EXECUTE_PARTS.every((part) => EXECUTE[part](body[part])) && isLayouts(body.layouts) && (known || (isLevels(body.universes) && unreadOutputs(body).length === 0)))) return undefined;
+  if (keys[0] === "Changed" && !(isParts(body) && (body.looks === null || isLooks(body.looks)) && (body.layouts === null || isLayouts(body.layouts)))) return undefined;
   if (keys[0] === "Started" && !(isObject(body) && isPlayId(body.play))) return undefined;
   if (keys[0] === "SaveFailed" && !(isObject(body) && typeof body.why === "string" && Object.hasOwn(SAVE_FAILURE, body.why))) return undefined;
   return value as Reply;
@@ -100,8 +102,11 @@ function isLook(look: unknown): boolean {
 
 const isLooks = (looks: unknown): boolean => Array.isArray(looks) && looks.every(isLook);
 
+/** A whole number from 1. */
+const positive = (value: unknown): boolean => Number.isSafeInteger(value) && (value as number) >= 1;
+
 /** A page of Execute, or the number of pages: from 1. */
-const isPage = (page: unknown): boolean => Number.isSafeInteger(page) && (page as number) >= 1;
+const isPage = positive;
 
 const isPress = (press: unknown): boolean => press === "Hybrid" || press === "Toggle" || press === "Flash";
 
@@ -172,7 +177,7 @@ const isLayouts = (layouts: unknown): boolean =>
 /** The fader of a cue stack reads the level of its play. */
 const isPlay = (play: unknown): boolean =>
   isObject(play) && isPlayId(play.play) && Number.isSafeInteger(play.look) &&
-  isLevel(play.priority) && isByte(play.level) &&
+  isLevel(play.priority) && isByte(play.level) && positive(play.cue) &&
   (play.state === "Playing" || play.state === "Kept" || (isObject(play.state) && (isObject(play.state.Waiting) || isObject(play.state.FadingOut))));
 
 const singleTag = (value: unknown): value is Record<string, unknown> =>
@@ -206,45 +211,144 @@ const isShowFile = (show: unknown): boolean =>
   show === "Kept" || show === "None" || show === "NotSaved" ||
   (singleTag(show) && singleTag(show.LeftAlone) && isUnopened(show.LeftAlone.why));
 
-/** Check the fields the status and performance controls read from every picture. */
 /** A byte: a whole number from 0 to 255. */
 const isByte = (value: unknown): boolean => Number.isInteger(value) && (value as number) >= 0 && (value as number) <= 255;
 
-const isParts = (value: unknown): value is Record<string, unknown> =>
-  isObject(value) &&
-  isObject(value.state) &&
-  isByte(value.state.master) &&
-  Array.isArray(value.state.outputs) &&
-  typeof value.state.blackout === "boolean" &&
-  isObject(value.state.blackout_hold) && typeof value.state.blackout_hold.latched === "boolean" &&
-  Number.isSafeInteger(value.state.blackout_hold.holders) &&
-  Array.isArray(value.state.plays) && value.state.plays.every(isPlay) &&
-  isObject(value.project) &&
-  Array.isArray(value.project.outputs) &&
-  isShowFile(value.show) && value.library !== undefined &&
-  Array.isArray(value.frame) && value.frame.every((levels) => Array.isArray(levels) && levels.every(isByte));
+/** The bytes of each universe: the frame and the universes. */
+const isLevels = (levels: unknown): boolean => Array.isArray(levels) && levels.every((each) => Array.isArray(each) && each.every(isByte));
 
-/** A channel at its level: universe, address and value as numbers. */
-const isChannel = (value: unknown): boolean =>
-  isObject(value) && typeof value.universe === "number" && typeof value.address === "number" && typeof value.value === "number";
+/** A run of universes: from universe 1, at least 1 universe. */
+const isRun = (run: unknown): boolean => isObject(run) && positive(run.first) && positive(run.count);
+
+/** The state of an output: its rate and its status. The lines of Outputs read both. */
+const isOutput = (output: unknown): boolean =>
+  output === null ||
+  (isObject(output) && (output.rate === "30" || output.rate === "44" || output.rate === "60") &&
+    (output.status === "NotFound" || output.status === "Connecting" || output.status === "Running" ||
+      (singleTag(output.status) && isObject(output.status.Reconnecting) && unsigned(output.status.Reconnecting.failures, Number.MAX_SAFE_INTEGER))));
+
+/** An output as the show sets it up: a test device, a DDP output or a DMX USB Pro, with its universes. */
+const isProjectOutput = (output: unknown): boolean => {
+  if (output === null) return true;
+  if (!singleTag(output)) return false;
+  if ("Attached" in output) return isObject(output.Attached) && isRun(output.Attached.universes);
+  if (!("Kind" in output) || !isObject(output.Kind) || !isRun(output.Kind.universes) || !singleTag(output.Kind.kind)) return false;
+  const kind = output.Kind.kind;
+  if ("Ddp" in kind) return isObject(kind.Ddp) && typeof kind.Ddp.address === "string" && (kind.Ddp.color === "Rgb" || kind.Ddp.color === "Rgbw");
+  return isObject(kind.DmxUsbPro) && unsigned(kind.DmxUsbPro.adapter, 255) && kind.DmxUsbPro.adapter !== 0;
+};
+
+/** The state reads the Grand Master, Blackout and its hold, the plays and the frame number. Each output of it is a part on its own. */
+const isState = (state: unknown): state is Record<string, unknown> & { outputs: unknown[] } =>
+  isObject(state) &&
+  isByte(state.master) &&
+  unsigned(state.frame, Number.MAX_SAFE_INTEGER) &&
+  Array.isArray(state.outputs) &&
+  typeof state.blackout === "boolean" &&
+  isObject(state.blackout_hold) && typeof state.blackout_hold.latched === "boolean" &&
+  unsigned(state.blackout_hold.holders, Number.MAX_SAFE_INTEGER) &&
+  Array.isArray(state.plays) && state.plays.every(isPlay);
+
+/** The project reads its outputs. Each output of it is a part on its own. */
+const isProject = (project: unknown): project is Record<string, unknown> & { outputs: unknown[] } => isObject(project) && Array.isArray(project.outputs);
+
+/** The IP address of each DDP device that the engine finds. */
+const isDdp = (devices: unknown): boolean => Array.isArray(devices) && devices.every((device) => typeof device === "string");
+
+/** Each part of the outputs and the show that a reply brings whole, with its check (FR10.1). `state` and `project` come after: each of their outputs is a part. */
+const OUTPUT = {
+  show: isShowFile,
+  frame: isLevels,
+  adapters: (found: unknown): boolean => unsigned(found, 255),
+  ddp: isDdp,
+} satisfies Partial<Record<keyof Picture, (value: unknown) => boolean>>;
+
+type OutputPart = keyof typeof OUTPUT | "state" | "state.outputs" | "project" | "project.outputs";
+
+const OUTPUT_PARTS = Object.keys(OUTPUT) as Array<keyof typeof OUTPUT>;
+
+/** The parts of the outputs and the show in `body` that the desk cannot read: a part that is bad, or an output of `state` or `project` that is bad. */
+function unreadOutputs(body: Record<string, unknown>): OutputPart[] {
+  const { state, project } = body;
+  return [
+    ...OUTPUT_PARTS.filter((part) => !OUTPUT[part](body[part])),
+    ...(!isState(state) ? ["state" as const] : state.outputs.every(isOutput) ? [] : ["state.outputs" as const]),
+    ...(!isProject(project) ? ["project" as const] : project.outputs.every(isProjectOutput) ? [] : ["project.outputs" as const]),
+  ];
+}
+
+/** A part of a reply that the desk reads. */
+export type Part = ExecutePart | OutputPart;
+
+/** The views that read each part: a bad part shows one fault in each of them, and in no other place (A 112). */
+const READERS: Record<Part, View[]> = {
+  ...(Object.fromEntries(EXECUTE_PARTS.map((part) => [part, ["Execute"]])) as Record<ExecutePart, View[]>),
+  show: ["Show file"],
+  frame: ["Outputs"],
+  adapters: ["Outputs"],
+  ddp: ["Outputs"],
+  state: ["Masters", "Execute", "Running", "Outputs"],
+  "state.outputs": ["Outputs"],
+  project: ["Outputs"],
+  "project.outputs": ["Outputs"],
+};
+
+/** Whether the view reads a part that the desk could not read in its last reply. */
+export const unreadIn = (picture: Picture | undefined, view: View): boolean => picture?.unread.some((part) => READERS[part].includes(view)) ?? false;
+
+/** The fault that a view shows while `unreadIn` is true. */
+export const unreadText = (view: View): string => `The desk cannot read a change of ${view} from the engine. ${view} shows the last good values.`;
+
+/** A reply is an object that holds the library. Each other part has a check of its own. */
+const isParts = (value: unknown): value is Record<string, unknown> => isObject(value) && value.library !== undefined;
+
+/** A channel at its level: universe, address and value from the wire. */
+const isChannel = (value: unknown): boolean => isObject(value) && positive(value.universe) && positive(value.address) && isByte(value.value);
 
 /** The picture after a reply. `undefined` until the first `Picture`. Answers to a request change nothing. */
 export function receive(picture: Picture | undefined, reply: Reply): Picture | undefined {
   if (typeof reply === "string") return picture;
-  if ("Picture" in reply) return { ...reply.Picture, unread: [] };
+  if ("Picture" in reply) return picture === undefined ? { ...reply.Picture, unread: [] } : reconnected(picture, reply.Picture);
   if (!("Changed" in reply) || picture === undefined) return picture;
-  const { state, project, show, library, channels, looks, layouts, frame, patch, groups, group_masters, palettes, position_palettes, lights, adapters, ddp } = reply.Changed;
-  return { state, project, show, library, looks: looks ?? picture.looks, ...execute(picture, reply.Changed), layouts: layouts ?? picture.layouts, universes: merge(picture.universes, channels), frame, patch: patch ?? picture.patch, groups: groups ?? picture.groups, group_masters: group_masters ?? picture.group_masters, palettes: palettes ?? picture.palettes, position_palettes: position_palettes ?? picture.position_palettes, lights: hold(picture.lights, lights), adapters, ddp };
+  const { library, channels, looks, layouts, patch, groups, group_masters, palettes, position_palettes, lights } = reply.Changed;
+  const read = execute(picture, reply.Changed);
+  const outputs = readOutputs(picture, reply.Changed);
+  return { ...outputs.parts, library, looks: looks ?? picture.looks, ...read.parts, layouts: layouts ?? picture.layouts, universes: Array.isArray(channels) && channels.every(isChannel) ? merge(picture.universes, channels) : picture.universes, patch: patch ?? picture.patch, groups: groups ?? picture.groups, group_masters: group_masters ?? picture.group_masters, palettes: palettes ?? picture.palettes, position_palettes: position_palettes ?? picture.position_palettes, lights: hold(picture.lights, lights), unread: [...read.unread, ...outputs.unread] };
+}
+
+/** A `Picture` after the first: the desk had a picture before the connection went. Its parts of the outputs and the show and its universes are each on their own, as in a `Changed` reply (FR10.1, A 113). */
+function reconnected(picture: Picture, body: Extract<Reply, { Picture: unknown }>["Picture"]): Picture {
+  const outputs = readOutputs(picture, body);
+  return { ...body, ...outputs.parts, universes: isLevels(body.universes) ? body.universes : picture.universes, unread: outputs.unread };
 }
 
 /**
  * The parts of Execute after a `Changed` reply, each on its own (FR10.1). A good part replaces the part before, and its fault goes.
  * A bad part keeps the last good value and is unread. A part with no new value (null) keeps its value, and its fault stays.
  */
-function execute(picture: Picture, changed: Record<ExecutePart, unknown>): Pick<Picture, ExecutePart | "unread"> {
+function execute(picture: Picture, changed: Record<ExecutePart, unknown>): { parts: Pick<Picture, ExecutePart>; unread: ExecutePart[] } {
   const good = (part: ExecutePart) => changed[part] !== null && EXECUTE[part](changed[part]);
   const parts = Object.fromEntries(EXECUTE_PARTS.map((part) => [part, good(part) ? changed[part] : picture[part]])) as Pick<Picture, ExecutePart>;
-  return { ...parts, unread: EXECUTE_PARTS.filter((part) => (changed[part] === null ? picture.unread.includes(part) : !good(part))) };
+  return { parts, unread: EXECUTE_PARTS.filter((part) => (changed[part] === null ? picture.unread.includes(part) : !good(part))) };
+}
+
+/**
+ * The parts of the outputs and the show after a reply, each on its own (FR10.1). A good part replaces the part before, and its fault goes with the next good part.
+ * A bad part keeps the last good value and is unread. An output of `state` or `project` that is bad keeps the output before, at its number.
+ */
+function readOutputs(picture: Picture, body: Record<string, unknown>): { parts: Pick<Picture, "show" | "frame" | "adapters" | "ddp" | "state" | "project">; unread: OutputPart[] } {
+  const unread = unreadOutputs(body);
+  const whole = Object.fromEntries(OUTPUT_PARTS.map((part) => [part, unread.includes(part) ? picture[part] : body[part]])) as Pick<Picture, keyof typeof OUTPUT>;
+  const kept = <T>(before: Array<T | null>, now: unknown[], each: (output: unknown) => boolean): Array<T | null> => now.map((output, at) => (each(output) ? (output as T | null) : (before[at] ?? null)));
+  const { state, project } = body;
+  return {
+    parts: {
+      ...whole,
+      state: isState(state) ? { ...(state as State), outputs: kept(picture.state.outputs, state.outputs, isOutput) } : picture.state,
+      project: isProject(project) ? { ...(project as Project), outputs: kept(picture.project.outputs, project.outputs, isProjectOutput) } : picture.project,
+    },
+    unread,
+  };
 }
 
 /** The lights after a change: a changed light replaces the one before, and a light that holds no part goes. */
