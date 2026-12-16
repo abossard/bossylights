@@ -7,3 +7,6 @@ target/
 /shell/gen
 .playwright-mcp/
 /harness/out
+
+# Music of the owner: never commit (owner, 2026-12-16)
+/.music/
