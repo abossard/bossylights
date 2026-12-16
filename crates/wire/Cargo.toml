@@ -12,6 +12,7 @@ workspace = true
 [dependencies]
 engine-core = { path = "../engine-core" }
 fixture-library = { path = "../fixture-library" } # why a definition file failed
+rig = { path = "../rig" } # the lowered mode that the controls of a patched fixture come from
 serde = { version = "1.0.229", default-features = false, features = ["derive", "alloc"] }
 ts-rs = { version = "12.0.1", optional = true } # only the generator test turns it on
 

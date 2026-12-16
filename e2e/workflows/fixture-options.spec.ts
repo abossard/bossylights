@@ -337,7 +337,7 @@ async function press(fader: Locator, key: string, degrees: number) {
 // FIXT-DIMMER-CURVE (Q11, A 12): the dimmer and the Mover at full give 255. In the options of the dimmer the curve is Linear and the maximum intensity is 100 at first.
 // A maximum intensity of 50% gives 128 at full, and 64 at 50% intensity. Square law gives the square of the intensity: 50% with the maximum at 50% gives 32,
 // 50% with the maximum at 100% gives 64, and 80% gives 163. Linear at 80% gives 204. The Mover has no options, so it stays at 255 on 1/6 and 1/14.
-test("set a home value in the options of a fixture, pan and tilt limits in the options of the Mover, and a dimmer curve and a maximum intensity in the options of the dimmer: the output sends the home value at rest, a pan or tilt outside the limits as the limit, and the intensity through the curve and the maximum", { tag: ["@FIXT-HOME", "@FIXT-PAN-TILT-LIMITS", "@FIXT-DIMMER-CURVE"] }, async ({ page, engine: ENGINE }) => {
+test("set a home value in the options of a fixture, pan and tilt limits in the options of the Mover, and a dimmer curve and a maximum intensity in the options of the dimmer: the output sends the home value at rest, a pan or tilt outside the limits as the limit, and the intensity through the curve and the maximum", { tag: ["@FIXT-HOME", "@FIXT-PAN-TILT-LIMITS", "@FIXT-DIMMER-CURVE", "@CONTROLS-WIRE"] }, async ({ page, engine: ENGINE }) => {
   const udp = createSocket("udp4");
   await new Promise<void>((bound) => udp.bind(0, "127.0.0.1", bound));
   const to = `127.0.0.1:${udp.address().port}`;

@@ -34,6 +34,7 @@ use core::net::SocketAddrV4;
 mod controls;
 mod health;
 mod library;
+mod lowering;
 
 pub use controls::{
     Axis, Band, Cell, Change, ChannelFollows, ChannelRule, ChoiceItem, ColourPart, Control,
@@ -45,8 +46,9 @@ pub use health::{
 };
 pub use library::{
     Asked, ChannelFunction, Failure, FixtureKind, LeftOutLayout, Library, Match, ModeChannels,
-    ModeSize, NamedChannel, Why,
+    ModeSize, NamedChannel, Why, function,
 };
+pub use lowering::{cells, lowered_fixture};
 
 use engine_core::{
     Button, ChannelLevel, ChannelNumbers, ColourPalette, Command, GrabId, GroupMaster, Grouped,

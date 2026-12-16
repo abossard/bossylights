@@ -1,6 +1,6 @@
 //! The controls of one patched fixture, as `Controls` answers them (#396): every channel in
 //! exactly one control, the controls in cells, and the rules of each channel. Plain data
-//! that borrows the patched mode; `crates/engine-server` fills it in from the lowered mode.
+//! that borrows the patched mode; `lowering` fills it in from the lowered mode.
 
 use crate::library::ChannelFunction;
 use alloc::vec::Vec;

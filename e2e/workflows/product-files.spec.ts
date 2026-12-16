@@ -294,3 +294,72 @@ test(
     expect.soft(run.status, `the tests of the tools fail:\n${run.stdout.split("\n").filter((line) => /^\s*not ok|^# (?:fail|pass)/.test(line)).join("\n")}`).toBe(0);
   },
 );
+
+const WIRE = "crates/wire";
+/** The macros of `alloc` and the types of `alloc` that code with no `std` has to import: a name here that code uses needs a path that starts with `alloc::`. */
+const ALLOC_TYPES = ["Vec", "String", "Box", "BTreeMap", "BTreeSet", "ToString"];
+const ALLOC_MACROS = ["vec", "format"];
+
+/** The names under the table `[dependencies]` of a manifest. */
+const dependenciesOf = (manifest: string): string[] =>
+  [...(manifest.split(/^\[dependencies\]\s*$/m)[1]?.split(/^\[/m)[0] ?? "").matchAll(/^([\w-]+)\s*=/gm)].map((found) => found[1]);
+
+test(
+  "`controls.rs` and its function `function` are in `wire`, not in `engine-server`: `wire` has no `std` and imports from `alloc`, `rig` is a direct dependency of `wire` in its manifest and in the layers, `wire` stays a calculation crate, and no crate loops back to another",
+  { tag: ["@CONTROLS-WIRE"] },
+  () => {
+    const server = codeUnder(SERVER_SRC);
+    const wire = codeUnder(join(WIRE, "src"));
+    expect(server.length, `${SERVER_SRC} has source files`).toBeGreaterThan(0);
+    expect(wire.length, `${WIRE}/src has source files`).toBeGreaterThan(0);
+
+    // The file is gone from `engine-server`, with no module for it and no function of it. The Rust tests of the 10 `Controls` cases and of `Fixture` stay at the edge of the server.
+    const lib = server.find(({ path }) => path === SERVER)?.code ?? "";
+    expect.soft(existsSync("crates/engine-server/src/controls.rs"), "crates/engine-server/src/controls.rs is moved to `wire`").toBe(false);
+    expect.soft(lib, `${SERVER} declares no module \`controls\``).not.toMatch(/^[ \t]*(?:pub(?:\([^)]*\))?\s+)?mod\s+controls\b/m);
+    for (const name of ["function", "cells", "lowered_fixture"]) {
+      const definition = new RegExp(`\\bfn\\s+${name}\\b`);
+      expect.soft(server.filter(({ code }) => definition.test(code)).map(({ path }) => path), `\`fn ${name}\` is not in the source of engine-server`).toEqual([]);
+      expect.soft(wire.filter(({ code }) => definition.test(code)).length, `\`fn ${name}\` is in the source of wire`).toBe(1);
+    }
+
+    // `wire` has no `std`: the build with `no_std` is the build of the product, and the tests of `wire` turn `std` on, so a missing import shows only here.
+    const wireCode = wire.map(({ code }) => code).join("\n");
+    const crates = Object.keys(LAYERS);
+    const rule = sourceRule as (name: string, kind: string, source: string, crates: string[]) => string[];
+    expect.soft(rule("wire", "calc", wireCode, crates), "wire has no std and re-exports no crate").toEqual([]);
+    for (const { path, code } of wire) {
+      expect.soft(code.match(/\bstd::/)?.[0], `${path} uses \`std::\`: use \`alloc::\` or \`core::\``).toBeUndefined();
+      const body = code.replace(USE_STATEMENT, "");
+      const imported = [...code.matchAll(USE_STATEMENT)].flatMap((found) => leaves(found[0].replace(/^[ \t]*(?:pub(?:\([^)]*\))?\s+)?use\s+/, "").replace(/;$/, "")));
+      for (const name of ALLOC_TYPES) {
+        if (!new RegExp(`(?<![:\\w])${name}\\b`).test(body)) continue;
+        const named = imported.some((path) => path.startsWith("alloc::") && path.endsWith(`::${name}`)) || new RegExp(`alloc::[\\w:]*\\b${name}\\b`).test(body);
+        expect.soft(named, `${path} uses \`${name}\` with no import from \`alloc\``).toBe(true);
+      }
+      for (const name of ALLOC_MACROS) {
+        if (!new RegExp(`(?<![:\\w])${name}!`).test(body)) continue;
+        const named = imported.includes(`alloc::${name}`) || new RegExp(`alloc::${name}!`).test(body);
+        expect.soft(named, `${path} uses \`${name}!\` with no import of \`alloc::${name}\``).toBe(true);
+      }
+    }
+
+    // `rig` is a direct dependency of `wire`, in the manifest and in the layers, with the same names in both. `wire` keeps its kind: a calculation.
+    const layers = LAYERS as Record<string, { kind: string; deps: string[] }>;
+    const manifest = dependenciesOf(readFileSync(join(WIRE, "Cargo.toml"), "utf8"));
+    expect.soft(manifest, `${WIRE}/Cargo.toml lists \`rig\` under [dependencies]`).toContain("rig");
+    expect.soft(layers.wire?.deps, "scripts/layers.mjs allows the edge wire -> rig").toContain("rig");
+    expect.soft([...manifest].sort(), "the dependencies of wire in the manifest are the dependencies of wire in the layers").toEqual([...(layers.wire?.deps ?? [])].sort());
+    expect.soft(layers.wire?.kind, "wire stays a crate with no action").toBe("calc");
+
+    // No loop: no crate reaches itself over the allowed edges. `engine-server` depends on `wire`, so `wire` must not depend on `engine-server`.
+    const reach = (from: string, seen = new Set<string>()): Set<string> => {
+      for (const next of layers[from]?.deps ?? []) {
+        if (layers[next] && !seen.has(next)) reach(next, seen.add(next));
+      }
+      return seen;
+    };
+    expect.soft(layers["engine-server"]?.deps, "engine-server depends on wire").toContain("wire");
+    expect.soft(Object.keys(layers).filter((name) => reach(name).has(name)), "each crate that reaches itself over its dependencies").toEqual([]);
+  },
+);

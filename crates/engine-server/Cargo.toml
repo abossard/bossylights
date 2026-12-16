@@ -31,7 +31,7 @@ looks = { path = "../looks" }
 outputs = { path = "../outputs" } # the adapters and the DDP devices that output setup lists
 wire = { path = "../wire" } # the messages it moves
 fixture-library = { path = "../fixture-library" }
-rig = { path = "../rig" } # the controls of a patched fixture (#396)
+rig = { path = "../rig" }
 show-file = { path = "../show-file" }
 axum = { version = "0.8.9", default-features = false, features = ["http1", "tokio", "ws"] }
 serde_json = "1.0.154"

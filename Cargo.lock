@@ -4954,6 +4954,7 @@ version = "0.0.0"
 dependencies = [
  "engine-core",
  "fixture-library",
+ "rig",
  "serde",
  "serde_json",
  "ts-rs",

@@ -13,6 +13,13 @@
 //! one universe, are one run: a strip of 170 pixels is one row.
 
 use crate::library::function;
+use crate::{
+    Axis, Band, Cell, Change, ChannelFollows, ChannelRule, ChoiceItem, ColourPart, Control,
+    ControlValue, Degrees, Direction, Does, Pace, RangeColour, Sense, Ties, Turn,
+};
+use alloc::collections::{BTreeMap, BTreeSet};
+use alloc::vec;
+use alloc::vec::Vec;
 use engine_core::{
     Brightness, ChannelNumbers, Field, Follows, LightNumber, Lights, Pair, Refusal, Target,
 };
@@ -21,11 +28,6 @@ use fixture_library::{
 };
 use rig::Patch;
 use rig::channels::{self, Config, Lowered, Shape, Slot, Ties as RigTies};
-use std::collections::{BTreeMap, BTreeSet};
-use wire::{
-    Axis, Band, Cell, Change, ChannelFollows, ChannelRule, ChoiceItem, ColourPart, Control,
-    ControlValue, Degrees, Direction, Does, Pace, RangeColour, Sense, Ties, Turn,
-};
 
 /// One channel of the mode: where it is, what the file says, how the rig lowered it.
 #[derive(Clone, Copy)]
@@ -40,7 +42,7 @@ struct Info<'a> {
 
 /// Lower the requested fixture for a Controls reply. Use the same compiled dimmer
 /// fields that the Mixer uses, and the brightness setting from the same frame as `patch`.
-pub(crate) fn lowered_fixture(
+pub fn lowered_fixture(
     patch: &Patch,
     fixture: u16,
     brightness: Brightness,
@@ -63,7 +65,7 @@ pub(crate) fn lowered_fixture(
 /// The cells of `mode` lowered as `lowered`: the fixture's own first, then each cell in
 /// order, neighbours in runs. `roles` holds each channel's [`Channel::role`], in mode order.
 /// `None` only for a channel past the last universe, which a patched fixture never has.
-pub(crate) fn cells<'a>(
+pub fn cells<'a>(
     mode: &'a Mode,
     roles: &'a [Function],
     lowered: &'a Lowered,

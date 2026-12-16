@@ -20,8 +20,8 @@ use std::sync::Arc;
 use std::thread;
 use tokio::sync::watch;
 use wire::{
-    Asked, ChannelFunction, Failure, FixtureKind, LeftOutLayout, Library, MATCHES, Match,
-    ModeChannels, ModeSize, NamedChannel, Reply, Why,
+    Asked, Failure, FixtureKind, LeftOutLayout, Library, MATCHES, Match, ModeChannels, ModeSize,
+    NamedChannel, Reply, Why,
 };
 
 /// Where reading the folder is, and what it read.
@@ -323,7 +323,7 @@ impl Shelf {
                     .zip(roles)
                     .map(|(channel, role)| NamedChannel {
                         name: &channel.name,
-                        function: function(role),
+                        function: wire::function(role),
                     })
                     .collect()
             })
@@ -399,43 +399,5 @@ fn kind(kind: &Kind) -> FixtureKind<'_> {
         Kind::Smoke => FixtureKind::Smoke,
         Kind::Strobe => FixtureKind::Strobe,
         Kind::Unlisted(name) => FixtureKind::Unlisted { name },
-    }
-}
-
-pub(crate) fn function(function: &Function) -> ChannelFunction<'_> {
-    match function {
-        Function::Dimmer => ChannelFunction::Dimmer,
-        Function::Red => ChannelFunction::Red,
-        Function::Green => ChannelFunction::Green,
-        Function::Blue => ChannelFunction::Blue,
-        Function::White => ChannelFunction::White,
-        Function::Amber => ChannelFunction::Amber,
-        Function::Uv => ChannelFunction::Uv,
-        Function::Indigo => ChannelFunction::Indigo,
-        Function::Lime => ChannelFunction::Lime,
-        Function::Cyan => ChannelFunction::Cyan,
-        Function::Magenta => ChannelFunction::Magenta,
-        Function::Yellow => ChannelFunction::Yellow,
-        Function::Hue => ChannelFunction::Hue,
-        Function::Saturation => ChannelFunction::Saturation,
-        Function::Lightness => ChannelFunction::Lightness,
-        Function::Value => ChannelFunction::Value,
-        Function::ColorTemperature => ChannelFunction::ColorTemperature,
-        Function::Pan => ChannelFunction::Pan,
-        Function::Tilt => ChannelFunction::Tilt,
-        Function::Zoom => ChannelFunction::Zoom,
-        Function::Focus => ChannelFunction::Focus,
-        Function::Iris => ChannelFunction::Iris,
-        Function::Frost => ChannelFunction::Frost,
-        Function::Gobo => ChannelFunction::Gobo,
-        Function::ColorWheel => ChannelFunction::ColorWheel,
-        Function::Strobe => ChannelFunction::Strobe,
-        Function::Shutter => ChannelFunction::Shutter,
-        Function::Prism => ChannelFunction::Prism,
-        Function::Speed => ChannelFunction::Speed,
-        Function::Effect => ChannelFunction::Effect,
-        Function::Control => ChannelFunction::Control,
-        Function::NoFunction => ChannelFunction::NoFunction,
-        Function::Other(name) => ChannelFunction::Other { name },
     }
 }

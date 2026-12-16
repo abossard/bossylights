@@ -27,7 +27,6 @@
 #![forbid(unsafe_code)]
 
 mod clock;
-mod controls;
 mod end;
 mod found;
 mod health;
@@ -1550,14 +1549,14 @@ fn fixture_controls(
     fixture: u16,
     brightness: engine_core::Brightness,
 ) -> Option<String> {
-    let lowered = controls::lowered_fixture(patch, fixture, brightness);
+    let lowered = wire::lowered_fixture(patch, fixture, brightness);
     let cells = lowered.and_then(|(mode, lowered)| {
         let roles: Vec<_> = mode
             .channels
             .iter()
             .map(fixture_library::Channel::role)
             .collect();
-        controls::cells(mode, &roles, &lowered)
+        wire::cells(mode, &roles, &lowered)
             .map(|cells| {
                 json(&Reply::Controls {
                     fixture,
