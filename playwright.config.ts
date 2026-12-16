@@ -6,8 +6,8 @@ import { UI, UI_PORT } from "./e2e/ports";
 export default defineConfig({
   testDir: "e2e",
   fullyParallel: true,
-  // No time limit for a test and none for an expect: a test ends on its event.
-  timeout: 0,
+  // A limit of 30 minutes for a test only catches a hang (HANG-STOP). An expect has no limit: a test ends on its event.
+  timeout: 1_800_000,
   expect: { timeout: 0 },
   // One cargo build of the shell and the engine before the workers start (`e2e/programs.ts`).
   globalSetup: "./e2e/programs.ts",

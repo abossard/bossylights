@@ -5,7 +5,7 @@ import { expect, test } from "../engine";
 import { useLayout } from "../layout";
 
 // TEST-LIMITS-UI (DP10 monitoring, DP9 playback): no test and no wait of the browser tests has a time limit that no requirement gives.
-// Playwright has no limit for a test and no limit for an expect. A test file has no limit of its own, and a wait has no `timeout` option.
+// Playwright gives a test a limit that only catches a hang, and no limit for an expect. A test file has no limit of its own, and a wait has no `timeout` option.
 // A time that the product keeps stays: a fade time. The virtual clock of a test has no time of its own (CLOCK-CHECK-DELTAS):
 // `clock.advance` waits for the frames that each output wrote, by their count, and an unplugged device still fails it with the part of the lost frames.
 // A press in the UI still gives the same DMX values at the output: the operator finds a DDP device, adds its output and patches a dimmer at full, and waits with no limit.
@@ -49,12 +49,12 @@ const TIMED = ["e2e/clock.spec.ts", "e2e/frames.spec.ts", "e2e/status.spec.ts", 
 const VIRTUAL = ["e2e/frames.spec.ts", "e2e/status.spec.ts"];
 
 test(
-  "no test and no wait of e2e/ has a time limit that no requirement gives: Playwright has no limit for a test and for an expect, and a press in the UI still gives the same DMX values at the output",
+  "no test and no wait of e2e/ has a time limit that no requirement gives: Playwright has a limit that only catches a hang for a test and no limit for an expect, and a press in the UI still gives the same DMX values at the output",
   { tag: ["@TEST-LIMITS-UI", "@CLOCK-CHECK-DELTAS"] },
   async ({ page, engine: ENGINE, network, clock }, testInfo) => {
-    // Playwright: the limit of a test is 0, which is no limit, and the limit of an expect is 0 too.
-    expect.soft(testInfo.project.timeout, "the limit of a test in playwright.config.ts").toBe(0);
-    expect.soft(testInfo.timeout, "the limit of this test").toBe(0);
+    // Playwright: the limit of a test is 30 minutes, a limit that only catches a hang (HANG-STOP). The limit of an expect is 0, which is no limit.
+    expect.soft(testInfo.project.timeout, "the limit of a test in playwright.config.ts").toBe(1_800_000);
+    expect.soft(testInfo.timeout, "the limit of this test").toBe(1_800_000);
     expect.soft(readFileSync("playwright.config.ts", "utf8"), "playwright.config.ts sets the limit of an expect to 0").toMatch(/\bexpect\s*:\s*\{\s*timeout\s*:\s*0\s*,?\s*\}/);
 
     // Each file in e2e/ has no limit of time for a test and no option of time for a wait. Only a limit of 0 is there.
