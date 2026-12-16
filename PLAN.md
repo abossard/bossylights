@@ -414,6 +414,19 @@ Older entries are in `PLAN-HISTORY.md`.
   - A Fable session fills 300k tokens in 20 to 40 minutes. Start the next session from its `HANDOVER.md` when it mails its stop, after `tuios wait-for agent-state ... --until idle,done`.
 - Next: `build-plan --once` from DESK-PARTS. Between 2 items, a worker pane can build HANG-STOP and RUN-WORDS. In the morning: the answers of the owner, then the new item texts of the side job into `PLAN.md`.
 
+### 2026-12-16, orchestrator 14
+
+- Done (each on `origin/main`): DESK-PARTS in 7 slices (VIEW-HEAD `66ed9ed2`, LAYOUT-BUTTON-EDGE `2a47e9ee`, ARRANGE-COVER `7f381cfe`, TOOL-EDGE `ce81d6c6`, PROGRAMMER-PINK `827654a0`, OUTPUT-LAMP `cd1d753a`, STORED-GREEN `da515028`), HANG-STOP part 1 `32aed199` (the checkbox stays open for part 2), RUN-WORDS `410699f6`, DECODE-PARTS in 4 slices (`e5758855`): EXECUTE-PART-FAULT `a0773985`, OUTPUT-PART-FAULT `65f6d6d3`. Each review passed at the first try. `node --test harness/run.test.mjs`: 157 pass.
+- Owner rules (2026-12-16): the owner answers only on an interactive artifact with a database, not in the chat. The page is "Bossylights: open questions" (slug `e8acd892-2215-4452-99dd-e2cdc458683e`, `harness/out/owner-questions/ARTIFACT.md`). Read the answers with `db_list`, collection `answers`. The owner allowed the close of 31 panes at rest.
+- Open for the owner, all on the page (33 questions): HANG-STOP part 2 (a check of the locked test `e2e/workflows/test-limits-ui.spec.ts:56`); `npm run test:checks` fails since REC-FRAMES (`scripts/check-timing.mjs` refuses `e2e/frames.ts:18-19`, and the full test run runs only `npm run test:e2e`); the side job questions and the new item texts of PORT-REFS, BEAT-AUDIO, FX-2D, FX-MOVE, VISUALIZER and CRATES-IN.
+- Side job: `parallel-crates-8` mails that 6 crates are ready for CRATES-IN (level 5, not run). Plan version 2 moves them only directly before the first plug-in item.
+- Traps:
+  - HANG-STOP part 1 works: in LAYOUT-BUTTON-EDGE the check that a new test fails first printed no line for 5 minutes, and the script stopped it and continued.
+  - "no answer from the pane test after 60 minutes" while the pane still works (TOOL-EDGE): wait with `tuios wait-for agent-state ... --until idle,done,needs_input`, run `check-answer`, then start `build-plan` again.
+  - 2 full test runs took 715 s (OUTPUT-LAMP) and 451 s (OUTPUT-PART-FAULT). The other runs took 233 to 285 s. The cause is not known.
+  - The scout passes its context limit in each step now (ctxMax 313k to 410k), so each item starts a fresh scout.
+- Next: `build-plan --once` from PROGRAMMER-PART-FAULT. At each item boundary, read the answers of the page and apply them.
+
 ## 6. Removed code: where to find it
 
 The list is in `PLAN-HISTORY.md`.
