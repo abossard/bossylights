@@ -1260,6 +1260,66 @@ async function expectCovers(page: Page, views: DataView[], where: string) {
   }
 }
 
+/**
+ * The cover of each view of `regions` shows the name of its view and the size of its region, for example "9 by 8": columns, then rows (ARRANGE-COVER, owner, 2026-12-14).
+ * Each text shows in full inside the cover and no text lies on another, with the cover selected or not, also in a region of 1 column or 1 row. The reads do not wait.
+ */
+async function expectCoverTexts(page: Page, regions: Regions, where: string) {
+  for (const [view, [, , columns, rows]] of Object.entries(regions) as Array<[DataView, Region]>) {
+    const size = `${columns} by ${rows}`;
+    expect(await coverOf(page, view).count(), `${view} has one cover in ${where}`).toBe(1);
+    const { words, problems } = await coverOf(page, view).evaluate((cover: HTMLElement) => {
+      type Box = { left: number; top: number; right: number; bottom: number };
+      const words: string[] = [];
+      const problems: string[] = [];
+      const placed: Array<{ text: string; box: Box; slack: number }> = [];
+      /** The box inside the border of `element`: the part that its text can use. */
+      const innerOf = (element: Element): Box => {
+        const at = element.getBoundingClientRect();
+        return { left: at.left + element.clientLeft, top: at.top + element.clientTop, right: at.left + element.clientLeft + element.clientWidth, bottom: at.top + element.clientTop + element.clientHeight };
+      };
+      if (cover.scrollWidth > cover.clientWidth + 1 || cover.scrollHeight > cover.clientHeight + 1) problems.push("the cover scrolls");
+      const range = document.createRange();
+      const texts = document.createTreeWalker(cover, NodeFilter.SHOW_TEXT);
+      for (let node = texts.nextNode(); node; node = texts.nextNode()) {
+        const text = (node.textContent ?? "").replace(/\s+/g, " ").trim();
+        const element = node.parentElement;
+        if (!text || !element || !element.checkVisibility({ visibilityProperty: true })) continue;
+        words.push(text);
+        range.selectNodeContents(node);
+        const lines = [...range.getClientRects()].filter((line) => line.width > 0 && line.height > 0);
+        if (lines.length === 0) {
+          problems.push(`"${text}" has no box`);
+          continue;
+        }
+        const box: Box = { left: Math.min(...lines.map((line) => line.left)), top: Math.min(...lines.map((line) => line.top)), right: Math.max(...lines.map((line) => line.right)), bottom: Math.max(...lines.map((line) => line.bottom)) };
+        const slack = Math.max(1, 0.1 * parseFloat(getComputedStyle(element).fontSize));
+        placed.push({ text, box, slack });
+        // The text is inside the cover, and inside each part around it that clips: a text that ends with an ellipsis is cut.
+        for (let clip: Element | null = element; clip; clip = clip.parentElement) {
+          const style = getComputedStyle(clip);
+          const clips = clip === cover || (style.display !== "inline" && style.display !== "contents" && (style.overflowX !== "visible" || style.overflowY !== "visible"));
+          const room = innerOf(clip);
+          if (clips && (box.left < room.left - slack || box.right > room.right + slack || box.top < room.top - slack || box.bottom > room.bottom + slack)) problems.push(`"${text}" is not in full inside ${clip === cover ? "the cover" : `${clip.tagName.toLowerCase()}.${clip.classList[0] ?? ""}`}`);
+          if (clip === cover) break;
+        }
+      }
+      for (const [at, a] of placed.entries()) {
+        for (const b of placed.slice(at + 1)) {
+          const slack = Math.max(a.slack, b.slack);
+          const wide = Math.min(a.box.right, b.box.right) - Math.max(a.box.left, b.box.left);
+          const high = Math.min(a.box.bottom, b.box.bottom) - Math.max(a.box.top, b.box.top);
+          if (wide > slack && high > slack) problems.push(`"${a.text}" lies on "${b.text}"`);
+        }
+      }
+      return { words, problems };
+    });
+    const shown = words.join(" ");
+    expect([shown.includes(view), shown.includes(size), shown.replace(view, "").replace(size, "").trim()], `the cover of ${view} shows the name of its view and the size of its region, "${size}", and no other text in ${where}: it shows "${shown}"`).toEqual([true, true, ""]);
+    expect(problems, `each text of the cover of ${view} shows in full inside the cover, and no text lies on another, in ${where}`).toEqual([]);
+  }
+}
+
 /** The cover of `view` is pressed, and no other cover is: the view is selected. */
 async function expectSelected(page: Page, view: DataView | undefined, views: DataView[], where: string) {
   for (const each of views) await expect(coverOf(page, each), `${each} is ${each === view ? "" : "not "}selected ${where}`).toHaveAttribute("aria-pressed", String(each === view));
@@ -1364,7 +1424,7 @@ const EXECUTE_TOOLS = ["Move", "Cue stack options", "Remove", "Used by"] as cons
 // The operator records Cue stack 1 (the Mover at full) and Cue stack 2 (the Mover at 50%), and stops Cue stack 1: the output has 128 on the two dimmer channels of the Mover, and Cue stack 1 starts with 255.
 // REGION-FIT (owner, 2026-12-15): each view fits the region that the operator gives it. The shared check reads it: the show file part of Outputs stays in a region of 3 columns with "Save as…" in it, the group master fader of Masters shows in full in a region of 3 rows,
 // and a strip of 1 row on a grid of 12 rows shows its controls in full. The operator uses the group master and the strips, and the output follows with exact values.
-test("Arrange and Lock are in the line under the bar; with Arrange on, a cover on each view takes the press and the output continues; the Layout options change the size of the selected view by 1 cell for each press, with the neighbour giving its cell, the refusals, the free cells and the strip; Lock refuses Arrange and each change of the layout; each view fits the region that the operator gives it: Outputs in 3 columns with Save as…, the group master of Masters in 3 rows of 12, and a strip of 1 row of 12 in Execute, Masters and Running", { tag: ["@ARRANGE-SIZE", "@ARRANGE-READ", "@REGION-FIT", "@SHOW-FILE-PANE", "@VIEW-HEAD"] }, async ({ page, engine: ENGINE }) => {
+test("Arrange and Lock are in the line under the bar; with Arrange on, a cover on each view takes the press and the output continues; the Layout options change the size of the selected view by 1 cell for each press, with the neighbour giving its cell, the refusals, the free cells and the strip; Lock refuses Arrange and each change of the layout; each view fits the region that the operator gives it: Outputs in 3 columns with Save as…, the group master of Masters in 3 rows of 12, and a strip of 1 row of 12 in Execute, Masters and Running", { tag: ["@ARRANGE-SIZE", "@ARRANGE-READ", "@REGION-FIT", "@SHOW-FILE-PANE", "@VIEW-HEAD", "@ARRANGE-COVER"] }, async ({ page, engine: ENGINE }) => {
   const udp = createSocket("udp4");
   await new Promise<void>((bound) => udp.bind(0, "127.0.0.1", bound));
   const to = `127.0.0.1:${udp.address().port}`;
@@ -1463,12 +1523,14 @@ test("Arrange and Lock are in the line under the bar; with Arrange on, a cover o
     const views: DataView[] = ["Execute", "Masters", "Running"];
     await expectShown(page, REGIONS.Show, "Show with Arrange on");
     await expectCovers(page, views, "Show");
+    await expectCoverTexts(page, REGIONS.Show, "Show with Arrange on and no view selected");
     await output("Arrange changes no value").toEqual(levelsOf(HALF));
 
     // A cover on each view takes the press: a press on the button of Cue stack 1 in Execute starts no cue stack, and a press on Stop or Release all in Running stops nothing.
     // Each press selects its view. Only the controls of the selected view are in the Layout options.
     await pressAt(page, stackButton("Cue stack 1"));
     await expectSelected(page, "Execute", views, "after the press on the button of Cue stack 1");
+    await expectCoverTexts(page, REGIONS.Show, "Show with Execute selected");
     await expect(stackButton("Cue stack 1"), "the press under the cover starts no cue stack").toHaveAttribute("aria-pressed", "false");
     await expect(running.getByRole("listitem")).toHaveCount(1);
     await output("The press under the cover starts no cue stack").toEqual(levelsOf(HALF));
@@ -1516,6 +1578,7 @@ test("Arrange and Lock are in the line under the bar; with Arrange on, a cover o
       else if (!minimum) await expect(page.getByRole("alert").filter({ hasText: "No room" }), `no refusal shows after a change that works: ${where}`).toHaveCount(0);
       await expectShown(page, regions, where, grid);
       await expectCovers(page, Object.keys(regions) as DataView[], where);
+      await expectCoverTexts(page, regions, where);
       for (const [each, [, , , rows]] of Object.entries(regions) as Array<[DataView, Region]>) if (rows === 1) await expectStrip(page, each, where);
       await output(`The output continues: ${where}`).toEqual(levelsOf(HALF));
     };
@@ -1795,7 +1858,7 @@ async function expectWhy(page: Page, lines: Record<string, string>, where: strin
 // SHOW-FILE-PANE (owner, 2026-12-14; desk layout round 3): Show file is a view of its own, in the lists of the Layout options. In Outputs the operator types a path in "Save as…", then Show file does not show, shows again, moves, and changes places with Outputs. It keeps the path while it does not show.
 // WHY-PANE (owner, 2026-12-14; desk layout round 3): Why is a view of its own, in the lists of the Layout options. The layout Patch has Patch at 1, 1, 8, 8 and Why at 9, 1, 4, 8, and Patch has no button Why.
 // The operator presses 1/14 of the Mover on the universe grid: Why names Cue stack 2 on the button in column 2, row 1. Then Why does not show, shows again, moves, and changes places with Patch. It keeps its channel while it does not show.
-test("with Arrange on, Hide view takes the selected view out of the layout and the view keeps its state; a press on a free cell lists the views that do not show and shows one in the free region; View in this region puts a view in the region of the selected view; a press on a free cell moves the selected view; the desk refuses a view that covers another view or goes past the edge, and Lock refuses each change; the output continues", { tag: ["@ARRANGE-VIEWS", "@ARRANGE-READ", "@SHOW-FILE-PANE", "@WHY-PANE", "@VIEW-HEAD"] }, async ({ page, engine: ENGINE }) => {
+test("with Arrange on, Hide view takes the selected view out of the layout and the view keeps its state; a press on a free cell lists the views that do not show and shows one in the free region; View in this region puts a view in the region of the selected view; a press on a free cell moves the selected view; the desk refuses a view that covers another view or goes past the edge, and Lock refuses each change; the output continues", { tag: ["@ARRANGE-VIEWS", "@ARRANGE-READ", "@SHOW-FILE-PANE", "@WHY-PANE", "@VIEW-HEAD", "@ARRANGE-COVER"] }, async ({ page, engine: ENGINE }) => {
   const udp = createSocket("udp4");
   await new Promise<void>((bound) => udp.bind(0, "127.0.0.1", bound));
   const to = `127.0.0.1:${udp.address().port}`;
@@ -1855,6 +1918,7 @@ test("with Arrange on, Hide view takes the selected view out of the layout and t
     const expectLayout = async (regions: Regions, where: string) => {
       await expectShown(page, regions, where);
       await expectCovers(page, Object.keys(regions) as DataView[], where);
+      await expectCoverTexts(page, regions, where);
       for (const view of DATA_VIEWS) if (!(view in regions)) await expectHidden(page, view, where);
       await output(`The output continues: ${where}`).toEqual(levelsOf(playing));
     };
@@ -1974,6 +2038,7 @@ test("with Arrange on, Hide view takes the selected view out of the layout and t
     await toggle(arrangeOf(page), true);
     await expectShown(page, current, "Outputs with Arrange on");
     await expectCovers(page, Object.keys(current) as DataView[], "Outputs with Arrange on");
+    await expectCoverTexts(page, current, "Outputs with Arrange on");
     for (const row of OUTPUTS_ROWS) await arrange(row);
     await expect(typed, "Show file keeps the path that the operator typed while it does not show").toHaveValue(TYPED_PATH);
     await expect(line.getByTestId(`debug-${OUTPUT}`), "Outputs keeps Debug on while Show file moves").toHaveCount(1);
@@ -1995,6 +2060,7 @@ test("with Arrange on, Hide view takes the selected view out of the layout and t
     await toggle(arrangeOf(page), true);
     await expectShown(page, current, "Patch with Arrange on");
     await expectCovers(page, ["Patch", "Why"], "Patch with Arrange on");
+    await expectCoverTexts(page, current, "Patch with Arrange on");
     for (const row of PATCH_ROWS) await arrange(row);
     await toggle(arrangeOf(page), false);
     await expectShown(page, current, "Patch after Arrange off");
@@ -2108,7 +2174,7 @@ const GRID_LEAST: GridRow[] = [
 // WHY-PANE (owner, 2026-12-14; desk layout round 3): the operator presses 1/14 of the Mover in Patch. In Stage, with Arrange on, Why takes the region of Running, and Store layout stores Stage in its place.
 // Why in Stage is live: Cue stack 1 starts and Why names it, the Mover is at full; it stops and Why names Cue stack 2 again. A new engine that opens a copy of the show file shows Stage with Why in the same region, and Why asks for a channel again.
 // A press on 1/14 in Patch gives the same lines in Stage, and the Mover has the same DMX values as in the first engine.
-test("with Arrange on, the Layout options step the columns and rows of the layout that shows by 1 cell for each press, with free new columns and rows, the limits of 6 to 16 columns and 4 to 12 rows, the refusal of a step that cuts a view, and Lock; the output continues, and + keeps the grid in the show file", { tag: ["@LAYOUT-GRID", "@STORE-AGAIN", "@ARRANGE-READ", "@LAST-COLUMN-TEXT", "@SHOW-FILE-PANE", "@WHY-PANE", "@VIEW-HEAD"] }, async ({ page, openShow }, testInfo) => {
+test("with Arrange on, the Layout options step the columns and rows of the layout that shows by 1 cell for each press, with free new columns and rows, the limits of 6 to 16 columns and 4 to 12 rows, the refusal of a step that cuts a view, and Lock; the output continues, and + keeps the grid in the show file", { tag: ["@LAYOUT-GRID", "@STORE-AGAIN", "@ARRANGE-READ", "@LAST-COLUMN-TEXT", "@SHOW-FILE-PANE", "@WHY-PANE", "@VIEW-HEAD", "@ARRANGE-COVER"] }, async ({ page, openShow }, testInfo) => {
   const udp = createSocket("udp4");
   await new Promise<void>((bound) => udp.bind(0, "127.0.0.1", bound));
   const to = `127.0.0.1:${udp.address().port}`;
@@ -2177,6 +2243,7 @@ test("with Arrange on, the Layout options step the columns and rows of the layou
     const expectLayout = async (regions: Regions, grid: Grid, where: string) => {
       await expectShown(page, regions, where, grid);
       await expectCovers(page, Object.keys(regions) as DataView[], where);
+      await expectCoverTexts(page, regions, where);
       for (const view of DATA_VIEWS) if (!(view in regions)) await expectHidden(page, view, where);
       await expectFree(page, grid, regions, where);
       await output(`The output continues: ${where}`).toEqual(levelsOf(HALF));
@@ -2272,6 +2339,7 @@ test("with Arrange on, the Layout options step the columns and rows of the layou
     await pressCell(page, [7, 6]);
     await expectShown(page, OUTPUTS_MOVED, "Outputs with Show file moved to column 7");
     await expectCovers(page, ["Outputs", "Show file"], "Outputs with Show file moved");
+    await expectCoverTexts(page, OUTPUTS_MOVED, "Outputs with Show file moved");
     await output("Arrange in Outputs changes no value").toEqual(levelsOf(HALF));
     await storeOf(page).click();
     await toggle(arrangeOf(page), false);
@@ -2297,6 +2365,7 @@ test("with Arrange on, the Layout options step the columns and rows of the layou
     await viewButton(page, "Why").click();
     await expectShown(page, STAGE_WHY, "Stage with Why in the region of Running");
     await expectCovers(page, ["Execute", "Why"], "Stage with Why in the region of Running");
+    await expectCoverTexts(page, STAGE_WHY, "Stage with Why in the region of Running");
     await expectWhy(page, WHY_CUE_STACK_2, "in Stage: the channel that the press in Patch selected");
     await output("Arrange in Stage changes no value").toEqual(levelsOf(HALF));
     await storeOf(page).click();
@@ -2345,6 +2414,12 @@ test("with Arrange on, the Layout options step the columns and rows of the layou
     await showLayout(page, "Outputs");
     await expectShown(page, OUTPUTS_MOVED, "Outputs after the show file opens again");
     await output("The Mover is at rest in Outputs of the new engine", AGAIN).toEqual(levelsOf(0));
+    // ARRANGE-COVER: the covers of the stored regions show the same names and sizes in the new engine, and Arrange changes no value.
+    await toggle(arrangeOf(page), true);
+    await expectCovers(page, Object.keys(OUTPUTS_MOVED) as DataView[], "Outputs after the show file opens again");
+    await expectCoverTexts(page, OUTPUTS_MOVED, "Outputs after the show file opens again");
+    await output("Arrange in Outputs of the new engine changes no value", AGAIN).toEqual(levelsOf(0));
+    await toggle(arrangeOf(page), false);
     await showLayout(page, "Show");
     await stackButton("Cue stack 2").click();
     await expect(stackButton("Cue stack 2")).toHaveAttribute("aria-pressed", "true");
@@ -2353,6 +2428,11 @@ test("with Arrange on, the Layout options step the columns and rows of the layou
     // WHY-PANE: Stage shows Execute and Why in the stored regions. Why asks for a channel in the new engine. A press on 1/14 in Patch gives the same lines in Stage, and the Mover has the same DMX values as in the first engine.
     await showLayout(page, "Stage");
     await expectShown(page, STAGE_WHY, "Stage after the show file opens again");
+    await toggle(arrangeOf(page), true);
+    await expectCovers(page, Object.keys(STAGE_WHY) as DataView[], "Stage after the show file opens again");
+    await expectCoverTexts(page, STAGE_WHY, "Stage after the show file opens again");
+    await output("Arrange in Stage of the new engine changes no value: Cue stack 2 plays the Mover at 50%", AGAIN).toEqual(levelsOf(HALF));
+    await toggle(arrangeOf(page), false);
     await expect(VIEWS.Why(page), "Why asks for a channel in the new engine").toContainText(NO_CHANNEL);
     await showLayout(page, "Patch");
     await expectShown(page, REGIONS.Patch, "Patch after the show file opens again");
@@ -2478,7 +2558,7 @@ const removeAnyOf = (page: Page) => edgeOf(page).getByRole("button", { name: /^(
 // The layout buttons are in the group "Layouts", in 2 lines when 1 line is too short. While Lock is on, the desk refuses each of these changes with "The layout is locked."
 // LAYOUT-BUTTON-EDGE (owner, 2026-12-14): in each step a stored layout that does not show has a dashed edge, each other layout button has a solid edge, and the mark of a change that is not stored is pink on the lit paper button, also after the show file opens again.
 // The operator sets the Mover to full in Programmer: it stays at 255 in each step, and the output has the exact value after each press. A new engine that opens a copy of the show file has the same layouts, and the same DMX output.
-test("Store layout stores the layout that shows in its place; + adds a layout with the next free number; the lit layout button has a mark while its layout has a change that is not stored; Rename, Reset layout and Remove layout work in the Layout options and are off where they cannot work; the layout buttons wrap to 2 lines; Lock refuses each change; the show file keeps them", { tag: ["@STORE-AGAIN", "@ARRANGE-READ", "@BAR-ROW", "@VIEW-HEAD", "@LAYOUT-BUTTON-EDGE"] }, async ({ page, engine: ENGINE, show, openShow }, testInfo) => {
+test("Store layout stores the layout that shows in its place; + adds a layout with the next free number; the lit layout button has a mark while its layout has a change that is not stored; Rename, Reset layout and Remove layout work in the Layout options and are off where they cannot work; the layout buttons wrap to 2 lines; Lock refuses each change; the show file keeps them", { tag: ["@STORE-AGAIN", "@ARRANGE-READ", "@BAR-ROW", "@VIEW-HEAD", "@LAYOUT-BUTTON-EDGE", "@ARRANGE-COVER"] }, async ({ page, engine: ENGINE, show, openShow }, testInfo) => {
   const udp = createSocket("udp4");
   await new Promise<void>((bound) => udp.bind(0, "127.0.0.1", bound));
   const to = `127.0.0.1:${udp.address().port}`;
@@ -2808,13 +2888,24 @@ test("Store layout stores the layout that shows in its place; + adds a layout wi
     expect(await ownOf(engine), "the new engine has the same layouts in the same order").toEqual(own.map((each) => each.name));
 
     // Each layout shows its regions: Show has its default regions again (Reset layout was stored), Stage has its stored change, and each layout of the operator has its regions. No layout has the mark.
+    // ARRANGE-COVER: with Arrange on, the cover of each view shows its name and the size of its stored region, and Arrange changes no value.
+    const expectStoredCovers = async (regions: Regions, where: string) => {
+      await arrange(true);
+      await expectCovers(page, Object.keys(regions) as DataView[], where);
+      await expectCoverTexts(page, regions, where);
+      await output(`Arrange changes no value in ${where}`);
+      await arrange(false);
+    };
     await pressLayout("Show");
     await expectDesk("Show", REGIONS.Show, false, "Show after the show file opens again", 2);
+    await expectStoredCovers(REGIONS.Show, "Show after the show file opens again");
     await pressLayout("Stage");
     await expectDesk("Stage", STAGE_NARROW, false, "Stage after the show file opens again", 2);
+    await expectStoredCovers(STAGE_NARROW, "Stage after the show file opens again");
     for (const { name, regions } of own) {
       await pressLayout(name);
       await expectDesk(name, regions, false, `${name} after the show file opens again`, 2);
+      await expectStoredCovers(regions, `${name} after the show file opens again`);
     }
 
     // A layout of the operator works after the restart: the one that shows Programmer lets the operator select the Mover and set its intensity to full. The output has 255 on its two dimmer channels.

@@ -101,6 +101,32 @@
 .k-view-head { display: flex; align-items: center; height: var(--head); padding: 0 var(--sp-2); background: var(--s1); }
 .k-view-head h2 { min-width: 0; margin: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: 800 calc(var(--head) * 0.62) / 1.2 var(--font-display); letter-spacing: 0.03em; color: var(--mute); }
 
+/*
+ * ---- Cover: the veil of Arrange on a view. It shows the name of the view and the size of its region, and takes the press.
+ * Its box is a size container: the text sizes come from the box, so the text fits in a region of 1 column or 1 row. The width gives the size for the number of characters (--chars),
+ * the height gives the size for 2 lines. The name and the size share a line when the box is wide enough, else the size wraps under the name.
+ */
+.k-cover {
+  container-type: size;
+  display: flex;
+  flex-flow: row wrap;
+  align-content: center;
+  align-items: center;
+  justify-content: center;
+  column-gap: var(--sp-1);
+  padding: 0;
+  overflow: hidden;
+  background: color-mix(in oklab, var(--bg) 62%, transparent);
+  border: var(--rule) dashed var(--paper);
+  color: var(--paper);
+  font: inherit;
+  cursor: pointer;
+}
+.k-cover[aria-pressed="true"] { background: color-mix(in oklab, var(--paper) 16%, transparent); border: 4px solid var(--paper); }
+.k-cover b { padding: 0 0.3em; background: var(--bg); white-space: nowrap; font: 800 min(var(--display-md), 45cqh, calc(100cqw / (var(--chars) * 0.58 + 0.6))) / 1.2 var(--font-display); letter-spacing: 0.03em; }
+.k-cover[aria-pressed="true"] b { background: var(--paper); color: var(--ink); }
+.k-cover span { padding: 0 0.3em; background: var(--bg); white-space: nowrap; font: 700 min(var(--text-sm), 32cqh, calc(100cqw / (var(--chars) * 0.5 + 0.6))) / 1.2 var(--font-ui); font-stretch: var(--tight); color: var(--mute); }
+
 /* ---- Button: action and toggle */
 .k-btn {
   position: relative;

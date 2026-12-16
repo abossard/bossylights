@@ -14,7 +14,7 @@ import { ShowFileControls } from "./ShowFileControls";
 import { commandError } from "./PlaybackControls";
 import { connectEngine, engineAddress, type Engine } from "./engine";
 import type { ChannelNumbers, Reply, StoredLayout, View } from "./engine-api";
-import { Button, Field, named, offWith, Picker, ViewHead } from "./kit/index";
+import { Button, Cover, Field, named, offWith, Picker, ViewHead } from "./kit/index";
 import { ENGINE_GONE } from "./kit/situations";
 import { adapterName, freeOutput, outputLines, sentLevels, sentText } from "./picture";
 import "./style.css";
@@ -238,8 +238,8 @@ function App() {
           <ViewHead name={props.view} />
         </Show>
         {props.children}
-        <Show when={arranging() && place()}>
-          <button type="button" class="cover" aria-label={`Arrange: ${props.view}`} aria-pressed={arrangement.view() === props.view} onClick={() => arrangement.select(props.view)} />
+        <Show when={arranging() && region()}>
+          {(at) => <Cover name={props.view} columns={at()[2]} rows={at()[3]} selected={arrangement.view() === props.view} onPress={() => arrangement.select(props.view)} />}
         </Show>
       </div>
     );

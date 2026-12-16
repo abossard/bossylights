@@ -14,11 +14,12 @@
 // | Handle    | the edge of a thing: only dragged         | edge, corner                            |
 // | Preview   | see it before it plays. Never pressed     | matrix                                  |
 //
-// ViewHead and LayoutButton are parts of the desk and not controls, so they are not in the table: the name of a view at the top of its pane, and the button of one layout in the bar (a Button with props).
+// ViewHead, Cover and LayoutButton are parts of the desk and not controls, so they are not in the table: the name of a view at the top of its pane, the cover of Arrange on a view, and the button of one layout in the bar (a Button with props).
 import "./kit.css";
 
 export { Block, type BlockProps } from "./Block.tsx";
 export { Button, type ButtonProps, type ToggleMark, type ToggleState } from "./Button.tsx";
+export { Cover } from "./Cover.tsx";
 export { Fader } from "./Fader.tsx";
 export { Field, type FieldProps } from "./Field.tsx";
 export { Handle } from "./Handle.tsx";
