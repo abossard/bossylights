@@ -10,7 +10,8 @@
     "OLD-WORDS": "NIGHT-V1"
   },
   "owner": [
-    "NIGHT-V1"
+    "NIGHT-V1",
+    "CRATES-IN"
   ],
   "needsTest": [
     "Operator workflows"
