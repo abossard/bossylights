@@ -46,10 +46,10 @@ use axum::response::{IntoResponse, Response};
 use axum::routing::get;
 use engine::{Begun, Engine, Hand, ProjectView, Sender, Sends, Snapshot, TickStatus};
 use engine_core::{
-    Button, ChannelLevel, ChannelNumbers, ColourPalette, Command, Definition, GroupMaster, Grouped,
-    HeldLight, Kind, LookChaseOrder, LookFadeOut, LookPriority, LookSoloGroup, LookTiming,
-    OutputNumber, Patched, Position, PositionPalette, Project, ProjectOutput, Real, Refusal, Rgb,
-    SavedLook, ShowFile, StoredLayout, Text,
+    Button, ChannelLevel, ChannelNumbers, ColourPalette, Command, Cue, Definition, GroupMaster,
+    Grouped, HeldLight, Kind, LookChaseOrder, LookFadeOut, LookPriority, LookSoloGroup, LookTiming,
+    OutputNumber, Patched, Play, Position, PositionPalette, Project, ProjectOutput, Real, Refusal,
+    Rgb, SavedLook, ShowFile, StackTiming, StoredLayout, Text,
 };
 use library::Shelf;
 use looks::Looks;
@@ -1501,30 +1501,50 @@ fn answer(
 }
 
 /// The answer to `Why`: what gives `channel` its value in the picture's frame. A play
-/// names its cue stack, the cue that it plays (each cue stack has one cue now), and the
-/// palette that the cue refers to for the channel.
+/// names its cue stack, the cue that it plays, and the palette that the cue refers to for
+/// the channel.
 fn why(picture: &Picture, channel: ChannelNumbers) -> Option<String> {
     let origin = match picture.snapshot.origin(channel) {
         Ok(engine::Origin::Home) => wire::Origin::Home,
         Ok(engine::Origin::Programmer) => wire::Origin::Programmer,
         Ok(engine::Origin::Play(play)) => {
-            let cue = picture
-                .looks
-                .iter()
-                .find(|saved| saved.look == play.look)
-                .and_then(|saved| match &saved.definition {
-                    Definition::Cue(cue) => Some(cue),
-                    Definition::Pattern(_) => None,
-                });
+            let shown = shown_cue(picture, &play);
             wire::Origin::CueStack {
                 look: play.look,
-                cue: cue.map(|_| 1),
-                palette: cue.and_then(|cue| picture.patch.cue_palette(cue, channel)),
+                cue: shown.map(|(number, _)| number),
+                palette: shown.and_then(|(_, cue)| picture.patch.cue_palette(cue, channel)),
             }
         }
         Err(reason) => return json(&Reply::Refused { reason }),
     };
     json(&Reply::Why { channel, origin })
+}
+
+/// The cue that `play` shows, counted from 1, with its values. A cue stack with Cue timing
+/// shows the cue of its last Go or Back, and a cue past the last cue shows as the last cue
+/// (A 55). A cue stack with Chase timing shows Cue 1 for now. A pattern has no cue.
+fn shown_cue<'a>(picture: &'a Picture, play: &Play) -> Option<(u16, &'a Cue)> {
+    let mut cues = picture
+        .looks
+        .iter()
+        .filter(|saved| saved.look == play.look)
+        .filter_map(|saved| match &saved.definition {
+            Definition::Cue(cue) => Some(cue),
+            Definition::Pattern(_) => None,
+        });
+    let last = cues.clone().count().checked_sub(1)?;
+    let timing = picture
+        .timings
+        .iter()
+        .find(|each| each.look == play.look)
+        .map(|each| each.timing)
+        .unwrap_or_default();
+    let at = match timing {
+        StackTiming::Cue => usize::from(play.step.cue).min(last),
+        StackTiming::Chase => 0,
+    };
+    let number = u16::try_from(at).ok()?.checked_add(1)?;
+    cues.nth(at).map(|cue| (number, cue))
 }
 
 /// The answer to `Sent`: the last bytes of the device that the output opened, from the
