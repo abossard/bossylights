@@ -487,7 +487,7 @@ export function Execute(props: { engine: Engine; mode: Signal<Mode | undefined>;
         )}
       </Show>
       <Show when={reason()}>{(why) => <p class="refusal" role="alert">{why()}</p>}</Show>
-      <Unread engine={props.engine} view="Execute" />
+      <Unread engine={props.engine} place="Execute" />
     </section>
   );
 }

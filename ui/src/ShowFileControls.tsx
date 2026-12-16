@@ -112,7 +112,7 @@ export function ShowFileControls(props: { engine: Engine }) {
       <Show when={props.engine.ready() && props.engine.picture()?.show} fallback={<p class="save-status" role="status">Save status unknown</p>}>
         {(show) => <ConnectedShowFile show={show()} save={props.engine.save} />}
       </Show>
-      <Unread engine={props.engine} view="Show file" />
+      <Unread engine={props.engine} place="Show file" />
     </section>
   );
 }

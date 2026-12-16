@@ -1,6 +1,6 @@
 import { createMemo, For, type Accessor, type Signal } from "solid-js";
 import type { Engine } from "./engine";
-import { BlackoutButton, MasterFader } from "./PlaybackControls";
+import { BlackoutButton, MasterFader, Unread } from "./PlaybackControls";
 import { ReleaseButton, type Selection } from "./Programmer";
 import { isDesk } from "./layouts";
 import { Button, LayoutButton, offWith } from "./kit/index";
@@ -11,6 +11,7 @@ import { ENGINE_GONE } from "./kit/situations";
  * A press on a layout button shows its layout as the show file holds it. It changes no value (A 67, A 86). The layout buttons that the operator stored come after the layouts of the desk (A 72).
  * The lit layout button has a mark while its layout has a change that is not stored (A 86). "+" adds a layout from the layout that shows, after the last layout button (A 87).
  * The layout buttons are in one group: they go on a second line when one line is too short.
+ * The fault of the layouts (A 114) is in this group after "+": the bar keeps its height in each layout.
  */
 export function Bar(props: { engine: Engine; names: Accessor<string[]>; layout: Accessor<string>; show: (name: string) => void; changed: boolean; add: () => void; selection: Signal<Selection>; fade: number }) {
   const session = createMemo(() => (props.engine.ready() ? Symbol() : undefined));
@@ -22,6 +23,7 @@ export function Bar(props: { engine: Engine; names: Accessor<string[]>; layout: 
           {(name) => <LayoutButton name={name} lit={props.layout() === name} stored={!isDesk(name)} changed={props.changed} onPress={() => props.show(name)} />}
         </For>
         <Button label="+" {...offWith(props.engine.ready() ? undefined : ENGINE_GONE)} onPress={props.add} />
+        <Unread engine={props.engine} place="Bar" />
       </div>
       <ReleaseButton engine={props.engine} selection={props.selection} fade={props.fade} />
       <MasterFader engine={props.engine} session={session} label="Grand Master" level={props.engine.picture()?.state.master ?? 255} command={(level) => ({ SetMaster: { level } })} />

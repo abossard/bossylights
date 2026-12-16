@@ -267,7 +267,7 @@ function App() {
               <AddOutput engine={engine} />
               <Outputs engine={engine} />
               <FrameView frame={engine.picture()?.frame ?? []} outputs={engine.picture()?.project.outputs ?? []} connected={engine.ready()} />
-              <Unread engine={engine} view="Outputs" />
+              <Unread engine={engine} place="Outputs" />
             </section>
           </Pane>
           <Pane view="Show file">

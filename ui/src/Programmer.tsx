@@ -2,7 +2,7 @@ import { createResource, createSignal, For, Index, Show, type Signal } from "sol
 import type { Engine } from "./engine";
 import type { Cell, Command, Cue, Grid, GridCell, Grouped, HeldLight, Member, Patched, Position, Property, Reply, Rgb, SavedLook, Target } from "./engine-api";
 import { sizeFault, travelOf } from "./Patch";
-import { commandError } from "./PlaybackControls";
+import { commandError, Unread } from "./PlaybackControls";
 import { Button, Fader, Field, offWith } from "./kit/index";
 import { ENGINE_GONE } from "./kit/situations";
 
@@ -326,6 +326,7 @@ export function Programmer(props: { engine: Engine; selection: Signal<Selection>
       </Show>
       <Button filled colour="manual" label="Record" {...offWith(props.engine.ready() ? undefined : ENGINE_GONE)} onPress={() => void record()} />
       <Show when={reason()}>{(why) => <p class="refusal" role="alert">{why()}</p>}</Show>
+      <Unread engine={props.engine} place="Programmer" />
     </section>
   );
 }

@@ -46,7 +46,7 @@ export interface Picture {
   adapters: number;
   /** The IP address of each DDP device that the engine finds now, with its port, in order. */
   ddp: string[];
-  /** The parts that the desk could not read in the last reply that had them (FR10.1). The picture keeps the last good value of each, and each view that reads a part shows a fault (A 112). */
+  /** The parts that the desk could not read in the last reply that had them (FR10.1). The picture keeps the last good value of each, and each place that reads a part shows a fault (A 112, A 114). */
   unread: Part[];
 }
 
@@ -54,8 +54,8 @@ export interface Picture {
  * A reply as the engine sends it: a unit variant as a string, any other as an object of exactly one key
  * (serde's externally tagged form). `Picture` and `Changed` also carry the parts the picture is made of.
  * Anything else is undefined: the engine said something this UI cannot read.
- * A bad part of Execute, of the outputs or of the show in a `Changed` reply does not make the reply unreadable: `receive` takes each part on its own (FR10.1).
- * The same holds for a `Picture` reply when `known` is true: the desk has a picture already, so it can keep the last good value of a bad part of the outputs and the show.
+ * A bad part of Execute, of the outputs, of the show, of the rig or of the programmer in a `Changed` reply does not make the reply unreadable: `receive` takes each part on its own (FR10.1).
+ * The same holds for a `Picture` reply when `known` is true: the desk has a picture already, so it can keep the last good value of a bad part.
  * A first `Picture` with a bad part is unreadable.
  */
 export function decode(text: string, known = false): Reply | undefined {
@@ -70,8 +70,8 @@ export function decode(text: string, known = false): Reply | undefined {
   const keys = Object.keys(value);
   if (keys.length !== 1) return undefined;
   const body = value[keys[0] ?? ""];
-  if (keys[0] === "Picture" && !(isParts(body) && isLooks(body.looks) && EXECUTE_PARTS.every((part) => EXECUTE[part](body[part])) && isLayouts(body.layouts) && (known || (isLevels(body.universes) && unreadOutputs(body).length === 0)))) return undefined;
-  if (keys[0] === "Changed" && !(isParts(body) && (body.looks === null || isLooks(body.looks)) && (body.layouts === null || isLayouts(body.layouts)))) return undefined;
+  if (keys[0] === "Picture" && !(isParts(body) && EXECUTE_PARTS.every((part) => EXECUTE[part](body[part])) && (known || (isLevels(body.universes) && unreadOutputs(body).length === 0 && unreadRig(body).length === 0)))) return undefined;
+  if (keys[0] === "Changed" && !isParts(body)) return undefined;
   if (keys[0] === "Started" && !(isObject(body) && isPlayId(body.play))) return undefined;
   if (keys[0] === "SaveFailed" && !(isObject(body) && typeof body.why === "string" && Object.hasOwn(SAVE_FAILURE, body.why))) return undefined;
   return value as Reply;
@@ -88,7 +88,14 @@ const isColour = (value: unknown): boolean =>
 
 const isSwatches = (value: unknown): boolean => Array.isArray(value) && value.every(isColour);
 
-/** Execute reads the name and number of each cue stack. */
+/** A cue entry: the desk reads its values, the numbers of its palettes. */
+const isEntry = (entry: unknown): boolean => isObject(entry) && isObject(entry.values);
+
+/** A cue: the options of a cue stack read its Fade in, its Hold and its note, Used by reads its entries and `refers_to`. */
+const isCue = (cue: unknown): boolean =>
+  isObject(cue) && Array.isArray(cue.entries) && cue.entries.every(isEntry) && typeof cue.fade_in === "number" && typeof cue.hold === "number" && typeof cue.note === "string" && (cue.refers_to === undefined || Number.isSafeInteger(cue.refers_to));
+
+/** Execute, Running, Programmer and Why read the name and number of each cue stack. */
 function isLook(look: unknown): boolean {
   if (!isObject(look) || !Number.isSafeInteger(look.look) || typeof look.name !== "string") return false;
   if ("pattern" in look) {
@@ -97,13 +104,13 @@ function isLook(look: unknown): boolean {
     const palette = pattern.Wave.palette;
     return "Inline" in palette ? isSwatches(palette.Inline) : isObject(palette.Cue);
   }
-  return "cue" in look && isObject(look.cue) && Array.isArray(look.cue.entries);
+  return "cue" in look && isCue(look.cue);
 }
 
 const isLooks = (looks: unknown): boolean => Array.isArray(looks) && looks.every(isLook);
 
 /** A whole number from 1. */
-const positive = (value: unknown): boolean => Number.isSafeInteger(value) && (value as number) >= 1;
+const positive = (value: unknown): value is number => Number.isSafeInteger(value) && (value as number) >= 1;
 
 /** A page of Execute, or the number of pages: from 1. */
 const isPage = positive;
@@ -161,17 +168,24 @@ export type ExecutePart = keyof typeof EXECUTE;
 
 const EXECUTE_PARTS = Object.keys(EXECUTE) as ExecutePart[];
 
+/** The views by name. A view that is not here is not a view of the desk. */
+const VIEW_NAMES: Record<View, true> = { Execute: true, Masters: true, Running: true, Programmer: true, Patch: true, Outputs: true, "Show file": true, Why: true };
+
+/** The columns and the rows that a layout has at least and at most (A 79). */
+const between = (value: unknown, least: number, most: number): value is number => Number.isSafeInteger(value) && (value as number) >= least && (value as number) <= most;
+
+/** A region of a layout: a view of the desk, at a column, a row, a width and a height that are inside the grid. */
+const isRegion = (region: unknown, columns: number, rows: number): boolean => {
+  if (!isObject(region) || typeof region.view !== "string" || !Object.hasOwn(VIEW_NAMES, region.view) || !Array.isArray(region.at) || region.at.length !== 4) return false;
+  const [column, row, width, height] = region.at as unknown[];
+  return positive(column) && positive(row) && positive(width) && positive(height) && column + width - 1 <= columns && row + height - 1 <= rows;
+};
+
 /** The desk draws each stored layout from its name, its columns, its rows and its regions (A 78). */
 const isLayouts = (layouts: unknown): boolean =>
   Array.isArray(layouts) &&
   layouts.every(
-    (each) =>
-      isObject(each) &&
-      typeof each.name === "string" &&
-      Number.isSafeInteger(each.columns) &&
-      Number.isSafeInteger(each.rows) &&
-      Array.isArray(each.regions) &&
-      each.regions.every((region) => isObject(region) && typeof region.view === "string" && Array.isArray(region.at) && region.at.length === 4 && region.at.every(Number.isSafeInteger)),
+    (each) => isObject(each) && typeof each.name === "string" && between(each.columns, 6, 16) && between(each.rows, 4, 12) && Array.isArray(each.regions) && each.regions.every((region) => isRegion(region, each.columns as number, each.rows as number)),
   );
 
 /** The fader of a cue stack reads the level of its play. */
@@ -277,12 +291,87 @@ function unreadOutputs(body: Record<string, unknown>): OutputPart[] {
   ];
 }
 
-/** A part of a reply that the desk reads. */
-export type Part = ExecutePart | OutputPart;
+/** A number of 16 bits: a 16-bit word of the programmer, a light, an address and a count. */
+const WORD = 0xffff;
 
-/** The views that read each part: a bad part shows one fault in each of them, and in no other place (A 112). */
-const READERS: Record<Part, View[]> = {
-  ...(Object.fromEntries(EXECUTE_PARTS.map((part) => [part, ["Execute"]])) as Record<ExecutePart, View[]>),
+const isText = (value: unknown): value is string => typeof value === "string";
+
+/** A number of the wire from 1, in 16 bits: a fixture, a light, a universe, a count. */
+const number16 = (value: unknown): value is number => positive(value) && value <= WORD;
+
+const isLimits = (limits: unknown): boolean => limits === null || (isObject(limits) && unsigned(limits.min, WORD) && unsigned(limits.max, WORD));
+
+/** The options of a fixture: the Patch shows each, and the Programmer reads the home values and the limits. */
+const isOptions = (options: unknown): boolean =>
+  isObject(options) && typeof options.exclude_grand_master === "boolean" && typeof options.exclude_blackout === "boolean" &&
+  Array.isArray(options.home) && options.home.every((home) => isObject(home) && unsigned(home.channel, WORD) && isByte(home.value)) &&
+  isLimits(options.pan) && isLimits(options.tilt) && (options.dimmer_curve === "Linear" || options.dimmer_curve === "SquareLaw") && unsigned(options.maximum_intensity, 100);
+
+/** The Patch, the Programmer and Why read each fixture: its numbers, its names, its address in a universe of 512 channels, its lights and its options. */
+const isPatched = (fixture: unknown): boolean =>
+  isObject(fixture) && number16(fixture.fixture) && isText(fixture.name) && isText(fixture.maker) && isText(fixture.model) && isText(fixture.mode) &&
+  number16(fixture.universe) && number16(fixture.address) && fixture.address <= 512 && number16(fixture.channels) && unsigned(fixture.first, WORD) && unsigned(fixture.lights, WORD) &&
+  (fixture.layout === null || (isObject(fixture.layout) && unsigned(fixture.layout.width, WORD) && unsigned(fixture.layout.height, WORD))) && isOptions(fixture.options);
+
+const isPatch = (patch: unknown): boolean => Array.isArray(patch) && patch.every(isPatched);
+
+const isMember = (member: unknown): boolean =>
+  singleTag(member) && ("Fixture" in member ? isObject(member.Fixture) && number16(member.Fixture.fixture) : isObject(member.Light) && number16(member.Light.light));
+
+/** The most cells of a grid (`Grid::MOST`): the Programmer draws each cell. */
+const MOST_CELLS = 512;
+
+/** The grid of a group: a cell for each of its `members`, and no more cells than a grid has at most. */
+const isGrid = (grid: unknown, members: number): boolean =>
+  isObject(grid) && number16(grid.columns) && number16(grid.rows) && grid.columns * grid.rows <= MOST_CELLS &&
+  Array.isArray(grid.cells) && grid.cells.length === members && grid.cells.every((cell) => Array.isArray(cell) && cell.length === 2 && number16(cell[0]) && number16(cell[1]));
+
+const isGroups = (groups: unknown): boolean =>
+  Array.isArray(groups) && groups.every((group) => isObject(group) && isText(group.name) && Array.isArray(group.members) && group.members.every(isMember) && isGrid(group.grid, group.members.length));
+
+const isGroupMasters = (masters: unknown): boolean => Array.isArray(masters) && masters.every((master) => isObject(master) && isText(master.group) && isByte(master.level));
+
+/** A colour in 16-bit words. */
+const isRgb = (colour: unknown): boolean => isObject(colour) && unsigned(colour.red, WORD) && unsigned(colour.green, WORD) && unsigned(colour.blue, WORD);
+
+const isPalettes = (palettes: unknown): boolean => Array.isArray(palettes) && palettes.every((palette) => isObject(palette) && isText(palette.name) && isRgb(palette.colour));
+
+const isPositionPalettes = (palettes: unknown): boolean => Array.isArray(palettes) && palettes.every((palette) => isObject(palette) && isText(palette.name));
+
+/** The Programmer shows the intensity, the colour and the position that a light holds, or none of them. */
+const isHeldLight = (light: unknown): boolean =>
+  isObject(light) && number16(light.light) && (light.intensity === null || unsigned(light.intensity, WORD)) && (light.colour === null || isRgb(light.colour)) &&
+  (light.position === null || (isObject(light.position) && unsigned(light.position.pan, WORD) && unsigned(light.position.tilt, WORD)));
+
+const isLights = (lights: unknown): lights is HeldLight[] => Array.isArray(lights) && lights.every(isHeldLight);
+
+/** Each part of the rig and the programmer that a reply brings whole or as `null`, with its check (FR10.1, A 114). `lights` comes after: it is a list of changes. */
+const RIG = {
+  patch: isPatch,
+  groups: isGroups,
+  group_masters: isGroupMasters,
+  palettes: isPalettes,
+  position_palettes: isPositionPalettes,
+  looks: isLooks,
+  layouts: isLayouts,
+} satisfies Partial<Record<keyof Picture, (value: unknown) => boolean>>;
+
+type RigPart = keyof typeof RIG | "lights";
+
+const RIG_PARTS = Object.keys(RIG) as Array<keyof typeof RIG>;
+
+/** The parts of the rig and the programmer in `body` that the desk cannot read. */
+const unreadRig = (body: Record<string, unknown>): RigPart[] => [...RIG_PARTS.filter((part) => !RIG[part](body[part])), ...(isLights(body.lights) ? [] : ["lights" as const])];
+
+/** A part of a reply that the desk reads. */
+export type Part = ExecutePart | OutputPart | RigPart;
+
+/** A place that shows a fault: a view, or the bar. The bar holds the layout buttons. */
+export type Place = View | "Bar";
+
+/** The places that read each part: a bad part shows one fault in each of them, and in no other place (A 112, A 114). */
+const READERS: Record<Part, Place[]> = {
+  ...(Object.fromEntries(EXECUTE_PARTS.map((part) => [part, ["Execute"]])) as Record<ExecutePart, Place[]>),
   show: ["Show file"],
   frame: ["Outputs"],
   adapters: ["Outputs"],
@@ -291,13 +380,22 @@ const READERS: Record<Part, View[]> = {
   "state.outputs": ["Outputs"],
   project: ["Outputs"],
   "project.outputs": ["Outputs"],
+  patch: ["Patch", "Programmer", "Why"],
+  groups: ["Programmer", "Masters"],
+  group_masters: ["Masters"],
+  palettes: ["Programmer"],
+  position_palettes: ["Programmer"],
+  lights: ["Programmer"],
+  looks: ["Execute", "Running", "Programmer", "Why"],
+  layouts: ["Bar"],
 };
 
-/** Whether the view reads a part that the desk could not read in its last reply. */
-export const unreadIn = (picture: Picture | undefined, view: View): boolean => picture?.unread.some((part) => READERS[part].includes(view)) ?? false;
+/** Whether the place reads a part that the desk could not read in its last reply. */
+export const unreadIn = (picture: Picture | undefined, place: Place): boolean => picture?.unread.some((part) => READERS[part].includes(place)) ?? false;
 
-/** The fault that a view shows while `unreadIn` is true. */
-export const unreadText = (view: View): string => `The desk cannot read a change of ${view} from the engine. ${view} shows the last good values.`;
+/** The fault that a place shows while `unreadIn` is true. */
+export const unreadText = (place: Place): string =>
+  place === "Bar" ? "The desk cannot read a change of the layouts from the engine. The bar shows the last good layouts." : `The desk cannot read a change of ${place} from the engine. ${place} shows the last good values.`;
 
 /** A reply is an object that holds the library. Each other part has a check of its own. */
 const isParts = (value: unknown): value is Record<string, unknown> => isObject(value) && value.library !== undefined;
@@ -310,26 +408,41 @@ export function receive(picture: Picture | undefined, reply: Reply): Picture | u
   if (typeof reply === "string") return picture;
   if ("Picture" in reply) return picture === undefined ? { ...reply.Picture, unread: [] } : reconnected(picture, reply.Picture);
   if (!("Changed" in reply) || picture === undefined) return picture;
-  const { library, channels, looks, layouts, patch, groups, group_masters, palettes, position_palettes, lights } = reply.Changed;
-  const read = execute(picture, reply.Changed);
+  const { library, channels } = reply.Changed;
+  const read = delta(EXECUTE, picture, reply.Changed);
+  const rig = delta(RIG, picture, reply.Changed);
+  const lights = readLights(picture, reply.Changed.lights, false);
   const outputs = readOutputs(picture, reply.Changed);
-  return { ...outputs.parts, library, looks: looks ?? picture.looks, ...read.parts, layouts: layouts ?? picture.layouts, universes: Array.isArray(channels) && channels.every(isChannel) ? merge(picture.universes, channels) : picture.universes, patch: patch ?? picture.patch, groups: groups ?? picture.groups, group_masters: group_masters ?? picture.group_masters, palettes: palettes ?? picture.palettes, position_palettes: position_palettes ?? picture.position_palettes, lights: hold(picture.lights, lights), unread: [...read.unread, ...outputs.unread] };
+  return { ...outputs.parts, library, ...read.parts, ...rig.parts, lights: lights.lights, universes: Array.isArray(channels) && channels.every(isChannel) ? merge(picture.universes, channels) : picture.universes, unread: [...read.unread, ...rig.unread, ...lights.unread, ...outputs.unread] };
 }
 
-/** A `Picture` after the first: the desk had a picture before the connection went. Its parts of the outputs and the show and its universes are each on their own, as in a `Changed` reply (FR10.1, A 113). */
+/** A `Picture` after the first: the desk had a picture before the connection went. Its parts are each on their own, as in a `Changed` reply (FR10.1, A 113, A 114). */
 function reconnected(picture: Picture, body: Extract<Reply, { Picture: unknown }>["Picture"]): Picture {
   const outputs = readOutputs(picture, body);
-  return { ...body, ...outputs.parts, universes: isLevels(body.universes) ? body.universes : picture.universes, unread: outputs.unread };
+  const rig = delta(RIG, picture, body);
+  const lights = readLights(picture, body.lights, true);
+  return { ...body, ...outputs.parts, ...rig.parts, lights: lights.lights, universes: isLevels(body.universes) ? body.universes : picture.universes, unread: [...rig.unread, ...lights.unread, ...outputs.unread] };
 }
 
 /**
- * The parts of Execute after a `Changed` reply, each on its own (FR10.1). A good part replaces the part before, and its fault goes.
+ * The parts of `checks` after a reply, each on its own (FR10.1). A good part replaces the part before, and its fault goes.
  * A bad part keeps the last good value and is unread. A part with no new value (null) keeps its value, and its fault stays.
  */
-function execute(picture: Picture, changed: Record<ExecutePart, unknown>): { parts: Pick<Picture, ExecutePart>; unread: ExecutePart[] } {
-  const good = (part: ExecutePart) => changed[part] !== null && EXECUTE[part](changed[part]);
-  const parts = Object.fromEntries(EXECUTE_PARTS.map((part) => [part, good(part) ? changed[part] : picture[part]])) as Pick<Picture, ExecutePart>;
-  return { parts, unread: EXECUTE_PARTS.filter((part) => (changed[part] === null ? picture.unread.includes(part) : !good(part))) };
+function delta<Name extends Part & keyof Picture>(checks: Record<Name, (value: unknown) => boolean>, picture: Picture, changed: NoInfer<Record<Name, unknown>>): { parts: Pick<Picture, Name>; unread: Name[] } {
+  const names = Object.keys(checks) as Name[];
+  const good = (part: Name) => changed[part] !== null && checks[part](changed[part]);
+  const parts = Object.fromEntries(names.map((part) => [part, good(part) ? changed[part] : picture[part]])) as Pick<Picture, Name>;
+  return { parts, unread: names.filter((part) => (changed[part] === null ? picture.unread.includes(part) : !good(part))) };
+}
+
+/**
+ * The lights after a reply. `whole` is true for a `Picture`: its lights replace the lights before. A `Changed` reply has the lights that changed (A 114): an empty list is no new value, and its fault stays.
+ * A bad list keeps the last good lights and is unread.
+ */
+function readLights(picture: Picture, lights: unknown, whole: boolean): { lights: HeldLight[]; unread: Array<"lights"> } {
+  if (!isLights(lights)) return { lights: picture.lights, unread: ["lights"] };
+  if (whole) return { lights, unread: [] };
+  return { lights: hold(picture.lights, lights), unread: lights.length === 0 && picture.unread.includes("lights") ? ["lights"] : [] };
 }
 
 /**

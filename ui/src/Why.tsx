@@ -1,6 +1,7 @@
 import { createEffect, createSignal, createUniqueId, Index, Show, untrack } from "solid-js";
 import type { Engine } from "./engine";
 import type { ChannelNumbers, Patched, Reply } from "./engine-api";
+import { Unread } from "./PlaybackControls";
 import type { Picture } from "./picture";
 
 type Answer = Extract<Reply, { Why: unknown }>["Why"];
@@ -90,6 +91,7 @@ export function Why(props: { engine: Engine; channel: ChannelNumbers | undefined
           )}
         </Show>
       </Show>
+      <Unread engine={props.engine} place="Why" />
     </section>
   );
 }

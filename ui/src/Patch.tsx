@@ -1,7 +1,7 @@
 import { createMemo, createResource, createSignal, For, Show, type Signal } from "solid-js";
 import type { Engine } from "./engine";
 import type { Cell, ChannelNumbers, Command, Degrees, DimmerCurve, FixtureOptions, Limits, Match, Patched, Reply } from "./engine-api";
-import { commandError } from "./PlaybackControls";
+import { commandError, Unread } from "./PlaybackControls";
 import { Button, Field, named, offWith, Picker } from "./kit/index";
 import { ENGINE_GONE } from "./kit/situations";
 
@@ -314,6 +314,7 @@ export function Patch(props: { engine: Engine; channel: Signal<ChannelNumbers | 
           )}
         </For>
       </ul>
+      <Unread engine={props.engine} place="Patch" />
     </section>
   );
 }

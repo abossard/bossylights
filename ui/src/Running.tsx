@@ -42,7 +42,7 @@ export function Running(props: { engine: Engine }) {
       </ul>
       <Button label="Release all" {...offWith(off())} onPress={() => void releaseAll()} />
       <Show when={reason()}>{(why) => <p class="refusal" role="alert">{why()}</p>}</Show>
-      <Unread engine={props.engine} view="Running" />
+      <Unread engine={props.engine} place="Running" />
     </section>
   );
 }
