@@ -326,3 +326,95 @@ export async function inLayout(page: Page, layout: Layout, check: () => Promise<
 export async function barControls(page: Page): Promise<Locator> {
   return (await barOf(page).count()) === 0 ? page.locator("body") : barOf(page);
 }
+
+// The edge of the desk (TOOL-EDGE, A 108). The operator sees it at the edge of the window, so the tests read the pixels of a screenshot. A style that no one sees does not pass.
+// A screenshot is taken with the animations at their end, so a transition does not change a read. The reads do not wait: a state that is not there fails at once.
+
+/** The colours of the kit as red, green and blue: paper is `--paper`, red is `--danger`. */
+type Pixel = [number, number, number];
+export const PAPER: Pixel = [244, 239, 230];
+export const RED: Pixel = [255, 74, 61];
+/** The colour of the edge of the desk: paper for a tool, red for Remove and Blackout, and none with no tool on. */
+export type Edge = "paper" | "red" | "none";
+
+const isColour = (colour: Pixel) => (pixel: number[]) => colour.every((part, at) => part === pixel[at]);
+
+/** The colour of each point of the window (x, y), read from a screenshot. */
+async function pixelsAt(page: Page, points: Array<[x: number, y: number]>): Promise<Pixel[]> {
+  const picture = (await page.screenshot({ animations: "disabled" })).toString("base64");
+  return page.evaluate(
+    async ({ picture, points }) => {
+      const image = new Image();
+      image.src = `data:image/png;base64,${picture}`;
+      await image.decode();
+      const context = document.createElement("canvas").getContext("2d", { willReadFrequently: true })!;
+      context.canvas.width = image.naturalWidth;
+      context.canvas.height = image.naturalHeight;
+      context.drawImage(image, 0, 0);
+      return points.map(([x, y]): [number, number, number] => {
+        const [red, green, blue] = context.getImageData(x, y, 1, 1).data;
+        return [red, green, blue];
+      });
+    },
+    { picture, points },
+  );
+}
+
+/** The 3 outer pixels on each side of the window, in the middle of the side's first quarter: it is a place with no text. "paper" or "red" when all 12 have that colour, "none" when none has paper or red, and else the pixels. */
+async function frameOf(page: Page): Promise<string> {
+  const { width, height } = await page.evaluate(() => ({ width: window.innerWidth, height: window.innerHeight }));
+  const [across, down] = [Math.floor(width / 4), Math.floor(height / 4)];
+  const depth = [0, 1, 2];
+  const sides: Record<string, Array<[number, number]>> = {
+    top: depth.map((at) => [across, at]),
+    bottom: depth.map((at) => [across, height - 1 - at]),
+    left: depth.map((at) => [at, down]),
+    right: depth.map((at) => [width - 1 - at, down]),
+  };
+  const pixels = await pixelsAt(page, Object.values(sides).flat());
+  if (pixels.every(isColour(PAPER))) return "paper";
+  if (pixels.every(isColour(RED))) return "red";
+  if (!pixels.some(isColour(PAPER)) && !pixels.some(isColour(RED))) return "none";
+  return `mixed: ${Object.keys(sides).map((side, at) => `${side} ${pixels.slice(at * 3, at * 3 + 3).map((pixel) => pixel.join(",")).join(" ")}`).join("; ")}`;
+}
+
+/**
+ * The edge of the desk has the colour `edge` on all 4 sides: a frame of 3 px at the outer edge of the window, over the views (A 108).
+ * `where` says which tool is on, in words.
+ */
+export async function expectDeskEdge(page: Page, edge: Edge, where: string) {
+  expect(await frameOf(page), `the edge of the desk is ${edge} ${where}`).toBe(edge);
+}
+
+/** The region at the right edge has a paper edge of 3 px at its left side, and no other pixel before it, as the options of the Lab have (A 108). */
+export async function expectOptionsEdge(page: Page, where: string) {
+  const box = await page.getByTestId("options-edge").boundingBox();
+  if (!box) throw new Error("The region at the right edge is not on the screen.");
+  const left = Math.round(box.x);
+  const row = Math.round(box.y + box.height / 2);
+  const pixels = await pixelsAt(page, Array.from({ length: 8 }, (_, at): [number, number] => [left - 1 + at, row]));
+  const paper = pixels.map(isColour(PAPER));
+  const first = paper.indexOf(true);
+  let run = 0;
+  while (first >= 0 && paper[first + run]) run += 1;
+  expect(`${run} paper pixels from ${first < 0 ? "nowhere" : first - 1}`, `the region at the right edge has a paper edge of 3 px at its left side ${where}`).toMatch(/^3 paper pixels from (-1|0)$/);
+}
+
+/** The button is red: its border or its ground is `--danger`, as the button Blackout has it (A 108). The kit changes a colour in a transition, so the read takes each transition of the button to its end. */
+export async function expectRedButton(button: Locator, where: string) {
+  const colours = await button.evaluate((element) => {
+    void getComputedStyle(element).borderTopColor;
+    for (const animation of element.getAnimations()) animation.finish();
+    const style = getComputedStyle(element);
+    const canvas = document.createElement("canvas").getContext("2d", { willReadFrequently: true })!;
+    const rgbaOf = (colour: string) => {
+      canvas.clearRect(0, 0, 1, 1);
+      canvas.fillStyle = colour;
+      canvas.fillRect(0, 0, 1, 1);
+      return [...canvas.getImageData(0, 0, 1, 1).data];
+    };
+    return { border: rgbaOf(style.borderTopColor), ground: rgbaOf(style.backgroundColor) };
+  });
+  const red = (rgba: number[]) => rgba[3] === 255 && isColour(RED)(rgba);
+  expect(red(colours.border) || red(colours.ground), `${where}: the border is rgba(${colours.border}) and the ground is rgba(${colours.ground}), and one of them is red`).toBe(true);
+}

@@ -11,6 +11,9 @@ export interface ConnectedControl {
   session: Accessor<symbol | undefined>;
 }
 
+/** Blackout is on, latched or held. A lost connection says it is off: the last picture can still hold it on. */
+export const blackoutOn = (engine: Engine): boolean => engine.ready() && engine.picture()?.state.blackout === true;
+
 /** The byte that a master fader sends at `percent`. It takes 0 to 100 and gives 0 to 255, with one rounding (50% = 128). */
 export const masterLevel = (percent: number): number => Math.round((percent * 255) / 100);
 
@@ -119,7 +122,7 @@ export function BlackoutButton(props: ConnectedControl) {
     window.removeEventListener("blur", letGo);
     document.removeEventListener("visibilitychange", visibility);
   });
-  const active = () => props.engine.ready() && props.engine.picture()?.state.blackout === true;
+  const active = () => blackoutOn(props.engine);
   const name = () => active() ? "Blackout on" : "Blackout";
   return (
     <div>

@@ -2,7 +2,7 @@ import { expect, test } from "../engine";
 import type { Locator } from "@playwright/test";
 import { createSocket } from "node:dgram";
 import { query, send, sent } from "../api";
-import { useLayout } from "../layout";
+import { expectRedButton, useLayout } from "../layout";
 
 const OUTPUT = 12;
 const DIMMER = { maker: "Proel", model: "Analogue Dimmer 6Ch", mode: "1Ch Group Mode" };
@@ -79,7 +79,7 @@ async function faderTo(programmer: Locator, name: string, percent: 0 | 50 | 100)
   await expect(fader).toHaveAttribute("aria-valuenow", String(percent));
 }
 
-test("patch a dimmer on the free cell 1/100 of the universe grid, set its intensity to full, then move it and the Mover to free cells: the output sends their values at the new channels; remove them, add a pixel panel on 1/100 and set a colour: the output sends the colour at each pixel; press the group of the panel and set a colour: the output sends the colour at each pixel", { tag: ["@PATCH-ADD-GRID", "@PATCH-MOVE", "@PATCH-REMOVE", "@PIXEL-PANEL", "@PIXEL-PANEL-GROUP"] }, async ({ page, engine: ENGINE }) => {
+test("patch a dimmer on the free cell 1/100 of the universe grid, set its intensity to full, then move it and the Mover to free cells: the output sends their values at the new channels; remove them, add a pixel panel on 1/100 and set a colour: the output sends the colour at each pixel; press the group of the panel and set a colour: the output sends the colour at each pixel", { tag: ["@PATCH-ADD-GRID", "@PATCH-MOVE", "@PATCH-REMOVE", "@PIXEL-PANEL", "@PIXEL-PANEL-GROUP", "@TOOL-EDGE"] }, async ({ page, engine: ENGINE }) => {
   const udp = createSocket("udp4");
   await new Promise<void>((bound) => udp.bind(0, "127.0.0.1", bound));
   const to = `127.0.0.1:${udp.address().port}`;
@@ -236,8 +236,10 @@ test("patch a dimmer on the free cell 1/100 of the universe grid, set its intens
     await unchanged();
 
     // PATCH-REMOVE: select the dimmer on the grid and remove it. Its block goes from the grid, and 1/200 goes to 0 at the output.
+    // TOOL-EDGE (A 108): Remove fixture is a red button, and its press gives the same output as before.
     const remove = patch.getByRole("button", { name: "Remove fixture" });
     await at(MOVED).click();
+    await expectRedButton(remove, "Remove fixture");
     await remove.click();
     const freeAfterDimmer: Block[] = [
       ...moverMoved.slice(0, 6),

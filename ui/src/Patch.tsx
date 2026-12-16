@@ -268,7 +268,7 @@ export function Patch(props: { engine: Engine; channel: Signal<ChannelNumbers | 
         <Field kind="text" label="Address" value={address()} placeholder="1" saves="enter or leave" refuse={addressFault} onText={(typed) => setAddress(typed.trim())} />
         <Button label="Add fixture" {...offWith(props.engine.ready() ? undefined : ENGINE_GONE)} onPress={() => void add()} />
         <Button label="Move fixture" {...offWith(props.engine.ready() ? undefined : ENGINE_GONE)} onPress={() => void move()} />
-        <Button label="Remove fixture" {...offWith(props.engine.ready() ? undefined : ENGINE_GONE)} onPress={() => void remove()} />
+        <Button colour="danger" label="Remove fixture" {...offWith(props.engine.ready() ? undefined : ENGINE_GONE)} onPress={() => void remove()} />
         <Button label="Fixture options" {...offWith(props.engine.ready() ? undefined : ENGINE_GONE)} onPress={open} />
       </div>
       <div class="patch-at">

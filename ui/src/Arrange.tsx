@@ -293,7 +293,7 @@ function LayoutNames(props: { name: string; store: LayoutStore }) {
         </p>
       </Show>
       <Button label="Reset layout" {...offWith(desk() ? undefined : "A stored layout has no default regions.")} onPress={props.store.reset} />
-      <Button label={props.store.armed() ? `Press again to remove ${props.name}` : "Remove layout"} {...offWith(desk() ? "A layout of the desk stays in the desk." : undefined)} onPress={props.store.remove} />
+      <Button colour="danger" label={props.store.armed() ? `Press again to remove ${props.name}` : "Remove layout"} {...offWith(desk() ? "A layout of the desk stays in the desk." : undefined)} onPress={props.store.remove} />
     </div>
   );
 }

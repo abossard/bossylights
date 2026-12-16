@@ -5,7 +5,7 @@ import { copyFileSync, readFileSync, statSync } from "node:fs";
 import type { Command, Reply } from "../../ui/src/engine-api.ts";
 import { request, send, sent } from "../api";
 import { commandsOf, recordCommands } from "../commands";
-import { toolsOf, useLayout } from "../layout";
+import { expectDeskEdge, toolsOf, useLayout } from "../layout";
 
 const OUTPUT = 12;
 
@@ -265,7 +265,7 @@ async function recordCue(page: Page, engine: string, debug: Locator, fixture: st
 // and the fields show its size. A move that the desk refuses also ends Move.
 // (A 34) Move a button to another page as with MOVE in MagicQ: press Move and the button, press the tab of the other page, then a free cell.
 // A press on a tab does not end Move. The button keeps its size on the new page.
-test("Execute is a grid of 8 columns and 8 rows, and each new cue stack puts its button in the next free cell. Move a button to another cell and press it there: the output sends the values of the cue. The show file keeps the cell of each button", { tag: ["@EXEC-CELLS", "@EXEC-LAYOUT", "@EXEC-BUTTON-MODES", "@LONG-PRESS-VIRTUAL", "@BUTTON-GESTURE"] }, async ({ page, engine: ENGINE, show, openShow, reopen }, testInfo) => {
+test("Execute is a grid of 8 columns and 8 rows, and each new cue stack puts its button in the next free cell. Move a button to another cell and press it there: the output sends the values of the cue. The show file keeps the cell of each button", { tag: ["@EXEC-CELLS", "@EXEC-LAYOUT", "@EXEC-BUTTON-MODES", "@LONG-PRESS-VIRTUAL", "@BUTTON-GESTURE", "@TOOL-EDGE"] }, async ({ page, engine: ENGINE, show, openShow, reopen }, testInfo) => {
   const udp = createSocket("udp4");
   await new Promise<void>((bound) => udp.bind(0, "127.0.0.1", bound));
   const to = `127.0.0.1:${udp.address().port}`;
@@ -308,17 +308,21 @@ test("Execute is a grid of 8 columns and 8 rows, and each new cue stack puts its
     await expectOutput(ENGINE, debug, REST);
 
     // Press Move, then the button of Cue stack 1 (A 23). Its cell is selected, and the cue stack does not start.
+    // TOOL-EDGE (A 108): the edge of the desk is paper while Move is on, and it has no colour when Move ends.
     const move = execute.getByRole("button", { name: "Move", exact: true });
     await toggle(move, true);
+    await expectDeskEdge(page, "paper", "while Move is on");
     await first.click();
     await expect(cellOf(grid, 1, 1)).toHaveAttribute("aria-selected", "true");
     await expect(first).toHaveAttribute("aria-pressed", "false");
+    await expectDeskEdge(page, "paper", "while Move has a button selected");
 
     // Press the free cell on column 3, row 2: the button of Cue stack 1 goes there, and column 1, row 1 is free. Move ends, and no cell is selected.
     // The press after Move did not start Cue stack 1: the output is at rest.
     await cellOf(grid, 3, 2).click();
     await expectCells(grid, [[2, 1, "Cue stack 2"], [3, 2, "Cue stack 1"]]);
     await expect(move).toHaveAttribute("aria-pressed", "false");
+    await expectDeskEdge(page, "none", "after Move ends");
     await expect(grid.locator('[role="gridcell"][aria-selected="true"]')).toHaveCount(0);
     await expect(first).toHaveAttribute("aria-pressed", "false");
     await expectOutput(ENGINE, debug, REST);
@@ -854,7 +858,7 @@ async function changeLayout(execute: Locator, control: Locked["control"]) {
 // While Lock is on, the desk refuses each of the 6 changes of the layout: also the setting "Held press" and the choice "Playback".
 // A move that the operator started before Lock gets the refusal too. Cue stack 1 plays on with the same output while the operator presses Lock.
 for (const locked of LOCKS) {
-  test(`Lock refuses a change with ${locked.control}, and a press on a button still plays its cue stack`, { tag: ["@EXEC-BUTTON-MODES", "@DESK-BAR", "@LONG-PRESS-VIRTUAL", "@LOCK-LIVE", "@BUTTON-GESTURE"] }, async ({ page, engine: ENGINE, show, clock }) => {
+  test(`Lock refuses a change with ${locked.control}, and a press on a button still plays its cue stack`, { tag: ["@EXEC-BUTTON-MODES", "@DESK-BAR", "@LONG-PRESS-VIRTUAL", "@LOCK-LIVE", "@BUTTON-GESTURE", "@TOOL-EDGE"] }, async ({ page, engine: ENGINE, show, clock }) => {
     const udp = createSocket("udp4");
     await new Promise<void>((bound) => udp.bind(0, "127.0.0.1", bound));
     const to = `127.0.0.1:${udp.address().port}`;
@@ -887,6 +891,7 @@ for (const locked of LOCKS) {
       await first.click();
       await expect(cellOf(grid, 1, 1)).toHaveAttribute("aria-selected", "true");
       await expect(first).toHaveAttribute("aria-pressed", "true");
+      await expectDeskEdge(page, "paper", "while Move is on");
 
       // Press Lock. The engine sends only "locked" for it. No refusal shows, and Cue stack 1 plays on with the same output.
       // The test reads the output at the engine here: a press on a layout button for the debug mode in the UI can end the move.
@@ -902,6 +907,7 @@ for (const locked of LOCKS) {
       await cellOf(grid, 3, 2).click();
       await expect(execute.getByRole("alert")).toHaveText(LOCKED);
       await expect(move).toHaveAttribute("aria-pressed", "false");
+      await expectDeskEdge(page, "none", "after the refusal ends Move while Lock is on");
       await expectCells(grid, [[1, 1, "Cue stack 1"]]);
       await expectOutput(ENGINE, debug, UV_FULL);
 
@@ -914,6 +920,8 @@ for (const locked of LOCKS) {
       await changeLayout(execute, locked.control);
       await expect(execute.getByRole("alert")).toHaveText(LOCKED);
       await expect(move).toHaveAttribute("aria-pressed", "false");
+      // TOOL-EDGE (A 108): a refused Move or Add page turns no tool on, so the edge has no colour. The other changes open Cue stack options, a tool that Lock does not refuse: the edge is paper.
+      await expectDeskEdge(page, locked.control === "Move" || locked.control === "Add page" ? "none" : "paper", `after ${locked.control} while Lock is on`);
 
       // In the options the fields show 1 column and 1 row, the button keeps Hybrid and At once, and Cue stack 1 keeps its button. Close the options.
       if (await options.getAttribute("aria-pressed") === "true") {

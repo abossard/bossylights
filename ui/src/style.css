@@ -33,14 +33,28 @@ main {
   min-height: 0;
 }
 
-/* The region at the right edge has the same place and size in each layout. Its options scroll in it, and no view is under it. */
+/* The edge of the desk shows the tool that is on: a frame of 3 px at the edge of the window, over the views. Paper is a tool, and red is Remove and Blackout (A 108). It takes no press. */
+main[data-edge]::after {
+  content: "";
+  position: fixed;
+  inset: 0;
+  z-index: 20;
+  pointer-events: none;
+  box-shadow: inset 0 0 0 3px var(--paper);
+}
+
+main[data-edge="danger"]::after {
+  box-shadow: inset 0 0 0 3px var(--danger);
+}
+
+/* The region at the right edge has the same place and size in each layout. Its options scroll in it, and no view is under it. It has a paper edge of 3 px at its left side (A 108). */
 .options-edge {
   box-sizing: border-box;
   width: clamp(232px, 21vw, 288px);
   min-height: 0;
   padding: var(--sp-2);
   overflow-y: auto;
-  border-inline-start: 1px solid var(--line);
+  box-shadow: inset 3px 0 0 var(--paper);
 }
 
 .options-edge[hidden] {

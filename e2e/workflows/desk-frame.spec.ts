@@ -4,7 +4,7 @@ import { createSocket } from "node:dgram";
 import { copyFileSync, readFileSync, writeFileSync } from "node:fs";
 import { query, send, sent } from "../api";
 import type { StoredLayout } from "../../ui/src/engine-api.ts";
-import { barOf, checkLayout, LAYOUTS, showLayout, toolsOf, useLayout, type Layout } from "../layout";
+import { barOf, checkLayout, expectDeskEdge, expectOptionsEdge, expectRedButton, LAYOUTS, showLayout, toolsOf, useLayout, type Edge, type Layout } from "../layout";
 import { DESK_LAYOUTS, faultOf, grid, hide, place } from "../../theorylab/src/round3/layouts.js";
 
 const OUTPUT = 12;
@@ -1415,6 +1415,8 @@ const LOCKED_STEPS: Array<{ step: Step; axis: Axis }> = [
 
 /** The tools of Execute. Arrange and one of them are not on at the same time. */
 const EXECUTE_TOOLS = ["Move", "Cue stack options", "Remove", "Used by"] as const;
+/** The edge of the desk while the tool is on (TOOL-EDGE, A 108): paper, and red for Remove. */
+const TOOL_EDGE: Record<(typeof EXECUTE_TOOLS)[number], Edge> = { Move: "paper", "Cue stack options": "paper", Remove: "red", "Used by": "paper" };
 
 // ARRANGE-SIZE (owner, 2026-12-14; desk layout round 3; the rules are the functions of `theorylab/src/round3/layouts.js`): the line under the bar holds the tools of the layout, Arrange and Lock.
 // While Arrange is on, a cover on each view takes the press: a press selects the view and starts no cue stack, each view stays live, and the output continues. Arrange and a tool of Execute are not on at the same time.
@@ -1424,7 +1426,9 @@ const EXECUTE_TOOLS = ["Move", "Cue stack options", "Remove", "Used by"] as cons
 // The operator records Cue stack 1 (the Mover at full) and Cue stack 2 (the Mover at 50%), and stops Cue stack 1: the output has 128 on the two dimmer channels of the Mover, and Cue stack 1 starts with 255.
 // REGION-FIT (owner, 2026-12-15): each view fits the region that the operator gives it. The shared check reads it: the show file part of Outputs stays in a region of 3 columns with "Save as…" in it, the group master fader of Masters shows in full in a region of 3 rows,
 // and a strip of 1 row on a grid of 12 rows shows its controls in full. The operator uses the group master and the strips, and the output follows with exact values.
-test("Arrange and Lock are in the line under the bar; with Arrange on, a cover on each view takes the press and the output continues; the Layout options change the size of the selected view by 1 cell for each press, with the neighbour giving its cell, the refusals, the free cells and the strip; Lock refuses Arrange and each change of the layout; each view fits the region that the operator gives it: Outputs in 3 columns with Save as…, the group master of Masters in 3 rows of 12, and a strip of 1 row of 12 in Execute, Masters and Running", { tag: ["@ARRANGE-SIZE", "@ARRANGE-READ", "@REGION-FIT", "@SHOW-FILE-PANE", "@VIEW-HEAD", "@ARRANGE-COVER"] }, async ({ page, engine: ENGINE }) => {
+// TOOL-EDGE (owner, 2026-12-14; desk layout round 3; A 108): the edge of the desk shows the tool that is on. It is paper for Arrange, Move, Cue stack options and Used by, and red for Remove and Blackout. Blackout, latched with a tap or held with Space, is red over each tool, and the tool stays on under it.
+// The region at the right edge has a paper edge of 3 px at its left side. Remove is a red button. A press on a tool and on Blackout gives the same output as before: Blackout sets the Mover to 0 and the tool changes no value. Lock refuses Arrange: the edge stays with no colour.
+test("Arrange and Lock are in the line under the bar; with Arrange on, a cover on each view takes the press and the output continues; the Layout options change the size of the selected view by 1 cell for each press, with the neighbour giving its cell, the refusals, the free cells and the strip; Lock refuses Arrange and each change of the layout; each view fits the region that the operator gives it: Outputs in 3 columns with Save as…, the group master of Masters in 3 rows of 12, and a strip of 1 row of 12 in Execute, Masters and Running", { tag: ["@ARRANGE-SIZE", "@ARRANGE-READ", "@REGION-FIT", "@SHOW-FILE-PANE", "@VIEW-HEAD", "@ARRANGE-COVER", "@TOOL-EDGE"] }, async ({ page, engine: ENGINE }) => {
   const udp = createSocket("udp4");
   await new Promise<void>((bound) => udp.bind(0, "127.0.0.1", bound));
   const to = `127.0.0.1:${udp.address().port}`;
@@ -1446,6 +1450,7 @@ test("Arrange and Lock are in the line under the bar; with Arrange on, a cover o
     await expect(lockOf(page)).toHaveAttribute("aria-pressed", "false");
     expect(await edgeOf(page).isVisible(), "with no tool on, no region shows at the right edge").toBe(false);
     expect(await coversOf(page).count(), "with Arrange off, no view has a cover").toBe(0);
+    await expectDeskEdge(page, "none", "with no tool on");
 
     // The debug mode of the output shows the DMX values: the Mover is at rest.
     await showLayout(page, "Outputs");
@@ -1492,6 +1497,27 @@ test("Arrange and Lock are in the line under the bar; with Arrange on, a cover o
     await output("Cue stack 2 plays the Mover at 50%").toEqual(levelsOf(HALF));
     await expectShown(page, REGIONS.Show, "Show before Arrange");
 
+    // TOOL-EDGE: Blackout is red over the tool that is on (`edge` is the edge of the tool). A tap on Blackout latches it, and Space holds it. The Mover is at 0 while Blackout is on, and the tool stays on and gets its edge back.
+    const overTool = async (edge: Edge, tool: string) => {
+      await blackout(bar).click();
+      await expect(blackout(bar)).toHaveAccessibleName("Blackout on");
+      await expectDeskEdge(page, "red", `with Blackout on over ${tool}`);
+      await output(`Blackout over ${tool} sets the Mover to 0`).toEqual(levelsOf(0));
+      await blackout(bar).click();
+      await expect(blackout(bar)).toHaveAccessibleName("Blackout");
+      await expectDeskEdge(page, edge, `after a second tap on Blackout over ${tool}`);
+      await output(`The second tap on Blackout gives the Mover its 50% again over ${tool}`).toEqual(levelsOf(HALF));
+      await page.keyboard.down("Space");
+      await expect(blackout(bar)).toHaveAccessibleName(/^Blackout on/);
+      await expectDeskEdge(page, "red", `while Space holds Blackout over ${tool}`);
+      await output(`Space holds the Mover at 0 over ${tool}`).toEqual(levelsOf(0));
+      await page.keyboard.up("Space");
+      await expect(blackout(bar)).toHaveAccessibleName("Blackout");
+      await expectDeskEdge(page, edge, `after Space lets Blackout go over ${tool}`);
+      await output(`Space lets go: the Mover is at 50% again over ${tool}`).toEqual(levelsOf(HALF));
+    };
+    await overTool("none", "no tool");
+
     // Lock before Arrange: the desk refuses Arrange. Arrange stays off, no region shows, and no view has a cover. The output stays.
     await toggle(lockOf(page), true);
     await arrangeOf(page).click();
@@ -1499,21 +1525,33 @@ test("Arrange and Lock are in the line under the bar; with Arrange on, a cover o
     await expect(arrangeOf(page)).toHaveAttribute("aria-pressed", "false");
     expect(await edgeOf(page).isVisible(), "the refused Arrange shows no region").toBe(false);
     expect(await coversOf(page).count(), "the refused Arrange puts no cover on a view").toBe(0);
+    await expectDeskEdge(page, "none", "after the refusal of Arrange while Lock is on");
     await output("A refused Arrange changes no value").toEqual(levelsOf(HALF));
     await toggle(lockOf(page), false);
 
     // Arrange and a tool of Execute are not on at the same time. A press on Arrange turns the tool off, also a tool that shows no options. Arrange off closes the region.
+    // TOOL-EDGE: the edge of the desk shows the tool that is on. Remove is a red button. A press on a tool changes no value, and Blackout goes over the tool.
     for (const name of EXECUTE_TOOLS) {
       const tool = execute.getByRole("button", { name, exact: true });
+      if (name === "Remove") await expectRedButton(tool, "Remove is red while it is off");
       await toggle(tool, true);
+      await expectDeskEdge(page, TOOL_EDGE[name], `while ${name} is on`);
+      if (name === "Remove") await expectRedButton(tool, "Remove is red while it is on");
+      if (name === "Cue stack options") await expectOptionsEdge(page, "while Cue stack options are on");
+      await output(`${name} changes no value`).toEqual(levelsOf(HALF));
+      await overTool(TOOL_EDGE[name], name);
       await toggle(arrangeOf(page), true);
       await expect(tool, `${name} is off when Arrange is on`).toHaveAttribute("aria-pressed", "false");
       await expect(layoutOptionsOf(page), `Arrange shows the Layout options in the region, not the options of ${name}`).toBeVisible();
       await expectShown(page, REGIONS.Show, `Show with Arrange on after ${name}`);
+      await expectDeskEdge(page, "paper", `while Arrange is on after ${name}`);
+      await expectOptionsEdge(page, `while Arrange is on after ${name}`);
+      await overTool("paper", `Arrange after ${name}`);
       await toggle(arrangeOf(page), false);
       await expect(tool, `${name} stays off when Arrange is off`).toHaveAttribute("aria-pressed", "false");
       expect(await edgeOf(page).isVisible(), `Arrange off closes the region after ${name}`).toBe(false);
       await expectShown(page, REGIONS.Show, `Show with Arrange off after ${name}`);
+      await expectDeskEdge(page, "none", `after Arrange is off following ${name}`);
     }
 
     // Arrange on: the Layout options show in the region at the right edge, the region of the options of a cue stack. The refusal of Lock is gone.
@@ -2558,7 +2596,7 @@ const removeAnyOf = (page: Page) => edgeOf(page).getByRole("button", { name: /^(
 // The layout buttons are in the group "Layouts", in 2 lines when 1 line is too short. While Lock is on, the desk refuses each of these changes with "The layout is locked."
 // LAYOUT-BUTTON-EDGE (owner, 2026-12-14): in each step a stored layout that does not show has a dashed edge, each other layout button has a solid edge, and the mark of a change that is not stored is pink on the lit paper button, also after the show file opens again.
 // The operator sets the Mover to full in Programmer: it stays at 255 in each step, and the output has the exact value after each press. A new engine that opens a copy of the show file has the same layouts, and the same DMX output.
-test("Store layout stores the layout that shows in its place; + adds a layout with the next free number; the lit layout button has a mark while its layout has a change that is not stored; Rename, Reset layout and Remove layout work in the Layout options and are off where they cannot work; the layout buttons wrap to 2 lines; Lock refuses each change; the show file keeps them", { tag: ["@STORE-AGAIN", "@ARRANGE-READ", "@BAR-ROW", "@VIEW-HEAD", "@LAYOUT-BUTTON-EDGE", "@ARRANGE-COVER"] }, async ({ page, engine: ENGINE, show, openShow }, testInfo) => {
+test("Store layout stores the layout that shows in its place; + adds a layout with the next free number; the lit layout button has a mark while its layout has a change that is not stored; Rename, Reset layout and Remove layout work in the Layout options and are off where they cannot work; the layout buttons wrap to 2 lines; Lock refuses each change; the show file keeps them", { tag: ["@STORE-AGAIN", "@ARRANGE-READ", "@BAR-ROW", "@VIEW-HEAD", "@LAYOUT-BUTTON-EDGE", "@ARRANGE-COVER", "@TOOL-EDGE"] }, async ({ page, engine: ENGINE, show, openShow }, testInfo) => {
   const udp = createSocket("udp4");
   await new Promise<void>((bound) => udp.bind(0, "127.0.0.1", bound));
   const to = `127.0.0.1:${udp.address().port}`;
@@ -2838,10 +2876,15 @@ test("Store layout stores the layout that shows in its place; + adds a layout wi
     expect(gone, "the first of the 14 layouts has the number after the number of the second layout").toBe(String(FIRST_NUMBER + 1));
     await pressLayout(gone);
     await arrange(true);
+    // TOOL-EDGE (A 108): Arrange is on, so the edge of the desk is paper and the region has its paper edge. Remove layout is a red button, before and after its first press, and it does not turn Arrange off.
+    await expectDeskEdge(page, "paper", `while Arrange is on in ${gone}`);
+    await expectOptionsEdge(page, `while Arrange is on in ${gone}`);
     expect(await removeOf(page).count(), "the Layout options have the button Remove layout").toBe(1);
     await expect(removeOf(page), `Remove layout works for ${gone}`).not.toHaveAttribute("aria-disabled", "true");
+    await expectRedButton(removeOf(page), `Remove layout in ${gone}`);
     await removeOf(page).click();
     await expect(armedOf(page, gone), `the first press on Remove layout asks to press again to remove ${gone}`).toBeVisible();
+    await expectRedButton(armedOf(page, gone), `Remove layout after its first press in ${gone}`);
     await expectDesk(gone, own[goneAt].regions, false, `${gone} after the first press on Remove layout`, 2);
     await expectKept("the first press on Remove layout");
     await armedOf(page, gone).click();
@@ -2849,6 +2892,8 @@ test("Store layout stores the layout that shows in its place; + adds a layout wi
     await expectDesk("Show", REGIONS.Show, false, `Show shows after the second press on Remove layout removes ${gone}`, 2);
     expect(await buttonOf(gone).count(), `${gone} has no button after Remove layout`).toBe(0);
     await expectKept(`Remove layout of ${gone}`);
+    await expect(arrangeOf(page), "Remove layout leaves Arrange on").toHaveAttribute("aria-pressed", "true");
+    await expectDeskEdge(page, "paper", "while Arrange is on after Remove layout");
 
     // Remove layout is off for a layout of the desk: 2 presses change nothing.
     for (const layout of ["Show", "Stage"] as const) {

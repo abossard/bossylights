@@ -2,7 +2,7 @@ import { expect, test } from "../engine";
 import type { Locator, Page } from "@playwright/test";
 import { createSocket } from "node:dgram";
 import { send, sent } from "../api";
-import { useLayout } from "../layout";
+import { expectDeskEdge, expectRedButton, useLayout } from "../layout";
 
 const OUTPUT = 12;
 
@@ -172,7 +172,7 @@ async function degreesTo(fader: Locator, to: number) {
 // "Cue stack 5, Cue 1", in the order of the cue stacks. The programmer is not in the list. The list follows the show live. Press "Used by" again to close it.
 // (A 31) Execute has the toggle button "Remove", as the REMOVE key of MagicQ. Press Remove, then the button of a cue stack: the desk removes the cue stack and
 // its cue, and the cell is free. When the cue stack runs, its channels go to the value below at once. After the press, Remove is not pressed.
-test("select a channel of a fixture on the universe grid and press Why: the Why view shows the playback, the cue stack and the cue that give the channel its DMX value. When two cue stacks set the channel, it shows the cue stack that has control at the output: the latest with the higher intensity, the High cue stack, and the latest for colour. When the cue refers to a colour palette or a position palette, it also names the palette. Each palette shows its Used by list, and Record and Remove change it", { tag: ["@WHY-CHANNEL", "@WHY-PALETTE", "@PALETTE-USED-BY", "@WHY-PANE"] }, async ({ page, engine: ENGINE }) => {
+test("select a channel of a fixture on the universe grid and press Why: the Why view shows the playback, the cue stack and the cue that give the channel its DMX value. When two cue stacks set the channel, it shows the cue stack that has control at the output: the latest with the higher intensity, the High cue stack, and the latest for colour. When the cue refers to a colour palette or a position palette, it also names the palette. Each palette shows its Used by list, and Record and Remove change it", { tag: ["@WHY-CHANNEL", "@WHY-PALETTE", "@PALETTE-USED-BY", "@WHY-PANE", "@TOOL-EDGE"] }, async ({ page, engine: ENGINE }) => {
   test.setTimeout(0); // no requirement gives a time limit: the test runs 193 steps in about 26 s
   const udp = createSocket("udp4");
   await new Promise<void>((bound) => udp.bind(0, "127.0.0.1", bound));
@@ -443,6 +443,8 @@ test("select a channel of a fixture on the universe grid and press Why: the Why 
     const usedByButton = programmer.getByRole("button", { name: "Used by", exact: true });
     await useLayout(page, "Programmer");
     await toggle(usedByButton, true);
+    // TOOL-EDGE (A 108): Used by of the programmer is a switch in its view and not a tool of the desk, so the edge of the desk has no colour.
+    await expectDeskEdge(page, "none", "while Used by of the programmer is on");
     await orange.click();
     await expectUsedBy(page, "Orange", ["Cue stack 5, Cue 1"]);
     await expectOutput(ENGINE, debug, MOVER_DRUMS);
@@ -491,11 +493,16 @@ test("select a channel of a fixture on the universe grid and press Why: the Why 
 
     // Press Remove in Execute, then the button of Cue stack 5 (A 31): the desk removes the stopped cue stack and its cue. Column 4, row 1 is free, and Remove is not pressed.
     // The list of Orange shows only Cue stack 7. Cue stack 5 did not run, so the output does not change.
+    // TOOL-EDGE (A 108): Remove is a red button, and the edge of the desk is red while it is on, also while Used by of the programmer is on. When Remove ends, the edge has no colour.
     const remove = execute.getByRole("button", { name: "Remove", exact: true });
     await useLayout(page, "Show");
+    await expectRedButton(remove, "Remove while it is off");
     await toggle(remove, true);
+    await expectRedButton(remove, "Remove while it is on");
+    await expectDeskEdge(page, "red", "while Remove is on");
     await fifth.click();
     await expect(remove).toHaveAttribute("aria-pressed", "false");
+    await expectDeskEdge(page, "none", "after Remove removes a cue stack");
     await expect(buttonOf("Cue stack 5")).toHaveCount(0);
     await expect(cellOf(4, 1).getByRole("button")).toHaveCount(0);
     await expectUsedBy(page, "Orange", ["Cue stack 7, Cue 1"]);

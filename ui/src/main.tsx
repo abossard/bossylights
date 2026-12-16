@@ -5,10 +5,10 @@ import { Bar } from "./Bar";
 import { FrameView } from "./FrameView";
 import { changedOf, isStrip, layoutsOf, regionOf, shownOf } from "./layouts";
 import { Patch, universeFault } from "./Patch";
-import { Execute, hasOptions, type Mode } from "./Execute";
+import { edgeOf, Execute, hasOptions, type Mode } from "./Execute";
 import { Why } from "./Why";
 import { Running } from "./Running";
-import { PlaybackControls } from "./PlaybackControls";
+import { blackoutOn, PlaybackControls } from "./PlaybackControls";
 import { NONE, Programmer } from "./Programmer";
 import { ShowFileControls } from "./ShowFileControls";
 import { commandError } from "./PlaybackControls";
@@ -164,6 +164,7 @@ function AddOutput(props: { engine: Engine }) {
  * Each view stays on the page and is hidden in a layout that has no region for it, so a press on a layout button keeps the state of each view (A 67).
  * One fixed region at the right edge of the desk shows the options of the tool that is on, in each layout. The grid gets narrower while it shows (A 70, A 80).
  * While Arrange is on, a cover on each view takes the press, a button on each free cell takes the press, and the region at the right edge shows the Layout options (A 82, A 83).
+ * The edge of the desk shows the tool that is on, and Blackout over it (A 108).
  */
 function App() {
   const address = engineAddress();
@@ -210,19 +211,21 @@ function App() {
     if (changedOf(edited(), held())) undo.keep();
     show(name);
   };
-  /** The tool of Execute that is on. It stays on while the operator shows another layout. */
+  /** The tool that is on: Arrange or a tool of Execute. It stays on while the operator shows another layout. Arrange and a tool of Execute are not on at the same time (A 82). */
   const tool = createSignal<Mode>();
-  /** Whether Arrange is on. Arrange and a tool of Execute are not on at the same time (A 82). */
-  const [arranging, setArranging] = createSignal(false);
-  const arrange = (on: boolean) => {
-    if (on) tool[1](undefined);
-    else {
-      arrangement.clear();
-      store.clear();
-    }
-    setArranging(on);
+  const arranging = () => tool[0]()?.tool === "arrange";
+  /** What Arrange picked and what the layout store said goes when Arrange ends. */
+  const endArrange = () => {
+    arrangement.clear();
+    store.clear();
   };
-  createEffect(on(tool[0], (mode) => mode && arrange(false), { defer: true }));
+  const arrange = (on: boolean) => {
+    if (!on) endArrange();
+    tool[1](on ? { tool: "arrange" } : undefined);
+  };
+  createEffect(on(tool[0], (mode) => mode && mode.tool !== "arrange" && endArrange(), { defer: true }));
+  /** The edge of the desk shows the tool that is on. Blackout is red over each tool, and the tool stays on under it (A 108). */
+  const edge = () => (blackoutOn(engine) ? "danger" : edgeOf(tool[0]()));
   /** The place in the region at the right edge where Execute opens the options of a cue stack. */
   const [options, setOptions] = createSignal<HTMLElement>();
   const Pane = (props: { view: View; children: JSX.Element }) => {
@@ -245,7 +248,7 @@ function App() {
     );
   };
   return (
-    <main>
+    <main data-edge={edge()}>
       <div class="desk">
         <div class="layout" data-testid="layout" style={{ "--columns": shown()?.columns, "--rows": shown()?.rows }}>
           <Pane view="Masters">

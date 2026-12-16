@@ -75,14 +75,17 @@ function StackFader(props: { engine: Engine; session: Accessor<symbol | undefine
   return <Fader label={props.name} most={100} value={level.read(masterPercent(props.level))} off={props.engine.ready() ? undefined : ENGINE_GONE} onChange={change} />;
 }
 
-/** The tools of Execute: Move, as the MOVE key of MagicQ, Cue stack options, as SET in MagicQ (A 27), Remove and Used by (A 62). */
-type Tool = "move" | "options" | "remove" | "usedBy";
+/** The tools of the desk: Arrange, and the tools of Execute: Move, as the MOVE key of MagicQ, Cue stack options, as SET in MagicQ (A 27), Remove and Used by (A 62). */
+type Tool = "arrange" | "move" | "options" | "remove" | "usedBy";
 
-/** The tool that is on, with the look of the selected button when it has one. Only one tool is on at a time. The desk keeps it, so that it stays on in each layout. */
+/** The tool that is on, with the look of the selected button when it has one. Only one tool is on at a time, Arrange too. The desk keeps it, so that it stays on in each layout. */
 export type Mode = { tool: Tool; look?: number };
 
 /** Whether the tool that is on has options: the desk shows its region at the right edge then (A 80). */
 export const hasOptions = (mode: Mode | undefined): boolean => mode?.tool === "options";
+
+/** The colour of the edge of the desk while the tool is on: red for Remove, paper for each other tool, and none with no tool on (A 108). */
+export const edgeOf = (mode: Mode | undefined): "paper" | "danger" | undefined => (mode === undefined ? undefined : mode.tool === "remove" ? "danger" : "paper");
 
 /** A field of the options. The fields of a cue have the number of the cue, for example "hold 2". */
 type OptionField = "columns" | "rows" | "fadeOut" | "soloGroup" | `fadeIn ${number}` | `hold ${number}` | `note ${number}`;
@@ -201,8 +204,13 @@ export function Execute(props: { engine: Engine; mode: Signal<Mode | undefined>;
     const current = mode();
     return current?.tool === tool ? current.look : undefined;
   };
-  const pressButton = (look: number) => {
+  /** The tool of Execute that is on. Arrange is a tool of the desk, and the view Execute works as with no tool while it is on. */
+  const own = (): Mode | undefined => {
     const current = mode();
+    return current?.tool === "arrange" ? undefined : current;
+  };
+  const pressButton = (look: number) => {
+    const current = own();
     if (current === undefined) playDown(look);
     else if (current.tool === "remove") void remove(look);
     else {
@@ -211,7 +219,7 @@ export function Execute(props: { engine: Engine; mode: Signal<Mode | undefined>;
     }
   };
   /** While Move, Cue stack options, Remove or Used by is on, a press selects a cue stack. */
-  const selecting = () => mode() !== undefined;
+  const selecting = () => own() !== undefined;
   /** A cell is selected when Move or Cue stack options has its button. Used by and Remove select no cell. */
   const selected = (cell: GridCell): boolean => {
     const look = pickedBy("move") ?? pickedBy("options");
@@ -429,7 +437,7 @@ export function Execute(props: { engine: Engine; mode: Signal<Mode | undefined>;
         <Button kind="toggle" label="Move" state={active("move") ? "on" : "off"} {...offWith(off())} onPress={() => toggle("move")} />
         <Button kind="toggle" label="Cue stack options" state={active("options") ? "on" : "off"} {...offWith(off())} onPress={() => toggle("options")} />
         <Field kind="text" label="Default Fade out" value={typedDefault() ?? String(props.engine.picture()?.default_fade_out ?? 0)} saves="enter or leave" refuse={secondsFault} {...offWith(off())} onText={(text) => void setDefaultFadeOut(text)} />
-        <Button kind="toggle" label="Remove" state={active("remove") ? "on" : "off"} {...offWith(off())} onPress={() => toggle("remove")} />
+        <Button kind="toggle" colour="danger" label="Remove" state={active("remove") ? "on" : "off"} {...offWith(off())} onPress={() => toggle("remove")} />
         <Button kind="toggle" label="Used by" state={active("usedBy") ? "on" : "off"} {...offWith(off())} onPress={() => toggle("usedBy")} />
       </div>
       <Show when={props.optionsIn()}>
