@@ -85,7 +85,7 @@ else if (verb === "wait-for" && what === "agent-state" && pane?.after && opt("--
   else { pane.state = after; pane.after = undefined; save(pane); print({ error: "timed out" }); }
 }
 // "finish": a pane that works on a job ends it at the first wait for its end.
-else if (verb === "wait-for" && what === "agent-state" && pane?.finish && opt("--until").split(",").includes("idle")) { pane.state = "idle"; pane.finish = undefined; save(pane); print({ success: true }); }
+else if (verb === "wait-for" && what === "agent-state" && pane?.finish && opt("--until").split(",").includes("idle")) { writeFileSync(pane.finish, JSON.stringify({ status: "done" })); pane.state = "idle"; pane.finish = undefined; save(pane); print({ success: true }); }
 else if (verb === "wait-for" && what === "agent-state") print(pane && opt("--until").split(",").includes(pane.state) ? { success: true } : { error: "timed out" });
 else if (verb === "wait-for" && what === "window-output") print(pane && new RegExp(opt("--pattern")).test(pane.screen + (pane.ask?.lines.join("\\n") ?? "")) ? { success: true } : { error: "timed out" });
 else if (verb === "peek-prompt") print(pane?.ask ?? { prompt: "Allow the command?" });
@@ -478,19 +478,22 @@ const cases = [
       assert.match(readFileSync(join(r.root, "harness/out/run.log"), "utf8"), /the pane scout does not start: start-agent is refused: .*\nNothing was started\./);
     },
   },
-  {
-    name: "a scout pane that works on the job already gets no second job: build-plan waits for its answer",
+  ...[
+    { name: "a worker pane that works on the job of the step gets no second job: build-plan waits for its answer", pane: { state: "working", finish: "harness/out/FIRST/scout-answer.json" }, log: "the pane scout works on the job already: wait for its answer" },
+    { name: "a worker that answered while no build-plan ran keeps its answer: build-plan checks it", answer: true, log: "the answer of the pane scout is there already: check it" },
+  ].map((c) => ({
+    name: c.name,
     items: ["FIRST First workflow."],
-    files: { "../stub/pane-scout.json": JSON.stringify({ state: "working", finish: true }), "harness/out/FIRST/scout-answer.json": JSON.stringify({ status: "done" }), "harness/out/FIRST/scout.md": "- works" },
+    files: { "../stub/pane-scout.json": JSON.stringify(c.pane ?? { state: "idle" }), "harness/out/FIRST/scout.md": "- works", ...(c.answer ? { "harness/out/FIRST/scout-answer.json": JSON.stringify({ status: "done" }) } : {}) },
     scenario: { "size-item": [one], "write-tests": [writeTestsStep], "write-code": [writeCodeStep], review: [pass] },
     args: "build-plan --panes tuios --once",
     check: (r, out) => {
       assert.equal(out.status, 0, out.stdout);
       assert.deepEqual(r.tuios().filter((a) => a[0] === "send-text" && a.includes("scout")), [], "no text typed into the scout pane");
-      assert.match(readFileSync(join(r.root, "harness/out/run.log"), "utf8"), /BYPASS FIRST scout 1: the scout pane works on the job already: wait for its answer/);
+      assert.match(readFileSync(join(r.root, "harness/out/run.log"), "utf8"), new RegExp(`BYPASS FIRST scout 1: ${c.log}`));
       assert.equal(r.plan().FIRST, true);
     },
-  },
+  })),
   {
     name: "run.log and wake.json give the local date and time with the offset of the zone",
     items: ["FIRST First workflow."],

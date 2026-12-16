@@ -888,14 +888,16 @@ function makeHarness(root) {
       minimize();
       bypass(`start the pane ${name} fresh (cause: ${cause})`);
     };
-    if (st.phase === "scout") {
+    // A worker that answered, or that works on the job, keeps its pane: an orchestrator can start build-plan again at any time.
+    if (existsSync(join(root, st.answer))) { bypass(`the answer of the pane ${name} is there already: check it`, "1 job done twice"); return null; }
+    if (state().state === "working") bypass(`the pane ${name} works on the job already: wait for its answer`, "1 job typed twice");
+    else if (st.phase === "scout") {
       if (state().error) {
         startPane("copilot", "-s", session, "--name", name, "--cwd", root, "--json", "--", "--model", model, "--reasoning-effort", st.effort, "--context", "long_context",
           "--allow-all-tools", "--allow-all-paths", "--deny-tool", "shell(git:*)", "--deny-tool", "task", "-i", `${brief}\n${job}`);
         minimize();
         bypass("start the scout pane");
-      } else if (state().state === "working") bypass("the scout pane works on the job already: wait for its answer", "1 job typed twice");
-      else { type(job); bypass("type the prompt into the scout pane"); }
+      } else { type(job); bypass("type the prompt into the scout pane"); }
     } else if (st.fresh) startFresh("the step is fresh");
     else if (state().error) startFresh("tuios get-agent-state gives an error");
     else {
