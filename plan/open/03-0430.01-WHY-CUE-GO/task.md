@@ -1,0 +1,1 @@
+When the operator presses Go or Back on a cue stack with Cue timing, the Why view shows the active cue and its palette, not Cue 1. A cue with own values and no palette shows no palette (FR10.2 Multi-cue Why resolution, DP10.2 `why()`; it reads `play.step` from `engine/src/snapshot.rs:163-179` in `engine-server/src/lib.rs:1505-1526`). (owner, 2026-12-12)

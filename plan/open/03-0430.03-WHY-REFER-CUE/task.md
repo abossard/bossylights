@@ -1,0 +1,1 @@
+When the active cue refers to another cue stack, the Why view shows the playing button as Playback, and the inner cue stack, its active cue and its palette. The Why reply names the playing button and the inner cue stack apart (FR10.2, DP10.2; `wire::Origin` and `ui/src/Why.tsx:22-31`). (owner, 2026-12-12)
