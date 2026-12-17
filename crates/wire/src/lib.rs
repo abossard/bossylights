@@ -15,7 +15,7 @@
 //! | `"Failures"` | `{"Failures": ...}`: the definition files that could not be read |
 //! | `{"Controls": {"fixture": ...}}` | `{"Controls": ...}`: every channel of the patched fixture in one control, in cells, and each channel's rules, or `NotPatched` |
 //! | `{"Why": {"channel": {"universe": ..., "address": ...}}}` | `{"Why": {"channel": ..., "origin": ...}}`: what gives the channel its value at the output now, or `NoSuchUniverse`, `NoSuchAddress` |
-//! | `"UpdateSources"` | `{"UpdateSources": {"sources": [...]}}`: for each value that the programmer holds, the light, the property and the cue that gives the value below the programmer, in the order of the cue stacks and of their cues |
+//! | `"UpdateSources"` | `{"UpdateSources": {"sources": [...]}}`: for each value that the programmer holds, the light, the property, the cue that gives the value below the programmer and the number of the palette that the cue refers to for a colour or a position, in the order of the cue stacks and of their cues |
 //! | anything else | `{"Refused": {"reason": "NotACommand"}}` |
 
 #![cfg_attr(not(any(test, feature = "ts")), no_std)] // the TypeScript types may use std
@@ -61,7 +61,7 @@ use serde::{Deserialize, Serialize};
 /// The version of this API. `GET /version` answers it as text. A client that speaks
 /// another version does not talk to the engine. Raise it with every change a client of
 /// the old version would get wrong.
-pub const API_VERSION: u16 = 31;
+pub const API_VERSION: u16 = 32;
 
 /// What a client sends. A key it does not know, here or in any type it carries, refuses
 /// the request: a misspelled field would otherwise be ignored without a word.
@@ -298,7 +298,9 @@ pub enum Reply<'a> {
     UpdateSources {
         #[cfg_attr(
             feature = "ts",
-            ts(type = "Array<{ light: number, property: Property, look: number, cue: number }>")
+            ts(
+                type = "Array<{ light: number, property: Property, look: number, cue: number, palette: number | null }>"
+            )
         )]
         sources: &'a [UpdateSource],
     },
@@ -306,12 +308,15 @@ pub enum Reply<'a> {
 
 /// One value that the programmer holds: `property` of the light `light`, counted from 1,
 /// and the cue `cue` of the cue stack `look` that gives the value below the programmer.
+/// `palette` is the number of the palette that the cue refers to for a colour or a position,
+/// from 1 in the order the palettes were made (Q21), else `None`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
 pub struct UpdateSource {
     pub light: u16,
     pub property: Property,
     pub look: u16,
     pub cue: u16,
+    pub palette: Option<u16>,
 }
 
 /// What gives a channel its value at the output now (M1).

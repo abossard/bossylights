@@ -12,6 +12,7 @@ Product terms only. A term is here when the operator sees it in the UI. Each ter
 | Base value | The value that a channel has without the FX. | none |
 | Blackout | The intensity of all fixtures goes to zero. Fog, positions and wheels stay as they are. | Blackout |
 | Button | A control in Execute that starts or stops a cue stack. | Button |
+| Change the palette | A choice of a palette line in the Update list. Confirm stores the held value into the palette, and each cue that refers to the palette gives the new value. | none |
 | Channel | One DMX value from 0 to 255 that a fixture reads. | Channel |
 | Channel group | A named set of channels that one fader controls. | Channel Group |
 | Chase timing | The setting of a cue stack that runs from cue to cue on time. | Chaser |
@@ -60,6 +61,7 @@ Product terms only. A term is here when the operator sees it in the UI. Each ter
 | Mode | One channel layout of a fixture type. | Mode |
 | Move | Put a control of Execute on another cell: press Move, the control, then a free cell. The free cell can be on another page. | none |
 | Note | The text that you write for a cue in the options of a cue stack. | Notes |
+| Only this cue | A choice of a palette line in the Update list. Confirm gives the cue the held value as its own value. The palette and the other cues stay as they are. | none |
 | Order | The setting of a cue stack with chase timing for the sequence of its cues. Loop: Cue 1 to the last cue, again and again. One time: Cue 1 to the last cue once, then the cue stack stops. Ping-pong: Cue 1 to the last cue and back, again and again. Random: a random cue that is not the cue before it. | Run Order |
 | Output | One connection that sends universes to the rig, for example a USB DMX interface. | Output line |
 | Pad | A control on a MIDI controller. | none |

@@ -223,7 +223,7 @@ frame: Array<Levels>,
  * Every light whose held parts changed, as it holds them now: a part let go is
  * `None`.
  */
-lights: Array<HeldLight>, } } | { "Found": { fixtures: Array<Match>, } } | { "Fixture": { maker: string, model: string, kind: FixtureKind, modes: Array<ModeChannels>, } } | { "Failures": { failures: Array<Failure>, } } | { "Controls": { fixture: number, cells: Array<Cell>, } } | { "SaveFailed": { why: SaveFailure, } } | { "Sent": { output: number, first: number, bytes: Array<number>, } } | { "Why": { channel: ChannelNumbers, origin: Origin, } } | { "UpdateSources": { sources: Array<{ light: number, property: Property, look: number, cue: number }>, } };
+lights: Array<HeldLight>, } } | { "Found": { fixtures: Array<Match>, } } | { "Fixture": { maker: string, model: string, kind: FixtureKind, modes: Array<ModeChannels>, } } | { "Failures": { failures: Array<Failure>, } } | { "Controls": { fixture: number, cells: Array<Cell>, } } | { "SaveFailed": { why: SaveFailure, } } | { "Sent": { output: number, first: number, bytes: Array<number>, } } | { "Why": { channel: ChannelNumbers, origin: Origin, } } | { "UpdateSources": { sources: Array<{ light: number, property: Property, look: number, cue: number, palette: number | null }>, } };
 
 export type SaveFailure = "ChooseFile" | "InvalidPath" | "AlreadyExists" | "CannotWrite";
 
@@ -670,4 +670,4 @@ export type ShowFile = "None" | "Kept" | "NotSaved" | { "LeftAlone": { why: Unop
 
 export type Unopened = "CannotRead" | { "Broken": { line: number, column: number, } } | { "Taken": { fixture: number, } } | { "LookTaken": { look: number, } } | { "Refused": { reason: Refusal, } } | { "TooBig": { most: number, } };
 
-export const API_VERSION = 31;
+export const API_VERSION = 32;

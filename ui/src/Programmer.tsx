@@ -3,7 +3,7 @@ import type { Engine } from "./engine";
 import type { Cell, Command, Cue, Grid, GridCell, Grouped, HeldLight, Member, Patched, Position, Property, Reply, Rgb, SavedLook, Target } from "./engine-api";
 import { sizeFault, travelOf } from "./Patch";
 import { commandError, Unread } from "./PlaybackControls";
-import { Button, Fader, Field, offWith } from "./kit/index";
+import { Button, Fader, Field, named, offWith, Picker } from "./kit/index";
 import { ENGINE_GONE } from "./kit/situations";
 
 /** The 16-bit word that `SetIntensity` and `SetColour` send for a fader at `percent`. */
@@ -104,26 +104,79 @@ export const usedBy = (looks: readonly SavedLook[], refers: (cue: Cue) => boolea
 /** One value that the programmer holds, and the cue that controls the channel below it, as the engine lists it for Update (A 119). */
 type Source = Extract<Reply, { UpdateSources: unknown }>["UpdateSources"]["sources"][number];
 
-/** The lines of the Update list (A 119): one for each cue that controls a held value, with its cue stack and the cue, in the order of the cue stacks and of their cues. */
-export const updateLines = (sources: readonly Source[], looks: readonly SavedLook[]): string[] => [
-  ...new Set(
-    sources.flatMap((source) => {
-      const name = looks.find((look) => look.look === source.look)?.name;
-      return name === undefined ? [] : [`${name}, Cue ${source.cue}`];
-    }),
-  ),
-];
+/** What Confirm does with the held value of a palette line (A 122): the palette changes, so each cue that refers to it follows, or only the cue gets the value as its own. */
+const CHOICES = ["Change the palette", "Only this cue"] as const;
+type Choice = (typeof CHOICES)[number];
 
-/** The commands of Confirm (A 119): for each cue and property, one command that stores the held values of the lights that the cue controls. */
-export function updateCommands(sources: readonly Source[]): Command[] {
-  const groups = new Map<string, { look: number; cue: number; property: Property; members: Member[] }>();
-  for (const { look, cue, property, light } of sources) {
-    const key = JSON.stringify([look, cue, property]);
-    const group = groups.get(key) ?? { look, cue, property, members: [] };
-    group.members.push({ Light: { light } });
-    groups.set(key, group);
+/** One line of the Update list (A 119, A 122): its text, the palette of the line when the cue gets the value from a palette, and the held values that it stores. */
+interface UpdateLine {
+  key: string;
+  text: string;
+  palette?: PaletteOf;
+  sources: Source[];
+}
+
+/** The palette that a held value comes from, by the number that the cue refers to. The n-th palette of a kind has the number n (Q21). */
+function paletteOfSource({ property, palette }: Source, palettes: readonly { name: string }[], positionPalettes: readonly { name: string }[]): PaletteOf | undefined {
+  if (palette === null || (property !== "Colour" && property !== "Position")) return undefined;
+  const kind = property === "Colour" ? "colour_palette" : "position_palette";
+  const name = (kind === "colour_palette" ? palettes : positionPalettes)[palette - 1]?.name;
+  return name === undefined ? undefined : { kind, name };
+}
+
+/**
+ * The lines of the Update list: one for each palette that a cue gives to held values, with the palette, its cue stack and the cue (A 122),
+ * and one for each cue that controls the other held values, with its cue stack and the cue (A 119). In the order of the cue stacks and of their cues.
+ */
+export function updateLines(sources: readonly Source[], looks: readonly SavedLook[], palettes: readonly { name: string }[], positionPalettes: readonly { name: string }[]): UpdateLine[] {
+  const lines = new Map<string, UpdateLine>();
+  for (const source of sources) {
+    const name = looks.find((look) => look.look === source.look)?.name;
+    if (name === undefined) continue;
+    const palette = paletteOfSource(source, palettes, positionPalettes);
+    const key = JSON.stringify([source.look, source.cue, palette?.kind, palette?.name]);
+    const where = `${name}, Cue ${source.cue}`;
+    const line = lines.get(key) ?? { key, text: palette === undefined ? where : `${palette.name}, ${where}`, palette, sources: [] };
+    line.sources.push(source);
+    lines.set(key, line);
   }
-  return [...groups.values()].map(({ look, cue, property, members }) => ({ UpdateCue: { look, cue, property, target: { Members: { members } } } }));
+  return [...lines.values()];
+}
+
+/** The member of a source: its light. */
+const lightOf = ({ light }: Source): Member => ({ Light: { light } });
+
+/**
+ * The command that stores the held value of a palette line into its palette, as the Store button of the palette does:
+ * the colour of the first light of the line that holds one, or the position of each light of the line.
+ * A colour that the programmer let go since the list showed has nothing to store.
+ */
+function storeInPalette(palette: PaletteOf, sources: readonly Source[], colourOf: (light: number) => Rgb | null | undefined): Command[] {
+  if (palette.kind === "position_palette") return [{ SetPositionPalette: { name: palette.name, members: sources.map(lightOf) } }];
+  const colour = sources.map((source) => colourOf(source.light)).find((each) => each);
+  return colour ? [{ SetColourPalette: { name: palette.name, ...colour } }] : [];
+}
+
+/**
+ * The commands of Confirm (A 119, A 122). A palette line with "Change the palette" stores the held value into its palette.
+ * Each other line stores its held values into its cue: for each cue and property, one command for the lights that the cue controls.
+ */
+export function updateCommands(lines: readonly UpdateLine[], choiceOf: (line: UpdateLine) => Choice, colourOf: (light: number) => Rgb | null | undefined): Command[] {
+  const commands: Command[] = [];
+  const groups = new Map<string, { look: number; cue: number; property: Property; members: Member[] }>();
+  for (const line of lines) {
+    if (line.palette !== undefined && choiceOf(line) === "Change the palette") {
+      commands.push(...storeInPalette(line.palette, line.sources, colourOf));
+      continue;
+    }
+    for (const source of line.sources) {
+      const key = JSON.stringify([source.look, source.cue, source.property]);
+      const group = groups.get(key) ?? { look: source.look, cue: source.cue, property: source.property, members: [] };
+      group.members.push(lightOf(source));
+      groups.set(key, group);
+    }
+  }
+  return [...commands, ...[...groups.values()].map(({ look, cue, property, members }): Command => ({ UpdateCue: { look, cue, property, target: { Members: { members } } } }))];
 }
 
 export const sameCell = ([column, row]: GridCell, [otherColumn, otherRow]: GridCell): boolean => column === otherColumn && row === otherRow;
@@ -173,6 +226,8 @@ export function Programmer(props: { engine: Engine; selection: Signal<Selection>
   const [using, setUsing] = createSignal<"off" | "on" | PaletteOf>("off");
   /** The values of the Update list while it shows (A 119). Undefined while it is closed. */
   const [updating, setUpdating] = createSignal<Source[]>();
+  /** The choice of each palette line of the Update list, by its key. A line with no choice has the first one (A 122). */
+  const [choices, setChoices] = createSignal<Record<string, Choice>>({});
   const patch = () => props.engine.picture()?.patch ?? [];
   const groups = () => props.engine.picture()?.groups ?? [];
   const palettes = () => props.engine.picture()?.palettes ?? [];
@@ -262,16 +317,20 @@ export function Programmer(props: { engine: Engine; selection: Signal<Selection>
     setReason(why ?? "");
     if (why === undefined) setSelection(NONE);
   };
-  /** A press on Update: the list of the cues that control the held values shows. It stores nothing (A 119). */
+  const updateLinesNow = () => updateLines(updating() ?? [], props.engine.picture()?.looks ?? [], palettes(), positionPalettes());
+  const choiceOf = (line: { key: string }): Choice => choices()[line.key] ?? CHOICES[0];
+  /** A press on Update: the list of the palettes and the cues that control the held values shows. It stores nothing (A 119, A 122). */
   const update = async () => {
     const reply = await props.engine.updateSources();
     const shown = typeof reply === "object" && "UpdateSources" in reply ? reply.UpdateSources.sources : undefined;
     setReason(shown === undefined ? commandError(reply) ?? "" : "");
+    setChoices({});
     setUpdating(shown);
   };
-  /** A press on Confirm: each held value goes into its cue, and the list closes. The programmer keeps its values (A 119). */
+  /** A press on Confirm: each held value goes into its palette or its cue as its choice says, and the list closes. The programmer keeps its values (A 119, A 122). */
   const confirm = async () => {
-    const replies = await Promise.all(updateCommands(updating() ?? []).map((command) => props.engine.command(command)));
+    const colourOf = (light: number) => props.engine.picture()?.lights.find((each) => each.light === light)?.colour;
+    const replies = await Promise.all(updateCommands(updateLinesNow(), choiceOf, colourOf).map((command) => props.engine.command(command)));
     const why = replies.map(commandError).find((each) => each !== undefined);
     setReason(why ?? "");
     if (why === undefined) setUpdating(undefined);
@@ -376,7 +435,16 @@ export function Programmer(props: { engine: Engine; selection: Signal<Selection>
         {(sources) => (
           <section aria-label="Update">
             <ul>
-              <For each={updateLines(sources(), props.engine.picture()?.looks ?? [])}>{(line) => <li>{line}</li>}</For>
+              <Index each={updateLinesNow()}>
+                {(line) => (
+                  <li>
+                    {line().text}
+                    <Show when={line().palette}>
+                      {(palette) => <Picker kind="segments" label={palette().name} options={named(CHOICES)} picked={choiceOf(line())} onPick={(name) => setChoices({ ...choices(), [line().key]: name as Choice })} />}
+                    </Show>
+                  </li>
+                )}
+              </Index>
             </ul>
             <Button label="Confirm" {...offWith(!props.engine.ready() ? ENGINE_GONE : sources().length === 0 ? "No cue controls a held value" : undefined)} onPress={() => void confirm()} />
           </section>

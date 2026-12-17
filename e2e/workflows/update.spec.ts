@@ -286,3 +286,233 @@ test("press Update in the programmer while it holds the intensity of the UV wash
   await goTo(page, again.engine, debugAgain, 1, 2, lit(stored.uv[1], stored.blue));
   await goTo(page, again.engine, debugAgain, 2, 1, lit(stored.uv[0], stored.blue));
 });
+
+/** One colour of the Strobe as its Red, Green and Blue at 1/81 to 1/83 (A 19), and one position of the Mover as its pan and tilt at 1/1 to 1/4 (A 9). */
+type Colour = readonly [number, number, number];
+type Position = readonly [number, number, number, number];
+
+/** The output with the Strobe at `colour` and the Mover at `position`, and no other channel but the colour macro of the Mover. */
+const shown = (colour: Colour, position: Position): Lit => ({
+  ...REST,
+  ...Object.fromEntries([...position.map((value, at): [string, number] => [`1/${1 + at}`, value]), ...colour.map((value, at): [string, number] => [`1/${81 + at}`, value])].filter(([, value]) => value > 0)),
+});
+
+/** The values that the operator holds for the Strobe: the fader and its percent, and the colour that it gives. A 60% fader gives 153. */
+type HeldColour = { fader: "Red" | "Green" | "Blue"; percent: number; dmx: Colour };
+
+/**
+ * The values that the operator holds for the Mover: its pan and tilt in degrees, and the position that they give: round(d × 65535 / travel) as 2 bytes (A 9).
+ * The pan has a travel of 540° and the tilt has a travel of 190°. For example, 500° gives 60681 (237, 9), and 150° gives 51738 (202, 26).
+ */
+type HeldPosition = { pan: number; tilt: number; dmx: Position };
+
+/** What a press on Update makes of a held value: the palette that the cue refers to changes, or only the cue changes. */
+type Choice = "Change the palette" | "Only this cue";
+
+const OCEAN = "Ocean";
+const AIM = "Aim";
+const REEF = "Reef";
+
+/** The colour palette Ocean and the position palette Aim at the start: Blue 100% on the Strobe, and the Mover at 500° pan and 150° tilt. */
+const START: { colour: HeldColour; position: HeldPosition } = {
+  colour: { fader: "Blue", percent: 100, dmx: [0, 0, 255] },
+  position: { pan: 500, tilt: 150, dmx: [237, 9, 202, 26] },
+};
+
+/**
+ * Each of 3 cue stacks has one cue that refers to both palettes. One Update for each cue stack: the cue stack plays, and the operator holds a colour of the Strobe and a position of the Mover.
+ * The list of Update names the palette Ocean and the palette Aim, each with the cue, and the operator selects the choice for each palette.
+ * Round 1 changes both palettes: each cue stack follows them. Round 2 gives Cue stack 2 its own colour and its own position: the palettes and the other cue stacks stay.
+ * Round 3 mixes the choices: Cue stack 3 gets its own colour, and the palette Aim changes. Cue stack 1 follows the palette Aim, and Cue stack 2 keeps its own position.
+ * The position 50° pan and 30° tilt gives (23, 180) and (40, 108). 100° and 60° give 12136 (47, 104) and 20695 (80, 215). 200° and 100° give 24272 (94, 208) and 34492 (134, 188).
+ */
+const PALETTE_ROUNDS: readonly { stack: number; colour: HeldColour; position: HeldPosition; colourChoice: Choice; positionChoice: Choice }[] = [
+  { stack: 1, colour: { fader: "Green", percent: 100, dmx: [0, 255, 0] }, position: { pan: 50, tilt: 30, dmx: [23, 180, 40, 108] }, colourChoice: "Change the palette", positionChoice: "Change the palette" },
+  { stack: 2, colour: { fader: "Red", percent: 100, dmx: [255, 0, 0] }, position: { pan: 100, tilt: 60, dmx: [47, 104, 80, 215] }, colourChoice: "Only this cue", positionChoice: "Only this cue" },
+  { stack: 3, colour: { fader: "Red", percent: 60, dmx: [153, 0, 0] }, position: { pan: 200, tilt: 100, dmx: [94, 208, 134, 188] }, colourChoice: "Only this cue", positionChoice: "Change the palette" },
+];
+
+/** Moves the fader `fader` in degrees to `to`: Home, then PageUp in steps of 10, or End, then PageDown in steps of 10, from the nearer end. Each step waits for the value that the engine holds. */
+async function degreesTo(fader: Locator, to: number) {
+  const most = Number(await fader.getAttribute("aria-valuemax"));
+  const up = to <= most / 2;
+  await fader.focus();
+  await fader.press(up ? "Home" : "End");
+  await expect(fader).toHaveAttribute("aria-valuenow", String(up ? 0 : most));
+  for (let at = up ? 10 : most - 10; up ? at <= to : at >= to; at += up ? 10 : -10) {
+    await fader.press(up ? "PageUp" : "PageDown");
+    await expect(fader).toHaveAttribute("aria-valuenow", String(at));
+  }
+}
+
+/** In the programmer, presses the Mover and sets its pan and tilt in degrees. After an earlier value, the press starts a new selection (A 7). */
+async function holdPosition(page: Page, { pan, tilt }: HeldPosition) {
+  await useLayout(page, "Programmer");
+  await toggle(fixtureOf(page, "Mover"), true);
+  await degreesTo(programmerOf(page).getByRole("slider", { name: "Pan", exact: true }), pan);
+  await degreesTo(programmerOf(page).getByRole("slider", { name: "Tilt", exact: true }), tilt);
+}
+
+/** The button of the palette `name` in the group `group` of the programmer. */
+const paletteOf = (page: Page, group: "Colour palettes" | "Position palettes", name: string) =>
+  programmerOf(page).getByRole("group", { name: group, exact: true }).getByRole("button", { name, exact: true });
+
+/** Types `name` in "Palette name" and presses `store`: the palette gets the held values of the selection. The desk does not refuse it. */
+async function storePalette(page: Page, store: "Store colour palette" | "Store position palette", name: string) {
+  await useLayout(page, "Programmer");
+  await programmerOf(page).getByLabel("Palette name", { exact: true }).fill(name);
+  await programmerOf(page).getByRole("button", { name: store, exact: true }).click();
+  await expect(programmerOf(page).getByRole("alert")).toHaveCount(0);
+}
+
+/** Selects the Mover and the Strobe and presses Release in the bar: the programmer holds no value for them. */
+async function releaseBoth(page: Page) {
+  await useLayout(page, "Programmer");
+  await toggle(fixtureOf(page, "Mover"), true);
+  await toggle(fixtureOf(page, "Strobe"), true);
+  await (await barControls(page)).getByRole("button", { name: "Release", exact: true }).click();
+}
+
+// UPDATE-PALETTE (Q22, M13, A 122): the Strobe has the colour palette Ocean, Blue 100%, and the Mover has the position palette Aim, 500° pan and 150° tilt.
+// Cue stack 1, Cue stack 2 and Cue stack 3 each have one cue that refers to both palettes. Each cue stack gives Blue at 1/83 and the position 237, 9, 202, 26 at 1/1 to 1/4.
+// One cue stack plays. The operator holds a new colour of the Strobe and a new position of the Mover. The programmer has control, so the output sends the held values.
+// Update shows the region "Update" with one line for the palette Ocean and one line for the palette Aim, and not a line for the cue (A 122). Each line names its palette
+// and its cue, for example "Cue stack 1, Cue 1", and has the radio buttons "Change the palette" and "Only this cue". The press and the choice store nothing: no cue and no palette changes.
+// Confirm stores for each palette what its choice says. "Change the palette" changes the palette, so each cue that refers to it gives the new value. "Only this cue" gives the cue its own value,
+// and the palette and the other cues stay as they were. The output keeps the held values at Confirm. After Release the output of each cue stack has the values that the choices give.
+// The operator stores a third colour palette, Reef. The show file keeps the palettes, the references and the own values: a new engine that opens a copy of it gives the same output for each cue stack.
+// A new colour on Ocean and a new position on Aim in the new engine change the cue stacks that refer to them. The cue stacks that have their own values do not follow.
+test("play a cue stack that refers to the colour palette Ocean and the position palette Aim, hold a colour and a position and press Update: the list names each palette with the cue and has the choices Change the palette and Only this cue. After Confirm, Change the palette gives each cue stack the new value, Only this cue gives only that cue its own value, and a new engine that opens the show file gives the same values", { tag: ["@UPDATE-PALETTE"] }, async ({ page, engine: ENGINE, show, reopen, network, clock }, testInfo) => {
+  await page.goto(`/?engine=ws://${ENGINE}/api`);
+  await expect(page.getByTestId("status")).toHaveText("connected");
+
+  // The output of OUT-DDP to a fake DDP device, set before the item, in debug mode. The output is at rest.
+  const device = await network.plug("Strip");
+  expect(await send(ENGINE, { SetOutput: { output: OUTPUT, kind: { Ddp: { address: device.address, color: "Rgbw" } }, universes: { first: 1, count: 1 }, rate: "60" } })).toBe("Accepted");
+  let desk = { engine: ENGINE, debug: await debugOf(page, device.address) };
+  await expectOutput(desk.engine, desk.debug, REST);
+  await clock.advance(100);
+
+  // The Strobe at Blue 100% is the colour palette Ocean. Release gives the Strobe back: the output is at rest.
+  await hold(page, "Strobe", START.colour.fader, START.colour.percent);
+  await expectOutput(desk.engine, desk.debug, shown(START.colour.dmx, [0, 0, 0, 0]));
+  await storePalette(page, "Store colour palette", OCEAN);
+  await expect(paletteOf(page, "Colour palettes", OCEAN)).toHaveCount(1);
+  await (await barControls(page)).getByRole("button", { name: "Release", exact: true }).click();
+  await expectOutput(desk.engine, desk.debug, REST);
+
+  // The Mover at 500° pan and 150° tilt is the position palette Aim. Release gives the Mover back: the output is at rest.
+  await holdPosition(page, START.position);
+  await expectOutput(desk.engine, desk.debug, shown([0, 0, 0], START.position.dmx));
+  await storePalette(page, "Store position palette", AIM);
+  await expect(paletteOf(page, "Position palettes", AIM)).toHaveCount(1);
+  await (await barControls(page)).getByRole("button", { name: "Release", exact: true }).click();
+  await expectOutput(desk.engine, desk.debug, REST);
+
+  // Three cue stacks: the Strobe gets Ocean and the Mover gets Aim, and Record stores a cue that refers to both palettes. Each cue stack gives the values of the palettes.
+  const atStart = shown(START.colour.dmx, START.position.dmx);
+  for (const stack of [1, 2, 3]) {
+    await useLayout(page, "Programmer");
+    await toggle(fixtureOf(page, "Strobe"), true);
+    await paletteOf(page, "Colour palettes", OCEAN).click();
+    await expectOutput(desk.engine, desk.debug, shown(START.colour.dmx, [0, 0, 0, 0]));
+    await toggle(fixtureOf(page, "Mover"), true);
+    await paletteOf(page, "Position palettes", AIM).click();
+    await expectOutput(desk.engine, desk.debug, atStart);
+    await recordNew(page, desk.engine, desk.debug, atStart, `Cue stack ${stack}`);
+  }
+
+  // What each cue stack gives, as the palettes and the own values of the cues say. Only one cue stack plays at a time.
+  const palettes = { colour: START.colour.dmx, position: START.position.dmx };
+  const own: { colour?: Colour; position?: Position }[] = [{}, {}, {}];
+  let running = 0;
+  const expectedOf = (stack: number) => shown(own[stack - 1].colour ?? palettes.colour, own[stack - 1].position ?? palettes.position);
+  /** Stops the cue stack that plays, starts `stack`, and checks the output. */
+  const play = async (stack: number) => {
+    await useLayout(page, "Show");
+    if (running !== 0 && running !== stack) await toggle(buttonOf(page, `Cue stack ${running}`), false);
+    if (running !== stack) await toggle(buttonOf(page, `Cue stack ${stack}`), true);
+    running = stack;
+    await expectOutput(desk.engine, desk.debug, expectedOf(stack));
+  };
+  /** Each cue stack gives the values that the palettes and the own values of its cue say. */
+  const playEach = async () => {
+    for (const stack of [1, 2, 3]) await play(stack);
+  };
+  await playEach();
+
+  for (const round of PALETTE_ROUNDS) {
+    // The cue stack plays. The operator holds the colour of the Strobe and then the position of the Mover. The programmer has control: the output sends the held values.
+    await play(round.stack);
+    await hold(page, "Strobe", round.colour.fader, round.colour.percent);
+    await holdPosition(page, round.position);
+    const held = shown(round.colour.dmx, round.position.dmx);
+    await expectOutput(desk.engine, desk.debug, held);
+
+    // Update: the list has one line for each palette, with the palette and the cue, and not a line for the cue. The press and the choices store nothing.
+    const before = await query(desk.engine);
+    const programmer = programmerOf(page);
+    await useLayout(page, "Programmer");
+    await programmer.getByRole("button", { name: "Update", exact: true }).click();
+    const list = programmer.getByRole("region", { name: "Update", exact: true });
+    await expect(list).toHaveCount(1);
+    await expect(list.getByRole("listitem")).toHaveCount(2);
+    for (const [palette, choice] of [[OCEAN, round.colourChoice], [AIM, round.positionChoice]] as const) {
+      const line = list.getByRole("listitem").filter({ hasText: palette });
+      await expect(line).toHaveCount(1);
+      await expect(line).toContainText(`Cue stack ${round.stack}, Cue 1`);
+      await expect(line.getByRole("radio")).toHaveCount(2);
+      await line.getByRole("radio", { name: choice, exact: true }).click();
+      await expect(line.getByRole("radio", { name: choice, exact: true })).toHaveAttribute("aria-checked", "true");
+    }
+    const chosen = await query(desk.engine);
+    expect(isDeepStrictEqual([chosen.looks, chosen.palettes, chosen.position_palettes], [before.looks, before.palettes, before.position_palettes]), "the list and the choices store nothing").toBe(true);
+    await expectOutput(desk.engine, desk.debug, held);
+
+    // Confirm: the desk stores each held value as its choice says and closes the list. The output keeps the held values.
+    await list.getByRole("button", { name: "Confirm", exact: true }).click();
+    await expect(list).toHaveCount(0);
+    await expect(programmer.getByRole("alert")).toHaveCount(0);
+    await expectOutput(desk.engine, desk.debug, held);
+    if (round.colourChoice === "Change the palette") palettes.colour = round.colour.dmx;
+    else own[round.stack - 1].colour = round.colour.dmx;
+    if (round.positionChoice === "Change the palette") palettes.position = round.position.dmx;
+    else own[round.stack - 1].position = round.position.dmx;
+
+    // Release both values: each cue stack gives the values that the choices made, the cue stack of this round and then each other cue stack.
+    await releaseBoth(page);
+    await expectOutput(desk.engine, desk.debug, expectedOf(round.stack));
+    await playEach();
+  }
+
+  // The third colour palette Reef is the last change before the copy: each save of the show file holds each change before it.
+  await hold(page, "Strobe", "Blue", 100);
+  await storePalette(page, "Store colour palette", REEF);
+  await expect(paletteOf(page, "Colour palettes", REEF)).toHaveCount(1);
+  await releaseBoth(page);
+  await expect.poll(() => readFileSync(show, "utf8").includes(`"${REEF}"`)).toBe(true);
+
+  // A new engine opens a copy of the show file. All cue stacks stop, and the output is at rest. Each cue stack gives the same values as before.
+  const copy = testInfo.outputPath("reopened.bossylights");
+  copyFileSync(show, copy);
+  const again = await reopen(copy);
+  await page.goto(`/?engine=ws://${again.engine}/api`);
+  await expect(page.getByTestId("status")).toHaveText("connected");
+  desk = { engine: again.engine, debug: await debugOf(page, device.address) };
+  await expectOutput(desk.engine, desk.debug, REST);
+  await again.clock.advance(100);
+  running = 0;
+  await playEach();
+
+  // A new colour on Ocean and a new position on Aim: the cue stacks that refer to them follow. Cue stack 2 has its own colour and position, and Cue stack 3 has its own colour.
+  await hold(page, "Strobe", START.colour.fader, START.colour.percent);
+  await storePalette(page, "Store colour palette", OCEAN);
+  await holdPosition(page, START.position);
+  await storePalette(page, "Store position palette", AIM);
+  await releaseBoth(page);
+  palettes.colour = START.colour.dmx;
+  palettes.position = START.position.dmx;
+  await playEach();
+  await useLayout(page, "Programmer");
+  await expect(paletteOf(page, "Colour palettes", REEF)).toHaveCount(1);
+});
