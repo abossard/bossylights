@@ -3,7 +3,7 @@
 //! A client counts universes and addresses from 1. [`ChannelNumbers::check`] is the
 //! only way to a [`Channel`], so inside the engine every channel exists.
 
-use crate::{GrabEntry, Refusal};
+use crate::{DimmerCurve, GrabEntry, Refusal};
 use serde::{Deserialize, Serialize, Serializer};
 
 /// Addresses in one universe.
@@ -62,6 +62,19 @@ impl Channel {
 /// The channels of the one space: every universe the engine can have.
 pub const CHANNELS: usize = MAX_UNIVERSES as usize * ADDRESSES;
 
+/// Room for the intensity of each light that no dimmer carries: one 16-bit pair for each
+/// light, after the channels ([`Pair::intensity`]). The Mixer mixes it as it mixes a
+/// dimmer, then scales the colour channels of the light with it ([`Dimmed`]). No output
+/// sends it.
+pub const INTENSITIES: usize = 2 * crate::MAX_LIGHTS as usize;
+
+/// What the Mixer holds: the channels, then the intensities.
+pub(crate) const SPACE: usize = CHANNELS + INTENSITIES;
+
+/// The rows of [`ADDRESSES`] that the Mixer holds: one for each universe, then the rows
+/// of the intensities.
+pub const ROWS: usize = SPACE / ADDRESSES;
+
 /// Modifier slots: how much shows, one level each. 0 Master (full until `SetMaster`
 /// comes), 1 Blackout, 2 to 7 the group masters.
 pub const MODIFIERS: usize = 8;
@@ -109,6 +122,18 @@ pub struct Pair {
     pub fine: u32,
 }
 
+impl Pair {
+    /// The pair that holds the intensity of light `light` (an index) in the Mixer, after
+    /// the channels ([`INTENSITIES`]).
+    pub const fn intensity(light: u16) -> Self {
+        let coarse = (CHANNELS + 2 * light as usize) as u32;
+        Self {
+            coarse,
+            fine: coarse + 1,
+        }
+    }
+}
+
 /// Where an offer goes: one channel, or a coarse and fine pair as one 16-bit word.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Field {
@@ -145,23 +170,26 @@ impl Field {
 }
 
 /// The output at a press on Go or Back of a play (A 55): the channels that the play had
-/// control of in the last frame, one set for each universe, and the value of each channel
-/// in that frame after the offers, before limits, raw holds and modifiers. The next cue of
-/// the play fades from there.
+/// control of in the last frame, one set for each row ([`ROWS`]), and the value of each
+/// channel in that frame after the offers of the plays, before the intensity of a light
+/// scales its colour ([`Dimmed`]), limits, raw holds and modifiers. The rows after the
+/// universes hold the intensities of the lights that no dimmer carries. The next cue of the
+/// play fades from there.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct AtPress {
-    controlled: [ChannelSet; MAX_UNIVERSES as usize],
-    values: [Levels; MAX_UNIVERSES as usize],
+    controlled: [ChannelSet; ROWS],
+    values: [Levels; ROWS],
 }
 
 impl AtPress {
     pub const NONE: Self = Self {
-        controlled: [ChannelSet::NONE; MAX_UNIVERSES as usize],
-        values: [Levels::ZERO; MAX_UNIVERSES as usize],
+        controlled: [ChannelSet::NONE; ROWS],
+        values: [Levels::ZERO; ROWS],
     };
 
     /// The output now for entry `entry` of the source table: the channels that it won in
-    /// the last frame of `channels`, and `mixed`, the values of that frame after the offers.
+    /// the last frame of `channels`, and `mixed`, the values of that frame after the offers
+    /// of the plays, one row for each of [`ROWS`].
     pub fn take(&mut self, entry: usize, channels: &Channels, mixed: &[Levels]) {
         let tag = SourceTag::of(entry);
         let sources = channels.source.as_chunks::<ADDRESSES>().0;
@@ -385,16 +413,43 @@ pub(crate) fn scale_of(follows: Follows, levels: [u8; MODIFIERS]) -> Scale {
     }
 }
 
-/// The scale of one level from 0 to 255, 255 full.
-pub(crate) fn level_scale(level: u8) -> Scale {
-    match level {
-        0 => Scale::Dark,
-        u8::MAX => Scale::Full,
+/// The scale of the level of a play times the level of its item, each from 0 to 255, 255
+/// full.
+pub(crate) fn level_scale(play: u8, item: u8) -> Scale {
+    match (play, item) {
+        (0, _) | (_, 0) => Scale::Dark,
+        (u8::MAX, u8::MAX) => Scale::Full,
         _ => Scale::Part {
-            product: i128::from(level),
-            whole: 255,
+            product: i128::from(play) * i128::from(item),
+            whole: 255 * 255,
         },
     }
+}
+
+/// The scale of a 16-bit intensity, `u16::MAX` full.
+fn intensity_scale(intensity: u16) -> Scale {
+    match intensity {
+        0 => Scale::Dark,
+        u16::MAX => Scale::Full,
+        _ => Scale::Part {
+            product: i128::from(intensity),
+            whole: i128::from(u16::MAX),
+        },
+    }
+}
+
+/// `intensity` through the dimmer curve `curve`, times the maximum intensity `maximum` in
+/// percent, rounded to the nearest: Square law gives the square, so 50% gives 25% (A 12).
+pub fn dimmed(intensity: u16, curve: DimmerCurve, maximum: u8) -> u16 {
+    let curved = match curve {
+        DimmerCurve::Linear => intensity,
+        DimmerCurve::SquareLaw => scale(intensity, 0, true, intensity_scale(intensity)),
+    };
+    let most = Scale::Part {
+        product: i128::from(maximum),
+        whole: 100,
+    };
+    scale(curved, 0, true, most)
 }
 
 /// A byte, or a pair's word, moved toward `dark` by `scale`, with one rounding at the end
@@ -412,28 +467,53 @@ pub(crate) fn scale(value: u16, dark: u16, fades: bool, scale: Scale) -> u16 {
     }
 }
 
-/// Every channel of the space, 8 bytes each, as a struct of arrays: a pass touches only
-/// the arrays it needs. Made once, before the tick starts; the frame writes `value` and
-/// `source`, the patch the others (owner decision q1, `docs/design/channel-model.md`).
+/// Every channel of the space and each intensity after it ([`INTENSITIES`]), 7 bytes
+/// each and 4 more for each channel, as a struct of arrays: a pass touches only the arrays
+/// it needs. Made once, before the tick starts; the frame writes `value` and `source`, the
+/// patch the others (owner decision q1, `docs/design/channel-model.md`).
 ///
 /// A frame visits only the patched channels and the raw holds, so its work follows the
 /// rig, not the size of the space: a channel nobody patched or holds stays at its rest, 0,
 /// which is also its dark.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Channels {
-    /// The byte that goes out. Kept as rows of a universe while outputs take rows.
-    pub(crate) value: [Levels; MAX_UNIVERSES as usize],
+    /// The byte that goes out. Kept as rows of a universe while outputs take rows. The
+    /// rows after the universes hold the intensities.
+    pub(crate) value: [Levels; ROWS],
     /// What shows when nothing plays.
-    pub(crate) rest: [u8; CHANNELS],
+    pub(crate) rest: [u8; SPACE],
     /// Where a follower goes when its modifiers are at 0.
-    pub(crate) dark: [u8; CHANNELS],
-    pub(crate) flags: [Flags; CHANNELS],
-    pub(crate) follows: [Follows; CHANNELS],
-    pub(crate) source: [SourceTag; CHANNELS],
-    /// Zero: room for the next rule.
-    reserved: [u8; CHANNELS],
+    pub(crate) dark: [u8; SPACE],
+    pub(crate) flags: [Flags; SPACE],
+    pub(crate) follows: [Follows; SPACE],
+    pub(crate) source: [SourceTag; SPACE],
+    /// The light (an index) of a colour channel that its intensity scales ([`Dimmed`]),
+    /// else [`NO_LIGHT`].
+    pub(crate) light: [u16; CHANNELS],
+    /// The level of the play that holds such a colour channel in this frame, and the level
+    /// of its item: they scale the colour of a light with no intensity.
+    levels: [[u8; 2]; CHANNELS],
     /// The channels a raw hold set in the last frame: the next frame starts them at rest.
     raw: Raw,
+}
+
+/// A channel that the intensity of no light scales.
+const NO_LIGHT: u16 = u16::MAX;
+
+/// Nobody set a channel: what [`Channels::sources`] gives when it has no channels.
+static NOBODY: [SourceTag; CHANNELS] = [SourceTag::REST; CHANNELS];
+
+/// A colour channel, or a pair, of a light that no dimmer carries: after the offers of the
+/// plays, the intensity that the Mixer mixed for the light ([`Pair::intensity`]) scales it
+/// toward its dark, through the dimmer curve and the maximum intensity of its fixture
+/// (A 12). A light with no intensity keeps its colour as it is (A 19).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Dimmed {
+    /// The light, an index.
+    pub light: u16,
+    pub colour: Field,
+    pub curve: DimmerCurve,
+    pub maximum: u8,
 }
 
 /// The raw holds of the last frame, and whether there was one at all: most frames have
@@ -449,13 +529,14 @@ impl Channels {
     /// Every channel has rest 0, dark 0, jumping, no owner, and follows Blackout only.
     /// Under Blackout, a raw hold on a channel that no light uses goes dark.
     pub const NEW: Self = Self {
-        value: [Levels::ZERO; MAX_UNIVERSES as usize],
-        rest: [0; CHANNELS],
-        dark: [0; CHANNELS],
-        flags: [Flags::NONE; CHANNELS],
-        follows: [Follows::BLACKOUT; CHANNELS],
-        source: [SourceTag::REST; CHANNELS],
-        reserved: [0; CHANNELS],
+        value: [Levels::ZERO; ROWS],
+        rest: [0; SPACE],
+        dark: [0; SPACE],
+        flags: [Flags::NONE; SPACE],
+        follows: [Follows::BLACKOUT; SPACE],
+        source: [SourceTag::REST; SPACE],
+        light: [NO_LIGHT; CHANNELS],
+        levels: [[u8::MAX; 2]; CHANNELS],
         raw: Raw {
             sets: [ChannelSet::NONE; MAX_UNIVERSES as usize],
             any: false,
@@ -464,12 +545,14 @@ impl Channels {
 
     /// The bytes that go out, universe by universe.
     pub fn values(&self) -> &[Levels] {
-        &self.value
+        self.value
+            .get(..usize::from(MAX_UNIVERSES))
+            .unwrap_or_default()
     }
 
     /// Who set each channel of the space this frame, by [`Channel::index`].
     pub fn sources(&self) -> &[SourceTag; CHANNELS] {
-        &self.source
+        self.source.first_chunk().unwrap_or(&NOBODY)
     }
 
     /// Who set `at` this frame.
@@ -518,10 +601,98 @@ impl Channels {
         }
     }
 
+    /// The colour channels of `old` no longer follow the intensity of a light; each of
+    /// `new` follows the intensity of its light. The engine calls this when the patch
+    /// changes, not each frame.
+    pub fn scaled(&mut self, old: &[Dimmed], new: &[Dimmed]) {
+        let mut put = |colour: Field, light: u16| {
+            if let (Some(at), _) = colour.channels()
+                && let Some(slot) = self.light.get_mut(at)
+            {
+                *slot = light;
+            }
+        };
+        for dimmed in old {
+            put(dimmed.colour, NO_LIGHT);
+        }
+        for dimmed in new {
+            put(dimmed.colour, dimmed.light);
+        }
+    }
+
+    /// The light whose intensity scales the colour channel of `at`, if any ([`Dimmed`]).
+    pub(crate) fn light_of(&self, at: Field) -> Option<u16> {
+        let (at, _) = at.channels();
+        self.light
+            .get(at?)
+            .copied()
+            .filter(|light| *light != NO_LIGHT)
+    }
+
+    /// The play with the tag `tag` offered the colour channel of `at`: when it holds the
+    /// channel, the channel keeps `levels`, the level of the play and of its item.
+    pub(crate) fn hold_levels(&mut self, at: Field, tag: SourceTag, levels: [u8; 2]) {
+        let (Some(at), _) = at.channels() else {
+            return;
+        };
+        if self.source.get(at) == Some(&tag)
+            && let Some(held) = self.levels.get_mut(at)
+        {
+            *held = levels;
+        }
+    }
+
+    /// The intensity of light `light` (an index) in this frame, when a play offered one.
+    fn intensity(&mut self, light: u16) -> Option<u16> {
+        let Pair { coarse, fine } = Pair::intensity(light);
+        let (coarse, fine) = (usize::try_from(coarse).ok()?, usize::try_from(fine).ok()?);
+        let offered = *self.source.get(coarse)? != SourceTag::REST;
+        offered.then(|| self.value_word(coarse, Some(fine)))
+    }
+
+    /// Each of `colours` scaled toward its dark by the intensity of its light, through the
+    /// dimmer curve and the maximum intensity of its fixture. A byte scales as the 16-bit
+    /// word of the byte and takes the high byte of the result: a value that the intensity
+    /// scaled before the mix gives the same byte. A light with no intensity in this frame
+    /// keeps its colour, scaled by the levels of the play that holds each colour channel,
+    /// as the level of a play scales an intensity (A 19, A 45).
+    pub(crate) fn dim_colours(&mut self, colours: &[Dimmed]) {
+        let wide = |byte: u16| (byte << 8) | byte;
+        for colour in colours {
+            let (Some(at), fine) = colour.colour.channels() else {
+                continue;
+            };
+            let (value, dark) = (self.value_word(at, fine), word_of(&self.dark, at, fine));
+            let out = match self.intensity(colour.light) {
+                Some(intensity) => {
+                    let by = intensity_scale(dimmed(intensity, colour.curve, colour.maximum));
+                    match fine {
+                        Some(_) => scale(value, dark, true, by),
+                        None => scale(wide(value), wide(dark), true, by) >> 8,
+                    }
+                }
+                None => match (
+                    self.source.get(at).copied(),
+                    self.levels.get(at).copied(),
+                    self.flags.get(at).copied(),
+                ) {
+                    (Some(tag), Some([play, item]), Some(flags)) if tag != SourceTag::REST => {
+                        scale(value, dark, flags.fades(), level_scale(play, item))
+                    }
+                    _ => continue,
+                },
+            };
+            self.put(at, fine, out);
+        }
+    }
+
     /// `on`: the highest offer wins on each of `dimmers` among equals, else the latest
     /// (`SetMixRules.brightness`). Called when the rules or the patch change.
-    pub fn highest(&mut self, dimmers: &[u32], on: bool) {
-        for at in dimmers.iter().filter_map(|at| usize::try_from(*at).ok()) {
+    pub fn highest(&mut self, dimmers: impl IntoIterator<Item = u32>, on: bool) {
+        for at in dimmers
+            .into_iter()
+            .filter_map(|at| usize::try_from(at).ok())
+        {
             if let Some(flags) = self.flags.get_mut(at) {
                 *flags = if on {
                     flags.with(Flags::HIGHEST)

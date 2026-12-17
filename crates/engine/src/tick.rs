@@ -8,11 +8,11 @@ use crate::snapshot::{OutputHealth, Publication, Times};
 use crate::*;
 use engine_core::{
     AtPress, Brightness, ChannelSet, Elapsed, Fade, FadeStart, GRABS, GrabChange, GrabEntry,
-    GrabStarts, Grabs, Leaves, Progress,
+    GrabStarts, Grabs, Leaves, Progress, ROWS,
 };
 use rig::{FieldPlan, Words};
 
-/// Every channel at rest, on the heap. Its own frame: the 256 KiB a debug build passes
+/// Every channel at rest, on the heap. Its own frame: the 576 KiB a debug build passes
 /// through the stack is gone again before the engine starts its threads.
 #[inline(never)]
 fn channels() -> Box<Channels> {
@@ -49,12 +49,16 @@ pub(crate) struct Ticker {
     /// The value of each channel in the last frame after the offers, before limits, raw holds
     /// and modifiers, one row for each universe.
     mixed: Box<[Levels; MAX_UNIVERSES as usize]>,
+    /// The value of each channel and each intensity of a light that no dimmer carries in
+    /// the last frame after the offers of the plays, before the intensity scales the colour,
+    /// one row for each of [`ROWS`]: a Go or Back fades from there.
+    played: Box<[Levels; ROWS]>,
     /// The output at the last Go or Back of each play, by slot: its cue fades from there
     /// (A 55).
     pressed: Box<[AtPress]>,
     /// Room for the channels that a play had control of at its last Go or Back and that it
     /// did not offer yet in this sample.
-    unclaimed: Box<[ChannelSet; MAX_UNIVERSES as usize]>,
+    unclaimed: Box<[ChannelSet; ROWS]>,
     state: State,
     universes: Universes,
     held: Box<[Levels; MAX_UNIVERSES as usize]>,
@@ -413,8 +417,9 @@ impl Ticker {
             plans: std::array::from_fn(|_| None),
             frozen: [None; PLAYS],
             mixed: Box::new([Levels::ZERO; MAX_UNIVERSES as usize]),
+            played: Box::new([Levels::ZERO; ROWS]),
             pressed: vec![AtPress::NONE; PLAYS].into_boxed_slice(),
-            unclaimed: Box::new([ChannelSet::NONE; MAX_UNIVERSES as usize]),
+            unclaimed: Box::new([ChannelSet::NONE; ROWS]),
             state: State::new(Priority::RealTime),
             universes,
             held: Box::new([Levels::ZERO; MAX_UNIVERSES as usize]),
@@ -651,7 +656,7 @@ impl Ticker {
             .is_some_and(|now| now.play == play && now.state == PlayState::Playing)
             && let Some(pressed) = self.pressed.get_mut(slot)
         {
-            pressed.take(slot, &self.channels, &self.mixed[..]);
+            pressed.take(slot, &self.channels, &self.played[..]);
         }
         self.apply(command);
     }
@@ -712,10 +717,7 @@ impl Ticker {
             return;
         }
         if let EngineCommand::Rules { rules } = command {
-            self.channels.highest(
-                self.table.dimmers(),
-                rules.brightness == Brightness::Highest,
-            );
+            self.highest(rules.brightness);
         }
         if let EngineCommand::ReleaseAll | EngineCommand::Rules { .. } = command {
             self.unboxed();
@@ -793,10 +795,8 @@ impl Ticker {
                 let old = std::mem::replace(&mut self.table, table);
                 self.channels
                     .configure(old.configured(), self.table.configured());
-                self.channels.highest(
-                    self.table.dimmers(),
-                    self.state.rules.brightness == Brightness::Highest,
-                );
+                self.channels.scaled(old.dimmed(), self.table.dimmed());
+                self.highest(self.state.rules.brightness);
                 let _ = self.retired.push(Retired::Fields(old));
                 return;
             }
@@ -1089,6 +1089,16 @@ impl Ticker {
         self.update(command);
     }
 
+    /// The dimmers and the intensities of the lights that no dimmer carries take the
+    /// highest offer among equals under `brightness`, else the latest.
+    fn highest(&mut self, brightness: Brightness) {
+        let dimmers = self.table.dimmers().iter().copied();
+        self.channels.highest(
+            dimmers.chain(self.table.intensities()),
+            brightness == Brightness::Highest,
+        );
+    }
+
     /// The boxes of the grab entries the table no longer has let go (`ReleaseAll`, or
     /// `Rules` that no longer keep them). The front still has each: nothing is freed.
     fn unboxed(&mut self) {
@@ -1102,9 +1112,10 @@ impl Ticker {
 
     /// The frame: each sounding play and grab offers its words on its fields through the
     /// field table, one mixer decides each channel, raw holds and modifiers follow. A
-    /// playing play samples now, a kept one at its frozen moment. A grab in its Fade offers
-    /// on the way from the output at its start. The values after the offers stay for the
-    /// next Go or Back (A 55) and the next grab with a Fade (A 64).
+    /// playing play samples now, a kept one at its frozen moment. After the plays, the
+    /// intensity of each light that no dimmer carries scales its colour; the grabs offer
+    /// after that. The values after the offers of the plays stay for the next Go or Back
+    /// (A 55), and the values after all offers for the next grab with a Fade (A 64).
     fn frame(&mut self) {
         let Self {
             state,
@@ -1118,6 +1129,7 @@ impl Ticker {
             plans,
             frozen,
             mixed,
+            played,
             pressed,
             unclaimed,
             table,
@@ -1169,6 +1181,17 @@ impl Ticker {
                     );
                 }
             }
+            // the values of the plays before the intensity scales the colour (A 55): the
+            // rows of the universes, then the rows of the intensities
+            let after = offers.values();
+            for (row, value) in played.iter_mut().zip(after).take(count) {
+                *row = *value;
+            }
+            let lights = usize::from(MAX_UNIVERSES);
+            for (row, value) in played.iter_mut().zip(after).skip(lights) {
+                *row = *value;
+            }
+            offers.dim(targets.dimmed());
             for (entry, words) in boxes.iter().enumerate() {
                 if let (Some(entry), Some(words)) = (GrabEntry::new(entry), words) {
                     let fade_in = grabs

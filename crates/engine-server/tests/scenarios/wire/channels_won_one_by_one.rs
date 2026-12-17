@@ -186,8 +186,10 @@ async fn a_chase_cue_that_leaves_a_light_out_reveals_the_autopilot_under_it() {
 }
 
 /// Rule B: a Generic RGB PAR has no dimmer, so its brightness lives in its colour bytes.
-/// Over an earlier blue at full: a later cue of brightness alone offers nothing and the
-/// blue stays; colour with brightness offers the colour scaled; a brightness grab alone
+/// Over an earlier blue at full on the same level, the brightness is the highest and the
+/// colour the latest, and only then the brightness scales the colour (DIMMERLESS-HTP): a
+/// later cue of brightness 0 alone keeps the full brightness and the blue stays; a later
+/// red at half brightness shows at the full brightness of the blue; a brightness grab alone
 /// offers nothing. Each row ends released, back to blue. A raw 9 on PAR 2 marks a frame
 /// that carries the row.
 // proves: f-playbacks
@@ -216,7 +218,7 @@ async fn brightness_on_a_dimmerless_par_is_baked_into_its_colour() {
         (
             "colour with brightness",
             json!({"StartLook": {"look": 3}}),
-            [(0, 128), (1, 0), (2, 0)],
+            [(0, 255), (1, 0), (2, 0)],
         ),
         (
             "a brightness grab alone",

@@ -9,15 +9,20 @@
 //! Words: (lights, words index) runs + a pool --offer--> (field, word) for the Mixer
 //! ```
 
+use alloc::boxed::Box;
 use alloc::collections::BTreeMap;
 use alloc::vec::Vec;
 use core::fmt;
-use engine_core::{Configured, Field, LightRun, Limited, PatchedChannels};
+use engine_core::{
+    Configured, Dimmed, Field, Flags, Follows, LightRun, Limited, Pair, PatchedChannels,
+};
 
 /// The patch as the tick needs it, made off the tick for each patch edit and swapped in
 /// whole: every patched channel as its file says, the channels that follow a modifier,
 /// the fields in limits, the dimmer channels (`highest` sets them), each light's fields
-/// and fades, and the scratch a timed plan samples into.
+/// and fades, and the scratch a timed plan samples into. A light that no dimmer carries
+/// also has the pair of its intensity in the Mixer, before its fields, and its colour
+/// channels that this intensity scales after the mix (Q24).
 #[derive(Clone, Default, PartialEq, Eq)]
 pub struct FieldPlan {
     configured: Vec<Configured>,
@@ -26,14 +31,16 @@ pub struct FieldPlan {
     followers: Vec<Field>,
     limited: Vec<Limited>,
     dimmers: Vec<u32>,
+    /// The colour channels that the intensity of their light scales after the mix.
+    dimmed: Box<[Dimmed]>,
     /// By light index: where its fields start, and how many.
     spans: Vec<(u32, u16)>,
     fields: Vec<Field>,
-    fades: Vec<bool>,
+    fades: Box<[bool]>,
     /// Each field of `fields` in the order of its channel, the coarse channel of a pair.
-    by_channel: Vec<Field>,
+    by_channel: Box<[Field]>,
     /// Room to sample the light with the most fields.
-    scratch: Vec<Option<u16>>,
+    scratch: Box<[Option<u16>]>,
 }
 
 impl fmt::Debug for FieldPlan {
@@ -42,14 +49,15 @@ impl fmt::Debug for FieldPlan {
     }
 }
 
-/// Each light's fields and fades, and the field at each channel, borrowed from a
-/// [`FieldPlan`].
+/// Each light's fields and fades, the field at each channel, and the colour channels that
+/// the intensity of their light scales after the mix, borrowed from a [`FieldPlan`].
 #[derive(Clone, Copy)]
 pub struct Targets<'a> {
     spans: &'a [(u32, u16)],
     fields: &'a [Field],
     fades: &'a [bool],
     by_channel: &'a [Field],
+    dimmed: &'a [Dimmed],
 }
 
 impl<'a> Targets<'a> {
@@ -76,6 +84,12 @@ impl<'a> Targets<'a> {
             .ok()?;
         self.by_channel.get(at).copied()
     }
+
+    /// The colour channels that the intensity of their light scales after the mix
+    /// ([`engine_core::Offers::dim`]).
+    pub fn dimmed(&self) -> &'a [Dimmed] {
+        self.dimmed
+    }
 }
 
 /// The channel of `field`, the coarse channel of a pair.
@@ -87,15 +101,34 @@ fn coarse(field: Field) -> u32 {
 }
 
 impl FieldPlan {
-    /// The table of `lights`, by index: each light's fields, its fades (from the flags of
-    /// `configured`) and which are dimmers; `followers`, put in channel order; and the
-    /// fields in limits.
+    /// The table of `lights`, by index: each light's targets ([`LightFields::targets`]),
+    /// their fades (from the flags of `configured`) and which are dimmers; `followers`, put
+    /// in channel order; and the fields in limits. The pair of the intensity of a light
+    /// that no dimmer carries fades, rests at 0 and follows no modifier: the fader of a
+    /// cue stack scales it (A 45).
+    ///
+    /// [`LightFields::targets`]: crate::LightFields::targets
     pub(crate) fn new<'a>(
-        configured: Vec<Configured>,
+        mut configured: Vec<Configured>,
         mut followers: Vec<Field>,
         lights: impl Iterator<Item = (u16, &'a crate::LightFields)>,
         limited: Vec<Limited>,
     ) -> Self {
+        let lights: Vec<_> = lights.collect();
+        let intensity = Flags::FADE.with(Flags::PAIR).with(Flags::INTENSITY);
+        configured.extend(
+            lights
+                .iter()
+                .filter_map(|(_, fields)| fields.intensity())
+                .flat_map(|Pair { coarse, fine }| [coarse, fine])
+                .map(|at| Configured {
+                    at,
+                    rest: 0,
+                    dark: 0,
+                    flags: intensity,
+                    follows: Follows::NONE,
+                }),
+        );
         let fades_at: BTreeMap<u32, bool> =
             configured.iter().map(|c| (c.at, c.flags.fades())).collect();
         followers.sort_unstable_by_key(|field| coarse(*field));
@@ -103,24 +136,28 @@ impl FieldPlan {
             configured,
             followers,
             limited,
+            dimmed: lights
+                .iter()
+                .flat_map(|(_, fields)| fields.scaled())
+                .collect(),
             ..Self::default()
         };
         let mut most = 0;
+        let mut fades = Vec::new();
         for (light, fields) in lights {
             let index = usize::from(light);
             if plan.spans.len() <= index {
                 plan.spans.resize(index + 1, (0, 0));
             }
             let start = u32::try_from(plan.fields.len()).unwrap_or(u32::MAX);
-            let count = fields.fields().count();
+            let count = fields.targets().count();
             if let Some(span) = plan.spans.get_mut(index) {
                 *span = (start, u16::try_from(count).unwrap_or(u16::MAX));
             }
             most = most.max(count);
-            for field in fields.fields() {
+            for field in fields.targets() {
                 plan.fields.push(field);
-                plan.fades
-                    .push(fades_at.get(&coarse(field)).copied().unwrap_or(false));
+                fades.push(fades_at.get(&coarse(field)).copied().unwrap_or(false));
             }
             plan.dimmers.extend(
                 fields
@@ -132,9 +169,11 @@ impl FieldPlan {
                     .flatten(),
             );
         }
-        plan.by_channel = plan.fields.clone();
-        plan.by_channel.sort_unstable_by_key(|field| coarse(*field));
-        plan.scratch = alloc::vec![None; most];
+        plan.fades = fades.into_boxed_slice();
+        let mut by_channel = plan.fields.clone();
+        by_channel.sort_unstable_by_key(|field| coarse(*field));
+        plan.by_channel = by_channel.into_boxed_slice();
+        plan.scratch = alloc::vec![None; most].into_boxed_slice();
         plan
     }
 
@@ -154,6 +193,21 @@ impl FieldPlan {
         &self.dimmers
     }
 
+    /// The coarse byte of each pair that holds the intensity of a light that no dimmer
+    /// carries, once for each colour channel that it scales, for
+    /// [`engine_core::Channels::highest`].
+    pub fn intensities(&self) -> impl Iterator<Item = u32> + '_ {
+        self.dimmed
+            .iter()
+            .map(|dimmed| Pair::intensity(dimmed.light).coarse)
+    }
+
+    /// The colour channels that the intensity of their light scales after the mix, for
+    /// [`engine_core::Channels::scaled`].
+    pub fn dimmed(&self) -> &[Dimmed] {
+        &self.dimmed
+    }
+
     /// Each light's fields, and the scratch to sample one light into.
     pub fn split(&mut self) -> (Targets<'_>, &mut [Option<u16>]) {
         let (_, targets, scratch) = self.parts();
@@ -170,6 +224,7 @@ impl FieldPlan {
                 fields: &self.fields,
                 fades: &self.fades,
                 by_channel: &self.by_channel,
+                dimmed: &self.dimmed,
             },
             &mut self.scratch,
         )
@@ -182,6 +237,7 @@ impl FieldPlan {
             fields: &self.fields,
             fades: &self.fades,
             by_channel: &self.by_channel,
+            dimmed: &self.dimmed,
         }
     }
 }

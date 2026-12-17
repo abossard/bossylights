@@ -179,6 +179,7 @@ pub fn compile(
             )
             .collect::<Result<_, _>>()?;
         fields.push(LightFields::of(
+            number.index(),
             channels
                 .iter()
                 .zip(&bound)

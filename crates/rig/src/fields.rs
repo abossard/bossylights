@@ -27,10 +27,18 @@
 //! The options of its fixture change the brightness of a value before a field takes it:
 //! through the dimmer curve, times the maximum intensity (A 12). So a dimmer and a colour
 //! scaled by the brightness both follow them.
+//!
+//! A play mixes a light that no dimmer carries apart (Q24): its words
+//! ([`LightFields::words`]) start with its intensity as it is, for the pair of the light in
+//! the Mixer ([`Pair::intensity`]), and give its colour whole. The Mixer mixes the
+//! intensity HTP and the colour LTP, then scales the colour channels through the dimmer
+//! curve and the maximum intensity ([`LightFields::scaled`]). A value with no intensity
+//! offers none: its colour takes the level of its cue stack (A 19, A 45). A grab still
+//! offers the colour scaled as the table says ([`LightFields::words_of`]).
 
-use crate::writer::{Part, Scale, Take, Writer, pick, times};
+use crate::writer::{Part, Scale, Take, Writer, pick};
 use alloc::vec::Vec;
-use engine_core::{DimmerCurve, Field, FixtureOptions, Light, Property};
+use engine_core::{Dimmed, DimmerCurve, Field, FixtureOptions, Light, Pair, Property};
 
 /// One light's fields in channel order, what a value of the light offers on each, and how
 /// the options of its fixture change the brightness of the value.
@@ -38,6 +46,8 @@ use engine_core::{DimmerCurve, Field, FixtureOptions, Light, Property};
 pub struct LightFields {
     feeds: Vec<(Field, Feed)>,
     dimming: Dimming,
+    /// The light, an index, when no dimmer carries it: the Mixer holds its intensity.
+    dimmerless: Option<u16>,
 }
 
 /// The dimmer curve and the maximum intensity, in percent, of a fixture.
@@ -75,14 +85,29 @@ impl LightFields {
             .and_then(|(_, feed)| feed.property())
     }
 
-    /// What `value` offers on each field, in channel order: `None` where it has nothing.
+    /// What a play of `value` offers on each of its targets ([`Self::targets`]): `None`
+    /// where it has nothing. On a light that no dimmer carries, first the intensity of
+    /// `value` as it is, then each field with the colour whole: the Mixer scales the colour
+    /// after the mix. Else on each field in channel order.
     pub fn words<'a>(&'a self, value: &'a Light) -> impl Iterator<Item = Option<u16>> + 'a {
-        let value = self.dimming.light(value);
-        self.feeds.iter().map(move |(_, feed)| feed.word(&value))
+        let (intensity, value) = match self.dimmerless {
+            Some(_) => (
+                Some(value.intensity),
+                Light {
+                    intensity: None,
+                    ..*value
+                },
+            ),
+            None => (None, self.dimming.light(value)),
+        };
+        intensity
+            .into_iter()
+            .chain(self.feeds.iter().map(move |(_, feed)| feed.word(&value)))
     }
 
-    /// What `value` offers for `property` alone, on each field in channel order: `None` on
-    /// a field of another property. `value` can hold more than `property`: a colour with
+    /// What a grab of `value` offers for `property` alone, on each of its targets
+    /// ([`Self::targets`]): `None` on a field of another property, and on the intensity of
+    /// a light that no dimmer carries. `value` can hold more than `property`: a colour with
     /// the intensity of the same source, which scales it where no dimmer carries the light
     /// (A 19).
     pub fn words_of<'a>(
@@ -91,10 +116,40 @@ impl LightFields {
         value: &'a Light,
     ) -> impl Iterator<Item = Option<u16>> + 'a {
         let value = self.dimming.light(value);
-        self.feeds.iter().map(move |(_, feed)| {
-            (feed.property() == Some(property))
-                .then(|| feed.word(&value))
-                .flatten()
+        let intensity = self.dimmerless.map(|_| None);
+        intensity
+            .into_iter()
+            .chain(self.feeds.iter().map(move |(_, feed)| {
+                (feed.property() == Some(property))
+                    .then(|| feed.word(&value))
+                    .flatten()
+            }))
+    }
+
+    /// Where its words go, in their order ([`Self::words`]): on a light that no dimmer
+    /// carries, first the pair of its intensity in the Mixer, then its fields.
+    pub fn targets(&self) -> impl Iterator<Item = Field> + '_ {
+        let intensity = self.intensity().map(Field::Word);
+        intensity.into_iter().chain(self.fields())
+    }
+
+    /// The pair of its intensity in the Mixer, on a light that no dimmer carries.
+    pub fn intensity(&self) -> Option<Pair> {
+        self.dimmerless.map(Pair::intensity)
+    }
+
+    /// The colour fields that the intensity of a light that no dimmer carries scales after
+    /// the mix, with the dimmer curve and the maximum intensity of its fixture.
+    pub fn scaled(&self) -> impl Iterator<Item = Dimmed> + '_ {
+        let light = self.dimmerless;
+        self.feeds.iter().filter_map(move |(at, feed)| match feed {
+            Feed::Takes(take) if take.scale == Scale::ByIntensity => Some(Dimmed {
+                light: light?,
+                colour: *at,
+                curve: self.dimming.curve,
+                maximum: self.dimming.maximum,
+            }),
+            Feed::Takes(_) | Feed::Picks(_) => None,
         })
     }
 
@@ -132,11 +187,12 @@ impl LightFields {
         }
     }
 
-    /// The fields of a light, in channel order, from each of its coarse channels: the
-    /// lowering's field there and the writers `compile` binds to it. A wheel picks on its
-    /// coarse byte alone, as its writer does.
-    pub(crate) fn of<'a>(bound: impl Iterator<Item = (Field, &'a [Writer])>) -> Self {
-        Self {
+    /// The fields of light `light` (an index), in channel order, from each of its coarse
+    /// channels: the lowering's field there and the writers `compile` binds to it. A wheel
+    /// picks on its coarse byte alone, as its writer does. No dimmer carries the light when
+    /// its intensity scales one of its fields.
+    pub(crate) fn of<'a>(light: u16, bound: impl Iterator<Item = (Field, &'a [Writer])>) -> Self {
+        let mut fields = Self {
             feeds: bound
                 .filter_map(|(at, writers)| {
                     let (at, feed) = match writers.split_first()? {
@@ -159,7 +215,14 @@ impl LightFields {
                 })
                 .collect(),
             dimming: Dimming::default(),
-        }
+            dimmerless: None,
+        };
+        let scaled = fields
+            .feeds
+            .iter()
+            .any(|(_, feed)| matches!(feed, Feed::Takes(take) if take.scale == Scale::ByIntensity));
+        fields.dimmerless = scaled.then_some(light);
+        fields
     }
 }
 
@@ -174,16 +237,10 @@ impl Dimming {
     /// `value` with its brightness through the curve, times the maximum, rounded to the
     /// nearest: Square law gives the square, so 50% gives 25%.
     fn light(self, value: &Light) -> Light {
-        let dimmed = |intensity: u16| {
-            let curved = match self.curve {
-                DimmerCurve::Linear => intensity,
-                DimmerCurve::SquareLaw => times(intensity, intensity),
-            };
-            let scaled = (u32::from(curved) * u32::from(self.maximum) + 50) / 100;
-            u16::try_from(scaled).unwrap_or(u16::MAX)
-        };
         Light {
-            intensity: value.intensity.map(dimmed),
+            intensity: value
+                .intensity
+                .map(|intensity| engine_core::dimmed(intensity, self.curve, self.maximum)),
             ..*value
         }
     }

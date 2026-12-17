@@ -55,8 +55,8 @@ pub use api::{
 };
 pub use channel::{
     ADDRESSES, AtPress, CHANNELS, Channel, ChannelLevel, ChannelNumbers, ChannelSet, Channels,
-    Configured, Field, Flags, Follows, GROUP_MASTERS, GrabStarts, Levels, Limited, MAX_UNIVERSES,
-    Pair, SourceTag, Universes, changes,
+    Configured, Dimmed, Field, Flags, Follows, GROUP_MASTERS, GrabStarts, INTENSITIES, Levels,
+    Limited, MAX_UNIVERSES, Pair, ROWS, SourceTag, Universes, changes, dimmed,
 };
 use channel::{BLACKOUT, GROUP_MASTER, MASTER, MODIFIERS};
 pub use model_failure::{OpenFailure, Refusal};

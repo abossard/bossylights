@@ -10,6 +10,15 @@
 //! | 4 Raw hold | replaces the byte, also with 0 (`Channels`) |
 //! | 6 Modifiers | each follower moves toward `dark` by the levels it follows: Blackout (`Channels`) |
 //!
+//! A light that no dimmer carries has its intensity in a pair after the channels
+//! ([`Pair::intensity`]): a play offers it there, at the level of the play times the level
+//! of the item. A play offers the colour of the light whole, and the Mixer keeps the levels
+//! of the play that holds each colour channel. Steps 2 and 3 mix this intensity as a
+//! dimmer (HTP) and the colour as LTP. After the offers of the plays, the intensity scales
+//! each colour channel of the light through the dimmer curve and the maximum intensity of
+//! its fixture. A light with no intensity takes the levels of the play that holds the
+//! colour (A 19, A 45) ([`Offers::dim`]). The programmer offers after that step.
+//!
 //! [`Offers`] is steps 1 to 3. The source table has [`SOURCES`] entries: the plays by
 //! slot, then the grabs by [`GrabEntry`]. A channel's source tag names its entry. The
 //! value below a play is what the sources below it offered: so the plays offer from the
@@ -25,7 +34,8 @@
 //! | a kept play, rules change to `Reveal` | | nothing. A kept grab stays |
 
 use crate::channel::{
-    ADDRESSES, CHANNELS, Channels, Field, Levels, Pair, SourceTag, level_scale, scale,
+    ADDRESSES, CHANNELS, Channels, Dimmed, Field, Levels, Pair, SPACE, Scale, SourceTag,
+    level_scale, scale,
 };
 use crate::playback::{PLAYS, Play, PlayState, Plays, PriorityLevel};
 use crate::{MixRules, OtherEnd};
@@ -567,15 +577,42 @@ pub struct Offers<'a> {
 }
 
 impl Offers<'_> {
-    /// `word` on `at` from the play in `slot`, as far as `fade` is and at its level: a byte
-    /// takes its high byte.
+    /// `word` on `at` from the play in `slot`, as far as `fade` is and at its level: an
+    /// item at full level ([`Self::item`]).
     pub fn play(&mut self, slot: usize, at: Field, word: u16, fade: Fade) {
-        if let Some(play) = self.plays.at(slot) {
-            self.offer(slot, at, word, (Some(fade), Some(play.level)));
+        self.item(slot, at, word, fade, u8::MAX);
+    }
+
+    /// `word` on `at` from an item of the play in `slot`, as far as `fade` is: a byte takes
+    /// its high byte. An intensity follows the level of the play times `level`, the level
+    /// of the item (A 45), before HTP compares it. The colour of a light that no dimmer
+    /// carries stays whole, also on its way to the value below: when the play holds the
+    /// channel, the channel keeps the two levels for [`Self::dim`].
+    pub fn item(&mut self, slot: usize, at: Field, word: u16, fade: Fade, level: u8) {
+        let Some(play) = self.plays.at(slot) else {
+            return;
+        };
+        if self.channels.light_of(at).is_none() {
+            let levels = level_scale(play.level, level);
+            self.offer(slot, at, word, (Some(fade), Some(levels)));
+            return;
+        }
+        self.offer(slot, at, word, (Some(fade), None));
+        if let Some(tag) = SourceTag::of(slot) {
+            self.channels.hold_levels(at, tag, [play.level, level]);
         }
     }
 
-    /// The value of each channel after the offers so far, one row for each universe.
+    /// After the offers of the plays: the intensity of each light that no dimmer carries
+    /// scales each of `colours`, through the dimmer curve and the maximum intensity of its
+    /// fixture. A light where no play offered an intensity keeps its colour, scaled by the
+    /// levels of the play that holds the colour channel (A 19, A 45).
+    pub fn dim(&mut self, colours: &[Dimmed]) {
+        self.channels.dim_colours(colours);
+    }
+
+    /// The value of each channel after the offers so far, one row for each universe, then
+    /// the rows of the intensities ([`crate::ROWS`]).
     pub fn values(&self) -> &[Levels] {
         &self.channels.value
     }
@@ -619,7 +656,7 @@ impl Offers<'_> {
     }
 
     /// `word` on `at` from entry `by`, as far as `fade` is, and at `level` for a play.
-    fn offer(&mut self, by: usize, at: Field, word: u16, with: (Option<Fade>, Option<u8>)) {
+    fn offer(&mut self, by: usize, at: Field, word: u16, with: (Option<Fade>, Option<Scale>)) {
         let (Some(new), Some(tag)) = (self.source(by), SourceTag::of(by)) else {
             return;
         };
@@ -633,9 +670,18 @@ impl Offers<'_> {
         (new, tag): (Source, SourceTag),
         at: Field,
         word: u16,
-        (fade, level): (Option<Fade>, Option<u8>),
+        (fade, level): (Option<Fade>, Option<Scale>),
     ) {
-        let place = |at: u32| usize::try_from(at).ok().filter(|at| *at < CHANNELS);
+        // a field is all in the channels or all in the intensities
+        let first = match at {
+            Field::Byte(at) | Field::Word(Pair { coarse: at, .. }) => at,
+        };
+        let room = if usize::try_from(first).is_ok_and(|at| at >= CHANNELS) {
+            CHANNELS..SPACE
+        } else {
+            0..CHANNELS
+        };
+        let place = |at: u32| usize::try_from(at).ok().filter(|at| room.contains(at));
         let (Some(coarse), fine) = (match at {
             Field::Byte(at) => (place(at), None),
             Field::Word(Pair { coarse, fine }) => (place(coarse), Some(place(fine))),
@@ -669,9 +715,7 @@ impl Offers<'_> {
                 u16::from(high)
             };
             match level {
-                Some(level) if flags.intensity() => {
-                    scale(word, dark, flags.fades(), level_scale(level))
-                }
+                Some(level) if flags.intensity() => scale(word, dark, flags.fades(), level),
                 Some(_) | None => word,
             }
         };

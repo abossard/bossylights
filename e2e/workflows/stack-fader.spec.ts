@@ -48,9 +48,24 @@ const STROBE_FULL: Lit = { "1/21": 5, "1/83": 255 };
 const STROBE_HALF: Lit = { "1/21": 5, "1/83": 128 };
 /** Cue stack 3: the Mover at 20% with Red 100%, Green 60% and its position: 51 at the two dimmers, 255 at 1/16 and 153 at 1/17. The nearest colour of the wheel is Orange: 36 at 1/8. */
 const ORANGE_LOW: Lit = { ...POSITION_3, "1/6": 51, "1/8": 36, "1/14": 51, "1/16": 255, "1/17": 153, "1/21": 5 };
+/** Cue stack 4: the Strobe at the intensity 50% with Red 100%. The Strobe has no dimmer channel, so the intensity scales its red (A 19): 128 at 1/81. */
+const STROBE_RED: Lit = { "1/21": 5, "1/81": 128 };
+/** Cue stack 4 alone with its fader at 50%: the fader scales the intensity of 50% to 25% (A 45), 64 at 1/81. */
+const STROBE_RED_HALF: Lit = { "1/21": 5, "1/81": 64 };
+/** Cue stack 4 over Cue stack 5 on the same priority level: the red of Cue stack 4, the latest (LTP), at the full intensity of Cue stack 5, the higher intensity (HTP): 255 at 1/81. */
+const STROBE_RED_FULL: Lit = { "1/21": 5, "1/81": 255 };
+/** Cue stack 4 alone with its fader at 50% and the dimmer curve Square law at the Strobe: the square of 25%, 16 at 1/81. */
+const STROBE_RED_SQUARE: Lit = { "1/21": 5, "1/81": 16 };
 
 /** One channel of a fixture and its value at the output. */
 type Value = [fixture: string, channel: string, value: number];
+
+/** The colour channels of the Strobe: Red `red`, Green 0 and Blue `blue`. */
+const strobe = (red: number, blue: number): Value[] => [
+  ["Strobe", "Red", red],
+  ["Strobe", "Green", 0],
+  ["Strobe", "Blue", blue],
+];
 
 /** The position channels of the Mover with the values of `position`. */
 const positionOf = (position: Lit): Value[] => [
@@ -128,6 +143,28 @@ const PLAYS: Array<{ fader: string; over: string | null; below: Lit; up: Lit; fi
     first: lightBlue(51),
     half: lightBlue(128),
     stopped: [["Mover", "Spot: Dimmer", 51], ["Mover", "Wash: Dimmer", 51], ...ORANGE],
+  },
+  // DIMMERLESS-HTP: Cue stack 4 has the Strobe at the intensity 50% with Red 100%. The fader scales the intensity of its play: 13 at 10%, and 64 at 50%. At 0% the output is at rest.
+  {
+    fader: "Cue stack 4",
+    over: null,
+    below: REST,
+    up: STROBE_RED_HALF,
+    first: strobe(13, 0),
+    half: strobe(64, 0),
+    stopped: [["Strobe", "Red", 0]],
+  },
+  // DIMMERLESS-HTP: over Cue stack 5, the Strobe at full intensity with Blue 100%, which started before on the same priority level, Normal. Cue stack 4 starts as the latest,
+  // so its red has control (LTP). The Strobe keeps the higher intensity, the full intensity of Cue stack 5 (HTP). The fader scales the intensity of Cue stack 4 before
+  // the compare, and only then the intensity scales the red: 255 from the frame at 10% to 50%. At 0% the output goes back to the blue of Cue stack 5 at once.
+  {
+    fader: "Cue stack 4",
+    over: "Cue stack 5",
+    below: STROBE_FULL,
+    up: STROBE_RED_FULL,
+    first: strobe(255, 0),
+    half: strobe(255, 0),
+    stopped: strobe(0, 255),
   },
 ];
 
@@ -265,6 +302,11 @@ const playbackOf = (options: Locator) => options.getByRole("radiogroup", { name:
 async function expectPlayback(options: Locator, playback: "Button" | "Fader") {
   await expect(playbackOf(options).getByRole("radio")).toHaveCount(2);
   for (const each of ["Button", "Fader"]) await expect(playbackOf(options).getByRole("radio", { name: each, exact: true })).toHaveAttribute("aria-checked", String(each === playback));
+}
+
+/** Checks the choice "Priority level" in the options of a cue stack: Normal is selected. */
+async function expectNormal(options: Locator) {
+  await expect(options.getByRole("radiogroup", { name: "Priority level", exact: true }).getByRole("radio", { name: "Normal", exact: true })).toHaveAttribute("aria-checked", "true");
 }
 
 /**
@@ -600,6 +642,30 @@ async function fadesOut(page: Page, { engine, clock, recording }: { engine: stri
   expectFaderCommands(quick, QUICK + 1, "Cue stack 1: two steps in one turn of the page, then 0%");
 }
 
+/**
+ * DIMMERLESS-HTP: in the options of the Strobe, set the dimmer curve to Square law. The output stays at rest. The fader of Cue stack 4 moves to 50%:
+ * the fader scales the intensity of 50% to 25% first, and only then the curve applies, so the Strobe gets the square of 25%: 16 at 1/81.
+ * Then the fader goes to 0%, and the output is at rest.
+ */
+async function curved(page: Page, engine: string, debug: Locator) {
+  await useLayout(page, "Patch");
+  const patch = page.getByRole("region", { name: "Patch" });
+  await patch.getByRole("grid", { name: "Universe 1" }).getByRole("gridcell", { name: "1/81", exact: true }).click();
+  await patch.getByRole("button", { name: "Fixture options", exact: true }).click();
+  const square = page.getByLabel("Options of Strobe", { exact: true }).getByRole("radiogroup", { name: "Dimmer curve", exact: true }).getByRole("radio", { name: "Square law", exact: true });
+  await square.click();
+  await expect(square).toHaveAttribute("aria-checked", "true");
+  await expectOutput(engine, debug, REST);
+  const fader = faderOf(page, "Cue stack 4");
+  await moveTo(fader, HALF);
+  await expectOutput(engine, debug, STROBE_RED_SQUARE);
+  await useLayout(page, "Show");
+  await fader.focus();
+  await fader.press("Home");
+  await expect(fader).toHaveAttribute("aria-valuenow", "0");
+  await expectOutput(engine, debug, REST);
+}
+
 // STACK-FADER-START (Q33, M17, M18): a control in Execute can be a fader for the intensity of a cue stack (Q33). The operator records Cue stack 1 on the Mover,
 // Cue stack 2 on the Strobe and Cue stack 3 on the Mover, as in CUE-RECORD. In the options of Cue stack 1 and Cue stack 2 the operator sets "Playback" to Fader:
 // the fader of each cue stack is in the cell of its button, at 0%. Cue stack 3 keeps its button.
@@ -624,7 +690,14 @@ async function fadesOut(page: Page, { engine, clock, recording }: { engine: stri
 // the choice, and the fader opens at 0%.
 // (A 45) When the fader of a cue stack leaves 0%, the cue stack starts as the latest (M17). The percent of the fader scales the intensity of the cue stack,
 // as the Grand Master does: 50% is 128. On a fixture with no dimmer channel, it scales the colour (A 19). At 0% the cue stack stops with its Fade out (M18).
-test("set the control of a cue stack in Execute to a fader in its options: when the fader leaves 0%, the cue stack starts as the latest and the fader scales its intensity, 50% gives 128 at the dimmers of the Mover and at the colour of the Strobe, which has no dimmer channel; at 0% the cue stack stops and each channel goes back to the value below; the show file keeps the fader; a move of the fader above 0% changes the intensity, and a cue stack that started later keeps its colour and position; each move of a fader sends one fader command that names no play, also for a start and a stop; a cue stack with a Fade out stops with it at 0%, and a move from 0% during the Fade out starts it again as the latest at the level of the fader", { tag: ["@STACK-FADER-START", "@STACK-FADER-MOVE", "@FADER-GESTURE", "@STACK-LABEL-FIT"] }, async ({ page, engine: ENGINE, show, reopen, network, clock, recording, check }, testInfo) => {
+// DIMMERLESS-HTP (FR4.2, DP4.2): the Strobe has no dimmer channel. The operator records Cue stack 4 with the Strobe at the intensity 50% and Red 100%, sets it to Fader,
+// and records Cue stack 5 with the Strobe at full intensity and Blue 100%. Both are on the priority level Normal. The fader of Cue stack 4 alone scales its intensity:
+// 64 at the red with the fader at 50%. Cue stack 5 starts with its button, then the fader of Cue stack 4 leaves 0%: the Mixer takes the intensity HTP and the colour LTP
+// on the one priority level, and only then scales the colour channels. The red of Cue stack 4 shows at the full intensity of Cue stack 5: 255 at 1/81 from the frame at 10%
+// and with the fader at 50%, because the fader scales the intensity of its own play before the compare. At 0% the blue of Cue stack 5 shows again. The desk opens
+// the show file again, and each play gives the same frames. At the end the operator sets the dimmer curve of the Strobe to Square law: the fader of Cue stack 4 at 50%
+// gives the square of 25%, 16 at 1/81, because the curve applies after the fader and the compare.
+test("set the control of a cue stack in Execute to a fader in its options: when the fader leaves 0%, the cue stack starts as the latest and the fader scales its intensity, 50% gives 128 at the dimmers of the Mover and at the colour of the Strobe, which has no dimmer channel; at 0% the cue stack stops and each channel goes back to the value below; the show file keeps the fader; a move of the fader above 0% changes the intensity, and a cue stack that started later keeps its colour and position; each move of a fader sends one fader command that names no play, also for a start and a stop; a cue stack with a Fade out stops with it at 0%, and a move from 0% during the Fade out starts it again as the latest at the level of the fader; on the Strobe, a cue stack that starts later on the same priority level gives its colour at the higher intensity of the two, and its fader scales its own intensity before that compare and before the dimmer curve", { tag: ["@STACK-FADER-START", "@STACK-FADER-MOVE", "@FADER-GESTURE", "@STACK-LABEL-FIT", "@DIMMERLESS-HTP"] }, async ({ page, engine: ENGINE, show, reopen, network, clock, recording, check }, testInfo) => {
   await page.goto(`/?engine=ws://${ENGINE}/api`);
   await expect(page.getByTestId("status")).toHaveText("connected");
 
@@ -650,7 +723,21 @@ test("set the control of a cue stack in Execute to a fader in its options: when 
   await expectPlayback(button, "Button");
   await toggle(optionsButton(page), false);
 
-  // Move the fader of Cue stack 1 and of Cue stack 2 from rest, then the fader of Cue stack 1 over Cue stack 3.
+  // DIMMERLESS-HTP: record Cue stack 4: the Strobe at the intensity 50% with Red 100%. Its options show the priority level Normal. Set it to Fader.
+  await recordCue(page, ENGINE, debug, "Strobe", [["Intensity", 50], ["Red", 100]], STROBE_RED, "Cue stack 4");
+  const red = await optionsOf(page, "Cue stack 4");
+  await expectNormal(red);
+  await toggle(optionsButton(page), false);
+  await setFader(page, ENGINE, debug, "Cue stack 4");
+
+  // Record Cue stack 5: the Strobe at full intensity with Blue 100%. Its options show the priority level Normal. Its control stays a button.
+  await recordCue(page, ENGINE, debug, "Strobe", [["Intensity", 100], ["Blue", 100]], STROBE_FULL, "Cue stack 5");
+  const blue = await optionsOf(page, "Cue stack 5");
+  await expectPlayback(blue, "Button");
+  await expectNormal(blue);
+  await toggle(optionsButton(page), false);
+
+  // Move the fader of Cue stack 1 and of Cue stack 2 from rest, then the fader of Cue stack 1 over Cue stack 3. Then the fader of Cue stack 4 from rest, and over Cue stack 5.
   await plays(page, { engine: ENGINE, clock, recording }, debug, device.name, check);
 
   // Move the fader of Cue stack 1 above 0% while Cue stack 3, which started later, runs.
@@ -659,8 +746,9 @@ test("set the control of a cue stack in Execute to a fader in its options: when 
   // The press on a fader with Cue stack options on, or with Move on, selects its cell: the value of the fader stays readable.
   await readsSelected(page, ENGINE, debug);
 
-  // The show file that holds Cue stack 3 holds each change before it, also the faders of Cue stack 1 and Cue stack 2.
+  // The show file that holds Cue stack 3 holds each change before it, also the faders of Cue stack 1 and Cue stack 2. The show file that holds Cue stack 5 also holds the fader of Cue stack 4.
   await expect.poll(() => readFileSync(show, "utf8").includes('"Cue stack 3"')).toBe(true);
+  await expect.poll(() => readFileSync(show, "utf8").includes('"Cue stack 5"')).toBe(true);
 
   // The desk opens a copy of the show file in a new engine. The output is at rest.
   const copy = testInfo.outputPath("reopened.bossylights");
@@ -673,13 +761,14 @@ test("set the control of a cue stack in Execute to a fader in its options: when 
   await again.clock.advance(100);
   await again.recording.mark();
 
-  // The grid shows the faders of Cue stack 1 and Cue stack 2 at 0%, with no button, and the button of Cue stack 3 from the show file.
+  // The grid shows the faders of Cue stack 1, Cue stack 2 and Cue stack 4 at 0%, with no button, and the buttons of Cue stack 3 and Cue stack 5 from the show file.
   await useLayout(page, "Show");
-  for (const name of ["Cue stack 1", "Cue stack 2"]) {
+  for (const name of ["Cue stack 1", "Cue stack 2", "Cue stack 4"]) {
     await expect(faderOf(page, name)).toHaveAttribute("aria-valuenow", "0");
     await expect(buttonOf(page, name)).toHaveCount(0);
   }
   await expect(buttonOf(page, "Cue stack 3")).toHaveAttribute("aria-pressed", "false");
+  await expect(buttonOf(page, "Cue stack 5")).toHaveAttribute("aria-pressed", "false");
   const kept = await optionsOf(page, "Cue stack 3");
   await expectPlayback(kept, "Button");
   await toggle(optionsButton(page), false);
@@ -694,4 +783,7 @@ test("set the control of a cue stack in Execute to a fader in its options: when 
 
   // The fader of Cue stack 2 with Cue timing in its cell of 1 by 1: its name, its value, Go and Back show in full, and Go keeps the level of the fader.
   await goesOnFader(page, again.engine, debugAgain);
+
+  // DIMMERLESS-HTP: the dimmer curve Square law at the Strobe applies after the fader of Cue stack 4.
+  await curved(page, again.engine, debugAgain);
 });
