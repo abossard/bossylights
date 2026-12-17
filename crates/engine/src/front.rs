@@ -692,10 +692,21 @@ impl Base {
                 if let Some(patch) = &patch {
                     check_pending_patch(patch, project, &self.pending, &self.routed)?;
                 }
-                // as is one that would leave a saved look naming nothing
+                // as is one that would leave a saved look naming nothing. Remove fixture
+                // takes the lights of the fixture out of each cue (FR2.1).
+                let gone = effects.iter().find_map(|effect| {
+                    if let PatchEffect::Gone { lights } = effect {
+                        Some(*lights)
+                    } else {
+                        None
+                    }
+                });
                 let rebound = patch
                     .as_ref()
-                    .map(|new| self.looks.rebind(new))
+                    .map(|new| match gone {
+                        Some(lights) => self.looks.without_lights(lights, new),
+                        None => self.looks.rebind(new),
+                    })
                     .transpose()?;
                 let mut invalid = Vec::new();
                 if let Some(new) = patch.as_ref().filter(|_| !new_words) {
@@ -1025,6 +1036,25 @@ impl Live {
 
     fn versions(&self) -> impl Iterator<Item = &Version> {
         core::iter::once(&self.current).chain(self.earlier.iter().flat_map(|v| v.iter()))
+    }
+
+    /// The versions that stay with the play after a publish of `looks`: a playing play
+    /// that gets a new plan lets its current version go, unless the tick can keep it
+    /// (`keeps`) when the play ends by itself before the tick takes the new plan.
+    fn versions_after(&self, looks: Option<&Looks>, keeps: bool) -> impl Iterator<Item = &Version> {
+        let replaced = !(keeps && self.current.ends())
+            && looks.is_some_and(|looks| matches!(self.new_plan(looks), Ok(Some(_))));
+        self.versions().skip(usize::from(replaced))
+    }
+
+    /// The plan that a publish of `looks` gives the play: `None` when it keeps its plan,
+    /// because it does not play or because its plan stays.
+    fn new_plan(&self, looks: &Looks) -> Result<Option<Arc<Plan>>, Refusal> {
+        if self.hold != Hold::Playing {
+            return Ok(None);
+        }
+        let plan = looks.plan(self.look)?;
+        Ok((!Arc::ptr_eq(&plan, &self.current.plan)).then_some(plan))
     }
 
     fn work(&self) -> usize {
@@ -1398,8 +1428,11 @@ impl Sender {
                 rebound,
                 invalid,
             } => {
+                // a play that takes its new plan in the chunk of the new table never meets
+                // the new patch with its old plan (FR2.1)
+                let keeps = stops(self.looks.rules()) == End::Keep;
                 if let Some(live) = self.plays.iter().flatten().find(|live| {
-                    live.versions()
+                    live.versions_after(rebound.as_ref(), keeps)
                         .any(|v| invalid.iter().any(|plan| Arc::ptr_eq(plan, &v.plan)))
                 }) {
                     return Err(Refusal::LookInUse { look: live.look });
@@ -2222,14 +2255,8 @@ impl Sender {
         let mut changed = Vec::new();
         let mut playing = self.playing_work();
         if let Some(looks) = looks {
-            for live in self
-                .plays
-                .iter()
-                .flatten()
-                .filter(|p| p.hold == Hold::Playing)
-            {
-                let plan = looks.plan(live.look)?;
-                if !Arc::ptr_eq(&plan, &live.current.plan) {
+            for live in self.plays.iter().flatten() {
+                if let Some(plan) = live.new_plan(looks)? {
                     playing =
                         playing - live.wake_work() + looks::play_work(live.work_after_edit(&plan));
                     changed.push(Version {

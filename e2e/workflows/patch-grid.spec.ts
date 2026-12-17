@@ -1,6 +1,7 @@
 import { expect, test } from "../engine";
 import type { Locator } from "@playwright/test";
 import { createSocket } from "node:dgram";
+import { copyFileSync, readFileSync } from "node:fs";
 import { query, send, sent } from "../api";
 import { expectNeutralCells, expectRedButton, useLayout } from "../layout";
 
@@ -631,4 +632,206 @@ test("press the cell 1/27 of the universe grid, then type Universe and Address: 
     await send(ENGINE, { RemoveOutput: { output: OUTPUT } });
     udp.close();
   }
+});
+
+// FIXTURE-OUT-OF-CUES (FR2.1, DP2.1, DP8): Remove fixture in the Patch removes the fixture from each cue, as the delete of a fixture in MagicQ, also while a cue stack plays.
+// The operator records Cue stack 1 with cue timing: Cue 1 holds the Mover, the UV wash and the Ball at full, and Cue 2 holds the Mover and the UV wash at 50%.
+// Cue stack 2 holds the UV wash and the Ball at 50%. While Cue stack 1 plays Cue 1, the operator removes the UV wash on the universe grid. The desk does not refuse it.
+// Cue stack 1 stays on Cue 1. In each frame from the press, the Mover and the Ball keep the values of Cue 1, and the dimmer of the UV wash at 1/27 goes from 255 to 0 and stays at 0.
+// Go gives Cue 2 with only the Mover. Cue stack 2, stopped at the removal, plays only the Ball. A dimmer that the operator then adds on the free address 1/27 gets no value from a cue.
+// The engine saves the show file. A new engine opens a copy of it, and each cue stack gives the same DMX output.
+
+/** The cues of FIXTURE-OUT-OF-CUES at the output: the dimmers of the Mover at 1/6 and 1/14, its colour macro at 5 at 1/21, the dimmer of the UV wash at 1/27 and the master dimmer of the Ball at 1/36. */
+const CUE_1 = { "1/6": 255, "1/14": 255, "1/21": 5, "1/27": 255, "1/36": 255 };
+const CUE_2 = { "1/6": 128, "1/14": 128, "1/21": 5, "1/27": 128 };
+const STACK_2 = { "1/21": 5, "1/27": 128, "1/36": 128 };
+const REST = { "1/21": 5 };
+/** The same output with nothing at the address of the UV wash, 1/27. */
+const withoutUv = (lit: Record<string, number>) => Object.fromEntries(Object.entries(lit).filter(([channel]) => channel !== "1/27"));
+/** The universe grid of universe 1 with the UV wash removed: 1/27 to 1/30 are free. */
+const NO_UV: Block[] = [...UNIVERSE_1.slice(0, 3), { fixture: null, from: 27, to: 30 }, ...UNIVERSE_1.slice(4)];
+/** The universe grid of universe 1 with the dimmer on the free address 1/27. */
+const DIMMER_AT_27: Block[] = [...UNIVERSE_1.slice(0, 3), { fixture: DIMMER.model, from: 27, to: 27 }, { fixture: null, from: 28, to: 30 }, ...UNIVERSE_1.slice(4)];
+
+test("record cues with the UV wash and other fixtures, then remove the UV wash in the Patch while Cue stack 1 plays: each cue keeps its other fixtures, a cue stack that plays or that was stopped sends the same values for them and nothing at the free address 1/27, also for a dimmer that the operator adds there, and also after the desk opens the show file again", { tag: ["@FIXTURE-OUT-OF-CUES"] }, async ({ page, engine: ENGINE, network, frames: allFrames, clock, show, reopen }, testInfo) => {
+  const device = await network.plug("Strip");
+  /** The channels of each frame that the fake device received, in the order of arrival. */
+  const frames = () => allFrames().filter((frame) => frame.device === device.name).map((frame) => frame.channels);
+  await page.goto(`/?engine=ws://${ENGINE}/api`);
+  await expect(page.getByTestId("status")).toHaveText("connected");
+
+  // The output of universes 1 and 2 to the fake device, in debug mode. At rest only the colour macro of the Mover sends: 5 at 1/21.
+  expect(await send(ENGINE, { SetOutput: { output: OUTPUT, kind: { Ddp: { address: device.address, color: "Rgbw" } }, universes: { first: 1, count: 2 }, rate: null } })).toBe("Accepted");
+  /** Turns on the debug mode of the output in the output list. */
+  const debugOf = async () => {
+    await useLayout(page, "Outputs");
+    const line = page.getByTestId("outputs").getByRole("listitem").filter({ hasText: `DDP to ${device.address}` });
+    await line.getByRole("button", { name: "Debug" }).click();
+    const debug = line.getByTestId(`debug-${OUTPUT}`);
+    await expect(debug).toHaveCount(1);
+    return debug;
+  };
+  /** Checks the output at the engine and in the debug mode of the UI: `lit` and no other channel that is not 0. */
+  const expectOutput = async (engine: string, debug: Locator, lit: Record<string, number>) => {
+    await expect.poll(() => litOf(engine)).toEqual({ first: 1, full: true, lit });
+    await useLayout(page, "Outputs");
+    await expect(debug.locator("[data-channel]")).toHaveCount(Object.keys(lit).length);
+    for (const [channel, value] of Object.entries(lit)) await expect(debug.locator(`[data-channel="${channel}"]`)).toHaveAttribute("data-value", String(value));
+  };
+  const debug = await debugOf();
+  await expectOutput(ENGINE, debug, REST);
+
+  const programmer = page.getByRole("region", { name: "Programmer" });
+  const fixtures = programmer.getByRole("group", { name: "Fixtures", exact: true });
+  /** In the programmer, selects the fixtures `names` and sets their intensity to `percent`. */
+  const program = async (names: string[], percent: 50 | 100) => {
+    await useLayout(page, "Programmer");
+    for (const name of names) {
+      const button = fixtures.getByRole("button", { name, exact: true });
+      await button.click();
+      await expect(button).toHaveAttribute("aria-pressed", "true");
+    }
+    await faderTo(programmer, "Intensity", percent);
+  };
+  const execute = page.getByRole("region", { name: "Execute", exact: true });
+  const stackName = (n: number) => new RegExp(`^Cue stack ${n}\\b`);
+  /** The button of Cue stack `n` in Execute, and its cell with Go and the Active cue of a cue stack with cue timing. */
+  const stackOf = (n: number) => execute.getByRole("grid").getByRole("button", { name: stackName(n) });
+  const cellOf = (n: number) => execute.getByRole("gridcell").filter({ has: page.getByRole("button", { name: stackName(n) }) });
+  const activeOf = (n: number) => cellOf(n).getByRole("group", { name: "Active cue", exact: true });
+  /** Presses the button of Cue stack `n` in Execute: it then runs (`runs`) or it stops. */
+  const press = async (n: number, runs: boolean) => {
+    await useLayout(page, "Show");
+    await stackOf(n).click();
+    await expect(stackOf(n)).toHaveAttribute("aria-pressed", String(runs));
+  };
+  /** Presses Record in the programmer: the new Cue stack `n` starts and sends `lit`, and the programmer clears the selection. Its button then stops it. */
+  const recordNew = async (n: number, lit: Record<string, number>) => {
+    await useLayout(page, "Programmer");
+    await programmer.getByRole("button", { name: "Record", exact: true }).click();
+    await expect(fixtures.getByRole("button", { name: "UV wash", exact: true })).toHaveAttribute("aria-pressed", "false");
+    await useLayout(page, "Show");
+    await expect(stackOf(n)).toHaveAttribute("aria-pressed", "true");
+    await expectOutput(ENGINE, debug, lit);
+    await press(n, false);
+    await expectOutput(ENGINE, debug, REST);
+  };
+
+  // Cue stack 1, Cue 1: select the Mover, the UV wash and the Ball, set the intensity to full and press Record.
+  await program(["Mover", "UV wash", "Ball"], 100);
+  await expectOutput(ENGINE, debug, CUE_1);
+  await recordNew(1, CUE_1);
+
+  // Cue stack 1, Cue 2: select the Mover and the UV wash and set the intensity to 50%. Record in the options of Cue stack 1 adds Cue 2. Cue timing makes it wait for Go at each cue.
+  await program(["Mover", "UV wash"], 50);
+  await expectOutput(ENGINE, debug, CUE_2);
+  await useLayout(page, "Show");
+  const optionsButton = execute.getByRole("button", { name: "Cue stack options", exact: true });
+  await optionsButton.click();
+  await expect(optionsButton).toHaveAttribute("aria-pressed", "true");
+  await stackOf(1).click();
+  const options = page.getByRole("region", { name: "Options of Cue stack 1", exact: true });
+  await options.getByRole("button", { name: "Record", exact: true }).click();
+  await expect(options.getByRole("group", { name: /^Cue \d+$/ })).toHaveCount(2);
+  const cueTiming = options.getByRole("radiogroup", { name: "Timing", exact: true }).getByRole("radio", { name: "Cue timing", exact: true });
+  await cueTiming.click();
+  await expect(cueTiming).toHaveAttribute("aria-checked", "true");
+  await optionsButton.click();
+  await expect(optionsButton).toHaveAttribute("aria-pressed", "false");
+  await expect(stackOf(1)).toHaveAttribute("aria-pressed", "false");
+  await expectOutput(ENGINE, debug, REST);
+
+  // Cue stack 2: select the UV wash and the Ball, set the intensity to 50% and press Record.
+  await program(["UV wash", "Ball"], 50);
+  await expectOutput(ENGINE, debug, STACK_2);
+  await recordNew(2, STACK_2);
+
+  // Cue stack 1 plays Cue 1.
+  await press(1, true);
+  await expect(activeOf(1)).toHaveText("Cue 1");
+  await expectOutput(ENGINE, debug, CUE_1);
+
+  // Select the UV wash on the universe grid and remove it while Cue stack 1 plays. The desk does not refuse it: its block goes from the grid and from the patch of the engine.
+  await useLayout(page, "Patch");
+  const patch = page.getByRole("region", { name: "Patch" });
+  const universe1 = patch.getByRole("grid", { name: "Universe 1" });
+  const at = (channel: number) => universe1.getByRole("gridcell", { name: `1/${channel}`, exact: true });
+  await at(27).click();
+  await expect(at(27)).toHaveAttribute("aria-selected", "true");
+  const atRemove = frames().length;
+  await patch.getByRole("button", { name: "Remove fixture", exact: true }).click();
+  await expect.poll(() => blocksOf(universe1, 1)).toEqual({ cells: 512, channels: 512, blocks: NO_UV });
+  await expect(patch.getByRole("alert")).toHaveCount(0);
+  expect((await query(ENGINE)).patch.filter((p) => p.name === "UV wash")).toEqual([]);
+
+  // DP8: the cues change in the same frame as the Patch. In each frame from the press, the Mover and the Ball keep the values of Cue 1.
+  // The dimmer of the UV wash at 1/27 sends 255 until the frame of the removal, then 0 in each frame after it.
+  await clock.advance(100);
+  const removing = frames().slice(atRemove).map((channels) => ({ spot: channels[5], wash: channels[13], at21: channels[20], uv: channels[26], ball: channels[35], lit: channels.filter((value) => value > 0).length }));
+  expect(removing.length).toBeGreaterThan(0);
+  expect(removing.filter(({ spot, wash, at21, ball }) => spot !== 255 || wash !== 255 || at21 !== 5 || ball !== 255)).toEqual([]);
+  const gone = removing.findIndex(({ uv }) => uv === 0);
+  expect(gone).toBeGreaterThanOrEqual(0);
+  expect(removing.slice(0, gone).filter(({ uv, lit }) => uv !== 255 || lit !== 5)).toEqual([]);
+  expect(removing.slice(gone).filter(({ uv, lit }) => uv !== 0 || lit !== 4)).toEqual([]);
+
+  // Cue stack 1 still plays Cue 1: the Mover and the Ball keep their values, and nothing at the free address 1/27.
+  await useLayout(page, "Show");
+  await expect(stackOf(1)).toHaveAttribute("aria-pressed", "true");
+  await expect(activeOf(1)).toHaveText("Cue 1");
+  await expectOutput(ENGINE, debug, withoutUv(CUE_1));
+
+  /** Go on Cue stack 1, which plays Cue 1: Cue 2 sends only the Mover. Its button stops it. Then Cue stack 2 sends only the Ball. Nothing at 1/27 at any time. */
+  const goAndStack2 = async (engine: string, debug: Locator) => {
+    await useLayout(page, "Show");
+    await cellOf(1).getByRole("button", { name: "Go", exact: true }).click();
+    await expect(activeOf(1)).toHaveText("Cue 2");
+    await expectOutput(engine, debug, withoutUv(CUE_2));
+    await press(1, false);
+    await expectOutput(engine, debug, REST);
+    await press(2, true);
+    await expectOutput(engine, debug, withoutUv(STACK_2));
+    await press(2, false);
+    await expectOutput(engine, debug, REST);
+  };
+  /** Cue stack 1 starts again after a stop: Cue 1 sends the Mover and the Ball, and nothing at 1/27. Then Go and Cue stack 2. */
+  const playsAgain = async (engine: string, debug: Locator) => {
+    await press(1, true);
+    await expect(activeOf(1)).toHaveText("Cue 1");
+    await expectOutput(engine, debug, withoutUv(CUE_1));
+    await goAndStack2(engine, debug);
+  };
+
+  // Go: Cue 2 holds only the Mover now. Stop Cue stack 1. Cue stack 2 was stopped at the removal: it plays only the Ball.
+  await goAndStack2(ENGINE, debug);
+
+  // Add the dimmer on the free cell 1/27. No cue holds the UV wash, so no cue sends a value to the dimmer.
+  await useLayout(page, "Patch");
+  await at(27).click();
+  await expect(patch.getByLabel("Address", { exact: true })).toHaveValue("27");
+  await patch.getByLabel("Fixture type", { exact: true }).fill("Analogue Dimmer");
+  await patch.getByRole("option", { name: `${DIMMER.maker} ${DIMMER.model}` }).click();
+  await patch.getByRole("radio", { name: DIMMER.mode }).click();
+  await patch.getByRole("button", { name: "Add fixture", exact: true }).click();
+  await expect.poll(() => blocksOf(universe1, 1)).toEqual({ cells: 512, channels: 512, blocks: DIMMER_AT_27 });
+  await expect(patch.getByRole("alert")).toHaveCount(0);
+  await expectOutput(ENGINE, debug, REST);
+  await playsAgain(ENGINE, debug);
+
+  // The engine saves each change into the show file: it holds the dimmer at 1/27 and no UV wash. The desk opens a copy of it in a new engine. The output is at rest.
+  const saved = () => (JSON.parse(readFileSync(show, "utf8")).patch as Array<{ name: string; at: { universe: number; address: number } }>).map(({ name, at }) => `${name} at ${at.universe}/${at.address}`);
+  await expect.poll(saved).toContain(`${DIMMER.model} at 1/27`);
+  expect(saved().filter((fixture) => fixture.startsWith("UV wash"))).toEqual([]);
+  const copy = testInfo.outputPath("reopened.bossylights");
+  copyFileSync(show, copy);
+  const again = await reopen(copy);
+  await page.goto(`/?engine=ws://${again.engine}/api`);
+  await expect(page.getByTestId("status")).toHaveText("connected");
+  const debugAgain = await debugOf();
+  await expectOutput(again.engine, debugAgain, REST);
+
+  // The Patch of the show file has the dimmer on 1/27 and no UV wash. Each cue stack gives the same DMX output as before.
+  await useLayout(page, "Patch");
+  await expect.poll(() => blocksOf(universe1, 1)).toEqual({ cells: 512, channels: 512, blocks: DIMMER_AT_27 });
+  await playsAgain(again.engine, debugAgain);
 });

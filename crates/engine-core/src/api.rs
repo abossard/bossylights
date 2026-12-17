@@ -2,7 +2,7 @@
 //! why a command is refused. The messages around it (`Request`, `Reply`, the health and
 //! library views, `API_VERSION`) are in `crates/wire`.
 
-use crate::{Light, OutputNumber, Position, Rgb, Text, Wheel};
+use crate::{Light, LightRun, OutputNumber, Position, Rgb, Text, Wheel};
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 
 /// A number outside the range its type holds: the request is no command
@@ -410,6 +410,38 @@ impl Cue {
     pub fn too_many(&self) -> bool {
         self.entries.too_many()
     }
+
+    /// This cue without the lights `gone`, as Remove fixture leaves it (FR2.1): an entry
+    /// loses those of its lights, and an entry around them splits in 2. Its Fade in, its
+    /// Hold, its note and the cue stack that it refers to stay. `None` when it then has
+    /// more than [`Cue::MOST`] entries.
+    pub fn without(&self, gone: LightRun) -> Option<Self> {
+        // the lights of an entry count from 1
+        let first = gone.first().index().saturating_add(1);
+        let end = first.saturating_add(gone.count());
+        let mut entries = Items::default();
+        for entry in self.as_slice() {
+            let before = CueEntry {
+                count: first.saturating_sub(entry.light).min(entry.count),
+                ..*entry
+            };
+            let light = end.max(entry.light);
+            let after = CueEntry {
+                light,
+                count: entry
+                    .light
+                    .saturating_add(entry.count)
+                    .saturating_sub(light),
+                ..*entry
+            };
+            for part in [before, after] {
+                if part.count > 0 {
+                    entries.push(part)?;
+                }
+            }
+        }
+        Some(Self { entries, ..*self })
+    }
 }
 
 /// A bounded list of at most `MOST` items. A longer list read from text keeps its
@@ -430,6 +462,13 @@ impl<T: Copy + Default, const MOST: usize> Items<T, MOST> {
 
     fn as_slice(&self) -> &[T] {
         self.items.get(..usize::from(self.len)).unwrap_or_default()
+    }
+
+    /// Adds `item` after the last item: `None` when the list is full.
+    fn push(&mut self, item: T) -> Option<()> {
+        *self.items.get_mut(usize::from(self.len))? = item;
+        self.len = self.len.checked_add(1)?;
+        Some(())
     }
 
     fn too_many(&self) -> bool {

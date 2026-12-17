@@ -21,9 +21,9 @@ use alloc::collections::{BTreeMap, BTreeSet};
 use alloc::sync::Arc;
 use alloc::vec::Vec;
 use engine_core::{
-    Button, ChaseOrder, Cue, Definition, GridCell, HeldPress, LOOKS, LookChaseOrder, LookFadeOut,
-    LookPriority, LookSoloGroup, LookTiming, MixRules, Playback, Press, PriorityLevel, Real,
-    Refusal, SavedLook, StackTiming, StoredLayout, Text,
+    Button, ChaseOrder, Cue, Definition, GridCell, HeldPress, LOOKS, LightRun, LookChaseOrder,
+    LookFadeOut, LookPriority, LookSoloGroup, LookTiming, MixRules, Playback, Press, PriorityLevel,
+    Real, Refusal, SavedLook, StackTiming, StoredLayout, Text,
 };
 use rig::Patch;
 
@@ -760,6 +760,34 @@ impl Looks {
     pub fn rebind(&self, patch: &Patch) -> Result<Self, Refusal> {
         let mut next = self.clone();
         next.recompile(patch, &self.saved.keys().copied().collect(), true)?;
+        Ok(next)
+    }
+
+    /// The whole graph without the lights `gone` of a removed fixture, compiled against
+    /// `patch`, the patch without it: each cue loses its entries on them and keeps its other
+    /// fixtures, as the delete of a fixture in MagicQ (FR2.1). `TooManyEntries` when a cue
+    /// then needs more entries than a cue has; a failed rebind names the definition that
+    /// would no longer play.
+    pub fn without_lights(&self, gone: LightRun, patch: &Patch) -> Result<Self, Refusal> {
+        let mut next = self.clone();
+        for rows in next.saved.values_mut() {
+            let kept: Vec<SavedLook> = rows
+                .iter()
+                .map(|row| match row.definition {
+                    Definition::Cue(cue) => cue.without(gone).map(|cue| SavedLook {
+                        definition: Definition::Cue(cue),
+                        ..*row
+                    }),
+                    Definition::Pattern(_) => Some(*row),
+                })
+                .collect::<Option<_>>()
+                .ok_or(Refusal::TooManyEntries {
+                    most: u16::try_from(Cue::MOST).unwrap_or(u16::MAX),
+                })?;
+            *rows = kept.into();
+        }
+        let roots = next.saved.keys().copied().collect();
+        next.recompile(patch, &roots, true)?;
         Ok(next)
     }
 

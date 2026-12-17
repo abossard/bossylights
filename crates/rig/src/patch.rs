@@ -314,7 +314,8 @@ pub enum PatchEffect {
         runs: Vec<LightRun>,
         fade: Duration,
     },
-    /// The lights of an unpatched fixture: every grab lets go of them.
+    /// The lights of an unpatched fixture: every grab lets go of them, and each cue loses
+    /// its entries on them (FR2.1).
     Gone { lights: LightRun },
     /// A new grab of `value` on these runs, lowest first: the front gives it its ID. The
     /// number of the colour palette that gives the value, when one does (Q21). Its fade
