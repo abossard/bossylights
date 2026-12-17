@@ -48,9 +48,9 @@ use axum::routing::get;
 use engine::{Begun, Engine, Hand, ProjectView, Sender, Sends, Snapshot, TickStatus};
 use engine_core::{
     Button, ChannelLevel, ChannelNumbers, ColourPalette, Command, Cue, Definition, GroupMaster,
-    Grouped, HeldLight, Kind, LookChaseOrder, LookFadeOut, LookPriority, LookSoloGroup, LookTiming,
-    OutputNumber, Patched, Play, PlayState, Position, PositionPalette, Project, ProjectOutput,
-    Real, Refusal, Rgb, SavedLook, ShowFile, StoredLayout, Text,
+    Grouped, HeldLight, Kind, LookChaseOrder, LookFadeOut, LookPriority, LookSoloGroup, LookSpeed,
+    LookTiming, OutputNumber, Patched, Play, PlayState, Position, PositionPalette, Project,
+    ProjectOutput, Real, Refusal, Rgb, SavedLook, ShowFile, StoredLayout, Text,
 };
 use library::Shelf;
 use looks::Looks;
@@ -406,6 +406,7 @@ struct Picture {
     solo_groups: Arc<[LookSoloGroup]>,
     chase_orders: Arc<[LookChaseOrder]>,
     timings: Arc<[LookTiming]>,
+    speeds: Arc<[LookSpeed]>,
     default_fade_out: Real,
     layouts: Arc<[StoredLayout]>,
     /// Compare authored revisions for deltas without pinning their compiled plans. Why
@@ -464,6 +465,11 @@ impl Picture {
                 moment
                     .timings
                     .get_or_init(|| moment.looks.timings().collect()),
+            ),
+            speeds: Arc::clone(
+                moment
+                    .speeds
+                    .get_or_init(|| moment.looks.speeds().collect()),
             ),
             layouts: Arc::clone(
                 moment
@@ -531,6 +537,7 @@ struct Moment {
     solo_groups: OnceLock<Arc<[LookSoloGroup]>>,
     chase_orders: OnceLock<Arc<[LookChaseOrder]>>,
     timings: OnceLock<Arc<[LookTiming]>>,
+    speeds: OnceLock<Arc<[LookSpeed]>>,
     layouts: OnceLock<Arc<[StoredLayout]>>,
     /// What the grabs hold, from the front's book.
     held: Arc<[Held]>,
@@ -598,6 +605,7 @@ impl Moment {
             solo_groups: OnceLock::new(),
             chase_orders: OnceLock::new(),
             timings: OnceLock::new(),
+            speeds: OnceLock::new(),
             layouts: OnceLock::new(),
             held: sender.held_lights().into_iter().map(Held::from).collect(),
         }
@@ -2175,6 +2183,7 @@ fn picture(now: &Picture, show: ShowFile) -> Option<String> {
         solo_groups: &now.solo_groups,
         chase_orders: &now.chase_orders,
         timings: &now.timings,
+        speeds: &now.speeds,
         default_fade_out: now.default_fade_out,
         layouts: &now.layouts,
         show,
@@ -2349,6 +2358,7 @@ fn changed(last: &Picture, now: &Picture, show: ShowFile) -> Option<String> {
     let solo_groups = new_looks.then_some(now.solo_groups.as_ref());
     let chase_orders = new_looks.then_some(now.chase_orders.as_ref());
     let timings = new_looks.then_some(now.timings.as_ref());
+    let speeds = new_looks.then_some(now.speeds.as_ref());
     let default_fade_out = new_looks.then_some(now.default_fade_out);
     let layouts = new_looks.then_some(now.layouts.as_ref());
     json(&Reply::Changed {
@@ -2371,6 +2381,7 @@ fn changed(last: &Picture, now: &Picture, show: ShowFile) -> Option<String> {
         solo_groups,
         chase_orders,
         timings,
+        speeds,
         default_fade_out,
         layouts,
         show,

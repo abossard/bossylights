@@ -12,7 +12,7 @@ use core::time::Duration;
 use engine_core::{
     ADDRESSES, AtPress, Binding, ChannelSet, ChaseOrder, Cue, CueEntry, CueGroupEntry, CueStep,
     Elapsed, Fade, FadeStart, Field, Light, LightNumber, Lights, Node, Program, Progress, Refusal,
-    Sampled, StackTiming, Swatches, Use,
+    Sampled, Speed, StackTiming, Swatches, Use,
 };
 use rig::{LightFields, Patch, Targets, WaveBinding, Words};
 
@@ -49,6 +49,20 @@ impl Times {
         Self {
             fade_in: cue.fade_in(),
             hold: cue.hold(),
+        }
+    }
+
+    /// The times that the Speed of the cue stack gives (A 132): twice as long at Half, half as
+    /// long at Double.
+    fn at(self, speed: Speed) -> Self {
+        let scaled = |time: Duration| match speed {
+            Speed::Half => time.saturating_mul(2),
+            Speed::Normal => time,
+            Speed::Double => time / 2,
+        };
+        Self {
+            fade_in: scaled(self.fade_in),
+            hold: scaled(self.hold),
         }
     }
 
@@ -191,8 +205,9 @@ struct Step {
 /// A random round has this number of steps for each cue: then the same steps come again.
 const RANDOM_STEPS: usize = 16;
 
-/// The cues of each cue stack of the show, Cue 1 first, and its order (A 52), by look.
-pub(crate) type Stacks<'a> = dyn Fn(u16) -> Result<(Vec<&'a Cue>, ChaseOrder), Refusal> + 'a;
+/// The cues of each cue stack of the show, Cue 1 first, its order (A 52) and its Speed
+/// (A 132), by look.
+pub(crate) type Stacks<'a> = dyn Fn(u16) -> Result<(Vec<&'a Cue>, ChaseOrder, Speed), Refusal> + 'a;
 
 /// A cue of a cue stack: its own values, or the cue stack `look` that it refers to and plays
 /// (M4, A 60). The plan keeps the cue stack once, in [`Cues::shared`], for all the cues that
@@ -217,9 +232,10 @@ impl Item {
     }
 }
 
-/// A cue stack: its timing (M3, A 54), its cues, Cue 1 first, the steps of one round in its
-/// order with chase timing (A 52), and the Fade out with which it stops after one round
-/// when it has chase timing and the order One time. With cue timing it waits for Go.
+/// A cue stack: its timing (M3, A 54), its cues, Cue 1 first, with the Fade in and the Hold
+/// that its Speed gives (A 132), the steps of one round in its order with chase timing
+/// (A 52), and the Fade out with which it stops after one round when it has chase timing and
+/// the order One time. With cue timing it waits for Go.
 #[derive(Debug, PartialEq, Eq)]
 struct Stack {
     timing: StackTiming,
@@ -229,10 +245,10 @@ struct Stack {
 }
 
 impl Stack {
-    /// The cue stack `look` with `timing` and the cues and the order from `stacks`: with chase
-    /// timing and One time it stops after one round with `fade_out`. A cue that refers to a
-    /// cue stack plays that cue stack, which runs from cue to cue on time (A 60): `shared`
-    /// takes it, once for all the cues that refer to it. `path` holds the cue stacks on the
+    /// The cue stack `look` with `timing` and the cues, the order and the Speed from `stacks`:
+    /// with chase timing and One time it stops after one round with `fade_out`. A cue that
+    /// refers to a cue stack plays that cue stack, which runs from cue to cue on time (A 60):
+    /// `shared` takes it, once for all the cues that refer to it. `path` holds the cue stacks on the
     /// way to `look`: a cue that refers to one of them or to `look` makes a loop of references
     /// (A 61). Each cue takes its storage from `room`.
     fn compile(
@@ -242,12 +258,16 @@ impl Stack {
         patch: &Patch,
         (path, room, shared): (&mut Vec<u16>, &mut usize, &mut BTreeMap<u16, Self>),
     ) -> Result<Self, Refusal> {
-        let (cues, order) = stacks(look)?;
+        let (cues, order, speed) = stacks(look)?;
         path.push(look);
         let mut items = Vec::with_capacity(cues.len());
         for cue in cues {
+            let times = Times::of(cue).at(speed);
             let item = match cue.refers_to() {
-                None => Item::Own(Leaf::new(cue, patch)?),
+                None => Item::Own(Leaf {
+                    times,
+                    ..Leaf::new(cue, patch)?
+                }),
                 Some(to) if path.contains(&to) => return Err(Refusal::LookCycle),
                 Some(to) => {
                     if !shared.contains_key(&to) {
@@ -260,10 +280,7 @@ impl Stack {
                         )?;
                         shared.insert(to, stack);
                     }
-                    Item::Refers {
-                        times: Times::of(cue),
-                        look: to,
-                    }
+                    Item::Refers { times, look: to }
                 }
             };
             let bytes = match &item {
@@ -630,10 +647,10 @@ impl Plan {
             .ok_or(Refusal::WorkLimit)
     }
 
-    /// The plan of the cue stack `look` with `timing` (A 54) and the cues and the order from
-    /// `stacks`: with One time it stops after one round with `fade_out`. The plan holds each
-    /// cue stack that a cue refers to (A 60). Refused with `LookCycle` for a loop of
-    /// references (A 61).
+    /// The plan of the cue stack `look` with `timing` (A 54) and the cues, the order and the
+    /// Speed from `stacks`: with One time it stops after one round with `fade_out`. The plan
+    /// holds each cue stack that a cue refers to (A 60). Refused with `LookCycle` for a loop
+    /// of references (A 61).
     pub(crate) fn cues(
         look: u16,
         chase: (StackTiming, Duration),

@@ -131,6 +131,10 @@ pub enum LookCommand {
         look: u16,
         order: crate::ChaseOrder,
     },
+    SetSpeed {
+        look: u16,
+        speed: crate::Speed,
+    },
     SetDefaultFadeOut {
         seconds: crate::Real,
     },

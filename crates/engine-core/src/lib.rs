@@ -49,9 +49,9 @@ mod show;
 pub use api::{
     Button, ButtonDown, ButtonUp, ChaseOrder, Cue, CueColour, CueEntry, CueGroupEntry, CuePosition,
     CueValues, Definition, HeldLight, HeldPress, LONG_PRESS, LayoutViews, LookChaseOrder,
-    LookFadeOut, LookPriority, LookSoloGroup, LookTiming, OutOfRange, Palette, Pattern, Percent,
-    Period, Playback, Press, Real, Regions, Repeat, SavedLook, Speed, StackTiming, StoredLayout,
-    Swatches, Use, View, WaveTarget,
+    LookFadeOut, LookPriority, LookSoloGroup, LookSpeed, LookTiming, OutOfRange, Palette, Pattern,
+    Percent, Period, Playback, Press, Real, Regions, Repeat, SavedLook, Speed, StackTiming,
+    StoredLayout, Swatches, Use, View, WaveTarget,
 };
 pub use channel::{
     ADDRESSES, AtPress, CHANNELS, Channel, ChannelLevel, ChannelNumbers, ChannelSet, Channels,
@@ -741,6 +741,11 @@ pub enum Command {
     /// Set the order of the cue stack `look` with chase timing to `order` (Q19, A 52). A play
     /// of it that runs takes the new order at once.
     SetChaseOrder { look: u16, order: ChaseOrder },
+    /// Set the Speed of the cue stack `look` to `speed` (STACK-SPEED, Q30, A 132): at Half the
+    /// Fade in and the Hold of each cue take twice as long, at Double half as long. Each cue
+    /// keeps the times that the operator typed. A play of it that runs takes the new Speed at
+    /// once.
+    SetSpeed { look: u16, speed: Speed },
     /// Set the Default Fade out to `seconds` (M21): the Fade out of each new cue stack. The
     /// cue stacks that exist keep their Fade out.
     SetDefaultFadeOut { seconds: Real },
@@ -902,6 +907,7 @@ impl Command {
             | Self::SetSoloGroup { .. }
             | Self::SetTiming { .. }
             | Self::SetChaseOrder { .. }
+            | Self::SetSpeed { .. }
             | Self::SetDefaultFadeOut { .. }
             | Self::StoreLayout(_)
             | Self::RenameLayout { .. }

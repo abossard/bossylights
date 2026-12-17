@@ -547,6 +547,9 @@ impl Project {
                 Command::SetChaseOrder { look, order } => {
                     look_effect(LookCommand::SetChaseOrder { look, order })
                 }
+                Command::SetSpeed { look, speed } => {
+                    look_effect(LookCommand::SetSpeed { look, speed })
+                }
                 Command::SetDefaultFadeOut { seconds } => {
                     look_effect(LookCommand::SetDefaultFadeOut { seconds })
                 }

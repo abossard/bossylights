@@ -22,8 +22,8 @@ use alloc::sync::Arc;
 use alloc::vec::Vec;
 use engine_core::{
     Bpm, Button, ChaseOrder, Cue, Definition, GridCell, HeldPress, LOOKS, LightRun, LookChaseOrder,
-    LookFadeOut, LookPriority, LookSoloGroup, LookTiming, MixRules, Playback, Press, PriorityLevel,
-    Real, Refusal, SavedLook, StackTiming, StoredLayout, Text,
+    LookFadeOut, LookPriority, LookSoloGroup, LookSpeed, LookTiming, MixRules, Playback, Press,
+    PriorityLevel, Real, Refusal, SavedLook, Speed, StackTiming, StoredLayout, Text,
 };
 use rig::Patch;
 
@@ -71,9 +71,9 @@ pub struct Looks {
 }
 
 /// The options of a cue stack: its priority level (M16), its Fade out in seconds (M9,
-/// M21), its solo group (A 48), its timing (A 54) and its order (A 52). A cue stack with
-/// none is on Normal (M14), with a Fade out of 0 s (M21), in no solo group, with Chase
-/// timing, in the order Loop.
+/// M21), its solo group (A 48), its timing (A 54), its order (A 52) and its Speed (A 132). A
+/// cue stack with none is on Normal (M14), with a Fade out of 0 s (M21), in no solo group,
+/// with Chase timing, in the order Loop, at the Speed Normal.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 struct StackOptions {
     priority: PriorityLevel,
@@ -81,6 +81,7 @@ struct StackOptions {
     solo_group: Option<Text>,
     timing: StackTiming,
     order: ChaseOrder,
+    speed: Speed,
 }
 
 impl Looks {
@@ -366,6 +367,27 @@ impl Looks {
         self.change_options(look, |options| options.order = order, patch)
     }
 
+    /// The Speed of the cue stack `look`: Normal when the operator set none (A 132).
+    pub fn speed(&self, look: u16) -> Speed {
+        self.options(look).speed
+    }
+
+    /// The Speed of each saved look, by look.
+    pub fn speeds(&self) -> impl Iterator<Item = LookSpeed> + '_ {
+        self.saved.keys().map(|&look| LookSpeed {
+            look,
+            speed: self.speed(look),
+        })
+    }
+
+    /// The looks with the Speed of the cue stack `look` set to `speed`, and its plan compiled
+    /// again: the plan holds the Fade in and the Hold of each cue as the Speed gives them
+    /// (STACK-SPEED, Q30, A 132). Refused for a look that is not a cue stack.
+    pub fn with_speed(&self, look: u16, speed: Speed, patch: &Patch) -> Result<Self, Refusal> {
+        self.cue_stack(look)?;
+        self.change_options(look, |options| options.speed = speed, patch)
+    }
+
     /// The looks with the options of `look` changed by `change`, and its plan compiled
     /// again.
     fn change_options(
@@ -605,9 +627,9 @@ impl Looks {
         }
     }
 
-    /// The cues of the cue stack `look`, Cue 1 first, and its order (A 52): for its plan, and
-    /// for each cue that refers to it (A 60).
-    fn cues_of(&self, look: u16) -> Result<(Vec<&Cue>, ChaseOrder), Refusal> {
+    /// The cues of the cue stack `look`, Cue 1 first, its order (A 52) and its Speed (A 132):
+    /// for its plan, and for each cue that refers to it (A 60).
+    fn cues_of(&self, look: u16) -> Result<(Vec<&Cue>, ChaseOrder, Speed), Refusal> {
         let cues = self
             .cue_stack(look)?
             .iter()
@@ -616,7 +638,7 @@ impl Looks {
                 Definition::Pattern(_) => None,
             })
             .collect();
-        Ok((cues, self.chase_order(look)))
+        Ok((cues, self.chase_order(look), self.speed(look)))
     }
 
     /// Already compiled against this revision's patch.
@@ -721,7 +743,7 @@ impl Looks {
 
     /// Restore the complete graph before following references, then the `pages` pages
     /// of Execute and its buttons, then the priority level, the Fade out, the solo group, the
-    /// order and the timing of each look, the Default Fade out and the tempo. File order is by ID, so a child can occur after its
+    /// order, the timing and the Speed of each look, the Default Fade out and the tempo. File order is by ID, so a child can occur after its
     /// parents.
     #[expect(
         clippy::too_many_arguments,
@@ -737,6 +759,7 @@ impl Looks {
         solo_groups: impl IntoIterator<Item = LookSoloGroup>,
         chase_orders: impl IntoIterator<Item = LookChaseOrder>,
         timings: impl IntoIterator<Item = LookTiming>,
+        speeds: impl IntoIterator<Item = LookSpeed>,
         default_fade_out: Real,
         tempo: Bpm,
         layouts: impl IntoIterator<Item = StoredLayout>,
@@ -802,6 +825,10 @@ impl Looks {
         })?;
         let all = timings.into_iter().try_fold(all, |all, row| {
             all.with_timing(row.look, row.timing, patch)
+                .map_err(Unrestored::Refused)
+        })?;
+        let all = speeds.into_iter().try_fold(all, |all, row| {
+            all.with_speed(row.look, row.speed, patch)
                 .map_err(Unrestored::Refused)
         })?;
         let all = all.with_default_fade_out(default_fade_out);

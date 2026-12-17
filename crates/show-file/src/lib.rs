@@ -48,6 +48,9 @@
 //!   "timings": [
 //!     {"look":1,"timing":"Cue"}
 //!   ],
+//!   "speeds": [
+//!     {"look":1,"speed":"Double"}
+//!   ],
 //!   "pages": 2,
 //!   "default_fade_out": 2,
 //!   "tempo": 128,
@@ -82,6 +85,7 @@
 //! | `solo_groups` | the solo group of each look in a solo group, by look (A 48). Only when there is one |
 //! | `chase_orders` | the order of each cue stack that is not Loop, by look (A 52). Only when there is one |
 //! | `timings` | the timing of each cue stack that is not Chase timing, by look (M3, A 54). Only when there is one |
+//! | `speeds` | the Speed of each cue stack that is not Normal, by look (STACK-SPEED, A 132). Only when there is one |
 //! | `pages` | the number of pages of Execute. Only when Execute has more than Page 1 |
 //! | `default_fade_out` | the Default Fade out in seconds: the Fade out of each new cue stack (M21, A 41). Only when it is not 0 |
 //! | `tempo` | the tempo in beats a minute, from 30 to 300, that the operator set: the clock follows it after Open (Q30, Q33). Only when it is not 124 |
@@ -96,7 +100,7 @@
 //!
 //! A file is at most [`MOST_BYTES`] long: one over it is not read, and neither is one
 //! whose patch and looks would be written back over it. A patch kept in a file ([`LIMIT`])
-//! reserves [`LOOKS_ROOM`] for look rows, settings, buttons, priority levels, Fade outs, solo groups, orders, timings, the Default Fade out, the tempo and layouts and [`OUTPUTS_ROOM`] for the outputs. Longer sequence and cue rows share the
+//! reserves [`LOOKS_ROOM`] for look rows, settings, buttons, priority levels, Fade outs, solo groups, orders, timings, Speeds, the Default Fade out, the tempo and layouts and [`OUTPUTS_ROOM`] for the outputs. Longer sequence and cue rows share the
 //! remaining space with the patch. Edits on either side keep the next save in bounds.
 
 #![no_std]
@@ -118,10 +122,10 @@ use alloc::vec::Vec;
 use core::num::NonZeroU16;
 use engine_core::{
     Bpm, Button, ChannelNumbers, ChaseOrder, Command, Cue, FixtureOptions, GROUP_MASTERS, Grid,
-    GridCell, LOOKS, LookChaseOrder, LookFadeOut, LookPriority, LookSoloGroup, LookTiming,
-    MAX_OUTPUTS, Member, Members, MixRules, OtherEnd, OutputKind, OutputNumber, PatchCommand,
-    Position, PriorityLevel, Rate, Real, Refusal, Rgb, RunNumbers, SavedLook, StackTiming,
-    StoredLayout, Text, Unopened,
+    GridCell, LOOKS, LookChaseOrder, LookFadeOut, LookPriority, LookSoloGroup, LookSpeed,
+    LookTiming, MAX_OUTPUTS, Member, Members, MixRules, OtherEnd, OutputKind, OutputNumber,
+    PatchCommand, Position, PriorityLevel, Rate, Real, Refusal, Rgb, RunNumbers, SavedLook, Speed,
+    StackTiming, StoredLayout, Text, Unopened,
 };
 use fixture_library::Mode;
 use looks::{Looks, Unrestored};
@@ -221,6 +225,12 @@ const TIMING_MOST: usize = r#"{"look":65535,"timing":"Cue"}"#.len();
 /// The space guaranteed for the timings: one for each look, and the separators.
 pub const TIMINGS_ROOM: usize = Parts::optional_len("timings", LOOKS, LOOKS * TIMING_MOST);
 
+/// The longest line of a Speed: the file has no line for Normal.
+const SPEED_MOST: usize = r#"{"look":65535,"speed":"Double"}"#.len();
+
+/// The space guaranteed for the Speeds: one for each look, and the separators.
+pub const SPEEDS_ROOM: usize = Parts::optional_len("speeds", LOOKS, LOOKS * SPEED_MOST);
+
 /// The longest line of the Default Fade out: the file has no line for 0 s.
 const DEFAULT_FADE_OUT_MOST: usize = "\n  \"default_fade_out\": 429496.7295,".len();
 
@@ -240,7 +250,7 @@ pub const LAYOUTS_ROOM: usize = Parts::optional_len(
 );
 
 /// The space guaranteed beside the look rows: settings, buttons, priority levels, Fade
-/// outs, solo groups, orders, timings, the Default Fade out, the tempo and the stored layouts.
+/// outs, solo groups, orders, timings, Speeds, the Default Fade out, the tempo and the stored layouts.
 pub const BESIDE_ROWS_ROOM: usize = RULES_MOST
     + EXECUTE_ROOM
     + PRIORITIES_ROOM
@@ -248,6 +258,7 @@ pub const BESIDE_ROWS_ROOM: usize = RULES_MOST
     + SOLO_GROUPS_ROOM
     + CHASE_ORDERS_ROOM
     + TIMINGS_ROOM
+    + SPEEDS_ROOM
     + DEFAULT_FADE_OUT_MOST
     + TEMPO_MOST
     + LAYOUTS_ROOM;
@@ -318,6 +329,9 @@ struct Parts {
     /// The timing of each cue stack that is not Chase timing: the file has no `timings`
     /// key when there are none.
     timings: Vec<String>,
+    /// The Speed of each cue stack that is not Normal: the file has no `speeds` key when
+    /// there are none.
+    speeds: Vec<String>,
     /// The number of pages of Execute as a line of the file: empty when Execute has only
     /// Page 1.
     pages: String,
@@ -369,7 +383,7 @@ impl Parts {
     /// The length of the file: the same as `self.text().len()`, without making it.
     fn len(&self) -> usize {
         let base = Self::frame(
-            "", "", "", "", "", "", "", "", "", "", "", "", "", "", "", "", "", "", "",
+            "", "", "", "", "", "", "", "", "", "", "", "", "", "", "", "", "", "", "", "",
         )
         .len();
         let optional = |key: &str, lines: &[String]| {
@@ -397,6 +411,7 @@ impl Parts {
             + optional("solo_groups", &self.solo_groups)
             + optional("chase_orders", &self.chase_orders)
             + optional("timings", &self.timings)
+            + optional("speeds", &self.speeds)
             + self.pages.len()
             + self.default_fade_out.len()
             + self.tempo.len()
@@ -415,7 +430,7 @@ impl Parts {
     }
 
     /// The text of the file. `masters`, `colours`, `positions`, `execute`, `priorities`,
-    /// `fade_outs`, `solo_groups`, `chase_orders`, `timings` and `layouts` are lines of [`Self::optional`], and `pages`, `default_fade_out` and `tempo` are
+    /// `fade_outs`, `solo_groups`, `chase_orders`, `timings`, `speeds` and `layouts` are lines of [`Self::optional`], and `pages`, `default_fade_out` and `tempo` are
     /// each empty or a line.
     #[expect(
         clippy::too_many_arguments,
@@ -434,6 +449,7 @@ impl Parts {
         solo_groups: &str,
         chase_orders: &str,
         timings: &str,
+        speeds: &str,
         pages: &str,
         default_fade_out: &str,
         tempo: &str,
@@ -443,7 +459,7 @@ impl Parts {
         outputs: &str,
     ) -> String {
         format!(
-            "{{\n  \"patch\": {patch},\n  \"groups\": {groups},{masters}{colours}{positions}\n  \"looks\": {looks},{execute}{priorities}{fade_outs}{solo_groups}{chase_orders}{timings}{pages}{default_fade_out}{tempo}{layouts}\n  \"rules\": {rules},\n  \"modes\": {modes},\n  \"outputs\": {outputs}\n}}\n",
+            "{{\n  \"patch\": {patch},\n  \"groups\": {groups},{masters}{colours}{positions}\n  \"looks\": {looks},{execute}{priorities}{fade_outs}{solo_groups}{chase_orders}{timings}{speeds}{pages}{default_fade_out}{tempo}{layouts}\n  \"rules\": {rules},\n  \"modes\": {modes},\n  \"outputs\": {outputs}\n}}\n",
         )
     }
 
@@ -466,6 +482,7 @@ impl Parts {
             &Self::optional("solo_groups", &self.solo_groups),
             &Self::optional("chase_orders", &self.chase_orders),
             &Self::optional("timings", &self.timings),
+            &Self::optional("speeds", &self.speeds),
             &self.pages,
             &self.default_fade_out,
             &self.tempo,
@@ -521,6 +538,11 @@ pub fn write_with_masters(
     parts.timings = looks
         .timings()
         .filter(|row| row.timing != StackTiming::Chase)
+        .map(|row| line(&row))
+        .collect::<Option<Vec<_>>>()?;
+    parts.speeds = looks
+        .speeds()
+        .filter(|row| row.speed != Speed::Normal)
         .map(|row| line(&row))
         .collect::<Option<Vec<_>>>()?;
     let pages = looks.pages();
@@ -635,6 +657,7 @@ fn parts(patch: &Patch, levels: &[u8; GROUP_MASTERS]) -> Option<Parts> {
         solo_groups: Vec::new(),
         chase_orders: Vec::new(),
         timings: Vec::new(),
+        speeds: Vec::new(),
         pages: String::new(),
         default_fade_out: String::new(),
         tempo: String::new(),
@@ -690,6 +713,7 @@ pub fn read_with_masters(
         solo_groups,
         chase_orders,
         timings,
+        speeds,
         pages,
         default_fade_out,
         tempo,
@@ -800,6 +824,7 @@ pub fn read_with_masters(
         solo_groups,
         chase_orders,
         timings,
+        speeds,
         default_fade_out,
         tempo,
         layouts,
@@ -978,6 +1003,8 @@ struct File {
     chase_orders: Vec<LookChaseOrder>,
     #[serde(default)]
     timings: Vec<LookTiming>,
+    #[serde(default)]
+    speeds: Vec<LookSpeed>,
     #[serde(default = "one_page")]
     pages: u16,
     #[serde(default)]

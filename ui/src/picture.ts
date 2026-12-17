@@ -4,6 +4,9 @@ import type { Button, ChannelLevel, ColourPalette, Grouped, GroupMaster, HeldLig
 /** The Record option of the programmer (A 126): what Record stores. */
 export type RecordOption = Extract<Reply, { Picture: unknown }>["Picture"]["record_option"];
 
+/** The Speed of one saved cue stack (A 132). */
+export type LookSpeed = Extract<Reply, { Picture: unknown }>["Picture"]["speeds"][number];
+
 /** What the desk reads of the state: the frame number, Blackout and its hold, the Grand Master, the outputs, the plays and the clock (`isState`). */
 type StateRead = Pick<State, "frame" | "blackout" | "blackout_hold" | "master" | "outputs" | "plays" | "clock">;
 
@@ -33,6 +36,8 @@ export interface Picture {
   chase_orders: LookChaseOrder[];
   /** The timing of each saved cue stack (A 54). */
   timings: LookTiming[];
+  /** The Speed of each saved cue stack (A 132). */
+  speeds: LookSpeed[];
   /** The Default Fade out: the Fade out of each new cue stack, in seconds. */
   default_fade_out: number;
   /** The layouts that the operator stored, in the order of storing (A 72). */
@@ -160,6 +165,10 @@ const isChaseOrders = (orders: unknown): boolean =>
 const isTimings = (timings: unknown): boolean =>
   Array.isArray(timings) && timings.every((each) => isObject(each) && Number.isSafeInteger(each.look) && (each.timing === "Chase" || each.timing === "Cue"));
 
+/** The options of a cue stack read its Speed. */
+const isSpeeds = (speeds: unknown): boolean =>
+  Array.isArray(speeds) && speeds.every((each) => isObject(each) && Number.isSafeInteger(each.look) && (each.speed === "Half" || each.speed === "Normal" || each.speed === "Double"));
+
 /** Each part of Execute in a reply, with its check (FR10.1). */
 const EXECUTE = {
   buttons: isButtons,
@@ -170,6 +179,7 @@ const EXECUTE = {
   solo_groups: isSoloGroups,
   chase_orders: isChaseOrders,
   timings: isTimings,
+  speeds: isSpeeds,
   default_fade_out: (seconds: unknown): boolean => typeof seconds === "number",
 } satisfies Partial<Record<keyof Picture, (value: unknown) => boolean>>;
 
@@ -432,6 +442,7 @@ const blank = (library: Library): Picture => ({
   solo_groups: [],
   chase_orders: [],
   timings: [],
+  speeds: [],
   default_fade_out: 0,
   layouts: [],
   patch: [],

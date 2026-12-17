@@ -908,6 +908,9 @@ impl Base {
             LookCommand::SetChaseOrder { look, order } => Change::PutLook {
                 looks: self.looks.with_chase_order(look, order, &self.patch)?,
             },
+            LookCommand::SetSpeed { look, speed } => Change::PutLook {
+                looks: self.looks.with_speed(look, speed, &self.patch)?,
+            },
             LookCommand::SetSoloGroup { look, group } => Change::Options {
                 looks: self.looks.with_solo_group(look, group)?,
             },

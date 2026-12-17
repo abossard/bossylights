@@ -53,15 +53,15 @@ pub use lowering::{cells, lowered_fixture};
 
 use engine_core::{
     Button, ChannelLevel, ChannelNumbers, ColourPalette, Command, GrabId, GroupMaster, Grouped,
-    HeldLight, Levels, LookChaseOrder, LookFadeOut, LookPriority, LookSoloGroup, LookTiming,
-    OutputNumber, Patched, PlayId, PositionPalette, Project, Property, Real, RecordOption, Refusal,
-    SavedLook, ShowFile, State, StoredLayout, Text,
+    HeldLight, Levels, LookChaseOrder, LookFadeOut, LookPriority, LookSoloGroup, LookSpeed,
+    LookTiming, OutputNumber, Patched, PlayId, PositionPalette, Project, Property, Real,
+    RecordOption, Refusal, SavedLook, ShowFile, State, StoredLayout, Text,
 };
 use serde::{Deserialize, Serialize};
 /// The version of this API. `GET /version` answers it as text. A client that speaks
 /// another version does not talk to the engine. Raise it with every change a client of
 /// the old version would get wrong.
-pub const API_VERSION: u16 = 34;
+pub const API_VERSION: u16 = 35;
 
 /// What a client sends. A key it does not know, here or in any type it carries, refuses
 /// the request: a misspelled field would otherwise be ignored without a word.
@@ -179,6 +179,9 @@ pub enum Reply<'a> {
         chase_orders: &'a [LookChaseOrder],
         /// The timing of each saved cue stack, by look (A 54).
         timings: &'a [LookTiming],
+        /// The Speed of each saved cue stack, by look (A 132).
+        #[cfg_attr(feature = "ts", ts(inline))]
+        speeds: &'a [LookSpeed],
         /// The Default Fade out: the Fade out of each new cue stack, in seconds (M21).
         default_fade_out: Real,
         /// The layouts that the operator stored, in the order of storing (A 72).
@@ -252,6 +255,10 @@ pub enum Reply<'a> {
         /// The timing of each saved cue stack when the looks changed since the last
         /// message, else `None` (A 54).
         timings: Option<&'a [LookTiming]>,
+        /// The Speed of each saved cue stack when the looks changed since the last message,
+        /// else `None` (A 132).
+        #[cfg_attr(feature = "ts", ts(inline))]
+        speeds: Option<&'a [LookSpeed]>,
         /// The Default Fade out when the looks changed since the last message, else `None`.
         default_fade_out: Option<Real>,
         /// The stored layouts when the looks changed since the last message, else `None`

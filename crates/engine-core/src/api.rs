@@ -1385,6 +1385,15 @@ pub struct LookChaseOrder {
     pub order: ChaseOrder,
 }
 
+/// The Speed of a saved cue stack (STACK-SPEED, Q30, A 132). A pair `{look, speed}` on the wire.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+pub struct LookSpeed {
+    pub look: u16,
+    pub speed: Speed,
+}
+
 /// Each saved row contains exactly one definition, under `pattern` or `cue`. A
 /// cue stack has one row for each cue, one after the other in the order of its cues, Cue 1
 /// first: each row has the number and the name of the cue stack.

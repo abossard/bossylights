@@ -1,7 +1,7 @@
 import { createMemo, createSignal, For, Index, Show, type Accessor, type Signal } from "solid-js";
 import { Portal } from "solid-js/web";
 import type { Engine } from "./engine";
-import type { Button as Placed, ChaseOrder, Command, GridCell, HeldPress, Play, Playback, Press, PriorityLevel, Reply, StackTiming } from "./engine-api";
+import type { Button as Placed, ChaseOrder, Command, GridCell, HeldPress, Play, Playback, Press, PriorityLevel, Reply, Speed, StackTiming } from "./engine-api";
 import { commandError, inputTarget, masterLevel, masterPercent, Unread } from "./PlaybackControls";
 import { cellName, sameCell, secondsFault, usedBy } from "./Programmer";
 import { sizeFault } from "./Patch";
@@ -28,6 +28,9 @@ const TIMINGS: Record<StackTiming, string> = { Chase: "Chase timing", Cue: "Cue 
 
 /** The name of each setting of "Order" in the options of a cue stack (A 52). */
 const ORDERS: Record<ChaseOrder, string> = { Loop: "Loop", OneTime: "One time", PingPong: "Ping-pong", Random: "Random" };
+
+/** The setting "Speed" in the options of a cue stack (A 132): Half, Normal and Double, in this order. */
+const SPEEDS: Speed[] = ["Half", "Normal", "Double"];
 
 /** Why the desk refuses a change of the layout while Lock is on (A 36). */
 const LOCKED = "Execute is locked.";
@@ -119,6 +122,7 @@ type OptionField = "columns" | "rows" | "fadeOut" | "soloGroup" | `fadeIn ${numb
  * Go starts a cue stack that is stopped with Cue 1. Back does nothing then.
  * While the cue stack runs, the cell also has the group "Active cue" with the cue that the last Go or Back started and its note (A 58).
  * The setting "Order" gives the sequence of the cues: Loop, One time, Ping-pong or Random (A 52). A new cue stack has Loop.
+ * The setting "Speed" gives Half, Normal or Double (A 132). A new cue stack has Normal. At Half the Fade in and the Hold of each cue take twice as long, at Double half as long. The fields of the cues keep the times that you typed.
  * The field "Default Fade out" gives the Fade out of each new cue stack (A 41).
  * The field "Tempo" shows the tempo in charge, in whole beats per minute. A number sets the tempo, and ends the taps: a number outside 30 to 300 takes the nearest end. The button "Tap" sets the tempo on each beat (A 131).
  * While Lock is on (the line under the bar has it), the desk refuses Move, Add page, and a change of the size, of the setting "Press", of the setting "Held press" or of the choice "Playback" (A 36, A 43).
@@ -249,7 +253,7 @@ export function Execute(props: { engine: Engine; mode: Signal<Mode | undefined>;
     const looks = props.engine.picture()?.looks ?? [];
     return looks.filter((each, at) => "cue" in each && each.look !== look && looks.findIndex((other) => other.look === each.look) === at);
   };
-  /** The cue stack whose options are open, with its priority level, its Fade out, its solo group, its timing, its order, its button and its cues: the n-th row of the look is Cue n. */
+  /** The cue stack whose options are open, with its priority level, its Fade out, its solo group, its timing, its order, its Speed, its button and its cues: the n-th row of the look is Cue n. */
   const opened = () => {
     const look = pickedBy("options");
     if (look === undefined) return undefined;
@@ -261,8 +265,9 @@ export function Execute(props: { engine: Engine; mode: Signal<Mode | undefined>;
     const soloGroup = picture?.solo_groups.find((each) => each.look === look)?.group ?? "";
     const timing = picture?.timings.find((each) => each.look === look)?.timing ?? "Chase";
     const order = picture?.chase_orders.find((each) => each.look === look)?.order ?? "Loop";
+    const speed = picture?.speeds.find((each) => each.look === look)?.speed ?? "Normal";
     const button = picture?.buttons.find((each) => each.look === look);
-    return stack && level && fadeOut && button ? { look: stack.look, name: stack.name, priority: level.priority, fadeOut: fadeOut.seconds, soloGroup, timing, order, button, cues: rows.flatMap((each) => ("cue" in each ? [each.cue] : [])) } : undefined;
+    return stack && level && fadeOut && button ? { look: stack.look, name: stack.name, priority: level.priority, fadeOut: fadeOut.seconds, soloGroup, timing, order, speed, button, cues: rows.flatMap((each) => ("cue" in each ? [each.cue] : [])) } : undefined;
   };
   /** Sets the number of columns or rows of the button of the cue stack `look`. The other number stays. */
   const setSize = async (look: number, size: { columns?: string; rows?: string }) => {
@@ -331,6 +336,12 @@ export function Execute(props: { engine: Engine; mode: Signal<Mode | undefined>;
     const order = (Object.keys(ORDERS) as ChaseOrder[]).find((each) => ORDERS[each] === name);
     if (order === undefined) return;
     setReason(commandError(await props.engine.command({ SetChaseOrder: { look, order } })) ?? "");
+  };
+  /** Sets the Speed of the cue stack `look`: Half, Normal or Double (A 132). */
+  const setSpeed = async (look: number, name: string) => {
+    const speed = SPEEDS.find((each) => each === name);
+    if (speed === undefined) return;
+    setReason(commandError(await props.engine.command({ SetSpeed: { look, speed } })) ?? "");
   };
   /** Sets the Default Fade out, the Fade out of each new cue stack, to the seconds in `text` (A 41). */
   const setDefaultFadeOut = async (text: string) => {
@@ -486,6 +497,7 @@ export function Execute(props: { engine: Engine; mode: Signal<Mode | undefined>;
                   <Picker kind="list" label="Refer to cue stack" options={named(othersOf(stack().look).map((each) => each.name))} picked="" {...offWith(off())} onPick={(name) => void referTo(stack().look, name)} />
                   <Picker kind="segments" label="Timing" options={named(Object.values(TIMINGS))} picked={TIMINGS[stack().timing]} {...offWith(off())} onPick={(name) => void setTiming(stack().look, name)} />
                   <Picker kind="segments" label="Order" options={named(Object.values(ORDERS))} picked={ORDERS[stack().order]} {...offWith(off())} onPick={(name) => void setOrder(stack().look, name)} />
+                  <Picker kind="segments" label="Speed" options={named(SPEEDS)} picked={stack().speed} {...offWith(off())} onPick={(name) => void setSpeed(stack().look, name)} />
                   <Field kind="text" label="Fade out" value={typed().fadeOut ?? String(stack().fadeOut)} saves="enter or leave" refuse={secondsFault} {...offWith(off())} onText={(text) => void setFadeOut(stack().look, text)} />
                   <Field kind="text" label="Solo group" value={typed().soloGroup ?? stack().soloGroup} saves="enter or leave" {...offWith(off())} onText={(text) => void setSoloGroup(stack().look, text)} />
                 </section>
