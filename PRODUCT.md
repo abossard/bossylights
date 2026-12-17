@@ -21,11 +21,12 @@ The operator can do this, in one desktop app on macOS:
 ## Directly after version 1
 
 - Record what you busk, and play it on a timeline.
+- SONG mode: the list of the songs that the desk knows, play a song with its show, and follow the song that VirtualDJ plays.
 - Mix the light shows of 2 songs: a cue stack for each song, and the crossfader of the DJ software sets the level of each show.
 
 ## Not in version 1
 
-- Autopilot and a view for songs.
+- Autopilot.
 - Laser output, Art-Net and sACN.
 - Import of QLC+ workspaces.
 - Windows and Linux.
