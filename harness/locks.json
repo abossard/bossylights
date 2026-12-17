@@ -227,7 +227,7 @@
   "e2e/workflows/show-open-room.spec.ts": "ccd08c74ea99d150757bdf0cfe37b7807548ef011ff591e12559351b00f86a36",
   "e2e/workflows/solo-release.spec.ts": "540de063e533a94946ffc0cfc1657edbbec4df45322ca3f3b4a82e77c144d1d1",
   "e2e/workflows/stack-fader.spec.ts": "29d6d0da9e6c0d742c6387ea08867280dfd1c52491f1b8a724aafa5132a63322",
-  "e2e/workflows/tempo.spec.ts": "79a84ce5295b4e11a71d6151b393d12cddc158739e8dfd14c61a7d19de413f0c",
+  "e2e/workflows/tempo.spec.ts": "2195a96e9c7514172675a67bd14bff6c88434b1c13352a5c4924c5c18c692bf6",
   "e2e/workflows/test-limits-engine.spec.ts": "6b511179c08d42f89413ee56182aa021bb1f4175ef48a686a039823a9fd2b5c4",
   "e2e/workflows/test-limits-server.spec.ts": "04c5bc4cb755589897d528e0505e48ab62ef442d3030ff0f00ccaf678672f7bb",
   "e2e/workflows/test-limits-ui.spec.ts": "e69926a1cd0f55c0c7f07c34dba460d1e9ef130ce458c4031d75203d2b6afc17",

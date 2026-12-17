@@ -11,6 +11,7 @@ import { inLayout, useLayout } from "../layout";
 // TEMPO-TAP: the operator sets the tempo in Execute. A Wave FX on the Strobe of the garage rig shows the tempo at the DMX output.
 // One beat of the Wave goes from Red 240 to Blue 240 and back. After the same part of a beat the Wave has the same colour at each tempo. Only the time of that part changes.
 // The output runs at 60 frames a second in virtual time. At 3600 / N beats a minute a beat has N frames. So each reading falls on a whole frame and has a whole value.
+// CELL-TAP-TEMPO (A 140): the operator puts a Tap in a free cell of Execute. The cell shows the tempo in charge, and its Tap sets the tempo as the Tap below the grid does, also after Save and Open.
 
 const OUTPUT = 1;
 /** The output sends 60 frames a second, one frame each 1000 / 60 ms of engine time. */
@@ -83,12 +84,12 @@ async function toggle(button: Locator, pressed: boolean) {
 /** The desk of a test: the page, its engine, the engine time, the frames that the output got, and its debug mode in the UI. */
 type Desk = { page: Page; engine: string; clock: Clock; output: () => Frame[]; debug: Locator };
 
-/** The field Tempo and the button Tap of Execute, with the view Show on. A control that is not there fails the test at once. */
+/** The field Tempo and the button Tap below the grid of Execute, with the view Show on. A Tap in a cell of the grid is another button (A 140). A control that is not there fails the test at once. */
 async function tempoControls(desk: Desk) {
   await useLayout(desk.page, "Show");
   const execute = desk.page.getByRole("region", { name: "Execute", exact: true });
   await expect(execute.getByRole("grid")).toHaveCount(1);
-  const [tempo, tap] = [execute.getByRole("spinbutton", { name: "Tempo", exact: true }), execute.getByRole("button", { name: "Tap", exact: true })];
+  const [tempo, tap] = [execute.getByRole("spinbutton", { name: "Tempo", exact: true }), execute.getByRole("button", { name: "Tap", exact: true }).and(desk.page.locator(':not([role="gridcell"] *)'))];
   expect(await tempo.count(), "Execute has the number field Tempo").toBe(1);
   expect(await tap.count(), "Execute has the button Tap").toBe(1);
   return { tempo, tap };
@@ -113,6 +114,41 @@ async function typeTempo(desk: Desk, bpm: number) {
     await tempo.press("Enter");
   });
   return tempo;
+}
+
+/** The cell of the grid of Execute at `column` and `row`, for example "Column 1, row 1" (A 22). */
+const cellOf = (page: Page, column: number, row: number) => page.getByRole("region", { name: "Execute", exact: true }).getByRole("gridcell", { name: `Column ${column}, row ${row}`, exact: true });
+
+/**
+ * Execute: press the free cell at `column` and `row`: the cell is selected, and the list "Control in this cell" shows. Press "Tap tempo" in the list:
+ * the list closes, no cell is selected, and the cell holds the button Tap (A 140). It gives the cell.
+ */
+async function putTapTempo(page: Page, column: number, row: number) {
+  await useLayout(page, "Show");
+  const execute = page.getByRole("region", { name: "Execute", exact: true });
+  const cell = cellOf(page, column, row);
+  await cell.click();
+  await expect(cell).toHaveAttribute("aria-selected", "true");
+  const list = execute.getByRole("group", { name: "Control in this cell", exact: true });
+  const choice = list.getByRole("button", { name: "Tap tempo", exact: true });
+  expect(await choice.count(), "the list Control in this cell has the button Tap tempo").toBe(1);
+  await choice.click();
+  await expect(list).toHaveCount(0);
+  await expect(execute.locator('[role="gridcell"][aria-selected="true"]')).toHaveCount(0);
+  await expect(cell.getByRole("button", { name: "Tap", exact: true })).toHaveCount(1);
+  return cell;
+}
+
+/** The cell shows the tempo in charge as text, in whole beats per minute, and no other number (A 140). */
+const shows = (cell: Locator, bpm: number) => expect(cell, `the cell shows the tempo ${bpm}`).toContainText(new RegExp(`(^|\\D)${bpm}(\\D|$)`));
+
+/** The operator presses `tap` twice. The second press comes 400 ms of engine time after the frame of the first, so the taps are 25 frames apart: 144 beats a minute. Each press sends one tap. */
+async function tapTwice(desk: Desk, tap: Locator) {
+  // The last event before the first tap is a command, so the first tap comes on a frame.
+  expect(await send(desk.engine, "ReleaseChannels")).toBe("Accepted");
+  expect(await operate(desk, () => tap.click()), "a press on Tap sends one tap").toEqual(["TapTempo"]);
+  await desk.clock.advance(400);
+  expect(await operate(desk, () => tap.click()), "a press on Tap sends one tap").toEqual(["TapTempo"]);
 }
 
 /**
@@ -168,7 +204,7 @@ async function saveAs(page: Page, file: string) {
   await expect(showFile.getByRole("status")).toHaveText("Autosave on");
 }
 
-test("type a BPM from 30 to 300 in Execute, or tap the beat: a running Wave goes faster or slower at the DMX output, with the same colour after the same part of a beat. The show file keeps the BPM, and after the desk opens it the same Wave gives the same output", { tag: ["@TEMPO-TAP"] }, async ({ page, engine, network, frames: allFrames, clock, reopen }, testInfo) => {
+test("type a BPM from 30 to 300 in Execute, or tap the beat: a running Wave goes faster or slower at the DMX output, with the same colour after the same part of a beat. The show file keeps the BPM, and after the desk opens it the same Wave gives the same output. A Tap in a free cell of Execute shows the tempo in charge and sets the tempo as the Tap below the grid does, also after the desk opens the show file again", { tag: ["@TEMPO-TAP", "@CELL-TAP-TEMPO"] }, async ({ page, engine, network, frames: allFrames, clock, reopen }, testInfo) => {
   const device = await network.plug("Strip");
   const to = device.address;
   const output = () => allFrames().filter((frame) => frame.device === device.name);
@@ -279,4 +315,49 @@ test("type a BPM from 30 to 300 in Execute, or tap the beat: a running Wave goes
   expect(await operate(opened, () => tap.click()), "a press on Tap sends one tap").toEqual(["TapTempo"]);
   await expect.poll(async () => Number(await tapped.inputValue())).toBeCloseTo(144, 0);
   await playWave(opened, 144, [[1, 5], [2, 5]]);
+
+  // CELL-TAP-TEMPO: the operator presses the free cell on column 1, row 1 of Execute, then "Tap tempo" in the list "Control in this cell". The cell holds a Tap, and it shows 144: the tempo in charge from the taps.
+  const cell = await putTapTempo(page, 1, 1);
+  const cellTap = cell.getByRole("button", { name: "Tap", exact: true });
+  await shows(cell, 144);
+  const { tempo: field } = await tempoControls(opened);
+  await expect(field).toHaveValue("144");
+
+  // A tempo that the operator types ends the taps, and the cell shows it: 60. Then the Tap in the cell sets 144 as the Tap below the grid does, and the field and the cell show it.
+  await typeTempo(opened, 60);
+  await expect(field).toHaveValue("60");
+  await shows(cell, 60);
+  await tapTwice(opened, cellTap);
+  await expect(field).toHaveValue("144");
+  await shows(cell, 144);
+  await playWave(opened, 144, [[1, 5], [2, 5]]);
+
+  // The operator saves the show with "Save as…" while the tapped 144 is in charge: the file keeps the tempo of the number, 60, and not the tapped 144, and it keeps the cell.
+  const savedCell = testInfo.outputPath("tempo-cell.bossylights");
+  await saveAs(page, savedCell);
+  await expect.poll(() => existsSync(savedCell) && readFileSync(savedCell, "utf8").includes(`"${SIDE}"`)).toBe(true);
+  const copyCell = testInfo.outputPath("tempo-cell-opened.bossylights");
+  copyFileSync(savedCell, copyCell);
+  expect(await send(opened.engine, { RemoveOutput: { output: OUTPUT } })).toBe("Accepted");
+  const last = await reopen(copyCell);
+  await page.goto(`/?engine=ws://${last.engine}/api`);
+  await expect(page.getByTestId("status")).toHaveText("connected");
+  await recordCommands(page);
+  const reopened: Desk = { page, engine: last.engine, clock: last.clock, output, debug: await debugOf(page, to) };
+
+  // After the desk opens the file, the cell holds the Tap and shows 60, and the field shows 60. The same Wave gives the same output as before the save.
+  const { tempo: kept2 } = await tempoControls(reopened);
+  const cellAgain = cellOf(page, 1, 1);
+  await expect(cellAgain.getByRole("button", { name: "Tap", exact: true })).toHaveCount(1);
+  await shows(cellAgain, 60);
+  await expect(kept2).toHaveValue("60");
+  expect(await send(last.engine, { PutPattern: { look: WAVE_LOOK, name: "Side wave", pattern: { Wave: { target: { Group: { group: SIDE } }, period: 1, palette: { Inline: SWATCHES } } } } })).toBe("Accepted");
+  await playWave(reopened, 60, [[1, 6], [3, 6]]);
+
+  // The Tap in the cell sets 144 again: the cell and the field show it, and the Wave runs at 144.
+  await tempoControls(reopened);
+  await tapTwice(reopened, cellAgain.getByRole("button", { name: "Tap", exact: true }));
+  await expect(kept2).toHaveValue("144");
+  await shows(cellAgain, 144);
+  await playWave(reopened, 144, [[1, 5], [2, 5]]);
 });

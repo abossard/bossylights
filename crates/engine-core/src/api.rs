@@ -1022,7 +1022,9 @@ impl Button {
 }
 
 /// A control in a cell of Execute that is not a cue stack (A 138): the fader of the group
-/// master of `group`. It sets the same level as the fader of the group master in Masters.
+/// master of `group`, which sets the same level as the fader of the group master in Masters,
+/// or the Tap of the tempo, which shows the tempo in charge and sends the same tap as the
+/// Tap below the grid (A 140).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 #[cfg_attr(feature = "ts", derive(ts_rs::TS))]
@@ -1031,6 +1033,7 @@ pub enum CellControl {
         #[cfg_attr(feature = "ts", ts(type = "string"))]
         group: Text,
     },
+    TapTempo,
 }
 
 /// A control of Execute that is not a cue stack, on its page and its cell. It fills 1

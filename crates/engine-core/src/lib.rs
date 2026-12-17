@@ -703,8 +703,9 @@ pub enum Command {
     /// Add an empty page to Execute, after the last page.
     AddPage,
     /// Put `control` on `cell` of `page`, a free cell of Execute (A 138). It fills 1 column
-    /// and 1 row. A group master has one cell at most: a group master that has a cell
-    /// leaves it. Refused with `NoSuchGroup` when the group has no group master.
+    /// and 1 row. A group master has one cell at most, and so has the Tap of the tempo
+    /// (A 140): a control that has a cell leaves it. Refused with `NoSuchGroup` when the
+    /// group of a group master has no group master.
     PutControl {
         page: u16,
         cell: GridCell,

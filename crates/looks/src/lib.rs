@@ -194,8 +194,8 @@ impl Looks {
     }
 
     /// Put `control` on `cell` of `page`, a free cell (A 138). A group master has one cell at
-    /// most: a group master that has a cell leaves it. `NoSuchGroup` when the group of a group
-    /// master has no group master in `patch`.
+    /// most, and so has the Tap of the tempo (A 140): a control that has a cell leaves it.
+    /// `NoSuchGroup` when the group of a group master has no group master in `patch`.
     pub fn put_control(
         &self,
         page: u16,
@@ -204,8 +204,11 @@ impl Looks {
         patch: &Patch,
     ) -> Result<Self, Refusal> {
         match control {
-            CellControl::GroupMaster { group } => patch.group_master_slot(group.as_str())?,
-        };
+            CellControl::GroupMaster { group } => {
+                patch.group_master_slot(group.as_str())?;
+            }
+            CellControl::TapTempo => {}
+        }
         if !(1..=self.pages()).contains(&page)
             || !(1..=Button::COLUMNS).contains(&cell.0)
             || !(1..=Button::ROWS).contains(&cell.1)

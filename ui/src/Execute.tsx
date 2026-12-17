@@ -5,6 +5,7 @@ import type { Button as Placed, ChaseOrder, Command, GridCell, HeldPress, Play, 
 import { commandError, inputTarget, masterLevel, masterName, masterPercent, Unread } from "./PlaybackControls";
 import { cellName, sameCell, secondsFault, usedBy } from "./Programmer";
 import { sizeFault } from "./Patch";
+import type { ExecuteControl } from "./picture";
 import { Button, Fader, Field, named, offWith, Picker } from "./kit/index";
 import { ENGINE_GONE } from "./kit/situations";
 
@@ -157,8 +158,9 @@ type OptionField = "columns" | "rows" | "fadeOut" | "soloGroup" | `fadeIn ${numb
  * The desk refuses the removal of a cue stack that a cue refers to: the cue stack stays, and keeps on when it runs (A 61).
  * While "Used by" is pressed, a press on a button shows the Used by list of its cue stack: each cue that refers to it (A 62). The press does not start or stop the cue stack.
  * With no tool on, a press on a free cell selects it, and a second press on it ends the selection. Execute shows the list "Control in this cell" for the selected cell:
- * one button for each group master in Masters. A press on one puts the fader of that group master in the cell, and the list closes (A 138).
- * The fader sets the same level as the fader in Masters. A group master has one cell at most: a group master that has a cell leaves it.
+ * one button for each group master in Masters, then "Tap tempo". A press on one puts its control in the cell, and the list closes (A 138, A 140).
+ * The fader of a group master sets the same level as the fader in Masters. The cell of "Tap tempo" holds the button "Tap" and the tempo in charge as text.
+ * Its "Tap" sends the same tap as the "Tap" below the grid. A group master has one cell at most, and so has "Tap tempo": a control that has a cell leaves it.
  */
 export function Execute(props: { engine: Engine; mode: Signal<Mode | undefined>; optionsIn: Accessor<HTMLElement | undefined>; clearSelection: () => void }) {
   const session = createMemo(() => props.engine.ready() ? Symbol() : undefined);
@@ -178,6 +180,13 @@ export function Execute(props: { engine: Engine; mode: Signal<Mode | undefined>;
   const buttonOn = (cell: GridCell) => props.engine.picture()?.buttons.find((each) => each.page === shown() && sameCell(each.cell, cell));
   /** The control that is not a cue stack on `cell` of the page that shows (A 138). */
   const controlOn = (cell: GridCell) => props.engine.picture()?.controls.find((each) => each.page === shown() && sameCell(each.cell, cell));
+  /** The group master that `cell` of the page that shows holds: `undefined` when the cell holds another control or none (A 138). */
+  const groupMasterOn = (cell: GridCell) => {
+    const control = controlOn(cell)?.control;
+    return typeof control === "object" ? control.GroupMaster : undefined;
+  };
+  /** Whether `cell` of the page that shows holds the Tap of the tempo (A 140). */
+  const tapOn = (cell: GridCell): boolean => controlOn(cell)?.control === "TapTempo";
   /** Whether a button or a control fills `cell` of the page that shows (A 33, A 138). */
   const filled = (cell: GridCell): boolean => (props.engine.picture()?.buttons ?? []).some((each) => each.page === shown() && fills(each, cell)) || controlOn(cell) !== undefined;
   /** The free cell that a press with no tool on selected, with its page (A 138). */
@@ -404,6 +413,8 @@ export function Execute(props: { engine: Engine; mode: Signal<Mode | undefined>;
     if (clock()?.source === "Tapped") commands.push("ReleaseTempo");
     void send(commands);
   };
+  /** Sets the tempo on each beat: the Tap below the grid and the Tap in a cell send the same tap (A 131, A 140). */
+  const tap = () => void send(["TapTempo"]);
   /** Selects the source of the tempo: Number, Audio or VirtualDJ (A 136). */
   const setTempoSource = (name: string) => {
     const source = TEMPO_SOURCES.find((each) => each === name);
@@ -444,11 +455,11 @@ export function Execute(props: { engine: Engine; mode: Signal<Mode | undefined>;
     if (playback === undefined) return;
     setReason(layoutError(await props.engine.command({ SetPlayback: { look, playback } })) ?? "");
   };
-  /** Puts the fader of the group master of `group` in the free cell `cell` of the page that shows. The list "Control in this cell" closes, and no cell is selected (A 138). */
-  const putGroupMaster = async (cell: GridCell, group: string) => {
+  /** Puts `control` in the free cell `cell` of the page that shows. The list "Control in this cell" closes, and no cell is selected (A 138, A 140). */
+  const putControl = async (cell: GridCell, control: ExecuteControl["control"]) => {
     const page = shown();
     setChosen(undefined);
-    setReason(layoutError(await props.engine.command({ PutControl: { page, cell, control: { GroupMaster: { group } } } })) ?? "");
+    setReason(layoutError(await props.engine.command({ PutControl: { page, cell, control } })) ?? "");
   };
   /**
    * A press on a free cell moves the selected button there. With no tool on, it selects the free cell, or ends the selection of the cell (A 138).
@@ -519,12 +530,18 @@ export function Execute(props: { engine: Engine; mode: Signal<Mode | undefined>;
                         </div>
                       )}
                     </Show>
-                    <Show when={controlOn(cell)}>
-                      {(at) => (
+                    <Show when={groupMasterOn(cell)}>
+                      {(master) => (
                         <div class="execute-button execute-master" style={spanOf(undefined)}>
-                          <GroupMasterFader engine={props.engine} session={session} group={at().control.GroupMaster.group} send={send} />
+                          <GroupMasterFader engine={props.engine} session={session} group={master().group} send={send} />
                         </div>
                       )}
+                    </Show>
+                    <Show when={tapOn(cell)}>
+                      <div class="execute-button" style={spanOf(undefined)}>
+                        <Button label="Tap" {...offWith(off())} onPress={tap} />
+                        <div class="execute-tempo">Tempo {tempo()}</div>
+                      </div>
                     </Show>
                   </div>
                 )}
@@ -538,8 +555,9 @@ export function Execute(props: { engine: Engine; mode: Signal<Mode | undefined>;
           {(cell) => (
             <div class="execute-controls" role="group" aria-label="Control in this cell">
               <For each={(props.engine.picture()?.group_masters ?? []).map((master) => master.group)}>
-                {(group) => <Button label={masterName(group)} {...offWith(off())} onPress={() => void putGroupMaster(cell(), group)} />}
+                {(group) => <Button label={masterName(group)} {...offWith(off())} onPress={() => void putControl(cell(), { GroupMaster: { group } })} />}
               </For>
+              <Button label="Tap tempo" {...offWith(off())} onPress={() => void putControl(cell(), "TapTempo")} />
             </div>
           )}
         </Show>
@@ -547,7 +565,7 @@ export function Execute(props: { engine: Engine; mode: Signal<Mode | undefined>;
         <Button kind="toggle" label="Cue stack options" state={active("options") ? "on" : "off"} {...offWith(off())} onPress={() => toggle("options")} />
         <Field kind="text" label="Default Fade out" value={typedDefault() ?? String(props.engine.picture()?.default_fade_out ?? 0)} saves="enter or leave" refuse={secondsFault} {...offWith(off())} onText={(text) => void setDefaultFadeOut(text)} />
         <Field kind="number" label="Tempo" least={30} most={300} value={tempo()} saves="enter or leave" {...offWith(off())} onText={setTempo} />
-        <Button label="Tap" {...offWith(off())} onPress={() => void send(["TapTempo"])} />
+        <Button label="Tap" {...offWith(off())} onPress={tap} />
         <Picker kind="segments" label="Tempo source" options={named(TEMPO_SOURCES)} picked={clock()?.selected ?? "Number"} {...offWith(off())} onPick={setTempoSource} />
         <Button kind="toggle" colour="danger" label="Remove" state={active("remove") ? "on" : "off"} {...offWith(off())} onPress={() => toggle("remove")} />
         <Button kind="toggle" label="Used by" state={active("usedBy") ? "on" : "off"} {...offWith(off())} onPress={() => toggle("usedBy")} />
