@@ -21,6 +21,7 @@ The operator can do this, in one desktop app on macOS:
 ## Directly after version 1
 
 - Record what you busk, and play it on a timeline.
+- Mix the light shows of 2 songs: a cue stack for each song, and the crossfader of the DJ software sets the level of each show.
 
 ## Not in version 1
 
