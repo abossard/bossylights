@@ -156,7 +156,7 @@ async fn a_rule_change_reclaims_a_once_use_kept_earlier_in_the_same_wake() {
     saved_cue(&mut socket, RED).await;
     saved_cue(&mut socket, GREEN).await;
     full(&mut socket).await;
-    let rules = |other| json!({"SetMixRules": {"rules":{"other_end":other}}});
+    let rules = |other| json!({"SetOtherEnd": {"other_end":other}});
     // Under Stay a once-use at each priority level is kept (#416).
     for (index, priority) in [(0, "Low"), (1, "Normal")] {
         let from = zero + Duration::from_secs(2 * index);

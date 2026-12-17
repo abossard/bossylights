@@ -144,8 +144,7 @@ impl Desk {
         }
         self.accepted(json!({"SetChaseOrder":{"look":3,"order":"OneTime"}}))
             .await;
-        self.accepted(json!({"SetMixRules":{"rules":rules()}}))
-            .await;
+        self.accepted(json!({"SetOtherEnd":rules()})).await;
     }
 
     // The new client follows links from its own Query, including the colours of the

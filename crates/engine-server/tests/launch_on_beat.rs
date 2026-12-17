@@ -429,7 +429,7 @@ async fn a_stop_cancels_a_waiting_play_and_frees_its_slot() {
     }
     // each a play under Stay, asked for the next bar, then stopped before it: every slot
     // is taken now (under Reveal a stopped play would leave its slot at once, #416)
-    desk.send(json!({"SetMixRules": {"rules": {"other_end": "Stay"}}}))
+    desk.send(json!({"SetOtherEnd": {"other_end": "Stay"}}))
         .await;
     desk.at(100).await;
     for &look in &waiting {

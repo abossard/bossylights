@@ -18,7 +18,7 @@ at_once?: boolean,
  * How much of the intensity of the cue shows, 255 full when not given: the level
  * of the fader of the cue stack (A 45).
  */
-level?: number, } } | { "EndFadeIn": { play: PlayId, } } | { "SetPlayLevel": { play: PlayId, level: number, } } | { "Go": { look: number, } } | { "Back": { play: PlayId, } } | { "StopLook": { play: PlayId, } } | { "ReleaseHold": { play: PlayId, } } | { "SetMixRules": { rules: MixRules, } } | { "SetInternalTempo": { bpm: Bpm, } } | "TapTempo" | "ReleaseTempo";
+level?: number, } } | { "EndFadeIn": { play: PlayId, } } | { "SetPlayLevel": { play: PlayId, level: number, } } | { "Go": { look: number, } } | { "Back": { play: PlayId, } } | { "StopLook": { play: PlayId, } } | { "ReleaseHold": { play: PlayId, } } | { "SetOtherEnd": { other_end: OtherEnd, } } | { "SetInternalTempo": { bpm: Bpm, } } | "TapTempo" | "ReleaseTempo";
 
 export type ChannelNumbers = { universe: number, address: number, };
 

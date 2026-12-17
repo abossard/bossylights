@@ -14,7 +14,7 @@ use engine_core::{
     ChannelNumbers, Color, Command, GrabId, Member, MemberList, Members, Property, Rate, Refusal,
     Rgb, RunNumbers, Target, Text, Universes, Value,
 };
-use engine_core::{MixRules, OtherEnd, PatchCommand, Pixels, Real};
+use engine_core::{OtherEnd, PatchCommand, Pixels, Real};
 use fixture_library::Fixture;
 use looks::Looks;
 use mock::Heard;
@@ -295,10 +295,9 @@ fn an_open_takes_patch_and_looks_whole_on_a_front_as_it_starts_or_changes_nothin
                 assert_eq!(send(&mut sender, unpatch), Ok(None), "{case}");
             }
             Front::OtherMixerSettings => {
-                let rules = MixRules {
+                let set = Command::SetOtherEnd {
                     other_end: OtherEnd::Stay,
                 };
-                let set = Command::SetMixRules { rules };
                 assert_eq!(send(&mut sender, set), Ok(None), "{case}");
             }
         }

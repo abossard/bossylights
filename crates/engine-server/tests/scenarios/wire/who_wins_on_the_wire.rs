@@ -78,7 +78,7 @@ async fn start(socket: &mut Socket, look: u16, priority: &str) -> Value {
 }
 
 fn rules(other_end: &str) -> Value {
-    json!({"SetMixRules": {"rules": {"other_end": other_end}}})
+    json!({"SetOtherEnd": {"other_end": other_end}})
 }
 
 fn par(fixture: u16) -> Value {

@@ -18,7 +18,7 @@
 //! freeze that sample. The Mixer owns priority level, start order and the end rules.
 
 use crate::clock::{BeatTime, Clock, When};
-use crate::{GrabId, MixRules, Value};
+use crate::{GrabId, OtherEnd, Value};
 use core::time::Duration;
 use serde::{Deserialize, Serialize};
 
@@ -184,8 +184,8 @@ pub enum LookCommand {
     EndGrab {
         grab: GrabId,
     },
-    SetMixRules {
-        rules: MixRules,
+    SetOtherEnd {
+        other_end: OtherEnd,
     },
 }
 

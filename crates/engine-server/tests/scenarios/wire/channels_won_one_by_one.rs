@@ -267,11 +267,7 @@ async fn a_stopped_show_stays_or_reveals_per_channel_and_a_kept_play_is_released
     until_dmx(&wire, &[(0, 17), (3, 33)]).await;
     // (other end rule, PAR 1 and PAR 2 after the stop)
     for (other_end, stopped) in [("Stay", [(0, 17), (3, 50)]), ("Reveal", [(0, 17), (3, 33)])] {
-        accepted(
-            s,
-            json!({"SetMixRules": {"rules": {"other_end": other_end}}}),
-        )
-        .await;
+        accepted(s, json!({"SetOtherEnd": {"other_end": other_end}})).await;
         let play = start(s, 3).await;
         until_dmx(&wire, &[(0, 91), (3, 33)]).await;
         until_dmx(&wire, &[(0, 17), (3, 50)]).await; // Cue 2, ten seconds long

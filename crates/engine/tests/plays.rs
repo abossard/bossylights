@@ -1,5 +1,5 @@
 //! From the unit tests of the front: what the front books for each play, through the
-//! engine. Expected values from docs/engine.md ("Released", `StopLook`, `SetMixRules`,
+//! engine. Expected values from docs/engine.md ("Released", `StopLook`, `SetOtherEnd`,
 //! `use.repeat`) and #416.
 
 #![deny(warnings)]
@@ -10,9 +10,9 @@ mod test_waits;
 
 use engine::*;
 use engine_core::{
-    Bpm, ChannelNumbers, Color, Command, Member, MemberList, Members, MixRules, OtherEnd, Palette,
-    Pattern, PlayId, Press, Property, Rate, Refusal, Repeat, Rgb, RunNumbers, StackTiming,
-    Swatches, Target, Text, Universes, Use, WaveTarget, When,
+    Bpm, ChannelNumbers, Color, Command, Member, MemberList, Members, OtherEnd, Palette, Pattern,
+    PlayId, Press, Property, Rate, Refusal, Repeat, Rgb, RunNumbers, StackTiming, Swatches, Target,
+    Text, Universes, Use, WaveTarget, When,
 };
 use engine_core::{PLAYS, Period, Pixels, Real};
 use std::time::Duration;
@@ -51,9 +51,7 @@ fn red_cue(sender: &mut Sender, target: Target, red: Option<u16>) -> PlayId {
 }
 
 fn rules(other_end: OtherEnd) -> Command {
-    Command::SetMixRules {
-        rules: MixRules { other_end },
-    }
+    Command::SetOtherEnd { other_end }
 }
 
 fn start(look: u16, repeat: Repeat) -> Command {

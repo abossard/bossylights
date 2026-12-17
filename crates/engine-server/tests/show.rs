@@ -782,7 +782,7 @@ async fn a_cue_over_a_patch_that_leaves_the_looks_no_room_is_refused_and_the_fil
 #[tokio::test]
 async fn mix_rules_must_fit_before_the_next_frame_or_save() {
     use engine::Begun;
-    use engine_core::{Command, MixRules, OtherEnd, Refusal, ShowFile};
+    use engine_core::{Command, OtherEnd, Refusal, ShowFile};
     use engine_server::show::{Kept, keep, open};
     use tokio::sync::watch;
 
@@ -864,11 +864,9 @@ async fn mix_rules_must_fit_before_the_next_frame_or_save() {
         until_ddp(&udp, &stay).await;
 
         let project = sender.project();
-        let rules = MixRules {
-            other_end: OtherEnd::Stay,
-        };
+        let other_end = OtherEnd::Stay;
         assert_eq!(
-            sender.send(Command::SetMixRules { rules }),
+            sender.send(Command::SetOtherEnd { other_end }),
             reply.map_err(engine::Unsent::Refused),
             "{length}"
         );

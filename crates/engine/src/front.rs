@@ -942,10 +942,10 @@ impl Base {
             LookCommand::ReleaseAll => Change::ReleaseAll,
             LookCommand::UpdateGrab { grab, value } => Change::UpdateGrab { grab, value },
             LookCommand::EndGrab { grab } => Change::EndGrab { grab },
-            LookCommand::SetMixRules { rules } => {
+            LookCommand::SetOtherEnd { other_end } => {
                 self.patch.fits_looks(self.looks.rows())?;
                 Change::Rules {
-                    looks: self.looks.with_rules(rules),
+                    looks: self.looks.with_rules(MixRules { other_end }),
                 }
             }
         })

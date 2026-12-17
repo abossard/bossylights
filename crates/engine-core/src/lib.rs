@@ -787,9 +787,9 @@ pub enum Command {
     /// End a play, playing or kept: what it held shows what is underneath in the next
     /// frame. An ended play is a harmless no-op.
     ReleaseHold { play: PlayId },
-    /// Save the Mixer's two settings at once. Switching to `Reveal` ends the kept
-    /// plays. A kept grab stays: only a release ends it.
-    SetMixRules { rules: MixRules },
+    /// Set what a stopped play leaves ([`OtherEnd`]) and save it with the show. Switching
+    /// to `Reveal` ends the kept plays. A kept grab stays: only a release ends it.
+    SetOtherEnd { other_end: OtherEnd },
     /// The internal feed's tempo, 30 to 300 beats a minute: the tempo, unless taps set it.
     SetInternalTempo { bpm: Bpm },
     /// A tap at the time the engine takes it: it marks a beat, and a second one 200 ms
@@ -865,7 +865,7 @@ impl Command {
             | Self::StoreLayout(_)
             | Self::RenameLayout { .. }
             | Self::RemoveLayout { .. }
-            | Self::SetMixRules { .. }
+            | Self::SetOtherEnd { .. }
             | Self::AddGroupMaster { .. } => Kind::Edit,
             Self::SetOutput { .. }
             | Self::RemoveOutput { .. }

@@ -576,7 +576,9 @@ impl Project {
                 Command::StopLook { play } => look_effect(LookCommand::StopLook { play }),
                 Command::ReleaseHold { play } => look_effect(LookCommand::ReleaseHold { play }),
                 Command::ReleaseAll => look_effect(LookCommand::ReleaseAll),
-                Command::SetMixRules { rules } => look_effect(LookCommand::SetMixRules { rules }),
+                Command::SetOtherEnd { other_end } => {
+                    look_effect(LookCommand::SetOtherEnd { other_end })
+                }
                 Command::RemoveOutput { output } => {
                     self.idle(output)?;
                     let project = self.with(output, |_| Slot::default());

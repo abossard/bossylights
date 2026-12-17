@@ -47,7 +47,7 @@ async fn accepted(socket: &mut Socket, request: Value) {
 
 /// A stopped play keeps its last moment.
 fn stay() -> Value {
-    json!({"SetMixRules":{"rules":{"other_end":"Stay"}}})
+    json!({"SetOtherEnd":{"other_end":"Stay"}})
 }
 
 async fn start(socket: &mut Socket, look: u16, spread: u8, speed: &str) -> Value {
