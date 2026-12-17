@@ -120,6 +120,7 @@ type OptionField = "columns" | "rows" | "fadeOut" | "soloGroup" | `fadeIn ${numb
  * While the cue stack runs, the cell also has the group "Active cue" with the cue that the last Go or Back started and its note (A 58).
  * The setting "Order" gives the sequence of the cues: Loop, One time, Ping-pong or Random (A 52). A new cue stack has Loop.
  * The field "Default Fade out" gives the Fade out of each new cue stack (A 41).
+ * The field "Tempo" shows the tempo in charge, in whole beats per minute. A number sets the tempo, and ends the taps: a number outside 30 to 300 takes the nearest end. The button "Tap" sets the tempo on each beat (A 131).
  * While Lock is on (the line under the bar has it), the desk refuses Move, Add page, and a change of the size, of the setting "Press", of the setting "Held press" or of the choice "Playback" (A 36, A 43).
  * The other presses and the faders still work.
  * While Remove is pressed, a press on a button removes its cue stack, and Remove ends (A 31). The engine stops each play of a cue stack that runs or fades out at once.
@@ -338,6 +339,18 @@ export function Execute(props: { engine: Engine; mode: Signal<Mode | undefined>;
     if (why !== undefined) setTypedDefault(undefined);
     setReason(why ?? "");
   };
+  const clock = () => props.engine.picture()?.state.clock;
+  /** The tempo in charge, in whole beats per minute: empty while the desk has no picture (A 131). */
+  const tempo = () => {
+    const bpm = clock()?.bpm;
+    return bpm === undefined ? "" : String(Math.round(bpm));
+  };
+  /** Sets the tempo of the number to the beats per minute in `text`. Taps keep the tempo until they end, so a tempo that you type ends them (A 131). */
+  const setTempo = (text: string) => {
+    const commands: Command[] = [{ SetInternalTempo: { bpm: Number(text) } }];
+    if (clock()?.source === "Tapped") commands.push("ReleaseTempo");
+    void send(commands);
+  };
   const addPage = async () => {
     const next = pages() + 1;
     const why = layoutError(await props.engine.command("AddPage"));
@@ -438,6 +451,8 @@ export function Execute(props: { engine: Engine; mode: Signal<Mode | undefined>;
         <Button kind="toggle" label="Move" state={active("move") ? "on" : "off"} {...offWith(off())} onPress={() => toggle("move")} />
         <Button kind="toggle" label="Cue stack options" state={active("options") ? "on" : "off"} {...offWith(off())} onPress={() => toggle("options")} />
         <Field kind="text" label="Default Fade out" value={typedDefault() ?? String(props.engine.picture()?.default_fade_out ?? 0)} saves="enter or leave" refuse={secondsFault} {...offWith(off())} onText={(text) => void setDefaultFadeOut(text)} />
+        <Field kind="number" label="Tempo" least={30} most={300} value={tempo()} saves="enter or leave" {...offWith(off())} onText={setTempo} />
+        <Button label="Tap" {...offWith(off())} onPress={() => void send(["TapTempo"])} />
         <Button kind="toggle" colour="danger" label="Remove" state={active("remove") ? "on" : "off"} {...offWith(off())} onPress={() => toggle("remove")} />
         <Button kind="toggle" label="Used by" state={active("usedBy") ? "on" : "off"} {...offWith(off())} onPress={() => toggle("usedBy")} />
       </div>

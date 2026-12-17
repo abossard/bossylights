@@ -830,6 +830,7 @@ pub enum Command {
     /// to `Reveal` ends the kept plays. A kept grab stays: only a release ends it.
     SetOtherEnd { other_end: OtherEnd },
     /// The internal feed's tempo, 30 to 300 beats a minute: the tempo, unless taps set it.
+    /// The show file keeps it.
     SetInternalTempo { bpm: Bpm },
     /// A tap at the time the engine takes it: it marks a beat, and a second one 200 ms
     /// to 2 s later sets the tempo for every play, until `ReleaseTempo`.
@@ -906,6 +907,7 @@ impl Command {
             | Self::RenameLayout { .. }
             | Self::RemoveLayout { .. }
             | Self::SetOtherEnd { .. }
+            | Self::SetInternalTempo { .. }
             | Self::AddGroupMaster { .. } => Kind::Edit,
             Self::SetOutput { .. }
             | Self::RemoveOutput { .. }
@@ -943,7 +945,6 @@ impl Command {
             | Self::ReleaseHold { .. }
             | Self::BeginUpdate
             | Self::KeepUpdate
-            | Self::SetInternalTempo { .. }
             | Self::TapTempo
             | Self::ReleaseTempo => Kind::Free,
         }

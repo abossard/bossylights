@@ -579,7 +579,7 @@ impl Project {
                 }
                 Command::Go { look } => look_effect(LookCommand::Go { look }),
                 Command::Back { play } => look_effect(LookCommand::Back { play }),
-                Command::SetInternalTempo { bpm } => send(EngineCommand::Feed { bpm }),
+                Command::SetInternalTempo { bpm } => look_effect(LookCommand::SetTempo { bpm }),
                 Command::TapTempo => send(EngineCommand::Tap),
                 Command::ReleaseTempo => send(EngineCommand::ReleaseTempo),
                 Command::StopLook { play } => look_effect(LookCommand::StopLook { play }),

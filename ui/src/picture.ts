@@ -4,8 +4,8 @@ import type { Button, ChannelLevel, ColourPalette, Grouped, GroupMaster, HeldLig
 /** The Record option of the programmer (A 126): what Record stores. */
 export type RecordOption = Extract<Reply, { Picture: unknown }>["Picture"]["record_option"];
 
-/** What the desk reads of the state: the frame number, Blackout and its hold, the Grand Master, the outputs and the plays (`isState`). */
-type StateRead = Pick<State, "frame" | "blackout" | "blackout_hold" | "master" | "outputs" | "plays">;
+/** What the desk reads of the state: the frame number, Blackout and its hold, the Grand Master, the outputs, the plays and the clock (`isState`). */
+type StateRead = Pick<State, "frame" | "blackout" | "blackout_hold" | "master" | "outputs" | "plays" | "clock">;
 
 export interface Picture {
   state: StateRead;
@@ -262,7 +262,11 @@ const isProjectOutput = (output: unknown): boolean => {
   return isObject(kind.DmxUsbPro) && unsigned(kind.DmxUsbPro.adapter, 255) && kind.DmxUsbPro.adapter !== 0;
 };
 
-/** The state reads the Grand Master, Blackout and its hold, the plays and the frame number. Each output of it is a part on its own. */
+/** The tempo in charge, and who sets it. */
+const isClock = (clock: unknown): boolean =>
+  isObject(clock) && typeof clock.bpm === "number" && Number.isFinite(clock.bpm) && (clock.source === "Feed" || clock.source === "OneTap" || clock.source === "Tapped");
+
+/** The state reads the Grand Master, Blackout and its hold, the plays, the clock and the frame number. Each output of it is a part on its own. */
 const isState = (state: unknown): state is Record<string, unknown> & { outputs: unknown[] } =>
   isObject(state) &&
   isByte(state.master) &&
@@ -271,7 +275,8 @@ const isState = (state: unknown): state is Record<string, unknown> & { outputs: 
   typeof state.blackout === "boolean" &&
   isObject(state.blackout_hold) && typeof state.blackout_hold.latched === "boolean" &&
   unsigned(state.blackout_hold.holders, Number.MAX_SAFE_INTEGER) &&
-  Array.isArray(state.plays) && state.plays.every(isPlay);
+  Array.isArray(state.plays) && state.plays.every(isPlay) &&
+  isClock(state.clock);
 
 /** The project reads its outputs. Each output of it is a part on its own. */
 const isProject = (project: unknown): project is Record<string, unknown> & { outputs: unknown[] } => isObject(project) && Array.isArray(project.outputs);
@@ -412,7 +417,7 @@ const isChannel = (value: unknown): boolean => isObject(value) && positive(value
 
 /** The picture before the first `Picture`: no part has a value. A part that is bad in the first `Picture` keeps its value here (A 113). The Grand Master is at full, as the bar shows it with no picture. */
 const blank = (library: Library): Picture => ({
-  state: { frame: 0, blackout: false, blackout_hold: { latched: false, holders: 0 }, master: 255, outputs: [], plays: [] },
+  state: { frame: 0, blackout: false, blackout_hold: { latched: false, holders: 0 }, master: 255, outputs: [], plays: [], clock: { bpm: 124, feed: 124, source: "Feed", beat: 0, elapsed: 0 } },
   project: { outputs: [] },
   show: undefined,
   library,

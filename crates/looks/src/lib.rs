@@ -21,7 +21,7 @@ use alloc::collections::{BTreeMap, BTreeSet};
 use alloc::sync::Arc;
 use alloc::vec::Vec;
 use engine_core::{
-    Button, ChaseOrder, Cue, Definition, GridCell, HeldPress, LOOKS, LightRun, LookChaseOrder,
+    Bpm, Button, ChaseOrder, Cue, Definition, GridCell, HeldPress, LOOKS, LightRun, LookChaseOrder,
     LookFadeOut, LookPriority, LookSoloGroup, LookTiming, MixRules, Playback, Press, PriorityLevel,
     Real, Refusal, SavedLook, StackTiming, StoredLayout, Text,
 };
@@ -64,6 +64,8 @@ pub struct Looks {
     options: BTreeMap<u16, StackOptions>,
     /// The Fade out of each new cue stack, in seconds (M21). Its first value is 0 s.
     default_fade_out: Real,
+    /// The internal tempo that the operator set: the show file keeps it.
+    tempo: Bpm,
     /// The layouts that the operator stored, in the order of storing (A 72).
     layouts: Vec<StoredLayout>,
 }
@@ -404,6 +406,19 @@ impl Looks {
         }
     }
 
+    /// The internal tempo that the operator set, 124 beats a minute at first.
+    pub const fn tempo(&self) -> Bpm {
+        self.tempo
+    }
+
+    /// The looks with the internal tempo set to `bpm`.
+    pub fn with_tempo(&self, bpm: Bpm) -> Self {
+        Self {
+            tempo: bpm,
+            ..self.clone()
+        }
+    }
+
     /// The layouts that the operator stored, in the order of storing (A 72). A layout of the
     /// desk that the operator stored in place is one of them, at the place of its storing (A 86).
     pub fn layouts(&self) -> impl Iterator<Item = StoredLayout> + '_ {
@@ -706,7 +721,7 @@ impl Looks {
 
     /// Restore the complete graph before following references, then the `pages` pages
     /// of Execute and its buttons, then the priority level, the Fade out, the solo group, the
-    /// order and the timing of each look, and the Default Fade out. File order is by ID, so a child can occur after its
+    /// order and the timing of each look, the Default Fade out and the tempo. File order is by ID, so a child can occur after its
     /// parents.
     #[expect(
         clippy::too_many_arguments,
@@ -723,6 +738,7 @@ impl Looks {
         chase_orders: impl IntoIterator<Item = LookChaseOrder>,
         timings: impl IntoIterator<Item = LookTiming>,
         default_fade_out: Real,
+        tempo: Bpm,
         layouts: impl IntoIterator<Item = StoredLayout>,
         patch: &Patch,
     ) -> Result<Self, Unrestored> {
@@ -733,6 +749,7 @@ impl Looks {
             }))?;
         let mut all = Self {
             rules,
+            tempo,
             more_pages,
             ..Self::default()
         };

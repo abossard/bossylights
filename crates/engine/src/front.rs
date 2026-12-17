@@ -537,6 +537,10 @@ enum Change {
     Rules {
         looks: Looks,
     },
+    /// The internal tempo of `looks`: the clock follows it, and the show file keeps it.
+    Tempo {
+        looks: Looks,
+    },
     /// Every property when `property` is `None`: the Release of the programmer.
     ReleaseProperty {
         property: Option<Property>,
@@ -976,6 +980,9 @@ impl Base {
                     looks: self.looks.with_rules(MixRules { other_end }),
                 }
             }
+            LookCommand::SetTempo { bpm } => Change::Tempo {
+                looks: self.looks.with_tempo(bpm),
+            },
         })
     }
 }
@@ -1691,6 +1698,11 @@ impl Sender {
                 let rules = looks.rules();
                 self.push(EngineCommand::Rules { rules }, Brings::Nothing)?;
                 self.forget(|live| unkept(live.hold.state(), rules));
+                self.looks = Arc::new(looks);
+                Begun::Queued
+            }
+            Change::Tempo { looks } => {
+                self.push(EngineCommand::Feed { bpm: looks.tempo() }, Brings::Nothing)?;
                 self.looks = Arc::new(looks);
                 Begun::Queued
             }

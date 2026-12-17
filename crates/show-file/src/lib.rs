@@ -50,6 +50,7 @@
 //!   ],
 //!   "pages": 2,
 //!   "default_fade_out": 2,
+//!   "tempo": 128,
 //!   "layouts": [
 //!     {"name":"Gig stage","columns":12,"rows":8,"regions":[{"view":"Execute","at":[1,1,9,8]},{"view":"Running","at":[10,1,3,8]}]}
 //!   ],
@@ -83,6 +84,7 @@
 //! | `timings` | the timing of each cue stack that is not Chase timing, by look (M3, A 54). Only when there is one |
 //! | `pages` | the number of pages of Execute. Only when Execute has more than Page 1 |
 //! | `default_fade_out` | the Default Fade out in seconds: the Fade out of each new cue stack (M21, A 41). Only when it is not 0 |
+//! | `tempo` | the tempo in beats a minute, from 30 to 300, that the operator set: the clock follows it after Open (Q30, Q33). Only when it is not 124 |
 //! | `layouts` | the layouts that the operator stored, in the order of storing, and the layouts of the desk that the operator stored in place (A 86), each with its name, its columns, its rows and its regions: a region holds a view and its place `[column, row, columns, rows]` (A 72, A 78). A layout with a list of `views` and no regions opens: it has 12 columns and 8 rows, and each view gets a region (A 78). A name of a built-in layout holds the regions that the operator stored for that layout (A 86). Only when there is one |
 //! | `rules` | the Mixer's setting. A file that has the old key `brightness` opens: the desk ignores it, and the highest intensity wins |
 //! | `modes` | each mode a fixture is patched in, with its maker and model, by key |
@@ -94,7 +96,7 @@
 //!
 //! A file is at most [`MOST_BYTES`] long: one over it is not read, and neither is one
 //! whose patch and looks would be written back over it. A patch kept in a file ([`LIMIT`])
-//! reserves [`LOOKS_ROOM`] for look rows, settings, buttons, priority levels, Fade outs, solo groups, orders, timings, the Default Fade out and layouts and [`OUTPUTS_ROOM`] for the outputs. Longer sequence and cue rows share the
+//! reserves [`LOOKS_ROOM`] for look rows, settings, buttons, priority levels, Fade outs, solo groups, orders, timings, the Default Fade out, the tempo and layouts and [`OUTPUTS_ROOM`] for the outputs. Longer sequence and cue rows share the
 //! remaining space with the patch. Edits on either side keep the next save in bounds.
 
 #![no_std]
@@ -115,7 +117,7 @@ use alloc::sync::Arc;
 use alloc::vec::Vec;
 use core::num::NonZeroU16;
 use engine_core::{
-    Button, ChannelNumbers, ChaseOrder, Command, Cue, FixtureOptions, GROUP_MASTERS, Grid,
+    Bpm, Button, ChannelNumbers, ChaseOrder, Command, Cue, FixtureOptions, GROUP_MASTERS, Grid,
     GridCell, LOOKS, LookChaseOrder, LookFadeOut, LookPriority, LookSoloGroup, LookTiming,
     MAX_OUTPUTS, Member, Members, MixRules, OtherEnd, OutputKind, OutputNumber, PatchCommand,
     Position, PriorityLevel, Rate, Real, Refusal, Rgb, RunNumbers, SavedLook, StackTiming,
@@ -222,6 +224,9 @@ pub const TIMINGS_ROOM: usize = Parts::optional_len("timings", LOOKS, LOOKS * TI
 /// The longest line of the Default Fade out: the file has no line for 0 s.
 const DEFAULT_FADE_OUT_MOST: usize = "\n  \"default_fade_out\": 429496.7295,".len();
 
+/// The longest line of the tempo: the file has no line for 124 beats a minute.
+const TEMPO_MOST: usize = "\n  \"tempo\": 300,".len();
+
 /// The longest line of a stored layout, with its fully escaped name and a region for each view (A 78).
 const LAYOUT_MOST: usize = r#"{"name":"","columns":255,"rows":255,"regions":[{"view":"Execute","at":[255,255,255,255]},{"view":"Masters","at":[255,255,255,255]},{"view":"Running","at":[255,255,255,255]},{"view":"Programmer","at":[255,255,255,255]},{"view":"Patch","at":[255,255,255,255]},{"view":"Outputs","at":[255,255,255,255]},{"view":"Show file","at":[255,255,255,255]},{"view":"Why","at":[255,255,255,255]}]}"#.len()
     + 6 * Text::MOST;
@@ -235,7 +240,7 @@ pub const LAYOUTS_ROOM: usize = Parts::optional_len(
 );
 
 /// The space guaranteed beside the look rows: settings, buttons, priority levels, Fade
-/// outs, solo groups, orders, timings, the Default Fade out and the stored layouts.
+/// outs, solo groups, orders, timings, the Default Fade out, the tempo and the stored layouts.
 pub const BESIDE_ROWS_ROOM: usize = RULES_MOST
     + EXECUTE_ROOM
     + PRIORITIES_ROOM
@@ -244,6 +249,7 @@ pub const BESIDE_ROWS_ROOM: usize = RULES_MOST
     + CHASE_ORDERS_ROOM
     + TIMINGS_ROOM
     + DEFAULT_FADE_OUT_MOST
+    + TEMPO_MOST
     + LAYOUTS_ROOM;
 
 /// The space guaranteed for every look row and its line separator, and for the rest of the
@@ -317,6 +323,8 @@ struct Parts {
     pages: String,
     /// The Default Fade out as a line of the file: empty when it is 0 s.
     default_fade_out: String,
+    /// The tempo as a line of the file: empty when it is 124 beats a minute.
+    tempo: String,
     /// The layouts that the operator stored: the file has no `layouts` key when there are
     /// none.
     layouts: Vec<String>,
@@ -361,7 +369,7 @@ impl Parts {
     /// The length of the file: the same as `self.text().len()`, without making it.
     fn len(&self) -> usize {
         let base = Self::frame(
-            "", "", "", "", "", "", "", "", "", "", "", "", "", "", "", "", "", "",
+            "", "", "", "", "", "", "", "", "", "", "", "", "", "", "", "", "", "", "",
         )
         .len();
         let optional = |key: &str, lines: &[String]| {
@@ -391,6 +399,7 @@ impl Parts {
             + optional("timings", &self.timings)
             + self.pages.len()
             + self.default_fade_out.len()
+            + self.tempo.len()
             + optional("layouts", &self.layouts)
             + Self::join_len(
                 self.modes.len(),
@@ -406,7 +415,7 @@ impl Parts {
     }
 
     /// The text of the file. `masters`, `colours`, `positions`, `execute`, `priorities`,
-    /// `fade_outs`, `solo_groups`, `chase_orders`, `timings` and `layouts` are lines of [`Self::optional`], and `pages` and `default_fade_out` are
+    /// `fade_outs`, `solo_groups`, `chase_orders`, `timings` and `layouts` are lines of [`Self::optional`], and `pages`, `default_fade_out` and `tempo` are
     /// each empty or a line.
     #[expect(
         clippy::too_many_arguments,
@@ -427,13 +436,14 @@ impl Parts {
         timings: &str,
         pages: &str,
         default_fade_out: &str,
+        tempo: &str,
         layouts: &str,
         rules: &str,
         modes: &str,
         outputs: &str,
     ) -> String {
         format!(
-            "{{\n  \"patch\": {patch},\n  \"groups\": {groups},{masters}{colours}{positions}\n  \"looks\": {looks},{execute}{priorities}{fade_outs}{solo_groups}{chase_orders}{timings}{pages}{default_fade_out}{layouts}\n  \"rules\": {rules},\n  \"modes\": {modes},\n  \"outputs\": {outputs}\n}}\n",
+            "{{\n  \"patch\": {patch},\n  \"groups\": {groups},{masters}{colours}{positions}\n  \"looks\": {looks},{execute}{priorities}{fade_outs}{solo_groups}{chase_orders}{timings}{pages}{default_fade_out}{tempo}{layouts}\n  \"rules\": {rules},\n  \"modes\": {modes},\n  \"outputs\": {outputs}\n}}\n",
         )
     }
 
@@ -458,6 +468,7 @@ impl Parts {
             &Self::optional("timings", &self.timings),
             &self.pages,
             &self.default_fade_out,
+            &self.tempo,
             &Self::optional("layouts", &self.layouts),
             &self.rules,
             &list(&modes, '{', '}'),
@@ -519,6 +530,10 @@ pub fn write_with_masters(
     let default_fade_out = looks.default_fade_out();
     if default_fade_out != Real::default() {
         parts.default_fade_out = format!("\n  \"default_fade_out\": {},", line(&default_fade_out)?);
+    }
+    let tempo = looks.tempo();
+    if tempo != Bpm::default() {
+        parts.tempo = format!("\n  \"tempo\": {},", line(&tempo)?);
     }
     parts.layouts = looks
         .layouts()
@@ -622,6 +637,7 @@ fn parts(patch: &Patch, levels: &[u8; GROUP_MASTERS]) -> Option<Parts> {
         timings: Vec::new(),
         pages: String::new(),
         default_fade_out: String::new(),
+        tempo: String::new(),
         layouts: Vec::new(),
         rules: line(&MixRules::default())?,
         modes,
@@ -676,6 +692,7 @@ pub fn read_with_masters(
         timings,
         pages,
         default_fade_out,
+        tempo,
         layouts,
         rules,
         modes,
@@ -784,6 +801,7 @@ pub fn read_with_masters(
         chase_orders,
         timings,
         default_fade_out,
+        tempo,
         layouts,
         &patch,
     )
@@ -964,6 +982,8 @@ struct File {
     pages: u16,
     #[serde(default)]
     default_fade_out: Real,
+    #[serde(default)]
+    tempo: Bpm,
     #[serde(default)]
     layouts: Vec<StoredLayout>,
     rules: RulesIn,

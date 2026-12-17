@@ -47,6 +47,12 @@ const LAPSE: Duration = Duration::from_secs(2);
 #[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub struct Bpm(u16);
 
+impl Default for Bpm {
+    fn default() -> Self {
+        Self::FEED
+    }
+}
+
 impl Bpm {
     /// The internal feed's tempo until a client sets one.
     pub const FEED: Self = Self(124);
