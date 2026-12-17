@@ -217,6 +217,52 @@ impl AtPress {
         &self.controlled
     }
 
+    /// A Move took each field of `moves` from its old field to its new field: the control
+    /// and the value of each old channel go to the new channel, and the old channel has
+    /// none, so the next cue of the play fades on from the value at the old channels. The new
+    /// channels keep nothing of a light that stood there before.
+    pub fn follow(&mut self, moves: impl Iterator<Item = (Field, Field)> + Clone) {
+        if moves.clone().next().is_none() {
+            return;
+        }
+        let before = self.clone();
+        for (from, _) in channel_pairs(moves.clone()) {
+            self.put(from, (false, 0));
+        }
+        for (from, to) in channel_pairs(moves) {
+            self.put(to, before.get(from));
+        }
+    }
+
+    /// Whether the play had control of channel `at` (counted from 0 over the space), and its
+    /// value at the press.
+    fn get(&self, at: usize) -> (bool, u8) {
+        let controlled = self
+            .controlled
+            .get(at / ADDRESSES)
+            .is_some_and(|set| set.has(at % ADDRESSES));
+        let value = self
+            .values
+            .get(at / ADDRESSES)
+            .and_then(|row| row.0.get(at % ADDRESSES))
+            .copied()
+            .unwrap_or(0);
+        (controlled, value)
+    }
+
+    fn put(&mut self, at: usize, (controlled, value): (bool, u8)) {
+        if let Some(set) = self.controlled.get_mut(at / ADDRESSES) {
+            set.put(at % ADDRESSES, controlled);
+        }
+        if let Some(slot) = self
+            .values
+            .get_mut(at / ADDRESSES)
+            .and_then(|row| row.0.get_mut(at % ADDRESSES))
+        {
+            *slot = value;
+        }
+    }
+
     /// The value of `field` at the press as the channel has it, a byte or the word of a
     /// pair, when the play had control of its channel.
     pub fn word(&self, field: Field) -> Option<u16> {
@@ -240,6 +286,19 @@ impl AtPress {
             Field::Word(_) => Some(u16::from_be_bytes([at(coarse)?, at(fine?)?])),
         }
     }
+}
+
+/// The channels of each moved field, from its old channel to its new channel: the coarse
+/// channels, then the fine channels of a pair.
+fn channel_pairs(
+    moves: impl Iterator<Item = (Field, Field)>,
+) -> impl Iterator<Item = (usize, usize)> {
+    moves.flat_map(|(from, to)| {
+        let ((from_coarse, from_fine), (to_coarse, to_fine)) = (from.channels(), to.channels());
+        [(from_coarse, to_coarse), (from_fine, to_fine)]
+            .into_iter()
+            .filter_map(|(from, to)| Some((from?, to?)))
+    })
 }
 
 /// The output at the start of the grabs with a Fade (A 64): for each channel, the grab

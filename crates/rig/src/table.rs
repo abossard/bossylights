@@ -85,6 +85,23 @@ impl<'a> Targets<'a> {
         self.by_channel.get(at).copied()
     }
 
+    /// Each field that a Move took to other channels, from `old` to these targets: a light
+    /// that both have keeps its fields in order, and a field that differs is a pair of its
+    /// old field and its new field. A light that only one has, and a field that stays, are not
+    /// in it.
+    pub fn moved_from(self, old: Targets<'a>) -> impl Iterator<Item = (Field, Field)> + Clone + 'a {
+        let lights = self.spans.len().min(old.spans.len());
+        (0..lights).flat_map(move |light| {
+            let light = u16::try_from(light).unwrap_or(u16::MAX);
+            old.of(light)
+                .0
+                .iter()
+                .zip(self.of(light).0)
+                .filter(|(from, to)| from != to)
+                .map(|(from, to)| (*from, *to))
+        })
+    }
+
     /// The colour channels that the intensity of their light scales after the mix
     /// ([`engine_core::Offers::dim`]).
     pub fn dimmed(&self) -> &'a [Dimmed] {

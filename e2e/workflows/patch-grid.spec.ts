@@ -835,3 +835,208 @@ test("record cues with the UV wash and other fixtures, then remove the UV wash i
   await expect.poll(() => blocksOf(universe1, 1)).toEqual({ cells: 512, channels: 512, blocks: DIMMER_AT_27 });
   await playsAgain(again.engine, debugAgain);
 });
+
+// MOVE-DURING-FADE (FR2.1, DP2.1, DP4.3): when the operator moves a fixture in the Patch while a fade of a cue stack runs, the fade continues at the new address
+// from the value that it had at the old address, in the same frame as the move. The other fixtures of the cue keep their fade.
+// The operator records Cue stack 1 with cue timing: Cue 1 holds the Mover and the UV wash at full, and Cue 2 holds them at 50% with a Fade in of 2 s. Its Fade out is 2 s.
+// The Mover and the UV wash have the same intensity in each cue, so they have the same value in each frame, and the Mover is the reference: it stays at 1/6 and 1/14.
+// The UV wash goes between 1/27 and 2/400, and the test reads each frame at the fake device from the last frame before the press on "Move fixture":
+// the dimmer of the UV wash is at the old address in that frame, and in each frame from the press it is at the new address and nothing is at the old address.
+// The move comes in 4 fades: a Fade in that Go starts, a move back during the same Fade in, a Fade out that Stop interrupts in a Fade in, and a step of chase timing.
+// The decision for a missing decision, which the build agent adds to DECISIONS.md:
+// (A 118) The fade of each fade type follows the fixture: a Fade in (Go, Back, a step of chase timing) and a Fade out after Stop. The fixture continues the fade at the new address.
+
+/** The dimmers of the output, as the index in the channels of a frame of universes 1 and 2: the Spot dimmer of the Mover at 1/6, its Wash dimmer at 1/14, and the UV wash at 1/27 or at 2/400. */
+const SPOT = 5;
+const WASH = 13;
+const UV_WASH = { "1/27": { universe: 1, address: 27, index: 26 }, "2/400": { universe: 2, address: 400, index: 512 + 399 } } as const;
+type Place = keyof typeof UV_WASH;
+/** The output when Cue stack 1 holds its cue: the Mover and the UV wash at full (255) or at 50% (128), with the UV wash at `place`. */
+const holds = (place: Place, level: 128 | 255): Record<string, number> => ({ "1/6": level, "1/14": level, "1/21": 5, [place]: level });
+
+test("record Cue stack 1 with cue timing and a Fade in of 2 s, then move the UV wash in the Patch during a Fade in, back during the same Fade in, during a Fade out that Stop starts in a Fade in, and during a step of chase timing: the UV wash goes on at the new address in the same frame with the value of the Mover, and the Mover keeps its fade", { tag: ["@MOVE-DURING-FADE"] }, async ({ page, engine: ENGINE, network, frames: allFrames, clock }) => {
+  const device = await network.plug("Strip");
+  /** The channels of each frame that the fake device received, in the order of arrival. */
+  const frames = () => allFrames().filter((frame) => frame.device === device.name).map((frame) => frame.channels);
+  await page.goto(`/?engine=ws://${ENGINE}/api`);
+  await expect(page.getByTestId("status")).toHaveText("connected");
+
+  // The output of universes 1 and 2 to the fake device, in debug mode. At rest only the colour macro of the Mover sends: 5 at 1/21.
+  expect(await send(ENGINE, { SetOutput: { output: OUTPUT, kind: { Ddp: { address: device.address, color: "Rgbw" } }, universes: { first: 1, count: 2 }, rate: "60" } })).toBe("Accepted");
+  await useLayout(page, "Outputs");
+  const line = page.getByTestId("outputs").getByRole("listitem").filter({ hasText: `DDP to ${device.address}` });
+  await line.getByRole("button", { name: "Debug", exact: true }).click();
+  const debug = line.getByTestId(`debug-${OUTPUT}`);
+  await expect(debug).toHaveCount(1);
+  /** Checks the output at the engine and in the debug mode of the UI: `lit` and no other channel that is not 0. */
+  const expectOutput = async (lit: Record<string, number>) => {
+    await expect.poll(() => litOf(ENGINE)).toEqual({ first: 1, full: true, lit });
+    await useLayout(page, "Outputs");
+    await expect(debug.locator("[data-channel]")).toHaveCount(Object.keys(lit).length);
+    for (const [channel, value] of Object.entries(lit)) await expect(debug.locator(`[data-channel="${channel}"]`)).toHaveAttribute("data-value", String(value));
+  };
+  await expectOutput(REST);
+
+  const programmer = page.getByRole("region", { name: "Programmer", exact: true });
+  const fixtures = programmer.getByRole("group", { name: "Fixtures", exact: true });
+  const execute = page.getByRole("region", { name: "Execute", exact: true });
+  const stackName = /^Cue stack 1\b/;
+  const stack = execute.getByRole("grid").getByRole("button", { name: stackName });
+  const cell = execute.getByRole("gridcell").filter({ has: page.getByRole("button", { name: stackName }) });
+  const running = page.getByRole("region", { name: "Running", exact: true });
+  const optionsButton = execute.getByRole("button", { name: "Cue stack options", exact: true });
+  /** Presses the button `name` of Cue stack 1 in Execute: Go or Back. */
+  const step = async (name: "Go" | "Back") => {
+    await useLayout(page, "Show");
+    await cell.getByRole("button", { name, exact: true }).click();
+  };
+  /** Presses the button of Cue stack 1 in Execute: it then runs (`runs`) or it stops. */
+  const press = async (runs: boolean) => {
+    await useLayout(page, "Show");
+    await stack.click();
+    await expect(stack).toHaveAttribute("aria-pressed", String(runs));
+  };
+  /** In the programmer, selects the Mover and the UV wash and sets their intensity to `percent`. */
+  const program = async (percent: 50 | 100) => {
+    await useLayout(page, "Programmer");
+    for (const name of ["Mover", "UV wash"]) {
+      const button = fixtures.getByRole("button", { name, exact: true });
+      await button.click();
+      await expect(button).toHaveAttribute("aria-pressed", "true");
+    }
+    await faderTo(programmer, "Intensity", percent);
+  };
+
+  // Cue 1: the Mover and the UV wash at full. Record starts Cue stack 1, and its button stops it.
+  await program(100);
+  await expectOutput(holds("1/27", 255));
+  await useLayout(page, "Programmer");
+  await programmer.getByRole("button", { name: "Record", exact: true }).click();
+  await useLayout(page, "Show");
+  await expect(stack).toHaveAttribute("aria-pressed", "true");
+  await expectOutput(holds("1/27", 255));
+  await press(false);
+  await expectOutput(REST);
+
+  // Cue 2: the Mover and the UV wash at 50%. Record in the options of Cue stack 1 adds it. Cue 2 gets the Fade in 2 s, and Cue stack 1 the Fade out 2 s.
+  // Cue 1 holds 1 s and Cue 2 holds 4 s, for the step of chase timing at the end. Cue timing makes the cue stack wait for Go at each cue.
+  await program(50);
+  await expectOutput({ "1/6": 128, "1/14": 128, "1/21": 5, "1/27": 128 });
+  await useLayout(page, "Show");
+  await optionsButton.click();
+  await expect(optionsButton).toHaveAttribute("aria-pressed", "true");
+  await stack.click();
+  const options = page.getByRole("region", { name: "Options of Cue stack 1", exact: true });
+  await options.getByRole("button", { name: "Record", exact: true }).click();
+  await expect(options.getByRole("group", { name: /^Cue \d+$/ })).toHaveCount(2);
+  const cue = (n: 1 | 2) => options.getByRole("group", { name: `Cue ${n}`, exact: true });
+  /** Types `seconds` in the field `field` and presses Enter. */
+  const time = async (field: Locator, seconds: number) => {
+    await field.fill(String(seconds));
+    await field.press("Enter");
+    await expect(field).toHaveValue(String(seconds));
+  };
+  await time(cue(2).getByLabel("Fade in", { exact: true }), 2);
+  await time(cue(1).getByLabel("Hold", { exact: true }), 1);
+  await time(cue(2).getByLabel("Hold", { exact: true }), 4);
+  await time(options.getByLabel("Fade out", { exact: true }), 2);
+  /** Selects the Timing `timing` in the options of Cue stack 1, then closes the options. */
+  const timing = async (name: "Cue timing" | "Chase timing") => {
+    const choice = options.getByRole("radiogroup", { name: "Timing", exact: true }).getByRole("radio", { name, exact: true });
+    await choice.click();
+    await expect(choice).toHaveAttribute("aria-checked", "true");
+    await optionsButton.click();
+    await expect(optionsButton).toHaveAttribute("aria-pressed", "false");
+  };
+  await timing("Cue timing");
+  await expectOutput(REST);
+
+  // The Patch: select the UV wash on its place, type the new place, and press "Move fixture".
+  const patch = page.getByRole("region", { name: "Patch", exact: true });
+  const universe = patch.getByLabel("Universe", { exact: true });
+  const address = patch.getByLabel("Address", { exact: true });
+  const cellAt = (place: Place) => patch.getByRole("gridcell", { name: place, exact: true });
+  const fixture = (await query(ENGINE)).patch.find((p) => p.name === "UV wash")!.fixture;
+  let uv: Place = "1/27";
+  /**
+   * Moves the UV wash to `to`. It gives the channels of each frame of the fake device from the last frame before the press, with the frames that
+   * the clock then runs: the first has the UV wash at its old place, and each next frame is from the press or after it.
+   */
+  const move = async (to: Place) => {
+    const from = uv;
+    await useLayout(page, "Patch");
+    await universe.fill(String(UV_WASH[from].universe));
+    await expect(cellAt(from)).toHaveAttribute("data-fixture", "UV wash");
+    await cellAt(from).click();
+    await universe.fill(String(UV_WASH[to].universe));
+    await address.fill(String(UV_WASH[to].address));
+    await address.press("Enter");
+    await clock.now();
+    const before = frames().length;
+    await patch.getByRole("button", { name: "Move fixture", exact: true }).click();
+    await expect(patch.getByRole("alert")).toHaveCount(0);
+    await expect(cellAt(to)).toHaveAttribute("data-fixture", "UV wash");
+    const moved = (await query(ENGINE)).patch.find((p) => p.fixture === fixture)!;
+    expect({ universe: moved.universe, address: moved.address }).toEqual({ universe: UV_WASH[to].universe, address: UV_WASH[to].address });
+    await clock.advance(100);
+    uv = to;
+    return frames().slice(before - 1);
+  };
+  /**
+   * Checks the frames of one move from `from` to `to`. The Mover keeps its fade: in each frame its dimmers go down, with one straight line, so no step is more than 1 from another step.
+   * The UV wash has the intensity of the Mover: in the last frame before the press its dimmer is at `from` with the value of the Spot dimmer, and in each frame from the press
+   * it is at `to` with that value, and `from` is 0. So its fade goes on with no jump, and no frame has the UV wash at both places or at none.
+   */
+  const expectFollows = (seen: number[][], from: Place, to: Place) => {
+    expect(seen.length, "the clock ran frames after the press").toBeGreaterThan(1);
+    const spot = seen.map((channels) => channels[SPOT]);
+    const steps = spot.slice(1).map((value, at) => value - spot[at]);
+    expect(Math.max(...steps), "the Mover goes down in each frame").toBeLessThan(0);
+    expect(Math.max(...steps) - Math.min(...steps), "the Mover keeps one straight fade").toBeLessThanOrEqual(1);
+    expect(seen.map((channels) => channels[WASH]), "the Wash dimmer of the Mover has the value of its Spot dimmer").toEqual(spot);
+    expect(
+      seen.map((channels) => [channels[UV_WASH[from].index], channels[UV_WASH[to].index]]),
+      `the UV wash has the value of the Mover at ${from} before the press and at ${to} from the press`,
+    ).toEqual(spot.map((value, at) => (at === 0 ? [value, 0] : [0, value])));
+  };
+
+  // Go from Cue 1 to Cue 2: the Fade in of 2 s starts from full. After 0.5 s the operator moves the UV wash from 1/27 to 2/400.
+  await press(true);
+  await expectOutput(holds("1/27", 255));
+  await step("Go");
+  await clock.advance(500);
+  expectFollows(await move("2/400"), "1/27", "2/400");
+
+  // In the same Fade in the operator moves the UV wash back to 1/27: the fade goes on at 1/27 from the value at 2/400, and not from the value that 1/27 had at Go.
+  expectFollows(await move("1/27"), "2/400", "1/27");
+
+  // The Fade in ends on its time. Cue 2 has the Mover and the UV wash at 50%.
+  await clock.advance(1600);
+  await expectOutput(holds("1/27", 128));
+
+  // Back gives Cue 1 with its Fade in of 0 s, and Go starts the Fade in of 2 s again. After 0.5 s Stop starts the Fade out of 2 s from the value of the Fade in.
+  // 0.3 s later the operator moves the UV wash to 2/400: the Fade out goes on at 2/400 from the value at 1/27.
+  await step("Back");
+  await expectOutput(holds("1/27", 255));
+  await step("Go");
+  await clock.advance(500);
+  await useLayout(page, "Show");
+  await running.getByRole("button", { name: "Stop", exact: true }).click();
+  await clock.advance(300);
+  expectFollows(await move("2/400"), "1/27", "2/400");
+  await clock.advance(2100);
+  await expectOutput(REST);
+
+  // Chase timing: Cue stack 1 starts on Cue 1 with the UV wash at 2/400. After 1 s of Hold the Fade in of Cue 2 starts. After 0.5 s of it the operator moves the UV wash to 1/27.
+  await useLayout(page, "Show");
+  await optionsButton.click();
+  await expect(optionsButton).toHaveAttribute("aria-pressed", "true");
+  await stack.click();
+  await timing("Chase timing");
+  await press(true);
+  await expectOutput(holds("2/400", 255));
+  await clock.advance(1500);
+  expectFollows(await move("1/27"), "2/400", "1/27");
+  await clock.advance(1600);
+  await expectOutput(holds("1/27", 128));
+});

@@ -708,7 +708,8 @@ impl Ticker {
     /// For `Attach` and `RemoveOutput`: puts the device brought at the output, sends the
     /// old one back to be freed and starts the output's lateness afresh. `Attach` without
     /// a device keeps the one there. For `Fields`: the field table brought takes the place
-    /// of the old one, which goes back. For `Grabs`: each grab change brought is applied,
+    /// of the old one, which goes back, and the output at the last Go or Back of each play
+    /// follows the fields that moved. For `Grabs`: each grab change brought is applied,
     /// in order, in this wake; the boxes it lets go stay with the front. Others change
     /// nothing.
     fn swap(&mut self, command: EngineCommand, brings: Brings) {
@@ -793,6 +794,10 @@ impl Ticker {
             }
             Brings::Fields(table) => {
                 let old = std::mem::replace(&mut self.table, table);
+                // a Move: the fade of each play goes on at the new channels of its fixture
+                for pressed in self.pressed.iter_mut() {
+                    pressed.follow(self.table.targets().moved_from(old.targets()));
+                }
                 self.channels
                     .configure(old.configured(), self.table.configured());
                 self.channels.scaled(old.dimmed(), self.table.dimmed());
