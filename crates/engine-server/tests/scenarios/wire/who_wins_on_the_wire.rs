@@ -4,7 +4,7 @@
 //! A Low look plays blue on both at full; a Normal look green and a High look red on PAR 1
 //! only. PAR 1 shows the highest priority level, PAR 2 stays blue. Each release reveals the
 //! level under it. Then each control on its own: explicit zero, blackout, `ReleaseChannels`,
-//! `ReleaseAll`, the brightness setting, `Stay` and `Reveal`, stopped holds after a
+//! `ReleaseAll`, the highest intensity, `Stay` and `Reveal`, stopped holds after a
 //! settings edit, and a direct grab over a playing High look. A pad switched off under
 //! `Reveal` shows what is under it; a hand stays above every look until released, whatever
 //! the settings (#416).
@@ -77,8 +77,8 @@ async fn start(socket: &mut Socket, look: u16, priority: &str) -> Value {
     play
 }
 
-fn rules(brightness: &str, other_end: &str) -> Value {
-    json!({"SetMixRules": {"rules": {"brightness": brightness, "other_end": other_end}}})
+fn rules(other_end: &str) -> Value {
+    json!({"SetMixRules": {"rules": {"other_end": other_end}}})
 }
 
 fn par(fixture: u16) -> Value {
@@ -264,31 +264,25 @@ async fn rank_stop_and_release_decide_each_light_on_dmx() {
     let low = start(s, 1, "Low").await;
     until_dmx(&wire, BLUE, BLUE).await;
 
-    // brightness: two Normal values on PAR 2's dimmer, the later dark, from highest to latest
+    // highest intensity: two Normal values on PAR 2's dimmer, the later dark: the full one stays
     until_dimmer(&wire, 255).await;
     let full = start(s, 5, "Normal").await;
     let dark = start(s, 6, "Normal").await;
+    then_shows(s, &wire, BLUE).await;
     until_dimmer(&wire, 255).await;
-    accepted(s, rules("Latest", "Reveal")).await;
-    until_dimmer(&wire, 0).await;
-    until_picture(s, "/state/rules/brightness", &json!("Latest")).await;
-    accepted(s, rules("Highest", "Reveal")).await;
-    until_dimmer(&wire, 255).await;
-    accepted(s, rules("Latest", "Reveal")).await;
-    until_dimmer(&wire, 0).await;
     // Reveal: a stopped play leaves nothing
     accepted(s, json!({"StopLook": {"play": dark}})).await;
     until_dimmer(&wire, 255).await;
     until_dmx(&wire, BLUE, BLUE).await;
     accepted(s, json!({"ReleaseHold": {"play": full}})).await;
     // Stay: a stopped play stays, kept, until a settings edit to Reveal clears it
-    accepted(s, rules("Latest", "Stay")).await;
+    accepted(s, rules("Stay")).await;
     let normal = start(s, 2, "Normal").await;
     until_dmx(&wire, GREEN, BLUE).await;
     accepted(s, json!({"StopLook": {"play": normal}})).await;
     until_picture(s, "/state/plays/1/state", &json!("Kept")).await;
     until_dmx(&wire, GREEN, BLUE).await;
-    accepted(s, rules("Latest", "Reveal")).await;
+    accepted(s, rules("Reveal")).await;
     until_dmx(&wire, BLUE, BLUE).await;
     let alone = json!([{"play": low, "look": 1, "priority": "Low", "state": "Playing"}]);
     until_picture(s, "/state/plays", &alone).await;
@@ -393,7 +387,7 @@ async fn a_grab_holds_until_its_end_or_release_on_dmx() {
     then_shows(s, &wire, RED).await;
     // no settings edit lets a kept hand go (#416): only a release does
     for other_end in ["Stay", "Reveal"] {
-        accepted(s, rules("Latest", other_end)).await;
+        accepted(s, rules(other_end)).await;
         until_picture(s, "/state/rules/other_end", &json!(other_end)).await;
         then_shows(s, &wire, RED).await;
     }
@@ -437,8 +431,8 @@ async fn a_grab_holds_until_its_end_or_release_on_dmx() {
     let old = json!({"SetColour": {"target": par(2), "red": 65535, "green": 0, "blue": 0}});
     grab(s, old).await;
     until_dmx(&wire, RED, RED).await;
-    accepted(s, rules("Latest", "Stay")).await;
-    accepted(s, rules("Latest", "Reveal")).await;
+    accepted(s, rules("Stay")).await;
+    accepted(s, rules("Reveal")).await;
     until_picture(s, "/state/rules/other_end", &json!("Reveal")).await;
     until_dmx(&wire, RED, RED).await;
     // ReleaseProperty: the direct holds of that property go, the High look stays

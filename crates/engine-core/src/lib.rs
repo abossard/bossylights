@@ -65,7 +65,7 @@ pub use model_kinds::{Adapter, Color, OutputKind};
 pub use model_kinds::{EXAMPLE as TEST_STREAM_KIND, OTHER as TEST_KIND};
 pub use model_light::{Gobo, Light, Position, Property, Rgb, Value, Wheel};
 pub use model_lights::{LightNumber, LightRun, Lights, MAX_LIGHTS};
-pub use model_mix::{Brightness, GrabId, MixRules, OtherEnd};
+pub use model_mix::{GrabId, MixRules, OtherEnd};
 pub use model_output::{MAX_OUTPUTS, Outcome, OutputNumber, Rate, Status, Watch};
 pub use model_text::Text;
 pub use output::{
@@ -157,7 +157,6 @@ impl State {
             beat: BEAT,
             plays: Plays::NONE,
             rules: MixRules {
-                brightness: Brightness::Highest,
                 other_end: OtherEnd::Reveal,
             },
             order: Launches::from(1).1,

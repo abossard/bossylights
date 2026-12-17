@@ -2,24 +2,14 @@
 
 use serde::{Deserialize, Serialize};
 
-/// The Mixer's two settings, saved with the show. An edit takes effect in the frame
-/// that applies it. An ended grab stays until released: a fixed rule, no setting
-/// (#416).
+/// The Mixer's setting, saved with the show. An edit takes effect in the frame that
+/// applies it. An ended grab stays until released: a fixed rule, no setting (#416).
+/// The highest intensity wins on one priority level: a fixed rule, no setting.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 #[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub struct MixRules {
-    pub brightness: Brightness,
     pub other_end: OtherEnd,
-}
-
-/// Between two brightness values of one priority level: the latest start, or the highest.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
-pub enum Brightness {
-    Latest,
-    #[default]
-    Highest,
 }
 
 /// What a stopped play leaves.

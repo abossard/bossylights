@@ -757,19 +757,15 @@ impl Channels {
         }
     }
 
-    /// `on`: the highest offer wins on each of `dimmers` among equals, else the latest
-    /// (`SetMixRules.brightness`). Called when the rules or the patch change.
-    pub fn highest(&mut self, dimmers: impl IntoIterator<Item = u32>, on: bool) {
+    /// The highest offer wins on each of `dimmers` among equals. Called when the patch
+    /// changes.
+    pub fn highest(&mut self, dimmers: impl IntoIterator<Item = u32>) {
         for at in dimmers
             .into_iter()
             .filter_map(|at| usize::try_from(at).ok())
         {
             if let Some(flags) = self.flags.get_mut(at) {
-                *flags = if on {
-                    flags.with(Flags::HIGHEST)
-                } else {
-                    Flags(flags.0 & !Flags::HIGHEST.0)
-                };
+                *flags = flags.with(Flags::HIGHEST);
             }
         }
     }

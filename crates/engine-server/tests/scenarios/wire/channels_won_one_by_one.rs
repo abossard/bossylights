@@ -34,12 +34,6 @@ async fn start(socket: &mut Socket, look: u16) -> Value {
     play
 }
 
-fn rules(brightness: &str) -> Value {
-    json!({"SetMixRules": {"rules": {
-        "brightness": brightness, "other_end": "Reveal",
-    }}})
-}
-
 /// The cue of one fixture: the fixture and each value that the programmer holds on it.
 type Cue = (u16, Vec<Value>);
 
@@ -105,10 +99,9 @@ async fn desk(folder: &str, fixtures: &[(&str, &str, &str, u16)], cues: &[Cue]) 
 
 /// The Robe ColorSpot 575 AT in its 27-channel mode at 1:1 has its dimmer word at slots
 /// 25 (coarse) and 26 (fine). Two Normal looks share the coarse byte and differ in the
-/// fine: 0x80FF and 0x8001, so the coarse alone cannot decide. Under Highest the greater
-/// word wins whichever started last, under Latest the later start wins; either way both
-/// bytes come from one look. A patch edit after the rule (one more spot, at 1:100, then at
-/// 1:200) keeps it.
+/// fine: 0x80FF and 0x8001, so the coarse alone cannot decide. The greater word wins
+/// whichever started last, and both bytes come from one look. A patch edit (one more spot,
+/// at 1:100) keeps it.
 // proves: f-engine
 #[tokio::test(flavor = "multi_thread")]
 async fn a_sixteen_bit_dimmer_is_won_as_one_word_in_both_orders() {
@@ -124,18 +117,10 @@ async fn a_sixteen_bit_dimmer_is_won_as_one_word_in_both_orders() {
     .await;
     let s = &mut socket;
     let word = |w: u16| [(25, w.to_be_bytes()[0]), (26, w.to_be_bytes()[1])];
-    // (brightness rule, a patch edit after it, first started, then, the word that shows)
-    let cases = [
-        ("Highest", false, 1, 2, high),
-        ("Highest", false, 2, 1, high),
-        ("Latest", false, 1, 2, low),
-        ("Latest", false, 2, 1, high),
-        ("Highest", true, 1, 2, high),
-        ("Latest", true, 1, 2, low),
-    ];
+    // (a patch edit before the starts, first started, then)
+    let cases = [(false, 1, 2), (false, 2, 1), (true, 1, 2)];
     let mut spots = 1;
-    for (brightness, edit, first, then, shows) in cases {
-        accepted(s, rules(brightness)).await;
+    for (edit, first, then) in cases {
         if edit {
             spots += 1;
             let patch = json!({"Patch": {
@@ -148,7 +133,7 @@ async fn a_sixteen_bit_dimmer_is_won_as_one_word_in_both_orders() {
             );
         }
         let plays = [start(s, first).await, start(s, then).await];
-        until_dmx(&wire, &word(shows)).await;
+        until_dmx(&wire, &word(high)).await;
         for play in plays {
             accepted(s, json!({"ReleaseHold": {"play": play}})).await;
         }
@@ -284,9 +269,7 @@ async fn a_stopped_show_stays_or_reveals_per_channel_and_a_kept_play_is_released
     for (other_end, stopped) in [("Stay", [(0, 17), (3, 50)]), ("Reveal", [(0, 17), (3, 33)])] {
         accepted(
             s,
-            json!({"SetMixRules": {"rules": {
-                "brightness": "Latest", "other_end": other_end,
-            }}}),
+            json!({"SetMixRules": {"rules": {"other_end": other_end}}}),
         )
         .await;
         let play = start(s, 3).await;

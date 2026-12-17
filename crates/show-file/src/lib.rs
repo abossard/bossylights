@@ -53,7 +53,7 @@
 //!   "layouts": [
 //!     {"name":"Gig stage","columns":12,"rows":8,"regions":[{"view":"Execute","at":[1,1,9,8]},{"view":"Running","at":[10,1,3,8]}]}
 //!   ],
-//!   "rules": {"brightness":"Latest","other_end":"Reveal"},
+//!   "rules": {"other_end":"Reveal"},
 //!   "modes": {
 //!     "Generic / Generic RGB / RGB": {
 //!       "maker": "Generic",
@@ -84,7 +84,7 @@
 //! | `pages` | the number of pages of Execute. Only when Execute has more than Page 1 |
 //! | `default_fade_out` | the Default Fade out in seconds: the Fade out of each new cue stack (M21, A 41). Only when it is not 0 |
 //! | `layouts` | the layouts that the operator stored, in the order of storing, and the layouts of the desk that the operator stored in place (A 86), each with its name, its columns, its rows and its regions: a region holds a view and its place `[column, row, columns, rows]` (A 72, A 78). A layout with a list of `views` and no regions opens: it has 12 columns and 8 rows, and each view gets a region (A 78). A name of a built-in layout holds the regions that the operator stored for that layout (A 86). Only when there is one |
-//! | `rules` | the Mixer's three settings |
+//! | `rules` | the Mixer's setting. A file that has the old key `brightness` opens: the desk ignores it, and the highest intensity wins |
 //! | `modes` | each mode a fixture is patched in, with its maker and model, by key |
 //! | `outputs` | each output as `SetOutput` sets it, with its rate: one entry for each output number |
 //!
@@ -117,9 +117,9 @@ use core::num::NonZeroU16;
 use engine_core::{
     Button, ChannelNumbers, ChaseOrder, Command, Cue, FixtureOptions, GROUP_MASTERS, Grid,
     GridCell, LOOKS, LookChaseOrder, LookFadeOut, LookPriority, LookSoloGroup, LookTiming,
-    MAX_OUTPUTS, Member, Members, MixRules, OutputKind, OutputNumber, PatchCommand, Position,
-    PriorityLevel, Rate, Real, Refusal, Rgb, RunNumbers, SavedLook, StackTiming, StoredLayout,
-    Text, Unopened,
+    MAX_OUTPUTS, Member, Members, MixRules, OtherEnd, OutputKind, OutputNumber, PatchCommand,
+    Position, PriorityLevel, Rate, Real, Refusal, Rgb, RunNumbers, SavedLook, StackTiming,
+    StoredLayout, Text, Unopened,
 };
 use fixture_library::Mode;
 use looks::{Looks, Unrestored};
@@ -771,7 +771,7 @@ pub fn read_with_masters(
     }
     let looks = Looks::restore(
         saved,
-        rules,
+        rules.into(),
         execute,
         pages,
         priorities,
@@ -962,10 +962,28 @@ struct File {
     default_fade_out: Real,
     #[serde(default)]
     layouts: Vec<StoredLayout>,
-    rules: MixRules,
+    rules: RulesIn,
     modes: BTreeMap<String, DefinitionIn>,
     #[serde(deserialize_with = "one_entry_each")]
     outputs: Vec<SavedOutput>,
+}
+
+/// The Mixer's setting as a file holds it. An older file also has `brightness`: the highest
+/// intensity wins now, so its value counts for nothing.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct RulesIn {
+    #[serde(default, rename = "brightness")]
+    _brightness: Option<IgnoredAny>,
+    other_end: OtherEnd,
+}
+
+impl From<RulesIn> for MixRules {
+    fn from(rules: RulesIn) -> Self {
+        Self {
+            other_end: rules.other_end,
+        }
+    }
 }
 
 /// The number of pages of Execute when the file has no `pages` key.

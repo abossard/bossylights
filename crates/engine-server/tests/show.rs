@@ -781,14 +781,15 @@ async fn a_cue_over_a_patch_that_leaves_the_looks_no_room_is_refused_and_the_fil
 
 #[tokio::test]
 async fn mix_rules_must_fit_before_the_next_frame_or_save() {
-    use engine_core::{Brightness, Command, MixRules, Refusal, ShowFile};
+    use engine::Begun;
+    use engine_core::{Command, MixRules, OtherEnd, Refusal, ShowFile};
     use engine_server::show::{Kept, keep, open};
     use tokio::sync::watch;
 
     let file = show_file("mix_rules");
     let (mut first, listen) = engine(&file, true);
     let mut socket = connect(&listen).await;
-    // A PAR with a dimmer of its own at 40: the brightness setting decides that channel.
+    // A PAR with a dimmer of its own at 40: the highest intensity decides that channel.
     let mut dimmed = par("PAR 1", 37);
     dimmed["Patch"]["mode"] = json!("RGB Dimmer");
     assert_eq!(
@@ -810,8 +811,14 @@ async fn mix_rules_must_fit_before_the_next_frame_or_save() {
     let full = Err(Refusal::ShowFileFull {
         most: show_file::LIMIT.most.try_into().unwrap(),
     });
-    // The highest intensity is full. Latest would turn the dimmer off.
-    for (length, reply, dimmer) in [(text.len(), Ok(()), 0), (show_file::MOST_BYTES, full, 255)] {
+    // The highest intensity is full. Stop of look 1 keeps it with Stay, and shows look 2 at
+    // zero with Reveal.
+    let stay = [255, 0, 0, 255];
+    let reveal = [0, 0, 0, 0];
+    for (length, reply, after) in [
+        (text.len(), Ok(()), stay),
+        (show_file::MOST_BYTES, full, reveal),
+    ] {
         let name = format!("\"name\": \"Red{}\"", "x".repeat(length - text.len()));
         let opened = text.replacen("\"name\": \"Red\"", &name, 1);
         assert_eq!(opened.len(), length);
@@ -844,18 +851,21 @@ async fn mix_rules_must_fit_before_the_next_frame_or_save() {
             )
             .unwrap();
         let start = |look| json!({"StartLook": {"look": look}});
-        for command in [start(1), start(2)] {
-            sender
-                .send(serde_json::from_value(command).unwrap())
-                .unwrap();
-        }
+        let Begun::Started { play } = sender
+            .begin(serde_json::from_value(start(1)).unwrap(), &[])
+            .unwrap()
+        else {
+            panic!("look 1 did not start");
+        };
+        sender
+            .send(serde_json::from_value(start(2)).unwrap())
+            .unwrap();
         wakes.wake().unwrap();
-        until_ddp(&udp, &[255, 0, 0, 255]).await;
+        until_ddp(&udp, &stay).await;
 
         let project = sender.project();
         let rules = MixRules {
-            brightness: Brightness::Latest,
-            ..MixRules::default()
+            other_end: OtherEnd::Stay,
         };
         assert_eq!(
             sender.send(Command::SetMixRules { rules }),
@@ -868,8 +878,9 @@ async fn mix_rules_must_fit_before_the_next_frame_or_save() {
             patches.send_if_modified(|kept| kept.follow(&sender)),
             reply.is_ok()
         );
+        sender.send(Command::StopLook { play }).unwrap();
         wakes.wake().unwrap();
-        until_ddp(&udp, &[255, 0, 0, dimmer]).await;
+        until_ddp(&udp, &after).await;
         wakes.run();
 
         // Stop flushes the last revision, as it does in the server.
@@ -881,7 +892,7 @@ async fn mix_rules_must_fit_before_the_next_frame_or_save() {
         assert_eq!(*shown.borrow(), ShowFile::Kept);
         let saved = std::fs::read_to_string(&file).unwrap();
         if reply.is_ok() {
-            assert_eq!(saved, opened.replace("\"Highest\"", "\"Latest\""));
+            assert_eq!(saved, opened.replace("\"Reveal\"", "\"Stay\""));
         } else {
             assert!(saved == opened, "the refused rule changed the file");
         }
@@ -1098,8 +1109,7 @@ enum Room {
 fn a_show_opens_whole_or_not_at_all() {
     use engine::{Engine, QUEUE};
     use engine_core::{
-        Brightness, ChannelNumbers, Color, MixRules, OtherEnd, PatchCommand, Pixels, ShowFile,
-        Text, Unopened,
+        ChannelNumbers, Color, MixRules, OtherEnd, PatchCommand, Pixels, ShowFile, Text, Unopened,
     };
     use engine_core::{Command, Refusal, Universes};
     use looks::Looks;
@@ -1117,7 +1127,6 @@ fn a_show_opens_whole_or_not_at_all() {
         }"#
     .to_string();
     let set = MixRules {
-        brightness: Brightness::Highest,
         other_end: OtherEnd::Stay,
     };
     let unset = MixRules::default();

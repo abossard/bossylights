@@ -20,9 +20,7 @@ use crate::{
 use alloc::collections::{BTreeMap, BTreeSet};
 use alloc::vec;
 use alloc::vec::Vec;
-use engine_core::{
-    Brightness, ChannelNumbers, Field, Follows, LightNumber, Lights, Pair, Refusal, Target,
-};
+use engine_core::{ChannelNumbers, Field, Follows, LightNumber, Lights, Pair, Refusal, Target};
 use fixture_library::{
     Channel, Does as FileDoes, Function, Mode, Pace as FilePace, Range, Turn as FileTurn,
 };
@@ -41,17 +39,9 @@ struct Info<'a> {
 }
 
 /// Lower the requested fixture for a Controls reply. Use the same compiled dimmer
-/// fields that the Mixer uses, and the brightness setting from the same frame as `patch`.
-pub fn lowered_fixture(
-    patch: &Patch,
-    fixture: u16,
-    brightness: Brightness,
-) -> Result<(&Mode, Lowered), Refusal> {
+/// fields that the Mixer uses: the highest intensity wins on each of them.
+pub fn lowered_fixture(patch: &Patch, fixture: u16) -> Result<(&Mode, Lowered), Refusal> {
     let (mode, lowered) = patch.lowered(fixture)?;
-    let ties = match brightness {
-        Brightness::Latest => return Ok((mode, lowered)),
-        Brightness::Highest => RigTies::Highest,
-    };
     let dimmers = patch
         .runs(Target::Fixture { fixture })?
         .into_iter()
@@ -59,7 +49,7 @@ pub fn lowered_fixture(
         .filter_map(|index| LightNumber::new(index, Lights::MOST))
         .filter_map(|light| patch.fields(light))
         .flat_map(rig::LightFields::dimmers);
-    Ok((mode, lowered.with_dimmer_ties(dimmers, ties)))
+    Ok((mode, lowered.with_dimmer_ties(dimmers, RigTies::Highest)))
 }
 
 /// The cells of `mode` lowered as `lowered`: the fixture's own first, then each cell in

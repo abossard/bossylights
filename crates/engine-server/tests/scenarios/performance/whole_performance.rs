@@ -37,7 +37,7 @@ fn fixture() -> Value {
 }
 
 fn rules() -> Value {
-    json!({"brightness":"Latest", "other_end":"Reveal"})
+    json!({"other_end":"Reveal"})
 }
 
 struct Desk {

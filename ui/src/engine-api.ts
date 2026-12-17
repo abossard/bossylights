@@ -442,9 +442,7 @@ beat: number,
  */
 elapsed: number, };
 
-export type MixRules = { brightness: Brightness, other_end: OtherEnd, };
-
-export type Brightness = "Latest" | "Highest";
+export type MixRules = { other_end: OtherEnd, };
 
 export type OtherEnd = "Reveal" | "Stay";
 

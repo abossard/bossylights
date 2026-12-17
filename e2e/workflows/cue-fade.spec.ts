@@ -1,6 +1,6 @@
 import { expect, test, type Clock, type Recorder } from "../engine";
 import type { BrowserContext, Locator, Page } from "@playwright/test";
-import { copyFileSync, readFileSync } from "node:fs";
+import { copyFileSync, readFileSync, writeFileSync } from "node:fs";
 import { isDeepStrictEqual } from "node:util";
 import { send, sent } from "../api";
 import { expectFade, expectNoDroppedFrames, expectValue, frameAfter, timeOf, type Checked } from "../checks";
@@ -483,6 +483,51 @@ async function longPressAtOnce(page: Page, { engine, clock, recording }: { engin
   await expect(button).toHaveAttribute("aria-pressed", "false");
 }
 
+/**
+ * Starts the two cue stacks of `ORDERS` in each order on the level Normal, and checks the output of each order: the two dimmers of the Mover have the higher intensity,
+ * 255 (HTP), also when the brighter cue stack starts first. The colour and the colour wheel are those of the cue stack that started last (LTP).
+ * When the second cue stack stops, the output goes back to the first cue stack alone. When the first cue stack stops, the output is at rest.
+ */
+async function startsInOrders(page: Page, { engine, clock, recording }: { engine: string; clock: Clock; recording: Recorder }, debug: Locator, device: string, check: (checked: Checked) => void) {
+  for (const { first, second, alone, both, settle, channels, fadeOut } of ORDERS) {
+    await useLayout(page, "Show");
+    await toggle(buttonOf(page, first), true);
+    await clock.advance(FADE_MS + 500);
+    await expectOutput(engine, debug, alone);
+
+    // Start the second cue stack. The two dimmers have the higher intensity, and the colour and the colour wheel are those of the second cue stack.
+    const before = await clock.now();
+    await useLayout(page, "Show");
+    await toggle(buttonOf(page, second), true);
+    await clock.advance(FADE_MS + 500);
+    const end = await clock.now();
+    const frames = recording.read();
+    const start = startOf(frames.frames, device, before);
+    for (const [channel, value] of channels) check(expectValue(frames, { fixture: "Mover", channel, from: start + settle, to: end, value }));
+    check(expectNoDroppedFrames(frames, { fixture: "Mover", channel: "Spot: Dimmer", from: before, to: end }));
+    await expectOutput(engine, debug, both);
+
+    // Stop the second cue stack: the output goes back to the first cue stack alone. Stop the first cue stack: the output is at rest.
+    await useLayout(page, "Show");
+    await toggle(buttonOf(page, second), false);
+    await clock.advance(fadeOut + 500);
+    await expectOutput(engine, debug, alone);
+    await useLayout(page, "Show");
+    await toggle(buttonOf(page, first), false);
+    await clock.advance(FADE_OUT_MS + 500);
+    await expectOutput(engine, debug, REST);
+  }
+}
+
+/** The show file `path` as an object, or null while the file is not whole: the engine writes it after each change. */
+function readShow(path: string): { rules?: Record<string, unknown>; priorities?: unknown } | null {
+  try {
+    return JSON.parse(readFileSync(path, "utf8"));
+  } catch {
+    return null;
+  }
+}
+
 // CUE-FADE-IN (Q17, Q24, M9, M20, M21): each cue has a Fade in time in seconds (Q17, M9). The operator records two cue stacks on the Mover in the programmer, as in CUE-RECORD.
 // A new cue has the Fade in 0 s: Record does not change the output (M12), and Cue stack 1 jumps to its values when it starts. The operator sets the Fade in of
 // Cue stack 2 to 1.5 s in its options. When Cue stack 2 starts, each fade channel goes in a straight line from the value below to the value of the cue in 1.5 s,
@@ -515,6 +560,9 @@ async function longPressAtOnce(page: Page, { engine, clock, recording }: { engin
 // and of the garage rig: the test does not change the rule. After the reopen, the operator sets Cue stack 1 to Normal. Cue stack 2 has the higher intensity.
 // In each start order the two dimmers of the Mover have the intensity of Cue stack 2, 255, also when Cue stack 1 starts after it. The colour and the colour
 // wheel are those of the cue stack that started last. When the second cue stack stops, the output goes back to the first cue stack alone (M20).
+// HTP-ONLY (owner, 2026-12-12; FR4.1, DP4.1): HTP for intensity is fixed: the setting "brightness" of the Mixer rules goes away. The desk saves no such setting in the show file.
+// A show file that still stores the old setting opens with HTP: the test writes the old setting Latest into a copy of the saved show file, opens it in a new engine, starts the
+// brighter Cue stack 2 first, then Cue stack 1, and the two dimmers of the Mover stay at 255 at the DMX output, as with the show file that the desk saved.
 // FLASH-FADE (Q23, Q27, Q32, M23): each button has a setting for a hold: at once, or with the fade times of the cue stack. The default is at once (M23).
 // The operator sets "Press" of Cue stack 2 to Flash (Q27) and holds its button for 2 s, from rest and over Cue stack 1. At once: the output shows the full
 // values of the cue at the first frame of the hold, and at the release the value below at once, also with the Fade in of 1.5 s and the Fade out of 2.5 s.
@@ -542,7 +590,7 @@ async function longPressAtOnce(page: Page, { engine, clock, recording }: { engin
 // and Cue stack 7, the Strobe at 50% with Red 100%. The Default Fade out gives each the Fade out 2 s, and the operator sets the Fade in of each to 1.5 s.
 // In each start order the test reads each frame of the Strobe through the 4 fades: the Fade in of the first cue stack from rest, the crossfade to the second,
 // the Fade out of the second back to the first, and the Fade out of the first to rest. The intensity is HTP and the colour is LTP on one priority level (Q24).
-test("set the Fade in of a cue stack to 1.5 s and its Fade out to 2.5 s in its options: when it starts, the intensity and the colour of the Mover go in a straight line from the value below to the values of the cue in 1.5 s, and when it stops, back to the value below in 2.5 s, from rest and over a cue stack on the level Low; the colour wheel jumps at once, and a Fade out of 0 s jumps; the show file keeps the Fade in and the Fade out; the Default Fade out, first 0 s, gives the Fade out of each new cue stack, and the show file keeps it; on one priority level the intensity is HTP and the other channels are LTP, in both start orders, as the default rule of the garage rig; a held button plays its cue stack At once by default, with the full values of the cue at the first frame of the hold and the value below at once at the release, or with Fade times, and the show file keeps the setting; the engine makes a held Hybrid press a long press at 350 ms of engine time; when a desk loses its connection, the engine releases each button that the desk holds as a release, and a Hybrid tap and a Toggle press stay on; on the Strobe, a fixture with no dimmer, each Fade in, crossfade and Fade out in both start orders fades the intensity and the colour separately, and the intensity scales the colour", { tag: ["@CUE-FADE-IN", "@STACK-FADE-OUT", "@FADE-OUT-DEFAULT", "@LEVEL-HTP-LTP", "@FLASH-FADE", "@LONG-PRESS-VIRTUAL", "@BUTTON-GESTURE", "@BUTTON-HAND-RELEASE", "@DIMMERLESS-FADE"] }, async ({ page, context, engine: ENGINE, show, reopen, network, clock, recording, check }, testInfo) => {
+test("set the Fade in of a cue stack to 1.5 s and its Fade out to 2.5 s in its options: when it starts, the intensity and the colour of the Mover go in a straight line from the value below to the values of the cue in 1.5 s, and when it stops, back to the value below in 2.5 s, from rest and over a cue stack on the level Low; the colour wheel jumps at once, and a Fade out of 0 s jumps; the show file keeps the Fade in and the Fade out; the Default Fade out, first 0 s, gives the Fade out of each new cue stack, and the show file keeps it; on one priority level the intensity is HTP and the other channels are LTP, in both start orders, as the default rule of the garage rig, also when a show file that stores the old setting Latest opens again, and the saved show file has no setting for intensity; a held button plays its cue stack At once by default, with the full values of the cue at the first frame of the hold and the value below at once at the release, or with Fade times, and the show file keeps the setting; the engine makes a held Hybrid press a long press at 350 ms of engine time; when a desk loses its connection, the engine releases each button that the desk holds as a release, and a Hybrid tap and a Toggle press stay on; on the Strobe, a fixture with no dimmer, each Fade in, crossfade and Fade out in both start orders fades the intensity and the colour separately, and the intensity scales the colour", { tag: ["@CUE-FADE-IN", "@STACK-FADE-OUT", "@FADE-OUT-DEFAULT", "@LEVEL-HTP-LTP", "@FLASH-FADE", "@LONG-PRESS-VIRTUAL", "@BUTTON-GESTURE", "@BUTTON-HAND-RELEASE", "@DIMMERLESS-FADE", "@HTP-ONLY"] }, async ({ page, context, engine: ENGINE, show, reopen, network, clock, recording, check }, testInfo) => {
   await page.goto(`/?engine=ws://${ENGINE}/api`);
   await expect(page.getByTestId("status")).toHaveText("connected");
 
@@ -816,34 +864,7 @@ test("set the Fade in of a cue stack to 1.5 s and its Fade out to 2.5 s in its o
   await expectOutput(again.engine, debugAgain, REST);
 
   // Start the two cue stacks in each order. The garage rig has the default rule of the desk: HTP for intensity, LTP for the other channels (Q24).
-  for (const { first, second, alone, both, settle, channels, fadeOut } of ORDERS) {
-    await useLayout(page, "Show");
-    await toggle(buttonOf(page, first), true);
-    await again.clock.advance(FADE_MS + 500);
-    await expectOutput(again.engine, debugAgain, alone);
-
-    // Start the second cue stack. The two dimmers have the higher intensity, and the colour and the colour wheel are those of the second cue stack.
-    const before = await again.clock.now();
-    await useLayout(page, "Show");
-    await toggle(buttonOf(page, second), true);
-    await again.clock.advance(FADE_MS + 500);
-    const end = await again.clock.now();
-    const frames = again.recording.read();
-    const start = startOf(frames.frames, device.name, before);
-    for (const [channel, value] of channels) check(expectValue(frames, { fixture: "Mover", channel, from: start + settle, to: end, value }));
-    check(expectNoDroppedFrames(frames, { fixture: "Mover", channel: "Spot: Dimmer", from: before, to: end }));
-    await expectOutput(again.engine, debugAgain, both);
-
-    // Stop the second cue stack: the output goes back to the first cue stack alone. Stop the first cue stack: the output is at rest.
-    await useLayout(page, "Show");
-    await toggle(buttonOf(page, second), false);
-    await again.clock.advance(fadeOut + 500);
-    await expectOutput(again.engine, debugAgain, alone);
-    await useLayout(page, "Show");
-    await toggle(buttonOf(page, first), false);
-    await again.clock.advance(FADE_OUT_MS + 500);
-    await expectOutput(again.engine, debugAgain, REST);
-  }
+  await startsInOrders(page, again, debugAgain, device.name, check);
 
   // DIMMERLESS-FADE: record Cue stack 6, the Strobe at full with Blue 100%, and Cue stack 7, the Strobe at 50% with Red 100%. Record does not change the output.
   // Each new cue stack gets the Fade out 2 s from the Default Fade out: its stop after Record fades the Strobe to rest. Set the Fade in of each to 1.5 s.
@@ -883,4 +904,34 @@ test("set the Fade in of a cue stack to 1.5 s and its Fade out to 2.5 s in its o
       await expectOutput(again.engine, debugAgain, lit);
     }
   }
+
+  // HTP-ONLY: the desk saved the show file. Cue stack 1 and Cue stack 2 are on Normal in it. The setting for intensity is not in the file: HTP is fixed.
+  const level = () => {
+    const file = readShow(copy);
+    return file === null ? "unreadable" : "priorities" in file ? "Low" : "Normal";
+  };
+  await expect.poll(level).toBe("Normal");
+  const saved = readShow(copy)!;
+  expect.soft(Object.keys(saved.rules ?? {})).not.toContain("brightness");
+
+  // HTP-ONLY: an older show file stores the setting for intensity with the value Latest. The desk opens it in a new engine, and the engine ignores the setting.
+  const stored = testInfo.outputPath("reopened-old-rule.bossylights");
+  writeFileSync(stored, JSON.stringify({ ...saved, rules: { ...saved.rules, brightness: "Latest" } }));
+  const old = await reopen(stored);
+  await page.goto(`/?engine=ws://${old.engine}/api`);
+  await expect(page.getByTestId("status")).toHaveText("connected");
+  const debugOld = await debugOf(page, device.address);
+  await expectOutput(old.engine, debugOld, REST);
+  await old.clock.advance(100);
+  await old.recording.mark();
+
+  // The options of Cue stack 1 and Cue stack 2 show the level Normal from the show file.
+  for (const name of ["Cue stack 1", "Cue stack 2"]) {
+    const kept = await optionsOf(page, name);
+    await expect(levelOf(kept, "Normal")).toHaveAttribute("aria-checked", "true");
+    await toggle(optionsButton(page), false);
+  }
+
+  // Start the two cue stacks in each order again, the brighter cue stack first in the second order: the output is the same as before, HTP for intensity.
+  await startsInOrders(page, old, debugOld, device.name, check);
 });

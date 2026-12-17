@@ -7,8 +7,8 @@ use crate::publication::Hand;
 use crate::snapshot::{OutputHealth, Publication, Times};
 use crate::*;
 use engine_core::{
-    AtPress, Brightness, ChannelSet, Elapsed, Fade, FadeStart, GRABS, GrabChange, GrabEntry,
-    GrabStarts, Grabs, Leaves, Offers, Progress, ROWS,
+    AtPress, ChannelSet, Elapsed, Fade, FadeStart, GRABS, GrabChange, GrabEntry, GrabStarts, Grabs,
+    Leaves, Offers, Progress, ROWS,
 };
 use rig::{FieldPlan, Words};
 
@@ -717,9 +717,6 @@ impl Ticker {
             self.replan(play.slot(), None);
             return;
         }
-        if let EngineCommand::Rules { rules } = command {
-            self.highest(rules.brightness);
-        }
         if let EngineCommand::ReleaseAll | EngineCommand::Rules { .. } = command {
             self.unboxed();
             if matches!(command, EngineCommand::ReleaseAll) {
@@ -801,7 +798,7 @@ impl Ticker {
                 self.channels
                     .configure(old.configured(), self.table.configured());
                 self.channels.scaled(old.dimmed(), self.table.dimmed());
-                self.highest(self.state.rules.brightness);
+                self.highest();
                 let _ = self.retired.push(Retired::Fields(old));
                 return;
             }
@@ -1101,13 +1098,11 @@ impl Ticker {
     }
 
     /// The dimmers and the intensities of the lights that no dimmer carries take the
-    /// highest offer among equals under `brightness`, else the latest.
-    fn highest(&mut self, brightness: Brightness) {
+    /// highest offer among equals.
+    fn highest(&mut self) {
         let dimmers = self.table.dimmers().iter().copied();
-        self.channels.highest(
-            dimmers.chain(self.table.intensities()),
-            brightness == Brightness::Highest,
-        );
+        self.channels
+            .highest(dimmers.chain(self.table.intensities()));
     }
 
     /// The boxes of the grab entries the table no longer has let go (`ReleaseAll`, or

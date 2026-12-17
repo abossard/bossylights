@@ -52,10 +52,7 @@ fn red_cue(sender: &mut Sender, target: Target, red: Option<u16>) -> PlayId {
 
 fn rules(other_end: OtherEnd) -> Command {
     Command::SetMixRules {
-        rules: MixRules {
-            other_end,
-            ..MixRules::default()
-        },
+        rules: MixRules { other_end },
     }
 }
 

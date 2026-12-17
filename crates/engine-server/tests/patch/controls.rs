@@ -102,21 +102,11 @@ async fn patch(
     (served, socket)
 }
 
-async fn set_brightness(socket: &mut Socket, brightness: &str) {
-    let rules =
-        json!({"SetMixRules": {"rules": {"brightness": brightness, "other_end": "Reveal"}}});
-    assert_eq!(command(socket, rules).await, "Accepted");
-    until_brightness(socket, brightness).await;
-}
-
-async fn until_brightness(socket: &mut Socket, brightness: &str) {
+async fn until_patched(socket: &mut Socket) {
     loop {
         send(socket, &json!("Query")).await;
         let reply = answer(socket).await;
-        let picture = &reply["Picture"];
-        if picture["patch"][0]["fixture"] == 1
-            && picture["state"]["rules"]["brightness"] == brightness
-        {
+        if reply["Picture"]["patch"][0]["fixture"] == 1 {
             return;
         }
     }
@@ -162,7 +152,7 @@ async fn dmx_at_1(address: SocketAddr, heard: &Heard, after: usize, expected: [u
 
 /// Expected answers: Who wins, rules 1 to 3, and Generic RGB in mode `Dimmer RGB`.
 #[tokio::test]
-async fn controls_reports_both_dimmer_rules_while_dmx_shows_which_look_wins() {
+async fn controls_reports_the_dimmer_rule_while_dmx_shows_which_look_wins() {
     let heard = Heard::default();
     let stop = Arc::new(AtomicBool::new(false));
     let (served, mut socket) = patch(
@@ -186,7 +176,7 @@ async fn controls_reports_both_dimmer_rules_while_dmx_shows_which_look_wins() {
         "Accepted"
     );
 
-    until_brightness(&mut socket, "Highest").await;
+    until_patched(&mut socket).await;
     let mut after = 0;
     for (look, byte, out) in [(1, 192_u8, 192), (2, 64, 192)] {
         let level = json!({"SetIntensity": {"target": {"Fixture": {"fixture": 1}},
@@ -204,30 +194,22 @@ async fn controls_reports_both_dimmer_rules_while_dmx_shows_which_look_wins() {
         after = dmx_at_1(served, &heard, after, [out, 0, 0, 0]).await;
     }
 
-    for (brightness, bytes) in [("Latest", [64, 0, 0, 0]), ("Highest", [192, 0, 0, 0])] {
-        set_brightness(&mut socket, brightness).await;
-        after = dmx_at_1(served, &heard, after, bytes).await;
-        eprintln!("Query: {brightness}; DMX slots 1 to 4: {bytes:?} (message {after})");
-        let reply = read_controls(&mut socket).await;
-        for (address, function, expected) in [
-            (1, "Dimmer", brightness),
-            (2, "Red", "Latest"),
-            (3, "Green", "Latest"),
-            (4, "Blue", "Latest"),
-        ] {
-            let rule = channel_rule(&reply, address);
-            assert_eq!(rule["function"], function, "channel 1:{address}");
-            assert_eq!(
-                rule["ties"], expected,
-                "{brightness}: {function} at 1:{address}"
-            );
-        }
-        send(&mut socket, &json!({"Controls": {"fixture": 9}})).await;
-        assert_eq!(
-            answer(&mut socket).await,
-            json!({"Refused": {"reason": "NotPatched"}})
-        );
+    let reply = read_controls(&mut socket).await;
+    for (address, function, expected) in [
+        (1, "Dimmer", "Highest"),
+        (2, "Red", "Latest"),
+        (3, "Green", "Latest"),
+        (4, "Blue", "Latest"),
+    ] {
+        let rule = channel_rule(&reply, address);
+        assert_eq!(rule["function"], function, "channel 1:{address}");
+        assert_eq!(rule["ties"], expected, "{function} at 1:{address}");
     }
+    send(&mut socket, &json!({"Controls": {"fixture": 9}})).await;
+    assert_eq!(
+        answer(&mut socket).await,
+        json!({"Refused": {"reason": "NotPatched"}})
+    );
     stop.store(true, Ordering::Relaxed);
 }
 
@@ -243,22 +225,17 @@ async fn controls_reports_one_rule_for_both_dimmer_bytes_at_a_patch_offset() {
         101,
     )
     .await;
-    for brightness in ["Highest", "Latest"] {
-        set_brightness(&mut socket, brightness).await;
-        let reply = read_controls(&mut socket).await;
-        for (address, name, expected) in [
-            (126, "Dimmer", brightness),
-            (127, "Dimmer Fine", brightness),
-            (118, "Frost", "Latest"),
-            (119, "Frost Fine", "Latest"),
-        ] {
-            let rule = channel_rule(&reply, address);
-            assert_eq!(rule["name"], name, "channel 1:{address}");
-            assert_eq!(
-                rule["ties"], expected,
-                "{brightness}: {name} at 1:{address}"
-            );
-        }
+    until_patched(&mut socket).await;
+    let reply = read_controls(&mut socket).await;
+    for (address, name, expected) in [
+        (126, "Dimmer", "Highest"),
+        (127, "Dimmer Fine", "Highest"),
+        (118, "Frost", "Latest"),
+        (119, "Frost Fine", "Latest"),
+    ] {
+        let rule = channel_rule(&reply, address);
+        assert_eq!(rule["name"], name, "channel 1:{address}");
+        assert_eq!(rule["ties"], expected, "{name} at 1:{address}");
     }
 }
 
