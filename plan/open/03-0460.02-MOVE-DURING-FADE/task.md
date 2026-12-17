@@ -1,0 +1,1 @@
+When the operator moves a fixture while a fade of a cue runs, the fade continues at the new address from the value it had at the old address, and the other fixtures of the cue keep their fade. Requirement FR2.1 (cues follow the fixture), design parameters DP2.1 (address map) and DP4.3 (fades), with the fade state that follows the address map. (owner, 2026-12-11)
