@@ -1,0 +1,1 @@
+Cue stack options gets a Speed choice for each cue stack: Half, Normal and Double (Q30). The chase times and the FX of that cue stack follow the Speed at the DMX output, and the show file keeps it, so the same output shows after Open (FR8.2 evaluator follows the speed of a play, DP8.2 plan of a cue stack, set from DP9.1 Cue stack options). (Q30, Q33, Q40, M10)
