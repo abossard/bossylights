@@ -490,13 +490,14 @@ enum Change {
         level: u8,
     },
     /// A press on the button of `look` goes down: its cue stack, if it starts, at
-    /// `priority` with `plan`, and the settings of the button.
+    /// `priority` with `plan` and `start`, and the settings of the button.
     PressButton {
         look: u16,
         priority: PriorityLevel,
         plan: Arc<Plan>,
         press: Press,
         held: HeldPress,
+        start: When,
     },
     /// The press on the button of `look` comes up.
     ReleaseButton {
@@ -879,6 +880,9 @@ impl Base {
             LookCommand::SetPlayback { look, playback } => Change::Layout {
                 looks: self.unlocked()?.set_playback(look, playback)?,
             },
+            LookCommand::SetButtonStart { look, start } => Change::Layout {
+                looks: self.unlocked()?.set_start(look, start)?,
+            },
             LookCommand::SetPriorityLevel { look, priority } => Change::Priority {
                 looks: self.looks.prioritise(look, priority)?,
                 look,
@@ -955,6 +959,7 @@ impl Base {
                     plan: self.looks.plan(look)?,
                     press: button.press,
                     held: button.held,
+                    start: button.start,
                 }
             }
             LookCommand::ReleaseButton { look } => Change::ReleaseButton { look },
@@ -1614,7 +1619,8 @@ impl Sender {
                 plan,
                 press,
                 held,
-            } => self.press_button(hand, (look, priority), plan, (press, held))?,
+                start,
+            } => self.press_button(hand, (look, priority), plan, (press, held), start)?,
             Change::ReleaseButton { look } => {
                 self.release_button(hand, look)?;
                 Begun::Queued
@@ -1760,10 +1766,23 @@ impl Sender {
             let long = EngineCommand::LongPress { play, at: Some(at) };
             (long, Brings::Nothing)
         }));
-        commands.extend(solo.iter().map(|&stop| (stop, Brings::Nothing)));
+        // A start that waits for a beat takes the place of the others only when it launches
+        // (A 134): the tick stops them in the frame of the launch and the front learns it
+        // from the tick, as it learns the end of a Fade out.
+        let waits = when != When::Now;
+        commands.extend(solo.iter().map(|&stop| {
+            let command = if waits {
+                EngineCommand::StopOnLaunch { launch: play, stop }
+            } else {
+                stop.command()
+            };
+            (command, Brings::Nothing)
+        }));
         self.push_all(commands, released)?;
-        for stop in solo {
-            self.stopped(stop);
+        if !waits {
+            for stop in solo {
+                self.stopped(stop);
+            }
         }
         self.plan_bytes += bytes;
         self.generation = generation;
@@ -1789,15 +1808,17 @@ impl Sender {
 
     /// The press of `hand` on the button of the cue stack `look` goes down, with the
     /// settings `press` and `held` of the button ([`Press::down`]). The cue stack starts at
-    /// `priority` with `plan`, stops, or does not change. The hand holds the press until
-    /// its release: a new press of the hand on the same button takes its place. The press
-    /// keeps a place in the queue for its release; refused (`QueueFull`), nothing changes.
+    /// `priority` with `plan` as `when` says (A 134), stops, or does not change. The hand
+    /// holds the press until its release: a new press of the hand on the same button takes
+    /// its place. The press keeps a place in the queue for its release; refused
+    /// (`QueueFull`), nothing changes.
     fn press_button(
         &mut self,
         hand: Hand,
         (look, priority): (u16, PriorityLevel),
         plan: Arc<Plan>,
         (press, held): (Press, HeldPress),
+        when: When,
     ) -> Result<Begun, Refusal> {
         let long = self.clock.now() + LONG_PRESS;
         // A new press on the same button keeps the place of the press that it replaces.
@@ -1820,7 +1841,7 @@ impl Sender {
             } => self
                 .start(
                     (look, priority),
-                    (When::Now, at_once, u8::MAX),
+                    (when, at_once, u8::MAX),
                     Use::default(),
                     plan,
                     ends.then_some(long),
@@ -1971,7 +1992,7 @@ impl Sender {
     /// Stops `play` as Stop does, if it runs ([`Self::stop_of`]).
     fn stop(&mut self, play: PlayId) -> Result<(), Refusal> {
         if let Some(stop) = self.live(play).and_then(|live| self.stop_of(live)) {
-            self.push(stop, Brings::Nothing)?;
+            self.push(stop.command(), Brings::Nothing)?;
             self.stopped(stop);
         }
         Ok(())
@@ -2018,6 +2039,7 @@ impl Sender {
                 press: Press::Hybrid,
                 held: HeldPress::AtOnce,
                 playback: Playback::Button,
+                start: When::Now,
             })?;
         self.patch.fits_looks(looks.rows())?;
         let plan = looks.plan(look)?;
@@ -2196,24 +2218,24 @@ impl Sender {
 
     /// What stops `live` when it runs, as Stop does: Keep under rules that keep, else its
     /// Fade out (M20), or Release when its Fade out is 0 s.
-    fn stop_of(&self, live: &Live) -> Option<EngineCommand> {
+    fn stop_of(&self, live: &Live) -> Option<Stop> {
         let play = live.play;
         (live.hold == Hold::Playing).then(|| match stops(self.looks.rules()) {
-            End::Keep => EngineCommand::Keep { play },
+            End::Keep => Stop::Keep { play },
             End::Remove => {
                 let time = self.looks.fade_out(live.look).duration();
                 if time.is_zero() {
-                    EngineCommand::Release { play }
+                    Stop::Release { play }
                 } else {
                     // the tick ends it after its Fade out (M20)
-                    EngineCommand::FadeOut { play, time }
+                    Stop::FadeOut { play, time }
                 }
             }
         })
     }
 
     /// What stops each other cue stack of the solo group of `look` that runs (A 48).
-    fn solo_stops(&self, look: u16) -> Vec<EngineCommand> {
+    fn solo_stops(&self, look: u16) -> Vec<Stop> {
         let Some(group) = self.looks.solo_group(look) else {
             return Vec::new();
         };
@@ -2226,24 +2248,25 @@ impl Sender {
     }
 
     /// The front keeps up with `stop` of [`Self::stop_of`], which the queue took.
-    fn stopped(&mut self, stop: EngineCommand) {
-        if let EngineCommand::FadeOut { play, .. } = stop
-            && let Some(Some(live)) = self.plays.get_mut(play.slot())
-            && live.play == play
-        {
-            live.fading = true;
-        }
-        if let EngineCommand::Keep { play } = stop
-            && let Some(slot) = self.plays.get_mut(play.slot())
-        {
-            if let Some(live) = slot {
-                self.prefix_work
-                    .push_back((self.sent, PrefixWork::Plan(live.work())));
+    fn stopped(&mut self, stop: Stop) {
+        match stop {
+            Stop::FadeOut { play, .. } => {
+                if let Some(Some(live)) = self.plays.get_mut(play.slot())
+                    && live.play == play
+                {
+                    live.fading = true;
+                }
             }
-            apply_hold(slot, HoldEvent::KeepSent);
-        }
-        if let EngineCommand::Release { play } = stop {
-            self.released(play);
+            Stop::Keep { play } => {
+                if let Some(slot) = self.plays.get_mut(play.slot()) {
+                    if let Some(live) = slot {
+                        self.prefix_work
+                            .push_back((self.sent, PrefixWork::Plan(live.work())));
+                    }
+                    apply_hold(slot, HoldEvent::KeepSent);
+                }
+            }
+            Stop::Release { play } => self.released(play),
         }
     }
 
@@ -3031,6 +3054,7 @@ impl Sender {
             | EngineCommand::Rules { .. }
             | EngineCommand::Plan { .. }
             | EngineCommand::Release { .. }
+            | EngineCommand::StopOnLaunch { .. }
             | EngineCommand::Settle { .. }
             | EngineCommand::Tap
             | EngineCommand::ReleaseTempo

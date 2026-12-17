@@ -93,7 +93,7 @@ Product terms only. A term is here when the operator sees it in the UI. Each ter
 | Solo group | A set of cue stacks. When one cue stack of the set starts, the others stop. | Solo Frame |
 | Speed | The setting of a cue stack: Half, Normal or Double. At Half, the Fade in and the Hold of its cues, and its FX, take twice as long. At Double, they take half as long. Normal is the first value. | none |
 | Square law | The dimmer curve that gives the square of the intensity at the DMX output. For example, 50% gives 25%. | none |
-| Start | The setting of a button for when its cue stack starts: Now, Beat or Bar. | none |
+| Start | The setting of a button for when its cue stack starts: Now, Beat or Bar. Now starts it at once. Beat starts it on the next beat of the tempo. Bar starts it on the next bar, which has 4 beats. Now is the first value. | none |
 | Stop | The button of a cue stack in Running. A press stops the cue stack with its Fade out. | none |
 | Store layout | Store the layout that shows in its place: a layout of the desk or a stored layout. The button is in the line under the bar. The show file keeps it. | none |
 | Tap tempo | Press Tap on each beat to set the tempo. | Tap |

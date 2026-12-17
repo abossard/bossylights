@@ -2,9 +2,12 @@ import { expect, test, type Clock } from "../engine";
 import type { Locator, Page } from "@playwright/test";
 import { createSocket } from "node:dgram";
 import { copyFileSync, readFileSync, statSync } from "node:fs";
+import { isDeepStrictEqual } from "node:util";
 import type { Command, Reply } from "../../ui/src/engine-api.ts";
-import { request, send, sent } from "../api";
-import { commandsOf, recordCommands } from "../commands";
+import { query, request, send, sent } from "../api";
+import { timeOf } from "../checks";
+import { commandsOf, recordCommands, sentBy } from "../commands";
+import type { Frame } from "../frames";
 import { expectDeskEdge, toolsOf, useLayout } from "../layout";
 
 const OUTPUT = 12;
@@ -981,3 +984,212 @@ for (const locked of LOCKS) {
     }
   });
 }
+
+/** The setting "Start" of a button (M10): when its cue stack starts after a press. */
+type Start = "Now" | "Beat" | "Bar";
+const STARTS: Start[] = ["Now", "Beat", "Bar"];
+/** The beats from one moment that a Start waits for to the next: each beat for Beat, each 4th beat for Bar. A press for Now also comes between beats. */
+const BEATS_BETWEEN: Record<Start, number> = { Now: 1, Beat: 1, Bar: 4 };
+/** The output sends 60 frames a second, one frame each 1000 / 60 ms of engine time. */
+const FRAME_MS = 1000 / 60;
+
+/** The desk of a Start check: the page, its engine and engine time, the debug mode of its output in the UI, and the frames that the output sent. */
+type StartDesk = { page: Page; engine: string; clock: Clock; debug: Locator; output: () => Frame[] };
+
+/** Checks that the options of a cue stack have the choice "Start". A choice that is not there fails the test at once. */
+async function hasStartChoice(options: Locator) {
+  expect(await options.getByRole("radiogroup", { name: "Start", exact: true }).count(), "the options of the cue stack have the choice Start").toBe(1);
+}
+
+/** Checks the choice "Start" in the options of a cue stack: Now, Beat and Bar, and only `start` is selected. */
+async function expectStartChoice(options: Locator, start: Start) {
+  await hasStartChoice(options);
+  await expectChoice(options, "Start", STARTS, start);
+}
+
+/** Presses "Cue stack options", then the button of the cue stack `name`: its options show. The press on the button does not start the cue stack. */
+async function optionsOfButton(execute: Locator, name: string) {
+  await toggle(execute.getByRole("button", { name: "Cue stack options", exact: true }), true);
+  await execute.getByRole("button", { name: named(name) }).click();
+  const options = execute.page().getByRole("region", { name: `Options of ${name}`, exact: true });
+  await expect(options).toBeVisible();
+  return options;
+}
+
+/** Ends "Cue stack options". */
+const closeOptions = (execute: Locator) => toggle(execute.getByRole("button", { name: "Cue stack options", exact: true }), false);
+
+/** The operator presses `start` in the choice "Start" in the options of the cue stack `name`. The choice shows it. */
+async function setStart(execute: Locator, name: string, start: Start) {
+  const options = await optionsOfButton(execute, name);
+  await hasStartChoice(options);
+  await choose(options, "Start", start);
+  await expectStartChoice(options, start);
+  await closeOptions(execute);
+}
+
+/** The operator types the solo group `group` in the options of the cue stack `name`. */
+async function setSoloGroup(execute: Locator, name: string, group: string) {
+  const options = await optionsOfButton(execute, name);
+  const field = options.getByLabel("Solo group", { exact: true });
+  await field.fill(group);
+  await field.press("Enter");
+  await expect(field).toHaveValue(group);
+  await closeOptions(execute);
+}
+
+/**
+ * The operator taps `button` a quarter beat after a beat, for Bar a quarter beat after a bar, while the output sends `from`. Then the output sends `to`:
+ * - Now: in the first frame after the press.
+ * - Beat or Bar: in the first frame on the next beat or the next bar, and not before. Each frame before it sends `from`, also on each beat before the bar. The first frame that is not `from` is `to`
+ *   in all channels, so a cue stack that the start stops in a solo group stops in the same frame. A bar has 4 beats.
+ * The time is the engine time: the test moves it on with the clock, and compares the time of the frames with the time of the beat.
+ */
+async function expectStartAt(desk: StartDesk, button: Locator, start: Start, from: Lit, to: Lit) {
+  const { page, engine, clock, debug, output } = desk;
+  const unit = BEATS_BETWEEN[start];
+  const place = (await query(engine)).state.clock;
+  await clock.advance(Math.ceil((((Math.floor(place.beat / unit) + 1) * unit + 0.25 - place.beat) * 60_000) / place.bpm));
+  const { beat: before, bpm } = (await query(engine)).state.clock;
+  expect(before % unit, `${start}: the press comes a quarter beat after a beat`).toBeGreaterThan(0.2);
+  expect(before % unit, `${start}: the press comes a quarter beat after a beat`).toBeLessThan(0.3);
+  expect((await litAt(engine)).lit, `${start}: the output before the press`).toEqual(from);
+  await expectLit(debug, from);
+
+  // The tap sends the press and the release of the button. In virtual time each command runs 1 engine frame, so the engine has run them when its frame count shows it.
+  const first = output().length;
+  const frames = (await query(engine)).state.frame;
+  const commands = await sentBy(page, () => button.click());
+  await expect.poll(async () => (await query(engine)).state.frame).toBeGreaterThanOrEqual(frames + commands.length);
+  const pressed = await clock.now();
+  const { beat: now } = (await query(engine)).state.clock;
+  const target = Math.ceil(before / unit) * unit;
+  const wait = ((target - now) * 60_000) / bpm;
+  let moved = 0;
+  const goTo = async (ms: number) => {
+    await clock.advance(Math.floor(ms) - moved);
+    moved = Math.floor(ms);
+  };
+
+  if (start !== "Now") {
+    // Each beat before the crossing: the output stays `from`. 60 ms before the crossing it is still `from`.
+    for (let beat = Math.ceil(now); beat < target; beat += 1) {
+      await goTo(((beat - now) * 60_000) / bpm + 60);
+      expect((await litAt(engine)).lit, `${start}: the output after beat ${beat}, before beat ${target}`).toEqual(from);
+    }
+    await goTo(wait - 60);
+    expect((await litAt(engine)).lit, `${start}: the output 60 ms before beat ${target}`).toEqual(from);
+  }
+  await goTo(start === "Now" ? 50 : wait + 60);
+  expect((await litAt(engine)).lit, `${start}: the output after the start`).toEqual(to);
+
+  const rows = output().slice(first).map((frame) => ({ t: timeOf(frame), lit: litOf(frame.channels) }));
+  const at = rows.findIndex((row) => !isDeepStrictEqual(row.lit, from));
+  expect(rows.slice(at).every((row) => isDeepStrictEqual(row.lit, to)), `${start}: the first frame that is not ${JSON.stringify(from)} and each frame after it send ${JSON.stringify(to)}`).toBe(true);
+  if (start === "Now") expect(at, "Now: the first frame after the press sends the output of the cue stack").toBe(0);
+  else {
+    const crossing = pressed + wait;
+    expect(at, `${start}: the output waited for beat ${target}`).toBeGreaterThan(0);
+    expect(rows[at].t, `${start}: the first frame of the cue stack is not before beat ${target}`).toBeGreaterThanOrEqual(crossing - 0.01);
+    expect(rows[at].t - crossing, `${start}: the first frame of the cue stack is on beat ${target}`).toBeLessThan(FRAME_MS + 0.01);
+  }
+  await expect(button).toHaveAttribute("aria-pressed", "true");
+  await expectLit(debug, to);
+}
+
+// BUTTON-START (M10, Q30, Q33, Q40): each button has the setting "Start": Now, Beat or Bar. A new button has Now.
+// The operator records two cue stacks as in EXEC-CELLS: Cue stack 1 is the UV wash at full, and Cue stack 2 is the Mover at 50%. The tempo is 60 beats a minute, so a beat takes 1 s and a bar takes 4 s of engine time.
+// The operator sets Start in the options of Cue stack 1, one choice after the other, and taps the button a quarter beat after a beat, or after a bar for Bar:
+// Now starts at once, Beat on the next beat, and Bar on the next bar, with no frame of the cue stack before. The output stays at rest on each beat before the bar.
+// Then the operator sets Beat and Toggle on Cue stack 2, and puts both cue stacks in the solo group Front. Cue stack 1 runs. A tap on Cue stack 2 changes the output on the next beat:
+// the UV wash goes to 0 in the same frame in which the Mover gets 128. The show file keeps the Start of each button: a new engine opens it, and each button has its Start and gives the same output.
+// The decision for a missing decision, which the build agent adds to DECISIONS.md:
+// (A 134) The options of a cue stack have the choice "Start" with Now, Beat and Bar, as the choice "Press" (A 35). A new button has Now. A tap on a button with Beat or Bar starts its cue stack on the next beat or bar of the tempo, and not before.
+test("Each button has the choice Start in the options of its cue stack: Now, Beat or Bar. A tap between beats starts the cue stack at the DMX output on the next beat or bar, and not before. The show file keeps the Start of each button", { tag: ["@BUTTON-START"] }, async ({ page, engine, clock, frames, network, show, reopen }, testInfo) => {
+  const device = await network.plug("Strip");
+  const output = () => frames().filter((frame) => frame.device === device.name);
+  await page.goto(`/?engine=ws://${engine}/api`);
+  await expect(page.getByTestId("status")).toHaveText("connected");
+  await recordCommands(page);
+
+  // The output of OUT-DDP at 60 frames a second, in debug mode. The output is at rest.
+  expect(await send(engine, { SetOutput: { output: OUTPUT, kind: { Ddp: { address: device.address, color: "Rgbw" } }, universes: { first: 1, count: 1 }, rate: "60" } })).toBe("Accepted");
+  const debug = await debugOf(page, device.address);
+  await expectOutput(engine, debug, REST);
+
+  // Record the UV wash at full and the Mover at 50%: each new cue stack runs. Press its button to stop it.
+  const execute = page.getByRole("region", { name: "Execute", exact: true });
+  await recordCue(page, engine, debug, "UV wash", 100, UV_FULL);
+  const first = execute.getByRole("button", { name: named("Cue stack 1") });
+  await toggle(first, false);
+  await expectOutput(engine, debug, REST);
+  await recordCue(page, engine, debug, "Mover", 50, MOVER_HALF);
+  const second = execute.getByRole("button", { name: named("Cue stack 2") });
+  await toggle(second, false);
+  await expectOutput(engine, debug, REST);
+
+  // The operator types the tempo 60 in the field Tempo.
+  const tempo = execute.getByRole("spinbutton", { name: "Tempo", exact: true });
+  expect(await tempo.count(), "Execute has the number field Tempo").toBe(1);
+  await setField(tempo, 60);
+  await expect(tempo).toHaveValue("60");
+  await expect.poll(async () => (await query(engine)).state.clock.bpm).toBe(60);
+
+  // Each new button has Start Now.
+  for (const name of ["Cue stack 1", "Cue stack 2"]) {
+    await expectStartChoice(await optionsOfButton(execute, name), "Now");
+    await closeOptions(execute);
+  }
+
+  // Each Start of Cue stack 1, with the press Hybrid: a tap starts the cue stack at the output as the Start says. After Now and Beat the next tap stops it. After Bar it keeps running.
+  const desk: StartDesk = { page, engine, clock, debug, output };
+  for (const start of STARTS) {
+    await setStart(execute, "Cue stack 1", start);
+    await expectStartAt(desk, first, start, REST, UV_FULL);
+    if (start !== "Bar") {
+      await toggle(first, false);
+      await expectOutput(engine, debug, REST);
+    }
+  }
+
+  // Cue stack 2 has Beat and the press Toggle, and both cue stacks are in the solo group Front. Cue stack 1 runs with its Start Bar.
+  await setStart(execute, "Cue stack 2", "Beat");
+  const optionsOfSecond = await optionsOfButton(execute, "Cue stack 2");
+  await pressOf(optionsOfSecond, "Toggle");
+  await expectPress(optionsOfSecond, "Toggle");
+  await closeOptions(execute);
+  await setSoloGroup(execute, "Cue stack 1", "Front");
+  await setSoloGroup(execute, "Cue stack 2", "Front");
+  await expectOutput(engine, debug, UV_FULL);
+
+  // A tap on Cue stack 2 a quarter beat after a beat: the UV wash stays at 255 until the next beat. On the beat the first frame that is not UV_FULL has the Mover at 128 and the UV wash at 0.
+  await expectStartAt(desk, second, "Beat", UV_FULL, MOVER_HALF);
+  await expect(first).toHaveAttribute("aria-pressed", "false");
+
+  // The engine saves in the background, and each save holds each change before it. The last change is the solo group of Cue stack 2.
+  // The desk opens a copy of the show file in a new engine. The output is at rest, and Cue stack 1 and Cue stack 2 do not run.
+  await expect.poll(() => (readFileSync(show, "utf8").match(/"Front"/g) ?? []).length).toBeGreaterThanOrEqual(2);
+  const copy = testInfo.outputPath("reopened-starts.bossylights");
+  copyFileSync(show, copy);
+  const { engine: AGAIN, clock: clockAgain } = await reopen(copy);
+  await page.goto(`/?engine=ws://${AGAIN}/api`);
+  await expect(page.getByTestId("status")).toHaveText("connected");
+  await recordCommands(page);
+  const debugAgain = await debugOf(page, device.address);
+  await expectOutput(AGAIN, debugAgain, REST);
+  const opened: StartDesk = { page, engine: AGAIN, clock: clockAgain, debug: debugAgain, output };
+  await expect(first).toHaveAttribute("aria-pressed", "false");
+  await expect(second).toHaveAttribute("aria-pressed", "false");
+
+  // The show file keeps the Start of each button: Cue stack 1 has Bar, and Cue stack 2 has Beat.
+  await expectStartChoice(await optionsOfButton(execute, "Cue stack 1"), "Bar");
+  await closeOptions(execute);
+  await expectStartChoice(await optionsOfButton(execute, "Cue stack 2"), "Beat");
+  await closeOptions(execute);
+
+  // The same taps give the same output as before the save: Cue stack 1 starts on the next bar, and then Cue stack 2 takes its place on the next beat.
+  await expectStartAt(opened, first, "Bar", REST, UV_FULL);
+  await expectStartAt(opened, second, "Beat", UV_FULL, MOVER_HALF);
+  await toggle(second, false);
+  await expectOutput(AGAIN, debugAgain, REST);
+});

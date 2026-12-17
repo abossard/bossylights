@@ -96,6 +96,10 @@ pub enum LookCommand {
         look: u16,
         playback: crate::Playback,
     },
+    SetButtonStart {
+        look: u16,
+        start: When,
+    },
     SetPriorityLevel {
         look: u16,
         priority: PriorityLevel,
@@ -236,6 +240,34 @@ pub enum PlayState {
         #[cfg_attr(feature = "ts", ts(skip))]
         time: Duration,
     },
+}
+
+/// How one play stops, as Stop stops it (M20): its values stay (`Keep`), its channels go to
+/// the value below in `time` (`FadeOut`), or it ends at once (`Release`). A play of a solo
+/// group stops this way when another cue stack of the group starts (A 48).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Stop {
+    Keep { play: PlayId },
+    FadeOut { play: PlayId, time: Duration },
+    Release { play: PlayId },
+}
+
+impl Stop {
+    /// The play that stops.
+    pub const fn play(self) -> PlayId {
+        match self {
+            Self::Keep { play } | Self::FadeOut { play, .. } | Self::Release { play } => play,
+        }
+    }
+
+    /// The command that stops the play now.
+    pub const fn command(self) -> crate::EngineCommand {
+        match self {
+            Self::Keep { play } => crate::EngineCommand::Keep { play },
+            Self::FadeOut { play, time } => crate::EngineCommand::FadeOut { play, time },
+            Self::Release { play } => crate::EngineCommand::Release { play },
+        }
+    }
 }
 
 /// One play: a slot and the generation of the play in it. An ended generation names

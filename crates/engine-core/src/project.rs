@@ -519,6 +519,9 @@ impl Project {
                 Command::SetPlayback { look, playback } => {
                     look_effect(LookCommand::SetPlayback { look, playback })
                 }
+                Command::SetButtonStart { look, start } => {
+                    look_effect(LookCommand::SetButtonStart { look, start })
+                }
                 Command::LockExecute { on } => Ok((self, Some(ProjectEffect::Lock { on }))),
                 Command::SetRecordOption { option } => {
                     Ok((self, Some(ProjectEffect::RecordOption { option })))

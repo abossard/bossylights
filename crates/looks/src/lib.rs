@@ -23,7 +23,7 @@ use alloc::vec::Vec;
 use engine_core::{
     Bpm, Button, ChaseOrder, Cue, Definition, GridCell, HeldPress, LOOKS, LightRun, LookChaseOrder,
     LookFadeOut, LookPriority, LookSoloGroup, LookSpeed, LookTiming, MixRules, Playback, Press,
-    PriorityLevel, Real, Refusal, SavedLook, Speed, StackTiming, StoredLayout, Text,
+    PriorityLevel, Real, Refusal, SavedLook, Speed, StackTiming, StoredLayout, Text, When,
 };
 use rig::Patch;
 
@@ -161,32 +161,28 @@ impl Looks {
         Ok(next)
     }
 
-    /// Put the button of the cue stack `look` on `cell` of `page`. It keeps its size, its
-    /// press, its held press and its playback: 1 by 1, Hybrid, At once and Button when the
-    /// cue stack has no button.
+    /// Put the button of the cue stack `look` on `cell` of `page`. It keeps its size and its
+    /// settings: 1 by 1, Hybrid, At once, Button and Now when the cue stack has no button.
     pub fn move_button(&self, look: u16, page: u16, cell: GridCell) -> Result<Self, Refusal> {
-        let (columns, rows, press, held, playback) = self.buttons.get(&look).map_or(
-            (1, 1, Press::Hybrid, HeldPress::AtOnce, Playback::Button),
-            |button| {
-                (
-                    button.columns,
-                    button.rows,
-                    button.press,
-                    button.held,
-                    button.playback,
-                )
+        let button = self.buttons.get(&look).map_or(
+            Button {
+                look,
+                page,
+                cell,
+                columns: 1,
+                rows: 1,
+                press: Press::Hybrid,
+                held: HeldPress::AtOnce,
+                playback: Playback::Button,
+                start: When::Now,
+            },
+            |button| Button {
+                page,
+                cell,
+                ..*button
             },
         );
-        self.place(Button {
-            look,
-            page,
-            cell,
-            columns,
-            rows,
-            press,
-            held,
-            playback,
-        })
+        self.place(button)
     }
 
     /// Give the button of the cue stack `look` a size of `columns` by `rows` cells: `None`
@@ -231,6 +227,16 @@ impl Looks {
     pub fn set_held(&self, look: u16, held: HeldPress) -> Result<Self, Refusal> {
         let mut next = self.clone();
         next.buttons.get_mut(&look).ok_or(Refusal::NoSuchLook)?.held = held;
+        Ok(next)
+    }
+
+    /// Set when a press on the button of the cue stack `look` starts it (M10, A 134).
+    pub fn set_start(&self, look: u16, start: When) -> Result<Self, Refusal> {
+        let mut next = self.clone();
+        next.buttons
+            .get_mut(&look)
+            .ok_or(Refusal::NoSuchLook)?
+            .start = start;
         Ok(next)
     }
 

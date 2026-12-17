@@ -79,6 +79,7 @@ pub use patch::{
 };
 pub use playback::{
     CueStep, LOOKS, Launches, LookCommand, PLAYS, Play, PlayId, PlayState, Plays, PriorityLevel,
+    Stop,
 };
 pub use project::{Project, ProjectEffect, ProjectEvent, ProjectOutput};
 pub use show::{ShowFile, Unopened};
@@ -704,9 +705,12 @@ pub enum Command {
     SetHeldPress { look: u16, held: HeldPress },
     /// Set the control of the cue stack `look` in Execute: a button or a fader (Q33, A 44).
     SetPlayback { look: u16, playback: Playback },
+    /// Set when a press on the button of the cue stack `look` starts it: at once, or on
+    /// the next beat or bar of the tempo (M10, A 134).
+    SetButtonStart { look: u16, start: When },
     /// Lock Execute when `on`, or unlock it (Q23). While Execute is locked, its layout
     /// does not change: Move button, Set button size, Add page, Set button press, Set
-    /// held press and Set playback are refused. Record still puts a new button. The show file does not keep the lock.
+    /// held press, Set playback and Set button start are refused. Record still puts a new button. The show file does not keep the lock.
     LockExecute { on: bool },
     /// Set the priority level of the saved look `look` (M16). Its plays take it at once.
     SetPriorityLevel { look: u16, priority: PriorityLevel },
@@ -899,6 +903,7 @@ impl Command {
             | Self::SetButtonPress { .. }
             | Self::SetHeldPress { .. }
             | Self::SetPlayback { .. }
+            | Self::SetButtonStart { .. }
             | Self::SetPriorityLevel { .. }
             | Self::SetFadeIn { .. }
             | Self::SetHold { .. }
@@ -1101,6 +1106,14 @@ pub enum EngineCommand {
     Release {
         play: PlayId,
     },
+    /// `stop` takes place in the frame in which the waiting play `launch` launches, and
+    /// not before (A 134). If `launch` ends before it launches, nothing stops. A new
+    /// command for the same play replaces the one that waits. The tick thread keeps it
+    /// outside the [`State`].
+    StopOnLaunch {
+        launch: PlayId,
+        stop: Stop,
+    },
     /// Time reaches `at`, if it was not there yet: the commands sent by then are
     /// applied, the waiting plays whose beat the grid reaches launch, one tap lapses, and
     /// each press on a button that is a long press by then ends a Fade in. The tick settles before each command at the time it was sent, and at the frame.
@@ -1235,7 +1248,10 @@ impl State {
                 ..state
             },
             // `Plan`: the plays stay; whether its plan installs is `Plays::takes_plan`.
-            EngineCommand::Fields | EngineCommand::Grabs | EngineCommand::Plan { .. } => state,
+            EngineCommand::Fields
+            | EngineCommand::Grabs
+            | EngineCommand::Plan { .. }
+            | EngineCommand::StopOnLaunch { .. } => state,
             EngineCommand::Grab { entry, change } => {
                 if grabs.change(entry, change, (state.order, state.now)) {
                     held

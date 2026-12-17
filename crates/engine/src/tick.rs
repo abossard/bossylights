@@ -46,6 +46,9 @@ pub(crate) struct Ticker {
     /// The moment each kept play froze at, by slot, and how far it was into its Fade in:
     /// sampled there every frame.
     frozen: [Option<(Elapsed, Duration)>; PLAYS],
+    /// The stop that waits for the launch of a play, by the slot of the play that stops: the
+    /// play that launches, and how the other play stops (A 134).
+    stops_on_launch: [Option<(PlayId, Stop)>; PLAYS],
     /// The value of each channel in the last frame after the offers, before limits, raw holds
     /// and modifiers, one row for each universe.
     mixed: Box<[Levels; MAX_UNIVERSES as usize]>,
@@ -416,6 +419,7 @@ impl Ticker {
             table: FieldPlan::default(),
             plans: std::array::from_fn(|_| None),
             frozen: [None; PLAYS],
+            stops_on_launch: [None; PLAYS],
             mixed: Box::new([Levels::ZERO; MAX_UNIVERSES as usize]),
             played: Box::new([Levels::ZERO; ROWS]),
             pressed: vec![AtPress::NONE; PLAYS].into_boxed_slice(),
@@ -483,6 +487,9 @@ impl Ticker {
                 match (sent.command, &sent.brings) {
                     (EngineCommand::Keep { play }, _) => self.stop(play),
                     (EngineCommand::FadeOut { play, time }, _) => self.fade_out(play, time),
+                    (EngineCommand::StopOnLaunch { launch, stop }, _) => {
+                        self.stop_on_launch(launch, stop)
+                    }
                     (EngineCommand::Go { play, .. } | EngineCommand::Back { play, .. }, _) => {
                         self.step(play, sent.command)
                     }
@@ -594,6 +601,7 @@ impl Ticker {
     /// once-use (under `Stay`) holds is its left limit, regardless of how late this wake is.
     fn settle(&mut self, at: Duration) {
         self.apply(EngineCommand::Settle { at });
+        self.stop_launched();
         for slot in 0..PLAYS {
             let Some(play) = self.state.play_at(slot) else {
                 continue;
@@ -623,6 +631,51 @@ impl Ticker {
                     End::Remove if time.is_zero() => self.ended(play.play),
                     End::Remove => self.fade_out(play.play, time),
                 }
+            }
+        }
+    }
+
+    /// `stop` takes place in the frame in which `launch` launches (A 134).
+    fn stop_on_launch(&mut self, launch: PlayId, stop: Stop) {
+        if let Some(waits) = self.stops_on_launch.get_mut(stop.play().slot()) {
+            *waits = Some((launch, stop));
+        }
+        self.stop_launched();
+    }
+
+    /// Each stop that waits for a launch takes place if its play launched by now, in the
+    /// frame of the launch, as Stop stops it. It is gone if its play ended before it
+    /// launched. A play that is not the one that the stop names, because it ended and
+    /// another took its slot, does not stop.
+    fn stop_launched(&mut self) {
+        for slot in 0..PLAYS {
+            let Some((launch, stop)) = self.stops_on_launch.get(slot).copied().flatten() else {
+                continue;
+            };
+            let state = self
+                .state
+                .play_at(launch.slot())
+                .filter(|play| play.play == launch)
+                .map(|play| play.state);
+            if matches!(state, Some(PlayState::Waiting { .. })) {
+                continue;
+            }
+            if let Some(waits) = self.stops_on_launch.get_mut(slot) {
+                *waits = None;
+            }
+            if state.is_none() {
+                continue;
+            }
+            let there = |play: PlayId| {
+                self.state
+                    .play_at(play.slot())
+                    .is_some_and(|there| there.play == play)
+            };
+            match stop {
+                Stop::Keep { play } => self.stop(play),
+                Stop::FadeOut { play, time } => self.fade_out(play, time),
+                Stop::Release { play } if there(play) => self.ended(play),
+                Stop::Release { .. } => {}
             }
         }
     }

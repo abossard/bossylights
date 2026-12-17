@@ -1,7 +1,7 @@
 import { createMemo, createSignal, For, Index, Show, type Accessor, type Signal } from "solid-js";
 import { Portal } from "solid-js/web";
 import type { Engine } from "./engine";
-import type { Button as Placed, ChaseOrder, Command, GridCell, HeldPress, Play, Playback, Press, PriorityLevel, Reply, Speed, StackTiming } from "./engine-api";
+import type { Button as Placed, ChaseOrder, Command, GridCell, HeldPress, Play, Playback, Press, PriorityLevel, Reply, Speed, StackTiming, When } from "./engine-api";
 import { commandError, inputTarget, masterLevel, masterPercent, Unread } from "./PlaybackControls";
 import { cellName, sameCell, secondsFault, usedBy } from "./Programmer";
 import { sizeFault } from "./Patch";
@@ -22,6 +22,9 @@ const PRESSES: Press[] = ["Hybrid", "Toggle", "Flash"];
 const HELD: Record<HeldPress, string> = { AtOnce: "At once", FadeTimes: "Fade times" };
 
 const PLAYBACKS: Playback[] = ["Button", "Fader"];
+
+/** The setting "Start" of a button in the options of a cue stack (A 134): Now, Beat and Bar, in this order. */
+const STARTS: When[] = ["Now", "Beat", "Bar"];
 
 /** The name of each setting of "Timing" in the options of a cue stack (A 54). */
 const TIMINGS: Record<StackTiming, string> = { Chase: "Chase timing", Cue: "Cue timing" };
@@ -99,6 +102,7 @@ type OptionField = "columns" | "rows" | "fadeOut" | "soloGroup" | `fadeIn ${numb
  * A button fills its cell and the cells to its right and below it, as its size in columns and rows gives (A 33).
  * The button is pressed while its cue stack runs. A cue stack in its Fade out is stopped (A 40). Its setting "Press" gives what a press does: Hybrid, Toggle or Flash (A 35).
  * The setting "Held press" of the button applies to a Flash press and to a long Hybrid press: At once or Fade times (A 42).
+ * The setting "Start" of the button gives when a press that starts the cue stack plays it: Now, or on the next beat or bar of the tempo. A new button has Now (A 134).
  * The button sends only the press and the release to the engine. The engine starts or stops the cue stack with these settings,
  * and it makes a press of 350 ms or more a long press on its own clock.
  * The choice "Playback" puts a button or a fader with the name of the cue stack in its cell (A 44). The fader shows the level of the cue stack that runs, else 0%.
@@ -125,7 +129,7 @@ type OptionField = "columns" | "rows" | "fadeOut" | "soloGroup" | `fadeIn ${numb
  * The setting "Speed" gives Half, Normal or Double (A 132). A new cue stack has Normal. At Half the Fade in and the Hold of each cue take twice as long, at Double half as long. The fields of the cues keep the times that you typed.
  * The field "Default Fade out" gives the Fade out of each new cue stack (A 41).
  * The field "Tempo" shows the tempo in charge, in whole beats per minute. A number sets the tempo, and ends the taps: a number outside 30 to 300 takes the nearest end. The button "Tap" sets the tempo on each beat (A 131).
- * While Lock is on (the line under the bar has it), the desk refuses Move, Add page, and a change of the size, of the setting "Press", of the setting "Held press" or of the choice "Playback" (A 36, A 43).
+ * While Lock is on (the line under the bar has it), the desk refuses Move, Add page, and a change of the size, of the setting "Press", of the setting "Held press", of the setting "Start" or of the choice "Playback" (A 36, A 43, A 134).
  * The other presses and the faders still work.
  * While Remove is pressed, a press on a button removes its cue stack, and Remove ends (A 31). The engine stops each play of a cue stack that runs or fades out at once.
  * The desk refuses the removal of a cue stack that a cue refers to: the cue stack stays, and keeps on when it runs (A 61).
@@ -384,6 +388,12 @@ export function Execute(props: { engine: Engine; mode: Signal<Mode | undefined>;
     const held: HeldPress = name === HELD.FadeTimes ? "FadeTimes" : "AtOnce";
     setReason(layoutError(await props.engine.command({ SetHeldPress: { look, held } })) ?? "");
   };
+  /** Sets the setting "Start" of the button of the cue stack `look`: Now, Beat or Bar (A 134). */
+  const setStart = async (look: number, name: string) => {
+    const start = STARTS.find((each) => each === name);
+    if (start === undefined) return;
+    setReason(layoutError(await props.engine.command({ SetButtonStart: { look, start } })) ?? "");
+  };
   /** Sets the choice "Playback" of the cue stack `look`: a button or a fader (A 44). */
   const setPlayback = async (look: number, name: string) => {
     const playback = PLAYBACKS.find((each) => each === name);
@@ -476,6 +486,7 @@ export function Execute(props: { engine: Engine; mode: Signal<Mode | undefined>;
                   <Picker kind="segments" label="Priority level" options={named(LEVELS)} picked={stack().priority} {...offWith(off())} onPick={(name) => void setPriority(stack().look, name)} />
                   <Picker kind="segments" label="Press" options={named(PRESSES)} picked={stack().button.press} {...offWith(off())} onPick={(name) => void setPress(stack().look, name)} />
                   <Picker kind="segments" label="Held press" options={named(Object.values(HELD))} picked={HELD[stack().button.held]} {...offWith(off())} onPick={(name) => void setHeld(stack().look, name)} />
+                  <Picker kind="segments" label="Start" options={named(STARTS)} picked={stack().button.start} {...offWith(off())} onPick={(name) => void setStart(stack().look, name)} />
                   <Picker kind="segments" label="Playback" options={named(PLAYBACKS)} picked={stack().button.playback} {...offWith(off())} onPick={(name) => void setPlayback(stack().look, name)} />
                   <Field kind="text" label="Columns" value={typed().columns ?? String(stack().button.columns)} saves="enter or leave" refuse={sizeFault} {...offWith(off())} onText={(text) => void setSize(stack().look, { columns: text })} />
                   <Field kind="text" label="Rows" value={typed().rows ?? String(stack().button.rows)} saves="enter or leave" refuse={sizeFault} {...offWith(off())} onText={(text) => void setSize(stack().look, { rows: text })} />

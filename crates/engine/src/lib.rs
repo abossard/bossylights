@@ -38,8 +38,8 @@ use engine_core::{
     ADDRESSES, Button, ChannelLevel, ChannelNumbers, Command, GrabId, HeldPress, Levels,
     MAX_OUTPUTS, MAX_UNIVERSES, MixRules, OpenFailure, Outcome, Output, OutputKind, OutputNumber,
     PlayId, PlayState, Playback, Press, Priority, PriorityLevel, Project, ProjectOutput, Property,
-    Rate, Refusal, Repeat, Run, RunNumbers, SavedLook, Span, State, Status, Text, Universes, Use,
-    Value, When, changes,
+    Rate, Refusal, Repeat, Run, RunNumbers, SavedLook, Span, State, Status, Stop, Text, Universes,
+    Use, Value, When, changes,
 };
 use fixture_library::Fixture;
 use looks::Looks;

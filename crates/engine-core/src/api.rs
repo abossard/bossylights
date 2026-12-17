@@ -2,7 +2,7 @@
 //! why a command is refused. The messages around it (`Request`, `Reply`, the health and
 //! library views, `API_VERSION`) are in `crates/wire`.
 
-use crate::{Light, LightRun, OutputNumber, Position, Property, Rgb, Text, Wheel};
+use crate::{Light, LightRun, OutputNumber, Position, Property, Rgb, Text, Wheel, When};
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 
 /// A number outside the range its type holds: the request is no command
@@ -951,11 +951,12 @@ pub enum Playback {
 }
 
 /// A button in Execute: the cue stack that it plays, its page, the cell of its top left
-/// corner, what a press does, how a held press plays, and whether it is a button or a
-/// fader. It fills `columns` cells to the right and `rows` cells down from that cell. A
-/// row `{look, page, cell, columns, rows, press, held, playback}` on the wire and in the
-/// show file. A row with no `press` gives Hybrid, a row with no `held` gives At once, and
-/// a row with no `playback` gives Button.
+/// corner, what a press does, how a held press plays, whether it is a button or a fader,
+/// and when a press starts the cue stack. It fills `columns` cells to the right and `rows`
+/// cells down from that cell. A row `{look, page, cell, columns, rows, press, held,
+/// playback, start}` on the wire and in the show file. A row with no `press` gives Hybrid,
+/// a row with no `held` gives At once, a row with no `playback` gives Button, and a row
+/// with no `start` gives Now.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 #[cfg_attr(feature = "ts", derive(ts_rs::TS))]
@@ -971,6 +972,10 @@ pub struct Button {
     pub held: HeldPress,
     #[serde(default)]
     pub playback: Playback,
+    /// When a press that starts the cue stack plays it: at once, or on the next beat or
+    /// bar of the tempo (A 134).
+    #[serde(default)]
+    pub start: When,
 }
 
 impl Button {
@@ -1027,6 +1032,7 @@ impl Button {
                     press: Press::Hybrid,
                     held: HeldPress::AtOnce,
                     playback: Playback::Button,
+                    start: When::Now,
                 };
                 !taken.clone().any(|other| other.overlaps(one))
             })
