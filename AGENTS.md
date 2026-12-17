@@ -26,6 +26,17 @@ Read `PRODUCT.md` and `GLOSSARY.md` before you work. `node harness/run.mjs plan-
 - Use the garage rig for all tests.
 - There is no CI. The local suite is the gate.
 
+## Performance
+
+This rule is very important.
+
+- Design for speed first: a pure, efficient and direct software design, with few copies and efficient operations in general.
+- Show the load. Each running part, for example each running FX, reports its own load to the system. This is better than hard optimization of each part now.
+- Do not set hard numbers for non-functional requirements (time, speed, memory, a frame budget). They can depend on the hardware, and an arbitrary number forces wrong work.
+- Optimize with profiling and measurement: clean the design, and reduce the CPU operations that the measurement shows.
+- The core of the engine is easy to profile. When each workflow passes end to end, the load reports show where to optimize.
+- A test does not assert an absolute number for time, speed or memory.
+
 ## Product
 
 - The operator must be able to use each feature in the UI. An engine function with no UI is not done.
