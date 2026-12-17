@@ -203,7 +203,7 @@
   "e2e/workflows/busk-palette.spec.ts": "58ac200f570c6180971184dbc146ae11d3a80a5a8ecd426505af2b051648ad98",
   "e2e/workflows/chase.spec.ts": "8bf6c0ce552571812e61404243e99fb2ed0ec05a3e32e93f7ed83316b343b2d3",
   "e2e/workflows/cue-fade.spec.ts": "b4b23d9b48a7ce3e1b7dbb88606d3834ab555a2a76b211f4e533789e5675ea40",
-  "e2e/workflows/cue-record.spec.ts": "372e4701baa66cecc9fd20dbe8dede63e9060760ab2db069b8b51e9904b8d144",
+  "e2e/workflows/cue-record.spec.ts": "a77ca601e396862eec3d859691f7018d5300f05e75c0f1408b15503347ef6123",
   "e2e/workflows/cue-timing.spec.ts": "be06b1ee74054c9bd94d71722666f0ddae21104a55ec1ccd19ca191b7646d90e",
   "e2e/workflows/desk-frame.spec.ts": "cb7f9f4e017a2c96aa7e3e8992857c01e180b7f8f3738892f220c77efdc3b125",
   "e2e/workflows/engine-once.spec.ts": "073780a7af00ce5b4d2d1014a8df74febad56bac53b816210834b33623585d7d",
