@@ -1,0 +1,1 @@
+The Cue stack options have the field "Name": a new name shows in the cell of the cue stack, and the cell plays the same DMX output after save and open (FR9.1 on DP9.1, reads FR8.1 on DP8.1 cues). (owner, 2026-12-11; desk layout round 2; owner, 2026-12-14; desk layout round 3)

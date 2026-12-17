@@ -1,0 +1,1 @@
+The operator puts an XY pad for a group into a cell of Execute: a drag on the pad sets Pan and Tilt of each fixture of the group at the DMX output, also after save and open (FR9.1 on DP9.1, reads FR6 on DP6 programmer state). (owner, 2026-12-11; desk layout round 2; owner, 2026-12-14; desk layout round 3)

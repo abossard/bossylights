@@ -1,0 +1,1 @@
+The operator puts the colour palettes of a group into a cell of Execute: a press on a palette applies it to the group at the DMX output, also after save and open (FR9.1 on DP9.1, reads FR7 on DP7 palette store). (owner, 2026-12-11; desk layout round 2; owner, 2026-12-14; desk layout round 3)

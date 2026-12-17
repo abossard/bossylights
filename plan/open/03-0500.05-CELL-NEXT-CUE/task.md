@@ -1,0 +1,1 @@
+The cell of a cue stack with Cue timing shows the next cue beside the active cue, and after the last cue the next cue is Cue 1; Go starts the cue that the cell shows as next at the DMX output (FR9.1 on DP9.1, reads FR8.2 on DP8.2 evaluator). (owner, 2026-12-11; desk layout round 2; owner, 2026-12-14; desk layout round 3)

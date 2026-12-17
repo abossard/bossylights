@@ -1,0 +1,1 @@
+The operator puts Tap tempo into a cell of Execute: the cell shows the tempo, and its Tap sets the tempo of a chase at the DMX output as the Tap below the grid does, also after save and open (FR9.1 on DP9.1, reads FR5 on DP5 beat clock). (owner, 2026-12-11; desk layout round 2; owner, 2026-12-14; desk layout round 3)
