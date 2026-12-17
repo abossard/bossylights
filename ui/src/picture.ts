@@ -274,9 +274,13 @@ const isProjectOutput = (output: unknown): boolean => {
   return isObject(kind.DmxUsbPro) && unsigned(kind.DmxUsbPro.adapter, 255) && kind.DmxUsbPro.adapter !== 0;
 };
 
-/** The tempo in charge, and who sets it. */
+/** The tempo in charge, who sets it, and the source of the tempo that the operator selected. */
 const isClock = (clock: unknown): boolean =>
-  isObject(clock) && typeof clock.bpm === "number" && Number.isFinite(clock.bpm) && (clock.source === "Feed" || clock.source === "OneTap" || clock.source === "Tapped");
+  isObject(clock) &&
+  typeof clock.bpm === "number" &&
+  Number.isFinite(clock.bpm) &&
+  (clock.source === "Feed" || clock.source === "OneTap" || clock.source === "Tapped") &&
+  (clock.selected === "Number" || clock.selected === "Audio" || clock.selected === "VirtualDJ");
 
 /** The state reads the Grand Master, Blackout and its hold, the plays, the clock and the frame number. Each output of it is a part on its own. */
 const isState = (state: unknown): state is Record<string, unknown> & { outputs: unknown[] } =>
@@ -429,7 +433,7 @@ const isChannel = (value: unknown): boolean => isObject(value) && positive(value
 
 /** The picture before the first `Picture`: no part has a value. A part that is bad in the first `Picture` keeps its value here (A 113). The Grand Master is at full, as the bar shows it with no picture. */
 const blank = (library: Library): Picture => ({
-  state: { frame: 0, blackout: false, blackout_hold: { latched: false, holders: 0 }, master: 255, outputs: [], plays: [], clock: { bpm: 124, feed: 124, source: "Feed", beat: 0, elapsed: 0 } },
+  state: { frame: 0, blackout: false, blackout_hold: { latched: false, holders: 0 }, master: 255, outputs: [], plays: [], clock: { bpm: 124, feed: 124, source: "Feed", selected: "Number", beat: 0, elapsed: 0 } },
   project: { outputs: [] },
   show: undefined,
   library,

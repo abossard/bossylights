@@ -12,6 +12,10 @@
 //! Tapped --ReleaseTempo, a new list: the list's driver--------------> Feed
 //! ```
 //!
+//! A tap has an effect only while the selected [`TempoSource`] is Number. With another
+//! source the clock drops the tap: it leaves the grid, the tempo and the state above as
+//! they are. Selecting a source changes none of them either.
+//!
 //! The internal tempo drives when no taps hold. When one tap lapses, the clock releases
 //! it at that instant and follows the internal tempo. A waiting look keeps the time of a
 //! beat crossed before the lapse, even on a later wake (`Dating`: Lapsed until the grid
@@ -125,6 +129,16 @@ pub enum When {
     Bar,
 }
 
+/// Where the tempo comes from, as the operator selects it (M29). Number is the first value.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+pub enum TempoSource {
+    #[default]
+    Number,
+    Audio,
+    VirtualDJ,
+}
+
 /// Who sets the tempo, and the last tap that counts.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Source {
@@ -165,6 +179,9 @@ pub struct Reading {
     pub feed: Bpm,
     #[cfg_attr(feature = "ts", ts(type = "\"Feed\" | \"OneTap\" | \"Tapped\""))]
     pub source: Source,
+    /// The source of the tempo that the operator selected.
+    #[cfg_attr(feature = "ts", ts(inline))]
+    pub selected: TempoSource,
     /// Where the grid is, in beats: a whole number is a beat, a multiple of four a bar.
     pub beat: f64,
     /// Beats elapsed since the engine started. A play's own beat is this less its start.
@@ -348,6 +365,8 @@ pub struct Clock {
     feed: Bpm,
     /// A one tap that lapsed stays here: [`Clock::source`] tells it as the feed.
     source: Source,
+    /// The source of the tempo that the operator selected: only Number takes taps.
+    selected: TempoSource,
 }
 
 impl Clock {
@@ -365,6 +384,7 @@ impl Clock {
         changed: Duration::ZERO,
         feed: Bpm::FEED,
         source: Source::Feed,
+        selected: TempoSource::Number,
     };
 
     /// Who sets the tempo now: one tap lapses 2 s after it was sent.
@@ -374,6 +394,12 @@ impl Clock {
         } else {
             self.source
         }
+    }
+
+    /// The operator selects `selected` as the source of the tempo. The grid, the tempo and
+    /// the taps stay as they are.
+    pub fn select(self, selected: TempoSource) -> Self {
+        Self { selected, ..self }
     }
 
     /// How long a beat lasts now, to the nanosecond below.
@@ -502,8 +528,11 @@ impl Clock {
     }
 
     /// A tap, sent when the last settle asked for: its interval counts from the time it
-    /// was sent, the beat it marks is now.
+    /// was sent, the beat it marks is now. Another source than Number drops it.
     pub fn tap(self) -> Self {
+        if self.selected != TempoSource::Number {
+            return self;
+        }
         let sent = self.sent;
         let (source, tempo) = match self.source {
             Source::Feed => (Source::OneTap { at: sent }, self.origin.tempo),
@@ -605,6 +634,7 @@ impl Clock {
             bpm: 60e9 * self.origin.tempo.beats as f64 / self.origin.tempo.span.max(1) as f64,
             feed: self.feed,
             source: self.source(),
+            selected: self.selected,
             beat: beats(self.grid()),
             elapsed: self.beat_at(self.at).beats(),
         }

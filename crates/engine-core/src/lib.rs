@@ -33,7 +33,7 @@ mod model_mix;
 mod model_output;
 #[path = "model/text.rs"]
 mod model_text;
-pub use clock::{BEATS_PER_BAR, BeatTime, Bpm, Clock, Reading, Source, When, beats};
+pub use clock::{BEATS_PER_BAR, BeatTime, Bpm, Clock, Reading, Source, TempoSource, When, beats};
 pub use evaluate::{Binding, Elapsed, MAX_DEPTH, Node, Program, Sampled};
 mod mix;
 pub use mix::{
@@ -841,6 +841,13 @@ pub enum Command {
     /// The internal feed's tempo, 30 to 300 beats a minute: the tempo, unless taps set it.
     /// The show file keeps it.
     SetInternalTempo { bpm: Bpm },
+    /// The source of the tempo that the operator selects: Number, Audio or VirtualDJ. The
+    /// show file keeps it. A tap has an effect only while it is Number, and it does not
+    /// select Number.
+    SetTempoSource {
+        #[cfg_attr(feature = "ts", ts(inline))]
+        source: TempoSource,
+    },
     /// A tap at the time the engine takes it: it marks a beat, and a second one 200 ms
     /// to 2 s later sets the tempo for every play, until `ReleaseTempo`.
     TapTempo,
@@ -919,6 +926,7 @@ impl Command {
             | Self::RemoveLayout { .. }
             | Self::SetOtherEnd { .. }
             | Self::SetInternalTempo { .. }
+            | Self::SetTempoSource { .. }
             | Self::AddGroupMaster { .. } => Kind::Edit,
             Self::SetOutput { .. }
             | Self::RemoveOutput { .. }
@@ -1125,6 +1133,10 @@ pub enum EngineCommand {
     ReleaseTempo,
     Feed {
         bpm: Bpm,
+    },
+    /// The operator selects the source of the tempo.
+    Select {
+        source: TempoSource,
     },
 }
 
@@ -1371,6 +1383,10 @@ impl State {
                 ..state
             }
             .retempo(),
+            EngineCommand::Select { source } => State {
+                clock: state.clock.select(source),
+                ..state
+            },
         }
     }
 

@@ -542,6 +542,10 @@ enum Change {
     Tempo {
         looks: Looks,
     },
+    /// The source of the tempo of `looks`: the clock follows it, and the show file keeps it.
+    TempoSource {
+        looks: Looks,
+    },
     /// Every property when `property` is `None`: the Release of the programmer.
     ReleaseProperty {
         property: Option<Property>,
@@ -990,6 +994,9 @@ impl Base {
             }
             LookCommand::SetTempo { bpm } => Change::Tempo {
                 looks: self.looks.with_tempo(bpm),
+            },
+            LookCommand::SetTempoSource { source } => Change::TempoSource {
+                looks: self.looks.with_tempo_source(source),
             },
         })
     }
@@ -1712,6 +1719,16 @@ impl Sender {
             }
             Change::Tempo { looks } => {
                 self.push(EngineCommand::Feed { bpm: looks.tempo() }, Brings::Nothing)?;
+                self.looks = Arc::new(looks);
+                Begun::Queued
+            }
+            Change::TempoSource { looks } => {
+                self.push(
+                    EngineCommand::Select {
+                        source: looks.tempo_source(),
+                    },
+                    Brings::Nothing,
+                )?;
                 self.looks = Arc::new(looks);
                 Begun::Queued
             }
@@ -3058,7 +3075,8 @@ impl Sender {
             | EngineCommand::Settle { .. }
             | EngineCommand::Tap
             | EngineCommand::ReleaseTempo
-            | EngineCommand::Feed { .. } => (None, false),
+            | EngineCommand::Feed { .. }
+            | EngineCommand::Select { .. } => (None, false),
         };
         let removes = matches!(command, EngineCommand::RemoveOutput { .. });
         // What goes back now: a start, the plan of a play in its slot; a new plan or a

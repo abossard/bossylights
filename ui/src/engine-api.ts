@@ -18,7 +18,7 @@ at_once?: boolean,
  * How much of the intensity of the cue shows, 255 full when not given: the level
  * of the fader of the cue stack (A 45).
  */
-level?: number, } } | { "EndFadeIn": { play: PlayId, } } | { "SetPlayLevel": { play: PlayId, level: number, } } | { "Go": { look: number, } } | { "Back": { play: PlayId, } } | { "StopLook": { play: PlayId, } } | { "ReleaseHold": { play: PlayId, } } | { "SetOtherEnd": { other_end: OtherEnd, } } | { "SetInternalTempo": { bpm: Bpm, } } | "TapTempo" | "ReleaseTempo";
+level?: number, } } | { "EndFadeIn": { play: PlayId, } } | { "SetPlayLevel": { play: PlayId, level: number, } } | { "Go": { look: number, } } | { "Back": { play: PlayId, } } | { "StopLook": { play: PlayId, } } | { "ReleaseHold": { play: PlayId, } } | { "SetOtherEnd": { other_end: OtherEnd, } } | { "SetInternalTempo": { bpm: Bpm, } } | { "SetTempoSource": { source: "Number" | "Audio" | "VirtualDJ", } } | "TapTempo" | "ReleaseTempo";
 
 export type ChannelNumbers = { universe: number, address: number, };
 
@@ -451,6 +451,10 @@ bpm: number,
  * The internal feed's tempo.
  */
 feed: Bpm, source: "Feed" | "OneTap" | "Tapped", 
+/**
+ * The source of the tempo that the operator selected.
+ */
+selected: "Number" | "Audio" | "VirtualDJ", 
 /**
  * Where the grid is, in beats: a whole number is a beat, a multiple of four a bar.
  */

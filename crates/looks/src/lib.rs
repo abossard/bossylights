@@ -23,7 +23,8 @@ use alloc::vec::Vec;
 use engine_core::{
     Bpm, Button, ChaseOrder, Cue, Definition, GridCell, HeldPress, LOOKS, LightRun, LookChaseOrder,
     LookFadeOut, LookPriority, LookSoloGroup, LookSpeed, LookTiming, MixRules, Playback, Press,
-    PriorityLevel, Real, Refusal, SavedLook, Speed, StackTiming, StoredLayout, Text, When,
+    PriorityLevel, Real, Refusal, SavedLook, Speed, StackTiming, StoredLayout, TempoSource, Text,
+    When,
 };
 use rig::Patch;
 
@@ -66,6 +67,8 @@ pub struct Looks {
     default_fade_out: Real,
     /// The internal tempo that the operator set: the show file keeps it.
     tempo: Bpm,
+    /// The source of the tempo that the operator selected: the show file keeps it.
+    tempo_source: TempoSource,
     /// The layouts that the operator stored, in the order of storing (A 72).
     layouts: Vec<StoredLayout>,
 }
@@ -447,6 +450,19 @@ impl Looks {
         }
     }
 
+    /// The source of the tempo that the operator selected, Number at first.
+    pub const fn tempo_source(&self) -> TempoSource {
+        self.tempo_source
+    }
+
+    /// The looks with the source of the tempo set to `source`.
+    pub fn with_tempo_source(&self, source: TempoSource) -> Self {
+        Self {
+            tempo_source: source,
+            ..self.clone()
+        }
+    }
+
     /// The layouts that the operator stored, in the order of storing (A 72). A layout of the
     /// desk that the operator stored in place is one of them, at the place of its storing (A 86).
     pub fn layouts(&self) -> impl Iterator<Item = StoredLayout> + '_ {
@@ -749,7 +765,7 @@ impl Looks {
 
     /// Restore the complete graph before following references, then the `pages` pages
     /// of Execute and its buttons, then the priority level, the Fade out, the solo group, the
-    /// order, the timing and the Speed of each look, the Default Fade out and the tempo. File order is by ID, so a child can occur after its
+    /// order, the timing and the Speed of each look, the Default Fade out, the tempo and its source. File order is by ID, so a child can occur after its
     /// parents.
     #[expect(
         clippy::too_many_arguments,
@@ -768,6 +784,7 @@ impl Looks {
         speeds: impl IntoIterator<Item = LookSpeed>,
         default_fade_out: Real,
         tempo: Bpm,
+        tempo_source: TempoSource,
         layouts: impl IntoIterator<Item = StoredLayout>,
         patch: &Patch,
     ) -> Result<Self, Unrestored> {
@@ -779,6 +796,7 @@ impl Looks {
         let mut all = Self {
             rules,
             tempo,
+            tempo_source,
             more_pages,
             ..Self::default()
         };

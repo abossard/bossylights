@@ -1,7 +1,7 @@
 import { createMemo, createSignal, For, Index, Show, type Accessor, type Signal } from "solid-js";
 import { Portal } from "solid-js/web";
 import type { Engine } from "./engine";
-import type { Button as Placed, ChaseOrder, Command, GridCell, HeldPress, Play, Playback, Press, PriorityLevel, Reply, Speed, StackTiming, When } from "./engine-api";
+import type { Button as Placed, ChaseOrder, Command, GridCell, HeldPress, Play, Playback, Press, PriorityLevel, Reading, Reply, Speed, StackTiming, When } from "./engine-api";
 import { commandError, inputTarget, masterLevel, masterPercent, Unread } from "./PlaybackControls";
 import { cellName, sameCell, secondsFault, usedBy } from "./Programmer";
 import { sizeFault } from "./Patch";
@@ -25,6 +25,9 @@ const PLAYBACKS: Playback[] = ["Button", "Fader"];
 
 /** The setting "Start" of a button in the options of a cue stack (A 134): Now, Beat and Bar, in this order. */
 const STARTS: When[] = ["Now", "Beat", "Bar"];
+
+/** The choice "Tempo source" beside the field "Tempo" (A 136): Number, Audio and VirtualDJ, in this order. */
+const TEMPO_SOURCES: Reading["selected"][] = ["Number", "Audio", "VirtualDJ"];
 
 /** The name of each setting of "Timing" in the options of a cue stack (A 54). */
 const TIMINGS: Record<StackTiming, string> = { Chase: "Chase timing", Cue: "Cue timing" };
@@ -129,6 +132,7 @@ type OptionField = "columns" | "rows" | "fadeOut" | "soloGroup" | `fadeIn ${numb
  * The setting "Speed" gives Half, Normal or Double (A 132). A new cue stack has Normal. At Half the Fade in and the Hold of each cue take twice as long, at Double half as long. The fields of the cues keep the times that you typed.
  * The field "Default Fade out" gives the Fade out of each new cue stack (A 41).
  * The field "Tempo" shows the tempo in charge, in whole beats per minute. A number sets the tempo, and ends the taps: a number outside 30 to 300 takes the nearest end. The button "Tap" sets the tempo on each beat (A 131).
+ * The choice "Tempo source" gives Number, Audio or VirtualDJ. A new desk has Number. A tap has an effect only while the source is Number, and a tap does not select Number (A 136).
  * While Lock is on (the line under the bar has it), the desk refuses Move, Add page, and a change of the size, of the setting "Press", of the setting "Held press", of the setting "Start" or of the choice "Playback" (A 36, A 43, A 134).
  * The other presses and the faders still work.
  * While Remove is pressed, a press on a button removes its cue stack, and Remove ends (A 31). The engine stops each play of a cue stack that runs or fades out at once.
@@ -366,6 +370,12 @@ export function Execute(props: { engine: Engine; mode: Signal<Mode | undefined>;
     if (clock()?.source === "Tapped") commands.push("ReleaseTempo");
     void send(commands);
   };
+  /** Selects the source of the tempo: Number, Audio or VirtualDJ (A 136). */
+  const setTempoSource = (name: string) => {
+    const source = TEMPO_SOURCES.find((each) => each === name);
+    if (source === undefined) return;
+    void send([{ SetTempoSource: { source } }]);
+  };
   const addPage = async () => {
     const next = pages() + 1;
     const why = layoutError(await props.engine.command("AddPage"));
@@ -474,6 +484,7 @@ export function Execute(props: { engine: Engine; mode: Signal<Mode | undefined>;
         <Field kind="text" label="Default Fade out" value={typedDefault() ?? String(props.engine.picture()?.default_fade_out ?? 0)} saves="enter or leave" refuse={secondsFault} {...offWith(off())} onText={(text) => void setDefaultFadeOut(text)} />
         <Field kind="number" label="Tempo" least={30} most={300} value={tempo()} saves="enter or leave" {...offWith(off())} onText={setTempo} />
         <Button label="Tap" {...offWith(off())} onPress={() => void send(["TapTempo"])} />
+        <Picker kind="segments" label="Tempo source" options={named(TEMPO_SOURCES)} picked={clock()?.selected ?? "Number"} {...offWith(off())} onPick={setTempoSource} />
         <Button kind="toggle" colour="danger" label="Remove" state={active("remove") ? "on" : "off"} {...offWith(off())} onPress={() => toggle("remove")} />
         <Button kind="toggle" label="Used by" state={active("usedBy") ? "on" : "off"} {...offWith(off())} onPress={() => toggle("usedBy")} />
       </div>

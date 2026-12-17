@@ -996,6 +996,64 @@ const FRAME_MS = 1000 / 60;
 /** The desk of a Start check: the page, its engine and engine time, the debug mode of its output in the UI, and the frames that the output sent. */
 type StartDesk = { page: Page; engine: string; clock: Clock; debug: Locator; output: () => Frame[] };
 
+/** The beat grid of the clock: at the engine time `t` it is at `beat` beats, and it goes on at `bpm` beats a minute. */
+type Grid = { t: number; beat: number; bpm: number };
+
+/** The choice "Tempo source" beside "Tempo" in Execute (M29). Number is the first value. */
+type Source = "Number" | "Audio" | "VirtualDJ";
+const SOURCES: Source[] = ["Number", "Audio", "VirtualDJ"];
+
+/** Runs `act`, a press in the UI, and gives the commands that the page sent. It waits until the engine has run the frame of each command: in virtual time each command runs 1 engine frame. */
+async function operated(desk: StartDesk, act: () => Promise<void>) {
+  const frames = (await query(desk.engine)).state.frame;
+  const commands = await sentBy(desk.page, act);
+  await expect.poll(async () => (await query(desk.engine)).state.frame).toBeGreaterThanOrEqual(frames + commands.length);
+  return commands;
+}
+
+/** Checks that Execute has the choice "Tempo source". A choice that is not there fails the test at once. */
+async function hasSourceChoice(execute: Locator) {
+  expect(await execute.getByRole("radiogroup", { name: "Tempo source", exact: true }).count(), "Execute has the choice Tempo source").toBe(1);
+}
+
+/** Checks the choice "Tempo source" in Execute: Number, Audio and VirtualDJ, and only `source` is selected. */
+async function expectSource(execute: Locator, source: Source) {
+  await hasSourceChoice(execute);
+  await expectChoice(execute, "Tempo source", SOURCES, source);
+}
+
+/** The operator presses `source` in the choice "Tempo source". The choice shows it. */
+async function selectSource(desk: StartDesk, execute: Locator, source: Source) {
+  await hasSourceChoice(execute);
+  await operated(desk, () => choose(execute, "Tempo source", source));
+  await expectSource(execute, source);
+}
+
+/** The operator presses Tap twice, with 400 ms of engine time between the frame of the first and the second press. The taps are 25 frames apart: 416.67 ms, which is 144 beats a minute. */
+async function tapTwice(desk: StartDesk, tap: Locator) {
+  expect(await operated(desk, () => tap.click()), "a press on Tap sends one tap").toEqual(["TapTempo"]);
+  await desk.clock.advance(400);
+  expect(await operated(desk, () => tap.click()), "a press on Tap sends one tap").toEqual(["TapTempo"]);
+}
+
+/** Moves the engine time on to a quarter beat after a beat of `grid`: no tap of the test comes on a beat of the grid. */
+async function toQuarterBeat(clock: Clock, grid: Grid) {
+  const beats = grid.beat + (((await clock.now()) - grid.t) * grid.bpm) / 60_000;
+  await clock.advance(Math.ceil(((Math.floor(beats) + 1.25 - beats) * 60_000) / grid.bpm));
+}
+
+/** The operator saves the show as the file `file` with "Save as…" in Show file. */
+async function saveAs(page: Page, file: string) {
+  await useLayout(page, "Outputs");
+  const showFile = page.getByRole("region", { name: "Show file", exact: true });
+  await showFile.getByRole("button", { name: "Save as…", exact: true }).click();
+  await showFile.getByRole("textbox", { name: "New file on the engine", exact: true }).fill(file);
+  await showFile.getByRole("button", { name: "Save here", exact: true }).click();
+  await expect(showFile.getByRole("textbox", { name: "New file on the engine", exact: true })).toHaveCount(0);
+  await expect(showFile.getByRole("alert")).toHaveCount(0);
+  await expect(showFile.getByRole("status")).toHaveText("Autosave on");
+}
+
 /** Checks that the options of a cue stack have the choice "Start". A choice that is not there fails the test at once. */
 async function hasStartChoice(options: Locator) {
   expect(await options.getByRole("radiogroup", { name: "Start", exact: true }).count(), "the options of the cue stack have the choice Start").toBe(1);
@@ -1044,13 +1102,24 @@ async function setSoloGroup(execute: Locator, name: string, group: string) {
  * - Beat or Bar: in the first frame on the next beat or the next bar, and not before. Each frame before it sends `from`, also on each beat before the bar. The first frame that is not `from` is `to`
  *   in all channels, so a cue stack that the start stops in a solo group stops in the same frame. A bar has 4 beats.
  * The time is the engine time: the test moves it on with the clock, and compares the time of the frames with the time of the beat.
+ * The beat is the beat of the grid that the engine reports. With `held` it is the beat of the grid `held`, which the test marked before, and the engine must report this grid:
+ * the frame is then on the beat of a grid that nothing moved in between. It gives the grid at the press: its engine time and its beat.
  */
-async function expectStartAt(desk: StartDesk, button: Locator, start: Start, from: Lit, to: Lit) {
-  const { page, engine, clock, debug, output } = desk;
+async function expectStartAt(desk: StartDesk, button: Locator, start: Start, from: Lit, to: Lit, held?: Grid): Promise<Grid> {
+  const { engine, clock, debug, output } = desk;
   const unit = BEATS_BETWEEN[start];
-  const place = (await query(engine)).state.clock;
+  const gridNow = async (): Promise<Grid> => {
+    const t = await clock.now();
+    const reading = (await query(engine)).state.clock;
+    if (held === undefined) return { t, beat: reading.beat, bpm: reading.bpm };
+    const beat = held.beat + ((t - held.t) * held.bpm) / 60_000;
+    expect(reading.bpm, `${start}: the tempo stays ${held.bpm} beats a minute`).toBeCloseTo(held.bpm, 6);
+    expect(Math.abs(reading.beat - beat), `${start}: the beat grid of the engine does not move`).toBeLessThanOrEqual((FRAME_MS * held.bpm) / 60_000 + 1e-6);
+    return { t, beat, bpm: held.bpm };
+  };
+  const place = await gridNow();
   await clock.advance(Math.ceil((((Math.floor(place.beat / unit) + 1) * unit + 0.25 - place.beat) * 60_000) / place.bpm));
-  const { beat: before, bpm } = (await query(engine)).state.clock;
+  const { beat: before, bpm } = await gridNow();
   expect(before % unit, `${start}: the press comes a quarter beat after a beat`).toBeGreaterThan(0.2);
   expect(before % unit, `${start}: the press comes a quarter beat after a beat`).toBeLessThan(0.3);
   expect((await litAt(engine)).lit, `${start}: the output before the press`).toEqual(from);
@@ -1058,11 +1127,8 @@ async function expectStartAt(desk: StartDesk, button: Locator, start: Start, fro
 
   // The tap sends the press and the release of the button. In virtual time each command runs 1 engine frame, so the engine has run them when its frame count shows it.
   const first = output().length;
-  const frames = (await query(engine)).state.frame;
-  const commands = await sentBy(page, () => button.click());
-  await expect.poll(async () => (await query(engine)).state.frame).toBeGreaterThanOrEqual(frames + commands.length);
-  const pressed = await clock.now();
-  const { beat: now } = (await query(engine)).state.clock;
+  await operated(desk, () => button.click());
+  const { t: pressed, beat: now } = await gridNow();
   const target = Math.ceil(before / unit) * unit;
   const wait = ((target - now) * 60_000) / bpm;
   let moved = 0;
@@ -1095,6 +1161,7 @@ async function expectStartAt(desk: StartDesk, button: Locator, start: Start, fro
   }
   await expect(button).toHaveAttribute("aria-pressed", "true");
   await expectLit(debug, to);
+  return { t: pressed, beat: now, bpm };
 }
 
 // BUTTON-START (M10, Q30, Q33, Q40): each button has the setting "Start": Now, Beat or Bar. A new button has Now.
@@ -1105,7 +1172,16 @@ async function expectStartAt(desk: StartDesk, button: Locator, start: Start, fro
 // the UV wash goes to 0 in the same frame in which the Mover gets 128. The show file keeps the Start of each button: a new engine opens it, and each button has its Start and gives the same output.
 // The decision for a missing decision, which the build agent adds to DECISIONS.md:
 // (A 134) The options of a cue stack have the choice "Start" with Now, Beat and Bar, as the choice "Press" (A 35). A new button has Now. A tap on a button with Beat or Bar starts its cue stack on the next beat or bar of the tempo, and not before.
-test("Each button has the choice Start in the options of its cue stack: Now, Beat or Bar. A tap between beats starts the cue stack at the DMX output on the next beat or bar, and not before. The show file keeps the Start of each button", { tag: ["@BUTTON-START"] }, async ({ page, engine, clock, frames, network, show, reopen }, testInfo) => {
+// SOURCE-CHOICE (M29) continues with Cue stack 2 (Beat, Toggle). Execute has the choice "Tempo source" beside the field Tempo, with Number, Audio and VirtualDJ. A new desk has Number.
+// The operator selects Audio, and then VirtualDJ. No beat of a source comes, so the beat grid of the clock goes on at 60 beats a minute, where it was.
+// The operator taps twice a quarter beat after a beat. The taps change nothing: the choice stays on the source, the tempo stays 60, and Cue stack 2 starts at the DMX output in the first frame on the next beat of the grid from before the taps.
+// Then the operator selects Number. The tempo is still 60, and the same two taps give 144 beats a minute (A 131). Cue stack 2 starts on the next beat of the new grid.
+// The operator types 60, selects Audio and saves the show with "Save as…". A new engine opens it. The choice shows Audio, the starts of the buttons give the same output as before, and the same two taps again change nothing.
+// The decision for a missing decision, which the build agent adds to DECISIONS.md:
+// (A 136) Execute has the choice "Tempo source" beside the field "Tempo": the group of buttons "Tempo source" with Number, Audio and VirtualDJ, as the choice "Start" (A 134). A new desk has Number.
+// The button "Tap" stays on with each source and sends its tap. The clock drops the tap while the source is not Number. A dropped tap does not align the beat grid, does not change the tempo and leaves nothing for a later tap.
+// A source that has sent no beat yet leaves the beat grid and the tempo as they are. The show file keeps the source and the tempo of the number.
+test("Each button has the choice Start in the options of its cue stack: Now, Beat or Bar. A tap between beats starts the cue stack at the DMX output on the next beat or bar, and not before. Execute has the choice Tempo source: while it is Audio or VirtualDJ, two taps do not move the DMX frame in which a button starts on the beat, and with Number they do. The show file keeps the Start of each button and the Tempo source", { tag: ["@BUTTON-START", "@SOURCE-CHOICE"] }, async ({ page, engine, clock, frames, network, reopen }, testInfo) => {
   const device = await network.plug("Strip");
   const output = () => frames().filter((frame) => frame.device === device.name);
   await page.goto(`/?engine=ws://${engine}/api`);
@@ -1163,14 +1239,52 @@ test("Each button has the choice Start in the options of its cue stack: Now, Bea
   await expectOutput(engine, debug, UV_FULL);
 
   // A tap on Cue stack 2 a quarter beat after a beat: the UV wash stays at 255 until the next beat. On the beat the first frame that is not UV_FULL has the Mover at 128 and the UV wash at 0.
-  await expectStartAt(desk, second, "Beat", UV_FULL, MOVER_HALF);
+  const grid = await expectStartAt(desk, second, "Beat", UV_FULL, MOVER_HALF);
   await expect(first).toHaveAttribute("aria-pressed", "false");
 
-  // The engine saves in the background, and each save holds each change before it. The last change is the solo group of Cue stack 2.
+  // Execute has the choice "Tempo source": Number is selected. Cue stack 2 stops, and the output is at rest.
+  const tap = execute.getByRole("button", { name: "Tap", exact: true });
+  await expectSource(execute, "Number");
+  await toggle(second, false);
+  await expectOutput(engine, debug, REST);
+
+  // Audio and VirtualDJ, one after the other: the tempo stays 60 and the grid does not move, also with two taps a quarter beat after a beat. The taps do not select Number.
+  // Cue stack 2 starts in the first frame on the next beat of the grid from before the taps, and not before.
+  for (const source of ["Audio", "VirtualDJ"] as const) {
+    await selectSource(desk, execute, source);
+    await toQuarterBeat(clock, grid);
+    await tapTwice(desk, tap);
+    await expectSource(execute, source);
+    await expectStartAt(desk, second, "Beat", REST, MOVER_HALF, grid);
+    await toggle(second, false);
+    await expectOutput(engine, debug, REST);
+  }
+
+  // Number: the tempo is still 60, as the taps before left nothing. Two taps now give 144 beats a minute, as in TEMPO-TAP, and the field shows it.
+  // Cue stack 2 starts in the first frame on the next beat of the grid of 144 beats a minute.
+  await selectSource(desk, execute, "Number");
+  expect((await query(engine)).state.clock.bpm, "the taps while the source was not Number left no tempo").toBeCloseTo(60, 6);
+  await tapTwice(desk, tap);
+  await expectSource(execute, "Number");
+  expect((await query(engine)).state.clock.bpm, "two taps 25 frames apart with Number give 144 beats a minute").toBeCloseTo(144, 0);
+  await expect.poll(async () => Number(await tempo.inputValue())).toBeCloseTo(144, 0);
+  await expectStartAt(desk, second, "Beat", REST, MOVER_HALF);
+  await toggle(second, false);
+  await expectOutput(engine, debug, REST);
+
+  // The operator types 60: this ends the taps (A 131). Then the operator selects Audio. The show file keeps it.
+  await setField(tempo, 60);
+  await expect(tempo).toHaveValue("60");
+  await expect.poll(async () => (await query(engine)).state.clock.bpm).toBe(60);
+  await selectSource(desk, execute, "Audio");
+
+  // The operator saves the show with "Save as…": the file holds each change before. The last change is the Tempo source, and the one before is the solo group of Cue stack 2.
   // The desk opens a copy of the show file in a new engine. The output is at rest, and Cue stack 1 and Cue stack 2 do not run.
-  await expect.poll(() => (readFileSync(show, "utf8").match(/"Front"/g) ?? []).length).toBeGreaterThanOrEqual(2);
+  const saved = testInfo.outputPath("starts.bossylights");
+  await saveAs(page, saved);
+  await expect.poll(() => (readFileSync(saved, "utf8").match(/"Front"/g) ?? []).length).toBeGreaterThanOrEqual(2);
   const copy = testInfo.outputPath("reopened-starts.bossylights");
-  copyFileSync(show, copy);
+  copyFileSync(saved, copy);
   const { engine: AGAIN, clock: clockAgain } = await reopen(copy);
   await page.goto(`/?engine=ws://${AGAIN}/api`);
   await expect(page.getByTestId("status")).toHaveText("connected");
@@ -1187,9 +1301,21 @@ test("Each button has the choice Start in the options of its cue stack: Now, Bea
   await expectStartChoice(await optionsOfButton(execute, "Cue stack 2"), "Beat");
   await closeOptions(execute);
 
+  // The show file keeps the Tempo source: Audio. The tempo is 60.
+  await expectSource(execute, "Audio");
+  await expect.poll(async () => (await query(AGAIN)).state.clock.bpm).toBe(60);
+
   // The same taps give the same output as before the save: Cue stack 1 starts on the next bar, and then Cue stack 2 takes its place on the next beat.
   await expectStartAt(opened, first, "Bar", REST, UV_FULL);
-  await expectStartAt(opened, second, "Beat", UV_FULL, MOVER_HALF);
+  const gridAgain = await expectStartAt(opened, second, "Beat", UV_FULL, MOVER_HALF);
+  await toggle(second, false);
+  await expectOutput(AGAIN, debugAgain, REST);
+
+  // With Audio two taps change nothing in the new engine too: Cue stack 2 starts on the next beat of the grid from before the taps, and the choice stays on Audio.
+  await toQuarterBeat(clockAgain, gridAgain);
+  await tapTwice(opened, tap);
+  await expectSource(execute, "Audio");
+  await expectStartAt(opened, second, "Beat", REST, MOVER_HALF, gridAgain);
   await toggle(second, false);
   await expectOutput(AGAIN, debugAgain, REST);
 });
