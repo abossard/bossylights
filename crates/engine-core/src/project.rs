@@ -510,6 +510,15 @@ impl Project {
                     rows,
                 }),
                 Command::AddPage => look_effect(LookCommand::AddPage),
+                Command::PutControl {
+                    page,
+                    cell,
+                    control,
+                } => look_effect(LookCommand::PutControl {
+                    page,
+                    cell,
+                    control,
+                }),
                 Command::SetButtonPress { look, press } => {
                     look_effect(LookCommand::SetButtonPress { look, press })
                 }

@@ -30,6 +30,9 @@ export const masterLevel = (percent: number): number => Math.round((percent * 25
 /** The percent that a master fader shows for the byte that the engine reports. */
 export const masterPercent = (level: number): number => Math.round((level * 100) / 255);
 
+/** The name of the fader of the group master of `group`, in Masters and in a cell of Execute (A 37, A 138). */
+export const masterName = (group: string): string => `Group master of ${group}`;
+
 /** The next press can use an unanswered command. The first picture after its reply restores the engine as its input. */
 export function inputTarget<T>(props: ConnectedControl) {
   let target: Target<T> = { sent: 0 };
@@ -210,7 +213,7 @@ export function PlaybackControls(props: { engine: Engine }) {
         {/* By name, so that a fader keeps its sent value and its focus when a new picture comes. */}
         <For each={masters().map((master) => master.group)}>
           {(group) => (
-            <MasterFader engine={props.engine} session={session} label={`Group master of ${group}`} level={levelOf(group)}
+            <MasterFader engine={props.engine} session={session} label={masterName(group)} level={levelOf(group)}
               command={(level) => ({ SetGroupMaster: { group, level } })} />
           )}
         </For>

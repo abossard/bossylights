@@ -1,5 +1,6 @@
 //! The saved look graph, its immutable playback plans, the button of each cue stack in
-//! Execute, the priority level of each look and the layouts that the operator stored. Edits compile off the tick thread. A new
+//! Execute, the controls in the other cells of Execute, the priority level of each look and
+//! the layouts that the operator stored. Edits compile off the tick thread. A new
 //! revision shares every plan outside the edited look's parent chain.
 
 #![no_std]
@@ -21,10 +22,10 @@ use alloc::collections::{BTreeMap, BTreeSet};
 use alloc::sync::Arc;
 use alloc::vec::Vec;
 use engine_core::{
-    Bpm, Button, ChaseOrder, Cue, Definition, GridCell, HeldPress, LOOKS, LightRun, LookChaseOrder,
-    LookFadeOut, LookPriority, LookSoloGroup, LookSpeed, LookTiming, MixRules, Playback, Press,
-    PriorityLevel, Real, Refusal, SavedLook, Speed, StackTiming, StoredLayout, TempoSource, Text,
-    When,
+    Bpm, Button, CellControl, ChaseOrder, Cue, Definition, ExecuteControl, GridCell, HeldPress,
+    LOOKS, LightRun, LookChaseOrder, LookFadeOut, LookPriority, LookSoloGroup, LookSpeed,
+    LookTiming, MixRules, Playback, Press, PriorityLevel, Real, Refusal, SavedLook, Speed,
+    StackTiming, StoredLayout, TempoSource, Text, When,
 };
 use rig::Patch;
 
@@ -59,6 +60,9 @@ pub struct Looks {
     rules: MixRules,
     /// The button of each cue stack in Execute, by look.
     buttons: BTreeMap<u16, Button>,
+    /// The controls in the cells of Execute that are not a cue stack, in the order of
+    /// putting (A 138). Each group master has one at most.
+    controls: Vec<ExecuteControl>,
     /// The pages of Execute after Page 1.
     more_pages: u16,
     /// The options of each cue stack that the operator set, by look.
@@ -128,15 +132,36 @@ impl Looks {
         self.buttons.get(&look).copied()
     }
 
+    /// The controls in the cells of Execute that are not a cue stack, in the order of
+    /// putting (A 138).
+    pub fn controls(&self) -> impl Iterator<Item = ExecuteControl> + '_ {
+        self.controls.iter().copied()
+    }
+
     /// The number of pages of Execute: at least 1.
     pub const fn pages(&self) -> u16 {
         self.more_pages + 1
     }
 
-    /// The first cell that no button fills: its page and the cell. Page by page, and row
-    /// by row on a page (A 22).
+    /// Whether a button or a control fills the cell `cell` of the page `page`.
+    fn taken(&self, page: u16, cell: GridCell) -> bool {
+        self.buttons.values().any(|button| button.fills(page, cell))
+            || self
+                .controls
+                .iter()
+                .any(|control| control.page == page && control.cell == cell)
+    }
+
+    /// The first cell that no button and no control fills: its page and the cell. Page by
+    /// page, and row by row on a page (A 22).
     pub fn free_cell(&self) -> Option<(u16, GridCell)> {
-        Button::free_cell(self.pages(), self.buttons.values().copied())
+        (1..=self.pages())
+            .flat_map(|page| {
+                (1..=Button::ROWS).flat_map(move |row| {
+                    (1..=Button::COLUMNS).map(move |column| (page, GridCell(column, row)))
+                })
+            })
+            .find(|&(page, cell)| !self.taken(page, cell))
     }
 
     /// Put the button of the cue stack `button.look` on its page and cell, with its size.
@@ -156,11 +181,47 @@ impl Looks {
             .buttons
             .values()
             .any(|other| other.look != button.look && other.overlaps(button))
+            || self
+                .controls
+                .iter()
+                .any(|control| button.fills(control.page, control.cell))
         {
             return Err(Refusal::CellTaken);
         }
         let mut next = self.clone();
         next.buttons.insert(button.look, button);
+        Ok(next)
+    }
+
+    /// Put `control` on `cell` of `page`, a free cell (A 138). A group master has one cell at
+    /// most: a group master that has a cell leaves it. `NoSuchGroup` when the group of a group
+    /// master has no group master in `patch`.
+    pub fn put_control(
+        &self,
+        page: u16,
+        cell: GridCell,
+        control: CellControl,
+        patch: &Patch,
+    ) -> Result<Self, Refusal> {
+        match control {
+            CellControl::GroupMaster { group } => patch.group_master_slot(group.as_str())?,
+        };
+        if !(1..=self.pages()).contains(&page)
+            || !(1..=Button::COLUMNS).contains(&cell.0)
+            || !(1..=Button::ROWS).contains(&cell.1)
+        {
+            return Err(Refusal::OutsideGrid);
+        }
+        let mut next = self.clone();
+        next.controls.retain(|other| other.control != control);
+        if next.taken(page, cell) {
+            return Err(Refusal::CellTaken);
+        }
+        next.controls.push(ExecuteControl {
+            page,
+            cell,
+            control,
+        });
         Ok(next)
     }
 
@@ -764,7 +825,7 @@ impl Looks {
     }
 
     /// Restore the complete graph before following references, then the `pages` pages
-    /// of Execute and its buttons, then the priority level, the Fade out, the solo group, the
+    /// of Execute, its buttons and its controls, then the priority level, the Fade out, the solo group, the
     /// order, the timing and the Speed of each look, the Default Fade out, the tempo and its source. File order is by ID, so a child can occur after its
     /// parents.
     #[expect(
@@ -775,6 +836,7 @@ impl Looks {
         saved: impl IntoIterator<Item = SavedLook>,
         rules: MixRules,
         buttons: impl IntoIterator<Item = Button>,
+        controls: impl IntoIterator<Item = ExecuteControl>,
         pages: u16,
         priorities: impl IntoIterator<Item = LookPriority>,
         fade_outs: impl IntoIterator<Item = LookFadeOut>,
@@ -830,6 +892,10 @@ impl Looks {
             .map_err(Unrestored::Refused)?;
         let all = buttons.into_iter().try_fold(all, |all, button| {
             all.place(button).map_err(Unrestored::Refused)
+        })?;
+        let all = controls.into_iter().try_fold(all, |all, at| {
+            all.put_control(at.page, at.cell, at.control, patch)
+                .map_err(Unrestored::Refused)
         })?;
         let all = priorities.into_iter().try_fold(all, |all, row| {
             all.prioritise(row.look, row.priority)
@@ -896,10 +962,13 @@ impl Looks {
 
     /// The whole graph without the group entries of the removed group `group`, compiled
     /// against `patch`, the patch without it: each cue loses its group entry for the group,
-    /// as a group master goes with its group (A 38). A failed rebind names the definition
-    /// that would no longer play.
+    /// and the cell of its group master in Execute is free, as a group master goes with its
+    /// group (A 38). A failed rebind names the definition that would no longer play.
     pub fn without_group(&self, group: Text, patch: &Patch) -> Result<Self, Refusal> {
-        self.pruned(patch, |cue| cue.without_group(group))
+        let mut next = self.pruned(patch, |cue| cue.without_group(group))?;
+        next.controls
+            .retain(|at| at.control != CellControl::GroupMaster { group });
+        Ok(next)
     }
 
     /// The whole graph with each cue as `prune` gives it, compiled against `patch`.

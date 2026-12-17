@@ -7,6 +7,9 @@ export type RecordOption = Extract<Reply, { Picture: unknown }>["Picture"]["reco
 /** The Speed of one saved cue stack (A 132). */
 export type LookSpeed = Extract<Reply, { Picture: unknown }>["Picture"]["speeds"][number];
 
+/** A control in a cell of Execute that is not a cue stack, on its page and its cell (A 138). */
+export type ExecuteControl = Extract<Reply, { Picture: unknown }>["Picture"]["controls"][number];
+
 /** What the desk reads of the state: the frame number, Blackout and its hold, the Grand Master, the outputs, the plays and the clock (`isState`). */
 type StateRead = Pick<State, "frame" | "blackout" | "blackout_hold" | "master" | "outputs" | "plays" | "clock">;
 
@@ -22,6 +25,8 @@ export interface Picture {
   looks: SavedLook[];
   /** The page, the cell and the size of each button in Execute. */
   buttons: Button[];
+  /** The page, the cell and the group master of each control in a cell of Execute that is not a cue stack (A 138). */
+  controls: ExecuteControl[];
   /** The number of pages of Execute. */
   pages: number;
   /** Whether Execute is locked (Q23). */
@@ -145,6 +150,13 @@ const isButton = (button: unknown): boolean =>
 
 const isButtons = (buttons: unknown): boolean => Array.isArray(buttons) && buttons.every(isButton);
 
+/** Execute reads the page and the cell of each control that is not a cue stack, and the group of its group master (A 138). */
+const isControl = (control: unknown): boolean =>
+  isObject(control) && isPage(control.page) && Array.isArray(control.cell) && control.cell.length === 2 && control.cell.every(Number.isSafeInteger) &&
+  singleTag(control.control) && isObject(control.control.GroupMaster) && typeof control.control.GroupMaster.group === "string";
+
+const isControls = (controls: unknown): boolean => Array.isArray(controls) && controls.every(isControl);
+
 const isLevel = (level: unknown): boolean => level === "Low" || level === "Normal" || level === "High";
 
 /** The options of a cue stack read its priority level. */
@@ -174,6 +186,7 @@ const isSpeeds = (speeds: unknown): boolean =>
 /** Each part of Execute in a reply, with its check (FR10.1). */
 const EXECUTE = {
   buttons: isButtons,
+  controls: isControls,
   pages: isPage,
   locked: (locked: unknown): boolean => typeof locked === "boolean",
   priorities: isPriorities,
@@ -441,6 +454,7 @@ const blank = (library: Library): Picture => ({
   frame: [],
   looks: [],
   buttons: [],
+  controls: [],
   pages: 1,
   locked: false,
   priorities: [],

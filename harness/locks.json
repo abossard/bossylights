@@ -211,7 +211,7 @@
   "e2e/workflows/fixture-options.spec.ts": "15565f83323b7024004d4295b5dbff34c7c4eccfaf697929dfddf287ddfbb09c",
   "e2e/workflows/groups.spec.ts": "5176337959787794895b686927627faa8a16ac4c8756369faf2ac3f9f4d0ee3f",
   "e2e/workflows/library-same-frame.spec.ts": "fb2f290b2e06630a6268d35bc4fc2fa89743ad0e438df3ec8359a4ae06e81dc4",
-  "e2e/workflows/masters.spec.ts": "155108b2c6e446e967f25e1ba116d36dfa2b2346d44e752389d7dbb233559bbb",
+  "e2e/workflows/masters.spec.ts": "085b733617bcc0b3f7b47e232afc3ae8d513aa8b3d4d4296d17741e7fb7792a7",
   "e2e/workflows/note-plan.spec.ts": "577e551289d3364019d7edbdd099a0b22494e760448710fb020b67d5e47c799e",
   "e2e/workflows/other-end.spec.ts": "84481b6c4f2b60e771a265ed5744aba8c62ce16b2b5c9a8e3fa5594b9ac680fa",
   "e2e/workflows/output-lamp.spec.ts": "e41f6f735e5875b670d5daabf028c6f0ee05131b1891af5d4ba2ead1a1a1f7a7",

@@ -33,6 +33,9 @@
 //!   "execute": [
 //!     {"look":1,"page":2,"cell":[3,2],"columns":2,"rows":1,"press":"Hybrid","held":"AtOnce","playback":"Button","start":"Now"}
 //!   ],
+//!   "controls": [
+//!     {"page":1,"cell":[1,1],"control":{"GroupMaster":{"group":"front"}}}
+//!   ],
 //!   "priorities": [
 //!     {"look":1,"priority":"High"}
 //!   ],
@@ -81,6 +84,7 @@
 //! | `position_palettes` | in the order they were made, each with the position of each light that it holds, by light number (M8). Only when there is one |
 //! | `looks` | each saved look by number: its name and a Wave or a cue. A cue stack has one row for each cue, one after the other, Cue 1 first, each with the number and the name of the cue stack. A cue holds an entry for each run of lights with the same values, in real units, and the slot of each gobo wheel in `gobos`. It holds a group entry in `groups` for each group that it refers to, with the name of the group in `group` and its values: no `groups` when there is none (M6). It also holds its Fade in in seconds in `fade_in`: 0 when there is none, its Hold in seconds in `hold`: 1 when there is none (A 49), and its note in `note`: empty when there is none (A 57). A cue that refers to a cue stack holds no entries, and the number of that cue stack in `refers_to` (A 60). The file holds at most `LOOKS` rows |
 //! | `execute` | the button of each cue stack, by look: its page of Execute, the cell of its top left corner, its size in columns and rows, what a press does, how a held press plays (A 42), whether it is a button or a fader (A 44), and when a press starts its cue stack: Now, Beat or Bar (A 134). Only when Execute has a button |
+//! | `controls` | each control in a cell of Execute that is not a cue stack, in the order of putting: its page, its cell and the group of its group master (A 138). Each group master has one at most. Only when Execute has one |
 //! | `priorities` | the priority level of each look that is not Normal, by look (M14, M16). Only when there is one |
 //! | `fade_outs` | the Fade out of each look that is not 0, in seconds, by look (M21, A 40). Only when there is one |
 //! | `solo_groups` | the solo group of each look in a solo group, by look (A 48). Only when there is one |
@@ -102,7 +106,7 @@
 //!
 //! A file is at most [`MOST_BYTES`] long: one over it is not read, and neither is one
 //! whose patch and looks would be written back over it. A patch kept in a file ([`LIMIT`])
-//! reserves [`LOOKS_ROOM`] for look rows, settings, buttons, priority levels, Fade outs, solo groups, orders, timings, Speeds, the Default Fade out, the tempo, its source and layouts and [`OUTPUTS_ROOM`] for the outputs. Longer sequence and cue rows share the
+//! reserves [`LOOKS_ROOM`] for look rows, settings, buttons, controls of Execute, priority levels, Fade outs, solo groups, orders, timings, Speeds, the Default Fade out, the tempo, its source and layouts and [`OUTPUTS_ROOM`] for the outputs. Longer sequence and cue rows share the
 //! remaining space with the patch. Edits on either side keep the next save in bounds.
 
 #![no_std]
@@ -123,11 +127,11 @@ use alloc::sync::Arc;
 use alloc::vec::Vec;
 use core::num::NonZeroU16;
 use engine_core::{
-    Bpm, Button, ChannelNumbers, ChaseOrder, Command, Cue, FixtureOptions, GROUP_MASTERS, Grid,
-    GridCell, LOOKS, LookChaseOrder, LookFadeOut, LookPriority, LookSoloGroup, LookSpeed,
-    LookTiming, MAX_OUTPUTS, Member, Members, MixRules, OtherEnd, OutputKind, OutputNumber,
-    PatchCommand, Position, PriorityLevel, Rate, Real, Refusal, Rgb, RunNumbers, SavedLook, Speed,
-    StackTiming, StoredLayout, TempoSource, Text, Unopened,
+    Bpm, Button, ChannelNumbers, ChaseOrder, Command, Cue, ExecuteControl, FixtureOptions,
+    GROUP_MASTERS, Grid, GridCell, LOOKS, LookChaseOrder, LookFadeOut, LookPriority, LookSoloGroup,
+    LookSpeed, LookTiming, MAX_OUTPUTS, Member, Members, MixRules, OtherEnd, OutputKind,
+    OutputNumber, PatchCommand, Position, PriorityLevel, Rate, Real, Refusal, Rgb, RunNumbers,
+    SavedLook, Speed, StackTiming, StoredLayout, TempoSource, Text, Unopened,
 };
 use fixture_library::Mode;
 use looks::{Looks, Unrestored};
@@ -194,6 +198,15 @@ const PAGES_MOST: usize = "\n  \"pages\": 65535,".len();
 pub const EXECUTE_ROOM: usize =
     Parts::optional_len("execute", LOOKS, LOOKS * BUTTON_MOST) + PAGES_MOST;
 
+/// The longest line of a control of Execute, with the fully escaped name of its group.
+const CONTROL_MOST: usize =
+    r#"{"page":65535,"cell":[8,8],"control":{"GroupMaster":{"group":""}}}"#.len() + 6 * Text::MOST;
+
+/// The space guaranteed for the controls of Execute: one for each group master, as a group
+/// master has one cell at most (A 138), and the separators.
+pub const CONTROLS_ROOM: usize =
+    Parts::optional_len("controls", GROUP_MASTERS, GROUP_MASTERS * CONTROL_MOST);
+
 /// The longest line of a priority level: the file has no line for Normal.
 const PRIORITY_MOST: usize = r#"{"look":65535,"priority":"High"}"#.len();
 
@@ -254,10 +267,12 @@ pub const LAYOUTS_ROOM: usize = Parts::optional_len(
     StoredLayout::ROOM * LAYOUT_MOST,
 );
 
-/// The space guaranteed beside the look rows: settings, buttons, priority levels, Fade
-/// outs, solo groups, orders, timings, Speeds, the Default Fade out, the tempo, its source and the stored layouts.
+/// The space guaranteed beside the look rows: settings, buttons, controls of Execute,
+/// priority levels, Fade outs, solo groups, orders, timings, Speeds, the Default Fade out,
+/// the tempo, its source and the stored layouts.
 pub const BESIDE_ROWS_ROOM: usize = RULES_MOST
     + EXECUTE_ROOM
+    + CONTROLS_ROOM
     + PRIORITIES_ROOM
     + FADE_OUTS_ROOM
     + SOLO_GROUPS_ROOM
@@ -320,6 +335,9 @@ struct Parts {
     looks: Vec<String>,
     /// The buttons of Execute: the file has no `execute` key when there are none.
     execute: Vec<String>,
+    /// The controls of Execute that are not a cue stack: the file has no `controls` key
+    /// when there are none.
+    controls: Vec<String>,
     /// The priority level of each look that is not Normal: the file has no `priorities`
     /// key when there are none.
     priorities: Vec<String>,
@@ -391,7 +409,7 @@ impl Parts {
     /// The length of the file: the same as `self.text().len()`, without making it.
     fn len(&self) -> usize {
         let base = Self::frame(
-            "", "", "", "", "", "", "", "", "", "", "", "", "", "", "", "", "", "", "", "", "",
+            "", "", "", "", "", "", "", "", "", "", "", "", "", "", "", "", "", "", "", "", "", "",
         )
         .len();
         let optional = |key: &str, lines: &[String]| {
@@ -414,6 +432,7 @@ impl Parts {
             + optional("colour_palettes", &self.colour_palettes)
             + optional("position_palettes", &self.position_palettes)
             + optional("execute", &self.execute)
+            + optional("controls", &self.controls)
             + optional("priorities", &self.priorities)
             + optional("fade_outs", &self.fade_outs)
             + optional("solo_groups", &self.solo_groups)
@@ -438,7 +457,7 @@ impl Parts {
             )
     }
 
-    /// The text of the file. `masters`, `colours`, `positions`, `execute`, `priorities`,
+    /// The text of the file. `masters`, `colours`, `positions`, `execute`, `controls`, `priorities`,
     /// `fade_outs`, `solo_groups`, `chase_orders`, `timings`, `speeds` and `layouts` are lines of [`Self::optional`], and `pages`, `default_fade_out`, `tempo` and `tempo_source` are
     /// each empty or a line.
     #[expect(
@@ -453,6 +472,7 @@ impl Parts {
         positions: &str,
         looks: &str,
         execute: &str,
+        controls: &str,
         priorities: &str,
         fade_outs: &str,
         solo_groups: &str,
@@ -469,7 +489,7 @@ impl Parts {
         outputs: &str,
     ) -> String {
         format!(
-            "{{\n  \"patch\": {patch},\n  \"groups\": {groups},{masters}{colours}{positions}\n  \"looks\": {looks},{execute}{priorities}{fade_outs}{solo_groups}{chase_orders}{timings}{speeds}{pages}{default_fade_out}{tempo}{tempo_source}{layouts}\n  \"rules\": {rules},\n  \"modes\": {modes},\n  \"outputs\": {outputs}\n}}\n",
+            "{{\n  \"patch\": {patch},\n  \"groups\": {groups},{masters}{colours}{positions}\n  \"looks\": {looks},{execute}{controls}{priorities}{fade_outs}{solo_groups}{chase_orders}{timings}{speeds}{pages}{default_fade_out}{tempo}{tempo_source}{layouts}\n  \"rules\": {rules},\n  \"modes\": {modes},\n  \"outputs\": {outputs}\n}}\n",
         )
     }
 
@@ -487,6 +507,7 @@ impl Parts {
             &Self::optional("position_palettes", &self.position_palettes),
             &list(&self.looks, '[', ']'),
             &Self::optional("execute", &self.execute),
+            &Self::optional("controls", &self.controls),
             &Self::optional("priorities", &self.priorities),
             &Self::optional("fade_outs", &self.fade_outs),
             &Self::optional("solo_groups", &self.solo_groups),
@@ -526,6 +547,10 @@ pub fn write_with_masters(
     parts.execute = looks
         .buttons()
         .map(|button| line(&button))
+        .collect::<Option<Vec<_>>>()?;
+    parts.controls = looks
+        .controls()
+        .map(|control| line(&control))
         .collect::<Option<Vec<_>>>()?;
     parts.priorities = looks
         .priorities()
@@ -667,6 +692,7 @@ fn parts(patch: &Patch, levels: &[u8; GROUP_MASTERS]) -> Option<Parts> {
         position_palettes,
         looks: Vec::new(),
         execute: Vec::new(),
+        controls: Vec::new(),
         priorities: Vec::new(),
         fade_outs: Vec::new(),
         solo_groups: Vec::new(),
@@ -724,6 +750,7 @@ pub fn read_with_masters(
         position_palettes,
         looks: saved,
         execute,
+        controls,
         priorities,
         fade_outs,
         solo_groups,
@@ -835,6 +862,7 @@ pub fn read_with_masters(
         saved,
         rules.into(),
         execute,
+        controls,
         pages,
         priorities,
         fade_outs,
@@ -1011,6 +1039,8 @@ struct File {
     looks: Vec<SavedLook>,
     #[serde(default)]
     execute: Vec<Button>,
+    #[serde(default)]
+    controls: Vec<ExecuteControl>,
     #[serde(default)]
     priorities: Vec<LookPriority>,
     #[serde(default)]

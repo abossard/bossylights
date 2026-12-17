@@ -52,16 +52,16 @@ pub use library::{
 pub use lowering::{cells, lowered_fixture};
 
 use engine_core::{
-    Button, ChannelLevel, ChannelNumbers, ColourPalette, Command, GrabId, GroupMaster, Grouped,
-    HeldLight, Levels, LookChaseOrder, LookFadeOut, LookPriority, LookSoloGroup, LookSpeed,
-    LookTiming, OutputNumber, Patched, PlayId, PositionPalette, Project, Property, Real,
-    RecordOption, Refusal, SavedLook, ShowFile, State, StoredLayout, Text,
+    Button, ChannelLevel, ChannelNumbers, ColourPalette, Command, ExecuteControl, GrabId,
+    GroupMaster, Grouped, HeldLight, Levels, LookChaseOrder, LookFadeOut, LookPriority,
+    LookSoloGroup, LookSpeed, LookTiming, OutputNumber, Patched, PlayId, PositionPalette, Project,
+    Property, Real, RecordOption, Refusal, SavedLook, ShowFile, State, StoredLayout, Text,
 };
 use serde::{Deserialize, Serialize};
 /// The version of this API. `GET /version` answers it as text. A client that speaks
 /// another version does not talk to the engine. Raise it with every change a client of
 /// the old version would get wrong.
-pub const API_VERSION: u16 = 36;
+pub const API_VERSION: u16 = 37;
 
 /// What a client sends. A key it does not know, here or in any type it carries, refuses
 /// the request: a misspelled field would otherwise be ignored without a word.
@@ -165,6 +165,10 @@ pub enum Reply<'a> {
         looks: &'a [SavedLook],
         /// Every button of Execute, by look.
         buttons: &'a [Button],
+        /// Every control in a cell of Execute that is not a cue stack, in the order of
+        /// putting (A 138).
+        #[cfg_attr(feature = "ts", ts(inline))]
+        controls: &'a [ExecuteControl],
         /// The number of pages of Execute: at least 1.
         pages: u16,
         /// Whether Execute is locked (Q23).
@@ -234,6 +238,10 @@ pub enum Reply<'a> {
         /// Every button of Execute when the looks changed since the last message, else
         /// `None`.
         buttons: Option<&'a [Button]>,
+        /// Every control in a cell of Execute that is not a cue stack when the looks changed
+        /// since the last message, else `None` (A 138).
+        #[cfg_attr(feature = "ts", ts(inline))]
+        controls: Option<&'a [ExecuteControl]>,
         /// The number of pages of Execute when the looks changed since the last message,
         /// else `None`.
         pages: Option<u16>,

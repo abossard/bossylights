@@ -78,16 +78,22 @@ async function full(page: Page, fixture: string) {
   await expect(intensity).toHaveAttribute("aria-valuenow", "100");
 }
 
-/** The fader `name`: "Grand Master" in the bar, or "Group master of Stage" in Masters for the group master of Stage (A 37). */
-const faderOf = async (page: Page, name: string) => (name === "Grand Master" ? await barControls(page) : page.getByRole("region", { name: "Masters", exact: true })).getByRole("slider", { name, exact: true });
+/** The view with the fader of a group master: Masters (A 37), or Execute when a cell holds the group master (A 138). */
+type View = "Masters" | "Execute";
+
+/** The fader `name`: "Grand Master" in the bar, or "Group master of Stage" in `view` for the group master of Stage (A 37, A 138). */
+const faderOf = async (page: Page, name: string, view: View = "Masters") => (name === "Grand Master" ? await barControls(page) : page.getByRole("region", { name: view, exact: true })).getByRole("slider", { name, exact: true });
 
 /** The name of the fader of the group master of `group` (A 37). */
 const masterOf = (group: string) => `Group master of ${group}`;
 
-/** Sets the fader `name` in Masters to `percent`: from 100% down in steps of 10%. */
-async function faderTo(page: Page, name: string, percent: number) {
+/** The cell of the grid of Execute at `column` and `row`, for example "Column 1, row 1" (A 22). */
+const cellOf = (page: Page, column: number, row: number) => page.getByRole("region", { name: "Execute", exact: true }).getByRole("gridcell", { name: `Column ${column}, row ${row}`, exact: true });
+
+/** Sets the fader `name` in `view` to `percent`: from 100% down in steps of 10%. */
+async function faderTo(page: Page, name: string, percent: number, view: View = "Masters") {
   await useLayout(page, "Show");
-  const fader = await faderOf(page, name);
+  const fader = await faderOf(page, name, view);
   await fader.focus();
   await fader.press("End");
   for (let at = 100; at > percent; at -= 10) await fader.press("PageDown");
@@ -108,6 +114,34 @@ async function addGroupMaster(page: Page, group: string) {
 }
 
 /**
+ * Execute: press the free cell at `column` and `row`: the cell is selected, and the list "Control in this cell" shows. Press the group master of `group` in the list:
+ * the list closes, no cell is selected, and the cell holds the fader of the group master (A 138).
+ */
+async function putGroupMaster(page: Page, group: string, column: number, row: number) {
+  await useLayout(page, "Show");
+  const execute = page.getByRole("region", { name: "Execute", exact: true });
+  const cell = cellOf(page, column, row);
+  await cell.click();
+  const list = execute.getByRole("group", { name: "Control in this cell", exact: true });
+  await expect(list.getByRole("button", { name: masterOf(group), exact: true })).toHaveCount(1);
+  await expect(cell).toHaveAttribute("aria-selected", "true");
+  await list.getByRole("button", { name: masterOf(group), exact: true }).click();
+  await expect(list).toHaveCount(0);
+  await expect(execute.locator('[role="gridcell"][aria-selected="true"]')).toHaveCount(0);
+  await expect(cell.getByRole("slider", { name: masterOf(group), exact: true })).toHaveCount(1);
+}
+
+/** The view with the other fader of the same group master. */
+const otherOf = (view: View): View => (view === "Masters" ? "Execute" : "Masters");
+
+/** Sets the fader of the group master of `group` in `view` to `percent`. The fader in the other view shows the same percent (A 138). Then checks `output`. */
+async function masterTo(page: Page, engine: string, debug: Locator, group: string, { view, percent, output, why }: { view: View; percent: number; output: Output; why: string }) {
+  await faderTo(page, masterOf(group), percent, view);
+  await expect(await faderOf(page, masterOf(group), otherOf(view)), why).toHaveAttribute("aria-valuenow", String(percent));
+  await expectOutput(engine, debug, output, why);
+}
+
+/**
  * Each row sets one fader in Masters and gives the output with the Mover, the UV wash and the Ball at full intensity.
  * A master at `percent` gives the level round(percent × 255 / 100): 50% is 128. The masters on one fixture multiply, with one rounding:
  * 255 × 128/255 = 128, 255 × (128/255)² = 64.25 gives 64, and 255 × (128/255)³ = 32.25 gives 32.
@@ -123,16 +157,32 @@ const TWO_GROUP_MASTERS: Array<{ fader: string; percent: number; output: Output;
   { fader: masterOf(STAGE), percent: 50, output: { mover: 128, uv: 64, ball: 128 }, why: "The UV wash is in Stage and Front: the two group masters multiply on it." },
   { fader: "Grand Master", percent: 50, output: { mover: 64, uv: 32, ball: 64 }, why: "The Grand Master multiplies with each group master." },
 ];
+/**
+ * Each row sets the fader of the group master of Stage in `view`: in Masters or in its cell of Execute (A 138). The fader in the other view shows the same percent.
+ * Front is at 50%. In the rows of the show that the desk opened again, the Grand Master is at 100%, else at 50%.
+ */
+const CELL_GROUP_MASTER: Array<{ view: View; percent: number; output: Output; why: string }> = [
+  { view: "Execute", percent: 100, output: { mover: 128, uv: 64, ball: 64 }, why: "The fader in Execute sets the level of Stage: the Mover and the UV wash follow it. The Ball is not in Stage." },
+  { view: "Masters", percent: 0, output: { mover: 0, uv: 0, ball: 64 }, why: "The fader in Masters sets the same level as the fader in Execute: Stage at 0% makes its group dark." },
+  { view: "Execute", percent: 50, output: { mover: 64, uv: 32, ball: 64 }, why: "The fader in Execute sets Stage to 50% again." },
+];
+const CELL_GROUP_MASTER_AGAIN: Array<{ view: View; percent: number; output: Output; why: string }> = [
+  { view: "Execute", percent: 0, output: { mover: 0, uv: 0, ball: 128 }, why: "After the desk opens the show file, the fader in Execute sets the level of Stage: Stage at 0% makes its group dark." },
+  { view: "Execute", percent: 50, output: { mover: 128, uv: 64, ball: 128 }, why: "After the desk opens the show file, the fader in Execute sets Stage to 50% again." },
+];
 
 // GROUP-MASTER (Q26, A 37): the operator stores two groups in the programmer: Stage with the Mover and the UV wash, and Front with the UV wash and the Ball.
 // The programmer sets the Mover, the UV wash and the Ball to full: 255 at 1/6, 1/14, 1/27 and 1/36. The colour macro of the Mover stays at 5 at 1/21.
 // In Masters the operator selects Stage in the choice "Group" and presses "Add group master": the fader "Group master of Stage" shows at 100%.
 // The fader scales the intensity of the fixtures of Stage only. Then the operator adds the group master of Front. On the UV wash the two group masters
 // multiply, and the Grand Master multiplies with each group master. The colour macro is not an intensity: it stays at 5.
-// The operator presses Record: Cue stack 1 holds the full intensities and plays them, so the output does not change. The show file that holds Cue stack 1
-// holds each change before it. A new engine opens a copy of that show file: Masters shows the two group masters at 50%, and the button of Cue stack 1
-// gives the scaled output with no move of a group master.
-test("add a group master for the groups Stage and Front in Masters: each fader scales the intensity of its group only, the two group masters multiply on the UV wash that is in both groups, and the Grand Master multiplies with them, also after the desk opens the show file again", { tag: ["@GROUP-MASTER", "@SHOW-FILE-DELTA", "@REGION-FIT"] }, async ({ page, engine: ENGINE, show, openShow }, testInfo) => {
+// CELL-GROUP-MASTER (A 138): the operator presses the free cell on column 1, row 1 of Execute, then "Group master of Stage" in the list "Control in this cell".
+// The cell holds a second fader of the group master of Stage. Each of the two faders sets the same level, and the other fader shows it.
+// The operator presses Record: Cue stack 1 holds the full intensities and plays them, so the output does not change. Its button goes on column 2, row 1,
+// because the group master fills column 1, row 1. The show file that holds Cue stack 1 holds each change before it. A new engine opens a copy of that show file:
+// Masters shows the two group masters at 50%, column 1, row 1 of Execute holds the fader of Stage at 50%, and the button of Cue stack 1 gives the scaled output
+// with no move of a group master. Then the fader of Stage in Execute sets the intensity of Stage at the output again.
+test("add a group master for the groups Stage and Front in Masters: each fader scales the intensity of its group only, the two group masters multiply on the UV wash that is in both groups, the Grand Master multiplies with them, and the group master of Stage in a free cell of Execute sets the same level as its fader in Masters, also after the desk opens the show file again", { tag: ["@GROUP-MASTER", "@SHOW-FILE-DELTA", "@REGION-FIT", "@CELL-GROUP-MASTER"] }, async ({ page, engine: ENGINE, show, openShow }, testInfo) => {
   const udp = createSocket("udp4");
   await new Promise<void>((bound) => udp.bind(0, "127.0.0.1", bound));
   const to = `127.0.0.1:${udp.address().port}`;
@@ -175,12 +225,23 @@ test("add a group master for the groups Stage and Front in Masters: each fader s
       await expectOutput(ENGINE, debug, output, why);
     }
 
+    // Put the group master of Stage in the free cell on column 1, row 1 of Execute. Its fader shows 50%, as in Masters. The output does not change.
+    await putGroupMaster(page, STAGE, 1, 1);
+    await expect(cellOf(page, 1, 1).getByRole("slider", { name: masterOf(STAGE), exact: true })).toHaveAttribute("aria-valuenow", "50");
+    await expect(await faderOf(page, masterOf(STAGE))).toHaveAttribute("aria-valuenow", "50");
+    await expectOutput(ENGINE, debug, { mover: 64, uv: 32, ball: 64 });
+
+    for (const row of CELL_GROUP_MASTER) await masterTo(page, ENGINE, debug, STAGE, row);
+
     // Record: Cue stack 1 holds the full intensities and plays them. The output does not change.
+    // Its button goes on the next free cell, column 2, row 1: the group master of Stage fills column 1, row 1.
     await useLayout(page, "Programmer");
     await page.getByRole("region", { name: "Programmer" }).getByRole("button", { name: "Record", exact: true }).click();
     await useLayout(page, "Show");
     const cueStack = page.getByRole("region", { name: "Execute", exact: true }).getByRole("button", { name: /^Cue stack 1\b/ });
     await expect(cueStack).toHaveAttribute("aria-pressed", "true");
+    await expect(cellOf(page, 2, 1).getByRole("button", { name: /^Cue stack 1\b/ })).toHaveCount(1);
+    await expect(cellOf(page, 1, 1).getByRole("slider", { name: masterOf(STAGE), exact: true })).toHaveAttribute("aria-valuenow", "50");
     await expectOutput(ENGINE, debug, { mover: 64, uv: 32, ball: 64 });
 
     // The engine saves in the background, and the show file that holds Cue stack 1 holds each change before it. The desk opens a copy of that show file in a new engine. The output is at rest.
@@ -198,10 +259,16 @@ test("add a group master for the groups Stage and Front in Masters: each fader s
     await expect(await faderOf(page, masterOf(STAGE))).toHaveAttribute("aria-valuenow", "50");
     await expect(await faderOf(page, masterOf(FRONT))).toHaveAttribute("aria-valuenow", "50");
 
+    // The show file keeps the cell of the group master: column 1, row 1 of Execute holds the fader of Stage at 50%, and the button of Cue stack 1 is on column 2, row 1.
+    await expect(cellOf(page, 1, 1).getByRole("slider", { name: masterOf(STAGE), exact: true })).toHaveAttribute("aria-valuenow", "50");
+    await expect(cellOf(page, 2, 1).getByRole("button", { name: /^Cue stack 1\b/ })).toHaveCount(1);
+
     // The button of Cue stack 1 plays the full intensities. The two group masters scale them with no move: 128 for the Mover, 64 for the UV wash, 128 for the Ball.
     await useLayout(page, "Show");
     await toggle(page.getByRole("region", { name: "Execute", exact: true }).getByRole("button", { name: /^Cue stack 1\b/ }), true);
     await expectOutput(AGAIN, debugAgain, { mover: 128, uv: 64, ball: 128 });
+
+    for (const row of CELL_GROUP_MASTER_AGAIN) await masterTo(page, AGAIN, debugAgain, STAGE, row);
 
     // The Grand Master at 50% multiplies with them again.
     await faderTo(page, "Grand Master", 50);

@@ -1010,33 +1010,39 @@ impl Button {
             && other.cell.1 < self.cell.1.saturating_add(self.rows)
     }
 
-    /// The first cell of the `pages` pages of Execute that no button of `taken` fills:
-    /// its page and the cell. Page by page, and row by row on a page (A 22).
-    pub fn free_cell(
-        pages: u16,
-        taken: impl Iterator<Item = Self> + Clone,
-    ) -> Option<(u16, crate::GridCell)> {
-        (1..=pages)
-            .flat_map(|page| {
-                (1..=Self::ROWS).flat_map(move |row| {
-                    (1..=Self::COLUMNS).map(move |column| (page, crate::GridCell(column, row)))
-                })
-            })
-            .find(|&(page, cell)| {
-                let one = Self {
-                    look: 0,
-                    page,
-                    cell,
-                    columns: 1,
-                    rows: 1,
-                    press: Press::Hybrid,
-                    held: HeldPress::AtOnce,
-                    playback: Playback::Button,
-                    start: When::Now,
-                };
-                !taken.clone().any(|other| other.overlaps(one))
-            })
+    /// Whether the button fills the cell `cell` of the page `page`.
+    #[must_use]
+    pub const fn fills(self, page: u16, cell: crate::GridCell) -> bool {
+        self.page == page
+            && self.cell.0 <= cell.0
+            && cell.0 < self.cell.0.saturating_add(self.columns)
+            && self.cell.1 <= cell.1
+            && cell.1 < self.cell.1.saturating_add(self.rows)
     }
+}
+
+/// A control in a cell of Execute that is not a cue stack (A 138): the fader of the group
+/// master of `group`. It sets the same level as the fader of the group master in Masters.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+pub enum CellControl {
+    GroupMaster {
+        #[cfg_attr(feature = "ts", ts(type = "string"))]
+        group: Text,
+    },
+}
+
+/// A control of Execute that is not a cue stack, on its page and its cell. It fills 1
+/// column and 1 row (A 138). A row `{page, cell, control}` on the wire and in the show file.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+pub struct ExecuteControl {
+    pub page: u16,
+    pub cell: crate::GridCell,
+    #[cfg_attr(feature = "ts", ts(inline))]
+    pub control: CellControl,
 }
 
 /// The priority level of a saved look (M16). A pair `{look, priority}` on the wire.

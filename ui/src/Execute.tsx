@@ -2,7 +2,7 @@ import { createMemo, createSignal, For, Index, Show, type Accessor, type Signal 
 import { Portal } from "solid-js/web";
 import type { Engine } from "./engine";
 import type { Button as Placed, ChaseOrder, Command, GridCell, HeldPress, Play, Playback, Press, PriorityLevel, Reading, Reply, Speed, StackTiming, When } from "./engine-api";
-import { commandError, inputTarget, masterLevel, masterPercent, Unread } from "./PlaybackControls";
+import { commandError, inputTarget, masterLevel, masterName, masterPercent, Unread } from "./PlaybackControls";
 import { cellName, sameCell, secondsFault, usedBy } from "./Programmer";
 import { sizeFault } from "./Patch";
 import { Button, Fader, Field, named, offWith, Picker } from "./kit/index";
@@ -69,6 +69,10 @@ const layoutError = (reply: Reply | undefined): string | undefined => {
 /** The size of a button in columns and rows, for the style of the button on its cell. */
 const spanOf = (button: Placed | undefined) => ({ "--span-columns": button?.columns ?? 1, "--span-rows": button?.rows ?? 1 });
 
+/** Whether the button fills `cell` of its page: its cell, or a cell to its right or below it (A 33). */
+const fills = (button: Placed, cell: GridCell): boolean =>
+  button.cell[0] <= cell[0] && cell[0] < button.cell[0] + button.columns && button.cell[1] <= cell[1] && cell[1] < button.cell[1] + button.rows;
+
 /**
  * The fader of a cue stack (A 44, A 45). It shows the level `level` of the play that runs, else 0%. Each move sends one command with the cue stack and the level,
  * and the engine starts, sets or stops the cue stack. After a move, the fader shows the level that it sent until the first picture after the reply,
@@ -82,6 +86,20 @@ function StackFader(props: { engine: Engine; session: Accessor<symbol | undefine
     void props.send([{ SetFader: { look: props.look, level: masterLevel(percent) } }]).then(([reply]) => settle(commandError(reply) === undefined));
   };
   return <Fader label={props.name} most={100} value={level.read(masterPercent(props.level))} off={props.engine.ready() ? undefined : ENGINE_GONE} onChange={change} />;
+}
+
+/**
+ * The fader of the group master of `group` in its cell (A 138). It has the name of the fader in Masters and shows and sets the same level: 50% is 128 (A 37).
+ * After a move, the fader shows the level that it sent until the first picture after the reply, so a fast next move starts from it.
+ */
+function GroupMasterFader(props: { engine: Engine; session: Accessor<symbol | undefined>; group: string; send: (commands: Command[]) => Promise<(Reply | undefined)[]> }) {
+  const level = inputTarget<number>(props);
+  const reported = () => props.engine.picture()?.group_masters.find((master) => master.group === props.group)?.level ?? 255;
+  const change = (percent: number) => {
+    const settle = level.expect(percent);
+    void props.send([{ SetGroupMaster: { group: props.group, level: masterLevel(percent) } }]).then(([reply]) => settle(commandError(reply) === undefined));
+  };
+  return <Fader label={masterName(props.group)} most={100} value={level.read(masterPercent(reported()))} off={props.engine.ready() ? undefined : ENGINE_GONE} onChange={change} />;
 }
 
 /** The tools of the desk: Arrange, and the tools of Execute: Move, as the MOVE key of MagicQ, Cue stack options, as SET in MagicQ (A 27), Remove and Used by (A 62). */
@@ -138,6 +156,9 @@ type OptionField = "columns" | "rows" | "fadeOut" | "soloGroup" | `fadeIn ${numb
  * While Remove is pressed, a press on a button removes its cue stack, and Remove ends (A 31). The engine stops each play of a cue stack that runs or fades out at once.
  * The desk refuses the removal of a cue stack that a cue refers to: the cue stack stays, and keeps on when it runs (A 61).
  * While "Used by" is pressed, a press on a button shows the Used by list of its cue stack: each cue that refers to it (A 62). The press does not start or stop the cue stack.
+ * With no tool on, a press on a free cell selects it, and a second press on it ends the selection. Execute shows the list "Control in this cell" for the selected cell:
+ * one button for each group master in Masters. A press on one puts the fader of that group master in the cell, and the list closes (A 138).
+ * The fader sets the same level as the fader in Masters. A group master has one cell at most: a group master that has a cell leaves it.
  */
 export function Execute(props: { engine: Engine; mode: Signal<Mode | undefined>; optionsIn: Accessor<HTMLElement | undefined>; clearSelection: () => void }) {
   const session = createMemo(() => props.engine.ready() ? Symbol() : undefined);
@@ -155,6 +176,12 @@ export function Execute(props: { engine: Engine; mode: Signal<Mode | undefined>;
   /** The tabs of the pages: made again only when the number of pages changes. */
   const tabs = createMemo(() => named(Array.from({ length: pages() }, (_, at) => pageName(at + 1))));
   const buttonOn = (cell: GridCell) => props.engine.picture()?.buttons.find((each) => each.page === shown() && sameCell(each.cell, cell));
+  /** The control that is not a cue stack on `cell` of the page that shows (A 138). */
+  const controlOn = (cell: GridCell) => props.engine.picture()?.controls.find((each) => each.page === shown() && sameCell(each.cell, cell));
+  /** Whether a button or a control fills `cell` of the page that shows (A 33, A 138). */
+  const filled = (cell: GridCell): boolean => (props.engine.picture()?.buttons ?? []).some((each) => each.page === shown() && fills(each, cell)) || controlOn(cell) !== undefined;
+  /** The free cell that a press with no tool on selected, with its page (A 138). */
+  const [chosen, setChosen] = createSignal<{ page: number; cell: GridCell }>();
   const stackOn = (cell: GridCell) => {
     const look = buttonOn(cell)?.look;
     return props.engine.picture()?.looks.find((each) => each.look === look);
@@ -234,10 +261,16 @@ export function Execute(props: { engine: Engine; mode: Signal<Mode | undefined>;
   };
   /** While Move, Cue stack options, Remove or Used by is on, a press selects a cue stack. */
   const selecting = () => own() !== undefined;
-  /** A cell is selected when Move or Cue stack options has its button. Used by and Remove select no cell. */
+  /** The selected free cell, while no tool is on and it is on the page that shows and free: Execute shows the list "Control in this cell" for it (A 138). */
+  const choosing = createMemo((): GridCell | undefined => {
+    const at = chosen();
+    return at !== undefined && !selecting() && at.page === shown() && !filled(at.cell) ? at.cell : undefined;
+  });
+  /** A cell is selected when Move or Cue stack options has its button, or when it is the free cell of the list "Control in this cell". Used by and Remove select no cell. */
   const selected = (cell: GridCell): boolean => {
     const look = pickedBy("move") ?? pickedBy("options");
-    return look !== undefined && buttonOn(cell)?.look === look;
+    const free = choosing();
+    return (look !== undefined && buttonOn(cell)?.look === look) || (free !== undefined && sameCell(free, cell));
   };
   /** Turns the tool `tool` on, or off when it is on. Move is refused while Lock is on, and then the tool that is on stays on. */
   const toggle = (tool: Tool) => {
@@ -246,6 +279,7 @@ export function Execute(props: { engine: Engine; mode: Signal<Mode | undefined>;
       return;
     }
     if (tool === "options") setTyped({});
+    setChosen(undefined);
     setMode(active(tool) ? undefined : { tool });
   };
   /** The cue stack whose Used by list shows, with the list: one line for each cue that refers to it (A 62). */
@@ -410,13 +444,24 @@ export function Execute(props: { engine: Engine; mode: Signal<Mode | undefined>;
     if (playback === undefined) return;
     setReason(layoutError(await props.engine.command({ SetPlayback: { look, playback } })) ?? "");
   };
+  /** Puts the fader of the group master of `group` in the free cell `cell` of the page that shows. The list "Control in this cell" closes, and no cell is selected (A 138). */
+  const putGroupMaster = async (cell: GridCell, group: string) => {
+    const page = shown();
+    setChosen(undefined);
+    setReason(layoutError(await props.engine.command({ PutControl: { page, cell, control: { GroupMaster: { group } } } })) ?? "");
+  };
   /**
-   * A press on a free cell moves the selected button there. A press on a cell with a button is the press of the button.
-   * A press on a cell with a fader selects its cue stack while Move, Cue stack options or Remove is on.
+   * A press on a free cell moves the selected button there. With no tool on, it selects the free cell, or ends the selection of the cell (A 138).
+   * A press on a cell with a button is the press of the button. A press on a cell with a fader selects its cue stack while Move, Cue stack options or Remove is on.
    */
   const pressCell = async (cell: GridCell) => {
     const placed = buttonOn(cell);
     if (placed?.playback === "Fader" && selecting()) pressButton(placed.look);
+    if (!selecting() && !filled(cell)) {
+      const at = choosing();
+      setChosen(at !== undefined && sameCell(at, cell) ? undefined : { page: shown(), cell });
+      return;
+    }
     const moving = pickedBy("move");
     if (moving === undefined || placed !== undefined) return;
     const reply = await props.engine.command({ MoveButton: { look: moving, page: shown(), cell } });
@@ -432,7 +477,10 @@ export function Execute(props: { engine: Engine; mode: Signal<Mode | undefined>;
         picked={pageName(shown())}
         {...offWith(off())}
         after={{ label: "Add page", onPress: () => void addPage() }}
-        onPick={(name) => setPage(Number(name.slice("Page ".length)))}
+        onPick={(name) => {
+          setChosen(undefined);
+          setPage(Number(name.slice("Page ".length)));
+        }}
       />
       <div class="execute-grid" role="grid" style={{ "--columns": COLUMNS }}>
         <For each={CELLS}>
@@ -471,6 +519,13 @@ export function Execute(props: { engine: Engine; mode: Signal<Mode | undefined>;
                         </div>
                       )}
                     </Show>
+                    <Show when={controlOn(cell)}>
+                      {(at) => (
+                        <div class="execute-button execute-master" style={spanOf(undefined)}>
+                          <GroupMasterFader engine={props.engine} session={session} group={at().control.GroupMaster.group} send={send} />
+                        </div>
+                      )}
+                    </Show>
                   </div>
                 )}
               </For>
@@ -479,6 +534,15 @@ export function Execute(props: { engine: Engine; mode: Signal<Mode | undefined>;
         </For>
       </div>
       <div class="execute-tools">
+        <Show when={choosing()}>
+          {(cell) => (
+            <div class="execute-controls" role="group" aria-label="Control in this cell">
+              <For each={(props.engine.picture()?.group_masters ?? []).map((master) => master.group)}>
+                {(group) => <Button label={masterName(group)} {...offWith(off())} onPress={() => void putGroupMaster(cell(), group)} />}
+              </For>
+            </div>
+          )}
+        </Show>
         <Button kind="toggle" label="Move" state={active("move") ? "on" : "off"} {...offWith(off())} onPress={() => toggle("move")} />
         <Button kind="toggle" label="Cue stack options" state={active("options") ? "on" : "off"} {...offWith(off())} onPress={() => toggle("options")} />
         <Field kind="text" label="Default Fade out" value={typedDefault() ?? String(props.engine.picture()?.default_fade_out ?? 0)} saves="enter or leave" refuse={secondsFault} {...offWith(off())} onText={(text) => void setDefaultFadeOut(text)} />

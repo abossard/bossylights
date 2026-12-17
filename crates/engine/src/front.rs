@@ -875,6 +875,15 @@ impl Base {
             LookCommand::AddPage => Change::Layout {
                 looks: self.unlocked()?.add_page()?,
             },
+            LookCommand::PutControl {
+                page,
+                cell,
+                control,
+            } => Change::Layout {
+                looks: self
+                    .unlocked()?
+                    .put_control(page, cell, control, &self.patch)?,
+            },
             LookCommand::SetButtonPress { look, press } => Change::Layout {
                 looks: self.unlocked()?.set_press(look, press)?,
             },

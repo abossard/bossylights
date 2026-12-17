@@ -48,10 +48,11 @@ use axum::response::{IntoResponse, Response};
 use axum::routing::get;
 use engine::{Begun, Engine, Hand, ProjectView, Sender, Sends, Snapshot, TickStatus};
 use engine_core::{
-    Button, ChannelLevel, ChannelNumbers, ColourPalette, Command, Cue, Definition, GroupMaster,
-    Grouped, HeldLight, Kind, LookChaseOrder, LookFadeOut, LookPriority, LookSoloGroup, LookSpeed,
-    LookTiming, OutputNumber, Patched, Play, PlayState, Position, PositionPalette, Project,
-    ProjectOutput, Real, Refusal, Rgb, SavedLook, ShowFile, StoredLayout, Text,
+    Button, ChannelLevel, ChannelNumbers, ColourPalette, Command, Cue, Definition, ExecuteControl,
+    GroupMaster, Grouped, HeldLight, Kind, LookChaseOrder, LookFadeOut, LookPriority,
+    LookSoloGroup, LookSpeed, LookTiming, OutputNumber, Patched, Play, PlayState, Position,
+    PositionPalette, Project, ProjectOutput, Real, Refusal, Rgb, SavedLook, ShowFile, StoredLayout,
+    Text,
 };
 use library::Shelf;
 use looks::Looks;
@@ -401,6 +402,7 @@ struct Picture {
     patch: Arc<Patch>,
     looks: Arc<[SavedLook]>,
     buttons: Arc<[Button]>,
+    controls: Arc<[ExecuteControl]>,
     pages: u16,
     priorities: Arc<[LookPriority]>,
     fade_outs: Arc<[LookFadeOut]>,
@@ -439,6 +441,11 @@ impl Picture {
                 moment
                     .buttons
                     .get_or_init(|| moment.looks.buttons().collect()),
+            ),
+            controls: Arc::clone(
+                moment
+                    .controls
+                    .get_or_init(|| moment.looks.controls().collect()),
             ),
             pages: moment.looks.pages(),
             default_fade_out: moment.looks.default_fade_out(),
@@ -533,6 +540,7 @@ struct Moment {
     /// Materialize one plan-free copy for all pictures taken under this revision.
     rows: OnceLock<Arc<[SavedLook]>>,
     buttons: OnceLock<Arc<[Button]>>,
+    controls: OnceLock<Arc<[ExecuteControl]>>,
     priorities: OnceLock<Arc<[LookPriority]>>,
     fade_outs: OnceLock<Arc<[LookFadeOut]>>,
     solo_groups: OnceLock<Arc<[LookSoloGroup]>>,
@@ -601,6 +609,7 @@ impl Moment {
             looks: sender.looks(),
             rows: OnceLock::new(),
             buttons: OnceLock::new(),
+            controls: OnceLock::new(),
             priorities: OnceLock::new(),
             fade_outs: OnceLock::new(),
             solo_groups: OnceLock::new(),
@@ -2177,6 +2186,7 @@ fn picture(now: &Picture, show: ShowFile) -> Option<String> {
         position_palettes: &now.patch.position_palettes(),
         looks: &now.looks,
         buttons: &now.buttons,
+        controls: &now.controls,
         pages: now.pages,
         locked: now.snapshot.performance().locked,
         priorities: &now.priorities,
@@ -2349,6 +2359,7 @@ fn changed(last: &Picture, now: &Picture, show: ShowFile) -> Option<String> {
     let new_looks = !Weak::ptr_eq(&last.source, &now.source);
     let looks = new_looks.then_some(now.looks.as_ref());
     let buttons = new_looks.then_some(now.buttons.as_ref());
+    let controls = new_looks.then_some(now.controls.as_ref());
     let pages = new_looks.then_some(now.pages);
     let lock = now.snapshot.performance().locked;
     let locked = (last.snapshot.performance().locked != lock).then_some(lock);
@@ -2375,6 +2386,7 @@ fn changed(last: &Picture, now: &Picture, show: ShowFile) -> Option<String> {
         position_palettes: position_palettes.as_deref(),
         looks,
         buttons,
+        controls,
         pages,
         locked,
         priorities,

@@ -168,7 +168,7 @@ main[data-edge="danger"]::after {
   margin: 0;
 }
 
-.pane[data-size="strip"] :is(.add-group-master, .execute-tools, .execute-row:not(:first-child), .k-pick-after, .execute-active, .patch-grid, .programmer-grid, .frame) {
+.pane[data-size="strip"] :is(.add-group-master, .execute-tools, .execute-controls, .execute-row:not(:first-child), .k-pick-after, .execute-active, .patch-grid, .programmer-grid, .frame) {
   display: none;
 }
 
@@ -817,6 +817,11 @@ main[data-edge="danger"]::after {
   }
 }
 
+/* The list "Control in this cell" for the selected free cell takes its own line above the other controls of Execute, so that it shows also when the grid is taller than the window (A 138). */
+.execute-controls {
+  flex-basis: 100%;
+}
+
 /* The controls of Execute stay at the bottom of the column when the grid is taller than the window, so that a press on them never scrolls the grid (A 71). */
 .execute-tools {
   position: sticky;
@@ -824,6 +829,16 @@ main[data-edge="danger"]::after {
   z-index: 2;
   flex-basis: 100%;
   background: var(--ground);
+}
+
+/* The name of the fader of a group master in a cell, for example "Group master of Stage", goes on a second line when it does not fit on one line, as the name of a button (A 98, A 138). */
+.pane:not([data-size="strip"]) .execute-master > .k-fader > .k-fader-label {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-height: 1.1;
+  overflow-wrap: anywhere;
+  white-space: normal;
 }
 
 /* The selected cell: the button that Move moves. The name and the value of a fader stay dark on its light ground (A 95). */
@@ -838,6 +853,7 @@ main[data-edge="danger"]::after {
 
 .execute,
 .execute-tools,
+.execute-controls,
 .patch-at,
 .programmer-fixtures,
 .programmer-groups,

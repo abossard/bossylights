@@ -49,11 +49,11 @@ mod project;
 mod show;
 
 pub use api::{
-    Button, ButtonDown, ButtonUp, ChaseOrder, Cue, CueColour, CueEntry, CueGroupEntry, CuePosition,
-    CueValues, Definition, HeldLight, HeldPress, LONG_PRESS, LayoutViews, LookChaseOrder,
-    LookFadeOut, LookPriority, LookSoloGroup, LookSpeed, LookTiming, OutOfRange, Palette, Pattern,
-    Percent, Period, Playback, Press, Real, Regions, Repeat, SavedLook, Speed, StackTiming,
-    StoredLayout, Swatches, Use, View, WaveTarget,
+    Button, ButtonDown, ButtonUp, CellControl, ChaseOrder, Cue, CueColour, CueEntry, CueGroupEntry,
+    CuePosition, CueValues, Definition, ExecuteControl, HeldLight, HeldPress, LONG_PRESS,
+    LayoutViews, LookChaseOrder, LookFadeOut, LookPriority, LookSoloGroup, LookSpeed, LookTiming,
+    OutOfRange, Palette, Pattern, Percent, Period, Playback, Press, Real, Regions, Repeat,
+    SavedLook, Speed, StackTiming, StoredLayout, Swatches, Use, View, WaveTarget,
 };
 pub use channel::{
     ADDRESSES, AtPress, CHANNELS, Channel, ChannelLevel, ChannelNumbers, ChannelSet, Channels,
@@ -644,7 +644,8 @@ pub enum Command {
     /// Store every value of the programmer as the cue of a new cue stack, start the cue
     /// stack and let every direct hold go, in one change: answered `Started`
     /// with its play. The new cue stack takes the first free look number, and its button
-    /// fills the first free cell of Execute, page by page ([`Button::free_cell`]).
+    /// fills the first free cell of Execute, page by page and row by row (A 22): a cell
+    /// that a button or a control fills is not free (A 33, A 138).
     Record,
     /// Store every value of the programmer as a new cue after the last cue of the cue stack
     /// `look`, and let every direct hold go, in one change (A 49). The new cue has a Fade in
@@ -701,6 +702,15 @@ pub enum Command {
     },
     /// Add an empty page to Execute, after the last page.
     AddPage,
+    /// Put `control` on `cell` of `page`, a free cell of Execute (A 138). It fills 1 column
+    /// and 1 row. A group master has one cell at most: a group master that has a cell
+    /// leaves it. Refused with `NoSuchGroup` when the group has no group master.
+    PutControl {
+        page: u16,
+        cell: GridCell,
+        #[cfg_attr(feature = "ts", ts(inline))]
+        control: CellControl,
+    },
     /// Set what a press on the button of the cue stack `look` does.
     SetButtonPress { look: u16, press: Press },
     /// Set how a held press on the button of the cue stack `look` plays it (M23, A 42).
@@ -711,8 +721,8 @@ pub enum Command {
     /// the next beat or bar of the tempo (M10, A 134).
     SetButtonStart { look: u16, start: When },
     /// Lock Execute when `on`, or unlock it (Q23). While Execute is locked, its layout
-    /// does not change: Move button, Set button size, Add page, Set button press, Set
-    /// held press, Set playback and Set button start are refused. Record still puts a new button. The show file does not keep the lock.
+    /// does not change: Move button, Set button size, Add page, Put control, Set button
+    /// press, Set held press, Set playback and Set button start are refused. Record still puts a new button. The show file does not keep the lock.
     LockExecute { on: bool },
     /// Set the priority level of the saved look `look` (M16). Its plays take it at once.
     SetPriorityLevel { look: u16, priority: PriorityLevel },
@@ -909,6 +919,7 @@ impl Command {
             | Self::MoveButton { .. }
             | Self::SetButtonSize { .. }
             | Self::AddPage
+            | Self::PutControl { .. }
             | Self::SetButtonPress { .. }
             | Self::SetHeldPress { .. }
             | Self::SetPlayback { .. }

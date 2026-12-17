@@ -84,6 +84,11 @@ pub enum LookCommand {
         rows: Option<u16>,
     },
     AddPage,
+    PutControl {
+        page: u16,
+        cell: crate::GridCell,
+        control: crate::CellControl,
+    },
     SetButtonPress {
         look: u16,
         press: crate::Press,
