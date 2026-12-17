@@ -371,7 +371,7 @@ export type LayoutViews = Array<View>;
 
 export type StoredLayout = { name: string, columns: number, rows: number, regions: Array<{ view: View, at: [number, number, number, number] }>, };
 
-export type Cue = { entries: Array<CueEntry>, fade_in: Real, hold: Real, note: string, refers_to?: number, };
+export type Cue = { entries: Array<CueEntry>, groups?: Array<{ group: string, values: CueValues }>, fade_in: Real, hold: Real, note: string, refers_to?: number, };
 
 export type CueEntry = { light: number, count: number, values: CueValues, };
 
@@ -679,4 +679,4 @@ export type ShowFile = "None" | "Kept" | "NotSaved" | { "LeftAlone": { why: Unop
 
 export type Unopened = "CannotRead" | { "Broken": { line: number, column: number, } } | { "Taken": { fixture: number, } } | { "LookTaken": { look: number, } } | { "Refused": { reason: Refusal, } } | { "TooBig": { most: number, } };
 
-export const API_VERSION = 33;
+export const API_VERSION = 34;

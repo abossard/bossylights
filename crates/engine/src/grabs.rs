@@ -18,9 +18,9 @@
 
 use engine_core::{
     GRABS, GrabChange, GrabEntry, GrabId, HeldLight, Light, LightNumber, LightRun, Lights,
-    MAX_LIGHTS, Position, Property, Refusal, Value,
+    MAX_LIGHTS, Position, Property, Refusal, Text, Value,
 };
-use rig::{PaletteNumbers, Patch, Words};
+use rig::{GroupHold, PaletteNumbers, Patch, Words};
 use std::collections::{HashMap, VecDeque};
 use std::sync::Arc;
 use std::time::Duration;
@@ -46,6 +46,8 @@ struct Grab {
     value: Value,
     /// The number of the palette that gave `value`, until an update gives another.
     palette: Option<u16>,
+    /// The group that `value` was set on, when one was (M6).
+    group: Option<Text>,
     /// The runs it was given; the lights it still holds are those whose holder it is.
     runs: Vec<LightRun>,
     holds: u32,
@@ -197,12 +199,12 @@ impl Grabs {
 
     /// `id` holds `value` on the lights of `runs`, the latest: the grabs it takes the
     /// lights from no longer hold them. `palette` is the number of the palette that gives
-    /// `value`, when one does. Its fade channels fade in from the output in `fade`. Call
-    /// [`Grabs::fits`] first.
+    /// `value`, when one does, and `group` the group that it was set on, when one was. Its
+    /// fade channels fade in from the output in `fade`. Call [`Grabs::fits`] first.
     pub(crate) fn hold(
         &mut self,
         id: GrabId,
-        (value, palette): (Value, Option<u16>),
+        (value, palette, group): (Value, Option<u16>, Option<Text>),
         fade: Duration,
         runs: Vec<LightRun>,
         patch: &Patch,
@@ -237,6 +239,7 @@ impl Grabs {
                 property,
                 value,
                 palette,
+                group,
                 runs,
                 holds,
                 words,
@@ -575,6 +578,23 @@ impl Grabs {
             }
         }
         held
+    }
+
+    /// Each value that a grab set on a group and still holds on a light (M6), as Record reads
+    /// it, by entry.
+    pub fn group_holds(&self) -> Vec<GroupHold> {
+        (self.entries.iter().enumerate())
+            .filter_map(|(at, grab)| {
+                let grab = grab.as_ref()?;
+                let group = grab.group?;
+                let lights = self.held_by(GrabEntry::new(at)?);
+                (!lights.is_empty()).then_some(GroupHold {
+                    group,
+                    property: grab.property,
+                    lights,
+                })
+            })
+            .collect()
     }
 
     /// The position that the programmer holds on each light of `runs`, in light order.

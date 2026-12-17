@@ -107,6 +107,9 @@ const BLACKOUT: Lit = { ...BLACKOUT_ONE, ...darkOf(MATRIX_GREEN) };
  */
 const TOUCHED: Lit = { "1/1": 142, "1/2": 56, "1/3": 134, "1/4": 188, "1/6": 255, "1/8": 72, "1/14": 255, "1/18": 255, "1/21": 5, "1/31": 64 };
 
+/** CUE-GROUP-ENTRY: the group entry of Stage at full gives 255 at 1/6 and 1/14. The head entry of the UV wash at 40% has priority over it: 40% of 255 gives 102 at 1/27. */
+const STAGE_UV: Lit = { "1/6": 255, "1/14": 255, "1/27": 102 };
+
 /** The channels of `lit` in universe 1 (`one`), or in the universes of the LED Matrix. */
 const inUniverseOne = (lit: Lit, one = true): Lit => Object.fromEntries(Object.entries(lit).filter(([channel]) => channel.startsWith("1/") === one));
 
@@ -253,6 +256,25 @@ function buttonOf(page: Page, name: string) {
   return page.getByRole("region", { name: "Execute", exact: true }).getByRole("button", { name: new RegExp(`^${name}\\b`) });
 }
 
+/**
+ * CUE-GROUP-ENTRY: presses "Cue stack options", then the button of the cue stack `name`. The group of Cue 1 in its options shows the name of the group Stage one time:
+ * the cue has one group entry for Stage. It shows no name of `heads`: the cue has no head entry for these fixtures. The press does not start or stop the cue stack.
+ */
+async function expectGroupEntry(page: Page, name: string, heads: string[]) {
+  await useLayout(page, "Show");
+  const optionsButton = page.getByRole("region", { name: "Execute", exact: true }).getByRole("button", { name: "Cue stack options", exact: true });
+  const button = buttonOf(page, name);
+  const pressed = (await button.getAttribute("aria-pressed")) ?? "false";
+  await toggle(optionsButton, true);
+  await button.click();
+  const cue = page.getByLabel(`Options of ${name}`, { exact: true }).getByRole("group", { name: "Cue 1", exact: true });
+  await expect(cue).toHaveCount(1);
+  await expect(cue.getByText(GROUP, { exact: true }), `The group of Cue 1 of ${name} shows the group ${GROUP}`).toHaveCount(1);
+  for (const head of heads) await expect(cue.getByText(head, { exact: true }), `The group of Cue 1 of ${name} shows no head entry for ${head}`).toHaveCount(0);
+  await toggle(optionsButton, false);
+  await expect(button).toHaveAttribute("aria-pressed", pressed);
+}
+
 // CUE-RECORD-FIRST (Q14, Q15, Q16, M5, M12): the operator builds a cue in the programmer (Q14). The group button Stage selects the Mover and the UV wash (Q15),
 // and the Intensity fader at full gives 255 at 1/6, 1/14 and 1/27. The operator presses Record in the programmer: the desk stores the values as a cue
 // in a new cue stack, and the new cue stack starts. The programmer releases its values (M12). The cue stack now gives the values, so the DMX output
@@ -302,7 +324,13 @@ function buttonOf(page: Page, name: string) {
 // Full output: Cue stack 3 plays again over Cue stack 5, and the programmer sets Green 100% on the 4 lines of the LED Matrix. Record stores the new cue in Cue stack 6,
 // with each attribute of all fixtures and its value before the masters and Blackout. The cue keeps its room of 64 entries: the LED Matrix alone has 320 pixels. The operator stops Cue stacks 3 and 5.
 // Cue stack 6 alone gives the same output. The operator saves the show with "Save as…" in Show file, and the desk opens it again. Cue stack 5 alone and Cue stack 6 alone give the same output again.
-test("press the group button Stage, set the intensity to full and press Record: the new cue stack starts, the programmer releases the values, the output does not change, and a Release in the programmer leaves the values of the cue at the output. The button of each new cue stack in Execute stops and starts it. One cue holds many fixtures and groups with the intensity, colour, pan and tilt that you changed: Record stores only these, and the button plays each of them at the output. A colour on the Mover gives the slot of the nearest colour of its colour wheel, also when the button plays the cue. The desk has no step and no sequence: the engine refuses both, a Wave plays a recorded cue, and the desk has no old look pad. The Record option Touched fixtures stores each attribute of the fixtures that you changed, and Full output stores each attribute of all fixtures, with the values before the Grand Master, the group masters and Blackout: each new cue alone gives these values at the output, also after the desk saves the show and opens it again", { tag: ["@CUE-RECORD-FIRST", "@CUE-PLAY-BUTTON", "@CUE-MANY-FIXTURES", "@CUE-WHEEL-COLOUR", "@STEP-REMOVE", "@CUE-RECORD-FRAMES", "@SEQUENCE-REMOVE", "@CLOCK-CHECK-DELTAS", "@PROGRAMMER-PINK", "@RECORD-MODE"] }, async ({ page, engine: ENGINE, network, frames: allFrames, clock, reopen }, testInfo) => {
+// CUE-GROUP-ENTRY (FR8, M6, M7, A 128): when all heads of a group get the same value, Record stores one group entry that refers to the group. The group of the cue in the options
+// of its cue stack shows the name of the group. Cue stack 1 holds Stage at full: its Cue 1 shows Stage and no fixture. After Cue stack 6, the operator selects Changed attributes again,
+// sets Stage to full, then taps the UV wash and sets it to 40%. Record stores the new cue in Cue stack 7, with a group entry for Stage and a head entry for the UV wash.
+// The head entry has priority over the group entry in the same cue: Cue stack 7 alone gives 255 to the Mover and 102 to the UV wash. Its Cue 1 shows Stage and no head entry for the Mover.
+// The cue holds only the intensity, so the home value of Red of the Mover stays at the output. After the desk opens the show again, Cue stack 7 alone gives the same output, and the options
+// of Cue stacks 7 and 1 show Stage again.
+test("press the group button Stage, set the intensity to full and press Record: the new cue stack starts, the programmer releases the values, the output does not change, and a Release in the programmer leaves the values of the cue at the output. The button of each new cue stack in Execute stops and starts it. One cue holds many fixtures and groups with the intensity, colour, pan and tilt that you changed: Record stores only these, and the button plays each of them at the output. A colour on the Mover gives the slot of the nearest colour of its colour wheel, also when the button plays the cue. The desk has no step and no sequence: the engine refuses both, a Wave plays a recorded cue, and the desk has no old look pad. The Record option Touched fixtures stores each attribute of the fixtures that you changed, and Full output stores each attribute of all fixtures, with the values before the Grand Master, the group masters and Blackout: each new cue alone gives these values at the output, also after the desk saves the show and opens it again. When all heads of a group get the same value, Record stores one group entry, and the options of the cue stack show the name of the group. A head entry in the same cue has priority over the group entry at the output, also after the desk opens the show again", { tag: ["@CUE-RECORD-FIRST", "@CUE-PLAY-BUTTON", "@CUE-MANY-FIXTURES", "@CUE-WHEEL-COLOUR", "@STEP-REMOVE", "@CUE-RECORD-FRAMES", "@SEQUENCE-REMOVE", "@CLOCK-CHECK-DELTAS", "@PROGRAMMER-PINK", "@RECORD-MODE", "@CUE-GROUP-ENTRY"] }, async ({ page, engine: ENGINE, network, frames: allFrames, clock, reopen }, testInfo) => {
   const device = await network.plug("Strip");
   const to = device.address;
   /** The channels of each frame that the fake device received, in the order of arrival. */
@@ -432,6 +460,9 @@ test("press the group button Stage, set the intensity to full and press Record: 
   await toggle(optionsButton, false);
   await expect(options).toHaveCount(0);
   await expect(first).toHaveAttribute("aria-pressed", "true");
+
+  // CUE-GROUP-ENTRY: all heads of Stage got the same value, so the cue has one group entry. Cue 1 of Cue stack 1 shows Stage, and no head entry for the Mover or the UV wash.
+  await expectGroupEntry(page, "Cue stack 1", ["Mover", "UV wash"]);
 
   // Press the button: the cue stack stops, and its channels go back to the home value. The output is at rest again: 0 at 1/6, 1/14 and 1/27, 5 at 1/21.
   await toggle(first, false);
@@ -860,6 +891,58 @@ test("press the group button Stage, set the intensity to full and press Record: 
   await expect(sixth).toHaveAttribute("aria-pressed", "true");
   rig = await expectChanges(ENGINE, clock, debugs, rig, {}, "Cue stack 6 alone gives the full output from the press on Record.");
 
+  // CUE-GROUP-ENTRY: press the button of Cue stack 6: it stops, and only the home values stay. Select the Record option Changed attributes again.
+  await toggle(sixth, false);
+  rig = await expectChanges(ENGINE, clock, debugs, rig, changes(full, HOMED), "Cue stack 6 stops: only the home values stay.");
+  await useLayout(page, "Programmer");
+  await mode("Changed attributes").click();
+  await expect(mode("Changed attributes")).toHaveAttribute("aria-checked", "true");
+  await expect(mode("Full output")).toHaveAttribute("aria-checked", "false");
+
+  // Press the group button Stage and set the intensity to full: all heads of Stage get the same value, 255 at 1/6, 1/14 and 1/27.
+  await toggle(group, true);
+  await intensityTo(page, 100);
+  rig = await expectChanges(ENGINE, clock, debugs, rig, { "1/6": 255, "1/14": 255, "1/27": 255 }, "Stage at full.");
+
+  // A tap on the UV wash starts a new selection (A 7). The UV wash at 40% gives 102 at 1/27. The Mover keeps the full intensity of Stage.
+  await toggle(uv, true);
+  await expect(group).toHaveAttribute("aria-pressed", "false");
+  await expect(mover).toHaveAttribute("aria-pressed", "false");
+  await intensityTo(page, 40);
+  rig = await expectChanges(ENGINE, clock, debugs, rig, { "1/27": 102 }, "The UV wash at 40% after Stage at full.");
+  expect(rig).toEqual({ ...HOMED, ...STAGE_UV });
+
+  // Press Record: the desk stores the cue in the new cue stack "Cue stack 7", and Cue stack 7 runs. The desk refuses nothing, and the programmer clears the selection (A 17).
+  const atGroup = frames().length;
+  await useLayout(page, "Programmer");
+  await programmer.getByRole("button", { name: "Record", exact: true }).click();
+  await expect(programmer.getByRole("alert")).toHaveCount(0);
+  for (const button of [uv, mover, group]) await expect(button).toHaveAttribute("aria-pressed", "false");
+  await useLayout(page, "Show");
+  const seventh = buttonOf(page, "Cue stack 7");
+  await expect(seventh).toHaveAttribute("aria-pressed", "true");
+  await expect(execute.getByRole("grid").getByRole("button", { name: /^Cue stack/ })).toHaveCount(7);
+  await expect(sixth).toHaveAttribute("aria-pressed", "false");
+
+  // The output does not change (M12): each frame from the press on Record gives Stage at full with the UV wash at 40%.
+  const grouped = frames().length;
+  await clock.advance(100);
+  expect(frames().length).toBeGreaterThan(grouped);
+  expect(frames().slice(atGroup).map(litOf).filter((lit) => !isDeepStrictEqual(lit, inUniverseOne(rig)))).toEqual([]);
+  rig = await expectChanges(ENGINE, clock, debugs, rig, {}, "Record with a group entry and a head entry does not change the output.");
+
+  // Cue 1 of Cue stack 7 shows Stage: the cue has one group entry for Stage, and no head entry for the Mover.
+  await expectGroupEntry(page, "Cue stack 7", ["Mover"]);
+
+  // Press the button of Cue stack 7: it stops, and only the home values stay. Press it again: the cue alone gives 255 at 1/6 and 1/14 from the group entry of Stage,
+  // and 102 at 1/27 from the head entry of the UV wash, which has priority over the group entry. The cue holds only the intensity: Red of the Mover stays at its home value, 40 at 1/16.
+  await toggle(seventh, false);
+  rig = await expectChanges(ENGINE, clock, debugs, rig, changes(STAGE_UV, {}), "Cue stack 7 stops: only the home values stay.");
+  expect(rig).toEqual(HOMED);
+  await toggle(seventh, true);
+  rig = await expectChanges(ENGINE, clock, debugs, rig, STAGE_UV, "Cue stack 7 alone: the head entry of the UV wash has priority over the group entry of Stage.");
+  expect(rig).toEqual({ ...HOMED, ...STAGE_UV });
+
   // The operator saves the show as a new show file with "Save as…" in Show file. The desk opens a copy of that show file in a new engine. The output is at rest:
   // universe 1 has only the home values, and the LED Matrix is dark.
   await useLayout(page, "Outputs");
@@ -872,6 +955,7 @@ test("press the group button Stage, set the intensity to full and press Record: 
   await expect(showFile.getByRole("alert")).toHaveCount(0);
   await expect(showFile.getByRole("status")).toHaveText("Autosave on");
   await expect.poll(() => existsSync(saved) && readFileSync(saved, "utf8").includes('"Cue stack 6"')).toBe(true);
+  await expect.poll(() => readFileSync(saved, "utf8").includes('"Cue stack 7"')).toBe(true);
   const copy = testInfo.outputPath("record-option-opened.bossylights");
   copyFileSync(saved, copy);
   const again = await reopen(copy);
@@ -891,4 +975,16 @@ test("press the group button Stage, set the intensity to full and press Record: 
   await toggle(sixth, true);
   rig = await expectChanges(again.engine, again.clock, debugsAgain, rig, changes(HOMED, full), "Cue stack 6 alone gives the full output after the desk opens the show.");
   expect(rig).toEqual(full);
+
+  // CUE-GROUP-ENTRY: press the button of Cue stack 6: it stops. Press the button of Cue stack 7: it plays alone and gives the same output as before the save.
+  // The head entry of the UV wash still has priority over the group entry of Stage.
+  await toggle(sixth, false);
+  rig = await expectChanges(again.engine, again.clock, debugsAgain, rig, changes(full, HOMED), "Cue stack 6 stops after the desk opens the show.");
+  await toggle(seventh, true);
+  rig = await expectChanges(again.engine, again.clock, debugsAgain, rig, STAGE_UV, "Cue stack 7 alone gives Stage at full and the UV wash at 40% after the desk opens the show.");
+  expect(rig).toEqual({ ...HOMED, ...STAGE_UV });
+
+  // The show file keeps the group entries: Cue 1 of Cue stack 7 and Cue 1 of Cue stack 1 show Stage again.
+  await expectGroupEntry(page, "Cue stack 7", ["Mover"]);
+  await expectGroupEntry(page, "Cue stack 1", ["Mover", "UV wash"]);
 });

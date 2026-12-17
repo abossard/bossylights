@@ -47,11 +47,11 @@ mod project;
 mod show;
 
 pub use api::{
-    Button, ButtonDown, ButtonUp, ChaseOrder, Cue, CueColour, CueEntry, CuePosition, CueValues,
-    Definition, HeldLight, HeldPress, LONG_PRESS, LayoutViews, LookChaseOrder, LookFadeOut,
-    LookPriority, LookSoloGroup, LookTiming, OutOfRange, Palette, Pattern, Percent, Period,
-    Playback, Press, Real, Regions, Repeat, SavedLook, Speed, StackTiming, StoredLayout, Swatches,
-    Use, View, WaveTarget,
+    Button, ButtonDown, ButtonUp, ChaseOrder, Cue, CueColour, CueEntry, CueGroupEntry, CuePosition,
+    CueValues, Definition, HeldLight, HeldPress, LONG_PRESS, LayoutViews, LookChaseOrder,
+    LookFadeOut, LookPriority, LookSoloGroup, LookTiming, OutOfRange, Palette, Pattern, Percent,
+    Period, Playback, Press, Real, Regions, Repeat, SavedLook, Speed, StackTiming, StoredLayout,
+    Swatches, Use, View, WaveTarget,
 };
 pub use channel::{
     ADDRESSES, AtPress, CHANNELS, Channel, ChannelLevel, ChannelNumbers, ChannelSet, Channels,

@@ -98,9 +98,12 @@ const isSwatches = (value: unknown): boolean => Array.isArray(value) && value.ev
 /** A cue entry: the desk reads its values, the numbers of its palettes. */
 const isEntry = (entry: unknown): boolean => isObject(entry) && isObject(entry.values);
 
-/** A cue: the options of a cue stack read its Fade in, its Hold and its note, Used by reads its entries and `refers_to`. */
+/** A group entry: the options of a cue stack read the name of its group (A 128). */
+const isGroupEntry = (entry: unknown): boolean => isEntry(entry) && isObject(entry) && typeof entry.group === "string";
+
+/** A cue: the options of a cue stack read its Fade in, its Hold, its note and its group entries, Used by reads its entries and `refers_to`. */
 const isCue = (cue: unknown): boolean =>
-  isObject(cue) && Array.isArray(cue.entries) && cue.entries.every(isEntry) && typeof cue.fade_in === "number" && typeof cue.hold === "number" && typeof cue.note === "string" && (cue.refers_to === undefined || Number.isSafeInteger(cue.refers_to));
+  isObject(cue) && Array.isArray(cue.entries) && cue.entries.every(isEntry) && (cue.groups === undefined || (Array.isArray(cue.groups) && cue.groups.every(isGroupEntry))) && typeof cue.fade_in === "number" && typeof cue.hold === "number" && typeof cue.note === "string" && (cue.refers_to === undefined || Number.isSafeInteger(cue.refers_to));
 
 /** Execute, Running, Programmer and Why read the name and number of each cue stack. */
 function isLook(look: unknown): boolean {

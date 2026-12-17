@@ -10,9 +10,9 @@ use core::iter::once;
 use core::mem::{size_of, size_of_val};
 use core::time::Duration;
 use engine_core::{
-    ADDRESSES, AtPress, Binding, ChannelSet, ChaseOrder, Cue, CueEntry, CueStep, Elapsed, Fade,
-    FadeStart, Field, Light, LightNumber, Lights, Node, Program, Progress, Refusal, Sampled,
-    StackTiming, Swatches, Use,
+    ADDRESSES, AtPress, Binding, ChannelSet, ChaseOrder, Cue, CueEntry, CueGroupEntry, CueStep,
+    Elapsed, Fade, FadeStart, Field, Light, LightNumber, Lights, Node, Program, Progress, Refusal,
+    Sampled, StackTiming, Swatches, Use,
 };
 use rig::{LightFields, Patch, Targets, WaveBinding, Words};
 
@@ -63,6 +63,7 @@ impl Times {
 #[derive(Debug, PartialEq, Eq)]
 pub(crate) struct Leaf {
     entries: Box<[CueEntry]>,
+    groups: Box<[CueGroupEntry]>,
     times: Times,
     pub words: Words,
 }
@@ -74,6 +75,7 @@ impl Leaf {
         }
         Ok(Self {
             entries: cue.as_slice().into(),
+            groups: cue.groups().into(),
             times: Times::of(cue),
             words: patch.bind_cue(cue)?,
         })
@@ -81,6 +83,7 @@ impl Leaf {
 
     fn matches(&self, patch: &Patch) -> bool {
         Cue::new(&self.entries)
+            .and_then(|cue| cue.with_groups(&self.groups))
             .and_then(|cue| patch.bind_cue(&cue).ok())
             .is_some_and(|now| now == self.words)
     }

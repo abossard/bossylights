@@ -113,6 +113,7 @@ type OptionField = "columns" | "rows" | "fadeOut" | "soloGroup" | `fadeIn ${numb
  * Then the programmer releases its values and its selection clears. The cue stack does not start or stop.
  * The list "Refer to cue stack" after "Record" has each other cue stack. A pick adds a cue after the last cue that refers to that cue stack and plays it (A 59, A 60).
  * The group of this cue shows the name of that cue stack. The desk refuses a loop of references (A 61).
+ * The group of a cue also shows the name of each group that the cue has a group entry for, one time (A 128).
  * The setting "Timing" gives Chase timing or Cue timing (A 54). A new cue stack has Chase timing.
  * With Cue timing, the cell of the cue stack also has "Go" and "Back": Go starts the next cue and Back the cue before (A 55, A 56).
  * Go starts a cue stack that is stopped with Cue 1. Back does nothing then.
@@ -458,6 +459,7 @@ export function Execute(props: { engine: Engine; mode: Signal<Mode | undefined>;
                       return (
                         <div role="group" aria-label={`Cue ${number}`}>
                           <Show when={nameOf(cue().refers_to)}>{(name) => <span>{name()}</span>}</Show>
+                          <For each={cue().groups ?? []}>{(entry) => <span>{entry.group}</span>}</For>
                           <Field kind="text" label="Fade in" value={typed()[`fadeIn ${number}`] ?? String(cue().fade_in)} saves="enter or leave" refuse={secondsFault} {...offWith(off())} onText={(text) => void setFadeIn(stack().look, number, text)} />
                           <Field kind="text" label="Hold" value={typed()[`hold ${number}`] ?? String(cue().hold)} saves="enter or leave" refuse={secondsFault} {...offWith(off())} onText={(text) => void setHold(stack().look, number, text)} />
                           <Field kind="text" label="Note" clears value={typed()[`note ${number}`] ?? cue().note} saves="enter or leave" {...offWith(off())} onText={(text) => void setNote(stack().look, number, text)} />

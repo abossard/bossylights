@@ -3,7 +3,7 @@
 //! the cue refers to for it. A calculation on one picture.
 
 use super::{Picture, shown_cue};
-use engine_core::{Cue, HeldLight, Play, Property};
+use engine_core::{Cue, CueValues, HeldLight, Play, Property};
 use wire::UpdateSource;
 
 /// The held values of the picture and the cue that gives each of them, in the order of the
@@ -31,7 +31,8 @@ pub(super) fn sources(picture: &Picture) -> Vec<UpdateSource> {
             let below = plays
                 .iter()
                 .filter_map(|(play, stack, number, cue)| {
-                    let (brightness, palette) = offered(cue, held.light, property, play.level)?;
+                    let values = picture.patch.cue_values_at(cue, held.light)?;
+                    let (brightness, palette) = offered(&values, property, play.level)?;
                     Some((
                         (play.priority, brightness, play.order),
                         *stack,
@@ -55,15 +56,11 @@ pub(super) fn sources(picture: &Picture) -> Vec<UpdateSource> {
     sources
 }
 
-/// Whether `cue` gives `property` to the light `light`, counted from 1, and then the
+/// Whether the values `values` that a cue gives a light have `property`, and then the
 /// brightness and the palette of the value. For an intensity it gives the brightness that
 /// the play offers at its fader level, else 0. A colour or a position gives the number of the
 /// palette that gives it, when it has one.
-fn offered(cue: &Cue, light: u16, property: Property, level: u8) -> Option<(u64, Option<u16>)> {
-    let entry = cue.as_slice().iter().find(|entry| {
-        light >= entry.light && u32::from(light) < u32::from(entry.light) + u32::from(entry.count)
-    })?;
-    let values = &entry.values;
+fn offered(values: &CueValues, property: Property, level: u8) -> Option<(u64, Option<u16>)> {
     match property {
         Property::Intensity => values.intensity.map(|value| {
             (

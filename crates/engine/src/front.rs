@@ -723,7 +723,8 @@ impl Base {
                     check_pending_patch(patch, project, &self.pending, &self.routed)?;
                 }
                 // as is one that would leave a saved look naming nothing. Remove fixture
-                // takes the lights of the fixture out of each cue (FR2.1).
+                // takes the lights of the fixture out of each cue (FR2.1), and Remove group
+                // takes the group entries of the group (A 38).
                 let gone = effects.iter().find_map(|effect| {
                     if let PatchEffect::Gone { lights } = effect {
                         Some(*lights)
@@ -733,9 +734,12 @@ impl Base {
                 });
                 let rebound = patch
                     .as_ref()
-                    .map(|new| match gone {
-                        Some(lights) => self.looks.without_lights(lights, new),
-                        None => self.looks.rebind(new),
+                    .map(|new| match (gone, command) {
+                        (Some(lights), _) => self.looks.without_lights(lights, new),
+                        (None, engine_core::PatchCommand::RemoveGroup { name }) => {
+                            self.looks.without_group(name, new)
+                        }
+                        (None, _) => self.looks.rebind(new),
                     })
                     .transpose()?;
                 let mut invalid = Vec::new();
@@ -2042,9 +2046,9 @@ impl Sender {
         if held.is_empty() {
             return Err(Refusal::EmptyProgrammer);
         }
-        let looks = self
-            .looks
-            .update_cue((look, cue), &self.patch.cue(&held)?, &self.patch)?;
+        let looks =
+            self.looks
+                .update_cue((look, cue), &self.patch.cue(&held, &[])?, &self.patch)?;
         self.patch.fits_looks(looks.rows())?;
         let begun = self.publish(Vec::new(), Some(&looks), None, &[])?;
         self.looks = Arc::new(looks);
@@ -2055,7 +2059,9 @@ impl Sender {
     /// the programmer. The Record option says what the cue holds (M7, A 126): each value of
     /// the programmer, or each attribute of each fixture with a light that holds one, or of
     /// every fixture, with the value of the output before the Grand Master, the group
-    /// masters and Blackout. `EmptyProgrammer` when the cue has no light.
+    /// masters and Blackout. A value that the programmer set on a group gives a group entry
+    /// when all heads of the group have one value of it (M6). `EmptyProgrammer` when the cue
+    /// has no light.
     fn programmer_cue(&self) -> Result<(engine_core::Cue, Vec<LightRun>), Refusal> {
         let held = self.grabs.held_runs();
         let runs: Vec<LightRun> = held.iter().map(|(run, _, _)| *run).collect();
@@ -2085,7 +2091,7 @@ impl Sender {
         if values.is_empty() {
             return Err(Refusal::EmptyProgrammer);
         }
-        Ok((self.patch.cue(&values)?, runs))
+        Ok((self.patch.cue(&values, &self.grabs.group_holds())?, runs))
     }
 
     /// Store position palette: the position that the programmer holds on each light of
@@ -2443,12 +2449,16 @@ impl Sender {
                     runs,
                     palette,
                     fade,
+                    group,
                 } => {
                     let grab = GrabId {
                         generation: self.grabbed.wrapping_add(1),
                     };
                     self.grabbed = grab.generation;
-                    sets.extend(self.grabs.hold(grab, (value, palette), fade, runs, patch));
+                    sets.extend(
+                        self.grabs
+                            .hold(grab, (value, palette, group), fade, runs, patch),
+                    );
                     begun = Begun::Grabbed { grab };
                 }
             }

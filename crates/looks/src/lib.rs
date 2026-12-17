@@ -823,12 +823,26 @@ impl Looks {
     /// then needs more entries than a cue has; a failed rebind names the definition that
     /// would no longer play.
     pub fn without_lights(&self, gone: LightRun, patch: &Patch) -> Result<Self, Refusal> {
+        self.pruned(patch, |cue| cue.without(gone))
+    }
+
+    /// The whole graph without the group entries of the removed group `group`, compiled
+    /// against `patch`, the patch without it: each cue loses its group entry for the group,
+    /// as a group master goes with its group (A 38). A failed rebind names the definition
+    /// that would no longer play.
+    pub fn without_group(&self, group: Text, patch: &Patch) -> Result<Self, Refusal> {
+        self.pruned(patch, |cue| cue.without_group(group))
+    }
+
+    /// The whole graph with each cue as `prune` gives it, compiled against `patch`.
+    /// `TooManyEntries` when `prune` gives no cue.
+    fn pruned(&self, patch: &Patch, prune: impl Fn(&Cue) -> Option<Cue>) -> Result<Self, Refusal> {
         let mut next = self.clone();
         for rows in next.saved.values_mut() {
             let kept: Vec<SavedLook> = rows
                 .iter()
                 .map(|row| match row.definition {
-                    Definition::Cue(cue) => cue.without(gone).map(|cue| SavedLook {
+                    Definition::Cue(cue) => prune(&cue).map(|cue| SavedLook {
                         definition: Definition::Cue(cue),
                         ..*row
                     }),

@@ -308,7 +308,8 @@ export function Programmer(props: { engine: Engine; selection: Signal<Selection>
     if (typeof open !== "object") return undefined;
     const kinds = open.kind === "colour_palette" ? palettes() : positionPalettes();
     const at = kinds.findIndex((each) => each.name === open.name);
-    return at < 0 ? undefined : { name: open.name, lines: usedBy(props.engine.picture()?.looks ?? [], (cue) => cue.entries.some((entry) => entry.values[open.kind] === at + 1)) };
+    const refers = (cue: Cue) => [...cue.entries, ...(cue.groups ?? [])].some((entry) => entry.values[open.kind] === at + 1);
+    return at < 0 ? undefined : { name: open.name, lines: usedBy(props.engine.picture()?.looks ?? [], refers) };
   };
   /** A press on a palette button: while "Used by" is pressed, it shows the list of the palette, else it applies the palette. */
   const pressPalette = (palette: PaletteOf, command: (target: Target) => Command) => {

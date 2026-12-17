@@ -74,7 +74,7 @@
 //! | `group_masters` | the group masters of Masters in the order they were added, each with its group and its level from 0 to 255 (A 37). Only when there is one |
 //! | `colour_palettes` | in the order they were made, each with its one general colour (M8). Only when there is one |
 //! | `position_palettes` | in the order they were made, each with the position of each light that it holds, by light number (M8). Only when there is one |
-//! | `looks` | each saved look by number: its name and a Wave or a cue. A cue stack has one row for each cue, one after the other, Cue 1 first, each with the number and the name of the cue stack. A cue holds an entry for each run of lights with the same values, in real units, and the slot of each gobo wheel in `gobos`. It also holds its Fade in in seconds in `fade_in`: 0 when there is none, its Hold in seconds in `hold`: 1 when there is none (A 49), and its note in `note`: empty when there is none (A 57). A cue that refers to a cue stack holds no entries, and the number of that cue stack in `refers_to` (A 60). The file holds at most `LOOKS` rows |
+//! | `looks` | each saved look by number: its name and a Wave or a cue. A cue stack has one row for each cue, one after the other, Cue 1 first, each with the number and the name of the cue stack. A cue holds an entry for each run of lights with the same values, in real units, and the slot of each gobo wheel in `gobos`. It holds a group entry in `groups` for each group that it refers to, with the name of the group in `group` and its values: no `groups` when there is none (M6). It also holds its Fade in in seconds in `fade_in`: 0 when there is none, its Hold in seconds in `hold`: 1 when there is none (A 49), and its note in `note`: empty when there is none (A 57). A cue that refers to a cue stack holds no entries, and the number of that cue stack in `refers_to` (A 60). The file holds at most `LOOKS` rows |
 //! | `execute` | the button of each cue stack, by look: its page of Execute, the cell of its top left corner, its size in columns and rows, what a press does, how a held press plays (A 42), and whether it is a button or a fader (A 44). Only when Execute has a button |
 //! | `priorities` | the priority level of each look that is not Normal, by look (M14, M16). Only when there is one |
 //! | `fade_outs` | the Fade out of each look that is not 0, in seconds, by look (M21, A 40). Only when there is one |
@@ -163,8 +163,12 @@ const ROW_MOST: usize = 2048 + NOTE_MOST;
 /// values.
 const ENTRIES_MOST: usize = 264 * Cue::MOST;
 
+/// The full group entries of a cue (M6): each takes under the bytes of a full entry and the
+/// fully escaped name of its group.
+const GROUP_ENTRIES_MOST: usize = (264 + 6 * Text::MOST) * Cue::GROUPS;
+
 /// Room for a look's escaped name and its longest definition: a cue.
-pub const LOOK_MOST: usize = ROW_MOST + ENTRIES_MOST;
+pub const LOOK_MOST: usize = ROW_MOST + ENTRIES_MOST + GROUP_ENTRIES_MOST;
 
 /// How much longer the line of the Mixer's settings may be than the defaults' line,
 /// which a patch is measured with.

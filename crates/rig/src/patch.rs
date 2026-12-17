@@ -16,7 +16,7 @@
 //! | move in group | a member on a free cell of the grid | no such group, not a member, outside, another member on the cell |
 //! | remove group | | |
 //! | set colour palette | makes a colour palette or replaces the one of that name: one general colour (M8), each cue that refers to it takes the new colour (Q21) | |
-//! | set, release intensity or colour | sent for one light, the lights of a fixture, or of every member of a group: a group as one effect, all its runs in one frame | not patched, no such light, no such group |
+//! | set, release intensity or colour | sent for one light, the lights of a fixture, or of every member of a group: a group as one effect, all its runs in one frame, and a set keeps the name of the group (M6) | not patched, no such light, no such group |
 //! | apply palette | sets the colour of the palette as set colour does, and the grab refers to the palette | as set colour, no such palette |
 //! | apply position palette | each light of the target that the palette holds takes its own position, and its grab refers to the palette: a light that the palette does not hold does not change | as set colour, no such palette |
 //!
@@ -48,7 +48,7 @@ use crate::{
     supports, unflat,
 };
 use alloc::boxed::Box;
-use alloc::collections::BTreeSet;
+use alloc::collections::{BTreeMap, BTreeSet};
 use alloc::format;
 use alloc::string::{String, ToString};
 use alloc::sync::Arc;
@@ -56,14 +56,14 @@ use alloc::vec;
 use alloc::vec::Vec;
 use core::mem::size_of;
 use core::num::NonZeroU16;
-use core::ops::RangeInclusive;
+use core::ops::{Range, RangeInclusive};
 use core::time::Duration;
 use engine_core::{
-    ChannelNumbers, ColourPalette, Configured, Cue, CueEntry, CueValues, EngineCommand, Field,
-    FixtureOptions, Follows, GROUP_MASTERS, Grid, GridCell, GroupMaster, Grouped, Light,
-    LightNumber, LightRun, Lights, Limited, Limits, Member, OutputKind, PatchCommand, Patched,
-    Position, PositionPalette, Project, Property, Refusal, Rgb, Run, SavedLook, Target, Universes,
-    Value, WaveTarget,
+    ChannelNumbers, ColourPalette, Configured, Cue, CueEntry, CueGroupEntry, CueValues,
+    EngineCommand, Field, FixtureOptions, Follows, GROUP_MASTERS, Grid, GridCell, GroupMaster,
+    Grouped, Light, LightNumber, LightRun, Lights, Limited, Limits, Member, OutputKind,
+    PatchCommand, Patched, Position, PositionPalette, Project, Property, Refusal, Rgb, Run,
+    SavedLook, Target, Text, Universes, Value, WaveTarget,
 };
 use fixture_library::{Fixture, Mode};
 
@@ -144,6 +144,18 @@ struct NamedColour {
 pub struct PaletteNumbers {
     pub colour: Option<u16>,
     pub position: Option<u16>,
+}
+
+/// The lights of one entry of a cue, counted from 1, and its values.
+type Layer<'a> = (Vec<Range<u32>>, &'a CueValues);
+
+/// A value that the programmer set on a group with its group button (M6), as Record reads
+/// it: the group, the property of the value, and the lights where the value still holds.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct GroupHold {
+    pub group: Text,
+    pub property: Property,
+    pub lights: Vec<LightRun>,
 }
 
 /// The palettes that a change made other, each as it was before the change (UPDATE-UNDO):
@@ -335,11 +347,13 @@ pub enum PatchEffect {
     /// A new grab of `value` on these runs, lowest first: the front gives it its ID. The
     /// number of the colour palette that gives the value, when one does (Q21). Its fade
     /// channels go from the output to the value in `fade`, the Fade of the programmer (M22).
+    /// The group that the value was set on, when one was (M6).
     Grab {
         value: Value,
         runs: Vec<LightRun>,
         palette: Option<u16>,
         fade: Duration,
+        group: Option<Text>,
     },
     /// The lights of a fixture with new options: each grab that holds one of them takes
     /// its words again, as the new options give them.
@@ -561,7 +575,12 @@ impl Patch {
             }
             PatchCommand::Grab { target, value } => Ok((
                 None,
-                vec![self.grab(self.runs(target)?, value, (None, Duration::ZERO))?],
+                vec![self.grab(
+                    group_of(&target),
+                    self.runs(target)?,
+                    value,
+                    (None, Duration::ZERO),
+                )?],
             )),
             PatchCommand::Release {
                 target,
@@ -670,6 +689,7 @@ impl Patch {
                     .map(|(p, number)| (number, p.colour))
                     .ok_or(Refusal::NoSuchPalette)?;
                 let grab = self.grab(
+                    group_of(&target),
                     self.runs(target)?,
                     Value::Colour(colour),
                     (Some(number), fade),
@@ -689,6 +709,7 @@ impl Patch {
                     .map(|(p, number)| (number, &p.heads))
                     .ok_or(Refusal::NoSuchPalette)?;
                 let runs = self.runs(target)?;
+                let group = group_of(&target);
                 let named = |light: LightNumber| {
                     runs.iter().any(|run| {
                         (run.first().index()..run.first().index() + run.count())
@@ -701,7 +722,7 @@ impl Patch {
                     .map(|(light, at)| {
                         let run =
                             LightRun::new(*light, 1, self.lights).ok_or(Refusal::NoSuchLight)?;
-                        self.grab(vec![run], Value::Position(*at), (Some(number), fade))
+                        self.grab(group, vec![run], Value::Position(*at), (Some(number), fade))
                     })
                     .collect::<Result<Vec<_>, _>>()?;
                 Ok((None, grabs))
@@ -710,9 +731,11 @@ impl Patch {
     }
 
     /// A new grab of `value` on the lights of `runs`, from the palette `palette` when one
-    /// gives it, with the Fade `fade`. Refused when the lights do not have the property.
+    /// gives it, with the Fade `fade`, set on the group `group` when one (M6). Refused when
+    /// the lights do not have the property.
     fn grab(
         &self,
+        group: Option<Text>,
         runs: Vec<LightRun>,
         value: Value,
         (palette, fade): (Option<u16>, Duration),
@@ -726,6 +749,7 @@ impl Patch {
             runs,
             palette,
             fade,
+            group,
         })
     }
 
@@ -867,11 +891,64 @@ impl Patch {
         supports(&self.writers, runs, &value.light())
     }
 
-    /// The cue of what the lights of `held` hold, in real units (M5): lights one after the
-    /// other with the same values share one entry. A light with the number of a palette
-    /// refers to that palette in place of its colour or its position (Q21).
-    pub fn cue(&self, held: &[(LightRun, Light, PaletteNumbers)]) -> Result<Cue, Refusal> {
+    /// The cue of what the lights of `held` hold, in real units (M5). A light with the
+    /// number of a palette refers to that palette in place of its colour or its position
+    /// (Q21). For each value of `groups`, in their order, the cue has one group entry when
+    /// each head of the group holds its property and the lights where it still holds have
+    /// one value of it (M6): at most [`Cue::GROUPS`] groups. The head entries hold each
+    /// other value, so the cue gives each light what it holds: lights one after the other
+    /// with the same values share one head entry.
+    pub fn cue(
+        &self,
+        held: &[(LightRun, Light, PaletteNumbers)],
+        groups: &[GroupHold],
+    ) -> Result<Cue, Refusal> {
+        let most = Refusal::TooManyEntries {
+            most: u16::try_from(Cue::MOST).unwrap_or(u16::MAX),
+        };
+        let lights = self.held_values(held)?;
+        let grouped = Cue::new(&[])
+            .and_then(|cue| cue.with_groups(&self.group_entries(&lights, groups)))
+            .ok_or(most)?;
+        let below = self.cue_values(&grouped)?;
         let mut entries: Vec<CueEntry> = Vec::new();
+        for (light, values) in lights {
+            let own = below.get(&light).map_or(values, |under| {
+                Property::ALL
+                    .into_iter()
+                    .filter(|property| values.only(*property) != under.only(*property))
+                    .fold(CueValues::default(), |own, property| {
+                        own.with_held(&values.only(property))
+                    })
+            });
+            if own == CueValues::default() {
+                continue;
+            }
+            match entries.last_mut() {
+                Some(last)
+                    if last.values == own && last.light.checked_add(last.count) == Some(light) =>
+                {
+                    last.count += 1;
+                }
+                _ => entries.push(CueEntry {
+                    light,
+                    count: 1,
+                    values: own,
+                }),
+            }
+        }
+        Cue::new(&entries)
+            .and_then(|cue| cue.with_groups(grouped.groups()))
+            .ok_or(most)
+    }
+
+    /// The values that each light of `held` holds, in real units, by light counted from 1, in
+    /// light order: a palette number in place of its colour or its position.
+    fn held_values(
+        &self,
+        held: &[(LightRun, Light, PaletteNumbers)],
+    ) -> Result<Vec<(u16, CueValues)>, Refusal> {
+        let mut lights = Vec::new();
         for (run, light, palettes) in held {
             let first = run.first().index();
             for index in first..first.saturating_add(run.count()) {
@@ -886,24 +963,57 @@ impl Patch {
                     values.position = None;
                     values.position_palette = palettes.position;
                 }
-                match entries.last_mut() {
-                    Some(last)
-                        if last.values == values
-                            && last.light.checked_add(last.count) == Some(index + 1) =>
-                    {
-                        last.count += 1;
-                    }
-                    _ => entries.push(CueEntry {
-                        light: index + 1,
-                        count: 1,
-                        values,
-                    }),
-                }
+                lights.push((index + 1, values));
             }
         }
-        Cue::new(&entries).ok_or(Refusal::TooManyEntries {
-            most: u16::try_from(Cue::MOST).unwrap_or(u16::MAX),
-        })
+        lights.sort_unstable_by_key(|(light, _)| *light);
+        Ok(lights)
+    }
+
+    /// The group entries of a cue of `lights`, by light counted from 1 in light order (M6):
+    /// for each value of `groups`, in their order, when each head of its group holds its
+    /// property in `lights`, and the lights where the value still holds have one value of
+    /// it. The values of one group share its entry. A group that no longer is gives none, and
+    /// none past [`Cue::GROUPS`].
+    fn group_entries(
+        &self,
+        lights: &[(u16, CueValues)],
+        groups: &[GroupHold],
+    ) -> Vec<CueGroupEntry> {
+        let part = |light: u32, property: Property| {
+            lights
+                .binary_search_by_key(&light, |(at, _)| u32::from(*at))
+                .ok()
+                .and_then(|at| lights.get(at))
+                .map(|(_, values)| values.only(property))
+                .unwrap_or_default()
+        };
+        let mut entries: Vec<CueGroupEntry> = Vec::new();
+        for hold in groups {
+            let Ok(heads) = self.runs(Target::Group { group: hold.group }) else {
+                continue;
+            };
+            if numbers(&heads).any(|light| part(light, hold.property) == CueValues::default()) {
+                continue;
+            }
+            let mut values = numbers(&hold.lights).map(|light| part(light, hold.property));
+            let Some(value) = values.next() else {
+                continue;
+            };
+            if values.any(|other| other != value) {
+                continue;
+            }
+            let room = entries.len() < Cue::GROUPS;
+            match entries.iter_mut().find(|entry| entry.group == hold.group) {
+                Some(entry) => entry.values = entry.values.with_held(&value),
+                None if room => entries.push(CueGroupEntry {
+                    group: hold.group,
+                    values: value,
+                }),
+                None => {}
+            }
+        }
+        entries
     }
 
     /// What each light of each fixture that `of` takes by its lights shows (A 126), as
@@ -945,27 +1055,68 @@ impl Patch {
         shown
     }
 
-    /// Check a cue's entries and give each light of the cue with its values on that light,
-    /// in light order. A pan or tilt past the travel of its fixture is refused.
-    pub fn cue_lights(&self, cue: &Cue) -> Result<Vec<(LightRun, Light)>, Refusal> {
-        let mut lights: Vec<(LightRun, Light)> = Vec::new();
+    /// Each entry of `cue` with its lights counted from 1, lowest priority first: the group
+    /// entries in their order, then the head entries (M6). Refused when a group entry names
+    /// no group.
+    fn layers<'a>(&self, cue: &'a Cue) -> Result<Vec<Layer<'a>>, Refusal> {
+        let mut layers = Vec::with_capacity(cue.groups().len() + cue.as_slice().len());
+        for entry in cue.groups() {
+            let heads = self.runs(Target::Group { group: entry.group })?;
+            layers.push((
+                heads.iter().map(|run| ranged(*run)).collect(),
+                &entry.values,
+            ));
+        }
         for entry in cue.as_slice() {
-            for at in 0..entry.count {
-                let light = entry.light.checked_add(at).ok_or(Refusal::NoSuchLight)?;
-                let run = self.member(Member::Light { light })?;
-                let (pan, tilt) = self.travel(run.first());
-                let mut values = entry
-                    .values
-                    .light(pan, tilt)
-                    .ok_or(Refusal::OutsideTravel)?;
-                values.colour = self.cue_colour(&entry.values)?;
-                if let Some(number) = entry.values.position_palette {
-                    values.position = self.palette_position(number, run.first())?;
-                }
-                lights.push((run, values));
+            let first = u32::from(entry.light);
+            let lights = core::iter::once(first..first + u32::from(entry.count));
+            layers.push((lights.collect(), &entry.values));
+        }
+        Ok(layers)
+    }
+
+    /// The values that `cue` gives each of its lights, by light counted from 1: on each
+    /// attribute a later group entry has priority over an earlier one, and a head entry over
+    /// the group entries (M6). Refused when a group entry names no group.
+    pub fn cue_values(&self, cue: &Cue) -> Result<BTreeMap<u16, CueValues>, Refusal> {
+        let mut values: BTreeMap<u16, CueValues> = BTreeMap::new();
+        for (lights, over) in self.layers(cue)? {
+            for light in lights.into_iter().flatten() {
+                let light = u16::try_from(light).map_err(|_| Refusal::NoSuchLight)?;
+                let below = values.entry(light).or_default();
+                *below = below.with_held(over);
             }
         }
-        lights.sort_unstable_by_key(|(run, _)| run.first().index());
+        Ok(values)
+    }
+
+    /// The values that `cue` gives the light `light`, counted from 1, as [`Patch::cue_values`]
+    /// gives them. `None` when no entry of the cue has the light.
+    pub fn cue_values_at(&self, cue: &Cue, light: u16) -> Option<CueValues> {
+        let light = u32::from(light);
+        self.layers(cue)
+            .ok()?
+            .into_iter()
+            .filter(|(lights, _)| lights.iter().any(|range| range.contains(&light)))
+            .map(|(_, values)| *values)
+            .reduce(|below, over| below.with_held(&over))
+    }
+
+    /// Check a cue's entries and give each light of the cue with its values on that light,
+    /// as [`Patch::cue_values`] gives them, in light order. A pan or tilt past the travel of
+    /// its fixture is refused.
+    pub fn cue_lights(&self, cue: &Cue) -> Result<Vec<(LightRun, Light)>, Refusal> {
+        let mut lights: Vec<(LightRun, Light)> = Vec::new();
+        for (light, cued) in self.cue_values(cue)? {
+            let run = self.member(Member::Light { light })?;
+            let (pan, tilt) = self.travel(run.first());
+            let mut values = cued.light(pan, tilt).ok_or(Refusal::OutsideTravel)?;
+            values.colour = self.cue_colour(&cued)?;
+            if let Some(number) = cued.position_palette {
+                values.position = self.palette_position(number, run.first())?;
+            }
+            lights.push((run, values));
+        }
         // One check for each run of lights with the same values: a check reads every writer.
         let mut same: Option<(LightRun, &Light)> = None;
         for (run, values) in &lights {
@@ -1329,11 +1480,7 @@ impl Patch {
                     fields.property_on(at).map(|property| (light + 1, property))
                 })
         })?;
-        let values = cue
-            .as_slice()
-            .iter()
-            .find(|entry| (entry.light..entry.light.saturating_add(entry.count)).contains(&light))?
-            .values;
+        let values = self.cue_values_at(cue, light)?;
         let index = |number: Option<u16>| usize::from(number?).checked_sub(1);
         let name = match property {
             Property::Colour => &self.palettes.get(index(values.colour_palette)?)?.name,
@@ -1834,4 +1981,23 @@ fn refusal(unfit: Unfit) -> Refusal {
         },
         Unfit::TooManyLights { .. } => Refusal::NoLightsLeft,
     }
+}
+
+/// The group that `target` names, when it names one.
+fn group_of(target: &Target) -> Option<Text> {
+    match target {
+        Target::Group { group } => Some(*group),
+        Target::Light { .. } | Target::Fixture { .. } | Target::Members { .. } => None,
+    }
+}
+
+/// The lights of `run`, counted from 1.
+fn ranged(run: LightRun) -> Range<u32> {
+    let first = u32::from(run.first().index()) + 1;
+    first..first + u32::from(run.count())
+}
+
+/// Each light of `runs`, counted from 1.
+fn numbers(runs: &[LightRun]) -> impl Iterator<Item = u32> + '_ {
+    runs.iter().copied().flat_map(ranged)
 }

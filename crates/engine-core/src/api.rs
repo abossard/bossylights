@@ -2,7 +2,7 @@
 //! why a command is refused. The messages around it (`Request`, `Reply`, the health and
 //! library views, `API_VERSION`) are in `crates/wire`.
 
-use crate::{Light, LightRun, OutputNumber, Position, Rgb, Text, Wheel};
+use crate::{Light, LightRun, OutputNumber, Position, Property, Rgb, Text, Wheel};
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 
 /// A number outside the range its type holds: the request is no command
@@ -118,6 +118,15 @@ pub enum Repeat {
 pub struct CueEntry {
     pub light: u16,
     pub count: u16,
+    pub values: CueValues,
+}
+
+/// One group entry of a cue (M6): `values` on each head of the group `group`, by its name.
+/// A head entry of the cue has priority over it.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct CueGroupEntry {
+    pub group: Text,
     pub values: CueValues,
 }
 
@@ -249,7 +258,7 @@ impl CueValues {
     /// These values with each value that `held` has on top: a colour or a palette of
     /// `held` replaces the colour and the palette here, as a position does, and the other
     /// values stay (UPDATE-CUE).
-    fn with_held(self, held: &Self) -> Self {
+    pub fn with_held(self, held: &Self) -> Self {
         let mut gobos = self.gobos;
         for (gobo, held) in gobos.iter_mut().zip(held.gobos) {
             *gobo = held.or(*gobo);
@@ -276,6 +285,41 @@ impl CueValues {
             },
             zoom: held.zoom.or(self.zoom),
             gobos,
+        }
+    }
+
+    /// The values of `property` alone: a colour with its colour palette, a position with
+    /// its position palette, the gobo of one wheel.
+    pub fn only(&self, property: Property) -> Self {
+        let none = Self::default();
+        match property {
+            Property::Intensity => Self {
+                intensity: self.intensity,
+                ..none
+            },
+            Property::Colour => Self {
+                colour: self.colour,
+                colour_palette: self.colour_palette,
+                ..none
+            },
+            Property::Position => Self {
+                position: self.position,
+                position_palette: self.position_palette,
+                ..none
+            },
+            Property::Zoom => Self {
+                zoom: self.zoom,
+                ..none
+            },
+            Property::Gobo(wheel) => {
+                let mut gobos = none.gobos;
+                if let (Some(gobo), Some(held)) =
+                    (gobos.get_mut(wheel.index()), self.gobos.get(wheel.index()))
+                {
+                    *gobo = *held;
+                }
+                Self { gobos, ..none }
+            }
         }
     }
 }
@@ -345,17 +389,24 @@ impl<'de> Deserialize<'de> for Real {
     }
 }
 
-/// A cue: the values that Record took from the programmer, as entries on lights that do
-/// not overlap, its Fade in and its Hold in seconds (M9, Q19), and its note (A 57). A
-/// bounded list, as a sequence. A cue with no `fade_in` has 0 s, a cue with no `hold` has
-/// 1 s, as a new cue (A 49), and a cue with no `note` has an empty note. A cue that refers
-/// to a cue stack holds no entries: it plays the cue stack `refers_to` (M4, A 60).
+/// A cue: the values that Record took from the programmer, as head entries on lights that
+/// do not overlap and group entries (M6), its Fade in and its Hold in seconds (M9, Q19),
+/// and its note (A 57). Bounded lists, as a sequence. A cue with no `groups` has no group
+/// entry, a cue with no `fade_in` has 0 s, a cue with no `hold` has 1 s, as a new cue
+/// (A 49), and a cue with no `note` has an empty note. A cue that refers to a cue stack
+/// holds no entries: it plays the cue stack `refers_to` (M4, A 60).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 #[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub struct Cue {
     #[cfg_attr(feature = "ts", ts(type = "Array<CueEntry>"))]
     entries: Items<CueEntry, { Cue::MOST }>,
+    #[serde(default, skip_serializing_if = "Items::is_empty")]
+    #[cfg_attr(
+        feature = "ts",
+        ts(type = "Array<{ group: string, values: CueValues }>", optional = nullable)
+    )]
+    groups: Items<CueGroupEntry, { Cue::GROUPS }>,
     #[serde(default)]
     fade_in: Real,
     #[serde(default = "Cue::first_hold")]
@@ -371,12 +422,16 @@ pub struct Cue {
 impl Cue {
     pub const MOST: usize = 64;
 
+    /// The most group entries of a cue.
+    pub const GROUPS: usize = 16;
+
     /// A cue with a Fade in of 0 s, so Record does not change the output (M12), a Hold of
     /// 1 s, so a new chase goes to the next cue each second (A 49), and an empty note
     /// (A 57).
     pub fn new(entries: &[CueEntry]) -> Option<Self> {
         Items::new(entries).map(|entries| Self {
             entries,
+            groups: Items::default(),
             fade_in: Real::default(),
             hold: Self::first_hold(),
             note: Text::default(),
@@ -389,11 +444,18 @@ impl Cue {
     pub fn refers(look: u16) -> Self {
         Self {
             entries: Items::default(),
+            groups: Items::default(),
             fade_in: Real::default(),
             hold: Self::first_hold(),
             note: Text::default(),
             refers_to: Some(look),
         }
+    }
+
+    /// This cue with the group entries `groups` (M6). `None` for more than
+    /// [`Cue::GROUPS`].
+    pub fn with_groups(self, groups: &[CueGroupEntry]) -> Option<Self> {
+        Items::new(groups).map(|groups| Self { groups, ..self })
     }
 
     /// The cue stack that the cue refers to (M4): `None` for a cue with its own values.
@@ -440,14 +502,19 @@ impl Cue {
         self.entries.as_slice()
     }
 
-    pub fn too_many(&self) -> bool {
-        self.entries.too_many()
+    /// The group entries, in their order: a later one has priority over an earlier one.
+    pub fn groups(&self) -> &[CueGroupEntry] {
+        self.groups.as_slice()
     }
 
-    /// This cue without the lights `gone`, as Remove fixture leaves it (FR2.1): an entry
-    /// loses those of its lights, and an entry around them splits in 2. Its Fade in, its
-    /// Hold, its note and the cue stack that it refers to stay. `None` when it then has
-    /// more than [`Cue::MOST`] entries.
+    pub fn too_many(&self) -> bool {
+        self.entries.too_many() || self.groups.too_many()
+    }
+
+    /// This cue without the lights `gone`, as Remove fixture leaves it (FR2.1): a head entry
+    /// loses those of its lights, and a head entry around them splits in 2. Its group
+    /// entries, its Fade in, its Hold, its note and the cue stack that it refers to stay: the
+    /// fixture leaves its groups. `None` when it then has more than [`Cue::MOST`] entries.
     pub fn without(&self, gone: LightRun) -> Option<Self> {
         // the lights of an entry count from 1
         let first = gone.first().index().saturating_add(1);
@@ -476,11 +543,23 @@ impl Cue {
         Some(Self { entries, ..*self })
     }
 
+    /// This cue without its group entry for the group `group`, as Remove group leaves it: the
+    /// group entry goes with its group, as a group master does (A 38). Its other entries,
+    /// its Fade in, its Hold, its note and the cue stack that it refers to stay.
+    pub fn without_group(&self, group: Text) -> Option<Self> {
+        let mut groups = Items::default();
+        for entry in self.groups().iter().filter(|entry| entry.group != group) {
+            groups.push(*entry)?;
+        }
+        Some(Self { groups, ..*self })
+    }
+
     /// This cue with the values of `held` on top (UPDATE-CUE): on each light of `held`, each
-    /// value that `held` has replaces the value of the cue, and the other values of the cue
-    /// stay. A light of `held` that the cue does not have comes in. Its Fade in, its Hold, its
-    /// note and the cue stack that it refers to stay. `None` when it then has more than
-    /// [`Cue::MOST`] entries.
+    /// value that `held` has replaces the value of the head entry, and the other values of
+    /// the cue stay. A light of `held` that no head entry has comes in. The head entries have
+    /// priority over the group entries, so the values of `held` show. Its group entries, its
+    /// Fade in, its Hold, its note and the cue stack that it refers to stay. `None` when it
+    /// then has more than [`Cue::MOST`] entries.
     pub fn updated(&self, held: &Self) -> Option<Self> {
         // The lights between two edges have the same values in the cue and in `held`.
         let mut edges = [0_u32; 4 * Self::MOST];
@@ -575,6 +654,10 @@ impl<T: Copy + Default, const MOST: usize> Items<T, MOST> {
 
     fn too_many(&self) -> bool {
         usize::from(self.len) > MOST
+    }
+
+    fn is_empty(&self) -> bool {
+        self.len == 0
     }
 }
 

@@ -17,14 +17,15 @@ pub(crate) fn reference(pattern: &Pattern) -> Option<u16> {
     }
 }
 
-/// The colour of each entry of `cue`, in the order of the entries (A 21): an entry with no
-/// colour gives no swatch, an entry that refers to a colour palette gives the colour of the
-/// palette in `patch`. A Wave holds at most [`Swatches::MOST`].
+/// The colour of each entry of `cue`, in the order of the entries (A 21), the group entries
+/// first (M6): an entry with no colour gives no swatch, an entry that refers to a colour
+/// palette gives the colour of the palette in `patch`. A Wave holds at most
+/// [`Swatches::MOST`].
 fn colours(cue: &Cue, patch: &Patch) -> Result<Swatches, Refusal> {
-    let colours = cue
-        .as_slice()
-        .iter()
-        .filter_map(|entry| patch.cue_colour(&entry.values).transpose())
+    let groups = cue.groups().iter().map(|entry| &entry.values);
+    let colours = groups
+        .chain(cue.as_slice().iter().map(|entry| &entry.values))
+        .filter_map(|values| patch.cue_colour(values).transpose())
         .collect::<Result<Vec<Rgb>, Refusal>>()?;
     Swatches::new(&colours).ok_or(Refusal::WorkLimit)
 }
