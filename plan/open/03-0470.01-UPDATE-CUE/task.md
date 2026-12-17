@@ -1,0 +1,1 @@
+Update in the Programmer shows a list of the cues that control each held channel below the programmer, and after Confirm it stores each held value into its cue: after Release, Go on that cue gives the new value at the DMX output, also after the show is saved and opened again. (Q22, M13)
