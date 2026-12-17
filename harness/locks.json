@@ -234,5 +234,6 @@
   "e2e/workflows/universe-default.spec.ts": "22a7e09de272a0307d3bbc9fdc5561afe28dfec91f1a371c40b8e9e7277f9017",
   "e2e/workflows/update.spec.ts": "56a1c6e37c1033cc8b5ec324122d3406bf648e20acfc73aeefa5a4a72cb86d55",
   "e2e/workflows/why-view.spec.ts": "afb8699ee83709c2a1f8967a7c253851a526d6d5a7f607dd83b759b0584eaa3a",
-  "e2e/workflows/work-reserve.spec.ts": "5a331560da1c3cb2cdf60ea05afd7d4725168a2ff1efddd09853d002223e1754"
+  "e2e/workflows/work-reserve.spec.ts": "5a331560da1c3cb2cdf60ea05afd7d4725168a2ff1efddd09853d002223e1754",
+  "e2e/workflows/xy-pad.spec.ts": "09f1b11f7b4b70b8f674c956c0b1680c491590716daa089155d3cd1fcd61af17"
 }

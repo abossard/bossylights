@@ -3,10 +3,10 @@ import { Portal } from "solid-js/web";
 import type { Engine } from "./engine";
 import type { Button as Placed, ChaseOrder, Command, GridCell, HeldPress, Play, Playback, Press, PriorityLevel, Reading, Reply, Speed, StackTiming, When } from "./engine-api";
 import { commandError, inputTarget, masterLevel, masterName, masterPercent, Unread } from "./PlaybackControls";
-import { cellName, sameCell, secondsFault, usedBy } from "./Programmer";
+import { cellName, fixturesOf, percentOf, sameCell, secondsFault, usedBy, wordOf } from "./Programmer";
 import { sizeFault } from "./Patch";
 import type { ExecuteControl } from "./picture";
-import { Button, Fader, Field, named, offWith, Picker } from "./kit/index";
+import { Button, Fader, Field, named, offWith, Picker, XY } from "./kit/index";
 import { ENGINE_GONE } from "./kit/situations";
 
 const COLUMNS = 8;
@@ -158,9 +158,10 @@ type OptionField = "columns" | "rows" | "fadeOut" | "soloGroup" | `fadeIn ${numb
  * The desk refuses the removal of a cue stack that a cue refers to: the cue stack stays, and keeps on when it runs (A 61).
  * While "Used by" is pressed, a press on a button shows the Used by list of its cue stack: each cue that refers to it (A 62). The press does not start or stop the cue stack.
  * With no tool on, a press on a free cell selects it, and a second press on it ends the selection. Execute shows the list "Control in this cell" for the selected cell:
- * one button for each group master in Masters, then "Tap tempo". A press on one puts its control in the cell, and the list closes (A 138, A 140).
+ * one button for each group master in Masters, then "Tap tempo", then one button "XY pad of" and the group for each group. A press on one puts its control in the cell, and the list closes (A 138, A 140, A 142).
  * The fader of a group master sets the same level as the fader in Masters. The cell of "Tap tempo" holds the button "Tap" and the tempo in charge as text.
- * Its "Tap" sends the same tap as the "Tap" below the grid. A group master has one cell at most, and so has "Tap tempo": a control that has a cell leaves it.
+ * Its "Tap" sends the same tap as the "Tap" below the grid. The XY pad of a group sets Pan and Tilt of each fixture of the group, as a value of the programmer: left to right is Pan and bottom to top is Tilt.
+ * It shows the position that the programmer holds for the first fixture of the group that has one. A group master, "Tap tempo" and the XY pad of a group have one cell at most: a control that has a cell leaves it.
  */
 export function Execute(props: { engine: Engine; mode: Signal<Mode | undefined>; optionsIn: Accessor<HTMLElement | undefined>; clearSelection: () => void }) {
   const session = createMemo(() => props.engine.ready() ? Symbol() : undefined);
@@ -183,7 +184,12 @@ export function Execute(props: { engine: Engine; mode: Signal<Mode | undefined>;
   /** The group master that `cell` of the page that shows holds: `undefined` when the cell holds another control or none (A 138). */
   const groupMasterOn = (cell: GridCell) => {
     const control = controlOn(cell)?.control;
-    return typeof control === "object" ? control.GroupMaster : undefined;
+    return typeof control === "object" && "GroupMaster" in control ? control.GroupMaster : undefined;
+  };
+  /** The XY pad that `cell` of the page that shows holds: `undefined` when the cell holds another control or none (A 142). */
+  const xyPadOn = (cell: GridCell) => {
+    const control = controlOn(cell)?.control;
+    return typeof control === "object" && "XyPad" in control ? control.XyPad : undefined;
   };
   /** Whether `cell` of the page that shows holds the Tap of the tempo (A 140). */
   const tapOn = (cell: GridCell): boolean => controlOn(cell)?.control === "TapTempo";
@@ -455,6 +461,21 @@ export function Execute(props: { engine: Engine; mode: Signal<Mode | undefined>;
     if (playback === undefined) return;
     setReason(layoutError(await props.engine.command({ SetPlayback: { look, playback } })) ?? "");
   };
+  /**
+   * The position that the programmer holds for the first fixture of `group` that has one, as percents of its travel (A 142): `undefined` when it holds none.
+   * The pad shows what the engine holds, so after Release all or Open it shows no held position.
+   */
+  const padHeld = (group: string) => {
+    const picture = props.engine.picture();
+    const grouped = picture?.groups.find((each) => each.name === group);
+    if (picture === undefined || grouped === undefined) return undefined;
+    const lights = fixturesOf(grouped, picture.patch).flatMap((fixture) => picture.patch.find((each) => each.fixture === fixture)?.first ?? []);
+    const position = lights.flatMap((first) => picture.lights.find((light) => light.light === first)?.position ?? []).at(0);
+    return position === undefined ? undefined : { across: percentOf(position.pan), up: percentOf(position.tilt) };
+  };
+  /** Sets Pan and Tilt of each fixture of `group` to the pad position `across` and `up`, in percents of the travel of each fixture (A 142). The selection of the programmer stays as it is. */
+  const setPad = (group: string, across: number, up: number) =>
+    void send([{ SetProperty: { target: { Group: { group } }, value: { Position: { pan: wordOf(across, 100), tilt: wordOf(up, 100) } } } }]);
   /** Puts `control` in the free cell `cell` of the page that shows. The list "Control in this cell" closes, and no cell is selected (A 138, A 140). */
   const putControl = async (cell: GridCell, control: ExecuteControl["control"]) => {
     const page = shown();
@@ -543,6 +564,16 @@ export function Execute(props: { engine: Engine; mode: Signal<Mode | undefined>;
                         <div class="execute-tempo">Tempo {tempo()}</div>
                       </div>
                     </Show>
+                    <Show when={xyPadOn(cell)}>
+                      {(pad) => {
+                        const held = createMemo(() => padHeld(pad().group));
+                        return (
+                          <div class="execute-button execute-pad" style={spanOf(undefined)}>
+                            <XY label={`XY pad of ${pad().group}`} across={held()?.across ?? 0} up={held()?.up ?? 0} held={held() !== undefined} {...offWith(off())} onChange={(across, up) => setPad(pad().group, across, up)} />
+                          </div>
+                        );
+                      }}
+                    </Show>
                   </div>
                 )}
               </For>
@@ -558,6 +589,9 @@ export function Execute(props: { engine: Engine; mode: Signal<Mode | undefined>;
                 {(group) => <Button label={masterName(group)} {...offWith(off())} onPress={() => void putControl(cell(), { GroupMaster: { group } })} />}
               </For>
               <Button label="Tap tempo" {...offWith(off())} onPress={() => void putControl(cell(), "TapTempo")} />
+              <For each={props.engine.picture()?.groups ?? []}>
+                {(group) => <Button label={`XY pad of ${group.name}`} {...offWith(off())} onPress={() => void putControl(cell(), { XyPad: { group: group.name } })} />}
+              </For>
             </div>
           )}
         </Show>

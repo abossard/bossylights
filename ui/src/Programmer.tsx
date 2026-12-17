@@ -14,14 +14,14 @@ const intensityOf = (percent: number): number => Math.round((percent * 65535) / 
 export const secondsFault = (text: string) => (/^\d+(\.\d+)?$/.test(text.trim()) ? undefined : "Type a time in seconds, for example 1.5");
 
 /** The percent of a 16-bit word. */
-const percentOf = (word: number): number => Math.round((word * 100) / 65535);
+export const percentOf = (word: number): number => Math.round((word * 100) / 65535);
 
 /** True when a fixture has colour mixing, from its Controls reply. */
 const mixesColour = (reply: Reply | undefined): boolean =>
   typeof reply === "object" && "Controls" in reply && reply.Controls.cells.some((cell: Cell) => cell.controls.some((control) => "Colour" in control));
 
 /** The 16-bit word that `SetProperty` sends for a fader at `degrees` on a travel of `of` degrees. */
-const wordOf = (degrees: number, of: number): number => Math.round((degrees * 65535) / of);
+export const wordOf = (degrees: number, of: number): number => Math.round((degrees * 65535) / of);
 
 /** The degrees of a 16-bit word on a travel of `of` degrees. */
 const degreesOf = (word: number, of: number): number => Math.round((word * of) / 65535);
@@ -50,7 +50,7 @@ const fixtureOf = (member: Member, patch: readonly Patched[]): Patched | undefin
   patch.find((each) => ("Fixture" in member ? each.fixture === member.Fixture.fixture : member.Light.light >= each.first && member.Light.light < each.first + each.lights));
 
 /** The patched fixtures of a group, in its order: a light member gives the fixture that has the light. */
-function fixturesOf(group: Grouped, patch: readonly Patched[]): number[] {
+export function fixturesOf(group: Grouped, patch: readonly Patched[]): number[] {
   const fixtures = group.members.flatMap((member) => fixtureOf(member, patch)?.fixture ?? []);
   return [...new Set(fixtures)];
 }

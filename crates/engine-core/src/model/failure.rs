@@ -102,6 +102,10 @@ pub enum Refusal {
     TooManyGroupMasters {
         most: u16,
     },
+    /// The desk has at most `most` XY pads in Execute ([`crate::CellControl::XY_PADS`]).
+    TooManyXyPads {
+        most: u16,
+    },
     /// The desk stores at most `most` layouts ([`crate::StoredLayout::MOST`]).
     TooManyLayouts {
         most: u16,

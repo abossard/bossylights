@@ -843,6 +843,32 @@ main[data-edge="danger"]::after {
   white-space: normal;
 }
 
+/* The XY pad of a group in a cell fills the cell, with its reading on one line below it. A strip does not show the reading (A 142). */
+.execute-pad > .k-xy-wrap {
+  display: flex;
+  grid-area: 1 / 1 / 3 / -1;
+  min-width: 0;
+  min-height: 0;
+}
+
+.execute-pad .k-xy {
+  flex: 1 1 0;
+  width: auto;
+  height: auto;
+  min-height: 0;
+}
+
+.execute-pad .k-xy-read {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.pane[data-size="strip"] .execute-pad .k-xy-read {
+  display: none;
+}
+
 /* The selected cell: the button that Move moves. The name and the value of a fader stay dark on its light ground (A 95). */
 .execute-cell[aria-selected="true"] {
   background: var(--paper);

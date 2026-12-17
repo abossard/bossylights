@@ -194,8 +194,10 @@ impl Looks {
     }
 
     /// Put `control` on `cell` of `page`, a free cell (A 138). A group master has one cell at
-    /// most, and so has the Tap of the tempo (A 140): a control that has a cell leaves it.
-    /// `NoSuchGroup` when the group of a group master has no group master in `patch`.
+    /// most, so has the Tap of the tempo (A 140), and so has the XY pad of a group (A 143): a
+    /// control that has a cell leaves it. `NoSuchGroup` when the group of a group master has no
+    /// group master in `patch`, or the group of an XY pad is not in `patch`. `TooManyXyPads`
+    /// when the other XY pads fill [`CellControl::XY_PADS`] cells.
     pub fn put_control(
         &self,
         page: u16,
@@ -207,6 +209,15 @@ impl Looks {
             CellControl::GroupMaster { group } => {
                 patch.group_master_slot(group.as_str())?;
             }
+            CellControl::XyPad { group } => {
+                if !patch
+                    .groups()
+                    .iter()
+                    .any(|each| each.name == group.as_str())
+                {
+                    return Err(Refusal::NoSuchGroup);
+                }
+            }
             CellControl::TapTempo => {}
         }
         if !(1..=self.pages()).contains(&page)
@@ -217,6 +228,18 @@ impl Looks {
         }
         let mut next = self.clone();
         next.controls.retain(|other| other.control != control);
+        if matches!(control, CellControl::XyPad { .. })
+            && next
+                .controls
+                .iter()
+                .filter(|other| matches!(other.control, CellControl::XyPad { .. }))
+                .count()
+                >= CellControl::XY_PADS
+        {
+            return Err(Refusal::TooManyXyPads {
+                most: u16::try_from(CellControl::XY_PADS).unwrap_or(u16::MAX),
+            });
+        }
         if next.taken(page, cell) {
             return Err(Refusal::CellTaken);
         }
@@ -965,12 +988,15 @@ impl Looks {
 
     /// The whole graph without the group entries of the removed group `group`, compiled
     /// against `patch`, the patch without it: each cue loses its group entry for the group,
-    /// and the cell of its group master in Execute is free, as a group master goes with its
-    /// group (A 38). A failed rebind names the definition that would no longer play.
+    /// and the cells of its group master and its XY pad in Execute are free, as a group master
+    /// goes with its group (A 38, A 143). A failed rebind names the definition that would no
+    /// longer play.
     pub fn without_group(&self, group: Text, patch: &Patch) -> Result<Self, Refusal> {
         let mut next = self.pruned(patch, |cue| cue.without_group(group))?;
-        next.controls
-            .retain(|at| at.control != CellControl::GroupMaster { group });
+        next.controls.retain(|at| {
+            at.control != CellControl::GroupMaster { group }
+                && at.control != CellControl::XyPad { group }
+        });
         Ok(next)
     }
 
