@@ -952,17 +952,25 @@ for (const c of steps) {
 const returns = [
   { command: "change-locked-tests", phase: "change-locked-tests", worker: "Test", work: (r) => r.file("e2e/workflows/FIRST.spec.ts", 'fixture\n"@FIRST"') },
   { command: "repair-code", phase: "write-code", worker: "Build", work: () => {} },
+  // The blocked work does not apply on HEAD any more: the step starts from HEAD, and the work stays in the stash.
+  { command: "change-locked-tests", phase: "change-locked-tests", worker: "Test", work: (r) => r.file("e2e/workflows/FIXTURE.spec.ts", 'fixture\n"@FIXTURE"'), conflict: true },
 ];
 for (const c of returns) {
-  test(`steps: ${c.command} gives a blocked item back with its work and the reason of the block`, () => {
+  test(`steps: ${c.command} gives a blocked item back with ${c.conflict ? "the reason of the block, and the work that does not apply on HEAD stays in the stash" : "its work and the reason of the block"}`, () => {
     const r = makeRepo({ Workflows: ["FIRST First workflow."], Harness: ["FIXTURE A test fixture."] }, { "size-item": [one], "write-tests": [writeTestsStep], "write-code": [writeCodeStep, { files: { fixture: "x" }, answer: { status: "needs_owner", question: "Can FIRST use the fixture?" } }], review: [pass] });
     assert.equal(r.run().status, 1);
     const tally = join(r.root, "harness/out/FIXTURE/tally.json");
     assert.deepEqual(JSON.parse(readFileSync(tally, "utf8")), { workers: 0, scout: 0, orchestrator: 0, calls: 0, bypasses: 0, tries: 1, blocks: 1 }, "the blocked item keeps its W, its calls and its tries");
     r.file("harness/out/FIXTURE/tally.json", JSON.stringify({ ...JSON.parse(readFileSync(tally, "utf8")), workers: 5000, calls: 3 }));
+    if (c.conflict) { r.file("fixture", "other\n"); r.git("add -A"); r.git("commit -q -m other"); }
     let got = r.step(`${c.command} FIXTURE`);
     assert.equal(got.phase, c.phase);
     assert.equal(got.worker, c.worker);
+    if (c.conflict) {
+      assert.equal(readFileSync(join(r.root, "fixture"), "utf8"), "other\n", "the step starts from HEAD");
+      assert.match(readFileSync(join(r.root, got.prompt), "utf8"), /does not apply on HEAD any more\. It stays in `git stash` as "harness: FIXTURE blocked"/);
+      return assert.match(r.git("stash list"), /harness: FIXTURE blocked/);
+    }
     assert.ok(existsSync(join(r.root, "fixture")), "the blocked work is back");
     assert.match(readFileSync(join(r.root, got.prompt), "utf8"), /Can FIRST use the fixture\?/);
     c.work(r);

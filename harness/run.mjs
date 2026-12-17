@@ -973,12 +973,20 @@ function makeHarness(root) {
     if (phase === "change-locked-tests" && rework(id)) return { error: `${id} is a re-implementation. It changes no test, so change-locked-tests is refused.` };
     reconcile();
     const stash = git("stash list").out.split("\n").find((line) => line.endsWith(`harness: ${id} blocked`))?.split(":")[0];
-    if (stash && !git(`stash pop -q "${stash}"`).ok) return { error: `The blocked work of ${id} does not apply on HEAD. It stays in the stash.` };
+    // Old work that does not apply on HEAD stays in the stash, and the step starts from HEAD with the reason of the block.
+    const clean = !dirty();
+    let lost = null;
+    if (stash && !git(`stash pop -q "${stash}"`).ok) {
+      if (!clean) return { error: `The blocked work of ${id} does not apply on HEAD. It stays in the stash.` };
+      git("reset -q --hard HEAD");
+      lost = `The work of the blocked try does not apply on HEAD any more. It stays in \`git stash\` as "harness: ${id} blocked". Start from HEAD.`;
+      log(`${id}: the blocked work does not apply on HEAD; the step starts from HEAD`);
+    }
     retryFromZero(id);
     const item = itemOf(id) ?? { text: "The full test run fails on a clean tree." }, base = start();
     const { tries, blocks, ...tally } = json(join(out, id, "tally.json"), {});
     const kept = blocks ? { tally: { ...base.tally, ...tally }, before: { tries, blocks } } : {};
-    const s = { ...base, ...kept, item: { id, text: item.text }, phase, files: phase === "change-locked-tests" ? specs("") : testFiles(id), feedback: readFileSync(join(out, id, "BLOCKED.md"), "utf8"), cause: phase === "change-locked-tests" ? "owner" : "block" };
+    const s = { ...base, ...kept, item: { id, text: item.text }, phase, files: phase === "change-locked-tests" ? specs("") : testFiles(id), feedback: [readFileSync(join(out, id, "BLOCKED.md"), "utf8"), lost].filter(Boolean).join("\n"), cause: phase === "change-locked-tests" ? "owner" : "block" };
     saveState(s);
     log(`${id} ${phase === "change-locked-tests" ? "CHANGE-LOCKED-TESTS" : "REPAIR-CODE"}`);
     return step(s);
