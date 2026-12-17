@@ -177,7 +177,7 @@
   "crates/wire/tests/wire.rs": "0e61e75b98c329f7c23f74f0f5e769f8c9fac4c3d415d4103baa416e43adca3f",
   "e2e/api.ts": "684a99e5abf3811ffc96ecd804dc8331f92e1343591b98b97657113046d12035",
   "e2e/checks.spec.ts": "3732bf877115a615ac90cdc865b30bc4383a6417bd1d55b3d00115b53c57afc1",
-  "e2e/checks.ts": "ee5484cb6df89542163662d82f0f6c89d325f86de04fba41a91a05539cc653ef",
+  "e2e/checks.ts": "785004001c7863a3a307be9c8b4c8b030ca4cb6980c628fb1b694b7190c7bf85",
   "e2e/clock.spec.ts": "99584cee17c6e7f55ce7a39e97b182028594c73e2af2be8489d61a5d16d3e71b",
   "e2e/commands.ts": "90cf60ef844840c524b55798fc9089183e2e8955e9b436972bf85e40f8a0f500",
   "e2e/ddp.ts": "db9fc502cf9f78736f8e2874a857d83abd49a59028d54dfd1e84e39b6520d223",
@@ -200,7 +200,7 @@
   "e2e/widget.ts": "9db74e5b8d224d67410fd9b3c33274c7f79c354b3cb73a1c3fd7e0c70bd51d59",
   "e2e/workflows/busk-palette.spec.ts": "2bbaa4e042da28d298e3d7a7cef672007cbe60c887ccd00e308882cbd17b7015",
   "e2e/workflows/chase.spec.ts": "8bf6c0ce552571812e61404243e99fb2ed0ec05a3e32e93f7ed83316b343b2d3",
-  "e2e/workflows/cue-fade.spec.ts": "9e20fa7d18786e3ea865ee8d02e9409d676dd9f42a193477cc4e8c4ead047b72",
+  "e2e/workflows/cue-fade.spec.ts": "4a1d8f7a86bcbd98e8219b2a17f90f476eb69fd7c3af2d79f162256880fb300c",
   "e2e/workflows/cue-record.spec.ts": "83a9a5253532b2285b827a81fe9ee43b252aa8081ed0aa297ee3afca7e45bbe0",
   "e2e/workflows/cue-timing.spec.ts": "be06b1ee74054c9bd94d71722666f0ddae21104a55ec1ccd19ca191b7646d90e",
   "e2e/workflows/desk-frame.spec.ts": "cb7f9f4e017a2c96aa7e3e8992857c01e180b7f8f3738892f220c77efdc3b125",
@@ -229,5 +229,5 @@
   "e2e/workflows/test-limits-ui.spec.ts": "e69926a1cd0f55c0c7f07c34dba460d1e9ef130ce458c4031d75203d2b6afc17",
   "e2e/workflows/universe-default.spec.ts": "22a7e09de272a0307d3bbc9fdc5561afe28dfec91f1a371c40b8e9e7277f9017",
   "e2e/workflows/why-view.spec.ts": "afb8699ee83709c2a1f8967a7c253851a526d6d5a7f607dd83b759b0584eaa3a",
-  "e2e/workflows/work-reserve.spec.ts": "de7176002e2f1468115d3c81788a229351c9eaeb27081c15d0ce85081ccd7744"
+  "e2e/workflows/work-reserve.spec.ts": "5a331560da1c3cb2cdf60ea05afd7d4725168a2ff1efddd09853d002223e1754"
 }

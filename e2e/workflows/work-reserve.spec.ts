@@ -2,6 +2,7 @@ import { expect, test } from "../engine";
 import type { Locator, Page } from "@playwright/test";
 import type { Value } from "../../ui/src/engine-api.ts";
 import { send, sent } from "../api";
+import { expectFade, expectNoDroppedFrames, frameAfter } from "../checks";
 import { recordCommands, sentBy } from "../commands";
 import { changes, expectShown, type Lit } from "../delta";
 import { barControls, inLayout, useLayout } from "../layout";
@@ -15,6 +16,9 @@ const WASH = "Wash";
 /** The text of the alert when the engine refuses a command for its work limit. */
 const WORK_LIMIT = "This command exceeds the engine's work limit.";
 const REFUSED = "Refused WorkLimit";
+/** The Fade in of the refused cue stack at its last start: the text in the field "Fade in", and the time in milliseconds. */
+const FADE_IN = "1.5";
+const FADE_MS = 1500;
 
 /** Cue stack 1 has one cue. Each of the Cue stacks 2 to 13 has Cue timing, one cue of its own, and Cue 2, which refers to the cue stack before it. Cue stack 14 has one cue. */
 const CHAIN = 13;
@@ -238,7 +242,10 @@ async function pressOn(page: Page, answers: string[], fader: Locator, key: strin
 // The reserve is fixed: the cue stacks that play do not get it, also when the programmer holds no value. A cue stack that stops gives its room to the next cue stack.
 // RECORD-ROOM: the plays of Record have their own part of the work limit. The operator records the full rig with 7 properties 9 times, one after the other.
 // The engine refuses no Record and no value of the programmer, also after the 9 Records. The plays of Record do not take the room of the cue stacks.
-test("record 14 cue stacks of the full rig and start them in Execute until the engine refuses a start for its work limit: the programmer still sets the intensity, the colour, the pan and the tilt of the full rig, a store of the colour palette goes to the running cue stacks, and Record of the full rig with 7 properties starts 9 new cue stacks, one after the other, with no refusal and no change at the output; after them the programmer still sets the full rig; a cue stack that the engine refused stays refused with an empty programmer, and starts when another cue stack stops", { tag: ["@WORK-RESERVE", "@FRAME-DELTA", "@RECORD-ROOM"] }, async ({ page, engine: ENGINE, network, clock }) => {
+// DIMMERLESS-FADE: the work of a fade fits the work limit. The refused cue stack stops and starts again with a Fade in of 1.5 s, at the full room of the cue stacks.
+// The engine takes the start. The Strobe and the LED Matrix have no dimmer: their intensity stays full (HTP), and their colour goes in a straight line from Blue to Red.
+// The output sends each frame of the fade.
+test("record 14 cue stacks of the full rig and start them in Execute until the engine refuses a start for its work limit: the programmer still sets the intensity, the colour, the pan and the tilt of the full rig, a store of the colour palette goes to the running cue stacks, and Record of the full rig with 7 properties starts 9 new cue stacks, one after the other, with no refusal and no change at the output; after them the programmer still sets the full rig; a cue stack that the engine refused stays refused with an empty programmer, and starts when another cue stack stops; it starts again with a Fade in at the full room of the cue stacks, and the Strobe and the LED Matrix fade from Blue to Red in each frame", { tag: ["@WORK-RESERVE", "@FRAME-DELTA", "@RECORD-ROOM", "@DIMMERLESS-FADE"] }, async ({ page, engine: ENGINE, network, clock, recording, check }) => {
   const answers = answersOf(page);
   await page.goto(`/?engine=ws://${ENGINE}/api`);
   await expect(page.getByTestId("status")).toHaveText("connected");
@@ -248,6 +255,7 @@ test("record 14 cue stacks of the full rig and start them in Execute until the e
   const device = await network.plug("Strip");
   expect(await send(ENGINE, { SetOutput: { output: OUTPUT, kind: { Ddp: { address: device.address, color: "Rgbw" } }, universes: { first: 1, count: UNIVERSES }, rate: "60" } })).toBe("Accepted");
   const debug = await debugOf(page, device.address);
+  await recording.mark();
   // Each check of the output compares it with the frame before the action and lists only the channels that the action changes (FRAME-DELTA).
   // `was` holds the channels that the programmer and the cue stacks set now, and `outputIs` gives the change from `was` to `to`.
   let frame = await frameOf(ENGINE, clock);
@@ -401,5 +409,38 @@ test("record 14 cue stacks of the full rig and start them in Execute until the e
   await taken(page, answers, () => buttonOf(page, refused[0]).click());
   await expect(buttonOf(page, refused[0])).toHaveAttribute("aria-pressed", "true");
   await expect(alertOf(page)).toHaveCount(0);
+  await outputIs({ ...stacksIn(1), ...GOBOS });
+
+  // DIMMERLESS-FADE: stop the cue stack again. The output goes back to the new cue stacks in Blue, and the cue stack gives its room back.
+  // Set the Fade in of its Cue 1 to 1.5 s, and start it again: the engine takes the start, and the full rig fades to Wash in red in 1.5 s.
+  await execute(page);
+  await taken(page, answers, () => buttonOf(page, refused[0]).click());
+  await expect(buttonOf(page, refused[0])).toHaveAttribute("aria-pressed", "false");
+  await outputIs(RECORDED);
+  const options = await optionsOf(page, refused[0]);
+  const fadeIn = options.getByRole("group", { name: "Cue 1", exact: true }).getByLabel("Fade in", { exact: true });
+  await taken(page, answers, async () => {
+    await fadeIn.fill(FADE_IN);
+    await fadeIn.press("Enter");
+  });
+  await expect(fadeIn).toHaveValue(FADE_IN);
+  await execute(page);
+  const before = await clock.now();
+  await taken(page, answers, () => buttonOf(page, refused[0]).click());
+  await expect(buttonOf(page, refused[0])).toHaveAttribute("aria-pressed", "true");
+  await expect(alertOf(page)).toHaveCount(0);
+  await clock.advance(FADE_MS + 500);
+  const end = await clock.now();
+
+  // The Strobe and the 4 lines of the LED Matrix have no dimmer. From the frame of the press their intensity stays full (HTP), and their colour goes
+  // in a straight line from Blue to Red in 1.5 s. The output sends each frame. Then the output shows Wash in red, and the gobos of the new cue stacks stay.
+  const frames = recording.read();
+  const press = frameAfter(frames.frames, device.name, before);
+  const LIGHTS = ["Strobe", ...LINES.map((_, line) => `LED Matrix line ${line + 1}`)];
+  const BLUE_TO_RED: Array<[channel: string, start: number, end: number]> = [["Red", 0, 255], ["Green", 0, 0], ["Blue", 255, 0]];
+  for (const fixture of LIGHTS) {
+    for (const [channel, start, value] of BLUE_TO_RED) check(expectFade(frames, { fixture, channel, from: press, to: press + FADE_MS, start, end: value, intensity: { start: 1, end: 1 }, tolerance: { frames: 0, value: 1 } }));
+    check(expectNoDroppedFrames(frames, { fixture, channel: "Red", from: before, to: end }));
+  }
   await outputIs({ ...stacksIn(1), ...GOBOS });
 });

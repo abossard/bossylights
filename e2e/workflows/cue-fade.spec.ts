@@ -3,7 +3,7 @@ import type { BrowserContext, Locator, Page } from "@playwright/test";
 import { copyFileSync, readFileSync } from "node:fs";
 import { isDeepStrictEqual } from "node:util";
 import { send, sent } from "../api";
-import { expectFade, expectNoDroppedFrames, expectValue, timeOf, type Checked } from "../checks";
+import { expectFade, expectNoDroppedFrames, expectValue, frameAfter, timeOf, type Checked } from "../checks";
 import type { Frame } from "../frames";
 import { inLayout, useLayout } from "../layout";
 
@@ -104,6 +104,42 @@ const STARTS: Array<{ over: string | null; below: Lit; wheel: number; fades: Fad
       { channel: "White", start: 0, end: 0 },
     ],
   },
+];
+
+/** The intensity of 50%, from 0 to 1. */
+const HALF = 0.5;
+/** Cue stack 6: the Strobe at full with Blue 100%. The Strobe has no dimmer, and its Red, Green and Blue are at 1/81, 1/82 and 1/83: 255 at 1/83. */
+const STROBE_BLUE: Lit = { ...REST, "1/83": 255 };
+/** Cue stack 7: the Strobe at 50% with Red 100%. The intensity scales the red: 128 at 1/81 (A 19). */
+const STROBE_RED: Lit = { ...REST, "1/81": 128 };
+/** Cue stack 7 over Cue stack 6 on one priority level: the intensity of Cue stack 6 is higher, full (HTP), and it scales the red of Cue stack 7, the latest (LTP): 255 at 1/81. */
+const STROBE_RED_FULL: Lit = { ...REST, "1/81": 255 };
+
+/**
+ * One press on the button of the cue stack `name`: it starts the cue stack (`on`) with its Fade in, or stops it with its Fade out. The fade takes `ms` milliseconds.
+ * The intensity of the Strobe goes in a straight line from the first value of `intensity` to the second, from 0 to 1. Each colour channel of `colours` goes
+ * in its own straight line from its start value to its end value. The Mixer then scales each colour channel by the intensity. After the fade the output is `lit`.
+ */
+type StrobePress = { name: string; on: boolean; ms: number; intensity: [number, number]; colours: Array<[channel: string, start: number, end: number]>; lit: Lit };
+
+/**
+ * The two start orders of Cue stack 6 and Cue stack 7 on the level Normal: start the first, start the second, stop the second, stop the first.
+ * Each has the Fade in 1.5 s and the Fade out 2 s. The intensity is HTP and the colour is LTP: over full intensity the intensity stays full,
+ * and the colour goes from the colour below to the colour of the cue stack that started last.
+ */
+const STROBE_ORDERS: StrobePress[][] = [
+  [
+    { name: "Cue stack 6", on: true, ms: FADE_MS, intensity: [0, 1], colours: [["Red", 0, 0], ["Green", 0, 0], ["Blue", 0, 255]], lit: STROBE_BLUE },
+    { name: "Cue stack 7", on: true, ms: FADE_MS, intensity: [1, 1], colours: [["Red", 0, 255], ["Green", 0, 0], ["Blue", 255, 0]], lit: STROBE_RED_FULL },
+    { name: "Cue stack 7", on: false, ms: DEFAULT_FADE_OUT_MS, intensity: [1, 1], colours: [["Red", 255, 0], ["Green", 0, 0], ["Blue", 0, 255]], lit: STROBE_BLUE },
+    { name: "Cue stack 6", on: false, ms: DEFAULT_FADE_OUT_MS, intensity: [1, 0], colours: [["Red", 0, 0], ["Green", 0, 0], ["Blue", 255, 0]], lit: REST },
+  ],
+  [
+    { name: "Cue stack 7", on: true, ms: FADE_MS, intensity: [0, HALF], colours: [["Red", 0, 255], ["Green", 0, 0], ["Blue", 0, 0]], lit: STROBE_RED },
+    { name: "Cue stack 6", on: true, ms: FADE_MS, intensity: [HALF, 1], colours: [["Red", 255, 0], ["Green", 0, 0], ["Blue", 0, 255]], lit: STROBE_BLUE },
+    { name: "Cue stack 6", on: false, ms: DEFAULT_FADE_OUT_MS, intensity: [1, HALF], colours: [["Red", 0, 255], ["Green", 0, 0], ["Blue", 255, 0]], lit: STROBE_RED },
+    { name: "Cue stack 7", on: false, ms: DEFAULT_FADE_OUT_MS, intensity: [HALF, 0], colours: [["Red", 255, 0], ["Green", 0, 0], ["Blue", 0, 0]], lit: REST },
+  ],
 ];
 
 /** The debug mode of the output (Q50): each channel of universe 1 that is not 0. */
@@ -501,7 +537,12 @@ async function longPressAtOnce(page: Page, { engine, clock, recording }: { engin
 // The operator holds buttons on a second desk, and the connection of that desk breaks. A Flash hold with Fade times and a long press on the Hybrid button with
 // At once give the same frames as after the release. A release before 350 ms is a tap: the Hybrid cue stack stays on with its Fade in. A Toggle press stays on.
 // The desk can hold more buttons at a time, one for each finger: the engine releases each of them, and a button that another desk holds stays.
-test("set the Fade in of a cue stack to 1.5 s and its Fade out to 2.5 s in its options: when it starts, the intensity and the colour of the Mover go in a straight line from the value below to the values of the cue in 1.5 s, and when it stops, back to the value below in 2.5 s, from rest and over a cue stack on the level Low; the colour wheel jumps at once, and a Fade out of 0 s jumps; the show file keeps the Fade in and the Fade out; the Default Fade out, first 0 s, gives the Fade out of each new cue stack, and the show file keeps it; on one priority level the intensity is HTP and the other channels are LTP, in both start orders, as the default rule of the garage rig; a held button plays its cue stack At once by default, with the full values of the cue at the first frame of the hold and the value below at once at the release, or with Fade times, and the show file keeps the setting; the engine makes a held Hybrid press a long press at 350 ms of engine time; when a desk loses its connection, the engine releases each button that the desk holds as a release, and a Hybrid tap and a Toggle press stay on", { tag: ["@CUE-FADE-IN", "@STACK-FADE-OUT", "@FADE-OUT-DEFAULT", "@LEVEL-HTP-LTP", "@FLASH-FADE", "@LONG-PRESS-VIRTUAL", "@BUTTON-GESTURE", "@BUTTON-HAND-RELEASE"] }, async ({ page, context, engine: ENGINE, show, reopen, network, clock, recording, check }, testInfo) => {
+// DIMMERLESS-FADE (FR4.2, DP4.3 over DP4.2): on a fixture with no dimmer, a fade in, a fade out and a crossfade between 2 cues fade the intensity and the colour
+// of the light separately, then the Mixer scales the colour channels by the intensity. The operator records Cue stack 6, the Strobe at full with Blue 100%,
+// and Cue stack 7, the Strobe at 50% with Red 100%. The Default Fade out gives each the Fade out 2 s, and the operator sets the Fade in of each to 1.5 s.
+// In each start order the test reads each frame of the Strobe through the 4 fades: the Fade in of the first cue stack from rest, the crossfade to the second,
+// the Fade out of the second back to the first, and the Fade out of the first to rest. The intensity is HTP and the colour is LTP on one priority level (Q24).
+test("set the Fade in of a cue stack to 1.5 s and its Fade out to 2.5 s in its options: when it starts, the intensity and the colour of the Mover go in a straight line from the value below to the values of the cue in 1.5 s, and when it stops, back to the value below in 2.5 s, from rest and over a cue stack on the level Low; the colour wheel jumps at once, and a Fade out of 0 s jumps; the show file keeps the Fade in and the Fade out; the Default Fade out, first 0 s, gives the Fade out of each new cue stack, and the show file keeps it; on one priority level the intensity is HTP and the other channels are LTP, in both start orders, as the default rule of the garage rig; a held button plays its cue stack At once by default, with the full values of the cue at the first frame of the hold and the value below at once at the release, or with Fade times, and the show file keeps the setting; the engine makes a held Hybrid press a long press at 350 ms of engine time; when a desk loses its connection, the engine releases each button that the desk holds as a release, and a Hybrid tap and a Toggle press stay on; on the Strobe, a fixture with no dimmer, each Fade in, crossfade and Fade out in both start orders fades the intensity and the colour separately, and the intensity scales the colour", { tag: ["@CUE-FADE-IN", "@STACK-FADE-OUT", "@FADE-OUT-DEFAULT", "@LEVEL-HTP-LTP", "@FLASH-FADE", "@LONG-PRESS-VIRTUAL", "@BUTTON-GESTURE", "@BUTTON-HAND-RELEASE", "@DIMMERLESS-FADE"] }, async ({ page, context, engine: ENGINE, show, reopen, network, clock, recording, check }, testInfo) => {
   await page.goto(`/?engine=ws://${ENGINE}/api`);
   await expect(page.getByTestId("status")).toHaveText("connected");
 
@@ -802,5 +843,44 @@ test("set the Fade in of a cue stack to 1.5 s and its Fade out to 2.5 s in its o
     await toggle(buttonOf(page, first), false);
     await again.clock.advance(FADE_OUT_MS + 500);
     await expectOutput(again.engine, debugAgain, REST);
+  }
+
+  // DIMMERLESS-FADE: record Cue stack 6, the Strobe at full with Blue 100%, and Cue stack 7, the Strobe at 50% with Red 100%. Record does not change the output.
+  // Each new cue stack gets the Fade out 2 s from the Default Fade out: its stop after Record fades the Strobe to rest. Set the Fade in of each to 1.5 s.
+  const STROBE_CUES: Array<[name: string, faders: Array<[string, number]>, lit: Lit]> = [
+    ["Cue stack 6", [["Intensity", 100], ["Blue", 100]], STROBE_BLUE],
+    ["Cue stack 7", [["Intensity", 50], ["Red", 100]], STROBE_RED],
+  ];
+  for (const [name, faders, lit] of STROBE_CUES) {
+    await toggle(await record(page, again.engine, debugAgain, "Strobe", faders, lit, name), false);
+    await again.clock.advance(DEFAULT_FADE_OUT_MS + 500);
+    await expectOutput(again.engine, debugAgain, REST);
+    const strobe = await optionsOf(page, name);
+    await expect(strobe.getByLabel("Fade out", { exact: true })).toHaveValue(DEFAULT_FADE_OUT);
+    const strobeFadeIn = strobe.getByLabel("Fade in", { exact: true });
+    await strobeFadeIn.fill(FADE_IN);
+    await strobeFadeIn.press("Enter");
+    await expect(strobeFadeIn).toHaveValue(FADE_IN);
+    await toggle(optionsButton(page), false);
+  }
+  await expectOutput(again.engine, debugAgain, REST);
+
+  // In each start order: start the first cue stack, start the second, stop the second, and stop the first. Each press starts one fade at the frame of the press.
+  // The Strobe has no jump channel, and a fade from rest does not change the output in its first frames, so the frame of the press is the first frame after the press.
+  // In each frame of the fade, each colour channel has the line of the colour times the line of the intensity. After the fade the output is `lit`.
+  for (const presses of STROBE_ORDERS) {
+    for (const { name, on, ms, intensity: [first, last], colours, lit } of presses) {
+      await again.clock.advance(100);
+      const before = await again.clock.now();
+      await useLayout(page, "Show");
+      await toggle(buttonOf(page, name), on);
+      await again.clock.advance(ms + 500);
+      const end = await again.clock.now();
+      const frames = again.recording.read();
+      const press = frameAfter(frames.frames, device.name, before);
+      for (const [channel, start, value] of colours) check(expectFade(frames, { fixture: "Strobe", channel, from: press, to: press + ms, start, end: value, intensity: { start: first, end: last }, tolerance: { frames: 0, value: 1 } }));
+      check(expectNoDroppedFrames(frames, { fixture: "Strobe", channel: "Red", from: before, to: end }));
+      await expectOutput(again.engine, debugAgain, lit);
+    }
   }
 });
