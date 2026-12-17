@@ -21,7 +21,7 @@ wire = { path = ".", features = ["ts"] } # the generator test writes ui/src/engi
 engine-core = { path = "../engine-core", features = ["ts"] }
 fixture-library = { path = "../fixture-library", features = ["ts"] }
 serde_json = "1.0.154" # the decode table of the timing numbers
-ts-rs = "12.0.1"
+ts-rs = { version = "12.0.1", features = ["no-serde-warnings"] } # ts-rs ignores a serde attribute that it cannot read: this removes the warning
 
 [features]
 # The TypeScript types of the API. No product build has it.
