@@ -33,6 +33,7 @@ mod health;
 mod library;
 mod report_line;
 pub mod show;
+mod update;
 
 pub use clock::Virtual;
 
@@ -1080,6 +1081,7 @@ enum Later {
     Controls { fixture: u16 },
     Sent { output: OutputNumber },
     Why { channel: ChannelNumbers },
+    UpdateSources,
 }
 
 /// One connection: answers each request in order; once subscribed, sends what changed
@@ -1381,6 +1383,7 @@ async fn take(
         Request::Controls { fixture } => Slot::Later(Later::Controls { fixture }),
         Request::Sent { output } => Slot::Later(Later::Sent { output }),
         Request::Why { channel } => Slot::Later(Later::Why { channel }),
+        Request::UpdateSources => Slot::Later(Later::UpdateSources),
     }
 }
 
@@ -1497,6 +1500,12 @@ fn answer(
         Later::Why { channel } => {
             let now = Arc::clone(&pictures.borrow());
             why(&now, channel)
+        }
+        Later::UpdateSources => {
+            let now = Arc::clone(&pictures.borrow());
+            json(&Reply::UpdateSources {
+                sources: &update::sources(&now),
+            })
         }
     }
 }

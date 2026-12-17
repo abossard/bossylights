@@ -629,6 +629,16 @@ pub enum Command {
     /// of 0 s and a Hold of 1 s. The cue stack does not start or stop: a play of it that
     /// runs takes the new cue at once.
     RecordCue { look: u16 },
+    /// Update (UPDATE-CUE): store the values of `property` that the programmer holds on the
+    /// lights `target` names into the cue `cue` of the cue stack `look`, counted from 1. A
+    /// value of the cue on those lights that the programmer does not hold stays, and so do the
+    /// other cues. The programmer keeps its values, and the output does not change.
+    UpdateCue {
+        look: u16,
+        cue: u16,
+        target: Target,
+        property: Property,
+    },
     /// Add a cue after the last cue of the cue stack `look` that refers to the cue stack
     /// `to` and plays it (M4, A 59). The new cue has a Fade in of 0 s and a Hold of 1 s.
     /// Refused with `LookCycle` when the cue makes a loop of references (A 61). The cue
@@ -836,6 +846,7 @@ impl Command {
             | Self::RemoveLook { .. }
             | Self::Record
             | Self::RecordCue { .. }
+            | Self::UpdateCue { .. }
             | Self::ReferCue { .. }
             | Self::MoveButton { .. }
             | Self::SetButtonSize { .. }

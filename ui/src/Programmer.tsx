@@ -1,6 +1,6 @@
 import { createResource, createSignal, For, Index, Show, type Signal } from "solid-js";
 import type { Engine } from "./engine";
-import type { Cell, Command, Cue, Grid, GridCell, Grouped, HeldLight, Member, Patched, Position, Reply, Rgb, SavedLook, Target } from "./engine-api";
+import type { Cell, Command, Cue, Grid, GridCell, Grouped, HeldLight, Member, Patched, Position, Property, Reply, Rgb, SavedLook, Target } from "./engine-api";
 import { sizeFault, travelOf } from "./Patch";
 import { commandError, Unread } from "./PlaybackControls";
 import { Button, Fader, Field, offWith } from "./kit/index";
@@ -101,6 +101,31 @@ interface PaletteOf {
 export const usedBy = (looks: readonly SavedLook[], refers: (cue: Cue) => boolean): string[] =>
   looks.flatMap((look, at) => ("cue" in look && refers(look.cue) ? [`${look.name}, Cue ${at - looks.findIndex((each) => each.look === look.look) + 1}`] : []));
 
+/** One value that the programmer holds, and the cue that controls the channel below it, as the engine lists it for Update (A 119). */
+type Source = Extract<Reply, { UpdateSources: unknown }>["UpdateSources"]["sources"][number];
+
+/** The lines of the Update list (A 119): one for each cue that controls a held value, with its cue stack and the cue, in the order of the cue stacks and of their cues. */
+export const updateLines = (sources: readonly Source[], looks: readonly SavedLook[]): string[] => [
+  ...new Set(
+    sources.flatMap((source) => {
+      const name = looks.find((look) => look.look === source.look)?.name;
+      return name === undefined ? [] : [`${name}, Cue ${source.cue}`];
+    }),
+  ),
+];
+
+/** The commands of Confirm (A 119): for each cue and property, one command that stores the held values of the lights that the cue controls. */
+export function updateCommands(sources: readonly Source[]): Command[] {
+  const groups = new Map<string, { look: number; cue: number; property: Property; members: Member[] }>();
+  for (const { look, cue, property, light } of sources) {
+    const key = JSON.stringify([look, cue, property]);
+    const group = groups.get(key) ?? { look, cue, property, members: [] };
+    group.members.push({ Light: { light } });
+    groups.set(key, group);
+  }
+  return [...groups.values()].map(({ look, cue, property, members }) => ({ UpdateCue: { look, cue, property, target: { Members: { members } } } }));
+}
+
 export const sameCell = ([column, row]: GridCell, [otherColumn, otherRow]: GridCell): boolean => column === otherColumn && row === otherRow;
 
 /** The name of a cell, for example "Column 2, row 1". */
@@ -146,6 +171,8 @@ export function Programmer(props: { engine: Engine; selection: Signal<Selection>
   const [cell, setCell] = createSignal<GridCell>();
   /** "Used by": off, on with no palette, or on with the palette whose list shows. */
   const [using, setUsing] = createSignal<"off" | "on" | PaletteOf>("off");
+  /** The values of the Update list while it shows (A 119). Undefined while it is closed. */
+  const [updating, setUpdating] = createSignal<Source[]>();
   const patch = () => props.engine.picture()?.patch ?? [];
   const groups = () => props.engine.picture()?.groups ?? [];
   const palettes = () => props.engine.picture()?.palettes ?? [];
@@ -234,6 +261,20 @@ export function Programmer(props: { engine: Engine; selection: Signal<Selection>
     const why = commandError(await props.engine.command("Record"));
     setReason(why ?? "");
     if (why === undefined) setSelection(NONE);
+  };
+  /** A press on Update: the list of the cues that control the held values shows. It stores nothing (A 119). */
+  const update = async () => {
+    const reply = await props.engine.updateSources();
+    const shown = typeof reply === "object" && "UpdateSources" in reply ? reply.UpdateSources.sources : undefined;
+    setReason(shown === undefined ? commandError(reply) ?? "" : "");
+    setUpdating(shown);
+  };
+  /** A press on Confirm: each held value goes into its cue, and the list closes. The programmer keeps its values (A 119). */
+  const confirm = async () => {
+    const replies = await Promise.all(updateCommands(updating() ?? []).map((command) => props.engine.command(command)));
+    const why = replies.map(commandError).find((each) => each !== undefined);
+    setReason(why ?? "");
+    if (why === undefined) setUpdating(undefined);
   };
   return (
     <section aria-label="Programmer" class="programmer">
@@ -330,6 +371,17 @@ export function Programmer(props: { engine: Engine; selection: Signal<Selection>
         <Fader label="Blue" most={100} held={holds("colour")} value={percentOf(heldColour().blue)} off={off()} onChange={(percent) => void apply((target) => ({ SetColour: { target, ...heldColour(), blue: intensityOf(percent) } }))} />
       </Show>
       <Button filled colour="manual" label="Record" {...offWith(props.engine.ready() ? undefined : ENGINE_GONE)} onPress={() => void record()} />
+      <Button label="Update" {...offWith(props.engine.ready() ? undefined : ENGINE_GONE)} onPress={() => void update()} />
+      <Show when={updating()}>
+        {(sources) => (
+          <section aria-label="Update">
+            <ul>
+              <For each={updateLines(sources(), props.engine.picture()?.looks ?? [])}>{(line) => <li>{line}</li>}</For>
+            </ul>
+            <Button label="Confirm" {...offWith(!props.engine.ready() ? ENGINE_GONE : sources().length === 0 ? "No cue controls a held value" : undefined)} onPress={() => void confirm()} />
+          </section>
+        )}
+      </Show>
       <Show when={reason()}>{(why) => <p class="refusal" role="alert">{why()}</p>}</Show>
       <Unread engine={props.engine} place="Programmer" />
     </section>

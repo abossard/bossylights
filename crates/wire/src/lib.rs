@@ -15,6 +15,7 @@
 //! | `"Failures"` | `{"Failures": ...}`: the definition files that could not be read |
 //! | `{"Controls": {"fixture": ...}}` | `{"Controls": ...}`: every channel of the patched fixture in one control, in cells, and each channel's rules, or `NotPatched` |
 //! | `{"Why": {"channel": {"universe": ..., "address": ...}}}` | `{"Why": {"channel": ..., "origin": ...}}`: what gives the channel its value at the output now, or `NoSuchUniverse`, `NoSuchAddress` |
+//! | `"UpdateSources"` | `{"UpdateSources": {"sources": [...]}}`: for each value that the programmer holds, the light, the property and the cue that gives the value below the programmer, in the order of the cue stacks and of their cues |
 //! | anything else | `{"Refused": {"reason": "NotACommand"}}` |
 
 #![cfg_attr(not(any(test, feature = "ts")), no_std)] // the TypeScript types may use std
@@ -53,14 +54,14 @@ pub use lowering::{cells, lowered_fixture};
 use engine_core::{
     Button, ChannelLevel, ChannelNumbers, ColourPalette, Command, GrabId, GroupMaster, Grouped,
     HeldLight, Levels, LookChaseOrder, LookFadeOut, LookPriority, LookSoloGroup, LookTiming,
-    OutputNumber, Patched, PlayId, PositionPalette, Project, Real, Refusal, SavedLook, ShowFile,
-    State, StoredLayout, Text,
+    OutputNumber, Patched, PlayId, PositionPalette, Project, Property, Real, Refusal, SavedLook,
+    ShowFile, State, StoredLayout, Text,
 };
 use serde::{Deserialize, Serialize};
 /// The version of this API. `GET /version` answers it as text. A client that speaks
 /// another version does not talk to the engine. Raise it with every change a client of
 /// the old version would get wrong.
-pub const API_VERSION: u16 = 30;
+pub const API_VERSION: u16 = 31;
 
 /// What a client sends. A key it does not know, here or in any type it carries, refuses
 /// the request: a misspelled field would otherwise be ignored without a word.
@@ -104,6 +105,9 @@ pub enum Request {
     Sent { output: OutputNumber },
     /// What gives `channel` its value at the output now (M1).
     Why { channel: ChannelNumbers },
+    /// The cue that gives each value that the programmer holds its value below the
+    /// programmer: the list of Update (UPDATE-CUE).
+    UpdateSources,
 }
 
 /// Why the show could not be written where requested.
@@ -288,6 +292,26 @@ pub enum Reply<'a> {
         channel: ChannelNumbers,
         origin: Origin<'a>,
     },
+    /// The answer to `UpdateSources`, from the newest frame: for each value that the
+    /// programmer holds and a cue gives below it, the cue stack `look` and its cue `cue`,
+    /// counted from 1, that give it. In the order of the cue stacks and of their cues.
+    UpdateSources {
+        #[cfg_attr(
+            feature = "ts",
+            ts(type = "Array<{ light: number, property: Property, look: number, cue: number }>")
+        )]
+        sources: &'a [UpdateSource],
+    },
+}
+
+/// One value that the programmer holds: `property` of the light `light`, counted from 1,
+/// and the cue `cue` of the cue stack `look` that gives the value below the programmer.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+pub struct UpdateSource {
+    pub light: u16,
+    pub property: Property,
+    pub look: u16,
+    pub cue: u16,
 }
 
 /// What gives a channel its value at the output now (M1).

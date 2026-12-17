@@ -47,6 +47,14 @@ pub enum LookCommand {
     RecordCue {
         look: u16,
     },
+    /// The values of `property` that the programmer holds on the lights `target` names, as
+    /// the values of the cue `cue` of the cue stack `look` (UPDATE-CUE).
+    UpdateCue {
+        look: u16,
+        cue: u16,
+        target: crate::Target,
+        property: crate::Property,
+    },
     /// A new cue after the last cue of the cue stack `look` that refers to the cue stack
     /// `to` (A 59).
     ReferCue {

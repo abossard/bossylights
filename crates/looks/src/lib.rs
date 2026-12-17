@@ -483,7 +483,7 @@ impl Looks {
         seconds: Real,
         patch: &Patch,
     ) -> Result<Self, Refusal> {
-        self.change_cue((look, cue), |each| each.with_fade_in(seconds), patch)
+        self.change_cue((look, cue), |each| Ok(each.with_fade_in(seconds)), patch)
     }
 
     /// The looks with the Hold of the cue `cue` of the cue stack `look` set to `seconds`
@@ -494,14 +494,14 @@ impl Looks {
         seconds: Real,
         patch: &Patch,
     ) -> Result<Self, Refusal> {
-        self.change_cue((look, cue), |each| each.with_hold(seconds), patch)
+        self.change_cue((look, cue), |each| Ok(each.with_hold(seconds)), patch)
     }
 
     /// The looks with the note of the cue `cue` of the cue stack `look` set to `note`
     /// (A 57): Cue 1 is `cue` 1. Refused for a look that is not a cue stack. A plan keeps no
     /// note, so the plans stay as they are.
     pub fn note(&self, (look, cue): (u16, u16), note: Text) -> Result<Self, Refusal> {
-        let rows = self.changed_rows((look, cue), |each| each.with_note(note))?;
+        let rows = self.changed_rows((look, cue), |each| Ok(each.with_note(note)))?;
         let mut next = self.clone();
         next.saved.insert(look, rows);
         Ok(next)
@@ -529,11 +529,31 @@ impl Looks {
         self.record_cue(look, Cue::refers(to), patch)
     }
 
+    /// The looks with the cue `cue` of the cue stack `look` taking the values of `held` on
+    /// top (UPDATE-CUE): Cue 1 is `cue` 1. Refused for a look that is not a cue stack, and
+    /// with `TooManyEntries` when the cue then has more entries than a cue holds.
+    pub fn update_cue(
+        &self,
+        (look, cue): (u16, u16),
+        held: &Cue,
+        patch: &Patch,
+    ) -> Result<Self, Refusal> {
+        self.change_cue(
+            (look, cue),
+            |each| {
+                each.updated(held).ok_or(Refusal::TooManyEntries {
+                    most: u16::try_from(Cue::MOST).unwrap_or(u16::MAX),
+                })
+            },
+            patch,
+        )
+    }
+
     /// The looks with the cue `cue` of the cue stack `look` changed by `change`.
     fn change_cue(
         &self,
         (look, cue): (u16, u16),
-        change: impl FnOnce(Cue) -> Cue,
+        change: impl FnOnce(Cue) -> Result<Cue, Refusal>,
         patch: &Patch,
     ) -> Result<Self, Refusal> {
         let rows = self.changed_rows((look, cue), change)?;
@@ -544,7 +564,7 @@ impl Looks {
     fn changed_rows(
         &self,
         (look, cue): (u16, u16),
-        change: impl FnOnce(Cue) -> Cue,
+        change: impl FnOnce(Cue) -> Result<Cue, Refusal>,
     ) -> Result<Arc<[SavedLook]>, Refusal> {
         let mut rows: Vec<SavedLook> = self.cue_stack(look)?.to_vec();
         let row = usize::from(cue)
@@ -552,7 +572,7 @@ impl Looks {
             .and_then(|at| rows.get_mut(at))
             .ok_or(Refusal::NoSuchLook)?;
         if let Definition::Cue(each) = row.definition {
-            row.definition = Definition::Cue(change(each));
+            row.definition = Definition::Cue(change(each)?);
         }
         Ok(rows.into())
     }

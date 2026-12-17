@@ -429,6 +429,15 @@ enum Change {
     RecordCue {
         look: u16,
     },
+    /// The values of `property` that the programmer holds on the lights of `runs`, read when
+    /// the change is admitted, as values of the cue `cue` of the cue stack `look`
+    /// (UPDATE-CUE).
+    UpdateCue {
+        look: u16,
+        cue: u16,
+        property: Property,
+        runs: Vec<LightRun>,
+    },
     /// The positions that the programmer holds on the lights of `runs`, read when the
     /// change is admitted, as the position palette `name`.
     PositionPalette {
@@ -792,6 +801,17 @@ impl Base {
             },
             LookCommand::Record => Change::Record,
             LookCommand::RecordCue { look } => Change::RecordCue { look },
+            LookCommand::UpdateCue {
+                look,
+                cue,
+                target,
+                property,
+            } => Change::UpdateCue {
+                look,
+                cue,
+                property,
+                runs: self.patch.runs(target)?,
+            },
             LookCommand::ReferCue { look, to } => {
                 let looks = self.looks.refer(look, to, &self.patch)?;
                 self.patch.fits_looks(looks.rows())?;
@@ -1493,6 +1513,12 @@ impl Sender {
             }
             Change::Record => self.record_cue()?,
             Change::RecordCue { look } => self.record_into(look)?,
+            Change::UpdateCue {
+                look,
+                cue,
+                property,
+                runs,
+            } => self.update_cue((look, cue), property, &runs)?,
             Change::PositionPalette { name, runs } => self.store_positions(name, &runs)?,
             Change::Layout { .. } if self.locked => return Err(Refusal::Locked),
             Change::Layout { looks } | Change::Options { looks } => {
@@ -1956,6 +1982,29 @@ impl Sender {
         let looks = self.looks.record_cue(look, cue, &self.patch)?;
         self.patch.fits_looks(looks.rows())?;
         let begun = self.publish(Vec::new(), Some(&looks), None, &runs)?;
+        self.looks = Arc::new(looks);
+        Ok(begun)
+    }
+
+    /// Update: the values of `property` that the programmer holds on the lights of `runs`
+    /// become values of the cue `cue` of the cue stack `look`, in real units (M5). The
+    /// programmer keeps its values, so the output does not change until it lets them go
+    /// (UPDATE-CUE).
+    fn update_cue(
+        &mut self,
+        (look, cue): (u16, u16),
+        property: Property,
+        runs: &[LightRun],
+    ) -> Result<Begun, Refusal> {
+        let held = self.grabs.held_property(property, runs);
+        if held.is_empty() {
+            return Err(Refusal::EmptyProgrammer);
+        }
+        let looks = self
+            .looks
+            .update_cue((look, cue), &self.patch.cue(&held)?, &self.patch)?;
+        self.patch.fits_looks(looks.rows())?;
+        let begun = self.publish(Vec::new(), Some(&looks), None, &[])?;
         self.looks = Arc::new(looks);
         Ok(begun)
     }

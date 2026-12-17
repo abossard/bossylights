@@ -15,6 +15,7 @@ Product terms only. A term is here when the operator sees it in the UI. Each ter
 | Channel | One DMX value from 0 to 255 that a fixture reads. | Channel |
 | Channel group | A named set of channels that one fader controls. | Channel Group |
 | Chase timing | The setting of a cue stack that runs from cue to cue on time. | Chaser |
+| Confirm | The button of the Update list. A press stores each held value of the programmer into its cue. | none |
 | Cue | A stored set of values for heads and groups. It is one entry of a cue stack. | Scene, Step |
 | Cue stack | A list of one or more cues that you play. | Function |
 | Cue stack options | The settings of one cue stack, for example its priority level. | none |

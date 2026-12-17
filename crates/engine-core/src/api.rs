@@ -245,6 +245,39 @@ impl CueValues {
             gobos: self.gobos,
         })
     }
+
+    /// These values with each value that `held` has on top: a colour or a palette of
+    /// `held` replaces the colour and the palette here, as a position does, and the other
+    /// values stay (UPDATE-CUE).
+    fn with_held(self, held: &Self) -> Self {
+        let mut gobos = self.gobos;
+        for (gobo, held) in gobos.iter_mut().zip(held.gobos) {
+            *gobo = held.or(*gobo);
+        }
+        let colour = held.colour.is_some() || held.colour_palette.is_some();
+        let position = held.position.is_some() || held.position_palette.is_some();
+        Self {
+            intensity: held.intensity.or(self.intensity),
+            colour: if colour { held.colour } else { self.colour },
+            colour_palette: if colour {
+                held.colour_palette
+            } else {
+                self.colour_palette
+            },
+            position: if position {
+                held.position
+            } else {
+                self.position
+            },
+            position_palette: if position {
+                held.position_palette
+            } else {
+                self.position_palette
+            },
+            zoom: held.zoom.or(self.zoom),
+            gobos,
+        }
+    }
 }
 
 /// A value in real units, to a ten-thousandth: a percent, degrees or seconds. A part of a
@@ -442,6 +475,69 @@ impl Cue {
         }
         Some(Self { entries, ..*self })
     }
+
+    /// This cue with the values of `held` on top (UPDATE-CUE): on each light of `held`, each
+    /// value that `held` has replaces the value of the cue, and the other values of the cue
+    /// stay. A light of `held` that the cue does not have comes in. Its Fade in, its Hold, its
+    /// note and the cue stack that it refers to stay. `None` when it then has more than
+    /// [`Cue::MOST`] entries.
+    pub fn updated(&self, held: &Self) -> Option<Self> {
+        // The lights between two edges have the same values in the cue and in `held`.
+        let mut edges = [0_u32; 4 * Self::MOST];
+        let mut count = 0;
+        for entry in self.as_slice().iter().chain(held.as_slice()) {
+            for edge in [
+                u32::from(entry.light),
+                u32::from(entry.light) + u32::from(entry.count),
+            ] {
+                *edges.get_mut(count)? = edge;
+                count += 1;
+            }
+        }
+        let edges = edges.get_mut(..count)?;
+        edges.sort_unstable();
+        let mut entries: Items<CueEntry, { Self::MOST }> = Items::default();
+        for pair in edges.windows(2) {
+            let [from, to] = pair else { continue };
+            if from == to {
+                continue;
+            }
+            let light = u16::try_from(*from).ok()?;
+            let count = u16::try_from(to - from).ok()?;
+            let (here, over) = (self.values_at(light), held.values_at(light));
+            if here.is_none() && over.is_none() {
+                continue;
+            }
+            let values = here
+                .unwrap_or_default()
+                .with_held(&over.unwrap_or_default());
+            match entries.last_mut() {
+                Some(last)
+                    if last.values == values
+                        && u32::from(last.light) + u32::from(last.count) == *from =>
+                {
+                    last.count = last.count.checked_add(count)?;
+                }
+                _ => entries.push(CueEntry {
+                    light,
+                    count,
+                    values,
+                })?,
+            }
+        }
+        Some(Self { entries, ..*self })
+    }
+
+    /// The values of the entry that has `light`, counted from 1.
+    fn values_at(&self, light: u16) -> Option<CueValues> {
+        self.as_slice()
+            .iter()
+            .find(|entry| {
+                light >= entry.light
+                    && u32::from(light) < u32::from(entry.light) + u32::from(entry.count)
+            })
+            .map(|entry| entry.values)
+    }
 }
 
 /// A bounded list of at most `MOST` items. A longer list read from text keeps its
@@ -469,6 +565,12 @@ impl<T: Copy + Default, const MOST: usize> Items<T, MOST> {
         *self.items.get_mut(usize::from(self.len))? = item;
         self.len = self.len.checked_add(1)?;
         Some(())
+    }
+
+    /// The last item.
+    fn last_mut(&mut self) -> Option<&mut T> {
+        let last = usize::from(self.len).checked_sub(1)?;
+        self.items.get_mut(last)
     }
 
     fn too_many(&self) -> bool {

@@ -27,6 +27,8 @@ export interface Engine {
   controls: (fixture: number) => Promise<Reply | undefined>;
   /** What gives a channel its value at the output now: the programmer, a cue stack and its cue, or its home value (M1). */
   why: (channel: ChannelNumbers) => Promise<Reply | undefined>;
+  /** The cue that controls each value that the programmer holds, below the programmer: the list of Update. */
+  updateSources: () => Promise<Reply | undefined>;
   close: () => void;
 }
 
@@ -113,5 +115,5 @@ export function connectEngine(address: Address): Engine {
   };
 
   startEffects.forEach(perform);
-  return { picture, connection, ready, command: (command) => answered({ Send: { command } }), save: answered, sent: (output) => answered({ Sent: { output } }), search: (text) => answered({ Search: { text } }), controls: (fixture) => answered({ Controls: { fixture } }), why: (channel) => answered({ Why: { channel } }), close: () => send("close") };
+  return { picture, connection, ready, command: (command) => answered({ Send: { command } }), save: answered, sent: (output) => answered({ Sent: { output } }), search: (text) => answered({ Search: { text } }), controls: (fixture) => answered({ Controls: { fixture } }), why: (channel) => answered({ Why: { channel } }), updateSources: () => answered("UpdateSources"), close: () => send("close") };
 }

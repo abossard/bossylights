@@ -467,17 +467,20 @@ impl Grabs {
 
     /// Each value that the grabs hold on `light`.
     fn held_at(&self, light: usize) -> Light {
-        Property::ALL
-            .into_iter()
-            .fold(Light::DARK, |values, property| {
-                match self
-                    .holder(light, property)
-                    .and_then(|entry| self.grab(entry))
-                {
-                    Some(grab) => values.with(property, &grab.value.light()),
-                    None => values,
-                }
-            })
+        self.held_of(light, &Property::ALL)
+    }
+
+    /// Each value of `properties` that the grabs hold on `light`.
+    fn held_of(&self, light: usize, properties: &[Property]) -> Light {
+        properties.iter().fold(Light::DARK, |values, &property| {
+            match self
+                .holder(light, property)
+                .and_then(|entry| self.grab(entry))
+            {
+                Some(grab) => values.with(property, &grab.value.light()),
+                None => values,
+            }
+        })
     }
 
     /// What a grab of `value` offers on the lights of `runs`. A colour takes the intensity
@@ -514,16 +517,39 @@ impl Grabs {
     /// the colour and the position: lights one after the other that hold the same share
     /// one run.
     pub fn held_runs(&self) -> Vec<(LightRun, Light, PaletteNumbers)> {
+        self.held_runs_in(0..self.holders.len(), &Property::ALL)
+    }
+
+    /// What the lights of `runs` hold of `property`, as [`Grabs::held_runs`] gives it: the
+    /// other properties are not in it, nor the palette that gives one of them (UPDATE-CUE).
+    pub fn held_property(
+        &self,
+        property: Property,
+        runs: &[LightRun],
+    ) -> Vec<(LightRun, Light, PaletteNumbers)> {
+        self.held_runs_in(lights(runs), &[property])
+    }
+
+    fn held_runs_in(
+        &self,
+        lights: impl Iterator<Item = usize>,
+        properties: &[Property],
+    ) -> Vec<(LightRun, Light, PaletteNumbers)> {
         let mut held: Vec<(LightRun, Light, PaletteNumbers)> = Vec::new();
-        for light in 0..self.holders.len() {
-            let values = self.held_at(light);
+        for light in lights {
+            let values = self.held_of(light, properties);
             if values == Light::DARK {
                 continue;
             }
             let number = |property| {
-                self.holder(light, property)
-                    .and_then(|entry| self.grab(entry))
-                    .and_then(|grab| grab.palette)
+                properties
+                    .contains(&property)
+                    .then(|| {
+                        self.holder(light, property)
+                            .and_then(|entry| self.grab(entry))
+                            .and_then(|grab| grab.palette)
+                    })
+                    .flatten()
             };
             let palette = PaletteNumbers {
                 colour: number(Property::Colour),

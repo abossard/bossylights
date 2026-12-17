@@ -228,6 +228,7 @@
   "e2e/workflows/test-limits-server.spec.ts": "04c5bc4cb755589897d528e0505e48ab62ef442d3030ff0f00ccaf678672f7bb",
   "e2e/workflows/test-limits-ui.spec.ts": "e69926a1cd0f55c0c7f07c34dba460d1e9ef130ce458c4031d75203d2b6afc17",
   "e2e/workflows/universe-default.spec.ts": "22a7e09de272a0307d3bbc9fdc5561afe28dfec91f1a371c40b8e9e7277f9017",
+  "e2e/workflows/update.spec.ts": "d79adcda08e8d3596b393cb29ec043977329c3c4baa7f7cdddc6b2714679944d",
   "e2e/workflows/why-view.spec.ts": "afb8699ee83709c2a1f8967a7c253851a526d6d5a7f607dd83b759b0584eaa3a",
   "e2e/workflows/work-reserve.spec.ts": "5a331560da1c3cb2cdf60ea05afd7d4725168a2ff1efddd09853d002223e1754"
 }
