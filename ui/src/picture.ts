@@ -150,10 +150,10 @@ const isButton = (button: unknown): boolean =>
 
 const isButtons = (buttons: unknown): boolean => Array.isArray(buttons) && buttons.every(isButton);
 
-/** Execute reads the page and the cell of each control that is not a cue stack, and the group of its group master (A 138), the Tap of the tempo (A 140) or the group of its XY pad (A 143). */
+/** Execute reads the page and the cell of each control that is not a cue stack, and the group of its group master (A 138), the Tap of the tempo (A 140), the group of its XY pad (A 143) or the group of its colour palettes (A 145). */
 const isControl = (control: unknown): boolean =>
   isObject(control) && isPage(control.page) && Array.isArray(control.cell) && control.cell.length === 2 && control.cell.every(Number.isSafeInteger) &&
-  (control.control === "TapTempo" || (singleTag(control.control) && [control.control.GroupMaster, control.control.XyPad].some((kind) => isObject(kind) && typeof kind.group === "string")));
+  (control.control === "TapTempo" || (singleTag(control.control) && [control.control.GroupMaster, control.control.XyPad, control.control.ColourPalettes].some((kind) => isObject(kind) && typeof kind.group === "string")));
 
 const isControls = (controls: unknown): boolean => Array.isArray(controls) && controls.every(isControl);
 

@@ -194,10 +194,11 @@ impl Looks {
     }
 
     /// Put `control` on `cell` of `page`, a free cell (A 138). A group master has one cell at
-    /// most, so has the Tap of the tempo (A 140), and so has the XY pad of a group (A 143): a
-    /// control that has a cell leaves it. `NoSuchGroup` when the group of a group master has no
-    /// group master in `patch`, or the group of an XY pad is not in `patch`. `TooManyXyPads`
-    /// when the other XY pads fill [`CellControl::XY_PADS`] cells.
+    /// most, so has the Tap of the tempo (A 140), and so have the XY pad and the colour
+    /// palettes of a group (A 143, A 145): a control that has a cell leaves it. `NoSuchGroup`
+    /// when the group of a group master has no group master in `patch`, or the group of an XY
+    /// pad or of colour palettes is not in `patch`. The refusal of [`CellControl::limit`] when
+    /// the other controls of the kind fill its cells.
     pub fn put_control(
         &self,
         page: u16,
@@ -209,7 +210,7 @@ impl Looks {
             CellControl::GroupMaster { group } => {
                 patch.group_master_slot(group.as_str())?;
             }
-            CellControl::XyPad { group } => {
+            CellControl::XyPad { group } | CellControl::ColourPalettes { group } => {
                 if !patch
                     .groups()
                     .iter()
@@ -228,17 +229,16 @@ impl Looks {
         }
         let mut next = self.clone();
         next.controls.retain(|other| other.control != control);
-        if matches!(control, CellControl::XyPad { .. })
-            && next
+        if let Some((most, refusal)) = control.limit() {
+            let kind = core::mem::discriminant(&control);
+            let held = next
                 .controls
                 .iter()
-                .filter(|other| matches!(other.control, CellControl::XyPad { .. }))
-                .count()
-                >= CellControl::XY_PADS
-        {
-            return Err(Refusal::TooManyXyPads {
-                most: u16::try_from(CellControl::XY_PADS).unwrap_or(u16::MAX),
-            });
+                .filter(|other| core::mem::discriminant(&other.control) == kind)
+                .count();
+            if held >= most {
+                return Err(refusal);
+            }
         }
         if next.taken(page, cell) {
             return Err(Refusal::CellTaken);
@@ -988,14 +988,15 @@ impl Looks {
 
     /// The whole graph without the group entries of the removed group `group`, compiled
     /// against `patch`, the patch without it: each cue loses its group entry for the group,
-    /// and the cells of its group master and its XY pad in Execute are free, as a group master
-    /// goes with its group (A 38, A 143). A failed rebind names the definition that would no
-    /// longer play.
+    /// and the cells of its group master, its XY pad and its colour palettes in Execute are
+    /// free, as a group master goes with its group (A 38, A 143, A 145). A failed rebind names
+    /// the definition that would no longer play.
     pub fn without_group(&self, group: Text, patch: &Patch) -> Result<Self, Refusal> {
         let mut next = self.pruned(patch, |cue| cue.without_group(group))?;
         next.controls.retain(|at| {
             at.control != CellControl::GroupMaster { group }
                 && at.control != CellControl::XyPad { group }
+                && at.control != CellControl::ColourPalettes { group }
         });
         Ok(next)
     }

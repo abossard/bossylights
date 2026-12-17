@@ -1,9 +1,11 @@
-import { expect, test } from "../engine";
+import { type Clock, expect, test } from "../engine";
 import type { Locator, Page } from "@playwright/test";
 import { createSocket } from "node:dgram";
-import { copyFileSync, readFileSync } from "node:fs";
-import { send, sent } from "../api";
-import { barControls, useLayout } from "../layout";
+import { copyFileSync, existsSync, readFileSync } from "node:fs";
+import { query, send, sent } from "../api";
+import { recordCommands, sentBy } from "../commands";
+import { changes, expectShown } from "../delta";
+import { barControls, inLayout, useLayout } from "../layout";
 
 const OUTPUT = 12;
 
@@ -572,4 +574,238 @@ test("store the positions of the Mover and the Ball as the position palette Drum
   } finally {
     udp.close();
   }
+});
+
+// CELL-COLOUR-PALETTES (A 144): the operator puts the colour palettes of a group into a free cell of Execute. A press on a palette button of the cell applies the palette to each fixture of the group,
+// each fixture in its own way, and to no other fixture, also when the programmer selects another fixture. The garage rig has the groups Front (the Mover and the Ball) and Side (the Strobe).
+// The Mover mixes the colour with its Wash and sets its colour wheel to the nearest colour (A 20). Each of the 10 LEDs of the Ball has the colour (M8). The Strobe has red, green and blue channels only.
+// The palettes Orange (Red 100%, Green 60%) and Blue (Blue 100%) are in the store before the cells, and Green (Green 100%) after them: a cell shows each palette of the store. A show file keeps the cells and the palettes.
+
+const FRONT = "Front";
+const SIDE = "Side";
+const NAMED = { orange: PALETTE, blue: "Blue", green: "Green" };
+
+/** The 10 LEDs of the Ball at 1/38 to 1/77: red at 1/(38 + 4 n), green at 1/(39 + 4 n), blue at 1/(40 + 4 n). `colour` is 0 for red, 1 for green and 2 for blue. */
+const leds = (colour: 0 | 1 | 2, value: number): Lit => Object.fromEntries(Array.from({ length: 10 }, (_, led): [string, number] => [`1/${38 + colour + 4 * led}`, value]));
+
+/** The channels that a palette sets on the fixtures of Front: the colour wheel of the Mover at 1/8 (A 20), its Wash at 1/16 to 1/18, and the 10 LEDs of the Ball. */
+const FRONT_ORANGE: Lit = { "1/8": 36, "1/16": 255, "1/17": 153, ...leds(0, 255), ...leds(1, 153) };
+const FRONT_BLUE: Lit = { "1/8": 72, "1/18": 255, ...leds(2, 255) };
+const FRONT_GREEN: Lit = { "1/8": 54, "1/17": 255, ...leds(1, 255) };
+/** The channels that a palette sets on the Strobe of Side: red at 1/81, green at 1/82 and blue at 1/83. It has no dimmer channel (A 19). */
+const SIDE_ORANGE: Lit = { "1/81": 255, "1/82": 153 };
+const SIDE_BLUE: Lit = { "1/83": 255 };
+/** Each channel that a palette of this test sets. A channel that the palettes of a press do not set shows 0 in the debug mode of the UI. */
+const SET_BY_PALETTES = Object.keys({ ...FRONT_ORANGE, ...FRONT_BLUE, ...FRONT_GREEN, ...SIDE_ORANGE, ...SIDE_BLUE });
+
+/** One press on a palette button in the cell of a group: the fixture that the programmer selects before it, the palette, and the channels that the output has then, in addition to its channels at rest. */
+type Press = { select: string; group: string; palette: string; lit: Lit; why: string };
+
+/** The presses before the desk opens the show file again. */
+const BEFORE_OPEN: Press[] = [
+  { select: "Strobe", group: FRONT, palette: NAMED.orange, lit: FRONT_ORANGE, why: "Orange in the cell of Front gives the Mover and the 10 LEDs of the Ball the colour. The programmer selects the Strobe, and the Strobe does not change." },
+  { select: "Strobe", group: FRONT, palette: NAMED.blue, lit: FRONT_BLUE, why: "Blue in the cell of Front replaces Orange: the colour wheel goes to 72, and only the blue channels have a value." },
+  { select: "Ball", group: SIDE, palette: NAMED.orange, lit: { ...FRONT_BLUE, ...SIDE_ORANGE }, why: "Orange in the cell of Side gives the Strobe the colour. The programmer selects the Ball, and the Ball keeps Blue." },
+  { select: "Ball", group: SIDE, palette: NAMED.blue, lit: { ...FRONT_BLUE, ...SIDE_BLUE }, why: "Blue in the cell of Side replaces Orange at the Strobe. The Ball keeps Blue." },
+  { select: "Strobe", group: FRONT, palette: NAMED.orange, lit: { ...FRONT_ORANGE, ...SIDE_BLUE }, why: "Orange in the cell of Front again gives the Mover and the Ball Orange. The Strobe, which the programmer selects, keeps Blue." },
+];
+
+/** The presses after the desk opens the show file again. The palette Green is from the store of the file. */
+const AFTER_OPEN: Press[] = [
+  { select: "Strobe", group: FRONT, palette: NAMED.green, lit: FRONT_GREEN, why: "After Open Green in the cell of Front gives the Mover and the Ball the colour. The Strobe, which the programmer selects, does not change." },
+  { select: "Ball", group: SIDE, palette: NAMED.orange, lit: { ...FRONT_GREEN, ...SIDE_ORANGE }, why: "After Open Orange in the cell of Side gives the Strobe the colour. The programmer selects the Ball, and the Ball keeps Green." },
+  { select: "Strobe", group: FRONT, palette: NAMED.blue, lit: { ...FRONT_BLUE, ...SIDE_ORANGE }, why: "After Open Blue in the cell of Front replaces Green. The Strobe keeps Orange." },
+];
+
+/** The desk of a test: the page, its engine, the engine time, the debug mode in the UI, and the channels of the output at rest. */
+type Desk = { page: Page; engine: string; clock: Clock; debug: Locator; rest: Lit };
+
+/**
+ * Runs `act`, a press in the UI, and waits until the engine has run the frame of each command that the page sent in it.
+ * In virtual time each command runs 1 engine frame, so the frame count of the engine shows that it took them all.
+ */
+async function operate(desk: Desk, act: () => Promise<void>) {
+  const before = (await query(desk.engine)).state.frame;
+  const commands = await sentBy(desk.page, act);
+  await expect.poll(async () => (await query(desk.engine)).state.frame).toBeGreaterThanOrEqual(before + commands.length);
+}
+
+/** Checks the output in the debug mode of the engine: the channels of `lit` differ from the output at rest, each with its value, and no other channel differs. */
+async function expectOutput(desk: Desk, lit: Lit, why: string) {
+  await desk.clock.advance(50);
+  const { first, full, lit: now } = await litAt(desk.engine);
+  expect({ first, full }).toEqual({ first: 1, full: true });
+  expect(changes(desk.rest, now), why).toEqual(lit);
+}
+
+/** The same check in the debug mode of the UI, in the view Outputs. */
+const expectShownOutput = (desk: Desk, lit: Lit) => inLayout(desk.page, "Outputs", () => expectShown(desk.debug, Object.fromEntries(SET_BY_PALETTES.map((channel) => [channel, lit[channel] ?? 0]))));
+
+/** The cell of the grid of Execute at `column` and `row`, for example "Column 1, row 1" (A 22). */
+const cellOf = (page: Page, column: number, row: number) => page.getByRole("region", { name: "Execute", exact: true }).getByRole("gridcell", { name: `Column ${column}, row ${row}`, exact: true });
+
+/** The colour palettes of `group` in `where`: a group of buttons with the name "Colour palettes of" and the group, one button for each colour palette (A 144). */
+const palettesIn = (where: Locator, group: string) => where.getByRole("group", { name: new RegExp(`^Colour palettes of ${group}\\b`) });
+
+/** Programmer: select the fixtures `fixtures`, store them as the group `name`, then clear the selection. No value is set, so each press adds to the selection. */
+async function storeGroup(page: Page, name: string, fixtures: string[]) {
+  await useLayout(page, "Programmer");
+  const programmer = page.getByRole("region", { name: "Programmer" });
+  for (const fixture of fixtures) await toggle(programmer.getByRole("button", { name: fixture, exact: true }), true);
+  await programmer.getByLabel("Group name", { exact: true }).fill(name);
+  await programmer.getByRole("button", { name: "Store group", exact: true }).click();
+  await expect(programmer.getByRole("group", { name: "Groups", exact: true }).getByRole("button", { name, exact: true })).toHaveCount(1);
+  for (const fixture of fixtures) await toggle(programmer.getByRole("button", { name: fixture, exact: true }), false);
+}
+
+/** Programmer: select the fixture `fixture`, if it is not selected. */
+async function selectFixture(page: Page, fixture: string) {
+  await useLayout(page, "Programmer");
+  const button = page.getByRole("region", { name: "Programmer" }).getByRole("group", { name: "Fixtures", exact: true }).getByRole("button", { name: fixture, exact: true });
+  if ((await button.getAttribute("aria-pressed")) !== "true") await toggle(button, true);
+}
+
+/** Programmer: type `name`, store the colour of the selected fixture as a colour palette, then press Release: the output goes back to rest. */
+async function storeColour(desk: Desk, name: string) {
+  const { page } = desk;
+  await useLayout(page, "Programmer");
+  const programmer = page.getByRole("region", { name: "Programmer" });
+  await programmer.getByLabel("Palette name", { exact: true }).fill(name);
+  await programmer.getByRole("button", { name: "Store colour palette", exact: true }).click();
+  await expect(programmer.getByRole("alert")).toHaveCount(0);
+  await expect(programmer.getByRole("group", { name: "Colour palettes", exact: true }).getByRole("button", { name, exact: true })).toHaveCount(1);
+  await operate(desk, async () => (await barControls(page)).getByRole("button", { name: "Release", exact: true }).click());
+  await expectOutput(desk, {}, `Release gives back the colour that the palette ${name} came from: the output is at rest`);
+}
+
+/**
+ * Execute: press the free cell at `column` and `row`: the cell is selected, and the list "Control in this cell" shows. Press "Colour palettes of `group`" in the list:
+ * the list closes, no cell is selected, and the cell holds the colour palettes of the group (A 144).
+ */
+async function putPalettes(page: Page, group: string, column: number, row: number) {
+  await useLayout(page, "Show");
+  const execute = page.getByRole("region", { name: "Execute", exact: true });
+  const cell = cellOf(page, column, row);
+  await cell.click();
+  await expect(cell).toHaveAttribute("aria-selected", "true");
+  const list = execute.getByRole("group", { name: "Control in this cell", exact: true });
+  const choice = list.getByRole("button", { name: `Colour palettes of ${group}`, exact: true });
+  expect(await choice.count(), `the list Control in this cell has the button "Colour palettes of ${group}"`).toBe(1);
+  await choice.click();
+  await expect(list).toHaveCount(0);
+  await expect(execute.locator('[role="gridcell"][aria-selected="true"]')).toHaveCount(0);
+  expect(await palettesIn(cell, group).count(), `the cell at column ${column}, row ${row} holds the colour palettes of ${group}`).toBe(1);
+}
+
+/** Execute: the cell of each group shows one button for each palette of `names`, in this order. */
+async function expectPalettes(page: Page, names: string[], cells: [group: string, column: number][]) {
+  await useLayout(page, "Show");
+  for (const [group, column] of cells) await expect(palettesIn(cellOf(page, column, 1), group).getByRole("button"), `the cell at column ${column}, row 1 shows the palettes of the store`).toHaveText(names);
+}
+
+/** One press on a palette button in a cell of Execute. The programmer selects `select` before it. */
+async function pressPalette(desk: Desk, { select, group, palette, lit, why }: Press) {
+  await selectFixture(desk.page, select);
+  await useLayout(desk.page, "Show");
+  const button = palettesIn(desk.page.getByRole("region", { name: "Execute", exact: true }), group).getByRole("button", { name: palette, exact: true });
+  expect(await button.count(), `Execute has the palette button ${palette} in the cell of ${group}`).toBe(1);
+  await operate(desk, () => button.click());
+  await expectOutput(desk, lit, why);
+}
+
+/** The operator saves the show as the file `file` with "Save as…" in Show file. */
+async function saveAs(page: Page, file: string) {
+  await useLayout(page, "Outputs");
+  const showFile = page.getByRole("region", { name: "Show file", exact: true });
+  await showFile.getByRole("button", { name: "Save as…", exact: true }).click();
+  await showFile.getByRole("textbox", { name: "New file on the engine", exact: true }).fill(file);
+  await showFile.getByRole("button", { name: "Save here", exact: true }).click();
+  await expect(showFile.getByRole("textbox", { name: "New file on the engine", exact: true })).toHaveCount(0);
+  await expect(showFile.getByRole("alert")).toHaveCount(0);
+  await expect(showFile.getByRole("status")).toHaveText("Autosave on");
+}
+
+/** The controls of Execute that the file `file` holds, as the picture of the engine has them. A file that is not written yet has none. */
+function controlsIn(file: string): unknown {
+  try {
+    return existsSync(file) ? (JSON.parse(readFileSync(file, "utf8")) as { controls?: unknown }).controls : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+test("put the colour palettes of a group in a free cell of Execute: a press on a palette button applies the palette to each fixture of the group at the DMX output, each fixture in its own way, and not to the fixtures that the programmer selects. The cell shows a palette that the operator stores later. The show file keeps the cells and the palettes, and after the desk opens it a press applies a palette again", { tag: ["@CELL-COLOUR-PALETTES"] }, async ({ page, engine, network, clock, reopen }, testInfo) => {
+  const device = await network.plug("Strip");
+  const to = device.address;
+  await page.goto(`/?engine=ws://${engine}/api`);
+  await expect(page.getByTestId("status")).toHaveText("connected");
+  await recordCommands(page);
+
+  // The output of OUT-DDP at 60 frames a second, in debug mode. The output is at rest: the test compares each press with it.
+  expect(await send(engine, { SetOutput: { output: OUTPUT, kind: { Ddp: { address: to, color: "Rgbw" } }, universes: { first: 1, count: 1 }, rate: "60" } })).toBe("Accepted");
+  const debug = await debugOf(page, to);
+  await clock.advance(50);
+  const rest = (await litAt(engine)).lit;
+  const desk: Desk = { page, engine, clock, debug, rest };
+
+  // GROUP-MAKE: the groups Front, with the Mover and the Ball, and Side, with the Strobe.
+  await storeGroup(page, FRONT, ["Mover", "Ball"]);
+  await storeGroup(page, SIDE, ["Strobe"]);
+
+  // PALETTE-COLOUR: the Strobe is red 100% and green 60%: the operator stores Orange. Release, then blue 100%: the operator stores Blue.
+  await useLayout(page, "Programmer");
+  const programmer = page.getByRole("region", { name: "Programmer" });
+  await toggle(programmer.getByRole("group", { name: "Fixtures", exact: true }).getByRole("button", { name: "Strobe", exact: true }), true);
+  await faderTo(programmer, "Red", 100);
+  await faderTo(programmer, "Green", 60);
+  await storeColour(desk, NAMED.orange);
+  await faderTo(programmer, "Blue", 100);
+  await storeColour(desk, NAMED.blue);
+
+  // The operator puts the palettes of Front on column 1, row 1 and the palettes of Side on column 2, row 1. Each cell shows Orange and Blue. The output does not change.
+  const cells: [string, number][] = [[FRONT, 1], [SIDE, 2]];
+  await putPalettes(page, FRONT, 1, 1);
+  await putPalettes(page, SIDE, 2, 1);
+  await expectPalettes(page, [NAMED.orange, NAMED.blue], cells);
+  await expectOutput(desk, {}, "A palette cell sets no colour");
+  const placed = (await query(engine)).controls;
+  expect(placed, "the engine has one control for each cell").toHaveLength(2);
+
+  // The operator stores a third palette after the cells: Green 100% on the Strobe, which the programmer still selects. Each cell shows it after Orange and Blue.
+  await selectFixture(page, "Strobe");
+  await faderTo(programmer, "Green", 100);
+  await storeColour(desk, NAMED.green);
+  await expectPalettes(page, [NAMED.orange, NAMED.blue, NAMED.green], cells);
+  expect((await query(engine)).controls, "a new palette does not change the cells").toEqual(placed);
+
+  // A press on a palette button of a cell applies the palette to the group of the cell, and to no other fixture, also when the programmer selects another fixture.
+  for (const each of BEFORE_OPEN) await pressPalette(desk, each);
+  await expectShownOutput(desk, BEFORE_OPEN.at(-1)!.lit);
+
+  // The operator saves the show with "Save as…" while the palettes are on the fixtures. The file keeps the two cells, and it keeps no colour of the programmer.
+  const saved = testInfo.outputPath("cell-palettes.bossylights");
+  await saveAs(page, saved);
+  await expect.poll(() => controlsIn(saved)).toEqual(placed);
+  const copy = testInfo.outputPath("cell-palettes-opened.bossylights");
+  copyFileSync(saved, copy);
+  const again = await reopen(copy);
+  await page.goto(`/?engine=ws://${again.engine}/api`);
+  await expect(page.getByTestId("status")).toHaveText("connected");
+  await recordCommands(page);
+  const opened: Desk = { page, engine: again.engine, clock: again.clock, debug: await debugOf(page, to), rest };
+
+  // After Open the output is at rest: the programmer holds no colour. Each cell is in its place, with the three palettes of the file, and the engine has the same controls.
+  expect((await query(again.engine)).controls).toEqual(placed);
+  await expectPalettes(page, [NAMED.orange, NAMED.blue, NAMED.green], cells);
+  await expectOutput(opened, {}, "After Open the output is at rest: the file keeps no colour of the programmer");
+
+  // A cell that the file kept applies its palettes again.
+  for (const each of AFTER_OPEN) await pressPalette(opened, each);
+  await expectShownOutput(opened, AFTER_OPEN.at(-1)!.lit);
+
+  // Release all gives back each value of the programmer: the colours of the Mover, the Ball and the Strobe go back to rest.
+  await useLayout(page, "Show");
+  await operate(opened, () => page.getByRole("button", { name: "Release all", exact: true }).click());
+  await expectOutput(opened, {}, "Release all returns the colours to rest");
+  await expectShownOutput(opened, {});
 });

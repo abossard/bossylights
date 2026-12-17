@@ -106,6 +106,11 @@ pub enum Refusal {
     TooManyXyPads {
         most: u16,
     },
+    /// The desk has at most `most` cells of colour palettes in Execute
+    /// ([`crate::CellControl::COLOUR_PALETTES`]).
+    TooManyColourPalettes {
+        most: u16,
+    },
     /// The desk stores at most `most` layouts ([`crate::StoredLayout::MOST`]).
     TooManyLayouts {
         most: u16,

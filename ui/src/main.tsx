@@ -257,7 +257,7 @@ function App() {
             <PlaybackControls engine={engine} />
           </Pane>
           <Pane view="Execute">
-            <Execute engine={engine} mode={tool} optionsIn={options} clearSelection={() => setSelection(NONE)} />
+            <Execute engine={engine} mode={tool} fade={fade[0]} optionsIn={options} clearSelection={() => setSelection(NONE)} />
           </Pane>
           <Pane view="Running">
             <Running engine={engine} />

@@ -1024,8 +1024,10 @@ impl Button {
 /// A control in a cell of Execute that is not a cue stack (A 138): the fader of the group
 /// master of `group`, which sets the same level as the fader of the group master in Masters,
 /// the Tap of the tempo, which shows the tempo in charge and sends the same tap as the
-/// Tap below the grid (A 140), or the XY pad of `group`, which sets Pan and Tilt of each
-/// fixture of the group as the programmer holds them (A 142).
+/// Tap below the grid (A 140), the XY pad of `group`, which sets Pan and Tilt of each
+/// fixture of the group as the programmer holds them (A 142), or the colour palettes of
+/// `group`: one button for each colour palette of the desk, which applies the palette to
+/// each fixture of the group (A 144).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 #[cfg_attr(feature = "ts", derive(ts_rs::TS))]
@@ -1039,12 +1041,42 @@ pub enum CellControl {
         #[cfg_attr(feature = "ts", ts(type = "string"))]
         group: Text,
     },
+    ColourPalettes {
+        #[cfg_attr(feature = "ts", ts(type = "string"))]
+        group: Text,
+    },
 }
 
 impl CellControl {
     /// The desk puts at most this many XY pads in Execute: the show file keeps room for them
     /// (A 143).
     pub const XY_PADS: usize = 16;
+
+    /// The desk puts at most this many cells of colour palettes in Execute: the show file
+    /// keeps room for them (A 145).
+    pub const COLOUR_PALETTES: usize = 16;
+
+    /// How many controls of this kind the desk puts in Execute at most, with the refusal for
+    /// one more. A group master has its own limit (`TooManyGroupMasters`), and the Tap of the
+    /// tempo has one cell.
+    pub fn limit(self) -> Option<(usize, crate::Refusal)> {
+        let most = |most: usize| u16::try_from(most).unwrap_or(u16::MAX);
+        match self {
+            Self::GroupMaster { .. } | Self::TapTempo => None,
+            Self::XyPad { .. } => Some((
+                Self::XY_PADS,
+                crate::Refusal::TooManyXyPads {
+                    most: most(Self::XY_PADS),
+                },
+            )),
+            Self::ColourPalettes { .. } => Some((
+                Self::COLOUR_PALETTES,
+                crate::Refusal::TooManyColourPalettes {
+                    most: most(Self::COLOUR_PALETTES),
+                },
+            )),
+        }
+    }
 }
 
 /// A control of Execute that is not a cue stack, on its page and its cell. It fills 1

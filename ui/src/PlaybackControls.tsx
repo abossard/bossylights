@@ -90,6 +90,7 @@ export function commandError(reply: Reply | undefined): string | undefined {
   if (typeof reason === "object" && "TooManyEntries" in reason) return "The programmer holds too many different values for one cue.";
   if (typeof reason === "object" && "TooManyGroupMasters" in reason) return `The desk has at most ${reason.TooManyGroupMasters.most} group masters.`;
   if (typeof reason === "object" && "TooManyXyPads" in reason) return `Execute has at most ${reason.TooManyXyPads.most} XY pads.`;
+  if (typeof reason === "object" && "TooManyColourPalettes" in reason) return `Execute holds the colour palettes of at most ${reason.TooManyColourPalettes.most} groups.`;
   if (reason === "NoSuchLayout") return "This layout is no longer in the show file.";
   if (reason === "InvalidLayoutName") return "Type a name that no layout has.";
   if (typeof reason === "object" && "TooManyLayouts" in reason) return `The desk has at most ${reason.TooManyLayouts.most} stored layouts.`;

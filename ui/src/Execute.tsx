@@ -1,4 +1,4 @@
-import { createMemo, createSignal, For, Index, Show, type Accessor, type Signal } from "solid-js";
+import { createEffect, createMemo, createSignal, For, Index, Show, type Accessor, type Signal } from "solid-js";
 import { Portal } from "solid-js/web";
 import type { Engine } from "./engine";
 import type { Button as Placed, ChaseOrder, Command, GridCell, HeldPress, Play, Playback, Press, PriorityLevel, Reading, Reply, Speed, StackTiming, When } from "./engine-api";
@@ -158,12 +158,15 @@ type OptionField = "columns" | "rows" | "fadeOut" | "soloGroup" | `fadeIn ${numb
  * The desk refuses the removal of a cue stack that a cue refers to: the cue stack stays, and keeps on when it runs (A 61).
  * While "Used by" is pressed, a press on a button shows the Used by list of its cue stack: each cue that refers to it (A 62). The press does not start or stop the cue stack.
  * With no tool on, a press on a free cell selects it, and a second press on it ends the selection. Execute shows the list "Control in this cell" for the selected cell:
- * one button for each group master in Masters, then "Tap tempo", then one button "XY pad of" and the group for each group. A press on one puts its control in the cell, and the list closes (A 138, A 140, A 142).
+ * one button for each group master in Masters, then "Tap tempo", then one button "XY pad of" and the group for each group, then one button "Colour palettes of" and the group for each group.
+ * A press on one puts its control in the cell, and the list closes (A 138, A 140, A 142, A 144).
  * The fader of a group master sets the same level as the fader in Masters. The cell of "Tap tempo" holds the button "Tap" and the tempo in charge as text.
  * Its "Tap" sends the same tap as the "Tap" below the grid. The XY pad of a group sets Pan and Tilt of each fixture of the group, as a value of the programmer: left to right is Pan and bottom to top is Tilt.
- * It shows the position that the programmer holds for the first fixture of the group that has one. A group master, "Tap tempo" and the XY pad of a group have one cell at most: a control that has a cell leaves it.
+ * It shows the position that the programmer holds for the first fixture of the group that has one.
+ * The colour palettes of a group show as one button for each colour palette of the desk, in the order that the operator made them. A press on one applies the palette to each fixture of the group
+ * with the Fade of the programmer, and changes no other fixture and not the selection (A 144). A group master, "Tap tempo", the XY pad of a group and the colour palettes of a group have one cell at most: a control that has a cell leaves it.
  */
-export function Execute(props: { engine: Engine; mode: Signal<Mode | undefined>; optionsIn: Accessor<HTMLElement | undefined>; clearSelection: () => void }) {
+export function Execute(props: { engine: Engine; mode: Signal<Mode | undefined>; fade: Accessor<number>; optionsIn: Accessor<HTMLElement | undefined>; clearSelection: () => void }) {
   const session = createMemo(() => props.engine.ready() ? Symbol() : undefined);
   const [reason, setReason] = createSignal("");
   const [mode, setMode] = props.mode;
@@ -190,6 +193,11 @@ export function Execute(props: { engine: Engine; mode: Signal<Mode | undefined>;
   const xyPadOn = (cell: GridCell) => {
     const control = controlOn(cell)?.control;
     return typeof control === "object" && "XyPad" in control ? control.XyPad : undefined;
+  };
+  /** The group whose colour palettes `cell` of the page that shows holds: `undefined` when the cell holds another control or none (A 144). */
+  const palettesOn = (cell: GridCell) => {
+    const control = controlOn(cell)?.control;
+    return typeof control === "object" && "ColourPalettes" in control ? control.ColourPalettes : undefined;
   };
   /** Whether `cell` of the page that shows holds the Tap of the tempo (A 140). */
   const tapOn = (cell: GridCell): boolean => controlOn(cell)?.control === "TapTempo";
@@ -476,12 +484,23 @@ export function Execute(props: { engine: Engine; mode: Signal<Mode | undefined>;
   /** Sets Pan and Tilt of each fixture of `group` to the pad position `across` and `up`, in percents of the travel of each fixture (A 142). The selection of the programmer stays as it is. */
   const setPad = (group: string, across: number, up: number) =>
     void send([{ SetProperty: { target: { Group: { group } }, value: { Position: { pan: wordOf(across, 100), tilt: wordOf(up, 100) } } } }]);
-  /** Puts `control` in the free cell `cell` of the page that shows. The list "Control in this cell" closes, and no cell is selected (A 138, A 140). */
+  /** Applies the colour palette `palette` to each fixture of `group`, with the Fade of the programmer. The selection of the programmer stays as it is (A 144). */
+  const applyPalette = (group: string, palette: string) => void send([{ ApplyPalette: { target: { Group: { group } }, palette, fade: props.fade() } }]);
+  /**
+   * Puts `control` in the free cell `cell` of the page that shows. The list "Control in this cell" closes, and no cell is selected, when the cell holds the control (A 138, A 140):
+   * the list and the control change in one step. A refusal closes the list at once.
+   */
   const putControl = async (cell: GridCell, control: ExecuteControl["control"]) => {
     const page = shown();
-    setChosen(undefined);
-    setReason(layoutError(await props.engine.command({ PutControl: { page, cell, control } })) ?? "");
+    const why = layoutError(await props.engine.command({ PutControl: { page, cell, control } }));
+    setReason(why ?? "");
+    if (why !== undefined) setChosen(undefined);
   };
+  /** The selection of a cell ends when the cell holds a control: it does not come back when the cell is free again. */
+  createEffect(() => {
+    const at = chosen();
+    if (at !== undefined && at.page === shown() && filled(at.cell)) setChosen(undefined);
+  });
   /**
    * A press on a free cell moves the selected button there. With no tool on, it selects the free cell, or ends the selection of the cell (A 138).
    * A press on a cell with a button is the press of the button. A press on a cell with a fader selects its cue stack while Move, Cue stack options or Remove is on.
@@ -574,6 +593,17 @@ export function Execute(props: { engine: Engine; mode: Signal<Mode | undefined>;
                         );
                       }}
                     </Show>
+                    <Show when={palettesOn(cell)}>
+                      {(palettes) => (
+                        <div class="execute-button execute-palettes" style={spanOf(undefined)}>
+                          <div role="group" aria-label={`Colour palettes of ${palettes().group}`}>
+                            <For each={props.engine.picture()?.palettes ?? []}>
+                              {(palette) => <Button size="small" label={palette.name} {...offWith(off())} onPress={() => applyPalette(palettes().group, palette.name)} />}
+                            </For>
+                          </div>
+                        </div>
+                      )}
+                    </Show>
                   </div>
                 )}
               </For>
@@ -591,6 +621,9 @@ export function Execute(props: { engine: Engine; mode: Signal<Mode | undefined>;
               <Button label="Tap tempo" {...offWith(off())} onPress={() => void putControl(cell(), "TapTempo")} />
               <For each={props.engine.picture()?.groups ?? []}>
                 {(group) => <Button label={`XY pad of ${group.name}`} {...offWith(off())} onPress={() => void putControl(cell(), { XyPad: { group: group.name } })} />}
+              </For>
+              <For each={props.engine.picture()?.groups ?? []}>
+                {(group) => <Button label={`Colour palettes of ${group.name}`} {...offWith(off())} onPress={() => void putControl(cell(), { ColourPalettes: { group: group.name } })} />}
               </For>
             </div>
           )}

@@ -704,10 +704,11 @@ pub enum Command {
     AddPage,
     /// Put `control` on `cell` of `page`, a free cell of Execute (A 138). It fills 1 column
     /// and 1 row. A group master has one cell at most, so has the Tap of the tempo
-    /// (A 140), and so has the XY pad of a group (A 143): a control that has a cell leaves
-    /// it. Refused with `NoSuchGroup` when the group of a group master has no group master
-    /// or the group of an XY pad does not exist, and with `TooManyXyPads` past
-    /// [`CellControl::XY_PADS`] pads.
+    /// (A 140), and so have the XY pad and the colour palettes of a group (A 143, A 145): a
+    /// control that has a cell leaves it. Refused with `NoSuchGroup` when the group of a group
+    /// master has no group master or the group of an XY pad or of colour palettes does not
+    /// exist, and with `TooManyXyPads` or `TooManyColourPalettes` past the limit of the kind
+    /// ([`CellControl::limit`]).
     PutControl {
         page: u16,
         cell: GridCell,
