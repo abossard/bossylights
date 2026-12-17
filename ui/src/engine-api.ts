@@ -227,7 +227,7 @@ lights: Array<HeldLight>, } } | { "Found": { fixtures: Array<Match>, } } | { "Fi
 
 export type SaveFailure = "ChooseFile" | "InvalidPath" | "AlreadyExists" | "CannotWrite";
 
-export type Origin = "Home" | "Programmer" | { "CueStack": { look: number, cue: number | null, palette: string | null, } };
+export type Origin = "Home" | "Programmer" | { "CueStack": { look: number, stack: number, cue: number | null, palette: string | null, } };
 
 export type Health = { window_ms: number, outputs: Array<OutputRow>, };
 
@@ -672,4 +672,4 @@ export type ShowFile = "None" | "Kept" | "NotSaved" | { "LeftAlone": { why: Unop
 
 export type Unopened = "CannotRead" | { "Broken": { line: number, column: number, } } | { "Taken": { fixture: number, } } | { "LookTaken": { look: number, } } | { "Refused": { reason: Refusal, } } | { "TooBig": { most: number, } };
 
-export const API_VERSION = 29;
+export const API_VERSION = 30;

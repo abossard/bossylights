@@ -15,14 +15,17 @@ const sameChannel = (one: ChannelNumbers, other: ChannelNumbers): boolean => one
 const fixtureOn = (patch: Patched[], { universe, address }: ChannelNumbers): Patched | undefined =>
   patch.find((fixture) => fixture.universe === universe && address >= fixture.address && address < fixture.address + fixture.channels);
 
-/** The lines of the Why view: the channel, its fixture, and the playback, the cue stack, the cue and the palette that give the channel its value (A 29). */
+/**
+ * The lines of the Why view: the channel, its fixture, the playback that plays, and the cue stack, the cue and the palette that give the channel its value (A 29).
+ * When the cue of the playback refers to another cue stack, that cue stack gives the value (A 60).
+ */
 const linesOf = (picture: Picture, { channel, origin }: Answer): Line[] => {
   const fixture = fixtureOn(picture.patch, channel);
   const lines: Line[] = [{ label: "Channel", text: `${channel.universe}/${channel.address}` }, ...(fixture ? [{ label: "Fixture", text: fixture.name }] : [])];
   if (typeof origin !== "object") return lines;
-  const { look, cue, palette } = origin.CueStack;
+  const { look, stack: shown, cue, palette } = origin.CueStack;
   const button = picture.buttons.find((each) => each.look === look);
-  const stack = picture.looks.find((each) => each.look === look);
+  const stack = picture.looks.find((each) => each.look === shown);
   return [
     ...lines,
     ...(button ? [{ label: "Playback", text: `${button.playback} in column ${button.cell[0]}, row ${button.cell[1]}` }] : []),

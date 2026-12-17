@@ -1502,8 +1502,8 @@ fn answer(
 }
 
 /// The answer to `Why`: what gives `channel` its value in the picture's frame. A play
-/// names its cue stack, the cue that it plays, and the palette that the cue refers to for
-/// the channel.
+/// names its cue stack, whose button plays, and apart from it the cue stack of the cue that
+/// gives the value, that cue, and the palette that the cue refers to for the channel.
 fn why(picture: &Picture, channel: ChannelNumbers) -> Option<String> {
     let origin = match picture.snapshot.origin(channel) {
         Ok(engine::Origin::Home) => wire::Origin::Home,
@@ -1512,8 +1512,9 @@ fn why(picture: &Picture, channel: ChannelNumbers) -> Option<String> {
             let shown = shown_cue(picture, &play);
             wire::Origin::CueStack {
                 look: play.look,
-                cue: shown.map(|(number, _)| number),
-                palette: shown.and_then(|(_, cue)| picture.patch.cue_palette(cue, channel)),
+                stack: shown.map_or(play.look, |(stack, _, _)| stack),
+                cue: shown.map(|(_, number, _)| number),
+                palette: shown.and_then(|(_, _, cue)| picture.patch.cue_palette(cue, channel)),
             }
         }
         Err(reason) => return json(&Reply::Refused { reason }),
@@ -1521,31 +1522,32 @@ fn why(picture: &Picture, channel: ChannelNumbers) -> Option<String> {
     json(&Reply::Why { channel, origin })
 }
 
-/// The cue that `play` shows in the picture's frame, counted from 1, with its values: the cue
-/// that its plan offers at the time of the frame ([`looks::Plan::shown_cue`]). A cue stack
-/// with Cue timing shows the cue of its last Go or Back (A 55). A cue stack with Chase
-/// timing shows the cue of its chase, and in its Fade out the cue at its stop, as the tick
-/// samples it. A kept play keeps a time that the picture does not have: with Chase timing
-/// it has no cue. A pattern has no cue.
-fn shown_cue<'a>(picture: &'a Picture, play: &Play) -> Option<(u16, &'a Cue)> {
+/// The cue that `play` shows in the picture's frame: its cue stack, its number counted from
+/// 1, and its values. It is the cue that its plan offers at the time of the frame
+/// ([`looks::Plan::shown_cue`]). A cue stack with Cue timing shows the cue of its last Go or
+/// Back (A 55). A cue stack with Chase timing shows the cue of its chase, and in its Fade out
+/// the cue at its stop, as the tick samples it. A cue that refers to a cue stack shows the
+/// cue of that cue stack (A 60). A kept play keeps a time that the picture does not have:
+/// with Chase timing it has no cue. A pattern has no cue.
+fn shown_cue<'a>(picture: &'a Picture, play: &Play) -> Option<(u16, u16, &'a Cue)> {
     let since = match play.state {
         PlayState::Playing => Some(picture.snapshot.now().saturating_sub(play.begun)),
         PlayState::FadingOut { since, .. } => Some(since.saturating_sub(play.begun)),
         PlayState::Kept | PlayState::Waiting { .. } => None,
     };
     let plan = picture.source.upgrade()?.plan(play.look).ok()?;
-    let at = plan.shown_cue(play.step, since)?;
+    let (stack, at) = plan.shown_cue(play.step, since)?;
     let number = u16::try_from(at).ok()?.checked_add(1)?;
     picture
         .looks
         .iter()
-        .filter(|saved| saved.look == play.look)
+        .filter(|saved| saved.look == stack)
         .filter_map(|saved| match &saved.definition {
             Definition::Cue(cue) => Some(cue),
             Definition::Pattern(_) => None,
         })
         .nth(at)
-        .map(|cue| (number, cue))
+        .map(|cue| (stack, number, cue))
 }
 
 /// The answer to `Sent`: the last bytes of the device that the output opened, from the

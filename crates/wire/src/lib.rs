@@ -60,7 +60,7 @@ use serde::{Deserialize, Serialize};
 /// The version of this API. `GET /version` answers it as text. A client that speaks
 /// another version does not talk to the engine. Raise it with every change a client of
 /// the old version would get wrong.
-pub const API_VERSION: u16 = 29;
+pub const API_VERSION: u16 = 30;
 
 /// What a client sends. A key it does not know, here or in any type it carries, refuses
 /// the request: a misspelled field would otherwise be ignored without a word.
@@ -299,11 +299,14 @@ pub enum Origin<'a> {
     Home,
     /// A programmer value or a raw hold.
     Programmer,
-    /// The play of cue stack `look`. `cue` is the cue that it plays, counted from 1. A
-    /// pattern has no cues: `None`. `palette` is the name of the palette that the cue
-    /// refers to for the channel, `None` when the cue holds its own value there.
+    /// The play of cue stack `look`: its button is the playback. `cue` is the cue of the
+    /// cue stack `stack` that gives the value, counted from 1. `stack` is `look`, or the cue
+    /// stack that the cue of `look` refers to, also through other cue stacks. A pattern has
+    /// no cues: `None`, and `stack` is `look`. `palette` is the name of the palette that the
+    /// cue refers to for the channel, `None` when the cue holds its own value there.
     CueStack {
         look: u16,
+        stack: u16,
         cue: Option<u16>,
         palette: Option<&'a str>,
     },

@@ -484,6 +484,20 @@ impl Cues {
         }
     }
 
+    /// The cue stack and its cue, counted from 0, whose own values `item` shows `since` its
+    /// start ([`Self::shows`]): `at`, the cue stack and the cue of `item`, for a cue with its
+    /// own values. A cue that refers to a cue stack shows the cue of that cue stack, also
+    /// through other cue stacks (A 60).
+    fn shown(&self, at: (u16, usize), item: &Item, since: Duration) -> Option<(u16, usize)> {
+        let look = match item {
+            Item::Own(_) => return Some(at),
+            Item::Refers { look, .. } => *look,
+        };
+        let stack = self.stack(look)?;
+        let (now, _, fade_in) = stack.chase(since);
+        self.shown((look, now), stack.cues.get(now)?, fade_in.elapsed)
+    }
+
     /// The leaf that `item` shows at the end of its Fade in and its Hold.
     fn last<'a>(&'a self, item: &'a Item) -> Option<&'a Leaf> {
         let end = item.times().length();
@@ -711,16 +725,26 @@ impl Plan {
         }
     }
 
-    /// The cue that [`Self::offer`] offers `since` the start of the cue stack, counted from 0
-    /// ([`Stack::at`]): with chase timing the cue of the chase at that time (A 50, A 52), with
-    /// cue timing the cue of `step` (A 55). `since` is `None` when the time is not known: then
-    /// a cue stack with chase timing has no cue. A timed plan has no cue.
-    pub fn shown_cue(&self, step: CueStep, since: Option<Duration>) -> Option<usize> {
-        match &self.kind {
-            PlanKind::Cues(cues) if cues.top.timing == StackTiming::Cue || since.is_some() => {
-                Some(cues.top.at(step, since.unwrap_or_default()).0)
+    /// The cue stack and its cue, counted from 0, whose values [`Self::offer`] offers `since`
+    /// the start of the cue stack ([`Stack::at`]): with chase timing the cue of the chase at
+    /// that time (A 50, A 52), with cue timing the cue of `step` (A 55). When that cue refers
+    /// to a cue stack, the cue that this cue stack shows ([`Cues::shown`]). `since` is `None`
+    /// when the time is not known: then a cue stack with chase timing has no cue, and a cue
+    /// stack with cue timing gives the cue of `step`, because the time of the cue stack that
+    /// it refers to is not known. A timed plan has no cue.
+    pub fn shown_cue(&self, step: CueStep, since: Option<Duration>) -> Option<(u16, usize)> {
+        let PlanKind::Cues(cues) = &self.kind else {
+            return None;
+        };
+        match since {
+            Some(since) => {
+                let (cue, _, fade_in) = cues.top.at(step, since);
+                cues.shown((self.look, cue), cues.top.cues.get(cue)?, fade_in.elapsed)
             }
-            PlanKind::Cues(_) | PlanKind::Timed(_) => None,
+            None if cues.top.timing == StackTiming::Cue => {
+                Some((self.look, cues.top.at(step, Duration::ZERO).0))
+            }
+            None => None,
         }
     }
 
