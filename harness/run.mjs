@@ -85,7 +85,7 @@ export function checks(text) {
 const lostChecks = (before, after) => { const left = [...after]; return before.filter((c) => { const i = left.indexOf(c); if (i >= 0) left.splice(i, 1); return i < 0; }); };
 
 /** True when the item text allows a change of the test file: "the tests may change", "may change tests", or "may change" with the name of the file. */
-const allowsChange = (text, file) => /\btests may change\b|\bmay change (the |its |locked )?tests\b/.test(text) || (/\bmay change\b/.test(text) && text.includes(basename(file)));
+const allowsChange = (text, file) => /\btests may change\b|\bmay change (the |its |locked )?([\w-]+ )?tests\b/.test(text) || (/\bmay change\b/.test(text) && text.includes(basename(file)));
 
 /** The added lines in e2e/ that make a target folder of their own or run cargo. */
 export const ownBuild = (lines) => lines.filter(({ file, text }) => file.startsWith("e2e/") && !COMMENT.test(text) && OWN_BUILD.test(text));

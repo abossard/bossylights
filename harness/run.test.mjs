@@ -776,6 +776,7 @@ const steps = [
     { name: "removes a check of a Rust test", test: 'impl-FIRST\nawait page.getByRole("button", { name: "Go" }).click();\nexpect(dmx(1))\n  .toBe(255);\n"@FIRST"', lost: /- e2e\/workflows\/first\.spec\.ts: assert_eq!\(frame\[0\],255\)\n/ },
     { name: "changes only a locator", test: 'impl-FIRST\nawait page.getByRole("button", { name: "Play" }).click();\nexpect(dmx(1)).toBe(255);\nassert_eq!(frame[0], 255);\n"@FIRST"', lost: null },
     { name: "changes a check that the item text allows", items: ["FIRST First workflow. (the tests may change: owner, 2026-12-13)"], test: 'impl-FIRST\n"@FIRST"', lost: null },
+    { name: "changes a check that the item text allows with a word before \"tests\"", items: ["FIRST First workflow; the test step may change the Rust tests that set the rule. (owner, 2026-12-12)"], test: 'impl-FIRST\n"@FIRST"', lost: null },
   ].map((c) => ({
     name: `after a test_wrong answer, a test agent that ${c.name} ${c.lost ? "gets the step again" : "gives the work back to the build agent"}`,
     items: c.items,
