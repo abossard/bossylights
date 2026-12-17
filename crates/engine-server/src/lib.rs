@@ -18,6 +18,7 @@
 //! | `GET /version` | the API version, as text: a client checks it before it talks |
 //! | `GET /api` | WebSocket: `Send`, `Query`, `Subscribe`, `Stop`, `Search`, `Fixture`, `Failures` in, JSON replies out |
 //! | `POST /test/advance` | a debug build in virtual time only: runs the engine frames of a time span (`clock.rs`) |
+//! | `POST /test/beats` | a debug build in virtual time only: beats of a tempo source for the clock, before the engine frames at their time (`clock.rs`) |
 //!
 //! The engine listens on `127.0.0.1` only: no other machine reaches it.
 //! The plain routes allow any origin, so a web page can read them: they change nothing.

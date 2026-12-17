@@ -1042,6 +1042,73 @@ async function toQuarterBeat(clock: Clock, grid: Grid) {
   await clock.advance(Math.ceil(((Math.floor(beats) + 1.25 - beats) * 60_000) / grid.bpm));
 }
 
+/** The first engine time at or after `after` at which `grid` is `part` of a beat after a beat, for example 0.4. */
+function offBeat(grid: Grid, after: number, part: number) {
+  const beats = grid.beat + ((after - grid.t) * grid.bpm) / 60_000;
+  return grid.t + ((Math.ceil(beats - part) + part - grid.beat) * 60_000) / grid.bpm;
+}
+
+/** A beat that a tempo source sends to the clock: the source, the engine time of the beat in ms (it can have a fraction and be below 0), and the tempo of the source in beats a minute, or null. */
+type SourceBeat = { source: Exclude<Source, "Number">; time: number; bpm: number | null };
+
+/**
+ * Gives `beats` to the engine as their source sends them: `POST /test/beats` with the beats as JSON, a debug route of virtual time.
+ * The route runs no engine frame: the frame count and the clock stay. Before each wake, of an advance or of a command, the engine gives the clock each beat up to the time of the wake.
+ */
+async function giveBeats(desk: StartDesk, beats: SourceBeat[]) {
+  const before = (await query(desk.engine)).state;
+  const reply = await fetch(`http://${desk.engine}/test/beats`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(beats) });
+  const answer = await reply.text();
+  expect(reply.status, `the debug route takes the beats ${JSON.stringify(beats)}: ${answer}`).toBe(200);
+  const after = (await query(desk.engine)).state;
+  expect(after.frame, "the route runs no engine frame").toBe(before.frame);
+  expect(after.clock, "the clock applies a beat at a wake, and not before").toEqual(before.clock);
+}
+
+/** The grid of the engine and the engine time `t`. After a press the last frame is at `t`. After an advance it can be up to 1 frame before `t`. */
+type Beats = { t: number; beat: number; bpm: number };
+
+async function beatsNow(desk: StartDesk): Promise<Beats> {
+  const t = await desk.clock.now();
+  const { beat, bpm } = (await query(desk.engine)).state.clock;
+  return { t, beat, bpm };
+}
+
+/** The operator presses Tap. While the source is Audio the clock drops the tap, but the command runs 1 engine frame: a wake of a client. It gives the grid at the time of that frame. */
+async function tapped(desk: StartDesk, tap: Locator): Promise<Beats> {
+  expect(await operated(desk, () => tap.click()), "a press on Tap sends one tap").toEqual(["TapTempo"]);
+  return beatsNow(desk);
+}
+
+/**
+ * Checks the grid `now` after the wake that applied a beat of the source at the engine time `time`, and gives the grid of that beat:
+ * the grid has a beat at `time`, and the tempo is 60 beats a minute. `lag` is the engine time from the last frame to `now.t`: 0 after a press, 1 frame after an advance.
+ */
+function expectGridAt(now: Beats, time: number, lag: number): Grid {
+  expect(now.bpm, "the tempo stays 60 beats a minute").toBeCloseTo(60, 6);
+  const beat = now.beat - ((now.t - time) * 60) / 60_000;
+  expect(Math.abs(beat - Math.round(beat)), `the grid has a beat at ${time} ms, the engine time of the beat of the source`).toBeLessThanOrEqual((lag * 60) / 60_000 + 1e-5);
+  return { t: time, beat: Math.round(beat), bpm: 60 };
+}
+
+/** The first beat of a cue stack: its engine time, and the count of beats since the engine started (the elapsed count) at that time. */
+type Started = { t: number; count: number };
+
+/**
+ * The first beat of the cue stack that runs now. `grid` is the grid at the press on its button with Start Beat, as `expectStartAt` gives it: the cue stack started on the next beat of it.
+ * The picture gives the elapsed count at the first beat as the start of the play.
+ */
+async function startedOn(desk: StartDesk, grid: Grid): Promise<Started> {
+  const running = (await query(desk.engine)).state.plays.filter((play) => play.state === "Playing");
+  expect(running.length, "one cue stack runs").toBe(1);
+  return { t: grid.t + ((Math.ceil(grid.beat) - grid.beat) * 60_000) / grid.bpm, count: running[0].start };
+}
+
+/** Checks that the elapsed count went on from the first beat `from` to the first beat `to` at 60 beats a minute: it does not jump on and it does not go back. */
+function expectCountOn(from: Started, to: Started) {
+  expect(Math.abs(to.count - from.count - ((to.t - from.t) * 60) / 60_000), "the count of beats since the engine started goes on at the tempo, also when a beat moves the grid").toBeLessThanOrEqual(1e-5);
+}
+
 /** The operator saves the show as the file `file` with "Save as…" in Show file. */
 async function saveAs(page: Page, file: string) {
   await useLayout(page, "Outputs");
@@ -1181,7 +1248,12 @@ async function expectStartAt(desk: StartDesk, button: Locator, start: Start, fro
 // (A 136) Execute has the choice "Tempo source" beside the field "Tempo": the group of buttons "Tempo source" with Number, Audio and VirtualDJ, as the choice "Start" (A 134). A new desk has Number.
 // The button "Tap" stays on with each source and sends its tap. The clock drops the tap while the source is not Number. A dropped tap does not align the beat grid, does not change the tempo and leaves nothing for a later tap.
 // A source that has sent no beat yet leaves the beat grid and the tempo as they are. The show file keeps the source and the tempo of the number.
-test("Each button has the choice Start in the options of its cue stack: Now, Beat or Bar. A tap between beats starts the cue stack at the DMX output on the next beat or bar, and not before. Execute has the choice Tempo source: while it is Audio or VirtualDJ, two taps do not move the DMX frame in which a button starts on the beat, and with Number they do. The show file keeps the Start of each button and the Tempo source", { tag: ["@BUTTON-START", "@SOURCE-CHOICE"] }, async ({ page, engine, clock, frames, network, reopen }, testInfo) => {
+// SOURCE-BEATS (M29) continues in the new engine: Audio is selected, and Cue stack 2 (Beat, Toggle) does not run. A tempo source sends the clock each beat with its source, its engine time and its tempo.
+// In virtual time the test gives these beats to a debug route of the engine. The route runs no engine frame. Before each wake, of an advance or of a command of a client, the engine gives the clock each beat up to the time of the wake.
+// The clock applies a beat of the selected source at the first wake after the time of the beat. Then the grid has a beat at the engine time of the beat, also when this time is before the start of the grid or before 0.
+// The clock drops a beat of VirtualDJ while the source is Audio. A beat marks no change, so the clock also applies the next beat in the same wake. The elapsed count goes on at the tempo and never jumps.
+// The beats of Audio have the tempo 60, as the number, so the tempo stays 60. Each time Cue stack 2 starts at the DMX output in the first frame on the next beat of the grid, and not before.
+test("Each button has the choice Start in the options of its cue stack: Now, Beat or Bar. A tap between beats starts the cue stack at the DMX output on the next beat or bar, and not before. Execute has the choice Tempo source: while it is Audio or VirtualDJ, two taps do not move the DMX frame in which a button starts on the beat, and with Number they do. The show file keeps the Start of each button and the Tempo source. A beat of Audio moves the grid to the engine time of the beat at the next wake, also before the time 0, and a button starts in the DMX frame on the next beat of that grid. A beat of VirtualDJ changes nothing while the source is Audio", { tag: ["@BUTTON-START", "@SOURCE-CHOICE", "@SOURCE-BEATS"] }, async ({ page, engine, clock, frames, network, reopen }, testInfo) => {
   const device = await network.plug("Strip");
   const output = () => frames().filter((frame) => frame.device === device.name);
   await page.goto(`/?engine=ws://${engine}/api`);
@@ -1316,6 +1388,52 @@ test("Each button has the choice Start in the options of its cue stack: Now, Bea
   await tapTwice(opened, tap);
   await expectSource(execute, "Audio");
   await expectStartAt(opened, second, "Beat", REST, MOVER_HALF, gridAgain);
+  await toggle(second, false);
+  await expectOutput(AGAIN, debugAgain, REST);
+
+  // SOURCE-BEATS: a beat of VirtualDJ while the source is Audio, 0.4 beat after a beat, with the tempo 120. The clock drops it: the grid does not move, the tempo stays 60,
+  // and Cue stack 2 starts in the first frame on the next beat of the grid from before.
+  await giveBeats(opened, [{ source: "VirtualDJ", time: offBeat(gridAgain, (await clockAgain.now()) - 1000, 0.4), bpm: 120 }]);
+  const onOld = await startedOn(opened, await expectStartAt(opened, second, "Beat", REST, MOVER_HALF, gridAgain));
+  await toggle(second, false);
+  await expectOutput(AGAIN, debugAgain, REST);
+
+  // A beat of Audio at an engine time before 0, so also before the start of the grid of this engine, 0.6 beat after a beat. The next wake is the frame of a press on Tap, a command of a client.
+  // The clock drops the tap and applies the beat there: the grid has a beat at the engine time of the beat, which is not cut to 0. Cue stack 2 starts in the first frame on the next beat of this grid.
+  // The elapsed count at the first beat of Cue stack 2 is the count at its first beat before, plus 1 beat for each second between them: the grid moved, and the elapsed count did not jump.
+  const early = offBeat(gridAgain, -1000, 0.6);
+  expect(early, "the beat is before the engine time 0").toBeLessThan(0);
+  await giveBeats(opened, [{ source: "Audio", time: early, bpm: 60 }]);
+  const gridEarly = expectGridAt(await tapped(opened, tap), early, 0);
+  expectCountOn(onOld, await startedOn(opened, await expectStartAt(opened, second, "Beat", REST, MOVER_HALF, gridEarly)));
+  await toggle(second, false);
+  await expectOutput(AGAIN, debugAgain, REST);
+
+  // Three beats of Audio, 1 s apart, from a time after now that is 0.3 beat after a beat. An advance gives the clock the beats up to the time of each wake, and no later beat:
+  // 100 ms before the first beat the grid has not moved. After it the grid has a beat at its engine time, and the next two beats keep the grid there.
+  // Cue stack 2 starts in the first frame on the next beat of this grid, and the elapsed count did not jump.
+  const beforeFirst = await clockAgain.now();
+  const firstBeat = offBeat(gridEarly, beforeFirst + 400, 0.3);
+  await giveBeats(opened, [0, 1, 2].map((n): SourceBeat => ({ source: "Audio", time: firstBeat + n * 1000, bpm: 60 })));
+  await clockAgain.advance(Math.floor(firstBeat - beforeFirst) - 100);
+  expectGridAt(await beatsNow(opened), early, FRAME_MS);
+  await clockAgain.advance(200);
+  const gridFirst = expectGridAt(await beatsNow(opened), firstBeat, FRAME_MS);
+  expectCountOn(onOld, await startedOn(opened, await expectStartAt(opened, second, "Beat", REST, MOVER_HALF, gridFirst)));
+  await toggle(second, false);
+  await expectOutput(AGAIN, debugAgain, REST);
+
+  // Two beats of Audio in one request, both before now and before the last beat of Audio: 0.25 beat after a beat, then 0.65 beat after a beat. The next wake of an advance applies both, in their order.
+  // A beat marks no change, so the clock does not drop the second beat for its time: the grid has a beat at the engine time of the second beat.
+  // Cue stack 2 starts in the first frame on the next beat of this grid, and the elapsed count did not jump.
+  const beforeTwo = await clockAgain.now();
+  const one = offBeat(gridFirst, beforeTwo - 2000, 0.25);
+  const two = offBeat(gridFirst, one, 0.65);
+  expect(two, "the two beats are before the last beat of Audio").toBeLessThan(firstBeat + 2000);
+  await giveBeats(opened, [{ source: "Audio", time: one, bpm: 60 }, { source: "Audio", time: two, bpm: 60 }]);
+  await clockAgain.advance(100);
+  const gridTwo = expectGridAt(await beatsNow(opened), two, FRAME_MS);
+  expectCountOn(onOld, await startedOn(opened, await expectStartAt(opened, second, "Beat", REST, MOVER_HALF, gridTwo)));
   await toggle(second, false);
   await expectOutput(AGAIN, debugAgain, REST);
 });

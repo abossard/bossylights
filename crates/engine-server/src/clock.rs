@@ -6,6 +6,13 @@
 //! | a command from a client | 1 engine frame at once, and the server publishes its picture directly |
 //! | `POST /test/advance`, a time span in milliseconds as its body | each engine frame of the span at full speed, on the schedule of the engine |
 //!
+//! `POST /test/beats` runs no engine frame. Its body is a JSON list of beats of a tempo
+//! source, as a source sends them: `[{"source": "Audio", "time": -400.5, "bpm": 60}]`, the
+//! source (Audio or VirtualDJ), the engine time of the beat in milliseconds, and the tempo
+//! in beats a minute or `null`. The beats wait. Before each engine frame, of an advance or
+//! of a command, the clock gets each beat up to the time of that frame, in the order they
+//! came ([`engine::Beats`]).
+//!
 //! After each engine frame the server waits until each output wrote each frame that it
 //! got: the next engine frame starts only after that. A DMX USB Pro has no wait for its
 //! link and drops no frame ([`outputs::open_virtual`]). The reply of an advance is JSON:
@@ -38,15 +45,21 @@ mod on {
     use axum::http::StatusCode;
     use axum::response::{IntoResponse, Response};
     use axum::routing::post;
-    use engine::{Engine, Event, Open, ProjectView, Sender, Snapshot, TickFailed, Wakes};
-    use engine_core::{Outcome, OutputKind, OutputNumber, Project, ProjectOutput, Universes};
+    use engine::{Beats, Engine, Event, Open, ProjectView, Sender, Snapshot, TickFailed, Wakes};
+    use engine_core::{
+        Outcome, OutputKind, OutputNumber, Project, ProjectOutput, SourceBeat, TempoSource,
+        Universes,
+    };
     use std::io;
     use std::sync::Arc;
     use std::time::Duration;
     use tokio::sync::{mpsc, oneshot};
 
     /// An engine in virtual time, before the server takes it ([`crate::serve_on`]).
-    pub struct Virtual(Wakes);
+    pub struct Virtual {
+        wakes: Wakes,
+        beats: Beats,
+    }
 
     impl Virtual {
         /// Starts the engine in virtual time, its outputs opened for it. No engine frame
@@ -57,8 +70,11 @@ mod on {
 
         /// [`Virtual::start`], with `open` making the devices.
         pub fn start_with(universes: Universes, open: Open) -> io::Result<(Engine, Sender, Self)> {
-            let (engine, sender, wakes) = Engine::start_virtual(universes, open)?;
-            Ok((engine, sender, Self(wakes)))
+            let (mut engine, sender, wakes) = Engine::start_virtual(universes, open)?;
+            let beats = engine
+                .beats()
+                .ok_or_else(|| io::Error::other("the beats of the engine are taken"))?;
+            Ok((engine, sender, Self { wakes, beats }))
         }
 
         /// The reader's end and the end of the commands and the route.
@@ -66,7 +82,9 @@ mod on {
             let (asks, asked) = mpsc::unbounded_channel();
             (
                 Ticking {
-                    wakes: self.0,
+                    wakes: self.wakes,
+                    beats: self.beats,
+                    waiting: Vec::new(),
                     asks: asked,
                     got: Vec::new(),
                 },
@@ -81,6 +99,8 @@ mod on {
         Frame(oneshot::Sender<()>),
         /// The engine frames of a time span.
         Advance(Duration, oneshot::Sender<io::Result<Advanced>>),
+        /// Beats of a tempo source, which wait for their frame.
+        Beats(Vec<SourceBeat>, oneshot::Sender<()>),
     }
 
     /// What an advance ran.
@@ -123,11 +143,25 @@ mod on {
             ran.await
                 .map_err(|_| io::Error::other("the engine stopped"))?
         }
+
+        async fn beats(&self, beats: Vec<SourceBeat>) -> io::Result<()> {
+            let (done, taken) = oneshot::channel();
+            self.0
+                .send(Ask::Beats(beats, done))
+                .map_err(|_| io::Error::other("the engine stopped"))?;
+            taken
+                .await
+                .map_err(|_| io::Error::other("the engine stopped"))
+        }
     }
 
     /// The reader's end: the engine's wakes and what is asked of them.
     pub(crate) struct Ticking {
         wakes: Wakes,
+        /// The way of the beats to the clock, and the beats that wait for their frame, in
+        /// the order they came.
+        beats: Beats,
+        waiting: Vec<SourceBeat>,
         asks: mpsc::UnboundedReceiver<Ask>,
         /// The frames of each output and device since the last advance answered, in the
         /// order of their first frame.
@@ -148,10 +182,12 @@ mod on {
             Ok(engine.latest())
         }
 
-        /// Lets 1 engine frame through, at the time the engine asked for. Returns once
-        /// each output wrote each frame that it got. `project` gives the project of the
-        /// snapshot of this engine frame: it names the device of each frame.
+        /// Lets 1 engine frame through, at the time the engine asked for, after the clock
+        /// got each waiting beat up to that time. Returns once each output wrote each frame
+        /// that it got. `project` gives the project of the snapshot of this engine frame:
+        /// it names the device of each frame.
         fn frame(&mut self, project: impl FnOnce() -> Option<Project>) -> io::Result<()> {
+            self.give(self.wakes.next_at()?);
             self.wakes.wake()?;
             self.wakes.written()?;
             let project = project();
@@ -197,6 +233,19 @@ mod on {
                 }
             }
             Ok(())
+        }
+
+        /// Sends the clock each waiting beat up to `at`, in the order they came. A beat that
+        /// finds the way full waits for the next frame, and each beat after it too.
+        fn give(&mut self, at: Duration) {
+            let at = i64::try_from(at.as_nanos()).unwrap_or(i64::MAX);
+            let mut full = false;
+            self.waiting.retain(|beat| {
+                if !full && beat.time() <= at {
+                    full = self.beats.send(*beat).is_err();
+                }
+                full || beat.time() > at
+            });
         }
 
         /// Runs each engine frame due in `span` after the engine time now, then moves the
@@ -245,13 +294,19 @@ mod on {
             Ask::Advance(span, done) => {
                 let _ = done.send(ticking.advance(span, reading).await);
             }
+            Ask::Beats(beats, done) => {
+                ticking.waiting.extend(beats);
+                let _ = done.send(());
+            }
         }
     }
 
     /// The debug route of virtual time, when the server has it.
     pub(crate) fn routes(routes: Router<Arc<Api>>, virtual_time: bool) -> Router<Arc<Api>> {
         if virtual_time {
-            routes.route("/test/advance", post(advance))
+            routes
+                .route("/test/advance", post(advance))
+                .route("/test/beats", post(beats))
         } else {
             routes
         }
@@ -295,6 +350,47 @@ mod on {
             }
             Err(error) => (StatusCode::INTERNAL_SERVER_ERROR, error.to_string()).into_response(),
         }
+    }
+
+    /// `POST /test/beats`: the body is a JSON list of beats, as the top of this file says.
+    async fn beats(State(api): State<Arc<Api>>, body: String) -> Response {
+        let Some(asks) = &api.clock else {
+            return StatusCode::NOT_FOUND.into_response();
+        };
+        let Some(beats) = heard(&body) else {
+            return (
+                StatusCode::BAD_REQUEST,
+                "the body is a list of beats, each with \"source\": \"Audio\" or \"VirtualDJ\", \"time\" in milliseconds, and \"bpm\": 30 to 300 or null",
+            )
+                .into_response();
+        };
+        match asks.beats(beats).await {
+            Ok(()) => StatusCode::OK.into_response(),
+            Err(error) => (StatusCode::INTERNAL_SERVER_ERROR, error.to_string()).into_response(),
+        }
+    }
+
+    /// The beats of the body of `POST /test/beats`, or `None` when one is not a beat.
+    fn heard(body: &str) -> Option<Vec<SourceBeat>> {
+        let serde_json::Value::Array(beats) = serde_json::from_str(body).ok()? else {
+            return None;
+        };
+        beats
+            .iter()
+            .map(|beat| {
+                let source: TempoSource =
+                    serde_json::from_value(beat.get("source")?.clone()).ok()?;
+                let nanos = (beat.get("time")?.as_f64()? * 1e6).round();
+                let time = (nanos.abs() < i64::MAX as f64).then_some(nanos as i64)?;
+                let bpm = beat.get("bpm")?;
+                let milli_bpm = if bpm.is_null() {
+                    None
+                } else {
+                    Some((bpm.as_f64()? * 1000.0).round() as u32)
+                };
+                SourceBeat::new(source, time, milli_bpm)
+            })
+            .collect()
     }
 
     /// The number of `output` as a client counts.

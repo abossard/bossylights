@@ -33,7 +33,9 @@ mod model_mix;
 mod model_output;
 #[path = "model/text.rs"]
 mod model_text;
-pub use clock::{BEATS_PER_BAR, BeatTime, Bpm, Clock, Reading, Source, TempoSource, When, beats};
+pub use clock::{
+    BEATS_PER_BAR, BeatTime, Bpm, Clock, Reading, Source, SourceBeat, TempoSource, When, beats,
+};
 pub use evaluate::{Binding, Elapsed, MAX_DEPTH, Node, Program, Sampled};
 mod mix;
 pub use mix::{
@@ -1138,6 +1140,8 @@ pub enum EngineCommand {
     Select {
         source: TempoSource,
     },
+    /// A beat of a tempo source, at the first wake after it came: it has no due time.
+    Beat(SourceBeat),
 }
 
 /// The only place state changes: state and command in, new state out. `universes` are
@@ -1387,6 +1391,12 @@ impl State {
                 clock: state.clock.select(source),
                 ..state
             },
+            EngineCommand::Beat(beat) => State {
+                clock: state.clock.beat(beat),
+                ..state
+            }
+            .launch()
+            .retempo(),
         }
     }
 

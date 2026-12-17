@@ -14,6 +14,7 @@
 //!                                                                              |
 //! Engine::latest, fresh --- an empty box ---> queue --> tick thread              |
 //!                       <-- the box, filled -- queue <-- one wake's picture
+//! Beats::send ----- a beat of a tempo source --> queue --> tick thread: the clock, at the next wake
 //! ```
 //!
 //! The tick thread does five things less (`docs/coding.md`, rule 7). Each has a check:
@@ -38,8 +39,8 @@ use engine_core::{
     ADDRESSES, Button, ChannelLevel, ChannelNumbers, Command, GrabId, HeldPress, Levels,
     MAX_OUTPUTS, MAX_UNIVERSES, MixRules, OpenFailure, Outcome, Output, OutputKind, OutputNumber,
     PlayId, PlayState, Playback, Press, Priority, PriorityLevel, Project, ProjectOutput, Property,
-    Rate, Refusal, Repeat, Run, RunNumbers, SavedLook, Span, State, Status, Stop, Text, Universes,
-    Use, Value, When, changes,
+    Rate, Refusal, Repeat, Run, RunNumbers, SavedLook, SourceBeat, Span, State, Status, Stop, Text,
+    Universes, Use, Value, When, changes,
 };
 use fixture_library::Fixture;
 use looks::Looks;
@@ -123,6 +124,18 @@ pub const fn edits(command: &Command) -> bool {
     matches!(command.kind(), engine_core::Kind::Edit)
 }
 
+/// The way of the beats of the tempo sources to the clock (M29). The tick takes the beats
+/// sent before the cutoff of a wake in that wake, after its commands and before its frame.
+pub struct Beats(rtrb::Producer<SourceBeat>);
+
+impl Beats {
+    /// Sends `beat` to the clock: it applies it at the next wake. [`Refusal::QueueFull`] while
+    /// [`QUEUE`] beats wait.
+    pub fn send(&mut self, beat: SourceBeat) -> Result<(), Refusal> {
+        self.0.push(beat).map_err(|_| Refusal::QueueFull)
+    }
+}
+
 /// The running engine: reads its state. Dropping it stops the tick thread.
 pub struct Engine {
     shared: Arc<Shared>,
@@ -133,6 +146,8 @@ pub struct Engine {
     universes: Universes,
     readings: Readings,
     sends: Sends,
+    /// Until [`Engine::beats`] takes it.
+    beats: Option<Beats>,
     /// The grab boxes a dropped sender had on their way to the tick, never read: freed
     /// with this field, after `drop` joined the tick thread.
     _in_flight: rtrb::Consumer<grabs::InFlight>,
@@ -304,6 +319,7 @@ impl Engine {
         });
         let (hand, queues) = publication::hand_over();
         let (commands, incoming) = rtrb::RingBuffer::new(QUEUE);
+        let (beats, heard) = rtrb::RingBuffer::new(QUEUE);
         let (outgoing, retired) = rtrb::RingBuffer::new(RETIRED);
         let (retry, requests) = std::sync::mpsc::channel();
         let retry_worker = {
@@ -322,6 +338,7 @@ impl Engine {
             universes,
             shared: Arc::clone(&shared),
             commands: incoming,
+            beats: heard,
             retired: outgoing,
             hand,
             clock: clock.clone(),
@@ -361,6 +378,7 @@ impl Engine {
             universes,
             readings,
             sends,
+            beats: Some(Beats(beats)),
             _in_flight: in_flight,
             #[cfg(any(test, feature = "test-support"))]
             _slot: slot,
@@ -380,6 +398,12 @@ impl Engine {
 
     pub fn universes(&self) -> Universes {
         self.universes
+    }
+
+    /// The way of the beats of the tempo sources to the clock: the first call takes it, a
+    /// later call gets `None`.
+    pub fn beats(&mut self) -> Option<Beats> {
+        self.beats.take()
     }
 
     /// A read-only handle for observing failure independently of snapshot polling.

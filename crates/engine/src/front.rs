@@ -3076,7 +3076,8 @@ impl Sender {
             | EngineCommand::Tap
             | EngineCommand::ReleaseTempo
             | EngineCommand::Feed { .. }
-            | EngineCommand::Select { .. } => (None, false),
+            | EngineCommand::Select { .. }
+            | EngineCommand::Beat(_) => (None, false),
         };
         let removes = matches!(command, EngineCommand::RemoveOutput { .. });
         // What goes back now: a start, the plan of a play in its slot; a new plan or a

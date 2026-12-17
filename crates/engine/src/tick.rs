@@ -35,6 +35,8 @@ fn leaves() -> Box<Leaves> {
 pub(crate) struct Ticker {
     shared: Arc<Shared>,
     commands: rtrb::Consumer<Sent>,
+    /// The beats of the tempo sources ([`crate::Beats`]).
+    beats: rtrb::Consumer<SourceBeat>,
     retired: rtrb::Producer<Retired>,
     /// Each output's own thread, by output number, beside `State::outputs`.
     devices: [Option<Box<Lane>>; MAX_OUTPUTS],
@@ -99,6 +101,7 @@ pub(crate) struct TickerStart {
     pub universes: Universes,
     pub shared: Arc<Shared>,
     pub commands: rtrb::Consumer<Sent>,
+    pub beats: rtrb::Consumer<SourceBeat>,
     pub retired: rtrb::Producer<Retired>,
     pub hand: Hand,
     pub clock: Clock,
@@ -403,6 +406,7 @@ impl Ticker {
             universes,
             shared,
             commands,
+            beats,
             retired,
             hand,
             clock,
@@ -413,6 +417,7 @@ impl Ticker {
         Ok(Self {
             shared,
             commands,
+            beats,
             retired,
             devices: std::array::from_fn(|_| None),
             switching: Box::new(std::array::from_fn(|_| None)),
@@ -463,6 +468,7 @@ impl Ticker {
             let asked = self.hand.asked();
             self.shared.wake.fetch_add(1, Ordering::AcqRel);
             let published = self.commands.slots().min(QUEUE);
+            let heard = self.beats.slots();
             let mut wake_actions = self.devices.each_ref().map(|lane| {
                 lane.as_ref()
                     .map_or(CutoverEffect::Nothing, |lane| lane.wake_action())
@@ -532,6 +538,13 @@ impl Ticker {
                         });
                     }
                 }
+            }
+            // A beat applies after the commands, so that the frame has its grid.
+            for _ in 0..heard {
+                let Ok(beat) = self.beats.pop() else {
+                    break;
+                };
+                self.apply(EngineCommand::Beat(beat));
             }
             self.settle(now);
             self.frame();
