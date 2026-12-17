@@ -455,7 +455,8 @@ function makeHarness(root) {
       const at = stamp();
       let r = watch(command, { ...limits, env: rust.includes(command) ? { CARGO_TARGET_DIR: join(root, "target") } : {} });
       writeFileSync(logPath, `$ ${command}\n${r.out}\n`, { flag: "a" });
-      if (command === config.gate.at(-1)) writeFileSync(join(out, "suite.json"), `${JSON.stringify({ at, seconds: r.seconds, ok: r.ok })}\n`);
+      // The time of the suite beside the run before: a relation, not a budget (owner rule: no hard numbers for non-functional requirements).
+      if (command === config.gate.at(-1)) writeFileSync(join(out, "suite.json"), `${JSON.stringify({ at, seconds: r.seconds, before: json(join(out, "suite.json"), null)?.seconds ?? null, ok: r.ok })}\n`);
       const stop = stopped(r);
       if (stop) return fail({ ok: false, cause: "gate-time", why: `ERROR: a command of the full test run ${stop.limit}, and the script stopped it: ${command}. The full output is in harness/out/gate.log.\n${stop.tests.length ? `These tests did not end:\n${stop.tests.map((t) => `- ${t}`).join("\n")}` : tail(r.out)}` });
       const failed = r.ok ? [] : [...failedTests(), ...rustFailures(r.out)];
@@ -482,7 +483,6 @@ function makeHarness(root) {
         }
       }
       if (!r.ok) return fail({ ok: false, cause: "gate-suite", why: `ERROR: a command of the full test run failed: ${command}. The full output is in harness/out/gate.log.\n${failed.length ? `The failed tests:\n${failureList(failed)}` : tail(r.out)}` });
-      if (config.suiteBudgetSeconds && command === config.gate.at(-1) && r.seconds > config.suiteBudgetSeconds) log(`${id ?? "full test run"}: the suite took ${r.seconds} s, more than the budget of ${config.suiteBudgetSeconds} s`);
     }
     for (const file of specs("")) {
       if (/\b(test|it|describe)\.(only|skip|fixme)\s*\(/.test(read(file))) return { ok: false, why: `ERROR: ${file} has a test with only, skip or fixme.` };
@@ -1013,7 +1013,7 @@ function makeHarness(root) {
       `The W of these commits and of the active step is ${mega(W)}.`,
       `The full test run found ${count(flaky.length, "flaky test")} since the last report.`,
       ...flaky.map((f) => `- ${f.test} (item ${f.item})`),
-      suite ? `The last suite started at ${suite.at}. It took ${suite.seconds} s and it ${suite.ok ? "passed" : "failed"}.` : "No suite ran yet."];
+      suite ? `The last suite started at ${suite.at}. It took ${suite.seconds} s${suite.before ? ` (the run before: ${suite.before} s)` : ""} and it ${suite.ok ? "passed" : "failed"}.` : "No suite ran yet."];
     writeFileSync(join(out, "REPORT.txt"), `${lines.join("\n")}\n`);
     writeFileSync(join(out, "report.json"), `${JSON.stringify({ at: now, head: git("rev-parse HEAD").out.trim() })}\n`);
     return { result: "report", path: "harness/out/REPORT.txt" };

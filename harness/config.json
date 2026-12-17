@@ -30,7 +30,6 @@
     "scripts/pre-push"
   ],
   "itemTest": "npx playwright test {files}",
-  "suiteBudgetSeconds": 120,
   "mayChangeGate": [],
   "attempts": 3,
   "budgetUsd": {
