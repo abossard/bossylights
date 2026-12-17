@@ -1081,14 +1081,77 @@ async function tapped(desk: StartDesk, tap: Locator): Promise<Beats> {
 }
 
 /**
- * Checks the grid `now` after the wake that applied a beat of the source at the engine time `time`, and gives the grid of that beat:
- * the grid has a beat at `time`, and the tempo is 60 beats a minute. `lag` is the engine time from the last frame to `now.t`: 0 after a press, 1 frame after an advance.
+ * Checks the grid `now` after the wake that applied a beat of the source, and gives the grid that has a beat at the engine time `time`:
+ * the grid has a beat at `time`, and the tempo is `bpm` beats a minute, 60 if not given. `lag` is the engine time from the last frame to `now.t`: 0 after a press, 1 frame after an advance.
  */
-function expectGridAt(now: Beats, time: number, lag: number): Grid {
-  expect(now.bpm, "the tempo stays 60 beats a minute").toBeCloseTo(60, 6);
-  const beat = now.beat - ((now.t - time) * 60) / 60_000;
-  expect(Math.abs(beat - Math.round(beat)), `the grid has a beat at ${time} ms, the engine time of the beat of the source`).toBeLessThanOrEqual((lag * 60) / 60_000 + 1e-5);
-  return { t: time, beat: Math.round(beat), bpm: 60 };
+function expectGridAt(now: Beats, time: number, lag: number, bpm = 60): Grid {
+  expect(now.bpm, `the tempo stays ${bpm} beats a minute`).toBeCloseTo(bpm, 6);
+  const beat = now.beat - ((now.t - time) * bpm) / 60_000;
+  expect(Math.abs(beat - Math.round(beat)), `the grid has a beat at ${time} ms`).toBeLessThanOrEqual((lag * bpm) / 60_000 + 1e-5);
+  return { t: time, beat: Math.round(beat), bpm };
+}
+
+/** The grid of `now` at the engine time `time`, in beats. */
+const gridAt = (now: Beats, time: number) => now.beat - ((now.t - time) * now.bpm) / 60_000;
+
+/** The engine time from `time` to the nearest beat of the grid of `now`, in ms: above 0 when the beat of the grid comes later. */
+function lagOf(now: Beats, time: number) {
+  const beat = gridAt(now, time);
+  return ((Math.round(beat) - beat) * 60_000) / now.bpm;
+}
+
+/** Moves the engine time on to `time`. It does nothing when the engine time is later. */
+async function toTime(clock: Clock, time: number) {
+  const now = await clock.now();
+  if (time > now) await clock.advance(Math.ceil(time - now));
+}
+
+/** AUDIO-LOCK: a song at 126 beats a minute. Audio sends each kick of it with the tempo number 128.5, which is wrong by 2 %. */
+const SONG_BPM = 126;
+const SONG_NUMBER = 128.5;
+
+/** A beat of the grid in 35 ms of a beat of the song is locked to it, as the spike clock measures it. */
+const LOCKED_MS = 35;
+
+/** The engine time of the beat `n` of the song that starts at `first`. A beat between two beats has a fraction, for example 15.5. */
+const songBeat = (first: number, n: number) => first + (n * 60_000) / SONG_BPM;
+
+/**
+ * The engine time of the kick that Audio sends for the beat `n` of the song from `first`. The analysis finds a kick in blocks of 1/60 s, and the first kick ends a block.
+ * So each kick comes at the end of its block, 0 to 1/60 s after its beat, as the kicks of music come at different times on the beat.
+ */
+const songKick = (first: number, n: number) => first + Math.ceil((n * 3600) / SONG_BPM - 1e-9) * (1000 / 60);
+
+/** The kicks of the song from `first`: one on each beat from 0 to `last`, and one half a beat after each beat of `between`. */
+function songKicks(first: number, last: number, between: number[]): SourceBeat[] {
+  const beats = Array.from({ length: last + 1 }, (_, n) => (between.includes(n) ? [n, n + 0.5] : [n])).flat();
+  return beats.map((n) => ({ source: "Audio", time: songKick(first, n), bpm: SONG_NUMBER }));
+}
+
+/**
+ * The operator taps `button`, which has Start Beat, a quarter beat after the beat of the song at `beat`, while the output sends `from` and Audio sends the kicks of the song.
+ * The cue stack starts at the DMX output on the next beat of the song: 40 ms before it the output still sends `from`. The first frame that is not `from` sends `to` in all channels,
+ * in 35 ms of the beat of the song, or in the frame after.
+ */
+async function expectStartOnSong(desk: StartDesk, button: Locator, beat: number, from: Lit, to: Lit) {
+  const period = 60_000 / SONG_BPM;
+  const next = beat + period;
+  await toTime(desk.clock, beat + period / 4);
+  expect((await litAt(desk.engine)).lit, "the output before the press").toEqual(from);
+  const first = desk.output().length;
+  await operated(desk, () => button.click());
+  await toTime(desk.clock, next - 40);
+  expect((await litAt(desk.engine)).lit, "the output 40 ms before the next beat of the song").toEqual(from);
+  await toTime(desk.clock, next + 60);
+  expect((await litAt(desk.engine)).lit, "the output after the next beat of the song").toEqual(to);
+  const rows = desk.output().slice(first).map((frame) => ({ t: timeOf(frame), lit: litOf(frame.channels) }));
+  const at = rows.findIndex((row) => !isDeepStrictEqual(row.lit, from));
+  expect(at, "the output waited for the next beat of the song").toBeGreaterThan(0);
+  expect(rows.slice(at).every((row) => isDeepStrictEqual(row.lit, to)), `the first frame that is not ${JSON.stringify(from)} and each frame after it send ${JSON.stringify(to)}`).toBe(true);
+  expect(rows[at].t - next, "the first frame of the cue stack is not more than 35 ms before the beat of the song").toBeGreaterThanOrEqual(-LOCKED_MS);
+  expect(rows[at].t - next, "the first frame of the cue stack is in 35 ms after the beat of the song, or in the frame after").toBeLessThan(LOCKED_MS + FRAME_MS);
+  await expect(button).toHaveAttribute("aria-pressed", "true");
+  await expectLit(desk.debug, to);
 }
 
 /** The first beat of a cue stack: its engine time, and the count of beats since the engine started (the elapsed count) at that time. */
@@ -1250,10 +1313,18 @@ async function expectStartAt(desk: StartDesk, button: Locator, start: Start, fro
 // A source that has sent no beat yet leaves the beat grid and the tempo as they are. The show file keeps the source and the tempo of the number.
 // SOURCE-BEATS (M29) continues in the new engine: Audio is selected, and Cue stack 2 (Beat, Toggle) does not run. A tempo source sends the clock each beat with its source, its engine time and its tempo.
 // In virtual time the test gives these beats to a debug route of the engine. The route runs no engine frame. Before each wake, of an advance or of a command of a client, the engine gives the clock each beat up to the time of the wake.
-// The clock applies a beat of the selected source at the first wake after the time of the beat. Then the grid has a beat at the engine time of the beat, also when this time is before the start of the grid or before 0.
+// The clock applies a beat of the selected source at the first wake after the time of the beat, also when this time is before the start of the grid or before 0.
 // The clock drops a beat of VirtualDJ while the source is Audio. A beat marks no change, so the clock also applies the next beat in the same wake. The elapsed count goes on at the tempo and never jumps.
+// AUDIO-LOCK (owner, 2026-12-17: the beats of Audio are for FX and other helpers, not for the song position) changes the rule for Audio to rule E of the spike clock. A beat of Audio does not put a beat of the grid on its time:
+// - Each of the first 4 beats of Audio after a selection of a tempo source moves the grid by half of its distance to the nearest beat, at each distance. The grid up to the beat keeps its old tempo.
+// - After them, a beat in 1/4 beat of the grid moves it by half of the distance, and a beat farther off moves nothing. But 4 such beats in a row, each in 1/4 beat of the first on the circle of 1 beat,
+//   move the grid to the fourth beat at once.
+// - Before 4 beat lengths the tempo is the tempo number of the beat. A gap of 0.2 s to 2 s in 1/4 beat of a whole count of beats gives a beat length. From 4 lengths on, the tempo is the mean of the last 8 lengths that are in 10 % of their median.
+// - Audio sends each beat with the delay of the kick and the known error of its tempo number taken off, so the clock takes the time and the tempo number as they come.
 // The beats of Audio have the tempo 60, as the number, so the tempo stays 60. Each time Cue stack 2 starts at the DMX output in the first frame on the next beat of the grid, and not before.
-test("Each button has the choice Start in the options of its cue stack: Now, Beat or Bar. A tap between beats starts the cue stack at the DMX output on the next beat or bar, and not before. Execute has the choice Tempo source: while it is Audio or VirtualDJ, two taps do not move the DMX frame in which a button starts on the beat, and with Number they do. The show file keeps the Start of each button and the Tempo source. A beat of Audio moves the grid to the engine time of the beat at the next wake, also before the time 0, and a button starts in the DMX frame on the next beat of that grid. A beat of VirtualDJ changes nothing while the source is Audio", { tag: ["@BUTTON-START", "@SOURCE-CHOICE", "@SOURCE-BEATS"] }, async ({ page, engine, clock, frames, network, reopen }, testInfo) => {
+// Then the operator selects Number and Audio again, and Audio sends the kicks of a song at 126 beats a minute with the tempo number 128.5, which is wrong by 2 %.
+// The grid follows the kicks and not the tempo number. Cue stack 2 starts on the beat of the song, and a kick between beats does not move the grid.
+test("Each button has the choice Start in the options of its cue stack: Now, Beat or Bar. A tap between beats starts the cue stack at the DMX output on the next beat or bar, and not before. Execute has the choice Tempo source: while it is Audio or VirtualDJ, two taps do not move the DMX frame in which a button starts on the beat, and with Number they do. The show file keeps the Start of each button and the Tempo source. A beat of Audio moves the grid at the next wake by half of its distance to the nearest beat, also before the time 0, and a button starts in the DMX frame on the next beat of that grid. A beat of VirtualDJ changes nothing while the source is Audio. With the kicks of a song and a wrong tempo number, a button starts on the beat of the song, and a kick between beats does not move the grid", { tag: ["@BUTTON-START", "@SOURCE-CHOICE", "@SOURCE-BEATS", "@AUDIO-LOCK"] }, async ({ page, engine, clock, frames, network, reopen }, testInfo) => {
   const device = await network.plug("Strip");
   const output = () => frames().filter((frame) => frame.device === device.name);
   await page.goto(`/?engine=ws://${engine}/api`);
@@ -1399,41 +1470,104 @@ test("Each button has the choice Start in the options of its cue stack: Now, Bea
   await expectOutput(AGAIN, debugAgain, REST);
 
   // A beat of Audio at an engine time before 0, so also before the start of the grid of this engine, 0.6 beat after a beat. The next wake is the frame of a press on Tap, a command of a client.
-  // The clock drops the tap and applies the beat there: the grid has a beat at the engine time of the beat, which is not cut to 0. Cue stack 2 starts in the first frame on the next beat of this grid.
+  // The clock drops the tap and applies the beat there. It is the first beat of Audio in this engine, so it moves the grid by half of its distance to the nearest beat, also at more than 1/4 beat:
+  // the grid has a beat 0.2 beat (200 ms) after the engine time of the beat, which is not cut to 0. Cue stack 2 starts in the first frame on the next beat of this grid.
   // The elapsed count at the first beat of Cue stack 2 is the count at its first beat before, plus 1 beat for each second between them: the grid moved, and the elapsed count did not jump.
   const early = offBeat(gridAgain, -1000, 0.6);
   expect(early, "the beat is before the engine time 0").toBeLessThan(0);
   await giveBeats(opened, [{ source: "Audio", time: early, bpm: 60 }]);
-  const gridEarly = expectGridAt(await tapped(opened, tap), early, 0);
+  const gridEarly = expectGridAt(await tapped(opened, tap), early + 200, 0);
   expectCountOn(onOld, await startedOn(opened, await expectStartAt(opened, second, "Beat", REST, MOVER_HALF, gridEarly)));
   await toggle(second, false);
   await expectOutput(AGAIN, debugAgain, REST);
 
-  // Three beats of Audio, 1 s apart, from a time after now that is 0.3 beat after a beat. An advance gives the clock the beats up to the time of each wake, and no later beat:
-  // 100 ms before the first beat the grid has not moved. After it the grid has a beat at its engine time, and the next two beats keep the grid there.
-  // Cue stack 2 starts in the first frame on the next beat of this grid, and the elapsed count did not jump.
+  // Five beats of Audio, 1 s apart, from a time after now that is 0.3 beat after a beat. An advance gives the clock the beats up to the time of each wake, and no later beat:
+  // 100 ms before the first beat the grid has not moved. After it the grid moved by half of the distance: it has a beat 150 ms before the first beat.
+  // Each next beat moves the grid by half of the distance that is left: after the fifth beat the grid has a beat 150 / 16 = 9.375 ms before it.
+  // The 4 gaps of 1 s give 4 beat lengths of 1 s, so the tempo stays 60. Cue stack 2 starts in the first frame on the next beat of this grid, and the elapsed count did not jump.
   const beforeFirst = await clockAgain.now();
   const firstBeat = offBeat(gridEarly, beforeFirst + 400, 0.3);
-  await giveBeats(opened, [0, 1, 2].map((n): SourceBeat => ({ source: "Audio", time: firstBeat + n * 1000, bpm: 60 })));
+  await giveBeats(opened, [0, 1, 2, 3, 4].map((n): SourceBeat => ({ source: "Audio", time: firstBeat + n * 1000, bpm: 60 })));
   await clockAgain.advance(Math.floor(firstBeat - beforeFirst) - 100);
-  expectGridAt(await beatsNow(opened), early, FRAME_MS);
+  expectGridAt(await beatsNow(opened), early + 200, FRAME_MS);
   await clockAgain.advance(200);
-  const gridFirst = expectGridAt(await beatsNow(opened), firstBeat, FRAME_MS);
+  expectGridAt(await beatsNow(opened), firstBeat - 150, FRAME_MS);
+  await clockAgain.advance(4000);
+  const gridFirst = expectGridAt(await tapped(opened, tap), firstBeat + 4000 - 9.375, 0);
   expectCountOn(onOld, await startedOn(opened, await expectStartAt(opened, second, "Beat", REST, MOVER_HALF, gridFirst)));
   await toggle(second, false);
   await expectOutput(AGAIN, debugAgain, REST);
 
-  // Two beats of Audio in one request, both before now and before the last beat of Audio: 0.25 beat after a beat, then 0.65 beat after a beat. The next wake of an advance applies both, in their order.
-  // A beat marks no change, so the clock does not drop the second beat for its time: the grid has a beat at the engine time of the second beat.
+  // Two beats of Audio in one request, both before now and before the last beat of Audio. The next wake of an advance applies both, in their order.
+  // The first beat is 0.2 beat after a beat: the grid moves by half of it, and has a beat 100 ms before the first beat. The second beat is on the next beat of the grid before, so 0.1 beat before a beat of the new grid:
+  // the grid moves by half of it, and has a beat 50 ms after the second beat. A beat marks no change, so the clock does not drop the second beat for its time.
+  // Without the first beat the grid has a beat on the second beat. Without the second beat, or in the other order, it has a beat 100 ms after it.
   // Cue stack 2 starts in the first frame on the next beat of this grid, and the elapsed count did not jump.
-  const beforeTwo = await clockAgain.now();
-  const one = offBeat(gridFirst, beforeTwo - 2000, 0.25);
-  const two = offBeat(gridFirst, one, 0.65);
-  expect(two, "the two beats are before the last beat of Audio").toBeLessThan(firstBeat + 2000);
+  const one = offBeat(gridFirst, firstBeat + 2000, 0.2);
+  const two = offBeat(gridFirst, one, 0);
+  expect(two, "the two beats are before the last beat of Audio").toBeLessThan(firstBeat + 4000);
   await giveBeats(opened, [{ source: "Audio", time: one, bpm: 60 }, { source: "Audio", time: two, bpm: 60 }]);
   await clockAgain.advance(100);
-  const gridTwo = expectGridAt(await beatsNow(opened), two, FRAME_MS);
+  const gridTwo = expectGridAt(await beatsNow(opened), two + 50, FRAME_MS);
   expectCountOn(onOld, await startedOn(opened, await expectStartAt(opened, second, "Beat", REST, MOVER_HALF, gridTwo)));
+  await toggle(second, false);
+  await expectOutput(AGAIN, debugAgain, REST);
+
+  // AUDIO-LOCK: the operator selects Number, then Audio again. A selection of a tempo source starts the rule again: the beats and the beat lengths of before count no more.
+  // The grid and the tempo stay as they are (A 136).
+  await selectSource(opened, execute, "Number");
+  await selectSource(opened, execute, "Audio");
+  const gridSelected = expectGridAt(await tapped(opened, tap), two + 50, 0);
+
+  // Audio sends the kicks of a song at 126 beats a minute, from a time after now that is 0.4 beat after a beat of the grid. Each kick has the tempo number 128.5, which is wrong by 2 %.
+  // Half a beat after the beats 9, 15 and 17 the song has a kick between beats. The kicks come up to 1/60 s after the beats of the song.
+  // The first kick moves the grid by half of 0.4 beat, so the kick is 0.2 beat after a beat. Without the new start of the rule, the grid has 4 beats that moved it before, and a kick 0.4 beat off moves nothing.
+  // Before 4 beat lengths the tempo is the tempo number 128.5. Without the new start of the rule, it is the tempo of the 4 lengths of 1 s from before: 60.
+  const songFirst = offBeat(gridSelected, (await clockAgain.now()) + 500, 0.4);
+  await giveBeats(opened, songKicks(songFirst, 23, [9, 15, 17]));
+  await toTime(clockAgain, songFirst + 20);
+  const onFirst = await tapped(opened, tap);
+  const firstKick = gridAt(onFirst, songFirst);
+  expect(firstKick - Math.floor(firstKick), "the first kick moves the grid by half of its distance: the kick is now 0.2 beat after a beat").toBeCloseTo(0.2, 5);
+  expect(onFirst.bpm, "before 4 beat lengths the tempo is the tempo number of the kick").toBeCloseTo(SONG_NUMBER, 6);
+
+  // 30 ms before the kick between beat 15 and beat 16, the grid is locked to the song: it has a beat in 35 ms of beat 15. The tempo comes from the gaps between the kicks:
+  // it is in 1 % of 126 beats a minute, not the tempo number 128.5. The kick between beats is more than 1/4 beat off the grid, so it moves nothing and the tempo stays.
+  const between = songKick(songFirst, 15.5);
+  await toTime(clockAgain, between - 30);
+  const beforeBetween = await tapped(opened, tap);
+  expect(Math.abs(lagOf(beforeBetween, songBeat(songFirst, 15))), "a beat of the grid is in 35 ms of beat 15 of the song").toBeLessThanOrEqual(LOCKED_MS);
+  expect(Math.abs(beforeBetween.bpm - SONG_BPM), "the tempo of the gaps between the kicks: 126 beats a minute, and not the tempo number 128.5").toBeLessThanOrEqual(SONG_BPM / 100);
+  await toTime(clockAgain, between + 30);
+  const afterBetween = await tapped(opened, tap);
+  expect(afterBetween.bpm, "the kick between beats does not change the tempo").toBeCloseTo(beforeBetween.bpm, 6);
+  expect(Math.abs(gridAt(afterBetween, between) - gridAt(beforeBetween, between)), "the kick between beats does not move the grid").toBeLessThanOrEqual(1e-5);
+
+  // The operator taps Cue stack 2 a quarter beat after beat 16 of the song. It starts at the DMX output on beat 17 of the song.
+  await expectStartOnSong(opened, second, songBeat(songFirst, 16), REST, MOVER_HALF);
+
+  // After the last kick, on beat 23, the grid is still locked to the song, and the tempo is the tempo of the gaps.
+  await toTime(clockAgain, songKick(songFirst, 23) + 100);
+  const afterSong = await tapped(opened, tap);
+  expect(Math.abs(lagOf(afterSong, songBeat(songFirst, 23))), "a beat of the grid is in 35 ms of beat 23 of the song").toBeLessThanOrEqual(LOCKED_MS);
+  expect(Math.abs(afterSong.bpm - SONG_BPM), "the tempo of the gaps between the kicks: 126 beats a minute, and not the tempo number 128.5").toBeLessThanOrEqual(SONG_BPM / 100);
+  await toggle(second, false);
+  await expectOutput(AGAIN, debugAgain, REST);
+
+  // The song jumps by half a beat, as at a cut. Four kicks, each more than 2 s after the kick before, so no gap gives a beat length and the tempo stays.
+  // The first and the third kick are 0.52 beat after a beat of the grid, and the second and the fourth 0.49 beat. Each is more than 1/4 beat off the grid, so the first three kicks move nothing.
+  // On the circle of 1 beat the four kicks are in 0.03 beat of each other: the fourth kick moves the grid to it at once, and the grid has a beat at the fourth kick.
+  // Cue stack 2 starts in the first frame on the next beat of this grid.
+  const cut: number[] = [];
+  for (const part of [0.52, 0.49, 0.52, 0.49]) cut.push(offBeat(afterSong, (cut.at(-1) ?? afterSong.t) + 2100, part));
+  await giveBeats(opened, cut.map((time): SourceBeat => ({ source: "Audio", time, bpm: SONG_NUMBER })));
+  await toTime(clockAgain, cut[2] + 100);
+  const beforeCut = await tapped(opened, tap);
+  expect(beforeCut.bpm, "a gap of more than 2 s gives no beat length: the tempo stays").toBeCloseTo(afterSong.bpm, 6);
+  expect(Math.abs(gridAt(beforeCut, afterSong.t) - afterSong.beat), "three kicks more than 1/4 beat off the grid move nothing").toBeLessThanOrEqual(1e-5);
+  await toTime(clockAgain, cut[3] + 100);
+  const gridCut = expectGridAt(await tapped(opened, tap), cut[3], 0, afterSong.bpm);
+  await expectStartAt(opened, second, "Beat", REST, MOVER_HALF, gridCut);
   await toggle(second, false);
   await expectOutput(AGAIN, debugAgain, REST);
 });
