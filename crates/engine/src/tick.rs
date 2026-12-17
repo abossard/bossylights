@@ -8,7 +8,7 @@ use crate::snapshot::{OutputHealth, Publication, Times};
 use crate::*;
 use engine_core::{
     AtPress, Brightness, ChannelSet, Elapsed, Fade, FadeStart, GRABS, GrabChange, GrabEntry,
-    GrabStarts, Grabs, Leaves, Progress, ROWS,
+    GrabStarts, Grabs, Leaves, Offers, Progress, ROWS,
 };
 use rig::{FieldPlan, Words};
 
@@ -816,7 +816,11 @@ impl Ticker {
                             set.entry,
                             (self.state.now, time),
                             (&self.channels, &self.mixed[..]),
-                            |each| words.offer(targets, |field, _| each(field)),
+                            |each| {
+                                words.offer(targets, |field, _| {
+                                    targets.faded(field, |faded| each(faded, field));
+                                });
+                            },
                         );
                         continue;
                     }
@@ -830,7 +834,9 @@ impl Ticker {
                     // a new value on a field stops its fade out (A 65)
                     if let Some(words) = &set.words {
                         let (targets, _) = self.table.split();
-                        words.offer(targets, |field, _| self.leaves.cancel(field));
+                        words.offer(targets, |field, _| {
+                            targets.faded(field, |faded| self.leaves.cancel(faded));
+                        });
                     }
                     // a grab with a Fade fades from the output of the last frame (A 64)
                     if let (GrabChange::Start { fade }, Some(words)) = (set.change, &set.words)
@@ -1191,25 +1197,36 @@ impl Ticker {
             for (row, value) in played.iter_mut().zip(after).skip(lights) {
                 *row = *value;
             }
-            offers.dim(targets.dimmed());
-            for (entry, words) in boxes.iter().enumerate() {
-                if let (Some(entry), Some(words)) = (GrabEntry::new(entry), words) {
-                    let fade_in = grabs
-                        .get(entry)
-                        .and_then(|grab| grab.fading(state.since(grab.begun)));
-                    words.offer(targets, |field, word| {
-                        let fade = fade_in.and_then(|fade_in| {
-                            starts.word(entry, field).map(|from| Fade {
-                                from: FadeStart::Output(from),
-                                to_below: false,
-                                fade_in,
-                                fade_out: None,
-                            })
+            let grab_words = |offers: &mut Offers<'_>, intensities: bool| {
+                for (entry, words) in boxes.iter().enumerate() {
+                    if let (Some(entry), Some(words)) = (GrabEntry::new(entry), words) {
+                        let fade_in = grabs
+                            .get(entry)
+                            .and_then(|grab| grab.fading(state.since(grab.begun)));
+                        words.offer(targets, |field, word| {
+                            if field.is_intensity() != intensities {
+                                return;
+                            }
+                            let fade = fade_in.and_then(|fade_in| {
+                                starts.word(entry, field).map(|from| Fade {
+                                    from: FadeStart::Output(from),
+                                    to_below: false,
+                                    fade_in,
+                                    fade_out: None,
+                                })
+                            });
+                            offers.grab(entry, field, word, fade);
                         });
-                        offers.grab(entry, field, word, fade);
-                    });
+                    }
                 }
+            };
+            // the programmer offers the intensity of a light that no dimmer carries before
+            // the intensity scales the colour, so it dims the colour of a play as a dimmer does
+            if !targets.dimmed().is_empty() {
+                grab_words(offers, true);
             }
+            offers.dim(targets.dimmed());
+            grab_words(offers, false);
             // the fields that the programmer let go of fade out to the value below (A 65)
             leaves.offer(offers, state.now, count);
             for (row, value) in mixed.iter_mut().zip(offers.values()).take(count) {

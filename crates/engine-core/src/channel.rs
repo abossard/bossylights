@@ -154,6 +154,12 @@ impl Field {
         }
     }
 
+    /// Whether it holds the intensity of a light that no dimmer carries ([`Pair::intensity`]):
+    /// a field is all in the channels or all in the intensities.
+    pub fn is_intensity(self) -> bool {
+        self.channels().0.is_some_and(|at| at >= CHANNELS)
+    }
+
     /// Whether its channel, the coarse channel of a pair, is in `sets`, one set for each
     /// universe. After this it is not in them.
     pub fn take_from(self, sets: &mut [ChannelSet]) -> bool {
@@ -553,6 +559,12 @@ impl Channels {
     /// Who set each channel of the space this frame, by [`Channel::index`].
     pub fn sources(&self) -> &[SourceTag; CHANNELS] {
         self.source.first_chunk().unwrap_or(&NOBODY)
+    }
+
+    /// Who set `at` this frame, counted from 0 over the space: also an intensity after the
+    /// channels ([`Pair::intensity`]).
+    pub(crate) fn source_of(&self, at: usize) -> Option<SourceTag> {
+        self.source.get(at).copied()
     }
 
     /// Who set `at` this frame.

@@ -445,10 +445,10 @@ async fn a_grab_holds_until_its_end_or_release_on_dmx() {
     let release = |property| json!({"ReleaseProperty": {"target": both, "property": property}});
     accepted(s, release("Colour")).await;
     until_dmx(&wire, RED, BLUE).await;
-    // a brightness alone: PAR 2's dimmer takes it, PAR 1 has no dimmer to take it
+    // a brightness alone: PAR 2's dimmer takes it, and on PAR 1, which has no dimmer, it scales the red of the High look to dark
     grab(s, set(&both, json!({"Intensity": 0}))).await;
     until_dimmer(&wire, 0).await;
-    until_dmx(&wire, RED, BLUE).await;
+    until_dmx(&wire, DARK, BLUE).await;
     accepted(s, release("Intensity")).await;
     until_dimmer(&wire, 255).await;
     until_dmx(&wire, RED, BLUE).await;

@@ -90,6 +90,20 @@ impl<'a> Targets<'a> {
     pub fn dimmed(&self) -> &'a [Dimmed] {
         self.dimmed
     }
+
+    /// The fields that a grab of `field` fades when it lets go: the field itself, and for the
+    /// intensity of a light that no dimmer carries ([`Pair::intensity`]) each colour field
+    /// that this intensity scales after the mix.
+    pub fn faded(&self, field: Field, mut each: impl FnMut(Field)) {
+        match field {
+            Field::Word(pair) if field.is_intensity() => self
+                .dimmed
+                .iter()
+                .filter(|dimmed| Pair::intensity(dimmed.light) == pair)
+                .for_each(|dimmed| each(dimmed.colour)),
+            Field::Byte(_) | Field::Word(_) => each(field),
+        }
+    }
 }
 
 /// The channel of `field`, the coarse channel of a pair.

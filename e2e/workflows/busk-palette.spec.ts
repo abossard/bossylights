@@ -1,9 +1,9 @@
 import { expect, test, type Clock } from "../engine";
 import type { Locator, Page } from "@playwright/test";
 import { send, sent } from "../api";
-import { expectFade, expectNoDroppedFrames, expectValue, timeOf, type Checked, type Recording } from "../checks";
+import { expectFade, expectNoDroppedFrames, expectValue, frameAfter, timeOf, type Checked, type Recording } from "../checks";
 import type { Frame } from "../frames";
-import { barControls, useLayout } from "../layout";
+import { barControls, expectHeldThumbs, useLayout } from "../layout";
 
 const OUTPUT = 1;
 /** The output sends 60 frames each second: the time between 2 frames, in milliseconds. */
@@ -263,7 +263,10 @@ function dimmerReleaseChecks(recording: Recording, at: number, start: number): C
 // The fade of a palette starts at the frame of the press. There each fade channel has its value at the output.
 // (A 65) A Release with a Fade time starts its fade at the frame of the press. There each fade channel of the programmer has its value at the output. Then it goes in a straight line
 // to the value below (M20). A new value on a channel stops the fade of that channel at once, and the fades of the other channels go on. Release all stops each fade at once.
-test("the programmer has the field Fade with the first value 0 s; type 1.5 in Fade and press a colour palette over a running cue stack: each colour channel goes in a straight line from the output to the palette in 1.5 s, and the colour wheel jumps at once; press another colour palette in the fade: the new fade starts from the colour at the output; press a position palette: pan and tilt go in a straight line to the palette in 1.5 s; a fader move goes to the output at once; with the Fade at 0 s a palette goes to the output at once; press Release with the Fade at 1.5 s: each fade channel goes in a straight line back to the cue stack below in 1.5 s, and the colour wheel jumps at once; a new value on a channel stops its fade and the other channels go on; Release all releases each fade at once; press Release with the Fade at 1.5 s over the Mover, the UV wash and the Strobe: each attribute of each selected fixture starts its fade at the same frame, and the colour of the Strobe goes from the output to the cue stack below with no frame at full Red", { tag: ["@PALETTE-FADE", "@RELEASE-FADE", "@PALETTE-FADE-FRAMES", "@RELEASE-CHUNK"] }, async ({ page, engine: ENGINE, network, clock, recording, check }) => {
+// DIMMERLESS-PROGRAMMER: the Strobe has no dimmer channel. Cue stack 2 plays the Strobe at Blue 100%. The operator selects the Strobe and moves only the Intensity fader. The programmer holds no colour.
+// The intensity dims the Blue of Cue stack 2 as it dims a dimmer, and the hue stays: 50% gives 128 at 1/83, and 0% gives 0. Red and Green stay at 0. Release with the Fade at 1.5 s goes in a straight line
+// from 0 back to the 255 of Cue stack 2. The Intensity fader shows 0 before the hold, and its thumb is pink only while the programmer holds the intensity.
+test("the programmer has the field Fade with the first value 0 s; type 1.5 in Fade and press a colour palette over a running cue stack: each colour channel goes in a straight line from the output to the palette in 1.5 s, and the colour wheel jumps at once; press another colour palette in the fade: the new fade starts from the colour at the output; press a position palette: pan and tilt go in a straight line to the palette in 1.5 s; a fader move goes to the output at once; with the Fade at 0 s a palette goes to the output at once; press Release with the Fade at 1.5 s: each fade channel goes in a straight line back to the cue stack below in 1.5 s, and the colour wheel jumps at once; a new value on a channel stops its fade and the other channels go on; Release all releases each fade at once; press Release with the Fade at 1.5 s over the Mover, the UV wash and the Strobe: each attribute of each selected fixture starts its fade at the same frame, and the colour of the Strobe goes from the output to the cue stack below with no frame at full Red; hold only the intensity of the Strobe over Cue stack 2 with Blue 100%: 50% gives 128 at 1/83 and 0% gives 0, and Release with the Fade at 1.5 s goes in a straight line back to 255", { tag: ["@PALETTE-FADE", "@RELEASE-FADE", "@PALETTE-FADE-FRAMES", "@RELEASE-CHUNK", "@DIMMERLESS-PROGRAMMER"] }, async ({ page, engine: ENGINE, network, clock, recording, check }) => {
   await page.goto(`/?engine=ws://${ENGINE}/api`);
   await expect(page.getByTestId("status")).toHaveText("connected");
 
@@ -529,6 +532,42 @@ test("the programmer has the field Fade with the first value 0 s; type 1.5 in Fa
   await useLayout(page, "Show");
   await expect(buttonOf(page, "Cue stack 2")).toHaveAttribute("aria-pressed", "true");
   await expectOutput(ENGINE, debug, BELOW);
+
+  // DIMMERLESS-PROGRAMMER: select the Strobe. The programmer holds no value of it: the Intensity fader shows 0, and no thumb is pink. Cue stack 2 still gives Blue 255 at 1/83.
+  const strobeIntensity = programmer.getByRole("slider", { name: "Intensity", exact: true });
+  await useLayout(page, "Programmer");
+  await toggle(strobe, true);
+  await expect(strobeIntensity).toHaveAttribute("aria-valuenow", "0");
+  await expectHeldThumbs(programmer, { Intensity: false, Red: false, Green: false, Blue: false }, "while the programmer holds no value of the Strobe");
+  await expectOutput(ENGINE, debug, BELOW);
+
+  // The Intensity fader at 50%, with no colour held: the programmer dims the Blue of Cue stack 2 as it dims a dimmer, 128 at 1/83. Red and Green stay at 0, so the hue stays.
+  await faderTo(programmer, "Intensity", 50);
+  await expectOutput(ENGINE, debug, { ...UNDER, "1/83": 128 });
+  await useLayout(page, "Programmer");
+  await expectHeldThumbs(programmer, { Intensity: true, Red: false, Green: false, Blue: false }, "while the programmer holds only the intensity of the Strobe");
+
+  // Home on the fader gives 0%. The programmer holds 0%, so the Strobe is dark: Blue is 0 in each frame from the press, and 1/83 leaves the output. The Mover and Cue stack 2 do not change.
+  const homing = await clock.now();
+  await strobeIntensity.press("Home");
+  await expect(strobeIntensity).toHaveAttribute("aria-valuenow", "0");
+  await expectOutput(ENGINE, debug, UNDER);
+  await useLayout(page, "Programmer");
+  await expectHeldThumbs(programmer, { Intensity: true, Red: false, Green: false, Blue: false }, "while the programmer holds the intensity 0% of the Strobe");
+
+  // Press Release with the Fade at 1.5 s. The Blue stays 0 until the frame of the press, then goes in a straight line from 0 to the 255 of Cue stack 2 in 1.5 s (A 65).
+  await clock.advance(100);
+  const unholding = await clock.now();
+  await (await barControls(page)).getByRole("button", { name: "Release", exact: true }).click();
+  await clock.advance(FADE_MS + 500);
+  const unheld = recording.read();
+  const unheldAt = startOf(unheld.frames, device.name, STROBE_BLUE_AT, unholding);
+  check(expectValue(unheld, { fixture: "Strobe", channel: "Blue", from: frameAfter(unheld.frames, device.name, homing), to: unheldAt, value: 0 }));
+  check(expectFade(unheld, { fixture: "Strobe", channel: "Blue", from: unheldAt, to: unheldAt + FADE_MS, start: 0, end: 255, tolerance: { frames: 0, value: 1 } }));
+  check(expectNoDroppedFrames(unheld, { fixture: "Strobe", channel: "Blue", from: unholding, to: await clock.now() }));
+  await expectOutput(ENGINE, debug, BELOW);
+  await useLayout(page, "Programmer");
+  await expectHeldThumbs(programmer, { Intensity: false }, "after Release");
 
   // Select the Mover, the UV wash and the Strobe, each with its button. Press Stage: the Mover goes to Stage in 1.5 s. Then move the Red fader to 100% and the Intensity fader to 40%.
   // The Mover has Red 255, the colour wheel at Red, its dimmers at 102 and Stage. The UV wash has its dimmer at 102 at 1/27. The Strobe has Red 102 at 1/81 and Blue 0.

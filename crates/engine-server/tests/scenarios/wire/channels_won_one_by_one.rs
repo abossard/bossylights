@@ -190,7 +190,8 @@ async fn a_chase_cue_that_leaves_a_light_out_reveals_the_autopilot_under_it() {
 /// colour the latest, and only then the brightness scales the colour (DIMMERLESS-HTP): a
 /// later cue of brightness 0 alone keeps the full brightness and the blue stays; a later
 /// red at half brightness shows at the full brightness of the blue; a brightness grab alone
-/// offers nothing. Each row ends released, back to blue. A raw 9 on PAR 2 marks a frame
+/// has control over the cue stack (DIMMERLESS-PROGRAMMER): its 0 scales the blue to dark.
+/// Each row ends released, back to blue. A raw 9 on PAR 2 marks a frame
 /// that carries the row.
 // proves: f-playbacks
 #[tokio::test(flavor = "multi_thread")]
@@ -209,6 +210,7 @@ async fn brightness_on_a_dimmerless_par_is_baked_into_its_colour() {
     .await;
     let s = &mut socket;
     let blue = [(0, 0), (1, 0), (2, 255)];
+    let dark = [(0, 0), (1, 0), (2, 0)];
     start(s, 1).await;
     until_dmx(&wire, &blue).await;
     // (row, look started or a grab, what PAR 1 shows)
@@ -223,7 +225,7 @@ async fn brightness_on_a_dimmerless_par_is_baked_into_its_colour() {
         (
             "a brightness grab alone",
             json!({"SetIntensity": {"target": {"Fixture": {"fixture": 1}}, "intensity": 0}}),
-            blue,
+            dark,
         ),
     ];
     for (row, sent, shows) in rows {

@@ -33,8 +33,10 @@
 //! the Mixer ([`Pair::intensity`]), and give its colour whole. The Mixer mixes the
 //! intensity HTP and the colour LTP, then scales the colour channels through the dimmer
 //! curve and the maximum intensity ([`LightFields::scaled`]). A value with no intensity
-//! offers none: its colour takes the level of its cue stack (A 19, A 45). A grab still
-//! offers the colour scaled as the table says ([`LightFields::words_of`]).
+//! offers none: its colour takes the level of its cue stack (A 19, A 45). A grab of the
+//! intensity offers it on the same pair, so it dims the colour of a cue stack as a dimmer
+//! does. A grab of the colour still offers the colour scaled as the table says
+//! ([`LightFields::words_of`]).
 
 use crate::writer::{Part, Scale, Take, Writer, pick};
 use alloc::vec::Vec;
@@ -106,8 +108,9 @@ impl LightFields {
     }
 
     /// What a grab of `value` offers for `property` alone, on each of its targets
-    /// ([`Self::targets`]): `None` on a field of another property, and on the intensity of
-    /// a light that no dimmer carries. `value` can hold more than `property`: a colour with
+    /// ([`Self::targets`]): `None` on a field of another property. On a light that no dimmer
+    /// carries, a grab of the intensity offers it as it is on the pair of the Mixer, as a
+    /// play does ([`Self::words`]). `value` can hold more than `property`: a colour with
     /// the intensity of the same source, which scales it where no dimmer carries the light
     /// (A 19).
     pub fn words_of<'a>(
@@ -115,8 +118,10 @@ impl LightFields {
         property: Property,
         value: &'a Light,
     ) -> impl Iterator<Item = Option<u16>> + 'a {
+        let intensity = self
+            .dimmerless
+            .map(|_| value.intensity.filter(|_| property == Property::Intensity));
         let value = self.dimming.light(value);
-        let intensity = self.dimmerless.map(|_| None);
         intensity
             .into_iter()
             .chain(self.feeds.iter().map(move |(_, feed)| {

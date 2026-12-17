@@ -17,7 +17,10 @@
 //! dimmer (HTP) and the colour as LTP. After the offers of the plays, the intensity scales
 //! each colour channel of the light through the dimmer curve and the maximum intensity of
 //! its fixture. A light with no intensity takes the levels of the play that holds the
-//! colour (A 19, A 45) ([`Offers::dim`]). The programmer offers after that step.
+//! colour (A 19, A 45) ([`Offers::dim`]). The programmer offers the intensity of such a
+//! light before that step, so it dims the colour of a play as a dimmer does, and its other
+//! values after it. When it lets go of that intensity with a Fade, the colour channels that
+//! it dimmed fade from the output to the value below ([`Leaves`]).
 //!
 //! [`Offers`] is steps 1 to 3. The source table has [`SOURCES`] entries: the plays by
 //! slot, then the grabs by [`GrabEntry`]. A channel's source tag names its entry. The
@@ -288,14 +291,17 @@ impl Leaves {
     };
 
     /// The grab at `entry` lets go of the fields that `each` gives, at the frame `begun`, with
-    /// the Fade `time`. A field keeps the value of its channel in the last frame after the
-    /// offers (`mixed`), when that grab had the channel in the last frame of `channels`.
+    /// the Fade `time`. `each` gives a field and the field that the grab held for it: the same
+    /// field, or for a colour that the intensity of its light dimmed, that intensity
+    /// ([`Pair::intensity`]). A field keeps the value of its channel in the last frame after the
+    /// offers (`mixed`), when that grab had the channel of the field that it held in the last
+    /// frame of `channels`.
     pub fn release(
         &mut self,
         entry: GrabEntry,
         (begun, time): (Duration, Duration),
         last: (&Channels, &[Levels]),
-        each: impl FnOnce(&mut dyn FnMut(Field)),
+        each: impl FnOnce(&mut dyn FnMut(Field, Field)),
     ) {
         let Some(place) = (0..RELEASES)
             .map(|step| (self.next + step) % RELEASES)
@@ -312,7 +318,7 @@ impl Leaves {
             });
         }
         self.next = place + 1;
-        each(&mut |field| self.take(place, field, last));
+        each(&mut |field, held| self.take(place, (field, held), last));
         if let Some(slot) = self.releases.get_mut(place)
             && slot.is_some_and(|release| release.fields == 0)
         {
@@ -320,8 +326,14 @@ impl Leaves {
         }
     }
 
-    /// The release at `place` takes `field`, when its grab had the channel in the last frame.
-    fn take(&mut self, place: usize, field: Field, (channels, mixed): (&Channels, &[Levels])) {
+    /// The release at `place` takes `field`, when its grab had the channel of `held` in the
+    /// last frame.
+    fn take(
+        &mut self,
+        place: usize,
+        (field, held): (Field, Field),
+        (channels, mixed): (&Channels, &[Levels]),
+    ) {
         let (Some(coarse), fine) = field.channels() else {
             return;
         };
@@ -331,7 +343,8 @@ impl Leaves {
         ) else {
             return;
         };
-        if SourceTag::of(PLAYS + entry.index()) != channels.sources().get(coarse).copied() {
+        let had = held.channels().0.and_then(|at| channels.source_of(at));
+        if SourceTag::of(PLAYS + entry.index()) != had {
             return;
         }
         let cell = |start, part, partner| Cell {
