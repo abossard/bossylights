@@ -391,3 +391,4 @@ The owner made these decisions in two interviews on 2026-12-09. `(Q n)` is a que
 
 - None.
 - Standing rule: no hard numbers for non-functional requirements (time, speed, memory, a frame budget). The design is pure, efficient and direct, with few copies. Each running part, for example each running FX, reports its load, and profiling and measurement show where to optimize. A test asserts no absolute number for time, speed or memory. This changes each earlier decision that sets a budget in ms or a count for speed. (owner, 2026-12-17)
+- A cue that refers to a cue stack plays it with the timing of that cue stack: with Cue timing the cue stack waits for its own Go and Back, and with Chase timing it runs from cue to cue on time. This changes A 60 where A 60 says that the cue stack runs on time in every case. (owner, 2026-12-17)
