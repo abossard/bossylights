@@ -114,6 +114,7 @@ const WAIT_MS = 3000;
  * Go to Cue 2, Go to Cue 3, Back to Cue 2, Back to Cue 1. Each time is more than the Fade in and the Hold of the new cue, so the test sees that the cue stack waits.
  * Then Go to Cue 2, and 0.5 s later, in the Fade in of 1 s of Cue 2, Go to Cue 3: `during` marks this press. Cue 3 fades from the values at the output at the press,
  * which are between Cue 1 and Cue 2, and not from the values of Cue 2 (A 55).
+ * Last, Go from Cue 3, the last cue: the next cue after the last cue is Cue 1, so Go starts Cue 1 (A 56, A 146).
  */
 const PRESSES: Array<{ press: "Go" | "Back"; cue: number; ms: number; during?: true }> = [
   { press: "Go", cue: 1, ms: 2000 },
@@ -122,6 +123,7 @@ const PRESSES: Array<{ press: "Go" | "Back"; cue: number; ms: number; during?: t
   { press: "Back", cue: 0, ms: 1500 },
   { press: "Go", cue: 1, ms: 500 },
   { press: "Go", cue: 2, ms: 2000, during: true },
+  { press: "Go", cue: 0, ms: 2000 },
 ];
 
 /** The time of one run of Cue stack 1 with chase timing alone: one loop of 5 s, then Cue 1 again. */
@@ -202,18 +204,27 @@ const stepOf = (page: Page, name: string, press: "Go" | "Back") => cellOf(page, 
 /** The group "Active cue" in the cell of the cue stack `name`: with Cue timing it shows the active cue and its note while the cue stack runs (A 58). */
 const activeOf = (page: Page, name: string) => cellOf(page, name).getByRole("group", { name: "Active cue", exact: true });
 
+/** The group "Next cue" in the cell of the cue stack `name`: with Cue timing it shows the cue that Go starts next, beside the group "Active cue", while the cue stack runs (A 146). */
+const nextOf = (page: Page, name: string) => cellOf(page, name).getByRole("group", { name: "Next cue", exact: true });
+
+/** The text of the group of the cue index `cue` with the notes `notes`: "Cue 2: Chorus", or "Cue 2" when the note is empty (A 58). */
+const cueText = (cue: number, notes: string[]) => (notes[cue] === "" ? `Cue ${cue + 1}` : `Cue ${cue + 1}: ${notes[cue]}`);
+
 /**
  * Checks the group "Active cue" in the cell of the cue stack `name`: the text "Cue 2: Chorus" for the cue index `cue` and its note in `notes`, or "Cue 2" when the note is empty.
- * `null`: the cell has no group "Active cue", for a cue stack that is stopped and for a cue stack with Chase timing (A 58).
+ * The group "Next cue" shows beside it with the text of the next cue, and after the last cue the next cue is Cue 1 (A 146).
+ * `null`: the cell has no group "Active cue" and no group "Next cue", for a cue stack that is stopped and for a cue stack with Chase timing (A 58, A 146).
  */
 async function expectActive(page: Page, name: string, cue: number | null, notes: string[]) {
   await useLayout(page, "Show");
   if (cue === null) {
     await expect(activeOf(page, name)).toHaveCount(0);
+    await expect(nextOf(page, name)).toHaveCount(0);
     return;
   }
-  const note = notes[cue];
-  await expect(activeOf(page, name)).toHaveText(note === "" ? `Cue ${cue + 1}` : `Cue ${cue + 1}: ${note}`);
+  await expect(activeOf(page, name)).toHaveText(cueText(cue, notes));
+  await expect(nextOf(page, name)).toBeVisible();
+  await expect(nextOf(page, name)).toHaveText(cueText((cue + 1) % notes.length, notes));
 }
 
 /** Checks the buttons Go and Back in the cell of the cue stack `name`: both show with cue timing, and none shows with chase timing (A 54). */
@@ -433,6 +444,7 @@ type Desk = { engine: string; clock: Clock; recording: Recorder };
  * Then its button stops it: its Fade out is 0 s, so the output is at rest at once.
  * The cell of Cue stack 1 has no group "Active cue" while it is stopped. After the start and after each press, the group shows the cue that started and its note from `notes` (A 58),
  * and when the cue stack has faded in the cue and no press follows in its Fade in, the debug mode shows the values of that cue.
+ * The group "Next cue" shows the cue after it. Before each Go the test reads the group "Next cue": Go starts that cue, also Go from Cue 3, the last cue, which starts Cue 1 (A 146).
  */
 async function runsCues(page: Page, { engine, clock, recording }: Desk, debug: Locator, device: string, check: (checked: Checked) => void, notes: string[]) {
   const button = buttonOf(page, "Cue stack 1");
@@ -448,8 +460,10 @@ async function runsCues(page: Page, { engine, clock, recording }: Desk, debug: L
   for (const [at, { press, cue, ms }] of PRESSES.entries()) {
     pressed.push(await clock.now());
   await useLayout(page, "Show");
+    const shown = press === "Go" ? await nextOf(page, "Cue stack 1").textContent() : null;
     await stepOf(page, "Cue stack 1", press).click();
     await expectActive(page, "Cue stack 1", cue, notes);
+    if (shown !== null) await expect(activeOf(page, "Cue stack 1"), `Go starts the cue that the cell showed as next: ${shown}`).toHaveText(shown);
     await clock.advance(ms);
     await expectActive(page, "Cue stack 1", cue, notes);
     if (!PRESSES[at + 1]?.during) await expectOutput(engine, debug, CUES[cue].lit);
@@ -976,6 +990,9 @@ async function runsRefer(page: Page, { engine, clock, recording }: Desk, debug: 
 // Cue stack 3 to Cue stack 4, and Cue stack 2 to Cue stack 4 or to Cue stack 3. Remove of Cue stack 2 is refused. "Used by" in Execute shows the cues that refer to each cue stack.
 // The show file keeps each reference: after the desk opens it again, the options, the Used by lists, the refusals and the frames are the same. Then Remove of Cue stack 4 and of
 // Cue stack 3 is possible, and the Used by lists become empty.
+// CELL-NEXT-CUE (A 146): with Cue timing the cell of Cue stack 1 also has the group "Next cue" beside the group "Active cue" while the cue stack runs. It shows the cue that Go starts
+// next with its note, and after the last cue the next cue is Cue 1. Before each Go the test reads the group "Next cue": Go starts that cue, also Go from Cue 3, the last cue,
+// which starts Cue 1 with the frames of its Fade in at the output. A stopped cue stack and Chase timing have no group "Next cue", and the group follows a change of a note.
 // (A 59) The options of a cue stack have the list "Refer to cue stack" after the button "Record". The list has the name of each other cue stack of the show. A pick of a name adds
 // a cue after the last cue, and this cue refers to that cue stack, with the Fade in 0 s, the Hold 1 s and an empty note. The group of the cue shows the name of that cue stack.
 // (A 60) A cue that refers to a cue stack plays that cue stack, as a step of a QLC+ chaser plays its function. The cue stack starts with Cue 1 at the frame of the start of the cue,
@@ -984,7 +1001,7 @@ async function runsRefer(page: Page, { engine, clock, recording }: Desk, debug: 
 // for example, "Cue stack 4 refers to Cue stack 3.". The cue stack stays, and when it runs, it keeps on.
 // (A 62) Execute has the toggle button "Used by", as in the programmer (A 30). Press it, then the button of a cue stack: the region "Used by Cue stack 3" has one line for each cue
 // that refers to it, for example "Cue stack 4, Cue 2". The press does not start or stop the cue stack.
-test("set the Timing of Cue stack 1 to Cue timing in its options: Go and Back show in its cell in Execute, Cue stack 1 stays on Cue 1 until a press on Go or Back, each press fades each channel in the Fade in of the new cue, a channel that the new cue does not hold goes to the value below, and the colour wheel jumps; each Go makes Cue stack 1 the latest, so its colour takes control from a cue stack that started later; the show file keeps the timing; set Chase timing again: Go and Back go away and Cue stack 1 runs from cue to cue on time with the Fade in and the Hold of each cue; type a Note for each cue in the options: with Cue timing the cell of Cue stack 1 shows the active cue and its note while it runs, at each Go and Back, a stopped cue stack and Chase timing show none, and the show file keeps each note; pick a cue stack in the list Refer to cue stack in the options: the new cue plays the values of that cue stack, also after a change to it, the engine refuses a loop of references and Remove of a cue stack that a cue refers to, Used by in Execute shows the cues that refer to a cue stack, and the show file keeps each reference; with a Fade out of 2 s, Go on the stopped Cue stack 1 starts Cue 1, Go on the running Cue stack 1 starts Cue 2, and Go in the Fade out starts Cue 1 again, also two presses in one turn of the page, and each press sends one Go command that names no play; each press on Remove, then on a button, sends one command that names no play and removes the cue stack in one engine frame, also while it runs or fades out, and the show file keeps the result", { tag: ["@ACTION-DECISION", "@CUE-GO-BACK", "@CUE-NOTE", "@CUE-REFER", "@GO-STARTS-STACK", "@REMOVE-ONE-STEP", "@STACK-LABEL-FIT"] }, async ({ page, engine: ENGINE, show, reopen, network, clock, recording, check }, testInfo) => {
+test("set the Timing of Cue stack 1 to Cue timing in its options: Go and Back show in its cell in Execute, Cue stack 1 stays on Cue 1 until a press on Go or Back, each press fades each channel in the Fade in of the new cue, a channel that the new cue does not hold goes to the value below, and the colour wheel jumps; each Go makes Cue stack 1 the latest, so its colour takes control from a cue stack that started later; the show file keeps the timing; set Chase timing again: Go and Back go away and Cue stack 1 runs from cue to cue on time with the Fade in and the Hold of each cue; type a Note for each cue in the options: with Cue timing the cell of Cue stack 1 shows the active cue and its note while it runs, at each Go and Back, a stopped cue stack and Chase timing show none, and the show file keeps each note; the cell also shows the next cue and its note beside the active cue, after the last cue the next cue is Cue 1, and Go starts the cue that the cell shows as next, also Go from the last cue, which starts Cue 1 at the output; pick a cue stack in the list Refer to cue stack in the options: the new cue plays the values of that cue stack, also after a change to it, the engine refuses a loop of references and Remove of a cue stack that a cue refers to, Used by in Execute shows the cues that refer to a cue stack, and the show file keeps each reference; with a Fade out of 2 s, Go on the stopped Cue stack 1 starts Cue 1, Go on the running Cue stack 1 starts Cue 2, and Go in the Fade out starts Cue 1 again, also two presses in one turn of the page, and each press sends one Go command that names no play; each press on Remove, then on a button, sends one command that names no play and removes the cue stack in one engine frame, also while it runs or fades out, and the show file keeps the result", { tag: ["@ACTION-DECISION", "@CELL-NEXT-CUE", "@CUE-GO-BACK", "@CUE-NOTE", "@CUE-REFER", "@GO-STARTS-STACK", "@REMOVE-ONE-STEP", "@STACK-LABEL-FIT"] }, async ({ page, engine: ENGINE, show, reopen, network, clock, recording, check }, testInfo) => {
   await page.goto(`/?engine=ws://${ENGINE}/api`);
   await expect(page.getByTestId("status")).toHaveText("connected");
   /** Each command that the page sends for a press on Remove, then on a button, whatever the state of the cue stack and the answer of the engine (REMOVE-ONE-STEP). */

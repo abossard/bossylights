@@ -442,7 +442,13 @@ level: number,
  * The cue that the play shows, counted from 1 as in the commands: the picture shows
  * it (A 58).
  */
-cue: number, };
+cue: number, 
+/**
+ * The cue that Go starts next, counted from 1 as in the commands: the picture shows it
+ * (A 146). `None` when Go starts no cue. Only a picture has it: the tick sets it from
+ * the plan of the play when it publishes the state ([`Plays::with_next_cues`]).
+ */
+next: number | null, };
 
 export type PriorityLevel = "Low" | "Normal" | "High";
 

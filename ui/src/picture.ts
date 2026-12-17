@@ -223,10 +223,10 @@ const isLayouts = (layouts: unknown): boolean =>
     (each) => isObject(each) && typeof each.name === "string" && between(each.columns, 6, 16) && between(each.rows, 4, 12) && Array.isArray(each.regions) && each.regions.every((region) => isRegion(region, each.columns as number, each.rows as number)),
   );
 
-/** The fader of a cue stack reads the level of its play. */
+/** The fader of a cue stack reads the level of its play. The cell of a cue stack with Cue timing reads its cue and its next cue (A 58, A 146). */
 const isPlay = (play: unknown): boolean =>
   isObject(play) && isPlayId(play.play) && Number.isSafeInteger(play.look) &&
-  isLevel(play.priority) && isByte(play.level) && positive(play.cue) &&
+  isLevel(play.priority) && isByte(play.level) && positive(play.cue) && (play.next === null || positive(play.next)) &&
   (play.state === "Playing" || play.state === "Kept" || (isObject(play.state) && (isObject(play.state.Waiting) || isObject(play.state.FadingOut))));
 
 const singleTag = (value: unknown): value is Record<string, unknown> =>

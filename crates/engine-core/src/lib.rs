@@ -208,6 +208,16 @@ impl State {
         self
     }
 
+    /// The state for a picture: each play with the cue that Go starts next in it (A 146).
+    /// `cues` gives the number of cues that Go steps through in the plan of a play: `None`
+    /// for a plan with chase timing ([`Plays::with_next_cues`]).
+    pub fn with_next_cues(self, cues: impl Fn(PlayId) -> Option<u16>) -> Self {
+        Self {
+            plays: self.plays.with_next_cues(cues),
+            ..self
+        }
+    }
+
     /// Commits a switched schedule, carrying the old adapter status on reuse.
     pub fn commit_output_schedule(
         self,

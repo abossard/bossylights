@@ -62,6 +62,7 @@ Product terms only. A term is here when the operator sees it in the UI. Each ter
 | MIDI controller | A hardware unit with pads and faders. You use it to operate the desk. | Input |
 | Mode | One channel layout of a fixture type. | Mode |
 | Move | Put a control of Execute on another cell: press Move, the control, then a free cell. The free cell can be on another page. | none |
+| Next cue | The cue that Go starts next in a cue stack with cue timing. Execute shows it beside the Active cue. After the last cue it is Cue 1. | Next cue |
 | Note | The text that you write for a cue in the options of a cue stack. | Notes |
 | Only this cue | A choice of a palette line in the Update list. Confirm gives the cue the held value as its own value. The palette and the other cues stay as they are. | none |
 | Order | The setting of a cue stack with chase timing for the sequence of its cues. Loop: Cue 1 to the last cue, again and again. One time: Cue 1 to the last cue once, then the cue stack stops. Ping-pong: Cue 1 to the last cue and back, again and again. Random: a random cue that is not the cue before it. | Run Order |

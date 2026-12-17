@@ -133,11 +133,14 @@ const cueIn = (options: Locator, n: number) => options.getByRole("group", { name
 /** The text of the Active cue of the cell `cell`. */
 const activeOf = (cell: Locator) => cell.getByRole("group", { name: "Active cue", exact: true });
 
+/** The Next cue of the cell `cell`: it shows beside the Active cue (A 146). */
+const nextOf = (cell: Locator) => cell.getByRole("group", { name: "Next cue", exact: true });
+
 // NOTE-PLAN (M9, A 52, A 57): the plan of a cue stack keeps no note, and keeps the Fade out only for the order One time, for the stop after one round.
 // A change of a note, or of a Fade out in another order, does not compile the plans again: the cue stack that plays goes on with the output that it had,
 // and a stop takes the new Fade out. In the order One time the Fade out is in the plan, so the plan of the cue stack that plays changes with it:
 // the stop after one round takes the new Fade out. The test reads each frame of a fake DDP device in virtual time, and the debug mode of the output.
-test("change the Note of a cue and the Fade out of a cue stack while it plays: a Note of a cue with cue timing changes the Active cue and not the output, also in a cue that refers to another cue stack; a Fade out in the order Loop is the time of the next Stop; a Fade out in the order One time is the time of the stop after one round", { tag: ["@NOTE-PLAN", "@NOTE-PLAN-TEST"] }, async ({ page, engine: ENGINE, network, clock, recording, check }) => {
+test("change the Note of a cue and the Fade out of a cue stack while it plays: a Note of a cue with cue timing changes the Active cue and not the output, also in a cue that refers to another cue stack; a Fade out in the order Loop is the time of the next Stop; a Fade out in the order One time is the time of the stop after one round", { tag: ["@CELL-NEXT-CUE", "@NOTE-PLAN", "@NOTE-PLAN-TEST"] }, async ({ page, engine: ENGINE, network, clock, recording, check }) => {
   await page.goto(`/?engine=ws://${ENGINE}/api`);
   await expect(page.getByTestId("status")).toHaveText("connected");
 
@@ -177,6 +180,7 @@ test("change the Note of a cue and the Fade out of a cue stack while it plays: a
   await cellOf(page, "Cue stack 2").getByRole("button", { name: "Go", exact: true }).click();
   await clock.advance(100);
   await expect(activeOf(cellOf(page, "Cue stack 2"))).toHaveText("Cue 2");
+  await expect(nextOf(cellOf(page, "Cue stack 2"))).toHaveText("Cue 1");
   await expectOutput(ENGINE, debug, RED);
   await useLayout(page, "Show");
 
@@ -185,6 +189,7 @@ test("change the Note of a cue and the Fade out of a cue stack while it plays: a
   await type(cueIn(second, 2), "Note", "Solo");
   await clock.advance(1000);
   await expect(activeOf(cellOf(page, "Cue stack 2"))).toHaveText("Cue 2: Solo");
+  await expect(nextOf(cellOf(page, "Cue stack 2"))).toHaveText("Cue 1");
   await expectOutput(ENGINE, debug, RED);
   await useLayout(page, "Show");
   const afterRefer = await clock.now();
@@ -221,6 +226,7 @@ test("change the Note of a cue and the Fade out of a cue stack while it plays: a
   await type(cueIn(options, 2), "Note", "Chorus");
   await clock.advance(1000);
   await expect(activeOf(first)).toHaveText("Cue 1: Verse");
+  await expect(nextOf(first)).toHaveText("Cue 2: Chorus");
   await expectOutput(ENGINE, debug, RED);
   await useLayout(page, "Show");
   const afterNote = await clock.now();
@@ -233,6 +239,7 @@ test("change the Note of a cue and the Fade out of a cue stack while it plays: a
   await first.getByRole("button", { name: "Go", exact: true }).click();
   await clock.advance(100);
   await expect(activeOf(first)).toHaveText("Cue 2: Chorus");
+  await expect(nextOf(first)).toHaveText("Cue 1: Verse");
   await expectOutput(ENGINE, debug, BLUE);
   await useLayout(page, "Show");
 

@@ -327,11 +327,18 @@ pub struct CueStep {
     pub at: Option<Duration>,
 }
 
+/// The cue that Go starts after the cue `cue` of a cue stack with cue timing and `cues`
+/// cues, both counted from 0: the next cue, and after the last cue Cue 1 (A 56, A 146).
+pub fn next_cue(cue: u16, cues: u16) -> u16 {
+    cue.saturating_add(1) % cues.max(1)
+}
+
 /// A play on the tick thread: which look, its priority level, where it is, its start order,
 /// the elapsed count of the clock at its start (its own beat is the clock's less this), the
 /// time of its start (its Fade in counts from it), whether it has no Fade in (A 42), when
 /// the press on a button that started it becomes a long press (A 42), how much of the
-/// intensity of its cue shows, 255 full (A 45), and its cue with cue timing (A 55). A waiting play takes its order and start at its launch; until then `order` is
+/// intensity of its cue shows, 255 full (A 45), its cue with cue timing (A 55), and in a
+/// picture the cue that Go starts next (A 146). A waiting play takes its order and start at its launch; until then `order` is
 /// its request's.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
 #[cfg_attr(feature = "ts", derive(ts_rs::TS))]
@@ -365,6 +372,12 @@ pub struct Play {
     #[serde(rename = "cue", serialize_with = "in_cues")]
     #[cfg_attr(feature = "ts", ts(rename = "cue", type = "number"))]
     pub step: CueStep,
+    /// The cue that Go starts next, counted from 1 as in the commands: the picture shows it
+    /// (A 146). `None` when Go starts no cue. Only a picture has it: the tick sets it from
+    /// the plan of the play when it publishes the state ([`Plays::with_next_cues`]).
+    #[serde(serialize_with = "in_next_cues")]
+    #[cfg_attr(feature = "ts", ts(type = "number | null"))]
+    pub next: Option<u16>,
 }
 
 impl Play {
@@ -375,10 +388,31 @@ impl Play {
             PlayState::Playing | PlayState::Kept | PlayState::FadingOut { .. }
         )
     }
+
+    /// Whether Go and Back step it: it plays. A play that waits for its Start, that is kept
+    /// or that is in its Fade out does not step (A 55, A 56).
+    pub fn steps(&self) -> bool {
+        self.state == PlayState::Playing
+    }
+
+    /// The cue, counted from 0, that Go starts in it when its plan has cue timing with
+    /// `cues` cues ([`next_cue`]). `None` when Go starts no cue: its plan has chase timing
+    /// (`cues` is `None`), or it does not step.
+    pub fn next_cue(&self, cues: Option<u16>) -> Option<u16> {
+        cues.filter(|_| self.steps())
+            .map(|cues| next_cue(self.step.cue, cues))
+    }
 }
 
 fn in_cues<S: serde::Serializer>(step: &CueStep, serializer: S) -> Result<S::Ok, S::Error> {
     serializer.serialize_u32(u32::from(step.cue) + 1)
+}
+
+fn in_next_cues<S: serde::Serializer>(
+    next: &Option<u16>,
+    serializer: S,
+) -> Result<S::Ok, S::Error> {
+    next.map(|cue| u32::from(cue) + 1).serialize(serializer)
 }
 
 fn in_beats<S: serde::Serializer>(count: &BeatTime, serializer: S) -> Result<S::Ok, S::Error> {
@@ -450,6 +484,7 @@ impl Plays {
                 long_press: None,
                 level,
                 step: CueStep::default(),
+                next: None,
             });
         }
         self.launch(clock, launches);
@@ -559,7 +594,7 @@ impl Plays {
     /// the last cue Cue 1, if it plays (A 55, A 56). It takes the start order `order`: it is
     /// the latest (M17). Whether it did.
     pub fn go(&mut self, play: PlayId, cues: u16, now: Duration, order: u64) -> bool {
-        self.step(play, now, |cue| cue.saturating_add(1) % cues.max(1))
+        self.step(play, now, |cue| next_cue(cue, cues))
             .map(|stepped| stepped.order = order)
             .is_some()
     }
@@ -584,7 +619,7 @@ impl Plays {
             .0
             .get_mut(play.slot())?
             .as_mut()
-            .filter(|now| now.play == play && now.state == PlayState::Playing)?;
+            .filter(|now| now.play == play && now.steps())?;
         stepped.step = CueStep {
             cue: next(stepped.step.cue),
             at: Some(now.saturating_sub(stepped.begun)),
@@ -658,6 +693,16 @@ impl Plays {
     /// The plays, by slot: waiting, playing or kept.
     pub fn iter(&self) -> impl Iterator<Item = &Play> {
         self.0.iter().flatten()
+    }
+
+    /// The plays for a picture, each with the cue that Go starts next in it
+    /// ([`Play::next_cue`], A 146). `cues` gives the number of cues that Go steps through in
+    /// the plan of a play: `None` for a plan with chase timing.
+    pub fn with_next_cues(mut self, cues: impl Fn(PlayId) -> Option<u16>) -> Self {
+        for play in self.0.iter_mut().flatten() {
+            play.next = play.next_cue(cues(play.play));
+        }
+        self
     }
 
     /// The plays the Mixer hears, playing, kept or in their Fade out, from the lowest: by

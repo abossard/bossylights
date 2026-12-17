@@ -103,6 +103,24 @@ function GroupMasterFader(props: { engine: Engine; session: Accessor<symbol | un
   return <Fader label={masterName(props.group)} most={100} value={level.read(masterPercent(reported()))} off={props.engine.ready() ? undefined : ENGINE_GONE} onChange={change} />;
 }
 
+/** A cue of a cue stack with Cue timing, by its number from 1, with its note. */
+type Cue = { cue: number; note: string };
+
+/**
+ * The text of a cue in its cell: "Cue 2: Chorus", or "Cue 2" when the note is empty (A 58). The number and the note are two parts:
+ * in a narrow cell only the note gets shorter, so that the cue number shows in full (A 146).
+ */
+function CueText(props: Cue) {
+  return (
+    <>
+      <span class="execute-cue-number">{`Cue ${props.cue}`}</span>
+      <Show when={props.note !== ""}>
+        <span class="execute-cue-note">{`: ${props.note}`}</span>
+      </Show>
+    </>
+  );
+}
+
 /** The tools of the desk: Arrange, and the tools of Execute: Move, as the MOVE key of MagicQ, Cue stack options, as SET in MagicQ (A 27), Remove and Used by (A 62). */
 type Tool = "arrange" | "move" | "options" | "remove" | "usedBy";
 
@@ -146,7 +164,8 @@ type OptionField = "columns" | "rows" | "fadeOut" | "soloGroup" | `fadeIn ${numb
  * The setting "Timing" gives Chase timing or Cue timing (A 54). A new cue stack has Chase timing.
  * With Cue timing, the cell of the cue stack also has "Go" and "Back": Go starts the next cue and Back the cue before (A 55, A 56).
  * Go starts a cue stack that is stopped with Cue 1. Back does nothing then.
- * While the cue stack runs, the cell also has the group "Active cue" with the cue that the last Go or Back started and its note (A 58).
+ * While the cue stack runs, the cell also has the group "Active cue" with the cue that the last Go or Back started and its note (A 58),
+ * and beside it the group "Next cue" with the cue that Go starts next and its note. After the last cue the next cue is Cue 1 (A 146).
  * The setting "Order" gives the sequence of the cues: Loop, One time, Ping-pong or Random (A 52). A new cue stack has Loop.
  * The setting "Speed" gives Half, Normal or Double (A 132). A new cue stack has Normal. At Half the Fade in and the Hold of each cue take twice as long, at Double half as long. The fields of the cues keep the times that you typed.
  * The field "Default Fade out" gives the Fade out of each new cue stack (A 41).
@@ -233,13 +252,19 @@ export function Execute(props: { engine: Engine; mode: Signal<Mode | undefined>;
   };
   /** Whether the cue stack `look` has Cue timing: its cell has Go and Back (A 54). */
   const stepsCues = (look: number) => props.engine.picture()?.timings.find((each) => each.look === look)?.timing === "Cue";
-  /** The text of the group "Active cue" of the cue stack `look`: the cue of its play and the note of the cue, for example "Cue 2: Chorus". `undefined` when the cell has no such group (A 58). */
-  const activeOf = (look: number): string | undefined => {
+  /**
+   * The cues of the groups "Active cue" and "Next cue" of the cue stack `look`, each with its note: the cue of its play (A 58), and the cue that the engine reports as next,
+   * the cue that Go starts (A 146). The play has no next cue when Go starts no cue, for example while it waits for its Start. `undefined` when the cell has no such groups.
+   */
+  const cuesOf = (look: number): { active: Cue; next: Cue | undefined } | undefined => {
     const play = runs(look)[0];
     if (play === undefined || !stepsCues(look)) return undefined;
-    const row = props.engine.picture()?.looks.filter((each) => each.look === look)[play.cue - 1];
-    const note = row !== undefined && "cue" in row ? row.cue.note : "";
-    return note === "" ? `Cue ${play.cue}` : `Cue ${play.cue}: ${note}`;
+    const rows = props.engine.picture()?.looks.filter((each) => each.look === look) ?? [];
+    const cueAt = (cue: number): Cue => {
+      const row = rows[cue - 1];
+      return { cue, note: row !== undefined && "cue" in row ? row.cue.note : "" };
+    };
+    return { active: cueAt(play.cue), next: play.next === null ? undefined : cueAt(play.next) };
   };
   /** Go: the engine starts the next cue of the cue stack `look`. A cue stack that is stopped, or in its Fade out, starts with Cue 1 (A 56). */
   const go = (look: number) => void send([{ Go: { look } }]);
@@ -563,8 +588,21 @@ export function Execute(props: { engine: Engine; mode: Signal<Mode | undefined>;
                               <Button label="Go" {...offWith(off())} onPress={() => go(stack().look)} />
                               <Button label="Back" {...offWith(off())} onPress={() => back(stack().look)} />
                             </div>
-                            <Show when={activeOf(stack().look)}>
-                              {(text) => <div class="execute-active" role="group" aria-label="Active cue">{text()}</div>}
+                            <Show when={cuesOf(stack().look)}>
+                              {(cues) => (
+                                <div class="execute-cues">
+                                  <div class="execute-active" role="group" aria-label="Active cue">
+                                    <CueText {...cues().active} />
+                                  </div>
+                                  <Show when={cues().next}>
+                                    {(next) => (
+                                      <div class="execute-next" role="group" aria-label="Next cue">
+                                        <CueText {...next()} />
+                                      </div>
+                                    )}
+                                  </Show>
+                                </div>
+                              )}
                             </Show>
                           </Show>
                         </div>

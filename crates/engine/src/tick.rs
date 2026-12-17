@@ -585,12 +585,22 @@ impl Ticker {
                     ref applied,
                     ref revision,
                     ref channels,
+                    ref plans,
                     ..
                 } = *self;
+                // The cue that Go starts next in each play, from the plan that it plays (A 146).
+                let cue_steps = |play: PlayId| {
+                    plans
+                        .get(play.slot())?
+                        .as_ref()
+                        .filter(|version| version.play == play)?
+                        .plan
+                        .cue_steps()
+                };
                 hand.fill(
                     asked,
                     Publication {
-                        state: *state,
+                        state: state.with_next_cues(cue_steps),
                         universes: *universes,
                         held,
                         holds,
@@ -720,7 +730,7 @@ impl Ticker {
         if self
             .state
             .play_at(slot)
-            .is_some_and(|now| now.play == play && now.state == PlayState::Playing)
+            .is_some_and(|now| now.play == play && now.steps())
             && let Some(pressed) = self.pressed.get_mut(slot)
         {
             pressed.take(slot, &self.channels, &self.played[..]);
