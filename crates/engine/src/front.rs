@@ -11,6 +11,7 @@ use rig::{FieldPlan, PatchEffect, Whole};
 
 mod opening;
 mod show;
+mod update;
 use opening::{
     Abandon, Abandoned, DeviceSource, Lease, Opener, Recovery, Retry, Unfinished, free_elsewhere,
     on_their_way,
@@ -66,6 +67,11 @@ pub struct Sender {
     patch: Arc<Patch>,
     /// The saved looks. Shared with readers as they are: a change makes new ones.
     looks: Arc<Looks>,
+    /// The patch and the looks as `BeginUpdate` found them, while an Update is under way
+    /// (UPDATE-UNDO).
+    updating: Option<(Arc<Patch>, Arc<Looks>)>,
+    /// What each kept Update changed, as it was before it: the last at the end.
+    updates: Vec<update::Taken>,
     /// The level of each group master slot of `patch`, as the tick has it once it applied
     /// every command sent: full where the patch has no group master.
     group_masters: [u8; GROUP_MASTERS],
@@ -438,6 +444,12 @@ enum Change {
         property: Property,
         runs: Vec<LightRun>,
     },
+    /// The stores that follow are one Update, until `KeepUpdate` (UPDATE-UNDO).
+    BeginUpdate,
+    /// The stores since `BeginUpdate` are one change that `UndoUpdate` takes back.
+    KeepUpdate,
+    /// The cues and the palettes of the last kept Update as they were before it.
+    UndoUpdate,
     /// The positions that the programmer holds on the lights of `runs`, read when the
     /// change is admitted, as the position palette `name`.
     PositionPalette {
@@ -812,6 +824,9 @@ impl Base {
                 property,
                 runs: self.patch.runs(target)?,
             },
+            LookCommand::BeginUpdate => Change::BeginUpdate,
+            LookCommand::KeepUpdate => Change::KeepUpdate,
+            LookCommand::UndoUpdate => Change::UndoUpdate,
             LookCommand::ReferCue { look, to } => {
                 let looks = self.looks.refer(look, to, &self.patch)?;
                 self.patch.fits_looks(looks.rows())?;
@@ -1154,6 +1169,8 @@ impl Sender {
                 Whole(|kind| outputs::limits(kind).whole),
             )),
             looks: Arc::new(Looks::new()),
+            updating: None,
+            updates: Vec::new(),
             group_masters: [u8::MAX; GROUP_MASTERS],
             locked: false,
             plays: std::array::from_fn(|_| None),
@@ -1509,6 +1526,7 @@ impl Sender {
                     }
                 }
                 self.looks = Arc::new(looks);
+                self.forget_look(look);
                 Begun::Queued
             }
             Change::Record => self.record_cue()?,
@@ -1519,6 +1537,15 @@ impl Sender {
                 property,
                 runs,
             } => self.update_cue((look, cue), property, &runs)?,
+            Change::BeginUpdate => {
+                self.begin_update();
+                Begun::Queued
+            }
+            Change::KeepUpdate => {
+                self.keep_update()?;
+                Begun::Queued
+            }
+            Change::UndoUpdate => self.undo_update()?,
             Change::PositionPalette { name, runs } => self.store_positions(name, &runs)?,
             Change::Layout { .. } if self.locked => return Err(Refusal::Locked),
             Change::Layout { looks } | Change::Options { looks } => {

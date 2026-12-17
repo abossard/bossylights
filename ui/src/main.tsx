@@ -280,7 +280,7 @@ function App() {
             <Why engine={engine} channel={channel[0]()} />
           </Pane>
           <Pane view="Programmer">
-            <Programmer engine={engine} selection={[selection, setSelection]} fade={fade} />
+            <Programmer engine={engine} selection={[selection, setSelection]} fade={fade} updated={undo.updated} />
           </Pane>
           <Show when={arranging()}>
             <FreeCells layout={shown} arrangement={arrangement} />

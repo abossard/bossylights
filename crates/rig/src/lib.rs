@@ -57,7 +57,9 @@ pub mod writer;
 
 pub use capabilities::supports;
 pub use fields::LightFields;
-pub use patch::{Limit, PaletteNumbers, Patch, PatchEffect, Placed, Unplaced, WaveBinding, Whole};
+pub use patch::{
+    Limit, PaletteNumbers, PalettesWas, Patch, PatchEffect, Placed, Unplaced, WaveBinding, Whole,
+};
 pub use table::{FieldPlan, Targets, Words};
 
 use capabilities::Wheels;

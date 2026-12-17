@@ -2,15 +2,12 @@ import { createMemo, createSignal, createUniqueId, For, Show, type Accessor } fr
 import type { Engine } from "./engine";
 import type { Command, StoredLayout, View } from "./engine-api";
 import { type Axis, type Cell, deskLayout, freeCells, hideView, isDesk, layoutsOf, moveView, nextNumber, putView, regionOf, showView, sizeGrid, sizeView, VIEWS } from "./layouts";
-import { commandError, commandFeedback, type ConnectedControl } from "./PlaybackControls";
+import { commandError, commandFeedback, type ConnectedControl, NO_CHANGE } from "./PlaybackControls";
 import { Button, Field, offWith } from "./kit/index";
 import { ENGINE_GONE } from "./kit/situations";
 
 /** What the desk says while Lock is on and the operator tries to change the layout. */
 const LAYOUT_LOCKED = "The layout is locked.";
-
-/** What Undo says while it has no change to take back. */
-const NO_CHANGE = "No change to undo";
 
 /** The desk keeps this number of changes while it is open (A 92). */
 const MOST_UNDO = 50;
@@ -113,14 +110,21 @@ export function createLayoutStore(props: {
 
 export type LayoutStore = ReturnType<typeof createLayoutStore>;
 
+/** The mark in the changes of Undo for an Update that Confirm stored: the engine keeps what it changed (A 124). */
+const UPDATE = "update";
+
 /**
- * Undo (A 91, A 92): the layouts as they showed before each change, the last one at the end. The desk keeps the last 50 while it is open.
- * `keep` is called before a change of the layout that shows. A press on Undo takes back the last change: `restore` shows that layout, with its changes that are not stored.
+ * Undo (A 91, A 92, A 124): the changes that it takes back, the last one at the end. The desk keeps the last 50 while it is open.
+ * A change of the layout is the layout as it showed before the change. `keep` is called before a change of the layout that shows. A press on Undo takes back the last change: `restore` shows that layout, with its changes that are not stored.
+ * An Update that Confirm stored is a change too (`updated`): a press on Undo asks the engine to give the cues and the palettes of that Update back as they were.
  * The desk refuses Undo while Lock is on and keeps its changes. A layout that the operator removes takes its changes out, and Rename gives them the new name.
  */
 export function createUndo(props: { engine: Engine; shown: Accessor<StoredLayout | undefined>; restore: (layout: StoredLayout) => void }) {
-  const [before, setBefore] = createSignal<readonly StoredLayout[]>([]);
+  const [before, setBefore] = createSignal<readonly (StoredLayout | typeof UPDATE)[]>([]);
   const [reason, setReason] = createSignal("");
+  const add = (change: StoredLayout | typeof UPDATE) => setBefore((list) => [...list, change].slice(-MOST_UNDO));
+  /** The engine gives the cues and the palettes of the last Update back as they were. */
+  const giveBack = async () => setReason(commandError(await props.engine.command("UndoUpdate")) ?? "");
   return {
     reason,
     /** A change is there to take back. */
@@ -130,17 +134,20 @@ export function createUndo(props: { engine: Engine; shown: Accessor<StoredLayout
     /** The layout that shows is a change that Undo takes back. */
     keep: () => {
       const layout = props.shown();
-      if (layout) setBefore((list) => [...list, layout].slice(-MOST_UNDO));
+      if (layout) add(layout);
     },
-    renamed: (from: string, to: string) => setBefore((list) => list.map((each) => (each.name === from ? { ...each, name: to } : each))),
-    removed: (name: string) => setBefore((list) => list.filter((each) => each.name !== name)),
+    /** The Update that Confirm stored is a change that Undo takes back. */
+    updated: () => add(UPDATE),
+    renamed: (from: string, to: string) => setBefore((list) => list.map((each) => (each !== UPDATE && each.name === from ? { ...each, name: to } : each))),
+    removed: (name: string) => setBefore((list) => list.filter((each) => each === UPDATE || each.name !== name)),
     press: () => {
       setReason("");
       if (props.engine.picture()?.locked ?? false) return setReason(LAYOUT_LOCKED);
       const last = before().at(-1);
       if (!last) return;
       setBefore((list) => list.slice(0, -1));
-      props.restore(last);
+      if (last === UPDATE) void giveBack();
+      else props.restore(last);
     },
   };
 }

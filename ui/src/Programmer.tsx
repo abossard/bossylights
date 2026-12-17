@@ -213,7 +213,7 @@ function fixtureToMove(group: Grouped, fixtures: readonly number[]): number | un
 }
 
 /** The programmer: select fixtures or a group, then set their intensity by hand. A press on a fixture adds it to the selection; "Store group" keeps the selection as a group with the name in "Group name". A press on a group button shows the grid of the group until a press on another group button. A press on a cell of a fixture selects the fixture as its button does. A press on a free cell selects the cell, and "Move fixture" moves the one selected fixture there. "Columns" and "Rows" set the size of the grid. "Store colour palette" stores the colour of the first selected fixture as a colour palette with the name in "Palette name". A press on a colour palette button gives the selection the colour of the palette. "Store position palette" stores the pan and tilt of each selected fixture as a position palette with the name in "Palette name". A press on a position palette button gives each selected fixture that is in the palette its own position. "Fade" holds a time in seconds. Its first value is 0 s. Each fade channel of a palette goes from the output to the palette in that time, and wheels, shutter and macro channels jump. "Release" in the bar lets go in the same time: each fade channel goes from the output to the value below. When the first selected fixture has pan and tilt, a Pan and a Tilt fader in degrees show. When it has colour mixing, a Red, a Green and a Blue fader in percent show. Each fader shows the value that the engine holds for the first selected fixture, and its thumb is pink while the programmer holds that value, also at 0. Record stores the values of the programmer as a cue in a new cue stack, starts it, releases the programmer and clears the selection. While "Used by" is pressed, a press on a palette button shows the Used by list of the palette and does not apply it. */
-export function Programmer(props: { engine: Engine; selection: Signal<Selection>; fade: Signal<number> }) {
+export function Programmer(props: { engine: Engine; selection: Signal<Selection>; fade: Signal<number>; updated: () => void }) {
   const [selection, setSelection] = props.selection;
   const [name, setName] = createSignal("");
   const [paletteName, setPaletteName] = createSignal("");
@@ -327,10 +327,15 @@ export function Programmer(props: { engine: Engine; selection: Signal<Selection>
     setChoices({});
     setUpdating(shown);
   };
-  /** A press on Confirm: each held value goes into its palette or its cue as its choice says, and the list closes. The programmer keeps its values (A 119, A 122). */
+  /**
+   * A press on Confirm: each held value goes into its palette or its cue as its choice says, and the list closes. The programmer keeps its values (A 119, A 122).
+   * The stores are one change that Undo takes back (A 124): the engine keeps it when the stores changed a cue or a palette.
+   */
   const confirm = async () => {
     const colourOf = (light: number) => props.engine.picture()?.lights.find((each) => each.light === light)?.colour;
+    await props.engine.command("BeginUpdate");
     const replies = await Promise.all(updateCommands(updateLinesNow(), choiceOf, colourOf).map((command) => props.engine.command(command)));
+    if (commandError(await props.engine.command("KeepUpdate")) === undefined) props.updated();
     const why = replies.map(commandError).find((each) => each !== undefined);
     setReason(why ?? "");
     if (why === undefined) setUpdating(undefined);

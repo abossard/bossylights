@@ -638,6 +638,40 @@ impl Looks {
         }
     }
 
+    /// The rows, as they are in `before`, of each look that `before` holds with other rows
+    /// than these (UPDATE-UNDO). A look that `before` does not hold is not in it.
+    pub fn rows_changed_since(&self, before: &Self) -> Vec<(u16, Arc<[SavedLook]>)> {
+        before
+            .saved
+            .iter()
+            .filter(|(look, was)| {
+                self.saved
+                    .get(look)
+                    .is_some_and(|now| !Arc::ptr_eq(now, was) && now != *was)
+            })
+            .map(|(look, was)| (*look, Arc::clone(was)))
+            .collect()
+    }
+
+    /// The looks with `back` for their looks, the whole graph compiled against `patch`: a
+    /// palette that came back changes each cue that refers to it. A look that these looks
+    /// do not hold stays out: it is gone (UPDATE-UNDO).
+    pub fn with_rows_back(
+        &self,
+        back: &[(u16, Arc<[SavedLook]>)],
+        patch: &Patch,
+    ) -> Result<Self, Refusal> {
+        let mut next = self.clone();
+        for (look, rows) in back {
+            if let Some(kept) = next.saved.get_mut(look) {
+                *kept = Arc::clone(rows);
+            }
+        }
+        let roots = next.saved.keys().copied().collect();
+        next.recompile(patch, &roots, true)?;
+        Ok(next)
+    }
+
     /// The looks with the rows `rows` for `look`, and each look that refers to it compiled
     /// again.
     fn replace(&self, look: u16, rows: Arc<[SavedLook]>, patch: &Patch) -> Result<Self, Refusal> {

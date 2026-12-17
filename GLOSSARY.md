@@ -98,7 +98,7 @@ Product terms only. A term is here when the operator sees it in the UI. Each ter
 | Tilt | The movement of a fixture up and down, in degrees. | Tilt |
 | Timing | The setting of a cue stack: Chase timing or Cue timing. | none |
 | Toggle | The setting of a button: each press starts or stops its cue stack. | Toggle |
-| Undo | Take back the last change of the layout that shows. | none |
+| Undo | Take back the last change: a change of the layout that shows, or an Update that Confirm stored. | none |
 | Universe | One DMX line with 512 channels. | Universe |
 | Update | Store a value of the programmer back into the cue or the palette that it came from. | none |
 | Used by | The list of all cues and cue stacks that refer to a palette, a group, an FX or a cue stack. | none |

@@ -55,6 +55,12 @@ pub enum LookCommand {
         target: crate::Target,
         property: crate::Property,
     },
+    /// The stores that follow are one Update, until `KeepUpdate` (UPDATE-UNDO).
+    BeginUpdate,
+    /// The stores since `BeginUpdate` are one change that `UndoUpdate` takes back.
+    KeepUpdate,
+    /// The cues and the palettes of the last kept Update as they were before it.
+    UndoUpdate,
     /// A new cue after the last cue of the cue stack `look` that refers to the cue stack
     /// `to` (A 59).
     ReferCue {

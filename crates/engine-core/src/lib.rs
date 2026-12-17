@@ -638,6 +638,19 @@ pub enum Command {
         target: Target,
         property: Property,
     },
+    /// Update (UPDATE-UNDO, A 124): the stores that follow, `UpdateCue`, `SetColourPalette`
+    /// and `SetPositionPalette`, are one change, until `KeepUpdate`. The cues and the palettes
+    /// as they are now are what `UndoUpdate` gives back.
+    BeginUpdate,
+    /// Update (UPDATE-UNDO, A 124): the stores since `BeginUpdate` are one change that
+    /// `UndoUpdate` takes back. Refused with `NothingToUndo` when they changed no cue and no
+    /// palette.
+    KeepUpdate,
+    /// Update (UPDATE-UNDO, A 124): take back the last change that `KeepUpdate` kept. Each cue
+    /// and each palette that it changed has its rows and its value from before, with each
+    /// reference to a palette. A cue or a palette that no change of it touched stays.
+    /// Refused with `NothingToUndo` when no change is kept.
+    UndoUpdate,
     /// Add a cue after the last cue of the cue stack `look` that refers to the cue stack
     /// `to` and plays it (M4, A 59). The new cue has a Fade in of 0 s and a Hold of 1 s.
     /// Refused with `LookCycle` when the cue makes a loop of references (A 61). The cue
@@ -846,6 +859,7 @@ impl Command {
             | Self::Record
             | Self::RecordCue { .. }
             | Self::UpdateCue { .. }
+            | Self::UndoUpdate
             | Self::ReferCue { .. }
             | Self::MoveButton { .. }
             | Self::SetButtonSize { .. }
@@ -900,6 +914,8 @@ impl Command {
             | Self::Back { .. }
             | Self::StopLook { .. }
             | Self::ReleaseHold { .. }
+            | Self::BeginUpdate
+            | Self::KeepUpdate
             | Self::SetInternalTempo { .. }
             | Self::TapTempo
             | Self::ReleaseTempo => Kind::Free,

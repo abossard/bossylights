@@ -146,6 +146,21 @@ pub struct PaletteNumbers {
     pub position: Option<u16>,
 }
 
+/// The palettes that a change made other, each as it was before the change (UPDATE-UNDO):
+/// [`Patch::palettes_changed_since`] makes it, [`Patch::with_palettes_back`] uses it.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct PalettesWas {
+    colours: Vec<NamedColour>,
+    positions: Vec<NamedPositions>,
+}
+
+impl PalettesWas {
+    /// No palette is other.
+    pub const fn is_empty(&self) -> bool {
+        self.colours.is_empty() && self.positions.is_empty()
+    }
+}
+
 /// A position palette: the position of each light that it holds (M8).
 #[derive(Clone, Debug, PartialEq, Eq)]
 struct NamedPositions {
@@ -1328,6 +1343,56 @@ impl Patch {
         {
             Some(made) => *made = palette,
             None => patch.position_palettes.push(palette),
+        }
+        patch
+    }
+
+    /// Each palette of `before` that this patch holds with another value, as it was in
+    /// `before` (UPDATE-UNDO). A palette that `before` does not hold is not in it.
+    #[must_use]
+    pub fn palettes_changed_since(&self, before: &Self) -> PalettesWas {
+        PalettesWas {
+            colours: before
+                .palettes
+                .iter()
+                .filter(|was| {
+                    self.palettes
+                        .iter()
+                        .any(|now| now.name == was.name && now != *was)
+                })
+                .cloned()
+                .collect(),
+            positions: before
+                .position_palettes
+                .iter()
+                .filter(|was| {
+                    self.position_palettes
+                        .iter()
+                        .any(|now| now.name == was.name && now != *was)
+                })
+                .cloned()
+                .collect(),
+        }
+    }
+
+    /// This patch with each palette of `was` as it was. A palette keeps its number, so each
+    /// cue that refers to it by number refers to it still.
+    #[must_use]
+    pub fn with_palettes_back(&self, was: &PalettesWas) -> Self {
+        let mut patch = self.clone();
+        for back in &was.colours {
+            if let Some(made) = patch.palettes.iter_mut().find(|p| p.name == back.name) {
+                *made = back.clone();
+            }
+        }
+        for back in &was.positions {
+            if let Some(made) = patch
+                .position_palettes
+                .iter_mut()
+                .find(|p| p.name == back.name)
+            {
+                *made = back.clone();
+            }
         }
         patch
     }

@@ -69,6 +69,9 @@ export function commandFeedback(props: ConnectedControl) {
   return { reason, clear, send };
 }
 
+/** What Undo says while it has no change to take back. */
+export const NO_CHANGE = "No change to undo";
+
 export function commandError(reply: Reply | undefined): string | undefined {
   if (!reply) return "The engine disconnected before answering.";
   if (reply === "Stopping") return "The engine is stopping.";
@@ -80,6 +83,7 @@ export function commandError(reply: Reply | undefined): string | undefined {
   if (reason === "NoSuchLook") return "This look is no longer in the show.";
   if (reason === "WorkLimit") return "This command exceeds the engine's work limit.";
   if (reason === "EmptyProgrammer") return "The programmer holds no value.";
+  if (reason === "NothingToUndo") return NO_CHANGE;
   if (typeof reason === "object" && "TooManyEntries" in reason) return "The programmer holds too many different values for one cue.";
   if (typeof reason === "object" && "TooManyGroupMasters" in reason) return `The desk has at most ${reason.TooManyGroupMasters.most} group masters.`;
   if (reason === "NoSuchLayout") return "This layout is no longer in the show file.";

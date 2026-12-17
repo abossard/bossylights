@@ -490,6 +490,9 @@ impl Project {
                     target,
                     property,
                 }),
+                Command::BeginUpdate => look_effect(LookCommand::BeginUpdate),
+                Command::KeepUpdate => look_effect(LookCommand::KeepUpdate),
+                Command::UndoUpdate => look_effect(LookCommand::UndoUpdate),
                 Command::ReferCue { look, to } => look_effect(LookCommand::ReferCue { look, to }),
                 Command::MoveButton { look, page, cell } => {
                     look_effect(LookCommand::MoveButton { look, page, cell })

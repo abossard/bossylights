@@ -190,6 +190,8 @@
   "e2e/live-press.spec.ts": "65c15801b7a2f33b819c225e7f6be3ef107c6d1917dda9d5eaa77f3994a2e708",
   "e2e/ports.ts": "11d8c518114bcd31db72bdb560cd33a0b4e19ae513c2d0ea1cc9304434e43bbf",
   "e2e/programs.ts": "75e162123b804752ef01c0ab95620c4f2e1f3a936f6c20c33ca22114baa8d624",
+  "e2e/recordings/virtualdj-os2l.commands.tsv": "f2678c5683163f459bec6f4f493f774516ced4081d0dc5538cd70fd1e55ab0ef",
+  "e2e/recordings/virtualdj-os2l.tsv": "6f9691fd72917a2443440b0c3166553f41e66e7b0c1140409cb96fa1e3a61b37",
   "e2e/report.ts": "55b53e0177fd1c9afe59b8d13552f04f36c6e93184e3886242a71f0ffc2c92d1",
   "e2e/rust-tests.ts": "004d920b028ba1a6dcc2c79270f20d19d246239e15e41c0db2eafebc9e463dd4",
   "e2e/shell.spec.ts": "af43a2299d6eb64e8bb7d899de914565ebde85c9255d7853e7c6adf1f2d4ffcd",
@@ -229,7 +231,7 @@
   "e2e/workflows/test-limits-server.spec.ts": "04c5bc4cb755589897d528e0505e48ab62ef442d3030ff0f00ccaf678672f7bb",
   "e2e/workflows/test-limits-ui.spec.ts": "e69926a1cd0f55c0c7f07c34dba460d1e9ef130ce458c4031d75203d2b6afc17",
   "e2e/workflows/universe-default.spec.ts": "22a7e09de272a0307d3bbc9fdc5561afe28dfec91f1a371c40b8e9e7277f9017",
-  "e2e/workflows/update.spec.ts": "fb3eac48376c2273e31cfcdad38593a85a97863e6f6b70b8cdf3ffac95faba5d",
+  "e2e/workflows/update.spec.ts": "56a1c6e37c1033cc8b5ec324122d3406bf648e20acfc73aeefa5a4a72cb86d55",
   "e2e/workflows/why-view.spec.ts": "afb8699ee83709c2a1f8967a7c253851a526d6d5a7f607dd83b759b0584eaa3a",
   "e2e/workflows/work-reserve.spec.ts": "5a331560da1c3cb2cdf60ea05afd7d4725168a2ff1efddd09853d002223e1754"
 }
