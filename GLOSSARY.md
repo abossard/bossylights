@@ -13,6 +13,7 @@ Product terms only. A term is here when the operator sees it in the UI. Each ter
 | Blackout | The intensity of all fixtures goes to zero. Fog, positions and wheels stay as they are. | Blackout |
 | Button | A control in Execute that starts or stops a cue stack. | Button |
 | Change the palette | A choice of a palette line in the Update list. Confirm stores the held value into the palette, and each cue that refers to the palette gives the new value. | none |
+| Changed attributes | The first Record option. Record stores only the attributes that you changed in the programmer. | none |
 | Channel | One DMX value from 0 to 255 that a fixture reads. | Channel |
 | Channel group | A named set of channels that one fader controls. | Channel Group |
 | Chase timing | The setting of a cue stack that runs from cue to cue on time. | Chaser |
@@ -34,6 +35,7 @@ Product terms only. A term is here when the operator sees it in the UI. Each ter
 | Fixture options | The settings of one fixture: exclusion from Grand Master and Blackout, pan and tilt limits, dimmer curve, home values. | none |
 | Fixture type | The library entry for one model: its modes and channels. | Fixture definition |
 | Flash | A cue stack plays only while you hold its button. | Flash |
+| Full output | A Record option. Record stores all attributes of all fixtures, with the values that they have at the output. The Grand Master, the group masters and Blackout do not change these values. | none |
 | FX | Values that change in time over a group. A cue refers to an FX. | EFX, RGB Matrix |
 | Go | Start the next cue of a cue stack with cue timing. | Next cue |
 | Grand Master | One fader that scales the intensity of the full rig. | Grand Master |
@@ -76,7 +78,8 @@ Product terms only. A term is here when the operator sees it in the UI. Each ter
 | Priority | The rule that selects one value when two or more cue stacks set the same channel. | HTP, LTP |
 | Priority level | Low, Normal or High. A cue stack on a higher level has control over a cue stack on a lower level. | none |
 | Programmer | The values that you set by hand. They have priority over all cue stacks until you release them. | Simple Desk |
-| Record | Store the values of the programmer as a cue. | DMX Dump |
+| Record | Store the values of the programmer as a cue. The Record option sets which values it stores. | DMX Dump |
+| Record option | The choice in the programmer that sets what Record stores: Changed attributes, Touched fixtures or Full output. | none |
 | Refer to cue stack | The list of the other cue stacks in the options of a cue stack. Pick one to add a cue that plays it. | Add |
 | Region | A place on the grid of a layout that holds one view: column, row, columns and rows. | none |
 | Release | Remove a value from the programmer. The cue stacks below get control again. | Reset |
@@ -98,6 +101,7 @@ Product terms only. A term is here when the operator sees it in the UI. Each ter
 | Tilt | The movement of a fixture up and down, in degrees. | Tilt |
 | Timing | The setting of a cue stack: Chase timing or Cue timing. | none |
 | Toggle | The setting of a button: each press starts or stops its cue stack. | Toggle |
+| Touched fixtures | A Record option. Record stores all attributes of each fixture that you changed in the programmer, with the values that the fixture has at the output. The Grand Master, the group masters and Blackout do not change these values. | none |
 | Undo | Take back the last change: a change of the layout that shows, or an Update that Confirm stored. | none |
 | Universe | One DMX line with 512 channels. | Universe |
 | Update | Store a value of the programmer back into the cue or the palette that it came from. | none |

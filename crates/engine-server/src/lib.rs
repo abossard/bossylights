@@ -2186,6 +2186,7 @@ fn picture(now: &Picture, show: ShowFile) -> Option<String> {
             .copied()
             .map(HeldLight::from)
             .collect::<Vec<_>>(),
+        record_option: now.snapshot.performance().record_option,
     })
 }
 
@@ -2341,6 +2342,8 @@ fn changed(last: &Picture, now: &Picture, show: ShowFile) -> Option<String> {
     let pages = new_looks.then_some(now.pages);
     let lock = now.snapshot.performance().locked;
     let locked = (last.snapshot.performance().locked != lock).then_some(lock);
+    let option = now.snapshot.performance().record_option;
+    let record_option = (last.snapshot.performance().record_option != option).then_some(option);
     let priorities = new_looks.then_some(now.priorities.as_ref());
     let fade_outs = new_looks.then_some(now.fade_outs.as_ref());
     let solo_groups = new_looks.then_some(now.solo_groups.as_ref());
@@ -2374,6 +2377,7 @@ fn changed(last: &Picture, now: &Picture, show: ShowFile) -> Option<String> {
         channels: &channels,
         frame: now.snapshot.bytes(),
         lights: &lights,
+        record_option,
     })
 }
 

@@ -713,12 +713,20 @@ impl Channels {
         }
     }
 
-    /// The intensity of light `light` (an index) in this frame, when a play offered one.
-    fn intensity(&mut self, light: u16) -> Option<u16> {
+    /// The intensity of light `light` (an index), a light that no dimmer carries
+    /// ([`Pair::intensity`]), in this frame: `None` when no source offered one (A 19).
+    pub fn intensity(&self, light: u16) -> Option<u16> {
         let Pair { coarse, fine } = Pair::intensity(light);
         let (coarse, fine) = (usize::try_from(coarse).ok()?, usize::try_from(fine).ok()?);
         let offered = *self.source.get(coarse)? != SourceTag::REST;
-        offered.then(|| self.value_word(coarse, Some(fine)))
+        let at = |at: usize| {
+            self.value
+                .get(at / ADDRESSES)
+                .and_then(|row| row.0.get(at % ADDRESSES))
+                .copied()
+                .unwrap_or(0)
+        };
+        offered.then(|| u16::from_be_bytes([at(coarse), at(fine)]))
     }
 
     /// Each of `colours` scaled toward its dark by the intensity of its light, through the

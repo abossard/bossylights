@@ -38,9 +38,11 @@
 //! does. A grab of the colour still offers the colour scaled as the table says
 //! ([`LightFields::words_of`]).
 
-use crate::writer::{Part, Scale, Take, Writer, pick};
+use crate::writer::{Less, Part, Scale, Sense, Take, Writer, pick, times};
 use alloc::vec::Vec;
-use engine_core::{Dimmed, DimmerCurve, Field, FixtureOptions, Light, Pair, Property};
+use engine_core::{
+    Dimmed, DimmerCurve, Field, FixtureOptions, Light, Pair, Position, Property, Rgb, Wheel,
+};
 
 /// One light's fields in channel order, what a value of the light offers on each, and how
 /// the options of its fixture change the brightness of the value.
@@ -182,6 +184,102 @@ impl LightFields {
             .filter_map(move |(at, feed)| feed.word(&value).map(|word| (*at, word)))
     }
 
+    /// The value that the light shows when each of its fields holds the word that `word`
+    /// gives, a byte on a field of one channel, as the Mixer holds them before the Grand
+    /// Master, the group masters and Blackout (A 126): the value that offers these words
+    /// ([`Self::offers`]). Each part is the amount whose word on its field is nearest
+    /// ([`amount`]). A wheel gives the colour or the gobo of the slot that it shows. On a
+    /// light that no dimmer carries, `intensity` is its intensity in the Mixer, `None` when no
+    /// source offered one, and it scales the colour (A 19). A part of a colour with no field
+    /// of its own is the shared part, a part of a position with no field is 0.
+    pub fn shown(&self, word: impl Fn(Field) -> u16, intensity: Option<u16>) -> Light {
+        let take = |of: Part| {
+            self.feeds.iter().find_map(|(at, feed)| match feed {
+                Feed::Takes(take) if take.of == of => Some((*at, *take)),
+                Feed::Takes(_) | Feed::Picks(_) => None,
+            })
+        };
+        let intensity = match self.dimmerless {
+            Some(_) => intensity,
+            None => take(Part::Intensity).map(|(at, take)| {
+                amount(at, word(at), take.sense, |part| {
+                    take.laid(self.dimming.intensity(part))
+                })
+            }),
+        };
+        // a colour that the intensity of the light scales, as `Take::value` scales it
+        let by = intensity.map(|part| self.dimming.intensity(part));
+        let part = |of: Part| {
+            take(of).map(|(at, take)| {
+                let scaled = |part| match (take.scale, by) {
+                    (Scale::ByIntensity, Some(by)) => times(part, by),
+                    (Scale::ByIntensity, None) | (Scale::Whole, Some(_) | None) => part,
+                };
+                (
+                    amount(at, word(at), take.sense, |part| take.laid(scaled(part))),
+                    take.less,
+                )
+            })
+        };
+        let shared = part(Part::Shared).map_or(0, |(shared, _)| shared);
+        let mixed = |of: Part| {
+            part(of).map_or(shared, |(part, less)| match less {
+                Less::Shared => part.saturating_add(shared),
+                Less::Nothing => part,
+            })
+        };
+        let colour = if [Part::Red, Part::Green, Part::Blue, Part::Shared]
+            .into_iter()
+            .any(|of| take(of).is_some())
+        {
+            Some(Rgb {
+                red: mixed(Part::Red),
+                green: mixed(Part::Green),
+                blue: mixed(Part::Blue),
+            })
+        } else {
+            self.slots(&word).find_map(|slot| match *slot {
+                Writer::ColourSlot { colour, .. } => Some(colour),
+                Writer::Fixed { .. }
+                | Writer::Takes { .. }
+                | Writer::Picks { .. }
+                | Writer::GoboSlot { .. } => None,
+            })
+        };
+        let (pan, tilt) = (part(Part::Pan), part(Part::Tilt));
+        let mut gobos = [None; Wheel::COUNT];
+        for slot in self.slots(&word) {
+            if let Writer::GoboSlot { gobo, .. } = *slot
+                && let Some(held) = gobos.get_mut(gobo.wheel.index())
+            {
+                *held = Some(gobo.slot);
+            }
+        }
+        Light {
+            intensity,
+            colour,
+            position: (pan.is_some() || tilt.is_some()).then(|| Position {
+                pan: pan.map_or(0, |(pan, _)| pan),
+                tilt: tilt.map_or(0, |(tilt, _)| tilt),
+            }),
+            zoom: part(Part::Zoom).map(|(zoom, _)| zoom),
+            gobos,
+        }
+    }
+
+    /// The slot that each wheel shows: the slot whose byte its channel holds in `word`.
+    fn slots<'a>(&'a self, word: &'a impl Fn(Field) -> u16) -> impl Iterator<Item = &'a Writer> {
+        self.feeds.iter().filter_map(|(at, feed)| match feed {
+            Feed::Picks(slots) => slots.iter().find(|slot| match **slot {
+                Writer::ColourSlot { value, .. } | Writer::GoboSlot { value, .. } => {
+                    u16::from(value) == word(*at)
+                }
+                Writer::Fixed { .. } | Writer::Takes { .. } | Writer::Picks { .. } => false,
+            }),
+            Feed::Takes(_) => None,
+        })
+    }
+
     /// These fields on a light of a fixture with `options`: they take the brightness of a
     /// value through its dimmer curve, times its maximum intensity.
     #[must_use]
@@ -243,11 +341,14 @@ impl Dimming {
     /// nearest: Square law gives the square, so 50% gives 25%.
     fn light(self, value: &Light) -> Light {
         Light {
-            intensity: value
-                .intensity
-                .map(|intensity| engine_core::dimmed(intensity, self.curve, self.maximum)),
+            intensity: value.intensity.map(|intensity| self.intensity(intensity)),
             ..*value
         }
+    }
+
+    /// `intensity` through the curve, times the maximum.
+    fn intensity(self, intensity: u16) -> u16 {
+        engine_core::dimmed(intensity, self.curve, self.maximum)
     }
 }
 
@@ -283,4 +384,42 @@ impl Feed {
             Self::Picks(slots) => pick(slots, value).map(|byte| u16::from(byte) << 8),
         }
     }
+}
+
+/// The amount, 0 to full, that `laid` turns into the word `held` on the field `at` (A 126).
+/// `laid` rises with the amount, or falls with [`Sense::Falling`]. On a field of one
+/// channel `held` is the byte: the amount gives a word with that high byte, the one nearest
+/// to the word of two such bytes, so 255 gives full. Where no amount gives it, the amount
+/// with the nearest word.
+fn amount(at: Field, held: u16, sense: Sense, laid: impl Fn(u16) -> u16) -> u16 {
+    let byte = match at {
+        Field::Byte(_) => u8::try_from(held).ok(),
+        Field::Word(_) => None,
+    };
+    let rising = |word: u16| match sense {
+        Sense::Rising => word,
+        Sense::Falling => u16::MAX - word,
+    };
+    let target = rising(byte.map_or(held, |byte| u16::from_be_bytes([byte, byte])));
+    let key = |amount: u16| rising(laid(amount));
+    // the first amount whose word reaches the target
+    let (mut low, mut high) = (0_u32, 1_u32 << 16);
+    while low < high {
+        let middle = low + (high - low) / 2;
+        if u16::try_from(middle).is_ok_and(|amount| key(amount) >= target) {
+            high = middle;
+        } else {
+            low = middle + 1;
+        }
+    }
+    let shows = |amount: u16| {
+        let [high, _] = laid(amount).to_be_bytes();
+        byte.is_none_or(|byte| byte == high)
+    };
+    [Some(low), low.checked_sub(1)]
+        .into_iter()
+        .flatten()
+        .filter_map(|amount| u16::try_from(amount).ok())
+        .min_by_key(|&amount| (!shows(amount), key(amount).abs_diff(target)))
+        .unwrap_or(0)
 }

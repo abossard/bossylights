@@ -54,14 +54,14 @@ pub use lowering::{cells, lowered_fixture};
 use engine_core::{
     Button, ChannelLevel, ChannelNumbers, ColourPalette, Command, GrabId, GroupMaster, Grouped,
     HeldLight, Levels, LookChaseOrder, LookFadeOut, LookPriority, LookSoloGroup, LookTiming,
-    OutputNumber, Patched, PlayId, PositionPalette, Project, Property, Real, Refusal, SavedLook,
-    ShowFile, State, StoredLayout, Text,
+    OutputNumber, Patched, PlayId, PositionPalette, Project, Property, Real, RecordOption, Refusal,
+    SavedLook, ShowFile, State, StoredLayout, Text,
 };
 use serde::{Deserialize, Serialize};
 /// The version of this API. `GET /version` answers it as text. A client that speaks
 /// another version does not talk to the engine. Raise it with every change a client of
 /// the old version would get wrong.
-pub const API_VERSION: u16 = 32;
+pub const API_VERSION: u16 = 33;
 
 /// What a client sends. A key it does not know, here or in any type it carries, refuses
 /// the request: a misspelled field would otherwise be ignored without a word.
@@ -190,6 +190,9 @@ pub enum Reply<'a> {
         frame: &'a [Levels],
         /// Every light that holds a part, by number.
         lights: &'a [HeldLight],
+        /// The Record option of the programmer (A 126).
+        #[cfg_attr(feature = "ts", ts(inline))]
+        record_option: RecordOption,
         health: Health<'a>,
     },
     /// Current rows and the events since this subscriber's last health delivery.
@@ -263,6 +266,10 @@ pub enum Reply<'a> {
         /// Every light whose held parts changed, as it holds them now: a part let go is
         /// `None`.
         lights: &'a [HeldLight],
+        /// The Record option of the programmer when it changed since the last message, else
+        /// `None` (A 126).
+        #[cfg_attr(feature = "ts", ts(inline))]
+        record_option: Option<RecordOption>,
     },
     /// The answer to `Search`: at most [`MATCHES`], best first. Empty while the library
     /// is not read.

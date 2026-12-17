@@ -2,6 +2,7 @@ import { createResource, createSignal, For, Index, Show, type Signal } from "sol
 import type { Engine } from "./engine";
 import type { Cell, Command, Cue, Grid, GridCell, Grouped, HeldLight, Member, Patched, Position, Property, Reply, Rgb, SavedLook, Target } from "./engine-api";
 import { sizeFault, travelOf } from "./Patch";
+import type { RecordOption } from "./picture";
 import { commandError, Unread } from "./PlaybackControls";
 import { Button, Fader, Field, named, offWith, Picker } from "./kit/index";
 import { ENGINE_GONE } from "./kit/situations";
@@ -100,6 +101,9 @@ interface PaletteOf {
  */
 export const usedBy = (looks: readonly SavedLook[], refers: (cue: Cue) => boolean): string[] =>
   looks.flatMap((look, at) => ("cue" in look && refers(look.cue) ? [`${look.name}, Cue ${at - looks.findIndex((each) => each.look === look.look) + 1}`] : []));
+
+/** The modes of the Record option, in their order (M7, A 126). Changed attributes is the mode of a new desk. */
+const RECORD_OPTIONS: Record<RecordOption, string> = { ChangedAttributes: "Changed attributes", TouchedFixtures: "Touched fixtures", FullOutput: "Full output" };
 
 /** One value that the programmer holds, and the cue that controls the channel below it, as the engine lists it for Update (A 119). */
 type Source = Extract<Reply, { UpdateSources: unknown }>["UpdateSources"]["sources"][number];
@@ -212,7 +216,7 @@ function fixtureToMove(group: Grouped, fixtures: readonly number[]): number | un
   return fixtures.length === 1 && group.members.some((member) => "Fixture" in member && member.Fixture.fixture === one) ? one : undefined;
 }
 
-/** The programmer: select fixtures or a group, then set their intensity by hand. A press on a fixture adds it to the selection; "Store group" keeps the selection as a group with the name in "Group name". A press on a group button shows the grid of the group until a press on another group button. A press on a cell of a fixture selects the fixture as its button does. A press on a free cell selects the cell, and "Move fixture" moves the one selected fixture there. "Columns" and "Rows" set the size of the grid. "Store colour palette" stores the colour of the first selected fixture as a colour palette with the name in "Palette name". A press on a colour palette button gives the selection the colour of the palette. "Store position palette" stores the pan and tilt of each selected fixture as a position palette with the name in "Palette name". A press on a position palette button gives each selected fixture that is in the palette its own position. "Fade" holds a time in seconds. Its first value is 0 s. Each fade channel of a palette goes from the output to the palette in that time, and wheels, shutter and macro channels jump. "Release" in the bar lets go in the same time: each fade channel goes from the output to the value below. When the first selected fixture has pan and tilt, a Pan and a Tilt fader in degrees show. When it has colour mixing, a Red, a Green and a Blue fader in percent show. Each fader shows the value that the engine holds for the first selected fixture, and its thumb is pink while the programmer holds that value, also at 0. Record stores the values of the programmer as a cue in a new cue stack, starts it, releases the programmer and clears the selection. While "Used by" is pressed, a press on a palette button shows the Used by list of the palette and does not apply it. */
+/** The programmer: select fixtures or a group, then set their intensity by hand. A press on a fixture adds it to the selection; "Store group" keeps the selection as a group with the name in "Group name". A press on a group button shows the grid of the group until a press on another group button. A press on a cell of a fixture selects the fixture as its button does. A press on a free cell selects the cell, and "Move fixture" moves the one selected fixture there. "Columns" and "Rows" set the size of the grid. "Store colour palette" stores the colour of the first selected fixture as a colour palette with the name in "Palette name". A press on a colour palette button gives the selection the colour of the palette. "Store position palette" stores the pan and tilt of each selected fixture as a position palette with the name in "Palette name". A press on a position palette button gives each selected fixture that is in the palette its own position. "Fade" holds a time in seconds. Its first value is 0 s. Each fade channel of a palette goes from the output to the palette in that time, and wheels, shutter and macro channels jump. "Release" in the bar lets go in the same time: each fade channel goes from the output to the value below. When the first selected fixture has pan and tilt, a Pan and a Tilt fader in degrees show. When it has colour mixing, a Red, a Green and a Blue fader in percent show. Each fader shows the value that the engine holds for the first selected fixture, and its thumb is pink while the programmer holds that value, also at 0. Record stores the values of the programmer as a cue in a new cue stack, starts it, releases the programmer and clears the selection. The Record option sets which values Record stores: Changed attributes, Touched fixtures or Full output (A 126). While "Used by" is pressed, a press on a palette button shows the Used by list of the palette and does not apply it. */
 export function Programmer(props: { engine: Engine; selection: Signal<Selection>; fade: Signal<number>; updated: () => void }) {
   const [selection, setSelection] = props.selection;
   const [name, setName] = createSignal("");
@@ -316,6 +320,12 @@ export function Programmer(props: { engine: Engine; selection: Signal<Selection>
     const why = commandError(await props.engine.command("Record"));
     setReason(why ?? "");
     if (why === undefined) setSelection(NONE);
+  };
+  /** Sets the Record option of the programmer to the mode with the name `name` (A 126). */
+  const setRecordOption = async (name: string) => {
+    const option = (Object.keys(RECORD_OPTIONS) as RecordOption[]).find((each) => RECORD_OPTIONS[each] === name);
+    if (option === undefined) return;
+    setReason(commandError(await props.engine.command({ SetRecordOption: { option } })) ?? "");
   };
   const updateLinesNow = () => updateLines(updating() ?? [], props.engine.picture()?.looks ?? [], palettes(), positionPalettes());
   const choiceOf = (line: { key: string }): Choice => choices()[line.key] ?? CHOICES[0];
@@ -434,6 +444,7 @@ export function Programmer(props: { engine: Engine; selection: Signal<Selection>
         <Fader label="Green" most={100} held={holds("colour")} value={percentOf(heldColour().green)} off={off()} onChange={(percent) => void apply((target) => ({ SetColour: { target, ...heldColour(), green: intensityOf(percent) } }))} />
         <Fader label="Blue" most={100} held={holds("colour")} value={percentOf(heldColour().blue)} off={off()} onChange={(percent) => void apply((target) => ({ SetColour: { target, ...heldColour(), blue: intensityOf(percent) } }))} />
       </Show>
+      <Picker kind="segments" label="Record option" options={named(Object.values(RECORD_OPTIONS))} picked={RECORD_OPTIONS[props.engine.picture()?.record_option ?? "ChangedAttributes"]} {...offWith(props.engine.ready() ? undefined : ENGINE_GONE)} onPick={(name) => void setRecordOption(name)} />
       <Button filled colour="manual" label="Record" {...offWith(props.engine.ready() ? undefined : ENGINE_GONE)} onPress={() => void record()} />
       <Button label="Update" {...offWith(props.engine.ready() ? undefined : ENGINE_GONE)} onPress={() => void update()} />
       <Show when={updating()}>

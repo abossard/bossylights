@@ -5,7 +5,7 @@ use crate::blackout::{self, Blackout};
 use crate::grabs::{Change as GrabSet, Changes, Grabs, InFlight};
 use crate::lane::Lane;
 use crate::*;
-use engine_core::{ButtonDown, ButtonUp, LONG_PRESS};
+use engine_core::{ButtonDown, ButtonUp, LONG_PRESS, RecordOption};
 use looks::Plan;
 use rig::{FieldPlan, PatchEffect, Whole};
 
@@ -78,6 +78,9 @@ pub struct Sender {
     /// Whether Execute is locked (Q23): a press changes it, so an edit prepared before
     /// is checked again when it is admitted. The show file does not keep it.
     locked: bool,
+    /// The Record option of the programmer (M7, A 126): what Record stores. The show file
+    /// does not keep it.
+    record_option: RecordOption,
     /// The plays queued for the tick thread, by slot: the tick thread's plays once it
     /// applied every command sent.
     plays: [Option<Live>; PLAYS],
@@ -406,6 +409,10 @@ enum Change {
     Lock {
         on: bool,
     },
+    /// The Record option of the programmer.
+    RecordOption {
+        option: RecordOption,
+    },
     /// Who keeps Blackout on: the front decides with who asks.
     Blackout(engine_core::BlackoutAsk),
     Open {
@@ -663,6 +670,7 @@ impl Base {
                 ProjectEffect::Send(_)
                 | ProjectEffect::GroupMaster { .. }
                 | ProjectEffect::Lock { .. }
+                | ProjectEffect::RecordOption { .. }
                 | ProjectEffect::Blackout(_)
                 | ProjectEffect::Look(_)
                 | ProjectEffect::Patch(_)
@@ -681,6 +689,7 @@ impl Base {
                 level,
             },
             Some(ProjectEffect::Lock { on }) => Change::Lock { on },
+            Some(ProjectEffect::RecordOption { option }) => Change::RecordOption { option },
             Some(ProjectEffect::Blackout(ask)) => Change::Blackout(ask),
             Some(ProjectEffect::Look(command)) => self.look(command)?,
             Some(ProjectEffect::Patch(engine_core::PatchCommand::Release {
@@ -1173,6 +1182,7 @@ impl Sender {
             updates: Vec::new(),
             group_masters: [u8::MAX; GROUP_MASTERS],
             locked: false,
+            record_option: RecordOption::ChangedAttributes,
             plays: std::array::from_fn(|_| None),
             prefix_work: Default::default(),
             plan_bytes: 0,
@@ -1356,6 +1366,11 @@ impl Sender {
             Change::Lock { on } => {
                 self.push(EngineCommand::Lock { on }, Brings::Nothing)?;
                 self.locked = on;
+                Begun::Queued
+            }
+            Change::RecordOption { option } => {
+                self.push(EngineCommand::RecordOption { option }, Brings::Nothing)?;
+                self.record_option = option;
                 Begun::Queued
             }
             Change::Send(command) => {
@@ -2036,15 +2051,41 @@ impl Sender {
         Ok(begun)
     }
 
-    /// Every value of the programmer as a cue, in real units (M5), and the lights that hold
-    /// them.
+    /// The cue that Record stores, in real units (M5), and the lights that hold a value of
+    /// the programmer. The Record option says what the cue holds (M7, A 126): each value of
+    /// the programmer, or each attribute of each fixture with a light that holds one, or of
+    /// every fixture, with the value of the output before the Grand Master, the group
+    /// masters and Blackout. `EmptyProgrammer` when the cue has no light.
     fn programmer_cue(&self) -> Result<(engine_core::Cue, Vec<LightRun>), Refusal> {
         let held = self.grabs.held_runs();
-        if held.is_empty() {
+        let runs: Vec<LightRun> = held.iter().map(|(run, _, _)| *run).collect();
+        let ends = |run: LightRun| {
+            let first = u32::from(run.first().index());
+            (first, first + u32::from(run.count()))
+        };
+        let touched = |lights: LightRun| {
+            let (first, end) = ends(lights);
+            runs.iter()
+                .map(|run| ends(*run))
+                .any(|(from, to)| from < end && first < to)
+        };
+        let shown = |of: &dyn Fn(LightRun) -> bool| {
+            let before = self.shared.before_masters.read();
+            self.patch.shown(
+                of,
+                |field| before.word(field),
+                |light| before.intensity(light),
+            )
+        };
+        let values = match self.record_option {
+            RecordOption::ChangedAttributes => held,
+            RecordOption::TouchedFixtures => shown(&touched),
+            RecordOption::FullOutput => shown(&|_| true),
+        };
+        if values.is_empty() {
             return Err(Refusal::EmptyProgrammer);
         }
-        let cue = self.patch.cue(&held)?;
-        Ok((cue, held.iter().map(|(run, _, _)| *run).collect()))
+        Ok((self.patch.cue(&values)?, runs))
     }
 
     /// Store position palette: the position that the programmer holds on each light of
@@ -2949,6 +2990,7 @@ impl Sender {
             | EngineCommand::Master { .. }
             | EngineCommand::GroupMasters { .. }
             | EngineCommand::Lock { .. }
+            | EngineCommand::RecordOption { .. }
             | EngineCommand::Fields
             | EngineCommand::Grab { .. }
             | EngineCommand::Grabs

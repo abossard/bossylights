@@ -528,6 +528,7 @@ impl Ticker {
             }
             self.settle(now);
             self.frame();
+            self.before_masters();
             self.back();
             self.show_returned(&wake_actions);
             let mut serve = [None; MAX_OUTPUTS];
@@ -1114,6 +1115,25 @@ impl Ticker {
                 *place = None;
             }
         }
+    }
+
+    /// The output of this frame before the masters, for Record (A 126): the bytes of the
+    /// universes after the offers, and the intensity of each light that no dimmer carries,
+    /// once for each light: the colour channels of a light come one after the other.
+    fn before_masters(&self) {
+        let count = usize::from(self.universes.count());
+        let channels = &self.channels;
+        let mut last = None;
+        let lights = self
+            .table
+            .dimmed()
+            .iter()
+            .map(|dimmed| dimmed.light)
+            .filter(|light| last.replace(*light) != Some(*light));
+        self.shared.before_masters.write(
+            self.mixed.get(..count).unwrap_or_default(),
+            lights.map(|light| (light, channels.intensity(light))),
+        );
     }
 
     /// The frame: each sounding play and grab offers its words on its fields through the

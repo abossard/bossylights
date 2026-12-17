@@ -112,6 +112,10 @@ pub struct State {
     #[serde(skip)]
     #[cfg_attr(feature = "ts", ts(skip))]
     pub locked: bool,
+    /// The Record option of the programmer (M7, A 126). The picture shows it from here.
+    #[serde(skip)]
+    #[cfg_attr(feature = "ts", ts(skip))]
+    pub record_option: RecordOption,
     /// The outputs, by number. `None` where no output is set.
     #[cfg_attr(feature = "ts", ts(type = "Array<Output | null>"))]
     outputs: [Option<Output>; MAX_OUTPUTS],
@@ -152,6 +156,7 @@ impl State {
             master: u8::MAX,
             group_masters: [u8::MAX; GROUP_MASTERS],
             locked: false,
+            record_option: RecordOption::ChangedAttributes,
             outputs: [None; MAX_OUTPUTS],
             now: Duration::ZERO,
             beat: BEAT,
@@ -400,6 +405,21 @@ pub enum BlackoutAsk {
     Latch { on: bool },
 }
 
+/// The Record option of the programmer (M7, A 126): which values Record stores.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+pub enum RecordOption {
+    /// Only the values that the programmer holds: the mode of a new desk.
+    #[default]
+    ChangedAttributes,
+    /// Each attribute of each fixture that the programmer holds a value on, with the value
+    /// of the output before the Grand Master, the group masters and Blackout.
+    TouchedFixtures,
+    /// Each attribute of each fixture, with the value of the output before the Grand
+    /// Master, the group masters and Blackout.
+    FullOutput,
+}
+
 /// What a client may send: the closed list, numbers as sent. The engine front checks it
 /// against the project ([`Project::update`]); only that makes an [`EngineCommand`].
 /// No heap: `Patch` carries its four names in place, `SetGroup` its members, `SetOptions`
@@ -628,6 +648,12 @@ pub enum Command {
     /// of 0 s and a Hold of 1 s. The cue stack does not start or stop: a play of it that
     /// runs takes the new cue at once.
     RecordCue { look: u16 },
+    /// Set the Record option of the programmer (M7, A 126): what `Record` and `RecordCue`
+    /// store from now on. The show file does not keep it.
+    SetRecordOption {
+        #[cfg_attr(feature = "ts", ts(inline))]
+        option: RecordOption,
+    },
     /// Update (UPDATE-CUE): store the values of `property` that the programmer holds on the
     /// lights `target` names into the cue `cue` of the cue stack `look`, counted from 1. A
     /// value of the cue on those lights that the programmer does not hold stays, and so do the
@@ -904,6 +930,7 @@ impl Command {
             | Self::SetMaster { .. }
             | Self::SetGroupMaster { .. }
             | Self::LockExecute { .. }
+            | Self::SetRecordOption { .. }
             | Self::PressButton { .. }
             | Self::ReleaseButton { .. }
             | Self::SetFader { .. }
@@ -971,6 +998,10 @@ pub enum EngineCommand {
     /// Execute is locked when `on` (Q23). Only the picture reads it.
     Lock {
         on: bool,
+    },
+    /// The Record option of the programmer (A 126). Only the picture reads it.
+    RecordOption {
+        option: RecordOption,
     },
     /// An opened device takes the place of `output`, or the device there stays and only
     /// its run and rate change. Its counters start at zero.
@@ -1190,6 +1221,10 @@ impl State {
             },
             EngineCommand::Lock { on } => State {
                 locked: on,
+                ..state
+            },
+            EngineCommand::RecordOption { option } => State {
+                record_option: option,
                 ..state
             },
             // `Plan`: the plays stay; whether its plan installs is `Plays::takes_plan`.

@@ -1,6 +1,9 @@
 // What the engine reported last, kept in step with its replies. A calculation.
 import type { Button, ChannelLevel, ColourPalette, Grouped, GroupMaster, HeldLight, Levels, Library, LookChaseOrder, LookFadeOut, LookPriority, LookSoloGroup, LookTiming, Output, Patched, PositionPalette, Project, ProjectOutput, Reply, SavedLook, ShowFile, State, Status, StoredLayout, Unopened, View } from "./engine-api";
 
+/** The Record option of the programmer (A 126): what Record stores. */
+export type RecordOption = Extract<Reply, { Picture: unknown }>["Picture"]["record_option"];
+
 /** What the desk reads of the state: the frame number, Blackout and its hold, the Grand Master, the outputs and the plays (`isState`). */
 type StateRead = Pick<State, "frame" | "blackout" | "blackout_hold" | "master" | "outputs" | "plays">;
 
@@ -46,6 +49,8 @@ export interface Picture {
   position_palettes: PositionPalette[];
   /** Every light that holds a part in the programmer, by number. */
   lights: HeldLight[];
+  /** The Record option of the programmer (A 126). */
+  record_option: RecordOption;
   /** How many DMX USB Pro adapters the engine finds now: adapters 1 to this number, in the order of their USB serial numbers. */
   adapters: number;
   /** The IP address of each DDP device that the engine finds now, with its port, in order. */
@@ -356,6 +361,7 @@ const RIG = {
   position_palettes: isPositionPalettes,
   looks: isLooks,
   layouts: isLayouts,
+  record_option: (option: unknown): boolean => option === "ChangedAttributes" || option === "TouchedFixtures" || option === "FullOutput",
 } satisfies Partial<Record<keyof Picture, (value: unknown) => boolean>>;
 
 type RigPart = keyof typeof RIG | "lights";
@@ -385,6 +391,7 @@ const READERS: Record<Part, Place[]> = {
   lights: ["Programmer"],
   looks: ["Execute", "Running", "Programmer", "Why"],
   layouts: ["Bar"],
+  record_option: ["Programmer"],
 };
 
 /** Whether the place reads a part that the desk could not read in its last reply. */
@@ -425,6 +432,7 @@ const blank = (library: Library): Picture => ({
   palettes: [],
   position_palettes: [],
   lights: [],
+  record_option: "ChangedAttributes",
   adapters: 0,
   ddp: [],
   unread: [],

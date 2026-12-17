@@ -906,6 +906,45 @@ impl Patch {
         })
     }
 
+    /// What each light of each fixture that `of` takes by its lights shows (A 126), as
+    /// [`LightFields::shown`] gives it from `word`, the word on a field before the Grand
+    /// Master, the group masters and Blackout, and `intensity`, the intensity of a light that
+    /// no dimmer carries. One light for each run, in light order, as [`Patch::cue`] takes
+    /// them. A position on an axis of a fixture with no travel in degrees is left out: a cue
+    /// has no value for it.
+    pub fn shown(
+        &self,
+        of: impl Fn(LightRun) -> bool,
+        word: impl Fn(Field) -> u16,
+        intensity: impl Fn(LightNumber) -> Option<u16>,
+    ) -> Vec<(LightRun, Light, PaletteNumbers)> {
+        let (word, intensity) = (&word, &intensity);
+        let mut shown: Vec<(LightRun, Light, PaletteNumbers)> = self
+            .fixtures
+            .iter()
+            .filter(|e| LightRun::new(e.first, e.lights, self.lights).is_some_and(&of))
+            .flat_map(|e| {
+                let (pan, tilt) = e.mode.degrees.map_or((0, 0), |d| (d.pan, d.tilt));
+                (e.first.index()..)
+                    .zip(&e.fields)
+                    .filter_map(move |(index, fields)| {
+                        let light = LightNumber::new(index, self.lights)?;
+                        let mut value = fields.shown(word, intensity(light));
+                        value.position = value
+                            .position
+                            .filter(|at| (at.pan == 0 || pan > 0) && (at.tilt == 0 || tilt > 0));
+                        Some((
+                            LightRun::new(light, 1, self.lights)?,
+                            value,
+                            PaletteNumbers::default(),
+                        ))
+                    })
+            })
+            .collect();
+        shown.sort_unstable_by_key(|(run, _, _)| run.first().index());
+        shown
+    }
+
     /// Check a cue's entries and give each light of the cue with its values on that light,
     /// in light order. A pan or tilt past the travel of its fixture is refused.
     pub fn cue_lights(&self, cue: &Cue) -> Result<Vec<(LightRun, Light)>, Refusal> {

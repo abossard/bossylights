@@ -54,6 +54,7 @@ use engine_core::{
     EngineCommand, GROUP_MASTERS, Histogram, LATENCY_BUCKETS, LATENESS_BUCKETS, Watch, bucket, due,
     percentile, update, wait,
 };
+mod before;
 mod blackout;
 mod front;
 mod grabs;
@@ -163,6 +164,9 @@ struct Shared {
     fading: [AtomicU32; PLAYS],
     /// Tail of the most recently completed frame. Prefix work can then be reused.
     applied: AtomicU64,
+    /// The output of the last frame before the masters: the tick writes it, the front reads
+    /// it for Record (A 126).
+    before_masters: before::BeforeMasters,
     /// A test holds the free thread: what goes back is not freed while set.
     #[cfg(any(test, feature = "test-support"))]
     stalled: AtomicBool,
@@ -294,6 +298,7 @@ impl Engine {
             kept: [const { AtomicU64::new(0) }; PLAYS],
             fading: [const { AtomicU32::new(0) }; PLAYS],
             applied: AtomicU64::new(0),
+            before_masters: before::BeforeMasters::new(),
             #[cfg(any(test, feature = "test-support"))]
             stalled: AtomicBool::new(false),
         });

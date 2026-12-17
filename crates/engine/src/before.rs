@@ -1,0 +1,126 @@
+//! The output before the Grand Master, the group masters and Blackout (A 126): the tick
+//! writes it after each frame, and the front reads it when Record stores the output (Record
+//! option Touched fixtures or Full output). A sequence lock of atomics: the tick never
+//! waits, and the front reads again while the tick writes.
+
+use engine_core::{ADDRESSES, CHANNELS, Field, Levels, LightNumber, MAX_LIGHTS};
+use std::sync::atomic::{AtomicU32, AtomicU64, Ordering, fence};
+
+/// Bytes in one word of [`BeforeMasters::channels`].
+const BYTES: usize = 8;
+
+/// The values that the Mixer decided before the modifiers, as the tick writes them.
+pub(crate) struct BeforeMasters {
+    /// Odd while the tick writes.
+    sequence: AtomicU64,
+    /// The byte of each channel after the offers, before limits, raw holds and modifiers,
+    /// 8 in each word, universe by universe.
+    channels: Box<[AtomicU64]>,
+    /// The intensity of each light that no dimmer carries, by light index: 0 when no source
+    /// offered one, else `OFFERED` with the word.
+    intensities: Box<[AtomicU32]>,
+}
+
+/// The mark of an intensity that a source offered.
+const OFFERED: u32 = 1 << 16;
+
+/// What the front read: the bytes of each channel and the intensity of each light.
+pub(crate) struct Before {
+    rows: Vec<Levels>,
+    intensities: Vec<u32>,
+}
+
+impl BeforeMasters {
+    /// All channels at 0, and no intensity offered.
+    pub(crate) fn new() -> Self {
+        Self {
+            sequence: AtomicU64::new(0),
+            channels: (0..CHANNELS / BYTES).map(|_| AtomicU64::new(0)).collect(),
+            intensities: (0..MAX_LIGHTS).map(|_| AtomicU32::new(0)).collect(),
+        }
+    }
+
+    /// The tick, after a frame: `rows`, the bytes of the universes, and the intensity of
+    /// each light that `intensities` names. Never waits.
+    pub(crate) fn write(
+        &self,
+        rows: &[Levels],
+        intensities: impl Iterator<Item = (u16, Option<u16>)>,
+    ) {
+        let sequence = self.sequence.load(Ordering::Relaxed);
+        self.sequence
+            .store(sequence.wrapping_add(1), Ordering::Relaxed);
+        fence(Ordering::Release);
+        let bytes = rows.iter().flat_map(|row| row.0.as_chunks::<BYTES>().0);
+        for (word, bytes) in self.channels.iter().zip(bytes) {
+            word.store(u64::from_ne_bytes(*bytes), Ordering::Relaxed);
+        }
+        for (light, intensity) in intensities {
+            if let Some(slot) = self.intensities.get(usize::from(light)) {
+                let value = intensity.map_or(0, |word| OFFERED | u32::from(word));
+                slot.store(value, Ordering::Relaxed);
+            }
+        }
+        self.sequence
+            .store(sequence.wrapping_add(2), Ordering::Release);
+    }
+
+    /// The front: what the tick wrote after its last frame. It reads again while the tick
+    /// writes.
+    pub(crate) fn read(&self) -> Before {
+        let mut before = Before {
+            rows: vec![Levels::ZERO; self.channels.len() * BYTES / ADDRESSES],
+            intensities: vec![0; self.intensities.len()],
+        };
+        loop {
+            let sequence = self.sequence.load(Ordering::Acquire);
+            if sequence.is_multiple_of(2) {
+                let rows = before
+                    .rows
+                    .iter_mut()
+                    .flat_map(|row| row.0.as_chunks_mut::<BYTES>().0);
+                for (bytes, word) in rows.zip(self.channels.iter()) {
+                    *bytes = word.load(Ordering::Relaxed).to_ne_bytes();
+                }
+                for (value, slot) in before.intensities.iter_mut().zip(self.intensities.iter()) {
+                    *value = slot.load(Ordering::Relaxed);
+                }
+                fence(Ordering::Acquire);
+                if self.sequence.load(Ordering::Relaxed) == sequence {
+                    return before;
+                }
+            }
+            std::hint::spin_loop();
+        }
+    }
+}
+
+impl Before {
+    /// The word on `field`: the byte of a channel, or the word of a pair. 0 outside the
+    /// rows.
+    pub(crate) fn word(&self, field: Field) -> u16 {
+        let byte = |at: u32| {
+            let at = usize::try_from(at).unwrap_or(usize::MAX);
+            self.rows
+                .get(at / ADDRESSES)
+                .and_then(|row| row.0.get(at % ADDRESSES))
+                .copied()
+                .unwrap_or(0)
+        };
+        match field {
+            Field::Byte(at) => u16::from(byte(at)),
+            Field::Word(pair) => u16::from_be_bytes([byte(pair.coarse), byte(pair.fine)]),
+        }
+    }
+
+    /// The intensity of `light`, a light that no dimmer carries: `None` when no source
+    /// offered one (A 19).
+    pub(crate) fn intensity(&self, light: LightNumber) -> Option<u16> {
+        let value = self
+            .intensities
+            .get(usize::from(light.index()))
+            .copied()
+            .unwrap_or(0);
+        (value & OFFERED != 0).then(|| u16::try_from(value & u32::from(u16::MAX)).unwrap_or(0))
+    }
+}
