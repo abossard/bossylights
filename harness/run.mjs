@@ -18,7 +18,7 @@
 
 import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { basename, dirname, join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -331,7 +331,9 @@ function makeHarness(root) {
   // The folder of the item shows the step: plan/_process/<phase>/. The move comes first, so that a kill leaves no state without its folder.
   const saveState = (s) => {
     if (plan.items(root).some((it) => it.id === s.item.id)) plan.move(root, s.item.id, `_process/${s.phase}`);
-    writeFileSync(statePath, JSON.stringify(s, null, 2));
+    // A temp file and a rename: a reader (the hook) never sees half a file.
+    writeFileSync(`${statePath}.tmp`, JSON.stringify(s, null, 2));
+    renameSync(`${statePath}.tmp`, statePath);
   };
   const clearState = () => rmSync(statePath, { force: true });
   const progress = () => json(progressPath, { blocked: [] });

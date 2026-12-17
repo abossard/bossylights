@@ -78,10 +78,10 @@ function main() {
   const event = JSON.parse(readFileSync(0, "utf8") || "{}");
   const root = process.env.HARNESS_ROOT ?? process.env.CLAUDE_PROJECT_DIR ?? event.cwd;
   if (!root || !existsSync(join(root, "harness/config.json"))) return 0;
-  const statePath = join(root, "harness/out/state.json");
-  const state = existsSync(statePath) ? JSON.parse(readFileSync(statePath, "utf8")) : null;
   const role = process.env.HARNESS_ROLE;
   if (!role) return 0;
+  const statePath = join(root, "harness/out/state.json");
+  const state = existsSync(statePath) ? JSON.parse(readFileSync(statePath, "utf8")) : null;
   const config = JSON.parse(readFileSync(join(root, "harness/config.json"), "utf8"));
   const item = process.env.HARNESS_ITEM ?? state?.item.id ?? "";
   // The item as HEAD has it: an agent that renames a folder in plan/ gets no more rights.
