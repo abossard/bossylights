@@ -12,7 +12,7 @@
 //     node harness/run.mjs build-plan [--once] [--item W5]
 //   Panes: workers in TUIOS panes do the steps. A receipt that needs a decision goes to harness/out/wake.json, with exit code 4.
 //     node harness/run.mjs build-plan --panes tuios [--once] [--item W5]
-// More commands: status, plan-index (print the index of plan/), report (a short status for the owner in harness/out/REPORT.txt), gate, retry-from-zero <id>, stash-active-step, do-external-items (do the items that a different session had),
+// More commands: status, plan-index (print the index of plan/), report (a short status for the owner in harness/out/REPORT.txt), scout-eval (the scout of each model and the work after it, from run.log), gate, retry-from-zero <id>, stash-active-step, do-external-items (do the items that a different session had),
 //   change-locked-tests <id> (the owner allows a change in a locked test: the blocked work comes back, and the test agent changes the tests).
 //   repair-code <id> (the blocked work comes back, and a new write-code step repairs it with the reason of the block).
 
@@ -216,6 +216,48 @@ const mega = (n) => (n >= 1e6 ? `${(n / 1e6).toFixed(2)}M` : k(n));
 /** The decisions and assumptions of the build agent that are not in the item text, DECISIONS.md or decisions/, one line for each. */
 const decisionLines = (list) => (list?.length ? list.map((d) => `- ${d.decision} Options: ${(d.options ?? []).join("; ") || "none"}. Why: ${d.why}`).join("\n") : "none");
 const flakyLine = (list) => (list?.length ? `Flaky: ${list.join("; ")}. These tests of other items failed in the full test run and passed two more runs.` : null);
+/** The scout of each model, from the lines of run.log: an item counts for the model of its first scout step. For each model: the scout tries, minutes and W for each item,
+ * the items where the scout answered needs_owner, and after the scout the more tries of write-tests and write-code, the blocks, repair-code and the locked-test changes.
+ * Then each item of the model of the newest scout step. */
+export function scoutEval(log) {
+  const items = new Map();
+  let newest = null;
+  for (const line of log.split("\n")) {
+    const m = /^(?:\d{4}-\d\d-\d\d )?\d\d:\d\d:\d\d(?:[+-]\d\d:\d\d)? (\S+) (.*)$/.exec(line);
+    if (!m) continue;
+    const [, id, rest] = m;
+    if (!items.has(id)) items.set(id, { id, model: null, result: "open", phase: null, tries: 0, minutes: null, W: 0, owner: 0, later: 0, blocks: 0, repair: 0, locked: 0 });
+    const it = items.get(id);
+    const use = /^scout \d+ usage: ([^,]+), .*\bW ([\d.]+)([kM])\b(?:.*\bminutes (\d+))?/.exec(rest), step = /^([a-z-]+) (\d+): (\w+)$/.exec(rest);
+    if (use) {
+      it.model ??= use[1];
+      newest = use[1];
+      it.W += Number(use[2]) * (use[3] === "M" ? 1e6 : 1e3);
+      if (use[4]) it.minutes = (it.minutes ?? 0) + Number(use[4]);
+    } else if (step) {
+      it.phase = step[1];
+      if (step[1] === "scout") { it.tries += 1; if (step[3] === "needs_owner") it.owner += 1; }
+      else if (["write-tests", "write-code"].includes(step[1]) && Number(step[2]) > 1) it.later += 1;
+    } else if (rest.startsWith("BLOCKED: ")) {
+      it.result = "blocked";
+      if (it.phase && it.phase !== "scout") it.blocks += 1;
+    } else if (rest === "REPAIR-CODE" || rest === "CHANGE-LOCKED-TESTS") {
+      it.result = "open";
+      it[rest === "REPAIR-CODE" ? "repair" : "locked"] += 1;
+    } else if (rest.startsWith("committed: ")) it.result = "done";
+  }
+  const rows = [...items.values()].filter((it) => it.model);
+  const sum = (list, key) => list.reduce((n, it) => n + (it[key] ?? 0), 0);
+  const after = (list) => `After the scout: more tries ${sum(list, "later")}, blocks ${sum(list, "blocks")}, repair-code ${sum(list, "repair")}, locked-test changes ${sum(list, "locked")}.`;
+  const models = [...new Set(rows.map((it) => it.model))].map((model) => {
+    const list = rows.filter((it) => it.model === model), timed = list.filter((it) => it.minutes !== null), n = (result) => list.filter((it) => it.result === result).length;
+    return `${model}: items ${list.length} (done ${n("done")}, blocked ${n("blocked")}, open ${n("open")}). Scout for each item: tries ${(sum(list, "tries") / list.length).toFixed(1)}, ` +
+      `minutes ${timed.length ? (sum(timed, "minutes") / timed.length).toFixed(1) : "none"} (items with a time: ${timed.length}), W ${mega(sum(list, "W") / list.length)}. Items with a scout needs_owner: ${list.filter((it) => it.owner).length}. ${after(list)}`;
+  });
+  const own = rows.filter((it) => it.model === newest);
+  return [...models, ...(newest ? [`Items of ${newest}:`, ...own.map((it) => `- ${it.id}: ${it.result}. Scout: tries ${it.tries}, minutes ${it.minutes ?? "none"}, W ${mega(it.W)}, needs_owner ${it.owner}. ${after([it])}`)] : [])].join("\n");
+}
+
 export const tokensLine = (t) => `Tokens: W ${mega(t.workers + t.scout + t.orchestrator)} (workers ${mega(t.workers)}, scout ${mega(t.scout)}, orchestrator ${mega(t.orchestrator)}), calls ${t.calls}, bypasses ${t.bypasses}`;
 
 // ---------- data: the fixed context of a prompt
@@ -1086,6 +1128,7 @@ function main(argv) {
     return g.ok ? 0 : 1;
   }
   if (command === "report") { print(h.report()); return 0; }
+  if (command === "scout-eval") { console.log(scoutEval(existsSync(join(h.out, "run.log")) ? readFileSync(join(h.out, "run.log"), "utf8") : "")); return 0; }
   if (command === "plan-index") { console.log(plan.index(root)); return 0; }
   if (command === "status") {
     const s = h.loadState();

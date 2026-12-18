@@ -9,7 +9,7 @@ import { dirname, join } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { refuse } from "./hook.mjs";
-import { covers, nextItem, orchestratorUsage, usage } from "./run.mjs";
+import { covers, nextItem, orchestratorUsage, scoutEval, usage } from "./run.mjs";
 import { convert, items as planItems, move } from "./plan.mjs";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
@@ -1038,6 +1038,26 @@ The last suite started at ${time}\\. It took \\d+ s and it passed\\.
 $`));
   assert.equal(r.step("start-next-item --item SECOND").phase, "scout");
   assert.match(report(), /^This report is from .*\nThe item SECOND is in the step scout, try 1\.\nThe log has no commits since the last report\.\nThe harness has 1 blocked item\.\n.*\nThe W of these commits and of the active step is 0k\.\nThe full test run found no flaky tests since the last report\.\n/);
+});
+
+test("scout-eval: each scout model gets its tries, minutes, W and needs_owner for each item, and the tries, blocks, repair-code and locked-test changes after the scout", () => {
+  const use = (model, W, minutes) => `usage: ${model}, calls 9+0, in 0k, out 9k, cache read 900k, cache write 9k, W ${W}, ctxMax 90k, prologue 0, cause first${minutes ? `, minutes ${minutes}` : ""}`;
+  const log = [
+    "05:47:39 OLD START: Old workflow.", `05:50:00 OLD scout 1 ${use("gpt-6.2-sol", "600k")}`, "05:50:00 OLD scout 1: done", "05:59:00 OLD write-code 1: done", "06:00:00 OLD committed: 0ab74f5c",
+    "2026-12-17 10:00:00+01:00 ASK START: Ask.", "2026-12-17 10:04:00+01:00 ASK scout 1: needs_owner", `2026-12-17 10:04:00+01:00 ASK scout 1 ${use("gpt-6.2-sol", "1.40M", 4)}`,
+    "2026-12-17 10:04:01+01:00 ASK BLOCKED: The scout agent stopped with \"needs_owner\".", "2026-12-17 10:20:00+01:00 ASK START: Ask.", "2026-12-17 10:21:00+01:00 ASK scout 1: done", `2026-12-17 10:21:00+01:00 ASK scout 1 ${use("gpt-6.2-sol", "400k", 6)}`,
+    "2026-12-17 10:40:00+01:00 ASK write-code 1: done", "2026-12-17 10:50:00+01:00 ASK committed: 1234abcd",
+    "2026-12-18 11:00:00+01:00 NEW START: New.", "2026-12-18 11:00:00+01:00 NEW scout 1 usage: no transcript, in 0k, out 0k, cache read 0k, cache write 0k", "2026-12-18 11:02:00+01:00 NEW scout 1: done",
+    `2026-12-18 11:02:00+01:00 NEW scout 1 ${use("claude-sonnet-5-5", "145k", 2)}`, "2026-12-18 11:10:00+01:00 NEW write-code 1: done", "2026-12-18 11:20:00+01:00 NEW review 1: fail",
+    "2026-12-18 11:30:00+01:00 NEW write-code 2: done", "2026-12-18 11:40:00+01:00 NEW BLOCKED: Not done after 3 tries.", "2026-12-18 11:41:00+01:00 NEW REPAIR-CODE",
+    "2026-12-18 11:42:00+01:00 NEW CHANGE-LOCKED-TESTS", "2026-12-18 11:50:00+01:00 NEW write-code 1: done", "2026-12-18 11:51:00+01:00 REPAIR repair-gate 1: done",
+  ].join("\n");
+  assert.equal(scoutEval(log), [
+    "gpt-6.2-sol: items 2 (done 2, blocked 0, open 0). Scout for each item: tries 1.5, minutes 10.0 (items with a time: 1), W 1.20M. Items with a scout needs_owner: 1. After the scout: more tries 0, blocks 0, repair-code 0, locked-test changes 0.",
+    "claude-sonnet-5-5: items 1 (done 0, blocked 0, open 1). Scout for each item: tries 1.0, minutes 2.0 (items with a time: 1), W 145k. Items with a scout needs_owner: 0. After the scout: more tries 1, blocks 1, repair-code 1, locked-test changes 1.",
+    "Items of claude-sonnet-5-5:",
+    "- NEW: open. Scout: tries 1, minutes 2, W 145k, needs_owner 0. After the scout: more tries 1, blocks 1, repair-code 1, locked-test changes 1.",
+  ].join("\n"));
 });
 
 test("steps: the harness waits for the items of a different session", () => {
