@@ -198,11 +198,24 @@ pub struct Frame<'a> {
     pub bpm: Option<f32>,
     /// The colours of the FX. The first is the step colour.
     pub colours: &'a [Cell],
-    /// The newest values of the audio input. Give `Some` in each frame while an audio input
-    /// runs, also when no new block came. `None` means that there is no audio input. A
-    /// change from `Some` to `None` tells the script that the input is lost, and the script
-    /// starts its audio state again: give `None` only when the input stops.
-    pub audio: Option<&'a audio::Values>,
+    /// The state of the audio input in this frame.
+    pub audio: AudioInput<'a>,
+}
+
+/// The audio input of one frame, in the 2 states of the fork for a gap in the sound.
+#[derive(Clone, Copy, Debug)]
+pub enum AudioInput<'a> {
+    /// The newest values of the input. Give them in each frame while the newest block ended
+    /// at most 250 ms before the frame, also when no new block came.
+    Heard(&'a audio::Values),
+    /// The input runs, but it gave no new block for more than 250 ms. The script keeps its
+    /// audio state: it gets the source and the band layout of the last values, with no level
+    /// and no event.
+    Stale,
+    /// There is no audio input: no device, or a change of the device. After a frame with an
+    /// input that runs, the script gets a new `sourceEpoch`, so it starts its audio state
+    /// again at the next frame with sound.
+    Lost,
 }
 
 impl Script {

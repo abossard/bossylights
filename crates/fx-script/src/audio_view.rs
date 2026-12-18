@@ -13,13 +13,14 @@ use core::time::Duration;
 use audio::{BANDS, Bank, Values, Volume};
 use rquickjs::{Array, Ctx, Function, Object, Persistent, Result};
 
-use crate::Frame;
+use crate::{AudioInput, Frame};
 
 /// The frame that the script saw at its last render. This is `AudioEventCursor` of the fork.
 #[derive(Default)]
 pub(crate) struct Cursor {
     seen: Option<Seen>,
-    /// The values of the last frame with sound: the last snapshot of the fork.
+    /// The values of the last frame with sound: the last snapshot of the fork. A lost input
+    /// clears it, as `AudioChannel::invalidate` (`engine/audio/src/audiochannel.cpp:196-211`).
     last: Option<Values>,
     /// The losses of the audio input. The fork adds 1 to `sourceEpoch` when the capture
     /// stops (`engine/audio/src/audiocapture.cpp:162-166`).
@@ -38,6 +39,8 @@ struct Seen {
     fired_bar: f64,
     /// The last frame had sound.
     heard: bool,
+    /// The audio input ran in the last frame: it had sound or it was stale.
+    running: bool,
 }
 
 /// What passed between the last render of the script and this frame. At the first render
@@ -65,12 +68,18 @@ impl Cursor {
     /// The host fires a beat only when the whole part of `beat` passes the last beat that it
     /// fired. So a small step back of the grid fires nothing a second time. A step back of
     /// more than 1 beat starts the count again, and fires nothing. The same rule holds for a
-    /// bar of 4 beats.
+    /// bar of 4 beats. A beat or a bar that passes while the input is stale fires nothing,
+    /// also not later: the view of the fork is not available, so it gives no event
+    /// (`engine/src/audioview.cpp:103-105`).
     pub(crate) fn advance(&mut self, frame: &Frame<'_>) -> Since {
         // A value of `elapsed` below 0 counts as 0, as for the step.
         let (beat, elapsed) = (finite(frame.beat), finite(frame.elapsed).max(0.0));
         let (whole, bar) = (beat.floor(), (beat / 4.0).floor());
-        let heard = frame.audio.map(|values| values.events);
+        let heard = match frame.audio {
+            AudioInput::Heard(values) => Some(values.events),
+            AudioInput::Stale | AudioInput::Lost => None,
+        };
+        let lost = matches!(frame.audio, AudioInput::Lost);
         let mut since = Since::default();
         let (mut fired_beat, mut fired_bar) = (whole, bar);
         if let Some(seen) = &self.seen {
@@ -84,7 +93,7 @@ impl Cursor {
                 since.bars = (bar - seen.fired_bar).max(0.0);
                 fired_bar = bar.max(seen.fired_bar);
             }
-            if seen.heard && heard.is_none() {
+            if seen.running && lost {
                 self.epoch += 1;
             }
             // A frame after silence starts the counts again: no event belongs to it.
@@ -93,10 +102,12 @@ impl Cursor {
                 since.kicks = now.kick.saturating_sub(last.events.kick);
             }
         }
-        self.renders += 1;
-        if let Some(values) = frame.audio {
-            self.last = Some(*values);
+        match frame.audio {
+            AudioInput::Heard(values) => self.last = Some(*values),
+            AudioInput::Stale => (since.whole_beats, since.bars) = (0.0, 0.0),
+            AudioInput::Lost => self.last = None,
         }
+        self.renders += 1;
         since.epoch = self.epoch;
         since.renders = self.renders;
         since.last = self.last;
@@ -107,6 +118,7 @@ impl Cursor {
             fired_beat,
             fired_bar,
             heard: heard.is_some(),
+            running: !lost,
         });
         since
     }
@@ -178,11 +190,14 @@ fn tempo(frame: &Frame<'_>) -> Option<f32> {
 /// The object for one frame. The host makes it again for each render, as the fork does. It
 /// keeps only the `centersHz` arrays.
 ///
-/// With no audio input the host gives what the fork gives for a snapshot that is not
-/// available (`engine/src/audioview.cpp:20-51`): each bank keeps the layout of the last
-/// frame with sound with each level 0, the counters of events stay, and each other value of
-/// the sound is its default. Before the first frame with sound each bank has 0 bands, as the
-/// snapshot that the fork never published (`engine/audio/src/audiosnapshot.h:68`).
+/// With no new values the host gives what the fork gives for a snapshot that is not
+/// available (`engine/src/audioview.cpp:20-51`). For a stale input the view keeps the source
+/// of the last frame with sound and its status is "stale": each bank keeps the layout of that
+/// frame with each level 0, the counters of events stay, and each other value of the sound is
+/// its default. Before the first frame with sound and after a lost input the view has no
+/// source, each bank has 0 bands and each counter is 0, as the snapshot that the fork never
+/// published (`engine/audio/src/audiosnapshot.h:68`) and the snapshot of
+/// `AudioChannel::invalidate` (`engine/audio/src/audiochannel.cpp:196-211`).
 pub(crate) fn object<'js>(
     ctx: &Ctx<'js>,
     keep: &Function<'js>,
@@ -198,8 +213,12 @@ pub(crate) fn object<'js>(
         },
         ..Values::default()
     };
-    let available = frame.audio.is_some();
-    let heard = frame.audio.unwrap_or(&silence);
+    let heard = match frame.audio {
+        AudioInput::Heard(values) => Some(values),
+        AudioInput::Stale | AudioInput::Lost => None,
+    };
+    let available = heard.is_some();
+    let heard = heard.unwrap_or(&silence);
     let last = since.last.as_ref().unwrap_or(&silence);
     let count = if since.last.is_some() { BANDS } else { 0 };
     let centres = match &since.last {
@@ -236,7 +255,8 @@ pub(crate) fn object<'js>(
     audio.set("dt", since.beats)?;
     let pulse = (phase * core::f64::consts::PI).cos().max(0.0);
     audio.set("cosPulse", if tempo.is_some() { pulse } else { 0.0 })?;
-    audio.set("sourceId", if available { "audio" } else { "" })?;
+    let source = since.last.is_some();
+    audio.set("sourceId", if source { "audio" } else { "" })?;
     audio.set("profileId", 0)?;
     // 4 scripts and the library read these 2 to know when to start again
     // (`hsvutil.js:550-559`). The fork starts the revision at 1 (`audiochannel.h:53`).
@@ -247,14 +267,12 @@ pub(crate) fn object<'js>(
     audio.set("sampleTime", 0)?;
     audio.set("publishTimeNs", 0)?;
     audio.set("available", available)?;
-    audio.set(
-        "status",
-        if available {
-            "available"
-        } else {
-            "unavailable"
-        },
-    )?;
+    let status = match (available, source) {
+        (true, _) => "available",
+        (false, true) => "stale",
+        (false, false) => "unavailable",
+    };
+    audio.set("status", status)?;
     audio.set("staleAgeMs", 0)?;
     audio.set("gateOpen", heard.gate_open)?;
 
@@ -345,7 +363,7 @@ fn array<'js>(ctx: &Ctx<'js>, values: &[f32]) -> Result<Array<'js>> {
     Ok(array)
 }
 
-/// One mel bank with its first `count` bands. With no audio input each level is 0.
+/// One mel bank with its first `count` bands. With no new values each level is 0.
 fn bank<'js>(
     ctx: &Ctx<'js>,
     bank: &Bank,

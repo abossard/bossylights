@@ -5,11 +5,12 @@
     reason = "each test and each example uses a part of this module"
 )]
 
+use core::ops::Range;
 use core::time::Duration;
 use std::path::Path;
 
 use audio::{BANDS, Bank, Events, Pitch, Powers, Values, Volume};
-use fx_script::{Fault, Frame, Limits, Script};
+use fx_script::{AudioInput, Fault, Frame, Limits, Script};
 use matrix_preview::{Cell, Channels, MatrixPreview};
 
 /// The environment variable with the folder of the HUE Matrix scripts of the fork,
@@ -30,6 +31,11 @@ pub const SEED: u32 = 0x5eed;
 pub const LAYOUTS: [(u16, u16); 5] = [(16, 16), (60, 1), (1, 9), (7, 11), (1, 1)];
 /// 2 seconds at 60 frames for each second.
 pub const FRAMES: u32 = 120;
+/// The frames of each 120 with a stale audio input: it runs, but it gave no new block for
+/// 250 ms. A beat and a bar of the desk pass in them.
+pub const STALE: Range<u32> = 40..50;
+/// The frames of each 120 with a lost audio input: no device, or a change of the device.
+pub const LOST: Range<u32> = 90..93;
 
 pub fn library() -> String {
     text(LIBRARY)
@@ -62,6 +68,16 @@ fn text(name: &str) -> String {
     std::fs::read_to_string(&path).unwrap_or_else(|error| panic!("{}: {error}", path.display()))
 }
 
+/// The audio input of one frame, with its own values.
+pub enum Sound {
+    /// No audio input: no device, or a change of the device.
+    Lost,
+    /// The input runs, but it gave no new block for 250 ms.
+    Stale,
+    /// The newest values of the input.
+    Heard(Values),
+}
+
 /// The inputs of one frame. `frame` lends them to a script.
 pub struct Input {
     pub time: Duration,
@@ -69,7 +85,7 @@ pub struct Input {
     pub elapsed: f64,
     pub bpm: Option<f32>,
     pub colours: Vec<Cell>,
-    pub audio: Option<Values>,
+    pub audio: Sound,
 }
 
 impl Input {
@@ -80,7 +96,11 @@ impl Input {
             elapsed: self.elapsed,
             bpm: self.bpm,
             colours: &self.colours,
-            audio: self.audio.as_ref(),
+            audio: match &self.audio {
+                Sound::Lost => AudioInput::Lost,
+                Sound::Stale => AudioInput::Stale,
+                Sound::Heard(values) => AudioInput::Heard(values),
+            },
         }
     }
 }
@@ -95,8 +115,9 @@ impl Input {
 ///   rate of the beat.
 /// - In frames 50 to 59 a tap moves the grid 0.25 beats back, over the bar line at beat 4.
 ///   In frames 96 to 99 the grid is 2 beats back. The count for motion does not jump.
-/// - In frames 0 to 2 there is no audio input yet. In frames 90 to 92 of each 120 the audio
-///   input is lost after frames with sound.
+/// - In frames 0 to 2 there is no audio input yet. In the frames `STALE` of each 120 the audio
+///   input is stale, and in the frames `LOST` of each 120 it is lost. Frames with sound come
+///   before and after each of the 2.
 /// - In frames 80 to 84 the sound is below the noise gate.
 /// - In frames 20 to 29 the FX has 2 colours, and in frames 30 to 39 it has none. From frame
 ///   70 the FX has its colours in a different order.
@@ -133,8 +154,13 @@ pub fn input(index: u32) -> Input {
         elapsed,
         bpm: (!(104..112).contains(&part)).then_some(120.0),
         colours,
-        audio: (index >= 3 && !(90..93).contains(&part))
-            .then(|| sound(index, beat, (80..85).contains(&part))),
+        audio: if index < 3 || LOST.contains(&part) {
+            Sound::Lost
+        } else if STALE.contains(&part) {
+            Sound::Stale
+        } else {
+            Sound::Heard(sound(index, beat, (80..85).contains(&part)))
+        },
     }
 }
 

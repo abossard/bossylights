@@ -14,11 +14,12 @@ use std::process::Command;
 
 use fx_script::{Fault, Kind, Limits, Script};
 use matrix_preview::{Cell, Channels, MatrixPreview};
-use support::{FRAMES, LAYOUTS, SEED, draw, input};
+use support::{FRAMES, LAYOUTS, LOST, SEED, Sound, draw, input};
 
 /// A script that tells what its host gave it: each argument of `rgbMap`, the colours, the
 /// clock and the next random number. Then it writes into the objects that it got. It also tells the results of the `Math` functions that
-/// the scripts of the fork call. It tells all as the value of a property, so the test reads
+/// the scripts of the fork call, and the renders where `HSVUtil.audioStateChanged` of the fork
+/// starts its audio state again. It tells all as the value of a property, so the test reads
 /// it through the public interface.
 const PROBE: &str = r#"var testAlgo;
 (function () {
@@ -28,6 +29,9 @@ const PROBE: &str = r#"var testAlgo;
     algo.usesAudio = true;
     algo.acceptColors = 7;
     algo.seen = "";
+    algo.state = {};
+    algo.starts = [];
+    algo.renders = 0;
     algo.properties = ["name:seen|type:string|display:Seen|write:setSeen|read:getSeen"];
     algo.setSeen = function () {};
     algo.getSeen = function () { return algo.seen; };
@@ -36,9 +40,12 @@ const PROBE: &str = r#"var testAlgo;
     algo.rgbMapGetColors = function () { return []; };
     algo.rgbMap = function (width, height, colour, step, audio) {
         var x = audio.phase + audio.low, y = audio.mid + 0.1;
+        if (HSVUtil.audioStateChanged(algo.state, audio, width, height)) algo.starts.push(algo.renders);
+        algo.renders += 1;
         algo.seen = JSON.stringify({
             arguments: arguments.length, width: width, height: height, colour: colour, step: step, audio: audio,
             colors: algo.colors, hasUserColors: algo.hasUserColors, setColors: algo.given, setColorsCalls: algo.givenCalls,
+            starts: algo.starts,
             displayWidth: algo.displayWidth, displayHeight: algo.displayHeight,
             now: Date.now(), date: new Date().getTime(), random: Math.random(),
             math: [
@@ -587,11 +594,32 @@ fn seen_by_probe(library: &str) -> Vec<String> {
         script.set("seen", "").expect("the probe tells");
         seen.push(script.properties()[0].value.clone());
     }
+    // A script that calls `HSVUtil.audioStateChanged` starts again at its first render, at the
+    // first frame with sound (frame 3), and at the first frame with sound after the lost input.
+    // It keeps its state over the stale input.
+    assert_eq!(
+        starts(seen.last().expect("the probe saw frames")),
+        [0, 3, LOST.end],
+        "the renders where the probe starts its audio state again"
+    );
     seen
 }
 
+/// The renders where the probe started its audio state again, from the last text that it told.
+fn starts(seen: &str) -> Vec<u32> {
+    let (_, rest) = seen
+        .split_once(r#""starts":["#)
+        .expect("the probe tells its starts");
+    let (list, _) = rest.split_once(']').expect("the list of starts ends");
+    list.split(',')
+        .filter(|one| !one.is_empty())
+        .map(|one| one.parse().expect("a render"))
+        .collect()
+}
+
 /// The inputs of the oracle as JSON: the frames that `support::input` gives, and what the
-/// probe saw from the Rust host.
+/// probe saw from the Rust host. The audio of a frame is its values, "stale" or `null` for a
+/// lost input.
 fn inputs(run: &Run, math: &str, seen: &[String]) -> String {
     let list = |parts: Vec<String>| format!("[{}]", parts.join(","));
     let levels = |values: &[f32]| {
@@ -616,37 +644,41 @@ fn inputs(run: &Run, math: &str, seen: &[String]) -> String {
     let frames = (0..FRAMES).map(|index| {
         let input = input(index);
         let colours = list(input.colours.iter().map(|cell| format!("[{},{},{}]", cell.r, cell.g, cell.b)).collect());
-        let audio = input.audio.map_or("null".to_owned(), |heard| {
-            let banks = heard.banks.iter().map(|bank| {
-                let count = audio::BANDS;
+        let audio = match &input.audio {
+            Sound::Lost => "null".to_owned(),
+            Sound::Stale => quoted("stale"),
+            Sound::Heard(heard) => {
+                let banks = heard.banks.iter().map(|bank| {
+                    let count = audio::BANDS;
+                    format!(
+                        r#"{{"count":{count},"min_hz":{},"max_hz":{},"centres_hz":{},"processed":{},"novelty":{}}}"#,
+                        f64::from(bank.min_hz),
+                        f64::from(bank.max_hz),
+                        levels(&bank.centres_hz[..count]),
+                        levels(&bank.processed[..count]),
+                        levels(&bank.novelty[..count])
+                    )
+                });
                 format!(
-                    r#"{{"count":{count},"min_hz":{},"max_hz":{},"centres_hz":{},"processed":{},"novelty":{}}}"#,
-                    f64::from(bank.min_hz),
-                    f64::from(bank.max_hz),
-                    levels(&bank.centres_hz[..count]),
-                    levels(&bank.processed[..count]),
-                    levels(&bank.novelty[..count])
+                    r#"{{"block":{},"gate_open":{},"volume":{{"raw_rms":{},"rms_db":{},"peak_db":{},"normalised":{}}},"powers":{},"powers_raw":{},"banks":{},"onset_level":{},"events":{{"onset":{},"beat":{},"kick":{}}},"pitch":{{"hz":{},"confidence":{}}}}}"#,
+                    heard.block,
+                    heard.gate_open,
+                    f64::from(heard.volume.raw_rms),
+                    f64::from(heard.volume.rms_db),
+                    f64::from(heard.volume.peak_db),
+                    f64::from(heard.volume.normalised),
+                    powers(&heard.powers),
+                    powers(&heard.powers_raw),
+                    list(banks.collect()),
+                    f64::from(heard.onset_level),
+                    heard.events.onset,
+                    heard.events.beat,
+                    heard.events.kick,
+                    f64::from(heard.pitch.hz),
+                    f64::from(heard.pitch.confidence)
                 )
-            });
-            format!(
-                r#"{{"block":{},"gate_open":{},"volume":{{"raw_rms":{},"rms_db":{},"peak_db":{},"normalised":{}}},"powers":{},"powers_raw":{},"banks":{},"onset_level":{},"events":{{"onset":{},"beat":{},"kick":{}}},"pitch":{{"hz":{},"confidence":{}}}}}"#,
-                heard.block,
-                heard.gate_open,
-                f64::from(heard.volume.raw_rms),
-                f64::from(heard.volume.rms_db),
-                f64::from(heard.volume.peak_db),
-                f64::from(heard.volume.normalised),
-                powers(&heard.powers),
-                powers(&heard.powers_raw),
-                list(banks.collect()),
-                f64::from(heard.onset_level),
-                heard.events.onset,
-                heard.events.beat,
-                heard.events.kick,
-                f64::from(heard.pitch.hz),
-                f64::from(heard.pitch.confidence)
-            )
-        });
+            }
+        };
         format!(
             r#"{{"time_ns":{},"beat":{},"elapsed":{},"bpm":{},"colours":{colours},"audio":{audio}}}"#,
             input.time.as_nanos(),

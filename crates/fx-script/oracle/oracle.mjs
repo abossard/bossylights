@@ -137,6 +137,10 @@ function kindText(cap) {
 // events, `frameSequence`, `sourceEpoch` and `configRevision` follow the brief of the crate,
 // not the fork: the fork has no beat of the desk.
 // ---------------------------------------------------------------------------------------
+// The audio input of a frame. `audio` is the values of the newest block, 'stale' (the input
+// runs, but it gave no new block for 250 ms) or null (no audio input: no device, or a change
+// of the device).
+const inputOf = frame => (frame.audio === null ? 'lost' : frame.audio === 'stale' ? 'stale' : 'heard');
 const hasTempo = frame => Number.isFinite(frame.bpm) && frame.bpm > 0;
 // A grid or a count for motion that is not finite counts as 0 (the brief of the change).
 const finite = value => (Number.isFinite(value) ? value : 0);
@@ -145,7 +149,7 @@ const finite = value => (Number.isFinite(value) ? value : 0);
 // of more than 1 beat starts the count again. The same holds for a bar of 4 beats. `dt` is
 // the difference of the count for motion, and `frameSequence` counts the renders (brief 4).
 function advance(cursor, frame) {
-    const heard = frame.audio !== null;
+    const input = inputOf(frame), heard = input === 'heard';
     const beat = finite(frame.beat), elapsed = finite(frame.elapsed);
     cursor.renders = (cursor.renders || 0) + 1;
     const since = { seconds: 0, beats: 0, wholeBeats: 0, bars: 0, onsets: 0, kicks: 0, epoch: 0, renders: cursor.renders };
@@ -162,23 +166,29 @@ function advance(cursor, frame) {
             since.bars = Math.max(0, firedBar - cursor.firedBar);
             firedBar = Math.max(firedBar, cursor.firedBar);
         }
-        // The fork adds 1 to sourceEpoch when the capture stops (audiocapture.cpp:162-166).
-        if (cursor.heard && !heard) cursor.epoch = (cursor.epoch || 0) + 1;
+        // The fork adds 1 to sourceEpoch when the capture stops (audiocapture.cpp:162-166): the
+        // input is lost after it ran. A stale input runs.
+        if (cursor.running && input === 'lost') cursor.epoch = (cursor.epoch || 0) + 1;
         if (heard && cursor.heard) {
             since.onsets = Math.max(0, counts.onset - cursor.counts.onset);
             since.kicks = Math.max(0, counts.kick - cursor.counts.kick);
         }
         if (!heard) counts = cursor.counts;
     }
+    // The view of a stale snapshot is not available, so the fork gives no event
+    // (audioview.cpp:103-105). A beat or a bar of the desk that passes in a stale frame does not
+    // fire later.
+    if (input === 'stale') since.wholeBeats = since.bars = 0;
     since.epoch = cursor.epoch || 0;
     Object.assign(cursor, { seen: true, time_ns: frame.time_ns, beat, elapsed, firedBeat, firedBar, counts, heard });
+    cursor.running = input !== 'lost';
     return since;
 }
 
 // The revision of the analysis: 1 at the start (audiochannel.h:53), and 1 more for each change
 // of the band layout after the first frame with sound.
 function revision(script, frame) {
-    if (frame.audio === null) return 1 + script.layoutChanges;
+    if (inputOf(frame) !== 'heard') return 1 + script.layoutChanges;
     const layout = JSON.stringify(frame.audio.banks.map(one => [one.count, one.min_hz, one.max_hz, one.centres_hz]));
     if (script.layout !== null && script.layout !== layout) script.layoutChanges += 1;
     script.layout = layout;
@@ -187,12 +197,17 @@ function revision(script, frame) {
 
 // AudioRenderView::fromSnapshot (audioview.cpp:20-89) with the defaults of audioview.h:23-37.
 // `snapshot` is the last audio values that the input gave, or null: the snapshot that the fork
-// never published has 0 bands and each counter 0 (audiosnapshot.h:68). With no audio input in
-// this frame, the view is not available: each bank keeps its layout with each level 0, the
-// counters stay, and each other value is its default.
+// never published, and the snapshot that AudioChannel::invalidate makes after a lost input
+// (audiochannel.cpp:196-211), have no source, 0 bands and each counter 0 (audiosnapshot.h:28-75).
+// With no new values in this frame, the view is not available: an old snapshot keeps its
+// source, the layout of each bank with each level 0 and its counters, and its status is
+// "stale" (audioview.cpp:23-33). Each other value is its default.
 function viewOf(snapshot, available) {
     const v = {
-        available, gateOpen: false, rawRms: 0, rmsDb: -96, peakDb: -96, volume: 0,
+        available, gateOpen: false,
+        sourceId: snapshot ? 'audio' : '',
+        status: available ? 'available' : snapshot ? 'stale' : 'unavailable',
+        rawRms: 0, rmsDb: -96, peakDb: -96, volume: 0,
         beat: 0, bass: 0, low: 0, mid: 0, high: 0, onsetIntensity: 0,
         rawBeat: 0, rawBass: 0, rawLow: 0, rawMid: 0, rawHigh: 0,
         pitchValid: false, pitchHz: 0, pitchMidi: 0, pitchConfidence: 0,
@@ -249,12 +264,12 @@ function audioOf(frame, v, since, configRevision) {
         phase, barPhase,
         dt: since.beats,
         cosPulse: tempo ? Math.max(0, Math.cos(phase * 3.141592653589793)) : 0,
-        sourceId: v.available ? 'audio' : '',
+        sourceId: v.sourceId,
         profileId: 0, sourceEpoch: since.epoch,
         frameSequence: since.renders,
         configRevision, sampleTime: 0, publishTimeNs: 0,
         available: v.available,
-        status: v.available ? 'available' : 'unavailable',
+        status: v.status,
         staleAgeMs: 0,
         gateOpen: v.gateOpen,
         banks: { low: bank(v.banks[0]), mid: bank(v.banks[1]), full: bank(v.banks[2]) },
@@ -386,11 +401,13 @@ function render(script, frame, columns, rows, step) {
     if (accepted > 0) algo.hasUserColors = frame.colours.length > 0;
     const args = [columns, rows, copy(hsvOf(stepColour)), step];
     if (script.usesAudio) {
-        const since = advance(script.cursor, frame);
-        if (frame.audio !== null) script.snapshot = frame.audio;
+        const since = advance(script.cursor, frame), input = inputOf(frame);
+        // A stale input keeps the snapshot. A lost input clears it (audiochannel.cpp:196-211).
+        if (input === 'heard') script.snapshot = frame.audio;
+        if (input === 'lost') script.snapshot = null;
         algo.displayWidth = columns;
         algo.displayHeight = rows;
-        args.push(copy(audioOf(frame, viewOf(script.snapshot, frame.audio !== null), since, revision(script, frame))));
+        args.push(copy(audioOf(frame, viewOf(script.snapshot, input === 'heard'), since, revision(script, frame))));
     }
     const map = Reflect.apply(script.rgbMap, undefined, args);
     const count = columns * rows * 3;

@@ -9,7 +9,7 @@ mod support;
 
 use core::time::Duration;
 
-use fx_script::{Frame, Limits, Script};
+use fx_script::{AudioInput, Frame, Limits, Script};
 use matrix_preview::{Cell, Channels, MatrixPreview};
 use support::{FRAMES, LAYOUTS, SEED, drawn};
 
@@ -270,7 +270,7 @@ fn the_host_fires_each_beat_and_each_bar_one_time() {
             elapsed,
             bpm,
             colours: &[],
-            audio: None,
+            audio: AudioInput::Lost,
         };
         script
             .render(&frame, &mut preview)
@@ -341,7 +341,7 @@ fn the_step_is_the_whole_beats_of_elapsed_in_a_loop_of_the_step_count() {
                 elapsed: *elapsed,
                 bpm: Some(120.0),
                 colours: &[],
-                audio: None,
+                audio: AudioInput::Lost,
             };
             let mut preview = MatrixPreview::new(columns, 1, Channels::Rgb);
             script
