@@ -228,13 +228,10 @@ impl Front {
     }
 }
 
-/// Before the refused command: nothing, an idle cue stack, another client's admitted edit
-/// (the base moves on), a full queue, or every play slot taken.
+/// Before the refused command: another client's admitted edit (the base moves on), a full
+/// queue, or every play slot taken.
 #[derive(Clone, Copy, Debug)]
 enum Before {
-    Nothing,
-    /// A PAR at 1:5 and look 3, a cue stack of it that does not play.
-    IdleCue,
     Admitted(fn() -> Command),
     Full,
     PlaysFull,
@@ -266,7 +263,7 @@ fn a_refused_admission_keeps_the_project_the_looks_and_the_next_frame() {
         universes: RunNumbers { first: 1, count: 1 },
         rate: None,
     };
-    let cases: [Case; 12] = [
+    let cases: [Case; 10] = [
         // stale base: another client's edit admitted while this one was prepared
         (
             "a record over a renamed patch",
@@ -349,18 +346,6 @@ fn a_refused_admission_keeps_the_project_the_looks_and_the_next_frame() {
             &[Refusal::PlayFull],
         ),
         // refused edits
-        (
-            "an unpatch under a play",
-            |_| Command::Unpatch { fixture: 1 },
-            Before::Nothing,
-            &[Refusal::LookInUse { look: 1 }],
-        ),
-        (
-            "unpatching the fixture of an idle cue stack",
-            |_| Command::Unpatch { fixture: 2 },
-            Before::IdleCue,
-            &[Refusal::LookInUse { look: 3 }],
-        ),
         // Lock is not in the looks (LOCK-LIVE): a move of a button prepared before another
         // client's Lock is refused all the same. Over `/api` a stale base prepares again
         // and gets `Locked`.
@@ -382,12 +367,6 @@ fn a_refused_admission_keeps_the_project_the_looks_and_the_next_frame() {
         // the admitted edit stays only while its opening is held.
         let mut opening = None;
         let prepared = match before {
-            Before::Nothing => front.sender.base().prepare(command, &front.library),
-            Before::IdleCue => {
-                front.begin(par(5)).unwrap();
-                save(&mut front.sender, &front.library, 2, RED);
-                front.sender.base().prepare(command, &front.library)
-            }
             Before::Full => {
                 front.fill();
                 front.sender.base().prepare(command, &front.library)

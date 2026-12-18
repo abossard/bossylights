@@ -653,7 +653,7 @@ const NO_UV: Block[] = [...UNIVERSE_1.slice(0, 3), { fixture: null, from: 27, to
 /** The universe grid of universe 1 with the dimmer on the free address 1/27. */
 const DIMMER_AT_27: Block[] = [...UNIVERSE_1.slice(0, 3), { fixture: DIMMER.model, from: 27, to: 27 }, { fixture: null, from: 28, to: 30 }, ...UNIVERSE_1.slice(4)];
 
-test("record cues with the UV wash and other fixtures, then remove the UV wash in the Patch while Cue stack 1 plays: each cue keeps its other fixtures, a cue stack that plays or that was stopped sends the same values for them and nothing at the free address 1/27, also for a dimmer that the operator adds there, and also after the desk opens the show file again", { tag: ["@FIXTURE-OUT-OF-CUES"] }, async ({ page, engine: ENGINE, network, frames: allFrames, clock, show, reopen }, testInfo) => {
+test("record cues with the UV wash and other fixtures, then remove the UV wash in the Patch while Cue stack 1 plays: each cue keeps its other fixtures, a cue stack that plays or that was stopped sends the same values for them and nothing at the free address 1/27, also for a dimmer that the operator adds there, and also after the desk opens the show file again", { tag: ["@FIXTURE-OUT-OF-CUES", "@REMOVE-UNDER-PLAY-TESTS"] }, async ({ page, engine: ENGINE, network, frames: allFrames, clock, show, reopen }, testInfo) => {
   const device = await network.plug("Strip");
   /** The channels of each frame that the fake device received, in the order of arrival. */
   const frames = () => allFrames().filter((frame) => frame.device === device.name).map((frame) => frame.channels);

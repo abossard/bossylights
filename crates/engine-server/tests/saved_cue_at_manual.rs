@@ -129,12 +129,6 @@ async fn a_recorded_red_cue_plays_255_0_0_releases_and_replays_after_a_restart()
     )
     .await;
     until_picture(&mut socket, "/looks/0/look", &json!(1)).await;
-    // the fixture a play shows cannot be unpatched
-    assert_eq!(
-        command(&mut socket, json!({"Unpatch": {"fixture": 1}})).await,
-        json!({"Refused": {"reason": {"LookInUse": {"look": 1}}}})
-    );
-
     let release = json!({"ReleaseHold": {"play": play}});
     assert_eq!(
         command(&mut socket, release.clone()).await,

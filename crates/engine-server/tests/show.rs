@@ -926,8 +926,8 @@ async fn a_refused_edit_after_a_save_that_failed_leaves_the_file_as_it_was() {
     // refused edits and a press: none of them saves look 2
     let refused = [
         (
-            json!({"Unpatch": {"fixture": 1}}),
-            json!({"Refused": {"reason": {"LookInUse": {"look": 1}}}}),
+            json!({"Unpatch": {"fixture": 2}}),
+            json!({"Refused": {"reason": "NotPatched"}}),
         ),
         (
             json!({"SetChannel": {"channel": {"universe": 1, "address": 1}, "value": 91}}),
