@@ -176,10 +176,6 @@ pub enum ProjectEvent {
 
 /// What the front must do after an update, as data.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-#[expect(
-    clippy::large_enum_variant,
-    reason = "a client's command has no heap: `Look` carries a cue in place, `Patch` the members of a group. Moved once per request, off the tick thread"
-)]
 pub enum ProjectEffect {
     /// Send this to the tick thread.
     Send(EngineCommand),
@@ -242,411 +238,457 @@ impl Project {
     /// The only place the project changes: event in, new project and effect out, or why
     /// not. On a refusal nothing changed.
     pub fn update(self, event: ProjectEvent) -> Result<(Self, Option<ProjectEffect>), Refusal> {
-        let send = |command| Ok((self, Some(ProjectEffect::Send(command))));
-        let patch = |command| Ok((self, Some(ProjectEffect::Patch(command))));
-        let look_effect = |command| Ok((self, Some(ProjectEffect::Look(command))));
         let universes = self.universes;
         match event {
-            ProjectEvent::Client(command) => match command {
-                Command::SetChannel { channel, value } => send(EngineCommand::SetChannel {
-                    channel: channel.check(universes)?,
-                    value,
-                }),
-                Command::ReleaseChannel { channel } => send(EngineCommand::ReleaseChannel {
-                    channel: channel.check(universes)?,
-                }),
-                Command::ReleaseChannels => send(EngineCommand::ReleaseChannels),
-                Command::Blackout { on } => Ok((
-                    self,
-                    Some(ProjectEffect::Blackout(BlackoutAsk::Hold { on })),
-                )),
-                Command::SetBlackoutLatch { on } => Ok((
-                    self,
-                    Some(ProjectEffect::Blackout(BlackoutAsk::Latch { on })),
-                )),
-                Command::SetMaster { level } => send(EngineCommand::Master { level }),
-                Command::SetOutput {
-                    output,
-                    kind,
-                    universes: run,
-                    rate,
-                } => {
-                    let universes = run.check(universes)?;
-                    self.idle(output)?;
-                    let rate = rate.unwrap_or(kind.default_rate());
-                    let was = self.settled(output);
-                    let (to, effect) = match was {
-                        Settled::Kind {
-                            kind: same, run, ..
-                        } if same == kind => {
-                            if run == universes {
-                                let kept = self.with(output, |slot| Slot {
-                                    setup: Setup::Settled(Settled::Kind { kind, run, rate }),
-                                    ..slot
-                                });
-                                return Ok((
-                                    kept,
-                                    Some(ProjectEffect::Keep {
+            ProjectEvent::Client(command) => {
+                // Each arm builds into this one value: a call in each arm keeps its own copy
+                // of the command on the stack of a debug build.
+                let effect = match command {
+                    Command::SetChannel { channel, value } => {
+                        ProjectEffect::Send(EngineCommand::SetChannel {
+                            channel: channel.check(universes)?,
+                            value,
+                        })
+                    }
+                    Command::ReleaseChannel { channel } => {
+                        ProjectEffect::Send(EngineCommand::ReleaseChannel {
+                            channel: channel.check(universes)?,
+                        })
+                    }
+                    Command::ReleaseChannels => ProjectEffect::Send(EngineCommand::ReleaseChannels),
+                    Command::Blackout { on } => ProjectEffect::Blackout(BlackoutAsk::Hold { on }),
+                    Command::SetBlackoutLatch { on } => {
+                        ProjectEffect::Blackout(BlackoutAsk::Latch { on })
+                    }
+                    Command::SetMaster { level } => {
+                        ProjectEffect::Send(EngineCommand::Master { level })
+                    }
+                    Command::SetOutput {
+                        output,
+                        kind,
+                        universes: run,
+                        rate,
+                    } => {
+                        let universes = run.check(universes)?;
+                        self.idle(output)?;
+                        let rate = rate.unwrap_or(kind.default_rate());
+                        let was = self.settled(output);
+                        let (to, effect) = match was {
+                            Settled::Kind {
+                                kind: same, run, ..
+                            } if same == kind => {
+                                if run == universes {
+                                    let kept = self.with(output, |slot| Slot {
+                                        setup: Setup::Settled(Settled::Kind { kind, run, rate }),
+                                        ..slot
+                                    });
+                                    return Ok((
+                                        kept,
+                                        Some(ProjectEffect::Keep {
+                                            output,
+                                            kind,
+                                            universes,
+                                            rate,
+                                        }),
+                                    ));
+                                }
+                                (
+                                    Opening::Restart(kind, universes, rate),
+                                    ProjectEffect::Restart {
                                         output,
                                         kind,
                                         universes,
                                         rate,
-                                    }),
-                                ));
+                                    },
+                                )
                             }
-                            (
-                                Opening::Restart(kind, universes, rate),
-                                ProjectEffect::Restart {
+                            Settled::Empty
+                            | Settled::Kind { .. }
+                            | Settled::Attached { .. }
+                            | Settled::Routed { .. } => (
+                                Opening::Open(kind, universes, rate),
+                                ProjectEffect::Open {
                                     output,
                                     kind,
                                     universes,
                                     rate,
                                 },
-                            )
-                        }
-                        Settled::Empty
-                        | Settled::Kind { .. }
-                        | Settled::Attached { .. }
-                        | Settled::Routed { .. } => (
-                            Opening::Open(kind, universes, rate),
-                            ProjectEffect::Open {
-                                output,
-                                kind,
-                                universes,
-                                rate,
-                            },
-                        ),
-                    };
-                    let project = self.with(output, |_| Slot {
-                        setup: Setup::Switching { was, to },
-                        before: Some(was),
-                    });
-                    Ok((project, Some(effect)))
-                }
-                Command::Patch {
-                    name,
-                    maker,
-                    model,
-                    mode,
-                    at,
-                } => patch(PatchCommand::Patch {
-                    name,
-                    maker,
-                    model,
-                    mode,
-                    at,
-                }),
-                Command::PatchStrip {
-                    name,
-                    pixels,
-                    color,
-                    at,
-                } => patch(PatchCommand::PatchStrip {
-                    name,
-                    pixels,
-                    color,
-                    at,
-                }),
-                Command::PatchPanel {
-                    name,
-                    columns,
-                    rows,
-                    at,
-                } => patch(PatchCommand::PatchPanel {
-                    name,
-                    columns,
-                    rows,
-                    at,
-                }),
-                Command::Move { fixture, at } => patch(PatchCommand::Move { fixture, at }),
-                Command::Unpatch { fixture } => patch(PatchCommand::Unpatch { fixture }),
-                Command::Rename { fixture, name } => patch(PatchCommand::Rename { fixture, name }),
-                Command::SetOptions { fixture, options } => {
-                    patch(PatchCommand::SetOptions { fixture, options })
-                }
-                Command::SetIntensity { target, intensity } => patch(PatchCommand::Grab {
-                    target,
-                    value: Value::Intensity(intensity),
-                }),
-                Command::SetColour {
-                    target,
-                    red,
-                    green,
-                    blue,
-                } => patch(PatchCommand::Grab {
-                    target,
-                    value: Value::Colour(Rgb { red, green, blue }),
-                }),
-                Command::SetProperty { target, value } => {
-                    patch(PatchCommand::Grab { target, value })
-                }
-                Command::ReleaseIntensity { target } => patch(PatchCommand::Release {
-                    target,
-                    property: Property::Intensity,
-                    fade: Duration::ZERO,
-                }),
-                Command::ReleaseColour { target } => patch(PatchCommand::Release {
-                    target,
-                    property: Property::Colour,
-                    fade: Duration::ZERO,
-                }),
-                Command::ReleaseProperty {
-                    target,
-                    property,
-                    fade,
-                } => patch(PatchCommand::Release {
-                    target,
-                    property,
-                    fade: fade.duration(),
-                }),
-                Command::Release { target, fade } => Ok((
-                    self,
-                    Some(ProjectEffect::Release {
+                            ),
+                        };
+                        let project = self.with(output, |_| Slot {
+                            setup: Setup::Switching { was, to },
+                            before: Some(was),
+                        });
+                        return Ok((project, Some(effect)));
+                    }
+                    Command::Patch {
+                        name,
+                        maker,
+                        model,
+                        mode,
+                        at,
+                    } => ProjectEffect::Patch(PatchCommand::Patch {
+                        name,
+                        maker,
+                        model,
+                        mode,
+                        at,
+                    }),
+                    Command::PatchStrip {
+                        name,
+                        pixels,
+                        color,
+                        at,
+                    } => ProjectEffect::Patch(PatchCommand::PatchStrip {
+                        name,
+                        pixels,
+                        color,
+                        at,
+                    }),
+                    Command::PatchPanel {
+                        name,
+                        columns,
+                        rows,
+                        at,
+                    } => ProjectEffect::Patch(PatchCommand::PatchPanel {
+                        name,
+                        columns,
+                        rows,
+                        at,
+                    }),
+                    Command::Move { fixture, at } => {
+                        ProjectEffect::Patch(PatchCommand::Move { fixture, at })
+                    }
+                    Command::Unpatch { fixture } => {
+                        ProjectEffect::Patch(PatchCommand::Unpatch { fixture })
+                    }
+                    Command::Rename { fixture, name } => {
+                        ProjectEffect::Patch(PatchCommand::Rename { fixture, name })
+                    }
+                    Command::SetOptions { fixture, options } => {
+                        ProjectEffect::Patch(PatchCommand::SetOptions { fixture, options })
+                    }
+                    Command::SetIntensity { target, intensity } => {
+                        ProjectEffect::Patch(PatchCommand::Grab {
+                            target,
+                            value: Value::Intensity(intensity),
+                        })
+                    }
+                    Command::SetColour {
                         target,
+                        red,
+                        green,
+                        blue,
+                    } => ProjectEffect::Patch(PatchCommand::Grab {
+                        target,
+                        value: Value::Colour(Rgb { red, green, blue }),
+                    }),
+                    Command::SetProperty { target, value } => {
+                        ProjectEffect::Patch(PatchCommand::Grab { target, value })
+                    }
+                    Command::ReleaseIntensity { target } => {
+                        ProjectEffect::Patch(PatchCommand::Release {
+                            target,
+                            property: Property::Intensity,
+                            fade: Duration::ZERO,
+                        })
+                    }
+                    Command::ReleaseColour { target } => {
+                        ProjectEffect::Patch(PatchCommand::Release {
+                            target,
+                            property: Property::Colour,
+                            fade: Duration::ZERO,
+                        })
+                    }
+                    Command::ReleaseProperty {
+                        target,
+                        property,
+                        fade,
+                    } => ProjectEffect::Patch(PatchCommand::Release {
+                        target,
+                        property,
                         fade: fade.duration(),
                     }),
-                )),
-                Command::UpdateGrab { grab, value } => {
-                    look_effect(LookCommand::UpdateGrab { grab, value })
-                }
-                Command::EndGrab { grab } => look_effect(LookCommand::EndGrab { grab }),
-                Command::SetGroup { name, members } => match members {
-                    MemberList::Fits(members) => patch(PatchCommand::SetGroup { name, members }),
-                    MemberList::TooMany => Err(Refusal::TooManyMembers {
-                        most: u16::try_from(Members::MOST).unwrap_or(u16::MAX),
+                    Command::Release { target, fade } => ProjectEffect::Release {
+                        target,
+                        fade: fade.duration(),
+                    },
+                    Command::UpdateGrab { grab, value } => {
+                        ProjectEffect::Look(LookCommand::UpdateGrab { grab, value })
+                    }
+                    Command::EndGrab { grab } => ProjectEffect::Look(LookCommand::EndGrab { grab }),
+                    Command::SetGroup { name, members } => match members {
+                        MemberList::Fits(members) => {
+                            ProjectEffect::Patch(PatchCommand::SetGroup { name, members })
+                        }
+                        MemberList::TooMany => {
+                            return Err(Refusal::TooManyMembers {
+                                most: u16::try_from(Members::MOST).unwrap_or(u16::MAX),
+                            });
+                        }
+                    },
+                    Command::RemoveGroup { name } => {
+                        ProjectEffect::Patch(PatchCommand::RemoveGroup { name })
+                    }
+                    Command::AddGroupMaster { group } => {
+                        ProjectEffect::Patch(PatchCommand::AddGroupMaster { group })
+                    }
+                    Command::SetGroupMaster { group, level } => {
+                        ProjectEffect::GroupMaster { group, level }
+                    }
+                    Command::SetGroupGrid {
+                        name,
+                        columns,
+                        rows,
+                    } => ProjectEffect::Patch(PatchCommand::SetGroupGrid {
+                        name,
+                        columns,
+                        rows,
                     }),
-                },
-                Command::RemoveGroup { name } => patch(PatchCommand::RemoveGroup { name }),
-                Command::AddGroupMaster { group } => patch(PatchCommand::AddGroupMaster { group }),
-                Command::SetGroupMaster { group, level } => {
-                    Ok((self, Some(ProjectEffect::GroupMaster { group, level })))
-                }
-                Command::SetGroupGrid {
-                    name,
-                    columns,
-                    rows,
-                } => patch(PatchCommand::SetGroupGrid {
-                    name,
-                    columns,
-                    rows,
-                }),
-                Command::MoveInGroup { name, member, cell } => {
-                    patch(PatchCommand::MoveInGroup { name, member, cell })
-                }
-                Command::SetColourPalette {
-                    name,
-                    red,
-                    green,
-                    blue,
-                } => patch(PatchCommand::SetColourPalette {
-                    name,
-                    colour: Rgb { red, green, blue },
-                }),
-                Command::ApplyPalette {
-                    target,
-                    palette,
-                    fade,
-                } => patch(PatchCommand::ApplyPalette {
-                    target,
-                    palette,
-                    fade: fade.duration(),
-                }),
-                Command::SetPositionPalette { name, members } => match members {
-                    MemberList::Fits(members) => {
-                        look_effect(LookCommand::SetPositionPalette { name, members })
+                    Command::MoveInGroup { name, member, cell } => {
+                        ProjectEffect::Patch(PatchCommand::MoveInGroup { name, member, cell })
                     }
-                    MemberList::TooMany => Err(Refusal::TooManyMembers {
-                        most: u16::try_from(Members::MOST).unwrap_or(u16::MAX),
+                    Command::SetColourPalette {
+                        name,
+                        red,
+                        green,
+                        blue,
+                    } => ProjectEffect::Patch(PatchCommand::SetColourPalette {
+                        name,
+                        colour: Rgb { red, green, blue },
                     }),
-                },
-                Command::ApplyPositionPalette {
-                    target,
-                    palette,
-                    fade,
-                } => patch(PatchCommand::ApplyPositionPalette {
-                    target,
-                    palette,
-                    fade: fade.duration(),
-                }),
-                Command::PutPattern {
-                    look,
-                    name,
-                    pattern,
-                } => look_effect(LookCommand::Put(crate::SavedLook {
-                    look,
-                    name,
-                    definition: crate::Definition::Pattern(pattern),
-                })),
-                Command::RemoveLook { look } => Ok((
-                    self,
-                    Some(ProjectEffect::Look(LookCommand::RemoveLook { look })),
-                )),
-                Command::Record => look_effect(LookCommand::Record),
-                Command::RecordCue { look } => look_effect(LookCommand::RecordCue { look }),
-                Command::UpdateCue {
-                    look,
-                    cue,
-                    target,
-                    property,
-                } => look_effect(LookCommand::UpdateCue {
-                    look,
-                    cue,
-                    target,
-                    property,
-                }),
-                Command::BeginUpdate => look_effect(LookCommand::BeginUpdate),
-                Command::KeepUpdate => look_effect(LookCommand::KeepUpdate),
-                Command::UndoUpdate => look_effect(LookCommand::UndoUpdate),
-                Command::ReferCue { look, to } => look_effect(LookCommand::ReferCue { look, to }),
-                Command::MoveButton { look, page, cell } => {
-                    look_effect(LookCommand::MoveButton { look, page, cell })
-                }
-                Command::SetButtonSize {
-                    look,
-                    columns,
-                    rows,
-                } => look_effect(LookCommand::SetButtonSize {
-                    look,
-                    columns,
-                    rows,
-                }),
-                Command::SetPageSize {
-                    page,
-                    columns,
-                    rows,
-                } => look_effect(LookCommand::SetPageSize {
-                    page,
-                    columns,
-                    rows,
-                }),
-                Command::AddPage => look_effect(LookCommand::AddPage),
-                Command::PutControl {
-                    page,
-                    cell,
-                    control,
-                } => look_effect(LookCommand::PutControl {
-                    page,
-                    cell,
-                    control,
-                }),
-                Command::SetButtonPress { look, press } => {
-                    look_effect(LookCommand::SetButtonPress { look, press })
-                }
-                Command::SetHeldPress { look, held } => {
-                    look_effect(LookCommand::SetHeldPress { look, held })
-                }
-                Command::SetPlayback { look, playback } => {
-                    look_effect(LookCommand::SetPlayback { look, playback })
-                }
-                Command::SetButtonStart { look, start } => {
-                    look_effect(LookCommand::SetButtonStart { look, start })
-                }
-                Command::LockExecute { on } => Ok((self, Some(ProjectEffect::Lock { on }))),
-                Command::SetRecordOption { option } => {
-                    Ok((self, Some(ProjectEffect::RecordOption { option })))
-                }
-                Command::SetPriorityLevel { look, priority } => {
-                    look_effect(LookCommand::SetPriorityLevel { look, priority })
-                }
-                Command::SetFadeIn { look, cue, seconds } => {
-                    look_effect(LookCommand::SetFadeIn { look, cue, seconds })
-                }
-                Command::SetHold { look, cue, seconds } => {
-                    look_effect(LookCommand::SetHold { look, cue, seconds })
-                }
-                Command::SetNote { look, cue, note } => {
-                    look_effect(LookCommand::SetNote { look, cue, note })
-                }
-                Command::SetFadeOut { look, seconds } => {
-                    look_effect(LookCommand::SetFadeOut { look, seconds })
-                }
-                Command::SetSoloGroup { look, group } => {
-                    look_effect(LookCommand::SetSoloGroup { look, group })
-                }
-                Command::SetName { look, name } => look_effect(LookCommand::SetName { look, name }),
-                Command::SetTiming { look, timing } => {
-                    look_effect(LookCommand::SetTiming { look, timing })
-                }
-                Command::SetChaseOrder { look, order } => {
-                    look_effect(LookCommand::SetChaseOrder { look, order })
-                }
-                Command::SetSpeed { look, speed } => {
-                    look_effect(LookCommand::SetSpeed { look, speed })
-                }
-                Command::SetDefaultFadeOut { seconds } => {
-                    look_effect(LookCommand::SetDefaultFadeOut { seconds })
-                }
-                Command::StoreLayout(layout) => look_effect(LookCommand::StoreLayout(layout)),
-                Command::RenameLayout { from, to } => {
-                    look_effect(LookCommand::RenameLayout { from, to })
-                }
-                Command::RemoveLayout { name } => look_effect(LookCommand::RemoveLayout { name }),
-                Command::PressButton { look } => look_effect(LookCommand::PressButton { look }),
-                Command::ReleaseButton { look } => look_effect(LookCommand::ReleaseButton { look }),
-                Command::SetFader { look, level } => {
-                    look_effect(LookCommand::SetFader { look, level })
-                }
-                Command::StartLook {
-                    look,
-                    when,
-                    usage,
-                    at_once,
-                    level,
-                } => look_effect(LookCommand::StartLook {
-                    look,
-                    when,
-                    usage,
-                    at_once,
-                    level,
-                }),
-                Command::EndFadeIn { play } => look_effect(LookCommand::EndFadeIn { play }),
-                Command::SetPlayLevel { play, level } => {
-                    look_effect(LookCommand::SetPlayLevel { play, level })
-                }
-                Command::Go { look } => look_effect(LookCommand::Go { look }),
-                Command::Back { play } => look_effect(LookCommand::Back { play }),
-                Command::GoRow { play, level, look } => look_effect(LookCommand::GoRow {
-                    play,
-                    row: CueRow { level, look },
-                }),
-                Command::BackRow { play, level, look } => look_effect(LookCommand::BackRow {
-                    play,
-                    row: CueRow { level, look },
-                }),
-                Command::SetInternalTempo { bpm } => look_effect(LookCommand::SetTempo { bpm }),
-                Command::SetTempoSource { source } => {
-                    look_effect(LookCommand::SetTempoSource { source })
-                }
-                Command::SetBeatOffset { offset } => {
-                    look_effect(LookCommand::SetBeatOffset { offset })
-                }
-                Command::TapTempo => send(EngineCommand::Tap),
-                Command::ReleaseTempo => send(EngineCommand::ReleaseTempo),
-                Command::StopLook { play } => look_effect(LookCommand::StopLook { play }),
-                Command::ReleaseHold { play } => look_effect(LookCommand::ReleaseHold { play }),
-                Command::ReleaseAll => look_effect(LookCommand::ReleaseAll),
-                Command::SetOtherEnd { other_end } => {
-                    look_effect(LookCommand::SetOtherEnd { other_end })
-                }
-                Command::RemoveOutput { output } => {
-                    self.idle(output)?;
-                    let project = self.with(output, |_| Slot::default());
-                    Ok((
-                        project,
-                        Some(ProjectEffect::Send(EngineCommand::RemoveOutput { output })),
-                    ))
-                }
-                Command::SetAcceptableDelay { output, delay_us } => {
-                    if self.settled(output) == Settled::Empty {
-                        return Err(Refusal::NoSuchOutput);
+                    Command::ApplyPalette {
+                        target,
+                        palette,
+                        fade,
+                    } => ProjectEffect::Patch(PatchCommand::ApplyPalette {
+                        target,
+                        palette,
+                        fade: fade.duration(),
+                    }),
+                    Command::SetPositionPalette { name, members } => match members {
+                        MemberList::Fits(members) => {
+                            ProjectEffect::Look(LookCommand::SetPositionPalette { name, members })
+                        }
+                        MemberList::TooMany => {
+                            return Err(Refusal::TooManyMembers {
+                                most: u16::try_from(Members::MOST).unwrap_or(u16::MAX),
+                            });
+                        }
+                    },
+                    Command::ApplyPositionPalette {
+                        target,
+                        palette,
+                        fade,
+                    } => ProjectEffect::Patch(PatchCommand::ApplyPositionPalette {
+                        target,
+                        palette,
+                        fade: fade.duration(),
+                    }),
+                    Command::PutPattern {
+                        look,
+                        name,
+                        pattern,
+                    } => ProjectEffect::Look(LookCommand::PutPattern {
+                        look,
+                        name,
+                        pattern,
+                    }),
+                    Command::RemoveLook { look } => {
+                        ProjectEffect::Look(LookCommand::RemoveLook { look })
                     }
-                    let mut project = self;
-                    if let Some(delay) = project.acceptable_delays_us.get_mut(output.slot()) {
-                        *delay = delay_us;
+                    Command::Record => ProjectEffect::Look(LookCommand::Record),
+                    Command::RecordCue { look } => {
+                        ProjectEffect::Look(LookCommand::RecordCue { look })
                     }
-                    Ok((project, None))
-                }
-            },
+                    Command::UpdateCue {
+                        look,
+                        cue,
+                        target,
+                        property,
+                    } => ProjectEffect::Look(LookCommand::UpdateCue {
+                        look,
+                        cue,
+                        target,
+                        property,
+                    }),
+                    Command::BeginUpdate => ProjectEffect::Look(LookCommand::BeginUpdate),
+                    Command::KeepUpdate => ProjectEffect::Look(LookCommand::KeepUpdate),
+                    Command::UndoUpdate => ProjectEffect::Look(LookCommand::UndoUpdate),
+                    Command::ReferCue { look, to } => {
+                        ProjectEffect::Look(LookCommand::ReferCue { look, to })
+                    }
+                    Command::MoveButton { look, page, cell } => {
+                        ProjectEffect::Look(LookCommand::MoveButton { look, page, cell })
+                    }
+                    Command::SetButtonSize {
+                        look,
+                        columns,
+                        rows,
+                    } => ProjectEffect::Look(LookCommand::SetButtonSize {
+                        look,
+                        columns,
+                        rows,
+                    }),
+                    Command::SetPageSize {
+                        page,
+                        columns,
+                        rows,
+                    } => ProjectEffect::Look(LookCommand::SetPageSize {
+                        page,
+                        columns,
+                        rows,
+                    }),
+                    Command::AddPage => ProjectEffect::Look(LookCommand::AddPage),
+                    Command::PutControl {
+                        page,
+                        cell,
+                        control,
+                    } => ProjectEffect::Look(LookCommand::PutControl {
+                        page,
+                        cell,
+                        control,
+                    }),
+                    Command::SetButtonPress { look, press } => {
+                        ProjectEffect::Look(LookCommand::SetButtonPress { look, press })
+                    }
+                    Command::SetHeldPress { look, held } => {
+                        ProjectEffect::Look(LookCommand::SetHeldPress { look, held })
+                    }
+                    Command::SetPlayback { look, playback } => {
+                        ProjectEffect::Look(LookCommand::SetPlayback { look, playback })
+                    }
+                    Command::SetButtonStart { look, start } => {
+                        ProjectEffect::Look(LookCommand::SetButtonStart { look, start })
+                    }
+                    Command::LockExecute { on } => ProjectEffect::Lock { on },
+                    Command::SetRecordOption { option } => ProjectEffect::RecordOption { option },
+                    Command::SetPriorityLevel { look, priority } => {
+                        ProjectEffect::Look(LookCommand::SetPriorityLevel { look, priority })
+                    }
+                    Command::SetFadeIn { look, cue, seconds } => {
+                        ProjectEffect::Look(LookCommand::SetFadeIn { look, cue, seconds })
+                    }
+                    Command::SetHold { look, cue, seconds } => {
+                        ProjectEffect::Look(LookCommand::SetHold { look, cue, seconds })
+                    }
+                    Command::SetNote { look, cue, note } => {
+                        ProjectEffect::Look(LookCommand::SetNote { look, cue, note })
+                    }
+                    Command::SetFadeOut { look, seconds } => {
+                        ProjectEffect::Look(LookCommand::SetFadeOut { look, seconds })
+                    }
+                    Command::SetSoloGroup { look, group } => {
+                        ProjectEffect::Look(LookCommand::SetSoloGroup { look, group })
+                    }
+                    Command::SetName { look, name } => {
+                        ProjectEffect::Look(LookCommand::SetName { look, name })
+                    }
+                    Command::SetTiming { look, timing } => {
+                        ProjectEffect::Look(LookCommand::SetTiming { look, timing })
+                    }
+                    Command::SetChaseOrder { look, order } => {
+                        ProjectEffect::Look(LookCommand::SetChaseOrder { look, order })
+                    }
+                    Command::SetSpeed { look, speed } => {
+                        ProjectEffect::Look(LookCommand::SetSpeed { look, speed })
+                    }
+                    Command::SetDefaultFadeOut { seconds } => {
+                        ProjectEffect::Look(LookCommand::SetDefaultFadeOut { seconds })
+                    }
+                    Command::StoreLayout(layout) => {
+                        ProjectEffect::Look(LookCommand::StoreLayout(layout))
+                    }
+                    Command::RenameLayout { from, to } => {
+                        ProjectEffect::Look(LookCommand::RenameLayout { from, to })
+                    }
+                    Command::RemoveLayout { name } => {
+                        ProjectEffect::Look(LookCommand::RemoveLayout { name })
+                    }
+                    Command::PressButton { look } => {
+                        ProjectEffect::Look(LookCommand::PressButton { look })
+                    }
+                    Command::ReleaseButton { look } => {
+                        ProjectEffect::Look(LookCommand::ReleaseButton { look })
+                    }
+                    Command::SetFader { look, level } => {
+                        ProjectEffect::Look(LookCommand::SetFader { look, level })
+                    }
+                    Command::StartLook {
+                        look,
+                        when,
+                        usage,
+                        at_once,
+                        level,
+                    } => ProjectEffect::Look(LookCommand::StartLook {
+                        look,
+                        when,
+                        usage,
+                        at_once,
+                        level,
+                    }),
+                    Command::EndFadeIn { play } => {
+                        ProjectEffect::Look(LookCommand::EndFadeIn { play })
+                    }
+                    Command::SetPlayLevel { play, level } => {
+                        ProjectEffect::Look(LookCommand::SetPlayLevel { play, level })
+                    }
+                    Command::Go { look } => ProjectEffect::Look(LookCommand::Go { look }),
+                    Command::Back { play } => ProjectEffect::Look(LookCommand::Back { play }),
+                    Command::GoRow { play, level, look } => {
+                        ProjectEffect::Look(LookCommand::GoRow {
+                            play,
+                            row: CueRow { level, look },
+                        })
+                    }
+                    Command::BackRow { play, level, look } => {
+                        ProjectEffect::Look(LookCommand::BackRow {
+                            play,
+                            row: CueRow { level, look },
+                        })
+                    }
+                    Command::SetInternalTempo { bpm } => {
+                        ProjectEffect::Look(LookCommand::SetTempo { bpm })
+                    }
+                    Command::SetTempoSource { source } => {
+                        ProjectEffect::Look(LookCommand::SetTempoSource { source })
+                    }
+                    Command::SetBeatOffset { offset } => {
+                        ProjectEffect::Look(LookCommand::SetBeatOffset { offset })
+                    }
+                    Command::TapTempo => ProjectEffect::Send(EngineCommand::Tap),
+                    Command::ReleaseTempo => ProjectEffect::Send(EngineCommand::ReleaseTempo),
+                    Command::StopLook { play } => {
+                        ProjectEffect::Look(LookCommand::StopLook { play })
+                    }
+                    Command::ReleaseHold { play } => {
+                        ProjectEffect::Look(LookCommand::ReleaseHold { play })
+                    }
+                    Command::ReleaseAll => ProjectEffect::Look(LookCommand::ReleaseAll),
+                    Command::SetOtherEnd { other_end } => {
+                        ProjectEffect::Look(LookCommand::SetOtherEnd { other_end })
+                    }
+                    Command::RemoveOutput { output } => {
+                        self.idle(output)?;
+                        let project = self.with(output, |_| Slot::default());
+                        return Ok((
+                            project,
+                            Some(ProjectEffect::Send(EngineCommand::RemoveOutput { output })),
+                        ));
+                    }
+                    Command::SetAcceptableDelay { output, delay_us } => {
+                        if self.settled(output) == Settled::Empty {
+                            return Err(Refusal::NoSuchOutput);
+                        }
+                        let mut project = self;
+                        if let Some(delay) = project.acceptable_delays_us.get_mut(output.slot()) {
+                            *delay = delay_us;
+                        }
+                        return Ok((project, None));
+                    }
+                };
+                Ok((self, Some(effect)))
+            }
             ProjectEvent::Opened { output, kind } => {
                 let project = self.with(output, |slot| match slot.setup {
                     Setup::Switching { to, .. } => Slot {

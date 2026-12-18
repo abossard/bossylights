@@ -835,7 +835,16 @@ impl Base {
 
     fn look(&self, command: LookCommand) -> Result<Change, Refusal> {
         Ok(match command {
-            LookCommand::Put(saved) => {
+            LookCommand::PutPattern {
+                look,
+                name,
+                pattern,
+            } => {
+                let saved = SavedLook {
+                    look,
+                    name,
+                    definition: engine_core::Definition::Pattern(pattern),
+                };
                 let looks = self.looks.put(saved, &self.patch)?;
                 self.patch.fits_looks(looks.rows())?;
                 Change::PutLook { looks }

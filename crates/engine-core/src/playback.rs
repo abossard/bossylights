@@ -36,12 +36,14 @@ pub const LEVELS: usize = 8;
 /// What a client asks of looks and plays. The front checks it against the saved looks
 /// and the patch.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-#[expect(
-    clippy::large_enum_variant,
-    reason = "bounded look definitions travel inline in a client command, off the tick thread"
-)]
 pub enum LookCommand {
-    Put(crate::SavedLook),
+    /// A pattern as the saved look `look`. The command holds only the pattern: a saved look
+    /// keeps room for a cue in place, and that room is too large for each command.
+    PutPattern {
+        look: u16,
+        name: crate::Text,
+        pattern: crate::Pattern,
+    },
     RemoveLook {
         look: u16,
     },
