@@ -935,21 +935,28 @@ function makeHarness(root) {
     const session = config.tuiosSession ?? "bossylights", name = st.worker.toLowerCase();
     const [bin, ...pre] = (process.env.HARNESS_TUIOS ?? "tuios").split(" ");
     const tuios = (...args) => { const r = spawnSync(bin, [...pre, ...args], { cwd: root, encoding: "utf8" }); try { return JSON.parse(r.stdout); } catch { return { error: `${r.stdout ?? ""}${r.stderr ?? ""}`.trim() || "no output" }; } };
-    const state = () => tuios("get-agent-state", "-s", session, "-w", name, "--json");
-    const type = (text) => { tuios("send-text", "-s", session, "-w", name, text); tuios("send-keys", "-s", session, "-w", name, "enter"); };
-    const minimize = () => { const r = tuios("set-window", "-s", session, "-w", name, "--minimize", "--json"); if (r.error) log(`the pane ${name} stays visible: set-window --minimize gives an error: ${r.error}`); };
+    // A worker can rename its pane (the start hook of tuios asks for a name), so the script keeps the id of each pane that it starts and finds the pane by that id.
+    const ids = join(out, "panes.json"), kept = json(ids, {})[name];
+    let w = kept && !tuios("get-agent-state", "-s", session, "-w", kept, "--json").error ? kept : name;
+    const state = () => tuios("get-agent-state", "-s", session, "-w", w, "--json");
+    const type = (text) => { tuios("send-text", "-s", session, "-w", w, text); tuios("send-keys", "-s", session, "-w", w, "enter"); };
+    const minimize = () => { const r = tuios("set-window", "-s", session, "-w", w, "--minimize", "--json"); if (r.error) log(`the pane ${name} stays visible: set-window --minimize gives an error: ${r.error}`); };
     // A start that tuios refuses gives its reason in the log and in the wake reason.
     let refused = null;
-    const startPane = (...args) => { const r = tuios("start-agent", ...args); if (r.error) { refused = r.error.split("\n")[0]; log(`the pane ${name} does not start: ${r.error}`); } };
-    const asks = () => `needs_input in the pane ${name}: ${JSON.stringify(tuios("peek-prompt", "-s", session, "-w", name, "--json"))}`;
-    const missing = (pattern) => (tuios("wait-for", "window-output", "-s", session, "-w", name, "--pattern", pattern, "--timeout", "15000", "--json").error ? `no "${pattern}" in 15 s` : null);
+    const startPane = (...args) => {
+      const r = spawnSync(bin, [...pre, "start-agent", ...args], { cwd: root, encoding: "utf8" }), id = (r.stdout ?? "").trim();
+      if (/^\S+$/.test(id)) { w = id; writeFileSync(ids, `${JSON.stringify({ ...json(ids, {}), [name]: id })}\n`); }
+      if (r.status !== 0) { const why = `${r.stderr ?? ""}${r.stdout ?? ""}`.trim() || "no output"; refused = why.split("\n")[0]; log(`the pane ${name} does not start: ${why}`); }
+    };
+    const asks = () => `needs_input in the pane ${name}: ${JSON.stringify(tuios("peek-prompt", "-s", session, "-w", w, "--json"))}`;
+    const missing = (pattern) => (tuios("wait-for", "window-output", "-s", session, "-w", w, "--pattern", pattern, "--timeout", "15000", "--json").error ? `no "${pattern}" in 15 s` : null);
     const model = MODEL_IDS[st.model] ?? st.model;
     const job = `Read the file \`${st.prompt}\` and do the job that it gives. Write your answer to \`${st.answer}\`. Then stop.`;
     const brief = "You are a worker of the Bossylights agent harness. A script checks your work, makes the commit and pushes. Work in this checkout on `main`. Do not make a branch or a worktree. The rules are in `AGENTS.md` and in your brief.";
     const startClaude = () => startPane("claude", "-s", session, "--name", name, "--cwd", root, "--env", `HARNESS_ROLE=${st.phase}`, "--model", model, "--effort", st.effort,
-      "--permission-mode", "auto", "--prompt", `${brief}\nDo not rename your pane or the session.\n${job}`, "--json");
+      "--permission-mode", "auto", "--prompt", `${brief}\nDo not rename your pane or the session.\n${job}`, "--print-id");
     const startFresh = (cause) => {
-      if (!state().error) tuios("close-window", "-s", session, name);
+      if (!state().error) tuios("close-window", "-s", session, w);
       startClaude();
       minimize();
       bypass(`start the pane ${name} fresh (cause: ${cause})`);
@@ -962,10 +969,10 @@ function makeHarness(root) {
       // A pane of the other CLI (for example a Copilot pane after the scout moved to Claude) closes too.
       const now = state(), other = !now.error && (now.harness_id === "copilot") !== inCopilot(model);
       const full = !inCopilot(model) && (now.meta?.context_tokens ?? 0) > (config.scoutContext ?? Infinity);
-      if (other || full) { tuios("close-window", "-s", session, name); bypass(`close the pane ${name}: ${other ? `it runs ${now.harness_id}, and the scout runs ${model}` : `its context passed ${k(config.scoutContext)} tokens`}`); }
+      if (other || full) { tuios("close-window", "-s", session, w); bypass(`close the pane ${name}: ${other ? `it runs ${now.harness_id}, and the scout runs ${model}` : `its context passed ${k(config.scoutContext)} tokens`}`); }
       if (state().error && !inCopilot(model)) { startClaude(); minimize(); bypass("start the scout pane"); }
       else if (state().error) {
-        startPane("copilot", "-s", session, "--name", name, "--cwd", root, "--json", "--", "--model", model, "--reasoning-effort", st.effort, "--context", "long_context",
+        startPane("copilot", "-s", session, "--name", name, "--cwd", root, "--print-id", "--", "--model", model, "--reasoning-effort", st.effort, "--context", "long_context",
           "--allow-all-tools", "--allow-all-paths", "--deny-tool", "shell(git:*)", "--deny-tool", "task", "-i", `${brief}\n${job}`);
         minimize();
         bypass("start the scout pane");
@@ -975,15 +982,15 @@ function makeHarness(root) {
     else if ((state().meta?.context_tokens ?? 0) > (config.workerContext ?? Infinity)) startFresh(`its context passed ${k(config.workerContext)} tokens`);
     else {
       type(`/model ${model}`);
-      const ask = missing("Switch model\\?|Set model to") ? {} : tuios("peek-prompt", "-s", session, "-w", name, "--json");
-      if (ask.lines?.join("\n").includes("Switch model?")) tuios("respond", "-s", session, "-w", name, "--prompt-id", ask.prompt_id, "choose", "1", "--json");
+      const ask = missing("Switch model\\?|Set model to") ? {} : tuios("peek-prompt", "-s", session, "-w", w, "--json");
+      if (ask.lines?.join("\n").includes("Switch model?")) tuios("respond", "-s", session, "-w", w, "--prompt-id", ask.prompt_id, "choose", "1", "--json");
       const cold = missing("Set model to") ?? (type(`/effort ${st.effort}`), missing(`Set effort level to ${st.effort}`));
       if (!cold) { type(`Read \`${st.prompt}\` again. It has feedback on your last try. Repair the work, write your answer file, then stop.`); bypass(`type the repair text into the warm pane ${name}`); }
       else startFresh(cold);
     }
     if (state().error) return `the pane ${name} does not start${refused ? `: ${refused}` : ""}`;
     const limit = config.timeoutMinutes[st.phase], end = Date.now() + limit * 60_000, answer = join(root, st.answer);
-    const toWork = (ms) => tuios("wait-for", "agent-state", "-s", session, "-w", name, "--until", "working", "--timeout", String(Math.max(1, ms)), "--json");
+    const toWork = (ms) => tuios("wait-for", "agent-state", "-s", session, "-w", w, "--until", "working", "--timeout", String(Math.max(1, ms)), "--json");
     const stopped = () => log(`${st.id} ${st.phase} ${st.attempt}: stop with no answer: ${stopReason(transcripts(), st.prompt, loadState()?.since ?? "")}`);
     let nudged = false;
     toWork(120_000);
@@ -991,13 +998,13 @@ function makeHarness(root) {
       const left = end - Date.now();
       if (left <= 0) { stopped(); return `no answer from the pane ${name} after ${limit} minutes`; }
       // The wait looks at the pane each few minutes: a program in the pane that shows an error (for example a provider that refuses the request) wakes the orchestrator.
-      const waited = tuios("wait-for", "agent-state", "-s", session, "-w", name, "--until", "idle,done,needs_input", "--timeout", String(Math.min(left, 5 * 60_000)), "--json");
+      const waited = tuios("wait-for", "agent-state", "-s", session, "-w", w, "--until", "idle,done,needs_input", "--timeout", String(Math.min(left, 5 * 60_000)), "--json");
       const now = state();
       // A worker that wrote its answer and ended: the answer counts, the pane does not need to stay.
       if (now.error) { if (!existsSync(answer)) return `the pane ${name} is gone`; bypass(`run check-answer after the answer of the pane ${name}, which ended`); return null; }
       if (waited.error) {
         if (!(now.program_status ?? []).some((p) => p.state === "error")) continue;
-        const screen = tuios("capture-pane", "-s", session, "-w", name, "--lines", "20");
+        const screen = tuios("capture-pane", "-s", session, "-w", w, "--lines", "20");
         return `the pane ${name} shows an error: ${(screen.error ?? "").split("\n").map((l) => l.replace(/[│┃╭╮╰╯─]/g, "").trim()).filter(Boolean).join(" ").slice(0, 600)}`;
       }
       if (now.state === "needs_input") return asks();

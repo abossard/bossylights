@@ -42,7 +42,8 @@ console.log(JSON.stringify({ session_id: "stub", total_cost_usd: 0.01, structure
 // An agent can write the file "mute" with "/model" or "/effort": that command then shows no confirmation. It can write the file "gone"
 // with the name of a pane: that pane then gives no state until a new agent starts. It can write the file "ask" with a question: "/model" then shows that
 // question, and only the answer "choose 1" to "Switch model?" sets the model. It can write the file "visible" with the name of a pane: that pane then
-// refuses "--minimize". A step with "after" changes the pane in the wait of 15 minutes for work: "work" runs the next step, another value is the new state.
+// refuses "--minimize". It can write the file "renamed" with the name of a pane: that pane then answers only to its id "id-<name>", as a pane that its worker
+// renamed. A step with "after" changes the pane in the wait of 15 minutes for work: "work" runs the next step, another value is the new state.
 const TUIOS = `
 import { spawnSync } from "node:child_process";
 import { existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
@@ -50,10 +51,10 @@ import { join } from "node:path";
 const dir = process.env.STUB_DIR, args = process.argv.slice(2);
 writeFileSync(join(dir, "tuios.log"), JSON.stringify(args) + "\\n", { flag: "a" });
 const opt = (flag) => (args.includes(flag) ? args[args.indexOf(flag) + 1] : undefined);
-const name = opt("--name") ?? opt("-w") ?? args[3], file = join(dir, "pane-" + name + ".json");
-const pane = existsSync(file) ? JSON.parse(readFileSync(file, "utf8")) : null;
-const save = (p) => writeFileSync(file, JSON.stringify(p));
+const ref = opt("--name") ?? opt("-w") ?? args[3], name = ref?.replace(/^id-/, ""), file = join(dir, "pane-" + name + ".json");
 const flag = (f) => (existsSync(join(dir, f)) ? readFileSync(join(dir, f), "utf8") : "");
+const pane = existsSync(file) && !(ref === name && flag("renamed") === name) ? JSON.parse(readFileSync(file, "utf8")) : null;
+const save = (p) => writeFileSync(file, JSON.stringify(p));
 const print = (o) => console.log(JSON.stringify(o));
 const work = (p, text) => {
   const prompt = /\`(harness\\/out\\/[^\`]+)-prompt\\.md\`/.exec(text)[1], [, , id, role] = prompt.split("/");
@@ -69,8 +70,8 @@ const [verb, what] = args;
 if (verb === "get-agent-state") print(pane && flag("gone") !== name ? { success: true, state: pane.state, program_status: pane.program_status, harness_id: pane.harness_id } : { error: "no window" });
 else if (verb === "capture-pane") console.log(pane?.screen ?? "");
 else if (verb === "close-window") { rmSync(file, { force: true }); print({ success: true }); }
-else if (verb === "start-agent" && flag("refuse-start")) print({ error: flag("refuse-start"), success: false });
-else if (verb === "start-agent") { rmSync(join(dir, "gone"), { force: true }); const p = { state: "idle", screen: "", harness_id: what === "copilot" ? "copilot" : "claude-code" }; save(p); work(p, opt("--prompt") ?? opt("-i")); print({ success: true }); }
+else if (verb === "start-agent" && flag("refuse-start")) { console.error(flag("refuse-start")); process.exit(1); }
+else if (verb === "start-agent") { for (const f of ["gone", "renamed"]) rmSync(join(dir, f), { force: true }); const p = { state: "idle", screen: "", harness_id: what === "copilot" ? "copilot" : "claude-code" }; save(p); work(p, opt("--prompt") ?? opt("-i")); console.log("id-" + name); }
 else if (verb === "send-text") { pane.typed = args.at(-1); save(pane); print({ success: true }); }
 else if (verb === "send-keys") {
   const [command, value] = pane.typed.split(" ");
@@ -386,12 +387,12 @@ const cases = [
       const typed = r.tuios();
       assert.ok(typed.some((a) => a[0] === "start-agent" && a.includes("HARNESS_ROLE=write-code") && a.includes("claude-sonnet-5-5")), "a fresh build pane with its role and model");
       assert.ok(typed.some((a) => a[0] === "send-text" && a.at(-1) === "/model claude-opus-5-5"), "the warm retry runs the model of the step");
-      assert.deepEqual(typed.filter((a) => a[0] === "respond"), [["respond", "-s", "bossylights", "-w", "build", "--prompt-id", "p1", "choose", "1", "--json"]], "the script answers Yes to \"Switch model?\"");
+      assert.deepEqual(typed.filter((a) => a[0] === "respond"), [["respond", "-s", "bossylights", "-w", "id-build", "--prompt-id", "p1", "choose", "1", "--json"]], "the script answers Yes to \"Switch model?\"");
       assert.match(runLog, /the pane check stays visible: set-window --minimize gives an error: the pane cannot be minimized/);
       const scout = typed.find((a) => a[0] === "start-agent" && a[1] === "copilot");
       assert.equal(scout[scout.indexOf("task") - 1], "--deny-tool", "the scout pane starts no agents");
       const starts = typed.flatMap((a, i) => (a[0] === "start-agent" ? [[a[a.indexOf("--name") + 1], typed[i + 1]]] : []));
-      assert.deepEqual(starts.map(([, next]) => next), starts.map(([name]) => ["set-window", "-s", "bossylights", "-w", name, "--minimize", "--json"]), "each pane is minimized right after its start");
+      assert.deepEqual(starts.map(([, next]) => next), starts.map(([name]) => ["set-window", "-s", "bossylights", "-w", `id-${name}`, "--minimize", "--json"]), "each pane is minimized right after its start");
       assert.deepEqual([...new Set(starts.map(([name]) => name))].sort(), ["build", "check", "scout", "test"]);
     },
   },
@@ -421,6 +422,8 @@ const cases = [
       scenario: { scout: [{ silent: true, files: { "../copilot/{ID}/events.jsonl": copilotStop } }, { silent: true }] }, reason: "assistant.turn_end, tool calls that did not run: grep, view" },
     { name: "a build pane that works again in the wait of 15 minutes gets no nudge, and then writes its answer", phase: "write-code", pane: "build", status: 0, stops: 0,
       scenario: { "write-code": [{ silent: true, after: "work" }, writeCodeStep] } },
+    { name: "a build pane that its worker renames keeps its job: the script finds the pane by its id", phase: "write-code", pane: "build", status: 0, stops: 0,
+      scenario: { "write-code": [{ silent: true, after: "work", files: { "../stub/renamed": "build" } }, writeCodeStep] } },
   ].map((c) => ({
     name: `${c.name}, and run.log gives the reason of each stop from the transcript`,
     items: ["FIRST First workflow."],
@@ -434,7 +437,7 @@ const cases = [
       const nudges = r.tuios().filter((a) => a[0] === "send-text" && a.at(-1).startsWith("Your turn ended"));
       assert.deepEqual(nudges.map((a) => a.at(-1)), c.stops ? [`Your turn ended before you wrote your answer. Continue the job of \`harness/out/FIRST/${c.phase}-prompt.md\`, write the answer file that it names, then stop. Do the actions with tool calls. Do not end your turn until the answer file exists.`] : []);
       assert.equal(new RegExp(`BYPASS FIRST ${c.phase} 1: type the nudge into the pane ${c.pane};`).test(runLog), c.stops > 0);
-      const timeouts = (until) => r.tuios().filter((a) => a[0] === "wait-for" && a[1] === "agent-state" && a.includes(c.pane) && a.includes(until)).map((a) => Number(a[a.indexOf("--timeout") + 1]));
+      const timeouts = (until) => r.tuios().filter((a) => a[0] === "wait-for" && a[1] === "agent-state" && a.includes(`id-${c.pane}`) && a.includes(until)).map((a) => Number(a[a.indexOf("--timeout") + 1]));
       assert.ok(timeouts("idle,done,needs_input").every((t) => t <= 5 * 60_000), `the wait for the answer looks at the pane each 5 minutes: ${timeouts("idle,done,needs_input")}`);
       assert.ok(timeouts("working").includes(15 * 60_000), `the wait for work after a stop is 15 minutes: ${timeouts("working")}`);
       if (c.status === 4) assert.equal(JSON.parse(readFileSync(join(r.root, "harness/out/wake.json"), "utf8")).why, `the pane ${c.pane} stopped again with no answer after the nudge`);
@@ -452,7 +455,7 @@ const cases = [
     check: (r) => {
       assert.deepEqual(r.plan(), { FIRST: true, SECOND: true });
       assert.doesNotMatch(readFileSync(join(r.root, "harness/out/FIRST/scout-prompt.md"), "utf8"), /your context passed/);
-      const scoutPane = r.tuios().filter((a) => (a[0] === "start-agent" && a[1] === "copilot") || (a[0] === "close-window" && a.at(-1) === "scout")).map((a) => a[0]);
+      const scoutPane = r.tuios().filter((a) => (a[0] === "start-agent" && a[1] === "copilot") || (a[0] === "close-window" && a.at(-1) === "id-scout")).map((a) => a[0]);
       assert.deepEqual(scoutPane, ["start-agent"]);
       assert.equal(r.calls("scout"), 2);
     },
