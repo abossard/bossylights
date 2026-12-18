@@ -1,0 +1,13 @@
+[package]
+name = "matrix-preview"
+description = "The frame of a matrix: a grid of RGB or RGBW cells, and its PNG file. Each new crate shows its output with it. A calculation: no std."
+version = "0.0.0"
+edition = "2024"
+license = "GPL-3.0-only"
+publish = false
+
+[lints]
+workspace = true
+
+[dev-dependencies]
+png = "0.18.1" # the test reads the file back with the decoder that Cargo.lock of Bossylights has already

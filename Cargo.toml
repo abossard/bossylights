@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["crates/engine-core", "crates/fixture-library", "crates/rig", "crates/looks", "crates/show-file", "crates/wire", "crates/rt-thread", "crates/engine-slot", "crates/outputs", "crates/engine", "crates/engine-server", "shell"]
+members = ["crates/engine-core", "crates/fixture-library", "crates/rig", "crates/looks", "crates/show-file", "crates/wire", "crates/rt-thread", "crates/engine-slot", "crates/outputs", "crates/engine", "crates/engine-server", "crates/matrix-preview", "crates/audio", "crates/fx-script", "crates/fx-2d", "crates/fx-move", "crates/os2l", "shell"]
 
 [workspace.package]
 version = "0.0.0"
@@ -18,3 +18,10 @@ struct_excessive_bools = "deny"
 fn_params_excessive_bools = "deny"
 wildcard_enum_match_arm = "deny"
 allow_attributes_without_reason = "deny"
+
+# The slow tests of `audio` ignore themselves when `debug_assertions` is on. With these 2 lines
+# `cargo test --workspace` runs them at the speed of a release build, with the overflow checks on.
+# `audio` has no `debug_assert` (CRATES-IN).
+[profile.dev.package.audio]
+opt-level = 3
+debug-assertions = false

@@ -1,0 +1,16 @@
+[package]
+name = "fx-script"
+description = "Runs one HUE Matrix script of the fork with no change: a frame in, a picture out."
+version = "0.0.0"
+edition = "2024"
+license = "GPL-3.0-only"
+publish = false
+
+[lints]
+workspace = true
+
+[dependencies]
+# `array-buffer` adds the typed array types of the same crate. It adds no dependency.
+rquickjs = { version = "0.15.0", default-features = false, features = ["std", "array-buffer"] }
+matrix-preview = { path = "../matrix-preview" }
+audio = { path = "../audio" }

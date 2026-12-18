@@ -10,10 +10,13 @@
  * | calc   | no  | yes   | all              |
  * | tick   | yes | yes   | all              |
  * | action | yes | yes   | workspace crates |
+ * | host   | yes | yes   | all              |
  *
  * core runs per tick. calc holds calculations that need the heap. tick is an action
  * whose code runs on the tick thread: an outside dependency there could lock, allocate
  * or log (docs/coding.md, rule 7), so each is listed.
+ * host runs a script that the operator loads, off the tick thread. Its clippy.toml bans
+ * files, sockets, processes and clocks: equal inputs give an equal picture.
  */
 export const CRATES = {
   "engine-core": { kind: "core", deps: ["serde", "ts-rs"] }, // ts-rs: optional, feature `ts`, only the generator test of wire turns it on
@@ -28,6 +31,12 @@ export const CRATES = {
   engine: { kind: "tick", deps: ["engine-core", "rt-thread", "outputs", "rig", "looks", "fixture-library", "rtrb", "engine-slot"] }, // the front owns the patch: it checks a patch against the library and compiles the field table
   "engine-server": { kind: "action", deps: ["engine", "engine-core", "fixture-library", "looks", "outputs", "rig", "show-file", "wire"] }, // reads the fixture folder, answers the library and the controls of a patched fixture, opens and saves the show file, asks outputs for the adapters and DDP devices that output setup lists
   shell: { kind: "action", deps: ["wire"] }, // knows the API version it speaks, nothing more
+  "matrix-preview": { kind: "calc", deps: [] }, // the frame of a matrix and its PNG file: no std, alloc for the cells
+  audio: { kind: "calc", deps: [] }, // the audio values of each block of sound, as the QLC+ fork gives them: no std, alloc
+  "fx-script": { kind: "host", deps: ["audio", "matrix-preview", "rquickjs"] }, // runs one HUE Matrix script of the fork: text in, no file, no socket, no clock; not on the tick thread
+  "fx-2d": { kind: "calc", deps: ["matrix-preview"] }, // the frame of a script on the cells of a group: turn, mirror, beat effect of the fork
+  "fx-move": { kind: "core", deps: [] }, // the pan and tilt offset of each head of a movement FX: no heap, a fixed amount of work
+  os2l: { kind: "core", deps: [] }, // VirtualDJ over OS2L: bytes of one connection in, beats and the tempo of the song out. No socket, no time
 };
 
 /** Every source file in ui/src and its layer. A new file is added here. A name that ends in "/" is a folder: all of it. */

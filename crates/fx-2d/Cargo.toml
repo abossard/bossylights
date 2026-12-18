@@ -1,0 +1,16 @@
+[package]
+name = "fx-2d"
+description = "The frame of a script on the cells of a group: the turn, the mirror and the beat transform of the QLC+ fork. A calculation: no std."
+version = "0.0.0"
+edition = "2024"
+license = "GPL-3.0-only"
+publish = false
+
+[lints]
+workspace = true
+
+[dependencies]
+matrix-preview = { path = "../matrix-preview" }
+
+[dev-dependencies]
+serde_json = "1.0" # the reference test reads reference/transforms.json; Cargo.lock of Bossylights has it already

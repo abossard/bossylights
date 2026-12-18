@@ -1,0 +1,7 @@
+{"evt":"beat"}
+{"evt":"btn","name":"fog","state":"on"}{"evt":"beat"}
+{"evt":"beat","change":true,"pos":40,"bpm":120.0}
+{"evt":"song","name":"Track","artist":"Artist","bpm":120}{"evt":"beat","change":false,"pos":41,"bpm":120.0,"strength":80}
+{"evt":"cmd","id":1,"param":50.0} {"evt":"beat","change":false,
+"pos":42,"bpm":120.0,"strength":100.0}
+{"evt":"beat"}

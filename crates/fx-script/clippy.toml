@@ -1,0 +1,25 @@
+# The kind `host` of `scripts/layers.mjs`: std, but no file, no socket, no process and no
+# clock. Equal inputs give an equal picture, so the crate reads nothing that the caller does
+# not give. The tests and the examples read the scripts of the fork and start the oracle:
+# each of their roots allows this with a reason.
+disallowed-types = [
+  { path = "std::fs::File", reason = "the caller reads the files and gives the text" },
+  { path = "std::fs::OpenOptions", reason = "the caller reads the files and gives the text" },
+  { path = "std::fs::ReadDir", reason = "the caller reads the folder" },
+  { path = "std::net::TcpStream", reason = "a script host has no socket" },
+  { path = "std::net::TcpListener", reason = "a script host has no socket" },
+  { path = "std::net::UdpSocket", reason = "a script host has no socket" },
+  { path = "std::process::Command", reason = "a script host starts no process" },
+  { path = "std::time::Instant", reason = "the time comes from `Frame::time`" },
+  { path = "std::time::SystemTime", reason = "the time comes from `Frame::time`" },
+]
+disallowed-methods = [
+  { path = "std::fs::read", reason = "the caller reads the files and gives the text" },
+  { path = "std::fs::read_to_string", reason = "the caller reads the files and gives the text" },
+  { path = "std::fs::read_dir", reason = "the caller reads the folder" },
+  { path = "std::fs::write", reason = "the crate writes no file" },
+  { path = "std::fs::create_dir_all", reason = "the crate writes no file" },
+  { path = "std::process::exit", reason = "a script host stops no process" },
+  { path = "std::time::Instant::now", reason = "the time comes from `Frame::time`" },
+  { path = "std::time::SystemTime::now", reason = "the time comes from `Frame::time`" },
+]

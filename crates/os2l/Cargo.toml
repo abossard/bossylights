@@ -1,0 +1,10 @@
+[package]
+name = "os2l"
+description = "Finds the beats that VirtualDJ sends with OS2L in the bytes of one connection. A core crate: no std, no alloc."
+version = "0.0.0"
+edition = "2024"
+license = "GPL-3.0-only"
+publish = false
+
+[lints]
+workspace = true
