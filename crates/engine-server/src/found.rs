@@ -32,11 +32,15 @@ pub struct Found {
     /// The IP address of each DDP device that answers, in order. None until the first
     /// replies.
     pub ddp: watch::Receiver<Arc<[SocketAddrV4]>>,
+    /// The time of each audio hash that the engine made. A request makes it, not a thread
+    /// of this file (`hashes.rs`).
+    pub load: watch::Receiver<Arc<[u64]>>,
 }
 
 /// Starts both threads. A thread that cannot start finds nothing.
-pub fn start() -> Found {
+pub fn start(load: watch::Receiver<Arc<[u64]>>) -> Found {
     Found {
+        load,
         adapters: look("adapters", LOOK_EVERY, 0, outputs::dmx_usb_pro::found),
         ddp: look("ddp", ASK_AGAIN, Arc::from([]), || {
             outputs::ddp::found().into()

@@ -16,6 +16,7 @@
 //! | `{"Controls": {"fixture": ...}}` | `{"Controls": ...}`: every channel of the patched fixture in one control, in cells, and each channel's rules, or `NotPatched` |
 //! | `{"Why": {"channel": {"universe": ..., "address": ...}}}` | `{"Why": {"channel": ..., "origin": ...}}`: what gives the channel its value at the output now, or `NoSuchUniverse`, `NoSuchAddress` |
 //! | `"UpdateSources"` | `{"UpdateSources": {"sources": [...]}}`: for each value that the programmer holds, the light, the property, the cue that gives the value below the programmer and the number of the palette that the cue refers to for a colour or a position, in the order of the cue stacks and of their cues |
+//! | `{"AudioHash": {"path": ...}}` | `{"AudioHash": {"hash": ...}}`: the audio hash of the file at `path`, 64 lowercase hex characters, or `{"AudioHashFailed": {"with": ...}}` when the engine cannot read the file. The engine reads a file only when its path and its file change time are new. The picture reports the time of each hash in `load` |
 //! | anything else | `{"Refused": {"reason": "NotACommand"}}` |
 
 #![cfg_attr(not(any(test, feature = "ts")), no_std)] // the TypeScript types may use std
@@ -35,6 +36,7 @@ use core::net::SocketAddrV4;
 mod controls;
 mod health;
 mod library;
+mod load;
 mod lowering;
 
 pub use controls::{
@@ -49,6 +51,7 @@ pub use library::{
     Asked, ChannelFunction, Failure, FixtureKind, LeftOutLayout, Library, Match, ModeChannels,
     ModeSize, NamedChannel, Why, function,
 };
+pub use load::{AudioHash, Load};
 pub use lowering::{cells, lowered_fixture};
 
 use engine_core::{
@@ -61,7 +64,7 @@ use serde::{Deserialize, Serialize};
 /// The version of this API. `GET /version` answers it as text. A client that speaks
 /// another version does not talk to the engine. Raise it with every change a client of
 /// the old version would get wrong.
-pub const API_VERSION: u16 = 41;
+pub const API_VERSION: u16 = 42;
 
 /// What a client sends. A key it does not know, here or in any type it carries, refuses
 /// the request: a misspelled field would otherwise be ignored without a word.
@@ -108,6 +111,8 @@ pub enum Request {
     /// The cue that gives each value that the programmer holds its value below the
     /// programmer: the list of Update (UPDATE-CUE).
     UpdateSources,
+    /// The audio hash of the file at `path` (FR10, DP10: monitoring).
+    AudioHash { path: String },
 }
 
 /// Why the show could not be written where requested.
@@ -202,6 +207,9 @@ pub enum Reply<'a> {
         #[cfg_attr(feature = "ts", ts(inline))]
         record_option: RecordOption,
         health: Health<'a>,
+        /// The work of the running parts of the engine.
+        #[cfg_attr(feature = "ts", ts(inline))]
+        load: Load<'a>,
     },
     /// Current rows and the events since this subscriber's last health delivery.
     Health {
@@ -287,6 +295,10 @@ pub enum Reply<'a> {
         /// `None` (A 126).
         #[cfg_attr(feature = "ts", ts(inline))]
         record_option: Option<RecordOption>,
+        /// The work of the running parts of the engine when it changed since the last
+        /// message, else `None`.
+        #[cfg_attr(feature = "ts", ts(inline))]
+        load: Option<Load<'a>>,
     },
     /// The answer to `Search`: at most [`MATCHES`], best first. Empty while the library
     /// is not read.
@@ -328,6 +340,14 @@ pub enum Reply<'a> {
         )]
         sources: &'a [UpdateSource],
     },
+    /// The answer to `AudioHash`.
+    AudioHash {
+        #[cfg_attr(feature = "ts", ts(type = "string"))]
+        hash: AudioHash,
+    },
+    /// The answer to `AudioHash` when the engine could not read the file, `with` the system's
+    /// error number when it gave one.
+    AudioHashFailed { with: Option<i32> },
 }
 
 /// One value that the programmer holds: `property` of the light `light`, counted from 1,

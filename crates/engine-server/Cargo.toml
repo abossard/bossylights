@@ -33,6 +33,7 @@ wire = { path = "../wire" } # the messages it moves
 fixture-library = { path = "../fixture-library" }
 rig = { path = "../rig" }
 show-file = { path = "../show-file" }
+song-fingerprint = { path = "../song-fingerprint" } # the audio hash of a song file
 axum = { version = "0.8.9", default-features = false, features = ["http1", "tokio", "ws"] }
 serde_json = "1.0.154"
 tempfile = "3.27.0" # publish a show without replacing an existing destination

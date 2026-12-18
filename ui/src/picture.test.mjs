@@ -7,11 +7,11 @@ const read = { Read: { read: 10, failed: 1 } };
 const none = { outputs: [null, null] };
 const ddp = { outputs: [{ Kind: { kind: { Ddp: { address: "127.0.0.1:4048", color: "Rgb" } }, universes: { first: 1, count: 1 } } }, null] };
 const saved = [{ look: 2, name: "Cue stack 2", cue: { entries: [], fade_in: 0, hold: 1, note: "" } }];
-const picture = { show: "Kept", looks: saved, buttons: [{ look: 2, page: 1, cell: [1, 1], columns: 1, rows: 1, press: "Hybrid", held: "AtOnce", playback: "Button", start: "Now" }], controls: [{ page: 1, cell: [2, 1], control: { GroupMaster: { group: "Front" } } }], pages: [[8, 8]], locked: false, priorities: [{ look: 2, priority: "Normal" }], fade_outs: [{ look: 2, seconds: 0 }], solo_groups: [{ look: 2, group: "Front" }], chase_orders: [{ look: 2, order: "PingPong" }], timings: [{ look: 2, timing: "Cue" }], speeds: [{ look: 2, speed: "Double" }], default_fade_out: 0, layouts: [], state: state(1), project: none, library: "Reading", universes: [[0, 0, 0], [0, 0, 0]], frame: [[0, 0, 0], [0, 0, 0]], patch: [], groups: [], group_masters: [], palettes: [], position_palettes: [], lights: [], record_option: "ChangedAttributes", adapters: 0, ddp: [], unread: [] };
+const picture = { show: "Kept", looks: saved, buttons: [{ look: 2, page: 1, cell: [1, 1], columns: 1, rows: 1, press: "Hybrid", held: "AtOnce", playback: "Button", start: "Now" }], controls: [{ page: 1, cell: [2, 1], control: { GroupMaster: { group: "Front" } } }], pages: [[8, 8]], locked: false, priorities: [{ look: 2, priority: "Normal" }], fade_outs: [{ look: 2, seconds: 0 }], solo_groups: [{ look: 2, group: "Front" }], chase_orders: [{ look: 2, order: "PingPong" }], timings: [{ look: 2, timing: "Cue" }], speeds: [{ look: 2, speed: "Double" }], default_fade_out: 0, layouts: [], state: state(1), project: none, library: "Reading", universes: [[0, 0, 0], [0, 0, 0]], frame: [[0, 0, 0], [0, 0, 0]], patch: [], groups: [], group_masters: [], palettes: [], position_palettes: [], lights: [], record_option: "ChangedAttributes", load: { audio_hash: [] }, adapters: 0, ddp: [], unread: [] };
 // A Changed reply with no new part of Execute.
 const sameExecute = { buttons: null, controls: null, pages: null, locked: null, priorities: null, fade_outs: null, solo_groups: null, chase_orders: null, timings: null, speeds: null, default_fade_out: null };
 // A Changed reply with no new part of the rig and the programmer.
-const sameRig = { patch: null, groups: null, group_masters: null, palettes: null, position_palettes: null, looks: null, layouts: null, lights: [], record_option: null };
+const sameRig = { patch: null, groups: null, group_masters: null, palettes: null, position_palettes: null, looks: null, layouts: null, lights: [], record_option: null, load: null };
 
 // [picture before, reply, picture after]
 const table = [
@@ -27,7 +27,7 @@ const table = [
   [
     picture,
     { Changed: { state: state(2), project: ddp, library: read, show: "NotSaved", channels: [], frame: [[0, 7, 0]], ...sameRig, adapters: 2, ddp: ["127.0.0.1:4048"], ...sameExecute } },
-    { looks: saved, buttons: picture.buttons, controls: picture.controls, pages: picture.pages, locked: picture.locked, priorities: picture.priorities, fade_outs: picture.fade_outs, solo_groups: picture.solo_groups, chase_orders: picture.chase_orders, timings: picture.timings, speeds: picture.speeds, default_fade_out: picture.default_fade_out, layouts: picture.layouts, state: state(2), project: ddp, library: read, show: "NotSaved", universes: picture.universes, frame: [[0, 7, 0]], patch: [], groups: [], group_masters: [], palettes: [], position_palettes: [], lights: [], record_option: "ChangedAttributes", adapters: 2, ddp: ["127.0.0.1:4048"], unread: [] },
+    { looks: saved, buttons: picture.buttons, controls: picture.controls, pages: picture.pages, locked: picture.locked, priorities: picture.priorities, fade_outs: picture.fade_outs, solo_groups: picture.solo_groups, chase_orders: picture.chase_orders, timings: picture.timings, speeds: picture.speeds, default_fade_out: picture.default_fade_out, layouts: picture.layouts, state: state(2), project: ddp, library: read, show: "NotSaved", universes: picture.universes, frame: [[0, 7, 0]], patch: [], groups: [], group_masters: [], palettes: [], position_palettes: [], lights: [], record_option: "ChangedAttributes", load: picture.load, adapters: 2, ddp: ["127.0.0.1:4048"], unread: [] },
   ],
   [
     picture,
@@ -45,8 +45,15 @@ const table = [
         ...sameExecute,
       },
     },
-    { looks: saved, buttons: picture.buttons, controls: picture.controls, pages: picture.pages, locked: picture.locked, priorities: picture.priorities, fade_outs: picture.fade_outs, solo_groups: picture.solo_groups, chase_orders: picture.chase_orders, timings: picture.timings, speeds: picture.speeds, default_fade_out: picture.default_fade_out, layouts: picture.layouts, state: state(3), project: none, library: "Reading", show: "None", universes: [[0, 0, 0], [0, 0, 9]], frame: [[0, 0, 0], [0, 0, 9]], patch: [], groups: [], group_masters: [], palettes: [], position_palettes: [], lights: [], record_option: "ChangedAttributes", adapters: 0, ddp: [], unread: [] },
+    { looks: saved, buttons: picture.buttons, controls: picture.controls, pages: picture.pages, locked: picture.locked, priorities: picture.priorities, fade_outs: picture.fade_outs, solo_groups: picture.solo_groups, chase_orders: picture.chase_orders, timings: picture.timings, speeds: picture.speeds, default_fade_out: picture.default_fade_out, layouts: picture.layouts, state: state(3), project: none, library: "Reading", show: "None", universes: [[0, 0, 0], [0, 0, 9]], frame: [[0, 0, 0], [0, 0, 9]], patch: [], groups: [], group_masters: [], palettes: [], position_palettes: [], lights: [], record_option: "ChangedAttributes", load: picture.load, adapters: 0, ddp: [], unread: [] },
   ],
+  // The time of a hash comes with the other state of the desk. A bad load keeps the last one and is unread.
+  [
+    picture,
+    { Changed: { state: state(2), project: none, library: "Reading", show: "Kept", channels: [], frame: [[0, 0, 0], [0, 0, 0]], ...sameRig, load: { audio_hash: [1500] }, adapters: 0, ddp: [], ...sameExecute } },
+    { ...picture, state: state(2), library: "Reading", load: { audio_hash: [1500] } },
+  ],
+  [picture, { Picture: { ...picture, load: { audio_hash: ["slow"] } } }, { ...picture, unread: ["load"] }],
 ];
 for (const [before, reply, after] of table) {
   test(`receive ${JSON.stringify(reply)}`, () => assert.deepEqual(receive(before, reply), after));
@@ -79,7 +86,7 @@ for (const [channels, expected] of merges) {
 // A reply as text, whether this UI can read it. serde's externally tagged JSON: a unit variant is a string,
 // any other an object of exactly one key. Picture and Changed carry a state with outputs, a project and a library.
 // A Picture or a Changed reply with a bad part is read: `receive` marks the part as unread (FR10.1, A 113).
-const parts = { show: "Kept", looks: [], buttons: [], controls: [], pages: [[8, 8]], locked: false, priorities: [], fade_outs: [], solo_groups: [], chase_orders: [], timings: [], speeds: [], default_fade_out: 0, layouts: [], state: state(1), project: { outputs: [] }, library: "Reading", frame: [[0, 255]], patch: [], groups: [], group_masters: [], palettes: [], position_palettes: [], lights: [], record_option: "ChangedAttributes", adapters: 0, ddp: [] };
+const parts = { show: "Kept", looks: [], buttons: [], controls: [], pages: [[8, 8]], locked: false, priorities: [], fade_outs: [], solo_groups: [], chase_orders: [], timings: [], speeds: [], default_fade_out: 0, layouts: [], state: state(1), project: { outputs: [] }, library: "Reading", frame: [[0, 255]], patch: [], groups: [], group_masters: [], palettes: [], position_palettes: [], lights: [], record_option: "ChangedAttributes", load: { audio_hash: [] }, adapters: 0, ddp: [] };
 const chan = { universe: 1, address: 2, value: 3 };
 const texts = [
   [JSON.stringify({ SaveFailed: { why: "AlreadyExists" } }), true],

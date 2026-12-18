@@ -4,6 +4,9 @@ import type { Button, ChannelLevel, ColourPalette, Grouped, GroupMaster, HeldLig
 /** The Record option of the programmer (A 126): what Record stores. */
 export type RecordOption = Extract<Reply, { Picture: unknown }>["Picture"]["record_option"];
 
+/** The work of the running parts of the engine: the time of each audio hash, in microseconds. */
+export type Load = Extract<Reply, { Picture: unknown }>["Picture"]["load"];
+
 /** The Speed of one saved cue stack (A 132). */
 export type LookSpeed = Extract<Reply, { Picture: unknown }>["Picture"]["speeds"][number];
 
@@ -61,6 +64,8 @@ export interface Picture {
   lights: HeldLight[];
   /** The Record option of the programmer (A 126). */
   record_option: RecordOption;
+  /** The work of the running parts of the engine. */
+  load: Load;
   /** How many DMX USB Pro adapters the engine finds now: adapters 1 to this number, in the order of their USB serial numbers. */
   adapters: number;
   /** The IP address of each DDP device that the engine finds now, with its port, in order. */
@@ -410,6 +415,7 @@ const RIG = {
   looks: isLooks,
   layouts: isLayouts,
   record_option: (option: unknown): boolean => option === "ChangedAttributes" || option === "TouchedFixtures" || option === "FullOutput",
+  load: (load: unknown): boolean => isObject(load) && Array.isArray(load.audio_hash) && load.audio_hash.every((time) => unsigned(time, Number.MAX_SAFE_INTEGER)),
 } satisfies Partial<Record<keyof Picture, (value: unknown) => boolean>>;
 
 type RigPart = keyof typeof RIG | "lights";
@@ -440,6 +446,7 @@ const READERS: Record<Part, Place[]> = {
   looks: ["Execute", "Running", "Programmer", "Why"],
   layouts: ["Bar"],
   record_option: ["Programmer"],
+  load: [],
 };
 
 /** Whether the place reads a part that the desk could not read in its last reply. */
@@ -483,6 +490,7 @@ const blank = (library: Library): Picture => ({
   position_palettes: [],
   lights: [],
   record_option: "ChangedAttributes",
+  load: { audio_hash: [] },
   adapters: 0,
   ddp: [],
   unread: [],

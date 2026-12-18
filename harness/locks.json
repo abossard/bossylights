@@ -13,6 +13,7 @@
   "crates/engine-server/tests/admit.rs": "dccf668419c8088e10f02ec7885382f7dbd9f860b20f961d8c98d52a8806ae6f",
   "crates/engine-server/tests/api.rs": "36e76f1a20ed9d89d43cc1dc5e7e3c8b489237a25db5d5f4c90fe83477d2d395",
   "crates/engine-server/tests/api/stop_send.rs": "212889d0879f4cf1b634aef569abe6531c34e6fbe605a805e29c9c3682b6a448",
+  "crates/engine-server/tests/audio_hash.rs": "775d6177c3f5e7d939d1df4a863424ac32924d9c30185d895eb642b36626d5a9",
   "crates/engine-server/tests/benchmark.rs": "aa1e32267b236b40bb64f5a7d9298a0d50847bce62eee1a2b18cd4d3ad267247",
   "crates/engine-server/tests/common/mod.rs": "0a123db4dec2d4b3015045aeeb12aa4d012c7c5ef192cd1338f80ef5349d8cf2",
   "crates/engine-server/tests/first_due_frame.rs": "40aa2c75212a973f73e6683e2db361239e67c283de415650e16b575b52d447d7",

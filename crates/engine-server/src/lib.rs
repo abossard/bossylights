@@ -16,7 +16,7 @@
 //! |---|---|
 //! | `GET /health` | `ok` while the engine runs |
 //! | `GET /version` | the API version, as text: a client checks it before it talks |
-//! | `GET /api` | WebSocket: `Send`, `Query`, `Subscribe`, `Stop`, `Search`, `Fixture`, `Failures` in, JSON replies out |
+//! | `GET /api` | WebSocket: `Send`, `Query`, `Subscribe`, `Stop`, `Search`, `Fixture`, `Failures`, `AudioHash` in, JSON replies out |
 //! | `POST /test/advance` | a debug build in virtual time only: runs the engine frames of a time span (`clock.rs`) |
 //! | `POST /test/beats` | a debug build in virtual time only: beats of a tempo source for the clock, before the engine frames at their time (`clock.rs`) |
 //!
@@ -30,6 +30,7 @@
 mod clock;
 mod end;
 mod found;
+mod hashes;
 mod health;
 mod library;
 mod report_line;
@@ -72,7 +73,7 @@ use tokio::net::TcpListener;
 use tokio::sync::{Mutex, MutexGuard, OwnedSemaphorePermit, Semaphore, mpsc, oneshot, watch};
 use tokio::task::JoinHandle;
 use tokio::time::MissedTickBehavior;
-use wire::{API_VERSION, Library, OutputRow, Reply, Request, SaveFailure};
+use wire::{API_VERSION, AudioHash, Library, Load, OutputRow, Reply, Request, SaveFailure};
 
 /// Whether the engine may listen on `address`: `127.0.0.1` only, any port. A calculation.
 pub fn local_only(address: SocketAddr) -> Result<(), String> {
@@ -173,7 +174,8 @@ async fn run(
     let (life, mut stopped) = watch::channel(ServerLife::Running);
     let (save_last, keeper_stop) = watch::channel(false);
     let shelf = library::start(fixtures);
-    let found = found::start();
+    let hashes = hashes::Hashes::new();
+    let found = found::start(hashes.times());
     let (show, locator) = show.map_or((None, None), |source| {
         let (named, locator) = source.start();
         (Some(named.map(show::startup_path)), locator)
@@ -260,6 +262,7 @@ async fn run(
         spare,
         tick: engine.tick_status(),
         sends: engine.sends(),
+        hashes,
         life,
         reply_wait,
         connections: watch::channel(()).0,
@@ -370,6 +373,8 @@ struct Api {
     tick: TickStatus,
     /// The last bytes that each open device took: the debug mode of its output.
     sends: Sends,
+    /// The audio hash of each song file that a client asked for, and the time of each hash.
+    hashes: hashes::Hashes,
     life: watch::Sender<ServerLife>,
     /// Separate wait for each WebSocket reply once the server stops.
     reply_wait: Duration,
@@ -503,6 +508,8 @@ struct Finds {
     adapters: u8,
     /// The IP address of each DDP device that the engine finds.
     ddp: Arc<[SocketAddrV4]>,
+    /// The time of each audio hash that the engine made, in microseconds.
+    load: Arc<[u64]>,
 }
 
 impl Finds {
@@ -511,6 +518,7 @@ impl Finds {
             library: shelf.borrow().library(),
             adapters: *found.adapters.borrow(),
             ddp: Arc::clone(&found.ddp.borrow()),
+            load: Arc::clone(&found.load.borrow()),
         }
     }
 }
@@ -1338,12 +1346,25 @@ enum Job {
     Send(Command),
     // Invalid paths are discarded before queuing. The worker answers after checking Stop.
     Save(Result<show::Destination, SaveFailure>),
+    /// The audio hash of the file at this path.
+    AudioHash(String),
+}
+
+impl Job {
+    /// Whether the job counts in `EDITS`: an edit or a save. A press and an audio hash do not.
+    fn edits(&self) -> bool {
+        match self {
+            Self::Send(command) => is_edit(command),
+            Self::Save(_) => true,
+            Self::AudioHash(_) => false,
+        }
+    }
 }
 
 /// `job` on the worker, behind what is there. An edit or a save is refused while `EDITS`
 /// wait there already (`room` is false).
 fn queue(jobs: &mpsc::UnboundedSender<Job>, job: Job, room: bool) -> Slot {
-    let edit = !matches!(&job, Job::Send(command) if !is_edit(command));
+    let edit = job.edits();
     if edit && !room {
         return refused(Refusal::TooManyEdits { most: EDITS });
     }
@@ -1408,6 +1429,7 @@ async fn take(
         Request::Sent { output } => Slot::Later(Later::Sent { output }),
         Request::Why { channel } => Slot::Later(Later::Why { channel }),
         Request::UpdateSources => Slot::Later(Later::UpdateSources),
+        Request::AudioHash { path } => queue(jobs, Job::AudioHash(path), room),
     }
 }
 
@@ -1451,6 +1473,7 @@ fn worker(
                                 Box::pin(async move { replied(rest.await) })
                             }
                             Job::Save(target) => api.begin_save(target).await,
+                            Job::AudioHash(path) => Box::pin(audio_hash(Arc::clone(&api), path)),
                         };
                         let _ = admitted.send(());
                         rest.await
@@ -1483,6 +1506,20 @@ fn replied(sent: Result<Reply<'static>, Refusal>) -> Reply<'static> {
     sent.unwrap_or_else(|reason| Reply::Refused { reason })
 }
 
+/// The reply to `AudioHash`: the file is read and hashed on the blocking pool, as no thread of
+/// the API may wait for a file.
+async fn audio_hash(api: Arc<Api>, path: String) -> Reply<'static> {
+    match tokio::task::spawn_blocking(move || api.hashes.of(&path)).await {
+        Ok(Ok(hash)) => Reply::AudioHash {
+            hash: AudioHash(hash),
+        },
+        Ok(Err(error)) => Reply::AudioHashFailed {
+            with: error.raw_os_error(),
+        },
+        Err(_) => Reply::Failed,
+    }
+}
+
 /// The reply to a request answered when its turn comes.
 fn answer(
     api: &Api,
@@ -1494,13 +1531,13 @@ fn answer(
         Later::Query => {
             let now = Arc::clone(&pictures.borrow());
             let show = *api.show.borrow();
-            picture(&now, show)
+            picture(&now, show, &api.hashes.made())
         }
         // The subscription starts as its picture goes out: no change comes before it.
         Later::Subscribe => {
             let now = Arc::clone(&pictures.borrow_and_update());
             let show = *api.show.borrow();
-            let reply = picture(&now, show);
+            let reply = picture(&now, show, &api.hashes.made());
             *subscription = Some(Subscription::new(now, show));
             reply
         }
@@ -2174,7 +2211,7 @@ impl Api {
     }
 }
 
-fn picture(now: &Picture, show: ShowFile) -> Option<String> {
+fn picture(now: &Picture, show: ShowFile, made: &[u64]) -> Option<String> {
     let rows = now.health_rows();
     json(&Reply::Picture {
         state: now.snapshot.performance(),
@@ -2213,6 +2250,7 @@ fn picture(now: &Picture, show: ShowFile) -> Option<String> {
             .map(HeldLight::from)
             .collect::<Vec<_>>(),
         record_option: now.snapshot.performance().record_option,
+        load: Load { audio_hash: made },
     })
 }
 
@@ -2379,6 +2417,9 @@ fn changed(last: &Picture, now: &Picture, show: ShowFile) -> Option<String> {
     let speeds = new_looks.then_some(now.speeds.as_ref());
     let default_fade_out = new_looks.then_some(now.default_fade_out);
     let layouts = new_looks.then_some(now.layouts.as_ref());
+    let load = (last.finds.load != now.finds.load).then_some(Load {
+        audio_hash: &now.finds.load,
+    });
     json(&Reply::Changed {
         state: now.snapshot.performance(),
         project: now.project,
@@ -2408,6 +2449,7 @@ fn changed(last: &Picture, now: &Picture, show: ShowFile) -> Option<String> {
         frame: now.snapshot.bytes(),
         lights: &lights,
         record_option,
+        load,
     })
 }
 
