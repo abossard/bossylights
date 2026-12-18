@@ -861,12 +861,13 @@ const steps = [
     check: (r) => assert.match(readFileSync(join(r.root, "harness/out/THIN/write-tests-prompt.md"), "utf8"), /### The report of the scout\n\n- works\n/),
   },
   ...[
-    { layout: "one file", decisions: { "DECISIONS.md": "# Decisions\n\n- One. (Q1)\n- Ten. (Q10)\n- Five. (M3, A 5)\n- Fifty. (A 50)\n" } },
-    { layout: "DECISIONS.md and decisions/", decisions: { "DECISIONS.md": "# Decisions\n\n- One. (Q1)\n- Ten. (Q10)\n", "decisions/models.md": "# Models\n\n- Five. (M3, A 5)\n- Fifty. (A 50)\n" } },
+    { layout: "one file", refs: "(Q1, A 5)", decisions: { "DECISIONS.md": "# Decisions\n\n- One. (Q1)\n- Ten. (Q10)\n- Five. (M3, A 5)\n- Fifty. (A 50)\n" } },
+    { layout: "DECISIONS.md and decisions/", refs: "(Q1, A 5)", decisions: { "DECISIONS.md": "# Decisions\n\n- One. (Q1)\n- Ten. (Q10)\n", "decisions/models.md": "# Models\n\n- Five. (M3, A 5)\n- Fifty. (A 50)\n" } },
+    { layout: "one file, the item also names marks of other files", refs: "(drafts Q10 of `FSM.md`) (D3-A50) (owner, 2026-12-18; Q1, A 5)", decisions: { "DECISIONS.md": "# Decisions\n\n- One. (Q1)\n- Ten. (Q10)\n- Five. (M3, A 5)\n- Fifty. (A 50)\n" } },
   ].map((c) => ({
     name: `the prompt of a step has the decision lines that the item names (${c.layout}) and the newest handover entry`,
     files: {
-      "PLAN.md": "# Plan\n\n## 3. Workflows\n\n- [ ] FIRST First workflow. (Q1, A 5)\n\n## 5. Handover log\n\n### 2026-12-10, old\n\n- Old entry.\n\n### 2026-12-11, new\n\n- Next: FIRST.\n\n## 6. Removed code\n",
+      "PLAN.md": `# Plan\n\n## 3. Workflows\n\n- [ ] FIRST First workflow. ${c.refs}\n\n## 5. Handover log\n\n### 2026-12-10, old\n\n- Old entry.\n\n### 2026-12-11, new\n\n- Next: FIRST.\n\n## 6. Removed code\n`,
       ...c.decisions,
       "GLOSSARY.md": "# Glossary\n\n- Cue: a state of the stage.\n",
     },

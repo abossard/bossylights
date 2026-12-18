@@ -220,15 +220,18 @@ export const tokensLine = (t) => `Tokens: W ${mega(t.workers + t.scout + t.orche
 
 // ---------- data: the fixed context of a prompt
 
-/** The marks that a text names in brackets, for example "Q59", "M 20" or "A 50", as "Q59", "M20" and "A50". */
-const marks = (text) => new Set([...text.matchAll(/\(([^()]*)\)/g)].flatMap((m) => [...m[1].matchAll(/(?<![A-Za-z0-9])([QMA]) ?(\d+)(?!\d)/g)].map((x) => x[1] + x[2])));
+/** The clauses of the brackets of a text: "(Q1, M2; owner, 2026-12-12)" gives "Q1, M2" and " owner, 2026-12-12". */
+const clauses = (text) => [...text.matchAll(/\(([^()]*)\)/g)].flatMap((m) => m[1].split(";"));
+/** The marks of the clauses, for example "Q59", "M 20" or "A 50", as "Q59", "M20" and "A50". */
+const marks = (list) => new Set(list.flatMap((c) => [...c.matchAll(/(?<![A-Za-z0-9])([QMA]) ?(\d+)(?!\d)/g)].map((x) => x[1] + x[2])));
 
 /** The newest entry of the handover log: the last "###" entry of the section "Handover log". */
 
 /** The context that the script writes into each prompt, so that the agent does not read it again. */
 export function fixedContext({ phase, text, handover, decisions, log, glossary, scout }) {
-  const want = marks(text);
-  const lines = decisions.split("\n").filter((line) => [...marks(line)].some((x) => want.has(x)));
+  // An item names a decision at the start of a clause: "(Q40, M27)", "(owner, 2026-12-11; Q43)". "(drafts Q1 to Q3 of `FSM.md`)" and "(D3-A4)" name marks of other files.
+  const want = marks(clauses(text).filter((c) => /^\s*[QMA] ?\d/.test(c)));
+  const lines = decisions.split("\n").filter((line) => [...marks(clauses(line))].some((x) => want.has(x)));
   return [
     "## Context", "", "The context below is current. Read more only when you need it.", "",
     "### The decisions that the item names", "", lines.join("\n") || "none", "",
