@@ -93,6 +93,7 @@ export function commandError(reply: Reply | undefined): string | undefined {
   if (typeof reason === "object" && "TooManyColourPalettes" in reason) return `Execute holds the colour palettes of at most ${reason.TooManyColourPalettes.most} groups.`;
   if (reason === "NoSuchLayout") return "This layout is no longer in the show file.";
   if (reason === "InvalidLayoutName") return "Type a name that no layout has.";
+  if (reason === "InvalidStackName") return "Type a name that no other cue stack has.";
   if (typeof reason === "object" && "TooManyLayouts" in reason) return `The desk has at most ${reason.TooManyLayouts.most} stored layouts.`;
   return `The engine refused this command (${typeof reason === "string" ? reason : Object.keys(reason)[0]}).`;
 }

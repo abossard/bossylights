@@ -162,7 +162,7 @@ export const hasOptions = (mode: Mode | undefined): boolean => mode?.tool === "o
 export const edgeOf = (mode: Mode | undefined): "paper" | "danger" | undefined => (mode === undefined ? undefined : mode.tool === "remove" ? "danger" : "paper");
 
 /** A field of the options. The fields of a cue have the number of the cue, for example "hold 2". */
-type OptionField = "columns" | "rows" | "fadeOut" | "soloGroup" | `fadeIn ${number}` | `hold ${number}` | `note ${number}`;
+type OptionField = "name" | "columns" | "rows" | "fadeOut" | "soloGroup" | `fadeIn ${number}` | `hold ${number}` | `note ${number}`;
 
 /**
  * Execute: pages of a grid, 8 columns and 8 rows at first, with the button of each cue stack in its cell. The tabs "Page" show one page at a time,
@@ -223,7 +223,7 @@ export function Execute(props: { engine: Engine; mode: Signal<Mode | undefined>;
   const [reason, setReason] = createSignal("");
   const [mode, setMode] = props.mode;
   const [page, setPage] = createSignal(1);
-  /** The size, the Fade in, the Hold and the Note of each cue, the Fade out and the solo group that the operator typed in the options, until the desk refuses it: then the fields show the values of the desk again. */
+  /** The name, the size, the Fade in, the Hold and the Note of each cue, the Fade out and the solo group that the operator typed in the options, until the desk refuses it: then the fields show the values of the desk again. */
   const [typed, setTyped] = createSignal<Partial<Record<OptionField, string>>>({});
   /** The Default Fade out that the operator typed, until the desk refuses it: then the field shows the value of the desk again. */
   const [typedDefault, setTypedDefault] = createSignal<string>();
@@ -402,6 +402,13 @@ export function Execute(props: { engine: Engine; mode: Signal<Mode | undefined>;
     const speed = picture?.speeds.find((each) => each.look === look)?.speed ?? "Normal";
     const button = picture?.buttons.find((each) => each.look === look);
     return stack && level && fadeOut && button ? { look: stack.look, name: stack.name, priority: level.priority, fadeOut: fadeOut.seconds, soloGroup, timing, order, speed, button, cues: rows.flatMap((each) => ("cue" in each ? [each.cue] : [])) } : undefined;
+  };
+  /** Sets the Name of the cue stack `look` to `text` (A 151). */
+  const setName = async (look: number, text: string) => {
+    setTyped({ ...typed(), name: text });
+    const why = commandError(await props.engine.command({ SetName: { look, name: text } }));
+    if (why !== undefined) setTyped({});
+    setReason(why ?? "");
   };
   /** Sets the number of columns or rows of the button of the cue stack `look`. The other number stays. */
   const setSize = async (look: number, size: { columns?: string; rows?: string }) => {
@@ -737,6 +744,7 @@ export function Execute(props: { engine: Engine; mode: Signal<Mode | undefined>;
             <Show when={opened()}>
               {(stack) => (
                 <section aria-label={`Options of ${stack().name}`}>
+                  <Field kind="text" label="Name" value={typed().name ?? stack().name} saves="enter or leave" {...offWith(off())} onText={(text) => void setName(stack().look, text)} />
                   <Picker kind="segments" label="Priority level" options={named(LEVELS)} picked={stack().priority} {...offWith(off())} onPick={(name) => void setPriority(stack().look, name)} />
                   <Picker kind="segments" label="Press" options={named(PRESSES)} picked={stack().button.press} {...offWith(off())} onPick={(name) => void setPress(stack().look, name)} />
                   <Picker kind="segments" label="Held press" options={named(Object.values(HELD))} picked={HELD[stack().button.held]} {...offWith(off())} onPick={(name) => void setHeld(stack().look, name)} />

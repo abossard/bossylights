@@ -563,6 +563,7 @@ impl Project {
                 Command::SetSoloGroup { look, group } => {
                     look_effect(LookCommand::SetSoloGroup { look, group })
                 }
+                Command::SetName { look, name } => look_effect(LookCommand::SetName { look, name }),
                 Command::SetTiming { look, timing } => {
                     look_effect(LookCommand::SetTiming { look, timing })
                 }

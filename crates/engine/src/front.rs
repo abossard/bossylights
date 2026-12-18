@@ -945,6 +945,9 @@ impl Base {
             LookCommand::SetSoloGroup { look, group } => Change::Options {
                 looks: self.looks.with_solo_group(look, group)?,
             },
+            LookCommand::SetName { look, name } => Change::Options {
+                looks: self.looks.with_name(look, name)?,
+            },
             LookCommand::SetDefaultFadeOut { seconds } => Change::Options {
                 looks: self.looks.with_default_fade_out(seconds),
             },
@@ -2088,7 +2091,7 @@ impl Sender {
                 most: engine_core::LOOKS as u16,
             })?;
         let (page, cell) = self.looks.free_cell().ok_or(Refusal::CellTaken)?;
-        let name = Text::new(&format!("Cue stack {look}")).ok_or(Refusal::NotACommand)?;
+        let name = self.looks.new_name(look)?;
         let looks = self
             .looks
             .put(

@@ -1855,3 +1855,171 @@ test("Page options in Execute give the page that shows 4 to 12 columns and 4 to 
   await toggle(pageTool, false);
   await expect(edge).toBeHidden();
 });
+
+/** Cue 2 of Cue stack 1 in STACK-NAME: the UV wash at 40%, 102 at 1/27. */
+const UV_40: Lit = { ...REST, "1/27": 102 };
+/** The new names of Cue stack 1 and Cue stack 2 in STACK-NAME. */
+const FRONT = "Front wash";
+const BACK = "Mover half";
+/** The time in milliseconds that the clock runs after a rename, so that frames after the rename reach the output. */
+const SETTLE_MS = 100;
+
+/** The desk of STACK-NAME: the page, its engine and the debug mode of its output in the UI. */
+type NamedDesk = { page: Page; engine: string; debug: Locator };
+
+/**
+ * The operator plays the two cue stacks of STACK-NAME from their cells: the cue stack `front` on column 1, row 1 (2 cues, Cue timing), and the cue stack `back` on column 2, row 1.
+ * A press on `front` plays Cue 1 (255 at 1/27). Go plays Cue 2 (102 at 1/27). A press on `back` stops `front` and plays its cue, the Mover at 50%. At the end the output is at rest.
+ * The list Running shows each cue stack that plays with its name, and no other name.
+ */
+async function playsNamed({ page, engine, debug }: NamedDesk, front: string, back: string) {
+  const grid = page.getByRole("region", { name: "Execute", exact: true }).getByRole("grid");
+  const running = page.getByRole("region", { name: "Running", exact: true }).getByRole("listitem");
+  const button = (column: number, name: string) => cellOf(grid, column, 1).getByRole("button", { name: named(name) });
+  const active = cellOf(grid, 1, 1).getByRole("group", { name: "Active cue", exact: true });
+  await expect(running).toHaveCount(0);
+  await toggle(button(1, front), true);
+  await expect(active).toHaveText("Cue 1");
+  await expectOutput(engine, debug, UV_FULL);
+  await expect(running).toHaveCount(1);
+  await expect(running.filter({ hasText: front })).toHaveCount(1);
+  await cellOf(grid, 1, 1).getByRole("button", { name: "Go", exact: true }).click();
+  await expect(active).toHaveText("Cue 2");
+  await expectOutput(engine, debug, UV_40);
+  await toggle(button(1, front), false);
+  await expectOutput(engine, debug, REST);
+  await toggle(button(2, back), true);
+  await expectOutput(engine, debug, MOVER_HALF);
+  await expect(running).toHaveCount(1);
+  await expect(running.filter({ hasText: back })).toHaveCount(1);
+  await toggle(button(2, back), false);
+  await expectOutput(engine, debug, REST);
+}
+
+// STACK-NAME (FR9.1, DP9.1; reads FR8.1, DP8.1 cues): the Cue stack options have the field "Name". The operator records Cue stack 1 with 2 cues, the UV wash at full and at 40%, and
+// sets Cue timing. Then the operator records Cue stack 2, the Mover at 50%. Cue stack 1 plays on Cue 2, and the operator types a new name in the field Name and presses Enter:
+// the button, the list Running and the name of the options show the new name, and the cue stack keeps its cue and its output. The operator types a new name for Cue stack 2 and leaves the field.
+// Each cell plays the same DMX output as before. The operator saves the show with "Save as…", and a new engine opens a copy of the file: each button is on its cell with its new name,
+// and each cell plays the same DMX output as before the save, Cue 1 and Cue 2 of the first cue stack, and the cue of the second.
+// The decision for a missing decision, which the test agent adds to DECISIONS.md:
+// (A 151) The options of a cue stack have the field "Name", as in the Lab. Type a new name, then press Enter or leave the field, as in each other field of the options.
+test("The Cue stack options have the field Name: a new name shows in the cell, in Running and in the options of the cue stack, a new name keeps the output of a cue stack that plays, and each cell plays the same DMX output after save and open", { tag: ["@STACK-NAME"] }, async ({ page, engine, clock, network, reopen }, testInfo) => {
+  const device = await network.plug("Strip");
+  await page.goto(`/?engine=ws://${engine}/api`);
+  await expect(page.getByTestId("status")).toHaveText("connected");
+
+  // The output of OUT-DDP in debug mode. The output is at rest.
+  expect(await send(engine, { SetOutput: { output: OUTPUT, kind: { Ddp: { address: device.address, color: "Rgbw" } }, universes: { first: 1, count: 1 }, rate: "60" } })).toBe("Accepted");
+  const debug = await debugOf(page, device.address);
+  await expectOutput(engine, debug, REST);
+
+  const execute = page.getByRole("region", { name: "Execute", exact: true });
+  const grid = execute.getByRole("grid");
+  const running = page.getByRole("region", { name: "Running", exact: true }).getByRole("listitem");
+  /** The button of the cue stack `name` on the cell of `column`, row 1. */
+  const button = (column: number, name: string) => cellOf(grid, column, 1).getByRole("button", { name: named(name) });
+  const active = cellOf(grid, 1, 1).getByRole("group", { name: "Active cue", exact: true });
+  /** The options of the cue stack `name`, in the region at the right edge. */
+  const optionsRegion = (name: string) => page.getByRole("region", { name: `Options of ${name}`, exact: true });
+
+  // Record the UV wash at full: Cue stack 1 is on column 1, row 1. Stop it. Then set the UV wash to 40% and press Record in the options of Cue stack 1: it has Cue 2. Set Cue timing.
+  await recordCue(page, engine, debug, "UV wash", 100, UV_FULL);
+  await toggle(button(1, "Cue stack 1"), false);
+  await expectOutput(engine, debug, REST);
+  await useLayout(page, "Programmer");
+  await toggle(page.getByRole("region", { name: "Programmer" }).getByRole("group", { name: "Fixtures", exact: true }).getByRole("button", { name: "UV wash", exact: true }), true);
+  await intensityTo(page, 40);
+  await expectOutput(engine, debug, UV_40);
+  const recording = await optionsOfButton(execute, "Cue stack 1");
+  await recording.getByRole("button", { name: "Record", exact: true }).click();
+  await expect(recording.getByRole("group", { name: "Cue 2", exact: true })).toBeVisible();
+  await choose(recording, "Timing", "Cue timing");
+  await expectChoice(recording, "Timing", ["Chase timing", "Cue timing"], "Cue timing");
+  await closeOptions(execute);
+  await expectOutput(engine, debug, REST);
+
+  // Record the Mover at 50%: Cue stack 2 is on column 2, row 1. Stop it.
+  await recordCue(page, engine, debug, "Mover", 50, MOVER_HALF);
+  await toggle(button(2, "Cue stack 2"), false);
+  await expectOutput(engine, debug, REST);
+
+  // Start Cue stack 1 and press Go: Cue 2 plays, and the output sends 102 at 1/27.
+  await toggle(button(1, "Cue stack 1"), true);
+  await expect(active).toHaveText("Cue 1");
+  await cellOf(grid, 1, 1).getByRole("button", { name: "Go", exact: true }).click();
+  await expect(active).toHaveText("Cue 2");
+  await expectOutput(engine, debug, UV_40);
+
+  // The options of Cue stack 1 have the field Name with its name. The operator types a new name and presses Enter: the options, the button and the list Running show the new name, and the old name is gone.
+  const options = await optionsOfButton(execute, "Cue stack 1");
+  expect(await options.getByLabel("Name", { exact: true }).count(), "the options of the cue stack have the field Name").toBe(1);
+  await expect(options.getByLabel("Name", { exact: true })).toHaveValue("Cue stack 1");
+  await options.getByLabel("Name", { exact: true }).fill(FRONT);
+  await options.getByLabel("Name", { exact: true }).press("Enter");
+  await expect(optionsRegion(FRONT)).toBeVisible();
+  await expect(optionsRegion("Cue stack 1")).toHaveCount(0);
+  await expect(optionsRegion(FRONT).getByLabel("Name", { exact: true })).toHaveValue(FRONT);
+  await expect(button(1, FRONT)).toHaveCount(1);
+  await expect(grid.getByRole("button", { name: named("Cue stack 1") })).toHaveCount(0);
+  await expect(running).toHaveCount(1);
+  await expect(running.filter({ hasText: FRONT })).toHaveCount(1);
+
+  // The new name does not stop or restart the cue stack: its button stays pressed, Cue 2 stays active, and the output keeps 102 at 1/27 after frames of the new name.
+  await expect(button(1, FRONT)).toHaveAttribute("aria-pressed", "true");
+  await expect(active).toHaveText("Cue 2");
+  await clock.advance(SETTLE_MS);
+  await expectOutput(engine, debug, UV_40);
+  await expect(active).toHaveText("Cue 2");
+
+  // The options show Cue stack 2 after a press on its button. The operator types a new name and leaves the field: the button and the options show it. Cue stack 1 keeps its new name and its play.
+  await button(2, "Cue stack 2").click();
+  await expect(optionsRegion("Cue stack 2")).toBeVisible();
+  const second = optionsRegion("Cue stack 2").getByLabel("Name", { exact: true });
+  await expect(second).toHaveValue("Cue stack 2");
+  await second.fill(BACK);
+  await second.press("Tab");
+  await expect(optionsRegion(BACK)).toBeVisible();
+  await expect(optionsRegion("Cue stack 2")).toHaveCount(0);
+  await expect(button(2, BACK)).toHaveCount(1);
+  await expect(grid.getByRole("button", { name: named("Cue stack 2") })).toHaveCount(0);
+  await expect(button(1, FRONT)).toHaveAttribute("aria-pressed", "true");
+  await expect(button(2, BACK)).toHaveAttribute("aria-pressed", "false");
+  await expectOutput(engine, debug, UV_40);
+
+  // Stop Cue stack 1. Each cell plays the same DMX output as before the new names: Cue 1 and Cue 2 of the first cue stack, and the cue of the second.
+  await closeOptions(execute);
+  await toggle(button(1, FRONT), false);
+  await expectOutput(engine, debug, REST);
+  await playsNamed({ page, engine, debug }, FRONT, BACK);
+
+  // The operator saves the show with "Save as…": the show file gives each cue of a cue stack the new name of its cue stack.
+  const saved = testInfo.outputPath("stack-name.bossylights");
+  await saveAs(page, saved);
+  const rows = (JSON.parse(readFileSync(saved, "utf8")) as { looks: Array<{ look: number; name: string }> }).looks.map(({ look, name }) => `${look} ${name}`).sort();
+  expect(rows, "the show file gives each cue its cue stack and its name").toEqual([`1 ${FRONT}`, `1 ${FRONT}`, `2 ${BACK}`]);
+
+  // The desk opens a copy of the show file in a new engine. The output is at rest, and no cue stack runs.
+  const copy = testInfo.outputPath("reopened-stack-name.bossylights");
+  copyFileSync(saved, copy);
+  const { engine: AGAIN } = await reopen(copy);
+  await page.goto(`/?engine=ws://${AGAIN}/api`);
+  await expect(page.getByTestId("status")).toHaveText("connected");
+  const debugAgain = await debugOf(page, device.address);
+  await expectOutput(AGAIN, debugAgain, REST);
+  await expect(running).toHaveCount(0);
+
+  // Each button is on its cell with its new name, and no button has an old name. The options of the first cue stack show its name, Cue 1, Cue 2 and Cue timing.
+  await expect(button(1, FRONT)).toHaveCount(1);
+  await expect(button(2, BACK)).toHaveCount(1);
+  await expect(grid.getByRole("button", { name: /^Cue stack \d/ })).toHaveCount(0);
+  await expect(button(1, FRONT)).toHaveAttribute("aria-pressed", "false");
+  await expect(button(2, BACK)).toHaveAttribute("aria-pressed", "false");
+  const opened = await optionsOfButton(execute, FRONT);
+  await expect(opened.getByLabel("Name", { exact: true })).toHaveValue(FRONT);
+  for (const cue of ["Cue 1", "Cue 2"]) await expect(opened.getByRole("group", { name: cue, exact: true })).toHaveCount(1);
+  await expectChoice(opened, "Timing", ["Chase timing", "Cue timing"], "Cue timing");
+  await closeOptions(execute);
+
+  // Each cell plays the same DMX output as before the save.
+  await playsNamed({ page, engine: AGAIN, debug: debugAgain }, FRONT, BACK);
+});

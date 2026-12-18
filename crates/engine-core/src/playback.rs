@@ -142,6 +142,10 @@ pub enum LookCommand {
         look: u16,
         group: crate::Text,
     },
+    SetName {
+        look: u16,
+        name: crate::Text,
+    },
     SetTiming {
         look: u16,
         timing: crate::StackTiming,

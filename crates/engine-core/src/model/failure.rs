@@ -120,6 +120,8 @@ pub enum Refusal {
     NoSuchLayout,
     /// The new name of a layout is empty, or a layout of the desk or a stored layout has it.
     InvalidLayoutName,
+    /// The new name of a cue stack is empty, or another look has it (A 152).
+    InvalidStackName,
     /// A grid has 1 to `most` cells ([`crate::Grid::MOST`]). For Add page: Execute has
     /// `most` pages ([`crate::Button::PAGES`]).
     GridSize {

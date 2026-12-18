@@ -474,6 +474,36 @@ impl Looks {
         Ok(next)
     }
 
+    /// The looks with the cue stack `look` named `name` on each of its rows (STACK-NAME, A 151).
+    /// Refused with `InvalidStackName` when `name` is empty or another look has it (A 152). A
+    /// plan keeps no name, so the plans stay as they are.
+    pub fn with_name(&self, look: u16, name: Text) -> Result<Self, Refusal> {
+        let rows = self.cue_stack(look)?;
+        if name.as_str().trim().is_empty() || self.is_taken(look, &name) {
+            return Err(Refusal::InvalidStackName);
+        }
+        let rows: Arc<[SavedLook]> = rows.iter().map(|row| SavedLook { name, ..*row }).collect();
+        let mut next = self.clone();
+        next.saved.insert(look, rows);
+        Ok(next)
+    }
+
+    /// The name that Record gives the new cue stack `look`: "Cue stack n", with the first n
+    /// from `look` that no other look has (A 152).
+    pub fn new_name(&self, look: u16) -> Result<Text, Refusal> {
+        (u32::from(look)..)
+            .map_while(|n| Text::new(&alloc::format!("Cue stack {n}")))
+            .find(|name| !self.is_taken(look, name))
+            .ok_or(Refusal::NotACommand)
+    }
+
+    /// Whether a look other than `look` has the name `name` (A 152).
+    fn is_taken(&self, look: u16, name: &Text) -> bool {
+        self.saved.iter().any(|(other, rows)| {
+            *other != look && rows.first().is_some_and(|row| row.name == *name)
+        })
+    }
+
     /// The timing of the cue stack `look`: Chase timing when the operator set none (A 54).
     pub fn timing(&self, look: u16) -> StackTiming {
         self.options(look).timing

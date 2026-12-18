@@ -769,6 +769,14 @@ pub enum Command {
         #[cfg_attr(feature = "ts", ts(type = "string"))]
         group: Text,
     },
+    /// Set the name of the cue stack `look` to `name` (STACK-NAME, A 151): each cue of it takes
+    /// the name, and a play of it does not change. Refused with `InvalidStackName` when `name`
+    /// is empty, or when another look has it (A 152).
+    SetName {
+        look: u16,
+        #[cfg_attr(feature = "ts", ts(type = "string"))]
+        name: Text,
+    },
     /// Set the timing of the cue stack `look` to `timing` (M3, A 54). The cue stack does not
     /// start or stop, and each cue keeps its Fade in and its Hold.
     SetTiming { look: u16, timing: StackTiming },
@@ -960,6 +968,7 @@ impl Command {
             | Self::SetNote { .. }
             | Self::SetFadeOut { .. }
             | Self::SetSoloGroup { .. }
+            | Self::SetName { .. }
             | Self::SetTiming { .. }
             | Self::SetChaseOrder { .. }
             | Self::SetSpeed { .. }
