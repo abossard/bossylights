@@ -982,14 +982,14 @@ function makeHarness(root) {
       else startFresh(cold);
     }
     if (state().error) return `the pane ${name} does not start${refused ? `: ${refused}` : ""}`;
-    const end = Date.now() + 60 * 60_000, answer = join(root, st.answer);
+    const limit = config.timeoutMinutes[st.phase], end = Date.now() + limit * 60_000, answer = join(root, st.answer);
     const toWork = (ms) => tuios("wait-for", "agent-state", "-s", session, "-w", name, "--until", "working", "--timeout", String(Math.max(1, ms)), "--json");
     const stopped = () => log(`${st.id} ${st.phase} ${st.attempt}: stop with no answer: ${stopReason(transcripts(), st.prompt, loadState()?.since ?? "")}`);
     let nudged = false;
     toWork(120_000);
     for (;;) {
       const left = end - Date.now();
-      if (left <= 0) { stopped(); return `no answer from the pane ${name} after 60 minutes`; }
+      if (left <= 0) { stopped(); return `no answer from the pane ${name} after ${limit} minutes`; }
       // The wait looks at the pane each few minutes: a program in the pane that shows an error (for example a provider that refuses the request) wakes the orchestrator.
       const waited = tuios("wait-for", "agent-state", "-s", session, "-w", name, "--until", "idle,done,needs_input", "--timeout", String(Math.min(left, 5 * 60_000)), "--json");
       const now = state();

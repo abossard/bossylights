@@ -485,6 +485,17 @@ const cases = [
     },
   },
   {
+    name: "a pane with no answer in the time limit of its phase wakes the orchestrator",
+    items: ["FIRST First workflow."],
+    config: { timeoutMinutes: { scout: 0.02 } },
+    scenario: { scout: [{ silent: true, state: "working" }] },
+    args: "build-plan --panes tuios",
+    check: (r, out) => {
+      assert.equal(out.status, 4);
+      assert.equal(JSON.parse(readFileSync(join(r.root, "harness/out/wake.json"), "utf8")).why, "no answer from the pane scout after 0.02 minutes");
+    },
+  },
+  {
     name: "a blocked item ends build-plan with exit code 4 and the receipt in wake.json",
     items: ["FIRST First workflow."],
     scenario: { "size-item": [one], "write-tests": [{ answer: { status: "needs_owner", question: "Which colour?" } }] },
@@ -700,7 +711,8 @@ for (const c of cases) {
   test(c.name, () => {
     const r = makeRepo(c.items, c.scenario);
     for (const [path, text] of Object.entries(c.files ?? {})) r.file(path, text);
-    if (c.files) r.git("add -A") + r.git("commit -q -m files");
+    if (c.config) r.config(c.config);
+    if (c.files || c.config) r.git("add -A") + r.git("commit -q -m files");
     const out = r.run(c.args); if (process.env.SHOW) console.error(out.stdout, out.stderr);
     c.check(r, out);
   });
