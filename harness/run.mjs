@@ -41,10 +41,13 @@ const baseOf = (it) => it.parent ?? it.id;
 export const isRework = (it) => /\(re-implementation\)/.test(it?.text ?? "");
 /** True when the item changes tests and not the product. Its steps are scout, write-tests and review. */
 export const isTestItem = (it) => /\(test item\)/.test(it?.text ?? "");
+/** The proof command of an item, from a line "Proof: `<command>`" of its text, or null. An item with a proof needs no workflow test with its tag:
+ * its test agent writes the test (for example a module test in crates/*\/tests/), the test must make the proof fail first, and the gate runs the proof. */
+export const proofOf = (it) => /\bProof: `([^`]+)`/.exec(it?.text ?? "")?.[1] ?? null;
 // The files that a test item can change: the tests, their locks, the decisions and the glossary.
-const TEST_ITEM_FILES = /^(e2e\/|crates\/[^/]+\/tests\/|harness\/locks\.json$|DECISIONS\.md$|GLOSSARY\.md$)/;
+const TEST_ITEM_FILES = /^(e2e\/|crates\/[^/]+\/(tests|oracle)\/|harness\/locks\.json$|DECISIONS\.md$|GLOSSARY\.md$)/;
 // The files that a re-implementation must not change: the tests, their locks and the Playwright configuration.
-const KEPT = /^(e2e\/|crates\/[^/]+\/tests\/|harness\/locks\.json$|playwright\.config\.)/;
+const KEPT = /^(e2e\/|crates\/[^/]+\/(tests|oracle)\/|harness\/locks\.json$|playwright\.config\.)/;
 
 // The non-functional checks that a test must not make (TEST-FUNCTIONAL). The prompts of the write-tests and review steps get this list.
 const NON_FUNCTIONAL = ["A test checks only the functional change. It must not check a non-functional requirement:",
@@ -55,7 +58,7 @@ const NON_FUNCTIONAL = ["A test checks only the functional change. It must not c
 const ONE_CHECKOUT = ["One checkout: all work happens in this checkout on `main`.",
   "- Make no worktree, no branch, no copy of the repository, no copy of a file to read, and no target folder (`CARGO_TARGET_DIR`) or session folder of your own.",
   "- Apart from the files of the item, write only in `harness/out/` and in the shared `target/`."].join("\n");
-const TESTS = /^(e2e\/|crates\/[^/]+\/tests\/)/;
+const TESTS = /^(e2e\/|crates\/[^/]+\/(tests|oracle)\/)/;
 const COMMENT = /^\s*(\/\/|\/\*|\*)/;
 const CLOCK = /\b(setTimeout|waitForTimeout|Date\.now|performance\.now|sleep|Instant::now|recv_timeout|elapsed)\b|tokio::time::timeout|\bnew Date\(|\{[^}]*\btimeout\s*:\s*\d/;
 // A count of frames or ticks compared with a number literal, for example `frames().length).toBe(10)` or `assert_eq!(frames.len(), 10)`. A delta such as `last + 2` is not a literal.
@@ -376,7 +379,7 @@ function makeHarness(root) {
   const items = () => plan.items(root);
   const itemOf = (id) => items().find((it) => it.id === id);
   const parentOf = (id) => { const it = itemOf(id); return it ? baseOf(it) : id; };
-  const needsTest = (id) => config.needsTest.includes(itemOf(id)?.section);
+  const needsTest = (id) => config.needsTest.includes(itemOf(id)?.section) || !!proofOf(itemOf(id));
   const rework = (id) => isRework(itemOf(id));
   const testOnly = (id) => isTestItem(itemOf(id));
   /** One command for each crate with a changed Rust test: its changed test targets, or all its tests when a shared file changed. */
@@ -452,7 +455,8 @@ function makeHarness(root) {
       if (id) { mkdirSync(join(out, id), { recursive: true }); writeFileSync(join(out, id, `failures-${s?.item.id === id ? `${s.phase}-${s.attempt}` : "gate"}.txt`), `${result.why}\n`); }
       return result;
     };
-    for (const command of rework(id) ? [...config.gate, ...(config.reworkGate ?? [])] : [...config.gate, ...rust]) {
+    const proof = id ? proofOf(itemOf(id)) : null;
+    for (const command of rework(id) ? [...config.gate, ...(config.reworkGate ?? [])] : [...config.gate, ...rust, ...(proof ? [proof] : [])]) {
       if (config.results) rmSync(join(root, config.results), { force: true });
       const at = stamp();
       let r = watch(command, { ...limits, env: rust.includes(command) ? { CARGO_TARGET_DIR: join(root, "target") } : {} });
@@ -506,7 +510,7 @@ function makeHarness(root) {
     for (const it of list.filter((i) => i.done || i.id === id)) {
       const sliced = list.some((x) => x.parent === it.id);
       // A re-implementation needs a test with its tag since REWORK-PATH. A re-implementation that was done before has none, so the gate checks only the item that it builds.
-      if (config.needsTest.includes(it.section) && !sliced && !(isRework(it) && it.id !== id) && !isTestItem(it) && testFiles(it.id).length === 0) return `ERROR: no test in ${config.testDir} has the tag @${it.id}.`;
+      if (config.needsTest.includes(it.section) && !sliced && !(isRework(it) && it.id !== id) && !isTestItem(it) && !proofOf(it) && testFiles(it.id).length === 0) return `ERROR: no test in ${config.testDir} has the tag @${it.id}.`;
     }
     return null;
   }
@@ -749,12 +753,12 @@ function makeHarness(root) {
     }
 
     if (s.phase === "write-tests") {
-      const broken = guard(s), files = testFiles(id), test = config.itemTest.replace("{files}", files.join(" "));
+      const proof = proofOf(itemOf(id)), broken = guard(s), files = testFiles(id), test = proof ?? config.itemTest.replace("{files}", files.join(" "));
       if (files.length && config.results) rmSync(join(root, config.results), { force: true });
-      const red = files.length ? watch(test, limits) : null, stop = red && stopped(red);
+      const red = files.length || proof ? watch(test, limits) : null, stop = red && stopped(red);
       if (stop) log(`${id} write-tests: the test run of the new tests ${stop.limit}, and the script stopped it: ${test}.${stop.tests.length ? ` These tests did not end: ${stop.tests.join("; ")}.` : ""}`);
       if (broken) return retry(broken);
-      if (!files.length) return retry(`ERROR: no test in ${config.testDir} has the tag @${id}.`);
+      if (!files.length && !proof) return retry(`ERROR: no test in ${config.testDir} has the tag @${id}.`);
       if (red.ok && answer?.status !== "already_there" && !rework(id)) return retry(`ERROR: the test passes before the write-code step. It must fail first, for the reason that the feature is not there. If the feature is already there, answer with the status "already_there" and the proof.\n${tail(red.out, 30)}`);
       lockTests();
       // A re-implementation goes to write-code also when its test passes now: its tags can mark existing tests that prove the behavior.

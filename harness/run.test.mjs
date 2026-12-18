@@ -455,6 +455,18 @@ const cases = [
     },
   },
   {
+    name: "an item with a proof command in its text gets a module test from the test agent, needs no workflow test, and the gate runs the proof",
+    items: { Harness: ["CRATE A change in a crate. Proof: `test -f impl-CRATE && test -f crates/x/oracle/data`"] },
+    scenario: { "size-item": [one], "write-tests": [{ files: { "crates/x/tests/t.rs": "x", "crates/x/oracle/data": "x" } }], "write-code": [writeCodeStep], review: [pass] },
+    args: "--once",
+    check: (r, out) => {
+      assert.equal(out.status, 0, out.stderr);
+      assert.equal(r.plan().CRATE, true);
+      assert.equal(r.calls("write-tests"), 1, "the proof failed before the code");
+      assert.ok(JSON.parse(readFileSync(join(r.root, "harness/locks.json"), "utf8"))["crates/x/oracle/data"], "the test data is locked");
+    },
+  },
+  {
     name: "a blocked item ends build-plan with exit code 4 and the receipt in wake.json",
     items: ["FIRST First workflow."],
     scenario: { "size-item": [one], "write-tests": [{ answer: { status: "needs_owner", question: "Which colour?" } }] },

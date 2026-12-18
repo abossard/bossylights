@@ -6,6 +6,7 @@
   "before": {
     "HUE-SCRIPTS-RUN": "FX-2D",
     "PORT-REFS": "BEAT-AUDIO",
+    "AUDIO-SCRIPT-FIELDS": "BEAT-AUDIO",
     "RIG-CHECK": "NIGHT-V1",
     "OLD-WORDS": "NIGHT-V1"
   },
