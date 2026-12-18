@@ -29,7 +29,7 @@ Version 1 is complete when the owner busks one full night by hand on the garage 
 | File | What it gives |
 |---|---|
 | `PRODUCT.md` | What the desk does in version 1 |
-| `DECISIONS.md` | The decisions of the owner, and the reasons |
+| `DECISIONS.md` and `decisions/` | The decisions of the owner, and the reasons |
 | `plan/` | The work items. The folder of an item gives its state. |
 | `GLOSSARY.md` | The terms of the UI |
 | `AGENTS.md` | The rules for agents |
