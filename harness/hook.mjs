@@ -53,6 +53,7 @@ export function refuse({ role, root, testDir, mayChangeGate, item, gateScripts =
   if (!inside) return relative(tmpdir(), target).startsWith("..") && !target.startsWith("/tmp/") && !target.startsWith("/private/tmp/") ? `Do not write outside the repository: ${target}` : null;
   if (rel.startsWith(".claude/")) return "Do not change .claude/.";
   if (rel.startsWith("plan/")) return "Only the script changes the plan: plan/.";
+  if (/^harness\/out\/(state|progress)\.json$/.test(rel)) return "Do not change the state of the harness.";
   if (rel.startsWith("harness/") && !rel.startsWith("harness/out/") && !(rel === "harness/config.json" && mayChangeGate)) return "Do not change the harness. Only an item in mayChangeGate of harness/config.json can change that file.";
   const rustTest = /^crates\/[^/]+\/(tests|oracle)\//.test(rel);
   if ((role === "write-tests" || role === "change-locked-tests") && !rel.startsWith("e2e/") && !rustTest && !["DECISIONS.md", "GLOSSARY.md"].includes(rel)) return `The test agent writes only in e2e/, crates/*/tests/, crates/*/oracle/, DECISIONS.md and GLOSSARY.md. It does not write the implementation: ${rel}`;
