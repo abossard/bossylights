@@ -4,11 +4,9 @@
 use engine::{Begun, Sender};
 use engine_core::{
     ChannelNumbers, Color, Command, Member, MemberList, Members, Palette, Pattern, PriorityLevel,
-    Refusal, Rgb, Swatches, Target, Text, Use, WaveTarget, When,
+    Rgb, Swatches, Target, Text, Use, WaveTarget, When,
 };
 use engine_core::{Pixels, Real};
-use std::thread;
-use std::time::Duration;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Workload {
@@ -100,24 +98,15 @@ pub(crate) fn send(sender: &mut Sender, command: Command) -> Result<(), String> 
         .map_err(|r| format!("{command:?}: {r:?}"))
 }
 
-/// How often [`begin`] tries a command, and how long it waits for the tick between tries.
-const TRIES: usize = 100;
-const TICK: Duration = Duration::from_millis(10);
-
-/// Begins `command`. While it is refused with `WorkLimit`, waits for the tick and begins it
-/// again: a grab that Record let go and a play that ended keep their work until the tick
-/// applies them. Record can take seconds in a debug build, so the tries are counted.
+/// Begins `command` once the tick applied everything sent before it: a held value of the
+/// programmer, a grab that Record let go and a play that ended keep their work until then.
 fn begin(sender: &mut Sender, command: Command) -> Result<Begun, String> {
-    let mut tries = 1;
-    loop {
-        match sender.begin(command, &[]) {
-            Err(Refusal::WorkLimit) if tries < TRIES => {
-                tries += 1;
-                thread::sleep(TICK);
-            }
-            begun => return begun.map_err(|r| format!("{command:?}: {r:?}")),
-        }
-    }
+    sender
+        .wait_applied()
+        .map_err(|r| format!("{command:?}: {r}"))?;
+    sender
+        .begin(command, &[])
+        .map_err(|r| format!("{command:?}: {r:?}"))
 }
 
 /// Holds `rgb`, and `intensity` when given, on `target` in the programmer and records them

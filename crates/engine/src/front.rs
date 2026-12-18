@@ -3006,6 +3006,20 @@ impl Sender {
         self.sent
     }
 
+    /// Waits until the tick applied every command this sender queued: the number that a
+    /// fresh picture carries as [`Snapshot::applied`]. The work that a grab, a release or
+    /// a plan held until then is free for the next admission. Needs a running clock: a
+    /// held clock never applies. [`TickFailed`] once the tick thread is gone.
+    pub fn wait_applied(&self) -> Result<(), TickFailed> {
+        while self.shared.applied.load(Ordering::Acquire) < self.sent {
+            if self.shared.life.get() == life::Life::TickFailed {
+                return Err(TickFailed);
+            }
+            std::thread::yield_now();
+        }
+        Ok(())
+    }
+
     /// Ends a change, once its commands are queued: the project, the patch and the looks
     /// as they are now are the next revision. A change that queues nothing (a rename of a
     /// look no play shows) is told apart from the one before by it. A wake reads the

@@ -31,7 +31,8 @@ pub struct FieldPlan {
     followers: Vec<Field>,
     limited: Vec<Limited>,
     dimmers: Vec<u32>,
-    /// The colour channels that the intensity of their light scales after the mix.
+    /// The colour channels that the intensity of their light scales after the mix, in the
+    /// order of their light.
     dimmed: Box<[Dimmed]>,
     /// By light index: where its fields start, and how many.
     spans: Vec<(u32, u16)>,
@@ -113,11 +114,17 @@ impl<'a> Targets<'a> {
     /// that this intensity scales after the mix.
     pub fn faded(&self, field: Field, mut each: impl FnMut(Field)) {
         match field {
-            Field::Word(pair) if field.is_intensity() => self
-                .dimmed
-                .iter()
-                .filter(|dimmed| Pair::intensity(dimmed.light) == pair)
-                .for_each(|dimmed| each(dimmed.colour)),
+            Field::Word(pair) if field.is_intensity() => {
+                let from = self
+                    .dimmed
+                    .partition_point(|dimmed| Pair::intensity(dimmed.light).coarse < pair.coarse);
+                self.dimmed
+                    .get(from..)
+                    .unwrap_or_default()
+                    .iter()
+                    .take_while(|dimmed| Pair::intensity(dimmed.light) == pair)
+                    .for_each(|dimmed| each(dimmed.colour));
+            }
             Field::Byte(_) | Field::Word(_) => each(field),
         }
     }
@@ -163,14 +170,16 @@ impl FieldPlan {
         let fades_at: BTreeMap<u32, bool> =
             configured.iter().map(|c| (c.at, c.flags.fades())).collect();
         followers.sort_unstable_by_key(|field| coarse(*field));
+        let mut dimmed: Vec<Dimmed> = lights
+            .iter()
+            .flat_map(|(_, fields)| fields.scaled())
+            .collect();
+        dimmed.sort_by_key(|dimmed| dimmed.light);
         let mut plan = Self {
             configured,
             followers,
             limited,
-            dimmed: lights
-                .iter()
-                .flat_map(|(_, fields)| fields.scaled())
-                .collect(),
+            dimmed: dimmed.into_boxed_slice(),
             ..Self::default()
         };
         let mut most = 0;
