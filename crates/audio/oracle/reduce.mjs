@@ -11,7 +11,7 @@
 // - <id>.json: the SHA-256 of the sound that the fork got, the count of blocks, the gate of
 //   each block as "0" and "1", the blocks of each onset, beat and kick event, and the
 //   centre of each band of the 3 banks.
-// - <id>.bin: for each block, first the 14 numbers of SCALARS as `f32`, then the 144 levels
+// - <id>.bin: for each block, first the 17 numbers of SCALARS as `f32`, then the 144 levels
 //   of the banks as `u16` (each bank: 24 processed, then 24 novelty). All low byte first.
 //
 // A level of a bank is stored as round((level + BANK_OFFSET) * BANK_SCALE): the step is
@@ -37,6 +37,9 @@ const SCALARS = [
   "powers.bass",
   "powers.mid",
   "powers.high",
+  "volume_peak_db",
+  "onset_level",
+  "pitch_confidence",
 ];
 const BANDS = 24;
 const BANK_SCALE = 16384;
@@ -85,6 +88,9 @@ for (const id of ids) {
       record.tempo_confidence,
       ...record.powers_raw,
       ...record.powers,
+      record.volume_peak_db,
+      record.onset_level,
+      record.pitch_confidence,
     ]);
     const levels = new Uint16Array(3 * 2 * BANDS);
     let at = 0;

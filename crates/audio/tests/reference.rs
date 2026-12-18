@@ -67,12 +67,24 @@ const LEVEL: f64 = 1e-5;
 const LEVEL_RMSE: f64 = 1e-6;
 /// The same for a bank of a reduced file, which stores a level in steps. Measured: 1.4e-4.
 const REDUCED_RMSE: f64 = 3e-4;
+/// The 3 values with no measured difference yet: `volume.peak_db`, `onset_level` and
+/// `pitch.confidence`. The limit of each is the tolerance of the fork: 1e-3
+/// (`banks_powers_atol`) plus 1e-4 (`pcm_fft_rtol`) of the largest value of the fork in the
+/// sound. The scale comes from the sound, because `onset_level` is the difference of
+/// values as large as the onset descriptor. A relative limit for each block would fail near
+/// a zero of this difference.
+const UNMEASURED_ATOL: f64 = 1e-3;
+const UNMEASURED_RTOL: f64 = 1e-4;
+/// The places of these 3 values in the 17 numbers of a block, after the 14 others.
+const PEAK_DB_AT: usize = 14;
+const ONSET_LEVEL_AT: usize = 15;
+const PITCH_CONFIDENCE_AT: usize = 16;
 /// The segments of the manifest, in blocks: the start (the first second), the sound, and the
 /// end (the last half second).
 const START_BLOCKS: usize = 60;
 const END_BLOCKS: usize = 30;
-/// The numbers of each block in the `.bin` file: 14 `f32`, then 144 `u16`.
-const SCALARS: usize = 14;
+/// The numbers of each block in the `.bin` file: 17 `f32`, then 144 `u16`.
+const SCALARS: usize = 17;
 const LEVELS: usize = 144;
 const BLOCK_BYTES: usize = 4 * SCALARS + 2 * LEVELS;
 
@@ -248,10 +260,12 @@ fn trace(folder: &str, id: &str) -> Reference {
             "tempo_confidence",
         ];
         let powers = ["powers_raw", "powers"].map(|name| frame[name].as_array().expect("4 powers"));
+        let unmeasured = ["volume_peak_db", "onset_level", "pitch_confidence"];
         let scalars = names
             .iter()
             .map(|name| number(&frame[*name]))
-            .chain(powers.iter().flat_map(|four| four.iter().map(number)));
+            .chain(powers.iter().flat_map(|four| four.iter().map(number)))
+            .chain(unmeasured.iter().map(|name| number(&frame[*name])));
         let mut to = [0.0; SCALARS];
         for (to, scalar) in to.iter_mut().zip(scalars) {
             *to = scalar;
@@ -347,6 +361,15 @@ fn compare(source: Source, id: &str, samples: &[f32]) -> (String, Vec<String>) {
         rows: Vec::new(),
         blocks: values.len(),
     };
+    let limit_of = |at: usize| {
+        let scalars = reference.scalars.iter().map(|scalars| scalars[at].abs());
+        UNMEASURED_ATOL + UNMEASURED_RTOL * scalars.fold(0.0, f64::max)
+    };
+    let (peak_db_limit, onset_limit, pitch_limit) = (
+        limit_of(PEAK_DB_AT),
+        limit_of(ONSET_LEVEL_AT),
+        limit_of(PITCH_CONFIDENCE_AT),
+    );
     let blocks = values.iter().zip(&reference.scalars).zip(&reference.levels);
     for (block, ((here, scalars), levels)) in blocks.enumerate() {
         assert_eq!(here.block, block as u64 + 1, "{id}: the number of a block");
@@ -378,11 +401,29 @@ fn compare(source: Source, id: &str, samples: &[f32]) -> (String, Vec<String>) {
                 f64::from(here.tempo.confidence),
                 confidence,
             ),
+            (
+                "volume.peak_db",
+                f64::from(here.volume.peak_db),
+                fork[PEAK_DB_AT],
+            ),
+            (
+                "onset_level",
+                f64::from(here.onset_level),
+                fork[ONSET_LEVEL_AT],
+            ),
+            (
+                "pitch.confidence",
+                f64::from(here.pitch.confidence),
+                fork[PITCH_CONFIDENCE_AT],
+            ),
         ];
         for (value, here, fork) in samples {
             let limit = match value {
                 "pitch.midi_note" => MIDI_NOTE,
                 "tempo.confidence" => CONFIDENCE,
+                "volume.peak_db" => peak_db_limit,
+                "onset_level" => onset_limit,
+                "pitch.confidence" => pitch_limit,
                 _ => VOLUME,
             };
             differences.note(value, Rule { limit, rmse: None }, block, here, fork);

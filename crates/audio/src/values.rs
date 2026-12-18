@@ -105,7 +105,7 @@ pub struct Pitch {
     /// pitch, as the fork gives it. A short period is 23 samples or less: a pitch of 1304 Hz
     /// or more. For a longer period aubio does not keep its place, so the value is that of
     /// the last short period, or 0 before the first one. Thus a clear low pitch can give 0,
-    /// and a value below 0 can come. 0 when the analysis hears no pitch.
+    /// and a value below 0 can come. It keeps its value also when `hz` is 0, as in the fork.
     pub confidence: f32,
 }
 

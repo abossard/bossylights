@@ -138,17 +138,13 @@ impl Analyser {
         } else {
             0.0
         };
-        values.pitch = if hz > 0.0 && hz.is_finite() {
-            Pitch {
-                hz,
-                confidence: if pitch.confidence.is_finite() {
-                    pitch.confidence
-                } else {
-                    0.0
-                },
-            }
-        } else {
-            Pitch::default()
+        values.pitch = Pitch {
+            hz: if hz > 0.0 && hz.is_finite() { hz } else { 0.0 },
+            confidence: if pitch.confidence.is_finite() {
+                pitch.confidence
+            } else {
+                0.0
+            },
         };
 
         // The banks, then the powers from the full bank and the kick from the low bank.
