@@ -245,6 +245,7 @@ export function scoutEval(log) {
       it.result = "open";
       it[rest === "REPAIR-CODE" ? "repair" : "locked"] += 1;
     } else if (rest.startsWith("committed: ")) it.result = "done";
+    else if (rest.startsWith("START: ")) it.result = "open";
   }
   const rows = [...items.values()].filter((it) => it.model);
   const sum = (list, key) => list.reduce((n, it) => n + (it[key] ?? 0), 0);
