@@ -5,7 +5,7 @@ use crate::blackout::{self, Blackout};
 use crate::grabs::{Change as GrabSet, Changes, Grabs, InFlight};
 use crate::lane::Lane;
 use crate::*;
-use engine_core::{ButtonDown, ButtonUp, CueRow, LONG_PRESS, RecordOption};
+use engine_core::{ButtonDown, ButtonUp, CueRow, LONG_PRESS, PageSize, RecordOption};
 use looks::Plan;
 use rig::{FieldPlan, PatchEffect, Whole};
 
@@ -878,6 +878,13 @@ impl Base {
                 rows,
             } => Change::Layout {
                 looks: self.unlocked()?.size_button(look, columns, rows)?,
+            },
+            LookCommand::SetPageSize {
+                page,
+                columns,
+                rows,
+            } => Change::Layout {
+                looks: self.unlocked()?.size_page(page, PageSize(columns, rows))?,
             },
             LookCommand::AddPage => Change::Layout {
                 looks: self.unlocked()?.add_page()?,

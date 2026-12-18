@@ -54,14 +54,14 @@ pub use lowering::{cells, lowered_fixture};
 use engine_core::{
     Button, ChannelLevel, ChannelNumbers, ColourPalette, Command, ExecuteControl, GrabId,
     GroupMaster, Grouped, HeldLight, Levels, LookChaseOrder, LookFadeOut, LookPriority,
-    LookSoloGroup, LookSpeed, LookTiming, OutputNumber, Patched, PlayId, PositionPalette, Project,
-    Property, Real, RecordOption, Refusal, SavedLook, ShowFile, State, StoredLayout, Text,
+    LookSoloGroup, LookSpeed, LookTiming, OutputNumber, PageSize, Patched, PlayId, PositionPalette,
+    Project, Property, Real, RecordOption, Refusal, SavedLook, ShowFile, State, StoredLayout, Text,
 };
 use serde::{Deserialize, Serialize};
 /// The version of this API. `GET /version` answers it as text. A client that speaks
 /// another version does not talk to the engine. Raise it with every change a client of
 /// the old version would get wrong.
-pub const API_VERSION: u16 = 40;
+pub const API_VERSION: u16 = 41;
 
 /// What a client sends. A key it does not know, here or in any type it carries, refuses
 /// the request: a misspelled field would otherwise be ignored without a word.
@@ -169,8 +169,9 @@ pub enum Reply<'a> {
         /// putting (A 138).
         #[cfg_attr(feature = "ts", ts(inline))]
         controls: &'a [ExecuteControl],
-        /// The number of pages of Execute: at least 1.
-        pages: u16,
+        /// The size of each page of Execute, Page 1 first: at least 1 page (A 149).
+        #[cfg_attr(feature = "ts", ts(inline))]
+        pages: &'a [PageSize],
         /// Whether Execute is locked (Q23).
         locked: bool,
         /// The priority level of every saved look, by look.
@@ -242,9 +243,10 @@ pub enum Reply<'a> {
         /// since the last message, else `None` (A 138).
         #[cfg_attr(feature = "ts", ts(inline))]
         controls: Option<&'a [ExecuteControl]>,
-        /// The number of pages of Execute when the looks changed since the last message,
-        /// else `None`.
-        pages: Option<u16>,
+        /// The size of each page of Execute when the looks changed since the last message,
+        /// else `None` (A 149).
+        #[cfg_attr(feature = "ts", ts(inline))]
+        pages: Option<&'a [PageSize]>,
         /// Whether Execute is locked (Q23) when it changed since the last message, else
         /// `None`.
         locked: Option<bool>,

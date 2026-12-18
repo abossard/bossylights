@@ -510,6 +510,15 @@ impl Project {
                     columns,
                     rows,
                 }),
+                Command::SetPageSize {
+                    page,
+                    columns,
+                    rows,
+                } => look_effect(LookCommand::SetPageSize {
+                    page,
+                    columns,
+                    rows,
+                }),
                 Command::AddPage => look_effect(LookCommand::AddPage),
                 Command::PutControl {
                     page,

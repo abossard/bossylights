@@ -950,6 +950,45 @@ pub enum Playback {
     Fader,
 }
 
+/// The size of a page of Execute: its columns and its rows (PAGE-SIZE, A 149). A pair
+/// `[columns, rows]` on the wire and in the show file, short because the file holds one for
+/// each page. A new page has 8 by 8 cells, the 64 pads of the APC mini mk2 (A 22): only a
+/// page of 8 by 8 mirrors the MIDI controller one to one.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+pub struct PageSize(pub u16, pub u16);
+
+impl Default for PageSize {
+    fn default() -> Self {
+        Self(8, 8)
+    }
+}
+
+impl PageSize {
+    /// A page has at least this many columns and rows.
+    pub const LEAST: u16 = 4;
+    /// A page has at most this many columns and rows.
+    pub const MOST: u16 = 12;
+
+    /// `PageColumns` or `PageRows` when the columns or the rows are not `LEAST` to `MOST`.
+    pub fn check(self) -> Result<(), crate::Refusal> {
+        let (least, most) = (Self::LEAST, Self::MOST);
+        if !(least..=most).contains(&self.0) {
+            Err(crate::Refusal::PageColumns { least, most })
+        } else if !(least..=most).contains(&self.1) {
+            Err(crate::Refusal::PageRows { least, most })
+        } else {
+            Ok(())
+        }
+    }
+
+    /// Whether `cell` is in the columns and rows of the page.
+    #[must_use]
+    pub const fn holds(self, cell: crate::GridCell) -> bool {
+        cell.0 >= 1 && cell.0 <= self.0 && cell.1 >= 1 && cell.1 <= self.1
+    }
+}
+
 /// A button in Execute: the cue stack that it plays, its page, the cell of its top left
 /// corner, what a press does, how a held press plays, whether it is a button or a fader,
 /// and when a press starts the cue stack. It fills `columns` cells to the right and `rows`
@@ -979,25 +1018,21 @@ pub struct Button {
 }
 
 impl Button {
-    /// Each page of Execute has 8 columns and 8 rows, as the 64 pads of the APC mini mk2
-    /// (A 22).
-    pub const COLUMNS: u16 = 8;
-    pub const ROWS: u16 = 8;
     /// The most pages of Execute.
     pub const PAGES: u16 = u16::MAX;
 
-    /// Whether the button fits on its page: it fills at least one cell, and each cell
-    /// that it fills is in the 8 columns and 8 rows.
+    /// Whether the button fits on a page of the size `size`: it fills at least one cell,
+    /// and each cell that it fills is in the columns and rows of the page.
     #[must_use]
-    pub const fn on_page(self) -> bool {
+    pub const fn on_page(self, size: PageSize) -> bool {
         self.columns >= 1
-            && self.columns <= Self::COLUMNS
+            && self.columns <= size.0
             && self.rows >= 1
-            && self.rows <= Self::ROWS
+            && self.rows <= size.1
             && self.cell.0 >= 1
-            && self.cell.0 <= Self::COLUMNS + 1 - self.columns
+            && self.cell.0 <= size.0 + 1 - self.columns
             && self.cell.1 >= 1
-            && self.cell.1 <= Self::ROWS + 1 - self.rows
+            && self.cell.1 <= size.1 + 1 - self.rows
     }
 
     /// Whether the two buttons fill one cell of one page.

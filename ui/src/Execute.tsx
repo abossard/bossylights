@@ -5,15 +5,17 @@ import type { Button as Placed, ChaseOrder, Command, GridCell, HeldPress, Play, 
 import { commandError, inputTarget, masterLevel, masterName, masterPercent, Unread } from "./PlaybackControls";
 import { cellName, fixturesOf, percentOf, sameCell, secondsFault, usedBy, wordOf } from "./Programmer";
 import { sizeFault } from "./Patch";
-import type { ExecuteControl } from "./picture";
+import type { ExecuteControl, PageSize } from "./picture";
+import { Steps } from "./Arrange";
+import type { Axis } from "./layouts";
 import { Button, Fader, Field, named, offWith, Picker, XY } from "./kit/index";
 import { ENGINE_GONE } from "./kit/situations";
 
-const COLUMNS = 8;
-const ROWS = 8;
+/** The size of a new page, and of a page that the desk has not reported: 8 columns and 8 rows (A 149). */
+const NEW_PAGE: PageSize = [8, 8];
 
-/** The cells of the grid, row by row. */
-const CELLS: GridCell[][] = Array.from({ length: ROWS }, (_, row) => Array.from({ length: COLUMNS }, (_, column): GridCell => [column + 1, row + 1]));
+/** The cells of a page of `columns` by `rows`, row by row. */
+const cellsOf = ([columns, rows]: PageSize): GridCell[][] => Array.from({ length: rows }, (_, row) => Array.from({ length: columns }, (_, column): GridCell => [column + 1, row + 1]));
 
 const LEVELS: PriorityLevel[] = ["Low", "Normal", "High"];
 
@@ -59,11 +61,16 @@ export const runsNow = (play: Play): boolean => !(typeof play.state === "object"
 /** The name of a page of Execute, for example "Page 2". */
 const pageName = (page: number): string => `Page ${page}`;
 
-/** Why the desk refuses a move or a size of a button (A 33), a change while Lock is on (A 36), or another refusal. */
+/** Why the desk refuses a move or a size of a button (A 33), a size of a page (A 149), a change while Lock is on (A 36), or another refusal. */
 const layoutError = (reply: Reply | undefined): string | undefined => {
-  if (typeof reply === "object" && "Refused" in reply && reply.Refused.reason === "Locked") return LOCKED;
-  if (typeof reply === "object" && "Refused" in reply && reply.Refused.reason === "CellTaken") return "The button covers another control.";
-  if (typeof reply === "object" && "Refused" in reply && reply.Refused.reason === "OutsideGrid") return "The button goes past the edge of the page.";
+  const reason = typeof reply === "object" && "Refused" in reply ? reply.Refused.reason : undefined;
+  if (reason === "Locked") return LOCKED;
+  if (reason === "CellTaken") return "The button covers another control.";
+  if (reason === "OutsideGrid") return "The button goes past the edge of the page.";
+  if (reason === "ControlInLastColumn") return "A control is in the last column. Move it first.";
+  if (reason === "ControlInLastRow") return "A control is in the last row. Move it first.";
+  if (typeof reason === "object" && "PageColumns" in reason) return `A page has ${reason.PageColumns.least} to ${reason.PageColumns.most} columns.`;
+  if (typeof reason === "object" && "PageRows" in reason) return `A page has ${reason.PageRows.least} to ${reason.PageRows.most} rows.`;
   return commandError(reply);
 };
 
@@ -142,14 +149,14 @@ function CueLine(props: { active: Cue; next: Cue | undefined }) {
 /** A row of Go and Back of a play (A 147): its play, its level, 0 for the row of the cue stack of the play, the cue stack that it steps and its name, its active cue and its next cue. */
 type StepRowCues = { play: PlayId; level: number; look: number; name: string; active: Cue; next: Cue | undefined };
 
-/** The tools of the desk: Arrange, and the tools of Execute: Move, as the MOVE key of MagicQ, Cue stack options, as SET in MagicQ (A 27), Remove and Used by (A 62). */
-type Tool = "arrange" | "move" | "options" | "remove" | "usedBy";
+/** The tools of the desk: Arrange, and the tools of Execute: Move, as the MOVE key of MagicQ, Cue stack options, as SET in MagicQ (A 27), Page options (A 149), Remove and Used by (A 62). */
+type Tool = "arrange" | "move" | "options" | "page" | "remove" | "usedBy";
 
 /** The tool that is on, with the look of the selected button when it has one. Only one tool is on at a time, Arrange too. The desk keeps it, so that it stays on in each layout. */
 export type Mode = { tool: Tool; look?: number };
 
 /** Whether the tool that is on has options: the desk shows its region at the right edge then (A 80). */
-export const hasOptions = (mode: Mode | undefined): boolean => mode?.tool === "options";
+export const hasOptions = (mode: Mode | undefined): boolean => mode?.tool === "options" || mode?.tool === "page";
 
 /** The colour of the edge of the desk while the tool is on: red for Remove, paper for each other tool, and none with no tool on (A 108). */
 export const edgeOf = (mode: Mode | undefined): "paper" | "danger" | undefined => (mode === undefined ? undefined : mode.tool === "remove" ? "danger" : "paper");
@@ -158,7 +165,7 @@ export const edgeOf = (mode: Mode | undefined): "paper" | "danger" | undefined =
 type OptionField = "columns" | "rows" | "fadeOut" | "soloGroup" | `fadeIn ${number}` | `hold ${number}` | `note ${number}`;
 
 /**
- * Execute: pages of a grid of 8 columns and 8 rows, with the button of each cue stack in its cell. The tabs "Page" show one page at a time,
+ * Execute: pages of a grid, 8 columns and 8 rows at first, with the button of each cue stack in its cell. The tabs "Page" show one page at a time,
  * and "Add page" adds an empty page after the last page and shows it (A 32). A cue stack keeps its output on each page.
  * A button fills its cell and the cells to its right and below it, as its size in columns and rows gives (A 33).
  * The button is pressed while its cue stack runs. A cue stack in its Fade out is stopped (A 40). Its setting "Press" gives what a press does: Hybrid, Toggle or Flash (A 35).
@@ -194,7 +201,10 @@ type OptionField = "columns" | "rows" | "fadeOut" | "soloGroup" | `fadeIn ${numb
  * The field "Default Fade out" gives the Fade out of each new cue stack (A 41).
  * The field "Tempo" shows the tempo in charge, in whole beats per minute. A number sets the tempo, and ends the taps: a number outside 30 to 300 takes the nearest end. The button "Tap" sets the tempo on each beat (A 131).
  * The choice "Tempo source" gives Number, Audio or VirtualDJ. A new desk has Number. A tap has an effect only while the source is Number, and a tap does not select Number (A 136).
- * While Lock is on (the line under the bar has it), the desk refuses Move, Add page, and a change of the size, of the setting "Press", of the setting "Held press", of the setting "Start" or of the choice "Playback" (A 36, A 43, A 134).
+ * Page options, a tool beside Cue stack options, shows "Columns" and "Rows" of the page that shows in the region at the right edge, with 1 press for each column or row more or fewer:
+ * 4 to 12 columns and 4 to 12 rows. The desk refuses a step past a limit, and a step that leaves a button or a control in the column or row that goes: the refusal shows above the steps, in the region at the right edge,
+ * so that a tall page does not push it out of sight. While it is on, a press on a button plays it (A 149).
+ * While Lock is on (the line under the bar has it), the desk refuses Move, Add page, a step of Page options, and a change of the size, of the setting "Press", of the setting "Held press", of the setting "Start" or of the choice "Playback" (A 36, A 43, A 134).
  * The other presses and the faders still work.
  * While Remove is pressed, a press on a button removes its cue stack, and Remove ends (A 31). The engine stops each play of a cue stack that runs or fades out at once.
  * The desk refuses the removal of a cue stack that a cue refers to: the cue stack stays, and keeps on when it runs (A 61).
@@ -218,9 +228,12 @@ export function Execute(props: { engine: Engine; mode: Signal<Mode | undefined>;
   /** The Default Fade out that the operator typed, until the desk refuses it: then the field shows the value of the desk again. */
   const [typedDefault, setTypedDefault] = createSignal<string>();
   const off = () => (props.engine.ready() ? undefined : ENGINE_GONE);
-  const pages = createMemo(() => props.engine.picture()?.pages ?? 1);
+  const pages = createMemo(() => props.engine.picture()?.pages.length ?? 1);
   /** The page that shows: the last page when the show has fewer pages. */
   const shown = () => Math.min(page(), pages());
+  /** The columns and the rows of the page that shows (A 149): the grid is made again only when they change. */
+  const size = createMemo((): PageSize => props.engine.picture()?.pages[shown() - 1] ?? NEW_PAGE, NEW_PAGE, { equals: (before, now) => before[0] === now[0] && before[1] === now[1] });
+  const cells = createMemo(() => cellsOf(size()));
   /** The tabs of the pages: made again only when the number of pages changes. */
   const tabs = createMemo(() => named(Array.from({ length: pages() }, (_, at) => pageName(at + 1))));
   const buttonOn = (cell: GridCell) => props.engine.picture()?.buttons.find((each) => each.page === shown() && sameCell(each.cell, cell));
@@ -324,10 +337,10 @@ export function Execute(props: { engine: Engine; mode: Signal<Mode | undefined>;
     const current = mode();
     return current?.tool === tool ? current.look : undefined;
   };
-  /** The tool of Execute that is on. Arrange is a tool of the desk, and the view Execute works as with no tool while it is on. */
+  /** The tool of Execute that is on and selects a cue stack. Arrange is a tool of the desk and Page options sets only the page: the view Execute works as with no tool while either is on. */
   const own = (): Mode | undefined => {
     const current = mode();
-    return current?.tool === "arrange" ? undefined : current;
+    return current?.tool === "arrange" || current?.tool === "page" ? undefined : current;
   };
   const pressButton = (look: number) => {
     const current = own();
@@ -491,6 +504,12 @@ export function Execute(props: { engine: Engine; mode: Signal<Mode | undefined>;
     if (source === undefined) return;
     void send([{ SetTempoSource: { source } }]);
   };
+  /** Gives the page that shows 1 column or 1 row more or fewer. The engine refuses a step past 4 to 12, and a step that cuts a button or a control (A 149). */
+  const stepPage = async (axis: Axis, by: 1 | -1) => {
+    const [columns, rows] = size();
+    const reply = await props.engine.command({ SetPageSize: { page: shown(), columns: axis === 0 ? columns + by : columns, rows: axis === 1 ? rows + by : rows } });
+    setReason(layoutError(reply) ?? "");
+  };
   const addPage = async () => {
     const next = pages() + 1;
     const why = layoutError(await props.engine.command("AddPage"));
@@ -589,8 +608,8 @@ export function Execute(props: { engine: Engine; mode: Signal<Mode | undefined>;
           setPage(Number(name.slice("Page ".length)));
         }}
       />
-      <div class="execute-grid" role="grid" style={{ "--columns": COLUMNS }}>
-        <For each={CELLS}>
+      <div class="execute-grid" role="grid" style={{ "--columns": size()[0] }}>
+        <For each={cells()}>
           {(row) => (
             <div class="execute-row" role="row">
               <For each={row}>
@@ -697,6 +716,7 @@ export function Execute(props: { engine: Engine; mode: Signal<Mode | undefined>;
         </Show>
         <Button kind="toggle" label="Move" state={active("move") ? "on" : "off"} {...offWith(off())} onPress={() => toggle("move")} />
         <Button kind="toggle" label="Cue stack options" state={active("options") ? "on" : "off"} {...offWith(off())} onPress={() => toggle("options")} />
+        <Button kind="toggle" label="Page options" state={active("page") ? "on" : "off"} {...offWith(off())} onPress={() => toggle("page")} />
         <Field kind="text" label="Default Fade out" value={typedDefault() ?? String(props.engine.picture()?.default_fade_out ?? 0)} saves="enter or leave" refuse={secondsFault} {...offWith(off())} onText={(text) => void setDefaultFadeOut(text)} />
         <Field kind="number" label="Tempo" least={30} most={300} value={tempo()} saves="enter or leave" {...offWith(off())} onText={setTempo} />
         <Button label="Tap" {...offWith(off())} onPress={tap} />
@@ -707,6 +727,13 @@ export function Execute(props: { engine: Engine; mode: Signal<Mode | undefined>;
       <Show when={props.optionsIn()}>
         {(mount) => (
           <Portal mount={mount()}>
+            <Show when={active("page")}>
+              <section aria-label={`Options of ${pageName(shown())}`}>
+                <Show when={reason()}>{(why) => <p class="refusal" role="alert">{why()}</p>}</Show>
+                <Steps axis={0} of={pageName(shown())} size={size()[0]} step={(axis, by) => void stepPage(axis, by)} />
+                <Steps axis={1} of={pageName(shown())} size={size()[1]} step={(axis, by) => void stepPage(axis, by)} />
+              </section>
+            </Show>
             <Show when={opened()}>
               {(stack) => (
                 <section aria-label={`Options of ${stack().name}`}>
@@ -753,7 +780,7 @@ export function Execute(props: { engine: Engine; mode: Signal<Mode | undefined>;
           </section>
         )}
       </Show>
-      <Show when={reason()}>{(why) => <p class="refusal" role="alert">{why()}</p>}</Show>
+      <Show when={!active("page") && reason()}>{(why) => <p class="refusal" role="alert">{why()}</p>}</Show>
       <Unread engine={props.engine} place="Execute" />
     </section>
   );

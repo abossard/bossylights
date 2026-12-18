@@ -54,7 +54,7 @@
 //!   "speeds": [
 //!     {"look":1,"speed":"Double"}
 //!   ],
-//!   "pages": 2,
+//!   "pages": [[8,8],[12,8]],
 //!   "default_fade_out": 2,
 //!   "tempo": 128,
 //!   "tempo_source": "Audio",
@@ -91,7 +91,7 @@
 //! | `chase_orders` | the order of each cue stack that is not Loop, by look (A 52). Only when there is one |
 //! | `timings` | the timing of each cue stack that is not Chase timing, by look (M3, A 54). Only when there is one |
 //! | `speeds` | the Speed of each cue stack that is not Normal, by look (STACK-SPEED, A 132). Only when there is one |
-//! | `pages` | the number of pages of Execute. Only when Execute has more than Page 1 |
+//! | `pages` | the pages of Execute. Their number, for example `2`, when each page has 8 by 8 cells. When a page has another size: the size of each page, Page 1 first, as `[columns, rows]`, for example `[[8,8],[12,8]]`, with 4 to 12 columns and 4 to 12 rows (A 149). Only when Execute has more than Page 1 or a page that is not 8 by 8 |
 //! | `default_fade_out` | the Default Fade out in seconds: the Fade out of each new cue stack (M21, A 41). Only when it is not 0 |
 //! | `tempo` | the tempo in beats a minute, from 30 to 300, that the operator set: the clock follows it after Open (Q30, Q33). Only when it is not 124 |
 //! | `tempo_source` | the source of the tempo that the operator selected: `"Audio"` or `"VirtualDJ"`. The clock follows it after Open (M29). Only when it is not `"Number"` |
@@ -130,8 +130,9 @@ use engine_core::{
     Bpm, Button, CellControl, ChannelNumbers, ChaseOrder, Command, Cue, ExecuteControl,
     FixtureOptions, GROUP_MASTERS, Grid, GridCell, LOOKS, LookChaseOrder, LookFadeOut,
     LookPriority, LookSoloGroup, LookSpeed, LookTiming, MAX_OUTPUTS, Member, Members, MixRules,
-    OtherEnd, OutputKind, OutputNumber, PatchCommand, Position, PriorityLevel, Rate, Real, Refusal,
-    Rgb, RunNumbers, SavedLook, Speed, StackTiming, StoredLayout, TempoSource, Text, Unopened,
+    OtherEnd, OutputKind, OutputNumber, PageSize, PatchCommand, Position, PriorityLevel, Rate,
+    Real, Refusal, Rgb, RunNumbers, SavedLook, Speed, StackTiming, StoredLayout, TempoSource, Text,
+    Unopened,
 };
 use fixture_library::Mode;
 use looks::{Looks, Unrestored};
@@ -188,10 +189,11 @@ pub const RULES_MOST: usize = 128;
 
 /// The longest line of a button of Execute.
 const BUTTON_MOST: usize =
-    r#"{"look":65535,"page":65535,"cell":[8,8],"columns":8,"rows":8,"press":"Hybrid","held":"FadeTimes","playback":"Button","start":"Beat"}"#.len();
+    r#"{"look":65535,"page":65535,"cell":[12,12],"columns":12,"rows":12,"press":"Hybrid","held":"FadeTimes","playback":"Button","start":"Beat"}"#.len();
 
-/// The longest line of the number of pages of Execute.
-const PAGES_MOST: usize = "\n  \"pages\": 65535,".len();
+/// The longest line of the pages of Execute: the size of each of the most pages, as the file
+/// writes it when a page is not 8 by 8 (A 149).
+const PAGES_MOST: usize = "\n  \"pages\": [],".len() + Button::PAGES as usize * "[12,12],".len();
 
 /// The space guaranteed for the buttons: one button for each look, the separators, and
 /// the number of pages.
@@ -200,7 +202,8 @@ pub const EXECUTE_ROOM: usize =
 
 /// The longest line of a control of Execute, with the fully escaped name of its group.
 const CONTROL_MOST: usize =
-    r#"{"page":65535,"cell":[8,8],"control":{"GroupMaster":{"group":""}}}"#.len() + 6 * Text::MOST;
+    r#"{"page":65535,"cell":[12,12],"control":{"GroupMaster":{"group":""}}}"#.len()
+        + 6 * Text::MOST;
 
 /// How many controls of Execute the file holds at most: one for each group master, one Tap
 /// of the tempo, the XY pads and the cells of colour palettes, as each has one cell at most
@@ -362,8 +365,8 @@ struct Parts {
     /// The Speed of each cue stack that is not Normal: the file has no `speeds` key when
     /// there are none.
     speeds: Vec<String>,
-    /// The number of pages of Execute as a line of the file: empty when Execute has only
-    /// Page 1.
+    /// The pages of Execute as a line of the file: empty when Execute has only Page 1 with 8 by
+    /// 8 cells.
     pages: String,
     /// The Default Fade out as a line of the file: empty when it is 0 s.
     default_fade_out: String,
@@ -587,9 +590,11 @@ pub fn write_with_masters(
         .filter(|row| row.speed != Speed::Normal)
         .map(|row| line(&row))
         .collect::<Option<Vec<_>>>()?;
-    let pages = looks.pages();
-    if pages > 1 {
-        parts.pages = format!("\n  \"pages\": {pages},");
+    let sizes: Vec<PageSize> = looks.page_sizes().collect();
+    if sizes.iter().any(|size| *size != PageSize::default()) {
+        parts.pages = format!("\n  \"pages\": {},", line(&sizes)?);
+    } else if sizes.len() > 1 {
+        parts.pages = format!("\n  \"pages\": {},", sizes.len());
     }
     let default_fade_out = looks.default_fade_out();
     if default_fade_out != Real::default() {
@@ -869,7 +874,7 @@ pub fn read_with_masters(
         rules.into(),
         execute,
         controls,
-        pages,
+        pages.sizes(),
         priorities,
         fade_outs,
         solo_groups,
@@ -1060,7 +1065,7 @@ struct File {
     #[serde(default)]
     speeds: Vec<LookSpeed>,
     #[serde(default = "one_page")]
-    pages: u16,
+    pages: PagesIn,
     #[serde(default)]
     default_fade_out: Real,
     #[serde(default)]
@@ -1093,9 +1098,27 @@ impl From<RulesIn> for MixRules {
     }
 }
 
-/// The number of pages of Execute when the file has no `pages` key.
-const fn one_page() -> u16 {
-    1
+/// The pages of Execute as a file holds them: their number, when each has 8 by 8 cells, or
+/// the size of each page, Page 1 first (A 149).
+#[derive(Deserialize)]
+#[serde(untagged)]
+enum PagesIn {
+    Count(u16),
+    Sizes(Vec<PageSize>),
+}
+
+impl PagesIn {
+    fn sizes(self) -> Vec<PageSize> {
+        match self {
+            Self::Count(count) => alloc::vec![PageSize::default(); usize::from(count)],
+            Self::Sizes(sizes) => sizes,
+        }
+    }
+}
+
+/// The pages of Execute when the file has no `pages` key: Page 1.
+const fn one_page() -> PagesIn {
+    PagesIn::Count(1)
 }
 
 /// The outputs of a file, each number once. A second entry of one number breaks the file:

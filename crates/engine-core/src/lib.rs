@@ -52,8 +52,8 @@ pub use api::{
     Button, ButtonDown, ButtonUp, CellControl, ChaseOrder, Cue, CueColour, CueEntry, CueGroupEntry,
     CuePosition, CueValues, Definition, ExecuteControl, HeldLight, HeldPress, LONG_PRESS,
     LayoutViews, LookChaseOrder, LookFadeOut, LookPriority, LookSoloGroup, LookSpeed, LookTiming,
-    OutOfRange, Palette, Pattern, Percent, Period, Playback, Press, Real, Regions, Repeat,
-    SavedLook, Speed, StackTiming, StoredLayout, Swatches, Use, View, WaveTarget,
+    OutOfRange, PageSize, Palette, Pattern, Percent, Period, Playback, Press, Real, Regions,
+    Repeat, SavedLook, Speed, StackTiming, StoredLayout, Swatches, Use, View, WaveTarget,
 };
 pub use channel::{
     ADDRESSES, AtPress, CHANNELS, Channel, ChannelLevel, ChannelNumbers, ChannelSet, Channels,
@@ -709,6 +709,11 @@ pub enum Command {
         columns: Option<u16>,
         rows: Option<u16>,
     },
+    /// Give the page `page` of Execute `columns` by `rows` cells, from 4 to 12 each (PAGE-SIZE,
+    /// A 149). Refused with `PageColumns` or `PageRows` outside these numbers, with
+    /// `ControlInLastColumn` or `ControlInLastRow` when a button or a control fills a cell
+    /// that the new size takes away, and with `OutsideGrid` when Execute has no such page.
+    SetPageSize { page: u16, columns: u16, rows: u16 },
     /// Add an empty page to Execute, after the last page.
     AddPage,
     /// Put `control` on `cell` of `page`, a free cell of Execute (A 138). It fills 1 column
@@ -942,6 +947,7 @@ impl Command {
             | Self::ReferCue { .. }
             | Self::MoveButton { .. }
             | Self::SetButtonSize { .. }
+            | Self::SetPageSize { .. }
             | Self::AddPage
             | Self::PutControl { .. }
             | Self::SetButtonPress { .. }

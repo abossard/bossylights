@@ -278,7 +278,7 @@ export function FreeCells(props: { layout: Accessor<StoredLayout | undefined>; a
 }
 
 /** The steps of one axis of the selected view or of the layout (`of` is its name): its name, its size, and one press for each column or row more or fewer. */
-function Steps(props: { axis: Axis; of: string; size: number; step: (axis: Axis, by: 1 | -1) => void }) {
+export function Steps(props: { axis: Axis; of: string; size: number; step: (axis: Axis, by: 1 | -1) => void }) {
   const name = () => (props.axis === 0 ? "columns" : "rows");
   return (
     <div class="layout-steps">

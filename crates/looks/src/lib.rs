@@ -24,8 +24,8 @@ use alloc::vec::Vec;
 use engine_core::{
     Bpm, Button, CellControl, ChaseOrder, Cue, Definition, ExecuteControl, GridCell, HeldPress,
     LOOKS, LightRun, LookChaseOrder, LookFadeOut, LookPriority, LookSoloGroup, LookSpeed,
-    LookTiming, MixRules, Playback, Press, PriorityLevel, Real, Refusal, SavedLook, Speed,
-    StackTiming, StoredLayout, TempoSource, Text, When,
+    LookTiming, MixRules, PageSize, Playback, Press, PriorityLevel, Real, Refusal, SavedLook,
+    Speed, StackTiming, StoredLayout, TempoSource, Text, When,
 };
 use rig::Patch;
 
@@ -65,6 +65,8 @@ pub struct Looks {
     controls: Vec<ExecuteControl>,
     /// The pages of Execute after Page 1.
     more_pages: u16,
+    /// The size of each page that is not 8 by 8, by page (A 149).
+    page_sizes: BTreeMap<u16, PageSize>,
     /// The options of each cue stack that the operator set, by look.
     options: BTreeMap<u16, StackOptions>,
     /// The Fade out of each new cue stack, in seconds (M21). Its first value is 0 s.
@@ -143,6 +145,16 @@ impl Looks {
         self.more_pages + 1
     }
 
+    /// The size of the page `page` of Execute: 8 by 8 cells when the operator set none (A 149).
+    pub fn page_size(&self, page: u16) -> PageSize {
+        self.page_sizes.get(&page).copied().unwrap_or_default()
+    }
+
+    /// The size of each page of Execute, Page 1 first.
+    pub fn page_sizes(&self) -> impl Iterator<Item = PageSize> + '_ {
+        (1..=self.pages()).map(|page| self.page_size(page))
+    }
+
     /// Whether a button or a control fills the cell `cell` of the page `page`.
     fn taken(&self, page: u16, cell: GridCell) -> bool {
         self.buttons.values().any(|button| button.fills(page, cell))
@@ -157,8 +169,9 @@ impl Looks {
     pub fn free_cell(&self) -> Option<(u16, GridCell)> {
         (1..=self.pages())
             .flat_map(|page| {
-                (1..=Button::ROWS).flat_map(move |row| {
-                    (1..=Button::COLUMNS).map(move |column| (page, GridCell(column, row)))
+                let PageSize(columns, rows) = self.page_size(page);
+                (1..=rows).flat_map(move |row| {
+                    (1..=columns).map(move |column| (page, GridCell(column, row)))
                 })
             })
             .find(|&(page, cell)| !self.taken(page, cell))
@@ -174,7 +187,9 @@ impl Looks {
         else {
             return Err(Refusal::NoSuchLook);
         };
-        if !(1..=self.pages()).contains(&button.page) || !button.on_page() {
+        if !(1..=self.pages()).contains(&button.page)
+            || !button.on_page(self.page_size(button.page))
+        {
             return Err(Refusal::OutsideGrid);
         }
         if self
@@ -221,10 +236,7 @@ impl Looks {
             }
             CellControl::TapTempo => {}
         }
-        if !(1..=self.pages()).contains(&page)
-            || !(1..=Button::COLUMNS).contains(&cell.0)
-            || !(1..=Button::ROWS).contains(&cell.1)
-        {
+        if !(1..=self.pages()).contains(&page) || !self.page_size(page).holds(cell) {
             return Err(Refusal::OutsideGrid);
         }
         let mut next = self.clone();
@@ -289,6 +301,55 @@ impl Looks {
             rows: rows.unwrap_or(button.rows),
             ..*button
         })
+    }
+
+    /// Give the page `page` of Execute the size `size` (A 149). The refusal of
+    /// [`PageSize::check`] comes first. Then `ControlInLastColumn` or `ControlInLastRow` when
+    /// a button or a control on the page fills a cell that the new size takes away: it counts
+    /// each cell that a button fills, not only its first cell. `OutsideGrid` when Execute has
+    /// no such page.
+    pub fn size_page(&self, page: u16, size: PageSize) -> Result<Self, Refusal> {
+        size.check()?;
+        if !(1..=self.pages()).contains(&page) {
+            return Err(Refusal::OutsideGrid);
+        }
+        let buttons = self
+            .buttons
+            .values()
+            .filter(|button| button.page == page)
+            .map(|button| {
+                (
+                    button
+                        .cell
+                        .0
+                        .saturating_add(button.columns)
+                        .saturating_sub(1),
+                    button.cell.1.saturating_add(button.rows).saturating_sub(1),
+                )
+            });
+        let controls = self
+            .controls
+            .iter()
+            .filter(|control| control.page == page)
+            .map(|control| (control.cell.0, control.cell.1));
+        let (column, row) = buttons
+            .chain(controls)
+            .fold((0, 0), |(column, row), (last, below)| {
+                (column.max(last), row.max(below))
+            });
+        if column > size.0 {
+            return Err(Refusal::ControlInLastColumn);
+        }
+        if row > size.1 {
+            return Err(Refusal::ControlInLastRow);
+        }
+        let mut next = self.clone();
+        if size == PageSize::default() {
+            next.page_sizes.remove(&page);
+        } else {
+            next.page_sizes.insert(page, size);
+        }
+        Ok(next)
     }
 
     /// Add an empty page after the last page of Execute.
@@ -855,8 +916,8 @@ impl Looks {
         }
     }
 
-    /// Restore the complete graph before following references, then the `pages` pages
-    /// of Execute, its buttons and its controls, then the priority level, the Fade out, the solo group, the
+    /// Restore the complete graph before following references, then the pages of Execute
+    /// with the size of each, its buttons and its controls, then the priority level, the Fade out, the solo group, the
     /// order, the timing and the Speed of each look, the Default Fade out, the tempo and its source. File order is by ID, so a child can occur after its
     /// parents.
     #[expect(
@@ -868,7 +929,7 @@ impl Looks {
         rules: MixRules,
         buttons: impl IntoIterator<Item = Button>,
         controls: impl IntoIterator<Item = ExecuteControl>,
-        pages: u16,
+        pages: impl IntoIterator<Item = PageSize>,
         priorities: impl IntoIterator<Item = LookPriority>,
         fade_outs: impl IntoIterator<Item = LookFadeOut>,
         solo_groups: impl IntoIterator<Item = LookSoloGroup>,
@@ -881,7 +942,20 @@ impl Looks {
         layouts: impl IntoIterator<Item = StoredLayout>,
         patch: &Patch,
     ) -> Result<Self, Unrestored> {
-        let more_pages = pages
+        let mut sizes = BTreeMap::new();
+        let mut count = 0_u16;
+        for size in pages {
+            size.check().map_err(Unrestored::Refused)?;
+            count = count
+                .checked_add(1)
+                .ok_or(Unrestored::Refused(Refusal::GridSize {
+                    most: Button::PAGES,
+                }))?;
+            if size != PageSize::default() {
+                sizes.insert(count, size);
+            }
+        }
+        let more_pages = count
             .checked_sub(1)
             .ok_or(Unrestored::Refused(Refusal::GridSize {
                 most: Button::PAGES,
@@ -891,6 +965,7 @@ impl Looks {
             tempo,
             tempo_source,
             more_pages,
+            page_sizes: sizes,
             ..Self::default()
         };
         // The rows of a cue stack follow each other, each with its name.

@@ -126,8 +126,25 @@ pub enum Refusal {
         most: u16,
     },
     /// A member of the group would have no cell in its grid. Or a button of Execute is
-    /// not on a page of Execute, fills no cell, or fills a cell past column 8 or row 8.
+    /// not on a page of Execute, fills no cell, or fills a cell past the columns or the rows
+    /// of its page. Or a page of Execute is not there.
     OutsideGrid,
+    /// A page has `least` to `most` columns ([`crate::PageSize::check`]).
+    PageColumns {
+        least: u16,
+        most: u16,
+    },
+    /// A page has `least` to `most` rows ([`crate::PageSize::check`]).
+    PageRows {
+        least: u16,
+        most: u16,
+    },
+    /// A button or a control of Execute fills a cell in the last column of its page: fewer
+    /// columns would cut it.
+    ControlInLastColumn,
+    /// A button or a control of Execute fills a cell in the last row of its page: fewer rows
+    /// would cut it.
+    ControlInLastRow,
     /// Another member of the group is on that cell. Or the button of Execute fills a
     /// cell that another button on its page fills. For Record: each cell of each page of
     /// Execute is filled.

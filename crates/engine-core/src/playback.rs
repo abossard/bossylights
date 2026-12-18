@@ -88,6 +88,11 @@ pub enum LookCommand {
         columns: Option<u16>,
         rows: Option<u16>,
     },
+    SetPageSize {
+        page: u16,
+        columns: u16,
+        rows: u16,
+    },
     AddPage,
     PutControl {
         page: u16,

@@ -27,8 +27,8 @@ export interface Picture {
   buttons: Button[];
   /** The page, the cell and the group master of each control in a cell of Execute that is not a cue stack (A 138). */
   controls: ExecuteControl[];
-  /** The number of pages of Execute. */
-  pages: number;
+  /** The columns and the rows of each page of Execute, Page 1 first (A 149). A show has at least one page. */
+  pages: PageSize[];
   /** Whether Execute is locked (Q23). */
   locked: boolean;
   /** The priority level of each saved look. */
@@ -132,8 +132,14 @@ const isLooks = (looks: unknown): boolean => Array.isArray(looks) && looks.every
 /** A whole number from 1. */
 const positive = (value: unknown): value is number => Number.isSafeInteger(value) && (value as number) >= 1;
 
-/** A page of Execute, or the number of pages: from 1. */
+/** A page of Execute: from 1. */
 const isPage = positive;
+
+/** The columns and the rows of a page of Execute. */
+export type PageSize = [columns: number, rows: number];
+
+/** Execute reads the columns and the rows of each page, Page 1 first: a show has at least one page (A 149). */
+const isPages = (pages: unknown): boolean => Array.isArray(pages) && pages.length >= 1 && pages.every((size) => Array.isArray(size) && size.length === 2 && size.every(positive));
 
 const isPress = (press: unknown): boolean => press === "Hybrid" || press === "Toggle" || press === "Flash";
 
@@ -187,7 +193,7 @@ const isSpeeds = (speeds: unknown): boolean =>
 const EXECUTE = {
   buttons: isButtons,
   controls: isControls,
-  pages: isPage,
+  pages: isPages,
   locked: (locked: unknown): boolean => typeof locked === "boolean",
   priorities: isPriorities,
   fade_outs: isFadeOuts,
@@ -458,7 +464,7 @@ const blank = (library: Library): Picture => ({
   looks: [],
   buttons: [],
   controls: [],
-  pages: 1,
+  pages: [[8, 8]],
   locked: false,
   priorities: [],
   fade_outs: [],

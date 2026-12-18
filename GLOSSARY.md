@@ -69,6 +69,7 @@ Product terms only. A term is here when the operator sees it in the UI. Each ter
 | Output | One connection that sends universes to the rig, for example a USB DMX interface. | Output line |
 | Pad | A control on a MIDI controller. | none |
 | Page | One set of controls in Execute. A MIDI controller shows one page at a time. | Frame page |
+| Page options | The tool of Execute that changes the size of the page that shows. Its settings show in the region at the right edge. "Columns" and "Rows" of the page change its columns and its rows, 1 for each press: 4 to 12 columns and 4 to 12 rows, 8 by 8 at first. Only a page of 8 by 8 mirrors the MIDI controller one to one. | none |
 | Palette | A named colour or position that many cues use. | Palette |
 | Pan | The movement of a fixture from side to side, in degrees. | Pan |
 | Patch | The list of your fixtures with universe and address. Also the view where you change this list. | Fixture Manager |

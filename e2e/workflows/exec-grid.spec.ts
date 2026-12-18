@@ -8,7 +8,7 @@ import { query, request, send, sent } from "../api";
 import { timeOf } from "../checks";
 import { commandsOf, recordCommands, sentBy } from "../commands";
 import type { Frame } from "../frames";
-import { expectDeskEdge, toolsOf, useLayout } from "../layout";
+import { checkLayout, expectDeskEdge, toolsOf, useLayout } from "../layout";
 
 const OUTPUT = 12;
 
@@ -1570,4 +1570,288 @@ test("Each button has the choice Start in the options of its cue stack: Now, Bea
   await expectStartAt(opened, second, "Beat", REST, MOVER_HALF, gridCut);
   await toggle(second, false);
   await expectOutput(AGAIN, debugAgain, REST);
+});
+
+/** The refusals of Page options (PAGE-SIZE, A 149): a step past a limit of the page, and a step that leaves a control in a column or row that goes. */
+const COLUMNS_LIMIT = "A page has 4 to 12 columns.";
+const ROWS_LIMIT = "A page has 4 to 12 rows.";
+const LAST_COLUMN = "A control is in the last column. Move it first.";
+const LAST_ROW = "A control is in the last row. Move it first.";
+
+/** The columns and the rows of a page. */
+type Size = [columns: number, rows: number];
+
+/** One step button in the Page options: "More" or "Fewer", for the columns or the rows. */
+type Step = { step: "More" | "Fewer"; axis: "columns" | "rows" };
+
+/**
+ * `times` presses of one step button. Each press that the desk accepts changes the page by 1 column or 1 row. A press that the desk refuses gives `refusal`, and the page stays as it was.
+ * `grid` is the size of the page after the last press. `read` has the test read the layout of the desk with that page.
+ */
+type Walk = Step & { times: number; grid: Size; refusal?: string; read?: true };
+
+/** Page 2 goes from 8 by 8 to 4 columns, to 12 columns, to 12 rows, to 4 rows, and back to 8 rows: it meets each limit once from each side. */
+const WALK: Walk[] = [
+  { step: "Fewer", axis: "columns", times: 4, grid: [4, 8] },
+  { step: "Fewer", axis: "columns", times: 1, grid: [4, 8], refusal: COLUMNS_LIMIT },
+  { step: "More", axis: "columns", times: 8, grid: [12, 8] },
+  { step: "More", axis: "columns", times: 1, grid: [12, 8], refusal: COLUMNS_LIMIT },
+  { step: "More", axis: "rows", times: 4, grid: [12, 12], read: true },
+  { step: "More", axis: "rows", times: 1, grid: [12, 12], refusal: ROWS_LIMIT },
+  { step: "Fewer", axis: "rows", times: 8, grid: [12, 4] },
+  { step: "Fewer", axis: "rows", times: 1, grid: [12, 4], refusal: ROWS_LIMIT },
+  { step: "More", axis: "rows", times: 4, grid: [12, 8] },
+];
+
+/** A button of Cue stack 1 on Page 2, with 12 columns and 8 rows, and the step of Page options that it cuts. A button cuts a step when it fills a cell in the last column or row, not only when its first cell is there. */
+type Cut = { what: string; at: Size; size: Size; step: Step["axis"]; refusal: string; then: Size };
+
+const CUTS: Cut[] = [
+  { what: "1 column and 1 row in column 12", at: [12, 8], size: [1, 1], step: "columns", refusal: LAST_COLUMN, then: [11, 8] },
+  { what: "1 column and 1 row in row 8", at: [12, 8], size: [1, 1], step: "rows", refusal: LAST_ROW, then: [12, 7] },
+  { what: "2 columns from column 11", at: [11, 1], size: [2, 1], step: "columns", refusal: LAST_COLUMN, then: [11, 8] },
+  { what: "2 rows from row 7", at: [1, 7], size: [1, 2], step: "rows", refusal: LAST_ROW, then: [12, 7] },
+];
+
+/** Checks the grid of Execute: `rows` rows, `columns` cells in total in each row, and the last cell of the grid is "Column `columns`, row `rows`". */
+async function expectGrid(grid: Locator, columns: number, rows: number) {
+  await expect(grid.getByRole("row")).toHaveCount(rows);
+  await expect(grid.getByRole("gridcell")).toHaveCount(columns * rows);
+  await expect(cellOf(grid, columns, rows)).toHaveCount(1);
+  await expect(cellOf(grid, columns + 1, 1)).toHaveCount(0);
+  await expect(cellOf(grid, 1, rows + 1)).toHaveCount(0);
+}
+
+// PAGE-SIZE (FR9.1, DP9.1): the tool Page options of Execute gives the page that shows 4 to 12 columns and 4 to 12 rows, 8 by 8 at first.
+// The operator records Cue stack 1 (the UV wash at full), and it plays on Page 1 during the whole test. Page options show in the region at the right edge, with
+// "Columns" and "Rows" of the page that shows. Page 1 and the new Page 2 have 8 columns and 8 rows. The operator walks Page 2 to each limit and back, and the desk refuses
+// each step past a limit. Then the operator moves Cue stack 1 to column 12, row 8 of Page 2: a new column. Four steps of Page options cut it, as a control in the last
+// column or row, and as a control that fills the last column or row from the cell before. The desk refuses each of them. After the operator moves the control, the step works.
+// The operator saves the show with "Save as…" and a new engine opens it: Page 1 and Page 3 have 8 by 8, Page 2 has 12 by 8, and a press on column 12, row 8 of Page 2 plays
+// Cue stack 1 at the DMX output. Only a page of 8 by 8 mirrors the MIDI controller one to one (FR9.3, DP9.3, APC-MINI): the hardware behaviour is not a part of this test.
+test("Page options in Execute give the page that shows 4 to 12 columns and 4 to 12 rows, 8 by 8 at first: the desk refuses a step past a limit and a step that cuts a control, and a cue stack in a new column plays at the DMX output after save and open", { tag: ["@PAGE-SIZE"] }, async ({ page, engine, network, reopen }, testInfo) => {
+  const device = await network.plug("Strip");
+  await page.goto(`/?engine=ws://${engine}/api`);
+  await expect(page.getByTestId("status")).toHaveText("connected");
+
+  // The output of OUT-DDP in debug mode. The output is at rest. Record the UV wash at full: Cue stack 1 is on column 1, row 1 of Page 1, and the output sends 255 at 1/27.
+  expect(await send(engine, { SetOutput: { output: OUTPUT, kind: { Ddp: { address: device.address, color: "Rgbw" } }, universes: { first: 1, count: 1 }, rate: "60" } })).toBe("Accepted");
+  const debug = await debugOf(page, device.address);
+  await expectOutput(engine, debug, REST);
+  await recordCue(page, engine, debug, "UV wash", 100, UV_FULL);
+
+  const execute = page.getByRole("region", { name: "Execute", exact: true });
+  const grid = execute.getByRole("grid");
+  const pages = execute.getByRole("tablist", { name: "Page", exact: true });
+  const addPage = execute.getByRole("button", { name: "Add page", exact: true });
+  const pageTool = execute.getByRole("button", { name: "Page options", exact: true });
+  const move = execute.getByRole("button", { name: "Move", exact: true });
+  const options = execute.getByRole("button", { name: "Cue stack options", exact: true });
+  const edge = page.getByTestId("options-edge");
+  const alerts = page.getByRole("alert");
+  const first = execute.getByRole("button", { name: named("Cue stack 1") });
+  await expect(first).toHaveAttribute("aria-pressed", "true");
+  await expect(cellOf(grid, 1, 1).getByRole("button", { name: named("Cue stack 1") })).toHaveCount(1);
+
+  /** The region of the Page options of the page `name`, in the region at the right edge. */
+  const optionsOfPage = (name: string) => edge.getByRole("region", { name: `Options of ${name}`, exact: true });
+  /** The button of one step in the Page options of the page `name`. */
+  const buttonOf = (name: string, { step, axis }: Step) => optionsOfPage(name).getByRole("button", { name: `${step} ${axis} of ${name}`, exact: true });
+  /** Page options are on for the page `name`: the tool is pressed, and the region shows "Columns" and "Rows" and one button for each step. */
+  const expectPageOptions = async (name: string) => {
+    await expect(pageTool).toHaveAttribute("aria-pressed", "true");
+    await expect(edge).toBeVisible();
+    await expect(optionsOfPage(name)).toBeVisible();
+    for (const word of ["Columns", "Rows"]) await expect(optionsOfPage(name).getByText(word, { exact: true }).or(optionsOfPage(name).getByLabel(word, { exact: true })).first(), `the Page options of ${name} show ${word}`).toBeVisible();
+    for (const step of ["More", "Fewer"] as const) for (const axis of ["columns", "rows"] as const) await expect(buttonOf(name, { step, axis })).toBeVisible();
+  };
+  /** The desk refuses the last step with `text`: one alert shows, the operator can see it, and no other alert shows. */
+  const expectRefusal = async (text: string) => {
+    await expect(alerts).toHaveCount(1);
+    await expect(alerts).toHaveText(text);
+    await expect(alerts).toBeVisible();
+    await expect(alerts).toBeInViewport();
+  };
+  /** The output at the engine, while a tool is on. */
+  const sends = (lit: Lit) => expectHeld(engine, lit);
+
+  // Page 1 has 8 columns and 8 rows. Execute has the tool Page options, and no region shows at the right edge.
+  await expectPages(pages, ["Page 1"], "Page 1");
+  await expectGrid(grid, 8, 8);
+  expect(await pageTool.count(), "Execute has the tool Page options").toBe(1);
+  await expect(pageTool).toHaveAttribute("aria-pressed", "false");
+  await expect(edge).toBeHidden();
+
+  // Press Page options: the region at the right edge shows the Page options of Page 1, and the desk has no fault. Page 1 has 8 columns and 8 rows. Press it again: the region goes.
+  await toggle(pageTool, true);
+  await expectPageOptions("Page 1");
+  await checkLayout(page, "the Page options of Page 1");
+  await expectGrid(grid, 8, 8);
+  await toggle(pageTool, false);
+  await expect(edge).toBeHidden();
+
+  // Press "Add page": Page 2 shows with 8 columns and 8 rows, and it is empty. Its Page options show Page 2.
+  await addPage.click();
+  await expectPages(pages, ["Page 1", "Page 2"], "Page 2");
+  await expectGrid(grid, 8, 8);
+  await expect(grid.getByRole("button")).toHaveCount(0);
+  await toggle(pageTool, true);
+  await expectPageOptions("Page 2");
+
+  // Walk Page 2 to each limit. Each press that works changes the grid by 1 column or 1 row. A press past a limit gives its refusal and changes nothing.
+  // The next press that works removes the refusal. Cue stack 1 on Page 1 keeps its output: 255 at 1/27.
+  let size: Size = [8, 8];
+  for (const run of WALK) {
+    for (let press = 1; press <= run.times; press += 1) {
+      await buttonOf("Page 2", run).click();
+      if (run.refusal === undefined) {
+        size = run.axis === "columns" ? [size[0] + (run.step === "More" ? 1 : -1), size[1]] : [size[0], size[1] + (run.step === "More" ? 1 : -1)];
+        await expect(alerts).toHaveCount(0);
+      } else await expectRefusal(run.refusal);
+      await expectGrid(grid, ...size);
+    }
+    expect(size, `${run.times} presses of ${run.step} ${run.axis} give ${run.grid.join(" by ")}`).toEqual(run.grid);
+    if (run.read) await checkLayout(page, `the Page options of Page 2 with ${run.grid[0]} columns and ${run.grid[1]} rows`);
+    await sends(UV_FULL);
+  }
+
+  // The page that shows has the options: press the tab of Page 1, and the region shows the Page options of Page 1 with 8 columns and 8 rows. Cue stack 1 is on its cell.
+  // Press the tab of Page 2: its Page options show, and the grid has 12 columns and 8 rows.
+  await showPage(pages, "Page 1");
+  await expectPageOptions("Page 1");
+  await expect(optionsOfPage("Page 2")).toHaveCount(0);
+  await expectGrid(grid, 8, 8);
+  await expect(cellOf(grid, 1, 1).getByRole("button", { name: named("Cue stack 1") })).toHaveCount(1);
+  await showPage(pages, "Page 2");
+  await expectPageOptions("Page 2");
+  await expectGrid(grid, 12, 8);
+
+  // Move Cue stack 1 to column 12, row 8 of Page 2, a new column. Move is another tool: the region of the Page options goes. The move does not stop Cue stack 1.
+  await showPage(pages, "Page 1");
+  await toggle(move, true);
+  await expect(pageTool).toHaveAttribute("aria-pressed", "false");
+  await expect(edge).toBeHidden();
+  await first.click();
+  await expect(cellOf(grid, 1, 1)).toHaveAttribute("aria-selected", "true");
+  await showPage(pages, "Page 2");
+  await cellOf(grid, 12, 8).click();
+  await expect(move).toHaveAttribute("aria-pressed", "false");
+  await expectGrid(grid, 12, 8);
+  await expect(grid.getByRole("button")).toHaveCount(1);
+  await expect(cellOf(grid, 12, 8).getByRole("button", { name: named("Cue stack 1") })).toHaveCount(1);
+  await expect(first).toHaveAttribute("aria-pressed", "true");
+  await sends(UV_FULL);
+  await showPage(pages, "Page 1");
+  await expectGrid(grid, 8, 8);
+  await expect(grid.getByRole("button")).toHaveCount(0);
+  await showPage(pages, "Page 2");
+
+  // Where Cue stack 1 is on Page 2, and the size of its button.
+  let at: Size = [12, 8];
+  let sized: Size = [1, 1];
+  /** Sets the size of the button of Cue stack 1 in its options: only the field that changes gets the new value. */
+  const resize = async (to: Size) => {
+    await toggle(options, true);
+    await first.click();
+    const optionsOfStack = page.getByRole("region", { name: "Options of Cue stack 1", exact: true });
+    if (to[0] !== sized[0]) await setField(optionsOfStack.getByLabel("Columns", { exact: true }), to[0]);
+    if (to[1] !== sized[1]) await setField(optionsOfStack.getByLabel("Rows", { exact: true }), to[1]);
+    await expect(optionsOfStack.getByLabel("Columns", { exact: true })).toHaveValue(String(to[0]));
+    await expect(optionsOfStack.getByLabel("Rows", { exact: true })).toHaveValue(String(to[1]));
+    await expect(alerts).toHaveCount(0);
+    sized = to;
+    await toggle(options, false);
+  };
+  /** Moves the button of Cue stack 1 to the free cell `to` of Page 2. */
+  const moveTo = async (to: Size) => {
+    await toggle(move, true);
+    await first.click();
+    await cellOf(grid, ...to).click();
+    await expect(move).toHaveAttribute("aria-pressed", "false");
+    await expect(cellOf(grid, ...to).getByRole("button", { name: named("Cue stack 1") })).toHaveCount(1);
+    at = to;
+  };
+  /** Puts the button of Cue stack 1 on the cell `to` with the size `by`: it gets smaller first, so that the move has room. */
+  const place = async (to: Size, by: Size) => {
+    if (sized[0] > 1 || sized[1] > 1) await resize([1, 1]);
+    if (at[0] !== to[0] || at[1] !== to[1]) await moveTo(to);
+    await resize(by);
+  };
+
+  // A step of the Page options cuts Cue stack 1 when its button fills a cell in the last column or row, also when its first cell is not there. The desk refuses the step, and the page,
+  // the button and the output stay as they are. After the operator moves the button, the same step works, and the operator steps back.
+  for (const cut of CUTS) {
+    await place(cut.at, cut.size);
+    await toggle(pageTool, true);
+    await expectPageOptions("Page 2");
+    await buttonOf("Page 2", { step: "Fewer", axis: cut.step }).click();
+    await expectRefusal(cut.refusal);
+    await expectGrid(grid, 12, 8);
+    await expect(grid.getByRole("button")).toHaveCount(1);
+    await expect(cellOf(grid, ...cut.at).getByRole("button", { name: named("Cue stack 1") }), `${cut.what}: the button keeps its cell`).toHaveCount(1);
+    await sends(UV_FULL);
+    await moveTo([1, 1]);
+    await toggle(pageTool, true);
+    await buttonOf("Page 2", { step: "Fewer", axis: cut.step }).click();
+    await expect(alerts, `${cut.what}: the same step works after the move`).toHaveCount(0);
+    await expectGrid(grid, ...cut.then);
+    await buttonOf("Page 2", { step: "More", axis: cut.step }).click();
+    await expect(alerts).toHaveCount(0);
+    await expectGrid(grid, 12, 8);
+    await toggle(pageTool, false);
+  }
+
+  // Put the button of Cue stack 1 on column 12, row 8 of Page 2 with 1 column and 1 row. Cue stack 1 plays: the output sends 255 at 1/27. Add Page 3: it has 8 columns and 8 rows.
+  await place([12, 8], [1, 1]);
+  await expect(grid.getByRole("button")).toHaveCount(1);
+  await expectOutput(engine, debug, UV_FULL);
+  await addPage.click();
+  await expectPages(pages, ["Page 1", "Page 2", "Page 3"], "Page 3");
+  await expectGrid(grid, 8, 8);
+  await showPage(pages, "Page 2");
+  await expectGrid(grid, 12, 8);
+
+  // The operator saves the show with "Save as…". The desk opens a copy of the file in a new engine. The output is at rest, and Cue stack 1 does not run.
+  const saved = testInfo.outputPath("page-size.bossylights");
+  await saveAs(page, saved);
+  const copy = testInfo.outputPath("reopened-page-size.bossylights");
+  copyFileSync(saved, copy);
+  const { engine: AGAIN } = await reopen(copy);
+  await page.goto(`/?engine=ws://${AGAIN}/api`);
+  await expect(page.getByTestId("status")).toHaveText("connected");
+  const debugAgain = await debugOf(page, device.address);
+  await expectOutput(AGAIN, debugAgain, REST);
+
+  // The show file keeps the size of each page: Page 1 and Page 3 have 8 columns and 8 rows, and Page 2 has 12 columns and 8 rows, with Cue stack 1 on column 12, row 8.
+  await expectPages(pages, ["Page 1", "Page 2", "Page 3"], "Page 1");
+  await expectGrid(grid, 8, 8);
+  await expect(grid.getByRole("button")).toHaveCount(0);
+  await showPage(pages, "Page 3");
+  await expectGrid(grid, 8, 8);
+  await showPage(pages, "Page 2");
+  await expectGrid(grid, 12, 8);
+  await expect(grid.getByRole("button")).toHaveCount(1);
+  await expect(cellOf(grid, 12, 8).getByRole("button", { name: named("Cue stack 1") })).toHaveCount(1);
+  await expect(first).toHaveAttribute("aria-pressed", "false");
+  await expectCovers(grid, [[12, 8, "Cue stack 1"], [11, 8, ""], [12, 7, ""]]);
+
+  // Press column 12, row 8 of Page 2: Cue stack 1 plays, and the output sends 255 at 1/27, in the debug mode of the engine and in the UI. Press it again: the output is at rest.
+  await pressAt(grid, 12, 8);
+  await expect(first).toHaveAttribute("aria-pressed", "true");
+  await expectOutput(AGAIN, debugAgain, UV_FULL);
+  await toggle(first, false);
+  await expectOutput(AGAIN, debugAgain, REST);
+
+  // The opened Page 2 has the same refusals: its button is in the last column and in the last row. The grid stays, and the output is at rest.
+  await toggle(pageTool, true);
+  await expectPageOptions("Page 2");
+  await buttonOf("Page 2", { step: "Fewer", axis: "columns" }).click();
+  await expectRefusal(LAST_COLUMN);
+  await expectGrid(grid, 12, 8);
+  await buttonOf("Page 2", { step: "Fewer", axis: "rows" }).click();
+  await expectRefusal(LAST_ROW);
+  await expectGrid(grid, 12, 8);
+  await expectHeld(AGAIN, REST);
+  await toggle(pageTool, false);
+  await expect(edge).toBeHidden();
 });

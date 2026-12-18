@@ -50,9 +50,9 @@ use engine::{Begun, Engine, Hand, ProjectView, Sender, Sends, Snapshot, TickStat
 use engine_core::{
     Button, ChannelLevel, ChannelNumbers, ColourPalette, Command, Cue, Definition, ExecuteControl,
     GroupMaster, Grouped, HeldLight, Kind, LookChaseOrder, LookFadeOut, LookPriority,
-    LookSoloGroup, LookSpeed, LookTiming, OutputNumber, Patched, Play, PlayState, Position,
-    PositionPalette, Project, ProjectOutput, Real, Refusal, Rgb, SavedLook, ShowFile, StoredLayout,
-    Text,
+    LookSoloGroup, LookSpeed, LookTiming, OutputNumber, PageSize, Patched, Play, PlayState,
+    Position, PositionPalette, Project, ProjectOutput, Real, Refusal, Rgb, SavedLook, ShowFile,
+    StoredLayout, Text,
 };
 use library::Shelf;
 use looks::Looks;
@@ -403,7 +403,7 @@ struct Picture {
     looks: Arc<[SavedLook]>,
     buttons: Arc<[Button]>,
     controls: Arc<[ExecuteControl]>,
-    pages: u16,
+    pages: Arc<[PageSize]>,
     priorities: Arc<[LookPriority]>,
     fade_outs: Arc<[LookFadeOut]>,
     solo_groups: Arc<[LookSoloGroup]>,
@@ -447,7 +447,11 @@ impl Picture {
                     .controls
                     .get_or_init(|| moment.looks.controls().collect()),
             ),
-            pages: moment.looks.pages(),
+            pages: Arc::clone(
+                moment
+                    .pages
+                    .get_or_init(|| moment.looks.page_sizes().collect()),
+            ),
             default_fade_out: moment.looks.default_fade_out(),
             priorities: Arc::clone(
                 moment
@@ -541,6 +545,7 @@ struct Moment {
     rows: OnceLock<Arc<[SavedLook]>>,
     buttons: OnceLock<Arc<[Button]>>,
     controls: OnceLock<Arc<[ExecuteControl]>>,
+    pages: OnceLock<Arc<[PageSize]>>,
     priorities: OnceLock<Arc<[LookPriority]>>,
     fade_outs: OnceLock<Arc<[LookFadeOut]>>,
     solo_groups: OnceLock<Arc<[LookSoloGroup]>>,
@@ -610,6 +615,7 @@ impl Moment {
             rows: OnceLock::new(),
             buttons: OnceLock::new(),
             controls: OnceLock::new(),
+            pages: OnceLock::new(),
             priorities: OnceLock::new(),
             fade_outs: OnceLock::new(),
             solo_groups: OnceLock::new(),
@@ -2187,7 +2193,7 @@ fn picture(now: &Picture, show: ShowFile) -> Option<String> {
         looks: &now.looks,
         buttons: &now.buttons,
         controls: &now.controls,
-        pages: now.pages,
+        pages: &now.pages,
         locked: now.snapshot.performance().locked,
         priorities: &now.priorities,
         fade_outs: &now.fade_outs,
@@ -2360,7 +2366,7 @@ fn changed(last: &Picture, now: &Picture, show: ShowFile) -> Option<String> {
     let looks = new_looks.then_some(now.looks.as_ref());
     let buttons = new_looks.then_some(now.buttons.as_ref());
     let controls = new_looks.then_some(now.controls.as_ref());
-    let pages = new_looks.then_some(now.pages);
+    let pages = new_looks.then_some(now.pages.as_ref());
     let lock = now.snapshot.performance().locked;
     let locked = (last.snapshot.performance().locked != lock).then_some(lock);
     let option = now.snapshot.performance().record_option;
