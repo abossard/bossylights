@@ -22,10 +22,10 @@ use alloc::collections::{BTreeMap, BTreeSet};
 use alloc::sync::Arc;
 use alloc::vec::Vec;
 use engine_core::{
-    Bpm, Button, CellControl, ChaseOrder, Cue, Definition, ExecuteControl, GridCell, HeldPress,
-    LOOKS, LightRun, LookChaseOrder, LookFadeOut, LookPriority, LookSoloGroup, LookSpeed,
-    LookTiming, MixRules, PageSize, Playback, Press, PriorityLevel, Real, Refusal, SavedLook,
-    Speed, StackTiming, StoredLayout, TempoSource, Text, When,
+    BeatOffset, Bpm, Button, CellControl, ChaseOrder, Cue, Definition, ExecuteControl, GridCell,
+    HeldPress, LOOKS, LightRun, LookChaseOrder, LookFadeOut, LookPriority, LookSoloGroup,
+    LookSpeed, LookTiming, MixRules, PageSize, Playback, Press, PriorityLevel, Real, Refusal,
+    SavedLook, Speed, StackTiming, StoredLayout, TempoSource, Text, When,
 };
 use rig::Patch;
 
@@ -75,6 +75,8 @@ pub struct Looks {
     tempo: Bpm,
     /// The source of the tempo that the operator selected: the show file keeps it.
     tempo_source: TempoSource,
+    /// The Beat offset of the source Audio that the operator set: the show file keeps it.
+    beat_offset: BeatOffset,
     /// The layouts that the operator stored, in the order of storing (A 72).
     layouts: Vec<StoredLayout>,
 }
@@ -641,6 +643,19 @@ impl Looks {
         }
     }
 
+    /// The Beat offset of the source Audio that the operator set, 0 ms at first.
+    pub const fn beat_offset(&self) -> BeatOffset {
+        self.beat_offset
+    }
+
+    /// The looks with the Beat offset set to `offset`.
+    pub fn with_beat_offset(&self, offset: BeatOffset) -> Self {
+        Self {
+            beat_offset: offset,
+            ..self.clone()
+        }
+    }
+
     /// The layouts that the operator stored, in the order of storing (A 72). A layout of the
     /// desk that the operator stored in place is one of them, at the place of its storing (A 86).
     pub fn layouts(&self) -> impl Iterator<Item = StoredLayout> + '_ {
@@ -948,7 +963,7 @@ impl Looks {
 
     /// Restore the complete graph before following references, then the pages of Execute
     /// with the size of each, its buttons and its controls, then the priority level, the Fade out, the solo group, the
-    /// order, the timing and the Speed of each look, the Default Fade out, the tempo and its source. File order is by ID, so a child can occur after its
+    /// order, the timing and the Speed of each look, the Default Fade out, the tempo, its source and the Beat offset. File order is by ID, so a child can occur after its
     /// parents.
     #[expect(
         clippy::too_many_arguments,
@@ -969,6 +984,7 @@ impl Looks {
         default_fade_out: Real,
         tempo: Bpm,
         tempo_source: TempoSource,
+        beat_offset: BeatOffset,
         layouts: impl IntoIterator<Item = StoredLayout>,
         patch: &Patch,
     ) -> Result<Self, Unrestored> {
@@ -994,6 +1010,7 @@ impl Looks {
             rules,
             tempo,
             tempo_source,
+            beat_offset,
             more_pages,
             page_sizes: sizes,
             ..Self::default()

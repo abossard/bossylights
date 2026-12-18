@@ -617,6 +617,9 @@ impl Project {
                 Command::SetTempoSource { source } => {
                     look_effect(LookCommand::SetTempoSource { source })
                 }
+                Command::SetBeatOffset { offset } => {
+                    look_effect(LookCommand::SetBeatOffset { offset })
+                }
                 Command::TapTempo => send(EngineCommand::Tap),
                 Command::ReleaseTempo => send(EngineCommand::ReleaseTempo),
                 Command::StopLook { play } => look_effect(LookCommand::StopLook { play }),

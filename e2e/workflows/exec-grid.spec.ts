@@ -2023,3 +2023,190 @@ test("The Cue stack options have the field Name: a new name shows in the cell, i
   // Each cell plays the same DMX output as before the save.
   await playsNamed({ page, engine: AGAIN, debug: debugAgain }, FRONT, BACK);
 });
+
+/** BEAT-OFFSET: Audio sends kicks 1 s apart, with the tempo number 60. */
+const KICK_GAP = 1000;
+
+/** BEAT-OFFSET: 5 kicks, each 0.3 beat after a beat of the grid with no offset, move the grid by half of the distance each: 150, 75, 37.5, 18.75 and 9.375 ms. So after the fifth kick the grid has a beat 300 / 32 ms before the kick. */
+const LAST_LEAD = 300 / 32;
+
+/** BEAT-OFFSET: 5 kicks of Audio, 1 s apart, from `first`. */
+const kicksFrom = (first: number, count = 5): SourceBeat[] => Array.from({ length: count }, (_, n): SourceBeat => ({ source: "Audio", time: first + n * KICK_GAP, bpm: 60 }));
+
+/**
+ * BEAT-OFFSET: Audio sends 5 kicks and then none: a break of 2.7 s after the last kick. `offset` is the Beat offset in ms that the desk has now. The first kick is 0.3 beat after a beat of the grid with no offset,
+ * which is the grid that the engine reports, `offset` ms earlier. Rule E reads each kick with no offset: it moves that grid by half of the distance at each kick.
+ * In the break the grid that the engine reports has a beat 9.375 ms before the last kick, plus `offset`, and the tempo is 60. It gives the engine time of the last kick.
+ */
+async function kicksThenBreak(desk: StartDesk, tap: Locator, offset: number): Promise<number> {
+  const base = await tapped(desk, tap);
+  const first = base.t + ((Math.floor(base.beat) + 2 - base.beat) * 60_000) / base.bpm - offset + 300;
+  await giveBeats(desk, kicksFrom(first));
+  const last = first + 4 * KICK_GAP;
+  await toTime(desk.clock, last + 2700);
+  expectGridAt(await tapped(desk, tap), last - LAST_LEAD + offset, 0);
+  return last;
+}
+
+/**
+ * BEAT-OFFSET: the operator taps `button`, which has Start Beat, a quarter beat after a beat of the grid that the engine reports, while Audio sends no kick. `beat` is the engine time of one beat of that grid,
+ * and the beats are 1 s apart. The output sends REST until 45 ms before the next beat. The first frame that is not REST sends UV_FULL in all channels, on the next beat or in the frame after, and not before.
+ * `during` is an action of the operator while the button waits for its beat. It gives the ms that it moved the grid: the beat that the button waits for moves with the grid.
+ */
+async function expectStartOnBeat(desk: StartDesk, button: Locator, beat: number, during?: () => Promise<number>) {
+  const { engine, clock } = desk;
+  const quarter = beat + Math.ceil(((await clock.now()) - beat - KICK_GAP / 4) / KICK_GAP) * KICK_GAP + KICK_GAP / 4;
+  await toTime(clock, quarter);
+  expect((await litAt(engine)).lit, "the output before the press").toEqual(REST);
+  const first = desk.output().length;
+  await operated(desk, () => button.click());
+  let target = quarter + (3 * KICK_GAP) / 4;
+  if (during !== undefined) {
+    await toTime(clock, quarter + 100);
+    target += await during();
+    expect(target, "the beat that the button waits for is still after the press").toBeGreaterThan((await clock.now()) + 100);
+  }
+  await toTime(clock, target - 45);
+  expect((await litAt(engine)).lit, "the output 45 ms before the beat").toEqual(REST);
+  await toTime(clock, target + 60);
+  expect((await litAt(engine)).lit, "the output after the beat").toEqual(UV_FULL);
+  const rows = desk.output().slice(first).map((frame) => ({ t: timeOf(frame), lit: litOf(frame.channels) }));
+  const at = rows.findIndex((row) => !isDeepStrictEqual(row.lit, REST));
+  expect(at, "the output waited for the beat").toBeGreaterThan(0);
+  expect(rows.slice(at).every((row) => isDeepStrictEqual(row.lit, UV_FULL)), "the first frame that is not REST and each frame after it send UV_FULL").toBe(true);
+  expect(rows[at].t, "the first frame of the cue stack is not before the beat").toBeGreaterThanOrEqual(target - 0.01);
+  expect(rows[at].t - target, "the first frame of the cue stack is on the beat or in the frame after").toBeLessThan(FRAME_MS + 0.01);
+  await expect(button).toHaveAttribute("aria-pressed", "true");
+  await expectLit(desk.debug, UV_FULL);
+}
+
+/** A Beat offset that the operator types, the offset that the field shows after it, and when the operator types it: before the press on the button, or while the button waits for its beat. */
+type OffsetRow = { typed: number; shows: number; when: "before" | "while waiting" };
+
+/** The new offset is a move in ms from the offset before: 0 to 137, 137 to -83, -83 to 200 and so on. A number outside the range takes the nearest end, as in the field Tempo (A 153). */
+const OFFSETS: OffsetRow[] = [
+  { typed: 137, shows: 137, when: "before" },
+  { typed: -83, shows: -83, when: "before" },
+  { typed: 250, shows: 200, when: "before" },
+  { typed: -250, shows: -200, when: "before" },
+  { typed: 1, shows: 1, when: "before" },
+  { typed: 150, shows: 150, when: "while waiting" },
+  { typed: -150, shows: -150, when: "while waiting" },
+  { typed: 137, shows: 137, when: "before" },
+];
+
+// BEAT-OFFSET (FR5, DP5 grid; DP9.1 Execute): Execute has the field "Beat offset" beside the choice "Tempo source": in ms from -200 to 200 in steps of 1 ms, 0 at first. A positive value moves the beat grid of the source Audio later.
+// Rule E reads each kick with no offset, so a change moves the grid at once, also in a break with no kick, and it changes no tempo.
+// The operator records the UV wash at full as Cue stack 1, sets its Start to Beat, types the tempo 60 and selects Audio. Audio sends 5 kicks 1 s apart, each 0.3 beat after a beat of the grid: the grid has a beat 9.375 ms before the last kick.
+// Then Audio sends no kick (a break). The operator types a Beat offset, one value after the other: 137, -83, 250 (the field takes 200), -250 (the field takes -200), 1, and then 150 and -150 while Cue stack 1 waits for its beat, and 137 again.
+// After each one the grid of the engine has a beat at the beat of the break moved by the offset, with the tempo 60, in the frame of the press. A tap on Cue stack 1 a quarter beat after a beat starts it at the DMX output in the first frame on the next beat
+// of the moved grid, and not before. With an offset that the operator types while the button waits, the start moves with the grid.
+// With the offset 137, Audio sends 2 more kicks exactly 9.375 ms after a beat of the grid with no offset: rule E moves that grid by half of the distance, and the grid of the engine stays 137 ms later than it. The start of Cue stack 1 follows it.
+// The operator saves the show with "Save as…", and a new engine opens it: the field shows 137, the tempo is 60 and the source is Audio. Audio sends 5 kicks and then none, as before: the grid, and the DMX frame in which Cue stack 1 starts, are 137 ms later than the grid with no offset.
+// The decision for a missing decision, which the test agent adds to DECISIONS.md:
+// (A 153) The field "Beat offset" is a number field as the field "Tempo" (A 131): a whole number of ms from -200 to 200, 0 at first. A number outside the range, or with a fraction, takes the nearest whole number inside the range.
+test("Execute has the field Beat offset beside the Tempo source, from -200 ms to 200 ms with the start value 0: a positive value moves the grid of the source Audio later at once, also in a break with no kick, the tempo stays, a button with Start Beat starts in the DMX frame on the next beat of the moved grid, also when the operator types the offset while it waits, and the show file keeps the offset", { tag: ["@BEAT-OFFSET"] }, async ({ page, engine, clock, frames, network, reopen }, testInfo) => {
+  const device = await network.plug("Strip");
+  const output = () => frames().filter((frame) => frame.device === device.name);
+  await page.goto(`/?engine=ws://${engine}/api`);
+  await expect(page.getByTestId("status")).toHaveText("connected");
+  await recordCommands(page);
+
+  // The output of OUT-DDP in debug mode. The output is at rest. Record the UV wash at full as Cue stack 1, stop it, and set its Start to Beat.
+  expect(await send(engine, { SetOutput: { output: OUTPUT, kind: { Ddp: { address: device.address, color: "Rgbw" } }, universes: { first: 1, count: 1 }, rate: "60" } })).toBe("Accepted");
+  const debug = await debugOf(page, device.address);
+  await expectOutput(engine, debug, REST);
+  const execute = page.getByRole("region", { name: "Execute", exact: true });
+  await recordCue(page, engine, debug, "UV wash", 100, UV_FULL);
+  const stack = execute.getByRole("button", { name: named("Cue stack 1") });
+  await toggle(stack, false);
+  await expectOutput(engine, debug, REST);
+  await setStart(execute, "Cue stack 1", "Beat");
+
+  // The tempo is 60, and the source is Audio.
+  const desk: StartDesk = { page, engine, clock, debug, output };
+  const tempo = execute.getByRole("spinbutton", { name: "Tempo", exact: true });
+  await setField(tempo, 60);
+  await expect.poll(async () => (await query(engine)).state.clock.bpm).toBe(60);
+  await selectSource(desk, execute, "Audio");
+  const tap = execute.getByRole("button", { name: "Tap", exact: true });
+
+  // Execute has the field Beat offset: its start value is 0, and it has the range from -200 to 200.
+  const offset = execute.getByRole("spinbutton", { name: "Beat offset", exact: true });
+  expect(await offset.count(), "Execute has the field Beat offset").toBe(1);
+  await expect(offset).toHaveValue("0");
+  await expect(offset).toHaveAttribute("min", "-200");
+  await expect(offset).toHaveAttribute("max", "200");
+
+  // Audio sends 5 kicks and then no kick. In the break the grid has a beat 9.375 ms before the last kick, and the tempo is 60. A beat of this grid is `lattice`.
+  const last = await kicksThenBreak(desk, tap, 0);
+  const lattice = last - LAST_LEAD;
+
+  // With the offset 0 Cue stack 1 starts on the next beat of this grid.
+  await expectStartOnBeat(desk, stack, lattice);
+  await toggle(stack, false);
+  await expectOutput(engine, debug, REST);
+
+  // Each offset: the field shows it, and in the frame of the typing the grid has a beat at `lattice` plus the offset, in the break, with the tempo 60. Cue stack 1 starts on the next beat of that grid.
+  let shown = 0;
+  for (const row of OFFSETS) {
+    const type = async () => {
+      await operated(desk, () => setField(offset, row.typed));
+      await expect(offset).toHaveValue(String(row.shows));
+      expectGridAt(await beatsNow(desk), lattice + row.shows, 0);
+      const moved = row.shows - shown;
+      shown = row.shows;
+      return moved;
+    };
+    if (row.when === "before") {
+      await type();
+      await expectStartOnBeat(desk, stack, lattice + shown);
+    } else {
+      await expectStartOnBeat(desk, stack, lattice + shown, type);
+    }
+    await toggle(stack, false);
+    await expectOutput(engine, debug, REST);
+  }
+  await expect(tempo).toHaveValue("60");
+
+  // Rule E reads each kick with no offset. The offset is 137. Audio sends 2 more kicks, 1 s apart, 9.375 ms after a beat of the grid with no offset: the first moves that grid by 9.375 / 2 ms, and the second by 9.375 / 4 ms.
+  // The grid of the engine stays 137 ms later than it, and the tempo stays 60. Cue stack 1 starts on the next beat of this grid.
+  expect(shown, "the offset is 137").toBe(137);
+  const sixth = last + Math.ceil(((await clock.now()) + 300 - last) / KICK_GAP) * KICK_GAP;
+  await giveBeats(desk, kicksFrom(sixth, 2));
+  await toTime(clock, sixth + KICK_GAP + 100);
+  const heard = sixth + KICK_GAP - LAST_LEAD / 4 + shown;
+  expectGridAt(await tapped(desk, tap), heard, 0);
+  await expectStartOnBeat(desk, stack, heard);
+  await toggle(stack, false);
+  await expectOutput(engine, debug, REST);
+
+  // The operator saves the show with "Save as…". The desk opens a copy of the show file in a new engine. The output is at rest, and Cue stack 1 does not run.
+  const saved = testInfo.outputPath("beat-offset.bossylights");
+  await saveAs(page, saved);
+  const copy = testInfo.outputPath("reopened-beat-offset.bossylights");
+  copyFileSync(saved, copy);
+  const { engine: AGAIN, clock: clockAgain } = await reopen(copy);
+  await page.goto(`/?engine=ws://${AGAIN}/api`);
+  await expect(page.getByTestId("status")).toHaveText("connected");
+  await recordCommands(page);
+  const debugAgain = await debugOf(page, device.address);
+  await expectOutput(AGAIN, debugAgain, REST);
+  const opened: StartDesk = { page, engine: AGAIN, clock: clockAgain, debug: debugAgain, output };
+  await expect(stack).toHaveAttribute("aria-pressed", "false");
+
+  // The show file keeps the Beat offset 137, the source Audio, the tempo 60 and the Start Beat of Cue stack 1.
+  await expect(offset).toHaveValue("137");
+  await expectSource(execute, "Audio");
+  await expect(tempo).toHaveValue("60");
+  await expect.poll(async () => (await query(AGAIN)).state.clock.bpm).toBe(60);
+  await expectStartChoice(await optionsOfButton(execute, "Cue stack 1"), "Beat");
+  await closeOptions(execute);
+
+  // Audio sends 5 kicks and then none, as before, each 0.3 beat after a beat of the grid with no offset. The grid in the break is 137 ms later than the grid with no offset, with the tempo 60,
+  // and Cue stack 1 starts in the first frame on the next beat of that grid: the same DMX output as before the save, relative to the kicks.
+  const lastAgain = await kicksThenBreak(opened, tap, 137);
+  await expectStartOnBeat(opened, stack, lastAgain - LAST_LEAD + 137);
+  await toggle(stack, false);
+  await expectOutput(AGAIN, debugAgain, REST);
+});

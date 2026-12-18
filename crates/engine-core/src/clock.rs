@@ -17,6 +17,11 @@
 //! source the clock drops the tap: it leaves the grid, the tempo and the state above as
 //! they are. Selecting a source changes none of them either: it only starts rule E again.
 //!
+//! The Beat offset moves the grid of the source Audio in time, in whole ms from -200 to 200:
+//! a positive value moves it later. Rule E reads each beat with no offset, and the offset
+//! moves the grid that rule E gives. A change of the offset moves the grid at once, also
+//! with no beat, and changes no tempo and no elapsed count ([`Clock::offset`]).
+//!
 //! The internal tempo drives when no taps hold. When one tap lapses, the clock releases
 //! it at that instant and follows the internal tempo. A waiting look keeps the time of a
 //! beat crossed before the lapse, even on a later wake (`Dating`: Lapsed until the grid
@@ -177,6 +182,41 @@ impl TryFrom<u16> for Bpm {
     }
 }
 
+/// The Beat offset of the source Audio, in whole ms from -200 to 200: a positive value
+/// moves the beat grid of Audio later. 0 is the first value.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(try_from = "i16")]
+pub struct BeatOffset(i16);
+
+impl BeatOffset {
+    /// `None` outside -200 to 200.
+    pub const fn new(ms: i16) -> Option<Self> {
+        if -200 <= ms && ms <= 200 {
+            Some(Self(ms))
+        } else {
+            None
+        }
+    }
+
+    /// The offset in ms.
+    pub const fn ms(self) -> i16 {
+        self.0
+    }
+
+    /// The offset in nanoseconds.
+    const fn nanos(self) -> i64 {
+        self.0 as i64 * 1_000_000
+    }
+}
+
+impl TryFrom<i16> for BeatOffset {
+    type Error = &'static str;
+
+    fn try_from(ms: i16) -> Result<Self, Self::Error> {
+        Self::new(ms).ok_or("a Beat offset is -200 to 200 ms")
+    }
+}
+
 /// When a play starts: at once, or on the first beat or bar of the grid on or after the
 /// time the request was sent.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -275,6 +315,8 @@ pub struct Reading {
     /// The source of the tempo that the operator selected.
     #[cfg_attr(feature = "ts", ts(inline))]
     pub selected: TempoSource,
+    /// The Beat offset of the source Audio, in ms.
+    pub beat_offset: i16,
     /// Where the grid is, in beats: a whole number is a beat, a multiple of four a bar.
     pub beat: f64,
     /// Beats elapsed since the engine started. A play's own beat is this less its start.
@@ -616,6 +658,8 @@ pub struct Clock {
     source: Source,
     /// The source of the tempo that the operator selected: only Number takes taps.
     selected: TempoSource,
+    /// The Beat offset: how much later than rule E gives it the grid of Audio is.
+    offset: BeatOffset,
     /// What rule E keeps of the beats of Audio since the last selection of a source.
     heard: Heard,
 }
@@ -637,6 +681,7 @@ impl Clock {
         feed: Bpm::FEED,
         source: Source::Feed,
         selected: TempoSource::Number,
+        offset: BeatOffset(0),
         heard: Heard::NONE,
     };
 
@@ -658,6 +703,22 @@ impl Clock {
             heard: Heard::NONE,
             ..self
         }
+    }
+
+    /// The operator sets the Beat offset. While Audio is selected, the grid moves at once
+    /// by the change, later for a positive one, also with no beat of Audio. The tempo and
+    /// the elapsed count stay, and so do the taps and the beats that rule E keeps. With
+    /// another source the grid stays, and the offset counts from the next beat of Audio.
+    pub fn offset(self, offset: BeatOffset) -> Self {
+        let later = i128::from(offset.nanos()) - i128::from(self.offset.nanos());
+        let clock = Self { offset, ..self };
+        if later == 0 || self.selected != TempoSource::Audio {
+            return clock;
+        }
+        let at = i64::try_from(self.at.as_nanos()).unwrap_or(i64::MAX);
+        let (nearest, off) = clock.origin.nearest(at);
+        let before = off + later * signed_rate(clock.origin.tempo);
+        clock.through(nearest, before, at, clock.origin.tempo)
     }
 
     /// How long a beat lasts now, to the nanosecond below.
@@ -840,7 +901,9 @@ impl Clock {
     /// [`Heard::gap`]. The beat ends the taps and marks no change.
     fn heard(self, beat: SourceBeat) -> Self {
         let (heard, tempo) = self.heard.gap(beat.time, beat.tempo);
-        let (nearest, off) = self.origin.nearest(beat.time);
+        // The grid is `offset` later than rule E gives it: the beat counts that much later.
+        let time = beat.time.saturating_add(self.offset.nanos());
+        let (nearest, off) = self.origin.nearest(time);
         let (heard, moved) = heard.moved(off, self.origin.tempo.beat());
         let tempo = tempo.unwrap_or(self.origin.tempo);
         let clock = Self {
@@ -851,7 +914,7 @@ impl Clock {
         if moved == 0 && self.origin.tempo.same(tempo) {
             clock
         } else {
-            clock.through(nearest, off - moved, beat.time, tempo)
+            clock.through(nearest, off - moved, time, tempo)
         }
     }
 
@@ -963,6 +1026,7 @@ impl Clock {
             feed: self.feed,
             source: self.source(),
             selected: self.selected,
+            beat_offset: self.offset.ms(),
             beat: beats(self.grid()),
             elapsed: self.beat_at(self.at).beats(),
         }

@@ -34,7 +34,8 @@ mod model_output;
 #[path = "model/text.rs"]
 mod model_text;
 pub use clock::{
-    BEATS_PER_BAR, BeatTime, Bpm, Clock, Reading, Source, SourceBeat, TempoSource, When, beats,
+    BEATS_PER_BAR, BeatOffset, BeatTime, Bpm, Clock, Reading, Source, SourceBeat, TempoSource,
+    When, beats,
 };
 pub use evaluate::{Binding, Elapsed, MAX_DEPTH, Node, Program, Sampled};
 mod mix;
@@ -897,6 +898,13 @@ pub enum Command {
         #[cfg_attr(feature = "ts", ts(inline))]
         source: TempoSource,
     },
+    /// The Beat offset of the source Audio, in whole ms from -200 to 200: a positive value
+    /// moves the beat grid of Audio later. It moves the grid at once and changes no tempo.
+    /// The show file keeps it.
+    SetBeatOffset {
+        #[cfg_attr(feature = "ts", ts(type = "number"))]
+        offset: BeatOffset,
+    },
     /// A tap at the time the engine takes it: it marks a beat, and a second one 200 ms
     /// to 2 s later sets the tempo for every play, until `ReleaseTempo`.
     TapTempo,
@@ -979,6 +987,7 @@ impl Command {
             | Self::SetOtherEnd { .. }
             | Self::SetInternalTempo { .. }
             | Self::SetTempoSource { .. }
+            | Self::SetBeatOffset { .. }
             | Self::AddGroupMaster { .. } => Kind::Edit,
             Self::SetOutput { .. }
             | Self::RemoveOutput { .. }
@@ -1195,6 +1204,10 @@ pub enum EngineCommand {
     /// The operator selects the source of the tempo.
     Select {
         source: TempoSource,
+    },
+    /// The operator sets the Beat offset.
+    Offset {
+        offset: BeatOffset,
     },
     /// A beat of a tempo source, at the first wake after it came: it has no due time.
     Beat(SourceBeat),
@@ -1447,6 +1460,11 @@ impl State {
                 clock: state.clock.select(source),
                 ..state
             },
+            EngineCommand::Offset { offset } => State {
+                clock: state.clock.offset(offset),
+                ..state
+            }
+            .launch(),
             EngineCommand::Beat(beat) => State {
                 clock: state.clock.beat(beat),
                 ..state

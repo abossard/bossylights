@@ -10,6 +10,7 @@ Product terms only. A term is here when the operator sees it in the UI. Each ter
 | Attribute | One kind of control on a fixture: intensity, colour, position, beam or gobo. | Channel type |
 | Back | Return to the cue before, in a cue stack with cue timing. | Previous cue |
 | Base value | The value that a channel has without the FX. | none |
+| Beat offset | The time in ms that moves the beat grid of the Tempo source Audio. A positive value moves the grid later. You type it in the field Beat offset in Execute, from -200 to 200 ms in steps of 1 ms. Its first value is 0 ms. It changes no tempo. | none |
 | Blackout | The intensity of all fixtures goes to zero. Fog, positions and wheels stay as they are. | Blackout |
 | Button | A control in Execute that starts or stops a cue stack. | Button |
 | Change the palette | A choice of a palette line in the Update list. Confirm stores the held value into the palette, and each cue that refers to the palette gives the new value. | none |

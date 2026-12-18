@@ -553,6 +553,10 @@ enum Change {
     TempoSource {
         looks: Looks,
     },
+    /// The Beat offset of `looks`: the clock moves the grid of Audio, and the show file keeps it.
+    BeatOffset {
+        looks: Looks,
+    },
     /// Every property when `property` is `None`: the Release of the programmer.
     ReleaseProperty {
         property: Option<Property>,
@@ -1028,6 +1032,9 @@ impl Base {
             },
             LookCommand::SetTempoSource { source } => Change::TempoSource {
                 looks: self.looks.with_tempo_source(source),
+            },
+            LookCommand::SetBeatOffset { offset } => Change::BeatOffset {
+                looks: self.looks.with_beat_offset(offset),
             },
         })
     }
@@ -1781,6 +1788,16 @@ impl Sender {
                 self.push(
                     EngineCommand::Select {
                         source: looks.tempo_source(),
+                    },
+                    Brings::Nothing,
+                )?;
+                self.looks = Arc::new(looks);
+                Begun::Queued
+            }
+            Change::BeatOffset { looks } => {
+                self.push(
+                    EngineCommand::Offset {
+                        offset: looks.beat_offset(),
                     },
                     Brings::Nothing,
                 )?;
@@ -3132,6 +3149,7 @@ impl Sender {
             | EngineCommand::ReleaseTempo
             | EngineCommand::Feed { .. }
             | EngineCommand::Select { .. }
+            | EngineCommand::Offset { .. }
             | EngineCommand::Beat(_) => (None, false),
         };
         let removes = matches!(command, EngineCommand::RemoveOutput { .. });
