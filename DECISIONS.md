@@ -100,6 +100,7 @@ A new decision for a feature goes into the topic file of its item. A new standin
 - Standing rule: a re-implementation that must change a test, because its item text gives a decided value, loses the mark "(re-implementation)". (owner, 2026-12-12)
 - Standing rule: a change of a locked test that touches only a locator or a helper, and keeps each check, needs no question: `change-locked-tests`. A change of a check, of an expected value or of a step of the operator still needs the owner. (owner, 2026-12-10)
 - Standing rule: an item that is blocked after its last try by a blocker in the code, with no question for the owner, gets `repair-code` once. (moved from `harness/prompts/orchestrator.md`, 2026-12-16)
+- Standing rule: each question to the owner has a free-text answer as a valid option. On the owner page, each card offers a free-text answer, and a note with no option chosen is a valid answer. The orchestrator applies it as the answer. (owner, 2026-12-19: "from now on, always have a free-text answers also as valid options")
 
 ## Not decided
 

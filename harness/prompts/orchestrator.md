@@ -12,7 +12,7 @@ Run
 4. It ends with a different exit code: show the owner the end of `harness/out/build-plan.log`. Do not repair the harness: report it to the pane `harness-dev` with the command, its output and the item.
 
 A block
-- The script writes the question of each block to `harness/out/QUESTIONS.md`. Put it on the owner page (`harness/out/owner-questions/ARTIFACT.md`). The owner answers only there.
+- The script writes the question of each block to `harness/out/QUESTIONS.md`. Put it on the owner page (`harness/out/owner-questions/ARTIFACT.md`). The owner answers only there. Each card offers a free-text answer as an option. A note with no option chosen is a valid answer: apply it as the answer.
 - When a standing rule of `DECISIONS.md` applies, do its command, and write the rule and the command into "Answer" of the entry. The commands are in the entry.
 
 Hand over
