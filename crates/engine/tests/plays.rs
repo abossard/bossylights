@@ -102,11 +102,11 @@ fn after(engine: &mut Engine, sender: &Sender, heard: &mock::Heard) -> [u8; 9] {
 
 /// A gesture that lets go of what is held, sent with every play slot taken and no
 /// return free.
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Debug)]
 enum Gesture {
     ReleaseHold,
     StopLook,
-    ReleaseProperty(Target),
+    ReleaseProperty(Box<Target>),
     EndGrab,
     ReleaseAll,
     /// The grab ends and is kept, then its property is released.
@@ -138,14 +138,14 @@ fn with_reclamation_stalled_every_release_needs_only_a_place_in_the_queue() {
         (one, Gesture::StopLook, frame([green, dark, dark]), 0, &[1]),
         (
             one,
-            Gesture::ReleaseProperty(one),
+            Gesture::ReleaseProperty(Box::new(one)),
             frame([dark, red, dark]),
             PLAYS,
             &[],
         ),
         (
             ends,
-            Gesture::ReleaseProperty(ends),
+            Gesture::ReleaseProperty(Box::new(ends)),
             frame([dark, red, dark]),
             PLAYS,
             &[],
@@ -235,7 +235,7 @@ fn with_reclamation_stalled_every_release_needs_only_a_place_in_the_queue() {
                 .map(|&play| Command::StopLook { play })
                 .collect(),
             Gesture::ReleaseProperty(target) => vec![Command::ReleaseProperty {
-                target,
+                target: *target,
                 property: Property::Colour,
                 fade: Real::default(),
             }],
