@@ -25,6 +25,7 @@ name = "api"
 required-features = ["test-support"]
 
 [dependencies]
+beat-input = { path = "../beat-input" } # the beats of the sound that the engine hears
 engine = { path = "../engine" }
 engine-core = { path = "../engine-core" }
 looks = { path = "../looks" }

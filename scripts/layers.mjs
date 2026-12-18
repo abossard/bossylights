@@ -29,7 +29,8 @@ export const CRATES = {
   outputs: { kind: "tick", deps: ["engine-core", "nix", "rtrb", "serialport"] }, // opens devices, takes frames: only it knows bytes
   "engine-slot": { kind: "action", deps: [] }, // tests: the machine's one engine slot, an OS file lock (#319)
   engine: { kind: "tick", deps: ["engine-core", "rt-thread", "outputs", "rig", "looks", "fixture-library", "rtrb", "engine-slot"] }, // the front owns the patch: it checks a patch against the library and compiles the field table
-  "engine-server": { kind: "action", deps: ["engine", "engine-core", "fixture-library", "looks", "outputs", "rig", "show-file", "song-fingerprint", "wire"] }, // reads the fixture folder, answers the library and the controls of a patched fixture, opens and saves the show file, asks outputs for the adapters and DDP devices that output setup lists, reads a song file and gives its audio hash
+  "engine-server": { kind: "action", deps: ["beat-input", "engine", "engine-core", "fixture-library", "looks", "outputs", "rig", "show-file", "song-fingerprint", "wire"] }, // reads the fixture folder, answers the library and the controls of a patched fixture, opens and saves the show file, asks outputs for the adapters and DDP devices that output setup lists, reads a song file and gives its audio hash, gives the clock the beats of the sound that it hears
+  "beat-input": { kind: "action", deps: ["audio", "engine-core"] }, // the samples of a sound through the audio analysis, each kick event a beat of the source Audio for the clock. In virtual time it reads no device, no socket and no clock
   shell: { kind: "action", deps: ["wire"] }, // knows the API version it speaks, nothing more
   "matrix-preview": { kind: "calc", deps: [] }, // the frame of a matrix and its PNG file: no std, alloc for the cells
   audio: { kind: "calc", deps: [] }, // the audio values of each block of sound, as the QLC+ fork gives them: no std, alloc

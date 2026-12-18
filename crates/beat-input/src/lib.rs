@@ -1,0 +1,137 @@
+//! The beats of the sound that the engine hears (FR5, DP5).
+//!
+//! The samples of a sound go through the analysis of the crate `audio`, one block at a time.
+//! Each kick event of a block is a beat of the tempo source Audio. Its own time is the anchor
+//! plus the end time of its block, less `audio::KICK_DELAY_MS`, and its tempo is
+//! `Tempo::corrected_bpm()`. A beat event of the analysis is not a beat of the clock (rule E,
+//! CLOCK-SOURCE). No other crate reads `KICK_DELAY_MS` or `corrected_bpm()`.
+//!
+//! In virtual time the caller gives the samples of a sound with the engine time of its first
+//! sample, the anchor. Before each engine frame it asks for the beats: the analysis reads each
+//! block that ends by the engine time of that frame, and no other. The crate reads no device,
+//! no socket and no clock, so equal samples and equal engine times give equal beats.
+#![forbid(unsafe_code)]
+
+use audio::{Analyser, HOP, KICK_DELAY_MS, Parameters, RATE};
+use engine_core::{SourceBeat, TempoSource};
+use std::collections::VecDeque;
+use std::fmt;
+
+const NANOS: i128 = 1_000_000_000;
+
+/// The delay of a kick event in whole microseconds, in nanoseconds.
+const KICK_DELAY_NANOS: i64 = (KICK_DELAY_MS * 1000.0) as i64 * 1000;
+
+/// The bytes of a sound are not a whole number of samples.
+#[derive(Debug, PartialEq, Eq)]
+pub struct NotSamples;
+
+impl fmt::Display for NotSamples {
+    fn fmt(&self, out: &mut fmt::Formatter<'_>) -> fmt::Result {
+        out.write_str("the bytes are not a whole number of `f32` samples")
+    }
+}
+
+/// The samples of one sound that wait for the analysis.
+struct Sound {
+    /// The engine time of its first sample, in nanoseconds since the engine started.
+    anchor: i64,
+    /// Whole blocks: a last block that the sound does not fill ends in silence.
+    samples: Vec<f32>,
+    /// The blocks that the analysis has read.
+    read: usize,
+}
+
+impl Sound {
+    /// The engine time of the end of block `block`, counted from 0.
+    fn end_of(&self, block: usize) -> i64 {
+        let samples = (block as i128 + 1) * HOP as i128;
+        let since = samples * NANOS / i128::from(RATE);
+        i64::try_from(i128::from(self.anchor) + since).unwrap_or(i64::MAX)
+    }
+}
+
+/// The analysis of the sound that the engine hears, and the sounds that wait for it.
+pub struct Hearing {
+    analyser: Analyser,
+    /// The kick events that the analysis counted when it last gave a beat.
+    kicks: u64,
+    /// In the order they were given.
+    sounds: VecDeque<Sound>,
+}
+
+impl Default for Hearing {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl Hearing {
+    /// A hearing with the default parameters of the analysis, and no sound.
+    pub fn new() -> Self {
+        Self {
+            analyser: Analyser::new(Parameters::default()),
+            kicks: 0,
+            sounds: VecDeque::new(),
+        }
+    }
+
+    /// Adds a sound after the sounds that wait. `bytes` are its samples as `f32`, the low byte
+    /// first, 1 channel, `audio::RATE` samples a second. `anchor` is the engine time of its
+    /// first sample, in nanoseconds since the engine started.
+    pub fn give(&mut self, anchor: i64, bytes: &[u8]) -> Result<(), NotSamples> {
+        let (samples, rest) = bytes.as_chunks::<4>();
+        if !rest.is_empty() {
+            return Err(NotSamples);
+        }
+        let mut samples: Vec<f32> = samples
+            .iter()
+            .map(|sample| f32::from_le_bytes(*sample))
+            .collect();
+        samples.resize(samples.len().div_ceil(HOP) * HOP, 0.0);
+        self.sounds.push_back(Sound {
+            anchor,
+            samples,
+            read: 0,
+        });
+        Ok(())
+    }
+
+    /// Reads each block of the sounds that ends by the engine time `until`, in nanoseconds, and
+    /// adds the beat of each kick event to `beats`, in order. Calls to this function must
+    /// have a rising `until`.
+    pub fn hear(&mut self, until: i64, beats: &mut Vec<SourceBeat>) {
+        let Self {
+            analyser,
+            kicks,
+            sounds,
+        } = self;
+        while let Some(sound) = sounds.front_mut() {
+            let Some(block) = sound.samples.as_chunks::<HOP>().0.get(sound.read) else {
+                sounds.pop_front();
+                continue;
+            };
+            let end = sound.end_of(sound.read);
+            if end > until {
+                break;
+            }
+            sound.read += 1;
+            let values = analyser.push(block);
+            let kicked = values.events.kick > *kicks;
+            *kicks = values.events.kick;
+            if kicked {
+                let time = end.saturating_sub(KICK_DELAY_NANOS);
+                let tempo = values
+                    .tempo
+                    .corrected_bpm()
+                    .map(|bpm| (bpm * 1000.0).round() as u32);
+                // A tempo outside the range of the clock leaves the beat with no tempo.
+                if let Some(beat) = SourceBeat::new(TempoSource::Audio, time, tempo)
+                    .or_else(|| SourceBeat::new(TempoSource::Audio, time, None))
+                {
+                    beats.push(beat);
+                }
+            }
+        }
+    }
+}

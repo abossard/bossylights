@@ -16,6 +16,13 @@
 //! engine frame, of an advance or of a command, the clock gets each beat up to the time of
 //! that frame, in the order they came ([`engine::Beats`]).
 //!
+//! `POST /test/samples?time=<ms>` runs no engine frame either. Its body is the samples of a
+//! sound as the audio input gives them: `f32`, the low byte first, 1 channel, 30,000 samples
+//! a second. `time` is the engine time of the first sample in milliseconds, with a fraction if
+//! it needs one. The samples wait. Before each engine frame, of an advance or of a command,
+//! the input part reads each block of them that ends by the time of that frame, and the beats
+//! of the Audio source that it finds go to the clock as the beats above do ([`beat_input`]).
+//!
 //! After each engine frame the server waits until each output wrote each frame that it
 //! got: the next engine frame starts only after that. A DMX USB Pro has no wait for its
 //! link and drops no frame ([`outputs::open_virtual`]). The reply of an advance is JSON:
@@ -44,10 +51,12 @@ pub(crate) use off::{Asks, Ticking, answer, asked, routes};
 mod on {
     use crate::{Api, Reading};
     use axum::Router;
-    use axum::extract::State;
-    use axum::http::StatusCode;
+    use axum::body::Bytes;
+    use axum::extract::{DefaultBodyLimit, State};
+    use axum::http::{StatusCode, Uri};
     use axum::response::{IntoResponse, Response};
     use axum::routing::post;
+    use beat_input::{Hearing, NotSamples};
     use engine::{Beats, Engine, Event, Open, ProjectView, Sender, Snapshot, TickFailed, Wakes};
     use engine_core::{
         Outcome, OutputKind, OutputNumber, Project, ProjectOutput, SourceBeat, TempoSource,
@@ -88,6 +97,7 @@ mod on {
                     wakes: self.wakes,
                     beats: self.beats,
                     waiting: Vec::new(),
+                    hearing: Hearing::new(),
                     asks: asked,
                     got: Vec::new(),
                 },
@@ -104,6 +114,9 @@ mod on {
         Advance(Duration, oneshot::Sender<io::Result<Advanced>>),
         /// Beats of a tempo source, which wait for their frame.
         Beats(Vec<SourceBeat>, oneshot::Sender<()>),
+        /// The samples of a sound, and the engine time of its first sample in nanoseconds:
+        /// they wait for their frame.
+        Samples(i64, Bytes, oneshot::Sender<Result<(), NotSamples>>),
     }
 
     /// What an advance ran.
@@ -147,6 +160,16 @@ mod on {
                 .map_err(|_| io::Error::other("the engine stopped"))?
         }
 
+        async fn samples(&self, time: i64, bytes: Bytes) -> io::Result<Result<(), NotSamples>> {
+            let (done, taken) = oneshot::channel();
+            self.0
+                .send(Ask::Samples(time, bytes, done))
+                .map_err(|_| io::Error::other("the engine stopped"))?;
+            taken
+                .await
+                .map_err(|_| io::Error::other("the engine stopped"))
+        }
+
         async fn beats(&self, beats: Vec<SourceBeat>) -> io::Result<()> {
             let (done, taken) = oneshot::channel();
             self.0
@@ -165,6 +188,8 @@ mod on {
         /// the order they came.
         beats: Beats,
         waiting: Vec<SourceBeat>,
+        /// The sounds that wait, and the beats that they give.
+        hearing: Hearing,
         asks: mpsc::UnboundedReceiver<Ask>,
         /// The frames of each output and device since the last advance answered, in the
         /// order of their first frame.
@@ -238,10 +263,12 @@ mod on {
             Ok(())
         }
 
-        /// Sends the clock each waiting beat up to `at`, in the order they came. A beat that
-        /// finds the way full waits for the next frame, and each beat after it too.
+        /// Reads the sound that ends by `at`, then sends the clock each waiting beat up to
+        /// `at`, in the order they came: the beats of the sound come last. A beat that finds
+        /// the way full waits for the next frame, and each beat after it too.
         fn give(&mut self, at: Duration) {
             let at = i64::try_from(at.as_nanos()).unwrap_or(i64::MAX);
+            self.hearing.hear(at, &mut self.waiting);
             let mut full = false;
             self.waiting.retain(|beat| {
                 if !full && beat.time() <= at {
@@ -301,6 +328,9 @@ mod on {
                 ticking.waiting.extend(beats);
                 let _ = done.send(());
             }
+            Ask::Samples(time, bytes, done) => {
+                let _ = done.send(ticking.hearing.give(time, &bytes));
+            }
         }
     }
 
@@ -310,6 +340,10 @@ mod on {
             routes
                 .route("/test/advance", post(advance))
                 .route("/test/beats", post(beats))
+                .route(
+                    "/test/samples",
+                    post(samples).layer(DefaultBodyLimit::disable()),
+                )
         } else {
             routes
         }
@@ -373,6 +407,38 @@ mod on {
         }
     }
 
+    /// `POST /test/samples?time=<ms>`: the body is the samples, as the top of this file says.
+    async fn samples(State(api): State<Arc<Api>>, uri: Uri, body: Bytes) -> Response {
+        let Some(asks) = &api.clock else {
+            return StatusCode::NOT_FOUND.into_response();
+        };
+        let Some(time) = first_sample(&uri) else {
+            return (
+                StatusCode::BAD_REQUEST,
+                "the query is time=<ms>: the engine time of the first sample in milliseconds",
+            )
+                .into_response();
+        };
+        match asks.samples(time, body).await {
+            Ok(Ok(())) => StatusCode::OK.into_response(),
+            Ok(Err(error)) => (StatusCode::BAD_REQUEST, error.to_string()).into_response(),
+            Err(error) => (StatusCode::INTERNAL_SERVER_ERROR, error.to_string()).into_response(),
+        }
+    }
+
+    /// The engine time of the first sample in nanoseconds: `time` of the query, in
+    /// milliseconds.
+    fn first_sample(uri: &Uri) -> Option<i64> {
+        let time = uri
+            .query()?
+            .split('&')
+            .find_map(|pair| pair.strip_prefix("time="))?
+            .parse::<f64>()
+            .ok()?;
+        let nanos = (time * 1e6).round();
+        (nanos.abs() < i64::MAX as f64).then_some(nanos as i64)
+    }
+
     /// The beats of the body of `POST /test/beats`, or `None` when one is not a beat.
     fn heard(body: &str) -> Option<Vec<SourceBeat>> {
         let serde_json::Value::Array(beats) = serde_json::from_str(body).ok()? else {
@@ -424,6 +490,9 @@ mod off {
     use axum::Router;
     use engine::{Engine, ProjectView, Snapshot, TickFailed};
     use std::sync::Arc;
+
+    // A release build has no virtual time, so it reads no sound of a test yet.
+    use beat_input as _;
 
     /// A release build has no virtual time.
     pub enum Virtual {}

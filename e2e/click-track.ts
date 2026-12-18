@@ -1,0 +1,108 @@
+// The sound click_120 and the debug route that gives samples to the engine by engine time (BEAT-CLICK-TRACK).
+// click_120 is a test sound of the crate `audio` (`crates/audio/tests/sounds/mod.rs`): 30 s at 30,000 samples a second, 1 channel, 120 beats a minute.
+// A kick falls on each beat, a snare on each second beat, and hi-hats and a bass note come between the beats.
+// The crate makes the sound in Rust. This file makes the same samples, and `clickTrack` checks their SHA-256 against the reference file of the crate.
+import { expect } from "@playwright/test";
+import { createHash } from "node:crypto";
+import { readFileSync } from "node:fs";
+
+/** The rate of the analysis in samples a second. */
+const RATE = 30_000;
+const SECONDS = 30;
+const TAU = 2 * Math.PI;
+/** The tempo of the sound is in its name. A click comes on each beat, from the sample 15,000 on (0.5 s). */
+const BPM = 120;
+const FIRST_CLICK_MS = 500;
+
+/** The time between 2 clicks of the sound, in ms. */
+export const CLICK_GAP_MS = 60_000 / BPM;
+
+/** The engine time of the click `n` of the sound (the first click is 0), in ms, when the first sample of the sound is at the engine time `first`. */
+export const clickAt = (first: number, n: number) => first + FIRST_CLICK_MS + n * CLICK_GAP_MS;
+
+/** The reference file of the crate `audio` for the sound: its `pcm_sha256` is the SHA-256 of the bytes that the fork analysed. */
+const REFERENCE = "crates/audio/reference/click_120.json";
+
+/** The sound while it is made. Each voice adds its samples, and the noise has a fixed start, so the sound has no random part. */
+function mix(): Float64Array {
+  const samples = new Float64Array(SECONDS * RATE);
+  let state = 0x2545f491;
+  const noise = () => {
+    state = (state ^ (state << 13)) >>> 0;
+    state = (state ^ (state >>> 17)) >>> 0;
+    state = (state ^ (state << 5)) >>> 0;
+    return (state / 0xffffffff) * 2 - 1;
+  };
+  const add = (at: number, length: number, voice: (t: number) => number) => {
+    const end = Math.min(at + Math.trunc(length * RATE), samples.length);
+    for (let index = at; index < end; index += 1) samples[index] += voice((index - at) / RATE);
+  };
+  const kick = (at: number) => add(at, 0.4, (t) => 0.8 * Math.sin(TAU * (50.0 * t + 70.0 * 0.03 * (1.0 - Math.exp(-t / 0.03)))) * Math.exp(-t / 0.12) + 0.3 * noise() * Math.exp(-t / 0.002));
+  const snare = (at: number) => add(at, 0.25, (t) => 0.5 * noise() * Math.exp(-t / 0.06) + 0.3 * Math.sin(TAU * 185.0 * t) * Math.exp(-t / 0.04));
+  const hat = (at: number, decay: number, level: number) => {
+    let last = 0;
+    add(at, 5.0 * decay, (t) => {
+      const next = noise();
+      const high = next - last;
+      last = next;
+      return level * high * Math.exp(-t / decay);
+    });
+  };
+  const bass = (at: number, hz: number, length: number) =>
+    add(at, length + 0.1, (t) => {
+      const rise = Math.min(t / 0.005, 1.0);
+      const fall = t > length ? Math.exp(-(t - length) / 0.03) : 1.0;
+      const tone = Math.sin(TAU * hz * t) + 0.5 * Math.sin(TAU * 2.0 * hz * t) + 0.25 * Math.sin(TAU * 3.0 * hz * t);
+      return 0.3 * rise * fall * tone;
+    });
+  const pad = (from: number, to: number) =>
+    add(from, (to - from) / RATE, (t) => {
+      let chord = 0;
+      for (const hz of [220.0, 277.18, 329.63, 415.3]) chord += Math.sin(TAU * hz * t);
+      return 0.03 * (1.0 + 0.3 * Math.sin(TAU * 0.25 * t)) * chord;
+    });
+  const bassHz = [55.0, 55.0, 65.41, 49.0];
+  const beat = Math.trunc((60.0 / BPM) * RATE);
+  const step = (60.0 / BPM) * RATE;
+  const from = Math.trunc((FIRST_CLICK_MS / 1000) * RATE);
+  for (let count = 0; from + Math.round(count * step) < samples.length; count += 1) {
+    const at = from + Math.round(count * step);
+    const half = at + Math.trunc(beat / 2);
+    const quarter = Math.trunc(beat / 4);
+    kick(at);
+    if (count % 4 === 1 || count % 4 === 3) snare(at);
+    bass(half, bassHz[Math.trunc(count / 4) % 4], (60.0 / BPM) * 0.4);
+    hat(half, 0.06, 0.15);
+    for (const part of [0, 1, 3]) hat(at + part * quarter, 0.015, 0.1);
+  }
+  pad(from, samples.length);
+  return samples;
+}
+
+let made: Uint8Array<ArrayBuffer> | undefined;
+
+/** The samples of click_120 as the bytes of the debug route: `f32`, the low byte first. It checks that they are the samples of the crate `audio`. */
+export function clickTrack(): Uint8Array<ArrayBuffer> {
+  if (made !== undefined) return made;
+  const samples = mix();
+  const largest = samples.reduce((most, sample) => Math.max(most, Math.abs(sample)), 0);
+  const scale = 0.89 / largest;
+  const bytes = new Uint8Array(samples.length * 4);
+  const view = new DataView(bytes.buffer);
+  samples.forEach((sample, at) => view.setFloat32(at * 4, sample * scale, true));
+  const { pcm_sha256 } = JSON.parse(readFileSync(REFERENCE, "utf8")) as { pcm_sha256: string };
+  expect(createHash("sha256").update(bytes).digest("hex"), `the samples are the sound click_120 of ${REFERENCE}`).toBe(pcm_sha256);
+  made = bytes;
+  return bytes;
+}
+
+/**
+ * Gives the engine the samples `bytes` of a sound as the audio input gives them: `POST /test/samples?time=<ms>`, a debug route of virtual time, beside `POST /test/beats`.
+ * The body is the bytes of `f32` samples, the low byte first, 1 channel, 30,000 samples a second. `time` is the engine time in ms of the first sample, and it can have a fraction.
+ * The route runs no engine frame. Before each engine frame, of an advance or of a command, the engine reads the samples of the sound up to the engine time of that frame.
+ */
+export async function giveSamples(engine: string, bytes: Uint8Array<ArrayBuffer>, time: number) {
+  const reply = await fetch(`http://${engine}/test/samples?time=${time}`, { method: "POST", headers: { "content-type": "application/octet-stream" }, body: bytes });
+  const answer = await reply.text();
+  expect(reply.status, `the debug route takes the samples of a sound at the engine time ${time}: ${answer}`).toBe(200);
+}
