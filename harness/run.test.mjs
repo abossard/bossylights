@@ -330,7 +330,7 @@ const cases = [
       assert.deepEqual(r.plan(), { FIRST: true, THIN: true, MORE: true });
       assert.equal(readFileSync(join(r.root, "plan/done/01-0010.01-THIN/task.md"), "utf8"), "Thin slice. (Q1, M2)\n");
       assert.equal(r.calls("size-item"), 1);
-      assert.equal(r.calls("scout"), 2);
+      assert.equal(r.calls("scout"), 1);
     },
   },
   {
@@ -836,30 +836,24 @@ const steps = [
     ],
     check: (r) => { assert.equal(r.plan().FIRST, true); assert.match(readFileSync(join(r.root, "harness/out/FIRST/review-prompt.md"), "utf8"), /already there.*The fader already sets the value\./s); },
   },
-  {
-    name: "the first slice after a change of only the docs and the harness starts at its write-tests step with the scout report of its parent",
+  ...[
+    { change: "only the docs and the harness", files: { "DECISIONS.md": "- One.\n", "GLOSSARY.md": "- Cue.\n", "PLAN-HISTORY.md": "- Old.\n", "harness/prompts/scout.md": "Scout.\n" } },
+    { change: "the code", files: { "ui/new.ts": "x" } },
+  ].map((c) => ({
+    name: `a slice after a change of ${c.change} starts at its write-tests step with the scout report of its parent`,
     work: [
       { want: { phase: "scout", id: "FIRST" }, files: { "harness/out/FIRST/scout.md": "- The cue list works." } },
       { want: { phase: "size-item", id: "FIRST" }, answer: { slices: [{ name: "THIN", text: "Thin slice.", size: "normal" }, { name: "MORE", text: "Second slice.", size: "normal" }] } },
-      { want: { result: "split", id: "FIRST" }, files: { "DECISIONS.md": "- One.\n", "GLOSSARY.md": "- Cue.\n", "PLAN-HISTORY.md": "- Old.\n", "harness/prompts/scout.md": "Scout.\n" } },
+      { want: { result: "split", id: "FIRST" }, files: c.files },
       { want: { phase: "write-tests", id: "THIN", attempt: 1 } },
     ],
     check: (r) => {
-      assert.match(readFileSync(join(r.root, "harness/out/THIN/scout.md"), "utf8"), new RegExp(`^From the scout of FIRST at ${r.git("rev-parse HEAD~2").slice(0, 8)}\n\n- The cue list works\.`));
+      const head = r.git("rev-parse HEAD~2").slice(0, 8);
+      assert.match(readFileSync(join(r.root, "harness/out/THIN/scout.md"), "utf8"), new RegExp(`^From the scout of FIRST at ${head}\n\n- The cue list works\.`));
+      assert.match(readFileSync(join(r.root, "harness/out/THIN/write-tests-prompt.md"), "utf8"), new RegExp(`### The report of the scout\n\nFrom the scout of FIRST at ${head}\n\n- The cue list works\.`));
       assert.match(readFileSync(join(r.root, "harness/out/run.log"), "utf8"), /BYPASS THIN write-tests 1: use the scout report of FIRST; replaced the scout step/);
     },
-  },
-  {
-    name: "a slice gets its own scout step before its write-tests step when the tree changed after the scout of its parent",
-    work: [
-      { want: { phase: "scout", id: "FIRST" } },
-      { want: { phase: "size-item", id: "FIRST" }, answer: { slices: [{ name: "THIN", text: "Thin slice.", size: "normal" }, { name: "MORE", text: "Second slice.", size: "normal" }] } },
-      { want: { result: "split", id: "FIRST" }, files: { "ui/new.ts": "x" } },
-      { want: { phase: "scout", id: "THIN", attempt: 1 } },
-      { want: { phase: "write-tests", id: "THIN", attempt: 1 } },
-    ],
-    check: (r) => assert.match(readFileSync(join(r.root, "harness/out/THIN/write-tests-prompt.md"), "utf8"), /### The report of the scout\n\n- works\n/),
-  },
+  })),
   ...[
     { layout: "one file", refs: "(Q1, A 5)", decisions: { "DECISIONS.md": "# Decisions\n\n- One. (Q1)\n- Ten. (Q10)\n- Five. (M3, A 5)\n- Fifty. (A 50)\n" } },
     { layout: "DECISIONS.md and decisions/", refs: "(Q1, A 5)", decisions: { "DECISIONS.md": "# Decisions\n\n- One. (Q1)\n- Ten. (Q10)\n", "decisions/models.md": "# Models\n\n- Five. (M3, A 5)\n- Fifty. (A 50)\n" } },

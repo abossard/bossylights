@@ -656,14 +656,13 @@ function makeHarness(root) {
     if (!n.item) return stopWith(n.stop);
     const id = n.item.id;
     const s = { ...base, item: { id, text: n.item.text }, phase: needsTest(id) ? "scout" : "write-code", files: testFiles(id) };
-    // The first slice after a split uses the scout report of its parent, when only the docs and the harness changed since that scout started (DOCS-PUSH).
+    // Each slice uses the scout report of its parent, also after the commits of earlier slices (owner, 2026-12-18).
     const parent = n.item.parent, headFile = parent && join(out, parent, "scout-head"), report = parent && join(out, parent, "scout.md");
-    const head = headFile && existsSync(headFile) && existsSync(report) ? readFileSync(headFile, "utf8").trim() : null;
-    const diff = head && list.find((it) => it.parent === parent)?.id === id ? git(`diff --name-only ${head}..HEAD`) : null;
-    const reuse = s.phase === "scout" && diff?.ok && diff.out.split("\n").filter(Boolean).every((f) => DOCS.test(f));
+    const reuse = s.phase === "scout" && report && existsSync(report);
     if (reuse) {
+      const head = existsSync(headFile) ? readFileSync(headFile, "utf8").trim().slice(0, 8) : "";
       mkdirSync(join(out, id), { recursive: true });
-      writeFileSync(join(out, id, "scout.md"), `From the scout of ${parent} at ${head.slice(0, 8)}\n\n${readFileSync(report, "utf8")}`);
+      writeFileSync(join(out, id, "scout.md"), `From the scout of ${parent}${head ? ` at ${head}` : ""}\n\n${readFileSync(report, "utf8")}`);
       s.phase = "write-tests";
     }
     saveState(s);
