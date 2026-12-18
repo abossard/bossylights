@@ -860,11 +860,14 @@ const steps = [
     ],
     check: (r) => assert.match(readFileSync(join(r.root, "harness/out/THIN/write-tests-prompt.md"), "utf8"), /### The report of the scout\n\n- works\n/),
   },
-  {
-    name: "the prompt of a step has the decision lines that the item names and the newest handover entry",
+  ...[
+    { layout: "one file", decisions: { "DECISIONS.md": "# Decisions\n\n- One. (Q1)\n- Ten. (Q10)\n- Five. (M3, A 5)\n- Fifty. (A 50)\n" } },
+    { layout: "DECISIONS.md and decisions/", decisions: { "DECISIONS.md": "# Decisions\n\n- One. (Q1)\n- Ten. (Q10)\n", "decisions/models.md": "# Models\n\n- Five. (M3, A 5)\n- Fifty. (A 50)\n" } },
+  ].map((c) => ({
+    name: `the prompt of a step has the decision lines that the item names (${c.layout}) and the newest handover entry`,
     files: {
       "PLAN.md": "# Plan\n\n## 3. Workflows\n\n- [ ] FIRST First workflow. (Q1, A 5)\n\n## 5. Handover log\n\n### 2026-12-10, old\n\n- Old entry.\n\n### 2026-12-11, new\n\n- Next: FIRST.\n\n## 6. Removed code\n",
-      "DECISIONS.md": "# Decisions\n\n- One. (Q1)\n- Ten. (Q10)\n- Five. (M3, A 5)\n- Fifty. (A 50)\n",
+      ...c.decisions,
       "GLOSSARY.md": "# Glossary\n\n- Cue: a state of the stage.\n",
     },
     work: [
@@ -886,7 +889,7 @@ const steps = [
       assert.doesNotMatch(prompt("size-item"), /Cue: a state of the stage\./);
       assert.match(prompt("write-tests"), /Cue: a state of the stage\./);
     },
-  },
+  })),
   {
     name: "the scout prompt asks for the verdicts, the traps, the locked tests, one probe script and the screenshots, and for no build design",
     work: [

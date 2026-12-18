@@ -405,6 +405,10 @@ function makeHarness(root) {
   const setSize = (id, size) => { mkdirSync(join(out, id), { recursive: true }); writeFileSync(sizeFile(id), SIZES.includes(size) ? size : "normal"); };
   const profile = (role, id, attempt) => config.roles[role] ?? config.sizes[SIZES[Math.min(SIZES.indexOf(sizeOf(id)) + attempt - 1, SIZES.length - 1)]];
 
+  /** The decisions: DECISIONS.md and each file in decisions/, so that both the one file and a split work. */
+  const decisionsText = () => [...(has("DECISIONS.md") ? [read("DECISIONS.md")] : []),
+    ...(has("decisions") ? readdirSync(join(root, "decisions")).filter((f) => f.endsWith(".md")).sort().map((f) => read(`decisions/${f}`)) : [])].join("\n");
+
   /** The step that an agent must do now: its brief is in a file, and its answer goes into a file. */
   function step(s) {
     const id = s.item.id, dir = join(out, id);
@@ -415,7 +419,7 @@ function makeHarness(root) {
     let prompt = read(`harness/prompts/${s.phase}.md`);
     for (const [key, value] of Object.entries(vars)) prompt = prompt.replaceAll(`{${key}}`, value);
     const scout = join(dir, "scout.md");
-    prompt += `\n${fixedContext({ phase: s.phase, text: s.item.text, handover: plan.newestHandover(root), decisions: has("DECISIONS.md") ? read("DECISIONS.md") : "",
+    prompt += `\n${fixedContext({ phase: s.phase, text: s.item.text, handover: plan.newestHandover(root), decisions: decisionsText(),
       log: git("log --oneline -8").out, glossary: has("GLOSSARY.md") ? read("GLOSSARY.md") : "", scout: existsSync(scout) ? readFileSync(scout, "utf8") : "" })}`;
     prompt += `\nYour answer\nWrite one JSON object to the file \`${answer}\`. It must match this schema:\n${schema}\n`;
     if (config.ultracode.includes(s.phase)) prompt = `ultracode\n\n${prompt}`;
