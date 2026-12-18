@@ -28,6 +28,11 @@ pub const PLAYS: usize = 32;
 /// The most rows of saved looks: each cue of a cue stack is one row (A 51).
 pub const LOOKS: usize = 1024;
 
+/// The most rows of Go and Back that a play keeps: the row of its cue stack and one row for
+/// each level of reference to a cue stack with cue timing below it (A 147). A cue stack with
+/// cue timing at a deeper level gets no row: it stays on Cue 1.
+pub const LEVELS: usize = 8;
+
 /// What a client asks of looks and plays. The front checks it against the saved looks
 /// and the patch.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -188,6 +193,16 @@ pub enum LookCommand {
     Back {
         play: PlayId,
     },
+    /// Go in the row `row` of `play` (A 147).
+    GoRow {
+        play: PlayId,
+        row: CueRow,
+    },
+    /// Back in the row `row` of `play` (A 147).
+    BackRow {
+        play: PlayId,
+        row: CueRow,
+    },
     StopLook {
         play: PlayId,
     },
@@ -327,6 +342,64 @@ pub struct CueStep {
     pub at: Option<Duration>,
 }
 
+/// The cue of each row of Go and Back of a play (A 55, A 147): the row of its cue stack
+/// first, then the row of each level of reference to a cue stack with cue timing, and the
+/// last press on Go or Back. The plan of the play gives the cue stack of each row.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct CueSteps {
+    /// The cue of each row, counted from 0. A press in a row sets each row below it to Cue 1,
+    /// because the cue that refers to its cue stack starts again (A 60).
+    pub cues: [u16; LEVELS],
+    /// The row of the last press, counted from 0.
+    pub row: u8,
+    /// The time from the start of the play to the last press. The cue of its row and the cue
+    /// of each row below it start at this time. At the start no press came yet.
+    pub at: Option<Duration>,
+}
+
+impl From<CueStep> for CueSteps {
+    /// The row of the cue stack of the play shows `step`, and each row below it Cue 1.
+    fn from(step: CueStep) -> Self {
+        let mut cues = [0; LEVELS];
+        cues[0] = step.cue;
+        Self {
+            cues,
+            row: 0,
+            at: step.at,
+        }
+    }
+}
+
+/// A row of Go and Back in the cell of a play (A 147): its level, 0 for the row of the cue
+/// stack of the play, and the cue stack that it steps.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct CueRow {
+    pub level: u8,
+    pub look: u16,
+}
+
+/// A row of Go and Back of a play in a picture (A 147): the cue stack that it steps, its
+/// active cue and the cue that its Go starts next, counted from 0. `next` is `None` when Go
+/// starts no cue.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct StepRow {
+    pub look: u16,
+    pub cue: u16,
+    pub next: Option<u16>,
+}
+
+/// As the commands count: the cue and the next cue from 1.
+impl Serialize for StepRow {
+    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        use serde::ser::SerializeStruct;
+        let mut row = serializer.serialize_struct("StepRow", 3)?;
+        row.serialize_field("look", &self.look)?;
+        row.serialize_field("cue", &(u32::from(self.cue) + 1))?;
+        row.serialize_field("next", &self.next.map(|next| u32::from(next) + 1))?;
+        row.end()
+    }
+}
+
 /// The cue that Go starts after the cue `cue` of a cue stack with cue timing and `cues`
 /// cues, both counted from 0: the next cue, and after the last cue Cue 1 (A 56, A 146).
 pub fn next_cue(cue: u16, cues: u16) -> u16 {
@@ -337,9 +410,10 @@ pub fn next_cue(cue: u16, cues: u16) -> u16 {
 /// the elapsed count of the clock at its start (its own beat is the clock's less this), the
 /// time of its start (its Fade in counts from it), whether it has no Fade in (A 42), when
 /// the press on a button that started it becomes a long press (A 42), how much of the
-/// intensity of its cue shows, 255 full (A 45), its cue with cue timing (A 55), and in a
-/// picture the cue that Go starts next (A 146). A waiting play takes its order and start at its launch; until then `order` is
-/// its request's.
+/// intensity of its cue shows, 255 full (A 45), the cue of each of its rows of Go and Back
+/// with cue timing (A 55, A 147), and in a picture each row with its cue and the cue that Go
+/// starts next (A 146). A waiting play takes its order and start at its launch; until then
+/// `order` is its request's.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
 #[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub struct Play {
@@ -367,17 +441,21 @@ pub struct Play {
     pub long_press: Option<Duration>,
     /// The level of the fader of its cue stack: the picture shows it.
     pub level: u8,
-    /// The cue that the play shows, counted from 1 as in the commands: the picture shows
-    /// it (A 58).
-    #[serde(rename = "cue", serialize_with = "in_cues")]
-    #[cfg_attr(feature = "ts", ts(rename = "cue", type = "number"))]
-    pub step: CueStep,
-    /// The cue that Go starts next, counted from 1 as in the commands: the picture shows it
-    /// (A 146). `None` when Go starts no cue. Only a picture has it: the tick sets it from
-    /// the plan of the play when it publishes the state ([`Plays::with_next_cues`]).
-    #[serde(serialize_with = "in_next_cues")]
-    #[cfg_attr(feature = "ts", ts(type = "number | null"))]
-    pub next: Option<u16>,
+    /// The cue of each row of Go and Back (A 55, A 147).
+    #[serde(skip)]
+    #[cfg_attr(feature = "ts", ts(skip))]
+    pub steps: CueSteps,
+    /// Each row of Go and Back, from the row of its cue stack, with its active cue and the
+    /// cue that Go starts next, counted from 1 as in the commands: the picture shows them
+    /// (A 58, A 146, A 147). A play of a cue stack with chase timing has none. Only a
+    /// picture has them: the tick sets them from the plan of the play when it publishes the
+    /// state ([`Plays::with_rows`]).
+    #[serde(serialize_with = "in_rows")]
+    #[cfg_attr(
+        feature = "ts",
+        ts(type = "Array<{ look: number, cue: number, next: number | null }>")
+    )]
+    pub rows: [Option<StepRow>; LEVELS],
 }
 
 impl Play {
@@ -394,25 +472,13 @@ impl Play {
     pub fn steps(&self) -> bool {
         self.state == PlayState::Playing
     }
-
-    /// The cue, counted from 0, that Go starts in it when its plan has cue timing with
-    /// `cues` cues ([`next_cue`]). `None` when Go starts no cue: its plan has chase timing
-    /// (`cues` is `None`), or it does not step.
-    pub fn next_cue(&self, cues: Option<u16>) -> Option<u16> {
-        cues.filter(|_| self.steps())
-            .map(|cues| next_cue(self.step.cue, cues))
-    }
 }
 
-fn in_cues<S: serde::Serializer>(step: &CueStep, serializer: S) -> Result<S::Ok, S::Error> {
-    serializer.serialize_u32(u32::from(step.cue) + 1)
-}
-
-fn in_next_cues<S: serde::Serializer>(
-    next: &Option<u16>,
+fn in_rows<S: serde::Serializer>(
+    rows: &[Option<StepRow>; LEVELS],
     serializer: S,
 ) -> Result<S::Ok, S::Error> {
-    next.map(|cue| u32::from(cue) + 1).serialize(serializer)
+    serializer.collect_seq(rows.iter().flatten())
 }
 
 fn in_beats<S: serde::Serializer>(count: &BeatTime, serializer: S) -> Result<S::Ok, S::Error> {
@@ -483,8 +549,8 @@ impl Plays {
                 at_once,
                 long_press: None,
                 level,
-                step: CueStep::default(),
-                next: None,
+                steps: CueSteps::default(),
+                rows: [None; LEVELS],
             });
         }
         self.launch(clock, launches);
@@ -590,28 +656,30 @@ impl Plays {
         }
     }
 
-    /// `play` of a cue stack with `cues` cues starts its next cue at the frame `now`, after
-    /// the last cue Cue 1, if it plays (A 55, A 56). It takes the start order `order`: it is
-    /// the latest (M17). Whether it did.
-    pub fn go(&mut self, play: PlayId, cues: u16, now: Duration, order: u64) -> bool {
-        self.step(play, now, |cue| next_cue(cue, cues))
+    /// The row `row` of `play`, whose cue stack has `cues` cues, starts its next cue at the
+    /// frame `now`, after the last cue Cue 1, if it plays (A 55, A 56, A 147). It takes the
+    /// start order `order`: it is the latest (M17). Whether it did.
+    pub fn go(&mut self, play: PlayId, (row, cues): (u8, u16), now: Duration, order: u64) -> bool {
+        self.step(play, row, now, |cue| next_cue(cue, cues))
             .map(|stepped| stepped.order = order)
             .is_some()
     }
 
-    /// `play` of a cue stack with `cues` cues starts the cue before at the frame `now`,
-    /// before Cue 1 the last cue, if it plays (A 55, A 56). It keeps its start order.
-    pub fn back(&mut self, play: PlayId, cues: u16, now: Duration) {
-        self.step(play, now, |cue| {
+    /// The row `row` of `play`, whose cue stack has `cues` cues, starts the cue before at the
+    /// frame `now`, before Cue 1 the last cue, if it plays (A 55, A 56, A 147). It keeps its
+    /// start order.
+    pub fn back(&mut self, play: PlayId, (row, cues): (u8, u16), now: Duration) {
+        self.step(play, row, now, |cue| {
             cue.checked_sub(1).unwrap_or_else(|| cues.saturating_sub(1))
         });
     }
 
-    /// `play` shows the cue `next` gives from the cue that it shows, from the frame `now`,
-    /// if it plays.
+    /// The row `row` of `play` shows the cue `next` gives from the cue that it shows, from
+    /// the frame `now`, if it plays. Each row below it shows Cue 1 again (A 60).
     fn step(
         &mut self,
         play: PlayId,
+        row: u8,
         now: Duration,
         next: impl FnOnce(u16) -> u16,
     ) -> Option<&mut Play> {
@@ -620,10 +688,15 @@ impl Plays {
             .get_mut(play.slot())?
             .as_mut()
             .filter(|now| now.play == play && now.steps())?;
-        stepped.step = CueStep {
-            cue: next(stepped.step.cue),
-            at: Some(now.saturating_sub(stepped.begun)),
-        };
+        let (above, below) = stepped
+            .steps
+            .cues
+            .split_at_mut_checked(usize::from(row) + 1)?;
+        let cue = above.last_mut()?;
+        *cue = next(*cue);
+        below.fill(0);
+        stepped.steps.row = row;
+        stepped.steps.at = Some(now.saturating_sub(stepped.begun));
         Some(stepped)
     }
 
@@ -695,12 +768,17 @@ impl Plays {
         self.0.iter().flatten()
     }
 
-    /// The plays for a picture, each with the cue that Go starts next in it
-    /// ([`Play::next_cue`], A 146). `cues` gives the number of cues that Go steps through in
-    /// the plan of a play: `None` for a plan with chase timing.
-    pub fn with_next_cues(mut self, cues: impl Fn(PlayId) -> Option<u16>) -> Self {
+    /// The plays for a picture, each with its rows of Go and Back (A 147). `rows` gives the
+    /// rows of a play from its plan, each with the cue that Go starts next in it (A 146).
+    /// Go starts no cue in a play that does not step.
+    pub fn with_rows<I: IntoIterator<Item = StepRow>>(mut self, rows: impl Fn(&Play) -> I) -> Self {
         for play in self.0.iter_mut().flatten() {
-            play.next = play.next_cue(cues(play.play));
+            let steps = play.steps();
+            let mut each = rows(play).into_iter().map(|row| StepRow {
+                next: row.next.filter(|_| steps),
+                ..row
+            });
+            play.rows = core::array::from_fn(|_| each.next());
         }
         self
     }

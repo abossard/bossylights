@@ -11,8 +11,9 @@
 //! in the table "An output in the project" in `docs/engine.md`, walked by a test.
 
 use crate::{
-    BlackoutAsk, Command, EngineCommand, LookCommand, MAX_OUTPUTS, MemberList, Members, OutputKind,
-    OutputNumber, PatchCommand, Property, Rate, Refusal, Rgb, Run, Target, Text, Universes, Value,
+    BlackoutAsk, Command, CueRow, EngineCommand, LookCommand, MAX_OUTPUTS, MemberList, Members,
+    OutputKind, OutputNumber, PatchCommand, Property, Rate, Refusal, Rgb, Run, Target, Text,
+    Universes, Value,
 };
 use core::num::NonZeroU32;
 use core::time::Duration;
@@ -594,6 +595,14 @@ impl Project {
                 }
                 Command::Go { look } => look_effect(LookCommand::Go { look }),
                 Command::Back { play } => look_effect(LookCommand::Back { play }),
+                Command::GoRow { play, level, look } => look_effect(LookCommand::GoRow {
+                    play,
+                    row: CueRow { level, look },
+                }),
+                Command::BackRow { play, level, look } => look_effect(LookCommand::BackRow {
+                    play,
+                    row: CueRow { level, look },
+                }),
                 Command::SetInternalTempo { bpm } => look_effect(LookCommand::SetTempo { bpm }),
                 Command::SetTempoSource { source } => {
                     look_effect(LookCommand::SetTempoSource { source })

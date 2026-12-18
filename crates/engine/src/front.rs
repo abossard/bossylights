@@ -5,7 +5,7 @@ use crate::blackout::{self, Blackout};
 use crate::grabs::{Change as GrabSet, Changes, Grabs, InFlight};
 use crate::lane::Lane;
 use crate::*;
-use engine_core::{ButtonDown, ButtonUp, LONG_PRESS, RecordOption};
+use engine_core::{ButtonDown, ButtonUp, CueRow, LONG_PRESS, RecordOption};
 use looks::Plan;
 use rig::{FieldPlan, PatchEffect, Whole};
 
@@ -525,8 +525,15 @@ enum Change {
         priority: PriorityLevel,
         plan: Arc<Plan>,
     },
+    /// Back in the row of `play`: the row of its cue stack when `row` is `None` (A 147).
     Back {
         play: PlayId,
+        row: Option<CueRow>,
+    },
+    /// Go in the row `row` of `play` (A 147).
+    GoRow {
+        play: PlayId,
+        row: CueRow,
     },
     StopLook {
         play: PlayId,
@@ -989,7 +996,12 @@ impl Base {
                 priority: self.looks.priority(look),
                 plan: self.looks.plan(look)?,
             },
-            LookCommand::Back { play } => Change::Back { play },
+            LookCommand::Back { play } => Change::Back { play, row: None },
+            LookCommand::GoRow { play, row } => Change::GoRow { play, row },
+            LookCommand::BackRow { play, row } => Change::Back {
+                play,
+                row: Some(row),
+            },
             LookCommand::StopLook { play } => Change::StopLook { play },
             LookCommand::ReleaseHold { play } => Change::ReleaseHold { play },
             LookCommand::ReleaseAll => Change::ReleaseAll,
@@ -1096,19 +1108,37 @@ struct Live {
 }
 
 impl Live {
-    /// The number of cues that Go and Back step through, while it plays a cue stack with
-    /// cue timing (A 55).
-    fn cue_steps(&self) -> Option<u16> {
+    /// The row `row` of Go and Back of this play, the row of its cue stack when `row` is
+    /// `None`, and the number of cues that Go and Back step through in it: only while it
+    /// plays, and only when the plan holds the cue stack of the row with cue timing (A 55,
+    /// A 147).
+    fn row(&self, row: Option<CueRow>) -> Option<(CueRow, u16)> {
+        let row = row.unwrap_or(CueRow {
+            level: 0,
+            look: self.look,
+        });
         (self.hold == Hold::Playing)
-            .then(|| self.current.plan.cue_steps())
+            .then(|| self.current.plan.cue_steps(row.look))
             .flatten()
+            .map(|cues| (row, cues))
     }
 
-    /// What a Back sends to this play: the step to the cue before, only while it plays a
-    /// cue stack with cue timing. Any other play ignores Back.
-    fn back_of(&self) -> Option<EngineCommand> {
-        self.cue_steps().map(|cues| EngineCommand::Back {
+    /// What a Go sends to this play: the step of the row `row` to its next cue ([`Self::row`]).
+    /// Any other play ignores Go.
+    fn go_of(&self, row: Option<CueRow>) -> Option<EngineCommand> {
+        self.row(row).map(|(row, cues)| EngineCommand::Go {
             play: self.play,
+            row,
+            cues,
+        })
+    }
+
+    /// What a Back sends to this play: the step of the row `row` to the cue before
+    /// ([`Self::row`]). Any other play ignores Back.
+    fn back_of(&self, row: Option<CueRow>) -> Option<EngineCommand> {
+        self.row(row).map(|(row, cues)| EngineCommand::Back {
+            play: self.play,
+            row,
             cues,
         })
     }
@@ -1664,9 +1694,15 @@ impl Sender {
                 priority,
                 plan,
             } => self.go((look, priority), plan)?,
-            Change::Back { play } => {
-                if let Some(back) = self.live(play).and_then(Live::back_of) {
+            Change::Back { play, row } => {
+                if let Some(back) = self.live(play).and_then(|live| live.back_of(row)) {
                     self.push(back, Brings::Nothing)?;
+                }
+                Begun::Queued
+            }
+            Change::GoRow { play, row } => {
+                if let Some(go) = self.live(play).and_then(|live| live.go_of(Some(row))) {
+                    self.push(go, Brings::Nothing)?;
                 }
                 Begun::Queued
             }
@@ -1987,12 +2023,12 @@ impl Sender {
     ) -> Result<Begun, Refusal> {
         match self.runs(look) {
             Some(play) => {
-                if let Some(cues) = self.live(play).and_then(Live::cue_steps) {
-                    self.push(EngineCommand::Go { play, cues }, Brings::Nothing)?;
+                if let Some(go) = self.live(play).and_then(|live| live.go_of(None)) {
+                    self.push(go, Brings::Nothing)?;
                 }
                 Ok(Begun::Queued)
             }
-            None if plan.cue_steps().is_some() => self
+            None if plan.cue_steps(look).is_some() => self
                 .start(
                     (look, priority),
                     (When::Now, false, u8::MAX),

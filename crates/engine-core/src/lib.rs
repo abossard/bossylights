@@ -80,8 +80,8 @@ pub use patch::{
     Target,
 };
 pub use playback::{
-    CueStep, LOOKS, Launches, LookCommand, PLAYS, Play, PlayId, PlayState, Plays, PriorityLevel,
-    Stop,
+    CueRow, CueStep, CueSteps, LEVELS, LOOKS, Launches, LookCommand, PLAYS, Play, PlayId,
+    PlayState, Plays, PriorityLevel, StepRow, Stop, next_cue,
 };
 pub use project::{Project, ProjectEffect, ProjectEvent, ProjectOutput};
 pub use show::{ShowFile, Unopened};
@@ -208,12 +208,11 @@ impl State {
         self
     }
 
-    /// The state for a picture: each play with the cue that Go starts next in it (A 146).
-    /// `cues` gives the number of cues that Go steps through in the plan of a play: `None`
-    /// for a plan with chase timing ([`Plays::with_next_cues`]).
-    pub fn with_next_cues(self, cues: impl Fn(PlayId) -> Option<u16>) -> Self {
+    /// The state for a picture: each play with its rows of Go and Back, which `rows` gives
+    /// from the plan of the play (A 146, A 147, [`Plays::with_rows`]).
+    pub fn with_rows<I: IntoIterator<Item = StepRow>>(self, rows: impl Fn(&Play) -> I) -> Self {
         Self {
-            plays: self.plays.with_next_cues(cues),
+            plays: self.plays.with_rows(rows),
             ..self
         }
     }
@@ -855,6 +854,17 @@ pub enum Command {
     /// start order. A play that is not there, does not play, or has chase timing is a
     /// harmless no-op.
     Back { play: PlayId },
+    /// Go in the row of Go and Back at `level` of a play (A 147): the cue stack `look`, which
+    /// a cue of the play refers to at this level, starts its next cue, after the last cue
+    /// Cue 1, from the next frame with the Fade in of the cue (A 55, A 56). Each row below it
+    /// starts again with Cue 1 (A 60). The play becomes the latest (M17). Level 0 is the row
+    /// of the cue stack of the play. A play that does not play, a row that does not step
+    /// `look`, or a cue stack with chase timing is a harmless no-op.
+    GoRow { play: PlayId, level: u8, look: u16 },
+    /// Back in the row of Go and Back at `level` of a play (A 147): the cue stack `look`
+    /// starts the cue before, before Cue 1 the last cue, as Go in the row does. The play
+    /// keeps its start order.
+    BackRow { play: PlayId, level: u8, look: u16 },
     /// Stop a play under the Mixer's end rule ([`MixRules`]): kept, or ended. A kept or
     /// ended play is a harmless no-op.
     StopLook { play: PlayId },
@@ -987,6 +997,8 @@ impl Command {
             | Self::SetPlayLevel { .. }
             | Self::Go { .. }
             | Self::Back { .. }
+            | Self::GoRow { .. }
+            | Self::BackRow { .. }
             | Self::StopLook { .. }
             | Self::ReleaseHold { .. }
             | Self::BeginUpdate
@@ -1119,16 +1131,20 @@ pub enum EngineCommand {
         play: PlayId,
         level: u8,
     },
-    /// From this frame `play` of a cue stack with cue timing and `cues` cues fades to its
-    /// next cue, after the last cue to Cue 1, and it becomes the latest (A 55, A 56, M17).
+    /// From this frame the row `row` of `play`, whose cue stack has cue timing and `cues`
+    /// cues, fades to its next cue, after the last cue to Cue 1, and the play becomes the
+    /// latest (A 55, A 56, A 147, M17). The tick applies it only while the row steps the cue
+    /// stack of `row`.
     Go {
         play: PlayId,
+        row: CueRow,
         cues: u16,
     },
-    /// From this frame `play` of a cue stack with cue timing and `cues` cues fades to the
-    /// cue before, before Cue 1 to the last cue (A 55, A 56).
+    /// From this frame the row `row` of `play`, whose cue stack has cue timing and `cues`
+    /// cues, fades to the cue before, before Cue 1 to the last cue (A 55, A 56, A 147).
     Back {
         play: PlayId,
+        row: CueRow,
         cues: u16,
     },
     /// `play` stops, if it plays: from this frame its channels go to the value below in
@@ -1356,17 +1372,17 @@ impl State {
                 plays.set_level(play, level);
                 State { plays, ..state }
             }
-            EngineCommand::Go { play, cues } => {
+            EngineCommand::Go { play, row, cues } => {
                 let mut plays = state.plays;
-                if plays.go(play, cues, state.now, state.order) {
+                if plays.go(play, (row.level, cues), state.now, state.order) {
                     State { plays, ..held }
                 } else {
                     state
                 }
             }
-            EngineCommand::Back { play, cues } => {
+            EngineCommand::Back { play, row, cues } => {
                 let mut plays = state.plays;
-                plays.back(play, cues, state.now);
+                plays.back(play, (row.level, cues), state.now);
                 State { plays, ..state }
             }
             EngineCommand::FadeOut { play, time } => {

@@ -1,7 +1,7 @@
 import { createEffect, createMemo, createSignal, For, Index, Show, type Accessor, type Signal } from "solid-js";
 import { Portal } from "solid-js/web";
 import type { Engine } from "./engine";
-import type { Button as Placed, ChaseOrder, Command, GridCell, HeldPress, Play, Playback, Press, PriorityLevel, Reading, Reply, Speed, StackTiming, When } from "./engine-api";
+import type { Button as Placed, ChaseOrder, Command, GridCell, HeldPress, Play, PlayId, Playback, Press, PriorityLevel, Reading, Reply, Speed, StackTiming, When } from "./engine-api";
 import { commandError, inputTarget, masterLevel, masterName, masterPercent, Unread } from "./PlaybackControls";
 import { cellName, fixturesOf, percentOf, sameCell, secondsFault, usedBy, wordOf } from "./Programmer";
 import { sizeFault } from "./Patch";
@@ -121,6 +121,27 @@ function CueText(props: Cue) {
   );
 }
 
+/** The groups "Active cue" and "Next cue" of a row of Go and Back, on one line: the next cue only when Go starts a cue (A 58, A 146). */
+function CueLine(props: { active: Cue; next: Cue | undefined }) {
+  return (
+    <div class="execute-cues">
+      <div class="execute-active" role="group" aria-label="Active cue">
+        <CueText {...props.active} />
+      </div>
+      <Show when={props.next}>
+        {(next) => (
+          <div class="execute-next" role="group" aria-label="Next cue">
+            <CueText {...next()} />
+          </div>
+        )}
+      </Show>
+    </div>
+  );
+}
+
+/** A row of Go and Back of a play (A 147): its play, its level, 0 for the row of the cue stack of the play, the cue stack that it steps and its name, its active cue and its next cue. */
+type StepRowCues = { play: PlayId; level: number; look: number; name: string; active: Cue; next: Cue | undefined };
+
 /** The tools of the desk: Arrange, and the tools of Execute: Move, as the MOVE key of MagicQ, Cue stack options, as SET in MagicQ (A 27), Remove and Used by (A 62). */
 type Tool = "arrange" | "move" | "options" | "remove" | "usedBy";
 
@@ -166,6 +187,8 @@ type OptionField = "columns" | "rows" | "fadeOut" | "soloGroup" | `fadeIn ${numb
  * Go starts a cue stack that is stopped with Cue 1. Back does nothing then.
  * While the cue stack runs, the cell also has the group "Active cue" with the cue that the last Go or Back started and its note (A 58),
  * and beside it the group "Next cue" with the cue that Go starts next and its note. After the last cue the next cue is Cue 1 (A 146).
+ * Each row of Go and Back is a group with the name of the cue stack that it steps: first the row of the cue stack of the cell. While the cue stack runs, one row follows
+ * for each level of reference to a cue stack with Cue timing whose cue is active, with its own Go, Back, "Active cue" and "Next cue". Go and Back of a row step only its cue stack (A 147).
  * The setting "Order" gives the sequence of the cues: Loop, One time, Ping-pong or Random (A 52). A new cue stack has Loop.
  * The setting "Speed" gives Half, Normal or Double (A 132). A new cue stack has Normal. At Half the Fade in and the Hold of each cue take twice as long, at Double half as long. The fields of the cues keep the times that you typed.
  * The field "Default Fade out" gives the Fade out of each new cue stack (A 41).
@@ -253,23 +276,31 @@ export function Execute(props: { engine: Engine; mode: Signal<Mode | undefined>;
   /** Whether the cue stack `look` has Cue timing: its cell has Go and Back (A 54). */
   const stepsCues = (look: number) => props.engine.picture()?.timings.find((each) => each.look === look)?.timing === "Cue";
   /**
-   * The cues of the groups "Active cue" and "Next cue" of the cue stack `look`, each with its note: the cue of its play (A 58), and the cue that the engine reports as next,
-   * the cue that Go starts (A 146). The play has no next cue when Go starts no cue, for example while it waits for its Start. `undefined` when the cell has no such groups.
+   * The rows of Go and Back of the cue stack `look` while it runs, as the engine reports them for its play: the row of the cue stack first, then the row of each level of reference
+   * to a cue stack with Cue timing whose cue is active (A 147). Each row has the cue of the groups "Active cue" and "Next cue" with its note: the cue of its play (A 58), and
+   * the cue that the engine reports as next, the cue that Go starts (A 146). A row has no next cue when Go starts no cue, for example while the play waits for its Start.
+   * The list is empty when the cell has no such groups.
    */
-  const cuesOf = (look: number): { active: Cue; next: Cue | undefined } | undefined => {
+  const rowsOf = (look: number): StepRowCues[] => {
     const play = runs(look)[0];
-    if (play === undefined || !stepsCues(look)) return undefined;
-    const rows = props.engine.picture()?.looks.filter((each) => each.look === look) ?? [];
-    const cueAt = (cue: number): Cue => {
-      const row = rows[cue - 1];
-      return { cue, note: row !== undefined && "cue" in row ? row.cue.note : "" };
-    };
-    return { active: cueAt(play.cue), next: play.next === null ? undefined : cueAt(play.next) };
+    if (play === undefined || !stepsCues(look)) return [];
+    const looks = props.engine.picture()?.looks ?? [];
+    return play.rows.map((row, level) => {
+      const cues = looks.filter((each) => each.look === row.look);
+      const cueAt = (cue: number): Cue => {
+        const saved = cues[cue - 1];
+        return { cue, note: saved !== undefined && "cue" in saved ? saved.cue.note : "" };
+      };
+      return { play: play.play, level, look: row.look, name: nameOf(row.look) ?? "", active: cueAt(row.cue), next: row.next === null ? undefined : cueAt(row.next) };
+    });
   };
   /** Go: the engine starts the next cue of the cue stack `look`. A cue stack that is stopped, or in its Fade out, starts with Cue 1 (A 56). */
   const go = (look: number) => void send([{ Go: { look } }]);
   /** Back: each play of the cue stack `look` that runs starts the cue before (A 56). */
   const back = (look: number) => void send(runs(look).map((each) => ({ Back: { play: each.play } })));
+  /** Go and Back in the row of a level of reference: only its cue stack starts its next cue or the cue before, and each row below it starts again with Cue 1 (A 147). */
+  const goRow = (row: StepRowCues) => void send([{ GoRow: { play: row.play, level: row.level, look: row.look } }]);
+  const backRow = (row: StepRowCues) => void send([{ BackRow: { play: row.play, level: row.level, look: row.look } }]);
   /** The name of the cue stack `look`. */
   const nameOf = (look: number | undefined): string | undefined => props.engine.picture()?.looks.find((each) => each.look === look)?.name;
   /** Why the desk refuses the removal of the cue stack `look`: a cue of another cue stack refers to it, for example "Cue stack 4 refers to Cue stack 3." (A 61), or another refusal. */
@@ -584,26 +615,24 @@ export function Execute(props: { engine: Engine; mode: Signal<Mode | undefined>;
                             <StackFader engine={props.engine} session={session} look={stack().look} name={stack().name} level={runs(stack().look)[0]?.level ?? 0} selects={selecting()} send={send} />
                           </Show>
                           <Show when={stepsCues(stack().look)}>
-                            <div class="execute-steps">
-                              <Button label="Go" {...offWith(off())} onPress={() => go(stack().look)} />
-                              <Button label="Back" {...offWith(off())} onPress={() => back(stack().look)} />
+                            <div class="execute-own" role="group" aria-label={stack().name}>
+                              <div class="execute-steps">
+                                <Button label="Go" {...offWith(off())} onPress={() => go(stack().look)} />
+                                <Button label="Back" {...offWith(off())} onPress={() => back(stack().look)} />
+                              </div>
+                              <Show when={rowsOf(stack().look)[0]}>{(row) => <CueLine active={row().active} next={row().next} />}</Show>
                             </div>
-                            <Show when={cuesOf(stack().look)}>
-                              {(cues) => (
-                                <div class="execute-cues">
-                                  <div class="execute-active" role="group" aria-label="Active cue">
-                                    <CueText {...cues().active} />
+                            <Index each={rowsOf(stack().look).slice(1)}>
+                              {(row) => (
+                                <div class="execute-level" role="group" aria-label={row().name}>
+                                  <div class="execute-steps">
+                                    <Button label="Go" {...offWith(off())} onPress={() => goRow(row())} />
+                                    <Button label="Back" {...offWith(off())} onPress={() => backRow(row())} />
                                   </div>
-                                  <Show when={cues().next}>
-                                    {(next) => (
-                                      <div class="execute-next" role="group" aria-label="Next cue">
-                                        <CueText {...next()} />
-                                      </div>
-                                    )}
-                                  </Show>
+                                  <CueLine active={row().active} next={row().next} />
                                 </div>
                               )}
-                            </Show>
+                            </Index>
                           </Show>
                         </div>
                       )}

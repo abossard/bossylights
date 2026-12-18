@@ -736,9 +736,9 @@ impl Looks {
         }
     }
 
-    /// The cues of the cue stack `look`, Cue 1 first, its order (A 52) and its Speed (A 132):
-    /// for its plan, and for each cue that refers to it (A 60).
-    fn cues_of(&self, look: u16) -> Result<(Vec<&Cue>, ChaseOrder, Speed), Refusal> {
+    /// The cues of the cue stack `look`, Cue 1 first, its order (A 52), its Speed (A 132) and
+    /// its timing (A 54): for its plan, and for each cue that refers to it (A 60).
+    fn cues_of(&self, look: u16) -> Result<(Vec<&Cue>, ChaseOrder, Speed, StackTiming), Refusal> {
         let cues = self
             .cue_stack(look)?
             .iter()
@@ -747,7 +747,12 @@ impl Looks {
                 Definition::Pattern(_) => None,
             })
             .collect();
-        Ok((cues, self.chase_order(look), self.speed(look)))
+        Ok((
+            cues,
+            self.chase_order(look),
+            self.speed(look),
+            self.timing(look),
+        ))
     }
 
     /// Already compiled against this revision's patch.
@@ -1057,7 +1062,7 @@ impl Looks {
             let plan = match &saved.definition {
                 Definition::Cue(_) => Plan::cues(
                     look,
-                    (self.timing(look), self.fade_out(look).duration()),
+                    self.fade_out(look).duration(),
                     &|look| self.cues_of(look),
                     patch,
                     room,

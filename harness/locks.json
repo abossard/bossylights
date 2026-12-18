@@ -204,7 +204,7 @@
   "e2e/workflows/chase.spec.ts": "f6c7550d9481008f67fe383eee33890119391f0ef801eb338c69193386b7d629",
   "e2e/workflows/cue-fade.spec.ts": "b4b23d9b48a7ce3e1b7dbb88606d3834ab555a2a76b211f4e533789e5675ea40",
   "e2e/workflows/cue-record.spec.ts": "a77ca601e396862eec3d859691f7018d5300f05e75c0f1408b15503347ef6123",
-  "e2e/workflows/cue-timing.spec.ts": "062cdb6221bf4696c0d8daf56c9ba258e2a59c293c05289428eeffd2050338ba",
+  "e2e/workflows/cue-timing.spec.ts": "4c34485a9b7272247aa18b9198942f9c983e657e11c2cf0c64473c5589c972c8",
   "e2e/workflows/desk-frame.spec.ts": "cb7f9f4e017a2c96aa7e3e8992857c01e180b7f8f3738892f220c77efdc3b125",
   "e2e/workflows/engine-once.spec.ts": "073780a7af00ce5b4d2d1014a8df74febad56bac53b816210834b33623585d7d",
   "e2e/workflows/exec-grid.spec.ts": "8dc3f66df5c759bdd03fea5798b64d24db66f0016441b7072d42aa48fb032a27",

@@ -7,8 +7,8 @@ use crate::publication::Hand;
 use crate::snapshot::{OutputHealth, Publication, Times};
 use crate::*;
 use engine_core::{
-    AtPress, ChannelSet, Elapsed, Fade, FadeStart, GRABS, GrabChange, GrabEntry, GrabStarts, Grabs,
-    Leaves, Offers, Progress, ROWS,
+    AtPress, ChannelSet, CueRow, Elapsed, Fade, FadeStart, GRABS, GrabChange, GrabEntry,
+    GrabStarts, Grabs, Leaves, Offers, Play, Progress, ROWS,
 };
 use rig::{FieldPlan, Words};
 
@@ -496,9 +496,10 @@ impl Ticker {
                     (EngineCommand::StopOnLaunch { launch, stop }, _) => {
                         self.stop_on_launch(launch, stop)
                     }
-                    (EngineCommand::Go { play, .. } | EngineCommand::Back { play, .. }, _) => {
-                        self.step(play, sent.command)
-                    }
+                    (
+                        EngineCommand::Go { play, row, .. } | EngineCommand::Back { play, row, .. },
+                        _,
+                    ) => self.step(play, row, sent.command),
                     (_, Brings::Reroute(_, _) | Brings::Probe(_)) => {}
                     (command, _) => self.apply(command),
                 }
@@ -588,19 +589,20 @@ impl Ticker {
                     ref plans,
                     ..
                 } = *self;
-                // The cue that Go starts next in each play, from the plan that it plays (A 146).
-                let cue_steps = |play: PlayId| {
+                // The rows of Go and Back of each play, each with the cue that Go starts next in
+                // it, from the plan that it plays (A 146, A 147).
+                let rows = |&Play { play, steps, .. }: &Play| {
                     plans
-                        .get(play.slot())?
-                        .as_ref()
-                        .filter(|version| version.play == play)?
-                        .plan
-                        .cue_steps()
+                        .get(play.slot())
+                        .and_then(Option::as_ref)
+                        .filter(|version| version.play == play)
+                        .into_iter()
+                        .flat_map(move |version| version.plan.rows(steps))
                 };
                 hand.fill(
                     asked,
                     Publication {
-                        state: state.with_next_cues(cue_steps),
+                        state: state.with_rows(rows),
                         universes: *universes,
                         held,
                         holds,
@@ -723,19 +725,28 @@ impl Ticker {
         }
     }
 
-    /// A Go or Back of `play`, if it plays: first the output now, from which its next cue
-    /// fades (A 55).
-    fn step(&mut self, play: PlayId, command: EngineCommand) {
+    /// A Go or Back in the row `row` of `play`, if it plays and its plan has this row with the
+    /// cue stack of `row` now (A 147): first the output now, from which its next cue fades
+    /// (A 55). A row that its play no longer shows does not step.
+    fn step(&mut self, play: PlayId, row: CueRow, command: EngineCommand) {
         let slot = play.slot();
+        let shows = |now: Play| {
+            self.plans
+                .get(slot)
+                .and_then(Option::as_ref)
+                .filter(|version| version.play == play)
+                .and_then(|version| version.plan.rows(now.steps).nth(usize::from(row.level)))
+                .is_some_and(|shown| shown.look == row.look)
+        };
         if self
             .state
             .play_at(slot)
-            .is_some_and(|now| now.play == play && now.steps())
+            .is_some_and(|now| now.play == play && now.steps() && shows(now))
             && let Some(pressed) = self.pressed.get_mut(slot)
         {
             pressed.take(slot, &self.channels, &self.played[..]);
+            self.apply(command);
         }
-        self.apply(command);
     }
 
     /// Freeze this source's sample at the event, even when a higher priority level covers it.
@@ -757,7 +768,7 @@ impl Ticker {
             && version.plan.offer(
                 (at, version.usage),
                 (since, play.at_once),
-                (play.step, pressed, &mut self.unclaimed[..]),
+                (play.steps, pressed, &mut self.unclaimed[..]),
                 (targets, scratch),
                 |_, _, _| {},
             )
@@ -1275,7 +1286,7 @@ impl Ticker {
                     version.plan.offer(
                         (at, version.usage),
                         (since, play.at_once),
-                        (play.step, pressed, &mut unclaimed[..]),
+                        (play.steps, pressed, &mut unclaimed[..]),
                         (targets, &mut *scratch),
                         |field, word, fade| {
                             offers.play(slot, field, word, Fade { fade_out, ..fade });

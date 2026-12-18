@@ -168,7 +168,7 @@ main[data-edge="danger"]::after {
   margin: 0;
 }
 
-.pane[data-size="strip"] :is(.add-group-master, .execute-tools, .execute-controls, .execute-row:not(:first-child), .k-pick-after, .execute-cues, .execute-tempo, .patch-grid, .programmer-grid, .frame) {
+.pane[data-size="strip"] :is(.add-group-master, .execute-tools, .execute-controls, .execute-row:not(:first-child), .k-pick-after, .execute-cues, .execute-level, .execute-tempo, .patch-grid, .programmer-grid, .frame) {
   display: none;
 }
 
@@ -690,6 +690,11 @@ main[data-edge="danger"]::after {
   white-space: normal;
 }
 
+/* The row of Go and Back of the cue stack of the cell: its Go, its Back and its cues take their places in the grid of the button (A 147). */
+.execute-own {
+  display: contents;
+}
+
 /* Go and Back of a cue stack with cue timing, one above the other, beside its button or fader (A 54). */
 .execute-steps {
   display: flex;
@@ -703,18 +708,36 @@ main[data-edge="danger"]::after {
 }
 
 /* Go and Back of a button in a cell: a row of their own below the name, so that the name has the full width of the button (A 95). */
-.pane:not([data-size="strip"]) .execute-button:has(> .k-btn ~ .execute-steps) {
+.pane:not([data-size="strip"]) .execute-button:has(> .k-btn ~ .execute-own) {
   grid-template-columns: minmax(0, 1fr);
   grid-template-rows: minmax(0, 1fr) var(--steps-row) var(--active-row);
 }
 
-.pane:not([data-size="strip"]) .execute-button:has(> .k-btn ~ .execute-steps) > .execute-steps {
+.pane:not([data-size="strip"]) .execute-button:has(> .k-btn ~ .execute-own) > .execute-own > .execute-steps {
   grid-area: 2 / 1;
   flex-direction: row;
 }
 
-.pane:not([data-size="strip"]) .execute-button:has(> .k-btn ~ .execute-steps) > .execute-cues {
+.pane:not([data-size="strip"]) .execute-button:has(> .k-btn ~ .execute-own) > .execute-own > .execute-cues {
   grid-area: 3 / 1;
+}
+
+/* The row of each level of reference: Go and Back side by side, and the line of its active cue and its next cue below them, across the full width of the button,
+   below the rows above it (A 147). */
+.execute-level {
+  display: grid;
+  grid-column: 1 / -1;
+  grid-template-rows: var(--steps-row) var(--active-row);
+  min-width: 0;
+}
+
+.execute-level > .execute-steps {
+  grid-area: 1 / 1;
+  flex-direction: row;
+}
+
+.execute-level > .execute-cues {
+  grid-area: 2 / 1;
 }
 
 .pane:not([data-size="strip"]) .execute-steps > .k-btn {
@@ -832,30 +855,30 @@ main[data-edge="danger"]::after {
   white-space: nowrap;
 }
 
-.pane:not([data-size="strip"]) .execute-button > .k-fader ~ .execute-steps {
+.pane:not([data-size="strip"]) .execute-button > .k-fader ~ .execute-own > .execute-steps {
   grid-area: 2 / 3;
 }
 
-.pane:not([data-size="strip"]) .execute-button > .k-fader ~ .execute-cues {
+.pane:not([data-size="strip"]) .execute-button > .k-fader ~ .execute-own > .execute-cues {
   grid-area: 3 / 1 / 4 / -1;
 }
 
-.pane:not([data-size="strip"]) .execute-button > .k-fader:has(~ .execute-steps) > .k-fader-track {
+.pane:not([data-size="strip"]) .execute-button > .k-fader:has(~ .execute-own) > .k-fader-track {
   grid-row: 2;
 }
 
 /* A button that is narrower than the track, the value, Go and Back at their full size, for example in a cell of 1 by 1:
    the track is narrower, and the value, Go and Back are smaller, so that each one shows in full (A 96). */
 @container (width < 114px) {
-  .pane:not([data-size="strip"]) .execute-button > .k-fader:has(~ .execute-steps) > .k-fader-track {
+  .pane:not([data-size="strip"]) .execute-button > .k-fader:has(~ .execute-own) > .k-fader-track {
     width: 12px;
   }
 
-  .pane:not([data-size="strip"]) .execute-button > .k-fader:has(~ .execute-steps) > .k-fader-value .k-status-label {
+  .pane:not([data-size="strip"]) .execute-button > .k-fader:has(~ .execute-own) > .k-fader-value .k-status-label {
     font-size: var(--display-sm);
   }
 
-  .pane:not([data-size="strip"]) .execute-button > .k-fader ~ .execute-steps > .k-btn {
+  .pane:not([data-size="strip"]) .execute-button > .k-fader ~ .execute-own > .execute-steps > .k-btn {
     font-size: 11px;
   }
 }

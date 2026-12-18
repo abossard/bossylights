@@ -238,11 +238,11 @@ async function expectGoBack(page: Page, name: string, timing: Timing) {
 const fixtureOf = (page: Page, fixture: string) =>
   page.getByRole("region", { name: "Programmer" }).getByRole("group", { name: "Fixtures", exact: true }).getByRole("button", { name: fixture, exact: true });
 
-/** In the programmer, presses the button of the Mover and moves each fader of `faders` to its percent. The programmer has control: the output sends `lit`. */
-async function program(page: Page, engine: string, debug: Locator, faders: Array<[string, number]>, lit: Lit) {
+/** In the programmer, presses the button of `fixture`, the Mover at first, and moves each fader of `faders` to its percent. The programmer has control: the output sends `lit`. */
+async function program(page: Page, engine: string, debug: Locator, faders: Array<[string, number]>, lit: Lit, fixture = "Mover") {
   await useLayout(page, "Programmer");
   const programmer = page.getByRole("region", { name: "Programmer" });
-  await toggle(fixtureOf(page, "Mover"), true);
+  await toggle(fixtureOf(page, fixture), true);
   for (const [fader, percent] of faders) await faderTo(programmer, fader, percent);
   await expectOutput(engine, debug, lit);
 }
@@ -393,10 +393,11 @@ function changeOf(frames: Frame[], device: string, after: number): number {
  * does not hold goes to the value below, 0. Then each channel stays at the value of the cue until the frame before the next step, or until `end`: the cue stack waits.
  * When the next step starts in the Fade in, the check of the fade reads only the frames before the next step, and the channel does not get the value of the cue.
  * The colour wheel jumps to the value of the cue at the frame of the step (M20).
+ * `cues` gives the values, the colour wheel and the Fade in of each cue: CUES at first. A step with the Fade in 0 s has no fade: each channel has the value of the cue from the frame of the step.
  */
-function stepChecks(recording: Recording, steps: Array<{ cue: number; at: number; start: Values }>, end: number): Checked[] {
+function stepChecks(recording: Recording, steps: Array<{ cue: number; at: number; start: Values }>, end: number, cues: Array<Pick<Cue, "values" | "wheel" | "fadeMs">> = CUES): Checked[] {
   return steps.flatMap(({ cue, at, start }, step) => {
-    const { values, wheel, fadeMs } = CUES[cue];
+    const { values, wheel, fadeMs } = cues[cue];
     const next = steps[step + 1]?.at;
     const until = next === undefined ? end : next - PERIOD / 2;
     const faded = at + fadeMs <= until;
@@ -404,8 +405,8 @@ function stepChecks(recording: Recording, steps: Array<{ cue: number; at: number
     return [
       ...ALL.flatMap((channel) => {
         const [fixture, name] = FADES[channel];
-        const fade = expectFade(fading, { fixture, channel: name, from: at, to: at + fadeMs, start: start[channel], end: values[channel], tolerance: { frames: 0, value: 1 } });
-        return faded ? [fade, expectValue(recording, { fixture, channel: name, from: at + fadeMs, to: until, value: values[channel] })] : [fade];
+        const fade = fadeMs > 0 ? [expectFade(fading, { fixture, channel: name, from: at, to: at + fadeMs, start: start[channel], end: values[channel], tolerance: { frames: 0, value: 1 } })] : [];
+        return faded ? [...fade, expectValue(recording, { fixture, channel: name, from: at + fadeMs, to: until, value: values[channel] })] : fade;
       }),
       expectValue(recording, { fixture: "Mover", channel: "Color wheel", from: at, to: until, value: wheel }),
     ];
@@ -701,6 +702,17 @@ const BLUE: Programmed = {
   wheel: 72,
 };
 
+/**
+ * Cue 2 of Cue stack 2 (REFER-GO-ROWS): the UV wash at 40%: 102 at 1/27. It holds no channel of the Mover, so with Cue timing the Mover goes to the value below (Q20),
+ * and its colour wheel goes to 0.
+ */
+const UV_LOW: Programmed = {
+  faders: [["Intensity", 40]],
+  lit: { "1/21": 5, "1/27": 102 },
+  values: { "Spot: Dimmer": 0, "Wash: Dimmer": 0, Red: 0, Green: 0, Blue: 0, White: 0, "UV wash": 102 },
+  wheel: 0,
+};
+
 /** Cue stack 3 after the change: Cue 1, Cue 2, and Cue 3, which refers to Cue stack 2. Each cue has the Fade in 0 s and the Hold 1 s, so each plays 1 s. */
 const CHANGED = [GREEN, LIGHT_BLUE, BLUE];
 
@@ -713,6 +725,12 @@ const REFER_FADE_MS = 500;
 const TARGET_CUES = [NEW_CUE, NEW_CUE, { ...NEW_CUE, note: "Verse" }];
 /** The Hold of each cue of Cue stack 3, in milliseconds: a new cue has the Hold 1 s (A 49). */
 const TARGET_HOLD_MS = 1000;
+/** REFER-GO-ROWS: the Fade in of Cue 2 of Cue stack 3, which the operator types, and in milliseconds. Then the cues of Cue stack 3 in its options. */
+const ROW_FADE_IN = "1";
+const ROW_FADE_MS = 1000;
+const ROW_TARGET_CUES = TARGET_CUES.map((cue, at) => (at === 1 ? { ...cue, fadeIn: ROW_FADE_IN } : cue));
+/** REFER-GO-ROWS: the Rows of the button of Cue stack 4 (A 33), so that its cell has room for the row of each level. */
+const TALL = "3";
 
 /** What the desk shows when the engine refuses a loop of references (A 61). */
 const LOOP = "A loop of cue stacks is not possible.";
@@ -908,9 +926,47 @@ function referChecks(recording: Recording, go: number, end: number, cues: Progra
   return checks;
 }
 
+/** REFER-GO-ROWS (A 147): the row of Go and Back of the cue stack `stack` in the cell of the cue stack `name`: a group with the name of `stack`. */
+const rowOf = (page: Page, name: string, stack: string) => cellOf(page, name).getByRole("group", { name: stack, exact: true });
+
+/** A row of Go and Back: the cue stack that it steps, the notes of its cues, and the index of its active cue. */
+type Row = { stack: string; notes: string[]; cue: number };
+
+/**
+ * REFER-GO-ROWS (A 147): checks the rows of Go and Back in the cell of the cue stack `name` while it runs. `rows` gives each row from the top. The first row is the row of the cue stack
+ * of the cell, and each next row is one level of reference to a cue stack with Cue timing. Each row is a group with the name of its cue stack and shows. It has one Go, one Back,
+ * the group "Active cue" with its cue and its note, and the group "Next cue" with the cue that its Go starts next (A 58, A 146). The cell has no other row, no other Go and no other Back.
+ */
+async function expectRows(page: Page, name: string, rows: Row[]) {
+  await useLayout(page, "Show");
+  const cell = cellOf(page, name);
+  const groups = cell.getByRole("group", { name: /^Cue stack \d+$/ });
+  await expect(groups).toHaveCount(rows.length);
+  for (const [at, { stack }] of rows.entries()) await expect(groups.nth(at)).toHaveAccessibleName(stack);
+  for (const press of ["Go", "Back"] as const) await expect(cell.getByRole("button", { name: press, exact: true })).toHaveCount(rows.length);
+  for (const { stack, notes, cue } of rows) {
+    const row = rowOf(page, name, stack);
+    await expect(row).toBeVisible();
+    for (const press of ["Go", "Back"] as const) await expect(row.getByRole("button", { name: press, exact: true })).toHaveCount(1);
+    await expect(row.getByRole("group", { name: "Active cue", exact: true })).toHaveText(cueText(cue, notes));
+    await expect(row.getByRole("group", { name: "Next cue", exact: true })).toHaveText(cueText((cue + 1) % notes.length, notes));
+  }
+}
+
+/** REFER-GO-ROWS: the cue stack of each level, with the notes of its cues: Cue stack 4, Cue stack 3, which Cue 2 of Cue stack 4 refers to, and Cue stack 2, which Cue 3 of Cue stack 3 refers to. */
+const LEVELS = [
+  { stack: "Cue stack 4", notes: PARENT_NOTES },
+  { stack: "Cue stack 3", notes: TARGET_CUES.map(({ note }) => note) },
+  { stack: "Cue stack 2", notes: ["", ""] },
+];
+
+/** The rows of the cell of Cue stack 4 when the row of each level has the active cue index of `cues`, from the top. */
+const rowsAt = (cues: number[]): Row[] => cues.map((cue, level) => ({ ...LEVELS[level], cue }));
+
 /**
  * Starts Cue stack 4 with cue timing alone with its button: Cue 1 holds its own values, ORANGE. After 1 s the operator presses Go: Cue 2 refers to Cue stack 3 (A 60),
- * and the group "Active cue" shows "Cue 2: Chorus" (A 58). Cue 2 plays Cue stack 3 with the cues `cues`: the debug mode shows the values of each cue after its fade and before its end.
+ * and the group "Active cue" shows "Cue 2: Chorus" (A 58). Cue stack 3 has Chase timing, so the cell gets no row for it (A 147).
+ * Cue 2 plays Cue stack 3 with the cues `cues`: the debug mode shows the values of each cue after its fade and before its end.
  * Each check of the debug mode costs the engine some frames for the presses on the layout buttons, so the first one is at 0.6 of the time of a cue: the fourth one is still in its cue.
  * The test checks each frame at the fake DDP device `device`. Then its button stops it: its Fade out is 0 s, so the output is at rest at once.
  */
@@ -927,6 +983,7 @@ async function runsRefer(page: Page, { engine, clock, recording }: Desk, debug: 
   await useLayout(page, "Show");
   await stepOf(page, "Cue stack 4", "Go").click();
   await expectActive(page, "Cue stack 4", 1, PARENT_NOTES);
+  await expectRows(page, "Cue stack 4", rowsAt([1]));
   await clock.advance(TARGET_HOLD_MS * 0.6);
   await expectOutput(engine, debug, cues[0].lit);
   for (let step = 1; step <= 3; step += 1) {
@@ -943,6 +1000,76 @@ async function runsRefer(page: Page, { engine, clock, recording }: Desk, debug: 
   await toggle(button, false);
   await expectOutput(engine, debug, REST);
   await expectActive(page, "Cue stack 4", null, PARENT_NOTES);
+}
+
+/**
+ * REFER-GO-ROWS: the presses after the start of Cue stack 4, when Cue stack 3 and Cue stack 2 have Cue timing. Each press is on Go or Back in the row of the cue stack `row`.
+ * `cues` gives the active cue index of each row that then shows, from the top: Cue stack 4, then each level. `cue` gives the values at the output after the fade, and `fadeMs` the time of the fade.
+ */
+const ROW_PRESSES: Array<{ row: string; press: "Go" | "Back"; cues: number[]; cue: Programmed; fadeMs: number }> = [
+  // Go of Cue stack 4: Cue 2 refers to Cue stack 3. Its row shows with Cue 1, and Cue 1 of Cue stack 3 fades in the Fade in 0.5 s of Cue 2 (A 63).
+  { row: "Cue stack 4", press: "Go", cues: [1, 0], cue: GREEN, fadeMs: REFER_FADE_MS },
+  // Go of Cue stack 3: Cue 2 fades in its Fade in 1 s (A 55).
+  { row: "Cue stack 3", press: "Go", cues: [1, 1], cue: LIGHT_BLUE, fadeMs: ROW_FADE_MS },
+  // Go of Cue stack 3: Cue 3 refers to Cue stack 2. Its row shows with Cue 1.
+  { row: "Cue stack 3", press: "Go", cues: [1, 2, 0], cue: BLUE, fadeMs: 0 },
+  // Go, Back and Go of Cue stack 2: Cue 2, Cue 1 and Cue 2 again. Cue 2 holds only the UV wash.
+  { row: "Cue stack 2", press: "Go", cues: [1, 2, 1], cue: UV_LOW, fadeMs: 0 },
+  { row: "Cue stack 2", press: "Back", cues: [1, 2, 0], cue: BLUE, fadeMs: 0 },
+  { row: "Cue stack 2", press: "Go", cues: [1, 2, 1], cue: UV_LOW, fadeMs: 0 },
+  // Go of Cue stack 3 on Cue 3, its last cue, starts Cue 1 (A 56). Cue 3 is not active, so the row of Cue stack 2 goes away.
+  { row: "Cue stack 3", press: "Go", cues: [1, 0], cue: GREEN, fadeMs: 0 },
+  // Back of Cue stack 3 on Cue 1 starts Cue 3, its last cue (A 56). The row of Cue stack 2 shows again, and Cue stack 2 starts with Cue 1 again (A 60).
+  { row: "Cue stack 3", press: "Back", cues: [1, 2, 0], cue: BLUE, fadeMs: 0 },
+  // Go of Cue stack 4 on Cue 2, its last cue, starts Cue 1 (A 56). Cue 2 is not active, so the rows of Cue stack 3 and Cue stack 2 go away.
+  { row: "Cue stack 4", press: "Go", cues: [0], cue: ORANGE, fadeMs: 0 },
+  // Back of Cue stack 4 on Cue 1 starts Cue 2, its last cue (A 56). The row of Cue stack 3 shows again, and Cue stack 3 starts with Cue 1 again (A 60).
+  { row: "Cue stack 4", press: "Back", cues: [1, 0], cue: GREEN, fadeMs: REFER_FADE_MS },
+];
+
+/**
+ * REFER-GO-ROWS (A 147, owner 2026-12-14 and 2026-12-17): starts Cue stack 4 with its button: Cue 1, ORANGE, and its cell has only its own row. Then the operator presses Go and Back
+ * in the rows of `ROW_PRESSES`. A cue stack with Cue timing that a cue refers to waits for Go and Back of its own row: after each press the desk advances 3 s, more than the Hold 1 s
+ * of each cue, and the cue stays. After each press and after the 3 s, the cell has the row of each level whose cue is active, with its active cue and its next cue, and the debug mode
+ * shows the values of the cue. The own buttons of Cue stack 3 and Cue stack 2 stay off: a reference does not start them (owner, 2026-12-11). The test checks each frame at the fake
+ * DDP device `device`: each press fades each channel in the Fade in of the new cue from the values of the cue before it, and the colour wheel jumps (M20). Then its button stops it:
+ * the output is at rest, and the cell has only its own Go and Back.
+ */
+async function runsRows(page: Page, { engine, clock, recording }: Desk, debug: Locator, device: string, check: (checked: Checked) => void) {
+  const button = buttonOf(page, "Cue stack 4");
+  await expectActive(page, "Cue stack 4", null, PARENT_NOTES);
+  await clock.advance(100);
+  const before = await clock.now();
+  await toggle(button, true);
+  await expectRows(page, "Cue stack 4", rowsAt([0]));
+  await clock.advance(WAIT_MS);
+  await expectRows(page, "Cue stack 4", rowsAt([0]));
+  await expectOutput(engine, debug, ORANGE.lit);
+  const pressed: number[] = [];
+  for (const { row, press, cues, cue } of ROW_PRESSES) {
+    await useLayout(page, "Show");
+    pressed.push(await clock.now());
+    await rowOf(page, "Cue stack 4", row).getByRole("button", { name: press, exact: true }).click();
+    await expectRows(page, "Cue stack 4", rowsAt(cues));
+    await clock.advance(WAIT_MS);
+    await expectRows(page, "Cue stack 4", rowsAt(cues));
+    await expectOutput(engine, debug, cue.lit);
+    for (const name of ["Cue stack 3", "Cue stack 2"]) await expect(buttonOf(page, name), `${press} in the row of ${row} does not start the button of ${name}`).toHaveAttribute("aria-pressed", "false");
+  }
+  const end = await clock.now();
+  const frames = recording.read();
+  const cues = [{ ...ORANGE, fadeMs: 0 }, ...ROW_PRESSES.map(({ cue, fadeMs }) => ({ ...cue, fadeMs }))];
+  const times = [before, ...pressed].map((time) => jumpOf(frames.frames, device, time));
+  const steps = cues.map((_, step) => ({ cue: step, at: times[step], start: step === 0 ? BELOW : cues[step - 1].values }));
+  for (const checked of stepChecks(frames, steps, end, cues)) check(checked);
+  check(expectNoDroppedFrames(frames, { fixture: "Mover", channel: "Spot: Dimmer", from: before, to: end }));
+  await useLayout(page, "Show");
+  await expect(button).toHaveAttribute("aria-pressed", "true");
+
+  await toggle(button, false);
+  await expectOutput(engine, debug, REST);
+  await expectActive(page, "Cue stack 4", null, PARENT_NOTES);
+  await expectGoBack(page, "Cue stack 4", "Cue timing");
 }
 
 // CUE-GO-BACK (Q20, M3, M4): a cue stack is one kind of list with a timing setting (M3). Chase timing runs on time. Cue timing waits for Go, with Go, Back and
@@ -1001,7 +1128,12 @@ async function runsRefer(page: Page, { engine, clock, recording }: Desk, debug: 
 // for example, "Cue stack 4 refers to Cue stack 3.". The cue stack stays, and when it runs, it keeps on.
 // (A 62) Execute has the toggle button "Used by", as in the programmer (A 30). Press it, then the button of a cue stack: the region "Used by Cue stack 3" has one line for each cue
 // that refers to it, for example "Cue stack 4, Cue 2". The press does not start or stop the cue stack.
-test("set the Timing of Cue stack 1 to Cue timing in its options: Go and Back show in its cell in Execute, Cue stack 1 stays on Cue 1 until a press on Go or Back, each press fades each channel in the Fade in of the new cue, a channel that the new cue does not hold goes to the value below, and the colour wheel jumps; each Go makes Cue stack 1 the latest, so its colour takes control from a cue stack that started later; the show file keeps the timing; set Chase timing again: Go and Back go away and Cue stack 1 runs from cue to cue on time with the Fade in and the Hold of each cue; type a Note for each cue in the options: with Cue timing the cell of Cue stack 1 shows the active cue and its note while it runs, at each Go and Back, a stopped cue stack and Chase timing show none, and the show file keeps each note; the cell also shows the next cue and its note beside the active cue, after the last cue the next cue is Cue 1, and Go starts the cue that the cell shows as next, also Go from the last cue, which starts Cue 1 at the output; pick a cue stack in the list Refer to cue stack in the options: the new cue plays the values of that cue stack, also after a change to it, the engine refuses a loop of references and Remove of a cue stack that a cue refers to, Used by in Execute shows the cues that refer to a cue stack, and the show file keeps each reference; with a Fade out of 2 s, Go on the stopped Cue stack 1 starts Cue 1, Go on the running Cue stack 1 starts Cue 2, and Go in the Fade out starts Cue 1 again, also two presses in one turn of the page, and each press sends one Go command that names no play; each press on Remove, then on a button, sends one command that names no play and removes the cue stack in one engine frame, also while it runs or fades out, and the show file keeps the result", { tag: ["@ACTION-DECISION", "@CELL-NEXT-CUE", "@CUE-GO-BACK", "@CUE-NOTE", "@CUE-REFER", "@GO-STARTS-STACK", "@REMOVE-ONE-STEP", "@STACK-LABEL-FIT"] }, async ({ page, engine: ENGINE, show, reopen, network, clock, recording, check }, testInfo) => {
+// REFER-GO-ROWS (owner, 2026-12-14 and 2026-12-17, A 147): a cue that refers to a cue stack with Cue timing waits for Go and Back of its own row. After the show file opens again,
+// the operator gives Cue stack 2 a second cue, the UV wash at 40%, and sets Cue timing for Cue stack 2 and Cue stack 3. Cue stack 4 refers to Cue stack 3, and Cue stack 3 refers to
+// Cue stack 2: 2 levels. The cell of Cue stack 4 gets one more row of Go and Back for each level, each with its active cue and its next cue, and a row shows only while its cue is active.
+// Go and Back in a row step only its cue stack, and the cue stack waits there longer than the Hold of its cues. Go after the last cue starts Cue 1, Back on Cue 1 starts the last cue (A 56),
+// and a cue stack starts with Cue 1 each time the cue that refers to it starts (A 60). A cue stack with Chase timing that a cue refers to gets no row. The test reads each frame.
+test("set the Timing of Cue stack 1 to Cue timing in its options: Go and Back show in its cell in Execute, Cue stack 1 stays on Cue 1 until a press on Go or Back, each press fades each channel in the Fade in of the new cue, a channel that the new cue does not hold goes to the value below, and the colour wheel jumps; each Go makes Cue stack 1 the latest, so its colour takes control from a cue stack that started later; the show file keeps the timing; set Chase timing again: Go and Back go away and Cue stack 1 runs from cue to cue on time with the Fade in and the Hold of each cue; type a Note for each cue in the options: with Cue timing the cell of Cue stack 1 shows the active cue and its note while it runs, at each Go and Back, a stopped cue stack and Chase timing show none, and the show file keeps each note; the cell also shows the next cue and its note beside the active cue, after the last cue the next cue is Cue 1, and Go starts the cue that the cell shows as next, also Go from the last cue, which starts Cue 1 at the output; pick a cue stack in the list Refer to cue stack in the options: the new cue plays the values of that cue stack, also after a change to it, the engine refuses a loop of references and Remove of a cue stack that a cue refers to, Used by in Execute shows the cues that refer to a cue stack, and the show file keeps each reference; with a Fade out of 2 s, Go on the stopped Cue stack 1 starts Cue 1, Go on the running Cue stack 1 starts Cue 2, and Go in the Fade out starts Cue 1 again, also two presses in one turn of the page, and each press sends one Go command that names no play; each press on Remove, then on a button, sends one command that names no play and removes the cue stack in one engine frame, also while it runs or fades out, and the show file keeps the result; a cue that refers to a cue stack with Cue timing waits for Go and Back of its own row: the cell of the outer cue stack gets one more row of Go and Back for each level, each with its active cue and next cue, and each row shows only while its cue is active", { tag: ["@ACTION-DECISION", "@CELL-NEXT-CUE", "@CUE-GO-BACK", "@CUE-NOTE", "@CUE-REFER", "@GO-STARTS-STACK", "@REFER-GO-ROWS", "@REMOVE-ONE-STEP", "@STACK-LABEL-FIT"] }, async ({ page, engine: ENGINE, show, reopen, network, clock, recording, check }, testInfo) => {
   await page.goto(`/?engine=ws://${ENGINE}/api`);
   await expect(page.getByTestId("status")).toHaveText("connected");
   /** Each command that the page sends for a press on Remove, then on a button, whatever the state of the cue stack and the answer of the engine (REMOVE-ONE-STEP). */
@@ -1294,6 +1426,43 @@ test("set the Timing of Cue stack 1 to Cue timing in its options: Go and Back sh
 
   // Start Cue stack 4 alone and press Go: each frame is the same as before, from the references in the show file.
   await runsRefer(page, again, debugAgain, device.name, check, CHANGED);
+
+  // REFER-GO-ROWS: give Cue stack 2 a second cue with Record in its options: the UV wash at 40%. Set Cue timing for Cue stack 2: its own cell gets Go and Back (A 54).
+  await program(page, again.engine, debugAgain, UV_LOW.faders, UV_LOW.lit, "UV wash");
+  const lowest = await optionsOf(page, "Cue stack 2");
+  await expectCues(lowest, [NEW_CUE]);
+  await lowest.getByRole("button", { name: "Record", exact: true }).click();
+  await expectCues(lowest, [NEW_CUE, NEW_CUE]);
+  await lowest.getByRole("radiogroup", { name: "Timing", exact: true }).getByRole("radio", { name: "Cue timing", exact: true }).click();
+  await expectTiming(lowest, "Cue timing");
+  await toggle(optionsButton(page), false);
+  await useLayout(page, "Programmer");
+  await expect(fixtureOf(page, "UV wash")).toHaveAttribute("aria-pressed", "false");
+  await expectOutput(again.engine, debugAgain, REST);
+
+  // Set Cue timing for Cue stack 3, and type the Fade in 1 s for its Cue 2. Give the button of Cue stack 4 3 rows (A 33). No cue stack starts, and the desk refuses nothing.
+  const middle = await optionsOf(page, "Cue stack 3");
+  await middle.getByRole("radiogroup", { name: "Timing", exact: true }).getByRole("radio", { name: "Cue timing", exact: true }).click();
+  await expectTiming(middle, "Cue timing");
+  await setField(middle, 2, "Fade in", ROW_FADE_IN);
+  await expectCues(middle, ROW_TARGET_CUES);
+  await expectRefers(middle, [null, null, "Cue stack 2"]);
+  await toggle(optionsButton(page), false);
+  const outer = await optionsOf(page, "Cue stack 4");
+  const tall = outer.getByLabel("Rows", { exact: true });
+  await tall.fill(TALL);
+  await tall.press("Enter");
+  await expect(tall).toHaveValue(TALL);
+  await expect(alertOf(page)).toHaveCount(0);
+  await toggle(optionsButton(page), false);
+  for (const name of ["Cue stack 2", "Cue stack 3", "Cue stack 4"]) {
+    await expectGoBack(page, name, "Cue timing");
+    await expect(buttonOf(page, name)).toHaveAttribute("aria-pressed", "false");
+  }
+  await expectOutput(again.engine, debugAgain, REST);
+
+  // Start Cue stack 4 alone and press Go and Back in the row of each level: each cue stack waits for its own row, each row shows only while its cue is active. Each frame.
+  await runsRows(page, again, debugAgain, device.name, check);
 
   // Press Remove, then the button of Cue stack 4: no cue refers to it, so the desk removes it (A 31), and the Used by list of Cue stack 3 is empty at once (A 62).
   // Then no cue refers to Cue stack 3: Remove of Cue stack 3 removes it, and the Used by list of Cue stack 2 is empty. The output stays at rest.

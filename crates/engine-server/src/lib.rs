@@ -1559,7 +1559,7 @@ fn shown_cue<'a>(picture: &'a Picture, play: &Play) -> Option<(u16, u16, &'a Cue
         PlayState::Kept | PlayState::Waiting { .. } => None,
     };
     let plan = picture.source.upgrade()?.plan(play.look).ok()?;
-    let (stack, at) = plan.shown_cue(play.step, since)?;
+    let (stack, at) = plan.shown_cue(play.steps, since)?;
     let number = u16::try_from(at).ok()?.checked_add(1)?;
     picture
         .looks

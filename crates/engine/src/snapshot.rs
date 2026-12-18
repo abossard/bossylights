@@ -46,6 +46,10 @@ pub struct Snapshot {
 
 /// What gives a channel its value at the output in one frame (M1).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[expect(
+    clippy::large_enum_variant,
+    reason = "the Why view asks for one origin at a time, off the tick thread"
+)]
 pub enum Origin {
     /// No cue stack and no programmer value: the channel shows its home value.
     Home,

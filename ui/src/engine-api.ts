@@ -18,7 +18,7 @@ at_once?: boolean,
  * How much of the intensity of the cue shows, 255 full when not given: the level
  * of the fader of the cue stack (A 45).
  */
-level?: number, } } | { "EndFadeIn": { play: PlayId, } } | { "SetPlayLevel": { play: PlayId, level: number, } } | { "Go": { look: number, } } | { "Back": { play: PlayId, } } | { "StopLook": { play: PlayId, } } | { "ReleaseHold": { play: PlayId, } } | { "SetOtherEnd": { other_end: OtherEnd, } } | { "SetInternalTempo": { bpm: Bpm, } } | { "SetTempoSource": { source: "Number" | "Audio" | "VirtualDJ", } } | "TapTempo" | "ReleaseTempo";
+level?: number, } } | { "EndFadeIn": { play: PlayId, } } | { "SetPlayLevel": { play: PlayId, level: number, } } | { "Go": { look: number, } } | { "Back": { play: PlayId, } } | { "GoRow": { play: PlayId, level: number, look: number, } } | { "BackRow": { play: PlayId, level: number, look: number, } } | { "StopLook": { play: PlayId, } } | { "ReleaseHold": { play: PlayId, } } | { "SetOtherEnd": { other_end: OtherEnd, } } | { "SetInternalTempo": { bpm: Bpm, } } | { "SetTempoSource": { source: "Number" | "Audio" | "VirtualDJ", } } | "TapTempo" | "ReleaseTempo";
 
 export type ChannelNumbers = { universe: number, address: number, };
 
@@ -439,16 +439,13 @@ start: number,
  */
 level: number, 
 /**
- * The cue that the play shows, counted from 1 as in the commands: the picture shows
- * it (A 58).
+ * Each row of Go and Back, from the row of its cue stack, with its active cue and the
+ * cue that Go starts next, counted from 1 as in the commands: the picture shows them
+ * (A 58, A 146, A 147). A play of a cue stack with chase timing has none. Only a
+ * picture has them: the tick sets them from the plan of the play when it publishes the
+ * state ([`Plays::with_rows`]).
  */
-cue: number, 
-/**
- * The cue that Go starts next, counted from 1 as in the commands: the picture shows it
- * (A 146). `None` when Go starts no cue. Only a picture has it: the tick sets it from
- * the plan of the play when it publishes the state ([`Plays::with_next_cues`]).
- */
-next: number | null, };
+rows: Array<{ look: number, cue: number, next: number | null }>, };
 
 export type PriorityLevel = "Low" | "Normal" | "High";
 
