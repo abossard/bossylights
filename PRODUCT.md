@@ -37,4 +37,4 @@ The operator can do this, in one desktop app on macOS:
 - The desk is always live. It has no edit mode.
 - Each term in the UI is in `GLOSSARY.md`.
 
-The decisions behind this page are in `DECISIONS.md`. The work is in `PLAN.md`.
+The decisions behind this page are in `DECISIONS.md` and `decisions/`. The work is in `plan/`.

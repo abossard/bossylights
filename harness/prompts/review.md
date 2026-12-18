@@ -8,7 +8,7 @@ Your job: review the change for this item. You are the last check before the scr
 
 {FEEDBACK}
 
-The decisions and assumptions of the build agent that are not in the item text or in `DECISIONS.md` (also in `harness/out/{ID}/decisions.md`):
+The decisions and assumptions of the build agent that are not in the item text, `DECISIONS.md` or `decisions/` (also in `harness/out/{ID}/decisions.md`):
 {DECISIONS}
 
 The change is in `{DIFF}`. The tests of the item: {FILES}. The full test run passed. Do not run the suite again: the script ran it once. Its evidence is the latest test report, with a picture and the DMX values of each step (the reporter in `playwright.config.ts` names its folder), and `harness/out/gate.log`.

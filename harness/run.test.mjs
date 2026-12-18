@@ -629,7 +629,7 @@ const cases = [
   {
     name: "a test item goes from scout to write-tests and review, and its gate runs each changed Rust test target once in the shared target folder",
     items: ["SPECS Move the Rust checks. (test item)"],
-    scenario: { "write-tests": [{ files: { "crates/rig/tests/patch.rs": "x", "crates/rig/tests/show/main.rs": "x", "crates/looks/tests/common/mod.rs": "x", "e2e/workflows/first.spec.ts": "check.mjs" } }], review: [pass] },
+    scenario: { "write-tests": [{ files: { "crates/rig/tests/patch.rs": "x", "crates/rig/tests/show/main.rs": "x", "crates/looks/tests/common/mod.rs": "x", "e2e/workflows/first.spec.ts": "check.mjs", "decisions/fx.md": "- A test decision. (A 156)\n" } }], review: [pass] },
     check: (r, out) => {
       assert.equal(out.status, 0, out.stderr);
       assert.deepEqual(r.plan(), { SPECS: true });
@@ -934,7 +934,7 @@ const steps = [
       const read = (path) => readFileSync(join(r.root, "harness/out/FIRST", path), "utf8");
       const list = "- A fade keeps its old time. Options: keep the time; reset the time. Why: The item does not say.\n- I assume one universe. Options: one; all. Why: The rig has one.";
       assert.equal(read("decisions.md"), `# The decisions of the build agent for FIRST\n\n${list}\n`);
-      assert.ok(read("review-prompt.md").includes(`not in the item text or in \`DECISIONS.md\` (also in \`harness/out/FIRST/decisions.md\`):\n${list}\n`));
+      assert.ok(read("review-prompt.md").includes(`not in the item text, \`DECISIONS.md\` or \`decisions/\` (also in \`harness/out/FIRST/decisions.md\`):\n${list}\n`));
       assert.match(read("write-code-prompt.md"), /into "decisions": what you decided or assumed, the options, and why\..*"decisions": \{"type": "array"/s);
       for (const phase of ["scout", "size-item", "write-tests"]) assert.doesNotMatch(read(`${phase}-prompt.md`), /decisions"/, phase);
     },
@@ -1114,7 +1114,7 @@ for (const c of gates) {
 // The gate of a push (DOCS-PUSH): a push that changes only the docs and the harness runs the harness tests and the browser tests that read a changed file.
 // Each other push runs the full suite. A test that names a file only in a comment does not read it. The harness tests print no line for longer than the limit of silence.
 const pushes = [
-  { name: "a push that changes only the docs and the harness runs the harness tests and the browser tests that read a changed file", files: { "DECISIONS.md": "- Two.\n", "PLAN-HISTORY.md": "- Old.\n", "harness/prompts/scout.md": "Scout.\n" }, docs: true, ran: ["e2e/workflows/decisions.spec.ts"] },
+  { name: "a push that changes only the docs and the harness runs the harness tests and the browser tests that read a changed file", files: { "DECISIONS.md": "- Two.\n", "decisions/fx.md": "- Three.\n", "PLAN-HISTORY.md": "- Old.\n", "harness/prompts/scout.md": "Scout.\n" }, docs: true, ran: ["e2e/workflows/decisions.spec.ts"] },
   { name: "a push that changes only the plan runs no browser test that names the plan in a comment", files: { "plan/sections/01.md": "## 1. Workflows\n\nNew text.\n" }, docs: true, ran: null },
   { name: "a push that changes only the plan, with an item in plan/_process/ and no step, fails", files: { "plan/_process/scout/01-0010-FIRST/task.md": "First workflow.\n", "plan/open/01-0010-FIRST/task.md": null }, want: 1, out: /^ERROR: only the item of the step that runs is in plan\/_process\/\. These items are there too: FIRST\.$/m },
   { name: "a push that also changes code runs the full suite", files: { "DECISIONS.md": "- Two.\n", "ui/main.ts": "x" }, docs: false, ran: ["e2e/workflows/decisions.spec.ts", "e2e/workflows/first.spec.ts"] },
@@ -1220,6 +1220,7 @@ const tools = [
   { name: "the change-locked-tests agent changes a locked test", role: "change-locked-tests", tool: "Edit", input: { file_path: "/repo/e2e/workflows/add-a-ddp-output.spec.ts" }, refused: false },
   { name: "the change-locked-tests agent does not write the implementation", role: "change-locked-tests", tool: "Edit", input: { file_path: "/repo/ui/src/main.tsx" }, refused: true },
   { name: "the test agent adds a decision", role: "write-tests", tool: "Edit", input: { file_path: "/repo/DECISIONS.md" }, refused: false },
+  { name: "the test agent adds a decision to a topic file", role: "write-tests", tool: "Edit", input: { file_path: "/repo/decisions/fx.md" }, refused: false },
   { name: "a worker does not change plan/", role: "write-code", tool: "Write", input: { file_path: "/repo/plan/open/03-0010-FIRST/task.md" }, refused: true },
   { name: "the scout writes its report and its notes in harness/out", role: "scout", tool: "Write", input: { file_path: "/repo/harness/out/scout/NOTES.md" }, refused: false },
   { name: "the test agent adds a term to the glossary", role: "write-tests", tool: "Edit", input: { file_path: "/repo/GLOSSARY.md" }, refused: false },
@@ -1256,7 +1257,7 @@ const usages = [
     name: "the sessions that got the prompt of the step, and their subagents, since the step started",
     files: {
       "claude/worker.jsonl": [answered("2026-12-11T05:00:00Z", "old", "claude-opus-5-5", 9000), said("2026-12-11T06:00:00Z", `Read the file \`${prompt}\``),
-        answered("2026-12-11T06:01:00Z", "a", "claude-opus-5-5", 300, [tool("Read", { file_path: "PLAN.md" })]), answered("2026-12-11T06:01:00Z", "a", "claude-opus-5-5", 300, [tool("Bash", { command: "git log --oneline -8" })]),
+        answered("2026-12-11T06:01:00Z", "a", "claude-opus-5-5", 300, [tool("Read", { file_path: "decisions/fx.md" })]), answered("2026-12-11T06:01:00Z", "a", "claude-opus-5-5", 300, [tool("Bash", { command: "git log --oneline -8" })]),
         answered("2026-12-11T06:02:00Z", "d", "claude-opus-5-5", 0, [tool("Edit", { file_path: "ui/src/main.tsx" })]), answered("2026-12-11T06:03:00Z", "e", "claude-opus-5-5", 0, [tool("Read", { file_path: "ui/src/main.tsx" })])],
       "claude/worker/subagents/agent-1.jsonl": [answered("2026-12-11T06:02:00Z", "b", "claude-sonnet-5-5", 200)],
       "claude/orchestrator.jsonl": [said("2026-12-11T06:00:00Z", [{ type: "tool_result", content: prompt }]), answered("2026-12-11T06:01:00Z", "c", "claude-opus-5-5", 5000)],

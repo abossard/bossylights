@@ -21,7 +21,7 @@ The test
 - Run it with `npx playwright test --grep @{ID}`. It must fail now, for the reason that the feature is not there. A failure from a typing error or a wrong helper is not valid.
 - If an older test in `e2e/workflows/` is wrong because this item changes a behaviour on purpose, correct that test and say so in "notes".
 - If the item has the mark "(re-implementation)", it keeps the behavior. Only add tests and tags: a check of the repair that fails before the change, or the tag `@{ID}` on the existing tests that prove the behavior. Do not change or remove an existing check: the script refuses it. Each existing test must pass with no edit. A test with only new tags can pass now: then answer with the status "done", not "already_there".
-- If the item has the mark "(test item)", it changes tests and not the product. Write the Rust tests under `crates/*/tests/` and the browser tests in `e2e/`. The tests pass now, and they need no tag `@{ID}`. Keep each check: move it, do not remove it. Do not change a file outside `e2e/`, `crates/*/tests/`, `DECISIONS.md` and `GLOSSARY.md`. The script does the full test run and runs the changed Rust test targets once, then the review.
+- If the item has the mark "(test item)", it changes tests and not the product. Write the Rust tests under `crates/*/tests/` and the browser tests in `e2e/`. The tests pass now, and they need no tag `@{ID}`. Keep each check: move it, do not remove it. Do not change a file outside `e2e/`, `crates/*/tests/`, `DECISIONS.md`, `decisions/` and `GLOSSARY.md`. The script does the full test run and runs the changed Rust test targets once, then the review.
 
 {NON_FUNCTIONAL}
 
@@ -37,7 +37,7 @@ Rules that the script enforces. A call that breaks one is refused or the work is
 - Write text for a person in ASD-STE100. Use only the words of `GLOSSARY.md` in the UI. Add a new term to the glossary first.
 
 A missing decision
-- Small, in one view or one behaviour: take the MagicQ behaviour. If MagicQ has none, take the QLC+ behaviour. Add one line to `DECISIONS.md` with the mark (A n). Continue.
+- Small, in one view or one behaviour: take the MagicQ behaviour. If MagicQ has none, take the QLC+ behaviour. Add one line with the next free mark (A n). The head of `DECISIONS.md` tells which file gets it. Continue.
 - Large: scope, a new feature, a new word for a main concept, a conflict between two decisions. Stop and answer with status "needs_owner", one question in "question" and your recommendation in "recommendation".
 
 Answer with the object that the schema asks for. Put into "notes" only what the next agent must know and cannot see in the code. Two sentences at most.

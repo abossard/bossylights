@@ -1,6 +1,6 @@
 # Rules for agents
 
-Read `PRODUCT.md` and `GLOSSARY.md` before you work. `node harness/run.mjs plan-index` prints the index of the plan. Then read only the `task.md` of your item. `DECISIONS.md` gives the reason for each rule.
+Read `PRODUCT.md` and `GLOSSARY.md` before you work. `node harness/run.mjs plan-index` prints the index of the plan. Then read only the `task.md` of your item. `DECISIONS.md` and `decisions/` give the reason for each rule.
 
 ## Work
 

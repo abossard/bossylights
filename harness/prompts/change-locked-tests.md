@@ -19,7 +19,7 @@ The reason:
 {ONE_CHECKOUT}
 
 Rules that the script enforces. A call that breaks one is refused or the work is thrown away.
-- Write only in `e2e/`, `crates/*/tests/`, `DECISIONS.md` and `GLOSSARY.md`.
+- Write only in `e2e/`, `crates/*/tests/`, `DECISIONS.md`, `decisions/` and `GLOSSARY.md`.
 - Do not commit, push, stash or reset. The script makes the commit.
 - Do not change `plan/`.
 - Do not change `harness/` or `.claude/`.

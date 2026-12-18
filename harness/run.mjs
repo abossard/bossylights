@@ -45,7 +45,7 @@ export const isTestItem = (it) => /\(test item\)/.test(it?.text ?? "");
  * its test agent writes the test (for example a module test in crates/*\/tests/), the test must make the proof fail first, and the gate runs the proof. */
 export const proofOf = (it) => /\bProof: `([^`]+)`/.exec(it?.text ?? "")?.[1] ?? null;
 // The files that a test item can change: the tests, their locks, the decisions and the glossary.
-const TEST_ITEM_FILES = /^(e2e\/|crates\/[^/]+\/(tests|oracle)\/|harness\/locks\.json$|DECISIONS\.md$|GLOSSARY\.md$)/;
+const TEST_ITEM_FILES = /^(e2e\/|crates\/[^/]+\/(tests|oracle)\/|harness\/locks\.json$|DECISIONS\.md$|decisions\/[^/]+\.md$|GLOSSARY\.md$)/;
 // The files that a re-implementation must not change: the tests, their locks and the Playwright configuration.
 const KEPT = /^(e2e\/|crates\/[^/]+\/(tests|oracle)\/|harness\/locks\.json$|playwright\.config\.)/;
 
@@ -65,7 +65,7 @@ const CLOCK = /\b(setTimeout|waitForTimeout|Date\.now|performance\.now|sleep|Ins
 // A check in a test: `expect(...)`, `expect.poll(...)`, `assert!(...)`, `assert_eq!(...)` or `assert.equal(...)`.
 const CHECK = /\bexpect(\.\w+)?\s*\(|\bassert(_eq|_ne)?!\s*\(|\bassert\.\w+\(/;
 // The files of a push that need no full suite (DOCS-PUSH): the plan, its history, the decisions, the glossary and the harness.
-const DOCS = /^(plan\/|PLAN-HISTORY\.md|DECISIONS\.md|GLOSSARY\.md|harness\/)/;
+const DOCS = /^(plan\/|PLAN-HISTORY\.md|DECISIONS\.md|decisions\/|GLOSSARY\.md|harness\/)/;
 const FRAME_COUNT = /\b(frames|ticks)(\(\))?(?:(\.len\(\)|\.length)\)*\s*,|(\.len\(\)|\.length)?\)*\s*(\.to\w+\(|[=!<>]=+|[<>]))\s*[1-9]\d*\b(?!\s*[-+*/.])/i;
 
 // A test in e2e/ that makes a target folder of its own, or runs cargo: a quoted "cargo" or a `cargo` command.
@@ -122,7 +122,7 @@ export function nextItem(items, config, blocked = []) {
 // ---------- data: the usage of the models
 
 // The fixed prologue of a step: the leading calls that only read the prompt, the plan, the decisions, the glossary, the notes or the history.
-const FIXED = /(PLAN|DECISIONS|GLOSSARY|AGENTS|NOTES|scout|review|-prompt)\.md|git log/;
+const FIXED = /(PLAN|DECISIONS|GLOSSARY|AGENTS|NOTES|scout|review|-prompt)\.md|decisions\/|git log/;
 const isRead = (tool) => FIXED.test(tool.input?.file_path ?? tool.input?.path ?? tool.input?.command ?? "");
 
 /** One record for each model call of a Claude Code transcript. The entries of one message have the same id. */
@@ -213,7 +213,7 @@ export function orchestratorUsage(dir, prompt, since) {
 const k = (n) => `${Math.round(n / 1000)}k`;
 const mega = (n) => (n >= 1e6 ? `${(n / 1e6).toFixed(2)}M` : k(n));
 /** The line that names the tests of other items that failed once and then passed two runs. */
-/** The decisions and assumptions of the build agent that are not in the item text or in DECISIONS.md, one line for each. */
+/** The decisions and assumptions of the build agent that are not in the item text, DECISIONS.md or decisions/, one line for each. */
 const decisionLines = (list) => (list?.length ? list.map((d) => `- ${d.decision} Options: ${(d.options ?? []).join("; ") || "none"}. Why: ${d.why}`).join("\n") : "none");
 const flakyLine = (list) => (list?.length ? `Flaky: ${list.join("; ")}. These tests of other items failed in the full test run and passed two more runs.` : null);
 export const tokensLine = (t) => `Tokens: W ${mega(t.workers + t.scout + t.orchestrator)} (workers ${mega(t.workers)}, scout ${mega(t.scout)}, orchestrator ${mega(t.orchestrator)}), calls ${t.calls}, bypasses ${t.bypasses}`;
@@ -596,7 +596,7 @@ function makeHarness(root) {
       `- Recommendation: ${answer?.recommendation ?? "none. No agent gave a recommendation."}`,
       "- Commands for each answer:",
       rework(id) ? `  - A test must change: the mark "(re-implementation)" goes from the item text, then ${run("retry-from-zero")}. The item then takes the normal path with its write-tests step.` : `  - The owner allows a change in a locked test: ${run("change-locked-tests")}.`,
-      `  - A decision for the code: the decision goes into \`DECISIONS.md\`, then ${run("repair-code")}.`,
+      `  - A decision for the code: the decision goes into \`DECISIONS.md\` or \`decisions/\`, then ${run("repair-code")}.`,
       `  - Start again from zero: ${run("retry-from-zero")}.`,
       "- Answer: write the command here. The item waits until then.", ""].join("\n");
     writeFileSync(path, `${existsSync(path) ? `${readFileSync(path, "utf8").trimEnd()}\n\n` : "# Questions for the owner\n\n"}${entry}`);
