@@ -948,7 +948,8 @@ function makeHarness(root) {
       // The wait looks at the pane each few minutes: a program in the pane that shows an error (for example a provider that refuses the request) wakes the orchestrator.
       const waited = tuios("wait-for", "agent-state", "-s", session, "-w", name, "--until", "idle,done,needs_input", "--timeout", String(Math.min(left, 5 * 60_000)), "--json");
       const now = state();
-      if (now.error) return `the pane ${name} is gone`;
+      // A worker that wrote its answer and ended: the answer counts, the pane does not need to stay.
+      if (now.error) { if (!existsSync(answer)) return `the pane ${name} is gone`; bypass(`run check-answer after the answer of the pane ${name}, which ended`); return null; }
       if (waited.error) {
         if (!(now.program_status ?? []).some((p) => p.state === "error")) continue;
         const screen = tuios("capture-pane", "-s", session, "-w", name, "--lines", "20");
