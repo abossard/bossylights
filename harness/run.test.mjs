@@ -1226,6 +1226,7 @@ const tools = [
   { name: "the change-locked-tests agent does not write the implementation", role: "change-locked-tests", tool: "Edit", input: { file_path: "/repo/ui/src/main.tsx" }, refused: true },
   { name: "the test agent adds a decision", role: "write-tests", tool: "Edit", input: { file_path: "/repo/DECISIONS.md" }, refused: false },
   { name: "a worker does not change plan/", role: "write-code", tool: "Write", input: { file_path: "/repo/plan/open/03-0010-FIRST/task.md" }, refused: true },
+  { name: "the scout writes its report and its notes in harness/out", role: "scout", tool: "Write", input: { file_path: "/repo/harness/out/scout/NOTES.md" }, refused: false },
   { name: "the test agent adds a term to the glossary", role: "write-tests", tool: "Edit", input: { file_path: "/repo/GLOSSARY.md" }, refused: false },
   { name: "the test agent does not write the implementation", role: "write-tests", tool: "Edit", input: { file_path: "/repo/ui/src/main.tsx" }, refused: true },
   { name: "the test agent writes a Rust test", role: "write-tests", tool: "Edit", input: { file_path: "/repo/crates/engine-server/tests/show.rs" }, refused: false },
