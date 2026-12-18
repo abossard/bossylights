@@ -66,7 +66,8 @@ const work = (p, text) => {
   save(p);
 };
 const [verb, what] = args;
-if (verb === "get-agent-state") print(pane && flag("gone") !== name ? { success: true, state: pane.state } : { error: "no window" });
+if (verb === "get-agent-state") print(pane && flag("gone") !== name ? { success: true, state: pane.state, program_status: pane.program_status } : { error: "no window" });
+else if (verb === "capture-pane") console.log(pane?.screen ?? "");
 else if (verb === "close-window") { rmSync(file, { force: true }); print({ success: true }); }
 else if (verb === "start-agent" && flag("refuse-start")) print({ error: flag("refuse-start"), success: false });
 else if (verb === "start-agent") { rmSync(join(dir, "gone"), { force: true }); const p = { state: "idle", screen: "" }; save(p); work(p, opt("--prompt") ?? opt("-i")); print({ success: true }); }
@@ -432,7 +433,7 @@ const cases = [
       assert.deepEqual(nudges.map((a) => a.at(-1)), c.stops ? [`Your turn ended before you wrote your answer. Continue the job of \`harness/out/FIRST/${c.phase}-prompt.md\`, write the answer file that it names, then stop. Do the actions with tool calls. Do not end your turn until the answer file exists.`] : []);
       assert.equal(new RegExp(`BYPASS FIRST ${c.phase} 1: type the nudge into the pane ${c.pane};`).test(runLog), c.stops > 0);
       const timeouts = (until) => r.tuios().filter((a) => a[0] === "wait-for" && a[1] === "agent-state" && a.includes(c.pane) && a.includes(until)).map((a) => Number(a[a.indexOf("--timeout") + 1]));
-      assert.ok(timeouts("idle,done,needs_input")[0] > 59 * 60_000 && timeouts("idle,done,needs_input")[0] <= 60 * 60_000, `the first wait for the answer is 60 minutes: ${timeouts("idle,done,needs_input")}`);
+      assert.ok(timeouts("idle,done,needs_input").every((t) => t <= 5 * 60_000), `the wait for the answer looks at the pane each 5 minutes: ${timeouts("idle,done,needs_input")}`);
       assert.ok(timeouts("working").includes(15 * 60_000), `the wait for work after a stop is 15 minutes: ${timeouts("working")}`);
       if (c.status === 4) assert.equal(JSON.parse(readFileSync(join(r.root, "harness/out/wake.json"), "utf8")).why, `the pane ${c.pane} stopped again with no answer after the nudge`);
       else assert.equal(r.plan().FIRST, true);
@@ -464,6 +465,17 @@ const cases = [
       assert.equal(r.plan().CRATE, true);
       assert.equal(r.calls("write-tests"), 1, "the proof failed before the code");
       assert.ok(JSON.parse(readFileSync(join(r.root, "harness/locks.json"), "utf8"))["crates/x/oracle/data"], "the test data is locked");
+    },
+  },
+  {
+    name: "a pane whose program shows an error wakes the orchestrator with the text of the screen",
+    items: ["FIRST First workflow."],
+    files: { "../stub/pane-scout.json": JSON.stringify({ state: "working", program_status: [{ app: "copilot", state: "error" }], screen: "│ ✗ The model declined this request. │" }) },
+    scenario: {},
+    args: "build-plan --panes tuios",
+    check: (r, out) => {
+      assert.equal(out.status, 4);
+      assert.equal(JSON.parse(readFileSync(join(r.root, "harness/out/wake.json"), "utf8")).why, "the pane scout shows an error: ✗ The model declined this request.");
     },
   },
   {

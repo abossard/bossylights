@@ -923,10 +923,15 @@ function makeHarness(root) {
     for (;;) {
       const left = end - Date.now();
       if (left <= 0) { stopped(); return `no answer from the pane ${name} after 60 minutes`; }
-      const waited = tuios("wait-for", "agent-state", "-s", session, "-w", name, "--until", "idle,done,needs_input", "--timeout", String(left), "--json");
+      // The wait looks at the pane each few minutes: a program in the pane that shows an error (for example a provider that refuses the request) wakes the orchestrator.
+      const waited = tuios("wait-for", "agent-state", "-s", session, "-w", name, "--until", "idle,done,needs_input", "--timeout", String(Math.min(left, 5 * 60_000)), "--json");
       const now = state();
       if (now.error) return `the pane ${name} is gone`;
-      if (waited.error) continue;
+      if (waited.error) {
+        if (!(now.program_status ?? []).some((p) => p.state === "error")) continue;
+        const screen = tuios("capture-pane", "-s", session, "-w", name, "--lines", "20");
+        return `the pane ${name} shows an error: ${(screen.error ?? "").split("\n").map((l) => l.replace(/[│┃╭╮╰╯─]/g, "").trim()).filter(Boolean).join(" ").slice(0, 600)}`;
+      }
       if (now.state === "needs_input") return asks();
       if (existsSync(answer)) {
         if (json(answer, null) === null) return `the answer file ${st.answer} is not valid JSON`;
