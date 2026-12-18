@@ -1,0 +1,13 @@
+[package]
+name = "song-fingerprint"
+description = "The audio hash of an MP3 file: the SHA-256 of its MPEG audio frames, without its tags. A calculation: no std, no alloc."
+version = "0.0.0"
+edition = "2024"
+license = "GPL-3.0-only"
+publish = false
+
+[lints]
+workspace = true
+
+[dependencies]
+sha2 = { version = "0.11", default-features = false } # SHA-256 of RustCrypto/hashes, the crate that its README names

@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["crates/engine-core", "crates/fixture-library", "crates/rig", "crates/looks", "crates/show-file", "crates/wire", "crates/rt-thread", "crates/engine-slot", "crates/outputs", "crates/engine", "crates/engine-server", "crates/matrix-preview", "crates/audio", "crates/fx-script", "crates/fx-2d", "crates/fx-move", "crates/os2l", "shell"]
+members = ["crates/engine-core", "crates/fixture-library", "crates/rig", "crates/looks", "crates/show-file", "crates/wire", "crates/rt-thread", "crates/engine-slot", "crates/outputs", "crates/engine", "crates/engine-server", "crates/matrix-preview", "crates/audio", "crates/fx-script", "crates/fx-2d", "crates/fx-move", "crates/os2l", "crates/song-fingerprint", "shell"]
 
 [workspace.package]
 version = "0.0.0"
@@ -23,5 +23,9 @@ allow_attributes_without_reason = "deny"
 # `cargo test --workspace` runs them at the speed of a release build, with the overflow checks on.
 # `audio` has no `debug_assert` (CRATES-IN).
 [profile.dev.package.audio]
+opt-level = 3
+debug-assertions = false
+# The test of `song-fingerprint` hashes 3 songs and 24 copies of them: it gets the profile of `audio`.
+[profile.dev.package.song-fingerprint]
 opt-level = 3
 debug-assertions = false

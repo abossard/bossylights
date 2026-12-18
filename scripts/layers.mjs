@@ -37,6 +37,7 @@ export const CRATES = {
   "fx-2d": { kind: "calc", deps: ["matrix-preview"] }, // the frame of a script on the cells of a group: turn, mirror, beat effect of the fork
   "fx-move": { kind: "core", deps: [] }, // the pan and tilt offset of each head of a movement FX: no heap, a fixed amount of work
   os2l: { kind: "core", deps: [] }, // VirtualDJ over OS2L: bytes of one connection in, beats and the tempo of the song out. No socket, no time
+  "song-fingerprint": { kind: "core", deps: ["sha2"] }, // the audio hash: the bytes of an MP3 file in, the SHA-256 of its audio frames out. No file, no heap; not on the tick thread
 };
 
 /** Every source file in ui/src and its layer. A new file is added here. A name that ends in "/" is a folder: all of it. */

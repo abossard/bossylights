@@ -197,6 +197,7 @@
   "crates/show-file/tests/file.rs": "9707cc0a7a204c960a8f168fed705c5fa267f08167a1b28b262e6d95f2c4e564",
   "crates/show-file/tests/plan_limit.rs": "f051f899cdefc3720e4c55405b0e551c319a22f8291ce545d9196fc02c9f8c05",
   "crates/show-file/tests/rows.rs": "9b7bd14244184623aa37e161d2451e03e59d597dd5fe8a1aaea5d890cbc0bd92",
+  "crates/song-fingerprint/tests/audio_hash.rs": "57f8942431683aec50dd8edde44f43b87e80e307a39782d82796b6df12c339f0",
   "crates/wire/tests/wire.rs": "f38b8188fea1c11cb6fceaeda0515844b3f18832c7cb5c3947b0a7bd2ff85460",
   "e2e/api.ts": "684a99e5abf3811ffc96ecd804dc8331f92e1343591b98b97657113046d12035",
   "e2e/checks.spec.ts": "3732bf877115a615ac90cdc865b30bc4383a6417bd1d55b3d00115b53c57afc1",
