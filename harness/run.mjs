@@ -379,7 +379,9 @@ function makeHarness(root) {
   const items = () => plan.items(root);
   const itemOf = (id) => items().find((it) => it.id === id);
   const parentOf = (id) => { const it = itemOf(id); return it ? baseOf(it) : id; };
-  const needsTest = (id) => config.needsTest.includes(itemOf(id)?.section) || !!proofOf(itemOf(id));
+  /** The proof of an item: the line of its text, or the proof that the test agent of the active step gave. */
+  const proofFor = (id) => proofOf(itemOf(id)) ?? (loadState()?.item.id === id ? loadState()?.proof : null) ?? null;
+  const needsTest = (id) => config.needsTest.includes(itemOf(id)?.section) || !!proofFor(id);
   const rework = (id) => isRework(itemOf(id));
   const testOnly = (id) => isTestItem(itemOf(id));
   /** One command for each crate with a changed Rust test: its changed test targets, or all its tests when a shared file changed. */
@@ -455,7 +457,7 @@ function makeHarness(root) {
       if (id) { mkdirSync(join(out, id), { recursive: true }); writeFileSync(join(out, id, `failures-${s?.item.id === id ? `${s.phase}-${s.attempt}` : "gate"}.txt`), `${result.why}\n`); }
       return result;
     };
-    const proof = id ? proofOf(itemOf(id)) : null;
+    const proof = id ? proofFor(id) : null;
     for (const command of rework(id) ? [...config.gate, ...(config.reworkGate ?? [])] : [...config.gate, ...rust, ...(proof ? [proof] : [])]) {
       if (config.results) rmSync(join(root, config.results), { force: true });
       const at = stamp();
@@ -510,7 +512,7 @@ function makeHarness(root) {
     for (const it of list.filter((i) => i.done || i.id === id)) {
       const sliced = list.some((x) => x.parent === it.id);
       // A re-implementation needs a test with its tag since REWORK-PATH. A re-implementation that was done before has none, so the gate checks only the item that it builds.
-      if (config.needsTest.includes(it.section) && !sliced && !(isRework(it) && it.id !== id) && !isTestItem(it) && !proofOf(it) && testFiles(it.id).length === 0) return `ERROR: no test in ${config.testDir} has the tag @${it.id}.`;
+      if (config.needsTest.includes(it.section) && !sliced && !(isRework(it) && it.id !== id) && !isTestItem(it) && !proofFor(it.id) && testFiles(it.id).length === 0) return `ERROR: no test in ${config.testDir} has the tag @${it.id}.`;
     }
     return null;
   }
@@ -753,7 +755,9 @@ function makeHarness(root) {
     }
 
     if (s.phase === "write-tests") {
-      const proof = proofOf(itemOf(id)), broken = guard(s), files = testFiles(id), test = proof ?? config.itemTest.replace("{files}", files.join(" "));
+      // The test agent can give the proof of an item that no UI path reaches. The script writes it into task.md when the item is done.
+      if (answer?.proof && !proofFor(id)) { s.proof = answer.proof; saveState(s); }
+      const proof = proofFor(id), broken = guard(s), files = testFiles(id), test = proof ?? config.itemTest.replace("{files}", files.join(" "));
       if (files.length && config.results) rmSync(join(root, config.results), { force: true });
       const red = files.length || proof ? watch(test, limits) : null, stop = red && stopped(red);
       if (stop) log(`${id} write-tests: the test run of the new tests ${stop.limit}, and the script stopped it: ${test}.${stop.tests.length ? ` These tests did not end: ${stop.tests.join("; ")}.` : ""}`);
@@ -825,6 +829,8 @@ function makeHarness(root) {
         return retry(`The review found blockers in the test. Repair each one, and keep each check of the test.\n${list(inTest)}`, "change-locked-tests", "review");
       }
       if (itemOf(id)) plan.finish(root, id);
+      const done = itemOf(id);
+      if (s.proof && done && !proofOf(done)) writeFileSync(join(root, done.dir, "task.md"), `${readFileSync(join(root, done.dir, "task.md"), "utf8").trimEnd()}\nProof: \`${s.proof}\`\n`);
       clearState();
       const short = commit(id, `${id}: ${s.item.text.split(/(?<=[.:]) /)[0].replace(/[.:]$/, "")}`.slice(0, 100),
         [`Full test run: pass in ${s.gateSeconds} s.`, s.files.length ? `Tests: ${s.files.join(", ")}.` : null, `Tries: ${s.attempt}.`,

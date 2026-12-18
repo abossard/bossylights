@@ -455,18 +455,22 @@ const cases = [
       assert.equal(r.calls("scout"), 2);
     },
   },
-  {
-    name: "an item with a proof command in its text gets a module test from the test agent, needs no workflow test, and the gate runs the proof",
-    items: { Harness: ["CRATE A change in a crate. Proof: `test -f impl-CRATE && test -f crates/x/oracle/data`"] },
-    scenario: { "size-item": [one], "write-tests": [{ files: { "crates/x/tests/t.rs": "x", "crates/x/oracle/data": "x" } }], "write-code": [writeCodeStep], review: [pass] },
+  ...[
+    { from: "its text", items: { Harness: ["CRATE A change in a crate. Proof: `test -f impl-CRATE && test -f crates/x/oracle/data`"] }, answer: {} },
+    { from: "the answer of its test agent", items: { Workflows: ["CRATE A change in a crate that no UI path reaches."] }, answer: { answer: { status: "done", proof: "test -f impl-CRATE && test -f crates/x/oracle/data" } } },
+  ].map((c) => ({
+    name: `an item with a proof from ${c.from} gets a module test from the test agent, needs no workflow test, the gate runs the proof, and its task.md keeps the proof`,
+    items: c.items,
+    scenario: { "size-item": [one], "write-tests": [{ files: { "crates/x/tests/t.rs": "x", "crates/x/oracle/data": "x" }, ...c.answer }], "write-code": [writeCodeStep], review: [pass] },
     args: "--once",
     check: (r, out) => {
       assert.equal(out.status, 0, out.stderr);
       assert.equal(r.plan().CRATE, true);
       assert.equal(r.calls("write-tests"), 1, "the proof failed before the code");
       assert.ok(JSON.parse(readFileSync(join(r.root, "harness/locks.json"), "utf8"))["crates/x/oracle/data"], "the test data is locked");
+      assert.match(readFileSync(join(r.root, planItems(r.root).find((it) => it.id === "CRATE").dir, "task.md"), "utf8"), /Proof: `test -f impl-CRATE && test -f crates\/x\/oracle\/data`/);
     },
-  },
+  })),
   {
     name: "a pane whose program shows an error wakes the orchestrator with the text of the screen",
     items: ["FIRST First workflow."],
