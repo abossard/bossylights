@@ -9,6 +9,7 @@ import { timeOf } from "../checks";
 import { commandsOf, recordCommands, sentBy } from "../commands";
 import type { Frame } from "../frames";
 import { checkLayout, expectDeskEdge, toolsOf, useLayout } from "../layout";
+import { readRecording } from "../virtualdj";
 
 const OUTPUT = 12;
 
@@ -1048,14 +1049,20 @@ function offBeat(grid: Grid, after: number, part: number) {
   return grid.t + ((Math.ceil(beats - part) + part - grid.beat) * 60_000) / grid.bpm;
 }
 
-/** A beat that a tempo source sends to the clock: the source, the engine time of the beat in ms (it can have a fraction and be below 0), and the tempo of the source in beats a minute, or null. */
-type SourceBeat = { source: Exclude<Source, "Number">; time: number; bpm: number | null };
+/**
+ * A beat that a tempo source sends to the clock: the source, the engine time of the beat in ms (it can have a fraction and be below 0), and the tempo of the source in beats a minute, or null.
+ * A beat of VirtualDJ also has its place `pos` in the song, and `change` on the first beat after a change of track or of tempo (VDJ-BEATS).
+ */
+type SourceBeat = { source: Exclude<Source, "Number">; time: number; bpm: number | null; pos?: number; change?: boolean };
+
+/** The tempo of the song that VirtualDJ sends as a command of its own, with no beat: the engine time in ms and the tempo in beats a minute (VDJ-BEATS). */
+type SongTempo = { source: "VirtualDJ"; time: number; tempo: number };
 
 /**
- * Gives `beats` to the engine as their source sends them: `POST /test/beats` with the beats as JSON, a debug route of virtual time.
+ * Gives `beats` to the engine as their source sends them: `POST /test/beats` with the beats as JSON, a debug route of virtual time. A beat can also be a tempo of the song from VirtualDJ.
  * The route runs no engine frame: the frame count and the clock stay. Before each wake, of an advance or of a command, the engine gives the clock each beat up to the time of the wake.
  */
-async function giveBeats(desk: StartDesk, beats: SourceBeat[]) {
+async function giveBeats(desk: StartDesk, beats: (SourceBeat | SongTempo)[]) {
   const before = (await query(desk.engine)).state;
   const reply = await fetch(`http://${desk.engine}/test/beats`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(beats) });
   const answer = await reply.text();
@@ -1153,6 +1160,41 @@ async function expectStartOnSong(desk: StartDesk, button: Locator, beat: number,
   await expect(button).toHaveAttribute("aria-pressed", "true");
   await expectLit(desk.debug, to);
 }
+
+/** The engine time of the next beat of the grid of `now`, after the time `now.t`. */
+const nextBeat = (now: Beats) => now.t + ((Math.floor(now.beat) + 1 - now.beat) * 60_000) / now.bpm;
+
+/**
+ * VDJ-BEATS: the output sends `from` from its frame `first` on, until a cue stack starts in the first frame at or after an engine time from `earliest` to `latest`. 40 ms before `earliest` the output
+ * still sends `from`, and 60 ms after `latest` it sends `to`. The first frame that is not `from` sends `to` in all channels, and each frame after it too. This frame is not before `earliest`,
+ * and it is not later than the first frame at or after `latest`. It gives the count of the frames of the output until now, for the next check.
+ */
+async function expectStartIn(desk: StartDesk, first: number, earliest: number, latest: number, from: Lit, to: Lit) {
+  await toTime(desk.clock, earliest - 40);
+  expect((await litAt(desk.engine)).lit, "the output 40 ms before the beat").toEqual(from);
+  await toTime(desk.clock, latest + 60);
+  expect((await litAt(desk.engine)).lit, "the output after the beat").toEqual(to);
+  const rows = desk.output().slice(first).map((frame) => ({ t: timeOf(frame), lit: litOf(frame.channels) }));
+  const at = rows.findIndex((row) => !isDeepStrictEqual(row.lit, from));
+  expect(at, "the output waited for the beat").toBeGreaterThan(0);
+  expect(rows.slice(at).every((row) => isDeepStrictEqual(row.lit, to)), `the first frame that is not ${JSON.stringify(from)} and each frame after it send ${JSON.stringify(to)}`).toBe(true);
+  expect(rows[at].t, "the first frame of the cue stack is not before the beat").toBeGreaterThanOrEqual(earliest - 0.01);
+  expect(rows[at].t - latest, "the first frame of the cue stack is on the beat, or in the frame after").toBeLessThan(FRAME_MS + 0.01);
+  return desk.output().length;
+}
+
+/**
+ * VDJ-BEATS: the 2 changes in the recording of VirtualDJ. `line` is the line of the beat with `change`, and `pos` is its place in the song. `songLine` is the line of the tempo of the song
+ * before it. `bpm` is the tempo of the beats after the change, and `bar` is the pos of the next first beat of a bar: the next multiple of 4.
+ * `atOnce`: the next beat of the grid before the change comes more than 1 frame after the beat with `change`, so the DMX frame in which a cue stack starts on the beat shows that the grid moved at once.
+ * At the change of track the next beat of the grid before it comes a few ms before the beat with `change`, and the cue stack can start on it.
+ */
+type VdjChange = { what: string; line: number; pos: number; songLine: number; bpm: number; bar: number; atOnce: boolean };
+
+const VDJ_CHANGES: VdjChange[] = [
+  { what: "the change of track", line: 165, pos: 1, songLine: 163, bpm: 126, bar: 4, atOnce: false },
+  { what: "the change of tempo", line: 324, pos: 54, songLine: 322, bpm: 135.84, bar: 56, atOnce: true },
+];
 
 /** The first beat of a cue stack: its engine time, and the count of beats since the engine started (the elapsed count) at that time. */
 type Started = { t: number; count: number };
@@ -1324,7 +1366,18 @@ async function expectStartAt(desk: StartDesk, button: Locator, start: Start, fro
 // The beats of Audio have the tempo 60, as the number, so the tempo stays 60. Each time Cue stack 2 starts at the DMX output in the first frame on the next beat of the grid, and not before.
 // Then the operator selects Number and Audio again, and Audio sends the kicks of a song at 126 beats a minute with the tempo number 128.5, which is wrong by 2 %.
 // The grid follows the kicks and not the tempo number. Cue stack 2 starts on the beat of the song, and a kick between beats does not move the grid.
-test("Each button has the choice Start in the options of its cue stack: Now, Beat or Bar. A tap between beats starts the cue stack at the DMX output on the next beat or bar, and not before. Execute has the choice Tempo source: while it is Audio or VirtualDJ, two taps do not move the DMX frame in which a button starts on the beat, and with Number they do. The show file keeps the Start of each button and the Tempo source. A beat of Audio moves the grid at the next wake by half of its distance to the nearest beat, also before the time 0, and a button starts in the DMX frame on the next beat of that grid. A beat of VirtualDJ changes nothing while the source is Audio. With the kicks of a song and a wrong tempo number, a button starts on the beat of the song, and a kick between beats does not move the grid", { tag: ["@BUTTON-START", "@SOURCE-CHOICE", "@SOURCE-BEATS", "@AUDIO-LOCK"] }, async ({ page, engine, clock, frames, network, reopen }, testInfo) => {
+// VDJ-BEATS (FR5, DP5) continues in the new engine. The operator selects Number, types the tempo 60, puts Cue stack 2 in the solo group Side, and selects VirtualDJ.
+// The test reads the recording of the real VirtualDJ (`e2e/recordings/virtualdj-os2l.tsv`) with the reader in `e2e/virtualdj.ts`. The tempo of the song is the get_bpm value of the deck
+// with masterdeck on, in the subscribed lines. The test gives each beat, with bpm, pos and change, and each tempo of the song, as a command of its own, to the debug route.
+// - Before the first beat the tempo of the song is the start value: 125.996948 beats a minute, not 60. Cue stack 2 (Beat) starts in the first frame on the next beat of the grid at this tempo.
+// - The first beat has change: the grid has a beat at its time at once, and the tempo is its bpm, 126. The second beat comes 470 ms later, but the tempo stays the bpm of the beat: 126.
+// - A tempo of the song after 2 beats changes nothing: 126 for deck 2 at the change of track, 135.837051 before the first beat at 135.84, and 102.091019 when deck 2 stops.
+// - At the change of track (pos starts again at 1) and at the change of tempo (from 126 to 135.84, pos goes on at 54), the operator taps Cue stack 2 (Beat, Toggle) and Cue stack 1 (Bar)
+//   between the last beat before the change and the beat with change. Cue stack 2 starts in the first DMX frame on the next beat. After the change of tempo this beat is the beat with change,
+//   1 frame or more before the next beat of the grid before it: the grid moved to the beat with change at once. Then the grid has a beat at the time of the beat with change.
+// - Cue stack 1 starts on the next beat with a pos that is a multiple of 4: pos 4 after the change of track, and pos 56 after the change of tempo. It does not start on pos 3 or pos 55.
+//   Its first DMX frame is the first frame on the beat of the grid at that pos, or on the beat of VirtualDJ, and the grid is in 35 ms of the beat of VirtualDJ.
+test("Each button has the choice Start in the options of its cue stack: Now, Beat or Bar. A tap between beats starts the cue stack at the DMX output on the next beat or bar, and not before. Execute has the choice Tempo source: while it is Audio or VirtualDJ, two taps do not move the DMX frame in which a button starts on the beat, and with Number they do. The show file keeps the Start of each button and the Tempo source. A beat of Audio moves the grid at the next wake by half of its distance to the nearest beat, also before the time 0, and a button starts in the DMX frame on the next beat of that grid. A beat of VirtualDJ changes nothing while the source is Audio. With the kicks of a song and a wrong tempo number, a button starts on the beat of the song, and a kick between beats does not move the grid. With the Tempo source VirtualDJ and the beats of a recording of VirtualDJ, the tempo of the song is the start value until 2 beats came, the tempo is the bpm of each beat and not the time between the beats, a beat with change moves the grid at once, and a button starts in the DMX frame on the beat and on the bar of pos, across a change of track and a change of tempo", { tag: ["@BUTTON-START", "@SOURCE-CHOICE", "@SOURCE-BEATS", "@AUDIO-LOCK", "@VDJ-BEATS"] }, async ({ page, engine, clock, frames, network, reopen }, testInfo) => {
   const device = await network.plug("Strip");
   const output = () => frames().filter((frame) => frame.device === device.name);
   await page.goto(`/?engine=ws://${engine}/api`);
@@ -1570,6 +1623,99 @@ test("Each button has the choice Start in the options of its cue stack: Now, Bea
   await expectStartAt(opened, second, "Beat", REST, MOVER_HALF, gridCut);
   await toggle(second, false);
   await expectOutput(AGAIN, debugAgain, REST);
+
+  // VDJ-BEATS: the operator selects Number and types the tempo 60. Cue stack 2 goes to the solo group Side, so that Cue stack 1 and Cue stack 2 can run at the same time.
+  // Then the operator selects VirtualDJ. VirtualDJ sent nothing yet, so the tempo stays 60.
+  await selectSource(opened, execute, "Number");
+  await setField(tempo, 60);
+  await expect(tempo).toHaveValue("60");
+  await expect.poll(async () => (await query(AGAIN)).state.clock.bpm).toBe(60);
+  await setSoloGroup(execute, "Cue stack 2", "Side");
+  await selectSource(opened, execute, "VirtualDJ");
+  const ready = await tapped(opened, tap);
+  expect(ready.bpm, "VirtualDJ sent nothing yet: the tempo stays 60").toBeCloseTo(60, 6);
+
+  // The recording of the real VirtualDJ: 164 beats. The tempo of the song is the get_bpm value of the master deck: deck 1 at the start, deck 2 from the change of track on,
+  // the new value of deck 2 at the change of tempo, and its last value when deck 2 stops. VirtualDJ sets change on the first beat, on the first beat after the change of track
+  // (pos starts again at 1), and on the first beat after the change of tempo (pos goes on). The second beat comes 470 ms after the first.
+  const { beats, tempos } = readRecording();
+  expect(beats).toHaveLength(164);
+  expect(tempos.map(({ line, deck, bpm }) => [line, deck, bpm])).toEqual([[1, "1", 125.996948], [163, "2", 125.996948], [322, "2", 135.837051], [493, "2", 102.091019]]);
+  expect(beats.filter(({ change }) => change).map(({ line, pos, bpm }) => [line, pos, bpm])).toEqual([[3, 0, 126], [165, 1, 126], [324, 54, 135.84]]);
+  expect(beats[1].time - beats[0].time).toBe(470);
+
+  // VirtualDJ sends the recording from now on: the first tempo of the song comes 500 ms after now. Each beat has its bpm, pos and change, and each tempo of the song is a command of its own.
+  const shift = ready.t + 500 - tempos[0].time;
+  const vdj = beats.map((beat) => ({ ...beat, time: beat.time + shift }));
+  const songs = tempos.map((song) => ({ ...song, time: song.time + shift }));
+  await giveBeats(opened, [
+    ...vdj.map(({ time, bpm, pos, change }): SourceBeat => ({ source: "VirtualDJ", time, bpm, pos, change })),
+    ...songs.map(({ time, bpm }): SongTempo => ({ source: "VirtualDJ", time, tempo: bpm })),
+  ].sort((a, b) => a.time - b.time));
+
+  // Before the first beat the tempo of the song is the start value: 125.996948 beats a minute, and not 60. Cue stack 2 (Beat) starts in the first frame on the next beat of the grid at this tempo.
+  await toTime(clockAgain, songs[0].time + 20);
+  const songStart = await tapped(opened, tap);
+  expect(songStart.bpm, "the tempo of the song of the master deck is the start value").toBeCloseTo(tempos[0].bpm, 3);
+  await expectStartAt(opened, second, "Beat", REST, MOVER_HALF, songStart);
+  await toggle(second, false);
+  await expectOutput(AGAIN, debugAgain, REST);
+  expect(await clockAgain.now(), "Cue stack 2 stopped before the first beat of VirtualDJ").toBeLessThan(vdj[0].time - 100);
+
+  // The first beat has change: the grid has a beat at its time at once, and the tempo is its bpm, 126. The second beat comes 470 ms later, which is 127.66 beats a minute:
+  // the tempo stays the bpm of the beat, 126.
+  await toTime(clockAgain, vdj[0].time + 35);
+  expectGridAt(await tapped(opened, tap), vdj[0].time, 0, 126);
+  await toTime(clockAgain, vdj[1].time + 35);
+  expect((await tapped(opened, tap)).bpm, "the tempo is the bpm of the beat, and not the time between the beats").toBeCloseTo(126, 6);
+
+  for (const row of VDJ_CHANGES) {
+    const at = vdj.findIndex(({ line }) => line === row.line);
+    const change = vdj[at];
+    const bar = vdj.slice(at).find(({ pos }) => pos % 4 === 0)!;
+    const beforeBar = vdj[vdj.indexOf(bar) - 1];
+    const song = songs.find(({ line }) => line === row.songLine)!;
+    expect([change.change, change.pos, change.bpm, bar.pos, beforeBar.pos], `${row.what} in the recording`).toEqual([true, row.pos, row.bpm, row.bar, row.bar - 1]);
+    expect(song.time, `${row.what}: the tempo of the song comes after the beat before the change, and before the beat with change`).toBeGreaterThan(vdj[at - 1].time);
+    expect(song.time).toBeLessThan(change.time - 100);
+
+    // The tempo of the song before the change comes after 2 beats, so it changes nothing: the tempo stays the bpm of the beats, 126.
+    await toTime(clockAgain, song.time + 20);
+    const old = await tapped(opened, tap);
+    expect(old.bpm, `${row.what}: the tempo of the song after 2 beats changes nothing`).toBeCloseTo(126, 6);
+    const next = nextBeat(old);
+    expect(change.time - next, `${row.what}: the next beat of the grid is not more than 35 ms before the beat with change`).toBeLessThanOrEqual(LOCKED_MS);
+    if (row.atOnce) expect(next - change.time, `${row.what}: the next beat of the grid before the change comes more than 1 frame after the beat with change`).toBeGreaterThan(FRAME_MS);
+
+    // The operator taps Cue stack 2 (Beat) and Cue stack 1 (Bar) before the beat with change. Cue stack 2 starts in the first frame on the next beat: the beat of the grid before the change,
+    // or the beat with change if it comes first. Then the grid has a beat at the time of the beat with change, and the tempo is its bpm.
+    const pressed = output().length;
+    await operated(opened, () => second.click());
+    await operated(opened, () => first.click());
+    const onBeat = Math.min(next, change.time);
+    const counted = await expectStartIn(opened, pressed, onBeat, onBeat, REST, MOVER_HALF);
+    expectGridAt(await tapped(opened, tap), change.time, 0, row.bpm);
+
+    // On the beat before the bar Cue stack 1 does not start: its pos is not a multiple of 4. After it the tempo is the bpm of the beats, and not the time between them,
+    // and a beat of the grid is in 35 ms of the beat at the next multiple of 4. Cue stack 1 starts in the first frame on this beat of the grid, or on the beat of VirtualDJ if it comes first.
+    await toTime(clockAgain, beforeBar.time + 60);
+    const onBefore = await tapped(opened, tap);
+    expect((await litAt(AGAIN)).lit, `${row.what}: pos ${beforeBar.pos} is not the first beat of a bar`).toEqual(MOVER_HALF);
+    expect(onBefore.bpm, `${row.what}: the tempo is the bpm of the beats`).toBeCloseTo(row.bpm, 6);
+    const crossing = nextBeat(onBefore);
+    expect(Math.abs(crossing - bar.time), `${row.what}: a beat of the grid is in 35 ms of pos ${bar.pos}`).toBeLessThanOrEqual(LOCKED_MS);
+    await expectStartIn(opened, counted, Math.min(crossing, bar.time), Math.max(crossing, bar.time), MOVER_HALF, UV_FULL_MOVER_HALF);
+    await expect(first).toHaveAttribute("aria-pressed", "true");
+    await expect(second).toHaveAttribute("aria-pressed", "true");
+    await expectLit(debugAgain, UV_FULL_MOVER_HALF);
+    await toggle(first, false);
+    await toggle(second, false);
+    await expectOutput(AGAIN, debugAgain, REST);
+  }
+
+  // The last tempo of the song, 102.091019 when deck 2 stops, has no beat after it. It comes after 2 beats, so the tempo stays the bpm of the last beats: 135.84.
+  await toTime(clockAgain, songs.at(-1)!.time + 100);
+  expect((await tapped(opened, tap)).bpm, "the last tempo of the song changes nothing").toBeCloseTo(135.84, 6);
 });
 
 /** The refusals of Page options (PAGE-SIZE, A 149): a step past a limit of the page, and a step that leaves a control in a column or row that goes. */

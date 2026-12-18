@@ -9,9 +9,12 @@
 //! `POST /test/beats` runs no engine frame. Its body is a JSON list of beats of a tempo
 //! source, as a source sends them: `[{"source": "Audio", "time": -400.5, "bpm": 60}]`, the
 //! source (Audio or VirtualDJ), the engine time of the beat in milliseconds, and the tempo
-//! in beats a minute or `null`. The beats wait. Before each engine frame, of an advance or
-//! of a command, the clock gets each beat up to the time of that frame, in the order they
-//! came ([`engine::Beats`]).
+//! in beats a minute or `null`. A beat of VirtualDJ can also have its place `pos` in the
+//! song, a whole number, and `change`: `true` or `false`. An entry with `tempo` in place
+//! of `bpm` is the tempo of the song that VirtualDJ sends with no beat:
+//! `{"source": "VirtualDJ", "time": 120, "tempo": 125.996948}`. The beats wait. Before each
+//! engine frame, of an advance or of a command, the clock gets each beat up to the time of
+//! that frame, in the order they came ([`engine::Beats`]).
 //!
 //! After each engine frame the server waits until each output wrote each frame that it
 //! got: the next engine frame starts only after that. A DMX USB Pro has no wait for its
@@ -360,7 +363,7 @@ mod on {
         let Some(beats) = heard(&body) else {
             return (
                 StatusCode::BAD_REQUEST,
-                "the body is a list of beats, each with \"source\": \"Audio\" or \"VirtualDJ\", \"time\" in milliseconds, and \"bpm\": 30 to 300 or null",
+                "the body is a list of beats, each with \"source\": \"Audio\" or \"VirtualDJ\", \"time\" in milliseconds, and \"bpm\": 30 to 300 or null, and for VirtualDJ \"pos\": a whole number and \"change\": true or false; or the tempo of the song, with \"source\": \"VirtualDJ\", \"time\" and \"tempo\": 30 to 300",
             )
                 .into_response();
         };
@@ -382,13 +385,25 @@ mod on {
                     serde_json::from_value(beat.get("source")?.clone()).ok()?;
                 let nanos = (beat.get("time")?.as_f64()? * 1e6).round();
                 let time = (nanos.abs() < i64::MAX as f64).then_some(nanos as i64)?;
+                let milli = |bpm: &serde_json::Value| Some((bpm.as_f64()? * 1000.0).round() as u32);
+                if let Some(tempo) = beat.get("tempo") {
+                    return SourceBeat::song(source, time, milli(tempo)?);
+                }
                 let bpm = beat.get("bpm")?;
                 let milli_bpm = if bpm.is_null() {
                     None
                 } else {
-                    Some((bpm.as_f64()? * 1000.0).round() as u32)
+                    Some(milli(bpm)?)
                 };
-                SourceBeat::new(source, time, milli_bpm)
+                let pos = match beat.get("pos") {
+                    None | Some(serde_json::Value::Null) => None,
+                    Some(pos) => Some(pos.as_i64()?),
+                };
+                let change = match beat.get("change") {
+                    None => false,
+                    Some(change) => change.as_bool()?,
+                };
+                Some(SourceBeat::new(source, time, milli_bpm)?.in_song(pos, change))
             })
             .collect()
     }

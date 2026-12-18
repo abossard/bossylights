@@ -15,7 +15,8 @@
 //!
 //! A tap has an effect only while the selected [`TempoSource`] is Number. With another
 //! source the clock drops the tap: it leaves the grid, the tempo and the state above as
-//! they are. Selecting a source changes none of them either: it only starts rule E again.
+//! they are. Selecting a source changes none of them either: it only starts rule E and
+//! the rule of VirtualDJ again.
 //!
 //! The Beat offset moves the grid of the source Audio in time, in whole ms from -200 to 200:
 //! a positive value moves it later. Rule E reads each beat with no offset, and the offset
@@ -37,10 +38,14 @@
 //! wake after it comes, also when its engine time is before the start of the grid or
 //! before the engine time 0. The clock drops a beat of a source that is not selected, and
 //! no other beat. A beat of VirtualDJ puts the beat of the grid nearest to its engine time
-//! on that time. A beat of Audio follows rule E of the spike `clock` ([`Heard`]): it moves
-//! the grid by half of its distance to the nearest beat, and the tempo comes from the gaps
-//! between the beats, so a tempo number that is wrong does not move the grid off the
-//! music (AUDIO-LOCK). The grid and the elapsed count have their own starts, so a beat
+//! on that time at once, also a beat with `change`. Its tempo is the `bpm` of the beat, and
+//! only with no `bpm` the time from the beat before ([`Dj`]). The tempo of the song, which
+//! VirtualDJ sends with no beat, is the start value until 2 beats came. The `pos` of a beat
+//! sets the bar: a bar starts on a `pos` that is a multiple of 4, and a waiting launch for
+//! a bar follows the bar that a later beat sets (VDJ-BEATS). A beat of Audio follows rule
+//! E of the spike `clock` ([`Heard`]): it moves the grid by half of its distance to the
+//! nearest beat, and the tempo comes from the gaps between the beats, so a tempo number
+//! that is wrong does not move the grid off the music (AUDIO-LOCK). The grid and the elapsed count have their own starts, so a beat
 //! moves only the grid. The elapsed count never jumps. Only its rate changes. A tempo is
 //! kept exactly (124 BPM is 124 beats a minute), and every decision on the grid is made by
 //! [`Clock::crossing`].
@@ -239,14 +244,34 @@ pub enum TempoSource {
 }
 
 /// A beat that a tempo source sends to the clock (M29): its source, its engine time, and
-/// the tempo of the source if it has one. It has no due time: the clock applies it at the
-/// first wake after it comes ([`Clock::beat`]).
+/// the tempo of the source if it has one. VirtualDJ also sends the tempo of the song with
+/// no beat (VDJ-BEATS). It has no due time: the clock applies it at the first wake after it
+/// comes ([`Clock::beat`]).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct SourceBeat {
     source: TempoSource,
     /// Nanoseconds since the engine started: below 0 for a beat before the start.
     time: i64,
     tempo: Option<Tempo>,
+    mark: Mark,
+}
+
+/// What a [`SourceBeat`] marks at its time (VDJ-BEATS).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Mark {
+    /// A beat. VirtualDJ also sends its place `pos` in the song, and `change` on the first
+    /// beat after a change of track or of tempo.
+    Beat { pos: Option<i64>, change: bool },
+    /// No beat: the tempo of the song, which VirtualDJ sends as a command of its own.
+    Song,
+}
+
+/// The tempo `milli_bpm`, in thousandths of a beat a minute: `None` outside 30 to 300 beats
+/// a minute.
+fn source_tempo(milli_bpm: u32) -> Option<Tempo> {
+    (30_000..=300_000)
+        .contains(&milli_bpm)
+        .then(|| Tempo::of_milli(milli_bpm))
 }
 
 impl SourceBeat {
@@ -256,13 +281,39 @@ impl SourceBeat {
     pub fn new(source: TempoSource, time: i64, milli_bpm: Option<u32>) -> Option<Self> {
         let tempo = match milli_bpm {
             None => None,
-            Some(milli) if (30_000..=300_000).contains(&milli) => Some(Tempo::of_milli(milli)),
-            Some(_) => return None,
+            Some(milli) => Some(source_tempo(milli)?),
         };
         (source != TempoSource::Number).then_some(Self {
             source,
             time,
             tempo,
+            mark: Mark::Beat {
+                pos: None,
+                change: false,
+            },
+        })
+    }
+
+    /// The beat with its place `pos` in the song and `change`, as VirtualDJ sends them.
+    /// The other sources send neither, and the clock reads them only for VirtualDJ.
+    #[must_use]
+    pub const fn in_song(self, pos: Option<i64>, change: bool) -> Self {
+        Self {
+            mark: Mark::Beat { pos, change },
+            ..self
+        }
+    }
+
+    /// The tempo of the song `milli_bpm`, in thousandths of a beat a minute, that `source`
+    /// sends at `time` with no beat. `None` for a source other than VirtualDJ, and for a
+    /// tempo outside 30 to 300 beats a minute.
+    pub fn song(source: TempoSource, time: i64, milli_bpm: u32) -> Option<Self> {
+        let tempo = source_tempo(milli_bpm)?;
+        (source == TempoSource::VirtualDJ).then_some(Self {
+            source,
+            time,
+            tempo: Some(tempo),
+            mark: Mark::Song,
         })
     }
 
@@ -639,6 +690,46 @@ impl Heard {
     }
 }
 
+/// What the clock keeps of the beats of VirtualDJ for its tempo (VDJ-BEATS). A selection of
+/// a tempo source starts it again.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct Dj {
+    /// The beats that came, up to 2. Until 2 came, the tempo of the song sets the tempo.
+    beats: u8,
+    /// The engine time of the last beat, in nanoseconds.
+    last: Option<i64>,
+}
+
+impl Dj {
+    /// No beat of VirtualDJ yet.
+    const NONE: Self = Self {
+        beats: 0,
+        last: None,
+    };
+
+    /// The beat at `time` came, and the tempo from it on: the tempo `bpm` of the beat, and
+    /// with no `bpm` the time from the beat before as 1 beat, if it is 200 ms to 2 s and the
+    /// beat has no `change`. `None` keeps the tempo in use.
+    fn beat(self, time: i64, bpm: Option<Tempo>, change: bool) -> (Self, Option<Tempo>) {
+        let gap = self
+            .last
+            .filter(|_| !change)
+            .and_then(|last| u64::try_from(time.saturating_sub(last)).ok())
+            .map(Duration::from_nanos)
+            .filter(|gap| (BOUNCE..=LAPSE).contains(gap));
+        let dj = Self {
+            beats: self.beats.saturating_add(1).min(2),
+            last: Some(time),
+        };
+        (dj, bpm.or(gap.map(Tempo::every)))
+    }
+
+    /// Whether the tempo of the song sets the tempo: until 2 beats came.
+    const fn starts(self) -> bool {
+        self.beats < 2
+    }
+}
+
 /// The beat clock. Every change happens at the time it was settled to.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Clock {
@@ -662,6 +753,12 @@ pub struct Clock {
     offset: BeatOffset,
     /// What rule E keeps of the beats of Audio since the last selection of a source.
     heard: Heard,
+    /// What the clock keeps of the beats of VirtualDJ since the last selection of a source.
+    dj: Dj,
+    /// The beats from the count of the grid to the beat that the picture shows, 0 to 3: a
+    /// bar starts where that beat is a multiple of 4. The `pos` of a beat of VirtualDJ sets
+    /// it, and the other sources keep it.
+    bar: u64,
 }
 
 impl Clock {
@@ -683,6 +780,8 @@ impl Clock {
         selected: TempoSource::Number,
         offset: BeatOffset(0),
         heard: Heard::NONE,
+        dj: Dj::NONE,
+        bar: 0,
     };
 
     /// Who sets the tempo now: one tap lapses 2 s after it was sent.
@@ -694,13 +793,14 @@ impl Clock {
         }
     }
 
-    /// The operator selects `selected` as the source of the tempo. The grid, the tempo and
-    /// the taps stay as they are. Rule E starts again: the beats and the beat lengths of
-    /// before count no more.
+    /// The operator selects `selected` as the source of the tempo. The grid, its bar, the
+    /// tempo and the taps stay as they are. Rule E and the rule of VirtualDJ start again:
+    /// the beats and the beat lengths of before count no more.
     pub fn select(self, selected: TempoSource) -> Self {
         Self {
             selected,
             heard: Heard::NONE,
+            dj: Dj::NONE,
             ..self
         }
     }
@@ -803,14 +903,27 @@ impl Clock {
         }
     }
 
-    /// The beat a launch waits for: the first matching one on or after the time the
-    /// launch was sent (the last settle), `None` for at once.
+    /// The beat from which a launch waits: the first one on or after the time the launch
+    /// was sent (the last settle), `None` for at once. [`Clock::due`] gives the beat it
+    /// waits for.
     pub fn next(&self, when: When) -> Option<u64> {
-        let beat = self.first_beat(self.sent);
         match when {
             When::Now => None,
-            When::Beat => Some(beat),
-            When::Bar => Some(beat.div_ceil(BEATS_PER_BAR).saturating_mul(BEATS_PER_BAR)),
+            When::Beat | When::Bar => Some(self.first_beat(self.sent)),
+        }
+    }
+
+    /// The beat that a launch for `when` waits for from the beat `from` on: `from` for Beat,
+    /// and the first beat of a bar from `from` on for Bar. The bar is the one of the grid
+    /// now, so a beat of VirtualDJ that moves the bar moves a waiting launch for a bar too.
+    pub fn due(&self, from: u64, when: When) -> u64 {
+        match when {
+            When::Now | When::Beat => from,
+            When::Bar => from
+                .saturating_add(self.bar)
+                .div_ceil(BEATS_PER_BAR)
+                .saturating_mul(BEATS_PER_BAR)
+                .saturating_sub(self.bar),
         }
     }
 
@@ -879,20 +992,41 @@ impl Clock {
     }
 
     /// A beat of a source, at the time the clock was settled to (M29). The clock drops it
-    /// while another source is selected. A beat of Audio follows rule E (AUDIO-LOCK).
-    /// For VirtualDJ the beat of the grid nearest to the time of the beat goes to that time,
-    /// and a tempo of the beat counts from that time on. The beat ends the taps and marks
-    /// no change, so the next beat applies as this one.
+    /// while another source is selected. A beat of Audio follows rule E (AUDIO-LOCK), and
+    /// a beat of VirtualDJ the rule of [`Clock::dj`] (VDJ-BEATS). The beat ends the taps and
+    /// marks no change, so the next beat applies as this one.
     pub fn beat(self, beat: SourceBeat) -> Self {
         match beat.source {
             source if source != self.selected => self,
             TempoSource::Audio => self.heard(beat),
-            TempoSource::Number | TempoSource::VirtualDJ => {
-                let (nearest, _) = self.origin.nearest(beat.time);
-                let tempo = beat.tempo.unwrap_or(self.origin.tempo);
-                self.through(nearest, 0, beat.time, tempo)
-            }
+            TempoSource::Number | TempoSource::VirtualDJ => self.dj(beat),
         }
+    }
+
+    /// A beat of VirtualDJ (VDJ-BEATS). The beat of the grid nearest to the time of the beat
+    /// goes to that time at once, also for a beat with `change`, and the tempo of
+    /// [`Dj::beat`] counts from that time on. A `pos` that is a multiple of 4 is the first
+    /// beat of a bar. The tempo of the song sets the tempo from its time on until 2 beats
+    /// came, and moves no beat of the grid.
+    fn dj(self, beat: SourceBeat) -> Self {
+        let Mark::Beat { pos, change } = beat.mark else {
+            return match beat.tempo {
+                Some(tempo) if self.dj.starts() && !self.origin.tempo.same(tempo) => {
+                    let (nearest, off) = self.origin.nearest(beat.time);
+                    self.through(nearest, off, beat.time, tempo)
+                }
+                Some(_) | None => self,
+            };
+        };
+        let (dj, tempo) = self.dj.beat(beat.time, beat.tempo, change);
+        let (nearest, _) = self.origin.nearest(beat.time);
+        let clock =
+            Self { dj, ..self }.through(nearest, 0, beat.time, tempo.unwrap_or(self.origin.tempo));
+        let bar = pos.map_or(clock.bar, |pos| {
+            let (on, _) = clock.origin.nearest(beat.time);
+            u64::try_from((i128::from(pos) - on).rem_euclid(i128::from(BEATS_PER_BAR))).unwrap_or(0)
+        });
+        Self { bar, ..clock }
     }
 
     /// A beat of Audio by rule E (AUDIO-LOCK). The grid up to the time of the beat keeps
@@ -1027,7 +1161,7 @@ impl Clock {
             source: self.source(),
             selected: self.selected,
             beat_offset: self.offset.ms(),
-            beat: beats(self.grid()),
+            beat: beats(self.grid().saturating_add(self.bar.saturating_mul(ONE))),
             elapsed: self.beat_at(self.at).beats(),
         }
     }

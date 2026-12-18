@@ -254,16 +254,19 @@ pub enum PriorityLevel {
     High,
 }
 
-/// Where a play is: it waits for beat `beat` of the grid, it plays, it was stopped and
-/// the Mixer keeps its last values until it is released or started again, or it was
-/// stopped at the frame `since` and its channels go to the value below in `time`, its
-/// Fade out (M20). Then it ends.
+/// Where a play is: it waits from the beat `beat` of the grid count on for its Start
+/// `when`, Beat or Bar ([`Clock::due`]), it plays, it was stopped and the Mixer keeps its
+/// last values until it is released or started again, or it was stopped at the frame
+/// `since` and its channels go to the value below in `time`, its Fade out (M20). Then it
+/// ends.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
 #[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub enum PlayState {
     #[cfg_attr(feature = "ts", ts(type = "{ beat: number }"))]
     Waiting {
         beat: u64,
+        #[serde(skip)]
+        when: When,
     },
     Playing,
     Kept,
@@ -547,8 +550,8 @@ impl Plays {
     ) {
         let state = clock
             .next(when)
-            .filter(|&beat| !clock.reached(beat))
-            .map_or(PlayState::Playing, |beat| PlayState::Waiting { beat });
+            .filter(|&beat| !clock.reached(clock.due(beat, when)))
+            .map_or(PlayState::Playing, |beat| PlayState::Waiting { beat, when });
         if let Some(slot) = self.0.get_mut(play.slot()) {
             *slot = Some(Play {
                 play,
@@ -577,11 +580,11 @@ impl Plays {
             .iter_mut()
             .flatten()
             .filter_map(|play| match play.state {
-                PlayState::Waiting { beat } if clock.reached(beat) => Some((beat, play)),
-                PlayState::Waiting { .. }
-                | PlayState::Playing
-                | PlayState::Kept
-                | PlayState::FadingOut { .. } => None,
+                PlayState::Waiting { beat, when } => {
+                    let due = clock.due(beat, when);
+                    clock.reached(due).then_some((due, play))
+                }
+                PlayState::Playing | PlayState::Kept | PlayState::FadingOut { .. } => None,
             })
             .min_by_key(|(beat, play)| (*beat, play.order))
             .map(|(beat, play)| {
