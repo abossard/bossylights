@@ -66,11 +66,11 @@ const work = (p, text) => {
   save(p);
 };
 const [verb, what] = args;
-if (verb === "get-agent-state") print(pane && flag("gone") !== name ? { success: true, state: pane.state, program_status: pane.program_status } : { error: "no window" });
+if (verb === "get-agent-state") print(pane && flag("gone") !== name ? { success: true, state: pane.state, program_status: pane.program_status, harness_id: pane.harness_id } : { error: "no window" });
 else if (verb === "capture-pane") console.log(pane?.screen ?? "");
 else if (verb === "close-window") { rmSync(file, { force: true }); print({ success: true }); }
 else if (verb === "start-agent" && flag("refuse-start")) print({ error: flag("refuse-start"), success: false });
-else if (verb === "start-agent") { rmSync(join(dir, "gone"), { force: true }); const p = { state: "idle", screen: "" }; save(p); work(p, opt("--prompt") ?? opt("-i")); print({ success: true }); }
+else if (verb === "start-agent") { rmSync(join(dir, "gone"), { force: true }); const p = { state: "idle", screen: "", harness_id: what === "copilot" ? "copilot" : "claude-code" }; save(p); work(p, opt("--prompt") ?? opt("-i")); print({ success: true }); }
 else if (verb === "send-text") { pane.typed = args.at(-1); save(pane); print({ success: true }); }
 else if (verb === "send-keys") {
   const [command, value] = pane.typed.split(" ");
@@ -167,7 +167,9 @@ function makeRepo(items, scenario) {
   mkdirSync(join(root, "harness"), { recursive: true });
   mkdirSync(stub);
   for (const part of ["run.mjs", "hook.mjs", "plan.mjs", "prompts", "schemas"]) cpSync(join(HERE, part), join(root, "harness", part), { recursive: true });
-  const config = { ...JSON.parse(readFileSync(join(HERE, "config.json"), "utf8")), first: [], sequence: ["Workflows", "Harness"], needsTest: ["Workflows"], owner: ["NIGHT"], mayChangeGate: [], external: [], sizeOf: {}, before: {}, gate: ["node check.mjs"], itemTest: "node check.mjs {files}", results: "test-results/results.json", transcripts: join(base, "transcripts"), scoutTranscripts: join(base, "copilot"), triage: "node check.mjs {tests}", rustTriage: "node rust.mjs {rerun} -- --exact {tests}", reworkGate: ["node rust.mjs"], rustTest: "node rust.mjs {crate} {targets}" };
+  // The tests keep a scout in the GitHub Copilot CLI, so its code stays tested; the project runs the scout in Claude Code.
+  const real = JSON.parse(readFileSync(join(HERE, "config.json"), "utf8"));
+  const config = { ...real, roles: { ...real.roles, scout: { model: "gpt-6.2-sol", effort: "xhigh" } }, first: [], sequence: ["Workflows", "Harness"], needsTest: ["Workflows"], owner: ["NIGHT"], mayChangeGate: [], external: [], sizeOf: {}, before: {}, gate: ["node check.mjs"], itemTest: "node check.mjs {files}", results: "test-results/results.json", transcripts: join(base, "transcripts"), scoutTranscripts: join(base, "copilot"), triage: "node check.mjs {tests}", rustTriage: "node rust.mjs {rerun} -- --exact {tests}", reworkGate: ["node rust.mjs"], rustTest: "node rust.mjs {crate} {targets}" };
   writeFileSync(join(root, "harness/config.json"), JSON.stringify(config));
   writeFileSync(join(root, "check.mjs"), CHECK);
   writeFileSync(join(root, "rust.mjs"), RUST);

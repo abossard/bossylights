@@ -60,8 +60,8 @@
   },
   "roles": {
     "scout": {
-      "model": "gpt-6.2-sol",
-      "effort": "xhigh"
+      "model": "sonnet",
+      "effort": "high"
     },
     "size-item": {
       "model": "opus",
@@ -100,5 +100,7 @@
     "cargo test --workspace"
   ],
   "results": "test-results/results.json",
-  "rustTest": "cargo test --manifest-path {crate}/Cargo.toml {targets}"
+  "rustTest": "cargo test --manifest-path {crate}/Cargo.toml {targets}",
+  "scoutContext": 200000,
+  "workerContext": 150000
 }

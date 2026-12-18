@@ -309,6 +309,8 @@ const sha = (text) => createHash("sha256").update(text).digest("hex");
 const SIZES = ["small", "normal", "hard"];
 const WORKER = { scout: "Scout", "size-item": "Check", review: "Check", "write-tests": "Test", "change-locked-tests": "Test", "write-code": "Build", "repair-gate": "Build" };
 const MODEL_IDS = { opus: "claude-opus-5-5", sonnet: "claude-sonnet-5-5" };
+/** True when a model of harness/config.json runs in the GitHub Copilot CLI; a Claude model runs in Claude Code. */
+const inCopilot = (model) => !(model in MODEL_IDS) && !String(model).startsWith("claude-");
 const SCHEMA = { scout: "work", "size-item": "size-item", review: "review", "write-tests": "work", "change-locked-tests": "work", "write-code": "write-code", "repair-gate": "work" };
 const PARALLEL = ["Work fast. Use parallel agents inside this job.",
   "- Start read-only agents to search the code, each with one question.",
@@ -664,7 +666,9 @@ function makeHarness(root) {
   }
 
   /** The folders of the transcripts: Claude Code sessions of this checkout, and GitHub Copilot sessions (the scout). */
-  const transcripts = () => ({ claude: config.transcripts ?? join(homedir(), ".claude/projects", root.replace(/[^A-Za-z0-9-]/g, "-")), copilot: config.scoutTranscripts ?? join(homedir(), ".copilot/session-state") });
+  // The script reads the logs of the Copilot CLI only when a role runs in it.
+  const transcripts = () => ({ claude: config.transcripts ?? join(homedir(), ".claude/projects", root.replace(/[^A-Za-z0-9-]/g, "-")),
+    copilot: Object.values(config.roles ?? {}).some((r) => inCopilot(r.model)) ? config.scoutTranscripts ?? join(homedir(), ".copilot/session-state") : "" });
 
   /** Check the work of the active step. It gives the next step, or the result of the item. */
   function done() {
@@ -893,10 +897,11 @@ function makeHarness(root) {
     const model = MODEL_IDS[st.model] ?? st.model;
     const job = `Read the file \`${st.prompt}\` and do the job that it gives. Write your answer to \`${st.answer}\`. Then stop.`;
     const brief = "You are a worker of the Bossylights agent harness. A script checks your work, makes the commit and pushes. Work in this checkout on `main`. Do not make a branch or a worktree. The rules are in `AGENTS.md` and in your brief.";
+    const startClaude = () => startPane("claude", "-s", session, "--name", name, "--cwd", root, "--env", `HARNESS_ROLE=${st.phase}`, "--model", model, "--effort", st.effort,
+      "--permission-mode", "auto", "--prompt", `${brief}\nDo not rename your pane or the session.\n${job}`, "--json");
     const startFresh = (cause) => {
       if (!state().error) tuios("close-window", "-s", session, name);
-      startPane("claude", "-s", session, "--name", name, "--cwd", root, "--env", `HARNESS_ROLE=${st.phase}`, "--model", model, "--effort", st.effort,
-        "--permission-mode", "auto", "--prompt", `${brief}\nDo not rename your pane or the session.\n${job}`, "--json");
+      startClaude();
       minimize();
       bypass(`start the pane ${name} fresh (cause: ${cause})`);
     };
@@ -904,7 +909,13 @@ function makeHarness(root) {
     if (existsSync(join(root, st.answer))) { bypass(`the answer of the pane ${name} is there already: check it`, "1 job done twice"); return null; }
     if (state().state === "working") bypass(`the pane ${name} works on the job already: wait for its answer`, "1 job typed twice");
     else if (st.phase === "scout") {
-      if (state().error) {
+      // The scout pane stays from item to item. A Claude scout gets a new pane when its context passes scoutContext (DECISIONS.md: about 300k): it keeps its notes in harness/out/scout/NOTES.md.
+      // A pane of the other CLI (for example a Copilot pane after the scout moved to Claude) closes too.
+      const now = state(), other = !now.error && (now.harness_id === "copilot") !== inCopilot(model);
+      const full = !inCopilot(model) && (now.meta?.context_tokens ?? 0) > (config.scoutContext ?? Infinity);
+      if (other || full) { tuios("close-window", "-s", session, name); bypass(`close the pane ${name}: ${other ? `it runs ${now.harness_id}, and the scout runs ${model}` : `its context passed ${k(config.scoutContext)} tokens`}`); }
+      if (state().error && !inCopilot(model)) { startClaude(); minimize(); bypass("start the scout pane"); }
+      else if (state().error) {
         startPane("copilot", "-s", session, "--name", name, "--cwd", root, "--json", "--", "--model", model, "--reasoning-effort", st.effort, "--context", "long_context",
           "--allow-all-tools", "--allow-all-paths", "--deny-tool", "shell(git:*)", "--deny-tool", "task", "-i", `${brief}\n${job}`);
         minimize();
@@ -912,6 +923,7 @@ function makeHarness(root) {
       } else { type(job); bypass("type the prompt into the scout pane"); }
     } else if (st.fresh) startFresh("the step is fresh");
     else if (state().error) startFresh("tuios get-agent-state gives an error");
+    else if ((state().meta?.context_tokens ?? 0) > (config.workerContext ?? Infinity)) startFresh(`its context passed ${k(config.workerContext)} tokens`);
     else {
       type(`/model ${model}`);
       const ask = missing("Switch model\\?|Set model to") ? {} : tuios("peek-prompt", "-s", session, "-w", name, "--json");
