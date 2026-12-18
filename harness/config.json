@@ -20,7 +20,7 @@
   "testDir": "e2e/workflows",
   "gate": [
     "npm run test:checks",
-    "npm run test:e2e -- --workers=25%"
+    "npm run test:e2e"
   ],
   "docsGate": [
     "node --test harness/plan.test.mjs harness/run.test.mjs"

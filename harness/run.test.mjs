@@ -1099,7 +1099,7 @@ const gates = [
     out: /a command of the full test run failed: node -e [\s\S]*\na test depends on a time under one second: e2e\/x\.ts:1$/m, failures: "harness/out/NEW/failures-gate.txt",
     after: (r) => {
       assert.equal(existsSync(join(r.root, "test-results/results.json")), false, "the browser tests did not run");
-      assert.deepEqual(JSON.parse(readFileSync(join(HERE, "config.json"), "utf8")).gate, ["npm run test:checks", "npm run test:e2e -- --workers=25%"]);
+      assert.deepEqual(JSON.parse(readFileSync(join(HERE, "config.json"), "utf8")).gate, ["npm run test:checks", "npm run test:e2e"]);
     } },
   { name: "the gate keeps the order of stdout and stderr", spec: '"@FIRST"', config: { gate: ["node -e \"const say = (s, t) => setTimeout(() => s.write(t), t.length * 100); say(process.stdout, 'a\\n'); say(process.stderr, 'bb\\n'); say(process.stdout, 'ccc\\n'); setTimeout(() => process.exit(1), 500)\""] }, want: 1, log: /^$/, out: /^a\nbb\nccc$/m },
   { name: "a failed Rust test gives its panic and its crate, and its failure list stays", spec: '"@FIRST"', item: "NEW", files: { "harness/out/rust-fails": "always" }, config: { gate: ["node check.mjs", "node rust.mjs"] }, want: 1, log: /^$/,
