@@ -1,6 +1,6 @@
 # Plan history
 
-The done items and the older handovers of `PLAN.md`. The open work is in `PLAN.md`.
+The done items and the old handovers from before the change to `plan/`.
 
 ## 1. Cuts
 
