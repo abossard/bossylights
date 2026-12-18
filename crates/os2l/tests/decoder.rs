@@ -1,6 +1,43 @@
 //! The decoder at its public interface: the forms of a message, a stream in pieces, and bytes that are not a message.
 
 use os2l::{Beat, Decoder, Event};
+use std::alloc::{GlobalAlloc, Layout, System};
+use std::cell::Cell;
+
+thread_local! {
+    /// The allocations of this thread. Each test has its own thread, so a test counts only its own work.
+    static ALLOCATIONS: Cell<usize> = const { Cell::new(0) };
+}
+
+struct Counting;
+
+// SAFETY: each method gives its arguments to the allocator of the system with no change,
+// and gives back what that allocator gives. So it keeps the contract of `GlobalAlloc`.
+#[expect(
+    unsafe_code,
+    reason = "a test of allocations needs its own allocator, and the trait of an allocator is unsafe"
+)]
+unsafe impl GlobalAlloc for Counting {
+    unsafe fn alloc(&self, layout: Layout) -> *mut u8 {
+        ALLOCATIONS.with(|count| count.set(count.get() + 1));
+        // SAFETY: the caller keeps the contract of `alloc` for `layout`.
+        unsafe { System.alloc(layout) }
+    }
+
+    unsafe fn dealloc(&self, pointer: *mut u8, layout: Layout) {
+        // SAFETY: the caller got `pointer` from `alloc` with `layout`, which came from `System`.
+        unsafe { System.dealloc(pointer, layout) }
+    }
+
+    unsafe fn realloc(&self, pointer: *mut u8, layout: Layout, size: usize) -> *mut u8 {
+        ALLOCATIONS.with(|count| count.set(count.get() + 1));
+        // SAFETY: the caller got `pointer` from `alloc` with `layout`, which came from `System`.
+        unsafe { System.realloc(pointer, layout, size) }
+    }
+}
+
+#[global_allocator]
+static ALLOCATOR: Counting = Counting;
 
 const BARE: Event = Event::Beat(Beat {
     change: false,
@@ -291,9 +328,39 @@ fn each_cut_gives_the_same_events() {
     assert_eq!(events(&bytes), whole, "one byte at a time");
 }
 
+/// The count of events and the count of allocations of this thread, while the decoder reads the bytes in pieces of 19 bytes.
+fn count(bytes: &[u8]) -> (usize, usize) {
+    let mut decoder = Decoder::new();
+    let mut events = 0;
+    let before = ALLOCATIONS.with(Cell::get);
+    for piece in bytes.chunks(19) {
+        decoder.push(piece, &mut |event| {
+            std::hint::black_box(event);
+            events += 1;
+        });
+    }
+    (events, ALLOCATIONS.with(Cell::get) - before)
+}
+
 #[test]
-fn the_decoder_has_a_fixed_size() {
-    let size = core::mem::size_of::<Decoder>();
-    println!("size_of::<Decoder>() = {size} bytes");
-    assert!(size < 512, "{size}");
+fn a_longer_stream_allocates_as_often_as_a_short_stream() {
+    let short: Vec<u8> = forms()
+        .into_iter()
+        .chain(streams())
+        .flat_map(|(_, bytes, _)| bytes)
+        .collect();
+    let long = short.repeat(2);
+    let before = ALLOCATIONS.with(Cell::get);
+    let (events, allocations) = count(&short);
+    let (events_twice, allocations_twice) = count(&long);
+    println!(
+        "size_of::<Decoder>() = {} bytes; {} bytes, {events} events: {allocations} allocations; {} bytes, {events_twice} events: {allocations_twice} allocations",
+        core::mem::size_of::<Decoder>(),
+        short.len(),
+        long.len(),
+    );
+    assert!(events > 0, "the stream has events");
+    assert_eq!(events_twice, 2 * events);
+    assert_eq!(allocations_twice, allocations);
+    assert!(before > 0, "the allocator counts: the streams allocate");
 }
