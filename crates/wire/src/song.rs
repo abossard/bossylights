@@ -12,8 +12,10 @@ pub struct Song<'a> {
     /// The audio hash of the file: two files with the same audio are one song.
     #[cfg_attr(feature = "ts", ts(type = "string"))]
     pub hash: AudioHash,
-    /// The name of the file.
+    /// The title in the tag of the file, or the name of the file when the tag has no title.
     pub title: &'a str,
+    /// The length of the audio in ms.
+    pub length: u32,
     /// The time of each beat from the start of the song, in ms. It is empty until the song analysis fills it.
     #[cfg_attr(feature = "ts", ts(type = "Array<number>"))]
     pub beats: &'a [u32],

@@ -1,10 +1,11 @@
-//! The audio hash of the file at a path, and the load that it reports (SONG-FINGERPRINT-CACHE).
+//! The audio hash, the title and the length of the file at a path, and the load that it reports
+//! (SONG-FINGERPRINT-CACHE, SONG-TITLE-LENGTH).
 //!
 //! ```text
-//! AudioHash { path } --> worker --> blocking pool: file change time known? --yes--> the hash
+//! AudioHash { path } --> worker --> blocking pool: file change time known? --yes--> the read
 //!                                                          |no
-//!                                                          +--> read the file, hash it, keep it
-//!                                                               by path and file change time,
+//!                                                          +--> read the file once: hash, title and length,
+//!                                                               keep them by path and file change time,
 //!                                                               add its time to the load --> watch --> each picture
 //! ```
 //!
@@ -18,10 +19,21 @@ use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Instant, SystemTime};
 use tokio::sync::watch;
 
-/// The hash that the engine made for a path, and the file change time that it was made at.
+/// What the engine read from the file at a path.
+#[derive(Clone)]
+pub(crate) struct Read {
+    /// The audio hash.
+    pub(crate) hash: [u8; 32],
+    /// The title in the ID3v2 tag, if the file has one.
+    pub(crate) title: Option<String>,
+    /// The length of the audio in ms.
+    pub(crate) length: u32,
+}
+
+/// What the engine read for a path, and the file change time that it read it at.
 struct Known {
     changed: SystemTime,
-    hash: [u8; 32],
+    read: Read,
 }
 
 /// The hashes that the engine made, and the time of each one.
@@ -49,24 +61,35 @@ impl Hashes {
         Arc::clone(&self.times.borrow())
     }
 
-    /// The audio hash of the file at `path`. It asks the file system for the file change time
-    /// and reads the file only when `path` or its file change time is new. Blocks: call it on the
-    /// blocking pool.
-    pub(crate) fn of(&self, path: &str) -> io::Result<[u8; 32]> {
+    /// The audio hash, the title and the length of the file at `path`. It asks the file system
+    /// for the file change time and reads the file only when `path` or its file change time is
+    /// new. Blocks: call it on the blocking pool.
+    pub(crate) fn of(&self, path: &str) -> io::Result<Read> {
         let changed = fs::metadata(path)?.modified()?;
         if let Some(known) = self.known().get(path)
             && known.changed == changed
         {
-            return Ok(known.hash);
+            return Ok(known.read.clone());
         }
         let begun = Instant::now();
-        let hash = song_fingerprint::audio_hash(&fs::read(path)?);
+        let bytes = fs::read(path)?;
+        let found = song_fingerprint::fingerprint(&bytes);
+        let read = Read {
+            hash: found.hash,
+            title: found.title.map(|title| title.to_string()),
+            length: found.length,
+        };
         let time = u64::try_from(begun.elapsed().as_micros()).unwrap_or(u64::MAX);
-        self.known()
-            .insert(path.to_owned(), Known { changed, hash });
+        self.known().insert(
+            path.to_owned(),
+            Known {
+                changed,
+                read: read.clone(),
+            },
+        );
         self.times
             .send_modify(|times| *times = times.iter().copied().chain([time]).collect());
-        Ok(hash)
+        Ok(read)
     }
 
     fn known(&self) -> std::sync::MutexGuard<'_, HashMap<String, Known>> {

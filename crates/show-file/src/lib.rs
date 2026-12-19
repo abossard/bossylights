@@ -63,7 +63,7 @@
 //!     {"name":"Gig stage","columns":12,"rows":8,"regions":[{"view":"Execute","at":[1,1,9,8]},{"view":"Running","at":[10,1,3,8]}]}
 //!   ],
 //!   "songs": [
-//!     {"path":"/music/Purple Hat.mp3","hash":"23f12d8c0764...","title":"Purple Hat.mp3","beats":[]}
+//!     {"path":"/music/Purple Hat.mp3","hash":"23f12d8c0764...","title":"Purple Hat","length":330000,"beats":[]}
 //!   ],
 //!   "rules": {"other_end":"Reveal"},
 //!   "modes": {
@@ -101,7 +101,7 @@
 //! | `tempo_source` | the source of the tempo that the operator selected: `"Audio"` or `"VirtualDJ"`. The clock follows it after Open (M29). Only when it is not `"Number"` |
 //! | `beat_offset` | the Beat offset of the source Audio in ms, from -200 to 200: a positive value moves the beat grid of Audio later. The clock follows it after Open. Only when it is not 0 |
 //! | `layouts` | the layouts that the operator stored, in the order of storing, and the layouts of the desk that the operator stored in place (A 86), each with its name, its columns, its rows and its regions: a region holds a view and its place `[column, row, columns, rows]` (A 72, A 78). A layout with a list of `views` and no regions opens: it has 12 columns and 8 rows, and each view gets a region (A 78). A name of a built-in layout holds the regions that the operator stored for that layout (A 86). Only when there is one |
-//! | `songs` | the Song list in the order of adding (SONG-ADD-FOLDER): for each song its file path, its audio hash as 64 lowercase hex characters, its title and its beat grid, a list of beat times in ms from the start of the song. A file with no `songs` key opens with no song. Only when there is one. [`LIMIT`] reserves no room for the songs: a Song list that would take the file over [`MOST_BYTES`] makes the save fail |
+//! | `songs` | the Song list in the order of adding (SONG-ADD-FOLDER): for each song its file path, its audio hash as 64 lowercase hex characters, its title, its length in ms (0 when the file has no `length`) and its beat grid, a list of beat times in ms from the start of the song. A file with no `songs` key opens with no song. Only when there is one. [`LIMIT`] reserves no room for the songs: a Song list that would take the file over [`MOST_BYTES`] makes the save fail |
 //! | `rules` | the Mixer's setting. A file that has the old key `brightness` opens: the desk ignores it, and the highest intensity wins |
 //! | `modes` | each mode a fixture is patched in, with its maker and model, by key |
 //! | `outputs` | each output as `SetOutput` sets it, with its rate: one entry for each output number |
@@ -952,8 +952,10 @@ pub struct Song {
     pub path: String,
     /// The audio hash of the file: two files with the same audio are one song.
     pub hash: [u8; 32],
-    /// The name of the file.
+    /// The title in the tag of the file, or the name of the file when the tag has no title.
     pub title: String,
+    /// The length of the audio in ms.
+    pub length: u32,
     /// The time of each beat from the start of the song, in ms. It is empty until the song
     /// analysis fills it.
     pub beats: Vec<u32>,
@@ -965,6 +967,7 @@ struct SongRow<'a> {
     path: &'a str,
     hash: String,
     title: &'a str,
+    length: u32,
     beats: &'a [u32],
 }
 
@@ -974,6 +977,7 @@ impl<'a> SongRow<'a> {
             path: &song.path,
             hash: song.hash.iter().map(|byte| format!("{byte:02x}")).collect(),
             title: &song.title,
+            length: song.length,
             beats: &song.beats,
         }
     }
@@ -988,6 +992,8 @@ struct SongIn {
     hash: [u8; 32],
     title: String,
     #[serde(default)]
+    length: u32,
+    #[serde(default)]
     beats: Vec<u32>,
 }
 
@@ -997,6 +1003,7 @@ impl From<SongIn> for Song {
             path: song.path,
             hash: song.hash,
             title: song.title,
+            length: song.length,
             beats: song.beats,
         }
     }

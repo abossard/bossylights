@@ -96,7 +96,7 @@ Product terms only. A term is here when the operator sees it in the UI. Each ter
 | Running | The list of all cue stacks that play now. | none |
 | Show file | The file that holds one show: patch, cues, cue stacks, Execute and outputs. | Workspace |
 | Solo group | A set of cue stacks. When one cue stack of the set starts, the others stop. | Solo Frame |
-| Song | One audio file that the desk knows. Its title is the name of its file. | Audio |
+| Song | One audio file that the desk knows. Its title is the title in its tag, or the name of its file when the tag has no title. Its length shows in minutes and seconds, for example 5:30. | Audio |
 | Song list | The view with all songs of the desk. Add songs with Add folder. The show file keeps the list. | none |
 | SONG mode | The layout Song. A press on its layout button Song in the bar shows the Song list. | Show Manager |
 | Speed | The setting of a cue stack: Half, Normal or Double. At Half, the Fade in and the Hold of its cues, and its FX, take twice as long. At Double, they take half as long. Normal is the first value. | none |

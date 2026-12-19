@@ -1525,8 +1525,8 @@ fn replied(sent: Result<Reply<'static>, Refusal>) -> Reply<'static> {
 /// the API may wait for a file.
 async fn audio_hash(api: Arc<Api>, path: String) -> Reply<'static> {
     match tokio::task::spawn_blocking(move || api.hashes.of(&path)).await {
-        Ok(Ok(hash)) => Reply::AudioHash {
-            hash: AudioHash(hash),
+        Ok(Ok(read)) => Reply::AudioHash {
+            hash: AudioHash(read.hash),
         },
         Ok(Err(error)) => Reply::AudioHashFailed {
             with: error.raw_os_error(),

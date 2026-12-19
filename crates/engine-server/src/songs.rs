@@ -2,7 +2,7 @@
 //!
 //! ```text
 //! AddFolder { path } --> worker --> blocking pool: each MP3 file of the folder, by file name
-//!                                      --> its audio hash (`hashes.rs`: no read for a file that did not change)
+//!                                      --> its audio hash, title and length (`hashes.rs`: one read, none for a file that did not change)
 //!                      --> an edit turn at the front: a hash that a song of the list has adds no song,
 //!                                                     a new song goes last --> watch --> each picture
 //!                                                                          --> the show file
@@ -159,24 +159,27 @@ pub(crate) fn views(songs: &[Song]) -> Vec<wire::Song<'_>> {
             path: &song.path,
             hash: AudioHash(song.hash),
             title: &song.title,
+            length: song.length,
             beats: &song.beats,
         })
         .collect()
 }
 
-/// The song of the file `file`: its path, its audio hash, its title (the name of the file) and
-/// no beats.
+/// The song of the file `file`: its path, its audio hash, its title (the title in its tag, or
+/// the name of the file when the tag has no title), its length and no beats.
 fn song_of(hashes: &Hashes, file: &Path) -> io::Result<Song> {
     let invalid = || io::Error::new(io::ErrorKind::InvalidData, "the path is not UTF-8 text");
     let path = file.to_str().ok_or_else(invalid)?;
-    let title = file
+    let name = file
         .file_name()
         .and_then(|name| name.to_str())
         .ok_or_else(invalid)?;
+    let read = hashes.of(path)?;
     Ok(Song {
         path: path.to_owned(),
-        hash: hashes.of(path)?,
-        title: title.to_owned(),
+        hash: read.hash,
+        title: read.title.unwrap_or_else(|| name.to_owned()),
+        length: read.length,
         beats: Vec::new(),
     })
 }

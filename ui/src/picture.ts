@@ -239,8 +239,8 @@ const isLayouts = (layouts: unknown): boolean =>
     (each) => isObject(each) && typeof each.name === "string" && between(each.columns, 6, 16) && between(each.rows, 4, 12) && Array.isArray(each.regions) && each.regions.every((region) => isRegion(region, each.columns as number, each.rows as number)),
   );
 
-/** The Song list shows the title of each song. */
-const isSongs = (songs: unknown): boolean => Array.isArray(songs) && songs.every((song) => isObject(song) && typeof song.title === "string");
+/** The Song list shows the title and the length of each song. */
+const isSongs = (songs: unknown): boolean => Array.isArray(songs) && songs.every((song) => isObject(song) && typeof song.title === "string" && unsigned(song.length, 0xffff_ffff));
 
 /** A row of Go and Back of a play: the cue stack that it steps, its cue and its next cue (A 58, A 146, A 147). */
 const isStepRow = (row: unknown): boolean => isObject(row) && Number.isSafeInteger(row.look) && positive(row.cue) && (row.next === null || positive(row.next));

@@ -13,8 +13,14 @@ function folderError(reply: Reply | undefined): string | undefined {
   return "The engine did not add the folder. Try again.";
 }
 
+/** The length of a song as `m:ss`, in whole seconds. `ms` is the length in ms. */
+function songLength(ms: number): string {
+  const seconds = Math.round(ms / 1000);
+  return `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}`;
+}
+
 /**
- * The Song list: one item for each song, with its title, in the order that the desk got them. A press on Add folder opens the field for the folder on the engine.
+ * The Song list: one item for each song, with its title and its length, in the order that the desk got them. A press on Add folder opens the field for the folder on the engine.
  * Enter adds each audio file of that folder, except a file that has the same audio as a song of the list. A browser has no dialog for a folder on the engine.
  */
 export function SongList(props: { engine: Engine }) {
@@ -38,7 +44,7 @@ export function SongList(props: { engine: Engine }) {
       <Show when={reason()}>{(why) => <p class="refusal" role="alert">{why()}</p>}</Show>
       <Unread engine={props.engine} place="Song list" />
       <ul class="song-titles">
-        <For each={songs()}>{(song) => <li class="label">{song.title}</li>}</For>
+        <For each={songs()}>{(song) => <li class="label">{song.title} {songLength(song.length)}</li>}</For>
       </ul>
     </section>
   );

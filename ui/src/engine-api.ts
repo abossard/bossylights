@@ -135,9 +135,13 @@ path: string,
  */
 hash: string, 
 /**
- * The name of the file.
+ * The title in the tag of the file, or the name of the file when the tag has no title.
  */
 title: string, 
+/**
+ * The length of the audio in ms.
+ */
+length: number, 
 /**
  * The time of each beat from the start of the song, in ms. It is empty until the song analysis fills it.
  */
@@ -275,9 +279,13 @@ path: string,
  */
 hash: string, 
 /**
- * The name of the file.
+ * The title in the tag of the file, or the name of the file when the tag has no title.
  */
 title: string, 
+/**
+ * The length of the audio in ms.
+ */
+length: number, 
 /**
  * The time of each beat from the start of the song, in ms. It is empty until the song analysis fills it.
  */
@@ -773,4 +781,4 @@ export type ShowFile = "None" | "Kept" | "NotSaved" | { "LeftAlone": { why: Unop
 
 export type Unopened = "CannotRead" | { "Broken": { line: number, column: number, } } | { "Taken": { fixture: number, } } | { "LookTaken": { look: number, } } | { "Refused": { reason: Refusal, } } | { "TooBig": { most: number, } };
 
-export const API_VERSION = 43;
+export const API_VERSION = 44;

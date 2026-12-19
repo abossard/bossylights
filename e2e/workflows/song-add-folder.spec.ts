@@ -1,4 +1,4 @@
-import { expect, test } from "../engine";
+import { expect, GARAGE, test } from "../engine";
 import type { Page } from "@playwright/test";
 import { createSocket } from "node:dgram";
 import { copyFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
@@ -18,6 +18,10 @@ import { barOf, checkLayout, useLayout } from "../layout";
 // The bar has the layout button Song after Stage (A 158).
 // The songs come from the gitignored folder `.music/` (the 3 songs of `harness/out/phase-lab/TAGS.md`, section 1, as the test of AUDIO-HASH takes them).
 // The copies go into the output folder of the test. A copy with other tags has a tag ID3v1 at its end: its audio, and so its audio hash, stay the same.
+// SONG-TITLE-LENGTH (owner, 2026-12-17; FSM.md Q1): a list item of the Song list reads the title of its song, then its length in minutes and seconds as `m:ss`, in whole seconds.
+// The title is the title in the ID3v2 tag of the file, or the name of the file (with its extension) when the file has no title (A 164). The engine reads the title and the length
+// in the same read as the audio hash: the same folder again makes no new hash, and a show file that opens makes none.
+// The test asserts no absolute number for time or speed: it compares the length of a song with the length of its copy with other tags, and with the length of a file with the audio twice.
 // The test asserts no number for time or speed. It counts only the hashes that the engine made (`load.audio_hash` of the picture).
 // The output sends universe 1 of the garage rig by DDP, and the operator sets the Mover to full in the programmer: the output keeps this value while the engine reads the songs.
 
@@ -25,8 +29,10 @@ const MUSIC = resolve(".music");
 const PURPLE_HAT = "Sofi Tukker - Purple Hat (Adam Sellouk & Doriann Extended Remix) 2025 [125 A Major].mp3";
 const COLA = "CamelPhat, Elderbrook, ARTBAT - Cola (ARTBAT Extended Remix) 2025 [125 F Minor].mp3";
 const DEEP_CONTROL = "Ugo Banchi - Deep Control (Original Mix) 2025 [127 D Major].mp3";
-/** The words that name each song in its title. A title is the name of the file for now. */
+/** The words that name each song in its title. */
 const TITLES = ["Purple Hat", "Cola", "Deep Control"];
+/** The title in the ID3v2 tag of each song (`ffprobe -show_entries format_tags=title`). It is not the name of the file. */
+const TAG_TITLES = ["Purple Hat (Adam Sellouk & Doriann Extended Remix)", "Cola (ARTBAT Extended Remix)", "Deep Control (Original Mix)"];
 
 const OUTPUT = 12;
 /** The Mover of the garage rig (Q58) at 1/1 to 1/23: its intensity sets its two dimmer channels, Spot at 1/6 and Wash at 1/14. Its colour macro at 1/21 stays at 5. */
@@ -81,8 +87,39 @@ async function hashesOf(engine: string) {
   return (await query(engine)).load?.audio_hash.length ?? 0;
 }
 
+/** The size of an ID3v2 tag in 4 bytes of 7 bits. */
+const syncsafe = (size: number) => Buffer.from([(size >> 21) & 0x7f, (size >> 14) & 0x7f, (size >> 7) & 0x7f, size & 0x7f]);
+
+/** The audio of the song `name` of `.music/`: its file without the ID3v2 tag at its start. */
+function audioOf(name: string) {
+  const file = readFileSync(join(MUSIC, name));
+  const tag = (file[6] << 21) | (file[7] << 14) | (file[8] << 7) | file[9];
+  return file.subarray(10 + tag + (file[5] & 0x10 ? 10 : 0));
+}
+
+/** An ID3v2.4 tag with one text frame (UTF-8) for each entry of `frames`: the frame id and its text. */
+function id3v2(frames: Record<string, string>) {
+  const body = Buffer.concat(Object.entries(frames).map(([id, text]) => {
+    const data = Buffer.concat([Buffer.from([3]), Buffer.from(text, "utf8")]);
+    return Buffer.concat([Buffer.from(id, "latin1"), syncsafe(data.length), Buffer.alloc(2), data]);
+  }));
+  return Buffer.concat([Buffer.from("ID3"), Buffer.from([4, 0, 0]), syncsafe(body.length), body]);
+}
+
 const songListOf = (page: Page) => page.getByRole("region", { name: "Song list", exact: true });
 const songsOf = (page: Page) => songListOf(page).getByRole("listitem");
+
+/** The title and the length in seconds of each list item of the Song list. An item reads its title, then its length as `m:ss`. */
+async function readSongs(page: Page) {
+  return (await songsOf(page).allInnerTexts()).map((text) => {
+    const found = /^(.*?)[\s·|,–-]*(\d+):([0-5]\d)$/.exec(text.trim());
+    expect(found, `the list item "${text}" reads its title, then its length as m:ss`).not.toBeNull();
+    return { title: found![1], seconds: Number(found![2]) * 60 + Number(found![3]) };
+  });
+}
+
+/** The length in seconds of each song of `songs`, by its title. */
+const lengthsOf = (songs: { title: string; seconds: number }[]) => Object.fromEntries(songs.map(({ title, seconds }) => [title, seconds]));
 
 /** Opens the desk page again at `engine` and shows the layout Song. The page then reads the songs that the engine holds now. */
 async function openSongs(page: Page, engine: string) {
@@ -97,7 +134,7 @@ async function openSongs(page: Page, engine: string) {
   await expect(songListOf(page)).toBeVisible();
 }
 
-test("The operator opens the layout Song and sees the Song list. A folder adds each audio file once: a file of a folder with the same audio hash as a song of the list is not added again, also from another folder and after the show file opens again. The show file keeps the list", { tag: ["@SONG-ADD-FOLDER"] }, async ({ page, engine, openShow }, testInfo) => {
+test("The operator opens the layout Song and sees the Song list. A folder adds each audio file once: a file of a folder with the same audio hash as a song of the list is not added again, also from another folder and after the show file opens again. The show file keeps the list", { tag: ["@SONG-ADD-FOLDER", "@SONG-TITLE-LENGTH"] }, async ({ page, engine, openShow }, testInfo) => {
   const udp = createSocket("udp4");
   await new Promise<void>((bound) => udp.bind(0, "127.0.0.1", bound));
   const to = `127.0.0.1:${udp.address().port}`;
@@ -134,6 +171,14 @@ test("The operator opens the layout Song and sees the Song list. A folder adds e
     expect((await hashesOf(engine)) - hashesBefore, "the engine hashed each of the 4 audio files").toBe(4);
     const listed = await songsOf(page).allInnerTexts();
 
+    // Each list item reads the title of the tag of its song, not the name of its file, and the length of the song. The 3 songs have 3 different lengths.
+    const songs = await readSongs(page);
+    const lengths = lengthsOf(songs);
+    expect(Object.keys(lengths).sort(), "the Song list shows the title in the tag of each song").toEqual([...TAG_TITLES].sort());
+    for (const text of listed) expect(text, "the title is not the name of the file").not.toContain(".mp3");
+    for (const title of TAG_TITLES) expect(lengths[title], `the length of ${title}`).toBeGreaterThan(0);
+    expect(new Set(Object.values(lengths)).size, "the 3 songs have 3 different lengths").toBe(3);
+
     // The same folder again: the list stays as it is, and the engine reads no file: it has the hash of each file in its cache.
     await addFolder(engine, folder);
     await moverAtFull(engine, "after Add folder of the same folder");
@@ -169,6 +214,8 @@ test("The operator opens the layout Song and sees the Song list. A folder adds e
     await expect.poll(() => levels(again), { message: "The new engine sends the output of the show file, with the Mover at rest" }).toEqual(levelsOf(0));
     await openSongs(page, again);
     await expect(songsOf(page), "the Song list after the show file opens again").toHaveText(listed);
+    expect(await readSongs(page), "the titles and the lengths after the show file opens again").toEqual(songs);
+    expect(await hashesOf(again), "the new engine reads no audio file to show the titles and the lengths").toBe(0);
     await moverToFull(page, again);
 
     // The show file keeps the audio hash of each song: the same folders add no song to the new engine, which has no hash in its cache.
@@ -178,6 +225,39 @@ test("The operator opens the layout Song and sees the Song list. A folder adds e
     await moverAtFull(again, "in the new engine after Add folder of the other folder");
     await openSongs(page, again);
     await expect(songsOf(page), "the folders add no song after the show file opens again").toHaveText(listed);
+    expect(await readSongs(page), "the folders change no title and no length after the show file opens again").toEqual(songs);
+
+    // A new show file has no song. The folder `copies` has 3 files with the audio of the songs and other tags: a copy of Purple Hat with another title,
+    // a copy of Cola with a tag that has no title, and a file with the audio of Purple Hat two times. The Song list reads the title of the tag, the name of the file when the tag has no title,
+    // and for each copy the length of its original. The file with the audio two times is twice as long: the engine reads the length from the audio of the file.
+    const copies = testInfo.outputPath("copies");
+    mkdirSync(copies, { recursive: true });
+    const OTHER_TITLE = "Purple Hat with other tags";
+    const NO_TITLE_FILE = "2 Cola with no title.mp3";
+    const TWICE_TITLE = "Purple Hat two times";
+    writeFileSync(join(copies, "1 Purple Hat with other tags.mp3"), Buffer.concat([id3v2({ TIT2: OTHER_TITLE, TPE1: "Other artist" }), audioOf(PURPLE_HAT)]));
+    writeFileSync(join(copies, NO_TITLE_FILE), Buffer.concat([id3v2({ TPE1: "Other artist" }), audioOf(COLA)]));
+    writeFileSync(join(copies, "3 Purple Hat two times.mp3"), Buffer.concat([id3v2({ TIT2: TWICE_TITLE }), audioOf(PURPLE_HAT), audioOf(PURPLE_HAT)]));
+    const fresh = testInfo.outputPath("fresh.bossylights");
+    copyFileSync(GARAGE, fresh);
+    const third = await openShow(fresh);
+    expect(await send(third, { SetOutput: { output: OUTPUT, kind: { Ddp: { address: to, color: "Rgbw" } }, universes: { first: 1, count: 1 }, rate: null } })).toBe("Accepted");
+    await openSongs(page, third);
+    await moverToFull(page, third);
+    await openSongs(page, third);
+    await expect(songsOf(page), "a new show file has no song").toHaveCount(0);
+    const hashesThird = await hashesOf(third);
+    await addFolder(third, copies);
+    await moverAtFull(third, "in the third engine after Add folder of the copies");
+    await expect(songsOf(page)).toHaveCount(3);
+    expect((await hashesOf(third)) - hashesThird, "the engine hashed each of the 3 files once, and read its title and its length in the same read").toBe(3);
+    const [changed, noTitle, twice] = await readSongs(page);
+    expect(changed.title, "the title of the tag of the copy").toBe(OTHER_TITLE);
+    expect(noTitle.title, "a file with no title shows the name of its file").toBe(NO_TITLE_FILE);
+    expect(twice.title).toBe(TWICE_TITLE);
+    expect(changed.seconds, "the copy of Purple Hat with other tags has the length of its original").toBe(lengths[TAG_TITLES[0]]);
+    expect(noTitle.seconds, "the copy of Cola with no title has the length of its original").toBe(lengths[TAG_TITLES[1]]);
+    expect(Math.abs(twice.seconds - 2 * lengths[TAG_TITLES[0]]), "the file with the audio two times is twice as long, to 2 seconds").toBeLessThanOrEqual(2);
   } finally {
     udp.close();
   }
