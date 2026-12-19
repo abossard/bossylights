@@ -2155,6 +2155,18 @@ impl Sender {
         self.push(EngineCommand::Transport(Transport::Pause), Brings::Nothing)
     }
 
+    /// Jump in the layout Song (SONG-JUMP, A 170): the Playhead of the open song takes the song
+    /// time `at` from this frame, forward or back, and it keeps its state. The show of the open
+    /// song samples at the Playhead, so its cue at the new place plays from this frame, and the
+    /// cues between the old place and the new place do not play.
+    pub fn jump_song(&mut self, at: Duration) -> Result<(), Refusal> {
+        require_tick(&self.shared.life)?;
+        self.push(
+            EngineCommand::Transport(Transport::Jump(at)),
+            Brings::Nothing,
+        )
+    }
+
     /// A song opens (SONG-OPEN, SONG-PLAY-RUN): the show of the song that was open ends at
     /// once, and the Playhead is at the start of the song and holds, in one chunk. Refused,
     /// nothing changes.

@@ -19,11 +19,20 @@ function openError(reply: Reply | undefined): string | undefined {
   return reply === undefined ? "The engine disconnected before answering." : "The engine did not open the song. Try again.";
 }
 
-/** Why the engine did not take a press on Play or Pause: a text, or `undefined` when it did. */
-function transportError(reply: Reply | undefined, name: "Play" | "Pause"): string | undefined {
+/** Why the engine did not take a press on Play or Pause, or a time for Jump: a text, or `undefined` when it did. */
+function transportError(reply: Reply | undefined, name: "Play" | "Pause" | "Jump"): string | undefined {
   if (reply === "Accepted") return undefined;
   return reply === undefined ? "The engine disconnected before answering." : `The engine did not take ${name}. Try again.`;
 }
+
+/** Why a text is not a time for Jump, or `undefined` when it is `m:ss`: minutes, a colon, and seconds from 00 to 59. */
+const timeFault = (text: string): string | undefined => (/^\d{1,4}:[0-5]\d$/.test(text) ? undefined : "Type a time as m:ss, for example 1:30.");
+
+/** The time of a text that `timeFault` accepts, in ms. */
+const timeOf = (text: string): number => {
+  const [minutes, seconds] = text.split(":").map(Number);
+  return (minutes * 60 + seconds) * 1000;
+};
 
 /** The length of a song, or the place of the Playhead, as `m:ss`, in whole seconds. `ms` is the time in ms. */
 function songLength(ms: number): string {
@@ -34,7 +43,8 @@ function songLength(ms: number): string {
 /**
  * The Song list: one item for each song, with its title and its length, in the order that the desk got them. A press on a song opens it (SONG-OPEN): the part Open song
  * above the list shows the open song with its title, its length and its Playhead. Play runs the Playhead on the time of the desk, and the show of the song plays
- * its cue at the Playhead. Play shows pressed while the Playhead runs. Pause holds the Playhead (SONG-PLAY-RUN). A press on Add folder opens the field for the folder on the engine.
+ * its cue at the Playhead. Play shows pressed while the Playhead runs. Pause holds the Playhead (SONG-PLAY-RUN).
+ * A time that you type as m:ss in the field Jump and Enter move the Playhead there at once, forward or back, and it keeps its state (SONG-JUMP). A press on Add folder opens the field for the folder on the engine.
  * Enter adds each audio file of that folder, except a file that has the same audio as a song of the list. A browser has no dialog for a folder on the engine.
  * A drop of audio files on the window adds them in the same way, while the list `shows` (A 166). A browser gives no file path for a drop, so the shell
  * gives the page the event `bossylights-drop` with the paths in `detail.paths`. The list takes the event: it stops it.
@@ -70,6 +80,13 @@ export function SongList(props: { engine: Engine; shows: () => boolean }) {
     const reply = await (name === "Play" ? props.engine.playSong() : props.engine.pauseSong());
     setReason(transportError(reply, name) ?? "");
   }
+  /** A new object puts a new, empty field Jump in place of the old one: after a jump that the engine took, no typed text stays that the field would call not saved. */
+  const [jumpField, setJumpField] = createSignal({});
+  async function jump(text: string) {
+    const error = transportError(await props.engine.jumpSong(timeOf(text)), "Jump");
+    setReason(error ?? "");
+    if (error === undefined) setJumpField({});
+  }
   const drop = (event: Event) => {
     if (!props.shows()) return;
     event.preventDefault();
@@ -97,6 +114,9 @@ export function SongList(props: { engine: Engine; shows: () => boolean }) {
               <span role="timer" aria-label="Playhead">{songLength(playhead())}</span>
               <Button kind="toggle" label="Play" state={runs() ? "on" : "off"} {...offWith(off())} onPress={() => void transport("Play")} />
               <Button label="Pause" {...offWith(off())} onPress={() => void transport("Pause")} />
+              <Show when={jumpField()} keyed>
+                {(_fresh) => <Field kind="text" label="Jump" value="" placeholder="0:00" saves="enter" refuse={timeFault} {...offWith(off())} onText={(text) => void jump(text)} />}
+              </Show>
             </>
           )}
         </Show>

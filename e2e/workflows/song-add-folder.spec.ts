@@ -43,6 +43,11 @@ import { barOf, checkLayout, useLayout } from "../layout";
 // The desk opens it in a fifth engine with an output to a fake DDP device, and the test reads each frame in virtual time. Purple Hat two times has other audio: Play runs it, and the output stays at rest.
 // The copy of Purple Hat with other tags plays the cues in order. Pause holds the Playhead and the output, and Play runs on from there. Save as keeps the show, and a sixth engine plays the same output.
 // The test asserts no absolute number for time or speed: it advances the engine time by spans that the song times of the cues give, and it compares the Playhead with these song times.
+// SONG-JUMP (owner, 2026-12-17; decision D of the song mode rules, agreed in owner answer s3; A 170): the part Open song has the text field "Jump". The operator types a time as `m:ss` and presses Enter.
+// The Playhead takes this time at once, forward or back, and it keeps its state: it runs on when Play runs it, and it holds when Pause holds it. The show plays from its state at the new place:
+// the output is the cue at the new Playhead (A 169), and the cues between the old place and the new place do not play. No UI makes a jump before this item, so the field Jump is the open choice D3
+// (the ruler of the timeline in SONG-SHOW-CUES can take the same request later). The test reads each frame of the fake DDP device: it looks for the output of the cue at the new place, and for a frame with the output of a cue between.
+// The test asserts no absolute number for time or speed: the places that it types come from the song times of the cues.
 
 const MUSIC = resolve(".music");
 const PURPLE_HAT = "Sofi Tukker - Purple Hat (Adam Sellouk & Doriann Extended Remix) 2025 [125 A Major].mp3";
@@ -213,7 +218,7 @@ const PERIOD = 1000 / 60;
  * Cue 1 sets the Mover to 100%: 255 at its dimmers 1/6 and 1/14. Cue 2 sets the UV wash to 40%: 102 at 1/27. Cue 3 sets the Ball to 50%: 128 at its master dimmer 1/36.
  * `lit` is the output while the cue plays: a cue does not track (Q20), so each channel of the cue before it goes to the value below.
  */
-const SONG_CUES = [
+const SONG_CUES: { time: number; light: number; count: number; intensity: number; lit: Lit }[] = [
   { time: 1000, light: 1, count: 3, intensity: 100, lit: { "1/6": 255, "1/14": 255, "1/21": 5 } },
   { time: 3000, light: 5, count: 1, intensity: 40, lit: { "1/21": 5, "1/27": 102 } },
   { time: 5000, light: 6, count: 1, intensity: 50, lit: { "1/21": 5, "1/36": 128 } },
@@ -221,6 +226,12 @@ const SONG_CUES = [
 const [CUE_1, CUE_2, CUE_3] = SONG_CUES;
 /** The span from the time of Cue 2 to the time of Cue 3. A Playhead that runs for this span from a place after Cue 2 passes Cue 3. */
 const CUE_2_TO_3 = CUE_3.time - CUE_2.time;
+/** A place between the song times of Cue 1 and Cue 2, a place after the song time of Cue 3, and a place between the song times of Cue 2 and Cue 3. A time in the field Jump has whole seconds. */
+const BETWEEN_1_AND_2 = (CUE_1.time + CUE_2.time) / 2;
+const AFTER_CUE_3 = CUE_3.time + CUE_2_TO_3 / 2;
+const BETWEEN_2_AND_3 = (CUE_2.time + CUE_3.time) / 2;
+/** A span of the engine time that does not take a Playhead at the place BETWEEN_1_AND_2 to the song time of Cue 2. */
+const NEAR_CUE_1 = (CUE_2.time - CUE_1.time) / 4;
 
 /** The show of the song with the audio hash `song`, as the show file keeps it (A 168): each cue with its song time, and the cue as a row of `looks` holds it. */
 const songShowOf = (song: string) => ({
@@ -264,7 +275,30 @@ async function pressTransport(page: Page, name: "Play" | "Pause") {
   await expect(part.getByRole("button", { name: "Play", exact: true }), `after ${name}, Play shows that the Playhead ${name === "Play" ? "runs" : "holds"}`).toHaveAttribute("aria-pressed", String(name === "Play"));
 }
 
-test("The operator opens the layout Song and sees the Song list. A folder adds each audio file once: a file of a folder with the same audio hash as a song of the list is not added again, also from another folder and after the show file opens again. The show file keeps the list. A drop of 2 files on the Song list adds the new song and not the copy of a song of the list, also after save and open. A press on a song opens it in the layout Song, with its title, its length and its playhead at the start, and the output does not change. A show file with the show of Purple Hat under its audio hash opens: Play runs the playhead of a copy with other tags on the engine time, and the output plays each cue of the show at its song time in order; Pause holds the playhead and the output, and Play runs on from there; a song with other audio has no show; the show file keeps the show after Save as, and the desk that opens it plays the same output", { tag: ["@SONG-ADD-FOLDER", "@SONG-TITLE-LENGTH", "@SONG-DROP", "@SONG-OPEN", "@SONG-PLAY-RUN"] }, async ({ page, engine, openShow, reopen, network }, testInfo) => {
+/** The layout Song shows the Playhead at `ms` to a second: its text has whole seconds. */
+const showsPlayheadNear = (page: Page, ms: number, where: string) =>
+  expect.poll(async () => Math.abs((await shownSeconds(page)) - ms / 1000), { message: `the layout Song shows the Playhead at ${where}` }).toBeLessThanOrEqual(1);
+
+/**
+ * The operator types the time `ms` as `m:ss` in the field Jump of the part Open song and presses Enter (A 170). The test fails at once when the part does not have the field.
+ */
+async function jumpTo(page: Page, ms: number) {
+  const field = openSongOf(page).getByRole("textbox", { name: "Jump", exact: true });
+  expect(await field.count(), "the part Open song has the field Jump").toBe(1);
+  await field.fill(lengthText(ms / 1000));
+  await field.press("Enter");
+}
+
+/**
+ * The outputs of the fake DDP device `device` in the frames after the time `after`, in order, where a frame that does not change the output adds nothing.
+ * The first frame can still show `before`, the output of the place before the jump: it is not part of the jump, so it is left out.
+ */
+function outputsAfterJump(frames: Frame[], device: string, after: number, before: Lit): Lit[] {
+  const outputs = changesAfter(frames, device, after).map(({ lit }) => lit);
+  return isDeepStrictEqual(outputs[0], before) ? outputs.slice(1) : outputs;
+}
+
+test("The operator opens the layout Song and sees the Song list. A folder adds each audio file once: a file of a folder with the same audio hash as a song of the list is not added again, also from another folder and after the show file opens again. The show file keeps the list. A drop of 2 files on the Song list adds the new song and not the copy of a song of the list, also after save and open. A press on a song opens it in the layout Song, with its title, its length and its playhead at the start, and the output does not change. A show file with the show of Purple Hat under its audio hash opens: Play runs the playhead of a copy with other tags on the engine time, and the output plays each cue of the show at its song time in order; Pause holds the playhead and the output, and Play runs on from there; a song with other audio has no show; the show file keeps the show after Save as, and the desk that opens it plays the same output. A time that the operator types in the field Jump moves the playhead there at once, back over Cue 3 and Cue 2 to a place after Cue 1, and forward over Cue 2 to a place after Cue 3: the output is the cue at the new place in each frame, no frame shows Cue 2, the playhead runs on while Play runs it, and a jump while Pause holds it keeps the playhead at the new place with the output of its cue", { tag: ["@SONG-ADD-FOLDER", "@SONG-TITLE-LENGTH", "@SONG-DROP", "@SONG-OPEN", "@SONG-PLAY-RUN", "@SONG-JUMP"] }, async ({ page, engine, openShow, reopen, network }, testInfo) => {
   const udp = createSocket("udp4");
   await new Promise<void>((bound) => udp.bind(0, "127.0.0.1", bound));
   const to = `127.0.0.1:${udp.address().port}`;
@@ -547,6 +581,48 @@ test("The operator opens the layout Song and sees the Song list. A folder adds e
       expect(Math.abs(late), `Cue ${at + 2} starts where the Playhead reaches its song time, to one frame and 1 ms`).toBeLessThanOrEqual(PERIOD + 1);
     }
     expect(await litAt(sixth.engine), "the debug mode of the output in the sixth engine shows Cue 3").toEqual(CUE_3.lit);
+
+    // SONG-JUMP: the Playhead of the sixth engine still runs, past the song time of Cue 3, and the output shows Cue 3.
+    // First a jump back: the operator types a place between Cue 1 and Cue 2. The output goes from Cue 3 to Cue 1 and no frame shows Cue 2, the cue between the 2 places.
+    // The Playhead takes the place at once and runs on from there, and the layout Song shows it.
+    await expect(play, "the Playhead runs before the jump").toHaveAttribute("aria-pressed", "true");
+    expect(await playheadAt(sixth.engine), "the Playhead runs past the song time of Cue 3 before the jump").toBeGreaterThan(CUE_3.time);
+    const jumpedBack = await sixth.clock.now();
+    await jumpTo(page, BETWEEN_1_AND_2);
+    await checkLayout(page);
+    await sixth.clock.advance(NEAR_CUE_1);
+    expect(outputsAfterJump(sixth.recording.read().frames, device.name, jumpedBack, CUE_3.lit), "a jump back over Cue 3 and Cue 2 gives Cue 1 in each frame").toEqual([CUE_1.lit]);
+    expect(await litAt(sixth.engine), "the debug mode of the output shows Cue 1 after the jump back").toEqual(CUE_1.lit);
+    const backAt = await playheadAt(sixth.engine);
+    expect(backAt, "the Playhead took the place of the jump back and ran on from there").toBeGreaterThanOrEqual(BETWEEN_1_AND_2);
+    expect(backAt, "the Playhead is before the song time of Cue 2").toBeLessThan(CUE_2.time);
+    await expect(play, "a jump keeps the Playhead running").toHaveAttribute("aria-pressed", "true");
+    await showsPlayheadNear(page, backAt, "the place of the jump back");
+
+    // Then a jump forward over Cue 2: the operator types a place after Cue 3. The output goes from Cue 1 to Cue 3, and Cue 2, the cue between the 2 places, does not play in any frame of the 2 jumps.
+    const jumpedForward = await sixth.clock.now();
+    await jumpTo(page, AFTER_CUE_3);
+    await sixth.clock.advance(CUE_2_TO_3 / 2);
+    const jumps = sixth.recording.read().frames;
+    expect(outputsAfterJump(jumps, device.name, jumpedForward, CUE_1.lit), "a jump forward over Cue 2 gives Cue 3 in each frame").toEqual([CUE_3.lit]);
+    expect(changesAfter(jumps, device.name, jumpedBack).map(({ lit }) => lit), "no frame of the 2 jumps shows Cue 2").not.toContainEqual(CUE_2.lit);
+    expect(await litAt(sixth.engine), "the debug mode of the output shows Cue 3 after the jump forward").toEqual(CUE_3.lit);
+    const forwardAt = await playheadAt(sixth.engine);
+    expect(forwardAt, "the Playhead took the place of the jump forward and ran on from there").toBeGreaterThan(AFTER_CUE_3);
+    await expect(play, "a jump forward keeps the Playhead running").toHaveAttribute("aria-pressed", "true");
+    await showsPlayheadNear(page, forwardAt, "the place of the jump forward");
+
+    // A jump while Pause holds the Playhead: the operator types a place between Cue 2 and Cue 3. The Playhead holds exactly there while the engine time runs,
+    // and the output is Cue 2, the cue at that place. The Playhead and the output stay as they are.
+    await pressTransport(page, "Pause");
+    const jumpedPaused = await sixth.clock.now();
+    await jumpTo(page, BETWEEN_2_AND_3);
+    await sixth.clock.advance(CUE_2_TO_3);
+    expect(outputsAfterJump(sixth.recording.read().frames, device.name, jumpedPaused, CUE_3.lit), "a jump while Pause holds the Playhead gives Cue 2 in each frame").toEqual([CUE_2.lit]);
+    expect(await litAt(sixth.engine), "the debug mode of the output shows Cue 2 after the jump while Pause holds the Playhead").toEqual(CUE_2.lit);
+    expect(await playheadAt(sixth.engine), "the Playhead holds at the typed place while the engine time runs").toBe(BETWEEN_2_AND_3);
+    await expect(play, "a jump keeps the Playhead held").toHaveAttribute("aria-pressed", "false");
+    await showsPlayheadNear(page, BETWEEN_2_AND_3, "the typed place");
   } finally {
     udp.close();
   }

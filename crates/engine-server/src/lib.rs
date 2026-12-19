@@ -16,7 +16,7 @@
 //! |---|---|
 //! | `GET /health` | `ok` while the engine runs |
 //! | `GET /version` | the API version, as text: a client checks it before it talks |
-//! | `GET /api` | WebSocket: `Send`, `Query`, `Subscribe`, `Stop`, `Search`, `Fixture`, `Failures`, `AudioHash`, `AddFolder`, `OpenSong`, `PlaySong`, `PauseSong` in, JSON replies out |
+//! | `GET /api` | WebSocket: `Send`, `Query`, `Subscribe`, `Stop`, `Search`, `Fixture`, `Failures`, `AudioHash`, `AddFolder`, `OpenSong`, `PlaySong`, `PauseSong`, `JumpSong` in, JSON replies out |
 //! | `POST /test/advance` | a debug build in virtual time only: runs the engine frames of a time span (`clock.rs`) |
 //! | `POST /test/beats` | a debug build in virtual time only: beats of a tempo source for the clock, before the engine frames at their time (`clock.rs`) |
 //! | `POST /test/samples?time=<ms>` | a debug build in virtual time only: the samples of a sound for the audio input, read before the engine frames at their time (`clock.rs`) |
@@ -1372,6 +1372,8 @@ enum Job {
     PlaySong,
     /// Pause of the open song: the Playhead holds.
     PauseSong,
+    /// Jump of the open song: the Playhead takes this song time in ms.
+    JumpSong(u32),
 }
 
 impl Job {
@@ -1385,7 +1387,8 @@ impl Job {
             | Self::AddFolder(_)
             | Self::OpenSong(_)
             | Self::PlaySong
-            | Self::PauseSong => false,
+            | Self::PauseSong
+            | Self::JumpSong(_) => false,
         }
     }
 }
@@ -1463,6 +1466,7 @@ async fn take(
         Request::OpenSong { song } => queue(jobs, Job::OpenSong(song), room),
         Request::PlaySong => queue(jobs, Job::PlaySong, room),
         Request::PauseSong => queue(jobs, Job::PauseSong, room),
+        Request::JumpSong { at } => queue(jobs, Job::JumpSong(at), room),
     }
 }
 
@@ -1515,6 +1519,11 @@ fn worker(
                             Job::PauseSong => Box::pin(transport(Arc::clone(&api), |sender, _| {
                                 sender.pause_song()
                             })),
+                            Job::JumpSong(at) => {
+                                Box::pin(transport(Arc::clone(&api), move |sender, _| {
+                                    sender.jump_song(Duration::from_millis(u64::from(at)))
+                                }))
+                            }
                         };
                         let _ = admitted.send(());
                         rest.await
@@ -1590,10 +1599,10 @@ async fn open_song(api: Arc<Api>, song: u32) -> Reply<'static> {
     opened.map_or(Reply::Stopping, replied)
 }
 
-/// The reply to `PlaySong` and `PauseSong` (SONG-PLAY-RUN): under the front, `press` changes
-/// the transport of the open song, with the audio hash of the song: Play
-/// ([`Sender::play_song`]) or Pause ([`Sender::pause_song`]). Refused with `NotACommand` while
-/// no song is open.
+/// The reply to `PlaySong`, `PauseSong` and `JumpSong` (SONG-PLAY-RUN, SONG-JUMP): under the
+/// front, `press` changes the transport of the open song, with the audio hash of the song: Play
+/// ([`Sender::play_song`]), Pause ([`Sender::pause_song`]) or Jump ([`Sender::jump_song`]).
+/// Refused with `NotACommand` while no song is open.
 async fn transport(
     api: Arc<Api>,
     press: impl FnOnce(&mut Sender, [u8; 32]) -> Result<(), Refusal>,

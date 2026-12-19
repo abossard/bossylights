@@ -428,6 +428,9 @@ pub enum Transport {
     Pause,
     /// A song opens: the Playhead is at the start of the song and holds.
     Open,
+    /// Jump (SONG-JUMP, A 170): the Playhead takes the song time `0`, forward or back, and it
+    /// keeps its state: it runs on from there, or it holds there.
+    Jump(Duration),
 }
 
 /// The Playhead of the open song (SONG-PLAY-RUN, A 168): its song time `at` at the engine time
@@ -466,12 +469,18 @@ impl Playhead {
     pub fn after(self, transport: Transport, now: Duration) -> Self {
         let at = match transport {
             Transport::Open => Duration::ZERO,
+            Transport::Jump(at) => at,
             Transport::Play | Transport::Pause => self.at(now),
+        };
+        let runs = match transport {
+            Transport::Play => true,
+            Transport::Pause | Transport::Open => false,
+            Transport::Jump(_) => self.runs,
         };
         Self {
             at,
             from: now,
-            runs: transport == Transport::Play,
+            runs,
         }
     }
 }
