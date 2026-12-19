@@ -55,10 +55,12 @@ export function refuse({ role, root, testDir, mayChangeGate, item, gateScripts =
   if (rel.startsWith("plan/")) return "Only the script changes the plan: plan/.";
   if (/^harness\/out\/(state|progress)\.json$/.test(rel)) return "Do not change the state of the harness.";
   if (rel.startsWith("harness/") && !rel.startsWith("harness/out/") && !(rel === "harness/config.json" && mayChangeGate)) return "Do not change the harness. Only an item in mayChangeGate of harness/config.json can change that file.";
-  const rustTest = /^crates\/[^/]+\/(tests|oracle)\//.test(rel);
-  if ((role === "write-tests" || role === "change-locked-tests") && !rel.startsWith("e2e/") && !rustTest && !["DECISIONS.md", "GLOSSARY.md"].includes(rel) && !/^decisions\/[^/]+\.md$/.test(rel)) return `The test agent writes only in e2e/, crates/*/tests/, crates/*/oracle/, DECISIONS.md, decisions/ and GLOSSARY.md. It does not write the implementation: ${rel}`;
+  // .cargo/mutants.toml is the exclude list of the mutation tests: only the test agent adds a mutant to it, with its reason.
+  const rustTest = /^crates\/[^/]+\/(tests|oracle)\//.test(rel), mutants = rel === ".cargo/mutants.toml";
+  if ((role === "write-tests" || role === "change-locked-tests") && !rel.startsWith("e2e/") && !rustTest && !mutants && !["DECISIONS.md", "GLOSSARY.md"].includes(rel) && !/^decisions\/[^/]+\.md$/.test(rel)) return `The test agent writes only in e2e/, crates/*/tests/, crates/*/oracle/, .cargo/mutants.toml, DECISIONS.md, decisions/ and GLOSSARY.md. It does not write the implementation: ${rel}`;
   const build = role === "write-code" || role === "repair-gate";
   if (build && (rel.startsWith("e2e/") || rel.startsWith(`${testDir}/`) || rustTest)) return `Only the test agent can change a test: ${rel}. If the test is wrong, answer with the status "test_wrong".`;
+  if (build && mutants) return "Only the test agent adds a mutant to the exclude list of the mutation tests: .cargo/mutants.toml.";
   if (build && !mayChangeGate && (/^playwright\.config\./.test(rel) || gateScripts.includes(rel))) return `The build agent does not change a file of the full test run: ${rel}.`;
   return null;
 }

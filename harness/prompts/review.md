@@ -23,7 +23,8 @@ A blocker is one of these. Each one that you find fails the review.
 7. The change makes a check weaker: a test script, a Playwright configuration, a command of the full test run, or a lint rule. Only the harness items can change them.
 8. A design fault that the next items will pay for: shared state with no owner, a side effect in a calculation, a module that leaks its details. Name the place and the repair.
 9. The change adds a coupling above the diagonal of the order in `harness/out/axiomatic/SUMMARY.md`: a later design parameter blocks or changes an earlier requirement. Name the requirement and the design parameter.
-10. A new or changed test checks a non-functional requirement. The list is below.
+10. A new line in `.cargo/mutants.toml` takes a mutant out of the mutation tests, and its reason does not show that the mutant gives the same answer for each input.
+11. A new or changed test checks a non-functional requirement. The list is below.
 
 {NON_FUNCTIONAL}
 

@@ -145,6 +145,38 @@ if (fails) {
 }
 `;
 
+// The mutation tests of the small repository, in the place of cargo mutants. Each added line "mutant <name>" of the diff is a mutant. A name in
+// .cargo/mutants.toml takes the mutant out, unless the call has --no-config. A file of crates/rig/tests/ that has the name catches the mutant.
+// A source file with the line HANG gets the mark of a mutation, and the run waits. The file harness/out/broken makes the tests fail with no mutation.
+const MUTANTS = `
+import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+const args = process.argv.slice(2), [diff, out] = args.filter((a) => !a.startsWith("--"));
+const config = !args.includes("--no-config") && existsSync(".cargo/mutants.toml") ? readFileSync(".cargo/mutants.toml", "utf8") : "";
+const names = [];
+let file = "";
+for (const line of readFileSync(diff, "utf8").split("\\n")) {
+  if (line.startsWith("+++ b/")) file = line.slice(6);
+  const m = /^\\+mutant (\\S+)$/.exec(line);
+  if (m && !config.includes(m[1])) names.push(file + ":" + (names.length + 1) + ":1: replace " + m[1]);
+}
+if (args.includes("--list")) { console.log(names.join("\\n")); process.exit(0); }
+if (existsSync("harness/out/broken")) { console.log("FAILED   Unmutated baseline"); process.exit(4); }
+const hang = [...new Set(names.map((n) => n.split(":")[0]))].find((f) => readFileSync(f, "utf8").includes("HANG"));
+if (hang) {
+  writeFileSync(hang, readFileSync(hang, "utf8") + "/* ~ changed by cargo-mutants ~ */\\n");
+  console.log("MUTATED " + hang);
+  setInterval(() => {}, 1000);
+} else {
+  const tests = existsSync("crates/rig/tests") ? readdirSync("crates/rig/tests").map((f) => readFileSync("crates/rig/tests/" + f, "utf8")).join("\\n") : "";
+  const caught = names.filter((n) => tests.includes(n.split("replace ")[1])), missed = names.filter((n) => !caught.includes(n));
+  mkdirSync(out + "/mutants.out", { recursive: true });
+  for (const [f, list] of [["caught.txt", caught], ["missed.txt", missed], ["timeout.txt", []], ["unviable.txt", []]]) writeFileSync(out + "/mutants.out/" + f, list.map((n) => n + "\\n").join(""));
+  writeFileSync(out + "/mutants.out/outcomes.json", JSON.stringify({ start_time: new Date().toISOString() }));
+  for (const n of missed) console.log("MISSED   " + n);
+  process.exit(missed.length ? 2 : 0);
+}
+`;
+
 const sh = (command, cwd, env = {}) => spawnSync(command, { cwd, shell: true, encoding: "utf8", env: { ...process.env, ...env } });
 
 /** Each process that a HANG run started is gone at the end of the run. A zombie is gone. */
@@ -170,10 +202,12 @@ function makeRepo(items, scenario) {
   for (const part of ["run.mjs", "hook.mjs", "plan.mjs", "prompts", "schemas"]) cpSync(join(HERE, part), join(root, "harness", part), { recursive: true });
   // The tests keep a scout in the GitHub Copilot CLI, so its code stays tested; the project runs the scout in Claude Code.
   const real = JSON.parse(readFileSync(join(HERE, "config.json"), "utf8"));
-  const config = { ...real, roles: { ...real.roles, scout: { model: "gpt-6.2-sol", effort: "xhigh" } }, first: [], sequence: ["Workflows", "Harness"], needsTest: ["Workflows"], owner: ["NIGHT"], mayChangeGate: [], external: [], sizeOf: {}, before: {}, gate: ["node check.mjs"], itemTest: "node check.mjs {files}", results: "test-results/results.json", transcripts: join(base, "transcripts"), scoutTranscripts: join(base, "copilot"), triage: "node check.mjs {tests}", rustTriage: "node rust.mjs {rerun} -- --exact {tests}", reworkGate: ["node rust.mjs"], rustTest: "node rust.mjs {crate} {targets}" };
+  const config = { ...real, roles: { ...real.roles, scout: { model: "gpt-6.2-sol", effort: "xhigh" } }, first: [], sequence: ["Workflows", "Harness"], needsTest: ["Workflows"], owner: ["NIGHT"], mayChangeGate: [], external: [], sizeOf: {}, before: {}, gate: ["node check.mjs"], itemTest: "node check.mjs {files}", results: "test-results/results.json", transcripts: join(base, "transcripts"), scoutTranscripts: join(base, "copilot"), triage: "node check.mjs {tests}", rustTriage: "node rust.mjs {rerun} -- --exact {tests}", reworkGate: ["node rust.mjs"], rustTest: "node rust.mjs {crate} {targets}",
+    mutants: { list: "node mutants.mjs --list {diff}", run: "node mutants.mjs {diff} {out}" } };
   writeFileSync(join(root, "harness/config.json"), JSON.stringify(config));
   writeFileSync(join(root, "check.mjs"), CHECK);
   writeFileSync(join(root, "rust.mjs"), RUST);
+  writeFileSync(join(root, "mutants.mjs"), MUTANTS);
   writeFileSync(join(root, ".gitignore"), "/harness/out\n/test-results\n/.once\n");
   writePlan(root, `# Plan\n\n${Object.entries(sections).map(([name, list], i) => `## ${i + 1}. ${name}\n\n${list.map((it) => `- [ ] ${it}`).join("\n")}\n`).join("\n")}\n## 5. Handover log\n\n## 6. Removed code\n`);
   writeFileSync(join(stub, "agent.mjs"), STUB);
@@ -954,6 +988,51 @@ const steps = [
       for (const phase of ["scout", "size-item", "write-tests"]) assert.doesNotMatch(read(`${phase}-prompt.md`), /decisions"/, phase);
     },
   },
+  // The mutation tests of the crates run after the full test run of the code (owner, 2026-12-18).
+  ...[
+    {
+      name: "a mutant that survives goes to the test agent, and a module test or a reason in the exclude list ends it",
+      code: { "crates/rig/src/lib.rs": "mutant flip\nmutant drop\nmutant same\n" },
+      then: [
+        { want: { phase: "change-locked-tests", worker: "Test", attempt: 2, fresh: false }, files: { "crates/rig/tests/kill.rs": "flip drop", ".cargo/mutants.toml": "exclude_re = [\n  # The same answer for each input.\n  'same',\n]\n" } },
+        { want: { phase: "review" }, answer: { verdict: "pass", findings: [] } },
+        { want: { result: "done" } },
+      ],
+      log: [/FIRST mutants: mutants 3, caught 0, survived 3, unviable 0, equivalent 0, minutes 0, W 0k\n/, /FIRST mutants: mutants 2, caught 2, survived 0, unviable 0, equivalent 1, minutes 0, W 0k\n/],
+      prompt: ["change-locked-tests", /The tests of its crate pass with each of these mutants:\n- crates\/rig\/src\/lib\.rs:1:1: replace flip\n- crates\/rig\/src\/lib\.rs:2:1: replace drop\n- crates\/rig\/src\/lib\.rs:3:1: replace same\n/],
+    },
+    {
+      name: "a mutation run that passes its time limit stops, and each file of the diff gets its content back",
+      config: { timeoutMinutes: { mutants: 0.05 } },
+      code: { "crates/rig/src/lib.rs": "mutant flip\nHANG\n" },
+      then: [{ want: { phase: "review" } }],
+      log: [/mutants: crates\/rig\/src\/lib\.rs goes back to its content before the mutation run\n/, /FIRST mutants: mutants 1, caught 0, survived 0, unviable 0, equivalent 0, minutes 0, W 0k, stopped at the time limit of 0\.05 minutes\n/],
+      file: ["crates/rig/src/lib.rs", "mutant flip\nHANG\n"],
+    },
+    {
+      name: "a crate test that fails with no mutation goes back to the build agent",
+      code: { "crates/rig/src/lib.rs": "mutant flip\n", "harness/out/broken": "x" },
+      then: [{ want: { phase: "write-code", attempt: 2, fresh: false } }],
+      prompt: ["write-code", /ERROR: the tests of the crates that the item changes fail with no mutation\./],
+    },
+  ].map((c) => ({
+    name: c.name,
+    config: c.config,
+    work: [
+      { want: { phase: "scout" } },
+      { want: { phase: "size-item" }, answer: { slices: [{ name: "FIRST", text: "one", size: "normal" }] } },
+      { want: { phase: "write-tests" }, files: spec },
+      { want: { phase: "write-code", attempt: 1 }, files: { "impl-FIRST": "x", ...c.code } },
+      ...c.then,
+    ],
+    check: (r) => {
+      const runLog = readFileSync(join(r.root, "harness/out/run.log"), "utf8");
+      for (const line of c.log ?? []) assert.match(runLog, line);
+      if (c.prompt) assert.match(readFileSync(join(r.root, `harness/out/FIRST/${c.prompt[0]}-prompt.md`), "utf8"), c.prompt[1]);
+      if (c.file) assert.equal(readFileSync(join(r.root, c.file[0]), "utf8"), c.file[1]);
+      assert.ok(!existsSync(join(r.root, "harness/out/mutants-guard.json")), "no guard of a mutation run stays");
+    },
+  })),
   {
     name: "a scout that writes no report gets the step again",
     work: [
@@ -1262,6 +1341,8 @@ const tools = [
   { name: "the test agent does not write the implementation", role: "write-tests", tool: "Edit", input: { file_path: "/repo/ui/src/main.tsx" }, refused: true },
   { name: "the test agent writes a Rust test", role: "write-tests", tool: "Edit", input: { file_path: "/repo/crates/engine-server/tests/show.rs" }, refused: false },
   { name: "the build agent does not change a Rust test", role: "write-code", tool: "Edit", input: { file_path: "/repo/crates/engine-server/tests/show.rs" }, refused: true },
+  { name: "the test agent adds a mutant to the exclude list of the mutation tests", role: "change-locked-tests", tool: "Edit", input: { file_path: "/repo/.cargo/mutants.toml" }, refused: false },
+  { name: "the build agent does not change the exclude list of the mutation tests", role: "write-code", tool: "Edit", input: { file_path: "/repo/.cargo/mutants.toml" }, refused: true },
   { name: "the review agent changes no file", role: "review", tool: "Edit", input: { file_path: "/repo/ui/src/main.tsx" }, refused: true },
   { name: "the review agent writes its answer file", role: "review", tool: "Write", input: { file_path: "/repo/harness/out/CUE-RECORD/review-answer.json" }, refused: false },
   { name: "no agent writes the state of the harness", role: "write-code", tool: "Write", input: { file_path: "/repo/harness/out/state.json" }, refused: true },

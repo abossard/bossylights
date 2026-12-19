@@ -322,11 +322,11 @@ for (const s of [child.stdout, child.stderr]) s.on("data", (d) => { process.stdo
 child.on("close", (code) => { clearTimeout(timer); if (stopped) end(); process.exit(stopped || (code ?? 1)); });
 `;
 
-/** Run a test run. `silent` is true when it printed no output for `silentMs`, and `timedOut` when it passed `timeoutMs`. */
+/** Run a test run. `silent` is true when it printed no output for `silentMs`, and `timedOut` when it passed `timeoutMs`. `code` is its exit code. */
 function watch(command, { cwd, env, silentMs, timeoutMs }) {
   const started = Date.now();
   const r = spawnSync(process.execPath, ["-e", WATCH, command, String(silentMs), String(timeoutMs)], { cwd, encoding: "utf8", env: { ...process.env, ...env }, maxBuffer: 256 * 1024 * 1024 });
-  return { ok: r.status === 0, out: r.stdout ?? "", seconds: Math.round((Date.now() - started) / 1000), silent: r.status === 124, timedOut: r.status === 125 };
+  return { ok: r.status === 0, code: r.status, out: r.stdout ?? "", seconds: Math.round((Date.now() - started) / 1000), silent: r.status === 124, timedOut: r.status === 125 };
 }
 
 /** The failed tests in the output of `cargo test`: the name, the crate, the file and the line of the panic, the first lines of the panic,
@@ -569,6 +569,49 @@ function makeHarness(root) {
     return null;
   }
 
+  // The mutation tests of the crate tests (owner, 2026-12-18). cargo mutants changes the code of the item in this checkout, one mutant after the other,
+  // and runs the tests of its crate. Only the script runs it, after the full test run and while no agent works.
+  const guardPath = join(out, "mutants-guard.json");
+  /** Each file of the last mutation run gets back its content from before the run, also after a stop or a kill of the run. git keeps that content as a blob. */
+  function restoreMutants() {
+    for (const [file, blob] of Object.entries(json(guardPath, {}))) {
+      if (git(`hash-object -- "${file}"`).out.trim() === blob) continue;
+      git(`cat-file blob ${blob} > "${file}"`);
+      log(`mutants: ${file} goes back to its content before the mutation run`);
+    }
+    rmSync(guardPath, { force: true });
+  }
+
+  /** The mutation tests of the source files of the crates that the item changes, with the tests of each crate. Null when the item changes no such file.
+   * It gives the counts, the mutants that survived, and the reason when the tests of a crate fail with no mutation. */
+  function mutate(id) {
+    git("add -A -N");
+    const files = changedFiles().filter((f) => /^crates\/[^/]+\/src\/.+\.rs$/.test(f) && has(f));
+    if (!config.mutants || !files.length) return null;
+    const dir = join(out, id), diff = join(dir, "mutants.diff"), env = { CARGO_TARGET_DIR: join(root, "target") };
+    mkdirSync(dir, { recursive: true });
+    writeFileSync(diff, git(`diff HEAD -- ${files.map((f) => `"${f}"`).join(" ")}`).out);
+    const fill = (command) => command.replace("{diff}", diff).replace("{out}", dir);
+    // The equivalent mutants: the exclude list in .cargo/mutants.toml takes them out of the list.
+    const names = (extra) => sh(`${fill(config.mutants.list)}${extra}`, { cwd: root, env }).out.split("\n").filter((l) => /^\S+:\d+:\d+: /.test(l));
+    const all = names(" --no-config").length, kept = names("").length, started = Date.now();
+    const counts = { mutants: kept, caught: 0, survived: [], unviable: 0, equivalent: all - kept, minutes: 0, stopped: false, failed: null };
+    if (!kept) return counts;
+    writeFileSync(guardPath, JSON.stringify(Object.fromEntries(files.map((f) => [f, git(`hash-object -w -- "${f}"`).out.trim()]))));
+    const ms = config.timeoutMinutes.mutants * 60_000, command = fill(config.mutants.run);
+    const r = watch(command, { cwd: root, env, silentMs: ms, timeoutMs: ms });
+    restoreMutants();
+    writeFileSync(join(out, "gate.log"), `$ ${command}\n${r.out}\n`, { flag: "a" });
+    Object.assign(counts, { minutes: Math.round((Date.now() - started) / 60_000), stopped: r.silent || r.timedOut });
+    if (r.code === 4) return { ...counts, failed: `ERROR: the tests of the crates that the item changes fail with no mutation. The full output is in harness/out/gate.log.\n${tail(r.out, 30)}` };
+    if (!counts.stopped && ![0, 2, 3].includes(r.code)) throw new Error(`The mutation tests did not run: ${command} gave the exit code ${r.code}.\n${tail(r.out, 20)}`);
+    // A run that has no mutant to test writes no new result: with --iterate, an earlier run caught each mutant.
+    const result = join(dir, "mutants.out"), lines = (f) => (existsSync(join(result, f)) ? readFileSync(join(result, f), "utf8").split("\n").filter(Boolean) : []);
+    if (!(Date.parse(json(join(result, "outcomes.json"), {}).start_time ?? "") >= started)) return { ...counts, caught: counts.stopped ? 0 : kept };
+    // A mutant that passes the time limit of its tests counts as caught.
+    return { ...counts, caught: ["caught.txt", "timeout.txt", "previously_caught.txt"].reduce((n, f) => n + lines(f).length, 0), survived: lines("missed.txt"), unviable: lines("unviable.txt").length };
+  }
+
   /** DOCS-PUSH: a push that changes only the docs and the harness runs the harness tests and the browser tests that read a changed file,
    * not the full suite. It gives null for each other push: the gate then runs the full suite (Q54). */
   function docsGate() {
@@ -679,6 +722,7 @@ function makeHarness(root) {
 
   /** The next step. With no active step: check the tree, select the item and start its first phase. */
   function next(want) {
+    restoreMutants();
     const active = loadState();
     if (active) return step(active);
     // Items that a different session does: the harness waits for them, so that only one session writes.
@@ -721,6 +765,7 @@ function makeHarness(root) {
 
   /** Check the work of the active step. It gives the next step, or the result of the item. */
   function done() {
+    restoreMutants();
     const s = loadState();
     if (!s) return { error: "No step is active. Run start-next-item." };
     // plan/ goes back to HEAD before the script reads it, and the item folder goes back to the folder of its step.
@@ -755,6 +800,32 @@ function makeHarness(root) {
       Object.assign(s, { attempt: s.attempt + 1, fresh: false, phase, since: new Date().toISOString(), feedback: why, cause });
       saveState(s);
       return step(s);
+    };
+    // The check of the code: the guard, the full test run, then the mutation tests of the crates that the item changes (owner, 2026-12-18).
+    // A mutant that survives goes to the test agent. W is the W of the step of the test agent before this check.
+    const checkCode = (W = 0) => {
+      let why = guard(s), cause = "guard";
+      const started = Date.now();
+      if (!why) { const g = gate(id); s.tally.bypasses += g.bypasses ?? 0; s.flaky = g.flaky ?? []; if (!g.ok) ({ why, cause = "guard" } = g); }
+      const gateSeconds = Math.round((Date.now() - started) / 1000);
+      // A re-implementation changes no test, so its test agent cannot add a test for a mutant: it gets no mutation tests.
+      const m = why || rework(id) ? null : mutate(id);
+      if (m) log(`${id} mutants: mutants ${m.mutants}, caught ${m.caught}, survived ${m.survived.length}, unviable ${m.unviable}, equivalent ${m.equivalent}, minutes ${m.minutes}, W ${k(W)}${m.stopped ? `, stopped at the time limit of ${config.timeoutMinutes.mutants} minutes` : ""}`);
+      if (m?.failed) [why, cause] = [m.failed, "gate-suite"];
+      if (why && rework(id) && cause !== "guard") return block(s, `A test fails, and this item must keep the behavior. The owner decides.\n${why}`);
+      if (why) return retry(why, "write-code", cause);
+      if (m?.survived.length) {
+        // The test agent adds tests and keeps each check of each locked test (CHECK-GUARD). Then the script checks the code again.
+        s.checks = Object.fromEntries(Object.keys(s.lockText ? JSON.parse(s.lockText) : {}).filter((f) => has(f)).map((f) => [f, checks(read(f))]));
+        s.handBack = { cause: "mutants" };
+        return retry(["ERROR: the mutation tests found code of this item that no test of its crate checks. A mutant is one small change of the code. The tests of its crate pass with each of these mutants:",
+          ...m.survived.map((n) => `- ${n}`), `The change of each mutant is in harness/out/${id}/mutants.out/diff/.`,
+          "For each mutant, add a module test at the public API of its crate in `crates/<crate>/tests/` that fails with the mutant.",
+          "If no input can show the change, because the mutant gives the same answer for each input, add a line for it to `exclude_re` in `.cargo/mutants.toml`, with a comment line above it that gives the reason. The review checks each reason.",
+          "Do not change the code. Do not run cargo mutants: the script runs the mutation tests again after your step."].join("\n"), "change-locked-tests", "mutants");
+      }
+      return toReview({ gateSeconds, feedback: ["The build agent made the change.", flakyLine(s.flaky),
+        rework(id) ? "The item is a re-implementation: it keeps the behavior. Its write-tests step only added checks and tags, and its write-code step changed no test. Blocker 3 applies to the checks with its tag. A change of the behavior is a blocker." : null].filter(Boolean).join("\n") });
     };
     if (answer?.status === "needs_owner") return block(s, `The ${s.phase} agent stopped with "needs_owner".\n${answer.question ?? ""}`, answer);
     if (answer?.notes && s.phase !== "review") s.notes.push(answer.notes);
@@ -840,6 +911,8 @@ function makeHarness(root) {
       // After a blocker of the review or a "test_wrong" answer, the work goes back to the warm build agent.
       const back = s.handBack, feedback = back?.feedback ?? "The test agent changed the locked tests, as the owner allowed. Finish the item. The full test run must pass.";
       delete s.handBack;
+      // After the mutants that survived, the test agent changed only tests: the script checks the code again, with no build agent.
+      if (back?.cause === "mutants") { Object.assign(s, { lockText: read(locksPath), files: testFiles(id) }); return checkCode(u.W); }
       return to("write-code", { attempt: back ? s.attempt : 1, fresh: !back, files: testFiles(id), lockText: read(locksPath), feedback, cause: back?.cause ?? "owner" });
     }
 
@@ -854,15 +927,7 @@ function makeHarness(root) {
         feedback: `The build agent says that these locked tests are wrong: ${tests}.\nIts reason: ${reason}\nChange only locators and helpers, and keep each check, as DECISIONS.md allows. If a check or an expected value must change, answer with the status "needs_owner".` });
     }
 
-    if (s.phase === "write-code") {
-      let why = guard(s), cause = "guard";
-      const started = Date.now();
-      if (!why) { const g = gate(id); s.tally.bypasses += g.bypasses ?? 0; s.flaky = g.flaky ?? []; if (!g.ok) ({ why, cause = "guard" } = g); }
-      if (why && rework(id) && cause !== "guard") return block(s, `A test fails, and this item must keep the behavior. The owner decides.\n${why}`);
-      if (why) return retry(why, s.phase, cause);
-      return toReview({ gateSeconds: Math.round((Date.now() - started) / 1000), feedback: ["The build agent made the change.", flakyLine(s.flaky),
-        rework(id) ? "The item is a re-implementation: it keeps the behavior. Its write-tests step only added checks and tags, and its write-code step changed no test. Blocker 3 applies to the checks with its tag. A change of the behavior is a blocker." : null].filter(Boolean).join("\n") });
-    }
+    if (s.phase === "write-code") return checkCode();
 
     if (s.phase === "review") {
       if (tree() !== s.treeAtReview) return retry("ERROR: the review agent changed files. Look at `git status` and make the tree correct again.", "write-code");
@@ -1026,6 +1091,7 @@ function makeHarness(root) {
   }
 
   function abort() {
+    restoreMutants();
     const s = loadState();
     if (!s) return { result: "no step is active" };
     restorePlan();

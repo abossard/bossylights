@@ -52,7 +52,8 @@
     "repair-gate": 60,
     "gate": 30,
     "change-locked-tests": 40,
-    "silent": 5
+    "silent": 5,
+    "mutants": 60
   },
   "push": {
     "remote": "origin",
@@ -101,6 +102,10 @@
   ],
   "results": "test-results/results.json",
   "rustTest": "cargo test --manifest-path {crate}/Cargo.toml {targets}",
+  "mutants": {
+    "list": "cargo mutants --list --in-diff {diff}",
+    "run": "cargo mutants --in-place --in-diff {diff} --iterate --timeout-multiplier 5 -o {out}"
+  },
   "scoutContext": 200000,
   "workerContext": 150000
 }
