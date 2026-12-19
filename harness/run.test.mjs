@@ -958,12 +958,12 @@ const steps = [
     check: (r) => assert.match(readFileSync(join(r.root, "harness/out/FIRST/scout-prompt.md"), "utf8"), /outside harness\/out\/: e2e\//),
   },
   {
-    name: "a write-tests step that removes a sleep, and adds a delta of frames, goes to write-code",
+    name: "a write-tests step that removes a sleep, and adds a delta of frames and the OS2L trigger get_time elapsed absolute, goes to write-code",
     files: { "e2e/helper.ts": "await sleep(5);\n" },
     work: [
       { want: { phase: "scout" } },
       { want: { phase: "size-item" }, answer: { slices: [{ name: "FIRST", text: "one", size: "normal" }] } },
-      { want: { phase: "write-tests" }, files: { ...spec, "e2e/helper.ts": "await later();\nexpect(frames().length).toBeGreaterThan(last + 2);\n" } },
+      { want: { phase: "write-tests" }, files: { ...spec, "e2e/helper.ts": "await later();\nexpect(frames().length).toBeGreaterThan(last + 2);\nsend(\"deck 1 get_time elapsed absolute\");\n" } },
       { want: { phase: "write-code", attempt: 1 } },
     ],
     check: () => {},
