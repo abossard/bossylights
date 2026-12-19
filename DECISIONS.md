@@ -111,6 +111,7 @@ A new decision for a feature goes into the topic file of its item. A new standin
 - Standing rule: each question to the owner has a free-text answer as a valid option. On the owner page, each card offers a free-text answer, and a note with no option chosen is a valid answer. The orchestrator applies it as the answer. (owner, 2026-12-19: "from now on, always have a free-text answers also as valid options")
 - The full test run runs clippy on the workspace, and a warning fails it. A warning gets a repair in the code, not a new `allow` (https://doc.rust-lang.org/clippy/usage.html). (owner, 2026-12-19, card orch19-q1: "clippy, but I want the warnings addressed")
 - The on-demand mutation run uses the defaults of cargo-mutants and StrykerJS: copies of the repository in temp folders and many mutants at the same time. This is an exception to the one-checkout rule of AGENTS.md for this run only. The mutation step of each item stays. (owner, 2026-12-19)
+- Standing rule: the orchestrator may always stop a Bossylights engine process (`bossylights-engine`), for example one that holds the engine slot or a port that a test run needs. It says in its report which process it stopped and why. (owner, 2026-12-19)
 
 ## Not decided
 

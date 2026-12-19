@@ -15,6 +15,9 @@ A block
 - The script writes the question of each block to `harness/out/QUESTIONS.md`. Put it on the owner page (`harness/out/owner-questions/ARTIFACT.md`). The owner answers only there. Each card offers a free-text answer as an option. A note with no option chosen is a valid answer: apply it as the answer.
 - When a standing rule of `DECISIONS.md` applies, do its command, and write the rule and the command into "Answer" of the entry. The commands are in the entry.
 
+Engine processes
+- You may always stop a Bossylights engine process (`bossylights-engine`), for example one that holds the engine slot or a port that a test run needs. Say in your report which process you stopped and why (owner, 2026-12-19).
+
 Hand over
 - At an item boundary, when your context is above 300k tokens (`meta.context_tokens` of `tuios get-agent-state -w "$TUIOS_PANE_ID" --json`). Write a new file in `plan/handover/` with the next number. The next orchestrator starts at "Run".
 - Commit and push each change of your own in `plan/` (a handover, an edited `task.md`) before you start `build-plan`: the script puts `plan/` back to HEAD at each step.
