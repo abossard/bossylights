@@ -500,6 +500,22 @@ main[data-edge="danger"]::after {
   text-align: start;
 }
 
+/* The view Song list: Add folder, then one line for each song. A long title goes on the next line and is never cut. */
+.song-list {
+  display: grid;
+  gap: var(--sp-2);
+  justify-items: start;
+  padding-block: var(--sp-2);
+  text-align: start;
+}
+
+.song-titles {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  overflow-wrap: anywhere;
+}
+
 .save-summary,
 .save-actions {
   display: flex;

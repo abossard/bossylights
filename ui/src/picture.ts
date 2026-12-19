@@ -7,6 +7,9 @@ export type RecordOption = Extract<Reply, { Picture: unknown }>["Picture"]["reco
 /** The work of the running parts of the engine: the time of each audio hash, in microseconds. */
 export type Load = Extract<Reply, { Picture: unknown }>["Picture"]["load"];
 
+/** One song of the Song list: its file path, its audio hash, its title and its beat grid. */
+export type Song = Extract<Reply, { Picture: unknown }>["Picture"]["songs"][number];
+
 /** The Speed of one saved cue stack (A 132). */
 export type LookSpeed = Extract<Reply, { Picture: unknown }>["Picture"]["speeds"][number];
 
@@ -50,6 +53,8 @@ export interface Picture {
   default_fade_out: number;
   /** The layouts that the operator stored, in the order of storing (A 72). */
   layouts: StoredLayout[];
+  /** Every song of the Song list, in the order of adding. */
+  songs: Song[];
   /** Every patched fixture, by number. */
   patch: Patched[];
   /** Every group, in the order they were made. */
@@ -215,7 +220,7 @@ export type ExecutePart = keyof typeof EXECUTE;
 const EXECUTE_PARTS = Object.keys(EXECUTE) as ExecutePart[];
 
 /** The views by name. A view that is not here is not a view of the desk. */
-const VIEW_NAMES: Record<View, true> = { Execute: true, Masters: true, Running: true, Programmer: true, Patch: true, Outputs: true, "Show file": true, Why: true };
+const VIEW_NAMES: Record<View, true> = { Execute: true, Masters: true, Running: true, Programmer: true, Patch: true, Outputs: true, "Show file": true, Why: true, "Song list": true };
 
 /** The columns and the rows that a layout has at least and at most (A 79). */
 const between = (value: unknown, least: number, most: number): value is number => Number.isSafeInteger(value) && (value as number) >= least && (value as number) <= most;
@@ -233,6 +238,9 @@ const isLayouts = (layouts: unknown): boolean =>
   layouts.every(
     (each) => isObject(each) && typeof each.name === "string" && between(each.columns, 6, 16) && between(each.rows, 4, 12) && Array.isArray(each.regions) && each.regions.every((region) => isRegion(region, each.columns as number, each.rows as number)),
   );
+
+/** The Song list shows the title of each song. */
+const isSongs = (songs: unknown): boolean => Array.isArray(songs) && songs.every((song) => isObject(song) && typeof song.title === "string");
 
 /** A row of Go and Back of a play: the cue stack that it steps, its cue and its next cue (A 58, A 146, A 147). */
 const isStepRow = (row: unknown): boolean => isObject(row) && Number.isSafeInteger(row.look) && positive(row.cue) && (row.next === null || positive(row.next));
@@ -414,6 +422,7 @@ const RIG = {
   position_palettes: isPositionPalettes,
   looks: isLooks,
   layouts: isLayouts,
+  songs: isSongs,
   record_option: (option: unknown): boolean => option === "ChangedAttributes" || option === "TouchedFixtures" || option === "FullOutput",
   load: (load: unknown): boolean => isObject(load) && Array.isArray(load.audio_hash) && load.audio_hash.every((time) => unsigned(time, Number.MAX_SAFE_INTEGER)),
 } satisfies Partial<Record<keyof Picture, (value: unknown) => boolean>>;
@@ -445,6 +454,7 @@ const READERS: Record<Part, Place[]> = {
   lights: ["Programmer"],
   looks: ["Execute", "Running", "Programmer", "Why"],
   layouts: ["Bar"],
+  songs: ["Song list"],
   record_option: ["Programmer"],
   load: [],
 };
@@ -483,6 +493,7 @@ const blank = (library: Library): Picture => ({
   speeds: [],
   default_fade_out: 0,
   layouts: [],
+  songs: [],
   patch: [],
   groups: [],
   group_masters: [],

@@ -16,10 +16,11 @@
 //! |---|---|
 //! | `GET /health` | `ok` while the engine runs |
 //! | `GET /version` | the API version, as text: a client checks it before it talks |
-//! | `GET /api` | WebSocket: `Send`, `Query`, `Subscribe`, `Stop`, `Search`, `Fixture`, `Failures`, `AudioHash` in, JSON replies out |
+//! | `GET /api` | WebSocket: `Send`, `Query`, `Subscribe`, `Stop`, `Search`, `Fixture`, `Failures`, `AudioHash`, `AddFolder` in, JSON replies out |
 //! | `POST /test/advance` | a debug build in virtual time only: runs the engine frames of a time span (`clock.rs`) |
 //! | `POST /test/beats` | a debug build in virtual time only: beats of a tempo source for the clock, before the engine frames at their time (`clock.rs`) |
 //! | `POST /test/samples?time=<ms>` | a debug build in virtual time only: the samples of a sound for the audio input, read before the engine frames at their time (`clock.rs`) |
+//! | `POST /test/add-folder` | a debug build: the body is the path of a folder, and the engine adds each audio file of it to the Song list, as `AddFolder` does (`songs.rs`) |
 //!
 //! The engine listens on `127.0.0.1` only: no other machine reaches it.
 //! The plain routes allow any origin, so a web page can read them: they change nothing.
@@ -36,6 +37,7 @@ mod health;
 mod library;
 mod report_line;
 pub mod show;
+mod songs;
 mod update;
 
 pub use clock::Virtual;
@@ -176,14 +178,13 @@ async fn run(
     let (save_last, keeper_stop) = watch::channel(false);
     let shelf = library::start(fixtures);
     let hashes = hashes::Hashes::new();
-    let found = found::start(hashes.times());
     let (show, locator) = show.map_or((None, None), |source| {
         let (named, locator) = source.start();
         (Some(named.map(show::startup_path)), locator)
     });
-    let opened = match &show {
-        None => ShowFile::None,
-        Some(Ok(path)) => match show::open(path, &mut sender) {
+    let (opened, listed) = match &show {
+        None => (ShowFile::None, Vec::new()),
+        Some(Ok(path)) => match show::open_with_songs(path, &mut sender) {
             Ok(opened) => opened,
             // Nothing stops the outputs before the API serves (plan #507, row O13).
             Err(show::Stopping) => {
@@ -193,14 +194,16 @@ async fn run(
                 ));
             }
         },
-        Some(Err(why)) => ShowFile::LeftAlone { why: *why },
+        Some(Err(why)) => (ShowFile::LeftAlone { why: *why }, Vec::new()),
     };
+    let songs = songs::Songs::new(listed);
+    let found = found::start(hashes.times(), songs.watch());
     if !opened.saves() {
         sender.keep_show_in(show_file::LIMIT);
     }
     let (kept, shown) = watch::channel(opened);
     let (moments, taken) = mpsc::unbounded_channel();
-    let saved = show::Kept::of(&sender);
+    let saved = show::Kept::of(&sender).with_songs(songs.all());
     let (patch, _) = watch::channel(saved.clone());
     let (saves, keeper) = show::keep(
         show.and_then(Result::ok).filter(|_| opened.saves()),
@@ -264,6 +267,7 @@ async fn run(
         tick: engine.tick_status(),
         sends: engine.sends(),
         hashes,
+        songs,
         life,
         reply_wait,
         connections: watch::channel(()).0,
@@ -297,7 +301,8 @@ async fn run(
             get(move || async move { (any(), API_VERSION.to_string()) }),
         )
         .route("/api", get(connect));
-    let routes = clock::routes(routes, api.clock.is_some()).with_state(Arc::clone(&api));
+    let routes =
+        songs::routes(clock::routes(routes, api.clock.is_some())).with_state(Arc::clone(&api));
     let axum = axum::serve(listener, routes).with_graceful_shutdown(async move {
         let _ = stopped.wait_for(|life| life.ending()).await;
     });
@@ -376,6 +381,8 @@ struct Api {
     sends: Sends,
     /// The audio hash of each song file that a client asked for, and the time of each hash.
     hashes: hashes::Hashes,
+    /// The Song list. It changes under an edit turn, and the show file keeps it.
+    songs: songs::Songs,
     life: watch::Sender<ServerLife>,
     /// Separate wait for each WebSocket reply once the server stops.
     reply_wait: Duration,
@@ -511,6 +518,8 @@ struct Finds {
     ddp: Arc<[SocketAddrV4]>,
     /// The time of each audio hash that the engine made, in microseconds.
     load: Arc<[u64]>,
+    /// The Song list.
+    songs: Arc<[show_file::Song]>,
 }
 
 impl Finds {
@@ -520,6 +529,7 @@ impl Finds {
             adapters: *found.adapters.borrow(),
             ddp: Arc::clone(&found.ddp.borrow()),
             load: Arc::clone(&found.load.borrow()),
+            songs: Arc::clone(&found.songs.borrow()),
         }
     }
 }
@@ -1349,15 +1359,17 @@ enum Job {
     Save(Result<show::Destination, SaveFailure>),
     /// The audio hash of the file at this path.
     AudioHash(String),
+    /// The audio files of the folder at this path go into the Song list.
+    AddFolder(String),
 }
 
 impl Job {
-    /// Whether the job counts in `EDITS`: an edit or a save. A press and an audio hash do not.
+    /// Whether the job counts in `EDITS`: an edit or a save. A press, an audio hash and a folder do not.
     fn edits(&self) -> bool {
         match self {
             Self::Send(command) => is_edit(command),
             Self::Save(_) => true,
-            Self::AudioHash(_) => false,
+            Self::AudioHash(_) | Self::AddFolder(_) => false,
         }
     }
 }
@@ -1431,6 +1443,7 @@ async fn take(
         Request::Why { channel } => Slot::Later(Later::Why { channel }),
         Request::UpdateSources => Slot::Later(Later::UpdateSources),
         Request::AudioHash { path } => queue(jobs, Job::AudioHash(path), room),
+        Request::AddFolder { path } => queue(jobs, Job::AddFolder(path), room),
     }
 }
 
@@ -1475,6 +1488,7 @@ fn worker(
                             }
                             Job::Save(target) => api.begin_save(target).await,
                             Job::AudioHash(path) => Box::pin(audio_hash(Arc::clone(&api), path)),
+                            Job::AddFolder(path) => Box::pin(add_folder(Arc::clone(&api), path)),
                         };
                         let _ = admitted.send(());
                         rest.await
@@ -1521,6 +1535,18 @@ async fn audio_hash(api: Arc<Api>, path: String) -> Reply<'static> {
     }
 }
 
+/// The reply to `AddFolder`: the files are read and hashed on the blocking pool ([`songs::add_folder`]).
+async fn add_folder(api: Arc<Api>, path: String) -> Reply<'static> {
+    match songs::add_folder(&api, path).await {
+        songs::Outcome::Added => Reply::Accepted,
+        songs::Outcome::Unread(unread) => Reply::AddFolderFailed {
+            with: unread.error.raw_os_error(),
+        },
+        songs::Outcome::Stopping => Reply::Stopping,
+        songs::Outcome::Failed => Reply::Failed,
+    }
+}
+
 /// The reply to a request answered when its turn comes.
 fn answer(
     api: &Api,
@@ -1532,13 +1558,13 @@ fn answer(
         Later::Query => {
             let now = Arc::clone(&pictures.borrow());
             let show = *api.show.borrow();
-            picture(&now, show, &api.hashes.made())
+            picture(&now, show, &api.hashes.made(), &api.songs.all())
         }
         // The subscription starts as its picture goes out: no change comes before it.
         Later::Subscribe => {
             let now = Arc::clone(&pictures.borrow_and_update());
             let show = *api.show.borrow();
-            let reply = picture(&now, show, &api.hashes.made());
+            let reply = picture(&now, show, &api.hashes.made(), &api.songs.all());
             *subscription = Some(Subscription::new(now, show));
             reply
         }
@@ -2212,7 +2238,14 @@ impl Api {
     }
 }
 
-fn picture(now: &Picture, show: ShowFile, made: &[u64]) -> Option<String> {
+/// The whole picture. `made` and `songs` are what the engine has now: a reply to `AudioHash` or
+/// `AddFolder` is in the next picture that a client asks for, before the reader takes its next frame.
+fn picture(
+    now: &Picture,
+    show: ShowFile,
+    made: &[u64],
+    songs: &[show_file::Song],
+) -> Option<String> {
     let rows = now.health_rows();
     json(&Reply::Picture {
         state: now.snapshot.performance(),
@@ -2241,6 +2274,7 @@ fn picture(now: &Picture, show: ShowFile, made: &[u64]) -> Option<String> {
         speeds: &now.speeds,
         default_fade_out: now.default_fade_out,
         layouts: &now.layouts,
+        songs: &songs::views(songs),
         show,
         universes: now.snapshot.universes(),
         frame: now.snapshot.bytes(),
@@ -2421,6 +2455,7 @@ fn changed(last: &Picture, now: &Picture, show: ShowFile) -> Option<String> {
     let load = (last.finds.load != now.finds.load).then_some(Load {
         audio_hash: &now.finds.load,
     });
+    let songs = (last.finds.songs != now.finds.songs).then(|| songs::views(&now.finds.songs));
     json(&Reply::Changed {
         state: now.snapshot.performance(),
         project: now.project,
@@ -2445,6 +2480,7 @@ fn changed(last: &Picture, now: &Picture, show: ShowFile) -> Option<String> {
         speeds,
         default_fade_out,
         layouts,
+        songs: songs.as_deref(),
         show,
         channels: &channels,
         frame: now.snapshot.bytes(),

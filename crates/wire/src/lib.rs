@@ -17,6 +17,7 @@
 //! | `{"Why": {"channel": {"universe": ..., "address": ...}}}` | `{"Why": {"channel": ..., "origin": ...}}`: what gives the channel its value at the output now, or `NoSuchUniverse`, `NoSuchAddress` |
 //! | `"UpdateSources"` | `{"UpdateSources": {"sources": [...]}}`: for each value that the programmer holds, the light, the property, the cue that gives the value below the programmer and the number of the palette that the cue refers to for a colour or a position, in the order of the cue stacks and of their cues |
 //! | `{"AudioHash": {"path": ...}}` | `{"AudioHash": {"hash": ...}}`: the audio hash of the file at `path`, 64 lowercase hex characters, or `{"AudioHashFailed": {"with": ...}}` when the engine cannot read the file. The engine reads a file only when its path and its file change time are new. The picture reports the time of each hash in `load` |
+//! | `{"AddFolder": {"path": ...}}` | `"Accepted"` when the engine read each file of the folder, or `{"AddFolderFailed": {"with": ...}}` when it could not read the folder or one of its files. The engine adds each MP3 file of the folder, in the order of the file names, to the Song list, except a file with the audio hash of a song of the list. A file that it cannot read adds no song, and the other files are still added. The picture has the Song list in `songs` |
 //! | anything else | `{"Refused": {"reason": "NotACommand"}}` |
 
 #![cfg_attr(not(any(test, feature = "ts")), no_std)] // the TypeScript types may use std
@@ -38,6 +39,7 @@ mod health;
 mod library;
 mod load;
 mod lowering;
+mod song;
 
 pub use controls::{
     Axis, Band, Cell, Change, ChannelFollows, ChannelRule, ChoiceItem, ColourPart, Control,
@@ -53,6 +55,7 @@ pub use library::{
 };
 pub use load::{AudioHash, Load};
 pub use lowering::{cells, lowered_fixture};
+pub use song::Song;
 
 use engine_core::{
     Button, ChannelLevel, ChannelNumbers, ColourPalette, Command, ExecuteControl, GrabId,
@@ -64,7 +67,7 @@ use serde::{Deserialize, Serialize};
 /// The version of this API. `GET /version` answers it as text. A client that speaks
 /// another version does not talk to the engine. Raise it with every change a client of
 /// the old version would get wrong.
-pub const API_VERSION: u16 = 42;
+pub const API_VERSION: u16 = 43;
 
 /// What a client sends. A key it does not know, here or in any type it carries, refuses
 /// the request: a misspelled field would otherwise be ignored without a word.
@@ -113,6 +116,8 @@ pub enum Request {
     UpdateSources,
     /// The audio hash of the file at `path` (FR10, DP10: monitoring).
     AudioHash { path: String },
+    /// Adds each audio file of the folder at `path` to the Song list (SONG-ADD-FOLDER).
+    AddFolder { path: String },
 }
 
 /// Why the show could not be written where requested.
@@ -196,6 +201,9 @@ pub enum Reply<'a> {
         default_fade_out: Real,
         /// The layouts that the operator stored, in the order of storing (A 72).
         layouts: &'a [StoredLayout],
+        /// Every song of the Song list, in the order of adding.
+        #[cfg_attr(feature = "ts", ts(inline))]
+        songs: &'a [Song<'a>],
         /// Whether the patch, the groups and the looks are kept in a show file.
         show: ShowFile,
         universes: &'a [Levels],
@@ -282,6 +290,9 @@ pub enum Reply<'a> {
         /// The stored layouts when the looks changed since the last message, else `None`
         /// (A 72).
         layouts: Option<&'a [StoredLayout]>,
+        /// Every song of the Song list when it changed since the last message, else `None`.
+        #[cfg_attr(feature = "ts", ts(inline))]
+        songs: Option<&'a [Song<'a>]>,
         /// Whether the patch, the groups and the looks are kept in a show file.
         show: ShowFile,
         channels: &'a [ChannelLevel],
@@ -348,6 +359,10 @@ pub enum Reply<'a> {
     /// The answer to `AudioHash` when the engine could not read the file, `with` the system's
     /// error number when it gave one.
     AudioHashFailed { with: Option<i32> },
+    /// The answer to `AddFolder` when the engine could not read the folder or one of its
+    /// files, `with` the system's error number when it gave one. It added the songs of the
+    /// files that it could read.
+    AddFolderFailed { with: Option<i32> },
 }
 
 /// One value that the programmer holds: `property` of the light `light`, counted from 1,

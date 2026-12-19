@@ -5,6 +5,7 @@
 //! start() --> thread "adapters": how many the system lists, each LOOK_EVERY ------> watch<u8>
 //!         --> thread "ddp": the devices that answer a query, each ASK_AGAIN -----> watch<[SocketAddrV4]>
 //!                                                                                  --> each picture
+//!         the audio hashes and the Song list come from a request, not from a thread
 //! ```
 //!
 //! Neither the tick thread nor the API thread asks the system for its ports or the network
@@ -35,12 +36,18 @@ pub struct Found {
     /// The time of each audio hash that the engine made. A request makes it, not a thread
     /// of this file (`hashes.rs`).
     pub load: watch::Receiver<Arc<[u64]>>,
+    /// The Song list. A request changes it, not a thread of this file (`songs.rs`).
+    pub songs: watch::Receiver<Arc<[show_file::Song]>>,
 }
 
 /// Starts both threads. A thread that cannot start finds nothing.
-pub fn start(load: watch::Receiver<Arc<[u64]>>) -> Found {
+pub fn start(
+    load: watch::Receiver<Arc<[u64]>>,
+    songs: watch::Receiver<Arc<[show_file::Song]>>,
+) -> Found {
     Found {
         load,
+        songs,
         adapters: look("adapters", LOOK_EVERY, 0, outputs::dmx_usb_pro::found),
         ddp: look("ddp", ASK_AGAIN, Arc::from([]), || {
             outputs::ddp::found().into()

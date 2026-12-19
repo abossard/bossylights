@@ -1,0 +1,229 @@
+//! The Song list: the songs that the desk knows (SONG-ADD-FOLDER).
+//!
+//! ```text
+//! AddFolder { path } --> worker --> blocking pool: each MP3 file of the folder, by file name
+//!                                      --> its audio hash (`hashes.rs`: no read for a file that did not change)
+//!                      --> an edit turn at the front: a hash that a song of the list has adds no song,
+//!                                                     a new song goes last --> watch --> each picture
+//!                                                                          --> the show file
+//! ```
+//!
+//! The list is outside `engine-core`. Neither the tick thread nor the API thread reads a folder
+//! or a file. The audio files are MP3 files: the audio hash reads only these.
+
+use crate::hashes::Hashes;
+use crate::{Api, Turn};
+use show_file::Song;
+use std::fmt;
+use std::fs;
+use std::io;
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+use tokio::sync::watch;
+use wire::AudioHash;
+
+/// A folder or a file that the engine could not read.
+#[derive(Debug)]
+pub(crate) struct Unread {
+    path: PathBuf,
+    pub(crate) error: io::Error,
+}
+
+impl fmt::Display for Unread {
+    fn fmt(&self, to: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(to, "{}: {}", self.path.display(), self.error)
+    }
+}
+
+/// How an `AddFolder` ended.
+pub(crate) enum Outcome {
+    /// The engine read each file of the folder.
+    Added,
+    /// The engine could not read the folder or a file of it. It added the songs of the other files.
+    Unread(Unread),
+    /// The engine stopped before it added the songs.
+    Stopping,
+    /// The work on the blocking pool failed.
+    Failed,
+}
+
+/// The songs of the desk, in the order that it got them.
+pub(crate) struct Songs {
+    list: watch::Sender<Arc<[Song]>>,
+}
+
+impl Songs {
+    pub(crate) fn new(songs: Vec<Song>) -> Self {
+        Self {
+            list: watch::channel(songs.into()).0,
+        }
+    }
+
+    /// The songs now. The receiver sees each change.
+    pub(crate) fn watch(&self) -> watch::Receiver<Arc<[Song]>> {
+        self.list.subscribe()
+    }
+
+    /// The songs now.
+    pub(crate) fn all(&self) -> Arc<[Song]> {
+        Arc::clone(&self.list.borrow())
+    }
+
+    /// Adds each song of `found`, in order, that has an audio hash that no song of the list
+    /// has. Whether the list changed.
+    fn add(&self, found: Vec<Song>) -> bool {
+        self.list.send_if_modified(|list| {
+            let mut next = list.to_vec();
+            for song in found {
+                if next.iter().all(|each| each.hash != song.hash) {
+                    next.push(song);
+                }
+            }
+            let changed = next.len() != list.len();
+            if changed {
+                *list = next.into();
+            }
+            changed
+        })
+    }
+}
+
+/// Adds each MP3 file of `folder` to the Song list of `api`, as [`read_folder`] and
+/// [`Songs::add`] say. The files are read on the blocking pool. The list changes under an edit
+/// turn, so the last save of the show has each song that an answer told.
+pub(crate) async fn add_folder(api: &Arc<Api>, folder: String) -> Outcome {
+    let reading = Arc::clone(api);
+    let read =
+        tokio::task::spawn_blocking(move || read_folder(&reading.hashes, Path::new(&folder))).await;
+    let Ok((found, unread)) = read else {
+        return Outcome::Failed;
+    };
+    let _turn = api.turn(Turn::Edit).await;
+    if !api.running() {
+        return Outcome::Stopping;
+    }
+    if api.songs.add(found) {
+        let songs = api.songs.all();
+        api.patch.send_if_modified(|kept| kept.follow_songs(&songs));
+    }
+    unread.map_or(Outcome::Added, Outcome::Unread)
+}
+
+/// The song of each MP3 file of `folder`, by file name. A file that it cannot read adds no song,
+/// and the other files go on: the first one that failed is the second part of the answer. Blocks:
+/// call it on the blocking pool.
+fn read_folder(hashes: &Hashes, folder: &Path) -> (Vec<Song>, Option<Unread>) {
+    let listed = fs::read_dir(folder).and_then(|entries| {
+        entries
+            .map(|entry| entry.map(|entry| entry.path()))
+            .collect::<io::Result<Vec<PathBuf>>>()
+    });
+    let mut files = match listed {
+        Ok(files) => files,
+        Err(error) => {
+            let unread = Unread {
+                path: folder.to_owned(),
+                error,
+            };
+            return (Vec::new(), Some(unread));
+        }
+    };
+    files.retain(|file| is_audio(file));
+    files.sort();
+    let mut songs = Vec::new();
+    let mut failure = None;
+    for file in files {
+        match song_of(hashes, &file) {
+            Ok(song) => songs.push(song),
+            Err(error) => {
+                failure.get_or_insert(Unread { path: file, error });
+            }
+        }
+    }
+    (songs, failure)
+}
+
+/// Whether the file is an audio file that the desk knows: an MP3 file.
+fn is_audio(file: &Path) -> bool {
+    file.is_file()
+        && file
+            .extension()
+            .is_some_and(|extension| extension.eq_ignore_ascii_case("mp3"))
+}
+
+/// The songs as the picture sends them.
+pub(crate) fn views(songs: &[Song]) -> Vec<wire::Song<'_>> {
+    songs
+        .iter()
+        .map(|song| wire::Song {
+            path: &song.path,
+            hash: AudioHash(song.hash),
+            title: &song.title,
+            beats: &song.beats,
+        })
+        .collect()
+}
+
+/// The song of the file `file`: its path, its audio hash, its title (the name of the file) and
+/// no beats.
+fn song_of(hashes: &Hashes, file: &Path) -> io::Result<Song> {
+    let invalid = || io::Error::new(io::ErrorKind::InvalidData, "the path is not UTF-8 text");
+    let path = file.to_str().ok_or_else(invalid)?;
+    let title = file
+        .file_name()
+        .and_then(|name| name.to_str())
+        .ok_or_else(invalid)?;
+    Ok(Song {
+        path: path.to_owned(),
+        hash: hashes.of(path)?,
+        title: title.to_owned(),
+        beats: Vec::new(),
+    })
+}
+
+#[cfg(debug_assertions)]
+pub(crate) use debug::routes;
+
+/// A release build has no debug route.
+#[cfg(not(debug_assertions))]
+pub(crate) fn routes(
+    routes: axum::Router<std::sync::Arc<crate::Api>>,
+) -> axum::Router<std::sync::Arc<crate::Api>> {
+    routes
+}
+
+/// The debug route that stands in for the folder dialog (A 163).
+#[cfg(debug_assertions)]
+mod debug {
+    use super::Outcome;
+    use crate::Api;
+    use axum::Router;
+    use axum::extract::State;
+    use axum::http::StatusCode;
+    use axum::response::{IntoResponse, Response};
+    use axum::routing::post;
+    use std::sync::Arc;
+
+    pub(crate) fn routes(routes: Router<Arc<Api>>) -> Router<Arc<Api>> {
+        routes.route("/test/add-folder", post(add_folder))
+    }
+
+    /// `POST /test/add-folder`: the body is the path of a folder. Status 200 when the engine
+    /// read each audio file of it, else another status and the reason as the body.
+    async fn add_folder(State(api): State<Arc<Api>>, folder: String) -> Response {
+        match super::add_folder(&api, folder).await {
+            Outcome::Added => StatusCode::OK.into_response(),
+            Outcome::Unread(unread) => {
+                (StatusCode::UNPROCESSABLE_ENTITY, unread.to_string()).into_response()
+            }
+            Outcome::Stopping => {
+                (StatusCode::SERVICE_UNAVAILABLE, "the engine is stopping").into_response()
+            }
+            Outcome::Failed => (
+                StatusCode::INTERNAL_SERVER_ERROR,
+                "the work on the folder failed",
+            )
+                .into_response(),
+        }
+    }
+}

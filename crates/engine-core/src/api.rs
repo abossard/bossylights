@@ -1173,7 +1173,7 @@ pub struct LookTiming {
     pub timing: StackTiming,
 }
 
-/// A view of the desk (A 67). Playback is the old name of Masters, and an old show file holds it (A 78). Show file has two words as the operator reads it (A 103). Why is last, so an old list of views keeps its regions (A 105).
+/// A view of the desk (A 67). Playback is the old name of Masters, and an old show file holds it (A 78). Show file has two words as the operator reads it (A 103). Song list is the last view, so an old list of views keeps its regions (A 105, A 160).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub enum View {
@@ -1187,10 +1187,12 @@ pub enum View {
     #[serde(rename = "Show file")]
     ShowFile,
     Why,
+    #[serde(rename = "Song list")]
+    SongList,
 }
 
 impl View {
-    const ALL: [Self; 8] = [
+    const ALL: [Self; 9] = [
         Self::Execute,
         Self::Masters,
         Self::Running,
@@ -1199,17 +1201,18 @@ impl View {
         Self::Outputs,
         Self::ShowFile,
         Self::Why,
+        Self::SongList,
     ];
 
-    const fn bit(self) -> u8 {
-        1 << self as u8
+    const fn bit(self) -> u16 {
+        1 << self as u16
     }
 }
 
 /// The views that an old stored layout shows (A 72): a set. On the wire it is a list of views. A stored layout has regions now (A 78): this list only opens an old show file.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 #[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(type = "Array<View>"))]
-pub struct LayoutViews(u8);
+pub struct LayoutViews(u16);
 
 impl LayoutViews {
     pub const fn contains(self, view: View) -> bool {
@@ -1449,7 +1452,8 @@ impl StoredLayout {
     /// The names of the layouts that the desk builds in, in the order of their buttons (A 76).
     /// A stored layout with one of these names holds the regions that the operator stored in
     /// place for that layout (A 86). It is not one of the [`StoredLayout::MOST`] layouts.
-    pub const BUILT_IN: [&'static str; 5] = ["Show", "Programmer", "Patch", "Outputs", "Stage"];
+    pub const BUILT_IN: [&'static str; 6] =
+        ["Show", "Programmer", "Patch", "Outputs", "Stage", "Song"];
 
     /// The most stored layouts of all kinds: the layouts of the operator, and the layouts of
     /// the desk that the operator stored in place.

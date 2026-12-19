@@ -1,7 +1,7 @@
 // Generated from crates/wire. Do not edit.
 // Update: UPDATE_TS=1 cargo test -p wire
 
-export type Request = { "Send": { command: Command, } } | "Query" | "Subscribe" | "Stop" | "RetrySave" | { "SaveShowAs": { path: string, } } | { "Search": { text: string, } } | { "Fixture": { maker: string, model: string, } } | "Failures" | { "Controls": { fixture: number, } } | { "Sent": { output: OutputNumber, } } | { "Why": { channel: ChannelNumbers, } } | "UpdateSources" | { "AudioHash": { path: string, } };
+export type Request = { "Send": { command: Command, } } | "Query" | "Subscribe" | "Stop" | "RetrySave" | { "SaveShowAs": { path: string, } } | { "Search": { text: string, } } | { "Fixture": { maker: string, model: string, } } | "Failures" | { "Controls": { fixture: number, } } | { "Sent": { output: OutputNumber, } } | { "Why": { channel: ChannelNumbers, } } | "UpdateSources" | { "AudioHash": { path: string, } } | { "AddFolder": { path: string, } };
 
 export type Command = { "SetChannel": { channel: ChannelNumbers, value: number, } } | { "ReleaseChannel": { channel: ChannelNumbers, } } | "ReleaseChannels" | "ReleaseAll" | { "Blackout": { on: boolean, } } | { "SetBlackoutLatch": { on: boolean, } } | { "SetMaster": { level: number, } } | { "AddGroupMaster": { group: string, } } | { "SetGroupMaster": { group: string, level: number, } } | { "SetOutput": { output: OutputNumber, kind: OutputKind, universes: RunNumbers, rate: Rate | null, } } | { "RemoveOutput": { output: OutputNumber, } } | { "SetAcceptableDelay": { output: OutputNumber, delay_us: number | null, } } | { "Patch": { name: string, maker: string, model: string, mode: string, at: ChannelNumbers, } } | { "PatchStrip": { name: string, pixels: Pixels, color: Color, at: ChannelNumbers, } } | { "PatchPanel": { name: string, columns: Pixels, rows: Pixels, at: ChannelNumbers, } } | { "Move": { fixture: number, at: ChannelNumbers, } } | { "Unpatch": { fixture: number, } } | { "Rename": { fixture: number, name: string, } } | { "SetOptions": { fixture: number, options: FixtureOptions, } } | { "SetIntensity": { target: Target, intensity: number, } } | { "SetColour": { target: Target, red: number, green: number, blue: number, } } | { "ReleaseIntensity": { target: Target, } } | { "ReleaseColour": { target: Target, } } | { "SetProperty": { target: Target, value: Value, } } | { "UpdateGrab": { grab: GrabId, value: Value, } } | { "EndGrab": { grab: GrabId, } } | { "ReleaseProperty": { target: Target, property: Property, fade?: Real, } } | { "Release": { target: Target, fade: Real, } } | { "SetGroup": { name: string, members: Array<Member>, } } | { "SetColourPalette": { name: string, red: number, green: number, blue: number, } } | { "ApplyPalette": { target: Target, palette: string, fade: Real, } } | { "SetPositionPalette": { name: string, members: Array<Member>, } } | { "ApplyPositionPalette": { target: Target, palette: string, fade: Real, } } | { "RemoveGroup": { name: string, } } | { "SetGroupGrid": { name: string, columns: number | null, rows: number | null, } } | { "MoveInGroup": { name: string, member: Member, cell: GridCell, } } | { "PutPattern": { look: number, name: string, pattern: Pattern, } } | { "RemoveLook": { look: number, } } | "Record" | { "RecordCue": { look: number, } } | { "SetRecordOption": { option: "ChangedAttributes" | "TouchedFixtures" | "FullOutput", } } | { "UpdateCue": { look: number, cue: number, target: Target, property: Property, } } | "BeginUpdate" | "KeepUpdate" | "UndoUpdate" | { "ReferCue": { look: number, to: number, } } | { "MoveButton": { look: number, page: number, cell: GridCell, } } | { "SetButtonSize": { look: number, columns: number | null, rows: number | null, } } | { "SetPageSize": { page: number, columns: number, rows: number, } } | "AddPage" | { "PutControl": { page: number, cell: GridCell, control: { "GroupMaster": { group: string, } } | "TapTempo" | { "XyPad": { group: string, } } | { "ColourPalettes": { group: string, } }, } } | { "SetButtonPress": { look: number, press: Press, } } | { "SetHeldPress": { look: number, held: HeldPress, } } | { "SetPlayback": { look: number, playback: Playback, } } | { "SetButtonStart": { look: number, start: When, } } | { "LockExecute": { on: boolean, } } | { "SetPriorityLevel": { look: number, priority: PriorityLevel, } } | { "SetFadeIn": { look: number, cue: number, seconds: Real, } } | { "SetHold": { look: number, cue: number, seconds: Real, } } | { "SetNote": { look: number, cue: number, note: string, } } | { "SetFadeOut": { look: number, seconds: Real, } } | { "SetSoloGroup": { look: number, group: string, } } | { "SetName": { look: number, name: string, } } | { "SetTiming": { look: number, timing: StackTiming, } } | { "SetChaseOrder": { look: number, order: ChaseOrder, } } | { "SetSpeed": { look: number, speed: Speed, } } | { "SetDefaultFadeOut": { seconds: Real, } } | { "StoreLayout": StoredLayout } | { "RenameLayout": { from: string, to: string, } } | { "RemoveLayout": { name: string, } } | { "PressButton": { look: number, } } | { "ReleaseButton": { look: number, } } | { "SetFader": { look: number, level: number, } } | { "StartLook": { look: number, use?: Use, 
 /**
@@ -123,6 +123,26 @@ default_fade_out: Real,
  */
 layouts: Array<StoredLayout>, 
 /**
+ * Every song of the Song list, in the order of adding.
+ */
+songs: Array<{ 
+/**
+ * The path of the audio file on the engine.
+ */
+path: string, 
+/**
+ * The audio hash of the file: two files with the same audio are one song.
+ */
+hash: string, 
+/**
+ * The name of the file.
+ */
+title: string, 
+/**
+ * The time of each beat from the start of the song, in ms. It is empty until the song analysis fills it.
+ */
+beats: Array<number>, }>, 
+/**
  * Whether the patch, the groups and the looks are kept in a show file.
  */
 show: ShowFile, universes: Array<Levels>, 
@@ -243,6 +263,26 @@ default_fade_out: Real | null,
  */
 layouts: Array<StoredLayout> | null, 
 /**
+ * Every song of the Song list when it changed since the last message, else `None`.
+ */
+songs: Array<{ 
+/**
+ * The path of the audio file on the engine.
+ */
+path: string, 
+/**
+ * The audio hash of the file: two files with the same audio are one song.
+ */
+hash: string, 
+/**
+ * The name of the file.
+ */
+title: string, 
+/**
+ * The time of each beat from the start of the song, in ms. It is empty until the song analysis fills it.
+ */
+beats: Array<number>, }> | null, 
+/**
  * Whether the patch, the groups and the looks are kept in a show file.
  */
 show: ShowFile, channels: Array<ChannelLevel>, 
@@ -270,7 +310,7 @@ load: {
  * The time of each audio hash that the engine made, in microseconds, in the order of the
  * hashes. An answer from the cache adds none.
  */
-audio_hash: Array<number>, } | null, } } | { "Found": { fixtures: Array<Match>, } } | { "Fixture": { maker: string, model: string, kind: FixtureKind, modes: Array<ModeChannels>, } } | { "Failures": { failures: Array<Failure>, } } | { "Controls": { fixture: number, cells: Array<Cell>, } } | { "SaveFailed": { why: SaveFailure, } } | { "Sent": { output: number, first: number, bytes: Array<number>, } } | { "Why": { channel: ChannelNumbers, origin: Origin, } } | { "UpdateSources": { sources: Array<{ light: number, property: Property, look: number, cue: number, palette: number | null }>, } } | { "AudioHash": { hash: string, } } | { "AudioHashFailed": { with: number | null, } };
+audio_hash: Array<number>, } | null, } } | { "Found": { fixtures: Array<Match>, } } | { "Fixture": { maker: string, model: string, kind: FixtureKind, modes: Array<ModeChannels>, } } | { "Failures": { failures: Array<Failure>, } } | { "Controls": { fixture: number, cells: Array<Cell>, } } | { "SaveFailed": { why: SaveFailure, } } | { "Sent": { output: number, first: number, bytes: Array<number>, } } | { "Why": { channel: ChannelNumbers, origin: Origin, } } | { "UpdateSources": { sources: Array<{ light: number, property: Property, look: number, cue: number, palette: number | null }>, } } | { "AudioHash": { hash: string, } } | { "AudioHashFailed": { with: number | null, } } | { "AddFolderFailed": { with: number | null, } };
 
 export type SaveFailure = "ChooseFile" | "InvalidPath" | "AlreadyExists" | "CannotWrite";
 
@@ -403,7 +443,7 @@ export type StackTiming = "Chase" | "Cue";
 
 export type LookTiming = { look: number, timing: StackTiming, };
 
-export type View = "Execute" | "Masters" | "Running" | "Programmer" | "Patch" | "Outputs" | "Show file" | "Why";
+export type View = "Execute" | "Masters" | "Running" | "Programmer" | "Patch" | "Outputs" | "Show file" | "Why" | "Song list";
 
 export type LayoutViews = Array<View>;
 
@@ -733,4 +773,4 @@ export type ShowFile = "None" | "Kept" | "NotSaved" | { "LeftAlone": { why: Unop
 
 export type Unopened = "CannotRead" | { "Broken": { line: number, column: number, } } | { "Taken": { fixture: number, } } | { "LookTaken": { look: number, } } | { "Refused": { reason: Refusal, } } | { "TooBig": { most: number, } };
 
-export const API_VERSION = 42;
+export const API_VERSION = 43;

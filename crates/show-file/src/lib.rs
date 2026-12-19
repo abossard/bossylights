@@ -62,6 +62,9 @@
 //!   "layouts": [
 //!     {"name":"Gig stage","columns":12,"rows":8,"regions":[{"view":"Execute","at":[1,1,9,8]},{"view":"Running","at":[10,1,3,8]}]}
 //!   ],
+//!   "songs": [
+//!     {"path":"/music/Purple Hat.mp3","hash":"23f12d8c0764...","title":"Purple Hat.mp3","beats":[]}
+//!   ],
 //!   "rules": {"other_end":"Reveal"},
 //!   "modes": {
 //!     "Generic / Generic RGB / RGB": {
@@ -98,6 +101,7 @@
 //! | `tempo_source` | the source of the tempo that the operator selected: `"Audio"` or `"VirtualDJ"`. The clock follows it after Open (M29). Only when it is not `"Number"` |
 //! | `beat_offset` | the Beat offset of the source Audio in ms, from -200 to 200: a positive value moves the beat grid of Audio later. The clock follows it after Open. Only when it is not 0 |
 //! | `layouts` | the layouts that the operator stored, in the order of storing, and the layouts of the desk that the operator stored in place (A 86), each with its name, its columns, its rows and its regions: a region holds a view and its place `[column, row, columns, rows]` (A 72, A 78). A layout with a list of `views` and no regions opens: it has 12 columns and 8 rows, and each view gets a region (A 78). A name of a built-in layout holds the regions that the operator stored for that layout (A 86). Only when there is one |
+//! | `songs` | the Song list in the order of adding (SONG-ADD-FOLDER): for each song its file path, its audio hash as 64 lowercase hex characters, its title and its beat grid, a list of beat times in ms from the start of the song. A file with no `songs` key opens with no song. Only when there is one. [`LIMIT`] reserves no room for the songs: a Song list that would take the file over [`MOST_BYTES`] makes the save fail |
 //! | `rules` | the Mixer's setting. A file that has the old key `brightness` opens: the desk ignores it, and the highest intensity wins |
 //! | `modes` | each mode a fixture is patched in, with its maker and model, by key |
 //! | `outputs` | each output as `SetOutput` sets it, with its rate: one entry for each output number |
@@ -270,7 +274,7 @@ const TEMPO_SOURCE_MOST: usize = "\n  \"tempo_source\": \"VirtualDJ\",".len();
 const BEAT_OFFSET_MOST: usize = "\n  \"beat_offset\": -200,".len();
 
 /// The longest line of a stored layout, with its fully escaped name and a region for each view (A 78).
-const LAYOUT_MOST: usize = r#"{"name":"","columns":255,"rows":255,"regions":[{"view":"Execute","at":[255,255,255,255]},{"view":"Masters","at":[255,255,255,255]},{"view":"Running","at":[255,255,255,255]},{"view":"Programmer","at":[255,255,255,255]},{"view":"Patch","at":[255,255,255,255]},{"view":"Outputs","at":[255,255,255,255]},{"view":"Show file","at":[255,255,255,255]},{"view":"Why","at":[255,255,255,255]}]}"#.len()
+const LAYOUT_MOST: usize = r#"{"name":"","columns":255,"rows":255,"regions":[{"view":"Execute","at":[255,255,255,255]},{"view":"Masters","at":[255,255,255,255]},{"view":"Running","at":[255,255,255,255]},{"view":"Programmer","at":[255,255,255,255]},{"view":"Patch","at":[255,255,255,255]},{"view":"Outputs","at":[255,255,255,255]},{"view":"Show file","at":[255,255,255,255]},{"view":"Why","at":[255,255,255,255]},{"view":"Song list","at":[255,255,255,255]}]}"#.len()
     + 6 * Text::MOST;
 
 /// The space guaranteed for the stored layouts: [`StoredLayout::ROOM`] lines, and the
@@ -385,6 +389,8 @@ struct Parts {
     /// The layouts that the operator stored: the file has no `layouts` key when there are
     /// none.
     layouts: Vec<String>,
+    /// The Song list: the file has no `songs` key when there is no song.
+    songs: Vec<String>,
     /// The Mixer's settings, one line: the defaults while only the patch is measured.
     rules: String,
     /// Each different mode, sorted by key.
@@ -427,7 +433,7 @@ impl Parts {
     fn len(&self) -> usize {
         let base = Self::frame(
             "", "", "", "", "", "", "", "", "", "", "", "", "", "", "", "", "", "", "", "", "", "",
-            "",
+            "", "",
         )
         .len();
         let optional = |key: &str, lines: &[String]| {
@@ -463,6 +469,7 @@ impl Parts {
             + self.tempo_source.len()
             + self.beat_offset.len()
             + optional("layouts", &self.layouts)
+            + optional("songs", &self.songs)
             + Self::join_len(
                 self.modes.len(),
                 self.modes
@@ -477,7 +484,7 @@ impl Parts {
     }
 
     /// The text of the file. `masters`, `colours`, `positions`, `execute`, `controls`, `priorities`,
-    /// `fade_outs`, `solo_groups`, `chase_orders`, `timings`, `speeds` and `layouts` are lines of [`Self::optional`], and `pages`, `default_fade_out`, `tempo`, `tempo_source` and `beat_offset` are
+    /// `fade_outs`, `solo_groups`, `chase_orders`, `timings`, `speeds`, `layouts` and `songs` are lines of [`Self::optional`], and `pages`, `default_fade_out`, `tempo`, `tempo_source` and `beat_offset` are
     /// each empty or a line.
     #[expect(
         clippy::too_many_arguments,
@@ -504,12 +511,13 @@ impl Parts {
         tempo_source: &str,
         beat_offset: &str,
         layouts: &str,
+        songs: &str,
         rules: &str,
         modes: &str,
         outputs: &str,
     ) -> String {
         format!(
-            "{{\n  \"patch\": {patch},\n  \"groups\": {groups},{masters}{colours}{positions}\n  \"looks\": {looks},{execute}{controls}{priorities}{fade_outs}{solo_groups}{chase_orders}{timings}{speeds}{pages}{default_fade_out}{tempo}{tempo_source}{beat_offset}{layouts}\n  \"rules\": {rules},\n  \"modes\": {modes},\n  \"outputs\": {outputs}\n}}\n",
+            "{{\n  \"patch\": {patch},\n  \"groups\": {groups},{masters}{colours}{positions}\n  \"looks\": {looks},{execute}{controls}{priorities}{fade_outs}{solo_groups}{chase_orders}{timings}{speeds}{pages}{default_fade_out}{tempo}{tempo_source}{beat_offset}{layouts}{songs}\n  \"rules\": {rules},\n  \"modes\": {modes},\n  \"outputs\": {outputs}\n}}\n",
         )
     }
 
@@ -540,6 +548,7 @@ impl Parts {
             &self.tempo_source,
             &self.beat_offset,
             &Self::optional("layouts", &self.layouts),
+            &Self::optional("songs", &self.songs),
             &self.rules,
             &list(&modes, '{', '}'),
             &list(&self.outputs, '[', ']'),
@@ -551,17 +560,18 @@ impl Parts {
 /// saved looks, the buttons of Execute and the outputs in the order given. `None` when it would be over
 /// [`MOST_BYTES`]: that file would not open.
 pub fn write(patch: &Patch, looks: &Looks, outputs: &[SavedOutput]) -> Option<String> {
-    write_with_masters(patch, looks, outputs, &[u8::MAX; GROUP_MASTERS])
+    write_with_masters(patch, looks, outputs, &[u8::MAX; GROUP_MASTERS], &[])
 }
 
-/// [`write`], with the level of each group master of `patch`, by slot. A level takes 3
-/// digits at most: the room that [`LIMIT`] keeps for the group masters is the room of
-/// every level.
+/// [`write`], with the level of each group master of `patch`, by slot, and the Song list. A
+/// level takes 3 digits at most: the room that [`LIMIT`] keeps for the group masters is the
+/// room of every level.
 pub fn write_with_masters(
     patch: &Patch,
     looks: &Looks,
     outputs: &[SavedOutput],
     levels: &[u8; GROUP_MASTERS],
+    songs: &[Song],
 ) -> Option<String> {
     let mut parts = parts(patch, levels)?;
     parts.looks = looks.rows().map(line).collect::<Option<Vec<_>>>()?;
@@ -627,6 +637,10 @@ pub fn write_with_masters(
     parts.layouts = looks
         .layouts()
         .map(|row| line(&row))
+        .collect::<Option<Vec<_>>>()?;
+    parts.songs = songs
+        .iter()
+        .map(|song| line(&SongRow::of(song)))
         .collect::<Option<Vec<_>>>()?;
     parts.outputs = outputs
         .iter()
@@ -732,6 +746,7 @@ fn parts(patch: &Patch, levels: &[u8; GROUP_MASTERS]) -> Option<Parts> {
         tempo_source: String::new(),
         beat_offset: String::new(),
         layouts: Vec::new(),
+        songs: Vec::new(),
         rules: line(&MixRules::default())?,
         modes,
         outputs: Vec::new(),
@@ -749,15 +764,22 @@ fn parts(patch: &Patch, levels: &[u8; GROUP_MASTERS]) -> Option<Parts> {
 /// (one with less space in it than this engine writes) is too big too: it could not be
 /// saved.
 pub fn read(text: &str, empty: &Patch) -> Result<(Patch, Looks, Vec<SavedOutput>), Unopened> {
-    read_with_masters(text, empty).map(|(patch, looks, outputs, _)| (patch, looks, outputs))
+    read_with_masters(text, empty).map(|shown| (shown.patch, shown.looks, shown.outputs))
 }
 
-/// [`read`], with the level of each group master of the patch, by slot: full where the
-/// patch has none.
-pub fn read_with_masters(
-    text: &str,
-    empty: &Patch,
-) -> Result<(Patch, Looks, Vec<SavedOutput>, [u8; GROUP_MASTERS]), Unopened> {
+/// What a show file holds, as [`read_with_masters`] reads it.
+pub struct Shown {
+    pub patch: Patch,
+    pub looks: Looks,
+    pub outputs: Vec<SavedOutput>,
+    /// The level of each group master of the patch, by slot: full where the patch has none.
+    pub group_masters: [u8; GROUP_MASTERS],
+    /// The Song list, in the order of the file: empty for a file with no `songs` key.
+    pub songs: Vec<Song>,
+}
+
+/// [`read`], with the level of each group master of the patch, by slot, and the Song list.
+pub fn read_with_masters(text: &str, empty: &Patch) -> Result<Shown, Unopened> {
     let too_big = Unopened::TooBig {
         most: u32::try_from(MOST_BYTES).unwrap_or(u32::MAX),
     };
@@ -791,6 +813,7 @@ pub fn read_with_masters(
         tempo_source,
         beat_offset,
         layouts,
+        songs,
         rules,
         modes,
         outputs,
@@ -910,9 +933,94 @@ pub fn read_with_masters(
         Unrestored::Taken(look) => Unopened::LookTaken { look },
         Unrestored::Refused(reason) => Unopened::Refused { reason },
     })?;
-    write_with_masters(&patch, &looks, &outputs, &levels)
-        .map(|_| (patch, looks, outputs, levels))
+    let songs: Vec<Song> = songs.into_iter().map(Song::from).collect();
+    write_with_masters(&patch, &looks, &outputs, &levels, &songs)
+        .map(|_| Shown {
+            patch,
+            looks,
+            outputs,
+            group_masters: levels,
+            songs,
+        })
         .ok_or(too_big)
+}
+
+/// One song of the Song list (SONG-ADD-FOLDER): an audio file that the desk knows.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Song {
+    /// The path of the audio file on the engine.
+    pub path: String,
+    /// The audio hash of the file: two files with the same audio are one song.
+    pub hash: [u8; 32],
+    /// The name of the file.
+    pub title: String,
+    /// The time of each beat from the start of the song, in ms. It is empty until the song
+    /// analysis fills it.
+    pub beats: Vec<u32>,
+}
+
+/// A song as the file has it: its hash is 64 lowercase hex characters.
+#[derive(Serialize)]
+struct SongRow<'a> {
+    path: &'a str,
+    hash: String,
+    title: &'a str,
+    beats: &'a [u32],
+}
+
+impl<'a> SongRow<'a> {
+    fn of(song: &'a Song) -> Self {
+        Self {
+            path: &song.path,
+            hash: song.hash.iter().map(|byte| format!("{byte:02x}")).collect(),
+            title: &song.title,
+            beats: &song.beats,
+        }
+    }
+}
+
+/// A song as a file holds it.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct SongIn {
+    path: String,
+    #[serde(deserialize_with = "hash_of")]
+    hash: [u8; 32],
+    title: String,
+    #[serde(default)]
+    beats: Vec<u32>,
+}
+
+impl From<SongIn> for Song {
+    fn from(song: SongIn) -> Self {
+        Self {
+            path: song.path,
+            hash: song.hash,
+            title: song.title,
+            beats: song.beats,
+        }
+    }
+}
+
+/// An audio hash of 64 hex characters, as a file holds it.
+fn hash_of<'de, D: Deserializer<'de>>(d: D) -> Result<[u8; 32], D::Error> {
+    let text = String::deserialize(d)?;
+    let mut hash = [0; 32];
+    let mut digits = text.chars().map(|digit| digit.to_digit(16));
+    for byte in &mut hash {
+        let (Some(Some(high)), Some(Some(low))) = (digits.next(), digits.next()) else {
+            return Err(serde::de::Error::custom(
+                "an audio hash has 64 hex characters",
+            ));
+        };
+        *byte = u8::try_from(high * 16 + low).unwrap_or(u8::MAX);
+    }
+    if digits.next().is_some() {
+        return Err(serde::de::Error::custom(
+            "an audio hash has 64 hex characters",
+        ));
+    }
+    Ok(hash)
 }
 
 /// An output as the file keeps it: the shape of `SetOutput`, with its rate.
@@ -1095,6 +1203,8 @@ struct File {
     beat_offset: BeatOffset,
     #[serde(default)]
     layouts: Vec<StoredLayout>,
+    #[serde(default)]
+    songs: Vec<SongIn>,
     rules: RulesIn,
     modes: BTreeMap<String, DefinitionIn>,
     #[serde(deserialize_with = "one_entry_each")]

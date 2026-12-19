@@ -11,6 +11,7 @@ import { Running } from "./Running";
 import { blackoutOn, PlaybackControls, Unread } from "./PlaybackControls";
 import { NONE, Programmer } from "./Programmer";
 import { ShowFileControls } from "./ShowFileControls";
+import { SongList } from "./SongList";
 import { commandError } from "./PlaybackControls";
 import { connectEngine, engineAddress, type Engine } from "./engine";
 import type { ChannelNumbers, Reply, StoredLayout, View } from "./engine-api";
@@ -278,6 +279,9 @@ function App() {
           </Pane>
           <Pane view="Why">
             <Why engine={engine} channel={channel[0]()} />
+          </Pane>
+          <Pane view="Song list">
+            <SongList engine={engine} />
           </Pane>
           <Pane view="Programmer">
             <Programmer engine={engine} selection={[selection, setSelection]} fade={fade} updated={undo.updated} />

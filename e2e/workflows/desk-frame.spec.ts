@@ -291,11 +291,14 @@ function entriesIn(file: string): Entry[] {
 const dataOf = (name: string, regions: Regions) => ({ name, columns: COLUMNS, rows: ROWS, regions: linesOf(regionsOf(regions)) });
 const dataIn = (entry: Entry) => ({ name: entry.name, columns: entry.columns, rows: entry.rows, regions: linesOf(entry.regions) });
 
+/** The layout buttons of the desk in the bar, in order: the five layouts above, then Song (SONG-ADD-FOLDER). The tests arrange the five. Song has no region in them. */
+const BAR = [...LAYOUTS, "Song"] as const;
+
 /** The stored layouts of the operator in the show file `file`: the entries that are not a layout of the desk. The show file may also keep a layout of the desk that the operator stored in place (STORE-AGAIN, A 86). */
-const ownIn = (file: string) => entriesIn(file).filter((entry) => !(LAYOUTS as readonly string[]).includes(entry.name));
+const ownIn = (file: string) => entriesIn(file).filter((entry) => !(BAR as readonly string[]).includes(entry.name));
 
 /** The first number that "+" gives to a new layout: the layouts of the desk have the numbers before it (A 87). */
-const FIRST_NUMBER = LAYOUTS.length + 1;
+const FIRST_NUMBER = BAR.length + 1;
 /** The name that "+" gives next: the smallest whole number from `FIRST_NUMBER` that no layout button has as its name (A 87). */
 function nextNumber(names: string[]): string {
   let number = FIRST_NUMBER;
@@ -610,10 +613,10 @@ test("the bar holds Blackout, the layout buttons, Release and the Grand Master, 
     const buttonOf = (name: string) => bar.getByRole("button", { name, exact: true });
     /** True when a layout button is after the layout button before it: at its right in the same row, or in a row below. */
     const follows = (at: Rect, before: Rect) => at.top >= before.bottom || (at.bottom > before.top && at.left >= before.right);
-    /** Each layout button is one button on the screen, in this order: the five layouts of the desk, then each stored layout in the order of storing. */
+    /** Each layout button is one button on the screen, in this order: the five layouts of the desk, Song, then each stored layout in the order of storing. */
     const expectButtons = async () => {
       let before: Rect | undefined;
-      for (const name of [...LAYOUTS, ...stored.map((each) => each.name)]) {
+      for (const name of [...BAR, ...stored.map((each) => each.name)]) {
         await expect(buttonOf(name), `${name} is one layout button`).toHaveCount(1);
         await expect(buttonOf(name), `${name} is on the screen`).toBeInViewport();
         const at = await rectOf(buttonOf(name));
@@ -623,7 +626,7 @@ test("the bar holds Blackout, the layout buttons, Release and the Grand Master, 
     };
     /** The layout button `name` is the only one that is pressed. Its layout shows the views of `views` and no other view. */
     const expectStored = async (name: string, views: Layout) => {
-      for (const other of [...LAYOUTS, ...stored.map((each) => each.name)]) await expect(buttonOf(other), `${other} is pressed in ${name}: ${other === name}`).toHaveAttribute("aria-pressed", String(other === name));
+      for (const other of [...BAR, ...stored.map((each) => each.name)]) await expect(buttonOf(other), `${other} is pressed in ${name}: ${other === name}`).toHaveAttribute("aria-pressed", String(other === name));
       for (const view of SHOWS[views].shown) await expect(VIEWS[view](page), `${view} shows in ${name}`).toBeVisible();
       for (const view of SHOWS[views].hidden) await expect(VIEWS[view](page), `${view} is not on the page in ${name}`).toBeHidden();
       for (const control of [...controls, plus, storeLayout]) await expect(control, `the bar is on the screen in ${name}`).toBeInViewport();
@@ -639,7 +642,7 @@ test("the bar holds Blackout, the layout buttons, Release and the Grand Master, 
       await showLayout(page, from);
       await expect(plus, `the button + is on the screen in ${from}`).toBeInViewport();
       await expect(storeLayout, `the button Store layout is on the screen in ${from}`).toBeInViewport();
-      const name = nextNumber([...LAYOUTS, ...stored.map((each) => each.name)]);
+      const name = nextNumber([...BAR, ...stored.map((each) => each.name)]);
       await plus.click();
       stored.push({ name, views: from });
     };
@@ -786,7 +789,7 @@ test("the bar holds Blackout, the layout buttons, Release and the Grand Master, 
 const layoutsOf = async (engine: string) => (await query(engine)).layouts.map((layout) => layout.name);
 
 /** The names of the stored layouts of the operator that the engine keeps, in the order of storing. A layout of the desk that the operator stored in place is not one of them (A 87). */
-const ownOf = async (engine: string) => (await layoutsOf(engine)).filter((name) => !(LAYOUTS as readonly string[]).includes(name));
+const ownOf = async (engine: string) => (await layoutsOf(engine)).filter((name) => !(BAR as readonly string[]).includes(name));
 
 /** The 16 layouts that the operator adds with "+". Each one is a copy of the layout `from`, and the layouts of the desk are each the source of at least 3 of them. Their names are numbers (A 87). */
 const OWN = Array.from({ length: 16 }, (_, at) => ({ name: String(FIRST_NUMBER + at), from: LAYOUTS[at % LAYOUTS.length] }));
@@ -825,10 +828,10 @@ test("Store layout on a layout of the desk adds no layout; the operator adds 16 
       await expect(pressedButtons, `+ adds the layout ${name} and shows it`).toHaveText([name]);
       await expectShown(page, REGIONS[from], `the new layout ${name}, added from ${from}`);
     };
-    /** The bar has one button for each of the five layouts of the desk, then one for each name of `own`, in this order and no other. All of them are on the screen, and the page does not scroll. */
+    /** The bar has one button for each of the five layouts of the desk and Song, then one for each name of `own`, in this order and no other. All of them are on the screen, and the page does not scroll. */
     const expectButtons = async (own: string[]) => {
-      await expect(layoutButtons, "the layout buttons").toHaveText([...LAYOUTS, ...own]);
-      for (const name of [...LAYOUTS, ...own]) await expect(buttonOf(name), `${name} is on the screen`).toBeInViewport();
+      await expect(layoutButtons, "the layout buttons").toHaveText([...BAR, ...own]);
+      for (const name of [...BAR, ...own]) await expect(buttonOf(name), `${name} is on the screen`).toBeInViewport();
       expect(await scrolls(page), "the page does not scroll").toBe(false);
     };
     /** A press on the layout button `name` shows the views of the layout `views` and no other view, and only that button is pressed. */
@@ -882,7 +885,7 @@ test("Store layout on a layout of the desk adds no layout; the operator adds 16 
     for (const { name, from } of OWN) {
       await add(from, name);
       own.push(name);
-      await expect(layoutButtons, `${name} is the last layout button`).toHaveText([...LAYOUTS, ...own]);
+      await expect(layoutButtons, `${name} is the last layout button`).toHaveText([...BAR, ...own]);
     }
     await expectButtons(OWN_NAMES);
     expect(await ownOf(ENGINE), "the engine keeps the 16 layouts in the order of storing").toEqual(OWN_NAMES);
@@ -936,7 +939,7 @@ test("Store layout on a layout of the desk adds no layout; the operator adds 16 
     // The 4 places that are left are free: the operator adds 4 more layouts with "+", and the 17th layout gets the refusal.
     for (const { name, from } of OWN.slice(12)) {
       await add(from, name);
-      await expect(layoutButtons, `${name} is the last layout button`).toHaveText([...LAYOUTS, ...OWN_NAMES.slice(0, OWN_NAMES.indexOf(name) + 1)]);
+      await expect(layoutButtons, `${name} is the last layout button`).toHaveText([...BAR, ...OWN_NAMES.slice(0, OWN_NAMES.indexOf(name) + 1)]);
     }
     expect(await ownOf(OPENED), "the engine keeps the 16 layouts").toEqual(OWN_NAMES);
     await showLayout(page, "Show");
@@ -1031,7 +1034,7 @@ test("the desk draws a stored layout from its regions in the show file, a show f
     const pressedButtons = bar.getByRole("group", { name: "Layouts", exact: true }).locator('button[aria-pressed="true"]');
     const buttonOf = (name: string) => bar.getByRole("button", { name, exact: true });
     const fileNames = ["Strip", ...OLD_LISTS.map((old) => old.name)];
-    await expect(layoutButtons, "the layout buttons: the five layouts of the desk, then each layout of the show file in its order").toHaveText([...LAYOUTS, ...fileNames]);
+    await expect(layoutButtons, "the layout buttons: the five layouts of the desk, Song, then each layout of the show file in its order").toHaveText([...BAR, ...fileNames]);
 
     /** A press on the layout button `name` shows the views `shows` and no other view. The page does not scroll, and the output has the Mover at full on `engine`: a press changes no value. */
     const press = async (name: string, shows: DataView[], engine: string) => {
@@ -1090,7 +1093,7 @@ test("the desk draws a stored layout from its regions in the show file, a show f
     };
     await addFrom("Strip", copies[0]);
     await addFrom("Old show", copies[1]);
-    await expect(layoutButtons, "each stored layout is a new button after the last one").toHaveText([...LAYOUTS, ...fileNames, ...copies]);
+    await expect(layoutButtons, "each stored layout is a new button after the last one").toHaveText([...BAR, ...fileNames, ...copies]);
     await expect.poll(() => levels(OPENED), { message: "+ changes no value" }).toEqual(levelsOf(255));
 
     // The show file keeps each copy as data. The copy of Strip has the regions of Strip. The copy of "Old show" has 3 regions in the 12 columns and 8 rows, with the name Masters, and they cover no other region.
@@ -1120,7 +1123,7 @@ test("the desk draws a stored layout from its regions in the show file, a show f
     await page.goto(`/?engine=ws://${AGAIN}/api`);
     await expect(page.getByTestId("status")).toHaveText("connected");
     expect((await query(AGAIN)).show, "the copy of the show file opens").toBe("Kept");
-    await expect(layoutButtons, "the layout buttons come back in their order").toHaveText([...LAYOUTS, ...fileNames, ...copies]);
+    await expect(layoutButtons, "the layout buttons come back in their order").toHaveText([...BAR, ...fileNames, ...copies]);
     await debugOn();
     await moverToFull(AGAIN);
     for (const layout of LAYOUTS) {
@@ -1187,7 +1190,7 @@ test("the desk draws a stored layout from its regions in the show file, a show f
     // The desk that holds the Mover shows the same layout buttons, and the layouts of the limits show in their regions of their grids.
     await page.goto(`/?engine=ws://${AGAIN}/api`);
     await expect(page.getByTestId("status")).toHaveText("connected");
-    await expect(layoutButtons, "the layout buttons are the same, with the layouts of the limits after them").toHaveText([...LAYOUTS, ...fileNames, ...copies, ...kept]);
+    await expect(layoutButtons, "the layout buttons are the same, with the layouts of the limits after them").toHaveText([...BAR, ...fileNames, ...copies, ...kept]);
     for (const layout of FITTING_LAYOUTS) {
       await press(layout.name, Object.keys(regionsIn(layout)) as DataView[], AGAIN);
       await expectRegions(page, regionsIn(layout), `the layout ${layout.name}`, layout);
@@ -2436,7 +2439,7 @@ test("with Arrange on, the Layout options step the columns and rows of the layou
     await page.goto(`/?engine=ws://${AGAIN}/api`);
     await expect(page.getByTestId("status")).toHaveText("connected");
     expect((await query(AGAIN)).show, "the copy of the show file opens").toBe("Kept");
-    await expect(layoutButtonsOf(page), "the layout buttons come back in their order").toHaveText([...LAYOUTS, small]);
+    await expect(layoutButtonsOf(page), "the layout buttons come back in their order").toHaveText([...BAR, small]);
     await debugOn();
     await output("The Mover is at rest in the new engine", AGAIN).toEqual(levelsOf(0));
     await buttonOf(small).click();
@@ -2506,7 +2509,7 @@ const SHOW_RUNNING: Regions = { Execute: [1, 1, 8, 8], Masters: [10, 1, 3, 1], R
 const STAGE_NARROW: Regions = { Execute: [1, 1, 8, 8], Running: [10, 1, 3, 8] };
 
 const MOST_STORED = "The desk has at most 16 stored layouts.";
-/** A name that is wide: with it the 21 layout buttons are wider than the window, so 1 line is too short for them. */
+/** A name that is wide: with it the 22 layout buttons are wider than the window, so 1 line is too short for them. */
 const LONG_NAME = "A layout of the operator with a long name";
 
 /**
@@ -2564,7 +2567,7 @@ const fillOf = (element: Locator) =>
  * `names` are the layout buttons in their order, `lit` is the lit one.
  */
 async function expectEdges(page: Page, names: string[], lit: string, changed: boolean, where: string) {
-  const dashedOf = (name: string) => !(LAYOUTS as readonly string[]).includes(name) && name !== lit;
+  const dashedOf = (name: string) => !(BAR as readonly string[]).includes(name) && name !== lit;
   const expected = names.map((name) => ({ edges: Array<string>(EDGE_SIDES.length).fill(dashedOf(name) ? "dashed" : "solid"), off: false }));
   await expect
     .poll(
@@ -2638,7 +2641,7 @@ test("Store layout stores the layout that shows in its place; + adds a layout wi
 
     // The layouts of the operator, in the order of their buttons, and the regions that each layout of the desk has now.
     const own: Array<{ name: string; regions: Regions }> = [];
-    const names = () => [...LAYOUTS, ...own.map((each) => each.name)];
+    const names = () => [...BAR, ...own.map((each) => each.name)];
     const desk: Record<Layout, Regions> = { ...REGIONS };
     const dataOfOwn = () => own.map(({ name, regions }) => dataOf(name, regions));
     /** The level of the Mover that the output must have: full while the programmer holds it, 0 in a new engine. */
@@ -2718,7 +2721,7 @@ test("Store layout stores the layout that shows in its place; + adds a layout wi
 
     // "+" adds a layout from the layout that shows, with its change. The new layout has the next free number as its name. It shows, and it has no mark: the show file holds it as it shows.
     const first = nextNumber(names());
-    expect(first, "the first number is after the layouts of the desk").toBe(String(LAYOUTS.length + 1));
+    expect(first, "the first number is after the layouts of the desk").toBe(String(FIRST_NUMBER));
     await plus.click();
     own.push({ name: first, regions: SHOW_STRIP });
     await expectDesk(first, SHOW_STRIP, false, `${first}, added from Show with its change`, 1);
@@ -2887,7 +2890,7 @@ test("Store layout stores the layout that shows in its place; + adds a layout wi
       await expectDesk(name, desk[from], false, `${name}, added from ${from}`);
     }
     expect(own.length, "the operator has 16 stored layouts").toBe(16);
-    // The last layout gets a long name with Rename. Its layout button is wider, so the 21 layout buttons are wider than the window: they are on 2 lines.
+    // The last layout gets a long name with Rename. Its layout button is wider, so the 22 layout buttons are wider than the window: they are on 2 lines.
     await arrange(true);
     await renameOf(page).fill(LONG_NAME);
     await renameOf(page).press("Enter");
@@ -3002,14 +3005,14 @@ test("Store layout stores the layout that shows in its place; + adds a layout wi
     await moverToFull();
     await expectDesk(withProgrammer.name, withProgrammer.regions, false, `${withProgrammer.name} with the Mover at full`, 2);
 
-    // BAR-ROW: with 21 layouts and a long layout name, Blackout, the Grand Master and Release work in the bar in each layout of the desk, and the output has the exact value after each press.
-    expect(names().length, "the desk has 21 layouts").toBe(21);
+    // BAR-ROW: with 22 layouts and a long layout name, Blackout, the Grand Master and Release work in the bar in each layout of the desk, and the output has the exact value after each press.
+    expect(names().length, "the desk has 22 layouts").toBe(22);
     expect(names(), "one of the layouts has the long name").toContain(LONG_NAME);
     for (const { layout, control, act, mover: level, why } of BAR_ROWS) {
       await showLayout(page, layout);
       await act(bar);
       mover = level;
-      await output(`${control} in ${layout} with 21 layouts and a long layout name: ${why}`);
+      await output(`${control} in ${layout} with 22 layouts and a long layout name: ${why}`);
     }
   } finally {
     udp.close();
@@ -3218,7 +3221,7 @@ test("Undo in the line under the bar takes back the last change of the layout th
     const same = (a: Desk, b: Desk) => JSON.stringify([a.lit, a.grid, Object.entries(a.regions).sort()]) === JSON.stringify([b.lit, b.grid, Object.entries(b.regions).sort()]);
     const kept: Record<string, Desk> = Object.fromEntries(LAYOUTS.map((name) => [name, { lit: name, grid: FIRST_GRID, regions: REGIONS[name] }]));
     const own: string[] = [];
-    const names = () => [...LAYOUTS, ...own];
+    const names = () => [...BAR, ...own];
     let now: Desk = kept.Show;
     let history: Desk[] = [];
     const push = (before: Desk) => {

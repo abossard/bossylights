@@ -52,6 +52,7 @@ export const UI_FILES = {
   "socket-port.ts": "engine", // the Rust engine behind the port: its WebSocket
   "main.tsx": "view",
   "ShowFileControls.tsx": "view",
+  "SongList.tsx": "view",
   "PlaybackControls.tsx": "view", // the live controls use the gestures of the kit
   "Patch.tsx": "view",
   "Programmer.tsx": "view",

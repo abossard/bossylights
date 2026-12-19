@@ -5,6 +5,7 @@ Product terms only. A term is here when the operator sees it in the UI. Each ter
 | Term | Meaning | QLC+ word |
 |---|---|---|
 | Active cue | The cue that a running cue stack with cue timing plays now. Execute shows it with its note. | none |
+| Add folder | The button of the Song list that adds each audio file of a folder. A file that has the same audio as a song of the Song list is not added again. | none |
 | Address | The first channel of a fixture in its universe. | Address |
 | Arrange | The tool that changes the layout that shows: press Arrange, then a view or a free cell. Each view stays live and the output continues. | none |
 | Attribute | One kind of control on a fixture: intensity, colour, position, beam or gobo. | Channel type |
@@ -51,7 +52,7 @@ Product terms only. A term is here when the operator sees it in the UI. Each ter
 | Hybrid | The setting of a button: a tap starts or stops its cue stack, and a long press plays it only while you hold the button. | none |
 | Intensity | How much light a fixture gives, from 0 to 100%. | Intensity |
 | IP address | The network address and port of a DDP output, for example 192.168.1.50:4048. | IP Address |
-| Layout | One arrangement of the views of the desk. A press on its layout button in the bar shows it: Show, Programmer, Patch, Outputs or Stage. | none |
+| Layout | One arrangement of the views of the desk. A press on its layout button in the bar shows it: Show, Programmer, Patch, Outputs, Stage or Song. | none |
 | Layout options | The settings of the layout that shows. They show in the region at the right edge while Arrange is on. "Columns" and "Rows" of the layout change its columns and its rows, 1 for each press: 6 to 16 columns and 4 to 12 rows. "Columns" and "Rows" of the selected view change its size, 1 cell for each press. | none |
 | Learn | Map a hardware control to a control in the UI: press Learn, touch the control, move the hardware. | Auto Detect |
 | LED feedback | The LEDs of the MIDI controller show the state of the desk. | Feedback |
@@ -95,6 +96,9 @@ Product terms only. A term is here when the operator sees it in the UI. Each ter
 | Running | The list of all cue stacks that play now. | none |
 | Show file | The file that holds one show: patch, cues, cue stacks, Execute and outputs. | Workspace |
 | Solo group | A set of cue stacks. When one cue stack of the set starts, the others stop. | Solo Frame |
+| Song | One audio file that the desk knows. Its title is the name of its file. | Audio |
+| Song list | The view with all songs of the desk. Add songs with Add folder. The show file keeps the list. | none |
+| SONG mode | The layout Song. A press on its layout button Song in the bar shows the Song list. | Show Manager |
 | Speed | The setting of a cue stack: Half, Normal or Double. At Half, the Fade in and the Hold of its cues, and its FX, take twice as long. At Double, they take half as long. Normal is the first value. | none |
 | Square law | The dimmer curve that gives the square of the intensity at the DMX output. For example, 50% gives 25%. | none |
 | Start | The setting of a button for when its cue stack starts: Now, Beat or Bar. Now starts it at once. Beat starts it on the next beat of the tempo. Bar starts it on the next bar, which has 4 beats. Now is the first value. | none |

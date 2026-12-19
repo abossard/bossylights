@@ -6,7 +6,7 @@ use engine::{Begun, Opened, Opening, Sender, Unsent};
 use engine_core::{Command, GROUP_MASTERS, MAX_OUTPUTS, Refusal, RunNumbers, ShowFile, Unopened};
 use looks::Looks;
 use rig::Patch;
-use show_file::SavedOutput;
+use show_file::{SavedOutput, Shown, Song};
 use std::fs::File;
 use std::io::{self, ErrorKind, Read, Write};
 use std::path::{Path, PathBuf};
@@ -119,29 +119,44 @@ pub(crate) fn startup_path(path: PathBuf) -> PathBuf {
 /// opens, on this thread, 4. [`Sender::open`] attaches them with the patch in one chunk.
 /// `Stopping` when the outputs stopped first: nothing is open.
 pub fn open(path: &Path, sender: &mut Sender) -> Result<ShowFile, Stopping> {
+    open_with_songs(path, sender).map(|(opened, _)| opened)
+}
+
+/// [`open`], with the Song list of the file: empty when the file has none, or is left alone.
+pub(crate) fn open_with_songs(
+    path: &Path,
+    sender: &mut Sender,
+) -> Result<(ShowFile, Vec<Song>), Stopping> {
     let mut text = String::new();
     let most = u64::try_from(show_file::MOST_BYTES).unwrap_or(u64::MAX);
     let empty = sender.patch();
     let read = match File::open(path).and_then(|file| file.take(most + 1).read_to_string(&mut text))
     {
         Ok(_) => show_file::read_with_masters(&text, &empty),
-        Err(error) if error.kind() == ErrorKind::NotFound && !path.is_symlink() => Ok((
-            Patch::clone(&empty),
-            Looks::new(),
-            Vec::new(),
-            [u8::MAX; GROUP_MASTERS],
-        )),
+        Err(error) if error.kind() == ErrorKind::NotFound && !path.is_symlink() => Ok(Shown {
+            patch: Patch::clone(&empty),
+            looks: Looks::new(),
+            outputs: Vec::new(),
+            group_masters: [u8::MAX; GROUP_MASTERS],
+            songs: Vec::new(),
+        }),
         Err(_) => Err(Unopened::CannotRead),
     };
-    let opened = match read {
-        Ok((patch, looks, outputs, group_masters)) => {
-            start(sender, patch, looks, &outputs, group_masters)?
+    Ok(match read {
+        Ok(shown) => {
+            let Shown {
+                patch,
+                looks,
+                outputs,
+                group_masters,
+                songs,
+            } = shown;
+            match start(sender, patch, looks, &outputs, group_masters)? {
+                Ok(()) => (ShowFile::Kept, songs),
+                Err(why) => (ShowFile::LeftAlone { why }, Vec::new()),
+            }
         }
-        Err(why) => Err(why),
-    };
-    Ok(match opened {
-        Ok(()) => ShowFile::Kept,
-        Err(why) => ShowFile::LeftAlone { why },
+        Err(why) => (ShowFile::LeftAlone { why }, Vec::new()),
     })
 }
 
@@ -198,13 +213,15 @@ fn begin_and_open(
 }
 
 /// What the show file keeps: the front's outputs, patch, looks and group master levels
-/// after a change.
+/// after a change, and the Song list.
 #[derive(Clone)]
 pub struct Kept {
     patch: Arc<Patch>,
     looks: Arc<Looks>,
     outputs: [Option<SavedOutput>; MAX_OUTPUTS],
     group_masters: [u8; GROUP_MASTERS],
+    /// The Song list is outside the front: [`Kept::of`] has none, and the server gives it.
+    songs: Arc<[Song]>,
 }
 
 impl Kept {
@@ -228,7 +245,22 @@ impl Kept {
             looks: sender.looks(),
             outputs,
             group_masters: sender.group_masters(),
+            songs: Arc::from([]),
         }
+    }
+
+    /// These with the Song list `songs`.
+    pub(crate) fn with_songs(self, songs: Arc<[Song]>) -> Self {
+        Self { songs, ..self }
+    }
+
+    /// Takes the Song list `songs` when it is another than kept: whether it did.
+    pub(crate) fn follow_songs(&mut self, songs: &Arc<[Song]>) -> bool {
+        let other = self.songs != *songs;
+        if other {
+            self.songs = Arc::clone(songs);
+        }
+        other
     }
 
     fn same_edit(&self, other: &Self) -> bool {
@@ -237,17 +269,22 @@ impl Kept {
             && self.outputs == other.outputs
     }
 
-    fn same(&self, other: &Self) -> bool {
+    /// Whether the front's parts are the same: the Song list is not one of them.
+    fn same_front(&self, other: &Self) -> bool {
         self.same_edit(other) && self.group_masters == other.group_masters
     }
 
+    fn same(&self, other: &Self) -> bool {
+        self.same_front(other) && self.songs == other.songs
+    }
+
     /// Takes the outputs, the patch, the looks and the group master levels of `sender`
-    /// when any is another than kept: whether it did.
+    /// when any is another than kept: whether it did. The Song list stays.
     pub fn follow(&mut self, sender: &Sender) -> bool {
         let now = Self::of(sender);
-        let other = !now.same(self);
+        let other = !now.same_front(self);
         if other {
-            *self = now;
+            *self = now.with_songs(Arc::clone(&self.songs));
         }
         other
     }
@@ -261,7 +298,13 @@ impl Kept {
     /// The text of the file, `None` when it would be over [`show_file::MOST_BYTES`].
     fn text(&self) -> Option<String> {
         let outputs: Vec<SavedOutput> = self.outputs.iter().flatten().copied().collect();
-        show_file::write_with_masters(&self.patch, &self.looks, &outputs, &self.group_masters)
+        show_file::write_with_masters(
+            &self.patch,
+            &self.looks,
+            &outputs,
+            &self.group_masters,
+            &self.songs,
+        )
     }
 }
 
