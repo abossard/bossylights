@@ -606,11 +606,41 @@ function makeHarness(root) {
     Object.assign(counts, { minutes: Math.round((Date.now() - started) / 60_000), stopped: r.silent || r.timedOut });
     if (r.code === 4) return { ...counts, failed: `ERROR: the tests of the crates that the item changes fail with no mutation. The full output is in harness/out/gate.log.\n${tail(r.out, 30)}` };
     if (!counts.stopped && ![0, 2, 3].includes(r.code)) throw new Error(`The mutation tests did not run: ${command} gave the exit code ${r.code}.\n${tail(r.out, 20)}`);
-    // A run that has no mutant to test writes no new result: with --iterate, an earlier run caught each mutant.
+    // Each run tests each mutant of the diff, also the mutants that a test caught before a change of the tests (owner, 2026-12-19).
     const result = join(dir, "mutants.out"), lines = (f) => (existsSync(join(result, f)) ? readFileSync(join(result, f), "utf8").split("\n").filter(Boolean) : []);
-    if (!(Date.parse(json(join(result, "outcomes.json"), {}).start_time ?? "") >= started)) return { ...counts, caught: counts.stopped ? 0 : kept };
-    // A mutant that passes the time limit of its tests counts as caught.
-    return { ...counts, caught: ["caught.txt", "timeout.txt", "previously_caught.txt"].reduce((n, f) => n + lines(f).length, 0), survived: lines("missed.txt"), unviable: lines("unviable.txt").length };
+    if (!(Date.parse(json(join(result, "outcomes.json"), {}).start_time ?? "") >= started)) {
+      if (counts.stopped) return counts;
+      throw new Error(`The mutation tests wrote no result: ${command}.\n${tail(r.out, 20)}`);
+    }
+    // A mutant that passes the time limit of its tests counts as caught. A mutant that the crate tests miss goes to the test agent
+    // only when the UI tests of the item also miss it (owner, 2026-12-19, option A).
+    const missed = lines("missed.txt"), ui = counts.stopped ? { caught: [], stopped: false } : uiCatches(id, result, missed, started + ms);
+    return { ...counts, caught: ["caught.txt", "timeout.txt"].reduce((n, f) => n + lines(f).length, 0), caughtUi: ui.caught.length, stopped: ui.stopped,
+      survived: missed.filter((n) => !ui.caught.includes(n)), unviable: lines("unviable.txt").length };
+  }
+
+  /** The mutants that the UI tests of the item catch: the tests with the tag of the item or of its parent. For each mutant, the script applies its diff
+   * in this checkout, runs these tests, and gives the file its content back. A run that ends at the time limit of the mutation tests stops the check. */
+  function uiCatches(id, result, missed, deadline) {
+    const tags = [...new Set([id, parentOf(id)])], files = [...new Set(tags.flatMap(testFiles))];
+    if (!config.mutants.ui || !files.length) return { caught: [], stopped: false };
+    const outcomes = json(join(result, "outcomes.json"), {}).outcomes ?? [];
+    const command = config.mutants.ui.replace("{files}", files.join(" ")).replace("{tags}", `(${tags.map((t) => `@${t}`).join("|")})(?![A-Z0-9-])`);
+    const caught = [];
+    for (const name of missed) {
+      const o = outcomes.find((x) => x.scenario?.Mutant?.name === name), file = o?.scenario.Mutant.file;
+      if (!o?.diff_path || !file) continue;
+      if (deadline <= Date.now()) return { caught, stopped: true };
+      writeFileSync(guardPath, JSON.stringify({ [file]: git(`hash-object -w -- "${file}"`).out.trim() }));
+      const applied = sh(`patch --quiet "${file}" "${join(result, o.diff_path)}"`, { cwd: root });
+      const r = applied.ok ? watch(command, { cwd: root, silentMs: config.timeoutMinutes.silent * 60_000, timeoutMs: deadline - Date.now() }) : null;
+      restoreMutants();
+      writeFileSync(join(out, "gate.log"), `$ ${command} (mutant ${name})\n${r?.out ?? applied.out}\n`, { flag: "a" });
+      if (r?.timedOut) return { caught, stopped: true };
+      // A UI test that fails or prints no line for the time of silence catches the mutant.
+      if (r && !r.ok) caught.push(name);
+    }
+    return { caught, stopped: false };
   }
 
   /** DOCS-PUSH: a push that changes only the docs and the harness runs the harness tests and the browser tests that read a changed file,
@@ -820,7 +850,7 @@ function makeHarness(root) {
       const gateSeconds = Math.round((Date.now() - started) / 1000);
       // A re-implementation changes no test, so its test agent cannot add a test for a mutant: it gets no mutation tests.
       const m = why || rework(id) ? null : mutate(id);
-      if (m) log(`${id} mutants: mutants ${m.mutants}, caught ${m.caught}, survived ${m.survived.length}, unviable ${m.unviable}, equivalent ${m.equivalent}, minutes ${m.minutes}, W ${k(W)}${m.stopped ? `, stopped at the time limit of ${config.timeoutMinutes.mutants} minutes` : ""}`);
+      if (m) log(`${id} mutants: mutants ${m.mutants}, caught ${m.caught}, caught by UI tests ${m.caughtUi ?? 0}, survived ${m.survived.length}, unviable ${m.unviable}, equivalent ${m.equivalent}, minutes ${m.minutes}, W ${k(W)}${m.stopped ? `, stopped at the time limit of ${config.timeoutMinutes.mutants} minutes` : ""}`);
       if (m?.failed) [why, cause] = [m.failed, "gate-suite"];
       if (why && rework(id) && cause !== "guard") return block(s, `A test fails, and this item must keep the behavior. The owner decides.\n${why}`);
       if (why) return retry(why, "write-code", cause);
@@ -828,7 +858,7 @@ function makeHarness(root) {
         // The test agent adds tests and keeps each check of each locked test (CHECK-GUARD). Then the script checks the code again.
         s.checks = Object.fromEntries(Object.keys(s.lockText ? JSON.parse(s.lockText) : {}).filter((f) => has(f)).map((f) => [f, checks(read(f))]));
         s.handBack = { cause: "mutants" };
-        return retry(["ERROR: the mutation tests found code of this item that no test of its crate checks. A mutant is one small change of the code. The tests of its crate pass with each of these mutants:",
+        return retry(["ERROR: the mutation tests found code of this item that no test checks. A mutant is one small change of the code. The tests of its crate and the UI tests of the item pass with each of these mutants:",
           ...m.survived.map((n) => `- ${n}`), `The change of each mutant is in harness/out/${id}/mutants.out/diff/.`,
           "For each mutant, add a module test at the public API of its crate in `crates/<crate>/tests/` that fails with the mutant.",
           "If no input can show the change, because the mutant gives the same answer for each input, add a line for it to `exclude_re` in `.cargo/mutants.toml`, with a comment line above it that gives the reason. The review checks each reason.",
