@@ -74,8 +74,8 @@ pub enum Sound {
     Lost,
     /// The input runs, but it gave no new block for 250 ms.
     Stale,
-    /// The newest values of the input.
-    Heard(Values),
+    /// The newest values of the input, in a box: they are much larger than the other variants (clippy `large_enum_variant`).
+    Heard(Box<Values>),
 }
 
 /// The inputs of one frame. `frame` lends them to a script.
@@ -159,7 +159,7 @@ pub fn input(index: u32) -> Input {
         } else if STALE.contains(&part) {
             Sound::Stale
         } else {
-            Sound::Heard(sound(index, beat, (80..85).contains(&part)))
+            Sound::Heard(Box::new(sound(index, beat, (80..85).contains(&part))))
         },
     }
 }

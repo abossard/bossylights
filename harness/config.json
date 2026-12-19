@@ -20,6 +20,7 @@
   "testDir": "e2e/workflows",
   "gate": [
     "npm run test:checks",
+    "CARGO_BUILD_WARNINGS=deny cargo clippy --workspace --all-targets",
     "npm run test:e2e"
   ],
   "docsGate": [
