@@ -760,7 +760,7 @@ impl Ticker {
             return;
         }
         let at = self.state.elapsed_since(play.start);
-        let since = self.state.since(play.begun);
+        let since = self.state.sample_since(&play);
         let (targets, scratch) = self.table.split();
         if play.state == PlayState::Playing
             && let Some(Some(version)) = self.plans.get(slot)
@@ -1267,7 +1267,7 @@ impl Ticker {
                         .map(|(at, elapsed)| (at, elapsed, None)),
                     PlayState::Playing => Some((
                         state.elapsed_since(play.start),
-                        state.since(play.begun),
+                        state.sample_since(&play),
                         None,
                     )),
                     PlayState::FadingOut { since, time } => Some((

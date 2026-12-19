@@ -20,7 +20,7 @@ use std::io;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use tokio::sync::watch;
-use wire::{AudioHash, OpenSong};
+use wire::AudioHash;
 
 /// A folder or a file that the engine could not read.
 #[derive(Debug)]
@@ -47,18 +47,19 @@ pub(crate) enum Outcome {
     Failed,
 }
 
-/// The songs of the desk, in the order that it got them, and the open song (SONG-OPEN). The list
-/// only grows, so the place of a song in it names the song for as long as the engine runs.
+/// The songs of the desk, in the order that it got them, and the place of the open song
+/// (SONG-OPEN). The list only grows, so the place of a song in it names the song for as long as
+/// the engine runs. The Playhead of the open song is in the engine state (SONG-PLAY-RUN).
 pub(crate) struct Songs {
     list: watch::Sender<Arc<[Song]>>,
-    open: watch::Sender<OpenSong>,
+    open: watch::Sender<Option<u32>>,
 }
 
 impl Songs {
     pub(crate) fn new(songs: Vec<Song>) -> Self {
         Self {
             list: watch::channel(songs.into()).0,
-            open: watch::channel(OpenSong::default()).0,
+            open: watch::channel(None).0,
         }
     }
 
@@ -72,32 +73,33 @@ impl Songs {
         Arc::clone(&self.list.borrow())
     }
 
-    /// The open song now. The receiver sees each change.
-    pub(crate) fn watch_open(&self) -> watch::Receiver<OpenSong> {
+    /// The place of the open song now. The receiver sees each change.
+    pub(crate) fn watch_open(&self) -> watch::Receiver<Option<u32>> {
         self.open.subscribe()
     }
 
-    /// The open song now.
-    pub(crate) fn open(&self) -> OpenSong {
+    /// The place of the open song now: `None` while no song is open.
+    pub(crate) fn open(&self) -> Option<u32> {
         *self.open.borrow()
     }
 
-    /// Opens the song at place `song` of the list, with its Playhead at the start. It replaces the
-    /// open song before it. Whether the list has such a song. The show file keeps no open song.
-    pub(crate) fn open_at(&self, song: u32) -> bool {
-        let listed = usize::try_from(song).is_ok_and(|song| song < self.list.borrow().len());
-        if listed {
-            let next = OpenSong {
-                song: Some(song),
-                playhead: 0,
-            };
-            self.open.send_if_modified(|open| {
-                let changed = *open != next;
-                *open = next;
-                changed
-            });
-        }
-        listed
+    /// The audio hash of the open song: `None` while no song is open.
+    pub(crate) fn open_hash(&self) -> Option<[u8; 32]> {
+        let place = usize::try_from(self.open()?).ok()?;
+        self.list.borrow().get(place).map(|song| song.hash)
+    }
+
+    /// Whether the list has a song at place `song`.
+    pub(crate) fn has(&self, song: u32) -> bool {
+        usize::try_from(song).is_ok_and(|song| song < self.list.borrow().len())
+    }
+
+    /// Opens the song at place `song` of the list, which [`Self::has`]. It replaces the open
+    /// song before it. The front puts the Playhead at the start ([`engine::Sender::open_song`]).
+    /// The show file keeps no open song.
+    pub(crate) fn open_at(&self, song: u32) {
+        self.open
+            .send_if_modified(|open| open.replace(song) != Some(song));
     }
 
     /// Adds each song of `found`, in order, that has an audio hash that no song of the list

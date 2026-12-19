@@ -5,7 +5,7 @@ use crate::blackout::{self, Blackout};
 use crate::grabs::{Change as GrabSet, Changes, Grabs, InFlight};
 use crate::lane::Lane;
 use crate::*;
-use engine_core::{ButtonDown, ButtonUp, CueRow, LONG_PRESS, PageSize, RecordOption};
+use engine_core::{ButtonDown, ButtonUp, CueRow, LONG_PRESS, PageSize, RecordOption, Transport};
 use looks::Plan;
 use rig::{FieldPlan, PatchEffect, Whole};
 
@@ -1117,10 +1117,28 @@ fn apply_hold(slot: &mut Option<Live>, event: HoldEvent) -> Option<Live> {
     }
 }
 
+/// What a play plays: a saved look, or the show of the song with an audio hash
+/// (SONG-PLAY-RUN, A 168).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Source {
+    Look(u16),
+    Song([u8; 32]),
+}
+
+impl Source {
+    /// The saved look: `None` for the show of a song, which is no saved look.
+    const fn look(self) -> Option<u16> {
+        match self {
+            Self::Look(look) => Some(look),
+            Self::Song(_) => None,
+        }
+    }
+}
+
 #[derive(Clone)]
 struct Live {
     play: PlayId,
-    look: u16,
+    source: Source,
     hold: Hold,
     /// The play is in its Fade out: the front stopped it, or the tick ended its cues
     /// (A 52). For a press it does not run (A 40).
@@ -1139,10 +1157,13 @@ impl Live {
     /// plays, and only when the plan holds the cue stack of the row with cue timing (A 55,
     /// A 147).
     fn row(&self, row: Option<CueRow>) -> Option<(CueRow, u16)> {
-        let row = row.unwrap_or(CueRow {
-            level: 0,
-            look: self.look,
-        });
+        let row = match row {
+            Some(row) => row,
+            None => CueRow {
+                level: 0,
+                look: self.source.look()?,
+            },
+        };
         (self.hold == Hold::Playing)
             .then(|| self.current.plan.cue_steps(row.look))
             .flatten()
@@ -1183,12 +1204,21 @@ impl Live {
     }
 
     /// The plan that a publish of `looks` gives the play: `None` when it keeps its plan,
-    /// because it does not play or because its plan stays.
+    /// because it does not play or because its plan stays. The show of a song that `looks`
+    /// do not hold keeps its plan.
     fn new_plan(&self, looks: &Looks) -> Result<Option<Arc<Plan>>, Refusal> {
         if self.hold != Hold::Playing {
             return Ok(None);
         }
-        let plan = looks.plan(self.look)?;
+        let plan = match self.source {
+            Source::Look(look) => looks.plan(look)?,
+            Source::Song(song) => {
+                let Some(plan) = looks.song_plan(&song) else {
+                    return Ok(None);
+                };
+                plan
+            }
+        };
         Ok((!Arc::ptr_eq(&plan, &self.current.plan)).then_some(plan))
     }
 
@@ -1573,12 +1603,16 @@ impl Sender {
             } => {
                 // a play that takes its new plan in the chunk of the new table never meets
                 // the new patch with its old plan (FR2.1)
+                // The show of a song takes the plan that the rebound looks compiled for it.
                 let keeps = stops(self.looks.rules()) == End::Keep;
-                if let Some(live) = self.plays.iter().flatten().find(|live| {
-                    live.versions_after(rebound.as_ref(), keeps)
-                        .any(|v| invalid.iter().any(|plan| Arc::ptr_eq(plan, &v.plan)))
-                }) {
-                    return Err(Refusal::LookInUse { look: live.look });
+                if let Some(look) = (self.plays.iter().flatten())
+                    .filter(|live| {
+                        live.versions_after(rebound.as_ref(), keeps)
+                            .any(|v| invalid.iter().any(|plan| Arc::ptr_eq(plan, &v.plan)))
+                    })
+                    .find_map(|live| live.source.look())
+                {
+                    return Err(Refusal::LookInUse { look });
                 }
                 // The live levels move with their slots, in the chunk of the new table.
                 let mut effects = effects;
@@ -1605,20 +1639,20 @@ impl Sender {
             }
             Change::RemoveLook { look, looks } => {
                 // a play of another cue stack that refers to `look` keeps it (A 61)
-                if let Some(live) = self
-                    .plays
-                    .iter()
-                    .flatten()
-                    .find(|p| p.look != look && p.versions().any(|v| v.plan.uses(look)))
+                if let Some(parent) = (self.plays.iter().flatten())
+                    .filter(|p| {
+                        p.source != Source::Look(look) && p.versions().any(|v| v.plan.uses(look))
+                    })
+                    .find_map(|p| p.source.look())
                 {
-                    return Err(Refusal::LookInUse { look: live.look });
+                    return Err(Refusal::LookInUse { look: parent });
                 }
                 // each play of `look` ends in the frame of the removal, also in its Fade out (A 31)
                 let ends: Vec<PlayId> = self
                     .plays
                     .iter()
                     .flatten()
-                    .filter(|p| p.look == look)
+                    .filter(|p| p.source == Source::Look(look))
                     .map(|p| p.play)
                     .collect();
                 if !ends.is_empty() {
@@ -1677,7 +1711,7 @@ impl Sender {
                 level,
             } => Begun::Started {
                 play: self.start(
-                    (look, priority),
+                    (Source::Look(look), priority),
                     (when, at_once, level),
                     usage,
                     plan,
@@ -1826,7 +1860,7 @@ impl Sender {
     /// Record started the play.
     fn start(
         &mut self,
-        (look, priority): (u16, PriorityLevel),
+        (source, priority): (Source, PriorityLevel),
         (when, at_once, level): (When, bool, u8),
         usage: Use,
         plan: Arc<Plan>,
@@ -1834,8 +1868,11 @@ impl Sender {
         released: &[LightRun],
     ) -> Result<PlayId, Refusal> {
         // No play has generation zero. The `Shared::ended` of each slot starts at zero.
-        let held = self.plays.iter().map(|live| live.as_ref().map(|l| l.look));
-        let play = PlayId::next(held, look, self.generation).ok_or(Refusal::PlayFull)?;
+        let held = self
+            .plays
+            .iter()
+            .map(|live| live.as_ref().map(|l| l.source));
+        let play = PlayId::next(held, source, self.generation).ok_or(Refusal::PlayFull)?;
         let (slot, generation) = (play.slot(), play.generation);
         self.check_work(
             self.playing_work() + looks::play_work(plan.work()),
@@ -1850,16 +1887,24 @@ impl Sender {
             plan,
             usage,
         };
-        let solo = self.solo_stops(look);
+        let solo = (source.look()).map_or_else(Vec::new, |look| self.solo_stops(look));
+        // the show of a song is no saved look: its play has the look 0 ([`Play::song`])
         let start = EngineCommand::Start {
             play,
-            look,
+            look: source.look().unwrap_or(0),
             priority,
             when,
             at_once,
             level,
         };
         let mut commands = vec![(start, Brings::Plan(version.clone()))];
+        // the show of a song starts with Play: from this frame it samples at the Playhead,
+        // which runs (SONG-PLAY-RUN)
+        if let Source::Song(_) = source {
+            commands.push((EngineCommand::FollowPlayhead { play }, Brings::Nothing));
+            let play = EngineCommand::Transport(Transport::Play);
+            commands.push((play, Brings::Nothing));
+        }
         commands.extend(long_press.map(|at| {
             let long = EngineCommand::LongPress { play, at: Some(at) };
             (long, Brings::Nothing)
@@ -1892,7 +1937,7 @@ impl Sender {
             if let Some(hold) = next_hold(live.as_ref().map(|l| l.hold), HoldEvent::Start) {
                 *live = Some(Live {
                     play,
-                    look,
+                    source,
                     hold,
                     fading: false,
                     recorded: !released.is_empty(),
@@ -1938,7 +1983,7 @@ impl Sender {
                 long: ends,
             } => self
                 .start(
-                    (look, priority),
+                    (Source::Look(look), priority),
                     (when, at_once, u8::MAX),
                     Use::default(),
                     plan,
@@ -2036,7 +2081,7 @@ impl Sender {
             (None, 0) => Ok(Begun::Queued),
             (None, level) => self
                 .start(
-                    (look, priority),
+                    (Source::Look(look), priority),
                     (When::Now, false, level),
                     Use::default(),
                     plan,
@@ -2066,7 +2111,7 @@ impl Sender {
             }
             None if plan.cue_steps(look).is_some() => self
                 .start(
-                    (look, priority),
+                    (Source::Look(look), priority),
                     (When::Now, false, u8::MAX),
                     Use::default(),
                     plan,
@@ -2078,12 +2123,65 @@ impl Sender {
         }
     }
 
+    /// Play in the transport of the layout Song (SONG-PLAY-RUN, A 168): the Playhead of the
+    /// open song runs from its place on the engine time. The show of the open song, the song
+    /// with the audio hash `song`, starts at the priority level Normal when it does not play:
+    /// from then on its cue at the Playhead plays, also while Pause holds the Playhead. A song
+    /// with no show starts no play. Refused, nothing changes.
+    pub fn play_song(&mut self, song: [u8; 32]) -> Result<(), Refusal> {
+        require_tick(&self.shared.life)?;
+        self.reap();
+        let plays = (self.plays.iter().flatten()).any(|live| live.source == Source::Song(song));
+        match self.looks.song_plan(&song).filter(|_| !plays) {
+            // the start runs the Playhead in its chunk
+            Some(plan) => self
+                .start(
+                    (Source::Song(song), PriorityLevel::Normal),
+                    (When::Now, false, u8::MAX),
+                    Use::default(),
+                    plan,
+                    None,
+                    &[],
+                )
+                .map(drop),
+            None => self.push(EngineCommand::Transport(Transport::Play), Brings::Nothing),
+        }
+    }
+
+    /// Pause in the transport of the layout Song (SONG-PLAY-RUN, A 168): the Playhead of the
+    /// open song holds at its place, and so does the cue of its show.
+    pub fn pause_song(&mut self) -> Result<(), Refusal> {
+        require_tick(&self.shared.life)?;
+        self.push(EngineCommand::Transport(Transport::Pause), Brings::Nothing)
+    }
+
+    /// A song opens (SONG-OPEN, SONG-PLAY-RUN): the show of the song that was open ends at
+    /// once, and the Playhead is at the start of the song and holds, in one chunk. Refused,
+    /// nothing changes.
+    pub fn open_song(&mut self) -> Result<(), Refusal> {
+        require_tick(&self.shared.life)?;
+        self.reap();
+        let shows: Vec<PlayId> = (self.plays.iter().flatten())
+            .filter(|live| matches!(live.source, Source::Song(_)))
+            .map(|live| live.play)
+            .collect();
+        let commands = (shows.iter())
+            .map(|&play| (EngineCommand::Release { play }, Brings::Nothing))
+            .chain([(EngineCommand::Transport(Transport::Open), Brings::Nothing)])
+            .collect();
+        self.push_all(commands, &[])?;
+        for play in shows {
+            self.released(play);
+        }
+        Ok(())
+    }
+
     /// The play of the cue stack `look` that runs. A play in its Fade out does not run (A 40).
     fn runs(&self, look: u16) -> Option<PlayId> {
         self.plays
             .iter()
             .flatten()
-            .find(|live| live.look == look && !live.fading)
+            .find(|live| live.source == Source::Look(look) && !live.fading)
             .map(|live| live.play)
     }
 
@@ -2143,7 +2241,7 @@ impl Sender {
         let plan = looks.plan(look)?;
         // No play uses a new look number: its looks need no publish.
         let play = self.start(
-            (look, looks.priority(look)),
+            (Source::Look(look), looks.priority(look)),
             (When::Now, false, u8::MAX),
             Use::default(),
             plan,
@@ -2321,7 +2419,8 @@ impl Sender {
         (live.hold == Hold::Playing).then(|| match stops(self.looks.rules()) {
             End::Keep => Stop::Keep { play },
             End::Remove => {
-                let time = self.looks.fade_out(live.look).duration();
+                let time = (live.source.look())
+                    .map_or(Duration::ZERO, |look| self.looks.fade_out(look).duration());
                 if time.is_zero() {
                     Stop::Release { play }
                 } else {
@@ -2340,7 +2439,11 @@ impl Sender {
         self.plays
             .iter()
             .flatten()
-            .filter(|live| live.look != look && self.looks.solo_group(live.look) == Some(group))
+            .filter(|live| {
+                live.source.look().is_some_and(|other| {
+                    other != look && self.looks.solo_group(other) == Some(group)
+                })
+            })
             .filter_map(|live| self.stop_of(live))
             .collect()
     }
@@ -3169,6 +3272,8 @@ impl Sender {
             | EngineCommand::StopOnLaunch { .. }
             | EngineCommand::Settle { .. }
             | EngineCommand::Tap
+            | EngineCommand::FollowPlayhead { .. }
+            | EngineCommand::Transport(_)
             | EngineCommand::ReleaseTempo
             | EngineCommand::Feed { .. }
             | EngineCommand::Select { .. }

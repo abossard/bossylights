@@ -38,15 +38,15 @@ pub struct Found {
     pub load: watch::Receiver<Arc<[u64]>>,
     /// The Song list. A request changes it, not a thread of this file (`songs.rs`).
     pub songs: watch::Receiver<Arc<[show_file::Song]>>,
-    /// The open song of the Song list. A request changes it (`songs.rs`).
-    pub open: watch::Receiver<wire::OpenSong>,
+    /// The place of the open song in the Song list. A request changes it (`songs.rs`).
+    pub open: watch::Receiver<Option<u32>>,
 }
 
 /// Starts both threads. A thread that cannot start finds nothing.
 pub fn start(
     load: watch::Receiver<Arc<[u64]>>,
     songs: watch::Receiver<Arc<[show_file::Song]>>,
-    open: watch::Receiver<wire::OpenSong>,
+    open: watch::Receiver<Option<u32>>,
 ) -> Found {
     Found {
         load,

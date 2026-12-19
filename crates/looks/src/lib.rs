@@ -21,6 +21,7 @@ mod timed;
 use alloc::collections::{BTreeMap, BTreeSet};
 use alloc::sync::Arc;
 use alloc::vec::Vec;
+use core::time::Duration;
 use engine_core::{
     BeatOffset, Bpm, Button, CellControl, ChaseOrder, Cue, Definition, ExecuteControl, GridCell,
     HeldPress, LOOKS, LightRun, LookChaseOrder, LookFadeOut, LookPriority, LookSoloGroup,
@@ -38,6 +39,14 @@ pub enum Unrestored {
     Taken(u16),
     /// Saved, a look would be refused for this reason.
     Refused(Refusal),
+}
+
+/// One cue of the show of a song (SONG-PLAY-RUN, A 168): its song time in ms from the start of
+/// the song, and the cue.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct SongCue {
+    pub time: u32,
+    pub cue: Cue,
 }
 
 /// Edges of the authored graph: a cue that refers to a cue stack (M4), and a Wave that reads
@@ -79,6 +88,11 @@ pub struct Looks {
     beat_offset: BeatOffset,
     /// The layouts that the operator stored, in the order of storing (A 72).
     layouts: Vec<StoredLayout>,
+    /// The show of each song, by the audio hash of the song: its cues in the order of their
+    /// song time (SONG-PLAY-RUN, A 168). A change of the tags of a song keeps its show.
+    song_shows: BTreeMap<[u8; 32], Arc<[SongCue]>>,
+    /// The plan of each show of `song_shows`, by the audio hash of the song.
+    song_plans: BTreeMap<[u8; 32], Arc<Plan>>,
 }
 
 /// The options of a cue stack: its priority level (M16), its Fade out in seconds (M9,
@@ -866,13 +880,55 @@ impl Looks {
         self.plans.get(&look).cloned().ok_or(Refusal::NoSuchLook)
     }
 
+    /// The show of each song, by the audio hash of the song, with its cues in the order of
+    /// their song time (SONG-PLAY-RUN).
+    pub fn song_shows(&self) -> impl Iterator<Item = (&[u8; 32], &[SongCue])> {
+        self.song_shows
+            .iter()
+            .map(|(song, cues)| (song, cues.as_ref()))
+    }
+
+    /// The plan of the show of the song with the audio hash `song`, compiled against this
+    /// revision's patch: `None` when the song has no show.
+    pub fn song_plan(&self, song: &[u8; 32]) -> Option<Arc<Plan>> {
+        self.song_plans.get(song).cloned()
+    }
+
+    /// These looks with the show of each song of `shows`, by the audio hash of the song, each
+    /// compiled against `patch` (SONG-PLAY-RUN, A 168). The cues of a show go in the order of
+    /// their song time, and two cues with one song time keep their order. A cue of a show
+    /// holds its own values: one that refers to a cue stack is refused with `NoSuchLook`.
+    pub fn with_song_shows(
+        &self,
+        shows: impl IntoIterator<Item = ([u8; 32], Vec<SongCue>)>,
+        patch: &Patch,
+    ) -> Result<Self, Refusal> {
+        let mut next = self.clone();
+        for (song, mut cues) in shows {
+            cues.sort_by_key(|cue| cue.time);
+            next.song_shows.insert(song, cues.into());
+        }
+        next.recompile_songs(patch)?;
+        Ok(next)
+    }
+
     /// Bytes of compiled plans kept solely by older revisions after this edit.
     pub fn replaced_bytes(&self, next: &Self) -> usize {
-        self.plans
+        let looks = self
+            .plans
             .iter()
             .filter(|(id, old)| next.plans.get(id).is_none_or(|new| !Arc::ptr_eq(old, new)))
-            .map(|(_, old)| old.bytes())
-            .sum()
+            .map(|(_, old)| old.bytes());
+        let songs = self
+            .song_plans
+            .iter()
+            .filter(|(song, old)| {
+                next.song_plans
+                    .get(*song)
+                    .is_none_or(|new| !Arc::ptr_eq(old, new))
+            })
+            .map(|(_, old)| old.bytes());
+        looks.chain(songs).sum()
     }
 
     /// A replacement is atomic across every parent, even when the change makes a
@@ -1148,6 +1204,17 @@ impl Looks {
                 })?;
             *rows = kept.into();
         }
+        let too_many = Refusal::TooManyEntries {
+            most: u16::try_from(Cue::MOST).unwrap_or(u16::MAX),
+        };
+        for cues in next.song_shows.values_mut() {
+            let kept: Vec<SongCue> = cues
+                .iter()
+                .map(|each| prune(&each.cue).map(|cue| SongCue { cue, ..*each }))
+                .collect::<Option<_>>()
+                .ok_or(too_many)?;
+            *cues = kept.into();
+        }
         let roots = next.saved.keys().copied().collect();
         next.recompile(patch, &roots, true)?;
         Ok(next)
@@ -1163,13 +1230,15 @@ impl Looks {
         roots: &BTreeSet<u16>,
         rebinding: bool,
     ) -> Result<(), Refusal> {
-        // Count unaffected roots first. A valid edit may shrink one parent and grow
-        // another. Never charge the replaced roots to the prospective revision.
+        // Count unaffected roots and the shows of the songs first. A valid edit may shrink
+        // one parent and grow another. Never charge the replaced roots to the prospective
+        // revision.
         let mut bytes = self
             .plans
             .iter()
             .filter(|(look, _)| !roots.contains(look))
             .map(|(_, plan)| plan.bytes())
+            .chain(self.song_plans.values().map(|plan| plan.bytes()))
             .sum::<usize>();
         for &look in roots {
             let room = Plan::content_room(PLAN_BYTES - bytes).map_err(|reason| {
@@ -1202,6 +1271,32 @@ impl Looks {
             bytes += plan.bytes();
             if self.plans.get(&look).is_none_or(|prior| **prior != plan) {
                 self.plans.insert(look, Arc::new(plan));
+            }
+        }
+        if rebinding {
+            self.recompile_songs(patch)?;
+        }
+        Ok(())
+    }
+
+    /// Compile the show of each song against `patch`, in the room that the plans of the looks
+    /// leave. A plan that stays the same keeps its place, so a play of it keeps its plan.
+    fn recompile_songs(&mut self, patch: &Patch) -> Result<(), Refusal> {
+        let mut bytes = self.plans.values().map(|plan| plan.bytes()).sum::<usize>();
+        for (song, cues) in &self.song_shows {
+            let room = Plan::content_room(PLAN_BYTES.saturating_sub(bytes))?;
+            let timed: Vec<(Duration, &Cue)> = cues
+                .iter()
+                .map(|each| (Duration::from_millis(u64::from(each.time)), &each.cue))
+                .collect();
+            let plan = Plan::song(&timed, patch, room)?;
+            bytes += plan.bytes();
+            if self
+                .song_plans
+                .get(song)
+                .is_none_or(|prior| **prior != plan)
+            {
+                self.song_plans.insert(*song, Arc::new(plan));
             }
         }
         Ok(())

@@ -77,10 +77,12 @@ Product terms only. A term is here when the operator sees it in the UI. Each ter
 | Palette | A named colour or position that many cues use. | Palette |
 | Pan | The movement of a fixture from side to side, in degrees. | Pan |
 | Patch | The list of your fixtures with universe and address. Also the view where you change this list. | Fixture Manager |
+| Pause | The button of the open song in the layout Song. A press holds the Playhead at its place. The output keeps the cue of the song at the Playhead. | Pause |
 | Pickup | A hardware fader gets control only when it reaches the current value. | Catch up |
 | Pixel panel | A grid of pixels with columns and rows. | RGB Panel |
+| Play | The button of the open song in the layout Song. A press runs the Playhead from its place on the time of the desk. The cue of the song at the Playhead plays. Play shows pressed while the Playhead runs. | Play |
 | Playback | A button or a fader in Execute that plays one cue stack. | Button, Slider |
-| Playhead | The place in the open song, as a time in minutes and seconds. It is at the start, 0:00, when a song opens. | Cursor |
+| Playhead | The place in the open song, as a time in minutes and seconds. It is at the start, 0:00, when a song opens. Play runs it and Pause holds it. Only the time moves it: a beat or a bar does not move it. | Cursor |
 | Press | The setting of a button for what a press on it does: Hybrid, Toggle or Flash. | On button press |
 | Priority | The rule that selects one value when two or more cue stacks set the same channel. | HTP, LTP |
 | Priority level | Low, Normal or High. A cue stack on a higher level has control over a cue stack on a lower level. | none |

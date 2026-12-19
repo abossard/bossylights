@@ -19,6 +19,12 @@ function openError(reply: Reply | undefined): string | undefined {
   return reply === undefined ? "The engine disconnected before answering." : "The engine did not open the song. Try again.";
 }
 
+/** Why the engine did not take a press on Play or Pause: a text, or `undefined` when it did. */
+function transportError(reply: Reply | undefined, name: "Play" | "Pause"): string | undefined {
+  if (reply === "Accepted") return undefined;
+  return reply === undefined ? "The engine disconnected before answering." : `The engine did not take ${name}. Try again.`;
+}
+
 /** The length of a song, or the place of the Playhead, as `m:ss`, in whole seconds. `ms` is the time in ms. */
 function songLength(ms: number): string {
   const seconds = Math.round(ms / 1000);
@@ -27,7 +33,8 @@ function songLength(ms: number): string {
 
 /**
  * The Song list: one item for each song, with its title and its length, in the order that the desk got them. A press on a song opens it (SONG-OPEN): the part Open song
- * above the list shows the open song with its title, its length and its Playhead. A press on Add folder opens the field for the folder on the engine.
+ * above the list shows the open song with its title, its length and its Playhead. Play runs the Playhead on the time of the desk, and the show of the song plays
+ * its cue at the Playhead. Play shows pressed while the Playhead runs. Pause holds the Playhead (SONG-PLAY-RUN). A press on Add folder opens the field for the folder on the engine.
  * Enter adds each audio file of that folder, except a file that has the same audio as a song of the list. A browser has no dialog for a folder on the engine.
  * A drop of audio files on the window adds them in the same way, while the list `shows` (A 166). A browser gives no file path for a drop, so the shell
  * gives the page the event `bossylights-drop` with the paths in `detail.paths`. The list takes the event: it stops it.
@@ -44,6 +51,8 @@ export function SongList(props: { engine: Engine; shows: () => boolean }) {
     return place === null || place === undefined ? undefined : songs()[place];
   };
   const playhead = () => props.engine.picture()?.open_song.playhead ?? 0;
+  /** Whether the Playhead runs. */
+  const runs = () => props.engine.picture()?.open_song.runs ?? false;
   /** Sends each path to the engine, one after the other, so the new songs keep the order of the paths. Whether the engine added them all. */
   async function add(paths: string[]): Promise<boolean> {
     let error: string | undefined;
@@ -56,6 +65,10 @@ export function SongList(props: { engine: Engine; shows: () => boolean }) {
   }
   async function open(place: number) {
     setReason(openError(await props.engine.openSong(place)) ?? "");
+  }
+  async function transport(name: "Play" | "Pause") {
+    const reply = await (name === "Play" ? props.engine.playSong() : props.engine.pauseSong());
+    setReason(transportError(reply, name) ?? "");
   }
   const drop = (event: Event) => {
     if (!props.shows()) return;
@@ -82,6 +95,8 @@ export function SongList(props: { engine: Engine; shows: () => boolean }) {
               <span>{songLength(song().length)}</span>
               <small class="label" aria-hidden="true">Playhead</small>
               <span role="timer" aria-label="Playhead">{songLength(playhead())}</span>
+              <Button kind="toggle" label="Play" state={runs() ? "on" : "off"} {...offWith(off())} onPress={() => void transport("Play")} />
+              <Button label="Pause" {...offWith(off())} onPress={() => void transport("Pause")} />
             </>
           )}
         </Show>

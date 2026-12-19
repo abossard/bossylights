@@ -3,7 +3,10 @@ import type { Page } from "@playwright/test";
 import { createSocket } from "node:dgram";
 import { copyFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
+import { isDeepStrictEqual } from "node:util";
 import { query, send, sent } from "../api";
+import { timeOf } from "../checks";
+import type { Frame } from "../frames";
 import { barOf, checkLayout, useLayout } from "../layout";
 
 // SONG-ADD-FOLDER (owner, 2026-12-17; FSM.md Q1; AUDIO-HASH): the operator opens the layout Song (SONG mode) and sees the Song list.
@@ -30,9 +33,16 @@ import { barOf, checkLayout, useLayout } from "../layout";
 // and a second drop of the same 2 files adds no song to the engine that opened the show file.
 // The output sends universe 1 of the garage rig by DDP, and the operator sets the Mover to full in the programmer: the output keeps this value while the engine reads the songs.
 // SONG-OPEN (owner, 2026-12-17; FSM.md Q3; A 167): a press on a song of the Song list opens it in the layout Song. The layout Song shows the open song in a part with the label "Open song":
-// its title, its length as `m:ss` (as the Song list shows it) and the Playhead, a text with the role `timer` and the name "Playhead", as a time. It reads `0:00`, the start: SONG-PLAY adds the transport.
+// its title, its length as `m:ss` (as the Song list shows it) and the Playhead, a text with the role `timer` and the name "Playhead", as a time. It reads `0:00`, the start, until a press on Play.
 // The engine holds the open song, so the page shows it again after a reload. A song that opens replaces the open song before it. Opening a song plays nothing: the output keeps the Mover at full.
-// The test asserts no number for time or speed. The last step of the test presses songs of the fourth engine.
+// The test asserts no number for time or speed. The SONG-OPEN step presses songs of the fourth engine.
+// SONG-PLAY-RUN (owner, 2026-12-17; FEEDBACK-2 w4, w5, d2; decision B of the song mode rules; A 168): while PERFORM is off, Play in the part Open song runs the Playhead of the open song
+// on the engine time, Pause holds it, and the cue of the show of the song at the Playhead plays. The show of a song is a list of cues, each with a song time in ms. The show file keeps it
+// in the key `song_shows` under the audio hash of the song, so a copy with other tags has the same show. Only the time moves the Playhead: no beat and no bar.
+// No UI makes the cues of a song before SONG-SHOW-CUES, so the test writes the show of Purple Hat into the show file of the fourth engine: 3 cues on other channels.
+// The desk opens it in a fifth engine with an output to a fake DDP device, and the test reads each frame in virtual time. Purple Hat two times has other audio: Play runs it, and the output stays at rest.
+// The copy of Purple Hat with other tags plays the cues in order. Pause holds the Playhead and the output, and Play runs on from there. Save as keeps the show, and a sixth engine plays the same output.
+// The test asserts no absolute number for time or speed: it advances the engine time by spans that the song times of the cues give, and it compares the Playhead with these song times.
 
 const MUSIC = resolve(".music");
 const PURPLE_HAT = "Sofi Tukker - Purple Hat (Adam Sellouk & Doriann Extended Remix) 2025 [125 A Major].mp3";
@@ -184,7 +194,77 @@ async function openSongs(page: Page, engine: string) {
   await expect(songListOf(page)).toBeVisible();
 }
 
-test("The operator opens the layout Song and sees the Song list. A folder adds each audio file once: a file of a folder with the same audio hash as a song of the list is not added again, also from another folder and after the show file opens again. The show file keeps the list. A drop of 2 files on the Song list adds the new song and not the copy of a song of the list, also after save and open. A press on a song opens it in the layout Song, with its title, its length and its playhead at the start, and the output does not change", { tag: ["@SONG-ADD-FOLDER", "@SONG-TITLE-LENGTH", "@SONG-DROP", "@SONG-OPEN"] }, async ({ page, engine, openShow }, testInfo) => {
+/** Each channel of universe 1 that is not 0, with its value, for example { "1/21": 5 }. */
+type Lit = Record<string, number>;
+
+const litOf = (channels: number[]): Lit => Object.fromEntries(channels.flatMap((value, at): [string, number][] => (value > 0 ? [[`1/${at + 1}`, value]] : [])));
+
+/** The output at rest: the colour macro of the Mover, 5 at 1/21. */
+const REST: Lit = { "1/21": 5 };
+
+/** The debug mode of the output: the channels of universe 1 that are not 0. */
+const litAt = async (engine: string): Promise<Lit> => litOf((await sent(engine, OUTPUT)).bytes);
+
+/** The output with the rate 60 sends 60 frames each second: the time between 2 frames, in ms. */
+const PERIOD = 1000 / 60;
+
+/**
+ * The 3 cues of the show of Purple Hat, each on other channels of universe 1. `time` is the song time of the cue in ms, and `light` and `count` are the lights of its fixture.
+ * Cue 1 sets the Mover to 100%: 255 at its dimmers 1/6 and 1/14. Cue 2 sets the UV wash to 40%: 102 at 1/27. Cue 3 sets the Ball to 50%: 128 at its master dimmer 1/36.
+ * `lit` is the output while the cue plays: a cue does not track (Q20), so each channel of the cue before it goes to the value below.
+ */
+const SONG_CUES = [
+  { time: 1000, light: 1, count: 3, intensity: 100, lit: { "1/6": 255, "1/14": 255, "1/21": 5 } },
+  { time: 3000, light: 5, count: 1, intensity: 40, lit: { "1/21": 5, "1/27": 102 } },
+  { time: 5000, light: 6, count: 1, intensity: 50, lit: { "1/21": 5, "1/36": 128 } },
+];
+const [CUE_1, CUE_2, CUE_3] = SONG_CUES;
+/** The span from the time of Cue 2 to the time of Cue 3. A Playhead that runs for this span from a place after Cue 2 passes Cue 3. */
+const CUE_2_TO_3 = CUE_3.time - CUE_2.time;
+
+/** The show of the song with the audio hash `song`, as the show file keeps it (A 168): each cue with its song time, and the cue as a row of `looks` holds it. */
+const songShowOf = (song: string) => ({
+  song,
+  cues: SONG_CUES.map(({ time, light, count, intensity }) => ({
+    time,
+    cue: { entries: [{ light, count, values: { intensity, colour: null, colour_palette: null, position: null, position_palette: null, zoom: null, gobos: [null, null, null] } }], fade_in: 0, hold: 0, note: "" },
+  })),
+});
+
+/** Each new output of the fake DDP device `device` after the time `after`, in order, with the time of its first frame. A frame that does not change the output adds nothing. */
+function changesAfter(frames: Frame[], device: string, after: number): { t: number; lit: Lit }[] {
+  const changes: { t: number; lit: Lit }[] = [];
+  for (const frame of frames) {
+    if (frame.device !== device || timeOf(frame) <= after) continue;
+    const lit = litOf(frame.channels);
+    if (!isDeepStrictEqual(lit, changes.at(-1)?.lit)) changes.push({ t: timeOf(frame), lit });
+  }
+  return changes;
+}
+
+/** The Playhead of the open song in the picture of the engine, in ms. */
+const playheadAt = async (engine: string) => (await query(engine)).open_song.playhead;
+
+/** The time that the Playhead of the layout Song shows, in seconds: `m:ss`, with a fraction or none. */
+async function shownSeconds(page: Page) {
+  const text = (await playheadOf(page).innerText()).trim();
+  const found = /^(\d+):([0-5]\d(?:[.,]\d+)?)$/.exec(text);
+  expect(found, `the Playhead "${text}" is a time in minutes and seconds`).not.toBeNull();
+  return Number(found![1]) * 60 + Number(found![2].replace(",", "."));
+}
+
+/**
+ * Presses the button Play or Pause of the part Open song (A 168). The test fails at once when the part does not have both buttons.
+ * Then Play shows the state of the Playhead: pressed while it runs, not pressed while it holds. So the engine has the press before the clock advances.
+ */
+async function pressTransport(page: Page, name: "Play" | "Pause") {
+  const part = openSongOf(page);
+  for (const each of ["Play", "Pause"]) expect(await part.getByRole("button", { name: each, exact: true }).count(), `the part Open song has the button ${each}`).toBe(1);
+  await part.getByRole("button", { name, exact: true }).click();
+  await expect(part.getByRole("button", { name: "Play", exact: true }), `after ${name}, Play shows that the Playhead ${name === "Play" ? "runs" : "holds"}`).toHaveAttribute("aria-pressed", String(name === "Play"));
+}
+
+test("The operator opens the layout Song and sees the Song list. A folder adds each audio file once: a file of a folder with the same audio hash as a song of the list is not added again, also from another folder and after the show file opens again. The show file keeps the list. A drop of 2 files on the Song list adds the new song and not the copy of a song of the list, also after save and open. A press on a song opens it in the layout Song, with its title, its length and its playhead at the start, and the output does not change. A show file with the show of Purple Hat under its audio hash opens: Play runs the playhead of a copy with other tags on the engine time, and the output plays each cue of the show at its song time in order; Pause holds the playhead and the output, and Play runs on from there; a song with other audio has no show; the show file keeps the show after Save as, and the desk that opens it plays the same output", { tag: ["@SONG-ADD-FOLDER", "@SONG-TITLE-LENGTH", "@SONG-DROP", "@SONG-OPEN", "@SONG-PLAY-RUN"] }, async ({ page, engine, openShow, reopen, network }, testInfo) => {
   const udp = createSocket("udp4");
   await new Promise<void>((bound) => udp.bind(0, "127.0.0.1", bound));
   const to = `127.0.0.1:${udp.address().port}`;
@@ -369,6 +449,104 @@ test("The operator opens the layout Song and sees the Song list. A folder adds e
     await checkOpenSong(page, after, 0, "after the desk page opens again");
     await moverAtFull(fourth, "after the desk page opens again with an open song");
     expect(await readSongs(page), "the Song list after the desk page opens again with an open song").toEqual(after);
+
+    // SONG-PLAY-RUN: the show file of the fourth engine gets the show of Purple Hat under the audio hash of Purple Hat with its first tags, which the first engine read.
+    // The desk opens it in a fifth engine, with the output to a fake DDP device. Place 0 of its Song list is the copy of Purple Hat with another title: the same audio hash.
+    // Purple Hat two times at place 2 has other audio.
+    const purpleHat = (await query(engine)).songs.find(({ title }) => title === TAG_TITLES[0])?.hash ?? "";
+    expect(purpleHat, "the audio hash of Purple Hat with its first tags").toMatch(/^[0-9a-f]{64}$/);
+    const withShow = testInfo.outputPath("song-show.bossylights");
+    writeFileSync(withShow, JSON.stringify({ ...JSON.parse(readFileSync(copyDrop, "utf8")), song_shows: [songShowOf(purpleHat)] }));
+    const fifth = await reopen(withShow);
+    expect((await query(fifth.engine)).show, "the fifth engine opens the show file with the show of Purple Hat").toBe("Kept");
+    const device = await network.plug("Strip");
+    await openSongs(page, fifth.engine);
+    expect(await readSongs(page), "the Song list of the show file with the show of Purple Hat").toEqual(after);
+    const fifthSongs = (await query(fifth.engine)).songs;
+    expect({ title: fifthSongs[0].title, hash: fifthSongs[0].hash }, "the song at place 0 has other tags and the audio hash of Purple Hat").toEqual({ title: OTHER_TITLE, hash: purpleHat });
+    expect(fifthSongs[2].hash, "Purple Hat two times has other audio").not.toBe(purpleHat);
+    expect(await send(fifth.engine, { SetOutput: { output: OUTPUT, kind: { Ddp: { address: device.address, color: "Rgbw" } }, universes: { first: 1, count: 1 }, rate: "60" } })).toBe("Accepted");
+    await expect.poll(() => litAt(fifth.engine), { message: "The fifth engine sends the output at rest" }).toEqual(REST);
+
+    // Purple Hat two times has no show. Play runs its Playhead past the song time of Cue 3 of the show of Purple Hat, and each frame of the output stays at rest. Pause holds it.
+    await songsOf(page).nth(2).click();
+    await checkOpenSong(page, after, 2, "before Play of Purple Hat two times");
+    const play = openSongOf(page).getByRole("button", { name: "Play", exact: true });
+    expect(await play.count(), "the part Open song has the button Play").toBe(1);
+    await expect(play, "a song that opens does not run").toHaveAttribute("aria-pressed", "false");
+    const noShow = await fifth.clock.now();
+    await pressTransport(page, "Play");
+    await checkLayout(page);
+    await fifth.clock.advance(CUE_3.time + CUE_2_TO_3 / 2);
+    expect(changesAfter(fifth.recording.read().frames, device.name, noShow).map(({ lit }) => lit), "the output stays at rest in each frame: Purple Hat two times has no show").toEqual([REST]);
+    expect(await playheadAt(fifth.engine), "Play runs the Playhead of Purple Hat two times past the song time of Cue 3").toBeGreaterThan(CUE_3.time);
+    await pressTransport(page, "Pause");
+    expect(await litAt(fifth.engine), "the debug mode of the output after Pause of Purple Hat two times").toEqual(REST);
+
+    // Open the copy of Purple Hat with other tags: its Playhead is at the start, and the output is at rest. Play runs the Playhead to the middle between Cue 2 and Cue 3.
+    // The output plays the cue at the Playhead, in order: at rest before Cue 1, then Cue 1, then Cue 2. A cue has no Fade in, so each change takes one frame.
+    await songsOf(page).nth(0).click();
+    await checkOpenSong(page, after, 0, "before Play of the copy of Purple Hat with other tags");
+    expect(await litAt(fifth.engine), "opening the song with a show changes no output").toEqual(REST);
+    const played = await fifth.clock.now();
+    await pressTransport(page, "Play");
+    await fifth.clock.advance((CUE_2.time + CUE_3.time) / 2);
+    expect(changesAfter(fifth.recording.read().frames, device.name, played).map(({ lit }) => lit), "the output plays each cue at the Playhead, in order").toEqual([REST, CUE_1.lit, CUE_2.lit]);
+    expect(await litAt(fifth.engine), "the debug mode of the output shows Cue 2").toEqual(CUE_2.lit);
+
+    // Pause: the Playhead holds between the song times of Cue 2 and Cue 3, and the layout Song shows it. The engine time then runs past the place of Cue 3:
+    // the Playhead, its text in the layout Song and each frame of the output hold at Cue 2.
+    await pressTransport(page, "Pause");
+    const held = await playheadAt(fifth.engine);
+    expect(held, "Pause holds the Playhead at or after the song time of Cue 2, the cue that plays").toBeGreaterThanOrEqual(CUE_2.time);
+    expect(held, "Pause holds the Playhead before the song time of Cue 3").toBeLessThan(CUE_3.time);
+    await expect.poll(async () => Math.abs((await shownSeconds(page)) - held / 1000), { message: "the layout Song shows the Playhead in whole seconds" }).toBeLessThanOrEqual(1);
+    const heldText = await playheadOf(page).innerText();
+    const paused = await fifth.clock.now();
+    await fifth.clock.advance(CUE_2_TO_3);
+    expect(changesAfter(fifth.recording.read().frames, device.name, paused).map(({ lit }) => lit), "Pause holds the output at Cue 2 in each frame").toEqual([CUE_2.lit]);
+    expect(await playheadAt(fifth.engine), "Pause holds the Playhead while the engine time runs").toBe(held);
+    expect(await playheadOf(page).innerText(), "the layout Song shows the Playhead that holds").toBe(heldText);
+    expect(await litAt(fifth.engine), "the debug mode of the output holds Cue 2").toEqual(CUE_2.lit);
+
+    // Play again: the Playhead runs on from its place, so Cue 3 follows Cue 2. Pause holds it again.
+    const resumed = await fifth.clock.now();
+    await pressTransport(page, "Play");
+    await fifth.clock.advance(CUE_2_TO_3);
+    expect(changesAfter(fifth.recording.read().frames, device.name, resumed).map(({ lit }) => lit), "Play runs the Playhead on from its place: Cue 3 follows Cue 2").toEqual([CUE_2.lit, CUE_3.lit]);
+    expect(await playheadAt(fifth.engine), "the Playhead runs on from its place past the song time of Cue 3").toBeGreaterThanOrEqual(CUE_3.time);
+    expect(await litAt(fifth.engine), "the debug mode of the output shows Cue 3").toEqual(CUE_3.lit);
+    await pressTransport(page, "Pause");
+
+    // Save as: the show file keeps the show of Purple Hat under its audio hash, with the song time of each cue. The desk opens a copy in a sixth engine, with the output of the show file.
+    const savedShow = testInfo.outputPath("song-show-saved.bossylights");
+    await saveShowAs(page, savedShow, OTHER_TITLE);
+    const kept = (JSON.parse(readFileSync(savedShow, "utf8")).song_shows ?? []) as Array<{ song: string; cues: Array<{ time: number }> }>;
+    expect(kept.map(({ song, cues }) => ({ song, times: cues.map(({ time }) => time) })), "the show file keeps the show of Purple Hat under its audio hash").toEqual([{ song: purpleHat, times: SONG_CUES.map(({ time }) => time) }]);
+    const savedCopy = testInfo.outputPath("song-show-opened.bossylights");
+    copyFileSync(savedShow, savedCopy);
+    expect(await send(fifth.engine, { RemoveOutput: { output: OUTPUT } })).toBe("Accepted");
+    const sixth = await reopen(savedCopy);
+    expect((await query(sixth.engine)).show, "the sixth engine opens the saved show file").toBe("Kept");
+    await expect.poll(() => litAt(sixth.engine), { message: "The sixth engine sends the output of the show file at rest" }).toEqual(REST);
+    await openSongs(page, sixth.engine);
+    expect(await readSongs(page), "the Song list after the show file with the show opens again").toEqual(after);
+
+    // Open the copy of Purple Hat with other tags and press Play: the same output as in the fifth engine. Each cue starts in the frame where the Playhead reaches its song time:
+    // the engine time from the start of Cue 1 to the start of each later cue is the span between their song times, to one frame. The tempo of the desk is 124 BPM at first,
+    // and these spans are not whole beats or bars: a Playhead that moves by beats or bars starts Cue 2 and Cue 3 in other frames.
+    await songsOf(page).nth(0).click();
+    await checkOpenSong(page, after, 0, "in the sixth engine");
+    const replayed = await sixth.clock.now();
+    await pressTransport(page, "Play");
+    await sixth.clock.advance(CUE_3.time + CUE_2_TO_3 / 2);
+    const changes = changesAfter(sixth.recording.read().frames, device.name, replayed);
+    expect(changes.map(({ lit }) => lit), "the show file keeps the show: the same output, each cue in order").toEqual([REST, CUE_1.lit, CUE_2.lit, CUE_3.lit]);
+    for (const [at, cue] of [CUE_2, CUE_3].entries()) {
+      const late = changes[at + 2].t - changes[1].t - (cue.time - CUE_1.time);
+      expect(Math.abs(late), `Cue ${at + 2} starts where the Playhead reaches its song time, to one frame and 1 ms`).toBeLessThanOrEqual(PERIOD + 1);
+    }
+    expect(await litAt(sixth.engine), "the debug mode of the output in the sixth engine shows Cue 3").toEqual(CUE_3.lit);
   } finally {
     udp.close();
   }

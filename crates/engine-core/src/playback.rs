@@ -336,11 +336,12 @@ impl PlayId {
     /// Returns the play that a pad press starts. This is the statechart of the play of a
     /// pad (`docs/design/slice.md`). It uses the slot that holds the same look, playing or
     /// kept. If there is none, it uses the first free slot. The generation is `last` plus
-    /// one, and never 0. `slots` gives the look in each slot. It returns `None` when every
-    /// slot is taken.
-    pub fn next<I>(slots: I, look: u16, last: u32) -> Option<Self>
+    /// one, and never 0. `slots` gives what plays in each slot: a look, or the show of a
+    /// song. It returns `None` when every slot is taken.
+    pub fn next<T, I>(slots: I, look: T, last: u32) -> Option<Self>
     where
-        I: Iterator<Item = Option<u16>> + Clone,
+        T: Copy + PartialEq,
+        I: Iterator<Item = Option<T>> + Clone,
     {
         let slot = slots
             .clone()
@@ -417,6 +418,64 @@ impl Serialize for StepRow {
     }
 }
 
+/// What a press in the transport of the layout Song does to the Playhead of the open song
+/// (SONG-PLAY-RUN, A 168).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Transport {
+    /// Play: the Playhead runs from its place on the engine time.
+    Play,
+    /// Pause: the Playhead holds at its place.
+    Pause,
+    /// A song opens: the Playhead is at the start of the song and holds.
+    Open,
+}
+
+/// The Playhead of the open song (SONG-PLAY-RUN, A 168): its song time `at` at the engine time
+/// `from`, and whether it runs from there on the engine time. Only the engine time moves it: no
+/// beat and no bar moves it (owner, 2026-12-17). At first it is at the start and holds.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Playhead {
+    at: Duration,
+    from: Duration,
+    runs: bool,
+}
+
+impl Playhead {
+    /// At the start of the song, and it holds.
+    pub const START: Self = Self {
+        at: Duration::ZERO,
+        from: Duration::ZERO,
+        runs: false,
+    };
+
+    /// Its song time at the engine time `now`.
+    pub fn at(self, now: Duration) -> Duration {
+        if self.runs {
+            self.at.saturating_add(now.saturating_sub(self.from))
+        } else {
+            self.at
+        }
+    }
+
+    /// Whether it runs: then Play shows pressed.
+    pub const fn runs(self) -> bool {
+        self.runs
+    }
+
+    /// The Playhead after `transport` at the engine time `now`.
+    pub fn after(self, transport: Transport, now: Duration) -> Self {
+        let at = match transport {
+            Transport::Open => Duration::ZERO,
+            Transport::Play | Transport::Pause => self.at(now),
+        };
+        Self {
+            at,
+            from: now,
+            runs: transport == Transport::Play,
+        }
+    }
+}
+
 /// The cue that Go starts after the cue `cue` of a cue stack with cue timing and `cues`
 /// cues, both counted from 0: the next cue, and after the last cue Cue 1 (A 56, A 146).
 pub fn next_cue(cue: u16, cues: u16) -> u16 {
@@ -473,6 +532,12 @@ pub struct Play {
         ts(type = "Array<{ look: number, cue: number, next: number | null }>")
     )]
     pub rows: [Option<StepRow>; LEVELS],
+    /// Whether it plays the show of the open song (SONG-PLAY-RUN): then it samples at the
+    /// Playhead and not at the time since it began, and its `look` is 0, because the show is
+    /// no saved look. A picture does not show it: Running shows the cue stacks of Execute.
+    #[serde(skip)]
+    #[cfg_attr(feature = "ts", ts(skip))]
+    pub song: bool,
 }
 
 impl Play {
@@ -568,6 +633,7 @@ impl Plays {
                 level,
                 steps: CueSteps::default(),
                 rows: [None; LEVELS],
+                song: false,
             });
         }
         self.launch(clock, launches);
@@ -739,10 +805,20 @@ impl Plays {
         }
     }
 
-    /// Every play of `look` takes the priority level `priority` (M16).
+    /// Every play of `look` takes the priority level `priority` (M16). The show of the open
+    /// song is no look.
     pub fn prioritise(&mut self, look: u16, priority: PriorityLevel) {
-        for play in self.0.iter_mut().flatten().filter(|play| play.look == look) {
+        for play in (self.0.iter_mut().flatten()).filter(|play| play.look == look && !play.song) {
             play.priority = priority;
+        }
+    }
+
+    /// `play` plays the show of the open song: it samples at the Playhead (SONG-PLAY-RUN).
+    pub fn follow_playhead(&mut self, play: PlayId) {
+        if let Some(Some(now)) = self.0.get_mut(play.slot())
+            && now.play == play
+        {
+            now.song = true;
         }
     }
 
@@ -810,8 +886,9 @@ impl Plays {
     }
 }
 
+/// The plays of the cue stacks, without the show of the open song ([`Play::song`]).
 impl Serialize for Plays {
     fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
-        serializer.collect_seq(self.iter())
+        serializer.collect_seq(self.iter().filter(|play| !play.song))
     }
 }

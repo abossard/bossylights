@@ -30,4 +30,6 @@ pub struct OpenSong {
     pub song: Option<u32>,
     /// The place of the Playhead in the open song, in ms from its start. 0 when a song opens.
     pub playhead: u32,
+    /// Whether the Playhead runs: Play shows pressed (SONG-PLAY-RUN).
+    pub runs: bool,
 }

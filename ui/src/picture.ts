@@ -244,8 +244,9 @@ const isLayouts = (layouts: unknown): boolean =>
     (each) => isObject(each) && typeof each.name === "string" && between(each.columns, 6, 16) && between(each.rows, 4, 12) && Array.isArray(each.regions) && each.regions.every((region) => isRegion(region, each.columns as number, each.rows as number)),
   );
 
-/** The open song is a place in the Song list or none, and the Playhead is a time in ms. */
-const isOpenSong = (open: unknown): boolean => isObject(open) && (open.song === null || unsigned(open.song, 0xffff_ffff)) && unsigned(open.playhead, 0xffff_ffff);
+/** The open song is a place in the Song list or none, the Playhead is a time in ms, and it runs or holds. */
+const isOpenSong = (open: unknown): boolean =>
+  isObject(open) && (open.song === null || unsigned(open.song, 0xffff_ffff)) && unsigned(open.playhead, 0xffff_ffff) && typeof open.runs === "boolean";
 
 /** The Song list shows the title and the length of each song. */
 const isSongs = (songs: unknown): boolean => Array.isArray(songs) && songs.every((song) => isObject(song) && typeof song.title === "string" && unsigned(song.length, 0xffff_ffff));
@@ -504,7 +505,7 @@ const blank = (library: Library): Picture => ({
   default_fade_out: 0,
   layouts: [],
   songs: [],
-  open_song: { song: null, playhead: 0 },
+  open_song: { song: null, playhead: 0, runs: false },
   patch: [],
   groups: [],
   group_masters: [],

@@ -16,7 +16,7 @@
 //! |---|---|
 //! | `GET /health` | `ok` while the engine runs |
 //! | `GET /version` | the API version, as text: a client checks it before it talks |
-//! | `GET /api` | WebSocket: `Send`, `Query`, `Subscribe`, `Stop`, `Search`, `Fixture`, `Failures`, `AudioHash`, `AddFolder`, `OpenSong` in, JSON replies out |
+//! | `GET /api` | WebSocket: `Send`, `Query`, `Subscribe`, `Stop`, `Search`, `Fixture`, `Failures`, `AudioHash`, `AddFolder`, `OpenSong`, `PlaySong`, `PauseSong` in, JSON replies out |
 //! | `POST /test/advance` | a debug build in virtual time only: runs the engine frames of a time span (`clock.rs`) |
 //! | `POST /test/beats` | a debug build in virtual time only: beats of a tempo source for the clock, before the engine frames at their time (`clock.rs`) |
 //! | `POST /test/samples?time=<ms>` | a debug build in virtual time only: the samples of a sound for the audio input, read before the engine frames at their time (`clock.rs`) |
@@ -522,8 +522,8 @@ struct Finds {
     load: Arc<[u64]>,
     /// The Song list.
     songs: Arc<[show_file::Song]>,
-    /// The open song and its Playhead.
-    open: OpenSong,
+    /// The place of the open song in the Song list.
+    open: Option<u32>,
 }
 
 impl Finds {
@@ -1368,15 +1368,24 @@ enum Job {
     AddFolder(String),
     /// The song at this place of the Song list opens.
     OpenSong(u32),
+    /// Play of the open song: the Playhead runs.
+    PlaySong,
+    /// Pause of the open song: the Playhead holds.
+    PauseSong,
 }
 
 impl Job {
-    /// Whether the job counts in `EDITS`: an edit or a save. A press, an audio hash, a folder and an open song do not.
+    /// Whether the job counts in `EDITS`: an edit or a save. A press, an audio hash, a folder,
+    /// an open song, Play and Pause do not.
     fn edits(&self) -> bool {
         match self {
             Self::Send(command) => is_edit(command),
             Self::Save(_) => true,
-            Self::AudioHash(_) | Self::AddFolder(_) | Self::OpenSong(_) => false,
+            Self::AudioHash(_)
+            | Self::AddFolder(_)
+            | Self::OpenSong(_)
+            | Self::PlaySong
+            | Self::PauseSong => false,
         }
     }
 }
@@ -1452,6 +1461,8 @@ async fn take(
         Request::AudioHash { path } => queue(jobs, Job::AudioHash(path), room),
         Request::AddFolder { path } => queue(jobs, Job::AddFolder(path), room),
         Request::OpenSong { song } => queue(jobs, Job::OpenSong(song), room),
+        Request::PlaySong => queue(jobs, Job::PlaySong, room),
+        Request::PauseSong => queue(jobs, Job::PauseSong, room),
     }
 }
 
@@ -1497,9 +1508,13 @@ fn worker(
                             Job::Save(target) => api.begin_save(target).await,
                             Job::AudioHash(path) => Box::pin(audio_hash(Arc::clone(&api), path)),
                             Job::AddFolder(path) => Box::pin(add_folder(Arc::clone(&api), path)),
-                            Job::OpenSong(song) => {
-                                Box::pin(std::future::ready(open_song(&api, song)))
+                            Job::OpenSong(song) => Box::pin(open_song(Arc::clone(&api), song)),
+                            Job::PlaySong => {
+                                Box::pin(transport(Arc::clone(&api), Sender::play_song))
                             }
+                            Job::PauseSong => Box::pin(transport(Arc::clone(&api), |sender, _| {
+                                sender.pause_song()
+                            })),
                         };
                         let _ = admitted.send(());
                         rest.await
@@ -1558,14 +1573,48 @@ async fn add_folder(api: Arc<Api>, path: String) -> Reply<'static> {
     }
 }
 
-/// The reply to `OpenSong`: `Accepted` when the Song list has a song at that place.
-fn open_song(api: &Api, song: u32) -> Reply<'static> {
-    if api.songs.open_at(song) {
-        Reply::Accepted
-    } else {
-        Reply::Refused {
-            reason: Refusal::NotACommand,
-        }
+/// The reply to `OpenSong`: `Accepted` when the Song list has a song at that place. Under the
+/// front, the show of the song before it ends, and the Playhead is at the start and holds
+/// (SONG-PLAY-RUN).
+async fn open_song(api: Arc<Api>, song: u32) -> Reply<'static> {
+    let opened = api
+        .changing(Turn::Press, &mut None, |sender| {
+            if !api.songs.has(song) {
+                return Err(Refusal::NotACommand);
+            }
+            sender.open_song()?;
+            api.songs.open_at(song);
+            Ok(Reply::Accepted)
+        })
+        .await;
+    opened.map_or(Reply::Stopping, replied)
+}
+
+/// The reply to `PlaySong` and `PauseSong` (SONG-PLAY-RUN): under the front, `press` changes
+/// the transport of the open song, with the audio hash of the song: Play
+/// ([`Sender::play_song`]) or Pause ([`Sender::pause_song`]). Refused with `NotACommand` while
+/// no song is open.
+async fn transport(
+    api: Arc<Api>,
+    press: impl FnOnce(&mut Sender, [u8; 32]) -> Result<(), Refusal>,
+) -> Reply<'static> {
+    let changed = api
+        .changing(Turn::Press, &mut None, |sender| {
+            let song = api.songs.open_hash().ok_or(Refusal::NotACommand)?;
+            press(sender, song).map(|()| Reply::Accepted)
+        })
+        .await;
+    changed.map_or(Reply::Stopping, replied)
+}
+
+/// The open song as the picture shows it: its place, and its Playhead from the engine state
+/// `state` (SONG-PLAY-RUN).
+fn open_song_of(song: Option<u32>, state: &engine_core::State) -> OpenSong {
+    let playhead = state.playhead();
+    OpenSong {
+        song,
+        playhead: u32::try_from(playhead.at(state.now).as_millis()).unwrap_or(u32::MAX),
+        runs: playhead.runs(),
     }
 }
 
@@ -1655,8 +1704,12 @@ fn why(picture: &Picture, channel: ChannelNumbers) -> Option<String> {
 /// Back (A 55). A cue stack with Chase timing shows the cue of its chase, and in its Fade out
 /// the cue at its stop, as the tick samples it. A cue that refers to a cue stack shows the
 /// cue of that cue stack (A 60). A kept play keeps a time that the picture does not have:
-/// with Chase timing it has no cue. A pattern has no cue.
+/// with Chase timing it has no cue. A pattern has no cue, and the show of a song is no saved
+/// cue stack (SONG-PLAY-RUN).
 fn shown_cue<'a>(picture: &'a Picture, play: &Play) -> Option<(u16, u16, &'a Cue)> {
+    if play.song {
+        return None;
+    }
     let since = match play.state {
         PlayState::Playing => Some(picture.snapshot.now().saturating_sub(play.begun)),
         PlayState::FadingOut { since, .. } => Some(since.saturating_sub(play.begun)),
@@ -2272,14 +2325,15 @@ impl Api {
     }
 }
 
-/// The whole picture. `made`, `songs` and `open` are what the engine has now: a reply to `AudioHash`,
-/// `AddFolder` or `OpenSong` is in the next picture that a client asks for, before the reader takes its next frame.
+/// The whole picture. `made`, `songs` and `open`, the place of the open song, are what the
+/// engine has now: a reply to `AudioHash`, `AddFolder` or `OpenSong` is in the next picture that
+/// a client asks for, before the reader takes its next frame.
 fn picture(
     now: &Picture,
     show: ShowFile,
     made: &[u64],
     songs: &[show_file::Song],
-    open: OpenSong,
+    open: Option<u32>,
 ) -> Option<String> {
     let rows = now.health_rows();
     json(&Reply::Picture {
@@ -2310,7 +2364,7 @@ fn picture(
         default_fade_out: now.default_fade_out,
         layouts: &now.layouts,
         songs: &songs::views(songs),
-        open_song: open,
+        open_song: open_song_of(open, &now.snapshot.performance()),
         show,
         universes: now.snapshot.universes(),
         frame: now.snapshot.bytes(),
@@ -2492,7 +2546,8 @@ fn changed(last: &Picture, now: &Picture, show: ShowFile) -> Option<String> {
         audio_hash: &now.finds.load,
     });
     let songs = (last.finds.songs != now.finds.songs).then(|| songs::views(&now.finds.songs));
-    let open_song = (last.finds.open != now.finds.open).then_some(now.finds.open);
+    let open_song = Some(open_song_of(now.finds.open, &now.snapshot.performance()))
+        .filter(|open| *open != open_song_of(last.finds.open, &last.snapshot.performance()));
     json(&Reply::Changed {
         state: now.snapshot.performance(),
         project: now.project,

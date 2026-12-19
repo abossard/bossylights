@@ -82,7 +82,7 @@ pub use patch::{
 };
 pub use playback::{
     CueRow, CueStep, CueSteps, LEVELS, LOOKS, Launches, LookCommand, PLAYS, Play, PlayId,
-    PlayState, Plays, PriorityLevel, StepRow, Stop, next_cue,
+    PlayState, Playhead, Plays, PriorityLevel, StepRow, Stop, Transport, next_cue,
 };
 pub use project::{Project, ProjectEffect, ProjectEvent, ProjectOutput};
 pub use show::{ShowFile, Unopened};
@@ -147,6 +147,10 @@ pub struct State {
     /// The beat clock, settled to the frame's time.
     #[cfg_attr(feature = "ts", ts(type = "Reading"))]
     clock: Clock,
+    /// The Playhead of the open song (SONG-PLAY-RUN). The picture shows it with the open song.
+    #[serde(skip)]
+    #[cfg_attr(feature = "ts", ts(skip))]
+    song: Playhead,
 }
 
 impl State {
@@ -171,6 +175,7 @@ impl State {
             order: Launches::from(1).1,
             launches: Launches::from(1).0,
             clock: Clock::START,
+            song: Playhead::START,
         }
     }
 
@@ -297,6 +302,21 @@ impl State {
     /// The time from `begun` to the frame now.
     pub fn since(&self, begun: Duration) -> Duration {
         self.now.saturating_sub(begun)
+    }
+
+    /// The Playhead of the open song (SONG-PLAY-RUN).
+    pub const fn playhead(&self) -> Playhead {
+        self.song
+    }
+
+    /// The time since its start at which `play` samples now: the Playhead for the show of the
+    /// open song (SONG-PLAY-RUN), else the time since it began.
+    pub fn sample_since(&self, play: &Play) -> Duration {
+        if play.song {
+            self.song.at(self.now)
+        } else {
+            self.since(play.begun)
+        }
     }
 
     /// Elapsed beat time from `start` to the settled instant now.
@@ -1197,6 +1217,14 @@ pub enum EngineCommand {
     },
     /// A tap, at the time the clock was settled to.
     Tap,
+    /// From this frame `play`, the show of the open song, samples at the Playhead
+    /// (SONG-PLAY-RUN). The front sends it with the `Start` of the play.
+    FollowPlayhead {
+        play: PlayId,
+    },
+    /// From this frame the Playhead of the open song runs, holds or stands at the start
+    /// (SONG-PLAY-RUN).
+    Transport(Transport),
     ReleaseTempo,
     Feed {
         bpm: Bpm,
@@ -1446,6 +1474,15 @@ impl State {
             }
             .launch()
             .retempo(),
+            EngineCommand::FollowPlayhead { play } => {
+                let mut plays = state.plays;
+                plays.follow_playhead(play);
+                State { plays, ..state }
+            }
+            EngineCommand::Transport(transport) => State {
+                song: state.song.after(transport, state.now),
+                ..state
+            },
             EngineCommand::ReleaseTempo => State {
                 clock: state.clock.release(),
                 ..state

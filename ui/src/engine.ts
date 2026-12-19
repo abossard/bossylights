@@ -33,6 +33,10 @@ export interface Engine {
   addFolder: (path: string) => Promise<Reply | undefined>;
   /** Opens the song at a place of the Song list, counted from 0, with its Playhead at the start. */
   openSong: (song: number) => Promise<Reply | undefined>;
+  /** Play: the Playhead of the open song runs, and the show of the song plays its cue at the Playhead. */
+  playSong: () => Promise<Reply | undefined>;
+  /** Pause: the Playhead of the open song holds. */
+  pauseSong: () => Promise<Reply | undefined>;
   close: () => void;
 }
 
@@ -119,5 +123,5 @@ export function connectEngine(address: Address): Engine {
   };
 
   startEffects.forEach(perform);
-  return { picture, connection, ready, command: (command) => answered({ Send: { command } }), save: answered, sent: (output) => answered({ Sent: { output } }), search: (text) => answered({ Search: { text } }), controls: (fixture) => answered({ Controls: { fixture } }), why: (channel) => answered({ Why: { channel } }), updateSources: () => answered("UpdateSources"), addFolder: (path) => answered({ AddFolder: { path } }), openSong: (song) => answered({ OpenSong: { song } }), close: () => send("close") };
+  return { picture, connection, ready, command: (command) => answered({ Send: { command } }), save: answered, sent: (output) => answered({ Sent: { output } }), search: (text) => answered({ Search: { text } }), controls: (fixture) => answered({ Controls: { fixture } }), why: (channel) => answered({ Why: { channel } }), updateSources: () => answered("UpdateSources"), addFolder: (path) => answered({ AddFolder: { path } }), openSong: (song) => answered({ OpenSong: { song } }), playSong: () => answered("PlaySong"), pauseSong: () => answered("PauseSong"), close: () => send("close") };
 }
