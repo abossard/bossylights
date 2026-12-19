@@ -6,6 +6,7 @@ Read `PRODUCT.md` and `GLOSSARY.md` before you work. `node harness/run.mjs plan-
 
 - Work on `main`. Do not make a branch or a worktree. Commit and push often.
 - All work happens in this checkout. Make no copy of the repository, no read copy of a file, and no target folder (`CARGO_TARGET_DIR`) or session folder of your own. Write scratch files only in `harness/out/` and build output only in the shared `target/`.
+- Exception: the on-demand mutation run uses the defaults of cargo-mutants and StrykerJS, with copies of the repository in temp folders (owner, 2026-12-19). The mutation step of each item stays in this checkout.
 - The plan and the state are in `plan/`: one folder for each item, and the parent folder of an item gives its state. `harness/plan.mjs` describes it.
 - A handover is a new file in `plan/handover/`, with the next number.
 - Do only what the item asks. Do not add documents, tools or checks that no item asks for.
@@ -48,3 +49,4 @@ This rule is very important.
 - All text for a person follows ASD-STE100: active voice, simple tenses, one topic for each sentence, short sentences.
 - Use one precise name for each thing, the name that a lighting designer uses. For example: UI, fixture, intensity, DMX output.
 - Do not put words from the code or the process into the UI.
+- Use the common verbs of engineering. A test that waits for an expected state that does not come "times out"; it does not "hang" ("hang" means a freeze). Do not use physical verbs, such as sit or hear, for abstract things.
