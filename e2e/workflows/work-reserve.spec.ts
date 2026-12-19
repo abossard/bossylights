@@ -246,6 +246,7 @@ async function pressOn(page: Page, answers: string[], fader: Locator, key: strin
 // The engine takes the start. The Strobe and the LED Matrix have no dimmer: their intensity stays full (HTP), and their colour goes in a straight line from Blue to Red.
 // The output sends each frame of the fade.
 test("record 14 cue stacks of the full rig and start them in Execute until the engine refuses a start for its work limit: the programmer still sets the intensity, the colour, the pan and the tilt of the full rig, a store of the colour palette goes to the running cue stacks, and Record of the full rig with 7 properties starts 9 new cue stacks, one after the other, with no refusal and no change at the output; after them the programmer still sets the full rig; a cue stack that the engine refused stays refused with an empty programmer, and starts when another cue stack stops; it starts again with a Fade in at the full room of the cue stacks, and the Strobe and the LED Matrix fade from Blue to Red in each frame", { tag: ["@WORK-RESERVE", "@FRAME-DELTA", "@RECORD-ROOM", "@DIMMERLESS-FADE"] }, async ({ page, engine: ENGINE, network, clock, recording, check }) => {
+  test.slow();
   const answers = answersOf(page);
   await page.goto(`/?engine=ws://${ENGINE}/api`);
   await expect(page.getByTestId("status")).toHaveText("connected");

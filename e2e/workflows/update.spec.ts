@@ -185,6 +185,7 @@ async function goTo(page: Page, engine: string, debug: Locator, from: number, to
 // Then one press on Undo gives Cue 2 and the Blue of Cue stack 2 their values from before the third Update, and Go and Back give these values again. Cue 1 keeps the value of the second Update.
 // The show file keeps each stored value: a new engine that opens a copy of it gives the same values at Cue 1, at Go to Cue 2, and in Cue stack 2.
 test("press Update in the programmer while it holds the intensity of the UV wash and the Blue of the Strobe: the list names the cue of Cue stack 1 and the cue of Cue stack 2 that control them, and stores nothing. After Confirm and Release the output gives the new values, Go and Back give the new value of the updated cue and the old value of the other cue, a second Update on the other cue changes only that cue, Undo after a third Update gives the cues their values from before it, and a new engine that opens the show file gives the same values", { tag: ["@UPDATE-CUE", "@UPDATE-UNDO"] }, async ({ page, engine: ENGINE, show, reopen, network, clock }, testInfo) => {
+  test.slow();
   await page.goto(`/?engine=ws://${ENGINE}/api`);
   await expect(page.getByTestId("status")).toHaveText("connected");
 
@@ -426,6 +427,7 @@ async function releaseBoth(page: Page) {
 // the palette Aim has its position from round 3, and Cue stack 1 refers to the palette Ocean again, so it gives the Green of round 1. The palettes and the cues are as after round 3.
 // The new engine gives the same values, and a new colour on Ocean changes Cue stack 1 too: that proves the reference, as a byte match of the old value does not.
 test("play a cue stack that refers to the colour palette Ocean and the position palette Aim, hold a colour and a position and press Update: the list names each palette with the cue and has the choices Change the palette and Only this cue. After Confirm, Change the palette gives each cue stack the new value, Only this cue gives only that cue its own value, Undo after the last Update gives the palette its old position and the cue its reference to the palette again, and a new engine that opens the show file gives the same values", { tag: ["@UPDATE-PALETTE", "@UPDATE-UNDO"] }, async ({ page, engine: ENGINE, show, reopen, network, clock }, testInfo) => {
+  test.slow();
   await page.goto(`/?engine=ws://${ENGINE}/api`);
   await expect(page.getByTestId("status")).toHaveText("connected");
 

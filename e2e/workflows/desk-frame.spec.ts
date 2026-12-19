@@ -391,6 +391,7 @@ const ONLY_EXECUTE: Regions = { Execute: [1, 1, 12, 8] };
 // LAYOUT-DATA (owner, 2026-12-14; A 67, A 78): a layout is data, with 12 columns, 8 rows and one region for each view. The desk draws each layout from it: the regions of the five layouts are on the screen, with the view Masters in Show.
 // A layout that the operator adds keeps the regions of the layout that showed, also for Show. The show file keeps them as data, and a copy of it gives the same regions on the screen. A press on a layout button changes no value.
 test("the bar holds Blackout, the layout buttons, Release and the Grand Master, and the line under it holds Arrange and Lock, in each layout, and a press on a layout button shows its layout only; one fixed region at the right edge shows the options of the tool that is on, in each layout, and the grid gets narrower with no view covered, and with no tool on no region shows; Running is a view of its own, and the options work in a layout with no Running; + adds a layout button that shows the stored views, Store layout stores the layout that shows in its place, and the show file keeps them; each layout has its regions on the grid of 12 columns and 8 rows, and a stored layout keeps them in the show file", { tag: ["@DESK-BAR", "@OPTIONS-SIDE", "@OPTIONS-EDGE", "@STORE-LAYOUT", "@LAYOUT-DATA", "@ARRANGE-SIZE", "@STORE-AGAIN", "@STACK-LABEL-FIT", "@ARRANGE-READ", "@SHOW-FILE-PANE", "@WHY-PANE", "@VIEW-HEAD"] }, async ({ page, engine: ENGINE, show, openShow }, testInfo) => {
+  test.slow();
   const udp = createSocket("udp4");
   await new Promise<void>((bound) => udp.bind(0, "127.0.0.1", bound));
   const to = `127.0.0.1:${udp.address().port}`;
@@ -1433,6 +1434,7 @@ const TOOL_EDGE: Record<(typeof EXECUTE_TOOLS)[number], Edge> = { Move: "paper",
 // TOOL-EDGE (owner, 2026-12-14; desk layout round 3; A 108): the edge of the desk shows the tool that is on. It is paper for Arrange, Move, Cue stack options and Used by, and red for Remove and Blackout. Blackout, latched with a tap or held with Space, is red over each tool, and the tool stays on under it.
 // The region at the right edge has a paper edge of 3 px at its left side. Remove is a red button. A press on a tool and on Blackout gives the same output as before: Blackout sets the Mover to 0 and the tool changes no value. Lock refuses Arrange: the edge stays with no colour.
 test("Arrange and Lock are in the line under the bar; with Arrange on, a cover on each view takes the press and the output continues; the Layout options change the size of the selected view by 1 cell for each press, with the neighbour giving its cell, the refusals, the free cells and the strip; Lock refuses Arrange and each change of the layout; each view fits the region that the operator gives it: Outputs in 3 columns with Save as…, the group master of Masters in 3 rows of 12, and a strip of 1 row of 12 in Execute, Masters and Running", { tag: ["@ARRANGE-SIZE", "@ARRANGE-READ", "@REGION-FIT", "@SHOW-FILE-PANE", "@VIEW-HEAD", "@ARRANGE-COVER", "@TOOL-EDGE"] }, async ({ page, engine: ENGINE }) => {
+  test.slow();
   const udp = createSocket("udp4");
   await new Promise<void>((bound) => udp.bind(0, "127.0.0.1", bound));
   const to = `127.0.0.1:${udp.address().port}`;
@@ -2217,6 +2219,7 @@ const GRID_LEAST: GridRow[] = [
 // Why in Stage is live: Cue stack 1 starts and Why names it, the Mover is at full; it stops and Why names Cue stack 2 again. A new engine that opens a copy of the show file shows Stage with Why in the same region, and Why asks for a channel again.
 // A press on 1/14 in Patch gives the same lines in Stage, and the Mover has the same DMX values as in the first engine.
 test("with Arrange on, the Layout options step the columns and rows of the layout that shows by 1 cell for each press, with free new columns and rows, the limits of 6 to 16 columns and 4 to 12 rows, the refusal of a step that cuts a view, and Lock; the output continues, and + keeps the grid in the show file", { tag: ["@LAYOUT-GRID", "@STORE-AGAIN", "@ARRANGE-READ", "@LAST-COLUMN-TEXT", "@SHOW-FILE-PANE", "@WHY-PANE", "@VIEW-HEAD", "@ARRANGE-COVER"] }, async ({ page, openShow }, testInfo) => {
+  test.slow();
   const udp = createSocket("udp4");
   await new Promise<void>((bound) => udp.bind(0, "127.0.0.1", bound));
   const to = `127.0.0.1:${udp.address().port}`;
@@ -2602,6 +2605,7 @@ const removeAnyOf = (page: Page) => edgeOf(page).getByRole("button", { name: /^(
 // The operator sets the Mover to full in Programmer: it stays at 255 in each step, and the output has the exact value after each press. A new engine that opens a copy of the show file has the same layouts, and the same DMX output.
 // STORED-GREEN (owner, 2026-12-14; A 111): Green shows what the desk stored. In Show file, "Autosave on" is green, before and after the show file opens again. A press on Store layout that the desk accepts shows the green words "Stored the layout NAME." in the line under the bar: with Arrange on and off, with and with no change, for a layout of the desk and for a stored layout. A press that the desk refuses shows no green, and the next press on a layout button or the next change of the layout takes the words away.
 test("Store layout stores the layout that shows in its place; + adds a layout with the next free number; the lit layout button has a mark while its layout has a change that is not stored; Rename, Reset layout and Remove layout work in the Layout options and are off where they cannot work; the layout buttons wrap to 2 lines; Lock refuses each change; the show file keeps them", { tag: ["@STORE-AGAIN", "@ARRANGE-READ", "@BAR-ROW", "@VIEW-HEAD", "@LAYOUT-BUTTON-EDGE", "@ARRANGE-COVER", "@TOOL-EDGE", "@STORED-GREEN"] }, async ({ page, engine: ENGINE, show, openShow }, testInfo) => {
+  test.slow();
   const udp = createSocket("udp4");
   await new Promise<void>((bound) => udp.bind(0, "127.0.0.1", bound));
   const to = `127.0.0.1:${udp.address().port}`;
@@ -3206,6 +3210,7 @@ function gridAfter(count: number): Grid {
 // A press on a layout button removes a change that was not stored: Undo gives it back and the layout that had it shows again. A press on a layout button that removes no change is no change.
 // A page that opens again has no change to undo. After 51 changes the desk keeps the last 50. A layout that the operator removes has no change in Undo, also not after "+" gives its number to a new layout.
 test("Undo in the line under the bar takes back the last change of the layout that shows, with Arrange on and off, and gives back a change that a press on a layout button removed; with no change it is off and says No change to undo; a refusal and a press that changes nothing are no change; the desk keeps the last 50 changes while it is open; Undo does not bring a removed layout back; Lock refuses Undo; the output continues", { tag: ["@LAYOUT-UNDO", "@ARRANGE-READ", "@VIEW-HEAD", "@LAYOUT-BUTTON-EDGE"] }, async ({ page, engine: ENGINE }) => {
+  test.slow();
   const udp = createSocket("udp4");
   await new Promise<void>((bound) => udp.bind(0, "127.0.0.1", bound));
   const to = `127.0.0.1:${udp.address().port}`;

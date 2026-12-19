@@ -270,6 +270,7 @@ async function recordCue(page: Page, engine: string, debug: Locator, fixture: st
 // (A 34) Move a button to another page as with MOVE in MagicQ: press Move and the button, press the tab of the other page, then a free cell.
 // A press on a tab does not end Move. The button keeps its size on the new page.
 test("Execute is a grid of 8 columns and 8 rows, and each new cue stack puts its button in the next free cell. Move a button to another cell and press it there: the output sends the values of the cue. The show file keeps the cell of each button", { tag: ["@EXEC-CELLS", "@EXEC-LAYOUT", "@EXEC-BUTTON-MODES", "@LONG-PRESS-VIRTUAL", "@BUTTON-GESTURE", "@TOOL-EDGE"] }, async ({ page, engine: ENGINE, show, openShow, reopen }, testInfo) => {
+  test.slow();
   const udp = createSocket("udp4");
   await new Promise<void>((bound) => udp.bind(0, "127.0.0.1", bound));
   const to = `127.0.0.1:${udp.address().port}`;
@@ -1394,6 +1395,7 @@ async function expectStartAt(desk: StartDesk, button: Locator, start: Start, fro
 // - Cue stack 1 starts on the next beat with a pos that is a multiple of 4: pos 4 after the change of track, and pos 56 after the change of tempo. It does not start on pos 3 or pos 55.
 //   Its first DMX frame is the first frame on the beat of the grid at that pos, or on the beat of VirtualDJ, and the grid is in 35 ms of the beat of VirtualDJ.
 test("Each button has the choice Start in the options of its cue stack: Now, Beat or Bar. A tap between beats starts the cue stack at the DMX output on the next beat or bar, and not before. Execute has the choice Tempo source: while it is Audio or VirtualDJ, two taps do not move the DMX frame in which a button starts on the beat, and with Number they do. The show file keeps the Start of each button and the Tempo source. A beat of Audio moves the grid at the next wake by half of its distance to the nearest beat, also before the time 0, and a button starts in the DMX frame on the next beat of that grid. A beat of VirtualDJ changes nothing while the source is Audio. With the kicks of a song and a wrong tempo number, a button starts on the beat of the song, and a kick between beats does not move the grid. With the Tempo source VirtualDJ and the beats of a recording of VirtualDJ, the tempo of the song is the start value until 2 beats came, the tempo is the bpm of each beat and not the time between the beats, a beat with change moves the grid at once, and a button starts in the DMX frame on the beat and on the bar of pos, across a change of track and a change of tempo", { tag: ["@BUTTON-START", "@SOURCE-CHOICE", "@SOURCE-BEATS", "@AUDIO-LOCK", "@VDJ-BEATS", "@START-AUDIO-SWITCH"] }, async ({ page, engine, clock, frames, network, reopen }, testInfo) => {
+  test.slow();
   const device = await network.plug("Strip");
   const output = () => frames().filter((frame) => frame.device === device.name);
   await page.goto(`/?engine=ws://${engine}/api`);

@@ -39,7 +39,9 @@ async function opened(address: string, ended: () => boolean): Promise<string> {
     .poll(async () => {
       if (ended()) throw new Error("the program ended before its engine answered");
       return query(address).then((picture) => picture.library, () => "Reading");
-    }, "the engine reads the fixture library")
+      // The start of the desktop app takes more than the default limit of an expect, so this wait has the limit of the test (D3, orchestrator 20, 2026-12-19).
+      // The item ENGINE-READY-EVENT replaces the poll: the start of an engine waits for the event "the library is read".
+    }, { message: "the engine reads the fixture library", timeout: test.info().timeout })
     .not.toBe("Reading");
   return address;
 }

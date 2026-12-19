@@ -181,7 +181,7 @@ async function degreesTo(fader: Locator, to: number) {
 // (A 31) Execute has the toggle button "Remove", as the REMOVE key of MagicQ. Press Remove, then the button of a cue stack: the desk removes the cue stack and
 // its cue, and the cell is free. When the cue stack runs, its channels go to the value below at once. After the press, Remove is not pressed.
 test("select a channel of a fixture on the universe grid and press Why: the Why view shows the playback, the cue stack and the cue that give the channel its DMX value. When two cue stacks set the channel, it shows the cue stack that has control at the output: the latest with the higher intensity, the High cue stack, and the latest for colour. When the cue refers to a colour palette or a position palette, it also names the palette. Each palette shows its Used by list, and Record and Remove change it", { tag: ["@WHY-CHANNEL", "@WHY-PALETTE", "@PALETTE-USED-BY", "@WHY-PANE", "@TOOL-EDGE", "@PROGRAMMER-PINK"] }, async ({ page, engine: ENGINE }) => {
-  test.setTimeout(0); // no requirement gives a time limit: the test runs 193 steps in about 26 s
+  test.slow();
   const udp = createSocket("udp4");
   await new Promise<void>((bound) => udp.bind(0, "127.0.0.1", bound));
   const to = `127.0.0.1:${udp.address().port}`;
@@ -744,6 +744,7 @@ async function recordCueInto(page: Page, engine: string, debug: Locator, n: numb
 // Cue stack 1 stays off, and Cue stack 1 plays from cue to cue on time (A 60). In the Hold of each cue Why names the button of Cue stack 2 in column 2, row 1, Cue stack 1, its cue and its palette:
 // Cue 1 with Orange, Cue 2 with Lime, Cue 3 with no palette, and Cue 1 with Orange again.
 test("record Cue stack 1 with three cues, Cue 1 at the colour palette Orange, Cue 2 at the colour palette Lime and the position palette Drums, Cue 3 at its own Red 50%, and set Cue timing: the Why view names the active cue and its palette at the start and after each press on Go and Back, and the cue with its own value shows no palette; set Chase timing: in the orders Loop, Ping-pong, Random and One time the Why view of the selected channel follows the cue at the output and its palette with no new press, also in the Fade out after Stop and after the last cue of One time, and also when an answer to the Why view comes late; record Cue stack 2 with its own Cue 1 and Cue timing, and its Cue 2 refers to Cue stack 1: after Go the Why view names the button of Cue stack 2 as the playback, and Cue stack 1, the cue of Cue stack 1 at the output and its palette, with no new press", { tag: ["@WHY-CUE-GO", "@WHY-CHASE-CUE", "@WHY-REFER-CUE"] }, async ({ page, engine: ENGINE, network, clock, recording, check }) => {
+  test.slow();
   // The output of OUT-DDP to a fake DDP device, in debug mode. The output is at rest. The mark keeps the patch and the output for the checks of the frames.
   // The connection of the desk goes through a slow connection that holds no answer until the test asks for it.
   const device = await network.plug("Strip");

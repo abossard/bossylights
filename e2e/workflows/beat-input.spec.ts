@@ -323,6 +323,7 @@ async function expectWaveAtAudioTempo(desk: Desk, after: number) {
 type Run = { rows: Array<{ t: number; channels: number[] }>; at: number; off: { rows: Array<{ t: number; channels: number[] }>; at: number } };
 
 test("With the tempo source Audio and the samples of the sound click_120 by engine time, a button with Start Beat starts in the DMX frame on the next click, within 35 ms of it, and a second engine with the same show gives equal DMX frames. With the switch Start on audio beats off it starts in the first frame after the press, FX still follow the beats of Audio, and the show file keeps the switch", { tag: ["@BEAT-CLICK-TRACK", "@START-AUDIO-SWITCH"] }, async ({ page, engine, frames, network, reopen }, testInfo) => {
+  test.slow();
   const device = await network.plug("Strip");
   const output = () => frames().filter((frame) => frame.device === device.name);
   await page.goto(`/?engine=ws://${engine}/api`);

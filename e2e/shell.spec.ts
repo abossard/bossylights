@@ -20,7 +20,7 @@ const ADDRESS = SHELL_ENGINE;
 
 /** Asks `probe` until its value is `ready`, and gives that value: the caller's expect compares it once. A probe that throws is
  * asked again. With `engine`, a wait for an engine the test has seen: it fails at once when the engine process ended. */
-async function until<T>(what: string, probe: () => T | Promise<T>, ready: (value: T) => boolean, { engine = false } = {}): Promise<T> {
+async function until<T>(what: string, probe: () => T | Promise<T>, ready: (value: T) => boolean, { engine = false, testLimit = false } = {}): Promise<T> {
   let last = "nothing yet";
   const matched: T[] = [];
   await expect
@@ -43,7 +43,9 @@ async function until<T>(what: string, probe: () => T | Promise<T>, ready: (value
       }
       if (over) throw new Error(`the engine ended: ${what}; last: ${last}`);
       return false;
-    }, what)
+      // A wait for the library of a starting engine can take more than the default limit of an expect: it has the limit of the test (D3, orchestrator 20, 2026-12-19).
+      // The item ENGINE-READY-EVENT replaces the poll: the start of an engine waits for the event "the library is read".
+    }, testLimit ? { message: what, timeout: test.info().timeout } : what)
     .toBe(true);
   return matched[0];
 }
@@ -118,6 +120,7 @@ const health = () =>
 const libraryRead = (): Promise<Library> =>
   until("the engine reads the shelf", () => api.query(ADDRESS).then((picture) => picture.library), (library) => library !== "Reading", {
     engine: true,
+    testLimit: true,
   });
 
 // However the test ended: no window, no engine on the test port and no data folder are left.

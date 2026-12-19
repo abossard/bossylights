@@ -4,8 +4,9 @@ import { query, sent } from "../api";
 import { expect, test } from "../engine";
 import { useLayout } from "../layout";
 
-// TEST-LIMITS-UI (DP10 monitoring, DP9 playback): no test and no wait of the browser tests has a time limit that no requirement gives.
-// Playwright gives a test a limit that only catches a hang, and no limit for an expect. A test file has no limit of its own, and a wait has no `timeout` option.
+// TEST-LIMITS-UI (DP10 monitoring, DP9 playback): the browser tests have the limits of Playwright, 30 s for a test and 5 s for an expect (owner, 2026-12-19).
+// A test that needs more time gets `test.slow()`. No test sets a limit of 0 or a number, and a wait has no `timeout` option. A wait for the library of a starting
+// engine has the limit of its test: `opened()` of `universe-default.spec.ts` and `libraryRead()` of `shell.spec.ts`, until the item ENGINE-READY-EVENT (D3, orchestrator 20, 2026-12-19).
 // A time that the product keeps stays: a fade time. The virtual clock of a test has no time of its own (CLOCK-CHECK-DELTAS):
 // `clock.advance` waits for the frames that each output wrote, by their count, and an unplugged device still fails it with the part of the lost frames.
 // A press in the UI still gives the same DMX values at the output: the operator finds a DDP device, adds its output and patches a dimmer at full, and waits with no limit.
@@ -28,8 +29,8 @@ const codeOf = (source: string) =>
     .map((line) => line.replace(/(^|\s)\/\/.*$/, "$1"))
     .join("\n");
 
-/** A limit of time of a test or of a wait: a call that sets the limit of a test or makes it slow, or an option of time, with a value that is not 0. */
-const LIMIT = /\b(?:test|testInfo)\.(?:setTimeout\(\s*(?!0\s*\))|slow\()|\btimeout\s*:\s*(?!0\b)[^\s,})]+/g;
+/** A limit of time of a test or of a wait that is not the default: a limit of a test with a number, also 0, or an option of time that is not the limit of the test. */
+const LIMIT = /\b(?:test|testInfo)\.setTimeout\(\s*\d[\d_]*\s*\)|\btimeout\s*:\s*(?!test\.info\(\)\.timeout\b)[^\s,})]+/g;
 
 /** The names of the shell test that race each wait against a deadline. */
 const HANG_NAMES = /\b(?:HANG_MS|TEARDOWN_MS|hangAt|inTime|deadline)\b/;
@@ -49,15 +50,15 @@ const TIMED = ["e2e/clock.spec.ts", "e2e/frames.spec.ts", "e2e/status.spec.ts", 
 const VIRTUAL = ["e2e/frames.spec.ts", "e2e/status.spec.ts"];
 
 test(
-  "no test and no wait of e2e/ has a time limit that no requirement gives: Playwright has a limit that only catches a hang for a test and no limit for an expect, and a press in the UI still gives the same DMX values at the output",
+  "the tests of e2e/ have the limits of Playwright: 30 s for a test and 5 s for an expect, no test sets a limit of 0 or a number, no wait has a limit of its own, and a press in the UI still gives the same DMX values at the output",
   { tag: ["@TEST-LIMITS-UI", "@CLOCK-CHECK-DELTAS"] },
   async ({ page, engine: ENGINE, network, clock }, testInfo) => {
-    // Playwright: the limit of a test is 30 minutes, a limit that only catches a hang (HANG-STOP). The limit of an expect is 0, which is no limit.
-    expect.soft(testInfo.project.timeout, "the limit of a test in playwright.config.ts").toBe(1_800_000);
-    expect.soft(testInfo.timeout, "the limit of this test").toBe(1_800_000);
-    expect.soft(readFileSync("playwright.config.ts", "utf8"), "playwright.config.ts sets the limit of an expect to 0").toMatch(/\bexpect\s*:\s*\{\s*timeout\s*:\s*0\s*,?\s*\}/);
+    // Playwright: the limits are its defaults (https://playwright.dev/docs/test-timeouts). playwright.config.ts sets no limit.
+    expect.soft(testInfo.project.timeout, "the limit of a test in playwright.config.ts").toBe(30_000);
+    expect.soft(testInfo.timeout, "the limit of this test").toBe(30_000);
+    expect.soft(codeOf(readFileSync("playwright.config.ts", "utf8")), "playwright.config.ts sets a limit").not.toMatch(/\btimeout\s*:/);
 
-    // Each file in e2e/ has no limit of time for a test and no option of time for a wait. Only a limit of 0 is there.
+    // Each file in e2e/ has no limit of a test with a number and no option of time for a wait.
     const files = sourcesIn("e2e");
     for (const file of files) {
       const found = [...codeOf(readFileSync(file, "utf8")).matchAll(LIMIT)].map((match) => match[0]);
