@@ -1,4 +1,4 @@
-import { createSignal, For, onCleanup, onMount, Show } from "solid-js";
+import { createMemo, createSignal, For, onCleanup, onMount, Show } from "solid-js";
 import type { Engine } from "./engine";
 import type { Reply } from "./engine-api";
 import { Button, Field, Item, offWith } from "./kit/index";
@@ -40,6 +40,24 @@ function songLength(ms: number): string {
   return `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}`;
 }
 
+/** The beats in a bar of the beat grid. */
+const BEATS_IN_BAR = 4;
+
+/**
+ * The bar and the beat of the beat grid `beats` at the Playhead `ms`, as `bar.beat`: the beat that began last, at or before `ms`. The first beat is bar 1, beat 1.
+ * `beats` has the time of each beat in ms, in order. `undefined` while no beat has begun: a song with no beat grid, or a Playhead before its first beat.
+ */
+function barBeat(beats: readonly number[], ms: number): string | undefined {
+  let begun = 0;
+  for (let end = beats.length; begun < end; ) {
+    const middle = (begun + end) >> 1;
+    if (beats[middle] <= ms) begun = middle + 1;
+    else end = middle;
+  }
+  if (begun === 0) return undefined;
+  return `${Math.floor((begun - 1) / BEATS_IN_BAR) + 1}.${((begun - 1) % BEATS_IN_BAR) + 1}`;
+}
+
 /**
  * The Song list: one item for each song, with its title and its length, in the order that the desk got them. A press on a song opens it (SONG-OPEN): the part Open song
  * above the list shows the open song with its title, its length and its Playhead. Play runs the Playhead on the time of the desk, and the show of the song plays
@@ -61,6 +79,11 @@ export function SongList(props: { engine: Engine; shows: () => boolean }) {
     return place === null || place === undefined ? undefined : songs()[place];
   };
   const playhead = () => props.engine.picture()?.open_song.playhead ?? 0;
+  /** The Bar . Beat of the open song at the Playhead, or `undefined` while the song has no beat grid. */
+  const barBeatText = createMemo(() => {
+    const song = opened();
+    return song === undefined ? undefined : barBeat(song.beats, playhead());
+  });
   /** Whether the Playhead runs. */
   const runs = () => props.engine.picture()?.open_song.runs ?? false;
   /** Sends each path to the engine, one after the other, so the new songs keep the order of the paths. Whether the engine added them all. */
@@ -110,8 +133,18 @@ export function SongList(props: { engine: Engine; shows: () => boolean }) {
             <>
               <strong>{song().title}</strong>
               <span>{songLength(song().length)}</span>
-              <small class="label" aria-hidden="true">Playhead</small>
-              <span role="timer" aria-label="Playhead">{songLength(playhead())}</span>
+              <span class="playhead">
+                <small class="label" aria-hidden="true">Playhead</small>
+                <span role="timer" aria-label="Playhead">{songLength(playhead())}</span>
+                <Show when={barBeatText()}>
+                  {(text) => (
+                    <>
+                      <small class="label" aria-hidden="true">Bar . Beat</small>
+                      <span role="timer" aria-label="Bar . Beat">{text()}</span>
+                    </>
+                  )}
+                </Show>
+              </span>
               <Button kind="toggle" label="Play" state={runs() ? "on" : "off"} {...offWith(off())} onPress={() => void transport("Play")} />
               <Button label="Pause" {...offWith(off())} onPress={() => void transport("Pause")} />
               <Show when={jumpField()} keyed>

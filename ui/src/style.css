@@ -519,6 +519,14 @@ main[data-edge="danger"]::after {
   overflow-wrap: anywhere;
 }
 
+/* The Playhead and the Bar . Beat of the open song: the time first, the bar and the beat beside it. */
+.playhead {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: var(--sp-1) var(--sp-3);
+}
+
 .song-titles {
   list-style: none;
   margin: 0;

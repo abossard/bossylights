@@ -10,7 +10,9 @@ Product terms only. A term is here when the operator sees it in the UI. Each ter
 | Arrange | The tool that changes the layout that shows: press Arrange, then a view or a free cell. Each view stays live and the output continues. | none |
 | Attribute | One kind of control on a fixture: intensity, colour, position, beam or gobo. | Channel type |
 | Back | Return to the cue before, in a cue stack with cue timing. | Previous cue |
+| Bar . Beat | The bar, then the beat, of the beat grid at the Playhead, as two numbers with a dot: 2.1 is bar 2, beat 1. Bar 1 is the first beat of the beat grid. A bar has 4 beats. The part Open song shows it beside the Playhead, in its own element. A song with no beat grid shows none. It helps to find a place; the time is the place. | none |
 | Base value | The value that a channel has without the FX. | none |
+| Beat grid | The beats and bars of a song: the time of each beat from the start of the song. The first beat is bar 1. A song has no beat grid until its analysis stores one. It is only a helper: it moves no Playhead and no cue. | Beat grid (VirtualDJ) |
 | Beat offset | The time in ms that moves the beat grid of the Tempo source Audio. A positive value moves the grid later. You type it in the field Beat offset in Execute, from -200 to 200 ms in steps of 1 ms. Its first value is 0 ms. It changes no tempo. | none |
 | Blackout | The intensity of all fixtures goes to zero. Fog, positions and wheels stay as they are. | Blackout |
 | Button | A control in Execute that starts or stops a cue stack. | Button |
@@ -83,7 +85,7 @@ Product terms only. A term is here when the operator sees it in the UI. Each ter
 | Pixel panel | A grid of pixels with columns and rows. | RGB Panel |
 | Play | The button of the open song in the layout Song. A press runs the Playhead from its place on the time of the desk. The cue of the song at the Playhead plays. Play shows pressed while the Playhead runs. | Play |
 | Playback | A button or a fader in Execute that plays one cue stack. | Button, Slider |
-| Playhead | The place in the open song, as a time in minutes and seconds. It is at the start, 0:00, when a song opens. Play runs it and Pause holds it. Jump sets it to a time that you type. Only a time moves it: the time of the desk, or a time that you type. A beat or a bar does not move it. | Cursor |
+| Playhead | The place in the open song, as a time in minutes and seconds. It is at the start, 0:00, when a song opens. Play runs it and Pause holds it. Jump sets it to a time that you type. Only a time moves it: the time of the desk, or a time that you type. A beat or a bar does not move it. The part Open song also shows the Bar . Beat of the beat grid at the Playhead, beside the time and not in it: the time stays first. | Cursor |
 | Press | The setting of a button for what a press on it does: Hybrid, Toggle or Flash. | On button press |
 | Priority | The rule that selects one value when two or more cue stacks set the same channel. | HTP, LTP |
 | Priority level | Low, Normal or High. A cue stack on a higher level has control over a cue stack on a lower level. | none |
