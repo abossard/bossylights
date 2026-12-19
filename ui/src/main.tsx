@@ -281,7 +281,7 @@ function App() {
             <Why engine={engine} channel={channel[0]()} />
           </Pane>
           <Pane view="Song list">
-            <SongList engine={engine} />
+            <SongList engine={engine} shows={() => regionOf(shown(), "Song list") !== undefined} />
           </Pane>
           <Pane view="Programmer">
             <Programmer engine={engine} selection={[selection, setSelection]} fade={fade} updated={undo.updated} />

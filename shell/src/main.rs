@@ -125,7 +125,11 @@ fn main() {
                 None => window,
                 Some(policy) => window.background_throttling(policy),
             };
-            window.build()?;
+            let window = window.build()?;
+            // A path of this computer names a file on the engine only for a local engine.
+            if address.ip().is_loopback() {
+                pass_drops(&window);
+            }
             Ok(())
         })
         .build(tauri::generate_context!())
@@ -147,6 +151,29 @@ fn main() {
         #[cfg(not(target_os = "macos"))]
         let _ = (app, event);
     });
+}
+
+/// Gives the page the paths of each drop of files on the window. A browser gives a page no file
+/// path for a drop.
+fn pass_drops(window: &tauri::WebviewWindow) {
+    let page = window.clone();
+    window.on_window_event(move |event| {
+        if let tauri::WindowEvent::DragDrop(tauri::DragDropEvent::Drop { paths, .. }) = event
+            && let Err(error) = page.eval(drop_script(paths))
+        {
+            eprintln!("bossylights: the drop could not reach the page: {error}");
+        }
+    });
+}
+
+/// What the page runs for a drop of the files at `paths`: the event `bossylights-drop` on its
+/// window, with the paths in `detail.paths`. A page that takes the event stops it. A calculation.
+fn drop_script(paths: &[PathBuf]) -> String {
+    let paths: Vec<_> = paths.iter().map(|path| path.to_string_lossy()).collect();
+    format!(
+        "window.dispatchEvent(new CustomEvent(\"bossylights-drop\", {{ detail: {{ paths: {} }}, cancelable: true }}));",
+        serde_json::Value::from(paths)
+    )
 }
 
 /// Shows the window, out of the Dock if minimised, and gives it the keyboard.

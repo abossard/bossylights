@@ -23,6 +23,11 @@ import { barOf, checkLayout, useLayout } from "../layout";
 // in the same read as the audio hash: the same folder again makes no new hash, and a show file that opens makes none.
 // The test asserts no absolute number for time or speed: it compares the length of a song with the length of its copy with other tags, and with the length of a file with the audio twice.
 // The test asserts no number for time or speed. It counts only the hashes that the engine made (`load.audio_hash` of the picture).
+// SONG-DROP (owner, 2026-12-17; FSM.md Q2; A 166): a drop of audio files on the Song list adds them, as Add folder does. A file that the list has already is not added again.
+// A browser gives no file path for a drop, so the shell passes the paths of its window drop to the page as the event `bossylights-drop` on `window` (`detail.paths`).
+// The Song list takes the event while it shows, and sends each path to the engine with the request of Add folder. The test makes the event in the page, as the shell does.
+// The test drops 2 files in the last step: a copy of a song of the list with other tags, and a song that the list has not. It reads one new song at the end of the list, also after Save as and open,
+// and a second drop of the same 2 files adds no song to the engine that opened the show file.
 // The output sends universe 1 of the garage rig by DDP, and the operator sets the Mover to full in the programmer: the output keeps this value while the engine reads the songs.
 
 const MUSIC = resolve(".music");
@@ -121,6 +126,25 @@ async function readSongs(page: Page) {
 /** The length in seconds of each song of `songs`, by its title. */
 const lengthsOf = (songs: { title: string; seconds: number }[]) => Object.fromEntries(songs.map(({ title, seconds }) => [title, seconds]));
 
+/** The drop of files on the window: the shell gives the page the event `bossylights-drop` with the paths in `detail.paths` (A 166). The Song list takes the event: it stops it. */
+async function dropFiles(page: Page, paths: string[]) {
+  const taken = await page.evaluate((paths) => !window.dispatchEvent(new CustomEvent("bossylights-drop", { detail: { paths }, cancelable: true })), paths);
+  expect(taken, "the Song list takes the drop of the shell: it stops the event bossylights-drop").toBe(true);
+}
+
+/** The operator saves the show with "Save as…" in Show file, and the file at `saved` holds `title`. */
+async function saveShowAs(page: Page, saved: string, title: string) {
+  await useLayout(page, "Outputs");
+  const showFile = page.getByRole("region", { name: "Show file", exact: true });
+  await showFile.getByRole("button", { name: "Save as…", exact: true }).click();
+  await showFile.getByRole("textbox", { name: "New file on the engine", exact: true }).fill(saved);
+  await showFile.getByRole("button", { name: "Save here", exact: true }).click();
+  await expect(showFile.getByRole("textbox", { name: "New file on the engine", exact: true })).toHaveCount(0);
+  await expect(showFile.getByRole("alert")).toHaveCount(0);
+  await expect(showFile.getByRole("status")).toHaveText("Autosave on");
+  await expect.poll(() => existsSync(saved) && readFileSync(saved, "utf8").includes(title)).toBe(true);
+}
+
 /** Opens the desk page again at `engine` and shows the layout Song. The page then reads the songs that the engine holds now. */
 async function openSongs(page: Page, engine: string) {
   await page.goto(`/?engine=ws://${engine}/api`);
@@ -134,7 +158,7 @@ async function openSongs(page: Page, engine: string) {
   await expect(songListOf(page)).toBeVisible();
 }
 
-test("The operator opens the layout Song and sees the Song list. A folder adds each audio file once: a file of a folder with the same audio hash as a song of the list is not added again, also from another folder and after the show file opens again. The show file keeps the list", { tag: ["@SONG-ADD-FOLDER", "@SONG-TITLE-LENGTH"] }, async ({ page, engine, openShow }, testInfo) => {
+test("The operator opens the layout Song and sees the Song list. A folder adds each audio file once: a file of a folder with the same audio hash as a song of the list is not added again, also from another folder and after the show file opens again. The show file keeps the list. A drop of 2 files on the Song list adds the new song and not the copy of a song of the list, also after save and open", { tag: ["@SONG-ADD-FOLDER", "@SONG-TITLE-LENGTH", "@SONG-DROP"] }, async ({ page, engine, openShow }, testInfo) => {
   const udp = createSocket("udp4");
   await new Promise<void>((bound) => udp.bind(0, "127.0.0.1", bound));
   const to = `127.0.0.1:${udp.address().port}`;
@@ -258,6 +282,48 @@ test("The operator opens the layout Song and sees the Song list. A folder adds e
     expect(changed.seconds, "the copy of Purple Hat with other tags has the length of its original").toBe(lengths[TAG_TITLES[0]]);
     expect(noTitle.seconds, "the copy of Cola with no title has the length of its original").toBe(lengths[TAG_TITLES[1]]);
     expect(Math.abs(twice.seconds - 2 * lengths[TAG_TITLES[0]]), "the file with the audio two times is twice as long, to 2 seconds").toBeLessThanOrEqual(2);
+
+    // The operator drops 2 files on the Song list of the third engine, which has 3 songs: a copy of Cola with other tags, and Deep Control, which the list has not.
+    // The copy is not added again. Deep Control is one new song at the end of the list, with its title and its length. The engine hashes each of the 2 files once.
+    await openSongs(page, third);
+    const droppedFolder = testInfo.outputPath("dropped");
+    mkdirSync(droppedFolder, { recursive: true });
+    const COLA_DROPPED = "CamelPhat - Cola (dropped copy with other tags).mp3";
+    copyWithOtherTags(COLA, droppedFolder, COLA_DROPPED);
+    const dropped = [join(droppedFolder, COLA_DROPPED), join(MUSIC, DEEP_CONTROL)];
+    const before = await readSongs(page);
+    expect(before.map(({ title }) => title), "the Song list of the third engine before the drop").toEqual([OTHER_TITLE, NO_TITLE_FILE, TWICE_TITLE]);
+    const hashesDrop = await hashesOf(third);
+    await dropFiles(page, dropped);
+    await expect.poll(async () => (await hashesOf(third)) - hashesDrop, { message: "the engine hashed each of the 2 dropped files once" }).toBe(2);
+    await expect(songsOf(page), "the drop adds one new song").toHaveCount(4);
+    await moverAtFull(third, "after the drop");
+    const after = [...before, { title: TAG_TITLES[2], seconds: lengths[TAG_TITLES[2]] }];
+    expect(await readSongs(page), "the new song is at the end of the list, with its title and its length, and the copy of Cola is not added").toEqual(after);
+    await openSongs(page, third);
+    expect(await readSongs(page), "the drop adds nothing more").toEqual(after);
+
+    // The operator saves the show and the desk opens a copy of it in a new engine: the Song list has the same 4 songs, and the engine reads no audio file to show them.
+    const savedDrop = testInfo.outputPath("dropped.bossylights");
+    await saveShowAs(page, savedDrop, TAG_TITLES[2]);
+    await moverAtFull(third, "after Save as of the drop");
+    const copyDrop = testInfo.outputPath("dropped-opened.bossylights");
+    copyFileSync(savedDrop, copyDrop);
+    const fourth = await openShow(copyDrop);
+    await expect.poll(() => levels(fourth), { message: "The fourth engine sends the output of the show file, with the Mover at rest" }).toEqual(levelsOf(0));
+    await openSongs(page, fourth);
+    expect(await readSongs(page), "the Song list after the show file with the drop opens again").toEqual(after);
+    expect(await hashesOf(fourth), "the fourth engine reads no audio file to show the titles and the lengths").toBe(0);
+    await moverToFull(page, fourth);
+
+    // The same drop on the fourth engine: the engine hashes the copy of Cola, and the list keeps its 4 songs. The show file keeps the audio hash of each song.
+    await openSongs(page, fourth);
+    const hashesFourth = await hashesOf(fourth);
+    await dropFiles(page, dropped);
+    await expect.poll(async () => (await hashesOf(fourth)) - hashesFourth, { message: "the engine hashed the dropped copy of Cola" }).toBeGreaterThanOrEqual(1);
+    await moverAtFull(fourth, "in the fourth engine after the drop");
+    await openSongs(page, fourth);
+    expect(await readSongs(page), "the same drop adds no song after the show file opens again").toEqual(after);
   } finally {
     udp.close();
   }

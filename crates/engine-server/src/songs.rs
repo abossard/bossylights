@@ -1,7 +1,7 @@
 //! The Song list: the songs that the desk knows (SONG-ADD-FOLDER).
 //!
 //! ```text
-//! AddFolder { path } --> worker --> blocking pool: each MP3 file of the folder, by file name
+//! AddFolder { path } --> worker --> blocking pool: each MP3 file of the folder, by file name (or the file)
 //!                                      --> its audio hash, title and length (`hashes.rs`: one read, none for a file that did not change)
 //!                      --> an edit turn at the front: a hash that a song of the list has adds no song,
 //!                                                     a new song goes last --> watch --> each picture
@@ -88,13 +88,13 @@ impl Songs {
     }
 }
 
-/// Adds each MP3 file of `folder` to the Song list of `api`, as [`read_folder`] and
+/// Adds each MP3 file of `path` to the Song list of `api`, as [`read_path`] and
 /// [`Songs::add`] say. The files are read on the blocking pool. The list changes under an edit
 /// turn, so the last save of the show has each song that an answer told.
-pub(crate) async fn add_folder(api: &Arc<Api>, folder: String) -> Outcome {
+pub(crate) async fn add_folder(api: &Arc<Api>, path: String) -> Outcome {
     let reading = Arc::clone(api);
     let read =
-        tokio::task::spawn_blocking(move || read_folder(&reading.hashes, Path::new(&folder))).await;
+        tokio::task::spawn_blocking(move || read_path(&reading.hashes, Path::new(&path))).await;
     let Ok((found, unread)) = read else {
         return Outcome::Failed;
     };
@@ -109,20 +109,26 @@ pub(crate) async fn add_folder(api: &Arc<Api>, folder: String) -> Outcome {
     unread.map_or(Outcome::Added, Outcome::Unread)
 }
 
-/// The song of each MP3 file of `folder`, by file name. A file that it cannot read adds no song,
-/// and the other files go on: the first one that failed is the second part of the answer. Blocks:
-/// call it on the blocking pool.
-fn read_folder(hashes: &Hashes, folder: &Path) -> (Vec<Song>, Option<Unread>) {
-    let listed = fs::read_dir(folder).and_then(|entries| {
-        entries
-            .map(|entry| entry.map(|entry| entry.path()))
-            .collect::<io::Result<Vec<PathBuf>>>()
-    });
-    let mut files = match listed {
+/// The files that `path` names: the files of the folder when it is a folder (a drop of files
+/// gives paths of files), else the file itself.
+fn files_of(path: &Path) -> io::Result<Vec<PathBuf>> {
+    if !fs::metadata(path)?.is_dir() {
+        return Ok(vec![path.to_owned()]);
+    }
+    fs::read_dir(path)?
+        .map(|entry| entry.map(|entry| entry.path()))
+        .collect()
+}
+
+/// The song of each MP3 file that `path` names, by file name. A file that it cannot read adds no
+/// song, and the other files go on: the first one that failed is the second part of the answer.
+/// A file that is not an MP3 file adds no song. Blocks: call it on the blocking pool.
+fn read_path(hashes: &Hashes, path: &Path) -> (Vec<Song>, Option<Unread>) {
+    let mut files = match files_of(path) {
         Ok(files) => files,
         Err(error) => {
             let unread = Unread {
-                path: folder.to_owned(),
+                path: path.to_owned(),
                 error,
             };
             return (Vec::new(), Some(unread));

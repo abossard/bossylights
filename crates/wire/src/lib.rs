@@ -17,7 +17,7 @@
 //! | `{"Why": {"channel": {"universe": ..., "address": ...}}}` | `{"Why": {"channel": ..., "origin": ...}}`: what gives the channel its value at the output now, or `NoSuchUniverse`, `NoSuchAddress` |
 //! | `"UpdateSources"` | `{"UpdateSources": {"sources": [...]}}`: for each value that the programmer holds, the light, the property, the cue that gives the value below the programmer and the number of the palette that the cue refers to for a colour or a position, in the order of the cue stacks and of their cues |
 //! | `{"AudioHash": {"path": ...}}` | `{"AudioHash": {"hash": ...}}`: the audio hash of the file at `path`, 64 lowercase hex characters, or `{"AudioHashFailed": {"with": ...}}` when the engine cannot read the file. The engine reads a file only when its path and its file change time are new. The picture reports the time of each hash in `load` |
-//! | `{"AddFolder": {"path": ...}}` | `"Accepted"` when the engine read each file of the folder, or `{"AddFolderFailed": {"with": ...}}` when it could not read the folder or one of its files. The engine adds each MP3 file of the folder, in the order of the file names, to the Song list, except a file with the audio hash of a song of the list. A file that it cannot read adds no song, and the other files are still added. The picture has the Song list in `songs`: for each song its path, its audio hash, its title (the title in the tag of the file, or the name of the file), its length in ms and its beats |
+//! | `{"AddFolder": {"path": ...}}` | `"Accepted"` when the engine read each file of the folder, or the file, or `{"AddFolderFailed": {"with": ...}}` when it could not read the folder, the file or one of the files of the folder. The engine adds each MP3 file of the folder, in the order of the file names, or the MP3 file at `path`, to the Song list (a drop of files on the Song list sends the path of each file), except a file with the audio hash of a song of the list. A file that it cannot read adds no song, and the other files are still added. The picture has the Song list in `songs`: for each song its path, its audio hash, its title (the title in the tag of the file, or the name of the file), its length in ms and its beats |
 //! | anything else | `{"Refused": {"reason": "NotACommand"}}` |
 
 #![cfg_attr(not(any(test, feature = "ts")), no_std)] // the TypeScript types may use std
@@ -116,7 +116,8 @@ pub enum Request {
     UpdateSources,
     /// The audio hash of the file at `path` (FR10, DP10: monitoring).
     AudioHash { path: String },
-    /// Adds each audio file of the folder at `path` to the Song list (SONG-ADD-FOLDER).
+    /// Adds each audio file of the folder at `path`, or the audio file at `path`, to the Song list
+    /// (SONG-ADD-FOLDER, SONG-DROP).
     AddFolder { path: String },
 }
 
