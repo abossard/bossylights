@@ -783,6 +783,8 @@ function makeHarness(root) {
     s.tally[s.phase === "scout" ? "scout" : "workers"] += u.W;
     s.tally.orchestrator += o.W;
     s.tally.calls += u.calls + u.agentCalls + o.calls;
+    // The W of each step of the mutation route goes into the run line of the next mutation run.
+    if (s.handBack?.cause === "mutants") s.mutantsW = (s.mutantsW ?? 0) + u.W;
     log(`${id} ${s.phase} ${s.attempt} usage: ${u.models.join(", ") || "no transcript"}, calls ${u.calls}+${u.agentCalls}, in ${k(u.input)}, out ${k(u.output)}, cache read ${k(u.cacheRead)}, cache write ${k(u.cacheWrite)}, W ${k(u.W)}, ctxMax ${k(u.ctxMax)}, prologue ${u.prologue}, cause ${s.cause ?? "first"}, minutes ${Math.round((Date.now() - Date.parse(s.since ?? "")) / 60_000)}`);
     log(`${id} ${s.phase} ${s.attempt} orchestrator: calls ${o.calls}, W ${k(o.W)}, ctxMax ${k(o.ctxMax)}`);
     const to = (phase, extra = {}) => { Object.assign(s, { phase, since: new Date().toISOString(), feedback: "This is the first try.", fresh: true, cause: "first" }, extra); saveState(s); return step(s); };
@@ -796,15 +798,22 @@ function makeHarness(root) {
       return to("review", { treeAtReview: tree(), reviews: 0, ...extra, ...(feedback ? { feedback } : {}) });
     };
     const retry = (why, phase = s.phase, cause = "guard") => {
-      if (s.attempt >= config.attempts) return block(s, `Not done after ${s.attempt} tries.\n${why}`);
+      // The mutation route and its guard retries have a limit of their own, so the item keeps its tries for the review (orchestrator 20, 2026-12-19).
+      if (s.handBack?.cause === "mutants") {
+        if ((s.mutantTries ?? 0) >= config.mutants.attempts) return block(s, `The mutation tests are not done after ${s.mutantTries} tries of the test agent.\n${why}`);
+        s.mutantTries = (s.mutantTries ?? 0) + 1;
+      } else if (s.attempt >= config.attempts) return block(s, `Not done after ${s.attempt} tries.\n${why}`);
+      else s.attempt += 1;
       // A new try goes to the agent that did the work before, so its context stays warm.
-      Object.assign(s, { attempt: s.attempt + 1, fresh: false, phase, since: new Date().toISOString(), feedback: why, cause });
+      Object.assign(s, { fresh: false, phase, since: new Date().toISOString(), feedback: why, cause });
       saveState(s);
       return step(s);
     };
     // The check of the code: the guard, the full test run, then the mutation tests of the crates that the item changes (owner, 2026-12-18).
-    // A mutant that survives goes to the test agent. W is the W of the step of the test agent before this check.
-    const checkCode = (W = 0) => {
+    // A mutant that survives goes to the test agent. W is the sum of the steps of the test agent since the last mutation run.
+    const checkCode = () => {
+      const W = s.mutantsW ?? 0;
+      delete s.mutantsW;
       let why = guard(s), cause = "guard";
       const started = Date.now();
       if (!why) { const g = gate(id); s.tally.bypasses += g.bypasses ?? 0; s.flaky = g.flaky ?? []; if (!g.ok) ({ why, cause = "guard" } = g); }
@@ -913,7 +922,7 @@ function makeHarness(root) {
       const back = s.handBack, feedback = back?.feedback ?? "The test agent changed the locked tests, as the owner allowed. Finish the item. The full test run must pass.";
       delete s.handBack;
       // After the mutants that survived, the test agent changed only tests: the script checks the code again, with no build agent.
-      if (back?.cause === "mutants") { Object.assign(s, { lockText: read(locksPath), files: testFiles(id) }); return checkCode(u.W); }
+      if (back?.cause === "mutants") { Object.assign(s, { lockText: read(locksPath), files: testFiles(id) }); return checkCode(); }
       return to("write-code", { attempt: back ? s.attempt : 1, fresh: !back, files: testFiles(id), lockText: read(locksPath), feedback, cause: back?.cause ?? "owner" });
     }
 
@@ -937,11 +946,11 @@ function makeHarness(root) {
         return to("review", { reviews: s.reviews + 1 });
       }
       if (answer.verdict !== "pass") {
-        // A blocker in a test goes to the test agent, because the build agent cannot change a test.
+        // A blocker in a test or in the exclude list of the mutation tests goes to the test agent, because the build agent cannot change them.
         const blockers = (answer.findings ?? []).filter((f) => f.severity === "blocker");
         const list = (fs) => fs.map((f) => `- ${f.file ?? ""}: ${f.text}`).join("\n");
         if (testOnly(id)) return retry(`The review found blockers. Repair each one.\n${list(blockers)}`, "write-tests", "review");
-        const inTest = blockers.filter((f) => (f.file ?? "").startsWith(`${config.testDir}/`)), rest = blockers.filter((f) => !inTest.includes(f));
+        const inTest = blockers.filter((f) => TESTS.test(f.file ?? "") || (f.file ?? "").startsWith(".cargo/mutants.toml")), rest = blockers.filter((f) => !inTest.includes(f));
         if (!inTest.length) return retry(`The review found blockers. Repair each one.\n${list(blockers)}`, "write-code", "review");
         if (rework(id)) return block(s, `The review found blockers in a test, and this item changes no test. The owner decides.\n${list(inTest)}`);
         s.handBack = { cause: "review", feedback: rest.length ? `The test agent repaired the blockers of the review in the test. The review also found these blockers. Repair each one.\n${list(rest)}` : "The test agent repaired the blockers of the review in the test. Make the full test run pass with the changed test." };

@@ -203,7 +203,7 @@ function makeRepo(items, scenario) {
   // The tests keep a scout in the GitHub Copilot CLI, so its code stays tested; the project runs the scout in Claude Code.
   const real = JSON.parse(readFileSync(join(HERE, "config.json"), "utf8"));
   const config = { ...real, roles: { ...real.roles, scout: { model: "gpt-6.2-sol", effort: "xhigh" } }, first: [], sequence: ["Workflows", "Harness"], needsTest: ["Workflows"], owner: ["NIGHT"], mayChangeGate: [], external: [], sizeOf: {}, before: {}, gate: ["node check.mjs"], itemTest: "node check.mjs {files}", results: "test-results/results.json", transcripts: join(base, "transcripts"), scoutTranscripts: join(base, "copilot"), triage: "node check.mjs {tests}", rustTriage: "node rust.mjs {rerun} -- --exact {tests}", reworkGate: ["node rust.mjs"], rustTest: "node rust.mjs {crate} {targets}",
-    mutants: { list: "node mutants.mjs --list {diff}", run: "node mutants.mjs {diff} {out}" } };
+    mutants: { ...real.mutants, list: "node mutants.mjs --list {diff}", run: "node mutants.mjs {diff} {out}" } };
   writeFileSync(join(root, "harness/config.json"), JSON.stringify(config));
   writeFileSync(join(root, "check.mjs"), CHECK);
   writeFileSync(join(root, "rust.mjs"), RUST);
@@ -756,6 +756,9 @@ for (const c of cases) {
 }
 
 // The step commands: a session gets each step with `start-next-item` and reports with `check-answer`. The test does the work of the sessions.
+// A transcript of the test agent in a change-locked-tests step: one model call with this count of output tokens, so its W is 5 x out.
+const used = (out) => [{ type: "user", timestamp: "2099-01-01T00:00:00Z", message: { content: "harness/out/FIRST/change-locked-tests-prompt.md" } },
+  { type: "assistant", timestamp: "2099-01-01T00:00:01Z", message: { id: `out-${out}`, model: "claude-sonnet-5-5", content: [], usage: { input_tokens: 0, output_tokens: out } } }].map((e) => JSON.stringify(e)).join("\n");
 const spec = { "e2e/workflows/first.spec.ts": 'impl-FIRST\n"@FIRST"' };
 const steps = [
   {
@@ -812,14 +815,14 @@ const steps = [
       assert.match(r.git("log --format=%b -1"), /^Tokens: W 0k \(workers 0k, scout 0k, orchestrator 0k\), calls 0, bypasses 0$/m);
     },
   },
-  {
-    name: "a blocker of the review in a test goes to the test agent, and then to the warm build agent",
+  ...["e2e/workflows/first.spec.ts", "crates/rig/tests/kill.rs", ".cargo/mutants.toml"].map((file) => ({
+    name: `a blocker of the review in ${file} goes to the test agent, and then to the warm build agent`,
     work: [
       { want: { phase: "scout" } },
       { want: { phase: "size-item" }, answer: { slices: [{ name: "FIRST", text: "one", size: "normal" }] } },
       { want: { phase: "write-tests" }, files: spec },
       { want: { phase: "write-code", attempt: 1 }, files: { "impl-FIRST": "x" } },
-      { want: { phase: "review" }, answer: { verdict: "fail", findings: [{ severity: "blocker", file: "e2e/workflows/first.spec.ts", text: "No check of the fade." }, { severity: "blocker", file: "ui/src/Execute.tsx", text: "Fixed value." }] } },
+      { want: { phase: "review" }, answer: { verdict: "fail", findings: [{ severity: "blocker", file, text: "No check of the fade." }, { severity: "blocker", file: "ui/src/Execute.tsx", text: "Fixed value." }] } },
       { want: { phase: "change-locked-tests", worker: "Test", attempt: 2, fresh: false } },
       { want: { phase: "write-code", attempt: 2, fresh: false } },
       { want: { phase: "review" }, answer: { verdict: "pass", findings: [] } },
@@ -830,7 +833,7 @@ const steps = [
       assert.doesNotMatch(readFileSync(join(r.root, "harness/out/FIRST/change-locked-tests-prompt.md"), "utf8"), /Fixed value\./);
       assert.match(readFileSync(join(r.root, "harness/out/FIRST/write-code-prompt.md"), "utf8"), /Fixed value\./);
     },
-  },
+  })),
   {
     name: "a test_wrong answer of the build agent goes once to the test agent and back to the warm build agent, and a second one blocks the item",
     work: [
@@ -991,15 +994,24 @@ const steps = [
   // The mutation tests of the crates run after the full test run of the code (owner, 2026-12-18).
   ...[
     {
-      name: "a mutant that survives goes to the test agent, and a module test or a reason in the exclude list ends it",
+      name: "a mutant that survives goes to the test agent, a module test or a reason in the exclude list ends it, the run line has the W of each step of the route, and the review keeps the tries of the item",
       code: { "crates/rig/src/lib.rs": "mutant flip\nmutant drop\nmutant same\n" },
       then: [
-        { want: { phase: "change-locked-tests", worker: "Test", attempt: 2, fresh: false }, files: { "crates/rig/tests/kill.rs": "flip drop", ".cargo/mutants.toml": "exclude_re = [\n  # The same answer for each input.\n  'same',\n]\n" } },
+        { want: { phase: "change-locked-tests", worker: "Test", attempt: 1, fresh: false }, files: { "crates/rig/tests/kill.rs": "sleep", "../transcripts/test-1.jsonl": used(2000) } },
+        { want: { phase: "change-locked-tests", worker: "Test", attempt: 1, fresh: false }, files: { "crates/rig/tests/kill.rs": "flip drop", ".cargo/mutants.toml": "exclude_re = [\n  # The same answer for each input.\n  'same',\n]\n", "../transcripts/test-1.jsonl": null, "../transcripts/test-2.jsonl": used(3000) } },
+        { want: { phase: "review" }, answer: { verdict: "fail", findings: [{ severity: "blocker", file: "ui/src/Execute.tsx", text: "Fixed value." }] } },
+        { want: { phase: "write-code", attempt: 2, fresh: false } },
         { want: { phase: "review" }, answer: { verdict: "pass", findings: [] } },
         { want: { result: "done" } },
       ],
-      log: [/FIRST mutants: mutants 3, caught 0, survived 3, unviable 0, equivalent 0, minutes 0, W 0k\n/, /FIRST mutants: mutants 2, caught 2, survived 0, unviable 0, equivalent 1, minutes 0, W 0k\n/],
+      log: [/FIRST mutants: mutants 3, caught 0, survived 3, unviable 0, equivalent 0, minutes 0, W 0k\n/, /FIRST mutants: mutants 2, caught 2, survived 0, unviable 0, equivalent 1, minutes 0, W 25k\n/],
+    },
+    {
+      name: "the mutation route blocks the item after its own limit of tries",
+      code: { "crates/rig/src/lib.rs": "mutant flip\nmutant drop\nmutant same\n" },
+      then: [1, 2, 3].map(() => ({ want: { phase: "change-locked-tests", attempt: 1 } })).concat({ want: { result: "blocked" } }),
       prompt: ["change-locked-tests", /The tests of its crate pass with each of these mutants:\n- crates\/rig\/src\/lib\.rs:1:1: replace flip\n- crates\/rig\/src\/lib\.rs:2:1: replace drop\n- crates\/rig\/src\/lib\.rs:3:1: replace same\n/],
+      blocked: /The mutation tests are not done after 3 tries of the test agent\./,
     },
     {
       name: "a mutation run that passes its time limit stops, and each file of the diff gets its content back",
@@ -1030,6 +1042,7 @@ const steps = [
       for (const line of c.log ?? []) assert.match(runLog, line);
       if (c.prompt) assert.match(readFileSync(join(r.root, `harness/out/FIRST/${c.prompt[0]}-prompt.md`), "utf8"), c.prompt[1]);
       if (c.file) assert.equal(readFileSync(join(r.root, c.file[0]), "utf8"), c.file[1]);
+      if (c.blocked) assert.match(readFileSync(join(r.root, "harness/out/FIRST/BLOCKED.md"), "utf8"), c.blocked);
       assert.ok(!existsSync(join(r.root, "harness/out/mutants-guard.json")), "no guard of a mutation run stays");
     },
   })),

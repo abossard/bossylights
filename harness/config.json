@@ -104,7 +104,8 @@
   "rustTest": "cargo test --manifest-path {crate}/Cargo.toml {targets}",
   "mutants": {
     "list": "cargo mutants --list --in-diff {diff}",
-    "run": "cargo mutants --in-place --in-diff {diff} --iterate --timeout-multiplier 5 -o {out}"
+    "run": "cargo mutants --in-place --in-diff {diff} --iterate --timeout-multiplier 5 -o {out}",
+    "attempts": 3
   },
   "scoutContext": 200000,
   "workerContext": 150000
