@@ -3286,6 +3286,7 @@ impl Sender {
             | EngineCommand::Tap
             | EngineCommand::FollowPlayhead { .. }
             | EngineCommand::Transport(_)
+            | EngineCommand::PlayheadRan { .. }
             | EngineCommand::ReleaseTempo
             | EngineCommand::Feed { .. }
             | EngineCommand::Select { .. }

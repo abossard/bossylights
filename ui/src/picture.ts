@@ -4,7 +4,7 @@ import type { Button, ChannelLevel, ColourPalette, Grouped, GroupMaster, HeldLig
 /** The Record option of the programmer (A 126): what Record stores. */
 export type RecordOption = Extract<Reply, { Picture: unknown }>["Picture"]["record_option"];
 
-/** The work of the running parts of the engine: the time of each audio hash, in microseconds. */
+/** The work of the running parts of the engine: the time of each audio hash, in microseconds, and the load of the Playhead of the open song. */
 export type Load = Extract<Reply, { Picture: unknown }>["Picture"]["load"];
 
 /** One song of the Song list: its file path, its audio hash, its title and its beat grid. */
@@ -434,7 +434,9 @@ const RIG = {
   songs: isSongs,
   open_song: isOpenSong,
   record_option: (option: unknown): boolean => option === "ChangedAttributes" || option === "TouchedFixtures" || option === "FullOutput",
-  load: (load: unknown): boolean => isObject(load) && Array.isArray(load.audio_hash) && load.audio_hash.every((time) => unsigned(time, Number.MAX_SAFE_INTEGER)),
+  load: (load: unknown): boolean =>
+    isObject(load) && Array.isArray(load.audio_hash) && load.audio_hash.every((time) => unsigned(time, Number.MAX_SAFE_INTEGER)) &&
+    (load.playhead === undefined || load.playhead === null || (isObject(load.playhead) && unsigned(load.playhead.frames, Number.MAX_SAFE_INTEGER) && unsigned(load.playhead.work, Number.MAX_SAFE_INTEGER))),
 } satisfies Partial<Record<keyof Picture, (value: unknown) => boolean>>;
 
 type RigPart = keyof typeof RIG | "lights";
@@ -513,7 +515,7 @@ const blank = (library: Library): Picture => ({
   position_palettes: [],
   lights: [],
   record_option: "ChangedAttributes",
-  load: { audio_hash: [] },
+  load: { audio_hash: [], playhead: null },
   adapters: 0,
   ddp: [],
   unread: [],

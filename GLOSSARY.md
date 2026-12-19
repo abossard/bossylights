@@ -60,6 +60,7 @@ Product terms only. A term is here when the operator sees it in the UI. Each ter
 | Learn | Map a hardware control to a control in the UI: press Learn, touch the control, move the hardware. | Auto Detect |
 | LED feedback | The LEDs of the MIDI controller show the state of the desk. | Feedback |
 | Linear | The dimmer curve that gives the intensity unchanged at the DMX output. | Linear |
+| Load | The work that a part of the engine reports while it runs, as the engine measures it. The part Open song shows the Load of the Playhead after the Playhead has run: the time of the work of its latest frame in ns, and the number of frames in which it ran. It is a report and not a limit. | none |
 | Lock | A control in the line under the bar. While it is on, the desk refuses Arrange, each change of the layout, and each change of the buttons and pages in Execute. | none |
 | LTP | Latest takes precedence. The newest value has priority. It is the rule for colour, position and wheels. | LTP |
 | Masters | The view with the group masters. Add a group master there, then set its fader. | none |

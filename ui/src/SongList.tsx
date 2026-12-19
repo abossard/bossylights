@@ -61,7 +61,8 @@ function barBeat(beats: readonly number[], ms: number): string | undefined {
 /**
  * The Song list: one item for each song, with its title and its length, in the order that the desk got them. A press on a song opens it (SONG-OPEN): the part Open song
  * above the list shows the open song with its title, its length and its Playhead. Play runs the Playhead on the time of the desk, and the show of the song plays
- * its cue at the Playhead. Play shows pressed while the Playhead runs. Pause holds the Playhead (SONG-PLAY-RUN).
+ * its cue at the Playhead. Play shows pressed while the Playhead runs. Pause holds the Playhead (SONG-PLAY-RUN). Once the Playhead has run, the part Open song shows the Load
+ * of the Playhead that the engine reports: the work of its latest frame in ns and the frames in which it ran (SONG-PLAYHEAD-LOAD).
  * A time that you type as m:ss in the field Jump and Enter move the Playhead there at once, forward or back, and it keeps its state (SONG-JUMP). A press on Add folder opens the field for the folder on the engine.
  * Enter adds each audio file of that folder, except a file that has the same audio as a song of the list. A browser has no dialog for a folder on the engine.
  * A drop of audio files on the window adds them in the same way, while the list `shows` (A 166). A browser gives no file path for a drop, so the shell
@@ -86,6 +87,8 @@ export function SongList(props: { engine: Engine; shows: () => boolean }) {
   });
   /** Whether the Playhead runs. */
   const runs = () => props.engine.picture()?.open_song.runs ?? false;
+  /** The Load that the engine reports for the Playhead, or `null` until the Playhead has run. */
+  const load = () => props.engine.picture()?.load.playhead ?? null;
   /** Sends each path to the engine, one after the other, so the new songs keep the order of the paths. Whether the engine added them all. */
   async function add(paths: string[]): Promise<boolean> {
     let error: string | undefined;
@@ -141,6 +144,14 @@ export function SongList(props: { engine: Engine; shows: () => boolean }) {
                     <>
                       <small class="label" aria-hidden="true">Bar . Beat</small>
                       <span role="timer" aria-label="Bar . Beat">{text()}</span>
+                    </>
+                  )}
+                </Show>
+                <Show when={load()}>
+                  {(report) => (
+                    <>
+                      <small class="label" aria-hidden="true">Load</small>
+                      <span role="group" aria-label="Load">{`${report().work} ns, ${report().frames} frames`}</span>
                     </>
                   )}
                 </Show>

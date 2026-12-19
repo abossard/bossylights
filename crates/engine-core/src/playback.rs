@@ -485,6 +485,31 @@ impl Playhead {
     }
 }
 
+/// The load that the engine reports for the Playhead of the open song (SONG-PLAYHEAD-LOAD,
+/// A 173), as each running part reports its own: how many frames of the engine the Playhead
+/// ran in, and the work of the latest of them. The state keeps it as the engine measured it.
+/// A song that opens, Jump and Pause leave it as it is. It is a report and not a limit.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+pub struct PlayheadLoad {
+    /// The frames of the engine in which the Playhead ran.
+    #[cfg_attr(feature = "ts", ts(type = "number"))]
+    pub frames: u64,
+    /// The time that the engine took for the Playhead in the latest of these frames, in ns.
+    #[cfg_attr(feature = "ts", ts(type = "number"))]
+    pub work: u64,
+}
+
+impl PlayheadLoad {
+    /// The report after one more frame in which the Playhead ran, with `work` for it.
+    pub fn after(self, work: Duration) -> Self {
+        Self {
+            frames: self.frames.saturating_add(1),
+            work: u64::try_from(work.as_nanos()).unwrap_or(u64::MAX),
+        }
+    }
+}
+
 /// The cue that Go starts after the cue `cue` of a cue stack with cue timing and `cues`
 /// cues, both counted from 0: the next cue, and after the last cue Cue 1 (A 56, A 146).
 pub fn next_cue(cue: u16, cues: u16) -> u16 {

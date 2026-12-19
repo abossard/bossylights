@@ -186,7 +186,21 @@ load: {
  * The time of each audio hash that the engine made, in microseconds, in the order of the
  * hashes. An answer from the cache adds none.
  */
-audio_hash: Array<number>, }, } } | { "Health": { health: Health, events: Array<OutputHealthEvent>, missed: number, } } | { "Changed": { state: State, project: Project, library: Library, 
+audio_hash: Array<number>, 
+/**
+ * The Playhead of the open song: the frames of the engine in which it ran, and the time
+ * that the engine took for it in the latest of them, in ns. `None` until it has run
+ * (SONG-PLAYHEAD-LOAD, A 173).
+ */
+playhead: { 
+/**
+ * The frames of the engine in which the Playhead ran.
+ */
+frames: number, 
+/**
+ * The time that the engine took for the Playhead in the latest of these frames, in ns.
+ */
+work: number, } | null, }, } } | { "Health": { health: Health, events: Array<OutputHealthEvent>, missed: number, } } | { "Changed": { state: State, project: Project, library: Library, 
 /**
  * How many DMX USB Pro adapters the engine finds now: adapters 1 to this number,
  * in the order of their USB serial numbers.
@@ -351,7 +365,21 @@ load: {
  * The time of each audio hash that the engine made, in microseconds, in the order of the
  * hashes. An answer from the cache adds none.
  */
-audio_hash: Array<number>, } | null, } } | { "Found": { fixtures: Array<Match>, } } | { "Fixture": { maker: string, model: string, kind: FixtureKind, modes: Array<ModeChannels>, } } | { "Failures": { failures: Array<Failure>, } } | { "Controls": { fixture: number, cells: Array<Cell>, } } | { "SaveFailed": { why: SaveFailure, } } | { "Sent": { output: number, first: number, bytes: Array<number>, } } | { "Why": { channel: ChannelNumbers, origin: Origin, } } | { "UpdateSources": { sources: Array<{ light: number, property: Property, look: number, cue: number, palette: number | null }>, } } | { "AudioHash": { hash: string, } } | { "AudioHashFailed": { with: number | null, } } | { "AddFolderFailed": { with: number | null, } };
+audio_hash: Array<number>, 
+/**
+ * The Playhead of the open song: the frames of the engine in which it ran, and the time
+ * that the engine took for it in the latest of them, in ns. `None` until it has run
+ * (SONG-PLAYHEAD-LOAD, A 173).
+ */
+playhead: { 
+/**
+ * The frames of the engine in which the Playhead ran.
+ */
+frames: number, 
+/**
+ * The time that the engine took for the Playhead in the latest of these frames, in ns.
+ */
+work: number, } | null, } | null, } } | { "Found": { fixtures: Array<Match>, } } | { "Fixture": { maker: string, model: string, kind: FixtureKind, modes: Array<ModeChannels>, } } | { "Failures": { failures: Array<Failure>, } } | { "Controls": { fixture: number, cells: Array<Cell>, } } | { "SaveFailed": { why: SaveFailure, } } | { "Sent": { output: number, first: number, bytes: Array<number>, } } | { "Why": { channel: ChannelNumbers, origin: Origin, } } | { "UpdateSources": { sources: Array<{ light: number, property: Property, look: number, cue: number, palette: number | null }>, } } | { "AudioHash": { hash: string, } } | { "AudioHashFailed": { with: number | null, } } | { "AddFolderFailed": { with: number | null, } };
 
 export type SaveFailure = "ChooseFile" | "InvalidPath" | "AlreadyExists" | "CannotWrite";
 
@@ -814,4 +842,4 @@ export type ShowFile = "None" | "Kept" | "NotSaved" | { "LeftAlone": { why: Unop
 
 export type Unopened = "CannotRead" | { "Broken": { line: number, column: number, } } | { "Taken": { fixture: number, } } | { "LookTaken": { look: number, } } | { "Refused": { reason: Refusal, } } | { "TooBig": { most: number, } };
 
-export const API_VERSION = 47;
+export const API_VERSION = 48;

@@ -11,6 +11,7 @@ use engine_core::{
     GrabStarts, Grabs, Leaves, Offers, Play, Progress, ROWS,
 };
 use rig::{FieldPlan, Words};
+use std::time::Instant;
 
 /// Every channel at rest, on the heap. Its own frame: the 576 KiB a debug build passes
 /// through the stack is gone again before the engine starts its threads.
@@ -548,7 +549,9 @@ impl Ticker {
                 self.apply(EngineCommand::Beat(beat));
             }
             self.settle(now);
-            self.frame();
+            if let Some(work) = self.frame() {
+                self.apply(EngineCommand::PlayheadRan { work });
+            }
             self.before_masters();
             self.back();
             self.show_returned(&wake_actions);
@@ -1229,7 +1232,10 @@ impl Ticker {
     /// intensity of each light that no dimmer carries scales its colour; the grabs offer
     /// after that. The values after the offers of the plays stay for the next Go or Back
     /// (A 55), and the values after all offers for the next grab with a Fade (A 64).
-    fn frame(&mut self) {
+    ///
+    /// While the Playhead of the open song runs, it gives the time that the Playhead took in
+    /// the frame: the sample of the show of the open song at it (SONG-PLAYHEAD-LOAD, A 173).
+    fn frame(&mut self) -> Option<Duration> {
         let Self {
             state,
             universes,
@@ -1255,9 +1261,12 @@ impl Ticker {
             held.get(..count).unwrap_or_default(),
             holds.get(..count).unwrap_or_default(),
         );
+        let runs = state.playhead().runs();
+        let mut work = Duration::ZERO;
         engine_core::frame(state, grabs, raw, patch, channels, |offers| {
             for play in state.sounding_plays() {
                 let slot = play.play.slot();
+                let began = (runs && play.song).then(Instant::now);
                 // the moment it samples, the time since its start, and its Fade out
                 let at = match play.state {
                     PlayState::Kept => frozen
@@ -1292,6 +1301,9 @@ impl Ticker {
                             offers.play(slot, field, word, Fade { fade_out, ..fade });
                         },
                     );
+                }
+                if let Some(began) = began {
+                    work += began.elapsed();
                 }
             }
             // the values of the plays before the intensity scales the colour (A 55): the
@@ -1340,5 +1352,6 @@ impl Ticker {
                 *row = *value;
             }
         });
+        runs.then_some(work)
     }
 }

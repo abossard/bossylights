@@ -2384,7 +2384,10 @@ fn picture(
             .map(HeldLight::from)
             .collect::<Vec<_>>(),
         record_option: now.snapshot.performance().record_option,
-        load: Load { audio_hash: made },
+        load: Load {
+            audio_hash: made,
+            playhead: now.snapshot.performance().playhead_load(),
+        },
     })
 }
 
@@ -2551,9 +2554,13 @@ fn changed(last: &Picture, now: &Picture, show: ShowFile) -> Option<String> {
     let speeds = new_looks.then_some(now.speeds.as_ref());
     let default_fade_out = new_looks.then_some(now.default_fade_out);
     let layouts = new_looks.then_some(now.layouts.as_ref());
-    let load = (last.finds.load != now.finds.load).then_some(Load {
-        audio_hash: &now.finds.load,
-    });
+    let playhead = now.snapshot.performance().playhead_load();
+    let load = (last.finds.load != now.finds.load
+        || last.snapshot.performance().playhead_load() != playhead)
+        .then_some(Load {
+            audio_hash: &now.finds.load,
+            playhead,
+        });
     let songs = (last.finds.songs != now.finds.songs).then(|| songs::views(&now.finds.songs));
     let open_song = Some(open_song_of(now.finds.open, &now.snapshot.performance()))
         .filter(|open| *open != open_song_of(last.finds.open, &last.snapshot.performance()));

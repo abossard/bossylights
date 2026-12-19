@@ -2,6 +2,7 @@
 //! `AudioHash` answers.
 
 use core::fmt;
+use engine_core::PlayheadLoad;
 use serde::{Serialize, Serializer};
 
 /// The audio hash of a song file: 32 bytes, sent as 64 lowercase hex characters.
@@ -28,4 +29,9 @@ pub struct Load<'a> {
     /// hashes. An answer from the cache adds none.
     #[cfg_attr(feature = "ts", ts(type = "Array<number>"))]
     pub audio_hash: &'a [u64],
+    /// The Playhead of the open song: the frames of the engine in which it ran, and the time
+    /// that the engine took for it in the latest of them, in ns. `None` until it has run
+    /// (SONG-PLAYHEAD-LOAD, A 173).
+    #[cfg_attr(feature = "ts", ts(inline))]
+    pub playhead: Option<PlayheadLoad>,
 }

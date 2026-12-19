@@ -53,6 +53,11 @@ import { barOf, checkLayout, useLayout } from "../layout";
 // The first beat of the grid is bar 1, beat 1, and a bar has 4 beats. A song with no beats shows no bar and no beat. No UI stores the beats before the song analysis, so the test writes them
 // into the show file of the copy of Purple Hat, in a seventh engine. The beats are every 640 ms from the start: not the period of the tempo of the desk, and no song time of a cue is on a beat.
 // The grid only reads. The output of each cue is the same as in the sixth engine with no beat grid, and the Playhead moves only by the time.
+// SONG-PLAYHEAD-LOAD (FR10 monitoring, DP10 load report; standing rule on load; A 173): the engine reports the load of the Playhead, as each running part does, and the part Open song shows it
+// in the element "Load", with the work of the latest frame as `<n> ns` and the frames in which the Playhead ran as `<n> frames`. The picture has `load.playhead` with `frames` and `work`, and it is `null`
+// until the Playhead has run. The test reads the report from the picture and the numbers from the page, and it compares the 2: the page shows the numbers of the engine, also after the page opens again.
+// It compares the report with the report before (a delta), never with a number: Play adds frames, a Playhead that holds adds none and keeps the report, and the output of each cue stays as the other steps read it.
+// The test asserts no absolute number for time or speed.
 
 const MUSIC = resolve(".music");
 const PURPLE_HAT = "Sofi Tukker - Purple Hat (Adam Sellouk & Doriann Extended Remix) 2025 [125 A Major].mp3";
@@ -342,7 +347,47 @@ async function checkBarBeat(page: Page, expected: string, ms: number, where: str
   expect(order, `the element Bar . Beat stands outside the Playhead timer, after it ${where}`).toBe("after the timer");
 }
 
-test("The operator opens the layout Song and sees the Song list. A folder adds each audio file once: a file of a folder with the same audio hash as a song of the list is not added again, also from another folder and after the show file opens again. The show file keeps the list. A drop of 2 files on the Song list adds the new song and not the copy of a song of the list, also after save and open. A press on a song opens it in the layout Song, with its title, its length and its playhead at the start, and the output does not change. A show file with the show of Purple Hat under its audio hash opens: Play runs the playhead of a copy with other tags on the engine time, and the output plays each cue of the show at its song time in order; Pause holds the playhead and the output, and Play runs on from there; a song with other audio has no show; the show file keeps the show after Save as, and the desk that opens it plays the same output. A time that the operator types in the field Jump moves the playhead there at once, back over Cue 3 and Cue 2 to a place after Cue 1, and forward over Cue 2 to a place after Cue 3: the output is the cue at the new place in each frame, no frame shows Cue 2, the playhead runs on while Play runs it, and a jump while Pause holds it keeps the playhead at the new place with the output of its cue. A show file with the beats of the copy of Purple Hat opens: the part Open song shows the bar and the beat of the beat grid in an element outside and after the Playhead timer, as the beat that began last at the Playhead, at the start, at typed places while Pause holds the playhead, and after Play ran it on a bar; a song with no beats shows none; the output of each cue and its frame are the same as with no beat grid, and the beats move no playhead", { tag: ["@SONG-ADD-FOLDER", "@SONG-TITLE-LENGTH", "@SONG-DROP", "@SONG-OPEN", "@SONG-PLAY-RUN", "@SONG-JUMP", "@SONG-BAR-BEAT"] }, async ({ page, engine, openShow, reopen, network }, testInfo) => {
+/** The load that the engine reports for the Playhead (A 173): the frames in which the Playhead ran, and the work of its latest frame in ns. */
+type PlayheadLoad = { frames: number; work: number };
+
+/** The load report of the engine for the Playhead in its picture: `null` while the Playhead has not run. */
+async function playheadLoadOf(engine: string): Promise<PlayheadLoad | null> {
+  const load = (await query(engine)).load as unknown as { playhead?: PlayheadLoad | null } | undefined;
+  return load?.playhead ?? null;
+}
+
+const loadOf = (page: Page) => openSongOf(page).getByLabel("Load", { exact: true });
+
+/** The Load that the layout Song shows: the work as `<n> ns` and the frames as `<n> frames`. A text with no such numbers comes back as it is, so that the failure shows it. */
+async function shownLoad(page: Page) {
+  const text = (await loadOf(page).innerText()).trim();
+  const work = /(?<![\d.,])(\d+)\s*ns(?![a-z])/i.exec(text);
+  const frames = /(?<![\d.,])(\d+)\s*frames?(?![a-z])/i.exec(text);
+  return work === null || frames === null ? `no work and no frames in "${text}"` : { frames: Number(frames[1]), work: Number(work[1]) };
+}
+
+/**
+ * The engine reports a load for the Playhead, and the part Open song shows the same numbers in its element "Load" (A 173): outside the timer and outside the element Bar . Beat.
+ * The test fails at once when the engine reports none. It gives back the report. It reads no number of time or speed: the work can be any whole number.
+ */
+async function checkLoad(page: Page, engine: string, where: string): Promise<PlayheadLoad> {
+  const report = await playheadLoadOf(engine);
+  expect(report, `the engine reports a load for the Playhead ${where}`).not.toBeNull();
+  const { frames, work } = report!;
+  expect(Number.isInteger(frames) && Number.isInteger(work) && frames >= 0 && work >= 0, `the report has whole numbers for the frames and for the work ${where}`).toBe(true);
+  await expect.poll(() => loadOf(page).count(), { message: `the part Open song shows one element Load ${where}` }).toBe(1);
+  await expect.poll(() => shownLoad(page), { message: `the layout Song shows the load that the engine reports ${where}` }).toEqual({ frames, work });
+  expect((await playheadOf(page).innerText()).trim(), `the Playhead timer has only the time ${where}`).toMatch(/^\d+:[0-5]\d$/);
+  const place = await loadOf(page).evaluate((load) => {
+    if (load.closest("[role='timer']")) return "inside the timer";
+    if (load.closest("[aria-label='Bar . Beat']")) return "inside the element Bar . Beat";
+    return load.closest("[aria-label='Open song']") ? "in the part Open song" : "outside the part Open song";
+  });
+  expect(place, `the element Load stands in the part Open song, outside the Playhead timer and the element Bar . Beat ${where}`).toBe("in the part Open song");
+  return { frames, work };
+}
+
+test("The operator opens the layout Song and sees the Song list. A folder adds each audio file once: a file of a folder with the same audio hash as a song of the list is not added again, also from another folder and after the show file opens again. The show file keeps the list. A drop of 2 files on the Song list adds the new song and not the copy of a song of the list, also after save and open. A press on a song opens it in the layout Song, with its title, its length and its playhead at the start, and the output does not change. A show file with the show of Purple Hat under its audio hash opens: Play runs the playhead of a copy with other tags on the engine time, and the output plays each cue of the show at its song time in order; Pause holds the playhead and the output, and Play runs on from there; a song with other audio has no show; the show file keeps the show after Save as, and the desk that opens it plays the same output. A time that the operator types in the field Jump moves the playhead there at once, back over Cue 3 and Cue 2 to a place after Cue 1, and forward over Cue 2 to a place after Cue 3: the output is the cue at the new place in each frame, no frame shows Cue 2, the playhead runs on while Play runs it, and a jump while Pause holds it keeps the playhead at the new place with the output of its cue. A show file with the beats of the copy of Purple Hat opens: the part Open song shows the bar and the beat of the beat grid in an element outside and after the Playhead timer, as the beat that began last at the Playhead, at the start, at typed places while Pause holds the playhead, and after Play ran it on a bar; a song with no beats shows none; the output of each cue and its frame are the same as with no beat grid, and the beats move no playhead. The engine reports the load of the playhead: it has none before Play, Play adds frames to it, a playhead that Pause holds adds none and keeps the report, a song that opens resets nothing, and the part Open song shows the numbers of the engine in its element Load, also after the page opens again; the output of each cue is the same as without the report", { tag: ["@SONG-ADD-FOLDER", "@SONG-TITLE-LENGTH", "@SONG-DROP", "@SONG-OPEN", "@SONG-PLAY-RUN", "@SONG-JUMP", "@SONG-BAR-BEAT", "@SONG-PLAYHEAD-LOAD"] }, async ({ page, engine, openShow, reopen, network }, testInfo) => {
   const udp = createSocket("udp4");
   await new Promise<void>((bound) => udp.bind(0, "127.0.0.1", bound));
   const to = `127.0.0.1:${udp.address().port}`;
@@ -552,29 +597,42 @@ test("The operator opens the layout Song and sees the Song list. A folder adds e
     const play = openSongOf(page).getByRole("button", { name: "Play", exact: true });
     expect(await play.count(), "the part Open song has the button Play").toBe(1);
     await expect(play, "a song that opens does not run").toHaveAttribute("aria-pressed", "false");
+    // SONG-PLAYHEAD-LOAD: the Playhead has not run yet, so the engine reports no load for it and the part Open song shows no Load.
+    expect(await playheadLoadOf(fifth.engine), "the engine reports no load for a Playhead that has not run").toBeNull();
+    await expect(loadOf(page), "the part Open song shows no Load before the Playhead has run").toHaveCount(0);
     const noShow = await fifth.clock.now();
     await pressTransport(page, "Play");
     await checkLayout(page);
     await fifth.clock.advance(CUE_3.time + CUE_2_TO_3 / 2);
     expect(changesAfter(fifth.recording.read().frames, device.name, noShow).map(({ lit }) => lit), "the output stays at rest in each frame: Purple Hat two times has no show").toEqual([REST]);
     expect(await playheadAt(fifth.engine), "Play runs the Playhead of Purple Hat two times past the song time of Cue 3").toBeGreaterThan(CUE_3.time);
+    // SONG-PLAYHEAD-LOAD: the Playhead ran, so the engine reports its load and the part Open song shows the same numbers, in a song with no show too.
+    const ranNoShow = await checkLoad(page, fifth.engine, "after Play of Purple Hat two times");
+    expect(ranNoShow.frames, "the Playhead ran in at least 1 frame").toBeGreaterThan(0);
     await pressTransport(page, "Pause");
     expect(await litAt(fifth.engine), "the debug mode of the output after Pause of Purple Hat two times").toEqual(REST);
+    const noShowLoad = await checkLoad(page, fifth.engine, "after Pause of Purple Hat two times");
 
     // Open the copy of Purple Hat with other tags: its Playhead is at the start, and the output is at rest. Play runs the Playhead to the middle between Cue 2 and Cue 3.
     // The output plays the cue at the Playhead, in order: at rest before Cue 1, then Cue 1, then Cue 2. A cue has no Fade in, so each change takes one frame.
     await songsOf(page).nth(0).click();
     await checkOpenSong(page, after, 0, "before Play of the copy of Purple Hat with other tags");
     expect(await litAt(fifth.engine), "opening the song with a show changes no output").toEqual(REST);
+    // SONG-PLAYHEAD-LOAD: the load counts for the engine and not for a song: a song that opens neither adds a frame nor resets the report, and the part Open song shows it.
+    expect(await checkLoad(page, fifth.engine, "after another song opens"), "opening a song changes no load of the Playhead").toEqual(noShowLoad);
     const played = await fifth.clock.now();
     await pressTransport(page, "Play");
     await fifth.clock.advance((CUE_2.time + CUE_3.time) / 2);
     expect(changesAfter(fifth.recording.read().frames, device.name, played).map(({ lit }) => lit), "the output plays each cue at the Playhead, in order").toEqual([REST, CUE_1.lit, CUE_2.lit]);
     expect(await litAt(fifth.engine), "the debug mode of the output shows Cue 2").toEqual(CUE_2.lit);
+    // SONG-PLAYHEAD-LOAD: Play added frames to the load of the Playhead, and the page shows the report. The output of each cue is as the other steps read it: the load changes none.
+    const ranLoad = await checkLoad(page, fifth.engine, "after Play of the copy of Purple Hat");
+    expect(ranLoad.frames, "Play adds frames to the load of the Playhead").toBeGreaterThan(noShowLoad.frames);
 
     // Pause: the Playhead holds between the song times of Cue 2 and Cue 3, and the layout Song shows it. The engine time then runs past the place of Cue 3:
     // the Playhead, its text in the layout Song and each frame of the output hold at Cue 2.
     await pressTransport(page, "Pause");
+    const pausedLoad = await playheadLoadOf(fifth.engine);
     const held = await playheadAt(fifth.engine);
     expect(held, "Pause holds the Playhead at or after the song time of Cue 2, the cue that plays").toBeGreaterThanOrEqual(CUE_2.time);
     expect(held, "Pause holds the Playhead before the song time of Cue 3").toBeLessThan(CUE_3.time);
@@ -586,6 +644,14 @@ test("The operator opens the layout Song and sees the Song list. A folder adds e
     expect(await playheadAt(fifth.engine), "Pause holds the Playhead while the engine time runs").toBe(held);
     expect(await playheadOf(page).innerText(), "the layout Song shows the Playhead that holds").toBe(heldText);
     expect(await litAt(fifth.engine), "the debug mode of the output holds Cue 2").toEqual(CUE_2.lit);
+    // SONG-PLAYHEAD-LOAD: while Pause holds the Playhead the engine time ran, and the Playhead ran in no frame: the report is the one that Pause left, in the engine and on the page.
+    // The engine holds the report: the desk page opens again and shows the same numbers.
+    const heldLoad = await checkLoad(page, fifth.engine, "while Pause holds the Playhead");
+    expect(heldLoad, "the engine time ran while Pause held the Playhead, and the report is the one that Pause left").toEqual(pausedLoad);
+    await openSongs(page, fifth.engine);
+    expect(await checkLoad(page, fifth.engine, "after the desk page opens again"), "the page that opens again shows the report that the engine holds").toEqual(heldLoad);
+    await fifth.clock.advance(CUE_2_TO_3);
+    expect(await checkLoad(page, fifth.engine, "after the engine time ran again while Pause holds the Playhead"), "a Playhead that holds adds no frame to its load").toEqual(heldLoad);
 
     // Play again: the Playhead runs on from its place, so Cue 3 follows Cue 2. Pause holds it again.
     const resumed = await fifth.clock.now();
@@ -594,6 +660,9 @@ test("The operator opens the layout Song and sees the Song list. A folder adds e
     expect(changesAfter(fifth.recording.read().frames, device.name, resumed).map(({ lit }) => lit), "Play runs the Playhead on from its place: Cue 3 follows Cue 2").toEqual([CUE_2.lit, CUE_3.lit]);
     expect(await playheadAt(fifth.engine), "the Playhead runs on from its place past the song time of Cue 3").toBeGreaterThanOrEqual(CUE_3.time);
     expect(await litAt(fifth.engine), "the debug mode of the output shows Cue 3").toEqual(CUE_3.lit);
+    // SONG-PLAYHEAD-LOAD: Play runs the Playhead on, so its load grows from the report that Pause held.
+    const resumedLoad = await checkLoad(page, fifth.engine, "after Play ran the Playhead on");
+    expect(resumedLoad.frames, "Play again adds frames to the load of the Playhead").toBeGreaterThan(heldLoad.frames);
     await pressTransport(page, "Pause");
 
     // Save as: the show file keeps the show of Purple Hat under its audio hash, with the song time of each cue. The desk opens a copy in a sixth engine, with the output of the show file.
