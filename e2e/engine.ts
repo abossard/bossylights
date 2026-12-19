@@ -321,10 +321,14 @@ export const test = base.extend<
     await use(steps.context);
     await testInfo.attach("steps", { body: JSON.stringify(await steps.end()), contentType: "application/json" });
   },
-  /** The engine time of this test's engine, and the browser clock with it (`Clock`). */
+  /**
+   * The engine time of this test's engine, and the browser clock with it (`Clock`). In virtual time the browser clock starts at 0 and stands still between the calls of the test:
+   * it pauses at once after the install, and only `advance` moves it. A page that opens later is paused too. The browser clock does not read the real time.
+   */
   clock: async ({ engine, context, adapters, network, clockMode }, use, testInfo) => {
     if (clockMode === "real") return use(realClock);
-    await context.clock.install();
+    await context.clock.install({ time: 0 });
+    await context.clock.pauseAt(0);
     await use(virtualClock(engine, context, adapters, network, frameLogIn(testInfo.outputPath())));
   },
   /** The frames of this test and the marks of the patch and the outputs of its engine (`Recorder`). */

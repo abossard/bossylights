@@ -84,6 +84,28 @@ test.describe("in virtual time", () => {
     expect(moved).toBeGreaterThanOrEqual(60_000);
   });
 
+  test("press the layouts and the Mover in the real UI with no advance: the browser clock stands still. Advance 250 ms: it moves 250 ms", { tag: ["@CLOCK-UI"] }, async ({ page, engine, clock }) => {
+    await page.goto(`/?engine=ws://${engine}/api`);
+    await expect(page.getByTestId("status")).toHaveText("connected");
+    const browser = await browserTime(page);
+
+    // Each press takes real time. The browser clock reads the same before and after, also on a layout that the press opens later.
+    await useLayout(page, "Programmer");
+    const programmer = page.getByRole("region", { name: "Programmer" });
+    const mover = programmer.getByRole("button", { name: "Mover", exact: true });
+    await mover.click();
+    await expect(mover).toHaveAttribute("aria-pressed", "true");
+    await mover.click();
+    await expect(mover).toHaveAttribute("aria-pressed", "false");
+    await useLayout(page, "Outputs");
+    await useLayout(page, "Show");
+    expect(await browserTime(page)).toBe(browser);
+
+    // Only an advance moves it, by the advanced time. 250 ms is 2 parts of 100 ms and one of 50 ms.
+    await clock.advance(250);
+    expect((await browserTime(page)) - browser).toBe(250);
+  });
+
   test("a DDP device that gets no frame fails the advance at the part of the lost frames, with its output and the engine time", { tag: ["@CLOCK-UI"] }, async ({ engine, network, clock }) => {
     const device = await network.plug("Strip");
     await setOutput(engine, 1, { Ddp: { address: device.address, color: "Rgb" } }, "60");

@@ -309,20 +309,24 @@ async function holdDown(button: Locator) {
 /** A second desk on the engine: its page, and the loss of its connection while the operator holds buttons there (BUTTON-HAND-RELEASE). */
 type Desk = { page: Page; lose: () => Promise<void> };
 
+/** The time that the UI waits before it connects again, in milliseconds (`RETRY_MS` in `ui/src/engine.ts`). */
+const RETRY_MS = 1000;
+
 /**
  * Opens a second desk on `engine` in a new page of `context`, in the layout Show. `lose` cuts the connection of the desk to the engine, as a network that breaks.
- * The desk then connects again, and the operator lifts the finger. The press belonged to the lost connection, so the desk sends nothing for it.
+ * The browser clock stands still, so the desk connects again only when `clock` advances by the retry time of the UI. The operator then lifts the finger.
+ * The press belonged to the lost connection, so the desk sends nothing for it.
  */
-async function secondDesk(context: BrowserContext, engine: string): Promise<Desk> {
+async function secondDesk(context: BrowserContext, engine: string, clock: Clock): Promise<Desk> {
   const page = await context.newPage();
-  let opened = 0;
+  let opened = () => {};
   let cut = async () => {};
   await page.routeWebSocket(`ws://${engine}/api`, (client) => {
     const server = client.connectToServer();
-    opened++;
     cut = async () => {
       await Promise.all([server.close(), client.close()]);
     };
+    opened();
   });
   await page.goto(`/?engine=ws://${engine}/api`);
   await expect(page.getByTestId("status")).toHaveText("connected");
@@ -330,9 +334,14 @@ async function secondDesk(context: BrowserContext, engine: string): Promise<Desk
   return {
     page,
     lose: async () => {
-      const before = opened;
+      const connected = new Promise<void>((resolve) => {
+        opened = resolve;
+      });
       await cut();
-      await expect.poll(() => opened).toBe(before + 1);
+      // The UI sets its retry when it sees the loss. The advance must come after that, or the retry would wait for the part of the advance that came before.
+      await expect(page.getByTestId("status")).toHaveText("disconnected");
+      await clock.advance(RETRY_MS);
+      await connected;
       await expect(page.getByTestId("status")).toHaveText("connected");
       await page.mouse.up();
     },
@@ -759,7 +768,7 @@ test("set the Fade in of a cue stack to 1.5 s and its Fade out to 2.5 s in its o
 
   // BUTTON-HAND-RELEASE: hold the Flash button of Cue stack 2 on a second desk, from rest and over Cue stack 1, and the connection of that desk breaks.
   // The engine releases the button with the rules of a release: each frame is the same as after the release, with the Fade out of 2.5 s for Fade times.
-  const desk = await secondDesk(context, again.engine);
+  const desk = await secondDesk(context, again.engine, again.clock);
   await startsAndStops(page, again, debugAgain, device.name, FADE_OUT_MS, check, "Fade times", desk);
 
   // BUTTON-GESTURE: set "Press" back to Hybrid. The button keeps Fade times. A long press on the Hybrid button starts Cue stack 2 with its Fade in,
