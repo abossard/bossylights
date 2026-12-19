@@ -1,0 +1,1 @@
+The engine reports the error between its playhead and each song time report of the followed deck as a load value with no limit, and the Load line of the open song shows it while the recordings play (requirement Q17 on DP10 monitoring, read only from the DP9 playhead).

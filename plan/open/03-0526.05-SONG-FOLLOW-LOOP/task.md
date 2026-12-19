@@ -1,0 +1,1 @@
+While the followed deck loops or plays in reverse, the playhead wraps at the loop out point and runs backward, so the DMX output plays the same cue again on each loop pass (recording `loop-in-out`; FSM T17 loop and reverse; requirement Q8 on the DP9 playhead).
