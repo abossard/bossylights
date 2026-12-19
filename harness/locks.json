@@ -254,7 +254,7 @@
   "e2e/workflows/rig-variants.spec.ts": "ba02459179a52b90c98c90a3cb7f3c29bad4c5825369c7dea60a7b593b9cf50c",
   "e2e/workflows/show-open-room.spec.ts": "ccd08c74ea99d150757bdf0cfe37b7807548ef011ff591e12559351b00f86a36",
   "e2e/workflows/solo-release.spec.ts": "540de063e533a94946ffc0cfc1657edbbec4df45322ca3f3b4a82e77c144d1d1",
-  "e2e/workflows/song-add-folder.spec.ts": "93dcb3fe32881d9b23592f84ec5a5cc9b89cfe5c95013e7ec683df3598e814b5",
+  "e2e/workflows/song-add-folder.spec.ts": "8df3c05c298b2b4f6faa873877b84c2db8b0d1911e6ec1efc04df6cab48c61a0",
   "e2e/workflows/stack-fader.spec.ts": "29d6d0da9e6c0d742c6387ea08867280dfd1c52491f1b8a724aafa5132a63322",
   "e2e/workflows/tempo.spec.ts": "2195a96e9c7514172675a67bd14bff6c88434b1c13352a5c4924c5c18c692bf6",
   "e2e/workflows/test-limits-engine.spec.ts": "6b511179c08d42f89413ee56182aa021bb1f4175ef48a686a039823a9fd2b5c4",

@@ -58,6 +58,11 @@ import { barOf, checkLayout, useLayout } from "../layout";
 // until the Playhead has run. The test reads the report from the picture and the numbers from the page, and it compares the 2: the page shows the numbers of the engine, also after the page opens again.
 // It compares the report with the report before (a delta), never with a number: Play adds frames, a Playhead that holds adds none and keeps the report, and the output of each cue stays as the other steps read it.
 // The test asserts no absolute number for time or speed.
+// SONG-PERFORM (owner, 2026-12-17; FEEDBACK-2 w4; FSM.md T4 and T5, Q3 and Q16; A 175): the transport of the part Open song has the switch PERFORM, a button with the label "PERFORM" that shows pressed while it is on.
+// While it is on, the part shows "Waiting for the song" (no deck of VirtualDJ plays the song), Play shows "Automatic", and a press on Play, Pause or the field Jump moves no Playhead and changes no output.
+// A text with the words "The Playhead follows VirtualDJ" gives the reason (the key line). A second press sets PERFORM off, and Play runs the open song again from the place of the Playhead.
+// No UI has Home, Loop, the arrow keys or the ruler before SONG-SHOW-CUES, so the test presses Play, Pause and Jump. The test turns PERFORM on while Pause holds the Playhead.
+// It compares each output and each Playhead with the one before the presses (a delta), and the engine time runs between the presses: a Playhead that moved would pass Cue 2 and Cue 3.
 
 const MUSIC = resolve(".music");
 const PURPLE_HAT = "Sofi Tukker - Purple Hat (Adam Sellouk & Doriann Extended Remix) 2025 [125 A Major].mp3";
@@ -387,7 +392,48 @@ async function checkLoad(page: Page, engine: string, where: string): Promise<Pla
   return { frames, work };
 }
 
-test("The operator opens the layout Song and sees the Song list. A folder adds each audio file once: a file of a folder with the same audio hash as a song of the list is not added again, also from another folder and after the show file opens again. The show file keeps the list. A drop of 2 files on the Song list adds the new song and not the copy of a song of the list, also after save and open. A press on a song opens it in the layout Song, with its title, its length and its playhead at the start, and the output does not change. A show file with the show of Purple Hat under its audio hash opens: Play runs the playhead of a copy with other tags on the engine time, and the output plays each cue of the show at its song time in order; Pause holds the playhead and the output, and Play runs on from there; a song with other audio has no show; the show file keeps the show after Save as, and the desk that opens it plays the same output. A time that the operator types in the field Jump moves the playhead there at once, back over Cue 3 and Cue 2 to a place after Cue 1, and forward over Cue 2 to a place after Cue 3: the output is the cue at the new place in each frame, no frame shows Cue 2, the playhead runs on while Play runs it, and a jump while Pause holds it keeps the playhead at the new place with the output of its cue. A show file with the beats of the copy of Purple Hat opens: the part Open song shows the bar and the beat of the beat grid in an element outside and after the Playhead timer, as the beat that began last at the Playhead, at the start, at typed places while Pause holds the playhead, and after Play ran it on a bar; a song with no beats shows none; the output of each cue and its frame are the same as with no beat grid, and the beats move no playhead. The engine reports the load of the playhead: it has none before Play, Play adds frames to it, a playhead that Pause holds adds none and keeps the report, a song that opens resets nothing, and the part Open song shows the numbers of the engine in its element Load, also after the page opens again; the output of each cue is the same as without the report", { tag: ["@SONG-ADD-FOLDER", "@SONG-TITLE-LENGTH", "@SONG-DROP", "@SONG-OPEN", "@SONG-PLAY-RUN", "@SONG-JUMP", "@SONG-BAR-BEAT", "@SONG-PLAYHEAD-LOAD"] }, async ({ page, engine, openShow, reopen, network }, testInfo) => {
+/** The switch PERFORM in the transport of the part Open song: a button that shows pressed, or a switch that shows checked. */
+const performOf = (page: Page) => openSongOf(page).getByRole("button", { name: "PERFORM", exact: true }).or(openSongOf(page).getByRole("switch", { name: "PERFORM", exact: true }));
+
+/** Whether PERFORM is on, as the switch shows it: `true` or `false`. A switch with no state comes back as it is, so that the failure shows it. */
+async function performState(page: Page) {
+  const state = (await performOf(page).getAttribute("aria-pressed")) ?? (await performOf(page).getAttribute("aria-checked"));
+  return state ?? "no state: the switch PERFORM has no aria-pressed and no aria-checked";
+}
+
+/** The state "Waiting for the song" in the part Open song. */
+const waitingOf = (page: Page) => openSongOf(page).getByText("Waiting for the song");
+
+/** Play shows "Play" while PERFORM is off and "Automatic" while it is on: the button of the transport with the name of one of the 2 texts. */
+const playOf = (page: Page) => openSongOf(page).getByRole("button", { name: /^(Play|Automatic)$/ });
+
+/** The reason that the key line gives for a press that PERFORM stops (A 175). */
+const reasonOf = (page: Page) => page.getByText(/The Playhead follows VirtualDJ/i);
+
+/** The operator presses PERFORM and the engine has the new state: the switch shows `on`. The test fails at once when the part has no such switch. */
+async function pressPerform(page: Page, on: boolean) {
+  expect(await performOf(page).count(), "the part Open song has the switch PERFORM in its transport").toBe(1);
+  await performOf(page).click();
+  await expect.poll(() => performState(page), { message: `after a press on PERFORM, the switch shows PERFORM ${on ? "on" : "off"}` }).toBe(String(on));
+}
+
+/**
+ * The operator presses Play, Pause or the field Jump while PERFORM is on: a press on the button, or a time in the field with Enter. The control is there, and it may be off (aria-disabled,
+ * with its reason under it): the press is a real press that the control takes or ignores, so it does not wait for the control to be enabled. The test fails at once when a control is not there.
+ */
+async function pressWhilePerform(page: Page, name: "Play" | "Pause" | "Jump", place: number) {
+  const part = openSongOf(page);
+  const control = name === "Jump" ? part.getByRole("textbox", { name: "Jump", exact: true }) : name === "Play" ? playOf(page) : part.getByRole("button", { name: "Pause", exact: true });
+  expect(await control.count(), `the part Open song has the ${name === "Jump" ? "field" : "button"} ${name} while PERFORM is on`).toBe(1);
+  if (name === "Jump") {
+    await control.fill(lengthText(place / 1000), { force: true });
+    await control.press("Enter");
+  } else {
+    await control.click({ force: true });
+  }
+}
+
+test("The operator opens the layout Song and sees the Song list. A folder adds each audio file once: a file of a folder with the same audio hash as a song of the list is not added again, also from another folder and after the show file opens again. The show file keeps the list. A drop of 2 files on the Song list adds the new song and not the copy of a song of the list, also after save and open. A press on a song opens it in the layout Song, with its title, its length and its playhead at the start, and the output does not change. A show file with the show of Purple Hat under its audio hash opens: Play runs the playhead of a copy with other tags on the engine time, and the output plays each cue of the show at its song time in order; Pause holds the playhead and the output, and Play runs on from there; a song with other audio has no show; the show file keeps the show after Save as, and the desk that opens it plays the same output. A time that the operator types in the field Jump moves the playhead there at once, back over Cue 3 and Cue 2 to a place after Cue 1, and forward over Cue 2 to a place after Cue 3: the output is the cue at the new place in each frame, no frame shows Cue 2, the playhead runs on while Play runs it, and a jump while Pause holds it keeps the playhead at the new place with the output of its cue. A show file with the beats of the copy of Purple Hat opens: the part Open song shows the bar and the beat of the beat grid in an element outside and after the Playhead timer, as the beat that began last at the Playhead, at the start, at typed places while Pause holds the playhead, and after Play ran it on a bar; a song with no beats shows none; the output of each cue and its frame are the same as with no beat grid, and the beats move no playhead. The engine reports the load of the playhead: it has none before Play, Play adds frames to it, a playhead that Pause holds adds none and keeps the report, a song that opens resets nothing, and the part Open song shows the numbers of the engine in its element Load, also after the page opens again; the output of each cue is the same as without the report. The switch PERFORM is off at first. A press on it turns it on while Pause holds the playhead: the part Open song shows Waiting for the song and Play shows Automatic, and a press on Play, Pause or Jump, while the engine time runs, moves no playhead and changes no output, and the reason shows; the engine holds the state, so a page that opens again shows it; a second press turns PERFORM off, and the state and the reason go, the playhead holds at its place, and Play runs it on again: the output plays Cue 2 and Cue 3 in order", { tag: ["@SONG-ADD-FOLDER", "@SONG-TITLE-LENGTH", "@SONG-DROP", "@SONG-OPEN", "@SONG-PLAY-RUN", "@SONG-JUMP", "@SONG-BAR-BEAT", "@SONG-PLAYHEAD-LOAD", "@SONG-PERFORM"] }, async ({ page, engine, openShow, reopen, network }, testInfo) => {
   const udp = createSocket("udp4");
   await new Promise<void>((bound) => udp.bind(0, "127.0.0.1", bound));
   const to = `127.0.0.1:${udp.address().port}`;
@@ -815,6 +861,88 @@ test("The operator opens the layout Song and sees the Song list. A folder adds e
     expect(ranTo, "the Playhead is in the beat that began at 152320 ms").toBeLessThan(152960);
     await checkBarBeat(page, "60.3", ranTo, "after Play ran the Playhead from 2:30 for one bar");
     expect(await litAt(seventh.engine), "the debug mode of the output shows Cue 3 after the run").toEqual(CUE_3.lit);
+
+    // SONG-PERFORM: Pause holds the Playhead at the typed place between Cue 1 and Cue 2, and the output is Cue 1. PERFORM is off: the transport has the switch, no state of PERFORM, Play, and no reason.
+    await jumpTo(page, BETWEEN_1_AND_2);
+    await seventh.clock.advance(NEAR_CUE_1);
+    expect(await playheadAt(seventh.engine), "Pause holds the Playhead at the place between Cue 1 and Cue 2").toBe(BETWEEN_1_AND_2);
+    expect(await litAt(seventh.engine), "the debug mode of the output shows Cue 1 at that place").toEqual(CUE_1.lit);
+    expect(await performOf(page).count(), "the part Open song has the switch PERFORM in its transport").toBe(1);
+    expect(await performState(page), "PERFORM is off at first").toBe("false");
+    expect(await waitingOf(page).count(), "the part Open song does not show Waiting for the song while PERFORM is off").toBe(0);
+    expect(await reasonOf(page).count(), "the page gives no reason while PERFORM is off").toBe(0);
+    await expect(playOf(page), "Play shows Play while PERFORM is off").toContainText("Play");
+    await expect(playOf(page), "Play does not show Automatic while PERFORM is off").not.toContainText("Automatic");
+
+    // A press on PERFORM turns it on. The engine time runs on, and the Playhead and the output stay as they are: no deck plays the song. The transport shows Waiting for the song, and Play shows Automatic.
+    await pressPerform(page, true);
+    await expect.poll(() => waitingOf(page).count(), { message: "the part Open song shows Waiting for the song while PERFORM is on" }).toBe(1);
+    await expect(playOf(page), "Play shows Automatic while PERFORM is on").toContainText("Automatic");
+    await checkLayout(page);
+    await seventh.clock.advance(NEAR_CUE_1);
+    const performAt = await playheadAt(seventh.engine);
+    expect(performAt, "PERFORM on moves no Playhead: Pause held it").toBe(BETWEEN_1_AND_2);
+    const performLit = await litAt(seventh.engine);
+    const performText = await playheadOf(page).innerText();
+
+    // A press on Play: the engine time runs past the song times of Cue 2 and Cue 3, and the Playhead, its text and each frame of the output stay as they are. The page gives the reason.
+    const performPlayed = await seventh.clock.now();
+    await pressWhilePerform(page, "Play", 0);
+    await seventh.clock.advance(CUE_3.time);
+    await expect(reasonOf(page).first(), "a press on Play while PERFORM is on gives the reason").toBeVisible();
+    await checkLayout(page);
+    expect(await playheadAt(seventh.engine), "a press on Play while PERFORM is on moves no Playhead").toBe(performAt);
+    expect(await playheadOf(page).innerText(), "the layout Song shows the Playhead that Play did not move").toBe(performText);
+    expect(changesAfter(seventh.recording.read().frames, device.name, performPlayed).map(({ lit }) => lit), "a press on Play while PERFORM is on changes the output in no frame").toEqual([performLit]);
+    expect(await playOf(page).getAttribute("aria-pressed"), "Play does not show that the Playhead runs").not.toBe("true");
+
+    // A press on Pause: nothing moves, and the page gives the reason.
+    const performPaused = await seventh.clock.now();
+    await pressWhilePerform(page, "Pause", 0);
+    await seventh.clock.advance(NEAR_CUE_1);
+    await expect(reasonOf(page).first(), "a press on Pause while PERFORM is on gives the reason").toBeVisible();
+    expect(await playheadAt(seventh.engine), "a press on Pause while PERFORM is on moves no Playhead").toBe(performAt);
+    expect(changesAfter(seventh.recording.read().frames, device.name, performPaused).map(({ lit }) => lit), "a press on Pause while PERFORM is on changes the output in no frame").toEqual([performLit]);
+
+    // A time in the field Jump, a place after Cue 3: the Playhead does not take it, the output shows no cue of that place, and the page gives the reason.
+    const performJumped = await seventh.clock.now();
+    await pressWhilePerform(page, "Jump", AFTER_CUE_3);
+    await seventh.clock.advance(CUE_2_TO_3);
+    await expect(reasonOf(page).first(), "a press on Jump while PERFORM is on gives the reason").toBeVisible();
+    await checkLayout(page);
+    expect(await playheadAt(seventh.engine), "a press on Jump while PERFORM is on moves no Playhead").toBe(performAt);
+    expect(await playheadOf(page).innerText(), "the layout Song shows the Playhead that Jump did not move").toBe(performText);
+    expect(changesAfter(seventh.recording.read().frames, device.name, performJumped).map(({ lit }) => lit), "a press on Jump while PERFORM is on changes the output in no frame").toEqual([performLit]);
+    expect(await litAt(seventh.engine), "the debug mode of the output keeps its value after the 3 presses").toEqual(performLit);
+
+    // The engine holds PERFORM: the desk page opens again and shows PERFORM on, Waiting for the song and Automatic, with the Playhead at the same place.
+    await openSongs(page, seventh.engine);
+    await expect.poll(() => performState(page), { message: "the page that opens again shows PERFORM on" }).toBe("true");
+    await expect.poll(() => waitingOf(page).count(), { message: "the page that opens again shows Waiting for the song" }).toBe(1);
+    await expect(playOf(page), "the page that opens again shows Play as Automatic").toContainText("Automatic");
+    await expect(playheadOf(page), "the page that opens again shows the Playhead at the same place").toHaveText(performText);
+
+    // A second press on PERFORM turns it off: the state and the reason are gone, Play shows Play again, and the Playhead holds at its place with the cue of the song there at the output.
+    await pressPerform(page, false);
+    await expect.poll(() => waitingOf(page).count(), { message: "the part Open song does not show Waiting for the song after the second press" }).toBe(0);
+    await expect(playOf(page), "Play shows Play again after the second press").toContainText("Play");
+    await expect(playOf(page), "Play does not show Automatic after the second press").not.toContainText("Automatic");
+    await expect.poll(() => reasonOf(page).count(), { message: "the page gives no reason after the second press" }).toBe(0);
+    await seventh.clock.advance(NEAR_CUE_1);
+    expect(await playheadAt(seventh.engine), "PERFORM off holds the Playhead at its place while the engine time runs").toBe(performAt);
+    await expect(playOf(page), "PERFORM off does not run the Playhead: Play is not pressed").toHaveAttribute("aria-pressed", "false");
+    expect(await litAt(seventh.engine), "the debug mode of the output shows Cue 1, the cue at the Playhead").toEqual(CUE_1.lit);
+
+    // Play runs the open song again from that place: the output plays Cue 2 and Cue 3 in order, and Cue 3 starts where the Playhead reaches its song time, to one frame.
+    const performRan = await seventh.clock.now();
+    await pressTransport(page, "Play");
+    await seventh.clock.advance(CUE_3.time);
+    const ran = changesAfter(seventh.recording.read().frames, device.name, performRan);
+    expect(ran.map(({ lit }) => lit), "Play after PERFORM off plays the cues at the Playhead in order").toEqual([CUE_1.lit, CUE_2.lit, CUE_3.lit]);
+    expect(Math.abs(ran[2].t - ran[1].t - CUE_2_TO_3), "Cue 3 starts where the Playhead reaches its song time after Cue 2, to one frame and 1 ms").toBeLessThanOrEqual(PERIOD + 1);
+    expect(await playheadAt(seventh.engine), "Play runs the Playhead past the song time of Cue 3").toBeGreaterThan(CUE_3.time);
+    expect(await litAt(seventh.engine), "the debug mode of the output shows Cue 3 after Play").toEqual(CUE_3.lit);
+    await pressTransport(page, "Pause");
   } finally {
     udp.close();
   }

@@ -9,6 +9,7 @@ Product terms only. A term is here when the operator sees it in the UI. Each ter
 | Address | The first channel of a fixture in its universe. | Address |
 | Arrange | The tool that changes the layout that shows: press Arrange, then a view or a free cell. Each view stays live and the output continues. | none |
 | Attribute | One kind of control on a fixture: intensity, colour, position, beam or gobo. | Channel type |
+| Automatic | The text that Play shows while PERFORM is on. VirtualDJ plays the song, and a press on Play does nothing. | none |
 | Back | Return to the cue before, in a cue stack with cue timing. | Previous cue |
 | Bar . Beat | The bar, then the beat, of the beat grid at the Playhead, as two numbers with a dot: 2.1 is bar 2, beat 1. Bar 1 is the first beat of the beat grid. A bar has 4 beats. The part Open song shows it beside the Playhead, in its own element. A song with no beat grid shows none. It helps to find a place; the time is the place. | none |
 | Base value | The value that a channel has without the FX. | none |
@@ -39,6 +40,7 @@ Product terms only. A term is here when the operator sees it in the UI. Each ter
 | Fixture options | The settings of one fixture: exclusion from Grand Master and Blackout, pan and tilt limits, dimmer curve, home values. | none |
 | Fixture type | The library entry for one model: its modes and channels. | Fixture definition |
 | Flash | A cue stack plays only while you hold its button. | Flash |
+| Follows deck | The state of the transport of the open song while PERFORM is on and a deck of VirtualDJ plays the open song. The Playhead follows the deck. | none |
 | Full output | A Record option. Record stores all attributes of all fixtures, with the values that they have at the output. The Grand Master, the group masters and Blackout do not change these values. | none |
 | FX | Values that change in time over a group. A cue refers to an FX. | EFX, RGB Matrix |
 | Go | Start the next cue of a cue stack with cue timing. | Next cue |
@@ -82,6 +84,7 @@ Product terms only. A term is here when the operator sees it in the UI. Each ter
 | Pan | The movement of a fixture from side to side, in degrees. | Pan |
 | Patch | The list of your fixtures with universe and address. Also the view where you change this list. | Fixture Manager |
 | Pause | The button of the open song in the layout Song. A press holds the Playhead at its place. The output keeps the cue of the song at the Playhead. | Pause |
+| PERFORM | The switch in the transport of the open song in the layout Song. While it is on, the Playhead follows the deck of VirtualDJ that plays the open song. A press on Play, Pause or Jump changes no Playhead and no output, and the desk gives the reason. A second press sets it off, and Play plays the open song again. It is off at first. | none |
 | Pickup | A hardware fader gets control only when it reaches the current value. | Catch up |
 | Pixel panel | A grid of pixels with columns and rows. | RGB Panel |
 | Play | The button of the open song in the layout Song. A press runs the Playhead from its place on the time of the desk. The cue of the song at the Playhead plays. Play shows pressed while the Playhead runs. | Play |
@@ -125,6 +128,7 @@ Product terms only. A term is here when the operator sees it in the UI. Each ter
 | Used by | The list of all cues and cue stacks that refer to a palette, a group, an FX or a cue stack. | none |
 | View | One part of the desk with one job, for example Execute or Patch. A layout gives each view a region. | none |
 | Visualizer | The 3D view of your rig that shows the light beams live. | 3D view |
+| Waiting for the song | The state of the transport of the open song while PERFORM is on and no deck of VirtualDJ plays the open song. The Playhead holds. | none |
 | Why | The view that shows which playback, cue stack, cue and palette give a channel its value. | none |
 | XY pad | A square control that sets pan and tilt with one finger. | XY Pad |
 

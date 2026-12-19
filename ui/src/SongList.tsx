@@ -19,9 +19,13 @@ function openError(reply: Reply | undefined): string | undefined {
   return reply === undefined ? "The engine disconnected before answering." : "The engine did not open the song. Try again.";
 }
 
-/** Why the engine did not take a press on Play or Pause, or a time for Jump: a text, or `undefined` when it did. */
-function transportError(reply: Reply | undefined, name: "Play" | "Pause" | "Jump"): string | undefined {
+/** The key line while PERFORM is on (SONG-PERFORM): why Play, Pause and Jump move nothing. */
+const PERFORM_ON = "The Playhead follows VirtualDJ. Set PERFORM off to use Play, Pause and Jump.";
+
+/** Why the engine did not take a press on Play, Pause or PERFORM, or a time for Jump: a text, or `undefined` when it did. */
+function transportError(reply: Reply | undefined, name: "Play" | "Pause" | "Jump" | "PERFORM"): string | undefined {
   if (reply === "Accepted") return undefined;
+  if (typeof reply === "object" && "Refused" in reply && reply.Refused.reason === "Perform") return PERFORM_ON;
   return reply === undefined ? "The engine disconnected before answering." : `The engine did not take ${name}. Try again.`;
 }
 
@@ -63,7 +67,9 @@ function barBeat(beats: readonly number[], ms: number): string | undefined {
  * above the list shows the open song with its title, its length and its Playhead. Play runs the Playhead on the time of the desk, and the show of the song plays
  * its cue at the Playhead. Play shows pressed while the Playhead runs. Pause holds the Playhead (SONG-PLAY-RUN). Once the Playhead has run, the part Open song shows the Load
  * of the Playhead that the engine reports: the work of its latest frame in ns and the frames in which it ran (SONG-PLAYHEAD-LOAD).
- * A time that you type as m:ss in the field Jump and Enter move the Playhead there at once, forward or back, and it keeps its state (SONG-JUMP). A press on Add folder opens the field for the folder on the engine.
+ * A time that you type as m:ss in the field Jump and Enter move the Playhead there at once, forward or back, and it keeps its state (SONG-JUMP).
+ * The switch PERFORM turns the follow of VirtualDJ on or off (SONG-PERFORM). While it is on, the part shows Waiting for the song, Play shows Automatic, and a press on Play, Pause or Jump
+ * moves nothing: the engine refuses it, and the reason shows. A press on Add folder opens the field for the folder on the engine.
  * Enter adds each audio file of that folder, except a file that has the same audio as a song of the list. A browser has no dialog for a folder on the engine.
  * A drop of audio files on the window adds them in the same way, while the list `shows` (A 166). A browser gives no file path for a drop, so the shell
  * gives the page the event `bossylights-drop` with the paths in `detail.paths`. The list takes the event: it stops it.
@@ -87,6 +93,8 @@ export function SongList(props: { engine: Engine; shows: () => boolean }) {
   });
   /** Whether the Playhead runs. */
   const runs = () => props.engine.picture()?.open_song.runs ?? false;
+  /** Whether PERFORM is on. */
+  const perform = () => props.engine.picture()?.open_song.perform ?? false;
   /** The Load that the engine reports for the Playhead, or `null` until the Playhead has run. */
   const load = () => props.engine.picture()?.load.playhead ?? null;
   /** Sends each path to the engine, one after the other, so the new songs keep the order of the paths. Whether the engine added them all. */
@@ -105,6 +113,9 @@ export function SongList(props: { engine: Engine; shows: () => boolean }) {
   async function transport(name: "Play" | "Pause") {
     const reply = await (name === "Play" ? props.engine.playSong() : props.engine.pauseSong());
     setReason(transportError(reply, name) ?? "");
+  }
+  async function setPerform(on: boolean) {
+    setReason(transportError(await props.engine.performSong(on), "PERFORM") ?? "");
   }
   /** A new object puts a new, empty field Jump in place of the old one: after a jump that the engine took, no typed text stays that the field would call not saved. */
   const [jumpField, setJumpField] = createSignal({});
@@ -156,8 +167,12 @@ export function SongList(props: { engine: Engine; shows: () => boolean }) {
                   )}
                 </Show>
               </span>
-              <Button kind="toggle" label="Play" state={runs() ? "on" : "off"} {...offWith(off())} onPress={() => void transport("Play")} />
+              <Button kind="toggle" label={perform() ? "Automatic" : "Play"} holds={["Play", "Automatic"]} state={runs() ? "on" : "off"} {...offWith(off())} onPress={() => void transport("Play")} />
               <Button label="Pause" {...offWith(off())} onPress={() => void transport("Pause")} />
+              <Button kind="toggle" label="PERFORM" state={perform() ? "on" : "off"} {...offWith(off())} onPress={() => void setPerform(!perform())} />
+              <Show when={perform()}>
+                <small class="label">Waiting for the song</small>
+              </Show>
               <Show when={jumpField()} keyed>
                 {(_fresh) => <Field kind="text" label="Jump" value="" placeholder="0:00" saves="enter" refuse={timeFault} {...offWith(off())} onText={(text) => void jump(text)} />}
               </Show>

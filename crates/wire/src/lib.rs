@@ -19,9 +19,10 @@
 //! | `{"AudioHash": {"path": ...}}` | `{"AudioHash": {"hash": ...}}`: the audio hash of the file at `path`, 64 lowercase hex characters, or `{"AudioHashFailed": {"with": ...}}` when the engine cannot read the file. The engine reads a file only when its path and its file change time are new. The picture reports the time of each hash in `load` |
 //! | `{"AddFolder": {"path": ...}}` | `"Accepted"` when the engine read each file of the folder, or the file, or `{"AddFolderFailed": {"with": ...}}` when it could not read the folder, the file or one of the files of the folder. The engine adds each MP3 file of the folder, in the order of the file names, or the MP3 file at `path`, to the Song list (a drop of files on the Song list sends the path of each file), except a file with the audio hash of a song of the list. A file that it cannot read adds no song, and the other files are still added. The picture has the Song list in `songs`: for each song its path, its audio hash, its title (the title in the tag of the file, or the name of the file), its length in ms and its beats |
 //! | `{"OpenSong": {"song": ...}}` | `"Accepted"` when the Song list has a song at place `song`, counted from 0: it is the open song, with its Playhead at the start, and it replaces the open song before it. The show of the song before it ends, and the Playhead holds. Else `{"Refused": {"reason": "NotACommand"}}`. The picture has the open song in `open_song`: the place `song` of the open song, `None` while no song is open, the `playhead` in ms, and `runs`, whether the Playhead runs |
-//! | `"PlaySong"` | `"Accepted"`: Play, the Playhead of the open song runs from its place on the engine time, and the show of the open song plays its cue at the Playhead (SONG-PLAY-RUN). `{"Refused": {"reason": "NotACommand"}}` while no song is open |
-//! | `"PauseSong"` | `"Accepted"`: Pause, the Playhead of the open song holds at its place, and so does the cue of its show. `{"Refused": {"reason": "NotACommand"}}` while no song is open |
-//! | `{"JumpSong": {"at": ...}}` | `"Accepted"`: Jump, the Playhead of the open song takes the song time `at` in ms at once, forward or back, and keeps its state: it runs on from there, or it holds there. The show of the open song plays its cue at the new Playhead, and the cues between the two places do not play (SONG-JUMP). `{"Refused": {"reason": "NotACommand"}}` while no song is open |
+//! | `"PlaySong"` | `"Accepted"`: Play, the Playhead of the open song runs from its place on the engine time, and the show of the open song plays its cue at the Playhead (SONG-PLAY-RUN). `{"Refused": {"reason": "NotACommand"}}` while no song is open, `{"Refused": {"reason": "Perform"}}` while PERFORM is on |
+//! | `"PauseSong"` | `"Accepted"`: Pause, the Playhead of the open song holds at its place, and so does the cue of its show. `{"Refused": {"reason": "NotACommand"}}` while no song is open, `{"Refused": {"reason": "Perform"}}` while PERFORM is on |
+//! | `{"JumpSong": {"at": ...}}` | `"Accepted"`: Jump, the Playhead of the open song takes the song time `at` in ms at once, forward or back, and keeps its state: it runs on from there, or it holds there. The show of the open song plays its cue at the new Playhead, and the cues between the two places do not play (SONG-JUMP). `{"Refused": {"reason": "NotACommand"}}` while no song is open, `{"Refused": {"reason": "Perform"}}` while PERFORM is on |
+//! | `{"PerformSong": {"on": ...}}` | `"Accepted"`: PERFORM turns `on` or off. The Playhead of the open song holds at its place, and the show of the song keeps its cue there. While PERFORM is on, Play, Pause and Jump are refused (SONG-PERFORM). `{"Refused": {"reason": "NotACommand"}}` while no song is open |
 //! | anything else | `{"Refused": {"reason": "NotACommand"}}` |
 
 #![cfg_attr(not(any(test, feature = "ts")), no_std)] // the TypeScript types may use std
@@ -71,7 +72,7 @@ use serde::{Deserialize, Serialize};
 /// The version of this API. `GET /version` answers it as text. A client that speaks
 /// another version does not talk to the engine. Raise it with every change a client of
 /// the old version would get wrong.
-pub const API_VERSION: u16 = 48;
+pub const API_VERSION: u16 = 49;
 
 /// What a client sends. A key it does not know, here or in any type it carries, refuses
 /// the request: a misspelled field would otherwise be ignored without a word.
@@ -134,6 +135,9 @@ pub enum Request {
     /// Jump: the Playhead of the open song takes the song time `at` in ms at once, forward or
     /// back, and keeps its state: it runs on or it holds (SONG-JUMP).
     JumpSong { at: u32 },
+    /// PERFORM: turns `on` or off. The Playhead of the open song holds at its place. While it is
+    /// on, Play, Pause and Jump are refused (SONG-PERFORM).
+    PerformSong { on: bool },
 }
 
 /// Why the show could not be written where requested.

@@ -431,16 +431,21 @@ pub enum Transport {
     /// Jump (SONG-JUMP, A 170): the Playhead takes the song time `0`, forward or back, and it
     /// keeps its state: it runs on from there, or it holds there.
     Jump(Duration),
+    /// PERFORM (SONG-PERFORM, A 175) turns `on` or off: the Playhead holds at its place, as
+    /// Pause holds it, and it keeps its place when PERFORM turns off.
+    Perform(bool),
 }
 
 /// The Playhead of the open song (SONG-PLAY-RUN, A 168): its song time `at` at the engine time
 /// `from`, and whether it runs from there on the engine time. Only the engine time moves it: no
-/// beat and no bar moves it (owner, 2026-12-17). At first it is at the start and holds.
+/// beat and no bar moves it (owner, 2026-12-17). At first it is at the start and holds, and
+/// PERFORM is off (SONG-PERFORM, A 175): the front takes no Play, Pause or Jump while it is on.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Playhead {
     at: Duration,
     from: Duration,
     runs: bool,
+    perform: bool,
 }
 
 impl Playhead {
@@ -449,6 +454,7 @@ impl Playhead {
         at: Duration::ZERO,
         from: Duration::ZERO,
         runs: false,
+        perform: false,
     };
 
     /// Its song time at the engine time `now`.
@@ -465,22 +471,36 @@ impl Playhead {
         self.runs
     }
 
-    /// The Playhead after `transport` at the engine time `now`.
+    /// Whether PERFORM is on: the Playhead follows the deck of VirtualDJ that plays the open
+    /// song, so it holds while no deck does.
+    pub const fn perform(self) -> bool {
+        self.perform
+    }
+
+    /// The Playhead after `transport` at the engine time `now`. A song that opens leaves
+    /// PERFORM as it is.
     pub fn after(self, transport: Transport, now: Duration) -> Self {
         let at = match transport {
             Transport::Open => Duration::ZERO,
             Transport::Jump(at) => at,
-            Transport::Play | Transport::Pause => self.at(now),
+            Transport::Play | Transport::Pause | Transport::Perform(_) => self.at(now),
         };
         let runs = match transport {
             Transport::Play => true,
-            Transport::Pause | Transport::Open => false,
+            Transport::Pause | Transport::Open | Transport::Perform(_) => false,
             Transport::Jump(_) => self.runs,
+        };
+        let perform = match transport {
+            Transport::Perform(on) => on,
+            Transport::Play | Transport::Pause | Transport::Open | Transport::Jump(_) => {
+                self.perform
+            }
         };
         Self {
             at,
             from: now,
             runs,
+            perform,
         }
     }
 }

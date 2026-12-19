@@ -32,4 +32,7 @@ pub struct OpenSong {
     pub playhead: u32,
     /// Whether the Playhead runs: Play shows pressed (SONG-PLAY-RUN).
     pub runs: bool,
+    /// Whether PERFORM is on: the Playhead follows VirtualDJ, and no press on Play, Pause or Jump
+    /// moves it (SONG-PERFORM).
+    pub perform: bool,
 }

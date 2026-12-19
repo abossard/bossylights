@@ -39,6 +39,8 @@ export interface Engine {
   pauseSong: () => Promise<Reply | undefined>;
   /** Jump: the Playhead of the open song takes a song time in ms, forward or back, and keeps its state. */
   jumpSong: (at: number) => Promise<Reply | undefined>;
+  /** PERFORM: turns on or off. While it is on, the engine refuses Play, Pause and Jump. */
+  performSong: (on: boolean) => Promise<Reply | undefined>;
   close: () => void;
 }
 
@@ -125,5 +127,5 @@ export function connectEngine(address: Address): Engine {
   };
 
   startEffects.forEach(perform);
-  return { picture, connection, ready, command: (command) => answered({ Send: { command } }), save: answered, sent: (output) => answered({ Sent: { output } }), search: (text) => answered({ Search: { text } }), controls: (fixture) => answered({ Controls: { fixture } }), why: (channel) => answered({ Why: { channel } }), updateSources: () => answered("UpdateSources"), addFolder: (path) => answered({ AddFolder: { path } }), openSong: (song) => answered({ OpenSong: { song } }), playSong: () => answered("PlaySong"), pauseSong: () => answered("PauseSong"), jumpSong: (at) => answered({ JumpSong: { at } }), close: () => send("close") };
+  return { picture, connection, ready, command: (command) => answered({ Send: { command } }), save: answered, sent: (output) => answered({ Sent: { output } }), search: (text) => answered({ Search: { text } }), controls: (fixture) => answered({ Controls: { fixture } }), why: (channel) => answered({ Why: { channel } }), updateSources: () => answered("UpdateSources"), addFolder: (path) => answered({ AddFolder: { path } }), openSong: (song) => answered({ OpenSong: { song } }), playSong: () => answered("PlaySong"), pauseSong: () => answered("PauseSong"), jumpSong: (at) => answered({ JumpSong: { at } }), performSong: (on) => answered({ PerformSong: { on } }), close: () => send("close") };
 }

@@ -81,6 +81,10 @@ pub struct Sender {
     /// The Record option of the programmer (M7, A 126): what Record stores. The show file
     /// does not keep it.
     record_option: RecordOption,
+    /// Whether PERFORM is on (SONG-PERFORM, A 175), as the tick has it once it applied every
+    /// command sent: Play, Pause and Jump of the open song are refused. The show file does not
+    /// keep it.
+    perform: bool,
     /// The plays queued for the tick thread, by slot: the tick thread's plays once it
     /// applied every command sent.
     plays: [Option<Live>; PLAYS],
@@ -1304,6 +1308,7 @@ impl Sender {
             group_masters: [u8::MAX; GROUP_MASTERS],
             locked: false,
             record_option: RecordOption::ChangedAttributes,
+            perform: false,
             plays: std::array::from_fn(|_| None),
             prefix_work: Default::default(),
             plan_bytes: 0,
@@ -2130,6 +2135,7 @@ impl Sender {
     /// with no show starts no play. Refused, nothing changes.
     pub fn play_song(&mut self, song: [u8; 32]) -> Result<(), Refusal> {
         require_tick(&self.shared.life)?;
+        self.require_no_perform()?;
         self.reap();
         let plays = (self.plays.iter().flatten()).any(|live| live.source == Source::Song(song));
         match self.looks.song_plan(&song).filter(|_| !plays) {
@@ -2152,6 +2158,7 @@ impl Sender {
     /// open song holds at its place, and so does the cue of its show.
     pub fn pause_song(&mut self) -> Result<(), Refusal> {
         require_tick(&self.shared.life)?;
+        self.require_no_perform()?;
         self.push(EngineCommand::Transport(Transport::Pause), Brings::Nothing)
     }
 
@@ -2161,10 +2168,34 @@ impl Sender {
     /// cues between the old place and the new place do not play.
     pub fn jump_song(&mut self, at: Duration) -> Result<(), Refusal> {
         require_tick(&self.shared.life)?;
+        self.require_no_perform()?;
         self.push(
             EngineCommand::Transport(Transport::Jump(at)),
             Brings::Nothing,
         )
+    }
+
+    /// PERFORM in the transport of the layout Song (SONG-PERFORM, A 175) turns `on` or off: the
+    /// Playhead of the open song holds at its place, and the show of the song keeps its cue
+    /// there. While PERFORM is on, Play, Pause and Jump are refused, so they move no Playhead
+    /// and change no output. Refused, nothing changes.
+    pub fn perform_song(&mut self, on: bool) -> Result<(), Refusal> {
+        require_tick(&self.shared.life)?;
+        self.push(
+            EngineCommand::Transport(Transport::Perform(on)),
+            Brings::Nothing,
+        )?;
+        self.perform = on;
+        Ok(())
+    }
+
+    /// Play, Pause and Jump take no press while PERFORM is on (SONG-PERFORM, A 175).
+    fn require_no_perform(&self) -> Result<(), Refusal> {
+        if self.perform {
+            Err(Refusal::Perform)
+        } else {
+            Ok(())
+        }
     }
 
     /// A song opens (SONG-OPEN, SONG-PLAY-RUN): the show of the song that was open ends at

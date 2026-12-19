@@ -219,4 +219,7 @@ pub enum Refusal {
     TooManyWaiting {
         most: u16,
     },
+    /// PERFORM is on: the Playhead follows VirtualDJ, so Play, Pause and Jump of the open song
+    /// move nothing (SONG-PERFORM, A 175).
+    Perform,
 }
