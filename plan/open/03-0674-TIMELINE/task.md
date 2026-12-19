@@ -1,0 +1,1 @@
+Record what you busk, and play it on a timeline. It is in version 1 (owner answer orch19-t1, 2026-12-19; Q2). After SONG-SHOW-CUES: its timeline of the song and its live record are the base. Each recorded item belongs to the song, a phase or nothing (the hierarchy of owner answer q2 of the song time review, 2026-12-19, in `decisions/beat-audio-and-song.md`). (Q2, Q6)

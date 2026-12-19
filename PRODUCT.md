@@ -17,10 +17,10 @@ The operator can do this, in one desktop app on macOS:
 7. Operate the desk from an APC mini mk2, with LED feedback.
 8. See the rig live in the visualizer and each channel in the DMX monitor.
 9. Open, save and recover the show file.
+10. Record what you busk, and play it on a timeline.
 
 ## Directly after version 1
 
-- Record what you busk, and play it on a timeline.
 - SONG mode: the list of the songs that the desk knows, play a song with its show, and follow the song that VirtualDJ plays.
 - Mix the light shows of 2 songs: a cue stack for each song, and the crossfader of the DJ software sets the level of each show.
 
