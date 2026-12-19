@@ -2,9 +2,9 @@
 //! check of the commands is not read; one change of a fixture is one line.
 
 use engine_core::{
-    ChannelNumbers, Color, Cue, CueColour, CueEntry, CuePosition, CueValues, Definition, Light,
-    Lights, Member, Members, MixRules, OtherEnd, PatchCommand, Pixels, Refusal, Rgb, SavedLook,
-    Text, Universes, Unopened, Wheel,
+    BeatOffset, Bpm, ChannelNumbers, Color, Cue, CueColour, CueEntry, CuePosition, CueValues,
+    Definition, Light, Lights, Member, Members, MixRules, OtherEnd, PatchCommand, Pixels, Refusal,
+    Rgb, SavedLook, TempoSource, Text, Universes, Unopened, Wheel,
 };
 use fixture_library::{Fixture, parse};
 use looks::Looks;
@@ -660,29 +660,34 @@ fn par_with_a_longer_name(extra: usize) -> Patch {
 #[test]
 fn a_file_of_the_most_bytes_is_written_and_read_and_one_byte_more_is_neither() {
     let most = show_file::MOST_BYTES;
-    let short = write(&par_with_a_longer_name(0)).unwrap().len();
-    let at_most = par_with_a_longer_name(most - short);
-    let file = write(&at_most).unwrap();
-    assert_eq!(file.len(), most);
-    let too_big = Unopened::TooBig {
-        most: u32::try_from(most).unwrap(),
-    };
-    // (case, bytes over the most, written, read)
-    let cases = [
-        ("at the most", 0, Some(most), Ok(())),
-        ("one byte over", 1, None, Err(too_big)),
-    ];
-    for (case, over, written, read) in cases {
-        let patch = par_with_a_longer_name(most - short + over);
-        assert_eq!(
-            write(&patch).map(|text| text.len()),
-            written,
-            "{case}: written"
-        );
-        // the file at the most, and spaces after it
-        let text = format!("{file}{}", " ".repeat(over));
-        let opened = crate::read(&text, &empty()).map(|read| assert_same_patch(&read, &at_most));
-        assert_eq!(opened, read, "{case}: read");
+    // the looks of the file: none, and the line of Start on audio beats
+    for looks in [Looks::new(), Looks::new().with_start_on_audio(true)] {
+        let write = |patch: &Patch| show_file::write(patch, &looks, &[]);
+        let short = write(&par_with_a_longer_name(0)).unwrap().len();
+        let at_most = par_with_a_longer_name(most - short);
+        let file = write(&at_most).unwrap();
+        assert_eq!(file.len(), most);
+        let too_big = Unopened::TooBig {
+            most: u32::try_from(most).unwrap(),
+        };
+        // (case, bytes over the most, written, read)
+        let cases = [
+            ("at the most", 0, Some(most), Ok(())),
+            ("one byte over", 1, None, Err(too_big)),
+        ];
+        for (case, over, written, read) in cases {
+            let patch = par_with_a_longer_name(most - short + over);
+            assert_eq!(
+                write(&patch).map(|text| text.len()),
+                written,
+                "{case}: written"
+            );
+            // the file at the most, and spaces after it
+            let text = format!("{file}{}", " ".repeat(over));
+            let opened =
+                crate::read(&text, &empty()).map(|read| assert_same_patch(&read, &at_most));
+            assert_eq!(opened, read, "{case}: read");
+        }
     }
 }
 
@@ -937,6 +942,37 @@ fn a_file_one_byte_over_the_most_is_not_read() {
         assert_eq!(over.len(), most + 1, "{case}");
         assert_eq!(read(&over, &empty()), too_big, "{case}");
     }
+}
+
+/// A show with each setting at its longest value keeps the room beside the rows: the room of
+/// the lists and the rules, and the lines of the Default Fade out, the tempo, the tempo source,
+/// the Beat offset and the switch Start on audio beats, as the file writes them.
+#[test]
+fn the_room_beside_the_rows_holds_each_setting_at_its_longest() {
+    let real = |value: f64| serde_json::from_value(serde_json::json!(value)).unwrap();
+    let first = Looks::new();
+    let longest = first
+        .with_default_fade_out(real(429496.7295))
+        .with_tempo(Bpm::new(300).unwrap())
+        .with_tempo_source(TempoSource::VirtualDJ)
+        .with_beat_offset(BeatOffset::new(-200).unwrap())
+        .with_start_on_audio(true);
+    let bytes = |looks: &Looks| show_file::write(&empty(), looks, &[]).unwrap().len();
+    let settings = bytes(&longest) - bytes(&first);
+    let lists = show_file::RULES_MOST
+        + show_file::EXECUTE_ROOM
+        + show_file::CONTROLS_ROOM
+        + show_file::PRIORITIES_ROOM
+        + show_file::FADE_OUTS_ROOM
+        + show_file::SOLO_GROUPS_ROOM
+        + show_file::CHASE_ORDERS_ROOM
+        + show_file::TIMINGS_ROOM
+        + show_file::SPEEDS_ROOM
+        + show_file::LAYOUTS_ROOM;
+    assert!(
+        lists + settings <= show_file::BESIDE_ROWS_ROOM,
+        "{settings} bytes of settings"
+    );
 }
 
 #[test]

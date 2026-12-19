@@ -1,0 +1,2 @@
+# Mutants that no input can show, each with its reason. cargo mutants reads this file.
+exclude_re = []

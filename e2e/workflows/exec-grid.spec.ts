@@ -1030,6 +1030,22 @@ async function selectSource(desk: StartDesk, execute: Locator, source: Source) {
   await expectSource(execute, source);
 }
 
+/** START-AUDIO-SWITCH: the switch "Start on audio beats" beside the Tempo source in Execute. It is a button that is pressed while the switch is on, and it is off at first. */
+const startOnAudio = (execute: Locator) => execute.getByRole("button", { name: "Start on audio beats", exact: true });
+
+/** Checks that Execute has the switch Start on audio beats, and that it is on or off. */
+async function expectStartOnAudio(execute: Locator, on: boolean) {
+  expect(await startOnAudio(execute).count(), "Execute has the switch Start on audio beats").toBe(1);
+  await expect(startOnAudio(execute)).toHaveAttribute("aria-pressed", String(on));
+}
+
+/** START-AUDIO-SWITCH: the operator turns the switch on. With it off, a button with Start Beat or Bar starts at once while the Tempo source is Audio, and these tests press such buttons. */
+async function turnOnStartOnAudio(desk: StartDesk, execute: Locator) {
+  await expectStartOnAudio(execute, false);
+  await operated(desk, () => startOnAudio(execute).click());
+  await expectStartOnAudio(execute, true);
+}
+
 /** The operator presses Tap twice, with 400 ms of engine time between the frame of the first and the second press. The taps are 25 frames apart: 416.67 ms, which is 144 beats a minute. */
 async function tapTwice(desk: StartDesk, tap: Locator) {
   expect(await operated(desk, () => tap.click()), "a press on Tap sends one tap").toEqual(["TapTempo"]);
@@ -1377,7 +1393,7 @@ async function expectStartAt(desk: StartDesk, button: Locator, start: Start, fro
 //   1 frame or more before the next beat of the grid before it: the grid moved to the beat with change at once. Then the grid has a beat at the time of the beat with change.
 // - Cue stack 1 starts on the next beat with a pos that is a multiple of 4: pos 4 after the change of track, and pos 56 after the change of tempo. It does not start on pos 3 or pos 55.
 //   Its first DMX frame is the first frame on the beat of the grid at that pos, or on the beat of VirtualDJ, and the grid is in 35 ms of the beat of VirtualDJ.
-test("Each button has the choice Start in the options of its cue stack: Now, Beat or Bar. A tap between beats starts the cue stack at the DMX output on the next beat or bar, and not before. Execute has the choice Tempo source: while it is Audio or VirtualDJ, two taps do not move the DMX frame in which a button starts on the beat, and with Number they do. The show file keeps the Start of each button and the Tempo source. A beat of Audio moves the grid at the next wake by half of its distance to the nearest beat, also before the time 0, and a button starts in the DMX frame on the next beat of that grid. A beat of VirtualDJ changes nothing while the source is Audio. With the kicks of a song and a wrong tempo number, a button starts on the beat of the song, and a kick between beats does not move the grid. With the Tempo source VirtualDJ and the beats of a recording of VirtualDJ, the tempo of the song is the start value until 2 beats came, the tempo is the bpm of each beat and not the time between the beats, a beat with change moves the grid at once, and a button starts in the DMX frame on the beat and on the bar of pos, across a change of track and a change of tempo", { tag: ["@BUTTON-START", "@SOURCE-CHOICE", "@SOURCE-BEATS", "@AUDIO-LOCK", "@VDJ-BEATS"] }, async ({ page, engine, clock, frames, network, reopen }, testInfo) => {
+test("Each button has the choice Start in the options of its cue stack: Now, Beat or Bar. A tap between beats starts the cue stack at the DMX output on the next beat or bar, and not before. Execute has the choice Tempo source: while it is Audio or VirtualDJ, two taps do not move the DMX frame in which a button starts on the beat, and with Number they do. The show file keeps the Start of each button and the Tempo source. A beat of Audio moves the grid at the next wake by half of its distance to the nearest beat, also before the time 0, and a button starts in the DMX frame on the next beat of that grid. A beat of VirtualDJ changes nothing while the source is Audio. With the kicks of a song and a wrong tempo number, a button starts on the beat of the song, and a kick between beats does not move the grid. With the Tempo source VirtualDJ and the beats of a recording of VirtualDJ, the tempo of the song is the start value until 2 beats came, the tempo is the bpm of each beat and not the time between the beats, a beat with change moves the grid at once, and a button starts in the DMX frame on the beat and on the bar of pos, across a change of track and a change of tempo", { tag: ["@BUTTON-START", "@SOURCE-CHOICE", "@SOURCE-BEATS", "@AUDIO-LOCK", "@VDJ-BEATS", "@START-AUDIO-SWITCH"] }, async ({ page, engine, clock, frames, network, reopen }, testInfo) => {
   const device = await network.plug("Strip");
   const output = () => frames().filter((frame) => frame.device === device.name);
   await page.goto(`/?engine=ws://${engine}/api`);
@@ -1446,8 +1462,10 @@ test("Each button has the choice Start in the options of its cue stack: Now, Bea
 
   // Audio and VirtualDJ, one after the other: the tempo stays 60 and the grid does not move, also with two taps a quarter beat after a beat. The taps do not select Number.
   // Cue stack 2 starts in the first frame on the next beat of the grid from before the taps, and not before.
+  // START-AUDIO-SWITCH: the operator turns on the switch Start on audio beats after the first selection of Audio: with it off, Cue stack 2 would start at once while the source is Audio. The show file keeps the switch.
   for (const source of ["Audio", "VirtualDJ"] as const) {
     await selectSource(desk, execute, source);
+    if (source === "Audio") await turnOnStartOnAudio(desk, execute);
     await toQuarterBeat(clock, grid);
     await tapTwice(desk, tap);
     await expectSource(execute, source);
@@ -1497,8 +1515,9 @@ test("Each button has the choice Start in the options of its cue stack: Now, Bea
   await expectStartChoice(await optionsOfButton(execute, "Cue stack 2"), "Beat");
   await closeOptions(execute);
 
-  // The show file keeps the Tempo source: Audio. The tempo is 60.
+  // The show file keeps the Tempo source: Audio. The tempo is 60. It keeps the switch Start on audio beats: on.
   await expectSource(execute, "Audio");
+  await expectStartOnAudio(execute, true);
   await expect.poll(async () => (await query(AGAIN)).state.clock.bpm).toBe(60);
 
   // The same taps give the same output as before the save: Cue stack 1 starts on the next bar, and then Cue stack 2 takes its place on the next beat.
@@ -2251,7 +2270,7 @@ const OFFSETS: OffsetRow[] = [
 // The operator saves the show with "Save as…", and a new engine opens it: the field shows 137, the tempo is 60 and the source is Audio. Audio sends 5 kicks and then none, as before: the grid, and the DMX frame in which Cue stack 1 starts, are 137 ms later than the grid with no offset.
 // The decision for a missing decision, which the test agent adds to DECISIONS.md:
 // (A 153) The field "Beat offset" is a number field as the field "Tempo" (A 131): a whole number of ms from -200 to 200, 0 at first. A number outside the range, or with a fraction, takes the nearest whole number inside the range.
-test("Execute has the field Beat offset beside the Tempo source, from -200 ms to 200 ms with the start value 0: a positive value moves the grid of the source Audio later at once, also in a break with no kick, the tempo stays, a button with Start Beat starts in the DMX frame on the next beat of the moved grid, also when the operator types the offset while it waits, and the show file keeps the offset", { tag: ["@BEAT-OFFSET"] }, async ({ page, engine, clock, frames, network, reopen }, testInfo) => {
+test("Execute has the field Beat offset beside the Tempo source, from -200 ms to 200 ms with the start value 0: a positive value moves the grid of the source Audio later at once, also in a break with no kick, the tempo stays, a button with Start Beat starts in the DMX frame on the next beat of the moved grid, also when the operator types the offset while it waits, and the show file keeps the offset", { tag: ["@BEAT-OFFSET", "@START-AUDIO-SWITCH"] }, async ({ page, engine, clock, frames, network, reopen }, testInfo) => {
   const device = await network.plug("Strip");
   const output = () => frames().filter((frame) => frame.device === device.name);
   await page.goto(`/?engine=ws://${engine}/api`);
@@ -2276,6 +2295,9 @@ test("Execute has the field Beat offset beside the Tempo source, from -200 ms to
   await expect.poll(async () => (await query(engine)).state.clock.bpm).toBe(60);
   await selectSource(desk, execute, "Audio");
   const tap = execute.getByRole("button", { name: "Tap", exact: true });
+
+  // START-AUDIO-SWITCH: the operator turns on the switch Start on audio beats: with it off, Cue stack 1 would start at once while the source is Audio. The show file keeps the switch.
+  await turnOnStartOnAudio(desk, execute);
 
   // Execute has the field Beat offset: its start value is 0, and it has the range from -200 to 200.
   const offset = execute.getByRole("spinbutton", { name: "Beat offset", exact: true });
@@ -2344,6 +2366,7 @@ test("Execute has the field Beat offset beside the Tempo source, from -200 ms to
   // The show file keeps the Beat offset 137, the source Audio, the tempo 60 and the Start Beat of Cue stack 1.
   await expect(offset).toHaveValue("137");
   await expectSource(execute, "Audio");
+  await expectStartOnAudio(execute, true);
   await expect(tempo).toHaveValue("60");
   await expect.poll(async () => (await query(AGAIN)).state.clock.bpm).toBe(60);
   await expectStartChoice(await optionsOfButton(execute, "Cue stack 1"), "Beat");

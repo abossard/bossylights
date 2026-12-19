@@ -561,6 +561,10 @@ enum Change {
     BeatOffset {
         looks: Looks,
     },
+    /// The switch Start on audio beats of `looks`: the clock decides a start on Audio, and the show file keeps it.
+    StartOnAudio {
+        looks: Looks,
+    },
     /// Every property when `property` is `None`: the Release of the programmer.
     ReleaseProperty {
         property: Option<Property>,
@@ -1048,6 +1052,9 @@ impl Base {
             },
             LookCommand::SetBeatOffset { offset } => Change::BeatOffset {
                 looks: self.looks.with_beat_offset(offset),
+            },
+            LookCommand::SetStartOnAudio { on } => Change::StartOnAudio {
+                looks: self.looks.with_start_on_audio(on),
             },
         })
     }
@@ -1846,6 +1853,16 @@ impl Sender {
                 self.push(
                     EngineCommand::Offset {
                         offset: looks.beat_offset(),
+                    },
+                    Brings::Nothing,
+                )?;
+                self.looks = Arc::new(looks);
+                Begun::Queued
+            }
+            Change::StartOnAudio { looks } => {
+                self.push(
+                    EngineCommand::StartOnAudio {
+                        on: looks.start_on_audio(),
                     },
                     Brings::Nothing,
                 )?;
@@ -3322,6 +3339,7 @@ impl Sender {
             | EngineCommand::Feed { .. }
             | EngineCommand::Select { .. }
             | EngineCommand::Offset { .. }
+            | EngineCommand::StartOnAudio { .. }
             | EngineCommand::Beat(_) => (None, false),
         };
         let removes = matches!(command, EngineCommand::RemoveOutput { .. });

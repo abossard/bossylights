@@ -656,6 +656,9 @@ impl Project {
                     Command::SetBeatOffset { offset } => {
                         ProjectEffect::Look(LookCommand::SetBeatOffset { offset })
                     }
+                    Command::SetStartOnAudio { on } => {
+                        ProjectEffect::Look(LookCommand::SetStartOnAudio { on })
+                    }
                     Command::TapTempo => ProjectEffect::Send(EngineCommand::Tap),
                     Command::ReleaseTempo => ProjectEffect::Send(EngineCommand::ReleaseTempo),
                     Command::StopLook { play } => {

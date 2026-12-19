@@ -935,6 +935,10 @@ pub enum Command {
         #[cfg_attr(feature = "ts", ts(type = "number"))]
         offset: BeatOffset,
     },
+    /// The switch Start on audio beats. Off, a button with Start Beat or Bar starts at once
+    /// while the source is Audio. On, it waits for the next beat or bar of Audio. The beats
+    /// of Audio drive FX in both states. The show file keeps it.
+    SetStartOnAudio { on: bool },
     /// A tap at the time the engine takes it: it marks a beat, and a second one 200 ms
     /// to 2 s later sets the tempo for every play, until `ReleaseTempo`.
     TapTempo,
@@ -1018,6 +1022,7 @@ impl Command {
             | Self::SetInternalTempo { .. }
             | Self::SetTempoSource { .. }
             | Self::SetBeatOffset { .. }
+            | Self::SetStartOnAudio { .. }
             | Self::AddGroupMaster { .. } => Kind::Edit,
             Self::SetOutput { .. }
             | Self::RemoveOutput { .. }
@@ -1251,6 +1256,10 @@ pub enum EngineCommand {
     /// The operator sets the Beat offset.
     Offset {
         offset: BeatOffset,
+    },
+    /// The operator sets the switch Start on audio beats.
+    StartOnAudio {
+        on: bool,
     },
     /// A beat of a tempo source, at the first wake after it came: it has no due time.
     Beat(SourceBeat),
@@ -1521,6 +1530,10 @@ impl State {
                 ..state
             }
             .launch(),
+            EngineCommand::StartOnAudio { on } => State {
+                clock: state.clock.start_on_audio(on),
+                ..state
+            },
             EngineCommand::Beat(beat) => State {
                 clock: state.clock.beat(beat),
                 ..state

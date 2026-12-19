@@ -241,6 +241,9 @@ pub enum LookCommand {
     SetBeatOffset {
         offset: BeatOffset,
     },
+    SetStartOnAudio {
+        on: bool,
+    },
 }
 
 /// The priority level of a cue stack (M14, M16). A higher level has control of each

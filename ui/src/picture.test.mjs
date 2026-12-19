@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { decode, litChannels, nativeShowPath, merge, outputLine, outputLines, receive, saveError, sentChannels, showTrouble } from "./picture.ts";
 
-const state = (frame) => ({ frame, priority: "RealTime", master: 255, blackout: false, blackout_hold: { latched: false, holders: 0 }, plays: [], outputs: [], clock: { bpm: 124, feed: 124, source: "Feed", selected: "Number", beat_offset: 0, beat: 0, elapsed: 0 } });
+const state = (frame) => ({ frame, priority: "RealTime", master: 255, blackout: false, blackout_hold: { latched: false, holders: 0 }, plays: [], outputs: [], clock: { bpm: 124, feed: 124, source: "Feed", selected: "Number", beat_offset: 0, start_on_audio: false, beat: 0, elapsed: 0 } });
 const read = { Read: { read: 10, failed: 1 } };
 const none = { outputs: [null, null] };
 const ddp = { outputs: [{ Kind: { kind: { Ddp: { address: "127.0.0.1:4048", color: "Rgb" } }, universes: { first: 1, count: 1 } } }, null] };

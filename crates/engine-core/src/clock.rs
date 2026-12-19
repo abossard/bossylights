@@ -23,6 +23,11 @@
 //! moves the grid that rule E gives. A change of the offset moves the grid at once, also
 //! with no beat, and changes no tempo and no elapsed count ([`Clock::offset`]).
 //!
+//! The switch Start on audio beats decides what a launch with Start Beat or Bar does while
+//! Audio is selected. Off, it starts at once. On, it waits for the next beat or bar of the
+//! grid. The beats of Audio move the grid in both states, and so drive FX
+//! ([`Clock::start_on_audio`], [`Clock::next`]).
+//!
 //! The internal tempo drives when no taps hold. When one tap lapses, the clock releases
 //! it at that instant and follows the internal tempo. A waiting look keeps the time of a
 //! beat crossed before the lapse, even on a later wake (`Dating`: Lapsed until the grid
@@ -368,6 +373,9 @@ pub struct Reading {
     pub selected: TempoSource,
     /// The Beat offset of the source Audio, in ms.
     pub beat_offset: i16,
+    /// Whether a launch with Start Beat or Bar waits for the beats of Audio while Audio is
+    /// selected.
+    pub start_on_audio: bool,
     /// Where the grid is, in beats: a whole number is a beat, a multiple of four a bar.
     pub beat: f64,
     /// Beats elapsed since the engine started. A play's own beat is this less its start.
@@ -751,6 +759,9 @@ pub struct Clock {
     selected: TempoSource,
     /// The Beat offset: how much later than rule E gives it the grid of Audio is.
     offset: BeatOffset,
+    /// Whether a launch with Start Beat or Bar waits for the beats of Audio while Audio is
+    /// selected: off at first.
+    start_on_audio: bool,
     /// What rule E keeps of the beats of Audio since the last selection of a source.
     heard: Heard,
     /// What the clock keeps of the beats of VirtualDJ since the last selection of a source.
@@ -779,6 +790,7 @@ impl Clock {
         source: Source::Feed,
         selected: TempoSource::Number,
         offset: BeatOffset(0),
+        start_on_audio: false,
         heard: Heard::NONE,
         dj: Dj::NONE,
         bar: 0,
@@ -819,6 +831,15 @@ impl Clock {
         let (nearest, off) = clock.origin.nearest(at);
         let before = off + later * signed_rate(clock.origin.tempo);
         clock.through(nearest, before, at, clock.origin.tempo)
+    }
+
+    /// The operator sets the switch Start on audio beats. It changes no grid, no tempo and
+    /// no play that waits: it decides only for the launches that come after it ([`Clock::next`]).
+    pub fn start_on_audio(self, on: bool) -> Self {
+        Self {
+            start_on_audio: on,
+            ..self
+        }
     }
 
     /// How long a beat lasts now, to the nanosecond below.
@@ -905,10 +926,16 @@ impl Clock {
 
     /// The beat from which a launch waits: the first one on or after the time the launch
     /// was sent (the last settle), `None` for at once. [`Clock::due`] gives the beat it
-    /// waits for.
+    /// waits for. While Audio is selected and Start on audio beats is off, a launch with
+    /// Beat or Bar starts at once.
     pub fn next(&self, when: When) -> Option<u64> {
         match when {
             When::Now => None,
+            When::Beat | When::Bar
+                if self.selected == TempoSource::Audio && !self.start_on_audio =>
+            {
+                None
+            }
             When::Beat | When::Bar => Some(self.first_beat(self.sent)),
         }
     }
@@ -1161,6 +1188,7 @@ impl Clock {
             source: self.source(),
             selected: self.selected,
             beat_offset: self.offset.ms(),
+            start_on_audio: self.start_on_audio,
             beat: beats(self.grid().saturating_add(self.bar.saturating_mul(ONE))),
             elapsed: self.beat_at(self.at).beats(),
         }

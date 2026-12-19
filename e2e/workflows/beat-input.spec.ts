@@ -1,6 +1,7 @@
 import type { Locator, Page } from "@playwright/test";
 import { copyFileSync, readFileSync } from "node:fs";
 import { isDeepStrictEqual } from "node:util";
+import type { Command } from "../../ui/src/engine-api.ts";
 import { query, send, sent } from "../api";
 import { timeOf } from "../checks";
 import { recordCommands, sentBy } from "../commands";
@@ -17,6 +18,15 @@ import { useLayout } from "../layout";
 // (50 or 67 ms) after their click, so the time of each beat is 11 ms before its click or 6 ms after it, and the look starts in 35 ms of the click (AUDIO-LOCK).
 // Without the delay the time of each beat would be 50 ms or more after its click. The DMX frames of the 2 runs are equal.
 // The route `POST /test/samples?time=<ms>` takes the bytes of the samples (A 159, `decisions/beat-audio-and-song.md`; `e2e/click-track.ts`).
+//
+// START-AUDIO-SWITCH (owner answer q1 of the song time review, 2026-12-19): Execute has the switch "Start on audio beats" beside the Tempo source. It is off at first, and the show file keeps it.
+// While it is off, a button with Start Beat starts at once while the Tempo source is Audio. While it is on, the button waits for the next click, as above. The beats of Audio drive FX in both states.
+// In each run the operator selects Audio and reads the switch: it is off. The kicks set the tempo of the clock with the switch off. The operator turns the switch on, and the press waits for the next click (the checks above).
+// Then the operator stops the cue stack and turns the switch off. A press a quarter beat after a later click starts the cue stack in the first frame after the press, and not on the next click.
+// The same press on a button with Start Bar starts it in the first frame after the press too: with the switch on it waits for the next bar of Audio, which `exec-grid.spec.ts` checks.
+// A Wave on the Strobe, which the desk has no control to play (as in TEMPO-TAP), goes at the tempo of the kicks of click_120 and not at the tempo 60 that the operator typed: the beats of Audio drive FX with the switch off.
+// The first run turns the switch on and saves the show, the second run leaves it off and saves the show. A new engine opens each file: the switch shows the same value, and the press on the button shows it:
+// with the switch on the cue stack starts on the next click, and with the switch off it starts at once.
 
 const OUTPUT = 12;
 
@@ -38,6 +48,23 @@ const FIRST_SAMPLE_MS = 100;
 
 /** The operator presses the button a quarter beat after this click (the first click is 0): 10 s of the sound. The tempo and the grid have settled then. */
 const PRESS_AFTER = 20;
+
+/** The tempo of the sound click_120 in beats a minute. */
+const CLICK_BPM = 60_000 / CLICK_GAP_MS;
+
+/** The group Side holds the Strobe, and the Wave on it is the look 2 (Cue stack 1 is the look 1). One beat of the Wave goes from Red 240 to Blue 240 and back (TEMPO-TAP). */
+const SIDE = "Side";
+const WAVE_LOOK = 2;
+/** The Strobe at 1/81 to 1/87: Red at 1/81 and Blue at 1/83. */
+const RED = 81;
+const BLUE = 83;
+/** The two swatches of the Wave: Red 240 and Blue 240, as the 16 bit values of the engine (240 * 257). */
+const SWATCHES = [
+  { red: 240 * 257, green: 0, blue: 0 },
+  { red: 0, green: 0, blue: 240 * 257 },
+];
+/** The engine time after the start of the Wave at which the test reads it, in ms: a sixth of a beat at 120 beats a minute. */
+const WAVE_READ_MS = 500 / 6;
 
 /** The setting "Start" of a button: when its cue stack starts after a press. */
 type Start = "Now" | "Beat" | "Bar";
@@ -184,10 +211,118 @@ async function toTime(clock: Clock, time: number) {
   if (time > now) await clock.advance(Math.ceil(time - now));
 }
 
-/** What a run gives: each frame of the output from the press on, with its engine time and its channels, and the index of the first frame that is not at rest. */
-type Run = { rows: Array<{ t: number; channels: number[] }>; at: number };
+/** START-AUDIO-SWITCH: the switch "Start on audio beats" beside the Tempo source in Execute. It is a button that is pressed while the switch is on. */
+const switchOf = (execute: Locator) => execute.getByRole("button", { name: "Start on audio beats", exact: true });
 
-test("With the tempo source Audio and the samples of the sound click_120 by engine time, a button with Start Beat starts in the DMX frame on the next click, within 35 ms of it, and a second engine with the same show gives equal DMX frames", { tag: ["@BEAT-CLICK-TRACK"] }, async ({ page, engine, frames, network, reopen }, testInfo) => {
+/** Checks that Execute has the switch Start on audio beats, and that it is on or off. */
+async function expectSwitch(execute: Locator, on: boolean) {
+  expect(await switchOf(execute).count(), "Execute has the switch Start on audio beats").toBe(1);
+  await expect(switchOf(execute)).toHaveAttribute("aria-pressed", String(on));
+}
+
+/** The operator presses the switch Start on audio beats, which is not `on` before. The switch shows `on` after the press. */
+async function pressSwitch(desk: Desk, execute: Locator, on: boolean) {
+  await expectSwitch(execute, !on);
+  await operated(desk, () => switchOf(execute).click());
+  await expectSwitch(execute, on);
+}
+
+/** In the programmer, presses the fixture button `fixture`, types the name `name` and presses Store group. Then the selection is clear. */
+async function storeGroup(page: Page, fixture: string, name: string) {
+  await useLayout(page, "Programmer");
+  const programmer = page.getByRole("region", { name: "Programmer" });
+  const button = programmer.getByRole("group", { name: "Fixtures", exact: true }).getByRole("button", { name: fixture, exact: true });
+  await toggle(button, true);
+  await programmer.getByLabel("Group name", { exact: true }).fill(name);
+  await programmer.getByRole("button", { name: "Store group", exact: true }).click();
+  await expect(programmer.getByRole("group", { name: "Groups", exact: true }).getByRole("button", { name, exact: true })).toHaveCount(1);
+  await toggle(button, false);
+  await useLayout(page, "Show");
+}
+
+/** The engine that opens a show file in a new engine: its address and its clock. */
+type Reopen = (show: string) => Promise<{ engine: string; clock: Clock }>;
+
+/** Opens the show file `copy` in a new engine and shows it in the page, with the debug mode of the output that sends to `address`. The output is at rest. */
+async function openDesk(page: Page, reopen: Reopen, copy: string, address: string, output: () => Frame[]): Promise<Desk> {
+  const { engine, clock } = await reopen(copy);
+  await page.goto(`/?engine=ws://${engine}/api`);
+  await expect(page.getByTestId("status")).toHaveText("connected");
+  await recordCommands(page);
+  const debug = await debugOf(page, address);
+  await expectOutput(engine, debug, REST);
+  return { page, engine, clock, debug, output };
+}
+
+/**
+ * The operator presses `stack` a quarter beat after the click `after` of the sound, while the output is at rest. The cue stack runs, and the output sends the UV wash at full from its first lit frame
+ * until 60 ms after the next click. It gives each frame of the output from the press on, the index of the first lit frame, and the engine time of the next click.
+ */
+async function pressAfterClick(desk: Desk, stack: Locator, after: number) {
+  const { engine, clock, output } = desk;
+  const next = clickAt(FIRST_SAMPLE_MS, after + 1);
+  await toTime(clock, clickAt(FIRST_SAMPLE_MS, after) + CLICK_GAP_MS / 4);
+  expect((await litAt(engine)).lit, `the output before the press after click ${after}`).toEqual(REST);
+  const first = output().length;
+  await operated(desk, () => stack.click());
+  await toTime(clock, next + 60);
+  const rows = output().slice(first).map((frame) => ({ t: timeOf(frame), channels: frame.channels }));
+  const at = rows.findIndex((row) => !isDeepStrictEqual(litOf(row.channels), REST));
+  expect(at, `the cue stack started after the press after click ${after}`).toBeGreaterThanOrEqual(0);
+  expect(rows.slice(at).every((row) => isDeepStrictEqual(litOf(row.channels), UV_FULL)), "the first lit frame and each frame after it send the UV wash at full").toBe(true);
+  await expect(stack).toHaveAttribute("aria-pressed", "true");
+  await expectLit(desk.debug, UV_FULL);
+  return { rows, at, next };
+}
+
+/** Checks a press that waited for a click: the output was at rest until 35 ms before the next click, and the first lit frame is in 35 ms of the next click. */
+function expectWaited({ rows, at, next }: Awaited<ReturnType<typeof pressAfterClick>>) {
+  expect(at, "with the switch on the output waited for the next click").toBeGreaterThan(0);
+  expect(Math.abs(rows[at].t - next), "the first frame of the cue stack is in 35 ms of the next click").toBeLessThanOrEqual(LOCKED_MS);
+}
+
+/** Checks a press that did not wait: the first frame after the press is lit, long before the next click. */
+function expectAtOnce({ rows, at, next }: Awaited<ReturnType<typeof pressAfterClick>>) {
+  expect(at, "with the switch off the first frame after the press sends the cue stack").toBe(0);
+  expect(rows[0].t, "with the switch off the cue stack did not wait for the next click").toBeLessThan(next - CLICK_GAP_MS / 2);
+}
+
+/** Sends `command` and gives the play that the engine started. */
+async function started(engine: string, command: Command) {
+  const reply = await send(engine, command);
+  expect(reply, JSON.stringify(command)).toHaveProperty("Started");
+  return (reply as Extract<typeof reply, { Started: unknown }>).Started.play;
+}
+
+/**
+ * FX follow the beats of Audio: the Wave starts 200 ms after the click `after`, and the test reads its colour after `WAVE_READ_MS`, the first frame at or after that time. The tempo of the kicks of click_120 is 120 beats a minute,
+ * so the Wave has gone a sixth of a beat: Blue 80 and Red 160, in 2 of it for the rounding of the frame and of the tempo of the kicks. At the tempo 60 that the operator typed it would be Blue 40.
+ * Then the Wave stops, and the output goes back to rest.
+ */
+async function expectWaveAtAudioTempo(desk: Desk, after: number) {
+  const { engine, clock, output, debug } = desk;
+  await toTime(clock, clickAt(FIRST_SAMPLE_MS, after) + 200);
+  expect((await litAt(engine)).lit, "the output before the Wave").toEqual(REST);
+  const first = output().length;
+  const play = await started(engine, { StartLook: { look: WAVE_LOOK } });
+  await clock.advance(Math.ceil(WAVE_READ_MS) + 40);
+  const wave = output().slice(first);
+  const start = timeOf(wave[0]);
+  const read = wave.find((frame) => timeOf(frame) - start >= WAVE_READ_MS);
+  expect(read, "the output sent a frame after the start of the Wave").toBeDefined();
+  const beats = ((timeOf(read!) - start) * CLICK_BPM) / 60_000;
+  expect(beats, "the Wave is in its first half beat at the time of the reading").toBeLessThan(0.5);
+  expect(Math.abs(read!.channels[BLUE - 1] - 480 * beats), "Blue of the Wave goes at the tempo of the kicks, 120 beats a minute").toBeLessThanOrEqual(2);
+  expect(Math.abs(read!.channels[RED - 1] - (240 - 480 * beats)), "Red of the Wave goes at the tempo of the kicks, 120 beats a minute").toBeLessThanOrEqual(2);
+  expect(await send(engine, { StopLook: { play } })).toBe("Accepted");
+  await clock.advance(100);
+  await expectOutput(engine, debug, REST);
+}
+
+/** What a run gives: each frame of the output from the press on, with its engine time and its channels, and the index of the first frame that is not at rest. */
+type Run = { rows: Array<{ t: number; channels: number[] }>; at: number; off: { rows: Array<{ t: number; channels: number[] }>; at: number } };
+
+test("With the tempo source Audio and the samples of the sound click_120 by engine time, a button with Start Beat starts in the DMX frame on the next click, within 35 ms of it, and a second engine with the same show gives equal DMX frames. With the switch Start on audio beats off it starts in the first frame after the press, FX still follow the beats of Audio, and the show file keeps the switch", { tag: ["@BEAT-CLICK-TRACK", "@START-AUDIO-SWITCH"] }, async ({ page, engine, frames, network, reopen }, testInfo) => {
   const device = await network.plug("Strip");
   const output = () => frames().filter((frame) => frame.device === device.name);
   await page.goto(`/?engine=ws://${engine}/api`);
@@ -207,6 +342,10 @@ test("With the tempo source Audio and the samples of the sound click_120 by engi
   await expectOutput(engine, debug, REST);
   await setStart(execute, "Cue stack 1", "Beat");
 
+  // The group Side holds the Strobe. The desk has no control that makes or plays a Wave (FX-2D replaces it), so the test makes the Wave through the engine API, as TEMPO-TAP does.
+  await storeGroup(page, "Strobe", SIDE);
+  expect(await send(engine, { PutPattern: { look: WAVE_LOOK, name: "Side wave", pattern: { Wave: { target: { Group: { group: SIDE } }, period: 1, palette: { Inline: SWATCHES } } } } })).toBe("Accepted");
+
   // The operator saves the show with "Save as…": the file holds the Start Beat. Each run opens its own copy of the file in a new engine.
   // The copies are made before the first run: the first run removes the outputs of this engine, and this engine saves that into its file.
   const saved = testInfo.outputPath("click-track.bossylights");
@@ -224,15 +363,13 @@ test("With the tempo source Audio and the samples of the sound click_120 by engi
    * The tempo of the clock is not 60 any more. The operator presses the button of Cue stack 1 a quarter beat after the click `PRESS_AFTER`.
    * The output stays at rest until 40 ms before the next click. The first frame that is not at rest sends the UV wash at full in all channels, and each frame after it too.
    * The first frame is in 35 ms of the next click.
+   * START-AUDIO-SWITCH: the switch Start on audio beats is off after the operator selects Audio. The kicks set the tempo with the switch off. The operator turns it on before the press that waits.
+   * Then the operator stops the cue stack and turns the switch off: the next press starts the cue stack in the first frame after it, and a Wave goes at the tempo of the kicks.
+   * Last the operator turns the switch to `final`, saves the show and opens it in a new engine: the switch is `final`, and a press shows what it does.
    */
-  const listen = async (copy: string): Promise<Run> => {
-    const { engine: AGAIN, clock } = await reopen(copy);
-    await page.goto(`/?engine=ws://${AGAIN}/api`);
-    await expect(page.getByTestId("status")).toHaveText("connected");
-    await recordCommands(page);
-    const debugAgain = await debugOf(page, device.address);
-    await expectOutput(AGAIN, debugAgain, REST);
-    const desk: Desk = { page, engine: AGAIN, clock, debug: debugAgain, output };
+  const listen = async (copy: string, name: string, final: boolean): Promise<Run> => {
+    const desk = await openDesk(page, reopen, copy, device.address, output);
+    const { engine: AGAIN, clock, debug: debugAgain } = desk;
     await expect(stack).toHaveAttribute("aria-pressed", "false");
 
     const tempo = execute.getByRole("spinbutton", { name: "Tempo", exact: true });
@@ -240,6 +377,7 @@ test("With the tempo source Audio and the samples of the sound click_120 by engi
     await expect(tempo).toHaveValue("60");
     await expect.poll(async () => (await query(AGAIN)).state.clock.bpm).toBe(60);
     await selectSource(desk, execute, "Audio");
+    await expectSwitch(execute, false);
 
     await giveSamples(AGAIN, clickTrack(), FIRST_SAMPLE_MS);
     await clock.now();
@@ -251,6 +389,9 @@ test("With the tempo source Audio and the samples of the sound click_120 by engi
     expect(before.length, "the output sent frames while the samples came").toBeGreaterThan(0);
     expect(before.every((lit) => isDeepStrictEqual(lit, REST)), "each frame while the samples came and before the press is at rest").toBe(true);
     expect((await query(AGAIN)).state.clock.bpm, "the kicks of the sound set the tempo of the clock: it is not the tempo that the operator typed").not.toBeCloseTo(60, 0);
+
+    // The switch is off, and the beats of Audio drive the clock. The operator turns the switch on.
+    await pressSwitch(desk, execute, true);
 
     // The operator presses the button: the cue stack waits for the next click.
     const next = clickAt(FIRST_SAMPLE_MS, PRESS_AFTER + 1);
@@ -267,11 +408,49 @@ test("With the tempo source Audio and the samples of the sound click_120 by engi
     expect(Math.abs(rows[at].t - next), "the first frame of the cue stack is in 35 ms of the next click: the delay of the kick is off the time of each beat").toBeLessThanOrEqual(LOCKED_MS);
     await expect(stack).toHaveAttribute("aria-pressed", "true");
     await expectLit(debugAgain, UV_FULL);
-    return { rows, at };
+
+    // START-AUDIO-SWITCH: the operator stops the cue stack and turns the switch off. A press a quarter beat after a later click starts the cue stack in the first frame after the press.
+    await toggle(stack, false);
+    await expectOutput(AGAIN, debugAgain, REST);
+    await pressSwitch(desk, execute, false);
+    const off = await pressAfterClick(desk, stack, PRESS_AFTER + 3);
+    expectAtOnce(off);
+    await toggle(stack, false);
+    await expectOutput(AGAIN, debugAgain, REST);
+
+    // The same with Start Bar: with the switch off the cue stack starts in the first frame after the press, and not on the next bar. Then the operator gives the button Start Beat again.
+    await setStart(execute, "Cue stack 1", "Bar");
+    expectAtOnce(await pressAfterClick(desk, stack, PRESS_AFTER + 5));
+    await toggle(stack, false);
+    await expectOutput(AGAIN, debugAgain, REST);
+    await setStart(execute, "Cue stack 1", "Beat");
+
+    // With the switch off the beats of Audio still drive FX: the Wave goes at the tempo of the kicks.
+    await expectWaveAtAudioTempo(desk, PRESS_AFTER + 7);
+
+    // The operator turns the switch to `final` and saves the show. A new engine opens a copy of the file: the output is at rest, and the show file kept the switch and the source.
+    if (final) await pressSwitch(desk, execute, true);
+    const file = testInfo.outputPath(`${name}-switch.bossylights`);
+    await saveAs(page, file);
+    const again = testInfo.outputPath(`${name}-switch-reopened.bossylights`);
+    copyFileSync(file, again);
+    const reopened = await openDesk(page, reopen, again, device.address, output);
+    await expect(stack).toHaveAttribute("aria-pressed", "false");
+    await expectChoice(execute, "Tempo source", SOURCES, "Audio");
+    await expectSwitch(execute, final);
+
+    // The samples come again in the new engine. The press shows the switch: on, the cue stack waits for the next click, off, it starts in the first frame after the press.
+    await giveSamples(reopened.engine, clickTrack(), FIRST_SAMPLE_MS);
+    await reopened.clock.now();
+    const kept = await pressAfterClick(reopened, stack, PRESS_AFTER);
+    if (final) expectWaited(kept);
+    else expectAtOnce(kept);
+    return { rows, at, off: { rows: off.rows, at: off.at } };
   };
 
-  const one = await listen(copyOne);
-  const two = await listen(copyTwo);
+  const one = await listen(copyOne, "run-one", true);
+  const two = await listen(copyTwo, "run-two", false);
   expect(two.at, "the second run starts the cue stack in the same frame").toBe(one.at);
   expect(two.rows, "the DMX frames of the 2 runs are equal: the same engine times and the same channels").toEqual(one.rows);
+  expect(two.off, "with the switch off the DMX frames of the 2 runs are equal too").toEqual(one.off);
 });

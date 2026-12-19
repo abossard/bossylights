@@ -515,6 +515,39 @@ fn a_follower_moves_toward_dark_by_its_levels() {
 }
 
 #[test]
+fn a_launch_on_the_beats_of_audio_waits_only_while_start_on_audio_beats_is_on() {
+    let audio = EngineCommand::Select {
+        source: TempoSource::Audio,
+    };
+    // (case, the commands before the launch, the play sounds at once)
+    let cases = [
+        ("the switch off", vec![audio], true),
+        (
+            "the switch on",
+            vec![audio, EngineCommand::StartOnAudio { on: true }],
+            false,
+        ),
+    ];
+    for (case, before, at_once) in cases {
+        for when in [When::Beat, When::Bar] {
+            let mut commands = before.clone();
+            commands.extend([
+                EngineCommand::Settle {
+                    at: Duration::from_millis(1),
+                },
+                start(4, when),
+            ]);
+            let (state, _, _) = after(&commands);
+            assert_eq!(
+                state.sounding_plays().count() == 1,
+                at_once,
+                "{case}, {when:?}"
+            );
+        }
+    }
+}
+
+#[test]
 fn a_source_that_does_not_sound_offers_nothing() {
     // channel 0 a dimmer, 1 and 2 a pair, at rest 7; the last channel of the space
     let patch = [0, 1, 2].map(|at| patched(at, 7, 0, Flags::FADE, Follows::NONE));

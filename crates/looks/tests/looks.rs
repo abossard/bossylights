@@ -171,6 +171,38 @@ fn stacks(order: ChaseOrder, timing: StackTiming) -> Looks {
 }
 
 #[test]
+fn start_on_audio_beats_is_off_at_first_and_restores_as_the_operator_set_it() {
+    let patch = patch();
+    assert!(!Looks::new().start_on_audio(), "a new desk");
+    for on in [false, true] {
+        let looks = Looks::new().with_start_on_audio(on);
+        assert_eq!(looks.start_on_audio(), on, "set to {on}");
+        let restored = Looks::restore(
+            looks.all(),
+            looks.rules(),
+            [],
+            [],
+            looks.page_sizes(),
+            [],
+            [],
+            [],
+            [],
+            [],
+            [],
+            looks.default_fade_out(),
+            looks.tempo(),
+            looks.tempo_source(),
+            looks.beat_offset(),
+            looks.start_on_audio(),
+            looks.layouts(),
+            &patch,
+        )
+        .unwrap();
+        assert_eq!(restored.start_on_audio(), on, "restored with {on}");
+    }
+}
+
+#[test]
 fn a_note_does_not_compile_the_plans_again() {
     let looks = stacks(ChaseOrder::OneTime, StackTiming::Chase);
     let verse = Text::new("Verse").unwrap();

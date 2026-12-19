@@ -18,7 +18,7 @@ at_once?: boolean,
  * How much of the intensity of the cue shows, 255 full when not given: the level
  * of the fader of the cue stack (A 45).
  */
-level?: number, } } | { "EndFadeIn": { play: PlayId, } } | { "SetPlayLevel": { play: PlayId, level: number, } } | { "Go": { look: number, } } | { "Back": { play: PlayId, } } | { "GoRow": { play: PlayId, level: number, look: number, } } | { "BackRow": { play: PlayId, level: number, look: number, } } | { "StopLook": { play: PlayId, } } | { "ReleaseHold": { play: PlayId, } } | { "SetOtherEnd": { other_end: OtherEnd, } } | { "SetInternalTempo": { bpm: Bpm, } } | { "SetTempoSource": { source: "Number" | "Audio" | "VirtualDJ", } } | { "SetBeatOffset": { offset: number, } } | "TapTempo" | "ReleaseTempo";
+level?: number, } } | { "EndFadeIn": { play: PlayId, } } | { "SetPlayLevel": { play: PlayId, level: number, } } | { "Go": { look: number, } } | { "Back": { play: PlayId, } } | { "GoRow": { play: PlayId, level: number, look: number, } } | { "BackRow": { play: PlayId, level: number, look: number, } } | { "StopLook": { play: PlayId, } } | { "ReleaseHold": { play: PlayId, } } | { "SetOtherEnd": { other_end: OtherEnd, } } | { "SetInternalTempo": { bpm: Bpm, } } | { "SetTempoSource": { source: "Number" | "Audio" | "VirtualDJ", } } | { "SetBeatOffset": { offset: number, } } | { "SetStartOnAudio": { on: boolean, } } | "TapTempo" | "ReleaseTempo";
 
 export type ChannelNumbers = { universe: number, address: number, };
 
@@ -611,6 +611,11 @@ selected: "Number" | "Audio" | "VirtualDJ",
  */
 beat_offset: number, 
 /**
+ * Whether a launch with Start Beat or Bar waits for the beats of Audio while Audio is
+ * selected.
+ */
+start_on_audio: boolean, 
+/**
  * Where the grid is, in beats: a whole number is a beat, a multiple of four a bar.
  */
 beat: number, 
@@ -852,4 +857,4 @@ export type ShowFile = "None" | "Kept" | "NotSaved" | { "LeftAlone": { why: Unop
 
 export type Unopened = "CannotRead" | { "Broken": { line: number, column: number, } } | { "Taken": { fixture: number, } } | { "LookTaken": { look: number, } } | { "Refused": { reason: Refusal, } } | { "TooBig": { most: number, } };
 
-export const API_VERSION = 49;
+export const API_VERSION = 50;

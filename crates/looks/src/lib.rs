@@ -86,6 +86,8 @@ pub struct Looks {
     tempo_source: TempoSource,
     /// The Beat offset of the source Audio that the operator set: the show file keeps it.
     beat_offset: BeatOffset,
+    /// The switch Start on audio beats that the operator set: the show file keeps it.
+    start_on_audio: bool,
     /// The layouts that the operator stored, in the order of storing (A 72).
     layouts: Vec<StoredLayout>,
     /// The show of each song, by the audio hash of the song: its cues in the order of their
@@ -670,6 +672,19 @@ impl Looks {
         }
     }
 
+    /// The switch Start on audio beats that the operator set, off at first.
+    pub const fn start_on_audio(&self) -> bool {
+        self.start_on_audio
+    }
+
+    /// The looks with the switch Start on audio beats set to `on`.
+    pub fn with_start_on_audio(&self, on: bool) -> Self {
+        Self {
+            start_on_audio: on,
+            ..self.clone()
+        }
+    }
+
     /// The layouts that the operator stored, in the order of storing (A 72). A layout of the
     /// desk that the operator stored in place is one of them, at the place of its storing (A 86).
     pub fn layouts(&self) -> impl Iterator<Item = StoredLayout> + '_ {
@@ -1019,7 +1034,7 @@ impl Looks {
 
     /// Restore the complete graph before following references, then the pages of Execute
     /// with the size of each, its buttons and its controls, then the priority level, the Fade out, the solo group, the
-    /// order, the timing and the Speed of each look, the Default Fade out, the tempo, its source and the Beat offset. File order is by ID, so a child can occur after its
+    /// order, the timing and the Speed of each look, the Default Fade out, the tempo, its source, the Beat offset and the switch Start on audio beats. File order is by ID, so a child can occur after its
     /// parents.
     #[expect(
         clippy::too_many_arguments,
@@ -1041,6 +1056,7 @@ impl Looks {
         tempo: Bpm,
         tempo_source: TempoSource,
         beat_offset: BeatOffset,
+        start_on_audio: bool,
         layouts: impl IntoIterator<Item = StoredLayout>,
         patch: &Patch,
     ) -> Result<Self, Unrestored> {
@@ -1067,6 +1083,7 @@ impl Looks {
             tempo,
             tempo_source,
             beat_offset,
+            start_on_audio,
             more_pages,
             page_sizes: sizes,
             ..Self::default()
