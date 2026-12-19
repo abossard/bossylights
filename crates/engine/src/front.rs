@@ -565,6 +565,10 @@ enum Change {
     StartOnAudio {
         looks: Looks,
     },
+    /// The BPM range of `looks`: the clock gives the tempo of Audio in it, and the show file keeps it.
+    BpmRange {
+        looks: Looks,
+    },
     /// Every property when `property` is `None`: the Release of the programmer.
     ReleaseProperty {
         property: Option<Property>,
@@ -1055,6 +1059,9 @@ impl Base {
             },
             LookCommand::SetStartOnAudio { on } => Change::StartOnAudio {
                 looks: self.looks.with_start_on_audio(on),
+            },
+            LookCommand::SetBpmRange { range } => Change::BpmRange {
+                looks: self.looks.with_bpm_range(range),
             },
         })
     }
@@ -1863,6 +1870,16 @@ impl Sender {
                 self.push(
                     EngineCommand::StartOnAudio {
                         on: looks.start_on_audio(),
+                    },
+                    Brings::Nothing,
+                )?;
+                self.looks = Arc::new(looks);
+                Begun::Queued
+            }
+            Change::BpmRange { looks } => {
+                self.push(
+                    EngineCommand::BpmRange {
+                        range: looks.bpm_range(),
                     },
                     Brings::Nothing,
                 )?;
@@ -3340,6 +3357,7 @@ impl Sender {
             | EngineCommand::Select { .. }
             | EngineCommand::Offset { .. }
             | EngineCommand::StartOnAudio { .. }
+            | EngineCommand::BpmRange { .. }
             | EngineCommand::Beat(_) => (None, false),
         };
         let removes = matches!(command, EngineCommand::RemoveOutput { .. });

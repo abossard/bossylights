@@ -23,8 +23,8 @@ use alloc::sync::Arc;
 use alloc::vec::Vec;
 use core::time::Duration;
 use engine_core::{
-    BeatOffset, Bpm, Button, CellControl, ChaseOrder, Cue, Definition, ExecuteControl, GridCell,
-    HeldPress, LOOKS, LightRun, LookChaseOrder, LookFadeOut, LookPriority, LookSoloGroup,
+    BeatOffset, Bpm, BpmRange, Button, CellControl, ChaseOrder, Cue, Definition, ExecuteControl,
+    GridCell, HeldPress, LOOKS, LightRun, LookChaseOrder, LookFadeOut, LookPriority, LookSoloGroup,
     LookSpeed, LookTiming, MixRules, PageSize, Playback, Press, PriorityLevel, Real, Refusal,
     SavedLook, Speed, StackTiming, StoredLayout, TempoSource, Text, When,
 };
@@ -88,6 +88,8 @@ pub struct Looks {
     beat_offset: BeatOffset,
     /// The switch Start on audio beats that the operator set: the show file keeps it.
     start_on_audio: bool,
+    /// The BPM range of the source Audio that the operator selected: the show file keeps it.
+    bpm_range: BpmRange,
     /// The layouts that the operator stored, in the order of storing (A 72).
     layouts: Vec<StoredLayout>,
     /// The show of each song, by the audio hash of the song: its cues in the order of their
@@ -681,6 +683,19 @@ impl Looks {
     pub fn with_start_on_audio(&self, on: bool) -> Self {
         Self {
             start_on_audio: on,
+            ..self.clone()
+        }
+    }
+
+    /// The BPM range of the source Audio that the operator selected, 72 to 144 at first.
+    pub const fn bpm_range(&self) -> BpmRange {
+        self.bpm_range
+    }
+
+    /// The looks with the BPM range `range`.
+    pub fn with_bpm_range(&self, range: BpmRange) -> Self {
+        Self {
+            bpm_range: range,
             ..self.clone()
         }
     }

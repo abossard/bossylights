@@ -171,12 +171,21 @@ fn stacks(order: ChaseOrder, timing: StackTiming) -> Looks {
 }
 
 #[test]
-fn start_on_audio_beats_is_off_at_first_and_restores_as_the_operator_set_it() {
+fn start_on_audio_beats_and_the_bpm_range_are_as_the_operator_set_them() {
     let patch = patch();
     assert!(!Looks::new().start_on_audio(), "a new desk");
-    for on in [false, true] {
-        let looks = Looks::new().with_start_on_audio(on);
+    assert_eq!(
+        Looks::new().bpm_range(),
+        BpmRange::From72To144,
+        "a new desk"
+    );
+    for (on, range) in [
+        (false, BpmRange::From72To144),
+        (true, BpmRange::From100To200),
+    ] {
+        let looks = Looks::new().with_start_on_audio(on).with_bpm_range(range);
         assert_eq!(looks.start_on_audio(), on, "set to {on}");
+        assert_eq!(looks.bpm_range(), range, "set to {range:?}");
         let restored = Looks::restore(
             looks.all(),
             looks.rules(),

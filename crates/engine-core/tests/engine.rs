@@ -164,3 +164,56 @@ fn a_channel_on_a_shorter_buffer_changes_nothing() {
     );
     assert_eq!((one, holds), ([Levels::ZERO], [ChannelSet::NONE]));
 }
+
+/// The BPM range gives the tempo of each beat of Audio, as the picture of the engine shows
+/// it. 72 to 144 takes the tempo as it comes. 100 to 200 doubles a tempo below 100 BPM and
+/// halves a tempo of 200 BPM or more. The operator selects the range while Audio plays: the
+/// next beat has its tempo in the range at once, because the beat lengths of before count no
+/// more.
+#[test]
+fn the_bpm_range_gives_the_tempo_of_each_beat_of_audio() {
+    use BpmRange::{From72To144, From100To200};
+    let (mut universes, mut holds) = ([Levels::ZERO; 2], [ChannelSet::NONE; 2]);
+    let mut grabs = no_grabs();
+    let mut send = |state, command| update(state, &mut universes, &mut holds, &mut grabs, command);
+    let clock = |state: &State| serde_json::to_value(state).unwrap()["clock"].clone();
+    // (BPM range, tempo of the beats of Audio in 1/1000 BPM, tempo of the clock in BPM)
+    let cases = [
+        (From72To144, 87_000, 87.0),
+        (From72To144, 174_000, 174.0),
+        (From100To200, 50_000, 100.0),
+        (From100To200, 87_000, 174.0),
+        (From100To200, 100_000, 100.0),
+        (From100To200, 174_000, 174.0),
+        (From100To200, 200_000, 100.0),
+        (From100To200, 300_000, 150.0),
+    ];
+    for (range, milli, bpm) in cases {
+        // one beat of the tempo apart, in ns
+        let gap = 60_000_000_000_000 / i64::from(milli);
+        let beat = |n: i64| {
+            let at = std::time::Duration::from_nanos(u64::try_from(n * gap).unwrap());
+            let beat = SourceBeat::new(TempoSource::Audio, n * gap, Some(milli)).unwrap();
+            [EngineCommand::Settle { at }, EngineCommand::Beat(beat)]
+        };
+        let audio = EngineCommand::Select {
+            source: TempoSource::Audio,
+        };
+        // 5 beats with 72 to 144: rule E takes the tempo from their lengths
+        let selected = core::iter::once(audio)
+            .chain((1..=5).flat_map(beat))
+            .chain([EngineCommand::BpmRange { range }])
+            .fold(calm(), &mut send);
+        assert_eq!(
+            clock(&selected)["bpm_range"],
+            serde_json::to_value(range).unwrap(),
+            "{range:?} at {milli}"
+        );
+        let state = beat(6).into_iter().fold(selected, &mut send);
+        let shown = clock(&state)["bpm"].as_f64().unwrap();
+        assert!(
+            (shown - bpm).abs() < 1e-6,
+            "{range:?} at {milli}: {shown} BPM"
+        );
+    }
+}

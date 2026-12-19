@@ -32,6 +32,9 @@ const STARTS: When[] = ["Now", "Beat", "Bar"];
 /** The choice "Tempo source" beside the field "Tempo" (A 136): Number, Audio and VirtualDJ, in this order. */
 const TEMPO_SOURCES: Reading["selected"][] = ["Number", "Audio", "VirtualDJ"];
 
+/** The name of each setting of the choice "BPM range" after the choice "Tempo source" (A 178): 72 to 144 and 100 to 200, in this order. */
+const BPM_RANGES: Record<Reading["bpm_range"], string> = { From72To144: "72 to 144", From100To200: "100 to 200" };
+
 /** The name of each setting of "Timing" in the options of a cue stack (A 54). */
 const TIMINGS: Record<StackTiming, string> = { Chase: "Chase timing", Cue: "Cue timing" };
 
@@ -202,6 +205,7 @@ type OptionField = "name" | "columns" | "rows" | "fadeOut" | "soloGroup" | `fade
  * The field "Tempo" shows the tempo in charge, in whole beats per minute. A number sets the tempo, and ends the taps: a number outside 30 to 300 takes the nearest end. The button "Tap" sets the tempo on each beat (A 131).
  * The choice "Tempo source" gives Number, Audio or VirtualDJ. A new desk has Number. A tap has an effect only while the source is Number, and a tap does not select Number (A 136).
  * The field "Beat offset" gives the ms that the grid of the source Audio is later than the beats give it, from -200 to 200 and 0 at first: a number outside this range takes the nearest end, and a change moves the grid at once (A 153).
+ * The choice "BPM range" after the choice "Tempo source" gives 72 to 144 or 100 to 200 for the tempo of the source Audio. A new desk has 72 to 144. It does not change the tempo of Number or VirtualDJ (A 178).
  * The switch "Start on audio beats" is a toggle button after the field "Beat offset", pressed while it is on. It is off at first. While it is off, a button with Start Beat or Bar starts at once while the source is Audio (A 177).
  * Page options, a tool beside Cue stack options, shows "Columns" and "Rows" of the page that shows in the region at the right edge, with 1 press for each column or row more or fewer:
  * 4 to 12 columns and 4 to 12 rows. The desk refuses a step past a limit, and a step that leaves a button or a control in the column or row that goes: the refusal shows above the steps, in the region at the right edge,
@@ -511,6 +515,12 @@ export function Execute(props: { engine: Engine; mode: Signal<Mode | undefined>;
   const setStartOnAudio = (on: boolean) => void send([{ SetStartOnAudio: { on } }]);
   /** Sets the tempo on each beat: the Tap below the grid and the Tap in a cell send the same tap (A 131, A 140). */
   const tap = () => void send(["TapTempo"]);
+  /** Selects the BPM range of the source Audio: with 100 to 200, fast music gives its full tempo (A 178). */
+  const setBpmRange = (name: string) => {
+    const range = (Object.keys(BPM_RANGES) as Reading["bpm_range"][]).find((each) => BPM_RANGES[each] === name);
+    if (range === undefined) return;
+    void send([{ SetBpmRange: { range } }]);
+  };
   /** Selects the source of the tempo: Number, Audio or VirtualDJ (A 136). */
   const setTempoSource = (name: string) => {
     const source = TEMPO_SOURCES.find((each) => each === name);
@@ -734,6 +744,7 @@ export function Execute(props: { engine: Engine; mode: Signal<Mode | undefined>;
         <Field kind="number" label="Tempo" least={30} most={300} value={tempo()} saves="enter or leave" {...offWith(off())} onText={setTempo} />
         <Button label="Tap" {...offWith(off())} onPress={tap} />
         <Picker kind="segments" label="Tempo source" options={named(TEMPO_SOURCES)} picked={clock()?.selected ?? "Number"} {...offWith(off())} onPick={setTempoSource} />
+        <Picker kind="segments" label="BPM range" options={named(Object.values(BPM_RANGES))} picked={BPM_RANGES[clock()?.bpm_range ?? "From72To144"]} {...offWith(off())} onPick={setBpmRange} />
         <Field kind="number" label="Beat offset" least={-200} most={200} value={String(clock()?.beat_offset ?? 0)} saves="enter or leave" {...offWith(off())} onText={setBeatOffset} />
         <Button kind="toggle" label="Start on audio beats" state={clock()?.start_on_audio ? "on" : "off"} {...offWith(off())} onPress={() => setStartOnAudio(!clock()?.start_on_audio)} />
         <Button kind="toggle" colour="danger" label="Remove" state={active("remove") ? "on" : "off"} {...offWith(off())} onPress={() => toggle("remove")} />

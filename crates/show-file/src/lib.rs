@@ -60,6 +60,7 @@
 //!   "tempo_source": "Audio",
 //!   "beat_offset": 40,
 //!   "start_on_audio": true,
+//!   "bpm_range": "From100To200",
 //!   "layouts": [
 //!     {"name":"Gig stage","columns":12,"rows":8,"regions":[{"view":"Execute","at":[1,1,9,8]},{"view":"Running","at":[10,1,3,8]}]}
 //!   ],
@@ -102,6 +103,7 @@
 //! | `tempo_source` | the source of the tempo that the operator selected: `"Audio"` or `"VirtualDJ"`. The clock follows it after Open (M29). Only when it is not `"Number"` |
 //! | `beat_offset` | the Beat offset of the source Audio in ms, from -200 to 200: a positive value moves the beat grid of Audio later. The clock follows it after Open. Only when it is not 0 |
 //! | `start_on_audio` | the switch Start on audio beats: `true` when a button with Start Beat or Bar waits for the next beat or bar of Audio while the source is Audio. The clock follows it after Open. Only when it is `true` |
+//! | `bpm_range` | the BPM range of the source Audio: `"From100To200"` for 100 to 200, which doubles a tempo of Audio below 100 BPM. The clock follows it after Open. Only when it is not `"From72To144"`, 72 to 144 |
 //! | `layouts` | the layouts that the operator stored, in the order of storing, and the layouts of the desk that the operator stored in place (A 86), each with its name, its columns, its rows and its regions: a region holds a view and its place `[column, row, columns, rows]` (A 72, A 78). A layout with a list of `views` and no regions opens: it has 12 columns and 8 rows, and each view gets a region (A 78). A name of a built-in layout holds the regions that the operator stored for that layout (A 86). Only when there is one |
 //! | `song_shows` | the show of each song (SONG-PLAY-RUN, A 168): the audio hash of the song in `song`, as in `songs`, and its cues in `cues`, in the order of their song time, each with its song time in ms in `time` and the cue in `cue`, as a row of `looks` holds it. A cue of a show holds its own values: a cue with `refers_to` makes the file not open. One entry for each song at most. A file with no `song_shows` key opens with no show. Only when there is one. [`LIMIT`] reserves no room for the shows, as for the songs |
 //! | `songs` | the Song list in the order of adding (SONG-ADD-FOLDER): for each song its file path, its audio hash as 64 lowercase hex characters, its title, its length in ms (0 when the file has no `length`) and its beat grid, a list of beat times in ms from the start of the song. A file with no `songs` key opens with no song. Only when there is one. [`LIMIT`] reserves no room for the songs: a Song list that would take the file over [`MOST_BYTES`] makes the save fail |
@@ -115,7 +117,7 @@
 //!
 //! A file is at most [`MOST_BYTES`] long: one over it is not read, and neither is one
 //! whose patch and looks would be written back over it. A patch kept in a file ([`LIMIT`])
-//! reserves [`LOOKS_ROOM`] for look rows, settings, buttons, controls of Execute, priority levels, Fade outs, solo groups, orders, timings, Speeds, the Default Fade out, the tempo, its source, the Beat offset, the switch Start on audio beats and layouts and [`OUTPUTS_ROOM`] for the outputs. Longer sequence and cue rows share the
+//! reserves [`LOOKS_ROOM`] for look rows, settings, buttons, controls of Execute, priority levels, Fade outs, solo groups, orders, timings, Speeds, the Default Fade out, the tempo, its source, the Beat offset, the switch Start on audio beats, the BPM range and layouts and [`OUTPUTS_ROOM`] for the outputs. Longer sequence and cue rows share the
 //! remaining space with the patch. Edits on either side keep the next save in bounds.
 
 #![no_std]
@@ -136,12 +138,12 @@ use alloc::sync::Arc;
 use alloc::vec::Vec;
 use core::num::NonZeroU16;
 use engine_core::{
-    BeatOffset, Bpm, Button, CellControl, ChannelNumbers, ChaseOrder, Command, Cue, ExecuteControl,
-    FixtureOptions, GROUP_MASTERS, Grid, GridCell, LOOKS, LookChaseOrder, LookFadeOut,
-    LookPriority, LookSoloGroup, LookSpeed, LookTiming, MAX_OUTPUTS, Member, Members, MixRules,
-    OtherEnd, OutputKind, OutputNumber, PageSize, PatchCommand, Position, PriorityLevel, Rate,
-    Real, Refusal, Rgb, RunNumbers, SavedLook, Speed, StackTiming, StoredLayout, TempoSource, Text,
-    Unopened,
+    BeatOffset, Bpm, BpmRange, Button, CellControl, ChannelNumbers, ChaseOrder, Command, Cue,
+    ExecuteControl, FixtureOptions, GROUP_MASTERS, Grid, GridCell, LOOKS, LookChaseOrder,
+    LookFadeOut, LookPriority, LookSoloGroup, LookSpeed, LookTiming, MAX_OUTPUTS, Member, Members,
+    MixRules, OtherEnd, OutputKind, OutputNumber, PageSize, PatchCommand, Position, PriorityLevel,
+    Rate, Real, Refusal, Rgb, RunNumbers, SavedLook, Speed, StackTiming, StoredLayout, TempoSource,
+    Text, Unopened,
 };
 use fixture_library::Mode;
 use looks::{Looks, SongCue, Unrestored};
@@ -279,6 +281,9 @@ const BEAT_OFFSET_MOST: usize = "\n  \"beat_offset\": -200,".len();
 /// The longest line of the switch Start on audio beats: the file has no line for off.
 const START_ON_AUDIO_MOST: usize = "\n  \"start_on_audio\": true,".len();
 
+/// The longest line of the BPM range: the file has no line for 72 to 144.
+const BPM_RANGE_MOST: usize = "\n  \"bpm_range\": \"From100To200\",".len();
+
 /// The longest line of a stored layout, with its fully escaped name and a region for each view (A 78).
 const LAYOUT_MOST: usize = r#"{"name":"","columns":255,"rows":255,"regions":[{"view":"Execute","at":[255,255,255,255]},{"view":"Masters","at":[255,255,255,255]},{"view":"Running","at":[255,255,255,255]},{"view":"Programmer","at":[255,255,255,255]},{"view":"Patch","at":[255,255,255,255]},{"view":"Outputs","at":[255,255,255,255]},{"view":"Show file","at":[255,255,255,255]},{"view":"Why","at":[255,255,255,255]},{"view":"Song list","at":[255,255,255,255]}]}"#.len()
     + 6 * Text::MOST;
@@ -308,6 +313,7 @@ pub const BESIDE_ROWS_ROOM: usize = RULES_MOST
     + TEMPO_SOURCE_MOST
     + BEAT_OFFSET_MOST
     + START_ON_AUDIO_MOST
+    + BPM_RANGE_MOST
     + LAYOUTS_ROOM;
 
 /// The space guaranteed for every look row and its line separator, and for the rest of the
@@ -395,6 +401,8 @@ struct Parts {
     beat_offset: String,
     /// The switch Start on audio beats as a line of the file: empty when it is off.
     start_on_audio: String,
+    /// The BPM range as a line of the file: empty when it is 72 to 144.
+    bpm_range: String,
     /// The layouts that the operator stored: the file has no `layouts` key when there are
     /// none.
     layouts: Vec<String>,
@@ -444,7 +452,7 @@ impl Parts {
     fn len(&self) -> usize {
         let base = Self::frame(
             "", "", "", "", "", "", "", "", "", "", "", "", "", "", "", "", "", "", "", "", "", "",
-            "", "", "", "",
+            "", "", "", "", "",
         )
         .len();
         let optional = |key: &str, lines: &[String]| {
@@ -480,6 +488,7 @@ impl Parts {
             + self.tempo_source.len()
             + self.beat_offset.len()
             + self.start_on_audio.len()
+            + self.bpm_range.len()
             + optional("layouts", &self.layouts)
             + optional("songs", &self.songs)
             + optional("song_shows", &self.song_shows)
@@ -497,7 +506,7 @@ impl Parts {
     }
 
     /// The text of the file. `masters`, `colours`, `positions`, `execute`, `controls`, `priorities`,
-    /// `fade_outs`, `solo_groups`, `chase_orders`, `timings`, `speeds`, `layouts`, `songs` and `song_shows` are lines of [`Self::optional`], and `pages`, `default_fade_out`, `tempo`, `tempo_source`, `beat_offset` and `start_on_audio` are
+    /// `fade_outs`, `solo_groups`, `chase_orders`, `timings`, `speeds`, `layouts`, `songs` and `song_shows` are lines of [`Self::optional`], and `pages`, `default_fade_out`, `tempo`, `tempo_source`, `beat_offset`, `start_on_audio` and `bpm_range` are
     /// each empty or a line.
     #[expect(
         clippy::too_many_arguments,
@@ -524,6 +533,7 @@ impl Parts {
         tempo_source: &str,
         beat_offset: &str,
         start_on_audio: &str,
+        bpm_range: &str,
         layouts: &str,
         songs: &str,
         song_shows: &str,
@@ -532,7 +542,7 @@ impl Parts {
         outputs: &str,
     ) -> String {
         format!(
-            "{{\n  \"patch\": {patch},\n  \"groups\": {groups},{masters}{colours}{positions}\n  \"looks\": {looks},{execute}{controls}{priorities}{fade_outs}{solo_groups}{chase_orders}{timings}{speeds}{pages}{default_fade_out}{tempo}{tempo_source}{beat_offset}{start_on_audio}{layouts}{songs}{song_shows}\n  \"rules\": {rules},\n  \"modes\": {modes},\n  \"outputs\": {outputs}\n}}\n",
+            "{{\n  \"patch\": {patch},\n  \"groups\": {groups},{masters}{colours}{positions}\n  \"looks\": {looks},{execute}{controls}{priorities}{fade_outs}{solo_groups}{chase_orders}{timings}{speeds}{pages}{default_fade_out}{tempo}{tempo_source}{beat_offset}{start_on_audio}{bpm_range}{layouts}{songs}{song_shows}\n  \"rules\": {rules},\n  \"modes\": {modes},\n  \"outputs\": {outputs}\n}}\n",
         )
     }
 
@@ -563,6 +573,7 @@ impl Parts {
             &self.tempo_source,
             &self.beat_offset,
             &self.start_on_audio,
+            &self.bpm_range,
             &Self::optional("layouts", &self.layouts),
             &Self::optional("songs", &self.songs),
             &Self::optional("song_shows", &self.song_shows),
@@ -653,6 +664,10 @@ pub fn write_with_masters(
     }
     if looks.start_on_audio() {
         parts.start_on_audio = String::from("\n  \"start_on_audio\": true,");
+    }
+    let bpm_range = looks.bpm_range();
+    if bpm_range != BpmRange::default() {
+        parts.bpm_range = format!("\n  \"bpm_range\": {},", line(&bpm_range)?);
     }
     parts.layouts = looks
         .layouts()
@@ -770,6 +785,7 @@ fn parts(patch: &Patch, levels: &[u8; GROUP_MASTERS]) -> Option<Parts> {
         tempo_source: String::new(),
         beat_offset: String::new(),
         start_on_audio: String::new(),
+        bpm_range: String::new(),
         layouts: Vec::new(),
         songs: Vec::new(),
         song_shows: Vec::new(),
@@ -839,6 +855,7 @@ pub fn read_with_masters(text: &str, empty: &Patch) -> Result<Shown, Unopened> {
         tempo_source,
         beat_offset,
         start_on_audio,
+        bpm_range,
         layouts,
         songs,
         song_shows,
@@ -963,6 +980,7 @@ pub fn read_with_masters(text: &str, empty: &Patch) -> Result<Shown, Unopened> {
         Unrestored::Refused(reason) => Unopened::Refused { reason },
     })?;
     let looks = looks
+        .with_bpm_range(bpm_range)
         .with_song_shows(song_shows.into_iter().map(SongShowIn::show), &patch)
         .map_err(|reason| Unopened::Refused { reason })?;
     let songs: Vec<Song> = songs.into_iter().map(Song::from).collect();
@@ -1331,6 +1349,8 @@ struct File {
     beat_offset: BeatOffset,
     #[serde(default)]
     start_on_audio: bool,
+    #[serde(default)]
+    bpm_range: BpmRange,
     #[serde(default)]
     layouts: Vec<StoredLayout>,
     #[serde(default)]

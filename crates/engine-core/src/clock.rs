@@ -28,6 +28,10 @@
 //! grid. The beats of Audio move the grid in both states, and so drive FX
 //! ([`Clock::start_on_audio`], [`Clock::next`]).
 //!
+//! The BPM range gives the tempo of each beat of Audio before rule E reads it: 72 to 144
+//! takes it as it comes, 100 to 200 doubles or halves it into 100 to 200 BPM ([`BpmRange`]).
+//! A selection of a range starts rule E again ([`Clock::bpm_range`]).
+//!
 //! The internal tempo drives when no taps hold. When one tap lapses, the clock releases
 //! it at that instant and follows the internal tempo. A waiting look keeps the time of a
 //! beat crossed before the lapse, even on a later wake (`Dating`: Lapsed until the grid
@@ -159,6 +163,24 @@ impl Tempo {
         }
     }
 
+    /// The tempo doubled or halved until it is `least` beats a minute or more and below twice
+    /// `least`. `self` has 1 beat or more in a span of 1 ns or more, as the tempo of each beat
+    /// of a source has ([`source_tempo`]).
+    fn within(self, least: u64) -> Self {
+        // Beats a minute below `most`: 60 s times the beats below `most` times the span.
+        let below = |tempo: Self, most: u64| {
+            60_000_000_000 * u128::from(tempo.beats) < u128::from(most) * u128::from(tempo.span)
+        };
+        let mut tempo = self;
+        while below(tempo, least) {
+            tempo.beats *= 2;
+        }
+        while !below(tempo, 2 * least) {
+            tempo.span *= 2;
+        }
+        tempo
+    }
+
     /// Whether both count at the same rate.
     fn same(self, other: Self) -> bool {
         u128::from(self.span) * u128::from(other.beats)
@@ -246,6 +268,29 @@ pub enum TempoSource {
     Number,
     Audio,
     VirtualDJ,
+}
+
+/// The BPM range of the tempo source Audio, as the operator selects it. 72 to 144 is the
+/// first value: the clock takes the tempo of a beat of Audio as it comes, and the analysis
+/// of the fork gives half of a tempo above 144 BPM. 100 to 200 doubles a tempo below 100
+/// BPM and halves a tempo of 200 BPM or more, so the grid of fast music has each of its
+/// beats. The range changes no tempo of Number or VirtualDJ.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+pub enum BpmRange {
+    #[default]
+    From72To144,
+    From100To200,
+}
+
+impl BpmRange {
+    /// The tempo of a beat of Audio with the tempo `tempo` in this range.
+    fn of(self, tempo: Tempo) -> Tempo {
+        match self {
+            Self::From72To144 => tempo,
+            Self::From100To200 => tempo.within(100),
+        }
+    }
 }
 
 /// A beat that a tempo source sends to the clock (M29): its source, its engine time, and
@@ -376,6 +421,9 @@ pub struct Reading {
     /// Whether a launch with Start Beat or Bar waits for the beats of Audio while Audio is
     /// selected.
     pub start_on_audio: bool,
+    /// The BPM range of the source Audio.
+    #[cfg_attr(feature = "ts", ts(inline))]
+    pub bpm_range: BpmRange,
     /// Where the grid is, in beats: a whole number is a beat, a multiple of four a bar.
     pub beat: f64,
     /// Beats elapsed since the engine started. A play's own beat is this less its start.
@@ -595,8 +643,8 @@ impl Dating {
 /// What the clock keeps of the beats of Audio for rule E of the spike `clock` (AUDIO-LOCK:
 /// `E`, `octave` and `phase` of `harness/out/parallel-crates/spikes/clock/src/lib.rs`).
 /// Audio sends each beat with the delay of the kick and the known error of its tempo
-/// number taken off, so the clock takes the time and the tempo number as they come. A
-/// selection of a tempo source starts it again.
+/// number taken off, so the clock takes the time as it comes, and the tempo number in the
+/// BPM range. A selection of a tempo source or of a BPM range starts it again.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 struct Heard {
     /// The engine time of the last beat that counts for the gaps, in nanoseconds.
@@ -762,7 +810,10 @@ pub struct Clock {
     /// Whether a launch with Start Beat or Bar waits for the beats of Audio while Audio is
     /// selected: off at first.
     start_on_audio: bool,
-    /// What rule E keeps of the beats of Audio since the last selection of a source.
+    /// The BPM range that gives the tempo of each beat of Audio.
+    bpm_range: BpmRange,
+    /// What rule E keeps of the beats of Audio since the last selection of a source or of a
+    /// BPM range.
     heard: Heard,
     /// What the clock keeps of the beats of VirtualDJ since the last selection of a source.
     dj: Dj,
@@ -791,6 +842,7 @@ impl Clock {
         selected: TempoSource::Number,
         offset: BeatOffset(0),
         start_on_audio: false,
+        bpm_range: BpmRange::From72To144,
         heard: Heard::NONE,
         dj: Dj::NONE,
         bar: 0,
@@ -838,6 +890,17 @@ impl Clock {
     pub fn start_on_audio(self, on: bool) -> Self {
         Self {
             start_on_audio: on,
+            ..self
+        }
+    }
+
+    /// The operator selects the BPM range of Audio. The grid and the tempo stay until the
+    /// next beat of Audio, which has its tempo in the new range. Rule E starts again: the
+    /// beat lengths of before count no more.
+    pub fn bpm_range(self, bpm_range: BpmRange) -> Self {
+        Self {
+            bpm_range,
+            heard: Heard::NONE,
             ..self
         }
     }
@@ -1059,9 +1122,11 @@ impl Clock {
     /// A beat of Audio by rule E (AUDIO-LOCK). The grid up to the time of the beat keeps
     /// the tempo in use. There it moves by the part of the distance to its nearest beat
     /// that [`Heard::moved`] gives, and from there on it runs at the tempo of
-    /// [`Heard::gap`]. The beat ends the taps and marks no change.
+    /// [`Heard::gap`]. The tempo of the beat counts in the BPM range. The beat ends the taps
+    /// and marks no change.
     fn heard(self, beat: SourceBeat) -> Self {
-        let (heard, tempo) = self.heard.gap(beat.time, beat.tempo);
+        let unit = beat.tempo.map(|tempo| self.bpm_range.of(tempo));
+        let (heard, tempo) = self.heard.gap(beat.time, unit);
         // The grid is `offset` later than rule E gives it: the beat counts that much later.
         let time = beat.time.saturating_add(self.offset.nanos());
         let (nearest, off) = self.origin.nearest(time);
@@ -1189,6 +1254,7 @@ impl Clock {
             selected: self.selected,
             beat_offset: self.offset.ms(),
             start_on_audio: self.start_on_audio,
+            bpm_range: self.bpm_range,
             beat: beats(self.grid().saturating_add(self.bar.saturating_mul(ONE))),
             elapsed: self.beat_at(self.at).beats(),
         }

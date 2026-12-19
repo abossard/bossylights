@@ -1,7 +1,8 @@
-// The sound click_120 and the debug route that gives samples to the engine by engine time (BEAT-CLICK-TRACK).
+// The sounds click_120 and break_174 and the debug route that gives samples to the engine by engine time (BEAT-CLICK-TRACK, BEAT-BPM-RANGE).
 // click_120 is a test sound of the crate `audio` (`crates/audio/tests/sounds/mod.rs`): 30 s at 30,000 samples a second, 1 channel, 120 beats a minute.
 // A kick falls on each beat, a snare on each second beat, and hi-hats and a bass note come between the beats.
-// The crate makes the sound in Rust. This file makes the same samples, and `clickTrack` checks their SHA-256 against the reference file of the crate.
+// break_174 is a test sound of the same crate with 174 beats a minute: a kick on beat 1 and between beat 2 and 3 of each bar, a snare on each second beat, and the same hi-hats.
+// The crate makes the sounds in Rust. This file makes the same samples, and `clickTrack` and `breakBeat` check their SHA-256 against the reference file of the crate.
 import { expect } from "@playwright/test";
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
@@ -23,8 +24,23 @@ export const clickAt = (first: number, n: number) => first + FIRST_CLICK_MS + n 
 /** The reference file of the crate `audio` for the sound: its `pcm_sha256` is the SHA-256 of the bytes that the fork analysed. */
 const REFERENCE = "crates/audio/reference/click_120.json";
 
-/** The sound while it is made. Each voice adds its samples, and the noise has a fixed start, so the sound has no random part. */
-function mix(): Float64Array {
+/** The tempo of the sound break_174 in beats a minute. Its first beat is at 0.5 s too. */
+const BREAK_BPM = 174;
+
+/** The time between 2 beats of the sound break_174, in ms. */
+const BREAK_GAP_MS = 60_000 / BREAK_BPM;
+
+/** The engine time of the beat `n` of the sound break_174 (the first beat is 0), in ms, when the first sample of the sound is at the engine time `first`. */
+export const breakBeatAt = (first: number, n: number) => first + FIRST_CLICK_MS + n * BREAK_GAP_MS;
+
+/** The reference file of the crate `audio` for the sound break_174. */
+const BREAK_REFERENCE = "crates/audio/reference/break_174.json";
+
+/** The drums of a bar, as `Drums` of the crate: House has a kick on each beat and a bass note, Break has a kick on beat 1 and between beat 2 and 3. */
+type Drums = "House" | "Break";
+
+/** The sound while it is made, with `bpm` beats a minute and the drums `drums`. Each voice adds its samples, and the noise has a fixed start, so the sound has no random part. */
+function mix(bpm: number, drums: Drums): Float64Array {
   const samples = new Float64Array(SECONDS * RATE);
   let state = 0x2545f491;
   const noise = () => {
@@ -62,16 +78,22 @@ function mix(): Float64Array {
       return 0.03 * (1.0 + 0.3 * Math.sin(TAU * 0.25 * t)) * chord;
     });
   const bassHz = [55.0, 55.0, 65.41, 49.0];
-  const beat = Math.trunc((60.0 / BPM) * RATE);
-  const step = (60.0 / BPM) * RATE;
+  const beat = Math.trunc((60.0 / bpm) * RATE);
+  const step = (60.0 / bpm) * RATE;
   const from = Math.trunc((FIRST_CLICK_MS / 1000) * RATE);
   for (let count = 0; from + Math.round(count * step) < samples.length; count += 1) {
     const at = from + Math.round(count * step);
     const half = at + Math.trunc(beat / 2);
     const quarter = Math.trunc(beat / 4);
-    kick(at);
-    if (count % 4 === 1 || count % 4 === 3) snare(at);
-    bass(half, bassHz[Math.trunc(count / 4) % 4], (60.0 / BPM) * 0.4);
+    if (drums === "House") {
+      kick(at);
+      if (count % 4 === 1 || count % 4 === 3) snare(at);
+      bass(half, bassHz[Math.trunc(count / 4) % 4], (60.0 / bpm) * 0.4);
+    } else {
+      if (count % 4 === 0) kick(at);
+      if (count % 4 === 1) kick(half);
+      if (count % 4 === 1 || count % 4 === 3) snare(at);
+    }
     hat(half, 0.06, 0.15);
     for (const part of [0, 1, 3]) hat(at + part * quarter, 0.015, 0.1);
   }
@@ -79,20 +101,37 @@ function mix(): Float64Array {
   return samples;
 }
 
-let made: Uint8Array<ArrayBuffer> | undefined;
-
-/** The samples of click_120 as the bytes of the debug route: `f32`, the low byte first. It checks that they are the samples of the crate `audio`. */
-export function clickTrack(): Uint8Array<ArrayBuffer> {
-  if (made !== undefined) return made;
-  const samples = mix();
+/** The samples of a sound as the bytes of the debug route: `f32`, the low byte first, with the largest sample at 0.89, as the crate scales them. */
+function bytesOf(samples: Float64Array): Uint8Array<ArrayBuffer> {
   const largest = samples.reduce((most, sample) => Math.max(most, Math.abs(sample)), 0);
   const scale = 0.89 / largest;
   const bytes = new Uint8Array(samples.length * 4);
   const view = new DataView(bytes.buffer);
   samples.forEach((sample, at) => view.setFloat32(at * 4, sample * scale, true));
+  return bytes;
+}
+
+let made: Uint8Array<ArrayBuffer> | undefined;
+
+/** The samples of click_120 as the bytes of the debug route: `f32`, the low byte first. It checks that they are the samples of the crate `audio`. */
+export function clickTrack(): Uint8Array<ArrayBuffer> {
+  if (made !== undefined) return made;
+  const bytes = bytesOf(mix(BPM, "House"));
   const { pcm_sha256 } = JSON.parse(readFileSync(REFERENCE, "utf8")) as { pcm_sha256: string };
   expect(createHash("sha256").update(bytes).digest("hex"), `the samples are the sound click_120 of ${REFERENCE}`).toBe(pcm_sha256);
   made = bytes;
+  return bytes;
+}
+
+let breakMade: Uint8Array<ArrayBuffer> | undefined;
+
+/** The samples of break_174 as the bytes of the debug route: `f32`, the low byte first. It checks that they are the samples of the crate `audio`. */
+export function breakBeat(): Uint8Array<ArrayBuffer> {
+  if (breakMade !== undefined) return breakMade;
+  const bytes = bytesOf(mix(BREAK_BPM, "Break"));
+  const { pcm_sha256 } = JSON.parse(readFileSync(BREAK_REFERENCE, "utf8")) as { pcm_sha256: string };
+  expect(createHash("sha256").update(bytes).digest("hex"), `the samples are the sound break_174 of ${BREAK_REFERENCE}`).toBe(pcm_sha256);
+  breakMade = bytes;
   return bytes;
 }
 

@@ -2,9 +2,9 @@
 //! check of the commands is not read; one change of a fixture is one line.
 
 use engine_core::{
-    BeatOffset, Bpm, ChannelNumbers, Color, Cue, CueColour, CueEntry, CuePosition, CueValues,
-    Definition, Light, Lights, Member, Members, MixRules, OtherEnd, PatchCommand, Pixels, Refusal,
-    Rgb, SavedLook, TempoSource, Text, Universes, Unopened, Wheel,
+    BeatOffset, Bpm, BpmRange, ChannelNumbers, Color, Cue, CueColour, CueEntry, CuePosition,
+    CueValues, Definition, Light, Lights, Member, Members, MixRules, OtherEnd, PatchCommand,
+    Pixels, Refusal, Rgb, SavedLook, TempoSource, Text, Universes, Unopened, Wheel,
 };
 use fixture_library::{Fixture, parse};
 use looks::Looks;
@@ -660,8 +660,13 @@ fn par_with_a_longer_name(extra: usize) -> Patch {
 #[test]
 fn a_file_of_the_most_bytes_is_written_and_read_and_one_byte_more_is_neither() {
     let most = show_file::MOST_BYTES;
-    // the looks of the file: none, and the line of Start on audio beats
-    for looks in [Looks::new(), Looks::new().with_start_on_audio(true)] {
+    // the looks of the file: none, the line of Start on audio beats, and the line of the BPM
+    // range
+    for looks in [
+        Looks::new(),
+        Looks::new().with_start_on_audio(true),
+        Looks::new().with_bpm_range(BpmRange::From100To200),
+    ] {
         let write = |patch: &Patch| show_file::write(patch, &looks, &[]);
         let short = write(&par_with_a_longer_name(0)).unwrap().len();
         let at_most = par_with_a_longer_name(most - short);
@@ -944,9 +949,10 @@ fn a_file_one_byte_over_the_most_is_not_read() {
     }
 }
 
-/// A show with each setting at its longest value keeps the room beside the rows: the room of
-/// the lists and the rules, and the lines of the Default Fade out, the tempo, the tempo source,
-/// the Beat offset and the switch Start on audio beats, as the file writes them.
+/// A show with each setting at its longest value keeps the room beside the rows, and no byte
+/// more: the room of the lists and the rules, and the lines of the Default Fade out, the tempo,
+/// the tempo source, the Beat offset, the switch Start on audio beats and the BPM range, as the
+/// file writes them.
 #[test]
 fn the_room_beside_the_rows_holds_each_setting_at_its_longest() {
     let real = |value: f64| serde_json::from_value(serde_json::json!(value)).unwrap();
@@ -956,7 +962,8 @@ fn the_room_beside_the_rows_holds_each_setting_at_its_longest() {
         .with_tempo(Bpm::new(300).unwrap())
         .with_tempo_source(TempoSource::VirtualDJ)
         .with_beat_offset(BeatOffset::new(-200).unwrap())
-        .with_start_on_audio(true);
+        .with_start_on_audio(true)
+        .with_bpm_range(BpmRange::From100To200);
     let bytes = |looks: &Looks| show_file::write(&empty(), looks, &[]).unwrap().len();
     let settings = bytes(&longest) - bytes(&first);
     let lists = show_file::RULES_MOST
@@ -972,6 +979,10 @@ fn the_room_beside_the_rows_holds_each_setting_at_its_longest() {
     assert!(
         lists + settings <= show_file::BESIDE_ROWS_ROOM,
         "{settings} bytes of settings"
+    );
+    assert!(
+        show_file::BESIDE_ROWS_ROOM <= lists + settings,
+        "{settings} bytes of settings: the room keeps no byte more"
     );
 }
 

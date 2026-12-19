@@ -17,7 +17,7 @@
 //! A Wave supplies entries sampled at its local beat. A natural end or stop can
 //! freeze that sample. The Mixer owns priority level, start order and the end rules.
 
-use crate::clock::{BeatOffset, BeatTime, Bpm, Clock, TempoSource, When};
+use crate::clock::{BeatOffset, BeatTime, Bpm, BpmRange, Clock, TempoSource, When};
 use crate::{GrabId, OtherEnd, Value};
 use core::time::Duration;
 use serde::{Deserialize, Serialize};
@@ -243,6 +243,9 @@ pub enum LookCommand {
     },
     SetStartOnAudio {
         on: bool,
+    },
+    SetBpmRange {
+        range: BpmRange,
     },
 }
 

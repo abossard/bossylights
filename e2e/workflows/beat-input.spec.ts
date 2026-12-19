@@ -5,7 +5,7 @@ import type { Command } from "../../ui/src/engine-api.ts";
 import { query, send, sent } from "../api";
 import { timeOf } from "../checks";
 import { recordCommands, sentBy } from "../commands";
-import { clickAt, CLICK_GAP_MS, clickTrack, giveSamples } from "../click-track";
+import { breakBeat, breakBeatAt, clickAt, CLICK_GAP_MS, clickTrack, giveSamples } from "../click-track";
 import { type Clock, expect, test } from "../engine";
 import type { Frame } from "../frames";
 import { useLayout } from "../layout";
@@ -453,4 +453,166 @@ test("With the tempo source Audio and the samples of the sound click_120 by engi
   expect(two.at, "the second run starts the cue stack in the same frame").toBe(one.at);
   expect(two.rows, "the DMX frames of the 2 runs are equal: the same engine times and the same channels").toEqual(one.rows);
   expect(two.off, "with the switch off the DMX frames of the 2 runs are equal too").toEqual(one.off);
+});
+
+// BEAT-BPM-RANGE (FR5, DP5, DP9.1, DP11; owner, 2026-12-17 and 2026-12-18, card orch19-b2): Execute has the choice "BPM range" beside the Tempo source: 72 to 144 and 100 to 200 (A 178).
+// The BPM range changes only the tempo of the beats of Audio. 72 to 144 is the first value and the analysis of the fork: it gives half of a tempo above 144 BPM.
+// The sound break_174 (`e2e/click-track.ts`) has 174 beats a minute, so with 72 to 144 the analysis gives about 87, and with 100 to 200 about 174.
+// The beats of Audio drive only FX, so the test reads an FX and no look start, and it does not check where the beat is.
+// The FX is a Wave of 1 beat on the Strobe over Red, Green and Blue: it makes one pass on each beat of the clock, and the colour of each frame gives its place in the pass.
+// The test gives the samples of break_174 by engine time and counts the passes of the Wave in 12 beats of the sound: 6 passes with 72 to 144, one on each second beat, and 12 with 100 to 200, one on each beat.
+// In these 12 beats the clock has the tempo of the analysis with 72 to 144. Before beat 37 and after beat 52 of break_174, rule E of AUDIO-LOCK gives another tempo with 72 to 144: the item AUDIO-TEMPO-DRIFT repairs that.
+// The operator selects 100 to 200 and saves the show. A new engine opens the file: the choice shows 100 to 200, and the Wave makes the same passes.
+// With the source Number, 100 to 200 does not change the tempo 90 that the operator types: the Wave makes one pass on each beat of 90.
+
+/** The choice "BPM range" beside the Tempo source in Execute. 72 to 144 is the first value. */
+const RANGES = ["72 to 144", "100 to 200"];
+const [START_RANGE, FAST_RANGE] = RANGES;
+
+/** The Strobe at 1/81 to 1/87: Green at 1/82. */
+const GREEN = 82;
+
+/** The Wave of 1 beat on the group Side over Red 240, Green 240 and Blue 240, as the 16 bit values of the engine. It is the look 1: the test records no cue stack. */
+const PASS_LOOK = 1;
+const PASS_SWATCHES = [
+  { red: 240 * 257, green: 0, blue: 0 },
+  { red: 0, green: 240 * 257, blue: 0 },
+  { red: 0, green: 0, blue: 240 * 257 },
+];
+
+/** The Wave starts on this beat of break_174 (the first beat is 0). The test counts its passes from the beat PASS_FROM for PASS_BEATS beats of the sound. */
+const PASS_START = 36;
+const PASS_FROM = 38;
+const PASS_BEATS = 12;
+
+/** The tempo that the operator types with the source Number, below 100, and the beats of it in which the test counts the passes. */
+const NUMBER_BPM = 90;
+const NUMBER_BEATS = 6;
+
+/**
+ * The place of the Wave in its pass in the channels of a frame, from 0 to 1: Red to Green in the first third, Green to Blue in the second third, Blue to Red in the last third.
+ * Each frame of the Wave is a blend of 2 swatches that are next to each other: the third colour is 0.
+ */
+function placeOf(channels: number[]): number {
+  const [red, green, blue] = [RED, GREEN, BLUE].map((at) => channels[at - 1]);
+  expect(Math.abs(red + green + blue - 240), `the Strobe shows a blend of 2 swatches of the Wave: ${red} ${green} ${blue}`).toBeLessThanOrEqual(2);
+  if (blue === 0) return green / 240 / 3;
+  if (red === 0) return (1 + blue / 240) / 3;
+  expect(green, `the Strobe shows a blend of 2 swatches of the Wave: ${red} ${green} ${blue}`).toBe(0);
+  return (2 + red / 240) / 3;
+}
+
+/** The passes of the Wave from the first to the last of `rows`: the sum of the moves of its place from each frame to the next. A move between 2 frames is less than half a pass. */
+function passesOf(rows: Frame[]): number {
+  const places = rows.map((row) => placeOf(row.channels));
+  return places.slice(1).reduce((sum, place, at) => sum + ((place - places[at] + 1.5) % 1) - 0.5, 0);
+}
+
+/**
+ * The Wave starts at the engine time `start`, while the output is at rest. The desk has no control that plays a Wave (FX-2D replaces it), so the test starts it through the engine API, as TEMPO-TAP does.
+ * The test gives the passes of the Wave from the engine time `from` to `to`, in the frames of the output. The debug mode of the output sends the last frame.
+ * Then the Wave stops, and the output and the debug mode in the UI go back to rest. The test reads the debug mode in the UI only at rest, as the test of BEAT-CLICK-TRACK does for its Wave.
+ */
+async function wavePasses(desk: Desk, start: number, from: number, to: number) {
+  const { engine, clock, output, debug } = desk;
+  await toTime(clock, start);
+  expect((await litAt(engine)).lit, "the output before the Wave").toEqual(REST);
+  const first = output().length;
+  const play = await started(engine, { StartLook: { look: PASS_LOOK } });
+  await toTime(clock, to);
+  const rows = output().slice(first).filter((frame) => timeOf(frame) >= from && timeOf(frame) <= to);
+  expect(rows.length, "the output sent frames of the Wave").toBeGreaterThan(1);
+  expect((await litAt(engine)).lit, "the debug mode of the output sends the last frame of the Wave").toEqual(litOf(output().at(-1)!.channels));
+  expect(await send(engine, { StopLook: { play } })).toBe("Accepted");
+  await clock.advance(100);
+  await expectOutput(engine, debug, REST);
+  return passesOf(rows);
+}
+
+/** The operator presses `range` in the choice "BPM range" in Execute. The choice shows it. */
+async function selectRange(desk: Desk, execute: Locator, range: string) {
+  expect(await execute.getByRole("radiogroup", { name: "BPM range", exact: true }).count(), "Execute has the choice BPM range").toBe(1);
+  await operated(desk, () => choose(execute, "BPM range", range));
+  await expectChoice(execute, "BPM range", RANGES, range);
+}
+
+/**
+ * The test gives the samples of break_174 with the engine time FIRST_SAMPLE_MS for the first sample, starts the Wave on the beat PASS_START of the sound,
+ * and gives the passes of the Wave from the beat PASS_FROM for PASS_BEATS beats.
+ */
+async function passesInBreak(desk: Desk) {
+  await giveSamples(desk.engine, breakBeat(), FIRST_SAMPLE_MS);
+  await desk.clock.now();
+  return wavePasses(desk, breakBeatAt(FIRST_SAMPLE_MS, PASS_START), breakBeatAt(FIRST_SAMPLE_MS, PASS_FROM), breakBeatAt(FIRST_SAMPLE_MS, PASS_FROM + PASS_BEATS));
+}
+
+test("Execute has the choice BPM range beside the Tempo source, with 72 to 144 at first. With the tempo source Audio and the samples of the sound break_174 by engine time, a Wave of 1 beat makes one pass on each second beat of the sound with 72 to 144, and one pass on each beat with 100 to 200. The BPM range does not change the tempo that the operator types with the source Number, and the show file keeps it", { tag: ["@BEAT-BPM-RANGE"] }, async ({ page, engine, clock, frames, network, reopen }, testInfo) => {
+  const device = await network.plug("Strip");
+  const output = () => frames().filter((frame) => frame.device === device.name);
+  await page.goto(`/?engine=ws://${engine}/api`);
+  await expect(page.getByTestId("status")).toHaveText("connected");
+  await recordCommands(page);
+
+  // The output of OUT-DDP at 60 frames a second, in debug mode. The output is at rest.
+  expect(await send(engine, { SetOutput: { output: OUTPUT, kind: { Ddp: { address: device.address, color: "Rgbw" } }, universes: { first: 1, count: 1 }, rate: "60" } })).toBe("Accepted");
+  const debug = await debugOf(page, device.address);
+  await expectOutput(engine, debug, REST);
+  const desk: Desk = { page, engine, clock, debug, output };
+
+  // The group Side holds the Strobe. The desk has no control that makes a Wave (FX-2D replaces it), so the test makes the Wave through the engine API, as TEMPO-TAP does.
+  await storeGroup(page, "Strobe", SIDE);
+  expect(await send(engine, { PutPattern: { look: PASS_LOOK, name: "Side passes", pattern: { Wave: { target: { Group: { group: SIDE } }, period: 1, palette: { Inline: PASS_SWATCHES } } } } })).toBe("Accepted");
+
+  // Execute has the choice BPM range beside the Tempo source. A new desk has 72 to 144 and the source Number.
+  const execute = page.getByRole("region", { name: "Execute", exact: true });
+  expect(await execute.getByRole("radiogroup", { name: "BPM range", exact: true }).count(), "Execute has the choice BPM range").toBe(1);
+  await expectChoice(execute, "BPM range", RANGES, START_RANGE);
+  await expectChoice(execute, "Tempo source", SOURCES, "Number");
+
+  // The operator saves the show with "Save as…". Each run opens its own copy of the file in a new engine.
+  const saved = testInfo.outputPath("bpm-range.bossylights");
+  await saveAs(page, saved);
+  await expect.poll(() => readFileSync(saved, "utf8").includes("Side passes")).toBe(true);
+  const [copyOne, copyTwo] = ["start-range", "fast-range"].map((name) => {
+    const copy = testInfo.outputPath(`${name}.bossylights`);
+    copyFileSync(saved, copy);
+    return copy;
+  });
+  await useLayout(page, "Show");
+
+  // With the source Number the BPM range changes no tempo: with 100 to 200 the operator types the tempo 90, and the Wave makes one pass on each beat of 90, not of 180.
+  await selectRange(desk, execute, FAST_RANGE);
+  const tempo = execute.getByRole("spinbutton", { name: "Tempo", exact: true });
+  await setField(tempo, NUMBER_BPM);
+  await expect(tempo).toHaveValue(String(NUMBER_BPM));
+  await expect.poll(async () => (await query(engine)).state.clock.bpm).toBe(NUMBER_BPM);
+  const typedFrom = Math.ceil(await clock.now()) + 100;
+  const typed = await wavePasses(desk, typedFrom, typedFrom, typedFrom + (NUMBER_BEATS * 60_000) / NUMBER_BPM);
+  expect(Math.round(typed), `with the source Number and 100 to 200 the Wave makes one pass on each beat of the tempo that the operator typed: ${typed}`).toBe(NUMBER_BEATS);
+
+  // The first run: a new engine opens the first copy. The BPM range is 72 to 144. The operator selects the source Audio. The Wave makes one pass on each second beat of break_174.
+  const one = await openDesk(page, reopen, copyOne, device.address, output);
+  await expectChoice(execute, "BPM range", RANGES, START_RANGE);
+  await selectSource(one, execute, "Audio");
+  const half = await passesInBreak(one);
+  expect(Math.round(half), `with 72 to 144 the Wave makes one pass on each second beat of break_174: ${half} passes in ${PASS_BEATS} beats`).toBe(PASS_BEATS / 2);
+
+  // The second run: a new engine opens the second copy. The operator selects the source Audio and the BPM range 100 to 200. The Wave makes one pass on each beat of break_174.
+  const two = await openDesk(page, reopen, copyTwo, device.address, output);
+  await expectChoice(execute, "BPM range", RANGES, START_RANGE);
+  await selectSource(two, execute, "Audio");
+  await selectRange(two, execute, FAST_RANGE);
+  const whole = await passesInBreak(two);
+  expect(Math.round(whole), `with 100 to 200 the Wave makes one pass on each beat of break_174: ${whole} passes in ${PASS_BEATS} beats`).toBe(PASS_BEATS);
+
+  // The operator saves the show. A new engine opens a copy of the file: it shows the source Audio and the BPM range 100 to 200, and the Wave makes the same passes.
+  const fast = testInfo.outputPath("fast-range-saved.bossylights");
+  await saveAs(page, fast);
+  const again = testInfo.outputPath("fast-range-reopened.bossylights");
+  copyFileSync(fast, again);
+  const reopened = await openDesk(page, reopen, again, device.address, output);
+  await expectChoice(execute, "Tempo source", SOURCES, "Audio");
+  await expectChoice(execute, "BPM range", RANGES, FAST_RANGE);
+  const kept = await passesInBreak(reopened);
+  expect(Math.round(kept), `the show file keeps 100 to 200: the Wave makes one pass on each beat of break_174 again: ${kept} passes in ${PASS_BEATS} beats`).toBe(Math.round(whole));
 });

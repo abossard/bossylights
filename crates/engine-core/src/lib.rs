@@ -34,8 +34,8 @@ mod model_output;
 #[path = "model/text.rs"]
 mod model_text;
 pub use clock::{
-    BEATS_PER_BAR, BeatOffset, BeatTime, Bpm, Clock, Reading, Source, SourceBeat, TempoSource,
-    When, beats,
+    BEATS_PER_BAR, BeatOffset, BeatTime, Bpm, BpmRange, Clock, Reading, Source, SourceBeat,
+    TempoSource, When, beats,
 };
 pub use evaluate::{Binding, Elapsed, MAX_DEPTH, Node, Program, Sampled};
 mod mix;
@@ -939,6 +939,12 @@ pub enum Command {
     /// while the source is Audio. On, it waits for the next beat or bar of Audio. The beats
     /// of Audio drive FX in both states. The show file keeps it.
     SetStartOnAudio { on: bool },
+    /// The BPM range of the source Audio: 72 to 144, the first value, or 100 to 200 for fast
+    /// music. It changes only the tempo of the beats of Audio. The show file keeps it.
+    SetBpmRange {
+        #[cfg_attr(feature = "ts", ts(inline))]
+        range: BpmRange,
+    },
     /// A tap at the time the engine takes it: it marks a beat, and a second one 200 ms
     /// to 2 s later sets the tempo for every play, until `ReleaseTempo`.
     TapTempo,
@@ -1023,6 +1029,7 @@ impl Command {
             | Self::SetTempoSource { .. }
             | Self::SetBeatOffset { .. }
             | Self::SetStartOnAudio { .. }
+            | Self::SetBpmRange { .. }
             | Self::AddGroupMaster { .. } => Kind::Edit,
             Self::SetOutput { .. }
             | Self::RemoveOutput { .. }
@@ -1260,6 +1267,10 @@ pub enum EngineCommand {
     /// The operator sets the switch Start on audio beats.
     StartOnAudio {
         on: bool,
+    },
+    /// The operator selects the BPM range of Audio.
+    BpmRange {
+        range: BpmRange,
     },
     /// A beat of a tempo source, at the first wake after it came: it has no due time.
     Beat(SourceBeat),
@@ -1532,6 +1543,10 @@ impl State {
             .launch(),
             EngineCommand::StartOnAudio { on } => State {
                 clock: state.clock.start_on_audio(on),
+                ..state
+            },
+            EngineCommand::BpmRange { range } => State {
+                clock: state.clock.bpm_range(range),
                 ..state
             },
             EngineCommand::Beat(beat) => State {

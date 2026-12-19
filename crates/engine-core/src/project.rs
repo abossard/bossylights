@@ -659,6 +659,9 @@ impl Project {
                     Command::SetStartOnAudio { on } => {
                         ProjectEffect::Look(LookCommand::SetStartOnAudio { on })
                     }
+                    Command::SetBpmRange { range } => {
+                        ProjectEffect::Look(LookCommand::SetBpmRange { range })
+                    }
                     Command::TapTempo => ProjectEffect::Send(EngineCommand::Tap),
                     Command::ReleaseTempo => ProjectEffect::Send(EngineCommand::ReleaseTempo),
                     Command::StopLook { play } => {
