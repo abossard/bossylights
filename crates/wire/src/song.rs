@@ -20,3 +20,14 @@ pub struct Song<'a> {
     #[cfg_attr(feature = "ts", ts(type = "Array<number>"))]
     pub beats: &'a [u32],
 }
+
+/// The song that the layout Song shows as the open song (SONG-OPEN). The engine holds it, so each
+/// desk page that connects shows it.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+pub struct OpenSong {
+    /// The place in `songs` of the open song, counted from 0. `None` while no song is open.
+    pub song: Option<u32>,
+    /// The place of the Playhead in the open song, in ms from its start. 0 when a song opens.
+    pub playhead: u32,
+}

@@ -509,6 +509,16 @@ main[data-edge="danger"]::after {
   text-align: start;
 }
 
+/* The part Open song of the view Song list: the title, the length and the Playhead of the open song, one under the other. */
+.open-song {
+  display: grid;
+  gap: var(--sp-1);
+  justify-items: start;
+  padding: var(--sp-2) var(--sp-3);
+  border: var(--rule) solid var(--line);
+  overflow-wrap: anywhere;
+}
+
 .song-titles {
   list-style: none;
   margin: 0;

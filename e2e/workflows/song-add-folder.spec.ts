@@ -29,6 +29,10 @@ import { barOf, checkLayout, useLayout } from "../layout";
 // The test drops 2 files in the last step: a copy of a song of the list with other tags, and a song that the list has not. It reads one new song at the end of the list, also after Save as and open,
 // and a second drop of the same 2 files adds no song to the engine that opened the show file.
 // The output sends universe 1 of the garage rig by DDP, and the operator sets the Mover to full in the programmer: the output keeps this value while the engine reads the songs.
+// SONG-OPEN (owner, 2026-12-17; FSM.md Q3; A 167): a press on a song of the Song list opens it in the layout Song. The layout Song shows the open song in a part with the label "Open song":
+// its title, its length as `m:ss` (as the Song list shows it) and the Playhead, a text with the role `timer` and the name "Playhead", as a time. It reads `0:00`, the start: SONG-PLAY adds the transport.
+// The engine holds the open song, so the page shows it again after a reload. A song that opens replaces the open song before it. Opening a song plays nothing: the output keeps the Mover at full.
+// The test asserts no number for time or speed. The last step of the test presses songs of the fourth engine.
 
 const MUSIC = resolve(".music");
 const PURPLE_HAT = "Sofi Tukker - Purple Hat (Adam Sellouk & Doriann Extended Remix) 2025 [125 A Major].mp3";
@@ -132,6 +136,28 @@ async function dropFiles(page: Page, paths: string[]) {
   expect(taken, "the Song list takes the drop of the shell: it stops the event bossylights-drop").toBe(true);
 }
 
+/** The length of a song as the Song list shows it: `m:ss`, in whole seconds. */
+const lengthText = (seconds: number) => `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}`;
+
+const openSongOf = (page: Page) => page.getByLabel("Open song", { exact: true });
+const playheadOf = (page: Page) => openSongOf(page).getByRole("timer", { name: "Playhead", exact: true });
+
+/**
+ * The layout Song shows the song at `open` of `songs` as the open song: its title, its length as the Song list shows it, no other title, and the Playhead at the start.
+ * The Playhead is a time, `0:00` or with a fraction of 0.
+ */
+async function checkOpenSong(page: Page, songs: { title: string; seconds: number }[], open: number, where: string) {
+  const part = openSongOf(page);
+  await expect(part, `the layout Song shows the open song in one part with the label Open song ${where}`).toHaveCount(1);
+  await expect(part, `the open song shows its title ${where}`).toContainText(songs[open].title);
+  const text = await part.innerText();
+  for (const [index, other] of songs.entries()) if (index !== open) expect(text, `the open song shows no title of another song ${where}`).not.toContain(other.title);
+  const length = lengthText(songs[open].seconds);
+  expect(text, `the open song shows its length, ${length}, as the Song list shows it ${where}`).toMatch(new RegExp(`(?<![\\d:])${length}(?![\\d:])`));
+  await expect(playheadOf(page), `the open song has one Playhead ${where}`).toHaveCount(1);
+  expect((await playheadOf(page).innerText()).trim(), `the Playhead of the open song is at the start ${where}`).toMatch(/^0+:00(?:[.,]0+)?$/);
+}
+
 /** The operator saves the show with "Save as…" in Show file, and the file at `saved` holds `title`. */
 async function saveShowAs(page: Page, saved: string, title: string) {
   await useLayout(page, "Outputs");
@@ -158,7 +184,7 @@ async function openSongs(page: Page, engine: string) {
   await expect(songListOf(page)).toBeVisible();
 }
 
-test("The operator opens the layout Song and sees the Song list. A folder adds each audio file once: a file of a folder with the same audio hash as a song of the list is not added again, also from another folder and after the show file opens again. The show file keeps the list. A drop of 2 files on the Song list adds the new song and not the copy of a song of the list, also after save and open", { tag: ["@SONG-ADD-FOLDER", "@SONG-TITLE-LENGTH", "@SONG-DROP"] }, async ({ page, engine, openShow }, testInfo) => {
+test("The operator opens the layout Song and sees the Song list. A folder adds each audio file once: a file of a folder with the same audio hash as a song of the list is not added again, also from another folder and after the show file opens again. The show file keeps the list. A drop of 2 files on the Song list adds the new song and not the copy of a song of the list, also after save and open. A press on a song opens it in the layout Song, with its title, its length and its playhead at the start, and the output does not change", { tag: ["@SONG-ADD-FOLDER", "@SONG-TITLE-LENGTH", "@SONG-DROP", "@SONG-OPEN"] }, async ({ page, engine, openShow }, testInfo) => {
   const udp = createSocket("udp4");
   await new Promise<void>((bound) => udp.bind(0, "127.0.0.1", bound));
   const to = `127.0.0.1:${udp.address().port}`;
@@ -324,6 +350,25 @@ test("The operator opens the layout Song and sees the Song list. A folder adds e
     await moverAtFull(fourth, "in the fourth engine after the drop");
     await openSongs(page, fourth);
     expect(await readSongs(page), "the same drop adds no song after the show file opens again").toEqual(after);
+
+    // SONG-OPEN: no song is open at first. A press on a song opens it: the layout Song shows its title, its length and its Playhead at the start, and the Song list stays as it is.
+    // A press on another song replaces the open song, and a press on the open song keeps it. Opening a song plays nothing: the output keeps the Mover at full.
+    await openSongs(page, fourth);
+    await expect(playheadOf(page), "no song is open at first: the layout Song shows no Playhead").toHaveCount(0);
+    for (const [press, index] of [1, 3, 0, 0].entries()) {
+      await songsOf(page).nth(index).click();
+      await checkOpenSong(page, after, index, `after press ${press + 1} on the song ${after[index].title}`);
+      await expect(barOf(page).getByRole("button", { name: "Song", exact: true }), "a press on a song keeps the layout Song").toHaveAttribute("aria-pressed", "true");
+      await checkLayout(page);
+      await moverAtFull(fourth, `after press ${press + 1} on the song ${after[index].title}`);
+      expect(await readSongs(page), "a press on a song changes no title and no length of the Song list").toEqual(after);
+    }
+
+    // The engine holds the open song: the desk page opens again and shows the same open song, with the Playhead at the start.
+    await openSongs(page, fourth);
+    await checkOpenSong(page, after, 0, "after the desk page opens again");
+    await moverAtFull(fourth, "after the desk page opens again with an open song");
+    expect(await readSongs(page), "the Song list after the desk page opens again with an open song").toEqual(after);
   } finally {
     udp.close();
   }

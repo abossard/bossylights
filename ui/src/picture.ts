@@ -10,6 +10,9 @@ export type Load = Extract<Reply, { Picture: unknown }>["Picture"]["load"];
 /** One song of the Song list: its file path, its audio hash, its title and its beat grid. */
 export type Song = Extract<Reply, { Picture: unknown }>["Picture"]["songs"][number];
 
+/** The open song of the layout Song: its place in the Song list, counted from 0, or `null` while no song is open, and the Playhead in ms from its start (SONG-OPEN). */
+export type OpenSong = Extract<Reply, { Picture: unknown }>["Picture"]["open_song"];
+
 /** The Speed of one saved cue stack (A 132). */
 export type LookSpeed = Extract<Reply, { Picture: unknown }>["Picture"]["speeds"][number];
 
@@ -55,6 +58,8 @@ export interface Picture {
   layouts: StoredLayout[];
   /** Every song of the Song list, in the order of adding. */
   songs: Song[];
+  /** The open song of the layout Song and its Playhead. */
+  open_song: OpenSong;
   /** Every patched fixture, by number. */
   patch: Patched[];
   /** Every group, in the order they were made. */
@@ -238,6 +243,9 @@ const isLayouts = (layouts: unknown): boolean =>
   layouts.every(
     (each) => isObject(each) && typeof each.name === "string" && between(each.columns, 6, 16) && between(each.rows, 4, 12) && Array.isArray(each.regions) && each.regions.every((region) => isRegion(region, each.columns as number, each.rows as number)),
   );
+
+/** The open song is a place in the Song list or none, and the Playhead is a time in ms. */
+const isOpenSong = (open: unknown): boolean => isObject(open) && (open.song === null || unsigned(open.song, 0xffff_ffff)) && unsigned(open.playhead, 0xffff_ffff);
 
 /** The Song list shows the title and the length of each song. */
 const isSongs = (songs: unknown): boolean => Array.isArray(songs) && songs.every((song) => isObject(song) && typeof song.title === "string" && unsigned(song.length, 0xffff_ffff));
@@ -423,6 +431,7 @@ const RIG = {
   looks: isLooks,
   layouts: isLayouts,
   songs: isSongs,
+  open_song: isOpenSong,
   record_option: (option: unknown): boolean => option === "ChangedAttributes" || option === "TouchedFixtures" || option === "FullOutput",
   load: (load: unknown): boolean => isObject(load) && Array.isArray(load.audio_hash) && load.audio_hash.every((time) => unsigned(time, Number.MAX_SAFE_INTEGER)),
 } satisfies Partial<Record<keyof Picture, (value: unknown) => boolean>>;
@@ -455,6 +464,7 @@ const READERS: Record<Part, Place[]> = {
   looks: ["Execute", "Running", "Programmer", "Why"],
   layouts: ["Bar"],
   songs: ["Song list"],
+  open_song: ["Song list"],
   record_option: ["Programmer"],
   load: [],
 };
@@ -494,6 +504,7 @@ const blank = (library: Library): Picture => ({
   default_fade_out: 0,
   layouts: [],
   songs: [],
+  open_song: { song: null, playhead: 0 },
   patch: [],
   groups: [],
   group_masters: [],

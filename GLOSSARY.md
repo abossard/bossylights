@@ -68,6 +68,7 @@ Product terms only. A term is here when the operator sees it in the UI. Each ter
 | Next cue | The cue that Go starts next in a cue stack with cue timing. Execute shows it beside the Active cue. After the last cue it is Cue 1. | Next cue |
 | Note | The text that you write for a cue in the options of a cue stack. | Notes |
 | Only this cue | A choice of a palette line in the Update list. Confirm gives the cue the held value as its own value. The palette and the other cues stay as they are. | none |
+| Open song | The song that the layout Song shows with its title, its length and its Playhead. A press on a song of the Song list opens it. A song that opens replaces the open song before it. At first no song is open. | none |
 | Order | The setting of a cue stack with chase timing for the sequence of its cues. Loop: Cue 1 to the last cue, again and again. One time: Cue 1 to the last cue once, then the cue stack stops. Ping-pong: Cue 1 to the last cue and back, again and again. Random: a random cue that is not the cue before it. | Run Order |
 | Output | One connection that sends universes to the rig, for example a USB DMX interface. | Output line |
 | Pad | A control on a MIDI controller. | none |
@@ -79,6 +80,7 @@ Product terms only. A term is here when the operator sees it in the UI. Each ter
 | Pickup | A hardware fader gets control only when it reaches the current value. | Catch up |
 | Pixel panel | A grid of pixels with columns and rows. | RGB Panel |
 | Playback | A button or a fader in Execute that plays one cue stack. | Button, Slider |
+| Playhead | The place in the open song, as a time in minutes and seconds. It is at the start, 0:00, when a song opens. | Cursor |
 | Press | The setting of a button for what a press on it does: Hybrid, Toggle or Flash. | On button press |
 | Priority | The rule that selects one value when two or more cue stacks set the same channel. | HTP, LTP |
 | Priority level | Low, Normal or High. A cue stack on a higher level has control over a cue stack on a lower level. | none |
@@ -98,7 +100,7 @@ Product terms only. A term is here when the operator sees it in the UI. Each ter
 | Solo group | A set of cue stacks. When one cue stack of the set starts, the others stop. | Solo Frame |
 | Song | One audio file that the desk knows. Its title is the title in its tag, or the name of its file when the tag has no title. Its length shows in minutes and seconds, for example 5:30. | Audio |
 | Song list | The view with all songs of the desk. Add songs with Add folder. The show file keeps the list. | none |
-| SONG mode | The layout Song. A press on its layout button Song in the bar shows the Song list. | Show Manager |
+| SONG mode | The layout Song. A press on its layout button Song in the bar shows the Song list and the open song. | Show Manager |
 | Speed | The setting of a cue stack: Half, Normal or Double. At Half, the Fade in and the Hold of its cues, and its FX, take twice as long. At Double, they take half as long. Normal is the first value. | none |
 | Square law | The dimmer curve that gives the square of the intensity at the DMX output. For example, 50% gives 25%. | none |
 | Start | The setting of a button for when its cue stack starts: Now, Beat or Bar. Now starts it at once. Beat starts it on the next beat of the tempo. Bar starts it on the next bar, which has 4 beats. Now is the first value. | none |

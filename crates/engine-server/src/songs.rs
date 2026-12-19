@@ -20,7 +20,7 @@ use std::io;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use tokio::sync::watch;
-use wire::AudioHash;
+use wire::{AudioHash, OpenSong};
 
 /// A folder or a file that the engine could not read.
 #[derive(Debug)]
@@ -47,15 +47,18 @@ pub(crate) enum Outcome {
     Failed,
 }
 
-/// The songs of the desk, in the order that it got them.
+/// The songs of the desk, in the order that it got them, and the open song (SONG-OPEN). The list
+/// only grows, so the place of a song in it names the song for as long as the engine runs.
 pub(crate) struct Songs {
     list: watch::Sender<Arc<[Song]>>,
+    open: watch::Sender<OpenSong>,
 }
 
 impl Songs {
     pub(crate) fn new(songs: Vec<Song>) -> Self {
         Self {
             list: watch::channel(songs.into()).0,
+            open: watch::channel(OpenSong::default()).0,
         }
     }
 
@@ -67,6 +70,34 @@ impl Songs {
     /// The songs now.
     pub(crate) fn all(&self) -> Arc<[Song]> {
         Arc::clone(&self.list.borrow())
+    }
+
+    /// The open song now. The receiver sees each change.
+    pub(crate) fn watch_open(&self) -> watch::Receiver<OpenSong> {
+        self.open.subscribe()
+    }
+
+    /// The open song now.
+    pub(crate) fn open(&self) -> OpenSong {
+        *self.open.borrow()
+    }
+
+    /// Opens the song at place `song` of the list, with its Playhead at the start. It replaces the
+    /// open song before it. Whether the list has such a song. The show file keeps no open song.
+    pub(crate) fn open_at(&self, song: u32) -> bool {
+        let listed = usize::try_from(song).is_ok_and(|song| song < self.list.borrow().len());
+        if listed {
+            let next = OpenSong {
+                song: Some(song),
+                playhead: 0,
+            };
+            self.open.send_if_modified(|open| {
+                let changed = *open != next;
+                *open = next;
+                changed
+            });
+        }
+        listed
     }
 
     /// Adds each song of `found`, in order, that has an audio hash that no song of the list

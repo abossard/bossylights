@@ -31,6 +31,8 @@ export interface Engine {
   updateSources: () => Promise<Reply | undefined>;
   /** Adds each audio file of a folder on the engine to the Song list. */
   addFolder: (path: string) => Promise<Reply | undefined>;
+  /** Opens the song at a place of the Song list, counted from 0, with its Playhead at the start. */
+  openSong: (song: number) => Promise<Reply | undefined>;
   close: () => void;
 }
 
@@ -117,5 +119,5 @@ export function connectEngine(address: Address): Engine {
   };
 
   startEffects.forEach(perform);
-  return { picture, connection, ready, command: (command) => answered({ Send: { command } }), save: answered, sent: (output) => answered({ Sent: { output } }), search: (text) => answered({ Search: { text } }), controls: (fixture) => answered({ Controls: { fixture } }), why: (channel) => answered({ Why: { channel } }), updateSources: () => answered("UpdateSources"), addFolder: (path) => answered({ AddFolder: { path } }), close: () => send("close") };
+  return { picture, connection, ready, command: (command) => answered({ Send: { command } }), save: answered, sent: (output) => answered({ Sent: { output } }), search: (text) => answered({ Search: { text } }), controls: (fixture) => answered({ Controls: { fixture } }), why: (channel) => answered({ Why: { channel } }), updateSources: () => answered("UpdateSources"), addFolder: (path) => answered({ AddFolder: { path } }), openSong: (song) => answered({ OpenSong: { song } }), close: () => send("close") };
 }

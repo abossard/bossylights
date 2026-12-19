@@ -18,6 +18,7 @@
 //! | `"UpdateSources"` | `{"UpdateSources": {"sources": [...]}}`: for each value that the programmer holds, the light, the property, the cue that gives the value below the programmer and the number of the palette that the cue refers to for a colour or a position, in the order of the cue stacks and of their cues |
 //! | `{"AudioHash": {"path": ...}}` | `{"AudioHash": {"hash": ...}}`: the audio hash of the file at `path`, 64 lowercase hex characters, or `{"AudioHashFailed": {"with": ...}}` when the engine cannot read the file. The engine reads a file only when its path and its file change time are new. The picture reports the time of each hash in `load` |
 //! | `{"AddFolder": {"path": ...}}` | `"Accepted"` when the engine read each file of the folder, or the file, or `{"AddFolderFailed": {"with": ...}}` when it could not read the folder, the file or one of the files of the folder. The engine adds each MP3 file of the folder, in the order of the file names, or the MP3 file at `path`, to the Song list (a drop of files on the Song list sends the path of each file), except a file with the audio hash of a song of the list. A file that it cannot read adds no song, and the other files are still added. The picture has the Song list in `songs`: for each song its path, its audio hash, its title (the title in the tag of the file, or the name of the file), its length in ms and its beats |
+//! | `{"OpenSong": {"song": ...}}` | `"Accepted"` when the Song list has a song at place `song`, counted from 0: it is the open song, with its Playhead at the start, and it replaces the open song before it. Else `{"Refused": {"reason": "NotACommand"}}`. The picture has the open song in `open_song`: the place `song` of the open song, `None` while no song is open, and the `playhead` in ms |
 //! | anything else | `{"Refused": {"reason": "NotACommand"}}` |
 
 #![cfg_attr(not(any(test, feature = "ts")), no_std)] // the TypeScript types may use std
@@ -55,7 +56,7 @@ pub use library::{
 };
 pub use load::{AudioHash, Load};
 pub use lowering::{cells, lowered_fixture};
-pub use song::Song;
+pub use song::{OpenSong, Song};
 
 use engine_core::{
     Button, ChannelLevel, ChannelNumbers, ColourPalette, Command, ExecuteControl, GrabId,
@@ -67,7 +68,7 @@ use serde::{Deserialize, Serialize};
 /// The version of this API. `GET /version` answers it as text. A client that speaks
 /// another version does not talk to the engine. Raise it with every change a client of
 /// the old version would get wrong.
-pub const API_VERSION: u16 = 44;
+pub const API_VERSION: u16 = 45;
 
 /// What a client sends. A key it does not know, here or in any type it carries, refuses
 /// the request: a misspelled field would otherwise be ignored without a word.
@@ -119,6 +120,9 @@ pub enum Request {
     /// Adds each audio file of the folder at `path`, or the audio file at `path`, to the Song list
     /// (SONG-ADD-FOLDER, SONG-DROP).
     AddFolder { path: String },
+    /// Opens the song at place `song` of the Song list, counted from 0, with its Playhead at the
+    /// start (SONG-OPEN).
+    OpenSong { song: u32 },
 }
 
 /// Why the show could not be written where requested.
@@ -205,6 +209,9 @@ pub enum Reply<'a> {
         /// Every song of the Song list, in the order of adding.
         #[cfg_attr(feature = "ts", ts(inline))]
         songs: &'a [Song<'a>],
+        /// The open song of the layout Song and its Playhead (SONG-OPEN).
+        #[cfg_attr(feature = "ts", ts(inline))]
+        open_song: OpenSong,
         /// Whether the patch, the groups and the looks are kept in a show file.
         show: ShowFile,
         universes: &'a [Levels],
@@ -294,6 +301,10 @@ pub enum Reply<'a> {
         /// Every song of the Song list when it changed since the last message, else `None`.
         #[cfg_attr(feature = "ts", ts(inline))]
         songs: Option<&'a [Song<'a>]>,
+        /// The open song and its Playhead when they changed since the last message, else `None`
+        /// (SONG-OPEN).
+        #[cfg_attr(feature = "ts", ts(inline))]
+        open_song: Option<OpenSong>,
         /// Whether the patch, the groups and the looks are kept in a show file.
         show: ShowFile,
         channels: &'a [ChannelLevel],
