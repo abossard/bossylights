@@ -65,7 +65,7 @@
 //!     {"name":"Gig stage","columns":12,"rows":8,"regions":[{"view":"Execute","at":[1,1,9,8]},{"view":"Running","at":[10,1,3,8]}]}
 //!   ],
 //!   "songs": [
-//!     {"path":"/music/Purple Hat.mp3","hash":"23f12d8c0764...","title":"Purple Hat","length":330000,"beats":[]}
+//!     {"path":"/music/Purple Hat.mp3","hash":"23f12d8c0764...","title":"Purple Hat","length":330000,"grids":{"virtualdj":null,"analysis":{"bar_1_ms":0,"period_ms":468.75},"tag":null}}
 //!   ],
 //!   "rules": {"other_end":"Reveal"},
 //!   "modes": {
@@ -101,12 +101,12 @@
 //! | `default_fade_out` | the Default Fade out in seconds: the Fade out of each new cue stack (M21, A 41). Only when it is not 0 |
 //! | `tempo` | the tempo in beats a minute, from 30 to 300, that the operator set: the clock follows it after Open (Q30, Q33). Only when it is not 124 |
 //! | `tempo_source` | the source of the tempo that the operator selected: `"Audio"` or `"VirtualDJ"`. The clock follows it after Open (M29). Only when it is not `"Number"` |
-//! | `beat_offset` | the Beat offset of the source Audio in ms, from -200 to 200: a positive value moves the beat grid of Audio later. The clock follows it after Open. Only when it is not 0 |
+//! | `beat_offset` | the Beat offset of the source Audio in ms, from -200 to 200: a positive value moves the beats of the Tempo source Audio later. The clock follows it after Open. Only when it is not 0 |
 //! | `start_on_audio` | the switch Start on audio beats: `true` when a button with Start Beat or Bar waits for the next beat or bar of Audio while the source is Audio. The clock follows it after Open. Only when it is `true` |
 //! | `bpm_range` | the BPM range of the source Audio: `"From100To200"` for 100 to 200, which doubles a tempo of Audio below 100 BPM. The clock follows it after Open. Only when it is not `"From72To144"`, 72 to 144 |
 //! | `layouts` | the layouts that the operator stored, in the order of storing, and the layouts of the desk that the operator stored in place (A 86), each with its name, its columns, its rows and its regions: a region holds a view and its place `[column, row, columns, rows]` (A 72, A 78). A layout with a list of `views` and no regions opens: it has 12 columns and 8 rows, and each view gets a region (A 78). A name of a built-in layout holds the regions that the operator stored for that layout (A 86). Only when there is one |
 //! | `song_shows` | the show of each song (SONG-PLAY-RUN, A 168): the audio hash of the song in `song`, as in `songs`, and its cues in `cues`, in the order of their song time, each with its song time in ms in `time` and the cue in `cue`, as a row of `looks` holds it. A cue of a show holds its own values: a cue with `refers_to` makes the file not open. One entry for each song at most. A file with no `song_shows` key opens with no show. Only when there is one. [`LIMIT`] reserves no room for the shows, as for the songs |
-//! | `songs` | the Song list in the order of adding (SONG-ADD-FOLDER): for each song its file path, its audio hash as 64 lowercase hex characters, its title, its length in ms (0 when the file has no `length`) and its beat grid, a list of beat times in ms from the start of the song. A file with no `songs` key opens with no song. Only when there is one. [`LIMIT`] reserves no room for the songs: a Song list that would take the file over [`MOST_BYTES`] makes the save fail |
+//! | `songs` | the Song list in the order of adding (SONG-ADD-FOLDER): for each song its file path, its audio hash as 64 lowercase hex characters, its title, its length in ms (0 when the file has no `length`) and its beat grids in `grids`: an object with the keys `virtualdj`, `analysis` and `tag`, each `null` or missing, or a beat grid `{"bar_1_ms": ..., "period_ms": ...}`, the time of bar 1 in ms from the start of the song and the time between 2 beats in ms, more than 0 (SONG-GRID-SHAPE, A 187). A song with no beat grid has no `grids`. A song with the old key `beats`, a list of beat times, opens with no beat grid. A file with no `songs` key opens with no song. Only when there is one. [`LIMIT`] reserves no room for the songs: a Song list that would take the file over [`MOST_BYTES`] makes the save fail |
 //! | `rules` | the Mixer's setting. A file that has the old key `brightness` opens: the desk ignores it, and the highest intensity wins |
 //! | `modes` | each mode a fixture is patched in, with its maker and model, by key |
 //! | `outputs` | each output as `SetOutput` sets it, with its rate: one entry for each output number |
@@ -138,8 +138,8 @@ use alloc::sync::Arc;
 use alloc::vec::Vec;
 use core::num::NonZeroU16;
 use engine_core::{
-    BeatOffset, Bpm, BpmRange, Button, CellControl, ChannelNumbers, ChaseOrder, Command, Cue,
-    ExecuteControl, FixtureOptions, GROUP_MASTERS, Grid, GridCell, LOOKS, LookChaseOrder,
+    BeatGrids, BeatOffset, Bpm, BpmRange, Button, CellControl, ChannelNumbers, ChaseOrder, Command,
+    Cue, ExecuteControl, FixtureOptions, GROUP_MASTERS, Grid, GridCell, LOOKS, LookChaseOrder,
     LookFadeOut, LookPriority, LookSoloGroup, LookSpeed, LookTiming, MAX_OUTPUTS, Member, Members,
     MixRules, OtherEnd, OutputKind, OutputNumber, PageSize, PatchCommand, Position, PriorityLevel,
     Rate, Real, Refusal, Rgb, RunNumbers, SavedLook, Speed, StackTiming, StoredLayout, TempoSource,
@@ -996,7 +996,7 @@ pub fn read_with_masters(text: &str, empty: &Patch) -> Result<Shown, Unopened> {
 }
 
 /// One song of the Song list (SONG-ADD-FOLDER): an audio file that the desk knows.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct Song {
     /// The path of the audio file on the engine.
     pub path: String,
@@ -1006,9 +1006,8 @@ pub struct Song {
     pub title: String,
     /// The length of the audio in ms.
     pub length: u32,
-    /// The time of each beat from the start of the song, in ms. It is empty until the song
-    /// analysis fills it.
-    pub beats: Vec<u32>,
+    /// The beat grid of each source that has one. A song has none until a source stores one.
+    pub grids: BeatGrids,
 }
 
 /// A song as the file has it: its hash is 64 lowercase hex characters.
@@ -1018,7 +1017,13 @@ struct SongRow<'a> {
     hash: String,
     title: &'a str,
     length: u32,
-    beats: &'a [u32],
+    #[serde(skip_serializing_if = "no_grids")]
+    grids: &'a BeatGrids,
+}
+
+/// Whether a song has no beat grid: its row then has no `grids`.
+fn no_grids(grids: &&BeatGrids) -> bool {
+    **grids == BeatGrids::default()
 }
 
 impl<'a> SongRow<'a> {
@@ -1028,7 +1033,7 @@ impl<'a> SongRow<'a> {
             hash: hex(&song.hash),
             title: &song.title,
             length: song.length,
-            beats: &song.beats,
+            grids: &song.grids,
         }
     }
 }
@@ -1132,8 +1137,12 @@ struct SongIn {
     title: String,
     #[serde(default)]
     length: u32,
-    #[serde(default)]
-    beats: Vec<u32>,
+    #[serde(default, deserialize_with = "grids_of")]
+    grids: BeatGrids,
+    /// The list of beat times that a file of before SONG-GRID-SHAPE holds. A file with it opens, and
+    /// its song has no beat grid (A 187).
+    #[serde(rename = "beats", default)]
+    _beats: Option<IgnoredAny>,
 }
 
 impl From<SongIn> for Song {
@@ -1143,8 +1152,21 @@ impl From<SongIn> for Song {
             hash: song.hash,
             title: song.title,
             length: song.length,
-            beats: song.beats,
+            grids: song.grids,
         }
+    }
+}
+
+/// The beat grids of a song as a file holds them. The time between 2 beats of a grid is more than 0.
+fn grids_of<'de, D: Deserializer<'de>>(d: D) -> Result<BeatGrids, D::Error> {
+    let grids = BeatGrids::deserialize(d)?;
+    let each = [grids.virtualdj, grids.analysis, grids.tag];
+    if each.into_iter().flatten().all(|grid| grid.period_ms > 0.0) {
+        Ok(grids)
+    } else {
+        Err(serde::de::Error::custom(
+            "the time between 2 beats of a beat grid is more than 0 ms",
+        ))
     }
 }
 

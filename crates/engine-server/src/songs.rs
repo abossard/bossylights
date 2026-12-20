@@ -13,6 +13,7 @@
 
 use crate::hashes::Hashes;
 use crate::{Api, Turn};
+use engine_core::BeatGrids;
 use show_file::Song;
 use std::fmt;
 use std::fs;
@@ -199,13 +200,13 @@ pub(crate) fn views(songs: &[Song]) -> Vec<wire::Song<'_>> {
             hash: AudioHash(song.hash),
             title: &song.title,
             length: song.length,
-            beats: &song.beats,
+            grids: &song.grids,
         })
         .collect()
 }
 
 /// The song of the file `file`: its path, its audio hash, its title (the title in its tag, or
-/// the name of the file when the tag has no title), its length and no beats.
+/// the name of the file when the tag has no title), its length and no beat grid.
 fn song_of(hashes: &Hashes, file: &Path) -> io::Result<Song> {
     let invalid = || io::Error::new(io::ErrorKind::InvalidData, "the path is not UTF-8 text");
     let path = file.to_str().ok_or_else(invalid)?;
@@ -219,7 +220,7 @@ fn song_of(hashes: &Hashes, file: &Path) -> io::Result<Song> {
         hash: read.hash,
         title: read.title.unwrap_or_else(|| name.to_owned()),
         length: read.length,
-        beats: Vec::new(),
+        grids: BeatGrids::default(),
     })
 }
 

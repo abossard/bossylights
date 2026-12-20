@@ -19,6 +19,8 @@ mod channel;
 mod clock;
 mod evaluate;
 pub mod health;
+#[path = "model/beat_grid.rs"]
+mod model_beat_grid;
 #[path = "model/failure.rs"]
 mod model_failure;
 #[path = "model/kinds.rs"]
@@ -62,6 +64,7 @@ pub use channel::{
     Limited, MAX_UNIVERSES, Pair, ROWS, SourceTag, Universes, changes, dimmed,
 };
 use channel::{BLACKOUT, GROUP_MASTER, MASTER, MODIFIERS};
+pub use model_beat_grid::{BeatGrid, BeatGrids};
 pub use model_failure::{OpenFailure, Refusal};
 pub use model_kinds::{Adapter, Color, OutputKind};
 #[cfg(feature = "test-support")]
@@ -919,7 +922,7 @@ pub enum Command {
         source: TempoSource,
     },
     /// The Beat offset of the source Audio, in whole ms from -200 to 200: a positive value
-    /// moves the beat grid of Audio later. It moves the grid at once and changes no tempo.
+    /// moves the beats of the Tempo source Audio later. It moves them at once and changes no tempo.
     /// The show file keeps it.
     SetBeatOffset {
         #[cfg_attr(feature = "ts", ts(type = "number"))]

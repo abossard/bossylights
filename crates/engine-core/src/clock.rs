@@ -215,7 +215,7 @@ impl TryFrom<u16> for Bpm {
 }
 
 /// The Beat offset of the source Audio, in whole ms from -200 to 200: a positive value
-/// moves the beat grid of Audio later. 0 is the first value.
+/// moves the beats of the Tempo source Audio later. 0 is the first value.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(try_from = "i16")]
 pub struct BeatOffset(i16);

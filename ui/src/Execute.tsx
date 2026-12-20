@@ -204,7 +204,7 @@ type OptionField = "name" | "columns" | "rows" | "fadeOut" | "soloGroup" | `fade
  * The field "Default Fade out" gives the Fade out of each new cue stack (A 41).
  * The field "Tempo" shows the tempo in charge, in whole beats per minute. A number sets the tempo, and ends the taps: a number outside 30 to 300 takes the nearest end. The button "Tap" sets the tempo on each beat (A 131).
  * The choice "Tempo source" gives Number, Audio or VirtualDJ. A new desk has Number. A tap has an effect only while the source is Number, and a tap does not select Number (A 136).
- * The field "Beat offset" gives the ms that the grid of the source Audio is later than the beats give it, from -200 to 200 and 0 at first: a number outside this range takes the nearest end, and a change moves the grid at once (A 153).
+ * The field "Beat offset" gives the ms that moves the beats of the source Audio in time, from -200 to 200 and 0 at first: a number outside this range takes the nearest end, and a change moves the beats at once (A 153).
  * The choice "BPM range" after the choice "Tempo source" gives 72 to 144 or 100 to 200 for the tempo of the source Audio. A new desk has 72 to 144. It does not change the tempo of Number or VirtualDJ (A 178).
  * The switch "Start on audio beats" is a toggle button after the field "Beat offset", pressed while it is on. It is off at first. While it is off, a button with Start Beat or Bar starts at once while the source is Audio (A 177).
  * Page options, a tool beside Cue stack options, shows "Columns" and "Rows" of the page that shows in the region at the right edge, with 1 press for each column or row more or fewer:

@@ -1,7 +1,7 @@
 import { createMemo, createSignal, For, onCleanup, onMount, Show } from "solid-js";
 import type { Engine } from "./engine";
 import type { Reply } from "./engine-api";
-import { type Load, loadPart } from "./picture";
+import { type Load, loadPart, type Song } from "./picture";
 import { Button, Field, Item, offWith } from "./kit/index";
 import { ENGINE_GONE } from "./kit/situations";
 import { Unread } from "./PlaybackControls";
@@ -55,18 +55,44 @@ function loadLine(load: Load): string | undefined {
 const BEATS_IN_BAR = 4;
 
 /**
- * The bar and the beat of the beat grid `beats` at the Playhead `ms`, as `bar.beat`: the beat that began last, at or before `ms`. The first beat is bar 1, beat 1.
- * `beats` has the time of each beat in ms, in order. `undefined` while no beat has begun: a song with no beat grid, or a Playhead before its first beat.
+ * The beat grid of a song: the one that the operator selects, and with no selection the first that is not `null` in the order VirtualDJ, the analysis, the BPM tag
+ * (SONG-GRID-SHAPE, A 187). The selection comes with PHASE-GRID. `undefined` while the song has no beat grid.
  */
-function barBeat(beats: readonly number[], ms: number): string | undefined {
-  let begun = 0;
-  for (let end = beats.length; begun < end; ) {
-    const middle = (begun + end) >> 1;
-    if (beats[middle] <= ms) begun = middle + 1;
-    else end = middle;
-  }
-  if (begun === 0) return undefined;
-  return `${Math.floor((begun - 1) / BEATS_IN_BAR) + 1}.${((begun - 1) % BEATS_IN_BAR) + 1}`;
+function gridOf(song: Song) {
+  return song.grids.virtualdj ?? song.grids.analysis ?? song.grids.tag ?? undefined;
+}
+
+/** The decimal time from the picture as an integer and the number of its units per ms. */
+function decimalTime(ms: number) {
+  if (Number.isInteger(ms)) return { units: BigInt(ms), scale: 1n };
+  const [digits, exponent = "0"] = ms.toString().split("e");
+  const [whole, fraction = ""] = digits.split(".");
+  return { units: BigInt(whole + fraction), scale: 10n ** BigInt(fraction.length - Number(exponent)) };
+}
+
+/** The last beat at or before the Playhead, counted from zero. The Playhead gives whole ms. */
+function beatIndex(start: number, period: number, ms: number): number {
+  const elapsed = ms - start;
+  const position = elapsed / period;
+  const nearest = Math.round(position) * period;
+  // Only use the size of the rounding error to decide when to calculate with exact decimals, not to accept a later beat.
+  const roundoff = Number.EPSILON * (Math.abs(start) + elapsed + nearest);
+  if (Math.abs(nearest - elapsed) > roundoff) return Math.floor(position);
+
+  const bar = decimalTime(start);
+  const beat = decimalTime(period);
+  const elapsedUnits = BigInt(ms) * bar.scale - bar.units;
+  return Number((elapsedUnits * beat.scale) / (bar.scale * beat.units));
+}
+
+/**
+ * The bar and the beat of the beat grid `grid` at the Playhead `ms`, as `bar.beat`: the beat that began last, at or before `ms`. Bar 1 begins at `bar_1_ms`, and a beat comes each `period_ms` after it.
+ * `undefined` while the Playhead is before bar 1.
+ */
+function barBeat(grid: { bar_1_ms: number; period_ms: number }, ms: number): string | undefined {
+  if (ms < grid.bar_1_ms) return undefined;
+  const beat = beatIndex(grid.bar_1_ms, grid.period_ms, ms);
+  return `${Math.floor(beat / BEATS_IN_BAR) + 1}.${(beat % BEATS_IN_BAR) + 1}`;
 }
 
 /**
@@ -96,7 +122,8 @@ export function SongList(props: { engine: Engine; shows: () => boolean }) {
   /** The Bar . Beat of the open song at the Playhead, or `undefined` while the song has no beat grid. */
   const barBeatText = createMemo(() => {
     const song = opened();
-    return song === undefined ? undefined : barBeat(song.beats, playhead());
+    const grid = song === undefined ? undefined : gridOf(song);
+    return grid === undefined ? undefined : barBeat(grid, playhead());
   });
   /** Whether the Playhead runs. */
   const runs = () => props.engine.picture()?.open_song.runs ?? false;

@@ -527,9 +527,19 @@ impl Picture {
     }
 }
 
+/// The Song list of a picture. `Songs` replaces the list only on a change. Compare the
+/// lists by identity so that a frame does not compare every song and its beat grids.
+struct SongList(Arc<[show_file::Song]>);
+
+impl PartialEq for SongList {
+    fn eq(&self, other: &Self) -> bool {
+        Arc::ptr_eq(&self.0, &other.0)
+    }
+}
+
 /// What the server finds besides the engine. It can change while the engine time stands
 /// still, so a change is news for the UI.
-#[derive(PartialEq, Eq)]
+#[derive(PartialEq)]
 struct Finds {
     library: Library,
     /// How many DMX USB Pro adapters the engine finds.
@@ -539,7 +549,7 @@ struct Finds {
     /// The summary of the time of each audio hash that the engine made.
     load: Option<Summary>,
     /// The Song list.
-    songs: Arc<[show_file::Song]>,
+    songs: SongList,
     /// The place of the open song in the Song list.
     open: Option<u32>,
 }
@@ -551,7 +561,7 @@ impl Finds {
             adapters: *found.adapters.borrow(),
             ddp: Arc::clone(&found.ddp.borrow()),
             load: *found.load.borrow(),
-            songs: Arc::clone(&found.songs.borrow()),
+            songs: SongList(Arc::clone(&found.songs.borrow())),
             open: *found.open.borrow(),
         }
     }
@@ -2644,7 +2654,7 @@ fn changed(last: &Picture, now: &Picture, show: ShowFile) -> Option<String> {
     let default_fade_out = new_looks.then_some(now.default_fade_out);
     let layouts = new_looks.then_some(now.layouts.as_ref());
     let load = load_changed(last, now);
-    let songs = (last.finds.songs != now.finds.songs).then(|| songs::views(&now.finds.songs));
+    let songs = (last.finds.songs != now.finds.songs).then(|| songs::views(&now.finds.songs.0));
     let open_song = Some(open_song_of(now.finds.open, &now.snapshot.performance()))
         .filter(|open| *open != open_song_of(last.finds.open, &last.snapshot.performance()));
     json(&Reply::Changed {

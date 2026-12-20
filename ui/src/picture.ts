@@ -7,7 +7,7 @@ export type RecordOption = Extract<Reply, { Picture: unknown }>["Picture"]["reco
 /** The work of the running parts of the engine: the Playhead of the open song, the audio hash and the link to VirtualDJ, each `null` until it has run, else the `Summary` of its times. The link has 2 such times and the number of messages that it refused. */
 export type Load = Extract<Reply, { Picture: unknown }>["Picture"]["load"];
 
-/** One song of the Song list: its file path, its audio hash, its title and its beat grid. */
+/** One song of the Song list: its file path, its audio hash, its title and its beat grids. */
 export type Song = Extract<Reply, { Picture: unknown }>["Picture"]["songs"][number];
 
 /** The open song of the layout Song: its place in the Song list, counted from 0, or `null` while no song is open, and the Playhead in ms from its start (SONG-OPEN). */

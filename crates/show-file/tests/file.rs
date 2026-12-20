@@ -1034,6 +1034,37 @@ fn the_mixer_settings_are_saved_and_read_back() {
     }
 }
 
+#[test]
+fn a_song_with_no_beat_grid_omits_grids_and_a_zero_period_breaks_the_file() {
+    let song = show_file::Song {
+        path: "/music/Purple Hat.mp3".into(),
+        hash: [0x23; 32],
+        title: "Purple Hat".into(),
+        length: 330_000,
+        grids: engine_core::BeatGrids::default(),
+    };
+    let patch = empty();
+    let levels = [u8::MAX; engine_core::GROUP_MASTERS];
+    let file = show_file::write_with_masters(&patch, &Looks::new(), &[], &levels, &[song]).unwrap();
+    let mut show: serde_json::Value = serde_json::from_str(&file).unwrap();
+    let row = show["songs"][0].as_object().unwrap();
+    assert!(!row.contains_key("grids"));
+
+    for source in ["virtualdj", "analysis", "tag"] {
+        show["songs"][0]["grids"] =
+            serde_json::json!({source: {"bar_1_ms": 0, "period_ms": 468.75}});
+        read(&show.to_string(), &patch).unwrap();
+        show["songs"][0]["grids"][source]["period_ms"] = 0.into();
+        assert!(
+            matches!(
+                read(&show.to_string(), &patch),
+                Err(Unopened::Broken { .. })
+            ),
+            "{source}: the beat period is 0 ms"
+        );
+    }
+}
+
 /// The outputs of a file, each entry the shape of `SetOutput` with its rate (#507). A
 /// broken entry breaks the file at its line.
 #[test]

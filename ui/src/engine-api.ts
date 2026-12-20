@@ -143,9 +143,46 @@ title: string,
  */
 length: number, 
 /**
- * The time of each beat from the start of the song, in ms. It is empty until the song analysis fills it.
+ * The beat grid of each source that has one: VirtualDJ, the analysis and the BPM tag. A
+ * source that has none is `null`, and a song has no grid until a source stores one.
  */
-beats: Array<number>, }>, 
+grids: { 
+/**
+ * The beat grid that VirtualDJ gives.
+ */
+virtualdj: { 
+/**
+ * The time of bar 1, in ms from the start of the song.
+ */
+bar_1_ms: number, 
+/**
+ * The time between 2 beats, in ms. It can have a fraction: 128 BPM is 468.75 ms.
+ */
+period_ms: number, } | null, 
+/**
+ * The beat grid that the analysis of the song gives.
+ */
+analysis: { 
+/**
+ * The time of bar 1, in ms from the start of the song.
+ */
+bar_1_ms: number, 
+/**
+ * The time between 2 beats, in ms. It can have a fraction: 128 BPM is 468.75 ms.
+ */
+period_ms: number, } | null, 
+/**
+ * The beat grid that the BPM tag of the file gives.
+ */
+tag: { 
+/**
+ * The time of bar 1, in ms from the start of the song.
+ */
+bar_1_ms: number, 
+/**
+ * The time between 2 beats, in ms. It can have a fraction: 128 BPM is 468.75 ms.
+ */
+period_ms: number, } | null, }, }>, 
 /**
  * The open song of the layout Song and its Playhead (SONG-OPEN).
  */
@@ -330,9 +367,46 @@ title: string,
  */
 length: number, 
 /**
- * The time of each beat from the start of the song, in ms. It is empty until the song analysis fills it.
+ * The beat grid of each source that has one: VirtualDJ, the analysis and the BPM tag. A
+ * source that has none is `null`, and a song has no grid until a source stores one.
  */
-beats: Array<number>, }> | null, 
+grids: { 
+/**
+ * The beat grid that VirtualDJ gives.
+ */
+virtualdj: { 
+/**
+ * The time of bar 1, in ms from the start of the song.
+ */
+bar_1_ms: number, 
+/**
+ * The time between 2 beats, in ms. It can have a fraction: 128 BPM is 468.75 ms.
+ */
+period_ms: number, } | null, 
+/**
+ * The beat grid that the analysis of the song gives.
+ */
+analysis: { 
+/**
+ * The time of bar 1, in ms from the start of the song.
+ */
+bar_1_ms: number, 
+/**
+ * The time between 2 beats, in ms. It can have a fraction: 128 BPM is 468.75 ms.
+ */
+period_ms: number, } | null, 
+/**
+ * The beat grid that the BPM tag of the file gives.
+ */
+tag: { 
+/**
+ * The time of bar 1, in ms from the start of the song.
+ */
+bar_1_ms: number, 
+/**
+ * The time between 2 beats, in ms. It can have a fraction: 128 BPM is 468.75 ms.
+ */
+period_ms: number, } | null, }, }> | null, 
 /**
  * The open song and its Playhead when they changed since the last message, else `None`
  * (SONG-OPEN).
@@ -891,4 +965,4 @@ export type ShowFile = "None" | "Kept" | "NotSaved" | { "LeftAlone": { why: Unop
 
 export type Unopened = "CannotRead" | { "Broken": { line: number, column: number, } } | { "Taken": { fixture: number, } } | { "LookTaken": { look: number, } } | { "Refused": { reason: Refusal, } } | { "TooBig": { most: number, } };
 
-export const API_VERSION = 53;
+export const API_VERSION = 54;

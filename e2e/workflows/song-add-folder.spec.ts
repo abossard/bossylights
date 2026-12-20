@@ -1,4 +1,4 @@
-import { expect, GARAGE, test } from "../engine";
+import { expect, GARAGE, test, type Clock } from "../engine";
 import type { Page } from "@playwright/test";
 import { createSocket } from "node:dgram";
 import { copyFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
@@ -52,9 +52,15 @@ import { afterEngine, afterFile, afterPicture } from "../settled";
 // The test asserts no absolute number for time or speed: the places that it types come from the song times of the cues.
 // SONG-BAR-BEAT (owner answer w5; FR9 playback display, DP9.1 layouts; A 172): the part Open song shows the Bar . Beat of the beat grid beside the Playhead, in the element with the label "Bar . Beat".
 // It is outside the Playhead timer and after it: the timer keeps only the time as `m:ss`. The text is the bar, a dot and the beat, for example `2.1`: the beat of the grid that began last, at or before the Playhead.
-// The first beat of the grid is bar 1, beat 1, and a bar has 4 beats. A song with no beats shows no bar and no beat. No UI stores the beats before the song analysis, so the test writes them
-// into the show file of the copy of Purple Hat, in a seventh engine. The beats are every 640 ms from the start: not the period of the tempo of the desk, and no song time of a cue is on a beat.
+// The first beat of the grid is bar 1, beat 1, and a bar has 4 beats. A song with no grid shows no bar and no beat. No UI stores a grid before the song analysis, so the test writes the grids
+// into the show file of the copy of Purple Hat, in a seventh engine. The analysis grid has bar 1 at the start and a beat every 640 ms: not the period of the tempo of the desk, and no song time of a cue is on a beat.
 // The grid only reads. The output of each cue is the same as in the sixth engine with no beat grid, and the Playhead moves only by the time.
+// SONG-GRID-SHAPE (owner answers q3a and q3b of the song time review, 2026-12-19; A 187): a song keeps one beat grid for each source that has one: VirtualDJ, the analysis and the BPM tag. A grid is the time of bar 1
+// and the beat period, both in ms (A 187: `grids` of the song, with the keys `virtualdj`, `analysis` and `tag`, each `{ bar_1_ms, period_ms }`). It replaces the list `beats`, in the picture and in the show file.
+// The grid of the song is the first grid in the order VirtualDJ, the analysis, the BPM tag (no UI selects a grid before PHASE-GRID). Bar and beat come from bar 1 and the period of that grid only.
+// The seventh engine opens the song with an analysis grid and a BPM tag grid: the element Bar . Beat reads the analysis grid at the start, at typed places and after Play. Save as keeps both grids and no list of beats,
+// and an eighth engine that opens the saved file holds the same grids and reads the same Bar . Beat. A ninth engine opens a show file with all 3 grids on one song, 2 grids on a second, the BPM tag grid alone on a third,
+// and the old list `beats` on a fourth (D3: it opens with no grid): the element reads the first grid in the order and none for the fourth. The BPM tag grid has a period with a fraction (128 BPM, 468.75 ms).
 // SONG-PLAYHEAD-LOAD (FR10 monitoring, DP10 load report; standing rule on load; A 173): the engine reports the load of the Playhead, as each running part does, and the part Open song shows it
 // in the element "Load". The picture has `load.playhead`, a `Summary` of the crate `measure` with the `count` of the frames in which the Playhead ran, and it is `null`
 // until the Playhead has run. The test reads the report from the picture and the count from the page, and it compares the 2: the page shows the count of the engine, also after the page opens again.
@@ -344,18 +350,49 @@ function outputsAfterJump(frames: Frame[], device: string, after: number, before
   return isDeepStrictEqual(outputs[0], before) ? outputs.slice(1) : outputs;
 }
 
-/** The time between 2 beats of the beat grid of the test, in ms. A bar has 4 beats (A 172). */
-const BEAT_PERIOD = 640;
-const BAR_PERIOD = 4 * BEAT_PERIOD;
+/** A beat grid of a song as the picture and the show file hold it (SONG-GRID-SHAPE, A 187): the time of bar 1 and the beat period, both in ms from the start of the song. The period can have a fraction. */
+type Grid = { bar_1_ms: number; period_ms: number };
 
-/** The beats of a song with `length` ms: the first beat is at the start, and the beats follow each BEAT_PERIOD ms to the end of the song. */
-const beatsFor = (length: number) => Array.from({ length: Math.ceil(length / BEAT_PERIOD) }, (_, beat) => beat * BEAT_PERIOD);
+/** The grids of a song by source (A 187). `null` is a source with no grid. */
+type Grids = { virtualdj: Grid | null; analysis: Grid | null; tag: Grid | null };
 
-/** The bar and the beat at the Playhead `ms`, as `bar.beat`: the beat of `beats` that began last, at or before `ms`. The first beat is bar 1, beat 1 (A 172). */
-function barBeatAt(beats: number[], ms: number) {
-  const beat = beats.filter((time) => time <= ms).length - 1;
+/** The grid of the analysis of the test: bar 1 at the start, and a beat every 640 ms. A bar has 4 beats (A 172). */
+const ANALYSIS: Grid = { bar_1_ms: 0, period_ms: 640 };
+/** The grid of the BPM tag of the test, 128 BPM: its bar 1 and its beats are never at the place of the analysis grid. */
+const TAG: Grid = { bar_1_ms: 100, period_ms: 468.75 };
+/** The grid of VirtualDJ of the test: bar 1 is not at the start. */
+const VIRTUALDJ: Grid = { bar_1_ms: 1100, period_ms: 500 };
+const BAR_PERIOD = 4 * ANALYSIS.period_ms;
+
+/** The time of each beat of `grid` in a song of `length` ms: bar 1, then a beat each period to the end of the song. */
+const beatTimes = (grid: Grid, length: number) => Array.from({ length: Math.floor((length - grid.bar_1_ms) / grid.period_ms) + 1 }, (_, beat) => grid.bar_1_ms + beat * grid.period_ms);
+
+/** The bar and the beat at the Playhead `ms`, as `bar.beat`: the beat of `grid` that began last, at or before `ms`. The first beat is bar 1, beat 1 (A 172). `ms` is not before bar 1. */
+function barBeatAt(grid: Grid, ms: number) {
+  expect(ms, "the place is not before bar 1 of the grid").toBeGreaterThanOrEqual(grid.bar_1_ms);
+  const beat = Math.floor((ms - grid.bar_1_ms) / grid.period_ms);
   return `${Math.floor(beat / 4) + 1}.${(beat % 4) + 1}`;
 }
+
+/** No beat of `grid` is within one frame of the song time of a cue: a cue that snapped to a beat would start in another frame. */
+function expectNoBeatAtCue(grid: Grid, length: number, source: string) {
+  for (const { time } of SONG_CUES) expect(beatTimes(grid, length).every((beat) => Math.abs(beat - time) > PERIOD), `no beat of the ${source} grid is within one frame of the song time ${time} of a cue`).toBe(true);
+}
+
+/** The grids of each song of the engine in its picture, in the order of the Song list. A source with no grid is `null`. The picture holds no list `beats`. */
+async function gridsOf(engine: string): Promise<Grids[]> {
+  return (await query(engine)).songs.map((song) => {
+    expect("beats" in song, "a song in the picture has no list of beats: the grids replace it").toBe(false);
+    const found = (song as unknown as { grids?: Partial<Grids> }).grids;
+    return { virtualdj: found?.virtualdj ?? null, analysis: found?.analysis ?? null, tag: found?.tag ?? null };
+  });
+}
+
+/** The grids of a song of a show file, without the sources that have none. */
+const fileGridsOf = (song: { grids?: Record<string, Grid | null> }) => Object.fromEntries(Object.entries(song.grids ?? {}).filter(([, grid]) => grid !== null));
+
+/** A song with no grid in the picture. */
+const NO_GRIDS: Grids = { virtualdj: null, analysis: null, tag: null };
 
 const barBeatOf = (page: Page) => openSongOf(page).getByLabel("Bar . Beat", { exact: true });
 
@@ -381,6 +418,27 @@ async function checkBarBeat(page: Page, expected: string, ms: number, where: str
     return timer.contains(readout) ? "inside the timer" : timer.compareDocumentPosition(readout) & Node.DOCUMENT_POSITION_FOLLOWING ? "after the timer" : "before the timer";
   });
   expect(order, `the element Bar . Beat stands outside the Playhead timer, after it ${where}`).toBe("after the timer");
+}
+
+/**
+ * For each place `[ms, barBeat, lit]`: a jump while Pause holds the Playhead holds it exactly at the typed place, the element Bar . Beat reads `barBeat`, the beat that began last there (not the nearest beat),
+ * and the debug mode of the output shows `lit`, the cue at that place, as with no beat grid.
+ */
+async function checkPlaces(page: Page, rig: { engine: string; clock: Clock }, places: [number, string, Lit][], where: string) {
+  for (const [ms, barBeat, lit] of places) {
+    const place = lengthText(ms / 1000);
+    await jumpTo(page, ms);
+    await rig.clock.advance(NEAR_CUE_1);
+    expect(await playheadAt(rig.engine), `Pause holds the Playhead at the typed place ${place} ${where}`).toBe(ms);
+    await checkBarBeat(page, barBeat, ms, `at the typed place ${place} ${where}`);
+    expect(await litAt(rig.engine), `the output at ${place} is the cue at that place ${where}`).toEqual(lit);
+  }
+}
+
+/** The part Open song shows no bar and no beat: its element Bar . Beat is not there, or it has no bar and beat. */
+async function expectNoBarBeat(page: Page, where: string) {
+  const element = barBeatOf(page);
+  expect((await element.count()) === 0 || !/\d\.\d/.test(await element.innerText()), `the part Open song shows no bar and no beat ${where}`).toBe(true);
 }
 
 /** The load that the engine reports for the Playhead (A 173, A 184): the count of the frames in which the Playhead ran, from its `Summary`. */
@@ -511,7 +569,7 @@ async function pressWhilePerform(page: Page, name: "Play" | "Pause" | "Jump", pl
   }
 }
 
-test("The operator opens the layout Song and sees the Song list. A folder adds each audio file once: a file of a folder with the same audio hash as a song of the list is not added again, also from another folder and after the show file opens again. The show file keeps the list. A drop of 2 files on the Song list adds the new song and not the copy of a song of the list, also after save and open. A press on a song opens it in the layout Song, with its title, its length and its playhead at the start, and the output does not change. A show file with the show of Purple Hat under its audio hash opens: Play runs the playhead of a copy with other tags on the engine time, and the output plays each cue of the show at its song time in order; Pause holds the playhead and the output, and Play runs on from there; a song with other audio has no show; the show file keeps the show after Save as, and the desk that opens it plays the same output. A time that the operator types in the field Jump moves the playhead there at once, back over Cue 3 and Cue 2 to a place after Cue 1, and forward over Cue 2 to a place after Cue 3: the output is the cue at the new place in each frame, no frame shows Cue 2, the playhead runs on while Play runs it, and a jump while Pause holds it keeps the playhead at the new place with the output of its cue. A show file with the beats of the copy of Purple Hat opens: the part Open song shows the bar and the beat of the beat grid in an element outside and after the Playhead timer, as the beat that began last at the Playhead, at the start, at typed places while Pause holds the playhead, and after Play ran it on a bar; a song with no beats shows none; the output of each cue and its frame are the same as with no beat grid, and the beats move no playhead. The engine reports the load of the playhead: it has none before Play, Play adds frames to it, a playhead that Pause holds adds none and keeps the report, a song that opens resets nothing, and the part Open song shows the numbers of the engine in its element Load, also after the page opens again; the output of each cue is the same as without the report. The switch PERFORM is off at first. A press on it turns it on while Pause holds the playhead: the part Open song shows Waiting for the song and Play shows Automatic, and a press on Play, Pause or Jump, while the engine time runs, moves no playhead and changes no output, and the reason shows; the engine holds the state, so a page that opens again shows it; a second press turns PERFORM off, and the state and the reason go, the playhead holds at its place, and Play runs it on again: the output plays Cue 2 and Cue 3 in order. The load of the engine is a Summary for each part: the part Open song shows the count of the audio hashes in its element Load while a song is open and the playhead has not run, a folder that adds a hash adds 1 to the count, the request Load and GET /load answer the Summary of the playhead, of the audio hash and of each output", { tag: ["@SONG-ADD-FOLDER", "@SONG-TITLE-LENGTH", "@SONG-DROP", "@SONG-OPEN", "@SONG-PLAY-RUN", "@SONG-JUMP", "@SONG-BAR-BEAT", "@SONG-PLAYHEAD-LOAD", "@SONG-PERFORM", "@LOAD-SUMMARY"] }, async ({ page, engine, openShow, reopen, network }, testInfo) => {
+test("The operator opens the layout Song and sees the Song list. A folder adds each audio file once: a file of a folder with the same audio hash as a song of the list is not added again, also from another folder and after the show file opens again. The show file keeps the list. A drop of 2 files on the Song list adds the new song and not the copy of a song of the list, also after save and open. A press on a song opens it in the layout Song, with its title, its length and its playhead at the start, and the output does not change. A show file with the show of Purple Hat under its audio hash opens: Play runs the playhead of a copy with other tags on the engine time, and the output plays each cue of the show at its song time in order; Pause holds the playhead and the output, and Play runs on from there; a song with other audio has no show; the show file keeps the show after Save as, and the desk that opens it plays the same output. A time that the operator types in the field Jump moves the playhead there at once, back over Cue 3 and Cue 2 to a place after Cue 1, and forward over Cue 2 to a place after Cue 3: the output is the cue at the new place in each frame, no frame shows Cue 2, the playhead runs on while Play runs it, and a jump while Pause holds it keeps the playhead at the new place with the output of its cue. A show file with the grids of the copy of Purple Hat opens, an analysis grid and a BPM tag grid: the part Open song shows the bar and the beat of the analysis grid in an element outside and after the Playhead timer, as the beat that began last at the Playhead, at the start, at typed places while Pause holds the playhead, and after Play ran it on a bar; a song with no grid shows none; the output of each cue and its frame are the same as with no beat grid, and the grids move no playhead. Save as keeps both grids and no list of beats, and the desk that opens the saved file holds the same grids and reads the same bar and beat at the same places. A show file with all 3 grids on one song, 2 grids on a second, the BPM tag grid alone on a third, and the old list of beats on a fourth opens: each song with grids shows the bar and the beat of the first grid in the order VirtualDJ, the analysis, the BPM tag, from bar 1 and the period of that grid, and the song with the old list of beats has no grid and shows none. The engine reports the load of the playhead: it has none before Play, Play adds frames to it, a playhead that Pause holds adds none and keeps the report, a song that opens resets nothing, and the part Open song shows the numbers of the engine in its element Load, also after the page opens again; the output of each cue is the same as without the report. The switch PERFORM is off at first. A press on it turns it on while Pause holds the playhead: the part Open song shows Waiting for the song and Play shows Automatic, and a press on Play, Pause or Jump, while the engine time runs, moves no playhead and changes no output, and the reason shows; the engine holds the state, so a page that opens again shows it; a second press turns PERFORM off, and the state and the reason go, the playhead holds at its place, and Play runs it on again: the output plays Cue 2 and Cue 3 in order. The load of the engine is a Summary for each part: the part Open song shows the count of the audio hashes in its element Load while a song is open and the playhead has not run, a folder that adds a hash adds 1 to the count, the request Load and GET /load answer the Summary of the playhead, of the audio hash and of each output", { tag: ["@SONG-ADD-FOLDER", "@SONG-TITLE-LENGTH", "@SONG-DROP", "@SONG-OPEN", "@SONG-PLAY-RUN", "@SONG-JUMP", "@SONG-BAR-BEAT", "@SONG-PLAYHEAD-LOAD", "@SONG-PERFORM", "@LOAD-SUMMARY", "@SONG-GRID-SHAPE"] }, async ({ page, engine, openShow, reopen, network }, testInfo) => {
   test.slow();
   const udp = createSocket("udp4");
   await new Promise<void>((bound) => udp.bind(0, "127.0.0.1", bound));
@@ -879,28 +937,29 @@ test("The operator opens the layout Song and sees the Song list. A folder adds e
     await expect(play, "a jump keeps the Playhead held").toHaveAttribute("aria-pressed", "false");
     await showsPlayheadNear(page, BETWEEN_2_AND_3, "the typed place");
 
-    // SONG-BAR-BEAT: the show file gets the beats of the copy of Purple Hat with other tags (place 0 of the Song list): a beat at the start, then one every BEAT_PERIOD ms to the end of the song.
-    // No song time of a cue is on a beat, so a cue that snapped to a beat or to a bar would start in another frame. A seventh engine opens the show file, with the output of the show file.
+    // SONG-BAR-BEAT, SONG-GRID-SHAPE: the show file gets the grids of the copy of Purple Hat with other tags (place 0 of the Song list): the grid of the analysis, with bar 1 at the start and a beat every 640 ms,
+    // and the grid of the BPM tag, with another bar 1 and another period. The grids replace the list `beats`: the file has no list of beats. A song with no grid has no key `grids` or no grid in it.
+    // No song time of a cue is on a beat of one of the grids, so a cue that snapped to a beat or to a bar would start in another frame. A seventh engine opens the show file, with the output of the show file.
     const beatShow = JSON.parse(readFileSync(savedCopy, "utf8"));
     expect(beatShow.songs[0].title, "the song at place 0 of the show file is the copy of Purple Hat with other tags").toBe(OTHER_TITLE);
-    const grid = beatsFor(beatShow.songs[0].length);
-    for (const { time } of SONG_CUES) expect(grid.every((beat) => Math.abs(beat - time) > PERIOD), `no beat is within one frame of the song time ${time} of a cue`).toBe(true);
-    beatShow.songs[0].beats = grid;
-    const withBeats = testInfo.outputPath("song-beats.bossylights");
-    writeFileSync(withBeats, JSON.stringify(beatShow));
+    expectNoBeatAtCue(ANALYSIS, beatShow.songs[0].length, "analysis");
+    expectNoBeatAtCue(TAG, beatShow.songs[0].length, "BPM tag");
+    for (const song of beatShow.songs) delete song.beats;
+    beatShow.songs[0].grids = { analysis: ANALYSIS, tag: TAG };
+    const withGrids = testInfo.outputPath("song-grids.bossylights");
+    writeFileSync(withGrids, JSON.stringify(beatShow));
     expect(await send(sixth.engine, { RemoveOutput: { output: OUTPUT } })).toBe("Accepted");
-    const seventh = await reopen(withBeats);
-    expect((await query(seventh.engine)).show, "the seventh engine opens the show file with the beats").toBe("Kept");
-    expect((await query(seventh.engine)).songs.map(({ beats }) => beats), "the engine holds the beats of the show file: only the copy of Purple Hat has a beat grid").toEqual([grid, [], [], []]);
+    const seventh = await reopen(withGrids);
+    expect((await query(seventh.engine)).show, "the seventh engine opens the show file with the grids").toBe("Kept");
+    expect(await gridsOf(seventh.engine), "the engine holds the grids of the show file: only the copy of Purple Hat has grids, the analysis and the BPM tag, and none from VirtualDJ").toEqual([{ virtualdj: null, analysis: ANALYSIS, tag: TAG }, NO_GRIDS, NO_GRIDS, NO_GRIDS]);
     await afterEngine(() => litAt(seventh.engine), { message: "The seventh engine sends the output of the show file at rest" }).toEqual(REST);
     await openSongs(page, seventh.engine);
-    expect(await readSongs(page), "the Song list after the show file with the beats opens").toEqual(after);
+    expect(await readSongs(page), "the Song list after the show file with the grids opens").toEqual(after);
 
-    // A song with no beats (place 1) shows no bar and no beat: the element is not there, or it has no bar and beat.
+    // A song with no grid (place 1) shows no bar and no beat: the element is not there, or it has no bar and beat.
     await songsOf(page).nth(1).click();
-    await checkOpenSong(page, after, 1, "in the seventh engine, for a song with no beats");
-    const noGrid = barBeatOf(page);
-    expect((await noGrid.count()) === 0 || !/\d\.\d/.test(await noGrid.innerText()), "a song with no beats shows no bar and no beat").toBe(true);
+    await checkOpenSong(page, after, 1, "in the seventh engine, for a song with no grid");
+    await expectNoBarBeat(page, "for a song with no grid");
 
     // The copy of Purple Hat with its beats opens at the start: the Playhead reads 0:00, and the element Bar . Beat reads bar 1, beat 1. Opening plays nothing.
     await songsOf(page).nth(0).click();
@@ -926,7 +985,7 @@ test("The operator opens the layout Song and sees the Song list. A folder adds e
     await pressTransport(page, "Pause");
     const heldGrid = await playheadAt(seventh.engine);
     expect(heldGrid, "Play ran the Playhead past the song time of Cue 3").toBeGreaterThan(CUE_3.time);
-    await checkBarBeat(page, barBeatAt(grid, heldGrid), heldGrid, "after Play ran the Playhead past the song time of Cue 3");
+    await checkBarBeat(page, barBeatAt(ANALYSIS, heldGrid), heldGrid, "after Play ran the Playhead past the song time of Cue 3");
     await checkLayout(page);
 
     // A jump while Pause holds the Playhead: the Playhead holds exactly at the typed place, the element reads the beat that began last there (not the nearest beat),
@@ -939,14 +998,7 @@ test("The operator opens the layout Song and sees the Song list. A folder adds e
       [320000, "126.1", CUE_3.lit],
       [150000, "59.3", CUE_3.lit],
     ];
-    for (const [ms, barBeat, lit] of PLACES) {
-      const place = lengthText(ms / 1000);
-      await jumpTo(page, ms);
-      await seventh.clock.advance(NEAR_CUE_1);
-      expect(await playheadAt(seventh.engine), `Pause holds the Playhead at the typed place ${place}`).toBe(ms);
-      await checkBarBeat(page, barBeat, ms, `at the typed place ${place}`);
-      expect(await litAt(seventh.engine), `the output at ${place} is the cue at that place`).toEqual(lit);
-    }
+    await checkPlaces(page, seventh, PLACES, "in the seventh engine");
 
     // Play runs the Playhead from 2:30 for one bar: the element follows the time to the next bar, 60.3, and the Playhead moves only by the time: it is not on a beat or a bar.
     await pressTransport(page, "Play");
@@ -1039,6 +1091,88 @@ test("The operator opens the layout Song and sees the Song list. A folder adds e
     expect(await playheadAt(seventh.engine), "Play runs the Playhead past the song time of Cue 3").toBeGreaterThan(CUE_3.time);
     expect(await litAt(seventh.engine), "the debug mode of the output shows Cue 3 after Play").toEqual(CUE_3.lit);
     await pressTransport(page, "Pause");
+
+    // SONG-GRID-SHAPE: Save as keeps both grids of the copy of Purple Hat and no list of beats, and no grid for the other songs.
+    const savedGrids = testInfo.outputPath("song-grids-saved.bossylights");
+    await saveShowAs(page, savedGrids, OTHER_TITLE);
+    const keptShow = JSON.parse(readFileSync(savedGrids, "utf8"));
+    const keptSongs = keptShow.songs as Array<{ grids?: Record<string, Grid | null> }>;
+    expect(keptSongs.map((song) => fileGridsOf(song)), "the show file keeps the analysis grid and the BPM tag grid of the copy of Purple Hat, and no grid of another song").toEqual([{ analysis: ANALYSIS, tag: TAG }, {}, {}, {}]);
+    expect(keptSongs.map((song) => "beats" in song), "the show file keeps no list of beats").toEqual([false, false, false, false]);
+    const gridsCopy = testInfo.outputPath("song-grids-opened.bossylights");
+    copyFileSync(savedGrids, gridsCopy);
+
+    // An eighth engine opens the saved file: it holds the same grids, the element Bar . Beat reads the analysis grid at the start, at the same typed places, and after Play ran one bar, and the output is the cue at each place.
+    expect(await send(seventh.engine, { RemoveOutput: { output: OUTPUT } })).toBe("Accepted");
+    const eighth = await reopen(gridsCopy);
+    expect((await query(eighth.engine)).show, "the eighth engine opens the saved show file").toBe("Kept");
+    expect(await gridsOf(eighth.engine), "the engine that opens the saved file holds the same grids").toEqual([{ virtualdj: null, analysis: ANALYSIS, tag: TAG }, NO_GRIDS, NO_GRIDS, NO_GRIDS]);
+    await afterEngine(() => litAt(eighth.engine), { message: "The eighth engine sends the output of the saved show file at rest" }).toEqual(REST);
+    await openSongs(page, eighth.engine);
+    expect(await readSongs(page), "the Song list after the saved show file opens").toEqual(after);
+    await songsOf(page).nth(0).click();
+    await checkOpenSong(page, after, 0, "in the eighth engine");
+    await checkBarBeat(page, "1.1", 0, "at the start of the song with the saved grids");
+    expect(await litAt(eighth.engine), "opening the song with the saved grids changes no output").toEqual(REST);
+    // The show of a song starts with the first press on Play: Play and Pause start it, then each jump reads the cue at its place.
+    await pressTransport(page, "Play");
+    await pressTransport(page, "Pause");
+    await checkPlaces(page, eighth, PLACES, "in the eighth engine");
+    await pressTransport(page, "Play");
+    await eighth.clock.advance(BAR_PERIOD);
+    await pressTransport(page, "Pause");
+    const ranEighth = await playheadAt(eighth.engine);
+    expect(ranEighth, "Play ran the Playhead on by the time that the engine ran").toBeGreaterThanOrEqual(150000 + BAR_PERIOD);
+    expect(ranEighth, "the Playhead is in the beat that began at 152320 ms").toBeLessThan(152960);
+    await checkBarBeat(page, "60.3", ranEighth, "after Play ran the Playhead from 2:30 for one bar in the eighth engine");
+    expect(await litAt(eighth.engine), "the debug mode of the output shows Cue 3 after the run in the eighth engine").toEqual(CUE_3.lit);
+
+    // A ninth engine opens a show file with the first grid of each song in the order VirtualDJ, the analysis, the BPM tag (no UI selects a grid before PHASE-GRID). Song 0 has all 3 grids: its bar 1 is 1100 ms, not the start.
+    // Song 1 has the analysis grid and the BPM tag grid, song 2 only the BPM tag grid (with a fraction in its period), and song 3 the old list `beats` (D3: it opens with no grid). Each place reads another bar and beat in each grid of a song.
+    const SECOND_ANALYSIS: Grid = { bar_1_ms: 120, period_ms: 480 };
+    const SECOND_TAG: Grid = { bar_1_ms: 40, period_ms: 500 };
+    expectNoBeatAtCue(VIRTUALDJ, keptShow.songs[0].length, "VirtualDJ");
+    const orderShow = JSON.parse(JSON.stringify(keptShow));
+    orderShow.songs[0].grids = { virtualdj: VIRTUALDJ, analysis: ANALYSIS, tag: TAG };
+    orderShow.songs[1].grids = { analysis: SECOND_ANALYSIS, tag: SECOND_TAG };
+    orderShow.songs[2].grids = { tag: TAG };
+    delete orderShow.songs[3].grids;
+    orderShow.songs[3].beats = Array.from({ length: 500 }, (_, beat) => beat * ANALYSIS.period_ms);
+    const withOrder = testInfo.outputPath("song-grids-order.bossylights");
+    writeFileSync(withOrder, JSON.stringify(orderShow));
+    expect(await send(eighth.engine, { RemoveOutput: { output: OUTPUT } })).toBe("Accepted");
+    const ninth = await reopen(withOrder);
+    expect((await query(ninth.engine)).show, "the ninth engine opens the show file with grids of each source and the old list of beats").toBe("Kept");
+    expect(await gridsOf(ninth.engine), "the engine holds the grids of each song, and no grid for the song with the old list of beats").toEqual([
+      { virtualdj: VIRTUALDJ, analysis: ANALYSIS, tag: TAG },
+      { virtualdj: null, analysis: SECOND_ANALYSIS, tag: SECOND_TAG },
+      { virtualdj: null, analysis: null, tag: TAG },
+      NO_GRIDS,
+    ]);
+    await afterEngine(() => litAt(ninth.engine), { message: "The ninth engine sends the output of the show file at rest" }).toEqual(REST);
+    await openSongs(page, ninth.engine);
+    expect(await readSongs(page), "the Song list after the show file with the grids of each source opens").toEqual(after);
+
+    await songsOf(page).nth(1).click();
+    await checkOpenSong(page, after, 1, "in the ninth engine, for the song with the analysis grid and the BPM tag grid");
+    await checkPlaces(page, ninth, [[9000, "5.3", REST], [30000, "16.3", REST]], "of the analysis grid, the first of the 2 grids");
+    await songsOf(page).nth(2).click();
+    await checkOpenSong(page, after, 2, "in the ninth engine, for the song with only the BPM tag grid");
+    await checkPlaces(page, ninth, [[12000, "7.2", REST], [20000, "11.3", REST]], "of the BPM tag grid, the only grid");
+    await songsOf(page).nth(3).click();
+    await checkOpenSong(page, after, 3, "in the ninth engine, for the song with the old list of beats");
+    await jumpTo(page, 12000);
+    await ninth.clock.advance(NEAR_CUE_1);
+    expect(await playheadAt(ninth.engine), "Pause holds the Playhead at the typed place 0:12 in the song with the old list of beats").toBe(12000);
+    await expectNoBarBeat(page, "for the song with the old list of beats: it has no grid");
+    expect(await litAt(ninth.engine), "the output of a song with no show stays at rest").toEqual(REST);
+
+    // Song 0 comes last: the songs before it have no show, so no cue of another song plays at the open.
+    await songsOf(page).nth(0).click();
+    await checkOpenSong(page, after, 0, "in the ninth engine, for the song with 3 grids");
+    await pressTransport(page, "Play");
+    await pressTransport(page, "Pause");
+    await checkPlaces(page, ninth, [[2000, "1.2", CUE_1.lit], [7000, "3.4", CUE_3.lit], [61000, "30.4", CUE_3.lit]], "of the grid of VirtualDJ, the first in the order");
   } finally {
     udp.close();
   }
