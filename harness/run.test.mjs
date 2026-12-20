@@ -696,13 +696,14 @@ const cases = [
     },
   },
   {
-    name: "a test item that changes the product gets the write-tests step again",
-    items: ["SPECS Move the Rust checks. (test item)"],
-    scenario: { "write-tests": [{ files: { "crates/rig/tests/patch.rs": "x", "crates/rig/src/lib.rs": "x" } }, { files: { "crates/rig/src/lib.rs": null } }], review: [pass] },
+    name: "a test item that changes the product or test tooling that its text does not name gets the write-tests step again, and it keeps the test tooling that its text names",
+    items: ["SPECS Move the Rust checks. `scripts/e2e-run.mjs:12` gets a flag. (test item)"],
+    scenario: { "write-tests": [{ files: { "crates/rig/tests/patch.rs": "x", "crates/rig/src/lib.rs": "x", "scripts/e2e-run.mjs": "x", "scripts/check-timing.mjs": "x" } }, { files: { "crates/rig/src/lib.rs": null, "scripts/check-timing.mjs": null } }], review: [pass] },
     check: (r) => {
       assert.equal(r.calls("write-tests"), 2);
       assert.equal(r.plan().SPECS, true);
-      assert.match(readFileSync(join(r.root, "harness/out/SPECS/write-tests-prompt.md"), "utf8"), /a test item: it changes tests and not the product\. Put these files back as they were: crates\/rig\/src\/lib\.rs\./);
+      assert.match(readFileSync(join(r.root, "harness/out/SPECS/write-tests-prompt.md"), "utf8"), /a test item: it changes tests and not the product\. Put these files back as they were: crates\/rig\/src\/lib\.rs, scripts\/check-timing\.mjs\./);
+      assert.match(r.git("show --name-only --format= HEAD"), /^scripts\/e2e-run\.mjs$/m);
     },
   },
   ...[
@@ -1343,7 +1344,7 @@ for (const c of order) {
   });
 }
 
-const ctx = (role, mayChangeGate = false) => ({ role, root: "/repo", item: "CUE-RECORD", testDir: "e2e/workflows", mayChangeGate, gateScripts: ["package.json", "scripts/e2e-run.mjs", "scripts/pre-push"] });
+const ctx = (role, mayChangeGate = false, tooling = []) => ({ role, root: "/repo", item: "CUE-RECORD", testDir: "e2e/workflows", mayChangeGate, gateScripts: ["package.json", "scripts/e2e-run.mjs", "scripts/pre-push"], tooling });
 const tools = [
   { name: "no agent pushes", role: "write-code", tool: "Bash", input: { command: "git push origin main" }, refused: true },
   { name: "no agent commits", role: "write-code", tool: "Bash", input: { command: "cd x && git commit -m a" }, refused: true },
@@ -1367,6 +1368,8 @@ const tools = [
   { name: "the test agent writes a test", role: "write-tests", tool: "Write", input: { file_path: "/repo/e2e/workflows/record-a-cue.spec.ts" }, refused: false },
   { name: "the change-locked-tests agent changes a locked test", role: "change-locked-tests", tool: "Edit", input: { file_path: "/repo/e2e/workflows/add-a-ddp-output.spec.ts" }, refused: false },
   { name: "the change-locked-tests agent does not write the implementation", role: "change-locked-tests", tool: "Edit", input: { file_path: "/repo/ui/src/main.tsx" }, refused: true },
+  { name: "the test agent of a test item changes the test tooling that the item names", role: "write-tests", tooling: ["playwright.config.ts", "scripts/e2e-run.mjs"], tool: "Edit", input: { file_path: "/repo/scripts/e2e-run.mjs" }, refused: false },
+  { name: "the test agent of a test item does not change the test tooling that the item does not name", role: "write-tests", tooling: ["scripts/e2e-run.mjs"], tool: "Edit", input: { file_path: "/repo/scripts/check-timing.mjs" }, refused: true },
   { name: "the test agent adds a decision", role: "write-tests", tool: "Edit", input: { file_path: "/repo/DECISIONS.md" }, refused: false },
   { name: "the test agent adds a decision to a topic file", role: "write-tests", tool: "Edit", input: { file_path: "/repo/decisions/fx.md" }, refused: false },
   { name: "a worker does not change plan/", role: "write-code", tool: "Write", input: { file_path: "/repo/plan/open/03-0010-FIRST/task.md" }, refused: true },
@@ -1393,7 +1396,7 @@ const tools = [
   { name: "an agent copies its scratch file inside harness/out", role: "write-tests", tool: "Bash", input: { command: "cp harness/out/CUE-RECORD/a.png harness/out/CUE-RECORD/b.png" }, refused: false },
 ];
 for (const c of tools) {
-  test(`hook: ${c.name}`, () => assert.equal(refuse(ctx(c.role, c.gate), c.tool, c.input) !== null, c.refused));
+  test(`hook: ${c.name}`, () => assert.equal(refuse(ctx(c.role, c.gate, c.tooling), c.tool, c.input) !== null, c.refused));
 }
 
 // The usage of a step: Claude Code transcripts with subagents, a GitHub Copilot session (the scout), and the orchestrator.

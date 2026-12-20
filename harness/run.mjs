@@ -46,6 +46,10 @@ export const isTestItem = (it) => /\(test item\)/.test(it?.text ?? "");
 export const proofOf = (it) => /\bProof: `([^`]+)`/.exec(it?.text ?? "")?.[1] ?? null;
 // The files that a test item can change: the tests, their locks, the decisions and the glossary.
 const TEST_ITEM_FILES = /^(e2e\/|crates\/[^/]+\/(tests|oracle)\/|harness\/locks\.json$|DECISIONS\.md$|decisions\/[^/]+\.md$|GLOSSARY\.md$)/;
+// The test tooling: the Playwright configuration and the scripts of the test runs.
+const TOOLING = /^(playwright\.config\.\w+|scripts\/[^/]+)$/;
+/** The files of the test tooling that the text of an item names in backticks, for example `scripts/e2e-run.mjs` or `playwright.config.ts:12`. A test item can also change these files. */
+export const toolingOf = (it) => [...(it?.text ?? "").matchAll(/`([^`\s]+?)(?::\d[\d-]*)?`/g)].map((m) => m[1]).filter((f) => TOOLING.test(f));
 // The files that a re-implementation must not change: the tests, their locks and the Playwright configuration.
 const KEPT = /^(e2e\/|crates\/[^/]+\/(tests|oracle)\/|harness\/locks\.json$|playwright\.config\.)/;
 
@@ -675,7 +679,8 @@ function makeHarness(root) {
     const differs = (f) => (f === locksPath ? (has(f) ? read(f) : null) !== s.lockText : !(f in lock) || !has(f) || sha(read(f)) !== lock[f]);
     const kept = rework(s.item.id) ? changedFiles().filter((f) => KEPT.test(f) && !(addOnly && TESTS.test(f)) && differs(f)) : [];
     const removed = addOnly ? removedChecks() : [];
-    const product = testOnly(s.item.id) ? changedFiles().filter((f) => !TEST_ITEM_FILES.test(f)) : [];
+    const tooling = toolingOf(itemOf(s.item.id));
+    const product = testOnly(s.item.id) ? changedFiles().filter((f) => !TEST_ITEM_FILES.test(f) && !tooling.includes(f)) : [];
     if (s.lockText === null) rmSync(join(root, locksPath), { force: true });
     else if (!has(locksPath) || read(locksPath) !== s.lockText) write(locksPath, s.lockText);
     if (kept.length) return `ERROR: this item keeps the behavior, so it must not change a test: ${kept.join(", ")}. Put them back as they were.`;
