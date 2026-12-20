@@ -51,6 +51,33 @@ export async function request(address: string, message: Request): Promise<Reply>
   }
 }
 
+/** What a `Picture` and each `Changed` always hold. The other fields of a `Changed` are `null` when they did not change. */
+type Seen = Pick<Picture, "state" | "project" | "library" | "adapters" | "ddp">;
+
+/**
+ * The first picture of the engine at `address` for which `holds` is true. It opens a connection of its own and subscribes.
+ * The first picture that the engine sends can already hold. If it does not, each `Changed` is the next picture, until one holds.
+ * It waits for these events only: it has no time and no step. It fails when the engine closes the connection, or cannot be reached, before a picture holds.
+ */
+export async function pictureWhere(address: string, holds: (picture: Seen) => boolean): Promise<Seen> {
+  const socket = new WebSocket(`ws://${address}/api`);
+  try {
+    return await new Promise<Seen>((found, failed) => {
+      socket.onerror = () => failed(new Error(`no connection to the engine at ${address}`));
+      socket.onclose = () => failed(new Error("the engine closed the connection before its picture held"));
+      socket.onopen = () => socket.send(JSON.stringify("Subscribe"));
+      socket.onmessage = (event) => {
+        const reply: Reply = JSON.parse(String(event.data));
+        if (typeof reply === "string") return;
+        const picture = "Picture" in reply ? reply.Picture : "Changed" in reply ? reply.Changed : undefined;
+        if (picture && holds(picture)) found(picture);
+      };
+    });
+  } finally {
+    socket.close();
+  }
+}
+
 /** `message` on the connection `to`, or on a connection of its own to the engine at the address `to`. */
 const ask = (to: string | Connection, message: Request): Promise<Reply> => (typeof to === "string" ? request(to, message) : to.request(message));
 

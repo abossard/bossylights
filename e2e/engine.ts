@@ -7,7 +7,7 @@ import { spawn } from "node:child_process";
 import { closeSync, copyFileSync, existsSync, fstatSync, mkdirSync, openSync, readdirSync, readSync } from "node:fs";
 import { createInterface } from "node:readline";
 import type { OutputKind } from "../ui/src/engine-api.ts";
-import { connect, controls, query, send, type Connection } from "./api";
+import { connect, controls, pictureWhere, query, send, type Connection } from "./api";
 import { failureText, type Checked, type Recording, type Rig } from "./checks";
 import { openNetwork, type Network } from "./ddp";
 import { frameLogIn, now, readFrames, timeFrames, untilWritten, type Frame } from "./frames";
@@ -206,7 +206,7 @@ async function start(program: string, show: string, adapters: string, network: N
       if (found) listening(found[1]);
     });
   });
-  while ((await query(address)).library === "Reading") await new Promise((later) => setTimeout(later, 20));
+  await pictureWhere(address, ({ library }) => library !== "Reading");
   const stop = async () => {
     engine.kill();
     await ended;

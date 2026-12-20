@@ -6,7 +6,7 @@ import { useLayout } from "../layout";
 
 // TEST-LIMITS-UI (DP10 monitoring, DP9 playback): the browser tests have the limits of Playwright, 30 s for a test and 5 s for an expect (owner, 2026-12-19).
 // A test that needs more time gets `test.slow()`. No test sets a limit of 0 or a number, and a wait has no `timeout` option. A wait for the library of a starting
-// engine has the limit of its test: `opened()` of `universe-default.spec.ts` and `libraryRead()` of `shell.spec.ts`, until the item ENGINE-READY-EVENT (D3, orchestrator 20, 2026-12-19).
+// engine waits for the event "the library is read" (ENGINE-READY-EVENT): `pictureWhere` of `e2e/api.ts`, in `start` of `e2e/engine.ts`, in `opened()` of `universe-default.spec.ts` and in `libraryRead()` of `shell.spec.ts`.
 // A time that the product keeps stays: a fade time. The virtual clock of a test has no time of its own (CLOCK-CHECK-DELTAS):
 // `clock.advance` waits for the frames that each output wrote, by their count, and an unplugged device still fails it with the span of the lost frames.
 // A press in the UI still gives the same DMX values at the output: the operator finds a DDP device, adds its output and patches a dimmer at full, and waits with no limit.
@@ -31,6 +31,8 @@ const codeOf = (source: string) =>
 
 /** A limit of time of a test or of a wait that is not the default: a limit of a test with a number, also 0, or an option of time that is not the limit of the test. */
 const LIMIT = /\b(?:test|testInfo)\.setTimeout\(\s*\d[\d_]*\s*\)|\btimeout\s*:\s*(?!test\.info\(\)\.timeout\b)[^\s,})]+/g;
+/** An option of time with the limit of the test: the 2 waits for the library of a starting engine had it until ENGINE-READY-EVENT. */
+const LIMIT_OF_TEST = /\btimeout\s*:\s*test\.info\(\)\.timeout\b/g;
 
 /** The names of the shell test that race each wait against a deadline. */
 const HANG_NAMES = /\b(?:HANG_MS|TEARDOWN_MS|hangAt|inTime|deadline)\b/;
@@ -63,6 +65,8 @@ test(
     for (const file of files) {
       const found = [...codeOf(readFileSync(file, "utf8")).matchAll(LIMIT)].map((match) => match[0]);
       expect.soft(found, `${file} has a limit of time that no requirement gives`).toEqual([]);
+      const ofTest = [...codeOf(readFileSync(file, "utf8")).matchAll(LIMIT_OF_TEST)].map((match) => match[0]);
+      expect.soft(ofTest, `${file} has a wait with the limit of the test`).toEqual([]);
     }
     // The shell test waits for its events with no deadline.
     expect.soft(codeOf(readFileSync("e2e/shell.spec.ts", "utf8")).match(HANG_NAMES)?.[0], "e2e/shell.spec.ts races a wait against a deadline").toBeUndefined();
@@ -72,6 +76,11 @@ test(
     expect.soft(frameWait(engineSource), "e2e/engine.ts has no virtual clock between virtualClock and realClock").toContain("/test/advance");
     expect.soft(frameWait(engineSource), "the virtual clock of e2e/engine.ts waits with a timer").not.toMatch(/\bset(?:Timeout|Interval)\b/);
     expect.soft(frameWait(engineSource), "the virtual clock of e2e/engine.ts waits against a deadline clock").not.toMatch(/\bperformance\b/);
+    // The start of an engine waits for the event "the library is read" with the helper `pictureWhere`: no timer, no loop and no query of its own. The helper has no timer.
+    const startSource = engineSource.slice(engineSource.indexOf("async function start("), engineSource.indexOf("export const test"));
+    expect.soft(startSource, "start of e2e/engine.ts waits for the event with `pictureWhere`").toContain("pictureWhere(");
+    expect.soft(startSource, "start of e2e/engine.ts polls").not.toMatch(/\bset(?:Timeout|Interval)\b|\bwhile\b|\bquery\(/);
+    expect.soft(codeOf(readFileSync("e2e/api.ts", "utf8")), "the helper `pictureWhere` of e2e/api.ts waits with a timer").not.toMatch(/\bset(?:Timeout|Interval)\b/);
     // The tests of the clock use the virtual clock and deltas: no limit on the wall clock, no read of it and no count that no requirement gives.
     for (const file of TIMED) {
       const source = codeOf(readFileSync(file, "utf8"));

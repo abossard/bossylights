@@ -5,7 +5,7 @@ import { copyFileSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { createServer, type AddressInfo } from "node:net";
 import { join } from "node:path";
 import { createInterface } from "node:readline";
-import { query, request, sent } from "../api";
+import { pictureWhere, query, request, sent } from "../api";
 import type { Network } from "../ddp";
 import { useLayout } from "../layout";
 import { programs } from "../programs";
@@ -33,16 +33,10 @@ const MOVER_AT_FULL = ["8/406 255", "8/414 255", "8/421 5"];
 type Started = { address: string; stop: () => Promise<void> };
 type Place = { show: string; folder: string; adapters: string; network: Network };
 
-/** The engine of a started program, once its show is open and it has read the fixture library. */
-async function opened(address: string, ended: () => boolean): Promise<string> {
-  await expect
-    .poll(async () => {
-      if (ended()) throw new Error("the program ended before its engine answered");
-      return query(address).then((picture) => picture.library, () => "Reading");
-      // The start of the desktop app takes more than the default limit of an expect, so this wait has the limit of the test (D3, orchestrator 20, 2026-12-19).
-      // The item ENGINE-READY-EVENT replaces the poll: the start of an engine waits for the event "the library is read".
-    }, { message: "the engine reads the fixture library", timeout: test.info().timeout })
-    .not.toBe("Reading");
+/** The engine of a started program, once its show is open and it has read the fixture library: it waits for the event "the library is read". */
+async function opened(address: string): Promise<string> {
+  const { library } = await pictureWhere(address, ({ library }) => library !== "Reading");
+  expect(library, "the engine reads the fixture library").not.toBe("Reading");
   return address;
 }
 
@@ -74,7 +68,7 @@ const APPS: Array<{ name: string; start: (place: Place) => Promise<Started> }> =
           if (found) listening(found[1]);
         });
       });
-      await opened(address, () => engine.exitCode !== null);
+      await opened(address);
       return { address, stop: async () => { engine.kill(); await ended; } };
     },
   },
@@ -87,9 +81,14 @@ const APPS: Array<{ name: string; start: (place: Place) => Promise<Started> }> =
       const address = `127.0.0.1:${await freePort()}`;
       const shell = spawn(programs().bossylights, [], {
         env: { ...process.env, BOSSYLIGHTS_ENGINE: address, BOSSYLIGHTS_HIDDEN_WINDOW: "1", BOSSYLIGHTS_DATA_DIR: data, BOSSYLIGHTS_TEST_ADAPTERS: adapters, BOSSYLIGHTS_TEST_BROADCAST: network.broadcast },
-        stdio: "ignore",
+        stdio: ["ignore", "ignore", "pipe"],
       });
-      await opened(address, () => shell.exitCode !== null);
+      // The app listens when its engine answers: the app says so, or it ends first.
+      await new Promise<void>((started, failed) => {
+        exited(shell).then(() => failed(new Error("the desktop app ended before it started its engine")));
+        createInterface({ input: shell.stderr! }).on("line", (line) => line.includes(`started the engine on ${address}`) && started());
+      });
+      await opened(address);
       // The engine of the app has a process group of its own: ending the app leaves it, so the test stops it.
       return {
         address,
