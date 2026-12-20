@@ -1,1 +1,3 @@
 APC mini mk2: the built-in profile mirrors a page, pickup, LED feedback, Learn. Learn also maps each layout button, with LED feedback: a layout button has no fixed place on the APC mini mk2. The test uses a fake MIDI controller, as the fake adapter of `e2e/widget.ts`. It sends pad and fader input and records the LED feedback of the engine. (Q37, Q38, Q39; the layout buttons: owner, 2026-12-14; desk layout round 3)
+
+With session tracing on, follow a pad press or fader change from the MIDI input to the engine command, LED feedback and the first affected DMX frame. Check the trace against the controller and output records of the same test. (owner, 2026-12-20)
