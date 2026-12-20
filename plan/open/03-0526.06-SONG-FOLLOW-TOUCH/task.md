@@ -1,1 +1,0 @@
-While the jog wheel of the followed deck is touched, the playhead shows the last song time report and does not run on, and it runs on from the next report after the release (decision F; FSM states Touched, T18 to T20; requirement Q15 on the DP9 playhead).
