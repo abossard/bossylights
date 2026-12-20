@@ -52,13 +52,13 @@ import { join } from "node:path";
 const dir = process.env.STUB_DIR, args = process.argv.slice(2);
 writeFileSync(join(dir, "tuios.log"), JSON.stringify(args) + "\\n", { flag: "a" });
 const opt = (flag) => (args.includes(flag) ? args[args.indexOf(flag) + 1] : undefined);
-const ref = opt("--name") ?? opt("-w") ?? args[3], name = ref?.replace(/^id-/, ""), file = join(dir, "pane-" + name + ".json");
+const ref = opt("--name") ?? opt("-w") ?? opt("--window") ?? args[3], name = ref?.replace(/^id-/, ""), file = join(dir, "pane-" + name + ".json");
 const flag = (f) => (existsSync(join(dir, f)) ? readFileSync(join(dir, f), "utf8") : "");
 const pane = existsSync(file) && !(ref === name && flag("renamed") === name) ? JSON.parse(readFileSync(file, "utf8")) : null;
 const save = (p) => writeFileSync(file, JSON.stringify(p));
 const print = (o) => console.log(JSON.stringify(o));
-const work = (p, text) => {
-  const prompt = /\`(harness\\/out\\/[^\`]+)-prompt\\.md\`/.exec(text)[1], [, , id, role] = prompt.split("/");
+const work = (p, text, prompt = /\`(harness\\/out\\/[^\`]+)-prompt\\.md\`/.exec(text)[1]) => {
+  const [, , id, role] = prompt.split("/");
   const r = spawnSync("node", [join(dir, "agent.mjs")], { encoding: "utf8", env: { ...process.env, HARNESS_ROLE: role, HARNESS_ITEM: id, HARNESS_ROOT: process.cwd() } });
   const out = JSON.parse(r.stdout);
   p.state = out.state ?? "idle";
@@ -70,8 +70,33 @@ const work = (p, text) => {
 const [verb, what] = args;
 if (verb === "get-agent-state") print(pane && flag("gone") !== name ? { success: true, state: pane.state, program_status: pane.program_status, harness_id: pane.harness_id } : { error: "no window" });
 else if (verb === "capture-pane") console.log(pane?.screen ?? "");
+else if (verb === "list-windows") {
+  const windows = Array.from({ length: Number(flag("process-count")) }, (_, i) => "process-" + (i + 1))
+    .filter((n) => existsSync(join(dir, "pane-" + n + ".json"))).map((name) => ({ id: "id-" + name, name }));
+  if (flag("no-list")) { print({ error: "listing unavailable" }); process.exitCode = 1; } else print({ success: true, windows });
+}
+else if (verb === "close-window" && flag("no-close")) { print({ error: "not closed" }); process.exitCode = 1; }
 else if (verb === "close-window") { rmSync(file, { force: true }); print({ success: true }); }
-else if (verb === "start-agent" && flag("refuse-start")) { console.error(flag("refuse-start")); process.exit(1); }
+else if ((verb === "start-agent" || verb === "new-window") && flag("refuse-start")) { console.error(flag("refuse-start")); process.exit(1); }
+// Do not run the command of a process pane. Run the scenario at window-exit, with an exit status independent of the answer.
+else if (verb === "new-window") {
+  const n = Number(flag("process-count")) + 1;
+  writeFileSync(join(dir, "process-count"), String(n));
+  const job = args.slice(args.indexOf("--") + 1).map((a) => a.includes("harness/out/") && a.endsWith(".json") && existsSync(a) ? readFileSync(a, "utf8") : a).join(" ");
+  writeFileSync(join(dir, "pane-process-" + n + ".json"), JSON.stringify({ job }));
+  writeFileSync(join(dir, "job-" + n), job);
+  console.log("id-process-" + n);
+}
+else if (verb === "wait-for" && what === "window-exit") {
+  const exit = flag("process-exit");
+  if (!pane?.job) print({ error: "no process pane" });
+  else if (exit === "timeout") print({ error: "timed out" });
+  else {
+    const prompt = /(harness\\/out\\/[A-Z0-9-]+\\/[a-z-]+)-prompt\\.md/.exec(pane.job)[1];
+    if (!pane.state) work(pane, pane.job, prompt);
+    print({ condition: what, window: ref, exit_code: exit === "unknown" ? undefined : Number(exit) });
+  }
+}
 else if (verb === "start-agent") { for (const f of ["gone", "renamed"]) rmSync(join(dir, f), { force: true }); const p = { state: "idle", screen: "", harness_id: what === "copilot" ? "copilot" : "claude-code" }; save(p); work(p, opt("--prompt") ?? opt("-i")); console.log("id-" + name); }
 else if (verb === "send-text") { pane.typed = args.at(-1); save(pane); print({ success: true }); }
 else if (verb === "send-keys") {
@@ -115,9 +140,11 @@ const specs = files.map((f) => {
   const once = lines.includes("ONCE") && !existsSync(".once");
   if (once) writeFileSync(".once", "");
   const mutated = existsSync("crates/rig/src/lib.rs") ? readFileSync("crates/rig/src/lib.rs", "utf8") : "";
+  const mutant = /^mutated (\\S+)/m.exec(mutated)?.[1];
+  if (mutant || (mutated && process.argv.length === 2)) writeFileSync("harness/out/ui-mutants", (mutant ?? "full") + "\\n", { flag: "a" });
   const missing = lines.filter((l) => !l.startsWith('"') && !l.startsWith("//") && l !== "ONCE" && l !== "HANG" && (l.startsWith("ui ") ? mutated.includes("mutated " + l.slice(3)) : !existsSync(l)));
   const ok = !once && missing.length === 0;
-  return { title: f, file: f, line: 1, tags, ok, missing, hang: lines.includes("HANG"), tests: [{ results: [{ error: ok ? undefined : { message: "\\x1b[31mERROR: needs " + (missing.join(", ") || "a second run") + "\\x1b[39m" } }] }] };
+  return { title: f, file: f, line: 1, tags, ok, missing, hang: lines.includes("HANG") || (mutant === "fade" && existsSync("harness/out/slow-ui")), tests: [{ results: [{ error: ok ? undefined : { message: "\\x1b[31mERROR: needs " + (missing.join(", ") || "a second run") + "\\x1b[39m" } }] }] };
 });
 mkdirSync("test-results", { recursive: true });
 const hang = specs.filter((s) => s.hang);
@@ -158,16 +185,28 @@ if (fails) {
 // A source file with the line HANG gets the mark of a mutation, and the run waits. The file harness/out/broken makes the tests fail with no mutation.
 const MUTANTS = `
 import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
-const args = process.argv.slice(2), [diff, out] = args.filter((a) => !a.startsWith("--"));
+const args = process.argv.slice(2), include = [], exclude = [], paths = [];
+for (let i = 0; i < args.length; i++) {
+  const a = args[i], flag = a.split("=")[0];
+  if (["--re", "-F", "--exclude-re", "-E"].includes(flag)) {
+    const pattern = a.includes("=") ? a.slice(flag.length + 1) : args[++i];
+    (flag === "--re" || flag === "-F" ? include : exclude).push(new RegExp(pattern));
+  } else if (!a.startsWith("-")) paths.push(a);
+}
+const [diff, out] = paths;
 const config = !args.includes("--no-config") && existsSync(".cargo/mutants.toml") ? readFileSync(".cargo/mutants.toml", "utf8") : "";
-const names = [];
+let names = [];
 let file = "";
 for (const line of readFileSync(diff, "utf8").split("\\n")) {
   if (line.startsWith("+++ b/")) file = line.slice(6);
   const m = /^\\+mutant (\\S+)$/.exec(line);
   if (m && !config.includes(m[1])) names.push(file + ":" + (names.length + 1) + ":1: replace " + m[1]);
 }
+names = names.filter((name) => (!include.length || include.some((p) => p.test(name))) && !exclude.some((p) => p.test(name)));
 if (args.includes("--list")) { console.log(names.join("\\n")); process.exit(0); }
+if (args.includes("--iterate")) throw new Error("--iterate omits timeouts");
+const word = (name) => name.split("replace ")[1];
+writeFileSync("harness/out/selection.jsonl", JSON.stringify(names.map(word).sort()) + "\\n", { flag: "a" });
 if (existsSync("harness/out/broken")) { console.log("FAILED   Unmutated baseline"); process.exit(4); }
 const hang = [...new Set(names.map((n) => n.split(":")[0]))].find((f) => readFileSync(f, "utf8").includes("HANG"));
 if (hang) {
@@ -176,18 +215,23 @@ if (hang) {
   setInterval(() => {}, 1000);
 } else {
   const tests = existsSync("crates/rig/tests") ? readdirSync("crates/rig/tests").map((f) => readFileSync("crates/rig/tests/" + f, "utf8")).join("\\n") : "";
-  const caught = names.filter((n) => tests.includes(n.split("replace ")[1])), missed = names.filter((n) => !caught.includes(n));
+  // A partial run writes outcomes for the completed mutations, then stops before it tests gap.
+  const partial = existsSync("harness/out/partial");
+  const completed = names.filter((n) => !partial || word(n) !== "gap");
+  const timeout = completed.filter((n) => word(n) === "slow" && existsSync("harness/out/slow-crate"));
+  const caught = completed.filter((n) => tests.includes(word(n))), missed = completed.filter((n) => !caught.includes(n) && !timeout.includes(n));
   mkdirSync(out + "/mutants.out", { recursive: true });
-  for (const [f, list] of [["caught.txt", caught], ["missed.txt", missed], ["timeout.txt", []], ["unviable.txt", []]]) writeFileSync(out + "/mutants.out/" + f, list.map((n) => n + "\\n").join(""));
+  for (const [f, list] of [["caught.txt", caught], ["missed.txt", missed], ["timeout.txt", timeout], ["unviable.txt", []]]) writeFileSync(out + "/mutants.out/" + f, list.map((n) => n + "\\n").join(""));
   mkdirSync(out + "/mutants.out/diff", { recursive: true });
-  const outcomes = missed.map((n, i) => {
+  const outcomes = completed.map((n, i) => {
     const [file] = n.split(":"), word = n.split("replace ")[1], at = readFileSync(file, "utf8").split("\\n").indexOf("mutant " + word) + 1;
     writeFileSync(out + "/mutants.out/diff/" + i + ".diff", "--- " + file + "\\n+++ replace " + word + "\\n@@ -" + at + ",1 +" + at + ",1 @@\\n-mutant " + word + "\\n+mutated " + word + "\\n");
-    return { scenario: { Mutant: { name: n, file } }, summary: "MissedMutant", diff_path: "diff/" + i + ".diff" };
+    return { scenario: { Mutant: { name: n, file } }, summary: timeout.includes(n) ? "Timeout" : caught.includes(n) ? "CaughtMutant" : "MissedMutant", diff_path: "diff/" + i + ".diff" };
   });
   writeFileSync(out + "/mutants.out/outcomes.json", JSON.stringify({ start_time: new Date().toISOString(), outcomes }));
+  if (partial) await new Promise(() => setInterval(() => {}, 1000));
   for (const n of missed) console.log("MISSED   " + n);
-  process.exit(missed.length ? 2 : 0);
+  process.exit(timeout.length ? 3 : missed.length ? 2 : 0);
 }
 `;
 
@@ -207,7 +251,7 @@ function writePlan(root, text) {
 }
 
 // Items: a list of workflows, or an object with a list for each section.
-function makeRepo(items, scenario) {
+function makeRepo(items, scenario, extraEnv = {}) {
   const sections = Array.isArray(items) ? { Workflows: items } : items;
   const base = mkdtempSync(join(tmpdir(), "harness-"));
   const root = join(base, "repo"), stub = join(base, "stub");
@@ -230,11 +274,11 @@ function makeRepo(items, scenario) {
   writeFileSync(join(stub, "scenario.json"), JSON.stringify(scenario));
   sh(`git init -q --bare "${join(base, "origin.git")}"`, base);
   sh(`git init -q -b main && git add -A && git -c user.name=t -c user.email=t@t commit -q -m start && git remote add origin "${join(base, "origin.git")}" && git push -q origin main`, root);
-  const env = { HARNESS_AGENT: `node ${join(stub, "agent.mjs")}`, HARNESS_TUIOS: `node ${join(stub, "tuios.mjs")}`, STUB_DIR: stub, GIT_AUTHOR_NAME: "t", GIT_AUTHOR_EMAIL: "t@t", GIT_COMMITTER_NAME: "t", GIT_COMMITTER_EMAIL: "t@t" };
+  const env = { HARNESS_AGENT: `node ${join(stub, "agent.mjs")}`, HARNESS_TUIOS: `node ${join(stub, "tuios.mjs")}`, STUB_DIR: stub, GIT_AUTHOR_NAME: "t", GIT_AUTHOR_EMAIL: "t@t", GIT_COMMITTER_NAME: "t", GIT_COMMITTER_EMAIL: "t@t", HARNESS_FREEHAND_MODEL: undefined, ...extraEnv };
   return {
     root,
     run: (args = "") => sh(`node harness/run.mjs ${args}`, root, env),
-    step: (command) => JSON.parse(sh(`node harness/run.mjs ${command}`, root, env).stdout),
+    step: (command, overrides = {}) => JSON.parse(sh(`node harness/run.mjs ${command}`, root, { ...env, ...overrides }).stdout),
     config: (extra) => { const path = join(root, "harness/config.json"), now = JSON.parse(readFileSync(path, "utf8")); writeFileSync(path, JSON.stringify({ ...now, ...extra, timeoutMinutes: { ...now.timeoutMinutes, ...extra.timeoutMinutes } })); },
     file: (path, text) => { if (text === null) return rmSync(join(root, path), { force: true }); if (path === "PLAN.md" && /- \[[ x]\] /.test(text)) return writePlan(root, text); mkdirSync(dirname(join(root, path)), { recursive: true }); writeFileSync(join(root, path), text); },
     plan: () => Object.fromEntries(planItems(root).map((it) => [it.id, it.done])),
@@ -265,6 +309,7 @@ const copilotStop = jsonl([{ type: "user.message", timestamp: "2999-01-01T00:00:
   { type: "hook.end", timestamp: "2999-01-01T00:01:30Z", data: { hookType: "preToolUse" } },
   { type: "assistant.turn_end", timestamp: "2999-01-01T00:02:00Z", data: {} }]);
 
+const freehand = { HARNESS_FREEHAND_MODEL: "gpt-6.3-astra", HARNESS_ORCHESTRATOR: "lead-23", TUIOS_PANE_ID: undefined };
 const cases = [
   {
     name: "a workflow goes from a failing test to a commit that is pushed",
@@ -281,7 +326,7 @@ const cases = [
   {
     name: "a test that passes before the write-code step goes back to the test agent",
     items: ["FIRST First workflow."],
-    scenario: { "size-item": [one], "write-tests": [{ files: { "e2e/workflows/{ID}.spec.ts": 'check.mjs\n"@{ID}"' } }, writeTestsStep], "write-code": [writeCodeStep], review: [pass] },
+    scenario: { "size-item": [one], "write-tests": ["check.mjs", "impl-{ID}"].map((file) => ({ files: { "e2e/workflows/{ID} cue.spec.ts": `${file}\n"@{ID}"` } })), "write-code": [writeCodeStep], review: [pass] },
     check: (r) => { assert.equal(r.calls("write-tests"), 2); assert.equal(r.plan().FIRST, true); },
   },
   {
@@ -420,6 +465,112 @@ const cases = [
       assert.match(readFileSync(join(r.root, "harness/out/QUESTIONS.md"), "utf8"), /- Question: Which colour\?\n- Recommendation: Red, as the rig gives\./);
     },
   },
+  {
+    name: "Freehand: build-plan runs each step in its own process pane and pushes the item",
+    items: ["FIRST First workflow."],
+    env: freehand,
+    files: { "../stub/pane-build.json": JSON.stringify({ state: "idle", harness_id: "claude-code" }), "harness/out/panes.json": JSON.stringify({ build: "id-build" }) },
+    scenario: { "size-item": [{ answer: { slices: [{ name: "ONE", text: "one", size: "normal" }] } }], "write-tests": [writeTestsStep], "write-code": [writeCodeStep], review: [pass] },
+    args: "build-plan --panes tuios --once",
+    check: (r, out) => {
+      assert.equal(out.status, 0, out.stderr || out.stdout);
+      assert.equal(r.plan().FIRST, true);
+      assert.equal(r.git("rev-parse HEAD"), r.git("rev-parse origin/main"));
+      const calls = r.tuios(), steps = [["scout", "xhigh"], ["size-item", "medium"], ["write-tests", "xhigh"], ["write-code", "xhigh"], ["review", "high"]];
+      assert.deepEqual(calls.filter((a) => ["start-agent", "send-text", "send-keys", "respond", "capture-pane"].includes(a[0])), []);
+      const actions = calls.filter((a) => ["new-window", "set-window", "wait-for", "close-window"].includes(a[0]));
+      assert.deepEqual(actions.map((a) => a[0]), steps.flatMap(() => ["new-window", "set-window", "wait-for", "close-window"]));
+      const { timeoutMinutes } = JSON.parse(readFileSync(join(r.root, "harness/config.json"), "utf8"));
+      for (const [i, [role, effort]] of steps.entries()) {
+        const [start, minimize, wait, close] = actions.slice(4 * i), id = `id-process-${i + 1}`;
+        for (const flag of ["--no-focus", "--keep-open", "--print-id", "--"]) assert.ok(start.includes(flag), `${role}: ${flag}`);
+        const job = readFileSync(join(r.root, `../stub/job-${i + 1}`), "utf8");
+        for (const value of [freehand.HARNESS_FREEHAND_MODEL, freehand.HARNESS_ORCHESTRATOR, effort, `harness/out/FIRST/${role}-prompt.md`, `harness/out/FIRST/${role}-answer.json`]) assert.ok(job.includes(value), `${role}: ${value}`);
+        assert.match(job, new RegExp(`(^|[="' ])${role}(["' ]|$)`));
+        assert.ok(minimize.includes(id) && minimize.includes("--minimize"));
+        assert.ok(wait[1] === "window-exit" && wait.includes(id) && wait.includes("--json"));
+        assert.equal(Number(wait[wait.indexOf("--timeout") + 1]), timeoutMinutes[role] * 60_000);
+        assert.ok(close.includes(id));
+        assert.equal(r.calls(role), 1);
+      }
+    },
+  },
+  {
+    name: "Freehand: a test worker cannot supply a shell command as proof",
+    items: ["FIRST First workflow."],
+    env: freehand,
+    scenario: { "size-item": [{ answer: { slices: [{ name: "ONE", text: "one", size: "normal" }] } }],
+      "write-tests": [{ answer: { status: "done", proof: ": > harness/out/worker-proof" } }] },
+    args: "build-plan --panes tuios --once",
+    check: (r, out) => {
+      assert.ok(r.calls("write-tests") > 0);
+      assert.equal(existsSync(join(r.root, "harness/out/worker-proof")), false, "the script must not run the worker's proof");
+      assert.equal(out.status, 4, out.stderr || out.stdout);
+    },
+  },
+  ...[
+    { name: "TUIOS refuses the start", refused: true, files: { "../stub/refuse-start": "new-window refused" } },
+    { name: "the provider exits with an error after a valid answer", exit: "1" },
+    { name: "TUIOS gives no exit status", exit: "unknown" },
+    { name: "the wait times out", exit: "timeout" },
+    { name: "the wait times out and the Freehand pane cannot close", exit: "timeout", resume: true,
+      files: { "../stub/process-exit": "timeout", "../stub/no-close": "1" } },
+    { name: "the pane disappears before restart and leaves a stale answer", exit: "timeout", gone: true,
+      files: { "../stub/process-exit": "timeout", "../stub/no-close": "1" } },
+    { name: "only a stale answer exists", step: { silent: true }, files: { "harness/out/FIRST/scout-answer.json": JSON.stringify({ status: "done" }) } },
+    { name: "the answer is not JSON", step: { silent: true, files: { "harness/out/{ID}/scout-answer.json": "{" } } },
+    { name: "the answer has no scout status", step: pass },
+  ].map((c) => ({
+    name: `Freehand: build-plan wakes without a retry or a Claude call when ${c.name}`,
+    items: ["FIRST First workflow."],
+    env: { ...freehand, HARNESS_ORCHESTRATOR: undefined, TUIOS_PANE_ID: "invoking-pane" },
+    files: c.files ?? (c.exit ? { "../stub/process-exit": c.exit } : {}),
+    scenario: { scout: [c.step ?? {}] },
+    args: "build-plan --panes tuios --once",
+    check: (r, out) => {
+      assert.equal(out.status, 4, out.stderr || out.stdout);
+      const wake = JSON.parse(readFileSync(join(r.root, "harness/out/wake.json"), "utf8"));
+      assert.ok(wake.why);
+      assert.equal(wake.receipt.phase, "scout");
+      assert.deepEqual(r.step("status").active, { id: "FIRST", phase: "scout", attempt: 1 });
+      const calls = r.tuios();
+      assert.deepEqual(calls.filter((a) => ["new-window", "start-agent", "capture-pane", "send-text", "respond"].includes(a[0])).map((a) => a[0]), ["new-window"]);
+      assert.equal(r.calls("scout"), c.refused || c.exit === "timeout" ? 0 : 1);
+      if (!c.refused) assert.match(readFileSync(join(r.root, "../stub/job-1"), "utf8"), /invoking-pane/);
+      const closed = calls.filter((a) => a[0] === "close-window");
+      for (const close of closed) assert.ok(!c.refused && close.includes("id-process-1"));
+      if (c.exit === "timeout") {
+        if (c.resume) {
+          for (const command of ["do-step --panes", "do-step"]) assert.ok(r.step(command, { HARNESS_FREEHAND_MODEL: undefined }).why, `${command} must refuse a backend switch while the pane runs`);
+          assert.equal(r.calls("scout"), 0);
+          r.file("../stub/no-close", null);
+        }
+        r.file("../stub/process-exit", null);
+        if (c.gone) {
+          r.file("../stub/no-close", null);
+          r.file("../stub/pane-process-1.json", null);
+          const answer = "harness/out/FIRST/scout-answer.json";
+          r.file(answer, JSON.stringify({ status: "done", notes: "stale" }));
+          r.file("../stub/no-list", "1");
+          assert.ok(r.step("do-step --panes").why, "a failed listing cannot prove the old pane is gone");
+          assert.equal(r.tuios().filter((a) => a[0] === "new-window").length, 1);
+          r.file("../stub/no-list", null);
+          const before = r.tuios().length, retry = r.step("do-step --panes");
+          if (retry.why) assert.equal(r.step("do-step --panes").why, null);
+          const calls = r.tuios().slice(before);
+          assert.ok(calls.some((a) => a[0] === "list-windows" && a.includes("--json")));
+          assert.equal(calls.filter((a) => a[0] === "new-window").length, 1);
+          assert.equal(r.calls("scout"), 1);
+          return assert.deepEqual(JSON.parse(readFileSync(join(r.root, answer), "utf8")), { status: "done" });
+        }
+        assert.equal(r.step("do-step --panes").why, null);
+        const starts = r.tuios().filter((a) => a[0] === "new-window" || a[0] === "start-agent");
+        assert.equal(starts.length, closed.length && !c.resume ? 2 : 1, "a retry must not start a second worker while the first pane still runs");
+        assert.equal(r.calls("scout"), 1);
+        if (c.resume) assert.equal(r.step("check-answer").phase, "size-item");
+      }
+    },
+  })),
   {
     name: "build-plan with panes goes from scout to a commit, with a BYPASS line for each receipt, answers \"Switch model?\" in the warm pane, minimizes each pane right after its start, and logs a pane that stays visible",
     items: ["FIRST First workflow."],
@@ -768,7 +919,7 @@ const cases = [
 
 for (const c of cases) {
   test(c.name, () => {
-    const r = makeRepo(c.items, c.scenario);
+    const r = makeRepo(c.items, c.scenario, c.env);
     for (const [path, text] of Object.entries(c.files ?? {})) r.file(path, text);
     if (c.config) r.config(c.config);
     if (c.files || c.config) r.git("add -A") + r.git("commit -q -m files");
@@ -1031,6 +1182,40 @@ const steps = [
       file: ["crates/rig/src/lib.rs", "mutant flip\nmutant drop\nmutant same\n"],
     },
     {
+      name: "mutation selection: a new Rust test in an existing target repeats survivors and crate and UI timeouts, a production change repeats all",
+      config: { timeoutMinutes: { silent: 0.05 } },
+      spec: { "e2e/workflows/first.spec.ts": 'impl-FIRST\nui glow\nui fade\n"@FIRST"', "crates/rig/tests/kill.rs": "#[test]\nfn flips_the_value() {\n    assert!(rig::flip());\n}\n" },
+      code: { "crates/rig/src/lib.rs": "mutant flip\nmutant glow\nmutant slow\nmutant fade\nmutant drop\n", "harness/out/slow-ui": "1", "harness/out/slow-crate": "1" },
+      then: [
+        { want: { phase: "change-locked-tests", attempt: 1 }, files: { "crates/rig/tests/kill.rs": "#[test]\nfn keeps_slow_frames() {\n    assert!(!rig::drop_frame(rig::slow_frame()));\n}\n\n#[test]\nfn flips_the_value() {\n    assert!(rig::flip());\n}\n", "harness/out/slow-ui": null, "harness/out/slow-crate": null } },
+        { want: { phase: "review" }, answer: fail.answer },
+        { want: { phase: "write-code", attempt: 2 }, files: { "crates/rig/src/lib.rs": "mutant flip\nmutant glow\nmutant slow\nmutant fade\nmutant drop\nchanged\n" } },
+        { want: { phase: "review" }, answer: pass.answer },
+        { want: { result: "done" } },
+      ],
+      selection: [["drop", "fade", "flip", "glow", "slow"], ["drop", "fade", "slow"], ["drop", "fade", "flip", "glow", "slow"]],
+      ui: [["drop", "fade", "glow"], ["fade"], ["fade", "glow"]],
+      log: [/reused 2\b/, /timeouts? [12]\b/],
+      file: ["crates/rig/src/lib.rs", "mutant flip\nmutant glow\nmutant slow\nmutant fade\nmutant drop\nchanged\n"],
+    },
+    ...["drop", "slow"].map((word) => ({
+      name: word === "slow" ? "mutation selection: an interrupted round with no survivor repeats the timeout and the missing mutation"
+        : "mutation selection: an incomplete outcomes.json keeps the time limit and repeats the missing mutation until a test catches it",
+      config: { timeoutMinutes: { mutants: 0.05 } },
+      spec: { ...spec, "crates/rig/tests/kill.rs": "flip" },
+      code: { "crates/rig/src/lib.rs": `mutant flip\nmutant ${word}\nmutant gap\n`, "harness/out/partial": "1", "harness/out/slow-crate": "1" },
+      then: [
+        { want: { phase: "change-locked-tests" }, files: { "harness/out/partial": null, "harness/out/slow-crate": null, "crates/rig/tests/more.rs": word } },
+        { want: { phase: "change-locked-tests" }, files: { "crates/rig/tests/last.rs": "gap" } },
+        { want: { phase: "review" }, answer: pass.answer },
+        { want: { result: "done" } },
+      ],
+      selection: [[word, "flip", "gap"].sort(), [word, "gap"].sort(), ["gap"]],
+      log: [/missing 1\b/, /stopped at the time limit of 0\.05 minutes/],
+      prompt: ["change-locked-tests", /these mutants:\n- crates\/rig\/src\/lib\.rs:3:1: replace gap\nThe change of each mutant/],
+      file: ["crates/rig/src/lib.rs", `mutant flip\nmutant ${word}\nmutant gap\n`],
+    })),
+    {
       name: "a mutant that a crate test caught runs again after the test agent changed the tests",
       code: { "crates/rig/src/lib.rs": "mutant flip\nmutant drop\n", "crates/rig/tests/kill.rs": "flip" },
       then: [
@@ -1078,7 +1263,13 @@ const steps = [
       if (c.prompt) assert.match(readFileSync(join(r.root, `harness/out/FIRST/${c.prompt[0]}-prompt.md`), "utf8"), c.prompt[1]);
       if (c.file) assert.equal(readFileSync(join(r.root, c.file[0]), "utf8"), c.file[1]);
       if (c.blocked) assert.match(readFileSync(join(r.root, "harness/out/FIRST/BLOCKED.md"), "utf8"), c.blocked);
-      if (c.iterate === false) assert.doesNotMatch(JSON.parse(readFileSync(join(HERE, "config.json"), "utf8")).mutants.run, /--iterate/, "each run tests each mutant again");
+      if (c.selection) assert.deepEqual(readFileSync(join(r.root, "harness/out/selection.jsonl"), "utf8").trim().split("\n").map((line) => JSON.parse(line)), c.selection);
+      if (c.ui) {
+        const runs = readFileSync(join(r.root, "harness/out/ui-mutants"), "utf8").split("full\n");
+        assert.equal(runs.shift(), "", "the full suite runs before the first UI mutation");
+        assert.deepEqual(runs.map((run) => run.trim().split("\n").sort()), c.ui);
+      }
+      if (c.iterate === false) assert.doesNotMatch(JSON.parse(readFileSync(join(HERE, "config.json"), "utf8")).mutants.run, /--iterate/, "--iterate omits timeouts");
       assert.ok(!existsSync(join(r.root, "harness/out/mutants-guard.json")), "no guard of a mutation run stays");
     },
   })),

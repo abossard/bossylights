@@ -25,6 +25,8 @@ import { fileURLToPath } from "node:url";
 import * as plan from "./plan.mjs";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
+const FREEHAND = process.env.HARNESS_FREEHAND_MODEL;
+const LEAD = process.env.HARNESS_ORCHESTRATOR || process.env.TUIOS_PANE_ID;
 
 // ---------- data: the plan
 
@@ -157,6 +159,20 @@ function copilotCalls(all, since) {
   });
 }
 
+/** A retry can resume a session or start a new one. Count each request of this step once, including failed runs. */
+function freehandCalls(dirs, since) {
+  const start = Date.parse(since);
+  return dirs.flatMap((dir) => {
+    const journal = join(dir, "log/journal.jsonl");
+    if (!existsSync(journal)) return [];
+    return entries(journal, "").filter((e) => e.kind === "model_call" && Math.round(e.ts * 1000) >= start).map((e) => ({
+      id: `${dir}:${e.request ?? e.turn}`, model: e.model ?? e.request_model, agent: false, tools: null,
+      input: Math.max(0, e.input_tokens - (e.cached_tokens ?? 0) - (e.cache_write_tokens ?? 0)), output: e.output_tokens,
+      cacheRead: e.cached_tokens ?? 0, cacheWrite: e.cache_write_tokens ?? 0,
+    }));
+  });
+}
+
 /** The sum of the calls. W = input + 5 x output + 0.05 x cache read + 1.25 x cache write (the ratios of the list prices). */
 export function tally(calls) {
   const unique = [...new Map(calls.map((c) => [c.id, c])).values()];
@@ -179,12 +195,12 @@ const runsHarness = (es) => es.some((e) => e.type === "assistant" && Array.isArr
 
 /** The usage of the sessions that got the prompt of a step, since the step started: Claude Code sessions with their subagents,
  * and GitHub Copilot sessions (the scout). A session counts when a prompt that it got names the prompt file. */
-export function usage(dirs, prompt, since) {
+export function usage(dirs, prompt, since, freehand = []) {
   const claude = claudeSessions(dirs.claude, since).filter((s) => gotPrompt(s.own, prompt)).flatMap((s) => [...claudeCalls(s.own, false), ...claudeCalls(s.agents, true)]);
   const copilotDirs = existsSync(dirs.copilot) ? readdirSync(dirs.copilot).map((d) => join(dirs.copilot, d, "events.jsonl")) : [];
   const copilot = recent(copilotDirs, since).map((f) => entries(f, ""))
     .filter((es) => es.some((e) => e.type === "user.message" && (e.timestamp ?? "") >= since && (e.data?.content ?? "").includes(prompt))).flatMap((es) => copilotCalls(es, since));
-  return tally([...claude, ...copilot]);
+  return tally([...freehand, ...claude, ...copilot]);
 }
 
 /** The reason of a stop with no answer, from the newest transcript that got the prompt (IDLE-NUDGE): the time and the type of its last event,
@@ -381,6 +397,25 @@ const PARALLEL = ["Work fast. Use parallel agents inside this job.",
   "- When the item has parts that do not touch the same files, for example the engine and the UI, agree the interface between them first. Then start one agent for each part at the same time.",
   "- You do the integration and you run the tests. Tell each agent to report a failure plainly."].join("\n");
 
+/** Freehand writes the answer with Bash. Check the types and constraints used in harness/schemas/ before check-answer. */
+function matches(value, schema) {
+  if (schema.enum) return schema.enum.includes(value);
+  if (schema.type === "array") return Array.isArray(value) && value.length >= (schema.minItems ?? 0) && value.length <= (schema.maxItems ?? Infinity) && value.every((v) => matches(v, schema.items));
+  if (schema.type === "object") return value && typeof value === "object" && !Array.isArray(value) && schema.required.every((k) => Object.hasOwn(value, k)) &&
+    Object.keys(value).every((k) => Object.hasOwn(schema.properties, k) && matches(value[k], schema.properties[k]));
+  return typeof value === schema.type;
+}
+
+/** The script runs a worker's proof outside its sandbox. Check new proofs before they enter the state or the plan. */
+function scopedProofs({ proof, slices }) {
+  const safe = (cmd) => /^cargo test -p \w[\w-]* --test \w[\w-]*$/.test(cmd);
+  if (proof !== undefined && !safe(proof)) return false;
+  for (const { text } of slices ?? []) {
+    for (const [, cmd] of text.matchAll(/\bProof:\s*(?:`([^`]*)`)?/g)) if (!safe(cmd)) return false;
+  }
+  return true;
+}
+
 function makeHarness(root) {
   const config = JSON.parse(readFileSync(join(root, "harness/config.json"), "utf8"));
   const out = join(root, "harness/out");
@@ -408,6 +443,8 @@ function makeHarness(root) {
   const progress = () => json(progressPath, { blocked: [] });
   const saveProgress = (p) => writeFileSync(progressPath, JSON.stringify(p, null, 2));
 
+  const quote = (value) => /^[\w./:-]+$/.test(value) ? value : `'${value.replaceAll("'", "'\\''")}'`;
+  const withFiles = (command, files) => command.replace("{files}", () => files.map(quote).join(" "));
   const specs = (prefix) => {
     const dir = join(root, config.testDir);
     return existsSync(dir) ? readdirSync(dir).filter((f) => f.startsWith(prefix) && f.endsWith(".spec.ts")).sort().map((f) => `${config.testDir}/${f}`) : [];
@@ -418,7 +455,7 @@ function makeHarness(root) {
   // Before the lock, the script formats each changed Rust test with `rustFormat`: the build agent cannot change a locked test, and `cargo fmt --check` reads it.
   const formatTests = () => {
     const files = changedFiles().filter((f) => /^crates\/[^/]+\/(tests|oracle)\/.*\.rs$/.test(f) && has(f));
-    if (files.length && config.rustFormat) sh(config.rustFormat.replace("{files}", files.join(" ")), { cwd: root });
+    if (files.length && config.rustFormat) sh(withFiles(config.rustFormat, files), { cwd: root });
   };
   const lockTests = () => { formatTests(); write(locksPath, `${JSON.stringify(Object.fromEntries(git("ls-files -co --exclude-standard").out.split("\n").filter((f) => TESTS.test(f) && has(f)).sort().map((f) => [f, sha(read(f))])), null, 2)}\n`); };
   const dirty = () => git("status --porcelain").out.trim();
@@ -462,7 +499,8 @@ function makeHarness(root) {
       const m = /^(crates\/[^/]+)\/tests\/(?:([^/]+)\.rs|([^/]+)\/main\.rs|.+)$/.exec(f);
       if (m) targets.set(m[1], [...(targets.get(m[1]) ?? []), m[2] ?? m[3] ?? null]);
     }
-    return [...targets].map(([crate, list]) => config.rustTest.replace("{crate}", crate).replace("{targets}", list.includes(null) ? "--tests" : [...new Set(list)].map((t) => `--test ${t}`).join(" ")));
+    return [...targets].map(([crate, list]) => config.rustTest.replace(/\{crate\}|\{targets\}/g, (key) =>
+      key === "{crate}" ? quote(crate) : list.includes(null) ? "--tests" : [...new Set(list)].map((t) => `--test ${quote(t)}`).join(" ")));
   };
   const markGatePass = () => writeFileSync(join(out, "gate-pass"), git("rev-parse HEAD^{tree}").out.trim());
   const gatePassed = () => existsSync(join(out, "gate-pass")) && readFileSync(join(out, "gate-pass"), "utf8") === git("rev-parse HEAD^{tree}").out.trim();
@@ -494,7 +532,7 @@ function makeHarness(root) {
     if (config.ultracode.includes(s.phase)) prompt = `ultracode\n\n${prompt}`;
     writeFileSync(join(dir, `${s.phase}-prompt.md`), prompt);
     const use = profile(s.phase, id, s.attempt);
-    return { id, text: s.item.text, phase: s.phase, worker: WORKER[s.phase], model: use.model, effort: use.effort, attempt: s.attempt, fresh: s.phase !== "scout" && s.fresh !== false,
+    return { id, text: s.item.text, phase: s.phase, worker: WORKER[s.phase], model: FREEHAND ?? use.model, effort: use.effort, attempt: s.attempt, fresh: s.phase !== "scout" && s.fresh !== false,
       prompt: `harness/out/${id}/${s.phase}-prompt.md`, answer };
   }
 
@@ -549,9 +587,10 @@ function makeHarness(root) {
       // A browser test runs again with the triage command. A Rust test runs again twice with the arguments that cargo test gives for its target.
       const own = id ? [id, parentOf(id)] : [], changed = changedFiles();
       const browser = failed.filter((f) => !("rerun" in f)), rustFailed = failed.filter((f) => "rerun" in f);
-      if (!r.ok && id && config.triage && failed.length && failed.every((f) => f.file && !own.some((t) => hasTag(f, t)) && !changed.includes(f.file)) && rustFailed.every((f) => f.rerun && config.rustTriage)) {
-        const targets = [...new Set(rustFailed.map((f) => f.rerun))].map((rerun) => config.rustTriage.replace("{rerun}", rerun).replace("{tests}", rustFailed.filter((f) => f.rerun === rerun).map((f) => f.title).join(" ")));
-        const reruns = [...(browser.length ? [config.triage.replace("{tests}", browser.map((f) => `${f.file}:${f.line}`).join(" "))] : []), ...targets.flatMap((t) => [t, t])];
+      const cargoTarget = /^(?:-p [\w.-]+ )?--(?:lib|doc|(?:test|bin|bench|example) [\w.-]+)$/;
+      if (!r.ok && id && config.triage && failed.length && failed.every((f) => f.file && !own.some((t) => hasTag(f, t)) && !changed.includes(f.file)) && rustFailed.every((f) => config.rustTriage && cargoTarget.test(f.rerun))) {
+        const targets = [...new Set(rustFailed.map((f) => f.rerun))].map((rerun) => config.rustTriage.replace("{rerun}", rerun).replace("{tests}", () => rustFailed.filter((f) => f.rerun === rerun).map((f) => quote(f.title)).join(" ")));
+        const reruns = [...(browser.length ? [config.triage.replace("{tests}", () => browser.map((f) => quote(`${f.file}:${f.line}`)).join(" "))] : []), ...targets.flatMap((t) => [t, t])];
         const again = reruns.map((rerun) => {
           const a = watch(rerun, limits);
           writeFileSync(logPath, `$ ${rerun} (the failed tests of other items run again twice)\n${a.out}\n`, { flag: "a" });
@@ -599,72 +638,181 @@ function makeHarness(root) {
   const guardPath = join(out, "mutants-guard.json");
   /** Each file of the last mutation run gets back its content from before the run, also after a stop or a kill of the run. git keeps that content as a blob. */
   function restoreMutants() {
+    const restored = [];
     for (const [file, blob] of Object.entries(json(guardPath, {}))) {
-      if (git(`hash-object -- "${file}"`).out.trim() === blob) continue;
-      git(`cat-file blob ${blob} > "${file}"`);
+      if (git(`hash-object -- ${quote(file)}`).out.trim() === blob) continue;
+      const saved = git(`cat-file blob ${quote(blob)}`);
+      if (!saved.ok) throw new Error(`Cannot restore ${file} after the mutation tests.`);
+      write(file, saved.out);
+      restored.push(file);
       log(`mutants: ${file} goes back to its content before the mutation run`);
     }
     rmSync(guardPath, { force: true });
+    return restored;
   }
 
-  /** The mutation tests of the source files of the crates that the item changes, with the tests of each crate. Null when the item changes no such file.
-   * It gives the counts, the mutants that survived, and the reason when the tests of a crate fail with no mutation. */
-  function mutate(id) {
-    git("add -A -N");
+  function withMutants(files, run) {
+    const blobs = files.map((file) => {
+      const r = git(`hash-object -w -- ${quote(file)}`);
+      if (!r.ok) throw new Error(`Cannot save ${file} for the mutation tests.`);
+      return [file, r.out.trim()];
+    });
+    let r, restored;
+    try {
+      writeFileSync(guardPath, JSON.stringify(Object.fromEntries(blobs)));
+      r = run();
+    } finally { restored = restoreMutants(); }
+    return { r, restored };
+  }
+
+  /** Each hunk must insert complete test cases. Even an insertion into a helper can change the meaning of an old check. */
+  function addsTests(file, before, after) {
+    const diff = git(`diff -U1 --no-color --no-ext-diff --no-textconv ${quote(before)} ${quote(after)}`);
+    const old = file.endsWith(".rs") ? git(`cat-file blob ${quote(before)}`) : null;
+    if (!diff.ok || (old && !old.ok)) return false;
+    const lines = old?.out.split("\n"), hunks = diff.out.split(/^@@ -/m).slice(1);
+    const cases = file.endsWith(".rs")
+      ? /^\n*(?:(?:\/\/.*\n)*#\[test\]\s+fn \w+\(\)(?: -> [^\n{]+)? \{(?:[^{}\n]*|\n(?:[ \t].*\n|\n)*)\}\n+)+$/
+      : /^\n*(?:(?:\/\/.*\n)*test\([^;\n]+=> \{\n(?:[ \t].*\n|\n)*\}\);\n+)+$/;
+    return hunks.length > 0 && hunks.every((hunk) => {
+      const h = hunk.slice(hunk.indexOf("\n") + 1);
+      const insertion = h.replace(/^ .*\n/, "").replace(/\n .*\n$/, "\n");
+      if (/^[^+]/m.test(insertion)) return false;
+      let text = insertion.replace(/^\+/gm, "");
+      // When a new case precedes another, git can keep the first #[test] as context.
+      const tag = "#[test]\n";
+      const shared = h.startsWith(` ${tag}`) && text.endsWith(tag);
+      if (shared) text = tag + text.slice(0, -tag.length);
+      // With -U1 the first old line is the context before the insertion. Do not split Rust attributes, even before a shared #[test].
+      if (lines && h.startsWith(" ")) {
+        let i = parseInt(hunk, 10) - (shared ? 2 : 1);
+        while (i >= 0 && !lines[i].trim()) i--;
+        if (i >= 0 && !/[;}]\s*$/.test(lines[i].split("//")[0])) return false;
+      }
+      return cases.test(text);
+    });
+  }
+
+  /** Compare the item, HEAD and everything except the generated locks and independent test additions.
+   * The active item keeps the blob names of its changed test files. For a first edit, compare with the blob at HEAD. */
+  function mutationBaseline(id, previous) {
+    const head = git("rev-parse HEAD"), diff = git("diff HEAD --no-renames --no-ext-diff --no-textconv --no-color --full-index -- . ':(exclude)plan' ':(exclude)harness/locks.json'");
+    if (!head.ok || !diff.ok) return {};
+    const inputs = [id, parentOf(id), head.out], tests = {};
+    let reuse = !!previous?.tests;
+    for (const change of diff.out.split(/^diff --git /m)) {
+      const m = /^a\/(crates\/[^/]+\/tests\/[^/]+\.rs|e2e\/workflows\/[^/]+\.spec\.ts) b\/\1\n(?:new file mode 100644\n)?index ([\da-f]+)\.\.([\da-f]+)/.exec(change);
+      if (!m) { inputs.push(sha(change)); continue; }
+      const [, file, original, after] = m, blob = git(`hash-object -w -- ${quote(file)}`);
+      if (!blob.ok || blob.out.trim() !== after) return {};
+      tests[file] = after;
+      const before = previous?.tests?.[file] ?? original;
+      if (reuse && before !== after && !/^0+$/.test(before)) reuse = addsTests(file, before, after);
+    }
+    const key = sha(inputs.join("\n"));
+    return { baseline: { key, tests }, reuse: reuse && previous.key === key && Object.keys(previous.tests).every((file) => file in tests) };
+  }
+
+  /** Run the current selection after the full test run. A retry can reuse only conclusive results of this item (owner, 2026-12-20). */
+  function mutate(s, W) {
+    const id = s.item.id, previous = s.mutation;
+    delete s.mutation;
+    if (!git("add -A -N").ok) throw new Error("Cannot find the files for the mutation tests.");
     const files = changedFiles().filter((f) => /^crates\/[^/]+\/src\/.+\.rs$/.test(f) && has(f));
     if (!config.mutants || !files.length) return null;
     const dir = join(out, id), diff = join(dir, "mutants.diff"), env = { CARGO_TARGET_DIR: join(root, "target") };
     mkdirSync(dir, { recursive: true });
-    writeFileSync(diff, git(`diff HEAD -- ${files.map((f) => `"${f}"`).join(" ")}`).out);
-    const fill = (command) => command.replace("{diff}", diff).replace("{out}", dir);
+    const changes = git(`diff HEAD -- ${files.map(quote).join(" ")}`);
+    if (!changes.ok) throw new Error(`Cannot make the diff for the mutation tests.\n${changes.out}`);
+    writeFileSync(diff, changes.out);
+    const fill = (command) => command.replace("{diff}", () => quote(diff)).replace("{out}", () => quote(dir));
     // The equivalent mutants: the exclude list in .cargo/mutants.toml takes them out of the list.
-    const names = (extra) => sh(`${fill(config.mutants.list)}${extra}`, { cwd: root, env }).out.split("\n").filter((l) => /^\S+:\d+:\d+: /.test(l));
-    const all = names(" --no-config").length, kept = names("").length, started = Date.now();
-    const counts = { mutants: kept, caught: 0, survived: [], unviable: 0, equivalent: all - kept, minutes: 0, stopped: false, failed: null };
-    if (!kept) return counts;
-    writeFileSync(guardPath, JSON.stringify(Object.fromEntries(files.map((f) => [f, git(`hash-object -w -- "${f}"`).out.trim()]))));
-    const ms = config.timeoutMinutes.mutants * 60_000, command = fill(config.mutants.run);
-    const r = watch(command, { cwd: root, env, silentMs: ms, timeoutMs: ms });
-    restoreMutants();
-    writeFileSync(join(out, "gate.log"), `$ ${command}\n${r.out}\n`, { flag: "a" });
-    Object.assign(counts, { minutes: Math.round((Date.now() - started) / 60_000), stopped: r.silent || r.timedOut });
-    if (r.code === 4) return { ...counts, failed: `ERROR: the tests of the crates that the item changes fail with no mutation. The full output is in harness/out/gate.log.\n${tail(r.out, 30)}` };
-    if (!counts.stopped && ![0, 2, 3].includes(r.code)) throw new Error(`The mutation tests did not run: ${command} gave the exit code ${r.code}.\n${tail(r.out, 20)}`);
-    // Each run tests each mutant of the diff, also the mutants that a test caught before a change of the tests (owner, 2026-12-19).
-    const result = join(dir, "mutants.out"), lines = (f) => (existsSync(join(result, f)) ? readFileSync(join(result, f), "utf8").split("\n").filter(Boolean) : []);
-    if (!(Date.parse(json(join(result, "outcomes.json"), {}).start_time ?? "") >= started)) {
-      if (counts.stopped) return counts;
-      throw new Error(`The mutation tests wrote no result: ${command}.\n${tail(r.out, 20)}`);
+    const names = (extra) => {
+      const r = sh(`${fill(config.mutants.list)}${extra}`, { cwd: root, env });
+      if (!r.ok) throw new Error(`Cannot list the mutants.\n${tail(r.out, 20)}`);
+      return r.out.split("\n").filter((l) => /^.+:\d+:\d+: /.test(l));
+    };
+    const all = names(" --no-config"), kept = names(""), results = new Map();
+    if (new Set(kept).size !== kept.length || kept.length > all.length) throw new Error("Cannot reconcile the lists of mutants.");
+    const { baseline, reuse } = mutationBaseline(id, previous);
+    if (reuse) {
+      for (const name of kept) {
+        const result = previous.results?.[name];
+        if (["caught", "caughtUi", "unviable"].includes(result)) results.set(name, result);
+      }
     }
-    // A mutant that passes the time limit of its tests counts as caught. A mutant that the crate tests miss goes to the test agent
-    // only when the UI tests of the item also miss it (owner, 2026-12-19, option A).
-    const missed = lines("missed.txt"), ui = counts.stopped ? { caught: [], stopped: false } : uiCatches(id, result, missed, started + ms);
-    return { ...counts, caught: ["caught.txt", "timeout.txt"].reduce((n, f) => n + lines(f).length, 0), caughtUi: ui.caught.length, stopped: ui.stopped,
-      survived: missed.filter((n) => !ui.caught.includes(n)), unviable: lines("unviable.txt").length };
+    const ms = config.timeoutMinutes.mutants * 60_000, result = join(dir, "mutants.out"), reportPath = join(result, "outcomes.json");
+    const run = (selected, started) => {
+      let command = fill(config.mutants.run);
+      if (selected.length < kept.length) {
+        const pattern = selected.map((name) => name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join("|");
+        command += ` --re ${quote(`^(?:${pattern})$`)}`;
+      }
+      const { r, restored } = withMutants(files, () => watch(command, { cwd: root, env, silentMs: ms, timeoutMs: ms }));
+      writeFileSync(join(out, "gate.log"), `$ ${command}\n${r.out}\n`, { flag: "a" });
+      const stopped = r.silent || r.timedOut;
+      if (r.code === 4) return { failed: `ERROR: the tests of the crates that the item changes fail with no mutation. The full output is in harness/out/gate.log.\n${tail(r.out, 30)}` };
+      if (!stopped && ![0, 2, 3].includes(r.code)) throw new Error(`The mutation tests did not run: ${command} gave the exit code ${r.code}.\n${tail(r.out, 20)}`);
+      const report = json(reportPath, null), start = Date.parse(report?.start_time);
+      if (!(start >= started && start <= Date.now()) || !Array.isArray(report.outcomes)) {
+        // With no report, only a file that the guard restored can identify a single interrupted mutant.
+        if (stopped && !existsSync(reportPath) && selected.length === 1 && restored.some((f) => selected[0].startsWith(`${f}:`))) results.set(selected[0], "timeout");
+        return { stopped };
+      }
+      // A fresh report can still lack results. Only a named outcome settles a selected mutant.
+      const pending = new Set(selected), missed = [], status = { CaughtMutant: "caught", Unviable: "unviable", Timeout: "timeout", MissedMutant: "noUi" };
+      for (const o of report.outcomes) {
+        const mutant = o.scenario?.Mutant;
+        if (!mutant) continue;
+        const { name, file } = mutant;
+        if (!pending.delete(name) || !files.includes(file) || !name.startsWith(`${file}:`)) throw new Error(`Unexpected mutation result: ${name}`);
+        if (Object.hasOwn(status, o.summary)) results.set(name, status[o.summary]);
+        if (o.summary === "MissedMutant") missed.push(o);
+      }
+      return { stopped: stopped || (missed.length > 0 && uiCatches(id, result, missed, results, started + ms)) };
+    };
+    const withResult = (status) => kept.filter((name) => results.get(name) === status);
+    for (let attempt = 0; ; attempt++) {
+      const selected = withResult(undefined), reused = results.size, started = Date.now();
+      const { stopped, failed } = selected.length ? run(selected, started) : {};
+      const survived = withResult("survived"), noUi = withResult("noUi"), missing = withResult(undefined);
+      const crate = withResult("timeout"), ui = withResult("timeoutUi"), timedOut = [...crate, ...ui];
+      log(`${id} mutation selection: selected ${selected.length}, reused ${reused}, timeouts ${timedOut.length} (crate ${crate.length}, UI ${ui.length}), missing ${missing.length}, without UI results ${noUi.length}`);
+      log(`${id} mutants: mutants ${kept.length}, caught ${withResult("caught").length}, caught by UI tests ${withResult("caughtUi").length}, survived ${survived.length}, unviable ${withResult("unviable").length}, equivalent ${all.length - kept.length}, minutes ${Math.round((Date.now() - started) / 60_000)}, W ${k(attempt ? 0 : W)}${stopped ? `, stopped at the time limit of ${config.timeoutMinutes.mutants} minutes` : ""}`);
+      // An interrupted round with timeouts and gaps goes back to the test agent. Otherwise retry gaps and timeouts together.
+      if (failed || survived.length || noUi.length || !missing.length || (stopped && timedOut.length) || attempt >= config.mutants.attempts) {
+        if (baseline && !failed) s.mutation = { ...baseline, results: Object.fromEntries(results) };
+        return { failed, survived, noUi, missing, timedOut };
+      }
+      for (const name of timedOut) results.delete(name);
+    }
   }
 
   /** The mutants that the UI tests of the item catch: the tests with the tag of the item or of its parent. For each mutant, the script applies its diff
    * in this checkout, runs these tests, and gives the file its content back. A run that ends at the time limit of the mutation tests stops the check. */
-  function uiCatches(id, result, missed, deadline) {
+  function uiCatches(id, result, missed, results, deadline) {
     const tags = [...new Set([id, parentOf(id)])], files = [...new Set(tags.flatMap(testFiles))];
-    if (!config.mutants.ui || !files.length) return { caught: [], stopped: false };
-    const outcomes = json(join(result, "outcomes.json"), {}).outcomes ?? [];
-    const command = config.mutants.ui.replace("{files}", files.join(" ")).replace("{tags}", `(${tags.map((t) => `@${t}`).join("|")})(?![A-Z0-9-])`);
-    const caught = [];
-    for (const name of missed) {
-      const o = outcomes.find((x) => x.scenario?.Mutant?.name === name), file = o?.scenario.Mutant.file;
-      if (!o?.diff_path || !file) continue;
-      if (deadline <= Date.now()) return { caught, stopped: true };
-      writeFileSync(guardPath, JSON.stringify({ [file]: git(`hash-object -w -- "${file}"`).out.trim() }));
-      const applied = sh(`patch --quiet "${file}" "${join(result, o.diff_path)}"`, { cwd: root });
-      const r = applied.ok ? watch(command, { cwd: root, silentMs: config.timeoutMinutes.silent * 60_000, timeoutMs: deadline - Date.now() }) : null;
-      restoreMutants();
-      writeFileSync(join(out, "gate.log"), `$ ${command} (mutant ${name})\n${r?.out ?? applied.out}\n`, { flag: "a" });
-      if (r?.timedOut) return { caught, stopped: true };
-      // A UI test that fails or prints no line for the time of silence catches the mutant.
-      if (r && !r.ok) caught.push(name);
+    if (!config.mutants.ui || !files.length) return false;
+    const command = withFiles(config.mutants.ui.replace("{tags}", `(${tags.map((t) => `@${t}`).join("|")})(?![A-Z0-9-])`), files);
+    for (const o of missed) {
+      if (deadline <= Date.now()) return true;
+      const { name, file } = o.scenario.Mutant;
+      results.delete(name);
+      if (!o.diff_path) continue;
+      const { r } = withMutants([file], () => {
+        const applied = sh(`patch --quiet ${quote(file)} ${quote(join(result, o.diff_path))}`, { cwd: root });
+        if (!applied.ok) throw new Error(`Cannot apply ${name}.\n${applied.out}`);
+        if (config.results) rmSync(join(root, config.results), { force: true });
+        return watch(command, { cwd: root, silentMs: config.timeoutMinutes.silent * 60_000, timeoutMs: deadline - Date.now() });
+      });
+      writeFileSync(join(out, "gate.log"), `$ ${command} (mutant ${name})\n${r.out}\n`, { flag: "a" });
+      const specs = reportSpecs();
+      if (r.timedOut || r.silent || specs.some((x) => x.results.some((t) => t.status === "timedOut"))) results.set(name, "timeoutUi");
+      else if (r.ok && specs.some((x) => x.ok && x.results.some((t) => !t.status || t.status === "passed"))) results.set(name, "survived");
+      else if (specs.some((x) => x.ok === false && x.results.some((t) => t.status === "failed" || (!t.status && t.error)))) results.set(name, "caughtUi");
+      if (r.timedOut) return true;
     }
-    return { caught, stopped: false };
+    return false;
   }
 
   /** DOCS-PUSH: a push that changes only the docs and the harness runs the harness tests and the browser tests that read a changed file,
@@ -676,7 +824,7 @@ function makeHarness(root) {
     const why = planCheck(null);
     if (why) return { ok: false, why };
     const readers = specs("").filter((spec) => read(spec).split("\n").some((line) => !COMMENT.test(line) && files.some((f) => line.includes(basename(f)))));
-    const commands = [...(config.docsGate ?? []), ...(readers.length ? [config.itemTest.replace("{files}", readers.join(" "))] : [])];
+    const commands = [...(config.docsGate ?? []), ...(readers.length ? [withFiles(config.itemTest, readers)] : [])];
     log(`test run: the push changes only ${files.join(", ")}. The script runs ${commands.join(" and ")}, not the full test run.`);
     const logPath = join(out, "gate.log");
     writeFileSync(logPath, "");
@@ -829,10 +977,14 @@ function makeHarness(root) {
     if (itemOf(s.item.id)) plan.move(root, s.item.id, `_process/${s.phase}`);
     const id = s.item.id, answerPath = join(out, id, `${s.phase}-answer.json`);
     const answer = json(answerPath, null);
+    if ((s.freehand || FREEHAND !== undefined) && (!answer || s.freehand?.answer !== sha(JSON.stringify(answer)))) return { error: "No verified Freehand answer. Run do-step --panes." };
     rmSync(answerPath, { force: true });
     log(`${id} ${s.phase} ${s.attempt}: ${answer ? (answer.status ?? answer.verdict ?? "answer") : "no answer"}`);
     const prompt = `harness/out/${id}/${s.phase}-prompt.md`, dirs = transcripts();
-    const u = usage(dirs, prompt, s.since ?? "");
+    const calls = freehandCalls(s.freehandSessions ?? [], s.since);
+    const u = s.freehand ? tally(calls) : usage(dirs, prompt, s.since ?? "", calls);
+    delete s.freehand;
+    delete s.freehandSessions;
     const o = orchestratorUsage(dirs.claude, prompt, s.since ?? "");
     s.tally ??= { workers: 0, scout: 0, orchestrator: 0, calls: 0, bypasses: 0 };
     s.tally[s.phase === "scout" ? "scout" : "workers"] += u.W;
@@ -848,7 +1000,7 @@ function makeHarness(root) {
     const toReview = (extra) => {
       git("add -A -N");
       writeFileSync(join(out, id, "diff.patch"), git("diff HEAD -- . ':(exclude)plan'").out);
-      const changed = changedFiles(), others = lockedAtHead().filter((f) => changed.includes(f) && !covers(git(`show HEAD:${f}`).out, id));
+      const changed = changedFiles(), others = lockedAtHead().filter((f) => changed.includes(f) && !covers(git(`show HEAD:${quote(f)}`).out, id));
       const feedback = [extra.feedback, others.length ? `The step changed these locked tests of other items: ${others.join(", ")}. Check that each of them keeps each check.` : null].filter(Boolean).join("\n");
       return to("review", { treeAtReview: tree(), reviews: 0, ...extra, ...(feedback ? { feedback } : {}) });
     };
@@ -874,21 +1026,26 @@ function makeHarness(root) {
       if (!why) { const g = gate(id); s.tally.bypasses += g.bypasses ?? 0; s.flaky = g.flaky ?? []; if (!g.ok) ({ why, cause = "guard" } = g); }
       const gateSeconds = Math.round((Date.now() - started) / 1000);
       // A re-implementation changes no test, so its test agent cannot add a test for a mutant: it gets no mutation tests.
-      const m = why || rework(id) ? null : mutate(id);
-      if (m) log(`${id} mutants: mutants ${m.mutants}, caught ${m.caught}, caught by UI tests ${m.caughtUi ?? 0}, survived ${m.survived.length}, unviable ${m.unviable}, equivalent ${m.equivalent}, minutes ${m.minutes}, W ${k(W)}${m.stopped ? `, stopped at the time limit of ${config.timeoutMinutes.mutants} minutes` : ""}`);
+      const m = why || rework(id) ? null : mutate(s, W);
       if (m?.failed) [why, cause] = [m.failed, "gate-suite"];
       if (why && rework(id) && cause !== "guard") return block(s, `A test fails, and this item must keep the behavior. The owner decides.\n${why}`);
       if (why) return retry(why, "write-code", cause);
-      if (m?.survived.length) {
+      if (m?.survived.length || m?.noUi.length || (m?.missing.length && m.timedOut.length)) {
         // The test agent adds tests and keeps each check of each locked test (CHECK-GUARD). Then the script checks the code again.
         s.checks = Object.fromEntries(Object.keys(s.lockText ? JSON.parse(s.lockText) : {}).filter((f) => has(f)).map((f) => [f, checks(read(f))]));
         s.handBack = { cause: "mutants" };
-        return retry(["ERROR: the mutation tests found code of this item that no test checks. A mutant is one small change of the code. The tests of its crate and the UI tests of the item pass with each of these mutants:",
-          ...m.survived.map((n) => `- ${n}`), `The change of each mutant is in harness/out/${id}/mutants.out/diff/.`,
+        if (!m.survived.length && !m.noUi.length) return retry(["The mutation run did not finish. The tests timed out for these mutants:",
+          ...m.timedOut.map((n) => `- ${n}`), "The script has no result for these mutants:", ...m.missing.map((n) => `- ${n}`),
+          "Check the tests that timed out. Do not change the code. The script runs both groups again after your step."].join("\n"), "change-locked-tests", "mutants");
+        return retry(["ERROR: the mutation tests found changes that the crate tests miss. A mutant is one small change of the code.",
+          ...(m.survived.length ? ["The tests of its crate and the UI tests of the item pass with each of these mutants:", ...m.survived.map((n) => `- ${n}`)] : []),
+          ...(m.noUi.length ? ["The crate tests pass, but the script has no UI test result for these mutants:", ...m.noUi.map((n) => `- ${n}`)] : []),
+          `The change of each mutant is in harness/out/${id}/mutants.out/diff/.`,
           "For each mutant, add a module test at the public API of its crate in `crates/<crate>/tests/` that fails with the mutant.",
           "If no input can show the change, because the mutant gives the same answer for each input, add a line for it to `exclude_re` in `.cargo/mutants.toml`, with a comment line above it that gives the reason. The review checks each reason.",
           "Do not change the code. Do not run cargo mutants: the script runs the mutation tests again after your step."].join("\n"), "change-locked-tests", "mutants");
       }
+      if (m?.missing.length) return block(s, `The mutation tests still have no result for these mutants:\n${m.missing.join("\n")}`);
       return toReview({ gateSeconds, feedback: ["The build agent made the change.", flakyLine(s.flaky),
         rework(id) ? "The item is a re-implementation: it keeps the behavior. Its write-tests step only added checks and tags, and its write-code step changed no test. Blocker 3 applies to the checks with its tag. A change of the behavior is a blocker." : null].filter(Boolean).join("\n") });
     };
@@ -946,7 +1103,7 @@ function makeHarness(root) {
     if (s.phase === "write-tests") {
       // The test agent can give the proof of an item that no UI path reaches. The script writes it into task.md when the item is done.
       if (answer?.proof && !proofFor(id)) { s.proof = answer.proof; saveState(s); }
-      const proof = proofFor(id), broken = guard(s), files = testFiles(id), test = proof ?? config.itemTest.replace("{files}", files.join(" "));
+      const proof = proofFor(id), broken = guard(s), files = testFiles(id), test = proof ?? withFiles(config.itemTest, files);
       if (files.length && config.results) rmSync(join(root, config.results), { force: true });
       const red = files.length || proof ? watch(test, limits) : null, stop = red && stopped(red);
       if (stop) log(`${id} write-tests: the test run of the new tests ${stop.limit}, and the script stopped it: ${test}.${stop.tests.length ? ` These tests did not end: ${stop.tests.join("; ")}.` : ""}`);
@@ -1060,10 +1217,75 @@ function makeHarness(root) {
     log(`BYPASS ${s ? `${s.item.id} ${s.phase} ${s.attempt}` : "run"}: ${action}; replaced ${replaced}`);
   }
 
+  const session = config.tuiosSession ?? "bossylights";
+  const tuiosCommand = (process.env.HARNESS_TUIOS ?? "tuios").split(" ");
+  /** One process pane per step. Save its id until close-window succeeds, even if the wait times out. */
+  function freehand({ id, phase, prompt, answer, model, effort, fresh, text }, s) {
+    const [bin, ...pre] = tuiosCommand, file = join(root, answer), result = join(out, `freehand-${phase}.json`);
+    const run = (...args) => spawnSync(bin, [...pre, ...args], { cwd: root, encoding: "utf8" });
+    const response = (r) => { try { return JSON.parse(r.stdout); } catch { return null; } };
+    const remember = () => {
+      const info = json(result, null);
+      if (info?.session && !(s.freehandSessions ??= []).includes(info.session)) s.freehandSessions.push(info.session);
+      return info;
+    };
+    if (s.freehand?.answer && sha(JSON.stringify(json(file, null))) === s.freehand.answer) return null;
+    let w = s.freehand?.pane;
+    if (w) {
+      const listed = run("list-windows", "-s", session, "--json"), list = response(listed);
+      const ids = Array.isArray(list?.windows) && list.windows.map((p) => p?.window_id ?? p?.id);
+      if (listed.status !== 0 || list?.error || list?.success === false || !ids || !ids.every((x) => typeof x === "string" && x)) return `Cannot verify Freehand pane ${w}. Do not start another worker.`;
+      if (!ids.includes(w)) {
+        remember();
+        rmSync(file, { force: true });
+        delete s.freehand;
+        saveState(s);
+        w = null;
+      }
+    }
+    if (FREEHAND === undefined) {
+      if (w) return `Freehand pane ${w} still exists. Do not start another worker.`;
+      if (s.freehand) return "The verified Freehand answer changed. Run Freehand again.";
+      return undefined; // The old pane is gone. The configured worker can start.
+    }
+    if (!w) {
+      const last = json(result, null), limit = phase === "scout" ? config.scoutContext : config.workerContext;
+      const resume = !fresh && last?.model === model && (phase === "scout" || last.id === id) && last.context <= (limit ?? Infinity) ? last.session : null;
+      const scratch = `harness/out/${id}/${phase}`;
+      if (phase !== "review" && phase !== "size-item") mkdirSync(join(root, scratch), { recursive: true });
+      const job = { id, phase, prompt, answer, model, effort, resume, result, scratch, lead: LEAD, tuios: [bin, ...pre], testDir: config.testDir,
+        gate: config.mayChangeGate.includes(parentOf(id)), gateScripts: config.gateScripts ?? [], tooling: isTestItem({ text }) ? toolingOf({ text }) : [] };
+      rmSync(file, { force: true });
+      rmSync(result, { force: true });
+      const uv = spawnSync("uv", ["tool", "dir"], { encoding: "utf8" });
+      if (uv.status !== 0 || !uv.stdout.trim()) return "Freehand does not start: uv tool dir failed";
+      const start = run("new-window", "-s", session, `freehand-${phase}`, "--cwd", root, "--grants", "read,write", "--no-focus", "--keep-open", "--print-id", "--",
+        join(uv.stdout.trim(), "freehand-ai/bin/python"), "-I", "harness/freehand-worker.py", JSON.stringify(job));
+      w = start.stdout?.trim();
+      if (start.status !== 0 || !/^[\w-]+$/.test(w ?? "")) return `Freehand ${phase} does not start: ${start.stderr?.trim().split("\n")[0] || "no pane id"}`;
+      s.freehand = { pane: w };
+      saveState(s);
+      log(`${id} ${phase}: Freehand pane ${w}, ${model}, ${effort}`);
+    }
+    const minimized = run("set-window", "-s", session, "-w", w, "--minimize", "--json");
+    const wait = minimized.status === 0 && !response(minimized)?.error && run("wait-for", "window-exit", "-s", session, "-w", w, "--timeout", String(config.timeoutMinutes[phase] * 60_000), "--json");
+    const closed = run("close-window", "-s", session, w, "--json"), ack = response(closed);
+    if (closed.status !== 0 || !ack || ack.error || ack.success === false) return `Cannot close Freehand pane ${w}. Do not start another worker.`;
+    const exit = wait && response(wait), info = remember(), value = json(file, null);
+    if (info?.session) log(`${id} ${phase}: Freehand session ${basename(info.session)}, ${info.status}, context ${info.context}`);
+    const why = !wait ? `Cannot minimize Freehand pane ${w}` : wait.status !== 0 || exit?.error ? `Freehand pane ${w}: wait failed or timed out` :
+      exit?.exit_code !== 0 ? `Freehand ${phase}: ${info?.status ?? "worker failed"}, exit ${exit?.exit_code ?? "unknown"}` :
+      !matches(value, JSON.parse(read(`harness/schemas/${SCHEMA[phase]}.json`))) ? `Freehand ${phase}: missing or invalid answer in ${answer}` :
+      !scopedProofs(value) ? `Freehand ${phase}: a proof must be cargo test -p <crate> --test <name>` : null;
+    if (why) { delete s.freehand; rmSync(file, { force: true }); }
+    else s.freehand = { answer: sha(JSON.stringify(value)) };
+    saveState(s);
+    return why;
+  }
+
   /** TUIOS panes: a worker pane does the step. It gives null when the answer file is there, or the reason to wake the orchestrator. */
   function pane(st) {
-    const session = config.tuiosSession ?? "bossylights", name = st.worker.toLowerCase();
-    const [bin, ...pre] = (process.env.HARNESS_TUIOS ?? "tuios").split(" ");
+    const name = st.worker.toLowerCase(), [bin, ...pre] = tuiosCommand;
     const tuios = (...args) => { const r = spawnSync(bin, [...pre, ...args], { cwd: root, encoding: "utf8" }); try { return JSON.parse(r.stdout); } catch { return { error: `${r.stdout ?? ""}${r.stderr ?? ""}`.trim() || "no output" }; } };
     // A worker can rename its pane (the start hook of tuios asks for a name), so the script keeps the id of each pane that it starts and finds the pane by that id.
     const ids = join(out, "panes.json"), kept = json(ids, {})[name];
@@ -1243,7 +1465,7 @@ function makeHarness(root) {
     return { result: "report", path: "harness/out/REPORT.txt" };
   }
 
-  return { config, out, read, gate, docsGate, gatePassed, markGatePass, dirty, next, done, agent, pane, bypass, abort, retryFromZero, changeLockedTests, take, report, loadState, progress, log };
+  return { config, out, read, gate, docsGate, gatePassed, markGatePass, dirty, next, done, agent, pane, freehand, bypass, abort, retryFromZero, changeLockedTests, take, report, loadState, progress, log };
 }
 
 // ---------- the command line
@@ -1258,10 +1480,25 @@ function main(argv) {
   const want = argv.includes("--item") ? argv[argv.indexOf("--item") + 1] : null;
   const print = (value) => { console.log(JSON.stringify(value, null, 2)); return value; };
 
+  const wakePath = join(h.out, "wake.json");
+  const writeWake = (receipt, why) => { writeFileSync(wakePath, `${JSON.stringify({ at: stamp(), why, receipt }, null, 2)}\n`); return 4; };
+  if (FREEHAND !== undefined && ["build-plan", "do-step"].includes(command)) {
+    const why = !argv.includes("--panes") ? "For Freehand use build-plan --panes tuios or do-step --panes." :
+      !/^[\w.-]+$/.test(FREEHAND) ? "Set HARNESS_FREEHAND_MODEL to an OpenAI model." : !/^[\w-]+$/.test(LEAD ?? "") ? "Set HARNESS_ORCHESTRATOR to the full id of your TUIOS pane." : null;
+    if (why) return writeWake(print({ why }), why);
+  }
   if (command === "start-next-item") return print(h.next(want)).stop ? 3 : 0;
   if (command === "check-answer") return print(h.done()).error ? 2 : 0;
   // One worker for the active step: in a TUIOS pane (--panes) or as a headless call. build-plan runs it in a new process, so a change of the harness counts from the next step.
-  if (command === "do-step") { const r = h.next(); print(!r.phase ? { why: "no step is active" } : argv.includes("--panes") ? { why: h.pane(r) } : { cost: h.agent(r) }); return 0; }
+  if (command === "do-step") {
+    const r = h.next(), s = h.loadState();
+    if (FREEHAND !== undefined || s?.freehand) {
+      const why = r.phase ? h.freehand(r, s) : "no step is active";
+      if (why !== undefined) { print({ why }); return why ? writeWake(r, why) : 0; }
+    }
+    print(!r.phase ? { why: "no step is active" } : argv.includes("--panes") ? { why: h.pane(r) } : { cost: h.agent(r) });
+    return 0;
+  }
   if (command === "stash-active-step") { print(h.abort()); return 0; }
   if (command === "do-external-items") { print(h.take()); return 0; }
   if (command === "retry-from-zero") { print(h.retryFromZero(argv[1])); return 0; }
@@ -1293,7 +1530,7 @@ function main(argv) {
   writeFileSync(lock, String(process.pid));
   // With --panes tuios, workers in TUIOS panes do the steps. Each receipt that the script cannot carry wakes the orchestrator:
   // it goes to harness/out/wake.json, and the run ends with exit code 4.
-  const panes = argv.includes("--panes"), wakePath = join(h.out, "wake.json");
+  const panes = argv.includes("--panes");
   let stop = null, total = 0, waited = 0, wake = null;
   const wakeOn = (receipt, why) => { wake = { why, receipt }; stop = `wake: ${why}`; };
   rmSync(wakePath, { force: true });
@@ -1315,8 +1552,9 @@ function main(argv) {
       }
       waited = 0;
       while (r.phase) {
-        if (!panes) total += call("do-step").cost ?? 0;
-        else { const why = call("do-step", "--panes").why; if (why) { wakeOn(r, why); break; } }
+        const step = call("do-step", ...(panes ? ["--panes"] : [])), why = step.why || step.error;
+        if (why) { wakeOn(r, why); break; }
+        total += step.cost ?? 0;
         r = call("check-answer");
       }
       if (wake) break;
@@ -1329,7 +1567,7 @@ function main(argv) {
     rmSync(lock, { force: true });
   }
   h.log(`END: ${stop}. Cost: ${total.toFixed(2)} USD.`);
-  if (wake) { writeFileSync(wakePath, `${JSON.stringify({ at: stamp(), ...wake }, null, 2)}\n`); return 4; }
+  if (wake) return writeWake(wake.receipt, wake.why);
   return stop === "complete" || stop.startsWith("owner") || stop === "one item: done" || stop === "one item: split" ? 0 : 1;
 }
 
