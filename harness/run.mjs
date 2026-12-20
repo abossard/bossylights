@@ -69,8 +69,8 @@ const CLOCK = /\b(setTimeout|waitForTimeout|Date\.now|performance\.now|sleep|Ins
 // A count of frames or ticks compared with a number literal, for example `frames().length).toBe(10)` or `assert_eq!(frames.len(), 10)`. A delta such as `last + 2` is not a literal.
 // A check in a test: `expect(...)`, `expect.poll(...)`, `assert!(...)`, `assert_eq!(...)` or `assert.equal(...)`.
 const CHECK = /\bexpect(\.\w+)?\s*\(|\bassert(_eq|_ne)?!\s*\(|\bassert\.\w+\(/;
-// The files of a push that need no full suite (DOCS-PUSH): the plan, its history, the decisions, the glossary and the harness.
-const DOCS = /^(plan\/|PLAN-HISTORY\.md|DECISIONS\.md|decisions\/|GLOSSARY\.md|harness\/)/;
+// The files of a push that need no full suite (DOCS-PUSH): the plan, its history, the decisions, the glossary, the README and the harness.
+const DOCS = /^(plan\/|PLAN-HISTORY\.md|DECISIONS\.md|decisions\/|GLOSSARY\.md|README\.md$|harness\/)/;
 const FRAME_COUNT = /\b(frames|ticks)(\(\))?(?:(\.len\(\)|\.length)\)*\s*,|(\.len\(\)|\.length)?\)*\s*(\.to\w+\(|[=!<>]=+|[<>]))\s*[1-9]\d*\b(?!\s*[-+*/.])/i;
 
 // A test in e2e/ that makes a target folder of its own, or runs cargo: a quoted "cargo" or a `cargo` command.
