@@ -29,7 +29,18 @@ fn engine_command(listen: &str, test_page: Option<&str>) -> Command {
     if let Some(port) = test_page {
         command.env("BOSSYLIGHTS_TEST_PAGE_PORT", port);
     }
-    command.args(["--listen", listen]);
+    command.args([
+        "--listen",
+        listen,
+        "--os2l",
+        "127.0.0.1:0",
+        "--os2l-name",
+        &format!(
+            "Bossylights test {} {:?}",
+            std::process::id(),
+            std::thread::current().id()
+        ),
+    ]);
     command
 }
 

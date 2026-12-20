@@ -12,7 +12,7 @@ import { createServer, type ServerResponse } from "node:http";
 import type { AddressInfo } from "node:net";
 import { API_VERSION, type Command, type Library, type OutputKind } from "../ui/src/engine-api.ts";
 import * as api from "./api";
-import { GARAGE } from "./engine";
+import { GARAGE, os2lFlags } from "./engine";
 import { useLayout } from "./layout";
 import { NOWHERE, SHELL_ENGINE, UI } from "./ports";
 import { programs } from "./programs";
@@ -168,7 +168,7 @@ test("save trouble and recovery follow the running show in both windows", { tag:
   let levels: number[] = [];
   udp.on("message", (packet) => { levels = [...packet.subarray(10, 13)]; }); // RGB strip after the DDP header.
   await new Promise<void>((bound) => udp.bind(0, "127.0.0.1", bound));
-  const engine = spawn(programs()["bossylights-engine"], ["--listen", ADDRESS, "--show", broken]);
+  const engine = spawn(programs()["bossylights-engine"], ["--listen", ADDRESS, ...os2lFlags(), "--show", broken]);
   track(engine);
   try {
     await until("the show engine listens", health, (status) => status === 200);
@@ -441,7 +441,7 @@ for (const [whose, before] of engines) {
     udp.on("message", (packet) => (level = packet[10])); // DDP (3waylabs): a 10 byte header, then channel 1 of universe 1.
     await new Promise<void>((bound) => udp.bind(0, "127.0.0.1", bound));
     const show = join(dataFolder(), "Show.bossylights");
-    if (before) track(spawn(programs()["bossylights-engine"], ["--listen", ADDRESS, "--universes", "5", "--show", show], { stdio: ["ignore", "pipe", "ignore"], detached: true }));
+    if (before) track(spawn(programs()["bossylights-engine"], ["--listen", ADDRESS, ...os2lFlags(), "--universes", "5", "--show", show], { stdio: ["ignore", "pipe", "ignore"], detached: true }));
     if (before) await until("the engine listens", health, (status) => status === 200);
     const window = await closingPage();
     const shell = startShell(ADDRESS, { BOSSYLIGHTS_UI: window.page, BOSSYLIGHTS_WINDOW_SCRIPT: window.script });

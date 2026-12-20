@@ -12,6 +12,7 @@ use engine_core::{
 };
 use mock::Heard;
 use std::sync::{Arc, mpsc};
+use std::time::Duration;
 
 /// An engine with two universes and one mock output that takes both, at 60 a second.
 fn start() -> (Engine, Sender, Arc<Heard>) {
@@ -272,5 +273,22 @@ fn tick_failure_ends_admission_before_device_cleanup() {
         );
         assert_eq!(engine.fresh().err(), Some(engine::TickFailed));
         drop(release);
+    }
+}
+
+/// The way of the beats tells the engine time, which stands still until the test moves it: a
+/// source stamps its beat with it.
+#[test]
+fn the_way_of_the_beats_tells_the_engine_time() {
+    let (mut engine, _sender, wakes) =
+        Engine::start_stepped(Universes::ONE, Box::new(outputs::open)).unwrap();
+    let beats = engine.beats().unwrap();
+    for time in [
+        Duration::ZERO,
+        Duration::from_millis(250),
+        Duration::from_millis(700),
+    ] {
+        wakes.set_time(time);
+        assert_eq!(beats.now(), time);
     }
 }

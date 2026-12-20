@@ -38,6 +38,44 @@ async fn two_runs_give_equal_frames() {
     assert_eq!(first, second);
 }
 
+/// `POST /test/samples` takes whole `f32` samples and the engine time of the first one, and
+/// refuses the rest with 400.
+#[tokio::test]
+async fn the_samples_route_refuses_what_is_not_samples_with_a_time() {
+    let (engine, sender, clock) = Virtual::start(Universes::ONE).unwrap();
+    let address = common::serve_virtual(engine, sender, clock, None).await;
+    for (query, bytes, status) in [
+        ("?time=0", 8, 200),
+        ("?time=0.5", 0, 200),
+        ("?time=0", 7, 400),
+        ("", 8, 400),
+        ("?time=soon", 8, 400),
+    ] {
+        let status_of = post_samples(address, query, bytes).await;
+        assert_eq!(status_of, status, "{query} with {bytes} bytes");
+    }
+}
+
+/// `POST /test/samples` with `query` and `bytes` zero bytes: the status of its answer.
+async fn post_samples(address: SocketAddr, query: &str, bytes: usize) -> u16 {
+    let head = format!(
+        "POST /test/samples{query} HTTP/1.1\r\nHost: {address}\r\nContent-Length: {bytes}\r\nConnection: close\r\n\r\n"
+    );
+    let mut tcp = TcpStream::connect(address).await.unwrap();
+    tcp.write_all(head.as_bytes()).await.unwrap();
+    tcp.write_all(&vec![0; bytes]).await.unwrap();
+    let mut response = Vec::new();
+    tcp.read_to_end(&mut response).await.unwrap();
+    let response = String::from_utf8_lossy(&response);
+    let status = response
+        .strip_prefix("HTTP/1.1 ")
+        .and_then(|rest| rest.get(..3));
+    status
+        .unwrap_or_else(|| panic!("{response}"))
+        .parse()
+        .unwrap()
+}
+
 /// Each command runs 1 engine frame, and each advance the frames of its span.
 async fn run() -> Run {
     let heard = Heard::default();

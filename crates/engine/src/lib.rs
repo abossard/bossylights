@@ -126,13 +126,22 @@ pub const fn edits(command: &Command) -> bool {
 
 /// The way of the beats of the tempo sources to the clock (M29). The tick takes the beats
 /// sent before the cutoff of a wake in that wake, after its commands and before its frame.
-pub struct Beats(rtrb::Producer<SourceBeat>);
+pub struct Beats {
+    way: rtrb::Producer<SourceBeat>,
+    /// The engine time: the stamp of a beat that comes now.
+    clock: Clock,
+}
 
 impl Beats {
     /// Sends `beat` to the clock: it applies it at the next wake. [`Refusal::QueueFull`] while
     /// [`QUEUE`] beats wait.
     pub fn send(&mut self, beat: SourceBeat) -> Result<(), Refusal> {
-        self.0.push(beat).map_err(|_| Refusal::QueueFull)
+        self.way.push(beat).map_err(|_| Refusal::QueueFull)
+    }
+
+    /// The engine time now, since the engine started.
+    pub fn now(&self) -> Duration {
+        self.clock.now()
     }
 }
 
@@ -348,6 +357,7 @@ impl Engine {
         })?;
         let life = Arc::clone(&shared.life);
         let ended = clock.clone();
+        let stamps = clock.clone();
         let (tick, priority) = rt_thread::spawn("tick", move |priority| {
             let mut ticker = ticker;
             // The joiner owns device cleanup, even on unwind. A failed ticker is only dropped.
@@ -378,7 +388,10 @@ impl Engine {
             universes,
             readings,
             sends,
-            beats: Some(Beats(beats)),
+            beats: Some(Beats {
+                way: beats,
+                clock: stamps,
+            }),
             _in_flight: in_flight,
             #[cfg(any(test, feature = "test-support"))]
             _slot: slot,

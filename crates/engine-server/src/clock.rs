@@ -23,6 +23,15 @@
 //! the input part reads each block of them that ends by the time of that frame, and the beats
 //! of the Audio source that it finds go to the clock as the beats above do ([`beat_input`]).
 //!
+//! `POST /test/os2l?time=<ms>` runs no engine frame either. Its body is bytes of an OS2L
+//! connection as VirtualDJ sends them, any piece of a message or more than one message.
+//! `time` is the engine time in milliseconds at which they arrive, with a fraction if it
+//! needs one: it is the stamp of each beat in them. The bytes wait. Before each engine frame,
+//! of an advance or of a command, the decoder of the crate `os2l` gets each piece of bytes up
+//! to the time of that frame, in the order they came, and each beat of the source VirtualDJ
+//! that they hold, and each tempo of a song, goes to the clock as the beats above do
+//! ([`beat_input::Replay`]). In virtual time no code opens a socket.
+//!
 //! After each engine frame the server waits until each output wrote each frame that it
 //! got: the next engine frame starts only after that. A DMX USB Pro has no wait for its
 //! link and drops no frame ([`outputs::open_virtual`]). The reply of an advance is JSON:
@@ -56,7 +65,7 @@ mod on {
     use axum::http::{StatusCode, Uri};
     use axum::response::{IntoResponse, Response};
     use axum::routing::post;
-    use beat_input::{Hearing, NotSamples};
+    use beat_input::{Hearing, NotSamples, Replay};
     use engine::{Beats, Engine, Event, Open, ProjectView, Sender, Snapshot, TickFailed, Wakes};
     use engine_core::{
         Outcome, OutputKind, OutputNumber, Project, ProjectOutput, SourceBeat, TempoSource,
@@ -98,6 +107,7 @@ mod on {
                     beats: self.beats,
                     waiting: Vec::new(),
                     hearing: Hearing::new(),
+                    replay: Replay::new(),
                     asks: asked,
                     got: Vec::new(),
                 },
@@ -117,6 +127,9 @@ mod on {
         /// The samples of a sound, and the engine time of its first sample in nanoseconds:
         /// they wait for their frame.
         Samples(i64, Bytes, oneshot::Sender<Result<(), NotSamples>>),
+        /// The bytes of an OS2L connection, and the engine time in nanoseconds at which
+        /// they arrive: they wait for their frame.
+        Os2l(i64, Bytes, oneshot::Sender<()>),
     }
 
     /// What an advance ran.
@@ -170,6 +183,16 @@ mod on {
                 .map_err(|_| io::Error::other("the engine stopped"))
         }
 
+        async fn os2l(&self, time: i64, bytes: Bytes) -> io::Result<()> {
+            let (done, taken) = oneshot::channel();
+            self.0
+                .send(Ask::Os2l(time, bytes, done))
+                .map_err(|_| io::Error::other("the engine stopped"))?;
+            taken
+                .await
+                .map_err(|_| io::Error::other("the engine stopped"))
+        }
+
         async fn beats(&self, beats: Vec<SourceBeat>) -> io::Result<()> {
             let (done, taken) = oneshot::channel();
             self.0
@@ -190,6 +213,8 @@ mod on {
         waiting: Vec<SourceBeat>,
         /// The sounds that wait, and the beats that they give.
         hearing: Hearing,
+        /// The bytes of the OS2L connection that wait, and the beats that they give.
+        replay: Replay,
         asks: mpsc::UnboundedReceiver<Ask>,
         /// The frames of each output and device since the last advance answered, in the
         /// order of their first frame.
@@ -263,11 +288,13 @@ mod on {
             Ok(())
         }
 
-        /// Reads the sound that ends by `at`, then sends the clock each waiting beat up to
-        /// `at`, in the order they came: the beats of the sound come last. A beat that finds
-        /// the way full waits for the next frame, and each beat after it too.
+        /// Reads the OS2L bytes that arrive by `at` and the sound that ends by `at`, then
+        /// sends the clock each waiting beat up to `at`, in the order they came: the beats of
+        /// the bytes come after the beats of the route, and the beats of the sound come last.
+        /// A beat that finds the way full waits for the next frame, and each beat after it too.
         fn give(&mut self, at: Duration) {
             let at = i64::try_from(at.as_nanos()).unwrap_or(i64::MAX);
+            self.replay.arrive(at, &mut self.waiting);
             self.hearing.hear(at, &mut self.waiting);
             let mut full = false;
             self.waiting.retain(|beat| {
@@ -331,6 +358,10 @@ mod on {
             Ask::Samples(time, bytes, done) => {
                 let _ = done.send(ticking.hearing.give(time, &bytes));
             }
+            Ask::Os2l(time, bytes, done) => {
+                ticking.replay.give(time, &bytes);
+                let _ = done.send(());
+            }
         }
     }
 
@@ -340,6 +371,7 @@ mod on {
             routes
                 .route("/test/advance", post(advance))
                 .route("/test/beats", post(beats))
+                .route("/test/os2l", post(os2l))
                 .route(
                     "/test/samples",
                     post(samples).layer(DefaultBodyLimit::disable()),
@@ -412,7 +444,7 @@ mod on {
         let Some(asks) = &api.clock else {
             return StatusCode::NOT_FOUND.into_response();
         };
-        let Some(time) = first_sample(&uri) else {
+        let Some(time) = query_time(&uri) else {
             return (
                 StatusCode::BAD_REQUEST,
                 "the query is time=<ms>: the engine time of the first sample in milliseconds",
@@ -426,9 +458,26 @@ mod on {
         }
     }
 
-    /// The engine time of the first sample in nanoseconds: `time` of the query, in
-    /// milliseconds.
-    fn first_sample(uri: &Uri) -> Option<i64> {
+    /// `POST /test/os2l?time=<ms>`: the body is the bytes, as the top of this file says.
+    async fn os2l(State(api): State<Arc<Api>>, uri: Uri, body: Bytes) -> Response {
+        let Some(asks) = &api.clock else {
+            return StatusCode::NOT_FOUND.into_response();
+        };
+        let Some(time) = query_time(&uri) else {
+            return (
+                StatusCode::BAD_REQUEST,
+                "the query is time=<ms>: the engine time at which the bytes arrive in milliseconds",
+            )
+                .into_response();
+        };
+        match asks.os2l(time, body).await {
+            Ok(()) => StatusCode::OK.into_response(),
+            Err(error) => (StatusCode::INTERNAL_SERVER_ERROR, error.to_string()).into_response(),
+        }
+    }
+
+    /// An engine time in nanoseconds: `time` of the query, in milliseconds.
+    fn query_time(uri: &Uri) -> Option<i64> {
         let time = uri
             .query()?
             .split('&')

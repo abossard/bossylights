@@ -1,5 +1,6 @@
 // The reader of a recording of the real VirtualDJ over OS2L (VDJ-BEATS): `e2e/recordings/virtualdj-os2l.tsv`.
 // Each line of the file has the time in ms since 1970, a tab, and the bytes that VirtualDJ sent at that time, as a JSON string. The bytes hold one JSON event on each line.
+import { expect } from "@playwright/test";
 import { readFileSync } from "node:fs";
 
 /** The recording of VirtualDJ in the repository: 164 beats, a change of track, and a change from 126 to 135.84 beats a minute. */
@@ -40,4 +41,29 @@ export function readRecording(file = VIRTUALDJ_RECORDING): { beats: RecordedBeat
     if (master !== undefined && tempo !== undefined && (master !== last?.deck || tempo !== last.bpm)) tempos.push({ line, time, deck: master, bpm: tempo });
   }
   return { beats, tempos };
+}
+
+/** One line of the recording: its number, the time in ms since 1970, and the bytes that VirtualDJ sent at that time, as text. */
+export type RecordedBytes = { line: number; time: number; bytes: string };
+
+/** The bytes of each line of the recording in `file`, in the order of the file (VDJ-OS2L-LINK). */
+export function readBytes(file = VIRTUALDJ_RECORDING): RecordedBytes[] {
+  return readFileSync(file, "utf8")
+    .trimEnd()
+    .split("\n")
+    .map((row, index) => {
+      const [stamp, bytes] = row.split("\t");
+      return { line: index + 1, time: Number(stamp), bytes: JSON.parse(bytes) as string };
+    });
+}
+
+/**
+ * Gives the engine the bytes `bytes` of an OS2L connection as VirtualDJ sends them (VDJ-OS2L-LINK): `POST /test/os2l?time=<ms>`, a debug route of virtual time, beside `POST /test/beats`.
+ * The body is the bytes as UTF-8 text. `time` is the engine time in ms at which they arrive, with a fraction if it needs one. It is the stamp of each beat in them.
+ * The route runs no engine frame. Before each engine frame, of an advance or of a command, the engine gives the bytes up to the engine time of that frame to the decoder of the crate `os2l`, in the order they came.
+ */
+export async function giveOs2l(engine: string, bytes: string, time: number) {
+  const reply = await fetch(`http://${engine}/test/os2l?time=${time}`, { method: "POST", headers: { "content-type": "application/octet-stream" }, body: bytes });
+  const answer = await reply.text();
+  expect(reply.status, `the debug route takes the OS2L bytes at the engine time ${time}: ${answer}`).toBe(200);
 }

@@ -10,7 +10,19 @@
 //! sample, the anchor. Before each engine frame it asks for the beats: the analysis reads each
 //! block that ends by the engine time of that frame, and no other. The crate reads no device,
 //! no socket and no clock, so equal samples and equal engine times give equal beats.
+//!
+//! The bytes of an OS2L connection of VirtualDJ are the other input (VDJ-OS2L-LINK). A
+//! [`Connection`] gives the beats of the source VirtualDJ that its bytes hold, with the stamp
+//! of their arrival. In real time a [`Link`] listens on a TCP address, announces the Bonjour
+//! service `_os2l._tcp`, and gives each connection its bytes. In virtual time a [`Replay`]
+//! holds the bytes until their engine time, and no code opens a socket.
 #![forbid(unsafe_code)]
+
+mod link;
+mod virtualdj;
+
+pub use link::{Link, NAME, PORT, Sink};
+pub use virtualdj::{Connection, Replay};
 
 use audio::{Analyser, HOP, KICK_DELAY_MS, Parameters, RATE};
 use engine_core::{SourceBeat, TempoSource};

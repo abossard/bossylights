@@ -12,18 +12,24 @@
 //! `--show-locator <file>` the show file is the one that file names, and every Save as
 //! names its new file there.
 //!
+//! In real time the engine listens for VirtualDJ on TCP port 9996 and announces the Bonjour
+//! service `_os2l._tcp` with the name Bossylights (`beat_input::Link`). `--os2l <address>` and
+//! `--os2l-name <name>` give another address and another name: a port 0 is a free port. In
+//! virtual time no code opens a socket, and the two flags change nothing.
+//!
 //! A debug build started with `--clock virtual` runs the engine in virtual time
 //! (`clock.rs` of the library): no engine frame comes unless a command or the debug route
 //! `POST /test/advance` asks for it.
 
 #![forbid(unsafe_code)]
 
+use beat_input::{Link, NAME, PORT};
 use engine::{Engine, Lateness, TickFailed};
 use engine_core::{Counters, MAX_OUTPUTS, OutputNumber, Universes};
-use engine_server::Virtual;
 use engine_server::show::Source;
+use engine_server::{Virtual, Way};
 use std::fs::{File, TryLockError};
-use std::net::SocketAddr;
+use std::net::{Ipv4Addr, SocketAddr};
 use std::path::PathBuf;
 use std::process::exit;
 use std::thread;
@@ -32,7 +38,7 @@ use std::time::{Duration, Instant};
 #[path = "report_line.rs"]
 mod report_line;
 
-const USAGE: &str = "usage: bossylights-engine [--listen 127.0.0.1:7744] [--universes 8] [--fixtures <folder>] [--show <file> | --show-locator <file>]";
+const USAGE: &str = "usage: bossylights-engine [--listen 127.0.0.1:7744] [--universes 8] [--fixtures <folder>] [--show <file> | --show-locator <file>] [--os2l 0.0.0.0:9996] [--os2l-name Bossylights]";
 /// The flag only a debug build knows.
 #[cfg(debug_assertions)]
 const DEBUG_USAGE: &str = " [--clock virtual]";
@@ -52,6 +58,9 @@ struct Settings {
     fixtures: Option<PathBuf>,
     /// Where the show file is: the patch and the groups.
     show: Option<Source>,
+    /// Where VirtualDJ connects, and the name that the Bonjour service has.
+    os2l: SocketAddr,
+    os2l_name: String,
     /// A debug build only: the engine runs in virtual time.
     #[cfg(debug_assertions)]
     virtual_time: bool,
@@ -94,10 +103,12 @@ async fn run(settings: Settings) {
     });
     let _lock = early.unwrap_or_else(|| locked(listening.port()));
     // No outputs yet: a client adds them with `SetOutput`.
-    let (engine, sender, clock) = start(&settings).unwrap_or_else(|error| {
+    let (mut engine, sender, clock) = start(&settings).unwrap_or_else(|error| {
         eprintln!("bossylights-engine: the tick thread did not start: {error}");
         exit(1);
     });
+    // In virtual time the clock of the route has the beats: no socket opens.
+    let _link = open_link(&mut engine, settings.os2l, &settings.os2l_name);
     println!(
         "bossylights-engine listening on http://{listening}, {} universes",
         settings.universes.count()
@@ -133,6 +144,17 @@ fn start(settings: &Settings) -> std::io::Result<(Engine, engine::Sender, Option
             .map(|(engine, sender, clock)| (engine, sender, Some(clock)));
     }
     Engine::start(settings.universes).map(|(engine, sender)| (engine, sender, None))
+}
+
+/// The link to VirtualDJ, when the engine runs in real time. The desk works with no link: it
+/// says why on stderr.
+fn open_link(engine: &mut Engine, address: SocketAddr, name: &str) -> Option<Link> {
+    let beats = engine.beats()?;
+    Link::open(address, name, Way(beats))
+        .map_err(|error| {
+            eprintln!("bossylights-engine: no link to VirtualDJ on {address}: {error}")
+        })
+        .ok()
 }
 
 /// Holds the lock of `port` for as long as the process runs, or says who has it. Waits up
@@ -185,6 +207,8 @@ fn settings(args: &[String]) -> Result<Settings, String> {
         universes: Universes::DEFAULT,
         fixtures: None,
         show: None,
+        os2l: SocketAddr::from((Ipv4Addr::UNSPECIFIED, PORT)),
+        os2l_name: NAME.to_owned(),
         #[cfg(debug_assertions)]
         virtual_time: false,
     };
@@ -211,6 +235,12 @@ fn settings(args: &[String]) -> Result<Settings, String> {
             }
             "--show" => settings.show = Some(Source::File(PathBuf::from(value))),
             "--show-locator" => settings.show = Some(Source::Locator(PathBuf::from(value))),
+            "--os2l" => {
+                settings.os2l = value
+                    .parse()
+                    .map_err(|_| format!("not an address: {value}"))?;
+            }
+            "--os2l-name" => settings.os2l_name.clone_from(value),
             #[cfg(debug_assertions)]
             "--clock" => {
                 if value != "virtual" {

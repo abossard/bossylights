@@ -169,6 +169,7 @@ version = "0.0.0"
 dependencies = [
  "audio",
  "engine-core",
+ "os2l",
 ]
 
 [[package]]

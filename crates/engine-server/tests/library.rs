@@ -81,7 +81,18 @@ impl Drop for Running {
 async fn engine(args: &[&str]) -> (Running, Socket) {
     let mut running = Running(
         Command::new(env!("CARGO_BIN_EXE_bossylights-engine"))
-            .args(["--listen", "127.0.0.1:0"])
+            .args([
+                "--listen",
+                "127.0.0.1:0",
+                "--os2l",
+                "127.0.0.1:0",
+                "--os2l-name",
+                &format!(
+                    "Bossylights test {} {:?}",
+                    std::process::id(),
+                    std::thread::current().id()
+                ),
+            ])
             .args(args)
             .stdout(Stdio::piped())
             .spawn()

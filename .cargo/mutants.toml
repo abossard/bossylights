@@ -1,2 +1,9 @@
 # Mutants that no input can show, each with its reason. cargo mutants reads this file.
-exclude_re = []
+exclude_re = [
+    # A read returns the error kind Interrupted only when a signal handler without the restart flag runs on the thread that reads. The desk installs no signal handler. A test cannot install one in safe code, and a stop and continue of the process restart the read (tried). So the guard is never true, and the guard `false` gives the same answer for each input.
+    'link\.rs.*replace match guard error\.kind\(\) == ErrorKind::Interrupted with false in read',
+    # A socket reports a read error once, and the next read returns 0 bytes (tried with a reset: ConnectionReset, then 0 bytes). With the guard `true`, an error that is not Interrupted ends the thread one read later, with the same calls to the sink. The kind Interrupted never comes (see the line above). So the mutant gives the same answer for each input.
+    'link\.rs.*replace match guard error\.kind\(\) == ErrorKind::Interrupted with true in read',
+    # The kind Interrupted never comes (see the lines above), and an error that is not Interrupted ends the thread one read later with `continue` too. So `!=` gives the same answer as `==` for each input.
+    'link\.rs.*replace == with != in read',
+]

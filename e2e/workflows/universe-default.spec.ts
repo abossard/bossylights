@@ -1,4 +1,4 @@
-import { expect, GARAGE, test } from "../engine";
+import { expect, GARAGE, os2lFlags, test } from "../engine";
 import { spawn, type ChildProcess } from "node:child_process";
 import { createSocket } from "node:dgram";
 import { copyFileSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
@@ -58,7 +58,7 @@ const APPS: Array<{ name: string; start: (place: Place) => Promise<Started> }> =
   {
     name: "the engine program",
     start: async ({ show, adapters, network }) => {
-      const engine = spawn(programs()["bossylights-engine"], ["--listen", "127.0.0.1:0", "--fixtures", "crates/rig/tests/definitions", "--show", show], {
+      const engine = spawn(programs()["bossylights-engine"], ["--listen", "127.0.0.1:0", ...os2lFlags(), "--fixtures", "crates/rig/tests/definitions", "--show", show], {
         stdio: ["ignore", "pipe", "inherit"],
         env: { ...process.env, BOSSYLIGHTS_TEST_ADAPTERS: adapters, BOSSYLIGHTS_TEST_BROADCAST: network.broadcast },
       });

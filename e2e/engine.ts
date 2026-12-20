@@ -4,6 +4,7 @@
 // `npm run test:e2e -- --clock real` runs the same tests with the real-time clock (`scripts/e2e-run.mjs`).
 import { type BrowserContext, expect, test as base } from "@playwright/test";
 import { spawn } from "node:child_process";
+import { randomUUID } from "node:crypto";
 import { closeSync, copyFileSync, existsSync, fstatSync, mkdirSync, openSync, readdirSync, readSync } from "node:fs";
 import { createInterface } from "node:readline";
 import type { OutputKind } from "../ui/src/engine-api.ts";
@@ -190,12 +191,21 @@ function recorder(connection: Connection, clock: Clock, adapters: string, networ
   };
 }
 
+/** A name for the Bonjour service of one engine of a test: its own, so that it is not the name of the desk of the owner (Bossylights) and not the name of another engine (VDJ-OS2L-LINK). */
+export const newOs2lName = () => `Bossylights-test-${randomUUID()}`;
+
+/**
+ * The flags that give an engine of a test its own OS2L link (VDJ-OS2L-LINK, `decisions/beat-audio-and-song.md`): a free TCP port, which the system gives, and the Bonjour name `name`.
+ * The desk of the owner keeps port 9996 and the name Bossylights, so it can run with VirtualDJ during a test run. In virtual time no engine opens a socket.
+ */
+export const os2lFlags = (name = newOs2lName()) => ["--os2l", "127.0.0.1:0", "--os2l-name", name];
+
 /**
  * Starts the engine program on the show file `show`. It gives the address once the engine has opened the show and read the fixture library, and `stop`.
- * The engine has 8 universes, as the largest rig (Q7).
+ * The engine has 8 universes, as the largest rig (Q7). With the real-time clock it listens for VirtualDJ on a free port and announces the name `os2lName`.
  */
-async function start(program: string, show: string, adapters: string, network: Network, clockMode: ClockMode) {
-  const engine = spawn(program, [...(clockMode === "virtual" ? ["--clock", "virtual"] : []), "--listen", "127.0.0.1:0", "--universes", "8", "--fixtures", "crates/rig/tests/definitions", "--show", show], {
+async function start(program: string, show: string, adapters: string, network: Network, clockMode: ClockMode, os2lName = newOs2lName()) {
+  const engine = spawn(program, [...(clockMode === "virtual" ? ["--clock", "virtual"] : os2lFlags(os2lName)), "--listen", "127.0.0.1:0", "--universes", "8", "--fixtures", "crates/rig/tests/definitions", "--show", show], {
     stdio: ["ignore", "pipe", "inherit"],
     env: { ...process.env, BOSSYLIGHTS_TEST_ADAPTERS: adapters, BOSSYLIGHTS_TEST_BROADCAST: network.broadcast },
   });
@@ -222,6 +232,7 @@ export const test = base.extend<
   {
     clockMode: ClockMode;
     pictures: boolean;
+    os2lName: string;
     show: string;
     engine: string;
     openShow: (show: string) => Promise<string>;
@@ -239,6 +250,8 @@ export const test = base.extend<
   clockMode: [(process.env.BOSSYLIGHTS_CLOCK as ClockMode | undefined) ?? "virtual", { option: true }],
   /** A report run takes a picture of each step (`--pictures` of `scripts/e2e-run.mjs`, Q59). The other runs take none. */
   pictures: [process.env.BOSSYLIGHTS_PICTURES === "on", { option: true }],
+  /** The Bonjour name that the engine of this test announces for VirtualDJ with the real-time clock (VDJ-OS2L-LINK). Its port is free: the system gives it. */
+  os2lName: async ({}, use) => use(newOs2lName()),
   /** The engine program, built one time before the workers start (`programs.ts`). */
   program: [async ({}, use) => use(programs()["bossylights-engine"]), { scope: "worker" }],
   /**
@@ -274,8 +287,8 @@ export const test = base.extend<
     await use(show);
   },
   /** The address of this test's engine, once it has opened the garage rig and read the fixture library. */
-  engine: async ({ program, adapters, network, show, clockMode }, use) => {
-    const engine = await start(program, show, adapters, network, clockMode);
+  engine: async ({ program, adapters, network, show, clockMode, os2lName }, use) => {
+    const engine = await start(program, show, adapters, network, clockMode, os2lName);
     await use(engine.address);
     await engine.stop();
   },

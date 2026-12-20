@@ -20,6 +20,7 @@
 //! | `POST /test/advance` | a debug build in virtual time only: runs the engine frames of a time span (`clock.rs`) |
 //! | `POST /test/beats` | a debug build in virtual time only: beats of a tempo source for the clock, before the engine frames at their time (`clock.rs`) |
 //! | `POST /test/samples?time=<ms>` | a debug build in virtual time only: the samples of a sound for the audio input, read before the engine frames at their time (`clock.rs`) |
+//! | `POST /test/os2l?time=<ms>` | a debug build in virtual time only: the bytes of an OS2L connection of VirtualDJ, decoded before the engine frames at their time (`clock.rs`) |
 //! | `POST /test/add-folder` | a debug build: the body is the path of a folder, and the engine adds each audio file of it to the Song list, as `AddFolder` does (`songs.rs`) |
 //!
 //! The engine listens on `127.0.0.1` only: no other machine reaches it.
@@ -39,8 +40,10 @@ mod report_line;
 pub mod show;
 mod songs;
 mod update;
+mod way;
 
 pub use clock::Virtual;
+pub use way::Way;
 
 use axum::Router;
 use axum::extract::State;

@@ -1,8 +1,11 @@
 import type { Locator, Page } from "@playwright/test";
+import { spawn } from "node:child_process";
 import { copyFileSync, readFileSync } from "node:fs";
+import { connect as connectSocket, type Socket } from "node:net";
+import { createInterface } from "node:readline";
 import { isDeepStrictEqual } from "node:util";
 import type { Command } from "../../ui/src/engine-api.ts";
-import { framePeriod, query, send, sent } from "../api";
+import { framePeriod, pictureWhere, query, send, sent } from "../api";
 import { timeOf } from "../checks";
 import { recordCommands, sentBy } from "../commands";
 import { breakBeat, breakBeatAt, clickAt, CLICK_GAP_MS, clickTrack, giveSamples } from "../click-track";
@@ -10,6 +13,7 @@ import { type Clock, expect, test } from "../engine";
 import type { Frame } from "../frames";
 import { useLayout } from "../layout";
 import { afterEngine, afterFile } from "../settled";
+import { giveOs2l, readBytes, readRecording } from "../virtualdj";
 
 // BEAT-CLICK-TRACK (FR5, DP5): the crate `beat-input` gives the clock the beats of the sound that the engine hears, with the tempo source Audio.
 // In virtual time no audio device is open. The test gives the engine the samples of the sound click_120 by engine time (`e2e/click-track.ts`): a kick on each beat of 120 beats a minute.
@@ -28,6 +32,18 @@ import { afterEngine, afterFile } from "../settled";
 // A Wave on the Strobe, which the desk has no control to play (as in TEMPO-TAP), goes at the tempo of the kicks of click_120 and not at the tempo 60 that the operator typed: the beats of Audio drive FX with the switch off.
 // The first run turns the switch on and saves the show, the second run leaves it off and saves the show. A new engine opens each file: the switch shows the same value, and the press on the button shows it:
 // with the switch on the cue stack starts on the next click, and with the switch off it starts at once.
+
+// VDJ-OS2L-LINK (FR5, DP5): the desk listens for VirtualDJ on TCP port 9996 and announces the Bonjour service `_os2l._tcp`, as the QLC+ fork does. The bytes of the connection go to the decoder of the crate `os2l`:
+// a beat message is a beat of the source VirtualDJ with its stamp as its time, its bpm as its tempo, and its change and pos, and a song message is the tempo of the song.
+// In virtual time no code opens a socket: the test gives the bytes of `e2e/recordings/virtualdj-os2l.tsv` by engine time (`giveOs2l` of `e2e/virtualdj.ts`, `POST /test/os2l?time=<ms>`).
+// The recording has beat messages and `subscribed` messages and no song message, so the test adds a song message with the tempo of the master deck at each line where that tempo changes.
+// The operator records a cue stack with the UV wash, types the tempo 60 and selects VirtualDJ. The tempo stays 60 until the bytes come. The tempo of the first song message, 125.996948, is then the tempo of the clock.
+// The first beat message has bpm 126 and change: the grid has a beat at its stamp, and the tempo is 126, not the 127.66 of the time between the first 2 beats. At the change of track (pos 1) and at the change of tempo (pos 54, bpm 135.84)
+// the operator gives the button Start Beat: the DMX frame of the look is on the next beat of the grid, or on the beat with change if it comes first. Then Start Bar: the look waits through the beat before the bar and starts on the beat
+// with pos 4 and pos 56, the next multiple of 4. The test checks the frames of the output (debug mode and the frame log) and the tempo of the clock, as the test VDJ-BEATS of `exec-grid.spec.ts` does for the debug route `POST /test/beats`.
+// With the real-time clock a second test checks the service. The port and the name come from the flags `--os2l <address>` and `--os2l-name <name>` of the engine: the desk keeps port 9996 and the name Bossylights,
+// and the engine of each test gets a free port and its own name (`os2lFlags` of `e2e/engine.ts`), so a desk of the owner with VirtualDJ runs during a test run. The test browses with `dns-sd -B _os2l._tcp`, resolves its own name with `dns-sd -L`,
+// and sends the bytes of a connection to the port that the service names.
 
 const OUTPUT = 12;
 
@@ -617,4 +633,247 @@ test("Execute has the choice BPM range beside the Tempo source, with 72 to 144 a
   await expectChoice(execute, "BPM range", RANGES, FAST_RANGE);
   const kept = await passesInBreak(reopened);
   expect(Math.round(kept), `the show file keeps 100 to 200: the Wave makes one pass on each beat of break_174 again: ${kept} passes in ${PASS_BEATS} beats`).toBe(Math.round(whole));
+});
+
+/** One frame of the output at 60 frames a second, in ms. */
+const FRAME_MS = 1000 / 60;
+
+/** The grid of the engine at the engine time `t` of a frame: the beat count and the tempo in beats a minute. */
+type Beats = { t: number; beat: number; bpm: number };
+
+/** The operator presses Tap. While the source is VirtualDJ the clock drops the tap, but the command runs 1 engine frame at the engine time now: a wake. It gives the grid at that frame. */
+async function tapped(desk: Desk, tap: Locator): Promise<Beats> {
+  expect(await operated(desk, () => tap.click()), "a press on Tap sends one tap").toEqual(["TapTempo"]);
+  const t = await desk.clock.now();
+  const { beat, bpm } = (await query(desk.engine)).state.clock;
+  return { t, beat, bpm };
+}
+
+/** The engine time of the next beat of the grid `now`, after the time `now.t`. */
+const nextBeat = (now: Beats) => now.t + ((Math.floor(now.beat) + 1 - now.beat) * 60_000) / now.bpm;
+
+/** Checks the grid `now` after a press: the tempo is `bpm` beats a minute, and the grid has a beat at the engine time `time`. */
+function expectBeatAt(now: Beats, time: number, bpm: number) {
+  expect(now.bpm, `the tempo is ${bpm} beats a minute`).toBeCloseTo(bpm, 2);
+  const beat = now.beat - ((now.t - time) * bpm) / 60_000;
+  expect(Math.abs(beat - Math.round(beat)), `the grid has a beat at ${time} ms`).toBeLessThanOrEqual(1e-5);
+}
+
+/**
+ * The output sends `from` from its frame `first` on, until a cue stack starts in the first frame at or after an engine time from `earliest` to `latest`. 40 ms before `earliest` the output
+ * still sends `from`, and 60 ms after `latest` it sends `to`. The first frame that is not `from` sends `to` in all channels, and each frame after it too. This frame is not before `earliest`,
+ * and it is not later than the first frame at or after `latest`. It gives the count of the frames of the output until now, for the next check.
+ */
+async function expectStartIn(desk: Desk, first: number, earliest: number, latest: number, from: Lit, to: Lit) {
+  await toTime(desk.clock, earliest - 40);
+  expect((await litAt(desk.engine)).lit, "the output 40 ms before the beat").toEqual(from);
+  await toTime(desk.clock, latest + 60);
+  expect((await litAt(desk.engine)).lit, "the output after the beat").toEqual(to);
+  const rows = desk.output().slice(first).map((frame) => ({ t: timeOf(frame), lit: litOf(frame.channels) }));
+  const at = rows.findIndex((row) => !isDeepStrictEqual(row.lit, from));
+  expect(at, "the output waited for the beat").toBeGreaterThan(0);
+  expect(rows.slice(at).every((row) => isDeepStrictEqual(row.lit, to)), `the first frame that is not ${JSON.stringify(from)} and each frame after it send ${JSON.stringify(to)}`).toBe(true);
+  expect(rows[at].t, "the first frame of the cue stack is not before the beat").toBeGreaterThanOrEqual(earliest - 0.01);
+  expect(rows[at].t - latest, "the first frame of the cue stack is on the beat, or in the frame after").toBeLessThan(FRAME_MS + 0.01);
+  return desk.output().length;
+}
+
+/**
+ * The 2 changes in the recording of VirtualDJ. `line` is the line of the beat with `change`, and `pos` is its place in the song. `songLine` is the line of the tempo of the song before it.
+ * `bpm` is the tempo of the beats after the change, and `bar` is the pos of the next first beat of a bar: the next multiple of 4.
+ * `atOnce`: the next beat of the grid before the change comes more than 1 frame after the beat with `change`, so the DMX frame in which the cue stack starts shows that the grid moved at once.
+ */
+type Change = { what: string; line: number; pos: number; songLine: number; bpm: number; bar: number; atOnce: boolean };
+
+const CHANGES: Change[] = [
+  { what: "the change of track", line: 165, pos: 1, songLine: 163, bpm: 126, bar: 4, atOnce: false },
+  { what: "the change of tempo", line: 324, pos: 54, songLine: 322, bpm: 135.84, bar: 56, atOnce: true },
+];
+
+/** The song message of OS2L with the tempo `bpm` of the song: `{"evt":"song","bpm":125.996948}`. The recording has none (VDJ-OS2L-LINK). */
+const songMessage = (bpm: number) => JSON.stringify({ evt: "song", bpm });
+
+test("With the tempo source VirtualDJ and the OS2L bytes of the recording by engine time, the tempo of the song is the tempo of the clock before the first beat, the beat messages give the grid and the tempo, and a button with Start Beat starts in the DMX frame on the next beat and with Start Bar on the next bar, at the change of track and at the change of tempo", { tag: ["@VDJ-OS2L-LINK"] }, async ({ page, engine, clock, frames, network }) => {
+  const device = await network.plug("Strip");
+  const output = () => frames().filter((frame) => frame.device === device.name);
+  await page.goto(`/?engine=ws://${engine}/api`);
+  await expect(page.getByTestId("status")).toHaveText("connected");
+  await recordCommands(page);
+
+  // The output of OUT-DDP at 60 frames a second, in debug mode. The output is at rest.
+  expect(await send(engine, { SetOutput: { output: OUTPUT, kind: { Ddp: { address: device.address, color: "Rgbw" } }, universes: { first: 1, count: 1 }, rate: "60" } })).toBe("Accepted");
+  const debug = await debugOf(page, device.address);
+  await expectOutput(engine, debug, REST);
+  const desk: Desk = { page, engine, clock, debug, output };
+
+  // Record the UV wash at full: Cue stack 1 runs. Press its button to stop it.
+  const execute = page.getByRole("region", { name: "Execute", exact: true });
+  await recordCue(page, engine, debug, "UV wash", 100, UV_FULL);
+  const stack = execute.getByRole("button", { name: named("Cue stack 1") });
+  await toggle(stack, false);
+  await expectOutput(engine, debug, REST);
+
+  // The operator selects Number and types the tempo 60. Then the operator selects VirtualDJ. VirtualDJ sent nothing yet, so the tempo stays 60.
+  const tempo = execute.getByRole("spinbutton", { name: "Tempo", exact: true });
+  const tap = execute.getByRole("button", { name: "Tap", exact: true });
+  await setField(tempo, 60);
+  await expect(tempo).toHaveValue("60");
+  await afterEngine(async () => (await query(engine)).state.clock.bpm).toBe(60);
+  await selectSource(desk, execute, "VirtualDJ");
+  expect((await tapped(desk, tap)).bpm, "VirtualDJ sent nothing yet: the tempo stays 60").toBeCloseTo(60, 6);
+
+  // The recording of the real VirtualDJ: 493 lines, 164 beat messages with their bpm, pos and change, and the others are `subscribed` messages that the decoder skips.
+  // The tempo of the song is the get_bpm value of the master deck: deck 1 at the start, deck 2 from the change of track on, and the new value of deck 2 at the change of tempo.
+  const { beats, tempos } = readRecording();
+  const lines = readBytes();
+  expect(lines).toHaveLength(493);
+  expect(beats).toHaveLength(164);
+  expect(tempos.map(({ line, deck, bpm }) => [line, deck, bpm])).toEqual([[1, "1", 125.996948], [163, "2", 125.996948], [322, "2", 135.837051], [493, "2", 102.091019]]);
+  expect(beats.filter(({ change }) => change).map(({ line, pos, bpm }) => [line, pos, bpm])).toEqual([[3, 0, 126], [165, 1, 126], [324, 54, 135.84]]);
+  expect(beats[1].time - beats[0].time).toBe(470);
+
+  // VirtualDJ sends the recording from now on: the first line comes 500 ms after now. The bytes of each line come at the time of the line. The song message with the tempo of the master deck comes after the bytes of its line.
+  // The route runs no engine frame: the frame count and the clock stay. The engine gives the bytes to the decoder at a wake, and not before.
+  const shift = (await clock.now()) + 500 - tempos[0].time;
+  const songAt = new Map(tempos.map(({ line, bpm }) => [line, bpm]));
+  const before = (await query(engine)).state;
+  for (const { line, time, bytes } of lines) await giveOs2l(engine, songAt.has(line) ? `${bytes}\n${songMessage(songAt.get(line)!)}` : bytes, time + shift);
+  // After the recording come 3 beat messages of stock VirtualDJ, which has no bpm and no pos in them: with change, with no change 500 ms later, and with change 900 ms after that.
+  const stockAt = shift + Math.max(beats.at(-1)!.time, tempos.at(-1)!.time) + 3000;
+  const stock = [{ at: 0, bytes: '{"evt":"beat","change":true}' }, { at: 500, bytes: '{"evt":"beat"}' }, { at: 1400, bytes: '{"evt":"beat","change":true}' }];
+  for (const { at, bytes } of stock) await giveOs2l(engine, bytes, stockAt + at);
+  const after = (await query(engine)).state;
+  expect(after.frame, "the route runs no engine frame").toBe(before.frame);
+  expect(after.clock, "the clock applies a beat at a wake, and not before").toEqual(before.clock);
+  const vdj = beats.map((beat) => ({ ...beat, time: beat.time + shift }));
+  const songs = tempos.map((song) => ({ ...song, time: song.time + shift }));
+
+  // Before the first beat the tempo of the song is the tempo of the clock: 125.996948 beats a minute, and not 60.
+  await toTime(clock, songs[0].time + 20);
+  expect((await tapped(desk, tap)).bpm, "the tempo of the first song message is the tempo of the clock").toBeCloseTo(tempos[0].bpm, 2);
+
+  // The first beat has change and bpm 126: the grid has a beat at its stamp at once, and the tempo is 126. The second beat comes 470 ms later, which is 127.66 beats a minute:
+  // the tempo stays the bpm of the beat, 126.
+  await toTime(clock, vdj[0].time + 35);
+  expectBeatAt(await tapped(desk, tap), vdj[0].time, 126);
+  await toTime(clock, vdj[1].time + 35);
+  expect((await tapped(desk, tap)).bpm, "the tempo is the bpm of the beat, and not the time between the beats").toBeCloseTo(126, 2);
+
+  for (const row of CHANGES) {
+    const at = vdj.findIndex(({ line }) => line === row.line);
+    const change = vdj[at];
+    const bar = vdj.slice(at).find(({ pos }) => pos % 4 === 0)!;
+    const beforeBar = vdj[vdj.indexOf(bar) - 1];
+    const song = songs.find(({ line }) => line === row.songLine)!;
+    expect([change.change, change.pos, change.bpm, bar.pos, beforeBar.pos], `${row.what} in the recording`).toEqual([true, row.pos, row.bpm, row.bar, row.bar - 1]);
+    expect(song.time, `${row.what}: the song message comes after the beat before the change, and before the beat with change`).toBeGreaterThan(vdj[at - 1].time);
+    expect(song.time).toBeLessThan(change.time - 100);
+
+    // START BEAT: the operator gives the button Start Beat and presses it after the song message, before the beat with change. The song message after 2 beats changes nothing: the tempo stays 126.
+    // The cue stack starts in the first frame on the next beat of the grid: the beat of the grid before the change, or the beat with change if it comes first. Then the grid has a beat at the stamp of the beat with change, and the tempo is its bpm.
+    await setStart(execute, "Cue stack 1", "Beat");
+    await toTime(clock, song.time + 20);
+    const pressed = output().length;
+    await operated(desk, () => stack.click());
+    const old = { t: await clock.now(), ...(await query(engine)).state.clock };
+    expect(old.bpm, `${row.what}: the song message after 2 beats changes nothing`).toBeCloseTo(126, 2);
+    const next = nextBeat(old);
+    expect(change.time - next, `${row.what}: the next beat of the grid is not more than 35 ms before the beat with change`).toBeLessThanOrEqual(LOCKED_MS);
+    if (row.atOnce) expect(next - change.time, `${row.what}: the next beat of the grid before the change comes more than 1 frame after the beat with change`).toBeGreaterThan(FRAME_MS);
+    const onBeat = Math.min(next, change.time);
+    await expectStartIn(desk, pressed, onBeat, onBeat, REST, UV_FULL);
+    expectBeatAt(await tapped(desk, tap), change.time, row.bpm);
+    await expect(stack).toHaveAttribute("aria-pressed", "true");
+    await expectLit(debug, UV_FULL);
+    await toggle(stack, false);
+    await expectOutput(engine, debug, REST);
+
+    // START BAR: the operator gives the button Start Bar and presses it after the beat with change. On the beat before the bar the cue stack does not start: its pos is not a multiple of 4.
+    // After it the tempo is the bpm of the beats, and a beat of the grid is in 35 ms of the beat at the next multiple of 4. The cue stack starts in the first frame on this beat of the grid, or on the beat of VirtualDJ if it comes first.
+    await setStart(execute, "Cue stack 1", "Bar");
+    const barPressed = output().length;
+    await operated(desk, () => stack.click());
+    await toTime(clock, beforeBar.time + 60);
+    const onBefore = await tapped(desk, tap);
+    expect((await litAt(engine)).lit, `${row.what}: pos ${beforeBar.pos} is not the first beat of a bar`).toEqual(REST);
+    expect(onBefore.bpm, `${row.what}: the tempo is the bpm of the beats`).toBeCloseTo(row.bpm, 2);
+    const crossing = nextBeat(onBefore);
+    expect(Math.abs(crossing - bar.time), `${row.what}: a beat of the grid is in 35 ms of pos ${bar.pos}`).toBeLessThanOrEqual(LOCKED_MS);
+    await expectStartIn(desk, barPressed, Math.min(crossing, bar.time), Math.max(crossing, bar.time), REST, UV_FULL);
+    await expect(stack).toHaveAttribute("aria-pressed", "true");
+    await expectLit(debug, UV_FULL);
+    await toggle(stack, false);
+    await expectOutput(engine, debug, REST);
+  }
+
+  // The last song message, with 102.091019 when deck 2 stops, has no beat after it. It comes after 2 beats, so the tempo stays the bpm of the last beats: 135.84.
+  await toTime(clock, songs.at(-1)!.time + 100);
+  expect((await tapped(desk, tap)).bpm, "the last song message changes nothing").toBeCloseTo(135.84, 2);
+
+  // A beat message with no bpm: the grid has a beat at its stamp. The first one comes more than 2 s after the last beat, so the tempo stays 135.84. The second has no change and comes 500 ms after the first:
+  // the tempo is the time between them as 1 beat, 120. The third has change and comes 900 ms after the second: it does not take the time from the beat before, so the tempo stays 120 and is not 66.67.
+  await toTime(clock, stockAt + 35);
+  expectBeatAt(await tapped(desk, tap), stockAt, 135.84);
+  await toTime(clock, stockAt + 500 + 35);
+  expectBeatAt(await tapped(desk, tap), stockAt + 500, 120);
+  await toTime(clock, stockAt + 1400 + 35);
+  expectBeatAt(await tapped(desk, tap), stockAt + 1400, 120);
+});
+
+/** Runs `dns-sd` with `args`, gives the first value that `found` takes from a line of its output, and ends it. The wait is for the line: the test ends on it. */
+async function dnsSd<T>(args: string[], found: (line: string) => T | undefined): Promise<T> {
+  const child = spawn("dns-sd", args, { stdio: ["ignore", "pipe", "inherit"] });
+  try {
+    return await new Promise<T>((done, failed) => {
+      child.on("error", failed);
+      child.on("exit", (code) => failed(new Error(`dns-sd ${args.join(" ")} ended with code ${code} before it showed the line`)));
+      createInterface({ input: child.stdout! }).on("line", (line) => {
+        const value = found(line);
+        if (value !== undefined) done(value);
+      });
+    });
+  } finally {
+    child.kill();
+  }
+}
+
+/** Opens a TCP connection to the port `port` of this computer, as VirtualDJ does. */
+const linkTo = (port: number) =>
+  new Promise<Socket>((opened, failed) => {
+    const socket = connectSocket(port, "127.0.0.1", () => opened(socket));
+    socket.once("error", failed);
+  });
+
+test.describe("with the real-time clock", () => {
+  test.use({ clockMode: "real" });
+
+  test("The engine announces the Bonjour service _os2l._tcp with the name of its flag and listens on the port of the service. The bytes of a connection to that port reach the clock with the tempo source VirtualDJ: a song message gives its tempo, and a beat message gives its bpm", { tag: ["@VDJ-OS2L-LINK"] }, async ({ page, engine, os2lName }) => {
+    await page.goto(`/?engine=ws://${engine}/api`);
+    await expect(page.getByTestId("status")).toHaveText("connected");
+
+    // The operator selects VirtualDJ in Execute.
+    const execute = page.getByRole("region", { name: "Execute", exact: true });
+    await choose(execute, "Tempo source", "VirtualDJ");
+    await expectChoice(execute, "Tempo source", SOURCES, "VirtualDJ");
+    await pictureWhere(engine, ({ state }) => state.clock.selected === "VirtualDJ");
+
+    // VirtualDJ with os2lDirectIp on Auto browses _os2l._tcp, resolves the name and connects to its port. `dns-sd` does the same here, for the name of this engine:
+    // other engines and the desk of the owner announce their own names, and each engine of a test has a free port.
+    const domain = await dnsSd(["-B", "_os2l._tcp"], (line) => {
+      const added = /\bAdd\s+\d+\s+\d+\s+(\S+)\s+_os2l\._tcp\.\s+(.+)$/.exec(line);
+      return added?.[2] === os2lName ? added[1] : undefined;
+    });
+    const port = await dnsSd(["-L", os2lName, "_os2l._tcp", domain], (line) => /can be reached at \S+:(\d+) /.exec(line)?.[1]);
+    const link = await linkTo(Number(port));
+    try {
+      // The bytes of the connection: a song message with the tempo 90, then the first beat message of the recording (bpm 126, change, pos 0). The clock has the tempo of each in turn.
+      const beat = readBytes().find(({ bytes }) => bytes.includes('"evt":"beat"'))!.bytes;
+      link.write(songMessage(90));
+      await pictureWhere(engine, ({ state }) => Math.abs(state.clock.bpm - 90) < 0.01);
+      link.write(beat);
+      await pictureWhere(engine, ({ state }) => Math.abs(state.clock.bpm - 126) < 0.01);
+    } finally {
+      link.destroy();
+    }
+  });
 });
