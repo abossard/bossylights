@@ -1,7 +1,6 @@
 use std::io::Read;
 use std::process::{Child, ExitStatus};
 use std::thread::{self, JoinHandle};
-use std::time::Duration;
 
 /// An engine process, killed when the test ends however it ends. A thread reads its
 /// stderr all the time: an engine that waits for the machine's engine slot writes a line
@@ -30,12 +29,7 @@ impl Drop for Running {
 
 /// The exit status, once the engine ended.
 pub(super) fn exited(Running(engine, _): &mut Running) -> ExitStatus {
-    loop {
-        if let Some(status) = engine.try_wait().unwrap() {
-            return status;
-        }
-        thread::sleep(Duration::from_millis(50)); // poll
-    }
+    engine.wait().unwrap()
 }
 
 /// All the engine wrote to stderr, once it ended.

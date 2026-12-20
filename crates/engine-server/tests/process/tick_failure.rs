@@ -14,7 +14,6 @@ use std::io::{self, BufRead, BufReader, Read, Write};
 use std::net::SocketAddr;
 use std::process::{Command, Stdio};
 use std::thread;
-use std::time::Duration;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::{TcpListener, TcpStream, UdpSocket};
 use tokio::sync::mpsc;
@@ -64,9 +63,10 @@ fn stepped(universes: Universes) -> io::Result<(Engine, engine::Sender)> {
         let mut trigger = [0];
         if io::stdin().read_exact(&mut trigger).is_ok() {
             wakes.fail_tick();
-            while !life.failed() {
-                thread::sleep(Duration::from_millis(1)); // poll the published failure
-            }
+            // No wake comes again once the tick thread ended, and it ends after it published the
+            // failure.
+            while wakes.wake().is_ok() {}
+            assert!(life.failed());
             println!("{FAILED}");
         }
     });

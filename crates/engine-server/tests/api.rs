@@ -777,9 +777,7 @@ async fn a_stop_ends_the_wait_for_a_half_request_and_hands_no_frame_after_it() {
     }
     let mut frame = [0; 512];
     frame[0] = 200;
-    while !heard.lock().unwrap().contains(&frame) {
-        tokio::time::sleep(Duration::from_millis(1)).await; // poll
-    }
+    block_in_place(|| common::heard_until(&heard, |frames| frames.contains(&frame)));
 
     let mut h = TcpStream::connect(address).await.unwrap();
     h.write_all(b"G").await.unwrap();

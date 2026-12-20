@@ -16,7 +16,7 @@ use std::net::SocketAddr;
 use std::os::fd::AsRawFd;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Condvar, Mutex, PoisonError};
 use std::thread;
 use std::time::Duration;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
@@ -34,27 +34,57 @@ pub type Socket = WebSocketStream<MaybeTlsStream<TcpStream>>;
 /// Every complete message the fake adapter got, in order: its 512 channels.
 pub type Heard = Arc<Mutex<Vec<[u8; 512]>>>;
 
+/// What a fake port tells the waits of the tests: it heard a message, or its stop was set
+/// ([`stop`]). All fake ports share it: a wait looks again at its own condition each time.
+static CHANGED: (Mutex<()>, Condvar) = (Mutex::new(()), Condvar::new());
+
+/// Tells each wait that a fake port changed. A wait looks at its condition while it holds the
+/// lock, so it cannot miss a change that comes after it looked.
+fn changed() {
+    let _held = CHANGED.0.lock().unwrap_or_else(PoisonError::into_inner);
+    CHANGED.1.notify_all();
+}
+
+/// Waits until `done` is true. `done` reads what a fake port changed, and does not wait.
+fn until(done: impl Fn() -> bool) {
+    let mut held = CHANGED.0.lock().unwrap_or_else(PoisonError::into_inner);
+    while !done() {
+        held = CHANGED.1.wait(held).unwrap_or_else(PoisonError::into_inner);
+    }
+}
+
+/// Waits until `done` is true for the messages that the fake adapter got. Each new message
+/// wakes it.
+pub fn heard_until(heard: &Heard, done: impl Fn(&[[u8; 512]]) -> bool) {
+    until(|| done(&heard.lock().unwrap()));
+}
+
+/// Sets `stop`, which ends the threads of the fake ports that read with it, and wakes the one
+/// that nobody reads.
+pub fn stop(stop: &AtomicBool) {
+    stop.store(true, Ordering::Relaxed);
+    changed();
+}
+
 /// Label 3, "get widget parameters", no user memory (API p.3), as the port thread asks it
 /// at each new port.
 const ASKED: [u8; 7] = [0x7E, 3, 2, 0, 0, 0, 0xE7];
 
 /// Reads the test's end of the fake port and keeps the channels of every full message.
 /// With no `heard`, nobody reads it once the widget answered: the port fills up and stays
-/// full. A widget that `answers` break, mark and rate answers each label 3 request with
-/// them.
+/// full, and the thread waits for the stop ([`stop`]). A widget that `answers` break, mark
+/// and rate answers each label 3 request with them.
 fn listen(mut end: TTYPort, heard: Option<Heard>, stop: Arc<AtomicBool>, answers: Option<[u8; 3]>) {
-    if heard.is_none()
-        && let Some(settings) = answers
-    {
-        answer_first_ask(&mut end, &stop, settings);
-    }
+    let Some(heard) = heard else {
+        if let Some(settings) = answers {
+            answer_first_ask(&mut end, &stop, settings);
+        }
+        until(|| stop.load(Ordering::Relaxed));
+        return;
+    };
     let mut bytes = Vec::new();
     let mut chunk = [0; MESSAGE];
     while !stop.load(Ordering::Relaxed) {
-        let Some(heard) = &heard else {
-            thread::sleep(Duration::from_millis(20)); // poll
-            continue;
-        };
         if let Ok(n) = end.read(&mut chunk) {
             bytes.extend_from_slice(&chunk[..n]);
         }
@@ -76,6 +106,7 @@ fn listen(mut end: TTYPort, heard: Option<Heard>, stop: Arc<AtomicBool>, answers
                     .lock()
                     .unwrap()
                     .push(bytes[5..5 + 512].try_into().unwrap());
+                changed();
                 bytes.drain(..MESSAGE);
             } else {
                 bytes.drain(..1);
@@ -168,10 +199,12 @@ pub fn open_virtual(heard: Option<Heard>, stop: Arc<AtomicBool>) -> Open {
     })
 }
 
+/// The device, once its widget answered label 3. The port thread of the device stores the answer
+/// and tells nobody, so this yields until it shows ([`DmxUsbPro::open_virtual`] waits the same way).
 fn ready_usb(find: Find) -> std::io::Result<Box<dyn Device>> {
     let device = DmxUsbPro::open(find)?;
     while device.reading().settings().is_none() {
-        thread::sleep(Duration::from_millis(1)); // poll
+        thread::yield_now();
     }
     Ok(Box::new(device))
 }

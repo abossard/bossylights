@@ -36,9 +36,10 @@ struct Desk {
     wakes: Wakes,
     heard: Heard,
     stop: Arc<AtomicBool>,
-    /// Frames handed to the adapter so far, and those of them dropped: its thread had
-    /// no spare box.
+    /// Frames handed to the adapter so far, those of them that came back, and those of them
+    /// dropped: its thread had no spare box.
     handed: usize,
+    came: usize,
     dropped: usize,
     zero: Duration,
 }
@@ -113,6 +114,7 @@ impl Desk {
             heard,
             stop,
             handed: 0,
+            came: 0,
             dropped: 0,
             zero: Duration::ZERO,
         };
@@ -146,10 +148,12 @@ impl Desk {
                     due,
                     ..
                 } => {
+                    self.came += 1;
                     self.dropped += 1;
                     dropped.push(due);
                 }
-                Event::Came { .. } | Event::Counted { .. } => {}
+                Event::Came { .. } => self.came += 1,
+                Event::Counted { .. } => {}
             }
         }
         (due_now, dropped)
@@ -161,17 +165,21 @@ impl Desk {
 
     /// Lets a wake through at `ms`. What the PAR shows in the frame it handed the
     /// adapter then, once it is on the wire; `None` if the adapter was not due or
-    /// dropped it. A frame the adapter's thread dropped is counted by a later wake:
-    /// until every frame is heard or dropped, wakes at `ms` again (nothing is due).
+    /// dropped it. A frame the adapter's thread dropped is counted by a later wake: once
+    /// the adapter's thread is done with every frame, wakes at `ms` again (nothing is due)
+    /// until each frame came back, then waits until the fake adapter heard each frame
+    /// that was not dropped.
     async fn at(&mut self, ms: u64) -> Option<[u8; 3]> {
         let at = self.time(ms);
         assert_eq!(block_in_place(|| self.wakes.wake_at(at)).unwrap(), at);
         let (due, mut dropped) = self.count_at(at);
-        while self.heard.lock().unwrap().len() + self.dropped < self.handed {
-            tokio::time::sleep(Duration::from_millis(1)).await; // poll
+        while self.came < self.handed {
+            block_in_place(|| self.wakes.written()).unwrap();
             assert_eq!(block_in_place(|| self.wakes.wake_at(at)).unwrap(), at);
             dropped.extend(self.count_at(at).1);
         }
+        let sent = self.handed - self.dropped;
+        block_in_place(|| common::heard_until(&self.heard, |frames| frames.len() >= sent));
         let served = due.is_some_and(|due| !dropped.contains(&due));
         let last = self
             .heard

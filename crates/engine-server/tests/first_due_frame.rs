@@ -20,7 +20,6 @@ use engine_core::{Outcome, Rate, Universes};
 use serde_json::{Value, json};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::thread;
 use std::time::Duration;
 use tokio::net::UdpSocket;
 use tokio::task::block_in_place;
@@ -299,7 +298,7 @@ async fn a_full_adapter_queue_drops_the_frame_and_does_not_hold_the_output_besid
         // Each frame handed to the adapter comes back before the next is due, however late
         // its thread runs: wakes at the same time hand nothing new and bring outcomes back.
         while seen.came[1].len() < seen.handed[1].len() {
-            thread::sleep(Duration::from_millis(2)); // poll: the output's thread takes the frame
+            block_in_place(|| wakes.written()).unwrap();
             block_in_place(|| wakes.wake_at(now)).unwrap();
             seen.take(&mut wakes);
         }
@@ -345,5 +344,5 @@ async fn a_full_adapter_queue_drops_the_frame_and_does_not_hold_the_output_besid
         }
     }
     send(&mut socket, &json!("Stop")).await;
-    stop.store(true, Ordering::Relaxed);
+    common::stop(&stop);
 }

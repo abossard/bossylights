@@ -1,7 +1,8 @@
 //! No test of this crate waits for a time that no requirement gives. These tests read the source of each
-//! Rust file under `tests/`: no deadline from the clock of the computer, no `recv_timeout`, no read time that
-//! is a limit, and each hardware check with `--wait 0`. The tests of the named files run in virtual time and
-//! wait for the frame or the answer that they check. So a slow run waits and does not fail.
+//! Rust file under `tests/`: no sleep, no deadline from the clock of the computer, no `recv_timeout`, no read
+//! time that is a limit, and each hardware check with `--wait 0`. A test waits for the event that it checks: a
+//! frame, an answer, a signal of the fake port. The tests of the named files also run in virtual time. So a
+//! slow run waits and does not fail.
 //! This file passes its own rules: it builds each pattern from pieces, so it never matches its own text.
 //! Each test target of this crate has this module. So a change of a file under `tests/` runs the scan.
 
@@ -90,15 +91,20 @@ fn rust_files(dir: &Path, found: &mut Vec<PathBuf>) {
 
 /// The code of each Rust file in `tests/` of this crate, also in its folders.
 fn sources() -> Vec<Source> {
+    sources_in(Path::new(TESTS))
+}
+
+/// The code of each Rust file under `folder`, also in its folders.
+fn sources_in(folder: &Path) -> Vec<Source> {
     let mut paths = Vec::new();
-    rust_files(Path::new(TESTS), &mut paths);
+    rust_files(folder, &mut paths);
     paths.sort();
-    assert!(!paths.is_empty(), "{TESTS} has Rust files");
+    assert!(!paths.is_empty(), "{} has Rust files", folder.display());
     paths
         .iter()
         .map(|path| Source {
             name: path
-                .strip_prefix(TESTS)
+                .strip_prefix(folder)
                 .unwrap()
                 .to_string_lossy()
                 .replace('\\', "/"),
@@ -433,6 +439,14 @@ fn seconds_of_the_clock(code: &str) -> Vec<String> {
     at.into_iter().map(|found| snippet(code, found)).collect()
 }
 
+/// Each call of a sleep in the code, a poll as well: the text from the call.
+fn waits_on_the_clock(code: &str) -> Vec<String> {
+    calls(code, &[WAIT_ON_THE_CLOCK], true)
+        .into_iter()
+        .map(|(at, _)| snippet(code, at))
+        .collect()
+}
+
 /// Asserts that `findings` has no line. A finding is `file: text`.
 fn assert_none(findings: Vec<String>, what: &str) {
     assert!(findings.is_empty(), "{what}:\n{}", findings.join("\n"));
@@ -509,7 +523,32 @@ fn each_hardware_check_gets_a_wait_of_0() {
     );
 }
 
-/// A test in a file that the item names has no wait on the clock of the computer and no engine in real time.
+/// No file waits on the clock of the computer with a sleep, and a poll is no exception: a test waits for the
+/// event that it checks.
+#[test]
+fn no_test_waits_on_the_clock_of_the_computer() {
+    let findings = per_file(&sources(), |source| waits_on_the_clock(&source.code));
+    assert_none(
+        findings,
+        "a wait on the clock of the computer: it must wait for an event",
+    );
+}
+
+/// The scan above fails on a test file with a sleep, also on a sleep that a comment calls a poll.
+#[test]
+fn the_scan_fails_on_a_test_file_with_a_sleep() {
+    let folder = tempfile::tempdir().unwrap();
+    let call = format!("{WAIT_ON_THE_CLOCK}(Duration::from_millis(1));");
+    let text = format!("#[test]\nfn polls() {{\n    thread::{call} // poll\n}}\n");
+    fs::write(folder.path().join("polls.rs"), text).unwrap();
+    let findings = per_file(&sources_in(folder.path()), |source| {
+        waits_on_the_clock(&source.code)
+    });
+    assert_eq!(findings.len(), 1, "{findings:?}");
+    assert!(findings[0].starts_with("polls.rs: "), "{findings:?}");
+}
+
+/// A test in a file that the item names has no engine in real time.
 /// An engine process that it starts has the virtual clock.
 #[test]
 fn a_test_of_the_named_files_runs_in_virtual_time() {
@@ -527,10 +566,6 @@ fn a_test_of_the_named_files_runs_in_virtual_time() {
                     .map(|(from, _)| format!("{name}: {what}: {}", snippet(code, from))),
             );
         };
-        found(
-            "waits on the clock of the computer and not for the frame or the answer",
-            calls(code, &[WAIT_ON_THE_CLOCK], true),
-        );
         found(
             "starts an engine in real time",
             calls(code, ENGINE_START, true),

@@ -15,8 +15,7 @@ use serde_json::{Value, json};
 use std::net::SocketAddr;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::thread;
-use std::time::{Duration, Instant};
+use std::time::Instant;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::{TcpListener, TcpStream, UdpSocket};
 
@@ -84,9 +83,7 @@ async fn run() -> Run {
     send(&mut socket, &json!("Stop")).await;
     let mut engine = served.await.unwrap().unwrap();
     let [ddp, dmx] = [1, 2].map(|n| accepted(&mut engine, n));
-    while heard.lock().unwrap().len() < dmx {
-        thread::sleep(Duration::from_millis(1)); // poll the reader of the fake port
-    }
+    common::heard_until(&heard, |frames| frames.len() >= dmx);
     stop.store(true, Ordering::Relaxed);
     let run = Run {
         ddp: packets(&udp),

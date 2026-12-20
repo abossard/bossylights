@@ -2,8 +2,8 @@
 
 use super::{answer, command, open, send, set};
 use crate::common::{
-    ExclusiveDmx, LARGE_REPLY, SMALL_BUFFER, Socket, connect_unread, reply_cut, reply_started,
-    seed_large_show, stop_close, taken,
+    ExclusiveDmx, LARGE_REPLY, SMALL_BUFFER, Socket, connect_unread, heard_until, reply_cut,
+    reply_started, seed_large_show, stop_close, taken,
 };
 use axum::serve::ListenerExt;
 use engine::{Engine, Event, Sender};
@@ -115,14 +115,22 @@ async fn a_stop_releases_a_blocked_reply_without_handing_new_dmx() {
     );
     let mut a = query_fills_socket(address, &mut b).await;
     block_in_place(|| wakes.hold()).unwrap();
+    wakes.events();
     send(&mut b, &set(1, 1, 200)).await;
     assert!(taken(&answer(&mut b).await));
     let mut frame = [0; 512];
     frame[0] = 200;
-    while !usb.heard.lock().unwrap().contains(&frame) {
-        block_in_place(|| wakes.wake()).unwrap();
-        tokio::time::sleep(Duration::from_millis(1)).await; // poll
+    loop {
+        let at = block_in_place(|| wakes.wake()).unwrap();
+        let handed = wakes.events().into_iter().any(|event| {
+            matches!(event, Event::Handed { output, at: handed, .. }
+                if output.slot() == 0 && handed == at)
+        });
+        if handed {
+            break;
+        }
     }
+    block_in_place(|| heard_until(&usb.heard, |frames| frames.contains(&frame)));
     assert!(
         serialport::new(&usb.port, 0).open_native().is_err(),
         "the engine holds the port exclusively"

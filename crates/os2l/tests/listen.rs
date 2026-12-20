@@ -13,6 +13,10 @@ use std::time::Duration;
 /// The longest wait for a line of the loop. Only a hung loop waits this long.
 const HANG: Duration = Duration::from_secs(5);
 
+/// A beat that the stream has not: its position and tempo are new. Its line is the last line.
+const MARKER: &str = "{\"evt\":\"beat\",\"pos\":99,\"bpm\":99.0}\n";
+const MARKER_LINE: &str = "change=false pos=99 bpm=99";
+
 #[test]
 fn listen_prints_one_line_for_each_event() {
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
@@ -53,10 +57,12 @@ fn listen_prints_one_line_for_each_event() {
             index += 1;
         }
     }
-    drop(client);
     assert_eq!(index, 7, "the loop gives 7 lines");
-    assert!(
-        received.recv_timeout(Duration::from_secs(1)).is_err(),
-        "no more lines"
-    );
+    // A marker after the stream: the next line is the marker, so the loop gave no more lines.
+    client.write_all(MARKER.as_bytes()).unwrap();
+    let line = received.recv().unwrap();
+    let (_, got) = line.split_once(" | ").unwrap();
+    assert_eq!(got, MARKER_LINE, "no more lines: {line}");
+    drop(client);
+    assert!(received.try_recv().is_err(), "no more lines");
 }
