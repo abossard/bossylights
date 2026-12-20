@@ -1,9 +1,9 @@
-import { createResource, createSignal, For, Index, Show, type Signal } from "solid-js";
+import { createMemo, createResource, createSignal, For, Index, Show, type Signal } from "solid-js";
 import type { Engine } from "./engine";
 import type { Cell, Command, Cue, Grid, GridCell, Grouped, HeldLight, Member, Patched, Position, Property, Reply, Rgb, SavedLook, Target } from "./engine-api";
 import { sizeFault, travelOf } from "./Patch";
 import type { RecordOption } from "./picture";
-import { commandError, Unread } from "./PlaybackControls";
+import { commandError, inputTarget, Unread } from "./PlaybackControls";
 import { Button, Fader, Field, named, offWith, Picker } from "./kit/index";
 import { ENGINE_GONE } from "./kit/situations";
 
@@ -254,7 +254,16 @@ export function Programmer(props: { engine: Engine; selection: Signal<Selection>
   const moveOff = () => (!props.engine.ready() ? ENGINE_GONE : moving() === undefined ? "Select one fixture of the group" : freeCell() === undefined ? "Select a free cell" : undefined);
   /** What the programmer holds for the first light of the first selected fixture: the light that the faders show. A value that it does not hold is null. */
   const heldLight = (): HeldLight | undefined => props.engine.picture()?.lights.find((light) => light.light === fixture()?.first);
-  const shown = () => percentOf(heldLight()?.intensity ?? 0);
+  /** After a move, the Intensity fader shows the intensity that it sent until the first picture after the reply, so a fast next move starts from it. */
+  const intensity = inputTarget<number>({ engine: props.engine, session: createMemo(() => (props.engine.ready() ? Symbol() : undefined)) });
+  const shown = () => intensity.read(percentOf(heldLight()?.intensity ?? 0));
+  const setIntensity = (percent: number) => {
+    const settle = intensity.expect(percent);
+    void applyTo(props.engine, props.selection, (target) => ({ SetIntensity: { target, intensity: intensityOf(percent) } })).then((why) => {
+      settle(why === "");
+      setReason(why);
+    });
+  };
   const [controls] = createResource(() => fixture()?.fixture, (each) => props.engine.controls(each));
   const held = (): Position => heldLight()?.position ?? { pan: 0, tilt: 0 };
   const heldColour = (): Rgb => heldLight()?.colour ?? { red: 0, green: 0, blue: 0 };
@@ -431,7 +440,7 @@ export function Programmer(props: { engine: Engine; selection: Signal<Selection>
           </>
         )}
       </Show>
-      <Fader label="Intensity" most={100} value={shown()} held={holds("intensity")} off={off()} onChange={(percent) => void apply((target) => ({ SetIntensity: { target, intensity: intensityOf(percent) } }))} />
+      <Fader label="Intensity" most={100} value={shown()} held={holds("intensity")} off={off()} onChange={setIntensity} />
       <Show when={fixture() && travelOf(controls())}>
         {(travel) => (
           <>
