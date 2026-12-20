@@ -1180,7 +1180,9 @@ function makeHarness(root) {
     let lost = null;
     if (stash && !git(`stash pop -q "${stash}"`).ok) {
       if (!clean) return { error: `The blocked work of ${id} does not apply on HEAD. It stays in the stash.` };
+      // A pop that fails can leave the new files of the stash in the tree. The tree was clean, so each file that git does not track or ignore comes from the stash.
       git("reset -q --hard HEAD");
+      git("clean -fdq");
       lost = `The work of the blocked try does not apply on HEAD any more. It stays in \`git stash\` as "harness: ${id} blocked". Start from HEAD.`;
       log(`${id}: the blocked work does not apply on HEAD; the step starts from HEAD`);
     }
