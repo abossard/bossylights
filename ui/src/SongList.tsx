@@ -1,7 +1,7 @@
 import { createMemo, createSignal, For, onCleanup, onMount, Show } from "solid-js";
 import type { Engine } from "./engine";
 import type { Reply } from "./engine-api";
-import type { Load } from "./picture";
+import { type Load, loadPart } from "./picture";
 import { Button, Field, Item, offWith } from "./kit/index";
 import { ENGINE_GONE } from "./kit/situations";
 import { Unread } from "./PlaybackControls";
@@ -43,15 +43,6 @@ const timeOf = (text: string): number => {
 function songLength(ms: number): string {
   const seconds = Math.round(ms / 1000);
   return `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}`;
-}
-
-/** A time of the Load in whole ns: the engine sends `{ secs, nanos }`. */
-const nsOf = ({ secs, nanos }: { secs: number; nanos: number }): number => secs * 1_000_000_000 + nanos;
-
-/** One part of the Load line: its name, then its Count, Median, 95th percentile and Worst (LOAD-SUMMARY, A 184). `undefined` for a part that has not run. */
-function loadPart(name: string, report: Load["playhead"]): string | undefined {
-  if (report === null) return undefined;
-  return `${name}: Count ${report.count}, Median ${nsOf(report.median)} ns, 95th percentile ${nsOf(report.p95)} ns, Worst ${nsOf(report.worst)} ns`;
 }
 
 /** The Load line: each part that has run, the Playhead first, then the Audio hash. `undefined` while no part has run. */

@@ -6,10 +6,15 @@
 //! and its `change` and `pos`. A song message is the tempo of the song, with no beat. The
 //! stamp is the engine time at which the bytes arrive, so each event of one read has the same
 //! stamp. The clock decides what a beat means (CLOCK-SOURCE).
+//!
+//! Each read also says what the decoder did with its bytes ([`Decoded`]): the messages that it
+//! read to their end, the messages that the grammar stopped, and the time it took (A 186). The
+//! clock of the computer times the decoder only, and no beat reads it.
 
-use engine_core::{SourceBeat, TempoSource};
+use engine_core::{Decoded, SourceBeat, TempoSource};
 use os2l::{Beat, Decoder, Event};
 use std::collections::VecDeque;
+use std::time::{Duration, Instant};
 
 /// The bytes of one connection of VirtualDJ.
 pub struct Connection {
@@ -32,11 +37,31 @@ impl Connection {
 
     /// Takes the next bytes of the connection, which arrived at the engine time `time` in
     /// nanoseconds since the engine started, in pieces of any size. Adds the beat of each
-    /// event that they complete to `beats`, in order.
-    pub fn push(&mut self, time: i64, bytes: &[u8], beats: &mut Vec<SourceBeat>) {
-        self.decoder.push(bytes, &mut |event| {
+    /// event that they complete to `beats`, in order. Says what the decoder did with the bytes.
+    pub fn push(&mut self, time: i64, bytes: &[u8], beats: &mut Vec<SourceBeat>) -> Decoded {
+        let begun = Instant::now();
+        let read = self.decoder.push(bytes, &mut |event| {
             beats.extend(beat_of(event, time));
         });
+        decoded_load(read, begun.elapsed())
+    }
+}
+
+/// What the decoder did with one read, and the `work` that it took.
+fn decoded_load(read: os2l::Read, work: Duration) -> Decoded {
+    Decoded {
+        messages: read.messages,
+        refused: read.refused,
+        work,
+    }
+}
+
+/// `first` and `second`, as if one read held both.
+fn joined_load(first: Decoded, second: Decoded) -> Decoded {
+    Decoded {
+        messages: first.messages.saturating_add(second.messages),
+        refused: first.refused.saturating_add(second.refused),
+        work: first.work.saturating_add(second.work),
     }
 }
 
@@ -88,11 +113,14 @@ impl Replay {
 
     /// Gives the decoder each piece that arrives by the engine time `until`, in nanoseconds,
     /// in the order they came, and adds the beat of each event to `beats`, in order. A piece
-    /// that arrives later waits, and so does each piece after it.
-    pub fn arrive(&mut self, until: i64, beats: &mut Vec<SourceBeat>) {
+    /// that arrives later waits, and so does each piece after it. Says what the decoder did
+    /// with all these pieces.
+    pub fn arrive(&mut self, until: i64, beats: &mut Vec<SourceBeat>) -> Decoded {
+        let mut decoded = Decoded::default();
         while let Some((time, bytes)) = self.waiting.front().filter(|(time, _)| *time <= until) {
-            self.connection.push(*time, bytes, beats);
+            decoded = joined_load(decoded, self.connection.push(*time, bytes, beats));
             self.waiting.pop_front();
         }
+        decoded
     }
 }

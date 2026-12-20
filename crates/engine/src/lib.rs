@@ -15,6 +15,7 @@
 //! Engine::latest, fresh --- an empty box ---> queue --> tick thread              |
 //!                       <-- the box, filled -- queue <-- one wake's picture
 //! Beats::send ----- a beat of a tempo source --> queue --> tick thread: the clock, at the next wake
+//! Beats::read_load - what the decoder of the link did with a read --> its own queue --> the load of the link
 //! ```
 //!
 //! The tick thread does five things less (`docs/coding.md`, rule 7). Each has a check:
@@ -36,7 +37,7 @@
 )]
 
 use engine_core::{
-    ADDRESSES, Button, ChannelLevel, ChannelNumbers, Command, GrabId, HeldPress, Levels,
+    ADDRESSES, Button, ChannelLevel, ChannelNumbers, Command, Decoded, GrabId, HeldPress, Levels,
     MAX_OUTPUTS, MAX_UNIVERSES, MixRules, OpenFailure, Outcome, Output, OutputKind, OutputNumber,
     PlayId, PlayState, Playback, Press, Priority, PriorityLevel, Project, ProjectOutput, Property,
     Rate, Refusal, Repeat, Run, RunNumbers, SavedLook, SourceBeat, Span, State, Status, Stop, Text,
@@ -125,6 +126,9 @@ pub const fn edits(command: &Command) -> bool {
 /// sent before the cutoff of a wake in that wake, after its commands and before its frame.
 pub struct Beats {
     way: rtrb::Producer<SourceBeat>,
+    /// What the decoder of the link to VirtualDJ did with each read of bytes (A 186). It has
+    /// its own way, so that it takes no room from a beat.
+    reads: rtrb::Producer<Decoded>,
     /// The engine time: the stamp of a beat that comes now.
     clock: Clock,
 }
@@ -134,6 +138,15 @@ impl Beats {
     /// [`QUEUE`] beats wait.
     pub fn send(&mut self, beat: SourceBeat) -> Result<(), Refusal> {
         self.way.push(beat).map_err(|_| Refusal::QueueFull)
+    }
+
+    /// Tells the tick what the decoder of the link did with a read of bytes, for the load of
+    /// the link (A 186). The tick counts it at the next wake. A read that ended no message and
+    /// stopped none has nothing to count, and a read that finds no room is lost.
+    pub fn read_load(&mut self, decoded: Decoded) {
+        if decoded.messages > 0 || decoded.refused > 0 {
+            let _ = self.reads.push(decoded);
+        }
     }
 
     /// The engine time now, since the engine started.
@@ -326,6 +339,7 @@ impl Engine {
         let (hand, queues) = publication::hand_over();
         let (commands, incoming) = rtrb::RingBuffer::new(QUEUE);
         let (beats, heard) = rtrb::RingBuffer::new(QUEUE);
+        let (reads, decoded) = rtrb::RingBuffer::new(QUEUE);
         let (outgoing, retired) = rtrb::RingBuffer::new(RETIRED);
         let (retry, requests) = std::sync::mpsc::channel();
         let retry_worker = {
@@ -345,6 +359,7 @@ impl Engine {
             shared: Arc::clone(&shared),
             commands: incoming,
             beats: heard,
+            reads: decoded,
             retired: outgoing,
             hand,
             clock: clock.clone(),
@@ -387,6 +402,7 @@ impl Engine {
             sends,
             beats: Some(Beats {
                 way: beats,
+                reads,
                 clock: stamps,
             }),
             _in_flight: in_flight,

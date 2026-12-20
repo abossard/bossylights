@@ -3,7 +3,8 @@
 //! OS2L sends each message as one JSON object, with no frame around it (<https://os2l.org>).
 //! The decoder finds where each object starts and ends, reads it, and gives each event in order.
 //! A message can have any length: the decoder keeps only the state of the scan and the fields that it reads.
-//! The decoder knows no socket and no time.
+//! The decoder knows no socket and no time. It counts the messages that it reads to their end and
+//! the messages that the grammar of JSON stops, and the caller times it (A 186).
 #![no_std]
 #![forbid(unsafe_code)]
 #![deny(
@@ -106,6 +107,23 @@ impl Fields {
     }
 }
 
+/// What the decoder did with the bytes of one `push`, for the load of the link (A 186).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Read {
+    /// The messages that it read to their end, also a message that gives no event.
+    pub messages: u32,
+    /// The messages that the grammar of JSON stopped before their end. A complete message that
+    /// the desk ignores is not refused.
+    pub refused: u32,
+}
+
+impl Read {
+    /// One more message read to its end.
+    fn ended_load(&mut self) {
+        self.messages = self.messages.saturating_add(1);
+    }
+}
+
 /// The bytes of one connection.
 pub struct Decoder {
     /// Where the scan is in the JSON grammar.
@@ -128,7 +146,10 @@ impl Decoder {
     }
 
     /// Takes the next bytes of the connection, in pieces of any size, and gives each event in order.
-    pub fn push(&mut self, bytes: &[u8], event: &mut dyn FnMut(Event)) {
+    /// Says how many messages these bytes ended and how many the grammar stopped.
+    pub fn push(&mut self, bytes: &[u8], event: &mut dyn FnMut(Event)) -> Read {
+        let mut read = Read::default();
+        let refused = self.scan.refused_load();
         for &byte in bytes {
             let fields = &mut self.fields;
             match self
@@ -138,11 +159,14 @@ impl Decoder {
                 Step::Outside | Step::Inside => {}
                 Step::Start => self.fields = Fields::new(),
                 Step::End => {
+                    read.ended_load();
                     if let Some(found) = self.fields.event() {
                         event(found);
                     }
                 }
             }
         }
+        read.refused = self.scan.refused_load().wrapping_sub(refused);
+        read
     }
 }

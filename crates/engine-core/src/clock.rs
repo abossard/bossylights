@@ -371,6 +371,22 @@ impl SourceBeat {
     pub const fn time(&self) -> i64 {
         self.time
     }
+
+    /// The source that sent the beat.
+    pub const fn source(&self) -> TempoSource {
+        self.source
+    }
+}
+
+/// What the decoder of the link to VirtualDJ did with the bytes of one read, as the link
+/// tells the tick: how many messages it read to their end, how many the grammar of JSON
+/// stopped, and the time it took for all of them. The tick counts it in the load of the link
+/// (A 186).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Decoded {
+    pub messages: u32,
+    pub refused: u32,
+    pub work: Duration,
 }
 
 /// Who sets the tempo, and the last tap that counts.

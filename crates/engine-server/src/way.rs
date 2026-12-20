@@ -3,7 +3,7 @@
 
 use beat_input::Sink;
 use engine::Beats;
-use engine_core::SourceBeat;
+use engine_core::{Decoded, SourceBeat};
 
 /// The beats of VirtualDJ on their way to the clock, stamped with the engine time.
 pub struct Way(pub Beats);
@@ -16,5 +16,9 @@ impl Sink for Way {
     fn send(&mut self, beat: SourceBeat) {
         // A full way loses the beat: the clock takes the next one.
         let _ = self.0.send(beat);
+    }
+
+    fn decoded_load(&mut self, decoded: Decoded) {
+        self.0.read_load(decoded);
     }
 }

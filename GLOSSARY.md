@@ -26,7 +26,7 @@ Product terms only. A term is here when the operator sees it in the UI. Each ter
 | Channel group | A named set of channels that one fader controls. | Channel Group |
 | Chase timing | The setting of a cue stack that runs from cue to cue on time. | Chaser |
 | Confirm | The button of the Update list. A press stores each held value of the programmer into its cue. | none |
-| Count | In the Load line: how many times a part ran. For the Playhead, it is the number of frames in which the Playhead ran. For the Audio hash, it is the number of audio hashes that the engine made. | none |
+| Count | In the Load line: how many times a part ran. For the Playhead, it is the number of frames in which the Playhead ran. For the Audio hash, it is the number of audio hashes that the engine made. For the Link, it is the number of messages of VirtualDJ with a beat or a tempo that the engine used. | none |
 | Cue | A stored set of values for heads and groups. It is one entry of a cue stack. | Scene, Step |
 | Cue stack | A list of one or more cues that you play. | Function |
 | Cue stack options | The settings of one cue stack, for example its priority level. | none |
@@ -66,7 +66,8 @@ Product terms only. A term is here when the operator sees it in the UI. Each ter
 | Learn | Map a hardware control to a control in the UI: press Learn, touch the control, move the hardware. | Auto Detect |
 | LED feedback | The LEDs of the MIDI controller show the state of the desk. | Feedback |
 | Linear | The dimmer curve that gives the intensity unchanged at the DMX output. | Linear |
-| Load | The work that a part of the engine reports while it runs, as the engine measures it. The parts are the Playhead and the Audio hash. A part reports the Count, the Median, the 95th percentile and the Worst of its times. The part Open song shows the line Load while a song is open. The line has the name of each part that has run, then its Count, Median, 95th percentile and Worst, each time in whole ns, for example "Playhead: Count 45, Median 800 ns, 95th percentile 900 ns, Worst 1200 ns". A part that has not run is not in the line. It is a report and not a limit. | none |
+| Link | The connection to VirtualDJ. In the Load line it is the time from the arrival of a message of VirtualDJ to the engine frame that uses its beat or its tempo, in whole ns. Execute shows it while the Tempo source is VirtualDJ. | none |
+| Load | The work that a part of the engine reports while it runs, as the engine measures it. The parts are the Playhead, the Audio hash and the Link. A part reports the Count, the Median, the 95th percentile and the Worst of its times. The part Open song shows the line Load while a song is open. Execute shows the line Load with the Link while the Tempo source is VirtualDJ and the Link has run. The line has the name of each part that has run, then its Count, Median, 95th percentile and Worst, each time in whole ns, for example "Playhead: Count 45, Median 800 ns, 95th percentile 900 ns, Worst 1200 ns". A part that has not run is not in the line. It is a report and not a limit. | none |
 | Lock | A control in the line under the bar. While it is on, the desk refuses Arrange, each change of the layout, and each change of the buttons and pages in Execute. | none |
 | LTP | Latest takes precedence. The newest value has priority. It is the rule for colour, position and wheels. | LTP |
 | Masters | The view with the group masters. Add a group master there, then set its fader. | none |

@@ -138,6 +138,8 @@ pub(crate) struct Scan {
     kind: Kind,
     /// The open value of the top level: a string with its escapes decoded, or the text of a number.
     value: Text<VALUE_BYTES>,
+    /// How many messages the grammar stopped, counted from the start of the scan (A 186).
+    refused: u32,
 }
 
 impl Scan {
@@ -149,12 +151,18 @@ impl Scan {
             key: Text::new(),
             kind: Kind::Other,
             value: Text::new(),
+            refused: 0,
         }
+    }
+
+    /// How many messages the grammar stopped, counted from the start of the scan (A 186).
+    pub(crate) const fn refused_load(&self) -> u32 {
+        self.refused
     }
 
     /// Takes the next byte of the stream. Gives each member of the top level to `member` when its value ends.
     ///
-    /// A byte that the grammar does not allow stops the open message.
+    /// A byte that the grammar does not allow stops the open message, and the scan counts it as refused.
     /// The scan then looks at the same byte again outside a message, so a `{` starts the next message.
     pub(crate) fn step(&mut self, byte: u8, member: &mut Member<'_>) -> Step {
         if let State::Outside = self.state {
@@ -173,7 +181,9 @@ impl Scan {
                 Step::Inside
             }
         } else {
+            let refused = self.refused.saturating_add(1);
             *self = Scan::new();
+            self.refused = refused;
             self.step(byte, member)
         }
     }

@@ -11,4 +11,6 @@ exclude_re = [
     # The code that counts and reports the load of the running parts has only a minimal test for now: "only do very minimal tests for now, exclude from mutation testing" (owner, 2026-12-20, chat of orchestrator 21; item LOAD-SUMMARY). Each function of the engine, the engine core, the server and the wire that counts or reports the load has the word `load` in its name (A 185), and the arm of the command `PlayheadRan` counts the frames of the Playhead.
     'crates/(engine-core|engine|engine-server|wire)/src/\S+: .*(^|[^A-Za-z])[Ll]oad([^a-z]|$)',
     'crates/engine-core/src/\S+: .*PlayheadRan',
+    # The code that counts and reports the load of the link to VirtualDJ has only a minimal test for now: "only do very minimal tests for now, exclude from mutation testing" (owner, 2026-12-20, chat of orchestrator 21; item VDJ-LINK-LATENCY). The line above names the crates `engine-core`, `engine`, `engine-server` and `wire`. This line names the crates `beat-input` and `os2l`. Each function of the link that counts or reports the load has the word `load` in its name (A 186).
+    'crates/(beat-input|os2l)/src/\S+: .*(^|[^A-Za-z])[Ll]oad([^a-z]|$)',
 ]

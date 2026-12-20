@@ -5,7 +5,7 @@ import type { Button as Placed, ChaseOrder, Command, GridCell, HeldPress, Play, 
 import { commandError, inputTarget, masterLevel, masterName, masterPercent, Unread } from "./PlaybackControls";
 import { cellName, fixturesOf, percentOf, sameCell, secondsFault, usedBy, wordOf } from "./Programmer";
 import { sizeFault } from "./Patch";
-import type { ExecuteControl, PageSize } from "./picture";
+import { loadPart, type ExecuteControl, type PageSize } from "./picture";
 import { Steps } from "./Arrange";
 import type { Axis } from "./layouts";
 import { Button, Fader, Field, named, offWith, Picker, XY } from "./kit/index";
@@ -498,6 +498,11 @@ export function Execute(props: { engine: Engine; mode: Signal<Mode | undefined>;
     setReason(why ?? "");
   };
   const clock = () => props.engine.picture()?.state.clock;
+  /** The Load line of the Link (A 186): the Count, the Median, the 95th percentile and the Worst of its latency, while the Tempo source is VirtualDJ. `undefined` before the first message of VirtualDJ, and with another Tempo source. */
+  const link = () => {
+    const load = props.engine.picture()?.load;
+    return clock()?.selected === "VirtualDJ" && load !== undefined ? loadPart("Link", load.link.latency) : undefined;
+  };
   /** The tempo in charge, in whole beats per minute: empty while the desk has no picture (A 131). */
   const tempo = () => {
     const bpm = clock()?.bpm;
@@ -747,6 +752,14 @@ export function Execute(props: { engine: Engine; mode: Signal<Mode | undefined>;
         <Picker kind="segments" label="BPM range" options={named(Object.values(BPM_RANGES))} picked={BPM_RANGES[clock()?.bpm_range ?? "From72To144"]} {...offWith(off())} onPick={setBpmRange} />
         <Field kind="number" label="Beat offset" least={-200} most={200} value={String(clock()?.beat_offset ?? 0)} saves="enter or leave" {...offWith(off())} onText={setBeatOffset} />
         <Button kind="toggle" label="Start on audio beats" state={clock()?.start_on_audio ? "on" : "off"} {...offWith(off())} onPress={() => setStartOnAudio(!clock()?.start_on_audio)} />
+        <Show when={link()}>
+          {(report) => (
+            <>
+              <small class="label" aria-hidden="true">Load</small>
+              <span role="group" aria-label="Load">{report()}</span>
+            </>
+          )}
+        </Show>
         <Button kind="toggle" colour="danger" label="Remove" state={active("remove") ? "on" : "off"} {...offWith(off())} onPress={() => toggle("remove")} />
         <Button kind="toggle" label="Used by" state={active("usedBy") ? "on" : "off"} {...offWith(off())} onPress={() => toggle("usedBy")} />
       </div>

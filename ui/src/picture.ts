@@ -4,7 +4,7 @@ import type { Button, ChannelLevel, ColourPalette, Grouped, GroupMaster, HeldLig
 /** The Record option of the programmer (A 126): what Record stores. */
 export type RecordOption = Extract<Reply, { Picture: unknown }>["Picture"]["record_option"];
 
-/** The work of the running parts of the engine: the Playhead of the open song and the audio hash, each `null` until it has run, else the `Summary` of its times. */
+/** The work of the running parts of the engine: the Playhead of the open song, the audio hash and the link to VirtualDJ, each `null` until it has run, else the `Summary` of its times. The link has 2 such times and the number of messages that it refused. */
 export type Load = Extract<Reply, { Picture: unknown }>["Picture"]["load"];
 
 /** One song of the Song list: its file path, its audio hash, its title and its beat grid. */
@@ -274,6 +274,18 @@ const isSpan = (span: unknown): boolean => isObject(span) && unsigned(span.secs,
 const isSummary = (summary: unknown): boolean =>
   summary === null || (isObject(summary) && unsigned(summary.count, Number.MAX_SAFE_INTEGER) && [summary.mean, summary.median, summary.p95, summary.p99, summary.worst].every(isSpan));
 
+/** The load of the link to VirtualDJ: 2 `Summary` or `null`, and the number of refused messages (VDJ-LINK-LATENCY, A 186). */
+const isLink = (link: unknown): boolean => isObject(link) && isSummary(link.latency) && isSummary(link.work) && unsigned(link.refused, 0xffff_ffff);
+
+/** A time of the Load in whole ns: the engine sends `{ secs, nanos }`. */
+const nsOf = ({ secs, nanos }: { secs: number; nanos: number }): number => secs * 1_000_000_000 + nanos;
+
+/** One part of a Load line: its name, then its Count, Median, 95th percentile and Worst (LOAD-SUMMARY, A 184). `undefined` for a part that has not run. */
+export function loadPart(name: string, report: Load["playhead"]): string | undefined {
+  if (report === null) return undefined;
+  return `${name}: Count ${report.count}, Median ${nsOf(report.median)} ns, 95th percentile ${nsOf(report.p95)} ns, Worst ${nsOf(report.worst)} ns`;
+}
+
 /** The file reader reports line, column and size as u32, and fixture and look numbers as u16. */
 function isUnopened(why: unknown): boolean {
   if (why === "CannotRead") return true;
@@ -444,7 +456,7 @@ const RIG = {
   songs: isSongs,
   open_song: isOpenSong,
   record_option: (option: unknown): boolean => option === "ChangedAttributes" || option === "TouchedFixtures" || option === "FullOutput",
-  load: (load: unknown): boolean => isObject(load) && isSummary(load.playhead) && isSummary(load.audio_hash),
+  load: (load: unknown): boolean => isObject(load) && isSummary(load.playhead) && isSummary(load.audio_hash) && isLink(load.link),
 } satisfies Partial<Record<keyof Picture, (value: unknown) => boolean>>;
 
 type RigPart = keyof typeof RIG | "lights";
@@ -523,7 +535,7 @@ const blank = (library: Library): Picture => ({
   position_palettes: [],
   lights: [],
   record_option: "ChangedAttributes",
-  load: { audio_hash: null, playhead: null },
+  load: { audio_hash: null, playhead: null, link: { latency: null, work: null, refused: 0 } },
   adapters: 0,
   ddp: [],
   unread: [],

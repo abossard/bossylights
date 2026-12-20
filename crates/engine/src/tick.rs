@@ -4,7 +4,7 @@
 use crate::front::{Brings, Retired, Sent, Version};
 use crate::lane::Lane;
 use crate::publication::Hand;
-use crate::snapshot::{OutputHealth, Publication};
+use crate::snapshot::{LinkTimes, OutputHealth, Publication};
 use crate::*;
 use engine_core::health::lateness_is_under_target;
 use engine_core::{
@@ -40,6 +40,8 @@ pub(crate) struct Ticker {
     commands: rtrb::Consumer<Sent>,
     /// The beats of the tempo sources ([`crate::Beats`]).
     beats: rtrb::Consumer<SourceBeat>,
+    /// What the decoder of the link did with each read ([`crate::Beats::read_load`]).
+    reads: rtrb::Consumer<Decoded>,
     retired: rtrb::Producer<Retired>,
     /// Each output's own thread, by output number, beside `State::outputs`.
     devices: [Option<Box<Lane>>; MAX_OUTPUTS],
@@ -86,6 +88,8 @@ pub(crate) struct Ticker {
     latency: Times,
     /// The work of the Playhead in each frame in which it ran (LOAD-SUMMARY).
     playhead: Times,
+    /// The load of the link to VirtualDJ (A 186).
+    link: LinkTimes,
     applied: u64,
     revision: u64,
     hand: Hand,
@@ -107,6 +111,7 @@ pub(crate) struct TickerStart {
     pub shared: Arc<Shared>,
     pub commands: rtrb::Consumer<Sent>,
     pub beats: rtrb::Consumer<SourceBeat>,
+    pub reads: rtrb::Consumer<Decoded>,
     pub retired: rtrb::Producer<Retired>,
     pub hand: Hand,
     pub clock: Clock,
@@ -426,6 +431,7 @@ impl Ticker {
             shared,
             commands,
             beats,
+            reads,
             retired,
             hand,
             clock,
@@ -437,6 +443,7 @@ impl Ticker {
             shared,
             commands,
             beats,
+            reads,
             retired,
             devices: std::array::from_fn(|_| None),
             switching: Box::new(std::array::from_fn(|_| None)),
@@ -459,6 +466,7 @@ impl Ticker {
             health: Box::new([OutputHealth::ZERO; MAX_OUTPUTS]),
             latency: Times::ZERO,
             playhead: Times::ZERO,
+            link: LinkTimes::ZERO,
             applied: 0,
             revision: 0,
             hand,
@@ -489,6 +497,7 @@ impl Ticker {
             self.shared.wake.fetch_add(1, Ordering::AcqRel);
             let published = self.commands.slots().min(QUEUE);
             let heard = self.beats.slots();
+            let read = self.reads.slots();
             let mut wake_actions = self.devices.each_ref().map(|lane| {
                 lane.as_ref()
                     .map_or(CutoverEffect::Nothing, |lane| lane.wake_action())
@@ -566,6 +575,13 @@ impl Ticker {
                     break;
                 };
                 self.apply(EngineCommand::Beat(beat));
+                self.link.latency_load(&beat, now);
+            }
+            for _ in 0..read {
+                let Ok(decoded) = self.reads.pop() else {
+                    break;
+                };
+                self.link.read_load(decoded);
             }
             self.settle(now);
             if let Some(work) = self.frame() {
@@ -606,6 +622,7 @@ impl Ticker {
                     ref health,
                     ref latency,
                     ref playhead,
+                    ref link,
                     ref applied,
                     ref revision,
                     ref channels,
@@ -634,6 +651,7 @@ impl Ticker {
                         output_health: health.as_ref(),
                         latency: *latency,
                         playhead: *playhead,
+                        link: *link,
                         applied: *applied,
                         revision: *revision,
                     },

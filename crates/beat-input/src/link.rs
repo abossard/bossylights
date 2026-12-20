@@ -3,7 +3,8 @@
 //! The desk listens on a TCP address and announces the Bonjour service `_os2l._tcp`, so that
 //! VirtualDJ finds it with `os2lDirectIp` on Auto, as the QLC+ fork does. The bytes of each
 //! connection go to a [`Connection`], and each beat goes to the [`Sink`] with the engine time
-//! at which the bytes arrived.
+//! at which the bytes arrived. The sink also gets what the decoder did with each read, after
+//! the beats of that read (A 186).
 //!
 //! The system announces the service for as long as a `dns-sd` process runs. A small shell
 //! watches the pipe of the link: when the pipe closes, the shell ends `dns-sd`. The pipe also
@@ -11,7 +12,7 @@
 //! The threads of the link end with the process.
 
 use crate::Connection;
-use engine_core::SourceBeat;
+use engine_core::{Decoded, SourceBeat};
 use std::io::{self, ErrorKind, Read};
 use std::net::{SocketAddr, TcpListener, TcpStream};
 use std::process::{Child, Command, Stdio};
@@ -34,6 +35,10 @@ pub trait Sink: Send {
     fn now(&self) -> i64;
     /// Gives the clock a beat. A beat that finds no room is lost.
     fn send(&mut self, beat: SourceBeat);
+    /// Tells the clock what the decoder did with a read of bytes, for the load of the link
+    /// (A 186). The link calls it after it sends the beats of that read. A sink that reports
+    /// no load keeps this body: nothing.
+    fn decoded_load(&mut self, _decoded: Decoded) {}
 }
 
 /// The link: a TCP port that listens and a Bonjour announcement. Dropping it ends the announcement.
@@ -100,9 +105,10 @@ fn read(mut stream: TcpStream, sink: &Mutex<impl Sink>) {
             return;
         };
         let mut sink = sink.lock().unwrap_or_else(PoisonError::into_inner);
-        connection.push(sink.now(), arrived, &mut beats);
+        let decoded = connection.push(sink.now(), arrived, &mut beats);
         for beat in beats.drain(..) {
             sink.send(beat);
         }
+        sink.decoded_load(decoded);
     }
 }

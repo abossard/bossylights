@@ -294,7 +294,7 @@ mod on {
         /// A beat that finds the way full waits for the next frame, and each beat after it too.
         fn give(&mut self, at: Duration) {
             let at = i64::try_from(at.as_nanos()).unwrap_or(i64::MAX);
-            self.replay.arrive(at, &mut self.waiting);
+            let decoded = self.replay.arrive(at, &mut self.waiting);
             self.hearing.hear(at, &mut self.waiting);
             let mut full = false;
             self.waiting.retain(|beat| {
@@ -303,6 +303,7 @@ mod on {
                 }
                 full || beat.time() > at
             });
+            self.beats.read_load(decoded);
         }
 
         /// Runs each engine frame due in `span` after the engine time now, then moves the

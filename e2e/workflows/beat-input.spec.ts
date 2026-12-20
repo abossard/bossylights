@@ -12,6 +12,7 @@ import { breakBeat, breakBeatAt, clickAt, CLICK_GAP_MS, clickTrack, giveSamples 
 import { type Clock, expect, test } from "../engine";
 import type { Frame } from "../frames";
 import { useLayout } from "../layout";
+import { linkCounts } from "../load";
 import { afterEngine, afterFile } from "../settled";
 import { giveOs2l, readBytes, readRecording } from "../virtualdj";
 
@@ -44,6 +45,15 @@ import { giveOs2l, readBytes, readRecording } from "../virtualdj";
 // With the real-time clock a second test checks the service. The port and the name come from the flags `--os2l <address>` and `--os2l-name <name>` of the engine: the desk keeps port 9996 and the name Bossylights,
 // and the engine of each test gets a free port and its own name (`os2lFlags` of `e2e/engine.ts`), so a desk of the owner with VirtualDJ runs during a test run. The test browses with `dns-sd -B _os2l._tcp`, resolves its own name with `dns-sd -L`,
 // and sends the bytes of a connection to the port that the service names.
+//
+// VDJ-LINK-LATENCY (owner, 2026-12-20: "yes, keep the histogram, do that for the link as well"; A 186): the link reports its load as each running part does, in the field `link` of `load` in the picture, of the request `Load`
+// and of `GET /load` (`e2e/load.ts`): `latency` is the `Summary` of the time from the arrival of the bytes of a message to the engine frame that uses its beat or its tempo, `work` is the `Summary` of the work of the decoder
+// for a message, and `refused` is the number of messages that the decoder stops. Execute shows the line Load with the Link, Count, Median, 95th percentile and Worst, while the Tempo source is VirtualDJ.
+// The first test gives the bytes of the recording, the 4 song messages and the 3 stock beat messages by engine time, as above. Before the first message the link reports nothing, and Execute shows no Load.
+// After the last frame the latency counts each message with a beat or a tempo: the 164 beat messages, the 4 song messages and the 3 stock beat messages (a `subscribed` message gives none), and Execute shows that count.
+// The work counts each message that the decoder read to its end, the 354 `subscribed` messages too. The recording has no broken message, so `refused` is 0. Then the test gives 2 broken messages, which the grammar of JSON stops:
+// `refused` is 2 and the other counts stay. Execute shows the line only while the Tempo source is VirtualDJ. The test asserts no time: in virtual time the latency is the timing that the test gives.
+// The second test, with the real-time clock, checks the same report for the path of the socket.
 
 const OUTPUT = 12;
 
@@ -183,6 +193,19 @@ async function operated(desk: Desk, act: () => Promise<void>) {
   const commands = await sentBy(desk.page, act);
   await afterEngine(async () => (await query(desk.engine)).state.frame).toBeGreaterThanOrEqual(frames + commands.length);
   return commands;
+}
+
+/** The element "Load" of Execute (VDJ-LINK-LATENCY, A 186). It shows only while the Tempo source is VirtualDJ and the link has a latency to report. */
+const loadOf = (execute: Locator) => execute.getByLabel("Load", { exact: true });
+
+/**
+ * The count that the line Load of Execute shows for the Link (A 186): `Link: Count <n>, Median <n> ns, 95th percentile <n> ns, Worst <n> ns`, each time in whole ns with digits only, and no other part in the line.
+ * It reads no time. A line with another text comes back as that text, so that the failure shows it.
+ */
+async function shownLink(execute: Locator): Promise<number | string> {
+  const text = (await loadOf(execute).innerText()).trim();
+  const found = /^Link\W+Count\D*?(\d+)\D+Median\D*?\d+\s*ns\D+95th percentile\D*?\d+\s*ns\D+Worst\D*?\d+\s*ns$/.exec(text);
+  return found === null ? `no Link with Count, Median, 95th percentile and Worst, each time in ns, and nothing else: "${text}"` : Number(found[1]);
 }
 
 /** The operator presses `source` in the choice "Tempo source" in Execute. The choice shows it. */
@@ -693,7 +716,7 @@ const CHANGES: Change[] = [
 /** The song message of OS2L with the tempo `bpm` of the song: `{"evt":"song","bpm":125.996948}`. The recording has none (VDJ-OS2L-LINK). */
 const songMessage = (bpm: number) => JSON.stringify({ evt: "song", bpm });
 
-test("With the tempo source VirtualDJ and the OS2L bytes of the recording by engine time, the tempo of the song is the tempo of the clock before the first beat, the beat messages give the grid and the tempo, and a button with Start Beat starts in the DMX frame on the next beat and with Start Bar on the next bar, at the change of track and at the change of tempo", { tag: ["@VDJ-OS2L-LINK"] }, async ({ page, engine, clock, frames, network }) => {
+test("With the tempo source VirtualDJ and the OS2L bytes of the recording by engine time, the tempo of the song is the tempo of the clock before the first beat, the beat messages give the grid and the tempo, and a button with Start Beat starts in the DMX frame on the next beat and with Start Bar on the next bar, at the change of track and at the change of tempo", { tag: ["@VDJ-OS2L-LINK", "@VDJ-LINK-LATENCY"] }, async ({ page, engine, clock, frames, network }) => {
   const device = await network.plug("Strip");
   const output = () => frames().filter((frame) => frame.device === device.name);
   await page.goto(`/?engine=ws://${engine}/api`);
@@ -722,12 +745,19 @@ test("With the tempo source VirtualDJ and the OS2L bytes of the recording by eng
   await selectSource(desk, execute, "VirtualDJ");
   expect((await tapped(desk, tap)).bpm, "VirtualDJ sent nothing yet: the tempo stays 60").toBeCloseTo(60, 6);
 
+  // VDJ-LINK-LATENCY: VirtualDJ sent nothing yet, so the link has no latency and no work to report and has refused nothing, and Execute shows no Load although the Tempo source is VirtualDJ.
+  expect(await linkCounts(engine, "before the first message"), "the link has reported nothing before the first message").toEqual({ latency: null, work: null, refused: 0 });
+  await afterEngine(() => loadOf(execute).count(), { message: "Execute shows no Load before the first message of VirtualDJ" }).toBe(0);
+
   // The recording of the real VirtualDJ: 493 lines, 164 beat messages with their bpm, pos and change, and the others are `subscribed` messages that the decoder skips.
   // The tempo of the song is the get_bpm value of the master deck: deck 1 at the start, deck 2 from the change of track on, and the new value of deck 2 at the change of tempo.
   const { beats, tempos } = readRecording();
   const lines = readBytes();
   expect(lines).toHaveLength(493);
   expect(beats).toHaveLength(164);
+  // The decoder reads 518 messages in the 493 lines: the 164 beat messages and 354 `subscribed` messages (VDJ-LINK-LATENCY).
+  const messages = lines.reduce((count, { bytes }) => count + bytes.trim().split("\n").length, 0);
+  expect(messages).toBe(518);
   expect(tempos.map(({ line, deck, bpm }) => [line, deck, bpm])).toEqual([[1, "1", 125.996948], [163, "2", 125.996948], [322, "2", 135.837051], [493, "2", 102.091019]]);
   expect(beats.filter(({ change }) => change).map(({ line, pos, bpm }) => [line, pos, bpm])).toEqual([[3, 0, 126], [165, 1, 126], [324, 54, 135.84]]);
   expect(beats[1].time - beats[0].time).toBe(470);
@@ -818,6 +848,32 @@ test("With the tempo source VirtualDJ and the OS2L bytes of the recording by eng
   expectBeatAt(await tapped(desk, tap), stockAt + 500, 120);
   await toTime(clock, stockAt + 1400 + 35);
   expectBeatAt(await tapped(desk, tap), stockAt + 1400, 120);
+
+  // VDJ-LINK-LATENCY: each message with a beat or a tempo reached an engine frame: the 164 beat messages of the recording, the 4 song messages and the 3 stock beat messages. A `subscribed` message gives none.
+  // The decoder read each of the 518 + 4 + 3 messages to its end. The picture, the request Load and GET /load give these counts, no message was broken, and Execute shows the count of the latency.
+  const counted = { latency: beats.length + tempos.length + stock.length, work: messages + tempos.length + stock.length, refused: 0 };
+  expect(await linkCounts(engine, "after the recording"), "the link counts each message with a beat or a tempo, and each message that the decoder read").toEqual(counted);
+  await afterEngine(() => loadOf(execute).count(), { message: "Execute shows one Load while the Tempo source is VirtualDJ and the link has a latency" }).toBe(1);
+  await afterEngine(() => shownLink(execute), { message: "the line Load of Execute shows the count of the latency of the link" }).toBe(counted.latency);
+
+  // 2 broken messages, which the grammar of JSON stops: after the value "beat" comes a string, and after the key "bpm" comes no value. The decoder refuses them, and they give no beat and no tempo:
+  // `refused` counts both, and the other counts and the line stay. The next frames run after the 2 messages arrive.
+  const brokenAt = stockAt + 1400 + 35 + 100;
+  const broken = ['{"evt":"beat" "pos":1}\n', '{"evt":"song","bpm":}\n'];
+  for (const [at, bytes] of broken.entries()) await giveOs2l(engine, bytes, brokenAt + at * 50);
+  await toTime(clock, brokenAt + 200);
+  const refused = { ...counted, refused: broken.length };
+  expect(await linkCounts(engine, "after the broken messages"), "the link counts each broken message as refused and no other count changes").toEqual(refused);
+  await afterEngine(() => shownLink(execute), { message: "a refused message adds nothing to the count of the line Load" }).toBe(counted.latency);
+
+  // Execute shows the line Load only while the Tempo source is VirtualDJ. With Number or Audio selected the engine still reports the link, and the line is not there. VirtualDJ shows it again with the same count.
+  for (const other of ["Number", "Audio"] as const) {
+    await selectSource(desk, execute, other);
+    await afterEngine(() => loadOf(execute).count(), { message: `Execute shows no Load while the Tempo source is ${other}` }).toBe(0);
+    expect(await linkCounts(engine, `with the Tempo source ${other}`), `the link keeps its counts with the Tempo source ${other}`).toEqual(refused);
+  }
+  await selectSource(desk, execute, "VirtualDJ");
+  await afterEngine(() => shownLink(execute), { message: "Execute shows the line Load again when VirtualDJ is selected again" }).toBe(counted.latency);
 });
 
 /** Runs `dns-sd` with `args`, gives the first value that `found` takes from a line of its output, and ends it. The wait is for the line: the test ends on it. */
@@ -847,7 +903,7 @@ const linkTo = (port: number) =>
 test.describe("with the real-time clock", () => {
   test.use({ clockMode: "real" });
 
-  test("The engine announces the Bonjour service _os2l._tcp with the name of its flag and listens on the port of the service. The bytes of a connection to that port reach the clock with the tempo source VirtualDJ: a song message gives its tempo, and a beat message gives its bpm", { tag: ["@VDJ-OS2L-LINK"] }, async ({ page, engine, os2lName }) => {
+  test("The engine announces the Bonjour service _os2l._tcp with the name of its flag and listens on the port of the service. The bytes of a connection to that port reach the clock with the tempo source VirtualDJ: a song message gives its tempo, and a beat message gives its bpm", { tag: ["@VDJ-OS2L-LINK", "@VDJ-LINK-LATENCY"] }, async ({ page, engine, os2lName }) => {
     await page.goto(`/?engine=ws://${engine}/api`);
     await expect(page.getByTestId("status")).toHaveText("connected");
 
@@ -872,6 +928,11 @@ test.describe("with the real-time clock", () => {
       await pictureWhere(engine, ({ state }) => Math.abs(state.clock.bpm - 90) < 0.01);
       link.write(beat);
       await pictureWhere(engine, ({ state }) => Math.abs(state.clock.bpm - 126) < 0.01);
+
+      // VDJ-LINK-LATENCY: the 2 messages of the socket gave the clock a tempo and a beat, so the link reports a latency and a work for each of them, and no refused message. Execute shows the count 2.
+      await expect(loadOf(execute), "Execute shows the line Load with the count of the 2 messages").toHaveText(/^Link\W+Count\D*?2\b/);
+      expect(await shownLink(execute), "the line Load shows the count of the latency of the link").toBe(2);
+      expect(await linkCounts(engine, "after the 2 messages of the socket"), "the link counts the 2 messages of the socket").toEqual({ latency: 2, work: 2, refused: 0 });
     } finally {
       link.destroy();
     }

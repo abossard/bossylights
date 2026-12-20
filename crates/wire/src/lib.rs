@@ -13,7 +13,7 @@
 //! | `{"Search": {"text": ...}}` | `{"Found": ...}`: the best matches of the fixture library |
 //! | `{"Fixture": {"maker": ..., "model": ...}}` | `{"Fixture": ...}`: its modes and channels, or `NoSuchFixture` |
 //! | `"Failures"` | `{"Failures": ...}`: the definition files that could not be read |
-//! | `"Load"` | `{"Load": {"outputs": [...], "playhead": ..., "audio_hash": ...}}`: the `Summary` (count, mean, median, p95, p99, worst) of each running part, `null` for a part that has not run: the lateness and the press latency of each output, the Playhead and the audio hash. `GET /load` answers the same JSON |
+//! | `"Load"` | `{"Load": {"outputs": [...], "playhead": ..., "audio_hash": ..., "link": {"latency": ..., "work": ..., "refused": 0}}}`: the `Summary` (count, mean, median, p95, p99, worst) of each running part, `null` for a part that has not run: the lateness and the press latency of each output, the Playhead and the audio hash. `link` is always there: the latency from the arrival of a message of VirtualDJ to the frame that uses its beat or its tempo, the work of the decoder for a message, and the number of messages that the decoder refused. `GET /load` answers the same JSON |
 //! | `{"Controls": {"fixture": ...}}` | `{"Controls": ...}`: every channel of the patched fixture in one control, in cells, and each channel's rules, or `NotPatched` |
 //! | `{"Why": {"channel": {"universe": ..., "address": ...}}}` | `{"Why": {"channel": ..., "origin": ...}}`: what gives the channel its value at the output now, or `NoSuchUniverse`, `NoSuchAddress` |
 //! | `"UpdateSources"` | `{"UpdateSources": {"sources": [...]}}`: for each value that the programmer holds, the light, the property, the cue that gives the value below the programmer and the number of the palette that the cue refers to for a colour or a position, in the order of the cue stacks and of their cues |
@@ -59,7 +59,7 @@ pub use library::{
     Asked, ChannelFunction, Failure, FixtureKind, LeftOutLayout, Library, Match, ModeChannels,
     ModeSize, NamedChannel, Why, function,
 };
-pub use load::{AudioHash, Load, OutputLoad};
+pub use load::{AudioHash, LinkLoad, Load, OutputLoad};
 pub use lowering::{cells, lowered_fixture};
 pub use song::{OpenSong, Song};
 
@@ -74,7 +74,7 @@ use serde::{Deserialize, Serialize};
 /// The version of this API. `GET /version` answers it as text. A client that speaks
 /// another version does not talk to the engine. Raise it with every change a client of
 /// the old version would get wrong.
-pub const API_VERSION: u16 = 52;
+pub const API_VERSION: u16 = 53;
 
 /// What a client sends. A key it does not know, here or in any type it carries, refuses
 /// the request: a misspelled field would otherwise be ignored without a word.
@@ -113,7 +113,7 @@ pub enum Request {
     /// The definition files that could not be read, and why.
     Failures,
     /// The load of each running part: its lateness and press latency for each output, the
-    /// Playhead and the audio hash (LOAD-SUMMARY).
+    /// Playhead, the audio hash and the link to VirtualDJ (LOAD-SUMMARY, VDJ-LINK-LATENCY).
     Load,
     /// The controls of patched fixture `fixture`, from the newest patch.
     Controls { fixture: u16 },
@@ -364,6 +364,8 @@ pub enum Reply<'a> {
         playhead: Option<Summary>,
         #[cfg_attr(feature = "ts", ts(inline))]
         audio_hash: Option<Summary>,
+        #[cfg_attr(feature = "ts", ts(inline))]
+        link: LinkLoad,
     },
     /// The answer to `Controls`: the fixture's own cell first, then its cells in order.
     Controls { fixture: u16, cells: &'a [Cell<'a>] },

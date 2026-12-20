@@ -15,7 +15,7 @@
 //! | Route | What |
 //! |---|---|
 //! | `GET /health` | `ok` while the engine runs |
-//! | `GET /load` | the load of each running part as JSON, as the request `Load` answers it: the `Summary` of the lateness and the press latency of each output, the Playhead and the audio hash |
+//! | `GET /load` | the load of each running part as JSON, as the request `Load` answers it: the `Summary` of the lateness and the press latency of each output, the Playhead, the audio hash and the link to VirtualDJ |
 //! | `GET /version` | the API version, as text: a client checks it before it talks |
 //! | `GET /api` | WebSocket: `Send`, `Query`, `Subscribe`, `Stop`, `Search`, `Fixture`, `Failures`, `Load`, `AudioHash`, `AddFolder`, `OpenSong`, `PlaySong`, `PauseSong`, `JumpSong`, `PerformSong` in, JSON replies out |
 //! | `POST /test/advance` | a debug build in virtual time only: runs the engine frames of a time span (`clock.rs`) |
@@ -83,8 +83,8 @@ use tokio::sync::{Mutex, MutexGuard, OwnedSemaphorePermit, Semaphore, mpsc, ones
 use tokio::task::JoinHandle;
 use tokio::time::MissedTickBehavior;
 use wire::{
-    API_VERSION, AudioHash, Library, Load, OpenSong, OutputLoad, OutputRow, Reply, Request,
-    SaveFailure,
+    API_VERSION, AudioHash, Library, LinkLoad, Load, OpenSong, OutputLoad, OutputRow, Reply,
+    Request, SaveFailure,
 };
 
 /// Whether the engine may listen on `address`: `127.0.0.1` only, any port. A calculation.
@@ -423,6 +423,8 @@ struct Picture {
     finds: Finds,
     /// The load of the Playhead, as its snapshot summarises it once for each picture.
     playhead: Option<Summary>,
+    /// The load of the link to VirtualDJ, summarised as the Playhead's.
+    link: LinkLoad,
     project: Project,
     patch: Arc<Patch>,
     looks: Arc<[SavedLook]>,
@@ -456,6 +458,11 @@ impl Picture {
         let project = moment.project.at(&snapshot);
         Self {
             playhead: snapshot.playhead_load(),
+            link: LinkLoad {
+                latency: snapshot.link_latency_load(),
+                work: snapshot.link_work_load(),
+                refused: snapshot.link_refused_load(),
+            },
             snapshot,
             requested_at,
             health,
@@ -557,6 +564,7 @@ impl Picture {
         Load {
             playhead: self.playhead,
             audio_hash,
+            link: self.link,
         }
     }
 
@@ -1819,6 +1827,7 @@ fn load_report(api: &Api, now: &Picture) -> Option<String> {
         outputs: &outputs,
         playhead: load.playhead,
         audio_hash: load.audio_hash,
+        link: load.link,
     })
 }
 

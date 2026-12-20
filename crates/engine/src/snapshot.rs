@@ -9,9 +9,47 @@ use crate::{
     Priority, Refusal, State, Universes,
 };
 use engine_core::health::HealthSample;
-use engine_core::{CHANNELS, ChannelSet, PLAYS, Play, SourceTag};
+use engine_core::{CHANNELS, ChannelSet, Decoded, PLAYS, Play, SourceBeat, SourceTag, TempoSource};
 use measure::{Summary, Times};
 use std::time::Duration;
+
+/// The load of the link to VirtualDJ, as the tick counts it (A 186): the time from the
+/// arrival of the bytes of a message to the frame that uses its beat or its tempo, the work
+/// of the decoder for a message, and the messages that the decoder refused.
+#[derive(Clone, Copy)]
+pub(crate) struct LinkTimes {
+    latency: Times,
+    work: Times,
+    refused: u32,
+}
+
+impl LinkTimes {
+    pub(crate) const ZERO: Self = Self {
+        latency: Times::ZERO,
+        work: Times::ZERO,
+        refused: 0,
+    };
+
+    /// Counts the latency of `beat`, which a frame at `now` uses. Only a beat of VirtualDJ
+    /// counts, and a stamp from before the start counts as the start.
+    pub(crate) fn latency_load(&mut self, beat: &SourceBeat, now: Duration) {
+        if beat.source() == TempoSource::VirtualDJ {
+            let stamped = Duration::from_nanos(u64::try_from(beat.time()).unwrap_or(0));
+            self.latency.count(now.saturating_sub(stamped));
+        }
+    }
+
+    /// Counts what the decoder did with a read: each message that it read to its end has the
+    /// work of the read divided by their number, and each message that it stopped is refused.
+    pub(crate) fn read_load(&mut self, decoded: Decoded) {
+        self.refused = self.refused.saturating_add(decoded.refused);
+        if let Some(each) = decoded.work.checked_div(decoded.messages) {
+            for _ in 0..decoded.messages {
+                self.work.count(each);
+            }
+        }
+    }
+}
 
 /// Mutable tick data copied into one immutable publication. The tick owns every
 /// instance; this packet is only the one-way handoff boundary.
@@ -27,6 +65,7 @@ pub(crate) struct Publication<'a> {
     pub output_health: &'a [OutputHealth],
     pub latency: Times,
     pub playhead: Times,
+    pub link: LinkTimes,
     pub applied: u64,
     pub revision: u64,
 }
@@ -43,6 +82,7 @@ pub struct Snapshot {
     output_health: [OutputHealth; MAX_OUTPUTS],
     latency: Times,
     playhead: Times,
+    link: LinkTimes,
     applied: u64,
     revision: u64,
 }
@@ -82,6 +122,7 @@ impl Snapshot {
             output_health: [OutputHealth::ZERO; MAX_OUTPUTS],
             latency: Times::ZERO,
             playhead: Times::ZERO,
+            link: LinkTimes::ZERO,
             applied: 0,
             revision: 0,
         }
@@ -100,6 +141,7 @@ impl Snapshot {
         self.output_health.copy_from_slice(from.output_health);
         self.latency = from.latency;
         self.playhead = from.playhead;
+        self.link = from.link;
         self.applied = from.applied;
         self.revision = from.revision;
     }
@@ -254,6 +296,23 @@ impl Snapshot {
     /// the count is the number of these frames. `None` until it has run (LOAD-SUMMARY).
     pub fn playhead_load(&self) -> Option<Summary> {
         self.playhead.summary()
+    }
+
+    /// The time from the arrival of the bytes of a message of VirtualDJ to the frame that uses
+    /// its beat or its tempo. `None` until the first one (A 186).
+    pub fn link_latency_load(&self) -> Option<Summary> {
+        self.link.latency.summary()
+    }
+
+    /// The work of the decoder of the link for a message that it read to its end. `None`
+    /// until the first one (A 186).
+    pub fn link_work_load(&self) -> Option<Summary> {
+        self.link.work.summary()
+    }
+
+    /// How many messages of VirtualDJ the decoder refused (A 186).
+    pub const fn link_refused_load(&self) -> u32 {
+        self.link.refused
     }
 
     /// The time from a send to the frame that carries it, for 95 of 100 commands.

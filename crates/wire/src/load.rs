@@ -34,6 +34,26 @@ pub struct Load {
     /// The time of each audio hash that the engine made. An answer from the cache adds none.
     #[cfg_attr(feature = "ts", ts(inline))]
     pub audio_hash: Option<Summary>,
+    /// The link to VirtualDJ (A 186). The field is always there.
+    #[cfg_attr(feature = "ts", ts(inline))]
+    pub link: LinkLoad,
+}
+
+/// The load of the link to VirtualDJ (VDJ-LINK-LATENCY, A 186). A `Summary` is `None` until
+/// its first count.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+pub struct LinkLoad {
+    /// The time from the arrival of the bytes of a message to the engine frame that uses its
+    /// beat or its tempo: one count for each such message.
+    #[cfg_attr(feature = "ts", ts(inline))]
+    pub latency: Option<Summary>,
+    /// The work of the decoder for a message that it read to its end, also a message that
+    /// gives no beat and no tempo.
+    #[cfg_attr(feature = "ts", ts(inline))]
+    pub work: Option<Summary>,
+    /// The messages that the grammar of JSON stopped before their end.
+    pub refused: u32,
 }
 
 /// The load of one output: how late its device was handed its frames, and the time from a

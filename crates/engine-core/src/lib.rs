@@ -34,8 +34,8 @@ mod model_output;
 #[path = "model/text.rs"]
 mod model_text;
 pub use clock::{
-    BEATS_PER_BAR, BeatOffset, BeatTime, Bpm, BpmRange, Clock, Reading, Source, SourceBeat,
-    TempoSource, When, beats,
+    BEATS_PER_BAR, BeatOffset, BeatTime, Bpm, BpmRange, Clock, Decoded, Reading, Source,
+    SourceBeat, TempoSource, When, beats,
 };
 pub use evaluate::{Binding, Elapsed, MAX_DEPTH, Node, Program, Sampled};
 mod mix;
