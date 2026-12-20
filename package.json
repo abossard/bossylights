@@ -20,13 +20,17 @@
     "test:release-shell": "node scripts/check-release-shell.mjs",
     "test:ui": "tsc -p ui && tsc -p e2e && oxlint --type-aware --deny-warnings -c ui/.oxlintrc.json ui/src && node --test ui/src/*.test.mjs",
     "test:e2e": "playwright install chromium && node scripts/e2e-run.mjs --grep-invert \"@slow|@hardware\"",
-    "test:tools": "node --test scripts/*.test.mjs"
+    "test:tools": "node --test scripts/*.test.mjs",
+    "test:mutants": "npm run test:mutants:rust; rust=$?; npm run test:mutants:ui && exit $rust",
+    "test:mutants:rust": "cargo mutants --workspace --test-workspace=true --jobs 3 --output reports",
+    "test:mutants:ui": "stryker run"
   },
   "dependencies": {
     "solid-js": "1.9.18"
   },
   "devDependencies": {
     "@playwright/test": "1.65.0",
+    "@stryker-mutator/core": "10.1.1",
     "@tauri-apps/cli": "2.12.4",
     "@types/node": "24.19.2",
     "oxlint": "1.93.0",
