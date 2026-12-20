@@ -2,7 +2,7 @@ import { EventEmitter } from "node:events";
 import { expect, test, type Clock } from "../engine";
 import type { Locator, Page } from "@playwright/test";
 import { createSocket } from "node:dgram";
-import { copyFileSync, readFileSync, statSync } from "node:fs";
+import { copyFileSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { isDeepStrictEqual } from "node:util";
 import type { Command, Reply } from "../../ui/src/engine-api.ts";
 import { framePeriod, query, request, send, sent } from "../api";
@@ -2078,7 +2078,7 @@ async function playsNamed({ page, engine, debug }: NamedDesk, front: string, bac
 // and each cell plays the same DMX output as before the save, Cue 1 and Cue 2 of the first cue stack, and the cue of the second.
 // The decision for a missing decision, which the test agent adds to DECISIONS.md:
 // (A 151) The options of a cue stack have the field "Name", as in the Lab. Type a new name, then press Enter or leave the field, as in each other field of the options.
-test("The Cue stack options have the field Name: a new name shows in the cell, in Running and in the options of the cue stack, a new name keeps the output of a cue stack that plays, and each cell plays the same DMX output after save and open", { tag: ["@STACK-NAME"] }, async ({ page, engine, clock, network, reopen }, testInfo) => {
+test("The Cue stack options have the field Name: a new name shows in the cell, in Running and in the options of the cue stack, a new name keeps the output of a cue stack that plays, and each cell plays the same DMX output after save and open. Save as writes a version number. The desk plays the same cues with or without it", { tag: ["@STACK-NAME", "@SHOW-VERSION"] }, async ({ page, engine, clock, network, reopen }, testInfo) => {
   const device = await network.plug("Strip");
   await page.goto(`/?engine=ws://${engine}/api`);
   await expect(page.getByTestId("status")).toHaveText("connected");
@@ -2170,7 +2170,9 @@ test("The Cue stack options have the field Name: a new name shows in the cell, i
   // The operator saves the show with "Save as…": the show file gives each cue of a cue stack the new name of its cue stack.
   const saved = testInfo.outputPath("stack-name.bossylights");
   await saveAs(page, saved);
-  const rows = (JSON.parse(readFileSync(saved, "utf8")) as { looks: Array<{ look: number; name: string }> }).looks.map(({ look, name }) => `${look} ${name}`).sort();
+  const { version, ...show } = JSON.parse(readFileSync(saved, "utf8")) as { version?: number; looks: Array<{ look: number; name: string }> };
+  expect.soft(Number.isSafeInteger(version), "Save as writes a version number in the show file").toBe(true);
+  const rows = show.looks.map(({ look, name }) => `${look} ${name}`).sort();
   expect(rows, "the show file gives each cue its cue stack and its name").toEqual([`1 ${FRONT}`, `1 ${FRONT}`, `2 ${BACK}`]);
 
   // The desk opens a copy of the show file in a new engine. The output is at rest, and no cue stack runs.
@@ -2197,6 +2199,17 @@ test("The Cue stack options have the field Name: a new name shows in the cell, i
 
   // Each cell plays the same DMX output as before the save.
   await playsNamed({ page, engine: AGAIN, debug: debugAgain }, FRONT, BACK);
+
+  // SHOW-VERSION: open the same show without the version number. Each cue must give the same DMX values again.
+  const legacy = testInfo.outputPath("stack-name-without-version.bossylights");
+  writeFileSync(legacy, JSON.stringify(show));
+  expect(await send(AGAIN, { RemoveOutput: { output: OUTPUT } })).toBe("Accepted");
+  const { engine: OLD } = await reopen(legacy);
+  await page.goto(`/?engine=ws://${OLD}/api`);
+  await expect(page.getByTestId("status")).toHaveText("connected");
+  const debugOld = await debugOf(page, device.address);
+  await expectOutput(OLD, debugOld, REST);
+  await playsNamed({ page, engine: OLD, debug: debugOld }, FRONT, BACK);
 });
 
 /** BEAT-OFFSET: Audio sends kicks 1 s apart, with the tempo number 60. */

@@ -344,7 +344,9 @@ fn a_reopened_fixture_keeps_what_each_channel_declares() {
         .collect();
     assert_eq!(
         keys,
-        ["patch", "groups", "looks", "rules", "modes", "outputs"]
+        [
+            "version", "patch", "groups", "looks", "rules", "modes", "outputs"
+        ]
     );
     let mode = show["modes"].as_object().unwrap().values().next().unwrap();
     let channels = mode["mode"]["channels"].as_array().unwrap();
@@ -385,9 +387,10 @@ fn a_channel_that_declares_nothing_opens_and_is_written_the_same() {
         channel.role(),
         fixture_library::Function::Other("Dimmer".into())
     );
-    let original: serde_json::Value = serde_json::from_str(DIMMER).unwrap();
+    let mut expected: serde_json::Value = serde_json::from_str(DIMMER).unwrap();
+    expected["version"] = 1.into();
     let written: serde_json::Value = serde_json::from_str(&write(&restored).unwrap()).unwrap();
-    assert_eq!(written, original);
+    assert_eq!(written, expected);
 }
 
 #[test]

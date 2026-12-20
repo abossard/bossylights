@@ -12,6 +12,7 @@
 //!
 //! ```text
 //! {
+//!   "version": 1,
 //!   "patch": [
 //!     {"fixture":1,"name":"PAR 1","mode":"Generic / Generic RGB / RGB","at":{"universe":1,"address":37},"first":1}
 //!   ],
@@ -83,6 +84,7 @@
 //!
 //! | Key | Holds |
 //! |---|---|
+//! | `version` | the show file format number. The desk opens version 1 and older files without this key (A 188) |
 //! | `patch` | each fixture by number: its name, its mode (a key of `modes`), where, its first light, and its options when they are not the default |
 //! | `groups` | in the order they were made, each member a light or a fixture, and the grid when it is not a list: its columns, its rows and the cell of each member |
 //! | `group_masters` | the group masters of Masters in the order they were added, each with its group and its level from 0 to 255 (A 37). Only when there is one |
@@ -150,6 +152,8 @@ use looks::{Looks, SongCue, Unrestored};
 use rig::{Limit, Patch, Placed, Unplaced};
 use serde::de::{IgnoredAny, SeqAccess, Visitor};
 use serde::{Deserialize, Deserializer, Serialize};
+
+const VERSION: u32 = 1;
 
 /// The longest file, in bytes: 64 MiB. Far over any show, so no show meets it, and a file
 /// of gigabytes is not read whole at start.
@@ -542,7 +546,7 @@ impl Parts {
         outputs: &str,
     ) -> String {
         format!(
-            "{{\n  \"patch\": {patch},\n  \"groups\": {groups},{masters}{colours}{positions}\n  \"looks\": {looks},{execute}{controls}{priorities}{fade_outs}{solo_groups}{chase_orders}{timings}{speeds}{pages}{default_fade_out}{tempo}{tempo_source}{beat_offset}{start_on_audio}{bpm_range}{layouts}{songs}{song_shows}\n  \"rules\": {rules},\n  \"modes\": {modes},\n  \"outputs\": {outputs}\n}}\n",
+            "{{\n  \"version\": {VERSION},\n  \"patch\": {patch},\n  \"groups\": {groups},{masters}{colours}{positions}\n  \"looks\": {looks},{execute}{controls}{priorities}{fade_outs}{solo_groups}{chase_orders}{timings}{speeds}{pages}{default_fade_out}{tempo}{tempo_source}{beat_offset}{start_on_audio}{bpm_range}{layouts}{songs}{song_shows}\n  \"rules\": {rules},\n  \"modes\": {modes},\n  \"outputs\": {outputs}\n}}\n",
         )
     }
 
@@ -835,6 +839,7 @@ pub fn read_with_masters(text: &str, empty: &Patch) -> Result<Shown, Unopened> {
         });
     }
     let File {
+        version: (),
         patch,
         groups,
         group_masters,
@@ -1334,6 +1339,8 @@ fn count_looks<'de, D: Deserializer<'de>>(d: D) -> Result<usize, D::Error> {
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct File {
+    #[serde(default, deserialize_with = "check_version")]
+    version: (),
     patch: Vec<RowIn>,
     groups: Vec<GroupIn>,
     #[serde(default)]
@@ -1383,6 +1390,13 @@ struct File {
     modes: BTreeMap<String, DefinitionIn>,
     #[serde(deserialize_with = "one_entry_each")]
     outputs: Vec<SavedOutput>,
+}
+
+fn check_version<'de, D: Deserializer<'de>>(d: D) -> Result<(), D::Error> {
+    match u32::deserialize(d)? {
+        VERSION => Ok(()),
+        _ => Err(serde::de::Error::custom("unsupported show file version")),
+    }
 }
 
 /// The Mixer's setting as a file holds it. An older file also has `brightness`: the highest
