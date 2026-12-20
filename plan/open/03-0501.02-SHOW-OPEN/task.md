@@ -1,0 +1,1 @@
+FR11 Restore a show, DP11 Show file reader: press Open and select an existing show to replace the current show without a restart. The desk saves changes to the selected file and opens it at the next start with the same DMX output for the same cue. (Q45)

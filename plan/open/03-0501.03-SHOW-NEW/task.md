@@ -1,0 +1,1 @@
+FR11 Keep a new show, DP11 Show file writer: press New to start an empty show in a new file and keep the previous file intact. Set up the garage rig, save a cue and start the desk again to check that the new show opens and the cue gives the same DMX output. (Q45)

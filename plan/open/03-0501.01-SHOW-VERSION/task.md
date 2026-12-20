@@ -1,0 +1,1 @@
+FR11 Keep the show, DP11 Show file format: Save as writes a version number, and the desk still opens shows without one. Save the garage show, open it again and play the same cue to check the DMX output. (Q45)

@@ -1,0 +1,1 @@
+FR11 Restore a show, DP11 Recent files: the desk remembers recent show files across starts. Press a file in Recent files to open it, save a change and open it again to check the same DMX output. (Q45)
