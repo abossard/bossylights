@@ -4,7 +4,8 @@ import { createSocket } from "node:dgram";
 import { copyFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { isDeepStrictEqual } from "node:util";
-import { query, send, sent } from "../api";
+import type { Request } from "../../ui/src/engine-api.ts";
+import { query, request, send, sent } from "../api";
 import { timeOf } from "../checks";
 import type { Frame } from "../frames";
 import { barOf, checkLayout, useLayout } from "../layout";
@@ -26,7 +27,7 @@ import { afterEngine, afterFile, afterPicture } from "../settled";
 // The title is the title in the ID3v2 tag of the file, or the name of the file (with its extension) when the file has no title (A 164). The engine reads the title and the length
 // in the same read as the audio hash: the same folder again makes no new hash, and a show file that opens makes none.
 // The test asserts no absolute number for time or speed: it compares the length of a song with the length of its copy with other tags, and with the length of a file with the audio twice.
-// The test asserts no number for time or speed. It counts only the hashes that the engine made (`load.audio_hash` of the picture).
+// The test asserts no number for time or speed. It counts only the hashes that the engine made (the count of `load.audio_hash` of the picture, a `Summary`; LOAD-SUMMARY).
 // SONG-DROP (owner, 2026-12-17; FSM.md Q2; A 166): a drop of audio files on the Song list adds them, as Add folder does. A file that the list has already is not added again.
 // A browser gives no file path for a drop, so the shell passes the paths of its window drop to the page as the event `bossylights-drop` on `window` (`detail.paths`).
 // The Song list takes the event while it shows, and sends each path to the engine with the request of Add folder. The test makes the event in the page, as the shell does.
@@ -55,10 +56,14 @@ import { afterEngine, afterFile, afterPicture } from "../settled";
 // into the show file of the copy of Purple Hat, in a seventh engine. The beats are every 640 ms from the start: not the period of the tempo of the desk, and no song time of a cue is on a beat.
 // The grid only reads. The output of each cue is the same as in the sixth engine with no beat grid, and the Playhead moves only by the time.
 // SONG-PLAYHEAD-LOAD (FR10 monitoring, DP10 load report; standing rule on load; A 173): the engine reports the load of the Playhead, as each running part does, and the part Open song shows it
-// in the element "Load", with the work of the latest frame as `<n> ns` and the frames in which the Playhead ran as `<n> frames`. The picture has `load.playhead` with `frames` and `work`, and it is `null`
-// until the Playhead has run. The test reads the report from the picture and the numbers from the page, and it compares the 2: the page shows the numbers of the engine, also after the page opens again.
-// It compares the report with the report before (a delta), never with a number: Play adds frames, a Playhead that holds adds none and keeps the report, and the output of each cue stays as the other steps read it.
+// in the element "Load". The picture has `load.playhead`, a `Summary` of the crate `measure` with the `count` of the frames in which the Playhead ran, and it is `null`
+// until the Playhead has run. The test reads the report from the picture and the count from the page, and it compares the 2: the page shows the count of the engine, also after the page opens again.
+// It compares the report with the report before (a delta), never with a number: Play adds to the count, a Playhead that holds adds none and keeps the report, and the output of each cue stays as the other steps read it.
 // The test asserts no absolute number for time or speed.
+// LOAD-SUMMARY (owner, 2026-12-20: "Typed field per part", "also make it available in the API as well"; A 184, A 185): the Playhead and the audio hash each report a `Summary` (`load.playhead`, `load.audio_hash`),
+// and the element "Load" of the part Open song shows, for each part that has run, its name, then Count, Median, 95th percentile and Worst. The test reads the counts of the line, never a time:
+// in the fourth engine, with a song open, the line shows the count of the audio hashes that the engine made and no Playhead, and a folder that adds 1 hash adds 1 to the line. The request `Load` on `/api`
+// and `GET /load` answer the same `Summary` of each part, and the row of each output has its lateness and its press latency. A part that has not run is `null`, and an engine that hashed nothing shows no Audio hash.
 // SONG-PERFORM (owner, 2026-12-17; FEEDBACK-2 w4; FSM.md T4 and T5, Q3 and Q16; A 175): the transport of the part Open song has the switch PERFORM, a button with the label "PERFORM" that shows pressed while it is on.
 // While it is on, the part shows "Waiting for the song" (no deck of VirtualDJ plays the song), Play shows "Automatic", and a press on Play, Pause or the field Jump moves no Playhead and changes no output.
 // A text with the words "The Playhead follows VirtualDJ" gives the reason (the key line). A second press sets PERFORM off, and Play runs the open song again from the place of the Playhead.
@@ -122,9 +127,34 @@ async function addFolder(engine: string, folder: string) {
   expect(reply.ok, `the debug route /test/add-folder answered ${reply.status}: ${await reply.text()}`).toBe(true);
 }
 
+/** A time as the engine sends it: `{ secs, nanos }`. */
+type Span = { secs: number; nanos: number };
+
+/** What a running part reports as its load (LOAD-SUMMARY, A 184): the `Summary` of the crate `measure`. The test reads its count and the shape of its times, and no time value. */
+type Summary = { count: number; mean: Span; median: Span; p95: Span; p99: Span; worst: Span };
+
+const isSpan = (span: unknown) => typeof span === "object" && span !== null && Number.isInteger((span as Span).secs) && Number.isInteger((span as Span).nanos);
+
+/** `report` as a `Summary`, or `null` for a part that has not run. A report of another shape fails the test at once, with `name` in its message. */
+function summaryOf(report: unknown, name: string): Summary | null {
+  if (report === null || report === undefined) return null;
+  const found = report as Partial<Summary>;
+  expect(
+    Number.isInteger(found.count) && [found.mean, found.median, found.p95, found.p99, found.worst].every(isSpan),
+    `${name} is null or a Summary: a count, and the mean, the median, p95, p99 and the worst as { secs, nanos } (the engine sent ${JSON.stringify(report)})`,
+  ).toBe(true);
+  return found as Summary;
+}
+
+/** The load that the picture of the engine holds: the `Summary` of each part, `null` for a part that has not run. */
+async function loadPartsOf(engine: string) {
+  const load = (await query(engine)).load as unknown as { playhead?: unknown; audio_hash?: unknown } | undefined;
+  return { playhead: summaryOf(load?.playhead, "load.playhead"), audio_hash: summaryOf(load?.audio_hash, "load.audio_hash") };
+}
+
 /** How many audio hashes the engine made until now. A hash from its cache is not one of them. */
 async function hashesOf(engine: string) {
-  return (await query(engine)).load?.audio_hash.length ?? 0;
+  return (await loadPartsOf(engine)).audio_hash?.count ?? 0;
 }
 
 /** The size of an ID3v2 tag in 4 bytes of 7 bits. */
@@ -353,36 +383,48 @@ async function checkBarBeat(page: Page, expected: string, ms: number, where: str
   expect(order, `the element Bar . Beat stands outside the Playhead timer, after it ${where}`).toBe("after the timer");
 }
 
-/** The load that the engine reports for the Playhead (A 173): the frames in which the Playhead ran, and the work of its latest frame in ns. */
-type PlayheadLoad = { frames: number; work: number };
+/** The load that the engine reports for the Playhead (A 173, A 184): the count of the frames in which the Playhead ran, from its `Summary`. */
+type PlayheadLoad = { count: number };
 
 /** The load report of the engine for the Playhead in its picture: `null` while the Playhead has not run. */
 async function playheadLoadOf(engine: string): Promise<PlayheadLoad | null> {
-  const load = (await query(engine)).load as unknown as { playhead?: PlayheadLoad | null } | undefined;
-  return load?.playhead ?? null;
+  const playhead = (await loadPartsOf(engine)).playhead;
+  return playhead === null ? null : { count: playhead.count };
 }
 
 const loadOf = (page: Page) => openSongOf(page).getByLabel("Load", { exact: true });
 
-/** The Load that the layout Song shows: the work as `<n> ns` and the frames as `<n> frames`. A text with no such numbers comes back as it is, so that the failure shows it. */
-async function shownLoad(page: Page) {
+/** The count of each part of the Load line, `null` for a part that the line does not show. */
+type LoadCounts = { playhead: number | null; audio_hash: number | null };
+
+/**
+ * The Load that the layout Song shows (A 184): for each part that has run, its name ("Playhead", "Audio hash"), then Count, Median, 95th percentile and Worst in this order, each time as `<n> ns`.
+ * It gives the count of each part and reads no time. A part with no such text comes back as a text, so that the failure shows it.
+ */
+async function shownLoad(page: Page): Promise<LoadCounts | string> {
   const text = (await loadOf(page).innerText()).trim();
-  const work = /(?<![\d.,])(\d+)\s*ns(?![a-z])/i.exec(text);
-  const frames = /(?<![\d.,])(\d+)\s*frames?(?![a-z])/i.exec(text);
-  return work === null || frames === null ? `no work and no frames in "${text}"` : { frames: Number(frames[1]), work: Number(work[1]) };
+  const parts = [
+    { key: "playhead", name: "Playhead" },
+    { key: "audio_hash", name: "Audio hash" },
+  ] as const;
+  const places = parts.map((part) => ({ ...part, at: text.search(new RegExp(`(?<!\\w)${part.name}(?!\\w)`)) })).filter(({ at }) => at >= 0).sort((a, b) => a.at - b.at);
+  const shown: LoadCounts = { playhead: null, audio_hash: null };
+  for (const [index, { key, name, at }] of places.entries()) {
+    const part = text.slice(at, places[index + 1]?.at);
+    const found = /Count\D*?(\d+)[^]*?Median\D*?\d+\s*ns(?![a-z])[^]*?95th percentile\D*?\d+\s*ns(?![a-z])[^]*?Worst\D*?\d+\s*ns(?![a-z])/i.exec(part);
+    if (found === null) return `the part ${name} has no Count, Median, 95th percentile and Worst, each time in ns, in "${part}"`;
+    shown[key] = Number(found[1]);
+  }
+  return shown;
 }
 
 /**
- * The engine reports a load for the Playhead, and the part Open song shows the same numbers in its element "Load" (A 173): outside the timer and outside the element Bar . Beat.
- * The test fails at once when the engine reports none. It gives back the report. It reads no number of time or speed: the work can be any whole number.
+ * The element "Load" stands in the part Open song, outside the Playhead timer and outside the element Bar . Beat, and it shows `expected` (A 184): the count of each part, `null` for a part that it does not show.
+ * The engine reports it: the page shows the count of the engine, and no time is read.
  */
-async function checkLoad(page: Page, engine: string, where: string): Promise<PlayheadLoad> {
-  const report = await playheadLoadOf(engine);
-  expect(report, `the engine reports a load for the Playhead ${where}`).not.toBeNull();
-  const { frames, work } = report!;
-  expect(Number.isInteger(frames) && Number.isInteger(work) && frames >= 0 && work >= 0, `the report has whole numbers for the frames and for the work ${where}`).toBe(true);
+async function checkLoadLine(page: Page, expected: LoadCounts, where: string) {
   await afterEngine(() => loadOf(page).count(), { message: `the part Open song shows one element Load ${where}` }).toBe(1);
-  await afterEngine(() => shownLoad(page), { message: `the layout Song shows the load that the engine reports ${where}` }).toEqual({ frames, work });
+  await afterEngine(() => shownLoad(page), { message: `the layout Song shows the load that the engine reports ${where}` }).toEqual(expected);
   expect((await playheadOf(page).innerText()).trim(), `the Playhead timer has only the time ${where}`).toMatch(/^\d+:[0-5]\d$/);
   const place = await loadOf(page).evaluate((load) => {
     if (load.closest("[role='timer']")) return "inside the timer";
@@ -390,7 +432,42 @@ async function checkLoad(page: Page, engine: string, where: string): Promise<Pla
     return load.closest("[aria-label='Open song']") ? "in the part Open song" : "outside the part Open song";
   });
   expect(place, `the element Load stands in the part Open song, outside the Playhead timer and the element Bar . Beat ${where}`).toBe("in the part Open song");
-  return { frames, work };
+}
+
+/**
+ * The engine reports a load for the Playhead, and the part Open song shows the same count in its element "Load" (A 173, A 184), with the count of the audio hashes when the engine made some.
+ * The test fails at once when the engine reports none. It gives back the report. It reads no number of time or speed.
+ */
+async function checkLoad(page: Page, engine: string, where: string): Promise<PlayheadLoad> {
+  const report = await playheadLoadOf(engine);
+  expect(report, `the engine reports a load for the Playhead ${where}`).not.toBeNull();
+  const { count } = report!;
+  expect(Number.isInteger(count) && count >= 0, `the report has a whole number for the count of the frames ${where}`).toBe(true);
+  await checkLoadLine(page, { playhead: count, audio_hash: (await loadPartsOf(engine)).audio_hash?.count ?? null }, where);
+  return { count };
+}
+
+/**
+ * The request `Load` on `/api` and `GET /load` answer the same JSON (A 185): `{ "Load": { outputs, playhead, audio_hash } }`. The Summary of the Playhead and of the audio hash have the counts of `expected`,
+ * `null` for a part that has not run. The row of the output `OUTPUT` has its lateness and its press, each `null` or a Summary, and its lateness is a Summary when `running`: the output has sent frames.
+ * The test reads counts and the shape of the times, and no time.
+ */
+async function checkApiLoad(engine: string, expected: LoadCounts, running: boolean, where: string) {
+  const answered = await fetch(`http://${engine}/load`);
+  expect(answered.status, `GET /load answers 200 ${where}`).toBe(200);
+  const answers = { "the request Load": (await request(engine, "Load" as unknown as Request)) as unknown, "GET /load": (await answered.json()) as unknown };
+  for (const [name, answer] of Object.entries(answers)) {
+    const load = (answer as { Load?: { playhead?: unknown; audio_hash?: unknown; outputs?: Array<{ output?: number; lateness?: unknown; press?: unknown }> } } | null)?.Load;
+    expect(load, `${name} answers with the key Load ${where}: ${JSON.stringify(answer)}`).toBeDefined();
+    expect(summaryOf(load!.playhead, `${name}: playhead`)?.count ?? null, `the count of the Playhead in ${name} ${where}`).toBe(expected.playhead);
+    expect(summaryOf(load!.audio_hash, `${name}: audio_hash`)?.count ?? null, `the count of the audio hash in ${name} ${where}`).toBe(expected.audio_hash);
+    const row = load!.outputs?.find(({ output }) => output === OUTPUT);
+    expect(row, `${name} has a row for the output ${OUTPUT} ${where}`).toBeDefined();
+    expect(["lateness", "press"].every((key) => key in row!), `the row of the output has its lateness and its press ${where}`).toBe(true);
+    const lateness = summaryOf(row!.lateness, `${name}: the lateness of the output`);
+    summaryOf(row!.press, `${name}: the press latency of the output`);
+    if (running) expect(lateness, `the output sent frames, so ${name} has its lateness ${where}`).not.toBeNull();
+  }
 }
 
 /** The switch PERFORM in the transport of the part Open song: a button that shows pressed, or a switch that shows checked. */
@@ -434,7 +511,7 @@ async function pressWhilePerform(page: Page, name: "Play" | "Pause" | "Jump", pl
   }
 }
 
-test("The operator opens the layout Song and sees the Song list. A folder adds each audio file once: a file of a folder with the same audio hash as a song of the list is not added again, also from another folder and after the show file opens again. The show file keeps the list. A drop of 2 files on the Song list adds the new song and not the copy of a song of the list, also after save and open. A press on a song opens it in the layout Song, with its title, its length and its playhead at the start, and the output does not change. A show file with the show of Purple Hat under its audio hash opens: Play runs the playhead of a copy with other tags on the engine time, and the output plays each cue of the show at its song time in order; Pause holds the playhead and the output, and Play runs on from there; a song with other audio has no show; the show file keeps the show after Save as, and the desk that opens it plays the same output. A time that the operator types in the field Jump moves the playhead there at once, back over Cue 3 and Cue 2 to a place after Cue 1, and forward over Cue 2 to a place after Cue 3: the output is the cue at the new place in each frame, no frame shows Cue 2, the playhead runs on while Play runs it, and a jump while Pause holds it keeps the playhead at the new place with the output of its cue. A show file with the beats of the copy of Purple Hat opens: the part Open song shows the bar and the beat of the beat grid in an element outside and after the Playhead timer, as the beat that began last at the Playhead, at the start, at typed places while Pause holds the playhead, and after Play ran it on a bar; a song with no beats shows none; the output of each cue and its frame are the same as with no beat grid, and the beats move no playhead. The engine reports the load of the playhead: it has none before Play, Play adds frames to it, a playhead that Pause holds adds none and keeps the report, a song that opens resets nothing, and the part Open song shows the numbers of the engine in its element Load, also after the page opens again; the output of each cue is the same as without the report. The switch PERFORM is off at first. A press on it turns it on while Pause holds the playhead: the part Open song shows Waiting for the song and Play shows Automatic, and a press on Play, Pause or Jump, while the engine time runs, moves no playhead and changes no output, and the reason shows; the engine holds the state, so a page that opens again shows it; a second press turns PERFORM off, and the state and the reason go, the playhead holds at its place, and Play runs it on again: the output plays Cue 2 and Cue 3 in order", { tag: ["@SONG-ADD-FOLDER", "@SONG-TITLE-LENGTH", "@SONG-DROP", "@SONG-OPEN", "@SONG-PLAY-RUN", "@SONG-JUMP", "@SONG-BAR-BEAT", "@SONG-PLAYHEAD-LOAD", "@SONG-PERFORM"] }, async ({ page, engine, openShow, reopen, network }, testInfo) => {
+test("The operator opens the layout Song and sees the Song list. A folder adds each audio file once: a file of a folder with the same audio hash as a song of the list is not added again, also from another folder and after the show file opens again. The show file keeps the list. A drop of 2 files on the Song list adds the new song and not the copy of a song of the list, also after save and open. A press on a song opens it in the layout Song, with its title, its length and its playhead at the start, and the output does not change. A show file with the show of Purple Hat under its audio hash opens: Play runs the playhead of a copy with other tags on the engine time, and the output plays each cue of the show at its song time in order; Pause holds the playhead and the output, and Play runs on from there; a song with other audio has no show; the show file keeps the show after Save as, and the desk that opens it plays the same output. A time that the operator types in the field Jump moves the playhead there at once, back over Cue 3 and Cue 2 to a place after Cue 1, and forward over Cue 2 to a place after Cue 3: the output is the cue at the new place in each frame, no frame shows Cue 2, the playhead runs on while Play runs it, and a jump while Pause holds it keeps the playhead at the new place with the output of its cue. A show file with the beats of the copy of Purple Hat opens: the part Open song shows the bar and the beat of the beat grid in an element outside and after the Playhead timer, as the beat that began last at the Playhead, at the start, at typed places while Pause holds the playhead, and after Play ran it on a bar; a song with no beats shows none; the output of each cue and its frame are the same as with no beat grid, and the beats move no playhead. The engine reports the load of the playhead: it has none before Play, Play adds frames to it, a playhead that Pause holds adds none and keeps the report, a song that opens resets nothing, and the part Open song shows the numbers of the engine in its element Load, also after the page opens again; the output of each cue is the same as without the report. The switch PERFORM is off at first. A press on it turns it on while Pause holds the playhead: the part Open song shows Waiting for the song and Play shows Automatic, and a press on Play, Pause or Jump, while the engine time runs, moves no playhead and changes no output, and the reason shows; the engine holds the state, so a page that opens again shows it; a second press turns PERFORM off, and the state and the reason go, the playhead holds at its place, and Play runs it on again: the output plays Cue 2 and Cue 3 in order. The load of the engine is a Summary for each part: the part Open song shows the count of the audio hashes in its element Load while a song is open and the playhead has not run, a folder that adds a hash adds 1 to the count, the request Load and GET /load answer the Summary of the playhead, of the audio hash and of each output", { tag: ["@SONG-ADD-FOLDER", "@SONG-TITLE-LENGTH", "@SONG-DROP", "@SONG-OPEN", "@SONG-PLAY-RUN", "@SONG-JUMP", "@SONG-BAR-BEAT", "@SONG-PLAYHEAD-LOAD", "@SONG-PERFORM", "@LOAD-SUMMARY"] }, async ({ page, engine, openShow, reopen, network }, testInfo) => {
   test.slow();
   const udp = createSocket("udp4");
   await new Promise<void>((bound) => udp.bind(0, "127.0.0.1", bound));
@@ -572,7 +649,7 @@ test("The operator opens the layout Song and sees the Song list. A folder adds e
     expect(before.map(({ title }) => title), "the Song list of the third engine before the drop").toEqual([OTHER_TITLE, NO_TITLE_FILE, TWICE_TITLE]);
     const hashesDrop = await hashesOf(third);
     await dropFiles(page, dropped);
-    await afterPicture(third, ({ load }) => (load?.audio_hash.length ?? 0) - hashesDrop, { message: "the engine hashed each of the 2 dropped files once" }).toBe(2);
+    await afterPicture(third, ({ load }) => ((load as unknown as { audio_hash?: { count?: number } | null } | null)?.audio_hash?.count ?? 0) - hashesDrop, { message: "the engine hashed each of the 2 dropped files once" }).toBe(2);
     await expect(songsOf(page), "the drop adds one new song").toHaveCount(4);
     await moverAtFull(third, "after the drop");
     const after = [...before, { title: TAG_TITLES[2], seconds: lengths[TAG_TITLES[2]] }];
@@ -615,6 +692,20 @@ test("The operator opens the layout Song and sees the Song list. A folder adds e
       expect(await readSongs(page), "a press on a song changes no title and no length of the Song list").toEqual(after);
     }
 
+    // LOAD-SUMMARY: the song at place 0 is open, and the Playhead has not run in the fourth engine. The element Load shows the Audio hash with the count of the hashes that the engine made
+    // (the 2 dropped files), and no Playhead. A folder with 1 new file adds 1 hash to the engine and 1 to the count in the line, with no new load of the page, and it adds no song.
+    const hashesOpen = await hashesOf(fourth);
+    expect(hashesOpen - hashesFourth, "the engine made the hashes of the dropped files").toBeGreaterThanOrEqual(1);
+    expect(await playheadLoadOf(fourth), "the Playhead has not run in the fourth engine").toBeNull();
+    await checkLoadLine(page, { playhead: null, audio_hash: hashesOpen }, "in the fourth engine with a song open, before the Playhead ran");
+    await addFolder(fourth, other);
+    await moverAtFull(fourth, "after Add folder of the other folder with a song open");
+    expect((await hashesOf(fourth)) - hashesOpen, "the file of the other folder has a hash of its own").toBe(1);
+    await checkLoadLine(page, { playhead: null, audio_hash: hashesOpen + 1 }, "after Add folder of the other folder with a song open");
+    expect(await readSongs(page), "the copy of Cola with other tags adds no song").toEqual(after);
+    // The request Load and GET /load answer the count of the Audio hash, no Playhead, and a row for the output of the show file.
+    await checkApiLoad(fourth, { playhead: null, audio_hash: hashesOpen + 1 }, false, "in the fourth engine");
+
     // The engine holds the open song: the desk page opens again and shows the same open song, with the Playhead at the start.
     await openSongs(page, fourth);
     await checkOpenSong(page, after, 0, "after the desk page opens again");
@@ -656,7 +747,7 @@ test("The operator opens the layout Song and sees the Song list. A folder adds e
     expect(await playheadAt(fifth.engine), "Play runs the Playhead of Purple Hat two times past the song time of Cue 3").toBeGreaterThan(CUE_3.time);
     // SONG-PLAYHEAD-LOAD: the Playhead ran, so the engine reports its load and the part Open song shows the same numbers, in a song with no show too.
     const ranNoShow = await checkLoad(page, fifth.engine, "after Play of Purple Hat two times");
-    expect(ranNoShow.frames, "the Playhead ran in at least 1 frame").toBeGreaterThan(0);
+    expect(ranNoShow.count, "the Playhead ran in at least 1 frame").toBeGreaterThan(0);
     await pressTransport(page, "Pause");
     expect(await litAt(fifth.engine), "the debug mode of the output after Pause of Purple Hat two times").toEqual(REST);
     const noShowLoad = await checkLoad(page, fifth.engine, "after Pause of Purple Hat two times");
@@ -675,7 +766,7 @@ test("The operator opens the layout Song and sees the Song list. A folder adds e
     expect(await litAt(fifth.engine), "the debug mode of the output shows Cue 2").toEqual(CUE_2.lit);
     // SONG-PLAYHEAD-LOAD: Play added frames to the load of the Playhead, and the page shows the report. The output of each cue is as the other steps read it: the load changes none.
     const ranLoad = await checkLoad(page, fifth.engine, "after Play of the copy of Purple Hat");
-    expect(ranLoad.frames, "Play adds frames to the load of the Playhead").toBeGreaterThan(noShowLoad.frames);
+    expect(ranLoad.count, "Play adds to the count of the load of the Playhead").toBeGreaterThan(noShowLoad.count);
 
     // Pause: the Playhead holds between the song times of Cue 2 and Cue 3, and the layout Song shows it. The engine time then runs past the place of Cue 3:
     // the Playhead, its text in the layout Song and each frame of the output hold at Cue 2.
@@ -700,6 +791,9 @@ test("The operator opens the layout Song and sees the Song list. A folder adds e
     expect(await checkLoad(page, fifth.engine, "after the desk page opens again"), "the page that opens again shows the report that the engine holds").toEqual(heldLoad);
     await fifth.clock.advance(CUE_2_TO_3);
     expect(await checkLoad(page, fifth.engine, "after the engine time ran again while Pause holds the Playhead"), "a Playhead that holds adds no frame to its load").toEqual(heldLoad);
+    // LOAD-SUMMARY: the request Load and GET /load answer the Summary of the Playhead with the count that the picture has, no Audio hash (the fifth engine opened a show file and made no hash),
+    // and the lateness of the output that sent frames.
+    await checkApiLoad(fifth.engine, { playhead: heldLoad.count, audio_hash: null }, true, "in the fifth engine while Pause holds the Playhead");
 
     // Play again: the Playhead runs on from its place, so Cue 3 follows Cue 2. Pause holds it again.
     const resumed = await fifth.clock.now();
@@ -710,7 +804,7 @@ test("The operator opens the layout Song and sees the Song list. A folder adds e
     expect(await litAt(fifth.engine), "the debug mode of the output shows Cue 3").toEqual(CUE_3.lit);
     // SONG-PLAYHEAD-LOAD: Play runs the Playhead on, so its load grows from the report that Pause held.
     const resumedLoad = await checkLoad(page, fifth.engine, "after Play ran the Playhead on");
-    expect(resumedLoad.frames, "Play again adds frames to the load of the Playhead").toBeGreaterThan(heldLoad.frames);
+    expect(resumedLoad.count, "Play again adds to the count of the load of the Playhead").toBeGreaterThan(heldLoad.count);
     await pressTransport(page, "Pause");
 
     // Save as: the show file keeps the show of Purple Hat under its audio hash, with the song time of each cue. The desk opens a copy in a sixth engine, with the output of the show file.

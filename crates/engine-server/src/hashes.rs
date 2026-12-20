@@ -6,17 +6,18 @@
 //!                                                          |no
 //!                                                          +--> read the file once: hash, title and length,
 //!                                                               keep them by path and file change time,
-//!                                                               add its time to the load --> watch --> each picture
+//!                                                               count its time in the load --> watch --> each picture
 //! ```
 //!
 //! Neither the tick thread nor the API thread reads a file or hashes it. A path whose file
 //! change time is the same as at the last hash reads no file.
 
+use measure::{Summary, Times};
 use std::collections::HashMap;
 use std::fs;
 use std::io;
-use std::sync::{Arc, Mutex, PoisonError};
-use std::time::{Instant, SystemTime};
+use std::sync::{Mutex, PoisonError};
+use std::time::{Duration, Instant, SystemTime};
 use tokio::sync::watch;
 
 /// What the engine read from the file at a path.
@@ -39,26 +40,29 @@ struct Known {
 /// The hashes that the engine made, and the time of each one.
 pub(crate) struct Hashes {
     known: Mutex<HashMap<String, Known>>,
-    /// The time of each hash that was made, in microseconds, in order.
-    times: watch::Sender<Arc<[u64]>>,
+    /// The time of each hash that was made.
+    times: Mutex<Times>,
+    /// The summary of `times`, `None` until the first hash.
+    load: watch::Sender<Option<Summary>>,
 }
 
 impl Hashes {
     pub(crate) fn new() -> Self {
         Self {
             known: Mutex::new(HashMap::new()),
-            times: watch::channel(Arc::from([])).0,
+            times: Mutex::new(Times::ZERO),
+            load: watch::channel(None).0,
         }
     }
 
-    /// The time of each hash that was made, newest last. The receiver sees each new one.
-    pub(crate) fn times(&self) -> watch::Receiver<Arc<[u64]>> {
-        self.times.subscribe()
+    /// The summary of the time of each hash that was made. The receiver sees each new one.
+    pub(crate) fn load(&self) -> watch::Receiver<Option<Summary>> {
+        self.load.subscribe()
     }
 
-    /// The time of each hash that was made until now.
-    pub(crate) fn made(&self) -> Arc<[u64]> {
-        Arc::clone(&self.times.borrow())
+    /// The summary of the time of each hash that was made until now.
+    pub(crate) fn made_load(&self) -> Option<Summary> {
+        *self.load.borrow()
     }
 
     /// The audio hash, the title and the length of the file at `path`. It asks the file system
@@ -79,7 +83,7 @@ impl Hashes {
             title: found.title.map(|title| title.to_string()),
             length: found.length,
         };
-        let time = u64::try_from(begun.elapsed().as_micros()).unwrap_or(u64::MAX);
+        let time = begun.elapsed();
         self.known().insert(
             path.to_owned(),
             Known {
@@ -87,9 +91,15 @@ impl Hashes {
                 read: read.clone(),
             },
         );
-        self.times
-            .send_modify(|times| *times = times.iter().copied().chain([time]).collect());
+        self.count_load(time);
         Ok(read)
+    }
+
+    /// Counts the `time` of one hash and tells the pictures.
+    fn count_load(&self, time: Duration) {
+        let mut times = self.times.lock().unwrap_or_else(PoisonError::into_inner);
+        times.count(time);
+        self.load.send_replace(times.summary());
     }
 
     fn known(&self) -> std::sync::MutexGuard<'_, HashMap<String, Known>> {

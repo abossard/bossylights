@@ -41,6 +41,7 @@ pub struct Times {
 #[cfg_attr(feature = "serde", derive(serde::Serialize))]
 #[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub struct Summary {
+    #[cfg_attr(feature = "ts", ts(type = "number"))]
     pub count: u64,
     #[cfg_attr(feature = "ts", ts(type = "{ secs: number, nanos: number }"))]
     pub mean: Duration,

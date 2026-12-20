@@ -1,6 +1,7 @@
 import { createMemo, createSignal, For, onCleanup, onMount, Show } from "solid-js";
 import type { Engine } from "./engine";
 import type { Reply } from "./engine-api";
+import type { Load } from "./picture";
 import { Button, Field, Item, offWith } from "./kit/index";
 import { ENGINE_GONE } from "./kit/situations";
 import { Unread } from "./PlaybackControls";
@@ -44,6 +45,21 @@ function songLength(ms: number): string {
   return `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}`;
 }
 
+/** A time of the Load in whole ns: the engine sends `{ secs, nanos }`. */
+const nsOf = ({ secs, nanos }: { secs: number; nanos: number }): number => secs * 1_000_000_000 + nanos;
+
+/** One part of the Load line: its name, then its Count, Median, 95th percentile and Worst (LOAD-SUMMARY, A 184). `undefined` for a part that has not run. */
+function loadPart(name: string, report: Load["playhead"]): string | undefined {
+  if (report === null) return undefined;
+  return `${name}: Count ${report.count}, Median ${nsOf(report.median)} ns, 95th percentile ${nsOf(report.p95)} ns, Worst ${nsOf(report.worst)} ns`;
+}
+
+/** The Load line: each part that has run, the Playhead first, then the Audio hash. `undefined` while no part has run. */
+function loadLine(load: Load): string | undefined {
+  const parts = [loadPart("Playhead", load.playhead), loadPart("Audio hash", load.audio_hash)].filter((part) => part !== undefined);
+  return parts.length === 0 ? undefined : parts.join("; ");
+}
+
 /** The beats in a bar of the beat grid. */
 const BEATS_IN_BAR = 4;
 
@@ -65,8 +81,8 @@ function barBeat(beats: readonly number[], ms: number): string | undefined {
 /**
  * The Song list: one item for each song, with its title and its length, in the order that the desk got them. A press on a song opens it (SONG-OPEN): the part Open song
  * above the list shows the open song with its title, its length and its Playhead. Play runs the Playhead on the time of the desk, and the show of the song plays
- * its cue at the Playhead. Play shows pressed while the Playhead runs. Pause holds the Playhead (SONG-PLAY-RUN). Once the Playhead has run, the part Open song shows the Load
- * of the Playhead that the engine reports: the work of its latest frame in ns and the frames in which it ran (SONG-PLAYHEAD-LOAD).
+ * its cue at the Playhead. Play shows pressed while the Playhead runs. Pause holds the Playhead (SONG-PLAY-RUN). Once a part has run, the part Open song shows the Load
+ * that the engine reports: for the Playhead and the Audio hash, each with its Count, Median, 95th percentile and Worst (SONG-PLAYHEAD-LOAD, LOAD-SUMMARY).
  * A time that you type as m:ss in the field Jump and Enter move the Playhead there at once, forward or back, and it keeps its state (SONG-JUMP).
  * The switch PERFORM turns the follow of VirtualDJ on or off (SONG-PERFORM). While it is on, the part shows Waiting for the song, Play shows Automatic, and a press on Play, Pause or Jump
  * moves nothing: the engine refuses it, and the reason shows. A press on Add folder opens the field for the folder on the engine.
@@ -95,8 +111,11 @@ export function SongList(props: { engine: Engine; shows: () => boolean }) {
   const runs = () => props.engine.picture()?.open_song.runs ?? false;
   /** Whether PERFORM is on. */
   const perform = () => props.engine.picture()?.open_song.perform ?? false;
-  /** The Load that the engine reports for the Playhead, or `null` until the Playhead has run. */
-  const load = () => props.engine.picture()?.load.playhead ?? null;
+  /** The Load line that the engine reports, or `undefined` until a part has run. */
+  const load = () => {
+    const report = props.engine.picture()?.load;
+    return report === undefined ? undefined : loadLine(report);
+  };
   /** Sends each path to the engine, one after the other, so the new songs keep the order of the paths. Whether the engine added them all. */
   async function add(paths: string[]): Promise<boolean> {
     let error: string | undefined;
@@ -162,7 +181,7 @@ export function SongList(props: { engine: Engine; shows: () => boolean }) {
                   {(report) => (
                     <>
                       <small class="label" aria-hidden="true">Load</small>
-                      <span role="group" aria-label="Load">{`${report().work} ns, ${report().frames} frames`}</span>
+                      <span role="group" aria-label="Load">{report()}</span>
                     </>
                   )}
                 </Show>

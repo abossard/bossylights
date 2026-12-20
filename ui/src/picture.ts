@@ -4,7 +4,7 @@ import type { Button, ChannelLevel, ColourPalette, Grouped, GroupMaster, HeldLig
 /** The Record option of the programmer (A 126): what Record stores. */
 export type RecordOption = Extract<Reply, { Picture: unknown }>["Picture"]["record_option"];
 
-/** The work of the running parts of the engine: the time of each audio hash, in microseconds, and the load of the Playhead of the open song. */
+/** The work of the running parts of the engine: the Playhead of the open song and the audio hash, each `null` until it has run, else the `Summary` of its times. */
 export type Load = Extract<Reply, { Picture: unknown }>["Picture"]["load"];
 
 /** One song of the Song list: its file path, its audio hash, its title and its beat grid. */
@@ -267,6 +267,13 @@ const singleTag = (value: unknown): value is Record<string, unknown> =>
 const unsigned = (value: unknown, maximum: number): boolean =>
   typeof value === "number" && Number.isSafeInteger(value) && value >= 0 && value <= maximum;
 
+/** A time as the engine sends it: whole seconds and whole ns. */
+const isSpan = (span: unknown): boolean => isObject(span) && unsigned(span.secs, Number.MAX_SAFE_INTEGER) && unsigned(span.nanos, 999_999_999);
+
+/** The `Summary` of a running part, or `null` for a part that has not run. */
+const isSummary = (summary: unknown): boolean =>
+  summary === null || (isObject(summary) && unsigned(summary.count, Number.MAX_SAFE_INTEGER) && [summary.mean, summary.median, summary.p95, summary.p99, summary.worst].every(isSpan));
+
 /** The file reader reports line, column and size as u32, and fixture and look numbers as u16. */
 function isUnopened(why: unknown): boolean {
   if (why === "CannotRead") return true;
@@ -437,9 +444,7 @@ const RIG = {
   songs: isSongs,
   open_song: isOpenSong,
   record_option: (option: unknown): boolean => option === "ChangedAttributes" || option === "TouchedFixtures" || option === "FullOutput",
-  load: (load: unknown): boolean =>
-    isObject(load) && Array.isArray(load.audio_hash) && load.audio_hash.every((time) => unsigned(time, Number.MAX_SAFE_INTEGER)) &&
-    (load.playhead === undefined || load.playhead === null || (isObject(load.playhead) && unsigned(load.playhead.frames, Number.MAX_SAFE_INTEGER) && unsigned(load.playhead.work, Number.MAX_SAFE_INTEGER))),
+  load: (load: unknown): boolean => isObject(load) && isSummary(load.playhead) && isSummary(load.audio_hash),
 } satisfies Partial<Record<keyof Picture, (value: unknown) => boolean>>;
 
 type RigPart = keyof typeof RIG | "lights";
@@ -518,7 +523,7 @@ const blank = (library: Library): Picture => ({
   position_palettes: [],
   lights: [],
   record_option: "ChangedAttributes",
-  load: { audio_hash: [], playhead: null },
+  load: { audio_hash: null, playhead: null },
   adapters: 0,
   ddp: [],
   unread: [],

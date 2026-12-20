@@ -82,7 +82,7 @@ pub use patch::{
 };
 pub use playback::{
     CueRow, CueStep, CueSteps, LEVELS, LOOKS, Launches, LookCommand, PLAYS, Play, PlayId,
-    PlayState, Playhead, PlayheadLoad, Plays, PriorityLevel, StepRow, Stop, Transport, next_cue,
+    PlayState, Playhead, Plays, PriorityLevel, StepRow, Stop, Transport, next_cue,
 };
 pub use project::{Project, ProjectEffect, ProjectEvent, ProjectOutput};
 pub use show::{ShowFile, Unopened};
@@ -151,10 +151,6 @@ pub struct State {
     #[serde(skip)]
     #[cfg_attr(feature = "ts", ts(skip))]
     song: Playhead,
-    /// The load of the Playhead (SONG-PLAYHEAD-LOAD). `None` until the Playhead has run.
-    #[serde(skip)]
-    #[cfg_attr(feature = "ts", ts(skip))]
-    song_load: Option<PlayheadLoad>,
 }
 
 impl State {
@@ -180,7 +176,6 @@ impl State {
             launches: Launches::from(1).0,
             clock: Clock::START,
             song: Playhead::START,
-            song_load: None,
         }
     }
 
@@ -312,11 +307,6 @@ impl State {
     /// The Playhead of the open song (SONG-PLAY-RUN).
     pub const fn playhead(&self) -> Playhead {
         self.song
-    }
-
-    /// The load of the Playhead of the open song (SONG-PLAYHEAD-LOAD): `None` until it has run.
-    pub const fn playhead_load(&self) -> Option<PlayheadLoad> {
-        self.song_load
     }
 
     /// The time since its start at which `play` samples now: the Playhead for the show of the
@@ -1247,11 +1237,6 @@ pub enum EngineCommand {
     /// From this frame the Playhead of the open song runs, holds or stands at the start
     /// (SONG-PLAY-RUN).
     Transport(Transport),
-    /// The Playhead of the open song ran in this frame, and took `work`: the load that the
-    /// engine reports for it (SONG-PLAYHEAD-LOAD). The tick sends it after the frame.
-    PlayheadRan {
-        work: Duration,
-    },
     ReleaseTempo,
     Feed {
         bpm: Bpm,
@@ -1516,10 +1501,6 @@ impl State {
             }
             EngineCommand::Transport(transport) => State {
                 song: state.song.after(transport, state.now),
-                ..state
-            },
-            EngineCommand::PlayheadRan { work } => State {
-                song_load: Some(state.song_load.unwrap_or_default().after(work)),
                 ..state
             },
             EngineCommand::ReleaseTempo => State {

@@ -15,8 +15,9 @@
 //! | Route | What |
 //! |---|---|
 //! | `GET /health` | `ok` while the engine runs |
+//! | `GET /load` | the load of each running part as JSON, as the request `Load` answers it: the `Summary` of the lateness and the press latency of each output, the Playhead and the audio hash |
 //! | `GET /version` | the API version, as text: a client checks it before it talks |
-//! | `GET /api` | WebSocket: `Send`, `Query`, `Subscribe`, `Stop`, `Search`, `Fixture`, `Failures`, `AudioHash`, `AddFolder`, `OpenSong`, `PlaySong`, `PauseSong`, `JumpSong`, `PerformSong` in, JSON replies out |
+//! | `GET /api` | WebSocket: `Send`, `Query`, `Subscribe`, `Stop`, `Search`, `Fixture`, `Failures`, `Load`, `AudioHash`, `AddFolder`, `OpenSong`, `PlaySong`, `PauseSong`, `JumpSong`, `PerformSong` in, JSON replies out |
 //! | `POST /test/advance` | a debug build in virtual time only: runs the engine frames of a time span (`clock.rs`) |
 //! | `POST /test/beats` | a debug build in virtual time only: beats of a tempo source for the clock, before the engine frames at their time (`clock.rs`) |
 //! | `POST /test/samples?time=<ms>` | a debug build in virtual time only: the samples of a sound for the audio input, read before the engine frames at their time (`clock.rs`) |
@@ -49,20 +50,22 @@ use axum::Router;
 use axum::extract::State;
 use axum::extract::ws::rejection::WebSocketUpgradeRejection;
 use axum::extract::ws::{CloseFrame, Message, Utf8Bytes, WebSocket, WebSocketUpgrade, close_code};
-use axum::http::header::{ACCESS_CONTROL_ALLOW_ORIGIN, ORIGIN};
+use axum::http::header::{ACCESS_CONTROL_ALLOW_ORIGIN, CONTENT_TYPE, ORIGIN};
 use axum::http::{HeaderMap, HeaderValue, StatusCode};
 use axum::response::{IntoResponse, Response};
 use axum::routing::get;
 use engine::{Begun, Engine, Hand, ProjectView, Sender, Sends, Snapshot, TickStatus};
+use engine_core::health::HealthSample;
 use engine_core::{
     Button, ChannelLevel, ChannelNumbers, ColourPalette, Command, Cue, Definition, ExecuteControl,
     GroupMaster, Grouped, HeldLight, Kind, LookChaseOrder, LookFadeOut, LookPriority,
-    LookSoloGroup, LookSpeed, LookTiming, OutputNumber, PageSize, Patched, Play, PlayState,
-    Position, PositionPalette, Project, ProjectOutput, Real, Refusal, Rgb, SavedLook, ShowFile,
-    StoredLayout, Text,
+    LookSoloGroup, LookSpeed, LookTiming, MAX_OUTPUTS, OutputNumber, PageSize, Patched, Play,
+    PlayState, Position, PositionPalette, Project, ProjectOutput, Real, Refusal, Rgb, SavedLook,
+    ShowFile, Status, StoredLayout, Text,
 };
 use library::Shelf;
 use looks::Looks;
+use measure::Summary;
 use rig::Patch;
 use std::collections::VecDeque;
 use std::future::poll_fn;
@@ -80,7 +83,8 @@ use tokio::sync::{Mutex, MutexGuard, OwnedSemaphorePermit, Semaphore, mpsc, ones
 use tokio::task::JoinHandle;
 use tokio::time::MissedTickBehavior;
 use wire::{
-    API_VERSION, AudioHash, Library, Load, OpenSong, OutputRow, Reply, Request, SaveFailure,
+    API_VERSION, AudioHash, Library, Load, OpenSong, OutputLoad, OutputRow, Reply, Request,
+    SaveFailure,
 };
 
 /// Whether the engine may listen on `address`: `127.0.0.1` only, any port. A calculation.
@@ -202,7 +206,7 @@ async fn run(
         Some(Err(why)) => (ShowFile::LeftAlone { why: *why }, Vec::new()),
     };
     let songs = songs::Songs::new(listed);
-    let found = found::start(hashes.times(), songs.watch(), songs.watch_open());
+    let found = found::start(hashes.load(), songs.watch(), songs.watch_open());
     if !opened.saves() {
         sender.keep_show_in(show_file::LIMIT);
     }
@@ -301,6 +305,7 @@ async fn run(
     let any = || [(ACCESS_CONTROL_ALLOW_ORIGIN, "*")];
     let routes = Router::new()
         .route("/health", get(health_status))
+        .route("/load", get(load_status))
         .route(
             "/version",
             get(move || async move { (any(), API_VERSION.to_string()) }),
@@ -416,6 +421,8 @@ struct Picture {
     requested_at: Instant,
     health: health::View,
     finds: Finds,
+    /// The load of the Playhead, as its snapshot summarises it once for each picture.
+    playhead: Option<Summary>,
     project: Project,
     patch: Arc<Patch>,
     looks: Arc<[SavedLook]>,
@@ -448,6 +455,7 @@ impl Picture {
     ) -> Self {
         let project = moment.project.at(&snapshot);
         Self {
+            playhead: snapshot.playhead_load(),
             snapshot,
             requested_at,
             health,
@@ -521,8 +529,8 @@ struct Finds {
     adapters: u8,
     /// The IP address of each DDP device that the engine finds.
     ddp: Arc<[SocketAddrV4]>,
-    /// The time of each audio hash that the engine made, in microseconds.
-    load: Arc<[u64]>,
+    /// The summary of the time of each audio hash that the engine made.
+    load: Option<Summary>,
     /// The Song list.
     songs: Arc<[show_file::Song]>,
     /// The place of the open song in the Song list.
@@ -535,7 +543,7 @@ impl Finds {
             library: shelf.borrow().library(),
             adapters: *found.adapters.borrow(),
             ddp: Arc::clone(&found.ddp.borrow()),
-            load: Arc::clone(&found.load.borrow()),
+            load: *found.load.borrow(),
             songs: Arc::clone(&found.songs.borrow()),
             open: *found.open.borrow(),
         }
@@ -543,6 +551,15 @@ impl Finds {
 }
 
 impl Picture {
+    /// The load that this picture reports, with `audio_hash` for the part that the server
+    /// finds.
+    fn load(&self, audio_hash: Option<Summary>) -> Load {
+        Load {
+            playhead: self.playhead,
+            audio_hash,
+        }
+    }
+
     /// Each output's health row, with what follows its handoff: for its kind, over its
     /// patched channels, both as they were at this snapshot.
     fn health_rows(&self) -> Vec<OutputRow> {
@@ -924,6 +941,27 @@ async fn health_status(State(api): State<Arc<Api>>) -> Response {
     (code, [(ACCESS_CONTROL_ALLOW_ORIGIN, "*")], message).into_response()
 }
 
+async fn load_status(State(api): State<Arc<Api>>) -> Response {
+    let now = Arc::clone(&api.pictures.borrow());
+    match load_report(&api, &now).filter(|_| api.running()) {
+        Some(report) => (
+            StatusCode::OK,
+            [
+                (ACCESS_CONTROL_ALLOW_ORIGIN, "*"),
+                (CONTENT_TYPE, "application/json"),
+            ],
+            report,
+        )
+            .into_response(),
+        None => (
+            StatusCode::SERVICE_UNAVAILABLE,
+            [(ACCESS_CONTROL_ALLOW_ORIGIN, "*")],
+            "engine unavailable",
+        )
+            .into_response(),
+    }
+}
+
 async fn connect(
     headers: HeaderMap,
     socket: Result<WebSocketUpgrade, WebSocketUpgradeRejection>,
@@ -1129,6 +1167,7 @@ enum Later {
     Search { text: Text },
     Fixture { maker: Text, model: Text },
     Failures,
+    Load,
     Controls { fixture: u16 },
     Sent { output: OutputNumber },
     Why { channel: ChannelNumbers },
@@ -1463,6 +1502,7 @@ async fn take(
         Request::Search { text } => Slot::Later(Later::Search { text }),
         Request::Fixture { maker, model } => Slot::Later(Later::Fixture { maker, model }),
         Request::Failures => Slot::Later(Later::Failures),
+        Request::Load => Slot::Later(Later::Load),
         Request::Controls { fixture } => Slot::Later(Later::Controls { fixture }),
         Request::Sent { output } => Slot::Later(Later::Sent { output }),
         Request::Why { channel } => Slot::Later(Later::Why { channel }),
@@ -1655,7 +1695,7 @@ fn answer(
             picture(
                 &now,
                 show,
-                &api.hashes.made(),
+                api.hashes.made_load(),
                 &api.songs.all(),
                 api.songs.open(),
             )
@@ -1667,7 +1707,7 @@ fn answer(
             let reply = picture(
                 &now,
                 show,
-                &api.hashes.made(),
+                api.hashes.made_load(),
                 &api.songs.all(),
                 api.songs.open(),
             );
@@ -1679,6 +1719,10 @@ fn answer(
             api.shelf.borrow().fixture(maker.as_str(), model.as_str())
         }
         Later::Failures => api.shelf.borrow().failures(),
+        Later::Load => {
+            let now = Arc::clone(&pictures.borrow());
+            load_report(api, &now)
+        }
         Later::Controls { fixture } => {
             let now = Arc::clone(&pictures.borrow());
             fixture_controls(&now.patch, fixture)
@@ -1751,6 +1795,31 @@ fn shown_cue<'a>(picture: &'a Picture, play: &Play) -> Option<(u16, u16, &'a Cue
         })
         .nth(at)
         .map(|cue| (stack, number, cue))
+}
+
+/// The answer to `Load` and `GET /load`: the load of each running part (A 185). The row of an
+/// output has the summaries of its lateness and its press latency, `None` until its first sample.
+fn load_report(api: &Api, now: &Picture) -> Option<String> {
+    let mut sample = Box::new(HealthSample::new(Duration::ZERO, 0, Status::NotFound));
+    let mut outputs = Vec::new();
+    for output in (1..)
+        .take(MAX_OUTPUTS)
+        .filter_map(|n| OutputNumber::try_from(n).ok())
+    {
+        if now.snapshot.health_sample(output, &mut sample) {
+            outputs.push(OutputLoad {
+                output,
+                lateness: sample.lateness.summary(),
+                press: sample.press.summary(),
+            });
+        }
+    }
+    let load = now.load(api.hashes.made_load());
+    json(&Reply::Load {
+        outputs: &outputs,
+        playhead: load.playhead,
+        audio_hash: load.audio_hash,
+    })
 }
 
 /// The answer to `Sent`: the last bytes of the device that the output opened, from the
@@ -2354,7 +2423,7 @@ impl Api {
 fn picture(
     now: &Picture,
     show: ShowFile,
-    made: &[u64],
+    made: Option<Summary>,
     songs: &[show_file::Song],
     open: Option<u32>,
 ) -> Option<String> {
@@ -2398,10 +2467,7 @@ fn picture(
             .map(HeldLight::from)
             .collect::<Vec<_>>(),
         record_option: now.snapshot.performance().record_option,
-        load: Load {
-            audio_hash: made,
-            playhead: now.snapshot.performance().playhead_load(),
-        },
+        load: now.load(made),
     })
 }
 
@@ -2568,13 +2634,7 @@ fn changed(last: &Picture, now: &Picture, show: ShowFile) -> Option<String> {
     let speeds = new_looks.then_some(now.speeds.as_ref());
     let default_fade_out = new_looks.then_some(now.default_fade_out);
     let layouts = new_looks.then_some(now.layouts.as_ref());
-    let playhead = now.snapshot.performance().playhead_load();
-    let load = (last.finds.load != now.finds.load
-        || last.snapshot.performance().playhead_load() != playhead)
-        .then_some(Load {
-            audio_hash: &now.finds.load,
-            playhead,
-        });
+    let load = load_changed(last, now);
     let songs = (last.finds.songs != now.finds.songs).then(|| songs::views(&now.finds.songs));
     let open_song = Some(open_song_of(now.finds.open, &now.snapshot.performance()))
         .filter(|open| *open != open_song_of(last.finds.open, &last.snapshot.performance()));
@@ -2611,6 +2671,12 @@ fn changed(last: &Picture, now: &Picture, show: ShowFile) -> Option<String> {
         record_option,
         load,
     })
+}
+
+/// The load that `now` reports, when it differs from the load of `last`.
+fn load_changed(last: &Picture, now: &Picture) -> Option<Load> {
+    let load = now.load(now.finds.load);
+    (last.load(last.finds.load) != load).then_some(load)
 }
 
 /// The lights whose holds differ between `last` and `now`, both in light order: a light

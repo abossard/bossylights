@@ -8,4 +8,7 @@ exclude_re = [
     'link\.rs.*replace match guard error\.kind\(\) == ErrorKind::Interrupted with true in read',
     # The kind Interrupted never comes (see the lines above), and an error that is not Interrupted ends the thread one read later with `continue` too. So `!=` gives the same answer as `==` for each input.
     'link\.rs.*replace == with != in read',
+    # The code that counts and reports the load of the running parts has only a minimal test for now: "only do very minimal tests for now, exclude from mutation testing" (owner, 2026-12-20, chat of orchestrator 21; item LOAD-SUMMARY). Each function of the engine, the engine core, the server and the wire that counts or reports the load has the word `load` in its name (A 185), and the arm of the command `PlayheadRan` counts the frames of the Playhead.
+    'crates/(engine-core|engine|engine-server|wire)/src/\S+: .*(^|[^A-Za-z])[Ll]oad([^a-z]|$)',
+    'crates/engine-core/src/\S+: .*PlayheadRan',
 ]

@@ -4,11 +4,13 @@ Product terms only. A term is here when the operator sees it in the UI. Each ter
 
 | Term | Meaning | QLC+ word |
 |---|---|---|
+| 95th percentile | In the Load line: the time that 95 of 100 runs of a part took at most, in whole ns. | none |
 | Active cue | The cue that a running cue stack with cue timing plays now. Execute shows it with its note. | none |
 | Add folder | The button of the Song list that adds each audio file of a folder. A file that has the same audio as a song of the Song list is not added again. | none |
 | Address | The first channel of a fixture in its universe. | Address |
 | Arrange | The tool that changes the layout that shows: press Arrange, then a view or a free cell. Each view stays live and the output continues. | none |
 | Attribute | One kind of control on a fixture: intensity, colour, position, beam or gobo. | Channel type |
+| Audio hash | The code that the engine makes from the audio of a song file. Two files with the same audio have the same audio hash. The engine counts the time of each audio hash that it makes in the Load. A file that the engine knows adds no count. | none |
 | Automatic | The text that Play shows while PERFORM is on. VirtualDJ plays the song, and a press on Play does nothing. | none |
 | Back | Return to the cue before, in a cue stack with cue timing. | Previous cue |
 | Bar . Beat | The bar, then the beat, of the beat grid at the Playhead, as two numbers with a dot: 2.1 is bar 2, beat 1. Bar 1 is the first beat of the beat grid. A bar has 4 beats. The part Open song shows it beside the Playhead, in its own element. A song with no beat grid shows none. It helps to find a place; the time is the place. | none |
@@ -24,6 +26,7 @@ Product terms only. A term is here when the operator sees it in the UI. Each ter
 | Channel group | A named set of channels that one fader controls. | Channel Group |
 | Chase timing | The setting of a cue stack that runs from cue to cue on time. | Chaser |
 | Confirm | The button of the Update list. A press stores each held value of the programmer into its cue. | none |
+| Count | In the Load line: how many times a part ran. For the Playhead, it is the number of frames in which the Playhead ran. For the Audio hash, it is the number of audio hashes that the engine made. | none |
 | Cue | A stored set of values for heads and groups. It is one entry of a cue stack. | Scene, Step |
 | Cue stack | A list of one or more cues that you play. | Function |
 | Cue stack options | The settings of one cue stack, for example its priority level. | none |
@@ -63,11 +66,12 @@ Product terms only. A term is here when the operator sees it in the UI. Each ter
 | Learn | Map a hardware control to a control in the UI: press Learn, touch the control, move the hardware. | Auto Detect |
 | LED feedback | The LEDs of the MIDI controller show the state of the desk. | Feedback |
 | Linear | The dimmer curve that gives the intensity unchanged at the DMX output. | Linear |
-| Load | The work that a part of the engine reports while it runs, as the engine measures it. The part Open song shows the Load of the Playhead after the Playhead has run: the time of the work of its latest frame in ns, and the number of frames in which it ran. It is a report and not a limit. | none |
+| Load | The work that a part of the engine reports while it runs, as the engine measures it. The parts are the Playhead and the Audio hash. A part reports the Count, the Median, the 95th percentile and the Worst of its times. The part Open song shows the line Load while a song is open. The line has the name of each part that has run, then its Count, Median, 95th percentile and Worst, each time in whole ns, for example "Playhead: Count 45, Median 800 ns, 95th percentile 900 ns, Worst 1200 ns". A part that has not run is not in the line. It is a report and not a limit. | none |
 | Lock | A control in the line under the bar. While it is on, the desk refuses Arrange, each change of the layout, and each change of the buttons and pages in Execute. | none |
 | LTP | Latest takes precedence. The newest value has priority. It is the rule for colour, position and wheels. | LTP |
 | Masters | The view with the group masters. Add a group master there, then set its fader. | none |
 | Maximum intensity | The highest intensity of a fixture at the DMX output, in percent. Full intensity gives this value. | none |
+| Median | In the Load line: the time that half of the runs of a part took at most, in whole ns. | none |
 | MIDI controller | A hardware unit with pads and faders. You use it to operate the desk. | Input |
 | Mode | One channel layout of a fixture type. | Mode |
 | Move | Put a control of Execute on another cell: press Move, the control, then a free cell. The free cell can be on another page. | none |
@@ -132,6 +136,7 @@ Product terms only. A term is here when the operator sees it in the UI. Each ter
 | Visualizer | The 3D view of your rig that shows the light beams live. | 3D view |
 | Waiting for the song | The state of the transport of the open song while PERFORM is on and no deck of VirtualDJ plays the open song. The Playhead holds. | none |
 | Why | The view that shows which playback, cue stack, cue and palette give a channel its value. | none |
+| Worst | In the Load line: the longest time of one run of a part, in whole ns. | none |
 | XY pad | A square control that sets pan and tilt with one finger. | XY Pad |
 
 ## Words that must not be in the UI

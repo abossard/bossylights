@@ -11,6 +11,7 @@
 //! Neither the tick thread nor the API thread asks the system for its ports or the network
 //! for its devices. A thread stops when no picture reads what it finds any more.
 
+use measure::Summary;
 use std::net::SocketAddrV4;
 use std::sync::Arc;
 use std::thread;
@@ -33,9 +34,9 @@ pub struct Found {
     /// The IP address of each DDP device that answers, in order. None until the first
     /// replies.
     pub ddp: watch::Receiver<Arc<[SocketAddrV4]>>,
-    /// The time of each audio hash that the engine made. A request makes it, not a thread
-    /// of this file (`hashes.rs`).
-    pub load: watch::Receiver<Arc<[u64]>>,
+    /// The summary of the time of each audio hash that the engine made. A request makes it,
+    /// not a thread of this file (`hashes.rs`).
+    pub load: watch::Receiver<Option<Summary>>,
     /// The Song list. A request changes it, not a thread of this file (`songs.rs`).
     pub songs: watch::Receiver<Arc<[show_file::Song]>>,
     /// The place of the open song in the Song list. A request changes it (`songs.rs`).
@@ -44,7 +45,7 @@ pub struct Found {
 
 /// Starts both threads. A thread that cannot start finds nothing.
 pub fn start(
-    load: watch::Receiver<Arc<[u64]>>,
+    load: watch::Receiver<Option<Summary>>,
     songs: watch::Receiver<Arc<[show_file::Song]>>,
     open: watch::Receiver<Option<u32>>,
 ) -> Found {

@@ -10,7 +10,7 @@ use crate::{
 };
 use engine_core::health::HealthSample;
 use engine_core::{CHANNELS, ChannelSet, PLAYS, Play, SourceTag};
-use measure::Times;
+use measure::{Summary, Times};
 use std::time::Duration;
 
 /// Mutable tick data copied into one immutable publication. The tick owns every
@@ -26,6 +26,7 @@ pub(crate) struct Publication<'a> {
     pub sources: &'a [SourceTag; CHANNELS],
     pub output_health: &'a [OutputHealth],
     pub latency: Times,
+    pub playhead: Times,
     pub applied: u64,
     pub revision: u64,
 }
@@ -41,6 +42,7 @@ pub struct Snapshot {
     sources: Box<[SourceTag; CHANNELS]>,
     output_health: [OutputHealth; MAX_OUTPUTS],
     latency: Times,
+    playhead: Times,
     applied: u64,
     revision: u64,
 }
@@ -79,6 +81,7 @@ impl Snapshot {
             sources: Box::new([SourceTag::REST; CHANNELS]),
             output_health: [OutputHealth::ZERO; MAX_OUTPUTS],
             latency: Times::ZERO,
+            playhead: Times::ZERO,
             applied: 0,
             revision: 0,
         }
@@ -96,6 +99,7 @@ impl Snapshot {
         self.sources.copy_from_slice(from.sources);
         self.output_health.copy_from_slice(from.output_health);
         self.latency = from.latency;
+        self.playhead = from.playhead;
         self.applied = from.applied;
         self.revision = from.revision;
     }
@@ -244,6 +248,12 @@ impl Snapshot {
         self.output_health
             .get(output.slot())
             .map_or(0, |health| health.handed)
+    }
+
+    /// The load of the Playhead of the open song: the work of each frame in which it ran, so
+    /// the count is the number of these frames. `None` until it has run (LOAD-SUMMARY).
+    pub fn playhead_load(&self) -> Option<Summary> {
+        self.playhead.summary()
     }
 
     /// The time from a send to the frame that carries it, for 95 of 100 commands.

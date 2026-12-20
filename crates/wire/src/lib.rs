@@ -13,6 +13,7 @@
 //! | `{"Search": {"text": ...}}` | `{"Found": ...}`: the best matches of the fixture library |
 //! | `{"Fixture": {"maker": ..., "model": ...}}` | `{"Fixture": ...}`: its modes and channels, or `NoSuchFixture` |
 //! | `"Failures"` | `{"Failures": ...}`: the definition files that could not be read |
+//! | `"Load"` | `{"Load": {"outputs": [...], "playhead": ..., "audio_hash": ...}}`: the `Summary` (count, mean, median, p95, p99, worst) of each running part, `null` for a part that has not run: the lateness and the press latency of each output, the Playhead and the audio hash. `GET /load` answers the same JSON |
 //! | `{"Controls": {"fixture": ...}}` | `{"Controls": ...}`: every channel of the patched fixture in one control, in cells, and each channel's rules, or `NotPatched` |
 //! | `{"Why": {"channel": {"universe": ..., "address": ...}}}` | `{"Why": {"channel": ..., "origin": ...}}`: what gives the channel its value at the output now, or `NoSuchUniverse`, `NoSuchAddress` |
 //! | `"UpdateSources"` | `{"UpdateSources": {"sources": [...]}}`: for each value that the programmer holds, the light, the property, the cue that gives the value below the programmer and the number of the palette that the cue refers to for a colour or a position, in the order of the cue stacks and of their cues |
@@ -58,7 +59,7 @@ pub use library::{
     Asked, ChannelFunction, Failure, FixtureKind, LeftOutLayout, Library, Match, ModeChannels,
     ModeSize, NamedChannel, Why, function,
 };
-pub use load::{AudioHash, Load};
+pub use load::{AudioHash, Load, OutputLoad};
 pub use lowering::{cells, lowered_fixture};
 pub use song::{OpenSong, Song};
 
@@ -68,11 +69,12 @@ use engine_core::{
     LookSoloGroup, LookSpeed, LookTiming, OutputNumber, PageSize, Patched, PlayId, PositionPalette,
     Project, Property, Real, RecordOption, Refusal, SavedLook, ShowFile, State, StoredLayout, Text,
 };
+use measure::Summary;
 use serde::{Deserialize, Serialize};
 /// The version of this API. `GET /version` answers it as text. A client that speaks
 /// another version does not talk to the engine. Raise it with every change a client of
 /// the old version would get wrong.
-pub const API_VERSION: u16 = 51;
+pub const API_VERSION: u16 = 52;
 
 /// What a client sends. A key it does not know, here or in any type it carries, refuses
 /// the request: a misspelled field would otherwise be ignored without a word.
@@ -110,6 +112,9 @@ pub enum Request {
     },
     /// The definition files that could not be read, and why.
     Failures,
+    /// The load of each running part: its lateness and press latency for each output, the
+    /// Playhead and the audio hash (LOAD-SUMMARY).
+    Load,
     /// The controls of patched fixture `fixture`, from the newest patch.
     Controls { fixture: u16 },
     /// The debug mode of `output`: the last bytes that its device took (Q50).
@@ -240,7 +245,7 @@ pub enum Reply<'a> {
         health: Health<'a>,
         /// The work of the running parts of the engine.
         #[cfg_attr(feature = "ts", ts(inline))]
-        load: Load<'a>,
+        load: Load,
     },
     /// Current rows and the events since this subscriber's last health delivery.
     Health {
@@ -336,7 +341,7 @@ pub enum Reply<'a> {
         /// The work of the running parts of the engine when it changed since the last
         /// message, else `None`.
         #[cfg_attr(feature = "ts", ts(inline))]
-        load: Option<Load<'a>>,
+        load: Option<Load>,
     },
     /// The answer to `Search`: at most [`MATCHES`], best first. Empty while the library
     /// is not read.
@@ -350,6 +355,16 @@ pub enum Reply<'a> {
     },
     /// The answer to `Failures`, in the order of the files' names.
     Failures { failures: &'a [Failure<'a>] },
+    /// The answer to `Load`, and `GET /load`: the load of each running part, as the picture has
+    /// it, with the lateness and the press latency of each output that the engine has (A 185).
+    Load {
+        #[cfg_attr(feature = "ts", ts(inline))]
+        outputs: &'a [OutputLoad],
+        #[cfg_attr(feature = "ts", ts(inline))]
+        playhead: Option<Summary>,
+        #[cfg_attr(feature = "ts", ts(inline))]
+        audio_hash: Option<Summary>,
+    },
     /// The answer to `Controls`: the fixture's own cell first, then its cells in order.
     Controls { fixture: u16, cells: &'a [Cell<'a>] },
     /// A requested show save did not complete.

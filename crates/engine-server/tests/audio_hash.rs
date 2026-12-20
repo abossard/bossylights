@@ -1,9 +1,10 @@
 //! The audio hash of a song file at the public API of the engine process: the request `AudioHash`
 //! with a path reads the file, hashes it with the crate `song-fingerprint`, and keeps the hash by path
-//! and file change time. The picture has a load report: `load.audio_hash` lists the time of each hash,
-//! one entry for each hash that the engine made. A request that the cache answers adds no entry.
+//! and file change time. The picture has a load report: `load.audio_hash` is `null` until the first hash, then a
+//! `Summary` of the times of the hashes, with the `count` of the hashes that the engine made. A request that the
+//! cache answers adds none to the count.
 //! The song comes from the gitignored folder `.music/`. The copy goes into a temporary folder.
-//! The test asserts no number for time or speed: it counts the entries of the load report.
+//! The test asserts no number for time or speed: it reads the count of the load report.
 
 use futures_util::{SinkExt, StreamExt};
 use serde_json::{Value, json};
@@ -80,17 +81,17 @@ async fn ask(socket: &mut Socket, request: &Value) -> Value {
     serde_json::from_str(message.to_text().unwrap()).unwrap()
 }
 
-/// How many hash times the load report of the picture holds now.
-async fn hash_times(socket: &mut Socket) -> usize {
+/// How many hashes the load report of the picture counts now: 0 while `audio_hash` is `null`, then the `count` of its Summary.
+async fn hash_count(socket: &mut Socket) -> usize {
     let picture = ask(socket, &json!("Query")).await;
-    let times = picture["Picture"]["load"]["audio_hash"]
-        .as_array()
-        .expect("the picture has a load report with the times of the audio hashes");
-    assert!(
-        times.iter().all(Value::is_u64),
-        "each hash time is a number: {times:?}"
-    );
-    times.len()
+    let report = &picture["Picture"]["load"]["audio_hash"];
+    if report.is_null() {
+        return 0;
+    }
+    let count = report["count"].as_u64().unwrap_or_else(|| {
+        panic!("the load report of the audio hashes is null or a Summary with a count: {report}")
+    });
+    usize::try_from(count).expect("the count fits in usize")
 }
 
 /// The answer to the request for the audio hash of the file at `path`.
@@ -111,14 +112,14 @@ async fn a_second_request_for_the_same_file_reads_no_file_and_a_new_change_time_
     let (_running, mut socket) = engine().await;
     let answer = json!({"AudioHash": {"hash": HASH}});
 
-    let before = hash_times(&mut socket).await;
+    let before = hash_count(&mut socket).await;
     assert_eq!(
         audio_hash(&mut socket, &copy).await,
         answer,
         "the first request: the audio hash of the song"
     );
     assert_eq!(
-        hash_times(&mut socket).await,
+        hash_count(&mut socket).await,
         before + 1,
         "the first request makes 1 hash"
     );
@@ -132,7 +133,7 @@ async fn a_second_request_for_the_same_file_reads_no_file_and_a_new_change_time_
         "the second request: the same hash from the cache"
     );
     assert_eq!(
-        hash_times(&mut socket).await,
+        hash_count(&mut socket).await,
         before + 1,
         "the second request makes no hash"
     );
@@ -150,7 +151,7 @@ async fn a_second_request_for_the_same_file_reads_no_file_and_a_new_change_time_
         "a new change time: the same hash, as the audio is the same"
     );
     assert_eq!(
-        hash_times(&mut socket).await,
+        hash_count(&mut socket).await,
         before + 2,
         "a new change time makes a second hash"
     );

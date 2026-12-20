@@ -84,6 +84,8 @@ pub(crate) struct Ticker {
     leaves: Box<Leaves>,
     health: Box<[OutputHealth; MAX_OUTPUTS]>,
     latency: Times,
+    /// The work of the Playhead in each frame in which it ran (LOAD-SUMMARY).
+    playhead: Times,
     applied: u64,
     revision: u64,
     hand: Hand,
@@ -456,6 +458,7 @@ impl Ticker {
             leaves: leaves(),
             health: Box::new([OutputHealth::ZERO; MAX_OUTPUTS]),
             latency: Times::ZERO,
+            playhead: Times::ZERO,
             applied: 0,
             revision: 0,
             hand,
@@ -566,7 +569,7 @@ impl Ticker {
             }
             self.settle(now);
             if let Some(work) = self.frame() {
-                self.apply(EngineCommand::PlayheadRan { work });
+                self.playhead.count(work);
             }
             self.before_masters();
             self.back();
@@ -602,6 +605,7 @@ impl Ticker {
                     ref holds,
                     ref health,
                     ref latency,
+                    ref playhead,
                     ref applied,
                     ref revision,
                     ref channels,
@@ -629,6 +633,7 @@ impl Ticker {
                         sources: channels.sources(),
                         output_health: health.as_ref(),
                         latency: *latency,
+                        playhead: *playhead,
                         applied: *applied,
                         revision: *revision,
                     },
