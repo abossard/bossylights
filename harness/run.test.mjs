@@ -934,24 +934,27 @@ const used = (out) => [{ type: "user", timestamp: "2099-01-01T00:00:00Z", messag
   { type: "assistant", timestamp: "2099-01-01T00:00:01Z", message: { id: `out-${out}`, model: "claude-sonnet-5-5", content: [], usage: { input_tokens: 0, output_tokens: out } } }].map((e) => JSON.stringify(e)).join("\n");
 const spec = { "e2e/workflows/first.spec.ts": 'impl-FIRST\n"@FIRST"' };
 const steps = [
-  {
-    name: "the steps of a workflow go from scout to size-item, write-tests, write-code and review",
+  ...[false, true].map((marked) => ({
+    name: marked ? "a workflow marked (one work item) goes from scout to write-tests without size-item" : "the steps of a workflow go from scout to size-item, write-tests, write-code and review",
+    items: [marked ? "FIRST First workflow. (one work item) Keep both parts together." : "FIRST First workflow."],
     work: [
       { want: { phase: "scout", worker: "Scout", model: "gpt-6.2-sol", effort: "xhigh", fresh: false }, files: { "harness/out/FIRST/scout.md": "- works in part" } },
-      { want: { phase: "size-item", worker: "Check", model: "opus", fresh: true }, answer: { slices: [{ name: "FIRST", text: "one", size: "hard" }] } },
-      { want: { phase: "write-tests", worker: "Test", model: "opus", effort: "xhigh", attempt: 1 }, files: spec, answer: { status: "done" } },
-      { want: { phase: "write-code", worker: "Build", fresh: true }, files: { "impl-FIRST": "x" }, answer: { status: "done", notes: "The cue model is in one file." } },
+      ...(marked ? [] : [{ want: { phase: "size-item", worker: "Check", model: "opus", fresh: true }, answer: { slices: [{ name: "FIRST", text: "one", size: "hard" }] } }]),
+      { want: { phase: "write-tests", worker: "Test", ...(marked ? {} : { model: "opus", effort: "xhigh" }), attempt: 1 }, files: spec, answer: { status: "done" } },
+      { want: { phase: "write-code", worker: "Build", fresh: true }, files: { "impl-FIRST": "x", "harness/out/gate.log": null }, answer: { status: "done", notes: "The cue model is in one file." } },
       { want: { phase: "review", worker: "Check", fresh: true }, answer: { verdict: "pass", findings: [] } },
       { want: { result: "done", id: "FIRST" } },
     ],
     check: (r) => {
-      assert.equal(r.plan().FIRST, true);
+      assert.deepEqual(r.plan(), { FIRST: true });
+      assert.match(readFileSync(join(r.root, "harness/out/gate.log"), "utf8"), /^\$ node check\.mjs$/m);
+      assert.equal(r.git("rev-list --count HEAD"), "2", "one commit after the start");
       assert.equal(r.git("rev-parse HEAD"), r.git("rev-parse origin/main"));
       assert.match(r.git("log --format=%b -1"), /The cue model is in one file\./);
       assert.match(readFileSync(join(r.root, "harness/out/FIRST/write-code-prompt.md"), "utf8"), /### The report of the scout\n\n- works in part\n/);
       assert.doesNotMatch(readFileSync(join(r.root, "harness/out/FIRST/review-prompt.md"), "utf8"), /The report of the scout/);
     },
-  },
+  })),
   {
     name: "a new test that hangs in the check that it fails first stops with each process of its tree, and run.log names the tests that did not end",
     config: { timeoutMinutes: { silent: 0.05 } },

@@ -1066,7 +1066,7 @@ function makeHarness(root) {
       if (!existsSync(join(out, id, "scout.md"))) return retry(`ERROR: harness/out/${id}/scout.md does not exist. Write your report there.`);
       writeFileSync(join(out, id, "scout-head"), s.head ?? "");
       if (testOnly(id)) return to("write-tests", { attempt: 1 });
-      return to(!itemOf(id)?.parent && !existsSync(join(out, id, "one-slice")) ? "size-item" : "write-tests", { attempt: 1 });
+      return to(!itemOf(id)?.parent && !/\(one work item\)/.test(s.item.text) && !existsSync(join(out, id, "one-slice")) ? "size-item" : "write-tests", { attempt: 1 });
     }
 
     if (s.phase === "size-item") {
