@@ -134,6 +134,12 @@ if (hang.length) {
 
 // The Rust tests of the small repository: they fail when the file "broken" or "harness/out/broken" exists. Each run adds its arguments and its target folder to a mark.
 // The file "harness/out/rust-fails" makes the test patch_dimmer fail with the output of cargo test: always, or "once" on the first run only.
+// The formatter of the Rust tests in the place of rustfmt: it adds the line "// formatted" once.
+const FMT = `
+import { readFileSync, writeFileSync } from "node:fs";
+for (const f of process.argv.slice(2)) { const t = readFileSync(f, "utf8"); if (!t.endsWith("\\n// formatted\\n")) writeFileSync(f, t.trimEnd() + "\\n// formatted\\n"); }
+`;
+
 const RUST = `
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 writeFileSync("harness/out/rust-ran", JSON.stringify({ args: process.argv.slice(2).join(" "), target: process.env.CARGO_TARGET_DIR ?? null }) + "\\n", { flag: "a" });
@@ -210,11 +216,12 @@ function makeRepo(items, scenario) {
   for (const part of ["run.mjs", "hook.mjs", "plan.mjs", "prompts", "schemas"]) cpSync(join(HERE, part), join(root, "harness", part), { recursive: true });
   // The tests keep a scout in the GitHub Copilot CLI, so its code stays tested; the project runs the scout in Claude Code.
   const real = JSON.parse(readFileSync(join(HERE, "config.json"), "utf8"));
-  const config = { ...real, roles: { ...real.roles, scout: { model: "gpt-6.2-sol", effort: "xhigh" } }, first: [], sequence: ["Workflows", "Harness"], needsTest: ["Workflows"], owner: ["NIGHT"], mayChangeGate: [], external: [], sizeOf: {}, before: {}, gate: ["node check.mjs"], itemTest: "node check.mjs {files}", results: "test-results/results.json", transcripts: join(base, "transcripts"), scoutTranscripts: join(base, "copilot"), triage: "node check.mjs {tests}", rustTriage: "node rust.mjs {rerun} -- --exact {tests}", reworkGate: ["node rust.mjs"], rustTest: "node rust.mjs {crate} {targets}",
+  const config = { ...real, roles: { ...real.roles, scout: { model: "gpt-6.2-sol", effort: "xhigh" } }, first: [], sequence: ["Workflows", "Harness"], needsTest: ["Workflows"], owner: ["NIGHT"], mayChangeGate: [], external: [], sizeOf: {}, before: {}, gate: ["node check.mjs"], itemTest: "node check.mjs {files}", results: "test-results/results.json", transcripts: join(base, "transcripts"), scoutTranscripts: join(base, "copilot"), triage: "node check.mjs {tests}", rustTriage: "node rust.mjs {rerun} -- --exact {tests}", reworkGate: ["node rust.mjs"], rustTest: "node rust.mjs {crate} {targets}", rustFormat: "node fmt.mjs {files}",
     mutants: { ...real.mutants, list: "node mutants.mjs --list {diff}", run: "node mutants.mjs {diff} {out}", ui: "node check.mjs {files}" } };
   writeFileSync(join(root, "harness/config.json"), JSON.stringify(config));
   writeFileSync(join(root, "check.mjs"), CHECK);
   writeFileSync(join(root, "rust.mjs"), RUST);
+  writeFileSync(join(root, "fmt.mjs"), FMT);
   writeFileSync(join(root, "mutants.mjs"), MUTANTS);
   writeFileSync(join(root, ".gitignore"), "/harness/out\n/test-results\n/.once\n");
   writePlan(root, `# Plan\n\n${Object.entries(sections).map(([name, list], i) => `## ${i + 1}. ${name}\n\n${list.map((it) => `- [ ] ${it}`).join("\n")}\n`).join("\n")}\n## 5. Handover log\n\n## 6. Removed code\n`);
@@ -301,10 +308,11 @@ const cases = [
       assert.doesNotMatch(readFileSync(join(r.root, "harness/out/FIRST/review-prompt.md"), "utf8"), /locked tests of other items/);
     },
   },
-  ...[["e2e/workflows/{ID}.spec.ts", 'impl-{ID}\n"@{ID}"'], ["e2e/helper.ts", "x"], ["crates/rig/tests/patch.rs", "x"]].map(([path, text]) => ({
+  // The build agent puts the locked test back as the lock has it: the script formatted the Rust test before the lock.
+  ...[["e2e/workflows/{ID}.spec.ts", 'impl-{ID}\n"@{ID}"'], ["e2e/helper.ts", "x"], ["crates/rig/tests/patch.rs", "x", "x\n// formatted\n"]].map(([path, text, locked = text]) => ({
     name: `a build agent that changes ${path} does not pass the gate`,
     items: ["FIRST First workflow."],
-    scenario: { "size-item": [one], "write-tests": [{ files: { ...writeTestsStep.files, "e2e/helper.ts": "x", "crates/rig/tests/patch.rs": "x" } }], "write-code": [{ files: { [path]: `check.mjs\n${text}`, "impl-{ID}": "x" } }, { files: { [path]: text } }], review: [pass] },
+    scenario: { "size-item": [one], "write-tests": [{ files: { ...writeTestsStep.files, "e2e/helper.ts": "x", "crates/rig/tests/patch.rs": "x" } }], "write-code": [{ files: { [path]: `check.mjs\n${text}`, "impl-{ID}": "x" } }, { files: { [path]: locked } }], review: [pass] },
     check: (r) => {
       assert.equal(r.calls("write-code"), 2);
       assert.equal(r.calls("review"), 1);
@@ -696,6 +704,8 @@ const cases = [
       const runs = readFileSync(join(r.root, "harness/out/rust-ran"), "utf8").trim().split("\n").map((l) => JSON.parse(l));
       const target = join(realpathSync(r.root), "target");
       assert.deepEqual(runs, [{ args: "crates/looks --tests", target }, { args: "crates/rig --test patch --test show", target }]);
+      assert.equal(r.git("show HEAD:crates/rig/tests/patch.rs"), "x\n// formatted", "the script formats each changed Rust test before it locks it");
+      assert.equal(r.git("show HEAD:e2e/workflows/first.spec.ts"), "check.mjs", "the script formats only the Rust tests");
       assert.match(readFileSync(join(r.root, "harness/out/SPECS/review-prompt.md"), "utf8"), /The item is a test item: it changes tests and not the product/);
     },
   },

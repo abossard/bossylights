@@ -415,7 +415,12 @@ function makeHarness(root) {
   const testFiles = (id) => specs("").filter((f) => covers(read(f), id));
   const locksPath = "harness/locks.json";
   // The locks cover each file under e2e/ and crates/*/tests/ that git shows.
-  const lockTests = () => write(locksPath, `${JSON.stringify(Object.fromEntries(git("ls-files -co --exclude-standard").out.split("\n").filter((f) => TESTS.test(f) && has(f)).sort().map((f) => [f, sha(read(f))])), null, 2)}\n`);
+  // Before the lock, the script formats each changed Rust test with `rustFormat`: the build agent cannot change a locked test, and `cargo fmt --check` reads it.
+  const formatTests = () => {
+    const files = changedFiles().filter((f) => /^crates\/[^/]+\/(tests|oracle)\/.*\.rs$/.test(f) && has(f));
+    if (files.length && config.rustFormat) sh(config.rustFormat.replace("{files}", files.join(" ")), { cwd: root });
+  };
+  const lockTests = () => { formatTests(); write(locksPath, `${JSON.stringify(Object.fromEntries(git("ls-files -co --exclude-standard").out.split("\n").filter((f) => TESTS.test(f) && has(f)).sort().map((f) => [f, sha(read(f))])), null, 2)}\n`); };
   const dirty = () => git("status --porcelain").out.trim();
   /** Only the script changes the plan: plan/ goes back to HEAD. An agent change in plan/ does not stay. */
   const restorePlan = () => { git("restore -q -s HEAD -SW -- plan"); git("clean -fdxq -- plan"); };

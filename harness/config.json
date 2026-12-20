@@ -103,6 +103,7 @@
   ],
   "results": "test-results/results.json",
   "rustTest": "cargo test --manifest-path {crate}/Cargo.toml {targets}",
+  "rustFormat": "rustfmt --edition 2024 {files}",
   "mutants": {
     "list": "cargo mutants --list --in-diff {diff}",
     "run": "cargo mutants --in-place --in-diff {diff} --timeout-multiplier 5 -o {out}",
