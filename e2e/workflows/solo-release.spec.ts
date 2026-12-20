@@ -2,7 +2,7 @@ import { expect, test, type Clock, type Recorder } from "../engine";
 import type { Locator, Page } from "@playwright/test";
 import { copyFileSync, readFileSync } from "node:fs";
 import { isDeepStrictEqual } from "node:util";
-import { send, sent } from "../api";
+import { framePeriod, send, sent } from "../api";
 import { expectFade, expectNoDroppedFrames, expectValue, timeOf, type Checked } from "../checks";
 import type { Frame } from "../frames";
 import { useLayout } from "../layout";
@@ -150,7 +150,7 @@ async function soloByFader(page: Page, { engine, clock, recording }: Run, debug:
   await execute.getByRole("tab", { name: "Page 1", exact: true }).click();
   await expectRunning(page, ["Cue stack 1", "Cue stack 3"]);
   await expectOutput(engine, debug, { ...HOME, ...UV, ...BALL });
-  await clock.advance(100);
+  await clock.advance(await framePeriod(engine));
 
   const before = await clock.now();
   const fader = faderOf(page, "Cue stack 2");
@@ -160,7 +160,7 @@ async function soloByFader(page: Page, { engine, clock, recording }: Run, debug:
   await fader.press("End");
   await expect(fader).toHaveAttribute("aria-valuenow", "100");
   await expectRunning(page, ["Cue stack 2", "Cue stack 3"]);
-  await clock.advance(FADE_OUT_MS + 500);
+  await clock.advance(FADE_OUT_MS + (await framePeriod(engine)));
   const end = await clock.now();
   const frames = recording.read();
   const start = changeOf(frames.frames, device, before);
@@ -207,7 +207,7 @@ test("the list Running shows each cue stack that plays, also from another page o
   expect(await send(ENGINE, { SetOutput: { output: OUTPUT, kind: { Ddp: { address: device.address, color: "Rgbw" } }, universes: { first: 1, count: 1 }, rate: "60" } })).toBe("Accepted");
   const debug = await debugOf(page, device.address);
   await expectOutput(ENGINE, debug, REST);
-  await clock.advance(100);
+  await clock.advance(await framePeriod(ENGINE));
   await recording.mark();
 
   // No cue stack plays: the list Running is empty.
@@ -246,13 +246,13 @@ test("the list Running shows each cue stack that plays, also from another page o
 
   // The list Running shows the two cue stacks, also Cue stack 1 on Page 2, which does not show.
   await expectRunning(page, ["Cue stack 1", "Cue stack 2"]);
-  await clock.advance(100);
+  await clock.advance(await framePeriod(ENGINE));
 
-  // Press Stop on Cue stack 1 in the list, and advance the Fade out and 0.5 s more. Cue stack 1 goes from the list at once, and Cue stack 2 stays in it.
+  // Press Stop on Cue stack 1 in the list, and advance the Fade out and 1 frame period more. Cue stack 1 goes from the list at once, and Cue stack 2 stays in it.
   const running = await clock.now();
   await itemOf(page, "Cue stack 1").getByRole("button", { name: "Stop", exact: true }).click();
   await expectRunning(page, ["Cue stack 2"]);
-  await clock.advance(FADE_OUT_MS + 500);
+  await clock.advance(FADE_OUT_MS + (await framePeriod(ENGINE)));
   const last = await clock.now();
   const stopped = recording.read();
   // The UV wash has no jump channel, so the frame of the stop has the same values as the frames before it: it is the last frame before the first change.
@@ -282,7 +282,7 @@ test("the list Running shows each cue stack that plays, also from another page o
   await green.press("Enter");
   await expect(green).toHaveValue(String(HOME_GREEN));
   await expectOutput(ENGINE, debug, { ...HOME, ...BALL });
-  await clock.advance(100);
+  await clock.advance(await framePeriod(ENGINE));
   await recording.mark();
 
   // Start Cue stack 2 on Page 1 and Cue stack 1 on Page 2 again. Show Page 1. The list Running shows both, and the output has the cue stacks, the programmer and the home value.
@@ -295,7 +295,7 @@ test("the list Running shows each cue stack that plays, also from another page o
   await execute.getByRole("tab", { name: "Page 1", exact: true }).click();
   await expectRunning(page, ["Cue stack 1", "Cue stack 2"]);
   await expectOutput(ENGINE, debug, { ...HOME, ...UV, ...MOVER, ...BALL });
-  await clock.advance(100);
+  await clock.advance(await framePeriod(ENGINE));
 
   // Press Release all. Each cue stack stops at once, also Cue stack 1 with its Fade out of 1 s, and the programmer releases the Ball at once. All of it is one frame.
   const releasing = await clock.now();
@@ -303,7 +303,7 @@ test("the list Running shows each cue stack that plays, also from another page o
   await useLayout(page, "Show");
   await releaseAll.click();
   await expectRunning(page, []);
-  await clock.advance(FADE_OUT_MS + 500);
+  await clock.advance(FADE_OUT_MS + (await framePeriod(ENGINE)));
   const end = await clock.now();
   const released = recording.read();
   const jump = changeOf(released.frames, device.name, releasing);
@@ -378,13 +378,13 @@ test("the list Running shows each cue stack that plays, also from another page o
 
   // Press the button of Cue stack 1 on Page 2. Cue stack 1 starts, and Cue stack 2 of its solo group stops in the same frame.
   // The Fade out of Cue stack 2 is 0 s, so the Mover goes from 255 to 0 at once (M20). The Ball of Cue stack 3 keeps 255 in each frame, and the fader of Cue stack 2 goes to 0%.
-  await clock.advance(100);
+  await clock.advance(await framePeriod(ENGINE));
   const pressing = await clock.now();
   await useLayout(page, "Show");
   await execute.getByRole("tab", { name: "Page 2", exact: true }).click();
   await toggle(buttonOf(page, "Cue stack 1"), true);
   await expectRunning(page, ["Cue stack 1", "Cue stack 3"]);
-  await clock.advance(500);
+  await clock.advance(FADE_OUT_MS / 2);
   const soloEnd = await clock.now();
   const soloed = recording.read();
   const swap = changeOf(soloed.frames, device.name, pressing);
@@ -411,7 +411,7 @@ test("the list Running shows each cue stack that plays, also from another page o
   await expect(page.getByTestId("status")).toHaveText("connected");
   const debugAgain = await debugOf(page, device.address);
   await expectOutput(again.engine, debugAgain, HOME);
-  await again.clock.advance(100);
+  await again.clock.advance(await framePeriod(again.engine));
   await again.recording.mark();
   await expectRunning(page, []);
 

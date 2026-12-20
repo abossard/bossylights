@@ -2,7 +2,7 @@ import { expect, GARAGE, test } from "../engine";
 import type { Locator, Page } from "@playwright/test";
 import { readFileSync, writeFileSync } from "node:fs";
 import { isDeepStrictEqual } from "node:util";
-import { send, sent } from "../api";
+import { framePeriod, send, sent } from "../api";
 import { expectFade, expectNoDroppedFrames, expectValue, timeOf, type Channel } from "../checks";
 import type { Frame } from "../frames";
 import { plugWidget } from "../widget";
@@ -140,7 +140,7 @@ for (const { name, output, dimmer } of VARIANTS) {
       await expect(debug).toHaveCount(1);
 
       // The mark keeps the patch and the output for the checks. It gives the address of the Spot dimmer of the Mover in this variant.
-      await clock.advance(100);
+      await clock.advance(await framePeriod(ENGINE));
       await recording.mark();
       const mover = recording.read().rigs[0].fixtures.find((fixture) => fixture.name === "Mover")!;
       const spot = mover.channels.find((channel) => channel.name === "Spot: Dimmer")!;
@@ -178,14 +178,14 @@ for (const { name, output, dimmer } of VARIANTS) {
       await toggle(optionsButton, false);
       await expect(stack).toHaveAttribute("aria-pressed", "false");
       await expectOutput(ENGINE, debug, spot, 0);
-      await clock.advance(100);
+      await clock.advance(await framePeriod(ENGINE));
 
       // Start Cue stack 1, and advance 2 s. At the frame of the start each fade channel has its home value 0. Then it goes in a straight line
       // to the value of the cue in 1.5 s, and stays there. The colour wheel has the value of the cue from the frame of the start.
       const before = await clock.now();
       await useLayout(page, "Show");
       await toggle(stack, true);
-      await clock.advance(FADE_MS + 500);
+      await clock.advance(FADE_MS + (await framePeriod(ENGINE)));
       const end = await clock.now();
       const frames = recording.read();
       const start = startOf(frames.frames, device.name, before);
@@ -199,7 +199,7 @@ for (const { name, output, dimmer } of VARIANTS) {
       const running = await clock.now();
       await useLayout(page, "Show");
       await toggle(stack, false);
-      await clock.advance(500);
+      await clock.advance(FADE_MS / 3);
       const last = await clock.now();
       const stopped = recording.read();
       const stop = startOf(stopped.frames, device.name, running);

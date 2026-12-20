@@ -2,7 +2,7 @@ import { expect, test, type Clock, type Recorder } from "../engine";
 import type { BrowserContext, Locator, Page } from "@playwright/test";
 import { copyFileSync, readFileSync, writeFileSync } from "node:fs";
 import { isDeepStrictEqual } from "node:util";
-import { send, sent } from "../api";
+import { framePeriod, send, sent } from "../api";
 import { expectFade, expectNoDroppedFrames, expectValue, frameAfter, timeOf, type Checked } from "../checks";
 import type { Frame } from "../frames";
 import { inLayout, useLayout } from "../layout";
@@ -242,12 +242,12 @@ async function recordWithDefault(page: Page, { engine, clock, recording }: { eng
   await toggle(optionsButton(page), false);
   await expect(stack).toHaveAttribute("aria-pressed", "true");
   await expectOutput(engine, debug, UV_FULL);
-  await clock.advance(100);
+  await clock.advance(await framePeriod(engine));
 
   const running = await clock.now();
   await useLayout(page, "Show");
   await toggle(stack, false);
-  await clock.advance(DEFAULT_FADE_OUT_MS + 500);
+  await clock.advance(DEFAULT_FADE_OUT_MS + (await framePeriod(engine)));
   const last = await clock.now();
   const stopped = recording.read();
   // The UV wash has no jump channel, so the frame of the stop has the same values as the frames before it: it is the last frame before the first change.
@@ -387,14 +387,14 @@ async function startsAndStops(page: Page, { engine, clock, recording }: { engine
       await toggle(buttonOf(page, over), true);
       await expectOutput(engine, debug, below);
     }
-    await clock.advance(100);
+    await clock.advance(await framePeriod(engine));
 
     // Start Cue stack 2 with a tap, or hold its button down, and advance 2 s.
     const before = await clock.now();
     await useLayout(page, "Show");
     if (play === "Tap") await toggle(button, true);
     else await holdDown(desk ? buttonOf(desk.page, "Cue stack 2") : button);
-    await clock.advance(FADE_MS + 500);
+    await clock.advance(FADE_MS + (await framePeriod(engine)));
     const end = await clock.now();
     const frames = recording.read();
     const start = startOf(frames.frames, device, before);
@@ -408,14 +408,14 @@ async function startsAndStops(page: Page, { engine, clock, recording }: { engine
     if (play === "Tap") await expectOutput(engine, debug, ORANGE);
     else await expectHeld(engine, ORANGE);
 
-    // Stop Cue stack 2 with a tap, or release its button, and advance the Fade out and 0.5 s more. The button shows the stop at once.
+    // Stop Cue stack 2 with a tap, or release its button, and advance the Fade out and 1 frame period more. The button shows the stop at once.
     // The output goes back to the value below.
     const running = await clock.now();
     if (play === "Tap") {
       await useLayout(page, "Show");
       await toggle(button, false);
     } else await release(button, desk);
-    await clock.advance(fadeOut + 500);
+    await clock.advance(fadeOut + (await framePeriod(engine)));
     const last = await clock.now();
     const stopped = recording.read();
     const stop = startOf(stopped.frames, device, running);
@@ -455,13 +455,13 @@ const FRAME_MS = 1000 / 60;
 async function longPressAtOnce(page: Page, { engine, clock, recording }: { engine: string; clock: Clock; recording: Recorder }, debug: Locator, device: string, check: (checked: Checked) => void, desk?: Desk) {
   const button = buttonOf(page, "Cue stack 2");
   const [{ below, wheel, fades }] = STARTS;
-  await clock.advance(100);
+  await clock.advance(await framePeriod(engine));
 
   // Hold the button down. After 350 ms of engine time the press is a long press: the output shows the values of the cue.
   const before = await clock.now();
   await useLayout(page, "Show");
   await holdDown(desk ? buttonOf(desk.page, "Cue stack 2") : button);
-  await clock.advance(LONG_PRESS_MS + 50);
+  await clock.advance(LONG_PRESS_MS + (await framePeriod(engine)));
   await expectHeld(engine, ORANGE);
   const full = await clock.now();
 
@@ -479,9 +479,9 @@ async function longPressAtOnce(page: Page, { engine, clock, recording }: { engin
   for (const { channel, end: value } of fades) check(expectValue(frames, { fixture: "Mover", channel, from: start + LONG_PRESS_MS + FRAME_MS, to: held, value }));
   await expectHeld(engine, ORANGE);
 
-  // Release the button, and advance the Fade out and 0.5 s more. The cue stack stops, and each channel has the value below at once.
+  // Release the button, and advance the Fade out and 1 frame period more. The cue stack stops, and each channel has the value below at once.
   await release(button, desk);
-  await clock.advance(FADE_OUT_MS + 500);
+  await clock.advance(FADE_OUT_MS + (await framePeriod(engine)));
   const last = await clock.now();
   const stopped = recording.read();
   const stop = startOf(stopped.frames, device, held);
@@ -502,14 +502,14 @@ async function startsInOrders(page: Page, { engine, clock, recording }: { engine
   for (const { first, second, alone, both, settle, channels, fadeOut } of ORDERS) {
     await useLayout(page, "Show");
     await toggle(buttonOf(page, first), true);
-    await clock.advance(FADE_MS + 500);
+    await clock.advance(FADE_MS + (await framePeriod(engine)));
     await expectOutput(engine, debug, alone);
 
     // Start the second cue stack. The two dimmers have the higher intensity, and the colour and the colour wheel are those of the second cue stack.
     const before = await clock.now();
     await useLayout(page, "Show");
     await toggle(buttonOf(page, second), true);
-    await clock.advance(FADE_MS + 500);
+    await clock.advance(FADE_MS + (await framePeriod(engine)));
     const end = await clock.now();
     const frames = recording.read();
     const start = startOf(frames.frames, device, before);
@@ -520,11 +520,11 @@ async function startsInOrders(page: Page, { engine, clock, recording }: { engine
     // Stop the second cue stack: the output goes back to the first cue stack alone. Stop the first cue stack: the output is at rest.
     await useLayout(page, "Show");
     await toggle(buttonOf(page, second), false);
-    await clock.advance(fadeOut + 500);
+    await clock.advance(fadeOut + (await framePeriod(engine)));
     await expectOutput(engine, debug, alone);
     await useLayout(page, "Show");
     await toggle(buttonOf(page, first), false);
-    await clock.advance(FADE_OUT_MS + 500);
+    await clock.advance(FADE_OUT_MS + (await framePeriod(engine)));
     await expectOutput(engine, debug, REST);
   }
 }
@@ -625,7 +625,7 @@ test("set the Fade in of a cue stack to 1.5 s and its Fade out to 2.5 s in its o
   await green.press("Enter");
   await expect(green).toHaveValue(String(HOME_GREEN));
   await expectOutput(ENGINE, debug, REST);
-  await clock.advance(100);
+  await clock.advance(await framePeriod(ENGINE));
   await recording.mark();
 
   // Record Cue stack 1: the Mover at 50%, Green 80% and Blue 100%. Record Cue stack 2: the Mover at full, Red 100% and Green 60%.
@@ -729,7 +729,7 @@ test("set the Fade in of a cue stack to 1.5 s and its Fade out to 2.5 s in its o
   await expect(page.getByTestId("status")).toHaveText("connected");
   const debugAgain = await debugOf(page, device.address);
   await expectOutput(again.engine, debugAgain, REST);
-  await again.clock.advance(100);
+  await again.clock.advance(await framePeriod(again.engine));
   await again.recording.mark();
 
   // The Default Fade out from the show file is 2 s.
@@ -795,18 +795,18 @@ test("set the Fade in of a cue stack to 1.5 s and its Fade out to 2.5 s in its o
   // as after the release.
   await longPressAtOnce(page, again, debugAgain, device.name, check, desk);
 
-  // BUTTON-HAND-RELEASE: the second desk holds the Hybrid button for 100 ms, and its connection breaks. A release before 350 ms is a tap, so Cue stack 2 stays on.
+  // BUTTON-HAND-RELEASE: the second desk holds the Hybrid button for 1 frame period, and its connection breaks. A release before 350 ms is a tap, so Cue stack 2 stays on.
   // At the frame of the start each fade channel has the value below. Then it goes in a straight line to the value of the cue in 1.5 s, also after 350 ms, and stays there.
   // A tap on the button on this desk stops it with its Fade out of 2.5 s.
   const tapped = buttonOf(page, "Cue stack 2");
   const [{ fades }] = STARTS;
   await useLayout(page, "Show");
-  await again.clock.advance(100);
+  await again.clock.advance(await framePeriod(again.engine));
   const pressed = await again.clock.now();
   await holdDown(buttonOf(desk.page, "Cue stack 2"));
-  await again.clock.advance(100);
+  await again.clock.advance(await framePeriod(again.engine));
   await desk.lose();
-  await again.clock.advance(FADE_MS + 500);
+  await again.clock.advance(FADE_MS + (await framePeriod(again.engine)));
   const faded = await again.clock.now();
   const tap = again.recording.read();
   const tapStart = startOf(tap.frames, device.name, pressed);
@@ -818,7 +818,7 @@ test("set the Fade in of a cue stack to 1.5 s and its Fade out to 2.5 s in its o
   await useLayout(page, "Show");
   await expect(tapped).toHaveAttribute("aria-pressed", "true");
   await toggle(tapped, false);
-  await again.clock.advance(FADE_OUT_MS + 500);
+  await again.clock.advance(FADE_OUT_MS + (await framePeriod(again.engine)));
   await expectOutput(again.engine, debugAgain, REST);
 
   // BUTTON-HAND-RELEASE: the engine releases each button that the second desk holds, and only these. Set "Press" of Cue stack 3 to Toggle and of Cue stack 4 to Flash.
@@ -837,14 +837,14 @@ test("set the Fade in of a cue stack to 1.5 s and its Fade out to 2.5 s in its o
   await holdDown(buttonOf(desk.page, "Cue stack 2"));
   await fingerDown(buttonOf(desk.page, "Cue stack 4"), 2);
   await fingerDown(buttonOf(desk.page, "Cue stack 3"), 3);
-  await again.clock.advance(LONG_PRESS_MS + 50);
+  await again.clock.advance(LONG_PRESS_MS + (await framePeriod(again.engine)));
   await expectHeld(again.engine, { ...ORANGE, "1/27": 255 });
 
   // The connection of the second desk breaks. Cue stack 2 and Cue stack 4 stop with the rules of a release, At once: from the frame of the stop the Mover has the values
   // of Cue stack 1, and the UV wash the value of Cue stack 3. The Toggle press stays on, and the hold on this desk stays.
   const holding = await again.clock.now();
   await desk.lose();
-  await again.clock.advance(100);
+  await again.clock.advance(await framePeriod(again.engine));
   const lost = await again.clock.now();
   const dropped = again.recording.read();
   const drop = startOf(dropped.frames, device.name, holding);
@@ -886,7 +886,7 @@ test("set the Fade in of a cue stack to 1.5 s and its Fade out to 2.5 s in its o
   ];
   for (const [name, faders, lit] of STROBE_CUES) {
     await toggle(await record(page, again.engine, debugAgain, "Strobe", faders, lit, name), false);
-    await again.clock.advance(DEFAULT_FADE_OUT_MS + 500);
+    await again.clock.advance(DEFAULT_FADE_OUT_MS + (await framePeriod(again.engine)));
     await expectOutput(again.engine, debugAgain, REST);
     const strobe = await optionsOf(page, name);
     await expect(strobe.getByLabel("Fade out", { exact: true })).toHaveValue(DEFAULT_FADE_OUT);
@@ -903,11 +903,11 @@ test("set the Fade in of a cue stack to 1.5 s and its Fade out to 2.5 s in its o
   // In each frame of the fade, each colour channel has the line of the colour times the line of the intensity. After the fade the output is `lit`.
   for (const presses of STROBE_ORDERS) {
     for (const { name, on, ms, intensity: [first, last], colours, lit } of presses) {
-      await again.clock.advance(100);
+      await again.clock.advance(await framePeriod(again.engine));
       const before = await again.clock.now();
       await useLayout(page, "Show");
       await toggle(buttonOf(page, name), on);
-      await again.clock.advance(ms + 500);
+      await again.clock.advance(ms + (await framePeriod(again.engine)));
       const end = await again.clock.now();
       const frames = again.recording.read();
       const press = frameAfter(frames.frames, device.name, before);
@@ -934,7 +934,7 @@ test("set the Fade in of a cue stack to 1.5 s and its Fade out to 2.5 s in its o
   await expect(page.getByTestId("status")).toHaveText("connected");
   const debugOld = await debugOf(page, device.address);
   await expectOutput(old.engine, debugOld, REST);
-  await old.clock.advance(100);
+  await old.clock.advance(await framePeriod(old.engine));
   await old.recording.mark();
 
   // The options of Cue stack 1 and Cue stack 2 show the level Normal from the show file.

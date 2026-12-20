@@ -3,7 +3,7 @@ import type { Locator, Page } from "@playwright/test";
 import { createSocket } from "node:dgram";
 import { EventEmitter } from "node:events";
 import type { Command } from "../../ui/src/engine-api.ts";
-import { query, send, sent } from "../api";
+import { framePeriod, query, send, sent } from "../api";
 import { LAYOUTS, barControls, barOf, expectLamp, expectStatusColour, toolsOf, useLayout } from "../layout";
 import { plugWidget } from "../widget";
 import { afterEmitted, afterRequests, untilPage } from "../settled";
@@ -381,7 +381,7 @@ for (const { part, bad, readers, spoil } of OUTPUT_PARTS) {
 
       // The output of OUT-DDP on the device runs. Cue stack 1 plays the Mover at full.
       expect(await send(ENGINE, { SetOutput: { output: OUTPUT, kind: { Ddp: { address: device.address, color: "Rgbw" } }, universes: { first: 1, count: 1 }, rate: null } })).toBe("Accepted");
-      await clock.advance(120);
+      await clock.advance(2 * (await framePeriod(ENGINE)));
       await useLayout(page, "Outputs");
       await expect(page.getByTestId("outputs")).toContainText(`DDP to ${device.address}, running`);
       for (const name of [`DDP ${device.address}`, "DMX USB Pro"]) await expect(outputsOf(page).getByRole("radio", { name, exact: true })).toHaveCount(1);
@@ -1035,7 +1035,7 @@ for (const { part, bad, readers, spoil, perFrame } of FIRST_PARTS) {
     const widget = await plugWidget(adapters, "EN000001");
     try {
       const look = await showOf(ENGINE, device.address, seed);
-      await clock.advance(120);
+      await clock.advance(2 * (await framePeriod(ENGINE)));
       const address = `/?engine=ws://${ENGINE}/api`;
 
       // The first desk gets the good first reply. It shows the show, with a value in the part.

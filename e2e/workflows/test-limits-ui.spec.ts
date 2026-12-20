@@ -1,7 +1,7 @@
 import { spawnSync } from "node:child_process";
 import { mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
-import { query, sent } from "../api";
+import { framePeriod, query, sent } from "../api";
 import { expect, test } from "../engine";
 import { useLayout } from "../layout";
 import { afterEngine } from "../settled";
@@ -26,6 +26,9 @@ const sourcesIn = (folder: string): string[] =>
   readdirSync(folder, { withFileTypes: true }).flatMap((entry) =>
     entry.isDirectory() ? sourcesIn(join(folder, entry.name)) : entry.name.endsWith(".ts") ? [join(folder, entry.name)] : [],
   );
+
+/** The span of the advance that fails when the device is unplugged. */
+const SPAN_MS = 100;
 
 /** The code of a file with no comment: a comment that names a limit is no limit. */
 const codeOf = (source: string) =>
@@ -163,14 +166,14 @@ test(
 
     // The clock waits for the frames that the output wrote: after an advance the device got more frames than before, and the last one has 255 at 1/24.
     const before = device.frames();
-    await clock.advance(100);
+    await clock.advance(await framePeriod(ENGINE));
     expect(device.frames()).toBeGreaterThan(before);
     expect(device.last()?.channels[ADDRESS - 1]).toBe(255);
     expect((await sent(ENGINE, output)).bytes[ADDRESS - 1]).toBe(255);
 
     // The operator unplugs the device. The advance still fails, with the output, the device, 0 frames of the frames that the engine sent, and the engine time of the span.
     await device.unplug();
-    const failed = await clock.advance(100).then(() => undefined, (error: Error) => error.message);
+    const failed = await clock.advance(SPAN_MS).then(() => undefined, (error: Error) => error.message);
     const span = new RegExp(`^output ${output} \\(${device.name}\\) got 0 of \\d+ frames of the engine time from ([\\d.]+) ms to ([\\d.]+) ms$`).exec(failed ?? "");
     expect(span, failed).not.toBeNull();
     expect(Number(span![2]) - Number(span![1])).toBeCloseTo(100, 6);

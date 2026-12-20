@@ -5,7 +5,7 @@ import { createSocket } from "node:dgram";
 import { copyFileSync, readFileSync, statSync } from "node:fs";
 import { isDeepStrictEqual } from "node:util";
 import type { Command, Reply } from "../../ui/src/engine-api.ts";
-import { query, request, send, sent } from "../api";
+import { framePeriod, query, request, send, sent } from "../api";
 import { timeOf } from "../checks";
 import { commandsOf, recordCommands, sentBy } from "../commands";
 import type { Frame } from "../frames";
@@ -167,7 +167,7 @@ async function pressOf(options: Locator, press: Press) {
 const LONG_PRESS_MS = 350;
 
 /**
- * Holds `button` down for a long press: the engine clock and the browser clock move 50 ms past the long press time. While it is down, the output sends `held`.
+ * Holds `button` down for a long press: the engine clock and the browser clock move 1 frame period past the long press time. While it is down, the output sends `held`.
  * After the release, the output sends `released`. It gives the commands that the page sent while the operator held the button, and all commands of the press.
  */
 async function longPress(button: Locator, clock: Clock, engine: string, debug: Locator, held: Lit, released: Lit): Promise<{ holding: Command[]; gesture: Command[] }> {
@@ -181,7 +181,7 @@ async function longPress(button: Locator, clock: Clock, engine: string, debug: L
   await mouse.down();
   await expectHeld(engine, held);
   await expect(button).toHaveAttribute("aria-pressed", "true");
-  await clock.advance(LONG_PRESS_MS + 50);
+  await clock.advance(LONG_PRESS_MS + (await framePeriod(engine)));
   await expectHeld(engine, held);
   const holding = (await commandsOf(page)).slice(from);
   await mouse.up();
@@ -999,6 +999,8 @@ const STARTS: Start[] = ["Now", "Beat", "Bar"];
 const BEATS_BETWEEN: Record<Start, number> = { Now: 1, Beat: 1, Bar: 4 };
 /** The output sends 60 frames a second, one frame each 1000 / 60 ms of engine time. */
 const FRAME_MS = 1000 / 60;
+/** The time between the 2 taps of the operator: 25 frames, which is 144 beats a minute. */
+const TAP_GAP_MS = 400;
 
 /** The desk of a Start check: the page, its engine and engine time, the debug mode of its output in the UI, and the frames that the output sent. */
 type StartDesk = { page: Page; engine: string; clock: Clock; debug: Locator; output: () => Frame[] };
@@ -1055,7 +1057,7 @@ async function turnOnStartOnAudio(desk: StartDesk, execute: Locator) {
 /** The operator presses Tap twice, with 400 ms of engine time between the frame of the first and the second press. The taps are 25 frames apart: 416.67 ms, which is 144 beats a minute. */
 async function tapTwice(desk: StartDesk, tap: Locator) {
   expect(await operated(desk, () => tap.click()), "a press on Tap sends one tap").toEqual(["TapTempo"]);
-  await desk.clock.advance(400);
+  await desk.clock.advance(TAP_GAP_MS);
   expect(await operated(desk, () => tap.click()), "a press on Tap sends one tap").toEqual(["TapTempo"]);
 }
 
@@ -1565,13 +1567,16 @@ test("Each button has the choice Start in the options of its cue stack: Now, Bea
   // Each next beat moves the grid by half of the distance that is left: after the fifth beat the grid has a beat 150 / 16 = 9.375 ms before it.
   // The 4 gaps of 1 s give 4 beat lengths of 1 s, so the tempo stays 60. Cue stack 2 starts in the first frame on the next beat of this grid, and the elapsed count did not jump.
   const beforeFirst = await clockAgain.now();
+  /** The beats of Audio are 1 s apart. The first read is 100 ms before the first beat, and the second 100 ms after it. */
+  const BEAT_MS = 1000;
+  const READ_GAP_MS = 100;
   const firstBeat = offBeat(gridEarly, beforeFirst + 400, 0.3);
-  await giveBeats(opened, [0, 1, 2, 3, 4].map((n): SourceBeat => ({ source: "Audio", time: firstBeat + n * 1000, bpm: 60 })));
-  await clockAgain.advance(Math.floor(firstBeat - beforeFirst) - 100);
+  await giveBeats(opened, [0, 1, 2, 3, 4].map((n): SourceBeat => ({ source: "Audio", time: firstBeat + n * BEAT_MS, bpm: 60 })));
+  await clockAgain.advance(Math.floor(firstBeat - beforeFirst) - READ_GAP_MS);
   expectGridAt(await beatsNow(opened), early + 200, FRAME_MS);
-  await clockAgain.advance(200);
+  await clockAgain.advance(2 * READ_GAP_MS);
   expectGridAt(await beatsNow(opened), firstBeat - 150, FRAME_MS);
-  await clockAgain.advance(4000);
+  await clockAgain.advance(4 * BEAT_MS);
   const gridFirst = expectGridAt(await tapped(opened, tap), firstBeat + 4000 - 9.375, 0);
   expectCountOn(onOld, await startedOn(opened, await expectStartAt(opened, second, "Beat", REST, MOVER_HALF, gridFirst)));
   await toggle(second, false);
@@ -1586,7 +1591,7 @@ test("Each button has the choice Start in the options of its cue stack: Now, Bea
   const two = offBeat(gridFirst, one, 0);
   expect(two, "the two beats are before the last beat of Audio").toBeLessThan(firstBeat + 4000);
   await giveBeats(opened, [{ source: "Audio", time: one, bpm: 60 }, { source: "Audio", time: two, bpm: 60 }]);
-  await clockAgain.advance(100);
+  await clockAgain.advance(await framePeriod(AGAIN));
   const gridTwo = expectGridAt(await beatsNow(opened), two + 50, FRAME_MS);
   expectCountOn(onOld, await startedOn(opened, await expectStartAt(opened, second, "Beat", REST, MOVER_HALF, gridTwo)));
   await toggle(second, false);
@@ -2033,8 +2038,6 @@ const UV_40: Lit = { ...REST, "1/27": 102 };
 /** The new names of Cue stack 1 and Cue stack 2 in STACK-NAME. */
 const FRONT = "Front wash";
 const BACK = "Mover half";
-/** The time in milliseconds that the clock runs after a rename, so that frames after the rename reach the output. */
-const SETTLE_MS = 100;
 
 /** The desk of STACK-NAME: the page, its engine and the debug mode of its output in the UI. */
 type NamedDesk = { page: Page; engine: string; debug: Locator };
@@ -2139,7 +2142,7 @@ test("The Cue stack options have the field Name: a new name shows in the cell, i
   // The new name does not stop or restart the cue stack: its button stays pressed, Cue 2 stays active, and the output keeps 102 at 1/27 after frames of the new name.
   await expect(button(1, FRONT)).toHaveAttribute("aria-pressed", "true");
   await expect(active).toHaveText("Cue 2");
-  await clock.advance(SETTLE_MS);
+  await clock.advance(await framePeriod(engine));
   await expectOutput(engine, debug, UV_40);
   await expect(active).toHaveText("Cue 2");
 

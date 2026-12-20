@@ -3,7 +3,7 @@ import { expect, test } from "../engine";
 import type { Locator, Page } from "@playwright/test";
 import { createSocket } from "node:dgram";
 import { isDeepStrictEqual } from "node:util";
-import { send, sent } from "../api";
+import { framePeriod, send, sent } from "../api";
 import { expectFade, timeOf, type Checked, type Recording } from "../checks";
 import type { Frame } from "../frames";
 import { barControls, expectDeskEdge, expectHeldThumbs, expectPinkText, expectRedButton, useLayout } from "../layout";
@@ -762,7 +762,7 @@ test("record Cue stack 1 with three cues, Cue 1 at the colour palette Orange, Cu
   expect(await send(ENGINE, { SetOutput: { output: OUTPUT, kind: { Ddp: { address: device.address, color: "Rgbw" } }, universes: { first: 1, count: 1 }, rate: "60" } })).toBe("Accepted");
   const debug = await debugOf(page, device.address);
   await expectOutput(ENGINE, debug, REST);
-  await clock.advance(100);
+  await clock.advance(await framePeriod(ENGINE));
   await recording.mark();
 
   const programmer = page.getByRole("region", { name: "Programmer" });
@@ -951,17 +951,17 @@ test("record Cue stack 1 with three cues, Cue 1 at the colour palette Orange, Cu
       // The connection becomes slow: the next answer to Why stays on its way until the Fade out ends and the output is at rest. When that late answer comes, the Why view
       // asks again for the picture that came in the meantime, so it gives its home line with no new press and no new engine frame.
       slow.hold();
-      await clock.advance(100);
+      await clock.advance(await framePeriod(ENGINE));
       await afterEmitted(slow.events, "held", slow.holding).toBe(true);
-      await advanceTo(at + FADE_OUT_MS + 500);
+      await advanceTo(at + FADE_OUT_MS + (await framePeriod(ENGINE)));
       // The connection of the page holds an answer: the page has an open request, so the wait is for the answer of the engine to each command of the test only.
       await afterAnswered(() => litAt(ENGINE)).toEqual({ first: 1, full: true, lit: REST });
       const ended = await clock.now();
       slow.release();
       await expect(why.getByText(HOME_LINE, { exact: true })).toHaveCount(1);
       expect(await clock.now(), "the Why view gives its home line with no new engine frame").toBe(ended);
-      // The debug mode of the output asks for the DMX values again only at a new picture. Thus the engine time moves on 0.1 s before the test reads the debug mode.
-      await clock.advance(100);
+      // The debug mode of the output asks for the DMX values again only at a new picture. Thus the engine time moves on 1 frame period before the test reads the debug mode.
+      await clock.advance(await framePeriod(ENGINE));
     } else {
       // Press Stop in Running in the Hold of the cue: Running removes Cue stack 1 at once, and the output fades out from the cue (A 40). Half of the Fade out later
       // the cue stack is past the end of that cue in its chase, but the output still fades from that cue. The Why view names that cue and its palette.
@@ -972,7 +972,7 @@ test("record Cue stack 1 with three cues, Cue 1 at the colour palette Orange, Cu
       await clock.advance(FADE_OUT_MS / 2);
       await expectWhy(why, lines("1/81", "Strobe", cue, CHASE[cue - 1].palette));
       // After the Fade out no cue stack controls the red channel: the Why view gives its home line with no new press.
-      await clock.advance(FADE_OUT_MS / 2 + 500);
+      await clock.advance(FADE_OUT_MS / 2 + (await framePeriod(ENGINE)));
       await expect(why.getByText(HOME_LINE, { exact: true })).toHaveCount(1);
     }
 

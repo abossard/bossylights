@@ -91,6 +91,17 @@ export async function query(to: string | Connection): Promise<Picture> {
   return reply.Picture;
 }
 
+/**
+ * The frame period of the engine at `address`, in whole milliseconds (the engine takes no fraction): the longest period of its outputs, `1000 / rate`, rounded up.
+ * An advance of this span gives each output that runs at least 1 frame. It fails when the engine has no output.
+ */
+export async function framePeriod(address: string): Promise<number> {
+  const { project, state } = await query(address);
+  const rates = project.outputs.flatMap((output, at) => (output ? [Number(state.outputs[at]?.rate)] : [])).filter((rate) => rate > 0);
+  if (rates.length === 0) throw new Error("the engine has no output, so it has no frame period");
+  return Math.ceil(1000 / Math.min(...rates));
+}
+
 type Sent = Extract<Reply, { Sent: unknown }>["Sent"];
 
 /** The debug mode of `output`: the last bytes that it sent, from address 1 of universe `first`. */

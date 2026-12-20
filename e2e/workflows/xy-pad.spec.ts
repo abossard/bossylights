@@ -1,6 +1,6 @@
 import type { Locator, Page } from "@playwright/test";
 import { copyFileSync, existsSync, readFileSync } from "node:fs";
-import { query, send, sent } from "../api";
+import { framePeriod, query, send, sent } from "../api";
 import { recordCommands, sentBy } from "../commands";
 import { changes, expectShown, type Lit } from "../delta";
 import { type Clock, expect, test } from "../engine";
@@ -112,7 +112,7 @@ async function operate(desk: Desk, act: () => Promise<void>) {
 
 /** Checks the output in the debug mode of the engine: only the channels of `pose` differ from the output at rest, each with its value. The UV wash and each other channel stay as they are. */
 async function expectPose(desk: Desk, pose: Pose, why: string) {
-  await desk.clock.advance(50);
+  await desk.clock.advance(await framePeriod(desk.engine));
   expect(changes(desk.rest, await litAt(desk.engine)), why).toEqual(nonZero(channelsOf(pose)));
 }
 
@@ -227,7 +227,7 @@ test("put the XY pad of a group in a free cell of Execute: a drag on the pad set
   // The output of OUT-DDP at 60 frames a second, in debug mode. The output is at rest: Pan and Tilt of the Mover and the Ball are 0.
   expect(await send(engine, { SetOutput: { output: OUTPUT, kind: { Ddp: { address: to, color: "Rgbw" } }, universes: { first: 1, count: 1 }, rate: "60" } })).toBe("Accepted");
   const debug = await debugOf(page, to);
-  await clock.advance(50);
+  await clock.advance(await framePeriod(engine));
   const rest = await litAt(engine);
   expect(rest).toEqual({ "1/21": 5 });
   const desk: Desk = { page, engine, clock, debug, rest };
@@ -260,7 +260,7 @@ test("put the XY pad of a group in a free cell of Execute: a drag on the pad set
   const opened: Desk = { page, engine: again.engine, clock: again.clock, debug: await debugOf(page, to), rest };
 
   // After Open the output is at rest: the programmer holds no position. Each pad is in its cell, and the engine has the same controls.
-  await opened.clock.advance(50);
+  await opened.clock.advance(await framePeriod(opened.engine));
   expect(await query(again.engine).then((picture) => picture.controls)).toEqual(placed);
   await useLayout(page, "Show");
   await expect(page.getByRole("region", { name: "Execute", exact: true }).getByRole("grid")).toHaveCount(1);

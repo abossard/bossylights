@@ -1,4 +1,4 @@
-import { connect, query, sent } from "../api";
+import { connect, framePeriod, query, sent } from "../api";
 import { expect, test } from "../engine";
 import { useLayout } from "../layout";
 import { afterEngine } from "../settled";
@@ -55,7 +55,7 @@ test(
         return { first, full: bytes.length >= 512, at21: bytes[20], at24: bytes[ADDRESS - 1], lit: bytes.filter((value) => value !== 0).length };
       };
       // The garage rig at rest: 5 at 1/21 and 0 on each other channel.
-      await clock.advance(100);
+      await clock.advance(await framePeriod(ENGINE));
       await afterEngine(universe1).toEqual({ first: 1, full: true, at21: 5, at24: 0, lit: 1 });
 
       // The operator finds the dimmer in the fixture library while the engine time stands still, and patches it at universe 1, address 24 in its mode with one channel.
@@ -83,7 +83,7 @@ test(
       await intensity.focus();
       await intensity.press("End");
       await expect(intensity).toHaveAttribute("aria-valuenow", "100");
-      await clock.advance(100);
+      await clock.advance(await framePeriod(ENGINE));
 
       // The debug mode of the output: 255 at 1/24, the Mover at rest with 5 at 1/21, and 0 on each other channel.
       await useLayout(page, "Outputs");

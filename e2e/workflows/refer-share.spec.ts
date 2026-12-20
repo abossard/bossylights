@@ -1,6 +1,6 @@
 import { expect, test } from "../engine";
 import type { Locator, Page } from "@playwright/test";
-import { send, sent } from "../api";
+import { framePeriod, send, sent } from "../api";
 import { useLayout } from "../layout";
 
 const OUTPUT = 1;
@@ -125,6 +125,11 @@ const SECOND = { pan: 360, tilt: 70 };
 /** The Fade in that the operator types for Cue 2 and Cue 3, in seconds, and half of it in milliseconds. */
 const FADE_IN = "1";
 const HALF_MS = 500;
+/** The Fade in of Cue 1 of Cue stack 8 that the operator types, in seconds, and in milliseconds. */
+const GO_FADE_IN = "2";
+const GO_FADE_MS = 2000;
+/** Each 0.1 s a cue of the cue stack before starts the cue stack before it. The test reads the output in the middle of a step. */
+const STEP_MS = 100;
 
 /** Checks the output at `engine` and the debug mode in the UI: `lit`. */
 async function expectOutput(engine: string, debug: Locator, lit: Lit, universes = 1) {
@@ -165,19 +170,19 @@ test("a Go and a Back of a cue stack with cue timing fade the Pan and the Tilt o
   expect(await send(ENGINE, { SetOutput: { output: OUTPUT, kind: { Ddp: { address: device.address, color: "Rgbw" } }, universes: { first: 1, count: 1 }, rate: "60" } })).toBe("Accepted");
   const debug = await debugOf(page, device.address);
   await expectOutput(ENGINE, debug, REST);
-  await clock.advance(100);
+  await clock.advance(await framePeriod(ENGINE));
 
   // Record Cue stack 1 with Record in the programmer: Cue 1 holds the Mover at full with Pan 300° and Tilt 100°. The output shows the 2 bytes of each pair.
   await program(page, FIRST);
   await page.getByRole("region", { name: "Programmer" }).getByRole("button", { name: "Record", exact: true }).click();
   await useLayout(page, "Show");
   await expect(buttonOf(page, "Cue stack 1")).toHaveAttribute("aria-pressed", "true");
-  await clock.advance(100);
+  await clock.advance(await framePeriod(ENGINE));
   const first = moverAt(wordOf(FIRST.pan, PAN), wordOf(FIRST.tilt, TILT));
   expect(first).toMatchObject({ "1/1": 142, "1/2": 56, "1/3": 134, "1/4": 188 });
   await expectOutput(ENGINE, debug, first);
   await press(page, "Cue stack 1", false);
-  await clock.advance(100);
+  await clock.advance(await framePeriod(ENGINE));
   await expectOutput(ENGINE, debug, REST);
 
   // Record Cue 2 in the options of Cue stack 1: the Mover at full with Pan 360° and Tilt 70°. Record Cue 3 with the Mover at full and no Pan and no Tilt.
@@ -194,7 +199,7 @@ test("a Go and a Back of a cue stack with cue timing fade the Pan and the Tilt o
   await options.getByRole("radio", { name: "Cue timing", exact: true }).click();
   await expect(options.getByRole("radio", { name: "Cue timing", exact: true })).toBeChecked();
   await press(page, "Cue stack 1", true);
-  await clock.advance(100);
+  await clock.advance(await framePeriod(ENGINE));
   const second = moverAt(wordOf(SECOND.pan, PAN), wordOf(SECOND.tilt, TILT));
   expect(second).toMatchObject({ "1/1": 170, "1/2": 170, "1/3": 94, "1/4": 80 });
   await expectOutput(ENGINE, debug, first);
@@ -208,7 +213,7 @@ test("a Go and a Back of a cue stack with cue timing fade the Pan and the Tilt o
   const words = (position: { pan: number; tilt: number } | undefined): [number, number] => (position ? [wordOf(position.pan, PAN), wordOf(position.tilt, TILT)] : [0, 0]);
   await expectOutput(ENGINE, debug, half(words(FIRST), words(SECOND)));
   expect(half(words(FIRST), words(SECOND))).toMatchObject({ "1/1": 156, "1/2": 113, "1/3": 114, "1/4": 134 });
-  await clock.advance(HALF_MS + 100);
+  await clock.advance(HALF_MS + (await framePeriod(ENGINE)));
   await expectOutput(ENGINE, debug, second);
 
   // Go to Cue 3: Cue 3 holds neither pair. Each pair goes to the value below, 0, as one value: after half of the Fade in each is half of its value, with its fine byte.
@@ -216,19 +221,19 @@ test("a Go and a Back of a cue stack with cue timing fade the Pan and the Tilt o
   await clock.advance(HALF_MS);
   await expectOutput(ENGINE, debug, half(words(SECOND), words(undefined)));
   expect(half(words(SECOND), words(undefined))).toMatchObject({ "1/1": 85, "1/2": 85, "1/3": 47, "1/4": 40 });
-  await clock.advance(HALF_MS + 100);
+  await clock.advance(HALF_MS + (await framePeriod(ENGINE)));
   await expectOutput(ENGINE, debug, MOVER);
 
   // Back to Cue 2: each pair goes from 0 at the output to its value in Cue 2, so after half of the Fade in it is half of its value.
   await back();
   await clock.advance(HALF_MS);
   await expectOutput(ENGINE, debug, half(words(undefined), words(SECOND)));
-  await clock.advance(HALF_MS + 100);
+  await clock.advance(HALF_MS + (await framePeriod(ENGINE)));
   await expectOutput(ENGINE, debug, second);
 
   // Back to Cue 1: its Fade in is 0 s, so each pair is at its value of Cue 1 at once.
   await back();
-  await clock.advance(100);
+  await clock.advance(await framePeriod(ENGINE));
   await expectOutput(ENGINE, debug, first);
 });
 
@@ -262,7 +267,7 @@ test("each of the Cue stacks 2 to 8 has a Cue 1 with the Mover in green and 2 cu
   expect(await send(ENGINE, { SetOutput: { output: OUTPUT, kind: { Ddp: { address: device.address, color: "Rgbw" } }, universes: { first: 1, count: 5 }, rate: "60" } })).toBe("Accepted");
   const debug = await debugOf(page, device.address);
   await expectOutput(ENGINE, debug, REST, 5);
-  await clock.advance(100);
+  await clock.advance(await framePeriod(ENGINE));
 
   // Record Cue stack 1 with Record in the programmer: the 4 lines of the LED Matrix in red at 100%. The output shows red on each pixel.
   await useLayout(page, "Programmer");
@@ -272,10 +277,10 @@ test("each of the Cue stacks 2 to 8 has a Cue 1 with the Mover in green and 2 cu
   await programmer.getByRole("button", { name: "Record", exact: true }).click();
   await useLayout(page, "Show");
   await expect(buttonOf(page, "Cue stack 1")).toHaveAttribute("aria-pressed", "true");
-  await clock.advance(100);
+  await clock.advance(await framePeriod(ENGINE));
   await expectOutput(ENGINE, debug, redLines(255), 5);
   await press(page, "Cue stack 1", false);
-  await clock.advance(100);
+  await clock.advance(await framePeriod(ENGINE));
   await expectOutput(ENGINE, debug, REST, 5);
 
   // Record the Cue stacks 2 to 8 with Record in the programmer: Cue 1 holds the Mover at full in green. In its options, Cue 1 has a Hold of 0.1 s, and 2 cues refer to the cue stack before it.
@@ -296,39 +301,39 @@ test("each of the Cue stacks 2 to 8 has a Cue 1 with the Mover in green and 2 cu
     await expect(cueIn(options, 3)).toHaveCount(1);
     await expect(alertOf(page)).toHaveCount(0);
   }
-  await clock.advance(100);
+  await clock.advance(await framePeriod(ENGINE));
   await expectOutput(ENGINE, debug, REST, 5);
 
   // Cue stack 8: Cue 1 has a Fade in of 2 s, and Cue timing. The desk keeps it with no alert. Cue stack 8 starts at Cue 1: the Mover fades in to green.
   const options = await optionsOf(page, "Cue stack 8");
-  await type(cueIn(options, 1), "Fade in", "2");
+  await type(cueIn(options, 1), "Fade in", GO_FADE_IN);
   await options.getByRole("radio", { name: "Cue timing", exact: true }).click();
   await expect(options.getByRole("radio", { name: "Cue timing", exact: true })).toBeChecked();
   await expect(alertOf(page)).toHaveCount(0);
   await press(page, "Cue stack 8", true);
-  await clock.advance(2100);
+  await clock.advance(GO_FADE_MS + (await framePeriod(ENGINE)));
   await expectOutput(ENGINE, debug, GREEN, 5);
 
   // Go: Cue 2 of Cue stack 8 starts Cue stack 7 with its Cue 1: the Mover stays in green. Each 0.1 s Cue 2 of the cue stack before starts the cue stack before it,
   // so after 0.6 s Cue stack 1 shows red on the 320 pixels, and the Mover has no value from a cue.
   await step(page, "Cue stack 8", "Go");
-  await clock.advance(50);
+  await clock.advance(STEP_MS * 0.5);
   await expectOutput(ENGINE, debug, GREEN, 5);
-  await clock.advance(650);
+  await clock.advance(STEP_MS * 6.5);
   await expectOutput(ENGINE, debug, redLines(255), 5);
 
   // Cue 2 of Cue stack 7 ends after 1 s, and Cue 3 starts Cue stack 6 again with its Cue 1: the Mover is green again, and the 320 pixels have no value.
   // At 2 s Cue stack 1 shows red again.
-  await clock.advance(450);
+  await clock.advance(STEP_MS * 4.5);
   await expectOutput(ENGINE, debug, GREEN, 5);
-  await clock.advance(850);
+  await clock.advance(STEP_MS * 8.5);
   await expectOutput(ENGINE, debug, redLines(255), 5);
 
   // Back: Cue 1 has a Fade in of 2 s. The 320 pixels of Cue stack 1 go from red 255 to the value below, 0: after 0.5 s they have 191, which is 25% of the Fade in less.
   // The Mover goes from the value below to green in the same time: 64 is 25% of 255. The colour wheel jumps at once. After the Fade in the output is Cue 1.
   await step(page, "Cue stack 8", "Back");
-  await clock.advance(500);
+  await clock.advance(HALF_MS);
   await expectOutput(ENGINE, debug, { ...redLines(191), "1/6": 64, "1/8": 54, "1/14": 64, "1/17": 64 }, 5);
-  await clock.advance(1600);
+  await clock.advance(GO_FADE_MS - HALF_MS + (await framePeriod(ENGINE)));
   await expectOutput(ENGINE, debug, GREEN, 5);
 });

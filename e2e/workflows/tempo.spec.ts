@@ -1,7 +1,7 @@
 import type { Locator, Page } from "@playwright/test";
 import { copyFileSync, existsSync, readFileSync } from "node:fs";
 import type { Command } from "../../ui/src/engine-api.ts";
-import { query, send, sent } from "../api";
+import { framePeriod, query, send, sent } from "../api";
 import { recordCommands, sentBy } from "../commands";
 import { changes, expectShown, type Lit } from "../delta";
 import { type Clock, expect, test } from "../engine";
@@ -17,6 +17,8 @@ import { afterEngine, afterFile } from "../settled";
 const OUTPUT = 1;
 /** The output sends 60 frames a second, one frame each 1000 / 60 ms of engine time. */
 const FRAME_MS = 1000 / 60;
+/** The time between the 2 taps of the operator: 25 frames, which is 144 beats a minute. */
+const TAP_GAP_MS = 400;
 /** The Strobe at 1/81 to 1/87: Red at 1/81 and Blue at 1/83. The group Side holds only the Strobe. */
 const RED = 81;
 const BLUE = 83;
@@ -148,7 +150,7 @@ async function tapTwice(desk: Desk, tap: Locator) {
   // The last event before the first tap is a command, so the first tap comes on a frame.
   expect(await send(desk.engine, "ReleaseChannels")).toBe("Accepted");
   expect(await operate(desk, () => tap.click()), "a press on Tap sends one tap").toEqual(["TapTempo"]);
-  await desk.clock.advance(400);
+  await desk.clock.advance(TAP_GAP_MS);
   expect(await operate(desk, () => tap.click()), "a press on Tap sends one tap").toEqual(["TapTempo"]);
 }
 
@@ -180,7 +182,7 @@ async function playWave(desk: Desk, bpm: number, reads: Array<[number, number]>)
     await inLayout(page, "Outputs", () => expectShown(debug, strobe(colour)));
   }
   expect(await send(engine, { StopLook: { play } })).toBe("Accepted");
-  await clock.advance(100);
+  await clock.advance(await framePeriod(engine));
   expect(changes(rest, await litAt(engine)), "the output goes back to rest when the Wave stops").toEqual({});
 }
 
@@ -263,7 +265,7 @@ test("type a BPM from 30 to 300 in Execute, or tap the beat: a running Wave goes
     const clamped = nonZero(strobe(colourAfter(framesAfter(120, 1, 6) * end, 3600)));
     expect([unchanged, clamped], `${typed} beats a minute gives 120 or ${end}`).toContainEqual(got);
     expect(await send(engine, { StopLook: { play } })).toBe("Accepted");
-    await clock.advance(100);
+    await clock.advance(await framePeriod(engine));
     await typeTempo(desk, 120);
   }
 
@@ -279,13 +281,13 @@ test("type a BPM from 30 to 300 in Execute, or tap the beat: a running Wave goes
   await typeTempo(desk, 60);
   await clock.now();
   const after = output().length;
-  await clock.advance(150);
+  await clock.advance(Math.floor((framesAfter(60, 1, 6) + 0.5) * FRAME_MS));
   const run = output().slice(slow);
   expect(stepsOf(redOf(run, after - slow)), "Red falls by twice the step in each frame at 60 beats a minute").toEqual(new Set([stepAt(60)]));
   expect(stepsOf(redOf(run.slice(0, before - slow))), "the frames before the typing keep their step").toEqual(new Set([stepAt(30)]));
   expect(await litAt(engine), "the debug mode shows the last frame of the Wave").toEqual(litOf(run.at(-1)!.channels));
   expect(await send(engine, { StopLook: { play: running } })).toBe("Accepted");
-  await clock.advance(100);
+  await clock.advance(await framePeriod(engine));
 
   // The tempo is 60. The operator saves the show with "Save as…". The desk opens a copy in a new engine, after the engine before it stops its outputs.
   const saved = testInfo.outputPath("tempo.bossylights");
@@ -312,7 +314,7 @@ test("type a BPM from 30 to 300 in Execute, or tap the beat: a running Wave goes
   expect(await send(opened.engine, "ReleaseChannels")).toBe("Accepted");
   // Each tap is one command, and a command takes one frame. Another command in a tap would make the interval of the taps longer than 25 frames.
   expect(await operate(opened, () => tap.click()), "a press on Tap sends one tap").toEqual(["TapTempo"]);
-  await opened.clock.advance(400);
+  await opened.clock.advance(TAP_GAP_MS);
   expect(await operate(opened, () => tap.click()), "a press on Tap sends one tap").toEqual(["TapTempo"]);
   await afterEngine(async () => Number(await tapped.inputValue())).toBeCloseTo(144, 0);
   await playWave(opened, 144, [[1, 5], [2, 5]]);

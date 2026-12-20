@@ -4,7 +4,7 @@ import { expectFade, expectNoDroppedFrames, expectValue, seconds, type Checked, 
 import { expect, test } from "./engine";
 import type { Frame } from "./frames";
 import TestReport from "./report";
-import { connect, send } from "./api";
+import { connect, framePeriod, send } from "./api";
 import { plugWidget } from "./widget";
 
 // CHECK-RULES (DESIGN 3.3): the checks over time find 4 faults in frame lists of the garage rig (Q58). Each failure has its time, fixture, channel,
@@ -127,12 +127,12 @@ test("the engine of the garage rig gives each mark its patch and its outputs: mo
     expect(await send(desk, { SetOutput: { output: 1, kind: { Ddp: { address: device.address, color: "Rgb" } }, universes: { first: 1, count: 5 }, rate: "60" } })).toBe("Accepted");
     expect(await send(desk, { SetOutput: { output: 2, kind: { DmxUsbPro: { adapter: 1 } }, universes: { first: 3, count: 1 }, rate: "44" } })).toBe("Accepted");
     expect(await send(desk, { SetIntensity: { target: { Fixture: { fixture: 1 } }, intensity: 65535 } })).toHaveProperty("Grabbed");
-    await clock.advance(100);
+    await clock.advance(await framePeriod(engine));
     await recording.mark();
-    await clock.advance(100);
+    await clock.advance(await framePeriod(engine));
     expect(await send(desk, { Move: { fixture: 1, at: { universe: 1, address: 101 } } })).toBe("Accepted");
     await recording.mark();
-    await clock.advance(100);
+    await clock.advance(await framePeriod(engine));
 
     const { rigs } = recording.read();
     const outputs = [

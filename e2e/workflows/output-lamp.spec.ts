@@ -2,7 +2,7 @@ import { expect, test } from "../engine";
 import type { Page } from "@playwright/test";
 import { createSocket } from "node:dgram";
 import { connect, createServer, type AddressInfo, type Socket } from "node:net";
-import { send, sent } from "../api";
+import { framePeriod, send, sent } from "../api";
 import { plugWidget, type Widget } from "../widget";
 import { expectLamp, expectStatusColour, useLayout } from "../layout";
 import { afterEngine, afterPicture } from "../settled";
@@ -69,11 +69,11 @@ test("add a DDP output and a DMX USB Pro: only a line that runs has a green lamp
     if (clockMode === "virtual") {
       await expect(ddp).toContainText(`DDP to ${to}, not found`);
       await expectLamp(ddp, false, "a DDP output that is not found");
-      await clock.advance(20);
+      await clock.advance(await framePeriod(ENGINE));
       await expect(ddp).toContainText(`DDP to ${to}, connecting`);
       await expectLamp(ddp, false, "a DDP output that connects");
     }
-    await clock.advance(100);
+    await clock.advance(await framePeriod(ENGINE));
     await expect(ddp).toContainText(/, running, \d+ a second/);
     await expectLamp(ddp, true, "a DDP output that runs");
 
@@ -98,11 +98,11 @@ test("add a DDP output and a DMX USB Pro: only a line that runs has a green lamp
     if (clockMode === "virtual") {
       await expect(usb).toContainText("DMX USB Pro, not found");
       await expectLamp(usb, false, "a DMX USB Pro that is not found");
-      await clock.advance(25);
+      await clock.advance(await framePeriod(ENGINE));
       await expect(usb).toContainText("DMX USB Pro, connecting");
       await expectLamp(usb, false, "a DMX USB Pro that connects");
     }
-    await clock.advance(100);
+    await clock.advance(await framePeriod(ENGINE));
     await expect(usb).toContainText("DMX USB Pro, running, 44 a second");
     await expectLamp(usb, true, "a DMX USB Pro that runs");
     await usb.getByRole("button", { name: "Debug" }).click();
@@ -121,7 +121,7 @@ test("add a DDP output and a DMX USB Pro: only a line that runs has a green lamp
     await intensity.focus();
     await intensity.press("End");
     await expect(intensity).toHaveAttribute("aria-valuenow", "100");
-    await clock.advance(100);
+    await clock.advance(await framePeriod(ENGINE));
     await afterEngine(() => levels(ENGINE, ddpOutput)).toEqual(AT_FULL);
     await afterEngine(() => levels(ENGINE, usbOutput)).toEqual(AT_FULL);
     await useLayout(page, "Outputs");

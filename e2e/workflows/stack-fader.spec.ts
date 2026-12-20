@@ -3,7 +3,7 @@ import type { Locator, Page } from "@playwright/test";
 import { copyFileSync, readFileSync } from "node:fs";
 import { isDeepStrictEqual } from "node:util";
 import type { Command } from "../../ui/src/engine-api.ts";
-import { send, sent } from "../api";
+import { framePeriod, send, sent } from "../api";
 import { expectFade, expectNoDroppedFrames, expectValue, timeOf, type Checked, type Recording } from "../checks";
 import { nameOf, recordCommands, sentBy } from "../commands";
 import type { Frame } from "../frames";
@@ -347,7 +347,7 @@ async function plays(page: Page, { engine, clock, recording }: { engine: string;
       await toggle(buttonOf(page, over), true);
       await expectOutput(engine, debug, below);
     }
-    await clock.advance(100);
+    await clock.advance(await framePeriod(engine));
 
     // Move the fader up to 50% with PageUp. The first press moves it from 0% to 10%: the cue stack starts as the latest at that frame.
     const before = await clock.now();
@@ -361,7 +361,7 @@ async function plays(page: Page, { engine, clock, recording }: { engine: string;
       await expectOutput(engine, debug, up);
     });
     const raised = await clock.now();
-    await clock.advance(500);
+    await clock.advance(FADE_OUT_MS / 4);
     const end = await clock.now();
     const frames = recording.read();
     const start = changeOf(frames.frames, device, before);
@@ -376,7 +376,7 @@ async function plays(page: Page, { engine, clock, recording }: { engine: string;
     const stopping = await sentBy(page, async () => {
       await fader.press("Home");
       await expect(fader).toHaveAttribute("aria-valuenow", "0");
-      await clock.advance(500);
+      await clock.advance(FADE_OUT_MS / 4);
       await expectOutput(engine, debug, below);
     });
     const last = await clock.now();
@@ -429,7 +429,7 @@ async function moves(page: Page, { engine, clock, recording }: { engine: string;
 
   let level = HALF;
   for (const { to, dimmer } of MOVES) {
-    await clock.advance(100);
+    await clock.advance(await framePeriod(engine));
     const before = await clock.now();
     const sentMoves = await sentBy(page, async () => {
       await moveTo(fader, to);
@@ -438,7 +438,7 @@ async function moves(page: Page, { engine, clock, recording }: { engine: string;
     expectFaderCommands(sentMoves, Math.abs(to - level) / STEP, `Cue stack 1: from ${level}% to ${to}%`);
     level = to;
     const moved = await clock.now();
-    await clock.advance(500);
+    await clock.advance(FADE_OUT_MS / 4);
     const end = await clock.now();
     const frames = recording.read();
     for (const [fixture, channel, value] of ORANGE) check(expectValue(frames, { fixture, channel, from: before, to: end, value }));
@@ -582,10 +582,10 @@ async function fadesOut(page: Page, { engine, clock, recording }: { engine: stri
 
   // The fader moves to 50% and to 0%: the cue stack stops with its Fade out. The fader shows 0% at once, and the output goes to the value below in 2 s.
   const raising = await toHalf();
-  await clock.advance(100);
+  await clock.advance(await framePeriod(engine));
   const running = await clock.now();
   const stopping = await toZero();
-  await clock.advance(FADE_OUT_MS + 500);
+  await clock.advance(FADE_OUT_MS + (await framePeriod(engine)));
   const last = await clock.now();
   const stopped = recording.read();
   expectFadeOut(stopped, changeOf(stopped.frames, device, running), last, 128);
@@ -596,7 +596,7 @@ async function fadesOut(page: Page, { engine, clock, recording }: { engine: stri
   // The fader moves to 50% and to 0% again. After 1 s of the Fade out it moves from 0% to 10%: the cue stack starts as the latest at the level 26, with its colour and its position.
   // The Fade out of the play that stops does not take the new play down: when it ends, the dimmers keep 26.
   const raisingAgain = await toHalf();
-  await clock.advance(100);
+  await clock.advance(await framePeriod(engine));
   const runningAgain = await clock.now();
   const stoppingAgain = await toZero();
   await clock.advance(FADE_OUT_MS / 2);
@@ -621,7 +621,7 @@ async function fadesOut(page: Page, { engine, clock, recording }: { engine: stri
   // The fader moves to 0%: the new play stops with its Fade out, from the level 26.
   const runningThird = await clock.now();
   const stoppingThird = await toZero();
-  await clock.advance(FADE_OUT_MS + 500);
+  await clock.advance(FADE_OUT_MS + (await framePeriod(engine)));
   const lastThird = await clock.now();
   const stoppedThird = recording.read();
   expectFadeOut(stoppedThird, changeOf(stoppedThird.frames, device, runningThird), lastThird, FIRST_LEVEL);
@@ -637,7 +637,7 @@ async function fadesOut(page: Page, { engine, clock, recording }: { engine: stri
     await expect(fader).toHaveAttribute("aria-valuenow", String(QUICK * STEP));
     await expectOutput(engine, debug, lightBlueAt(QUICK_LEVEL));
     await toZero();
-    await clock.advance(FADE_OUT_MS + 500);
+    await clock.advance(FADE_OUT_MS + (await framePeriod(engine)));
     await expectOutput(engine, debug, REST);
   });
   expectFaderCommands(quick, QUICK + 1, "Cue stack 1: two steps in one turn of the page, then 0%");
@@ -708,7 +708,7 @@ test("set the control of a cue stack in Execute to a fader in its options: when 
   expect(await send(ENGINE, { SetOutput: { output: OUTPUT, kind: { Ddp: { address: device.address, color: "Rgbw" } }, universes: { first: 1, count: 1 }, rate: "60" } })).toBe("Accepted");
   const debug = await debugOf(page, device.address);
   await expectOutput(ENGINE, debug, REST);
-  await clock.advance(100);
+  await clock.advance(await framePeriod(ENGINE));
   await recording.mark();
 
   // Record Cue stack 1: the Mover at full, Green 80%, Blue 100%, Pan 300° and Tilt 100°. Its options show Playback Button. Set it to Fader.
@@ -760,7 +760,7 @@ test("set the control of a cue stack in Execute to a fader in its options: when 
   await expect(page.getByTestId("status")).toHaveText("connected");
   const debugAgain = await debugOf(page, device.address);
   await expectOutput(again.engine, debugAgain, REST);
-  await again.clock.advance(100);
+  await again.clock.advance(await framePeriod(again.engine));
   await again.recording.mark();
 
   // The grid shows the faders of Cue stack 1, Cue stack 2 and Cue stack 4 at 0%, with no button, and the buttons of Cue stack 3 and Cue stack 5 from the show file.

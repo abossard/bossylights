@@ -1,6 +1,6 @@
 import { expect, test, type Clock } from "../engine";
 import type { Locator, Page } from "@playwright/test";
-import { send, sent } from "../api";
+import { framePeriod, send, sent } from "../api";
 import { expectFade, expectNoDroppedFrames, expectValue, frameAfter, timeOf, type Checked, type Recording } from "../checks";
 import type { Frame } from "../frames";
 import { barControls, expectHeldThumbs, useLayout } from "../layout";
@@ -277,7 +277,7 @@ test("the programmer has the field Fade with the first value 0 s; type 1.5 in Fa
   expect(await send(ENGINE, { SetOutput: { output: OUTPUT, kind: { Ddp: { address: device.address, color: "Rgbw" } }, universes: { first: 1, count: 1 }, rate: "60" } })).toBe("Accepted");
   const debug = await debugOf(page, device.address);
   await expectOutput(ENGINE, debug, REST);
-  await clock.advance(100);
+  await clock.advance(await framePeriod(ENGINE));
   await recording.mark();
 
   // M22: the programmer has the field "Fade". Its first value is 0 s.
@@ -332,12 +332,12 @@ test("the programmer has the field Fade with the first value 0 s; type 1.5 in Fa
 
   // Press Orange: each colour channel goes from the colour of Cue stack 1 to Orange in 1.5 s, and the colour wheel jumps from Blue to Orange at the frame of the press.
   // Until clock.advance the output stays at the frame of the press: the colour wheel of Orange and the colour of Cue stack 1. So each frame of the fade comes in clock.advance.
-  await clock.advance(100);
+  await clock.advance(await framePeriod(ENGINE));
   const before = await clock.now();
   await useLayout(page, "Programmer");
   await colours.getByRole("button", { name: ORANGE.name, exact: true }).click();
   const orangeAt = await pressedAt(programmer, ENGINE, clock, { Red: 100, Green: 60 }, moverLit(255, { colour: CUE.colour, wheel: ORANGE.wheel }, CUE_PLACE));
-  await clock.advance(FADE_MS + 500);
+  await clock.advance(FADE_MS + (await framePeriod(ENGINE)));
   const faded = await clock.now();
   const orange = recording.read();
   const pressed = changeOf(orange.frames, device.name, WHEEL_AT, before);
@@ -348,14 +348,14 @@ test("the programmer has the field Fade with the first value 0 s; type 1.5 in Fa
 
   // Press Lime, then Orange again 0.5 s later, in the fade of Lime. Until the second press, each colour channel goes from Orange to Lime.
   // From the second press, each colour channel goes from its value in the frame before the press to Orange in 1.5 s. The colour wheel jumps at each press.
-  await clock.advance(100);
+  await clock.advance(await framePeriod(ENGINE));
   const second = await clock.now();
   await useLayout(page, "Programmer");
   await colours.getByRole("button", { name: LIME.name, exact: true }).click();
   await clock.advance(FADE_MS / 3);
   const during = await clock.now();
   await colours.getByRole("button", { name: ORANGE.name, exact: true }).click();
-  await clock.advance(FADE_MS + 500);
+  await clock.advance(FADE_MS + (await framePeriod(ENGINE)));
   const back = await clock.now();
   const both = recording.read();
   const lime = changeOf(both.frames, device.name, WHEEL_AT, second);
@@ -370,12 +370,12 @@ test("the programmer has the field Fade with the first value 0 s; type 1.5 in Fa
   // Press Stage: pan and tilt go from the position of Cue stack 1 to Stage in 1.5 s, as 16-bit values. The colour stays.
   // Stage changes no jump channel, and at the frame of the press pan and tilt have their values at the output (A 64): the frame of the press is the last frame before the first change of Pan.
   // Until clock.advance the output stays at the frame of the press, with the position of Cue stack 1. So each frame of the fade comes in clock.advance.
-  await clock.advance(100);
+  await clock.advance(await framePeriod(ENGINE));
   const placing = await clock.now();
   await useLayout(page, "Programmer");
   await places.getByRole("button", { name: STAGE.name, exact: true }).click();
   const stageAt = await pressedAt(programmer, ENGINE, clock, { Pan: STAGE.pan, Tilt: STAGE.tilt }, moverLit(255, ORANGE, CUE_PLACE));
-  await clock.advance(FADE_MS + 500);
+  await clock.advance(FADE_MS + (await framePeriod(ENGINE)));
   const placed = await clock.now();
   const stage = recording.read();
   const moved = changeOf(stage.frames, device.name, PAN_AT, placing);
@@ -392,13 +392,13 @@ test("the programmer has the field Fade with the first value 0 s; type 1.5 in Fa
 
   // With the Fade still at 1.5 s, move the Blue fader to 100%, the Pan fader to 500° and the Intensity fader to 50%. Each move goes to the output at once (M22):
   // the first change of Blue already has the new colour, the first change of Pan is 540° (End), and the frame of the last fader step already has the end values.
-  await clock.advance(100);
+  await clock.advance(await framePeriod(ENGINE));
   const pushing = await clock.now();
   await faderTo(programmer, "Blue", 100);
   await degreesTo(programmer, "Pan", PUSHED_PLACE.pan);
   await faderTo(programmer, "Intensity", 50);
   const pushed = await clock.now();
-  await clock.advance(FADE_MS + 500);
+  await clock.advance(FADE_MS + (await framePeriod(ENGINE)));
   const still = await clock.now();
   const faders = recording.read();
   const blue = changeOf(faders.frames, device.name, COLOUR.Blue, pushing);
@@ -413,10 +413,10 @@ test("the programmer has the field Fade with the first value 0 s; type 1.5 in Fa
 
   // Type 0 in "Fade" and press Lime: the colour and the colour wheel go to Lime at once, at the frame of the press.
   await fadeOf(programmer, "0");
-  await clock.advance(100);
+  await clock.advance(await framePeriod(ENGINE));
   const jumping = await clock.now();
   await colours.getByRole("button", { name: LIME.name, exact: true }).click();
-  await clock.advance(500);
+  await clock.advance(await framePeriod(ENGINE));
   const jumped = await clock.now();
   const last = recording.read();
   const at = changeOf(last.frames, device.name, WHEEL_AT, jumping);
@@ -427,10 +427,10 @@ test("the programmer has the field Fade with the first value 0 s; type 1.5 in Fa
   // Type 1.5 in "Fade" and press Release over Lime, 50% intensity and the pan of 500°. At the press the colour wheel jumps from Lime to the Blue of Cue stack 1 (M20).
   // Green, Blue, the dimmers, and the 16-bit pan and tilt go in a straight line from the output to Cue stack 1 in 1.5 s, all from the frame of the press (A 65, RELEASE-CHUNK). Red and White stay at 0.
   await fadeOf(programmer, FADE);
-  await clock.advance(100);
+  await clock.advance(await framePeriod(ENGINE));
   const releasing = await clock.now();
   await (await barControls(page)).getByRole("button", { name: "Release", exact: true }).click();
-  await clock.advance(FADE_MS + 500);
+  await clock.advance(FADE_MS + (await framePeriod(ENGINE)));
   const released = await clock.now();
   const down = recording.read();
   const colourDown = changeOf(down.frames, device.name, WHEEL_AT, releasing);
@@ -448,7 +448,7 @@ test("the programmer has the field Fade with the first value 0 s; type 1.5 in Fa
   await useLayout(page, "Programmer");
   await colours.getByRole("button", { name: ORANGE.name, exact: true }).click();
   await places.getByRole("button", { name: STAGE.name, exact: true }).click();
-  await clock.advance(FADE_MS + 500);
+  await clock.advance(FADE_MS + (await framePeriod(ENGINE)));
   await faderTo(programmer, "Blue", 100);
   await faderTo(programmer, "Intensity", 50);
   await expectOutput(ENGINE, debug, moverLit(128, PUSHED, STAGE));
@@ -456,19 +456,19 @@ test("the programmer has the field Fade with the first value 0 s; type 1.5 in Fa
   // Press Release. Red, Green, Blue and White go in a straight line to Cue stack 1, also White, which has 153 at the press.
   // After 0.5 s move the Intensity fader to 40%: the dimmers stop their fade and go to 102 at once, and they stay at 102 after the 1.5 s of the fade.
   // The colour, the pan and the tilt go on, because the new value is only on the dimmers.
-  await clock.advance(100);
+  await clock.advance(await framePeriod(ENGINE));
   const holding = await clock.now();
   await (await barControls(page)).getByRole("button", { name: "Release", exact: true }).click();
-  await clock.advance(500);
+  await clock.advance(FADE_MS / 3);
   const beforeFader = await clock.now();
   await faderTo(programmer, "Intensity", 40);
   const afterFader = await clock.now();
 
   // Press Lime 0.4 s later, in the fade of the release: the colour fade stops, and each colour channel goes from its value at the output to Lime in 1.5 s.
   // The pan and the tilt go on to Cue stack 1, and the dimmers stay at 102.
-  await clock.advance(400);
+  await clock.advance((FADE_MS * 4) / 15);
   await colours.getByRole("button", { name: LIME.name, exact: true }).click();
-  await clock.advance(FADE_MS + 500);
+  await clock.advance(FADE_MS + (await framePeriod(ENGINE)));
   const stopped = await clock.now();
   const stops = recording.read();
   const colourStart = changeOf(stops.frames, device.name, WHEEL_AT, holding);
@@ -489,18 +489,18 @@ test("the programmer has the field Fade with the first value 0 s; type 1.5 in Fa
 
   // Hold the position again: Stage fades in. The programmer holds Lime, Stage and 40% intensity. Press Release, and after 0.6 s press Release all:
   // each fade of the release is in the middle of its line at that frame, and then each channel has its home value at once. Only the colour macro stays at 5.
-  await clock.advance(100);
+  await clock.advance(await framePeriod(ENGINE));
   await useLayout(page, "Programmer");
   await places.getByRole("button", { name: STAGE.name, exact: true }).click();
-  await clock.advance(FADE_MS + 500);
+  await clock.advance(FADE_MS + (await framePeriod(ENGINE)));
   await expectOutput(ENGINE, debug, moverLit(102, LIME, STAGE));
   const lettingAll = await clock.now();
   await (await barControls(page)).getByRole("button", { name: "Release", exact: true }).click();
-  await clock.advance(600);
+  await clock.advance((FADE_MS * 2) / 5);
   const midway = await clock.now();
   await useLayout(page, "Show");
   await page.getByRole("button", { name: "Release all", exact: true }).click();
-  await clock.advance(FADE_MS + 500);
+  await clock.advance(FADE_MS + (await framePeriod(ENGINE)));
   const homed = await clock.now();
   const homes = recording.read();
   const allAt = changeOf(homes.frames, device.name, WHEEL_AT, midway);
@@ -558,10 +558,10 @@ test("the programmer has the field Fade with the first value 0 s; type 1.5 in Fa
   await expectHeldThumbs(programmer, { Intensity: true, Red: false, Green: false, Blue: false }, "while the programmer holds the intensity 0% of the Strobe");
 
   // Press Release with the Fade at 1.5 s. The Blue stays 0 until the frame of the press, then goes in a straight line from 0 to the 255 of Cue stack 2 in 1.5 s (A 65).
-  await clock.advance(100);
+  await clock.advance(await framePeriod(ENGINE));
   const unholding = await clock.now();
   await (await barControls(page)).getByRole("button", { name: "Release", exact: true }).click();
-  await clock.advance(FADE_MS + 500);
+  await clock.advance(FADE_MS + (await framePeriod(ENGINE)));
   const unheld = recording.read();
   const unheldAt = startOf(unheld.frames, device.name, STROBE_BLUE_AT, unholding);
   check(expectValue(unheld, { fixture: "Strobe", channel: "Blue", from: frameAfter(unheld.frames, device.name, homing), to: unheldAt, value: 0 }));
@@ -576,7 +576,7 @@ test("the programmer has the field Fade with the first value 0 s; type 1.5 in Fa
   await useLayout(page, "Programmer");
   for (const fixture of [mover, uvWash, strobe]) await toggle(fixture, true);
   await places.getByRole("button", { name: STAGE.name, exact: true }).click();
-  await clock.advance(FADE_MS + 500);
+  await clock.advance(FADE_MS + (await framePeriod(ENGINE)));
   await faderTo(programmer, "Red", 100);
   await faderTo(programmer, "Intensity", 40);
   await expectOutput(ENGINE, debug, { ...moverLit(102, RED, STAGE), "1/27": 102, "1/81": 102 });
@@ -584,10 +584,10 @@ test("the programmer has the field Fade with the first value 0 s; type 1.5 in Fa
   // Press Release with the Fade at 1.5 s. Release lets go of all attributes of the three fixtures in one step: at the frame of the press the colour wheel of the Mover jumps
   // to the Blue of Cue stack 1, and each fade channel of the three fixtures starts its fade at the same frame, from its value at the output (A 65).
   // The Strobe keeps its colour until that frame. Then its Red goes in a straight line from 102 to 0, and its Blue from 0 to the 255 of Cue stack 2: no frame has full Red.
-  await clock.advance(100);
+  await clock.advance(await framePeriod(ENGINE));
   const chunking = await clock.now();
   await (await barControls(page)).getByRole("button", { name: "Release", exact: true }).click();
-  await clock.advance(FADE_MS + 500);
+  await clock.advance(FADE_MS + (await framePeriod(ENGINE)));
   const chunked = await clock.now();
   const chunk = recording.read();
   const chunkAt = changeOf(chunk.frames, device.name, WHEEL_AT, chunking);

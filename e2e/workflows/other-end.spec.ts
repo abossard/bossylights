@@ -42,10 +42,13 @@ async function expectOutput(engine: string, debug: Locator, lit: Lit) {
   await expectLit(debug, lit);
 }
 
+/** The span in which the output stays the same. */
+const STEADY_MS = 1000;
+
 /** Checks the output: `lit`. Then the clock of the engine advances 1 s, and the output is the same. */
 async function expectSteady(engine: string, clock: Clock, debug: Locator, lit: Lit) {
   await expectOutput(engine, debug, lit);
-  await clock.advance(1000);
+  await clock.advance(STEADY_MS);
   await expectOutput(engine, debug, lit);
 }
 

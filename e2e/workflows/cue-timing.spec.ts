@@ -3,7 +3,7 @@ import type { Locator, Page } from "@playwright/test";
 import { copyFileSync, readFileSync } from "node:fs";
 import { isDeepStrictEqual } from "node:util";
 import type { Command } from "../../ui/src/engine-api.ts";
-import { query, send, sent } from "../api";
+import { framePeriod, query, send, sent } from "../api";
 import { nameOf, recordCommands, sentBy } from "../commands";
 import { inLayout, useLayout } from "../layout";
 import { expectFade, expectNoDroppedFrames, expectValue, timeOf, type Checked, type Recording } from "../checks";
@@ -451,7 +451,7 @@ type Desk = { engine: string; clock: Clock; recording: Recorder };
 async function runsCues(page: Page, { engine, clock, recording }: Desk, debug: Locator, device: string, check: (checked: Checked) => void, notes: string[]) {
   const button = buttonOf(page, "Cue stack 1");
   await expectActive(page, "Cue stack 1", null, notes);
-  await clock.advance(100);
+  await clock.advance(await framePeriod(engine));
   const before = await clock.now();
   await toggle(button, true);
   await expectActive(page, "Cue stack 1", 0, notes);
@@ -546,7 +546,7 @@ async function goes(page: Page, { engine, clock, recording }: Desk, debug: Locat
   await expectActive(page, "Cue stack 1", null, notes);
 
   // Go on the stopped Cue stack 1: Cue 1 starts and stays for 3 s. Go on the running Cue stack 1: Cue 2 fades in.
-  await clock.advance(100);
+  await clock.advance(await framePeriod(engine));
   const before = await clock.now();
   const starting = await pressGo(0);
   expectGoCommands(starting, 1, "Go on the stopped Cue stack 1");
@@ -656,7 +656,7 @@ function chaseChecks(recording: Recording, start: number, end: number): Checked[
 async function runsChase(page: Page, { engine, clock, recording }: Desk, debug: Locator, device: string, check: (checked: Checked) => void) {
   await useLayout(page, "Show");
   const button = buttonOf(page, "Cue stack 1");
-  await clock.advance(100);
+  await clock.advance(await framePeriod(engine));
   const before = await clock.now();
   await toggle(button, true);
   await expectActive(page, "Cue stack 1", null, EDITED);
@@ -887,7 +887,7 @@ async function removesPlaying(page: Page, { engine, clock, recording }: Desk, de
     await expectOutput(engine, debug, BLUE_LOW);
     await expect(runningItem(page, name)).toHaveCount(0);
     await expect(runningItem(page, "Cue stack 2")).toHaveCount(1);
-    await clock.advance(GO_FADE_OUT_MS + 500);
+    await clock.advance(GO_FADE_OUT_MS + (await framePeriod(engine)));
     await expectOutput(engine, debug, BLUE_LOW);
 
     // Each frame from the first frame after the press has the values of Cue stack 2: no Fade out of the removed cue stack, and nothing of it after the Fade out of its first play.
@@ -974,11 +974,11 @@ const rowsAt = (cues: number[]): Row[] => cues.map((cue, level) => ({ ...LEVELS[
 async function runsRefer(page: Page, { engine, clock, recording }: Desk, debug: Locator, device: string, check: (checked: Checked) => void, cues: Programmed[]) {
   const button = buttonOf(page, "Cue stack 4");
   await expectActive(page, "Cue stack 4", null, PARENT_NOTES);
-  await clock.advance(100);
+  await clock.advance(await framePeriod(engine));
   const before = await clock.now();
   await toggle(button, true);
   await expectActive(page, "Cue stack 4", 0, PARENT_NOTES);
-  await clock.advance(1000);
+  await clock.advance(TARGET_HOLD_MS);
   await expectOutput(engine, debug, ORANGE.lit);
   const going = await clock.now();
   await useLayout(page, "Show");
@@ -1039,7 +1039,7 @@ const ROW_PRESSES: Array<{ row: string; press: "Go" | "Back"; cues: number[]; cu
 async function runsRows(page: Page, { engine, clock, recording }: Desk, debug: Locator, device: string, check: (checked: Checked) => void) {
   const button = buttonOf(page, "Cue stack 4");
   await expectActive(page, "Cue stack 4", null, PARENT_NOTES);
-  await clock.advance(100);
+  await clock.advance(await framePeriod(engine));
   const before = await clock.now();
   await toggle(button, true);
   await expectRows(page, "Cue stack 4", rowsAt([0]));
@@ -1147,7 +1147,7 @@ test("set the Timing of Cue stack 1 to Cue timing in its options: Go and Back sh
   expect(await send(ENGINE, { SetOutput: { output: OUTPUT, kind: { Ddp: { address: device.address, color: "Rgbw" } }, universes: { first: 1, count: 1 }, rate: "60" } })).toBe("Accepted");
   const debug = await debugOf(page, device.address);
   await expectOutput(ENGINE, debug, REST);
-  await clock.advance(100);
+  await clock.advance(await framePeriod(ENGINE));
   await recording.mark();
 
   // Record Cue stack 1 with Record in the programmer: Cue 1 on the Mover and the UV wash. Record Cue 2 and Cue 3 on the Mover into Cue stack 1 with Record in its options.
@@ -1200,10 +1200,10 @@ test("set the Timing of Cue stack 1 to Cue timing in its options: Go and Back sh
 
   // M17: start Cue stack 1: it stays on Cue 1, and its cell shows Cue 1 with its note. Then start Cue stack 2: it is the latest, so its colour and colour wheel have control.
   // The dimmers of the Mover have the higher intensity of Cue 1 (HTP), and the UV wash stays at full from Cue 1. The cell of Cue stack 2 has no active cue (Chase timing).
-  await clock.advance(100);
+  await clock.advance(await framePeriod(ENGINE));
   await useLayout(page, "Show");
   await toggle(buttonOf(page, "Cue stack 1"), true);
-  await clock.advance(1000);
+  await clock.advance(CUES[0].fadeMs + CUES[0].holdMs);
   await expectOutput(ENGINE, debug, CUES[0].lit);
   await expectActive(page, "Cue stack 1", 0, EDITED);
   const ahead = await clock.now();
@@ -1211,14 +1211,14 @@ test("set the Timing of Cue stack 1 to Cue timing in its options: Go and Back sh
   await expectOutput(ENGINE, debug, UNDER_LIT);
   await expectActive(page, "Cue stack 1", 0, EDITED);
   await expectActive(page, "Cue stack 2", null, EDITED);
-  await clock.advance(500);
+  await clock.advance(CUES[0].fadeMs);
 
   // Press Go of Cue stack 1: Cue stack 1 becomes the latest, and its cell shows Cue 2 with its changed note. Each fade channel goes in a straight line from its value at the output
   // to Cue 2 in 1 s: the colour from the colour of Cue stack 2, the dimmers from 255 to 128 (HTP over 51 of Cue stack 2), and the UV wash to 0. The colour wheel jumps to 108.
   const going = await clock.now();
   await stepOf(page, "Cue stack 1", "Go").click();
   await expectActive(page, "Cue stack 1", 1, EDITED);
-  await clock.advance(2000);
+  await clock.advance(2 * CUES[1].fadeMs);
   await expectActive(page, "Cue stack 1", 1, EDITED);
   const end = await clock.now();
   const frames = recording.read();
@@ -1281,12 +1281,12 @@ test("set the Timing of Cue stack 1 to Cue timing in its options: Go and Back sh
   // Cue stack 3 stays and keeps on, and the output does not change. Then its button stops it.
   await toggle(buttonOf(page, "Cue stack 3"), true);
   await expectOutput(ENGINE, debug, GREEN.lit);
-  await clock.advance(100);
+  await clock.advance(await framePeriod(ENGINE));
   const refusing = await clock.now();
   removals.push(...(await removeRefused(page, ENGINE, "Cue stack 3", "Cue stack 4", true)));
   await expectOutput(ENGINE, debug, GREEN.lit);
   // REMOVE-ONE-STEP: the engine refuses before it stops a play, so Cue stack 3 keeps each channel in each frame of the press: no frame has a lower value.
-  await clock.advance(100);
+  await clock.advance(await framePeriod(ENGINE));
   const refused = recording.read();
   for (const channel of ALL) {
     const [fixture, name] = FADES[channel];
@@ -1364,7 +1364,7 @@ test("set the Timing of Cue stack 1 to Cue timing in its options: Go and Back sh
   await expect(page.getByTestId("status")).toHaveText("connected");
   const debugAgain = await debugOf(page, device.address);
   await expectOutput(again.engine, debugAgain, REST);
-  await again.clock.advance(100);
+  await again.clock.advance(await framePeriod(again.engine));
   await again.recording.mark();
 
   // The options of Cue stack 1 show Cue timing, and the Fade in, the Hold and the changed Note of each cue, from the show file. Go and Back show in its cell.

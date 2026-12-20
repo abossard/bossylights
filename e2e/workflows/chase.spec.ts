@@ -2,7 +2,7 @@ import { expect, test, type Clock, type Recorder } from "../engine";
 import type { Locator, Page } from "@playwright/test";
 import { copyFileSync, readFileSync } from "node:fs";
 import { isDeepStrictEqual } from "node:util";
-import { send, sent } from "../api";
+import { framePeriod, send, sent } from "../api";
 import { expectFade, expectNoDroppedFrames, expectValue, timeOf, type Checked, type Recording } from "../checks";
 import type { Frame } from "../frames";
 import { useLayout } from "../layout";
@@ -306,9 +306,9 @@ function chaseChecks(recording: Recording, start: number, end: number, channels:
 type Desk = { engine: string; clock: Clock; recording: Recorder };
 
 /** Starts Cue stack 1 alone with its button and advances `ms`: the frames, the time before the press, the frame of the start and the end. */
-async function startFor(page: Page, { clock, recording }: Desk, device: string, ms: number) {
+async function startFor(page: Page, { engine, clock, recording }: Desk, device: string, ms: number) {
   await useLayout(page, "Show");
-  await clock.advance(100);
+  await clock.advance(await framePeriod(engine));
   const before = await clock.now();
   await toggle(buttonOf(page, "Cue stack 1"), true);
   await clock.advance(ms);
@@ -484,7 +484,7 @@ test("record Cue 2 and Cue 3 into Cue stack 1 with Record in its options, and ty
   expect(await send(ENGINE, { SetOutput: { output: OUTPUT, kind: { Ddp: { address: device.address, color: "Rgbw" } }, universes: { first: 1, count: 1 }, rate: "60" } })).toBe("Accepted");
   const debug = await debugOf(page, device.address);
   await expectOutput(ENGINE, debug, REST);
-  await clock.advance(100);
+  await clock.advance(await framePeriod(ENGINE));
   await recording.mark();
 
   // Record Cue stack 1 with Record in the programmer: the values of Cue 1. Its options show one cue, Cue 1, with the Fade in 0 s and the Hold 1 s.
@@ -519,7 +519,7 @@ test("record Cue 2 and Cue 3 into Cue stack 1 with Record in its options, and ty
   await expectOutput(ENGINE, debug, REST);
 
   // M17: start Cue stack 1, and 0.7 s later, in the Hold of Cue 1, start Cue stack 2. Cue stack 2 is the latest: its colour and colour wheel have control.
-  await clock.advance(100);
+  await clock.advance(await framePeriod(ENGINE));
   const before = await clock.now();
   await useLayout(page, "Show");
   await toggle(buttonOf(page, "Cue stack 1"), true);
@@ -573,7 +573,7 @@ test("record Cue 2 and Cue 3 into Cue stack 1 with Record in its options, and ty
   await expect(page.getByTestId("status")).toHaveText("connected");
   const debugAgain = await debugOf(page, device.address);
   await expectOutput(again.engine, debugAgain, REST);
-  await again.clock.advance(100);
+  await again.clock.advance(await framePeriod(again.engine));
   await again.recording.mark();
 
   // The options of Cue stack 1 show Cue 1, Cue 2 and Cue 3 with their Fade in and Hold, and the Order One time, from the show file. Cue stack 2 has one cue with the times of a new cue.
@@ -611,7 +611,7 @@ test("record Cue 2 and Cue 3 into Cue stack 1 with Record in its options, and ty
     await expect(page.getByTestId("status")).toHaveText("connected");
     const debugNext = await debugOf(page, device.address);
     await expectOutput(next.engine, debugNext, REST);
-    await next.clock.advance(100);
+    await next.clock.advance(await framePeriod(next.engine));
     await next.recording.mark();
 
     const shown = await optionsOf(page, "Cue stack 1");

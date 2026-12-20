@@ -2,7 +2,7 @@ import { type Clock, expect, test } from "../engine";
 import type { Locator, Page } from "@playwright/test";
 import { createSocket } from "node:dgram";
 import { copyFileSync, existsSync, readFileSync } from "node:fs";
-import { query, send, sent } from "../api";
+import { framePeriod, query, send, sent } from "../api";
 import { recordCommands, sentBy } from "../commands";
 import { changes, expectShown } from "../delta";
 import { barControls, inLayout, useLayout } from "../layout";
@@ -633,7 +633,7 @@ async function operate(desk: Desk, act: () => Promise<void>) {
 
 /** Checks the output in the debug mode of the engine: the channels of `lit` differ from the output at rest, each with its value, and no other channel differs. */
 async function expectOutput(desk: Desk, lit: Lit, why: string) {
-  await desk.clock.advance(50);
+  await desk.clock.advance(await framePeriod(desk.engine));
   const { first, full, lit: now } = await litAt(desk.engine);
   expect({ first, full }).toEqual({ first: 1, full: true });
   expect(changes(desk.rest, now), why).toEqual(lit);
@@ -745,7 +745,7 @@ test("put the colour palettes of a group in a free cell of Execute: a press on a
   // The output of OUT-DDP at 60 frames a second, in debug mode. The output is at rest: the test compares each press with it.
   expect(await send(engine, { SetOutput: { output: OUTPUT, kind: { Ddp: { address: to, color: "Rgbw" } }, universes: { first: 1, count: 1 }, rate: "60" } })).toBe("Accepted");
   const debug = await debugOf(page, to);
-  await clock.advance(50);
+  await clock.advance(await framePeriod(engine));
   const rest = (await litAt(engine)).lit;
   const desk: Desk = { page, engine, clock, debug, rest };
 

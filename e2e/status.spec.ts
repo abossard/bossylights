@@ -3,7 +3,7 @@ import { createSocket } from "node:dgram";
 import { createServer } from "node:http";
 import type { Socket } from "node:net";
 import type { OutputKind } from "../ui/src/engine-api.ts";
-import { send } from "./api";
+import { framePeriod, send } from "./api";
 import { expect, test } from "./engine";
 import { useLayout } from "./layout";
 import { afterEmitted } from "./settled";
@@ -27,14 +27,14 @@ for (const [address, value] of levels) {
       await expect(page.getByTestId("status")).toHaveText("connected");
       const kind: OutputKind = { Ddp: { address: to, color: "Rgb" } };
       expect(await send(engine, { SetOutput: { output, kind, universes: { first: 1, count: 1 }, rate: "30" } })).toBe("Accepted");
-      await clock.advance(100);
+      await clock.advance(2 * (await framePeriod(engine)));
       await useLayout(page, "Outputs");
       await expect(page.getByTestId("outputs")).toContainText(`DDP to ${to}, running, 30 a second`);
       const channel = { universe: 1, address };
       // First 0, then the value: a level left by another test cannot pass for this one.
       for (const level of [0, value]) {
         expect(await send(engine, { SetChannel: { channel, value: level } })).toBe("Accepted");
-        await clock.advance(100);
+        await clock.advance(await framePeriod(engine));
         await afterEmitted(udp, "message", () => packets.at(-1)?.[10 + address - 1]).toBe(level);
       }
       // Header: version and push, sequence, RGB, destination.

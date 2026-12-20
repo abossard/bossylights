@@ -1,7 +1,7 @@
-// Fails when a test compares an elapsed time with a bound under one second, or polls in e2e/. See timing.mjs.
+// Fails when a test compares an elapsed time with a bound under one second, or polls in e2e/, or gives `clock.advance` a number literal. See timing.mjs.
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
-import { CHECKED, isTestFile, pollsIn, testSource, timingBounds } from "./timing.mjs";
+import { advancesIn, CHECKED, isTestFile, pollsIn, testSource, timingBounds } from "./timing.mjs";
 
 // A line that reads the clock and waits for nothing: the check reads it as an empty line, so the line numbers stay.
 const PERMITTED = [
@@ -18,6 +18,8 @@ const files = CHECKED.flatMap((dir) =>
 );
 const hits = files.flatMap((path) => timingBounds(path, testSource(path, permitted(path, readFileSync(path, "utf8")))));
 const polls = files.flatMap((path) => pollsIn(path, readFileSync(path, "utf8")));
+const advances = files.flatMap((path) => advancesIn(path, readFileSync(path, "utf8")));
 for (const hit of hits) console.error(`a test depends on a time under one second: ${hit}`);
 for (const poll of polls) console.error(`a test polls: ${poll}`);
-process.exit(hits.length + polls.length === 0 ? 0 : 1);
+for (const advance of advances) console.error(`a test gives the clock a number literal, not a time from its data: ${advance}`);
+process.exit(hits.length + polls.length + advances.length === 0 ? 0 : 1);

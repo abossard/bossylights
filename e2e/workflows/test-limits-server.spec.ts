@@ -1,5 +1,5 @@
 import { copyFileSync, readFileSync } from "node:fs";
-import { sent } from "../api";
+import { framePeriod, sent } from "../api";
 import { expect, test } from "../engine";
 import { useLayout } from "../layout";
 import { afterEngine, afterFile } from "../settled";
@@ -56,7 +56,7 @@ test(
     await intensity.press("End");
     await expect(intensity).toHaveAttribute("aria-valuenow", "100");
     await programmer.getByRole("button", { name: "Record", exact: true }).click();
-    await clock.advance(100);
+    await clock.advance(await framePeriod(ENGINE));
     await useLayout(page, "Outputs");
     await afterEngine(() => universe1(ENGINE)).toEqual(FULL);
     await expect(debug.locator('[data-channel="1/6"]')).toHaveAttribute("data-value", "255");
@@ -76,7 +76,7 @@ test(
     await lineAgain.getByRole("button", { name: "Debug" }).click();
     const debugAgain = lineAgain.locator(`[data-testid="debug-${output}"]`);
     await expect(debugAgain).toHaveCount(1);
-    await again.clock.advance(100);
+    await again.clock.advance(await framePeriod(again.engine));
     await afterEngine(() => universe1(again.engine)).toEqual(REST);
 
     // A press on the button of Cue stack 1 in Execute starts it: Running shows it, and the output sends 255 at 1/6 and 1/14, and 5 at 1/21.
@@ -85,7 +85,7 @@ test(
     await expect(button).toHaveCount(1);
     await button.click();
     await expect(page.getByRole("region", { name: "Running" })).toContainText("Cue stack 1");
-    await again.clock.advance(100);
+    await again.clock.advance(await framePeriod(again.engine));
     await afterEngine(() => universe1(again.engine)).toEqual(FULL);
     await useLayout(page, "Outputs");
     await expect(debugAgain.locator('[data-channel="1/6"]')).toHaveAttribute("data-value", "255");

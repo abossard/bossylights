@@ -4,7 +4,7 @@ import type { FullConfig, TestCase, TestResult } from "@playwright/test/reporter
 import { execFile } from "node:child_process";
 import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { delimiter, join, resolve } from "node:path";
-import { query } from "./api";
+import { framePeriod, query } from "./api";
 import { frameLogIn, type Frame } from "./frames";
 import TestReport from "./report";
 import { recordSteps } from "./steps";
@@ -38,7 +38,7 @@ test("a DMX USB Pro and a DDP device record each frame with its time and its seq
     await expect(page.getByTestId("outputs").getByRole("listitem").filter({ hasText: `DDP to ${device.address}` })).toHaveCount(1);
 
     // Both devices record frames of universe 1: the Mover at 5 at 1/21.
-    await clock.advance(100);
+    await clock.advance(await framePeriod(ENGINE));
     expect(of(widget.name).at(-1)?.channels[20]).toBe(5);
     expect(of(device.name).at(-1)?.channels[20]).toBe(5);
 
@@ -63,7 +63,7 @@ test("a DMX USB Pro and a DDP device record each frame with its time and its seq
     await expect(intensity).toHaveAttribute("aria-valuenow", "100");
 
     // Each device records the full intensity, 255 at 1/24.
-    await clock.advance(300);
+    await clock.advance(await framePeriod(ENGINE));
     expect(of(widget.name).at(-1)?.channels[ADDRESS - 1]).toBe(255);
     expect(of(device.name).at(-1)?.channels[ADDRESS - 1]).toBe(255);
     const recorded = frames();
@@ -198,7 +198,7 @@ for (const pictures of [false, true]) {
       await addOutput.getByRole("button", { name: "Add output" }).click();
       await expect(page.getByTestId("outputs").getByRole("listitem").filter({ hasText: `DDP to ${device.address}` })).toHaveCount(1);
       // The last step ends after the output sent frames: the DMX values of the step are the garage rig at rest.
-      await clock.advance(100);
+      await clock.advance(await framePeriod(ENGINE));
       const steps = await recording.end();
       await context.close();
 

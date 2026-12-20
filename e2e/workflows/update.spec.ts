@@ -2,7 +2,7 @@ import { expect, test } from "../engine";
 import type { Locator, Page } from "@playwright/test";
 import { copyFileSync, readFileSync } from "node:fs";
 import { isDeepStrictEqual } from "node:util";
-import { query, send, sent } from "../api";
+import { framePeriod, query, send, sent } from "../api";
 import { barControls, inLayout, toolsOf, useLayout } from "../layout";
 import { afterEngine, afterFile } from "../settled";
 
@@ -195,7 +195,7 @@ test("press Update in the programmer while it holds the intensity of the UV wash
   expect(await send(ENGINE, { SetOutput: { output: OUTPUT, kind: { Ddp: { address: device.address, color: "Rgbw" } }, universes: { first: 1, count: 1 }, rate: "60" } })).toBe("Accepted");
   const debug = await debugOf(page, device.address);
   await expectOutput(ENGINE, debug, REST);
-  await clock.advance(100);
+  await clock.advance(await framePeriod(ENGINE));
 
   // Cue stack 1: the UV wash at full, recorded with Record in the programmer. Set Cue timing in its options. Then the UV wash at 50% is Cue 2, recorded with Record in the options.
   await hold(page, "UV wash", "Intensity", 100);
@@ -312,7 +312,7 @@ test("press Update in the programmer while it holds the intensity of the UV wash
   await expect(page.getByTestId("status")).toHaveText("connected");
   const debugAgain = await debugOf(page, device.address);
   await expectOutput(again.engine, debugAgain, REST);
-  await again.clock.advance(100);
+  await again.clock.advance(await framePeriod(again.engine));
 
   // Start both cue stacks: Cue 1 gives the value of the second Update, and the cue stack 2 gives the Blue of the second Update. Go gives the value of the first Update, and Back gives Cue 1 again. Undo took back the third Update.
   await useLayout(page, "Show");
@@ -437,7 +437,7 @@ test("play a cue stack that refers to the colour palette Ocean and the position 
   expect(await send(ENGINE, { SetOutput: { output: OUTPUT, kind: { Ddp: { address: device.address, color: "Rgbw" } }, universes: { first: 1, count: 1 }, rate: "60" } })).toBe("Accepted");
   let desk = { engine: ENGINE, debug: await debugOf(page, device.address) };
   await expectOutput(desk.engine, desk.debug, REST);
-  await clock.advance(100);
+  await clock.advance(await framePeriod(ENGINE));
 
   // The Strobe at Blue 100% is the colour palette Ocean. Release gives the Strobe back: the output is at rest.
   await hold(page, "Strobe", START.colour.fader, START.colour.percent);
@@ -557,7 +557,7 @@ test("play a cue stack that refers to the colour palette Ocean and the position 
   await expect(page.getByTestId("status")).toHaveText("connected");
   desk = { engine: again.engine, debug: await debugOf(page, device.address) };
   await expectOutput(desk.engine, desk.debug, REST);
-  await again.clock.advance(100);
+  await again.clock.advance(await framePeriod(again.engine));
   running = 0;
   await playEach();
 

@@ -1,5 +1,5 @@
 import { readFileSync } from "node:fs";
-import { sent } from "../api";
+import { framePeriod, sent } from "../api";
 import { expect, test } from "../engine";
 import { useLayout } from "../layout";
 import { plugWidget } from "../widget";
@@ -117,7 +117,7 @@ test(
       await programmer.getByRole("button", { name: "Record", exact: true }).click();
 
       // Both cue stacks run: Running lists them, as the HTP intensity of Cue stack 1 and the LTP colour of Cue stack 2 reach each output.
-      await clock.advance(100);
+      await clock.advance(await framePeriod(ENGINE));
       await useLayout(page, "Show");
       const running = page.getByRole("region", { name: "Running" });
       await expect(running).toContainText("Cue stack 1");

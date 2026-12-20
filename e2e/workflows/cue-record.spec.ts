@@ -3,7 +3,7 @@ import type { Locator, Page } from "@playwright/test";
 import { copyFileSync, existsSync, readFileSync } from "node:fs";
 import { isDeepStrictEqual } from "node:util";
 import type { Command } from "../../ui/src/engine-api.ts";
-import { query, request, send, sent } from "../api";
+import { framePeriod, query, request, send, sent } from "../api";
 import { changes, expectShown } from "../delta";
 import { barControls, expectHeldThumbs, expectPinkButton, inLayout, useLayout } from "../layout";
 import { afterEngine, afterFile, afterFrames } from "../settled";
@@ -134,11 +134,11 @@ async function rigAt(engine: string): Promise<Lit> {
 }
 
 /**
- * After 100 ms of engine time, the output differs from `before` in the channels of `changed` and in no other channel, with the values of `changed` (FRAME-DELTA).
+ * After 1 frame period of engine time, the output differs from `before` in the channels of `changed` and in no other channel, with the values of `changed` (FRAME-DELTA).
  * The debug mode of each output in the UI shows the value of each channel of `changed`. `why` names the step in a failure. Gives each channel that is not 0 now.
  */
 async function expectChanges(engine: string, clock: Clock, debugs: { one: Locator; lines: Locator }, before: Lit, changed: Lit, why: string): Promise<Lit> {
-  await clock.advance(100);
+  await clock.advance(await framePeriod(engine));
   await afterEngine(async () => changes(before, await rigAt(engine)), { message: why }).toEqual(changed);
   await inLayout(debugs.one.page(), "Outputs", async () => {
     await expectShown(debugs.one, inUniverseOne(changed));
@@ -402,7 +402,7 @@ test("press the group button Stage, set the intensity to full and press Record: 
 
   // The new cue stack plays the cue: the output does not change. Each frame from the press on Record gives 255 at 1/6, 1/14 and 1/27.
   const released = frames().length;
-  await clock.advance(100);
+  await clock.advance(await framePeriod(ENGINE));
   expect(frames().length).toBeGreaterThan(released);
   expect(frames().slice(atRecord).map(lookOf).filter((look) => JSON.stringify(look) !== JSON.stringify(FULL))).toEqual([]);
   await afterEngine(() => levels(ENGINE)).toEqual({ first: 1, full: true, ...FULL });
@@ -432,7 +432,7 @@ test("press the group button Stage, set the intensity to full and press Record: 
 
   // No frame from the press on Record went below the values of the programmer or the cue: 128 to 255 at 1/6, 1/14 and 1/27, 5 at 1/21, and no other channel.
   const last = frames().length;
-  await clock.advance(100);
+  await clock.advance(await framePeriod(ENGINE));
   expect(frames().length).toBeGreaterThan(last);
   expect(frames().slice(atRecord).map(lookOf).filter((look) => look.lit !== 4 || look.at21 !== 5 || Math.min(look.spot, look.wash, look.uv) < 128)).toEqual([]);
   expect(lookOf(frames().at(-1)!)).toEqual(FULL);
@@ -604,7 +604,7 @@ test("press the group button Stage, set the intensity to full and press Record: 
 
   // The output does not change (M12): each frame from the press on Record gives the values of MANY.
   const recorded = frames().length;
-  await clock.advance(100);
+  await clock.advance(await framePeriod(ENGINE));
   expect(frames().length).toBeGreaterThan(recorded);
   expect(frames().slice(atMany).map(litOf).filter((lit) => !isDeepStrictEqual(lit, MANY))).toEqual([]);
   await afterEngine(() => litAt(ENGINE)).toEqual({ first: 1, full: true, lit: MANY });
@@ -684,7 +684,7 @@ test("press the group button Stage, set the intensity to full and press Record: 
 
   // The output does not change (M12): each frame from the press on Record gives the values of ORANGE, with 36 at 1/8.
   const wheeled = frames().length;
-  await clock.advance(100);
+  await clock.advance(await framePeriod(ENGINE));
   expect(frames().length).toBeGreaterThan(wheeled);
   expect(frames().slice(atWheel).map(litOf).filter((lit) => !isDeepStrictEqual(lit, ORANGE))).toEqual([]);
   await afterEngine(() => litAt(ENGINE)).toEqual({ first: 1, full: true, lit: ORANGE });
@@ -836,7 +836,7 @@ test("press the group button Stage, set the intensity to full and press Record: 
 
   // The output does not change (M12): each frame from the press on Record gives the same values, with the masters at 50% and Blackout on.
   const touched = frames().length;
-  await clock.advance(100);
+  await clock.advance(await framePeriod(ENGINE));
   expect(frames().length).toBeGreaterThan(touched);
   expect(frames().slice(atTouched).map(litOf).filter((lit) => !isDeepStrictEqual(lit, inUniverseOne(rig)))).toEqual([]);
   rig = await expectChanges(ENGINE, clock, debugs, rig, {}, "Record with Touched fixtures does not change the output.");
@@ -887,7 +887,7 @@ test("press the group button Stage, set the intensity to full and press Record: 
 
   // The output does not change (M12): each frame from the press on Record gives the same values, with Blackout on.
   const recordedFull = frames().length;
-  await clock.advance(100);
+  await clock.advance(await framePeriod(ENGINE));
   expect(frames().length).toBeGreaterThan(recordedFull);
   expect(frames().slice(atFull).map(litOf).filter((lit) => !isDeepStrictEqual(lit, inUniverseOne(rig)))).toEqual([]);
   rig = await expectChanges(ENGINE, clock, debugs, rig, {}, "Record with Full output does not change the output.");
@@ -939,7 +939,7 @@ test("press the group button Stage, set the intensity to full and press Record: 
 
   // The output does not change (M12): each frame from the press on Record gives Stage at full with the UV wash at 40%.
   const grouped = frames().length;
-  await clock.advance(100);
+  await clock.advance(await framePeriod(ENGINE));
   expect(frames().length).toBeGreaterThan(grouped);
   expect(frames().slice(atGroup).map(litOf).filter((lit) => !isDeepStrictEqual(lit, inUniverseOne(rig)))).toEqual([]);
   rig = await expectChanges(ENGINE, clock, debugs, rig, {}, "Record with a group entry and a head entry does not change the output.");

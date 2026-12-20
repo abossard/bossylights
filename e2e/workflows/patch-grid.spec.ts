@@ -2,7 +2,7 @@ import { expect, test } from "../engine";
 import type { Locator } from "@playwright/test";
 import { createSocket } from "node:dgram";
 import { copyFileSync, readFileSync } from "node:fs";
-import { query, send, sent } from "../api";
+import { framePeriod, query, send, sent } from "../api";
 import { expectNeutralCells, expectRedButton, useLayout } from "../layout";
 import { afterEngine, afterFile } from "../settled";
 
@@ -766,7 +766,7 @@ test("record cues with the UV wash and other fixtures, then remove the UV wash i
 
   // DP8: the cues change in the same frame as the Patch. In each frame from the press, the Mover and the Ball keep the values of Cue 1.
   // The dimmer of the UV wash at 1/27 sends 255 until the frame of the removal, then 0 in each frame after it.
-  await clock.advance(100);
+  await clock.advance(await framePeriod(ENGINE));
   const removing = frames().slice(atRemove).map((channels) => ({ spot: channels[5], wash: channels[13], at21: channels[20], uv: channels[26], ball: channels[35], lit: channels.filter((value) => value > 0).length }));
   expect(removing.length).toBeGreaterThan(0);
   expect(removing.filter(({ spot, wash, at21, ball }) => spot !== 255 || wash !== 255 || at21 !== 5 || ball !== 255)).toEqual([]);
@@ -854,6 +854,11 @@ type Place = keyof typeof UV_WASH;
 /** The output when Cue stack 1 holds its cue: the Mover and the UV wash at full (255) or at 50% (128), with the UV wash at `place`. */
 const holds = (place: Place, level: 128 | 255): Record<string, number> => ({ "1/6": level, "1/14": level, "1/21": 5, [place]: level });
 
+/** The Fade in of Cue 2 and the Fade out of Cue stack 1 in MOVE-DURING-FADE, in seconds, and in milliseconds. The Hold of a cue is 1 s (A 49). */
+const FADE_S = 2;
+const FADE_MS = FADE_S * 1000;
+const HOLD_MS = 1000;
+
 test("record Cue stack 1 with cue timing and a Fade in of 2 s, then move the UV wash in the Patch during a Fade in, back during the same Fade in, during a Fade out that Stop starts in a Fade in, and during a step of chase timing: the UV wash goes on at the new address in the same frame with the value of the Mover, and the Mover keeps its fade", { tag: ["@MOVE-DURING-FADE"] }, async ({ page, engine: ENGINE, network, frames: allFrames, clock }) => {
   const device = await network.plug("Strip");
   /** The channels of each frame that the fake device received, in the order of arrival. */
@@ -936,10 +941,10 @@ test("record Cue stack 1 with cue timing and a Fade in of 2 s, then move the UV 
     await field.press("Enter");
     await expect(field).toHaveValue(String(seconds));
   };
-  await time(cue(2).getByLabel("Fade in", { exact: true }), 2);
+  await time(cue(2).getByLabel("Fade in", { exact: true }), FADE_S);
   await time(cue(1).getByLabel("Hold", { exact: true }), 1);
   await time(cue(2).getByLabel("Hold", { exact: true }), 4);
-  await time(options.getByLabel("Fade out", { exact: true }), 2);
+  await time(options.getByLabel("Fade out", { exact: true }), FADE_S);
   /** Selects the Timing `timing` in the options of Cue stack 1, then closes the options. */
   const timing = async (name: "Cue timing" | "Chase timing") => {
     const choice = options.getByRole("radiogroup", { name: "Timing", exact: true }).getByRole("radio", { name, exact: true });
@@ -978,7 +983,7 @@ test("record Cue stack 1 with cue timing and a Fade in of 2 s, then move the UV 
     await expect(cellAt(to)).toHaveAttribute("data-fixture", "UV wash");
     const moved = (await query(ENGINE)).patch.find((p) => p.fixture === fixture)!;
     expect({ universe: moved.universe, address: moved.address }).toEqual({ universe: UV_WASH[to].universe, address: UV_WASH[to].address });
-    await clock.advance(100);
+    await clock.advance(await framePeriod(ENGINE));
     uv = to;
     return frames().slice(before - 1);
   };
@@ -1004,14 +1009,14 @@ test("record Cue stack 1 with cue timing and a Fade in of 2 s, then move the UV 
   await press(true);
   await expectOutput(holds("1/27", 255));
   await step("Go");
-  await clock.advance(500);
+  await clock.advance(FADE_MS / 4);
   expectFollows(await move("2/400"), "1/27", "2/400");
 
   // In the same Fade in the operator moves the UV wash back to 1/27: the fade goes on at 1/27 from the value at 2/400, and not from the value that 1/27 had at Go.
   expectFollows(await move("1/27"), "2/400", "1/27");
 
   // The Fade in ends on its time. Cue 2 has the Mover and the UV wash at 50%.
-  await clock.advance(1600);
+  await clock.advance(FADE_MS - FADE_MS / 4 + (await framePeriod(ENGINE)));
   await expectOutput(holds("1/27", 128));
 
   // Back gives Cue 1 with its Fade in of 0 s, and Go starts the Fade in of 2 s again. After 0.5 s Stop starts the Fade out of 2 s from the value of the Fade in.
@@ -1019,12 +1024,12 @@ test("record Cue stack 1 with cue timing and a Fade in of 2 s, then move the UV 
   await step("Back");
   await expectOutput(holds("1/27", 255));
   await step("Go");
-  await clock.advance(500);
+  await clock.advance(FADE_MS / 4);
   await useLayout(page, "Show");
   await running.getByRole("button", { name: "Stop", exact: true }).click();
-  await clock.advance(300);
+  await clock.advance(FADE_MS * 0.15);
   expectFollows(await move("2/400"), "1/27", "2/400");
-  await clock.advance(2100);
+  await clock.advance(FADE_MS + (await framePeriod(ENGINE)));
   await expectOutput(REST);
 
   // Chase timing: Cue stack 1 starts on Cue 1 with the UV wash at 2/400. After 1 s of Hold the Fade in of Cue 2 starts. After 0.5 s of it the operator moves the UV wash to 1/27.
@@ -1035,8 +1040,8 @@ test("record Cue stack 1 with cue timing and a Fade in of 2 s, then move the UV 
   await timing("Chase timing");
   await press(true);
   await expectOutput(holds("2/400", 255));
-  await clock.advance(1500);
+  await clock.advance(HOLD_MS + FADE_MS / 4);
   expectFollows(await move("1/27"), "2/400", "1/27");
-  await clock.advance(1600);
+  await clock.advance(FADE_MS - FADE_MS / 4 + (await framePeriod(ENGINE)));
   await expectOutput(holds("1/27", 128));
 });

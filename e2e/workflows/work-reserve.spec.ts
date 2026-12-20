@@ -2,7 +2,7 @@ import { EventEmitter } from "node:events";
 import { expect, test } from "../engine";
 import type { Locator, Page } from "@playwright/test";
 import type { Value } from "../../ui/src/engine-api.ts";
-import { send, sent } from "../api";
+import { framePeriod, send, sent } from "../api";
 import { expectFade, expectNoDroppedFrames, frameAfter } from "../checks";
 import { recordCommands, sentBy } from "../commands";
 import { changes, expectShown, type Lit } from "../delta";
@@ -128,16 +128,16 @@ async function debugOf(page: Page, to: string) {
   return debug;
 }
 
-/** After 100 ms the output at `engine` sends all its universes. Gives the frame: each channel that is not 0. */
+/** After 1 frame period the output at `engine` sends all its universes. Gives the frame: each channel that is not 0. */
 async function frameOf(engine: string, clock: { advance: (ms: number) => Promise<void> }): Promise<Lit> {
-  await clock.advance(100);
+  await clock.advance(await framePeriod(engine));
   const { first, full, lit } = await litAt(engine);
   expect({ first, full }).toEqual({ first: 1, full: true });
   return lit;
 }
 
 /**
- * After 100 ms the frame of the output at `engine` differs from the frame `before` in the channels of `changed` and in no other channel, with the values of `changed`.
+ * After 1 frame period the frame of the output at `engine` differs from the frame `before` in the channels of `changed` and in no other channel, with the values of `changed`.
  * The debug mode in the UI shows the value of each channel of `changed`. Gives the new frame.
  */
 async function expectOutput(engine: string, debug: Locator, clock: { advance: (ms: number) => Promise<void> }, before: Lit, changed: Lit): Promise<Lit> {
@@ -435,7 +435,7 @@ test("record 14 cue stacks of the full rig and start them in Execute until the e
   await taken(page, answers, () => buttonOf(page, refused[0]).click());
   await expect(buttonOf(page, refused[0])).toHaveAttribute("aria-pressed", "true");
   await expect(alertOf(page)).toHaveCount(0);
-  await clock.advance(FADE_MS + 500);
+  await clock.advance(FADE_MS + (await framePeriod(ENGINE)));
   const end = await clock.now();
 
   // The Strobe and the 4 lines of the LED Matrix have no dimmer. From the frame of the press their intensity stays full (HTP), and their colour goes

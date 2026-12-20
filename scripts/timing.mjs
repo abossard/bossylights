@@ -1,6 +1,8 @@
 // CI judges what is sent, never how fast. A test that compares an elapsed time with a
 // bound would fail on a noisy runner. Allowed: a literal bound of a second or more, or a
 // bound that is not a literal on a line marked `// guard` (a hang guard of seconds).
+// A test also takes each time that it gives to `clock.advance` from its data: a fade time, a hold, a time of a requirement,
+// or the frame period of an output. It does not write a number literal, alone or as a margin.
 
 /** Folders whose tests the check reads. */
 export const CHECKED = ["crates", "e2e", "shell"];
@@ -91,6 +93,62 @@ export function pollsIn(path, source) {
   return statements(withoutComments(source)).flatMap(({ at, text }) => {
     const first = text.split("\n").findIndex((line) => line.trim() !== "");
     return RETRY.test(text) ? [`${path}:${at + first}: ${text.split("\n")[first].trim()}`] : [];
+  });
+}
+
+/** The call of an advance of the clock of a test: `clock.advance(`, `again.clock.advance(`, `clockAgain.advance(`. */
+const ADVANCE = /\b[\w.]*[cC]lock\w*\.advance\s*\(/g;
+const NUMBER = String.raw`\d[\d_]*(?:\.\d+)?`;
+/** Number literals with nothing else: `500`, `500 * 1`, `1.5 / 2`. */
+const LITERALS = String.raw`${NUMBER}(?:\s*[*/]\s*${NUMBER})*`;
+/**
+ * A number literal that is the whole argument, or the operand of a `+` or a `-`, to the right or to the left: a margin.
+ * It stands also in a group of parentheses that is only arithmetic. A factor or a divisor of a time, as in `fadeOut * 1000`,
+ * `2 * period` or `FADE_MS / 2`, and a number inside a call, as in `Math.ceil((beats + 0.25) * 60_000 / bpm)`, are conversions of a time.
+ */
+const LITERAL_TIME = new RegExp(
+  String.raw`^[\s(]*${LITERALS}[\s)]*$` +
+    String.raw`|[+-][\s(]*${LITERALS}(?![\w.])(?!\s*[*/])` +
+    String.raw`|(?<![\w.]|[*/][\s(]*)${LITERALS}(?![\w.])[\s)]*[+-]`,
+);
+
+/** The argument of the call that starts at `from` in `text`: the text up to the closing parenthesis. */
+function argumentOf(text, from) {
+  let depth = 1;
+  let at = from;
+  for (; at < text.length && depth > 0; at += 1) depth += text[at] === "(" ? 1 : text[at] === ")" ? -1 : 0;
+  return text.slice(from, at - 1);
+}
+
+/** A `(` after this opens the arguments of a call, and `await (` does not. */
+const CALLED = /[\w$\])]$/;
+const AWAITED = /(?:^|[^\w$])await$/;
+
+/** The argument with the arguments of each call and each bracket group blanked. A group of parentheses that is only arithmetic stays. */
+function outside(time) {
+  const hides = []; // One flag for each open group: true when the group hides its text.
+  return [...time].map((c, at) => {
+    if ("([".includes(c)) {
+      const before = time.slice(0, at).trimEnd();
+      hides.push(c === "[" || (CALLED.test(before) && !AWAITED.test(before)));
+    }
+    const kept = hides.includes(true) ? " " : c;
+    if (")]".includes(c)) hides.pop();
+    return kept;
+  }).join("");
+}
+
+/**
+ * Every `clock.advance` call of a file of `e2e/` with a number literal as its time, or with a number literal as a margin: "path:line: call".
+ * A test gives the clock a fade time, a hold, a time of a requirement, or the frame period of an output: a time from its data.
+ */
+export function advancesIn(path, source) {
+  if (!/(^|\/)e2e\//.test(path)) return [];
+  const code = withoutComments(source);
+  return [...code.matchAll(ADVANCE)].flatMap((call) => {
+    const time = argumentOf(code, call.index + call[0].length);
+    const line = code.slice(0, call.index).split("\n").length;
+    return LITERAL_TIME.test(outside(time)) ? [`${path}:${line}: ${call[0]}${time.replace(/\s+/g, " ").trim()})`] : [];
   });
 }
 

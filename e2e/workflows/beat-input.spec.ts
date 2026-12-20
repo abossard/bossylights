@@ -2,7 +2,7 @@ import type { Locator, Page } from "@playwright/test";
 import { copyFileSync, readFileSync } from "node:fs";
 import { isDeepStrictEqual } from "node:util";
 import type { Command } from "../../ui/src/engine-api.ts";
-import { query, send, sent } from "../api";
+import { framePeriod, query, send, sent } from "../api";
 import { timeOf } from "../checks";
 import { recordCommands, sentBy } from "../commands";
 import { breakBeat, breakBeatAt, clickAt, CLICK_GAP_MS, clickTrack, giveSamples } from "../click-track";
@@ -306,7 +306,7 @@ async function expectWaveAtAudioTempo(desk: Desk, after: number) {
   expect((await litAt(engine)).lit, "the output before the Wave").toEqual(REST);
   const first = output().length;
   const play = await started(engine, { StartLook: { look: WAVE_LOOK } });
-  await clock.advance(Math.ceil(WAVE_READ_MS) + 40);
+  await clock.advance(Math.ceil(WAVE_READ_MS) + (await framePeriod(engine)));
   const wave = output().slice(first);
   const start = timeOf(wave[0]);
   const read = wave.find((frame) => timeOf(frame) - start >= WAVE_READ_MS);
@@ -316,7 +316,7 @@ async function expectWaveAtAudioTempo(desk: Desk, after: number) {
   expect(Math.abs(read!.channels[BLUE - 1] - 480 * beats), "Blue of the Wave goes at the tempo of the kicks, 120 beats a minute").toBeLessThanOrEqual(2);
   expect(Math.abs(read!.channels[RED - 1] - (240 - 480 * beats)), "Red of the Wave goes at the tempo of the kicks, 120 beats a minute").toBeLessThanOrEqual(2);
   expect(await send(engine, { StopLook: { play } })).toBe("Accepted");
-  await clock.advance(100);
+  await clock.advance(await framePeriod(engine));
   await expectOutput(engine, debug, REST);
 }
 
@@ -526,7 +526,7 @@ async function wavePasses(desk: Desk, start: number, from: number, to: number) {
   expect(rows.length, "the output sent frames of the Wave").toBeGreaterThan(1);
   expect((await litAt(engine)).lit, "the debug mode of the output sends the last frame of the Wave").toEqual(litOf(output().at(-1)!.channels));
   expect(await send(engine, { StopLook: { play } })).toBe("Accepted");
-  await clock.advance(100);
+  await clock.advance(await framePeriod(engine));
   await expectOutput(engine, debug, REST);
   return passesOf(rows);
 }

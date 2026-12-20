@@ -1,6 +1,6 @@
 import { expect, test } from "../engine";
 import type { Locator, Page } from "@playwright/test";
-import { send, sent } from "../api";
+import { framePeriod, send, sent } from "../api";
 import { expectFade, expectUnchanged, expectValue, timeOf } from "../checks";
 import type { Frame } from "../frames";
 import { useLayout } from "../layout";
@@ -26,6 +26,8 @@ const HOLD_MS = 500;
 const FADE_OUT_BEFORE = "1";
 const FADE_OUT_AFTER = "2";
 const FADE_OUT_MS = 2000;
+/** The output has its last value from this time after the end of a fade. */
+const SETTLED_MS = 100;
 
 /** The debug mode of the output (Q50): each channel of universe 1 that is not 0. */
 async function litAt(engine: string) {
@@ -149,7 +151,7 @@ test("change the Note of a cue and the Fade out of a cue stack while it plays: a
   expect(await send(ENGINE, { SetOutput: { output: OUTPUT, kind: { Ddp: { address: device.address, color: "Rgbw" } }, universes: { first: 1, count: 1 }, rate: "60" } })).toBe("Accepted");
   const debug = await debugOf(page, device.address);
   await expectOutput(ENGINE, debug, REST);
-  await clock.advance(100);
+  await clock.advance(await framePeriod(ENGINE));
   await recording.mark();
 
   // Record Cue stack 1 with Record in the programmer: Cue 1 is Red. Its button stops it at once, with its Fade out of 0 s.
@@ -157,11 +159,11 @@ test("change the Note of a cue and the Fade out of a cue stack while it plays: a
   await page.getByRole("region", { name: "Programmer" }).getByRole("button", { name: "Record", exact: true }).click();
   await useLayout(page, "Show");
   await expect(buttonOf(page, "Cue stack 1")).toHaveAttribute("aria-pressed", "true");
-  await clock.advance(100);
+  await clock.advance(await framePeriod(ENGINE));
   await expectOutput(ENGINE, debug, RED);
   await useLayout(page, "Show");
   await press(page, "Cue stack 1", false);
-  await clock.advance(100);
+  await clock.advance(await framePeriod(ENGINE));
   await expectOutput(ENGINE, debug, REST);
   const running = page.getByRole("region", { name: "Running" });
 
@@ -178,7 +180,7 @@ test("change the Note of a cue and the Fade out of a cue stack while it plays: a
   await second.getByRole("option", { name: "Cue stack 1", exact: true }).click();
   await expect(cueIn(second, 2)).toHaveCount(1);
   await cellOf(page, "Cue stack 2").getByRole("button", { name: "Go", exact: true }).click();
-  await clock.advance(100);
+  await clock.advance(await framePeriod(ENGINE));
   await expect(activeOf(cellOf(page, "Cue stack 2"))).toHaveText("Cue 2");
   await expect(nextOf(cellOf(page, "Cue stack 2"))).toHaveText("Cue 1");
   await expectOutput(ENGINE, debug, RED);
@@ -187,7 +189,7 @@ test("change the Note of a cue and the Fade out of a cue stack while it plays: a
   // Type a Note in the cue that refers, while it plays. The Active cue shows it. Each frame has the same output as before.
   const beforeRefer = await clock.now();
   await type(cueIn(second, 2), "Note", "Solo");
-  await clock.advance(1000);
+  await clock.advance(2 * HOLD_MS);
   await expect(activeOf(cellOf(page, "Cue stack 2"))).toHaveText("Cue 2: Solo");
   await expect(nextOf(cellOf(page, "Cue stack 2"))).toHaveText("Cue 1");
   await expectOutput(ENGINE, debug, RED);
@@ -197,7 +199,7 @@ test("change the Note of a cue and the Fade out of a cue stack while it plays: a
 
   // Stop Cue stack 2 in Running: its Fade out is 0 s, so the output is at rest at once.
   await running.getByRole("button", { name: "Stop", exact: true }).click();
-  await clock.advance(100);
+  await clock.advance(await framePeriod(ENGINE));
   await expectOutput(ENGINE, debug, REST);
   await useLayout(page, "Show");
 
@@ -207,7 +209,7 @@ test("change the Note of a cue and the Fade out of a cue stack while it plays: a
   await options.getByRole("button", { name: "Record", exact: true }).click();
   await expect(cueIn(options, 2)).toHaveCount(1);
   for (const n of [1, 2]) await type(cueIn(options, n), "Hold", HOLD);
-  await clock.advance(100);
+  await clock.advance(await framePeriod(ENGINE));
   await expectOutput(ENGINE, debug, REST);
 
   // Cue timing: Cue stack 1 starts at Cue 1 and waits for Go. It plays: the output is Red.
@@ -215,7 +217,7 @@ test("change the Note of a cue and the Fade out of a cue stack while it plays: a
   await options.getByRole("radio", { name: "Cue timing", exact: true }).click();
   await expect(options.getByRole("radio", { name: "Cue timing", exact: true })).toBeChecked();
   await press(page, "Cue stack 1", true);
-  await clock.advance(100);
+  await clock.advance(await framePeriod(ENGINE));
   const first = cellOf(page, "Cue stack 1");
   await expectOutput(ENGINE, debug, RED);
   await optionsOf(page, "Cue stack 1");
@@ -224,7 +226,7 @@ test("change the Note of a cue and the Fade out of a cue stack while it plays: a
   const beforeNote = await clock.now();
   await type(cueIn(options, 1), "Note", "Verse");
   await type(cueIn(options, 2), "Note", "Chorus");
-  await clock.advance(1000);
+  await clock.advance(2 * HOLD_MS);
   await expect(activeOf(first)).toHaveText("Cue 1: Verse");
   await expect(nextOf(first)).toHaveText("Cue 2: Chorus");
   await expectOutput(ENGINE, debug, RED);
@@ -237,7 +239,7 @@ test("change the Note of a cue and the Fade out of a cue stack while it plays: a
 
   // Go: Cue 2 plays with its Note, and the output is Blue.
   await first.getByRole("button", { name: "Go", exact: true }).click();
-  await clock.advance(100);
+  await clock.advance(await framePeriod(ENGINE));
   await expect(activeOf(first)).toHaveText("Cue 2: Chorus");
   await expect(nextOf(first)).toHaveText("Cue 1: Verse");
   await expectOutput(ENGINE, debug, BLUE);
@@ -245,7 +247,7 @@ test("change the Note of a cue and the Fade out of a cue stack while it plays: a
 
   // Stop Cue stack 1 in Running: its Fade out is 0 s, so the output is at rest at once.
   await running.getByRole("button", { name: "Stop", exact: true }).click();
-  await clock.advance(100);
+  await clock.advance(await framePeriod(ENGINE));
   await expectOutput(ENGINE, debug, REST);
   await useLayout(page, "Show");
 
@@ -255,21 +257,21 @@ test("change the Note of a cue and the Fade out of a cue stack while it plays: a
   await expect(options.getByRole("radio", { name: "Chase timing", exact: true })).toBeChecked();
   await type(options, "Fade out", FADE_OUT_BEFORE);
   await press(page, "Cue stack 1", true);
-  await clock.advance(1000);
+  await clock.advance(2 * HOLD_MS);
   await optionsOf(page, "Cue stack 1");
 
   // Change the Fade out to 2 s while Cue stack 1 plays, then press Stop in Running. The Fade out takes the new time: the Spot goes in a straight line from full to 0
   // in 2 s from the frame of the press. A Fade out of 1 s gives 0 after 1 s, so it fails this check.
   const beforeLoop = await clock.now();
   await type(options, "Fade out", FADE_OUT_AFTER);
-  await clock.advance(100);
+  await clock.advance(await framePeriod(ENGINE));
   await running.getByRole("button", { name: "Stop", exact: true }).click();
-  await clock.advance(FADE_OUT_MS + 500);
+  await clock.advance(FADE_OUT_MS + SETTLED_MS + 2 * (await framePeriod(ENGINE)));
   const afterLoop = await clock.now();
   const stopLoop = spotChange(recording.read().frames, device.name, beforeLoop, 255);
   check(expectValue(recording.read(), { fixture: "Mover", channel: "Spot: Dimmer", from: beforeLoop, to: stopLoop - 1, value: 255 }));
   check(expectFade(recording.read(), { fixture: "Mover", channel: "Spot: Dimmer", from: stopLoop, to: stopLoop + FADE_OUT_MS, start: 255, end: 0, tolerance: { frames: 1, value: 1 } }));
-  check(expectValue(recording.read(), { fixture: "Mover", channel: "Spot: Dimmer", from: stopLoop + FADE_OUT_MS + 100, to: afterLoop, value: 0 }));
+  check(expectValue(recording.read(), { fixture: "Mover", channel: "Spot: Dimmer", from: stopLoop + FADE_OUT_MS + SETTLED_MS, to: afterLoop, value: 0 }));
   await expectOutput(ENGINE, debug, REST);
   await useLayout(page, "Show");
 
@@ -279,19 +281,19 @@ test("change the Note of a cue and the Fade out of a cue stack while it plays: a
   await type(options, "Fade out", FADE_OUT_BEFORE);
   await options.getByRole("radio", { name: "One time", exact: true }).click();
   await expect(options.getByRole("radio", { name: "One time", exact: true })).toBeChecked();
-  await clock.advance(100);
+  await clock.advance(await framePeriod(ENGINE));
   const beforeOne = await clock.now();
   await press(page, "Cue stack 1", true);
   await optionsOf(page, "Cue stack 1");
   await clock.advance(HOLD_MS / 2);
   await type(options, "Fade out", FADE_OUT_AFTER);
-  await clock.advance(2 * HOLD_MS + FADE_OUT_MS + 500);
+  await clock.advance(2 * HOLD_MS + FADE_OUT_MS + SETTLED_MS + 2 * (await framePeriod(ENGINE)));
   const afterOne = await clock.now();
   const startOne = spotChange(recording.read().frames, device.name, beforeOne, 0);
   const stopOne = startOne + 2 * HOLD_MS;
   check(expectValue(recording.read(), { fixture: "Mover", channel: "Spot: Dimmer", from: startOne, to: stopOne - 100, value: 255 }));
   check(expectFade(recording.read(), { fixture: "Mover", channel: "Spot: Dimmer", from: stopOne, to: stopOne + FADE_OUT_MS, start: 255, end: 0, tolerance: { frames: 1, value: 1 } }));
-  check(expectValue(recording.read(), { fixture: "Mover", channel: "Spot: Dimmer", from: stopOne + FADE_OUT_MS + 100, to: afterOne, value: 0 }));
+  check(expectValue(recording.read(), { fixture: "Mover", channel: "Spot: Dimmer", from: stopOne + FADE_OUT_MS + SETTLED_MS, to: afterOne, value: 0 }));
   await expect(buttonOf(page, "Cue stack 1")).toHaveAttribute("aria-pressed", "false");
   await expectOutput(ENGINE, debug, REST);
 });
