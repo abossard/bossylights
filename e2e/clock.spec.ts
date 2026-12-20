@@ -7,7 +7,7 @@ import type { Frame } from "./frames";
 import { plugWidget } from "./widget";
 
 // CLOCK-UI (DESIGN 3.2): the engine of a test runs in virtual time. Its time moves only for a request and for `clock.advance(ms)`.
-// `clock.advance` runs the span in parts, gives each frame at a fake device its engine time `t`, and moves the browser clock.
+// `clock.advance` runs the span in one request, gives each frame at a fake device its engine time `t`, and moves the browser clock by the span.
 
 /** Sets `output` on universe 1 at `rate` frames a second. */
 const setOutput = async (engine: string, output: number, kind: OutputKind, rate: "44" | "60") =>
@@ -101,12 +101,12 @@ test.describe("in virtual time", () => {
     await useLayout(page, "Show");
     expect(await browserTime(page)).toBe(browser);
 
-    // Only an advance moves it, by the advanced time. 250 ms is 2 parts of 100 ms and one of 50 ms.
+    // Only an advance moves it, by the advanced time, in one step.
     await clock.advance(250);
     expect((await browserTime(page)) - browser).toBe(250);
   });
 
-  test("a DDP device that gets no frame fails the advance at the part of the lost frames, with its output and the engine time", { tag: ["@CLOCK-UI"] }, async ({ engine, network, clock }) => {
+  test("a DDP device that gets no frame fails the advance of 1 s, with its output and the engine time of the full span", { tag: ["@CLOCK-UI"] }, async ({ engine, network, clock }) => {
     const device = await network.plug("Strip");
     await setOutput(engine, 1, { Ddp: { address: device.address, color: "Rgb" } }, "60");
     await clock.advance(100);
@@ -114,7 +114,7 @@ test.describe("in virtual time", () => {
     const failed = await clock.advance(1000).then(() => undefined, (error: Error) => error.message);
     const span = new RegExp(`^output 1 \\(${device.name}\\) got 0 of \\d+ frames of the engine time from ([\\d.]+) ms to ([\\d.]+) ms$`).exec(failed ?? "");
     expect(span, failed).not.toBeNull();
-    expect(Number(span![2]) - Number(span![1])).toBeCloseTo(100, 6);
+    expect(Number(span![2]) - Number(span![1])).toBeCloseTo(1000, 6);
   });
 });
 

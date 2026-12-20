@@ -8,9 +8,9 @@ import { useLayout } from "../layout";
 // A test that needs more time gets `test.slow()`. No test sets a limit of 0 or a number, and a wait has no `timeout` option. A wait for the library of a starting
 // engine has the limit of its test: `opened()` of `universe-default.spec.ts` and `libraryRead()` of `shell.spec.ts`, until the item ENGINE-READY-EVENT (D3, orchestrator 20, 2026-12-19).
 // A time that the product keeps stays: a fade time. The virtual clock of a test has no time of its own (CLOCK-CHECK-DELTAS):
-// `clock.advance` waits for the frames that each output wrote, by their count, and an unplugged device still fails it with the part of the lost frames.
+// `clock.advance` waits for the frames that each output wrote, by their count, and an unplugged device still fails it with the span of the lost frames.
 // A press in the UI still gives the same DMX values at the output: the operator finds a DDP device, adds its output and patches a dimmer at full, and waits with no limit.
-// The tests that move the engine time in parts of 100 ms, and the other workflow tests, run in the same suite and keep each check that they have.
+// The tests that move the engine time, and the other workflow tests, run in the same suite and keep each check that they have.
 
 const DIMMER = { maker: "Proel", model: "Analogue Dimmer 6Ch", mode: "1Ch Group Mode" };
 const ADDRESS = 24;
@@ -150,7 +150,7 @@ test(
     expect(device.last()?.channels[ADDRESS - 1]).toBe(255);
     expect((await sent(ENGINE, output)).bytes[ADDRESS - 1]).toBe(255);
 
-    // The operator unplugs the device. The advance still fails, with the output, the device, 0 frames of the frames that the engine sent, and the engine time of the part.
+    // The operator unplugs the device. The advance still fails, with the output, the device, 0 frames of the frames that the engine sent, and the engine time of the span.
     await device.unplug();
     const failed = await clock.advance(100).then(() => undefined, (error: Error) => error.message);
     const span = new RegExp(`^output ${output} \\(${device.name}\\) got 0 of \\d+ frames of the engine time from ([\\d.]+) ms to ([\\d.]+) ms$`).exec(failed ?? "");

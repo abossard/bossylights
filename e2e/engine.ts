@@ -26,10 +26,12 @@ export type ClockMode = "virtual" | "real";
 export type Clock = {
   /**
    * Moves the engine time on by `ms` milliseconds, and the browser clock with it. In virtual time the engine runs the frames of the span
-   * at full speed, in parts of `PART_MS`. After each part each fake device of the test must have at least the count of new frames that its
+   * at full speed, in one request for the full span. After the reply each fake device of the test must have at least the count of new frames that its
    * outputs sent, and the first of these frames get their engine time `t` in the frame log. The advance waits for the frames of a device that is
-   * plugged in, with no time limit. A device that is unplugged gets no frame: fewer frames fail the test at that part. A frame
-   * after them comes from a press or a close during the part, after the reply of the engine: the next part gives it its engine time.
+   * plugged in, with no time limit. A device that is unplugged gets no frame: fewer frames fail the test, with the full span. A frame
+   * after them comes from a press or a close during the span, after the reply of the engine: the next advance gives it its engine time.
+   * The browser clock runs by the span in one step, after the engine frames of the full span: a test that needs a timer of the UI
+   * to fire before an engine frame inside the span splits the advance at the time of the timer.
    * With the real-time clock it waits `ms` milliseconds.
    */
   advance: (ms: number) => Promise<void>;
@@ -52,9 +54,6 @@ export type Recorder = {
   /** Each frame of the test until now, and each mark. */
   read: () => Recording;
 };
-
-/** The engine time of one part of `clock.advance`: 6 frames at 60 a second. */
-const PART_MS = 100;
 
 /** What `POST /test/advance` answers: for each output and each device that it sent to since the last answer, the engine time of each frame. */
 type Advanced = { now: number; outputs: { output: number; kind: OutputKind | null; times: number[] }[] };
@@ -112,7 +111,7 @@ function virtualClock(address: string, context: BrowserContext, adapters: string
   /** For each device: how many of its frames have their engine time, or came from another engine. */
   const timed = new Map(before);
   const counted = frameCounter(log);
-  const part = async (ms: number) => {
+  const run = async (ms: number) => {
     const reply = await fetch(`http://${address}/test/advance`, { method: "POST", body: String(ms) });
     if (!reply.ok) throw new Error(`the engine did not advance ${ms} ms: ${await reply.text()}`);
     const { now, outputs }: Advanced = await reply.json();
@@ -139,8 +138,8 @@ function virtualClock(address: string, context: BrowserContext, adapters: string
     await untilWritten(log, () => wrong().every(({ sent }) => !sent.plugged));
     const off = wrong();
     if (off.length > 0) {
-      const span = `of the engine time from ${now - ms} ms to ${now} ms`;
-      throw new Error(off.map(({ device, got, sent }) => `output ${sent.outputs.join(", ")} (${device}) got ${got} of ${sent.times.length} frames ${span}`).join("; "));
+      const of = `of the engine time from ${now - ms} ms to ${now} ms`;
+      throw new Error(off.map(({ device, got, sent }) => `output ${sent.outputs.join(", ")} (${device}) got ${got} of ${sent.times.length} frames ${of}`).join("; "));
     }
     for (const [device, { times }] of sent) {
       const before = timed.get(device) ?? 0;
@@ -152,10 +151,10 @@ function virtualClock(address: string, context: BrowserContext, adapters: string
   };
   return {
     advance: async (ms) => {
-      for (let done = 0; done < ms; done += PART_MS) await part(Math.min(PART_MS, ms - done));
+      await run(ms);
     },
-    // An advance of 0 ms runs no engine frame. It gives the frames since the last part, and the engine time.
-    now: () => part(0),
+    // An advance of 0 ms runs no engine frame. It gives the frames since the last advance, and the engine time.
+    now: () => run(0),
   };
 }
 
