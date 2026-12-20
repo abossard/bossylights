@@ -9,9 +9,9 @@ export default defineConfig({
   // The limits of a test and of an expect are the defaults of Playwright (owner, 2026-12-19).
   // One cargo build of the shell and the engine before the workers start (`e2e/programs.ts`).
   globalSetup: "./e2e/programs.ts",
-  // The results file keeps the picture path for each test. The test report tells each step in operator words, with a picture and the DMX channels that changed (Q59). Its folder is `reports/latest`.
+  // The test report tells each step in operator words, with its time and the DMX channels that changed, and with a picture only in a report run (`--pictures`, Q59). Its folder is `reports/latest`. A failed test keeps its picture.
   reporter: [[process.env.CI ? "dot" : "list"], ["json", { outputFile: "test-results/results.json" }], ["./e2e/report.ts", { outputFolder: "reports" }]],
-  use: { baseURL: UI, browserName: "chromium", screenshot: "on" },
+  use: { baseURL: UI, browserName: "chromium", screenshot: "only-on-failure" },
   projects: [
     { name: "page", testIgnore: "shell.spec.ts" },
     // The shell tests share one engine address, one test after the other.

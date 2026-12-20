@@ -218,6 +218,7 @@ async function start(program: string, show: string, adapters: string, network: N
 export const test = base.extend<
   {
     clockMode: ClockMode;
+    pictures: boolean;
     show: string;
     engine: string;
     openShow: (show: string) => Promise<string>;
@@ -233,6 +234,8 @@ export const test = base.extend<
 >({
   /** The clock of the engines of the test. `--clock real` of `scripts/e2e-run.mjs` makes the real-time clock the default. */
   clockMode: [(process.env.BOSSYLIGHTS_CLOCK as ClockMode | undefined) ?? "virtual", { option: true }],
+  /** A report run takes a picture of each step (`--pictures` of `scripts/e2e-run.mjs`, Q59). The other runs take none. */
+  pictures: [process.env.BOSSYLIGHTS_PICTURES === "on", { option: true }],
   /** The engine program, built one time before the workers start (`programs.ts`). */
   program: [async ({}, use) => use(programs()["bossylights-engine"]), { scope: "worker" }],
   /**
@@ -316,8 +319,8 @@ export const test = base.extend<
     }
   },
   /** The browser context, and so `page`. Each action of the operator on a page of it is a step of the test report (Q59), in operator words. */
-  context: async ({ context, engine }, use, testInfo) => {
-    const steps = await recordSteps(context, engine, testInfo);
+  context: async ({ context, engine, pictures }, use, testInfo) => {
+    const steps = await recordSteps(context, engine, testInfo, pictures);
     await use(steps.context);
     await testInfo.attach("steps", { body: JSON.stringify(await steps.end()), contentType: "application/json" });
   },

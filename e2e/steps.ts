@@ -1,12 +1,12 @@
 // The steps of a test for the test report (Q59). A step is one action of the operator in the UI, on any page of the test, in operator words.
 // A page script that sends an event of the table is also a step: the tests send pointer and key events that way.
 // A step ends at the next action, at the next page script, at the next command that the test sends, or at the end of the test.
-// Then the test keeps a picture of the page of the step and the DMX values that each output of its engine sends.
+// Then the test keeps the DMX values that each output of its engine sends, and in a report run (Q59) a picture of the page of the step.
 import type { BrowserContext, Locator, Page, TestInfo } from "@playwright/test";
 import { sentLevels } from "../ui/src/picture.ts";
 import { onCommand, query, sent } from "./api";
 
-/** One step: its sentence, when it started, its picture (none when its page is closed), and the channels that each output sends and that are not at 0. */
+/** One step: its sentence, when it started, its picture (none when the run takes no pictures or its page is closed), and the channels that each output sends and that are not at 0. */
 export type Step = { step: string; time: number; picture?: string; outputs: Array<{ output: number; channels: Record<string, number> }> };
 
 /**
@@ -147,8 +147,8 @@ async function outputs(engine: string): Promise<Step["outputs"]> {
   );
 }
 
-/** The context that the test uses, with each page that it gives, and `end`, which keeps the last step and gives all steps. */
-export async function recordSteps(context: BrowserContext, engine: string, testInfo: TestInfo): Promise<{ context: BrowserContext; end: () => Promise<Step[]> }> {
+/** The context that the test uses, with each page that it gives, and `end`, which keeps the last step and gives all steps. Only a report run (`pictures`) takes a picture of each step. */
+export async function recordSteps(context: BrowserContext, engine: string, testInfo: TestInfo, pictures: boolean): Promise<{ context: BrowserContext; end: () => Promise<Step[]> }> {
   // Each page records the events of the table that a page script sends. The input of the test sends trusted events only.
   await context.addInitScript((types: string[]) => {
     const events: Array<{ type: string; value: string; time: number }> = [];
@@ -169,7 +169,7 @@ export async function recordSteps(context: BrowserContext, engine: string, testI
     const { moves, time, page } = open;
     open = undefined;
     let picture: string | undefined;
-    if (page && !page.isClosed()) {
+    if (pictures && page && !page.isClosed()) {
       picture = testInfo.outputPath(`step-${steps.length + 1}.png`);
       await page.screenshot({ path: picture });
     }

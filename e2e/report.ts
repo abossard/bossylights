@@ -1,4 +1,4 @@
-// The page of a test run (Q59): each test that uses the UI, step by step in operator words, with a picture and the DMX channels that changed at each step.
+// The page of a test run (Q59): each test that uses the UI, step by step in operator words, with the DMX channels that changed at each step, and a picture in a report run.
 // Each step has its time from the start of its test. A `test.step` title is a heading over its steps. Next to the page, one file has the DMX values of each step.
 // Under the steps of a test, a small timeline for each fixture that the test checks over time (`checks.ts`) has a mark at each failure.
 // The run writes its report to `running/`. At the end, `latest/` becomes `previous/`, and `running/` becomes `latest/`. No other report stays.
@@ -55,7 +55,7 @@ function timelines(checks: Checked[]): string {
 
 function page(tests: Ran[]): string {
   const step = ({ step, seconds, picture, outputs }: Told, at: number, steps: Told[]) =>
-    `<li><p>${seconds.toFixed(3)} s: ${escaped(step)}</p>${picture ? `<img src="${escaped(encodeURI(picture))}" alt="">` : "<p>The page is closed.</p>"}<p>${changedText(steps[at - 1]?.outputs ?? [], outputs)}</p></li>`;
+    `<li><p>${seconds.toFixed(3)} s: ${escaped(step)}</p>${picture ? `<img src="${escaped(encodeURI(picture))}" alt="">` : "<p>No picture in this run.</p>"}<p>${changedText(steps[at - 1]?.outputs ?? [], outputs)}</p></li>`;
   const test = ({ test, status, steps, checks }: Ran) => {
     const groups = steps.reduce<Array<{ heading: string; first: number; steps: Told[] }>>(
       (groups, told, at) => (groups.at(-1)?.heading === told.heading ? groups.at(-1)!.steps.push(told) : groups.push({ heading: told.heading, first: at, steps: [told] }), groups),
@@ -69,7 +69,7 @@ function page(tests: Ran[]): string {
 <html lang="en"><meta charset="utf-8"><title>Test run</title>
 <style>body{font-family:system-ui,sans-serif;margin:2rem}img{max-width:800px;border:1px solid #888}li{margin-bottom:2rem}</style>
 <h1>Test run</h1>
-<p>Each test that uses the UI, step by step, with the time of each step from the start of the test. After each step: a picture of the UI, and the channels of each output that the step changed. <a href="dmx.json">The DMX values of each step</a> are also in one file.</p>
+<p>Each test that uses the UI, step by step, with the time of each step from the start of the test. After each step: the channels of each output that the step changed, and in a report run (<code>--pictures</code>) a picture of the UI. <a href="dmx.json">The DMX values of each step</a> are also in one file.</p>
 <p>A test that checks the DMX values over time has a timeline for each fixture that it checks. A green bar is the time span of a check. A red mark is a failure.</p>
 ${tests.map(test).join("\n")}
 </html>
