@@ -127,7 +127,7 @@ if (hang.length) {
   setInterval(() => {}, 1000);
 } else {
   writeFileSync("test-results/results.json", JSON.stringify({ suites: [{ specs }] }));
-  for (const s of specs) if (!s.ok) { console.log("ERROR: " + s.title + " needs " + (s.missing.join(", ") || "a second run")); process.exit(1); }
+  for (const s of specs) if (!s.ok) { console.log("  ✘  1 [page] › " + s.file + ":1:1 › " + s.title); console.log("ERROR: " + s.title + " needs " + (s.missing.join(", ") || "a second run")); process.exit(1); }
 }
 `;
 
@@ -1155,7 +1155,7 @@ test("report: the owner gets the step now, the commits, each blocked item with i
   r.file("harness/out/flaky.json", JSON.stringify([{ at: "2000-01-01 00:00:00+00:00", item: "FIRST", test: "e2e/workflows/x.spec.ts:4 fades" }]));
   const report = () => { assert.deepEqual(r.step("report"), { result: "report", path: "harness/out/REPORT.txt" }); return readFileSync(join(r.root, "harness/out/REPORT.txt"), "utf8"); };
   const [other, first, start] = r.git("log --format=%h -3").split("\n");
-  const time = "\\d{4}-\\d\\d-\\d\\d \\d\\d:\\d\\d:\\d\\d[+-]\\d\\d:\\d\\d";
+  const time = "\\d{4}-\\d\\d-\\d\\d \\d\\d:\\d\\d:\\d\\d[+-]\\d\\d:\\d\\d", load = "\\d+\\.\\d\\d \\d+\\.\\d\\d \\d+\\.\\d\\d";
   assert.match(report(), new RegExp(`^This report is from ${time}\\.
 No step is active\\.
 This is the first report\\. The log has 3 commits in the last 24 hours\\.
@@ -1167,7 +1167,7 @@ The harness has 1 blocked item\\.
 The W of these commits and of the active step is 1\\.50M\\.
 The full test run found 1 flaky test since the last report\\.
 - e2e/workflows/x\\.spec\\.ts:4 fades \\(item FIRST\\)
-The last suite started at ${time}\\. It took \\d+ s and it passed\\.
+The last suite started at ${time}\\. It took \\d+ s and it passed\\. The load average of the computer \\(1, 5, 15 min\\) was ${load} at its start and ${load} at its end\\.
 $`));
   assert.equal(r.step("start-next-item --item SECOND").phase, "scout");
   assert.match(report(), /^This report is from .*\nThe item SECOND is in the step scout, try 1\.\nThe log has no commits since the last report\.\nThe harness has 1 blocked item\.\n.*\nThe W of these commits and of the active step is 0k\.\nThe full test run found no flaky tests since the last report\.\n/);
@@ -1220,7 +1220,7 @@ test("steps: a step that stops before it saves its state puts its item back in o
 const gates = [
   { name: "a failed test fails the gate, also with the old tag @flaky", spec: 'ONCE\n"@FIRST" "@flaky"', want: 1, log: /^$/ },
   { name: "a tree that passed does not run the suite again", spec: '"@FIRST"', want: 0, again: true, log: /^$/ },
-  { name: "a failed test of another item that passes two reruns passes the gate with a flaky line", spec: 'ONCE\n"@FIRST"', item: "NEW", want: 0, log: /NEW: flaky: e2e\/workflows\/first\.spec\.ts:1 e2e\/workflows\/first\.spec\.ts\n.*BYPASS NEW full test run: the failed tests of other items passed two runs/ },
+  { name: "a failed test of another item that passes two reruns passes the gate with a flaky line", spec: 'ONCE\n"@FIRST"', item: "NEW", want: 0, failure: "  ✘  1 \\[page\\] › e2e/workflows/first\\.spec\\.ts:1:1 › e2e/workflows/first\\.spec\\.ts", log: /NEW: flaky: e2e\/workflows\/first\.spec\.ts:1 e2e\/workflows\/first\.spec\.ts\n.*BYPASS NEW full test run: the failed tests of other items passed two runs/ },
   { name: "a failed test of the item gets no rerun", spec: 'ONCE\n"@FIRST"', item: "FIRST", want: 1, log: /^$/, out: /The failed tests:\n- e2e\/workflows\/first\.spec\.ts:1 e2e\/workflows\/first\.spec\.ts\n {4}ERROR: needs a second run$/m },
   { name: "a failed test in a file that the change touches gets no rerun", spec: 'ONCE\n"@FIRST"', item: "NEW", touch: true, want: 1, log: /^$/ },
   ...[["prints no line", { gate: 1, silent: 0.05 }, "printed no line for 0\\.05 minutes"], ["passes its time limit", { gate: 0.05, silent: 1 }, "passed its time limit of 0\\.05 minutes"]].map(([what, timeoutMinutes, limit]) => ({
@@ -1237,7 +1237,7 @@ const gates = [
   { name: "the gate keeps the order of stdout and stderr", spec: '"@FIRST"', config: { gate: ["node -e \"const say = (s, t) => setTimeout(() => s.write(t), t.length * 100); say(process.stdout, 'a\\n'); say(process.stderr, 'bb\\n'); say(process.stdout, 'ccc\\n'); setTimeout(() => process.exit(1), 500)\""] }, want: 1, log: /^$/, out: /^a\nbb\nccc$/m },
   { name: "a failed Rust test gives its panic and its crate, and its failure list stays", spec: '"@FIRST"', item: "NEW", files: { "harness/out/rust-fails": "always" }, config: { gate: ["node check.mjs", "node rust.mjs"] }, want: 1, log: /^$/,
     out: /The failed tests:\n- crates\/rig\/tests\/patch\.rs:7 patch_dimmer \(crate rig\)\n {4}assertion `left == right` failed\n {6}left: 0\n {5}right: 255$/m, failures: "harness/out/NEW/failures-gate.txt" },
-  { name: "a failed Rust test of another item that passes two reruns passes the gate, and flaky.json has it", spec: '"@FIRST"', item: "NEW", files: { "harness/out/rust-fails": "once" }, config: { gate: ["node check.mjs", "node rust.mjs"] }, want: 0,
+  { name: "a failed Rust test of another item that passes two reruns passes the gate, and flaky.json has it", spec: '"@FIRST"', item: "NEW", files: { "harness/out/rust-fails": "once" }, config: { gate: ["node check.mjs", "node rust.mjs"] }, want: 0, failure: "test patch_dimmer \\.\\.\\. FAILED",
     log: /NEW: flaky: crates\/rig\/tests\/patch\.rs:7 patch_dimmer\n.*BYPASS NEW full test run/,
     after: (r) => {
       assert.deepEqual(JSON.parse(readFileSync(join(r.root, "harness/out/flaky.json"), "utf8")).map((f) => [f.item, f.test]), [["NEW", "crates/rig/tests/patch.rs:7 patch_dimmer"]]);
@@ -1260,6 +1260,13 @@ for (const c of gates) {
     assert.match(runLog.trim(), c.log);
     if (c.failures) assert.equal(readFileSync(join(r.root, c.failures), "utf8"), `${out.stdout.trimEnd()}\n`, "the failure list stays");
     if (c.again) assert.match(r.run("gate").stdout, /already/);
+    // The load average of the computer at the start and at the end of each command, and at each failed test: a value, with no limit.
+    if (c.failure) {
+      const gateLog = readFileSync(join(r.root, "harness/out/gate.log"), "utf8"), load = (when) => `The load average of the computer \\(1, 5, 15 min\\) ${when}: \\d+\\.\\d\\d \\d+\\.\\d\\d \\d+\\.\\d\\d`;
+      assert.match(gateLog, new RegExp(`^\\$ node check\\.mjs\\n${load("at the start")}\\n`), gateLog);
+      assert.match(gateLog, new RegExp(`^${c.failure}\\n${load("at this failure")}$`, "m"), gateLog);
+      assert.match(gateLog, new RegExp(`^${load("at the end")}$`, "m"), gateLog);
+    }
     c.after?.(r);
   });
 }

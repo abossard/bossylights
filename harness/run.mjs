@@ -19,7 +19,7 @@
 import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
-import { homedir } from "node:os";
+import { homedir, loadavg } from "node:os";
 import { basename, dirname, join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import * as plan from "./plan.mjs";
@@ -303,6 +303,7 @@ function sh(command, { cwd, env } = {}) {
 // writes its report. When the command ends, or after 30 s, it sends SIGKILL to each process of the tree.
 const WATCH = `
 const { execFileSync, spawn } = require("node:child_process");
+const { loadavg } = require("node:os");
 const [command, silentMs, timeoutMs] = process.argv.slice(1);
 const child = spawn(command, { shell: true, detached: true, stdio: ["ignore", "pipe", "pipe"] });
 const tree = () => {
@@ -318,13 +319,22 @@ const stop = (code) => {
   stopped = code;
   pids = tree();
   try { process.kill(-child.pid, "SIGINT"); } catch {}
-  setTimeout(() => { end(); setTimeout(() => process.exit(code), 1000); }, 30000).unref();
+  setTimeout(() => { end(); setTimeout(() => { flush(); process.exit(code); }, 1000); }, 30000).unref();
 };
 const arm = () => { clearTimeout(timer); timer = setTimeout(() => stop(124), Number(silentMs)); };
 setTimeout(() => stop(125), Number(timeoutMs)).unref();
 arm();
-for (const s of [child.stdout, child.stderr]) s.on("data", (d) => { process.stdout.write(d); if (!stopped) arm(); });
-child.on("close", (code) => { clearTimeout(timer); if (stopped) end(); process.exit(stopped || (code ?? 1)); });
+// The runner writes whole lines. After the line of a failed test (the list reporter of Playwright: "✘", cargo test: "... FAILED"), it writes the load average of the computer.
+const FAILED = /^\\s*✘ |^test \\S+ \\.\\.\\. FAILED$/;
+const rest = new Map();
+const write = (s, d) => {
+  const text = (rest.get(s) ?? "") + d, cut = text.lastIndexOf("\\n") + 1;
+  rest.set(s, text.slice(cut));
+  for (const line of text.slice(0, cut).split("\\n").slice(0, -1)) process.stdout.write(line + "\\n" + (FAILED.test(line) ? "The load average of the computer (1, 5, 15 min) at this failure: " + loadavg().map((n) => n.toFixed(2)).join(" ") + "\\n" : ""));
+};
+const flush = () => { for (const text of rest.values()) process.stdout.write(text); rest.clear(); };
+for (const s of [child.stdout, child.stderr]) { s.setEncoding("utf8"); s.on("data", (d) => { write(s, d); if (!stopped) arm(); }); }
+child.on("close", (code) => { clearTimeout(timer); flush(); if (stopped) end(); process.exit(stopped || (code ?? 1)); });
 `;
 
 /** Run a test run. `silent` is true when it printed no output for `silentMs`, and `timedOut` when it passed `timeoutMs`. `code` is its exit code. */
@@ -357,6 +367,9 @@ const stamp = (date = new Date()) => {
 };
 const tail = (text, lines = 60) => text.trimEnd().split("\n").slice(-lines).join("\n");
 const sha = (text) => createHash("sha256").update(text).digest("hex");
+/** The load average of the computer for 1, 5 and 15 minutes, for example "3.10 4.25 5.00": a value, with no limit (owner, 2026-12-20: the impact of load is transparent). */
+const loadAverage = () => loadavg().map((n) => n.toFixed(2)).join(" ");
+const LOAD = "The load average of the computer (1, 5, 15 min)";
 const SIZES = ["small", "normal", "hard"];
 const WORKER = { scout: "Scout", "size-item": "Check", review: "Check", "write-tests": "Test", "change-locked-tests": "Test", "write-code": "Build", "repair-gate": "Build" };
 const MODEL_IDS = { opus: "claude-opus-5-5", sonnet: "claude-sonnet-5-5" };
@@ -517,11 +530,13 @@ function makeHarness(root) {
     const proof = id ? proofFor(id) : null;
     for (const command of rework(id) ? [...config.gate, ...(config.reworkGate ?? [])] : [...config.gate, ...rust, ...(proof ? [proof] : [])]) {
       if (config.results) rmSync(join(root, config.results), { force: true });
-      const at = stamp();
+      // gate.log has the load average of the computer at the start and at the end of each command. The runner adds it after each failed test.
+      const at = stamp(), load = { start: loadAverage() };
       let r = watch(command, { ...limits, env: rust.includes(command) ? { CARGO_TARGET_DIR: join(root, "target") } : {} });
-      writeFileSync(logPath, `$ ${command}\n${r.out}\n`, { flag: "a" });
+      load.end = loadAverage();
+      writeFileSync(logPath, `$ ${command}\n${LOAD} at the start: ${load.start}\n${r.out}\n${LOAD} at the end: ${load.end}\n`, { flag: "a" });
       // The time of the suite beside the run before: a relation, not a budget (owner rule: no hard numbers for non-functional requirements).
-      if (command === config.gate.at(-1)) writeFileSync(join(out, "suite.json"), `${JSON.stringify({ at, seconds: r.seconds, before: json(join(out, "suite.json"), null)?.seconds ?? null, ok: r.ok })}\n`);
+      if (command === config.gate.at(-1)) writeFileSync(join(out, "suite.json"), `${JSON.stringify({ at, seconds: r.seconds, before: json(join(out, "suite.json"), null)?.seconds ?? null, ok: r.ok, load })}\n`);
       const stop = stopped(r);
       if (stop) return fail({ ok: false, cause: "gate-time", why: `ERROR: a command of the full test run ${stop.limit}, and the script stopped it: ${command}. The full output is in harness/out/gate.log.\n${stop.tests.length ? `These tests did not end:\n${stop.tests.map((t) => `- ${t}`).join("\n")}` : tail(r.out)}` });
       const failed = r.ok ? [] : [...failedTests(), ...rustFailures(r.out)];
@@ -1217,7 +1232,7 @@ function makeHarness(root) {
       `The W of these commits and of the active step is ${mega(W)}.`,
       `The full test run found ${count(flaky.length, "flaky test")} since the last report.`,
       ...flaky.map((f) => `- ${f.test} (item ${f.item})`),
-      suite ? `The last suite started at ${suite.at}. It took ${suite.seconds} s${suite.before ? ` (the run before: ${suite.before} s)` : ""} and it ${suite.ok ? "passed" : "failed"}.` : "No suite ran yet."];
+      suite ? `The last suite started at ${suite.at}. It took ${suite.seconds} s${suite.before ? ` (the run before: ${suite.before} s)` : ""} and it ${suite.ok ? "passed" : "failed"}.${suite.load ? ` ${LOAD} was ${suite.load.start} at its start and ${suite.load.end} at its end.` : ""}` : "No suite ran yet."];
     writeFileSync(join(out, "REPORT.txt"), `${lines.join("\n")}\n`);
     writeFileSync(join(out, "report.json"), `${JSON.stringify({ at: now, head: git("rev-parse HEAD").out.trim() })}\n`);
     return { result: "report", path: "harness/out/REPORT.txt" };
