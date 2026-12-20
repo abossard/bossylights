@@ -371,7 +371,7 @@ const sha = (text) => createHash("sha256").update(text).digest("hex");
 const loadAverage = () => loadavg().map((n) => n.toFixed(2)).join(" ");
 const LOAD = "The load average of the computer (1, 5, 15 min)";
 const SIZES = ["small", "normal", "hard"];
-const WORKER = { scout: "Scout", "size-item": "Check", review: "Check", "write-tests": "Test", "change-locked-tests": "Test", "write-code": "Build", "repair-gate": "Build" };
+export const WORKER = { scout: "Scout", "size-item": "Check", review: "Check", "write-tests": "Test", "change-locked-tests": "Test", "write-code": "Build", "repair-gate": "Build" };
 const MODEL_IDS = { opus: "claude-opus-5-5", sonnet: "claude-sonnet-5-5" };
 /** True when a model of harness/config.json runs in the GitHub Copilot CLI; a Claude model runs in Claude Code. */
 const inCopilot = (model) => !(model in MODEL_IDS) && !String(model).startsWith("claude-");
