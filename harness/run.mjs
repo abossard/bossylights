@@ -1106,7 +1106,12 @@ function makeHarness(root) {
     toWork(120_000);
     for (;;) {
       const left = end - Date.now();
-      if (left <= 0) { stopped(); return `no answer from the pane ${name} after ${limit} minutes`; }
+      // At the limit, a pane that still works did not stop: run.log and the wake reason say so.
+      if (left <= 0) {
+        const works = state().state === "working";
+        if (works) log(`${st.id} ${st.phase} ${st.attempt}: no answer after ${limit} minutes, and the pane ${name} still works`); else stopped();
+        return `no answer from the pane ${name} after ${limit} minutes${works ? ", and the pane still works" : ""}`;
+      }
       // The wait looks at the pane each few minutes: a program in the pane that shows an error (for example a provider that refuses the request) wakes the orchestrator.
       const waited = tuios("wait-for", "agent-state", "-s", session, "-w", w, "--until", "idle,done,needs_input", "--timeout", String(Math.min(left, 5 * 60_000)), "--json");
       const now = state();

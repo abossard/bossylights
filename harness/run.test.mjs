@@ -529,14 +529,17 @@ const cases = [
     },
   },
   {
-    name: "a pane with no answer in the time limit of its phase wakes the orchestrator",
+    name: "a pane with no answer in the time limit of its phase wakes the orchestrator, and run.log and the wake reason say that the pane still works",
     items: ["FIRST First workflow."],
     config: { timeoutMinutes: { scout: 0.02 } },
     scenario: { scout: [{ silent: true, state: "working" }] },
     args: "build-plan --panes tuios",
     check: (r, out) => {
       assert.equal(out.status, 4);
-      assert.equal(JSON.parse(readFileSync(join(r.root, "harness/out/wake.json"), "utf8")).why, "no answer from the pane scout after 0.02 minutes");
+      assert.equal(JSON.parse(readFileSync(join(r.root, "harness/out/wake.json"), "utf8")).why, "no answer from the pane scout after 0.02 minutes, and the pane still works");
+      const runLog = readFileSync(join(r.root, "harness/out/run.log"), "utf8");
+      assert.match(runLog, /FIRST scout 1: no answer after 0\.02 minutes, and the pane scout still works$/m);
+      assert.doesNotMatch(runLog, /stop with no answer/);
     },
   },
   {
