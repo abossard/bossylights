@@ -10,13 +10,19 @@ import { frameLogIn, recordFrames } from "./frames";
 /**
  * The widget, in Python: Node cannot open a pseudo terminal. It links its port into the folder, answers
  * "get widget parameters" (label 3) with firmware 1.44, and prints the label, the data and the time in milliseconds since 1970 of each message.
+ * The process of the test holds the write end of the standard input of the widget. When that process ends, the input closes and the widget ends too.
  */
 const WIDGET = `
-import os, pty, sys, time, tty
+import os, pty, sys, threading, time, tty
 ANSWER = bytes([0x7E, 3, 5, 0, 44, 1, 9, 1, 40, 0xE7])
 master, port = pty.openpty()
 tty.setraw(port)
 os.symlink(os.ttyname(port), sys.argv[1])
+def end_with_input():
+    while os.read(0, 65536):
+        pass
+    os._exit(0)
+threading.Thread(target=end_with_input, daemon=True).start()
 print("plugged", flush=True)
 got = b""
 while True:
@@ -50,11 +56,27 @@ export type Widget = {
   unplug: () => Promise<void>;
 };
 
-/** Plugs a widget with the USB serial number `serial` into the folder of test adapters `adapters`. */
+/** The stop of each widget that a test plugged, by the folder of test adapters of the test. */
+const plugged = new Map<string, Array<() => Promise<void>>>();
+
+/** Stops each widget that a test plugged into the folder of test adapters `adapters`, also a widget that the test did not unplug. */
+export async function unplugAll(adapters: string): Promise<void> {
+  const stops = plugged.get(adapters) ?? [];
+  plugged.delete(adapters);
+  await Promise.all(stops.map((stop) => stop()));
+}
+
+/** Plugs a widget with the USB serial number `serial` into the folder of test adapters `adapters`. The `adapters` fixture of the test unplugs it at the end of the test (`unplugAll`). */
 export async function plugWidget(adapters: string, serial: string): Promise<Widget> {
   const link = join(adapters, serial);
-  const widget = spawn("python3", ["-I", "-c", WIDGET, link], { stdio: ["ignore", "pipe", "inherit"] });
+  const widget = spawn("python3", ["-I", "-c", WIDGET, link], { stdio: ["pipe", "pipe", "inherit"] });
   const ended = new Promise((exited) => widget.on("exit", exited));
+  const unplug = async () => {
+    rmSync(link, { force: true });
+    widget.kill();
+    await ended;
+  };
+  plugged.set(adapters, [...(plugged.get(adapters) ?? []), unplug]);
   const last = new Map<number, number[]>();
   const counts = new Map<number, number>();
   const name = `usb-pro ${serial}`;
@@ -75,10 +97,6 @@ export async function plugWidget(adapters: string, serial: string): Promise<Widg
     name,
     last: (label) => last.get(label),
     count: (label) => counts.get(label) ?? 0,
-    unplug: async () => {
-      rmSync(link, { force: true });
-      widget.kill();
-      await ended;
-    },
+    unplug,
   };
 }

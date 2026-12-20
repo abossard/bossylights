@@ -15,6 +15,7 @@ import { frameLogIn, now, readFrames, timeFrames, untilWritten, type Frame } fro
 import { programs } from "./programs";
 import { recordRequests } from "./settled";
 import { recordSteps } from "./steps";
+import { unplugAll } from "./widget";
 
 export { expect } from "@playwright/test";
 
@@ -259,11 +260,13 @@ export const test = base.extend<
    * A debug build of the engine reads `BOSSYLIGHTS_TEST_ADAPTERS` and finds only the entries of this folder, never a USB adapter.
    * The name of an entry is the USB serial number of the adapter. The entry is a link to its port, a pseudo terminal.
    * The folder is in the output folder of the test, so each adapter writes into the frame log of the test.
+   * At the end of the test, also when the test fails, each adapter that the test plugged stops, plugged and not unplugged (ADAPTER-STOP).
    */
   adapters: async ({}, use, testInfo) => {
     const adapters = testInfo.outputPath("adapters");
     mkdirSync(adapters, { recursive: true });
     await use(adapters);
+    await unplugAll(adapters);
   },
   /**
    * The network of the DDP devices that this test's engine finds, with no device at the start (`ddp.ts`).
