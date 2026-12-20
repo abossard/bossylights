@@ -5,6 +5,7 @@ import { recordCommands, sentBy } from "../commands";
 import { changes, expectShown, type Lit } from "../delta";
 import { type Clock, expect, test } from "../engine";
 import { inLayout, useLayout } from "../layout";
+import { afterEngine, afterFile } from "../settled";
 
 // CELL-XY-PAD (A 142): the operator puts an XY pad for a group into a free cell of Execute. A drag on the pad sets Pan and Tilt of each fixture of the group at the DMX output.
 // The garage rig has two fixtures with Pan and Tilt, and a UV wash with none. The groups are Back (UV wash, Mover, Ball: the UV wash is first, so the Programmer shows no Pan and no Tilt fader for it) and Spot (the Mover).
@@ -105,7 +106,7 @@ type Desk = { page: Page; engine: string; clock: Clock; debug: Locator; rest: Li
 async function operate(desk: Desk, act: () => Promise<void>) {
   const before = (await query(desk.engine)).state.frame;
   const commands = await sentBy(desk.page, act);
-  await expect.poll(async () => (await query(desk.engine)).state.frame).toBeGreaterThanOrEqual(before + commands.length);
+  await afterEngine(async () => (await query(desk.engine)).state.frame).toBeGreaterThanOrEqual(before + commands.length);
   return commands;
 }
 
@@ -249,7 +250,7 @@ test("put the XY pad of a group in a free cell of Execute: a drag on the pad set
   // The operator saves the show with "Save as…" while the pads hold their positions. The file keeps the two cells, and it keeps no position.
   const saved = testInfo.outputPath("xy-pad.bossylights");
   await saveAs(page, saved);
-  await expect.poll(() => controlsIn(saved)).toEqual(placed);
+  await afterFile(saved, () => controlsIn(saved)).toEqual(placed);
   const copy = testInfo.outputPath("xy-pad-opened.bossylights");
   copyFileSync(saved, copy);
   const again = await reopen(copy);

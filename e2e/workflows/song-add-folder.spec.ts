@@ -8,6 +8,7 @@ import { query, send, sent } from "../api";
 import { timeOf } from "../checks";
 import type { Frame } from "../frames";
 import { barOf, checkLayout, useLayout } from "../layout";
+import { afterEngine, afterFile, afterPicture } from "../settled";
 
 // SONG-ADD-FOLDER (owner, 2026-12-17; FSM.md Q1; AUDIO-HASH): the operator opens the layout Song (SONG mode) and sees the Song list.
 // Add folder adds each audio file of a folder. A file that has the same audio hash as a song of the list is not added again.
@@ -96,7 +97,7 @@ async function moverToFull(page: Page, engine: string) {
   await intensity.focus();
   await intensity.press("End");
   await expect(intensity).toHaveAttribute("aria-valuenow", "100");
-  await expect.poll(() => levels(engine), { message: "The Mover at full in the programmer" }).toEqual(levelsOf(255));
+  await afterEngine(() => levels(engine), { message: "The Mover at full in the programmer" }).toEqual(levelsOf(255));
 }
 
 /** The output keeps the Mover at full: 255 on its two dimmer channels. */
@@ -198,7 +199,7 @@ async function saveShowAs(page: Page, saved: string, title: string) {
   await expect(showFile.getByRole("textbox", { name: "New file on the engine", exact: true })).toHaveCount(0);
   await expect(showFile.getByRole("alert")).toHaveCount(0);
   await expect(showFile.getByRole("status")).toHaveText("Autosave on");
-  await expect.poll(() => existsSync(saved) && readFileSync(saved, "utf8").includes(title)).toBe(true);
+  await afterFile(saved, () => existsSync(saved) && readFileSync(saved, "utf8").includes(title)).toBe(true);
 }
 
 /** Opens the desk page again at `engine` and shows the layout Song. The page then reads the songs that the engine holds now. */
@@ -292,7 +293,7 @@ async function pressTransport(page: Page, name: "Play" | "Pause") {
 
 /** The layout Song shows the Playhead at `ms` to a second: its text has whole seconds. */
 const showsPlayheadNear = (page: Page, ms: number, where: string) =>
-  expect.poll(async () => Math.abs((await shownSeconds(page)) - ms / 1000), { message: `the layout Song shows the Playhead at ${where}` }).toBeLessThanOrEqual(1);
+  afterEngine(async () => Math.abs((await shownSeconds(page)) - ms / 1000), { message: `the layout Song shows the Playhead at ${where}` }).toBeLessThanOrEqual(1);
 
 /**
  * The operator types the time `ms` as `m:ss` in the field Jump of the part Open song and presses Enter (A 170). The test fails at once when the part does not have the field.
@@ -341,7 +342,7 @@ async function shownBarBeat(page: Page) {
  */
 async function checkBarBeat(page: Page, expected: string, ms: number, where: string) {
   expect(await barBeatOf(page).count(), `the part Open song has one element Bar . Beat ${where}`).toBe(1);
-  await expect.poll(() => shownBarBeat(page), { message: `the layout Song shows the bar and the beat ${where}` }).toBe(expected);
+  await afterEngine(() => shownBarBeat(page), { message: `the layout Song shows the bar and the beat ${where}` }).toBe(expected);
   await showsPlayheadNear(page, ms, where);
   expect((await playheadOf(page).innerText()).trim(), `the Playhead timer has only the time ${where}`).toMatch(/^\d+:[0-5]\d$/);
   const order = await playheadOf(page).evaluate((timer) => {
@@ -380,8 +381,8 @@ async function checkLoad(page: Page, engine: string, where: string): Promise<Pla
   expect(report, `the engine reports a load for the Playhead ${where}`).not.toBeNull();
   const { frames, work } = report!;
   expect(Number.isInteger(frames) && Number.isInteger(work) && frames >= 0 && work >= 0, `the report has whole numbers for the frames and for the work ${where}`).toBe(true);
-  await expect.poll(() => loadOf(page).count(), { message: `the part Open song shows one element Load ${where}` }).toBe(1);
-  await expect.poll(() => shownLoad(page), { message: `the layout Song shows the load that the engine reports ${where}` }).toEqual({ frames, work });
+  await afterEngine(() => loadOf(page).count(), { message: `the part Open song shows one element Load ${where}` }).toBe(1);
+  await afterEngine(() => shownLoad(page), { message: `the layout Song shows the load that the engine reports ${where}` }).toEqual({ frames, work });
   expect((await playheadOf(page).innerText()).trim(), `the Playhead timer has only the time ${where}`).toMatch(/^\d+:[0-5]\d$/);
   const place = await loadOf(page).evaluate((load) => {
     if (load.closest("[role='timer']")) return "inside the timer";
@@ -414,7 +415,7 @@ const reasonOf = (page: Page) => page.getByText(/The Playhead follows VirtualDJ/
 async function pressPerform(page: Page, on: boolean) {
   expect(await performOf(page).count(), "the part Open song has the switch PERFORM in its transport").toBe(1);
   await performOf(page).click();
-  await expect.poll(() => performState(page), { message: `after a press on PERFORM, the switch shows PERFORM ${on ? "on" : "off"}` }).toBe(String(on));
+  await afterEngine(() => performState(page), { message: `after a press on PERFORM, the switch shows PERFORM ${on ? "on" : "off"}` }).toBe(String(on));
 }
 
 /**
@@ -503,7 +504,7 @@ test("The operator opens the layout Song and sees the Song list. A folder adds e
     await expect(showFile.getByRole("textbox", { name: "New file on the engine", exact: true })).toHaveCount(0);
     await expect(showFile.getByRole("alert")).toHaveCount(0);
     await expect(showFile.getByRole("status")).toHaveText("Autosave on");
-    await expect.poll(() => existsSync(saved) && TITLES.every((title) => readFileSync(saved, "utf8").includes(title))).toBe(true);
+    await afterFile(saved, () => existsSync(saved) && TITLES.every((title) => readFileSync(saved, "utf8").includes(title))).toBe(true);
     await moverAtFull(engine, "after Save as");
 
     // The desk opens a copy of the saved show file in a new engine: the Song list has the same songs in the same order.
@@ -511,7 +512,7 @@ test("The operator opens the layout Song and sees the Song list. A folder adds e
     const copy = testInfo.outputPath("songs-opened.bossylights");
     copyFileSync(saved, copy);
     const again = await openShow(copy);
-    await expect.poll(() => levels(again), { message: "The new engine sends the output of the show file, with the Mover at rest" }).toEqual(levelsOf(0));
+    await afterEngine(() => levels(again), { message: "The new engine sends the output of the show file, with the Mover at rest" }).toEqual(levelsOf(0));
     await openSongs(page, again);
     await expect(songsOf(page), "the Song list after the show file opens again").toHaveText(listed);
     expect(await readSongs(page), "the titles and the lengths after the show file opens again").toEqual(songs);
@@ -571,7 +572,7 @@ test("The operator opens the layout Song and sees the Song list. A folder adds e
     expect(before.map(({ title }) => title), "the Song list of the third engine before the drop").toEqual([OTHER_TITLE, NO_TITLE_FILE, TWICE_TITLE]);
     const hashesDrop = await hashesOf(third);
     await dropFiles(page, dropped);
-    await expect.poll(async () => (await hashesOf(third)) - hashesDrop, { message: "the engine hashed each of the 2 dropped files once" }).toBe(2);
+    await afterPicture(third, ({ load }) => (load?.audio_hash.length ?? 0) - hashesDrop, { message: "the engine hashed each of the 2 dropped files once" }).toBe(2);
     await expect(songsOf(page), "the drop adds one new song").toHaveCount(4);
     await moverAtFull(third, "after the drop");
     const after = [...before, { title: TAG_TITLES[2], seconds: lengths[TAG_TITLES[2]] }];
@@ -586,7 +587,7 @@ test("The operator opens the layout Song and sees the Song list. A folder adds e
     const copyDrop = testInfo.outputPath("dropped-opened.bossylights");
     copyFileSync(savedDrop, copyDrop);
     const fourth = await openShow(copyDrop);
-    await expect.poll(() => levels(fourth), { message: "The fourth engine sends the output of the show file, with the Mover at rest" }).toEqual(levelsOf(0));
+    await afterEngine(() => levels(fourth), { message: "The fourth engine sends the output of the show file, with the Mover at rest" }).toEqual(levelsOf(0));
     await openSongs(page, fourth);
     expect(await readSongs(page), "the Song list after the show file with the drop opens again").toEqual(after);
     expect(await hashesOf(fourth), "the fourth engine reads no audio file to show the titles and the lengths").toBe(0);
@@ -596,7 +597,7 @@ test("The operator opens the layout Song and sees the Song list. A folder adds e
     await openSongs(page, fourth);
     const hashesFourth = await hashesOf(fourth);
     await dropFiles(page, dropped);
-    await expect.poll(async () => (await hashesOf(fourth)) - hashesFourth, { message: "the engine hashed the dropped copy of Cola" }).toBeGreaterThanOrEqual(1);
+    await afterEngine(async () => (await hashesOf(fourth)) - hashesFourth, { message: "the engine hashed the dropped copy of Cola" }).toBeGreaterThanOrEqual(1);
     await moverAtFull(fourth, "in the fourth engine after the drop");
     await openSongs(page, fourth);
     expect(await readSongs(page), "the same drop adds no song after the show file opens again").toEqual(after);
@@ -636,7 +637,7 @@ test("The operator opens the layout Song and sees the Song list. A folder adds e
     expect({ title: fifthSongs[0].title, hash: fifthSongs[0].hash }, "the song at place 0 has other tags and the audio hash of Purple Hat").toEqual({ title: OTHER_TITLE, hash: purpleHat });
     expect(fifthSongs[2].hash, "Purple Hat two times has other audio").not.toBe(purpleHat);
     expect(await send(fifth.engine, { SetOutput: { output: OUTPUT, kind: { Ddp: { address: device.address, color: "Rgbw" } }, universes: { first: 1, count: 1 }, rate: "60" } })).toBe("Accepted");
-    await expect.poll(() => litAt(fifth.engine), { message: "The fifth engine sends the output at rest" }).toEqual(REST);
+    await afterEngine(() => litAt(fifth.engine), { message: "The fifth engine sends the output at rest" }).toEqual(REST);
 
     // Purple Hat two times has no show. Play runs its Playhead past the song time of Cue 3 of the show of Purple Hat, and each frame of the output stays at rest. Pause holds it.
     await songsOf(page).nth(2).click();
@@ -683,7 +684,7 @@ test("The operator opens the layout Song and sees the Song list. A folder adds e
     const held = await playheadAt(fifth.engine);
     expect(held, "Pause holds the Playhead at or after the song time of Cue 2, the cue that plays").toBeGreaterThanOrEqual(CUE_2.time);
     expect(held, "Pause holds the Playhead before the song time of Cue 3").toBeLessThan(CUE_3.time);
-    await expect.poll(async () => Math.abs((await shownSeconds(page)) - held / 1000), { message: "the layout Song shows the Playhead in whole seconds" }).toBeLessThanOrEqual(1);
+    await afterEngine(async () => Math.abs((await shownSeconds(page)) - held / 1000), { message: "the layout Song shows the Playhead in whole seconds" }).toBeLessThanOrEqual(1);
     const heldText = await playheadOf(page).innerText();
     const paused = await fifth.clock.now();
     await fifth.clock.advance(CUE_2_TO_3);
@@ -722,7 +723,7 @@ test("The operator opens the layout Song and sees the Song list. A folder adds e
     expect(await send(fifth.engine, { RemoveOutput: { output: OUTPUT } })).toBe("Accepted");
     const sixth = await reopen(savedCopy);
     expect((await query(sixth.engine)).show, "the sixth engine opens the saved show file").toBe("Kept");
-    await expect.poll(() => litAt(sixth.engine), { message: "The sixth engine sends the output of the show file at rest" }).toEqual(REST);
+    await afterEngine(() => litAt(sixth.engine), { message: "The sixth engine sends the output of the show file at rest" }).toEqual(REST);
     await openSongs(page, sixth.engine);
     expect(await readSongs(page), "the Song list after the show file with the show opens again").toEqual(after);
 
@@ -797,7 +798,7 @@ test("The operator opens the layout Song and sees the Song list. A folder adds e
     const seventh = await reopen(withBeats);
     expect((await query(seventh.engine)).show, "the seventh engine opens the show file with the beats").toBe("Kept");
     expect((await query(seventh.engine)).songs.map(({ beats }) => beats), "the engine holds the beats of the show file: only the copy of Purple Hat has a beat grid").toEqual([grid, [], [], []]);
-    await expect.poll(() => litAt(seventh.engine), { message: "The seventh engine sends the output of the show file at rest" }).toEqual(REST);
+    await afterEngine(() => litAt(seventh.engine), { message: "The seventh engine sends the output of the show file at rest" }).toEqual(REST);
     await openSongs(page, seventh.engine);
     expect(await readSongs(page), "the Song list after the show file with the beats opens").toEqual(after);
 
@@ -877,7 +878,7 @@ test("The operator opens the layout Song and sees the Song list. A folder adds e
 
     // A press on PERFORM turns it on. The engine time runs on, and the Playhead and the output stay as they are: no deck plays the song. The transport shows Waiting for the song, and Play shows Automatic.
     await pressPerform(page, true);
-    await expect.poll(() => waitingOf(page).count(), { message: "the part Open song shows Waiting for the song while PERFORM is on" }).toBe(1);
+    await afterEngine(() => waitingOf(page).count(), { message: "the part Open song shows Waiting for the song while PERFORM is on" }).toBe(1);
     await expect(playOf(page), "Play shows Automatic while PERFORM is on").toContainText("Automatic");
     await checkLayout(page);
     await seventh.clock.advance(NEAR_CUE_1);
@@ -918,17 +919,17 @@ test("The operator opens the layout Song and sees the Song list. A folder adds e
 
     // The engine holds PERFORM: the desk page opens again and shows PERFORM on, Waiting for the song and Automatic, with the Playhead at the same place.
     await openSongs(page, seventh.engine);
-    await expect.poll(() => performState(page), { message: "the page that opens again shows PERFORM on" }).toBe("true");
-    await expect.poll(() => waitingOf(page).count(), { message: "the page that opens again shows Waiting for the song" }).toBe(1);
+    await afterEngine(() => performState(page), { message: "the page that opens again shows PERFORM on" }).toBe("true");
+    await afterEngine(() => waitingOf(page).count(), { message: "the page that opens again shows Waiting for the song" }).toBe(1);
     await expect(playOf(page), "the page that opens again shows Play as Automatic").toContainText("Automatic");
     await expect(playheadOf(page), "the page that opens again shows the Playhead at the same place").toHaveText(performText);
 
     // A second press on PERFORM turns it off: the state and the reason are gone, Play shows Play again, and the Playhead holds at its place with the cue of the song there at the output.
     await pressPerform(page, false);
-    await expect.poll(() => waitingOf(page).count(), { message: "the part Open song does not show Waiting for the song after the second press" }).toBe(0);
+    await afterEngine(() => waitingOf(page).count(), { message: "the part Open song does not show Waiting for the song after the second press" }).toBe(0);
     await expect(playOf(page), "Play shows Play again after the second press").toContainText("Play");
     await expect(playOf(page), "Play does not show Automatic after the second press").not.toContainText("Automatic");
-    await expect.poll(() => reasonOf(page).count(), { message: "the page gives no reason after the second press" }).toBe(0);
+    await afterEngine(() => reasonOf(page).count(), { message: "the page gives no reason after the second press" }).toBe(0);
     await seventh.clock.advance(NEAR_CUE_1);
     expect(await playheadAt(seventh.engine), "PERFORM off holds the Playhead at its place while the engine time runs").toBe(performAt);
     await expect(playOf(page), "PERFORM off does not run the Playhead: Play is not pressed").toHaveAttribute("aria-pressed", "false");

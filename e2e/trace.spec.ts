@@ -1,7 +1,8 @@
 import { type ChildProcess, spawn } from "node:child_process";
 import { createHash } from "node:crypto";
 import { createSocket } from "node:dgram";
-import { existsSync, mkdtempSync, readdirSync, readFileSync } from "node:fs";
+import { EventEmitter } from "node:events";
+import { existsSync, mkdtempSync, readdirSync, readFileSync, watch } from "node:fs";
 import { createServer } from "node:http";
 import type { Socket } from "node:net";
 import { tmpdir } from "node:os";
@@ -10,6 +11,7 @@ import type { Command, Reply } from "../ui/src/engine-api.ts";
 import { query, send } from "./api";
 import { expect, test } from "./engine";
 import { useLayout } from "./layout";
+import { afterEmitted } from "./settled";
 
 // docs/history/process/plans/506.md part 6. Each test has its own engine. The checks read only the lines of
 // this test's output, fixture, cue stack and play.
@@ -39,15 +41,19 @@ async function connection(engine: string) {
     socket.onerror = failed;
   });
   const replies: Reply[] = [];
+  const replied = new EventEmitter();
   socket.onmessage = (event) => {
     const data: Reply = JSON.parse(String(event.data));
-    if (typeof data === "string" || !("Changed" in data)) replies.push(data);
+    if (typeof data === "string" || !("Changed" in data)) {
+      replies.push(data);
+      replied.emit("reply");
+    }
   };
   return {
     async send(command: Command) {
       const before = replies.length;
       socket.send(JSON.stringify({ Send: { command } }));
-      await expect.poll(() => replies.length).toBeGreaterThan(before);
+      await afterEmitted(replied, "reply", () => replies.length).toBeGreaterThan(before);
       expect(replies[before], JSON.stringify(command)).toBe("Accepted");
     },
     close: () => socket.close(),
@@ -56,6 +62,10 @@ async function connection(engine: string) {
 
 test("the trace writes the press of a cue stack button, Blackout and an output that goes away, in this order", { tag: ["@f-trace", "@STEP-REMOVE"] }, async ({ page, engine }) => {
   const folder = mkdtempSync(join(tmpdir(), "trace-"));
+  // One watch of the trace folder for each wait of the test: it starts before the trace, so each line that the trace writes is a change of it.
+  // A new watch for each wait can miss a line that comes before its stream starts (`changesIn` of `settled.ts`).
+  const changes = new EventEmitter();
+  const watching = watch(folder, { recursive: true }, () => changes.emit("change"));
   const trace: ChildProcess = spawn(process.execPath, ["scripts/trace-run.mjs", "--engine", engine], {
     env: { ...process.env, BOSSYLIGHTS_DATA_DIR: folder },
     stdio: "ignore",
@@ -73,7 +83,7 @@ test("the trace writes the press of a cue stack button, Blackout and an output t
   // Each order check looks for its line after the line of the step before it.
   const index = (pattern: RegExp, after = -1) => lines().findIndex((line, at) => at > after && pattern.test(line));
   const written = async (pattern: RegExp, after = -1) => {
-    await expect.poll(() => index(pattern, after), String(pattern)).toBeGreaterThan(after);
+    await afterEmitted(changes, "change", () => index(pattern, after), String(pattern)).toBeGreaterThan(after);
     return index(pattern, after);
   };
 
@@ -95,7 +105,7 @@ test("the trace writes the press of a cue stack button, Blackout and an output t
     } });
     const strip = await patched(engine, { PatchStrip: { name: "Trace pixel", pixels: 1, color: "Rgb", at: { universe, address } } });
     fixture = strip;
-    await expect.poll(() => bytes).toEqual([0, 0, 0]);
+    await afterEmitted(udp, "message", () => bytes).toEqual([0, 0, 0]);
     await page.goto(`/?engine=ws://${engine}/api`);
     await useLayout(page, "Programmer");
     const programmer = page.getByRole("region", { name: "Programmer" });
@@ -106,12 +116,12 @@ test("the trace writes the press of a cue stack button, Blackout and an output t
     await red.focus();
     await red.press("End");
     await expect(red).toHaveAttribute("aria-valuenow", "100");
-    await expect.poll(() => bytes).toEqual([255, 0, 0]);
+    await afterEmitted(udp, "message", () => bytes).toEqual([255, 0, 0]);
     await programmer.getByRole("button", { name: "Record", exact: true }).click();
     await useLayout(page, "Show");
     const button = page.getByRole("region", { name: "Execute", exact: true }).getByRole("button", { name: /^Cue stack 1\b/ });
     await expect(button).toHaveAttribute("aria-pressed", "true");
-    await expect.poll(() => bytes).toEqual([255, 0, 0]);
+    await afterEmitted(udp, "message", () => bytes).toEqual([255, 0, 0]);
     await written(new RegExp(` output ${output} added kind=Ddp\\(address=127\\.0\\.0\\.1:\\d+,color=Rgb\\) universes=${universe}\\+1$`));
     await written(new RegExp(` patch ${strip} added name="Trace pixel" at=u${universe}/${address}$`));
     const savedAt = await written(new RegExp(` look ${look} saved name="Cue stack 1"$`));
@@ -119,10 +129,10 @@ test("the trace writes the press of a cue stack button, Blackout and an output t
     // Step 2: the press of the button in the window. A first press stops the cue stack, and a second press starts it.
     await button.click();
     await expect(button).toHaveAttribute("aria-pressed", "false");
-    await expect.poll(() => bytes).toEqual([0, 0, 0]);
+    await afterEmitted(udp, "message", () => bytes).toEqual([0, 0, 0]);
     await button.click();
     await expect(button).toHaveAttribute("aria-pressed", "true");
-    await expect.poll(() => bytes).toEqual([255, 0, 0]);
+    await afterEmitted(udp, "message", () => bytes).toEqual([255, 0, 0]);
     const plays = (await query(engine)).state.plays.filter((play) => play.look === look);
     expect(plays).toHaveLength(1);
     const pressed = plays[0].play;
@@ -134,7 +144,7 @@ test("the trace writes the press of a cue stack button, Blackout and an output t
     const desk = await connection(engine);
     try {
       await desk.send({ Blackout: { on: true } });
-      await expect.poll(() => bytes).toEqual([0, 0, 0]);
+      await afterEmitted(udp, "message", () => bytes).toEqual([0, 0, 0]);
       blackoutAt = await written(/ blackout on$/, pressedAt);
       await desk.send({ Blackout: { on: false } });
     } finally {
@@ -151,6 +161,7 @@ test("the trace writes the press of a cue stack button, Blackout and an output t
       await send(engine, { RemoveOutput: { output } });
     } finally {
       udp.close();
+      watching.close();
       trace.kill("SIGINT");
     }
   }

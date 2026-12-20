@@ -4,6 +4,7 @@ import { createSocket } from "node:dgram";
 import { copyFileSync, readFileSync } from "node:fs";
 import { send, sent } from "../api";
 import { barControls, checkLayout, useLayout } from "../layout";
+import { afterEngine, afterFile } from "../settled";
 
 const OUTPUT = 12;
 /** The Mover of the garage rig (Q58) at 1/1 to 1/23: its intensity sets its two dimmer channels, Spot at 1/6 and Wash at 1/14. Its colour macro at 1/21 stays at 5. */
@@ -32,7 +33,7 @@ const levelsOf = ({ mover, uv, ball }: Output) => ({ first: 1, full: true, spot:
 /** Checks `output` at the DMX output and in the debug mode. The debug mode shows each channel that is not 0, with its value. `why` names the step in a failure. */
 async function expectOutput(engine: string, debug: Locator, output: Output, why?: string) {
   await useLayout(debug.page(), "Outputs");
-  await expect.poll(() => levels(engine), { message: why }).toEqual(levelsOf(output));
+  await afterEngine(() => levels(engine), { message: why }).toEqual(levelsOf(output));
   for (const [address, value] of [[SPOT, output.mover], [WASH, output.mover], [UV, output.uv], [BALL, output.ball]]) {
     const cell = debug.locator(`[data-channel="1/${address}"]`);
     if (value === 0) await expect(cell).toHaveCount(0);
@@ -245,7 +246,7 @@ test("add a group master for the groups Stage and Front in Masters: each fader s
     await expectOutput(ENGINE, debug, { mover: 64, uv: 32, ball: 64 });
 
     // The engine saves in the background, and the show file that holds Cue stack 1 holds each change before it. The desk opens a copy of that show file in a new engine. The output is at rest.
-    await expect.poll(() => readFileSync(show, "utf8").includes('"Cue stack 1"')).toBe(true);
+    await afterFile(show, () => readFileSync(show, "utf8").includes('"Cue stack 1"')).toBe(true);
     const copy = testInfo.outputPath("reopened.bossylights");
     copyFileSync(show, copy);
     const AGAIN = await openShow(copy);

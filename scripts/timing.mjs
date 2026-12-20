@@ -72,6 +72,28 @@ export function timingBounds(path, source) {
   });
 }
 
+const RETRY = /\bexpect\s*\.\s*poll\b|\.poll\s*\(|\.toPass\s*\(/;
+
+/** A source with no comment: a comment that names a poll is no poll. Blank lines stay, so line numbers stay. */
+const withoutComments = (source) =>
+  source
+    .replace(/^\s*\/\*[\s\S]*?\*\//gm, (block) => block.replace(/[^\n]/g, ""))
+    .split("\n")
+    .map((line) => line.replace(/(^|\s)\/\/.*$/, "$1"))
+    .join("\n");
+
+/**
+ * Every statement of a file of `e2e/` that tries a condition again and again: `expect.poll`, also with its call on the next line, and `toPass`: "path:line: text".
+ * A test waits for an event, or for a web-first assertion where no event exists.
+ */
+export function pollsIn(path, source) {
+  if (!/(^|\/)e2e\//.test(path)) return [];
+  return statements(withoutComments(source)).flatMap(({ at, text }) => {
+    const first = text.split("\n").findIndex((line) => line.trim() !== "");
+    return RETRY.test(text) ? [`${path}:${at + first}: ${text.split("\n")[first].trim()}`] : [];
+  });
+}
+
 /** The test code of a file: all of a tests or e2e file, the `#[cfg(test)]` module of a source file. Earlier lines are blanked so line numbers stay. */
 export function testSource(path, source) {
   if (/(^|\/)(tests|e2e)\//.test(path)) return source;

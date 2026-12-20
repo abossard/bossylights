@@ -3,6 +3,7 @@ import { sent } from "../api";
 import { expect, test } from "../engine";
 import { useLayout } from "../layout";
 import { plugWidget } from "../widget";
+import { afterEngine } from "../settled";
 
 // TEST-LIMITS-ENGINE (DP1 output pipeline, DP4 frame mixer): no wait and no poll of the tests in `crates/engine/tests/` and `crates/outputs/tests/` has a time limit that no requirement gives.
 // ENGINE-TESTS-DELTAS (FR1, DP1 output pipeline, DP4 frame mixer): no test of the 2 folders sleeps, and each test reads a frame as a delta from the frame that it starts at.
@@ -85,7 +86,7 @@ test(
       ];
 
       // The garage rig at rest: 5 at 1/21 and 0 on each other channel of universe 1, on both outputs.
-      for (const { what, output } of outputs) await expect.poll(() => universe1(ENGINE, output), { message: what }).toEqual({ first: 1, full: true, lit: { "1/21": 5 } });
+      for (const { what, output } of outputs) await afterEngine(() => universe1(ENGINE, output), { message: what }).toEqual({ first: 1, full: true, lit: { "1/21": 5 } });
 
       // DP4 frame mixer: the operator selects the Mover, sets its intensity to full and its Red to full, and presses Record. This is Cue stack 1.
       await useLayout(page, "Programmer");
@@ -124,7 +125,7 @@ test(
       await useLayout(page, "Outputs");
       const MIXED = { "1/6": 255, "1/8": 72, "1/14": 255, "1/18": 255, "1/21": 5 };
       for (const { what, output, debug } of outputs) {
-        await expect.poll(() => universe1(ENGINE, output), { message: what }).toEqual({ first: 1, full: true, lit: MIXED });
+        await afterEngine(() => universe1(ENGINE, output), { message: what }).toEqual({ first: 1, full: true, lit: MIXED });
         for (const [channel, value] of Object.entries(MIXED)) await expect(debug.locator(`[data-channel="${channel}"]`), `${what} ${channel}`).toHaveAttribute("data-value", String(value));
         // The debug mode lists only the channels that are not 0: Red at 1/16 went back to 0.
         await expect(debug.locator("[data-channel]"), `${what} channels in debug mode`).toHaveCount(Object.keys(MIXED).length);

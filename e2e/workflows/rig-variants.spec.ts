@@ -7,6 +7,7 @@ import { expectFade, expectNoDroppedFrames, expectValue, timeOf, type Channel } 
 import type { Frame } from "../frames";
 import { plugWidget } from "../widget";
 import { useLayout } from "../layout";
+import { afterEngine } from "../settled";
 
 const OUTPUT = 1;
 /** The Fade in of Cue stack 1: the text in the field "Fade in", and the time in milliseconds. */
@@ -84,7 +85,7 @@ async function valueAt(engine: string, { universe, address }: Channel) {
 
 /** Checks the output at `engine` and the debug mode in the UI: `value` at the DMX channel `channel`. */
 async function expectOutput(engine: string, debug: Locator, channel: Channel, value: number) {
-  await expect.poll(() => valueAt(engine, channel)).toBe(value);
+  await afterEngine(() => valueAt(engine, channel)).toBe(value);
   await useLayout(debug.page(), "Outputs");
   const mark = debug.locator(`[data-channel="${channel.universe}/${channel.address}"]`);
   if (value === 0) await expect(mark).toHaveCount(0);

@@ -1,10 +1,15 @@
 import { expect, test } from "../engine";
 import type { Locator, Page } from "@playwright/test";
 import { createSocket } from "node:dgram";
+import { EventEmitter } from "node:events";
 import type { Command } from "../../ui/src/engine-api.ts";
 import { query, send, sent } from "../api";
 import { LAYOUTS, barControls, barOf, expectLamp, expectStatusColour, toolsOf, useLayout } from "../layout";
 import { plugWidget } from "../widget";
+import { afterEmitted, afterRequests, untilPage } from "../settled";
+
+/** The event `fault`: a page threw an error, or a connection of a desk closed. A test that waits for a desk reads the desk after the page changes, and after this event. */
+const faults = new EventEmitter();
 
 const OUTPUT = 12;
 /** The Mover of the garage rig (Q58): its intensity sets its two dimmer channels, Spot at 1/6 and Wash at 1/14. Its colour macro at 1/21 stays at 5. */
@@ -26,7 +31,7 @@ async function levels(engine: string) {
 const levelsOf = ({ mover, uv }: Output) => ({ first: 1, spot: mover, wash: mover, uv, at21: 5, lit: 1 + [mover, mover, uv].filter((value) => value !== 0).length });
 
 /** Checks `output` in the debug mode of the output. `why` names the step in a failure. */
-const expectOutput = (engine: string, output: Output, why: string) => expect.poll(() => levels(engine), { message: why }).toEqual(levelsOf(output));
+const expectOutput = (engine: string, output: Output, why: string) => afterRequests(() => levels(engine), { message: why }).toEqual(levelsOf(output));
 
 const statusOf = (page: Page) => page.getByTestId("status");
 const executeOf = (page: Page) => page.getByRole("region", { name: "Execute", exact: true });
@@ -60,7 +65,7 @@ async function grandMasterDown(page: Page, percent: number, gone: () => boolean 
   const master = (await barControls(page)).getByRole("slider", { name: "Grand Master", exact: true });
   await master.focus();
   await master.press("PageDown");
-  await expect.poll(async () => gone() || (await statusOf(page).textContent()) !== "connected" || (await master.getAttribute("aria-valuenow")) === String(percent)).toBe(true);
+  await untilPage(page, async () => gone() || (await statusOf(page).textContent()) !== "connected" || (await master.getAttribute("aria-valuenow")) === String(percent), [faults, "fault"]);
 }
 
 /** What Execute, the options of Cue stack 1 and Lock show now, read at once. Each part of Execute gives one of these values. */
@@ -267,6 +272,7 @@ async function through(page: Page, engine: string) {
     toDesk = (text) => desk.send(text);
     desk.onClose(() => {
       closed += 1;
+      faults.emit("fault");
     });
     server.onMessage((message) => {
       const reply: unknown = JSON.parse(String(message));
@@ -359,7 +365,10 @@ const OUTPUT_PARTS: Array<{ part: string; bad: string; readers: string[]; spoil:
 for (const { part, bad, readers, spoil } of OUTPUT_PARTS) {
   test(`a bad ${part} (${bad}) in a reply of the engine shows a fault in ${readers.length === 0 ? "no view" : readers.join(", ")} only: no error, the status stays connected, each view keeps its last good values, a press in Execute sets the DMX output, and a good ${part} removes the fault`, { tag: ["@OUTPUT-PART-FAULT"] }, async ({ page, engine: ENGINE, adapters, network, clock }) => {
     const errors: string[] = [];
-    page.on("pageerror", (error) => errors.push(error.message));
+    page.on("pageerror", (error) => {
+      errors.push(error.message);
+      faults.emit("fault");
+    });
     const device = await network.plug("Strip");
     const widget = await plugWidget(adapters, "EN000001");
     try {
@@ -393,7 +402,7 @@ for (const { part, bad, readers, spoil } of OUTPUT_PARTS) {
       await master.press("PageDown");
       // A bad state keeps the last good level in the Grand Master: its fault in Execute shows that the desk took the reply.
       const took = async () => (readers.includes("Execute") ? (await executeOf(page).getByRole("alert").count()) === 1 : (await master.getAttribute("aria-valuenow")) === "90");
-      await expect.poll(async () => errors.length > 0 || desk.closed() > 0 || (await statusOf(page).textContent()) !== "connected" || (await took())).toBe(true);
+      await untilPage(page, async () => errors.length > 0 || desk.closed() > 0 || (await statusOf(page).textContent()) !== "connected" || (await took()), [faults, "fault"]);
       await expectKept(`a bad ${part} makes no error and no new connection`);
       await expectStatusColour(statusOf(page), "neutral", `a bad ${part}`);
       await expectFaultsIn(page, readers, `a bad ${part} shows a fault in ${readers.join(", ") || "no view"} only`);
@@ -555,7 +564,7 @@ async function rig(page: Page) {
 
 /** The dimmer channels of the output: the Mover on 1/6 and 1/14, and the UV wash on 1/27. The colour and position channels of the Mover change with the programmer, so the test does not read them. */
 const expectDimmers = (engine: string, mover: number, uv: number, why: string) =>
-  expect.poll(async () => { const { spot, wash, uv: at27 } = await levels(engine); return { spot, wash, uv: at27 }; }, { message: why }).toEqual({ spot: mover, wash: mover, uv });
+  afterRequests(async () => { const { spot, wash, uv: at27 } = await levels(engine); return { spot, wash, uv: at27 }; }, { message: why }).toEqual({ spot: mover, wash: mover, uv });
 
 /** A part of the rig and the programmer: the views that read it, what the engine sends when the part does not change, the press that makes the engine send a good value, and what the desk shows then. */
 interface Good {
@@ -715,7 +724,10 @@ for (const { part, bad, value, via } of PROGRAMMER_PARTS) {
   const where = via === undefined ? "in a reply of the engine" : "in a reply of the engine after the first";
   test(`a bad ${part} (${bad}) ${where} shows a fault in ${readers.join(", ")} only: no error, the status stays connected, each view keeps its last good values, the Grand Master and Execute set the DMX output, and a good ${part} removes the fault`, { tag: ["@PROGRAMMER-PART-FAULT"] }, async ({ page, engine: ENGINE }) => {
     const errors: string[] = [];
-    page.on("pageerror", (error) => errors.push(error.message));
+    page.on("pageerror", (error) => {
+      errors.push(error.message);
+      faults.emit("fault");
+    });
     const udp = createSocket("udp4");
     await new Promise<void>((bound) => udp.bind(0, "127.0.0.1", bound));
     try {
@@ -1015,7 +1027,10 @@ for (const { part, bad, readers, spoil, perFrame } of FIRST_PARTS) {
   const { seed = () => [], main, seen, also = [], again = [], fadeOut = 0 } = SHOWS[part];
   test(`a bad ${part} (${bad}) in the first reply of the engine: the desk connects, the views that read it show a fault in ${readers.join(", ") || "no view"} only and no old value, the other views are live and set the DMX output, and a good ${part} removes the fault`, { tag: ["@FIRST-PICTURE-FAULT"] }, async ({ page, context, engine: ENGINE, adapters, network, clock }) => {
     const errors: string[] = [];
-    page.on("pageerror", (error) => errors.push(error.message));
+    page.on("pageerror", (error) => {
+      errors.push(error.message);
+      faults.emit("fault");
+    });
     const device = await network.plug("Strip");
     const widget = await plugWidget(adapters, "EN000001");
     try {
@@ -1037,14 +1052,17 @@ for (const { part, bad, readers, spoil, perFrame } of FIRST_PARTS) {
 
       // The second desk gets the bad part in its first reply. It has no picture before. It connects, and the status stays connected.
       const second = await context.newPage();
-      second.on("pageerror", (error) => errors.push(error.message));
+      second.on("pageerror", (error) => {
+        errors.push(error.message);
+        faults.emit("fault");
+      });
       const desk = await through(second, ENGINE);
       const now = await query(ENGINE);
       desk.first((reply) => spoil(reply, now, look));
       if (perFrame) desk.corrupt((reply) => spoil(reply, now, look));
       await second.goto(address);
       const plus = barOf(second).getByRole("button", { name: "+", exact: true });
-      await expect.poll(async () => (await statusOf(second).textContent()) === "unreadable reply" || (await plus.getAttribute("aria-disabled")) !== "true").toBe(true);
+      await untilPage(second, async () => (await statusOf(second).textContent()) === "unreadable reply" || (await plus.getAttribute("aria-disabled")) !== "true");
       /** The desk has no error, its one connection, and the status connected. The reads do not wait. */
       const expectKept = async (why: string) => expect({ errors, opened: desk.opened(), closed: desk.closed(), status: await statusOf(second).textContent() }, why).toEqual({ errors: [], opened: 1, closed: 0, status: "connected" });
       const gone = () => errors.length > 0 || desk.closed() > 0;
@@ -1092,7 +1110,7 @@ for (const { part, bad, readers, spoil, perFrame } of FIRST_PARTS) {
         expect(await master.getAttribute("aria-valuenow"), `the Grand Master shows the level of the engine after a bad ${part}`).toBe("90");
         await master.focus();
         await master.press("PageDown");
-        await expect.poll(async () => gone() || (await statusOf(second).textContent()) !== "connected" || (await master.getAttribute("aria-valuenow")) === "80").toBe(true);
+        await untilPage(second, async () => gone() || (await statusOf(second).textContent()) !== "connected" || (await master.getAttribute("aria-valuenow")) === "80", [faults, "fault"]);
         await expectDimmers(ENGINE, 204, 0, `the Grand Master at 80% sets the DMX output after a bad ${part}`);
       }
       await expectKept(`a bad ${part}: the presses make no error and no new connection`);
@@ -1104,7 +1122,7 @@ for (const { part, bad, readers, spoil, perFrame } of FIRST_PARTS) {
       await accepts(ENGINE, { SetMaster: { level: 179 } });
       for (const desker of [page, second]) {
         const master = await GRAND_MASTER(desker);
-        await expect.poll(async () => gone() || (await statusOf(second).textContent()) !== "connected" || (await master.getAttribute("aria-valuenow")) === "70").toBe(true);
+        await untilPage(second, async () => gone() || (await statusOf(second).textContent()) !== "connected" || (await master.getAttribute("aria-valuenow")) === "70", [faults, "fault"]);
       }
       await expectKept(`a good ${part} makes no error and no new connection`);
       await expectFaultsIn(second, [], `a good ${part} removes the fault`);
@@ -1128,17 +1146,21 @@ for (const { part, bad, readers, spoil, perFrame } of FIRST_PARTS) {
 for (const text of ["not json", '{"Picture": null}']) {
   test(`a message that is not a reply (${text}) shows unreadable reply: the desk closes the connection, shows no fault, and its controls do not work`, { tag: ["@FIRST-PICTURE-FAULT"] }, async ({ page, engine: ENGINE }) => {
     const errors: string[] = [];
-    page.on("pageerror", (error) => errors.push(error.message));
+    page.on("pageerror", (error) => {
+      errors.push(error.message);
+      faults.emit("fault");
+    });
     let closed = 0;
     await page.routeWebSocket(`ws://${ENGINE}/api`, (desk) => {
       desk.onClose(() => {
         closed += 1;
+        faults.emit("fault");
       });
       desk.onMessage(() => desk.send(text));
     });
     await page.goto(`/?engine=ws://${ENGINE}/api`);
-    await expect.poll(async () => (await statusOf(page).textContent()) === "unreadable reply").toBe(true);
-    await expect.poll(() => closed).toBeGreaterThan(0);
+    await untilPage(page, async () => (await statusOf(page).textContent()) === "unreadable reply");
+    await afterEmitted(faults, "fault", () => closed).toBeGreaterThan(0);
     await expectStatusColour(statusOf(page), "red", `the message ${text}`);
     expect({ errors, faults: await page.getByRole("alert").count() }, `the message ${text} makes no error and no fault`).toEqual({ errors: [], faults: 0 });
     const master = await GRAND_MASTER(page);

@@ -650,6 +650,15 @@ export function sentLevels(first: number, bytes: number[]): ChannelLevel[] {
   return litChannels(frame).map((channel) => ({ ...channel, universe: channel.universe + first - 1 }));
 }
 
+/**
+ * The engine frame of the picture that the page shows. Each open debug cell shows the picture at which its answer was asked, so the page shows the oldest of them.
+ * It shows no frame while a debug cell waits for its first answer: the result is undefined.
+ */
+export function shownFrame(picture: number, cells: ReadonlyArray<number | undefined>): number | undefined {
+  const answered = cells.filter((cell): cell is number => cell !== undefined);
+  return answered.length < cells.length ? undefined : Math.min(picture, ...answered);
+}
+
 /** What the debug mode of an output shows: "1/1 255 · 1/3 40". */
 export function sentText(first: number, bytes: number[]): string {
   if (bytes.length === 0) return "No values sent yet";

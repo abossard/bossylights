@@ -1,3 +1,4 @@
+import { EventEmitter } from "node:events";
 import { expect, test } from "../engine";
 import type { Locator, Page } from "@playwright/test";
 import { createSocket } from "node:dgram";
@@ -6,6 +7,7 @@ import { send, sent } from "../api";
 import { expectFade, timeOf, type Checked, type Recording } from "../checks";
 import type { Frame } from "../frames";
 import { barControls, expectDeskEdge, expectHeldThumbs, expectPinkText, expectRedButton, useLayout } from "../layout";
+import { afterAnswered, afterEmitted, afterEngine } from "../settled";
 
 const OUTPUT = 12;
 
@@ -56,7 +58,7 @@ async function expectLit(debug: Locator, lit: Lit) {
 
 /** Checks the output at `engine` and the debug mode in the UI: `lit`. */
 async function expectOutput(engine: string, debug: Locator, lit: Lit) {
-  await expect.poll(() => litAt(engine)).toEqual({ first: 1, full: true, lit });
+  await afterEngine(() => litAt(engine)).toEqual({ first: 1, full: true, lit });
   await expectLit(debug, lit);
 }
 
@@ -655,6 +657,7 @@ function fadeOutChecks(recording: Recording, device: string, before: number, cue
 async function slowConnection(page: Page, engine: string) {
   let armed = false;
   let held: (() => void)[] | undefined;
+  const events = new EventEmitter();
   await page.routeWebSocket(`ws://${engine}/api`, (desk) => {
     const server = desk.connectToServer();
     server.onMessage((message) => {
@@ -662,7 +665,10 @@ async function slowConnection(page: Page, engine: string) {
       const object = typeof reply === "object" && reply !== null;
       const forward = () => desk.send(message);
       if (held && !(object && ("Picture" in reply || "Changed" in reply || "Health" in reply))) held.push(forward);
-      else if (armed && object && "Why" in reply) [armed, held] = [false, [forward]];
+      else if (armed && object && "Why" in reply) {
+        [armed, held] = [false, [forward]];
+        events.emit("held");
+      }
       else forward();
     });
   });
@@ -671,6 +677,8 @@ async function slowConnection(page: Page, engine: string) {
       armed = true;
     },
     holding: () => held !== undefined,
+    /** The event `held`: the connection holds back an answer. */
+    events,
     release: () => {
       const answers = held ?? [];
       held = undefined;
@@ -944,9 +952,10 @@ test("record Cue stack 1 with three cues, Cue 1 at the colour palette Orange, Cu
       // asks again for the picture that came in the meantime, so it gives its home line with no new press and no new engine frame.
       slow.hold();
       await clock.advance(100);
-      await expect.poll(slow.holding).toBe(true);
+      await afterEmitted(slow.events, "held", slow.holding).toBe(true);
       await advanceTo(at + FADE_OUT_MS + 500);
-      await expect.poll(() => litAt(ENGINE)).toEqual({ first: 1, full: true, lit: REST });
+      // The connection of the page holds an answer: the page has an open request, so the wait is for the answer of the engine to each command of the test only.
+      await afterAnswered(() => litAt(ENGINE)).toEqual({ first: 1, full: true, lit: REST });
       const ended = await clock.now();
       slow.release();
       await expect(why.getByText(HOME_LINE, { exact: true })).toHaveCount(1);

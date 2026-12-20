@@ -4,6 +4,7 @@ import { send, sent } from "../api";
 import { expectFade, expectNoDroppedFrames, expectValue, frameAfter, timeOf, type Checked, type Recording } from "../checks";
 import type { Frame } from "../frames";
 import { barControls, expectHeldThumbs, useLayout } from "../layout";
+import { afterEngine } from "../settled";
 
 const OUTPUT = 1;
 /** The output sends 60 frames each second: the time between 2 frames, in milliseconds. */
@@ -93,7 +94,7 @@ async function expectLit(debug: Locator, lit: Lit) {
 
 /** Checks the output at `engine` and the debug mode in the UI: `lit`. */
 async function expectOutput(engine: string, debug: Locator, lit: Lit) {
-  await expect.poll(() => litAt(engine)).toEqual({ first: 1, full: true, lit });
+  await afterEngine(() => litAt(engine)).toEqual({ first: 1, full: true, lit });
   await expectLit(debug, lit);
 }
 

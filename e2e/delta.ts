@@ -1,6 +1,7 @@
 // The delta check of a workflow test that reads the DMX output (FRAME-DELTA, DECISIONS.md "The delta rule").
 // A test compares only the channels that an action changes, before and after the action. It does not compare each lit channel of the frame.
 import { expect, type Locator } from "@playwright/test";
+import { settled } from "./settled";
 
 /** Each channel that is not 0, with its value, for example { "1/21": 5 }. */
 export type Lit = Record<string, number>;
@@ -13,15 +14,13 @@ export function changes(before: Lit, after: Lit): Lit {
 
 /**
  * Checks the debug mode of an output in the UI: each channel of `changed` shows its value. The debug mode shows no entry for a channel with the value 0.
- * The UI reads the output after the engine frame, so the check waits until the UI shows the values.
+ * The UI reads the output after the engine frame, so the check waits for the event "the page shows the picture of the last frame" (`settled`), then reads the debug cells one time.
  */
 export async function expectShown(debug: Locator, changed: Lit) {
-  await expect
-    .poll(() =>
-      debug.locator("[data-channel]").evaluateAll((spans, channels) => {
-        const shown = new Map(spans.map((span) => [span.getAttribute("data-channel"), Number(span.getAttribute("data-value"))]));
-        return Object.fromEntries(channels.map((channel) => [channel, shown.get(channel) ?? 0]));
-      }, Object.keys(changed)),
-    )
-    .toEqual(changed);
+  await settled(debug.page());
+  const shown = await debug.locator("[data-channel]").evaluateAll((spans, channels) => {
+    const cells = new Map(spans.map((span) => [span.getAttribute("data-channel"), Number(span.getAttribute("data-value"))]));
+    return Object.fromEntries(channels.map((channel) => [channel, cells.get(channel) ?? 0]));
+  }, Object.keys(changed));
+  expect(shown).toEqual(changed);
 }

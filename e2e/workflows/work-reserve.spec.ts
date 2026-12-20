@@ -1,3 +1,4 @@
+import { EventEmitter } from "node:events";
 import { expect, test } from "../engine";
 import type { Locator, Page } from "@playwright/test";
 import type { Value } from "../../ui/src/engine-api.ts";
@@ -6,6 +7,7 @@ import { expectFade, expectNoDroppedFrames, frameAfter } from "../checks";
 import { recordCommands, sentBy } from "../commands";
 import { changes, expectShown, type Lit } from "../delta";
 import { barControls, inLayout, useLayout } from "../layout";
+import { afterEmitted } from "../settled";
 
 const OUTPUT = 1;
 /** The output sends the universes 1 to 5: the fixtures of universe 1 and the 4 lines of the LED Matrix. */
@@ -187,8 +189,10 @@ async function execute(page: Page) {
  * The answer of the engine to each command of the page, in the order of arrival, for example "Accepted", "Grabbed", "Started" or "Refused WorkLimit".
  * The page gets these answers on its connection to the engine. Call it before the page opens the UI.
  */
-function answersOf(page: Page): string[] {
-  const answers: string[] = [];
+type Answers = string[] & { arrived: EventEmitter };
+
+function answersOf(page: Page): Answers {
+  const answers = Object.assign([] as string[], { arrived: new EventEmitter() });
   const commandAnswers = ["Accepted", "Patched", "Started", "Grabbed", "Stopping", "Failed"];
   page.on("websocket", (socket) =>
     socket.on("framereceived", ({ payload }) => {
@@ -206,26 +210,27 @@ function answersOf(page: Page): string[] {
           answers.push(`Refused ${typeof reason === "string" ? reason : JSON.stringify(reason)}`);
         } else if (commandAnswers.includes(kind)) answers.push(kind);
       }
+      answers.arrived.emit("answer");
     }),
   );
   return answers;
 }
 
 /** Runs `act` in the UI and waits for the answer of the engine to each command that the page sends. Gives these answers. */
-async function answered(page: Page, answers: string[], act: () => Promise<void>): Promise<string[]> {
+async function answered(page: Page, answers: Answers, act: () => Promise<void>): Promise<string[]> {
   const from = answers.length;
   const commands = await sentBy(page, act);
-  await expect.poll(() => answers.length).toBeGreaterThanOrEqual(from + commands.length);
+  await afterEmitted(answers.arrived, "answer", () => answers.length).toBeGreaterThanOrEqual(from + commands.length);
   return answers.slice(from);
 }
 
 /** Runs `act` in the UI. The engine refuses no command that the page sends. */
-async function taken(page: Page, answers: string[], act: () => Promise<void>) {
+async function taken(page: Page, answers: Answers, act: () => Promise<void>) {
   expect((await answered(page, answers, act)).filter((answer) => answer.startsWith("Refused"))).toEqual([]);
 }
 
 /** Presses `key` on the fader `fader`: the engine takes each command of the press, and the fader shows `value`. */
-async function pressOn(page: Page, answers: string[], fader: Locator, key: string, value: number) {
+async function pressOn(page: Page, answers: Answers, fader: Locator, key: string, value: number) {
   await fader.focus();
   await taken(page, answers, () => fader.press(key));
   await expect(fader).toHaveAttribute("aria-valuenow", String(value));

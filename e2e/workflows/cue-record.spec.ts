@@ -6,6 +6,7 @@ import type { Command } from "../../ui/src/engine-api.ts";
 import { query, request, send, sent } from "../api";
 import { changes, expectShown } from "../delta";
 import { barControls, expectHeldThumbs, expectPinkButton, inLayout, useLayout } from "../layout";
+import { afterEngine, afterFile, afterFrames } from "../settled";
 
 const OUTPUT = 12;
 /** The Mover of the garage rig (Q58) at 1/1 to 1/23: its intensity sets its two dimmer channels, Spot at 1/6 and Wash at 1/14. Its colour macro at 1/21 stays at 5. */
@@ -138,7 +139,7 @@ async function rigAt(engine: string): Promise<Lit> {
  */
 async function expectChanges(engine: string, clock: Clock, debugs: { one: Locator; lines: Locator }, before: Lit, changed: Lit, why: string): Promise<Lit> {
   await clock.advance(100);
-  await expect.poll(async () => changes(before, await rigAt(engine)), { message: why }).toEqual(changed);
+  await afterEngine(async () => changes(before, await rigAt(engine)), { message: why }).toEqual(changed);
   await inLayout(debugs.one.page(), "Outputs", async () => {
     await expectShown(debugs.one, inUniverseOne(changed));
     await expectShown(debugs.lines, inUniverseOne(changed, false));
@@ -353,7 +354,7 @@ test("press the group button Stage, set the intensity to full and press Record: 
   // The output of OUT-DDP, set before the item, in debug mode. The output is at rest.
   expect(await send(ENGINE, { SetOutput: { output: OUTPUT, kind: { Ddp: { address: to, color: "Rgbw" } }, universes: { first: 1, count: 1 }, rate: null } })).toBe("Accepted");
   const debug = await debugOf(page, to);
-  await expect.poll(() => levels(ENGINE)).toEqual({ first: 1, full: true, ...REST });
+  await afterEngine(() => levels(ENGINE)).toEqual({ first: 1, full: true, ...REST });
 
   // The group Stage of GROUP-MAKE: select the Mover and the UV wash, type the name Stage and store the group. Then clear the selection.
   await useLayout(page, "Programmer");
@@ -373,8 +374,8 @@ test("press the group button Stage, set the intensity to full and press Record: 
   // Press the group button Stage and set the intensity to full: 255 at 1/6, 1/14 and 1/27. Each frame at the output gives the same values.
   await toggle(group, true);
   await intensityTo(page, 100);
-  await expect.poll(() => levels(ENGINE)).toEqual({ first: 1, full: true, ...FULL });
-  await expect.poll(() => frames().length > 0 && lookOf(frames().at(-1)!)).toEqual(FULL);
+  await afterEngine(() => levels(ENGINE)).toEqual({ first: 1, full: true, ...FULL });
+  await afterFrames(allFrames.log, () => frames().length > 0 && lookOf(frames().at(-1)!)).toEqual(FULL);
   await expectDebug(debug, 255);
 
   // PROGRAMMER-PINK: the programmer holds the intensity of Stage, so the Intensity fader has a pink thumb. It holds no pan, tilt or colour, so these faders of the Mover have a paper thumb.
@@ -404,26 +405,26 @@ test("press the group button Stage, set the intensity to full and press Record: 
   await clock.advance(100);
   expect(frames().length).toBeGreaterThan(released);
   expect(frames().slice(atRecord).map(lookOf).filter((look) => JSON.stringify(look) !== JSON.stringify(FULL))).toEqual([]);
-  await expect.poll(() => levels(ENGINE)).toEqual({ first: 1, full: true, ...FULL });
+  await afterEngine(() => levels(ENGINE)).toEqual({ first: 1, full: true, ...FULL });
   await expectDebug(debug, 255);
 
   // A Release in the programmer leaves the values of the cue at the output. The desk does not refuse it.
   await useLayout(page, "Programmer");
   await (await barControls(page)).getByRole("button", { name: "Release", exact: true }).click();
   await expect(programmer.getByRole("alert")).toHaveCount(0);
-  await expect.poll(() => levels(ENGINE)).toEqual({ first: 1, full: true, ...FULL });
+  await afterEngine(() => levels(ENGINE)).toEqual({ first: 1, full: true, ...FULL });
   await expectDebug(debug, 255);
 
   // The programmer has priority over the cue stack: Stage at 50% gives 128 at 1/6, 1/14 and 1/27.
   await intensityTo(page, 50);
-  await expect.poll(() => levels(ENGINE)).toEqual({ first: 1, full: true, ...HALF });
+  await afterEngine(() => levels(ENGINE)).toEqual({ first: 1, full: true, ...HALF });
   await expectDebug(debug, 128);
   await useLayout(page, "Programmer");
   await expectHeldThumbs(programmer, { Intensity: true }, "while the programmer holds Intensity 50% over Cue stack 1");
 
   // Release: the cue stack below gets control again, and the output gives the 255 of the cue. The Intensity fader shows 0, and its thumb is not pink.
   await (await barControls(page)).getByRole("button", { name: "Release", exact: true }).click();
-  await expect.poll(() => levels(ENGINE)).toEqual({ first: 1, full: true, ...FULL });
+  await afterEngine(() => levels(ENGINE)).toEqual({ first: 1, full: true, ...FULL });
   await expectDebug(debug, 255);
   await useLayout(page, "Programmer");
   await expect(intensity).toHaveAttribute("aria-valuenow", "0");
@@ -440,7 +441,7 @@ test("press the group button Stage, set the intensity to full and press Record: 
   await useLayout(page, "Programmer");
   await intensity.focus();
   await intensity.press("Home");
-  await expect.poll(() => levels(ENGINE)).toEqual({ first: 1, full: true, ...REST });
+  await afterEngine(() => levels(ENGINE)).toEqual({ first: 1, full: true, ...REST });
   await expectDebug(debug, 0);
   await useLayout(page, "Programmer");
   await expect(intensity).toHaveAttribute("aria-valuenow", "0");
@@ -448,7 +449,7 @@ test("press the group button Stage, set the intensity to full and press Record: 
 
   // Release takes the pink away and gives the output of before: the 255 of the cue.
   await (await barControls(page)).getByRole("button", { name: "Release", exact: true }).click();
-  await expect.poll(() => levels(ENGINE)).toEqual({ first: 1, full: true, ...FULL });
+  await afterEngine(() => levels(ENGINE)).toEqual({ first: 1, full: true, ...FULL });
   await expectDebug(debug, 255);
   await useLayout(page, "Programmer");
   await expectHeldThumbs(programmer, { Intensity: false }, "after Release of Intensity 0%");
@@ -478,24 +479,24 @@ test("press the group button Stage, set the intensity to full and press Record: 
 
   // Press the button: the cue stack stops, and its channels go back to the home value. The output is at rest again: 0 at 1/6, 1/14 and 1/27, 5 at 1/21.
   await toggle(first, false);
-  await expect.poll(() => levels(ENGINE)).toEqual({ first: 1, full: true, ...REST });
+  await afterEngine(() => levels(ENGINE)).toEqual({ first: 1, full: true, ...REST });
   await expectDebug(debug, 0);
-  await expect.poll(() => frames().length > 0 && lookOf(frames().at(-1)!)).toEqual(REST);
+  await afterFrames(allFrames.log, () => frames().length > 0 && lookOf(frames().at(-1)!)).toEqual(REST);
 
   // Press it again: the cue stack starts, and the output sends the values of the cue, 255 at 1/6, 1/14 and 1/27.
   await useLayout(page, "Show");
   await toggle(first, true);
-  await expect.poll(() => levels(ENGINE)).toEqual({ first: 1, full: true, ...FULL });
+  await afterEngine(() => levels(ENGINE)).toEqual({ first: 1, full: true, ...FULL });
   await expectDebug(debug, 255);
 
   // Stop Cue stack 1 again. Then program a second cue: Stage at 50% gives 128 at 1/6, 1/14 and 1/27.
   await useLayout(page, "Show");
   await toggle(first, false);
-  await expect.poll(() => levels(ENGINE)).toEqual({ first: 1, full: true, ...REST });
+  await afterEngine(() => levels(ENGINE)).toEqual({ first: 1, full: true, ...REST });
   await useLayout(page, "Programmer");
   if ((await group.getAttribute("aria-pressed")) !== "true") await toggle(group, true);
   await intensityTo(page, 50);
-  await expect.poll(() => levels(ENGINE)).toEqual({ first: 1, full: true, ...HALF });
+  await afterEngine(() => levels(ENGINE)).toEqual({ first: 1, full: true, ...HALF });
 
   // Press Record: the desk stores the cue in the new cue stack "Cue stack 2", and Execute gets its button. The new cue stack runs, so its button is pressed.
   // Cue stack 1 stays stopped. The output does not change: 128 at 1/6, 1/14 and 1/27.
@@ -509,34 +510,34 @@ test("press the group button Stage, set the intensity to full and press Record: 
   await expect(first).toHaveAttribute("aria-pressed", "false");
   await useLayout(page, "Programmer");
   await expect(intensity).toHaveAttribute("aria-valuenow", "0");
-  await expect.poll(() => levels(ENGINE)).toEqual({ first: 1, full: true, ...HALF });
+  await afterEngine(() => levels(ENGINE)).toEqual({ first: 1, full: true, ...HALF });
   await expectDebug(debug, 128);
 
   // Press the button of Cue stack 2: it stops, and the output is at rest.
   await useLayout(page, "Show");
   await toggle(second, false);
-  await expect.poll(() => levels(ENGINE)).toEqual({ first: 1, full: true, ...REST });
+  await afterEngine(() => levels(ENGINE)).toEqual({ first: 1, full: true, ...REST });
   await expectDebug(debug, 0);
 
   // Each button plays its own cue: Cue stack 1 gives 255, and a second press stops it.
   await toggle(first, true);
-  await expect.poll(() => levels(ENGINE)).toEqual({ first: 1, full: true, ...FULL });
+  await afterEngine(() => levels(ENGINE)).toEqual({ first: 1, full: true, ...FULL });
   await expectDebug(debug, 255);
   await useLayout(page, "Show");
   await expect(second).toHaveAttribute("aria-pressed", "false");
   await toggle(first, false);
-  await expect.poll(() => levels(ENGINE)).toEqual({ first: 1, full: true, ...REST });
+  await afterEngine(() => levels(ENGINE)).toEqual({ first: 1, full: true, ...REST });
   await expectDebug(debug, 0);
 
   // Cue stack 2 gives 128 again, and a second press stops it.
   await useLayout(page, "Show");
   await toggle(second, true);
-  await expect.poll(() => levels(ENGINE)).toEqual({ first: 1, full: true, ...HALF });
+  await afterEngine(() => levels(ENGINE)).toEqual({ first: 1, full: true, ...HALF });
   await expectDebug(debug, 128);
   await toggle(second, false);
-  await expect.poll(() => levels(ENGINE)).toEqual({ first: 1, full: true, ...REST });
+  await afterEngine(() => levels(ENGINE)).toEqual({ first: 1, full: true, ...REST });
   await expectDebug(debug, 0);
-  await expect.poll(() => frames().length > 0 && lookOf(frames().at(-1)!)).toEqual(REST);
+  await afterFrames(allFrames.log, () => frames().length > 0 && lookOf(frames().at(-1)!)).toEqual(REST);
 
   // CUE-MANY-FIXTURES: store the group Front with the Ball and the Strobe. Then clear the selection.
   await useLayout(page, "Programmer");
@@ -583,7 +584,7 @@ test("press the group button Stage, set the intensity to full and press Record: 
   await expectHeldThumbs(programmer, { Intensity: true, Pan: true, Tilt: true, Red: false, Green: false, Blue: false }, "while the programmer holds the intensity and the position of the Mover");
 
   // The output sends each value of the programmer, and the UI shows them in the debug mode.
-  await expect.poll(() => litAt(ENGINE)).toEqual({ first: 1, full: true, lit: MANY });
+  await afterEngine(() => litAt(ENGINE)).toEqual({ first: 1, full: true, lit: MANY });
   await expectLit(debug, MANY);
 
   // Press Record: the desk stores the cue in the new cue stack "Cue stack 3", and Execute gets its button. Cue stack 3 runs, so its button is pressed.
@@ -606,19 +607,19 @@ test("press the group button Stage, set the intensity to full and press Record: 
   await clock.advance(100);
   expect(frames().length).toBeGreaterThan(recorded);
   expect(frames().slice(atMany).map(litOf).filter((lit) => !isDeepStrictEqual(lit, MANY))).toEqual([]);
-  await expect.poll(() => litAt(ENGINE)).toEqual({ first: 1, full: true, lit: MANY });
+  await afterEngine(() => litAt(ENGINE)).toEqual({ first: 1, full: true, lit: MANY });
   await expectLit(debug, MANY);
 
   // Press the button of Cue stack 3: it stops. The programmer holds no value, so each channel goes back to its home value: only 5 at 1/21.
   await useLayout(page, "Show");
   await toggle(third, false);
-  await expect.poll(() => litAt(ENGINE)).toEqual({ first: 1, full: true, lit: { "1/21": 5 } });
+  await afterEngine(() => litAt(ENGINE)).toEqual({ first: 1, full: true, lit: { "1/21": 5 } });
   await expectLit(debug, { "1/21": 5 });
 
   // Press it again: the output sends each value of the cue.
   await useLayout(page, "Show");
   await toggle(third, true);
-  await expect.poll(() => litAt(ENGINE)).toEqual({ first: 1, full: true, lit: MANY });
+  await afterEngine(() => litAt(ENGINE)).toEqual({ first: 1, full: true, lit: MANY });
   await expectLit(debug, MANY);
 
   // Record stored only the changed attributes (M7). The cue holds no position of the Ball and no colour of the Mover,
@@ -626,16 +627,16 @@ test("press the group button Stage, set the intensity to full and press Record: 
   await homeTo(page, 31, "Ball", "Pan", 64);
   await homeTo(page, 1, "Mover", "Red", 40);
   const homed: Lit = { ...MANY, "1/16": 40, "1/31": 64 };
-  await expect.poll(() => litAt(ENGINE)).toEqual({ first: 1, full: true, lit: homed });
+  await afterEngine(() => litAt(ENGINE)).toEqual({ first: 1, full: true, lit: homed });
   await expectLit(debug, homed);
 
   // Press the button of Cue stack 3: it stops, and the output sends only the home values: 40 at 1/16, 5 at 1/21 and 64 at 1/31.
   await useLayout(page, "Show");
   await toggle(third, false);
   const rest = HOMED;
-  await expect.poll(() => litAt(ENGINE)).toEqual({ first: 1, full: true, lit: rest });
+  await afterEngine(() => litAt(ENGINE)).toEqual({ first: 1, full: true, lit: rest });
   await expectLit(debug, rest);
-  await expect.poll(() => frames().length > 0 && litOf(frames().at(-1)!)).toEqual(rest);
+  await afterFrames(allFrames.log, () => frames().length > 0 && litOf(frames().at(-1)!)).toEqual(rest);
 
   // CUE-WHEEL-COLOUR: a tap on the Mover starts a new selection. Intensity full, Green 80% and Blue 100%. The colour wheel has no such colour,
   // so it goes to the nearest colour, Light blue: 108 at 1/8. The desk does not refuse the colour.
@@ -645,7 +646,7 @@ test("press the group button Stage, set the intensity to full and press Record: 
   await faderTo(programmer, "Green", 80);
   await faderTo(programmer, "Blue", 100);
   await expect(programmer.getByRole("alert")).toHaveCount(0);
-  await expect.poll(() => litAt(ENGINE)).toEqual({ first: 1, full: true, lit: LIGHT_BLUE });
+  await afterEngine(() => litAt(ENGINE)).toEqual({ first: 1, full: true, lit: LIGHT_BLUE });
   await expectLit(debug, LIGHT_BLUE);
 
   // PROGRAMMER-PINK: the programmer holds the intensity and the colour of the Mover, and no position. Red has a pink thumb at 0%, with Green and Blue.
@@ -654,7 +655,7 @@ test("press the group button Stage, set the intensity to full and press Record: 
 
   // Release: the thumbs are not pink, and the output is the same as before the programmer held the values: only the home values. The intensity goes back to full for the next colour.
   await (await barControls(page)).getByRole("button", { name: "Release", exact: true }).click();
-  await expect.poll(() => litAt(ENGINE)).toEqual({ first: 1, full: true, lit: HOMED });
+  await afterEngine(() => litAt(ENGINE)).toEqual({ first: 1, full: true, lit: HOMED });
   await expectLit(debug, HOMED);
   await useLayout(page, "Programmer");
   await expectHeldThumbs(programmer, { Intensity: false, Pan: false, Tilt: false, Red: false, Green: false, Blue: false }, "after Release of the colour of the Mover");
@@ -665,7 +666,7 @@ test("press the group button Stage, set the intensity to full and press Record: 
   await faderTo(programmer, "Green", 60);
   await faderTo(programmer, "Blue", 0);
   await expect(programmer.getByRole("alert")).toHaveCount(0);
-  await expect.poll(() => litAt(ENGINE)).toEqual({ first: 1, full: true, lit: ORANGE });
+  await afterEngine(() => litAt(ENGINE)).toEqual({ first: 1, full: true, lit: ORANGE });
   await expectLit(debug, ORANGE);
 
   // Press Record: the desk stores the cue in the new cue stack "Cue stack 4", and Cue stack 4 runs. The programmer clears the selection (A 17).
@@ -686,32 +687,32 @@ test("press the group button Stage, set the intensity to full and press Record: 
   await clock.advance(100);
   expect(frames().length).toBeGreaterThan(wheeled);
   expect(frames().slice(atWheel).map(litOf).filter((lit) => !isDeepStrictEqual(lit, ORANGE))).toEqual([]);
-  await expect.poll(() => litAt(ENGINE)).toEqual({ first: 1, full: true, lit: ORANGE });
+  await afterEngine(() => litAt(ENGINE)).toEqual({ first: 1, full: true, lit: ORANGE });
   await expectLit(debug, ORANGE);
 
   // Press the button of Cue stack 4: it stops, and the output sends only the home values. The colour wheel goes back to 0 at 1/8.
   await useLayout(page, "Show");
   await toggle(fourth, false);
-  await expect.poll(() => litAt(ENGINE)).toEqual({ first: 1, full: true, lit: rest });
+  await afterEngine(() => litAt(ENGINE)).toEqual({ first: 1, full: true, lit: rest });
   await expectLit(debug, rest);
 
   // Press it again: the button plays the cue, and the colour wheel goes to the slot of Orange again, 36 at 1/8.
   await useLayout(page, "Show");
   await toggle(fourth, true);
-  await expect.poll(() => litAt(ENGINE)).toEqual({ first: 1, full: true, lit: ORANGE });
+  await afterEngine(() => litAt(ENGINE)).toEqual({ first: 1, full: true, lit: ORANGE });
   await expectLit(debug, ORANGE);
-  await expect.poll(() => frames().length > 0 && litOf(frames().at(-1)!)).toEqual(ORANGE);
+  await afterFrames(allFrames.log, () => frames().length > 0 && litOf(frames().at(-1)!)).toEqual(ORANGE);
 
   // STEP-REMOVE: the engine has no step. It refuses the old command PutStep, which the type Command no longer has, and the output does not change.
   const oldStep = { PutStep: { look: SEQUENCE_LOOK, name: "Old step", step: { target: { Fixture: { fixture: 1 } }, values: { intensity: 65535 } } } } as unknown as Command;
   expect(await request(ENGINE, { Send: { command: oldStep } })).toEqual({ Refused: { reason: "NotACommand" } });
-  await expect.poll(() => litAt(ENGINE)).toEqual({ first: 1, full: true, lit: ORANGE });
+  await afterEngine(() => litAt(ENGINE)).toEqual({ first: 1, full: true, lit: ORANGE });
   await expectLit(debug, ORANGE);
 
   // Press the button of Cue stack 4: it stops, and the output sends only the home values.
   await useLayout(page, "Show");
   await toggle(fourth, false);
-  await expect.poll(() => litAt(ENGINE)).toEqual({ first: 1, full: true, lit: HOMED });
+  await afterEngine(() => litAt(ENGINE)).toEqual({ first: 1, full: true, lit: HOMED });
   await expectLit(debug, HOMED);
 
   // Store the group Side with the Strobe. Then clear the selection.
@@ -728,13 +729,13 @@ test("press the group button Stage, set the intensity to full and press Record: 
   const lookNamed = (name: string) => looks.find((look) => look.name === name)!.look;
   const oldSequence = { PutSequence: { look: SEQUENCE_LOOK, name: "Stage sequence", sequence: { items: [{ look: lookNamed("Cue stack 1") }] } } } as unknown as Command;
   expect(await request(ENGINE, { Send: { command: oldSequence } })).toEqual({ Refused: { reason: "NotACommand" } });
-  await expect.poll(() => litAt(ENGINE)).toEqual({ first: 1, full: true, lit: HOMED });
+  await afterEngine(() => litAt(ENGINE)).toEqual({ first: 1, full: true, lit: HOMED });
   await expectLit(debug, HOMED);
   // The engine has no look for the old sequence: no look has its number, its name or a sequence, and a start of its number gives a refusal.
   const after = (await query(ENGINE)).looks;
   expect(after.filter((look) => look.look === SEQUENCE_LOOK || look.name === "Stage sequence" || "sequence" in look)).toEqual([]);
   expect(await send(ENGINE, { StartLook: { look: SEQUENCE_LOOK } })).toEqual({ Refused: { reason: "NoSuchLook" } });
-  await expect.poll(() => litAt(ENGINE)).toEqual({ first: 1, full: true, lit: HOMED });
+  await afterEngine(() => litAt(ENGINE)).toEqual({ first: 1, full: true, lit: HOMED });
   await expectLit(debug, HOMED);
 
   // The Wave stays until FX-2D. It refers to a cue (no control in the desk makes it): the Wave on the group Side takes its colour from the cue of Cue stack 4 (A 21).
@@ -746,18 +747,18 @@ test("press the group button Stage, set the intensity to full and press Record: 
   await expect(execute.getByRole("grid").getByRole("button", { name: /^Cue stack/ })).toHaveCount(4);
   await expect(page.getByRole("button", { name: /Stage sequence|Side wave/ })).toHaveCount(0);
   await expect(page.getByText(/Stage sequence|Side wave/)).toHaveCount(0);
-  await expect.poll(() => litAt(ENGINE)).toEqual({ first: 1, full: true, lit: HOMED });
+  await afterEngine(() => litAt(ENGINE)).toEqual({ first: 1, full: true, lit: HOMED });
 
   // The Wave gives the Strobe the colour of the cue of Cue stack 4: 255 at 1/81 and 153 at 1/82. The cue has one colour, so the Wave does not change in time.
   const wave = await started(ENGINE, { StartLook: { look: WAVE_LOOK } });
-  await expect.poll(() => litAt(ENGINE)).toEqual({ first: 1, full: true, lit: WAVE });
+  await afterEngine(() => litAt(ENGINE)).toEqual({ first: 1, full: true, lit: WAVE });
   await expectLit(debug, WAVE);
   await useLayout(page, "Show");
   for (const button of [first, second, third, fourth]) await expect(button).toHaveAttribute("aria-pressed", "false");
   expect(await send(ENGINE, { StopLook: { play: wave } })).toBe("Accepted");
-  await expect.poll(() => litAt(ENGINE)).toEqual({ first: 1, full: true, lit: HOMED });
+  await afterEngine(() => litAt(ENGINE)).toEqual({ first: 1, full: true, lit: HOMED });
   await expectLit(debug, HOMED);
-  await expect.poll(() => frames().length > 0 && litOf(frames().at(-1)!)).toEqual(HOMED);
+  await afterFrames(allFrames.log, () => frames().length > 0 && litOf(frames().at(-1)!)).toEqual(HOMED);
 
   // RECORD-MODE: the second output sends the universes 2 to 5 of the LED Matrix to a second DDP device, in debug mode. The LED Matrix is dark, and universe 1 has only the home values.
   const matrix = await network.plug("Matrix");
@@ -966,8 +967,8 @@ test("press the group button Stage, set the intensity to full and press Record: 
   await expect(showFile.getByRole("textbox", { name: "New file on the engine", exact: true })).toHaveCount(0);
   await expect(showFile.getByRole("alert")).toHaveCount(0);
   await expect(showFile.getByRole("status")).toHaveText("Autosave on");
-  await expect.poll(() => existsSync(saved) && readFileSync(saved, "utf8").includes('"Cue stack 6"')).toBe(true);
-  await expect.poll(() => readFileSync(saved, "utf8").includes('"Cue stack 7"')).toBe(true);
+  await afterFile(saved, () => existsSync(saved) && readFileSync(saved, "utf8").includes('"Cue stack 6"')).toBe(true);
+  await afterFile(saved, () => readFileSync(saved, "utf8").includes('"Cue stack 7"')).toBe(true);
   const copy = testInfo.outputPath("record-option-opened.bossylights");
   copyFileSync(saved, copy);
   const again = await reopen(copy);
@@ -1042,7 +1043,7 @@ test("press the group button Stage, set the intensity to full and press Record: 
   await expect(showFile.getByRole("textbox", { name: "New file on the engine", exact: true })).toHaveCount(0);
   await expect(showFile.getByRole("alert")).toHaveCount(0);
   await expect(showFile.getByRole("status")).toHaveText("Autosave on");
-  await expect.poll(() => existsSync(followed) && readFileSync(followed, "utf8").includes('"Cue stack 7"')).toBe(true);
+  await afterFile(followed, () => existsSync(followed) && readFileSync(followed, "utf8").includes('"Cue stack 7"')).toBe(true);
   const followedCopy = testInfo.outputPath("group-follow-opened.bossylights");
   copyFileSync(followed, followedCopy);
   for (const output of [OUTPUT, MATRIX_OUTPUT]) expect(await send(again.engine, { RemoveOutput: { output } })).toBe("Accepted");

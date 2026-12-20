@@ -3,6 +3,7 @@ import type { OutputKind } from "../ui/src/engine-api.ts";
 import { send } from "./api";
 import { expect, test } from "./engine";
 import { useLayout } from "./layout";
+import { afterFrames } from "./settled";
 import type { Frame } from "./frames";
 import { plugWidget } from "./widget";
 
@@ -125,7 +126,7 @@ test.describe("with the real-time clock", () => {
     const device = await network.plug("Strip");
     await setOutput(engine, 1, { Ddp: { address: device.address, color: "Rgb" } }, "60");
     const before = device.frames();
-    await expect.poll(() => device.frames()).toBeGreaterThan(before);
+    await afterFrames(frames.log, () => device.frames()).toBeGreaterThan(before);
     await clock.advance(100);
     expect(frames().filter((frame) => frame.t !== undefined)).toEqual([]);
   });

@@ -4,6 +4,7 @@ import { copyFileSync, readFileSync } from "node:fs";
 import { isDeepStrictEqual } from "node:util";
 import { query, send, sent } from "../api";
 import { barControls, inLayout, toolsOf, useLayout } from "../layout";
+import { afterEngine, afterFile } from "../settled";
 
 const OUTPUT = 1;
 
@@ -56,7 +57,7 @@ async function expectLit(debug: Locator, lit: Lit) {
 
 /** Checks the output at `engine` and the debug mode in the UI: `lit`. */
 async function expectOutput(engine: string, debug: Locator, lit: Lit) {
-  await expect.poll(() => litAt(engine)).toEqual({ first: 1, full: true, lit });
+  await afterEngine(() => litAt(engine)).toEqual({ first: 1, full: true, lit });
   await expectLit(debug, lit);
 }
 
@@ -270,12 +271,12 @@ test("press Update in the programmer while it holds the intensity of the UV wash
 
     // Confirm: the desk stores each held value into its cue and closes the list. The output keeps the values, and the show file changes.
     await useLayout(page, "Programmer");
-    const saved = readFileSync(show, "utf8");
     await list.getByRole("button", { name: "Confirm", exact: true }).click();
     await expect(list).toHaveCount(0);
     await expect(programmer.getByRole("alert")).toHaveCount(0);
     await expectOutput(ENGINE, debug, lit(uv.dmx, blue.dmx));
-    await expect.poll(() => readFileSync(show, "utf8") !== saved).toBe(true);
+    const confirmed = (await query(ENGINE)).looks;
+    await afterFile(show, () => JSON.parse(readFileSync(show, "utf8")).looks).toEqual(confirmed);
     await expectUndoOn(page);
     const before = { uv: stored.uv[cue - 1], blue: stored.blue };
     stored.uv[cue - 1] = uv.dmx;
@@ -293,12 +294,12 @@ test("press Update in the programmer while it holds the intensity of the UV wash
     // Undo: the cue of Cue stack 1 and the cue of Cue stack 2 have their values from before this Update, and the output of the cues gives them. The show file changes again.
     // Then Cue stack 2 stops and starts again, and Go and Back go to the other cue and back: each cue gives its value from before this Update.
     if (undo) {
-      const updated = readFileSync(show, "utf8");
       await undoUpdate(page);
       stored.uv[cue - 1] = before.uv;
       stored.blue = before.blue;
       await expectOutput(ENGINE, debug, lit(stored.uv[cue - 1], stored.blue));
-      await expect.poll(() => readFileSync(show, "utf8") !== updated).toBe(true);
+      const undone = (await query(ENGINE)).looks;
+      await afterFile(show, () => JSON.parse(readFileSync(show, "utf8")).looks).toEqual(undone);
       await playCues(cue);
     }
   }
@@ -546,7 +547,7 @@ test("play a cue stack that refers to the colour palette Ocean and the position 
   await storePalette(page, "Store colour palette", REEF);
   await expect(paletteOf(page, "Colour palettes", REEF)).toHaveCount(1);
   await releaseBoth(page);
-  await expect.poll(() => readFileSync(show, "utf8").includes(`"${REEF}"`)).toBe(true);
+  await afterFile(show, () => readFileSync(show, "utf8").includes(`"${REEF}"`)).toBe(true);
 
   // A new engine opens a copy of the show file. All cue stacks stop, and the output is at rest. Each cue stack gives the same values as before.
   const copy = testInfo.outputPath("reopened.bossylights");

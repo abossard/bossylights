@@ -1,3 +1,4 @@
+import { EventEmitter } from "node:events";
 import { expect, test, type Clock } from "../engine";
 import type { Locator, Page } from "@playwright/test";
 import { createSocket } from "node:dgram";
@@ -10,6 +11,7 @@ import { commandsOf, recordCommands, sentBy } from "../commands";
 import type { Frame } from "../frames";
 import { checkLayout, expectDeskEdge, toolsOf, useLayout } from "../layout";
 import { readRecording } from "../virtualdj";
+import { afterEmitted, afterEngine, afterFile } from "../settled";
 
 const OUTPUT = 12;
 
@@ -50,13 +52,13 @@ async function expectLit(debug: Locator, lit: Lit) {
 
 /** Checks the output at `engine` and the debug mode in the UI: `lit`. */
 async function expectOutput(engine: string, debug: Locator, lit: Lit) {
-  await expect.poll(() => litAt(engine)).toEqual({ first: 1, full: true, lit });
+  await afterEngine(() => litAt(engine)).toEqual({ first: 1, full: true, lit });
   await expectLit(debug, lit);
 }
 
 /** Checks the output at `engine` while the operator holds a button. The desk cannot show the debug mode in the UI then, because a press on a layout button ends the hold. */
 async function expectHeld(engine: string, lit: Lit) {
-  await expect.poll(() => litAt(engine)).toEqual({ first: 1, full: true, lit });
+  await afterEngine(() => litAt(engine)).toEqual({ first: 1, full: true, lit });
 }
 
 /** Moves the Intensity fader to `percent`: from 100% down in steps of 10%. */
@@ -116,8 +118,8 @@ async function buttonAt(grid: Locator, column: number, row: number) {
 /** Checks which button a press at the centre of each cell hits: the cue stack of `covers`, or no button for "". */
 async function expectCovers(grid: Locator, covers: Array<[column: number, row: number, name: string]>) {
   for (const [column, row, name] of covers) {
-    if (name === "") await expect.poll(() => buttonAt(grid, column, row)).toBe("");
-    else await expect.poll(() => buttonAt(grid, column, row)).toMatch(named(name));
+    if (name === "") await afterEngine(() => buttonAt(grid, column, row)).toBe("");
+    else await afterEngine(() => buttonAt(grid, column, row)).toMatch(named(name));
   }
 }
 
@@ -359,7 +361,7 @@ test("Execute is a grid of 8 columns and 8 rows, and each new cue stack puts its
 
     // The engine saves in the background, and each save holds each change before it. Record puts the button in its cell in the same change (A 22),
     // so the show file that holds Cue stack 4 holds the cell of each button. The desk opens a copy of that show file in a new engine. The output is at rest.
-    await expect.poll(() => readFileSync(show, "utf8").includes('"Cue stack 4"')).toBe(true);
+    await afterFile(show, () => readFileSync(show, "utf8").includes('"Cue stack 4"')).toBe(true);
     const copy = testInfo.outputPath("reopened.bossylights");
     copyFileSync(show, copy);
     const AGAIN = await openShow(copy);
@@ -481,7 +483,7 @@ test("Execute is a grid of 8 columns and 8 rows, and each new cue stack puts its
     await expectOutput(AGAIN, debugAgain, REST);
 
     // The show file that holds Cue stack 5 holds each change before it. The desk opens a copy of that show file in a new engine. The output is at rest.
-    await expect.poll(() => readFileSync(copy, "utf8").includes('"Cue stack 5"')).toBe(true);
+    await afterFile(copy, () => readFileSync(copy, "utf8").includes('"Cue stack 5"')).toBe(true);
     const copyAgain = testInfo.outputPath("reopened-again.bossylights");
     copyFileSync(copy, copyAgain);
     const { engine: THIRD, clock: clockThird } = await reopen(copyAgain);
@@ -573,7 +575,7 @@ test("Execute is a grid of 8 columns and 8 rows, and each new cue stack puts its
     await expectPresses(execute, clockThird, THIRD, debugThird, NEW_BUTTON);
 
     // The show file that holds Cue stack 6 holds each setting before it. The desk opens a copy of that show file in a new engine. The output is at rest.
-    await expect.poll(() => readFileSync(copyAgain, "utf8").includes('"Cue stack 6"')).toBe(true);
+    await afterFile(copyAgain, () => readFileSync(copyAgain, "utf8").includes('"Cue stack 6"')).toBe(true);
     const copyFourth = testInfo.outputPath("reopened-presses.bossylights");
     copyFileSync(copyAgain, copyFourth);
     const { engine: FOURTH, clock: clockFourth } = await reopen(copyFourth);
@@ -807,12 +809,15 @@ async function subscribe(engine: string) {
     socket.onopen = opened;
     socket.onerror = failed;
   });
-  const changes: Changed[] = [];
+  const changes = Object.assign([] as Changed[], { arrived: new EventEmitter() });
   const pictured = new Promise<void>((pictured) => {
     socket.onmessage = (event) => {
       const reply: Reply = JSON.parse(String(event.data));
       if (typeof reply === "object" && "Picture" in reply) pictured();
-      if (typeof reply === "object" && "Changed" in reply) changes.push(reply.Changed);
+      if (typeof reply === "object" && "Changed" in reply) {
+        changes.push(reply.Changed);
+        changes.arrived.emit("change");
+      }
     };
   });
   socket.send(JSON.stringify("Subscribe"));
@@ -821,8 +826,8 @@ async function subscribe(engine: string) {
 }
 
 /** The parts that the first `Changed` of `changes` from `from` on with `locked` at `on` sends: each field of `PARTS` that is not null, with its value. */
-async function lockChange(changes: Changed[], from: number, on: boolean) {
-  await expect.poll(() => changes.slice(from).some((change) => change.locked === on)).toBe(true);
+async function lockChange(changes: Changed[] & { arrived: EventEmitter }, from: number, on: boolean) {
+  await afterEmitted(changes.arrived, "change", () => changes.slice(from).some((change) => change.locked === on)).toBe(true);
   const change = changes.slice(from).find((change) => change.locked === on)!;
   return Object.fromEntries(PARTS.flatMap((part) => (change[part] === null ? [] : [[part, change[part]]])));
 }
@@ -906,7 +911,7 @@ for (const locked of LOCKS) {
       await toggle(lock, true);
       expect(await lockChange(changed.changes, beforeLock, true)).toEqual({ locked: true });
       await expect(execute.getByRole("alert")).toHaveCount(0);
-      await expect.poll(() => litAt(ENGINE)).toEqual({ first: 1, full: true, lit: UV_FULL });
+      await afterEngine(() => litAt(ENGINE)).toEqual({ first: 1, full: true, lit: UV_FULL });
 
       // Press the free cell on column 3, row 2 to end the move. The desk refuses it, because Lock is on. Move is not on, and the button keeps its cell.
       await cellOf(grid, 3, 2).click();
@@ -1009,7 +1014,7 @@ const SOURCES: Source[] = ["Number", "Audio", "VirtualDJ"];
 async function operated(desk: StartDesk, act: () => Promise<void>) {
   const frames = (await query(desk.engine)).state.frame;
   const commands = await sentBy(desk.page, act);
-  await expect.poll(async () => (await query(desk.engine)).state.frame).toBeGreaterThanOrEqual(frames + commands.length);
+  await afterEngine(async () => (await query(desk.engine)).state.frame).toBeGreaterThanOrEqual(frames + commands.length);
   return commands;
 }
 
@@ -1423,7 +1428,7 @@ test("Each button has the choice Start in the options of its cue stack: Now, Bea
   expect(await tempo.count(), "Execute has the number field Tempo").toBe(1);
   await setField(tempo, 60);
   await expect(tempo).toHaveValue("60");
-  await expect.poll(async () => (await query(engine)).state.clock.bpm).toBe(60);
+  await afterEngine(async () => (await query(engine)).state.clock.bpm).toBe(60);
 
   // Each new button has Start Now.
   for (const name of ["Cue stack 1", "Cue stack 2"]) {
@@ -1483,7 +1488,7 @@ test("Each button has the choice Start in the options of its cue stack: Now, Bea
   await tapTwice(desk, tap);
   await expectSource(execute, "Number");
   expect((await query(engine)).state.clock.bpm, "two taps 25 frames apart with Number give 144 beats a minute").toBeCloseTo(144, 0);
-  await expect.poll(async () => Number(await tempo.inputValue())).toBeCloseTo(144, 0);
+  await afterEngine(async () => Number(await tempo.inputValue())).toBeCloseTo(144, 0);
   await expectStartAt(desk, second, "Beat", REST, MOVER_HALF);
   await toggle(second, false);
   await expectOutput(engine, debug, REST);
@@ -1491,14 +1496,14 @@ test("Each button has the choice Start in the options of its cue stack: Now, Bea
   // The operator types 60: this ends the taps (A 131). Then the operator selects Audio. The show file keeps it.
   await setField(tempo, 60);
   await expect(tempo).toHaveValue("60");
-  await expect.poll(async () => (await query(engine)).state.clock.bpm).toBe(60);
+  await afterEngine(async () => (await query(engine)).state.clock.bpm).toBe(60);
   await selectSource(desk, execute, "Audio");
 
   // The operator saves the show with "Save as…": the file holds each change before. The last change is the Tempo source, and the one before is the solo group of Cue stack 2.
   // The desk opens a copy of the show file in a new engine. The output is at rest, and Cue stack 1 and Cue stack 2 do not run.
   const saved = testInfo.outputPath("starts.bossylights");
   await saveAs(page, saved);
-  await expect.poll(() => (readFileSync(saved, "utf8").match(/"Front"/g) ?? []).length).toBeGreaterThanOrEqual(2);
+  await afterFile(saved, () => (readFileSync(saved, "utf8").match(/"Front"/g) ?? []).length).toBeGreaterThanOrEqual(2);
   const copy = testInfo.outputPath("reopened-starts.bossylights");
   copyFileSync(saved, copy);
   const { engine: AGAIN, clock: clockAgain } = await reopen(copy);
@@ -1520,7 +1525,7 @@ test("Each button has the choice Start in the options of its cue stack: Now, Bea
   // The show file keeps the Tempo source: Audio. The tempo is 60. It keeps the switch Start on audio beats: on.
   await expectSource(execute, "Audio");
   await expectStartOnAudio(execute, true);
-  await expect.poll(async () => (await query(AGAIN)).state.clock.bpm).toBe(60);
+  await afterEngine(async () => (await query(AGAIN)).state.clock.bpm).toBe(60);
 
   // The same taps give the same output as before the save: Cue stack 1 starts on the next bar, and then Cue stack 2 takes its place on the next beat.
   await expectStartAt(opened, first, "Bar", REST, UV_FULL);
@@ -1650,7 +1655,7 @@ test("Each button has the choice Start in the options of its cue stack: Now, Bea
   await selectSource(opened, execute, "Number");
   await setField(tempo, 60);
   await expect(tempo).toHaveValue("60");
-  await expect.poll(async () => (await query(AGAIN)).state.clock.bpm).toBe(60);
+  await afterEngine(async () => (await query(AGAIN)).state.clock.bpm).toBe(60);
   await setSoloGroup(execute, "Cue stack 2", "Side");
   await selectSource(opened, execute, "VirtualDJ");
   const ready = await tapped(opened, tap);
@@ -2294,7 +2299,7 @@ test("Execute has the field Beat offset beside the Tempo source, from -200 ms to
   const desk: StartDesk = { page, engine, clock, debug, output };
   const tempo = execute.getByRole("spinbutton", { name: "Tempo", exact: true });
   await setField(tempo, 60);
-  await expect.poll(async () => (await query(engine)).state.clock.bpm).toBe(60);
+  await afterEngine(async () => (await query(engine)).state.clock.bpm).toBe(60);
   await selectSource(desk, execute, "Audio");
   const tap = execute.getByRole("button", { name: "Tap", exact: true });
 
@@ -2370,7 +2375,7 @@ test("Execute has the field Beat offset beside the Tempo source, from -200 ms to
   await expectSource(execute, "Audio");
   await expectStartOnAudio(execute, true);
   await expect(tempo).toHaveValue("60");
-  await expect.poll(async () => (await query(AGAIN)).state.clock.bpm).toBe(60);
+  await afterEngine(async () => (await query(AGAIN)).state.clock.bpm).toBe(60);
   await expectStartChoice(await optionsOfButton(execute, "Cue stack 1"), "Beat");
   await closeOptions(execute);
 

@@ -4,6 +4,7 @@ import { createSocket } from "node:dgram";
 import { copyFileSync, readFileSync } from "node:fs";
 import { send, sent } from "../api";
 import { expectNeutralCells, useLayout } from "../layout";
+import { afterEngine, afterFile } from "../settled";
 
 const OUTPUT = 12;
 /** The Mover of the garage rig (Q58) at 1/1 to 1/23: its intensity sets its two dimmer channels, Spot at 1/6 and Wash at 1/14. Its colour macro at 1/21 stays at 5. */
@@ -99,11 +100,11 @@ async function stageGrid(page: Page, engine: string) {
   await toggle(page.getByRole("region", { name: "Programmer" }).getByRole("button", { name: GROUP, exact: true }), true);
   const grid = await expectGrid(page, GROUP, [[null, "UV wash", null], [null, null, "Mover"]]);
   await intensityTo(page, 100);
-  await expect.poll(() => levels(engine)).toEqual({ first: 1, full: true, spot: 255, wash: 255, uv: 255, at21: 5, lit: 4 });
+  await afterEngine(() => levels(engine)).toEqual({ first: 1, full: true, spot: 255, wash: 255, uv: 255, at21: 5, lit: 4 });
   await cellTo(page, grid, 3, 2, "Mover", 0);
-  await expect.poll(() => levels(engine)).toEqual({ first: 1, full: true, spot: 0, wash: 0, uv: 255, at21: 5, lit: 2 });
+  await afterEngine(() => levels(engine)).toEqual({ first: 1, full: true, spot: 0, wash: 0, uv: 255, at21: 5, lit: 2 });
   await cellTo(page, grid, 2, 1, "UV wash", 50);
-  await expect.poll(() => levels(engine)).toEqual({ first: 1, full: true, spot: 0, wash: 0, uv: 128, at21: 5, lit: 2 });
+  await afterEngine(() => levels(engine)).toEqual({ first: 1, full: true, spot: 0, wash: 0, uv: 128, at21: 5, lit: 2 });
 }
 
 // GROUP-MAKE (Q12, Q15): in the programmer the operator selects the Mover and the UV wash, types the name "Stage" and stores the two fixtures as a group.
@@ -131,7 +132,7 @@ test("store the Mover and the UV wash as the group Stage: the group button and t
     // The output of OUT-DDP, set before the item, in debug mode.
     expect(await send(ENGINE, { SetOutput: { output: OUTPUT, kind: { Ddp: { address: to, color: "Rgbw" } }, universes: { first: 1, count: 1 }, rate: null } })).toBe("Accepted");
     const debug = await debugOf(page, to);
-    await expect.poll(() => levels(ENGINE)).toEqual({ first: 1, full: true, spot: 0, wash: 0, uv: 0, at21: 5, lit: 1 });
+    await afterEngine(() => levels(ENGINE)).toEqual({ first: 1, full: true, spot: 0, wash: 0, uv: 0, at21: 5, lit: 1 });
 
     // Programmer: select the Mover and the UV wash. Both stay selected.
     await useLayout(page, "Programmer");
@@ -152,12 +153,12 @@ test("store the Mover and the UV wash as the group Stage: the group button and t
     await toggle(mover, false);
     await toggle(uv, false);
     await expect(group).toHaveAttribute("aria-pressed", "false");
-    await expect.poll(() => levels(ENGINE)).toEqual({ first: 1, full: true, spot: 0, wash: 0, uv: 0, at21: 5, lit: 1 });
+    await afterEngine(() => levels(ENGINE)).toEqual({ first: 1, full: true, spot: 0, wash: 0, uv: 0, at21: 5, lit: 1 });
 
     // Press the group button and set the intensity to full: 255 at each fixture of the group, at 1/6, 1/14 and 1/27.
     await toggle(group, true);
     await intensityTo(page, 100);
-    await expect.poll(() => levels(ENGINE)).toEqual({ first: 1, full: true, spot: 255, wash: 255, uv: 255, at21: 5, lit: 4 });
+    await afterEngine(() => levels(ENGINE)).toEqual({ first: 1, full: true, spot: 255, wash: 255, uv: 255, at21: 5, lit: 4 });
     await useLayout(page, "Outputs");
     await expect(debug.locator("[data-channel]")).toHaveCount(4);
     await expect(debug.locator(`[data-channel="1/${SPOT}"]`)).toHaveAttribute("data-value", "255");
@@ -166,7 +167,7 @@ test("store the Mover and the UV wash as the group Stage: the group button and t
 
     // The intensity at 50%: 128 at each fixture of the group. The fixtures outside the group stay at 0.
     await intensityTo(page, 50);
-    await expect.poll(() => levels(ENGINE)).toEqual({ first: 1, full: true, spot: 128, wash: 128, uv: 128, at21: 5, lit: 4 });
+    await afterEngine(() => levels(ENGINE)).toEqual({ first: 1, full: true, spot: 128, wash: 128, uv: 128, at21: 5, lit: 4 });
     await useLayout(page, "Outputs");
     await expect(debug.locator(`[data-channel="1/${SPOT}"]`)).toHaveAttribute("data-value", "128");
     await expect(debug.locator(`[data-channel="1/${WASH}"]`)).toHaveAttribute("data-value", "128");
@@ -179,14 +180,14 @@ test("store the Mover and the UV wash as the group Stage: the group button and t
     await cellTo(page, list, 2, 1, "UV wash", 100);
     await expect(mover).toHaveAttribute("aria-pressed", "false");
     await expect(group).toHaveAttribute("aria-pressed", "false");
-    await expect.poll(() => levels(ENGINE)).toEqual({ first: 1, full: true, spot: 128, wash: 128, uv: 255, at21: 5, lit: 4 });
+    await afterEngine(() => levels(ENGINE)).toEqual({ first: 1, full: true, spot: 128, wash: 128, uv: 255, at21: 5, lit: 4 });
     await useLayout(page, "Outputs");
     await expect(debug.locator(`[data-channel="1/${UV}"]`)).toHaveAttribute("data-value", "255");
 
     // A press on column 1 selects the Mover only. Intensity 0: 0 at 1/6 and 1/14. The UV wash stays at 255.
     await cellTo(page, list, 1, 1, "Mover", 0);
     await expect(uv).toHaveAttribute("aria-pressed", "false");
-    await expect.poll(() => levels(ENGINE)).toEqual({ first: 1, full: true, spot: 0, wash: 0, uv: 255, at21: 5, lit: 2 });
+    await afterEngine(() => levels(ENGINE)).toEqual({ first: 1, full: true, spot: 0, wash: 0, uv: 255, at21: 5, lit: 2 });
 
     // Set 3 columns and 2 rows. Each fixture keeps its cell, and the new cells are free.
     await setField(page, "Columns", 3);
@@ -217,14 +218,14 @@ test("store the Mover and the UV wash as the group Stage: the group button and t
 
     // The engine saves in the background, and each save holds each change before it. When the show file holds Front, it also holds the grid of Stage.
     // The desk opens a copy of that show file in a new engine. The output is at rest.
-    await expect.poll(() => (JSON.parse(readFileSync(show, "utf8")).groups as Array<{ name: string }>).map(({ name }) => name)).toContain(SECOND);
+    await afterFile(show, () => (JSON.parse(readFileSync(show, "utf8")).groups as Array<{ name: string }>).map(({ name }) => name)).toContain(SECOND);
     const copy = testInfo.outputPath("reopened.bossylights");
     copyFileSync(show, copy);
     const AGAIN = await openShow(copy);
     await page.goto(`/?engine=ws://${AGAIN}/api`);
     await expect(page.getByTestId("status")).toHaveText("connected");
     const debugAgain = await debugOf(page, to);
-    await expect.poll(() => levels(AGAIN)).toEqual({ first: 1, full: true, spot: 0, wash: 0, uv: 0, at21: 5, lit: 1 });
+    await afterEngine(() => levels(AGAIN)).toEqual({ first: 1, full: true, spot: 0, wash: 0, uv: 0, at21: 5, lit: 1 });
 
     // The show file keeps the grid of Stage: the same cells give the same fixtures at the output.
     await stageGrid(page, AGAIN);

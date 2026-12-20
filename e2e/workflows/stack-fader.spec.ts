@@ -8,6 +8,7 @@ import { expectFade, expectNoDroppedFrames, expectValue, timeOf, type Checked, t
 import { nameOf, recordCommands, sentBy } from "../commands";
 import type { Frame } from "../frames";
 import { useLayout } from "../layout";
+import { afterEngine, afterFile } from "../settled";
 
 const OUTPUT = 1;
 /** A press on PageUp moves a fader up by 10%. The first press moves the fader from 0% to 10%: the level 26, as for the Grand Master (A 45). */
@@ -214,7 +215,7 @@ async function expectLit(debug: Locator, lit: Lit) {
 
 /** Checks the output at `engine` and the debug mode in the UI: `lit`. */
 async function expectOutput(engine: string, debug: Locator, lit: Lit) {
-  await expect.poll(() => litAt(engine)).toEqual({ first: 1, full: true, lit });
+  await afterEngine(() => litAt(engine)).toEqual({ first: 1, full: true, lit });
   await expectLit(debug, lit);
 }
 
@@ -748,8 +749,8 @@ test("set the control of a cue stack in Execute to a fader in its options: when 
   await readsSelected(page, ENGINE, debug);
 
   // The show file that holds Cue stack 3 holds each change before it, also the faders of Cue stack 1 and Cue stack 2. The show file that holds Cue stack 5 also holds the fader of Cue stack 4.
-  await expect.poll(() => readFileSync(show, "utf8").includes('"Cue stack 3"')).toBe(true);
-  await expect.poll(() => readFileSync(show, "utf8").includes('"Cue stack 5"')).toBe(true);
+  await afterFile(show, () => readFileSync(show, "utf8").includes('"Cue stack 3"')).toBe(true);
+  await afterFile(show, () => readFileSync(show, "utf8").includes('"Cue stack 5"')).toBe(true);
 
   // The desk opens a copy of the show file in a new engine. The output is at rest.
   const copy = testInfo.outputPath("reopened.bossylights");

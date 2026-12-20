@@ -6,6 +6,7 @@ import { send, sent } from "../api";
 import { expectFade, expectNoDroppedFrames, expectValue, frameAfter, timeOf, type Checked } from "../checks";
 import type { Frame } from "../frames";
 import { inLayout, useLayout } from "../layout";
+import { afterEngine, afterFile } from "../settled";
 
 const OUTPUT = 1;
 /** The Fade in of Cue stack 2: the text in the field "Fade in", and the time in milliseconds. */
@@ -158,13 +159,13 @@ async function expectLit(debug: Locator, lit: Lit) {
 
 /** Checks the output at `engine` and the debug mode in the UI: `lit`. */
 async function expectOutput(engine: string, debug: Locator, lit: Lit) {
-  await expect.poll(() => litAt(engine)).toEqual({ first: 1, full: true, lit });
+  await afterEngine(() => litAt(engine)).toEqual({ first: 1, full: true, lit });
   await expectLit(debug, lit);
 }
 
 /** Checks the output at `engine` while the operator holds a button. The desk cannot show the debug mode in the UI then, because a press on a layout button ends the hold. */
 async function expectHeld(engine: string, lit: Lit) {
-  await expect.poll(() => litAt(engine)).toEqual({ first: 1, full: true, lit });
+  await afterEngine(() => litAt(engine)).toEqual({ first: 1, full: true, lit });
 }
 
 /** Turns on the debug mode of the DDP output to `to` in the output list. */
@@ -718,7 +719,7 @@ test("set the Fade in of a cue stack to 1.5 s and its Fade out to 2.5 s in its o
   await recordWithDefault(page, { engine: ENGINE, clock, recording }, debug, device.name, "Cue stack 4", check);
 
   // The show file that holds Cue stack 4 holds each change before it, also the Fade in and the Fade out of Cue stack 2 and the Default Fade out.
-  await expect.poll(() => readFileSync(show, "utf8").includes('"Cue stack 4"')).toBe(true);
+  await afterFile(show, () => readFileSync(show, "utf8").includes('"Cue stack 4"')).toBe(true);
 
   // The desk opens a copy of the show file in a new engine. The output is at rest.
   const copy = testInfo.outputPath("reopened.bossylights");
@@ -921,7 +922,7 @@ test("set the Fade in of a cue stack to 1.5 s and its Fade out to 2.5 s in its o
     const file = readShow(copy);
     return file === null ? "unreadable" : "priorities" in file ? "Low" : "Normal";
   };
-  await expect.poll(level).toBe("Normal");
+  await afterFile(copy, level).toBe("Normal");
   const saved = readShow(copy)!;
   expect.soft(Object.keys(saved.rules ?? {})).not.toContain("brightness");
 

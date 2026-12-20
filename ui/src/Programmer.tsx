@@ -254,8 +254,9 @@ export function Programmer(props: { engine: Engine; selection: Signal<Selection>
   const moveOff = () => (!props.engine.ready() ? ENGINE_GONE : moving() === undefined ? "Select one fixture of the group" : freeCell() === undefined ? "Select a free cell" : undefined);
   /** What the programmer holds for the first light of the first selected fixture: the light that the faders show. A value that it does not hold is null. */
   const heldLight = (): HeldLight | undefined => props.engine.picture()?.lights.find((light) => light.light === fixture()?.first);
+  const session = createMemo(() => (props.engine.ready() ? Symbol() : undefined));
   /** After a move, the Intensity fader shows the intensity that it sent until the first picture after the reply, so a fast next move starts from it. */
-  const intensity = inputTarget<number>({ engine: props.engine, session: createMemo(() => (props.engine.ready() ? Symbol() : undefined)) });
+  const intensity = inputTarget<number>({ engine: props.engine, session });
   const shown = () => intensity.read(percentOf(heldLight()?.intensity ?? 0));
   const setIntensity = (percent: number) => {
     const settle = intensity.expect(percent);
@@ -267,6 +268,16 @@ export function Programmer(props: { engine: Engine; selection: Signal<Selection>
   const [controls] = createResource(() => fixture()?.fixture, (each) => props.engine.controls(each));
   const held = (): Position => heldLight()?.position ?? { pan: 0, tilt: 0 };
   const heldColour = (): Rgb => heldLight()?.colour ?? { red: 0, green: 0, blue: 0 };
+  /** After a move, the Red, Green and Blue faders show the colour that they sent until the first picture after the reply, so a fast next move starts from it. */
+  const colour = inputTarget<Rgb>({ engine: props.engine, session });
+  const shownColour = () => colour.read(heldColour());
+  const setColour = (next: Rgb) => {
+    const settle = colour.expect(next);
+    void applyTo(props.engine, props.selection, (target) => ({ SetColour: { target, ...next } })).then((why) => {
+      settle(why === "");
+      setReason(why);
+    });
+  };
   /** The thumb is pink while the programmer holds the value, also at 0. The picture holds the colour as one value and the position as one value (A 11, A 15). */
   const holds = (value: "intensity" | "colour" | "position"): boolean => (heldLight()?.[value] ?? null) !== null;
   const apply = async (command: (target: Target) => Command | Command[]) => setReason(await applyTo(props.engine, props.selection, command));
@@ -450,9 +461,9 @@ export function Programmer(props: { engine: Engine; selection: Signal<Selection>
         )}
       </Show>
       <Show when={fixture() && mixesColour(controls())}>
-        <Fader label="Red" most={100} held={holds("colour")} value={percentOf(heldColour().red)} off={off()} onChange={(percent) => void apply((target) => ({ SetColour: { target, ...heldColour(), red: intensityOf(percent) } }))} />
-        <Fader label="Green" most={100} held={holds("colour")} value={percentOf(heldColour().green)} off={off()} onChange={(percent) => void apply((target) => ({ SetColour: { target, ...heldColour(), green: intensityOf(percent) } }))} />
-        <Fader label="Blue" most={100} held={holds("colour")} value={percentOf(heldColour().blue)} off={off()} onChange={(percent) => void apply((target) => ({ SetColour: { target, ...heldColour(), blue: intensityOf(percent) } }))} />
+        <Fader label="Red" most={100} held={holds("colour")} value={percentOf(shownColour().red)} off={off()} onChange={(percent) => setColour({ ...shownColour(), red: intensityOf(percent) })} />
+        <Fader label="Green" most={100} held={holds("colour")} value={percentOf(shownColour().green)} off={off()} onChange={(percent) => setColour({ ...shownColour(), green: intensityOf(percent) })} />
+        <Fader label="Blue" most={100} held={holds("colour")} value={percentOf(shownColour().blue)} off={off()} onChange={(percent) => setColour({ ...shownColour(), blue: intensityOf(percent) })} />
       </Show>
       <Picker kind="segments" label="Record option" options={named(Object.values(RECORD_OPTIONS))} picked={RECORD_OPTIONS[props.engine.picture()?.record_option ?? "ChangedAttributes"]} {...offWith(props.engine.ready() ? undefined : ENGINE_GONE)} onPick={(name) => void setRecordOption(name)} />
       <Button filled colour="manual" label="Record" {...offWith(props.engine.ready() ? undefined : ENGINE_GONE)} onPress={() => void record()} />

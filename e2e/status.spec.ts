@@ -6,6 +6,7 @@ import type { OutputKind } from "../ui/src/engine-api.ts";
 import { send } from "./api";
 import { expect, test } from "./engine";
 import { useLayout } from "./layout";
+import { afterEmitted } from "./settled";
 
 // [channel of universe 1, value]. DDP (3waylabs): a 10 byte header, then the data from its first channel.
 const levels = [
@@ -34,7 +35,7 @@ for (const [address, value] of levels) {
       for (const level of [0, value]) {
         expect(await send(engine, { SetChannel: { channel, value: level } })).toBe("Accepted");
         await clock.advance(100);
-        await expect.poll(() => packets.at(-1)?.[10 + address - 1]).toBe(level);
+        await afterEmitted(udp, "message", () => packets.at(-1)?.[10 + address - 1]).toBe(level);
       }
       // Header: version and push, sequence, RGB, destination.
       expect([...packets.at(-1)!.subarray(0, 4)]).toEqual([0x41, packets.at(-1)![1], 0x0b, 1]);

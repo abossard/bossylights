@@ -8,6 +8,7 @@ import { nameOf, recordCommands, sentBy } from "../commands";
 import { inLayout, useLayout } from "../layout";
 import { expectFade, expectNoDroppedFrames, expectValue, timeOf, type Checked, type Recording } from "../checks";
 import type { Frame } from "../frames";
+import { afterEngine, afterFile } from "../settled";
 
 const OUTPUT = 1;
 /** The output sends 60 frames each second: the time between 2 frames, in milliseconds. */
@@ -157,7 +158,7 @@ async function expectLit(debug: Locator, lit: Lit) {
 
 /** Checks the output at `engine` and the debug mode in the UI: `lit`. */
 async function expectOutput(engine: string, debug: Locator, lit: Lit) {
-  await expect.poll(() => litAt(engine)).toEqual({ first: 1, full: true, lit });
+  await afterEngine(() => litAt(engine)).toEqual({ first: 1, full: true, lit });
   await expectLit(debug, lit);
 }
 
@@ -1349,11 +1350,11 @@ test("set the Timing of Cue stack 1 to Cue timing in its options: Go and Back sh
   removals.push(...(await removesPlaying(page, { engine: ENGINE, clock, recording }, debug, device.name, check)));
 
   // The show file that holds the note "Verse" holds each change before it, also each reference. It holds none of the cue stacks that the operator removed.
-  await expect.poll(() => REMOVALS.some(({ name }) => readFileSync(show, "utf8").includes(`"${name}"`))).toBe(false);
-  await expect.poll(() => readFileSync(show, "utf8").includes(`"${TARGET_CUES[2].note}"`)).toBe(true);
+  await afterFile(show, () => REMOVALS.some(({ name }) => readFileSync(show, "utf8").includes(`"${name}"`))).toBe(false);
+  await afterFile(show, () => readFileSync(show, "utf8").includes(`"${TARGET_CUES[2].note}"`)).toBe(true);
 
   // The show file that holds Cue stack 2 holds each change before it, also the Cue timing of Cue stack 1.
-  await expect.poll(() => readFileSync(show, "utf8").includes('"Cue stack 2"')).toBe(true);
+  await afterFile(show, () => readFileSync(show, "utf8").includes('"Cue stack 2"')).toBe(true);
 
   // The desk opens a copy of the show file in a new engine. The output is at rest.
   const copy = testInfo.outputPath("reopened.bossylights");

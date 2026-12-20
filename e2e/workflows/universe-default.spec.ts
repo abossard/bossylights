@@ -10,6 +10,7 @@ import type { Network } from "../ddp";
 import { useLayout } from "../layout";
 import { programs } from "../programs";
 import { rustFiles } from "../rust-tests";
+import { afterEngine } from "../settled";
 
 // UNIVERSE-DEFAULT (Q7): the engine program and the desktop app start an engine with 8 universes when no one asks for another number.
 // Each program starts with no `--universes` on the garage rig with the Mover at 8/401, as the rig of Q7 needs. The engine has 8 universes of 512 channels,
@@ -95,8 +96,13 @@ const APPS: Array<{ name: string; start: (place: Place) => Promise<Started> }> =
         stop: async () => {
           shell.kill("SIGKILL");
           await exited(shell);
+          const ended = new Promise<void>((done) => {
+            const socket = new WebSocket(`ws://${address}/api`);
+            socket.onclose = () => done();
+          });
           await request(address, "Stop");
-          await expect.poll(() => fetch(`http://${address}/health`).then(() => true, () => false), "the engine stops").toBe(false);
+          await ended;
+          expect(await fetch(`http://${address}/health`).then(() => true, () => false), "the engine stops").toBe(false);
         },
       };
     },
@@ -164,7 +170,7 @@ for (const { name } of APPS) {
         await expect(debug).toHaveCount(1);
         const output = Number((await debug.getAttribute("data-testid"))?.slice("debug-".length));
         expect(Number.isInteger(output) && output >= 1).toBe(true);
-        await expect.poll(() => levels(ENGINE, output)).toEqual({ first: 1, universes: UNIVERSES, lit: ["8/421 5"] });
+        await afterEngine(() => levels(ENGINE, output)).toEqual({ first: 1, universes: UNIVERSES, lit: ["8/421 5"] });
         await expect(debug.locator("[data-channel]")).toHaveCount(1);
         await expect(debug.locator('[data-channel="8/421"]')).toHaveAttribute("data-value", "5");
 
@@ -178,7 +184,7 @@ for (const { name } of APPS) {
         await intensity.focus();
         await intensity.press("End");
         await expect(intensity).toHaveAttribute("aria-valuenow", "100");
-        await expect.poll(() => levels(ENGINE, output)).toEqual({ first: 1, universes: UNIVERSES, lit: MOVER_AT_FULL });
+        await afterEngine(() => levels(ENGINE, output)).toEqual({ first: 1, universes: UNIVERSES, lit: MOVER_AT_FULL });
         await useLayout(page, "Outputs");
         await expect(debug.locator("[data-channel]")).toHaveCount(MOVER_AT_FULL.length);
         for (const mark of MOVER_AT_FULL) {

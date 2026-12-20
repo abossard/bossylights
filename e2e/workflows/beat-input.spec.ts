@@ -9,6 +9,7 @@ import { breakBeat, breakBeatAt, clickAt, CLICK_GAP_MS, clickTrack, giveSamples 
 import { type Clock, expect, test } from "../engine";
 import type { Frame } from "../frames";
 import { useLayout } from "../layout";
+import { afterEngine, afterFile } from "../settled";
 
 // BEAT-CLICK-TRACK (FR5, DP5): the crate `beat-input` gives the clock the beats of the sound that the engine hears, with the tempo source Audio.
 // In virtual time no audio device is open. The test gives the engine the samples of the sound click_120 by engine time (`e2e/click-track.ts`): a kick on each beat of 120 beats a minute.
@@ -94,7 +95,7 @@ async function expectLit(debug: Locator, lit: Lit) {
 
 /** Checks the output at `engine` and the debug mode in the UI: `lit`. */
 async function expectOutput(engine: string, debug: Locator, lit: Lit) {
-  await expect.poll(() => litAt(engine)).toEqual({ first: 1, full: true, lit });
+  await afterEngine(() => litAt(engine)).toEqual({ first: 1, full: true, lit });
   await expectLit(debug, lit);
 }
 
@@ -164,7 +165,7 @@ async function choose(root: Locator, name: string, picked: string) {
 async function operated(desk: Desk, act: () => Promise<void>) {
   const frames = (await query(desk.engine)).state.frame;
   const commands = await sentBy(desk.page, act);
-  await expect.poll(async () => (await query(desk.engine)).state.frame).toBeGreaterThanOrEqual(frames + commands.length);
+  await afterEngine(async () => (await query(desk.engine)).state.frame).toBeGreaterThanOrEqual(frames + commands.length);
   return commands;
 }
 
@@ -351,7 +352,7 @@ test("With the tempo source Audio and the samples of the sound click_120 by engi
   // The copies are made before the first run: the first run removes the outputs of this engine, and this engine saves that into its file.
   const saved = testInfo.outputPath("click-track.bossylights");
   await saveAs(page, saved);
-  await expect.poll(() => readFileSync(saved, "utf8").includes('"Beat"')).toBe(true);
+  await afterFile(saved, () => readFileSync(saved, "utf8").includes('"Beat"')).toBe(true);
   const [copyOne, copyTwo] = ["run-one", "run-two"].map((name) => {
     const copy = testInfo.outputPath(`${name}.bossylights`);
     copyFileSync(saved, copy);
@@ -376,7 +377,7 @@ test("With the tempo source Audio and the samples of the sound click_120 by engi
     const tempo = execute.getByRole("spinbutton", { name: "Tempo", exact: true });
     await setField(tempo, 60);
     await expect(tempo).toHaveValue("60");
-    await expect.poll(async () => (await query(AGAIN)).state.clock.bpm).toBe(60);
+    await afterEngine(async () => (await query(AGAIN)).state.clock.bpm).toBe(60);
     await selectSource(desk, execute, "Audio");
     await expectSwitch(execute, false);
 
@@ -573,7 +574,7 @@ test("Execute has the choice BPM range beside the Tempo source, with 72 to 144 a
   // The operator saves the show with "Save as…". Each run opens its own copy of the file in a new engine.
   const saved = testInfo.outputPath("bpm-range.bossylights");
   await saveAs(page, saved);
-  await expect.poll(() => readFileSync(saved, "utf8").includes("Side passes")).toBe(true);
+  await afterFile(saved, () => readFileSync(saved, "utf8").includes("Side passes")).toBe(true);
   const [copyOne, copyTwo] = ["start-range", "fast-range"].map((name) => {
     const copy = testInfo.outputPath(`${name}.bossylights`);
     copyFileSync(saved, copy);
@@ -586,7 +587,7 @@ test("Execute has the choice BPM range beside the Tempo source, with 72 to 144 a
   const tempo = execute.getByRole("spinbutton", { name: "Tempo", exact: true });
   await setField(tempo, NUMBER_BPM);
   await expect(tempo).toHaveValue(String(NUMBER_BPM));
-  await expect.poll(async () => (await query(engine)).state.clock.bpm).toBe(NUMBER_BPM);
+  await afterEngine(async () => (await query(engine)).state.clock.bpm).toBe(NUMBER_BPM);
   const typedFrom = Math.ceil(await clock.now()) + 100;
   const typed = await wavePasses(desk, typedFrom, typedFrom, typedFrom + (NUMBER_BEATS * 60_000) / NUMBER_BPM);
   expect(Math.round(typed), `with the source Number and 100 to 200 the Wave makes one pass on each beat of the tempo that the operator typed: ${typed}`).toBe(NUMBER_BEATS);

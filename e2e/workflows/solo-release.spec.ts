@@ -6,6 +6,7 @@ import { send, sent } from "../api";
 import { expectFade, expectNoDroppedFrames, expectValue, timeOf, type Checked } from "../checks";
 import type { Frame } from "../frames";
 import { useLayout } from "../layout";
+import { afterEngine, afterFile } from "../settled";
 
 const OUTPUT = 1;
 /** The Fade out of Cue stack 1: the text in the field "Fade out", and the time in milliseconds. */
@@ -47,7 +48,7 @@ async function expectLit(debug: Locator, lit: Lit) {
 
 /** Checks the output at `engine` and the debug mode in the UI: `lit`. */
 async function expectOutput(engine: string, debug: Locator, lit: Lit) {
-  await expect.poll(() => litAt(engine)).toEqual({ first: 1, full: true, lit });
+  await afterEngine(() => litAt(engine)).toEqual({ first: 1, full: true, lit });
   await expectLit(debug, lit);
 }
 
@@ -402,7 +403,7 @@ test("the list Running shows each cue stack that plays, also from another page o
   await expect(faderOf(page, "Cue stack 2")).toHaveAttribute("aria-valuenow", "0");
 
   // The desk opens a copy of the show file that holds the solo group in a new engine. No cue stack plays, and the output is at the home values.
-  await expect.poll(() => readFileSync(show, "utf8").includes(`"${SOLO_GROUP}"`)).toBe(true);
+  await afterFile(show, () => readFileSync(show, "utf8").includes(`"${SOLO_GROUP}"`)).toBe(true);
   const copy = testInfo.outputPath("reopened.bossylights");
   copyFileSync(show, copy);
   const again = await reopen(copy);

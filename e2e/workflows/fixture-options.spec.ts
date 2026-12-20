@@ -5,6 +5,7 @@ import { copyFileSync, readFileSync } from "node:fs";
 import { send, sent } from "../api";
 import { changes, expectShown, type Lit } from "../delta";
 import { barControls, useLayout } from "../layout";
+import { afterEngine, afterFile } from "../settled";
 
 const OUTPUT = 12;
 const DIMMER = { maker: "Proel", model: "Analogue Dimmer 6Ch", mode: "1Ch Group Mode" };
@@ -17,6 +18,12 @@ const WASH = 14;
 async function levels(engine: string) {
   const { first, bytes } = await sent(engine, OUTPUT);
   return { first, full: bytes.length >= 512, dimmer: bytes[ADDRESS - 1], spot: bytes[SPOT - 1], wash: bytes[WASH - 1], at21: bytes[20], lit: bytes.filter((value) => value !== 0).length };
+}
+
+/** The patch row of the dimmer at 1/100 in the show file `file`, or `undefined`. A row has `options` when they are not the first values. */
+function dimmerIn(file: string) {
+  const patch = JSON.parse(readFileSync(file, "utf8")).patch as Array<{ at: { universe: number; address: number }; options?: Record<string, boolean> }>;
+  return patch.find(({ at }) => at.universe === 1 && at.address === ADDRESS);
 }
 
 /** Turns on the debug mode of the DDP output to `to` in the output list. */
@@ -91,18 +98,16 @@ test("exclude the dimmer from the Grand Master in its options: at 50% Grand Mast
     // Programmer: the dimmer and the Mover at full. The Grand Master is at 100%: 255 on each of their dimmer channels.
     await full(page, DIMMER.model);
     await full(page, "Mover");
-    await expect.poll(() => levels(ENGINE)).toEqual({ first: 1, full: true, dimmer: 255, spot: 255, wash: 255, at21: 5, lit: 4 });
+    await afterEngine(() => levels(ENGINE)).toEqual({ first: 1, full: true, dimmer: 255, spot: 255, wash: 255, at21: 5, lit: 4 });
 
     // The Grand Master at 50% scales the dimmer and the Mover to 128. The colour macro of the Mover stays at 5.
     await grandMaster(page, 50);
-    await expect.poll(() => levels(ENGINE)).toEqual({ first: 1, full: true, dimmer: 128, spot: 128, wash: 128, at21: 5, lit: 4 });
+    await afterEngine(() => levels(ENGINE)).toEqual({ first: 1, full: true, dimmer: 128, spot: 128, wash: 128, at21: 5, lit: 4 });
     await useLayout(page, "Outputs");
     await expect(debug.locator(`[data-channel="1/${ADDRESS}"]`)).toHaveAttribute("data-value", "128");
 
-    // The show file holds the dimmer at 1/100. Keep its text: the option is the next change that the engine saves.
-    const holdsDimmer = () => (JSON.parse(readFileSync(show, "utf8")).patch as Array<{ at: { universe: number; address: number } }>).some(({ at }) => at.universe === 1 && at.address === ADDRESS);
-    await expect.poll(holdsDimmer).toBe(true);
-    const before = readFileSync(show, "utf8");
+    // The show file holds the dimmer at 1/100.
+    await afterFile(show, () => dimmerIn(show) !== undefined).toBe(true);
 
     // FIXT-NO-MASTER: select the dimmer on the universe grid and open its options. It is not excluded at first. Exclude it from the Grand Master.
     const options = await optionsOf(page, ADDRESS, DIMMER.model);
@@ -112,7 +117,7 @@ test("exclude the dimmer from the Grand Master in its options: at 50% Grand Mast
     await expect(exclude).toHaveAttribute("aria-pressed", "true");
 
     // The Grand Master at 50% does not scale the dimmer: 255 at 1/100. It still scales the Mover: 128 at 1/6 and 1/14.
-    await expect.poll(() => levels(ENGINE)).toEqual({ first: 1, full: true, dimmer: 255, spot: 128, wash: 128, at21: 5, lit: 4 });
+    await afterEngine(() => levels(ENGINE)).toEqual({ first: 1, full: true, dimmer: 255, spot: 128, wash: 128, at21: 5, lit: 4 });
     await useLayout(page, "Outputs");
     await expect(debug.locator("[data-channel]")).toHaveCount(4);
     await expect(debug.locator(`[data-channel="1/${ADDRESS}"]`)).toHaveAttribute("data-value", "255");
@@ -121,11 +126,11 @@ test("exclude the dimmer from the Grand Master in its options: at 50% Grand Mast
 
     // The Grand Master at 0%: the Mover goes dark, and the dimmer stays at 255.
     await grandMaster(page, 0);
-    await expect.poll(() => levels(ENGINE)).toEqual({ first: 1, full: true, dimmer: 255, spot: 0, wash: 0, at21: 5, lit: 2 });
+    await afterEngine(() => levels(ENGINE)).toEqual({ first: 1, full: true, dimmer: 255, spot: 0, wash: 0, at21: 5, lit: 2 });
     await expect(debug.locator(`[data-channel="1/${ADDRESS}"]`)).toHaveAttribute("data-value", "255");
 
     // The engine saves the option into the show file. The desk opens a copy of that show file in a new engine.
-    await expect.poll(() => readFileSync(show, "utf8") !== before).toBe(true);
+    await afterFile(show, () => dimmerIn(show)?.options?.exclude_grand_master).toBe(true);
     const copy = testInfo.outputPath("reopened.bossylights");
     copyFileSync(show, copy);
     const AGAIN = await openShow(copy);
@@ -141,7 +146,7 @@ test("exclude the dimmer from the Grand Master in its options: at 50% Grand Mast
     await full(page, DIMMER.model);
     await full(page, "Mover");
     await grandMaster(page, 50);
-    await expect.poll(() => levels(AGAIN)).toEqual({ first: 1, full: true, dimmer: 255, spot: 128, wash: 128, at21: 5, lit: 4 });
+    await afterEngine(() => levels(AGAIN)).toEqual({ first: 1, full: true, dimmer: 255, spot: 128, wash: 128, at21: 5, lit: 4 });
     await useLayout(page, "Outputs");
     await expect(debugAgain.locator(`[data-channel="1/${ADDRESS}"]`)).toHaveAttribute("data-value", "255");
     await expect(debugAgain.locator(`[data-channel="1/${SPOT}"]`)).toHaveAttribute("data-value", "128");
@@ -179,30 +184,29 @@ test("exclude the dimmer from Blackout in its options: Blackout keeps 255 at the
 
     await full(page, DIMMER.model);
     await full(page, "Mover");
-    await expect.poll(() => levels(ENGINE)).toEqual({ first: 1, full: true, dimmer: 255, spot: 255, wash: 255, at21: 5, lit: 4 });
+    await afterEngine(() => levels(ENGINE)).toEqual({ first: 1, full: true, dimmer: 255, spot: 255, wash: 255, at21: 5, lit: 4 });
 
     // Without the option, Blackout sets all intensities to 0. The colour macro of the Mover stays at 5. A second tap releases it.
     await blackout(page).click();
     await expect(blackout(page)).toHaveAccessibleName("Blackout on");
-    await expect.poll(() => levels(ENGINE)).toEqual({ first: 1, full: true, dimmer: 0, spot: 0, wash: 0, at21: 5, lit: 1 });
+    await afterEngine(() => levels(ENGINE)).toEqual({ first: 1, full: true, dimmer: 0, spot: 0, wash: 0, at21: 5, lit: 1 });
     await blackout(page).click();
     await expect(blackout(page)).toHaveAccessibleName("Blackout");
-    await expect.poll(() => levels(ENGINE)).toEqual({ first: 1, full: true, dimmer: 255, spot: 255, wash: 255, at21: 5, lit: 4 });
+    await afterEngine(() => levels(ENGINE)).toEqual({ first: 1, full: true, dimmer: 255, spot: 255, wash: 255, at21: 5, lit: 4 });
 
     // FIXT-NO-BLACKOUT: open the options of the dimmer. It is not excluded at first. Exclude it from Blackout.
-    const before = readFileSync(show, "utf8");
     const options = await optionsOf(page, ADDRESS, DIMMER.model);
     const exclude = options.getByRole("button", { name: "Exclude from Blackout", exact: true });
     await expect(exclude).toHaveAttribute("aria-pressed", "false");
     await exclude.click();
     await expect(exclude).toHaveAttribute("aria-pressed", "true");
     await expect(options.getByRole("button", { name: "Exclude from Grand Master", exact: true })).toHaveAttribute("aria-pressed", "false");
-    await expect.poll(() => levels(ENGINE)).toEqual({ first: 1, full: true, dimmer: 255, spot: 255, wash: 255, at21: 5, lit: 4 });
+    await afterEngine(() => levels(ENGINE)).toEqual({ first: 1, full: true, dimmer: 255, spot: 255, wash: 255, at21: 5, lit: 4 });
 
     // Blackout on: 255 at 1/100, 0 at 1/6 and 1/14.
     await blackout(page).click();
     await expect(blackout(page)).toHaveAccessibleName("Blackout on");
-    await expect.poll(() => levels(ENGINE)).toEqual({ first: 1, full: true, dimmer: 255, spot: 0, wash: 0, at21: 5, lit: 2 });
+    await afterEngine(() => levels(ENGINE)).toEqual({ first: 1, full: true, dimmer: 255, spot: 0, wash: 0, at21: 5, lit: 2 });
     await useLayout(page, "Outputs");
     await expect(debug.locator("[data-channel]")).toHaveCount(2);
     await expect(debug.locator(`[data-channel="1/${ADDRESS}"]`)).toHaveAttribute("data-value", "255");
@@ -211,18 +215,18 @@ test("exclude the dimmer from Blackout in its options: Blackout keeps 255 at the
     // Blackout off: the Mover returns to 255.
     await blackout(page).click();
     await expect(blackout(page)).toHaveAccessibleName("Blackout");
-    await expect.poll(() => levels(ENGINE)).toEqual({ first: 1, full: true, dimmer: 255, spot: 255, wash: 255, at21: 5, lit: 4 });
+    await afterEngine(() => levels(ENGINE)).toEqual({ first: 1, full: true, dimmer: 255, spot: 255, wash: 255, at21: 5, lit: 4 });
 
     // The Grand Master at 50% still scales the dimmer to 128. Blackout then keeps that 128 at the dimmer.
     await grandMaster(page, 50);
-    await expect.poll(() => levels(ENGINE)).toEqual({ first: 1, full: true, dimmer: 128, spot: 128, wash: 128, at21: 5, lit: 4 });
+    await afterEngine(() => levels(ENGINE)).toEqual({ first: 1, full: true, dimmer: 128, spot: 128, wash: 128, at21: 5, lit: 4 });
     await blackout(page).click();
-    await expect.poll(() => levels(ENGINE)).toEqual({ first: 1, full: true, dimmer: 128, spot: 0, wash: 0, at21: 5, lit: 2 });
+    await afterEngine(() => levels(ENGINE)).toEqual({ first: 1, full: true, dimmer: 128, spot: 0, wash: 0, at21: 5, lit: 2 });
     await blackout(page).click();
-    await expect.poll(() => levels(ENGINE)).toEqual({ first: 1, full: true, dimmer: 128, spot: 128, wash: 128, at21: 5, lit: 4 });
+    await afterEngine(() => levels(ENGINE)).toEqual({ first: 1, full: true, dimmer: 128, spot: 128, wash: 128, at21: 5, lit: 4 });
 
     // The engine saves the option. The desk opens a copy of that show file in a new engine.
-    await expect.poll(() => readFileSync(show, "utf8") !== before).toBe(true);
+    await afterFile(show, () => dimmerIn(show)?.options?.exclude_blackout).toBe(true);
     const copy = testInfo.outputPath("reopened.bossylights");
     copyFileSync(show, copy);
     const AGAIN = await openShow(copy);
@@ -235,10 +239,10 @@ test("exclude the dimmer from Blackout in its options: Blackout keeps 255 at the
 
     await full(page, DIMMER.model);
     await full(page, "Mover");
-    await expect.poll(() => levels(AGAIN)).toEqual({ first: 1, full: true, dimmer: 255, spot: 255, wash: 255, at21: 5, lit: 4 });
+    await afterEngine(() => levels(AGAIN)).toEqual({ first: 1, full: true, dimmer: 255, spot: 255, wash: 255, at21: 5, lit: 4 });
     await blackout(page).click();
     await expect(blackout(page)).toHaveAccessibleName("Blackout on");
-    await expect.poll(() => levels(AGAIN)).toEqual({ first: 1, full: true, dimmer: 255, spot: 0, wash: 0, at21: 5, lit: 2 });
+    await afterEngine(() => levels(AGAIN)).toEqual({ first: 1, full: true, dimmer: 255, spot: 0, wash: 0, at21: 5, lit: 2 });
     await useLayout(page, "Outputs");
     await expect(debugAgain.locator(`[data-channel="1/${ADDRESS}"]`)).toHaveAttribute("data-value", "255");
   } finally {
@@ -357,13 +361,13 @@ test("set a home value in the options of a fixture, pan and tilt limits in the o
     await patch.getByRole("radio", { name: DIMMER.mode }).click();
     await patch.getByRole("button", { name: "Add fixture" }).click();
     await expect(cell).toHaveAttribute("data-fixture", DIMMER.model);
-    await expect.poll(() => homes(ENGINE)).toEqual({ first: 1, full: true, dimmer: 0, pan: 0, spot: 0, wash: 0, at21: 5, lit: 1 });
+    await afterEngine(() => homes(ENGINE)).toEqual({ first: 1, full: true, dimmer: 0, pan: 0, spot: 0, wash: 0, at21: 5, lit: 1 });
 
     // FIXT-HOME: in the options of the dimmer, the home value of its channel is 0 at first. Set it to 100.
     const dimmer = await optionsOf(page, ADDRESS, DIMMER.model);
     await expect(dimmer.getByLabel("Home value of Ch1 Dimmer", { exact: true })).toHaveValue("0");
     await home(dimmer, "Ch1 Dimmer", 100);
-    await expect.poll(() => homes(ENGINE)).toEqual({ first: 1, full: true, dimmer: 100, pan: 0, spot: 0, wash: 0, at21: 5, lit: 2 });
+    await afterEngine(() => homes(ENGINE)).toEqual({ first: 1, full: true, dimmer: 100, pan: 0, spot: 0, wash: 0, at21: 5, lit: 2 });
     await useLayout(page, "Outputs");
     await expect(debug.locator(`[data-channel="1/${ADDRESS}"]`)).toHaveAttribute("data-value", "100");
 
@@ -372,24 +376,24 @@ test("set a home value in the options of a fixture, pan and tilt limits in the o
     await expect(mover.getByLabel("Home value of Pan", { exact: true })).toHaveValue("0");
     await expect(mover.getByLabel("Home value of Color macro", { exact: true })).toHaveValue("5");
     await home(mover, "Pan", 128);
-    await expect.poll(() => homes(ENGINE)).toEqual({ first: 1, full: true, dimmer: 100, pan: 128, spot: 0, wash: 0, at21: 5, lit: 3 });
+    await afterEngine(() => homes(ENGINE)).toEqual({ first: 1, full: true, dimmer: 100, pan: 128, spot: 0, wash: 0, at21: 5, lit: 3 });
     await useLayout(page, "Outputs");
     await expect(debug.locator(`[data-channel="1/1"]`)).toHaveAttribute("data-value", "128");
 
     // Programmer: the dimmer and the Mover at full. The programmer has control: 255 on each dimmer channel.
     await full(page, DIMMER.model);
     await full(page, "Mover");
-    await expect.poll(() => homes(ENGINE)).toEqual({ first: 1, full: true, dimmer: 255, pan: 128, spot: 255, wash: 255, at21: 5, lit: 5 });
+    await afterEngine(() => homes(ENGINE)).toEqual({ first: 1, full: true, dimmer: 255, pan: 128, spot: 255, wash: 255, at21: 5, lit: 5 });
 
     // Release of the dimmer: 1/100 goes back to its home value, 100. The Mover stays at full.
     await release(page, DIMMER.model);
-    await expect.poll(() => homes(ENGINE)).toEqual({ first: 1, full: true, dimmer: 100, pan: 128, spot: 255, wash: 255, at21: 5, lit: 5 });
+    await afterEngine(() => homes(ENGINE)).toEqual({ first: 1, full: true, dimmer: 100, pan: 128, spot: 255, wash: 255, at21: 5, lit: 5 });
     await useLayout(page, "Outputs");
     await expect(debug.locator(`[data-channel="1/${ADDRESS}"]`)).toHaveAttribute("data-value", "100");
 
     // Release of the Mover: its dimmer channels go back to 0, and Pan stays at its home value, 128.
     await release(page, "Mover");
-    await expect.poll(() => homes(ENGINE)).toEqual({ first: 1, full: true, dimmer: 100, pan: 128, spot: 0, wash: 0, at21: 5, lit: 3 });
+    await afterEngine(() => homes(ENGINE)).toEqual({ first: 1, full: true, dimmer: 100, pan: 128, spot: 0, wash: 0, at21: 5, lit: 3 });
     await useLayout(page, "Outputs");
     await expect(debug.locator("[data-channel]")).toHaveCount(3);
     await expect(debug.locator(`[data-channel="1/1"]`)).toHaveAttribute("data-value", "128");
@@ -407,7 +411,7 @@ test("set a home value in the options of a fixture, pan and tilt limits in the o
     // With no limits, pan 540° and tilt 190° give 65535: 255 on the coarse and the fine channel. The home value of Pan does not apply while the programmer holds pan.
     await press(pan, "End", 540);
     await press(tilt, "End", 190);
-    await expect.poll(() => positions(ENGINE)).toEqual({ first: 1, full: true, pan: [255, 255], tilt: [255, 255], dimmer: 100, at21: 5, lit: 6 });
+    await afterEngine(() => positions(ENGINE)).toEqual({ first: 1, full: true, pan: [255, 255], tilt: [255, 255], dimmer: 100, at21: 5, lit: 6 });
 
     await useLayout(page, "Patch");
     // The options of the Mover show its full travel as the limits at first.
@@ -418,7 +422,7 @@ test("set a home value in the options of a fixture, pan and tilt limits in the o
 
     // Maximum pan 400°: the programmer still holds 540°, and the output gives 400° = 48544: 189 at 1/1 and 160 at 1/2. Tilt does not change.
     await limit(mover, "Maximum pan", 400);
-    await expect.poll(() => positions(ENGINE)).toEqual({ first: 1, full: true, pan: [189, 160], tilt: [255, 255], dimmer: 100, at21: 5, lit: 6 });
+    await afterEngine(() => positions(ENGINE)).toEqual({ first: 1, full: true, pan: [189, 160], tilt: [255, 255], dimmer: 100, at21: 5, lit: 6 });
     await useLayout(page, "Programmer");
     await expect(pan).toHaveAttribute("aria-valuenow", "540");
     await useLayout(page, "Outputs");
@@ -428,7 +432,7 @@ test("set a home value in the options of a fixture, pan and tilt limits in the o
     await useLayout(page, "Patch");
     // Maximum tilt 150°: the output gives 150° = 51738: 202 at 1/3 and 26 at 1/4. Pan stays at its limit.
     await limit(mover, "Maximum tilt", 150);
-    await expect.poll(() => positions(ENGINE)).toEqual({ first: 1, full: true, pan: [189, 160], tilt: [202, 26], dimmer: 100, at21: 5, lit: 6 });
+    await afterEngine(() => positions(ENGINE)).toEqual({ first: 1, full: true, pan: [189, 160], tilt: [202, 26], dimmer: 100, at21: 5, lit: 6 });
     await useLayout(page, "Programmer");
     await expect(tilt).toHaveAttribute("aria-valuenow", "190");
     await useLayout(page, "Outputs");
@@ -441,16 +445,16 @@ test("set a home value in the options of a fixture, pan and tilt limits in the o
     await limit(mover, "Minimum tilt", 50);
     await expect(mover.getByLabel("Maximum pan", { exact: true })).toHaveValue("400");
     await expect(mover.getByLabel("Maximum tilt", { exact: true })).toHaveValue("150");
-    await expect.poll(() => positions(ENGINE)).toEqual({ first: 1, full: true, pan: [189, 160], tilt: [202, 26], dimmer: 100, at21: 5, lit: 6 });
+    await afterEngine(() => positions(ENGINE)).toEqual({ first: 1, full: true, pan: [189, 160], tilt: [202, 26], dimmer: 100, at21: 5, lit: 6 });
 
     await useLayout(page, "Programmer");
     // Pan 0° in the programmer: the output gives the minimum, 100° = 12136: 47 at 1/1 and 104 at 1/2.
     await press(pan, "Home", 0);
-    await expect.poll(() => positions(ENGINE)).toEqual({ first: 1, full: true, pan: [47, 104], tilt: [202, 26], dimmer: 100, at21: 5, lit: 6 });
+    await afterEngine(() => positions(ENGINE)).toEqual({ first: 1, full: true, pan: [47, 104], tilt: [202, 26], dimmer: 100, at21: 5, lit: 6 });
 
     // Tilt 0° in the programmer: the output gives the minimum, 50° = 17246: 67 at 1/3 and 94 at 1/4.
     await press(tilt, "Home", 0);
-    await expect.poll(() => positions(ENGINE)).toEqual({ first: 1, full: true, pan: [47, 104], tilt: [67, 94], dimmer: 100, at21: 5, lit: 6 });
+    await afterEngine(() => positions(ENGINE)).toEqual({ first: 1, full: true, pan: [47, 104], tilt: [67, 94], dimmer: 100, at21: 5, lit: 6 });
     await useLayout(page, "Outputs");
     await expect(debug.locator(`[data-channel="1/1"]`)).toHaveAttribute("data-value", "47");
     await expect(debug.locator(`[data-channel="1/2"]`)).toHaveAttribute("data-value", "104");
@@ -461,7 +465,7 @@ test("set a home value in the options of a fixture, pan and tilt limits in the o
     // Pan 300° and tilt 100° are in the limits: the output gives them unchanged, 36408 (142, 56) and 34492 (134, 188).
     for (let degrees = 10; degrees <= 300; degrees += 10) await press(pan, "PageUp", degrees);
     for (let degrees = 10; degrees <= 100; degrees += 10) await press(tilt, "PageUp", degrees);
-    await expect.poll(() => positions(ENGINE)).toEqual({ first: 1, full: true, pan: [142, 56], tilt: [134, 188], dimmer: 100, at21: 5, lit: 6 });
+    await afterEngine(() => positions(ENGINE)).toEqual({ first: 1, full: true, pan: [142, 56], tilt: [134, 188], dimmer: 100, at21: 5, lit: 6 });
     await useLayout(page, "Outputs");
     await expect(debug.locator("[data-channel]")).toHaveCount(6);
     await expect(debug.locator(`[data-channel="1/1"]`)).toHaveAttribute("data-value", "142");
@@ -472,7 +476,7 @@ test("set a home value in the options of a fixture, pan and tilt limits in the o
     // FIXT-DIMMER-CURVE: the dimmer and the Mover at full. The pan and the tilt of the Mover stay. 255 on the dimmer and on the two dimmer channels of the Mover.
     await full(page, DIMMER.model);
     await full(page, "Mover");
-    await expect.poll(() => curves(ENGINE)).toEqual({ first: 1, full: true, dimmer: 255, spot: 255, wash: 255, lit: 8 });
+    await afterEngine(() => curves(ENGINE)).toEqual({ first: 1, full: true, dimmer: 255, spot: 255, wash: 255, lit: 8 });
 
     // In the options of the dimmer, the dimmer curve is Linear and the maximum intensity is 100 at first.
     const curved = await optionsOf(page, ADDRESS, DIMMER.model);
@@ -483,14 +487,14 @@ test("set a home value in the options of a fixture, pan and tilt limits in the o
 
     // Maximum intensity 50%: full intensity gives 128 at 1/100. The programmer still holds 100%. The Mover stays at 255.
     await maximum(curved, 50);
-    await expect.poll(() => curves(ENGINE)).toEqual({ first: 1, full: true, dimmer: 128, spot: 255, wash: 255, lit: 8 });
+    await afterEngine(() => curves(ENGINE)).toEqual({ first: 1, full: true, dimmer: 128, spot: 255, wash: 255, lit: 8 });
     await useLayout(page, "Outputs");
     await expect(debug.locator(`[data-channel="1/${ADDRESS}"]`)).toHaveAttribute("data-value", "128");
     await expect(debug.locator(`[data-channel="1/${SPOT}"]`)).toHaveAttribute("data-value", "255");
 
     // The dimmer at 50% intensity: 50% of the maximum of 50% gives 64.
     await intensityOf(page, DIMMER.model, 100, 50);
-    await expect.poll(() => curves(ENGINE)).toEqual({ first: 1, full: true, dimmer: 64, spot: 255, wash: 255, lit: 8 });
+    await afterEngine(() => curves(ENGINE)).toEqual({ first: 1, full: true, dimmer: 64, spot: 255, wash: 255, lit: 8 });
     await useLayout(page, "Outputs");
     await expect(debug.locator(`[data-channel="1/${ADDRESS}"]`)).toHaveAttribute("data-value", "64");
 
@@ -498,24 +502,24 @@ test("set a home value in the options of a fixture, pan and tilt limits in the o
     await useLayout(page, "Patch");
     await curve(curved, "Square law");
     await expect(curveChoice.getByRole("radio", { name: "Linear", exact: true })).toHaveAttribute("aria-checked", "false");
-    await expect.poll(() => curves(ENGINE)).toEqual({ first: 1, full: true, dimmer: 32, spot: 255, wash: 255, lit: 8 });
+    await afterEngine(() => curves(ENGINE)).toEqual({ first: 1, full: true, dimmer: 32, spot: 255, wash: 255, lit: 8 });
 
     // Maximum intensity 100%: Square law at 50% gives 64.
     await maximum(curved, 100);
-    await expect.poll(() => curves(ENGINE)).toEqual({ first: 1, full: true, dimmer: 64, spot: 255, wash: 255, lit: 8 });
+    await afterEngine(() => curves(ENGINE)).toEqual({ first: 1, full: true, dimmer: 64, spot: 255, wash: 255, lit: 8 });
     await useLayout(page, "Outputs");
     await expect(debug.locator(`[data-channel="1/${ADDRESS}"]`)).toHaveAttribute("data-value", "64");
 
     // The dimmer at 80% intensity: Square law gives 64%, which is 163.
     await intensityOf(page, DIMMER.model, 50, 80);
-    await expect.poll(() => curves(ENGINE)).toEqual({ first: 1, full: true, dimmer: 163, spot: 255, wash: 255, lit: 8 });
+    await afterEngine(() => curves(ENGINE)).toEqual({ first: 1, full: true, dimmer: 163, spot: 255, wash: 255, lit: 8 });
     await useLayout(page, "Outputs");
     await expect(debug.locator(`[data-channel="1/${ADDRESS}"]`)).toHaveAttribute("data-value", "163");
 
     // Linear again: 80% gives 204.
     await useLayout(page, "Patch");
     await curve(curved, "Linear");
-    await expect.poll(() => curves(ENGINE)).toEqual({ first: 1, full: true, dimmer: 204, spot: 255, wash: 255, lit: 8 });
+    await afterEngine(() => curves(ENGINE)).toEqual({ first: 1, full: true, dimmer: 204, spot: 255, wash: 255, lit: 8 });
     await useLayout(page, "Outputs");
     await expect(debug.locator("[data-channel]")).toHaveCount(8);
     await expect(debug.locator(`[data-channel="1/${ADDRESS}"]`)).toHaveAttribute("data-value", "204");
@@ -534,8 +538,7 @@ async function outputOf(engine: string) {
 /** Waits for the first frame of the output at `engine`. Gives the frame: the base of the next change. */
 async function frameOf(engine: string): Promise<Lit> {
   let frame: Lit = {};
-  await expect
-    .poll(async () => {
+  await afterEngine(async () => {
       const { first, full, lit } = await outputOf(engine);
       frame = lit;
       return { first, full };
@@ -547,8 +550,7 @@ async function frameOf(engine: string): Promise<Lit> {
 /** Waits until the output at `engine` differs from the frame `before` in the channels of `changed` and in no other channel, with the values of `changed`. Gives the new frame. */
 async function frameChanged(engine: string, before: Lit, changed: Lit): Promise<Lit> {
   let frame = before;
-  await expect
-    .poll(async () => {
+  await afterEngine(async () => {
       const { first, full, lit } = await outputOf(engine);
       frame = lit;
       return { first, full, changed: changes(before, lit) };

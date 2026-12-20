@@ -4,6 +4,7 @@ import { createSocket } from "node:dgram";
 import { copyFileSync, readFileSync } from "node:fs";
 import { send, sent } from "../api";
 import { useLayout } from "../layout";
+import { afterEngine, afterFile } from "../settled";
 
 const OUTPUT = 12;
 
@@ -38,7 +39,7 @@ async function expectLit(debug: Locator, lit: Lit) {
 
 /** Checks the output at `engine` and the debug mode in the UI: `lit`. */
 async function expectOutput(engine: string, debug: Locator, lit: Lit) {
-  await expect.poll(() => litAt(engine)).toEqual({ first: 1, full: true, lit });
+  await afterEngine(() => litAt(engine)).toEqual({ first: 1, full: true, lit });
   await expectLit(debug, lit);
 }
 
@@ -210,7 +211,7 @@ test("Set the priority level of a cue stack to High in Execute. Start it and a N
 
     // The engine saves in the background, and the show file that holds Cue stack 3 holds each change before it.
     // The desk opens a copy of that show file in a new engine. The output is at rest.
-    await expect.poll(() => readFileSync(show, "utf8").includes('"Cue stack 3"')).toBe(true);
+    await afterFile(show, () => readFileSync(show, "utf8").includes('"Cue stack 3"')).toBe(true);
     const copy = testInfo.outputPath("reopened.bossylights");
     copyFileSync(show, copy);
     const AGAIN = await openShow(copy);

@@ -1,8 +1,10 @@
-import { readdirSync, readFileSync } from "node:fs";
-import { join } from "node:path";
+import { spawnSync } from "node:child_process";
+import { mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { join, resolve } from "node:path";
 import { query, sent } from "../api";
 import { expect, test } from "../engine";
 import { useLayout } from "../layout";
+import { afterEngine } from "../settled";
 
 // TEST-LIMITS-UI (DP10 monitoring, DP9 playback): the browser tests have the limits of Playwright, 30 s for a test and 5 s for an expect (owner, 2026-12-19).
 // A test that needs more time gets `test.slow()`. No test sets a limit of 0 or a number, and a wait has no `timeout` option. A wait for the library of a starting
@@ -11,6 +13,10 @@ import { useLayout } from "../layout";
 // `clock.advance` waits for the frames that each output wrote, by their count, and an unplugged device still fails it with the span of the lost frames.
 // A press in the UI still gives the same DMX values at the output: the operator finds a DDP device, adds its output and patches a dimmer at full, and waits with no limit.
 // The tests that move the engine time, and the other workflow tests, run in the same suite and keep each check that they have.
+//
+// POLL-TO-EVENT (owner answer c6 of the test timing review, 2026-12-19): no test of e2e/ polls. Each wait is for an event, or a web-first assertion where no event exists, and a value is checked one time
+// after its event. The scan below finds each file with a poll. `scripts/check-timing.mjs` refuses a poll in e2e/ too, so `npm run test:checks` fails on a test file with one: the tests after it plant a file
+// in a folder of their own and run the check there. The page shows the frame of its picture: `page-frame.spec.ts` checks the event.
 
 const DIMMER = { maker: "Proel", model: "Analogue Dimmer 6Ch", mode: "1Ch Group Mode" };
 const ADDRESS = 24;
@@ -34,6 +40,9 @@ const LIMIT = /\b(?:test|testInfo)\.setTimeout\(\s*\d[\d_]*\s*\)|\btimeout\s*:\s
 /** An option of time with the limit of the test: the 2 waits for the library of a starting engine had it until ENGINE-READY-EVENT. */
 const LIMIT_OF_TEST = /\btimeout\s*:\s*test\.info\(\)\.timeout\b/g;
 
+/** A poll: the call of a test that tries a condition again and again, in one line or with its call on the next line, and the retry of a block. */
+const POLL = /\bexpect\s*\.\s*poll\b|\.poll\s*\(|\.toPass\s*\(/g;
+
 /** The names of the shell test that race each wait against a deadline. */
 const HANG_NAMES = /\b(?:HANG_MS|TEARDOWN_MS|hangAt|inTime|deadline)\b/;
 
@@ -52,8 +61,8 @@ const TIMED = ["e2e/clock.spec.ts", "e2e/frames.spec.ts", "e2e/status.spec.ts", 
 const VIRTUAL = ["e2e/frames.spec.ts", "e2e/status.spec.ts"];
 
 test(
-  "the tests of e2e/ have the limits of Playwright: 30 s for a test and 5 s for an expect, no test sets a limit of 0 or a number, no wait has a limit of its own, and a press in the UI still gives the same DMX values at the output",
-  { tag: ["@TEST-LIMITS-UI", "@CLOCK-CHECK-DELTAS"] },
+  "the tests of e2e/ have the limits of Playwright: 30 s for a test and 5 s for an expect, no test sets a limit of 0 or a number, no wait has a limit of its own, no wait is a poll, and a press in the UI still gives the same DMX values at the output",
+  { tag: ["@TEST-LIMITS-UI", "@CLOCK-CHECK-DELTAS", "@POLL-TO-EVENT"] },
   async ({ page, engine: ENGINE, network, clock }, testInfo) => {
     // Playwright: the limits are its defaults (https://playwright.dev/docs/test-timeouts). playwright.config.ts sets no limit.
     expect.soft(testInfo.project.timeout, "the limit of a test in playwright.config.ts").toBe(30_000);
@@ -67,6 +76,8 @@ test(
       expect.soft(found, `${file} has a limit of time that no requirement gives`).toEqual([]);
       const ofTest = [...codeOf(readFileSync(file, "utf8")).matchAll(LIMIT_OF_TEST)].map((match) => match[0]);
       expect.soft(ofTest, `${file} has a wait with the limit of the test`).toEqual([]);
+      const polls = [...codeOf(readFileSync(file, "utf8")).matchAll(POLL)].length;
+      expect.soft(polls, `${file} has ${polls} polls: each wait is for an event or a web-first assertion`).toBe(0);
     }
     // The shell test waits for its events with no deadline.
     expect.soft(codeOf(readFileSync("e2e/shell.spec.ts", "utf8")).match(HANG_NAMES)?.[0], "e2e/shell.spec.ts races a wait against a deadline").toBeUndefined();
@@ -113,8 +124,7 @@ test(
     expect(Number.isInteger(output) && output >= 1).toBe(true);
 
     // The debug mode of the output: the garage rig at rest sends 5 at 1/21 and 0 on each other channel of universe 1.
-    await expect
-      .poll(async () => {
+    await afterEngine(async () => {
         const { first, bytes } = await sent(ENGINE, output);
         return { first, full: bytes.length >= 512, at21: bytes[20], lit: bytes.filter((value) => value !== 0).length };
       })
@@ -142,8 +152,7 @@ test(
     await expect(intensity).toHaveAttribute("aria-valuenow", "100");
 
     await useLayout(page, "Outputs");
-    await expect
-      .poll(async () => {
+    await afterEngine(async () => {
         const { first, bytes } = await sent(ENGINE, output);
         return { first, full: bytes.length >= 512, at24: bytes[ADDRESS - 1], at21: bytes[20], lit: bytes.filter((value) => value !== 0).length };
       })
@@ -167,3 +176,26 @@ test(
     expect(Number(span![2]) - Number(span![1])).toBeCloseTo(100, 6);
   },
 );
+
+// `npm run test:checks` refuses a poll in e2e/. The text of each planted file is built from parts, so this file has no poll in its own text.
+const EXPECT_POLL = (between: string) => ["expect", "poll"].join(between);
+const TO_PASS = ["to", "Pass"].join("");
+const PLANTED: Array<{ name: string; source: string; refused: boolean }> = [
+  { name: "a poll in one line", source: `await ${EXPECT_POLL(".")}(() => read()).toBe(1);`, refused: true },
+  { name: "a poll with its call on the next line", source: `await ${EXPECT_POLL("\n  .")}(() => read())\n  .toBe(1);`, refused: true },
+  { name: "a retry of a block", source: `await expect(async () => {\n  expect(await read()).toBe(1);\n}).${TO_PASS}();`, refused: true },
+  { name: "a web-first assertion", source: 'await expect(page.getByTestId("status")).toHaveText("connected");', refused: false },
+  { name: "a check of a value that the test read", source: "expect(await read()).toBe(1);", refused: false },
+];
+
+for (const { name, source, refused } of PLANTED) {
+  test(`the check of the tests ${refused ? "refuses" : "accepts"} ${name} in e2e/`, { tag: ["@POLL-TO-EVENT"] }, ({}, testInfo) => {
+    // The check reads crates/, e2e/ and shell/ of its working folder. The planted file is the only file of that folder.
+    const folder = testInfo.outputPath("planted");
+    for (const checked of ["crates", "e2e", "shell"]) mkdirSync(join(folder, checked), { recursive: true });
+    writeFileSync(join(folder, "e2e", "planted.spec.ts"), `${source}\n`);
+    const run = spawnSync(process.execPath, [resolve("scripts/check-timing.mjs")], { cwd: folder, encoding: "utf8" });
+    expect(run.status, run.stderr).toBe(refused ? 1 : 0);
+    if (refused) expect(run.stderr, "the message names the planted file").toContain("e2e/planted.spec.ts");
+  });
+}

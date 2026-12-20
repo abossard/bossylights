@@ -3,6 +3,7 @@ import type { Locator, Page } from "@playwright/test";
 import { copyFileSync, readFileSync } from "node:fs";
 import { send, sent } from "../api";
 import { useLayout } from "../layout";
+import { afterEngine, afterFile } from "../settled";
 
 const OUTPUT = 1;
 
@@ -37,7 +38,7 @@ async function expectLit(debug: Locator, lit: Lit) {
 
 /** Checks the output at `engine` and the debug mode in the UI: `lit`. */
 async function expectOutput(engine: string, debug: Locator, lit: Lit) {
-  await expect.poll(() => litAt(engine)).toEqual({ first: 1, full: true, lit });
+  await afterEngine(() => litAt(engine)).toEqual({ first: 1, full: true, lit });
   await expectLit(debug, lit);
 }
 
@@ -123,7 +124,7 @@ async function setOtherEnd(engine: string, other_end: OtherEnd) {
 
 /** Waits until the show file at `path` holds the rule `other_end`, then copies it to `copy`. The desk opens the copy: the engine that holds `path` still changes the file. */
 async function copyWhenSaved(path: string, other_end: OtherEnd, copy: string) {
-  await expect.poll(() => new RegExp(`"other_end"\\s*:\\s*"${other_end}"`).test(readFileSync(path, "utf8"))).toBe(true);
+  await afterFile(path, () => new RegExp(`"other_end"\\s*:\\s*"${other_end}"`).test(readFileSync(path, "utf8"))).toBe(true);
   copyFileSync(path, copy);
 }
 

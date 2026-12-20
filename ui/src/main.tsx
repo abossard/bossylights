@@ -17,10 +17,13 @@ import { connectEngine, engineAddress, type Engine } from "./engine";
 import type { ChannelNumbers, Reply, StoredLayout, View } from "./engine-api";
 import { Button, Cover, Field, named, offWith, Picker, ViewHead } from "./kit/index";
 import { ENGINE_GONE } from "./kit/situations";
-import { adapterName, freeOutput, outputLines, sentLevels, sentText } from "./picture";
+import { adapterName, freeOutput, outputLines, sentLevels, sentText, shownFrame } from "./picture";
 import "./style.css";
 
 type Sent = Extract<Reply, { Sent: unknown }>["Sent"];
+
+/** What the debug mode of an output shows: the answer, and the engine frame of the picture that the page showed when it asked. */
+type Cell = { sent: Sent; frame: number };
 
 /** The DMX values that one output sent: in words, and one hidden mark for each channel that is not at 0. */
 function OutputDebug(props: { output: number; sent: Sent | undefined }) {
@@ -34,16 +37,22 @@ function OutputDebug(props: { output: number; sent: Sent | undefined }) {
   );
 }
 
-/** One line for each output. Its debug mode shows the DMX values that the output sent, asked again at each new picture. */
-function Outputs(props: { engine: Engine }) {
-  const [debug, setDebug] = createSignal<ReadonlyMap<number, Sent | undefined>>(new Map());
+/**
+ * One line for each output. Its debug mode shows the DMX values that the output sent, asked again at each new picture.
+ * `shows` gets the frame of each open debug cell, in the order of the lines: undefined while the cell waits for its first answer.
+ */
+function Outputs(props: { engine: Engine; shows: (cells: ReadonlyArray<number | undefined>) => void }) {
+  const [debug, setDebug] = createSignal<ReadonlyMap<number, Cell | undefined>>(new Map());
   const asking = new Set<number>();
   const ask = (output: number) => {
     if (asking.has(output)) return;
     asking.add(output);
+    const frame = props.engine.picture()?.state.frame ?? 0;
     void props.engine.sent(output).then((reply) => {
       asking.delete(output);
-      if (typeof reply === "object" && "Sent" in reply) setDebug((before) => (before.has(output) ? new Map(before).set(output, reply.Sent) : before));
+      if (typeof reply === "object" && "Sent" in reply) setDebug((before) => (before.has(output) ? new Map(before).set(output, { sent: reply.Sent, frame }) : before));
+      // A new picture came while the engine answered: ask again, so the cell shows the new picture.
+      if (props.engine.picture()?.state.frame !== frame && untrack(debug).has(output)) ask(output);
     });
   };
   createEffect(() => {
@@ -58,11 +67,15 @@ function Outputs(props: { engine: Engine }) {
     }
     setDebug(next);
   };
-  const lines = () => {
+  const lines = createMemo(() => {
     const picture = props.engine.picture();
     // The last picture says where each output sends; only a connected engine says how it is now.
     return picture ? outputLines(picture, props.engine.connection() === "connected" ? "now" : "before") : [];
-  };
+  });
+  createEffect(() => {
+    const open = debug();
+    props.shows(lines().flatMap((line) => (open.has(line.output) ? [open.get(line.output)?.frame] : [])));
+  });
   return (
     <ul class="outputs" data-testid="outputs">
       <Index each={lines()}>
@@ -72,7 +85,7 @@ function Outputs(props: { engine: Engine }) {
             {line().text}
             <Button kind="toggle" size="small" label="Debug" state={debug().has(line().output) ? "on" : "off"} onPress={() => toggle(line().output)} />
             <Show when={debug().has(line().output)}>
-              <OutputDebug output={line().output} sent={debug().get(line().output)} />
+              <OutputDebug output={line().output} sent={debug().get(line().output)?.sent} />
             </Show>
           </li>
         )}
@@ -229,6 +242,13 @@ function App() {
   createEffect(on(tool[0], (mode) => mode && mode.tool !== "arrange" && endArrange(), { defer: true }));
   /** The edge of the desk shows the tool that is on. Blackout is red over each tool, and the tool stays on under it (A 108). */
   const edge = () => (blackoutOn(engine) ? "danger" : edgeOf(tool[0]()));
+  /** The frame of the picture that each open debug cell of the Outputs view shows. */
+  const [cells, setCells] = createSignal<ReadonlyArray<number | undefined>>([], { equals: (was, now) => was.length === now.length && was.every((cell, at) => cell === now[at]) });
+  /** The engine frame of the picture that the page shows, with its debug cells final. It stays as it was while a debug cell waits for its first answer. */
+  const frame = createMemo<number | undefined>((was) => {
+    const picture = engine.picture()?.state.frame;
+    return picture === undefined ? was : (shownFrame(picture, cells()) ?? was);
+  });
   /** The place in the region at the right edge where Execute opens the options of a cue stack. */
   const [options, setOptions] = createSignal<HTMLElement>();
   const Pane = (props: { view: View; children: JSX.Element }) => {
@@ -266,7 +286,7 @@ function App() {
           <Pane view="Outputs">
             <section class="outputs-view" aria-label="Outputs">
               <AddOutput engine={engine} />
-              <Outputs engine={engine} />
+              <Outputs engine={engine} shows={setCells} />
               <FrameView frame={engine.picture()?.frame ?? []} outputs={engine.picture()?.project.outputs ?? []} connected={engine.ready()} />
               <Unread engine={engine} place="Outputs" />
             </section>
@@ -302,7 +322,7 @@ function App() {
       <Bar engine={engine} names={store.names} layout={layout[0]} show={press} changed={changedOf(edited(), held())} add={store.add} selection={[selection, setSelection]} fade={fade[0]()} />
       <ToolLine engine={engine} arranging={arranging()} arrange={arrange} store={store} undo={undo} />
       <footer class="desk-status">
-        <p class="status" data-status={engine.connection()} data-testid="status">
+        <p class="status" data-status={engine.connection()} data-frame={frame()} data-testid="status">
           {engine.connection()}
         </p>
         <p class="label" data-testid="engine">

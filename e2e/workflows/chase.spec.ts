@@ -6,6 +6,7 @@ import { send, sent } from "../api";
 import { expectFade, expectNoDroppedFrames, expectValue, timeOf, type Checked, type Recording } from "../checks";
 import type { Frame } from "../frames";
 import { useLayout } from "../layout";
+import { afterEngine, afterFile } from "../settled";
 
 const OUTPUT = 1;
 /** The output sends 60 frames each second: the time between 2 frames, in milliseconds. */
@@ -133,8 +134,15 @@ async function expectLit(debug: Locator, lit: Lit) {
 
 /** Checks the output at `engine` and the debug mode in the UI: `lit`. */
 async function expectOutput(engine: string, debug: Locator, lit: Lit) {
-  await expect.poll(() => litAt(engine)).toEqual({ first: 1, full: true, lit });
+  await afterEngine(() => litAt(engine)).toEqual({ first: 1, full: true, lit });
   await expectLit(debug, lit);
+}
+
+/** The setting of Cue stack 1 in the show file `file`: the `field` of its line in `list`. The file has no line for the first value of a setting (Loop, Normal): then it is `none`. */
+function stackSetting(file: string, list: "chase_orders" | "speeds", field: "order" | "speed", none: string): string {
+  const show = JSON.parse(readFileSync(file, "utf8"));
+  const { look } = show.looks.find(({ name }: { name: string }) => name === "Cue stack 1");
+  return (show[list] ?? []).find((line: { look: number }) => line.look === look)?.[field] ?? none;
 }
 
 /** Turns on the debug mode of the DDP output to `to` in the output list. */
@@ -542,7 +550,7 @@ test("record Cue 2 and Cue 3 into Cue stack 1 with Record in its options, and ty
   await expectOutput(ENGINE, debug, REST);
 
   // The show file that holds Cue stack 2 holds each change before it, also each cue of Cue stack 1 with its Fade in and its Hold.
-  await expect.poll(() => readFileSync(show, "utf8").includes('"Cue stack 2"')).toBe(true);
+  await afterFile(show, () => readFileSync(show, "utf8").includes('"Cue stack 2"')).toBe(true);
 
   // CHASE-ORDER: the options of Cue stack 1 show the Order Loop. Set Ping-pong and start Cue stack 1 alone: Cue 1, Cue 2, Cue 3, Cue 2, Cue 1 and Cue 2 again.
   await setOrder(page, ENGINE, debug, "Loop", "Ping-pong");
@@ -553,9 +561,8 @@ test("record Cue 2 and Cue 3 into Cue stack 1 with Record in its options, and ty
   await runsRandom(page, { engine: ENGINE, clock, recording }, debug, device.name, check);
 
   // Set One time. The show file then changes: it keeps the Order. Start Cue stack 1 alone: Cue 1, Cue 2 and Cue 3 once, then it stops by itself.
-  const saved = readFileSync(show, "utf8");
   await setOrder(page, ENGINE, debug, "Random", "One time");
-  await expect.poll(() => readFileSync(show, "utf8") !== saved).toBe(true);
+  await afterFile(show, () => stackSetting(show, "chase_orders", "order", "Loop")).toBe("OneTime");
   await runsOneTime(page, { engine: ENGINE, clock, recording }, debug, device.name, check);
 
   // The desk opens a copy of the show file in a new engine. The output is at rest.
@@ -592,9 +599,8 @@ test("record Cue 2 and Cue 3 into Cue stack 1 with Record in its options, and ty
   let current: { desk: Desk; debug: Locator; file: string } = { desk: again, debug: debugAgain, file: copy };
   let was: Speed = "Normal";
   for (const speed of ["Double", "Half", "Normal"] as const) {
-    const stored = readFileSync(current.file, "utf8");
     await setSpeed(page, current.desk.engine, current.debug, was, speed);
-    await expect.poll(() => readFileSync(current.file, "utf8") !== stored).toBe(true);
+    await afterFile(current.file, () => stackSetting(current.file, "speeds", "speed", "Normal")).toBe(speed);
     await runs(page, current.desk, current.debug, device.name, check, SPEEDS[speed]);
 
     const file = testInfo.outputPath(`speed-${speed}.bossylights`);

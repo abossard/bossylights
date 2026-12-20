@@ -3,7 +3,8 @@
 import { expect, test } from "@playwright/test";
 import { type ChildProcess, execFileSync, spawn, spawnSync } from "node:child_process";
 import { createSocket } from "node:dgram";
-import { copyFileSync, mkdtempSync } from "node:fs";
+import { EventEmitter } from "node:events";
+import { copyFileSync, mkdtempSync, watch, type FSWatcher } from "node:fs";
 import { mkdir, mkdtemp, readFile, rm, rmdir, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -18,39 +19,48 @@ import { programs } from "./programs";
 
 const ADDRESS = SHELL_ENGINE;
 
-/** Asks `probe` until its value is `ready`, and gives that value: the caller's expect compares it once. A probe that throws is
- * asked again. With `engine`, a wait for an engine the test has seen: it fails at once when the engine process ended. */
+/** The event "a program or a device of the test did something": a shell or an engine wrote output or ended, a fake device got a packet, a fake window got a request, or a file of a data folder changed. */
+const happened = new EventEmitter();
+const happen = () => happened.emit("event");
+
+/**
+ * Gives the value of `probe` once it is `ready`: the caller's expect compares it once. It reads `probe` at once, and again after each event `happened`. A probe that throws is read again at the next event.
+ * With `engine`, a wait for an engine the test has seen: it fails at once when the engine process ended. The wait has no time: the next event is the next read.
+ */
 async function until<T>(what: string, probe: () => T | Promise<T>, ready: (value: T) => boolean, { engine = false } = {}): Promise<T> {
   let last = "nothing yet";
-  const matched: T[] = [];
-  await expect
-    .poll(async () => {
+  for (;;) {
+    // The wait for the next event starts before the read, so no event between the read and the wait is lost.
+    let next = () => {};
+    const waiting = new Promise<void>((done) => {
+      next = () => happened.off("event", done);
+      happened.once("event", done);
+    });
+    try {
       const answer = await Promise.resolve()
         .then(probe)
         .then((value) => ({ value }), (error: Error) => ({ error }));
-      if ("value" in answer && ready(answer.value)) {
-        matched.push(answer.value);
-        return true;
-      }
+      if ("value" in answer && ready(answer.value)) return answer.value;
       last = "value" in answer ? JSON.stringify(answer.value) : `an error: ${answer.error.message}`;
       let over = false;
       if (engine) {
         try {
           over = gone();
         } catch (error) {
-          last += `; ${(error as Error).message}`; // not known: the next poll asks again
+          last += `; ${(error as Error).message}`; // not known: the next event reads again
         }
       }
       if (over) throw new Error(`the engine ended: ${what}; last: ${last}`);
-      return false;
-    }, what)
-    .toBe(true);
-  return matched[0];
+      await waiting;
+    } finally {
+      next();
+    }
+  }
 }
 
-/** The text of a shell, once it holds `line`. */
+/** The text of a shell, once it holds `line` and the end of its line: a line can come in more than one chunk. */
 const said = (shell: Shell, line: string, engine = false) =>
-  until(`the shell says "${line}"`, shell.said, (text) => text.includes(line), { engine });
+  until(`the shell says "${line}"`, shell.said, (text) => text.includes(line) && text.indexOf("\n", text.indexOf(line)) !== -1, { engine });
 
 const { request, send, query } = api;
 
@@ -68,11 +78,26 @@ const RUNNER_DISPLAY = process.platform === "linux" && Boolean(process.env.CI);
 /** Every data folder a test made: `afterEach` removes them once no engine writes there. */
 const folders = new Set<string>();
 
+/** The watch of each folder that an engine writes into: a change is an event `happened`. `afterEach` closes them. */
+const watchers = new Set<FSWatcher>();
+const watchFolder = (folder: string) => watchers.add(watch(folder, { recursive: true }, happen));
+
+/** A program that a test started: its output and its end are events `happened`. An engine that a shell started keeps the output pipes of the shell, so the pipes close when that engine ends too. */
+function track(child: ChildProcess) {
+  started.add(child);
+  child.stdout?.on("data", happen);
+  child.stderr?.on("data", happen);
+  child.on("exit", happen);
+  child.on("close", happen);
+  return child;
+}
+
 /** A fresh data folder of the app with a copy of the garage rig (Q58): the shell keeps its show there, never in the person's app data. */
 const dataFolder = () => {
   const folder = mkdtempSync(join(tmpdir(), "bossylights-data-"));
   copyFileSync(GARAGE, join(folder, "Show.bossylights"));
   folders.add(folder);
+  watchFolder(folder);
   return folder;
 };
 
@@ -83,7 +108,7 @@ function startShell(address = ADDRESS, env: Record<string, string | undefined> =
   const window = RUNNER_DISPLAY ? { BOSSYLIGHTS_UI: UI } : { BOSSYLIGHTS_HIDDEN_WINDOW: "1" };
   const all = { ...process.env, BOSSYLIGHTS_ENGINE: address, ...window, BOSSYLIGHTS_DATA_DIR: env.BOSSYLIGHTS_DATA_DIR ?? dataFolder(), ...env };
   const child = spawn(programs().bossylights, [],{ env: all, detached });
-  started.add(child);
+  track(child);
   let text = "";
   child.stdout?.on("data", (chunk: Buffer) => (text += chunk.toString()));
   child.stderr?.on("data", (chunk: Buffer) => (text += chunk.toString()));
@@ -123,12 +148,15 @@ test.afterEach(async () => {
   if ((await health()) === 200) expect(await request(ADDRESS, "Stop")).toBe("Stopping");
   await until("the engine stops listening", health, (status) => status === "nobody");
   await until("the engine process ends", gone, (ended) => ended);
+  for (const watcher of watchers) watcher.close();
+  watchers.clear();
   for (const folder of folders) await rm(folder, { recursive: true, force: true });
   folders.clear();
 });
 
 test("save trouble and recovery follow the running show in both windows", { tag: "@f-project" }, async ({ page, context }) => {
   const folder = await mkdtemp(join(tmpdir(), "bossylights-save-"));
+  watchFolder(folder);
   const broken = join(folder, "Broken.bossylights");
   // `looks` is missing when the reader meets `}`, at column 2.
   const protectedBytes = "{}";
@@ -136,11 +164,12 @@ test("save trouble and recovery follow the running show in both windows", { tag:
   const original = join(folder, "First.bossylights");
   const copy = join(folder, "Second.bossylights");
   const udp = createSocket("udp4");
+  udp.on("message", happen);
   let levels: number[] = [];
   udp.on("message", (packet) => { levels = [...packet.subarray(10, 13)]; }); // RGB strip after the DDP header.
   await new Promise<void>((bound) => udp.bind(0, "127.0.0.1", bound));
   const engine = spawn(programs()["bossylights-engine"], ["--listen", ADDRESS, "--show", broken]);
-  started.add(engine);
+  track(engine);
   try {
     await until("the show engine listens", health, (status) => status === 200);
     const other = await context.newPage();
@@ -237,6 +266,7 @@ const ends = [
 for (const [how, end] of ends) {
   test(`${how}: the engine keeps sending, a new shell adopts it and the frame count goes on`, { tag: "@r-outlive" }, async () => {
     const udp = createSocket("udp4");
+    udp.on("message", happen);
     let level = -1;
     udp.on("message", (packet) => (level = packet[10])); // DDP has a ten-byte header.
     await new Promise<void>((bound) => udp.bind(0, "127.0.0.1", bound));
@@ -269,6 +299,7 @@ for (const [how, end] of ends) {
 
 test("the app opens a show file with a DDP output: its packets carry the patch with no SetOutput", { tag: "@f-project" }, async () => {
   const udp = createSocket("udp4");
+  udp.on("message", happen);
   let first: Buffer | undefined;
   udp.on("message", (packet) => (first ??= packet));
   await new Promise<void>((bound) => udp.bind(0, "127.0.0.1", bound));
@@ -297,6 +328,7 @@ test("the app opens a show file with a DDP output: its packets carry the patch w
 
 test("the engine the shell starts reads the fixtures shipped with the app, has universe 5 and keeps the show", { tag: "@f-project" }, async () => {
   const udp = createSocket("udp4");
+  udp.on("message", happen);
   let bytes: number[] = [];
   // LED Matrix line 4 of the garage rig is at 5/1 to 5/320. The Wash goes to the free address 5/321.
   const at = { universe: 5, address: 321 };
@@ -367,6 +399,7 @@ async function closingPage() {
   let heard = false;
   const asked: ServerResponse[] = [];
   const server = createServer((ask, answer) => {
+    happen();
     answer.setHeader("access-control-allow-origin", "*");
     if (ask.url !== "/close") return answer.end("<!doctype html><title>Bossylights</title><p>closing page</p>");
     heard = true;
@@ -403,11 +436,12 @@ const engines = [
 for (const [whose, before] of engines) {
   test(`close the window: the engine ${whose} keeps sending its DDP bytes`, { tag: "@r-outlive", annotation: { type: "no-picture", description: "the test closes the window" } }, async () => {
     const udp = createSocket("udp4");
+    udp.on("message", happen);
     let level = -1;
     udp.on("message", (packet) => (level = packet[10])); // DDP (3waylabs): a 10 byte header, then channel 1 of universe 1.
     await new Promise<void>((bound) => udp.bind(0, "127.0.0.1", bound));
     const show = join(dataFolder(), "Show.bossylights");
-    if (before) started.add(spawn(programs()["bossylights-engine"], ["--listen", ADDRESS, "--universes", "5", "--show", show], { stdio: "ignore", detached: true }));
+    if (before) track(spawn(programs()["bossylights-engine"], ["--listen", ADDRESS, "--universes", "5", "--show", show], { stdio: ["ignore", "pipe", "ignore"], detached: true }));
     if (before) await until("the engine listens", health, (status) => status === 200);
     const window = await closingPage();
     const shell = startShell(ADDRESS, { BOSSYLIGHTS_UI: window.page, BOSSYLIGHTS_WINDOW_SCRIPT: window.script });
@@ -447,6 +481,7 @@ async function windowText() {
   let last = new URLSearchParams({ post: "0" });
   let seen = "";
   const server = createServer((ask, answer) => {
+    happen();
     let text = "";
     ask.on("data", (chunk: Buffer) => (text += chunk.toString()));
     ask.on("end", () => {
@@ -557,6 +592,7 @@ const holders = [
 for (const [holder, answers, says] of holders) {
   test(`${holder} on the port: the shell says so and starts its engine once the port is free`, { tag: "@f-shell" }, async () => {
     const udp = createSocket("udp4");
+    udp.on("message", happen);
     let first = -1;
     udp.on("message", (packet) => (first = packet[10])); // DDP has a ten-byte header.
     await new Promise<void>((bound) => udp.bind(0, "127.0.0.1", bound));

@@ -7,6 +7,7 @@ import { query, send, sent } from "../api";
 import type { StoredLayout } from "../../ui/src/engine-api.ts";
 import { barOf, checkLayout, expectDeskEdge, expectGreen, expectOptionsEdge, expectRedButton, LAYOUTS, showLayout, toolsOf, useLayout, type Edge, type Layout } from "../layout";
 import { DESK_LAYOUTS, faultOf, grid, hide, place } from "../../theorylab/src/round3/layouts.js";
+import { afterEngine, afterFile, afterTransitions } from "../settled";
 
 const OUTPUT = 12;
 /** The Mover of the garage rig (Q58) at 1/1 to 1/23: its intensity sets its two dimmer channels, Spot at 1/6 and Wash at 1/14. Its colour macro at 1/21 stays at 5. */
@@ -436,7 +437,7 @@ test("the bar holds Blackout, the layout buttons, Release and the Grand Master, 
     await line.getByRole("button", { name: "Debug" }).click();
     const debug = line.getByTestId(`debug-${OUTPUT}`);
     await expect(debug).toHaveCount(1);
-    await expect.poll(() => levels(ENGINE)).toEqual(levelsOf(0));
+    await afterEngine(() => levels(ENGINE)).toEqual(levelsOf(0));
 
     // Programmer: select the Mover, then set its intensity to full. The output has 255 on its two dimmer channels.
     await showLayout(page, "Programmer");
@@ -446,11 +447,11 @@ test("the bar holds Blackout, the layout buttons, Release and the Grand Master, 
     await intensity.focus();
     await intensity.press("End");
     await expect(intensity).toHaveAttribute("aria-valuenow", "100");
-    await expect.poll(() => levels(ENGINE)).toEqual(levelsOf(255));
+    await afterEngine(() => levels(ENGINE)).toEqual(levelsOf(255));
 
     // A press on a layout button changes no value, and the state stays: after Show and back, the Mover is selected and its intensity shows 100%.
     await showLayout(page, "Show");
-    await expect.poll(() => levels(ENGINE)).toEqual(levelsOf(255));
+    await afterEngine(() => levels(ENGINE)).toEqual(levelsOf(255));
     await showLayout(page, "Programmer");
     await expect(programmer.getByRole("button", { name: "Mover", exact: true })).toHaveAttribute("aria-pressed", "true");
     await expect(intensity).toHaveAttribute("aria-valuenow", "100");
@@ -465,7 +466,7 @@ test("the bar holds Blackout, the layout buttons, Release and the Grand Master, 
     for (const { layout, control, act, mover, why } of BAR_ROWS) {
       await showLayout(page, layout);
       await act(bar);
-      await expect.poll(() => levels(ENGINE), { message: `${control} in ${layout}: ${why}` }).toEqual(levelsOf(mover));
+      await afterEngine(() => levels(ENGINE), { message: `${control} in ${layout}: ${why}` }).toEqual(levelsOf(mover));
     }
 
     // OPTIONS-SIDE: the operator records two cue stacks of the Mover in Programmer. Cue stack 1 holds 50% and Cue stack 2 holds full. Both start on the level Normal: the higher intensity has control.
@@ -482,12 +483,12 @@ test("the bar holds Blackout, the layout buttons, Release and the Grand Master, 
       if ((await mover.getAttribute("aria-pressed")) !== "true") await mover.click();
       await expect(mover).toHaveAttribute("aria-pressed", "true");
       await faderTo(intensity, percent);
-      await expect.poll(() => levels(ENGINE), { message: `The Mover at ${percent}% in the programmer` }).toEqual(levelsOf(level));
+      await afterEngine(() => levels(ENGINE), { message: `The Mover at ${percent}% in the programmer` }).toEqual(levelsOf(level));
       await programmer.getByRole("button", { name: "Record", exact: true }).click();
       await expect(mover).toHaveAttribute("aria-pressed", "false");
       await showLayout(page, "Show");
       await expect(stackButton(name), `${name} starts`).toHaveAttribute("aria-pressed", "true");
-      await expect.poll(() => levels(ENGINE), { message: `${name} plays the Mover at ${percent}%` }).toEqual(levelsOf(level));
+      await afterEngine(() => levels(ENGINE), { message: `${name} plays the Mover at ${percent}%` }).toEqual(levelsOf(level));
     };
     await recordMover(50, 128, "Cue stack 1");
     await recordMover(100, 255, "Cue stack 2");
@@ -519,7 +520,7 @@ test("the bar holds Blackout, the layout buttons, Release and the Grand Master, 
     await expect(options).toBeVisible();
     await expect(stackButton("Cue stack 1")).toHaveAttribute("aria-pressed", "true");
     await expect(stackButton("Cue stack 2")).toHaveAttribute("aria-pressed", "true");
-    await expect.poll(() => levels(ENGINE)).toEqual(levelsOf(255));
+    await afterEngine(() => levels(ENGINE)).toEqual(levelsOf(255));
     await expectAtRight(options, "The options of Cue stack 1");
     await expectAtRight(running, "Running with the options open");
     const optionsAt = await rectOf(options);
@@ -535,7 +536,7 @@ test("the bar holds Blackout, the layout buttons, Release and the Grand Master, 
     const high = options.getByRole("radiogroup", { name: "Priority level", exact: true }).getByRole("radio", { name: "High", exact: true });
     await high.click();
     await expect(high).toHaveAttribute("aria-checked", "true");
-    await expect.poll(() => levels(ENGINE), { message: "High: Cue stack 1 has control of the Mover" }).toEqual(levelsOf(128));
+    await afterEngine(() => levels(ENGINE), { message: "High: Cue stack 1 has control of the Mover" }).toEqual(levelsOf(128));
 
     // The tool stays on in each layout, and so does the region, with the options of Cue stack 1. No layout has a view under it, also a layout with no Running.
     // The operator sets the level of Cue stack 1 in the region of each layout, and the output has the exact value of the Mover: Normal gives the Mover at full, High gives it at 50%.
@@ -547,20 +548,20 @@ test("the bar holds Blackout, the layout buttons, Release and the Grand Master, 
       const radio = here.getByRole("radiogroup", { name: "Priority level", exact: true }).getByRole("radio", { name: level, exact: true });
       await radio.click();
       await expect(radio).toHaveAttribute("aria-checked", "true");
-      await expect.poll(() => levels(ENGINE), { message: `${level} for Cue stack 1 in ${layout} gives the Mover ${value}` }).toEqual(levelsOf(value));
+      await afterEngine(() => levels(ENGINE), { message: `${level} for Cue stack 1 in ${layout} gives the Mover ${value}` }).toEqual(levelsOf(value));
     }
     // A press on a layout button changes no value, and Show has the region as before: the level High stays.
     await showLayout(page, "Show");
     await expectShown(page, REGIONS.Show, "Show again with the options of Cue stack 1");
     await expect(options).toBeVisible();
     await expect(high).toHaveAttribute("aria-checked", "true");
-    await expect.poll(() => levels(ENGINE), { message: "Show again: Cue stack 1 on High keeps the Mover at 128" }).toEqual(levelsOf(128));
+    await afterEngine(() => levels(ENGINE), { message: "Show again: Cue stack 1 on High keeps the Mover at 128" }).toEqual(levelsOf(128));
 
     // Stop in Running works while the options are open. Cue stack 1 stops, and Cue stack 2 on the level Normal has the Mover at full again.
     await itemOf("Cue stack 1").getByRole("button", { name: "Stop", exact: true }).click();
     await expect(running.getByRole("listitem")).toHaveCount(1);
     await expect(stackButton("Cue stack 1")).toHaveAttribute("aria-pressed", "false");
-    await expect.poll(() => levels(ENGINE), { message: "Stop in Running: Cue stack 2 keeps the Mover" }).toEqual(levelsOf(255));
+    await afterEngine(() => levels(ENGINE), { message: "Stop in Running: Cue stack 2 keeps the Mover" }).toEqual(levelsOf(255));
     await expectAtRight(running, "Running after a stop");
 
     // The options of another cue stack open in the same region, and do not start or stop the cue stack.
@@ -574,7 +575,7 @@ test("the bar holds Blackout, the layout buttons, Release and the Grand Master, 
     const secondEdge = await rectOf(edgeOf(page));
     expect(secondAt.left >= secondEdge.left && secondAt.right <= secondEdge.right, "The options of Cue stack 2 are in the region at the right edge").toBe(true);
     await expectShown(page, REGIONS.Show, "Show with the options of Cue stack 2");
-    await expect.poll(() => levels(ENGINE)).toEqual(levelsOf(255));
+    await afterEngine(() => levels(ENGINE)).toEqual(levelsOf(255));
 
     // "Cue stack options" again closes the options and the region, and the grid has the width of the window again. Stop in Running stops Cue stack 2: the Mover is at rest.
     await toggle(optionsButton, false);
@@ -596,7 +597,7 @@ test("the bar holds Blackout, the layout buttons, Release and the Grand Master, 
     await toggle(moveButton, false);
     await itemOf("Cue stack 2").getByRole("button", { name: "Stop", exact: true }).click();
     await expect(running.getByRole("listitem")).toHaveCount(0);
-    await expect.poll(() => levels(ENGINE), { message: "Both cue stacks are stopped: the Mover is at rest" }).toEqual(levelsOf(0));
+    await afterEngine(() => levels(ENGINE), { message: "Both cue stacks are stopped: the Mover is at rest" }).toEqual(levelsOf(0));
 
     // The view of the output in Outputs shows the same values: the Mover is released, so only the colour macro at 5 is lit.
     await showLayout(page, "Outputs");
@@ -654,12 +655,12 @@ test("the bar holds Blackout, the layout buttons, Release and the Grand Master, 
     if ((await mover.getAttribute("aria-pressed")) !== "true") await mover.click();
     await expect(mover).toHaveAttribute("aria-pressed", "true");
     await faderTo(intensity, 100);
-    await expect.poll(() => levels(ENGINE), { message: "The Mover at full in the programmer" }).toEqual(levelsOf(255));
+    await afterEngine(() => levels(ENGINE), { message: "The Mover at full in the programmer" }).toEqual(levelsOf(255));
     for (const from of ["Programmer", "Stage", "Show"] as const) {
       await add(from);
       await expectButtons();
       await expectStored(stored.at(-1)!.name, from);
-      await expect.poll(() => levels(ENGINE), { message: `+ from ${from} changes no value` }).toEqual(levelsOf(255));
+      await afterEngine(() => levels(ENGINE), { message: `+ from ${from} changes no value` }).toEqual(levelsOf(255));
     }
     const [programmerCopy, stageCopy] = stored.map((each) => each.name);
 
@@ -669,7 +670,7 @@ test("the bar holds Blackout, the layout buttons, Release and the Grand Master, 
       await storeLayout.click();
       await expectButtons();
       await expectStored(name, views);
-      await expect.poll(() => levels(ENGINE), { message: `Store layout in ${name} changes no value` }).toEqual(levelsOf(255));
+      await afterEngine(() => levels(ENGINE), { message: `Store layout in ${name} changes no value` }).toEqual(levelsOf(255));
     }
 
     // A press on a stored layout button shows its views and no other view, from another layout. It changes no value.
@@ -677,7 +678,7 @@ test("the bar holds Blackout, the layout buttons, Release and the Grand Master, 
       for (const { name, views } of stored) {
         await showLayout(page, from);
         await showStored(name, views);
-        await expect.poll(() => levels(ENGINE), { message: `${name} after ${from} changes no value` }).toEqual(levelsOf(255));
+        await afterEngine(() => levels(ENGINE), { message: `${name} after ${from} changes no value` }).toEqual(levelsOf(255));
       }
     }
 
@@ -687,17 +688,17 @@ test("the bar holds Blackout, the layout buttons, Release and the Grand Master, 
     await expect(intensity).toHaveAttribute("aria-valuenow", "100");
     // VIEW-HEAD: after Store layout, a press in a view with a head gives the same output. The fader of the intensity in Programmer sets the Mover to 50%: 128. Then it sets it to full again.
     await faderTo(intensity, 50);
-    await expect.poll(() => levels(ENGINE), { message: "Store layout, then the intensity of the Mover at 50% in the head view Programmer" }).toEqual(levelsOf(128));
+    await afterEngine(() => levels(ENGINE), { message: "Store layout, then the intensity of the Mover at 50% in the head view Programmer" }).toEqual(levelsOf(128));
     await faderTo(intensity, 100);
-    await expect.poll(() => levels(ENGINE), { message: "Store layout, then the intensity of the Mover at 100% in the head view Programmer" }).toEqual(levelsOf(255));
+    await afterEngine(() => levels(ENGINE), { message: "Store layout, then the intensity of the Mover at 100% in the head view Programmer" }).toEqual(levelsOf(255));
     await showLayout(page, "Outputs");
     await expect(debug).toHaveCount(1);
     for (const address of [SPOT, WASH]) await expect(debug.locator(`[data-channel="1/${address}"]`)).toHaveAttribute("data-value", "255");
 
     // The engine saves each stored layout into the show file. A new engine opens a copy of that file, and the page has no browser storage: the desk gets the layouts from the show file.
-    await expect.poll(() => ownIn(show).map((entry) => entry.name), { message: "The show file keeps each stored layout" }).toEqual(stored.map((each) => each.name));
+    await afterFile(show, () => ownIn(show).map((entry) => entry.name), { message: "The show file keeps each stored layout" }).toEqual(stored.map((each) => each.name));
     // Each stored layout is data in the show file: 12 columns, 8 rows, and the regions of the layout that showed when the operator added it (A 78).
-    await expect.poll(() => ownIn(show).map(dataIn), { message: "The show file keeps the regions of each stored layout" }).toEqual(stored.map(({ name, views }) => dataOf(name, REGIONS[views])));
+    await afterFile(show, () => ownIn(show).map(dataIn), { message: "The show file keeps the regions of each stored layout" }).toEqual(stored.map(({ name, views }) => dataOf(name, REGIONS[views])));
     const copy = testInfo.outputPath("layouts.bossylights");
     copyFileSync(show, copy);
     // The copy also holds one more stored layout, as data: "Only Execute" has Execute on the whole grid and no Running (OPTIONS-EDGE).
@@ -721,28 +722,28 @@ test("the bar holds Blackout, the layout buttons, Release and the Grand Master, 
     await showLayout(page, "Show");
     await stackButton("Cue stack 1").click();
     await expect(stackButton("Cue stack 1")).toHaveAttribute("aria-pressed", "true");
-    await expect.poll(() => levels(AGAIN), { message: "The show is open again, then the button of Cue stack 1 in the head view Execute" }).toEqual(levelsOf(128));
+    await afterEngine(() => levels(AGAIN), { message: "The show is open again, then the button of Cue stack 1 in the head view Execute" }).toEqual(levelsOf(128));
     await itemOf("Cue stack 1").getByRole("button", { name: "Stop", exact: true }).click();
     await expect(running.getByRole("listitem")).toHaveCount(0);
     await expect(stackButton("Cue stack 1")).toHaveAttribute("aria-pressed", "false");
-    await expect.poll(() => levels(AGAIN), { message: "The show is open again, then Stop in the head view Running" }).toEqual(levelsOf(0));
+    await afterEngine(() => levels(AGAIN), { message: "The show is open again, then Stop in the head view Running" }).toEqual(levelsOf(0));
     await showLayout(page, "Outputs");
     await line.getByRole("button", { name: "Debug" }).click();
     await expect(debug).toHaveCount(1);
-    await expect.poll(() => levels(AGAIN), { message: "The new engine has the Mover at rest" }).toEqual(levelsOf(0));
+    await afterEngine(() => levels(AGAIN), { message: "The new engine has the Mover at rest" }).toEqual(levelsOf(0));
 
     // The stored layouts work after the restart. The first added layout shows Programmer: the operator selects the Mover and sets its intensity to full. The output has 255 on its two dimmer channels.
     await showStored(programmerCopy, "Programmer");
     await mover.click();
     await expect(mover).toHaveAttribute("aria-pressed", "true");
     await faderTo(intensity, 100);
-    await expect.poll(() => levels(AGAIN), { message: `The Mover at full from the stored layout ${programmerCopy}` }).toEqual(levelsOf(255));
+    await afterEngine(() => levels(AGAIN), { message: `The Mover at full from the stored layout ${programmerCopy}` }).toEqual(levelsOf(255));
 
     // The second added layout shows Execute and Running and keeps the value. Release in the bar removes it: the Mover is at rest.
     await showStored(stageCopy, "Stage");
-    await expect.poll(() => levels(AGAIN), { message: `${stageCopy} changes no value` }).toEqual(levelsOf(255));
+    await afterEngine(() => levels(AGAIN), { message: `${stageCopy} changes no value` }).toEqual(levelsOf(255));
     await bar.getByRole("button", { name: "Release", exact: true }).click();
-    await expect.poll(() => levels(AGAIN), { message: `Release in ${stageCopy} removes the intensity of the Mover` }).toEqual(levelsOf(0));
+    await afterEngine(() => levels(AGAIN), { message: `Release in ${stageCopy} removes the intensity of the Mover` }).toEqual(levelsOf(0));
 
     // OPTIONS-EDGE: "Only Execute" shows Execute on the whole grid and no Running. With no tool on, no region shows. The operator starts Cue stack 1 and Cue stack 2 with their buttons.
     await buttonOf(ONLY_EXECUTE_NAME).click();
@@ -773,7 +774,7 @@ test("the bar holds Blackout, the layout buttons, Release and the Grand Master, 
       const radio = onlyOptions.getByRole("radiogroup", { name: "Priority level", exact: true }).getByRole("radio", { name: level, exact: true });
       await radio.click();
       await expect(radio).toHaveAttribute("aria-checked", "true");
-      await expect.poll(() => levels(AGAIN), { message: `${level} for Cue stack 1 in ${ONLY_EXECUTE_NAME} gives the Mover ${value}` }).toEqual(levelsOf(value));
+      await afterEngine(() => levels(AGAIN), { message: `${level} for Cue stack 1 in ${ONLY_EXECUTE_NAME} gives the Mover ${value}` }).toEqual(levelsOf(value));
     }
 
     // "Cue stack options" again closes the region, and Execute has the whole grid again.
@@ -849,12 +850,12 @@ test("Store layout on a layout of the desk adds no layout; the operator adds 16 
       const line = VIEWS.Outputs(page).getByRole("listitem").filter({ hasText: `DDP to ${to}` });
       await line.getByRole("button", { name: "Debug" }).click();
       await expect(line.getByTestId(`debug-${OUTPUT}`)).toHaveCount(1);
-      await expect.poll(() => levels(engine), { message: "The new engine has the Mover at rest" }).toEqual(levelsOf(0));
+      await afterEngine(() => levels(engine), { message: "The new engine has the Mover at rest" }).toEqual(levelsOf(0));
       await showStored(OWN_PLAYS, "Stage");
       const cueStack = VIEWS.Execute(page).getByRole("grid").getByRole("button", { name: /^Cue stack 1\b/ });
       await cueStack.click();
       await expect(cueStack).toHaveAttribute("aria-pressed", "true");
-      await expect.poll(() => levels(engine), { message: `Cue stack 1 from ${OWN_PLAYS} plays the Mover at full` }).toEqual(levelsOf(255));
+      await afterEngine(() => levels(engine), { message: `Cue stack 1 from ${OWN_PLAYS} plays the Mover at full` }).toEqual(levelsOf(255));
     };
 
     // The operator records the Mover at full as Cue stack 1. It plays: the output has 255 on its two dimmer channels.
@@ -869,7 +870,7 @@ test("Store layout on a layout of the desk adds no layout; the operator adds 16 
     await programmer.getByRole("button", { name: "Record", exact: true }).click();
     await showLayout(page, "Show");
     await expect(VIEWS.Execute(page).getByRole("grid").getByRole("button", { name: /^Cue stack 1\b/ })).toHaveAttribute("aria-pressed", "true");
-    await expect.poll(() => levels(ENGINE), { message: "Cue stack 1 plays the Mover at full" }).toEqual(levelsOf(255));
+    await afterEngine(() => levels(ENGINE), { message: "Cue stack 1 plays the Mover at full" }).toEqual(levelsOf(255));
 
     // Store layout on a layout of the desk stores that layout in its place. It adds no button and no stored layout, and each button shows its own views.
     for (const layout of LAYOUTS) {
@@ -879,7 +880,7 @@ test("Store layout on a layout of the desk adds no layout; the operator adds 16 
     }
     await expectButtons([]);
     for (const layout of LAYOUTS) await showStored(layout, layout);
-    await expect.poll(() => levels(ENGINE), { message: "Store layout changes no value" }).toEqual(levelsOf(255));
+    await afterEngine(() => levels(ENGINE), { message: "Store layout changes no value" }).toEqual(levelsOf(255));
 
     // The operator adds 16 layouts with "+". Each one is a new button after the last button, and it changes no value.
     const own: string[] = [];
@@ -890,7 +891,7 @@ test("Store layout on a layout of the desk adds no layout; the operator adds 16 
     }
     await expectButtons(OWN_NAMES);
     expect(await ownOf(ENGINE), "the engine keeps the 16 layouts in the order of storing").toEqual(OWN_NAMES);
-    await expect.poll(() => levels(ENGINE), { message: "+ changes no value" }).toEqual(levelsOf(255));
+    await afterEngine(() => levels(ENGINE), { message: "+ changes no value" }).toEqual(levelsOf(255));
 
     // The 17th layout gets the refusal and no button.
     await showLayout(page, "Show");
@@ -900,8 +901,8 @@ test("Store layout on a layout of the desk adds no layout; the operator adds 16 
     expect(await ownOf(ENGINE), "the 17th layout is not stored").toEqual(OWN_NAMES);
 
     // The show file keeps the 16 layouts in their order.
-    await expect.poll(() => ownIn(show).map((entry) => entry.name), { message: "The show file keeps the 16 layouts" }).toEqual(OWN_NAMES);
-    await expect.poll(async () => (await query(ENGINE)).show, { message: "The engine has saved the show file" }).toBe("Kept");
+    await afterFile(show, () => ownIn(show).map((entry) => entry.name), { message: "The show file keeps the 16 layouts" }).toEqual(OWN_NAMES);
+    await afterEngine(async () => (await query(ENGINE)).show, { message: "The engine has saved the show file" }).toBe("Kept");
     const saved = testInfo.outputPath("own-layouts.bossylights");
     copyFileSync(show, saved);
 
@@ -947,7 +948,7 @@ test("Store layout on a layout of the desk adds no layout; the operator adds 16 
     await plus.click();
     await expectRefusal(page, MOST, "the 17th layout");
     await expectButtons(OWN_NAMES);
-    await expect.poll(() => levels(OPENED), { message: "+ changes no value" }).toEqual(levelsOf(255));
+    await afterEngine(() => levels(OPENED), { message: "+ changes no value" }).toEqual(levelsOf(255));
   } finally {
     udp.close();
   }
@@ -1049,7 +1050,7 @@ test("the desk draws a stored layout from its regions in the show file, a show f
       }
       expect(await scrolls(page), `the page does not scroll in ${name}`).toBe(false);
       await checkLayout(page, name);
-      await expect.poll(() => levels(engine), { message: `${name} changes no value` }).toEqual(levelsOf(255));
+      await afterEngine(() => levels(engine), { message: `${name} changes no value` }).toEqual(levelsOf(255));
     };
     /** The debug mode of the output is on in Outputs. */
     const line = VIEWS.Outputs(page).getByRole("listitem").filter({ hasText: `DDP to ${to}` });
@@ -1064,7 +1065,7 @@ test("the desk draws a stored layout from its regions in the show file, a show f
       const programmer = VIEWS.Programmer(page);
       await programmer.getByRole("button", { name: "Mover", exact: true }).click();
       await faderTo(programmer.getByRole("slider", { name: "Intensity" }), 100);
-      await expect.poll(() => levels(engine), { message: "The Mover at full in the programmer" }).toEqual(levelsOf(255));
+      await afterEngine(() => levels(engine), { message: "The Mover at full in the programmer" }).toEqual(levelsOf(255));
     };
 
     // The debug mode of the output is on. The Mover is at full.
@@ -1095,10 +1096,10 @@ test("the desk draws a stored layout from its regions in the show file, a show f
     await addFrom("Strip", copies[0]);
     await addFrom("Old show", copies[1]);
     await expect(layoutButtons, "each stored layout is a new button after the last one").toHaveText([...BAR, ...fileNames, ...copies]);
-    await expect.poll(() => levels(OPENED), { message: "+ changes no value" }).toEqual(levelsOf(255));
+    await afterEngine(() => levels(OPENED), { message: "+ changes no value" }).toEqual(levelsOf(255));
 
     // The show file keeps each copy as data. The copy of Strip has the regions of Strip. The copy of "Old show" has 3 regions in the 12 columns and 8 rows, with the name Masters, and they cover no other region.
-    await expect.poll(() => ownIn(written).map((entry) => entry.name), { message: "The show file keeps each layout in the order of storing" }).toEqual([...fileNames, ...copies]);
+    await afterFile(written, () => ownIn(written).map((entry) => entry.name), { message: "The show file keeps each layout in the order of storing" }).toEqual([...fileNames, ...copies]);
     const entryOf = (name: string) => ownIn(written).find((entry) => entry.name === name)!;
     expect(dataIn(entryOf("Strip")), "the show file keeps the layout Strip as it was").toEqual(dataOf("Strip", STRIP));
     expect(dataIn(entryOf(copies[0])), "+ stores the regions of Strip").toEqual(dataOf(copies[0], STRIP));
@@ -1463,7 +1464,7 @@ test("Arrange and Lock are in the line under the bar; with Arrange on, a cover o
     const line = VIEWS.Outputs(page).getByRole("listitem").filter({ hasText: `DDP to ${to}` });
     await line.getByRole("button", { name: "Debug" }).click();
     await expect(line.getByTestId(`debug-${OUTPUT}`)).toHaveCount(1);
-    await expect.poll(() => levels(ENGINE)).toEqual(levelsOf(0));
+    await afterEngine(() => levels(ENGINE)).toEqual(levelsOf(0));
 
     // The operator records Cue stack 1 with the Mover at full and Cue stack 2 with the Mover at 50%, and stops Cue stack 1. Cue stack 2 plays: the Mover is at 128.
     const programmer = VIEWS.Programmer(page);
@@ -1489,17 +1490,17 @@ test("Arrange and Lock are in the line under the bar; with Arrange on, a cover o
       if ((await mover.getAttribute("aria-pressed")) !== "true") await mover.click();
       await expect(mover).toHaveAttribute("aria-pressed", "true");
       await faderTo(intensity, percent);
-      await expect.poll(() => levels(ENGINE), { message: `The Mover at ${percent}% in the programmer` }).toEqual(levelsOf(level));
+      await afterEngine(() => levels(ENGINE), { message: `The Mover at ${percent}% in the programmer` }).toEqual(levelsOf(level));
       await programmer.getByRole("button", { name: "Record", exact: true }).click();
       await expect(mover).toHaveAttribute("aria-pressed", "false");
       await showLayout(page, "Show");
       await expect(stackButton(name), `${name} starts`).toHaveAttribute("aria-pressed", "true");
     }
-    await expect.poll(() => levels(ENGINE), { message: "Both cue stacks play: the higher intensity has control" }).toEqual(levelsOf(FULL));
+    await afterEngine(() => levels(ENGINE), { message: "Both cue stacks play: the higher intensity has control" }).toEqual(levelsOf(FULL));
     await itemOf("Cue stack 1").getByRole("button", { name: "Stop", exact: true }).click();
     await expect(running.getByRole("listitem")).toHaveCount(1);
     await expect(stackButton("Cue stack 1")).toHaveAttribute("aria-pressed", "false");
-    const output = (why: string) => expect.poll(() => levels(ENGINE), { message: why });
+    const output = (why: string) => afterEngine(() => levels(ENGINE), { message: why });
     await output("Cue stack 2 plays the Mover at 50%").toEqual(levelsOf(HALF));
     await expectShown(page, REGIONS.Show, "Show before Arrange");
 
@@ -1910,7 +1911,7 @@ test("with Arrange on, Hide view takes the selected view out of the layout and t
     await page.goto(`/?engine=ws://${ENGINE}/api`);
     await expect(page.getByTestId("status")).toHaveText("connected");
     expect(await send(ENGINE, { SetOutput: { output: OUTPUT, kind: { Ddp: { address: to, color: "Rgbw" } }, universes: { first: 1, count: 1 }, rate: null } })).toBe("Accepted");
-    const output = (why: string) => expect.poll(() => levels(ENGINE), { message: why });
+    const output = (why: string) => afterEngine(() => levels(ENGINE), { message: why });
 
     // Debug mode of the output on: the DMX values show the Mover at rest.
     await showLayout(page, "Outputs");
@@ -1932,7 +1933,7 @@ test("with Arrange on, Hide view takes the selected view out of the layout and t
       if ((await mover.getAttribute("aria-pressed")) !== "true") await mover.click();
       await expect(mover).toHaveAttribute("aria-pressed", "true");
       await faderTo(intensity, percent);
-      await expect.poll(() => levels(ENGINE), { message: `The Mover at ${percent}% in the programmer` }).toEqual(levelsOf(level));
+      await afterEngine(() => levels(ENGINE), { message: `The Mover at ${percent}% in the programmer` }).toEqual(levelsOf(level));
       await programmer.getByRole("button", { name: "Record", exact: true }).click();
       await expect(mover).toHaveAttribute("aria-pressed", "false");
       await showLayout(page, "Show");
@@ -2230,7 +2231,7 @@ test("with Arrange on, the Layout options step the columns and rows of the layou
     await page.goto(`/?engine=ws://${ENGINE}/api`);
     await expect(page.getByTestId("status")).toHaveText("connected");
     expect(await send(ENGINE, { SetOutput: { output: OUTPUT, kind: { Ddp: { address: to, color: "Rgbw" } }, universes: { first: 1, count: 1 }, rate: null } })).toBe("Accepted");
-    const output = (why: string, engine = ENGINE) => expect.poll(() => levels(engine), { message: why });
+    const output = (why: string, engine = ENGINE) => afterEngine(() => levels(engine), { message: why });
 
     // Debug mode of the output on: the DMX values show the Mover at rest.
     const line = VIEWS.Outputs(page).getByRole("listitem").filter({ hasText: `DDP to ${to}` });
@@ -2255,7 +2256,7 @@ test("with Arrange on, the Layout options step the columns and rows of the layou
       if ((await mover.getAttribute("aria-pressed")) !== "true") await mover.click();
       await expect(mover).toHaveAttribute("aria-pressed", "true");
       await faderTo(intensity, percent);
-      await expect.poll(() => levels(ENGINE), { message: `The Mover at ${percent}% in the programmer` }).toEqual(levelsOf(level));
+      await afterEngine(() => levels(ENGINE), { message: `The Mover at ${percent}% in the programmer` }).toEqual(levelsOf(level));
       await programmer.getByRole("button", { name: "Record", exact: true }).click();
       await expect(mover).toHaveAttribute("aria-pressed", "false");
       await showLayout(page, "Show");
@@ -2365,7 +2366,7 @@ test("with Arrange on, the Layout options step the columns and rows of the layou
     expect(await plusOf(page).count(), "the bar has the button +").toBe(1);
     await plusOf(page).click();
     await expectShown(page, EXECUTE_SMALL, `${small} after +`, g(6, 4));
-    await expect.poll(() => ownIn(written).map((entry) => entry.name), { message: "The show file keeps the stored layout" }).toEqual([small]);
+    await afterFile(written, () => ownIn(written).map((entry) => entry.name), { message: "The show file keeps the stored layout" }).toEqual([small]);
     expect(dataIn(ownIn(written)[0]), "the show file keeps the grid and the region").toEqual({ name: small, columns: 6, rows: 4, regions: linesOf(regionsOf(EXECUTE_SMALL)) });
     await showLayout(page, "Show");
     await expectShown(page, REGIONS.Show, "Show after the stored layout");
@@ -2389,8 +2390,8 @@ test("with Arrange on, the Layout options step the columns and rows of the layou
     await storeOf(page).click();
     await toggle(arrangeOf(page), false);
     await expectShown(page, OUTPUTS_MOVED, "Outputs after Store layout");
-    await expect.poll(() => entriesIn(written).filter((entry) => entry.name === "Outputs").map(dataIn), { message: "The show file keeps the regions of Outputs, with the name Show file" }).toEqual([dataOf("Outputs", OUTPUTS_MOVED)]);
-    await expect.poll(() => ownIn(written).map((entry) => entry.name), { message: "Store layout in Outputs adds no stored layout of the operator" }).toEqual([small]);
+    await afterFile(written, () => entriesIn(written).filter((entry) => entry.name === "Outputs").map(dataIn), { message: "The show file keeps the regions of Outputs, with the name Show file" }).toEqual([dataOf("Outputs", OUTPUTS_MOVED)]);
+    await afterFile(written, () => ownIn(written).map((entry) => entry.name), { message: "Store layout in Outputs adds no stored layout of the operator" }).toEqual([small]);
     await showLayout(page, "Programmer");
     await showLayout(page, "Outputs");
     await expectShown(page, OUTPUTS_MOVED, "Outputs as the show file holds it");
@@ -2416,8 +2417,8 @@ test("with Arrange on, the Layout options step the columns and rows of the layou
     await storeOf(page).click();
     await toggle(arrangeOf(page), false);
     await expectShown(page, STAGE_WHY, "Stage after Store layout");
-    await expect.poll(() => entriesIn(written).filter((entry) => entry.name === "Stage").map(dataIn), { message: "The show file keeps the regions of Stage, with the name Why" }).toEqual([dataOf("Stage", STAGE_WHY)]);
-    await expect.poll(() => ownIn(written).map((entry) => entry.name), { message: "Store layout in Stage adds no stored layout of the operator" }).toEqual([small]);
+    await afterFile(written, () => entriesIn(written).filter((entry) => entry.name === "Stage").map(dataIn), { message: "The show file keeps the regions of Stage, with the name Why" }).toEqual([dataOf("Stage", STAGE_WHY)]);
+    await afterFile(written, () => ownIn(written).map((entry) => entry.name), { message: "Store layout in Stage adds no stored layout of the operator" }).toEqual([small]);
     await showLayout(page, "Programmer");
     await showLayout(page, "Stage");
     await expectShown(page, STAGE_WHY, "Stage as the show file holds it");
@@ -2566,26 +2567,25 @@ const fillOf = (element: Locator) =>
 
 /**
  * LAYOUT-BUTTON-EDGE (owner, 2026-12-14; desk layout round 3): a stored layout that does not show has a dashed edge on each of its 4 sides. Each other layout button has a solid edge: the lit one, and each layout of the desk, also one that the operator stored in place.
- * A layout button is never off. The mark of a change that is not stored is pink on the lit layout button, and the lit layout button has the paper fill. The colours change with a transition, so the check polls.
+ * A layout button is never off. The mark of a change that is not stored is pink on the lit layout button, and the lit layout button has the paper fill. The colours change with a transition, so the check waits for the end of each transition.
  * `names` are the layout buttons in their order, `lit` is the lit one.
  */
 async function expectEdges(page: Page, names: string[], lit: string, changed: boolean, where: string) {
   const dashedOf = (name: string) => !(BAR as readonly string[]).includes(name) && name !== lit;
   const expected = names.map((name) => ({ edges: Array<string>(EDGE_SIDES.length).fill(dashedOf(name) ? "dashed" : "solid"), off: false }));
-  await expect
-    .poll(
-      () =>
-        layoutButtonsOf(page).evaluateAll(
-          (all, sides) => all.map((button) => ({ edges: sides.map((side) => getComputedStyle(button)[side]), off: button.matches(':disabled, [aria-disabled="true"]') })),
-          [...EDGE_SIDES],
-        ),
-      { message: `a stored layout that does not show has a dashed edge on 4 sides, each other layout button has a solid edge, and no layout button is off in ${where}` },
-    )
-    .toEqual(expected);
+  await afterTransitions(
+    page,
+    () =>
+      layoutButtonsOf(page).evaluateAll(
+        (all, sides) => all.map((button) => ({ edges: sides.map((side) => getComputedStyle(button)[side]), off: button.matches(':disabled, [aria-disabled="true"]') })),
+        [...EDGE_SIDES],
+      ),
+    { message: `a stored layout that does not show has a dashed edge on 4 sides, each other layout button has a solid edge, and no layout button is off in ${where}` },
+  ).toEqual(expected);
   if (!changed) return;
   const button = barOf(page).getByRole("button", { name: lit, exact: true });
-  await expect.poll(() => fillOf(button), { message: `the lit layout button ${lit} has the paper fill in ${where}` }).toEqual(PAPER_FILL);
-  await expect.poll(() => fillOf(button.getByTestId("layout-changed")), { message: `the mark of a change that is not stored is pink on the lit layout button ${lit} in ${where}` }).toEqual(PINK_MARK);
+  await afterTransitions(page, () => fillOf(button), { message: `the lit layout button ${lit} has the paper fill in ${where}` }).toEqual(PAPER_FILL);
+  await afterTransitions(page, () => fillOf(button.getByTestId("layout-changed")), { message: `the mark of a change that is not stored is pink on the lit layout button ${lit} in ${where}` }).toEqual(PINK_MARK);
 }
 
 /** The controls of the Layout options for the layout that shows (STORE-AGAIN, A 88). */
@@ -2650,7 +2650,7 @@ test("Store layout stores the layout that shows in its place; + adds a layout wi
     const dataOfOwn = () => own.map(({ name, regions }) => dataOf(name, regions));
     /** The level of the Mover that the output must have: full while the programmer holds it, 0 in a new engine. */
     let mover = 255;
-    const output = (why: string) => expect.poll(() => levels(engine), { message: why }).toEqual(levelsOf(mover));
+    const output = (why: string) => afterEngine(() => levels(engine), { message: why }).toEqual(levelsOf(mover));
     /** STORED-GREEN: a press on Store layout that the desk accepts shows the green words "Stored the layout NAME." in the line under the bar. */
     const expectStored = async (name: string, where: string) => {
       await expect(toolsOf(page).getByText(`Stored the layout ${name}.`, { exact: true }), `Store layout says that it stored ${name} in the line under the bar: ${where}`).toBeVisible();
@@ -2678,7 +2678,7 @@ test("Store layout stores the layout that shows in its place; + adds a layout wi
     /** The engine and the show file keep the layouts of the operator in `own`, in their order. */
     const expectKept = async (where: string) => {
       expect(await ownOf(engine), `the engine keeps the layouts of the operator in order: ${where}`).toEqual(own.map((each) => each.name));
-      await expect.poll(() => ownIn(file).map(dataIn), { message: `the show file keeps the layouts of the operator in order: ${where}` }).toEqual(dataOfOwn());
+      await afterFile(file, () => ownIn(file).map(dataIn), { message: `the show file keeps the layouts of the operator in order: ${where}` }).toEqual(dataOfOwn());
     };
 
     // The debug mode of the output is on. The operator selects the Mover in Programmer and sets its intensity to full: the output has 255 on its two dimmer channels.
@@ -2960,7 +2960,7 @@ test("Store layout stores the layout that shows in its place; + adds a layout wi
     await expectKept("the free place after Remove layout");
 
     // The show file keeps the layouts of the operator in their order, and the stored changes of the layouts of the desk. A new engine opens a copy of it, and the page has no browser storage.
-    await expect.poll(async () => (await query(engine)).show, { message: "The engine has saved the show file" }).toBe("Kept");
+    await afterEngine(async () => (await query(engine)).show, { message: "The engine has saved the show file" }).toBe("Kept");
     await showLayout(page, "Outputs");
     // The cover of Arrange lies over the view, so the exact green of the Show file shows with Arrange off.
     await arrange(false);
@@ -3219,7 +3219,7 @@ test("Undo in the line under the bar takes back the last change of the layout th
     await page.goto(address);
     await expect(page.getByTestId("status")).toHaveText("connected");
     expect(await send(ENGINE, { SetOutput: { output: OUTPUT, kind: { Ddp: { address: to, color: "Rgbw" } }, universes: { first: 1, count: 1 }, rate: null } })).toBe("Accepted");
-    const output = (why: string) => expect.poll(() => levels(ENGINE), { message: why }).toEqual(levelsOf(FULL));
+    const output = (why: string) => afterEngine(() => levels(ENGINE), { message: why }).toEqual(levelsOf(FULL));
 
     // The model of the desk: the layout that shows, the layouts as the show file holds them, the layouts of the operator, and the changes that Undo can take back, the last one at the end.
     type Desk = { lit: string; grid: Grid; regions: Regions };
@@ -3697,7 +3697,7 @@ for (const row of READ_ROWS) {
       await page.goto(`/?engine=ws://${ENGINE}/api`);
       await expect(page.getByTestId("status")).toHaveText("connected");
       expect(await send(ENGINE, { SetOutput: { output: OUTPUT, kind: { Ddp: { address: to, color: "Rgbw" } }, universes: { first: 1, count: 1 }, rate: null } })).toBe("Accepted");
-      const output = (why: string) => expect.poll(() => levels(ENGINE), { message: why }).toEqual(levelsOf(FULL));
+      const output = (why: string) => afterEngine(() => levels(ENGINE), { message: why }).toEqual(levelsOf(FULL));
 
       // The debug mode of the output is on. The operator selects the Mover in Programmer and sets its intensity to full: the output has 255 on its two dimmer channels.
       await showLayout(page, "Outputs");

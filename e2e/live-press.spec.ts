@@ -1,9 +1,11 @@
 import type { Locator, Page } from "@playwright/test";
-import { createSocket } from "node:dgram";
+import { createSocket, type Socket } from "node:dgram";
+import { EventEmitter } from "node:events";
 import type { Command, Reply, Request } from "../ui/src/engine-api.ts";
 import { query, send } from "./api";
 import { expect, test as base } from "./engine";
 import { useLayout } from "./layout";
+import { afterEmitted, afterEngine, afterPicture } from "./settled";
 
 const liveUrl = (engine: string) => `/?engine=ws://${engine}/api`;
 const blackout = (page: Page) => page.getByRole("button", { name: /^Blackout/ });
@@ -27,6 +29,8 @@ interface Rig {
   frame: (red: number, blue?: number) => Promise<void>;
   /** Bytes 1 to 6 of the last DDP packet. */
   sent: () => number[] | undefined;
+  /** The socket that gets the DDP packets: its event `message` is the event "the output sent a packet". */
+  packets: Socket;
 }
 
 // The garage rig: LED Matrix line 1 is an RGBW strip at 2/1, the Hz-200 Haze with its fan is at 1/25.
@@ -57,10 +61,10 @@ const test = base.extend<{ rig: Rig }>({
         const frame = async (red: number, blue = 0) => {
           marker++;
           await accepted(engine, { SetChannel: { channel: fan, value: marker } });
-          await expect.poll(() => bytes && [...bytes, fanByte]).toEqual([red, 0, blue, 0, 0, 0, marker]);
+          await afterEmitted(udp, "message", () => bytes && [...bytes, fanByte]).toEqual([red, 0, blue, 0, 0, 0, marker]);
         };
         await frame(200);
-        await use({ fixture: line!.fixture, frame, sent: () => bytes && [...bytes] });
+        await use({ fixture: line!.fixture, frame, sent: () => bytes && [...bytes], packets: udp });
       } finally {
         await accepted(engine, { SetBlackoutLatch: { on: false } });
         await accepted(engine, { ReleaseChannel: { channel: channel(1) } });
@@ -104,7 +108,7 @@ async function openDesk(engine: string, page: Page) {
 }
 
 async function hold(engine: string, latched: boolean, holders: number) {
-  await expect.poll(async () => (await query(engine)).state.blackout_hold).toEqual({ latched, holders });
+  await afterPicture(engine, ({ state }) => state.blackout_hold).toEqual({ latched, holders });
 }
 
 type PointerSample = [event: "pointerdown" | "pointerup" | "pointercancel" | "lostpointercapture", time: number, id?: number];
@@ -120,13 +124,19 @@ async function point(button: Locator, ...events: PointerSample[]) {
   }, events);
 }
 
+/** The event `sent`: a page of the test sent a command to the engine, and `sentCommands` has it. */
+const sentEvents = new EventEmitter();
+
 function sentCommands(engine: string, page: Page): Command[] {
   const commands: Command[] = [];
   page.on("websocket", (ws) => {
     if (ws.url() !== `ws://${engine}/api`) return;
     ws.on("framesent", ({ payload }) => {
       const request: Request = JSON.parse(String(payload));
-      if (typeof request === "object" && "Send" in request) commands.push(request.Send.command);
+      if (typeof request === "object" && "Send" in request) {
+        commands.push(request.Send.command);
+        sentEvents.emit("sent");
+      }
     });
   });
   return commands;
@@ -136,11 +146,13 @@ function sentCommands(engine: string, page: Page): Command[] {
 // From the time that the test arms `delay`, the old socket holds back each message of the engine: the reply of the next press and the messages behind it are lost with the old socket.
 async function interruptible(engine: string, page: Page, delay?: { armed: boolean }) {
   const newCommands: Command[] = [];
+  const connections = new EventEmitter();
   let opened = 0;
   let disconnect: () => Promise<void>;
   await page.routeWebSocket(`ws://${engine}/api`, (client) => {
     const server = client.connectToServer();
     opened++;
+    connections.emit("opened");
     disconnect = async () => { await Promise.all([server.close(), client.close()]); };
     if (opened > 1) {
       client.onMessage((message) => {
@@ -157,7 +169,7 @@ async function interruptible(engine: string, page: Page, delay?: { armed: boolea
   return async () => {
     const previous = opened;
     await disconnect();
-    await expect.poll(() => opened).toBe(previous + 1);
+    await afterEmitted(connections, "opened", () => opened).toBe(previous + 1);
     await expect(blackout(page)).toBeEnabled();
     return newCommands;
   };
@@ -170,7 +182,7 @@ test("a tapped Blackout stays dark after the window closes until a long release,
   await openDesk(engine, other);
 
   await point(blackout(page), ["pointerdown", 100], ["pointerup", 101], ["pointerdown", 110], ["pointerup", 111]);
-  await expect.poll(() => commands.flatMap((command) =>
+  await afterEmitted(sentEvents, "sent", () => commands.flatMap((command) =>
     typeof command === "object" && "SetBlackoutLatch" in command ? [command.SetBlackoutLatch.on] : []
   )).toEqual([true, false]);
   await hold(engine, false, 0);
@@ -293,8 +305,8 @@ test("Space, the pointer and another desk each keep Blackout dark until their ow
   await hold(engine, false, 2);
   const newCommands = await reconnect();
   const otherStillHolds = async (message: string) => {
-    await expect.poll(async () => ({
-      hold: (await query(engine)).state.blackout_hold, newCommands, otherCommands,
+    await afterPicture(engine, ({ state }) => ({
+      hold: state.blackout_hold, newCommands, otherCommands,
     }), { message }).toEqual({
       hold: { latched: false, holders: 1 }, newCommands: [], otherCommands: [{ Blackout: { on: true } }],
     });
@@ -515,10 +527,10 @@ test("the frame view shows the bytes on the wire: a press on the button of a cue
     for (const [step, hand, wire, level, percent] of steps) {
       await hand();
       await useLayout(page, "Outputs");
-      await expect.poll(() => rig.sent()?.slice(0, 3), step).toEqual(wire);
-      await expect.poll(async () => (await query(engine)).state.master, step).toBe(level);
+      await afterEmitted(rig.packets, "message", () => rig.sent()?.slice(0, 3), step).toEqual(wire);
+      await afterEngine(async () => (await query(engine)).state.master, step).toBe(level);
       await expect(master, step).toHaveAttribute("aria-valuenow", percent);
-      await expect.poll(async () => JSON.stringify(await shown(page, universe)) === JSON.stringify(rig.sent()), `${step}: the screen shows the wire`).toBe(true);
+      await afterEngine(async () => JSON.stringify(await shown(page, universe)) === JSON.stringify(rig.sent()), `${step}: the screen shows the wire`).toBe(true);
     }
   } finally {
     await accepted(engine, { ReleaseChannel: { channel: channel(512) } });
@@ -559,7 +571,7 @@ test("two Master key steps in one turn add up", { tag: "@f-frame" }, async ({ pa
       for (let step = 0; step < 2; step++) fader.dispatchEvent(new KeyboardEvent("keydown", { key: "PageUp", bubbles: true }));
     });
     await expect(master).toHaveAttribute("aria-valuenow", "20");
-    await expect.poll(async () => (await query(engine)).state.master).toBe(51);
+    await afterEngine(async () => (await query(engine)).state.master).toBe(51);
   } finally {
     await accepted(engine, { SetMaster: { level: 255 } });
   }

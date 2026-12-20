@@ -12,6 +12,7 @@ import { failureText, type Checked, type Recording, type Rig } from "./checks";
 import { openNetwork, type Network } from "./ddp";
 import { frameLogIn, now, readFrames, timeFrames, untilWritten, type Frame } from "./frames";
 import { programs } from "./programs";
+import { recordRequests } from "./settled";
 import { recordSteps } from "./steps";
 
 export { expect } from "@playwright/test";
@@ -214,6 +215,9 @@ async function start(program: string, show: string, adapters: string, network: N
   return { address, stop };
 }
 
+/** The frames that the fake devices got until now, and the frame log `log` that they write into: a test waits for the event "a device wrote a frame" with `afterFrames(frames.log, ...)`. */
+type Frames = (() => Frame[]) & { log: string };
+
 export const test = base.extend<
   {
     clockMode: ClockMode;
@@ -224,7 +228,7 @@ export const test = base.extend<
     reopen: (show: string) => Promise<{ engine: string; clock: Clock; recording: Recorder }>;
     adapters: string;
     network: Network;
-    frames: () => Frame[];
+    frames: Frames;
     clock: Clock;
     recording: Recorder;
     check: (checked: Checked) => void;
@@ -260,7 +264,8 @@ export const test = base.extend<
   },
   /** Each frame that the DDP devices and the DMX USB Pro adapters of this test got until now, from its frame log (`frames.ts`). */
   frames: async ({}, use, testInfo) => {
-    await use(() => readFrames(frameLogIn(testInfo.outputPath())));
+    const log = frameLogIn(testInfo.outputPath());
+    await use(Object.assign(() => readFrames(log), { log }));
   },
   /** This test's copy of the garage rig. Its engine saves each change into it. */
   show: async ({}, use, testInfo) => {
@@ -319,6 +324,7 @@ export const test = base.extend<
   },
   /** The browser context, and so `page`. Each action of the operator on a page of it is a step of the test report (Q59), in operator words. */
   context: async ({ context, engine, pictures }, use, testInfo) => {
+    await recordRequests(context);
     const steps = await recordSteps(context, engine, testInfo, pictures);
     await use(steps.context);
     await testInfo.attach("steps", { body: JSON.stringify(await steps.end()), contentType: "application/json" });

@@ -2,9 +2,10 @@ import { expect, test } from "../engine";
 import type { Page } from "@playwright/test";
 import { createSocket } from "node:dgram";
 import { connect, createServer, type AddressInfo, type Socket } from "node:net";
-import { query, send, sent } from "../api";
+import { send, sent } from "../api";
 import { plugWidget, type Widget } from "../widget";
 import { expectLamp, expectStatusColour, useLayout } from "../layout";
+import { afterEngine, afterPicture } from "../settled";
 
 // OUTPUT-LAMP (FR10 monitoring, A 110): each output line has a green lamp only while the output runs.
 // It has no lamp while the output is not found, connects or reconnects, and none while the desk does not know the state (the connection to the engine is lost).
@@ -83,7 +84,7 @@ test("add a DDP output and a DMX USB Pro: only a line that runs has a green lamp
     const ddpOutput = Number((await ddpDebug.getAttribute("data-testid"))?.slice("debug-".length));
     expect(Number.isInteger(ddpOutput) && ddpOutput >= 1).toBe(true);
     added.push(ddpOutput);
-    await expect.poll(() => levels(ENGINE, ddpOutput)).toEqual(AT_REST);
+    await afterEngine(() => levels(ENGINE, ddpOutput)).toEqual(AT_REST);
     await expectLamp(ddp, true, "a DDP output that runs, with its debug mode on");
 
     // A DMX USB Pro: not found, connecting, running, as the DDP output.
@@ -110,7 +111,7 @@ test("add a DDP output and a DMX USB Pro: only a line that runs has a green lamp
     const usbOutput = Number((await usbDebug.getAttribute("data-testid"))?.slice("debug-".length));
     expect(Number.isInteger(usbOutput) && usbOutput >= 1 && usbOutput !== ddpOutput).toBe(true);
     added.push(usbOutput);
-    await expect.poll(() => levels(ENGINE, usbOutput)).toEqual(AT_REST);
+    await afterEngine(() => levels(ENGINE, usbOutput)).toEqual(AT_REST);
 
     // The operator sets the intensity of the Mover to full. Both outputs that run send 255 at 1/6 and 1/14, and each line keeps its lamp.
     await useLayout(page, "Programmer");
@@ -121,26 +122,31 @@ test("add a DDP output and a DMX USB Pro: only a line that runs has a green lamp
     await intensity.press("End");
     await expect(intensity).toHaveAttribute("aria-valuenow", "100");
     await clock.advance(100);
-    await expect.poll(() => levels(ENGINE, ddpOutput)).toEqual(AT_FULL);
-    await expect.poll(() => levels(ENGINE, usbOutput)).toEqual(AT_FULL);
+    await afterEngine(() => levels(ENGINE, ddpOutput)).toEqual(AT_FULL);
+    await afterEngine(() => levels(ENGINE, usbOutput)).toEqual(AT_FULL);
     await useLayout(page, "Outputs");
     await expectLamp(ddp, true, "the DDP output at full intensity");
     await expectLamp(usb, true, "the DMX USB Pro at full intensity");
 
     // The operator unplugs the DMX USB Pro. The engine sees it at a frame: its output reconnects and its line loses the lamp. The DDP output runs on, with its lamp.
     // A fake adapter that is gone fails each advance of the virtual clock, so the engine time moves with presses only: each press of the operator runs one engine frame.
-    // The adapter has its frame in some of them, so the operator moves the intensity down and up until the engine says that the output reconnects.
+    // The engine runs a frame when the DDP output (60 a second) or the DMX USB Pro (44 a second) is due. One period of the DMX USB Pro has at most 2 frames of the DDP output,
+    // so at least 1 of 3 engine frames in a row is a frame of the DMX USB Pro. Its first frame after the unplug finds the port lost, its next frame fails,
+    // and the engine frame after that has the status: at most 7 engine frames. So the operator moves the intensity down and up 4 times: 8 presses, and the intensity stays at full.
+    // One period of the DDP output has at most 1 frame of the DMX USB Pro, so of 2 engine frames in a row, at least 1 is a frame of the DDP output.
+    // So the operator then presses End: the intensity stays at full, and the DDP output sends it in one of the last 2 engine frames.
     await widget.unplug();
     await useLayout(page, "Programmer");
-    await expect
-      .poll(async () => {
-        await intensity.press("PageDown");
-        await intensity.press("PageUp");
-        return JSON.stringify((await query(ENGINE)).state.outputs[usbOutput - 1]?.status);
-      })
-      .toContain("Reconnecting");
+    // The event "a picture of the engine shows that the DMX USB Pro reconnects" starts before the presses, so no picture is lost.
+    const reconnecting = afterPicture(ENGINE, ({ state }) => JSON.stringify(state.outputs[usbOutput - 1]?.status), "the status of the DMX USB Pro after the unplug").toContain("Reconnecting");
+    for (let round = 0; round < 4; round += 1) {
+      await intensity.press("PageDown");
+      await intensity.press("PageUp");
+    }
+    await intensity.press("End");
+    await reconnecting;
     await expect(intensity).toHaveAttribute("aria-valuenow", "100");
-    expect(await levels(ENGINE, ddpOutput)).toEqual(AT_FULL);
+    await afterEngine(() => levels(ENGINE, ddpOutput)).toEqual(AT_FULL);
     await useLayout(page, "Outputs");
     await expect(usb).toContainText("DMX USB Pro, reconnecting");
     await expectLamp(usb, false, "a DMX USB Pro that reconnects");

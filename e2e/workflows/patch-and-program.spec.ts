@@ -2,6 +2,7 @@ import { expect, test } from "../engine";
 import { createSocket } from "node:dgram";
 import { query, send, sent } from "../api";
 import { useLayout } from "../layout";
+import { afterEngine } from "../settled";
 
 const OUTPUT = 12;
 const DIMMER ={ maker: "Proel", model: "Analogue Dimmer 6Ch", mode: "1Ch Group Mode" };
@@ -56,8 +57,7 @@ test("patch one dimmer at universe 1, address 24, set its intensity to full: the
 
     await useLayout(page, "Outputs");
     // The debug mode of the output: 255 at 1/24, 5 at 1/21, 0 on each other channel of universe 1.
-    await expect
-      .poll(async () => {
+    await afterEngine(async () => {
         const { first, bytes } = await sent(ENGINE, OUTPUT);
         return { first, full: bytes.length >= 512, at24: bytes[ADDRESS - 1], at21: bytes[20], lit: bytes.filter((value) => value !== 0).length };
       })

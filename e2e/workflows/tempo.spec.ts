@@ -7,6 +7,7 @@ import { changes, expectShown, type Lit } from "../delta";
 import { type Clock, expect, test } from "../engine";
 import type { Frame } from "../frames";
 import { inLayout, useLayout } from "../layout";
+import { afterEngine, afterFile } from "../settled";
 
 // TEMPO-TAP: the operator sets the tempo in Execute. A Wave FX on the Strobe of the garage rig shows the tempo at the DMX output.
 // One beat of the Wave goes from Red 240 to Blue 240 and back. After the same part of a beat the Wave has the same colour at each tempo. Only the time of that part changes.
@@ -102,7 +103,7 @@ async function tempoControls(desk: Desk) {
 async function operate(desk: Desk, act: () => Promise<void>) {
   const before = (await query(desk.engine)).state.frame;
   const commands = await sentBy(desk.page, act);
-  await expect.poll(async () => (await query(desk.engine)).state.frame).toBeGreaterThanOrEqual(before + commands.length);
+  await afterEngine(async () => (await query(desk.engine)).state.frame).toBeGreaterThanOrEqual(before + commands.length);
   return commands;
 }
 
@@ -289,7 +290,7 @@ test("type a BPM from 30 to 300 in Execute, or tap the beat: a running Wave goes
   // The tempo is 60. The operator saves the show with "Save as…". The desk opens a copy in a new engine, after the engine before it stops its outputs.
   const saved = testInfo.outputPath("tempo.bossylights");
   await saveAs(page, saved);
-  await expect.poll(() => existsSync(saved) && readFileSync(saved, "utf8").includes(`"${SIDE}"`)).toBe(true);
+  await afterFile(saved, () => existsSync(saved) && readFileSync(saved, "utf8").includes(`"${SIDE}"`)).toBe(true);
   const copy = testInfo.outputPath("tempo-opened.bossylights");
   copyFileSync(saved, copy);
   const again = await reopen(copy);
@@ -313,7 +314,7 @@ test("type a BPM from 30 to 300 in Execute, or tap the beat: a running Wave goes
   expect(await operate(opened, () => tap.click()), "a press on Tap sends one tap").toEqual(["TapTempo"]);
   await opened.clock.advance(400);
   expect(await operate(opened, () => tap.click()), "a press on Tap sends one tap").toEqual(["TapTempo"]);
-  await expect.poll(async () => Number(await tapped.inputValue())).toBeCloseTo(144, 0);
+  await afterEngine(async () => Number(await tapped.inputValue())).toBeCloseTo(144, 0);
   await playWave(opened, 144, [[1, 5], [2, 5]]);
 
   // CELL-TAP-TEMPO: the operator presses the free cell on column 1, row 1 of Execute, then "Tap tempo" in the list "Control in this cell". The cell holds a Tap, and it shows 144: the tempo in charge from the taps.
@@ -335,7 +336,7 @@ test("type a BPM from 30 to 300 in Execute, or tap the beat: a running Wave goes
   // The operator saves the show with "Save as…" while the tapped 144 is in charge: the file keeps the tempo of the number, 60, and not the tapped 144, and it keeps the cell.
   const savedCell = testInfo.outputPath("tempo-cell.bossylights");
   await saveAs(page, savedCell);
-  await expect.poll(() => existsSync(savedCell) && readFileSync(savedCell, "utf8").includes(`"${SIDE}"`)).toBe(true);
+  await afterFile(savedCell, () => existsSync(savedCell) && readFileSync(savedCell, "utf8").includes(`"${SIDE}"`)).toBe(true);
   const copyCell = testInfo.outputPath("tempo-cell-opened.bossylights");
   copyFileSync(savedCell, copyCell);
   expect(await send(opened.engine, { RemoveOutput: { output: OUTPUT } })).toBe("Accepted");

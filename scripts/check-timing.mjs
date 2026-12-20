@@ -1,7 +1,7 @@
-// Fails when a test compares an elapsed time with a bound under one second. See timing.mjs.
+// Fails when a test compares an elapsed time with a bound under one second, or polls in e2e/. See timing.mjs.
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
-import { CHECKED, isTestFile, testSource, timingBounds } from "./timing.mjs";
+import { CHECKED, isTestFile, pollsIn, testSource, timingBounds } from "./timing.mjs";
 
 // A line that reads the clock and waits for nothing: the check reads it as an empty line, so the line numbers stay.
 const PERMITTED = [
@@ -10,12 +10,14 @@ const PERMITTED = [
 ];
 const permitted = (path, source) => PERMITTED.filter(({ file }) => file === path).reduce((text, { line }) => text.replace(line, ""), source);
 
-const hits = CHECKED.flatMap((dir) =>
+const files = CHECKED.flatMap((dir) =>
   readdirSync(dir, { recursive: true, withFileTypes: true })
     .filter((entry) => entry.isFile() && !entry.parentPath.includes("node_modules") && !entry.parentPath.includes("target"))
     .map((entry) => join(entry.parentPath, entry.name))
-    .filter(isTestFile)
-    .flatMap((path) => timingBounds(path, testSource(path, permitted(path, readFileSync(path, "utf8"))))),
+    .filter(isTestFile),
 );
+const hits = files.flatMap((path) => timingBounds(path, testSource(path, permitted(path, readFileSync(path, "utf8")))));
+const polls = files.flatMap((path) => pollsIn(path, readFileSync(path, "utf8")));
 for (const hit of hits) console.error(`a test depends on a time under one second: ${hit}`);
-process.exit(hits.length === 0 ? 0 : 1);
+for (const poll of polls) console.error(`a test polls: ${poll}`);
+process.exit(hits.length + polls.length === 0 ? 0 : 1);

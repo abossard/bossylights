@@ -3,6 +3,7 @@ import { createSocket } from "node:dgram";
 import { query, send, sent } from "../api";
 import { plugWidget, type Widget } from "../widget";
 import { useLayout } from "../layout";
+import { afterEngine, afterFrames } from "../settled";
 
 const DIMMER = { maker: "Proel", model: "Analogue Dimmer 6Ch", mode: "1Ch Group Mode" };
 const AT = 400;
@@ -14,7 +15,7 @@ const AT = 400;
 // OUT-DDP-FIND (Q36): then two DDP devices come on the network. Output setup lists each one with its IP address (A 5).
 // The operator selects the second one, which fills its IP address, and adds it on universe 1. Its debug mode shows the same values, and only that device gets them.
 // OUT-UNIVERSES (Q36): then the operator patches a dimmer at 2/400 at full. The other device on universes 1 and 2 sends both, and a third device on universe 2 sends universe 2 only.
-test("add a DDP output, then a DMX USB Pro and a DDP device that the desk finds, on universe 1, then DDP devices on universes 1 and 2 and on universe 2: the output list shows each, and its debug mode sends each universe", { tag: ["@OUT-DDP", "@OUT-USB-PRO", "@OUT-DDP-FIND", "@OUT-UNIVERSES", "@QUEUE-DELTA"] }, async ({ page, engine: ENGINE, adapters, network, clock }) => {
+test("add a DDP output, then a DMX USB Pro and a DDP device that the desk finds, on universe 1, then DDP devices on universes 1 and 2 and on universe 2: the output list shows each, and its debug mode sends each universe", { tag: ["@OUT-DDP", "@OUT-USB-PRO", "@OUT-DDP-FIND", "@OUT-UNIVERSES", "@QUEUE-DELTA"] }, async ({ page, engine: ENGINE, adapters, network, clock, frames }) => {
   const udp = createSocket("udp4");
   await new Promise<void>((bound) => udp.bind(0, "127.0.0.1", bound));
   const to = `127.0.0.1:${udp.address().port}`;
@@ -49,8 +50,7 @@ test("add a DDP output, then a DMX USB Pro and a DDP device that the desk finds,
 
     // The debug mode of the output: the bytes that it sends start at address 1 of universe 1. Each one is 0, but 5 at 1/21.
     // Poll: another test file can hold a channel of universe 1 for a short time.
-    await expect
-      .poll(async () => {
+    await afterEngine(async () => {
         const { first, bytes } = await sent(ENGINE, output!);
         return { first, full: bytes.length >= 512, at21: bytes[20], lit: bytes.filter((value) => value !== 0).length };
       })
@@ -89,8 +89,7 @@ test("add a DDP output, then a DMX USB Pro and a DDP device that the desk finds,
     expect((await query(ENGINE)).project.outputs[added - 1]).toEqual({ Kind: { kind: { DmxUsbPro: { adapter: 2 } }, universes: { first: 1, count: 1 } } });
 
     // The debug mode of the DMX USB Pro: the same 512 channels of universe 1, each 0, but 5 at 1/21.
-    await expect
-      .poll(async () => {
+    await afterEngine(async () => {
         const { first, bytes } = await sent(ENGINE, added);
         return { first, full: bytes.length >= 512, at21: bytes[20], lit: bytes.filter((value) => value !== 0).length };
       })
@@ -100,8 +99,7 @@ test("add a DDP output, then a DMX USB Pro and a DDP device that the desk finds,
 
     // The selected adapter gets these values as "send DMX" messages (label 6): the start code 0, then 512 channels.
     // The other adapter gets no DMX.
-    await expect
-      .poll(() => {
+    await afterFrames(frames.log, () => {
         const data = selected.last(6) ?? [];
         return { size: data.length, start: data[0], at21: data[21], lit: data.filter((value) => value !== 0).length };
       })
@@ -140,8 +138,7 @@ test("add a DDP output, then a DMX USB Pro and a DDP device that the desk finds,
     expect((await query(ENGINE)).project.outputs[ddp - 1]).toEqual({ Kind: { kind: { Ddp: { address: chosen.address, color: "Rgbw" } }, universes: { first: 1, count: 1 } } });
 
     // The debug mode of the DDP device: the same 512 channels of universe 1, each 0, but 5 at 1/21.
-    await expect
-      .poll(async () => {
+    await afterEngine(async () => {
         const { first, bytes } = await sent(ENGINE, ddp);
         return { first, full: bytes.length >= 512, at21: bytes[20], lit: bytes.filter((value) => value !== 0).length };
       })
@@ -151,8 +148,7 @@ test("add a DDP output, then a DMX USB Pro and a DDP device that the desk finds,
 
     // The selected device gets these values as DDP frames of RGBW pixels (data type 0x1B): 512 channels from offset 0.
     // The other device gets no frame.
-    await expect
-      .poll(() => {
+    await afterFrames(frames.log, () => {
         const frame = chosen.last();
         return { type: frame?.type, size: frame?.channels.length, at21: frame?.channels[20], lit: frame?.channels.filter((value) => value !== 0).length };
       })
@@ -202,8 +198,7 @@ test("add a DDP output, then a DMX USB Pro and a DDP device that the desk finds,
     expect((await query(ENGINE)).project.outputs[two - 1]).toEqual({ Kind: { kind: { Ddp: { address: other.address, color: "Rgbw" } }, universes: { first: 1, count: 2 } } });
 
     // The debug mode of this output: 1024 channels, universe 1 then universe 2. Each one is 0, but 5 at 1/21 and 255 at 2/400.
-    await expect
-      .poll(async () => {
+    await afterEngine(async () => {
         const { first, bytes } = await sent(ENGINE, two);
         return { first, size: bytes.length, at21: bytes[20], at400: bytes[512 + AT - 1], lit: bytes.filter((value) => value !== 0).length };
       })
@@ -213,8 +208,7 @@ test("add a DDP output, then a DMX USB Pro and a DDP device that the desk finds,
     await expect(spreadDebug.locator(`[data-channel="2/${AT}"]`)).toHaveAttribute("data-value", "255");
 
     // The device gets the 2 universes in one frame of RGBW pixels: 1024 channels from offset 0.
-    await expect
-      .poll(() => {
+    await afterFrames(frames.log, () => {
         const frame = other.last();
         return { type: frame?.type, size: frame?.channels.length, at21: frame?.channels[20], at400: frame?.channels[512 + AT - 1], lit: frame?.channels.filter((value) => value !== 0).length };
       })
@@ -242,8 +236,7 @@ test("add a DDP output, then a DMX USB Pro and a DDP device that the desk finds,
     expect((await query(ENGINE)).project.outputs[one - 1]).toEqual({ Kind: { kind: { Ddp: { address: third.address, color: "Rgbw" } }, universes: { first: 2, count: 1 } } });
 
     // The debug mode of this output: the 512 channels of universe 2, from 2/1. Each one is 0, but 255 at 2/400. The Mover of universe 1 is not there.
-    await expect
-      .poll(async () => {
+    await afterEngine(async () => {
         const { first, bytes } = await sent(ENGINE, one);
         return { first, size: bytes.length, at400: bytes[AT - 1], lit: bytes.filter((value) => value !== 0).length };
       })
@@ -252,8 +245,7 @@ test("add a DDP output, then a DMX USB Pro and a DDP device that the desk finds,
     await expect(secondDebug.locator(`[data-channel="2/${AT}"]`)).toHaveAttribute("data-value", "255");
 
     // The third device gets universe 2 as 512 channels from offset 0.
-    await expect
-      .poll(() => {
+    await afterFrames(frames.log, () => {
         const frame = third.last();
         return { type: frame?.type, size: frame?.channels.length, at400: frame?.channels[AT - 1], lit: frame?.channels.filter((value) => value !== 0).length };
       })

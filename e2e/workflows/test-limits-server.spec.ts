@@ -2,6 +2,7 @@ import { copyFileSync, readFileSync } from "node:fs";
 import { sent } from "../api";
 import { expect, test } from "../engine";
 import { useLayout } from "../layout";
+import { afterEngine, afterFile } from "../settled";
 
 // TEST-LIMITS-SERVER (DP1 output pipeline, DP4.4 queue budget, DP11 show file): no wait and no poll of the engine tests in `crates/engine-server/tests/` has a time limit that no requirement gives.
 // SERVER-TESTS-VIRTUAL (FR1, DP1 output pipeline, DP4.4 queue budget, DP11 show file): the engine tests of the files that the item names run in virtual time and wait for the frame or the answer that they check.
@@ -42,7 +43,7 @@ test(
     const REST = { first: 1, full: true, at6: 0, at14: 0, at21: 5, lit: 1 };
     const FULL = { first: 1, full: true, at6: 255, at14: 255, at21: 5, lit: 3 };
     // The garage rig at rest: 5 at 1/21 and 0 on each other channel of universe 1.
-    await expect.poll(() => universe1(ENGINE)).toEqual(REST);
+    await afterEngine(() => universe1(ENGINE)).toEqual(REST);
 
     // DP4.4 queue budget: the operator selects the Mover, sets its intensity to full and presses Record. The output sends 255 at 1/6 and 1/14, and 5 at 1/21 as before.
     await useLayout(page, "Programmer");
@@ -57,13 +58,13 @@ test(
     await programmer.getByRole("button", { name: "Record", exact: true }).click();
     await clock.advance(100);
     await useLayout(page, "Outputs");
-    await expect.poll(() => universe1(ENGINE)).toEqual(FULL);
+    await afterEngine(() => universe1(ENGINE)).toEqual(FULL);
     await expect(debug.locator('[data-channel="1/6"]')).toHaveAttribute("data-value", "255");
     await expect(debug.locator('[data-channel="1/14"]')).toHaveAttribute("data-value", "255");
     await expect(debug.locator('[data-channel="1/21"]')).toHaveAttribute("data-value", "5");
 
     // DP11 show file: the show file holds Cue stack 1. The desk opens a copy of it in a new engine, and the output is at rest.
-    await expect.poll(() => readFileSync(show, "utf8").includes('"Cue stack 1"')).toBe(true);
+    await afterFile(show, () => readFileSync(show, "utf8").includes('"Cue stack 1"')).toBe(true);
     const copy = testInfo.outputPath("reopened.bossylights");
     copyFileSync(show, copy);
     const again = await reopen(copy);
@@ -76,7 +77,7 @@ test(
     const debugAgain = lineAgain.locator(`[data-testid="debug-${output}"]`);
     await expect(debugAgain).toHaveCount(1);
     await again.clock.advance(100);
-    await expect.poll(() => universe1(again.engine)).toEqual(REST);
+    await afterEngine(() => universe1(again.engine)).toEqual(REST);
 
     // A press on the button of Cue stack 1 in Execute starts it: Running shows it, and the output sends 255 at 1/6 and 1/14, and 5 at 1/21.
     await useLayout(page, "Show");
@@ -85,7 +86,7 @@ test(
     await button.click();
     await expect(page.getByRole("region", { name: "Running" })).toContainText("Cue stack 1");
     await again.clock.advance(100);
-    await expect.poll(() => universe1(again.engine)).toEqual(FULL);
+    await afterEngine(() => universe1(again.engine)).toEqual(FULL);
     await useLayout(page, "Outputs");
     await expect(debugAgain.locator('[data-channel="1/6"]')).toHaveAttribute("data-value", "255");
     await expect(debugAgain.locator('[data-channel="1/14"]')).toHaveAttribute("data-value", "255");

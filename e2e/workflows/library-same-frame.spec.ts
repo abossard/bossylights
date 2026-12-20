@@ -1,6 +1,7 @@
 import { connect, query, sent } from "../api";
 import { expect, test } from "../engine";
 import { useLayout } from "../layout";
+import { afterEngine } from "../settled";
 
 // LIBRARY-SAME-FRAME (FR10 monitoring, DP10.1 decoder, DP2 rig library): every client sees the same library in the same frame.
 // The Rust test `every_client_sees_the_same_library_in_the_same_frame` has no UI path: it reads the pictures that the engine sends on the wire. Its checks are in `crates/engine-server/tests/library.rs`.
@@ -55,7 +56,7 @@ test(
       };
       // The garage rig at rest: 5 at 1/21 and 0 on each other channel.
       await clock.advance(100);
-      await expect.poll(universe1).toEqual({ first: 1, full: true, at21: 5, at24: 0, lit: 1 });
+      await afterEngine(universe1).toEqual({ first: 1, full: true, at21: 5, at24: 0, lit: 1 });
 
       // The operator finds the dimmer in the fixture library while the engine time stands still, and patches it at universe 1, address 24 in its mode with one channel.
       await useLayout(page, "Patch");
@@ -86,7 +87,7 @@ test(
 
       // The debug mode of the output: 255 at 1/24, the Mover at rest with 5 at 1/21, and 0 on each other channel.
       await useLayout(page, "Outputs");
-      await expect.poll(universe1).toEqual({ first: 1, full: true, at21: 5, at24: 255, lit: 2 });
+      await afterEngine(universe1).toEqual({ first: 1, full: true, at21: 5, at24: 255, lit: 2 });
       await expect(debug.locator("[data-channel]")).toHaveCount(2);
       await expect(debug.locator(`[data-channel="1/${ADDRESS}"]`)).toHaveAttribute("data-value", "255");
       await expect(debug.locator('[data-channel="1/21"]')).toHaveAttribute("data-value", "5");
