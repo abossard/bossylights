@@ -4,12 +4,14 @@
 use crate::front::{Brings, Retired, Sent, Version};
 use crate::lane::Lane;
 use crate::publication::Hand;
-use crate::snapshot::{OutputHealth, Publication, Times};
+use crate::snapshot::{OutputHealth, Publication};
 use crate::*;
+use engine_core::health::lateness_is_under_target;
 use engine_core::{
     AtPress, ChannelSet, CueRow, Elapsed, Fade, FadeStart, GRABS, GrabChange, GrabEntry,
     GrabStarts, Grabs, Leaves, Offers, Play, Progress, ROWS,
 };
+use measure::Times;
 use rig::{FieldPlan, Words};
 use std::time::Instant;
 
@@ -81,7 +83,7 @@ pub(crate) struct Ticker {
     /// value below (A 65).
     leaves: Box<Leaves>,
     health: Box<[OutputHealth; MAX_OUTPUTS]>,
-    latency: Times<LATENESS_BUCKETS>,
+    latency: Times,
     applied: u64,
     revision: u64,
     hand: Hand,
@@ -119,7 +121,8 @@ struct Switch {
     reuse: bool,
     presses: u64,
     handed: u64,
-    lateness: Times<LATENESS_BUCKETS>,
+    lateness: Times,
+    lateness_under_target: u64,
 }
 
 impl Ticker {
@@ -185,7 +188,11 @@ impl Ticker {
 
     fn late(&mut self, output: usize, time: Duration) {
         if let Some(health) = self.health.get_mut(output) {
-            health.lateness.count(time);
+            count_late(
+                &mut health.lateness,
+                &mut health.lateness_under_target,
+                time,
+            );
         }
     }
 
@@ -210,7 +217,8 @@ impl Ticker {
         output: usize,
         reuse: bool,
         handed: u64,
-        lateness: &Times<LATENESS_BUCKETS>,
+        lateness: &Times,
+        lateness_under_target: u64,
     ) {
         let prior = self.health.get(output).filter(|_| reuse).map(|old| {
             (
@@ -223,6 +231,7 @@ impl Ticker {
             (health.prior_runs, health.prior_outages) = prior.unwrap_or_default();
             health.handed = handed;
             health.lateness = *lateness;
+            health.lateness_under_target = lateness_under_target;
         }
     }
 
@@ -255,6 +264,13 @@ impl Ticker {
             }
         });
     }
+}
+
+/// Counts one lateness, and exactly whether it met its target: the target can fall inside a
+/// bucket of `times`.
+fn count_late(times: &mut Times, under_target: &mut u64, lateness: Duration) {
+    times.count(lateness);
+    *under_target = under_target.wrapping_add(u64::from(lateness_is_under_target(lateness)));
 }
 
 /// Capacity of each send-time history. Overwritten press stamps count as missing.
@@ -861,6 +877,7 @@ impl Ticker {
                         presses: self.carried.presses.total,
                         handed: 0,
                         lateness: Times::ZERO,
+                        lateness_under_target: 0,
                     });
                 } else {
                     let _ = self.retired.push(Retired::Device(next));
@@ -1013,7 +1030,13 @@ impl Ticker {
                     self.state
                         .commit_output_schedule(number, switch.schedule, switch.reuse);
             }
-            self.cutover(slot, switch.reuse, switch.handed, &switch.lateness);
+            self.cutover(
+                slot,
+                switch.reuse,
+                switch.handed,
+                &switch.lateness,
+                switch.lateness_under_target,
+            );
             self.carried.cutover(slot, switch.presses);
             if let Some(new) = self.devices.get(slot).and_then(Option::as_ref) {
                 // T9 commits: the serving lane number moves to the new lane. Stopped since
@@ -1106,7 +1129,11 @@ impl Ticker {
             }
             if let Some(Some(switch)) = self.switching.get_mut(slot) {
                 switch.schedule = switch.schedule.sent(outcome, Watch::Unwatched, at);
-                switch.lateness.count(at.saturating_sub(due));
+                count_late(
+                    &mut switch.lateness,
+                    &mut switch.lateness_under_target,
+                    at.saturating_sub(due),
+                );
             } else {
                 self.late(slot, at.saturating_sub(due));
                 self.sent(number, (outcome, Watch::Unwatched), at, prefix.generation);

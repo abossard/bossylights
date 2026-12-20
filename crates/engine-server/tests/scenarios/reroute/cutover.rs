@@ -541,13 +541,21 @@ fn the_new_run_shows_how_late_its_held_frames_were() {
     engine.latest();
     wakes.wake().unwrap(); // T9
     assert!(engine.latest().health_sample(output, &mut sample));
+    let lateness = |sample: &HealthSample| {
+        sample
+            .lateness
+            .summary()
+            .map_or((0, Duration::ZERO), |lateness| {
+                (lateness.count, lateness.worst)
+            })
+    };
     assert_eq!(
-        (sample.lateness.iter().sum::<u64>(), sample.lateness_worst),
+        lateness(&sample),
         (1, replaced - older),
         "the replaced frame, late until the wake that replaced it"
     );
     // A later wake collects T8's receipt.
-    while sample.lateness_worst != sent - newest {
+    while lateness(&sample).1 != sent - newest {
         engine.latest();
         wakes.wake().unwrap();
         assert!(engine.latest().health_sample(output, &mut sample));
@@ -722,7 +730,7 @@ fn the_old_runs_counters_end_at_the_last_snapshot_before_t9() {
     );
     let mut after = HealthSample::new(Duration::ZERO, 0, Status::NotFound);
     assert!(engine.latest().health_sample(output, &mut after));
-    let presses = |sample: &HealthSample| sample.press.iter().sum::<u64>();
+    let presses = |sample: &HealthSample| sample.press.summary().map_or(0, |press| press.count);
     assert_eq!(
         (presses(&before), after.generation, presses(&after)),
         (0, before.generation + 1, 0),

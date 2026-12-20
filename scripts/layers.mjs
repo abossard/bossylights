@@ -19,7 +19,7 @@
  * files, sockets, processes and clocks: equal inputs give an equal picture.
  */
 export const CRATES = {
-  "engine-core": { kind: "core", deps: ["serde", "ts-rs"] }, // ts-rs: optional, feature `ts`, only the generator test of wire turns it on
+  "engine-core": { kind: "core", deps: ["measure", "serde", "ts-rs"] }, // ts-rs: optional, feature `ts`, only the generator test of wire turns it on
   "fixture-library": { kind: "calc", deps: ["roxmltree", "serde", "ts-rs"] }, // QLC+ fixture definitions in, a model out. Reads no files. ts-rs: optional, feature `ts`, as in engine-core
   rig: { kind: "calc", deps: ["engine-core", "fixture-library"] }, // a mode at an address becomes each light's fields and the field table the tick reads: only it knows an address belongs to a fixture
   looks: { kind: "calc", deps: ["engine-core", "rig"] }, // saved looks: checked against the patch, compiled into plans for the core
@@ -28,7 +28,7 @@ export const CRATES = {
   "rt-thread": { kind: "tick", deps: ["engine-core", "libc"] }, // the only unsafe: asks for real-time priority
   outputs: { kind: "tick", deps: ["engine-core", "nix", "rtrb", "serialport"] }, // opens devices, takes frames: only it knows bytes
   "engine-slot": { kind: "action", deps: [] }, // tests: the machine's one engine slot, an OS file lock (#319)
-  engine: { kind: "tick", deps: ["engine-core", "rt-thread", "outputs", "rig", "looks", "fixture-library", "rtrb", "engine-slot"] }, // the front owns the patch: it checks a patch against the library and compiles the field table
+  engine: { kind: "tick", deps: ["engine-core", "measure", "rt-thread", "outputs", "rig", "looks", "fixture-library", "rtrb", "engine-slot"] }, // the front owns the patch: it checks a patch against the library and compiles the field table
   "engine-server": { kind: "action", deps: ["beat-input", "engine", "engine-core", "fixture-library", "looks", "outputs", "rig", "show-file", "song-fingerprint", "wire"] }, // reads the fixture folder, answers the library and the controls of a patched fixture, opens and saves the show file, asks outputs for the adapters and DDP devices that output setup lists, reads a song file and gives its audio hash, gives the clock the beats of the sound that it hears
   "beat-input": { kind: "action", deps: ["audio", "engine-core", "os2l"] }, // the samples of a sound through the audio analysis, each kick event a beat of the source Audio for the clock; the OS2L bytes of VirtualDJ, beats of the source VirtualDJ, from a TCP port with a Bonjour announcement. In virtual time it reads no device, no socket and no clock
   shell: { kind: "action", deps: ["wire"] }, // knows the API version it speaks, nothing more
@@ -38,6 +38,7 @@ export const CRATES = {
   "fx-2d": { kind: "calc", deps: ["matrix-preview"] }, // the frame of a script on the cells of a group: turn, mirror, beat effect of the fork
   "fx-move": { kind: "core", deps: [] }, // the pan and tilt offset of each head of a movement FX: no heap, a fixed amount of work
   os2l: { kind: "core", deps: [] }, // VirtualDJ over OS2L: bytes of one connection in, beats and the tempo of the song out. No socket, no time
+  measure: { kind: "calc", deps: ["serde", "ts-rs"] }, // the counts of times in log buckets and their summary: count, mean, median, p95, p99, worst. No heap, no clock, no thread. serde and ts-rs: optional, serde and feature `ts`, only a crate that sends a Summary turns them on
   "song-fingerprint": { kind: "core", deps: ["sha2"] }, // the audio hash: the bytes of an MP3 file in, the SHA-256 of its audio frames out. No file, no heap; not on the tick thread
 };
 

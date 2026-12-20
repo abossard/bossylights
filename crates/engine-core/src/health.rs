@@ -1,7 +1,8 @@
 //! Cumulative output timing, four-second windows and health transitions.
 
-use crate::{Histogram, LATENCY_BUCKETS, LATENESS_BUCKETS, Rate, Status, bound, bucket, rank};
+use crate::{Rate, Status};
 use core::time::Duration;
+use measure::{Summary, Times};
 use serde::{Serialize, Serializer};
 
 /// One run's counters at an engine time and the outage history of its reused adapter.
@@ -10,10 +11,9 @@ pub struct HealthSample {
     pub at: Duration,
     pub generation: u64,
     pub status: Status,
-    pub lateness: Histogram<LATENESS_BUCKETS>,
-    pub lateness_worst: Duration,
-    pub press: Histogram<LATENCY_BUCKETS>,
-    pub press_worst: Duration,
+    pub lateness: Times,
+    pub lateness_under_target: u64,
+    pub press: Times,
     pub press_under_target: u64,
     pub press_missing: u64,
     pub outages: u64,
@@ -35,10 +35,9 @@ impl HealthSample {
             at,
             generation,
             status,
-            lateness: [0; LATENESS_BUCKETS],
-            press: [0; LATENCY_BUCKETS],
-            lateness_worst: Duration::ZERO,
-            press_worst: Duration::ZERO,
+            lateness: Times::ZERO,
+            lateness_under_target: 0,
+            press: Times::ZERO,
             press_under_target: 0,
             press_missing: 0,
             outages: 0,
@@ -141,86 +140,62 @@ pub enum HandoffSpan {
 pub const LATENESS_TARGET: Duration = Duration::from_millis(1);
 const LATENESS_PERCENT: u64 = 99;
 const PRESS_PERCENT: u64 = 95;
-const MEDIAN_PERCENT: u64 = 50;
-const MIN_SAMPLES: u128 = 20;
+const MIN_SAMPLES: u64 = 20;
 
 pub const fn press_target(rate: Rate) -> Duration {
     rate.period().saturating_add(Duration::from_millis(5))
 }
 
-/// The tick counts these presses exactly because the target falls inside a bucket.
+/// The tick counts the lateness and the presses under their targets exactly, because a
+/// target can fall inside a bucket of [`Times`].
+pub fn lateness_is_under_target(lateness: Duration) -> bool {
+    lateness < LATENESS_TARGET
+}
+
+/// See [`lateness_is_under_target`].
 pub fn press_is_under_target(latency: Duration, rate: Rate) -> bool {
     latency < press_target(rate)
 }
 
-/// Counts added between two cumulative histograms, before display saturation.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-struct Difference<const N: usize> {
-    counts: Histogram<N>,
-    total: u128,
+/// Whether fewer than `percent` of 100 of `total` samples are under their target.
+fn misses(total: u64, under_target: u64, percent: u64) -> bool {
+    u128::from(under_target) * 100 < u128::from(percent) * u128::from(total)
 }
 
-impl<const N: usize> Difference<N> {
-    fn between(earlier: &Histogram<N>, later: &Histogram<N>) -> Self {
-        let mut counts = [0; N];
-        let mut total = 0;
-        for ((count, after), before) in counts.iter_mut().zip(later).zip(earlier) {
-            *count = after.wrapping_sub(*before);
-            total += u128::from(*count);
-        }
-        Self { counts, total }
-    }
-
-    fn misses_rank(&self, percent: u64, under_target: u128) -> bool {
-        under_target < rank(self.total, percent)
-    }
-
-    /// The same nearest rank and bucket bound as [`crate::percentile`], over the window.
-    fn measurement(&self, percent: u64, cumulative_worst: Duration) -> Option<MetricWindow> {
-        let bound = |bucket| bound::<N>(bucket, cumulative_worst);
-        let highest = self.counts.iter().rposition(|&count| count != 0)?;
-        let ranked = |percent| {
-            let rank = rank(self.total, percent);
-            let mut seen = 0;
-            self.counts.iter().position(|&count| {
-                seen += u128::from(count);
-                seen >= rank
-            })
-        };
-        Some(MetricWindow {
-            median: bound(ranked(MEDIAN_PERCENT)?),
-            percentile: bound(ranked(percent)?),
-            worst: bound(highest),
-            samples: u32::try_from(self.total).unwrap_or(u32::MAX),
-        })
+/// The window of one metric: the median, `percentile` and the worst of its `summary`.
+fn metric(summary: Summary, percentile: Duration) -> MetricWindow {
+    MetricWindow {
+        median: summary.median,
+        percentile,
+        worst: summary.worst,
+        samples: u32::try_from(summary.count).unwrap_or(u32::MAX),
     }
 }
 
 /// Difference the samples stored at B minus four seconds and B once
 /// [`CoverageStep::Window`] confirms continuous coverage in one generation.
-/// Press under target is the tick's exact count: the target falls inside a bucket.
+/// Lateness and press under target are the tick's exact counts: a target can fall
+/// inside a bucket.
 pub fn window(earlier: &HealthSample, later: &HealthSample) -> Window {
-    let lateness = Difference::between(&earlier.lateness, &later.lateness);
-    let press = Difference::between(&earlier.press, &later.press);
+    let lateness = later.lateness.since(&earlier.lateness).summary();
+    let press = later.press.since(&earlier.press).summary();
+    let samples = |summary: Option<Summary>| summary.map_or(0, |summary| summary.count);
     let delta =
         |before: u64, after: u64| u32::try_from(after.wrapping_sub(before)).unwrap_or(u32::MAX);
     let press_missing = delta(earlier.press_missing, later.press_missing);
-    let verdict = if lateness.total < MIN_SAMPLES {
+    let verdict = if samples(lateness) < MIN_SAMPLES {
         Verdict::Insufficient
     } else {
-        let under_lateness = lateness
-            .counts
-            .iter()
-            .take(bucket::<LATENESS_BUCKETS>(LATENESS_TARGET))
-            .map(|&n| u128::from(n))
-            .sum();
+        let under_lateness = later
+            .lateness_under_target
+            .wrapping_sub(earlier.lateness_under_target);
         let under_press = later
             .press_under_target
             .wrapping_sub(earlier.press_under_target);
-        let late = lateness.misses_rank(LATENESS_PERCENT, under_lateness);
-        let slow_press = press.total >= MIN_SAMPLES
+        let late = misses(samples(lateness), under_lateness, LATENESS_PERCENT);
+        let slow_press = samples(press) >= MIN_SAMPLES
             && press_missing == 0
-            && press.misses_rank(PRESS_PERCENT, u128::from(under_press));
+            && misses(samples(press), under_press, PRESS_PERCENT);
         match (late, slow_press) {
             (true, true) => Verdict::Bad(LateReason::Both),
             (true, false) => Verdict::Bad(LateReason::HandoffLateness),
@@ -229,8 +204,8 @@ pub fn window(earlier: &HealthSample, later: &HealthSample) -> Window {
         }
     };
     Window {
-        lateness: lateness.measurement(LATENESS_PERCENT, later.lateness_worst),
-        press_to_light: press.measurement(PRESS_PERCENT, later.press_worst),
+        lateness: lateness.map(|summary| metric(summary, summary.p99)),
+        press_to_light: press.map(|summary| metric(summary, summary.p95)),
         press_missing,
         frames_handed: delta(earlier.frames_handed, later.frames_handed),
         dropped: delta(earlier.dropped, later.dropped),

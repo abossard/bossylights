@@ -11,6 +11,7 @@ workspace = true
 
 [dependencies]
 engine-core = { path = "../engine-core" }
+measure = { path = "../measure" } # the counts of times: the lateness and the press of each output
 rt-thread = { path = "../rt-thread" }
 outputs = { path = "../outputs" }
 rig = { path = "../rig" }

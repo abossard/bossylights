@@ -5,11 +5,12 @@
 //! `Snapshot`.
 
 use crate::{
-    ChannelLevel, ChannelNumbers, Histogram, LATENCY_BUCKETS, LATENESS_BUCKETS, Levels,
-    MAX_OUTPUTS, MAX_UNIVERSES, Output, OutputNumber, Priority, Refusal, State, Universes,
+    ChannelLevel, ChannelNumbers, Levels, MAX_OUTPUTS, MAX_UNIVERSES, Output, OutputNumber,
+    Priority, Refusal, State, Universes,
 };
 use engine_core::health::HealthSample;
 use engine_core::{CHANNELS, ChannelSet, PLAYS, Play, SourceTag};
+use measure::Times;
 use std::time::Duration;
 
 /// Mutable tick data copied into one immutable publication. The tick owns every
@@ -24,7 +25,7 @@ pub(crate) struct Publication<'a> {
     /// Who set each channel of the frame, as the Mixer tags it.
     pub sources: &'a [SourceTag; CHANNELS],
     pub output_health: &'a [OutputHealth],
-    pub latency: Times<LATENESS_BUCKETS>,
+    pub latency: Times,
     pub applied: u64,
     pub revision: u64,
 }
@@ -39,7 +40,7 @@ pub struct Snapshot {
     frame: Box<[Levels; MAX_UNIVERSES as usize]>,
     sources: Box<[SourceTag; CHANNELS]>,
     output_health: [OutputHealth; MAX_OUTPUTS],
-    latency: Times<LATENESS_BUCKETS>,
+    latency: Times,
     applied: u64,
     revision: u64,
 }
@@ -216,10 +217,9 @@ impl Snapshot {
         }
         sample.at = self.state.now;
         sample.generation = health.generation;
-        sample.lateness = health.lateness.counts;
-        sample.lateness_worst = health.lateness.worst;
-        sample.press = health.press.counts;
-        sample.press_worst = health.press.worst;
+        sample.lateness = health.lateness;
+        sample.lateness_under_target = health.lateness_under_target;
+        sample.press = health.press;
         sample.press_under_target = health.press_under_target;
         sample.press_missing = health.press_missing;
         sample.outages = health.outages;
@@ -231,10 +231,10 @@ impl Snapshot {
 
     /// How late this output's device was handed its frames. `None` before its first.
     pub fn lateness(&self, output: OutputNumber) -> Option<Lateness> {
-        let times = &self.output_health.get(output.slot())?.lateness;
+        let lateness = self.output_health.get(output.slot())?.lateness.summary()?;
         Some(Lateness {
-            p99: times.percentile(99)?,
-            worst: times.worst,
+            p99: lateness.p99,
+            worst: lateness.worst,
         })
     }
 
@@ -248,7 +248,7 @@ impl Snapshot {
 
     /// The time from a send to the frame that carries it, for 95 of 100 commands.
     pub fn send_to_frame_p95(&self) -> Option<Duration> {
-        self.latency.percentile(95)
+        self.latency.summary().map(|latency| latency.p95)
     }
 
     /// How many commands this wake and the ones before applied.
@@ -270,8 +270,9 @@ impl Snapshot {
 
 #[derive(Clone, Copy)]
 pub(crate) struct OutputHealth {
-    pub lateness: Times<LATENESS_BUCKETS>,
-    pub press: Times<LATENCY_BUCKETS>,
+    pub lateness: Times,
+    pub lateness_under_target: u64,
+    pub press: Times,
     pub generation: u64,
     pub handed: u64,
     pub press_under_target: u64,
@@ -284,6 +285,7 @@ pub(crate) struct OutputHealth {
 impl OutputHealth {
     pub(crate) const ZERO: Self = Self {
         lateness: Times::ZERO,
+        lateness_under_target: 0,
         press: Times::ZERO,
         generation: 0,
         handed: 0,
@@ -293,28 +295,4 @@ impl OutputHealth {
         prior_runs: 0,
         prior_outages: 0,
     };
-}
-
-#[derive(Clone, Copy)]
-pub(crate) struct Times<const N: usize> {
-    pub counts: Histogram<N>,
-    pub worst: Duration,
-}
-
-impl<const N: usize> Times<N> {
-    pub(crate) const ZERO: Self = Self {
-        counts: [0; N],
-        worst: Duration::ZERO,
-    };
-
-    pub(crate) fn count(&mut self, time: Duration) {
-        if let Some(count) = self.counts.get_mut(crate::bucket::<N>(time)) {
-            *count += 1;
-        }
-        self.worst = self.worst.max(time);
-    }
-
-    fn percentile(&self, percent: u64) -> Option<Duration> {
-        crate::percentile(&self.counts, percent, self.worst)
-    }
 }

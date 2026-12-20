@@ -860,6 +860,7 @@ dependencies = [
  "engine-slot",
  "fixture-library",
  "looks",
+ "measure",
  "outputs",
  "rig",
  "rt-thread",
@@ -871,6 +872,7 @@ name = "engine-core"
 version = "0.0.0"
 dependencies = [
  "engine-core",
+ "measure",
  "serde",
  "serde_json",
  "ts-rs",
@@ -2065,6 +2067,14 @@ name = "matrix-preview"
 version = "0.0.0"
 dependencies = [
  "png",
+]
+
+[[package]]
+name = "measure"
+version = "0.0.0"
+dependencies = [
+ "serde",
+ "ts-rs",
 ]
 
 [[package]]

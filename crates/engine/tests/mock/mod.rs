@@ -71,7 +71,8 @@ impl Heard {
         let mut sample = HealthSample::new(Duration::ZERO, 0, Status::NotFound);
         wait_until(|| {
             engine.latest().health_sample(self.output, &mut sample)
-                && sample.press.iter().sum::<u64>() + sample.press_missing >= presses
+                && sample.press.summary().map_or(0, |press| press.count) + sample.press_missing
+                    >= presses
         });
     }
 }

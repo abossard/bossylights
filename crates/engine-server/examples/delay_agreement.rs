@@ -14,13 +14,12 @@
 //! | Check | Rule |
 //! |---|---|
 //! | count | the window's samples are the commands its output carried, at least 20 |
-//! | never more than outside | p50, p95 and worst are at most the upper bucket edge of the same statistic of u - b |
-//! | never less than outside minus what it leaves out | each is at least the lower bucket edge of the same statistic of u - a - c |
+//! | never more than outside | p50, p95 and worst are at most the same statistic of u - b, plus the width of a bucket |
+//! | never less than outside minus what it leaves out | each is at least the same statistic of u - a - c, minus the width of a bucket |
 //! | a mark is a press | lights 1 to 64 show B = 0 with G > 0 only while a press holds them, as [m, 255 - m, 0] |
 //! | nothing lost | every DDP frame whole, its sequence one after the last |
 
 use engine::Engine;
-use engine_core::LATENCY_BUCKETS;
 use engine_core::health::WINDOW_DURATION as WINDOW;
 use engine_core::{Color, Command, OutputKind, OutputNumber, Rate, RunNumbers, Universes};
 use futures_util::{SinkExt, StreamExt};
@@ -53,8 +52,10 @@ const MARGIN: Duration = Duration::from_millis(200);
 const SHOWN: Duration = Duration::from_millis(250);
 /// Health's statistics need this many samples in a window (its `MIN_SAMPLES`).
 const FEWEST: usize = 20;
-/// Health counts times in buckets this wide.
-const BUCKET: Duration = Duration::from_micros(100);
+/// Health counts times in log buckets, each at most this part (1/16) of its lower edge wide.
+const BUCKET_PART: u32 = 16;
+/// The wire shows whole microseconds: a statistic can read this less.
+const MICRO: Duration = Duration::from_micros(1);
 /// The statistics Health reports, as nearest-rank percents.
 const STATISTICS: [(&str, u64); 3] = [("p50", 50), ("p95", 95), ("worst", 100)];
 /// Lights 1 to 64: all in the first packet of a frame.
@@ -335,14 +336,14 @@ fn ranked(times: &mut [Duration], percent: u64) -> Option<Duration> {
     times.get(rank - 1).copied()
 }
 
-/// The upper edge of the bucket that holds `time`. The last bucket has none.
-fn upper_edge(time: Duration) -> Option<Duration> {
-    let bucket = engine_core::bucket::<LATENCY_BUCKETS>(time);
-    (bucket + 1 < LATENCY_BUCKETS).then(|| BUCKET * (bucket as u32 + 1))
+/// At least the upper edge of the bucket that holds `time`.
+fn upper_edge(time: Duration) -> Duration {
+    time + time / BUCKET_PART
 }
 
+/// At most the lower edge of the bucket that holds `time`, less the rounding of the wire.
 fn lower_edge(time: Duration) -> Duration {
-    BUCKET * engine_core::bucket::<LATENCY_BUCKETS>(time) as u32
+    (time - time / BUCKET_PART).saturating_sub(MICRO)
 }
 
 /// A window's statistics from outside, microseconds: p50, p95, worst.
@@ -393,10 +394,10 @@ fn check(
         let Some((most, press)) = at(|p| p.outside) else {
             return Err("no commands".into());
         };
-        if upper_edge(most).is_some_and(|edge| micros > edge) {
+        if micros > upper_edge(most) {
             return Err(format!(
                 "{name} reported {reported} µs is more than the outside {name} allows: {} µs (the press: u - b {} µs, a - b {} µs)",
-                upper_edge(most).unwrap_or_default().as_micros(),
+                upper_edge(most).as_micros(),
                 press.outside.as_micros(),
                 press.call.as_micros()
             ));

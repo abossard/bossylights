@@ -10,7 +10,6 @@ use engine_core::health::HealthSample;
 use engine_core::{
     ChannelNumbers, Command, Outcome, OutputNumber, Rate, RunNumbers, Status, Universes,
 };
-use engine_core::{LATENCY_BUCKETS, bucket};
 use outputs::Device;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
@@ -175,6 +174,62 @@ fn a_returned_failure_counts_an_outage_only_in_its_own_generation() {
     }
 }
 
+/// A send is timed from its stamp to the wake that hands the frame with it to its output.
+#[test]
+fn the_send_to_frame_time_runs_from_a_send_to_the_wake_that_hands_its_frame() {
+    let mut desk = Desk::with_open(Universes::ONE, Box::new(|_| Ok(Box::new(ByLevel))));
+    desk.sender
+        .send(Command::SetOutput {
+            output: 1.try_into().unwrap(),
+            kind: engine_core::TEST_KIND,
+            universes: RunNumbers { first: 1, count: 1 },
+            rate: None,
+        })
+        .unwrap();
+    desk.wakes.wake_at(desk.start).unwrap();
+    let sent = desk.start + Duration::from_millis(10);
+    let handed = desk.start + Duration::from_millis(30);
+    desk.wakes.set_time(sent);
+    desk.press(91);
+    desk.engine.latest(); // ask for the next wake
+    desk.wakes.wake_at(handed).unwrap();
+    assert_eq!(
+        desk.engine.latest().send_to_frame_p95(),
+        Some(handed - sent)
+    );
+}
+
+/// T9 shows the new run of an output as a new generation of its health, and counts the run
+/// before it as a prior run of the same adapter.
+#[test]
+fn a_new_route_starts_a_new_generation_of_the_health_of_its_output() {
+    let mut desk = Desk::with_open(
+        Universes::new(2).unwrap(),
+        Box::new(|_| Ok(Box::new(ByLevel))),
+    );
+    let set = |first| Command::SetOutput {
+        output: 1.try_into().unwrap(),
+        kind: engine_core::TEST_KIND,
+        universes: RunNumbers { first, count: 1 },
+        rate: None,
+    };
+    desk.sender.send(set(1)).unwrap();
+    let at = desk.wakes.wake().unwrap();
+    desk.wakes.written().unwrap();
+    let Begun::Opening(opening) = desk.sender.begin(set(2), &[]).unwrap() else {
+        panic!("the shifted run needs a new lane");
+    };
+    desk.wakes.wake_at(at).unwrap();
+    let opened = opening.open();
+    let before = desk.sample(at, 1);
+    assert!(desk.sender.publish_output(opened).unwrap().unwrap().wait());
+    let after = desk.sample(at, 1);
+    assert_eq!(
+        (after.generation, after.prior_runs),
+        (before.generation + 1, before.prior_runs + 1)
+    );
+}
+
 /// The scorecard of the benchmark: the timing stream stamps the admission of each command
 /// and the device handoff of each frame, and the press health measures the time between.
 #[test]
@@ -265,11 +320,9 @@ fn scorecard_stamps_the_admission_and_the_device_handoff() {
     let mut health = HealthSample::new(poll, 0, Status::NotFound);
     assert!(engine.latest().health_sample(output, &mut health));
     let latency = handed - admitted;
-    assert_eq!(
-        health.press.get(bucket::<LATENCY_BUCKETS>(latency)),
-        Some(&1)
-    );
-    assert_eq!(health.press_worst, latency);
+    let press = health.press.summary().unwrap();
+    assert_eq!(press.count, 2);
+    assert_eq!(press.worst, latency);
 
     let (mut commands, mut due_frames, mut finished) = (vec![], vec![], vec![]);
     while let Some(event) = timings.pop().unwrap() {

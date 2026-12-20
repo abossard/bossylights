@@ -51,10 +51,7 @@ const REFUSED_ROUTE: Refusal = Refusal::CannotOpen {
     why: OpenFailure::Device { with: None },
 };
 
-use engine_core::{
-    EngineCommand, GROUP_MASTERS, Histogram, LATENCY_BUCKETS, LATENESS_BUCKETS, Watch, bucket, due,
-    percentile, update, wait,
-};
+use engine_core::{EngineCommand, GROUP_MASTERS, Watch, due, update, wait};
 mod before;
 mod blackout;
 mod front;

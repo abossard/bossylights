@@ -1,0 +1,18 @@
+[package]
+name = "measure"
+description = "Counts times in log buckets and gives their summary: count, mean, median, p95, p99 and worst. No allocation, no clock, no thread."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+serde = { version = "1.0.229", default-features = false, features = ["derive"], optional = true }
+ts-rs = { version = "12.0.1", optional = true } # only a generator test of a crate that sends a `Summary` turns it on
+
+[features]
+# The TypeScript type of a `Summary`. No product build has it.
+ts = ["dep:ts-rs"]
