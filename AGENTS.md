@@ -38,6 +38,13 @@ This rule is very important.
 - The core of the engine is easy to profile. When each workflow passes end to end, the load reports show where to optimize.
 - A test does not assert an absolute number for time, speed or memory.
 
+## Owner review
+
+- Let the owner try the behavior in the real product. If it is not available, use an interactive simulation. Mark it as a simulation.
+- Give immediate feedback for each action. To compare versions, let the owner try the same action in each version and pick or rate the result.
+- Do not ask the owner to read prose, compare written options or review technical details. Use only terms from the product UI. Keep technical evidence for the team.
+- Give the most weight to the owner's approval after use of the real product. Record the version and behavior that the owner tried. A rating of a simulation applies only to that simulation. No answer means no approval.
+
 ## Product
 
 - The operator must be able to use each feature in the UI. An engine function with no UI is not done.
