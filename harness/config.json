@@ -102,11 +102,23 @@
   "parallelAgents": false,
   "freehandLive": true,
   "roads": {
-    "enabled": false,
+    "enabled": true,
     "count": 2,
     "autoChecks": true,
     "setup": ["npm ci --ignore-scripts --no-audit --no-fund"],
-    "items": {}
+    "items": {
+      "FRAME-PROGRESS": {
+        "screen": "Outputs",
+        "shared": true,
+        "files": [
+          "crates/engine/tests/blackout.rs",
+          "crates/engine/tests/commands.rs",
+          "crates/engine/tests/plays.rs",
+          "crates/engine/tests/mock/mod.rs",
+          "crates/engine-server/tests/common/mod.rs"
+        ]
+      }
+    }
   },
   "ultracode": [],
   "external": [],
