@@ -345,6 +345,29 @@ pub async fn serve_virtual(
     address
 }
 
+/// Wait for the show writer, not for a successful save. Do not request a write.
+pub async fn wait_for_saves(socket: &mut Socket) {
+    let address = plain(socket).peer_addr().unwrap();
+    let request =
+        format!("GET /test/saved HTTP/1.1\r\nHost: {address}\r\nConnection: close\r\n\r\n");
+    let mut tcp = TcpStream::connect(address).await.unwrap();
+    tcp.write_all(request.as_bytes()).await.unwrap();
+    let mut response = String::new();
+    tcp.read_to_string(&mut response).await.unwrap();
+    assert!(
+        response.starts_with("HTTP/1.1 204 ")
+            && matches!(response.split_once("\r\n\r\n"), Some((_, ""))),
+        "GET /test/saved requires --features test-support. Expected 204, got {response:?}"
+    );
+}
+
+/// Check the file after the writer finishes. Keep the same text for later comparisons.
+pub fn saved_text(file: &std::path::Path, name: &str) -> String {
+    let text = std::fs::read_to_string(file).unwrap_or_else(|e| panic!("{}: {e}", file.display()));
+    assert!(text.contains(name), "{} lacks {name}", file.display());
+    text
+}
+
 /// `POST /test/advance` with `span` milliseconds: its reply, once the engine ran the frames
 /// of the span and each output wrote them.
 pub async fn advance(address: SocketAddr, span: u64) -> Value {

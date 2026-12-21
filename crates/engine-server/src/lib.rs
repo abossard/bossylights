@@ -23,6 +23,7 @@
 //! | `POST /test/samples?time=<ms>` | a debug build in virtual time only: the samples of a sound for the audio input, read before the engine frames at their time (`clock.rs`) |
 //! | `POST /test/os2l?time=<ms>` | a debug build in virtual time only: the bytes of an OS2L connection of VirtualDJ, decoded before the engine frames at their time (`clock.rs`) |
 //! | `POST /test/add-folder` | a debug build: the body is the path of a folder, and the engine adds each audio file of it to the Song list, as `AddFolder` does (`songs.rs`) |
+//! | `GET /test/saved` | `test-support` only: wait for pending show saves, whether they succeed or not |
 //!
 //! The engine listens on `127.0.0.1` only: no other machine reaches it.
 //! The plain routes allow any origin, so a web page can read them: they change nothing.
@@ -187,9 +188,9 @@ async fn run(
     let (save_last, keeper_stop) = watch::channel(false);
     let shelf = library::start(fixtures);
     let hashes = hashes::Hashes::new();
-    let (show, locator) = show.map_or((None, None), |source| {
-        let (named, locator) = source.start();
-        (Some(named.map(show::startup_path)), locator)
+    let (show, location) = show.map_or((None, show::Location::default()), |source| {
+        let (named, location) = source.start();
+        (Some(named.map(show::startup_path)), location)
     });
     let (opened, listed) = match &show {
         None => (ShowFile::None, Vec::new()),
@@ -212,18 +213,19 @@ async fn run(
     }
     let (kept, shown) = watch::channel(opened);
     let (moments, taken) = mpsc::unbounded_channel();
-    let saved = show::Kept::of(&sender).with_songs(songs.all());
+    let show_id = 0;
+    let saved = show::Kept::of_show(&sender, show_id, songs.all());
     let (patch, _) = watch::channel(saved.clone());
-    let (saves, keeper) = show::keep(
+    let (saves, keeper) = show::keep_at(
         show.and_then(Result::ok).filter(|_| opened.saves()),
-        locator,
+        location,
         saved,
         patch.subscribe(),
         kept,
         keeper_stop,
     );
     let mut health = health::Reader::new(engine.readings());
-    let first = Moment::of(&sender);
+    let first = Moment::of(&sender, show_id);
     // A snapshot of a wake after every command queued so far: taken under `first`.
     let requested_at = Instant::now();
     let (mut ticking, asks) = clock.map(Virtual::parts).unzip();
@@ -266,6 +268,7 @@ async fn run(
         saves,
         show: shown,
         sender: Mutex::new(Publisher {
+            show_id,
             sender,
             through,
             grabs,
@@ -311,6 +314,8 @@ async fn run(
             get(move || async move { (any(), API_VERSION.to_string()) }),
         )
         .route("/api", get(connect));
+    #[cfg(feature = "test-support")]
+    let routes = routes.route("/test/saved", get(wait_for_saves));
     let routes =
         songs::routes(clock::routes(routes, api.clock.is_some())).with_state(Arc::clone(&api));
     let axum = axum::serve(listener, routes).with_graceful_shutdown(async move {
@@ -416,6 +421,7 @@ struct Api {
 /// and DDP devices it finds, and the project and patch as they were when the snapshot was
 /// taken.
 struct Picture {
+    show_id: u32,
     snapshot: Snapshot,
     /// Host-clock lower bound on when the reader requested this snapshot.
     requested_at: Instant,
@@ -457,6 +463,7 @@ impl Picture {
     ) -> Self {
         let project = moment.project.at(&snapshot);
         Self {
+            show_id: moment.show_id,
             playhead: snapshot.playhead_load(),
             link: LinkLoad {
                 latency: snapshot.link_latency_load(),
@@ -595,6 +602,7 @@ impl Picture {
 /// A performance command extends that range without retaining another project, unless
 /// it changes what the grabs hold.
 struct Moment {
+    show_id: u32,
     sent: u64,
     through: Arc<AtomicU64>,
     /// Pays for the preceding revision until the reader passes it.
@@ -665,8 +673,9 @@ impl From<Held> for HeldLight {
 }
 
 impl Moment {
-    fn of(sender: &Sender) -> Self {
+    fn of(sender: &Sender, show_id: u32) -> Self {
         Self {
+            show_id,
             sent: sender.sent(),
             through: Arc::new(AtomicU64::new(sender.sent())),
             credit: None,
@@ -950,6 +959,20 @@ impl Drop for Place {
     }
 }
 
+#[cfg(feature = "test-support")]
+async fn wait_for_saves(State(api): State<Arc<Api>>) -> StatusCode {
+    let mut life = api.life.subscribe();
+    let finished = tokio::select! {
+        _ = life.wait_for(|state| state.ending()) => false,
+        reply = api.saves.observe() => reply.is_ok(),
+    };
+    if finished && !life.borrow().ending() {
+        StatusCode::NO_CONTENT
+    } else {
+        StatusCode::SERVICE_UNAVAILABLE
+    }
+}
+
 async fn health_status(State(api): State<Arc<Api>>) -> Response {
     let (code, message) = if api.running() {
         (StatusCode::OK, "ok")
@@ -1214,6 +1237,7 @@ async fn serve_socket(mut socket: WebSocket, api: Arc<Api>) {
     };
     let mut pictures = api.pictures.clone();
     let mut shown = api.show.clone();
+    let mut recent = api.saves.recent.clone();
     // What a subscribed connection sent last.
     let mut subscription: Option<Subscription> = None;
     let mut stopped = api.life.subscribe();
@@ -1247,7 +1271,7 @@ async fn serve_socket(mut socket: WebSocket, api: Arc<Api>) {
                     // only a full connection parses the text twice
                     let heard = if waiting.full() && stops(&text) { Heard::Stop } else { Heard::Text };
                     let slot = match on_message(waiting.full(), api.running(), heard) {
-                        Read::Take => take(&api, &text, &jobs, hand, waiting.working > 0, waiting.room_for_an_edit()).await,
+                        Read::Take => take(&api, &text, &jobs, hand, subscription.as_ref().map(|sub| sub.last.show_id), waiting.working > 0, waiting.room_for_an_edit()).await,
                         Read::NotACommand => refused(Refusal::NotACommand),
                         Read::TooManyWaiting => too_many_waiting(),
                     };
@@ -1274,11 +1298,13 @@ async fn serve_socket(mut socket: WebSocket, api: Arc<Api>) {
                 tokio::select! {
                     result = pictures.changed() => result,
                     result = shown.changed() => result,
+                    result = recent.changed() => result,
                 }
             }, if subscription.is_some() => {
                 let now = Arc::clone(&pictures.borrow_and_update());
                 let show = *shown.borrow_and_update();
-                let changed = subscription.as_mut().and_then(|sub| sub.changed(now, show));
+                let files = Arc::clone(&recent.borrow_and_update());
+                let changed = subscription.as_mut().and_then(|sub| sub.changed(now, show, files));
                 if !deliver(&api, &mut socket, changed, &mut subscription).await {
                     return;
                 }
@@ -1456,14 +1482,20 @@ impl Job {
     }
 }
 
+/// Keep the show that the operator saw, even while a file request delays the worker.
+struct Work {
+    show_id: u32,
+    job: Job,
+}
+
 /// `job` on the worker, behind what is there. An edit or a save is refused while `EDITS`
 /// wait there already (`room` is false).
-fn queue(jobs: &mpsc::UnboundedSender<Job>, job: Job, room: bool) -> Slot {
-    let edit = job.edits();
+fn queue(jobs: &mpsc::UnboundedSender<Work>, work: Work, room: bool) -> Slot {
+    let edit = work.job.edits();
     if edit && !room {
         return refused(Refusal::TooManyEdits { most: EDITS });
     }
-    match jobs.send(job) {
+    match jobs.send(work) {
         Ok(()) => Slot::Working { edit },
         Err(_) => Slot::ready(json(&Reply::Stopping)),
     }
@@ -1491,8 +1523,9 @@ fn stops(text: &str) -> bool {
 async fn take(
     api: &Arc<Api>,
     text: &str,
-    jobs: &mpsc::UnboundedSender<Job>,
+    jobs: &mpsc::UnboundedSender<Work>,
     hand: Hand,
+    subscribed: Option<u32>,
     behind: bool,
     room: bool,
 ) -> Slot {
@@ -1502,15 +1535,40 @@ async fn take(
     let Ok(request) = serde_json::from_str::<Request>(text) else {
         return refused(Refusal::NotACommand);
     };
+    // Clients without a view ID use the last subscription picture, or the one at receipt.
+    // Never resolve this on the worker: Open can finish between receipt and admission.
+    let view = |id: Option<u32>| {
+        id.or(subscribed)
+            .unwrap_or_else(|| api.pictures.borrow().show_id)
+    };
+    let enqueue = |job, id| {
+        queue(
+            jobs,
+            Work {
+                job,
+                show_id: view(id),
+            },
+            room,
+        )
+    };
     match request {
-        Request::Send { command } if !behind && !is_edit(&command) => {
-            Slot::ready(json(&replied(send(api, command, hand).await)))
-        }
-        Request::Send { command } => queue(jobs, Job::Send(command), room),
-        Request::RetrySave => queue(jobs, Job::Save(Ok(show::Destination::Current)), room),
-        Request::SaveShowAs { path } => {
-            queue(jobs, Job::Save(show::Destination::try_from(path)), room)
-        }
+        Request::Send { command, show_id } if !behind && !is_edit(&command) => Slot::ready(json(
+            &replied(send(api, command, hand, view(show_id)).await),
+        )),
+        Request::Send { command, show_id } => enqueue(Job::Send(command), show_id),
+        Request::RetrySave => enqueue(Job::Save(Ok(show::Destination::Current)), None),
+        Request::SaveShowAs { path, show_id } => enqueue(
+            Job::Save(show::file_path(path).map(show::Destination::SaveAs)),
+            show_id,
+        ),
+        Request::NewShow { path, show_id } => enqueue(
+            Job::Save(show::file_path(path).map(show::Destination::New)),
+            show_id,
+        ),
+        Request::OpenShow { path, show_id } => enqueue(
+            Job::Save(show::file_path(path).map(show::Destination::Open)),
+            show_id,
+        ),
         Request::Stop => {
             api.stopping().await;
             Slot::ready(json(&Reply::Stopping))
@@ -1525,13 +1583,13 @@ async fn take(
         Request::Sent { output } => Slot::Later(Later::Sent { output }),
         Request::Why { channel } => Slot::Later(Later::Why { channel }),
         Request::UpdateSources => Slot::Later(Later::UpdateSources),
-        Request::AudioHash { path } => queue(jobs, Job::AudioHash(path), room),
-        Request::AddFolder { path } => queue(jobs, Job::AddFolder(path), room),
-        Request::OpenSong { song } => queue(jobs, Job::OpenSong(song), room),
-        Request::PlaySong => queue(jobs, Job::PlaySong, room),
-        Request::PauseSong => queue(jobs, Job::PauseSong, room),
-        Request::JumpSong { at } => queue(jobs, Job::JumpSong(at), room),
-        Request::PerformSong { on } => queue(jobs, Job::PerformSong(on), room),
+        Request::AudioHash { path } => enqueue(Job::AudioHash(path), None),
+        Request::AddFolder { path, show_id } => enqueue(Job::AddFolder(path), show_id),
+        Request::OpenSong { song, show_id } => enqueue(Job::OpenSong(song), show_id),
+        Request::PlaySong => enqueue(Job::PlaySong, None),
+        Request::PauseSong => enqueue(Job::PauseSong, None),
+        Request::JumpSong { at } => enqueue(Job::JumpSong(at), None),
+        Request::PerformSong { on } => enqueue(Job::PerformSong(on), None),
     }
 }
 
@@ -1544,10 +1602,10 @@ fn worker(
     api: Arc<Api>,
     hand: Hand,
 ) -> (
-    mpsc::UnboundedSender<Job>,
+    mpsc::UnboundedSender<Work>,
     mpsc::UnboundedReceiver<Option<String>>,
 ) {
-    let (jobs, mut todo) = mpsc::unbounded_channel::<Job>();
+    let (jobs, mut todo) = mpsc::unbounded_channel::<Work>();
     let (done, results) = mpsc::unbounded_channel();
     let (started, mut replies) = mpsc::unbounded_channel::<JoinHandle<Reply<'static>>>();
     let (sent, mut answered) = watch::channel(0_u64);
@@ -1556,7 +1614,7 @@ fn worker(
         let done = done.clone();
         async move {
             let mut taken = 0;
-            while let Some(job) = todo.recv().await {
+            while let Some(Work { job, show_id }) = todo.recv().await {
                 let press = matches!(&job, Job::Send(command) if !is_edit(command));
                 if !press && answered.wait_for(|sent| *sent == taken).await.is_err() {
                     return;
@@ -1571,26 +1629,32 @@ fn worker(
                     async move {
                         let rest: Rest<Reply<'static>> = match job {
                             Job::Send(command) => {
-                                let rest = begin(&api, command, hand).await;
+                                let rest = begin(&api, command, hand, show_id).await;
                                 Box::pin(async move { replied(rest.await) })
                             }
-                            Job::Save(target) => api.begin_save(target).await,
+                            Job::Save(target) => api.begin_save(target, show_id).await,
                             Job::AudioHash(path) => Box::pin(audio_hash(Arc::clone(&api), path)),
-                            Job::AddFolder(path) => Box::pin(add_folder(Arc::clone(&api), path)),
-                            Job::OpenSong(song) => Box::pin(open_song(Arc::clone(&api), song)),
-                            Job::PlaySong => {
-                                Box::pin(transport(Arc::clone(&api), Sender::play_song))
+                            Job::AddFolder(path) => {
+                                Box::pin(add_folder(Arc::clone(&api), path, show_id))
                             }
-                            Job::PauseSong => Box::pin(transport(Arc::clone(&api), |sender, _| {
-                                sender.pause_song()
-                            })),
+                            Job::OpenSong(song) => {
+                                Box::pin(open_song(Arc::clone(&api), song, show_id))
+                            }
+                            Job::PlaySong => {
+                                Box::pin(transport(Arc::clone(&api), show_id, Sender::play_song))
+                            }
+                            Job::PauseSong => {
+                                Box::pin(transport(Arc::clone(&api), show_id, |sender, _| {
+                                    sender.pause_song()
+                                }))
+                            }
                             Job::JumpSong(at) => {
-                                Box::pin(transport(Arc::clone(&api), move |sender, _| {
+                                Box::pin(transport(Arc::clone(&api), show_id, move |sender, _| {
                                     sender.jump_song(Duration::from_millis(u64::from(at)))
                                 }))
                             }
                             Job::PerformSong(on) => {
-                                Box::pin(transport(Arc::clone(&api), move |sender, _| {
+                                Box::pin(transport(Arc::clone(&api), show_id, move |sender, _| {
                                     sender.perform_song(on)
                                 }))
                             }
@@ -1641,8 +1705,11 @@ async fn audio_hash(api: Arc<Api>, path: String) -> Reply<'static> {
 }
 
 /// The reply to `AddFolder`: the files are read and hashed on the blocking pool ([`songs::add_folder`]).
-async fn add_folder(api: Arc<Api>, path: String) -> Reply<'static> {
-    match songs::add_folder(&api, path).await {
+async fn add_folder(api: Arc<Api>, path: String, show_id: u32) -> Reply<'static> {
+    match songs::add_folder(&api, path, show_id).await {
+        songs::Outcome::Stale => Reply::Refused {
+            reason: Refusal::Stale,
+        },
         songs::Outcome::Added => Reply::Accepted,
         songs::Outcome::Unread(unread) => Reply::AddFolderFailed {
             with: unread.error.raw_os_error(),
@@ -1655,9 +1722,9 @@ async fn add_folder(api: Arc<Api>, path: String) -> Reply<'static> {
 /// The reply to `OpenSong`: `Accepted` when the Song list has a song at that place. Under the
 /// front, the show of the song before it ends, and the Playhead is at the start and holds
 /// (SONG-PLAY-RUN).
-async fn open_song(api: Arc<Api>, song: u32) -> Reply<'static> {
+async fn open_song(api: Arc<Api>, song: u32, show_id: u32) -> Reply<'static> {
     let opened = api
-        .changing(Turn::Press, &mut None, |sender| {
+        .changing(Turn::Press, Some(show_id), &mut None, |sender| {
             if !api.songs.has(song) {
                 return Err(Refusal::NotACommand);
             }
@@ -1676,10 +1743,11 @@ async fn open_song(api: Arc<Api>, song: u32) -> Reply<'static> {
 /// ([`Sender::perform_song`]). Refused with `NotACommand` while no song is open.
 async fn transport(
     api: Arc<Api>,
+    show_id: u32,
     press: impl FnOnce(&mut Sender, [u8; 32]) -> Result<(), Refusal>,
 ) -> Reply<'static> {
     let changed = api
-        .changing(Turn::Press, &mut None, |sender| {
+        .changing(Turn::Press, Some(show_id), &mut None, |sender| {
             let song = api.songs.open_hash().ok_or(Refusal::NotACommand)?;
             press(sender, song).map(|()| Reply::Accepted)
         })
@@ -1710,26 +1778,30 @@ fn answer(
         Later::Query => {
             let now = Arc::clone(&pictures.borrow());
             let show = *api.show.borrow();
+            let files = Arc::clone(&api.saves.recent.borrow());
             picture(
                 &now,
                 show,
                 api.hashes.made_load(),
                 &api.songs.all(),
                 api.songs.open(),
+                &files,
             )
         }
         // The subscription starts as its picture goes out: no change comes before it.
         Later::Subscribe => {
             let now = Arc::clone(&pictures.borrow_and_update());
             let show = *api.show.borrow();
+            let files = Arc::clone(&api.saves.recent.borrow());
             let reply = picture(
                 &now,
                 show,
                 api.hashes.made_load(),
                 &api.songs.all(),
                 api.songs.open(),
+                &files,
             );
-            *subscription = Some(Subscription::new(now, show));
+            *subscription = Some(Subscription::new(now, show, files));
             reply
         }
         Later::Search { text } => api.shelf.borrow().found(text.as_str()),
@@ -1888,6 +1960,8 @@ fn is_edit(command: &Command) -> bool {
 
 /// The only writer of the current revision's FIFO range.
 struct Publisher {
+    /// A show switch starts a new set of fixture and cue numbers.
+    show_id: u32,
     sender: Sender,
     through: Arc<AtomicU64>,
     /// The grabs' revision ([`Sender::grabs_revision`]) the current moment holds.
@@ -2075,8 +2149,13 @@ fn reserve(history: &Arc<Semaphore>, bytes: usize) -> Result<OwnedSemaphorePermi
 /// without the front (a patch measures its show file, a look compiles), and admitted
 /// under it: every other client is answered meanwhile. So is a device it needs opened.
 /// The answer when it is taken, `Stopping` when the engine stops first: nothing changed.
-async fn send(api: &Arc<Api>, command: Command, hand: Hand) -> Result<Reply<'static>, Refusal> {
-    begin(api, command, hand).await.await
+async fn send(
+    api: &Arc<Api>,
+    command: Command,
+    hand: Hand,
+    show_id: u32,
+) -> Result<Reply<'static>, Refusal> {
+    begin(api, command, hand, show_id).await.await
 }
 
 /// The work of a request after its admission. Its end is the reply: the end of a device
@@ -2088,19 +2167,28 @@ async fn begin(
     api: &Arc<Api>,
     command: Command,
     hand: Hand,
+    show_id: u32,
 ) -> Rest<Result<Reply<'static>, Refusal>> {
     let shelf = Arc::clone(&api.shelf.borrow());
     let mut credit = None;
     let begun = if is_edit(&command) {
-        edit(api, command, &shelf, &mut credit, hand).await
+        edit(api, command, &shelf, &mut credit, hand, show_id).await
     } else {
         credit = match Press::of(&command).credit(api) {
             Ok(credit) => credit,
             Err(reason) => return Box::pin(std::future::ready(Err(reason))),
         };
-        api.changing(Turn::Press, &mut credit, |sender| {
-            sender.begin_as(hand, command, shelf.fixtures())
-        })
+        // These controls belong to the desk. A release after Open still ends the hold.
+        let desk = matches!(
+            command,
+            Command::Blackout { .. } | Command::SetBlackoutLatch { .. } | Command::SetMaster { .. }
+        );
+        api.changing(
+            Turn::Press,
+            (!desk).then_some(show_id),
+            &mut credit,
+            |sender| sender.begin_as(hand, command, shelf.fixtures()),
+        )
         .await
         .map_or(Edited::Stopped, Edited::from_result)
     };
@@ -2115,9 +2203,10 @@ async fn begin(
                 // put another job between publication and delivery of the device.
                 let worker = tokio::task::spawn_blocking(move || {
                     let opened = opening.open();
-                    let publish = opener.changing(Turn::Edit, &mut credit, |sender| {
-                        sender.publish_output(opened)
-                    });
+                    let publish =
+                        opener.changing(Turn::Edit, Some(show_id), &mut credit, |sender| {
+                            sender.publish_output(opened)
+                        });
                     let Some(result) = tokio::runtime::Handle::current().block_on(publish) else {
                         return Ok(Reply::Stopping);
                     };
@@ -2186,6 +2275,7 @@ async fn edit(
     shelf: &Arc<Shelf>,
     opening_credit: &mut Option<OwnedSemaphorePermit>,
     hand: Hand,
+    show_id: u32,
 ) -> Edited {
     let mut begun = Edited::Refused(Refusal::Stale);
     let waiting_since = Instant::now();
@@ -2198,6 +2288,10 @@ async fn edit(
             held_turn(api, &command).await;
             if !api.running() {
                 return Edited::Stopped;
+            }
+            // A retry may rebase within a show, never onto a different show.
+            if front.publisher.show_id != show_id {
+                return Edited::Refused(Refusal::Stale);
             }
             if !matches!(
                 command,
@@ -2243,7 +2337,7 @@ async fn edit(
             Ok(Ok((prepared, credit))) => {
                 let mut credit = Some(credit);
                 let admitted = api
-                    .changing(Turn::Edit, &mut credit, |sender| {
+                    .changing(Turn::Edit, Some(show_id), &mut credit, |sender| {
                         sender.admit_as(hand, prepared)
                     })
                     .await;
@@ -2267,8 +2361,9 @@ async fn edit(
 impl Api {
     /// Admits a save at the front. Then it gives the rest of its work: the show write.
     async fn begin_save(
-        &self,
+        self: &Arc<Self>,
         destination: Result<show::Destination, SaveFailure>,
+        show_id: u32,
     ) -> Rest<Reply<'static>> {
         let reply = {
             let _turn = self.turn(Turn::Edit).await;
@@ -2276,14 +2371,19 @@ impl Api {
                 return Box::pin(std::future::ready(Reply::Stopping));
             }
             match destination {
-                Ok(file) => self.saves.queue(file),
+                Ok(file) => self.saves.queue(file, show_id, Arc::clone(self)),
                 Err(why) => return Box::pin(std::future::ready(Reply::SaveFailed { why })),
             }
         };
         Box::pin(async move {
             match reply.await {
                 Ok(Ok(())) => Reply::Accepted,
-                Ok(Err(why)) => Reply::SaveFailed { why },
+                Ok(Err(show::Trouble::Save(why))) => Reply::SaveFailed { why },
+                Ok(Err(show::Trouble::Open(why))) => Reply::OpenFailed { why },
+                Ok(Err(show::Trouble::Stale)) => Reply::Refused {
+                    reason: Refusal::Stale,
+                },
+                Ok(Err(show::Trouble::Stopping)) => Reply::Stopping,
                 Err(_) => Reply::Failed,
             }
         })
@@ -2336,12 +2436,16 @@ impl Api {
     async fn changing<T>(
         &self,
         kind: Turn,
+        show_id: Option<u32>,
         credit: &mut Option<OwnedSemaphorePermit>,
-        change: impl FnOnce(&mut Sender) -> T,
-    ) -> Option<T> {
+        change: impl FnOnce(&mut Sender) -> Result<T, Refusal>,
+    ) -> Option<Result<T, Refusal>> {
         let mut turn = self.turn(kind).await;
         if !self.running() {
             return None;
+        }
+        if show_id.is_some_and(|id| id != turn.publisher.show_id) {
+            return Some(Err(Refusal::Stale));
         }
         let changed = self.publish(&mut turn.publisher, credit, change);
         // In virtual time the change runs 1 engine frame, published before the reply.
@@ -2370,19 +2474,68 @@ impl Api {
         let outputs = !before.same_outputs(&sender.project_for_snapshot());
         let holds = sender.grabs_revision() != publisher.grabs;
         if edited || outputs || holds {
-            sender.revise();
-            let mut moment = Moment::of(sender);
-            moment.credit = credit.take();
-            debug_assert!(moment.credit.is_some(), "every moment is paid");
-            publisher.through = Arc::clone(&moment.through);
-            publisher.grabs = sender.grabs_revision();
-            // The reader is gone only once the server stops.
-            let _ = self.moments.send(moment);
+            self.revise(publisher, credit.take());
         } else {
             let sent = sender.sent();
             publisher.through.store(sent, Ordering::Release);
         }
         changed
+    }
+
+    /// Tell the reader which snapshot will contain this change.
+    fn revise(&self, publisher: &mut Publisher, credit: Option<OwnedSemaphorePermit>) {
+        let sender = &mut publisher.sender;
+        sender.revise();
+        let mut moment = Moment::of(sender, publisher.show_id);
+        moment.credit = credit;
+        debug_assert!(moment.credit.is_some(), "every moment is paid");
+        publisher.through = Arc::clone(&moment.through);
+        publisher.grabs = sender.grabs_revision();
+        // The reader is gone only once the server stops.
+        let _ = self.moments.send(moment);
+    }
+
+    async fn show_base(&self) -> Result<engine::ShowBase, show::Trouble> {
+        let mut turn = self.turn(Turn::Edit).await;
+        if !self.running() {
+            return Err(show::Trouble::Stopping);
+        }
+        Ok(turn.publisher.sender.show_base()?)
+    }
+
+    /// On the blocking worker, install a whole show in one turn. Never discard a concurrent edit.
+    /// Give the writer the exact state at the switch, before the next edit can arrive.
+    fn replace_show(
+        &self,
+        before: &show::Kept,
+        next: engine::Replacement,
+        songs: Arc<[show_file::Song]>,
+        bytes: usize,
+    ) -> Result<show::Kept, show::Trouble> {
+        let credit = reserve(&self.history, bytes.max(REVISION_BYTES))?;
+        let runtime = tokio::runtime::Handle::current();
+        let mut turn = runtime.block_on(self.turn(Turn::Edit));
+        if !self.running() {
+            return Err(show::Trouble::Stopping);
+        }
+        if !self.patch.borrow().same(before) {
+            return Err(Refusal::Stale.into());
+        }
+        let publisher = &mut turn.publisher;
+        let handoff = publisher.sender.publish_show(next)?;
+        publisher.show_id = publisher.show_id.wrapping_add(1);
+        self.songs.replace(Arc::clone(&songs));
+        let saved = show::Kept::of_show(&publisher.sender, publisher.show_id, songs);
+        self.patch.send_replace(saved.clone());
+        self.revise(publisher, Some(credit));
+        // The show is committed. Never hold the publisher while an old output
+        // finishes its last write: the operator must still control Blackout.
+        drop(turn);
+        handoff.wait();
+        if let Some(clock) = &self.clock {
+            runtime.block_on(clock.frame());
+        }
+        Ok(saved)
     }
 
     /// A turn at the front, of `kind`: an edit turn passes the gate first.
@@ -2445,6 +2598,7 @@ fn picture(
     made: Option<Summary>,
     songs: &[show_file::Song],
     open: Option<u32>,
+    recent_files: &[String],
 ) -> Option<String> {
     let rows = now.health_rows();
     json(&Reply::Picture {
@@ -2477,6 +2631,8 @@ fn picture(
         songs: &songs::views(songs),
         open_song: open_song_of(open, &now.snapshot.performance()),
         show,
+        show_id: now.show_id,
+        recent_files,
         universes: now.snapshot.universes(),
         frame: now.snapshot.bytes(),
         lights: &now
@@ -2492,6 +2648,7 @@ fn picture(
 
 /// Each subscriber tracks frame deltas and health deliveries independently.
 struct Subscription {
+    recent: Arc<[String]>,
     last: Arc<Picture>,
     show: ShowFile,
     revision: u64,
@@ -2570,8 +2727,9 @@ impl HealthPacing {
 }
 
 impl Subscription {
-    fn new(picture: Arc<Picture>, show: ShowFile) -> Self {
+    fn new(picture: Arc<Picture>, show: ShowFile, recent: Arc<[String]>) -> Self {
         Self {
+            recent,
             show,
             revision: picture.health.revision(),
             cursor: picture.health.end(),
@@ -2609,21 +2767,34 @@ impl Subscription {
         })
     }
 
-    fn changed(&mut self, now: Arc<Picture>, show: ShowFile) -> Option<String> {
+    fn changed(
+        &mut self,
+        now: Arc<Picture>,
+        show: ShowFile,
+        recent: Arc<[String]>,
+    ) -> Option<String> {
+        let files = !Arc::ptr_eq(&recent, &self.recent);
+        self.recent = recent;
         let last = std::mem::replace(&mut self.last, now);
         let previous = std::mem::replace(&mut self.show, show);
         if last.snapshot.frame() == self.last.snapshot.frame()
             && previous == show
+            && !files
             && last.finds == self.last.finds
         {
             return None;
         }
-        changed(&last, &self.last, show)
+        changed(&last, &self.last, show, files.then_some(&self.recent))
     }
 }
 
 /// The channels and lights that differ from this connection's last frame.
-fn changed(last: &Picture, now: &Picture, show: ShowFile) -> Option<String> {
+fn changed(
+    last: &Picture,
+    now: &Picture,
+    show: ShowFile,
+    recent_files: Option<&[String]>,
+) -> Option<String> {
     let channels: Vec<ChannelLevel> = now.snapshot.channel_changes_since(&last.snapshot).collect();
     let lights = held_changes(&last.held, &now.held);
     let new = !Arc::ptr_eq(&last.patch, &now.patch);
@@ -2684,6 +2855,8 @@ fn changed(last: &Picture, now: &Picture, show: ShowFile) -> Option<String> {
         songs: songs.as_deref(),
         open_song,
         show,
+        show_id: now.show_id,
+        recent_files,
         channels: &channels,
         frame: now.snapshot.bytes(),
         lights: &lights,

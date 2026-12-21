@@ -56,13 +56,14 @@ async fn serve(
 
 /// The actual reply is larger than the two effective TCP buffers put together.
 async fn query_fills_socket(address: SocketAddr, reader: &mut Socket) -> Socket {
-    send(reader, &json!("Query")).await;
+    super::request_first_picture(reader, "Query").await;
     let sample = reader.next().await.unwrap().unwrap();
     assert!(
         sample.len() > LARGE_REPLY,
         "the actual reply was {} bytes",
         sample.len()
     );
+    super::after_picture(reader).await;
     let mut unread = connect_unread(address).await;
     send(&mut unread, &json!("Query")).await;
     reply_started(&mut unread).await;

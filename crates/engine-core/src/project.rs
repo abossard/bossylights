@@ -806,6 +806,20 @@ impl Project {
         })
     }
 
+    /// Keep the old route for `Restore` until the new one is visible. The receiver
+    /// can have a different output number in the previous project.
+    pub fn with_previous_output(
+        self,
+        output: OutputNumber,
+        previous: &Self,
+        from: OutputNumber,
+    ) -> Self {
+        self.with(output, |slot| Slot {
+            before: Some(previous.settled(from)),
+            ..slot
+        })
+    }
+
     /// The lane of this output is returning its device for a restart.
     pub fn restarting(&self, output: OutputNumber) -> bool {
         self.slot(output).is_some_and(|slot| {
@@ -830,7 +844,7 @@ impl Project {
     }
 
     /// `Opening` while the device of `output` is being opened.
-    fn idle(&self, output: OutputNumber) -> Result<(), Refusal> {
+    pub fn idle(&self, output: OutputNumber) -> Result<(), Refusal> {
         match self.slot(output).map(|slot| slot.setup) {
             Some(Setup::Switching { .. }) => Err(Refusal::Opening),
             Some(Setup::Settled(_)) | None => Ok(()),

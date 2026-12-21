@@ -62,6 +62,22 @@ async fn next(socket: &mut Socket) -> Value {
     serde_json::from_str(message.to_text().unwrap()).unwrap()
 }
 
+/// The first Query or Subscribe must give a picture. The server refuses `null`
+/// without changing the desk. It sends that refusal in request order, even behind
+/// a pending edit. A missing picture thus gives the test a refusal instead.
+async fn request_first_picture(socket: &mut Socket, request: &str) {
+    send(socket, &json!(request)).await;
+    send(socket, &Value::Null).await;
+}
+
+/// After checking the picture, take the refusal before the next request.
+async fn after_picture(socket: &mut Socket) {
+    assert_eq!(
+        answer(socket).await,
+        json!({"Refused": {"reason": "NotACommand"}})
+    );
+}
+
 fn set(universe: u16, address: u16, value: u16) -> Value {
     json!({"Send": {"command": {"SetChannel": {
         "channel": {"universe": universe, "address": address},
@@ -93,8 +109,9 @@ async fn save_replies_and_subscriptions_stay_current_while_the_tick_is_held() {
     let (mut desk, mut observer) = (open(address).await, open(address).await);
     wakes.hold().unwrap();
     let frame = wakes.woke();
-    send(&mut observer, &json!("Subscribe")).await;
+    request_first_picture(&mut observer, "Subscribe").await;
     assert_eq!(next(&mut observer).await["Picture"]["show"], "None");
+    after_picture(&mut observer).await;
 
     // One batch from one client. Save as must write the preceding edit to disk
     // before its reply, even when the tick has not displayed that edit yet.
@@ -144,8 +161,9 @@ async fn subscribed_requests_skip_queued_health() {
     let (udp, attach) = receiver().await;
     let mut clients = [open(address).await, open(address).await];
     for socket in &mut clients {
-        send(socket, &json!("Subscribe")).await;
+        request_first_picture(socket, "Subscribe").await;
         assert!(next(socket).await.get("Picture").is_some());
+        after_picture(socket).await;
     }
     send(&mut desk, &attach).await;
     assert_eq!(answer(&mut desk).await, "Accepted");
@@ -242,11 +260,12 @@ async fn check_health_spacing(request: &str, reader: &tokio::runtime::Runtime) {
     let publish = |desk: &mut Socket, at| {
         tokio::task::block_in_place(|| reader.block_on(published(desk, &wakes, at)));
     };
-    send(&mut subscriber, &json!("Subscribe")).await;
+    request_first_picture(&mut subscriber, "Subscribe").await;
     assert_eq!(
         next(&mut subscriber).await["Picture"]["health"]["outputs"],
         json!([])
     );
+    after_picture(&mut subscriber).await;
     // Sample the Picture's delivery time before the socket blocks on the open.
     send(&mut subscriber, &json!("Query")).await;
     assert!(answer(&mut subscriber).await.get("Picture").is_some());
@@ -359,11 +378,12 @@ async fn set_channel_reaches_the_state_stream_and_the_ddp_socket_in_the_next_fra
     let mut socket = connect().await;
     let (udp, add) = receiver().await;
 
-    send(&mut socket, &json!("Subscribe")).await;
+    request_first_picture(&mut socket, "Subscribe").await;
     let picture = next(&mut socket).await;
     let universes = &picture["Picture"]["universes"];
     assert_eq!(universes.as_array().map(Vec::len), Some(2));
     assert_eq!(picture["Picture"]["state"]["outputs"][0], json!(null));
+    after_picture(&mut socket).await;
 
     send(&mut socket, &add).await;
     assert_eq!(answer(&mut socket).await, json!("Accepted"));
@@ -617,7 +637,7 @@ async fn a_request_that_cannot_be_right_is_refused_and_changes_nothing() {
     socket.send(Message::text("not json")).await.unwrap();
     assert_eq!(answer(&mut socket).await, refused(json!("NotACommand")));
 
-    send(&mut socket, &json!("Query")).await;
+    request_first_picture(&mut socket, "Query").await;
     let picture = answer(&mut socket).await;
     let universes = picture["Picture"]["universes"].as_array().unwrap();
     let levels = universes.iter().flat_map(|u| u.as_array().unwrap());
@@ -631,6 +651,7 @@ async fn a_request_that_cannot_be_right_is_refused_and_changes_nothing() {
         json!(vec![Value::Null; 16]),
         "no acceptable delay"
     );
+    after_picture(&mut socket).await;
     let master = json!({"Send": {"command": {"SetMaster": {"level": 128}}}});
     send(&mut socket, &master).await;
     assert_eq!(answer(&mut socket).await, json!("Accepted"));

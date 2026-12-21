@@ -123,7 +123,8 @@ struct Frame {
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub(crate) struct Prefix {
     pub presses: u64,
-    pub generation: u64,
+    /// Output slot and its generation. A lane can move between outputs.
+    pub attachment: (usize, u64),
 }
 
 /// What came of a frame on the output's thread.
@@ -781,6 +782,14 @@ impl Lane {
         ))
     }
 
+    /// A single run moves to a different universe. Its size and the device stay the same.
+    pub(crate) fn move_run(&mut self, span: Span) {
+        if let [run] = self.spans.as_mut() {
+            debug_assert_eq!(run.len, span.len);
+            *run = span;
+        }
+    }
+
     pub(crate) fn wake_action(&self) -> Effect {
         self.control.cutover().effect(Event::Wake)
     }
@@ -970,8 +979,8 @@ fn run(
                     next = frame.next;
                     let at = clock.now();
                     let outcome = send(&mut devices, shared, &frame.bytes);
-                    clock.done();
                     back(&mut done, frame, outcome, at);
+                    clock.done();
                 }
             }
         }

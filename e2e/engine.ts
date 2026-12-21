@@ -202,11 +202,12 @@ export const newOs2lName = () => `Bossylights-test-${randomUUID()}`;
 export const os2lFlags = (name = newOs2lName()) => ["--os2l", "127.0.0.1:0", "--os2l-name", name];
 
 /**
- * Starts the engine program on the show file `show`. It gives the address once the engine has opened the show and read the fixture library, and `stop`.
+ * Starts the engine program on a show file or with the show locator of a test. It gives the address once the engine has opened the show and read the fixture library, and `stop`.
  * The engine has 8 universes, as the largest rig (Q7). With the real-time clock it listens for VirtualDJ on a free port and announces the name `os2lName`.
  */
-async function start(program: string, show: string, adapters: string, network: Network, clockMode: ClockMode, os2lName = newOs2lName()) {
-  const engine = spawn(program, [...(clockMode === "virtual" ? ["--clock", "virtual"] : os2lFlags(os2lName)), "--listen", "127.0.0.1:0", "--universes", "8", "--fixtures", "crates/rig/tests/definitions", "--show", show], {
+export async function start(program: string, show: string | { locator: string }, adapters: string, network: Network, clockMode: ClockMode, os2lName = newOs2lName(), { listen = "127.0.0.1:0", fixtures = "crates/rig/tests/definitions" } = {}) {
+  const source = typeof show === "string" ? ["--show", show] : ["--show-locator", show.locator];
+  const engine = spawn(program, [...(clockMode === "virtual" ? ["--clock", "virtual"] : os2lFlags(os2lName)), "--listen", listen, "--universes", "8", "--fixtures", fixtures, ...source], {
     stdio: ["ignore", "pipe", "inherit"],
     env: { ...process.env, BOSSYLIGHTS_TEST_ADAPTERS: adapters, BOSSYLIGHTS_TEST_BROADCAST: network.broadcast },
   });

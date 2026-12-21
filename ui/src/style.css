@@ -546,6 +546,16 @@ main[data-edge="danger"]::after {
   justify-content: space-between;
 }
 
+.recent-files {
+  margin-block-start: var(--sp-2);
+}
+
+.recent-files .k-btn {
+  max-width: 100%;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
 .save-status {
   flex: 1 1 10rem;
   margin: 0;

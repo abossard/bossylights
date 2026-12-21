@@ -1,7 +1,8 @@
-//! The show file on disk: opened once at start, saved after every change of the patch,
+//! The show file on disk: opened at start or on request, saved after each change,
 //! one save at a time on the blocking pool, never on the tick thread. What the file
 //! holds: the `show-file` crate.
 
+use crate::Api;
 use engine::{Begun, Opened, Opening, Sender, Unsent};
 use engine_core::{Command, GROUP_MASTERS, MAX_OUTPUTS, Refusal, RunNumbers, ShowFile, Unopened};
 use looks::Looks;
@@ -20,8 +21,8 @@ use wire::SaveFailure;
 pub enum Source {
     /// `--show`: this file.
     File(PathBuf),
-    /// `--show-locator`: the file this locator names, else [`DEFAULT`] beside it. Every
-    /// Save as writes it.
+    /// `--show-locator`: the file this locator names, else [`DEFAULT`] beside it.
+    /// New, Open and Save as write it.
     Locator(PathBuf),
 }
 
@@ -32,19 +33,31 @@ pub const DEFAULT: &str = "Show.bossylights";
 /// a locator. This also fits the longest Windows path (32,767 UTF-16 units) as UTF-8.
 pub(crate) const MOST_PATH_BYTES: usize = 128 * 1024;
 
+/// The locator holds the active file and, if there are any, the other recent files.
+/// With just the active file the original one-line format still suffices.
+const RECENT: usize = 5;
+
+#[derive(Clone, Default)]
+pub(crate) struct Location {
+    locator: Option<PathBuf>,
+    recent: Arc<[String]>,
+}
+
 impl Source {
-    /// The show file to open, or why there is none, and the locator a Save as writes. A
-    /// locator that names no show is named on stderr: the picture's reason does not say
-    /// which file is at fault.
-    pub(crate) fn start(self) -> (Result<PathBuf, Unopened>, Option<PathBuf>) {
+    pub(crate) fn start(self) -> (Result<PathBuf, Unopened>, Location) {
         match self {
-            Self::File(path) => (Ok(path), None),
+            Self::File(path) => (Ok(path), Location::default()),
             Self::Locator(locator) => {
-                let located = locate(&locator);
+                let mut location = Location::default();
+                let located = locate(&locator).map(|(path, recent)| {
+                    location.recent = recent.into();
+                    path
+                });
                 if let Err(why) = located {
                     eprintln!("bossylights-engine: {}", trouble(&locator, why));
                 }
-                (located, Some(locator))
+                location.locator = Some(locator);
+                (located, location)
             }
         }
     }
@@ -55,7 +68,7 @@ fn trouble(locator: &Path, why: Unopened) -> String {
     let locator = locator.display();
     if let Unopened::Broken { line, .. } = why {
         format!(
-            "the show locator {locator} is broken at line {line}: it holds one absolute path ending .bossylights. No show is opened; Save as replaces it"
+            "the show locator {locator} is broken at line {line}: each show path must be absolute and end in .bossylights. No show is opened; Save as replaces it"
         )
     } else {
         format!(
@@ -64,17 +77,34 @@ fn trouble(locator: &Path, why: Unopened) -> String {
     }
 }
 
-/// The show file the locator at `locator` names: [`DEFAULT`] beside it when it is not there.
-/// Reads at most one byte over the longest locator.
-fn locate(locator: &Path) -> Result<PathBuf, Unopened> {
+/// At startup read at most one byte more than the longest locator.
+fn locator_bytes(locator: &Path) -> Result<Option<Vec<u8>>, Unopened> {
     let mut text = Vec::new();
-    let most = u64::try_from(MOST_PATH_BYTES + 2).unwrap_or(u64::MAX);
+    // At most six bytes per escaped byte in the JSON form, plus quotes and separators.
+    let most = ((6 * MOST_PATH_BYTES + 3) * (RECENT + 1) + 3) as u64;
     match File::open(locator).and_then(|file| file.take(most).read_to_end(&mut text)) {
-        Ok(_) => located(&text),
-        Err(error) if error.kind() == ErrorKind::NotFound && !locator.is_symlink() => {
-            Ok(folder_of(locator).join(DEFAULT))
-        }
+        Ok(n) if n as u64 == most => Err(Unopened::Broken { line: 1, column: 1 }),
+        Ok(_) => Ok(Some(text)),
+        Err(error) if error.kind() == ErrorKind::NotFound && !locator.is_symlink() => Ok(None),
         Err(_) => Err(Unopened::CannotRead),
+    }
+}
+
+fn locate(locator: &Path) -> Result<(PathBuf, Vec<String>), Unopened> {
+    match locator_bytes(locator)? {
+        Some(text) if text.first() == Some(&b'[') => {
+            let broken = Unopened::Broken { line: 1, column: 1 };
+            let paths: Vec<String> = serde_json::from_slice(&text).map_err(|_| broken)?;
+            let mut paths = paths.into_iter();
+            let path = paths.next().ok_or(broken)?;
+            let recent: Vec<String> = paths.collect();
+            if recent.len() > RECENT || recent.iter().any(|entry| !valid_path(entry)) {
+                return Err(broken);
+            }
+            Ok((file_path(path).map_err(|_| broken)?, recent))
+        }
+        Some(text) => located(&text).map(|path| (path, Vec::new())),
+        None => Ok((folder_of(locator).join(DEFAULT), Vec::new())),
     }
 }
 
@@ -92,10 +122,7 @@ pub(crate) fn located(text: &[u8]) -> Result<PathBuf, Unopened> {
     if line.contains('\n') {
         return Err(broken(2));
     }
-    match Destination::try_from(line.to_owned()) {
-        Ok(Destination::New(path)) => Ok(path),
-        Ok(Destination::Current) | Err(_) => Err(broken(1)),
-    }
+    file_path(line.to_owned()).map_err(|_| broken(1))
 }
 
 /// Keep the file or, for a new show, the folder that the startup path names now.
@@ -127,21 +154,7 @@ pub(crate) fn open_with_songs(
     path: &Path,
     sender: &mut Sender,
 ) -> Result<(ShowFile, Vec<Song>), Stopping> {
-    let mut text = String::new();
-    let most = u64::try_from(show_file::MOST_BYTES).unwrap_or(u64::MAX);
-    let empty = sender.patch();
-    let read = match File::open(path).and_then(|file| file.take(most + 1).read_to_string(&mut text))
-    {
-        Ok(_) => show_file::read_with_masters(&text, &empty),
-        Err(error) if error.kind() == ErrorKind::NotFound && !path.is_symlink() => Ok(Shown {
-            patch: Patch::clone(&empty),
-            looks: Looks::new(),
-            outputs: Vec::new(),
-            group_masters: [u8::MAX; GROUP_MASTERS],
-            songs: Vec::new(),
-        }),
-        Err(_) => Err(Unopened::CannotRead),
-    };
+    let read = read_show(path, &sender.patch(), true);
     Ok(match read {
         Ok(shown) => {
             let Shown {
@@ -158,6 +171,29 @@ pub(crate) fn open_with_songs(
         }
         Err(why) => (ShowFile::LeftAlone { why }, Vec::new()),
     })
+}
+
+fn empty_show(empty: Patch) -> Shown {
+    Shown {
+        patch: empty,
+        looks: Looks::new(),
+        outputs: Vec::new(),
+        group_masters: [u8::MAX; GROUP_MASTERS],
+        songs: Vec::new(),
+    }
+}
+
+/// Missing files start empty only at startup. Open must find an existing show.
+fn read_show(path: &Path, empty: &Patch, startup: bool) -> Result<Shown, Unopened> {
+    let mut text = String::new();
+    let most = u64::try_from(show_file::MOST_BYTES).unwrap_or(u64::MAX);
+    match File::open(path).and_then(|file| file.take(most + 1).read_to_string(&mut text)) {
+        Ok(_) => show_file::read_with_masters(&text, empty),
+        Err(error) if startup && error.kind() == ErrorKind::NotFound && !path.is_symlink() => {
+            Ok(empty_show(empty.clone()))
+        }
+        Err(_) => Err(Unopened::CannotRead),
+    }
 }
 
 /// The outputs stopped while a show opened: nothing of it is open.
@@ -216,6 +252,8 @@ fn begin_and_open(
 /// after a change, and the Song list.
 #[derive(Clone)]
 pub struct Kept {
+    /// The show that owns this snapshot. This ID never goes into the file.
+    show_id: u32,
     patch: Arc<Patch>,
     looks: Arc<Looks>,
     outputs: [Option<SavedOutput>; MAX_OUTPUTS],
@@ -226,6 +264,10 @@ pub struct Kept {
 
 impl Kept {
     pub fn of(sender: &Sender) -> Self {
+        Self::of_show(sender, 0, Arc::from([]))
+    }
+
+    pub(crate) fn of_show(sender: &Sender, show_id: u32, songs: Arc<[Song]>) -> Self {
         let mut outputs = [None; MAX_OUTPUTS];
         for (id, kind, run, rate) in sender.project_for_snapshot().kept_outputs() {
             if let Some(kept) = outputs.get_mut(id.slot()) {
@@ -241,17 +283,13 @@ impl Kept {
             }
         }
         Self {
+            show_id,
             patch: sender.patch(),
             looks: sender.looks(),
             outputs,
             group_masters: sender.group_masters(),
-            songs: Arc::from([]),
+            songs,
         }
-    }
-
-    /// These with the Song list `songs`.
-    pub(crate) fn with_songs(self, songs: Arc<[Song]>) -> Self {
-        Self { songs, ..self }
     }
 
     /// Takes the Song list `songs` when it is another than kept: whether it did.
@@ -274,17 +312,17 @@ impl Kept {
         self.same_edit(other) && self.group_masters == other.group_masters
     }
 
-    fn same(&self, other: &Self) -> bool {
+    pub(crate) fn same(&self, other: &Self) -> bool {
         self.same_front(other) && self.songs == other.songs
     }
 
     /// Takes the outputs, the patch, the looks and the group master levels of `sender`
     /// when any is another than kept: whether it did. The Song list stays.
     pub fn follow(&mut self, sender: &Sender) -> bool {
-        let now = Self::of(sender);
+        let now = Self::of_show(sender, self.show_id, Arc::clone(&self.songs));
         let other = !now.same_front(self);
         if other {
-            *self = now.with_songs(Arc::clone(&self.songs));
+            *self = now;
         }
         other
     }
@@ -308,147 +346,327 @@ impl Kept {
     }
 }
 
-/// Which file an explicit save uses. A new file becomes active only after the write.
+/// All file choices pass through the same writer, including the last save of the
+/// old show. A new file becomes active only after the write.
 #[derive(Debug, PartialEq, Eq)]
 pub(crate) enum Destination {
     Current,
+    SaveAs(PathBuf),
     New(PathBuf),
+    Open(PathBuf),
 }
 
-impl TryFrom<String> for Destination {
-    type Error = SaveFailure;
+fn valid_path(text: &str) -> bool {
+    let path = Path::new(text);
+    text.len() <= MOST_PATH_BYTES
+        && !text.contains(['\0', '\n'])
+        && path.is_absolute()
+        && path.extension().is_some_and(|ext| ext == "bossylights")
+}
 
-    fn try_from(text: String) -> Result<Self, Self::Error> {
-        if text.len() > MOST_PATH_BYTES || text.contains('\0') {
-            return Err(SaveFailure::InvalidPath);
-        }
-        let path = PathBuf::from(text);
-        if path.is_absolute() && path.extension().is_some_and(|ext| ext == "bossylights") {
-            Ok(Self::New(path))
-        } else {
-            Err(SaveFailure::InvalidPath)
-        }
+pub(crate) fn file_path(text: String) -> Result<PathBuf, SaveFailure> {
+    if valid_path(&text) {
+        Ok(PathBuf::from(text))
+    } else {
+        Err(SaveFailure::InvalidPath)
     }
 }
 
-struct Request {
-    destination: Destination,
-    done: oneshot::Sender<Result<(), SaveFailure>>,
+pub(crate) enum Trouble {
+    Save(SaveFailure),
+    Open(Unopened),
+    Stale,
+    Stopping,
+}
+
+impl From<SaveFailure> for Trouble {
+    fn from(why: SaveFailure) -> Self {
+        Self::Save(why)
+    }
+}
+
+impl From<Refusal> for Trouble {
+    fn from(reason: Refusal) -> Self {
+        Self::Open(Unopened::Refused { reason })
+    }
+}
+
+enum Request {
+    File {
+        destination: Destination,
+        show_id: u32,
+        api: Arc<Api>,
+        done: oneshot::Sender<Result<(), Trouble>>,
+    },
+    #[cfg(feature = "test-support")]
+    Observe(oneshot::Sender<()>),
 }
 
 /// Admission to the one disk writer. The server enqueues under its admission lock,
 /// then releases that lock before waiting for a reply.
 #[derive(Clone)]
-pub struct Saves(mpsc::UnboundedSender<Request>);
+pub struct Saves {
+    jobs: mpsc::UnboundedSender<Request>,
+    pub(crate) recent: watch::Receiver<Arc<[String]>>,
+}
 
 impl Saves {
+    #[cfg(feature = "test-support")]
+    pub(crate) fn observe(&self) -> oneshot::Receiver<()> {
+        let (done, reply) = oneshot::channel();
+        let _ = self.jobs.send(Request::Observe(done));
+        reply
+    }
+
     pub(crate) fn queue(
         &self,
         destination: Destination,
-    ) -> oneshot::Receiver<Result<(), SaveFailure>> {
+        show_id: u32,
+        api: Arc<Api>,
+    ) -> oneshot::Receiver<Result<(), Trouble>> {
         let (done, reply) = oneshot::channel();
-        let _ = self.0.send(Request { destination, done });
+        let _ = self.jobs.send(Request::File {
+            destination,
+            show_id,
+            api,
+            done,
+        });
         reply
     }
 }
 
+/// The same writer as the server, without a locator or recent files.
+pub fn keep(
+    path: Option<PathBuf>,
+    saved: Kept,
+    patches: watch::Receiver<Kept>,
+    state: watch::Sender<ShowFile>,
+    stopped: watch::Receiver<bool>,
+) -> (Saves, impl Future<Output = ()>) {
+    keep_at(path, Location::default(), saved, patches, state, stopped)
+}
+
 /// Make the single writer of this desk's show. Its last flush includes every edit and
 /// save admitted before Stop. An edit during I/O wakes it again with the latest show.
-/// A Save as also names its file in `locator`, or fails whole.
-pub fn keep(
-    mut path: Option<PathBuf>,
-    locator: Option<PathBuf>,
-    mut saved: Kept,
+pub(crate) fn keep_at(
+    path: Option<PathBuf>,
+    location: Location,
+    saved: Kept,
     mut patches: watch::Receiver<Kept>,
     state: watch::Sender<ShowFile>,
     mut stopped: watch::Receiver<bool>,
 ) -> (Saves, impl Future<Output = ()>) {
     let (jobs, mut requests) = mpsc::unbounded_channel::<Request>();
+    let (files, recent) = watch::channel(Arc::clone(&location.recent));
+    let mut disk = Disk {
+        path,
+        location,
+        saved,
+        state,
+        files,
+    };
     let keeper = async move {
-        enum Work {
-            Save(Request),
-            Changed,
-            Stop,
-        }
+        #[cfg(feature = "test-support")]
+        let mut waiting = Vec::new();
         loop {
             // Stop closes admission first. Finish already admitted jobs before flushing.
-            let work = tokio::select! {
+            let request = tokio::select! {
                 biased;
-                Some(job) = requests.recv() => Work::Save(job),
-                _ = stopped.wait_for(|stop| *stop) => Work::Stop,
-                changed = patches.changed() => if changed.is_ok() { Work::Changed } else { Work::Stop },
+                Some(job) = requests.recv() => Some(job),
+                _ = stopped.wait_for(|stop| *stop) => break,
+                changed = patches.changed() => if changed.is_ok() { None } else { break },
             };
-            let now = patches.borrow().clone();
-            match work {
-                Work::Save(job) => {
-                    let (target, fresh) = match job.destination {
-                        Destination::New(target) => (Some(target), true),
-                        Destination::Current => (path.clone(), false),
-                    };
-                    let named = locator.clone().filter(|_| fresh);
-                    let result = match target {
-                        Some(file) => write_snapshot(file, now.clone(), fresh, named).await,
-                        None => Err(SaveFailure::ChooseFile),
-                    }
-                    .map(|file| {
-                        saved = now;
-                        path = Some(file);
-                        state.send_replace(ShowFile::Kept);
-                    });
-                    if result.is_err() && !fresh {
-                        state.send_modify(|status| *status = status.saved(false));
-                    }
-                    let _ = job.done.send(result);
-                }
-                Work::Changed | Work::Stop => {
-                    if !now.same(&saved)
-                        && let Some(target) = &path
-                    {
-                        let result = write_snapshot(target.clone(), now.clone(), false, None).await;
-                        state.send_modify(|status| *status = status.saved(result.is_ok()));
-                        if result.is_ok() {
-                            saved = now;
+            match request {
+                Some(Request::File {
+                    destination,
+                    show_id,
+                    api,
+                    done,
+                }) => {
+                    // A preceding request can switch shows after this one entered the queue.
+                    // Check the ID and take the snapshot together, before any file work.
+                    let now = {
+                        let current = patches.borrow();
+                        if current.show_id != show_id {
+                            let _ = done.send(Err(Trouble::Stale));
+                            continue;
                         }
+                        current.clone()
+                    };
+                    let result = disk.request(destination, api, now).await;
+                    let _ = done.send(result);
+                }
+                #[cfg(feature = "test-support")]
+                Some(Request::Observe(done)) => {
+                    // Earlier file requests have finished. Only changed() can mark an
+                    // edit seen. If one waits, let the normal branch below answer.
+                    match patches.has_changed() {
+                        Ok(true) => waiting.push(done),
+                        Ok(false) => {
+                            let _ = done.send(());
+                        }
+                        Err(_) => {}
                     }
-                    if matches!(work, Work::Stop) {
-                        return;
+                }
+                None => {
+                    let now = patches.borrow().clone();
+                    let _ = disk.flush(now).await;
+                    #[cfg(feature = "test-support")]
+                    for done in waiting.drain(..) {
+                        let _ = done.send(());
                     }
                 }
             }
         }
+        let last = patches.borrow().clone();
+        let _ = disk.flush(last).await;
     };
-    (Saves(jobs), keeper)
+    (Saves { jobs, recent }, keeper)
 }
 
-/// Returns the actual destination the writer used. A later edit uses that same
-/// file even if a directory link in the operator's selection has been retargeted.
-/// A new (`fresh`) file is then named in `locator`. A locator that cannot be written
-/// removes the new file: the Save as did not happen.
-async fn write_snapshot(
-    path: PathBuf,
-    kept: Kept,
-    fresh: bool,
-    locator: Option<PathBuf>,
-) -> Result<PathBuf, SaveFailure> {
-    tokio::task::spawn_blocking(move || {
-        #[cfg(feature = "test-support")]
-        held_write(&path);
-        let target = if fresh {
-            in_resolved_folder(&path).ok_or(SaveFailure::CannotWrite)?
-        } else {
-            path
-        };
-        let text = kept.text().ok_or(SaveFailure::CannotWrite)?;
-        write_file(&target, &text, fresh)?;
-        if let Some(locator) = locator {
-            name(&locator, &target).inspect_err(|_| {
-                let _ = std::fs::remove_file(&target);
-            })?;
+/// The active path, its last saved state, and its list of previous files have one owner.
+struct Disk {
+    path: Option<PathBuf>,
+    location: Location,
+    saved: Kept,
+    state: watch::Sender<ShowFile>,
+    files: watch::Sender<Arc<[String]>>,
+}
+
+impl Disk {
+    async fn flush(&mut self, now: Kept) -> Result<(), SaveFailure> {
+        if now.same(&self.saved) {
+            return Ok(());
         }
-        Ok(target)
-    })
-    .await
-    .unwrap_or(Err(SaveFailure::CannotWrite))
+        self.save(now).await
+    }
+
+    async fn save(&mut self, now: Kept) -> Result<(), SaveFailure> {
+        let path = self.path.clone().ok_or(SaveFailure::ChooseFile)?;
+        let result = tokio::task::spawn_blocking(move || {
+            #[cfg(feature = "test-support")]
+            held_write(&path);
+            write_snapshot(&path, &now, false)?;
+            Ok(now)
+        })
+        .await
+        .unwrap_or(Err(SaveFailure::CannotWrite));
+        self.state
+            .send_modify(|status| *status = status.saved(result.is_ok()));
+        self.saved = result?;
+        Ok(())
+    }
+
+    async fn request(
+        &mut self,
+        destination: Destination,
+        api: Arc<Api>,
+        now: Kept,
+    ) -> Result<(), Trouble> {
+        let (path, new, replace) = match destination {
+            Destination::Current => return self.save(now).await.map_err(Trouble::Save),
+            Destination::SaveAs(path) => (path, true, false),
+            Destination::New(path) => (path, true, true),
+            Destination::Open(path) => (path, false, true),
+        };
+        // Save as takes the current work with it. New and Open leave that work behind:
+        // first save it, even if an autosave still waits. Never discard an unsaved edit.
+        let base = if replace {
+            self.flush(now.clone()).await?;
+            Some(api.show_base().await?)
+        } else {
+            None
+        };
+        let location = self.location.clone();
+        let previous = self.path.clone();
+        let (path, recent, saved) = tokio::task::spawn_blocking(move || {
+            #[cfg(feature = "test-support")]
+            if new {
+                held_write(&path);
+            }
+            let target = if new {
+                in_resolved_folder(&path).ok_or(SaveFailure::CannotWrite)?
+            } else {
+                path.canonicalize()
+                    .ok()
+                    .filter(|path| path.is_file())
+                    .ok_or(Trouble::Open(Unopened::CannotRead))?
+            };
+            let recent = location.previous(previous.as_deref(), &target);
+            let switch = base
+                .map(|base| Switch::prepare(base, &target, new))
+                .transpose()?;
+            if switch.is_none() {
+                write_snapshot(&target, &now, true)?;
+            }
+            let result = location.select(&target, &recent, || match switch {
+                Some(switch) => switch.publish(&api, &now),
+                None => Ok(now),
+            });
+            let saved = result.inspect_err(|_| {
+                if new {
+                    let _ = std::fs::remove_file(&target);
+                }
+            })?;
+            Ok::<_, Trouble>((target, recent, saved))
+        })
+        .await
+        .map_err(|_| SaveFailure::CannotWrite)??;
+        self.saved = saved;
+        self.path = Some(path);
+        self.location.recent = Arc::clone(&recent);
+        self.files.send_replace(recent);
+        self.state.send_replace(ShowFile::Kept);
+        Ok(())
+    }
+}
+
+fn write_snapshot(path: &Path, kept: &Kept, fresh: bool) -> Result<(), SaveFailure> {
+    let text = kept.text().ok_or(SaveFailure::CannotWrite)?;
+    write_file(path, &text, fresh)
+}
+
+struct Switch {
+    show: engine::Replacement,
+    songs: Arc<[Song]>,
+}
+
+impl Switch {
+    /// On the blocking pool, with no front lock: read, check, compile and open devices.
+    fn prepare(base: engine::ShowBase, target: &Path, new: bool) -> Result<Self, Trouble> {
+        let empty = base.empty_patch();
+        let shown = if new {
+            empty_show(empty)
+        } else {
+            read_show(target, &empty, false).map_err(Trouble::Open)?
+        };
+        let empty_text = new
+            .then(|| {
+                show_file::write(&shown.patch, &shown.looks, &shown.outputs)
+                    .ok_or(SaveFailure::CannotWrite)
+            })
+            .transpose()?;
+        let commands: Vec<_> = shown.outputs.iter().map(SavedOutput::command).collect();
+        let show = base.prepare(
+            &commands,
+            shown.patch.kept_in(show_file::LIMIT),
+            shown.looks,
+            shown.group_masters,
+        )?;
+        if let Some(text) = empty_text {
+            write_file(target, &text, true)?;
+        }
+        Ok(Self {
+            show,
+            songs: shown.songs.into(),
+        })
+    }
+
+    fn publish(self, api: &Api, before: &Kept) -> Result<Kept, Trouble> {
+        // No plans of the old show can be shared with the new one.
+        let bytes = before.looks.replaced_bytes(&Looks::new());
+        api.replace_show(before, self.show, self.songs, bytes)
+    }
 }
 
 /// Under `test-support`, a write that a test holds: the show file, where the write says
@@ -483,10 +701,71 @@ fn held_write(path: &Path) {
     }
 }
 
-/// Writes `show` into the locator at `locator`, as an autosave replaces a show file.
-fn name(locator: &Path, show: &Path) -> Result<(), SaveFailure> {
-    let path = show.to_str().ok_or(SaveFailure::CannotWrite)?;
-    write_file(locator, &format!("{path}\n"), false)
+impl Location {
+    /// Never list the current file twice, or offer an initial show that has no file yet.
+    fn previous(&self, current: Option<&Path>, target: &Path) -> Arc<[String]> {
+        current
+            .filter(|file| file.is_file())
+            .and_then(Path::to_str)
+            .filter(|path| valid_path(path))
+            .into_iter()
+            .chain(self.recent.iter().map(String::as_str))
+            .filter(|path| Path::new(path) != target)
+            .take(RECENT)
+            .map(str::to_owned)
+            .collect()
+    }
+
+    /// Commit the choice before switching the front. Never hold a turn for disk I/O.
+    /// A refusal at the front restores the old locator, including the one-line format.
+    fn select(
+        &self,
+        target: &Path,
+        recent: &[String],
+        activate: impl FnOnce() -> Result<Kept, Trouble>,
+    ) -> Result<Kept, Trouble> {
+        let Some(locator) = &self.locator else {
+            return activate();
+        };
+        let path = target
+            .to_str()
+            .filter(|path| valid_path(path))
+            .ok_or(SaveFailure::InvalidPath)?;
+        let text = if recent.is_empty() {
+            format!("{path}\n")
+        } else {
+            let paths: Vec<_> = std::iter::once(path)
+                .chain(recent.iter().map(String::as_str))
+                .collect();
+            serde_json::to_string(&paths).map_err(|_| SaveFailure::CannotWrite)?
+        };
+        // Keep the old file under a temporary name without reading or copying it.
+        // Even a locator too large to open at startup can be replaced or restored.
+        let before = match Builder::new()
+            .prefix(".bossylights-")
+            .make_in(folder_of(locator), |link| std::fs::hard_link(locator, link))
+        {
+            Ok(link) => Some(link),
+            Err(error) if error.kind() == ErrorKind::NotFound => None,
+            Err(_) => return Err(SaveFailure::CannotWrite.into()),
+        };
+        publish_file(locator, &text, false)?;
+        // The rename already changed the next startup, even if the folder sync fails.
+        // Roll it back on either failure before the caller removes a new show.
+        let result = sync_folder(locator)
+            .map_err(|_| Trouble::Save(SaveFailure::CannotWrite))
+            .and_then(|()| activate());
+        if result.is_err() {
+            if let Some(link) = before {
+                link.persist(locator)
+                    .map_err(|_| SaveFailure::CannotWrite)?;
+            } else {
+                std::fs::remove_file(locator).map_err(|_| SaveFailure::CannotWrite)?;
+            }
+            sync_folder(locator).map_err(|_| SaveFailure::CannotWrite)?;
+        }
+        result
+    }
 }
 
 /// Resolve only the folder so a new filename stays available for no-replace publication.
@@ -523,9 +802,13 @@ fn stage(path: &Path) -> io::Result<NamedTempFile> {
     }
 }
 
-/// Publish a synced snapshot all at once. Save As uses the system's no-replace
-/// rename where available and reports an occupied destination to the caller.
-fn write_file(path: &Path, text: &str, fresh: bool) -> Result<(), SaveFailure> {
+fn write_file(path: &Path, text: impl AsRef<[u8]>, fresh: bool) -> Result<(), SaveFailure> {
+    publish_file(path, text, fresh)?;
+    sync_folder(path).map_err(|_| SaveFailure::CannotWrite)
+}
+
+/// Publish a synced snapshot all at once. The caller must sync the folder after the rename.
+fn publish_file(path: &Path, text: impl AsRef<[u8]>, fresh: bool) -> Result<(), SaveFailure> {
     // Save As needs no look first: the no-replace rename refuses anything already there.
     if !fresh
         && path
@@ -535,7 +818,7 @@ fn write_file(path: &Path, text: &str, fresh: bool) -> Result<(), SaveFailure> {
         return Err(SaveFailure::CannotWrite);
     }
     let mut file = stage(path).map_err(|_| SaveFailure::CannotWrite)?;
-    file.write_all(text.as_bytes())
+    file.write_all(text.as_ref())
         .and_then(|()| file.as_file().sync_all())
         .map_err(|_| SaveFailure::CannotWrite)?;
     let staged = file.into_temp_path();
@@ -550,7 +833,7 @@ fn write_file(path: &Path, text: &str, fresh: bool) -> Result<(), SaveFailure> {
     } else {
         staged.persist(path).map_err(|_| SaveFailure::CannotWrite)?;
     }
-    sync_folder(path).map_err(|_| SaveFailure::CannotWrite)
+    Ok(())
 }
 
 fn folder_of(path: &Path) -> &Path {

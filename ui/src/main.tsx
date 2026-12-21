@@ -1,7 +1,7 @@
 import { createEffect, createMemo, createSignal, For, Index, on, onCleanup, Show, untrack, type JSX } from "solid-js";
 import { Portal, render } from "solid-js/web";
 import { createArrangement, createLayoutStore, createUndo, FreeCells, LayoutOptions, ToolLine } from "./Arrange";
-import { Bar } from "./Bar";
+import { Bar, ShowButtons } from "./Bar";
 import { FrameView } from "./FrameView";
 import { changedOf, isStrip, layoutsOf, regionOf, shownOf } from "./layouts";
 import { Patch, universeFault } from "./Patch";
@@ -181,10 +181,7 @@ function AddOutput(props: { engine: Engine }) {
  * While Arrange is on, a cover on each view takes the press, a button on each free cell takes the press, and the region at the right edge shows the Layout options (A 82, A 83).
  * The edge of the desk shows the tool that is on, and Blackout over it (A 108).
  */
-function App() {
-  const address = engineAddress();
-  const engine = connectEngine(address);
-  onCleanup(engine.close);
+function createDesk(engine: Engine) {
   /** The selection of the programmer. Record in the options of a cue stack clears it too. */
   const [selection, setSelection] = createSignal(NONE);
   /** The Fade of the programmer: the Programmer sets it, and Release in the bar uses it. */
@@ -270,8 +267,10 @@ function App() {
       </div>
     );
   };
-  return (
-    <main data-edge={edge()}>
+  return {
+    edge,
+    frame,
+    views: (
       <div class="desk">
         <div class="layout" data-testid="layout" style={{ "--columns": shown()?.columns, "--rows": shown()?.rows }}>
           <Pane view="Masters">
@@ -319,10 +318,26 @@ function App() {
           )}
         </Show>
       </div>
-      <Bar engine={engine} names={store.names} layout={layout[0]} show={press} changed={changedOf(edited(), held())} add={store.add} selection={[selection, setSelection]} fade={fade[0]()} />
-      <ToolLine engine={engine} arranging={arranging()} arrange={arrange} store={store} undo={undo} />
+    ),
+    buttons: <ShowButtons engine={engine} names={store.names} layout={layout[0]} show={press} changed={changedOf(edited(), held())} add={store.add} selection={[selection, setSelection]} fade={fade[0]()} />,
+    tools: <ToolLine engine={engine} arranging={arranging()} arrange={arrange} store={store} undo={undo} />,
+  };
+}
+
+/** Keep Blackout and the Grand Master on the same connection. Replace only the show controls. */
+function App() {
+  const address = engineAddress();
+  const engine = connectEngine(address);
+  onCleanup(engine.close);
+  const show = createMemo(() => engine.picture()?.show_id ?? 0);
+  const desk = createMemo(on(show, (id) => createDesk(engine.forShow(id))));
+  return (
+    <main data-edge={desk().edge()}>
+      {desk().views}
+      <Bar engine={engine}>{desk().buttons}</Bar>
+      {desk().tools}
       <footer class="desk-status">
-        <p class="status" data-status={engine.connection()} data-frame={frame()} data-testid="status">
+        <p class="status" data-status={engine.connection()} data-frame={desk().frame()} data-testid="status">
           {engine.connection()}
         </p>
         <p class="label" data-testid="engine">

@@ -1,4 +1,4 @@
-import { createMemo, For, type Accessor, type Signal } from "solid-js";
+import { createMemo, For, type Accessor, type JSX, type Signal } from "solid-js";
 import type { Engine } from "./engine";
 import { BlackoutButton, MasterFader, Unread } from "./PlaybackControls";
 import { ReleaseButton, type Selection } from "./Programmer";
@@ -13,11 +13,21 @@ import { ENGINE_GONE } from "./kit/situations";
  * The layout buttons are in one group: they go on a second line when one line is too short.
  * The fault of the layouts (A 114) is in this group after "+": the bar keeps its height in each layout.
  */
-export function Bar(props: { engine: Engine; names: Accessor<string[]>; layout: Accessor<string>; show: (name: string) => void; changed: boolean; add: () => void; selection: Signal<Selection>; fade: number }) {
+export function Bar(props: { engine: Engine; children: JSX.Element }) {
   const session = createMemo(() => (props.engine.ready() ? Symbol() : undefined));
   return (
     <header class="bar" data-testid="bar">
       <BlackoutButton engine={props.engine} session={session} />
+      {props.children}
+      <MasterFader engine={props.engine} session={session} label="Grand Master" level={props.engine.picture()?.state.master ?? 255} command={(level) => ({ SetMaster: { level } })} />
+    </header>
+  );
+}
+
+/** Only the layout buttons and Release belong to the current show. */
+export function ShowButtons(props: { engine: Engine; names: Accessor<string[]>; layout: Accessor<string>; show: (name: string) => void; changed: boolean; add: () => void; selection: Signal<Selection>; fade: number }) {
+  return (
+    <>
       <div class="bar-layouts" role="group" aria-label="Layouts">
         <For each={props.names()}>
           {(name) => <LayoutButton name={name} lit={props.layout() === name} stored={!isDesk(name)} changed={props.changed} onPress={() => props.show(name)} />}
@@ -26,7 +36,6 @@ export function Bar(props: { engine: Engine; names: Accessor<string[]>; layout: 
         <Unread engine={props.engine} place="Bar" />
       </div>
       <ReleaseButton engine={props.engine} selection={props.selection} fade={props.fade} />
-      <MasterFader engine={props.engine} session={session} label="Grand Master" level={props.engine.picture()?.state.master ?? 255} command={(level) => ({ SetMaster: { level } })} />
-    </header>
+    </>
   );
 }

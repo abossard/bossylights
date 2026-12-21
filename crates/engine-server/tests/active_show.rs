@@ -1,0 +1,369 @@
+//! The show that the desk opens at startup and the changes it keeps when it stops.
+
+mod common;
+mod test_waits;
+
+use common::{Socket, answer, command, connect, send};
+use engine_core::Universes;
+use engine_server::{Virtual, serve_on, show};
+use serde_json::{Value, json};
+use std::fs;
+use std::path::Path;
+use tokio::net::TcpListener;
+use tokio::task::JoinHandle;
+
+const GARAGE: &[u8] = include_bytes!("../../../e2e/garage.bossylights");
+
+type Server = JoinHandle<std::io::Result<engine::Engine>>;
+
+async fn start(locator: &Path) -> (Socket, Server) {
+    let (engine, sender, clock) = Virtual::start(Universes::new(5).unwrap()).unwrap();
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let address = listener.local_addr().unwrap();
+    let server = tokio::spawn(serve_on(
+        listener,
+        engine,
+        sender,
+        Some(clock),
+        None,
+        Some(show::Source::Locator(locator.to_owned())),
+    ));
+    (connect(address).await, server)
+}
+
+async fn picture(desk: &mut Socket) -> Value {
+    send(desk, &json!("Query")).await;
+    // If the server omits the picture, the refusal arrives in its place.
+    send(desk, &Value::Null).await;
+    let mut reply = answer(desk).await;
+    assert!(
+        reply["Picture"].is_object(),
+        "expected Picture, got {reply}"
+    );
+    assert_eq!(
+        answer(desk).await,
+        json!({"Refused": {"reason": "NotACommand"}})
+    );
+    reply["Picture"].take()
+}
+
+async fn stop(mut desk: Socket, server: Server) {
+    send(&mut desk, &json!("Stop")).await;
+    assert_eq!(answer(&mut desk).await, "Stopping");
+    drop(server.await.unwrap().unwrap());
+}
+
+/// The first picture must identify the show. Stop must save the edit to that file.
+async fn check_locator(case: &str, active: &Path, bytes: &[u8], recent: Option<&[&Path]>) {
+    let locator = active.with_file_name("show-location");
+    fs::write(&locator, bytes).unwrap();
+    fs::write(active, GARAGE).unwrap();
+    let (mut desk, server) = start(&locator).await;
+    let opened = picture(&mut desk).await;
+    if let Some(paths) = recent {
+        assert_eq!(opened["show"], "Kept", "{case}");
+        assert_eq!(opened["patch"][2]["name"], "UV wash", "{case}");
+        assert_eq!(opened["patch"][2]["address"], 27, "{case}");
+        assert!(
+            opened["recent_files"] == json!(paths),
+            "{case}: expected the other files in order"
+        );
+        let edit = json!({"Move": {"fixture": 3, "at": {"universe": 1, "address": 100}}});
+        assert_eq!(command(&mut desk, edit).await, "Accepted", "{case}");
+    } else {
+        assert_eq!(
+            opened["show"],
+            json!({"LeftAlone": {"why": {"Broken": {"line": 1, "column": 1}}}}),
+            "{case}"
+        );
+        assert_eq!(opened["patch"], json!([]), "{case}");
+        assert_eq!(opened["recent_files"], json!([]), "{case}");
+    }
+    stop(desk, server).await;
+    let saved: Value = serde_json::from_slice(&fs::read(active).unwrap()).unwrap();
+    let address = if recent.is_some() { 100 } else { 27 };
+    assert_eq!(saved["patch"][2]["at"]["address"], address, "{case}");
+    assert!(
+        fs::read(&locator).unwrap() == bytes,
+        "{case}: locator changed"
+    );
+    assert_eq!(
+        fs::read_dir(active.parent().unwrap()).unwrap().count(),
+        2,
+        "{case}"
+    );
+}
+
+/// @SHOW-OPEN @SHOW-RECENT: The first file is current. The other files are newest first.
+#[tokio::test]
+async fn the_locator_restores_the_active_show_and_order_of_recent_files() {
+    const MOST_PATH: usize = 128 * 1024;
+    let folder = tempfile::tempdir().unwrap();
+    let show = |name: &str| folder.path().join(format!("{name}.bossylights"));
+    let active = show("Garage");
+    let line = format!("{}\n", active.display());
+    check_locator("one line", &active, line.as_bytes(), Some(&[])).await;
+
+    let [fri, wed, mon, sun, sat, thu] = ["Fri", "Wed", "Mon", "Sun", "Sat", "Thu"].map(show);
+    let wrong = active.with_extension("json");
+    let relative = Path::new("old.bossylights");
+    // Count path bytes after JSON decoding. Each control character needs a six-byte escape.
+    let long = |bytes: usize| show(&"\u{1}".repeat(bytes - show("").as_os_str().len()));
+    let cases: &[(&str, &[&Path], bool)] = &[
+        (
+            "five recent files",
+            &[&active, &fri, &wed, &mon, &sun, &long(MOST_PATH)],
+            true,
+        ),
+        (
+            "six recent files",
+            &[&active, &fri, &wed, &mon, &sun, &sat, &thu],
+            false,
+        ),
+        ("wrong current extension", &[&wrong, &fri], false),
+        ("relative recent path", &[&active, &fri, relative], false),
+        (
+            "recent path one byte too long",
+            &[&active, &fri, &long(MOST_PATH + 1)],
+            false,
+        ),
+    ];
+    for &(case, paths, kept) in cases {
+        let bytes = serde_json::to_vec(paths).unwrap();
+        check_locator(case, &active, &bytes, kept.then_some(&paths[1..])).await;
+    }
+
+    // The byte limit includes six quoted paths with six-byte escapes, five commas,
+    // two brackets and one LF. Keep the JSON valid on both sides of the limit.
+    const QUOTED: usize = 2 + MOST_PATH * 6;
+    const LIMIT: usize = 6 * QUOTED + 5 + 2 + 1;
+    let mut bytes = serde_json::to_vec(&[&active, &fri]).unwrap();
+    bytes.resize(LIMIT - 1, b' ');
+    bytes.push(b'\n');
+    check_locator("at the byte limit", &active, &bytes, Some(&[&fri])).await;
+    bytes.push(b' ');
+    check_locator("one byte over", &active, &bytes, None).await;
+}
+
+/// @SHOW-OPEN @SHOW-NEW: Only a missing file starts empty. Open restores the Song list.
+#[tokio::test]
+async fn opening_a_show_replaces_the_song_list_and_closes_the_open_song() {
+    let folder = tempfile::tempdir().unwrap();
+    let garage = folder.path().join("Garage.bossylights");
+    let other = folder.path().join("Saturday.bossylights");
+    let mut show: Value = serde_json::from_slice(GARAGE).unwrap();
+    show["songs"] = json!([{
+        "path": folder.path().join("Friday.mp3"), "hash": "ab".repeat(32),
+        "title": "Friday", "length": 180_000
+    }]);
+    fs::write(&garage, serde_json::to_vec(&show).unwrap()).unwrap();
+    let (mut desk, server) = start(&folder.path().join("show-location")).await;
+    let first = picture(&mut desk).await;
+    assert_eq!(first["show"], "Kept");
+    assert_eq!(first["patch"], json!([]));
+    assert_eq!(first["songs"], json!([]));
+
+    send(&mut desk, &json!({"OpenShow": {"path": garage}})).await;
+    assert_eq!(answer(&mut desk).await, "Accepted");
+    let opened = picture(&mut desk).await;
+    assert_eq!(opened["songs"][0]["title"], "Friday");
+    assert_eq!(opened["songs"][0]["length"], 180_000);
+    send(&mut desk, &json!({"OpenSong": {"song": 0}})).await;
+    assert_eq!(answer(&mut desk).await, "Accepted");
+    assert_eq!(picture(&mut desk).await["open_song"]["song"], 0);
+
+    send(&mut desk, &json!({"NewShow": {"path": other}})).await;
+    assert_eq!(answer(&mut desk).await, "Accepted");
+    let fresh = picture(&mut desk).await;
+    assert_eq!(fresh["songs"], json!([]));
+    assert_eq!(fresh["open_song"].get("song"), Some(&Value::Null));
+    stop(desk, server).await;
+}
+
+/// @SHOW-OPEN: Startup must not treat a broken link or an oversized show as a new file.
+#[test]
+fn startup_leaves_an_unreadable_or_oversized_show_alone() {
+    use engine_core::{ShowFile, Unopened};
+    use std::io::{Read, Write};
+
+    let folder = tempfile::tempdir().unwrap();
+    let file = folder.path().join("Garage.bossylights");
+    let (_engine, mut sender, _clock) = Virtual::start(Universes::new(5).unwrap()).unwrap();
+    #[cfg(unix)]
+    {
+        let link = folder.path().join("Friday.bossylights");
+        std::os::unix::fs::symlink(&file, &link).unwrap();
+        assert_eq!(
+            show::open(&link, &mut sender).unwrap(),
+            ShowFile::LeftAlone {
+                why: Unopened::CannotRead
+            }
+        );
+        assert!(link.is_symlink());
+        assert!(!file.exists());
+    }
+    // Both the full JSON and the prefix up to the limit describe the garage rig.
+    let mut out = fs::File::create(&file).unwrap();
+    out.write_all(GARAGE).unwrap();
+    let padding = (show_file::MOST_BYTES + 1 - GARAGE.len()) as u64;
+    std::io::copy(&mut std::io::repeat(b' ').take(padding), &mut out).unwrap();
+    drop(out);
+    let why = Unopened::TooBig {
+        most: show_file::MOST_BYTES as u32,
+    };
+    assert_eq!(
+        show::open(&file, &mut sender).unwrap(),
+        ShowFile::LeftAlone { why }
+    );
+    assert!(sender.patch().fixtures().is_empty());
+}
+
+/// Open the garage show. Its folder also has one MP3 file, not yet in the Song list.
+async fn open_garage(folder: &Path) -> (Socket, Server) {
+    let garage = folder.join("Garage.bossylights");
+    fs::write(&garage, GARAGE).unwrap();
+    // One silent MPEG-1 Layer III frame at 128 kbit/s and 44.1 kHz, without a title tag.
+    let mut frame = [0_u8; 417];
+    frame[..4].copy_from_slice(&[0xff, 0xfb, 0x90, 0]);
+    fs::write(folder.join("Friday.mp3"), frame).unwrap();
+    let (mut desk, server) = start(&folder.join("show-location")).await;
+    send(&mut desk, &json!({"OpenShow": {"path": garage}})).await;
+    assert_eq!(answer(&mut desk).await, "Accepted");
+    (desk, server)
+}
+
+/// @SHOW-OPEN @SHOW-NEW: Add folder waits for New. A press after Add folder must
+/// not pass it. Both belong to the old show, but the operator can still release Blackout.
+#[tokio::test]
+async fn a_folder_and_the_press_after_it_stay_with_the_previous_show() {
+    use futures_util::{SinkExt, StreamExt};
+    use tokio::sync::oneshot;
+    use tokio_tungstenite::tungstenite::Message;
+
+    let folder = tempfile::tempdir().unwrap();
+    let (mut desk, server) = open_garage(folder.path()).await;
+    let old = picture(&mut desk).await["show_id"].as_u64().unwrap();
+    assert_eq!(
+        command(&mut desk, json!({"Blackout": {"on": true}})).await,
+        "Accepted"
+    );
+
+    let new = folder.path().join("Saturday.bossylights");
+    let (reached, writing) = oneshot::channel();
+    let (release, released) = oneshot::channel();
+    show::hold_write(&new, reached, released);
+    send(&mut desk, &json!({"NewShow": {"path": new}})).await;
+    tokio::select! {
+        result = writing => result.unwrap(),
+        reply = answer(&mut desk) => panic!("New answered before the write: {reply}"),
+    }
+
+    send(&mut desk, &json!({"AddFolder": {"path": folder.path()}})).await;
+    let set = json!({"SetChannel": {"channel": {"universe": 1, "address": 100}, "value": 91}});
+    send(
+        &mut desk,
+        &json!({"Send": {"command": set, "show_id": old}}),
+    )
+    .await;
+    // Pong proves the server read both requests while the garage show was still current.
+    desk.send(Message::Ping(Default::default())).await.unwrap();
+    assert_eq!(
+        desk.next().await.unwrap().unwrap(),
+        Message::Pong(Default::default())
+    );
+    release.send(()).unwrap();
+
+    assert_eq!(answer(&mut desk).await, "Accepted", "New");
+    let stale = json!({"Refused": {"reason": "Stale"}});
+    assert_eq!(answer(&mut desk).await, stale, "Add folder");
+    assert_eq!(answer(&mut desk).await, stale, "channel 1/100");
+    let fresh = picture(&mut desk).await;
+    assert_ne!(fresh["show_id"], old);
+    assert_eq!(fresh["songs"], json!([]));
+    assert_eq!(fresh["state"]["blackout"], true);
+
+    let off = json!({"Blackout": {"on": false}});
+    send(
+        &mut desk,
+        &json!({"Send": {"command": off, "show_id": old}}),
+    )
+    .await;
+    assert_eq!(answer(&mut desk).await, "Accepted");
+    let released = picture(&mut desk).await;
+    assert_eq!(released["state"]["blackout"], false);
+    assert_eq!(released["frame"][0][99], 0);
+    stop(desk, server).await;
+}
+
+/// @SHOW-OPEN: The folder dialog in a debug build adds the song to the show that Open selected.
+#[cfg(debug_assertions)]
+#[tokio::test]
+async fn add_folder_after_open_updates_the_song_list_and_the_selected_file() {
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+    use tokio::net::TcpStream;
+
+    let folder = tempfile::tempdir().unwrap();
+    let (mut desk, server) = open_garage(folder.path()).await;
+    assert_eq!(picture(&mut desk).await["songs"], json!([]));
+    let address = desk.get_ref().get_ref().peer_addr().unwrap();
+    let path = folder.path().to_str().unwrap();
+    let request = format!(
+        "POST /test/add-folder HTTP/1.1\r\nHost: {address}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{path}",
+        path.len()
+    );
+    let mut tcp = TcpStream::connect(address).await.unwrap();
+    tcp.write_all(request.as_bytes()).await.unwrap();
+    let mut response = String::new();
+    tcp.read_to_string(&mut response).await.unwrap();
+    assert!(response.starts_with("HTTP/1.1 200 "), "{response}");
+    let added = picture(&mut desk).await;
+    assert_eq!(added["songs"].as_array().unwrap().len(), 1);
+    assert_eq!(added["songs"][0]["title"], "Friday.mp3");
+    stop(desk, server).await;
+    let file = fs::read(folder.path().join("Garage.bossylights")).unwrap();
+    let saved: Value = serde_json::from_slice(&file).unwrap();
+    assert_eq!(
+        saved["songs"][0]["path"],
+        json!(folder.path().join("Friday.mp3"))
+    );
+}
+
+/// @SHOW-OPEN @SHOW-NEW: If the desk cannot keep the old locator for recovery,
+/// New must leave the current show and the next startup unchanged.
+#[cfg(unix)]
+#[tokio::test]
+async fn new_refuses_to_replace_a_locator_when_its_backup_path_is_too_long() {
+    let folder = tempfile::tempdir().unwrap();
+    let root = folder.path().canonicalize().unwrap();
+    let garage = root.join("Garage.bossylights");
+    let new = root.join("Saturday.bossylights");
+    fs::write(&garage, GARAGE).unwrap();
+    let line = format!("{}\n", garage.display());
+
+    // Leave room for x.saving and the final NUL, but not for a .bossylights- link.
+    // The ./ components lengthen the path without making a deep folder tree.
+    let config = root.join("config");
+    fs::create_dir(&config).unwrap();
+    let room = nix::libc::PATH_MAX as usize - 1 - config.join("x.saving").as_os_str().len();
+    let locator = root.join("./".repeat(room / 2)).join("config/x");
+    // A normal write and rename still work at this path.
+    let staging = show::saving(&locator);
+    fs::write(&staging, &line).unwrap();
+    fs::rename(&staging, &locator).unwrap();
+
+    let (mut desk, server) = start(&locator).await;
+    let before = picture(&mut desk).await;
+    assert_eq!(before["patch"][2]["name"], "UV wash");
+    send(&mut desk, &json!({"NewShow": {"path": new}})).await;
+    assert_eq!(
+        answer(&mut desk).await,
+        json!({"SaveFailed": {"why": "CannotWrite"}})
+    );
+    let after = picture(&mut desk).await;
+    assert_eq!(after["show_id"], before["show_id"]);
+    assert_eq!(after["patch"], before["patch"]);
+    assert_eq!(after["frame"], before["frame"]);
+    stop(desk, server).await;
+    assert_eq!(fs::read_to_string(&locator).unwrap(), line);
+    assert!(!new.exists());
+}

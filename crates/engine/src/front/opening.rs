@@ -259,29 +259,13 @@ impl Opening {
                 CutoverEffect::Open | CutoverEffect::Wait
             )
         });
-        let (action, fresh) = loop {
-            let port = match &self.source {
-                DeviceSource::Fresh => DeviceSource::Fresh,
-                DeviceSource::Exclusive => DeviceSource::Exclusive,
-                DeviceSource::Reusable(ready) => {
-                    DeviceSource::Reusable(ready.load(Ordering::Acquire))
-                }
-            };
-            let fresh = matches!(port, DeviceSource::Fresh);
-            let action = open_action(
-                port,
-                waits(&self.shared, self.devices),
-                started.elapsed(),
-                self.shared.life.get(),
-            );
-            match action {
-                OpenAction::Wait => {
-                    self.free.unpark();
-                    thread::sleep(Duration::from_millis(1));
-                }
-                OpenAction::Open | OpenAction::Reuse | OpenAction::Stop => break (action, fresh),
-            }
-        };
+        let (action, fresh) = ready(
+            &self.source,
+            &self.shared,
+            self.devices,
+            &self.free,
+            started,
+        );
         let old = old_device(action, fresh);
         let reuse = old.reused();
         // Opening the device and starting the thread may both fail. The accepted
@@ -336,6 +320,37 @@ impl Opening {
             rate: self.rate,
             opened,
             old,
+        }
+    }
+}
+
+/// Wait for the previous devices to close before opening a port again.
+pub(super) fn ready(
+    source: &DeviceSource,
+    shared: &Shared,
+    devices: u64,
+    free: &Thread,
+    started: Instant,
+) -> (OpenAction, bool) {
+    loop {
+        let port = match source {
+            DeviceSource::Fresh => DeviceSource::Fresh,
+            DeviceSource::Exclusive => DeviceSource::Exclusive,
+            DeviceSource::Reusable(ready) => DeviceSource::Reusable(ready.load(Ordering::Acquire)),
+        };
+        let fresh = matches!(port, DeviceSource::Fresh);
+        let action = open_action(
+            port,
+            waits(shared, devices),
+            started.elapsed(),
+            shared.life.get(),
+        );
+        match action {
+            OpenAction::Wait => {
+                free.unpark();
+                thread::sleep(Duration::from_millis(1));
+            }
+            OpenAction::Open | OpenAction::Reuse | OpenAction::Stop => break (action, fresh),
         }
     }
 }

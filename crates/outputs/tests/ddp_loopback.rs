@@ -99,3 +99,38 @@ fn a_ddp_output_nobody_listens_to_is_steadily_failed_and_runs_again_when_one_lis
         "the frame's bytes"
     );
 }
+
+/// @SHOW-OPEN: An LED Matrix line can change pixel format without changing receivers.
+/// DDP identifies the receiver by IP address and port. USB identifies the adapter.
+#[test]
+fn a_change_of_pixel_format_keeps_the_destination_but_another_receiver_does_not() {
+    use engine_core::Adapter;
+    use outputs::same_destination;
+
+    let (_matrix, address) = receiver();
+    let (_other, other) = receiver();
+    let rgbw = OutputKind::Ddp {
+        address,
+        color: Color::Rgbw,
+    };
+    let rgb = OutputKind::Ddp {
+        address,
+        color: Color::Rgb,
+    };
+    let second = OutputKind::Ddp {
+        address: other,
+        color: Color::Rgbw,
+    };
+    let usb = OutputKind::DmxUsbPro {
+        adapter: Adapter::FIRST,
+    };
+    let spare = OutputKind::DmxUsbPro {
+        adapter: Adapter::try_from(2).unwrap(),
+    };
+
+    assert!(same_destination(rgbw, rgb));
+    assert!(!same_destination(rgbw, second));
+    assert!(same_destination(usb, usb));
+    assert!(!same_destination(usb, spare));
+    assert!(!same_destination(usb, rgbw));
+}

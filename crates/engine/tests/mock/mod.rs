@@ -5,7 +5,7 @@
 
 #![allow(dead_code, reason = "each test binary uses only part of it")]
 
-use engine::{Engine, Sender};
+use engine::{Engine, Sender, Wakes};
 use engine_core::health::HealthSample;
 use engine_core::{ADDRESSES, Outcome, OutputNumber, Rate, RunNumbers, Status, Universes};
 use outputs::Device;
@@ -51,6 +51,32 @@ impl Heard {
     pub fn lit_of(&self, n: u64) -> Option<usize> {
         let kept = (1..=self.frames()).contains(&n) && self.frames() - n < HISTORY as u64;
         kept.then(|| self.lit[(n % HISTORY as u64) as usize].load(Ordering::Relaxed))
+    }
+
+    /// Step a held clock with this device as the only output. The first frame is due
+    /// on attachment. Each later wake serves this output.
+    #[track_caller]
+    pub fn next_frame(&self, engine: &mut Engine, sender: &Sender, wakes: &Wakes) {
+        let before = engine.latest(); // Request the picture before the wake.
+        let frame = before.frame() + 1;
+        let handed = before.handed(self.output) + 1;
+        let written = self.frames() + 1;
+        let sent = sender.sent();
+
+        // The tick publishes the picture before it waits for the next wake.
+        wakes.wake().unwrap();
+        let picture = engine.latest();
+        assert_eq!(picture.frame(), frame, "missing snapshot");
+        assert_eq!(picture.applied(), sent, "frame {frame}: pending commands");
+        assert_eq!(
+            picture.handed(self.output),
+            handed,
+            "frame {frame}: no handoff"
+        );
+
+        // The output can finish a frame without a call to Device::take.
+        wakes.written().unwrap();
+        assert_eq!(self.frames(), written, "frame {frame}: no DMX");
     }
 
     /// Waits until two more frames arrived: the one that may have been computed while

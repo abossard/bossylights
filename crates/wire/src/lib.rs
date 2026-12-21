@@ -8,7 +8,8 @@
 //! | `{"Send": {"command": ...}}` | `"Accepted"`, `{"Patched": {"fixture": ...}}` for `Patch`, `{"Started": {"play": ...}}` for `StartLook`, `{"Grabbed": {"grab": ...}}` for a set, or `{"Refused": {"reason": ...}}`. `"Stopping"` once the engine stops: nothing changed. `"Failed"` when the server failed while working on it: the picture says what is live |
 //! | `"Query"` | `{"Picture": ...}`: the state, the project, the patch, every level, the bytes of the last frame, every held light and output health |
 //! | `"Subscribe"` | `{"Picture": ...}`, then `{"Changed": ...}` for new frames and `{"Health": ...}` for output timing and events |
-//! | `"RetrySave"` or `{"SaveShowAs":{"path":"..."}}` | `"Accepted"` after the write, `{"SaveFailed":{"why":...}}`, or `"Stopping"` |
+//! | `{"NewShow":{"path":"..."}}` or `{"OpenShow":{"path":"..."}}` | `"Accepted"`, `OpenFailed`, `SaveFailed`, `Refused` for a stale request, or `"Stopping"` |
+//! | `"RetrySave"` or `{"SaveShowAs":{"path":"..."}}` | `"Accepted"` after the write, `{"SaveFailed":{"why":...}}`, `Refused` for a stale request, or `"Stopping"` |
 //! | `"Stop"` | `"Stopping"`, then every connection closes and the engine process ends |
 //! | `{"Search": {"text": ...}}` | `{"Found": ...}`: the best matches of the fixture library |
 //! | `{"Fixture": {"maker": ..., "model": ...}}` | `{"Fixture": ...}`: its modes and channels, or `NoSuchFixture` |
@@ -68,13 +69,14 @@ use engine_core::{
     GroupMaster, Grouped, HeldLight, Levels, LookChaseOrder, LookFadeOut, LookPriority,
     LookSoloGroup, LookSpeed, LookTiming, OutputNumber, PageSize, Patched, PlayId, PositionPalette,
     Project, Property, Real, RecordOption, Refusal, SavedLook, ShowFile, State, StoredLayout, Text,
+    Unopened,
 };
 use measure::Summary;
 use serde::{Deserialize, Serialize};
 /// The version of this API. `GET /version` answers it as text. A client that speaks
 /// another version does not talk to the engine. Raise it with every change a client of
 /// the old version would get wrong.
-pub const API_VERSION: u16 = 54;
+pub const API_VERSION: u16 = 55;
 
 /// What a client sends. A key it does not know, here or in any type it carries, refuses
 /// the request: a misspelled field would otherwise be ignored without a word.
@@ -87,7 +89,12 @@ pub const API_VERSION: u16 = 54;
 )]
 pub enum Request {
     /// Change the state. Answered at once, before the frame that carries it.
-    Send { command: Command },
+    /// A view names its show so a late edit cannot affect another show.
+    Send {
+        command: Command,
+        #[cfg_attr(feature = "ts", ts(optional))]
+        show_id: Option<u32>,
+    },
     /// The whole picture, once.
     Query,
     /// The whole picture, then what changed with every frame.
@@ -97,7 +104,23 @@ pub enum Request {
     /// Write the current show to its active file, even without a further edit.
     RetrySave,
     /// Write the current show to a fresh file on the engine and autosave there.
-    SaveShowAs { path: String },
+    SaveShowAs {
+        path: String,
+        #[cfg_attr(feature = "ts", ts(optional))]
+        show_id: Option<u32>,
+    },
+    /// Start an empty show in a new file.
+    NewShow {
+        path: String,
+        #[cfg_attr(feature = "ts", ts(optional))]
+        show_id: Option<u32>,
+    },
+    /// Replace the current show with an existing file and autosave there.
+    OpenShow {
+        path: String,
+        #[cfg_attr(feature = "ts", ts(optional))]
+        show_id: Option<u32>,
+    },
     /// The fixtures of the library whose maker and model match `text`, best first.
     Search {
         #[cfg_attr(feature = "ts", ts(type = "string"))]
@@ -128,10 +151,18 @@ pub enum Request {
     AudioHash { path: String },
     /// Adds each audio file of the folder at `path`, or the audio file at `path`, to the Song list
     /// (SONG-ADD-FOLDER, SONG-DROP).
-    AddFolder { path: String },
+    AddFolder {
+        path: String,
+        #[cfg_attr(feature = "ts", ts(optional))]
+        show_id: Option<u32>,
+    },
     /// Opens the song at place `song` of the Song list, counted from 0, with its Playhead at the
     /// start (SONG-OPEN).
-    OpenSong { song: u32 },
+    OpenSong {
+        song: u32,
+        #[cfg_attr(feature = "ts", ts(optional))]
+        show_id: Option<u32>,
+    },
     /// Play: the Playhead of the open song runs from its place on the engine time, and the show
     /// of the open song plays its cue at the Playhead (SONG-PLAY-RUN).
     PlaySong,
@@ -234,6 +265,8 @@ pub enum Reply<'a> {
         open_song: OpenSong,
         /// Whether the patch, the groups and the looks are kept in a show file.
         show: ShowFile,
+        show_id: u32,
+        recent_files: &'a [String],
         universes: &'a [Levels],
         /// The bytes of the last frame, every universe: what the outputs send.
         frame: &'a [Levels],
@@ -327,6 +360,8 @@ pub enum Reply<'a> {
         open_song: Option<OpenSong>,
         /// Whether the patch, the groups and the looks are kept in a show file.
         show: ShowFile,
+        show_id: u32,
+        recent_files: Option<&'a [String]>,
         channels: &'a [ChannelLevel],
         /// The bytes of this frame, every universe: the whole frame each time, never a
         /// change (DP5.1).
@@ -371,6 +406,8 @@ pub enum Reply<'a> {
     Controls { fixture: u16, cells: &'a [Cell<'a>] },
     /// A requested show save did not complete.
     SaveFailed { why: SaveFailure },
+    /// The show did not open. The current show stays live.
+    OpenFailed { why: Unopened },
     /// The answer to `Sent`: the last bytes that the output's device took, from address 1
     /// of universe `first`. Empty until the device takes a frame.
     Sent {

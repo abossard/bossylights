@@ -105,6 +105,14 @@ pub const fn exclusive(kind: OutputKind) -> bool {
     }
 }
 
+/// Frames for the same receiver need an ordered handoff, even on a change of pixel format.
+pub fn same_destination(left: OutputKind, right: OutputKind) -> bool {
+    match (left, right) {
+        (OutputKind::Ddp { address: a, .. }, OutputKind::Ddp { address: b, .. }) => a == b,
+        _ => left == right,
+    }
+}
+
 /// What a kind can send. An output whose run does not fit is refused when it is set.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Limits {

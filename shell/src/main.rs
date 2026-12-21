@@ -343,7 +343,10 @@ fn window_script(address: SocketAddr) -> String {
     if address.ip().is_loopback() {
         script.push_str(
             r#"
-window.__BOSSYLIGHTS_PICK_SHOW__ = () => window.__TAURI__.dialog.save({
+window.__BOSSYLIGHTS_PICK_SHOW__ = (open) => open ? window.__TAURI__.dialog.open({
+  title: "Open a show file",
+  filters: [{ name: "Bossylights show", extensions: ["bossylights"] }]
+}) : window.__TAURI__.dialog.save({
   title: "Save a new show file",
   defaultPath: "Show.bossylights",
   filters: [{ name: "Bossylights show", extensions: ["bossylights"] }]

@@ -9,7 +9,7 @@ import { decode, receive, type Picture } from "./picture";
 import type { OpenPort, Port } from "./port";
 import { socketPort } from "./socket-port";
 
-export type SaveRequest = Extract<Request, "RetrySave" | { SaveShowAs: unknown }>;
+export type SaveRequest = Extract<Request, "RetrySave" | { SaveShowAs: unknown } | { NewShow: unknown } | { OpenShow: unknown }>;
 
 export interface Engine {
   picture: Accessor<Picture | undefined>;
@@ -52,7 +52,7 @@ export function engineAddress(): Address {
 }
 
 /** Connects to the engine, subscribes to its state and keeps reconnecting until closed. */
-export function connectEngine(address: Address): Engine {
+export function connectEngine(address: Address): Engine & { forShow: (id: number) => Engine } {
   const [first, startEffects] = start(address);
   const [picture, setPicture] = createSignal<Picture>();
   const [ready, setReady] = createSignal(false);
@@ -127,5 +127,28 @@ export function connectEngine(address: Address): Engine {
   };
 
   startEffects.forEach(perform);
-  return { picture, connection, ready, command: (command) => answered({ Send: { command } }), save: answered, sent: (output) => answered({ Sent: { output } }), search: (text) => answered({ Search: { text } }), controls: (fixture) => answered({ Controls: { fixture } }), why: (channel) => answered({ Why: { channel } }), updateSources: () => answered("UpdateSources"), addFolder: (path) => answered({ AddFolder: { path } }), openSong: (song) => answered({ OpenSong: { song } }), playSong: () => answered("PlaySong"), pauseSong: () => answered("PauseSong"), jumpSong: (at) => answered({ JumpSong: { at } }), performSong: (on) => answered({ PerformSong: { on } }), close: () => send("close") };
+  // Bind the show to the controls, not to the latest reply. A callback can outlive a view.
+  const controls = (show_id?: number): Engine => ({
+    picture, connection, ready,
+    command: (command) => answered({ Send: { command, show_id } }),
+    save: (request) => {
+      if (request === "RetrySave") return answered(request);
+      if ("OpenShow" in request) return answered({ OpenShow: { ...request.OpenShow, show_id } });
+      if ("NewShow" in request) return answered({ NewShow: { ...request.NewShow, show_id } });
+      return answered({ SaveShowAs: { ...request.SaveShowAs, show_id } });
+    },
+    sent: (output) => answered({ Sent: { output } }),
+    search: (text) => answered({ Search: { text } }),
+    controls: (fixture) => answered({ Controls: { fixture } }),
+    why: (channel) => answered({ Why: { channel } }),
+    updateSources: () => answered("UpdateSources"),
+    addFolder: (path) => answered({ AddFolder: { path, show_id } }),
+    openSong: (song) => answered({ OpenSong: { song, show_id } }),
+    playSong: () => answered("PlaySong"),
+    pauseSong: () => answered("PauseSong"),
+    jumpSong: (at) => answered({ JumpSong: { at } }),
+    performSong: (on) => answered({ PerformSong: { on } }),
+    close: () => send("close"),
+  });
+  return { ...controls(), forShow: controls };
 }

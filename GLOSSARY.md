@@ -77,9 +77,11 @@ Product terms only. A term is here when the operator sees it in the UI. Each ter
 | Mode | One channel layout of a fixture type. | Mode |
 | Move | Put a control of Execute on another cell: press Move, the control, then a free cell. The free cell can be on another page. | none |
 | Name | The text that shows on the button of a cue stack in Execute and in Running. You type it in the field Name in the Cue stack options. | Name |
+| New | The button in Show file that starts an empty show in a new file. The desk keeps the previous file. | New |
 | Next cue | The cue that Go starts next in a cue stack with cue timing. Execute shows it beside the Active cue. After the last cue it is Cue 1. | Next cue |
 | Note | The text that you write for a cue in the options of a cue stack. | Notes |
 | Only this cue | A choice of a palette line in the Update list. Confirm gives the cue the held value as its own value. The palette and the other cues stay as they are. | none |
+| Open | The button in Show file that opens an existing show in place of the current show. The desk saves changes to the selected file. | Open |
 | Open song | The song that the layout Song shows with its title, its length and its Playhead. A press on a song of the Song list opens it. A song that opens replaces the open song before it. At first no song is open. | none |
 | Order | The setting of a cue stack with chase timing for the sequence of its cues. Loop: Cue 1 to the last cue, again and again. One time: Cue 1 to the last cue once, then the cue stack stops. Ping-pong: Cue 1 to the last cue and back, again and again. Random: a random cue that is not the cue before it. | Run Order |
 | Output | One connection that sends universes to the rig, for example a USB DMX interface. | Output line |
@@ -100,6 +102,7 @@ Product terms only. A term is here when the operator sees it in the UI. Each ter
 | Priority | The rule that selects one value when two or more cue stacks set the same channel. | HTP, LTP |
 | Priority level | Low, Normal or High. A cue stack on a higher level has control over a cue stack on a lower level. | none |
 | Programmer | The values that you set by hand. They have priority over all cue stacks until you release them. | Simple Desk |
+| Recent files | The list of recent show files in Show file. Press a file to open it. The desk keeps the list when it starts again. | Recent files |
 | Record | Store the values of the programmer as a cue. The Record option sets which values it stores. | DMX Dump |
 | Record option | The choice in the programmer that sets what Record stores: Changed attributes, Touched fixtures or Full output. | none |
 | Refer to cue stack | The list of the other cue stacks in the options of a cue stack. Pick one to add a cue that plays it. | Add |

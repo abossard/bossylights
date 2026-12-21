@@ -1,0 +1,368 @@
+//! Show changes on the running engine, with the first LED Matrix line of the garage rig.
+
+#![deny(warnings)]
+
+#[expect(
+    clippy::disallowed_types,
+    reason = "the test uses a local output receiver"
+)]
+#[path = "../../outputs/tests/common/stream.rs"]
+mod stream;
+#[path = "../../outputs/tests/common/stream_kind.rs"]
+mod stream_kind;
+#[path = "../../outputs/tests/test_waits/mod.rs"]
+mod test_waits;
+
+use engine::{Begun, Engine, Event, Replacement, Sender, Unsent, Wakes};
+use engine_core::{
+    ChannelNumbers, Color, Command, Outcome, OutputKind, OutputNumber, PatchCommand, Pixels, Press,
+    Refusal, RunNumbers, Target, Text, Universes,
+};
+use looks::Looks;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicU8, Ordering};
+
+#[derive(Clone, Default)]
+struct FirstChannel(Arc<AtomicU8>);
+
+impl outputs::Device for FirstChannel {
+    fn take(&mut self, frame: &[u8]) -> Outcome {
+        self.0.store(frame[0], Ordering::Release);
+        Outcome::Accepted
+    }
+}
+
+fn desk() -> (Engine, Sender, Wakes, FirstChannel) {
+    let channel = FirstChannel::default();
+    let device = channel.clone();
+    let (engine, sender, wakes) = Engine::start_virtual(
+        Universes::new(5).unwrap(),
+        Box::new(move |_| Ok(Box::new(device.clone()))),
+    )
+    .unwrap();
+    (engine, sender, wakes, channel)
+}
+
+fn set_output(output: OutputNumber, kind: OutputKind, first: u16, count: u16) -> Command {
+    Command::SetOutput {
+        output,
+        kind,
+        universes: RunNumbers { first, count },
+        rate: None,
+    }
+}
+
+fn empty_show(sender: &mut Sender) -> Replacement {
+    let base = sender.show_base().unwrap();
+    let patch = base.empty_patch();
+    base.prepare(&[], patch, Looks::new(), sender.group_masters())
+        .unwrap()
+}
+
+fn open_matrix_in_red(sender: &mut Sender, output: OutputNumber, kind: OutputKind) {
+    let base = sender.show_base().unwrap();
+    let strip = PatchCommand::PatchStrip {
+        name: Text::new("LED Matrix line 1").unwrap(),
+        color: Color::Rgbw,
+        pixels: Pixels::try_from(80).unwrap(),
+        at: ChannelNumbers {
+            universe: 2,
+            address: 1,
+        },
+    };
+    let patch = base.empty_patch().update(strip, &[]).unwrap().0.unwrap();
+    let show = base
+        .prepare(
+            &[set_output(output, kind, 2, 1)],
+            patch,
+            Looks::new(),
+            sender.group_masters(),
+        )
+        .unwrap();
+    sender.replace_show(show).unwrap();
+    sender
+        .send(Command::SetColour {
+            target: Target::Light { light: 1 },
+            red: u16::MAX,
+            green: 0,
+            blue: 0,
+        })
+        .unwrap();
+}
+
+/// @SHOW-OPEN: the same device moves to another output and universe. Its next edit
+/// must show the old run until the snapshot has the new one.
+#[test]
+fn open_moves_the_output_and_its_first_frame_has_the_new_patch() {
+    let (_receiver, kind) = stream::receiver(Color::Rgbw);
+    let (mut engine, mut sender, mut wakes, channel) = desk();
+    let first = OutputNumber::try_from(1).unwrap();
+    let second = OutputNumber::try_from(2).unwrap();
+    sender.send(set_output(first, kind, 1, 1)).unwrap();
+    engine.latest();
+    wakes.wake().unwrap();
+    assert_eq!(engine.latest().output(first).unwrap().universes.first(), 1);
+    wakes.written().unwrap();
+
+    open_matrix_in_red(&mut sender, second, kind);
+    wakes.wake().unwrap();
+    let frame = engine.latest();
+    assert_eq!(frame.applied(), sender.sent());
+    assert!(frame.output(first).is_none());
+    assert_eq!(frame.output(second).unwrap().universes.first(), 2);
+    assert_eq!(frame.sent(2, 1), 255);
+    assert!(
+        wakes
+            .events()
+            .iter()
+            .any(|e| matches!(e, Event::Handed { output, .. } if *output == second))
+    );
+    wakes.written().unwrap();
+    assert_eq!(channel.0.load(Ordering::Acquire), 255);
+
+    let old = sender.project().output(second);
+    let Begun::Opening(edit) = sender.begin(set_output(second, kind, 2, 2), &[]).unwrap() else {
+        panic!("the second universe needs a longer run");
+    };
+    wakes.wake().unwrap();
+    wakes.written().unwrap();
+    sender.finish(edit.open()).unwrap();
+    let view = sender.project_for_snapshot();
+    assert_eq!(view.at(engine.latest()).output(second), old);
+    wakes.wake().unwrap();
+    let frame = engine.latest();
+    assert_eq!(frame.output(second).unwrap().universes.count(), 2);
+    assert_eq!(
+        view.at(frame).output(second),
+        sender.project().output(second)
+    );
+}
+
+/// Measure the room with the clock held. Each command takes one place.
+fn fill(sender: &mut Sender, command: Command) -> u64 {
+    let before = sender.sent();
+    loop {
+        let sent = sender.sent();
+        match sender.send(command) {
+            Ok(()) => assert!(sender.sent() > sent, "the command must enter the queue"),
+            Err(Unsent::Refused(Refusal::QueueFull)) => return sent - before,
+            Err(other) => panic!("unexpected refusal: {other:?}"),
+        }
+    }
+}
+
+/// @SHOW-OPEN @SHOW-NEW: keeping an output does not retire a device. New releases
+/// the cue stack and gives back the place that the held button reserved.
+#[test]
+fn keeping_an_output_and_starting_a_new_show_leave_the_full_queue_available() {
+    let (_receiver, kind) = stream::receiver(Color::Rgbw);
+    let (mut engine, mut sender, wakes, _) = desk();
+    let output = OutputNumber::try_from(1).unwrap();
+    open_matrix_in_red(&mut sender, output, kind);
+    assert_eq!(sender.check_show(&[], &sender.patch()), Err(Refusal::Stale));
+    sender.send(Command::Record).unwrap();
+    sender.send(Command::ReleaseAll).unwrap();
+    sender
+        .send(Command::SetButtonPress {
+            look: 1,
+            press: Press::Flash,
+        })
+        .unwrap();
+    wakes.wake().unwrap();
+
+    let keep = set_output(output, kind, 2, 1);
+    let room = fill(&mut sender, keep);
+    assert!(room > 0);
+    wakes.wake().unwrap();
+    assert_eq!(fill(&mut sender, keep), room);
+    wakes.wake().unwrap();
+
+    sender.send(Command::PressButton { look: 1 }).unwrap();
+    engine.latest();
+    wakes.wake().unwrap();
+    assert_eq!(engine.latest().sent(2, 1), 255);
+    let new = empty_show(&mut sender);
+    sender.replace_show(new).unwrap();
+    wakes.wake().unwrap();
+    let frame = engine.latest();
+    assert_eq!(frame.applied(), sender.sent());
+    assert_eq!(frame.active_plays().count(), 0);
+    assert_eq!(frame.sent(2, 1), 0);
+    assert_eq!(fill(&mut sender, Command::SetMaster { level: 255 }), room);
+}
+
+/// @SHOW-OPEN @SHOW-NEW: a show prepared before an output edit or a stop cannot replace the desk.
+#[test]
+fn an_output_edit_or_stop_invalidates_a_prepared_show() {
+    let (_receiver, kind) = stream::receiver(Color::Rgbw);
+    let (_engine, mut sender, _wakes, _) = desk();
+    let new = empty_show(&mut sender);
+    sender
+        .send(set_output(1.try_into().unwrap(), kind, 1, 1))
+        .unwrap();
+    let sent = sender.sent();
+    assert_eq!(sender.replace_show(new), Err(Refusal::Stale));
+    let new = empty_show(&mut sender);
+    sender.stop_outputs();
+    assert_eq!(sender.replace_show(new), Err(Refusal::Stale));
+    assert_eq!(sender.sent(), sent);
+}
+
+/// @SHOW-OPEN @SHOW-NEW: Removing an output changes the project without starting
+/// a new generation. Applying the same settings again does the opposite.
+#[test]
+fn either_a_removal_or_a_new_attachment_invalidates_a_prepared_show() {
+    let (_receiver, kind) = stream::receiver(Color::Rgbw);
+    let (_engine, mut sender, wakes, _) = desk();
+    let output = OutputNumber::try_from(1).unwrap();
+    let matrix = set_output(output, kind, 2, 1);
+    sender.send(matrix).unwrap();
+    wakes.wake().unwrap();
+    let original = sender.project();
+
+    for edit in [matrix, Command::RemoveOutput { output }] {
+        let new = empty_show(&mut sender);
+        sender.send(edit).unwrap();
+        let edited = sender.project();
+        assert_eq!(edited == original, edit == matrix);
+        let sent = sender.sent();
+        assert_eq!(sender.replace_show(new), Err(Refusal::Stale), "{edit:?}");
+        assert_eq!(sender.project(), edited);
+        assert_eq!(sender.sent(), sent);
+    }
+}
+
+fn rerouted_show(sender: &mut Sender, outputs: &[Command]) -> Replacement {
+    let base = sender.show_base().unwrap();
+    base.prepare(
+        outputs,
+        (*sender.patch()).clone(),
+        Looks::new(),
+        sender.group_masters(),
+    )
+    .unwrap()
+}
+
+/// @SHOW-OPEN: A full queue must leave the LED Matrix on its old output and
+/// permit a second attempt to move it and add the next universe.
+#[test]
+fn a_refused_move_can_retry_with_a_longer_run_on_the_same_receiver() {
+    let (_receiver, kind) = stream::receiver(Color::Rgbw);
+    let (mut engine, mut sender, wakes, channel) = desk();
+    let [first, second] = [1, 2].map(|n| OutputNumber::try_from(n).unwrap());
+    open_matrix_in_red(&mut sender, first, kind);
+    engine.latest();
+    wakes.wake().unwrap();
+    wakes.written().unwrap();
+    let before = sender.project();
+    let longer = [set_output(second, kind, 2, 2)];
+    let show = rerouted_show(&mut sender, &longer);
+    fill(&mut sender, Command::SetMaster { level: 255 });
+    let sent = sender.sent();
+    assert_eq!(sender.replace_show(show), Err(Refusal::QueueFull));
+    assert_eq!(sender.sent(), sent);
+    assert_eq!(sender.project(), before);
+    assert!(!sender.cutover_pending(first));
+    wakes.wake().unwrap();
+    wakes.written().unwrap();
+    assert_eq!(channel.0.load(Ordering::Acquire), 255);
+
+    let retry = rerouted_show(&mut sender, &longer);
+    let pending = sender.publish_show(retry).unwrap();
+    assert!(sender.cutover_pending(second));
+    assert_eq!(sender.project().output(second), before.output(first));
+    pending.wait();
+    sender
+        .send(Command::SetChannel {
+            channel: ChannelNumbers {
+                universe: 3,
+                address: 1,
+            },
+            value: 91,
+        })
+        .unwrap();
+    engine.latest();
+    wakes.wake().unwrap();
+    assert!(!sender.cutover_pending(second));
+    let frame = engine.latest();
+    assert!(frame.output(first).is_none());
+    let run = frame.output(second).unwrap().universes;
+    assert_eq!((run.first(), run.count()), (2, 2));
+    wakes.written().unwrap();
+    let bytes = engine.sends().last(kind).unwrap();
+    assert_eq!(bytes.len(), 1024);
+    assert_eq!((bytes[0], bytes[512]), (0, 91));
+}
+
+/// @SHOW-OPEN: A change from RGBW to RGB ends both old streams. The two
+/// blocking device calls need separate threads so neither can delay the other.
+#[test]
+fn two_receivers_change_pixel_format_independently_before_the_first_rgb_frame() {
+    use std::sync::mpsc;
+    use std::thread;
+
+    struct Matrix {
+        kind: OutputKind,
+        #[expect(
+            clippy::disallowed_types,
+            reason = "only the device termination reports to the test, outside the tick thread"
+        )]
+        ended: mpsc::Sender<(OutputKind, thread::ThreadId)>,
+    }
+    impl outputs::Device for Matrix {
+        fn take(&mut self, _: &[u8]) -> Outcome {
+            Outcome::Accepted
+        }
+        fn terminate(&mut self) {
+            let _ = self.ended.send((self.kind, thread::current().id()));
+        }
+    }
+
+    let (ended, reports) = mpsc::channel();
+    let (engine, mut sender, wakes) = Engine::start_virtual(
+        Universes::new(5).unwrap(),
+        Box::new(move |kind| {
+            Ok(Box::new(Matrix {
+                kind,
+                ended: ended.clone(),
+            }))
+        }),
+    )
+    .unwrap();
+    let (_left, left) = stream::receiver(Color::Rgbw);
+    let (_right, right) = stream::receiver(Color::Rgbw);
+    let [first, second] = [1, 2].map(|n| OutputNumber::try_from(n).unwrap());
+    sender.send(set_output(first, left, 2, 1)).unwrap();
+    sender.send(set_output(second, right, 3, 1)).unwrap();
+    wakes.wake().unwrap();
+    wakes.written().unwrap();
+    let [a, b] = [left, right].map(|kind| stream_kind::with_color(kind, Color::Rgb));
+    let show = rerouted_show(
+        &mut sender,
+        &[set_output(first, a, 2, 1), set_output(second, b, 3, 1)],
+    );
+    sender.publish_show(show).unwrap().wait();
+    let (one, worker) = reports.try_recv().unwrap();
+    let (two, other) = reports.try_recv().unwrap();
+    assert!([one, two] == [left, right] || [one, two] == [right, left]);
+    assert_ne!(worker, other, "the two receivers must not wait in series");
+
+    for (universe, value) in [(2, 71), (3, 93)] {
+        sender
+            .send(Command::SetChannel {
+                channel: ChannelNumbers {
+                    universe,
+                    address: 1,
+                },
+                value,
+            })
+            .unwrap();
+    }
+    wakes.wake().unwrap();
+    wakes.written().unwrap();
+    for (kind, expected) in [(a, 71), (b, 93)] {
+        let bytes = engine.sends().last(kind).unwrap();
+        assert_eq!(bytes.len(), 510);
+        assert_eq!(bytes[0], expected);
+    }
+}

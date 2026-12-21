@@ -27,6 +27,9 @@ export interface Picture {
   project: Pick<Project, "outputs">;
   /** Undefined while the first `Picture` has a bad `show`: the desk does not know the save state. */
   show: ShowFile | undefined;
+  /** A change of show invalidates selections even if both shows use the same fixture numbers. */
+  show_id?: number;
+  recent_files?: string[];
   library: Library;
   universes: Levels[];
   /** The bytes of the last frame, every universe: what the outputs send. Whole in each reply. */
@@ -105,6 +108,7 @@ export function decode(text: string): Reply | undefined {
   const body = value[keys[0] ?? ""];
   if ((keys[0] === "Picture" || keys[0] === "Changed") && !isParts(body)) return undefined;
   if (keys[0] === "Started" && !(isObject(body) && isPlayId(body.play))) return undefined;
+  if (keys[0] === "OpenFailed" && !(isObject(body) && isUnopened(body.why))) return undefined;
   if (keys[0] === "SaveFailed" && !(isObject(body) && typeof body.why === "string" && Object.hasOwn(SAVE_FAILURE, body.why))) return undefined;
   return value as Reply;
 }
@@ -589,14 +593,18 @@ function readLights(picture: Picture, lights: unknown, whole: boolean): { lights
  * The parts of the outputs and the show after a reply, each on its own (FR10.1). A good part replaces the part before, and its fault goes with the next good part.
  * A bad part keeps the last good value and is unread. An output of `state` or `project` that is bad keeps the output before, at its number.
  */
-function readOutputs(picture: Picture, body: Record<string, unknown>): { parts: Pick<Picture, "show" | "frame" | "adapters" | "ddp" | "state" | "project">; unread: OutputPart[] } {
+function readOutputs(picture: Picture, body: Record<string, unknown>): { parts: Pick<Picture, "show" | "show_id" | "recent_files" | "frame" | "adapters" | "ddp" | "state" | "project">; unread: OutputPart[] } {
   const unread = unreadOutputs(body);
   const whole = Object.fromEntries(OUTPUT_PARTS.map((part) => [part, unread.includes(part) ? picture[part] : body[part]])) as Pick<Picture, keyof typeof OUTPUT>;
   const kept = <T>(before: Array<T | null>, now: unknown[], each: (output: unknown) => boolean): Array<T | null> => now.map((output, at) => (each(output) ? (output as T | null) : (before[at] ?? null)));
   const { state, project } = body;
+  const recent = Array.isArray(body.recent_files) && body.recent_files.every(isText) ? body.recent_files : picture.recent_files;
+  const id = typeof body.show_id === "number" && unsigned(body.show_id, 0xffff_ffff) ? body.show_id : picture.show_id;
   return {
     parts: {
       ...whole,
+      ...((id !== undefined || "show_id" in body) && { show_id: id }),
+      ...((recent || "recent_files" in body) && { recent_files: recent }),
       state: isState(state) ? { ...(state as StateRead), outputs: kept(picture.state.outputs, state.outputs, isOutput) } : picture.state,
       project: isProject(project) ? { ...(project as Pick<Project, "outputs">), outputs: kept(picture.project.outputs, project.outputs, isProjectOutput) } : picture.project,
     },
@@ -652,6 +660,15 @@ export function saveError(reply: Reply | undefined): string | undefined {
   if (reply === "Accepted") return undefined;
   if (!reply) return "The engine disconnected before confirming the save.";
   if (reply === "Stopping") return "The engine is stopping.";
+  if (typeof reply === "object" && "Refused" in reply && reply.Refused?.reason === "Stale") return "The show changed. Try again.";
+  if (typeof reply === "object" && "OpenFailed" in reply) {
+    const { why } = reply.OpenFailed;
+    if (why === "CannotRead") return "The desk could not read the show file.";
+    if ("Taken" in why) return `Fixture ${why.Taken.fixture} repeats a fixture or head number.`;
+    if ("LookTaken" in why) return `More than one cue stack uses number ${why.LookTaken.look}.`;
+    if ("Refused" in why) return "The desk could not apply the settings in this show.";
+    return unopenedReason(why);
+  }
   if (typeof reply === "object" && "SaveFailed" in reply) return SAVE_FAILURE[reply.SaveFailed.why];
   return "Save failed. Try again.";
 }

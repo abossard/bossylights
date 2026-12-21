@@ -10,7 +10,7 @@
 mod common;
 mod test_waits;
 
-use common::taken;
+use common::{saved_text, taken, wait_for_saves};
 use futures_util::{SinkExt, StreamExt};
 use serde_json::{Value, json};
 use std::io::{BufRead, BufReader};
@@ -38,12 +38,16 @@ fn saving(path: &Path) -> PathBuf {
 }
 
 /// An engine process, killed when the test ends however it ends.
-struct Running(Child);
+struct Running {
+    engine: Child,
+    // Keep any files from an accepted relative path outside the checkout until the child exits.
+    _cwd: tempfile::TempDir,
+}
 
 impl Drop for Running {
     fn drop(&mut self) {
-        let _ = self.0.kill();
-        let _ = self.0.wait();
+        let _ = self.engine.kill();
+        let _ = self.engine.wait();
     }
 }
 
@@ -74,15 +78,18 @@ fn engine_with(show: Option<(&str, &Path)>, library: bool) -> (Running, String) 
     if library {
         command.arg("--fixtures").arg(definitions);
     }
-    let mut running = Running(
-        command
+    let cwd = tempfile::tempdir().unwrap();
+    let mut running = Running {
+        engine: command
+            .current_dir(cwd.path())
             .stdout(Stdio::piped())
             .stderr(Stdio::piped())
             .spawn()
             .unwrap(),
-    );
+        _cwd: cwd,
+    };
     let mut line = String::new();
-    BufReader::new(running.0.stdout.as_mut().unwrap())
+    BufReader::new(running.engine.stdout.as_mut().unwrap())
         .read_line(&mut line)
         .unwrap();
     (running, listening_on(&line))
@@ -97,7 +104,7 @@ fn listening_on(line: &str) -> String {
 }
 
 /// Sends `Stop` and waits for the process to end well.
-async fn stop(socket: &mut Socket, Running(engine): &mut Running) {
+async fn stop(socket: &mut Socket, Running { engine, .. }: &mut Running) {
     assert_eq!(answer_to(socket, &json!("Stop")).await, json!("Stopping"));
     let status = engine.wait().unwrap();
     assert!(status.success(), "{status}");
@@ -140,8 +147,16 @@ async fn until_picture(socket: &mut Socket, key: &str, wanted: &Value) -> Value 
     }
 }
 
-async fn until_show(socket: &mut Socket, wanted: &Value) -> Value {
-    until_picture(socket, "show", wanted).await
+/// At startup or after a completed file request, the first picture must have the final status.
+async fn assert_show(socket: &mut Socket, wanted: &Value) -> Value {
+    let mut reply = answer_to(socket, &json!("Query")).await;
+    assert_eq!(reply["Picture"]["show"], *wanted);
+    reply["Picture"].take()
+}
+
+async fn assert_save_status(socket: &mut Socket, wanted: &Value) {
+    wait_for_saves(socket).await;
+    assert_show(socket, wanted).await;
 }
 
 /// The parts of a picture that the show file keeps: the outputs, the patch with its groups,
@@ -211,7 +226,7 @@ async fn patch_stop_start_the_patch_and_groups_are_there_and_light_up_without_th
     let file = show_file("restart");
     let (mut first, listen) = engine(&file, true);
     let mut socket = connect(&listen).await;
-    until_show(&mut socket, &json!("Kept")).await;
+    assert_show(&mut socket, &json!("Kept")).await;
     assert_eq!(
         patch_once_read(&mut socket, par("PAR 1", 37)).await,
         json!({"Patched": {"fixture": 1}})
@@ -239,7 +254,7 @@ async fn patch_stop_start_the_patch_and_groups_are_there_and_light_up_without_th
 
     let (mut second, listen) = engine(&file, false);
     let mut socket = connect(&listen).await;
-    let after = until_show(&mut socket, &json!("Kept")).await;
+    let after = assert_show(&mut socket, &json!("Kept")).await;
     assert_eq!(after["patch"], before["patch"]);
     assert_eq!(after["groups"], before["groups"]);
     assert_eq!(
@@ -296,7 +311,7 @@ async fn warm_and_cold_white_both_light_before_and_after_reopening() {
 
     let (mut first, listen) = engine(&file, true);
     let mut socket = connect(&listen).await;
-    until_show(&mut socket, &json!("Kept")).await;
+    assert_show(&mut socket, &json!("Kept")).await;
     assert_eq!(
         patch_once_read(&mut socket, frost).await,
         json!({"Patched": {"fixture": 1}})
@@ -307,7 +322,7 @@ async fn warm_and_cold_white_both_light_before_and_after_reopening() {
 
     let (mut second, listen) = engine(&file, false);
     let mut socket = connect(&listen).await;
-    until_show(&mut socket, &json!("Kept")).await;
+    assert_show(&mut socket, &json!("Kept")).await;
     full_white(&mut socket, &udp, &white).await;
     stop(&mut socket, &mut second).await;
     let _ = std::fs::remove_file(&file);
@@ -345,7 +360,7 @@ async fn a_file_the_engine_cannot_open_is_left_alone_and_the_picture_says_why() 
         std::fs::write(&file, &text).unwrap();
         let (mut running, listen) = engine(&file, false);
         let mut socket = connect(&listen).await;
-        let picture = until_show(&mut socket, &json!({"LeftAlone": {"why": why}})).await;
+        let picture = assert_show(&mut socket, &json!({"LeftAlone": {"why": why}})).await;
         assert_eq!(picture["patch"], json!([]), "{case}");
         // a change is not saved
         assert_eq!(
@@ -365,16 +380,13 @@ async fn a_save_that_cannot_be_written_leaves_the_file_as_it_was_until_the_next_
     let file = show_file("not_saved");
     let (mut running, listen) = engine(&file, false);
     let mut socket = connect(&listen).await;
-    until_show(&mut socket, &json!("Kept")).await;
+    assert_show(&mut socket, &json!("Kept")).await;
     assert_eq!(
         command(&mut socket, strip("A", 1)).await,
         json!({"Patched": {"fixture": 1}})
     );
-    until_show(&mut socket, &json!("Kept")).await;
-    while !std::fs::read_to_string(&file).is_ok_and(|text| text.contains("\"A\"")) {
-        tokio::task::yield_now().await;
-    }
-    let saved = std::fs::read_to_string(&file).unwrap();
+    assert_save_status(&mut socket, &json!("Kept")).await;
+    let saved = saved_text(&file, "\"A\"");
 
     // The containing folder is writable; replacing a read-only show still must fail.
     let permissions = std::fs::metadata(&file).unwrap().permissions();
@@ -385,7 +397,7 @@ async fn a_save_that_cannot_be_written_leaves_the_file_as_it_was_until_the_next_
         command(&mut socket, strip("B", 20)).await,
         json!({"Patched": {"fixture": 2}})
     );
-    until_show(&mut socket, &json!("NotSaved")).await;
+    assert_save_status(&mut socket, &json!("NotSaved")).await;
     assert_eq!(std::fs::read_to_string(&file).unwrap(), saved);
 
     std::fs::set_permissions(&file, permissions).unwrap();
@@ -393,7 +405,7 @@ async fn a_save_that_cannot_be_written_leaves_the_file_as_it_was_until_the_next_
         command(&mut socket, strip("C", 40)).await,
         json!({"Patched": {"fixture": 3}})
     );
-    until_show(&mut socket, &json!("Kept")).await;
+    assert_save_status(&mut socket, &json!("Kept")).await;
     stop(&mut socket, &mut running).await;
     let text = std::fs::read_to_string(&file).unwrap();
     for name in ["\"A\"", "\"B\"", "\"C\""] {
@@ -457,7 +469,7 @@ async fn save_recovery_keeps_the_original_and_flushes_the_selected_copy() {
         answer_to(&mut socket, &save_as(&copy)).await,
         json!("Accepted")
     );
-    until_show(&mut socket, &json!("Kept")).await;
+    assert_show(&mut socket, &json!("Kept")).await;
     assert!(
         std::fs::read_to_string(&copy)
             .unwrap()
@@ -472,7 +484,7 @@ async fn save_recovery_keeps_the_original_and_flushes_the_selected_copy() {
         command(&mut socket, par("second", 10)).await,
         json!({"Patched": {"fixture": 2}})
     );
-    until_show(&mut socket, &json!("NotSaved")).await;
+    assert_save_status(&mut socket, &json!("NotSaved")).await;
     assert_eq!(
         answer_to(&mut socket, &json!("RetrySave")).await,
         failed("CannotWrite")
@@ -490,7 +502,7 @@ async fn save_recovery_keeps_the_original_and_flushes_the_selected_copy() {
             .unwrap()
             .contains("\"second\"")
     );
-    until_show(&mut socket, &json!("Kept")).await;
+    assert_show(&mut socket, &json!("Kept")).await;
     assert_eq!(
         command(&mut socket, par("third", 20)).await,
         json!({"Patched": {"fixture": 3}})
@@ -562,7 +574,8 @@ async fn a_failed_save_as_preserves_each_state_and_the_next_edits_destination() 
                 json!({"SaveFailed": {"why": "ChooseFile"}})
             );
         } else {
-            until_saved(&original, "\"Next edit\"").await;
+            wait_for_saves(&mut socket).await;
+            saved_text(&original, "\"Next edit\"");
         }
         stop(&mut socket, &mut running).await;
         assert!(
@@ -590,13 +603,6 @@ fn show_folder(name: &str) -> PathBuf {
     folder
 }
 
-/// Waits until `file` holds `name`.
-async fn until_saved(file: &Path, name: &str) {
-    while !std::fs::read_to_string(file).is_ok_and(|text| text.contains(name)) {
-        tokio::task::yield_now().await;
-    }
-}
-
 #[cfg(unix)]
 #[tokio::test]
 async fn a_save_whose_folder_cannot_be_synced_is_not_saved_until_the_next_save() {
@@ -606,12 +612,13 @@ async fn a_save_whose_folder_cannot_be_synced_is_not_saved_until_the_next_save()
     let file = folder.join("show.json");
     let (mut running, listen) = engine(&file, false);
     let mut socket = connect(&listen).await;
-    until_show(&mut socket, &json!("Kept")).await;
+    assert_show(&mut socket, &json!("Kept")).await;
     assert_eq!(
         command(&mut socket, strip("A", 1)).await,
         json!({"Patched": {"fixture": 1}})
     );
-    until_saved(&file, "\"A\"").await;
+    wait_for_saves(&mut socket).await;
+    saved_text(&file, "\"A\"");
 
     // files can be made and renamed in the folder, the folder cannot be opened to sync it
     std::fs::set_permissions(&folder, mode(0o300)).unwrap();
@@ -619,16 +626,16 @@ async fn a_save_whose_folder_cannot_be_synced_is_not_saved_until_the_next_save()
         command(&mut socket, strip("B", 20)).await,
         json!({"Patched": {"fixture": 2}})
     );
-    until_show(&mut socket, &json!("NotSaved")).await;
+    assert_save_status(&mut socket, &json!("NotSaved")).await;
     std::fs::set_permissions(&folder, mode(0o700)).unwrap();
     // renamed, but not safe from a power cut
-    until_saved(&file, "\"B\"").await;
+    saved_text(&file, "\"B\"");
 
     assert_eq!(
         command(&mut socket, strip("C", 40)).await,
         json!({"Patched": {"fixture": 3}})
     );
-    until_show(&mut socket, &json!("Kept")).await;
+    assert_save_status(&mut socket, &json!("Kept")).await;
     stop(&mut socket, &mut running).await;
     assert!(std::fs::read_to_string(&file).unwrap().contains("\"C\""));
     let _ = std::fs::remove_dir_all(&folder);
@@ -648,7 +655,7 @@ async fn a_file_of_a_terabyte_is_not_read_whole_and_left_alone() {
     let (mut running, listen) = engine(&file, false);
     let mut socket = connect(&listen).await;
     let why = json!({"TooBig": {"most": show_file::MOST_BYTES}});
-    until_show(&mut socket, &json!({"LeftAlone": {"why": why}})).await;
+    assert_show(&mut socket, &json!({"LeftAlone": {"why": why}})).await;
     stop(&mut socket, &mut running).await;
     assert_eq!(std::fs::metadata(&file).unwrap().len(), terabyte);
     let _ = std::fs::remove_dir_all(&folder);
@@ -659,7 +666,7 @@ async fn a_change_that_would_take_the_file_over_the_most_is_refused_and_the_file
     let file = show_file("full");
     let (mut first, listen) = engine(&file, true);
     let mut socket = connect(&listen).await;
-    until_show(&mut socket, &json!("Kept")).await;
+    assert_show(&mut socket, &json!("Kept")).await;
     assert_eq!(
         patch_once_read(&mut socket, par("PAR 1", 37)).await,
         json!({"Patched": {"fixture": 1}})
@@ -676,7 +683,7 @@ async fn a_change_that_would_take_the_file_over_the_most_is_refused_and_the_file
 
     let (mut second, listen) = engine(&file, false);
     let mut socket = connect(&listen).await;
-    until_show(&mut socket, &json!("Kept")).await;
+    assert_show(&mut socket, &json!("Kept")).await;
     let rename = |name: &str| json!({"Rename": {"fixture": 1, "name": name}});
     let full = json!({"Refused": {"reason": {"ShowFileFull": {"most": most}}}});
     assert_eq!(command(&mut socket, rename("PAR 12")).await, full);
@@ -699,7 +706,7 @@ async fn a_change_that_would_take_the_file_over_the_most_is_refused_and_the_file
     drop(saved);
     let address = common::serve_virtual(desk, sender, clock, None).await;
     let mut socket = common::connect(address).await;
-    until_show(&mut socket, &json!("None")).await;
+    assert_show(&mut socket, &json!("None")).await;
     assert_eq!(command(&mut socket, rename("PAR 23")).await, full);
     assert_eq!(
         answer_to(&mut socket, &json!("RetrySave")).await,
@@ -718,7 +725,7 @@ async fn a_change_that_would_take_the_file_over_the_most_is_refused_and_the_file
         answer_to(&mut socket, &json!({"SaveShowAs": {"path": copy}})).await,
         json!("Accepted")
     );
-    until_show(&mut socket, &json!("Kept")).await;
+    assert_show(&mut socket, &json!("Kept")).await;
     let saved: Value = serde_json::from_slice(&std::fs::read(&copy).unwrap()).unwrap();
     assert_eq!(saved["patch"][0]["name"], "Recovered");
     assert_eq!(
@@ -739,7 +746,7 @@ async fn a_cue_over_a_patch_that_leaves_the_looks_no_room_is_refused_and_the_fil
     let file = show_file("no_room");
     let (mut first, listen) = engine(&file, true);
     let mut socket = connect(&listen).await;
-    until_show(&mut socket, &json!("Kept")).await;
+    assert_show(&mut socket, &json!("Kept")).await;
     assert_eq!(
         patch_once_read(&mut socket, par("PAR 1", 37)).await,
         json!({"Patched": {"fixture": 1}})
@@ -761,7 +768,7 @@ async fn a_cue_over_a_patch_that_leaves_the_looks_no_room_is_refused_and_the_fil
         std::fs::write(&file, &opened).unwrap();
         let (mut running, listen) = engine(&file, false);
         let mut socket = connect(&listen).await;
-        until_show(&mut socket, &json!("Kept")).await;
+        assert_show(&mut socket, &json!("Kept")).await;
         let reply = common::record(&mut socket, &[red_colour()]).await;
         match &refusal {
             None => assert!(reply["Started"]["play"].is_object(), "{length}: {reply}"),
@@ -884,7 +891,7 @@ async fn mix_rules_must_fit_before_the_next_frame_or_save() {
         // Stop flushes the last revision, as it does in the server.
         let (state, shown) = watch::channel(ShowFile::Kept);
         let (_stop, stopped) = watch::channel(true);
-        keep(Some(file.clone()), None, original, changes, state, stopped)
+        keep(Some(file.clone()), original, changes, state, stopped)
             .1
             .await;
         assert_eq!(*shown.borrow(), ShowFile::Kept);
@@ -903,7 +910,7 @@ async fn a_refused_edit_after_a_save_that_failed_leaves_the_file_as_it_was() {
     let file = show_file("refused");
     let (mut running, listen) = engine(&file, true);
     let mut socket = connect(&listen).await;
-    until_show(&mut socket, &json!("Kept")).await;
+    assert_show(&mut socket, &json!("Kept")).await;
     assert_eq!(
         patch_once_read(&mut socket, par("PAR 1", 37)).await,
         json!({"Patched": {"fixture": 1}})
@@ -911,8 +918,8 @@ async fn a_refused_edit_after_a_save_that_failed_leaves_the_file_as_it_was() {
     // look 1 plays
     let recorded = common::record(&mut socket, &[red_colour()]).await;
     assert!(recorded.get("Started").is_some(), "{recorded}");
-    until_saved(&file, "\"Cue stack 1\"").await;
-    let saved = std::fs::read_to_string(&file).unwrap();
+    wait_for_saves(&mut socket).await;
+    let saved = saved_text(&file, "\"Cue stack 1\"");
 
     // the new file cannot be made: a folder has its name
     std::fs::create_dir(saving(&file)).unwrap();
@@ -920,7 +927,7 @@ async fn a_refused_edit_after_a_save_that_failed_leaves_the_file_as_it_was() {
     let recorded = common::record(&mut socket, &[red_colour()]).await;
     let release = json!({"ReleaseHold": {"play": recorded["Started"]["play"]}});
     assert_eq!(command(&mut socket, release).await, json!("Accepted"));
-    until_show(&mut socket, &json!("NotSaved")).await;
+    assert_save_status(&mut socket, &json!("NotSaved")).await;
     std::fs::remove_dir(saving(&file)).unwrap();
     let before = answer_to(&mut socket, &json!("Query")).await["Picture"].clone();
     // refused edits and a press: none of them saves look 2
@@ -954,7 +961,7 @@ async fn a_refused_edit_after_a_save_that_failed_leaves_the_file_as_it_was() {
     // the next accepted edit saves both
     let recorded = common::record(&mut socket, &[red_colour()]).await;
     assert!(recorded.get("Started").is_some(), "{recorded}");
-    until_show(&mut socket, &json!("Kept")).await;
+    assert_save_status(&mut socket, &json!("Kept")).await;
     stop(&mut socket, &mut running).await;
     let text = std::fs::read_to_string(&file).unwrap();
     for name in ["\"Cue stack 1\"", "\"Cue stack 2\"", "\"Cue stack 3\""] {
@@ -985,7 +992,6 @@ async fn an_edit_admitted_before_the_keeper_first_looks_is_saved_on_stop() {
     let (stop, _) = tokio::sync::watch::channel(false);
     let (_saves, keeper) = keep(
         Some(file.clone()),
-        None,
         opened,
         patches.subscribe(),
         state,
@@ -1286,7 +1292,7 @@ async fn a_startup_link_keeps_saving_the_show_it_opened() {
     std::os::unix::fs::symlink(&opened, &link).unwrap();
     let (mut running, listen) = engine(&link, false);
     let mut socket = connect(&listen).await;
-    until_show(&mut socket, &json!("Kept")).await;
+    assert_show(&mut socket, &json!("Kept")).await;
 
     std::fs::remove_file(&link).unwrap();
     std::fs::write(&other, b"leave the other file alone").unwrap();
@@ -1356,7 +1362,7 @@ async fn a_new_show_stays_in_the_folder_selected_at_startup_or_save_as() {
         };
         let (mut running, listen) = engine(&initial, false);
         let mut socket = connect(&listen).await;
-        until_show(&mut socket, &json!("Kept")).await;
+        assert_show(&mut socket, &json!("Kept")).await;
         if source == "save as" {
             assert_eq!(
                 answer_to(&mut socket, &json!({"SaveShowAs":{"path":path}})).await,
@@ -1392,7 +1398,7 @@ async fn a_new_show_can_retry_after_its_missing_folder_is_created() {
         command(&mut socket, strip("Friday", 1)).await,
         json!({"Patched": {"fixture": 1}})
     );
-    until_show(&mut socket, &json!("NotSaved")).await;
+    assert_save_status(&mut socket, &json!("NotSaved")).await;
     std::fs::create_dir(&parent).unwrap();
     assert_eq!(
         answer_to(&mut socket, &json!("RetrySave")).await,
@@ -1410,7 +1416,7 @@ const LOCATOR: &str = "show-location";
 const MOST_PATH: usize = 128 * 1024;
 
 /// What an engine that has ended wrote to stderr.
-fn stderr_of(Running(engine): &mut Running) -> String {
+fn stderr_of(Running { engine, .. }: &mut Running) -> String {
     let mut text = String::new();
     std::io::Read::read_to_string(engine.stderr.as_mut().unwrap(), &mut text).unwrap();
     text
@@ -1630,7 +1636,8 @@ async fn a_locator_names_the_show_at_start_and_nothing_else_is_written() {
             "{row}"
         );
         if let Some(name) = lands {
-            until_saved(&folder.path().join(name), "\"Edit\"").await;
+            wait_for_saves(&mut socket).await;
+            saved_text(&folder.path().join(name), "\"Edit\"");
         }
         // C1: Retry save writes the show it opened, never the locator
         let retried = if lands.is_some() {
@@ -1773,7 +1780,8 @@ async fn a_save_as_names_its_file_in_the_locator_or_does_not_happen() {
             "{row}"
         );
         if let Some(name) = lands {
-            until_saved(&folder.path().join(name), "\"Next edit\"").await;
+            wait_for_saves(&mut socket).await;
+            saved_text(&folder.path().join(name), "\"Next edit\"");
         }
         stop(&mut socket, &mut running).await;
         let resolved = folder
@@ -1817,7 +1825,7 @@ async fn a_show_saved_as_opens_from_the_locator_and_lights_up() {
 
     let (mut second, listen) = engine_with_locator(&locator, false);
     let mut socket = connect(&listen).await;
-    let after = until_show(&mut socket, &json!("Kept")).await;
+    let after = assert_show(&mut socket, &json!("Kept")).await;
     let names: Vec<&Value> = after["patch"]
         .as_array()
         .unwrap()

@@ -42,6 +42,8 @@ pub(crate) enum Outcome {
     Added,
     /// The engine could not read the folder or a file of it. It added the songs of the other files.
     Unread(Unread),
+    /// The operator changed shows before the engine could add the songs.
+    Stale,
     /// The engine stopped before it added the songs.
     Stopping,
     /// The work on the blocking pool failed.
@@ -49,8 +51,7 @@ pub(crate) enum Outcome {
 }
 
 /// The songs of the desk, in the order that it got them, and the place of the open song
-/// (SONG-OPEN). The list only grows, so the place of a song in it names the song for as long as
-/// the engine runs. The Playhead of the open song is in the engine state (SONG-PLAY-RUN).
+/// (SONG-OPEN). The list only grows until another show opens. The Playhead of the open song is in the engine state (SONG-PLAY-RUN).
 pub(crate) struct Songs {
     list: watch::Sender<Arc<[Song]>>,
     open: watch::Sender<Option<u32>>,
@@ -62,6 +63,12 @@ impl Songs {
             list: watch::channel(songs.into()).0,
             open: watch::channel(None).0,
         }
+    }
+
+    /// A different show has its own Song list and no open song.
+    pub(crate) fn replace(&self, list: Arc<[Song]>) {
+        self.open.send_replace(None);
+        self.list.send_replace(list);
     }
 
     /// The songs now. The receiver sees each change.
@@ -125,16 +132,19 @@ impl Songs {
 /// Adds each MP3 file of `path` to the Song list of `api`, as [`read_path`] and
 /// [`Songs::add`] say. The files are read on the blocking pool. The list changes under an edit
 /// turn, so the last save of the show has each song that an answer told.
-pub(crate) async fn add_folder(api: &Arc<Api>, path: String) -> Outcome {
+pub(crate) async fn add_folder(api: &Arc<Api>, path: String, show_id: u32) -> Outcome {
     let reading = Arc::clone(api);
     let read =
         tokio::task::spawn_blocking(move || read_path(&reading.hashes, Path::new(&path))).await;
     let Ok((found, unread)) = read else {
         return Outcome::Failed;
     };
-    let _turn = api.turn(Turn::Edit).await;
+    let turn = api.turn(Turn::Edit).await;
     if !api.running() {
         return Outcome::Stopping;
+    }
+    if turn.publisher.show_id != show_id {
+        return Outcome::Stale;
     }
     if api.songs.add(found) {
         let songs = api.songs.all();
@@ -254,7 +264,9 @@ mod debug {
     /// `POST /test/add-folder`: the body is the path of a folder. Status 200 when the engine
     /// read each audio file of it, else another status and the reason as the body.
     async fn add_folder(State(api): State<Arc<Api>>, folder: String) -> Response {
-        match super::add_folder(&api, folder).await {
+        let show_id = api.pictures.borrow().show_id;
+        match super::add_folder(&api, folder, show_id).await {
+            Outcome::Stale => StatusCode::CONFLICT.into_response(),
             Outcome::Added => StatusCode::OK.into_response(),
             Outcome::Unread(unread) => {
                 (StatusCode::UNPROCESSABLE_ENTITY, unread.to_string()).into_response()

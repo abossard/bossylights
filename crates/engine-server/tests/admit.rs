@@ -650,6 +650,174 @@ fn named(reply: &Value) -> String {
     }
 }
 
+/// @SHOW-OPEN @SHOW-NEW: New clears the patch and the programmer. Open restores
+/// the saved patch, not the held intensity. In virtual time the first picture after
+/// each request shows the result.
+#[tokio::test]
+async fn the_first_picture_after_admission_shows_the_patch_and_the_hold() {
+    // The server answers Query after the preceding request completes. If it omits
+    // the picture, the refusal of null arrives in its place on this connection.
+    async fn admitted(desk: &mut Socket, request: Value, expected: &str) -> Value {
+        send(desk, &request).await;
+        send(desk, &json!("Query")).await;
+        send(desk, &Value::Null).await;
+
+        let reply = answer(desk).await;
+        if expected == "Grabbed" {
+            assert!(reply["Grabbed"]["grab"].is_object(), "{request}: {reply}");
+        } else {
+            assert_eq!(reply, expected, "{request}");
+        }
+        let mut next = answer(desk).await;
+        assert!(
+            next["Picture"].is_object(),
+            "{request}: expected Picture, got {next}"
+        );
+        assert_eq!(
+            answer(desk).await,
+            json!({"Refused": {"reason": "NotACommand"}})
+        );
+        next["Picture"].take()
+    }
+
+    // Load the garage rig without giving the server a file to save to.
+    let garage = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../e2e/garage.bossylights");
+    let (engine, mut sender, clock) =
+        engine_server::Virtual::start(Universes::new(5).unwrap()).unwrap();
+    assert_eq!(
+        engine_server::show::open(&garage, &mut sender).unwrap(),
+        engine_core::ShowFile::Kept
+    );
+    let address = common::serve_virtual(engine, sender, clock, None).await;
+    let mut desk = connect(address).await;
+
+    // Move the UV wash from 1/27 to 1/100, then hold its intensity there.
+    let change = |command: Value| json!({"Send": {"command": command}});
+    let edit = json!({"Move": {"fixture": 3, "at": {"universe": 1, "address": 100}}});
+    let moved = admitted(&mut desk, change(edit), "Accepted").await;
+    assert_eq!(moved["patch"][2]["address"], 100);
+    assert_eq!(moved["lights"], json!([]));
+    assert_eq!(moved["frame"][0][99], 0);
+
+    let hold =
+        json!({"SetIntensity": {"target": {"Fixture": {"fixture": 3}}, "intensity": 0x8080}});
+    let lit = admitted(&mut desk, change(hold), "Grabbed").await;
+    let frame = moved["state"]["frame"].as_u64().unwrap();
+    assert_eq!(lit["state"]["frame"], frame + 1);
+    assert_eq!(lit["patch"][2]["address"], 100);
+    assert_eq!(lit["lights"][0]["light"], moved["patch"][2]["first"]);
+    assert_eq!(lit["lights"][0]["intensity"], 0x8080);
+    assert_eq!(lit["frame"][0][99], 128);
+
+    let folder = tempfile::tempdir().unwrap();
+    let first = folder.path().join("Friday.bossylights");
+    let second = folder.path().join("Saturday.bossylights");
+    let saved = admitted(
+        &mut desk,
+        json!({"SaveShowAs": {"path": first}}),
+        "Accepted",
+    )
+    .await;
+    assert_eq!(saved["show"], "Kept");
+    assert_eq!(saved["patch"][2]["address"], 100);
+    assert_eq!(saved["frame"][0][99], 128);
+
+    let empty = admitted(&mut desk, json!({"NewShow": {"path": second}}), "Accepted").await;
+    assert_eq!(empty["show"], "Kept");
+    assert_eq!(empty["patch"], json!([]));
+    assert_eq!(empty["frame"][0][99], 0);
+    assert_eq!(empty["frame"][0][20], 0);
+
+    // Open restores the patch and the Mover's home value at 1/21, not the live hold.
+    let opened = admitted(&mut desk, json!({"OpenShow": {"path": first}}), "Accepted").await;
+    assert_eq!(opened["show"], "Kept");
+    assert_eq!(opened["patch"][2]["address"], 100);
+    assert_eq!(opened["frame"][0][20], 5);
+    assert_eq!(opened["frame"][0][99], 0);
+}
+
+/// @SHOW-OPEN @SHOW-RECENT: A press changes only the channel. Save as changes
+/// Recent files without a new frame. The subscriber must get both updates.
+#[test]
+fn a_subscriber_gets_the_held_channel_and_then_only_the_new_recent_files() {
+    use futures_util::StreamExt;
+    use tokio::sync::Notify;
+
+    // After publication, the idle executor has no ready watch left to take.
+    // An unfinished write still precedes the refusal on this socket.
+    async fn change(desk: &mut Socket, idle: &Notify) -> Value {
+        idle.notified().await;
+        send(desk, &Value::Null).await;
+        let message = desk.next().await.unwrap().unwrap();
+        let mut reply: Value = serde_json::from_str(message.to_text().unwrap()).unwrap();
+        assert!(
+            reply["Changed"].is_object(),
+            "expected Changed, got {reply}"
+        );
+        reply["Changed"].take()
+    }
+
+    let idle = Arc::new(Notify::new());
+    let signal = Arc::clone(&idle);
+    let runtime = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .start_paused(true)
+        .on_thread_park(move || signal.notify_waiters())
+        .build()
+        .unwrap();
+    runtime.block_on(async {
+        // A blocking task prevents Tokio from advancing its paused clock.
+        // No periodic read can publish another device search during a save.
+        let _pause = busy().await;
+        let garage = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../e2e/garage.bossylights");
+        let (engine, mut sender, clock) =
+            engine_server::Virtual::start(Universes::new(5).unwrap()).unwrap();
+        assert_eq!(
+            engine_server::show::open(&garage, &mut sender).unwrap(),
+            engine_core::ShowFile::Kept
+        );
+        let address = common::serve_virtual(engine, sender, clock, None).await;
+        let folder = tempfile::tempdir().unwrap();
+        let first = folder.path().join("Friday.bossylights");
+        let second = folder.path().join("Saturday.bossylights");
+        let save = |path: &Path| json!({"SaveShowAs": {"path": path}});
+        let mut writer = connect(address).await;
+        send(&mut writer, &save(&first)).await;
+        assert_eq!(answer(&mut writer).await, "Accepted");
+
+        let mut desk = connect(address).await;
+        send(&mut desk, &json!("Subscribe")).await;
+        send(&mut desk, &Value::Null).await;
+        let picture = answer(&mut desk).await;
+        let frame = picture["Picture"]["state"]["frame"].as_u64().unwrap();
+        let refused = json!({"Refused": {"reason": "NotACommand"}});
+        assert_eq!(answer(&mut desk).await, refused);
+
+        let set = json!({"SetChannel": {"channel": {"universe": 1, "address": 100}, "value": 91}});
+        assert_eq!(command(&mut desk, set).await, "Accepted");
+        // The inline press publishes before Accepted and sends its delta after it.
+        let held = change(&mut desk, &idle).await;
+        assert_eq!(held["state"]["frame"], frame + 1);
+        assert_eq!(
+            held["channels"],
+            json!([{"universe": 1, "address": 100, "value": 91}])
+        );
+        assert_eq!(held["frame"][0][99], 91);
+        assert_eq!(held.get("recent_files"), Some(&Value::Null));
+        assert_eq!(answer(&mut desk).await, refused);
+
+        // Save as changes Recent files without a frame. Only the writer gets Accepted.
+        send(&mut writer, &save(&second)).await;
+        assert_eq!(answer(&mut writer).await, "Accepted");
+        let saved = change(&mut desk, &idle).await;
+        assert_eq!(saved["state"]["frame"], frame + 1);
+        assert_eq!(
+            saved["recent_files"],
+            json!([first.canonicalize().unwrap()])
+        );
+    });
+}
+
 /// (what, the press, the reply's name, the bytes at 1:1 to 1:3 in the first frame after it)
 type Press = (&'static str, fn(PlayId) -> Value, &'static str, [u8; 3]);
 
@@ -753,9 +921,8 @@ fn an_edit_admitted_after_stop_is_answered_stopping_so_every_accepted_one_is_sav
             let group =
                 json!({"SetGroup": {"name": "PARs", "members": [{"Fixture": {"fixture": 1}}]}});
             assert_eq!(command(&mut a, group).await, json!("Accepted"));
-            while !std::fs::read_to_string(&file).is_ok_and(|text| text.contains("\"PARs\"")) {
-                tokio::task::yield_now().await;
-            }
+            common::wait_for_saves(&mut a).await;
+            common::saved_text(&file, "\"PARs\"");
             // A's Wave is prepared on the blocking pool, which is busy: it waits there
             let release = busy().await;
             // a name of its own: the test waits until this edit reached the pool

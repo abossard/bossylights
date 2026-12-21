@@ -18,6 +18,7 @@ use opening::{
 };
 pub use opening::{Handoff, Open, Opened, Opening};
 pub(crate) use opening::{LaneDelivery, free, recover};
+pub use show::{Replacement, ShowBase, ShowHandoff};
 
 /// Who sends: one per connection ([`Sender::hand`]), and the engine's own. What a hand
 /// holds is its own, and goes in the next frame once the hand drops
@@ -117,8 +118,7 @@ pub struct Sender {
     shared: Arc<Shared>,
     free: Thread,
     clock: Clock,
-    /// Bounds for devices brought through the attachment door (tests only).
-    #[cfg(any(test, feature = "test-support"))]
+    /// Bounds for a new project and patch.
     universes: Universes,
 }
 
@@ -180,6 +180,11 @@ pub(crate) enum Brings {
     Nothing,
     /// An opened device on its own thread, for `Attach`.
     Device(LaneDelivery),
+    /// Take a live device from another output or universe, with the same frame size.
+    Reuse {
+        from: OutputNumber,
+        span: Span,
+    },
     /// An accepted route change to the same adapter, in its new lane.
     Reroute(LaneDelivery, bool),
     /// Tell the opener when prior attachments passed the tick and reclaimer.
@@ -1339,7 +1344,6 @@ impl Sender {
             shared,
             free,
             clock,
-            #[cfg(any(test, feature = "test-support"))]
             universes,
         };
         (sender, kept)
@@ -1795,9 +1799,7 @@ impl Sender {
             }
             Change::ReleaseAll => {
                 self.push(EngineCommand::ReleaseAll, Brings::Nothing)?;
-                self.forget(|_| true);
-                self.grabs.clear();
-                self.grabs.sent(self.sent, None);
+                self.released_all();
                 Begun::Queued
             }
             Change::ReleaseProperty {
@@ -2616,6 +2618,12 @@ impl Sender {
         }
     }
 
+    fn released_all(&mut self) {
+        self.forget(|_| true);
+        self.grabs.clear();
+        self.grabs.sent(self.sent, None);
+    }
+
     fn forget(&mut self, ends: impl Fn(&Live) -> bool) {
         for slot in &mut self.plays {
             if slot.as_ref().is_some_and(&ends)
@@ -2952,24 +2960,16 @@ impl Sender {
                 };
                 self.push(command, brings)?;
                 Ok(previous.as_ref().map(|previous| {
-                    let unfinished_wake = self.shared.published();
-                    if unfinished_wake.is_none() {
-                        previous.publish();
-                    }
-                    Handoff {
-                        stopped: false,
-                        previous: Some(previous.clone()),
-                        next: Some(Recovery {
+                    self.handoff(
+                        previous.clone(),
+                        Recovery {
                             output,
                             kind,
                             open,
                             lane: next,
-                        }),
-                        retry: self.retry.clone(),
+                        },
                         old,
-                        shared: Arc::clone(&self.shared),
-                        unfinished_wake,
-                    }
+                    )
                 }))
             });
         let event = if sent.is_ok() {
@@ -2983,6 +2983,23 @@ impl Sender {
         };
         self.project = self.project.update(event)?.0;
         sent
+    }
+
+    /// The switch is in the FIFO. Fence the last old frame before starting the drain.
+    fn handoff(&self, previous: lane::Control, next: Recovery, old: lane::OldDevice) -> Handoff {
+        let unfinished_wake = self.shared.published();
+        if unfinished_wake.is_none() {
+            previous.publish();
+        }
+        Handoff {
+            stopped: false,
+            previous: Some(previous),
+            next: Some(next),
+            retry: self.retry.clone(),
+            old,
+            shared: Arc::clone(&self.shared),
+            unfinished_wake,
+        }
     }
 
     /// Attaches a test device which takes every channel in the wire run. Tests only:
@@ -3249,6 +3266,17 @@ impl Sender {
         Ok(())
     }
 
+    /// A refused chunk can own devices. Never wait for them to close under the front.
+    fn refuse_chunk<T>(
+        commands: Vec<(EngineCommand, Brings)>,
+        reason: Refusal,
+    ) -> Result<T, Refusal> {
+        for (_, brings) in commands {
+            free_elsewhere(brings);
+        }
+        Err(reason)
+    }
+
     /// Queues `commands` in one chunk, in order: the tick takes all of them in one wake.
     /// The programmer lets go of `released` in the same chunk, after them (M12): their
     /// holds are booked already, so they add no work to the check. All or nothing: with
@@ -3263,20 +3291,14 @@ impl Sender {
             .map(|(command, brings)| self.needs(*command, brings))
             .collect();
         let adds = needs.iter().filter(|needs| needs.adds).count();
-        let refuse = |commands: Vec<(EngineCommand, Brings)>, reason| {
-            for (_, brings) in commands {
-                free_elsewhere(brings);
-            }
-            Err(reason)
-        };
         let places = commands.len() + usize::from(!released.is_empty());
         if let Err(reason) = self.room(places, adds) {
-            return refuse(commands, reason);
+            return Self::refuse_chunk(commands, reason);
         }
         let at = self.clock.now();
         let chunk = match self.commands.write_chunk_uninit(places, &self.shared.life) {
             Ok(chunk) => chunk,
-            Err(reason) => return refuse(commands, reason),
+            Err(reason) => return Self::refuse_chunk(commands, reason),
         };
         let sets: Option<Changes> = (!released.is_empty()).then(|| {
             self.grabs
@@ -3365,8 +3387,9 @@ impl Sender {
         // its start on, so a release takes no more of the queue back: it needs only a
         // place in the command queue. (ReleaseAll and Rules: their plays go back through
         // `forget`, kept the same way.)
-        let device =
-            sends_back && changes.is_some_and(|output| self.project.output(output).is_some());
+        let device = sends_back
+            && changes
+                .is_some_and(|output| self.lanes.get(output.slot()).is_some_and(Option::is_some));
         let back = if let EngineCommand::Start { play, .. } = command {
             self.plays.get(play.slot()).is_some_and(Option::is_some)
         } else {
@@ -3387,7 +3410,9 @@ impl Sender {
         } else {
             removes.then_some(None)
         };
-        let generation = if !removes && (sends_back || matches!(brings, Brings::Nothing)) {
+        let generation = if !removes
+            && (sends_back || matches!(brings, Brings::Nothing | Brings::Reuse { .. }))
+        {
             Generation::Next {
                 cutover: matches!(brings, Brings::Reroute(_, _)),
             }
@@ -3423,14 +3448,10 @@ impl Sender {
             && let Some(generation) = self.generations.get_mut(output.slot())
             && let Some(prior) = self.previous_outputs.get_mut(output.slot())
         {
-            *prior = self
-                .project
-                .output(output)
-                .filter(|_| cutover)
-                .map(|_| PriorOutput {
-                    number: output,
-                    generation: *generation,
-                });
+            *prior = cutover.then_some(PriorOutput {
+                number: output,
+                generation: *generation,
+            });
             *generation = generation.wrapping_add(1);
         }
         if needs.back != Back::Nothing {

@@ -170,10 +170,12 @@ impl Ticker {
         output: OutputNumber,
         (outcome, watch): (Outcome, Watch),
         at: Duration,
-        generation: u64,
+        prefix: lane::Prefix,
     ) {
         let slot = output.slot();
-        let current = generation == self.generation(slot);
+        // A show can move a lane with a frame still in flight. Its status, counters
+        // and lateness count, but only its own attachment counts presses and outages.
+        let current = prefix.attachment == (slot, self.generation(slot));
         let before = self.state.attached_output(output).map(Output::connection);
         self.update(EngineCommand::Sent {
             output,
@@ -190,6 +192,12 @@ impl Ticker {
             && let Some(health) = self.health.get_mut(slot)
         {
             health.outages = health.outages.wrapping_add(1);
+        }
+        if current
+            && outcome == Outcome::Accepted
+            && let Some(place) = self.staged.iter_mut().find(|place| place.is_none())
+        {
+            *place = Some(Accepted { output, prefix, at });
         }
     }
 
@@ -532,11 +540,14 @@ impl Ticker {
                     (_, Brings::Reroute(_, _) | Brings::Probe(_)) => {}
                     (command, _) => self.apply(command),
                 }
-                if let EngineCommand::Attach { output, .. } = sent.command
-                    && let Some(action) = wake_actions.get_mut(output.slot())
-                {
+                if let EngineCommand::Attach { output, .. } = sent.command {
                     match &sent.brings {
-                        Brings::Device(delivery) => *action = delivery.lane.wake_action(),
+                        Brings::Device(delivery) => {
+                            if let Some(action) = wake_actions.get_mut(output.slot()) {
+                                *action = delivery.lane.wake_action();
+                            }
+                        }
+                        Brings::Reuse { from, .. } => wake_actions.swap(from.slot(), output.slot()),
                         Brings::Nothing
                         | Brings::Reroute(_, _)
                         | Brings::Probe(_)
@@ -912,6 +923,17 @@ impl Ticker {
                 let _ = self.retired.push(Retired::Probe(probe));
                 return;
             }
+            Brings::Reuse { from, span } => {
+                if let EngineCommand::Attach { output, .. } = command {
+                    self.devices.swap(from.slot(), output.slot());
+                    if let Some(Some(lane)) = self.devices.get_mut(output.slot()) {
+                        lane.move_run(span);
+                    }
+                    self.carried.attached(output.slot(), true);
+                    self.attached(output.slot());
+                }
+                return;
+            }
             Brings::Nothing => {
                 if let EngineCommand::Attach { output, .. } = command {
                     self.carried.attached(output.slot(), true);
@@ -1123,7 +1145,7 @@ impl Ticker {
         let frame = self.channels.values();
         let prefix = lane::Prefix {
             presses: self.carried.presses.total,
-            generation,
+            attachment: (slot, generation),
         };
         let handed = lane.hand(frame, output.deadline(), next, prefix);
         if handed != lane::Hand::Full {
@@ -1159,7 +1181,7 @@ impl Ticker {
                 );
             } else {
                 self.late(slot, at.saturating_sub(due));
-                self.sent(number, (outcome, Watch::Unwatched), at, prefix.generation);
+                self.sent(number, (outcome, Watch::Unwatched), at, prefix);
             }
         }
     }
@@ -1198,24 +1220,7 @@ impl Ticker {
                 self.late(slot, sent.at.saturating_sub(sent.due));
                 // A watched lane's failed frame is a lost device, even if it had only
                 // dropped frames before (core's Status::after).
-                self.sent(
-                    output,
-                    (sent.outcome, watch),
-                    sent.at,
-                    sent.prefix.generation,
-                );
-                // Reconfiguration can keep the lane with an old frame still in flight:
-                // its status, counters and lateness count, its presses and outage not.
-                if sent.outcome == Outcome::Accepted
-                    && sent.prefix.generation == self.generation(slot)
-                    && let Some(place) = self.staged.iter_mut().find(|place| place.is_none())
-                {
-                    *place = Some(Accepted {
-                        output,
-                        prefix: sent.prefix,
-                        at: sent.at,
-                    });
-                }
+                self.sent(output, (sent.outcome, watch), sent.at, sent.prefix);
             }
         }
     }

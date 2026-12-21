@@ -1,5 +1,8 @@
 //! From the unit tests of `output`, through the public API.
 
+#[path = "../../outputs/tests/common/stream_kind.rs"]
+mod stream_kind;
+
 use engine_core::*;
 use std::num::NonZeroU16;
 
@@ -26,4 +29,38 @@ fn a_run_takes_its_universes_of_the_frame() {
         assert_eq!(run.count(), count, "{first}, {count}");
         assert_eq!(taken, expected, "{first}, {count}, a frame of {there}");
     }
+}
+
+/// @SHOW-OPEN: The LED Matrix moves from Output 1 to Output 2. Until the longer
+/// run is visible, the picture of Output 2 must describe the original run.
+#[test]
+fn a_moved_output_restores_the_receivers_run_from_the_previous_show() {
+    let [first, second] = [1, 2].map(|n| OutputNumber::try_from(n).unwrap());
+    let kind = stream_kind::with_color(TEST_STREAM_KIND, Color::Rgbw);
+    let show = |output, count| {
+        let command = Command::SetOutput {
+            output,
+            kind,
+            universes: RunNumbers { first: 2, count },
+            rate: None,
+        };
+        let project = Project::new(Universes::new(5).unwrap());
+        let (opening, _) = project.update(ProjectEvent::Client(command)).unwrap();
+        opening
+            .update(ProjectEvent::Opened { output, kind })
+            .unwrap()
+            .0
+    };
+    let previous = show(first, 1);
+    let next = show(second, 4);
+    let pending = next.with_previous_output(second, &previous, first);
+    assert_eq!(pending.output(second), next.output(second));
+    let (restored, _) = pending
+        .update(ProjectEvent::Restore { output: second })
+        .unwrap();
+    assert_eq!(restored.output(first), None);
+    assert_eq!(restored.output(second), previous.output(first));
+    assert!(restored.streams(2, 2));
+    assert!(!restored.streams(2, 5));
+    assert!(next.streams(2, 5));
 }
