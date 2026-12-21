@@ -74,9 +74,9 @@ flowchart TD
     scout --> size_item
     scout --> write_tests
     size_item --> write_tests
-    change_locked_tests -.->|"test item, repair"| write_tests
     write_tests -->|"test item"| review
     change_locked_tests -->|"test item"| review
+    change_locked_tests -.->|"test item, repair"| write_tests
     write_tests --> write_code
     write_tests --> review
     change_locked_tests -->|"mutants"| check
