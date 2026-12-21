@@ -1,1 +1,5 @@
 FR11 Recover a show, DP11 Automatic copies: the desk keeps copies of the last 10 states of each show as it saves changes. Open a copy and play its cue to check the DMX output of that state. (Q45)
+
+Keep the ten latest distinct saved states, including the newest successful save. A refusal, a failed write and a retry of an unchanged state must not displace an earlier good copy. Recover into a fresh file. Protect the original and the copy against later autosaves. Use separate storage for copies. Keep the histories of two shows with the same file name separate. Keep the existing checks of the names and bytes in the show folder. Isolate the working directory of each test engine and the storage for its copies. A test must never write to personal storage or to the checkout because of an invalid relative path. (D3, 2026-12-21)
+
+Use the test support of SHOW-OPEN for each save. Wait for the normal writer and then check the file and the copy. Never trigger a manual save to prove autosave. Keep all existing actions and checks. See `harness/out/show-copies-study/scout.md` for the proposed workflow. (owner, 2026-12-21)
