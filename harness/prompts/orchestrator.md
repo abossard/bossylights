@@ -20,6 +20,7 @@ A block
 - When a standing rule of `DECISIONS.md` applies, do its command, and write the rule and the command into "Answer" of the entry. The commands are in the entry.
 
 Engine processes
+- Keep manual Cargo builds and test runs separate from the script. They use the same engine in `target/debug/`. A test build can replace the engine that the browser tests start.
 - You may always stop a Bossylights engine process (`bossylights-engine`), for example one that holds the engine slot or a port that a test run needs. Say in your report which process you stopped and why (owner, 2026-12-19).
 
 Hand over

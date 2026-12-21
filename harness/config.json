@@ -106,7 +106,7 @@
   "rustFormat": "rustfmt --edition 2024 {files}",
   "mutants": {
     "list": "cargo mutants --list --in-diff {diff}",
-    "run": "cargo mutants --in-place --in-diff {diff} --timeout-multiplier 5 -o {out}",
+    "run": "cargo mutants --in-place --in-diff {diff} --timeout-multiplier 2 -o {out}",
     "ui": "npx playwright test {files} --grep \"{tags}\"",
     "attempts": 3
   },

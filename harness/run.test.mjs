@@ -3,7 +3,7 @@
 
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { test } from "node:test";
@@ -139,7 +139,7 @@ const specs = files.map((f) => {
   const tags = lines.filter((l) => l.startsWith('"')).join(" ").match(/@[A-Za-z0-9-]+/g) ?? [];
   const once = lines.includes("ONCE") && !existsSync(".once");
   if (once) writeFileSync(".once", "");
-  const mutated = existsSync("crates/rig/src/lib.rs") ? readFileSync("crates/rig/src/lib.rs", "utf8") : "";
+  const mutated = ["crates/rig/src/lib.rs", "crates/outputs/src/lib.rs"].filter(existsSync).map((f) => readFileSync(f, "utf8")).join("\\n");
   const mutant = /^mutated (\\S+)/m.exec(mutated)?.[1];
   if (mutant || (mutated && process.argv.length === 2)) writeFileSync("harness/out/ui-mutants", (mutant ?? "full") + "\\n", { flag: "a" });
   const missing = lines.filter((l) => !l.startsWith('"') && !l.startsWith("//") && l !== "ONCE" && l !== "HANG" && (l.startsWith("ui ") ? mutated.includes("mutated " + l.slice(3)) : !existsSync(l)));
@@ -185,12 +185,14 @@ if (fails) {
 // A source file with the line HANG gets the mark of a mutation, and the run waits. The file harness/out/broken makes the tests fail with no mutation.
 const MUTANTS = `
 import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
-const args = process.argv.slice(2), include = [], exclude = [], paths = [];
+import { matchesGlob } from "node:path";
+const args = process.argv.slice(2), include = [], exclude = [], files = [], paths = [];
 for (let i = 0; i < args.length; i++) {
   const a = args[i], flag = a.split("=")[0];
-  if (["--re", "-F", "--exclude-re", "-E"].includes(flag)) {
+  if (["--re", "-F", "--exclude-re", "-E", "--file"].includes(flag)) {
     const pattern = a.includes("=") ? a.slice(flag.length + 1) : args[++i];
-    (flag === "--re" || flag === "-F" ? include : exclude).push(new RegExp(pattern));
+    if (flag === "--file") files.push(pattern);
+    else (flag === "--re" || flag === "-F" ? include : exclude).push(new RegExp(pattern));
   } else if (!a.startsWith("-")) paths.push(a);
 }
 const [diff, out] = paths;
@@ -202,10 +204,12 @@ for (const line of readFileSync(diff, "utf8").split("\\n")) {
   const m = /^\\+mutant (\\S+)$/.exec(line);
   if (m && !config.includes(m[1])) names.push(file + ":" + (names.length + 1) + ":1: replace " + m[1]);
 }
-names = names.filter((name) => (!include.length || include.some((p) => p.test(name))) && !exclude.some((p) => p.test(name)));
+const word = (name) => name.split("replace ")[1];
+if (files.length) names = names.filter((name) => files.some((p) => matchesGlob(name.split(":")[0], p)));
+// cargo-mutants 27.1.0 ignores --re for a field deletion but respects --file.
+names = names.filter((name) => (word(name) === "field" || !include.length || include.some((p) => p.test(name))) && !exclude.some((p) => p.test(name)));
 if (args.includes("--list")) { console.log(names.join("\\n")); process.exit(0); }
 if (args.includes("--iterate")) throw new Error("--iterate omits timeouts");
-const word = (name) => name.split("replace ")[1];
 writeFileSync("harness/out/selection.jsonl", JSON.stringify(names.map(word).sort()) + "\\n", { flag: "a" });
 if (existsSync("harness/out/broken")) { console.log("FAILED   Unmutated baseline"); process.exit(4); }
 const hang = [...new Set(names.map((n) => n.split(":")[0]))].find((f) => readFileSync(f, "utf8").includes("HANG"));
@@ -1201,6 +1205,32 @@ const steps = [
       log: [/reused 2\b/, /timeouts? [12]\b/],
       file: ["crates/rig/src/lib.rs", "mutant flip\nmutant glow\nmutant slow\nmutant fade\nmutant drop\nchanged\n"],
     },
+    {
+      name: "mutation selection: each crate gets its own baseline and only the survivor runs after a new async test in an existing target",
+      spec: { "e2e/workflows/first.spec.ts": 'impl-FIRST\nui field\nui flip\n"@FIRST"', "crates/rig/tests/kill.rs": "#[test]\nfn starts_ready() {\n    assert!(rig::is_ready());\n}\n" },
+      code: { "crates/outputs/src/lib.rs": "mutant field\n", "crates/rig/src/lib.rs": "mutant flip\nmutant drop\n" },
+      then: [
+        { want: { phase: "change-locked-tests" }, files: { "crates/rig/tests/kill.rs": "#[test]\nfn starts_ready() {\n    assert!(rig::is_ready());\n}\n\n/// The rig keeps the first frame.\n#[tokio::test]\nasync fn keeps_first_frame() {\n    assert!(!rig::frame_dropped().await);\n}\n" } },
+        { want: { phase: "review" }, answer: pass.answer },
+        { want: { result: "done" } },
+      ],
+      selection: [["field"], ["drop", "flip"], ["drop"]],
+      reports: ["crates/outputs/src/lib.rs", "crates/rig/src/lib.rs"],
+      log: [/selected 1, reused 2\b/, /mutants 3, caught 1, caught by UI tests 2, survived 0,/],
+    },
+    {
+      name: "mutation selection: the UI checks the field deletion again with the survivor in its file and the other file keeps its result",
+      spec: { "e2e/workflows/first.spec.ts": 'impl-FIRST\nui field\n"@FIRST"', "crates/rig/tests/levels.rs": "#[test]\nfn flips_the_value() {\n    assert!(rig::flip());\n}\n" },
+      code: { "crates/rig/src/lib.rs": "mutant field\nmutant drop\n", "crates/rig/src/levels.rs": "mutant flip\n" },
+      then: [
+        { want: { phase: "change-locked-tests" }, files: { "crates/rig/tests/frames.rs": "#[test]\nfn keeps_the_frame() {\n    assert!(!rig::frame_dropped());\n}\n" } },
+        { want: { phase: "review" }, answer: pass.answer },
+        { want: { result: "done" } },
+      ],
+      selection: [["drop", "field", "flip"], ["drop", "field"]],
+      ui: [["drop", "field"], ["field"]],
+      log: [/selected 2, reused 1\b/, /mutants 3, caught 2, caught by UI tests 1, survived 0,/],
+    },
     ...["drop", "slow"].map((word) => ({
       name: word === "slow" ? "mutation selection: an interrupted round with no survivor repeats the timeout and the missing mutation"
         : "mutation selection: an incomplete outcomes.json keeps the time limit and repeats the missing mutation until a test catches it",
@@ -1241,6 +1271,7 @@ const steps = [
       config: { timeoutMinutes: { mutants: 0.05 } },
       code: { "crates/rig/src/lib.rs": "mutant flip\nHANG\n" },
       then: [{ want: { phase: "review" } }],
+      prompt: ["review", /\b[Ii]nconclusive\b[\s\S]*?^- crates\/rig\/src\/lib\.rs:1:1: replace flip$/m],
       log: [/mutants: crates\/rig\/src\/lib\.rs goes back to its content before the mutation run\n/, /FIRST mutants: mutants 1, caught 0, caught by UI tests 0, survived 0, unviable 0, equivalent 0, minutes 0, W 0k, stopped at the time limit of 0\.05 minutes\n/],
       file: ["crates/rig/src/lib.rs", "mutant flip\nHANG\n"],
     },
@@ -1272,7 +1303,21 @@ const steps = [
         assert.equal(runs.shift(), "", "the full suite runs before the first UI mutation");
         assert.deepEqual(runs.map((run) => run.trim().split("\n").sort()), c.ui);
       }
-      if (c.iterate === false) assert.doesNotMatch(JSON.parse(readFileSync(join(HERE, "config.json"), "utf8")).mutants.run, /--iterate/, "--iterate omits timeouts");
+      if (c.reports) {
+        const dir = join(r.root, "harness/out/FIRST");
+        const reports = readdirSync(dir, { recursive: true }).filter((f) => f.endsWith("/mutants.out/outcomes.json"));
+        assert.deepEqual(reports.map((f) => {
+          const [o] = JSON.parse(readFileSync(join(dir, f), "utf8")).outcomes;
+          const diff = readFileSync(join(dir, dirname(f), o.diff_path), "utf8");
+          assert.ok(diff.startsWith(`--- ${o.scenario.Mutant.file}\n`));
+          return o.scenario.Mutant.file;
+        }).sort(), c.reports);
+      }
+      if (c.iterate === false) {
+        const run = JSON.parse(readFileSync(join(HERE, "config.json"), "utf8")).mutants.run;
+        assert.doesNotMatch(run, /--iterate/, "--iterate omits timeouts");
+        assert.equal(run, "cargo mutants --in-place --in-diff {diff} --timeout-multiplier 2 -o {out}", "Only the tests get a time limit from the baseline.");
+      }
       assert.ok(!existsSync(join(r.root, "harness/out/mutants-guard.json")), "no guard of a mutation run stays");
     },
   })),

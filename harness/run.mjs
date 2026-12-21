@@ -320,7 +320,8 @@ function sh(command, { cwd, env } = {}) {
 const WATCH = `
 const { execFileSync, spawn } = require("node:child_process");
 const { loadavg } = require("node:os");
-const [command, silentMs, timeoutMs] = process.argv.slice(1);
+const [command, silentMs, timeoutMs, reportPath] = process.argv.slice(1);
+const started = Date.now();
 const child = spawn(command, { shell: true, detached: true, stdio: ["ignore", "pipe", "pipe"] });
 const tree = () => {
   const rows = execFileSync("ps", ["-A", "-o", "pid=,ppid="], { encoding: "utf8" }).trim().split("\\n").map((l) => l.trim().split(/\\s+/).map(Number));
@@ -338,8 +339,26 @@ const stop = (code) => {
   setTimeout(() => { end(); setTimeout(() => { flush(); process.exit(code); }, 1000); }, 30000).unref();
 };
 const arm = () => { clearTimeout(timer); timer = setTimeout(() => stop(124), Number(silentMs)); };
-setTimeout(() => stop(125), Number(timeoutMs)).unref();
-arm();
+// A batch may take hours. Only a new outcome of this run extends its guard. Test output does not.
+let completed = 0;
+const expired = () => {
+  if (reportPath) {
+    try {
+      const { readFileSync, statSync } = require("node:fs");
+      const written = statSync(reportPath).mtimeMs;
+      const report = JSON.parse(readFileSync(reportPath, "utf8"));
+      const left = Math.ceil(written + Number(timeoutMs) - Date.now());
+      if (Date.parse(report.start_time) >= started && report.outcomes.length > completed && left > 0) {
+        completed = report.outcomes.length;
+        timer = setTimeout(expired, Math.min(left, Number(timeoutMs)));
+        return;
+      }
+    } catch {}
+  }
+  stop(125);
+};
+setTimeout(expired, Number(timeoutMs)).unref();
+if (!reportPath) arm();
 // The runner writes whole lines. After the line of a failed test (the list reporter of Playwright: "✘", cargo test: "... FAILED"), it writes the load average of the computer.
 const FAILED = /^\\s*✘ |^test \\S+ \\.\\.\\. FAILED$/;
 const rest = new Map();
@@ -349,14 +368,14 @@ const write = (s, d) => {
   for (const line of text.slice(0, cut).split("\\n").slice(0, -1)) process.stdout.write(line + "\\n" + (FAILED.test(line) ? "The load average of the computer (1, 5, 15 min) at this failure: " + loadavg().map((n) => n.toFixed(2)).join(" ") + "\\n" : ""));
 };
 const flush = () => { for (const text of rest.values()) process.stdout.write(text); rest.clear(); };
-for (const s of [child.stdout, child.stderr]) { s.setEncoding("utf8"); s.on("data", (d) => { write(s, d); if (!stopped) arm(); }); }
+for (const s of [child.stdout, child.stderr]) { s.setEncoding("utf8"); s.on("data", (d) => { write(s, d); if (!stopped && !reportPath) arm(); }); }
 child.on("close", (code) => { clearTimeout(timer); flush(); if (stopped) end(); process.exit(stopped || (code ?? 1)); });
 `;
 
 /** Run a test run. `silent` is true when it printed no output for `silentMs`, and `timedOut` when it passed `timeoutMs`. `code` is its exit code. */
-function watch(command, { cwd, env, silentMs, timeoutMs }) {
+function watch(command, { cwd, env, silentMs, timeoutMs, reportPath = "" }) {
   const started = Date.now();
-  const r = spawnSync(process.execPath, ["-e", WATCH, command, String(silentMs), String(timeoutMs)], { cwd, encoding: "utf8", env: { ...process.env, ...env }, maxBuffer: 256 * 1024 * 1024 });
+  const r = spawnSync(process.execPath, ["-e", WATCH, command, String(silentMs), String(timeoutMs), reportPath], { cwd, encoding: "utf8", env: { ...process.env, ...env }, maxBuffer: 256 * 1024 * 1024 });
   return { ok: r.status === 0, code: r.status, out: r.stdout ?? "", seconds: Math.round((Date.now() - started) / 1000), silent: r.status === 124, timedOut: r.status === 125 };
 }
 
@@ -672,7 +691,7 @@ function makeHarness(root) {
     if (!diff.ok || (old && !old.ok)) return false;
     const lines = old?.out.split("\n"), hunks = diff.out.split(/^@@ -/m).slice(1);
     const cases = file.endsWith(".rs")
-      ? /^\n*(?:(?:\/\/.*\n)*#\[test\]\s+fn \w+\(\)(?: -> [^\n{]+)? \{(?:[^{}\n]*|\n(?:[ \t].*\n|\n)*)\}\n+)+$/
+      ? /^\n*(?:(?:\/\/.*\n)*(?:#\[test\]\s+fn|#\[tokio::test\]\s+async fn) \w+\(\)(?: -> [^\n{]+)? \{(?:[^{}\n]*|\n(?:[ \t].*\n|\n)*)\}\n+)+$/
       : /^\n*(?:(?:\/\/.*\n)*test\([^;\n]+=> \{\n(?:[ \t].*\n|\n)*\}\);\n+)+$/;
     return hunks.length > 0 && hunks.every((hunk) => {
       const h = hunk.slice(hunk.indexOf("\n") + 1);
@@ -725,7 +744,7 @@ function makeHarness(root) {
     const changes = git(`diff HEAD -- ${files.map(quote).join(" ")}`);
     if (!changes.ok) throw new Error(`Cannot make the diff for the mutation tests.\n${changes.out}`);
     writeFileSync(diff, changes.out);
-    const fill = (command) => command.replace("{diff}", () => quote(diff)).replace("{out}", () => quote(dir));
+    const fill = (command, folder = dir) => command.replace("{diff}", () => quote(diff)).replace("{out}", () => quote(folder));
     // The equivalent mutants: the exclude list in .cargo/mutants.toml takes them out of the list.
     const names = (extra) => {
       const r = sh(`${fill(config.mutants.list)}${extra}`, { cwd: root, env });
@@ -741,14 +760,22 @@ function makeHarness(root) {
         if (["caught", "caughtUi", "unviable"].includes(result)) results.set(name, result);
       }
     }
-    const ms = config.timeoutMinutes.mutants * 60_000, result = join(dir, "mutants.out"), reportPath = join(result, "outcomes.json");
-    const run = (selected, started) => {
-      let command = fill(config.mutants.run);
+    // cargo-mutants measures one baseline for all selected crates. Each command needs only the tests of its own crate.
+    const ms = config.timeoutMinutes.mutants * 60_000, crateOf = (name) => name.split("/")[1];
+    const separate = new Set(files.map(crateOf)).size > 1;
+    const sourceOf = (name) => name.split(":")[0];
+    const run = (crate, selected) => {
+      const folder = separate ? join(dir, "crates", crate) : dir;
+      const result = join(folder, "mutants.out"), reportPath = join(result, "outcomes.json");
+      mkdirSync(folder, { recursive: true });
+      let command = fill(config.mutants.run, folder);
       if (selected.length < kept.length) {
+        for (const file of new Set(selected.map(sourceOf))) command += ` --file ${quote(file)}`;
         const pattern = selected.map((name) => name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join("|");
         command += ` --re ${quote(`^(?:${pattern})$`)}`;
       }
-      const { r, restored } = withMutants(files, () => watch(command, { cwd: root, env, silentMs: ms, timeoutMs: ms }));
+      const started = Date.now();
+      const { r, restored } = withMutants(files, () => watch(command, { cwd: root, env, silentMs: ms, timeoutMs: ms, reportPath }));
       writeFileSync(join(out, "gate.log"), `$ ${command}\n${r.out}\n`, { flag: "a" });
       const stopped = r.silent || r.timedOut;
       if (r.code === 4) return { failed: `ERROR: the tests of the crates that the item changes fail with no mutation. The full output is in harness/out/gate.log.\n${tail(r.out, 30)}` };
@@ -769,12 +796,25 @@ function makeHarness(root) {
         if (Object.hasOwn(status, o.summary)) results.set(name, status[o.summary]);
         if (o.summary === "MissedMutant") missed.push(o);
       }
-      return { stopped: stopped || (missed.length > 0 && uiCatches(id, result, missed, results, started + ms)) };
+      return { stopped: stopped || (missed.length > 0 && uiCatches(id, result, missed, results, ms)) };
     };
     const withResult = (status) => kept.filter((name) => results.get(name) === status);
     for (let attempt = 0; ; attempt++) {
+      // cargo-mutants 27.1.0 can emit field deletions even when no name matches.
+      // Include those of the selected files in the actual work and recheck their results.
+      if (results.size) {
+        const pending = new Set(withResult(undefined).map(sourceOf));
+        if (pending.size) {
+          for (const name of names(" --re '^$'")) if (pending.has(sourceOf(name))) results.delete(name);
+        }
+      }
       const selected = withResult(undefined), reused = results.size, started = Date.now();
-      const { stopped, failed } = selected.length ? run(selected, started) : {};
+      let stopped = false, failed;
+      for (const [crate, names] of Map.groupBy(selected, crateOf)) {
+        if (!files.some((f) => crateOf(f) === crate)) throw new Error("Unknown crate in mutation selection.");
+        ({ stopped, failed } = run(crate, names));
+        if (stopped || failed) break;
+      }
       const survived = withResult("survived"), noUi = withResult("noUi"), missing = withResult(undefined);
       const crate = withResult("timeout"), ui = withResult("timeoutUi"), timedOut = [...crate, ...ui];
       log(`${id} mutation selection: selected ${selected.length}, reused ${reused}, timeouts ${timedOut.length} (crate ${crate.length}, UI ${ui.length}), missing ${missing.length}, without UI results ${noUi.length}`);
@@ -790,12 +830,11 @@ function makeHarness(root) {
 
   /** The mutants that the UI tests of the item catch: the tests with the tag of the item or of its parent. For each mutant, the script applies its diff
    * in this checkout, runs these tests, and gives the file its content back. A run that ends at the time limit of the mutation tests stops the check. */
-  function uiCatches(id, result, missed, results, deadline) {
+  function uiCatches(id, result, missed, results, timeoutMs) {
     const tags = [...new Set([id, parentOf(id)])], files = [...new Set(tags.flatMap(testFiles))];
     if (!config.mutants.ui || !files.length) return false;
     const command = withFiles(config.mutants.ui.replace("{tags}", `(${tags.map((t) => `@${t}`).join("|")})(?![A-Z0-9-])`), files);
     for (const o of missed) {
-      if (deadline <= Date.now()) return true;
       const { name, file } = o.scenario.Mutant;
       results.delete(name);
       if (!o.diff_path) continue;
@@ -803,7 +842,7 @@ function makeHarness(root) {
         const applied = sh(`patch --quiet ${quote(file)} ${quote(join(result, o.diff_path))}`, { cwd: root });
         if (!applied.ok) throw new Error(`Cannot apply ${name}.\n${applied.out}`);
         if (config.results) rmSync(join(root, config.results), { force: true });
-        return watch(command, { cwd: root, silentMs: config.timeoutMinutes.silent * 60_000, timeoutMs: deadline - Date.now() });
+        return watch(command, { cwd: root, silentMs: config.timeoutMinutes.silent * 60_000, timeoutMs });
       });
       writeFileSync(join(out, "gate.log"), `$ ${command} (mutant ${name})\n${r.out}\n`, { flag: "a" });
       const specs = reportSpecs();
@@ -1030,6 +1069,7 @@ function makeHarness(root) {
       if (m?.failed) [why, cause] = [m.failed, "gate-suite"];
       if (why && rework(id) && cause !== "guard") return block(s, `A test fails, and this item must keep the behavior. The owner decides.\n${why}`);
       if (why) return retry(why, "write-code", cause);
+      const timeouts = m?.timedOut.length ? ["These mutation results are inconclusive. The tests timed out.", ...m.timedOut.map((name) => `- ${name}`)] : [];
       if (m?.survived.length || m?.noUi.length || (m?.missing.length && m.timedOut.length)) {
         // The test agent adds tests and keeps each check of each locked test (CHECK-GUARD). Then the script checks the code again.
         s.checks = Object.fromEntries(Object.keys(s.lockText ? JSON.parse(s.lockText) : {}).filter((f) => has(f)).map((f) => [f, checks(read(f))]));
@@ -1038,15 +1078,17 @@ function makeHarness(root) {
           ...m.timedOut.map((n) => `- ${n}`), "The script has no result for these mutants:", ...m.missing.map((n) => `- ${n}`),
           "Check the tests that timed out. Do not change the code. The script runs both groups again after your step."].join("\n"), "change-locked-tests", "mutants");
         return retry(["ERROR: the mutation tests found changes that the crate tests miss. A mutant is one small change of the code.",
+          ...timeouts,
           ...(m.survived.length ? ["The tests of its crate and the UI tests of the item pass with each of these mutants:", ...m.survived.map((n) => `- ${n}`)] : []),
           ...(m.noUi.length ? ["The crate tests pass, but the script has no UI test result for these mutants:", ...m.noUi.map((n) => `- ${n}`)] : []),
-          `The change of each mutant is in harness/out/${id}/mutants.out/diff/.`,
+          `The change of each mutant is in harness/out/${id}/mutants.out/diff/ or, for several crates, harness/out/${id}/crates/<crate>/mutants.out/diff/.`,
           "For each mutant, add a module test at the public API of its crate in `crates/<crate>/tests/` that fails with the mutant.",
           "If no input can show the change, because the mutant gives the same answer for each input, add a line for it to `exclude_re` in `.cargo/mutants.toml`, with a comment line above it that gives the reason. The review checks each reason.",
           "Do not change the code. Do not run cargo mutants: the script runs the mutation tests again after your step."].join("\n"), "change-locked-tests", "mutants");
       }
       if (m?.missing.length) return block(s, `The mutation tests still have no result for these mutants:\n${m.missing.join("\n")}`);
-      return toReview({ gateSeconds, feedback: ["The build agent made the change.", flakyLine(s.flaky),
+      return toReview({ gateSeconds, feedback: ["The build agent made the change.", flakyLine(s.flaky), ...timeouts,
+        timeouts.length ? "A timeout gives no proof that a test catches a mutant. Check the cause and the evidence for each affected operation under blocker 3." : null,
         rework(id) ? "The item is a re-implementation: it keeps the behavior. Its write-tests step only added checks and tags, and its write-code step changed no test. Blocker 3 applies to the checks with its tag. A change of the behavior is a blocker." : null].filter(Boolean).join("\n") });
     };
     if (answer?.status === "needs_owner") return block(s, `The ${s.phase} agent stopped with "needs_owner".\n${answer.question ?? ""}`, answer);
@@ -1155,7 +1197,7 @@ function makeHarness(root) {
       if (tree() !== s.treeAtReview) return retry("ERROR: the review agent changed files. Look at `git status` and make the tree correct again.", "write-code");
       if (!answer) {
         if (s.reviews + 1 >= config.attempts) return block(s, "The review agent gave no verdict.");
-        return to("review", { reviews: s.reviews + 1 });
+        return to("review", { reviews: s.reviews + 1, feedback: s.feedback });
       }
       if (answer.verdict !== "pass") {
         // A blocker in a test or in the exclude list of the mutation tests goes to the test agent, because the build agent cannot change them.
