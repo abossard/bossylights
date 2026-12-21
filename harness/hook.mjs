@@ -34,7 +34,7 @@ export function refuse({ role, root, testDir, mayChangeGate, item, gateScripts =
   if (tool === "Bash") {
     const command = String(input.command ?? "");
     const git = GIT.exec(command);
-    if (git && /^(worktree|branch|switch|checkout)/.test(git[1])) return "All work happens in this checkout on main. Do not make a worktree or a branch.";
+    if (git && /^(worktree|branch|switch|checkout)/.test(git[1])) return "All work stays in the assigned checkout. Do not make a worktree or a branch.";
     if (git) return `The script owns git ${git[1].split(/\s/)[0]}. Do not run it. Leave your changes in the tree.`;
     const copy = copyOut(root, command);
     if (copy) return `Do not ${copy} files of the repository to a different folder. All work happens in this checkout. Read a file where it is.`;

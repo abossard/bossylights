@@ -3,7 +3,7 @@
 
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { test } from "node:test";
@@ -84,7 +84,7 @@ else if (verb === "new-window") {
   const n = Number(flag("process-count")) + 1;
   writeFileSync(join(dir, "process-count"), String(n));
   const job = args.slice(args.indexOf("--") + 1).map((a) => a.includes("harness/out/") && a.endsWith(".json") && existsSync(a) ? readFileSync(a, "utf8") : a).join(" ");
-  writeFileSync(join(dir, "pane-process-" + n + ".json"), JSON.stringify({ job }));
+  writeFileSync(join(dir, "pane-process-" + n + ".json"), JSON.stringify({ job, argv: args.slice(args.indexOf("--") + 1) }));
   writeFileSync(join(dir, "job-" + n), job);
   console.log("id-process-" + n);
 }
@@ -92,6 +92,16 @@ else if (verb === "wait-for" && what === "window-exit") {
   const exit = flag("process-exit");
   if (!pane?.job) print({ error: "no process pane" });
   else if (exit === "timeout") print({ error: "timed out" });
+  else if (process.env.STUB_PTY) {
+    // Run only the real worker under the offline provider. Never inherit credentials or a TUIOS connection.
+    const [python, isolated, script, spec] = pane.argv;
+    if (script !== "harness/freehand-worker.py" || isolated !== "-I" || JSON.stringify(JSON.parse(spec).tuios) !== JSON.stringify(["node", join(dir, "tuios.mjs")])) throw Error("Unexpected worker command");
+    const worker = spawnSync(python, [isolated, "-B", "-c", process.env.STUB_PTY, join(process.env.STUB_ROOT, script), spec], {
+      encoding: "utf8", timeout: 30000, killSignal: "SIGKILL", env: { PATH: process.env.PATH, HOME: dir, TMPDIR: dir, TERM: "xterm-256color",
+        STUB_DIR: dir, TUIOS_PANE_ID: ref, MODE: process.env.STUB_MODE } });
+    writeFileSync(join(dir, "screen.json"), worker.error ? JSON.stringify({ end: worker.error.message }) : worker.stdout + worker.stderr);
+    print({ condition: what, window: ref, exit_code: worker.status });
+  }
   else {
     const prompt = /(harness\\/out\\/[A-Z0-9-]+\\/[a-z-]+)-prompt\\.md/.exec(pane.job)[1];
     if (!pane.state) work(pane, pane.job, prompt);
@@ -126,6 +136,29 @@ else if (verb === "set-window" && args.includes("--minimize") && flag("visible")
 else print({ success: true });
 `;
 
+// Observe Git from inside the command under test, not from the scheduler's receipt.
+const roadProbe = (kind, selected) => `
+if (process.env.STUB_ROAD_CHECK) {
+  const { execFileSync } = await import("node:child_process");
+  const rev = (ref) => execFileSync("git", ["rev-parse", ref], { encoding: "utf8" }).trim();
+  const kind = "${kind}", commit = rev("HEAD"), dir = process.env.STUB_DIR;
+  const row = { kind, commit, tree: rev("HEAD^{tree}"), cwd: process.cwd(), selected: ${selected} };
+  writeFileSync(dir + "/background.jsonl", JSON.stringify(row) + "\\n", { flag: "a" });
+  const hold = dir + "/hold-LEVEL";
+  if (kind === "mutants" && row.selected.includes("LEVEL") && existsSync(hold)) {
+    const { watchFile, unwatchFile } = await import("node:fs");
+    await new Promise((resolve) => {
+      watchFile(hold, ready);
+      function ready() { if (!existsSync(hold)) { unwatchFile(hold, ready); resolve(); } }
+      ready();
+    });
+  }
+  if (existsSync(dir + "/fail-" + kind + "-" + commit)) {
+    console.error("ERROR: the fixture rejected " + kind + " for " + commit);
+    process.exit(kind === "full" ? 1 : 4);
+  }
+}`;
+
 // The gate and the item test of the small repository. Each line of a test file names a file that must exist.
 // A line in quotes holds the tags, and a line that starts with // is a comment. The line ONCE fails on the first run only. The line HANG prints one line,
 // starts a process that waits in the process group of the run and one that waits in a process group of its own, and then waits: on SIGINT it marks its test
@@ -135,6 +168,7 @@ import { spawn } from "node:child_process";
 import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 const dir = "e2e/workflows";
 const files = process.argv.length > 2 ? process.argv.slice(2).map((f) => f.replace(/:\\d+$/, "")) : existsSync(dir) ? readdirSync(dir).map((f) => dir + "/" + f) : [];
+if (process.argv.length === 2) { ${roadProbe("full", "files.slice().sort()")} }
 const specs = files.map((f) => {
   const lines = readFileSync(f, "utf8").split("\\n").filter(Boolean);
   const tags = lines.filter((l) => l.startsWith('"')).join(" ").match(/@[A-Za-z0-9-]+/g) ?? [];
@@ -149,6 +183,15 @@ const specs = files.map((f) => {
 });
 mkdirSync("test-results", { recursive: true });
 const hang = specs.filter((s) => s.hang);
+// Record the selected files independently of the report. The red test and the UI mutation probe do not set STUB_VERIFY.
+if (process.env.STUB_VERIFY) {
+  writeFileSync("harness/out/workflows.jsonl", JSON.stringify([process.env.STUB_VERIFY, ...process.argv.slice(2).sort()]) + "\\n", { flag: "a" });
+  if (process.env.STUB_NO_REPORT) process.exit(0);
+  const omit = specs.findIndex((s) => s.file === process.env.STUB_OMIT);
+  if (omit >= 0) specs.splice(omit, 1);
+  if (process.env.STUB_FAIL_SUITE) { console.error("ERROR: regression failed"); process.exit(1); }
+  for (const s of specs) s.tests[0].results[0].status = s.ok ? "passed" : "failed";
+}
 if (hang.length) {
   process.on("SIGINT", () => { writeFileSync("test-results/results.json", JSON.stringify({ suites: [{ specs: hang.map((s) => ({ ...s, ok: false, tests: [{ results: [{ status: "interrupted" }] }] })) }] })); process.exit(130); });
   console.log("test rig::slow has been running for over 60 seconds");
@@ -228,6 +271,7 @@ if (args.includes("--list")) {
   console.log(args.includes("--json") ? JSON.stringify(names.map((n) => mutants.get(n))) : names.join("\\n"));
   process.exit(0);
 }
+${roadProbe("mutants", "names.map(word).sort()")}
 if (args.includes("--iterate")) throw new Error("--iterate omits timeouts");
 const nextest = args.includes("nextest");
 const badReport = nextest && process.env.STUB_REPORT;
@@ -325,7 +369,7 @@ function makeRepo(items, scenario, extraEnv = {}) {
   const root = join(base, "repo"), stub = join(base, "stub");
   mkdirSync(join(root, "harness"), { recursive: true });
   mkdirSync(stub);
-  for (const part of ["run.mjs", "hook.mjs", "plan.mjs", "prompts", "schemas"]) cpSync(join(HERE, part), join(root, "harness", part), { recursive: true });
+  for (const part of ["run.mjs", "hook.mjs", "plan.mjs", "prompts", "schemas", ...["roads.mjs", "road-checks.mjs"].filter((f) => existsSync(join(HERE, f)))]) cpSync(join(HERE, part), join(root, "harness", part), { recursive: true });
   // The tests keep a scout in the GitHub Copilot CLI, so its code stays tested; the project runs the scout in Claude Code.
   const real = JSON.parse(readFileSync(join(HERE, "config.json"), "utf8"));
   const config = { ...real, roles: { ...real.roles, scout: { model: "gpt-6.2-sol", effort: "xhigh" } }, first: [], sequence: ["Workflows", "Harness"], needsTest: ["Workflows"], owner: ["NIGHT"], mayChangeGate: [], external: [], sizeOf: {}, before: {}, gate: ["node check.mjs"], itemTest: "node check.mjs {files}", results: "test-results/results.json", transcripts: join(base, "transcripts"), scoutTranscripts: join(base, "copilot"), triage: "node check.mjs {tests}", rustTriage: "node rust.mjs {rerun} -- --exact {tests}", reworkGate: ["node rust.mjs"], rustTest: "node rust.mjs {crate} {targets}", rustFormat: "node fmt.mjs {files}",
@@ -334,6 +378,10 @@ function makeRepo(items, scenario, extraEnv = {}) {
     for (const tool of ["cargo", "cargo-nextest"]) writeFileSync(join(stub, tool), "#!/bin/sh\nexit 127\n", { mode: 0o755 });
     extraEnv = { ...extraEnv, PATH: `${stub}:${process.env.PATH}`, CARGO: join(stub, "cargo") };
   }
+  // The existing cases exercise the full gate. Only the focused cases below opt this fixture into the daily schedule.
+  Object.assign(config, { daily: null, focusedTest: null, parallelChecks: [] });
+  // The fixture has no harness test suites. Record the tree at each docs check and let the case reject it.
+  config.docsGate = ["git rev-parse HEAD^{tree} >> harness/out/docs-ran && test ! -f harness/out/fail-docs"];
   config.mutants.nextest = { available: 'test "$STUB_TOOL" = yes', docs: 'test "$(basename {crate})" = rig && echo "$STUB_DOCS"' };
   writeFileSync(join(root, "harness/config.json"), JSON.stringify(config));
   writeFileSync(join(root, "check.mjs"), CHECK);
@@ -350,7 +398,7 @@ function makeRepo(items, scenario, extraEnv = {}) {
   const env = { HARNESS_AGENT: `node ${join(stub, "agent.mjs")}`, HARNESS_TUIOS: `node ${join(stub, "tuios.mjs")}`, STUB_DIR: stub, GIT_AUTHOR_NAME: "t", GIT_AUTHOR_EMAIL: "t@t", GIT_COMMITTER_NAME: "t", GIT_COMMITTER_EMAIL: "t@t", HARNESS_FREEHAND_MODEL: undefined, ...extraEnv };
   return {
     root,
-    run: (args = "") => sh(`node harness/run.mjs ${args}`, root, env),
+    run: (args = "", overrides = {}) => sh(`node harness/run.mjs ${args}`, root, { ...env, ...overrides }),
     step: (command, overrides = {}) => JSON.parse(sh(`node harness/run.mjs ${command}`, root, { ...env, ...overrides }).stdout),
     config: (extra) => { const path = join(root, "harness/config.json"), now = JSON.parse(readFileSync(path, "utf8")); writeFileSync(path, JSON.stringify({ ...now, ...extra, timeoutMinutes: { ...now.timeoutMinutes, ...extra.timeoutMinutes } })); },
     file: (path, text) => { if (text === null) return rmSync(join(root, path), { force: true }); if (path === "PLAN.md" && /- \[[ x]\] /.test(text)) return writePlan(root, text); mkdirSync(dirname(join(root, path)), { recursive: true }); writeFileSync(join(root, path), text); },
@@ -398,6 +446,7 @@ function checkEnd(r, out) {
   assert.deepEqual(readEvents(r), events, "wait only reads the run");
   return current;
 }
+const docsTrees = (r) => readFileSync(join(r.root, "harness/out/docs-ran"), "utf8").trim().split("\n");
 const cases = [
   {
     name: "a workflow goes from a failing test to a commit that is pushed",
@@ -553,7 +602,15 @@ const cases = [
     name: "a large item becomes named slices, and the parent is done with its last slice",
     items: ["FIRST Large workflow. (Q1, M2)"],
     scenario: { "size-item": [{ answer: { slices: [{ name: "THIN", text: "Thin slice." }, { name: "MORE", text: "Second slice." }] } }], "write-tests": [writeTestsStep], "write-code": [writeCodeStep], review: [pass] },
-    check: (r) => {
+    check: (r, out) => {
+      assert.equal(out.status, 0, out.stderr);
+      const events = checkEnd(r, out);
+      assert.equal(events.at(-1).why, "complete");
+      assert.deepEqual(events.filter((e) => e.type === "result").map((e) => [e.item, e.result]),
+        [["FIRST", "split"], ["THIN", "done"], ["MORE", "done"]]);
+      assert.deepEqual(["write-tests", "write-code", "review"].map(r.calls), [2, 2, 2]);
+      assert.deepEqual(docsTrees(r), [r.git("rev-parse HEAD~2^{tree}")]);
+      assert.equal(r.git("rev-parse origin/main"), r.git("rev-parse HEAD"));
       assert.deepEqual(r.plan(), { FIRST: true, THIN: true, MORE: true });
       assert.equal(readFileSync(join(r.root, "plan/done/01-0010.01-THIN/task.md"), "utf8"), "Thin slice. (Q1, M2)\n");
       assert.equal(r.calls("size-item"), 1);
@@ -565,7 +622,17 @@ const cases = [
     items: ["FIRST Large workflow.", "SECOND Second workflow."],
     scenario: { "size-item": [{ answer: { slices: [{ name: "SECOND", text: "A." }, { name: "b slice", text: "B." }] } }, { answer: { slices: [{ name: "THIN", text: "A." }, { name: "MORE", text: "B." }] } }], "write-tests": [writeTestsStep], "write-code": [writeCodeStep], review: [pass] },
     args: "--once",
-    check: (r) => { assert.equal(r.calls("size-item"), 2); assert.deepEqual(r.plan(), { FIRST: false, THIN: false, MORE: false, SECOND: false }); },
+    check: (r, out) => {
+      assert.equal(out.status, 0, out.stderr);
+      assert.equal(checkEnd(r, out).at(-1).why, "one item: split");
+      assert.equal(r.calls("size-item"), 2);
+      assert.deepEqual(r.plan(), { FIRST: false, THIN: false, MORE: false, SECOND: false });
+      const tree = r.git("rev-parse HEAD^{tree}"), proof = evidence(r, "verification.json");
+      assert.deepEqual(docsTrees(r), [tree]);
+      assert.deepEqual([proof.tree, proof.scope], [tree, "docs"]);
+      assert.equal(evidence(r, "full-pass.json").tree, r.git("rev-parse HEAD~1^{tree}"));
+      assert.equal(r.git("rev-parse origin/main"), r.git("rev-parse HEAD"));
+    },
   },
   {
     name: "an item that is not a workflow needs no test",
@@ -600,6 +667,7 @@ const cases = [
   },
   {
     name: "Freehand: build-plan runs each step in its own process pane and pushes the item",
+    config: { freehandLive: false }, // Keep the minimized mode under test.
     items: ["FIRST First workflow."],
     env: freehand,
     files: { "../stub/pane-build.json": JSON.stringify({ state: "idle", harness_id: "claude-code" }), "harness/out/panes.json": JSON.stringify({ build: "id-build" }) },
@@ -1065,6 +1133,125 @@ for (const c of cases) {
   });
 }
 
+test("Freehand: one visible worker gets the assignment and only its verified answer advances the step", () => {
+  assert.equal(JSON.parse(readFileSync(join(HERE, "config.json"), "utf8")).freehandLive, true);
+  const r = makeRepo(["FIRST First workflow."], {}, freehand);
+  r.file("../stub/visible", "process-1");
+  const task = r.step("start-next-item");
+  assert.equal(r.step("do-step --panes").why, null);
+  assert.equal(r.step("do-step --panes").why, null, "keep the verified answer on restart");
+  const calls = r.tuios(), [start, wait, close] = calls;
+  assert.deepEqual(calls.map((a) => a[0]), ["new-window", "wait-for", "close-window"]);
+  assert.ok(start.includes("--no-focus") && !start.includes("--minimize"));
+  assert.equal(start[start.indexOf("--grants") + 1], "read,write");
+  assert.equal(wait[1], "window-exit");
+  assert.ok(wait.includes("id-process-1") && close.includes("id-process-1"));
+  const job = JSON.parse(start.at(-1));
+  assert.deepEqual([job.live, job.phase, job.prompt, job.answer, job.lead], [true, "scout", task.prompt, task.answer, freehand.HARNESS_ORCHESTRATOR]);
+  assert.equal(r.calls("scout"), 1);
+  r.file(task.answer, JSON.stringify({ status: "done", notes: "changed" }));
+  assert.ok(r.step("check-answer", { HARNESS_FREEHAND_MODEL: undefined }).error);
+  r.file(task.answer, JSON.stringify({ status: "done" }));
+  assert.equal(r.step("check-answer").phase, "size-item");
+});
+
+// The installed Freehand runtime handles the session, tools and terminal. Only credentials and the provider are stubs.
+// A reader drains the PTY while the worker runs. Mark the second request so a summary at shutdown cannot pass as live work.
+const offlineFreehand = String.raw`
+import json, os, pty, runpy, signal, sys, termios, threading
+from freehand.runtime import auth, providers
+
+def offline(event, args):
+    if event in ("socket.connect", "socket.getaddrinfo"):
+        raise RuntimeError("Network disabled")
+sys.addaudithook(offline)
+auth.Store.has_login = lambda self: True
+auth.Store.access_token = lambda *args: "OfflineToken"
+master, slave = pty.openpty()
+termios.tcsetwinsize(slave, (40, 140))
+sys.stdin = os.fdopen(os.dup(slave))
+sys.stdout = sys.stderr = os.fdopen(slave, "w", buffering=1)
+
+screen = bytearray()
+def drain():
+    while True:
+        part = os.read(master, 65536)
+        screen.extend(part)
+        if b"\x04" in part:
+            return
+reader = threading.Thread(target=drain, daemon=True)
+reader.start()
+
+sys.argv = sys.argv[1:]
+job, mode = json.loads(sys.argv[1]), os.environ["MODE"]
+seen = {"calls": 0}
+def bash(name, command, description):
+    return dict(type="function_call", call_id=name, name="bash", arguments=json.dumps(dict(command=command, description=description)))
+
+def respond(self, agent, token, kind):
+    seen["calls"] += 1
+    if seen["calls"] == 1:
+        task = json.dumps(agent.items)
+        seen["assigned"] = job["prompt"] in task and job["answer"] in task
+        agent._on_stream("response.reasoning_summary_text.delta", {"delta": "**HiddenSummary**"})
+        agent._on_stream("response.output_text.delta", {"delta": "Checking the fixture list.\n\n"})
+        agent._on_stream("response.output_item.done", {})
+        answer = "{" if mode == "invalid" else json.dumps(dict(slices=[dict(name="ONE", text="First", size="normal")]))
+        return dict(output=[bash("hook", "echo git commit", "Check commit permissions"),
+            bash("role", "printf HiddenOutput; : > plan/forbidden # HiddenCommand", "Check plan permissions"),
+            bash("answer", "test -z \"$TUIOS_PANE_ID\" && echo '" + answer + "' > " + job["answer"], "Record the item size")])
+    os.write(slave, b"\x1e")  # Everything before this came from the running worker.
+    seen["tools"] = {i["call_id"]: i["output"] for i in agent.items if i["type"] == "function_call_output"}
+    if mode == "cancel":
+        os.kill(os.getpid(), signal.SIGTERM)
+    agent._on_stream("response.completed", {})
+    return dict(output=[dict(type="message", content=[dict(type="output_text", text="Finished.")])])
+
+providers.Responses.send = respond
+try:
+    runpy.run_path(sys.argv[0], run_name="__main__")
+finally:
+    os.write(slave, b"\x04")
+    reader.join()
+    live, _, end = screen[:-1].decode().partition("\x1e")
+    print(json.dumps(dict(seen, live=live, end=end)), file=sys.__stdout__)
+`;
+
+for (const mode of ["done", "cancel", "invalid"]) test(`Freehand: the live size worker keeps its role and exits on ${mode}`, (t) => {
+  const uv = spawnSync("uv", ["tool", "dir"], { encoding: "utf8" });
+  if (!existsSync("/usr/bin/sandbox-exec") || uv.status !== 0 || !existsSync(join(uv.stdout.trim(), "freehand-ai/bin/python"))) return t.skip("Needs Freehand and the macOS sandbox");
+  const r = makeRepo(["FIRST First workflow."], {}, freehand);
+  assert.equal(r.step("do-step --panes").why, null); // Stub scout.
+  const task = r.step("check-answer");
+  assert.equal(task.phase, "size-item");
+  const { why } = r.step("do-step --panes", { STUB_PTY: offlineFreehand, STUB_MODE: mode, STUB_ROOT: dirname(HERE) });
+  const { assigned, calls, tools, live, end } = JSON.parse(readFileSync(join(r.root, "../stub/screen.json"), "utf8"));
+  assert.equal(assigned, true, end);
+  assert.equal(calls, 2, end);
+  assert.match(tools.hook, /blocked by hook/);
+  assert.match(tools.role, /HiddenOutput/);
+  assert.equal(existsSync(join(r.root, "plan/forbidden")), false);
+  assert.match(tools.answer, /\[exit 0,/);
+  assert.match(live, /FIRST size-item/);
+  assert.match(live, /Checking the fixture list/);
+  assert.match(live, /Check plan permissions/);
+  assert.match(live, /Command failed|exit 1/i);
+  assert.doesNotMatch(live + end, /HiddenSummary|HiddenCommand|HiddenOutput|OfflineToken|TUIOS_PANE_ID/);
+  assert.equal(r.tuios().filter((a) => a[0] === "new-window").length, 2, "one scout and one size worker");
+  const states = r.tuios().filter((a) => a[0] === "set-agent-state" && a.includes("id-process-2"));
+  assert.equal(states[0]?.[1], "working");
+  assert.equal(states.at(-1)?.[1], mode === "done" ? "done" : "errored");
+  if (mode === "done") {
+    assert.equal(why, null, end);
+    assert.match(end, /done/);
+    assert.equal(r.step("check-answer").phase, "write-tests");
+  } else {
+    assert.match(why, /exit 1$/, end);
+    assert.equal(existsSync(join(r.root, task.answer)), false);
+    assert.ok(r.step("check-answer").error);
+  }
+});
+
 // The step commands: a session gets each step with `start-next-item` and reports with `check-answer`. The test does the work of the sessions.
 // A transcript of the test agent in a change-locked-tests step: one model call with this count of output tokens, so its W is 5 x out.
 const used = (out) => [{ type: "user", timestamp: "2099-01-01T00:00:00Z", message: { content: "harness/out/FIRST/change-locked-tests-prompt.md" } },
@@ -1242,6 +1429,8 @@ const steps = [
       { want: { phase: "write-tests", id: "THIN", attempt: 1 } },
     ],
     check: (r) => {
+      assert.deepEqual(docsTrees(r), [r.git("rev-parse HEAD~1^{tree}")]);
+      assert.equal(r.git("rev-parse origin/main"), r.git("rev-parse HEAD~1"));
       const head = r.git("rev-parse HEAD~2").slice(0, 8);
       assert.match(readFileSync(join(r.root, "harness/out/THIN/scout.md"), "utf8"), new RegExp(`^From the scout of FIRST at ${head}\n\n- The cue list works\.`));
       assert.match(readFileSync(join(r.root, "harness/out/THIN/write-tests-prompt.md"), "utf8"), new RegExp(`### The report of the scout\n\nFrom the scout of FIRST at ${head}\n\n- The cue list works\.`));
@@ -1724,6 +1913,176 @@ test("scout-eval: each scout model gets its tries, minutes, W and needs_owner fo
   ].join("\n"));
 });
 
+test("roads: without an opt-in the next request returns the one active item", () => {
+  const r = makeRepo(["LEVEL Set the level in Programmer.", "PORT Set a port in Outputs."], {});
+  assert.equal(r.run("roads --once").status, 2);
+  assert.equal(r.step("start-next-item").id, "LEVEL");
+  assert.equal(r.step("start-next-item --item PORT").id, "LEVEL");
+  assert.deepEqual(r.step("status").active, { id: "LEVEL", phase: "scout", attempt: 1 });
+  assert.equal(r.git("worktree list --porcelain").match(/^worktree /gm).length, 1);
+});
+
+// Only the agents and checks are stubs. Git creates the roads beside the fixture and pushes to its bare origin.
+function roadRepo(ids) {
+  const screens = { LEVEL: "Programmer", COLOUR: "Programmer", PATCH: "Patch", PORT: "Outputs" };
+  const claims = Object.fromEntries(ids.map((id) => [id, { screen: screens[id], files: [`ui/src/${id}.tsx`, `e2e/workflows/${id}.spec.ts`,
+    ...(["LEVEL", "PATCH"].includes(id) ? ["ui/src/selection.ts"] : [])] }]));
+  const r = makeRepo(ids.map((id) => `${id} Change ${screens[id]}. (one work item)`), {
+    "write-tests": [{ files: { "e2e/workflows/{ID}.spec.ts": 'ui/src/{ID}.tsx\n"@{ID}"' } }],
+    "write-code": [{ files: { "ui/src/{ID}.tsx": "{ID}" } }], review: [pass],
+  }, { HARNESS_ORCHESTRATOR: undefined, HARNESS_ROOT_DIR: undefined, HARNESS_INTEGRATION: undefined });
+  r.config({ daily: [0, 12], parallelChecks: [], focusedTest: "STUB_VERIFY=focused node check.mjs {files}",
+    roads: { enabled: true, count: 2, setup: [], autoChecks: false, items: claims }, timeoutMinutes: { "write-code": 1 } });
+  // Both workers must reach their own write step. In the failure case keep PORT busy until LEVEL reaches integration.
+  r.file("../stub/agent.mjs", STUB + `
+    import { watch } from "node:fs";
+    writeFileSync(join(dir, "agents"), JSON.stringify([id, role, root]) + "\\n", { flag: "a" });
+    if (role === "write-code" && ["LEVEL", "PORT"].includes(id)) {
+      const peer = join(dir, id === "LEVEL" ? "PORT" : existsSync(join(dir, "fail")) ? "tested-LEVEL" : "LEVEL");
+      writeFileSync(join(dir, id), root);
+      await new Promise((resolve) => {
+        const watcher = watch(dir, ready);
+        function ready() { if (existsSync(peer)) { watcher.close(); resolve(); } }
+        ready();
+      });
+    }`);
+  r.file("check.mjs", `
+    import { execFileSync } from "node:child_process";
+    import { rmSync } from "node:fs";
+    const id = process.env.HARNESS_INTEGRATION;
+    if (id) {
+      const dir = process.env.STUB_DIR, lock = dir + "/tester", git = (...args) => execFileSync("git", args, { encoding: "utf8" }).trim();
+      mkdirSync(lock); // A second tester must not enter before this one exits.
+      process.on("exit", () => rmSync(lock, { recursive: true }));
+      const spec = "e2e/workflows/" + id + ".spec.ts";
+      if (!existsSync(spec) || (process.argv.length > 2 && !process.argv.slice(2).includes(spec))) throw Error("Candidate test missing");
+      const base = git("rev-parse", "main"), tree = git("write-tree");
+      writeFileSync(dir + "/combined", JSON.stringify({ id, base, tree }) + "\\n", { flag: "a" });
+      writeFileSync(dir + "/tested-" + id, tree);
+      if (existsSync(dir + "/fail") && id === "LEVEL") process.exit(1);
+      if (existsSync(dir + "/advance")) {
+        const main = dir + "/../repo";
+        writeFileSync(main + "/external", "Keep this change.");
+        git("-C", main, "add", "external"); git("-C", main, "commit", "-qm", "external");
+      }
+    }
+  ` + CHECK);
+  r.git("add -A"); r.git("commit -qm roads"); r.git("push -q origin main");
+  // A normal push from main must already have evidence for the exact tree it sends.
+  writeFileSync(join(r.root, ".git/hooks/pre-push"), `#!/bin/sh
+set -eu
+read ref commit target old
+test "$(git branch --show-current)" = main
+test "$target" = refs/heads/main
+test "$(node -p 'require("./harness/out/verification.json").tree')" = "$(git rev-parse "$commit^{tree}")"
+node harness/run.mjs gate
+echo "$commit" >> "$STUB_DIR/pushes"
+`, { mode: 0o755 });
+  const rows = (file) => {
+    const path = join(r.root, "../stub", file);
+    return existsSync(path) ? readFileSync(path, "utf8").trim().split("\n") : [];
+  };
+  const run = (args, status = 0) => {
+    const out = r.run("roads " + args);
+    assert.equal(out.status, status, out.stderr || out.stdout);
+    return JSON.parse(readFileSync(join(r.root, "harness/out/roads.json"), "utf8")).roads.sort((a, b) => a.slot - b.slot);
+  };
+  return { ...r, run, agents: () => rows("agents").map(JSON.parse), checks: () => rows("combined").map(JSON.parse), pushes: () => rows("pushes") };
+}
+
+test("roads: Rome and Amsterdam skip screen and file conflicts, verify in order and reuse only clean merged worktrees", () => {
+  const r = roadRepo(["LEVEL", "COLOUR", "PATCH", "PORT"]), initial = r.git("rev-parse HEAD");
+  const first = r.run("--once");
+  assert.deepEqual(first.map((x) => [x.branch, x.item, x.status]), [["road-to-rome", "LEVEL", "merged"], ["road-to-amsterdam", "PORT", "merged"]]);
+  for (const { item, path, branch } of first) {
+    assert.equal(realpathSync(path), realpathSync(join(r.root + "-roads", branch)));
+    assert.deepEqual(r.agents().filter(([id]) => id === item).map(([, role, cwd]) => [role, realpathSync(cwd)]),
+      ["scout", "write-tests", "write-code", "review"].map((role) => [role, realpathSync(path)]));
+  }
+  const pushes = r.pushes(), checks = r.checks();
+  assert.equal(pushes.length, 2);
+  assert.deepEqual(checks.map((x) => x.id).sort(), ["LEVEL", "PORT"]);
+  assert.deepEqual(checks.map((x) => x.base), [initial, pushes[0]]);
+  assert.deepEqual(checks.map((x) => x.tree), pushes.map((commit) => r.git(`rev-parse ${commit}^{tree}`)));
+  assert.equal(r.git("rev-parse origin/main"), pushes[1]);
+  assert.equal(r.git("ls-remote --heads origin"), pushes[1] + "\trefs/heads/main");
+  assert.deepEqual(r.plan(), { LEVEL: true, COLOUR: false, PATCH: false, PORT: true });
+  const second = r.run("--once");
+  assert.deepEqual(second.map((x) => [x.path, x.branch]), first.map((x) => [x.path, x.branch]));
+  assert.deepEqual(r.plan(), { LEVEL: true, COLOUR: true, PATCH: true, PORT: true });
+  const before = r.agents();
+  r.run("--once");
+  assert.deepEqual(r.agents(), before);
+  assert.equal(r.pushes().length, 4);
+  assert.equal(r.git("rev-parse HEAD"), r.git("rev-parse origin/main"));
+});
+
+test("roads: retain a failed Rome candidate while Amsterdam proceeds, then retry against accepted main without another worker", () => {
+  const r = roadRepo(["LEVEL", "PORT"]);
+  r.file("../stub/fail", "1");
+  const [rome, amsterdam] = r.run("--once", 1);
+  assert.equal(rome.status, "repair");
+  assert.equal(amsterdam.status, "merged");
+  assert.deepEqual(r.checks().map((x) => x.id), ["LEVEL", "PORT"]);
+  assert.deepEqual(r.plan(), { LEVEL: false, PORT: true });
+  assert.equal(r.git(`show ${rome.candidate}:ui/src/LEVEL.tsx`), "LEVEL");
+  assert.equal(r.git("show origin/main:ui/src/PORT.tsx"), "PORT");
+  assert.equal(existsSync(join(r.root, "ui/src/LEVEL.tsx")), false);
+  assert.deepEqual(r.pushes(), [amsterdam.commit]);
+  const before = r.agents();
+  assert.equal(r.run("--once", 1)[0].candidate, rome.candidate);
+  assert.deepEqual(r.checks().map((x) => x.id), ["LEVEL", "PORT"]);
+  assert.deepEqual(r.pushes(), [amsterdam.commit]);
+  r.file("../stub/fail", null);
+  const [fixed] = r.run("--retry LEVEL");
+  assert.equal(fixed.status, "merged");
+  assert.deepEqual(r.checks().at(-1), { id: "LEVEL", base: amsterdam.commit, tree: r.git("rev-parse origin/main^{tree}") });
+  assert.deepEqual(r.agents(), before);
+  assert.deepEqual(r.plan(), { LEVEL: true, PORT: true });
+});
+
+test("roads: moving main invalidates a pass; dirty work prevents retry without loss", () => {
+  const r = roadRepo(["PATCH"]), initial = r.git("rev-parse HEAD");
+  r.file("../stub/advance", "1");
+  const [road] = r.run("--once", 1), changed = r.git("rev-parse main");
+  assert.equal(road.status, "repair");
+  assert.notEqual(changed, initial);
+  assert.equal(r.git("rev-parse origin/main"), initial);
+  assert.deepEqual(r.pushes(), []);
+  assert.equal(r.plan().PATCH, false);
+  r.file("../stub/advance", null);
+  const keep = join(road.path, "unrelated"), before = r.agents();
+  writeFileSync(keep, "Do not discard.");
+  r.run("--retry PATCH", 1);
+  assert.equal(readFileSync(keep, "utf8"), "Do not discard.");
+  assert.equal(r.git("rev-parse main"), changed);
+  rmSync(keep);
+  r.run("--retry PATCH");
+  assert.deepEqual(r.checks().map((x) => x.base), [initial, changed]);
+  assert.notEqual(r.checks()[0].tree, r.checks()[1].tree);
+  assert.deepEqual(r.agents(), before);
+  assert.equal(r.git("show origin/main:external"), "Keep this change.");
+  assert.equal(r.git("show origin/main:ui/src/PATCH.tsx"), "PATCH");
+  assert.equal(r.checks().at(-1).tree, r.git("rev-parse origin/main^{tree}"));
+});
+
+test("roads: a clean worktree with an unrelated commit is not available for reuse", () => {
+  const r = roadRepo(["PATCH", "COLOUR"]), [road] = r.run("--once --item PATCH");
+  const path = join(r.root + "-roads", "road-to-rome"), head = () => r.git(`-C "${path}" rev-parse HEAD`);
+  assert.equal(road.status, "merged");
+  assert.equal(realpathSync(road.path), realpathSync(path));
+  writeFileSync(join(path, "private"), "Keep this commit.");
+  r.git(`-C "${path}" add private`); r.git(`-C "${path}" commit -qm unrelated`);
+  const unrelated = head(), before = r.agents();
+  assert.notEqual(unrelated, road.commit);
+  assert.equal(r.git(`-C "${path}" status --porcelain`), "");
+  r.run("--once --item COLOUR", 1);
+  assert.equal(head(), unrelated);
+  assert.equal(readFileSync(join(path, "private"), "utf8"), "Keep this commit.");
+  assert.equal(r.git("rev-parse origin/main"), road.commit);
+  assert.deepEqual(r.agents(), before);
+});
+
 test("steps: the harness waits for the items of a different session", () => {
   const r = makeRepo({ Cuts: ["CUT A cut."], Harness: ["TOOL A harness tool."] }, {});
   const path = join(r.root, "harness/config.json");
@@ -1745,6 +2104,234 @@ test("steps: a step that stops before it saves its state puts its item back in o
   assert.equal(again.id, "FIRST");
   assert.equal(again.phase, "scout");
   assert.deepEqual(planItems(r.root).filter((it) => it.id === "FIRST").map((it) => it.dir), ["plan/_process/scout/01-0010-FIRST"], "one folder of the item, in the folder of its step");
+});
+
+// A local clock for the separate CLI calls. At 00:30 in Zurich the UTC date is still the previous day.
+const localTime = (time) => {
+  const source = `const D = Date, now = D.parse("${time}"); globalThis.Date = class extends D {
+    constructor(...args) { super(...(args.length ? args : [now])); } static now() { return now; }
+  }`;
+  return { TZ: "Europe/Zurich", NODE_OPTIONS: `--import=data:text/javascript,${encodeURIComponent(source)}` };
+};
+const recorded = (r, name) => {
+  const path = join(r.root, "harness/out", name);
+  return existsSync(path) ? readFileSync(path, "utf8").trim().split("\n").map((line) => JSON.parse(line)) : [];
+};
+const evidence = (r, name) => JSON.parse(readFileSync(join(r.root, "harness/out", name), "utf8"));
+const workflow = (name) => `e2e/workflows/${name}.spec.ts`;
+const selected = ["focused", ...["changed", "child", "new", "parent", "reader"].map(workflow)];
+const focusRepo = (options = {}) => {
+  const r = makeRepo(["PARENT Control the rig.\n  - [ ] CHILD Select a fixture."], {}, localTime("2026-01-07T00:30:00"));
+  r.config({ daily: [0, 12], gate: ["echo checked >> harness/out/checks-ran", "STUB_VERIFY=full node check.mjs"], focusedTest: "STUB_VERIFY=focused node check.mjs {files}",
+    ...options });
+  r.file("harness/out/PARENT/scout.md", "- works");
+  r.file("ui/src/desk.ts", "old");
+  r.file("crates/rig/tests/patch.rs", "#[test]\nfn flip() {}\n");
+  for (const [name, text] of Object.entries({ parent: '"@PARENT"', child: '"@CHILD"', changed: '"@OTHER"',
+    reader: 'ui/src/desk.ts\n"@DESK"', unrelated: '"@CHILD-OTHER" "@PARENT-OTHER"' })) r.file(workflow(name), text);
+  r.git("add -A"); r.git("commit -q -m fixture"); r.git("push -q origin main");
+  return r;
+};
+function startChange(r, source = "mutant flip\n", shared) {
+  const first = r.step("start-next-item");
+  assert.equal(first.phase, "write-tests");
+  assert.equal(first.id, "CHILD");
+  r.file(workflow("new"), 'crates/rig/src/lib.rs\n"@CHILD" "@PARENT"');
+  r.file(workflow("changed"), '"@OTHER"\n// Keep this workflow in the selection.');
+  r.file("crates/outputs/tests/send.rs", "#[test]\nfn sends_values() {}\n");
+  if (shared) r.file(shared, "changed");
+  assert.equal(r.step("check-answer").phase, "write-code");
+  r.file("crates/rig/src/lib.rs", source);
+  r.file("ui/src/desk.ts", "new");
+}
+
+test("split: failed docs checks neither certify nor push the split", () => {
+  const r = makeRepo(["FIRST Large workflow."], {
+    "size-item": [{ answer: { slices: [{ name: "THIN", text: "Thin slice." }, { name: "MORE", text: "Second slice." }] } }],
+  });
+  const remote = () => r.git("ls-remote origin refs/heads/main"), before = remote(), original = r.git("rev-parse HEAD^{tree}");
+  assert.ok(before.startsWith(r.git("rev-parse HEAD")));
+  r.file("harness/out/fail-docs", "1");
+  const out = r.run("build-plan --once");
+  assert.ok(out.status > 0, "a failed split cannot end successfully");
+  assert.ok(!checkEnd(r, out).some((e) => e.result === "split"));
+  const tree = r.git("rev-parse HEAD^{tree}");
+  assert.notEqual(tree, original);
+  assert.deepEqual(docsTrees(r), [tree]);
+  assert.equal(remote(), before);
+  assert.equal(evidence(r, "full-pass.json").tree, original);
+  if (existsSync(join(r.root, "harness/out/verification.json"))) assert.notEqual(evidence(r, "verification.json").tree, tree);
+  assert.equal(r.run("gate").status, 1, "the push check must reject the same tree again");
+  r.file("harness/out/fail-docs", null);
+  assert.equal(r.run("gate").status, 0);
+  assert.deepEqual(docsTrees(r), [tree, tree, tree]);
+  const proof = evidence(r, "verification.json");
+  assert.deepEqual([proof.tree, proof.scope], [tree, "docs"]);
+  assert.equal(evidence(r, "full-pass.json").tree, original);
+  assert.equal(remote(), before, "a gate check does not push");
+});
+
+test("focused: the real gate selects workflows by default and keeps the normal browser test command", () => {
+  const config = JSON.parse(readFileSync(join(HERE, "config.json"), "utf8"));
+  assert.deepEqual(config.daily, [0, 12]);
+  assert.equal(config.focusedTest, "npm run test:e2e -- {files}");
+});
+
+test("focused: test the item, parent, changed workflows, direct readers and Rust targets before mutations, also on repairs", () => {
+  const r = focusRepo(), source = "mutant flip\nmutant drop\n";
+  startChange(r, source);
+  const full = evidence(r, "full-pass.json"), suite = evidence(r, "suite.json");
+  assert.equal(r.step("check-answer").phase, "change-locked-tests");
+  assert.deepEqual(recorded(r, "workflows.jsonl"), [["full"], selected]);
+  assert.equal(readFileSync(join(r.root, "harness/out/checks-ran"), "utf8"), "checked\nchecked\n", "both gates keep the checks before the browser");
+  assert.deepEqual(recorded(r, "rust-ran").map((row) => row.args).sort(), ["crates/outputs --test send", "crates/rig --tests"]);
+  r.file("crates/rig/tests/frames.rs", "#[test]\nfn drop_frame() {}\n");
+  let review = r.step("check-answer");
+  assert.equal(review.phase, "review");
+  const reject = () => {
+    r.file(review.answer, JSON.stringify(fail.answer));
+    assert.equal(r.step("check-answer").phase, "write-code");
+  };
+  reject();
+  r.file("crates/rig/src/lib.rs", source); // Identical bytes, not a new mutation selection.
+  review = r.step("check-answer");
+  assert.equal(review.phase, "review");
+  assert.deepEqual(recorded(r, "selection.jsonl"), [["drop", "flip"], ["drop"]]);
+  reject();
+  r.file("crates/rig/src/lib.rs", source + "changed\n");
+  review = r.step("check-answer");
+  assert.equal(review.phase, "review");
+  assert.deepEqual(recorded(r, "selection.jsonl"), [["drop", "flip"], ["drop"], ["drop", "flip"]]);
+  r.file(review.answer, JSON.stringify(pass.answer));
+  assert.equal(r.step("check-answer").result, "done");
+  assert.equal(r.git("rev-parse HEAD"), r.git("rev-parse origin/main"));
+  assert.match(r.git("log -1 --format=%b"), /^Focused test run: pass/m);
+  const proof = evidence(r, "verification.json"), runs = recorded(r, "workflows.jsonl");
+  assert.deepEqual([proof.tree, proof.scope, proof.window], [r.git("rev-parse HEAD^{tree}"), "focused", full.window]);
+  assert.deepEqual(evidence(r, "full-pass.json"), full);
+  assert.deepEqual(evidence(r, "suite.json"), suite);
+  assert.ok(runs.length >= 3, "the production edit needs fresh workflow evidence");
+  for (const run of runs.slice(1)) assert.deepEqual(run, selected);
+  assert.equal(r.run("gate").status, 0);
+  assert.deepEqual(recorded(r, "workflows.jsonl"), runs, "do not repeat checks for this exact push");
+  assert.equal(r.run("gate --full").status, 0);
+  assert.deepEqual(recorded(r, "workflows.jsonl"), [...runs, ["full"]]);
+  assert.equal(evidence(r, "verification.json").scope, "full");
+});
+
+test("focused: a stale report, no new report or incomplete coverage cannot authorize mutation or review", () => {
+  const r = focusRepo();
+  startChange(r);
+  const before = evidence(r, "full-pass.json");
+  const specs = selected.slice(1).map((file) => ({ file, ok: true, tests: [{ results: [{ status: "passed" }] }] }));
+  r.file("test-results/results.json", JSON.stringify({ suites: [{ specs }] }));
+  for (const env of [{ STUB_NO_REPORT: "1" }, { STUB_OMIT: workflow("changed") }]) {
+    const retry = r.step("check-answer", env);
+    assert.equal(retry.phase, "write-code");
+    assert.deepEqual(recorded(r, "selection.jsonl"), []);
+    assert.deepEqual(evidence(r, "full-pass.json"), before);
+  }
+  assert.equal(r.step("check-answer").phase, "review");
+  assert.deepEqual(recorded(r, "selection.jsonl"), [["flip"]]);
+});
+
+test("focused: a failing Rust target stops mutation and the failing command runs again", () => {
+  const r = focusRepo();
+  startChange(r);
+  r.file("harness/out/broken", "1");
+  assert.equal(r.step("check-answer").phase, "write-code");
+  const failed = recorded(r, "rust-ran").at(-1);
+  assert.ok(failed);
+  assert.deepEqual(recorded(r, "selection.jsonl"), []);
+  r.file("harness/out/broken", null);
+  assert.equal(r.step("check-answer").phase, "review");
+  assert.equal(recorded(r, "rust-ran").filter((x) => x.args === failed.args).length, 2);
+});
+
+for (const path of ["e2e/engine.ts", "unknown.input"]) {
+  test(`focused: a change to ${path} requires the full gate without dropping mutations`, () => {
+    const r = focusRepo();
+    startChange(r, undefined, path.startsWith("e2e/") ? path : null);
+    if (!path.startsWith("e2e/")) r.file(path, "changed");
+    assert.equal(r.step("check-answer").phase, "review");
+    assert.deepEqual(recorded(r, "workflows.jsonl"), [["full"], ["full"]]);
+    assert.deepEqual(recorded(r, "selection.jsonl"), [["flip"]]);
+  });
+}
+
+test("focused: only matching push evidence permits reuse; docs checks never certify product changes", () => {
+  const r = focusRepo();
+  const pushCheck = () => assert.equal(r.run("gate").status, 0);
+  pushCheck();
+  const first = evidence(r, "full-pass.json");
+  r.file("README.md", "A desk."); r.git("add -A"); r.git("commit -q -m docs");
+  pushCheck();
+  assert.ok(existsSync(join(r.root, "harness/out/docs-ran")));
+  assert.equal(evidence(r, "verification.json").scope, "docs");
+  assert.deepEqual(evidence(r, "full-pass.json"), first);
+  r.file("ui/src/desk.ts", "manual edit"); r.git("commit -qam product");
+  pushCheck();
+  pushCheck();
+  assert.deepEqual(recorded(r, "workflows.jsonl"), [["full"], ["full"]]);
+  r.file("harness/out/verification.json", null);
+  r.file("ui/src/desk.ts", "another edit"); r.git("commit -qam unverified");
+  pushCheck();
+  assert.deepEqual(recorded(r, "workflows.jsonl"), [["full"], ["full"], ["full"]]);
+});
+
+test("focused: clean boundaries run the current local window once; failed windows stay due across restarts", () => {
+  const r = focusRepo({ daily: [0, 12, 18] });
+  const start = (time, env = {}) => r.step("start-next-item", { ...localTime(time), ...env });
+  const leave = () => assert.equal(r.step("stash-active-step").result, "stashed");
+  const full = () => evidence(r, "full-pass.json"), runs = () => recorded(r, "workflows.jsonl");
+  assert.equal(start("2026-01-07T00:30:00").phase, "write-tests");
+  const morning = full();
+  assert.equal(morning.window, "2026-01-07T00");
+  assert.equal(morning.tree, r.git("rev-parse HEAD^{tree}"));
+  assert.ok(morning.at);
+  leave();
+  assert.equal(start("2026-01-07T11:30:00").phase, "write-tests");
+  r.file("ui/src/desk.ts", "work in progress");
+  assert.equal(start("2026-01-07T12:30:00").phase, "write-tests");
+  assert.notEqual(r.run("gate --full").status, 0, "manual checks must not overlap mutable work");
+  assert.deepEqual(runs(), [["full"]]);
+  r.file("ui/src/desk.ts", "old");
+  leave();
+  assert.equal(start("2026-01-07T12:31:00", { STUB_FAIL_SUITE: "1" }).phase, "repair-gate");
+  assert.deepEqual(full(), morning);
+  leave();
+  assert.equal(start("2026-01-07T12:32:00").phase, "write-tests");
+  assert.equal(full().window, "2026-01-07T12");
+  leave();
+  assert.equal(start("2026-01-07T18:30:00").phase, "write-tests");
+  assert.equal(full().window, "2026-01-07T18");
+  leave();
+  assert.equal(start("2026-01-11T13:00:00").phase, "write-tests");
+  assert.equal(full().window, "2026-01-11T12");
+  assert.deepEqual(runs(), Array(5).fill(["full"]), "no checks for missed windows on idle days");
+});
+
+test("focused: independent checks overlap, join before the browser and stop the gate on failure", () => {
+  const r = focusRepo({ parallelChecks: ["node harness/out/pair.cjs a b", "node harness/out/pair.cjs b a"],
+    gate: ["test -f harness/out/a.done && test -f harness/out/b.done && STUB_VERIFY=full node check.mjs"] });
+  // Each check can finish only after its peer starts. No elapsed time is part of the assertion.
+  r.file("harness/out/pair.cjs", `const { watch, existsSync, writeFileSync } = require("node:fs");
+    const [self, peer] = process.argv.slice(2).map((name) => "harness/out/" + name);
+    const watcher = watch("harness/out", finish);
+    function finish() {
+      if (!existsSync(peer)) return;
+      watcher.close();
+      writeFileSync(self + ".done", "");
+      if (existsSync(self + ".fail")) process.exitCode = 1;
+    }
+    writeFileSync(self, ""); finish();`);
+  assert.equal(r.run("gate --full").status, 0);
+  const proof = evidence(r, "full-pass.json");
+  for (const f of ["a", "b", "a.done", "b.done"]) r.file(`harness/out/${f}`, null);
+  r.file("harness/out/b.fail", "1");
+  assert.notEqual(r.run("gate --full").status, 0);
+  assert.deepEqual(recorded(r, "workflows.jsonl"), [["full"]]);
+  assert.deepEqual(evidence(r, "full-pass.json"), proof);
 });
 
 // The gate command: one run of the suite, a second run only for flaky tests, and no run on a tree that passed.
@@ -1836,6 +2423,140 @@ for (const c of pushes) {
   });
 }
 
+// The CLI creates the worker and verification worktrees beside makeRepo's tiny repo. Only its workers and tests are stubs.
+function roadChecksRepo(ids, autoChecks = false) {
+  const items = Object.fromEntries(ids.map((id, i) => [id, { screen: ["Programmer", "Outputs"][i], files: [
+    `e2e/workflows/${id}.spec.ts`, `crates/rig/tests/${id}.rs`, `crates/rig/src/${id}.rs`,
+  ] }]));
+  const r = makeRepo(ids.map((id) => `${id} Change ${items[id].screen}. (one work item)`), {
+    "write-tests": [{ files: { "e2e/workflows/{ID}.spec.ts": 'crates/rig/src/{ID}.rs\n"@{ID}"',
+      "crates/rig/tests/{ID}.rs": "#[test]\nfn checks_{ID}() {}\n" } }],
+    "write-code": [{ files: { "crates/rig/src/{ID}.rs": "mutant {ID}\n" } }], review: [pass],
+  }, { STUB_ROAD_CHECK: "1", HARNESS_ROOT_DIR: undefined, HARNESS_ORCHESTRATOR: undefined });
+  r.config({ daily: [0, 12], focusedTest: "STUB_VERIFY=focused node check.mjs {files}", gate: ["STUB_VERIFY=full node check.mjs"],
+    roads: { enabled: true, count: 2, autoChecks, setup: [], items } });
+  r.git("add -A"); r.git("commit -qm fixture"); r.git("push -q origin main");
+  const clock = (hour) => localTime(`2026-01-07T${hour}:15:00`);
+  const status = (hour) => r.step("road-checks --status", clock(hour));
+  const work = (arg, hour, expectSuccess = true) => {
+    const out = r.run(`road-checks ${arg}`, clock(hour));
+    if (expectSuccess) assert.equal(out.status, 0, out.stderr || out.stdout);
+    return status(hour);
+  };
+  const merge = (item, hour) => {
+    const base = r.git("rev-parse HEAD"), out = r.run(`roads --once --item ${item}`, clock(hour));
+    assert.equal(out.status, 0, out.stderr || out.stdout);
+    const commit = r.git("rev-parse HEAD"), tree = r.git("rev-parse HEAD^{tree}");
+    assert.notEqual(commit, base);
+    assert.equal(r.git("rev-parse origin/main"), commit);
+    assert.equal(r.plan()[item], true);
+    const queued = evidence(r, `roads/queue/${commit}.json`);
+    assert.deepEqual([queued.item, queued.base, queued.commit, queued.tree], [item, base, commit, tree]);
+    return { item, base, commit, tree };
+  };
+  const rows = () => {
+    const path = join(r.root, "../stub/background.jsonl");
+    return existsSync(path) ? readFileSync(path, "utf8").trim().split("\n").map((line) => JSON.parse(line)) : [];
+  };
+  return { ...r, merge, work, status, rows };
+}
+
+test("road checks: two real merges survive restarts and a failed older mutation holds release, not the other road", () => {
+  const r = roadChecksRepo(["LEVEL", "PORT"]), first = r.merge("LEVEL", "08");
+  assert.equal(r.status("08").releaseReady, false);
+  const second = r.merge("PORT", "09");
+  assert.equal(second.base, first.commit);
+  const snapshot = () => r.git("worktree list --porcelain").split("\n\n").filter((s) => /^branch refs\/heads\/(main|road-to-.*)$/m.test(s)).map((s) => {
+    const path = s.split("\n")[0].slice("worktree ".length);
+    assert.ok(path.startsWith(dirname(realpathSync(r.root)) + "/"));
+    return [s, r.git(`-C "${path}" status --porcelain -uall`)];
+  });
+  const before = snapshot();
+  assert.ok(before.length >= 2, "main and at least one reusable worker exist");
+  const expectChecks = (report, one, two) => {
+    assert.equal(report.checks.length, 2);
+    for (const [expected, status] of [[first, one], [second, two]]) {
+      const { item, base, commit, tree, status: actual } = report.checks.find((c) => c.commit === expected.commit);
+      assert.deepEqual({ item, base, commit, tree, status: actual }, { ...expected, status });
+    }
+    assert.equal(report.releaseReady, one === "passed" && two === "passed");
+  };
+  expectChecks(r.status("09"), "pending", "pending");
+  assert.deepEqual(r.rows(), [], "no inline mutation or full run during approval");
+  const fault = `../stub/fail-mutants-${first.commit}`;
+  r.file(fault, "1");
+  expectChecks(r.work("--once", "09", false), "failed", "pending");
+  expectChecks(r.work("--once", "09", false), "failed", "passed");
+  r.file(fault, null);
+  expectChecks(r.work(`--retry ${first.commit}`, "09"), "passed", "passed");
+  expectChecks(r.work("--once", "09"), "passed", "passed");
+  const jobs = r.rows();
+  assert.deepEqual(jobs.filter((j) => j.kind === "mutants").map((j) => [j.commit, j.tree, j.selected]),
+    [first, second, first].map((c) => [c.commit, c.tree, [c.item]]));
+  assert.deepEqual(jobs.filter((j) => j.kind === "full").map((j) => [j.commit, j.tree]), [[second.commit, second.tree]]);
+  for (const job of jobs) assert.equal(job.cwd, realpathSync(r.root) + "-roads/verification");
+  assert.deepEqual(snapshot(), before, "main and the workers keep their commits and working trees");
+  assert.equal(r.git("rev-parse origin/main"), second.commit);
+  r.file("ui/src/uncommitted.ts", "keep this change");
+  assert.equal(r.status("09").releaseReady, false, "a dirty tree is not the tested revision");
+  assert.equal(readFileSync(join(r.root, "ui/src/uncommitted.ts"), "utf8"), "keep this change");
+});
+
+test("road checks: kicks during a running mutation never duplicate it or strand the next merge", async () => {
+  const { watchFile, unwatchFile } = await import("node:fs"), { once } = await import("node:events");
+  const r = roadChecksRepo(["LEVEL", "PORT"], true), stub = join(r.root, "../stub");
+  const lock = join(r.root, "harness/out/roads/checks.lock");
+  const { timeoutMinutes } = JSON.parse(readFileSync(join(r.root, "harness/config.json"), "utf8"));
+  const until = async (file, ready) => {
+    const watcher = watchFile(file, () => {}), signal = AbortSignal.timeout(timeoutMinutes.silent * 60_000);
+    try { while (!ready()) await once(watcher, "change", { signal }); }
+    finally { unwatchFile(file); }
+  };
+  const mutations = () => r.rows().filter((row) => row.kind === "mutants").map((row) => row.commit);
+  let first, second;
+  r.file("../stub/hold-LEVEL", "1");
+  try {
+    first = r.merge("LEVEL", "08");
+    await until(join(stub, "background.jsonl"), () => mutations().includes(first.commit));
+    assert.equal(r.status("08").checks.find((c) => c.commit === first.commit).status, "running");
+    assert.equal(r.run("road-checks --once", localTime("2026-01-07T08:30:00")).status, 2, "the worker owns the lock");
+    second = r.merge("PORT", "09"); // The scheduler kicks at start, after each merge and at exit.
+    const pending = r.status("09");
+    assert.equal(pending.releaseReady, false);
+    assert.equal(pending.checks.find((c) => c.commit === second.commit).status, "pending");
+    assert.deepEqual(mutations(), [first.commit]);
+  } finally { r.file("../stub/hold-LEVEL", null); }
+  // No command starts the worker again. It must read the new queue entry before it leaves.
+  await until(lock, () => !existsSync(lock));
+  assert.deepEqual(mutations(), [first.commit, second.commit]);
+  const done = r.status("09");
+  assert.equal(done.full.commit, first.commit, "the automatic full check ran once for this window");
+  assert.equal(done.releaseReady, false, "PORT cannot inherit a full pass from LEVEL");
+  for (const { commit } of [first, second]) assert.equal(done.checks.find((c) => c.commit === commit).status, "passed");
+});
+
+test("road checks: the two local windows test the exact commit once on success and retry a failed full check", () => {
+  const r = roadChecksRepo(["LEVEL"]), { commit, tree } = r.merge("LEVEL", "08");
+  const full = (report, hour, status) => {
+    assert.deepEqual([report.full.commit, report.full.tree, report.full.window, report.full.status],
+      [commit, tree, `2026-01-07T${hour}`, status]);
+    assert.equal(report.releaseReady, status === "passed");
+  };
+  full(r.work("--once", "08"), "00", "passed");
+  full(r.work("--once", "11"), "00", "passed");
+  assert.equal(r.status("12").releaseReady, false, "the second window is due even with the same HEAD");
+  const fault = `../stub/fail-full-${commit}`;
+  r.file(fault, "1");
+  full(r.work("--once", "12", false), "12", "failed");
+  assert.equal(r.status("13").releaseReady, false);
+  r.file(fault, null);
+  full(r.work(`--retry ${commit}`, "13"), "12", "passed");
+  full(r.work("--once", "22"), "12", "passed");
+  const jobs = r.rows();
+  assert.deepEqual(jobs.filter((j) => j.kind === "full").map((j) => [j.commit, j.tree]), Array(3).fill([commit, tree]));
+  assert.deepEqual(jobs.filter((j) => j.kind === "mutants").map((j) => j.selected), [["LEVEL"]]);
+});
+
 // A run.lock of a process that is not alive goes away with a line in run.log. A lock of a live process stops the run.
 const locks = [
   { name: "of a process that is not alive is removed, and the run goes on", pid: () => spawnSync("node", ["-e", ""]).pid, gone: true },
@@ -1856,6 +2577,70 @@ for (const c of locks) {
     if (!c.gone) { assert.equal(out.status, 2); assert.match(out.stderr, new RegExp(`names the process ${pid}`)); }
   });
 }
+
+// Use a private PATH even when the computer has sccache. Only the fixture commands report the environment.
+function compilerFixture(r) {
+  const dir = realpathSync(join(r.root, "../stub")), bin = join(dir, "bin"), cache = join(dir, "sccache");
+  mkdirSync(bin);
+  symlinkSync(process.execPath, join(bin, "node"));
+  symlinkSync(sh("command -v git", r.root).stdout.trim(), join(bin, "git"));
+  const env = { PATH: `${bin}:${dir}`, RUSTC_WRAPPER: undefined, CARGO_BUILD_RUSTC_WRAPPER: undefined,
+    SCCACHE_ALLOW_INCREMENTAL: undefined, SCCACHE_DIR: join(dir, "shared"), CARGO_INCREMENTAL: "1" };
+  const observe = `
+    const e = process.env;
+    writeFileSync(e.STUB_DIR + "/compiler.jsonl", JSON.stringify({ cwd: process.cwd(), target: e.CARGO_TARGET_DIR,
+      wrapper: e.RUSTC_WRAPPER ?? null, cargoWrapper: e.CARGO_BUILD_RUSTC_WRAPPER ?? null,
+      allow: e.SCCACHE_ALLOW_INCREMENTAL ?? null, incremental: e.CARGO_INCREMENTAL ?? null, cache: e.SCCACHE_DIR }) + "\\n", { flag: "a" });
+  `;
+  for (const [file, stub] of [["rust.mjs", RUST], ["check.mjs", CHECK], ["mutants.mjs", MUTANTS]]) r.file(file, observe + stub);
+  const rows = () => readFileSync(join(dir, "compiler.jsonl"), "utf8").trim().split("\n").map((line) => JSON.parse(line));
+  const install = () => writeFileSync(cache, "#!/bin/sh\nexit 0\n", { mode: 0o755 });
+  return { bin, cache, env, install, rows };
+}
+
+test("compiler cache: the gate selects an executable on PATH and keeps explicit wrapper and incremental settings", () => {
+  const r = makeRepo(["FIRST First workflow."], {}), c = compilerFixture(r);
+  r.config({ gate: ["node rust.mjs"] });
+  r.git("commit -qam fixture");
+  function gate(overrides = {}) {
+    r.file("../stub/compiler.jsonl", null);
+    const out = r.run("gate --full", { ...c.env, ...overrides });
+    assert.equal(out.status, 0, out.stderr || out.stdout);
+    const [row] = c.rows();
+    assert.equal(row.cache, c.env.SCCACHE_DIR);
+    return [row.wrapper, row.cargoWrapper, row.allow, row.incremental];
+  }
+  assert.deepEqual(gate(), [null, null, null, "1"], "no sccache");
+  writeFileSync(join(c.bin, "sccache"), "not executable", { mode: 0o644 });
+  assert.deepEqual(gate(), [null, null, null, "1"], "a non-executable file is not a wrapper");
+  c.install();
+  for (const value of ["custom-wrapper", ""]) {
+    assert.deepEqual(gate({ RUSTC_WRAPPER: value }), [value, null, null, "1"]);
+    assert.deepEqual(gate({ CARGO_BUILD_RUSTC_WRAPPER: value }), [null, value, null, "1"]);
+  }
+  assert.deepEqual(gate(), [c.cache, null, "1", "1"]);
+  assert.deepEqual(gate({ CARGO_INCREMENTAL: undefined }), [c.cache, null, "1", null]);
+  for (const value of ["0", ""]) assert.deepEqual(gate({ SCCACHE_ALLOW_INCREMENTAL: value }), [c.cache, null, value, "1"]);
+});
+
+test("compiler cache: both roads and verification share the wrapper, not their build targets", () => {
+  const r = roadChecksRepo(["LEVEL", "PORT"]), c = compilerFixture(r);
+  c.install();
+  r.git("commit -qam fixture"); r.git("push -q origin main");
+  const env = { ...c.env, ...localTime("2026-01-07T08:15:00"), CARGO_TARGET_DIR: join(r.root, "target") };
+  for (const args of ["roads --once", "road-checks"]) {
+    const out = r.run(args, env);
+    assert.equal(out.status, 0, out.stderr || out.stdout);
+  }
+  assert.equal(r.status("08").releaseReady, true);
+  const rows = c.rows(), home = realpathSync(r.root) + "-roads";
+  assert.deepEqual([...new Set(rows.map((row) => row.cwd))].sort(),
+    ["road-to-amsterdam", "road-to-rome", "verification"].map((name) => join(home, name)));
+  for (const row of rows) {
+    assert.deepEqual([row.wrapper, row.cache, row.allow, row.incremental], [c.cache, c.env.SCCACHE_DIR, "1", "1"], row.cwd);
+    assert.equal(row.target, join(row.cwd, "target"));
+  }
+});
 
 const config = { first: ["CUT", "LICENSE", "TOOL", "FIRST"], sequence: ["Workflows"], before: { SCRIPTS: "FX", NIGHTLY: "NIGHT" }, owner: ["NIGHT"] };
 // A name that ends with ! is done. A name that starts with a space is a slice of the item above it. Words after the name are the text.

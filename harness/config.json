@@ -18,6 +18,12 @@
     "Operator workflows"
   ],
   "testDir": "e2e/workflows",
+  "daily": [0, 12],
+  "focusedTest": "npm run test:e2e -- {files}",
+  "parallelChecks": [
+    "npm run test:checks",
+    "CARGO_BUILD_WARNINGS=deny cargo clippy --workspace --all-targets"
+  ],
   "gate": [
     "npm run test:checks",
     "CARGO_BUILD_WARNINGS=deny cargo clippy --workspace --all-targets",
@@ -94,6 +100,14 @@
   },
   "sizeOf": {},
   "parallelAgents": false,
+  "freehandLive": true,
+  "roads": {
+    "enabled": false,
+    "count": 2,
+    "autoChecks": true,
+    "setup": ["npm ci --ignore-scripts --no-audit --no-fund"],
+    "items": {}
+  },
   "ultracode": [],
   "external": [],
   "triage": "npx playwright test {tests} --repeat-each 2",

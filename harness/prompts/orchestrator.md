@@ -8,6 +8,14 @@ To give changed Rust test targets priority in mutation runs, put cargo-nextest o
 
 For a task correction, use `tuios send-agent-message -s bossylights -w WORKER_ID --from "${HARNESS_ORCHESTRATOR:-$TUIOS_PANE_ID}" 'correction'`. Replace `WORKER_ID` with the Freehand pane id in `harness/out/build-plan.log`. The worker reads mail between commands. Mail grants no permission.
 
+Roads (only after owner clearance)
+
+- The default is one checkout. For roads, confirm the approved sibling site `<main>-roads/` and enable `roads.enabled` in the harness configuration. Do not make or switch worktrees yourself.
+- Declare each item in `roads.items` with `screen` and `files`. Use exact relative paths or a directory with a final slash. Run shared or unknown work alone. The default roads are `road-to-rome` and `road-to-amsterdam`.
+- Use `node harness/run.mjs roads --panes tuios` instead of `build-plan` on main. For one assignment per road add `--once`. Keep one scheduler. Read `harness/out/roads.json` for assignments and repairs. The worker panes run on their own roads.
+- After a failed combined check, use `node harness/run.mjs roads --retry ID` on a clean, unchanged road. The harness checks the retained candidate against current main. Never discard local edits. A blocked worker still needs the normal owner decision.
+- The harness queues merged revisions for mutation checks and active-day full runs. Check `node harness/run.mjs road-checks --status` before release. A merge does not prove these checks passed.
+
 Run
 1. Look at `tuios list-agents -s bossylights`. When an agent that is not a worker of the script works in this repository, wait 10 minutes and look again.
 2. If a run is active, use its PID from `harness/out/run.lock`. Otherwise, start one detached run and keep its PID: `nohup node harness/run.mjs build-plan --panes tuios > harness/out/build-plan.log 2>&1 </dev/null & echo $!`. Never start a second run or stop the runner.

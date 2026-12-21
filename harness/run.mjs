@@ -9,19 +9,22 @@
 //     node harness/run.mjs do-step [--panes]             the worker of the active step, in a TUIOS pane or headless
 //     node harness/run.mjs check-answer                  check the step, then the next step or the result
 //   Headless: the script starts one `claude -p` call for each step.
+//     node harness/run.mjs roads [--once] [--panes tuios] [--item ID | --retry ID]   opt-in, one scheduler on main
 //     node harness/run.mjs build-plan [--once] [--item W5]
 //   Panes: workers in TUIOS panes do the steps. A receipt that needs a decision goes to harness/out/wake.json, with exit code 4.
 //     node harness/run.mjs build-plan --panes tuios [--once] [--item W5]
 //     node harness/run.mjs wait [--after CURSOR] [--timeout MS]   latest progress, run end, mail, chat hint or timeout
+//     node harness/run.mjs gate --full                  run the full suite, even for a verified tree
+//     node harness/run.mjs road-checks [--status | --once | --retry COMMIT | --full]   verification of merged roads
 // More commands: status, plan-index (print the index of plan/), report (a short status for the owner in harness/out/REPORT.txt), scout-eval (the scout of each model and the work after it, from run.log), gate, retry-from-zero <id>, stash-active-step, do-external-items (do the items that a different session had),
 //   change-locked-tests <id> (the owner allows a change in a locked test: the blocked work comes back, and the test agent changes the tests).
 //   repair-code <id> (the blocked work comes back, and a new write-code step repairs it with the reason of the block).
 
 import { spawn, spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { existsSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, statSync, unwatchFile, watchFile, writeFileSync } from "node:fs";
+import { accessSync, constants, existsSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, statSync, unwatchFile, watchFile, writeFileSync } from "node:fs";
 import { homedir, loadavg } from "node:os";
-import { basename, dirname, join, relative, resolve } from "node:path";
+import { basename, delimiter, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import * as plan from "./plan.mjs";
 
@@ -62,7 +65,8 @@ const NON_FUNCTIONAL = ["A test checks only the functional change. It must not c
   "- a performance budget or a rate", "- a fixed number that no requirement gives",
   "Use the virtual clock (the fixture `clock`) and deltas: advance the clock, then compare the value with the value before."].join("\n");
 // One checkout (ONE-CHECKOUT): each prompt of a worker and of the scout gets this rule.
-const ONE_CHECKOUT = ["One checkout: all work happens in this checkout on `main`.",
+const road = process.env.HARNESS_ROAD ? JSON.parse(process.env.HARNESS_ROAD) : null;
+const ONE_CHECKOUT = [road ? `Work only in the harness checkout for ${road.item} on ${road.branch}. Never switch branches or access main or another road.` : "One checkout: all work happens in this checkout on `main`.",
   "- Make no worktree, no branch, no copy of the repository, no copy of a file to read, and no target folder (`CARGO_TARGET_DIR`) or session folder of your own.",
   "- Apart from the files of the item, write only in `harness/out/` and in the shared `target/`."].join("\n");
 const TESTS = /^(e2e\/|crates\/[^/]+\/(tests|oracle)\/)/;
@@ -73,7 +77,7 @@ const CLOCK = /\b(setTimeout|waitForTimeout|Date\.now|performance\.now|sleep|Ins
 // Rust uses #[expect(...)] and #![expect(...)] for lints. A change to a lint reason keeps the test assertions.
 const CHECK = /(?<!#!?\[\s*)\bexpect(\.\w+)?\s*\(|\bassert(_eq|_ne)?!\s*\(|\bassert\.\w+\(/;
 // The files of a push that need no full suite (DOCS-PUSH): the plan, its history, the decisions, the glossary, the README and the harness.
-const DOCS = /^(plan\/|PLAN-HISTORY\.md|DECISIONS\.md|decisions\/|GLOSSARY\.md|README\.md$|harness\/)/;
+const DOCS = /^(AGENTS\.md$|plan\/|PLAN-HISTORY\.md|DECISIONS\.md|decisions\/|GLOSSARY\.md|README\.md$|harness\/)/;
 const FRAME_COUNT = /\b(frames|ticks)(\(\))?(?:(\.len\(\)|\.length)\)*\s*,|(\.len\(\)|\.length)?\)*\s*(\.to\w+\(|[=!<>]=+|[<>]))\s*[1-9]\d*\b(?!\s*[-+*/.])/i;
 
 // A test in e2e/ that makes a target folder of its own, or runs cargo: a quoted "cargo" or a `cargo` command.
@@ -106,7 +110,7 @@ export const nonFunctional = (lines) => lines.filter(({ file, text }) => TESTS.t
 
 /** The next item to build, or the reason why the run stops. A blocked item does not stop the run: the next open item follows,
  * except a slice of the same parent, an item that `before` orders after it, or an item whose text names it. 2 blocked items stop the run. */
-export function nextItem(items, config, blocked = []) {
+export function nextItem(items, config, blocked = [], skip = () => false) {
   const open = items.filter((it) => !it.done && !items.some((x) => x.parent === it.id));
   if (blocked.length >= 2) return { stop: `blocked: ${blocked.join(", ")}` };
   const bases = blocked.map((id) => { const b = items.find((x) => x.id === id); return b ? baseOf(b) : id; });
@@ -115,13 +119,16 @@ export function nextItem(items, config, blocked = []) {
   const openOf = (id) => open.find((it) => baseOf(it) === id);
   for (const id of config.first) {
     const it = openOf(id);
-    if (it) return waits(it) ? { stop: `blocked: ${blocked.join(", ")}` } : { item: it };
+    if (it) return waits(it) || skip(it) ? { stop: `blocked: ${blocked.join(", ")}` } : { item: it };
   }
   for (const it of open) {
     if (!config.sequence.includes(it.section) || config.first.includes(baseOf(it))) continue;
     const earlier = Object.keys(config.before).find((id) => config.before[id] === baseOf(it) && openOf(id));
     const candidate = earlier ? openOf(earlier) : it;
-    if (!waits(candidate) && !waits(it)) return config.owner.includes(baseOf(candidate)) ? { stop: `owner: ${candidate.id}` } : { item: candidate };
+    if (!waits(candidate) && !waits(it)) {
+      if (config.owner.includes(baseOf(candidate))) return { stop: `owner: ${candidate.id}` };
+      if (!skip(candidate)) return { item: candidate };
+    }
     if (config.owner.includes(baseOf(it))) return { stop: `owner: ${it.id}` };
   }
   return { stop: blocked.length ? `blocked: ${blocked.join(", ")}` : "complete" };
@@ -237,7 +244,7 @@ const mega = (n) => (n >= 1e6 ? `${(n / 1e6).toFixed(2)}M` : k(n));
 /** The line that names the tests of other items that failed once and then passed two runs. */
 /** The decisions and assumptions of the build agent that are not in the item text, DECISIONS.md or decisions/, one line for each. */
 const decisionLines = (list) => (list?.length ? list.map((d) => `- ${d.decision} Options: ${(d.options ?? []).join("; ") || "none"}. Why: ${d.why}`).join("\n") : "none");
-const flakyLine = (list) => (list?.length ? `Flaky: ${list.join("; ")}. These tests of other items failed in the full test run and passed two more runs.` : null);
+const flakyLine = (list) => (list?.length ? `Flaky: ${list.join("; ")}. These tests of other items failed in the test run and passed two more runs.` : null);
 /** The scout of each model, from the lines of run.log: an item counts for the model of its first scout step. For each model: the scout tries, minutes and W for each item,
  * the items where the scout answered needs_owner, and after the scout the more tries of write-tests and write-code, the blocks, repair-code and the locked-test changes.
  * Then each item of the model of the newest scout step. */
@@ -428,6 +435,16 @@ const { execFileSync, spawn } = require("node:child_process");
 const { loadavg } = require("node:os");
 const [command, silentMs, timeoutMs, reportPath] = process.argv.slice(1);
 const started = Date.now();
+// The verifier can die while this watchdog still owns a detached process group.
+// Only the watchdog can release its checkout after the command closes.
+const lease = process.env.HARNESS_VERIFY_OWNER && "harness/out/check-command.lock";
+if (lease) {
+  const owner = Number(process.env.HARNESS_VERIFY_OWNER);
+  delete process.env.HARNESS_VERIFY_OWNER;
+  require("node:fs").writeFileSync(lease, String(process.pid), { flag: "wx" });
+  if (process.ppid !== owner) { require("node:fs").unlinkSync(lease); process.exit(1); }
+  process.stdout.on("error", (e) => { if (e.code !== "EPIPE") throw e; });
+}
 const child = spawn(command, { shell: true, detached: true, stdio: ["ignore", "pipe", "pipe"] });
 const tree = () => {
   const rows = execFileSync("ps", ["-A", "-o", "pid=,ppid="], { encoding: "utf8" }).trim().split("\\n").map((l) => l.trim().split(/\\s+/).map(Number));
@@ -475,7 +492,11 @@ const write = (s, d) => {
 };
 const flush = () => { for (const text of rest.values()) process.stdout.write(text); rest.clear(); };
 for (const s of [child.stdout, child.stderr]) { s.setEncoding("utf8"); s.on("data", (d) => { write(s, d); if (!stopped && !reportPath) arm(); }); }
-child.on("close", (code) => { clearTimeout(timer); flush(); if (stopped) end(); process.exit(stopped || (code ?? 1)); });
+child.on("close", (code) => {
+  clearTimeout(timer); flush(); if (stopped) end();
+  if (lease) require("node:fs").unlinkSync(lease);
+  process.exit(stopped || (code ?? 1));
+});
 if (reportPath && process.argv[5]) {
   try { require(process.argv[5]).observeMutants(reportPath, started, JSON.parse(require("node:fs").readFileSync(0, "utf8"))); } catch {}
 }
@@ -548,6 +569,14 @@ function scopedProofs({ proof, slices }) {
 
 function makeHarness(root) {
   const config = JSON.parse(readFileSync(join(root, "harness/config.json"), "utf8"));
+  if (road) {
+    // A road worker still runs the normal checks and review. Only the scheduler can publish its commit.
+    if (root !== road.path || !config.roads?.enabled || !existsSync(join(root, ".git")) || statSync(join(root, ".git")).isDirectory())
+      throw new Error("A road needs its own assigned checkout.");
+    config.push = null;
+    config.focusedTest ??= config.itemTest;
+    config.daily ??= [0, 12];
+  }
   const out = join(root, "harness/out");
   mkdirSync(out, { recursive: true });
   const read = (path) => readFileSync(join(root, path), "utf8");
@@ -594,7 +623,7 @@ function makeHarness(root) {
   /** A step that stopped before it saved its state (kill -9) left its item in plan/_process/: the item goes back to open. */
   const reconcile = () => { if (!loadState()) for (const it of items().filter((x) => x.state.startsWith("_process/"))) plan.move(root, it.id, "open"); };
   // The changes of the step. plan/ is not one of them: the script moves the item folder, and the guard puts the rest of plan/ back.
-  const changedFiles = () => git("status --porcelain -uall").out.split("\n").map((l) => l.slice(3).replace(/^"|"$/g, "")).filter((f) => f && !f.startsWith("plan/"));
+  const changedFiles = () => road?.changes ?? git("status --porcelain -uall").out.split("\n").map((l) => l.slice(3).replace(/^"|"$/g, "")).filter((f) => f && !f.startsWith("plan/"));
   const tree = () => sha(git("status --porcelain -- . ':(exclude)plan'").out + git("diff HEAD -- . ':(exclude)plan'").out);
   /** The lines that the step adds: each line of a new file, and the added lines of a changed file. */
   const addedLines = () => {
@@ -623,17 +652,74 @@ function makeHarness(root) {
   const rework = (id) => isRework(itemOf(id));
   const testOnly = (id) => isTestItem(itemOf(id));
   /** One command for each crate with a changed Rust test: its changed test targets, or all its tests when a shared file changed. */
-  const rustTests = () => {
+  const rustTests = (files = changedFiles(), includeSource = false) => {
     const targets = new Map();
-    for (const f of changedFiles().filter((f) => has(f))) {
+    for (const f of files) {
+      const source = /^(crates\/[^/]+)\/(?:src|oracle)\//.exec(f);
+      if (includeSource && source) targets.set(source[1], [null]);
+      if (!has(f)) continue;
       const m = /^(crates\/[^/]+)\/tests\/(?:([^/]+)\.rs|([^/]+)\/main\.rs|.+)$/.exec(f);
       if (m) targets.set(m[1], [...(targets.get(m[1]) ?? []), m[2] ?? m[3] ?? null]);
     }
     return [...targets].map(([crate, list]) => config.rustTest.replace(/\{crate\}|\{targets\}/g, (key) =>
       key === "{crate}" ? quote(crate) : list.includes(null) ? "--tests" : [...new Set(list)].map((t) => `--test ${quote(t)}`).join(" ")));
   };
-  const markGatePass = () => writeFileSync(join(out, "gate-pass"), git("rev-parse HEAD^{tree}").out.trim());
-  const gatePassed = () => existsSync(join(out, "gate-pass")) && readFileSync(join(out, "gate-pass"), "utf8") === git("rev-parse HEAD^{tree}").out.trim();
+  // A window is a local calendar interval, not a timer. Resume in today's interval only.
+  const windowAt = (date = new Date()) => {
+    const hours = config.daily;
+    if (!hours) return null;
+    if (![2, 3].includes(hours.length) || hours[0] !== 0 || !hours.every((h, i) => Number.isInteger(h) && h < 24 && (!i || h > hours[i - 1])))
+      throw new Error("Use two or three local hours in order, starting with 0.");
+    return `${stamp(date).slice(0, 10)}T${String(hours.findLast((h) => h <= date.getHours())).padStart(2, "0")}`;
+  };
+  const verification = join(out, "verification.json"), fullPass = join(out, "full-pass.json");
+  const headTree = () => git("rev-parse HEAD^{tree}").stdout.trim();
+  const gatePassed = () => {
+    const proof = json(verification, null);
+    return ["focused", "full", "docs"].includes(proof?.scope) && proof.tree && proof.tree === headTree() ? proof.scope : null;
+  };
+  function markGatePass({ scope, window, at }) {
+    const tree = headTree();
+    if (!tree || dirty()) throw new Error("The tree changed during verification.");
+    const save = (file, value) => {
+      writeFileSync(`${file}.tmp`, `${JSON.stringify(value)}\n`);
+      renameSync(`${file}.tmp`, file);
+    };
+    const evidence = road ? { item: road.item, token: road.token, commit: git("rev-parse HEAD").stdout.trim() } : {};
+    save(verification, { tree, scope, window, at, ...evidence });
+    if (scope === "full") save(fullPass, { tree, window, at });
+  }
+
+  // A tag selects its entire workflow file. Changed specs and file readers must run even without the item tag.
+  function focus(id, changes) {
+    if (!id || !config.daily || rework(id) || !config.focusedTest?.includes("{files}")) return null;
+    const tags = new Set([id]);
+    for (const it = new Map(items().map((item) => [item.id, item]));;) {
+      const parent = it.get([...tags].at(-1))?.parent;
+      if (!parent || tags.has(parent)) break;
+      tags.add(parent);
+    }
+    const files = new Set(), inputs = [];
+    for (const f of changes) {
+      if (!has(f) || f.includes(" -> ")) return null;
+      if (f === locksPath) continue;
+      if (/^e2e\/(?:workflows\/)?[\w-]+\.spec\.ts$/.test(f)) files.add(f);
+      else if (!/^crates\/[\w-]+\/(?:src|tests|oracle)\/[\w./-]+\.rs$/.test(f)
+        && !/^ui\/src\/[\w-]+\.tsx?$/.test(f) && !/^(?:decisions\/.*|DECISIONS|GLOSSARY)\.md$/.test(f)) return null;
+      if (/^ui\/src\/(?:main|engine|engine-api|connection|port|socket-port|layouts)\./.test(f)) return null;
+      inputs.push(f);
+    }
+    if (!inputs.length) return null;
+    const top = readdirSync(join(root, "e2e")).filter((f) => f.endsWith(".spec.ts")).map((f) => `e2e/${f}`);
+    for (const file of [...specs(""), ...top]) {
+      const text = read(file);
+      if ([...tags].some((tag) => covers(text, tag)) || text.split("\n").some((line) => !COMMENT.test(line) && inputs.some((f) => line.includes(f)))) files.add(file);
+    }
+    // These checks scan directories, not named paths.
+    if (inputs.some((f) => f.startsWith("e2e/")) && has("e2e/workflows/test-limits-ui.spec.ts")) files.add("e2e/workflows/test-limits-ui.spec.ts");
+    if (inputs.some((f) => f.startsWith("crates/")) && has("e2e/workflows/product-files.spec.ts")) files.add("e2e/workflows/product-files.spec.ts");
+    return files.size ? [...files].sort() : null;
+  }
 
   // The size of an item selects the model and the effort of its test agent and its build agent.
   // A later try uses the next size, so a hard problem gets more effort only when it needs it.
@@ -652,7 +738,7 @@ function makeHarness(root) {
     mkdirSync(dir, { recursive: true });
     const answer = `harness/out/${id}/${s.phase}-answer.json`;
     const schema = read(`harness/schemas/${SCHEMA[s.phase]}.json`).trim();
-    const vars = { ID: id, TEXT: s.item.text, PARALLEL: config.parallelAgents ? PARALLEL : "", FILES: (s.files ?? []).join(", ") || "none", FEEDBACK: s.feedback, DIFF: `harness/out/${id}/diff.patch`, DECISIONS: decisionLines(s.decisions), NON_FUNCTIONAL, ONE_CHECKOUT };
+    const vars = { RUN: s.verification?.scope === "focused" ? "focused" : "full", ID: id, TEXT: s.item.text, PARALLEL: config.parallelAgents ? PARALLEL : "", FILES: (s.files ?? []).join(", ") || "none", FEEDBACK: s.feedback, DIFF: `harness/out/${id}/diff.patch`, DECISIONS: decisionLines(s.decisions), NON_FUNCTIONAL, ONE_CHECKOUT };
     let prompt = read(`harness/prompts/${s.phase}.md`);
     for (const [key, value] of Object.entries(vars)) prompt = prompt.replaceAll(`{${key}}`, value);
     const scout = join(dir, "scout.md");
@@ -687,13 +773,24 @@ function makeHarness(root) {
 
   /** The gate runs once for each step: the suite commands, then the checks on the tests. It gives the first failure.
    * Its evidence is the latest test report and harness/out/gate.log. */
-  function gate(id) {
+  function gate(id, allowFocus = false, requireReport = false) {
+    const at = stamp(), window = windowAt(), changes = changedFiles();
+    const files = allowFocus && focus(id, changes), scope = files ? "focused" : "full";
+    const browserCommand = files ? withFiles(config.focusedTest, files) : config.gate.at(-1);
+    // Only explicitly independent checks overlap. The existing watchdog owns their whole process group.
+    // The scripts read metadata and sources. Clippy is the only writer. Join all before any other build.
+    const parallel = config.parallelChecks ?? [];
+    const commands = config.gate.slice(0, -1).filter((c) => !parallel.includes(c));
+    if (parallel.length) commands.unshift([
+      ...parallel.map((c, i) => `(${c}) & check${i}=$!`), "status=0",
+      ...parallel.map((_, i) => `wait "$check${i}" || status=1`), 'exit "$status"',
+    ].join("\n"));
     const logPath = join(out, "gate.log");
     writeFileSync(logPath, "");
     let bypasses = 0;
     const flaky = [];
     // A re-implementation changes no test, so the gate also runs the Rust tests. A test item: the gate also runs its changed Rust test targets once, in the shared target/.
-    const rust = id && testOnly(id) ? rustTests() : [];
+    const rust = id && !rework(id) && (config.daily || testOnly(id)) ? rustTests(changes, !!config.daily) : [];
     // The failure list of each try stays in harness/out/<ID>/, with the phase and the try in its name.
     const fail = (result) => {
       const s = loadState();
@@ -701,7 +798,10 @@ function makeHarness(root) {
       return result;
     };
     const proof = id ? proofFor(id) : null;
-    for (const command of rework(id) ? [...config.gate, ...(config.reworkGate ?? [])] : [...config.gate, ...rust, ...(proof ? [proof] : [])]) {
+    commands.push(browserCommand, ...rust);
+    if (rework(id)) commands.push(...(config.reworkGate ?? []));
+    else if (proof) commands.push(proof);
+    for (const command of commands) {
       if (config.results) rmSync(join(root, config.results), { force: true });
       // gate.log has the load average of the computer at the start and at the end of each command. The runner adds it after each failed test.
       const at = stamp(), load = { start: loadAverage() };
@@ -709,16 +809,16 @@ function makeHarness(root) {
       load.end = loadAverage();
       writeFileSync(logPath, `$ ${command}\n${LOAD} at the start: ${load.start}\n${r.out}\n${LOAD} at the end: ${load.end}\n`, { flag: "a" });
       // The time of the suite beside the run before: a relation, not a budget (owner rule: no hard numbers for non-functional requirements).
-      if (command === config.gate.at(-1)) writeFileSync(join(out, "suite.json"), `${JSON.stringify({ at, seconds: r.seconds, before: json(join(out, "suite.json"), null)?.seconds ?? null, ok: r.ok, load })}\n`);
+      if (!files && command === browserCommand) writeFileSync(join(out, "suite.json"), `${JSON.stringify({ at, seconds: r.seconds, before: json(join(out, "suite.json"), null)?.seconds ?? null, ok: r.ok, load })}\n`);
       const stop = stopped(r);
-      if (stop) return fail({ ok: false, cause: "gate-time", why: `ERROR: a command of the full test run ${stop.limit}, and the script stopped it: ${command}. The full output is in harness/out/gate.log.\n${stop.tests.length ? `These tests did not end:\n${stop.tests.map((t) => `- ${t}`).join("\n")}` : tail(r.out)}` });
+      if (stop) return fail({ ok: false, cause: "gate-time", why: `ERROR: a command of the ${scope} test run ${stop.limit}, and the script stopped it: ${command}. The full output is in harness/out/gate.log.\n${stop.tests.length ? `These tests did not end:\n${stop.tests.map((t) => `- ${t}`).join("\n")}` : tail(r.out)}` });
       const failed = r.ok ? [] : [...failedTests(), ...rustFailures(r.out)];
       // Triage: failed tests of other items, in files that the change does not touch, run again twice. Two passes make them flaky, not a fault.
       // A browser test runs again with the triage command. A Rust test runs again twice with the arguments that cargo test gives for its target.
       const own = id ? [id, parentOf(id)] : [], changed = changedFiles();
       const browser = failed.filter((f) => !("rerun" in f)), rustFailed = failed.filter((f) => "rerun" in f);
       const cargoTarget = /^(?:-p [\w.-]+ )?--(?:lib|doc|(?:test|bin|bench|example) [\w.-]+)$/;
-      if (!r.ok && id && config.triage && failed.length && failed.every((f) => f.file && !own.some((t) => hasTag(f, t)) && !changed.includes(f.file)) && rustFailed.every((f) => config.rustTriage && cargoTarget.test(f.rerun))) {
+      if (!r.ok && !files && id && config.triage && failed.length && failed.every((f) => f.file && !own.some((t) => hasTag(f, t)) && !changed.includes(f.file)) && rustFailed.every((f) => config.rustTriage && cargoTarget.test(f.rerun))) {
         const targets = [...new Set(rustFailed.map((f) => f.rerun))].map((rerun) => config.rustTriage.replace("{rerun}", rerun).replace("{tests}", () => rustFailed.filter((f) => f.rerun === rerun).map((f) => quote(f.title)).join(" ")));
         const reruns = [...(browser.length ? [config.triage.replace("{tests}", () => browser.map((f) => quote(`${f.file}:${f.line}`)).join(" "))] : []), ...targets.flatMap((t) => [t, t])];
         const again = reruns.map((rerun) => {
@@ -736,8 +836,19 @@ function makeHarness(root) {
           log(`BYPASS ${id} full test run: the failed tests of other items passed two runs; replaced 1 write-code try`);
         }
       }
-      if (!r.ok) return fail({ ok: false, cause: "gate-suite", why: `ERROR: a command of the full test run failed: ${command}. The full output is in harness/out/gate.log.\n${failed.length ? `The failed tests:\n${failureList(failed)}` : tail(r.out)}` });
+      if (!r.ok) return fail({ ok: false, cause: "gate-suite", why: `ERROR: a command of the ${scope} test run failed: ${command}. The full output is in harness/out/gate.log.\n${failed.length ? `The failed tests:\n${failureList(failed)}` : tail(r.out)}` });
+      if ((files || requireReport) && command === browserCommand) {
+        const specs = reportSpecs();
+        const passed = new Set(specs.filter((x) => x.ok && x.results.some((t) => t.status === "passed")).map((x) => x.file));
+        if (requireReport && (!passed.size || specs.some((x) => !x.ok))) return fail({ ok: false, why: "The suite needs a fresh passing report." });
+        const missing = files ? files.filter((f) => !passed.has(f)) : [];
+        if (missing.length) return fail({ ok: false, cause: "gate-suite", why: `No passing result in the focused test run for: ${missing.join(", ")}.` });
+      }
     }
+    return testGuard(id) ?? { ok: true, bypasses, flaky, proof: { scope, window, at } };
+  }
+
+  function testGuard(id) {
     for (const file of specs("")) {
       if (/\b(test|it|describe)\.(only|skip|fixme)\s*\(/.test(read(file))) return { ok: false, why: `ERROR: ${file} has a test with only, skip or fixme.` };
     }
@@ -746,7 +857,6 @@ function makeHarness(root) {
     }
     const why = planCheck(id);
     if (why) return { ok: false, why };
-    return { ok: true, bypasses, flaky };
   }
 
   /** The checks of the plan: one folder for each item, no folder of a step when no step runs,
@@ -764,7 +874,7 @@ function makeHarness(root) {
   }
 
   // The mutation tests of the crate tests (owner, 2026-12-18). cargo mutants changes the code of the item in this checkout, one mutant after the other,
-  // and runs the tests of its crate. Only the script runs it, after the full test run and while no agent works.
+  // and runs the tests of its crate. Only the script runs it, after the test run and while no agent works.
   const guardPath = join(out, "mutants-guard.json");
   /** Each file of the last mutation run gets back its content from before the run, also after a stop or a kill of the run. git keeps that content as a blob. */
   function restoreMutants() {
@@ -869,18 +979,23 @@ function makeHarness(root) {
     return false;
   }
 
-  /** Run the current selection after the full test run. A retry can reuse only conclusive results of this item (owner, 2026-12-20). */
-  function mutate(s, W) {
+  /** Run the current selection after the test run. A retry can reuse only conclusive results of this item (owner, 2026-12-20). */
+  function mutate(s, W, increment = null) {
     const id = s.item.id, previous = s.mutation;
     delete s.mutation;
-    if (!git("add -A -N").ok) throw new Error("Cannot find the files for the mutation tests.");
-    const files = changedFiles().filter((f) => /^crates\/[^/]+\/src\/.+\.rs$/.test(f) && has(f));
+    // A merged increment is already committed. Never stage it or compare it to the current main tip.
+    if (!increment && !git("add -A -N").ok) throw new Error("Cannot find the files for the mutation tests.");
+    const files = (increment?.files ?? changedFiles()).filter((f) => /^crates\/[^/]+\/src\/.+\.rs$/.test(f) && has(f));
+    if (increment && files.length && !config.mutants) throw new Error("No mutation checks configured for the Rust changes.");
     if (!config.mutants || !files.length) return null;
-    const dir = join(out, id), diff = join(dir, "mutants.diff"), env = { CARGO_TARGET_DIR: join(root, "target") };
+    const dir = increment ? join(out, id, increment.attempt) : join(out, id);
+    const diff = join(dir, "mutants.diff"), env = { CARGO_TARGET_DIR: join(root, "target") };
     mkdirSync(dir, { recursive: true });
-    const changes = git(`diff HEAD -- ${files.map(quote).join(" ")}`);
+    const range = increment ? `--no-color --no-renames --no-ext-diff --no-textconv ${increment.base} ${increment.commit}` : "HEAD";
+    const changes = git(`diff ${range} -- ${files.map(quote).join(" ")}`);
     if (!changes.ok) throw new Error(`Cannot make the diff for the mutation tests.\n${changes.out}`);
-    writeFileSync(diff, changes.out);
+    if (increment && !changes.stdout) throw new Error("The merged Rust change has no diff.");
+    writeFileSync(diff, changes.stdout);
     const fill = (command, folder = dir) => command.replace("{diff}", () => quote(diff)).replace("{out}", () => quote(folder));
     // The equivalent mutants: the exclude list in .cargo/mutants.toml takes them out of the list.
     const list = (extra) => {
@@ -912,7 +1027,7 @@ function makeHarness(root) {
     }
     for (const helper of helpers) log(`${id} test-only helper: ${helper}`);
     const kept = configured.filter((name) => !testOnly.has(name)), equivalent = all.length - testOnly.size - kept.length;
-    const { baseline, reuse } = mutationBaseline(id, previous);
+    const { baseline, reuse } = increment ? {} : mutationBaseline(id, previous);
     if (reuse) {
       for (const name of kept) {
         const result = previous.results?.[name];
@@ -927,7 +1042,7 @@ function makeHarness(root) {
     const priorities = new Map(), tool = config.mutants.nextest;
     if (process.env.HARNESS_NEXTEST === "1" && tool?.available && tool.docs) {
       const pending = new Set(kept.filter((name) => !results.has(name)).map(crateOf));
-      const tests = Object.keys(baseline?.tests ?? {}).filter((file) =>
+      const tests = (increment?.files ?? Object.keys(baseline?.tests ?? {})).filter((file) =>
         /^crates\/\w[\w-]*\/tests\/\w[\w-]*\.rs$/.test(file) && pending.has(crateOf(file)) && has(file));
       if (tests.length && sh(tool.available, { cwd: root, env }).ok) {
         for (const [crate, group] of Map.groupBy(tests, crateOf)) {
@@ -1016,6 +1131,8 @@ function makeHarness(root) {
       // An interrupted round with timeouts and gaps goes back to the test agent. Otherwise retry gaps and timeouts together.
       if (failed || survived.length || noUi.length || !missing.length || (stopped && timedOut.length) || attempt >= config.mutants.attempts) {
         if (baseline && !failed) s.mutation = { ...baseline, results: Object.fromEntries(results) };
+        if (increment && stopped) return { inconclusive: "The mutation run stopped before it finished." };
+        if (increment) increment.results = Object.fromEntries(results);
         return { failed, survived, noUi, missing, timedOut };
       }
       for (const name of timedOut) results.delete(name);
@@ -1068,7 +1185,7 @@ function makeHarness(root) {
       writeFileSync(logPath, `$ ${command}\n${r.out}\n`, { flag: "a" });
       if (!r.ok) return { ok: false, why: `ERROR: a command of the test run failed: ${command}. The full output is in harness/out/gate.log.\n${tail(r.out)}` };
     }
-    return { ok: true, docs: true };
+    return { ok: true, docs: true, proof: { scope: "docs", window: windowAt(), at: stamp() } };
   }
 
   /** Take back what only the script can change. It gives the reason when an agent changed a protected file. */
@@ -1088,19 +1205,25 @@ function makeHarness(root) {
     if (removed.length) return `ERROR: this item keeps the behavior: its tests only add checks and tags. These removed lines change or remove an existing check:\n${removed.map((l) => `- ${l.file}: ${l.text.trim()}`).join("\n")}\nPut them back as they were.`;
     if (product.length) return `ERROR: this item is a test item: it changes tests and not the product. Put these files back as they were: ${product.join(", ")}.`;
     const added = addedLines(), slow = nonFunctional(added), build = ownBuild(added), list = (ls) => ls.map((l) => `- ${l.file}: ${l.text.trim()}`).join("\n");
-    if (build.length) return `ERROR: these added lines in e2e/ make a target folder of their own or run cargo:\n${list(build)}\nA test in e2e/ uses the shared target/. The script runs the Rust tests in the full test run.\n${ONE_CHECKOUT}`;
+    if (build.length) return `ERROR: these added lines in e2e/ make a target folder of their own or run cargo:\n${list(build)}\nA test in e2e/ uses the shared target/. The script runs the Rust tests in the test run.\n${ONE_CHECKOUT}`;
     return slow.length ? `ERROR: these added lines of a test check a time, a sleep or an absolute count of frames:\n${list(slow)}\n${NON_FUNCTIONAL}` : null;
   }
 
-  function commit(id, subject, body) {
+  function commit(id, subject, body, proof) {
     git("add -A");
     writeFileSync(join(out, "message.txt"), `${subject}\n\n${body}\n`);
     const r = git(`commit -q -F "${join(out, "message.txt")}"`);
     if (!r.ok) throw new Error(`The commit failed:\n${tail(r.out)}`);
     const short = git("rev-parse --short HEAD").out.trim();
     log(`${id} committed: ${short}`);
-    // The tree of the commit passed the gate. The pre-push hook then does not run the suite again.
-    markGatePass();
+    // The item carries its evidence through review. A split changes only the plan, never the full-run window.
+    if (proof) markGatePass(proof);
+    else if (road) markGatePass({ scope: "docs", window: windowAt(), at: stamp() });
+    else if (config.push) {
+      const docs = docsGate();
+      if (!docs?.ok) throw new Error(docs?.why ?? "No verification for this tree.");
+      markGatePass(docs.proof);
+    }
     if (config.push) {
       const p = git(`push ${config.push.remote} HEAD:${config.push.branch}`);
       if (!p.ok) throw new Error(`The push failed. The script does not use force.\n${tail(p.out, 20)}`);
@@ -1167,12 +1290,14 @@ function makeHarness(root) {
     if (open.length) return { wait: `${open.join(", ")}: a different session does these items. Ask again in 10 minutes.`, minutes: 10 };
     reconcile();
     const base = start();
-    if (!gatePassed()) {
+    if (config.daily && dirty()) return stopWith("Start the next item on a clean tree.");
+    if (road && want !== road.item) return stopWith("The road has a different assignment.");
+    if (!road && (!gatePassed() || (config.daily && json(fullPass, null)?.window !== windowAt()))) {
       log("smoke: the script does the full test run on the clean tree");
       const g = gate(null);
       if (!g.ok && progress().blocked.includes("REPAIR")) return stopWith("the full test run fails on a clean tree, and the repair-gate step did not work");
       if (!g.ok) { const s = { ...base, item: { id: "REPAIR", text: "The full test run fails on a clean tree." }, phase: "repair-gate", feedback: g.why }; saveState(s); return step(s); }
-      markGatePass();
+      markGatePass(g.proof);
     }
     const list = items();
     const wanted = want ? list.find((it) => it.id === want) : null;
@@ -1249,17 +1374,17 @@ function makeHarness(root) {
       saveState(s);
       return step(s);
     };
-    // The check of the code: the guard, the full test run, then the mutation tests of the crates that the item changes (owner, 2026-12-18).
+    // The check of the code: the guard, the test run, then the mutation tests of the crates that the item changes (owner, 2026-12-18).
     // A mutant that survives goes to the test agent. W is the sum of the steps of the test agent since the last mutation run.
     const checkCode = () => {
       const W = s.mutantsW ?? 0;
       delete s.mutantsW;
       let why = guard(s), cause = "guard";
       const started = Date.now();
-      if (!why) { const g = gate(id); s.tally.bypasses += g.bypasses ?? 0; s.flaky = g.flaky ?? []; if (!g.ok) ({ why, cause = "guard" } = g); }
+      if (!why) { const g = gate(id, true); s.verification = g.proof; s.tally.bypasses += g.bypasses ?? 0; s.flaky = g.flaky ?? []; if (!g.ok) ({ why, cause = "guard" } = g); }
       const gateSeconds = Math.round((Date.now() - started) / 1000);
       // A re-implementation changes no test, so its test agent cannot add a test for a mutant: it gets no mutation tests.
-      const m = why || rework(id) ? null : mutate(s, W);
+      const m = why || road || rework(id) ? null : mutate(s, W);
       if (m?.inconclusive) return block(s, m.inconclusive);
       if (m?.failed) [why, cause] = [m.failed, "gate-suite"];
       if (why && rework(id) && cause !== "guard") return block(s, `A test fails, and this item must keep the behavior. The owner decides.\n${why}`);
@@ -1329,11 +1454,11 @@ function makeHarness(root) {
       const broken = guard(s);
       if (broken) return retry(broken, "write-tests");
       lockTests();
-      const started = Date.now(), g = gate(id);
+      const started = Date.now(), g = gate(id, true);
       s.tally.bypasses += g.bypasses ?? 0;
       s.flaky = g.flaky ?? [];
       if (!g.ok) return retry(g.why, "write-tests", g.cause ?? "guard");
-      return toReview({ files: testFiles(id), lockText: read(locksPath), gateSeconds: Math.round((Date.now() - started) / 1000),
+      return toReview({ verification: g.proof, files: testFiles(id), lockText: read(locksPath), gateSeconds: Math.round((Date.now() - started) / 1000),
         feedback: [flakyLine(s.flaky), "The item is a test item: it changes tests and not the product, and it needs no workflow test with its tag. Blocker 3 applies to the changed tests: they still prove each check that they had. A change of the product is a blocker."].filter(Boolean).join("\n") });
     }
 
@@ -1351,11 +1476,11 @@ function makeHarness(root) {
       // A re-implementation goes to write-code also when its test passes now: its tags can mark existing tests that prove the behavior.
       if (!red.ok || rework(id)) return to("write-code", { attempt: 1, files, lockText: read(locksPath) });
       // The feature is already there: the review checks the proof of the test agent, and a pass marks the item done with the test only.
-      const started = Date.now(), g = gate(id);
+      const started = Date.now(), g = gate(id, true);
       s.tally.bypasses += g.bypasses ?? 0;
       s.flaky = g.flaky ?? [];
-      if (!g.ok) return to("write-code", { attempt: 1, files, lockText: read(locksPath), feedback: `The test agent says that the feature is already there, but the full test run fails. Make it pass.\n${g.why}` });
-      return toReview({ files, lockText: read(locksPath), gateSeconds: Math.round((Date.now() - started) / 1000),
+      if (!g.ok) return to("write-code", { attempt: 1, files, lockText: read(locksPath), feedback: `The test agent says that the feature is already there, but the test run fails. Make it pass.\n${g.why}` });
+      return toReview({ verification: g.proof, files, lockText: read(locksPath), gateSeconds: Math.round((Date.now() - started) / 1000),
         feedback: `${flakyLine(s.flaky) ? `${flakyLine(s.flaky)}\n` : ""}The test agent says that the feature is already there: the test of the item passed before any write-code step, so the change has only the test. Its proof: ${answer.notes ?? "none"}\nCheck with blockers 1 and 3 that the operator can use each part of the item in the real UI, and that the test proves each clause. If a part is not built or not proved, the verdict is "fail".` });
     }
 
@@ -1368,7 +1493,7 @@ function makeHarness(root) {
       delete s.checks;
       lockTests();
       // After a blocker of the review or a "test_wrong" answer, the work goes back to the warm build agent.
-      const back = s.handBack, feedback = back?.feedback ?? "The test agent changed the locked tests, as the owner allowed. Finish the item. The full test run must pass.";
+      const back = s.handBack, feedback = back?.feedback ?? "The test agent changed the locked tests, as the owner allowed. Finish the item. The test run must pass.";
       delete s.handBack;
       // After the mutants that survived, the test agent changed only tests: the script checks the code again, with no build agent.
       if (back?.cause === "mutants") { Object.assign(s, { lockText: read(locksPath), files: testFiles(id) }); return checkCode(); }
@@ -1381,7 +1506,7 @@ function makeHarness(root) {
       if (rework(id) || s.routed) return block(s, `The build agent says that a locked test is wrong${rework(id) ? ", and this item changes no test" : " again, after the test agent changed it once"}. The owner decides.\nTests: ${tests}\nReason: ${reason}`, answer);
       s.routed = true;
       s.checks = Object.fromEntries(Object.keys(s.lockText ? JSON.parse(s.lockText) : {}).filter((f) => has(f)).map((f) => [f, checks(read(f))]));
-      s.handBack = { cause: "test_wrong", feedback: `The test agent changed the locators and helpers of the locked tests that you named: ${tests}. Finish the item. The full test run must pass.` };
+      s.handBack = { cause: "test_wrong", feedback: `The test agent changed the locators and helpers of the locked tests that you named: ${tests}. Finish the item. The test run must pass.` };
       return to("change-locked-tests", { files: answer.tests ?? [], cause: "test_wrong",
         feedback: `The build agent says that these locked tests are wrong: ${tests}.\nIts reason: ${reason}\nChange only locators and helpers, and keep each check, as DECISIONS.md allows. If a check or an expected value must change, answer with the status "needs_owner".` });
     }
@@ -1402,7 +1527,7 @@ function makeHarness(root) {
         const inTest = blockers.filter((f) => TESTS.test(f.file ?? "") || (f.file ?? "").startsWith(".cargo/mutants.toml")), rest = blockers.filter((f) => !inTest.includes(f));
         if (!inTest.length) return retry(`The review found blockers. Repair each one.\n${list(blockers)}`, "write-code", "review");
         if (rework(id)) return block(s, `The review found blockers in a test, and this item changes no test. The owner decides.\n${list(inTest)}`);
-        s.handBack = { cause: "review", feedback: rest.length ? `The test agent repaired the blockers of the review in the test. The review also found these blockers. Repair each one.\n${list(rest)}` : "The test agent repaired the blockers of the review in the test. Make the full test run pass with the changed test." };
+        s.handBack = { cause: "review", feedback: rest.length ? `The test agent repaired the blockers of the review in the test. The review also found these blockers. Repair each one.\n${list(rest)}` : "The test agent repaired the blockers of the review in the test. Make the test run pass with the changed test." };
         return retry(`The review found blockers in the test. Repair each one, and keep each check of the test.\n${list(inTest)}`, "change-locked-tests", "review");
       }
       if (itemOf(id)) plan.finish(root, id);
@@ -1410,8 +1535,8 @@ function makeHarness(root) {
       if (s.proof && done && !proofOf(done)) writeFileSync(join(root, done.dir, "task.md"), `${readFileSync(join(root, done.dir, "task.md"), "utf8").trimEnd()}\nProof: \`${s.proof}\`\n`);
       clearState();
       const short = commit(id, `${id}: ${s.item.text.split(/(?<=[.:]) /)[0].replace(/[.:]$/, "")}`.slice(0, 100),
-        [`Full test run: pass in ${s.gateSeconds} s.`, s.files.length ? `Tests: ${s.files.join(", ")}.` : null, `Tries: ${s.attempt}.`,
-          s.before ? `Blocks: ${s.before.blocks}. Tries before the blocks: ${s.before.tries}.` : null, flakyLine(s.flaky), tokensLine(s.tally), ...s.notes].filter(Boolean).join("\n"));
+        [`${s.verification?.scope === "focused" ? "Focused" : "Full"} test run: pass in ${s.gateSeconds} s.`, s.files.length ? `Tests: ${s.files.join(", ")}.` : null, `Tries: ${s.attempt}.`,
+          s.before ? `Blocks: ${s.before.blocks}. Tries before the blocks: ${s.before.tries}.` : null, flakyLine(s.flaky), tokensLine(s.tally), ...s.notes].filter(Boolean).join("\n"), s.verification);
       return { result: "done", id, commit: short };
     }
 
@@ -1420,8 +1545,8 @@ function makeHarness(root) {
     s.tally.bypasses += g.bypasses ?? 0;
     if (!g.ok) return retry(g.why, s.phase, g.cause ?? "guard");
     clearState();
-    if (dirty()) commit("REPAIR", "Repair the full test run", `The full test run failed on a clean tree.\n${tokensLine(s.tally)}`);
-    markGatePass();
+    if (dirty()) commit("REPAIR", "Repair the full test run", `The full test run failed on a clean tree.\n${tokensLine(s.tally)}`, g.proof);
+    else markGatePass(g.proof);
     return { result: "repaired" };
   }
 
@@ -1489,7 +1614,7 @@ function makeHarness(root) {
       const resume = !fresh && last?.model === model && (phase === "scout" || last.id === id) && last.context <= (limit ?? Infinity) ? last.session : null;
       const scratch = `harness/out/${id}/${phase}`;
       if (phase !== "review" && phase !== "size-item") mkdirSync(join(root, scratch), { recursive: true });
-      const job = { id, phase, prompt, answer, model, effort, resume, result, scratch, lead: LEAD, tuios: [bin, ...pre], testDir: config.testDir,
+      const job = { id, phase, prompt, answer, model, effort, resume, result, scratch, live: !!config.freehandLive, lead: LEAD, tuios: [bin, ...pre], testDir: config.testDir,
         gate: config.mayChangeGate.includes(parentOf(id)), gateScripts: config.gateScripts ?? [], tooling: isTestItem({ text }) ? toolingOf({ text }) : [] };
       rmSync(file, { force: true });
       rmSync(result, { force: true });
@@ -1503,8 +1628,8 @@ function makeHarness(root) {
       saveState(s);
       log(`${id} ${phase}: Freehand pane ${w}, ${model}, ${effort}`);
     }
-    const minimized = run("set-window", "-s", session, "-w", w, "--minimize", "--json");
-    const wait = minimized.status === 0 && !response(minimized)?.error && run("wait-for", "window-exit", "-s", session, "-w", w, "--timeout", String(config.timeoutMinutes[phase] * 60_000), "--json");
+    const minimized = !config.freehandLive && run("set-window", "-s", session, "-w", w, "--minimize", "--json");
+    const wait = (!minimized || (minimized.status === 0 && !response(minimized)?.error)) && run("wait-for", "window-exit", "-s", session, "-w", w, "--timeout", String(config.timeoutMinutes[phase] * 60_000), "--json");
     const closed = run("close-window", "-s", session, w, "--json"), ack = response(closed);
     if (closed.status !== 0 || !ack || ack.error || ack.success === false) return `Cannot close Freehand pane ${w}. Do not start another worker.`;
     const exit = wait && response(wait), info = remember(), value = json(file, null);
@@ -1693,7 +1818,7 @@ function makeHarness(root) {
       `The harness has ${count(blocked.length, "blocked item")}.`,
       ...blocked.map((id) => `- ${id}. Question: ${field(entry(id), "Question")} Recommendation: ${field(entry(id), "Recommendation")}`),
       `The W of these commits and of the active step is ${mega(W)}.`,
-      `The full test run found ${count(flaky.length, "flaky test")} since the last report.`,
+      `The ${config.daily ? "test run" : "full test run"} found ${count(flaky.length, "flaky test")} since the last report.`,
       ...flaky.map((f) => `- ${f.test} (item ${f.item})`),
       suite ? `The last suite started at ${suite.at}. It took ${suite.seconds} s${suite.before ? ` (the run before: ${suite.before} s)` : ""} and it ${suite.ok ? "passed" : "failed"}.${suite.load ? ` ${LOAD} was ${suite.load.start} at its start and ${suite.load.end} at its end.` : ""}` : "No suite ran yet."];
     writeFileSync(join(out, "REPORT.txt"), `${lines.join("\n")}\n`);
@@ -1701,7 +1826,7 @@ function makeHarness(root) {
     return { result: "report", path: "harness/out/REPORT.txt" };
   }
 
-  return { config, out, read, gate, docsGate, gatePassed, markGatePass, dirty, next, done, agent, pane, freehand, bypass, abort, retryFromZero, changeLockedTests, take, report, loadState, progress, log };
+  return { mutate, testGuard, windowAt, config, out, read, gate, docsGate, gatePassed, markGatePass, verification, dirty, next, done, agent, pane, freehand, bypass, abort, retryFromZero, changeLockedTests, take, report, loadState, progress, log };
 }
 
 // ---------- the command line
@@ -1709,7 +1834,25 @@ function makeHarness(root) {
 /** True when the process exists. EPERM: it exists, and it belongs to a different user. */
 const alive = (pid) => { try { process.kill(pid, 0); return true; } catch (e) { return e.code === "EPERM"; } };
 
+// Select once for the CLI and its children. Share compiled artifacts, not Cargo target directories.
+function compilerCache(env) {
+  if ("RUSTC_WRAPPER" in env || "CARGO_BUILD_RUSTC_WRAPPER" in env) return;
+  for (const dir of (env.PATH ?? "").split(delimiter)) {
+    if (!dir) continue;
+    const base = isAbsolute(dir) ? dir : process.cwd() + sep + dir;
+    const file = base + (base.endsWith(sep) ? "" : sep) + "sccache";
+    try {
+      if (!statSync(file, { throwIfNoEntry: false })?.isFile()) continue;
+      accessSync(file, constants.X_OK);
+    } catch { continue; }
+    env.RUSTC_WRAPPER = file;
+    env.SCCACHE_ALLOW_INCREMENTAL ??= "1";
+    return;
+  }
+}
+
 function main(argv) {
+  compilerCache(process.env);
   const root = resolve(process.env.HARNESS_ROOT_DIR ?? join(HERE, ".."));
   const h = makeHarness(root);
   const command = argv[0] && !argv[0].startsWith("--") ? argv[0] : "build-plan";
@@ -1717,6 +1860,28 @@ function main(argv) {
   const print = (value) => { console.log(JSON.stringify(value, null, 2)); return value; };
   if (command === "wait") return waitForProgress(h, argv);
 
+  const lock = join(h.out, "run.lock");
+  if (command === "roads") {
+    if (road || !h.config.roads?.enabled || h.loadState() || existsSync(join(h.out, "mutants-guard.json")) || !acquire()) {
+      console.error("Enable roads on an idle main checkout before dispatch."); return 2;
+    }
+    return import("./roads.mjs").then(({ runRoads }) => runRoads(root, h, argv.slice(1), nextItem))
+      .finally(() => { if (readFileSync(lock, "utf8") === String(process.pid)) rmSync(lock); });
+  }
+  if (!road && ["start-next-item", "build-plan", "do-step", "check-answer"].includes(command)
+    && existsSync(join(root, ".git")) && !statSync(join(root, ".git")).isDirectory()) {
+    console.error("Only the scheduler can run a road worker."); return 2;
+  }
+  function acquire() {
+    if (existsSync(lock)) {
+      const pid = Number(readFileSync(lock, "utf8"));
+      if (alive(pid)) { console.error(`A run is active: ${lock} names the process ${pid}.`); return false; }
+      rmSync(lock);
+      h.log(`run.lock removed: its process ${pid} is not alive`);
+    }
+    writeFileSync(lock, String(process.pid), { flag: "wx" });
+    return true;
+  }
   const wakePath = join(h.out, "wake.json");
   const writeWake = (receipt, why) => { writeFileSync(wakePath, `${JSON.stringify({ at: stamp(), why, receipt }, null, 2)}\n`); return 4; };
   if (FREEHAND !== undefined && ["build-plan", "do-step"].includes(command)) {
@@ -1741,12 +1906,23 @@ function main(argv) {
   if (command === "retry-from-zero") { print(h.retryFromZero(argv[1])); return 0; }
   if (command === "change-locked-tests" || command === "repair-code") return print(h.changeLockedTests(argv[1], command === "change-locked-tests" ? "change-locked-tests" : "write-code")).error ? 2 : 0;
   if (command === "gate") {
-    if (h.gatePassed() && !h.dirty()) { console.log("The full test run passed on this tree already."); return 0; }
-    const g = (!want && !h.dirty() && h.docsGate()) || h.gate(want);
-    if (g.ok && !h.dirty()) h.markGatePass();
-    console.log(g.ok ? (g.docs ? "The push changes only the docs and the harness. Their tests pass." : "The full test run passes.") : g.why);
-    return g.ok ? 0 : 1;
+    const integrate = road && process.env.HARNESS_INTEGRATION;
+    const force = argv.includes("--full") || integrate, clean = !h.dirty(), scope = clean && h.gatePassed();
+    if (integrate && (!clean || integrate !== want || integrate !== road.item || !Array.isArray(road.changes))) return 2;
+    // The script's own push has an exact receipt and starts no work, even while build-plan owns the lock.
+    if (!force && scope) { console.log(`The ${scope} test run passed on this tree already.`); return 0; }
+    if (h.loadState() || existsSync(join(h.out, "mutants-guard.json")) || !acquire()) {
+      console.error("A step or a test run is active. Wait for it to end."); return 2;
+    }
+    try {
+      if (clean) rmSync(h.verification, { force: true });
+      const g = integrate ? h.gate(want, true, true) : (!force && !want && clean && h.docsGate()) || h.gate(want);
+      if (g.ok && clean) h.markGatePass(g.proof);
+      console.log(g.ok ? (g.docs ? "The push changes only the docs and the harness. Their tests pass." : "The full test run passes.") : g.why);
+      return g.ok ? 0 : 1;
+    } finally { rmSync(lock, { force: true }); }
   }
+  if (command === "road-checks") return import("./road-checks.mjs").then(({ roadChecks }) => roadChecks(root, h, argv.slice(1), makeHarness));
   if (command === "report") { print(h.report()); return 0; }
   if (command === "scout-eval") { console.log(scoutEval(existsSync(join(h.out, "run.log")) ? readFileSync(join(h.out, "run.log"), "utf8") : "")); return 0; }
   if (command === "plan-index") { console.log(plan.index(root)); return 0; }
@@ -1757,14 +1933,7 @@ function main(argv) {
   }
   if (command !== "build-plan") { console.error(`Unknown command: ${command}`); return 2; }
 
-  const lock = join(h.out, "run.lock");
-  if (existsSync(lock)) {
-    const pid = Number(readFileSync(lock, "utf8"));
-    if (alive(pid)) { console.error(`A run is active: ${lock} names the process ${pid}.`); return 2; }
-    rmSync(lock);
-    h.log(`run.lock removed: its process ${pid} is not alive`);
-  }
-  writeFileSync(lock, String(process.pid));
+  if (!acquire()) return 2;
   const display = { run: `${Date.now()}-${process.pid}`, out: h.out, session: h.config.tuiosSession ?? "bossylights" };
   let item = want, code = 1;
   // With --panes tuios, workers in TUIOS panes do the steps. Each receipt that the script cannot carry wakes the orchestrator:
@@ -1820,4 +1989,7 @@ function main(argv) {
   }
 }
 
-if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) process.exitCode = main(process.argv.slice(2)); // Not process.exit(): it can cut a long output on a pipe.
+// The watch process loads this module synchronously. Only the scheduler and background commands return a promise.
+if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) Promise.resolve(main(process.argv.slice(2))).then((code) => { process.exitCode = code; }, (error) => {
+  console.error(error.message); process.exitCode = 1;
+});

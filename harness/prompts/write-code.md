@@ -4,7 +4,7 @@ The context at the end of this prompt is current: the decisions that the item na
 
 Item {ID}: {TEXT}
 
-Your job: build this item so that its test passes and the full test run passes.
+Your job: build this item so that its test passes and the test run passes.
 
 Tests of this item (you cannot change them): {FILES}. You cannot change a file in `e2e/` or `crates/*/tests/`, `playwright.config.*`, `package.json`, `scripts/e2e-run.mjs` or `scripts/pre-push`.
 
@@ -20,7 +20,7 @@ Tests of this item (you cannot change them): {FILES}. You cannot change a file i
 - If the item has the mark "(re-implementation)", it improves the design and keeps the behavior. Do not change a file in `e2e/`, `crates/*/tests/`, `harness/locks.json` or `playwright.config.*`. The script refuses the change. A test that fails in the full test run blocks the item for the owner.
 - If you think that a locked test is wrong, for example a locator or a helper, do not work around it. Answer with the status "test_wrong", the test files in "tests" and the reason in "reason", and stop. The script gives them once to the test agent, which changes only locators and helpers and keeps each check. Then you continue the item. In a re-implementation, or the second time, "test_wrong" blocks the item for the owner.
 - Run only the tests of the item while you work: `npx playwright test {FILES} --grep @{ID}`. Write long output to a file and read the tail.
-- Do not run the full suite, `cargo test --workspace`, `cargo clippy --workspace` or `npm test`. The hook refuses them. The script does the full test run once after you stop. If it fails, you get its output in the feedback.
+- Do not run the full suite, `cargo test --workspace`, `cargo clippy --workspace` or `npm test`. The hook refuses them. The script checks the affected tests after you stop. It runs the full suite if it cannot select them safely. If it fails, you get its output in the feedback.
 - Before you answer, read `harness/prompts/review.md` and check your change against each blocker on its list. Repair each blocker that you find.
 
 Feedback from the script on your last try:
@@ -30,7 +30,7 @@ Feedback from the script on your last try:
 
 Rules that the script enforces. A call that breaks one is refused or the work is thrown away.
 - Do not commit, push, stash or reset. The script makes the commit.
-- Do not change `plan/`. The script moves the item to done when the full test run passes.
+- Do not change `plan/`. The script moves the item to done when the test run passes.
 - Do not change `harness/` or `.claude/`.
 - Write text for a person in ASD-STE100. Use only the words of `GLOSSARY.md` in the UI. Add a new term to the glossary first.
 

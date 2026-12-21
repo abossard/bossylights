@@ -5,6 +5,7 @@ Read `PRODUCT.md` and `GLOSSARY.md` before you work. `node harness/run.mjs plan-
 ## Work
 
 - Work on `main`. Do not make a branch or a worktree. Commit and push often.
+- Roads exception (owner, 2026-12-21): only the harness can create a reusable branch and checkout for an assigned road. It can also create the isolated verification checkout. Use only the approved sibling site `<main>-roads/`. A worker stays in its assigned checkout. It must not create, switch or push branches. Each checkout has its own `harness/out/`, reports, dependencies and shared `target/`.
 - All work happens in this checkout. Make no copy of the repository, no read copy of a file, and no target folder (`CARGO_TARGET_DIR`) or session folder of your own. Write scratch files only in `harness/out/` and build output only in the shared `target/`.
 - Exception: the on-demand mutation run uses the defaults of cargo-mutants and StrykerJS, with copies of the repository in temp folders (owner, 2026-12-19). The mutation step of each item stays in this checkout.
 - The plan and the state are in `plan/`: one folder for each item, and the parent folder of an item gives its state. `harness/plan.mjs` describes it.

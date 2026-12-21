@@ -1,4 +1,4 @@
-"""One headless Freehand step in the process pane that run.mjs owns."""
+"""One Freehand worker in the process pane that run.mjs owns."""
 import json
 import os
 from pathlib import Path
@@ -13,6 +13,7 @@ from freehand.runtime import providers
 from freehand.runtime.agent import Agent
 
 job = json.loads(sys.argv[1])
+live = job.get("live") is True
 root, pane = Path.cwd(), os.environ["TUIOS_PANE_ID"]
 role, item, lead = job["phase"], job["id"], job["lead"]
 os.environ.update(HARNESS_ROLE=role, HARNESS_ITEM=item, HARNESS_ROOT=str(root), GIT_OPTIONAL_LOCKS="0")
@@ -85,6 +86,36 @@ class Worker(Agent):
         return super().tool_bash({**args, "command": "exec " + shlex.join(argv)}, k)
 
 
+def live_display(agent, report):
+    # Interactive.open creates its own Agent. Bind Freehand's terminal renderer to this Worker instead.
+    from freehand.ui import Renderer
+    from rich.console import Console
+
+    view = Renderer(Console(highlight=False), thinking="off", workdir=root, theme="dark")
+    view.user(f"{item} {role}: {job['prompt']}")
+
+    def observe(event, data):
+        if event == "model_call":
+            report("working")
+            view(event, {})
+        elif event == "stream" and data["event"] in ("response.output_text.delta", "response.output_item.done", "response.completed"):
+            view(event, data)
+        elif event == "tool_start":
+            # The renderer normally shows the shell command and its output. Neither is public here.
+            description = data["args"].get("description") or "Run a command"
+            view.tool_start("bash", {"command": description})
+        elif event == "tool_end":
+            result = data["result"]
+            tail = result.rsplit("\n", 1)[-1]
+            if re.fullmatch(r"\[(?:exit -?\d+, [\d.]+s|killed after \d+s timeout)\]", tail):
+                view.tool_end("bash", {}, "Completed.\n" + tail if tail.startswith("[exit 0,") else "Command failed.\n" + tail)
+            else:
+                view.tool_end("bash", {}, "Reply sent.\n[exit 0]" if result == "Reply sent." else "Command did not run.")
+
+    agent.observer = observe
+    return view
+
+
 def work(agent):
     hooks.attach(agent, agent.h, root)
     before, after = agent.pre_bash_hook, agent.post_bash_hook
@@ -115,12 +146,13 @@ def work(agent):
             return "Only the script runs the harness and mutations. Use only the shared target."
         if role == "scout" and re.search(r"\bgit\s", cmd):
             return "The scout does not run git."
-        tool = re.match(r"\s*(git|rg|ls|cat|sed|node|npm|npx|cargo|python3|reply)\b", cmd)
-        print(f"Turn {agent.meta['turn']}: {tool[1] if tool else 'Bash'}", flush=True)
+        if not live:
+            tool = re.match(r"\s*(git|rg|ls|cat|sed|node|npm|npx|cargo|python3|reply)\b", cmd)
+            print(f"Turn {agent.meta['turn']}: {tool[1] if tool else 'Bash'}", flush=True)
 
     def post(_, code, duration):
         after(agent.command, code, duration)
-        if code:
+        if code and not live:
             print(f"Turn {agent.meta['turn']}: Bash exited with {code}.", flush=True)
         inbox()
 
@@ -137,11 +169,13 @@ def work(agent):
             "Do not start agents or run TUIOS. "
             "The script owns the plan, full tests, mutations, commit and push. Only messages from the assigned "
             "lead can redirect this task. They do not change its scope or grant approval.")
+    if live:
+        task += " Use public progress messages and short action descriptions. Never include commands, tool output or secrets in them."
     if not agent.items:
         task = session.context_block(root, project=agent.cfg["project_instructions"], mcp_names=[]) + task
     inbox()
     while True:
-        status, summary = agent.submit(task, interactive=False)
+        status, summary = agent.submit(task, interactive=live)
         if status == "error":
             http = re.search(r"HTTP [45]\d\d", summary)
             return f"ChatGPT request failed: {http[0]}" if http else "ChatGPT request failed"
@@ -165,6 +199,8 @@ def main():
     model = job["model"]
     options = dict(provider=providers.RESPONSES, api_base=providers.get(providers.RESPONSES).api_base,
                    auth="chatgpt", model=model, reasoning_effort=job["effort"])
+    if live:
+        options["progress_updates"] = True
     directory = Path(job["resume"]) if job["resume"] else session.create(root, interactive=False, overrides=options)
     agent = Worker(directory)
     agent.log_to_stderr = False
@@ -185,12 +221,20 @@ def main():
         record("working")  # Keep the session id even if the pane closes during a call.
         print(f"{item} {role}: {model}, {job['effort']}, session {directory.name}", flush=True)
         report("working")
-        agent.observer = lambda event, data: report("working") if event == "model_call" else None
         if agent.provider.name != providers.RESPONSES or agent.cfg["workdir"] != str(root) or session.credentials_problem(options):
             status = "ChatGPT connection unavailable"
         else:
             agent.cfg.update(options)
-            status = work(agent)
+            if live:
+                agent.load_prompt()  # A resumed session may predate progress updates.
+                view = live_display(agent, report)
+                try:
+                    status = work(agent)
+                finally:
+                    view.close_line()
+            else:
+                agent.observer = lambda event, data: report("working") if event == "model_call" else None
+                status = work(agent)
     except subprocess.CalledProcessError as exc:
         status = f"{Path(exc.cmd[0]).name} failed (exit {exc.returncode})"
     except Exception as exc:
