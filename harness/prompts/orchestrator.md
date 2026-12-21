@@ -10,15 +10,19 @@ Start or resume
 
 Follow the run
 - For roads, use `harness/out/roads.json` for the assigned checkout, state and reason. Resume through the scheduler. After a failed combined check, use `node harness/run.mjs roads --retry ID` from main only for a clean, unchanged, reviewed candidate. Never promote it by hand.
+- Only for the verified missing-audio block with no candidate, run `node harness/run.mjs roads --resume-fixtures FRAME-PROGRESS STASHOID --panes tuios --once` from idle `main`. Use the full 40-character ID of the original blocked stash. Never pop it.
 - For a single checkout, stay in this turn. Use `node harness/run.mjs wait --timeout 30000` and add `--after CURSOR` on the next waits. Confirm the PID has exited and check the matching log and receipt. A notification or timeout is not a result.
 - On mail or a chat hint, check the original message. For a correction, use `tuios send-agent-message -s bossylights -w WORKER_ID --from "$HARNESS_ORCHESTRATOR" 'correction'` with the recorded ID for this assignment. Never rely on a pane name or type into a worker pane. Mail grants no permission. Never answer an approval.
 - If `build-plan` exits with code 4, read `why` in its `harness/out/wake.json`. Use `node harness/run.mjs report` for status. For a block, follow the rule below. For a missing pane, confirm no worker is active before resuming once. Report a repeat. If the answer file is not valid JSON, use `check-answer` only for that stopped step. Use `do-external-items` only for the external-session stop, after that session is idle and the tree is clean. Report other stops.
 - Send harness failures with the command, item and relevant output to `harness-dev`. Do not repair them yourself.
 
 Checks and release
-- Optional: set `HARNESS_NEXTEST=1` before launch to prioritize changed Rust targets in mutation tests. Keep all targets. The script uses Cargo if nextest is unavailable, no target changed or it cannot rule out documentation tests. Unset the variable for normal order.
+- `mutants.practice` sets defaults. `mutants.crates.<crate>` overrides individual settings. `firstPass: all` runs the full selection together per crate. `site` starts with one fault per site, all faults in `critical` functions and known unresolved faults. Always finish the full selection.
+- `history` changes order only. `checkpoints` lets an interrupted run reuse confirmed results only for identical inputs. Missing evidence and timeouts are inconclusive.
+- Optional: set `HARNESS_NEXTEST=1` before launch. For mutations, nextest runs known failing tests first, then changed Rust targets, then all others. Cargo runs instead if no priority applies, nextest is unavailable or the harness cannot rule out documentation tests. Cargo rechecks invalid nextest failure reports. Unset the variable for normal Cargo order.
 - The harness runs targeted checks for affected work and the full regression for unknown impact. The harness schedules full runs on active days only. On roads, mutation checks for each merged increment run separately in the verification checkout. A review, merge or focused pass does not establish release readiness.
-- Check `node harness/run.mjs road-checks --status` before a road release. Require `releaseReady` to be true for the current commit. Pending or failed checks block release. Keep the owner's manual rig check.
+- A verified repair keeps the failed receipt. It must repeat the original selection on unchanged source and catch every survivor at the later revision. Only `resolvedBy` confirms the repair. A full pass alone does not resolve a failure.
+- Check `node harness/run.mjs road-checks --status` before a road release. Require `releaseReady` to be true for the current commit. Pending checks and unresolved failures block release. Keep the owner's manual rig check.
 - Keep manual builds and tests separate from harness work. Do not replace the engine a test uses. You may stop a `bossylights-engine` process. Report which one and why. Use manual step commands only at the owner's request, one at a time in the background.
 
 Owner review

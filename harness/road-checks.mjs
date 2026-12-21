@@ -6,6 +6,8 @@ import { closeSync, existsSync, lstatSync, mkdirSync, openSync, readdirSync, rea
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { roadHome, setupRoad } from "./roads.mjs";
+import { covers } from "./run.mjs";
+import { checksum } from "./mutation.mjs";
 
 const read = (file) => JSON.parse(readFileSync(file, "utf8"));
 const now = () => new Date().toISOString();
@@ -97,27 +99,97 @@ function increments(root, head, dir) {
   return jobs;
 }
 const matches = (job, entry) => Object.keys(job).every((key) => job[key] === entry?.[key]);
-const receipt = (dir, job) => join(dir, "checks", `${job.window ? `full-${job.window}` : job.commit}.json`);
+const receipt = (dir, job) => join(dir, "checks", `${job.window ? `full-${job.window}` : job.original ? `repair-${job.original}-${job.commit}` : job.commit}.json`);
+const storedCheck = (dir, job) => { const file = receipt(dir, job); return existsSync(file) && read(file); };
+const source = (file) => /^crates\/[^/]+\/src\/.+\.rs$/.test(file);
+const changed = (root, base, commit, all = false) => git(root, "diff", "--name-only", "--no-renames", ...(all ? [] : ["--diff-filter=ACMT"]), "-z", base, commit, "--").split("\0").filter(Boolean);
+const sameFiles = (a, b) => Array.isArray(a) && a.length === b.length && a.every((file, i) => file === b[i]);
+const caught = (status) => status === "caught" || status === "caughtUi";
+
+// The selection is independent of execution order. A first pass or an empty report cannot prove the rest.
+function complete(record, finding = false) {
+  const proof = record.evidence;
+  if (!proof || record.checksum !== checksum(proof)) return false;
+  const { files, results, practice } = proof, { selected, faults } = practice ?? {};
+  if (!Array.isArray(files) || !results || typeof results !== "object" || Array.isArray(results)) return false;
+  if (!files.some(source)) return !Object.keys(results).length && !practice;
+  if (!Array.isArray(selected) || practice.full !== selected.length || !faults || selected.length !== Object.keys(faults).length
+    || selected.length !== Object.keys(results).length || new Set(selected).size !== selected.length) return false;
+  const sources = new Set(files.filter(source));
+  return selected.every((name) => {
+    const fault = faults[name], status = results[name];
+    if (!sources.has(/^([^:]+):\d+:\d+: .+/.exec(name)?.[1]) || fault?.status !== status || !["cargo", "nextest"].includes(fault.runner)) return false;
+    if (status === "caught") return Array.isArray(fault.detectors) && fault.detectors.some((d) => d?.binary && d.test);
+    if (status === "caughtUi") return Array.isArray(fault.uiFailures) && fault.uiFailures.some((f) => f?.file && f.title);
+    if (status === "unviable") return !!fault.diagnostic;
+    return finding && status === "survived";
+  });
+}
+
 function result(job, record) {
   if (!matches(job, record) || !record.attempt || !record.started) return { ...job, status: "pending" };
   if (record.status === "running") return { ...job, status: live(record.pid) ? "running" : "interrupted" };
   if (record.status === "failed") return { ...job, status: "failed", why: record.why };
   const proof = record.evidence;
   if (record.status !== "passed" || !record.finished || proof?.tree !== job.tree || proof.commit !== job.commit || proof.attempt !== record.attempt
-      || (job.window ? proof.scope !== "full" || proof.window !== job.window || !proof.at : proof.base !== job.base || !Array.isArray(proof.files)
-        || !proof.results || Object.values(proof.results).some((status) => !["caught", "caughtUi", "unviable"].includes(status))))
+      || (job.window ? proof.scope !== "full" || proof.window !== job.window || !proof.at : proof.base !== job.base || proof.failure || !complete(record)))
     return { ...job, status: "pending" };
   return { ...job, status: "passed" };
+}
+
+// Reuse neither a later item's green result nor a compiler rejection as proof of a catch.
+function closes(original, proof) {
+  const before = original.evidence;
+  return proof.originalAttempt === original.attempt && proof.original === original.commit && proof.originalTree === original.tree
+    && sameFiles(proof.files.filter(source), before.files.filter(source)) && proof.practice.selected.length === before.practice.selected.length
+    && before.practice.selected.every((name) => before.results[name] === "unviable" ? Object.hasOwn(proof.results, name) : caught(proof.results[name]));
+}
+
+// A repair is a separate job, never a replacement for the historical failure. Only a later
+// verified test change can trigger it. The original Rust files must still be byte-identical.
+function findRepairs(root, dir, checks, records) {
+  for (const [i, job] of checks.entries()) {
+    const record = records[i], proof = record?.evidence;
+    if (job.status !== "failed" || !proof?.failure?.survived?.length || proof.failure.failed || proof.failure.inconclusive) continue;
+    // A mixed or interrupted result still needs a retry on its original commit.
+    const { survived, noUi, missing, timedOut } = proof.failure;
+    if (!record.finished || !matches({ commit: job.commit, tree: job.tree, base: job.base, attempt: record.attempt }, proof)
+      || !complete(record, true) || noUi?.length || missing?.length || timedOut?.length
+      || !sameFiles(survived, proof.practice.selected.filter((name) => proof.results[name] === "survived"))
+      || !sameFiles(proof.files, changed(root, job.base, job.commit))) continue;
+    job.survivors = survived;
+    const sources = proof.files.filter(source), crates = new Set(job.survivors.map((name) => name.split("/")[1]));
+    for (let j = checks.length - 1; j > i; j--) {
+      const later = checks[j];
+      if (later.status !== "passed" || records[j].evidence.files.some(source)) continue;
+      const relevant = records[j].evidence.files.some((f) => crates.has(/^crates\/([^/]+)\/(?:tests|oracle)\/.+\.rs$/.exec(f)?.[1])
+        || (/^e2e\/workflows\/.+\.spec\.ts$/.test(f) && covers(git(root, "show", `${later.commit}:${f}`), job.item)));
+      if (!relevant) continue;
+      const files = changed(root, later.base, later.commit, true);
+      if (!files.every((f) => /^(?:plan\/|harness\/locks\.json$|crates\/[^/]+\/(?:tests|oracle)\/|e2e\/|\.cargo\/mutants\.toml$|decisions\/|(?:DECISIONS|GLOSSARY)\.md$)/.test(f))) continue;
+      const queued = join(dir, "queue", `${later.commit}.json`);
+      if (!existsSync(queued) || !["focused", "full"].includes(read(queued).scope) || !sameFiles(records[j].evidence.files, changed(root, later.base, later.commit))
+        || git(root, "diff", "--name-only", "--no-renames", "-z", job.commit, later.commit, "--", ...sources)) break;
+      const repair = { item: job.item, original: job.commit, originalTree: job.tree, originalAttempt: record.attempt, base: job.base,
+        commit: later.commit, tree: later.tree, fixBase: later.base, fixAttempt: records[j].attempt };
+      const stored = storedCheck(dir, repair);
+      job.repair = result(repair, stored);
+      if (job.repair.status === "passed") {
+        if (closes(record, stored.evidence)) job.resolvedBy = { commit: later.commit, tree: later.tree };
+        else job.repair.status = "pending";
+      }
+      break;
+    }
+  }
 }
 
 function snapshot(root, h, dir) {
   const [head, tree] = git(root, "rev-parse", "HEAD", "HEAD^{tree}").split("\n"), window = h.windowAt();
   if (!window || h.config.daily.length !== 2) throw new Error("Set two daily hours for road checks.");
   const jobs = increments(root, head, dir);
-  const checks = jobs.map((job) => {
-    const file = receipt(dir, job);
-    return result(job, existsSync(file) && read(file));
-  });
+  const records = jobs.map((job) => storedCheck(dir, job));
+  const checks = jobs.map((job, i) => result(job, records[i]));
+  findRepairs(root, dir, checks, records);
   const target = { commit: head, tree, window }, file = receipt(dir, target), stored = existsSync(file) && read(file);
   // A later merge does not buy a second automatic run in this window. It also does not
   // inherit a full pass. Use --full for an immediate release check on the new tip.
@@ -127,7 +199,7 @@ function snapshot(root, h, dir) {
   const current = git(root, "symbolic-ref", "--short", "HEAD") === "main" && clean(root) && git(root, "rev-parse", "HEAD") === head
     && (!push || git(root, "rev-parse", `refs/remotes/${push.remote}/${push.branch}`) === head);
   const releaseReady = current && !existsSync(join(h.out, "state.json")) && !existsSync(join(h.out, "mutants-guard.json"))
-    && checks.length > 0 && checks.every((job) => job.status === "passed") && full.status === "passed" && matches(target, full);
+    && checks.length > 0 && checks.every((job) => job.status === "passed" || job.resolvedBy) && full.status === "passed" && matches(target, full);
   return { releaseReady, checks, full, current, target };
 }
 
@@ -168,12 +240,13 @@ function verify(path, h, job, attempt) {
   }
   const problem = h.testGuard(job.item);
   if (problem) throw new Error(problem.why);
-  const files = git(path, "diff", "--name-only", "--no-renames", "--diff-filter=ACMT", "-z", job.base, job.commit, "--").split("\0").filter(Boolean);
+  const files = job.original ? [...changed(path, job.base, job.original).filter(source), ...changed(path, job.fixBase, job.commit).filter((f) => f.startsWith("crates/"))]
+    : changed(path, job.base, job.commit);
   for (const file of files) if (file.endsWith(".rs") && !lstatSync(join(path, file)).isFile()) throw new Error(`Not a regular Rust file: ${file}.`);
   const increment = { base: job.base, commit: job.commit, attempt, files };
   const m = h.mutate({ item: { id: job.item } }, 0, increment);
-  if (m && (m.failed || m.inconclusive || m.survived.length || m.noUi.length || m.missing.length || m.timedOut.length)) throw new Error(JSON.stringify(m));
-  return { base: job.base, files, results: increment.results ?? {} };
+  const failed = m && (m.failed || m.inconclusive || m.survived.length || m.noUi.length || m.missing.length || m.timedOut.length);
+  return { base: job.base, files, results: increment.results ?? {}, practice: increment.practice, failure: failed ? m : undefined };
 }
 
 async function runJob(root, dir, makeHarness, job) {
@@ -184,6 +257,7 @@ async function runJob(root, dir, makeHarness, job) {
   idle(out);
   const file = receipt(dir, job), attempt = randomUUID();
   const record = { ...job, status: "running", attempt, pid: process.pid, started: now() };
+  delete record.why;
   writeFileSync(lock, String(process.pid), { flag: "wx" });
   try {
     save(file, record);
@@ -204,6 +278,14 @@ async function runJob(root, dir, makeHarness, job) {
     const proof = verify(path, h, job, attempt);
     exact();
     record.evidence = { ...proof, attempt, tree: job.tree, commit: job.commit };
+    if (!job.window) {
+      const { original, originalTree, originalAttempt } = job;
+      if (original) Object.assign(record.evidence, { original, originalTree, originalAttempt });
+      record.checksum = checksum(record.evidence);
+      if (proof.failure) throw new Error(JSON.stringify(proof.failure));
+      if (!complete(record)) throw new Error("Incomplete mutation evidence.");
+      if (original && !closes(storedCheck(dir, { commit: original }), record.evidence)) throw new Error("The repair did not catch the original faults.");
+    }
     record.status = "passed";
   } catch (e) {
     record.status = "failed";
@@ -244,13 +326,26 @@ export async function roadChecks(root, h, args, makeHarness) {
       if (!state.current) throw new Error("Road checks need a clean, pushed main.");
       if (!state.checks.length) break;
       const due = (job) => retry ? job.commit === retry && ["failed", "interrupted"].includes(job.status) : ["pending", "interrupted"].includes(job.status);
-      const jobs = mode === "--full" ? [state.target] : state.checks.filter(due);
+      const jobs = mode === "--full" ? [state.target] : state.checks.filter(due).flatMap((job) => {
+        if (!job.survivors) return [job];
+        return job.repair && ["pending", "interrupted", "failed"].includes(job.repair.status) ? [job.repair] : [];
+      });
       if (mode === "--once") jobs.splice(1);
       if (mode !== "--full" && due(state.full)) jobs.unshift(state.full);
       if (retry && !jobs.length) throw new Error("No failed job for this exact commit.");
       for (const job of jobs) {
         if (!await runJob(root, dir, makeHarness, job)) ok = false;
         if (mode === "--auto" && window !== h.windowAt()) break;
+      }
+      // A test-only job in this batch may now qualify. Do not consume a pending notification or retry a failed repair here.
+      const room = mode !== "--once" || !jobs.some((job) => !job.window);
+      if (!retry && mode !== "--full" && room && (!ok || state.checks.some((job) => job.survivors)) && window === h.windowAt()) {
+        const after = jobs.length ? snapshot(root, h, dir) : state;
+        if (after.current) for (const { repair } of after.checks) {
+          if (!repair || !due(repair)) continue;
+          if (!await runJob(root, dir, makeHarness, repair)) ok = false;
+          if (mode === "--once" || (mode === "--auto" && window !== h.windowAt())) break;
+        }
       }
     } while (mode === "--auto" && (existsSync(requested) || window !== h.windowAt()));
     return ok ? 0 : 1;

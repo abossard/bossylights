@@ -3,7 +3,8 @@
 
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
+import { createHash } from "node:crypto";
+import { cpSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { test } from "node:test";
@@ -261,6 +262,11 @@ for (const line of readFileSync(diff, "utf8").split("\\n")) {
   const replacement = binary ? "||" : "mutated " + m[1], after = binary ? text.replace("&&", replacement) : replacement;
   const patch = "--- " + file + "\\n+++ " + change + "\\n@@ -" + at + ",1 +" + at + ",1 @@\\n-" + text + "\\n+" + after + "\\n";
   mutants.set(name, { name, file, package: file.split("/")[1], function: fn, span, genre: binary ? "BinaryOperator" : "FnValue", replacement, diff: patch });
+  // Two distinct faults can have the same exact source span.
+  if (process.env.STUB_SITES && m[1] !== "field") {
+    const second = name + " with another value", other = replacement + "_other";
+    mutants.set(second, { ...mutants.get(name), name: second, replacement: other, diff: patch.replace("+" + replacement, "+" + other) });
+  }
 }
 let names = [...mutants.keys()];
 const word = (name) => mutants.get(name).function.function_name;
@@ -278,7 +284,7 @@ const badReport = nextest && process.env.STUB_REPORT;
 if (process.env.STUB_DOCS) {
   const prefix = "--cargo-test-arg=--config-file=";
   const path = args.find((a) => a.startsWith(prefix))?.slice(prefix.length);
-  writeFileSync("harness/out/order.jsonl", JSON.stringify({ args: args.slice(2), path, profile: path && readFileSync(path, "utf8") }) + "\\n", { flag: "a" });
+  writeFileSync("harness/out/order.jsonl", JSON.stringify({ names, args: args.slice(2), path, profile: path && readFileSync(path, "utf8") }) + "\\n", { flag: "a" });
 }
 writeFileSync("harness/out/selection.jsonl", JSON.stringify(names.map(word).sort()) + "\\n", { flag: "a" });
 if (existsSync("harness/out/broken")) { console.log("FAILED   Unmutated baseline"); process.exit(4); }
@@ -290,9 +296,10 @@ if (hang) {
 } else {
   const tests = existsSync("crates/rig/tests") ? readdirSync("crates/rig/tests").map((f) => readFileSync("crates/rig/tests/" + f, "utf8")).join("\\n") : "";
   // A partial run writes outcomes for the completed mutations, then stops before it tests gap.
-  const partial = existsSync("harness/out/partial");
+  const interrupted = existsSync("harness/out/interrupt");
+  const partial = interrupted || existsSync("harness/out/partial");
   const completed = names.filter((n) => !partial || word(n) !== "gap");
-  const timeout = completed.filter((n) => word(n) === "slow" && existsSync("harness/out/slow-crate"));
+  const timeout = completed.filter((n) => word(n) === "slow" && (existsSync("harness/out/slow-crate") || existsSync(process.env.STUB_DIR + "/timeout")));
   const unviable = completed.filter((n) => process.env.STUB_BUILD_ERROR && word(n) === "reject");
   const caught = completed.filter((n) => !unviable.includes(n) && (tests.includes(word(n)) || (badReport && word(n) === "drop")));
   const missed = completed.filter((n) => !caught.includes(n) && !timeout.includes(n) && !unviable.includes(n));
@@ -301,7 +308,7 @@ if (hang) {
   mkdirSync(out + "/mutants.out/diff", { recursive: true });
   const outcomes = completed.map((n, i) => {
     const { file, diff } = mutants.get(n);
-    writeFileSync(out + "/mutants.out/diff/" + i + ".diff", diff);
+    writeFileSync(out + "/mutants.out/diff/" + i + ".diff", process.env.STUB_PROOF === "wrong-diff" ? diff + "unrelated" : diff);
     // Cargo reports both compiler rejections and file copy failures as Build failures with exit code 101.
     if (unviable.includes(n)) {
       const log_path = "log/" + i + ".log";
@@ -312,9 +319,22 @@ if (hang) {
         phase_results: [{ phase: "Build", process_status: { Failure: 101 } }] };
     }
     const invalid = word(n) === "drop" && badReport;
-    const process_status = timeout.includes(n) ? "Timeout" : !caught.includes(n) ? "Success" : { Failure: nextest && !invalid ? 100 : 101 };
-    const phase_results = invalid === "missing" ? undefined : [{ phase: "Test", process_status }];
-    return { scenario: { Mutant: { name: n, file } }, phase_results, summary: timeout.includes(n) ? "Timeout" : caught.includes(n) ? "CaughtMutant" : "MissedMutant", diff_path: "diff/" + i + ".diff" };
+    const proof = process.env.STUB_PROOF;
+    const process_status = timeout.includes(n) ? "Timeout" : !caught.includes(n) ? "Success" : { Failure: nextest && invalid !== "wrong" ? 100 : 101 };
+    const phase_results = invalid === "missing" || proof === "no-phase" ? undefined : [{ phase: "Test", process_status }];
+    let log_path;
+    if (caught.includes(n) && !timeout.includes(n) && proof !== "no-log") {
+      const pkg = mutants.get(n).package, test = word(n) === "flip" ? "tests::reject_level" : "tests::check_" + word(n);
+      const failed = nextest ? ["*** cargo nextest run", "    FAIL [ 0.1s] " + pkg + "::patch " + test, "*** result: Failure(100)"]
+        : ["*** cargo test", "     Running tests/patch.rs (target/debug/deps/patch-abcdef)", "test " + test + " ... FAILED", "*** result: Failure(101)"];
+      const lines = invalid === "list" || proof === "runner" ? ["error: failed to list tests", "*** result: Failure(100)"]
+        : proof === "no-name" ? ["*** cargo test", "*** result: Failure(101)"] : failed;
+      log_path = "log/" + i + ".log";
+      mkdirSync(out + "/mutants.out/log", { recursive: true });
+      lines.unshift("*** " + n + (proof === "wrong-name" ? " (unrelated)" : ""));
+      if (invalid !== "missing-log") writeFileSync(out + "/mutants.out/" + log_path, lines.join("\\n"));
+    }
+    return { scenario: { Mutant: { name: n, file } }, log_path, phase_results, summary: timeout.includes(n) ? "Timeout" : caught.includes(n) ? "CaughtMutant" : "MissedMutant", diff_path: "diff/" + i + ".diff" };
   });
   const path = out + "/mutants.out/outcomes.json", start = new Date().toISOString();
   const report = (outcomes, start_time = start) => writeFileSync(path, JSON.stringify({ start_time, outcomes }));
@@ -341,6 +361,10 @@ if (hang) {
     writeFileSync("harness/out/observed.json", JSON.stringify({ cursor, stale, partial, live, repeat }));
   }
   report(outcomes);
+  if (interrupted) {
+    writeFileSync(mutants.get(names[0]).file, "unfinished mutation\\n");
+    process.exit(1);
+  }
   if (partial) await new Promise(() => setInterval(() => {}, 1000));
   for (const n of missed) console.log("MISSED   " + n);
   process.exit(timeout.length ? 3 : missed.length ? 2 : 0);
@@ -369,7 +393,7 @@ function makeRepo(items, scenario, extraEnv = {}) {
   const root = join(base, "repo"), stub = join(base, "stub");
   mkdirSync(join(root, "harness"), { recursive: true });
   mkdirSync(stub);
-  for (const part of ["run.mjs", "hook.mjs", "plan.mjs", "prompts", "schemas", ...["roads.mjs", "road-checks.mjs"].filter((f) => existsSync(join(HERE, f)))]) cpSync(join(HERE, part), join(root, "harness", part), { recursive: true });
+  for (const part of ["run.mjs", "hook.mjs", "plan.mjs", "prompts", "schemas", ...["roads.mjs", "road-checks.mjs", "mutation.mjs"].filter((f) => existsSync(join(HERE, f)))]) cpSync(join(HERE, part), join(root, "harness", part), { recursive: true });
   // The tests keep a scout in the GitHub Copilot CLI, so its code stays tested; the project runs the scout in Claude Code.
   const real = JSON.parse(readFileSync(join(HERE, "config.json"), "utf8"));
   const config = { ...real, roles: { ...real.roles, scout: { model: "gpt-6.2-sol", effort: "xhigh" } }, first: [], sequence: ["Workflows", "Harness"], needsTest: ["Workflows"], owner: ["NIGHT"], mayChangeGate: [], external: [], sizeOf: {}, before: {}, gate: ["node check.mjs"], itemTest: "node check.mjs {files}", results: "test-results/results.json", transcripts: join(base, "transcripts"), scoutTranscripts: join(base, "copilot"), triage: "node check.mjs {tests}", rustTriage: "node rust.mjs {rerun} -- --exact {tests}", reworkGate: ["node rust.mjs"], rustTest: "node rust.mjs {crate} {targets}", rustFormat: "node fmt.mjs {files}",
@@ -1844,6 +1868,146 @@ test("steps: an OS copy error stops the mutation check as inconclusive and the s
   assert.equal(readFileSync(join(r.root, "harness/out/selection.jsonl"), "utf8"), '["reject"]\n["reject"]\n');
 });
 
+// Public mutation policy tests. Selection comes from the stub command, not from a progress message.
+function practiceRepo(source, env = {}, policy = {}) {
+  const r = makeRepo(["FIRST Check the level. (one work item)"], {}, {
+    STUB_DOCS: "0 tests, 0 benchmarks", STUB_TOOL: "yes", HARNESS_NEXTEST: "1", ...env,
+  });
+  const { mutants } = JSON.parse(readFileSync(join(r.root, "harness/config.json"), "utf8"));
+  r.config({ mutants: { ...mutants, practice: { firstPass: "all", critical: [], history: true, checkpoints: true }, crates: {}, ...policy } });
+  r.file("crates/rig/tests/patch.rs", "#[test]\nfn reject_level() { flip(); }\n");
+  r.git("add -A"); r.git("commit -qm fixture");
+  assert.equal(r.step("start-next-item").phase, "scout");
+  r.file("harness/out/FIRST/scout.md", "- works in part");
+  assert.equal(r.step("check-answer").phase, "write-tests");
+  r.file("e2e/workflows/first.spec.ts", 'crates/rig/src/lib.rs\nui miss\n"@FIRST"');
+  r.file("crates/rig/tests/show.rs", "#[test]\nfn shows_alarm_panel_slow_gap() {}\n");
+  assert.equal(r.step("check-answer").phase, "write-code");
+  r.file("crates/rig/src/lib.rs", source);
+  return r;
+}
+
+const practice = (r) => evidence(r, "FIRST/practice.json");
+const flipFault = "crates/rig/src/lib.rs:1:1: replace flip";
+
+test("mutation policy: crate overrides prioritize critical sites but the rest still run and survivors stay grouped", () => {
+  const r = practiceRepo("mutant dimmer\nmutant alarm\n", { STUB_SITES: "1" }, {
+    practice: { firstPass: "site", critical: [], history: true, checkpoints: true },
+    crates: { rig: { critical: ["alarm"] }, outputs: { firstPass: "all" } },
+  });
+  r.file("crates/outputs/src/lib.rs", "mutant panel\n");
+  const next = r.step("check-answer");
+  assert.equal(next.phase, "change-locked-tests");
+  const batches = recorded(r, "order.jsonl").map((b) => b.names);
+  const rig = batches.filter(([name]) => name.startsWith("crates/rig/"));
+  assert.deepEqual(rig.map((batch) => batch.length), [3, 1]);
+  assert.equal(rig[0].filter((name) => name.includes("replace alarm")).length, 2);
+  assert.deepEqual(batches.filter(([name]) => name.startsWith("crates/outputs/")).map((b) => b.length), [2]);
+  const proof = practice(r), all = batches.flat().sort();
+  assert.equal(new Set(all).size, 6);
+  assert.deepEqual(proof.selected.sort(), all);
+  assert.deepEqual(Object.keys(proof.faults).sort(), all);
+  assert.equal(proof.faults[rig[1][0]].pass, "remainder");
+  const survivors = all.filter((n) => n.includes("replace dimmer"));
+  const group = proof.groups.find((x) => x.file === "crates/rig/src/lib.rs" && x.function === "dimmer");
+  assert.deepEqual(group.names.sort(), survivors);
+  for (const name of survivors) {
+    assert.equal(proof.faults[name].status, "survived");
+    assert.ok(readFileSync(join(r.root, next.prompt), "utf8").includes(name));
+  }
+});
+
+test("mutation policy: a field deletion that ignores the name filter runs once with both faults in its file", () => {
+  const r = practiceRepo("mutant field\nmutant flip\n", { STUB_SITES: "1" }, { practice: { firstPass: "site" } });
+  assert.equal(r.step("check-answer").phase, "change-locked-tests");
+  const batches = recorded(r, "order.jsonl").map((b) => b.names);
+  assert.equal(batches.length, 1);
+  assert.equal(new Set(batches[0]).size, 3);
+  assert.deepEqual(recorded(r, "selection.jsonl"), [["field", "flip", "flip"]]);
+  assert.deepEqual(practice(r).selected.sort(), batches[0].sort());
+});
+
+test("mutation policy: a proven detector runs before changed binaries; history never excludes a fault or a test", () => {
+  const r = practiceRepo("mutant flip\n");
+  const review = r.step("check-answer");
+  assert.equal(review.phase, "review");
+  const fault = practice(r).faults[flipFault];
+  assert.equal(fault.status, "caught");
+  assert.deepEqual(fault.detectors, [{ binary: "patch", test: "tests::reject_level" }]);
+  r.file(review.answer, JSON.stringify(fail.answer));
+  assert.equal(r.step("check-answer").phase, "write-code");
+  r.file("crates/rig/src/lib.rs", "mutant flip\nmutant drop\n");
+  assert.equal(r.step("check-answer", { STUB_REPORT: "list" }).phase, "change-locked-tests");
+  const [, prioritized, fallback] = recorded(r, "order.jsonl");
+  const rules = prioritized.profile.split("[[profile.desk.overrides]]").slice(1);
+  assert.match(rules[0], /binary\(=patch\).*test\(=tests::reject_level\)/);
+  assert.match(rules[1], /binary\(=show\)/);
+  const rank = (rule) => Number(/priority\s*=\s*(\d+)/.exec(rule)[1]);
+  assert.ok(rank(rules[0]) > rank(rules[1]));
+  assert.doesNotMatch(prioritized.profile, /default-filter/);
+  assert.ok(prioritized.args.includes("--cargo-test-arg=--ignore-default-filter"));
+  assert.deepEqual(recorded(r, "selection.jsonl"), [["flip"], ["drop", "flip"], ["drop"]]);
+  assert.doesNotMatch(fallback.args.join(" "), /--test-tool|--cargo-test-arg/);
+  assert.equal(practice(r).faults["crates/rig/src/lib.rs:2:1: replace drop"].status, "survived");
+});
+
+test("mutation policy: a missing nextest log repeats only the unproven fault with Cargo", () => {
+  const r = practiceRepo("mutant flip\nmutant drop\n");
+  assert.equal(r.step("check-answer", { STUB_REPORT: "missing-log" }).phase, "change-locked-tests");
+  const [first, retry] = recorded(r, "order.jsonl");
+  assert.ok(first.args.includes("nextest"));
+  assert.doesNotMatch(retry.args.join(" "), /--test-tool|--cargo-test-arg/);
+  assert.deepEqual(recorded(r, "selection.jsonl"), [["drop", "flip"], ["drop"]]);
+  assert.equal(practice(r).faults["crates/rig/src/lib.rs:2:1: replace drop"].status, "survived");
+});
+
+test("mutation policy: an invalid crate override stops before the first batch", () => {
+  const r = practiceRepo("mutant flip\n", {}, { crates: { rig: { firstPass: "only" } } });
+  const out = r.run("check-answer");
+  assert.notEqual(out.status, 0);
+  assert.match(out.stderr, /mutants\.crates\.rig/i);
+  assert.deepEqual(recorded(r, "selection.jsonl"), []);
+});
+
+for (const issue of ["list", "runner", "no-phase", "no-log", "no-name", "wrong-name", "wrong-diff"]) test(`mutation policy: ${issue} is not proof of a detection or compiler rejection`, () => {
+  const r = practiceRepo(issue === "list" ? "mutant reject\n" : "mutant flip\n", { HARNESS_NEXTEST: undefined });
+  const stopped = r.step("check-answer", issue === "list" ? { STUB_BUILD_ERROR: "error: failed to list tests: nextest could not run" } : { STUB_PROOF: issue });
+  assert.ok(stopped.result === "blocked" || stopped.error, JSON.stringify(stopped));
+  assert.match(stopped.error ?? stopped.why, /inconclusive|proof|test failure|missing/i);
+  assert.equal(existsSync(join(r.root, "harness/out/mutants-guard.json")), false);
+});
+
+for (const change of ["none", "source", "config", "tool", "proof", "truncated"]) test(`mutation policy: interrupted proof is scoped to matching inputs, changed ${change}`, () => {
+  const source = "mutant flip\nmutant slow\nmutant gap\nmutant miss\n", r = practiceRepo(source);
+  r.file("harness/out/slow-crate", "1"); r.file("harness/out/interrupt", "1");
+  const stopped = r.run("check-answer");
+  assert.notEqual(stopped.status, 0);
+  assert.equal(readFileSync(join(r.root, "crates/rig/src/lib.rs"), "utf8"), source);
+  assert.ok(!existsSync(join(r.root, "harness/out/mutants-guard.json")));
+  const checkpoint = evidence(r, "FIRST/mutation-checkpoint.json");
+  assert.deepEqual(checkpoint.results, { [flipFault]: "caught" });
+  r.file("harness/out/slow-crate", null); r.file("harness/out/interrupt", null);
+  if (change === "truncated") r.file("harness/out/FIRST/mutation-checkpoint.json", "{");
+  if (change === "proof") {
+    delete checkpoint.proofs[flipFault];
+    r.file("harness/out/FIRST/mutation-checkpoint.json", JSON.stringify(checkpoint));
+  }
+  if (change === "source") r.file("crates/rig/src/lib.rs", source + "changed\n");
+  if (change === "config") {
+    const { mutants } = JSON.parse(readFileSync(join(r.root, "harness/config.json"), "utf8"));
+    r.config({ mutants: { ...mutants, crates: { rig: { history: false } } } });
+  }
+  assert.equal(r.step("check-answer", change === "tool" ? { HARNESS_NEXTEST: "0" } : {}).phase, "review");
+  const all = ["flip", "gap", "miss", "slow"];
+  assert.deepEqual(recorded(r, "selection.jsonl"), [all, change === "none" ? ["gap", "miss", "slow"] : all]);
+  assert.equal(practice(r).faults["crates/rig/src/lib.rs:4:1: replace miss"].status, "caughtUi");
+  assert.equal(practice(r).faults[flipFault].status, "caught");
+  if (change === "tool") {
+    assert.equal(practice(r).faults[flipFault].runner, "cargo");
+    assert.deepEqual(practice(r).faults[flipFault].detectors, [{ binary: "patch", test: "tests::reject_level" }]);
+  }
+});
+
 const returns = [
   { command: "change-locked-tests", phase: "change-locked-tests", worker: "Test", work: (r) => r.file("e2e/workflows/FIRST.spec.ts", 'fixture\n"@FIRST"') },
   { command: "repair-code", phase: "write-code", worker: "Build", work: () => {} },
@@ -2132,6 +2296,189 @@ test("roads: a clean worktree with an unrelated commit is not available for reus
   assert.equal(r.git("rev-parse origin/main"), road.commit);
   assert.deepEqual(r.agents(), before);
 });
+
+// Only makeRepo's temporary main, workers and bare origin participate. No real audio or product build.
+const musicNames = ["First track.mp3", "Second (mix) [2].mp3", "Third & last.mp3"];
+const fixtureItem = "FRAME-PROGRESS";
+const fixtureTests = ["crates/engine/tests/blackout.rs", "crates/engine/tests/commands.rs", "crates/engine/tests/plays.rs",
+  "crates/engine/tests/mock/mod.rs", "crates/engine-server/tests/common/mod.rs"];
+const missingMusic = "Can you make the original audio test files available in this checkout?";
+function musicRepo({ legacy = false, music = musicNames, question = missingMusic, extra = false, redirect = false, reason = "No such file or directory (os error 2)" } = {}) {
+  const more = "crates/engine/tests/other.rs", changed = extra ? [...fixtureTests, more] : fixtureTests;
+  const edits = Object.fromEntries(changed.map((file, i) => [file, `// saved test ${i}\nassert_eq!(dmx(), ${i});\n`]));
+  const r = makeRepo([`${fixtureItem} Check output changes. (test item)`, "NEXT Check the next output. (test item)", "LAST Check the last output. (test item)"], {
+    "write-tests": [{ files: edits }, legacy ? { answer: { status: "needs_owner", question } } : { files: { [more]: "// next check\n" } }], review: [pass],
+  }, { HARNESS_ROOT_DIR: undefined, HARNESS_ORCHESTRATOR: undefined, HARNESS_INTEGRATION: undefined });
+  const roads = { enabled: true, count: 1, autoChecks: false, setup: legacy ? [] : ["mkdir -p node_modules && pwd >> \"$STUB_DIR/setups\""],
+    items: { [fixtureItem]: { screen: "Outputs", shared: true, files: fixtureTests }, NEXT: { screen: "Outputs", files: [more] }, LAST: { screen: "Outputs", files: [more] } } };
+  r.config({ daily: [0, 12], gate: ["STUB_VERIFY=full node check.mjs"], focusedTest: "STUB_VERIFY=focused node check.mjs {files}",
+    roads: legacy ? roads : { ...roads, music } });
+  r.file(".gitignore", "/harness/out\n/test-results\n/.once\n/.music\n/node_modules/\n");
+  const source = redirect ? "../stub/tracks" : ".music";
+  for (const name of [...musicNames, "Private.mp3"]) r.file(`${source}/${name}`, `fake audio: ${name}`);
+  if (redirect) symlinkSync(join(r.root, source), join(r.root, ".music"));
+  const originals = { [workflow("outputs")]: `"@${fixtureItem}" "@NEXT" "@LAST"`, ...Object.fromEntries([...fixtureTests, more].map((f) => [f, "// prior test\n"])) };
+  for (const [file, text] of Object.entries(originals)) r.file(file, text);
+  r.file("harness/locks.json", JSON.stringify(Object.fromEntries(Object.entries(originals).map(([file, text]) => [file, createHash("sha256").update(text).digest("hex")]))));
+  // Produce the ordinary failed Rust check. The second test worker asks for the unavailable input.
+  r.file("rust.mjs", `
+    if (process.argv.some((arg) => arg.endsWith("engine-server"))) {
+      const track = ${JSON.stringify(musicNames[0])};
+      if (!existsSync(".music/" + track)) {
+        const name = "a_second_request_for_the_same_file_reads_no_file_and_a_new_change_time_hashes_again";
+        console.log("     Running tests/audio_hash.rs (target/debug/deps/audio_hash-1)\\n---- " + name + " stdout ----\\n" +
+          "thread '" + name + "' panicked at crates/engine-server/tests/audio_hash.rs:111:9:\\n" + track + ": " + ${JSON.stringify(reason)} + "\\nfailures:");
+        process.exit(101);
+      }
+      writeFileSync(process.env.STUB_DIR + "/checked", (process.env.HARNESS_INTEGRATION || "worker") + "\\n", { flag: "a" });
+    }
+  ` + RUST);
+  const push = () => { r.git("add -A"); r.git("commit -qm fixture"); r.git("push -q origin main"); };
+  push();
+  const home = realpathSync(r.root) + "-roads", rome = join(home, "road-to-rome");
+  return { ...r, home, rome, roads, push, road: () => evidence(r, "roads.json").roads[0],
+    workerGit: (args) => r.git(`-C "${rome}" ${args}`), workerFile: (file) => join(rome, "harness/out", file) };
+}
+
+function checkMusic(r, checkout) {
+  const folder = join(checkout, ".music");
+  assert.ok(lstatSync(folder).isDirectory(), "never link the whole collection");
+  assert.deepEqual(readdirSync(folder).sort(), musicNames);
+  for (const name of musicNames) {
+    const link = join(folder, name);
+    assert.ok(lstatSync(link).isSymbolicLink(), "each input is an individual link, not a copy");
+    assert.equal(realpathSync(link), join(realpathSync(r.root), ".music", name));
+    assert.equal(readFileSync(link, "utf8"), `fake audio: ${name}`);
+  }
+}
+
+test("road fixtures: only named regular inputs reach a fresh road, cached setup and detached verification", () => {
+  const r = musicRepo(), first = r.run(`roads --once --item ${fixtureItem}`);
+  assert.equal(first.status, 0, first.stderr);
+  checkMusic(r, r.rome);
+  const link = join(r.rome, ".music", musicNames[0]);
+  rmSync(link);
+  const next = r.run("roads --once --item NEXT");
+  assert.equal(next.status, 0, next.stderr);
+  checkMusic(r, r.rome);
+  assert.deepEqual(readFileSync(join(r.root, "../stub/setups"), "utf8").trim().split("\n"), [r.rome], "dependency setup stayed cached");
+  const verify = r.run("road-checks --once");
+  assert.equal(verify.status, 0, verify.stderr);
+  checkMusic(r, join(r.home, "verification"));
+  assert.equal(r.git("ls-files -- .music"), "");
+  assert.equal(r.workerGit("status --porcelain"), "");
+  const current = r.git("rev-parse origin/main"), calls = r.calls("scout");
+  rmSync(link); writeFileSync(link, "keep the local file");
+  assert.notEqual(r.run("roads --once --item LAST").status, 0);
+  assert.equal(readFileSync(link, "utf8"), "keep the local file");
+  assert.equal(r.git("rev-parse origin/main"), current);
+  assert.equal(r.calls("scout"), calls, "a collision must stop setup before dispatch");
+});
+
+test("road fixtures: reject missing, redirected and out-of-scope sources before dispatch", () => {
+  for (const problem of ["missing", "symlink", "parent link", "traversal", "directory"]) {
+    const r = musicRepo({ redirect: problem === "parent link", music: problem === "traversal" ? ["../other.mp3", ...musicNames.slice(1)] : musicNames });
+    const file = join(r.root, ".music", musicNames[0]);
+    if (problem === "traversal") { r.file("other.mp3", "never expose this"); r.push(); }
+    else if (problem !== "parent link") rmSync(file);
+    const before = r.git("rev-parse origin/main");
+    if (problem === "symlink") symlinkSync("Private.mp3", file);
+    if (problem === "directory") mkdirSync(file);
+    assert.notEqual(r.run(`roads --once --item ${fixtureItem}`).status, 0, problem);
+    assert.equal(r.calls("scout"), 0, problem);
+    assert.equal(r.git("rev-parse origin/main"), before);
+    assert.ok(!existsSync(join(r.rome, ".music", musicNames[0])));
+    assert.ok(!existsSync(join(r.rome, ".music/Private.mp3")));
+  }
+});
+
+function blockedMusic(options = {}) {
+  const r = musicRepo({ legacy: true, ...options });
+  // An unrelated real stash is not the blocked work, even though it has a valid object ID.
+  r.file("unrelated", "other work"); r.git("stash push -qu -m unrelated");
+  const other = r.git("rev-parse refs/stash"), original = r.git("rev-parse HEAD");
+  const blocked = r.run(`roads --once --item ${fixtureItem} --panes tuios`);
+  assert.equal(blocked.status, 1, blocked.stderr);
+  assert.deepEqual([r.road().status, r.road().candidate, r.road().original], ["repair", undefined, original]);
+  assert.equal(r.workerGit("status --porcelain"), "");
+  assert.equal(r.calls("write-tests"), 2);
+  assert.match(readFileSync(r.workerFile(`${fixtureItem}/failures-write-tests-1.txt`), "utf8"), /engine-server\/tests\/audio_hash\.rs:111/);
+  const oid = r.git("rev-parse refs/stash"), stash = r.git("stash list --format=%H");
+  assert.match(oid, /^[0-9a-f]{40}$/);
+  assert.notEqual(oid, other);
+  assert.equal(r.git(`rev-list --parents -1 ${oid}`).split(" ").length, 4);
+  assert.equal(r.git(`rev-parse ${oid}^1`), original);
+  assert.equal(r.git(`rev-parse ${oid}^2^{tree}`), r.git(`rev-parse ${original}^{tree}`));
+  assert.equal(r.git(`ls-tree -r ${oid}^3`), "");
+  // The scheduler on main now knows the allowlist. Rome still points to the original commit.
+  if (options.changedItem) r.file(`plan/open/01-0010-${fixtureItem}/task.md`, "Change the output behavior.");
+  r.config({ roads: { ...r.roads, music: musicNames } }); r.push();
+  const base = r.git("rev-parse HEAD");
+  const resume = (id = fixtureItem, object = oid) => r.run(`roads --resume-fixtures ${id} ${object} --panes tuios --once`);
+  const refused = (out) => {
+    assert.ok(out.status > 0, out.stdout);
+    assert.equal(r.git("rev-parse origin/main"), base);
+    assert.equal(r.git("stash list --format=%H"), stash);
+    assert.equal(r.road().status, "repair");
+    assert.equal(r.calls("review"), 0);
+    assert.equal(r.calls("write-tests"), 2);
+  };
+  return { ...r, oid, other, original, base, stash, resume, refused };
+}
+
+test("road fixtures: only the explicit original stash can resume the blocked test item through review and integration", () => {
+  const r = blockedMusic(), lock = "harness/locks.json", files = [...fixtureTests, lock];
+  assert.deepEqual(r.git(`diff --name-only ${r.original} ${r.oid}`).split("\n").sort(), files.slice().sort());
+  r.refused(r.run(`roads --once --item ${fixtureItem}`));
+  r.refused(r.resume("NEXT"));
+  r.refused(r.resume(fixtureItem, r.other));
+  r.refused(r.resume(fixtureItem, r.oid.slice(0, 12)));
+  const state = r.workerFile("state.json");
+  writeFileSync(state, "{}", { flag: "wx" });
+  r.refused(r.resume());
+  assert.equal(readFileSync(state, "utf8"), "{}"); rmSync(state);
+  const redirected = join(r.rome, ".music");
+  symlinkSync(join(r.root, ".music"), redirected);
+  r.refused(r.resume());
+  assert.ok(lstatSync(redirected).isSymbolicLink()); rmSync(redirected);
+  const keep = join(r.rome, "local-edit"); writeFileSync(keep, "keep");
+  r.refused(r.resume());
+  assert.equal(readFileSync(keep, "utf8"), "keep"); rmSync(keep);
+  assert.equal(r.workerGit("status --porcelain"), "");
+  const resets = () => r.workerGit("reflog --format=%gs").split("\n").filter((l) => l.startsWith("reset:"));
+  const prior = resets(), resumed = r.resume();
+  assert.equal(resumed.status, 0, resumed.stderr || resumed.stdout);
+  assert.deepEqual(resets(), prior, "recovery must not reset the worker");
+  assert.deepEqual([r.road().status, r.road().item, r.road().base], ["merged", fixtureItem, r.base]);
+  assert.deepEqual(["scout", "write-tests", "write-code", "review"].map(r.calls), [1, 2, 0, 1]);
+  assert.deepEqual(readFileSync(join(r.root, "../stub/checked"), "utf8").trim().split("\n"), ["worker", fixtureItem]);
+  assert.deepEqual(r.tuios().filter((a) => a[0] === "start-agent" && a.includes("HARNESS_ROLE=review")).map((a) => a[a.indexOf("--cwd") + 1]), [r.rome]);
+  assert.deepEqual(r.plan(), { [fixtureItem]: true, NEXT: false, LAST: false });
+  const merged = r.git("rev-parse HEAD");
+  assert.equal(r.git("rev-parse origin/main"), merged);
+  assert.equal(evidence(r, `roads/queue/${merged}.json`).candidate, r.road().candidate);
+  for (const file of files) assert.equal(r.git(`rev-parse ${merged}:${file}`), r.git(`rev-parse ${r.oid}:${file}`), file);
+  assert.equal(r.git("stash list --format=%H"), r.stash);
+  assert.equal(r.workerGit("status --porcelain"), "");
+  checkMusic(r, r.rome);
+  assert.ok(r.resume().status > 0, "a completed rescue cannot run twice");
+  assert.equal(r.calls("review"), 1);
+});
+
+for (const [name, options] of [["a different owner question", { question: "May I change the required output?" }],
+  ["an unrelated test failure", { reason: "expected 255 but received 0" }], ["an undeclared test path", { extra: true }],
+  ["a main item that is no longer test-only", { changedItem: true }], ["another branch", {}]]) {
+  test(`road fixtures: recovery refuses ${name}`, () => {
+    const r = blockedMusic(options);
+    if (name === "another branch") r.workerGit("switch -q --detach HEAD");
+    const branch = r.workerGit("branch --show-current");
+    if (name === "another branch") assert.equal(branch, "");
+    r.refused(r.resume());
+    assert.equal(r.workerGit("branch --show-current"), branch);
+    assert.equal(r.workerGit("rev-parse HEAD"), r.original);
+    assert.equal(r.workerGit("status --porcelain"), "");
+  });
+}
 
 test("steps: the harness waits for the items of a different session", () => {
   const r = makeRepo({ Cuts: ["CUT A cut."], Harness: ["TOOL A harness tool."] }, {});
@@ -2510,6 +2857,89 @@ function roadChecksRepo(ids, autoChecks = false) {
   };
   return { ...r, merge, work, status, rows };
 }
+
+test("mutation policy: a survivor mixed with a timeout stays retryable at the original merge", () => {
+  const r = roadChecksRepo(["LEVEL"]), scenario = JSON.parse(readFileSync(join(r.root, "../stub/scenario.json"), "utf8"));
+  scenario["write-code"][0].files["crates/rig/src/{ID}.rs"] += "mutant slow\nmutant unseen\n";
+  r.file("../stub/scenario.json", JSON.stringify(scenario));
+  const first = r.merge("LEVEL", "08");
+  r.file("../stub/timeout", "1");
+  const pending = r.work("--once", "08", false);
+  assert.equal(pending.releaseReady, false);
+  assert.equal(pending.checks[0].status, "failed");
+  const file = `roads/checks/${first.commit}.json`, mixed = evidence(r, file);
+  assert.deepEqual(Object.values(mixed.evidence.results).sort(), ["caught", "survived", "timeout"]);
+  r.file("../stub/timeout", null);
+  const retry = r.work(`--retry ${first.commit}`, "09", false);
+  assert.equal(retry.releaseReady, false);
+  assert.notEqual(evidence(r, file).attempt, mixed.attempt);
+  assert.deepEqual(r.rows().filter((x) => x.kind === "mutants").map((x) => x.commit), [first.commit, first.commit]);
+});
+
+test("mutation policy: only a verified test-only repair can resolve the original road survivor", () => {
+  const r = roadChecksRepo(["LEVEL", "PORT"]), config = JSON.parse(readFileSync(join(r.root, "harness/config.json"), "utf8"));
+  r.file("plan/open/01-0030-FIX/task.md", "Prove the original behavior. (test item)");
+  config.roads.items.FIX = { screen: "Programmer", files: ["crates/rig/tests/FIX.rs", workflow("FIX")] };
+  r.config({ roads: config.roads });
+  const scenario = JSON.parse(readFileSync(join(r.root, "../stub/scenario.json"), "utf8")), [normal] = scenario["write-tests"];
+  scenario["write-tests"] = [
+    { files: { ...normal.files, "crates/rig/tests/{ID}.rs": "#[test]\nfn unrelated() {}\n" } }, normal,
+    { files: { "crates/rig/tests/FIX.rs": "#[test]\nfn checks_LEVEL() {}\n", [workflow("FIX")]: 'crates/rig/src/LEVEL.rs\n"@FIX"' } },
+  ];
+  r.file("../stub/scenario.json", JSON.stringify(scenario));
+  r.git("add -A"); r.git("commit -qm fixture"); r.git("push -q origin main");
+  const first = r.merge("LEVEL", "08"), original = `roads/checks/${first.commit}.json`;
+  const runs = () => r.rows().filter((j) => j.kind === "mutants").map((j) => [j.commit, j.selected]);
+  const failed = r.work("--once", "08", false);
+  assert.equal(failed.checks[0].status, "failed");
+  const kept = evidence(r, original), name = "crates/rig/src/LEVEL.rs:1:1: replace LEVEL";
+  assert.equal(kept.evidence.results[name], "survived");
+  const other = r.merge("PORT", "09");
+  r.work("--once", "09", false);
+  const green = r.work("--full", "09");
+  assert.equal(green.full.status, "passed");
+  assert.equal(green.checks[1].status, "passed");
+  assert.equal(green.releaseReady, false);
+  assert.deepEqual(runs(), [[first.commit, ["LEVEL"]], [other.commit, ["PORT"]]]);
+  const fix = r.merge("FIX", "10"), failProbe = `../stub/fail-mutants-${fix.commit}`;
+  assert.equal(r.calls("write-code"), 2, "the repair changes tests only");
+  r.file(failProbe, "1");
+  r.work("", "10", false);
+  const pending = r.work("--full", "10");
+  assert.equal(pending.checks[0].repair.status, "failed");
+  assert.equal(pending.releaseReady, false);
+  r.file(failProbe, null);
+  const repaired = r.work(`--retry ${first.commit}`, "10"), row = repaired.checks[0];
+  assert.equal(row.status, "failed");
+  assert.deepEqual(row.resolvedBy, { commit: fix.commit, tree: fix.tree });
+  assert.equal(repaired.releaseReady, true);
+  assert.deepEqual(evidence(r, original), kept);
+  assert.deepEqual(runs().slice(2), [[fix.commit, ["LEVEL"]], [fix.commit, ["LEVEL"]]]);
+  const path = `roads/checks/repair-${first.commit}-${fix.commit}.json`, proof = evidence(r, path);
+  assert.deepEqual([proof.original, proof.originalTree, proof.originalAttempt, proof.base, proof.commit, proof.tree],
+    [first.commit, first.tree, kept.attempt, first.base, fix.commit, fix.tree]);
+  assert.deepEqual(proof.evidence.results, { [name]: "caught" });
+  const practice = proof.evidence.practice;
+  for (const bad of [{ originalAttempt: "stale" }, { tree: other.tree }, { evidence: { ...proof.evidence, attempt: "stale" } },
+    { evidence: { ...proof.evidence, results: {} } },
+    { evidence: { ...proof.evidence, results: {}, practice: { ...practice, selected: [], faults: {} } } },
+    { evidence: { ...proof.evidence, results: { [name]: "unviable" }, practice: { ...practice, faults: { [name]: { status: "unviable" } } } } }]) {
+    r.file(`harness/out/${path}`, JSON.stringify({ ...proof, ...bad }));
+    assert.equal(r.status("10").releaseReady, false, JSON.stringify(bad));
+  }
+  r.file(`harness/out/${path}`, JSON.stringify(proof));
+  assert.equal(r.status("10").releaseReady, true);
+  const file = `roads/checks/${other.commit}.json`, accepted = evidence(r, file), valid = accepted.evidence;
+  for (const bad of [{ files: [] }, { practice: undefined }, { results: {}, practice: { ...valid.practice, selected: [], faults: {} } },
+    { practice: { ...valid.practice, faults: {} } }]) {
+    r.file(`harness/out/${file}`, JSON.stringify({ ...accepted, evidence: { ...valid, ...bad } }));
+    assert.equal(r.status("10").releaseReady, false, "incomplete ordinary receipt");
+  }
+  r.file(`harness/out/${file}`, JSON.stringify(accepted));
+  assert.equal(r.status("10").releaseReady, true);
+  assert.equal(runs().length, 4, "reading status starts no new check");
+  assert.deepEqual(evidence(r, original), kept);
+});
 
 test("road checks: two real merges survive restarts and a failed older mutation holds release, not the other road", () => {
   const r = roadChecksRepo(["LEVEL", "PORT"]), first = r.merge("LEVEL", "08");

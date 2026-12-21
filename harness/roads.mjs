@@ -1,8 +1,9 @@
 // Opt-in scheduler. Each road owns one ordinary build-plan process. Only this process advances main.
 import { spawn, spawnSync } from "node:child_process";
 import { createHash, randomUUID } from "node:crypto";
-import { existsSync, lstatSync, mkdirSync, readFileSync, realpathSync, renameSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { existsSync, lstatSync, mkdirSync, readFileSync, readlinkSync, realpathSync, renameSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { isDeepStrictEqual } from "node:util";
 import * as plan from "./plan.mjs";
 
 const read = (file) => readFileSync(file, "utf8");
@@ -43,7 +44,39 @@ export function roadHome(root) {
   return home;
 }
 
+const entry = (file) => lstatSync(file, { throwIfNoEntry: false });
+function regular(file) {
+  const stat = entry(file);
+  check(stat?.isFile() && stat.nlink === 1 && realpathSync(file) === file, `Expected a local regular file: ${file}`);
+  return file;
+}
+
+// The verifier also uses setupRoad. Its detached config cannot select other files on main.
+function linkMusic(cwd, music) {
+  const common = git(cwd, "rev-parse", "--path-format=absolute", "--git-common-dir"), main = dirname(common);
+  check(common === join(main, ".git") && realpathSync(common) === common && realpathSync(cwd) === cwd
+    && dirname(cwd) === `${main}-roads` && read(regular(join(dirname(cwd), ".owner"))) === main
+    && isDeepStrictEqual(music, JSON.parse(git(main, "show", "HEAD:harness/config.json")).roads.music), "Unexpected road fixture source.");
+  check(Array.isArray(music) && music.length === 3 && new Set(music).size === 3
+    && music.every((name) => typeof name === "string" && /^[^./\\\x00-\x1f][^/\\\x00-\x1f]*\.mp3$/.test(name)), "Expected three audio file names.");
+  const src = join(main, ".music"), dest = join(cwd, ".music"), dir = entry(dest);
+  check(entry(src)?.isDirectory() && (!dir || dir.isDirectory()), "Expected local .music directories.");
+  const paths = music.map((name) => `.music/${name}\0`).join("");
+  for (const root of [main, cwd]) check(command(root, ["check-ignore", "--stdin", "-z"], paths).stdout === paths,
+    `The audio files must be ignored in ${root}.`);
+  // Check the entire set before creating any link. lstat also finds a dangling collision.
+  const missing = [];
+  for (const name of music) {
+    const source = regular(join(src, name)), link = join(dest, name), found = entry(link);
+    if (!found) missing.push([source, link]);
+    else check(found.isSymbolicLink() && readlinkSync(link) === source, `Unexpected audio file: ${link}`);
+  }
+  if (!dir) mkdirSync(dest);
+  for (const [source, link] of missing) symlinkSync(source, link);
+}
+
 export async function setupRoad(cwd, config) {
+  if (config.roads.music !== undefined) linkMusic(cwd, config.roads.music);
   const setup = config.roads.setup ?? [];
   if (!setup.length) return;
   const file = out(cwd, "road-setup.json"), hash = createHash("sha256").update(JSON.stringify(setup));
@@ -79,14 +112,14 @@ function clean(cwd, wantedBranch, head) {
   const dir = git(cwd, "rev-parse", "--absolute-git-dir");
   for (const name of ["index.lock", "MERGE_HEAD", "CHERRY_PICK_HEAD", "REVERT_HEAD", "rebase-apply", "rebase-merge", "sequencer"])
     check(!existsSync(join(dir, name)), `Git operation in progress: ${cwd}`);
-  for (const name of ["state.json", "mutants-guard.json"]) check(!existsSync(out(cwd, name)), `Active work in ${cwd}.`);
+  for (const name of ["state.json", "mutants-guard.json"]) check(!entry(out(cwd, name)), `Active work in ${cwd}.`);
 }
 function owned(root, r) {
   check(r.branch === slotName(r.slot) && r.path === join(roadHome(root), r.branch) && lstatSync(r.path).isDirectory()
     && realpathSync(join(r.path, ".git")) === join(r.path, ".git") && lstatSync(join(r.path, ".git")).isFile()
     && git(r.path, "rev-parse", "--absolute-git-dir") === r.gitDir && realpathSync(join(r.gitDir, "..", "..")) === realpathSync(join(root, ".git")),
   `The harness does not own ${r.path}.`);
-  check(!existsSync(out(r.path, "run.lock")), `The road has a run lock: ${r.path}`);
+  check(!entry(out(r.path, "run.lock")), `The road has a run lock: ${r.path}`);
 }
 
 // Two independent tests may add adjacent keys to the generated manifest. Never resolve a source conflict.
@@ -113,16 +146,64 @@ function combined(root, base, candidate, original) {
   return replace(tree, "harness", replace(`${tree}:harness`, "locks.json", blob));
 }
 
-export async function runRoads(root, h, args, nextItem) {
+// The pilot stopped after the gate failed and the second write-tests answer asked for the inputs.
+// Neither a blocked item alone nor an arbitrary needs_owner answer permits this transition.
+function fixtureBlock(root, config, r, oid) {
+  const { item: id, path, original, branch } = r;
+  check(id === "FRAME-PROGRESS" && r.status === "repair" && !r.candidate && !r.detached && !r.fixtureStash
+    && r.why?.endsWith(` in ${path} exited 4.`) && /^[a-f0-9]{40}$/.test(original), "Not the blocked test road.");
+  owned(root, r);
+  check(realpathSync(path) === path && realpathSync(r.gitDir) === r.gitDir
+    && read(regular(join(r.gitDir, "gitdir"))).trimEnd() === join(path, ".git")
+    && realpathSync(out(path, id)) === out(path, id) && !entry(out(path, "check-command.lock")), "Unexpected road checkout.");
+  clean(path, branch, original);
+  git(root, "merge-base", "--is-ancestor", original, "HEAD");
+  const old = json(regular(join(path, "harness/config.json"))), files = [...r.claim.files, "harness/locks.json"].sort();
+  for (const [cwd, cfg] of [[path, old], [root, config]]) {
+    const item = plan.items(cwd).find((it) => it.id === id);
+    check(!plan.problem(cwd) && item?.state === "open" && /\(test item\)/.test(item.text) && !cfg.owner.includes(id)
+      && cfg.roads.enabled && isDeepStrictEqual(claim(item, cfg.roads), r.claim), "The test assignment changed.");
+  }
+  check(files.length === 6 && !changed(root, original, "HEAD").some((file) => files.includes(file) || file.startsWith("plan/")),
+    "Main changed the blocked work.");
+  const evidence = (name) => read(regular(out(path, name)));
+  const wake = JSON.parse(evidence("wake.json")), progress = JSON.parse(evidence("progress.json"));
+  const why = 'The write-tests agent stopped with "needs_owner".\nCan you make the original audio test files available in this checkout?';
+  const failure = evidence(`${id}/failures-write-tests-1.txt`).trimEnd().split("\n");
+  check(wake.why === "blocked" && wake.receipt?.id === id && wake.receipt.result === "blocked" && wake.receipt.why === why
+    && progress.blocked.includes(id) && evidence(`${id}/BLOCKED.md`) === `# ${id} is blocked\n\n${why}\n`
+    && failure.at(-3) === "The failed tests:"
+    && failure.at(-2) === "- crates/engine-server/tests/audio_hash.rs:111 a_second_request_for_the_same_file_reads_no_file_and_a_new_change_time_hashes_again"
+    && failure.at(-1) === `    ${config.roads.music[0]}: No such file or directory (os error 2)`, "No matching audio fixture block.");
+  const tally = JSON.parse(evidence(`${id}/tally.json`));
+  check(tally.tries === 2 && tally.blocks === 1, "Unexpected blocked attempts.");
+  const parents = git(root, "show", "-s", "--format=%P", oid).split(" ");
+  check(git(root, "stash", "list", "-1", "--format=%H%x00%gs") === `${oid}\0On ${branch}: harness: ${id} blocked`
+    && parents.length === 3 && parents[0] === original && rev(root, `${oid}^2^{tree}`) === rev(root, `${original}^{tree}`)
+    && !git(root, "ls-tree", `${oid}^3`) && !git(root, "diff", "--no-renames", "--summary", original, oid)
+    && isDeepStrictEqual(changed(root, original, oid).sort(), files), "Not the original blocked test stash.");
+  for (const file of files) regular(join(path, file));
+  return tally;
+}
+
+export async function runRoads(root, h, args, nextItem, makeHarness) {
   const { config } = h, options = config.roads, count = options.count ?? 2;
   const value = (flag) => args.includes(flag) ? args[args.indexOf(flag) + 1] : null;
   const want = value("--item"), retry = value("--retry"), panes = args.includes("--panes");
+  const resume = args[0] === "--resume-fixtures";
+  if (resume && (args.length !== 6 || !/^[A-Z][A-Z0-9-]*$/.test(args[1]) || !/^[a-f0-9]{40}$/.test(args[2])
+    || args[3] !== "--panes" || args[4] !== "tuios" || args[5] !== "--once" || process.env.HARNESS_ROLE)) return 2;
   if (!Number.isSafeInteger(count) || count < 1 || !config.push || config.push.branch !== "main" || !/^[\w][\w.-]*$/.test(config.push.remote)
-    || (want && retry) || !args.join(" ").match(/^(?:(?:--once|--panes tuios|--(?:item|retry) [A-Z0-9-]+)(?: |$))*$/)
+    || (want && retry) || (!resume && !args.join(" ").match(/^(?:(?:--once|--panes tuios|--(?:item|retry) [A-Z0-9-]+)(?: |$))*$/))
     || (process.env.HARNESS_FREEHAND_MODEL !== undefined && !panes && !retry)) return 2;
-  check(lstatSync(join(root, ".git")).isDirectory(), "Start roads from the main checkout.");
+  root = realpathSync(root);
+  check(lstatSync(join(root, ".git")).isDirectory() && git(root, "rev-parse", "--absolute-git-dir") === join(root, ".git"), "Start roads from the main checkout.");
   clean(root, "main");
   const home = roadHome(root), ledger = out(root, "roads.json"), queue = out(root, "roads/queue");
+  if (resume) {
+    regular(ledger);
+    check(!entry(out(root, "check-command.lock")) && !h.progress().blocked.includes(args[1]), "Main is blocked or active.");
+  }
   mkdirSync(queue, { recursive: true });
   const state = existsSync(ledger) ? json(ledger) : { root: realpathSync(root), roads: [], history: [] };
   check(state.root === realpathSync(root), "The road ledger names another checkout.");
@@ -180,7 +261,8 @@ export async function runRoads(root, h, args, nextItem) {
     clean(r.path, r.branch);
     const candidate = rev(r.path);
     check(git(root, "show", "-s", "--format=%P", candidate) === r.original, "Expected one new reviewed commit.");
-    const review = proof(r, candidate, r.token, ["full", "focused", "docs"]);
+    const review = proof(r, candidate, r.token, r.fixtureStash ? ["full", "focused"] : ["full", "focused", "docs"]);
+    if (r.fixtureStash) git(root, "diff", "--quiet", r.fixtureStash, candidate, "--", ".", ":(exclude)plan");
     const it = plan.items(r.path).find((x) => x.id === r.item);
     const split = review.scope === "docs" && plan.items(r.path).some((x) => x.parent === r.item);
     check(it && (it.done || split), `The worker did not finish ${r.item}.`);
@@ -254,18 +336,47 @@ export async function runRoads(root, h, args, nextItem) {
     update(r, "merged", { detached: null });
   }
   state.pid = process.pid;
+  // A manual resume neither recovers nor dispatches other roads. The original worker may predate this fix.
+  if (resume) {
+    const [, id, oid] = args, matches = roads.filter((r) => r.item === id), [r] = matches;
+    check(matches.length === 1 && roads.every((other) => other === r || other.slot !== r.slot), "Expected one retained road.");
+    fixtureBlock(root, config, r, oid);
+    await setupRoad(r.path, config);
+    clean(root, "main");
+    const tally = fixtureBlock(root, config, r, oid), lock = out(r.path, "run.lock");
+    writeFileSync(lock, String(process.pid), { flag: "wx" });
+    try {
+      update(r, "working", { fixtureStash: oid, token: randomUUID(), why: null });
+      try {
+        const { path, branch, item, token } = r;
+        const worker = makeHarness(path, { path, branch, item, token });
+        worker.reviewFixtures(id, tally, () => {
+          git(path, "stash", "apply", "--quiet", oid);
+          git(path, "diff", "--quiet", oid);
+        });
+        git(path, "diff", "--quiet", oid, "--", ".", ":(exclude)plan");
+      } finally {
+        check(read(regular(lock)) === String(process.pid), "The road lock changed.");
+        rmSync(lock);
+      }
+      await invoke(r);
+      accept(r);
+      await integrate(r);
+    } catch (e) { fail(r, e); }
+    return r.status === "merged" ? 0 : 1;
+  }
   persist();
   for (const entry of state.history) {
     git(root, "merge-base", "--is-ancestor", entry.commit, "main");
     enqueue(entry);
   }
   const active = new Map(), slots = new Set();
-  const fail = (r, e) => {
+  function fail(r, e) {
     if (["pushing", "pushed"].includes(r.status) || (r.status === "promoting" && rev(root, "main") === r.commit)) {
       update(r, r.status, { why: e.message }); throw e;
     }
     update(r, "repair", { why: e.message });
-  };
+  }
   // A crash never authorizes another worker. Recover a complete receipt or keep the checkout for repair.
   for (const r of roads) {
     if (r.status === "merged") { owned(root, r); clean(r.path, r.branch, r.commit); }
