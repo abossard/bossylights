@@ -189,6 +189,7 @@ import { matchesGlob } from "node:path";
 const args = process.argv.slice(2), include = [], exclude = [], files = [], paths = [];
 for (let i = 0; i < args.length; i++) {
   const a = args[i], flag = a.split("=")[0];
+  if (a === "--test-tool" || a === "--cargo-test-arg") { i++; continue; }
   if (["--re", "-F", "--exclude-re", "-E", "--file"].includes(flag)) {
     const pattern = a.includes("=") ? a.slice(flag.length + 1) : args[++i];
     if (flag === "--file") files.push(pattern);
@@ -197,19 +198,43 @@ for (let i = 0; i < args.length; i++) {
 }
 const [diff, out] = paths;
 const config = !args.includes("--no-config") && existsSync(".cargo/mutants.toml") ? readFileSync(".cargo/mutants.toml", "utf8") : "";
-let names = [];
-let file = "";
+const mutants = new Map();
+let file, source;
 for (const line of readFileSync(diff, "utf8").split("\\n")) {
-  if (line.startsWith("+++ b/")) file = line.slice(6);
-  const m = /^\\+mutant (\\S+)$/.exec(line);
-  if (m && !config.includes(m[1])) names.push(file + ":" + (names.length + 1) + ":1: replace " + m[1]);
+  if (line.startsWith("+++ b/")) { file = line.slice(6); source = readFileSync(file, "utf8").split("\\n"); }
+  const m = /^\\+(?:.*\\/\\/ )?mutant (\\S+)$/.exec(line);
+  if (!m || config.includes(m[1])) continue;
+  const text = line.slice(1), at = source.indexOf(text) + 1;
+  // In a Rust fixture, the comment names the function. Its last line of code has one &&.
+  // The function span starts after a blank line or the impl header, before any docs and attributes.
+  const binary = text.includes("&&"), column = binary ? text.indexOf("&&") + 1 : 1;
+  const first = binary ? source.slice(0, at).findLastIndex((s) => !s || s.startsWith("impl ")) + 2 : at, last = binary ? at + 1 : at;
+  const fn = { function_name: m[1], return_type: "-> bool", span: {
+    start: { line: first, column: source[first - 1].search(/\\S/) + 1 }, end: { line: last, column: source[last - 1].length + 1 },
+  } };
+  const span = { start: { line: at, column }, end: { line: at, column: binary ? column + 2 : text.length + 1 } };
+  const change = "replace " + (binary ? "&& with || in " : "") + m[1], name = file + ":" + at + ":" + column + ": " + change;
+  const replacement = binary ? "||" : "mutated " + m[1], after = binary ? text.replace("&&", replacement) : replacement;
+  const patch = "--- " + file + "\\n+++ " + change + "\\n@@ -" + at + ",1 +" + at + ",1 @@\\n-" + text + "\\n+" + after + "\\n";
+  mutants.set(name, { name, file, package: file.split("/")[1], function: fn, span, genre: binary ? "BinaryOperator" : "FnValue", replacement, diff: patch });
 }
-const word = (name) => name.split("replace ")[1];
+let names = [...mutants.keys()];
+const word = (name) => mutants.get(name).function.function_name;
 if (files.length) names = names.filter((name) => files.some((p) => matchesGlob(name.split(":")[0], p)));
 // cargo-mutants 27.1.0 ignores --re for a field deletion but respects --file.
 names = names.filter((name) => (word(name) === "field" || !include.length || include.some((p) => p.test(name))) && !exclude.some((p) => p.test(name)));
-if (args.includes("--list")) { console.log(names.join("\\n")); process.exit(0); }
+if (args.includes("--list")) {
+  console.log(args.includes("--json") ? JSON.stringify(names.map((n) => mutants.get(n))) : names.join("\\n"));
+  process.exit(0);
+}
 if (args.includes("--iterate")) throw new Error("--iterate omits timeouts");
+const nextest = args.includes("nextest");
+const badReport = nextest && process.env.STUB_REPORT;
+if (process.env.STUB_DOCS) {
+  const prefix = "--cargo-test-arg=--config-file=";
+  const path = args.find((a) => a.startsWith(prefix))?.slice(prefix.length);
+  writeFileSync("harness/out/order.jsonl", JSON.stringify({ args: args.slice(2), path, profile: path && readFileSync(path, "utf8") }) + "\\n", { flag: "a" });
+}
 writeFileSync("harness/out/selection.jsonl", JSON.stringify(names.map(word).sort()) + "\\n", { flag: "a" });
 if (existsSync("harness/out/broken")) { console.log("FAILED   Unmutated baseline"); process.exit(4); }
 const hang = [...new Set(names.map((n) => n.split(":")[0]))].find((f) => readFileSync(f, "utf8").includes("HANG"));
@@ -223,14 +248,17 @@ if (hang) {
   const partial = existsSync("harness/out/partial");
   const completed = names.filter((n) => !partial || word(n) !== "gap");
   const timeout = completed.filter((n) => word(n) === "slow" && existsSync("harness/out/slow-crate"));
-  const caught = completed.filter((n) => tests.includes(word(n))), missed = completed.filter((n) => !caught.includes(n) && !timeout.includes(n));
+  const caught = completed.filter((n) => tests.includes(word(n)) || (badReport && word(n) === "drop")), missed = completed.filter((n) => !caught.includes(n) && !timeout.includes(n));
   mkdirSync(out + "/mutants.out", { recursive: true });
   for (const [f, list] of [["caught.txt", caught], ["missed.txt", missed], ["timeout.txt", timeout], ["unviable.txt", []]]) writeFileSync(out + "/mutants.out/" + f, list.map((n) => n + "\\n").join(""));
   mkdirSync(out + "/mutants.out/diff", { recursive: true });
   const outcomes = completed.map((n, i) => {
-    const [file] = n.split(":"), word = n.split("replace ")[1], at = readFileSync(file, "utf8").split("\\n").indexOf("mutant " + word) + 1;
-    writeFileSync(out + "/mutants.out/diff/" + i + ".diff", "--- " + file + "\\n+++ replace " + word + "\\n@@ -" + at + ",1 +" + at + ",1 @@\\n-mutant " + word + "\\n+mutated " + word + "\\n");
-    return { scenario: { Mutant: { name: n, file } }, summary: timeout.includes(n) ? "Timeout" : caught.includes(n) ? "CaughtMutant" : "MissedMutant", diff_path: "diff/" + i + ".diff" };
+    const { file, diff } = mutants.get(n);
+    writeFileSync(out + "/mutants.out/diff/" + i + ".diff", diff);
+    const invalid = word(n) === "drop" && badReport;
+    const process_status = timeout.includes(n) ? "Timeout" : !caught.includes(n) ? "Success" : { Failure: nextest && !invalid ? 100 : 101 };
+    const phase_results = invalid === "missing" ? undefined : [{ phase: "Test", process_status }];
+    return { scenario: { Mutant: { name: n, file } }, phase_results, summary: timeout.includes(n) ? "Timeout" : caught.includes(n) ? "CaughtMutant" : "MissedMutant", diff_path: "diff/" + i + ".diff" };
   });
   writeFileSync(out + "/mutants.out/outcomes.json", JSON.stringify({ start_time: new Date().toISOString(), outcomes }));
   if (partial) await new Promise(() => setInterval(() => {}, 1000));
@@ -265,7 +293,12 @@ function makeRepo(items, scenario, extraEnv = {}) {
   // The tests keep a scout in the GitHub Copilot CLI, so its code stays tested; the project runs the scout in Claude Code.
   const real = JSON.parse(readFileSync(join(HERE, "config.json"), "utf8"));
   const config = { ...real, roles: { ...real.roles, scout: { model: "gpt-6.2-sol", effort: "xhigh" } }, first: [], sequence: ["Workflows", "Harness"], needsTest: ["Workflows"], owner: ["NIGHT"], mayChangeGate: [], external: [], sizeOf: {}, before: {}, gate: ["node check.mjs"], itemTest: "node check.mjs {files}", results: "test-results/results.json", transcripts: join(base, "transcripts"), scoutTranscripts: join(base, "copilot"), triage: "node check.mjs {tests}", rustTriage: "node rust.mjs {rerun} -- --exact {tests}", reworkGate: ["node rust.mjs"], rustTest: "node rust.mjs {crate} {targets}", rustFormat: "node fmt.mjs {files}",
-    mutants: { ...real.mutants, list: "node mutants.mjs --list {diff}", run: "node mutants.mjs {diff} {out}", ui: "node check.mjs {files}" } };
+    mutants: { ...real.mutants, coordination: { "crates/rig/src/lib.rs": ["ready", "send", "Output::ready"] }, list: "node mutants.mjs --list {diff}", run: "node mutants.mjs {diff} {out}", ui: "node check.mjs {files}" } };
+  if (extraEnv.STUB_DOCS) {
+    for (const tool of ["cargo", "cargo-nextest"]) writeFileSync(join(stub, tool), "#!/bin/sh\nexit 127\n", { mode: 0o755 });
+    extraEnv = { ...extraEnv, PATH: `${stub}:${process.env.PATH}`, CARGO: join(stub, "cargo") };
+  }
+  config.mutants.nextest = { available: 'test "$STUB_TOOL" = yes', docs: 'test "$(basename {crate})" = rig && echo "$STUB_DOCS"' };
   writeFileSync(join(root, "harness/config.json"), JSON.stringify(config));
   writeFileSync(join(root, "check.mjs"), CHECK);
   writeFileSync(join(root, "rust.mjs"), RUST);
@@ -1189,6 +1222,58 @@ const steps = [
       file: ["crates/rig/src/lib.rs", "mutant flip\nmutant drop\nmutant same\n"],
     },
     {
+      name: "mutation selection: skip only listed test-support coordination, not a mixed function, a debug method with the same name or a test-only data accessor",
+      spec: { ...spec, "crates/rig/tests/kill.rs": "send Output::ready Snapshot::sent" },
+      code: { "crates/rig/src/lib.rs": `pub fn send(enabled: bool, level: u8) -> bool {
+    #[cfg(feature = "test-support")]
+    { std::thread::yield_now(); }
+    enabled && level > 0 // mutant send
+}
+
+/// Wait for both test workers.
+#[cfg(feature = "test-support")]
+pub fn ready(rx: &std::sync::mpsc::Receiver<()>) -> bool {
+    rx.recv().is_ok() && rx.recv().is_ok() // mutant ready
+}
+
+pub struct Output(pub bool);
+impl Output {
+    #[cfg(debug_assertions)]
+    pub fn ready(&self, live: bool) -> bool {
+        self.0 && live // mutant Output::ready
+    }
+}
+
+pub struct Snapshot(pub [u8; 512]);
+impl Snapshot {
+    #[cfg(feature = "test-support")]
+    pub fn sent(&self, channel: usize, value: u8) -> bool {
+        channel < self.0.len() && self.0[channel] == value // mutant Snapshot::sent
+    }
+}
+` },
+      then: [{ want: { phase: "review" }, answer: pass.answer }, { want: { result: "done" } }],
+      selection: [["Output::ready", "Snapshot::sent", "send"]],
+      log: [/selected 3, reused 0\b/, /mutants 3\b/, /caught 3\b/, /caught by UI tests 0\b/, /equivalent 0\b/, /test-only 1\b/],
+    },
+    ...[
+      ["priority"], ["off"], ["no changed target"], ["unavailable"], ["doc tests"], ["unknown docs"],
+      ["missing phase results", "missing"], ["wrong nextest failure code", "wrong"],
+    ].map(([order, badReport]) => ({
+      name: `mutation test order: ${order}`,
+      order, badReport,
+      env: { STUB_REPORT: badReport, HARNESS_NEXTEST: order === "off" ? undefined : "1", STUB_TOOL: order === "unavailable" ? "no" : "yes",
+        STUB_DOCS: order === "doc tests" ? "10 tests, 0 benchmarks" : order === "unknown docs" ? "unknown" : "0 tests, 0 benchmarks" },
+      // Only the unchanged target catches flip.
+      files: { "crates/rig/tests/patch.rs": "#[test]\nfn flips_the_value() {}\n" },
+      spec: order === "no changed target" ? spec : { ...spec, "crates/rig/tests/show.rs": "#[test]\nfn saves_the_show() {}\n",
+        ...(badReport && { "e2e/workflows/first.spec.ts": 'impl-FIRST\nui drop\n"@FIRST"' }) },
+      code: { "crates/rig/src/lib.rs": badReport ? "mutant flip\nmutant drop\n" : "mutant flip\n" },
+      then: [{ want: { phase: "review" }, answer: pass.answer }, { want: { result: "done" } }],
+      selection: badReport ? [["drop", "flip"], ["drop"]] : [["flip"]],
+      log: badReport ? [/Retry with Cargo/, /mutants 2, caught 1, caught by UI tests 1, survived 0\b/] : [/mutants 1, caught 1\b/],
+    })),
+    {
       name: "mutation selection: a new Rust test in an existing target repeats survivors and crate and UI timeouts, a production change repeats all",
       config: { timeoutMinutes: { silent: 0.05 } },
       spec: { "e2e/workflows/first.spec.ts": 'impl-FIRST\nui glow\nui fade\n"@FIRST"', "crates/rig/tests/kill.rs": "#[test]\nfn flips_the_value() {\n    assert!(rig::flip());\n}\n" },
@@ -1284,6 +1369,8 @@ const steps = [
   ].map((c) => ({
     name: c.name,
     config: c.config,
+    env: c.env,
+    files: c.files,
     work: [
       { want: { phase: "scout" } },
       { want: { phase: "size-item" }, answer: { slices: [{ name: "FIRST", text: "one", size: "normal" }] } },
@@ -1298,6 +1385,29 @@ const steps = [
       if (c.file) assert.equal(readFileSync(join(r.root, c.file[0]), "utf8"), c.file[1]);
       if (c.blocked) assert.match(readFileSync(join(r.root, "harness/out/FIRST/BLOCKED.md"), "utf8"), c.blocked);
       if (c.selection) assert.deepEqual(readFileSync(join(r.root, "harness/out/selection.jsonl"), "utf8").trim().split("\n").map((line) => JSON.parse(line)), c.selection);
+      if (c.order) {
+        const [{ args, path, profile }, retry] = readFileSync(join(r.root, "harness/out/order.jsonl"), "utf8").trim().split("\n").map((line) => JSON.parse(line));
+        if (c.badReport) assert.doesNotMatch(retry.args.join(" "), /--test-tool|--cargo-test-arg/);
+        if (c.order !== "priority" && !c.badReport) assert.deepEqual(args, []);
+        else {
+          assert.deepEqual(args.splice(args.indexOf("--test-tool"), 2), ["--test-tool", "nextest"]);
+          assert.match(path, /^\/.*\/priority\.toml$/);
+          assert.deepEqual(args.sort(), [
+            `--cargo-test-arg=--config-file=${path}`,
+            "--cargo-test-arg=--ignore-default-filter",
+            "--cargo-test-arg=--no-tests=fail",
+            "--cargo-test-arg=--profile=desk",
+          ]);
+          assert.doesNotMatch(profile, /default-filter/);
+          const [desk, rule] = profile.split("[[profile.desk.overrides]]");
+          assert.match(desk, /^\[profile\.desk\]$/m);
+          assert.match(desk, /^\s*test-threads\s*=\s*1\s*$/m);
+          assert.match(desk, /^\s*fail-fast\s*=\s*true\s*$/m);
+          assert.match(desk, /^\s*retries\s*=\s*0\s*$/m);
+          assert.match(rule, /^\s*filter\s*=\s*["']binary\(=show\)["']\s*$/m);
+          assert.match(rule, /^\s*priority\s*=\s*[1-9]\d*\s*$/m);
+        }
+      }
       if (c.ui) {
         const runs = readFileSync(join(r.root, "harness/out/ui-mutants"), "utf8").split("full\n");
         assert.equal(runs.shift(), "", "the full suite runs before the first UI mutation");
@@ -1333,7 +1443,7 @@ const steps = [
 ];
 for (const c of steps) {
   test(`steps: ${c.name}`, () => {
-    const r = makeRepo(c.items ?? ["FIRST First workflow."], {});
+    const r = makeRepo(c.items ?? ["FIRST First workflow."], {}, c.env);
     for (const [path, text] of Object.entries(c.files ?? {})) r.file(path, text);
     if (c.config) r.config(c.config);
     if (c.files || c.config) r.git("add -A") + r.git("commit -q -m files");

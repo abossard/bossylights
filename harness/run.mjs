@@ -310,7 +310,7 @@ export function fixedContext({ phase, text, handover, decisions, log, glossary, 
 
 function sh(command, { cwd, env } = {}) {
   const r = spawnSync(command, { cwd, shell: true, encoding: "utf8", env: { ...process.env, ...env }, maxBuffer: 256 * 1024 * 1024 });
-  return { ok: r.status === 0, out: `${r.stdout ?? ""}${r.stderr ?? ""}` };
+  return { ok: r.status === 0, stdout: r.stdout, out: `${r.stdout ?? ""}${r.stderr ?? ""}` };
 }
 
 // The runner of a test run. It writes stdout and stderr into one stream in their order. After `silentMs` with no output,
@@ -732,6 +732,27 @@ function makeHarness(root) {
     return { baseline: { key, tests }, reuse: reuse && previous.key === key && Object.keys(previous.tests).every((file) => file in tests) };
   }
 
+  // Only named coordination helpers with a direct gate on the whole function. Never inspect its body for a gate.
+  function testHelper(m, lines, coordination) {
+    const fn = m.function, allowed = coordination?.[m.file];
+    // cargo-mutants can run a field deletion despite --re. Keep it in the selection and check its result.
+    if (!Array.isArray(allowed) || !allowed.includes(fn?.function_name) || !m.genre || m.genre === "StructField") return false;
+    const first = fn.span?.start?.line, last = fn.span?.end?.line, at = m.span?.start?.line, end = m.span?.end?.line;
+    if (![first, at, end, last].every(Number.isInteger) || first < 1 || first > at || at > end || end > last || last > lines.length) return false;
+    // The function span starts at its first doc comment or attribute. Stop at the declaration.
+    let gated = false;
+    for (let i = first - 1; i < at; i++) {
+      const line = lines[i].trim();
+      if (!line || line.startsWith("//")) continue;
+      if (/^#\[cfg\(\s*feature\s*=\s*"test-support"\s*\)\]$/.test(line)) gated = true;
+      else {
+        const decl = /^(?:pub(?:\(\w+\))?\s+)?(?:async\s+)?fn\s+(\w+)\s*\(/.exec(line);
+        return gated && decl?.[1] === fn.function_name.split("::").at(-1);
+      }
+    }
+    return false;
+  }
+
   /** Run the current selection after the full test run. A retry can reuse only conclusive results of this item (owner, 2026-12-20). */
   function mutate(s, W) {
     const id = s.item.id, previous = s.mutation;
@@ -746,13 +767,35 @@ function makeHarness(root) {
     writeFileSync(diff, changes.out);
     const fill = (command, folder = dir) => command.replace("{diff}", () => quote(diff)).replace("{out}", () => quote(folder));
     // The equivalent mutants: the exclude list in .cargo/mutants.toml takes them out of the list.
-    const names = (extra) => {
+    const list = (extra) => {
       const r = sh(`${fill(config.mutants.list)}${extra}`, { cwd: root, env });
       if (!r.ok) throw new Error(`Cannot list the mutants.\n${tail(r.out, 20)}`);
-      return r.out.split("\n").filter((l) => /^.+:\d+:\d+: /.test(l));
+      return r.stdout;
     };
-    const all = names(" --no-config"), kept = names(""), results = new Map();
-    if (new Set(kept).size !== kept.length || kept.length > all.length) throw new Error("Cannot reconcile the lists of mutants.");
+    const names = (extra) => list(extra).split("\n").filter(Boolean);
+    const coordination = config.mutants.coordination ?? {}, inspect = files.some((file) => coordination[file]);
+    const details = inspect ? JSON.parse(list(" --no-config --json")) : [];
+    if (!Array.isArray(details)) throw new Error("Invalid list of mutants.");
+    const all = inspect ? details.map((m) => m.name) : names(" --no-config"), configured = names("");
+    const listed = new Set(all), results = new Map();
+    if (listed.size !== all.length || new Set(configured).size !== configured.length
+      || all.some((name) => !files.includes(/^([^:]+):\d+:\d+: /.exec(name)?.[1]))
+      || configured.some((name) => !listed.has(name))) throw new Error("Cannot reconcile the lists of mutants.");
+    const testOnly = new Set(), helpers = new Set();
+    for (const [file, group] of Map.groupBy(details, (m) => m.file)) {
+      if (!files.includes(file)) throw new Error(`Unexpected mutation file: ${file}`);
+      const lines = coordination[file] ? read(file).split("\n") : [];
+      for (const m of group) {
+        const { line, column } = m.span.start;
+        if (!Number.isInteger(line) || !Number.isInteger(column) || !m.name.startsWith(`${file}:${line}:${column}: `))
+          throw new Error(`Invalid mutant: ${m.name}`);
+        if (!testHelper(m, lines, coordination)) continue;
+        testOnly.add(m.name);
+        helpers.add(`${file}:${m.function.span.start.line}: ${m.function.function_name}`);
+      }
+    }
+    for (const helper of helpers) log(`${id} test-only helper: ${helper}`);
+    const kept = configured.filter((name) => !testOnly.has(name)), equivalent = all.length - testOnly.size - kept.length;
     const { baseline, reuse } = mutationBaseline(id, previous);
     if (reuse) {
       for (const name of kept) {
@@ -764,12 +807,36 @@ function makeHarness(root) {
     const ms = config.timeoutMinutes.mutants * 60_000, crateOf = (name) => name.split("/")[1];
     const separate = new Set(files.map(crateOf)).size > 1;
     const sourceOf = (name) => name.split(":")[0];
+    // Probe the unmodified tree once per round. Nextest does not run doc tests.
+    const priorities = new Map(), tool = config.mutants.nextest;
+    if (process.env.HARNESS_NEXTEST === "1" && tool?.available && tool.docs) {
+      const pending = new Set(kept.filter((name) => !results.has(name)).map(crateOf));
+      const tests = Object.keys(baseline?.tests ?? {}).filter((file) =>
+        /^crates\/\w[\w-]*\/tests\/\w[\w-]*\.rs$/.test(file) && pending.has(crateOf(file)) && has(file));
+      if (tests.length && sh(tool.available, { cwd: root, env }).ok) {
+        for (const [crate, group] of Map.groupBy(tests, crateOf)) {
+          const docs = sh(tool.docs.replace("{crate}", () => quote(crate)), { cwd: root, env });
+          if (!docs.ok || docs.stdout?.trim() !== "0 tests, 0 benchmarks") continue;
+          const filter = group.map((file) => `binary(=${basename(file, ".rs")})`).join(" | ");
+          priorities.set(crate, filter);
+          log(`${id} nextest priority for ${crate}: ${filter}`);
+        }
+      }
+    }
     const run = (crate, selected) => {
       const folder = separate ? join(dir, "crates", crate) : dir;
       const result = join(folder, "mutants.out"), reportPath = join(result, "outcomes.json");
       mkdirSync(folder, { recursive: true });
       let command = fill(config.mutants.run, folder);
-      if (selected.length < kept.length) {
+      const priority = priorities.get(crate);
+      if (priority) {
+        const path = join(folder, "priority.toml");
+        writeFileSync(path, ["[profile.desk]", "test-threads = 1", "fail-fast = true", "retries = 0", "",
+          "[[profile.desk.overrides]]", `filter = '${priority}'`, "priority = 100", ""].join("\n"));
+        command += ` --test-tool nextest --cargo-test-arg=--config-file=${quote(path)} --cargo-test-arg=--profile=desk`
+          + " --cargo-test-arg=--ignore-default-filter --cargo-test-arg=--no-tests=fail";
+      }
+      if (selected.length < configured.length) {
         for (const file of new Set(selected.map(sourceOf))) command += ` --file ${quote(file)}`;
         const pattern = selected.map((name) => name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join("|");
         command += ` --re ${quote(`^(?:${pattern})$`)}`;
@@ -793,6 +860,12 @@ function makeHarness(root) {
         if (!mutant) continue;
         const { name, file } = mutant;
         if (!pending.delete(name) || !files.includes(file) || !name.startsWith(`${file}:`)) throw new Error(`Unexpected mutation result: ${name}`);
+        // Nextest exits with 100 for a test failure. Leave other failures pending for a retry with Cargo.
+        if (priority && o.summary === "CaughtMutant" && (!Array.isArray(o.phase_results)
+          || o.phase_results.find((p) => p?.phase === "Test")?.process_status?.Failure !== 100)) {
+          if (priorities.delete(crate)) log(`${id} nextest did not report a test failure for ${crate}. Retry with Cargo.`);
+          continue;
+        }
         if (Object.hasOwn(status, o.summary)) results.set(name, status[o.summary]);
         if (o.summary === "MissedMutant") missed.push(o);
       }
@@ -818,7 +891,7 @@ function makeHarness(root) {
       const survived = withResult("survived"), noUi = withResult("noUi"), missing = withResult(undefined);
       const crate = withResult("timeout"), ui = withResult("timeoutUi"), timedOut = [...crate, ...ui];
       log(`${id} mutation selection: selected ${selected.length}, reused ${reused}, timeouts ${timedOut.length} (crate ${crate.length}, UI ${ui.length}), missing ${missing.length}, without UI results ${noUi.length}`);
-      log(`${id} mutants: mutants ${kept.length}, caught ${withResult("caught").length}, caught by UI tests ${withResult("caughtUi").length}, survived ${survived.length}, unviable ${withResult("unviable").length}, equivalent ${all.length - kept.length}, minutes ${Math.round((Date.now() - started) / 60_000)}, W ${k(attempt ? 0 : W)}${stopped ? `, stopped at the time limit of ${config.timeoutMinutes.mutants} minutes` : ""}`);
+      log(`${id} mutants: mutants ${kept.length}, caught ${withResult("caught").length}, caught by UI tests ${withResult("caughtUi").length}, survived ${survived.length}, unviable ${withResult("unviable").length}, equivalent ${equivalent}${testOnly.size ? `, test-only ${testOnly.size}` : ""}, minutes ${Math.round((Date.now() - started) / 60_000)}, W ${k(attempt ? 0 : W)}${stopped ? `, stopped at the time limit of ${config.timeoutMinutes.mutants} minutes` : ""}`);
       // An interrupted round with timeouts and gaps goes back to the test agent. Otherwise retry gaps and timeouts together.
       if (failed || survived.length || noUi.length || !missing.length || (stopped && timedOut.length) || attempt >= config.mutants.attempts) {
         if (baseline && !failed) s.mutation = { ...baseline, results: Object.fromEntries(results) };

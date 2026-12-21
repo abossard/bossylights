@@ -105,6 +105,16 @@
   "rustTest": "cargo test --manifest-path {crate}/Cargo.toml {targets}",
   "rustFormat": "rustfmt --edition 2024 {files}",
   "mutants": {
+    "coordination": {
+      "crates/engine-server/src/lib.rs": ["serve_waiting", "handed", "handed_to_the_pool", "hold_edit_turn", "held_turn", "wait_for_saves"],
+      "crates/engine-server/src/show.rs": ["hold_write", "held_write", "Saves::observe"],
+      "crates/engine/src/lib.rs": ["Engine::start_stepped", "Engine::start_stepped_measured", "Engine::stall_reclamation"],
+      "crates/engine/src/wake.rs": ["stepped::clock"]
+    },
+    "nextest": {
+      "available": "cargo nextest --version",
+      "docs": "cargo test --locked --offline -p {crate} --doc -- --list"
+    },
     "list": "cargo mutants --list --in-diff {diff}",
     "run": "cargo mutants --in-place --in-diff {diff} --timeout-multiplier 2 -o {out}",
     "ui": "npx playwright test {files} --grep \"{tags}\"",

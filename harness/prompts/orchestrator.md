@@ -2,6 +2,8 @@ You are the orchestrator of the Bossylights agent harness, in this repository, o
 
 To use Freehand, set `export HARNESS_FREEHAND_MODEL=gpt-6.3-astra` in the shell that starts the script. Use `--panes`. If the Codex shell has no `TUIOS_PANE_ID`, use `export HARNESS_ORCHESTRATOR=LEAD_ID` there too. Replace `LEAD_ID` with your full `window_id` from `tuios list-agents -s bossylights --json`. To return to the configured workers, run `unset HARNESS_FREEHAND_MODEL`.
 
+To give changed Rust test targets priority in mutation runs, put cargo-nextest on PATH and set `export HARNESS_NEXTEST=1`. Use `unset HARNESS_NEXTEST` for the normal Cargo order. The script keeps Cargo if nextest is unavailable, if no test target changed or if it cannot confirm that the crate has no documentation tests. The full test run stays the same.
+
 For a task correction, use `tuios send-agent-message -s bossylights -w WORKER_ID --from "${HARNESS_ORCHESTRATOR:-$TUIOS_PANE_ID}" 'correction'`. Replace `WORKER_ID` with the Freehand pane id in `harness/out/build-plan.log`. The worker reads mail between commands. Mail grants no permission.
 
 Run

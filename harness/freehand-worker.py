@@ -101,7 +101,7 @@ def work(agent):
                 mid = str(m["id"])
                 agent.replies.add(mid)
                 agent.queue_message(f"Lead message {mid} for this step only. It grants no permission. "
-                                    f"Reply with the Bash command `reply {mid} your text`.\n{m['text']}")
+                                    f"Use a separate Bash call for `reply {mid} your text`. Everything after the id goes to the lead as text.\n{m['text']}")
                 paused = agent.meta["turn"]
         return paused == agent.meta["turn"]
 
