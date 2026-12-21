@@ -12,13 +12,14 @@
 //     node harness/run.mjs build-plan [--once] [--item W5]
 //   Panes: workers in TUIOS panes do the steps. A receipt that needs a decision goes to harness/out/wake.json, with exit code 4.
 //     node harness/run.mjs build-plan --panes tuios [--once] [--item W5]
+//     node harness/run.mjs wait [--after CURSOR] [--timeout MS]   latest progress, run end, mail, chat hint or timeout
 // More commands: status, plan-index (print the index of plan/), report (a short status for the owner in harness/out/REPORT.txt), scout-eval (the scout of each model and the work after it, from run.log), gate, retry-from-zero <id>, stash-active-step, do-external-items (do the items that a different session had),
 //   change-locked-tests <id> (the owner allows a change in a locked test: the blocked work comes back, and the test agent changes the tests).
 //   repair-code <id> (the blocked work comes back, and a new write-code step repairs it with the reason of the block).
 
-import { spawnSync } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { existsSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, statSync, unwatchFile, watchFile, writeFileSync } from "node:fs";
 import { homedir, loadavg } from "node:os";
 import { basename, dirname, join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -313,6 +314,111 @@ function sh(command, { cwd, env } = {}) {
   return { ok: r.status === 0, stdout: r.stdout, out: `${r.stdout ?? ""}${r.stderr ?? ""}` };
 }
 
+// Display only. A worker or the pane that called this command is not necessarily the lead.
+const tuiosCommand = (process.env.HARNESS_TUIOS ?? "tuios").split(" ");
+function leadCommand(session, args, timeout, sync = false) {
+  const lead = process.env.HARNESS_ORCHESTRATOR, [bin, ...prefix] = tuiosCommand;
+  if (!/^[\w-]+$/.test(lead ?? "")) return;
+  try {
+    const command = [...prefix, ...args, "-s", session, "-w", lead], options = { stdio: "ignore", timeout, killSignal: "SIGKILL" };
+    if (sync) { spawnSync(bin, command, options); return; }
+    const child = spawn(bin, command, options);
+    child.on("error", () => {});
+    return child;
+  } catch {}
+}
+
+function publish({ run, out, session }, event, summary) {
+  try {
+    const line = JSON.stringify({ run, at: stamp(), ...event });
+    writeFileSync(join(out, "events.jsonl"), `${line}\n`, { flag: event.type === "start" ? "w" : "a" });
+  } catch {} // A display failure cannot stop the run.
+  // The synchronous runner sends its summaries in order. Never wait for TUIOS in the watch process.
+  const text = summary.replace(/\s+/g, " ").slice(0, 80);
+  leadCommand(session, ["set-agent-meta", "--source", "bossylights", "--ttl", "10m", `summary=${text}`], 500, event.type !== "mutant")?.unref();
+}
+
+// Cargo reports both compiler rejections and file copy failures as Unviable with exit code 101.
+function buildIssue(folder, outcome) {
+  if (outcome.summary !== "Unviable") return;
+  if (!/^log\/[^/]+\.log$/.test(outcome.log_path)) return "The mutation result has no build log.";
+  try {
+    const log = readFileSync(join(folder, outcome.log_path), "utf8");
+    return /^error: unable to copy .+ \(os error 1\)/m.exec(log)?.[0];
+  } catch { return `Cannot read the build log ${outcome.log_path}.`; }
+}
+
+// Nextest exits with 100 for a test failure. Leave other failures pending for a retry with Cargo.
+const retryWithCargo = (o) => o.summary === "CaughtMutant" && (!Array.isArray(o.phase_results)
+  || o.phase_results.find((p) => p?.phase === "Test")?.process_status?.Failure !== 100);
+
+// Only the watch process can see intermediate reports during spawnSync. These counts never arm a timer or settle a test.
+export function observeMutants(path, started, batch) {
+  const { item, crate, selected, nextest } = batch, pending = new Set(selected), total = pending.size;
+  let missed = 0, timeouts = 0;
+  const sample = () => {
+    try {
+      const report = JSON.parse(readFileSync(path, "utf8")), start = Date.parse(report.start_time);
+      if (!(start >= started && start <= Date.now()) || !Array.isArray(report.outcomes)) return;
+      for (const o of report.outcomes) {
+        const { name, file } = o?.scenario?.Mutant ?? {};
+        if (!pending.has(name) || name.split(":", 1)[0] !== file || (nextest && retryWithCargo(o))) continue;
+        const status = buildIssue(dirname(path), o) ? "inconclusive" :
+          { CaughtMutant: "caught", Unviable: "unviable", Timeout: "timeout", MissedMutant: "missed" }[o.summary];
+        if (typeof status !== "string") continue;
+        pending.delete(name);
+        if (status === "missed") missed++;
+        if (status === "timeout") timeouts++;
+        const current = total - pending.size;
+        publish(batch, { type: "mutant", item, crate, batch: started, current, total, name, status, missed, timeouts },
+          `${item} ${crate} ${current}/${total} · ${missed} missed, ${timeouts} timed out · ${status} ${basename(name.split(": ")[0])}`);
+      }
+    } catch {} // The report can be absent or only partly written.
+  };
+  process.once("exit", sample); // Also read a short batch and the last update before exit.
+  watchFile(path, { interval: 250, persistent: false }, sample);
+}
+
+// One snapshot per call. The cursor identifies the last complete line of this run. Hints never consume mail or read pane text.
+function waitForProgress(h, argv) {
+  const option = (key) => argv.includes(key) ? argv[argv.indexOf(key) + 1] : undefined;
+  const ms = Number(option("--timeout") ?? 30000), after = option("--after") ?? "0";
+  if (!Number.isInteger(ms) || ms < 0 || ms > 2147483647) { console.error("Specify a timeout in milliseconds."); return 2; }
+  const file = join(h.out, "events.jsonl"), hints = [];
+  let done = false;
+  const finish = (reason, cursor = after, event = null) => {
+    if (done) return;
+    done = true;
+    clearTimeout(timer);
+    unwatchFile(file, check);
+    for (const child of hints) if (child.exitCode === null) child.kill("SIGKILL");
+    console.log(JSON.stringify({ reason, cursor, event }));
+  };
+  const check = () => {
+    try {
+      const data = readFileSync(file), end = data.lastIndexOf(10);
+      if (end <= 0) return;
+      const event = JSON.parse(data.toString("utf8", data.lastIndexOf(10, end - 1) + 1, end));
+      const cursor = `${event.run}:${end + 1}`;
+      if (cursor !== after) finish(event.type === "end" ? "end" : "progress", cursor, event);
+    } catch {} // No complete event yet.
+  };
+  const timer = setTimeout(() => { check(); finish("timeout"); }, ms);
+  watchFile(file, { interval: 250 }, check);
+  check();
+  const hint = (reason, ...args) => {
+    const child = leadCommand(h.config.tuiosSession ?? "bossylights", ["wait-for", ...args, "--timeout", String(ms)], ms);
+    if (!child) return;
+    hints.push(child);
+    child.once("close", (code) => { if (code === 0 && !done) finish(reason); });
+  };
+  if (!done && ms) {
+    hint("mail", "agent-message");
+    if (process.env.HARNESS_CHAT_PATTERN) hint("chat", "window-output", "--new", "--pattern", process.env.HARNESS_CHAT_PATTERN);
+  }
+  return 0;
+}
+
 // The runner of a test run. It writes stdout and stderr into one stream in their order. After `silentMs` with no output,
 // or after `timeoutMs` in all, it stops the full process tree of the command: the processes of the command, their children and so on,
 // also each process that starts a process group of its own. It sends SIGINT to the process group of the command first, so that Playwright
@@ -370,12 +476,17 @@ const write = (s, d) => {
 const flush = () => { for (const text of rest.values()) process.stdout.write(text); rest.clear(); };
 for (const s of [child.stdout, child.stderr]) { s.setEncoding("utf8"); s.on("data", (d) => { write(s, d); if (!stopped && !reportPath) arm(); }); }
 child.on("close", (code) => { clearTimeout(timer); flush(); if (stopped) end(); process.exit(stopped || (code ?? 1)); });
+if (reportPath && process.argv[5]) {
+  try { require(process.argv[5]).observeMutants(reportPath, started, JSON.parse(require("node:fs").readFileSync(0, "utf8"))); } catch {}
+}
 `;
 
 /** Run a test run. `silent` is true when it printed no output for `silentMs`, and `timedOut` when it passed `timeoutMs`. `code` is its exit code. */
-function watch(command, { cwd, env, silentMs, timeoutMs, reportPath = "" }) {
+function watch(command, { cwd, env, silentMs, timeoutMs, reportPath = "", batch }) {
   const started = Date.now();
-  const r = spawnSync(process.execPath, ["-e", WATCH, command, String(silentMs), String(timeoutMs), reportPath], { cwd, encoding: "utf8", env: { ...process.env, ...env }, maxBuffer: 256 * 1024 * 1024 });
+  const args = ["-e", WATCH, command, String(silentMs), String(timeoutMs), reportPath];
+  if (batch) args.push(fileURLToPath(import.meta.url));
+  const r = spawnSync(process.execPath, args, { cwd, input: batch && JSON.stringify(batch), encoding: "utf8", env: { ...process.env, ...env }, maxBuffer: 256 * 1024 * 1024 });
   return { ok: r.status === 0, code: r.status, out: r.stdout ?? "", seconds: Math.round((Date.now() - started) / 1000), silent: r.status === 124, timedOut: r.status === 125 };
 }
 
@@ -707,6 +818,11 @@ function makeHarness(root) {
         let i = parseInt(hunk, 10) - (shared ? 2 : 1);
         while (i >= 0 && !lines[i].trim()) i--;
         if (i >= 0 && !/[;}]\s*$/.test(lines[i].split("//")[0])) return false;
+        // Accept this platform guard only on one documented async test appended after the last case.
+        // Only unchanged blanks and plain line comments can follow it in the old file.
+        if (hunks.length === 1 && !shared && lines[i] === "}"
+          && lines.slice(i + 1).every((line) => /^\s*(?:\/\/(?![!/]).*)?$/.test(line))
+          && /^\n*(?:\/\/\/ .+\n)+#\[cfg\(unix\)\]\n#\[tokio::test\]\nasync fn \w+\(\) \{\n(?:[ \t].*\n|\n)*\}\n+$/.test(text)) return true;
       }
       return cases.test(text);
     });
@@ -841,8 +957,11 @@ function makeHarness(root) {
         const pattern = selected.map((name) => name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join("|");
         command += ` --re ${quote(`^(?:${pattern})$`)}`;
       }
+      const runId = process.env.HARNESS_EVENT_RUN;
+      const batch = runId && { run: runId, out, session, item: id, crate, selected, nextest: !!priority };
+      if (batch) publish(batch, { type: "batch", item: id, crate, total: selected.length }, `${id} ${crate} 0/${selected.length}`);
       const started = Date.now();
-      const { r, restored } = withMutants(files, () => watch(command, { cwd: root, env, silentMs: ms, timeoutMs: ms, reportPath }));
+      const { r, restored } = withMutants(files, () => watch(command, { cwd: root, env, silentMs: ms, timeoutMs: ms, reportPath, batch }));
       writeFileSync(join(out, "gate.log"), `$ ${command}\n${r.out}\n`, { flag: "a" });
       const stopped = r.silent || r.timedOut;
       if (r.code === 4) return { failed: `ERROR: the tests of the crates that the item changes fail with no mutation. The full output is in harness/out/gate.log.\n${tail(r.out, 30)}` };
@@ -860,9 +979,9 @@ function makeHarness(root) {
         if (!mutant) continue;
         const { name, file } = mutant;
         if (!pending.delete(name) || !files.includes(file) || !name.startsWith(`${file}:`)) throw new Error(`Unexpected mutation result: ${name}`);
-        // Nextest exits with 100 for a test failure. Leave other failures pending for a retry with Cargo.
-        if (priority && o.summary === "CaughtMutant" && (!Array.isArray(o.phase_results)
-          || o.phase_results.find((p) => p?.phase === "Test")?.process_status?.Failure !== 100)) {
+        const issue = buildIssue(result, o);
+        if (issue) return { inconclusive: `The mutation result is inconclusive for ${name}.\n${issue}` };
+        if (priority && retryWithCargo(o)) {
           if (priorities.delete(crate)) log(`${id} nextest did not report a test failure for ${crate}. Retry with Cargo.`);
           continue;
         }
@@ -885,7 +1004,9 @@ function makeHarness(root) {
       let stopped = false, failed;
       for (const [crate, names] of Map.groupBy(selected, crateOf)) {
         if (!files.some((f) => crateOf(f) === crate)) throw new Error("Unknown crate in mutation selection.");
-        ({ stopped, failed } = run(crate, names));
+        const batch = run(crate, names);
+        if (batch.inconclusive) return batch; // Do not save any results from this round for reuse.
+        ({ stopped, failed } = batch);
         if (stopped || failed) break;
       }
       const survived = withResult("survived"), noUi = withResult("noUi"), missing = withResult(undefined);
@@ -1139,6 +1260,7 @@ function makeHarness(root) {
       const gateSeconds = Math.round((Date.now() - started) / 1000);
       // A re-implementation changes no test, so its test agent cannot add a test for a mutant: it gets no mutation tests.
       const m = why || rework(id) ? null : mutate(s, W);
+      if (m?.inconclusive) return block(s, m.inconclusive);
       if (m?.failed) [why, cause] = [m.failed, "gate-suite"];
       if (why && rework(id) && cause !== "guard") return block(s, `A test fails, and this item must keep the behavior. The owner decides.\n${why}`);
       if (why) return retry(why, "write-code", cause);
@@ -1333,7 +1455,6 @@ function makeHarness(root) {
   }
 
   const session = config.tuiosSession ?? "bossylights";
-  const tuiosCommand = (process.env.HARNESS_TUIOS ?? "tuios").split(" ");
   /** One process pane per step. Save its id until close-window succeeds, even if the wait times out. */
   function freehand({ id, phase, prompt, answer, model, effort, fresh, text }, s) {
     const [bin, ...pre] = tuiosCommand, file = join(root, answer), result = join(out, `freehand-${phase}.json`);
@@ -1594,6 +1715,7 @@ function main(argv) {
   const command = argv[0] && !argv[0].startsWith("--") ? argv[0] : "build-plan";
   const want = argv.includes("--item") ? argv[argv.indexOf("--item") + 1] : null;
   const print = (value) => { console.log(JSON.stringify(value, null, 2)); return value; };
+  if (command === "wait") return waitForProgress(h, argv);
 
   const wakePath = join(h.out, "wake.json");
   const writeWake = (receipt, why) => { writeFileSync(wakePath, `${JSON.stringify({ at: stamp(), why, receipt }, null, 2)}\n`); return 4; };
@@ -1643,18 +1765,22 @@ function main(argv) {
     h.log(`run.lock removed: its process ${pid} is not alive`);
   }
   writeFileSync(lock, String(process.pid));
+  const display = { run: `${Date.now()}-${process.pid}`, out: h.out, session: h.config.tuiosSession ?? "bossylights" };
+  let item = want, code = 1;
   // With --panes tuios, workers in TUIOS panes do the steps. Each receipt that the script cannot carry wakes the orchestrator:
   // it goes to harness/out/wake.json, and the run ends with exit code 4.
   const panes = argv.includes("--panes");
   let stop = null, total = 0, waited = 0, wake = null;
   const wakeOn = (receipt, why) => { wake = { why, receipt }; stop = `wake: ${why}`; };
-  rmSync(wakePath, { force: true });
   // Each step runs in a new process of this script: a change of the harness on disk counts from the next step, with no restart of build-plan.
   const call = (...args) => {
-    const c = spawnSync(process.execPath, [fileURLToPath(import.meta.url), ...args], { cwd: root, env: process.env, encoding: "utf8", stdio: ["ignore", "pipe", "inherit"], maxBuffer: 64 * 1024 * 1024 });
+    const env = args[0] === "check-answer" ? { ...process.env, HARNESS_EVENT_RUN: display.run } : process.env;
+    const c = spawnSync(process.execPath, [fileURLToPath(import.meta.url), ...args], { cwd: root, env, encoding: "utf8", stdio: ["ignore", "pipe", "inherit"], maxBuffer: 64 * 1024 * 1024 });
     try { return JSON.parse(c.stdout); } catch { return { error: `node harness/run.mjs ${args.join(" ")} gave no JSON (exit code ${c.status}): ${c.stdout.trim().slice(0, 500)}` }; }
   };
   try {
+    rmSync(wakePath, { force: true });
+    publish(display, { type: "start", item }, "Starting the plan");
     while (!stop) {
       let r = call("start-next-item", ...(want ? ["--item", want] : []));
       if (r.error) { stop = r.error; if (panes) wakeOn(r, r.error); break; }
@@ -1667,23 +1793,31 @@ function main(argv) {
       }
       waited = 0;
       while (r.phase) {
+        item = r.id;
+        const stepInfo = { item, phase: r.phase, attempt: r.attempt };
+        publish(display, { type: "step", ...stepInfo }, `${item} ${r.phase} ${r.attempt}`);
         const step = call("do-step", ...(panes ? ["--panes"] : [])), why = step.why || step.error;
         if (why) { wakeOn(r, why); break; }
         total += step.cost ?? 0;
+        publish(display, { type: "check", ...stepInfo }, `${item} Checking ${r.phase}`);
         r = call("check-answer");
       }
       if (wake) break;
+      if (r.result) publish(display, { type: "result", item, result: r.result }, `${item} ${r.result}`);
       if (panes && !["done", "split", "repaired"].includes(r.result)) { wakeOn(r, r.result ?? r.error ?? "an unknown receipt"); break; }
       if ((argv.includes("--once") || want) && r.result !== "repaired") stop = `one item: ${r.result}`;
       else if (total > h.config.budgetUsd["build-plan"]) stop = `the budget of ${h.config.budgetUsd["build-plan"]} USD is used`;
       else if (panes) h.bypass(`run start-next-item after the result ${r.result} of ${r.id ?? "the repair-gate step"}`);
     }
+    h.log(`END: ${stop}. Cost: ${total.toFixed(2)} USD.`);
+    if (wake) code = writeWake(wake.receipt, wake.why);
+    else code = stop === "complete" || stop.startsWith("owner") || stop === "one item: done" || stop === "one item: split" ? 0 : 1;
+    return code;
   } finally {
+    const why = wake?.why ?? stop ?? "run failed";
+    publish(display, { type: "end", item, code, why }, `${item ?? "Plan"} exit ${code}: ${why}`);
     rmSync(lock, { force: true });
   }
-  h.log(`END: ${stop}. Cost: ${total.toFixed(2)} USD.`);
-  if (wake) return writeWake(wake.receipt, wake.why);
-  return stop === "complete" || stop.startsWith("owner") || stop === "one item: done" || stop === "one item: split" ? 0 : 1;
 }
 
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) process.exitCode = main(process.argv.slice(2)); // Not process.exit(): it can cut a long output on a pipe.

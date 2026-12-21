@@ -68,6 +68,7 @@ const work = (p, text, prompt = /\`(harness\\/out\\/[^\`]+)-prompt\\.md\`/.exec(
   save(p);
 };
 const [verb, what] = args;
+if (verb === "set-agent-meta" && flag("no-meta")) { print({ error: "summary unavailable" }); process.exit(1); }
 if (verb === "get-agent-state") print(pane && flag("gone") !== name ? { success: true, state: pane.state, program_status: pane.program_status, harness_id: pane.harness_id } : { error: "no window" });
 else if (verb === "capture-pane") console.log(pane?.screen ?? "");
 else if (verb === "list-windows") {
@@ -248,19 +249,54 @@ if (hang) {
   const partial = existsSync("harness/out/partial");
   const completed = names.filter((n) => !partial || word(n) !== "gap");
   const timeout = completed.filter((n) => word(n) === "slow" && existsSync("harness/out/slow-crate"));
-  const caught = completed.filter((n) => tests.includes(word(n)) || (badReport && word(n) === "drop")), missed = completed.filter((n) => !caught.includes(n) && !timeout.includes(n));
+  const unviable = completed.filter((n) => process.env.STUB_BUILD_ERROR && word(n) === "reject");
+  const caught = completed.filter((n) => !unviable.includes(n) && (tests.includes(word(n)) || (badReport && word(n) === "drop")));
+  const missed = completed.filter((n) => !caught.includes(n) && !timeout.includes(n) && !unviable.includes(n));
   mkdirSync(out + "/mutants.out", { recursive: true });
-  for (const [f, list] of [["caught.txt", caught], ["missed.txt", missed], ["timeout.txt", timeout], ["unviable.txt", []]]) writeFileSync(out + "/mutants.out/" + f, list.map((n) => n + "\\n").join(""));
+  for (const [f, list] of [["caught.txt", caught], ["missed.txt", missed], ["timeout.txt", timeout], ["unviable.txt", unviable]]) writeFileSync(out + "/mutants.out/" + f, list.map((n) => n + "\\n").join(""));
   mkdirSync(out + "/mutants.out/diff", { recursive: true });
   const outcomes = completed.map((n, i) => {
     const { file, diff } = mutants.get(n);
     writeFileSync(out + "/mutants.out/diff/" + i + ".diff", diff);
+    // Cargo reports both compiler rejections and file copy failures as Build failures with exit code 101.
+    if (unviable.includes(n)) {
+      const log_path = "log/" + i + ".log";
+      mkdirSync(out + "/mutants.out/log", { recursive: true });
+      writeFileSync(out + "/mutants.out/" + log_path, ["*** cargo nextest run --no-run", process.env.STUB_BUILD_ERROR,
+        "error: could not compile the crate due to 1 previous error", "*** result: Failure(101)"].join("\\n"));
+      return { scenario: { Mutant: { name: n, file } }, summary: "Unviable", log_path, diff_path: "diff/" + i + ".diff",
+        phase_results: [{ phase: "Build", process_status: { Failure: 101 } }] };
+    }
     const invalid = word(n) === "drop" && badReport;
     const process_status = timeout.includes(n) ? "Timeout" : !caught.includes(n) ? "Success" : { Failure: nextest && !invalid ? 100 : 101 };
     const phase_results = invalid === "missing" ? undefined : [{ phase: "Test", process_status }];
     return { scenario: { Mutant: { name: n, file } }, phase_results, summary: timeout.includes(n) ? "Timeout" : caught.includes(n) ? "CaughtMutant" : "MissedMutant", diff_path: "diff/" + i + ".diff" };
   });
-  writeFileSync(out + "/mutants.out/outcomes.json", JSON.stringify({ start_time: new Date().toISOString(), outcomes }));
+  const path = out + "/mutants.out/outcomes.json", start = new Date().toISOString();
+  const report = (outcomes, start_time = start) => writeFileSync(path, JSON.stringify({ start_time, outcomes }));
+  if (process.env.STUB_EVENTS && missed.length) {
+    // The observer gets the miss before the command can finish. Only the final report goes to the UI check.
+    const { execFile } = await import("node:child_process"), { promisify } = await import("node:util");
+    const wait = async (cursor, flags = ["--timeout", "1"]) => {
+      const args = ["harness/run.mjs", "wait", ...flags, ...(cursor == null ? [] : ["--after", String(cursor)])];
+      const env = { ...process.env, HARNESS_ORCHESTRATOR: undefined, TUIOS_PANE_ID: undefined, TUIOS_ENV: undefined };
+      return JSON.parse((await promisify(execFile)(process.execPath, args, { env })).stdout);
+    };
+    const { cursor } = await wait();
+    report(outcomes, "2000-01-01T00:00:00Z");
+    const stale = await wait(cursor);
+    writeFileSync(path, '{"start_time":"' + start + '","outcomes":[');
+    const partial = await wait(cursor);
+    const [miss] = outcomes, { file } = miss.scenario.Mutant;
+    const other = { ...miss, scenario: { Mutant: { file, name: file + ":4:1: replace other" } } };
+    const observer = wait(cursor, []);
+    report([{ scenario: "Baseline", summary: "Success" }, other, miss, miss]);
+    const live = await observer;
+    report([miss]);
+    const repeat = await wait(live.cursor);
+    writeFileSync("harness/out/observed.json", JSON.stringify({ cursor, stale, partial, live, repeat }));
+  }
+  report(outcomes);
   if (partial) await new Promise(() => setInterval(() => {}, 1000));
   for (const n of missed) console.log("MISSED   " + n);
   process.exit(timeout.length ? 3 : missed.length ? 2 : 0);
@@ -347,9 +383,25 @@ const copilotStop = jsonl([{ type: "user.message", timestamp: "2999-01-01T00:00:
   { type: "assistant.turn_end", timestamp: "2999-01-01T00:02:00Z", data: {} }]);
 
 const freehand = { HARNESS_FREEHAND_MODEL: "gpt-6.3-astra", HARNESS_ORCHESTRATOR: "lead-23", TUIOS_PANE_ID: undefined };
+const readEvents = (r) => readFileSync(join(r.root, "harness/out/events.jsonl"), "utf8").trim().split("\n").map((line) => JSON.parse(line));
+function checkEnd(r, out) {
+  const events = readEvents(r), end = events.at(-1);
+  assert.ok(end.run);
+  assert.equal(end.type, "end");
+  assert.equal(end.code, out.status);
+  const current = events.filter((e) => e.run === end.run);
+  assert.deepEqual(current.filter((e) => e.type === "end"), [end]);
+  const late = r.step("wait --timeout 1");
+  assert.equal(late.reason, "end");
+  assert.deepEqual(late.event, end);
+  assert.notEqual(late.cursor, undefined);
+  assert.deepEqual(readEvents(r), events, "wait only reads the run");
+  return current;
+}
 const cases = [
   {
     name: "a workflow goes from a failing test to a commit that is pushed",
+    env: { HARNESS_ORCHESTRATOR: undefined, TUIOS_PANE_ID: undefined, TUIOS_ENV: undefined },
     items: ["FIRST First workflow. (Q1)", "NIGHT The night."],
     scenario: { "size-item": [one], "write-tests": [writeTestsStep], "write-code": [writeCodeStep], review: [pass] },
     check: (r, out) => {
@@ -358,6 +410,48 @@ const cases = [
       assert.equal(r.git("status --porcelain"), "");
       assert.equal(r.git("rev-parse HEAD"), r.git("rev-parse origin/main"));
       assert.equal(out.status, 0);
+      checkEnd(r, out);
+      assert.ok(!existsSync(join(r.root, "../stub/tuios.log")));
+    },
+  },
+  {
+    name: "build-plan: the lead sees each batch once and a failed summary does not change the results",
+    items: ["FIRST First workflow."],
+    env: { HARNESS_ORCHESTRATOR: "lead-23", TUIOS_PANE_ID: "caller", STUB_EVENTS: "1" },
+    files: { "../stub/no-meta": "1", "harness/out/events.jsonl": '{"run":"old","type":"end","code":4}\n' },
+    args: "build-plan --panes tuios --once",
+    scenario: { "size-item": [one], review: [pass],
+      "write-tests": [{ files: { "e2e/workflows/first.spec.ts": 'impl-FIRST\nui glow\n"@FIRST"', "crates/rig/tests/kill.rs": "field flip" } }],
+      "write-code": [{ files: { ...writeCodeStep.files, "crates/outputs/src/lib.rs": "mutant field\n",
+        "crates/rig/src/lib.rs": "mutant glow\nmutant slow\nmutant flip\n", "harness/out/slow-crate": "1" } }] },
+    check: (r, out) => {
+      assert.equal(out.status, 0, out.stderr);
+      assert.equal(out.stdout, "");
+      const events = checkEnd(r, out), mutants = events.filter((e) => e.type === "mutant");
+      assert.notEqual(events.at(-1).run, "old");
+      assert.deepEqual(mutants.map(({ item, crate, current, total, name, missed, timeouts }) => [item, crate, current, total, name, missed, timeouts]), [
+        ["FIRST", "outputs", 1, 1, "crates/outputs/src/lib.rs:1:1: replace field", 0, 0],
+        ["FIRST", "rig", 1, 3, "crates/rig/src/lib.rs:1:1: replace glow", 1, 0],
+        ["FIRST", "rig", 2, 3, "crates/rig/src/lib.rs:2:1: replace slow", 1, 1],
+        ["FIRST", "rig", 3, 3, "crates/rig/src/lib.rs:3:1: replace flip", 1, 1],
+      ]);
+      assert.match(mutants[1].status, /miss/i);
+      assert.match(mutants[2].status, /time/i);
+      const { cursor, stale, partial, live, repeat } = JSON.parse(readFileSync(join(r.root, "harness/out/observed.json"), "utf8"));
+      for (const quiet of [stale, partial, repeat]) assert.equal(quiet.reason, "timeout");
+      assert.equal(live.reason, "progress");
+      assert.notEqual(live.cursor, cursor);
+      assert.deepEqual(live.event, mutants[1]);
+      const calls = r.tuios(), meta = calls.filter(([verb]) => verb === "set-agent-meta");
+      assert.ok(meta.every((a) => a[a.indexOf("-w") + 1] === "lead-23"));
+      const summaries = meta.flat().filter((a) => a.startsWith("summary="));
+      assert.ok(summaries.some((s) => s.includes("outputs") && s.includes("1/1")));
+      assert.ok(summaries.some((s) => s.includes("FIRST") && s.includes("rig") && s.includes("3/3") && /miss/i.test(s) && /time/i.test(s)));
+      assert.ok(!calls.some(([verb]) => ["set-agent-state", "send-agent-message"].includes(verb)));
+      assert.equal(r.calls("write-code"), 1);
+      assert.equal(r.calls("change-locked-tests"), 0, "the UI catches the crate miss");
+      assert.equal(readFileSync(join(r.root, "harness/out/selection.jsonl"), "utf8"), '["field"]\n["flip","glow","slow"]\n');
+      assert.match(readFileSync(join(r.root, "harness/out/FIRST/review-prompt.md"), "utf8"), /replace slow/);
     },
   },
   {
@@ -495,6 +589,8 @@ const cases = [
   {
     name: "an agent that needs the owner stops the item",
     items: ["FIRST First workflow."],
+    // A directory at the event path makes the display unavailable. The script must still record the block.
+    files: { "harness/out/events.jsonl/not-writable": "1" },
     scenario: { "size-item": [one], "write-tests": [{ answer: { status: "needs_owner", question: "Which colour?", recommendation: "Red, as the rig gives." } }] },
     check: (r) => {
       assert.equal(r.plan().FIRST, false);
@@ -513,6 +609,7 @@ const cases = [
       assert.equal(out.status, 0, out.stderr || out.stdout);
       assert.equal(r.plan().FIRST, true);
       assert.equal(r.git("rev-parse HEAD"), r.git("rev-parse origin/main"));
+      checkEnd(r, out);
       const calls = r.tuios(), steps = [["scout", "xhigh"], ["size-item", "medium"], ["write-tests", "xhigh"], ["write-code", "xhigh"], ["review", "high"]];
       assert.deepEqual(calls.filter((a) => ["start-agent", "send-text", "send-keys", "respond", "capture-pane"].includes(a[0])), []);
       const actions = calls.filter((a) => ["new-window", "set-window", "wait-for", "close-window"].includes(a[0]));
@@ -742,6 +839,7 @@ const cases = [
   {
     name: "a blocked item ends build-plan with exit code 4 and the receipt in wake.json",
     items: ["FIRST First workflow."],
+    env: { HARNESS_ORCHESTRATOR: undefined, TUIOS_PANE_ID: "caller" },
     scenario: { "size-item": [one], "write-tests": [{ answer: { status: "needs_owner", question: "Which colour?" } }] },
     args: "build-plan --panes tuios",
     check: (r, out) => {
@@ -749,6 +847,8 @@ const cases = [
       const wake = JSON.parse(readFileSync(join(r.root, "harness/out/wake.json"), "utf8"));
       assert.equal(wake.why, "blocked");
       assert.match(wake.receipt.why, /Which colour\?/);
+      assert.match(checkEnd(r, out).at(-1).why, /blocked/);
+      assert.ok(!r.tuios().some(([verb]) => verb === "set-agent-meta"), "the caller is not an explicit lead");
     },
   },
   {
@@ -970,6 +1070,22 @@ for (const c of cases) {
 const used = (out) => [{ type: "user", timestamp: "2099-01-01T00:00:00Z", message: { content: "harness/out/FIRST/change-locked-tests-prompt.md" } },
   { type: "assistant", timestamp: "2099-01-01T00:00:01Z", message: { id: `out-${out}`, model: "claude-sonnet-5-5", content: [], usage: { input_tokens: 0, output_tokens: out } } }].map((e) => JSON.stringify(e)).join("\n");
 const spec = { "e2e/workflows/first.spec.ts": 'impl-FIRST\n"@FIRST"' };
+const compilerRejection = "error[E0277]: the trait bound `Engine: Default` is not satisfied";
+const activeShow = `#[cfg(unix)]
+#[tokio::test]
+async fn opens_the_garage() {
+    assert!(rig::open_garage().await);
+}
+`;
+const appendShow = `
+/// @SHOW-OPEN @SHOW-NEW: If the desk cannot keep the old locator for recovery,
+/// New must leave the current show and the next startup unchanged.
+#[cfg(unix)]
+#[tokio::test]
+async fn new_refuses_to_replace_a_locator_when_its_backup_path_is_too_long() {
+    assert!(!rig::replace_locator().await);
+}
+`;
 const lockedChecks = `impl-FIRST
 await page.getByRole("button", { name: "Go" }).click();
 expect(dmx(1))
@@ -1304,6 +1420,30 @@ impl Snapshot {
       file: ["crates/rig/src/lib.rs", "mutant flip\nmutant glow\nmutant slow\nmutant fade\nmutant drop\nchanged\n"],
     },
     {
+      name: "mutation selection: an ordinary compiler rejection remains unviable after a new test",
+      env: { STUB_BUILD_ERROR: compilerRejection },
+      code: { "crates/rig/src/lib.rs": "mutant reject\nmutant drop\n" },
+      then: [
+        { want: { phase: "change-locked-tests" }, files: { "crates/rig/tests/frames.rs": "#[test]\nfn keeps_the_frame() { assert!(!rig::drop_frame()); }\n" } },
+        { want: { phase: "review" }, answer: pass.answer },
+        { want: { result: "done" } },
+      ],
+      selection: [["drop", "reject"], ["drop"]],
+      log: [/selected 1, reused 1\b/, /mutants 2, caught 1, caught by UI tests 0, survived 0, unviable 1\b/],
+    },
+    ...[false, true].map((changed) => ({
+      name: changed ? "mutation selection: changing an existing cfg attribute as well as appending a test repeats all mutants"
+        : "mutation selection: appending a documented cfg(unix) tokio test repeats only the survivor",
+      spec: { ...spec, "crates/rig/tests/active_show.rs": activeShow },
+      code: { "crates/rig/src/lib.rs": "mutant open_garage\nmutant replace_locator\n" },
+      then: [
+        { want: { phase: "change-locked-tests" }, files: { "crates/rig/tests/active_show.rs": (changed ? activeShow.replace("cfg(unix)", "cfg(windows)") : activeShow) + appendShow } },
+        { want: { phase: "review" }, answer: pass.answer },
+        { want: { result: "done" } },
+      ],
+      selection: [["open_garage", "replace_locator"], changed ? ["open_garage", "replace_locator"] : ["replace_locator"]],
+    })),
+    {
       name: "mutation selection: each crate gets its own baseline and only the survivor runs after a new async test in an existing target",
       spec: { "e2e/workflows/first.spec.ts": 'impl-FIRST\nui field\nui flip\n"@FIRST"', "crates/rig/tests/kill.rs": "#[test]\nfn starts_ready() {\n    assert!(rig::is_ready());\n}\n" },
       code: { "crates/outputs/src/lib.rs": "mutant field\n", "crates/rig/src/lib.rs": "mutant flip\nmutant drop\n" },
@@ -1482,6 +1622,24 @@ for (const c of steps) {
     c.check(r);
   });
 }
+
+test("steps: an OS copy error stops the mutation check as inconclusive and the same mutant runs again", () => {
+  const r = makeRepo({ Harness: ["FIRST First change."] }, {});
+  const step = r.step("start-next-item"), done = JSON.stringify({ status: "done" });
+  assert.equal(step.phase, "write-code");
+  r.file("crates/engine-server/src/show.rs", "mutant reject\n");
+  r.file(step.answer, done);
+  const stopped = r.step("check-answer", { STUB_BUILD_ERROR: "error: unable to copy target/debug/incremental/a.o to target/debug/build/b.o: Operation not permitted (os error 1)" });
+  assert.ok(stopped.result === "blocked" || stopped.error, `Expected a stop, got ${JSON.stringify(stopped)}`);
+  assert.match(stopped.error ?? stopped.why, /inconclusive/i);
+  assert.match(stopped.error ?? stopped.why, /os error 1/i);
+  assert.doesNotMatch(readFileSync(join(r.root, "harness/out/run.log"), "utf8"), /unviable 1\b/);
+  const resume = r.step(stopped.error ? "start-next-item" : "repair-code FIRST");
+  assert.equal(resume.phase, "write-code");
+  r.file(resume.answer, done);
+  assert.equal(r.step("check-answer", { STUB_BUILD_ERROR: compilerRejection }).phase, "review");
+  assert.equal(readFileSync(join(r.root, "harness/out/selection.jsonl"), "utf8"), '["reject"]\n["reject"]\n');
+});
 
 const returns = [
   { command: "change-locked-tests", phase: "change-locked-tests", worker: "Test", work: (r) => r.file("e2e/workflows/FIRST.spec.ts", 'fixture\n"@FIRST"') },
@@ -1688,7 +1846,10 @@ for (const c of locks) {
     const r = makeRepo({ Harness: ["TOOL A harness tool."] }, { "write-code": [{ files: { tool: "x" } }], review: [pass] });
     const pid = c.pid();
     r.file("harness/out/run.lock", String(pid));
+    const active = { run: "active", type: "start", item: "TOOL" };
+    if (!c.gone) r.file("harness/out/events.jsonl", JSON.stringify(active) + "\n");
     const out = r.run("build-plan --once");
+    if (!c.gone) assert.deepEqual(readEvents(r), [active], "a second run must not end the active run");
     const runLog = existsSync(join(r.root, "harness/out/run.log")) ? readFileSync(join(r.root, "harness/out/run.log"), "utf8") : "";
     assert.equal(r.plan().TOOL, c.gone);
     assert.equal(runLog.includes(`run.lock removed: its process ${pid} is not alive`), c.gone);
