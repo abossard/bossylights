@@ -31,6 +31,7 @@ function copyOut(root, command) {
 
 /** The reason to refuse a tool call, or null. */
 export function refuse({ role, root, testDir, mayChangeGate, item, gateScripts = [], tooling = [] }, tool, input) {
+  const answerOnly = role === "size-item" || role === "review";
   if (tool === "Bash") {
     const command = String(input.command ?? "");
     const git = GIT.exec(command);
@@ -39,7 +40,10 @@ export function refuse({ role, root, testDir, mayChangeGate, item, gateScripts =
     const copy = copyOut(root, command);
     if (copy) return `Do not ${copy} files of the repository to a different folder. All work happens in this checkout. Read a file where it is.`;
     const suite = SUITE.exec(command);
-    if (suite) return `Do not run the full suite (${suite[1]}). Run only the tests of your item: npx playwright test <files> --grep @${item}. The script does the full test run once after you stop.`;
+    if (suite) {
+      const allowed = answerOnly ? "Write only the answer file." : role === "scout" ? "Use only the probe in your brief." : `Run only the checks in your brief for ${item}.`;
+      return `Do not run the full suite (${suite[1]}). ${allowed} The harness selects focused checks when safe. Otherwise it runs the full suite.`;
+    }
     if (/--no-verify\b/.test(command)) return "Do not skip a check with --no-verify.";
     if (/\bgh\s+(pr|release|repo)\b/.test(command)) return "Do not make a pull request, a release or a repository.";
     return null;
@@ -48,7 +52,7 @@ export function refuse({ role, root, testDir, mayChangeGate, item, gateScripts =
   const target = resolve(root, String(input.file_path ?? input.notebook_path ?? ""));
   const rel = relative(root, target);
   if (rel === `harness/out/${item}/${role}-answer.json`) return null;
-  if (role === "size-item" || role === "review") return `The ${role} agent must not change a file. Write only your answer file.`;
+  if (answerOnly) return `Write only the answer file for ${role}.`;
   const inside = !rel.startsWith("..") && !isAbsolute(rel);
   if (!inside) return relative(tmpdir(), target).startsWith("..") && !target.startsWith("/tmp/") && !target.startsWith("/private/tmp/") ? `Do not write outside the repository: ${target}` : null;
   if (rel.startsWith(".claude/")) return "Do not change .claude/.";
@@ -60,7 +64,8 @@ export function refuse({ role, root, testDir, mayChangeGate, item, gateScripts =
   // A test item also changes each file of the test tooling that its text names in backticks: `tooling`.
   if ((role === "write-tests" || role === "change-locked-tests") && !rel.startsWith("e2e/") && !rustTest && !mutants && !["DECISIONS.md", "GLOSSARY.md"].includes(rel) && !/^decisions\/[^/]+\.md$/.test(rel) && !tooling.includes(rel)) return `The test agent writes only in e2e/, crates/*/tests/, crates/*/oracle/, .cargo/mutants.toml, DECISIONS.md, decisions/, GLOSSARY.md and the files of the test tooling (playwright.config.*, scripts/*) that the text of a test item names in backticks. It does not write the implementation: ${rel}`;
   const build = role === "write-code" || role === "repair-gate";
-  if (build && (rel.startsWith("e2e/") || rel.startsWith(`${testDir}/`) || rustTest)) return `Only the test agent can change a test: ${rel}. If the test is wrong, answer with the status "test_wrong".`;
+  if (build && (rel.startsWith("e2e/") || rel.startsWith(`${testDir}/`) || rustTest)) return `Only the test agent can change a test: ${rel}. ` +
+    (role === "write-code" ? 'If the test is wrong, answer with the status "test_wrong".' : 'If the test is wrong, explain why in "notes".');
   if (build && mutants) return "Only the test agent adds a mutant to the exclude list of the mutation tests: .cargo/mutants.toml.";
   if (build && !mayChangeGate && (/^playwright\.config\./.test(rel) || gateScripts.includes(rel))) return `The build agent does not change a file of the full test run: ${rel}.`;
   return null;

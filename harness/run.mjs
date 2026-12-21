@@ -66,9 +66,11 @@ const NON_FUNCTIONAL = ["A test checks only the functional change. It must not c
   "Use the virtual clock (the fixture `clock`) and deltas: advance the clock, then compare the value with the value before."].join("\n");
 // One checkout (ONE-CHECKOUT): each prompt of a worker and of the scout gets this rule.
 const road = process.env.HARNESS_ROAD ? JSON.parse(process.env.HARNESS_ROAD) : null;
-const ONE_CHECKOUT = [road ? `Work only in the harness checkout for ${road.item} on ${road.branch}. Never switch branches or access main or another road.` : "One checkout: all work happens in this checkout on `main`.",
+const ONE_CHECKOUT = [
+  "- Do not commit, push, stash or reset. Do not switch branches or access another checkout.",
+  "- Do not edit `plan/`, `.claude/` or the harness. Use `harness/out/` for the answer and any other files your role permits there.",
   "- Make no worktree, no branch, no copy of the repository, no copy of a file to read, and no target folder (`CARGO_TARGET_DIR`) or session folder of your own.",
-  "- Apart from the files of the item, write only in `harness/out/` and in the shared `target/`."].join("\n");
+  "- For scratch and build output, if your role permits it, write only in `harness/out/` and in the shared `target/`."].join("\n");
 const TESTS = /^(e2e\/|crates\/[^/]+\/(tests|oracle)\/)/;
 const COMMENT = /^\s*(\/\/|\/\*|\*)/;
 // `.elapsed()` is the Rust call on an Instant. The word alone is also a name of the OS2L protocol: `get_time elapsed absolute`.
@@ -732,13 +734,27 @@ function makeHarness(root) {
   const decisionsText = () => [...(has("DECISIONS.md") ? [read("DECISIONS.md")] : []),
     ...(has("decisions") ? readdirSync(join(root, "decisions")).filter((f) => f.endsWith(".md")).sort().map((f) => read(`decisions/${f}`)) : [])].join("\n");
 
+  // Use the same assignment in the launch message and the prompt. Enabling roads alone does not assign one.
+  function assignment(id, phase) {
+    const scope = road && config.roads.items?.[id];
+    return [
+      `Assignment: ${phase} for ${id}. Work only in \`${root}\` on \`${road?.branch ?? "main"}\`.`,
+      scope?.screen && `Screen: ${scope.screen}.`,
+      scope?.files?.length && `Declared files: ${scope.files.join(", ")}. Stay within this list and the limits of your role.`,
+      road && "Mutation checks are deferred until after merge. Pending or failed checks block release.",
+    ].filter(Boolean).join("\n");
+  }
+
   /** The step that an agent must do now: its brief is in a file, and its answer goes into a file. */
   function step(s) {
     const id = s.item.id, dir = join(out, id);
     mkdirSync(dir, { recursive: true });
     const answer = `harness/out/${id}/${s.phase}-answer.json`;
     const schema = read(`harness/schemas/${SCHEMA[s.phase]}.json`).trim();
-    const vars = { RUN: s.verification?.scope === "focused" ? "focused" : "full", ID: id, TEXT: s.item.text, PARALLEL: config.parallelAgents ? PARALLEL : "", FILES: (s.files ?? []).join(", ") || "none", FEEDBACK: s.feedback, DIFF: `harness/out/${id}/diff.patch`, DECISIONS: decisionLines(s.decisions), NON_FUNCTIONAL, ONE_CHECKOUT };
+    const scope = s.phase === "review" && s.verification?.scope;
+    const verification = ["focused", "full"].includes(scope) ? `The ${scope} test run passed.` : "No test run is recorded for this review.";
+    const vars = { VERIFICATION: verification, ID: id, TEXT: s.item.text, PARALLEL: config.parallelAgents ? PARALLEL : "", FILES: (s.files ?? []).join(", ") || "none", FEEDBACK: s.feedback, DIFF: `harness/out/${id}/diff.patch`, DECISIONS: decisionLines(s.decisions), NON_FUNCTIONAL,
+      ONE_CHECKOUT: `${assignment(id, s.phase)}\n${ONE_CHECKOUT}` };
     let prompt = read(`harness/prompts/${s.phase}.md`);
     for (const [key, value] of Object.entries(vars)) prompt = prompt.replaceAll(`{${key}}`, value);
     const scout = join(dir, "scout.md");
@@ -1646,26 +1662,29 @@ function makeHarness(root) {
 
   /** TUIOS panes: a worker pane does the step. It gives null when the answer file is there, or the reason to wake the orchestrator. */
   function pane(st) {
-    const name = st.worker.toLowerCase(), [bin, ...pre] = tuiosCommand;
+    const role = st.worker.toLowerCase(), name = road ? `${road.branch}-${role}` : role, [bin, ...pre] = tuiosCommand;
     const tuios = (...args) => { const r = spawnSync(bin, [...pre, ...args], { cwd: root, encoding: "utf8" }); try { return JSON.parse(r.stdout); } catch { return { error: `${r.stdout ?? ""}${r.stderr ?? ""}`.trim() || "no output" }; } };
     // A worker can rename its pane (the start hook of tuios asks for a name), so the script keeps the id of each pane that it starts and finds the pane by that id.
-    const ids = join(out, "panes.json"), kept = json(ids, {})[name];
-    let w = kept && !tuios("get-agent-state", "-s", session, "-w", kept, "--json").error ? kept : name;
-    const state = () => tuios("get-agent-state", "-s", session, "-w", w, "--json");
+    const ids = join(out, "panes.json"), kept = json(ids, {})[role];
+    // A road never looks up a pane by name. Its first action without an id must be a launch.
+    const roadId = (id) => typeof id === "string" && /^[\w-]+$/.test(id) && id !== name && id !== role;
+    let w = road ? (roadId(kept) ? kept : null) : kept && !tuios("get-agent-state", "-s", session, "-w", kept, "--json").error ? kept : name;
+    const state = () => w ? tuios("get-agent-state", "-s", session, "-w", w, "--json") : { error: "no pane id" };
     const type = (text) => { tuios("send-text", "-s", session, "-w", w, text); tuios("send-keys", "-s", session, "-w", w, "enter"); };
-    const minimize = () => { const r = tuios("set-window", "-s", session, "-w", w, "--minimize", "--json"); if (r.error) log(`the pane ${name} stays visible: set-window --minimize gives an error: ${r.error}`); };
+    const minimize = () => { if (!w) return; const r = tuios("set-window", "-s", session, "-w", w, "--minimize", "--json"); if (r.error) log(`the pane ${name} stays visible: set-window --minimize gives an error: ${r.error}`); };
     // A start that tuios refuses gives its reason in the log and in the wake reason.
     let refused = null;
     const startPane = (...args) => {
       const r = spawnSync(bin, [...pre, "start-agent", ...args], { cwd: root, encoding: "utf8" }), id = (r.stdout ?? "").trim();
-      if (/^\S+$/.test(id)) { w = id; writeFileSync(ids, `${JSON.stringify({ ...json(ids, {}), [name]: id })}\n`); }
-      if (r.status !== 0) { const why = `${r.stderr ?? ""}${r.stdout ?? ""}`.trim() || "no output"; refused = why.split("\n")[0]; log(`the pane ${name} does not start: ${why}`); }
+      if (road && (r.status !== 0 || !roadId(id))) w = null;
+      else if (/^\S+$/.test(id)) { w = id; writeFileSync(ids, `${JSON.stringify({ ...json(ids, {}), [role]: id })}\n`); }
+      if (r.status !== 0 || !w) { const why = `${r.stderr ?? ""}${r.stdout ?? ""}`.trim() || "no pane id"; refused = why.split("\n")[0]; log(`the pane ${name} does not start: ${why}`); }
     };
     const asks = () => `needs_input in the pane ${name}: ${JSON.stringify(tuios("peek-prompt", "-s", session, "-w", w, "--json"))}`;
     const missing = (pattern) => (tuios("wait-for", "window-output", "-s", session, "-w", w, "--pattern", pattern, "--timeout", "15000", "--json").error ? `no "${pattern}" in 15 s` : null);
     const model = MODEL_IDS[st.model] ?? st.model;
-    const job = `Read the file \`${st.prompt}\` and do the job that it gives. Write your answer to \`${st.answer}\`. Then stop.`;
-    const brief = "You are a worker of the Bossylights agent harness. A script checks your work, makes the commit and pushes. Work in this checkout on `main`. Do not make a branch or a worktree. The rules are in `AGENTS.md` and in your brief.";
+    const job = `${assignment(st.id, st.phase)}\nRead the file \`${st.prompt}\` and do the job that it gives. Write your answer to \`${st.answer}\`. Then stop.`;
+    const brief = "The Bossylights harness handles checks and commits. Do not make a branch or a worktree. Follow `AGENTS.md` and your brief.";
     const startClaude = () => startPane("claude", "-s", session, "--name", name, "--cwd", root, "--env", `HARNESS_ROLE=${st.phase}`, "--model", model, "--effort", st.effort,
       "--permission-mode", "auto", "--prompt", `${brief}\nDo not rename your pane or the session.\n${job}`, "--print-id");
     const startFresh = (cause) => {

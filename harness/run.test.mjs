@@ -380,6 +380,7 @@ function makeRepo(items, scenario, extraEnv = {}) {
   }
   // The existing cases exercise the full gate. Only the focused cases below opt this fixture into the daily schedule.
   Object.assign(config, { daily: null, focusedTest: null, parallelChecks: [] });
+  config.roads = { enabled: false }; // Only road cases opt in. Do not inherit the pilot settings.
   // The fixture has no harness test suites. Record the tree at each docs check and let the case reject it.
   config.docsGate = ["git rev-parse HEAD^{tree} >> harness/out/docs-ran && test ! -f harness/out/fail-docs"];
   config.mutants.nextest = { available: 'test "$STUB_TOOL" = yes', docs: 'test "$(basename {crate})" = rig && echo "$STUB_DOCS"' };
@@ -999,6 +1000,19 @@ const cases = [
         const prompt = readFileSync(join(r.root, `harness/out/FIRST/${phase}-prompt.md`), "utf8");
         assert.match(prompt, /Make no worktree, no branch, no copy of the repository, no copy of a file to read, and no target folder \(`CARGO_TARGET_DIR`\)/, phase);
         assert.match(prompt, /write only in `harness\/out\/` and in the shared `target\/`/, phase);
+        const brief = prompt.split("## Context")[0];
+        assert.match(brief, /Item FIRST: First workflow\./, phase);
+        assert.doesNotMatch(brief, /Mutation checks are deferred until after merge/i, phase);
+        if (["size-item", "review"].includes(phase)) {
+          assert.match(brief, /Write only the answer file\./i, phase);
+          assert.ok(prompt.includes(`harness/out/FIRST/${phase}-answer.json`), phase);
+          assert.doesNotMatch(brief, /Do not change a file\./i, phase);
+        }
+        if (["size-item", "write-code", "review"].includes(phase)) assert.match(brief, /SUMMARY\.md` if available/i, phase);
+        if (phase === "review") {
+          assert.match(brief, /The full test run passed\./i);
+          assert.doesNotMatch(brief, /focused test run passed|a picture and the DMX values of each step/i);
+        }
       }
     },
   },
@@ -1989,6 +2003,42 @@ echo "$commit" >> "$STUB_DIR/pushes"
   };
   return { ...r, run, agents: () => rows("agents").map(JSON.parse), checks: () => rows("combined").map(JSON.parse), pushes: () => rows("pushes") };
 }
+
+test("briefs: two fresh roads give each worker its own checkout, files and actual verification scope", () => {
+  const r = roadRepo(["LEVEL", "PORT"]);
+  r.file("../stub/agent.mjs", STUB); // Each brief can finish even if the other road cannot start.
+  const roads = r.run("--once --panes tuios");
+  const { items } = JSON.parse(readFileSync(join(r.root, "harness/config.json"), "utf8")).roads;
+  const launches = r.tuios().filter(([cmd]) => cmd === "start-agent");
+  assert.deepEqual(roads.map((road) => road.item), ["LEVEL", "PORT"]);
+  for (const { path, item, branch } of roads) {
+    const assignment = (text, role) => {
+      for (const value of [item, role, branch, path, items[item].screen, ...items[item].files])
+        assert.ok(text.includes(value), `${item} ${role}: missing ${value}`);
+      assert.match(text, /declared files:.*limits of your role/i);
+      assert.doesNotMatch(text, /(?:work|checkout)[^\n.]*on `?main\b/i);
+    };
+    const local = launches.filter((a) => a[a.indexOf("--cwd") + 1] === path);
+    assert.equal(local.length, 4, `one launch per role in ${branch}`);
+    for (const args of local) {
+      const brief = args.find((a) => a.includes(`harness/out/${item}/`) && a.includes("-prompt.md"));
+      assert.ok(brief, `wrong launch assignment in ${branch}`);
+      assignment(brief, /\/([a-z-]+)-prompt\.md/.exec(brief)[1]);
+    }
+    const prompt = (role) => readFileSync(join(path, `harness/out/${item}/${role}-prompt.md`), "utf8").split("## Context")[0];
+    for (const role of ["scout", "write-tests", "write-code", "review"]) assignment(prompt(role), role);
+    assert.match(prompt("scout"), /reports\/latest` if available.*fresh road/i);
+    assert.match(prompt("scout"), /Screenshots are optional\./i);
+    assert.doesNotMatch(prompt("scout"), /a picture and the DMX values of each step/i);
+    assert.match(prompt("write-tests"), /do not (?:write|change) the implementation/i);
+    assert.match(prompt("write-code"), /only the test agent changes tests/i);
+    assert.match(prompt("review"), /Write only the answer file\./i);
+    assert.match(prompt("review"), /The focused test run passed\./i);
+    assert.doesNotMatch(prompt("review"), /full test run passed|a picture and the DMX values of each step/i);
+    assert.match(prompt("review"), /Mutation checks are deferred until after merge\./i);
+    assert.match(prompt("review"), /pending[^.]*release/i);
+  }
+});
 
 test("roads: Rome and Amsterdam skip screen and file conflicts, verify in order and reuse only clean merged worktrees", () => {
   const r = roadRepo(["LEVEL", "COLOUR", "PATCH", "PORT"]), initial = r.git("rev-parse HEAD");
