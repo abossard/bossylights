@@ -69,8 +69,8 @@ const COMMENT = /^\s*(\/\/|\/\*|\*)/;
 // `.elapsed()` is the Rust call on an Instant. The word alone is also a name of the OS2L protocol: `get_time elapsed absolute`.
 const CLOCK = /\b(setTimeout|waitForTimeout|Date\.now|performance\.now|sleep|Instant::now|recv_timeout)\b|\.elapsed\(\)|tokio::time::timeout|\bnew Date\(|\{[^}]*\btimeout\s*:\s*\d/;
 // A count of frames or ticks compared with a number literal, for example `frames().length).toBe(10)` or `assert_eq!(frames.len(), 10)`. A delta such as `last + 2` is not a literal.
-// A check in a test: `expect(...)`, `expect.poll(...)`, `assert!(...)`, `assert_eq!(...)` or `assert.equal(...)`.
-const CHECK = /\bexpect(\.\w+)?\s*\(|\bassert(_eq|_ne)?!\s*\(|\bassert\.\w+\(/;
+// Rust uses #[expect(...)] and #![expect(...)] for lints. A change to a lint reason keeps the test assertions.
+const CHECK = /(?<!#!?\[\s*)\bexpect(\.\w+)?\s*\(|\bassert(_eq|_ne)?!\s*\(|\bassert\.\w+\(/;
 // The files of a push that need no full suite (DOCS-PUSH): the plan, its history, the decisions, the glossary, the README and the harness.
 const DOCS = /^(plan\/|PLAN-HISTORY\.md|DECISIONS\.md|decisions\/|GLOSSARY\.md|README\.md$|harness\/)/;
 const FRAME_COUNT = /\b(frames|ticks)(\(\))?(?:(\.len\(\)|\.length)\)*\s*,|(\.len\(\)|\.length)?\)*\s*(\.to\w+\(|[=!<>]=+|[<>]))\s*[1-9]\d*\b(?!\s*[-+*/.])/i;

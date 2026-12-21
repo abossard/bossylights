@@ -970,6 +970,17 @@ for (const c of cases) {
 const used = (out) => [{ type: "user", timestamp: "2099-01-01T00:00:00Z", message: { content: "harness/out/FIRST/change-locked-tests-prompt.md" } },
   { type: "assistant", timestamp: "2099-01-01T00:00:01Z", message: { id: `out-${out}`, model: "claude-sonnet-5-5", content: [], usage: { input_tokens: 0, output_tokens: out } } }].map((e) => JSON.stringify(e)).join("\n");
 const spec = { "e2e/workflows/first.spec.ts": 'impl-FIRST\n"@FIRST"' };
+const lockedChecks = `impl-FIRST
+await page.getByRole("button", { name: "Go" }).click();
+expect(dmx(1))
+  .toBe(255);
+#[expect(
+    clippy::disallowed_types,
+    reason = "The helper uses a clock."
+)]
+assert_eq!(frame[0], 255);
+"@FIRST"`;
+const changedLocator = lockedChecks.replace('"Go"', '"Play"').replace("\n  .toBe", ".toBe");
 const steps = [
   ...[false, true].map((marked) => ({
     name: marked ? "a workflow marked (one work item) goes from scout to write-tests without size-item" : "the steps of a workflow go from scout to size-item, write-tests, write-code and review",
@@ -1067,9 +1078,11 @@ const steps = [
   },
   // CHECK-GUARD: after a "test_wrong" answer, the test agent keeps each check of each locked test, unless the item text allows a change of that test.
   ...[
-    { name: "changes the value of a check", test: 'impl-FIRST\nawait page.getByRole("button", { name: "Go" }).click();\nexpect(dmx(1))\n  .toBe(0);\nassert_eq!(frame[0], 255);\n"@FIRST"', lost: /- e2e\/workflows\/first\.spec\.ts: expect\(dmx\(1\)\)\.toBe\(255\)\n/ },
-    { name: "removes a check of a Rust test", test: 'impl-FIRST\nawait page.getByRole("button", { name: "Go" }).click();\nexpect(dmx(1))\n  .toBe(255);\n"@FIRST"', lost: /- e2e\/workflows\/first\.spec\.ts: assert_eq!\(frame\[0\],255\)\n/ },
-    { name: "changes only a locator", test: 'impl-FIRST\nawait page.getByRole("button", { name: "Play" }).click();\nexpect(dmx(1)).toBe(255);\nassert_eq!(frame[0], 255);\n"@FIRST"', lost: null },
+    { name: "changes the value of a check", test: lockedChecks.replace("toBe(255)", "toBe(0)"), lost: /- e2e\/workflows\/first\.spec\.ts: expect\(dmx\(1\)\)\.toBe\(255\)\n/ },
+    { name: "removes a check of a Rust test", test: lockedChecks.replace("assert_eq!(frame[0], 255);\n", ""), lost: /- e2e\/workflows\/first\.spec\.ts: assert_eq!\(frame\[0\],255\)\n/ },
+    { name: "changes only a locator", test: changedLocator, lost: null },
+    { name: "changes the Rust check after #[expect]", test: lockedChecks.replace("frame[0], 255", "frame[0], 0"), lost: /- e2e\/workflows\/first\.spec\.ts: assert_eq!\(frame\[0\],255\)\n/ },
+    { name: "changes a locator and rewords the reason in #[expect]", test: changedLocator.replace("a clock", "the rig clock"), lost: null },
     { name: "changes a check that the item text allows", items: ["FIRST First workflow. (the tests may change: owner, 2026-12-13)"], test: 'impl-FIRST\n"@FIRST"', lost: null },
     { name: "changes a check that the item text allows with a word before \"tests\"", items: ["FIRST First workflow; the test step may change the Rust tests that set the rule. (owner, 2026-12-12)"], test: 'impl-FIRST\n"@FIRST"', lost: null },
   ].map((c) => ({
@@ -1078,10 +1091,10 @@ const steps = [
     work: [
       { want: { phase: "scout" } },
       { want: { phase: "size-item" }, answer: { slices: [{ name: "FIRST", text: "one", size: "normal" }] } },
-      { want: { phase: "write-tests" }, files: { "e2e/workflows/first.spec.ts": 'impl-FIRST\nawait page.getByRole("button", { name: "Go" }).click();\nexpect(dmx(1))\n  .toBe(255);\nassert_eq!(frame[0], 255);\n"@FIRST"' } },
+      { want: { phase: "write-tests" }, files: { "e2e/workflows/first.spec.ts": lockedChecks } },
       { want: { phase: "write-code", attempt: 1 }, answer: { status: "test_wrong", tests: ["e2e/workflows/first.spec.ts"], reason: "The button Go has the name Play now." } },
       { want: { phase: "change-locked-tests", attempt: 1 }, files: { "e2e/workflows/first.spec.ts": c.test } },
-      ...(c.lost ? [{ want: { phase: "change-locked-tests", attempt: 2, fresh: false }, files: { "e2e/workflows/first.spec.ts": 'impl-FIRST\nawait page.getByRole("button", { name: "Play" }).click();\nexpect(dmx(1)).toBe(255);\nassert_eq!(frame[0], 255);\n"@FIRST"' } }] : []),
+      ...(c.lost ? [{ want: { phase: "change-locked-tests", attempt: 2, fresh: false }, files: { "e2e/workflows/first.spec.ts": changedLocator } }] : []),
       { want: { phase: "write-code", worker: "Build", fresh: false } },
     ],
     check: (r) => {
