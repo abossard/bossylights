@@ -11,6 +11,7 @@
 //   Headless: the script starts one `claude -p` call for each step.
 //     node harness/run.mjs roads [--once] [--panes tuios] [--item ID | --retry ID]   opt-in, one scheduler on main
 //     node harness/run.mjs roads --resume-fixtures ID STASHOID --panes tuios --once   blocked audio fixtures only
+//     node harness/run.mjs roads --resume-replays FRAME-PROGRESS STASHOID --panes tuios --once   saved frame tests only
 //     node harness/run.mjs build-plan [--once] [--item W5]
 //   Panes: workers in TUIOS panes do the steps. A receipt that needs a decision goes to harness/out/wake.json, with exit code 4.
 //     node harness/run.mjs build-plan --panes tuios [--once] [--item W5]
@@ -1424,7 +1425,66 @@ function makeHarness(root, job = road) {
     return { treeAtReview: tree(), reviews: 0, ...extra, ...(feedback ? { feedback } : {}) };
   }
 
-  function checkTests(s) {
+  // Prove the two frame checks on the migrated tests, not on a production diff. No result comes from history.
+  function replayFrames(id, specs, stash = null) {
+    const dir = join(out, id), receipt = join(dir, "replays.json"), before = tree();
+    const record = { item: id, stash, tree: before, results: [] };
+    mutation.save(receipt, record);
+    const file = "crates/engine/src/tick.rs", test = specs?.[0]?.test, target = "blackout";
+    const pair = [["Ticker::run", "frame 1: tick exited"], ["Ticker::swap", "frame 1: no handoff"]];
+    if (id !== "FRAME-PROGRESS" || !Array.isArray(specs) || specs.length !== pair.length || !/^\w+$/.test(test)
+      || !pair.every(([fn, reason], i) => specs[i]?.file === file && specs[i].function === fn && specs[i].diagnostic === reason
+        && specs[i].target === target && specs[i].test === test) || !git(`diff --quiet HEAD -- ${file}`).ok
+      || (stash && !git(`diff --quiet ${stash} -- . ':(exclude)plan'`).ok)) throw new Error("Unexpected frame replay inputs.");
+    const options = { ...limits, env: { CARGO_TARGET_DIR: join(root, "target") } };
+    const command = `cargo test -p engine --test ${target} -- ${test} --exact`;
+    function run(logName, diagnostic) {
+      const r = watch(command, options), logPath = join(dir, logName);
+      rmSync(logPath, { force: true });
+      writeFileSync(logPath, `$ ${command}\n${r.out}\n`, { flag: "wx" });
+      const lines = r.out.split("\n"), failed = diagnostic !== undefined;
+      const summary = failed ? "FAILED. 0 passed; 1 failed;" : "ok. 1 passed; 0 failed;";
+      if (r.code !== (failed ? 101 : 0) || lines.filter((l) => l.trimStart().startsWith("Running tests/")).length !== 1
+        || !r.out.includes(`Running tests/${target}.rs (`) || !lines.includes("running 1 test")
+        || !lines.includes(`test ${test} ... ${failed ? "FAILED" : "ok"}`) || !r.out.includes(`test result: ${summary}`)) return false;
+      if (!failed) return true;
+      const failures = rustFailures(r.out);
+      return failures.length === 1 && failures[0].title === test && failures[0].error.includes(diagnostic)
+        && lines.every((line) => !line.startsWith("error") || line === `error: test failed, to rerun pass \`-p engine --test ${target}\``);
+    }
+    if (!run("replay-baseline.log")) throw new Error(`The unmodified ${target}::${test} did not pass.`);
+    const list = sh(`cargo mutants --list --json --diff --file ${file}`, options);
+    if (!list.ok) throw new Error(`Cannot list the frame mutations.\n${tail(list.out, 10)}`);
+    const details = JSON.parse(list.stdout);
+    // Accept only one hunk from the exact named function. Supply both file paths ourselves.
+    const patches = specs.map((spec) => {
+      const matches = details.filter((m) => m.name === spec.name), [m] = matches;
+      const at = m?.span?.start, change = `replace ${spec.function} with ()`, header = `--- ${file}\n+++ ${change}\n`;
+      const hunk = m?.diff?.startsWith(header) && m.diff.slice(header.length);
+      if (matches.length !== 1 || m.file !== file || m.function?.function_name !== spec.function || !Number.isInteger(at?.line)
+        || at.column !== 9 || spec.name !== `${file}:${at.line}:${at.column}: ${change}` || !hunk || !hunk.startsWith("@@ ")
+        || /\n(?:@@ |--- |diff --git )/.test(hunk)) throw new Error(`Missing or invalid frame mutation: ${spec.name}`);
+      return { line: at.line, patch: `--- a/${file}\n+++ b/${file}\n${hunk}` };
+    });
+    for (const [i, spec] of specs.entries()) {
+      if (tree() !== before) throw new Error("The frame replay inputs changed.");
+      const logName = `replay-${i + 1}.log`, { line, patch } = patches[i];
+      const { r, restored } = withMutants([file], () => {
+        const applied = spawnSync("git", ["apply", "--unidiff-zero", `--include=${file}`, "-"], { cwd: root, input: patch });
+        if (applied.status !== 0 || !/^\s*\(\)(?: \/\* ~ changed by cargo-mutants ~ \*\/)?$/.test(read(file).split("\n")[line - 1]))
+          throw new Error(`Cannot apply ${spec.name}.`);
+        return run(logName, spec.diagnostic);
+      });
+      const clean = restored.includes(file) && tree() === before && git(`diff --quiet HEAD -- ${file}`).ok;
+      record.results.push({ ...spec, log: logName, restored: clean, status: r && clean ? "caught" : "inconclusive" });
+      mutation.save(receipt, record);
+      if (!clean || !r) throw new Error(`Inconclusive frame replay: ${spec.name}. Check ${logName}.`);
+    }
+    return [`${target}::${test} passed before both separate replays. See harness/out/${id}/replays.json.`,
+      ...record.results.map((p) => `${p.name}: caught (${p.diagnostic}). The harness restored the source. See ${p.log}.`)].join("\n");
+  }
+
+  function checkTests(s, replay) {
     const id = s.item.id;
     const broken = guard(s);
     if (broken) return { why: broken };
@@ -1433,16 +1493,18 @@ function makeHarness(root, job = road) {
     s.tally.bypasses += g.bypasses ?? 0;
     s.flaky = g.flaky ?? [];
     if (!g.ok) return g;
+    const specs = replay?.specs ?? config.roads?.items?.[id]?.replays;
+    const evidence = specs === undefined ? null : replayFrames(id, specs, replay?.stash);
     return { verification: g.proof, files: testFiles(id), lockText: read(locksPath), gateSeconds: Math.round((Date.now() - started) / 1000),
-      feedback: [flakyLine(s.flaky), "The item is a test item: it changes tests and not the product, and it needs no workflow test with its tag. Blocker 3 applies to the changed tests: they still prove each check that they had. A change of the product is a blocker."].filter(Boolean).join("\n") };
+      feedback: [evidence, flakyLine(s.flaky), "The item is a test item: it changes tests and not the product, and it needs no workflow test with its tag. Blocker 3 applies to the changed tests: they still prove each check that they had. A change of the product is a blocker."].filter(Boolean).join("\n") };
   }
 
   // Scheduler only. Capture the original locks before applying the saved tests. No agent answer is fabricated.
-  function reviewFixtures(id, { tries, blocks, ...tally }, restore) {
+  function reviewFixtures(id, { tries, blocks, ...tally }, restore, replay) {
     if (road?.item !== id || !testOnly(id) || loadState() || !progress().blocked.includes(id)) throw new Error("Not a blocked test assignment.");
     const s = { ...start(), item: { id, text: itemOf(id).text }, phase: "write-tests", before: { tries, blocks }, tally };
     restore();
-    const checked = checkTests(s);
+    const checked = checkTests(s, replay);
     if (checked.why) throw new Error(checked.why);
     saveState({ ...s, ...reviewState(s, checked), phase: "review", since: new Date().toISOString() });
     retryFromZero(id);
@@ -1478,6 +1540,7 @@ function makeHarness(root, job = road) {
     const to = (phase, extra = {}) => { Object.assign(s, { phase, since: new Date().toISOString(), feedback: "This is the first try.", fresh: true, cause: "first" }, extra); saveState(s); return step(s); };
     const toReview = (extra) => to("review", reviewState(s, extra));
     const retry = (why, phase = s.phase, cause = "guard") => {
+      if (road?.reviewOnly && phase !== "review") return block(s, why);
       // The mutation route and its guard retries have a limit of their own, so the item keeps its tries for the review (orchestrator 20, 2026-12-19).
       if (s.handBack?.cause === "mutants") {
         if ((s.mutantTries ?? 0) >= config.mutants.attempts) return block(s, `The mutation tests are not done after ${s.mutantTries} tries of the test agent.\n${why}`);

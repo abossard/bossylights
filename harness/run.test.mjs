@@ -2394,6 +2394,7 @@ test("road fixtures: reject missing, redirected and out-of-scope sources before 
 
 function blockedMusic(options = {}) {
   const r = musicRepo({ legacy: true, ...options });
+  if (options.replay) prepareReplay(r);
   // An unrelated real stash is not the blocked work, even though it has a valid object ID.
   r.file("unrelated", "other work"); r.git("stash push -qu -m unrelated");
   const other = r.git("rev-parse refs/stash"), original = r.git("rev-parse HEAD");
@@ -2477,6 +2478,169 @@ for (const [name, options] of [["a different owner question", { question: "May I
     assert.equal(r.workerGit("branch --show-current"), branch);
     assert.equal(r.workerGit("rev-parse HEAD"), r.original);
     assert.equal(r.workerGit("status --porcelain"), "");
+  });
+}
+
+const tickFile = "crates/engine/src/tick.rs", blackoutCase = "two_hands_and_the_latch_keep_blackout_on_the_bytes";
+const replayQuestion = "Can the lead arrange two separate harness replays on this revision with the migrated tests?";
+const challenges = [[495, "run", "tick exited"], [857, "swap", "no handoff"]].map(([line, method, why]) => ({
+  file: tickFile, name: `${tickFile}:${line}:9: replace Ticker::${method} with ()`, function: `Ticker::${method}`,
+  target: "blackout", test: blackoutCase, diagnostic: `frame 1: ${why}`,
+}));
+
+// Only the fixture's Cargo is a stub. Observe the actual file and guard at each command, not the replay receipt.
+const replayCargo = `#!/usr/bin/env node
+const { readFileSync: read, existsSync, appendFileSync } = process.getBuiltinModule("fs");
+const args = process.argv.slice(2), mode = process.env.REPLAY_CASE, dir = process.env.STUB_DIR;
+const file = ${JSON.stringify(tickFile)}, specs = ${JSON.stringify(challenges)}, test = specs[0].test;
+const source = read(file, "utf8").split("\\n"), active = [495, 857].filter(n => source[n - 1].trim() === "()");
+const guard = "harness/out/mutants-guard.json", saved = existsSync(guard) && JSON.parse(read(guard, "utf8"))[file];
+appendFileSync(dir + "/replays", JSON.stringify({ args, active, saved, cwd: process.cwd() }) + "\\n");
+if (!read("crates/engine/tests/blackout.rs", "utf8").includes(test) || read(dir + "/checked", "utf8") !== (mode === "normal" ? "worker\\n" : "worker\\nworker\\n")) process.exit(2);
+if (args[0] === "mutants") {
+  const list = specs.map(({name, function: fn}, i) => {
+    const line = [495, 857][i], change = name.split(": ")[1];
+    const diff = "--- " + file + "\\n+++ " + change + "\\n@@ -" + line + ",1 +" + line + ",1 @@\\n-" + source[line - 1] + "\\n+        ()\\n";
+    return { name, file, function: { function_name: fn }, span: { start: { line, column: 9 } }, diff };
+  });
+  if (mode === "missing") list.pop();
+  if (mode === "mismatch") list[1].function.function_name = "Ticker::other";
+  console.log(JSON.stringify(list)); process.exit(0);
+}
+const second = active[0] === 857, name = second && mode === "wrong-test" ? test + "_other" : test;
+const diagnostic = specs[Number(second)].diagnostic;
+if (second && mode === "stale") process.exit(101);
+if (second && mode === "tool-error") process.exit(124);
+console.log("     Running tests/blackout.rs (target/debug/deps/blackout-123)\\n\\nrunning 1 test");
+if (!active.length && mode !== "baseline" || second && mode === "survived") {
+  console.log("test " + name + " ... ok\\n\\ntest result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s"); process.exit(0);
+}
+const wrong = second && mode === "wrong-frame";
+if (wrong) console.log(diagnostic); // A matching line outside the failure is not evidence.
+console.log("test " + name + " ... FAILED\\n\\nfailures:\\n\\n---- " + name + " stdout ----\\n\\nthread '" + name + "' panicked at crates/engine/tests/blackout.rs:60:9:\\n" +
+  (wrong ? "frame 2: no handoff" : diagnostic) + "\\n\\nfailures:\\n    " + name + "\\n\\ntest result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s");
+process.exit(101);
+`;
+
+function prepareReplay(r) {
+  r.file(tickFile, "\n".repeat(494) + "        run();\n" + "\n".repeat(361) + "        swap();\n");
+  const scenario = JSON.parse(readFileSync(join(r.root, "../stub/scenario.json"), "utf8"));
+  scenario["write-tests"][0].files[fixtureTests[0]] += `#[test]\nfn ${blackoutCase}() {}\n`;
+  r.file("../stub/scenario.json", JSON.stringify(scenario));
+  r.push();
+}
+
+function frameCommands(r, mode) {
+  const stub = join(r.root, "../stub"), cargo = join(stub, "cargo"), trace = join(stub, "replays");
+  writeFileSync(cargo, replayCargo, { mode: 0o755 });
+  const env = { PATH: `${stub}:${process.env.PATH}`, CARGO: cargo, REPLAY_CASE: mode, STUB_FAIL_SUITE: mode === "gate" ? "1" : undefined };
+  return { env, callsMade: () => existsSync(trace) ? readFileSync(trace, "utf8").trim().split("\n").map(JSON.parse) : [] };
+}
+
+function replayRepo(mode) {
+  const r = blockedMusic({ replay: true }), files = {};
+  if (mode === "different-tree") files[fixtureTests[1]] = "other work";
+  if (mode === "stale-answer") files[`harness/out/${fixtureItem}/review-answer.json`] = JSON.stringify(pass.answer);
+  if (mode === "stale") files[`harness/out/${fixtureItem}/replay-2.log`] = `test ${blackoutCase} ... FAILED\nframe 1: no handoff\n`;
+  const question = mode === "other-question" ? replayQuestion + " May I skip a check?" : replayQuestion;
+  r.file("../stub/scenario.json", JSON.stringify({ review: [fail, mode === "reject" ? fail : pass],
+    "write-tests": [{ files, answer: { status: "needs_owner", question } }] }));
+  // Generate the second block through the normal review route, not by editing either receipt or stash.
+  const blocked = r.resume(), latest = r.git("rev-parse refs/stash"), stashes = r.git("stash list --format=%H");
+  assert.equal(blocked.status, 1, blocked.stderr);
+  assert.deepEqual([r.road().status, r.road().fixtureStash, r.road().candidate], ["repair", r.oid, undefined]);
+  assert.notEqual(latest, r.oid);
+  assert.equal(r.git(`rev-parse ${latest}^{tree}`) === r.git(`rev-parse ${r.oid}^{tree}`), mode !== "different-tree");
+  const { tries, blocks } = JSON.parse(readFileSync(r.workerFile(`${fixtureItem}/tally.json`), "utf8"));
+  assert.deepEqual([tries, blocks], [4, 2]);
+  r.roads.items[fixtureItem].replays = challenges;
+  if (mode === "pass") { r.roads.count = 2; r.roads.items.NEXT.shared = true; }
+  r.config({ roads: { ...r.roads, music: musicNames }, owner: ["LAST"] }); r.push();
+  const base = r.git("rev-parse HEAD"), { env, callsMade } = frameCommands(r, mode);
+  const resume = (oid = latest) => r.run(`roads --resume-replays ${fixtureItem} ${oid} --panes tuios --once`, env);
+  return { ...r, latest, stashes, base, resume, callsMade };
+}
+
+function restoredReplay(r) {
+  assert.equal(r.workerGit(`hash-object ${tickFile}`), r.git(`rev-parse ${r.original}:${tickFile}`));
+  assert.ok(!existsSync(r.workerFile("mutants-guard.json")));
+  assert.ok(r.git("stash list --format=%H").endsWith(r.stashes));
+  assert.deepEqual([r.calls("scout"), r.calls("write-tests"), r.calls("write-code")], [1, 3, 0]);
+}
+
+test("frame replays: current main config names exactly the two challenges", () => {
+  assert.deepEqual(JSON.parse(readFileSync(join(HERE, "config.json"), "utf8")).roads.items[fixtureItem].replays, challenges);
+});
+
+for (const enabled of [true, false]) test(`frame replays: an ordinary test item runs the pair once only when configured (${enabled})`, () => {
+  const r = musicRepo(), { env, callsMade } = frameCommands(r, "normal");
+  if (enabled) r.roads.items[fixtureItem].replays = challenges;
+  r.config({ roads: { ...r.roads, music: musicNames } }); prepareReplay(r);
+  const run = r.run(`roads --once --item ${fixtureItem}`, env);
+  assert.equal(run.status, 0, run.stderr);
+  assert.deepEqual(callsMade().filter((c) => c.args[0] === "test").map((c) => c.active), enabled ? [[], [495], [857]] : []);
+  const file = r.workerFile(`${fixtureItem}/replays.json`);
+  assert.equal(existsSync(file), enabled);
+  if (enabled) assert.equal(JSON.parse(readFileSync(file, "utf8")).stash, null);
+  else assert.deepEqual(callsMade(), []);
+});
+
+test("frame replays: only the latest identical stash gets two restored detections, a fresh review and checked integration", () => {
+  const r = replayRepo("pass");
+  for (const wrong of [r.oid, r.other, r.latest.slice(0, 12)]) assert.notEqual(r.resume(wrong).status, 0);
+  assert.deepEqual(r.callsMade(), []);
+  const result = r.resume();
+  assert.equal(result.status, 0, result.stderr);
+  const calls = r.callsMade(), tests = calls.filter((c) => c.args[0] === "test");
+  assert.deepEqual(calls.filter((c) => c.args[0] === "mutants").map((c) => c.args), [["mutants", "--list", "--json", "--diff", "--file", tickFile]]);
+  assert.deepEqual(tests.map((t) => t.active), [[], [495], [857]]);
+  for (const t of tests) {
+    assert.equal(t.cwd, r.rome);
+    assert.deepEqual(t.args, ["test", "-p", "engine", "--test", "blackout", "--", blackoutCase, "--exact"]);
+    if (t.active.length) assert.equal(t.saved, r.git(`rev-parse ${r.original}:${tickFile}`));
+  }
+  restoredReplay(r);
+  const read = (name) => readFileSync(r.workerFile(`${fixtureItem}/${name}`), "utf8");
+  const proof = JSON.parse(read("replays.json")), review = read("review-prompt.md");
+  assert.deepEqual([proof.item, proof.stash, proof.results.length], [fixtureItem, r.latest, 2]);
+  assert.match(read("replay-baseline.log"), /1 passed/);
+  for (const [i, spec] of challenges.entries()) {
+    const log = `replay-${i + 1}.log`;
+    assert.deepEqual({ ...proof.results[i], ...spec, log, restored: true, status: "caught" }, proof.results[i]);
+    assert.ok(read(log).includes(spec.diagnostic));
+    for (const value of [spec.name, spec.diagnostic, `blackout::${blackoutCase}`, "replays.json"]) assert.ok(review.includes(value), value);
+  }
+  assert.match(review, /restored/i);
+  assert.equal(r.tuios().filter((a) => a[0] === "start-agent" && a.includes("HARNESS_ROLE=review")).length, 2);
+  assert.equal(r.calls("review"), 2);
+  assert.deepEqual(readFileSync(join(r.root, "../stub/checked"), "utf8").trim().split("\n"), ["worker", "worker", fixtureItem]);
+  assert.deepEqual([r.road().status, r.road().base, r.git("rev-parse origin/main")], ["merged", r.base, r.road().commit]);
+  assert.equal(r.git("stash list --format=%H"), r.stashes);
+  assert.equal(r.workerGit("status --porcelain"), "");
+  assert.notEqual(r.resume().status, 0);
+  assert.equal(r.callsMade().length, calls.length);
+  assert.deepEqual(evidence(r, "roads.json").roads.map((x) => x.item), [fixtureItem]);
+  for (const file of [...fixtureTests, "harness/locks.json"]) assert.equal(r.git(`rev-parse HEAD:${file}`), r.git(`rev-parse ${r.latest}:${file}`));
+  // Only the next ordinary dispatch can use the unused road for the next shared item.
+  r.file("../stub/scenario.json", JSON.stringify({ "write-tests": [{ files: { "crates/engine/tests/other.rs": "// next check\n" } }], review: [pass] }));
+  const next = r.run("roads --once");
+  assert.equal(next.status, 0, next.stderr);
+  assert.deepEqual(evidence(r, "roads.json").roads.map(({ branch, item, status }) => [branch, item, status]),
+    [["road-to-rome", fixtureItem, "merged"], ["road-to-amsterdam", "NEXT", "merged"]]);
+});
+
+for (const mode of ["different-tree", "other-question", "stale-answer", "gate", "baseline", "missing", "mismatch", "stale", "tool-error", "survived", "wrong-test", "wrong-frame", "reject"]) {
+  test(`frame replays: stop without a merge or another test writer on ${mode}`, () => {
+    const r = replayRepo(mode), out = r.resume();
+    assert.notEqual(out.status, 0, out.stdout);
+    assert.equal(r.git("rev-parse HEAD"), r.base);
+    assert.equal(r.git("rev-parse origin/main"), r.base);
+    assert.equal(r.calls("review"), mode === "reject" ? 2 : 1);
+    const calls = r.callsMade();
+    if (["different-tree", "other-question", "stale-answer", "gate"].includes(mode)) assert.deepEqual(calls, []);
+    else if (["missing", "mismatch"].includes(mode)) assert.ok(calls.some((c) => c.args[0] === "mutants"));
+    else assert.deepEqual(calls.filter((c) => c.args[0] === "test").map((c) => c.active), mode === "baseline" ? [[]] : [[], [495], [857]]);
+    restoredReplay(r);
   });
 }
 
