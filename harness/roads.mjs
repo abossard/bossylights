@@ -146,77 +146,18 @@ function combined(root, base, candidate, original) {
   return replace(tree, "harness", replace(`${tree}:harness`, "locks.json", blob));
 }
 
-// The pilot stopped after the gate failed and the second write-tests answer asked for the inputs.
-// Neither a blocked item alone nor an arbitrary needs_owner answer permits this transition.
-function fixtureBlock(root, config, r, oid, replay) {
-  const { item: id, path, original, branch } = r;
-  check(id === "FRAME-PROGRESS" && r.status === "repair" && !r.candidate && !r.detached && !r.replayStash
-    && (replay ? /^[a-f0-9]{40}$/.test(r.fixtureStash) && r.fixtureStash !== oid : !r.fixtureStash)
-    && r.why?.endsWith(` in ${path} exited 4.`) && /^[a-f0-9]{40}$/.test(original), "Not the blocked test road.");
-  owned(root, r);
-  check(realpathSync(path) === path && realpathSync(r.gitDir) === r.gitDir
-    && read(regular(join(r.gitDir, "gitdir"))).trimEnd() === join(path, ".git")
-    && realpathSync(out(path, id)) === out(path, id) && !entry(out(path, "check-command.lock")), "Unexpected road checkout.");
-  clean(path, branch, original);
-  git(root, "merge-base", "--is-ancestor", original, "HEAD");
-  const old = json(regular(join(path, "harness/config.json"))), files = [...r.claim.files, "harness/locks.json"].sort();
-  for (const [cwd, cfg] of [[path, old], [root, config]]) {
-    const item = plan.items(cwd).find((it) => it.id === id);
-    check(!plan.problem(cwd) && item?.state === "open" && /\(test item\)/.test(item.text) && !cfg.owner.includes(id)
-      && cfg.roads.enabled && isDeepStrictEqual(claim(item, cfg.roads), r.claim), "The test assignment changed.");
-  }
-  check(files.length === 6 && !changed(root, original, "HEAD").some((file) => files.includes(file) || file.startsWith("plan/")),
-    "Main changed the blocked work.");
-  const evidence = (name) => read(regular(out(path, name)));
-  const wake = JSON.parse(evidence("wake.json")), progress = JSON.parse(evidence("progress.json"));
-  const why = 'The write-tests agent stopped with "needs_owner".\n' + (replay
-    ? "Can the lead arrange two separate harness replays on this revision with the migrated tests?"
-    : "Can you make the original audio test files available in this checkout?");
-  const failure = evidence(`${id}/failures-write-tests-1.txt`).trimEnd().split("\n");
-  check(wake.why === "blocked" && wake.receipt?.id === id && wake.receipt.result === "blocked" && wake.receipt.why === why
-    && progress.blocked.includes(id) && evidence(`${id}/BLOCKED.md`) === `# ${id} is blocked\n\n${why}\n`
-    && failure.at(-3) === "The failed tests:"
-    && failure.at(-2) === "- crates/engine-server/tests/audio_hash.rs:111 a_second_request_for_the_same_file_reads_no_file_and_a_new_change_time_hashes_again"
-    && failure.at(-1) === `    ${config.roads.music[0]}: No such file or directory (os error 2)`, "No matching audio fixture block.");
-  const tally = JSON.parse(evidence(`${id}/tally.json`));
-  check(tally.tries === (replay ? 4 : 2) && tally.blocks === (replay ? 2 : 1), "Unexpected blocked attempts.");
-  const stashes = replay ? [oid, r.fixtureStash] : [oid];
-  const expected = stashes.map((hash) => `${hash}\0On ${branch}: harness: ${id} blocked`).join("\n");
-  check(git(root, "stash", "list", `-${stashes.length}`, "--format=%H%x00%gs") === expected, "Unexpected blocked stashes.");
-  for (const hash of stashes) {
-    const parents = git(root, "show", "-s", "--format=%P", hash).split(" ");
-    check(parents.length === 3 && parents[0] === original && rev(root, `${hash}^2^{tree}`) === rev(root, `${original}^{tree}`)
-      && !git(root, "ls-tree", `${hash}^3`) && !git(root, "diff", "--no-renames", "--summary", original, hash)
-      && isDeepStrictEqual(changed(root, original, hash).sort(), files), "Not the original blocked test stash.");
-  }
-  if (replay) {
-    check(rev(root, `${oid}^{tree}`) === rev(root, `${r.fixtureStash}^{tree}`) && !entry(out(path, `${id}/review-answer.json`))
-      && Array.isArray(config.roads.items[id].replays) && config.roads.items[id].replays.length === 2, "The saved tests or replay request changed.");
-    regular(join(path, "crates/engine/src/tick.rs"));
-    git(root, "diff", "--quiet", original, "HEAD", "--", "crates/engine/src/tick.rs");
-  }
-  for (const file of files) regular(join(path, file));
-  return tally;
-}
-
 export async function runRoads(root, h, args, nextItem, makeHarness) {
   const { config } = h, options = config.roads, count = options.count ?? 2;
   const value = (flag) => args.includes(flag) ? args[args.indexOf(flag) + 1] : null;
-  const want = value("--item"), retry = value("--retry"), panes = args.includes("--panes");
-  const replay = args[0] === "--resume-replays", resume = replay || args[0] === "--resume-fixtures";
-  if (resume && (args.length !== 6 || !/^[A-Z][A-Z0-9-]*$/.test(args[1]) || !/^[a-f0-9]{40}$/.test(args[2])
-    || args[3] !== "--panes" || args[4] !== "tuios" || args[5] !== "--once" || process.env.HARNESS_ROLE)) return 2;
+  const want = value("--item"), retry = value("--retry"), resume = value("--resume"), panes = args.includes("--panes");
   if (!Number.isSafeInteger(count) || count < 1 || !config.push || config.push.branch !== "main" || !/^[\w][\w.-]*$/.test(config.push.remote)
-    || (want && retry) || (!resume && !args.join(" ").match(/^(?:(?:--once|--panes tuios|--(?:item|retry) [A-Z0-9-]+)(?: |$))*$/))
+    || [want, retry, resume].filter(Boolean).length > 1
+    || !args.join(" ").match(/^(?:(?:--once|--panes tuios|--(?:item|retry) [A-Z0-9-]+|--resume [A-Z0-9-]+ (?:change-locked-tests|repair-code|retry-from-zero))(?: |$))*$/)
     || (process.env.HARNESS_FREEHAND_MODEL !== undefined && !panes && !retry)) return 2;
   root = realpathSync(root);
   check(lstatSync(join(root, ".git")).isDirectory() && git(root, "rev-parse", "--absolute-git-dir") === join(root, ".git"), "Start roads from the main checkout.");
   clean(root, "main");
   const home = roadHome(root), ledger = out(root, "roads.json"), queue = out(root, "roads/queue");
-  if (resume) {
-    regular(ledger);
-    check(!entry(out(root, "check-command.lock")) && !h.progress().blocked.includes(args[1]), "Main is blocked or active.");
-  }
   mkdirSync(queue, { recursive: true });
   const state = existsSync(ledger) ? json(ledger) : { root: realpathSync(root), roads: [], history: [] };
   check(state.root === realpathSync(root), "The road ledger names another checkout.");
@@ -245,11 +186,9 @@ export async function runRoads(root, h, args, nextItem, makeHarness) {
   }
   function invoke(r, changes) {
     const { path, branch, item } = r;
-    // The saved checkout can predate the review-only guard. Use the scheduler's runner for that review.
-    const reviewOnly = !changes && !!r.replayStash;
-    const job = { path, branch, item, changes, reviewOnly, token: changes ? r.checkToken : r.token };
+    const job = { path, branch, item, changes, token: changes ? r.checkToken : r.token };
     const command = changes ? ["gate"] : ["build-plan", ...(panes ? ["--panes", "tuios"] : [])];
-    return run(path, process.execPath, [reviewOnly ? join(root, "harness/run.mjs") : "harness/run.mjs", ...command, "--item", item], { env: { ...childEnv(path),
+    return run(path, process.execPath, ["harness/run.mjs", ...command, "--item", item], { env: { ...childEnv(path),
       HARNESS_ROAD: JSON.stringify(job), HARNESS_INTEGRATION: changes ? item : undefined } });
   }
   async function worker(r, previous) {
@@ -276,8 +215,7 @@ export async function runRoads(root, h, args, nextItem, makeHarness) {
     clean(r.path, r.branch);
     const candidate = rev(r.path);
     check(git(root, "show", "-s", "--format=%P", candidate) === r.original, "Expected one new reviewed commit.");
-    const review = proof(r, candidate, r.token, r.fixtureStash ? ["full", "focused"] : ["full", "focused", "docs"]);
-    if (r.fixtureStash) git(root, "diff", "--quiet", r.fixtureStash, candidate, "--", ".", ":(exclude)plan");
+    const review = proof(r, candidate, r.token, ["full", "focused", "docs"]);
     const it = plan.items(r.path).find((x) => x.id === r.item);
     const split = review.scope === "docs" && plan.items(r.path).some((x) => x.parent === r.item);
     check(it && (it.done || split), `The worker did not finish ${r.item}.`);
@@ -351,35 +289,6 @@ export async function runRoads(root, h, args, nextItem, makeHarness) {
     update(r, "merged", { detached: null });
   }
   state.pid = process.pid;
-  // A manual resume neither recovers nor dispatches other roads. The original worker may predate this fix.
-  if (resume) {
-    const [, id, oid] = args, matches = roads.filter((r) => r.item === id), [r] = matches;
-    check(matches.length === 1 && roads.every((other) => other === r || other.slot !== r.slot), "Expected one retained road.");
-    fixtureBlock(root, config, r, oid, replay);
-    await setupRoad(r.path, config);
-    clean(root, "main");
-    const tally = fixtureBlock(root, config, r, oid, replay), lock = out(r.path, "run.lock");
-    writeFileSync(lock, String(process.pid), { flag: "wx" });
-    try {
-      update(r, "working", { [replay ? "replayStash" : "fixtureStash"]: oid, token: randomUUID(), why: null });
-      try {
-        const { path, branch, item, token } = r;
-        const worker = makeHarness(path, { path, branch, item, token });
-        worker.reviewFixtures(id, tally, () => {
-          git(path, "stash", "apply", "--quiet", oid);
-          git(path, "diff", "--quiet", oid);
-        }, replay ? { specs: options.items[id].replays, stash: oid } : undefined);
-        git(path, "diff", "--quiet", oid, "--", ".", ":(exclude)plan");
-      } finally {
-        check(read(regular(lock)) === String(process.pid), "The road lock changed.");
-        rmSync(lock);
-      }
-      await invoke(r);
-      accept(r);
-      await integrate(r);
-    } catch (e) { fail(r, e); }
-    return r.status === "merged" ? 0 : 1;
-  }
   persist();
   for (const entry of state.history) {
     git(root, "merge-base", "--is-ancestor", entry.commit, "main");
@@ -390,7 +299,10 @@ export async function runRoads(root, h, args, nextItem, makeHarness) {
     if (["pushing", "pushed"].includes(r.status) || (r.status === "promoting" && rev(root, "main") === r.commit)) {
       update(r, r.status, { why: e.message }); throw e;
     }
-    update(r, "repair", { why: e.message });
+    // A blocked item asks its question in its own checkout. The owner reads the list of main.
+    const progress = out(r.path, "progress.json"), blocked = existsSync(progress) && json(progress).blocked.includes(r.item);
+    if (blocked) h.addQuestion(read(out(r.path, "QUESTIONS.md")).split(/^(?=## )/m).at(-1));
+    update(r, "repair", { why: blocked ? read(out(r.path, `${r.item}/BLOCKED.md`)).split("\n\n").slice(1).join("\n\n").trim() : e.message });
   }
   // A crash never authorizes another worker. Recover a complete receipt or keep the checkout for repair.
   for (const r of roads) {
@@ -409,6 +321,27 @@ export async function runRoads(root, h, args, nextItem, makeHarness) {
     const r = roads.find((r) => r.item === retry && r.status === "repair");
     check(r?.candidate, `No retained reviewed candidate for ${retry}.`);
     await attempt(r);
+  } else if (resume) {
+    // The answer to its question continues a blocked item in its own checkout, on the current main.
+    const r = roads.find((r) => r.item === resume && r.status === "repair" && !r.candidate);
+    check(r, `No blocked work to resume for ${resume}.`);
+    owned(root, r);
+    clean(r.path, r.branch, r.original);
+    const original = rev(root), item = plan.items(root).find((it) => it.id === resume);
+    check(item && !item.done, `Not open: ${resume}.`);
+    git(r.path, "merge", "--ff-only", "--no-overwrite-ignore", original);
+    update(r, "working", { original, claim: claim(item, options), token: randomUUID(), why: null });
+    try {
+      await setupRoad(r.path, config);
+      clean(r.path, r.branch, original);
+      const { path, branch, token } = r, step = args[args.indexOf("--resume") + 2];
+      const worker = makeHarness(path, { path, branch, item: resume, token });
+      const { error } = step === "retry-from-zero" ? worker.retryFromZero(resume) : worker.changeLockedTests(resume, step === "repair-code" ? "write-code" : step);
+      check(!error, error);
+      await invoke(r);
+      accept(r);
+      await attempt(r);
+    } catch (e) { fail(r, e); }
   } else {
     for (const r of roads.filter((r) => r.status === "ready")) await attempt(r);
     const once = args.includes("--once");

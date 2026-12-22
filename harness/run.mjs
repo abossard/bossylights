@@ -10,8 +10,7 @@
 //     node harness/run.mjs check-answer                  check the step, then the next step or the result
 //   Headless: the script starts one `claude -p` call for each step.
 //     node harness/run.mjs roads [--once] [--panes tuios] [--item ID | --retry ID]   opt-in, one scheduler on main
-//     node harness/run.mjs roads --resume-fixtures ID STASHOID --panes tuios --once   blocked audio fixtures only
-//     node harness/run.mjs roads --resume-replays FRAME-PROGRESS STASHOID --panes tuios --once   saved frame tests only
+//     node harness/run.mjs roads --resume ID change-locked-tests|repair-code|retry-from-zero [--panes tuios]   the answer to a blocked road
 //     node harness/run.mjs build-plan [--once] [--item W5]
 //   Panes: workers in TUIOS panes do the steps. A receipt that needs a decision goes to harness/out/wake.json, with exit code 4.
 //     node harness/run.mjs build-plan --panes tuios [--once] [--item W5]
@@ -103,6 +102,23 @@ export function checks(text) {
 
 /** The checks of `before` that `after` does not have: a removed check, or the old form of a changed check. */
 const lostChecks = (before, after) => { const left = [...after]; return before.filter((c) => { const i = left.indexOf(c); if (i >= 0) left.splice(i, 1); return i < 0; }); };
+
+/** The matcher and the expected value of an `expect` check, without the value that it reads. A Rust check has no such part. */
+const demand = (check) => {
+  if (!check.startsWith("expect")) return null;
+  let depth = 0, i = check.indexOf("(");
+  for (; i < check.length; i += 1) if ("([{".includes(check[i])) depth += 1; else if (")]}".includes(check[i]) && (depth -= 1) === 0) break;
+  return check.slice(i + 1) || null;
+};
+/** The lost checks that only read their value in a new way, each with its new form: the review judges them. The rest is lost. */
+export function movedChecks(before, after) {
+  const added = lostChecks(after, before), moved = [], lost = [];
+  for (const c of lostChecks(before, after)) {
+    const i = added.findIndex((a) => demand(c) && demand(a) === demand(c));
+    if (i < 0) lost.push(c); else moved.push([c, ...added.splice(i, 1)]);
+  }
+  return { moved, lost };
+}
 
 /** True when the item text allows a change of the test file: "the tests may change", "may change tests", or "may change" with the name of the file. */
 const allowsChange = (text, file) => /\btests may change\b|\bmay change (the |its |locked )?([\w-]+ )?tests\b/.test(text) || (/\bmay change\b/.test(text) && text.includes(basename(file)));
@@ -530,7 +546,7 @@ const loadAverage = () => loadavg().map((n) => n.toFixed(2)).join(" ");
 const LOAD = "The load average of the computer (1, 5, 15 min)";
 const SIZES = ["small", "normal", "hard"];
 export const WORKER = { scout: "Scout", "size-item": "Check", review: "Check", "write-tests": "Test", "change-locked-tests": "Test", "write-code": "Build", "repair-gate": "Build" };
-const MODEL_IDS = { opus: "claude-opus-5-5", sonnet: "claude-sonnet-5-5" };
+const MODEL_IDS = { opus: "claude-opus-5-6", sonnet: "claude-sonnet-5-6" };
 /** True when a model of harness/config.json runs in the GitHub Copilot CLI; a Claude model runs in Claude Code. */
 const inCopilot = (model) => !(model in MODEL_IDS) && !String(model).startsWith("claude-");
 const SCHEMA = { scout: "work", "size-item": "size-item", review: "review", "write-tests": "work", "change-locked-tests": "work", "write-code": "write-code", "repair-gate": "work" };
@@ -592,6 +608,7 @@ function makeHarness(root, job = road) {
   };
   const clearState = () => rmSync(statePath, { force: true });
   const progress = () => json(progressPath, { blocked: [] });
+  const heldRoads = () => (json(join(out, "roads.json"), null)?.roads ?? []).filter((r) => r.status === "repair").map(({ item, branch, why }) => ({ item, branch, why }));
   const saveProgress = (p) => writeFileSync(progressPath, JSON.stringify(p, null, 2));
 
   const quote = (value) => /^[\w./:-]+$/.test(value) ? value : `'${value.replaceAll("'", "'\\''")}'`;
@@ -1324,7 +1341,7 @@ function makeHarness(root, job = road) {
   /** Add the question of a block to harness/out/QUESTIONS.md: the facts, the question, the recommendation of the agent and the commands for each answer.
    * The owner reads that one file. */
   function ask(id, why, answer) {
-    const path = join(out, "QUESTIONS.md"), run = (command) => `\`node harness/run.mjs ${command} ${id}\``;
+    const run = (command) => `\`node harness/run.mjs ${road ? `roads --resume ${id} ${command} --panes tuios` : `${command} ${id}`}\``;
     const entry = [`## ${id} (blocked ${stamp().slice(0, 16)})`, "",
       "- Facts:", `  - ${why.split("\n")[0]} The reason is in \`harness/out/${id}/BLOCKED.md\`. The work is in \`git stash\` as "harness: ${id} blocked".`,
       `- Question: ${answer?.question ?? `how does ${id} go on?`}`,
@@ -1334,6 +1351,10 @@ function makeHarness(root, job = road) {
       `  - A decision for the code: the decision goes into \`DECISIONS.md\` or \`decisions/\`, then ${run("repair-code")}.`,
       `  - Start again from zero: ${run("retry-from-zero")}.`,
       "- Answer: write the command here. The item waits until then.", ""].join("\n");
+    addQuestion(entry);
+  }
+  function addQuestion(entry) {
+    const path = join(out, "QUESTIONS.md");
     writeFileSync(path, `${existsSync(path) ? `${readFileSync(path, "utf8").trimEnd()}\n\n` : "# Questions for the owner\n\n"}${entry}`);
   }
 
@@ -1425,66 +1446,7 @@ function makeHarness(root, job = road) {
     return { treeAtReview: tree(), reviews: 0, ...extra, ...(feedback ? { feedback } : {}) };
   }
 
-  // Prove the two frame checks on the migrated tests, not on a production diff. No result comes from history.
-  function replayFrames(id, specs, stash = null) {
-    const dir = join(out, id), receipt = join(dir, "replays.json"), before = tree();
-    const record = { item: id, stash, tree: before, results: [] };
-    mutation.save(receipt, record);
-    const file = "crates/engine/src/tick.rs", test = specs?.[0]?.test, target = "blackout";
-    const pair = [["Ticker::run", "frame 1: tick exited"], ["Ticker::swap", "frame 1: no handoff"]];
-    if (id !== "FRAME-PROGRESS" || !Array.isArray(specs) || specs.length !== pair.length || !/^\w+$/.test(test)
-      || !pair.every(([fn, reason], i) => specs[i]?.file === file && specs[i].function === fn && specs[i].diagnostic === reason
-        && specs[i].target === target && specs[i].test === test) || !git(`diff --quiet HEAD -- ${file}`).ok
-      || (stash && !git(`diff --quiet ${stash} -- . ':(exclude)plan'`).ok)) throw new Error("Unexpected frame replay inputs.");
-    const options = { ...limits, env: { CARGO_TARGET_DIR: join(root, "target") } };
-    const command = `cargo test -p engine --test ${target} -- ${test} --exact`;
-    function run(logName, diagnostic) {
-      const r = watch(command, options), logPath = join(dir, logName);
-      rmSync(logPath, { force: true });
-      writeFileSync(logPath, `$ ${command}\n${r.out}\n`, { flag: "wx" });
-      const lines = r.out.split("\n"), failed = diagnostic !== undefined;
-      const summary = failed ? "FAILED. 0 passed; 1 failed;" : "ok. 1 passed; 0 failed;";
-      if (r.code !== (failed ? 101 : 0) || lines.filter((l) => l.trimStart().startsWith("Running tests/")).length !== 1
-        || !r.out.includes(`Running tests/${target}.rs (`) || !lines.includes("running 1 test")
-        || !lines.includes(`test ${test} ... ${failed ? "FAILED" : "ok"}`) || !r.out.includes(`test result: ${summary}`)) return false;
-      if (!failed) return true;
-      const failures = rustFailures(r.out);
-      return failures.length === 1 && failures[0].title === test && failures[0].error.includes(diagnostic)
-        && lines.every((line) => !line.startsWith("error") || line === `error: test failed, to rerun pass \`-p engine --test ${target}\``);
-    }
-    if (!run("replay-baseline.log")) throw new Error(`The unmodified ${target}::${test} did not pass.`);
-    const list = sh(`cargo mutants --list --json --diff --file ${file}`, options);
-    if (!list.ok) throw new Error(`Cannot list the frame mutations.\n${tail(list.out, 10)}`);
-    const details = JSON.parse(list.stdout);
-    // Accept only one hunk from the exact named function. Supply both file paths ourselves.
-    const patches = specs.map((spec) => {
-      const matches = details.filter((m) => m.name === spec.name), [m] = matches;
-      const at = m?.span?.start, change = `replace ${spec.function} with ()`, header = `--- ${file}\n+++ ${change}\n`;
-      const hunk = m?.diff?.startsWith(header) && m.diff.slice(header.length);
-      if (matches.length !== 1 || m.file !== file || m.function?.function_name !== spec.function || !Number.isInteger(at?.line)
-        || at.column !== 9 || spec.name !== `${file}:${at.line}:${at.column}: ${change}` || !hunk || !hunk.startsWith("@@ ")
-        || /\n(?:@@ |--- |diff --git )/.test(hunk)) throw new Error(`Missing or invalid frame mutation: ${spec.name}`);
-      return { line: at.line, patch: `--- a/${file}\n+++ b/${file}\n${hunk}` };
-    });
-    for (const [i, spec] of specs.entries()) {
-      if (tree() !== before) throw new Error("The frame replay inputs changed.");
-      const logName = `replay-${i + 1}.log`, { line, patch } = patches[i];
-      const { r, restored } = withMutants([file], () => {
-        const applied = spawnSync("git", ["apply", "--unidiff-zero", `--include=${file}`, "-"], { cwd: root, input: patch });
-        if (applied.status !== 0 || !/^\s*\(\)(?: \/\* ~ changed by cargo-mutants ~ \*\/)?$/.test(read(file).split("\n")[line - 1]))
-          throw new Error(`Cannot apply ${spec.name}.`);
-        return run(logName, spec.diagnostic);
-      });
-      const clean = restored.includes(file) && tree() === before && git(`diff --quiet HEAD -- ${file}`).ok;
-      record.results.push({ ...spec, log: logName, restored: clean, status: r && clean ? "caught" : "inconclusive" });
-      mutation.save(receipt, record);
-      if (!clean || !r) throw new Error(`Inconclusive frame replay: ${spec.name}. Check ${logName}.`);
-    }
-    return [`${target}::${test} passed before both separate replays. See harness/out/${id}/replays.json.`,
-      ...record.results.map((p) => `${p.name}: caught (${p.diagnostic}). The harness restored the source. See ${p.log}.`)].join("\n");
-  }
-
-  function checkTests(s, replay) {
+  function checkTests(s) {
     const id = s.item.id;
     const broken = guard(s);
     if (broken) return { why: broken };
@@ -1493,21 +1455,8 @@ function makeHarness(root, job = road) {
     s.tally.bypasses += g.bypasses ?? 0;
     s.flaky = g.flaky ?? [];
     if (!g.ok) return g;
-    const specs = replay?.specs ?? config.roads?.items?.[id]?.replays;
-    const evidence = specs === undefined ? null : replayFrames(id, specs, replay?.stash);
     return { verification: g.proof, files: testFiles(id), lockText: read(locksPath), gateSeconds: Math.round((Date.now() - started) / 1000),
-      feedback: [evidence, flakyLine(s.flaky), "The item is a test item: it changes tests and not the product, and it needs no workflow test with its tag. Blocker 3 applies to the changed tests: they still prove each check that they had. A change of the product is a blocker."].filter(Boolean).join("\n") };
-  }
-
-  // Scheduler only. Capture the original locks before applying the saved tests. No agent answer is fabricated.
-  function reviewFixtures(id, { tries, blocks, ...tally }, restore, replay) {
-    if (road?.item !== id || !testOnly(id) || loadState() || !progress().blocked.includes(id)) throw new Error("Not a blocked test assignment.");
-    const s = { ...start(), item: { id, text: itemOf(id).text }, phase: "write-tests", before: { tries, blocks }, tally };
-    restore();
-    const checked = checkTests(s, replay);
-    if (checked.why) throw new Error(checked.why);
-    saveState({ ...s, ...reviewState(s, checked), phase: "review", since: new Date().toISOString() });
-    retryFromZero(id);
+      feedback: [flakyLine(s.flaky), "The item is a test item: it changes tests and not the product, and it needs no workflow test with its tag. Blocker 3 applies to the changed tests: they still prove each check that they had. A change of the product is a blocker."].filter(Boolean).join("\n") };
   }
 
   /** Check the work of the active step. It gives the next step, or the result of the item. */
@@ -1519,7 +1468,7 @@ function makeHarness(root, job = road) {
     restorePlan();
     if (itemOf(s.item.id)) plan.move(root, s.item.id, `_process/${s.phase}`);
     const id = s.item.id, answerPath = join(out, id, `${s.phase}-answer.json`);
-    const answer = json(answerPath, null);
+    let answer = json(answerPath, null);
     if ((s.freehand || FREEHAND !== undefined) && (!answer || s.freehand?.answer !== sha(JSON.stringify(answer)))) return { error: "No verified Freehand answer. Run do-step --panes." };
     rmSync(answerPath, { force: true });
     log(`${id} ${s.phase} ${s.attempt}: ${answer ? (answer.status ?? answer.verdict ?? "answer") : "no answer"}`);
@@ -1540,7 +1489,6 @@ function makeHarness(root, job = road) {
     const to = (phase, extra = {}) => { Object.assign(s, { phase, since: new Date().toISOString(), feedback: "This is the first try.", fresh: true, cause: "first" }, extra); saveState(s); return step(s); };
     const toReview = (extra) => to("review", reviewState(s, extra));
     const retry = (why, phase = s.phase, cause = "guard") => {
-      if (road?.reviewOnly && phase !== "review") return block(s, why);
       // The mutation route and its guard retries have a limit of their own, so the item keeps its tries for the review (orchestrator 20, 2026-12-19).
       if (s.handBack?.cause === "mutants") {
         if ((s.mutantTries ?? 0) >= config.mutants.attempts) return block(s, `The mutation tests are not done after ${s.mutantTries} tries of the test agent.\n${why}`);
@@ -1593,9 +1541,14 @@ function makeHarness(root, job = road) {
       }
       if (m?.missing.length) return block(s, `The mutation tests still have no result for these mutants:\n${m.missing.join("\n")}`);
       return toReview({ gateSeconds, feedback: ["The build agent made the change.", flakyLine(s.flaky), ...timeouts,
+        s.moved ? `The test agent changed how these checks read their value, and kept each matcher and expected value. A check that no longer reads what the operator sees is a blocker.\n${s.moved.join("\n")}` : null,
         timeouts.length ? "A timeout gives no proof that a test catches a mutant. Check the cause and the evidence for each affected operation under blocker 3." : null,
         rework(id) ? "The item is a re-implementation: it keeps the behavior. Its write-tests step only added checks and tags, and its write-code step changed no test. Blocker 3 applies to the checks with its tag. A change of the behavior is a blocker." : null].filter(Boolean).join("\n") });
     };
+    if (answer && !(matches(answer, JSON.parse(read(`harness/schemas/${SCHEMA[s.phase]}.json`))) && scopedProofs(answer))) {
+      if (s.phase !== "review") return retry("ERROR: your answer does not match its schema, or its proof is not `cargo test -p <crate> --test <name>`. Write the answer again.");
+      answer = null; // The review runs again.
+    }
     if (answer?.status === "needs_owner") return block(s, `The ${s.phase} agent stopped with "needs_owner".\n${answer.question ?? ""}`, answer);
     if (answer?.notes && s.phase !== "review") s.notes.push(answer.notes);
     if (s.phase === "write-code" && answer?.decisions?.length) {
@@ -1666,9 +1619,16 @@ function makeHarness(root, job = road) {
       const broken = guard(s);
       if (broken) return retry(broken);
       // After a "test_wrong" answer, each check of each locked test stays (CHECK-GUARD).
-      const lost = Object.entries(s.checks ?? {}).filter(([f]) => !allowsChange(s.item.text, f)).flatMap(([f, before]) => lostChecks(before, has(f) ? checks(read(f)) : []).map((c) => `- ${f}: ${c}`));
+      // A new way to read the value of a check goes to the review, with no question to the owner. A step for mutants only adds tests.
+      const lost = [], moved = [];
+      for (const [f, before] of Object.entries(s.checks ?? {}).filter(([f]) => !allowsChange(s.item.text, f))) {
+        const after = has(f) ? checks(read(f)) : [], r = s.handBack?.cause === "mutants" ? { moved: [], lost: lostChecks(before, after) } : movedChecks(before, after);
+        lost.push(...r.lost.map((c) => `- ${f}: ${c}`));
+        moved.push(...r.moved.map(([a, b]) => `- ${f}: ${a} is now ${b}`));
+      }
       if (lost.length) return retry(`ERROR: you changed or removed these checks of locked tests:\n${lost.join("\n")}\nPut them back as they were. Change only locators and helpers. If a check or an expected value must change, answer with the status "needs_owner".`);
       delete s.checks;
+      if (moved.length) s.moved = [...(s.moved ?? []), ...moved];
       lockTests();
       // After a blocker of the review or a "test_wrong" answer, the work goes back to the warm build agent.
       const back = s.handBack, feedback = back?.feedback ?? "The test agent changed the locked tests, as the owner allowed. Finish the item. The test run must pass.";
@@ -1746,7 +1706,8 @@ function makeHarness(root, job = road) {
     if (answer) write(st.answer, JSON.stringify(answer));
     const now = loadState();
     if (now && last?.session_id) { now.sessions = { ...now.sessions, [st.phase]: last.session_id }; saveState(now); }
-    log(`${st.id} ${st.phase} (${st.model}, ${st.effort}): ${(last?.total_cost_usd ?? 0).toFixed(2)} USD`);
+    const cut = r.error?.code === "ETIMEDOUT" ? `stopped at its limit of ${config.timeoutMinutes[st.phase]} minutes` : last?.is_error || r.status ? `stopped: ${last?.subtype ?? `exit code ${r.status}`}` : null;
+    log(`${st.id} ${st.phase} (${st.model}, ${st.effort}): ${(last?.total_cost_usd ?? 0).toFixed(2)} USD${cut ? `, ${cut}` : ""}`);
     return last?.total_cost_usd ?? 0;
   }
 
@@ -1859,7 +1820,7 @@ function makeHarness(root, job = road) {
     if (existsSync(join(root, st.answer))) { bypass(`the answer of the pane ${name} is there already: check it`, "1 job done twice"); return null; }
     if (state().state === "working") bypass(`the pane ${name} works on the job already: wait for its answer`, "1 job typed twice");
     else if (st.phase === "scout") {
-      // The scout pane stays from item to item. A Claude scout gets a new pane when its context passes scoutContext (DECISIONS.md: about 300k): it keeps its notes in harness/out/scout/NOTES.md.
+      // The scout pane stays from item to item. A Claude scout gets a new pane when its context passes scoutContext: it keeps its notes in harness/out/scout/NOTES.md.
       // A pane of the other CLI (for example a Copilot pane after the scout moved to Claude) closes too.
       const now = state(), other = !now.error && (now.harness_id === "copilot") !== inCopilot(model);
       const full = !inCopilot(model) && (now.meta?.context_tokens ?? 0) > (config.scoutContext ?? Infinity);
@@ -1974,7 +1935,7 @@ function makeHarness(root, job = road) {
     const item = itemOf(id) ?? { text: "The full test run fails on a clean tree." }, base = start();
     const { tries, blocks, ...tally } = json(join(out, id, "tally.json"), {});
     const kept = blocks ? { tally: { ...base.tally, ...tally }, before: { tries, blocks } } : {};
-    const s = { ...base, ...kept, item: { id, text: item.text }, phase, files: phase === "change-locked-tests" ? specs("") : testFiles(id), feedback: [readFileSync(join(out, id, "BLOCKED.md"), "utf8"), lost].filter(Boolean).join("\n"), cause: phase === "change-locked-tests" ? "owner" : "block" };
+    const s = { ...base, ...kept, item: { id, text: item.text }, phase, files: phase === "change-locked-tests" ? specs("") : testFiles(id), feedback: [readFileSync(join(out, id, "BLOCKED.md"), "utf8"), phase === "change-locked-tests" ? "The owner allows this change. Keep each other check." : null, lost].filter(Boolean).join("\n"), cause: phase === "change-locked-tests" ? "owner" : "block" };
     saveState(s);
     log(`${id} ${phase === "change-locked-tests" ? "CHANGE-LOCKED-TESTS" : "REPAIR-CODE"}`);
     return step(s);
@@ -1990,7 +1951,7 @@ function makeHarness(root, job = road) {
     const questions = existsSync(join(out, "QUESTIONS.md")) ? readFileSync(join(out, "QUESTIONS.md"), "utf8") : "";
     const entry = (id) => questions.split(/^(?=## )/m).filter((e) => e.startsWith(`## ${id} (blocked`)).at(-1) ?? "";
     const field = (text, name) => new RegExp(`^- ${name}: (.*)$`, "m").exec(text)?.[1] ?? "none";
-    const blocked = progress().blocked, flaky = json(join(out, "flaky.json"), []).filter((f) => !last || f.at >= last.at), suite = json(join(out, "suite.json"), null);
+    const blocked = [...progress().blocked, ...heldRoads().map((r) => r.item)], flaky = json(join(out, "flaky.json"), []).filter((f) => !last || f.at >= last.at), suite = json(join(out, "suite.json"), null);
     const count = (n, word) => `${n || "no"} ${word}${n === 1 ? "" : "s"}`;
     const lines = [`This report is from ${now}.`,
       s ? `The item ${s.item.id} is in the step ${s.phase}, try ${s.attempt}.` : "No step is active.",
@@ -2007,7 +1968,7 @@ function makeHarness(root, job = road) {
     return { result: "report", path: "harness/out/REPORT.txt" };
   }
 
-  return { reviewFixtures, mutate, testGuard, windowAt, config, out, read, gate, docsGate, gatePassed, markGatePass, verification, dirty, next, done, agent, pane, freehand, bypass, abort, retryFromZero, changeLockedTests, take, report, loadState, progress, log };
+  return { addQuestion, mutate, testGuard, windowAt, config, out, read, gate, docsGate, gatePassed, markGatePass, verification, dirty, next, done, agent, pane, freehand, bypass, abort, retryFromZero, changeLockedTests, take, report, loadState, progress, heldRoads, log };
 }
 
 // ---------- the command line
@@ -2109,7 +2070,7 @@ function main(argv) {
   if (command === "plan-index") { console.log(plan.index(root)); return 0; }
   if (command === "status") {
     const s = h.loadState();
-    print({ active: s ? { id: s.item.id, phase: s.phase, attempt: s.attempt } : null, next: nextItem(plan.items(root), h.config, h.progress().blocked), blocked: h.progress().blocked });
+    print({ active: s ? { id: s.item.id, phase: s.phase, attempt: s.attempt } : null, next: nextItem(plan.items(root), h.config, h.progress().blocked), blocked: h.progress().blocked, roads: h.heldRoads() });
     return 0;
   }
   if (command !== "build-plan") { console.error(`Unknown command: ${command}`); return 2; }

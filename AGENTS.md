@@ -54,7 +54,7 @@ This rule is very important.
 
 ## Language
 
-- All text for a person follows ASD-STE100: active voice, simple tenses, one topic for each sentence, short sentences.
+- Text that an operator or the owner reads directly follows ASD-STE100: the UI, the manual, questions and reports to the owner. Write code comments, plans, handovers, worker notes and commits in plain, natural English.
 - Use one precise name for each thing, the name that a lighting designer uses. For example: UI, fixture, intensity, DMX output.
 - Do not put words from the code or the process into the UI.
 - Use the common verbs of engineering. A test that waits for an expected state that does not come "times out"; it does not "hang" ("hang" means a freeze). Do not use physical verbs, such as sit or hear, for abstract things.

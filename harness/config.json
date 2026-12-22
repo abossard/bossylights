@@ -111,31 +111,7 @@
       "Ugo Banchi - Deep Control (Original Mix) 2025 [127 D Major].mp3"
     ],
     "setup": ["npm ci --ignore-scripts --no-audit --no-fund"],
-    "items": {
-      "FRAME-PROGRESS": {
-        "screen": "Outputs",
-        "shared": true,
-        "replays": [
-          {
-            "file": "crates/engine/src/tick.rs", "function": "Ticker::run",
-            "name": "crates/engine/src/tick.rs:495:9: replace Ticker::run with ()",
-            "target": "blackout", "test": "two_hands_and_the_latch_keep_blackout_on_the_bytes", "diagnostic": "frame 1: tick exited"
-          },
-          {
-            "file": "crates/engine/src/tick.rs", "function": "Ticker::swap",
-            "name": "crates/engine/src/tick.rs:857:9: replace Ticker::swap with ()",
-            "target": "blackout", "test": "two_hands_and_the_latch_keep_blackout_on_the_bytes", "diagnostic": "frame 1: no handoff"
-          }
-        ],
-        "files": [
-          "crates/engine/tests/blackout.rs",
-          "crates/engine/tests/commands.rs",
-          "crates/engine/tests/plays.rs",
-          "crates/engine/tests/mock/mod.rs",
-          "crates/engine-server/tests/common/mod.rs"
-        ]
-      }
-    }
+    "items": {}
   },
   "ultracode": [],
   "external": [],

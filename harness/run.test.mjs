@@ -37,7 +37,7 @@ for (const [path, content] of Object.entries(step.files ?? {})) {
 if (role === "scout" && !existsSync(join(root, "harness/out", id, "scout.md"))) { mkdirSync(join(root, "harness/out", id), { recursive: true }); writeFileSync(join(root, "harness/out", id, "scout.md"), "- works"); }
 // "tick": the agent moves the folder of an item to done, which only the script may do.
 if (step.tick) { const name = readdirSync(join(root, "plan/open")).find((d) => d.endsWith("-" + step.tick)); mkdirSync(join(root, "plan/done"), { recursive: true }); renameSync(join(root, "plan/open", name), join(root, "plan/done", name)); }
-console.log(JSON.stringify({ session_id: "stub", total_cost_usd: 0.01, structured_output: step.answer ?? { status: "done" }, state: step.state, silent: step.silent, after: step.after }));
+console.log(JSON.stringify({ session_id: "stub", total_cost_usd: 0.01, structured_output: step.answer ?? { status: "done" }, is_error: !!step.error, subtype: step.error, state: step.state, silent: step.silent, after: step.after }));
 `;
 
 // The stub of TUIOS: a pane runs the stub agent when it gets a prompt, and its answer goes to the answer file of the prompt. A silent step writes no answer.
@@ -398,8 +398,8 @@ function makeRepo(items, scenario, extraEnv = {}) {
   const real = JSON.parse(readFileSync(join(HERE, "config.json"), "utf8"));
   const config = { ...real, roles: { ...real.roles, scout: { model: "gpt-6.2-sol", effort: "xhigh" } }, first: [], sequence: ["Workflows", "Harness"], needsTest: ["Workflows"], owner: ["NIGHT"], mayChangeGate: [], external: [], sizeOf: {}, before: {}, gate: ["node check.mjs"], itemTest: "node check.mjs {files}", results: "test-results/results.json", transcripts: join(base, "transcripts"), scoutTranscripts: join(base, "copilot"), triage: "node check.mjs {tests}", rustTriage: "node rust.mjs {rerun} -- --exact {tests}", reworkGate: ["node rust.mjs"], rustTest: "node rust.mjs {crate} {targets}", rustFormat: "node fmt.mjs {files}",
     mutants: { ...real.mutants, coordination: { "crates/rig/src/lib.rs": ["ready", "send", "Output::ready"] }, list: "node mutants.mjs --list {diff}", run: "node mutants.mjs {diff} {out}", ui: "node check.mjs {files}" } };
-  if (extraEnv.STUB_DOCS) {
-    for (const tool of ["cargo", "cargo-nextest"]) writeFileSync(join(stub, tool), "#!/bin/sh\nexit 127\n", { mode: 0o755 });
+  if (extraEnv.STUB_DOCS || extraEnv.STUB_CARGO) {
+    for (const tool of ["cargo", "cargo-nextest"]) writeFileSync(join(stub, tool), extraEnv.STUB_CARGO ?? "#!/bin/sh\nexit 127\n", { mode: 0o755 });
     extraEnv = { ...extraEnv, PATH: `${stub}:${process.env.PATH}`, CARGO: join(stub, "cargo") };
   }
   // The existing cases exercise the full gate. Only the focused cases below opt this fixture into the daily schedule.
@@ -439,7 +439,7 @@ const writeTestsStep = { files: { "e2e/workflows/{ID}.spec.ts": 'impl-{ID}\n"@{I
 const writeCodeStep = { files: { "impl-{ID}": "x" } };
 const pass = { answer: { verdict: "pass", findings: [] } };
 const fail = { answer: { verdict: "fail", findings: [{ severity: "blocker", file: "impl", text: "The value is fixed." }] } };
-const one = { answer: { slices: [{ name: "ONE", text: "one" }] } };
+const one = { answer: { slices: [{ name: "ONE", text: "one", size: "normal" }] } };
 // A GitHub Copilot transcript of a scout step with 400k tokens of context.
 const longScout = [{ type: "user.message", timestamp: "2999-01-01T00:00:00Z", data: { content: "Read the file `harness/out/{ID}/scout-prompt.md`" } },
   { type: "session.usage_record", timestamp: "2999-01-01T00:01:00Z", id: "{ID}-1", data: { usage: { model: "gemini-4-neon", copilotUsage: { tokenDetails: [{ tokenType: "input", tokenCount: 1000 }, { tokenType: "cache_read", tokenCount: 400000 }, { tokenType: "output", tokenCount: 100 }] } } } }].map((e) => JSON.stringify(e)).join("\n");
@@ -626,7 +626,7 @@ const cases = [
   {
     name: "a large item becomes named slices, and the parent is done with its last slice",
     items: ["FIRST Large workflow. (Q1, M2)"],
-    scenario: { "size-item": [{ answer: { slices: [{ name: "THIN", text: "Thin slice." }, { name: "MORE", text: "Second slice." }] } }], "write-tests": [writeTestsStep], "write-code": [writeCodeStep], review: [pass] },
+    scenario: { "size-item": [{ answer: { slices: [{ name: "THIN", text: "Thin slice.", size: "normal" }, { name: "MORE", text: "Second slice.", size: "normal" }] } }], "write-tests": [writeTestsStep], "write-code": [writeCodeStep], review: [pass] },
     check: (r, out) => {
       assert.equal(out.status, 0, out.stderr);
       const events = checkEnd(r, out);
@@ -645,7 +645,7 @@ const cases = [
   {
     name: "a slice with a name that is not valid goes back to the size-item agent",
     items: ["FIRST Large workflow.", "SECOND Second workflow."],
-    scenario: { "size-item": [{ answer: { slices: [{ name: "SECOND", text: "A." }, { name: "b slice", text: "B." }] } }, { answer: { slices: [{ name: "THIN", text: "A." }, { name: "MORE", text: "B." }] } }], "write-tests": [writeTestsStep], "write-code": [writeCodeStep], review: [pass] },
+    scenario: { "size-item": [{ answer: { slices: [{ name: "SECOND", text: "A.", size: "normal" }, { name: "b slice", text: "B.", size: "normal" }] } }, { answer: { slices: [{ name: "THIN", text: "A.", size: "normal" }, { name: "MORE", text: "B.", size: "normal" }] } }], "write-tests": [writeTestsStep], "write-code": [writeCodeStep], review: [pass] },
     args: "--once",
     check: (r, out) => {
       assert.equal(out.status, 0, out.stderr);
@@ -813,8 +813,8 @@ const cases = [
       assert.match(runLog, /BYPASS FIRST write-code 2: type the repair text into the warm pane build/);
       assert.match(r.git("log --format=%b -1"), new RegExp(`bypasses ${bypasses}$`, "m"), "the commit counts each BYPASS line of the run");
       const typed = r.tuios();
-      assert.ok(typed.some((a) => a[0] === "start-agent" && a.includes("HARNESS_ROLE=write-code") && a.includes("claude-sonnet-5-5")), "a fresh build pane with its role and model");
-      assert.ok(typed.some((a) => a[0] === "send-text" && a.at(-1) === "/model claude-opus-5-5"), "the warm retry runs the model of the step");
+      assert.ok(typed.some((a) => a[0] === "start-agent" && a.includes("HARNESS_ROLE=write-code") && a.includes("claude-sonnet-5-6")), "a fresh build pane with its role and model");
+      assert.ok(typed.some((a) => a[0] === "send-text" && a.at(-1) === "/model claude-opus-5-6"), "the warm retry runs the model of the step");
       assert.deepEqual(typed.filter((a) => a[0] === "respond"), [["respond", "-s", "bossylights", "-w", "id-build", "--prompt-id", "p1", "choose", "1", "--json"]], "the script answers Yes to \"Switch model?\"");
       assert.match(runLog, /the pane check stays visible: set-window --minimize gives an error: the pane cannot be minimized/);
       const scout = typed.find((a) => a[0] === "start-agent" && a[1] === "copilot");
@@ -889,11 +889,12 @@ const cases = [
     },
   },
   ...[
-    { from: "its text", items: { Harness: ["CRATE A change in a crate. Proof: `test -f impl-CRATE && test -f crates/x/oracle/data`"] }, answer: {} },
-    { from: "the answer of its test agent", items: { Workflows: ["CRATE A change in a crate that no UI path reaches."] }, answer: { answer: { status: "done", proof: "test -f impl-CRATE && test -f crates/x/oracle/data" } } },
+    { from: "its text", items: { Harness: ["CRATE A change in a crate. Proof: `cargo test -p x --test t`"] }, answer: {} },
+    { from: "the answer of its test agent", items: { Workflows: ["CRATE A change in a crate that no UI path reaches."] }, answer: { answer: { status: "done", proof: "cargo test -p x --test t" } } },
   ].map((c) => ({
     name: `an item with a proof from ${c.from} gets a module test from the test agent, needs no workflow test, the gate runs the proof, and its task.md keeps the proof`,
     items: c.items,
+    env: { STUB_CARGO: "#!/bin/sh\ntest \"$*\" = 'test -p x --test t' && test -f impl-CRATE && test -f crates/x/oracle/data\n" },
     scenario: { "size-item": [one], "write-tests": [{ files: { "crates/x/tests/t.rs": "x", "crates/x/oracle/data": "x" }, ...c.answer }], "write-code": [writeCodeStep], review: [pass] },
     args: "--once",
     check: (r, out) => {
@@ -901,9 +902,21 @@ const cases = [
       assert.equal(r.plan().CRATE, true);
       assert.equal(r.calls("write-tests"), 1, "the proof failed before the code");
       assert.ok(JSON.parse(readFileSync(join(r.root, "harness/locks.json"), "utf8"))["crates/x/oracle/data"], "the test data is locked");
-      assert.match(readFileSync(join(r.root, planItems(r.root).find((it) => it.id === "CRATE").dir, "task.md"), "utf8"), /Proof: `test -f impl-CRATE && test -f crates\/x\/oracle\/data`/);
+      assert.match(readFileSync(join(r.root, planItems(r.root).find((it) => it.id === "CRATE").dir, "task.md"), "utf8"), /Proof: `cargo test -p x --test t`/);
     },
   })),
+  {
+    name: "headless: an answer outside its schema goes back to the agent, and run.log gives the reason of a stop",
+    items: ["FIRST First workflow. (one work item)"],
+    scenario: { "write-tests": [writeTestsStep], "write-code": [{ error: "error_max_budget_usd", answer: { status: "finished" } }, writeCodeStep], review: [{ answer: { verdict: "good", findings: [] } }, pass] },
+    args: "--once",
+    check: (r, out) => {
+      assert.equal(out.status, 0, out.stderr);
+      assert.deepEqual([r.calls("write-code"), r.calls("review")], [2, 2]);
+      assert.match(readFileSync(join(r.root, "harness/out/FIRST/write-code-prompt.md"), "utf8"), /your answer does not match its schema/);
+      assert.match(readFileSync(join(r.root, "harness/out/run.log"), "utf8"), /FIRST write-code \(.*\): 0\.01 USD, stopped: error_max_budget_usd$/m);
+    },
+  },
   {
     name: "a pane whose program shows an error wakes the orchestrator with the text of the screen",
     items: ["FIRST First workflow."],
@@ -1422,6 +1435,7 @@ const steps = [
     { name: "changes the value of a check", test: lockedChecks.replace("toBe(255)", "toBe(0)"), lost: /- e2e\/workflows\/first\.spec\.ts: expect\(dmx\(1\)\)\.toBe\(255\)\n/ },
     { name: "removes a check of a Rust test", test: lockedChecks.replace("assert_eq!(frame[0], 255);\n", ""), lost: /- e2e\/workflows\/first\.spec\.ts: assert_eq!\(frame\[0\],255\)\n/ },
     { name: "changes only a locator", test: changedLocator, lost: null },
+    { name: "reads the value of a check in a new way", before: 'impl-FIRST\n"@FIRST"\n"read", expect(dmx(1)).toBe(255);\n', test: 'impl-FIRST\n"@FIRST"\n"read", expect(output(1)).toBe(255);\n', lost: null, moved: /- e2e\/workflows\/first\.spec\.ts: expect\(dmx\(1\)\)\.toBe\(255\) is now expect\(output\(1\)\)\.toBe\(255\)/ },
     { name: "changes the Rust check after #[expect]", test: lockedChecks.replace("frame[0], 255", "frame[0], 0"), lost: /- e2e\/workflows\/first\.spec\.ts: assert_eq!\(frame\[0\],255\)\n/ },
     { name: "changes a locator and rewords the reason in #[expect]", test: changedLocator.replace("a clock", "the rig clock"), lost: null },
     { name: "changes a check that the item text allows", items: ["FIRST First workflow. (the tests may change: owner, 2026-12-13)"], test: 'impl-FIRST\n"@FIRST"', lost: null },
@@ -1432,13 +1446,15 @@ const steps = [
     work: [
       { want: { phase: "scout" } },
       { want: { phase: "size-item" }, answer: { slices: [{ name: "FIRST", text: "one", size: "normal" }] } },
-      { want: { phase: "write-tests" }, files: { "e2e/workflows/first.spec.ts": lockedChecks } },
+      { want: { phase: "write-tests" }, files: { "e2e/workflows/first.spec.ts": c.before ?? lockedChecks } },
       { want: { phase: "write-code", attempt: 1 }, answer: { status: "test_wrong", tests: ["e2e/workflows/first.spec.ts"], reason: "The button Go has the name Play now." } },
       { want: { phase: "change-locked-tests", attempt: 1 }, files: { "e2e/workflows/first.spec.ts": c.test } },
       ...(c.lost ? [{ want: { phase: "change-locked-tests", attempt: 2, fresh: false }, files: { "e2e/workflows/first.spec.ts": changedLocator } }] : []),
-      { want: { phase: "write-code", worker: "Build", fresh: false } },
+      { want: { phase: "write-code", worker: "Build", fresh: false }, ...(c.moved ? { files: { "impl-FIRST": "y" } } : {}) },
+      ...(c.moved ? [{ want: { phase: "review" } }] : []),
     ],
     check: (r) => {
+      if (c.moved) assert.match(readFileSync(join(r.root, "harness/out/FIRST/review-prompt.md"), "utf8"), c.moved);
       const read = readFileSync(join(r.root, "harness/out/FIRST/change-locked-tests-prompt.md"), "utf8");
       if (c.lost) assert.match(read, new RegExp(`ERROR: you changed or removed these checks of locked tests:\n${c.lost.source}`));
       else assert.doesNotMatch(read, /ERROR/);
@@ -2255,6 +2271,32 @@ test("roads: retain a failed Rome candidate while Amsterdam proceeds, then retry
   assert.deepEqual(r.plan(), { LEVEL: true, PORT: true });
 });
 
+for (const step of ["repair-code", "change-locked-tests", "retry-from-zero"]) test(`roads: a blocked road asks on main, stops shared work, and ${step} continues it on the current main`, () => {
+  const r = roadRepo(["PATCH", "PORT"]), answered = JSON.parse(readFileSync(join(r.root, "../stub/scenario.json"), "utf8"));
+  r.file("../stub/agent.mjs", STUB);
+  r.file("../stub/scenario.json", JSON.stringify({ ...answered, "write-code": [{ files: { "ui/src/{ID}.tsx": "first try" }, answer: { status: "needs_owner", question: "May the port be 2?" } }] }));
+  const [road] = r.run("--once --item PATCH", 1), read = (dir, name) => readFileSync(join(dir, "harness/out", name), "utf8");
+  assert.deepEqual([road.status, road.candidate], ["repair", undefined]);
+  assert.match(road.why, /May the port be 2\?/);
+  assert.match(read(r.root, "QUESTIONS.md"), new RegExp(`^## PATCH \\(blocked[^]*May the port be 2\\?[^]*roads --resume PATCH ${step} --panes tuios`, "m"));
+  assert.deepEqual(r.step("status").roads.map((x) => x.item), ["PATCH"]);
+  r.run("--resume PORT " + step, 1);
+  assert.equal(r.git("rev-parse origin/main"), road.original);
+  r.file("external", "Keep this change."); r.git("add -A"); r.git("commit -qm external");
+  const base = r.git("rev-parse HEAD");
+  r.file("../stub/scenario.json", JSON.stringify(answered)); r.file("../stub/count-write-code", null);
+  const keep = join(road.path, "unrelated"); writeFileSync(keep, "Do not discard.");
+  r.run("--resume PATCH " + step, 1);
+  assert.equal(readFileSync(keep, "utf8"), "Do not discard."); rmSync(keep);
+  const [done] = r.run("--resume PATCH " + step);
+  assert.deepEqual([done.status, done.base], ["merged", base]);
+  assert.equal(r.git("show origin/main:ui/src/PATCH.tsx"), "PATCH");
+  assert.equal(r.git("show origin/main:external"), "Keep this change.");
+  assert.equal(r.calls("scout"), step === "retry-from-zero" ? 2 : 1);
+  assert.match(read(road.path, `PATCH/${step === "repair-code" ? "write-code" : "write-tests"}-prompt.md`), /Item PATCH/);
+  if (step === "change-locked-tests") assert.match(read(road.path, "PATCH/change-locked-tests-prompt.md"), /May the port be 2\?[^]*The owner allows this change\./);
+});
+
 test("roads: moving main invalidates a pass; dirty work prevents retry without loss", () => {
   const r = roadRepo(["PATCH"]), initial = r.git("rev-parse HEAD");
   r.file("../stub/advance", "1");
@@ -2302,17 +2344,16 @@ const musicNames = ["First track.mp3", "Second (mix) [2].mp3", "Third & last.mp3
 const fixtureItem = "FRAME-PROGRESS";
 const fixtureTests = ["crates/engine/tests/blackout.rs", "crates/engine/tests/commands.rs", "crates/engine/tests/plays.rs",
   "crates/engine/tests/mock/mod.rs", "crates/engine-server/tests/common/mod.rs"];
-const missingMusic = "Can you make the original audio test files available in this checkout?";
-function musicRepo({ legacy = false, music = musicNames, question = missingMusic, extra = false, redirect = false, reason = "No such file or directory (os error 2)" } = {}) {
-  const more = "crates/engine/tests/other.rs", changed = extra ? [...fixtureTests, more] : fixtureTests;
-  const edits = Object.fromEntries(changed.map((file, i) => [file, `// saved test ${i}\nassert_eq!(dmx(), ${i});\n`]));
+function musicRepo({ music = musicNames, redirect = false } = {}) {
+  const more = "crates/engine/tests/other.rs";
+  const edits = Object.fromEntries(fixtureTests.map((file, i) => [file, `// saved test ${i}\nassert_eq!(dmx(), ${i});\n`]));
   const r = makeRepo([`${fixtureItem} Check output changes. (test item)`, "NEXT Check the next output. (test item)", "LAST Check the last output. (test item)"], {
-    "write-tests": [{ files: edits }, legacy ? { answer: { status: "needs_owner", question } } : { files: { [more]: "// next check\n" } }], review: [pass],
+    "write-tests": [{ files: edits }, { files: { [more]: "// next check\n" } }], review: [pass],
   }, { HARNESS_ROOT_DIR: undefined, HARNESS_ORCHESTRATOR: undefined, HARNESS_INTEGRATION: undefined });
-  const roads = { enabled: true, count: 1, autoChecks: false, setup: legacy ? [] : ["mkdir -p node_modules && pwd >> \"$STUB_DIR/setups\""],
+  const roads = { enabled: true, count: 1, autoChecks: false, setup: ["mkdir -p node_modules && pwd >> \"$STUB_DIR/setups\""],
     items: { [fixtureItem]: { screen: "Outputs", shared: true, files: fixtureTests }, NEXT: { screen: "Outputs", files: [more] }, LAST: { screen: "Outputs", files: [more] } } };
   r.config({ daily: [0, 12], gate: ["STUB_VERIFY=full node check.mjs"], focusedTest: "STUB_VERIFY=focused node check.mjs {files}",
-    roads: legacy ? roads : { ...roads, music } });
+    roads: { ...roads, music } });
   r.file(".gitignore", "/harness/out\n/test-results\n/.once\n/.music\n/node_modules/\n");
   const source = redirect ? "../stub/tracks" : ".music";
   for (const name of [...musicNames, "Private.mp3"]) r.file(`${source}/${name}`, `fake audio: ${name}`);
@@ -2320,24 +2361,10 @@ function musicRepo({ legacy = false, music = musicNames, question = missingMusic
   const originals = { [workflow("outputs")]: `"@${fixtureItem}" "@NEXT" "@LAST"`, ...Object.fromEntries([...fixtureTests, more].map((f) => [f, "// prior test\n"])) };
   for (const [file, text] of Object.entries(originals)) r.file(file, text);
   r.file("harness/locks.json", JSON.stringify(Object.fromEntries(Object.entries(originals).map(([file, text]) => [file, createHash("sha256").update(text).digest("hex")]))));
-  // Produce the ordinary failed Rust check. The second test worker asks for the unavailable input.
-  r.file("rust.mjs", `
-    if (process.argv.some((arg) => arg.endsWith("engine-server"))) {
-      const track = ${JSON.stringify(musicNames[0])};
-      if (!existsSync(".music/" + track)) {
-        const name = "a_second_request_for_the_same_file_reads_no_file_and_a_new_change_time_hashes_again";
-        console.log("     Running tests/audio_hash.rs (target/debug/deps/audio_hash-1)\\n---- " + name + " stdout ----\\n" +
-          "thread '" + name + "' panicked at crates/engine-server/tests/audio_hash.rs:111:9:\\n" + track + ": " + ${JSON.stringify(reason)} + "\\nfailures:");
-        process.exit(101);
-      }
-      writeFileSync(process.env.STUB_DIR + "/checked", (process.env.HARNESS_INTEGRATION || "worker") + "\\n", { flag: "a" });
-    }
-  ` + RUST);
   const push = () => { r.git("add -A"); r.git("commit -qm fixture"); r.git("push -q origin main"); };
   push();
   const home = realpathSync(r.root) + "-roads", rome = join(home, "road-to-rome");
-  return { ...r, home, rome, roads, push, road: () => evidence(r, "roads.json").roads[0],
-    workerGit: (args) => r.git(`-C "${rome}" ${args}`), workerFile: (file) => join(rome, "harness/out", file) };
+  return { ...r, home, rome, push, workerGit: (args) => r.git(`-C "${rome}" ${args}`) };
 }
 
 function checkMusic(r, checkout) {
@@ -2391,258 +2418,6 @@ test("road fixtures: reject missing, redirected and out-of-scope sources before 
     assert.ok(!existsSync(join(r.rome, ".music/Private.mp3")));
   }
 });
-
-function blockedMusic(options = {}) {
-  const r = musicRepo({ legacy: true, ...options });
-  if (options.replay) prepareReplay(r);
-  // An unrelated real stash is not the blocked work, even though it has a valid object ID.
-  r.file("unrelated", "other work"); r.git("stash push -qu -m unrelated");
-  const other = r.git("rev-parse refs/stash"), original = r.git("rev-parse HEAD");
-  const blocked = r.run(`roads --once --item ${fixtureItem} --panes tuios`);
-  assert.equal(blocked.status, 1, blocked.stderr);
-  assert.deepEqual([r.road().status, r.road().candidate, r.road().original], ["repair", undefined, original]);
-  assert.equal(r.workerGit("status --porcelain"), "");
-  assert.equal(r.calls("write-tests"), 2);
-  assert.match(readFileSync(r.workerFile(`${fixtureItem}/failures-write-tests-1.txt`), "utf8"), /engine-server\/tests\/audio_hash\.rs:111/);
-  const oid = r.git("rev-parse refs/stash"), stash = r.git("stash list --format=%H");
-  assert.match(oid, /^[0-9a-f]{40}$/);
-  assert.notEqual(oid, other);
-  assert.equal(r.git(`rev-list --parents -1 ${oid}`).split(" ").length, 4);
-  assert.equal(r.git(`rev-parse ${oid}^1`), original);
-  assert.equal(r.git(`rev-parse ${oid}^2^{tree}`), r.git(`rev-parse ${original}^{tree}`));
-  assert.equal(r.git(`ls-tree -r ${oid}^3`), "");
-  // The scheduler on main now knows the allowlist. Rome still points to the original commit.
-  if (options.changedItem) r.file(`plan/open/01-0010-${fixtureItem}/task.md`, "Change the output behavior.");
-  r.config({ roads: { ...r.roads, music: musicNames } }); r.push();
-  const base = r.git("rev-parse HEAD");
-  const resume = (id = fixtureItem, object = oid) => r.run(`roads --resume-fixtures ${id} ${object} --panes tuios --once`);
-  const refused = (out) => {
-    assert.ok(out.status > 0, out.stdout);
-    assert.equal(r.git("rev-parse origin/main"), base);
-    assert.equal(r.git("stash list --format=%H"), stash);
-    assert.equal(r.road().status, "repair");
-    assert.equal(r.calls("review"), 0);
-    assert.equal(r.calls("write-tests"), 2);
-  };
-  return { ...r, oid, other, original, base, stash, resume, refused };
-}
-
-test("road fixtures: only the explicit original stash can resume the blocked test item through review and integration", () => {
-  const r = blockedMusic(), lock = "harness/locks.json", files = [...fixtureTests, lock];
-  assert.deepEqual(r.git(`diff --name-only ${r.original} ${r.oid}`).split("\n").sort(), files.slice().sort());
-  r.refused(r.run(`roads --once --item ${fixtureItem}`));
-  r.refused(r.resume("NEXT"));
-  r.refused(r.resume(fixtureItem, r.other));
-  r.refused(r.resume(fixtureItem, r.oid.slice(0, 12)));
-  const state = r.workerFile("state.json");
-  writeFileSync(state, "{}", { flag: "wx" });
-  r.refused(r.resume());
-  assert.equal(readFileSync(state, "utf8"), "{}"); rmSync(state);
-  const redirected = join(r.rome, ".music");
-  symlinkSync(join(r.root, ".music"), redirected);
-  r.refused(r.resume());
-  assert.ok(lstatSync(redirected).isSymbolicLink()); rmSync(redirected);
-  const keep = join(r.rome, "local-edit"); writeFileSync(keep, "keep");
-  r.refused(r.resume());
-  assert.equal(readFileSync(keep, "utf8"), "keep"); rmSync(keep);
-  assert.equal(r.workerGit("status --porcelain"), "");
-  const resets = () => r.workerGit("reflog --format=%gs").split("\n").filter((l) => l.startsWith("reset:"));
-  const prior = resets(), resumed = r.resume();
-  assert.equal(resumed.status, 0, resumed.stderr || resumed.stdout);
-  assert.deepEqual(resets(), prior, "recovery must not reset the worker");
-  assert.deepEqual([r.road().status, r.road().item, r.road().base], ["merged", fixtureItem, r.base]);
-  assert.deepEqual(["scout", "write-tests", "write-code", "review"].map(r.calls), [1, 2, 0, 1]);
-  assert.deepEqual(readFileSync(join(r.root, "../stub/checked"), "utf8").trim().split("\n"), ["worker", fixtureItem]);
-  assert.deepEqual(r.tuios().filter((a) => a[0] === "start-agent" && a.includes("HARNESS_ROLE=review")).map((a) => a[a.indexOf("--cwd") + 1]), [r.rome]);
-  assert.deepEqual(r.plan(), { [fixtureItem]: true, NEXT: false, LAST: false });
-  const merged = r.git("rev-parse HEAD");
-  assert.equal(r.git("rev-parse origin/main"), merged);
-  assert.equal(evidence(r, `roads/queue/${merged}.json`).candidate, r.road().candidate);
-  for (const file of files) assert.equal(r.git(`rev-parse ${merged}:${file}`), r.git(`rev-parse ${r.oid}:${file}`), file);
-  assert.equal(r.git("stash list --format=%H"), r.stash);
-  assert.equal(r.workerGit("status --porcelain"), "");
-  checkMusic(r, r.rome);
-  assert.ok(r.resume().status > 0, "a completed rescue cannot run twice");
-  assert.equal(r.calls("review"), 1);
-});
-
-for (const [name, options] of [["a different owner question", { question: "May I change the required output?" }],
-  ["an unrelated test failure", { reason: "expected 255 but received 0" }], ["an undeclared test path", { extra: true }],
-  ["a main item that is no longer test-only", { changedItem: true }], ["another branch", {}]]) {
-  test(`road fixtures: recovery refuses ${name}`, () => {
-    const r = blockedMusic(options);
-    if (name === "another branch") r.workerGit("switch -q --detach HEAD");
-    const branch = r.workerGit("branch --show-current");
-    if (name === "another branch") assert.equal(branch, "");
-    r.refused(r.resume());
-    assert.equal(r.workerGit("branch --show-current"), branch);
-    assert.equal(r.workerGit("rev-parse HEAD"), r.original);
-    assert.equal(r.workerGit("status --porcelain"), "");
-  });
-}
-
-const tickFile = "crates/engine/src/tick.rs", blackoutCase = "two_hands_and_the_latch_keep_blackout_on_the_bytes";
-const replayQuestion = "Can the lead arrange two separate harness replays on this revision with the migrated tests?";
-const challenges = [[495, "run", "tick exited"], [857, "swap", "no handoff"]].map(([line, method, why]) => ({
-  file: tickFile, name: `${tickFile}:${line}:9: replace Ticker::${method} with ()`, function: `Ticker::${method}`,
-  target: "blackout", test: blackoutCase, diagnostic: `frame 1: ${why}`,
-}));
-
-// Only the fixture's Cargo is a stub. Observe the actual file and guard at each command, not the replay receipt.
-const replayCargo = `#!/usr/bin/env node
-const { readFileSync: read, existsSync, appendFileSync } = process.getBuiltinModule("fs");
-const args = process.argv.slice(2), mode = process.env.REPLAY_CASE, dir = process.env.STUB_DIR;
-const file = ${JSON.stringify(tickFile)}, specs = ${JSON.stringify(challenges)}, test = specs[0].test;
-const source = read(file, "utf8").split("\\n"), active = [495, 857].filter(n => source[n - 1].trim() === "()");
-const guard = "harness/out/mutants-guard.json", saved = existsSync(guard) && JSON.parse(read(guard, "utf8"))[file];
-appendFileSync(dir + "/replays", JSON.stringify({ args, active, saved, cwd: process.cwd() }) + "\\n");
-if (!read("crates/engine/tests/blackout.rs", "utf8").includes(test) || read(dir + "/checked", "utf8") !== (mode === "normal" ? "worker\\n" : "worker\\nworker\\n")) process.exit(2);
-if (args[0] === "mutants") {
-  const list = specs.map(({name, function: fn}, i) => {
-    const line = [495, 857][i], change = name.split(": ")[1];
-    const diff = "--- " + file + "\\n+++ " + change + "\\n@@ -" + line + ",1 +" + line + ",1 @@\\n-" + source[line - 1] + "\\n+        ()\\n";
-    return { name, file, function: { function_name: fn }, span: { start: { line, column: 9 } }, diff };
-  });
-  if (mode === "missing") list.pop();
-  if (mode === "mismatch") list[1].function.function_name = "Ticker::other";
-  console.log(JSON.stringify(list)); process.exit(0);
-}
-const second = active[0] === 857, name = second && mode === "wrong-test" ? test + "_other" : test;
-const diagnostic = specs[Number(second)].diagnostic;
-if (second && mode === "stale") process.exit(101);
-if (second && mode === "tool-error") process.exit(124);
-console.log("     Running tests/blackout.rs (target/debug/deps/blackout-123)\\n\\nrunning 1 test");
-if (!active.length && mode !== "baseline" || second && mode === "survived") {
-  console.log("test " + name + " ... ok\\n\\ntest result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s"); process.exit(0);
-}
-const wrong = second && mode === "wrong-frame";
-if (wrong) console.log(diagnostic); // A matching line outside the failure is not evidence.
-console.log("test " + name + " ... FAILED\\n\\nfailures:\\n\\n---- " + name + " stdout ----\\n\\nthread '" + name + "' panicked at crates/engine/tests/blackout.rs:60:9:\\n" +
-  (wrong ? "frame 2: no handoff" : diagnostic) + "\\n\\nfailures:\\n    " + name + "\\n\\ntest result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s");
-process.exit(101);
-`;
-
-function prepareReplay(r) {
-  r.file(tickFile, "\n".repeat(494) + "        run();\n" + "\n".repeat(361) + "        swap();\n");
-  const scenario = JSON.parse(readFileSync(join(r.root, "../stub/scenario.json"), "utf8"));
-  scenario["write-tests"][0].files[fixtureTests[0]] += `#[test]\nfn ${blackoutCase}() {}\n`;
-  r.file("../stub/scenario.json", JSON.stringify(scenario));
-  r.push();
-}
-
-function frameCommands(r, mode) {
-  const stub = join(r.root, "../stub"), cargo = join(stub, "cargo"), trace = join(stub, "replays");
-  writeFileSync(cargo, replayCargo, { mode: 0o755 });
-  const env = { PATH: `${stub}:${process.env.PATH}`, CARGO: cargo, REPLAY_CASE: mode, STUB_FAIL_SUITE: mode === "gate" ? "1" : undefined };
-  return { env, callsMade: () => existsSync(trace) ? readFileSync(trace, "utf8").trim().split("\n").map(JSON.parse) : [] };
-}
-
-function replayRepo(mode) {
-  const r = blockedMusic({ replay: true }), files = {};
-  if (mode === "different-tree") files[fixtureTests[1]] = "other work";
-  if (mode === "stale-answer") files[`harness/out/${fixtureItem}/review-answer.json`] = JSON.stringify(pass.answer);
-  if (mode === "stale") files[`harness/out/${fixtureItem}/replay-2.log`] = `test ${blackoutCase} ... FAILED\nframe 1: no handoff\n`;
-  const question = mode === "other-question" ? replayQuestion + " May I skip a check?" : replayQuestion;
-  r.file("../stub/scenario.json", JSON.stringify({ review: [fail, mode === "reject" ? fail : pass],
-    "write-tests": [{ files, answer: { status: "needs_owner", question } }] }));
-  // Generate the second block through the normal review route, not by editing either receipt or stash.
-  const blocked = r.resume(), latest = r.git("rev-parse refs/stash"), stashes = r.git("stash list --format=%H");
-  assert.equal(blocked.status, 1, blocked.stderr);
-  assert.deepEqual([r.road().status, r.road().fixtureStash, r.road().candidate], ["repair", r.oid, undefined]);
-  assert.notEqual(latest, r.oid);
-  assert.equal(r.git(`rev-parse ${latest}^{tree}`) === r.git(`rev-parse ${r.oid}^{tree}`), mode !== "different-tree");
-  const { tries, blocks } = JSON.parse(readFileSync(r.workerFile(`${fixtureItem}/tally.json`), "utf8"));
-  assert.deepEqual([tries, blocks], [4, 2]);
-  r.roads.items[fixtureItem].replays = challenges;
-  if (mode === "pass") { r.roads.count = 2; r.roads.items.NEXT.shared = true; }
-  r.config({ roads: { ...r.roads, music: musicNames }, owner: ["LAST"] }); r.push();
-  const base = r.git("rev-parse HEAD"), { env, callsMade } = frameCommands(r, mode);
-  const resume = (oid = latest) => r.run(`roads --resume-replays ${fixtureItem} ${oid} --panes tuios --once`, env);
-  return { ...r, latest, stashes, base, resume, callsMade };
-}
-
-function restoredReplay(r) {
-  assert.equal(r.workerGit(`hash-object ${tickFile}`), r.git(`rev-parse ${r.original}:${tickFile}`));
-  assert.ok(!existsSync(r.workerFile("mutants-guard.json")));
-  assert.ok(r.git("stash list --format=%H").endsWith(r.stashes));
-  assert.deepEqual([r.calls("scout"), r.calls("write-tests"), r.calls("write-code")], [1, 3, 0]);
-}
-
-test("frame replays: current main config names exactly the two challenges", () => {
-  assert.deepEqual(JSON.parse(readFileSync(join(HERE, "config.json"), "utf8")).roads.items[fixtureItem].replays, challenges);
-});
-
-for (const enabled of [true, false]) test(`frame replays: an ordinary test item runs the pair once only when configured (${enabled})`, () => {
-  const r = musicRepo(), { env, callsMade } = frameCommands(r, "normal");
-  if (enabled) r.roads.items[fixtureItem].replays = challenges;
-  r.config({ roads: { ...r.roads, music: musicNames } }); prepareReplay(r);
-  const run = r.run(`roads --once --item ${fixtureItem}`, env);
-  assert.equal(run.status, 0, run.stderr);
-  assert.deepEqual(callsMade().filter((c) => c.args[0] === "test").map((c) => c.active), enabled ? [[], [495], [857]] : []);
-  const file = r.workerFile(`${fixtureItem}/replays.json`);
-  assert.equal(existsSync(file), enabled);
-  if (enabled) assert.equal(JSON.parse(readFileSync(file, "utf8")).stash, null);
-  else assert.deepEqual(callsMade(), []);
-});
-
-test("frame replays: only the latest identical stash gets two restored detections, a fresh review and checked integration", () => {
-  const r = replayRepo("pass");
-  for (const wrong of [r.oid, r.other, r.latest.slice(0, 12)]) assert.notEqual(r.resume(wrong).status, 0);
-  assert.deepEqual(r.callsMade(), []);
-  const result = r.resume();
-  assert.equal(result.status, 0, result.stderr);
-  const calls = r.callsMade(), tests = calls.filter((c) => c.args[0] === "test");
-  assert.deepEqual(calls.filter((c) => c.args[0] === "mutants").map((c) => c.args), [["mutants", "--list", "--json", "--diff", "--file", tickFile]]);
-  assert.deepEqual(tests.map((t) => t.active), [[], [495], [857]]);
-  for (const t of tests) {
-    assert.equal(t.cwd, r.rome);
-    assert.deepEqual(t.args, ["test", "-p", "engine", "--test", "blackout", "--", blackoutCase, "--exact"]);
-    if (t.active.length) assert.equal(t.saved, r.git(`rev-parse ${r.original}:${tickFile}`));
-  }
-  restoredReplay(r);
-  const read = (name) => readFileSync(r.workerFile(`${fixtureItem}/${name}`), "utf8");
-  const proof = JSON.parse(read("replays.json")), review = read("review-prompt.md");
-  assert.deepEqual([proof.item, proof.stash, proof.results.length], [fixtureItem, r.latest, 2]);
-  assert.match(read("replay-baseline.log"), /1 passed/);
-  for (const [i, spec] of challenges.entries()) {
-    const log = `replay-${i + 1}.log`;
-    assert.deepEqual({ ...proof.results[i], ...spec, log, restored: true, status: "caught" }, proof.results[i]);
-    assert.ok(read(log).includes(spec.diagnostic));
-    for (const value of [spec.name, spec.diagnostic, `blackout::${blackoutCase}`, "replays.json"]) assert.ok(review.includes(value), value);
-  }
-  assert.match(review, /restored/i);
-  assert.equal(r.tuios().filter((a) => a[0] === "start-agent" && a.includes("HARNESS_ROLE=review")).length, 2);
-  assert.equal(r.calls("review"), 2);
-  assert.deepEqual(readFileSync(join(r.root, "../stub/checked"), "utf8").trim().split("\n"), ["worker", "worker", fixtureItem]);
-  assert.deepEqual([r.road().status, r.road().base, r.git("rev-parse origin/main")], ["merged", r.base, r.road().commit]);
-  assert.equal(r.git("stash list --format=%H"), r.stashes);
-  assert.equal(r.workerGit("status --porcelain"), "");
-  assert.notEqual(r.resume().status, 0);
-  assert.equal(r.callsMade().length, calls.length);
-  assert.deepEqual(evidence(r, "roads.json").roads.map((x) => x.item), [fixtureItem]);
-  for (const file of [...fixtureTests, "harness/locks.json"]) assert.equal(r.git(`rev-parse HEAD:${file}`), r.git(`rev-parse ${r.latest}:${file}`));
-  // Only the next ordinary dispatch can use the unused road for the next shared item.
-  r.file("../stub/scenario.json", JSON.stringify({ "write-tests": [{ files: { "crates/engine/tests/other.rs": "// next check\n" } }], review: [pass] }));
-  const next = r.run("roads --once");
-  assert.equal(next.status, 0, next.stderr);
-  assert.deepEqual(evidence(r, "roads.json").roads.map(({ branch, item, status }) => [branch, item, status]),
-    [["road-to-rome", fixtureItem, "merged"], ["road-to-amsterdam", "NEXT", "merged"]]);
-});
-
-for (const mode of ["different-tree", "other-question", "stale-answer", "gate", "baseline", "missing", "mismatch", "stale", "tool-error", "survived", "wrong-test", "wrong-frame", "reject"]) {
-  test(`frame replays: stop without a merge or another test writer on ${mode}`, () => {
-    const r = replayRepo(mode), out = r.resume();
-    assert.notEqual(out.status, 0, out.stdout);
-    assert.equal(r.git("rev-parse HEAD"), r.base);
-    assert.equal(r.git("rev-parse origin/main"), r.base);
-    assert.equal(r.calls("review"), mode === "reject" ? 2 : 1);
-    const calls = r.callsMade();
-    if (["different-tree", "other-question", "stale-answer", "gate"].includes(mode)) assert.deepEqual(calls, []);
-    else if (["missing", "mismatch"].includes(mode)) assert.ok(calls.some((c) => c.args[0] === "mutants"));
-    else assert.deepEqual(calls.filter((c) => c.args[0] === "test").map((c) => c.active), mode === "baseline" ? [[]] : [[], [495], [857]]);
-    restoredReplay(r);
-  });
-}
 
 test("steps: the harness waits for the items of a different session", () => {
   const r = makeRepo({ Cuts: ["CUT A cut."], Harness: ["TOOL A harness tool."] }, {});
@@ -2708,7 +2483,7 @@ function startChange(r, source = "mutant flip\n", shared) {
 
 test("split: failed docs checks neither certify nor push the split", () => {
   const r = makeRepo(["FIRST Large workflow."], {
-    "size-item": [{ answer: { slices: [{ name: "THIN", text: "Thin slice." }, { name: "MORE", text: "Second slice." }] } }],
+    "size-item": [{ answer: { slices: [{ name: "THIN", text: "Thin slice.", size: "normal" }, { name: "MORE", text: "Second slice.", size: "normal" }] } }],
   });
   const remote = () => r.git("ls-remote origin refs/heads/main"), before = remote(), original = r.git("rev-parse HEAD^{tree}");
   assert.ok(before.startsWith(r.git("rev-parse HEAD")));
