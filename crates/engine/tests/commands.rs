@@ -15,7 +15,7 @@ use std::sync::{Arc, mpsc};
 use std::time::Duration;
 
 /// An engine with two universes and one mock output that takes both, at 60 a second.
-fn start() -> (Engine, Sender, Arc<Heard>) {
+fn start_running() -> (Engine, Sender, Arc<Heard>) {
     let (engine, mut sender) =
         Engine::start(Universes::new(2).unwrap()).expect("the tick thread starts");
     let heard = mock::attach(&mut sender, engine.universes(), 1, run(1, 2), Rate::Sixty);
@@ -71,16 +71,18 @@ fn a_command_reaches_the_frame_and_the_state() {
         ),
     ];
     for (commands, universe, address, held, out) in cases {
-        let (mut engine, mut sender, first) = start();
+        let (mut desk, mut sender) = mock::single_output(Universes::new(2).unwrap());
+        desk.step(&sender); // Attach before the commands.
         for command in &commands {
             assert_eq!(sender.send(*command), Ok(()), "{command:?}");
         }
-        first.took_everything_sent(&mut engine, &sender);
-        assert_eq!(first.level(universe, address), out, "{commands:?} out");
-        let picture = engine.fresh().unwrap();
+        let frame = desk.step(&sender);
+        assert_eq!(frame.dmx.level(universe, address), out, "{commands:?} out");
+        let picture = frame.picture;
         let level = picture.universes()[usize::from(universe - 1)].0[usize::from(address - 1)];
         assert_eq!(level, held, "{commands:?} held");
         assert!(picture.send_to_frame_p95().is_some(), "the send was timed");
+        desk.step(&sender); // Check the receipt for these commands.
     }
 }
 
@@ -94,8 +96,8 @@ fn a_command_that_cannot_be_right_is_refused_and_changes_nothing() {
         (set(1, 0, 9), Refusal::NoSuchAddress),
         (set(1, 513, 9), Refusal::NoSuchAddress),
     ];
-    let (mut engine, mut sender, _first) = start();
-    let before = engine.fresh().unwrap().performance();
+    let (mut desk, mut sender) = mock::single_output(Universes::new(2).unwrap());
+    let before = desk.step(&sender).picture.performance();
     for (command, reason) in cases {
         assert_eq!(
             sender.send(command),
@@ -103,7 +105,7 @@ fn a_command_that_cannot_be_right_is_refused_and_changes_nothing() {
             "{command:?}"
         );
     }
-    let picture = engine.fresh().unwrap();
+    let picture = desk.step(&sender).picture;
     assert_eq!(picture.universes(), [Levels::ZERO; 2]);
     assert!(!picture.blackout());
     assert_eq!(picture.output(output(2)), None, "no second output");
@@ -136,7 +138,7 @@ fn outputs_are_attached_changed_and_removed() {
         (vec![Step::Remove], None),
     ];
     for (steps, rate) in cases {
-        let (mut engine, mut sender, _first) = start();
+        let (mut engine, mut sender, _first) = start_running();
         let mut heard = None;
         for step in &steps {
             match *step {

@@ -5,7 +5,7 @@
 
 #![allow(dead_code, reason = "each test binary uses only part of it")]
 
-use engine::{Engine, Sender, Wakes};
+use engine::{Engine, Sender, Snapshot, Wakes};
 use engine_core::health::HealthSample;
 use engine_core::{ADDRESSES, Outcome, OutputNumber, Rate, RunNumbers, Status, Universes};
 use outputs::Device;
@@ -53,30 +53,9 @@ impl Heard {
         kept.then(|| self.lit[(n % HISTORY as u64) as usize].load(Ordering::Relaxed))
     }
 
-    /// Step a held clock with this device as the only output. The first frame is due
-    /// on attachment. Each later wake serves this output.
-    #[track_caller]
-    pub fn next_frame(&self, engine: &mut Engine, sender: &Sender, wakes: &Wakes) {
-        let before = engine.latest(); // Request the picture before the wake.
-        let frame = before.frame() + 1;
-        let handed = before.handed(self.output) + 1;
-        let written = self.frames() + 1;
-        let sent = sender.sent();
-
-        // The tick publishes the picture before it waits for the next wake.
-        wakes.wake().unwrap();
-        let picture = engine.latest();
-        assert_eq!(picture.frame(), frame, "missing snapshot");
-        assert_eq!(picture.applied(), sent, "frame {frame}: pending commands");
-        assert_eq!(
-            picture.handed(self.output),
-            handed,
-            "frame {frame}: no handoff"
-        );
-
-        // The output can finish a frame without a call to Device::take.
-        wakes.written().unwrap();
-        assert_eq!(self.frames(), written, "frame {frame}: no DMX");
+    /// The first `N` channels the device took.
+    pub fn first<const N: usize>(&self) -> [u8; N] {
+        std::array::from_fn(|at| self.levels[at].load(Ordering::Relaxed))
     }
 
     /// Waits until two more frames arrived: the one that may have been computed while
@@ -100,6 +79,100 @@ impl Heard {
                 && sample.press.summary().map_or(0, |press| press.count) + sample.press_missing
                     >= presses
         });
+    }
+}
+
+/// One accepting output on a clock held from the start. Its attachment never changes.
+pub struct SingleOutput {
+    pub engine: Engine,
+    wakes: Wakes,
+    heard: Arc<Heard>,
+}
+
+/// Both views stay fixed until the next step.
+pub struct Frame<'a> {
+    pub picture: &'a Snapshot,
+    pub dmx: &'a Heard,
+}
+
+pub fn single_output(universes: Universes) -> (SingleOutput, Sender) {
+    let (engine, mut sender, wakes) =
+        Engine::start_virtual(universes, Box::new(outputs::open)).unwrap();
+    let run = RunNumbers {
+        first: 1,
+        count: universes.count(),
+    };
+    let heard = attach(&mut sender, universes, 1, run, Rate::Sixty);
+    (
+        SingleOutput {
+            engine,
+            wakes,
+            heard,
+        },
+        sender,
+    )
+}
+
+impl SingleOutput {
+    /// The first frame is due on attachment. Each later wake serves this output.
+    #[track_caller]
+    pub fn step(&mut self, sender: &Sender) -> Frame<'_> {
+        let output = self.heard.output;
+        let before = self.engine.latest(); // Request the picture before the wake.
+        let frame = before.frame() + 1;
+        let handed = before.handed(output);
+        let written = self.heard.frames();
+        let sent = sender.sent();
+        // Only commands after attachment are presses. The first wake has no receipt.
+        let presses = before
+            .applied()
+            .saturating_sub(self.heard.attached.load(Ordering::Acquire));
+
+        let at = self.wakes.wake().unwrap_or_else(|error| {
+            panic!("frame {frame}: tick exited before the snapshot: {error}")
+        });
+        let picture = self.engine.latest();
+        assert_eq!(picture.frame(), frame, "frame {frame}: missing snapshot");
+        assert_eq!(picture.now(), at, "frame {frame}: wrong virtual time");
+        assert_eq!(picture.applied(), sent, "frame {frame}: pending commands");
+        assert_eq!(
+            picture.handed(output),
+            handed + 1,
+            "frame {frame}: no handoff"
+        );
+
+        // The device queues its receipt before it signals completion. This wake
+        // must count the previous frame, not the commands in the new one.
+        let counters = picture.output(output).unwrap().counters;
+        assert_eq!(
+            counters.accepted, written,
+            "frame {frame}: missing previous receipt"
+        );
+        let mut health = HealthSample::new(at, 0, Status::NotFound);
+        assert!(
+            picture.health_sample(output, &mut health),
+            "frame {frame}: no output health"
+        );
+        assert_eq!(health.press_missing, 0, "frame {frame}: missing presses");
+        assert_eq!(
+            health.press.summary().map_or(0, |s| s.count),
+            presses,
+            "frame {frame}: wrong press count for the previous receipt"
+        );
+
+        // The output can finish a frame without a call to Device::take.
+        self.wakes
+            .written()
+            .unwrap_or_else(|error| panic!("frame {frame}: tick exited before delivery: {error}"));
+        assert_eq!(
+            self.heard.frames(),
+            written + 1,
+            "frame {frame}: no DMX delivery"
+        );
+        Frame {
+            picture,
+            dmx: &self.heard,
+        }
     }
 }
 

@@ -139,6 +139,11 @@ fn answer_first_ask(end: &mut TTYPort, stop: &AtomicBool, settings: [u8; 3]) {
 /// The API's defaults (API p.3): break 9, mark after break 1, rate 40.
 pub const DEFAULTS: [u8; 3] = [9, 1, 40];
 
+/// A setup error is not a lost adapter. Report it before the device waits for settings.
+fn fake_serial_pair() -> (TTYPort, TTYPort) {
+    TTYPort::pair().expect("cannot create the fake serial pair for the DMX USB Pro")
+}
+
 /// A fake serial port for the adapter: `listen` reads its other end into `heard`, or
 /// nobody reads. Its first pseudo terminal is made now: the system makes them one at a
 /// time, and under load that takes seconds, which no API answer may wait for.
@@ -152,9 +157,9 @@ pub fn find_answering(
     stop: Arc<AtomicBool>,
     answers: Option<[u8; 3]>,
 ) -> Find {
-    let mut first = Some(TTYPort::pair());
+    let mut first = Some(fake_serial_pair());
     Box::new(move || {
-        let (mut end, port) = first.take().unwrap_or_else(TTYPort::pair)?;
+        let (mut end, port) = first.take().unwrap_or_else(fake_serial_pair);
         never_wait(&port)?;
         end.set_timeout(Duration::from_millis(20))?;
         let (heard, stop) = (heard.clone(), Arc::clone(&stop));
@@ -219,7 +224,7 @@ pub struct ExclusiveDmx {
 
 impl ExclusiveDmx {
     pub fn new() -> (Open, Self) {
-        let (mut end, port) = TTYPort::pair().unwrap();
+        let (mut end, port) = fake_serial_pair();
         let path = port.name().unwrap();
         drop(port);
         end.set_timeout(Duration::from_millis(20)).unwrap();
