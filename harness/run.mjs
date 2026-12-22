@@ -10,7 +10,7 @@
 //     node harness/run.mjs check-answer                  check the step, then the next step or the result
 //   Headless: the script starts one `claude -p` call for each step.
 //     node harness/run.mjs roads [--once] [--panes tuios] [--item ID | --retry ID]   opt-in, one scheduler on main
-//     node harness/run.mjs roads --resume ID change-locked-tests|repair-code|retry-from-zero [--panes tuios]   the answer to a blocked road
+//     node harness/run.mjs roads --resume ID continue|change-locked-tests|repair-code|retry-from-zero [--panes tuios]   an open step, or the answer to a blocked road
 //     node harness/run.mjs build-plan [--once] [--item W5]
 //   Panes: workers in TUIOS panes do the steps. A receipt that needs a decision goes to harness/out/wake.json, with exit code 4.
 //     node harness/run.mjs build-plan --panes tuios [--once] [--item W5]
@@ -68,11 +68,14 @@ const NON_FUNCTIONAL = ["A test checks only the functional change. It must not c
   "Use the virtual clock (the fixture `clock`) and deltas: advance the clock, then compare the value with the value before."].join("\n");
 // One checkout (ONE-CHECKOUT): each prompt of a worker and of the scout gets this rule.
 const road = process.env.HARNESS_ROAD ? JSON.parse(process.env.HARNESS_ROAD) : null;
-const ONE_CHECKOUT = [
-  "- Do not commit, push, stash or reset. Do not switch branches or access another checkout.",
-  "- Do not edit `plan/`, `.claude/` or the harness. Use `harness/out/` for the answer and any other files your role permits there.",
-  "- Make no worktree, no branch, no copy of the repository, no copy of a file to read, and no target folder (`CARGO_TARGET_DIR`) or session folder of your own.",
-  "- For scratch and build output, if your role permits it, write only in `harness/out/` and in the shared `target/`."].join("\n");
+const ONE_CHECKOUT = "Stay in this checkout. The harness owns Git, `plan/`, `.claude/` and `harness/`. If your role writes files, put scratch files in `harness/out/` and build output in the shared `target/`. Make no copies.";
+// The order of the design parts (axiomatic design). DECISIONS.md has the decision.
+const DESIGN_ORDER = "Keep the design order: outputs and beat clock, rig, modifiers, frame mixer, programmer, palettes, show content, playback, then monitoring and show file. A later part must not change what an earlier one does.";
+// What a worker does with an open point, and the language of its texts.
+const OPEN_POINTS = ["For a small gap in one view, do as MagicQ does, then as QLC+ does. Record the choice in `decisions/` with the next free A number.",
+  "For a change of scope, a new feature, a new key term or a conflict, stop with \"needs_owner\": one question and your recommendation.",
+  "Text in the UI and questions to the owner follow ASD-STE100. UI text uses only `GLOSSARY.md` terms. Add a new term there first.",
+  "Keep \"notes\" to two sentences, because they go into the commit."].join("\n");
 const TESTS = /^(e2e\/|crates\/[^/]+\/(tests|oracle)\/)/;
 const COMMENT = /^\s*(\/\/|\/\*|\*)/;
 // `.elapsed()` is the Rust call on an Instant. The word alone is also a name of the OS2L protocol: `get_time elapsed absolute`.
@@ -318,19 +321,24 @@ const clauses = (text) => [...text.matchAll(/\(([^()]*)\)/g)].flatMap((m) => m[1
 /** The marks of the clauses, for example "Q59", "M 20" or "A 50", as "Q59", "M20" and "A50". */
 const marks = (list) => new Set(list.flatMap((c) => [...c.matchAll(/(?<![A-Za-z0-9])([QMA]) ?(\d+)(?!\d)/g)].map((x) => x[1] + x[2])));
 
-/** The newest entry of the handover log: the last "###" entry of the section "Handover log". */
 
-/** The context that the script writes into each prompt, so that the agent does not read it again. */
-export function fixedContext({ phase, text, handover, decisions, log, glossary, scout }) {
+/** The glossary rows whose term the item uses, and the words that must not be in the UI. */
+function terms(glossary, text) {
+  const [table, banned = ""] = glossary.split(/^(?=## Words that must not be in the UI)/m), lower = text.toLowerCase();
+  const used = (term) => new RegExp(`(?<![\\w-])${term.toLowerCase().replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}s?(?![\\w-])`).test(lower);
+  const rows = table.split("\n").filter((l) => /^\| (?!Term \|)/.test(l)).map((l) => l.split("|").map((x) => x.trim())).filter(([, term]) => used(term));
+  return [rows.map(([, term, meaning]) => `- ${term}: ${meaning}`).join("\n"), banned.trim()].filter(Boolean).join("\n\n");
+}
+
+/** The context that the script writes into each prompt, so that the agent does not search for it: only what the item names. */
+export function fixedContext({ phase, text, decisions, glossary, scout }) {
   // An item names a decision at the start of a clause: "(Q40, M27)", "(owner, 2026-12-11; Q43)". "(drafts Q1 to Q3 of `FSM.md`)" and "(D3-A4)" name marks of other files.
   const want = marks(clauses(text).filter((c) => /^\s*[QMA] ?\d/.test(c)));
   const lines = decisions.split("\n").filter((line) => [...marks(clauses(line))].some((x) => want.has(x)));
+  const words = ["write-tests", "change-locked-tests", "write-code", "repair-gate", "review"].includes(phase) ? terms(glossary, text) : "";
   return [
-    "## Context", "", "The context below is current. Read more only when you need it.", "",
-    "### The decisions that the item names", "", lines.join("\n") || "none", "",
-    "### The newest entry of the handover log", "", handover, "",
-    "### `git log --oneline -8`", "", log.trim(), "",
-    ...(["write-tests", "change-locked-tests", "write-code", "repair-gate", "review"].includes(phase) && glossary ? ["### `GLOSSARY.md`", "", glossary.trim(), ""] : []),
+    ...(lines.length ? ["### The decisions that the item names", "", lines.join("\n"), ""] : []),
+    ...(words ? ["### Its terms in `GLOSSARY.md`", "", words, ""] : []),
     ...(["size-item", "write-tests", "write-code"].includes(phase) && scout ? ["### The report of the scout", "", scout.trim(), ""] : []),
   ].join("\n");
 }
@@ -550,10 +558,6 @@ const MODEL_IDS = { opus: "claude-opus-5-6", sonnet: "claude-sonnet-5-6" };
 /** True when a model of harness/config.json runs in the GitHub Copilot CLI; a Claude model runs in Claude Code. */
 const inCopilot = (model) => !(model in MODEL_IDS) && !String(model).startsWith("claude-");
 const SCHEMA = { scout: "work", "size-item": "size-item", review: "review", "write-tests": "work", "change-locked-tests": "work", "write-code": "write-code", "repair-gate": "work" };
-const PARALLEL = ["Work fast. Use parallel agents inside this job.",
-  "- Start read-only agents to search the code, each with one question.",
-  "- When the item has parts that do not touch the same files, for example the engine and the UI, agree the interface between them first. Then start one agent for each part at the same time.",
-  "- You do the integration and you run the tests. Tell each agent to report a failure plainly."].join("\n");
 
 /** Freehand writes the answer with Bash. Check the types and constraints used in harness/schemas/ before check-answer. */
 function matches(value, schema) {
@@ -760,13 +764,12 @@ function makeHarness(root, job = road) {
     const schema = read(`harness/schemas/${SCHEMA[s.phase]}.json`).trim();
     const scope = s.phase === "review" && s.verification?.scope;
     const verification = ["focused", "full"].includes(scope) ? `The ${scope} test run passed.` : "No test run is recorded for this review.";
-    const vars = { VERIFICATION: verification, ID: id, TEXT: s.item.text, PARALLEL: config.parallelAgents ? PARALLEL : "", FILES: (s.files ?? []).join(", ") || "none", FEEDBACK: s.feedback, DIFF: `harness/out/${id}/diff.patch`, DECISIONS: decisionLines(s.decisions), NON_FUNCTIONAL,
+    const vars = { VERIFICATION: verification, ID: id, TEXT: s.item.text, OPEN_POINTS, DESIGN_ORDER, FILES: (s.files ?? []).join(", ") || "none", FEEDBACK: s.feedback, DIFF: `harness/out/${id}/diff.patch`, DECISIONS: decisionLines(s.decisions), NON_FUNCTIONAL,
       ONE_CHECKOUT: `${assignment(id, s.phase)}\n${ONE_CHECKOUT}` };
     let prompt = read(`harness/prompts/${s.phase}.md`);
     for (const [key, value] of Object.entries(vars)) prompt = prompt.replaceAll(`{${key}}`, value);
     const scout = join(dir, "scout.md");
-    prompt += `\n${fixedContext({ phase: s.phase, text: s.item.text, handover: plan.newestHandover(root), decisions: decisionsText(),
-      log: git("log --oneline -8").out, glossary: has("GLOSSARY.md") ? read("GLOSSARY.md") : "", scout: existsSync(scout) ? readFileSync(scout, "utf8") : "" })}`;
+    prompt += `\n${fixedContext({ phase: s.phase, text: s.item.text, decisions: decisionsText(), glossary: has("GLOSSARY.md") ? read("GLOSSARY.md") : "", scout: existsSync(scout) ? readFileSync(scout, "utf8") : "" })}`;
     prompt += `\nYour answer\nWrite one JSON object to the file \`${answer}\`. It must match this schema:\n${schema}\n`;
     if (config.ultracode.includes(s.phase)) prompt = `ultracode\n\n${prompt}`;
     writeFileSync(join(dir, `${s.phase}-prompt.md`), prompt);

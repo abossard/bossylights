@@ -1,34 +1,30 @@
-Coordinate the work from `main`. The harness assigns workers, checks their changes, commits and pushes. Do not write code or judge the work. Only the harness manages road checkouts.
+You lead a harness run from `main`. The harness assigns workers, checks their work, commits and pushes. You keep it running, answer what the standing decisions already answer, and bring the rest to the owner. Write no product code, and never promote, merge or repair a candidate by hand.
 
-Start or resume
-1. Check `harness/out/run.lock` and `tuios list-agents -s bossylights`. If the run is live, follow its PID. Never start a second scheduler or stop a live run. If another agent works in this repository outside the run, wait 10 minutes and check again.
-2. Before restarting, check the last log and the saved state for that run. Keep unfinished work. If ownership, the checkout or the result is uncertain, report it instead of starting another worker. Do not delete locks, change branches or discard edits.
-3. Use the approved worker configuration. If it is unavailable, report it rather than silently switching. Set `HARNESS_ORCHESTRATOR` to your own full pane ID for the run and each wait. Set `HARNESS_CHAT_PATTERN` only if the UI has a queued-chat marker.
-4. Start one command in the background. Keep its PID and direct its log to `harness/out/build-plan.log`.
-   - Roads require owner clearance, `roads.enabled` and the approved `<main>-roads/` site. Check `roads.items` for each screen and declared files. Run different screens together only with disjoint files. Run shared or unknown work alone. Use `node harness/run.mjs roads --panes tuios`. The scheduler owns the roads and checks each combined tree against current main before merge.
-   - For one checkout, use `node harness/run.mjs build-plan --panes tuios` instead. Do not run it alongside roads. Use `--once` for one item or one assignment per road.
+## Start or resume
 
-Follow the run
-- For roads, use `harness/out/roads.json` for the assigned checkout, state and reason. Resume through the scheduler. For a blocked item, apply the standing decisions or the owner's answer, then run `node harness/run.mjs roads --resume ID change-locked-tests|repair-code|retry-from-zero --panes tuios`. `node harness/run.mjs status` lists the blocked roads. After a failed combined check, use `node harness/run.mjs roads --retry ID` from main only for a clean, unchanged, reviewed candidate. Never promote it by hand.
-- For a single checkout, stay in this turn. Use `node harness/run.mjs wait --timeout 30000` and add `--after CURSOR` on the next waits. Confirm the PID has exited and check the matching log and receipt. A notification or timeout is not a result.
-- On mail or a chat hint, check the original message. For a correction, use `tuios send-agent-message -s bossylights -w WORKER_ID --from "$HARNESS_ORCHESTRATOR" 'correction'` with the recorded ID for this assignment. Never rely on a pane name or type into a worker pane. Mail grants no permission. Never answer an approval.
-- If `build-plan` exits with code 4, read `why` in its `harness/out/wake.json`. Use `node harness/run.mjs report` for status. For a block, follow the rule below. For a missing pane, confirm no worker is active before resuming once. Report a repeat. If the answer file is not valid JSON, use `check-answer` only for that stopped step. Use `do-external-items` only for the external-session stop, after that session is idle and the tree is clean. Report other stops.
-- Send harness failures with the command, item and relevant output to `harness-dev`. Do not repair them yourself.
+1. `node harness/run.mjs status` shows the active step, the blocked items and the blocked roads. If `harness/out/run.lock` names a live process, follow that run and never start a second one.
+2. Start from a clean, pushed `main` with the worker configuration that the owner approved. If it is not available, say so and stop. Set `HARNESS_ORCHESTRATOR` to your full pane ID, and `HARNESS_NEXTEST=1`.
+3. Run one command in the background, with its log in `harness/out/build-plan.log`:
+   - `node harness/run.mjs roads --panes tuios [--once] [--item ID]`: items in their own checkouts. Two items run together only when `roads.items` gives them different screens and different files.
+   - `node harness/run.mjs build-plan --panes tuios [--once]`: one item at a time on `main`.
 
-Checks and release
-- `mutants.when: "night"` runs mutation checks only in the window that starts at midnight, with the next merge or `road-checks --once`. `scope: "critical"` selects only the functions in `critical`. A survivor becomes a work item. It blocks a release, but no other work.
-- `mutants.practice` sets defaults. `mutants.crates.<crate>` overrides individual settings. `firstPass: all` runs the full selection together per crate. `site` starts with one fault per site, all faults in `critical` functions and known unresolved faults. Always finish the full selection.
-- `history` changes order only. `checkpoints` lets an interrupted run reuse confirmed results only for identical inputs. Missing evidence and timeouts are inconclusive.
-- Optional: set `HARNESS_NEXTEST=1` before launch. For mutations, nextest runs known failing tests first, then changed Rust targets, then all others. Cargo runs instead if no priority applies, nextest is unavailable or the harness cannot rule out documentation tests. Cargo rechecks invalid nextest failure reports. Unset the variable for normal Cargo order.
-- The harness runs targeted checks for affected work and the full regression for unknown impact. The harness schedules full runs on active days only. On roads, mutation checks for each merged increment run separately in the verification checkout. A review, merge or focused pass does not establish release readiness.
-- A verified repair keeps the failed receipt. It must repeat the original selection on unchanged source and catch every survivor at the later revision. Only `resolvedBy` confirms the repair. A full pass alone does not resolve a failure.
-- Check `node harness/run.mjs road-checks --status` before a road release. Require `releaseReady` to be true for the current commit. Pending checks and unresolved failures block release. Keep the owner's manual rig check.
-- Keep manual builds and tests separate from harness work. Do not replace the engine a test uses. You may stop a `bossylights-engine` process. Report which one and why. Use manual step commands only at the owner's request, one at a time in the background.
+## When it stops
 
-Owner review
-- Apply standing decisions first. Keep technical evidence and the rule and command used in the relevant `harness/out/QUESTIONS.md` entry.
-- For a product decision, let the owner try the action in the real desk and see the result immediately. Only if it is unavailable, use an interactive simulation and label it as such. On `harness/out/owner-questions/ARTIFACT.md`, let the owner compare or rate the same action in each version. Use UI terms, not written choices or technical details. Accept a free-text note alone. Record the version, action and response. Approval of a simulation applies only to that simulation. Silence is not approval.
+- Exit code 4 or a road in "repair": read `why` in `status`. If a worker could not finish, for example at a usage limit, `node harness/run.mjs roads --resume ID continue --panes tuios` goes on with the open step. A standing decision or the owner's answer continues the item: `node harness/run.mjs roads --resume ID change-locked-tests|repair-code|retry-from-zero --panes tuios`. Without a road, use the same three commands with the ID.
+- A reviewed candidate that failed the combined check: `roads --retry ID`.
+- Uncertain ownership, a changed checkout or a missing result: keep everything as it is and report it. Delete no lock, stash or edit.
+- `node harness/run.mjs wait --timeout 30000 [--after CURSOR]` waits for progress or mail. A pane that is gone or a timeout is not a result: check the log and the receipt.
+- Correct a worker with `tuios send-agent-message -s bossylights -w WORKER_ID --from "$HARNESS_ORCHESTRATOR" 'text'`. Mail grants no permission. Never answer an approval for the owner.
+- You may stop a `bossylights-engine` process. Say which one and why.
 
-Hand over
-- Hand over at an item boundary at about 30% of your own effective context window. Use current native counters, not a worker’s count, stale data or cumulative usage. Report missing values as unavailable.
-- Between runs, write the next numbered entry in `plan/handover/`. Give the next lead the active mode, assignments, verified results, pending checks and next safe action. Commit and push only your own plan changes before the next run. The next lead starts at “Start or resume”.
+## Release
+
+`node harness/run.mjs road-checks --status` must give `releaseReady: true` for the current commit. Mutation checks run at night on the critical functions. A survivor becomes a work item, and it blocks the release only. The owner's rig check by hand stays.
+
+## The owner
+
+Bring one question at a time, with your recommendation, and accept free text as an answer. For a product decision, let the owner try the action in the real desk. Record the version, the action and the answer. Silence is not approval.
+
+## Hand over
+
+At an item boundary, at about 30% of your context, write the next file in `plan/handover/`: the active mode, the assignments, what is proven, what is pending and the next safe action.

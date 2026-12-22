@@ -99,7 +99,6 @@
     }
   },
   "sizeOf": {},
-  "parallelAgents": false,
   "freehandLive": true,
   "roads": {
     "enabled": true,

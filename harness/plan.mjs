@@ -88,13 +88,6 @@ export function headItem(root, id) {
   return { id, parent: top ? parse(top)[4] : null, text: execFileSync("git", ["-C", root, "show", `HEAD:${own}`], { encoding: "utf8" }).trim().replace(/\s*\n\s*/g, " ") };
 }
 
-/** The newest entry of the handover log, or "none". */
-export function newestHandover(root) {
-  const dir = join(root, "plan/handover");
-  const last = existsSync(dir) ? readdirSync(dir).filter((f) => f.endsWith(".md")).sort().at(-1) : null;
-  return last ? readFileSync(join(dir, last), "utf8").trim() : "none";
-}
-
 /** The folders in plan/ that are not a state, a phase, an item, sections or handover. */
 export function strange(root) {
   const top = dirs(join(root, "plan")).filter((d) => ![...STATES, "_process", "sections", "handover"].includes(d)).map((d) => `plan/${d}`);

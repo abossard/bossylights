@@ -152,7 +152,7 @@ export async function runRoads(root, h, args, nextItem, makeHarness) {
   const want = value("--item"), retry = value("--retry"), resume = value("--resume"), panes = args.includes("--panes");
   if (!Number.isSafeInteger(count) || count < 1 || !config.push || config.push.branch !== "main" || !/^[\w][\w.-]*$/.test(config.push.remote)
     || [want, retry, resume].filter(Boolean).length > 1
-    || !args.join(" ").match(/^(?:(?:--once|--panes tuios|--(?:item|retry) [A-Z0-9-]+|--resume [A-Z0-9-]+ (?:change-locked-tests|repair-code|retry-from-zero))(?: |$))*$/)
+    || !args.join(" ").match(/^(?:(?:--once|--panes tuios|--(?:item|retry) [A-Z0-9-]+|--resume [A-Z0-9-]+ (?:continue|change-locked-tests|repair-code|retry-from-zero))(?: |$))*$/)
     || (process.env.HARNESS_FREEHAND_MODEL !== undefined && !panes && !retry)) return 2;
   root = realpathSync(root);
   check(lstatSync(join(root, ".git")).isDirectory() && git(root, "rev-parse", "--absolute-git-dir") === join(root, ".git"), "Start roads from the main checkout.");
@@ -302,7 +302,8 @@ export async function runRoads(root, h, args, nextItem, makeHarness) {
     // A blocked item asks its question in its own checkout. The owner reads the list of main.
     const progress = out(r.path, "progress.json"), blocked = existsSync(progress) && json(progress).blocked.includes(r.item);
     if (blocked) h.addQuestion(read(out(r.path, "QUESTIONS.md")).split(/^(?=## )/m).at(-1));
-    update(r, "repair", { why: blocked ? read(out(r.path, `${r.item}/BLOCKED.md`)).split("\n\n").slice(1).join("\n\n").trim() : e.message });
+    const wake = e.message.endsWith(" exited 4.") && json(out(r.path, "wake.json")).why;
+    update(r, "repair", { why: blocked ? read(out(r.path, `${r.item}/BLOCKED.md`)).split("\n\n").slice(1).join("\n\n").trim() : wake || e.message });
   }
   // A crash never authorizes another worker. Recover a complete receipt or keep the checkout for repair.
   for (const r of roads) {
@@ -326,18 +327,25 @@ export async function runRoads(root, h, args, nextItem, makeHarness) {
     const r = roads.find((r) => r.item === resume && r.status === "repair" && !r.candidate);
     check(r, `No blocked work to resume for ${resume}.`);
     owned(root, r);
-    clean(r.path, r.branch, r.original);
-    const original = rev(root), item = plan.items(root).find((it) => it.id === resume);
+    const step = args[args.indexOf("--resume") + 2], open = !!entry(out(r.path, "state.json"));
+    check(open === (step === "continue"), open ? `A step of ${resume} is open. Use continue.` : `No step of ${resume} is open.`);
+    const original = open ? r.original : rev(root), item = plan.items(root).find((it) => it.id === resume);
     check(item && !item.done, `Not open: ${resume}.`);
-    git(r.path, "merge", "--ff-only", "--no-overwrite-ignore", original);
+    // An open step keeps its checkout, its work and its briefs as they are.
+    if (open) check(branch(r.path) === r.branch && rev(r.path) === original, `The checkout or revision changed: ${r.path}`);
+    else {
+      clean(r.path, r.branch, r.original);
+      git(r.path, "merge", "--ff-only", "--no-overwrite-ignore", original);
+    }
     update(r, "working", { original, claim: claim(item, options), token: randomUUID(), why: null });
     try {
-      await setupRoad(r.path, config);
-      clean(r.path, r.branch, original);
-      const { path, branch, token } = r, step = args[args.indexOf("--resume") + 2];
-      const worker = makeHarness(path, { path, branch, item: resume, token });
-      const { error } = step === "retry-from-zero" ? worker.retryFromZero(resume) : worker.changeLockedTests(resume, step === "repair-code" ? "write-code" : step);
-      check(!error, error);
+      if (!open) {
+        await setupRoad(r.path, config);
+        clean(r.path, r.branch, original);
+        const { path, branch, token } = r, worker = makeHarness(path, { path, branch, item: resume, token });
+        const { error } = step === "retry-from-zero" ? worker.retryFromZero(resume) : worker.changeLockedTests(resume, step === "repair-code" ? "write-code" : step);
+        check(!error, error);
+      }
       await invoke(r);
       accept(r);
       await attempt(r);

@@ -1,34 +1,25 @@
 Item {ID}: {TEXT}
 
-Judge independently whether the operator gets the requested result. Review the change and its proof, not the author's confidence. Write only the answer file.
+Decide for yourself whether the operator gets the requested result. Judge the change and its proof, not the author's confidence. Write only the answer file.
 
 {ONE_CHECKOUT}
 
+The change is in `{DIFF}`. Tests: {FILES}. {VERIFICATION} The output is in `harness/out/gate.log`. A focused pass covers only what ran, and a missing result is not a pass. Do not rerun the suite.
 Feedback: {FEEDBACK}
-
-The decisions and assumptions of the build agent that are not in the item text, `DECISIONS.md` or `decisions/` (also in `harness/out/{ID}/decisions.md`):
+Decisions of the build agent that the item does not cover:
 {DECISIONS}
 
-The change is in `{DIFF}`. Tests: {FILES}.
-{VERIFICATION}
-
-Check what ran in `harness/out/gate.log`. Use the matching report if available. Screenshots are optional. A focused pass covers only the selected work. Do not count unverified work as passed.
-
-Read the diff and the relevant code. Check that references support the claims for this revision. Use direct, read-only evidence from this checkout to resolve gaps. Never assume a missing result is a pass. Do not rerun the suite.
-
 Blockers
-1. The operator cannot use a requested feature in the real UI, or part of the item is missing.
-2. The change breaks a decision that the item names.
-3. A test leaves a requirement unproved. A workflow must use the real UI and check the DMX output. For work with no UI path, check the specified public API proof. For a test item, check that each original assertion still proves its behavior.
-4. The code uses a fixed value, special case or placeholder to pass a test.
-5. UI text violates `GLOSSARY.md`, including its list of prohibited words.
-6. The change adds an unrelated feature, document, tool, check or test.
-7. The change weakens a test script, Playwright configuration, full test command or lint rule. Only authorized harness items can change them.
-8. A design fault affects later work, such as shared state with no owner, a side effect in a calculation or a module that exposes its internals. Name the place and the repair.
-9. The change adds coupling above the diagonal: a later design parameter affects an earlier requirement. Use `harness/out/axiomatic/SUMMARY.md` if available. Otherwise use the design order in the handover or `DECISIONS.md`. Name the requirement and design parameter.
-10. A new exclusion in `.cargo/mutants.toml` lacks proof that the mutant gives the same answer for every input.
-11. A new or changed test checks a non-functional requirement:
+1. The operator cannot use a part of the item in the real UI.
+2. A requirement has no proof from the real UI to the DMX output, or from the public crate API when no UI path exists. For a test item, a check no longer proves what it proved before.
+3. The change breaks a decision that the item names, or the design order. {DESIGN_ORDER}
+4. A fixed value, special case or placeholder makes a test pass.
+5. UI text breaks `GLOSSARY.md`.
+6. The change adds something that the item does not ask for.
+7. The change weakens a check, a test script or a lint rule. A new line in `.cargo/mutants.toml` has no proof that the mutant gives the same answer for each input.
+8. A design fault will hurt later work: shared state with no owner, a side effect in a calculation, or a module that shows its internals.
+9. A test checks something else than the function:
 
 {NON_FUNCTIONAL}
 
-Give each finding a file, the evidence and a specific repair in one or two sentences. Return "fail" for any blocker. Other findings are "minor". Return "pass" only when there is no blocker.
+Give each finding a file, the evidence and a repair in one or two sentences. Answer "fail" for any blocker, else "pass". Everything else is "minor".

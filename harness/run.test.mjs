@@ -1022,14 +1022,13 @@ const cases = [
     },
   })),
   {
-    name: "the size-item, write-code and review steps get the design rule of the axiomatic summary",
+    name: "the size-item, write-code and review steps get the design order",
     items: ["FIRST First workflow."],
     scenario: { "size-item": [one], "write-tests": [writeTestsStep], "write-code": [writeCodeStep], review: [pass] },
     check: (r) => {
       for (const phase of ["size-item", "write-code", "review"]) {
         const prompt = readFileSync(join(r.root, `harness/out/FIRST/${phase}-prompt.md`), "utf8");
-        assert.match(prompt, /`harness\/out\/axiomatic\/SUMMARY\.md`/, phase);
-        assert.match(prompt, /coupling above the diagonal/, phase);
+        assert.match(prompt, /design order: outputs and beat clock, rig, .* A later part must not change what an earlier one does\./, phase);
       }
     },
   },
@@ -1040,9 +1039,10 @@ const cases = [
     check: (r) => {
       for (const phase of ["scout", "size-item", "write-tests", "write-code", "review"]) {
         const prompt = readFileSync(join(r.root, `harness/out/FIRST/${phase}-prompt.md`), "utf8");
-        assert.match(prompt, /Make no worktree, no branch, no copy of the repository, no copy of a file to read, and no target folder \(`CARGO_TARGET_DIR`\)/, phase);
-        assert.match(prompt, /write only in `harness\/out\/` and in the shared `target\/`/, phase);
-        const brief = prompt.split("## Context")[0];
+        assert.match(prompt, /Stay in this checkout\. The harness owns Git, `plan\/`/, phase);
+        assert.match(prompt, /scratch files in `harness\/out\/` and build output in the shared `target\/`/, phase);
+        assert.doesNotMatch(prompt, /\{[A-Z_]+\}/, `${phase}: each placeholder has its text`);
+        const brief = prompt.split("\n### ")[0];
         assert.match(brief, /Item FIRST: First workflow\./, phase);
         assert.doesNotMatch(brief, /Mutation checks are deferred until after merge/i, phase);
         if (["size-item", "review"].includes(phase)) {
@@ -1050,7 +1050,6 @@ const cases = [
           assert.ok(prompt.includes(`harness/out/FIRST/${phase}-answer.json`), phase);
           assert.doesNotMatch(brief, /Do not change a file\./i, phase);
         }
-        if (["size-item", "write-code", "review"].includes(phase)) assert.match(brief, /SUMMARY\.md` if available/i, phase);
         if (phase === "review") {
           assert.match(brief, /The full test run passed\./i);
           assert.doesNotMatch(brief, /focused test run passed|a picture and the DMX values of each step/i);
@@ -1501,11 +1500,11 @@ const steps = [
     { layout: "DECISIONS.md and decisions/", refs: "(Q1, A 5)", decisions: { "DECISIONS.md": "# Decisions\n\n- One. (Q1)\n- Ten. (Q10)\n", "decisions/models.md": "# Models\n\n- Five. (M3, A 5)\n- Fifty. (A 50)\n" } },
     { layout: "one file, the item also names marks of other files", refs: "(drafts Q10 of `FSM.md`) (D3-A50) (owner, 2026-12-18; Q1, A 5)", decisions: { "DECISIONS.md": "# Decisions\n\n- One. (Q1)\n- Ten. (Q10)\n- Five. (M3, A 5)\n- Fifty. (A 50)\n" } },
   ].map((c) => ({
-    name: `the prompt of a step has the decision lines that the item names (${c.layout}) and the newest handover entry`,
+    name: `the prompt of a step has the decision lines that the item names (${c.layout}) and the glossary terms that it uses, and no handover`,
     files: {
       "PLAN.md": `# Plan\n\n## 3. Workflows\n\n- [ ] FIRST First workflow. ${c.refs}\n\n## 5. Handover log\n\n### 2026-12-10, old\n\n- Old entry.\n\n### 2026-12-11, new\n\n- Next: FIRST.\n\n## 6. Removed code\n`,
       ...c.decisions,
-      "GLOSSARY.md": "# Glossary\n\n- Cue: a state of the stage.\n",
+      "GLOSSARY.md": "# Glossary\n\n| Term | Meaning | QLC+ word |\n|---|---|---|\n| Workflow | The way of the operator. | none |\n| Cue | A state of the stage. | none |\n\n## Words that must not be in the UI\n\nslice, slot\n",
     },
     work: [
       { want: { phase: "scout" }, files: { "harness/out/FIRST/scout.md": "- The cue list works." } },
@@ -1515,16 +1514,14 @@ const steps = [
     check: (r) => {
       const prompt = (phase) => readFileSync(join(r.root, `harness/out/FIRST/${phase}-prompt.md`), "utf8");
       for (const phase of ["size-item", "write-tests"]) {
-        assert.match(prompt(phase), /The context below is current\. Read more only when you need it\./);
         assert.match(prompt(phase), /- One\. \(Q1\)\n- Five\. \(M3, A 5\)\n/);
         assert.doesNotMatch(prompt(phase), /Ten\.|Fifty\.|Old entry\./);
-        assert.match(prompt(phase), /### 2026-12-11, new\n\n- Next: FIRST\./);
-        assert.match(prompt(phase), /files\n.*start/);
+        assert.doesNotMatch(prompt(phase), /Next: FIRST\.|git log|A state of the stage\./);
         assert.match(prompt(phase), /- The cue list works\./);
         assert.doesNotMatch(prompt(phase), /AGENTS\.md|parallel/);
       }
-      assert.doesNotMatch(prompt("size-item"), /Cue: a state of the stage\./);
-      assert.match(prompt("write-tests"), /Cue: a state of the stage\./);
+      assert.doesNotMatch(prompt("size-item"), /The way of the operator\./);
+      assert.match(prompt("write-tests"), /- Workflow: The way of the operator\.\n\n## Words that must not be in the UI\n\nslice, slot/);
     },
   })),
   {
@@ -1535,9 +1532,9 @@ const steps = [
     ],
     check: (r) => {
       const prompt = readFileSync(join(r.root, "harness/out/FIRST/scout-prompt.md"), "utf8");
-      for (const section of ["Verdicts", "Traps for the test", "Traps for the build", "Locked tests", "Probe script", "Screenshots"]) assert.match(prompt, new RegExp(`- "${section}": `));
-      assert.match(prompt, /Do not design the build/);
-      assert.match(prompt, /Start no agents\. Do the job yourself, as `DECISIONS\.md` asks\./);
+      for (const section of ["Verdicts", "Traps for the test", "Traps for the build", "Locked tests", "Probe script"]) assert.match(prompt, new RegExp(`- "${section}": `));
+      assert.match(prompt, /Report facts and traps, not a design\./);
+      assert.match(prompt, /start no agents/);
       assert.doesNotMatch(prompt, /Find the interfaces|The interfaces and the data sources/);
     },
   },
@@ -1576,8 +1573,8 @@ const steps = [
       const read = (path) => readFileSync(join(r.root, "harness/out/FIRST", path), "utf8");
       const list = "- A fade keeps its old time. Options: keep the time; reset the time. Why: The item does not say.\n- I assume one universe. Options: one; all. Why: The rig has one.";
       assert.equal(read("decisions.md"), `# The decisions of the build agent for FIRST\n\n${list}\n`);
-      assert.ok(read("review-prompt.md").includes(`not in the item text, \`DECISIONS.md\` or \`decisions/\` (also in \`harness/out/FIRST/decisions.md\`):\n${list}\n`));
-      assert.match(read("write-code-prompt.md"), /into "decisions": what you decided or assumed, the options, and why\..*"decisions": \{"type": "array"/s);
+      assert.ok(read("review-prompt.md").includes(`Decisions of the build agent that the item does not cover:\n${list}\n`));
+      assert.match(read("write-code-prompt.md"), /into "decisions": what, the options, and why\..*"decisions": \{"type": "array"/s);
       for (const phase of ["scout", "size-item", "write-tests"]) assert.doesNotMatch(read(`${phase}-prompt.md`), /decisions"/, phase);
     },
   },
@@ -2220,11 +2217,10 @@ test("briefs: two fresh roads give each worker its own checkout, files and actua
     }
     const prompt = (role) => readFileSync(join(path, `harness/out/${item}/${role}-prompt.md`), "utf8").split("## Context")[0];
     for (const role of ["scout", "write-tests", "write-code", "review"]) assignment(prompt(role), role);
-    assert.match(prompt("scout"), /reports\/latest` if available.*fresh road/i);
-    assert.match(prompt("scout"), /Screenshots are optional\./i);
+    assert.match(prompt("scout"), /older notes .* only if they fit this revision/i);
     assert.doesNotMatch(prompt("scout"), /a picture and the DMX values of each step/i);
-    assert.match(prompt("write-tests"), /do not (?:write|change) the implementation/i);
-    assert.match(prompt("write-code"), /only the test agent changes tests/i);
+    assert.match(prompt("write-tests"), /Leave the implementation to the build agent\./i);
+    assert.match(prompt("write-code"), /Tests, their locks and the test tooling belong to the test agent\./i);
     assert.match(prompt("review"), /Write only the answer file\./i);
     assert.match(prompt("review"), /The focused test run passed\./i);
     assert.doesNotMatch(prompt("review"), /full test run passed|a picture and the DMX values of each step/i);
@@ -2308,6 +2304,23 @@ for (const step of ["repair-code", "change-locked-tests", "retry-from-zero"]) te
   assert.equal(r.calls("scout"), step === "retry-from-zero" ? 2 : 1);
   assert.match(read(road.path, `PATCH/${step === "repair-code" ? "write-code" : "write-tests"}-prompt.md`), /Item PATCH/);
   if (step === "change-locked-tests") assert.match(read(road.path, "PATCH/change-locked-tests-prompt.md"), /May the port be 2\?[^]*The owner allows this change\./);
+});
+
+test("roads: a step that a worker could not finish stays open with its reason, and continue finishes it in the same checkout", () => {
+  const r = roadRepo(["PATCH"]);
+  r.file("../stub/agent.mjs", STUB);
+  r.file("../stub/refuse-start", "usage limit");
+  const [road] = r.run("--once --panes tuios", 1);
+  assert.equal(road.status, "repair");
+  assert.match(road.why, /does not start: usage limit/);
+  r.run("--resume PATCH repair-code --panes tuios", 1);
+  assert.ok(existsSync(join(road.path, "harness/out/state.json")), "the open step stays");
+  r.file("../stub/refuse-start", null);
+  r.file("external", "Keep this change."); r.git("add -A"); r.git("commit -qm external");
+  const [done] = r.run("--resume PATCH continue --panes tuios");
+  assert.deepEqual([done.status, done.original], ["merged", road.original]);
+  assert.equal(r.git("show origin/main:ui/src/PATCH.tsx"), "PATCH");
+  r.run("--resume PATCH continue", 1);
 });
 
 test("roads: moving main invalidates a pass; dirty work prevents retry without loss", () => {
