@@ -389,6 +389,5 @@ export async function runRoads(root, h, args, nextItem, makeHarness) {
     } finally { await Promise.allSettled(active.values()); }
     if (want && !assigned) return 1;
   }
-  await kick();
   return roads.every((r) => r.status === "merged") ? 0 : 1;
 }

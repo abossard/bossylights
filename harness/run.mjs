@@ -1518,7 +1518,7 @@ function makeHarness(root, job = road) {
       if (!why) { const g = gate(id, true); s.verification = g.proof; s.tally.bypasses += g.bypasses ?? 0; s.flaky = g.flaky ?? []; if (!g.ok) ({ why, cause = "guard" } = g); }
       const gateSeconds = Math.round((Date.now() - started) / 1000);
       // A re-implementation changes no test, so its test agent cannot add a test for a mutant: it gets no mutation tests.
-      const m = why || road || rework(id) || config.mutants?.when === "night" ? null : mutate(s, W);
+      const m = why || road || rework(id) || config.mutants?.when === "idle" ? null : mutate(s, W);
       if (m?.inconclusive) return block(s, m.inconclusive);
       if (m?.failed) [why, cause] = [m.failed, "gate-suite"];
       if (why && rework(id) && cause !== "guard") return block(s, `A test fails, and this item must keep the behavior. The owner decides.\n${why}`);
@@ -2016,7 +2016,9 @@ function main(argv) {
       console.error("Enable roads on an idle main checkout before dispatch."); return 2;
     }
     return import("./roads.mjs").then(({ runRoads }) => runRoads(root, h, argv.slice(1), nextItem, makeHarness))
-      .finally(() => { if (readFileSync(lock, "utf8") === String(process.pid)) rmSync(lock); });
+      .finally(() => { if (readFileSync(lock, "utf8") === String(process.pid)) rmSync(lock); })
+      // The background checks start after the run, when its lock is gone.
+      .then(async (code) => { if (code !== 2 && h.config.roads.autoChecks) (await import("./road-checks.mjs")).kickChecks(); return code; });
   }
   if (!road && ["start-next-item", "build-plan", "do-step", "check-answer"].includes(command)
     && existsSync(join(root, ".git")) && !statSync(join(root, ".git")).isDirectory()) {

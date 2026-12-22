@@ -123,7 +123,7 @@
   "rustTest": "cargo test --manifest-path {crate}/Cargo.toml {targets}",
   "rustFormat": "rustfmt --edition 2024 {files}",
   "mutants": {
-    "when": "night",
+    "when": "idle",
     "practice": { "scope": "critical", "firstPass": "all", "critical": [], "history": true, "checkpoints": true },
     "crates": {
       "engine": { "critical": ["Sender::blackout", "Sender::publish_output", "Ticker::frame", "Blackout::take", "Blackout::step", "Blackout::hold"] },

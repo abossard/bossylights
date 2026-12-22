@@ -325,10 +325,10 @@ export async function roadChecks(root, h, args, makeHarness) {
       window = state.target.window;
       if (!state.current) throw new Error("Road checks need a clean, pushed main.");
       if (!state.checks.length) break;
-      // With `when: "night"`, a merge during the day waits for the window that starts at midnight. A command by hand does not wait.
-      const mutations = mode !== "--auto" || h.config.mutants?.when !== "night" || window.endsWith("T00");
+      // With `when: "idle"`, mutation checks run on the side: a harness run that is active comes first. A command by hand does not wait.
+      const busy = () => mode === "--auto" && h.config.mutants?.when === "idle" && existsSync(join(h.out, "run.lock")) && live(Number(readFileSync(join(h.out, "run.lock"), "utf8")));
       const due = (job) => retry ? job.commit === retry && ["failed", "interrupted"].includes(job.status) : ["pending", "interrupted"].includes(job.status);
-      const jobs = mode === "--full" ? [state.target] : !mutations ? [] : state.checks.filter(due).flatMap((job) => {
+      const jobs = mode === "--full" ? [state.target] : state.checks.filter(due).flatMap((job) => {
         if (!job.survivors) return [job];
         return job.repair && ["pending", "interrupted", "failed"].includes(job.repair.status) ? [job.repair] : [];
       });
@@ -336,12 +336,13 @@ export async function roadChecks(root, h, args, makeHarness) {
       if (mode !== "--full" && due(state.full)) jobs.unshift(state.full);
       if (retry && !jobs.length) throw new Error("No failed job for this exact commit.");
       for (const job of jobs) {
+        if (!job.window && busy()) break;
         if (!await runJob(root, dir, makeHarness, job)) ok = false;
         if (mode === "--auto" && window !== h.windowAt()) break;
       }
       // A test-only job in this batch may now qualify. Do not consume a pending notification or retry a failed repair here.
       const room = mode !== "--once" || !jobs.some((job) => !job.window);
-      if (!retry && mode !== "--full" && mutations && room && (!ok || state.checks.some((job) => job.survivors)) && window === h.windowAt()) {
+      if (!retry && mode !== "--full" && !busy() && room && (!ok || state.checks.some((job) => job.survivors)) && window === h.windowAt()) {
         const after = jobs.length ? snapshot(root, h, dir) : state;
         if (after.current) for (const { repair } of after.checks) {
           if (!repair || !due(repair)) continue;

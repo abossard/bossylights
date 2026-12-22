@@ -1936,7 +1936,7 @@ test("mutation policy: crate overrides prioritize critical sites but the rest st
 });
 
 for (const [name, policy, selected] of [["the critical scope selects only the critical functions", { crates: { rig: { scope: "critical", critical: ["alarm"] } } }, 2],
-  ["a run at night adds no mutation step to the item", { when: "night" }, null]]) test(`mutation policy: ${name}`, () => {
+  ["a run on the side adds no mutation step to the item", { when: "idle" }, null]]) test(`mutation policy: ${name}`, () => {
   const r = practiceRepo("mutant dimmer\nmutant alarm\n", { STUB_SITES: "1" }, policy);
   assert.equal(r.step("check-answer").phase, "review");
   assert.equal(existsSync(join(r.root, "harness/out/FIRST/practice.json")), selected !== null);
@@ -2947,9 +2947,10 @@ test("road checks: two real merges survive restarts and a failed older mutation 
   assert.equal(readFileSync(join(r.root, "ui/src/uncommitted.ts"), "utf8"), "keep this change");
 });
 
-test("road checks: kicks during a running mutation never duplicate it or strand the next merge", async () => {
+for (const when of [undefined, "idle"]) test(`road checks: kicks during a running mutation never duplicate it or strand the next merge (when ${when})`, async () => {
   const { watchFile, unwatchFile } = await import("node:fs"), { once } = await import("node:events");
   const r = roadChecksRepo(["LEVEL", "PORT"], true), stub = join(r.root, "../stub");
+  if (when) { r.config({ mutants: { ...JSON.parse(readFileSync(join(r.root, "harness/config.json"), "utf8")).mutants, when } }); r.git("add -A"); r.git("commit -qm when"); r.git("push -q origin main"); }
   const lock = join(r.root, "harness/out/roads/checks.lock");
   const { timeoutMinutes } = JSON.parse(readFileSync(join(r.root, "harness/config.json"), "utf8"));
   const until = async (file, ready) => {
@@ -2980,16 +2981,19 @@ test("road checks: kicks during a running mutation never duplicate it or strand 
   for (const { commit } of [first, second]) assert.equal(done.checks.find((c) => c.commit === commit).status, "passed");
 });
 
-for (const [scope, runs] of [["all", 1], ["critical", 0]]) test(`road checks: with mutations at night, a merge in the afternoon waits for the next window after midnight (scope ${scope})`, () => {
+for (const [scope, runs] of [["all", 1], ["critical", 0]]) test(`road checks: mutations on the side wait for the end of the active run (scope ${scope})`, () => {
   const r = roadChecksRepo(["LEVEL"]), { mutants, roads } = JSON.parse(readFileSync(join(r.root, "harness/config.json"), "utf8"));
   const set = (config) => { r.config(config); r.git("add -A"); r.git("commit -qm config"); r.git("push -q origin main"); };
-  set({ mutants: { ...mutants, when: "night", practice: { ...mutants.practice, scope } } });
+  set({ mutants: { ...mutants, when: "idle", practice: { ...mutants.practice, scope } } });
   r.merge("LEVEL", "13");
   set({ roads: { ...roads, autoChecks: true } });
   const kinds = () => r.rows().map((row) => row.kind);
+  r.file("harness/out/roads.json", JSON.stringify({ ...evidence(r, "roads.json"), pid: process.pid }));
+  r.file("harness/out/run.lock", String(process.pid));
   assert.equal(r.work("--auto", "14").checks[0].status, "pending");
   assert.deepEqual(kinds(), ["full"]);
-  assert.equal(r.work("--auto", "01").checks[0].status, "passed");
+  r.file("harness/out/run.lock", null);
+  assert.equal(r.work("--auto", "15").checks[0].status, "passed");
   assert.equal(kinds().filter((kind) => kind === "mutants").length, runs);
 });
 

@@ -19,7 +19,7 @@ You lead a harness run from `main`. The harness assigns workers, checks their wo
 
 ## Release
 
-`node harness/run.mjs road-checks --status` must give `releaseReady: true` for the current commit. Mutation checks run at night on the critical functions. A survivor becomes a work item, and it blocks the release only. The owner's rig check by hand stays.
+`node harness/run.mjs road-checks --status` must give `releaseReady: true` for the current commit. Mutation checks of the critical functions run on the side, after a harness run ends. `road-checks --once` runs the next one now. A survivor becomes a work item, and it blocks the release only. The owner's rig check by hand stays.
 
 ## The owner
 
