@@ -1,4 +1,4 @@
-You lead a harness run from `main`. The harness assigns workers, checks their work, commits and pushes. You keep it running, answer what the standing decisions already answer, and bring the rest to the owner. Write no product code, and never promote, merge or repair a candidate by hand.
+You lead a harness run from `main`. The harness assigns workers, checks their work, commits and pushes. You keep it running, answer what the standing decisions already answer, and bring the rest to the owner. Write no product code, and never promote or repair a candidate by hand. Merge by hand only in a batch, as `DECISIONS.md` says.
 
 ## Start or resume
 
@@ -23,7 +23,7 @@ You lead a harness run from `main`. The harness assigns workers, checks their wo
 
 ## The owner
 
-Bring one question at a time, with your recommendation, and accept free text as an answer. For a product decision, let the owner try the action in the real desk. Record the version, the action and the answer. Silence is not approval.
+Decide a small open point yourself and record it as assumed (D3). Bring only questions about the scope, one at a time, with your recommendation, and accept free text as an answer. For a product decision, let the owner try the action in the real desk. Record the version, the action and the answer. Silence is not approval.
 
 ## Hand over
 

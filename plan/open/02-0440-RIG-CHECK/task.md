@@ -1,1 +1,3 @@
 A procedure for the rig check by hand before a release. (Q55)
+
+Write it as steps that the owner follows at the garage rig, each with what the owner sees when it is right: the ENTTEC DMX USB Pro with a fixture, the DDP strips, the hazer, VirtualDJ, the APC mini mk2, Blackout, and an adapter that is pulled out and put back. Use the commands that exist: `npm run hardware:adapter`, `hardware:dmx-out` and `hardware:light`. Keep a record of each run with the date, the version of the app and the result. There is no record of a run with real hardware today. The owner does the first run. (owner, 2026-12-22; product audit, selected from the list)

@@ -7,11 +7,9 @@
     "HUE-SCRIPTS-RUN": "FX-2D",
     "PORT-REFS": "BEAT-AUDIO",
     "AUDIO-SCRIPT-FIELDS": "BEAT-AUDIO",
-    "RIG-CHECK": "NIGHT-V1",
-    "OLD-WORDS": "NIGHT-V1"
+    "RIG-CHECK": "DECK-SHOWS"
   },
   "owner": [
-    "NIGHT-V1",
     "CRATES-IN"
   ],
   "needsTest": [
@@ -112,7 +110,7 @@
     "setup": ["npm ci --ignore-scripts --no-audit --no-fund"],
     "items": {}
   },
-  "ultracode": [],
+  "ultracode": ["scout", "review"],
   "external": [],
   "triage": "npx playwright test {tests} --repeat-each 2",
   "rustTriage": "cargo test {rerun} -- --exact {tests}",

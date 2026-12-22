@@ -39,6 +39,8 @@ A new decision for a feature goes into the topic file of its item. A new standin
 - One harness lets a person or an agent develop and test the software quickly.
 - All work is on `main`, in one checkout. No agent makes a worktree, a branch, a copy of the repository, or a target or session folder of its own. Scratch files go into `harness/out/`, and build output into the shared `target/`. Commit and push often. Each item of the plan is one commit. (owner, 2026-12-09 and 2026-12-12)
 - Exception for the harness only: it can use reusable branches and worktrees in `<main>-roads/`, one item on each road. Two items run together only when they declare different screens and different files. Only `main` integrates and pushes, after a check of the combined tree. Failed work stays for repair. (owner, 2026-12-21)
+- A batch: the lead builds up to 3 plan items at the same time, each in its own checkout in `<main>-roads/`, on a branch with the name of the folder. Each item has a test agent and a build agent, and each of them runs only the tests of its parts. The lead merges the items. Then one full check runs on the merged result, and only then `main` moves. The lead removes the build folders of a batch when it is on `main`. (owner, 2026-12-22: "Ia pprove 1 to 4, go")
+- The lead decides a small open point and records it as assumed (D3). Only a question that changes the scope goes to the owner. (owner, 2026-12-22: "Ia pprove 1 to 4, go")
 - Standing rule: no hard numbers for non-functional requirements (time, speed, memory, a frame budget). The design is pure, efficient and direct, with few copies. Each running part, for example each running FX, reports its load, and profiling and measurement show where to optimize. A test asserts no absolute number for time, speed or memory. This changes each earlier decision that sets a budget in ms or a count for speed. (owner, 2026-12-17)
 - The desk shows the real delay from a press to the DMX output, also while it still waits, and gives no verdict against a fixed limit. (owner, 2026-12-22, item REAL-DELAY)
 
@@ -50,7 +52,7 @@ A new decision for a feature goes into the topic file of its item. A new standin
 - No import of QLC+ workspaces. (Q4)
 - Version 1 runs on a macOS laptop. (Q5)
 - The acceptance test of version 1 is one full night that the owner busks by hand. Recording and the timeline are in version 1 (owner answer orch19-t1, 2026-12-19). Autopilot is version 2. (Q6, Q41, follow-up)
-- The plan builds every intended feature, in its order. NIGHT-V1 is the last item, so it stops no feature. (owner, 2026-12-22: "lets just build all intended features")
+- The plan builds every intended feature, in its order. The item NIGHT-V1 is removed. (owner, 2026-12-22: "lets just build all intended features", "remove NIGHT-V1, we want to build everything that in the PLAN")
 - The largest rig has up to 8 universes, with pixel strips. (Q7)
 - One operator, plus one remote control later. No work on the code for many windows. (Q48)
 - Beam palettes and intensity palettes are not in version 1. (M8)
@@ -59,7 +61,7 @@ A new decision for a feature goes into the topic file of its item. A new standin
 - Keys only where an item names them, and each key is printed on its control. No second window. (Q34, changed by owner answer orch19-k1, 2026-12-19)
 - The design language of the Round 3 desk is final: its tokens, its components and its layout grammar of 8 rules (`theorylab/src/round3/RoundThree.jsx`). Each colour has one job: paper for the selection, the layout that shows and a tool that is on, pink for the programmer and a layout with a change that is not stored, red for Blackout, Remove and a refusal, green for an output that runs and for what the desk stored. A cue stack that plays fills its control with its own colour. The parts of the desk are components of the kit: the view head, the layout button, the selection button, the palette button and the cover of Arrange. (owner, 2026-12-14)
 - Outputs: ENTTEC DMX USB Pro and DDP. No Art-Net, no sACN, no laser output in version 1. (Q35, Q42, follow-up)
-- App bundle: the desk ships as one macOS app bundle, built with `tauri build`, with the engine program inside as a Tauri sidecar (`bundle.externalBin`). One smoke test drives the real window with WebdriverIO and `@wdio/tauri-service`. The full suite stays on the debug builds. No RustRover configuration. (owner, 2026-12-19, item APP-BUNDLE, before NIGHT-V1)
+- App bundle: the desk ships as one macOS app bundle, built with `tauri build`, with the engine program inside as a Tauri sidecar (`bundle.externalBin`). One smoke test drives the real window with WebdriverIO and `@wdio/tauri-service`. The full suite stays on the debug builds. No RustRover configuration. (owner, 2026-12-19, item APP-BUNDLE)
 
 ## Words
 
@@ -87,7 +89,7 @@ A new decision for a feature goes into the topic file of its item. A new standin
 - Before a release, the owner does a rig check by hand with a real DMX interface and one fixture. (Q55)
 - The agent that writes a test does not write the implementation. (Q56)
 - No CI. The local harness is the gate. (Q57)
-- An agent harness builds the plan with no person in the loop. A script selects each step, checks the work, runs the tests, commits and pushes. An agent does not start parallel agents, because they cost tokens. The size of an item selects the model and the effort. (owner, 2026-12-09 and 2026-12-11)
+- An agent harness builds the plan with no person in the loop. A script selects each step, checks the work, runs the tests, commits and pushes. A worker does not start parallel agents, because they cost tokens. The lead can start them. The size of an item selects the model and the effort. (owner, 2026-12-09 and 2026-12-11; changed by the owner, 2026-12-22: "parallel agnets are fine")
 - The end-to-end tests in `e2e/` use the garage rig. THEATRE-RIG adds a second, very different rig for the same tests, because a desk that is tested on one rig only can fit only that rig. The Rust module tests in `crates/*/tests` keep their own small fixtures. (Q58, owner, 2026-12-10; changed 2026-12-22)
 - A test run gives a page with the text and the time of each step, and the DMX values of each step as a file, and a long run each night. A picture of each step comes only in a report run that a person asks for (`npm run test:e2e -- --pictures`). The full test run takes no step picture; a failed test keeps its picture. (Q59; changed by the owner, 2026-12-19, answer c2 of the test timing review: "Pictures only in a report run", note: "pictures only make sense if someone doe visually verify them.")
 - A step of the test report is one action of the operator in the UI, on any page of the test: a click, a key, a text, a page load, or a page script that sends an input and gives no value. The report keeps the picture of the page of the step (in a report run only, Q59) and the DMX values at the next action, at the next page script, at the next command of the test, or at the end of the test. (A 4)

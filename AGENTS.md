@@ -12,7 +12,7 @@ Read only what the task needs:
 
 ## Work
 
-- Work on `main` in this checkout. Commit and push often. Only the harness makes branches and worktrees, in `<main>-roads/`.
+- Work on `main` in this checkout. Commit and push often. Only the harness and the lead of a batch make branches and worktrees, in `<main>-roads/`.
 - Put scratch files in `harness/out/` and build output in the shared `target/`. Make no copies of the repository.
 - While a harness step is active, the harness owns `plan/`, commits and pushes. A hook refuses these to a worker.
 - Do what the task asks and nothing beside it: no extra features, documents, tools or checks.
