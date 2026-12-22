@@ -50,7 +50,7 @@ A new decision for a feature goes into the topic file of its item. A new standin
 - No import of QLC+ workspaces. (Q4)
 - Version 1 runs on a macOS laptop. (Q5)
 - The acceptance test of version 1 is one full night that the owner busks by hand. Recording and the timeline are in version 1 (owner answer orch19-t1, 2026-12-19). Autopilot is version 2. (Q6, Q41, follow-up)
-- A list of the tasks of a professional's night decides which features come first. The lead drafts it from MagicQ, QLC+ and `PRODUCT.md`. The owner tries each task in the real desk and marks it as missing, wrong or good. (owner, 2026-12-22)
+- The plan builds every intended feature, in its order. NIGHT-V1 is the last item, so it stops no feature. (owner, 2026-12-22: "lets just build all intended features")
 - The largest rig has up to 8 universes, with pixel strips. (Q7)
 - One operator, plus one remote control later. No work on the code for many windows. (Q48)
 - Beam palettes and intensity palettes are not in version 1. (M8)
