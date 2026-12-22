@@ -9,18 +9,11 @@ mod test_waits;
 
 use engine::*;
 use engine_core::{BlackoutHold, Pixels};
-use engine_core::{ChannelNumbers, Color, Command, Rate, RunNumbers, Text, Universes};
-use mock::Heard;
-use std::sync::Arc;
-
-type Strip = (Wakes, Arc<Heard>);
+use engine_core::{ChannelNumbers, Color, Command, RunNumbers, Text, Universes};
 
 /// A strip of three pixels at 1, each channel held at 200: all nine follow Blackout.
-fn lit_strip() -> (Engine, Sender, Strip) {
-    let (engine, mut sender, wakes) =
-        Engine::start_virtual(Universes::ONE, Box::new(outputs::open)).unwrap();
-    let run = RunNumbers { first: 1, count: 1 };
-    let heard = mock::attach(&mut sender, Universes::ONE, 1, run, Rate::Sixty);
+fn lit_strip() -> (mock::SingleOutput, Sender) {
+    let (desk, mut sender) = mock::single_output(Universes::ONE);
     let strip = Command::PatchStrip {
         name: Text::new("strip").unwrap(),
         pixels: Pixels::try_from(3).unwrap(),
@@ -43,19 +36,13 @@ fn lit_strip() -> (Engine, Sender, Strip) {
             })
             .unwrap();
     }
-    (engine, sender, (wakes, heard))
-}
-
-/// The nine channels of a frame made after every command sent so far was applied.
-fn after(engine: &mut Engine, sender: &Sender, (wakes, heard): &Strip) -> [u8; 9] {
-    heard.next_frame(engine, sender, wakes);
-    std::array::from_fn(|at| heard.level(1, at as u16 + 1))
+    (desk, sender)
 }
 
 /// The rule's cases on the bytes of the next frame, and what the picture reads back.
 #[test]
 fn two_hands_and_the_latch_keep_blackout_on_the_bytes() {
-    let (mut engine, mut sender, heard) = lit_strip();
+    let (mut desk, mut sender) = lit_strip();
     let (a, b) = (sender.hand(), sender.hand());
     assert_ne!(a, b, "each connection its own hand");
     assert!(![a, b].contains(&Hand::ENGINE), "never the engine's own");
@@ -100,14 +87,15 @@ fn two_hands_and_the_latch_keep_blackout_on_the_bytes() {
             1,
         ),
     ];
-    assert_eq!(after(&mut engine, &sender, &heard), lit, "held at 200");
+    assert_eq!(desk.step(&sender).dmx.first(), lit, "held at 200");
     for (step, hand, command, bytes, latched, holders) in steps {
         match command {
             Some(command) => drop(sender.begin_as(hand, command, &[]).unwrap()),
             None => sender.drop_hand(hand).unwrap(),
         }
-        assert_eq!(after(&mut engine, &sender, &heard), bytes, "{step}");
-        let hold = engine.latest().performance().blackout_hold;
+        let frame = desk.step(&sender);
+        assert_eq!(frame.dmx.first(), bytes, "{step}");
+        let hold = frame.picture.performance().blackout_hold;
         let want = BlackoutHold { latched, holders };
         assert_eq!(hold, want, "{step}: read back");
     }
@@ -116,20 +104,21 @@ fn two_hands_and_the_latch_keep_blackout_on_the_bytes() {
 /// The 17th hand to hold finds the book's first room full: it holds like the first.
 #[test]
 fn seventeen_hands_hold_blackout() {
-    let (mut engine, mut sender, heard) = lit_strip();
+    let (mut desk, mut sender) = lit_strip();
     let hands: Vec<Hand> = (0..17).map(|_| sender.hand()).collect();
     for hand in &hands {
         sender
             .begin_as(*hand, Command::Blackout { on: true }, &[])
             .unwrap();
     }
-    assert_eq!(after(&mut engine, &sender, &heard), [0; 9]);
-    let hold = engine.latest().performance().blackout_hold;
+    let frame = desk.step(&sender);
+    assert_eq!(frame.dmx.first(), [0; 9]);
+    let hold = frame.picture.performance().blackout_hold;
     assert_eq!(hold.holders, 17);
     for hand in hands {
         sender.drop_hand(hand).unwrap();
     }
-    assert_eq!(after(&mut engine, &sender, &heard), [200; 9]);
+    assert_eq!(desk.step(&sender).dmx.first(), [200; 9]);
 }
 
 /// @SHOW-OPEN (A 190): Blackout follows the operator. Press counts start at each output.

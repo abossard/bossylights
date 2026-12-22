@@ -74,10 +74,10 @@ fn begun(sender: &mut Sender, command: Command) -> PlayId {
     play
 }
 
-/// Sends `command`. Refused for a full queue, it waits until the tick drained the
-/// queue and sends it once more: then the return queue decides.
+/// If the command queue is full, drain it in one step and try once more.
+/// Then the return queue decides.
 fn once_drained(
-    engine: &mut Engine,
+    desk: &mut mock::SingleOutput,
     sender: &mut Sender,
     command: Command,
 ) -> Result<Begun, Refusal> {
@@ -85,19 +85,8 @@ fn once_drained(
     if !matches!(first, Err(Refusal::QueueFull)) {
         return first;
     }
-    drained(engine, sender);
+    desk.step(sender);
     sender.begin(command, &[])
-}
-
-fn drained(engine: &mut Engine, sender: &Sender) {
-    mock::wait_until(|| engine.fresh().unwrap().applied() >= sender.sent());
-}
-
-/// The first nine channels of a frame made after every command sent so far was applied.
-fn after(engine: &mut Engine, sender: &Sender, heard: &mock::Heard) -> [u8; 9] {
-    drained(engine, sender);
-    heard.two_more_frames();
-    std::array::from_fn(|at| heard.level(1, at as u16 + 1))
 }
 
 /// A gesture that lets go of what is held, sent with every play slot taken and no
@@ -175,10 +164,7 @@ fn with_reclamation_stalled_every_release_needs_only_a_place_in_the_queue() {
     ];
     for (grabbed, gesture, expected, plays_after, coloured) in cases {
         let case = format!("{grabbed:?} {gesture:?}");
-        let universes = Universes::ONE;
-        let (mut engine, mut sender) = Engine::start(universes).unwrap();
-        let run = RunNumbers { first: 1, count: 1 };
-        let heard = mock::attach(&mut sender, universes, 1, run, Rate::Sixty);
+        let (mut desk, mut sender) = mock::single_output(Universes::ONE);
         assert!(sender.begin(strip("strip", 3), &[]).is_ok(), "{case}");
         let group = Command::SetGroup {
             name: Text::new("ends").unwrap(),
@@ -212,13 +198,13 @@ fn with_reclamation_stalled_every_release_needs_only_a_place_in_the_queue() {
         } else {
             frame([green, red, dark])
         };
-        assert_eq!(after(&mut engine, &sender, &heard), held, "{case}: before");
-        engine.stall_reclamation(true);
+        assert_eq!(desk.step(&sender).dmx.first(), held, "{case}: before");
+        desk.engine.stall_reclamation(true);
         // restarts send old plans back that are never freed, until no more may go
         let restart = start(1, Repeat::Loop);
         let refused = loop {
             assert!(sender.sent() < 10_000, "{case}: the returns never filled"); // guard
-            match once_drained(&mut engine, &mut sender, restart) {
+            match once_drained(&mut desk, &mut sender, restart) {
                 Ok(Begun::Started { play }) => plays[0] = play,
                 Ok(_) => panic!("{case}: the restart starts no play"),
                 Err(refusal) => break refusal,
@@ -252,16 +238,13 @@ fn with_reclamation_stalled_every_release_needs_only_a_place_in_the_queue() {
         };
         for command in commands {
             assert!(
-                once_drained(&mut engine, &mut sender, command).is_ok(),
+                once_drained(&mut desk, &mut sender, command).is_ok(),
                 "{case}: {command:?}"
             );
         }
-        assert_eq!(
-            after(&mut engine, &sender, &heard),
-            expected,
-            "{case}: after"
-        );
-        let picture = engine.fresh().unwrap();
+        let frame = desk.step(&sender);
+        assert_eq!(frame.dmx.first(), expected, "{case}: after");
+        let picture = frame.picture;
         let left = (0..PLAYS).filter(|&slot| picture.has_play(slot)).count();
         assert_eq!(left, plays_after, "{case}: plays");
         let held: Vec<u16> = sender
@@ -271,7 +254,7 @@ fn with_reclamation_stalled_every_release_needs_only_a_place_in_the_queue() {
             .map(|held| held.light)
             .collect();
         assert_eq!(held, coloured, "{case}: the book");
-        engine.stall_reclamation(false);
+        desk.engine.stall_reclamation(false);
     }
 }
 
