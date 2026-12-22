@@ -16,6 +16,7 @@ Follow the run
 - Send harness failures with the command, item and relevant output to `harness-dev`. Do not repair them yourself.
 
 Checks and release
+- `mutants.when: "night"` runs mutation checks only in the window that starts at midnight, with the next merge or `road-checks --once`. `scope: "critical"` selects only the functions in `critical`. A survivor becomes a work item. It blocks a release, but no other work.
 - `mutants.practice` sets defaults. `mutants.crates.<crate>` overrides individual settings. `firstPass: all` runs the full selection together per crate. `site` starts with one fault per site, all faults in `critical` functions and known unresolved faults. Always finish the full selection.
 - `history` changes order only. `checkpoints` lets an interrupted run reuse confirmed results only for identical inputs. Missing evidence and timeouts are inconclusive.
 - Optional: set `HARNESS_NEXTEST=1` before launch. For mutations, nextest runs known failing tests first, then changed Rust targets, then all others. Cargo runs instead if no priority applies, nextest is unavailable or the harness cannot rule out documentation tests. Cargo rechecks invalid nextest failure reports. Unset the variable for normal Cargo order.

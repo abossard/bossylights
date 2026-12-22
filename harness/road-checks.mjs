@@ -325,8 +325,10 @@ export async function roadChecks(root, h, args, makeHarness) {
       window = state.target.window;
       if (!state.current) throw new Error("Road checks need a clean, pushed main.");
       if (!state.checks.length) break;
+      // With `when: "night"`, a merge during the day waits for the window that starts at midnight. A command by hand does not wait.
+      const mutations = mode !== "--auto" || h.config.mutants?.when !== "night" || window.endsWith("T00");
       const due = (job) => retry ? job.commit === retry && ["failed", "interrupted"].includes(job.status) : ["pending", "interrupted"].includes(job.status);
-      const jobs = mode === "--full" ? [state.target] : state.checks.filter(due).flatMap((job) => {
+      const jobs = mode === "--full" ? [state.target] : !mutations ? [] : state.checks.filter(due).flatMap((job) => {
         if (!job.survivors) return [job];
         return job.repair && ["pending", "interrupted", "failed"].includes(job.repair.status) ? [job.repair] : [];
       });
@@ -339,7 +341,7 @@ export async function roadChecks(root, h, args, makeHarness) {
       }
       // A test-only job in this batch may now qualify. Do not consume a pending notification or retry a failed repair here.
       const room = mode !== "--once" || !jobs.some((job) => !job.window);
-      if (!retry && mode !== "--full" && room && (!ok || state.checks.some((job) => job.survivors)) && window === h.windowAt()) {
+      if (!retry && mode !== "--full" && mutations && room && (!ok || state.checks.some((job) => job.survivors)) && window === h.windowAt()) {
         const after = jobs.length ? snapshot(root, h, dir) : state;
         if (after.current) for (const { repair } of after.checks) {
           if (!repair || !due(repair)) continue;

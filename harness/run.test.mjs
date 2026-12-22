@@ -7,7 +7,7 @@ import { createHash } from "node:crypto";
 import { cpSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
-import { test } from "node:test";
+import { test as nodeTest } from "node:test";
 import { fileURLToPath } from "node:url";
 import { refuse } from "./hook.mjs";
 import { covers, nextItem, orchestratorUsage, scoutEval, usage } from "./run.mjs";
@@ -15,6 +15,11 @@ import { convert, items as planItems, move } from "./plan.mjs";
 import { FLOW_END, FLOW_START, README, flowBlock } from "./flow.mjs";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
+
+// HARNESS_TEST_PART=2/5 runs each fifth test, from the second one. The parts together run each test once, in processes of their own.
+const [part, parts] = (process.env.HARNESS_TEST_PART ?? "1/1").split("/").map(Number);
+let tests = 0;
+const test = (...args) => { if (tests++ % parts === part - 1) nodeTest(...args); };
 
 // The stub agent: it does the next step of its role from the scenario file, then prints the answer.
 const STUB = `
@@ -397,7 +402,7 @@ function makeRepo(items, scenario, extraEnv = {}) {
   // The tests keep a scout in the GitHub Copilot CLI, so its code stays tested; the project runs the scout in Claude Code.
   const real = JSON.parse(readFileSync(join(HERE, "config.json"), "utf8"));
   const config = { ...real, roles: { ...real.roles, scout: { model: "gpt-6.2-sol", effort: "xhigh" } }, first: [], sequence: ["Workflows", "Harness"], needsTest: ["Workflows"], owner: ["NIGHT"], mayChangeGate: [], external: [], sizeOf: {}, before: {}, gate: ["node check.mjs"], itemTest: "node check.mjs {files}", results: "test-results/results.json", transcripts: join(base, "transcripts"), scoutTranscripts: join(base, "copilot"), triage: "node check.mjs {tests}", rustTriage: "node rust.mjs {rerun} -- --exact {tests}", reworkGate: ["node rust.mjs"], rustTest: "node rust.mjs {crate} {targets}", rustFormat: "node fmt.mjs {files}",
-    mutants: { ...real.mutants, coordination: { "crates/rig/src/lib.rs": ["ready", "send", "Output::ready"] }, list: "node mutants.mjs --list {diff}", run: "node mutants.mjs {diff} {out}", ui: "node check.mjs {files}" } };
+    mutants: { ...real.mutants, when: undefined, practice: { ...real.mutants.practice, scope: "all" }, crates: {}, coordination: { "crates/rig/src/lib.rs": ["ready", "send", "Output::ready"] }, list: "node mutants.mjs --list {diff}", run: "node mutants.mjs {diff} {out}", ui: "node check.mjs {files}" } };
   if (extraEnv.STUB_DOCS || extraEnv.STUB_CARGO) {
     for (const tool of ["cargo", "cargo-nextest"]) writeFileSync(join(stub, tool), extraEnv.STUB_CARGO ?? "#!/bin/sh\nexit 127\n", { mode: 0o755 });
     extraEnv = { ...extraEnv, PATH: `${stub}:${process.env.PATH}`, CARGO: join(stub, "cargo") };
@@ -1933,6 +1938,14 @@ test("mutation policy: crate overrides prioritize critical sites but the rest st
   }
 });
 
+for (const [name, policy, selected] of [["the critical scope selects only the critical functions", { crates: { rig: { scope: "critical", critical: ["alarm"] } } }, 2],
+  ["a run at night adds no mutation step to the item", { when: "night" }, null]]) test(`mutation policy: ${name}`, () => {
+  const r = practiceRepo("mutant dimmer\nmutant alarm\n", { STUB_SITES: "1" }, policy);
+  assert.equal(r.step("check-answer").phase, "review");
+  assert.equal(existsSync(join(r.root, "harness/out/FIRST/practice.json")), selected !== null);
+  if (selected) assert.deepEqual(practice(r).selected.map((n) => /replace (\w+)/.exec(n)[1]), Array(selected).fill("alarm"));
+});
+
 test("mutation policy: a field deletion that ignores the name filter runs once with both faults in its file", () => {
   const r = practiceRepo("mutant field\nmutant flip\n", { STUB_SITES: "1" }, { practice: { firstPass: "site" } });
   assert.equal(r.step("check-answer").phase, "change-locked-tests");
@@ -2952,6 +2965,19 @@ test("road checks: kicks during a running mutation never duplicate it or strand 
   assert.equal(done.full.commit, first.commit, "the automatic full check ran once for this window");
   assert.equal(done.releaseReady, false, "PORT cannot inherit a full pass from LEVEL");
   for (const { commit } of [first, second]) assert.equal(done.checks.find((c) => c.commit === commit).status, "passed");
+});
+
+for (const [scope, runs] of [["all", 1], ["critical", 0]]) test(`road checks: with mutations at night, a merge in the afternoon waits for the next window after midnight (scope ${scope})`, () => {
+  const r = roadChecksRepo(["LEVEL"]), { mutants, roads } = JSON.parse(readFileSync(join(r.root, "harness/config.json"), "utf8"));
+  const set = (config) => { r.config(config); r.git("add -A"); r.git("commit -qm config"); r.git("push -q origin main"); };
+  set({ mutants: { ...mutants, when: "night", practice: { ...mutants.practice, scope } } });
+  r.merge("LEVEL", "13");
+  set({ roads: { ...roads, autoChecks: true } });
+  const kinds = () => r.rows().map((row) => row.kind);
+  assert.equal(r.work("--auto", "14").checks[0].status, "pending");
+  assert.deepEqual(kinds(), ["full"]);
+  assert.equal(r.work("--auto", "01").checks[0].status, "passed");
+  assert.equal(kinds().filter((kind) => kind === "mutants").length, runs);
 });
 
 test("road checks: the two local windows test the exact commit once on success and retry a failed full check", () => {

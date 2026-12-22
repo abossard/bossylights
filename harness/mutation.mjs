@@ -8,13 +8,15 @@ const object = (v) => v && typeof v === "object" && !Array.isArray(v);
 const target = (s) => typeof s === "string" && /^\w[\w-]*$/.test(s);
 const qualified = (s) => typeof s === "string" && /^\w+(?:::\w+)*$/.test(s);
 const conclusive = (status) => ["caught", "caughtUi", "unviable"].includes(status);
-const defaults = { firstPass: "all", critical: [], history: false, checkpoints: false };
+// The name of a function as cargo-mutants gives it, for example `Sender::blackout` or `<impl Device for Udp<P>>::take`.
+const fnName = (s) => typeof s === "string" && /^(?:<impl [\w<> ]+>|\w+(?:<\w+>)?)(?:::\w+)*$/.test(s);
+const defaults = { scope: "all", firstPass: "all", critical: [], history: false, checkpoints: false };
 
 export function practices({ practice = {}, crates = {} } = {}) {
   function options(path, fields, parent) {
     const p = { ...parent, ...fields };
-    if (!object(fields) || Object.keys(fields).some((k) => !Object.hasOwn(defaults, k)) || !["site", "all"].includes(p.firstPass)
-      || !Array.isArray(p.critical) || !p.critical.every(qualified) || typeof p.history !== "boolean" || typeof p.checkpoints !== "boolean")
+    if (!object(fields) || Object.keys(fields).some((k) => !Object.hasOwn(defaults, k)) || !["site", "all"].includes(p.firstPass) || !["critical", "all"].includes(p.scope)
+      || !Array.isArray(p.critical) || !p.critical.every(fnName) || typeof p.history !== "boolean" || typeof p.checkpoints !== "boolean")
       throw new Error(`Invalid mutation practice in mutants.${path}.`);
     return p;
   }
@@ -26,6 +28,12 @@ export function practices({ practice = {}, crates = {} } = {}) {
   }
   return (crate) => overrides.get(crate) ?? base;
 }
+
+/** The names that the scope of their crate selects. */
+export const inScope = (details, policy) => details.filter(({ file, function: fn }) => {
+  const p = policy(file.split("/")[1]);
+  return p.scope === "all" || p.critical.includes(fn?.function_name);
+}).map((m) => m.name);
 
 // Pick the same representative regardless of the order in the list. Keep every other name for the second batch.
 export function firstSelection(details, policy, history = {}) {

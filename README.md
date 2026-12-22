@@ -66,7 +66,7 @@ flowchart TD
     write_tests["write-tests (Test agent)"]
     change_locked_tests["change-locked-tests (Test agent)"]
     write_code["write-code (Build agent)"]
-    check{{"Guard, full test run, mutation tests"}}
+    check{{"Guard, test run"}}
     check -.->|"repair"| write_code
     check -.->|"repair (mutants)"| change_locked_tests
     check --> review

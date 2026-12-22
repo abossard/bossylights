@@ -1048,9 +1048,24 @@ function makeHarness(root, job = road) {
       }
     }
     for (const helper of helpers) log(`${id} test-only helper: ${helper}`);
-    const kept = configured.filter((name) => !testOnly.has(name)), equivalent = all.length - testOnly.size - kept.length;
-    const byName = new Map(details.map((m) => [m.name, m])), selectedDetails = kept.map((n) => byName.get(n));
+    const byName = new Map(details.map((m) => [m.name, m]));
     const crateOf = (name) => name.split("/")[1], sourceOf = (name) => name.split(":")[0];
+    // cargo-mutants 27.1.0 can emit field deletions despite --re. Account for these in every restricted batch.
+    let fields;
+    const forced = () => {
+      if (!fields) {
+        fields = names(" --re '^$'");
+        if (fields.some((name) => !byName.has(name) || testOnly.has(name) || !configured.includes(name)))
+          throw new Error("Unexpected field deletion in the mutation selection.");
+      }
+      return fields;
+    };
+    // The scope selects the functions. A forced deletion runs with each batch of its file, so it belongs to the selection too.
+    const wanted = configured.filter((name) => !testOnly.has(name)), equivalent = all.length - testOnly.size - wanted.length;
+    const scoped = new Set(mutation.inScope(wanted.map((n) => byName.get(n)), policy)), touched = new Set([...scoped].map(sourceOf));
+    const kept = scoped.size === wanted.length ? wanted : wanted.filter((n) => scoped.has(n) || (touched.has(sourceOf(n)) && forced().includes(n)));
+    if (kept.length < wanted.length) log(`${id} mutation scope: ${kept.length} of ${wanted.length} mutants are in the critical functions`);
+    const selectedDetails = kept.map((n) => byName.get(n));
     const historyPath = join(out, "mutant-history.json"), saved = json(historyPath, null);
     const history = saved && typeof saved === "object" && !Array.isArray(saved) ? saved : {};
     const first = mutation.firstSelection(selectedDetails, policy, history);
@@ -1106,16 +1121,6 @@ function makeHarness(root, job = road) {
         log(`${id} nextest priority for ${crate}: ${rules.filter((s) => s.startsWith("filter")).join(", ")}`);
       }
     }
-    // cargo-mutants 27.1.0 can emit field deletions despite --re. Account for these in every restricted batch.
-    let fields;
-    const forced = () => {
-      if (!fields) {
-        fields = names(" --re '^$'");
-        if (fields.some((name) => !byName.has(name) || testOnly.has(name) || !configured.includes(name)))
-          throw new Error("Unexpected field deletion in the mutation selection.");
-      }
-      return fields;
-    };
     // A file with a forced deletion must not straddle passes: a second result could hide a survivor.
     if (first.size < kept.length) {
       const together = new Set(forced().map(sourceOf));
@@ -1510,7 +1515,7 @@ function makeHarness(root, job = road) {
       if (!why) { const g = gate(id, true); s.verification = g.proof; s.tally.bypasses += g.bypasses ?? 0; s.flaky = g.flaky ?? []; if (!g.ok) ({ why, cause = "guard" } = g); }
       const gateSeconds = Math.round((Date.now() - started) / 1000);
       // A re-implementation changes no test, so its test agent cannot add a test for a mutant: it gets no mutation tests.
-      const m = why || road || rework(id) ? null : mutate(s, W);
+      const m = why || road || rework(id) || config.mutants?.when === "night" ? null : mutate(s, W);
       if (m?.inconclusive) return block(s, m.inconclusive);
       if (m?.failed) [why, cause] = [m.failed, "gate-suite"];
       if (why && rework(id) && cause !== "guard") return block(s, `A test fails, and this item must keep the behavior. The owner decides.\n${why}`);

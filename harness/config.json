@@ -30,7 +30,7 @@
     "npm run test:e2e"
   ],
   "docsGate": [
-    "node --test harness/plan.test.mjs harness/run.test.mjs"
+    "for p in 1 2 3 4 5; do HARNESS_TEST_PART=$p/5 node --test harness/run.test.mjs & pids=\"$pids $!\"; done; node --test harness/plan.test.mjs || bad=1; for p in $pids; do wait $p || bad=1; done; exit ${bad:-0}"
   ],
   "gateScripts": [
     "package.json",
@@ -124,10 +124,14 @@
   "rustTest": "cargo test --manifest-path {crate}/Cargo.toml {targets}",
   "rustFormat": "rustfmt --edition 2024 {files}",
   "mutants": {
-    "practice": { "firstPass": "all", "critical": [], "history": true, "checkpoints": true },
+    "when": "night",
+    "practice": { "scope": "critical", "firstPass": "all", "critical": [], "history": true, "checkpoints": true },
     "crates": {
-      "engine": { "firstPass": "site", "critical": ["Sender::blackout", "Sender::publish_output", "Ticker::frame"] },
-      "engine-server": { "firstPass": "site", "critical": ["Api::replace_show", "Disk::save", "read_show"] }
+      "engine": { "critical": ["Sender::blackout", "Sender::publish_output", "Ticker::frame", "Blackout::take", "Blackout::step", "Blackout::hold"] },
+      "engine-core": { "critical": ["BlackoutHold::step", "BlackoutHold::dark"] },
+      "engine-server": { "critical": ["Api::replace_show", "Disk::save", "read_show"] },
+      "outputs": { "critical": ["packets", "write_all", "PortThread::write", "Udp<P>::send", "<impl Device for Udp<P>>::take", "<impl Device for DmxUsbPro>::take", "<impl Protocol for Pixels>::packet", "<impl Protocol for Pixels>::frame"] },
+      "show-file": { "critical": ["read", "write", "encode"] }
     },
     "coordination": {
       "crates/engine-server/src/lib.rs": ["serve_waiting", "handed", "handed_to_the_pool", "hold_edit_turn", "held_turn", "wait_for_saves"],

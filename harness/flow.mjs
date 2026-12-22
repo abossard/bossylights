@@ -78,7 +78,7 @@ export function flowBlock() {
     '  smoke -->|"pass"| next(["start-next-item: the next item"])',
     '  subgraph item["The steps of an item"]',
     ...PHASES.filter((p) => p !== "repair-gate").map((p) => `    ${id(p)}["${p} (${WORKER[p]} agent)"]`),
-    '    check{{"Guard, full test run, mutation tests"}}',
+    `    check{{"Guard, test run${config.mutants?.when === "night" ? "" : ", mutation tests"}"}}`,
     ...edges.filter(inside).map((e) => `  ${arrow(e)}`),
     "  end",
     `  repair_gate["repair-gate (${WORKER["repair-gate"]} agent)"]`,
