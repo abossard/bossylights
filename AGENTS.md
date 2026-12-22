@@ -19,7 +19,7 @@ Read only what the task needs:
 
 ## Proof
 
-- A feature is done when its end-to-end test passes: from a press in the real UI to the DMX values at the output, on the garage rig. Write that test first. Extend an existing workflow in `e2e/workflows/` before you add one.
+- A feature is done when its end-to-end test passes: from a press in the real UI to the DMX values at the output, on the garage rig. THEATRE-RIG adds a second rig. Write that test first. Extend an existing workflow in `e2e/workflows/` before you add one.
 - One agent writes the test and another writes the code. The build agent changes no test.
 - When no UI path reaches the behavior, test the public API of the crate. No unit tests.
 - Compare values before and after the action. A test never sleeps, and never asserts a time, a speed or a memory size.

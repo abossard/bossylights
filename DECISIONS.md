@@ -40,6 +40,7 @@ A new decision for a feature goes into the topic file of its item. A new standin
 - All work is on `main`, in one checkout. No agent makes a worktree, a branch, a copy of the repository, or a target or session folder of its own. Scratch files go into `harness/out/`, and build output into the shared `target/`. Commit and push often. Each item of the plan is one commit. (owner, 2026-12-09 and 2026-12-12)
 - Exception for the harness only: it can use reusable branches and worktrees in `<main>-roads/`, one item on each road. Two items run together only when they declare different screens and different files. Only `main` integrates and pushes, after a check of the combined tree. Failed work stays for repair. (owner, 2026-12-21)
 - Standing rule: no hard numbers for non-functional requirements (time, speed, memory, a frame budget). The design is pure, efficient and direct, with few copies. Each running part, for example each running FX, reports its load, and profiling and measurement show where to optimize. A test asserts no absolute number for time, speed or memory. This changes each earlier decision that sets a budget in ms or a count for speed. (owner, 2026-12-17)
+- The desk shows the real delay from a press to the DMX output, also while it still waits, and gives no verdict against a fixed limit. (owner, 2026-12-22, item REAL-DELAY)
 
 ## Product
 
@@ -49,6 +50,7 @@ A new decision for a feature goes into the topic file of its item. A new standin
 - No import of QLC+ workspaces. (Q4)
 - Version 1 runs on a macOS laptop. (Q5)
 - The acceptance test of version 1 is one full night that the owner busks by hand. Recording and the timeline are in version 1 (owner answer orch19-t1, 2026-12-19). Autopilot is version 2. (Q6, Q41, follow-up)
+- A list of the tasks of a professional's night decides which features come first. The lead drafts it from MagicQ, QLC+ and `PRODUCT.md`. The owner tries each task in the real desk and marks it as missing, wrong or good. (owner, 2026-12-22)
 - The largest rig has up to 8 universes, with pixel strips. (Q7)
 - One operator, plus one remote control later. No work on the code for many windows. (Q48)
 - Beam palettes and intensity palettes are not in version 1. (M8)
@@ -86,7 +88,7 @@ A new decision for a feature goes into the topic file of its item. A new standin
 - The agent that writes a test does not write the implementation. (Q56)
 - No CI. The local harness is the gate. (Q57)
 - An agent harness builds the plan with no person in the loop. A script selects each step, checks the work, runs the tests, commits and pushes. An agent does not start parallel agents, because they cost tokens. The size of an item selects the model and the effort. (owner, 2026-12-09 and 2026-12-11)
-- The end-to-end tests in `e2e/` use the garage rig only. The Rust module tests in `crates/*/tests` keep their own small fixtures. (Q58, owner, 2026-12-10)
+- The end-to-end tests in `e2e/` use the garage rig. THEATRE-RIG adds a second, very different rig for the same tests, because a desk that is tested on one rig only can fit only that rig. The Rust module tests in `crates/*/tests` keep their own small fixtures. (Q58, owner, 2026-12-10; changed 2026-12-22)
 - A test run gives a page with the text and the time of each step, and the DMX values of each step as a file, and a long run each night. A picture of each step comes only in a report run that a person asks for (`npm run test:e2e -- --pictures`). The full test run takes no step picture; a failed test keeps its picture. (Q59; changed by the owner, 2026-12-19, answer c2 of the test timing review: "Pictures only in a report run", note: "pictures only make sense if someone doe visually verify them.")
 - A step of the test report is one action of the operator in the UI, on any page of the test: a click, a key, a text, a page load, or a page script that sends an input and gives no value. The report keeps the picture of the page of the step (in a report run only, Q59) and the DMX values at the next action, at the next page script, at the next command of the test, or at the end of the test. (A 4)
 - The test report shows each step that has no picture with its text, its time and its changed channels, and the line "No picture in this run." in place of the picture. This is the line for a run with no pictures and for a step with a closed page. The line "The page is closed." is gone. (A 179)
