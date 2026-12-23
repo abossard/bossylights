@@ -1,4 +1,4 @@
-**Stopped.** The phases of a song come from Musicky or another tool, and the desk only reads them. (owner, 2026-12-23: "Phases and that stuff, is now with musicky or will come from some external tool, yes") The next lead decides with the answer of Musicky what is left: probably only reading the phases and the grid, in one new item. Do not build the text below.
+**Changed on 2026-12-23.** Save writes the corrections into the file that Bossylights and Musicky share, and not into a hidden frame of the song file. Both programs show the same corrections, also when one of them changes a phase while the other one runs. The analysis comes from Musicky through SONG-DATA, so each place below that names the bundled Python tool, the Fusion or a stem means the data of Musicky. The form of the shared file is in `harness/out/waves/MUSICKY.md` and in `docs/song-data.md` of Musicky. (owner, 2026-12-23: "Could you synchronize with musicky? I want the iriginal audio phase editor in bossylights")
 
 Save the analysis and edits in a song and read them back. (one work item)
 
