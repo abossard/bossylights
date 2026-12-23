@@ -4,10 +4,9 @@
 
 mod common;
 
-use common::{connect, send};
+use common::{connect, message, send};
 use engine::Engine;
 use engine_core::Universes;
-use futures_util::StreamExt;
 use serde_json::{Value, json};
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -34,13 +33,14 @@ async fn threads(folder: PathBuf) -> (u64, Value) {
     let mut socket = connect(address).await;
     send(&mut socket, &json!("Subscribe")).await;
     let library = loop {
-        let message = socket.next().await.unwrap().unwrap();
-        let reply: Value = serde_json::from_str(message.to_text().unwrap()).unwrap();
+        // The first picture can say that the engine still reads. Then a later update has the end: an update with no change of the library has `null` for it.
+        let reply = message(&mut socket).await;
         let picture = reply.get("Picture").or_else(|| reply.get("Changed"));
-        if let Some(picture) = picture
-            && picture["library"] != json!("Reading")
+        if let Some(library) = picture.map(|picture| &picture["library"])
+            && !library.is_null()
+            && library != &json!("Reading")
         {
-            break picture["library"].clone();
+            break library.clone();
         }
     };
     let started = number() - before - 1;

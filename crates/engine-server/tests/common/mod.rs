@@ -445,11 +445,16 @@ pub async fn send(socket: &mut Socket, request: &Value) {
         .unwrap();
 }
 
+/// The next message of the engine, also a subscription update.
+pub async fn message(socket: &mut (impl Stream<Item = Result<Message, Error>> + Unpin)) -> Value {
+    let message = socket.next().await.unwrap().unwrap();
+    serde_json::from_str(message.to_text().unwrap()).unwrap()
+}
+
 /// The reply to a request, skipping subscription updates.
 pub async fn answer(socket: &mut (impl Stream<Item = Result<Message, Error>> + Unpin)) -> Value {
     loop {
-        let message = socket.next().await.unwrap().unwrap();
-        let reply: Value = serde_json::from_str(message.to_text().unwrap()).unwrap();
+        let reply = message(socket).await;
         if reply.get("Changed").is_none() && reply.get("Health").is_none() {
             return reply;
         }
