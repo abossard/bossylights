@@ -1,3 +1,5 @@
+**One timeline.** PHASE-EDIT and SONG-SHOW-CUES build the same editor: one time scale with rows for the waveform, the beat grid, the phases, the recorded lights and the cues, one zoom, one Playhead and one way to select, move and undo. Build it one time, and each item adds its rows. (owner, 2026-12-23: "We anyways need a timeline editor for the song, also for the recording of lights for a song and timecoding")
+
 Record live changes on one timeline and edit the cues of a song. (one work item)
 
 Use `@SONG-SHOW-CUES` on each test. Add the tag of each part that the test covers.

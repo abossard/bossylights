@@ -1,3 +1,5 @@
+**One timeline.** PHASE-EDIT and SONG-SHOW-CUES build the same editor: one time scale with rows for the waveform, the beat grid, the phases, the recorded lights and the cues, one zoom, one Playhead and one way to select, move and undo. Build it one time, and each item adds its rows. (owner, 2026-12-23: "We anyways need a timeline editor for the song, also for the recording of lights for a song and timecoding")
+
 **Changed on 2026-12-23.** The editor is built as this item says. Both programs show the same corrections, also when one of them changes a phase while the other one runs. The analysis comes from Musicky through SONG-DATA, so each place below that names the bundled Python tool, the Fusion or a stem means the data of Musicky. The form of the shared file is in `harness/out/waves/MUSICKY.md` and in `docs/song-data.md` of Musicky. (owner, 2026-12-23: "Could you synchronize with musicky? I want the iriginal audio phase editor in bossylights")
 
 Edit the phase map and choose the beat grid on the same time scale. (one work item)
