@@ -14,7 +14,7 @@ A new decision for a feature goes into the topic file of its item. A new standin
 - `decisions/playback.md`: Cue stacks, priority and Execute. Open items: FADER-CHANNELS, FX-ITEM, FX-2D.
 - `decisions/layout.md`: Layouts, views and the programmer layout. Open items: PROGRAMMER-LAYOUT, PROGRAMMER-CHANNELS, LAYOUT-WHY, WHY-SOURCES, FADER-CHANNELS, VISUALIZER, UNDO.
 - `decisions/outputs-and-controller.md`: Outputs and the MIDI controller. Open items: APC-MINI, APC-PROGRAMMER, LAUNCHPAD.
-- `decisions/fx.md`: FX. Open items: FX-ITEM, FX-2D, FX-PREVIEW, FX-MOVE, HUE-SCRIPTS-RUN, AUDIO-SCRIPT-FIELDS, OLD-WORDS.
+- `decisions/fx.md`: FX. Open items: FX-ITEM, FX-2D, FX-LAYERS, FX-PREVIEW, FX-MOVE, HUE-SCRIPTS-RUN, AUDIO-SCRIPT-FIELDS, OLD-WORDS.
 - `decisions/beat-audio-and-song.md`: Beat, audio and songs. Open items: BEAT-AUDIO, PORT-REFS, SONG-PLAY, SONG-FOLLOW, VDJ-DECKS.
 - `decisions/visualizer-and-show-file.md`: Visualizer and show file. Open items: VISUALIZER, SHOW-FILE.
 - `decisions/large-shows.md`: Work limit and large shows. Open items: LARGE-SHOWS.
