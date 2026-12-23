@@ -71,22 +71,18 @@ impl Device for Flaky {
             self.devices.accepted[self.slot].fetch_add(1, Ordering::SeqCst);
         }
         self.devices.took[self.slot].fetch_add(1, Ordering::SeqCst);
+        common::changed();
         outcome
     }
 }
 
 /// Adapter 1's widget `answers` label 3 with this break, mark and rate, or never.
-fn open(
-    heard: Heard,
-    stop: Arc<AtomicBool>,
-    devices: Arc<Devices>,
-    answers: Option<[u8; 3]>,
-) -> Open {
+fn open(heard: Heard, devices: Arc<Devices>, answers: Option<[u8; 3]>) -> Open {
     Box::new(move |kind| {
         let OutputKind::DmxUsbPro { adapter } = kind else {
             return outputs::open(kind);
         };
-        let find = || common::find_answering(Some(heard.clone()), Arc::clone(&stop), answers);
+        let find = || common::find_answering(Some(heard.clone()), answers);
         let port = (adapter == Adapter::FIRST)
             .then(|| DmxUsbPro::open(find()))
             .transpose()?;
@@ -263,7 +259,6 @@ struct Rig {
     watcher: Watcher,
     devices: Arc<Devices>,
     heard: Heard,
-    stop: Arc<AtomicBool>,
     outputs: usize,
     /// Each output's due hand-overs, `(due, at)`.
     handed: Vec<Vec<(Duration, Duration)>>,
@@ -284,16 +279,10 @@ impl Rig {
     /// [`Rig::start`], adapter 1's widget answering label 3 with `answers`.
     async fn start_answering(answers: Option<[u8; 3]>) -> (Self, Value) {
         let heard = Heard::default();
-        let stop = Arc::new(AtomicBool::new(false));
         let devices = Arc::new(Devices::default());
         let (engine, sender, wakes) = Engine::start_stepped(
             Universes::new(1).unwrap(),
-            open(
-                Arc::clone(&heard),
-                Arc::clone(&stop),
-                Arc::clone(&devices),
-                answers,
-            ),
+            open(Arc::clone(&heard), Arc::clone(&devices), answers),
         )
         .unwrap();
         let address = serve(engine, sender, None).await;
@@ -307,7 +296,6 @@ impl Rig {
             watcher,
             devices,
             heard,
-            stop,
             outputs: 0,
             handed: vec![],
             now: Duration::ZERO,
@@ -388,7 +376,7 @@ impl Rig {
                 self.handed[output.slot()].push((due, at));
             }
         }
-        self.drain().await;
+        self.drain();
         let woke = self.wakes.woke();
         self.watcher
             .until(&format!("the reader read wake {woke}"), |w| w.frame >= woke)
@@ -409,17 +397,16 @@ impl Rig {
 
     /// Waits until every adapter took each frame it was handed, and the fake port got
     /// each one adapter 1 accepted.
-    async fn drain(&mut self) {
-        loop {
-            let took = (0..self.outputs).all(|slot| {
-                self.devices.took[slot].load(Ordering::SeqCst) == self.handed[slot].len()
+    fn drain(&self) {
+        block_in_place(|| {
+            common::until(|| {
+                let took = (0..self.outputs).all(|slot| {
+                    self.devices.took[slot].load(Ordering::SeqCst) == self.handed[slot].len()
+                });
+                let accepted = self.devices.accepted[0].load(Ordering::SeqCst);
+                took && self.heard.lock().unwrap().len() == accepted
             });
-            let accepted = self.devices.accepted[0].load(Ordering::SeqCst);
-            if took && self.heard.lock().unwrap().len() == accepted {
-                return;
-            }
-            tokio::task::yield_now().await;
-        }
+        });
     }
 
     fn fail(&self, fail: bool) {
@@ -433,7 +420,6 @@ impl Rig {
 
     async fn stop(mut self) {
         send(&mut self.desk, &json!("Stop")).await;
-        self.stop.store(true, Ordering::Relaxed);
     }
 }
 

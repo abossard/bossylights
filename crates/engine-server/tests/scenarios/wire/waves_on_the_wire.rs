@@ -8,8 +8,6 @@ use engine_core::Universes;
 use serde_json::{Value, json};
 use std::fmt::Write;
 use std::path::PathBuf;
-use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 use tokio::task::block_in_place;
 
@@ -67,15 +65,13 @@ struct Desk {
     socket: Socket,
     wakes: Wakes,
     heard: Heard,
-    stop: Arc<AtomicBool>,
     zero: Duration,
 }
 
 impl Desk {
     async fn new(fixtures: Option<PathBuf>) -> Self {
         let heard = Heard::default();
-        let stop = Arc::new(AtomicBool::new(false));
-        let opens = open(Some(heard.clone()), stop.clone());
+        let opens = open(Some(heard.clone()));
         let (engine, sender, wakes) = Engine::start_stepped(Universes::ONE, opens).unwrap();
         let mut socket = connect(serve(engine, sender, fixtures).await).await;
         block_in_place(|| wakes.hold()).unwrap();
@@ -91,7 +87,6 @@ impl Desk {
             socket,
             wakes,
             heard,
-            stop,
             zero,
         }
     }
@@ -136,7 +131,6 @@ impl Desk {
     async fn finish(mut self) {
         send(&mut self.socket, &json!("Stop")).await;
         self.wakes.run();
-        self.stop.store(true, Ordering::Relaxed);
     }
 }
 

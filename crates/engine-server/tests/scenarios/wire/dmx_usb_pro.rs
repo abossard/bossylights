@@ -12,38 +12,40 @@ use engine_core::{
 use outputs::Device;
 use outputs::dmx_usb_pro::{DmxUsbPro, Find, MESSAGE, never_wait};
 use serialport::{SerialPort, TTYPort};
-use std::io::{Read, Write};
+use std::io::{ErrorKind, Read, Write};
 use std::sync::mpsc;
 use std::thread;
 use std::time::Duration;
 
 /// A fake adapter 1 that only one opener may hold, like the real port: a pseudo
 /// terminal opened by its name, exclusive. Returns the engine's `open`, the test's end
-/// and the port's name.
-pub(crate) fn exclusive_adapter() -> (Open, TTYPort, String) {
+/// and a message for each open of the port.
+pub(crate) fn exclusive_adapter() -> (Open, TTYPort, mpsc::Receiver<()>) {
     let (ours, theirs) = common::pseudo_terminal().unwrap();
     let name = theirs.name().unwrap();
     let ours = common::end(ours).unwrap();
-    let path = name.clone();
+    let (opened, opens) = mpsc::channel();
     let open: Open = Box::new(move |kind| match kind {
         OutputKind::DmxUsbPro {
             adapter: Adapter::FIRST,
         } => {
-            let path = path.clone();
+            let (name, opened) = (name.clone(), opened.clone());
             let find: Find = Box::new(move || {
                 // Baud 0: a pseudo terminal takes no speed. Exclusive is the default.
-                let port = serialport::new(&path, 0).open_native()?;
+                let port = serialport::new(&name, 0).open_native()?;
                 never_wait(&port)?;
+                opened.send(()).unwrap();
                 Ok(port)
             });
             Ok(Box::new(DmxUsbPro::open(find)?) as Box<dyn Device>)
         }
         OutputKind::Ddp { .. } | OutputKind::DmxUsbPro { .. } => outputs::open(kind),
     });
-    (open, ours, name)
+    (open, ours, opens)
 }
 
-/// Takes every byte on the test's end, as a real adapter does, until `keep` is let go of.
+/// Takes every byte on the test's end, as a real adapter does, until the engine's `open` is gone:
+/// while the port is closed it waits for the next of its `opens`.
 /// A pseudo terminal holds less than two messages (1024 bytes on macOS), and a port that
 /// takes no byte for half a second counts as lost: the next output that looks would get
 /// the adapter (#314). Says on `heard` once a frame with `level` on channel 1 arrived.
@@ -52,18 +54,20 @@ pub(crate) fn take_all(
     mut end: TTYPort,
     level: u8,
     heard: &mpsc::Sender<()>,
-    keep: &mpsc::Receiver<()>,
+    opens: &mpsc::Receiver<()>,
 ) {
     let wanted = [0x7E, 6, 0x01, 0x02, 0, level];
     let mut seen = Vec::new();
     let mut tail = Vec::new();
     let mut chunk = [0; MESSAGE];
     end.set_timeout(Duration::from_millis(10)).unwrap();
-    while keep.try_recv() == Err(mpsc::TryRecvError::Empty) {
-        let Ok(read) = end.read(&mut chunk) else {
+    loop {
+        let read = match end.read(&mut chunk) {
+            Ok(read) => read,
+            Err(error) if error.kind() == ErrorKind::TimedOut => continue,
             // No port open on the other side fails at once.
-            thread::yield_now();
-            continue;
+            Err(_) if opens.recv().is_ok() => continue,
+            Err(_) => return,
         };
         tail.extend_from_slice(chunk.get(..read).unwrap_or_default());
         if tail.windows(ASKED.len()).any(|w| w == ASKED) {
@@ -140,12 +144,11 @@ fn a_dmx_usb_pro_output_is_set_again_replaced_and_moved_through_send() {
         ),
     ];
     for (level, (commands, answers, drives)) in (1..).zip(cases) {
-        let (open, end, _) = exclusive_adapter();
+        let (open, end, opens) = exclusive_adapter();
         let (mut engine, mut sender, wakes) = Engine::start_stepped(Universes::ONE, open).unwrap();
         wakes.hold().unwrap();
         let (heard, hearing) = mpsc::channel();
-        let (_keep, reading) = mpsc::channel();
-        thread::spawn(move || take_all(end, level, &heard, &reading));
+        thread::spawn(move || take_all(end, level, &heard, &opens));
         assert_eq!(send_all(&mut sender, &commands), answers, "{commands:?}");
         let set = Command::SetChannel {
             channel: ChannelNumbers {

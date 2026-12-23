@@ -22,7 +22,6 @@ use futures_util::StreamExt;
 use serde_json::{Value, json};
 use std::net::SocketAddr;
 use std::path::Path;
-use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use test_text::OPTIONS_KEYS;
 use tokio::net::UdpSocket;
@@ -111,8 +110,7 @@ async fn until_picture(socket: &mut Socket, key: &str, wanted: &Value) {
 #[tokio::test(flavor = "multi_thread")]
 async fn a_patched_par_made_red_sends_255_0_0_at_37_on_ddp_and_dmx_and_unpatched_0_0_0() {
     let heard: Heard = Arc::new(Mutex::new(Vec::new()));
-    let stop = Arc::new(AtomicBool::new(false));
-    let address = serve(open_virtual(Some(Arc::clone(&heard)), Arc::clone(&stop))).await;
+    let address = serve(open_virtual(Some(Arc::clone(&heard)))).await;
     let mut socket = connect(address).await;
     let udp = UdpSocket::bind("127.0.0.1:0").await.unwrap();
     let ddp = json!({"Ddp": {"address": udp.local_addr().unwrap().to_string(), "color": "Rgb"}});
@@ -151,7 +149,6 @@ async fn a_patched_par_made_red_sends_255_0_0_at_37_on_ddp_and_dmx_and_unpatched
     assert_eq!(command(&mut socket, unpatch).await, json!("Accepted"));
     until_both(address, &udp, &heard, None, [0, 0, 0]).await;
     until_picture(&mut socket, "patch", &json!([])).await;
-    stop.store(true, Ordering::Relaxed);
 }
 
 /// Who wins, end to end: a raw channel held wins over the light that writes it until
@@ -159,8 +156,7 @@ async fn a_patched_par_made_red_sends_255_0_0_at_37_on_ddp_and_dmx_and_unpatched
 #[tokio::test(flavor = "multi_thread")]
 async fn a_red_par_under_raw_38_at_9_sends_255_9_0_released_255_0_0_blackout_0_0_0() {
     let heard: Heard = Arc::new(Mutex::new(Vec::new()));
-    let stop = Arc::new(AtomicBool::new(false));
-    let address = serve(open_virtual(Some(Arc::clone(&heard)), Arc::clone(&stop))).await;
+    let address = serve(open_virtual(Some(Arc::clone(&heard)))).await;
     let mut socket = connect(address).await;
     let udp = UdpSocket::bind("127.0.0.1:0").await.unwrap();
     let ddp = json!({"Ddp": {"address": udp.local_addr().unwrap().to_string(), "color": "Rgb"}});
@@ -230,7 +226,6 @@ async fn a_red_par_under_raw_38_at_9_sends_255_9_0_released_255_0_0_blackout_0_0
         command(&mut socket, none).await,
         json!({"Refused": {"reason": "NotPatched"}})
     );
-    stop.store(true, Ordering::Relaxed);
 }
 
 /// A group of three PARs set red: nine bytes. Its order is in the picture and survives a
@@ -238,8 +233,7 @@ async fn a_red_par_under_raw_38_at_9_sends_255_9_0_released_255_0_0_blackout_0_0
 #[tokio::test(flavor = "multi_thread")]
 async fn a_group_of_three_pars_made_red_sends_nine_bytes_on_ddp_and_dmx() {
     let heard: Heard = Arc::new(Mutex::new(Vec::new()));
-    let stop = Arc::new(AtomicBool::new(false));
-    let address = serve(open_virtual(Some(Arc::clone(&heard)), Arc::clone(&stop))).await;
+    let address = serve(open_virtual(Some(Arc::clone(&heard)))).await;
     let mut socket = connect(address).await;
     let udp = UdpSocket::bind("127.0.0.1:0").await.unwrap();
     let ddp = json!({"Ddp": {"address": udp.local_addr().unwrap().to_string(), "color": "Rgb"}});
@@ -329,7 +323,6 @@ async fn a_group_of_three_pars_made_red_sends_nine_bytes_on_ddp_and_dmx() {
         command(&mut socket, gone).await,
         json!({"Refused": {"reason": "NoSuchGroup"}})
     );
-    stop.store(true, Ordering::Relaxed);
 }
 
 /// A patch test checks the row that the patch adds. It compares no key of the options

@@ -8,7 +8,6 @@ use engine::{Engine, Wakes};
 use engine_core::Universes;
 use serde_json::{Value, json};
 use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 use tokio::task::block_in_place;
 
@@ -62,10 +61,9 @@ async fn shows<const N: usize>(wakes: &Wakes, heard: &Heard, at: Duration, expec
     }
 }
 
-async fn pixel_desk(pixels: u16) -> (Socket, Wakes, Heard, Arc<AtomicBool>, Duration) {
+async fn pixel_desk(pixels: u16) -> (Socket, Wakes, Heard, Duration) {
     let heard = Heard::default();
-    let stop = Arc::new(AtomicBool::new(false));
-    let opens = open(Some(Arc::clone(&heard)), Arc::clone(&stop));
+    let opens = open(Some(Arc::clone(&heard)));
     let (engine, sender, wakes) = Engine::start_stepped(Universes::new(1).unwrap(), opens).unwrap();
     let mut socket = connect(serve(engine, sender, None).await).await;
     block_in_place(|| wakes.hold()).unwrap();
@@ -86,7 +84,7 @@ async fn pixel_desk(pixels: u16) -> (Socket, Wakes, Heard, Arc<AtomicBool>, Dura
         json!({"Patched": {"fixture": 1}})
     );
     accepted(&mut socket, json!({"SetInternalTempo": {"bpm": 120}})).await;
-    (socket, wakes, heard, stop, zero)
+    (socket, wakes, heard, zero)
 }
 
 /// Wait until the reader has published the last stepped frame. The reader asks for the next
@@ -113,7 +111,7 @@ async fn picture_at(socket: &mut Socket, wakes: &Wakes, at: Duration) -> Value {
 #[tokio::test(flavor = "multi_thread")]
 async fn refused_starts_keep_the_authored_looks_the_play_and_its_dmx() {
     let _port = PORT.lock().await;
-    let (mut socket, wakes, heard, stop, zero) = pixel_desk(1).await;
+    let (mut socket, wakes, heard, zero) = pixel_desk(1).await;
     saved_cue(&mut socket, RED).await;
     start(&mut socket, 1).await;
     shows(&wakes, &heard, zero, RED).await;
@@ -146,13 +144,12 @@ async fn refused_starts_keep_the_authored_looks_the_play_and_its_dmx() {
 
     send(&mut socket, &json!("Stop")).await;
     wakes.run();
-    stop.store(true, Ordering::Relaxed);
 }
 
 #[tokio::test(flavor = "multi_thread")]
 async fn a_rule_change_reclaims_a_once_use_kept_earlier_in_the_same_wake() {
     let _port = PORT.lock().await;
-    let (mut socket, wakes, heard, stop, zero) = pixel_desk(1).await;
+    let (mut socket, wakes, heard, zero) = pixel_desk(1).await;
     saved_cue(&mut socket, RED).await;
     saved_cue(&mut socket, GREEN).await;
     full(&mut socket).await;
@@ -185,13 +182,12 @@ async fn a_rule_change_reclaims_a_once_use_kept_earlier_in_the_same_wake() {
     }
     send(&mut socket, &json!("Stop")).await;
     wakes.run();
-    stop.store(true, Ordering::Relaxed);
 }
 
 #[tokio::test(flavor = "multi_thread")]
 async fn a_start_edit_and_restart_at_one_stamp_reach_one_frame() {
     let _port = PORT.lock().await;
-    let (mut socket, wakes, heard, stop, zero) = pixel_desk(1).await;
+    let (mut socket, wakes, heard, zero) = pixel_desk(1).await;
     saved_cue(&mut socket, RED).await;
     saved_cue(&mut socket, BLUE).await;
     full(&mut socket).await;
@@ -215,13 +211,12 @@ async fn a_start_edit_and_restart_at_one_stamp_reach_one_frame() {
 
     send(&mut socket, &json!("Stop")).await;
     wakes.run();
-    stop.store(true, Ordering::Relaxed);
 }
 
 #[tokio::test(flavor = "multi_thread")]
 async fn tiny_edits_leave_room_to_release_at_the_history_limit() {
     let _port = PORT.lock().await;
-    let (mut socket, wakes, heard, stop, zero) = pixel_desk(1).await;
+    let (mut socket, wakes, heard, zero) = pixel_desk(1).await;
     saved_cue(&mut socket, RED).await;
     let linked = wave(2, 1);
     accepted(&mut socket, linked.clone()).await;
@@ -250,6 +245,5 @@ async fn tiny_edits_leave_room_to_release_at_the_history_limit() {
     accepted(&mut socket, linked).await;
     send(&mut socket, &json!("Stop")).await;
     wakes.run();
-    stop.store(true, Ordering::Relaxed);
     assert!(refused, "tiny edits also need a finite revision count");
 }

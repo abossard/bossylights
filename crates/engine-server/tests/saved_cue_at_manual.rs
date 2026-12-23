@@ -13,7 +13,6 @@ use engine::Engine;
 use engine_core::Universes;
 use serde_json::{Value, json};
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use test_text::{PLAY_KEYS, PLAYING};
 use tokio::task::JoinHandle;
@@ -22,13 +21,8 @@ type Served = JoinHandle<std::io::Result<Engine>>;
 
 /// An engine serving `show`, with the test definitions when `library`, its DMX USB Pro
 /// heard into `heard`.
-async fn serve(
-    show: &Path,
-    library: bool,
-    heard: &Heard,
-    stop: &Arc<AtomicBool>,
-) -> (Served, Socket) {
-    let opens = open(Some(Arc::clone(heard)), Arc::clone(stop));
+async fn serve(show: &Path, library: bool, heard: &Heard) -> (Served, Socket) {
+    let opens = open(Some(Arc::clone(heard)));
     let (engine, sender) = Engine::start_with(Universes::new(1).unwrap(), opens).unwrap();
     let definitions = library.then(|| {
         Path::new(env!("CARGO_MANIFEST_DIR")).join("../fixture-library/tests/definitions")
@@ -102,13 +96,12 @@ fn show_file() -> PathBuf {
 async fn a_recorded_red_cue_plays_255_0_0_releases_and_replays_after_a_restart() {
     let file = show_file();
     let heard: Heard = Arc::new(Mutex::new(Vec::new()));
-    let stop_adapter = Arc::new(AtomicBool::new(false));
     let fixture = json!({"Fixture": {"fixture": 1}});
     let full = json!({"SetIntensity": {"target": fixture, "intensity": 65535}});
     let red = json!({"SetColour": {"target": fixture, "red": 65535, "green": 0, "blue": 0}});
     let start = json!({"StartLook": {"look": 1}});
 
-    let (served, mut socket) = serve(&file, true, &heard, &stop_adapter).await;
+    let (served, mut socket) = serve(&file, true, &heard).await;
     let par = json!({"Patch": {
         "name": "PAR 1", "maker": "Generic", "model": "Generic RGB", "mode": "RGB",
         "at": {"universe": 1, "address": 37},
@@ -140,11 +133,9 @@ async fn a_recorded_red_cue_plays_255_0_0_releases_and_replays_after_a_restart()
     until_picture(&mut socket, "/state/plays", &json!([])).await;
     stop(&mut socket, served).await;
 
-    stop_adapter.store(true, Ordering::Relaxed);
     // Restart without the library. Each adapter hears only its own engine.
     let heard = Heard::default();
-    let stop_adapter = Arc::new(AtomicBool::new(false));
-    let (served, mut socket) = serve(&file, false, &heard, &stop_adapter).await;
+    let (served, mut socket) = serve(&file, false, &heard).await;
     send(&mut socket, &json!("Query")).await;
     assert_eq!(answer(&mut socket).await["Picture"]["show"], json!("Kept"));
     until_dmx(&heard, [0, 0, 0]).await;
@@ -163,7 +154,6 @@ async fn a_recorded_red_cue_plays_255_0_0_releases_and_replays_after_a_restart()
     until_picture(&mut socket, "/state/plays", &json!([])).await;
     until_picture(&mut socket, "/looks", &json!([])).await;
     stop(&mut socket, served).await;
-    stop_adapter.store(true, Ordering::Relaxed);
     let _ = std::fs::remove_dir_all(file.parent().unwrap());
 }
 

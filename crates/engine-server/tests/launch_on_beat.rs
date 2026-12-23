@@ -16,7 +16,6 @@ use engine::{Engine, Event, Open, Wakes};
 use engine_core::{Outcome, Universes};
 use outputs::Device;
 use serde_json::{Value, json};
-use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 use tokio::task::block_in_place;
@@ -35,7 +34,6 @@ struct Desk {
     socket: Socket,
     wakes: Wakes,
     heard: Heard,
-    stop: Arc<AtomicBool>,
     /// Frames handed to the adapter so far, those of them that came back, and those of them
     /// dropped: its thread had no spare box.
     handed: usize,
@@ -80,8 +78,7 @@ impl Desk {
     async fn opened(adapter: impl FnOnce(Open) -> Open) -> Self {
         let turn = ONE_AT_A_TIME.lock().await;
         let heard: Heard = Arc::new(Mutex::new(Vec::new()));
-        let stop = Arc::new(AtomicBool::new(false));
-        let opens = adapter(open(Some(Arc::clone(&heard)), Arc::clone(&stop)));
+        let opens = adapter(open(Some(Arc::clone(&heard))));
         let (engine, sender, wakes) =
             Engine::start_stepped(Universes::new(1).unwrap(), opens).unwrap();
         let definitions = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
@@ -112,7 +109,6 @@ impl Desk {
             socket,
             wakes,
             heard,
-            stop,
             handed: 0,
             came: 0,
             dropped: 0,
@@ -246,7 +242,6 @@ impl Desk {
     async fn stop(mut self) {
         send(&mut self.socket, &json!("Stop")).await;
         self.wakes.run();
-        self.stop.store(true, Ordering::Relaxed);
     }
 }
 

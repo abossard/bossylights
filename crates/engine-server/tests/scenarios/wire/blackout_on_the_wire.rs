@@ -36,7 +36,6 @@ use serde_json::{Value, json};
 use std::net::SocketAddr;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, Ordering};
 use std::{fs, process};
 
 /// The Stairville AF-180 LED Fogger Co2 FX, 7 Channel, as its file has it, less channel 3
@@ -169,14 +168,13 @@ struct Desk {
     address: SocketAddr,
     socket: Socket,
     heard: Heard,
-    stop: Arc<AtomicBool>,
 }
 
 impl Desk {
     /// Patches each `(maker, model, mode, address)` in order: fixtures 1, 2, ...
     async fn new(fixtures: &[(&str, &str, &str, u16)]) -> Self {
-        let (heard, stop) = (Heard::default(), Arc::new(AtomicBool::new(false)));
-        let open = common::open_virtual(Some(Arc::clone(&heard)), Arc::clone(&stop));
+        let heard = Heard::default();
+        let open = common::open_virtual(Some(Arc::clone(&heard)));
         let (engine, sender, clock) = Virtual::start_with(Universes::ONE, open).unwrap();
         let address = serve_virtual(engine, sender, clock, Some(folder())).await;
         let mut socket = connect(address).await;
@@ -208,7 +206,6 @@ impl Desk {
             address,
             socket,
             heard,
-            stop,
         }
     }
 
@@ -240,12 +237,6 @@ impl Desk {
             }
             advance(self.address, FRAME_TIME).await;
         }
-    }
-}
-
-impl Drop for Desk {
-    fn drop(&mut self) {
-        self.stop.store(true, Ordering::Relaxed);
     }
 }
 

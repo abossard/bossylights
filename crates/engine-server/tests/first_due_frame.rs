@@ -19,7 +19,6 @@ use engine::{Engine, Event, Wakes};
 use engine_core::{Outcome, Rate, Universes};
 use serde_json::{Value, json};
 use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 use tokio::net::UdpSocket;
 use tokio::task::block_in_place;
@@ -152,15 +151,9 @@ impl Seen {
 /// A served engine on a stepped clock, held before its first wake with outputs: DDP at
 /// `ddp` frames a second to `udp`, the fake adapter at `dmx`, its port read into `heard`
 /// or not at all.
-async fn start(
-    heard: Option<Heard>,
-    stop: &Arc<AtomicBool>,
-    udp: &UdpSocket,
-    ddp: &str,
-    dmx: &str,
-) -> (Socket, Wakes) {
+async fn start(heard: Option<Heard>, udp: &UdpSocket, ddp: &str, dmx: &str) -> (Socket, Wakes) {
     let (engine, sender, wakes) =
-        Engine::start_stepped(Universes::new(1).unwrap(), open(heard, Arc::clone(stop))).unwrap();
+        Engine::start_stepped(Universes::new(1).unwrap(), open(heard)).unwrap();
     let mut socket = connect(serve(engine, sender, None).await).await;
     block_in_place(|| wakes.hold()).unwrap();
     let address = udp.local_addr().unwrap().to_string();
@@ -190,9 +183,8 @@ fn level_91() -> Value {
 async fn first_frame(side: Side, ddp: &str, dmx: &str) {
     let case = format!("{side:?}, DDP at {ddp}, DMX at {dmx}");
     let heard: Heard = Arc::default();
-    let stop = Arc::new(AtomicBool::new(false));
     let udp = UdpSocket::bind("127.0.0.1:0").await.unwrap();
-    let (mut socket, mut wakes) = start(Some(Arc::clone(&heard)), &stop, &udp, ddp, dmx).await;
+    let (mut socket, mut wakes) = start(Some(Arc::clone(&heard)), &udp, ddp, dmx).await;
     let mut seen = Seen::new(udp, heard);
     // healthy and drained: each device took two frames, each on the wire
     while seen.came.iter().any(|came| came.len() < 2) {
@@ -265,7 +257,6 @@ async fn first_frame(side: Side, ddp: &str, dmx: &str) {
         );
     }
     send(&mut socket, &json!("Stop")).await;
-    stop.store(true, Ordering::Relaxed);
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -288,9 +279,8 @@ async fn raw_91_before_or_after_the_cutoff_is_in_each_outputs_first_frame_after_
 /// the drop. How many a late DDP thread drops of its own is not the test's claim (#415).
 #[tokio::test(flavor = "multi_thread")]
 async fn a_full_adapter_queue_drops_the_frame_and_does_not_hold_the_output_beside_it() {
-    let stop = Arc::new(AtomicBool::new(false));
     let udp = UdpSocket::bind("127.0.0.1:0").await.unwrap();
-    let (mut socket, mut wakes) = start(None, &stop, &udp, "60", "44").await;
+    let (mut socket, mut wakes) = start(None, &udp, "60", "44").await;
     let mut seen = Seen::new(udp, Heard::default());
     let dropped = loop {
         let now = block_in_place(|| wakes.wake()).unwrap();
@@ -344,5 +334,4 @@ async fn a_full_adapter_queue_drops_the_frame_and_does_not_hold_the_output_besid
         }
     }
     send(&mut socket, &json!("Stop")).await;
-    common::stop(&stop);
 }

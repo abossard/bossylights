@@ -18,12 +18,11 @@ use outputs::Device;
 use outputs::dmx_usb_pro::{DmxUsbPro, Find, MESSAGE, never_wait};
 use serde_json::Value;
 use serialport::{SerialPort, TTYPort};
-use std::io::{Read, Write};
+use std::io::{ErrorKind, Read, Write};
 use std::net::SocketAddr;
 use std::os::fd::AsRawFd;
 use std::path::PathBuf;
-use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Condvar, Mutex, PoisonError};
+use std::sync::{Arc, Condvar, Mutex, PoisonError, mpsc};
 use std::thread;
 use std::time::Duration;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
@@ -42,19 +41,19 @@ pub type Socket = WebSocketStream<MaybeTlsStream<TcpStream>>;
 /// Every complete message the fake adapter got, in order: its 512 channels.
 pub type Heard = Arc<Mutex<Vec<[u8; 512]>>>;
 
-/// What a fake port tells the waits of the tests: it heard a message, or its stop was set
-/// ([`stop`]). All fake ports share it: a wait looks again at its own condition each time.
+/// What a fake device tells the waits of the tests: its port heard a message, or it took a frame.
+/// All fake devices share it: a wait looks again at its own condition each time.
 static CHANGED: (Mutex<()>, Condvar) = (Mutex::new(()), Condvar::new());
 
-/// Tells each wait that a fake port changed. A wait looks at its condition while it holds the
+/// Tells each wait that a fake device changed. A wait looks at its condition while it holds the
 /// lock, so it cannot miss a change that comes after it looked.
-fn changed() {
+pub fn changed() {
     let _held = CHANGED.0.lock().unwrap_or_else(PoisonError::into_inner);
     CHANGED.1.notify_all();
 }
 
-/// Waits until `done` is true. `done` reads what a fake port changed, and does not wait.
-fn until(done: impl Fn() -> bool) {
+/// Waits until `done` is true. `done` reads what a fake device changed, and does not wait.
+pub fn until(done: impl Fn() -> bool) {
     let mut held = CHANGED.0.lock().unwrap_or_else(PoisonError::into_inner);
     while !done() {
         held = CHANGED.1.wait(held).unwrap_or_else(PoisonError::into_inner);
@@ -67,35 +66,34 @@ pub fn heard_until(heard: &Heard, done: impl Fn(&[[u8; 512]]) -> bool) {
     until(|| done(&heard.lock().unwrap()));
 }
 
-/// Sets `stop`, which ends the threads of the fake ports that read with it, and wakes the one
-/// that nobody reads.
-pub fn stop(stop: &AtomicBool) {
-    stop.store(true, Ordering::Relaxed);
-    changed();
-}
-
 /// Label 3, "get widget parameters", no user memory (API p.3), as the port thread asks it
 /// at each new port.
 const ASKED: [u8; 7] = [0x7E, 3, 2, 0, 0, 0, 0xE7];
 
-/// Reads the test's end of the fake port and keeps the channels of every full message.
-/// With no `heard`, nobody reads it once the widget answered: the port fills up and stays
-/// full, and the thread waits for the stop ([`stop`]). A widget that `answers` break, mark
-/// and rate answers each label 3 request with them.
-fn listen(mut end: TTYPort, heard: Option<Heard>, stop: Arc<AtomicBool>, answers: Option<[u8; 3]>) {
+/// Adds to `bytes` what the device wrote in one read slice. False once the device closed the
+/// port: from then on each read fails at once, so a reader ends and never tries again.
+fn read_open_port(end: &mut TTYPort, bytes: &mut Vec<u8>) -> bool {
+    let mut chunk = [0; MESSAGE];
+    match end.read(&mut chunk) {
+        Ok(n) => bytes.extend_from_slice(&chunk[..n]),
+        Err(error) => return matches!(error.kind(), ErrorKind::TimedOut | ErrorKind::Interrupted),
+    }
+    true
+}
+
+/// Reads the test's end of a fake port that the device opened, until the device closes it, and
+/// keeps the channels of every full message. With no `heard`, it reads only until the widget
+/// answered. A widget that `answers` break, mark and rate answers each label 3 request with
+/// them.
+fn listen(end: &mut TTYPort, heard: Option<&Heard>, answers: Option<[u8; 3]>) {
     let Some(heard) = heard else {
         if let Some(settings) = answers {
-            answer_first_ask(&mut end, &stop, settings);
+            answer_first_ask(end, settings);
         }
-        until(|| stop.load(Ordering::Relaxed));
         return;
     };
     let mut bytes = Vec::new();
-    let mut chunk = [0; MESSAGE];
-    while !stop.load(Ordering::Relaxed) {
-        if let Ok(n) = end.read(&mut chunk) {
-            bytes.extend_from_slice(&chunk[..n]);
-        }
+    while read_open_port(end, &mut bytes) {
         // a message: 0x7E, label 6, length 513, start code 0, 512 channels, 0xE7
         while let Some(start) = bytes.iter().position(|b| *b == 0x7E) {
             bytes.drain(..start);
@@ -130,13 +128,9 @@ fn widget_answer([break_steps, mark_steps, rate]: [u8; 3]) -> [u8; 10] {
 }
 
 /// Reads the test's end until the label 3 request, then answers it.
-fn answer_first_ask(end: &mut TTYPort, stop: &AtomicBool, settings: [u8; 3]) {
+fn answer_first_ask(end: &mut TTYPort, settings: [u8; 3]) {
     let mut bytes = Vec::new();
-    let mut chunk = [0; ASKED.len()];
-    while !stop.load(Ordering::Relaxed) {
-        if let Ok(n) = end.read(&mut chunk) {
-            bytes.extend_from_slice(&chunk[..n]);
-        }
+    while read_open_port(end, &mut bytes) {
         if bytes.windows(ASKED.len()).any(|window| window == ASKED) {
             end.write_all(&widget_answer(settings)).unwrap();
             return;
@@ -156,23 +150,25 @@ fn fake_serial_pair() -> (TTYPort, TTYPort) {
 /// A fake serial port for the adapter: `listen` reads its other end into `heard`, or
 /// nobody reads. Its first pseudo terminal is made now: the system makes them one at a
 /// time, and under load that takes seconds, which no API answer may wait for.
-pub fn find(heard: Option<Heard>, stop: Arc<AtomicBool>) -> Find {
-    find_answering(heard, stop, Some(DEFAULTS))
+pub fn find(heard: Option<Heard>) -> Find {
+    find_answering(heard, Some(DEFAULTS))
 }
 
 /// [`find`], for a widget that `answers` label 3 with this break, mark and rate.
-pub fn find_answering(
-    heard: Option<Heard>,
-    stop: Arc<AtomicBool>,
-    answers: Option<[u8; 3]>,
-) -> Find {
+pub fn find_answering(heard: Option<Heard>, answers: Option<[u8; 3]>) -> Find {
     let mut first = Some(fake_serial_pair());
+    // The reader of the last port. It gives the test's end back, so a port that nobody reads
+    // stays open, and full, until the device drops its finder.
+    let mut reader = None;
     Box::new(move || {
         let (mut end, port) = first.take().unwrap_or_else(fake_serial_pair);
         never_wait(&port)?;
         end.set_timeout(Duration::from_millis(20))?;
-        let (heard, stop) = (heard.clone(), Arc::clone(&stop));
-        thread::spawn(move || listen(end, heard, stop, answers));
+        let heard = heard.clone();
+        drop(reader.replace(thread::spawn(move || {
+            listen(&mut end, heard.as_ref(), answers);
+            end
+        })));
         Ok(port)
     })
 }
@@ -181,15 +177,13 @@ pub fn find_answering(
 /// other end `listen` reads into `heard`, or nobody reads. The port of its first open
 /// is made now ([`find`]). Adapter 1 is handed over once its widget answered label 3:
 /// until then `take` drops every frame (#293), and these tests count each frame.
-pub fn open(heard: Option<Heard>, stop: Arc<AtomicBool>) -> Open {
-    let mut first = Some(find(heard.clone(), Arc::clone(&stop)));
+pub fn open(heard: Option<Heard>) -> Open {
+    let mut first = Some(find(heard.clone()));
     Box::new(move |kind| match kind {
         OutputKind::DmxUsbPro {
             adapter: Adapter::FIRST,
         } => {
-            let find = first
-                .take()
-                .unwrap_or_else(|| find(heard.clone(), Arc::clone(&stop)));
+            let find = first.take().unwrap_or_else(|| find(heard.clone()));
             ready_usb(find)
         }
         OutputKind::Ddp { .. } | OutputKind::DmxUsbPro { .. } => outputs::open(kind),
@@ -198,15 +192,13 @@ pub fn open(heard: Option<Heard>, stop: Arc<AtomicBool>) -> Open {
 
 /// [`open`] for an engine in virtual time ([`Virtual`]): adapter 1 is a fake DMX USB Pro that
 /// waits for no link and drops no frame ([`DmxUsbPro::open_virtual`]).
-pub fn open_virtual(heard: Option<Heard>, stop: Arc<AtomicBool>) -> Open {
-    let mut first = Some(find(heard.clone(), Arc::clone(&stop)));
+pub fn open_virtual(heard: Option<Heard>) -> Open {
+    let mut first = Some(find(heard.clone()));
     Box::new(move |kind| match kind {
         OutputKind::DmxUsbPro {
             adapter: Adapter::FIRST,
         } => {
-            let find = first
-                .take()
-                .unwrap_or_else(|| find(heard.clone(), Arc::clone(&stop)));
+            let find = first.take().unwrap_or_else(|| find(heard.clone()));
             Ok(Box::new(DmxUsbPro::open_virtual(find)?))
         }
         OutputKind::Ddp { .. } | OutputKind::DmxUsbPro { .. } => outputs::open_virtual(kind),
@@ -223,12 +215,13 @@ fn ready_usb(find: Find) -> std::io::Result<Box<dyn Device>> {
     Ok(Box::new(device))
 }
 
-/// A fake widget opened by its name, in exclusive mode. Keeps its master open for a
-/// second opener and stops the reader even if the test panics.
+/// A fake widget opened by its name, in exclusive mode. Its reader waits for each open of the
+/// port and reads until that opener closes it. It keeps the master open for a second opener,
+/// and ends when this and the engine's `open` are gone.
 pub struct ExclusiveDmx {
     pub port: String,
     pub heard: Heard,
-    stop: Arc<AtomicBool>,
+    opened: mpsc::Sender<()>,
 }
 
 impl ExclusiveDmx {
@@ -237,33 +230,33 @@ impl ExclusiveDmx {
         let path = port.name().unwrap();
         drop(port);
         end.set_timeout(Duration::from_millis(20)).unwrap();
+        let (opened, opens) = mpsc::channel();
         let fake = Self {
             port: path.clone(),
             heard: Heard::default(),
-            stop: Arc::default(),
+            opened: opened.clone(),
         };
-        let (heard, stop) = (Arc::clone(&fake.heard), Arc::clone(&fake.stop));
-        thread::spawn(move || listen(end, Some(heard), stop, Some(DEFAULTS)));
+        let heard = Arc::clone(&fake.heard);
+        thread::spawn(move || {
+            for () in opens {
+                listen(&mut end, Some(&heard), Some(DEFAULTS));
+            }
+        });
         let open: Open = Box::new(move |kind| match kind {
             OutputKind::DmxUsbPro {
                 adapter: Adapter::FIRST,
             } => {
-                let path = path.clone();
+                let (path, opened) = (path.clone(), opened.clone());
                 ready_usb(Box::new(move || {
                     let port = serialport::new(&path, 0).open_native()?;
                     never_wait(&port)?;
+                    opened.send(()).unwrap();
                     Ok(port)
                 }))
             }
             OutputKind::Ddp { .. } | OutputKind::DmxUsbPro { .. } => outputs::open(kind),
         });
         (open, fake)
-    }
-}
-
-impl Drop for ExclusiveDmx {
-    fn drop(&mut self) {
-        self.stop.store(true, Ordering::Relaxed);
     }
 }
 

@@ -329,7 +329,7 @@ fn two_outputs_open_one_adapter_side_by_side() {
     ];
     for (case, gives_up) in cases {
         let (_wire, ddp) = stream::receiver(Color::Rgb);
-        let (adapter, end, _) = exclusive_adapter();
+        let (adapter, end, opens) = exclusive_adapter();
         let a_next = if gives_up { ddp } else { dmx_usb_pro_1() };
         let (open, hook) = Hook::new(Some(a_next), adapter);
         let (mut engine, mut sender, wakes) = Engine::start_stepped(Universes::ONE, open).unwrap();
@@ -339,8 +339,7 @@ fn two_outputs_open_one_adapter_side_by_side() {
         // the port hears this level only from B: A gives up the port before it
         let level = 78;
         let (heard, hearing) = mpsc::channel();
-        let (_keep, reading) = mpsc::channel();
-        thread::spawn(move || take_all(end, level, &heard, &reading));
+        thread::spawn(move || take_all(end, level, &heard, &opens));
         sender.send(press_dmx(77)).unwrap();
         if gives_up {
             sender.send(set(1, dmx_usb_pro_1())).unwrap();

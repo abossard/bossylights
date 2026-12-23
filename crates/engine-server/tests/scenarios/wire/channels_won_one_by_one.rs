@@ -9,7 +9,6 @@ use common::{Heard, Socket, Wire, command, connect, open_virtual};
 use engine_core::Universes;
 use engine_server::Virtual;
 use serde_json::{Value, json};
-use std::sync::atomic::AtomicBool;
 use std::sync::{Arc, Mutex};
 
 /// Waits until the adapter's last frame has `wanted` at each 0-based slot.
@@ -63,7 +62,7 @@ async fn record(socket: &mut Socket, cue: &Cue) {
 /// as looks 1, 2, ... The output starts after Record, so no frame shows the programmer.
 async fn desk(folder: &str, fixtures: &[(&str, &str, &str, u16)], cues: &[Cue]) -> (Socket, Wire) {
     let heard: Heard = Arc::new(Mutex::new(Vec::new()));
-    let opens = open_virtual(Some(Arc::clone(&heard)), Arc::new(AtomicBool::new(false)));
+    let opens = open_virtual(Some(Arc::clone(&heard)));
     let (engine, sender, clock) = Virtual::start_with(Universes::new(1).unwrap(), opens).unwrap();
     let definitions = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join(folder);
     let address = common::serve_virtual(engine, sender, clock, Some(definitions)).await;

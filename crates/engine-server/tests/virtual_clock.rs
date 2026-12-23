@@ -14,7 +14,6 @@ use outputs::dmx_usb_pro::DmxUsbPro;
 use serde_json::{Value, json};
 use std::net::SocketAddr;
 use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Instant;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::{TcpListener, TcpStream, UdpSocket};
@@ -82,9 +81,8 @@ async fn post_samples(address: SocketAddr, query: &str, bytes: usize) -> u16 {
 /// Each command runs 1 engine frame, and each advance the frames of its span.
 async fn run() -> Run {
     let heard = Heard::default();
-    let stop = Arc::new(AtomicBool::new(false));
     let (engine, sender, clock) =
-        Virtual::start_with(Universes::ONE, usb(Arc::clone(&heard), Arc::clone(&stop))).unwrap();
+        Virtual::start_with(Universes::ONE, usb(Arc::clone(&heard))).unwrap();
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let address = listener.local_addr().unwrap();
     let served = tokio::spawn(engine_server::serve_on(
@@ -125,7 +123,6 @@ async fn run() -> Run {
     let mut engine = served.await.unwrap().unwrap();
     let [ddp, dmx] = [1, 2].map(|n| accepted(&mut engine, n));
     common::heard_until(&heard, |frames| frames.len() >= dmx);
-    stop.store(true, Ordering::Relaxed);
     let run = Run {
         ddp: packets(&udp),
         dmx: heard.lock().unwrap().clone(),
@@ -180,8 +177,8 @@ fn packets(udp: &UdpSocket) -> Vec<Vec<u8>> {
 
 /// The engine's `open` in virtual time: DDP as the engine opens it, adapter 1 a fake DMX USB
 /// Pro whose messages `listen` reads into `heard`.
-fn usb(heard: Heard, stop: Arc<AtomicBool>) -> Open {
-    let mut find = Some(common::find(Some(heard), stop));
+fn usb(heard: Heard) -> Open {
+    let mut find = Some(common::find(Some(heard)));
     Box::new(move |kind| match kind {
         OutputKind::DmxUsbPro {
             adapter: Adapter::FIRST,

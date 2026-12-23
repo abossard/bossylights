@@ -22,7 +22,6 @@ use fixture_library::Fixture;
 use serde_json::{Value, json};
 use std::path::Path;
 use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
 /// The test definition of a Generic RGB, read when the test is built.
@@ -88,13 +87,11 @@ struct Front {
     wakes: Wakes,
     library: Vec<Fixture>,
     heard: Heard,
-    stop: Arc<AtomicBool>,
 }
 
 impl Drop for Front {
     fn drop(&mut self) {
         self.wakes.run();
-        self.stop.store(true, std::sync::atomic::Ordering::Relaxed);
     }
 }
 
@@ -112,8 +109,7 @@ impl Front {
     /// green saved. The tick held.
     fn start() -> (Self, PlayId) {
         let heard = Heard::default();
-        let stop = Arc::new(AtomicBool::new(false));
-        let opens = open(Some(Arc::clone(&heard)), Arc::clone(&stop));
+        let opens = open(Some(Arc::clone(&heard)));
         let (engine, sender, wakes) =
             Engine::start_stepped(Universes::new(1).unwrap(), opens).unwrap();
         wakes.hold().unwrap();
@@ -124,7 +120,6 @@ impl Front {
             wakes,
             library,
             heard,
-            stop,
         };
         let dmx = Command::SetOutput {
             output: OutputNumber::try_from(1).unwrap(),
@@ -521,21 +516,18 @@ struct Served {
     /// Frames the adapter accepted. The fake port hears them in order.
     accepted: usize,
     play: PlayId,
-    stop: Arc<AtomicBool>,
 }
 
 impl Drop for Served {
     fn drop(&mut self) {
         self.wakes.run();
-        self.stop.store(true, Ordering::Relaxed);
     }
 }
 
 impl Served {
     async fn start() -> Self {
         let heard = Heard::default();
-        let stop = Arc::new(AtomicBool::new(false));
-        let opens = open(Some(Arc::clone(&heard)), Arc::clone(&stop));
+        let opens = open(Some(Arc::clone(&heard)));
         let (engine, mut sender, wakes) =
             Engine::start_stepped(Universes::new(1).unwrap(), opens).unwrap();
         let library = [fixture_library::parse("Generic-Generic-RGB.qxf", GENERIC_RGB).unwrap()];
@@ -585,7 +577,6 @@ impl Served {
             out: 0,
             accepted: 0,
             play,
-            stop,
         };
         served.count_frames();
         // wake_at never goes back, so zero keeps the clock at the last free wake.

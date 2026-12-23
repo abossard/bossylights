@@ -13,7 +13,6 @@ use futures_util::{FutureExt, SinkExt, StreamExt};
 use serde_json::{Value, json};
 use std::net::SocketAddr;
 use std::sync::Arc;
-use std::sync::atomic::AtomicBool;
 use std::time::Duration;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::{TcpStream, UdpSocket};
@@ -770,8 +769,7 @@ async fn stop(socket: &mut Socket) {
 #[tokio::test(flavor = "multi_thread")]
 async fn a_stop_ends_the_wait_for_a_half_request_and_hands_no_frame_after_it() {
     let heard = Heard::default();
-    let stopped = Arc::new(AtomicBool::new(false));
-    let opens = common::open(Some(Arc::clone(&heard)), Arc::clone(&stopped));
+    let opens = common::open(Some(Arc::clone(&heard)));
     let (engine, sender, mut wakes) = Engine::start_stepped(Universes::ONE, opens).unwrap();
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let address = listener.local_addr().unwrap();
@@ -813,6 +811,5 @@ async fn a_stop_ends_the_wait_for_a_half_request_and_hands_no_frame_after_it() {
     assert!(!handed, "a frame after the Stop: {after:?}");
     wakes.run();
     server.await.unwrap().unwrap();
-    stopped.store(true, std::sync::atomic::Ordering::Relaxed);
     drop(h);
 }

@@ -24,14 +24,12 @@ use std::net::SocketAddr;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Output, Stdio};
 use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, Ordering};
 
 /// A served engine in virtual time with no output, adapter 1 a fake DMX USB Pro that answers
 /// label 3 with the defaults and keeps every whole label 6 message.
 struct Rig {
     address: SocketAddr,
     heard: Heard,
-    stop: Arc<AtomicBool>,
 }
 
 impl Rig {
@@ -41,15 +39,11 @@ impl Rig {
 
     /// The engine with `universes`, its library read from `fixtures`.
     async fn with(fixtures: Option<PathBuf>, universes: Universes) -> Self {
-        let (heard, stop) = (Heard::default(), Arc::new(AtomicBool::new(false)));
-        let open = common::open_virtual(Some(Arc::clone(&heard)), Arc::clone(&stop));
+        let heard = Heard::default();
+        let open = common::open_virtual(Some(Arc::clone(&heard)));
         let (engine, sender, clock) = Virtual::start_with(universes, open).unwrap();
         let address = serve_virtual(engine, sender, clock, fixtures).await;
-        Self {
-            address,
-            heard,
-            stop,
-        }
+        Self { address, heard }
     }
 
     /// Runs `npm run hardware:<check>` as the owner does, with `options`. With `--wait 0`,
@@ -155,12 +149,6 @@ impl Rig {
         while self.heard.lock().unwrap().len() < count + 2 {
             advance(self.address, FRAME_TIME).await;
         }
-    }
-}
-
-impl Drop for Rig {
-    fn drop(&mut self) {
-        self.stop.store(true, Ordering::Relaxed);
     }
 }
 

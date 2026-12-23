@@ -9,8 +9,6 @@ use engine::{Engine, Event, Wakes};
 use engine_core::{Outcome, Universes};
 use serde_json::{Value, json};
 use std::path::Path;
-use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 use tokio::net::{TcpListener, UdpSocket};
 use tokio::task::{JoinHandle, block_in_place};
@@ -43,7 +41,6 @@ fn rules() -> Value {
 struct Desk {
     client: Socket,
     served: JoinHandle<std::io::Result<Engine>>,
-    stop: Arc<AtomicBool>,
     wakes: Wakes,
     heard: Heard,
     dmx_index: usize,
@@ -55,9 +52,8 @@ struct Desk {
 impl Desk {
     async fn new(show: &Path) -> Self {
         let heard = Heard::default();
-        let stop = Arc::new(AtomicBool::new(false));
         let (engine, sender, wakes) =
-            Engine::start_stepped(Universes::ONE, open(Some(heard.clone()), stop.clone())).unwrap();
+            Engine::start_stepped(Universes::ONE, open(Some(heard.clone()))).unwrap();
         let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
         let address = listener.local_addr().unwrap();
         let served = tokio::spawn(engine_server::serve(
@@ -73,7 +69,6 @@ impl Desk {
         Self {
             client,
             served,
-            stop,
             wakes,
             heard,
             dmx_index: 0,
@@ -395,7 +390,6 @@ impl Desk {
         assert_eq!(answer(&mut self.client).await, "Stopping");
         self.wakes.run();
         self.served.await.unwrap().unwrap();
-        self.stop.store(true, Ordering::Relaxed);
     }
 }
 

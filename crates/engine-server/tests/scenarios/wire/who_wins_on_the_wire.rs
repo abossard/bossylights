@@ -16,7 +16,6 @@ use common::{Heard, Socket, Wire, answer, command, connect, holds, open_virtual,
 use engine_core::Universes;
 use engine_server::Virtual;
 use serde_json::{Value, json};
-use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 
 const BLUE: [u8; 3] = [0, 0, 255];
@@ -131,10 +130,9 @@ async fn cue(socket: &mut Socket, target: &Value, values: &[Value]) {
 /// 1:4 (RGB Dimmer) in group "both", and the cues: 1 blue at full on both, 2 green, 3
 /// red, 4 black on PAR 1, 5 full, 6 dark on PAR 2. The output starts after Record, so no
 /// frame shows the programmer.
-async fn two_pars() -> (Socket, Wire, Arc<AtomicBool>) {
+async fn two_pars() -> (Socket, Wire) {
     let heard: Heard = Arc::new(Mutex::new(Vec::new()));
-    let stop_adapter = Arc::new(AtomicBool::new(false));
-    let opens = open_virtual(Some(Arc::clone(&heard)), Arc::clone(&stop_adapter));
+    let opens = open_virtual(Some(Arc::clone(&heard)));
     let (engine, sender, clock) = Virtual::start_with(Universes::new(1).unwrap(), opens).unwrap();
     let definitions = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("../fixture-library/tests/definitions");
@@ -179,13 +177,13 @@ async fn two_pars() -> (Socket, Wire, Arc<AtomicBool>) {
     )
     .await;
     let wire = Wire { address, heard };
-    (socket, wire, stop_adapter)
+    (socket, wire)
 }
 
 // proves: f-playbacks
 #[tokio::test(flavor = "multi_thread")]
 async fn rank_stop_and_release_decide_each_light_on_dmx() {
-    let (mut socket, wire, stop_adapter) = two_pars().await;
+    let (mut socket, wire) = two_pars().await;
     let s = &mut socket;
 
     // a pad switched off with nothing under it: PAR 1 at its rest in the next frames
@@ -329,13 +327,12 @@ async fn rank_stop_and_release_decide_each_light_on_dmx() {
 
     send(s, &json!("Stop")).await;
     assert_eq!(answer(s).await, json!("Stopping"));
-    stop_adapter.store(true, Ordering::Relaxed);
 }
 
 // proves: f-programmer
 #[tokio::test(flavor = "multi_thread")]
 async fn a_grab_holds_until_its_end_or_release_on_dmx() {
-    let (mut socket, wire, stop_adapter) = two_pars().await;
+    let (mut socket, wire) = two_pars().await;
     let s = &mut socket;
     let both = json!({"Group": {"group": "both"}});
     let white = [255, 255, 255];
@@ -454,7 +451,6 @@ async fn a_grab_holds_until_its_end_or_release_on_dmx() {
 
     send(s, &json!("Stop")).await;
     assert_eq!(answer(s).await, json!("Stopping"));
-    stop_adapter.store(true, Ordering::Relaxed);
 }
 
 /// A play test checks the look, the priority and the state of a play. It compares no

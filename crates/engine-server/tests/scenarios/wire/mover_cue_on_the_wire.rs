@@ -13,7 +13,7 @@ use engine::{Engine, Event, Wakes};
 use engine_core::{Outcome, Universes};
 use serde_json::{Value, json};
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 use tokio::task::block_in_place;
@@ -47,8 +47,8 @@ fn definitions() -> PathBuf {
 /// An engine with the three definitions, universe 1 on the fake adapter heard into
 /// `heard`, and `maker` `model` `mode` patched at address 1 as fixture 1. Its clock runs
 /// until the test holds it.
-async fn patched(heard: &Heard, stop: &Arc<AtomicBool>, fixture: [&str; 3]) -> (Socket, Wakes) {
-    let opens = open(Some(Arc::clone(heard)), Arc::clone(stop));
+async fn patched(heard: &Heard, fixture: [&str; 3]) -> (Socket, Wakes) {
+    let opens = open(Some(Arc::clone(heard)));
     let (engine, sender, wakes) = Engine::start_stepped(Universes::new(1).unwrap(), opens).unwrap();
     let address = common::serve(engine, sender, Some(definitions())).await;
     let mut socket = connect(address).await;
@@ -213,8 +213,7 @@ async fn mover_properties_reach_their_channels_at_address_1() {
     ];
     for (fixture, values, bytes) in cases {
         let heard: Heard = Arc::new(Mutex::new(Vec::new()));
-        let stop = Arc::new(AtomicBool::new(false));
-        let (mut socket, _) = patched(&heard, &stop, fixture).await;
+        let (mut socket, _) = patched(&heard, fixture).await;
         play(&mut socket, &values).await;
         // The programmer showed the same bytes before Record. A raw 9 at 512, outside the
         // fixture, marks a frame after Record: the cue shows the bytes.
@@ -224,7 +223,6 @@ async fn mover_properties_reach_their_channels_at_address_1() {
         // the next case's engine starts once this one is gone (one engine at a time)
         common::send(&mut socket, &json!("Stop")).await;
         assert_eq!(common::answer(&mut socket).await, json!("Stopping"));
-        stop.store(true, Ordering::Relaxed);
     }
 }
 
@@ -232,9 +230,8 @@ async fn mover_properties_reach_their_channels_at_address_1() {
 #[tokio::test(flavor = "multi_thread")]
 async fn a_gobo_cuts_to_its_slot_and_a_colour_not_on_the_wheel_is_accepted() {
     let heard: Heard = Arc::new(Mutex::new(Vec::new()));
-    let stop = Arc::new(AtomicBool::new(false));
     let shehds = ["Shehds", "LED Spot 100W", "14 Channel"];
-    let (mut socket, mut wakes) = patched(&heard, &stop, shehds).await;
+    let (mut socket, mut wakes) = patched(&heard, shehds).await;
 
     let black = json!({"Colour": {"red": 0, "green": 0, "blue": 0}});
     // black held directly: accepted
@@ -319,7 +316,6 @@ async fn a_gobo_cuts_to_its_slot_and_a_colour_not_on_the_wheel_is_accepted() {
         between.iter().all(|&byte| byte == 24 || byte == 74),
         "channel 7 on the way: {between:?}"
     );
-    stop.store(true, Ordering::Relaxed);
 }
 
 /// Each gobo wheel is its own claim (#179): on the Shehds, wheel 1 slot 3 (24 at 7) from
@@ -329,9 +325,8 @@ async fn a_gobo_cuts_to_its_slot_and_a_colour_not_on_the_wheel_is_accepted() {
 #[tokio::test(flavor = "multi_thread")]
 async fn each_gobo_wheel_wins_on_its_own() {
     let heard: Heard = Arc::new(Mutex::new(Vec::new()));
-    let stop = Arc::new(AtomicBool::new(false));
     let shehds = ["Shehds", "LED Spot 100W", "14 Channel"];
-    let (mut socket, mut wakes) = patched(&heard, &stop, shehds).await;
+    let (mut socket, mut wakes) = patched(&heard, shehds).await;
     let wheel_1 = (json!({"Gobo": {"wheel": 1, "slot": 3}}), (7, 24));
     let wheel_2 = (json!({"Gobo": {"wheel": 2, "slot": 7}}), (8, 64));
     let mut handed = Handed::default();
@@ -356,5 +351,4 @@ async fn each_gobo_wheel_wins_on_its_own() {
         );
         until_dmx(&heard, &[(7, 0), (8, 0)]).await;
     }
-    stop.store(true, Ordering::Relaxed);
 }

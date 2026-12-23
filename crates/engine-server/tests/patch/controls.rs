@@ -11,7 +11,6 @@ use serde_json::{Value, json};
 use std::net::SocketAddr;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, Ordering};
 
 /// The channel of the control labelled `label` in the fixture's own cell.
 fn channel_of(controls: &Value, label: &str) -> Value {
@@ -154,9 +153,8 @@ async fn dmx_at_1(address: SocketAddr, heard: &Heard, after: usize, expected: [u
 #[tokio::test]
 async fn controls_reports_the_dimmer_rule_while_dmx_shows_which_look_wins() {
     let heard = Heard::default();
-    let stop = Arc::new(AtomicBool::new(false));
     let (served, mut socket) = patch(
-        open_virtual(Some(Arc::clone(&heard)), Arc::clone(&stop)),
+        open_virtual(Some(Arc::clone(&heard))),
         "../fixture-library/tests/definitions",
         "Generic",
         "Generic RGB",
@@ -210,7 +208,6 @@ async fn controls_reports_the_dimmer_rule_while_dmx_shows_which_look_wins() {
         answer(&mut socket).await,
         json!({"Refused": {"reason": "NotPatched"}})
     );
-    stop.store(true, Ordering::Relaxed);
 }
 
 /// Expected answers: Robe `1 - 27-Channel`, patched at 1:101, and Who wins, rules 1 to 3.
