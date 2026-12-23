@@ -801,7 +801,7 @@ fn faces(profile: &Profile, picture: &Picture, page: u16, shift: bool) -> Vec<Op
     let size = usize::from(page)
         .checked_sub(1)
         .and_then(|at| picture.pages.get(at));
-    let mirrors = size == Some(&PageSize(columns, rows));
+    let mirrors = size.is_some_and(|page| page.size == PageSize(columns, rows));
     let default = |control: &Control| match control.function {
         Some(Function::Page(page)) => (1..=picture.pages.len())
             .contains(&usize::from(page))
@@ -862,7 +862,8 @@ const fn running_light(led: RunningLed) -> Light {
     }
 }
 
-/// What a pad on a cell of Execute does. An XY pad and colour palettes have no function on a pad.
+/// What a pad on a cell of Execute does. An XY pad, colour palettes and the speed of a cue stack
+/// have no function on a pad.
 fn cell(picture: &Picture, page: u16, cell: GridCell) -> Option<Does> {
     let button = picture.buttons.iter().find(|each| each.fills(page, cell));
     if let Some(button) = button {
@@ -882,7 +883,9 @@ fn cell(picture: &Picture, page: u16, cell: GridCell) -> Option<Does> {
             level: Level::GroupMaster { group },
             from: first_level(1, 1),
         }),
-        CellControl::XyPad { .. } | CellControl::ColourPalettes { .. } => None,
+        CellControl::XyPad { .. }
+        | CellControl::ColourPalettes { .. }
+        | CellControl::Speed { .. } => None,
     }
 }
 

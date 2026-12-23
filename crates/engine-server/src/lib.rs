@@ -68,10 +68,10 @@ use engine::{Begun, Engine, Hand, OutputWaits, ProjectView, Sender, Sends, Snaps
 use engine_core::health::HealthSample;
 use engine_core::{
     Button, ChannelLevel, ChannelNumbers, ColourPalette, Command, Cue, Definition, ExecuteControl,
-    GroupMaster, Grouped, HeldLight, Kind, LookChaseOrder, LookColour, LookFadeOut, LookPriority,
-    LookSoloGroup, LookSpeed, LookTimeUnit, LookTiming, Mapping, OutputNumber, PageSize, Patched,
-    Play, PlayState, Position, PositionPalette, Project, ProjectOutput, Real, Refusal, Rgb,
-    SavedLook, ShowFile, Status, StoredLayout, Text,
+    ExecutePage, GroupMaster, Grouped, HeldLight, Kind, LookChaseOrder, LookColour, LookFadeOut,
+    LookPriority, LookSoloGroup, LookSpeed, LookTimeUnit, LookTiming, Mapping, OutputNumber,
+    Patched, Play, PlayState, Position, PositionPalette, Project, ProjectOutput, Real, Refusal,
+    Rgb, SavedLook, ShowFile, Status, StoredLayout, Text,
 };
 use library::Shelf;
 use looks::Looks;
@@ -506,7 +506,7 @@ struct Picture {
     looks: Arc<[SavedLook]>,
     buttons: Arc<[Button]>,
     controls: Arc<[ExecuteControl]>,
-    pages: Arc<[PageSize]>,
+    pages: Arc<[ExecutePage]>,
     priorities: Arc<[LookPriority]>,
     fade_outs: Arc<[LookFadeOut]>,
     solo_groups: Arc<[LookSoloGroup]>,
@@ -563,7 +563,7 @@ impl Picture {
             pages: Arc::clone(
                 moment
                     .pages
-                    .get_or_init(|| moment.looks.page_sizes().collect()),
+                    .get_or_init(|| moment.looks.execute_pages().collect()),
             ),
             default_fade_out: moment.looks.default_fade_out(),
             priorities: Arc::clone(
@@ -721,7 +721,7 @@ struct Moment {
     rows: OnceLock<Arc<[SavedLook]>>,
     buttons: OnceLock<Arc<[Button]>>,
     controls: OnceLock<Arc<[ExecuteControl]>>,
-    pages: OnceLock<Arc<[PageSize]>>,
+    pages: OnceLock<Arc<[ExecutePage]>>,
     priorities: OnceLock<Arc<[LookPriority]>>,
     fade_outs: OnceLock<Arc<[LookFadeOut]>>,
     solo_groups: OnceLock<Arc<[LookSoloGroup]>>,
@@ -2615,6 +2615,10 @@ async fn edit(
         if !matches!(begun, Edited::Refused(Refusal::Stale)) {
             break;
         }
+    }
+    // Learn can wait with the number of a page that went or that moved up.
+    if matches!(command, Command::RemovePage { .. }) && matches!(begun, Edited::Begun(_)) {
+        api.place.send_if_modified(controller::Place::end_learn);
     }
     begun
 }

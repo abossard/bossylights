@@ -1,21 +1,21 @@
-import { createEffect, createMemo, createSignal, For, Index, Show, type Accessor, type Signal } from "solid-js";
+import { createEffect, createMemo, createSignal, For, Index, onCleanup, Show, type Accessor, type Signal } from "solid-js";
 import { Portal } from "solid-js/web";
 import type { Engine } from "./engine";
 import type { Button as Placed, ChaseOrder, Command, GridCell, HeldPress, Play, PlayId, Playback, Press, PriorityLevel, Reading, Reply, Speed, StackTiming, When } from "./engine-api";
-import { commandError, inputTarget, masterLevel, masterPercent, Unread } from "./PlaybackControls";
+import { commandError, inputTarget, LAST_CUE, masterLevel, masterPercent, Unread } from "./PlaybackControls";
 import { beatsFault, cellName, fixturesOf, percentOf, sameCell, secondsFault, sizeFault, usedBy, wordOf } from "./Programmer";
-import { loadPart, type ExecuteControl, type LookColour, type LookTimeUnit, type PageSize } from "./picture";
+import { loadPart, type ExecuteControl, type ExecutePage, type LookColour, type LookTimeUnit } from "./picture";
 import { Steps } from "./Arrange";
-import { learnText, masterName, pageName } from "./mapping";
+import { learnText, masterName, pageNames, pageNumber } from "./mapping";
 import type { Axis } from "./layouts";
 import { Button, Fader, Field, named, offWith, ownLook, Picker, XY, type OwnColour } from "./kit/index";
 import { ENGINE_GONE } from "./kit/situations";
 
 /** The size of a new page, and of a page that the desk has not reported: 8 columns and 8 rows (A 149). */
-const NEW_PAGE: PageSize = [8, 8];
+const NEW_PAGE: ExecutePage = [8, 8];
 
 /** The cells of a page of `columns` by `rows`, row by row. */
-const cellsOf = ([columns, rows]: PageSize): GridCell[][] => Array.from({ length: rows }, (_, row) => Array.from({ length: columns }, (_, column): GridCell => [column + 1, row + 1]));
+const cellsOf = ([columns, rows]: ExecutePage): GridCell[][] => Array.from({ length: rows }, (_, row) => Array.from({ length: columns }, (_, column): GridCell => [column + 1, row + 1]));
 
 const LEVELS: PriorityLevel[] = ["Low", "Normal", "High"];
 
@@ -108,6 +108,9 @@ export const blinkOf = (plays: Play[], beat: number): boolean | undefined => (wa
 /** The colour of a text that lies on the button of a cue stack while it is filled with its own colour `own`. A button with a fill of paper has ink (A 242, A 243). */
 const fillText = (own: LookColour | undefined) => (own === undefined ? {} : { "--fill-text": ownLook(own.colour).text });
 
+/** Why the only page of Execute stays (CELL-REMOVE). */
+const LAST_PAGE = "A show keeps its last page.";
+
 /** Why the desk refuses a move or a size of a button (A 33), a size of a page (A 149), a change or a removal while Lock is on (A 36), or another refusal. */
 const layoutError = (reply: Reply | undefined): string | undefined => {
   const reason = typeof reply === "object" && "Refused" in reply ? reply.Refused.reason : undefined;
@@ -116,6 +119,8 @@ const layoutError = (reply: Reply | undefined): string | undefined => {
   if (reason === "OutsideGrid") return "The button goes past the edge of the page.";
   if (reason === "ControlInLastColumn") return "A control is in the last column. Move it first.";
   if (reason === "ControlInLastRow") return "A control is in the last row. Move it first.";
+  if (reason === "InvalidPageName") return "Type a name that no other page has.";
+  if (reason === "LastPage") return LAST_PAGE;
   if (typeof reason === "object" && "PageColumns" in reason) return `A page has ${reason.PageColumns.least} to ${reason.PageColumns.most} columns.`;
   if (typeof reason === "object" && "PageRows" in reason) return `A page has ${reason.PageRows.least} to ${reason.PageRows.most} rows.`;
   return commandError(reply);
@@ -290,10 +295,22 @@ export function Execute(props: { engine: Engine; mode: Signal<Mode | undefined>;
   /** The page that shows: the last page when the show has fewer pages. */
   const shown = () => Math.min(page(), pages());
   /** The columns and the rows of the page that shows (A 149): the grid is made again only when they change. */
-  const size = createMemo((): PageSize => props.engine.picture()?.pages[shown() - 1] ?? NEW_PAGE, NEW_PAGE, { equals: (before, now) => before[0] === now[0] && before[1] === now[1] });
+  const size = createMemo((): ExecutePage => props.engine.picture()?.pages[shown() - 1] ?? NEW_PAGE, NEW_PAGE, { equals: (before, now) => before[0] === now[0] && before[1] === now[1] });
   const cells = createMemo(() => cellsOf(size()));
-  /** The tabs of the pages: made again only when the number of pages changes. */
-  const tabs = createMemo(() => Array.from({ length: pages() }, (_, at) => ({ name: pageName(at + 1), learn: learnText({ Page: { page: at + 1 } }) })));
+  /** The text on the tab of each page, its name or its number (PAGE-NAMES): the tabs are made again only when it changes. */
+  const tabNames = createMemo(() => pageNames(props.engine.picture()?.pages ?? [NEW_PAGE]), [], {
+    equals: (before, now) => before.length === now.length && before.every((name, at) => name === now[at]),
+  });
+  const tabs = createMemo(() => tabNames().map((name, at) => ({ name, learn: learnText({ Page: { page: at + 1 } }) })));
+  /** The text on the tab of the page that shows. */
+  const pageName = (): string => tabNames()[shown() - 1] ?? "";
+  /** The name that the operator typed for the page that shows, until the desk shows it or refuses it. */
+  const [typedPage, setTypedPage] = createSignal<string>();
+  createEffect(() => {
+    tabNames();
+    shown();
+    setTypedPage(undefined);
+  });
   const buttonOn = (cell: GridCell) => props.engine.picture()?.buttons.find((each) => each.page === shown() && sameCell(each.cell, cell));
   /** The control that is not a cue stack on `cell` of the page that shows (A 138). */
   const controlOn = (cell: GridCell) => props.engine.picture()?.controls.find((each) => each.page === shown() && sameCell(each.cell, cell));
@@ -311,6 +328,11 @@ export function Execute(props: { engine: Engine; mode: Signal<Mode | undefined>;
   const palettesOn = (cell: GridCell) => {
     const control = controlOn(cell)?.control;
     return typeof control === "object" && "ColourPalettes" in control ? control.ColourPalettes : undefined;
+  };
+  /** The cue stack whose speed `cell` of the page that shows holds: `undefined` when the cell holds another control or none (CELL-SPEED). */
+  const speedOn = (cell: GridCell) => {
+    const control = controlOn(cell)?.control;
+    return typeof control === "object" && "Speed" in control ? control.Speed : undefined;
   };
   /** Whether `cell` of the page that shows holds the Tap of the tempo (A 140). */
   const tapOn = (cell: GridCell): boolean => controlOn(cell)?.control === "TapTempo";
@@ -442,11 +464,17 @@ export function Execute(props: { engine: Engine; mode: Signal<Mode | undefined>;
     const name = nameOf(look);
     return name === undefined ? undefined : { name, lines: usedBy(looks, (cue) => cue.refers_to === look) };
   };
-  /** Each other cue stack of the show, in the order of the cue stacks: a cue of the cue stack `look` can refer to it (A 59). */
-  const othersOf = (look: number) => {
+  /** Each cue stack of the show, in the order of the cue stacks. */
+  const stacks = () => {
     const looks = props.engine.picture()?.looks ?? [];
-    return looks.filter((each, at) => "cue" in each && each.look !== look && looks.findIndex((other) => other.look === each.look) === at);
+    return looks.filter((each, at) => "cue" in each && looks.findIndex((other) => other.look === each.look) === at);
   };
+  /** Each other cue stack of the show: a cue of the cue stack `look` can refer to it (A 59). */
+  const othersOf = (look: number) => stacks().filter((each) => each.look !== look);
+  /** The Speed of the cue stack `look` (A 132). */
+  const speedOf = (look: number): Speed => props.engine.picture()?.speeds.find((each) => each.look === look)?.speed ?? "Normal";
+  /** The name of the control that sets the Speed of the cue stack `look` in a cell, for example "Speed of Cue stack 1" (CELL-SPEED). */
+  const speedName = (look: number): string => `Speed of ${nameOf(look) ?? ""}`;
   /** The cue stack whose options are open, with its priority level, its Fade out, its solo group, its timing, its order, its Speed, its Time unit, its colour, its button and its cues: the n-th row of the look is Cue n. */
   const opened = () => {
     const look = pickedBy("options");
@@ -459,7 +487,7 @@ export function Execute(props: { engine: Engine; mode: Signal<Mode | undefined>;
     const soloGroup = picture?.solo_groups.find((each) => each.look === look)?.group ?? "";
     const timing = picture?.timings.find((each) => each.look === look)?.timing ?? "Chase";
     const order = picture?.chase_orders.find((each) => each.look === look)?.order ?? "Loop";
-    const speed = picture?.speeds.find((each) => each.look === look)?.speed ?? "Normal";
+    const speed = speedOf(look);
     const unit = picture?.time_units.find((each) => each.look === look)?.unit ?? "Seconds";
     const button = picture?.buttons.find((each) => each.look === look);
     return stack && level && fadeOut && button ? { look: stack.look, name: stack.name, priority: level.priority, fadeOut: fadeOut.seconds, soloGroup, timing, order, speed, unit, colour: colourName(colourOf(stack.look)), button, cues: rows.flatMap((each) => ("cue" in each ? [each.cue] : [])) } : undefined;
@@ -507,6 +535,27 @@ export function Execute(props: { engine: Engine; mode: Signal<Mode | undefined>;
     setReason(why ?? "");
     if (why === undefined) props.clearSelection();
   };
+  /** Moves the cue `cue` of the cue stack `look` to the place `to` (CUE-ORDER). The text that the operator typed belongs to the old places, so the fields show the values of the desk. */
+  const moveCue = async (look: number, cue: number, to: number) => {
+    setTyped({});
+    setReason(commandError(await props.engine.command({ MoveCue: { look, cue, to } })) ?? "");
+  };
+  /** The cue, or the page by its number, that the next press on its Remove takes out: the first press came. */
+  const [armed, setArmed] = createSignal<number | string>();
+  /** Takes the cue `cue` out of the cue stack `look` at the second press (CUE-REMOVE). The desk refuses it while Lock is on. */
+  const removeCue = async (look: number, cue: number) => {
+    setReason("");
+    if (armed() !== cue) return setArmed(cue);
+    setArmed(undefined);
+    setTyped({});
+    setReason(layoutError(await props.engine.command({ RemoveCue: { look, cue } })) ?? "");
+  };
+  // A click, not a pointer down: the button gets smaller, and a button beside it must not move away before the pointer comes up.
+  const cancel = ({ target }: MouseEvent) => {
+    if (!(target instanceof Element && target.closest(`[data-asks="${armed()}"]`))) setArmed(undefined);
+  };
+  document.addEventListener("click", cancel, true);
+  onCleanup(() => document.removeEventListener("click", cancel, true));
   /** Adds a cue after the last cue of the cue stack `look` that refers to the cue stack with the name `name` (A 59). The engine refuses a loop of references (A 61). */
   const referTo = async (look: number, name: string) => {
     const to = othersOf(look).find((each) => each.name === name)?.look;
@@ -539,7 +588,7 @@ export function Execute(props: { engine: Engine; mode: Signal<Mode | undefined>;
     if (order === undefined) return;
     setReason(commandError(await props.engine.command({ SetChaseOrder: { look, order } })) ?? "");
   };
-  /** Sets the Speed of the cue stack `look`: Half, Normal or Double (A 132). */
+  /** Sets the Speed of the cue stack `look`: Half, Normal or Double (A 132). While it runs, it goes on from its place in the cue (CELL-SPEED). */
   const setSpeed = async (look: number, name: string) => {
     const speed = SPEEDS.find((each) => each === name);
     if (speed === undefined) return;
@@ -622,6 +671,42 @@ export function Execute(props: { engine: Engine; mode: Signal<Mode | undefined>;
     if (why === undefined) setPage(next);
     setReason(why ?? "");
   };
+  /** Sets the Name of the page that shows to `text` (PAGE-NAMES). An empty text takes the name away, and so does the number of the page. */
+  const setPageName = async (text: string) => {
+    const page = shown();
+    setTypedPage(text);
+    const why = layoutError(await props.engine.command({ SetPageName: { page, name: text } }));
+    if (why !== undefined || text === pageNumber(page)) setTypedPage(undefined);
+    setReason(why ?? "");
+  };
+  /** The cue stacks on the page that shows. */
+  const stacksHere = () => props.engine.picture()?.buttons.filter((each) => each.page === shown()).map((each) => each.look) ?? [];
+  /** What goes with the page that shows, for example "2 cue stacks and 1 control go with it": a speed on another page goes with its cue stack. Empty for a page with nothing on it. */
+  const goesWithPage = () => {
+    const gone = stacksHere();
+    const controls = props.engine.picture()?.controls.filter(({ page, control }) => page === shown() || (typeof control === "object" && "Speed" in control && gone.includes(control.Speed.look))) ?? [];
+    const count = (number: number, word: string) => (number === 0 ? [] : [`${number} ${word}${number === 1 ? "" : "s"}`]);
+    const parts = [...count(gone.length, "cue stack"), ...count(controls.length, "control")];
+    return parts.length === 0 ? "" : `${parts.join(" and ")} ${gone.length + controls.length === 1 ? "goes" : "go"} with it`;
+  };
+  /**
+   * Removes the page that shows with its cue stacks and its controls, at the second press when something is on it (CELL-REMOVE). The next page shows, or the last page.
+   * The desk refuses it while a cue on another page refers to a cue stack of the page: then the reason names both.
+   */
+  const removePage = async () => {
+    const page = shown();
+    setReason("");
+    if (armed() !== pageNumber(page) && goesWithPage() !== "") return setArmed(pageNumber(page));
+    setArmed(undefined);
+    setChosen(undefined);
+    const last = pages() === page;
+    const reply = await props.engine.command({ RemovePage: { page } });
+    const user = inUseBy(reply);
+    const used = stacksHere().find((look) => props.engine.picture()?.looks.some((each) => each.look === user && "cue" in each && each.cue.refers_to === look));
+    const why = used === undefined ? layoutError(reply) : removeError(reply, used);
+    if (why === undefined && last) setPage(page - 1);
+    setReason(why ?? "");
+  };
   const setPriority = async (look: number, name: string) => {
     const priority = LEVELS.find((level) => level === name);
     if (priority === undefined) return;
@@ -677,6 +762,11 @@ export function Execute(props: { engine: Engine; mode: Signal<Mode | undefined>;
     setReason(why ?? "");
     if (why !== undefined) setChosen(undefined);
   };
+  /** Takes the control on `cell` of the page that shows off its cell with one command. The output stays the same, and a group master stays in Masters. Lock refuses it (CELL-REMOVE). */
+  const removeControl = async (cell: GridCell) => {
+    setMode(undefined);
+    setReason(layoutError(await props.engine.command({ RemoveControl: { page: shown(), cell } })) ?? "");
+  };
   /** The selection of a cell ends when the cell holds a control: it does not come back when the cell is free again. */
   createEffect(() => {
     const at = chosen();
@@ -686,8 +776,10 @@ export function Execute(props: { engine: Engine; mode: Signal<Mode | undefined>;
   /**
    * A press on a free cell moves the selected button there. With no tool on, it selects the free cell, or ends the selection of the cell (A 138). While Lock is on, it only ends the selection.
    * A press on a cell with a button is the press of the button. A press on a cell with a fader selects its cue stack while Move, Cue stack options or Remove is on.
+   * While Remove is on, a press on a control that is not a cue stack takes it off its cell and does nothing else.
    */
   const pressCell = async (cell: GridCell) => {
+    if (active("remove") && controlOn(cell) !== undefined) return void removeControl(cell);
     const placed = buttonOn(cell);
     if (placed?.playback === "Fader" && selecting()) pressButton(placed.look);
     if (!selecting() && !filled(cell)) {
@@ -716,12 +808,12 @@ export function Execute(props: { engine: Engine; mode: Signal<Mode | undefined>;
           kind="tabs"
           label="Page"
           options={tabs()}
-          picked={pageName(shown())}
+          picked={pageName()}
           {...offWith(off())}
           after={{ label: "Add page", onPress: () => void addPage() }}
           onPick={(name) => {
             setChosen(undefined);
-            setPage(Number(name.slice("Page ".length)));
+            setPage(tabNames().indexOf(name) + 1);
           }}
         />
       </div>
@@ -779,13 +871,13 @@ export function Execute(props: { engine: Engine; mode: Signal<Mode | undefined>;
                       </Show>
                       <Show when={groupMasterOn(cell)}>
                         {(master) => (
-                          <div class="execute-button execute-master" style={spanOf(undefined)}>
+                          <div class="execute-button execute-master" style={spanOf(undefined)} inert={active("remove")}>
                             <GroupMasterFader engine={props.engine} session={session} group={master().group} send={send} />
                           </div>
                         )}
                       </Show>
                       <Show when={tapOn(cell)}>
-                        <div class="execute-button" style={spanOf(undefined)}>
+                        <div class="execute-button" style={spanOf(undefined)} inert={active("remove")}>
                           <Tap />
                           <div class="execute-tempo">
                             <span><span class="execute-tempo-name">Tempo </span>{tempo()}</span>
@@ -797,7 +889,7 @@ export function Execute(props: { engine: Engine; mode: Signal<Mode | undefined>;
                         {(pad) => {
                           const held = createMemo(() => padHeld(pad().group));
                           return (
-                            <div class="execute-button execute-pad" style={spanOf(undefined)}>
+                            <div class="execute-button execute-pad" style={spanOf(undefined)} inert={active("remove")}>
                               <XY label={`XY pad of ${pad().group}`} across={held()?.across ?? 0} up={held()?.up ?? 0} held={held() !== undefined} {...offWith(off())} onChange={(across, up) => setPad(pad().group, across, up)} />
                             </div>
                           );
@@ -805,11 +897,25 @@ export function Execute(props: { engine: Engine; mode: Signal<Mode | undefined>;
                       </Show>
                       <Show when={palettesOn(cell)}>
                         {(palettes) => (
-                          <div class="execute-button execute-palettes" style={spanOf(undefined)}>
+                          <div class="execute-button execute-palettes" style={spanOf(undefined)} inert={active("remove")}>
                             <div role="group" aria-label={`Colour palettes of ${palettes().group}`}>
                               <For each={props.engine.picture()?.palettes ?? []}>
                                 {(palette) => <Button size="small" label={palette.name} {...offWith(off())} onPress={() => applyPalette(palettes().group, palette.name)} />}
                               </For>
+                            </div>
+                          </div>
+                        )}
+                      </Show>
+                      <Show when={speedOn(cell)}>
+                        {(speed) => (
+                          <div class="execute-button execute-speed" style={spanOf(undefined)} inert={active("remove")}>
+                            <div role="group" aria-label={speedName(speed().look)}>
+                              <span class="execute-speed-name">{nameOf(speed().look)}</span>
+                              <div class="execute-speeds">
+                                <For each={SPEEDS}>
+                                  {(each) => <Button kind="toggle" size="small" label={each} state={speedOf(speed().look) === each ? "on" : "off"} {...offWith(off())} onPress={() => void setSpeed(speed().look, each)} />}
+                                </For>
+                              </div>
                             </div>
                           </div>
                         )}
@@ -830,10 +936,20 @@ export function Execute(props: { engine: Engine; mode: Signal<Mode | undefined>;
         {(mount) => (
           <Portal mount={mount()}>
             <Show when={active("page")}>
-              <section aria-label={`Options of ${pageName(shown())}`}>
+              <section aria-label={`Options of ${pageName()}`}>
+                <Field kind="text" label="Name" clears value={typedPage() ?? props.engine.picture()?.pages[shown() - 1]?.[2] ?? ""} saves="enter or leave" {...offWith(off())} onText={(text) => void setPageName(text)} />
+                <Steps axis={0} of={pageName()} size={size()[0]} step={(axis, by) => void stepPage(axis, by)} />
+                <Steps axis={1} of={pageName()} size={size()[1]} step={(axis, by) => void stepPage(axis, by)} />
+                <div data-asks={pageNumber(shown())}>
+                  <Button
+                    colour="danger"
+                    {...(armed() === pageNumber(shown()) ? { label: `Press again to remove ${pageName()}`, sub: goesWithPage() } : { label: "Remove page" })}
+                    {...offWith(off() ?? (pages() === 1 ? LAST_PAGE : undefined))}
+                    onPress={() => void removePage()}
+                  />
+                </div>
+                {/* The reason is last, so that no button moves away from the finger when it comes or goes. */}
                 <Show when={reason()}>{(why) => <p class="refusal" role="alert">{why()}</p>}</Show>
-                <Steps axis={0} of={pageName(shown())} size={size()[0]} step={(axis, by) => void stepPage(axis, by)} />
-                <Steps axis={1} of={pageName(shown())} size={size()[1]} step={(axis, by) => void stepPage(axis, by)} />
               </section>
             </Show>
             <Show when={!active("arrange") && !active("learn")}>
@@ -886,6 +1002,9 @@ export function Execute(props: { engine: Engine; mode: Signal<Mode | undefined>;
                     <For each={props.engine.picture()?.groups ?? []}>
                       {(group) => <Button label={`Colour palettes of ${group.name}`} {...offWith(off())} onPress={() => void putControl(cell(), { ColourPalettes: { group: group.name } })} />}
                     </For>
+                    <For each={stacks().map((stack) => stack.look)}>
+                      {(look) => <Button label={speedName(look)} {...offWith(off())} onPress={() => void putControl(cell(), { Speed: { look } })} />}
+                    </For>
                   </div>
                 )}
               </Show>
@@ -914,6 +1033,11 @@ export function Execute(props: { engine: Engine; mode: Signal<Mode | undefined>;
                           <Field kind="text" label="Fade in" value={typed()[`fadeIn ${number}`] ?? String(cue().fade_in)} saves="enter or leave" refuse={timeFault()} {...offWith(off())} onText={(text) => void setFadeIn(stack().look, number, text)} />
                           <Field kind="text" label="Hold" value={typed()[`hold ${number}`] ?? String(cue().hold)} saves="enter or leave" refuse={timeFault()} {...offWith(off())} onText={(text) => void setHold(stack().look, number, text)} />
                           <Field kind="text" label="Note" clears value={typed()[`note ${number}`] ?? cue().note} saves="enter or leave" {...offWith(off())} onText={(text) => void setNote(stack().look, number, text)} />
+                          <Show when={at > 0}><Button label="Earlier" {...offWith(off())} onPress={() => void moveCue(stack().look, number, number - 1)} /></Show>
+                          <Show when={number < stack().cues.length}><Button label="Later" {...offWith(off())} onPress={() => void moveCue(stack().look, number, number + 1)} /></Show>
+                          <div data-asks={number}>
+                            <Button colour="danger" label={armed() === number ? `Press again to remove Cue ${number}` : "Remove"} {...offWith(off() ?? (stack().cues.length === 1 ? LAST_CUE : undefined))} onPress={() => void removeCue(stack().look, number)} />
+                          </div>
                         </div>
                       );
                     }}

@@ -367,21 +367,28 @@ export const cellControlsOf = (page: Page) => page.getByRole("group", { name: "C
 export const cellOf = (page: Page, column: number, row: number) => page.getByRole("region", { name: "Execute", exact: true }).getByRole("gridcell", { name: `Column ${column}, row ${row}`, exact: true });
 
 /**
- * Execute: press the free cell at `column` and `row`: the cell is selected, and the list "Control in this cell" shows. Press "Tap tempo" in the list:
- * the list closes, no cell is selected, and the cell holds the button Tap (A 140). It gives the cell.
+ * Execute: press the free cell at `column` and `row`: the cell is selected, and the list "Control in this cell" shows. Press `name` in the list:
+ * the list closes, no cell is selected, and the cell holds the control. It gives the cell.
  */
-export async function putTapTempo(page: Page, column: number, row: number) {
+export async function putControl(page: Page, column: number, row: number, name: string) {
   await useLayout(page, "Show");
   const execute = page.getByRole("region", { name: "Execute", exact: true });
   const cell = cellOf(page, column, row);
   await cell.click();
   await expect(cell).toHaveAttribute("aria-selected", "true");
   const list = cellControlsOf(page);
-  const choice = list.getByRole("button", { name: "Tap tempo", exact: true });
-  expect(await choice.count(), "the list Control in this cell has the button Tap tempo").toBe(1);
+  const choice = list.getByRole("button", { name, exact: true });
+  expect(await choice.count(), `the list Control in this cell has the button ${name}`).toBe(1);
   await choice.click();
   await expect(list).toHaveCount(0);
   await expect(execute.locator('[role="gridcell"][aria-selected="true"]')).toHaveCount(0);
+  await expect(cell.locator("> *")).toHaveCount(1);
+  return cell;
+}
+
+/** Execute: puts "Tap tempo" on the free cell at `column` and `row`: the cell holds the button Tap (A 140). It gives the cell. */
+export async function putTapTempo(page: Page, column: number, row: number) {
+  const cell = await putControl(page, column, row, "Tap tempo");
   await expect(cell.getByRole("button", { name: "Tap", exact: true })).toHaveCount(1);
   return cell;
 }

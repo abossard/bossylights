@@ -108,15 +108,17 @@ export function expectUnchanged({ frames, rigs }: Recording, { fixture, channel,
  * `channel` of `fixture` fades in a straight line from `start` at `from` to `end` at `to`, and then stays at `end`.
  * With `intensity`, the channel is a colour of a light with no dimmer: the intensity of the light, from 0 to 1, goes in its own straight line
  * from `intensity.start` at `from` to `intensity.end` at `to`, and each frame has the colour of the line times the intensity of the line.
+ * With `bend`, the line has one bend: it goes straight from `start` to `bend.value` at `bend.at`, and from there straight to `end`.
  * A frame passes when its value is in the values of the line from `frames` frames before it to `frames` frames after it, plus or minus `value`.
  * The check reads the frames until `frames` + 1 frames after `to`.
  */
 export function expectFade(
   { frames, rigs }: Recording,
-  { fixture, channel, from, to, start, end, intensity, tolerance }: { fixture: string; channel: string; from: number; to: number; start: number; end: number; intensity?: { start: number; end: number }; tolerance: { frames: number; value: number } },
+  { fixture, channel, from, to, start, end, bend, intensity, tolerance }: { fixture: string; channel: string; from: number; to: number; start: number; end: number; bend?: { at: number; value: number }; intensity?: { start: number; end: number }; tolerance: { frames: number; value: number } },
 ): Checked {
-  const along = (t: number, first: number, last: number) => first + (last - first) * Math.min(1, Math.max(0, (t - from) / (to - from)));
-  const line = (t: number) => along(t, start, end) * (intensity ? along(t, intensity.start, intensity.end) : 1);
+  const along = (t: number, first: number, last: number, [a, b] = [from, to]) => first + (last - first) * Math.min(1, Math.max(0, (t - a) / (b - a)));
+  const value = (t: number) => (!bend ? along(t, start, end) : t < bend.at ? along(t, start, bend.value, [from, bend.at]) : along(t, bend.value, end, [bend.at, to]));
+  const line = (t: number) => value(t) * (intensity ? along(t, intensity.start, intensity.end) : 1);
   const failures = placesOf(rigs, fixture, channel, from, to).flatMap((place) => {
     const slack = tolerance.frames * place.period;
     return inFrames(frames, fixture, place, from, to + slack + place.period, (own) =>

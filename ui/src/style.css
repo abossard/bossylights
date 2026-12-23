@@ -933,6 +933,7 @@ main[data-edge="danger"]::after {
 
 /* A button that asks for a second press is on its own line. A long name wraps, so it is no wider than the pane. */
 .patch [data-asks] .k-btn,
+.options-edge [data-asks] .k-btn,
 .outputs [data-asks] .k-btn {
   white-space: normal;
 }
@@ -1509,6 +1510,38 @@ main[data-edge="danger"]::after {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+/* The speed of a cue stack in a cell: its name, and Half, Normal and Double side by side below it (CELL-SPEED). In a narrow cell the last button goes on a second line.
+   The buttons share the height below the name, so that each of them shows in full. */
+.execute-speed > [role="group"] {
+  display: grid;
+  grid-template: auto minmax(0, 1fr) / minmax(0, 1fr);
+  min-width: 0;
+  min-height: 0;
+}
+
+.execute-speed-name {
+  overflow: hidden;
+  font-size: 10px;
+  line-height: 1.2;
+  text-align: center;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.execute-speeds {
+  display: flex;
+  flex-wrap: wrap;
+  min-height: 0;
+}
+
+.execute-speeds > .k-btn[data-size="small"] {
+  flex: 1 1 auto;
+  justify-content: center;
+  min-height: 0;
+  padding: 0 var(--rule);
+  font-size: 10px;
 }
 
 /* The selected cell: the button that Move moves. The name and the value of a fader stay dark on its light ground (A 95). */

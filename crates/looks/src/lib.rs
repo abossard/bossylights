@@ -15,6 +15,7 @@
 extern crate alloc;
 
 mod compile;
+mod pages;
 mod pattern;
 mod timed;
 
@@ -24,15 +25,16 @@ use alloc::vec::Vec;
 use core::time::Duration;
 use engine_core::{
     BeatOffset, Bpm, BpmRange, Button, CellControl, ChaseOrder, Cue, Definition, ExecuteControl,
-    GridCell, HeldPress, LOOKS, Level, LightRun, LookChaseOrder, LookColour, LookFadeOut,
-    LookPriority, LookSoloGroup, LookSpeed, LookTimeUnit, LookTiming, Mapping, MappingAction,
-    MixRules, PageSize, Playback, Press, PriorityLevel, Real, Refusal, Rgb, SavedLook, Speed,
-    StackTiming, StoredLayout, TempoSource, Text, TimeUnit, When,
+    ExecutePage, GridCell, HeldPress, LOOKS, Level, LightRun, LookChaseOrder, LookColour,
+    LookFadeOut, LookPriority, LookSoloGroup, LookSpeed, LookTimeUnit, LookTiming, Mapping,
+    MappingAction, MixRules, PageSize, Playback, Press, PriorityLevel, Real, Refusal, Rgb,
+    SavedLook, Speed, StackTiming, StoredLayout, TempoSource, Text, TimeUnit, When,
 };
 use rig::Patch;
 
 use compile::StackSource;
-pub use compile::{PLAN_BYTES, Plan, WORK_LIMIT, play_work};
+pub use compile::{CueMove, PLAN_BYTES, Plan, WORK_LIMIT, play_work};
+use pages::Pages;
 
 /// Why the saved looks of a show file are not restored.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -74,10 +76,8 @@ pub struct Looks {
     /// The controls in the cells of Execute that are not a cue stack, in the order of
     /// putting (A 138). Each group master has one at most.
     controls: Vec<ExecuteControl>,
-    /// The pages of Execute after Page 1.
-    more_pages: u16,
-    /// The size of each page that is not 8 by 8, by page (A 149).
-    page_sizes: BTreeMap<u16, PageSize>,
+    /// The pages of Execute, each with its size and its name.
+    pages: Pages,
     /// The options of each cue stack that the operator set, by look.
     options: BTreeMap<u16, StackOptions>,
     /// The Fade out of each new cue stack, in seconds (M21). Its first value is 0 s.
@@ -167,19 +167,9 @@ impl Looks {
         self.controls.iter().copied()
     }
 
-    /// The number of pages of Execute: at least 1.
-    pub const fn pages(&self) -> u16 {
-        self.more_pages + 1
-    }
-
-    /// The size of the page `page` of Execute: 8 by 8 cells when the operator set none (A 149).
-    pub fn page_size(&self, page: u16) -> PageSize {
-        self.page_sizes.get(&page).copied().unwrap_or_default()
-    }
-
-    /// The size of each page of Execute, Page 1 first.
-    pub fn page_sizes(&self) -> impl Iterator<Item = PageSize> + '_ {
-        (1..=self.pages()).map(|page| self.page_size(page))
+    /// Each page of Execute with its size and its name, Page 1 first: at least one.
+    pub fn execute_pages(&self) -> impl Iterator<Item = ExecutePage> + '_ {
+        self.pages.numbered().map(|(_, page)| *page)
     }
 
     /// Whether a button or a control fills the cell `cell` of the page `page`.
@@ -194,9 +184,9 @@ impl Looks {
     /// The first cell that no button and no control fills: its page and the cell. Page by
     /// page, and row by row on a page (A 22).
     pub fn free_cell(&self) -> Option<(u16, GridCell)> {
-        (1..=self.pages())
-            .flat_map(|page| {
-                let PageSize(columns, rows) = self.page_size(page);
+        (self.pages.numbered())
+            .flat_map(|(page, ExecutePage { size, .. })| {
+                let PageSize(columns, rows) = *size;
                 (1..=rows).flat_map(move |row| {
                     (1..=columns).map(move |column| (page, GridCell(column, row)))
                 })
@@ -214,9 +204,7 @@ impl Looks {
         else {
             return Err(Refusal::NoSuchLook);
         };
-        if !(1..=self.pages()).contains(&button.page)
-            || !button.on_page(self.page_size(button.page))
-        {
+        if !button.on_page(self.pages.size(button.page)?) {
             return Err(Refusal::OutsideGrid);
         }
         if self
@@ -237,10 +225,11 @@ impl Looks {
 
     /// Put `control` on `cell` of `page`, a free cell (A 138). A group master has one cell at
     /// most, so has the Tap of the tempo (A 140), and so have the XY pad and the colour
-    /// palettes of a group (A 143, A 145): a control that has a cell leaves it. `NoSuchGroup`
-    /// when the group of a group master has no group master in `patch`, or the group of an XY
-    /// pad or of colour palettes is not in `patch`. The refusal of [`CellControl::limit`] when
-    /// the other controls of the kind fill its cells.
+    /// palettes of a group (A 143, A 145) and the speed of a cue stack (CELL-SPEED): a control
+    /// that has a cell leaves it. `NoSuchGroup` when the group of a group master has no group
+    /// master in `patch`, or the group of an XY pad or of colour palettes is not in `patch`.
+    /// `NoSuchLook` for the speed of a cue stack that is not saved. The refusal of
+    /// [`CellControl::limit`] when the other controls of the kind fill its cells.
     pub fn put_control(
         &self,
         page: u16,
@@ -261,9 +250,12 @@ impl Looks {
                     return Err(Refusal::NoSuchGroup);
                 }
             }
+            CellControl::Speed { look } => {
+                self.cue_stack(look)?;
+            }
             CellControl::TapTempo => {}
         }
-        if !(1..=self.pages()).contains(&page) || !self.page_size(page).holds(cell) {
+        if !self.pages.size(page)?.holds(cell) {
             return Err(Refusal::OutsideGrid);
         }
         let mut next = self.clone();
@@ -288,6 +280,14 @@ impl Looks {
             control,
         });
         Ok(next)
+    }
+
+    /// The looks with no control on `cell` of `page` (CELL-REMOVE).
+    pub fn without_control(&self, page: u16, cell: GridCell) -> Self {
+        let mut next = self.clone();
+        next.controls
+            .retain(|at| (at.page, at.cell) != (page, cell));
+        next
     }
 
     /// Put the button of the cue stack `look` on `cell` of `page`. It keeps its size and its
@@ -336,10 +336,8 @@ impl Looks {
     /// each cell that a button fills, not only its first cell. `OutsideGrid` when Execute has
     /// no such page.
     pub fn size_page(&self, page: u16, size: PageSize) -> Result<Self, Refusal> {
-        size.check()?;
-        if !(1..=self.pages()).contains(&page) {
-            return Err(Refusal::OutsideGrid);
-        }
+        let mut next = self.clone();
+        next.pages.set_size(page, size)?;
         let buttons = self
             .buttons
             .values()
@@ -370,25 +368,55 @@ impl Looks {
         if row > size.1 {
             return Err(Refusal::ControlInLastRow);
         }
-        let mut next = self.clone();
-        if size == PageSize::default() {
-            next.page_sizes.remove(&page);
-        } else {
-            next.page_sizes.insert(page, size);
-        }
         Ok(next)
     }
 
     /// Add an empty page after the last page of Execute.
     pub fn add_page(&self) -> Result<Self, Refusal> {
-        if self.pages() == Button::PAGES {
-            return Err(Refusal::GridSize {
-                most: Button::PAGES,
-            });
-        }
         let mut next = self.clone();
-        next.more_pages += 1;
+        next.pages.add()?;
         Ok(next)
+    }
+
+    /// Give the page `page` of Execute the name `name` (PAGE-NAMES). An empty name, a name of
+    /// spaces and its own number, for example "Page 2", take the name away: the page then shows
+    /// its number. `InvalidPageName` when another page has the name, or when it is "Page" and
+    /// another number, which a page can show later. `OutsideGrid` when Execute has no such page.
+    pub fn name_page(&self, page: u16, name: Text) -> Result<Self, Refusal> {
+        let mut next = self.clone();
+        next.pages.set_name(page, name)?;
+        Ok(next)
+    }
+
+    /// Remove the page `page` of Execute with the cue stacks and the controls on it
+    /// (CELL-REMOVE), and give the cue stacks that went. The pages after it move up by one with
+    /// their size, their name, what is on them and their mappings. `OutsideGrid` when Execute has
+    /// no such page, `LastPage` when it is the only one, and the refusal of [`Self::remove`] for a
+    /// definition that stays.
+    pub fn remove_page(&self, page: u16) -> Result<(Self, Vec<u16>), Refusal> {
+        let pages = self.pages.without(page)?;
+        let gone: Vec<u16> = self
+            .buttons()
+            .filter(|button| button.page == page)
+            .map(|button| button.look)
+            .collect();
+        let mut next = self.without(&gone)?;
+        next.pages = pages;
+        next.controls.retain(|control| control.page != page);
+        next.unmap(&[MappingAction::Page { page }]);
+        let mapped = next.mappings.iter_mut().filter_map(|mapping| {
+            let MappingAction::Page { page } = &mut mapping.action else {
+                return None;
+            };
+            Some(page)
+        });
+        let places = (next.buttons.values_mut().map(|button| &mut button.page))
+            .chain(next.controls.iter_mut().map(|control| &mut control.page))
+            .chain(mapped);
+        for place in places.filter(|place| **place > page) {
+            *place -= 1;
+        }
+        Ok((next, gone))
     }
 
     /// Set what a press on the button of the cue stack `look` does.
@@ -852,9 +880,7 @@ impl Looks {
                 }
             }
             MappingAction::Page { page } => {
-                if !(1..=self.pages()).contains(&page) {
-                    return Err(Refusal::OutsideGrid);
-                }
+                self.pages.size(page)?;
             }
             MappingAction::Stack { look } | MappingAction::Level(Level::Stack { look }) => {
                 self.cue_stack(look)?;
@@ -952,6 +978,38 @@ impl Looks {
         };
         let rows = rows.iter().copied().chain([more]).collect();
         self.replace(look, rows, patch)
+    }
+
+    /// The looks with the cue `cue` of the cue stack `look` at the place `to`, or without the cue
+    /// when `to` is `None` (CUE-ORDER, CUE-REMOVE): Cue 1 is 1. Each cue keeps its times and its
+    /// note. It gives the change for the plays too. Refused for a look that is not a cue stack,
+    /// with `NoSuchLook` for a cue or a place that is not there, and with `LastCue` for the
+    /// removal of the only cue.
+    pub fn move_cue(
+        &self,
+        (look, cue): (u16, u16),
+        to: Option<u16>,
+        patch: &Patch,
+    ) -> Result<(Self, CueMove), Refusal> {
+        let mut rows = self.cue_stack(look)?.to_vec();
+        let count = rows.len();
+        let place = |cue: u16| {
+            (usize::from(cue).checked_sub(1))
+                .filter(|at| *at < count)
+                .ok_or(Refusal::NoSuchLook)
+        };
+        let moved = CueMove {
+            look,
+            from: Some(place(cue)?),
+            to: to.map(place).transpose()?,
+        };
+        let row = rows.remove(place(cue)?);
+        match moved.to {
+            Some(to) => rows.insert(to, row),
+            None if rows.is_empty() => return Err(Refusal::LastCue),
+            None => {}
+        }
+        Ok((self.replace(look, rows.into(), patch)?, moved))
     }
 
     /// The looks with a new cue after the last cue of the cue stack `look` that refers to the
@@ -1135,9 +1193,10 @@ impl Looks {
             .collect()
     }
 
-    /// The looks with `back` for their looks, the whole graph compiled against `patch`: a
-    /// palette that came back changes each cue that refers to it. A look that these looks
-    /// do not hold stays out: it is gone (UPDATE-UNDO).
+    /// The looks with the values of the cues in `back`, the whole graph compiled against
+    /// `patch`: a palette that came back changes each cue that refers to it. What came after
+    /// `back` stays: a later cue, a time, a note and a name. A look that these looks do not hold
+    /// stays out: it is gone (UPDATE-UNDO).
     pub fn with_rows_back(
         &self,
         back: &[(u16, Arc<[SavedLook]>)],
@@ -1146,7 +1205,13 @@ impl Looks {
         let mut next = self.clone();
         for (look, rows) in back {
             if let Some(kept) = next.saved.get_mut(look) {
-                *kept = Arc::clone(rows);
+                for (row, was) in Arc::make_mut(kept).iter_mut().zip(rows.iter()) {
+                    if let (Definition::Cue(cue), Definition::Cue(was)) =
+                        (&mut row.definition, &was.definition)
+                    {
+                        *cue = cue.with_values_of(was);
+                    }
+                }
             }
         }
         let roots = next.saved.keys().copied().collect();
@@ -1187,7 +1252,7 @@ impl Looks {
     }
 
     /// Restore the complete graph before following references, then the pages of Execute
-    /// with the size of each, its buttons and its controls, then the priority level, the Fade out, the solo group, the
+    /// with the size and the name of each, its buttons and its controls, then the priority level, the Fade out, the solo group, the
     /// order, the timing and the Speed of each look, the Default Fade out, the tempo, its source, the Beat offset and the switch Start on audio beats. File order is by ID, so a child can occur after its
     /// parents.
     #[expect(
@@ -1199,7 +1264,7 @@ impl Looks {
         rules: MixRules,
         buttons: impl IntoIterator<Item = Button>,
         controls: impl IntoIterator<Item = ExecuteControl>,
-        pages: impl IntoIterator<Item = PageSize>,
+        pages: impl IntoIterator<Item = ExecutePage>,
         priorities: impl IntoIterator<Item = LookPriority>,
         fade_outs: impl IntoIterator<Item = LookFadeOut>,
         solo_groups: impl IntoIterator<Item = LookSoloGroup>,
@@ -1214,32 +1279,13 @@ impl Looks {
         layouts: impl IntoIterator<Item = StoredLayout>,
         patch: &Patch,
     ) -> Result<Self, Unrestored> {
-        let mut sizes = BTreeMap::new();
-        let mut count = 0_u16;
-        for size in pages {
-            size.check().map_err(Unrestored::Refused)?;
-            count = count
-                .checked_add(1)
-                .ok_or(Unrestored::Refused(Refusal::GridSize {
-                    most: Button::PAGES,
-                }))?;
-            if size != PageSize::default() {
-                sizes.insert(count, size);
-            }
-        }
-        let more_pages = count
-            .checked_sub(1)
-            .ok_or(Unrestored::Refused(Refusal::GridSize {
-                most: Button::PAGES,
-            }))?;
         let mut all = Self {
             rules,
             tempo,
             tempo_source,
             beat_offset,
             start_on_audio,
-            more_pages,
-            page_sizes: sizes,
+            pages: Pages::restored(pages).map_err(Unrestored::Refused)?,
             ..Self::default()
         };
         // The rows of a cue stack follow each other, each with its name.
@@ -1307,23 +1353,34 @@ impl Looks {
         })
     }
 
-    /// Remove an unreferenced definition. The sender also checks play reservations.
+    /// Remove an unreferenced definition, with its button, the cell of its speed and its
+    /// mappings. The sender also checks play reservations.
     pub fn remove(&self, look: u16) -> Result<Self, Refusal> {
-        if let Some(parent) = self
-            .rows()
-            .find(|saved| references(&saved.definition, |id| id == look))
-        {
+        self.without(&[look])
+    }
+
+    /// The looks without the definitions `gone`: `LookInUse` when one that stays refers to one
+    /// of them.
+    fn without(&self, gone: &[u16]) -> Result<Self, Refusal> {
+        if let Some(parent) = self.rows().find(|saved| {
+            !gone.contains(&saved.look) && references(&saved.definition, |id| gone.contains(&id))
+        }) {
             return Err(Refusal::LookInUse { look: parent.look });
         }
         let mut next = self.clone();
-        next.saved.remove(&look);
-        next.plans.remove(&look);
-        next.buttons.remove(&look);
-        next.options.remove(&look);
-        next.unmap(&[
-            MappingAction::Stack { look },
-            MappingAction::Level(Level::Stack { look }),
-        ]);
+        for look in gone {
+            next.saved.remove(look);
+            next.plans.remove(look);
+            next.buttons.remove(look);
+            next.options.remove(look);
+            next.unmap(&[
+                MappingAction::Stack { look: *look },
+                MappingAction::Level(Level::Stack { look: *look }),
+            ]);
+        }
+        next.controls.retain(
+            |at| !matches!(at.control, CellControl::Speed { look } if gone.contains(&look)),
+        );
         Ok(next)
     }
 

@@ -1,8 +1,8 @@
 //! Undo of an Update (UPDATE-UNDO, A 124). `BeginUpdate` keeps the patch and the looks as they
 //! are. The stores of the Update change them: `UpdateCue`, `SetColourPalette` and
 //! `SetPositionPalette`. `KeepUpdate` finds what they changed, and keeps it as it was.
-//! `UndoUpdate` gives it back: each cue and each palette that the Update changed, with each
-//! reference of a cue to a palette. What no Update changed stays as it is.
+//! `UndoUpdate` gives it back: the values of each cue and each palette that the Update changed,
+//! with each reference of a cue to a palette. What no Update changed stays as it is.
 
 use super::*;
 use rig::PalettesWas;
@@ -46,6 +46,7 @@ impl Sender {
 
     /// The cue stack `look` is gone, so no kept Update gives its cues back: Record can give
     /// its number to a new cue stack, which no Update changed (A 125).
+    /// Neither does one when a cue of `look` went or moved: it would come back (CUE-REMOVE).
     pub(super) fn forget_look(&mut self, look: u16) {
         for taken in &mut self.updates {
             taken.looks.retain(|(each, _)| *each != look);
@@ -66,7 +67,7 @@ impl Sender {
         let patch = self.patch.with_palettes_back(&last.palettes);
         let looks = self.looks.with_rows_back(&last.looks, &patch)?;
         patch.fits_looks(looks.rows())?;
-        let begun = self.publish(Vec::new(), Some(&looks), Some(&patch), &[])?;
+        let begun = self.publish(Vec::new(), Some(&looks), Some(&patch), &[], None)?;
         self.patch = Arc::new(patch);
         self.looks = Arc::new(looks);
         self.updates.pop();

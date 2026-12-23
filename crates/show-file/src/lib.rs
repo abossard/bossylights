@@ -61,7 +61,7 @@
 //!   "colours": [
 //!     {"look":1,"colour":{"red":0,"green":0,"blue":65535}}
 //!   ],
-//!   "pages": [[8,8],[12,8]],
+//!   "pages": [[8,8],[12,8,"Strobes"]],
 //!   "default_fade_out": 2,
 //!   "tempo": 128,
 //!   "tempo_source": "Audio",
@@ -101,7 +101,7 @@
 //! | `position_palettes` | in the order they were made, each with the position of each light that it holds, by light number (M8). Only when there is one |
 //! | `looks` | each saved look by number: its name and a Wave or a cue. A cue stack has one row for each cue, one after the other, Cue 1 first, each with the number and the name of the cue stack. A cue holds an entry for each run of lights with the same values, in real units, and the slot of each gobo wheel in `gobos`. It holds a group entry in `groups` for each group that it refers to, with the name of the group in `group` and its values: no `groups` when there is none (M6). It also holds its Fade in in seconds in `fade_in`: 0 when there is none, its Hold in seconds in `hold`: 1 when there is none (A 49), and its note in `note`: empty when there is none (A 57). A cue that refers to a cue stack holds no entries, and the number of that cue stack in `refers_to` (A 60). The file holds at most `LOOKS` rows |
 //! | `execute` | the button of each cue stack, by look: its page of Execute, the cell of its top left corner, its size in columns and rows, what a press does, how a held press plays (A 42), whether it is a button or a fader (A 44), and when a press starts its cue stack: Now, Beat or Bar (A 134). Only when Execute has a button |
-//! | `controls` | each control in a cell of Execute that is not a cue stack, in the order of putting: its page, its cell and its kind: the group of a group master (A 138), the Tap of the tempo, written `"TapTempo"` (A 140), the group of an XY pad (A 143), or the group of colour palettes, written `{"ColourPalettes":{"group":"Back"}}` (A 145). Each group master, the Tap of the tempo, each XY pad and the colour palettes of each group have one at most, and the file holds at most 16 XY pads and 16 cells of colour palettes. Only when Execute has one |
+//! | `controls` | each control in a cell of Execute that is not a cue stack, in the order of putting: its page, its cell and its kind: the group of a group master (A 138), the Tap of the tempo, written `"TapTempo"` (A 140), the group of an XY pad (A 143), the group of colour palettes, written `{"ColourPalettes":{"group":"Back"}}` (A 145), or the cue stack of a speed, written `{"Speed":{"look":1}}` (CELL-SPEED). Each group master, the Tap of the tempo, each XY pad, the colour palettes of each group and the speed of each cue stack have one at most, and the file holds at most 16 XY pads and 16 cells of colour palettes. Only when Execute has one |
 //! | `priorities` | the priority level of each look that is not Normal, by look (M14, M16). Only when there is one |
 //! | `fade_outs` | the Fade out of each look that is not 0, in seconds, by look (M21, A 40). Only when there is one |
 //! | `solo_groups` | the solo group of each look in a solo group, by look (A 48). Only when there is one |
@@ -110,7 +110,7 @@
 //! | `speeds` | the Speed of each cue stack that is not Normal, by look (STACK-SPEED, A 132). Only when there is one |
 //! | `time_units` | the Time unit of each cue stack that is not Seconds, by look (CHASE-BEATS). Only when there is one |
 //! | `colours` | the colour of each cue stack for which the operator chose one, by look (STACK-COLOUR, A 242). Only when there is one: a cue stack with no row has the colour of its Cue 1 |
-//! | `pages` | the pages of Execute. Their number, for example `2`, when each page has 8 by 8 cells. When a page has another size: the size of each page, Page 1 first, as `[columns, rows]`, for example `[[8,8],[12,8]]`, with 4 to 12 columns and 4 to 12 rows (A 149). Only when Execute has more than Page 1 or a page that is not 8 by 8 |
+//! | `pages` | the pages of Execute. Their number, for example `2`, when each page has 8 by 8 cells and no name. When a page has another size or a name: each page, Page 1 first, as `[columns, rows]` or `[columns, rows, name]`, for example `[[8,8],[12,8,"Strobes"]]`, with 4 to 12 columns and 4 to 12 rows (A 149, PAGE-NAMES). Only when Execute has more than Page 1, a page that is not 8 by 8 or a page with a name |
 //! | `default_fade_out` | the Default Fade out in seconds: the Fade out of each new cue stack (M21, A 41). Only when it is not 0 |
 //! | `tempo` | the tempo in beats a minute, from 30 to 300, that the operator set: the clock follows it after Open (Q30, Q33). Only when it is not 124 |
 //! | `tempo_source` | the source of the tempo that the operator selected: `"Audio"` or `"VirtualDJ"`. The clock follows it after Open (M29). Only when it is not `"Number"` |
@@ -153,11 +153,11 @@ use alloc::vec::Vec;
 use core::num::NonZeroU16;
 use engine_core::{
     BeatGrids, BeatOffset, Bpm, BpmRange, Button, CellControl, ChannelNumbers, ChaseOrder, Command,
-    Cue, ExecuteControl, FixtureOptions, GROUP_MASTERS, Grid, GridCell, LOOKS, LookChaseOrder,
-    LookColour, LookFadeOut, LookPriority, LookSoloGroup, LookSpeed, LookTimeUnit, LookTiming,
-    MAX_OUTPUTS, Mapping, Member, Members, MixRules, OtherEnd, OutputKind, OutputNumber, PageSize,
-    PatchCommand, Position, PriorityLevel, Rate, Real, Refusal, Rgb, RunNumbers, SavedLook, Speed,
-    StackTiming, StoredLayout, TempoSource, Text, TimeUnit, Unopened,
+    Cue, ExecuteControl, ExecutePage, FixtureOptions, GROUP_MASTERS, Grid, GridCell, LOOKS,
+    LookChaseOrder, LookColour, LookFadeOut, LookPriority, LookSoloGroup, LookSpeed, LookTimeUnit,
+    LookTiming, MAX_OUTPUTS, Mapping, Member, Members, MixRules, OtherEnd, OutputKind,
+    OutputNumber, PatchCommand, Position, PriorityLevel, Rate, Real, Refusal, Rgb, RunNumbers,
+    SavedLook, Speed, StackTiming, StoredLayout, TempoSource, Text, TimeUnit, Unopened,
 };
 use fixture_library::Mode;
 use looks::{Looks, SongCue, Unrestored};
@@ -232,16 +232,23 @@ const CONTROL_MOST: usize =
     r#"{"page":65535,"cell":[12,12],"control":{"GroupMaster":{"group":""}}}"#.len()
         + 6 * Text::MOST;
 
-/// How many controls of Execute the file holds at most: one for each group master, one Tap
-/// of the tempo, the XY pads and the cells of colour palettes, as each has one cell at most
-/// (A 138, A 140, A 143, A 145).
+/// How many controls of Execute the file holds at most, beside the speeds of the cue stacks: one
+/// for each group master, one Tap of the tempo, the XY pads and the cells of colour palettes, as
+/// each has one cell at most (A 138, A 140, A 143, A 145).
 const CONTROLS_MOST: usize =
     GROUP_MASTERS + 1 + CellControl::XY_PADS + CellControl::COLOUR_PALETTES;
 
+/// The longest line of the speed of a cue stack in a cell of Execute (CELL-SPEED).
+const SPEED_CELL_MOST: usize =
+    r#"{"page":65535,"cell":[12,12],"control":{"Speed":{"look":65535}}}"#.len();
+
 /// The space guaranteed for the controls of Execute: one for each control that the desk
-/// keeps, and the separators.
-pub const CONTROLS_ROOM: usize =
-    Parts::optional_len("controls", CONTROLS_MOST, CONTROLS_MOST * CONTROL_MOST);
+/// keeps, one speed for each look, and the separators.
+pub const CONTROLS_ROOM: usize = Parts::optional_len(
+    "controls",
+    CONTROLS_MOST + LOOKS,
+    CONTROLS_MOST * CONTROL_MOST + LOOKS * SPEED_CELL_MOST,
+);
 
 /// The longest line of a priority level: the file has no line for Normal.
 const PRIORITY_MOST: usize = r#"{"look":65535,"priority":"High"}"#.len();
@@ -708,11 +715,11 @@ pub fn write_with_masters(
         .filter(|row| row.set)
         .map(|LookColour { look, colour, .. }| line(&ColourRow { look, colour }))
         .collect::<Option<Vec<_>>>()?;
-    let sizes: Vec<PageSize> = looks.page_sizes().collect();
-    if sizes.iter().any(|size| *size != PageSize::default()) {
-        parts.pages = format!("\n  \"pages\": {},", line(&sizes)?);
-    } else if sizes.len() > 1 {
-        parts.pages = format!("\n  \"pages\": {},", sizes.len());
+    let pages: Vec<ExecutePage> = looks.execute_pages().collect();
+    if pages.iter().any(|page| *page != ExecutePage::default()) {
+        parts.pages = format!("\n  \"pages\": {},", line(&pages)?);
+    } else if pages.len() > 1 {
+        parts.pages = format!("\n  \"pages\": {},", pages.len());
     }
     let default_fade_out = looks.default_fade_out();
     if default_fade_out != Real::default() {
@@ -1039,7 +1046,7 @@ pub fn read_with_masters(text: &str, empty: &Patch) -> Result<Shown, Unopened> {
         rules.into(),
         execute,
         controls,
-        pages.sizes(),
+        pages.each(),
         priorities,
         fade_outs,
         solo_groups,
@@ -1520,20 +1527,20 @@ impl From<RulesIn> for MixRules {
     }
 }
 
-/// The pages of Execute as a file holds them: their number, when each has 8 by 8 cells, or
-/// the size of each page, Page 1 first (A 149).
+/// The pages of Execute as a file holds them: their number, when each has 8 by 8 cells and no
+/// name, or the size and the name of each page, Page 1 first (A 149, PAGE-NAMES).
 #[derive(Deserialize)]
 #[serde(untagged)]
 enum PagesIn {
     Count(u16),
-    Sizes(Vec<PageSize>),
+    Each(Vec<ExecutePage>),
 }
 
 impl PagesIn {
-    fn sizes(self) -> Vec<PageSize> {
+    fn each(self) -> Vec<ExecutePage> {
         match self {
-            Self::Count(count) => alloc::vec![PageSize::default(); usize::from(count)],
-            Self::Sizes(sizes) => sizes,
+            Self::Count(count) => alloc::vec![ExecutePage::default(); usize::from(count)],
+            Self::Each(pages) => pages,
         }
     }
 }

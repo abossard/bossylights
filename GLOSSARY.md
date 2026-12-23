@@ -41,6 +41,7 @@ Product terms only. A term is here when the operator sees it in the UI. Each ter
 | Default Fade out | The desk setting that gives the Fade out of each new cue stack. Its first value is 0 s. It shows with the Cue stack options, also while no cue stack is selected. | none |
 | Dimmer curve | The rule in the options of a fixture that changes its intensity before the DMX output: Linear or Square law. | Channel modifier |
 | DMX monitor | The view with the live value of each DMX channel. | DMX Monitor |
+| Earlier | The button of a cue in the Cue stack options that moves the cue one place toward Cue 1. The active cue stays active, and its light does not change. The first cue has no Earlier. | Up |
 | Engine | The part of Bossylights that plays the show and sends DMX. The app starts it, and starts it again when it ends by a fault. It runs on when the window closes. | none |
 | Execute | The view for the show: pages of buttons and faders that you arrange. | Virtual Console |
 | Fade | The time field of the programmer. It applies to Release and to each palette that you apply. | none |
@@ -71,6 +72,7 @@ Product terms only. A term is here when the operator sees it in the UI. Each ter
 | IP address | The network address and port of a DDP output, for example 192.168.1.50:4048. | IP Address |
 | Jump | The field of the open song in the layout Song. You type a time as m:ss and press Enter. The Playhead takes this time at once, forward or back. The output shows the cue of the song at this time. The cues between the old place and the new place do not play. | none |
 | Last gap | In Outputs, the last time the output was late by one whole frame period or more when the device took a frame. Load shows this time in ms and the number of frame periods the output missed. | none |
+| Later | The button of a cue in the Cue stack options that moves the cue one place toward the last cue. The active cue stays active, and its light does not change. The last cue has no Later. | Down |
 | Layout | One arrangement of the views of the desk. A press on its layout button in the bar shows it: Show, Programmer, Patch, Outputs, Stage or Song. | none |
 | Layout options | The settings of the layout that shows. They show in the region at the right edge while Arrange is on. "Columns" and "Rows" of the layout change its columns and its rows, 1 for each press: 6 to 16 columns and 4 to 12 rows. "Columns" and "Rows" of the selected view change its size, 1 cell for each press. | none |
 | Learn | Map a hardware control to a control in the UI: press Learn, touch the control, move the hardware. | Auto Detect |
@@ -78,7 +80,7 @@ Product terms only. A term is here when the operator sees it in the UI. Each ter
 | Linear | The dimmer curve that gives the intensity unchanged at the DMX output. | Linear |
 | Link | The connection to VirtualDJ. In the Load line it is the time from the arrival of a message of VirtualDJ to the engine frame that uses its beat or its tempo, in whole ns. It shows with the controls of the tempo while the Tempo source is VirtualDJ. | none |
 | Load | The work that a part of the engine reports while it runs, as the engine measures it. In Outputs, Load shows Output late, Oldest press and Last gap for each output. "No new reading" means that the desk has no current Load reading. The Playhead, the Audio hash and the Link each report the Count, the Median, the 95th percentile and the Worst of their times. The part Open song shows the line Load while a song is open. Execute shows the line Load with the Link while the Tempo source is VirtualDJ and the Link has run. The line has the name of each part that has run, then its Count, Median, 95th percentile and Worst, each time in whole ns, for example "Playhead: Count 45, Median 800 ns, 95th percentile 900 ns, Worst 1200 ns". A part that has not run is not in the line. It is a report and not a limit. | none |
-| Lock | A control in the line under the bar. While it is on, the desk refuses Arrange, each change of the layout, each change of the buttons and pages in Execute, and Remove. | none |
+| Lock | A control in the line under the bar. While it is on, the desk refuses Arrange, each change of the layout, each change of the buttons and pages in Execute, Remove of a cue stack or of a control, Remove cue, and Remove page. The Name of a cue stack and of a page can change. | none |
 | LTP | Latest takes precedence. The newest value has priority. It is the rule for colour, position and wheels. | LTP |
 | Mapping | A control of the MIDI controller with the function that Learn gave it. It has its own Press, Colour, Ready LED and Running LED. It replaces the default function of the control on each page. | none |
 | Masters | The view with the group masters. Add a group master there, then set its fader. | none |
@@ -88,7 +90,7 @@ Product terms only. A term is here when the operator sees it in the UI. Each ter
 | MIDI profile | The file that describes a MIDI controller: its controls with their places, its colours, its default functions, and what a press and each LED do. | Input profile |
 | Mode | One channel layout of a fixture type. You select the mode of a fixture before you add it, and you can change it in the Fixture options. | Mode |
 | Move | Put a control of Execute on another cell: press Move, the control, then a free cell. The free cell can be on another page. | none |
-| Name | The text that shows for a cue stack or a fixture in each view. You type the name of a cue stack in the field Name in the Cue stack options. You type the name of a fixture in the field Name beside Address before you add it, or in the Fixture options. | Name |
+| Name | The text that shows for a cue stack or a fixture in each view, and for a page on its tab. You type the name of a cue stack in the field Name in the Cue stack options, and the name of a page in the field Name in the Page options. With an empty name the tab shows the number of the page, for example "Page 2". You type the name of a fixture in the field Name beside Address before you add it, or in the Fixture options. | Name |
 | New | The button in Show file that starts an empty show in a new file. The desk keeps the previous file. | New |
 | Next cue | The cue that Go starts next in a cue stack with cue timing. Execute shows it beside the Active cue. After the last cue it is Cue 1. | Next cue |
 | No beat | The text beside the Tempo source while VirtualDJ or Audio is selected and sends no beat, or no beat for more than 2 seconds. The beat goes on at the last tempo. | none |
@@ -105,7 +107,7 @@ Product terms only. A term is here when the operator sees it in the UI. Each ter
 | Output late | In Outputs, the time since the next frame of the output was due, in ms. "0 ms" means that no frame is late. | none |
 | Pad | A control on a MIDI controller. | none |
 | Page | One set of controls in Execute. A MIDI controller shows one page at a time. | Frame page |
-| Page options | The tool of Execute that changes the size of the page that shows. Its settings show in the region at the right edge. "Columns" and "Rows" of the page change its columns and its rows, 1 for each press: 4 to 12 columns and 4 to 12 rows, 8 by 8 at first. Only a page of 8 by 8 mirrors the MIDI controller one to one. | none |
+| Page options | The tool of Execute that changes the name and the size of the page that shows, and removes it. Its settings show in the region at the right edge. "Columns" and "Rows" of the page change its columns and its rows, 1 for each press: 4 to 12 columns and 4 to 12 rows, 8 by 8 at first. Only a page of 8 by 8 mirrors the MIDI controller one to one. | none |
 | Palette | A named colour or position that many cues use. | Palette |
 | Pan | The movement of a fixture from side to side, in degrees. | Pan |
 | Patch | The list of your fixtures with universe and address. Also the view where you change this list. | Fixture Manager |
@@ -132,10 +134,12 @@ Product terms only. A term is here when the operator sees it in the UI. Each ter
 | Region | A place on the grid of a layout that holds one view: column, row, columns and rows. | none |
 | Release | Remove a value from the programmer. The cue stacks below get control again. | Reset |
 | Release all | Stop each cue stack that you started, and release each value in the programmer. | Stop All Functions |
-| Remove | Take a cue stack and its cue out of the show: press Remove in Execute, then the button of the cue stack. | Delete |
+| Remove | Take a cue stack and its cues out of the show: press Remove in Execute, then the button of the cue stack. Its Speed cell goes too. Press Remove, then a control that is not a cue stack, to take the control off its cell: the cell is free, the output stays the same, and a group master stays in Masters. | Delete |
+| Remove cue | The button Remove of each cue in the Cue stack options takes the cue out of the cue stack. The first press shows the number of the cue. The second press removes it, and the cues after it move up. When the cue plays, the next cue starts with its Fade in. A press on another place cancels it. A cue stack keeps its last cue. | Delete |
 | Remove fixture | The button in Patch that takes the selected fixture out of the show and out of each cue. The first press shows the name of the fixture and the number of its cues. The second press removes it. A press on another place cancels it. | Remove fixture |
 | Remove layout | Take a stored layout out of the show file: press Remove layout in the Layout options, then press it again. | none |
 | Remove output | The button of an output in Outputs that takes the output out of the show. The first press shows the name of the output. The second press removes it: its last frame is the rig at rest in Blackout. When another output sends at least as many universes to the same device, the device stays lit. A press on another place cancels it. | none |
+| Remove page | The button in the Page options that takes the page out of Execute, with its cue stacks, its controls and its mappings. The first press shows the name of the page, and how many cue stacks and controls go with it. The second press removes it, and the pages after it move up by one with their mappings. A press on another place cancels it. A page with nothing on it goes with one press. A show keeps its last page. | none |
 | Rename | Change the name of the stored layout that shows: type the new name in the field Rename in the Layout options, then press Enter. It is off for a layout of the desk. | none |
 | Reset layout | Give a layout of the desk its default regions again: press Reset layout in the Layout options. It is off for a stored layout. | none |
 | RGB | Pixels with 3 channels each: red, green and blue. A DDP output with RGB sends 510 of the 512 channels of one universe. | RGB |
@@ -151,7 +155,8 @@ Product terms only. A term is here when the operator sees it in the UI. Each ter
 | Song | One audio file that the desk knows. Its title is the title in its tag, or the name of its file when the tag has no title. Its length shows in minutes and seconds, for example 5:30. | Audio |
 | Song list | The view with all songs of the desk. Add songs with Add folder. The show file keeps the list. | none |
 | SONG mode | The layout Song. A press on its layout button Song in the bar shows the Song list and the open song. | Show Manager |
-| Speed | The setting of a cue stack: Half, Normal or Double. At Half, the Fade in and the Hold of its cues, and its FX, take twice as long. At Double, they take half as long. Normal is the first value. | none |
+| Speed | The setting of a cue stack: Half, Normal or Double. At Half, the Fade in and the Hold of its cues, and its FX, take twice as long. At Double, they take half as long. Normal is the first value. When it changes while the cue stack runs, the cue goes on from its place. | none |
+| Speed cell | The control in a cell of Execute that sets the Speed of one cue stack, for example "Speed of Cue stack 1". It has the name of the cue stack and the buttons Half, Normal and Double, and the lit button is the Speed. A cue stack has one Speed cell. | none |
 | Square law | The dimmer curve that gives the square of the intensity at the DMX output. For example, 50% gives 25%. | none |
 | Start | The setting of a button for when its cue stack starts: Now, Beat or Bar. Now starts it at once. Beat starts it on the next beat of the tempo. Bar starts it on the next bar, which has 4 beats. Now is the first value. | none |
 | Start on audio beats | The switch after the Beat offset in the controls of the tempo. While it is off, a button with Start Beat or Bar starts at once while the Tempo source is Audio. While it is on, the button waits for the next beat or bar of Audio. The beats of Audio drive FX in both states. It is off at first. The Show file keeps it. | none |

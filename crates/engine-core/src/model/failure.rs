@@ -126,6 +126,11 @@ pub enum Refusal {
     InvalidLayoutName,
     /// The new name of a cue stack is empty, or another look has it (A 152).
     InvalidStackName,
+    /// Another page of Execute has the new name of a page, or can show it as its number, for
+    /// example "Page 3" (PAGE-NAMES).
+    InvalidPageName,
+    /// Execute keeps its only page (CELL-REMOVE).
+    LastPage,
     /// A grid has 1 to `most` cells ([`crate::Grid::MOST`]). For Add page: Execute has
     /// `most` pages ([`crate::Button::PAGES`]).
     GridSize {
@@ -155,8 +160,10 @@ pub enum Refusal {
     /// cell that another button on its page fills. For Record: each cell of each page of
     /// Execute is filled.
     CellTaken,
-    /// Execute is locked: the layout does not change, and no cue stack goes (Q23).
+    /// Execute is locked: the layout does not change, and no cue stack and no cue goes (Q23).
     Locked,
+    /// The cue is the only one of its cue stack: `RemoveLook` takes the full cue stack.
+    LastCue,
     /// The group has no such member.
     NotInGroup,
     /// Then the show file would be longer than its `most` bytes, and would not open.

@@ -163,7 +163,7 @@ impl Beats {
 pub struct Engine {
     shared: Arc<Shared>,
     reader: Reader,
-    tick: Option<JoinHandle<Ticker>>,
+    tick: Option<JoinHandle<Box<Ticker>>>,
     free: Option<JoinHandle<()>>,
     retry: Option<JoinHandle<()>>,
     universes: Universes,
@@ -310,7 +310,8 @@ impl Engine {
                 .name("free devices".into())
                 .spawn(move || free(retired, &shared))?
         };
-        let ticker = Ticker::new(TickerStart {
+        // On the heap: a copy of it on the stack of its thread takes the room of the wakes.
+        let ticker = Box::new(Ticker::new(TickerStart {
             universes,
             shared: Arc::clone(&shared),
             commands: incoming,
@@ -322,7 +323,7 @@ impl Engine {
             trace,
             #[cfg(feature = "test-support")]
             timings,
-        })?;
+        })?);
         let life = Arc::clone(&shared.life);
         let ended = clock.clone();
         let stamps = clock.clone();

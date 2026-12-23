@@ -531,6 +531,12 @@ impl Project {
                     Command::RecordCue { look } => {
                         ProjectEffect::Look(LookCommand::RecordCue { look })
                     }
+                    Command::RemoveCue { look, cue } => {
+                        ProjectEffect::Look(LookCommand::RemoveCue { look, cue })
+                    }
+                    Command::MoveCue { look, cue, to } => {
+                        ProjectEffect::Look(LookCommand::MoveCue { look, cue, to })
+                    }
                     Command::UpdateCue {
                         look,
                         cue,
@@ -570,6 +576,12 @@ impl Project {
                         rows,
                     }),
                     Command::AddPage => ProjectEffect::Look(LookCommand::AddPage),
+                    Command::SetPageName { page, name } => {
+                        ProjectEffect::Look(LookCommand::SetPageName { page, name })
+                    }
+                    Command::RemovePage { page } => {
+                        ProjectEffect::Look(LookCommand::RemovePage { page })
+                    }
                     Command::PutControl {
                         page,
                         cell,
@@ -579,6 +591,9 @@ impl Project {
                         cell,
                         control,
                     }),
+                    Command::RemoveControl { page, cell } => {
+                        ProjectEffect::Look(LookCommand::RemoveControl { page, cell })
+                    }
                     Command::SetButtonPress { look, press } => {
                         ProjectEffect::Look(LookCommand::SetButtonPress { look, press })
                     }

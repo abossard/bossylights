@@ -73,6 +73,9 @@ export function commandFeedback(props: ConnectedControl) {
 /** What Undo says while it has no change to take back. */
 export const NO_CHANGE = "No change to undo";
 
+/** Why the only cue of a cue stack cannot go (CUE-REMOVE). */
+export const LAST_CUE = "Use Remove in Execute for the full cue stack.";
+
 export function commandError(reply: Reply | undefined): string | undefined {
   if (!reply) return "The engine disconnected before answering.";
   if (reply === "Stopping") return "The engine is stopping.";
@@ -85,6 +88,7 @@ export function commandError(reply: Reply | undefined): string | undefined {
   if (reason === "WorkLimit") return "This command exceeds the engine's work limit.";
   if (reason === "EmptyProgrammer") return "The programmer holds no value.";
   if (reason === "NothingToUndo") return NO_CHANGE;
+  if (reason === "LastCue") return LAST_CUE;
   if (typeof reason === "object" && "TooManyEntries" in reason) return "The programmer holds too many different values for one cue.";
   if (typeof reason === "object" && "TooManyGroupMasters" in reason) return `The desk has at most ${reason.TooManyGroupMasters.most} group masters.`;
   if (typeof reason === "object" && "TooManyXyPads" in reason) return `Execute has at most ${reason.TooManyXyPads.most} XY pads.`;

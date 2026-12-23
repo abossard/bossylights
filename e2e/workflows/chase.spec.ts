@@ -6,7 +6,7 @@ import { framePeriod, query, send, sent } from "../api";
 import { expectFade, expectNoDroppedFrames, expectValue, frameAfter, timeOf, type Checked, type Recording } from "../checks";
 import { expectPlace, playing, showStagePage2, showTab } from "../cue-stacks";
 import type { Frame } from "../frames";
-import { openTempo, tempoControlsOf, useLayout } from "../layout";
+import { cellOf, openTempo, putControl, tempoControlsOf, toolsOf, useLayout } from "../layout";
 import { afterEngine, afterFile, loadedAgain, settled } from "../settled";
 
 const OUTPUT = 1;
@@ -125,6 +125,13 @@ type TempoFrom = { at: number; bpm: number };
 const LOOP = (step: number) => step % CUES.length;
 /** The cue of each step in the order Ping-pong (A 52): Cue 1, Cue 2, Cue 3, Cue 2, then Cue 1 again. The first and the last cue play once at each turn. */
 const PING_PONG = (step: number) => [0, 1, 2, 1][step % 4];
+
+/** STACK-EDIT: the note of each cue of CUES. The tests know a cue by it when the cue has a new number. */
+const NOTES = ["Intro", "Verse", "Chorus"];
+/** Cue stack 1 plays on for this time after the last edit of a test, in milliseconds of the times of the cues. */
+const AFTER_EDIT_MS = 4200;
+/** Each fade channel of the Mover, and its index in the channels of a frame of universe 1. */
+const PLACES: Array<[FadeChannel, number]> = [["Spot: Dimmer", 5], ["Wash: Dimmer", 13], ["Red", 15], ["Green", 16], ["Blue", 17], ["White", 18]];
 
 /** The colour wheel of the Spot of the Mover is at 1/8: index 7 of the channels of a frame of universe 1. Its dimmer is at 1/6. */
 const WHEEL_AT = 7;
@@ -259,18 +266,19 @@ const cuesIn = (options: Locator) => options.getByRole("group", { name: /^Cue \d
 /** The group of Cue `n` in the options of a cue stack. */
 const cueIn = (options: Locator, n: number) => options.getByRole("group", { name: `Cue ${n}`, exact: true });
 
-/** Checks the groups of the cues in the options of a cue stack: one group for each item of `times`, in the order Cue 1, Cue 2 and more, each with its Fade in and its Hold. */
-async function expectCues(options: Locator, times: Array<{ fadeIn: string; hold: string }>) {
+/** Checks the groups of the cues in the options of a cue stack: one group for each item of `times`, in the order Cue 1, Cue 2 and more, each with its Fade in, its Hold and the note `note` if given. */
+async function expectCues(options: Locator, times: Array<{ fadeIn: string; hold: string; note?: string }>) {
   await expect(cuesIn(options)).toHaveCount(times.length);
-  for (const [at, { fadeIn, hold }] of times.entries()) {
+  for (const [at, { fadeIn, hold, note }] of times.entries()) {
     await expect(cuesIn(options).nth(at)).toHaveAccessibleName(`Cue ${at + 1}`);
     await expect(cueIn(options, at + 1).getByLabel("Fade in", { exact: true })).toHaveValue(fadeIn);
     await expect(cueIn(options, at + 1).getByLabel("Hold", { exact: true })).toHaveValue(hold);
+    if (note !== undefined) await expect(cueIn(options, at + 1).getByLabel("Note", { exact: true })).toHaveValue(note);
   }
 }
 
-/** Types `text` in the field `label` of the group of Cue `n` and presses Enter. The field keeps the time. */
-async function setTime(options: Locator, n: number, label: "Fade in" | "Hold", text: string) {
+/** Types `text` in the field `label` of the group of Cue `n` and presses Enter. The field keeps the text. */
+async function setTime(options: Locator, n: number, label: "Fade in" | "Hold" | "Note", text: string) {
   const field = cueIn(options, n).getByLabel(label, { exact: true });
   await field.fill(text);
   await field.press("Enter");
@@ -325,8 +333,9 @@ function changeOf(frames: Frame[], device: string, after: number): number {
  * When `wheel` is true, the colour wheel jumps to the value of the cue at the start of each cue (M20). The frame of the start of Cue stack 1 has the value of Cue 1.
  * The engine time of a frame is not exactly at the start of a cue, so the check of the colour wheel skips the one frame that is less than half a frame from the start of each later cue.
  * `after` gives the time after the start for each time of the cues: the setting "Speed" (Q30), and with the Time unit Beats the tempo, make the Fade in and the Hold of each cue longer or shorter (CHASE-BEATS).
+ * `bends` are the times of the cues at which a new Speed comes: in a Fade in, the line of each fade channel has a bend there (CELL-SPEED).
  */
-function chaseChecks(recording: Recording, start: number, end: number, channels: readonly FadeChannel[], wheel: boolean, cueOf: (step: number) => number = LOOP, after: (ms: number) => number = (ms) => ms): Checked[] {
+function chaseChecks(recording: Recording, start: number, end: number, channels: readonly FadeChannel[], wheel: boolean, cueOf: (step: number) => number = LOOP, after: (ms: number) => number = (ms) => ms, bends: number[] = []): Checked[] {
   const checks: Checked[] = [];
   let below = BELOW;
   for (let from = 0, step = 0; start + after(from) < end; step += 1) {
@@ -334,8 +343,11 @@ function chaseChecks(recording: Recording, start: number, end: number, channels:
     const at = start + after(from);
     const faded = start + after(from + cue.fadeMs);
     const next = start + after(from + cue.fadeMs + cue.holdMs);
+    const bend = bends.find((ms) => ms > from && ms < from + cue.fadeMs);
     for (const channel of channels) {
-      checks.push(expectFade(recording, { fixture: "Mover", channel, from: at, to: faded, start: below[channel], end: cue.values[channel], tolerance: { frames: 0, value: 1 } }));
+      const [first, last] = [below[channel], cue.values[channel]];
+      const bent = bend === undefined ? undefined : { at: start + after(bend), value: first + ((last - first) * (bend - from)) / cue.fadeMs };
+      checks.push(expectFade(recording, { fixture: "Mover", channel, from: at, to: faded, start: first, end: last, bend: bent, tolerance: { frames: 0, value: 1 } }));
       if (faded < end) checks.push(expectValue(recording, { fixture: "Mover", channel, from: faded, to: Math.min(next, end), value: cue.values[channel] }));
     }
     if (wheel) checks.push(expectValue(recording, { fixture: "Mover", channel: "Color wheel", from: step === 0 ? at : at + PERIOD / 2, to: Math.min(next - PERIOD / 2, end), value: cue.wheel }));
@@ -398,13 +410,13 @@ async function startFor(page: Page, { engine, clock, recording }: Desk, device: 
  * Starts Cue stack 1 alone with its button and advances 6 s: Cue 1, Cue 2, Cue 3, Cue 1 again, and the start of Cue 2 again.
  * The test checks each frame at the fake DDP device `device`. Then its button stops it: its Fade out is 0 s, so the output is at rest at once.
  * With the factor `speed` of the setting "Speed", and of the tempo with the Time unit Beats, the same cues take that many times less time, so the run is that many times shorter.
- * It gives the time after the start of each change of the colour wheel.
+ * `cueOf` gives the cue of each step, as in `chaseChecks`. It gives the time after the start of each change of the colour wheel.
  */
-async function runs(page: Page, desk: Desk, debug: Locator, device: string, check: (checked: Checked) => void, speed = 1, meanwhile?: () => Promise<void>): Promise<number[]> {
+async function runs(page: Page, desk: Desk, debug: Locator, device: string, check: (checked: Checked) => void, speed = 1, meanwhile?: () => Promise<void>, cueOf = LOOP): Promise<number[]> {
   const { engine } = desk;
   const button = buttonOf(page, "Cue stack 1");
   const { frames, before, start, end } = await startFor(page, desk, device, RUN_MS / speed, meanwhile);
-  for (const checked of chaseChecks(frames, start, end, FADES, true, LOOP, (ms) => ms / speed)) check(checked);
+  for (const checked of chaseChecks(frames, start, end, FADES, true, cueOf, (ms) => ms / speed)) check(checked);
   check(expectNoDroppedFrames(frames, { fixture: "Mover", channel: "Spot: Dimmer", from: before, to: end }));
   await expect(button).toHaveAttribute("aria-pressed", "true");
 
@@ -493,6 +505,55 @@ async function refersThroughTempos(page: Page, desk: Desk, debug: Locator, devic
   await expectOutput(engine, debug, REST);
 }
 
+/** CELL-SPEED: the free cells of Execute that take the speed of a cue stack. */
+type WithSpeedCell = "Cue stack 1" | "Cue stack 3" | "Cue stack 4";
+const SPEED_CELLS: Record<WithSpeedCell, [column: number, row: number]> = { "Cue stack 1": [1, 2], "Cue stack 3": [3, 2], "Cue stack 4": [4, 2] };
+const speedCellOf = (page: Page, stack: WithSpeedCell = "Cue stack 1") => cellOf(page, ...SPEED_CELLS[stack]).getByRole("group", { name: `Speed of ${stack}`, exact: true });
+
+/** CELL-SPEED: the cell shows the name of the cue stack `stack` and the buttons Half, Normal and Double in full, and only `speed` is lit. */
+async function expectSpeedCell(page: Page, speed: Speed, stack: WithSpeedCell = "Cue stack 1") {
+  await useLayout(page, "Show");
+  await expect(speedCellOf(page, stack)).toContainText(stack);
+  await expect(speedCellOf(page, stack).getByRole("button")).toHaveCount(CHOICES.Speed.length);
+  for (const each of CHOICES.Speed) {
+    const button = speedCellOf(page, stack).getByRole("button", { name: each, exact: true });
+    await expect(button).toHaveAttribute("aria-pressed", String(each === speed));
+    await expect(button).toBeInViewport({ ratio: 0.9 });
+  }
+}
+
+/** The presses in the speed cell while the cue stack runs: Double in the Hold of Cue 1, Normal in the middle of the Fade in of Cue 2, and Half in the Hold of Cue 3. `place` is the place in Cue stack 1, in seconds or beats. */
+const SPEED_PRESSES: Array<{ speed: Speed; place: number }> = [{ speed: "Double", place: 0.75 }, { speed: "Normal", place: 1.5 }, { speed: "Half", place: 3.5 }];
+
+/**
+ * CELL-SPEED: starts the cue stack `stack` alone, with the Speed Normal, and does SPEED_PRESSES in the speed cell of Cue stack 1. Each press lights its button at once, and it counts from the frame after it:
+ * the cue goes on from its place at the new Speed, as with a new tempo, so no value jumps: the line of the Fade in of Cue 2 has one bend at the press on Normal, and at Half each next cue takes 2 times the time. The test checks each frame until Cue 2 comes again.
+ * One second or beat of the cues takes the time of 1 beat at `bpm`. Cue stack 2 plays Cue stack 1 after its own Cue 1, which takes `heldMs`: the test checks the colour wheel then. At the end the output is at rest.
+ */
+async function runsThroughSpeeds(page: Page, desk: Desk, debug: Locator, device: string, check: (checked: Checked) => void, { bpm = 60, stack = "Cue stack 1", heldMs = 0 } = {}) {
+  const { engine, clock } = desk;
+  const pressed: Array<{ at: number; speed: Speed }> = [];
+  const { frames, before, start, end } = await startFor(page, desk, device, Math.ceil(msOf(6 - SPEED_PRESSES.at(-1)!.place, bpm) / SPEEDS.Half), async () => {
+    let from = { at: (await clock.now()) + heldMs, place: 0, speed: "Normal" as Speed };
+    for (const { speed, place } of SPEED_PRESSES) {
+      await toTime(clock, from.at + msOf(place - from.place, bpm) / SPEEDS[from.speed]);
+      from = { at: await clock.now(), place, speed };
+      pressed.push(from);
+      await speedCellOf(page).getByRole("button", { name: speed, exact: true }).click();
+      await expectSpeedCell(page, speed);
+    }
+  }, stack);
+  const first = start + heldMs;
+  const later = pressed.map(({ at, speed }) => ({ at: frameAfter(frames.frames, device, at), bpm: bpm * SPEEDS[speed] }));
+  const tempos = [{ at: first, bpm }, ...later];
+  let place = 0;
+  const bends = later.map(({ at }, n) => (place += (at - tempos[n].at) * paceOf(tempos[n].bpm)));
+  for (const checked of chaseChecks(frames, first, end, heldMs > 0 ? [] : FADES, true, LOOP, inBeats({ at: first, bpm }, ...later), bends)) check(checked);
+  check(expectNoDroppedFrames(frames, { fixture: "Mover", channel: "Spot: Dimmer", from: before, to: end }));
+  await toggle(buttonOf(page, stack), false);
+  await expectOutput(engine, debug, REST);
+}
+
 /** In the options `options` of a cue stack, selects the Timing `timing`. */
 async function setTiming(options: Locator, timing: "Chase timing" | "Cue timing") {
   const radio = options.getByRole("radiogroup", { name: "Timing", exact: true }).getByRole("radio", { name: timing, exact: true });
@@ -568,6 +629,380 @@ async function runsWhilePageFails(page: Page, { engine, clock, recording }: Desk
   // Debug closed with the page.
   await expectOutput(engine, await debugOf(page, device.address), REST);
 }
+
+/** STACK-EDIT: the times of a cue with the Fade in 0 and the Hold 0: no next cue starts by itself. */
+const NO_TIMES = { fadeIn: "0", fadeMs: 0, hold: "0", holdMs: Infinity };
+type OwnTimes = Partial<typeof NO_TIMES>;
+
+/** STACK-EDIT: the times and the notes of the cues `cues`, the indexes in CUES, or RECORDED for a new cue. With `own`, each cue has these times. */
+const notedCues = (cues: number[], own: OwnTimes = {}) => cues.map((cue) => ({ ...(CUES[cue] ?? NEW_CUE), ...own, note: NOTES[cue] }));
+
+/** The note of each cue of Cue stack 1 in the show file `file`, from Cue 1 on. */
+const notesIn = (file: string): string[] =>
+  JSON.parse(readFileSync(file, "utf8")).looks.filter(({ name }: { name: string }) => name === "Cue stack 1").map(({ cue }: { cue: { note?: string } }) => cue.note);
+
+/** The button `name` in the group of Cue `n` in the options of a cue stack. */
+const cueButton = (options: Locator, n: number, name: string) => cueIn(options, n).getByRole("button", { name, exact: true });
+
+/**
+ * STACK-EDIT: the options of Cue stack 1 have the cues `cues` in this order, the indexes in CUES, and each cue keeps its Fade in, its Hold and its Note.
+ * Each cue has Remove. The first cue has no Earlier, and the last cue has no Later.
+ */
+async function expectEdited(options: Locator, cues: number[], own?: OwnTimes) {
+  await expectCues(options, notedCues(cues, own));
+  for (const at of cues.keys()) {
+    await expect(cueButton(options, at + 1, "Earlier")).toHaveCount(at > 0 ? 1 : 0);
+    await expect(cueButton(options, at + 1, "Later")).toHaveCount(at < cues.length - 1 ? 1 : 0);
+    await expect(cueButton(options, at + 1, "Remove")).toHaveCount(1);
+  }
+}
+
+/** CUE-ORDER: presses `label` in the group of Cue `n`. The cue moves by one place: the options then have the cues `cues`. */
+async function moveCue(options: Locator, n: number, label: "Earlier" | "Later", cues: number[], own?: OwnTimes) {
+  await cueButton(options, n, label).click();
+  await expectEdited(options, cues, own);
+}
+
+/** CUE-REMOVE: presses Remove in the group of Cue `n`: the button asks for the second press. */
+async function askRemove(options: Locator, n: number) {
+  await cueButton(options, n, "Remove").click();
+  const again = cueButton(options, n, `Press again to remove Cue ${n}`);
+  await expect(again).toHaveCount(1);
+  return again;
+}
+
+/** CUE-REMOVE: removes Cue `n` with 2 presses: the options then have the cues `cues`. It gives the engine time directly before the second press. */
+async function removeCue(clock: Clock, options: Locator, n: number, cues: number[], own?: OwnTimes) {
+  const again = await askRemove(options, n);
+  const pressed = await clock.now();
+  await again.click();
+  await expectEdited(options, cues, own);
+  return pressed;
+}
+
+/**
+ * STACK-EDIT: what the Mover shows in a test of the edits: the cues of CUES, and after them the light from RECORDED to FADED. RECORDED: a new cue that has only the Strobe, so the Mover has no light.
+ * REFERRED: Cue 1 of Cue stack 2 (BLUE_LOW). STOPPED: Cue stack 1 stopped by itself after its last cue. FADED: the Fade out after Stop.
+ */
+const [RECORDED, REFERRED, STOPPED, FADED] = [3, 4, 5, 6];
+const SHOWN: Array<Pick<Cue, "values" | "wheel" | "fadeMs" | "holdMs">> = [
+  ...CUES,
+  { values: BELOW, wheel: 0, fadeMs: 0, holdMs: 1000 },
+  { values: { ...BELOW, "Spot: Dimmer": 51, "Wash: Dimmer": 51, Blue: 255 }, wheel: 72, fadeMs: 0, holdMs: 1000 },
+  { values: BELOW, wheel: 0, fadeMs: 0, holdMs: Infinity },
+  { values: BELOW, wheel: 0, fadeMs: FADE_OUT_MS, holdMs: Infinity },
+];
+
+/**
+ * STACK-EDIT: a cue that plays: its index in SHOWN. With `pressed`, a press starts it, and this is the engine time directly before the press. Without it, it starts when the Hold of the cue before it ends.
+ * `fadeMs` and `holdMs` are its Fade in and its Hold when they are not those of SHOWN. With `below` it fades in from the value below, as Cue 1 at the start of a cue stack.
+ */
+type Played = { cue: number; pressed?: number; fadeMs?: number; holdMs?: number; below?: true };
+
+/**
+ * STACK-EDIT: checks each frame of the Mover from `start` to `end`: the cues `played`, one after the other. Each cue goes in its Fade in, in a straight line, from the light to its values, and stays there until the next cue
+ * starts, also when that is in the middle of its Fade in. The light at a press is the light of the last frame before it (A 55). The colour wheel jumps at the start of each cue, and so does each channel
+ * of a cue with the Fade in 0: the check of a jump skips a frame that is less than half a frame from it, as in `chaseChecks`, and the frame of a stop, as in `runsOneTime`.
+ * With the factor `speed` the times of the cues are that many times shorter, as in `runs`.
+ */
+function expectPlayed(frames: Frame[], device: string, played: Played[], start: number, end: number, speed: number) {
+  const starts: Array<{ cue: (typeof SHOWN)[number]; at: number; from: number; below?: true }> = [];
+  for (const { cue, pressed, below, ...own } of played) {
+    const last = starts.at(-1);
+    const at = pressed !== undefined ? frameAfter(frames, device, pressed) : last ? last.at + (last.cue.fadeMs + last.cue.holdMs) / speed : start;
+    const from = pressed !== undefined ? Math.max(...frames.filter((frame) => frame.device === device && timeOf(frame) < at).map(timeOf)) : at;
+    starts.push({ cue: { ...SHOWN[cue], ...own }, at, from, below });
+  }
+  expect(starts.at(-1)!.at, "each cue starts in the time of the test").toBeLessThan(end);
+
+  const light = (t: number, step: number, channel: FadeChannel): number => {
+    if (step < 0) return BELOW[channel];
+    const { cue, at, from, below } = starts[step];
+    if (t >= at + cue.fadeMs / speed) return cue.values[channel];
+    const first = below ? BELOW[channel] : light(from, step - 1, channel);
+    return first + ((cue.values[channel] - first) * Math.max(0, t - at)) / (cue.fadeMs / speed);
+  };
+  const own = frames.filter((frame) => frame.device === device && timeOf(frame) >= start && timeOf(frame) <= end);
+  const wrong = own.flatMap((frame) => {
+    const t = timeOf(frame);
+    const step = starts.filter(({ at }) => at <= t).length - 1;
+    const near = starts.filter(({ at, cue }) => Math.abs(t - at) < PERIOD / 2 || (cue.holdMs === Infinity && cue.fadeMs === 0 && t >= at && t < at + PERIOD * 1.5));
+    const values = near.some(({ cue }) => cue.fadeMs === 0) ? [] : PLACES.map(([channel, place]) => ({ t, channel: channel as string, got: frame.channels[place], want: light(t, step, channel) }));
+    if (near.length === 0) values.push({ t, channel: "Color wheel", got: frame.channels[WHEEL_AT], want: starts[step].cue.wheel });
+    return values.filter(({ channel, got, want }) => Math.abs(got - want) > (channel === "Color wheel" ? 0 : 1));
+  });
+  expect(wrong.slice(0, 5), `the first values that are wrong, of ${wrong.length}: each frame has the light of ${played.map(({ cue }) => NOTES[cue] ?? cue).join(", ")}`).toEqual([]);
+}
+
+/**
+ * CELL-SPEED: Cue stack 3 with Chase timing, in beats: its Cue 1 has the light REFERRED, and each later cue refers to a cue stack of NESTED. Cue 2 of Cue stack 2 refers to Cue stack 1, and the one cue of Cue stack 4 has the light REFERRED.
+ */
+const NESTED = ["Cue stack 2", "Cue stack 4", "Cue stack 1"];
+const NESTED_CUES = [NEW_CUE, { ...NEW_CUE, hold: "4" }, NEW_CUE, NEW_CUE];
+
+/**
+ * CELL-SPEED: starts Cue stack 3 alone at the tempo SLOW. In its Cue 2, 3 cue stacks show, and the operator presses Half for Cue stack 3 and then for Cue stack 1: no press moves the place of another cue stack, so the light of Cue stack 1 goes on
+ * from its place, and the rest of each Hold takes 2 times the time. In Cue 3 the operator presses Half for Cue stack 4: Cue stack 1 and Cue stack 2 do not show then, but Cue stack 3 shows and keeps its place, so its Cue 4 and then its Cue 1 come on time.
+ * The test checks each frame until then.
+ */
+async function nestedThroughSpeeds(page: Page, desk: Desk, debug: Locator, device: string, check: (checked: Checked) => void) {
+  const { engine, clock } = desk;
+  const pressed: number[] = [];
+  const { frames, before, start, end } = await startFor(page, desk, device, msOf(4.5, SLOW), async () => {
+    const from = await clock.now();
+    for (const [stack, place] of [["Cue stack 3", 2.75], ["Cue stack 1", 4.25], ["Cue stack 4", 8]] as const) {
+      await toTime(clock, from + msOf(place, SLOW));
+      pressed.push(await clock.now());
+      await speedCellOf(page, stack).getByRole("button", { name: "Half", exact: true }).click();
+      await expectSpeedCell(page, "Half", stack);
+    }
+  }, "Cue stack 3");
+  // The places after the start, in the times of the cues: 1000 is 1 beat. At the Speed Normal, Cue 2 of Cue stack 3 ends at 5000 and Cue 2 of Cue stack 1 ends at 4500.
+  const halfAt = (place: number, end: number) => place + (end - place) * 2;
+  const [outer, inner] = pressed.map((at) => (frameAfter(frames.frames, device, at) - start) * paceOf(SLOW));
+  const [third, chorus] = [halfAt(outer, 5000), halfAt(inner, 4500)];
+  const played: Played[] = [
+    { cue: REFERRED, holdMs: 2000 },
+    { cue: 0, below: true },
+    { cue: 1, holdMs: chorus - 4000 },
+    { cue: 2, fadeMs: 1000, holdMs: third - chorus - 1000 },
+    { cue: REFERRED, holdMs: 2000 },
+    { cue: 0, below: true, fadeMs: 1000, holdMs: 1000 },
+    { cue: REFERRED, holdMs: 2000 },
+  ];
+  expectPlayed(frames.frames, device, played, start, end, paceOf(SLOW));
+  check(expectNoDroppedFrames(frames, { fixture: "Mover", channel: "Spot: Dimmer", from: before, to: end }));
+  await toggle(buttonOf(page, "Cue stack 3"), false);
+  await expectOutput(engine, debug, REST);
+}
+
+/**
+ * STACK-EDIT: starts Cue stack 3 alone again after `nestedThroughSpeeds`, so Cue stack 1 and Cue stack 3 have the Speed Half. In its Cue 2, 3 cue stacks show, one inside the other. Cue 1 of Cue stack 3 and Cue 1 of Cue stack 2
+ * move with Later: each cue stack plays the cue that it played, at its new place. Then the operator changes the inner one, Cue stack 1: a new cue with Record, Later in a Fade in, Earlier and Remove in a Hold.
+ * No press moves the place of a cue stack, and the light stays. Then the cue that shows goes: only then the next cue, the new one, starts, and Cue stack 3 goes to its next cue on time.
+ */
+async function nestedThroughEdits(page: Page, desk: Desk, debug: Locator, device: string, check: (checked: Checked) => void) {
+  const { engine, clock } = desk;
+  await useLayout(page, "Programmer");
+  await toggle(fixtureOf(page, "Strobe"), true);
+  await faderTo(page.getByRole("region", { name: "Programmer" }), "Blue", 100);
+  let pressed = 0;
+  const { frames, before, start, end } = await startFor(page, desk, device, msOf(3, SLOW), async () => {
+    const from = await clock.now();
+    const to = (place: number) => toTime(clock, from + msOf(place, SLOW));
+    await to(4.25);
+    for (const [stack, plays] of [["Cue stack 3", "Cue stack 2"], ["Cue stack 2", "Cue stack 1"]]) {
+      const options = await optionsOf(page, stack);
+      await cueButton(options, 1, "Later").click();
+      await expect(cueIn(options, 1)).toContainText(plays);
+      await toggle(optionsButton(page), false);
+    }
+    const options = await optionsOf(page, "Cue stack 1");
+    await to(4.5);
+    await options.getByRole("button", { name: "Record", exact: true }).click();
+    await expectEdited(options, [0, 1, 2, RECORDED]);
+    await to(6);
+    await moveCue(options, 2, "Later", [0, 2, 1, RECORDED]);
+    await to(7.25);
+    await moveCue(options, 3, "Earlier", [0, 1, 2, RECORDED]);
+    await removeCue(clock, options, 1, [1, 2, RECORDED]);
+    await to(9.5);
+    pressed = await removeCue(clock, options, 2, [1, RECORDED]);
+    await toggle(optionsButton(page), false);
+  }, "Cue stack 3");
+  // The places after the start, in the times of the cues: 1000 is 1 beat. Cue 2 of Cue stack 3 ends at 10000.
+  const removed = (frameAfter(frames.frames, device, pressed) - start) * paceOf(SLOW);
+  const played: Played[] = [
+    { cue: REFERRED, holdMs: 3000 },
+    { cue: 0, below: true, fadeMs: 1000, holdMs: 1000 },
+    { cue: 1, fadeMs: 2000, holdMs: 1000 },
+    { cue: 2, fadeMs: 1000 },
+    { cue: RECORDED, pressed, holdMs: 10000 - removed },
+    { cue: REFERRED, holdMs: 4000 },
+  ];
+  expectPlayed(frames.frames, device, played, start, end, paceOf(SLOW));
+  check(expectNoDroppedFrames(frames, { fixture: "Mover", channel: "Spot: Dimmer", from: before, to: end }));
+  await toggle(buttonOf(page, "Cue stack 3"), false);
+  await expectOutput(engine, debug, REST);
+}
+
+/** STACK-EDIT: the edits of an operator while Cue stack 1 plays: its options are open, and `to` moves the engine time to a place in Cue stack 1, in seconds or in beats after its start. It gives the cues that play. */
+type Edits = (options: Locator, to: (place: number) => Promise<void>, clock: Clock) => Promise<Played[]>;
+
+/** STACK-EDIT: starts the cue stack `stack` alone, runs `edits` and checks each frame. Then its button stops it when it still plays, and the output is at rest at once. */
+async function playsEdited(page: Page, desk: Desk, debug: Locator, device: string, check: (checked: Checked) => void, speed: number, edits: Edits, stack = "Cue stack 1") {
+  const { engine, clock } = desk;
+  let played: Played[] = [];
+  const { frames, before, start, end } = await startFor(page, desk, device, AFTER_EDIT_MS / speed, async () => {
+    const from = await clock.now();
+    played = await edits(await optionsOf(page, "Cue stack 1"), (place) => toTime(clock, from + (place * 1000) / speed), clock);
+  }, stack);
+  expectPlayed(frames.frames, device, played, start, end, speed);
+  check(expectNoDroppedFrames(frames, { fixture: "Mover", channel: "Spot: Dimmer", from: before, to: end }));
+  await toggle(optionsButton(page), false);
+  if (played.some(({ cue }) => cue === STOPPED || cue === FADED)) await expect(buttonOf(page, stack)).toHaveAttribute("aria-pressed", "false");
+  else await toggle(buttonOf(page, stack), false);
+  await expectOutput(engine, debug, REST);
+}
+
+/** CUE-REMOVE with Chase timing: Cue 2 of 3 goes in its Hold: Cue 3 starts. Then Cue 1 goes while the cue after it plays: the light stays, and the only cue plays again and again. */
+const removesActive: Edits = async (options, to, clock) => {
+  await to(2.2);
+  const pressed = await removeCue(clock, options, 2, [0, 2]);
+  await to(3.2);
+  await removeCue(clock, options, 1, [2]);
+  return [{ cue: 0 }, { cue: 1 }, { cue: 2, pressed }];
+};
+
+/** CUE-REMOVE with Chase timing: Cue 2 of 3 goes in the Hold of Cue 1: the light stays, and Cue 3 comes after Cue 1. Then the last cue goes in the middle of its Fade in: Cue 1 starts, from the light. */
+const removesNext: Edits = async (options, to, clock) => {
+  await to(0.7);
+  await removeCue(clock, options, 2, [0, 2]);
+  await to(1.25);
+  const pressed = await removeCue(clock, options, 2, [0]);
+  return [{ cue: 0 }, { cue: 2 }, { cue: 0, pressed }];
+};
+
+/**
+ * CUE-ORDER with Chase timing: the cue that plays moves to the last place in the middle of its Fade in, and to the first place in its Hold. Its light does not change, and it ends on time.
+ * Then the cues play in the new order.
+ */
+const movesActive: Edits = async (options, to) => {
+  await to(1.5);
+  await moveCue(options, 2, "Later", [0, 2, 1]);
+  await to(2.2);
+  await moveCue(options, 3, "Earlier", [0, 1, 2]);
+  await moveCue(options, 2, "Earlier", [1, 0, 2]);
+  return [{ cue: 0 }, { cue: 1 }, { cue: 0 }, { cue: 2 }, { cue: 1 }];
+};
+
+/** The row of Go and Back of the cue stack `name` while it runs: in its cell, or in the cell of the cue stack that plays it (A 147). */
+const rowOf = (options: Locator, name: string) =>
+  options.page().getByRole("region", { name: "Execute", exact: true }).getByRole("group", { name, exact: true }).filter({ has: options.page().getByRole("group", { name: "Active cue", exact: true }) });
+
+/** The group "Active cue" in the row of the cue stack `name`. */
+const activeIn = (options: Locator, name: string) => rowOf(options, name).getByRole("group", { name: "Active cue", exact: true });
+
+/** Presses Go in the row of the cue stack `name`. It gives the engine time directly before the press. */
+async function pressGo(options: Locator, name: string, clock: Clock) {
+  const pressed = await clock.now();
+  await rowOf(options, name).getByRole("button", { name: "Go", exact: true }).click();
+  return pressed;
+}
+
+/**
+ * CUE-ORDER and CUE-REMOVE with Cue timing: the cue that plays moves in its Fade in and in its Hold, and stays the active cue with the same light. Go starts the next cue of the new order.
+ * Then Cue 2 of 3 goes while it plays: Cue 3 starts with its Fade in. Then the last cue goes while it plays: Cue 1 starts, as after Go.
+ */
+const editsWithGo: Edits = async (options, to, clock) => {
+  const active = (n: number, cue: number) => expect(activeIn(options, "Cue stack 1")).toHaveText(`Cue ${n}: ${NOTES[cue]}`);
+  const go = async (n: number, cue: number) => {
+    const pressed = await pressGo(options, "Cue stack 1", clock);
+    await active(n, cue);
+    return pressed;
+  };
+  await to(0.7);
+  const second = await go(2, 1);
+  await to(1.2);
+  await moveCue(options, 2, "Earlier", [1, 0, 2]);
+  await active(1, 1);
+  await to(2.2);
+  const first = await go(2, 0);
+  await to(3);
+  await moveCue(options, 1, "Later", [0, 1, 2]);
+  await active(1, 0);
+  const again = await go(2, 1);
+  await to(4.5);
+  const third = await removeCue(clock, options, 2, [0, 2]);
+  await active(2, 2);
+  await to(5.5);
+  const last = await removeCue(clock, options, 2, [0]);
+  await active(1, 0);
+  return [{ cue: 0 }, { cue: 1, pressed: second }, { cue: 0, pressed: first }, { cue: 1, pressed: again }, { cue: 2, pressed: third }, { cue: 0, pressed: last }];
+};
+
+/** CUE-REMOVE with the order Ping-pong: Cue 2 of 3 goes in its Hold on the way back from Cue 3: Cue 1 starts, and not Cue 3. Then the 2 cues that stay play one after the other. */
+const removesBack: Edits = async (options, to, clock) => {
+  await to(5.6);
+  const pressed = await removeCue(clock, options, 2, [0, 2]);
+  return [{ cue: 0 }, { cue: 1 }, { cue: 2 }, { cue: 1 }, { cue: 0, pressed }, { cue: 2 }, { cue: 0 }, { cue: 2 }];
+};
+
+/**
+ * CUE-ORDER and CUE-REMOVE in a cue stack that waits on its Cue 1: no cue has a time (`own`), or a chase plays the cue stack, which has Cue timing. Cue 1 moves to the second place in its Fade in: its light does not change,
+ * and its Fade in ends on time. Then this cue goes at its new place: the cue after it starts, with its Fade in, and not the new Cue 1.
+ */
+const editsWaiting = (own: OwnTimes = {}): Edits => async (options, to, clock) => {
+  await to(0.25);
+  await moveCue(options, 1, "Later", [1, 0, 2], own);
+  await to(1.5);
+  const pressed = await removeCue(clock, options, 2, [1, 2], own);
+  return [{ cue: 0, ...own }, { cue: 2, ...own, pressed }];
+};
+
+/** STACK-EDIT with the order One time: after `edits`, Cue stack 1 stops by itself when the Hold of its last cue ends. */
+const once = (edits: Edits): Edits => async (...run) => [...(await edits(...run)), { cue: STOPPED }];
+
+/** STACK-EDIT: Stop in Running starts the Fade out of Cue stack 1 in the Hold of Cue 1. In the Fade out, Cue 1 moves and goes: the light goes out on the same line, and no cue starts. */
+const editsInFadeOut: Edits = async (options, to, clock) => {
+  await to(0.7);
+  const pressed = await clock.now();
+  await playing(options.page()).getByRole("button", { name: "Stop", exact: true }).click();
+  await expect(playing(options.page())).toHaveCount(0);
+  await to(1);
+  await moveCue(options, 1, "Later", [1, 0, 2]);
+  await removeCue(clock, options, 2, [1, 2]);
+  return [{ cue: 0 }, { cue: FADED, pressed }];
+};
+
+/**
+ * STACK-EDIT with Chase timing: a cue comes into Cue stack 1 in its second round, in the Hold of Cue 1 with Record, and in the Fade in of Cue 2 with "Refer to cue stack". The chase goes on from its cue,
+ * and each new cue comes in its turn, after Cue 3. The programmer has only the Strobe, so each frame of the Mover is a frame of the chase.
+ */
+const addsCues: Edits = async (options, to) => {
+  const page = options.page();
+  await useLayout(page, "Programmer");
+  await toggle(fixtureOf(page, "Strobe"), true);
+  await faderTo(page.getByRole("region", { name: "Programmer" }), "Blue", 100);
+  await useLayout(page, "Show");
+  await to(5.2);
+  await options.getByRole("button", { name: "Record", exact: true }).click();
+  await expectCues(options, [...CUES, NEW_CUE]);
+  await to(6.2);
+  await options.getByRole("combobox", { name: /^Refer to cue stack/ }).click();
+  await options.getByRole("option", { name: "Cue stack 2", exact: true }).click();
+  await expectCues(options, [...CUES, NEW_CUE, NEW_CUE]);
+  return [{ cue: 0 }, { cue: 1 }, { cue: 2 }, { cue: 0 }, { cue: 1 }, { cue: 2 }, { cue: RECORDED }, { cue: REFERRED }];
+};
+
+/** STACK-EDIT: Cue stack 2 plays, with Chase timing. After its Cue 1, `held` seconds or beats of Cue stack 1, its Cue 2 plays Cue stack 1, and the operator changes Cue stack 1 with `edits`. */
+const inCueStack2 = (edits: Edits, held: number): Edits => async (options, to, clock) => {
+  const [first, ...played] = await edits(options, (place) => to(held + place), clock);
+  return [{ cue: REFERRED, holdMs: held * 1000 }, { ...first, below: true }, ...played];
+};
+
+/**
+ * STACK-EDIT: Cue stack 2 plays, with Cue timing. After Go its Cue 2 plays Cue stack 1, which has its own row of Go (A 147), and the operator changes Cue stack 1 with `edits`.
+ * Cue 1 of Cue stack 1 starts in the Fade in of this Cue 2, 0 s (A 63).
+ */
+const inCueStack2WithGo = (edits: Edits): Edits => async (options, to, clock) => {
+  const pressed = await pressGo(options, "Cue stack 2", clock);
+  await expect(activeIn(options, "Cue stack 1")).toHaveText(`Cue 1: ${NOTES[0]}`);
+  const [, ...played] = await edits(options, (place) => to(0.2 + place), clock);
+  return [{ cue: REFERRED }, { cue: 0, pressed, fadeMs: 0 }, ...played];
+};
+
+/**
+ * STACK-EDIT: Cue stack 2 plays, with Chase timing: its Cue 1 with the Fade in 1 and the Hold 1, and then Cue stack 1 for 1 beat, which is Cue 1 of Cue stack 1. In the second round, Cue 1 of Cue stack 2 fades in
+ * from the light of Cue stack 1. In the middle of this Fade in, the operator changes Cue stack 1 with `edit`: the Fade in goes on in the same line. The next time, Cue stack 1 starts with its new Cue 1, `next` in CUES.
+ */
+const inFadeFromCueStack1 = (edit: (options: Locator, clock: Clock) => Promise<unknown>, next: number): Edits => async (options, to, clock) => {
+  await to(3.4);
+  await edit(options, clock);
+  const fades: Played = { cue: REFERRED, fadeMs: 1000 };
+  const forOneBeat = (cue: number): Played => ({ cue, below: true, holdMs: 1000 - CUES[cue].fadeMs });
+  return [fades, forOneBeat(0), fades, forOneBeat(next), fades];
+};
 
 /** Checks the setting "Order" in the options of a cue stack: 4 options, and only `order` is selected. */
 async function expectOrder(options: Locator, order: Order) {
@@ -708,13 +1143,18 @@ async function runsOneTime(page: Page, desk: Desk, debug: Locator, device: strin
 // at Double half as long, and the colour wheel jumps at the start of each cue, as before. The fields of the cues keep the times that the operator typed. The operator presses the button of
 // Cue stack 1 and the test reads each frame. The show file keeps the Speed: the desk opens a copy in a new engine, the options show the Speed, and the same button plays the same frames.
 // The test starts with no speed in the press: only the show file can give it. It checks the Fade in and the Hold of the chase. An FX in a cue comes with FX-ITEM, which checks the Speed for FX.
+// CELL-SPEED (Q33): the operator puts the speed of Cue stack 1 in a free cell of Execute. The cell has the buttons Half, Normal and Double, and the lit button is the Speed of the options, also after save and open.
+// A press in the cell while Cue stack 1 runs changes the time of its cues from the next frame on: the cue goes on from its place, no value jumps, and at Half the time between two changes of the DMX values is 2 times the time before.
+// The same presses work while a cue of Cue stack 2 plays Cue stack 1.
 // (A 132) The setting "Speed" is a group of 3 buttons in the options of a cue stack, as "Order" (A 52): the group has the name "Speed" and the buttons Half, Normal and Double.
 // CHASE-BEATS (Q17): the options of a cue stack have the setting "Time unit": Seconds or Beats, first Seconds. With Beats, the numbers of the Fade in and the Hold of each cue are beats of the desk, and the fields
 // keep the typed numbers. With Seconds a new tempo changes nothing. With Beats the chase of 3 cues runs at 180 and at 90 beats a minute: the beats between 2 changes of the colour wheel are equal, and each frame is on
 // its place in beats. The operator types a new tempo in the Hold of a cue, in the middle of a Fade in and in the Fade out: the cue goes on from its place at the new tempo, and no value jumps. The Fade out stays in seconds.
 // Each Speed and the Order One time work on Beats too. The show file keeps the Time unit: the desk opens a copy in a new engine, and the same button plays the same frames. A cue stack in Seconds with a cue that
 // refers to Cue stack 1 plays its cues in beats, also with Chase timing: a small change of the tempo does not move the place in Cue stack 1. With Cue timing the Fade in after Go counts beats. `beat-input.spec.ts` checks the tempo and the beats of VirtualDJ, Tap and Audio.
-test("record Cue 2 and Cue 3 into Cue stack 1 with Record in its options, and type a Fade in and a Hold for each cue: Cue stack 1 runs from cue to cue on time in a loop, each fade channel of the Mover goes in a straight line from the cue before to the next cue in its Fade in and stays there for its Hold, and the colour wheel jumps at the start of each cue; a cue stack that started later keeps its colour at each new cue of Cue stack 1; the show file keeps each cue with its times; set the Order in the options of Cue stack 1 to Ping-pong, Random or One time: Ping-pong goes from Cue 1 to Cue 3 and back, Random goes to a random cue that is not the cue before it, One time plays each cue once and then stops, and the show file keeps the Order; set the Speed in the options of Cue stack 1 to Double, Half or Normal: the Fade in and the Hold of each cue take half as long at Double, twice as long at Half and the same at Normal, the fields of the cues keep the typed times, and the show file keeps the Speed, so after the desk opens it the button of Cue stack 1 plays the same frames; the page fails while Cue stack 1 plays: it loads again by itself with the same layout and page of Execute, and each frame of the chase is there; set the Time unit in the options of Cue stack 1 to Beats: the Fade in and the Hold of each cue count beats of the desk at each tempo, also when the operator types a new tempo in a Hold or in a fade, no value jumps, the Speed, the Order One time, Go and a cue that refers to Cue stack 1 work with it, and the show file keeps it", { tag: ["@CHASE-CUES", "@CHASE-ORDER", "@STACK-SPEED", "@STAY-LIVE", "@PAGE-RETURN", "@DESK-STATUS", "@STAY-LIVE-REPAIR", "@TEMPO-LIVE", "@CHASE-BEATS"] }, async ({ page, engine: ENGINE, show, reopen, network, clock, recording, check }, testInfo) => {
+// STACK-EDIT: each cue in the options has Remove, with a second press, and Earlier and Later. The test does each of them while Cue stack 1 plays, with Cue timing and with Chase timing, in beats and in seconds, and reads
+// each frame: a cue that moves keeps its light, its place in its Fade in and its Hold, and a cue that goes gives way to the next cue, which fades in from the light. The desk opens copies of the show file: the cues play in the new order.
+test("record Cue 2 and Cue 3 into Cue stack 1 with Record in its options, and type a Fade in and a Hold for each cue: Cue stack 1 runs from cue to cue on time in a loop, each fade channel of the Mover goes in a straight line from the cue before to the next cue in its Fade in and stays there for its Hold, and the colour wheel jumps at the start of each cue; a cue stack that started later keeps its colour at each new cue of Cue stack 1; the show file keeps each cue with its times; set the Order in the options of Cue stack 1 to Ping-pong, Random or One time: Ping-pong goes from Cue 1 to Cue 3 and back, Random goes to a random cue that is not the cue before it, One time plays each cue once and then stops, and the show file keeps the Order; set the Speed in the options of Cue stack 1 to Double, Half or Normal: the Fade in and the Hold of each cue take half as long at Double, twice as long at Half and the same at Normal, the fields of the cues keep the typed times, and the show file keeps the Speed, so after the desk opens it the button of Cue stack 1 plays the same frames; the page fails while Cue stack 1 plays: it loads again by itself with the same layout and page of Execute, and each frame of the chase is there; set the Time unit in the options of Cue stack 1 to Beats: the Fade in and the Hold of each cue count beats of the desk at each tempo, also when the operator types a new tempo in a Hold or in a fade, no value jumps, the Speed, the Order One time, Go and a cue that refers to Cue stack 1 work with it, and the show file keeps it; remove a cue of Cue stack 1 with 2 presses, or move it with Earlier and Later, also while it plays: the other cues keep their times and notes, the cue that plays keeps its light at its new place, the cue after a removed cue starts with its Fade in, and the show file keeps the cues in their order", { tag: ["@CHASE-CUES", "@CHASE-ORDER", "@STACK-SPEED", "@STAY-LIVE", "@PAGE-RETURN", "@DESK-STATUS", "@STAY-LIVE-REPAIR", "@TEMPO-LIVE", "@CHASE-BEATS", "@STACK-EDIT", "@CUE-REMOVE", "@CUE-ORDER", "@CELL-SPEED"] }, async ({ page, engine: ENGINE, show, reopen, network, clock, recording, check }, testInfo) => {
   test.slow();
   await page.goto(`/?engine=ws://${ENGINE}/api`);
   await expect(page.getByTestId("status")).toHaveText("connected");
@@ -840,10 +1280,10 @@ test("record Cue 2 and Cue 3 into Cue stack 1 with Record in its options, and ty
   // wait until the show file has it, and start Cue stack 1 alone: the same cues take the Fade in and the Hold that the Speed gives. Then the desk opens a copy of the show file in a new engine:
   // the options show the Speed and the same typed times, and the button of Cue stack 1 gives the same frames again, with no Speed in the press.
   let current: { desk: Desk; debug: Locator; file: string } = { desk: again, debug: debugAgain, file: copy };
-  /** The desk opens a copy of the show file in a new engine, with the name `name`. The output is at rest, and the options of Cue stack 1 show each choice of `kept` and the same typed times. */
-  const openAgain = async (name: string, kept: Partial<Record<Choice, string>>) => {
+  /** The desk opens a copy of the show file `source` in a new engine, with the name `name`. The output is at rest, and the options of Cue stack 1 show each choice of `kept` and the same typed times, those of `cues`. */
+  const openAgain = async (name: string, kept: Partial<Record<Choice, string>>, cues: Parameters<typeof expectCues>[1] = CUES, source = current.file) => {
     const file = testInfo.outputPath(name);
-    copyFileSync(current.file, file);
+    copyFileSync(source, file);
     const next = await reopen(file);
     await page.goto(`/?engine=ws://${next.engine}/api`);
     await expect(page.getByTestId("status")).toHaveText("connected");
@@ -854,20 +1294,29 @@ test("record Cue 2 and Cue 3 into Cue stack 1 with Record in its options, and ty
 
     const shown = await optionsOf(page, "Cue stack 1");
     for (const [choice, picked] of Object.entries(kept)) await expectChoice(shown, choice as Choice, picked);
-    await expectCues(shown, CUES);
+    await expectCues(shown, cues);
     await toggle(optionsButton(page), false);
     await expectOutput(next.engine, debugNext, REST);
     current = { desk: next, debug: debugNext, file };
   };
   let was: Speed = "Normal";
+  // CELL-SPEED: put the speed of Cue stack 1 in a free cell. It shows the Speed of the options for each Speed, also after open.
+  await putControl(page, ...SPEED_CELLS["Cue stack 1"], "Speed of Cue stack 1");
+  await expectSpeedCell(page, was);
   for (const speed of ["Double", "Half", "Normal"] as const) {
     await setChoice(page, current.desk.engine, current.debug, "Speed", was, speed);
+    await expectSpeedCell(page, speed);
     await afterFile(current.file, () => stackSetting(current.file, "speeds", "speed", "Normal")).toBe(speed);
     await runs(page, current.desk, current.debug, device.name, check, SPEEDS[speed]);
     await openAgain(`speed-${speed}.bossylights`, { Speed: speed });
+    await expectSpeedCell(page, speed);
     await runs(page, current.desk, current.debug, device.name, check, SPEEDS[speed]);
     was = speed;
   }
+
+  // CELL-SPEED: press Double, Normal and Half in the cell while Cue stack 1 runs. The options then have Half, the last press.
+  await runsThroughSpeeds(page, current.desk, current.debug, device.name, check);
+  await setChoice(page, current.desk.engine, current.debug, "Speed", "Half", "Normal");
 
   // CHASE-BEATS: the options show the Time unit Seconds, and a show file with only Seconds says nothing about it. The operator types a new tempo in the Hold of Cue 1: with Seconds each frame is the same as at the tempo before.
   const inSeconds = await optionsOf(page, "Cue stack 1");
@@ -945,6 +1394,8 @@ test("record Cue 2 and Cue 3 into Cue stack 1 with Record in its options, and ty
   await setTime(refersOnTime, 2, "Hold", LONG_HOLD);
   await toggle(optionsButton(page), false);
   await refersThroughTempos(page, current.desk, current.debug, device.name, check, "Beats");
+  await runsThroughSpeeds(page, current.desk, current.debug, device.name, check, { bpm: SLOW, stack: "Cue stack 2", heldMs: 1000 });
+  await setChoice(page, current.desk.engine, current.debug, "Speed", "Half", "Normal");
   const long = [NEW_CUE, { ...NEW_CUE, hold: LONG_HOLD }];
   await setChoice(page, current.desk.engine, current.debug, "Time unit", "Beats", "Seconds");
   await setChoice(page, current.desk.engine, current.debug, "Time unit", "Seconds", "Beats", "Cue stack 2", long);
@@ -961,4 +1412,138 @@ test("record Cue 2 and Cue 3 into Cue stack 1 with Record in its options, and ty
     check(expectValue(stepped.frames, { fixture: "Mover", channel, from: faded, to: stepped.end, value: CUES[1].values[channel] }));
   }
   check(expectValue(stepped.frames, { fixture: "Mover", channel: "Color wheel", from: stepped.go, to: stepped.end, value: CUES[1].wheel }));
+
+  // STACK-EDIT: type a note for each cue of Cue stack 1. The test keeps a copy of the show file with the 3 cues.
+  const noting = await optionsOf(page, "Cue stack 1");
+  for (const [at, note] of NOTES.entries()) await setTime(noting, at + 1, "Note", note);
+  await afterFile(current.file, () => notesIn(current.file)).toEqual(NOTES);
+  const three = testInfo.outputPath("three-cues.bossylights");
+  copyFileSync(current.file, three);
+  await expectEdited(noting, [0, 1, 2]);
+
+  // With Cue timing and Beats: move the active cue, and remove it 2 times, while Cue stack 1 plays. The one cue that stays cannot go: Remove is off, and the engine refuses it from another client.
+  await toggle(optionsButton(page), false);
+  await playsEdited(page, current.desk, current.debug, device.name, check, paceOf(SLOW), editsWithGo);
+  const only = await optionsOf(page, "Cue stack 1");
+  await expectEdited(only, [0]);
+  await expect(cueButton(only, 1, "Remove"), "Remove is off for the last cue").toHaveAttribute("aria-disabled", "true");
+  await expect(cueButton(only, 1, "Remove"), "Remove says why it is off").toHaveAccessibleDescription("Use Remove in Execute for the full cue stack.");
+  await toggle(optionsButton(page), false);
+  const { look } = (await query(current.desk.engine)).looks.find(({ name }) => name === "Cue stack 1")!;
+  expect(await send(current.desk.engine, { RemoveCue: { look, cue: 1 } }), "the engine refuses the removal of the last cue").toEqual({ Refused: { reason: "LastCue" } });
+
+  // CELL-SPEED: open the copy with the 3 cues. Record Cue stack 3 and Cue stack 4 and put the speed of each in a cell. Cue stack 3 plays the other cue stacks, one inside the other, and the operator presses Half for each. Then the operator changes the cues of each while they play.
+  await openAgain("nested.bossylights", { "Time unit": "Beats" }, notedCues([0, 1, 2]), three);
+  await setTiming(await optionsOf(page, "Cue stack 1"), "Chase timing");
+  await toggle(optionsButton(page), false);
+  for (const stack of ["Cue stack 3", "Cue stack 4"] as const) {
+    await recordStack(page, current.desk.engine, current.debug, [["Intensity", 20], ["Blue", 100]], BLUE_LOW, stack);
+    await putControl(page, ...SPEED_CELLS[stack], `Speed of ${stack}`);
+    await expectSpeedCell(page, "Normal", stack);
+  }
+  const outside = await optionsOf(page, "Cue stack 3");
+  for (const [at, stack] of NESTED.entries()) {
+    await outside.getByRole("combobox", { name: /^Refer to cue stack/ }).click();
+    await outside.getByRole("option", { name: stack, exact: true }).click();
+    await expect(cueIn(outside, at + 2)).toContainText(stack);
+  }
+  await setTime(outside, 2, "Hold", NESTED_CUES[1].hold);
+  await toggle(optionsButton(page), false);
+  await setChoice(page, current.desk.engine, current.debug, "Time unit", "Seconds", "Beats", "Cue stack 3", NESTED_CUES);
+  await nestedThroughSpeeds(page, current.desk, current.debug, device.name, check);
+  await nestedThroughEdits(page, current.desk, current.debug, device.name, check);
+
+  // Open the copy with the 3 cues, and change the cues while Cue stack 1 plays: with Chase timing in beats and in seconds, in each Order, in the Fade out, with a new cue, with no times, while Cue stack 2 plays Cue stack 1, and while Cue stack 2 fades in from Cue stack 1.
+  // Cue stack 2 counts in beats: its Cue 1 has the Hold 1.
+  const stack2Goes = async () => setTiming(await optionsOf(page, "Cue stack 2"), "Cue timing");
+  const stack2Alone = async () => {
+    const other = await optionsOf(page, "Cue stack 2");
+    await (await askRemove(other, 2)).click();
+    await expectCues(other, [NEW_CUE]);
+  };
+  const stack2Fades = async () => {
+    const other = await optionsOf(page, "Cue stack 2");
+    await setTime(other, 1, "Fade in", "1");
+    await setTime(other, 2, "Hold", "1");
+  };
+  const withoutTimes = async () => {
+    const options = await optionsOf(page, "Cue stack 1");
+    for (const n of [1, 2, 3]) {
+      await setTime(options, n, "Fade in", NO_TIMES.fadeIn);
+      await setTime(options, n, "Hold", NO_TIMES.hold);
+    }
+  };
+  const editRuns: Array<{ edits: Edits; unit?: "Seconds"; order?: Order; stack?: string; timing?: "Cue timing"; fadeOut?: string; before?: () => Promise<void> }> = [
+    { edits: removesActive },
+    { edits: removesNext },
+    { edits: movesActive },
+    { edits: once(removesActive), order: "One time" },
+    { edits: once(removesNext), order: "One time", unit: "Seconds" },
+    { edits: removesBack, order: "Ping-pong" },
+    // With 2 cues the order Random has one next cue: the other one (A 52).
+    { edits: removesNext, order: "Random" },
+    { edits: editsInFadeOut, unit: "Seconds", fadeOut: FADE_OUT },
+    { edits: addsCues, before: stack2Alone },
+    { edits: inCueStack2(removesActive, 1), stack: "Cue stack 2" },
+    { edits: inCueStack2(removesNext, msOf(1, SLOW) / 1000), stack: "Cue stack 2", unit: "Seconds" },
+    { edits: inCueStack2(movesActive, msOf(1, SLOW) / 1000), stack: "Cue stack 2", unit: "Seconds" },
+    { edits: editsWaiting(NO_TIMES), before: withoutTimes },
+    { edits: inCueStack2(editsWaiting(), 1), stack: "Cue stack 2", timing: "Cue timing" },
+    { edits: inCueStack2WithGo(editsWithGo), stack: "Cue stack 2", timing: "Cue timing", before: stack2Goes },
+    { edits: inFadeFromCueStack1((options, clock) => removeCue(clock, options, 1, [1, 2]), 1), stack: "Cue stack 2", before: stack2Fades },
+    { edits: inFadeFromCueStack1((options) => moveCue(options, 1, "Later", [1, 0, 2]), 1), stack: "Cue stack 2", timing: "Cue timing", before: stack2Fades },
+    { edits: removesActive, unit: "Seconds" },
+    { edits: removesNext, unit: "Seconds" },
+    { edits: movesActive, unit: "Seconds" },
+  ];
+  for (const [at, { edits, unit, order, stack, timing = "Chase timing", fadeOut, before }] of editRuns.entries()) {
+    await openAgain(`edit-${at + 1}.bossylights`, { "Time unit": "Beats" }, notedCues([0, 1, 2]), three);
+    if (before) {
+      await before();
+      await toggle(optionsButton(page), false);
+    }
+    await setTiming(await optionsOf(page, "Cue stack 1"), timing);
+    await toggle(optionsButton(page), false);
+    if (unit) await setChoice(page, current.desk.engine, current.debug, "Time unit", "Beats", unit);
+    if (order) await setOrder(page, current.desk.engine, current.debug, "Loop", order);
+    if (fadeOut) await setFadeOut(page, fadeOut);
+    await playsEdited(page, current.desk, current.debug, device.name, check, unit ? 1 : paceOf(SLOW), edits, stack);
+  }
+
+  // The show file keeps the new order: the desk opens it, and Cue stack 1 plays Cue 2, Cue 1 and Cue 3 of the old order.
+  const moved = [1, 0, 2];
+  await afterFile(current.file, () => notesIn(current.file)).toEqual(moved.map((cue) => NOTES[cue]));
+  await openAgain("moved.bossylights", { "Time unit": "Seconds" }, notedCues(moved));
+  await runs(page, current.desk, current.debug, device.name, check, 1, undefined, (step) => moved[step % moved.length]);
+
+  // While Lock is on, the desk refuses the removal, and each cue stays. Lock does not refuse Later: the cues have the first order again. Then Lock is off.
+  const lock = toolsOf(page).getByRole("button", { name: "Lock", exact: true });
+  await toggle(lock, true);
+  const edited = await optionsOf(page, "Cue stack 1");
+  await (await askRemove(edited, 2)).click();
+  await expect(page.getByRole("region", { name: "Execute", exact: true }).getByRole("alert")).toHaveText("Execute is locked.");
+  await expectEdited(edited, moved);
+  await moveCue(edited, 1, "Later", [0, 1, 2]);
+  await toggle(lock, false);
+
+  // Press Remove for Cue 2 and then a field of Cue 1: the press on another place cancels it, and Cue 2 stays. Then remove Cue 2 with 2 presses: Cue stack 1 does not start, and the output is at rest.
+  await askRemove(edited, 2);
+  await cueIn(edited, 1).getByLabel("Hold", { exact: true }).click();
+  await expectEdited(edited, [0, 1, 2]);
+  const left = [0, 2];
+  await removeCue(current.desk.clock, edited, 2, left);
+  await toggle(optionsButton(page), false);
+  await expectOutput(current.desk.engine, current.debug, REST);
+
+  // The show file keeps it: the desk opens it, and Cue stack 1 goes from Cue 1 to the old Cue 3, and then to Cue 1 again.
+  await afterFile(current.file, () => notesIn(current.file)).toEqual(left.map((cue) => NOTES[cue]));
+  await openAgain("removed.bossylights", { "Time unit": "Seconds" }, notedCues(left));
+  const withoutCue2 = (step: number) => left[step % left.length];
+  await runs(page, current.desk, current.debug, device.name, check, 1, undefined, withoutCue2);
+
+  // Cue 2 of Cue stack 2 still refers to Cue stack 1: after the Hold of its Cue 1, 1 beat, it plays the 2 cues.
+  const outer = await startFor(page, current.desk, device.name, Math.ceil(msOf(1, SLOW) + RUN_MS), undefined, "Cue stack 2");
+  for (const checked of chaseChecks(outer.frames, outer.start + msOf(1, SLOW), outer.end, [], true, withoutCue2)) check(checked);
+  await toggle(buttonOf(page, "Cue stack 2"), false);
+  await expectOutput(current.desk.engine, current.debug, REST);
 });

@@ -53,11 +53,12 @@ mod show;
 
 pub use api::{
     Button, ButtonDown, ButtonUp, CellControl, ChaseOrder, Cue, CueColour, CueEntry, CueGroupEntry,
-    CuePosition, CueValues, Definition, ExecuteControl, HeldLight, HeldPress, LONG_PRESS,
-    LayoutViews, Level, LookChaseOrder, LookColour, LookFadeOut, LookPriority, LookSoloGroup,
-    LookSpeed, LookTimeUnit, LookTiming, Mapping, MappingAction, OutOfRange, PageSize, Palette,
-    Pattern, Percent, Period, Playback, Press, ReadyLed, Real, Regions, Repeat, RunningLed,
-    SavedLook, Speed, StackTiming, StoredLayout, Swatches, TimeUnit, Use, View, WaveTarget,
+    CuePosition, CueValues, Definition, ExecuteControl, ExecutePage, HeldLight, HeldPress,
+    LONG_PRESS, LayoutViews, Level, LookChaseOrder, LookColour, LookFadeOut, LookPriority,
+    LookSoloGroup, LookSpeed, LookTimeUnit, LookTiming, Mapping, MappingAction, OutOfRange,
+    PageSize, Palette, Pattern, Percent, Period, Playback, Press, ReadyLed, Real, Regions, Repeat,
+    RunningLed, SavedLook, Speed, StackTiming, StoredLayout, Swatches, TimeUnit, Use, View,
+    WaveTarget,
 };
 pub use channel::{
     ADDRESSES, AtPress, CHANNELS, Channel, ChannelLevel, ChannelNumbers, ChannelSet, Channels,
@@ -85,8 +86,9 @@ pub use patch::{
     Target,
 };
 pub use playback::{
-    CUE_STARTS, CueRow, CueStep, CueSteps, LEVELS, LOOKS, Launches, LookCommand, PLAYS, Play,
-    PlayId, PlayState, Playhead, Plays, PriorityLevel, StepRow, Stop, Transport, next_cue,
+    CHASES, CUE_STARTS, ChasePlace, CueRow, CueStep, CueSteps, LEVELS, LOOKS, Launches,
+    LookCommand, PLAYS, Play, PlayId, PlayState, Playhead, Plays, PriorityLevel, StepRow, Stop,
+    Transport, next_cue,
 };
 pub use project::{Project, ProjectEffect, ProjectEvent, ProjectOutput};
 pub use show::{ShowFile, Unopened};
@@ -183,14 +185,6 @@ impl State {
         }
     }
 
-    fn with_output(mut self, output: OutputNumber, run: Run, rate: Rate) -> Self {
-        let due = self.first_due(rate);
-        if let Some(slot) = self.outputs.get_mut(output.slot()) {
-            *slot = Some(Output::new(run, rate, due));
-        }
-        self
-    }
-
     /// The attached output at `output`, as one immutable snapshot.
     pub fn attached_output(&self, output: OutputNumber) -> Option<Output> {
         self.outputs.get(output.slot()).copied().flatten()
@@ -227,10 +221,9 @@ impl State {
         }
     }
 
-    /// The state with the starts of the cues of `play`, which its plan gives
-    /// ([`CueSteps::starts`]).
-    pub fn with_cue_starts(mut self, play: PlayId, starts: [Since; CUE_STARTS]) -> Self {
-        self.plays.set_cue_starts(play, starts);
+    /// The state with the steps `steps` of `play`, which its plan gives.
+    pub fn with_steps(mut self, play: PlayId, steps: CueSteps) -> Self {
+        self.plays.set_steps(play, steps);
         self
     }
 
@@ -734,6 +727,15 @@ pub enum Command {
     /// of 0 s and a Hold of 1 s. The cue stack does not start or stop: a play of it that
     /// runs takes the new cue at once.
     RecordCue { look: u16 },
+    /// Take the cue `cue` out of the cue stack `look`, counted from 1 (CUE-REMOVE). The cues
+    /// after it move up and keep their times and notes. A play of the cue stack that shows it
+    /// goes to the next cue, after the last cue to Cue 1, with the Fade in of that cue. Refused
+    /// with `LastCue` for the only cue, and with `Locked` while Execute is locked.
+    RemoveCue { look: u16, cue: u16 },
+    /// Put the cue `cue` of the cue stack `look` at the place `to`, both counted from 1
+    /// (CUE-ORDER). A play of the cue stack goes on with the cue that it shows, at the new place
+    /// of the cue, with the same light.
+    MoveCue { look: u16, cue: u16, to: u16 },
     /// Set the Record option of the programmer (M7, A 126): what `Record` and `RecordCue`
     /// store from now on. The show file does not keep it.
     SetRecordOption {
@@ -789,19 +791,38 @@ pub enum Command {
     SetPageSize { page: u16, columns: u16, rows: u16 },
     /// Add an empty page to Execute, after the last page.
     AddPage,
+    /// Give the page `page` of Execute the name `name` (PAGE-NAMES). An empty name, a name of
+    /// spaces and its own number, for example "Page 2", take the name away. Refused with
+    /// `InvalidPageName` when another page has the name or can show it as its number, and with
+    /// `OutsideGrid` when Execute has no such page. Lock does not refuse it.
+    SetPageName {
+        page: u16,
+        #[cfg_attr(feature = "ts", ts(type = "string"))]
+        name: Text,
+    },
+    /// Remove the page `page` of Execute with the cue stacks and the controls on it
+    /// (CELL-REMOVE): each play of these cue stacks ends in the same frame, and the pages after
+    /// it move up by one. Refused with `OutsideGrid` when Execute has no such page, with
+    /// `LastPage` for the only page, and with `LookInUse` when a cue of a cue stack on another
+    /// page refers to a cue stack of the page.
+    RemovePage { page: u16 },
     /// Put `control` on `cell` of `page`, a free cell of Execute (A 138). It fills 1 column
     /// and 1 row. A group master has one cell at most, so has the Tap of the tempo
-    /// (A 140), and so have the XY pad and the colour palettes of a group (A 143, A 145): a
-    /// control that has a cell leaves it. Refused with `NoSuchGroup` when the group of a group
-    /// master has no group master or the group of an XY pad or of colour palettes does not
-    /// exist, and with `TooManyXyPads` or `TooManyColourPalettes` past the limit of the kind
-    /// ([`CellControl::limit`]).
+    /// (A 140), and so have the XY pad and the colour palettes of a group (A 143, A 145) and the
+    /// speed of a cue stack (CELL-SPEED): a control that has a cell leaves it. Refused with
+    /// `NoSuchGroup` when the group of a group master has no group master or the group of an XY
+    /// pad or of colour palettes does not exist, with `NoSuchLook` for the speed of a cue stack
+    /// that does not exist, and with `TooManyXyPads` or `TooManyColourPalettes` past the limit of
+    /// the kind ([`CellControl::limit`]).
     PutControl {
         page: u16,
         cell: GridCell,
         #[cfg_attr(feature = "ts", ts(inline))]
         control: CellControl,
     },
+    /// Take the control on `cell` of `page` off its cell (CELL-REMOVE): the cell is free, and the
+    /// output stays the same. A group master stays in Masters. A cell with no control stays free.
+    RemoveControl { page: u16, cell: GridCell },
     /// Set what a press on the button of the cue stack `look` does.
     SetButtonPress { look: u16, press: Press },
     /// Set how a held press on the button of the cue stack `look` plays it (M23, A 42).
@@ -859,7 +880,7 @@ pub enum Command {
     /// Set the Speed of the cue stack `look` to `speed` (STACK-SPEED, Q30, A 132): at Half the
     /// Fade in and the Hold of each cue take twice as long, at Double half as long. Each cue
     /// keeps the times that the operator typed. A play of it that runs takes the new Speed at
-    /// once.
+    /// once and goes on from its place in the cue, so no value jumps (CELL-SPEED).
     SetSpeed { look: u16, speed: Speed },
     /// Set the Time unit of the cue stack `look` to `unit` (CHASE-BEATS, Q17): the Fade in and
     /// the Hold of each cue count seconds or beats of the desk. Each cue keeps the numbers that
@@ -1069,6 +1090,8 @@ impl Command {
             | Self::RemoveLook { .. }
             | Self::Record
             | Self::RecordCue { .. }
+            | Self::RemoveCue { .. }
+            | Self::MoveCue { .. }
             | Self::UpdateCue { .. }
             | Self::UndoUpdate
             | Self::ReferCue { .. }
@@ -1076,7 +1099,10 @@ impl Command {
             | Self::SetButtonSize { .. }
             | Self::SetPageSize { .. }
             | Self::AddPage
+            | Self::SetPageName { .. }
+            | Self::RemovePage { .. }
             | Self::PutControl { .. }
+            | Self::RemoveControl { .. }
             | Self::SetButtonPress { .. }
             | Self::SetHeldPress { .. }
             | Self::SetPlayback { .. }
@@ -1364,46 +1390,40 @@ pub enum EngineCommand {
 /// them in place, so nothing allocates. No command needs anything done outside yet: the
 /// first that does returns it as data beside the state, never in a `Vec`.
 pub fn update(
-    state: State,
+    mut state: State,
     universes: &mut [Levels],
     holds: &mut [ChannelSet],
     grabs: &mut Grabs,
     command: EngineCommand,
 ) -> State {
-    state.apply(universes, holds, grabs, command)
+    state.apply(universes, holds, grabs, command);
+    state
 }
 
 impl State {
+    /// `command` changes this copy of the state in place, because each other copy of the state
+    /// takes its size from the stack of the tick thread.
     fn apply(
-        self,
+        &mut self,
         universes: &mut [Levels],
         holds: &mut [ChannelSet],
         grabs: &mut Grabs,
         command: EngineCommand,
-    ) -> State {
-        let state = self;
-        let held = State {
-            order: state.order.saturating_add(1),
-            ..state
-        };
+    ) {
+        let next = self.order.saturating_add(1);
         match command {
-            EngineCommand::Tick { now } => State {
-                frame: state.frame.wrapping_add(1),
-                now,
+            EngineCommand::Tick { now } => {
+                self.frame = self.frame.wrapping_add(1);
+                self.now = now;
                 // Only a due beat moves on: a wake for an output must not push it ahead.
-                beat: if now < state.beat {
-                    state.beat
-                } else {
-                    next_frame(state.beat, now, BEAT)
-                },
-                ..state
-            },
+                if now >= self.beat {
+                    self.beat = next_frame(self.beat, now, BEAT);
+                }
+            }
             EngineCommand::Handed { output, at } => {
-                let mut outputs = state.outputs;
-                if let Some(Some(handed)) = outputs.get_mut(output.slot()) {
+                if let Some(Some(handed)) = self.outputs.get_mut(output.slot()) {
                     *handed = handed.handed(at);
                 }
-                State { outputs, ..state }
             }
             EngineCommand::Sent {
                 output,
@@ -1411,82 +1431,63 @@ impl State {
                 watch,
                 at,
             } => {
-                let mut outputs = state.outputs;
-                if let Some(Some(sent)) = outputs.get_mut(output.slot()) {
+                if let Some(Some(sent)) = self.outputs.get_mut(output.slot()) {
                     *sent = sent.sent(outcome, watch, at);
                 }
-                State { outputs, ..state }
             }
             EngineCommand::Attach {
                 output,
                 universes: run,
                 rate,
-            } => state.with_output(output, run, rate),
+            } => {
+                let due = self.first_due(rate);
+                if let Some(slot) = self.outputs.get_mut(output.slot()) {
+                    *slot = Some(Output::new(run, rate, due));
+                }
+            }
             EngineCommand::RemoveOutput { output } => {
-                let mut outputs = state.outputs;
-                if let Some(slot) = outputs.get_mut(output.slot()) {
+                if let Some(slot) = self.outputs.get_mut(output.slot()) {
                     *slot = None;
                 }
-                State { outputs, ..state }
             }
             EngineCommand::SetChannel { channel, value } => {
                 if let Some(level) = channel.level(universes) {
                     *level = value;
                     channel.mark(holds, true);
                 }
-                state
             }
             EngineCommand::ReleaseChannel { channel } => {
                 if let Some(level) = channel.level(universes) {
                     *level = 0;
                 }
                 channel.mark(holds, false);
-                state
             }
             EngineCommand::ReleaseChannels => {
                 universes.fill(Levels::ZERO);
                 holds.fill(ChannelSet::NONE);
-                state
             }
             EngineCommand::ReleaseAll => {
                 universes.fill(Levels::ZERO);
                 holds.fill(ChannelSet::NONE);
                 grabs.release_all();
-                let mut plays = state.plays;
-                plays.release_where(|_| true);
-                State { plays, ..state }
+                self.plays.release_where(|_| true);
             }
-            EngineCommand::Blackout { hold } => State {
-                blackout: hold.dark(),
-                blackout_hold: hold,
-                ..state
-            },
-            EngineCommand::Master { level } => State {
-                master: level,
-                ..state
-            },
-            EngineCommand::GroupMasters { levels } => State {
-                group_masters: levels,
-                ..state
-            },
-            EngineCommand::Lock { on } => State {
-                locked: on,
-                ..state
-            },
-            EngineCommand::RecordOption { option } => State {
-                record_option: option,
-                ..state
-            },
+            EngineCommand::Blackout { hold } => {
+                self.blackout = hold.dark();
+                self.blackout_hold = hold;
+            }
+            EngineCommand::Master { level } => self.master = level,
+            EngineCommand::GroupMasters { levels } => self.group_masters = levels,
+            EngineCommand::Lock { on } => self.locked = on,
+            EngineCommand::RecordOption { option } => self.record_option = option,
             // `Plan`: the plays stay; whether its plan installs is `Plays::takes_plan`.
             EngineCommand::Fields
             | EngineCommand::Grabs
             | EngineCommand::Plan { .. }
-            | EngineCommand::StopOnLaunch { .. } => state,
+            | EngineCommand::StopOnLaunch { .. } => {}
             EngineCommand::Grab { entry, change } => {
-                if grabs.change(entry, change, (state.order, state.now)) {
-                    held
-                } else {
-                    state
+                if grabs.change(entry, change, (self.order, self.now)) {
+                    self.order = next;
                 }
             }
             EngineCommand::Start {
@@ -1497,186 +1498,94 @@ impl State {
                 at_once,
                 level,
             } => {
-                let (mut plays, mut launches) = (state.plays, state.launches);
-                plays.start(
+                self.plays.start(
                     (play, look, priority),
                     (when, at_once, level),
-                    &state.clock,
-                    state.now,
-                    (state.order, &mut launches),
+                    &self.clock,
+                    self.now,
+                    (self.order, &mut self.launches),
                 );
-                State {
-                    plays,
-                    launches,
-                    ..held
-                }
+                self.order = next;
             }
-            EngineCommand::Priority { look, priority } => {
-                let mut plays = state.plays;
-                plays.prioritise(look, priority);
-                State { plays, ..state }
-            }
-            EngineCommand::Keep { play } => {
-                let mut plays = state.plays;
-                plays.keep(play);
-                State { plays, ..state }
-            }
+            EngineCommand::Priority { look, priority } => self.plays.prioritise(look, priority),
+            EngineCommand::Keep { play } => self.plays.keep(play),
             EngineCommand::Rules { rules } => {
-                let mut plays = state.plays;
-                plays.release_where(|play| unkept(play.state, rules));
-                State {
-                    plays,
-                    rules,
-                    ..state
-                }
+                self.rules = rules;
+                self.plays.release_where(|play| unkept(play.state, rules));
             }
-            EngineCommand::EndFadeIn { play } => {
-                let mut plays = state.plays;
-                plays.end_fade_in(play);
-                State { plays, ..state }
-            }
-            EngineCommand::LongPress { play, at } => {
-                let mut plays = state.plays;
-                plays.long_press(play, at);
-                State { plays, ..state }
-            }
-            EngineCommand::Level { play, level } => {
-                let mut plays = state.plays;
-                plays.set_level(play, level);
-                State { plays, ..state }
-            }
+            EngineCommand::EndFadeIn { play } => self.plays.end_fade_in(play),
+            EngineCommand::LongPress { play, at } => self.plays.long_press(play, at),
+            EngineCommand::Level { play, level } => self.plays.set_level(play, level),
             EngineCommand::Go { play, row, cues } => {
-                let mut plays = state.plays;
-                if plays.go(
-                    play,
-                    (row.level, cues),
-                    (&state.clock, state.now),
-                    state.order,
-                ) {
-                    State { plays, ..held }
-                } else {
-                    state
+                let now = (&self.clock, self.now);
+                if self.plays.go(play, (row.level, cues), now, self.order) {
+                    self.order = next;
                 }
             }
             EngineCommand::Back { play, row, cues } => {
-                let mut plays = state.plays;
-                plays.back(play, (row.level, cues), (&state.clock, state.now));
-                State { plays, ..state }
+                let now = (&self.clock, self.now);
+                self.plays.back(play, (row.level, cues), now);
             }
             EngineCommand::FadeOut { play, time } => {
-                let mut plays = state.plays;
-                plays.fade_out(play, (&state.clock, state.now), time);
-                State { plays, ..state }
+                self.plays.fade_out(play, (&self.clock, self.now), time);
             }
             EngineCommand::Release { play } => {
-                let mut plays = state.plays;
-                plays.release(play);
-                State { plays, ..state }
+                self.plays.release(play);
             }
             EngineCommand::Settle { at } => {
-                let clock = state.clock.settle(at);
+                let before = self.clock.at();
+                self.clock = self.clock.settle(at);
                 // a new instant keeps the orders of its launches before its commands
-                let (launches, order) = if clock.at() > state.clock.at() {
-                    Launches::from(state.order)
-                } else {
-                    (state.launches, state.order)
-                };
-                State {
-                    clock,
-                    launches,
-                    order,
-                    ..state
+                if self.clock.at() > before {
+                    (self.launches, self.order) = Launches::from(self.order);
                 }
-                .launch()
-                .pressed_long(at)
+                self.launch();
+                self.plays.pressed_long(at);
             }
-            EngineCommand::Tap => State {
-                clock: state.clock.tap(),
-                ..state
+            EngineCommand::Tap => {
+                self.clock = self.clock.tap();
+                self.launch();
+                self.retempo();
             }
-            .launch()
-            .retempo(),
-            EngineCommand::ShowCues { play, cues } => {
-                let mut plays = state.plays;
-                plays.show_cues(play, cues);
-                State { plays, ..state }
+            EngineCommand::ShowCues { play, cues } => self.plays.show_cues(play, cues),
+            EngineCommand::CountOnBeat { play } => self.plays.count_on_beat(play, &self.clock),
+            EngineCommand::FollowPlayhead { play } => self.plays.follow_playhead(play),
+            EngineCommand::Transport(transport) => {
+                self.song = self.song.after(transport, self.now);
             }
-            EngineCommand::CountOnBeat { play } => {
-                let mut plays = state.plays;
-                plays.count_on_beat(play, &state.clock);
-                State { plays, ..state }
+            EngineCommand::ReleaseTempo => {
+                self.clock = self.clock.release();
+                self.retempo();
             }
-            EngineCommand::FollowPlayhead { play } => {
-                let mut plays = state.plays;
-                plays.follow_playhead(play);
-                State { plays, ..state }
+            EngineCommand::Feed { bpm } => {
+                self.clock = self.clock.set_feed(bpm);
+                self.retempo();
             }
-            EngineCommand::Transport(transport) => State {
-                song: state.song.after(transport, state.now),
-                ..state
-            },
-            EngineCommand::ReleaseTempo => State {
-                clock: state.clock.release(),
-                ..state
+            EngineCommand::Select { source } => self.clock = self.clock.select(source),
+            EngineCommand::Offset { offset } => {
+                self.clock = self.clock.offset(offset);
+                self.launch();
+                self.retempo();
             }
-            .retempo(),
-            EngineCommand::Feed { bpm } => State {
-                clock: state.clock.set_feed(bpm),
-                ..state
+            EngineCommand::StartOnAudio { on } => self.clock = self.clock.start_on_audio(on),
+            EngineCommand::BpmRange { range } => self.clock = self.clock.bpm_range(range),
+            EngineCommand::Beat(beat) => {
+                self.clock = self.clock.beat(beat);
+                self.launch();
+                self.retempo();
             }
-            .retempo(),
-            EngineCommand::Select { source } => State {
-                clock: state.clock.select(source),
-                ..state
-            },
-            EngineCommand::Offset { offset } => State {
-                clock: state.clock.offset(offset),
-                ..state
-            }
-            .launch()
-            .retempo(),
-            EngineCommand::StartOnAudio { on } => State {
-                clock: state.clock.start_on_audio(on),
-                ..state
-            },
-            EngineCommand::BpmRange { range } => State {
-                clock: state.clock.bpm_range(range),
-                ..state
-            },
-            EngineCommand::Beat(beat) => State {
-                clock: state.clock.beat(beat),
-                ..state
-            }
-            .launch()
-            .retempo(),
         }
     }
 
     /// The waiting plays whose beat the grid reached by now play.
-    fn launch(self) -> State {
-        let (mut plays, mut launches) = (self.plays, self.launches);
-        plays.launch(&self.clock, &mut launches);
-        State {
-            plays,
-            launches,
-            ..self
-        }
-    }
-
-    /// Each press on a button that is a long press by `at` ends the Fade in of the play that
-    /// it started (A 42).
-    fn pressed_long(self, at: Duration) -> State {
-        let mut plays = self.plays;
-        plays.pressed_long(at);
-        State { plays, ..self }
+    fn launch(&mut self) {
+        self.plays.launch(&self.clock, &mut self.launches);
     }
 
     /// After a change of tempo or grid: the plays started at once begin at the frame as it is
     /// now, and the beats of the other plays go to the grid (CHASE-BEATS).
-    fn retempo(self) -> State {
-        let mut plays = self.plays;
-        plays.begin_at(&self.clock, self.now);
-        State { plays, ..self }
+    fn retempo(&mut self) {
+        self.plays.begin_at(&self.clock, self.now);
     }
 }
 

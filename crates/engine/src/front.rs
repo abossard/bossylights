@@ -8,7 +8,7 @@ use crate::*;
 use engine_core::{
     ButtonDown, ButtonUp, CueRow, LEVELS, LONG_PRESS, PageSize, RecordOption, Transport,
 };
-use looks::Plan;
+use looks::{CueMove, Plan};
 use rig::{FieldPlan, PatchEffect, Whole};
 
 mod opening;
@@ -200,8 +200,9 @@ pub(crate) enum Brings {
     /// The grab changes of one press, for `Grabs`: nothing goes back, the front keeps
     /// them until the tick applied them.
     Grabs(Changes),
-    /// The plan of a play, for `Start` and `Plan`.
-    Plan(Version),
+    /// The plan of a play, for `Start` and `Plan`, with the cue that moved or went in it since
+    /// the plan before.
+    Plan(Version, Option<CueMove>),
 }
 
 /// What goes back from the tick thread, to be freed on the free thread.
@@ -451,8 +452,9 @@ enum Change {
     PutLook {
         looks: Looks,
     },
-    RemoveLook {
-        look: u16,
+    /// The looks without the cue stacks `gone`: one of Remove, or each of a page.
+    RemoveLooks {
+        gone: Vec<u16>,
         looks: Looks,
     },
     /// The values of the programmer, read when the change is admitted.
@@ -461,6 +463,12 @@ enum Change {
     /// the last cue of the cue stack `look`.
     RecordCue {
         look: u16,
+    },
+    /// The looks after `moved`, a cue that goes, comes or takes another place (CUE-REMOVE,
+    /// CUE-ORDER), or after a new Speed, at which each cue goes on from its place (CELL-SPEED).
+    EditCues {
+        looks: Looks,
+        moved: CueMove,
     },
     /// The values of `property` that the programmer holds on the lights of `runs`, read when
     /// the change is admitted, as values of the cue `cue` of the cue stack `look`
@@ -605,7 +613,8 @@ impl Prepared {
     /// Measured outside the sender lock, against the same base admission checks.
     pub fn replaced_plan_bytes(&self) -> usize {
         if let Change::PutLook { looks, .. }
-        | Change::RemoveLook { looks, .. }
+        | Change::EditCues { looks, .. }
+        | Change::RemoveLooks { looks, .. }
         | Change::Patch {
             rebound: Some(looks),
             ..
@@ -917,12 +926,21 @@ impl Base {
                 self.patch.fits_looks(looks.rows())?;
                 Change::PutLook { looks }
             }
-            LookCommand::RemoveLook { look } => Change::RemoveLook {
-                look,
+            LookCommand::RemoveLook { look } => Change::RemoveLooks {
+                gone: vec![look],
                 looks: self.unlocked()?.remove(look)?,
             },
             LookCommand::Record => Change::Record,
             LookCommand::RecordCue { look } => Change::RecordCue { look },
+            LookCommand::RemoveCue { look, cue } => {
+                let looks = self.unlocked()?;
+                let (looks, moved) = looks.move_cue((look, cue), None, &self.patch)?;
+                Change::EditCues { looks, moved }
+            }
+            LookCommand::MoveCue { look, cue, to } => {
+                let (looks, moved) = self.looks.move_cue((look, cue), Some(to), &self.patch)?;
+                Change::EditCues { looks, moved }
+            }
             LookCommand::UpdateCue {
                 look,
                 cue,
@@ -940,7 +958,10 @@ impl Base {
             LookCommand::ReferCue { look, to } => {
                 let looks = self.looks.refer(look, to, &self.patch)?;
                 self.patch.fits_looks(looks.rows())?;
-                Change::PutLook { looks }
+                Change::EditCues {
+                    looks,
+                    moved: CueMove::in_place(look),
+                }
             }
             LookCommand::SetPositionPalette { name, members } => Change::PositionPalette {
                 name,
@@ -970,6 +991,13 @@ impl Base {
             LookCommand::AddPage => Change::Layout {
                 looks: self.unlocked()?.add_page()?,
             },
+            LookCommand::SetPageName { page, name } => Change::Options {
+                looks: self.looks.name_page(page, name)?,
+            },
+            LookCommand::RemovePage { page } => {
+                let (looks, gone) = self.unlocked()?.remove_page(page)?;
+                Change::RemoveLooks { gone, looks }
+            }
             LookCommand::PutControl {
                 page,
                 cell,
@@ -978,6 +1006,9 @@ impl Base {
                 looks: self
                     .unlocked()?
                     .put_control(page, cell, control, &self.patch)?,
+            },
+            LookCommand::RemoveControl { page, cell } => Change::Layout {
+                looks: self.unlocked()?.without_control(page, cell),
             },
             LookCommand::SetButtonPress { look, press } => Change::Layout {
                 looks: self.unlocked()?.set_press(look, press)?,
@@ -1020,8 +1051,9 @@ impl Base {
             LookCommand::SetChaseOrder { look, order } => Change::PutLook {
                 looks: self.looks.with_chase_order(look, order, &self.patch)?,
             },
-            LookCommand::SetSpeed { look, speed } => Change::PutLook {
+            LookCommand::SetSpeed { look, speed } => Change::EditCues {
                 looks: self.looks.with_speed(look, speed, &self.patch)?,
+                moved: CueMove::in_place(look),
             },
             LookCommand::SetTimeUnit { look, unit } => Change::PutLook {
                 looks: self.looks.with_time_unit(look, unit, &self.patch)?,
@@ -1290,14 +1322,19 @@ impl Live {
     /// (`keeps`) when the play ends by itself before the tick takes the new plan.
     fn versions_after(&self, looks: Option<&Looks>, keeps: bool) -> impl Iterator<Item = &Version> {
         let replaced = !(keeps && self.current.ends())
-            && looks.is_some_and(|looks| matches!(self.new_plan(looks), Ok(Some(_))));
+            && looks.is_some_and(|looks| matches!(self.new_plan(looks, None), Ok(Some(_))));
         self.versions().skip(usize::from(replaced))
     }
 
     /// The plan that a publish of `looks` gives the play: `None` when it keeps its plan,
     /// because it does not play or because its plan stays. The show of a song that `looks`
-    /// do not hold keeps its plan.
-    fn new_plan(&self, looks: &Looks) -> Result<Option<Arc<Plan>>, Refusal> {
+    /// do not hold keeps its plan. After `moved` a play of its cue stack gets an equal plan too,
+    /// because the place of the cue that it shows can be another.
+    fn new_plan(
+        &self,
+        looks: &Looks,
+        moved: Option<CueMove>,
+    ) -> Result<Option<Arc<Plan>>, Refusal> {
         if self.hold != Hold::Playing {
             return Ok(None);
         }
@@ -1310,7 +1347,8 @@ impl Live {
                 plan
             }
         };
-        Ok((!Arc::ptr_eq(&plan, &self.current.plan)).then_some(plan))
+        let shows = moved.is_some_and(|moved| plan.uses(moved.look));
+        Ok((shows || !Arc::ptr_eq(&plan, &self.current.plan)).then_some(plan))
     }
 
     fn work(&self) -> usize {
@@ -1734,7 +1772,7 @@ impl Sender {
                     effects.push(PatchEffect::Send(EngineCommand::GroupMasters { levels }));
                 }
                 let gone = (effects.iter()).any(|e| matches!(e, PatchEffect::Gone { .. }));
-                let begun = self.publish(effects, rebound.as_ref(), patch.as_deref(), &[])?;
+                let begun = self.publish(effects, rebound.as_ref(), patch.as_deref(), &[], None)?;
                 if gone {
                     self.forget_updates();
                 }
@@ -1748,29 +1786,50 @@ impl Sender {
                 begun
             }
             Change::PutLook { looks } => {
-                self.publish(Vec::new(), Some(&looks), None, &[])?;
+                self.publish(Vec::new(), Some(&looks), None, &[], None)?;
                 self.looks = Arc::new(looks);
                 Begun::Queued
             }
-            Change::Layout { .. } | Change::RemoveLook { .. } if self.locked => {
+            Change::Layout { .. }
+            | Change::RemoveLooks { .. }
+            | Change::EditCues {
+                moved:
+                    CueMove {
+                        from: Some(_),
+                        to: None,
+                        ..
+                    },
+                ..
+            } if self.locked => {
                 return Err(Refusal::Locked);
             }
-            Change::RemoveLook { look, looks } => {
-                // a play of another cue stack that refers to `look` keeps it (A 61)
+            Change::EditCues { looks, moved } => {
+                self.publish(Vec::new(), Some(&looks), None, &[], Some(moved))?;
+                self.looks = Arc::new(looks);
+                if moved.from.is_some() {
+                    self.forget_look(moved.look);
+                }
+                Begun::Queued
+            }
+            Change::RemoveLooks { gone, looks } => {
+                let goes = |p: &Live| p.source.look().is_some_and(|look| gone.contains(&look));
+                // a play of a cue stack that stays and refers to one of `gone` keeps it (A 61)
                 if let Some(parent) = (self.plays.iter().flatten())
                     .filter(|p| {
-                        p.source != Source::Look(look) && p.versions().any(|v| v.plan.uses(look))
+                        !goes(p)
+                            && p.versions()
+                                .any(|v| gone.iter().any(|&look| v.plan.uses(look)))
                     })
                     .find_map(|p| p.source.look())
                 {
                     return Err(Refusal::LookInUse { look: parent });
                 }
-                // each play of `look` ends in the frame of the removal, also in its Fade out (A 31)
+                // each play of `gone` ends in the frame of the removal, also in its Fade out (A 31)
                 let ends: Vec<PlayId> = self
                     .plays
                     .iter()
                     .flatten()
-                    .filter(|p| p.source == Source::Look(look))
+                    .filter(|p| goes(p))
                     .map(|p| p.play)
                     .collect();
                 if !ends.is_empty() {
@@ -1784,7 +1843,9 @@ impl Sender {
                     }
                 }
                 self.looks = Arc::new(looks);
-                self.forget_look(look);
+                for look in gone {
+                    self.forget_look(look);
+                }
                 Begun::Queued
             }
             Change::Record => self.record_cue()?,
@@ -2055,7 +2116,7 @@ impl Sender {
             at_once,
             level,
         };
-        let mut commands = vec![(start, Brings::Plan(version.clone()))];
+        let mut commands = vec![(start, Brings::Plan(version.clone(), None))];
         if cues != [0; LEVELS] {
             commands.push((EngineCommand::ShowCues { play, cues }, Brings::Nothing));
         }
@@ -2511,7 +2572,8 @@ impl Sender {
         let (cue, runs) = self.programmer_cue()?;
         let looks = self.looks.record_cue(look, cue, &self.patch)?;
         self.patch.fits_looks(looks.rows())?;
-        let begun = self.publish(Vec::new(), Some(&looks), None, &runs)?;
+        let moved = Some(CueMove::in_place(look));
+        let begun = self.publish(Vec::new(), Some(&looks), None, &runs, moved)?;
         self.looks = Arc::new(looks);
         Ok(begun)
     }
@@ -2534,7 +2596,7 @@ impl Sender {
             self.looks
                 .update_cue((look, cue), &self.patch.cue(&held, &[])?, &self.patch)?;
         self.patch.fits_looks(looks.rows())?;
-        let begun = self.publish(Vec::new(), Some(&looks), None, &[])?;
+        let begun = self.publish(Vec::new(), Some(&looks), None, &[], None)?;
         self.looks = Arc::new(looks);
         Ok(begun)
     }
@@ -2588,7 +2650,7 @@ impl Sender {
         }
         let patch = self.patch.with_position_palette(name.as_str(), heads);
         let looks = self.looks.rebind(&patch)?;
-        let begun = self.publish(Vec::new(), Some(&looks), Some(&patch), &[])?;
+        let begun = self.publish(Vec::new(), Some(&looks), Some(&patch), &[], None)?;
         self.patch = Arc::new(patch);
         self.looks = Arc::new(looks);
         Ok(begun)
@@ -2852,13 +2914,15 @@ impl Sender {
     /// prepare participate. Each replacement reserves a return even if the play
     /// naturally ends or keeps its older version before the chunk is applied. The
     /// programmer lets go of `released` in the same chunk, as Record does (M12): their
-    /// holds are booked already, so they add no work to the check.
+    /// holds are booked already, so they add no work to the check. `moved` is the cue that
+    /// moved or went in `looks`.
     fn publish(
         &mut self,
         effects: Vec<PatchEffect>,
         looks: Option<&Looks>,
         patch: Option<&Patch>,
         released: &[LightRun],
+        moved: Option<CueMove>,
     ) -> Result<Begun, Refusal> {
         let grabbing = !released.is_empty()
             || effects.iter().any(|e| {
@@ -2875,7 +2939,7 @@ impl Sender {
         let mut playing = self.playing_work();
         if let Some(looks) = looks {
             for live in self.plays.iter().flatten() {
-                if let Some(plan) = live.new_plan(looks)? {
+                if let Some(plan) = live.new_plan(looks, moved)? {
                     playing =
                         playing - live.wake_work() + looks::play_work(live.work_after_edit(&plan));
                     changed.push(Version {
@@ -2977,7 +3041,7 @@ impl Sender {
             command: EngineCommand::Plan { play: v.play },
             at,
             arrived,
-            brings: Brings::Plan(v.clone()),
+            brings: Brings::Plan(v.clone(), moved),
         }));
         self.shared.waits.admitted(queued.len(), arrived);
         self.sent += chunk.fill_from_iter(queued) as u64;

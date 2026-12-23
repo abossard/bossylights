@@ -72,10 +72,10 @@ pub use lowering::{cells, lowered_fixture};
 pub use song::{OpenSong, Song};
 
 use engine_core::{
-    Button, ChannelLevel, ChannelNumbers, ColourPalette, Command, ExecuteControl, GrabId,
-    GroupMaster, Grouped, HeldLight, Levels, LookChaseOrder, LookColour, LookFadeOut, LookPriority,
-    LookSoloGroup, LookSpeed, LookTimeUnit, LookTiming, Mapping, MappingAction, OutputNumber,
-    PageSize, Patched, PlayId, PositionPalette, Project, Property, Real, RecordOption, Refusal,
+    Button, ChannelLevel, ChannelNumbers, ColourPalette, Command, ExecuteControl, ExecutePage,
+    GrabId, GroupMaster, Grouped, HeldLight, Levels, LookChaseOrder, LookColour, LookFadeOut,
+    LookPriority, LookSoloGroup, LookSpeed, LookTimeUnit, LookTiming, Mapping, MappingAction,
+    OutputNumber, Patched, PlayId, PositionPalette, Project, Property, Real, RecordOption, Refusal,
     SavedLook, ShowFile, State, StoredLayout, Text, Unopened,
 };
 use measure::Summary;
@@ -83,7 +83,7 @@ use serde::{Deserialize, Serialize};
 /// The version of this API. `GET /version` answers it as text. A client that speaks
 /// another version does not talk to the engine. Raise it with every change a client of
 /// the old version would get wrong.
-pub const API_VERSION: u16 = 61;
+pub const API_VERSION: u16 = 62;
 
 /// The lock file of the engine on `port`, to join to the home folder of the user. The engine
 /// holds the lock for as long as its process runs, so a client on this machine can wait for
@@ -288,9 +288,10 @@ pub enum Reply<'a> {
         /// putting (A 138).
         #[cfg_attr(feature = "ts", ts(inline))]
         controls: &'a [ExecuteControl],
-        /// The size of each page of Execute, Page 1 first: at least 1 page (A 149).
+        /// The size and the name of each page of Execute, Page 1 first: at least 1 page (A 149,
+        /// PAGE-NAMES).
         #[cfg_attr(feature = "ts", ts(inline))]
-        pages: &'a [PageSize],
+        pages: &'a [ExecutePage],
         /// Whether Execute is locked (Q23).
         locked: bool,
         /// The priority level of every saved look, by look.
@@ -390,10 +391,10 @@ pub enum Reply<'a> {
         /// since the last message, else `None` (A 138).
         #[cfg_attr(feature = "ts", ts(inline))]
         controls: Option<&'a [ExecuteControl]>,
-        /// The size of each page of Execute when the looks changed since the last message,
-        /// else `None` (A 149).
+        /// The size and the name of each page of Execute when the looks changed since the last
+        /// message, else `None` (A 149, PAGE-NAMES).
         #[cfg_attr(feature = "ts", ts(inline))]
-        pages: Option<&'a [PageSize]>,
+        pages: Option<&'a [ExecutePage]>,
         /// Whether Execute is locked (Q23) when it changed since the last message, else
         /// `None`.
         locked: Option<bool>,

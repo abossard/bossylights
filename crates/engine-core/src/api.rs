@@ -500,6 +500,16 @@ impl Cue {
         Self { note, ..self }
     }
 
+    /// This cue with the values of the cue `was`, and its references to palettes (UPDATE-UNDO).
+    /// Its Fade in, its Hold, its note and the cue stack that it refers to stay.
+    pub const fn with_values_of(self, was: &Self) -> Self {
+        Self {
+            entries: was.entries,
+            groups: was.groups,
+            ..self
+        }
+    }
+
     /// The time that the cue takes to reach its values when it starts.
     pub fn fade_in(&self) -> core::time::Duration {
         self.fade_in.duration()
@@ -962,12 +972,10 @@ pub enum Playback {
     Fader,
 }
 
-/// The size of a page of Execute: its columns and its rows (PAGE-SIZE, A 149). A pair
-/// `[columns, rows]` on the wire and in the show file, short because the file holds one for
-/// each page. A new page has 8 by 8 cells, the 64 pads of the APC mini mk2 (A 22): only a
-/// page of 8 by 8 mirrors the MIDI controller one to one.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+/// The size of a page of Execute: its columns and its rows (PAGE-SIZE, A 149). A new page has
+/// 8 by 8 cells, the 64 pads of the APC mini mk2 (A 22): only a page of 8 by 8 mirrors the MIDI
+/// controller one to one.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct PageSize(pub u16, pub u16);
 
 impl Default for PageSize {
@@ -998,6 +1006,58 @@ impl PageSize {
     #[must_use]
     pub const fn holds(self, cell: crate::GridCell) -> bool {
         cell.0 >= 1 && cell.0 <= self.0 && cell.1 >= 1 && cell.1 <= self.1
+    }
+}
+
+/// A page of Execute: its size, and its name when the operator gave it one (PAGE-NAMES).
+/// `[columns, rows]` or `[columns, rows, name]` on the wire and in the show file, short
+/// because the file holds one for each page.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[cfg_attr(
+    feature = "ts",
+    derive(ts_rs::TS),
+    ts(type = "[columns: number, rows: number, name?: string]")
+)]
+pub struct ExecutePage {
+    pub size: PageSize,
+    pub name: Option<crate::Text>,
+}
+
+impl Serialize for ExecutePage {
+    fn serialize<S: Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
+        let PageSize(columns, rows) = self.size;
+        match self.name {
+            Some(name) => (columns, rows, name).serialize(s),
+            None => (columns, rows).serialize(s),
+        }
+    }
+}
+
+impl<'de> Deserialize<'de> for ExecutePage {
+    fn deserialize<D: Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
+        struct Row;
+        impl<'de> serde::de::Visitor<'de> for Row {
+            type Value = ExecutePage;
+
+            fn expecting(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+                f.write_str("the columns, the rows and the name of a page")
+            }
+
+            fn visit_seq<A: serde::de::SeqAccess<'de>>(
+                self,
+                mut row: A,
+            ) -> Result<ExecutePage, A::Error> {
+                let mut number = |at| {
+                    row.next_element()?
+                        .ok_or_else(|| serde::de::Error::invalid_length(at, &self))
+                };
+                Ok(ExecutePage {
+                    size: PageSize(number(0)?, number(1)?),
+                    name: row.next_element()?,
+                })
+            }
+        }
+        d.deserialize_seq(Row)
     }
 }
 
@@ -1072,9 +1132,10 @@ impl Button {
 /// master of `group`, which sets the same level as the fader of the group master in Masters,
 /// the Tap of the tempo, which shows the tempo in charge and sends the same tap as the
 /// Tap below the grid (A 140), the XY pad of `group`, which sets Pan and Tilt of each
-/// fixture of the group as the programmer holds them (A 142), or the colour palettes of
+/// fixture of the group as the programmer holds them (A 142), the colour palettes of
 /// `group`: one button for each colour palette of the desk, which applies the palette to
-/// each fixture of the group (A 144).
+/// each fixture of the group (A 144), or the speed of the cue stack `look`: Half, Normal and
+/// Double (CELL-SPEED, Q33).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 #[cfg_attr(feature = "ts", derive(ts_rs::TS))]
@@ -1092,6 +1153,9 @@ pub enum CellControl {
         #[cfg_attr(feature = "ts", ts(type = "string"))]
         group: Text,
     },
+    Speed {
+        look: u16,
+    },
 }
 
 impl CellControl {
@@ -1104,12 +1168,12 @@ impl CellControl {
     pub const COLOUR_PALETTES: usize = 16;
 
     /// How many controls of this kind the desk puts in Execute at most, with the refusal for
-    /// one more. A group master has its own limit (`TooManyGroupMasters`), and the Tap of the
-    /// tempo has one cell.
+    /// one more. A group master has its own limit (`TooManyGroupMasters`), the Tap of the tempo
+    /// has one cell, and so has the speed of each cue stack.
     pub fn limit(self) -> Option<(usize, crate::Refusal)> {
         let most = |most: usize| u16::try_from(most).unwrap_or(u16::MAX);
         match self {
-            Self::GroupMaster { .. } | Self::TapTempo => None,
+            Self::GroupMaster { .. } | Self::TapTempo | Self::Speed { .. } => None,
             Self::XyPad { .. } => Some((
                 Self::XY_PADS,
                 crate::Refusal::TooManyXyPads {

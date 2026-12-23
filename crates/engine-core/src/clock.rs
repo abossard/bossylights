@@ -642,6 +642,16 @@ impl Since {
             beat: self.beat,
         }
     }
+
+    /// Both counts with `count` more.
+    pub fn plus(self, count: Duration) -> Self {
+        let count = whole_nanos(count);
+        Self {
+            time: self.time.saturating_add(count),
+            beats: self.beats.saturating_add(count),
+            beat: self.beat,
+        }
+    }
 }
 
 impl From<Duration> for Since {
@@ -656,7 +666,7 @@ impl From<Duration> for Since {
     }
 }
 
-fn whole_nanos(time: Duration) -> u64 {
+pub(crate) fn whole_nanos(time: Duration) -> u64 {
     u64::try_from(time.as_nanos()).unwrap_or(u64::MAX)
 }
 

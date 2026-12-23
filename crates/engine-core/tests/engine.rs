@@ -175,7 +175,9 @@ fn the_bpm_range_gives_the_tempo_of_each_beat_of_audio() {
     use BpmRange::{From72To144, From100To200};
     let (mut universes, mut holds) = ([Levels::ZERO; 2], [ChannelSet::NONE; 2]);
     let mut grabs = no_grabs();
-    let mut send = |state, command| update(state, &mut universes, &mut holds, &mut grabs, command);
+    let mut send = |state: &mut State, command| {
+        *state = update(*state, &mut universes, &mut holds, &mut grabs, command);
+    };
     let clock = |state: &State| serde_json::to_value(state).unwrap()["clock"].clone();
     // (BPM range, tempo of the beats of Audio in 1/1000 BPM, tempo of the clock in BPM)
     let cases = [
@@ -200,16 +202,20 @@ fn the_bpm_range_gives_the_tempo_of_each_beat_of_audio() {
             source: TempoSource::Audio,
         };
         // 5 beats with 72 to 144: rule E takes the tempo from their lengths
-        let selected = core::iter::once(audio)
-            .chain((1..=5).flat_map(beat))
-            .chain([EngineCommand::BpmRange { range }])
-            .fold(calm(), &mut send);
+        let mut state = calm();
+        send(&mut state, audio);
+        for command in (1..=5).flat_map(beat) {
+            send(&mut state, command);
+        }
+        send(&mut state, EngineCommand::BpmRange { range });
         assert_eq!(
-            clock(&selected)["bpm_range"],
+            clock(&state)["bpm_range"],
             serde_json::to_value(range).unwrap(),
             "{range:?} at {milli}"
         );
-        let state = beat(6).into_iter().fold(selected, &mut send);
+        for command in beat(6) {
+            send(&mut state, command);
+        }
         let shown = clock(&state)["bpm"].as_f64().unwrap();
         assert!(
             (shown - bpm).abs() < 1e-6,

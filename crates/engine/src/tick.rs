@@ -8,9 +8,10 @@ use crate::snapshot::{LinkTimes, OutputHealth, Publication};
 use crate::*;
 use engine_core::health::lateness_is_under_target;
 use engine_core::{
-    AtPress, ChannelSet, CueRow, Elapsed, Fade, FadeStart, GRABS, GrabChange, GrabEntry,
-    GrabStarts, Grabs, Leaves, Offers, Play, Progress, ROWS, Since,
+    AtPress, ChannelSet, CueRow, CueSteps, Elapsed, Fade, FadeStart, GRABS, GrabChange, GrabEntry,
+    GrabStarts, Grabs, Leaves, Offers, Play, Progress, ROWS, Since, TimeUnit,
 };
+use looks::CueMove;
 use measure::Times;
 use rig::{FieldPlan, Words};
 use std::time::Instant;
@@ -63,8 +64,10 @@ pub(crate) struct Ticker {
     /// the last frame after the offers of the plays, before the intensity scales the colour,
     /// one row for each of [`ROWS`]: a Go or Back fades from there.
     played: Box<[Levels; ROWS]>,
-    /// The output at the last Go or Back of each play, by slot: its cue fades from there
-    /// (A 55).
+    /// The time of the last frame.
+    framed: Duration,
+    /// The output at the last Go or Back of each play, by slot, or at the last change of the cue
+    /// that it shows ([`Self::move_cue`]): its cue fades from there (A 55).
     pressed: Box<[AtPress]>,
     /// Room for the channels that a play had control of at its last Go or Back and that it
     /// did not offer yet in this sample.
@@ -478,6 +481,7 @@ impl Ticker {
             stops_on_launch: [None; PLAYS],
             mixed: Box::new([Levels::ZERO; MAX_UNIVERSES as usize]),
             played: Box::new([Levels::ZERO; ROWS]),
+            framed: Duration::ZERO,
             pressed: vec![AtPress::NONE; PLAYS].into_boxed_slice(),
             unclaimed: Box::new([ChannelSet::NONE; ROWS]),
             state: State::new(Priority::RealTime),
@@ -570,7 +574,7 @@ impl Ticker {
                         | Brings::Probe(_)
                         | Brings::Fields(_)
                         | Brings::Grabs(_)
-                        | Brings::Plan(_) => {}
+                        | Brings::Plan(..) => {}
                     }
                 }
                 self.swap(sent.command, sent.brings);
@@ -719,7 +723,9 @@ impl Ticker {
             } else if play.state == PlayState::Playing
                 && let Some(Some(version)) = self.plans.get(slot)
                 && version.plan.ends()
-                && let Some(time) = version.plan.ended(self.state.sample_since(&play))
+                && let Some(time) = version
+                    .plan
+                    .ended(&play.steps, self.state.sample_since(&play))
             {
                 // a cue stack with the order One time stops as Stop stops it (A 52)
                 match stops(self.state.rules) {
@@ -734,7 +740,11 @@ impl Ticker {
                     .cue_starts(play.steps, self.state.sample_since(&play))
                     .filter(|starts| *starts != play.steps.starts)
             {
-                self.state = self.state.with_cue_starts(play.play, starts);
+                let steps = CueSteps {
+                    starts,
+                    ..play.steps
+                };
+                self.state = self.state.with_steps(play.play, steps);
             }
         }
     }
@@ -828,6 +838,32 @@ impl Ticker {
         }
     }
 
+    /// The play of `version` goes on where it is after the change `moved` of the cues of its plan,
+    /// or after a new Speed, which `version` brings ([`Plan::steps_after`]). A cue that starts now,
+    /// and the cue of a chase in its Fade in, go on from the output of the last frame, as after a
+    /// Go (A 55). Whether the play takes the plan: in its Fade out it keeps its plan, so its light
+    /// goes out as it was.
+    fn move_cue(&mut self, version: &Version, moved: CueMove) -> bool {
+        let slot = version.play.slot();
+        let (Some(play), Some(Some(old))) = (self.state.play_at(slot), self.plans.get(slot)) else {
+            return true;
+        };
+        if matches!(play.state, PlayState::FadingOut { .. }) {
+            return false;
+        }
+        let moment = play.steps().then(|| {
+            let now = self.state.sample_since(&play);
+            let ago = self.state.since(self.framed);
+            (now.before(TimeUnit::Seconds, ago), now)
+        });
+        let (steps, fades) = (old.plan).steps_after(moved, &version.plan, play.steps, moment);
+        if fades && let Some(pressed) = self.pressed.get_mut(slot) {
+            pressed.take(slot, &self.channels, &self.played[..]);
+        }
+        self.state = self.state.with_steps(version.play, steps);
+        true
+    }
+
     /// Freeze this source's sample at the event, even when a higher priority level covers it.
     /// Waiting and resting plays have nothing to retain.
     fn stop(&mut self, id: PlayId) {
@@ -903,9 +939,11 @@ impl Ticker {
             return;
         }
         let device = match brings {
-            Brings::Plan(version) => {
+            Brings::Plan(version, moved) => {
                 let slot = version.play.slot();
-                if self.state.takes_plan(version.play) {
+                if self.state.takes_plan(version.play)
+                    && moved.is_none_or(|moved| self.move_cue(&version, moved))
+                {
                     self.replan(slot, Some(version));
                 } else {
                     // Its reserved return carries the unused replacement itself.
@@ -1346,6 +1384,7 @@ impl Ticker {
             frozen,
             mixed,
             played,
+            framed,
             pressed,
             unclaimed,
             table,
@@ -1449,6 +1488,7 @@ impl Ticker {
                 *row = *value;
             }
         });
+        *framed = state.now;
         runs.then_some(work)
     }
 }

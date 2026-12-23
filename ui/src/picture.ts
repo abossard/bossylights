@@ -25,6 +25,9 @@ export type LookColour = Extract<Reply, { Picture: unknown }>["Picture"]["colour
 /** A control in a cell of Execute that is not a cue stack, on its page and its cell (A 138). */
 export type ExecuteControl = Extract<Reply, { Picture: unknown }>["Picture"]["controls"][number];
 
+/** The columns and the rows of a page of Execute, and its name when the operator gave it one. */
+export type ExecutePage = Extract<Reply, { Picture: unknown }>["Picture"]["pages"][number];
+
 /** What the desk reads of the state: the frame number, Blackout and its hold, the Grand Master, the outputs, the plays and the clock (`isState`). */
 type StateRead = Pick<State, "frame" | "blackout" | "blackout_hold" | "master" | "outputs" | "plays" | "clock">;
 
@@ -49,8 +52,8 @@ export interface Picture {
   buttons: Button[];
   /** The page, the cell and the group master of each control in a cell of Execute that is not a cue stack (A 138). */
   controls: ExecuteControl[];
-  /** The columns and the rows of each page of Execute, Page 1 first (A 149). A show has at least one page. */
-  pages: PageSize[];
+  /** The columns, the rows and the name of each page of Execute, Page 1 first (A 149, PAGE-NAMES). A show has at least one page. */
+  pages: ExecutePage[];
   /** Whether Execute is locked (Q23). */
   locked: boolean;
   /** The priority level of each saved look. */
@@ -172,11 +175,9 @@ const positive = (value: unknown): value is number => Number.isSafeInteger(value
 /** A page of Execute: from 1. */
 const isPage = positive;
 
-/** The columns and the rows of a page of Execute. */
-export type PageSize = [columns: number, rows: number];
-
-/** Execute reads the columns and the rows of each page, Page 1 first: a show has at least one page (A 149). */
-const isPages = (pages: unknown): boolean => Array.isArray(pages) && pages.length >= 1 && pages.every((size) => Array.isArray(size) && size.length === 2 && size.every(positive));
+/** Execute reads the columns, the rows and the name of each page, Page 1 first: a show has at least one page (A 149, PAGE-NAMES). */
+const isPages = (pages: unknown): boolean =>
+  Array.isArray(pages) && pages.length >= 1 && pages.every((page) => Array.isArray(page) && positive(page[0]) && positive(page[1]) && (page.length === 2 || (page.length === 3 && typeof page[2] === "string")));
 
 const isPress = (press: unknown): boolean => press === "Hybrid" || press === "Toggle" || press === "Flash";
 
@@ -193,10 +194,11 @@ const isButton = (button: unknown): boolean =>
 
 const isButtons = (buttons: unknown): boolean => Array.isArray(buttons) && buttons.every(isButton);
 
-/** Execute reads the page and the cell of each control that is not a cue stack, and the group of its group master (A 138), the Tap of the tempo (A 140), the group of its XY pad (A 143) or the group of its colour palettes (A 145). */
+/** Execute reads the page and the cell of each control that is not a cue stack, and the group of its group master (A 138), the Tap of the tempo (A 140), the group of its XY pad (A 143), the group of its colour palettes (A 145) or the cue stack of its speed (CELL-SPEED). */
 const isControl = (control: unknown): boolean =>
   isObject(control) && isPage(control.page) && Array.isArray(control.cell) && control.cell.length === 2 && control.cell.every(Number.isSafeInteger) &&
-  (control.control === "TapTempo" || (singleTag(control.control) && [control.control.GroupMaster, control.control.XyPad, control.control.ColourPalettes].some((kind) => isObject(kind) && typeof kind.group === "string")));
+  (control.control === "TapTempo" || (singleTag(control.control) && ([control.control.GroupMaster, control.control.XyPad, control.control.ColourPalettes].some((kind) => isObject(kind) && typeof kind.group === "string") ||
+    (isObject(control.control.Speed) && Number.isSafeInteger(control.control.Speed.look)))));
 
 const isControls = (controls: unknown): boolean => Array.isArray(controls) && controls.every(isControl);
 

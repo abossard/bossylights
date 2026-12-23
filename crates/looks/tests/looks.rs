@@ -1,8 +1,7 @@
 //! The saved look graph through the public API of the crate.
 
 use engine_core::*;
-use looks::Looks;
-use looks::{WORK_LIMIT, play_work};
+use looks::{CueMove, Looks, Plan, WORK_LIMIT, play_work};
 use rig::{Patch, Whole};
 use std::num::NonZeroU16;
 use std::sync::Arc;
@@ -191,7 +190,7 @@ fn start_on_audio_beats_and_the_bpm_range_are_as_the_operator_set_them() {
             looks.rules(),
             [],
             [],
-            looks.page_sizes(),
+            looks.execute_pages(),
             [],
             [],
             [],
@@ -267,7 +266,9 @@ fn a_fade_out_compiles_the_plan_again_only_in_the_order_one_time() {
                 ));
                 assert!(looks.replaced_bytes(&next) > 0, "{case}");
                 assert_eq!(
-                    next.plan(1).unwrap().ended(Duration::MAX),
+                    next.plan(1)
+                        .unwrap()
+                        .ended(&CueSteps::default(), Duration::MAX),
                     Some(seconds.duration()),
                     "{case}"
                 );
@@ -477,6 +478,100 @@ fn cue_stacks_that_refer_twice_to_the_cue_stack_before_stay_linear() {
         );
     }
     assert!(!looks.plan(1).unwrap().uses(8));
+}
+
+/// A play keeps the place of 8 cue stacks at a change of their Speed (CELL-SPEED). Cue 1 of the
+/// cue stack 1 refers to the cue stack 2. Its Cue 2 refers to the cue stack 3, which refers to the
+/// cue stack 4, and so on to the cue stack 9: 8 cue stacks show then, one inside the other. Each
+/// gets the Speed Half. There is no room for all 9: the cue stack 2, which does not show, gives way.
+/// The cue stack 1 changed first, but it shows, so the light stays at each change.
+#[test]
+fn a_cue_stack_that_does_not_show_gives_its_place_first() {
+    let patch = patch();
+    let refers = |look, to| SavedLook {
+        look,
+        name: Text::new("refers").unwrap(),
+        definition: Definition::Cue(Cue::refers(to)),
+    };
+    let (waiting, first, second) = (red(1, 1, 300), red(1, 1, 100), red(1, 1, 200));
+    let mut looks = Looks::new()
+        .put(cue_stack(2, &[waiting]), &patch)
+        .unwrap()
+        .put(cue_stack(9, &[first]), &patch)
+        .unwrap()
+        .record_cue(9, Cue::new(&[second]).unwrap(), &patch)
+        .unwrap()
+        .record_cue(9, Cue::new(&[red(1, 1, 400)]).unwrap(), &patch)
+        .unwrap();
+    for look in (3..9).rev() {
+        looks = looks.put(refers(look, look + 1), &patch).unwrap();
+    }
+    looks = looks
+        .put(refers(1, 2), &patch)
+        .unwrap()
+        .refer(1, 3, &patch)
+        .unwrap();
+    // The Hold in seconds. Cue 1 of the cue stack 1 ends 14 s after the start, as its Speed changes
+    // after 2 s, and then the cue stacks 3 to 9 start. Cue 1 and Cue 2 of the cue stack 9 have 0.75 s
+    // each, and its Speed changes in the middle of Cue 2.
+    let quarters = |quarters: u16| Real::of(u16::MAX / 400 * quarters, 100).unwrap();
+    let holds = (2..9).map(|look| (look, 1, quarters(400)));
+    let holds = holds.chain([
+        (1, 1, quarters(32)),
+        (1, 2, quarters(400)),
+        (9, 1, quarters(3)),
+        (9, 2, quarters(3)),
+        (9, 3, quarters(400)),
+    ]);
+    for (look, cue, hold) in holds {
+        looks = looks.hold((look, cue), hold, &patch).unwrap();
+    }
+    for look in 1..=9 {
+        looks = looks.with_timing(look, StackTiming::Chase, &patch).unwrap();
+    }
+    let mut table = patch.prepare();
+    let (_, targets, scratch) = table.parts();
+    let mut shown = |plan: &Plan, steps: CueSteps, since: Duration| {
+        let mut words = vec![];
+        plan.offer(
+            (Elapsed::from(0), Use::default()),
+            (since, true),
+            (steps, &AtPress::NONE, &mut [ChannelSet::NONE; 1]),
+            (targets, &mut *scratch),
+            |field, word, _| words.push((field, word)),
+        );
+        words
+    };
+    let light = |entry| {
+        let mut words = vec![];
+        (patch.bind_cue(&Cue::new(&[entry]).unwrap()).unwrap())
+            .offer(targets, |field, word| words.push((field, word)));
+        words
+    };
+    let (waiting, second) = (light(waiting), light(second));
+    let mut steps = CueSteps::default();
+    let changes = [(1, 2, &waiting), (2, 3, &waiting)];
+    for (look, at, light) in changes
+        .into_iter()
+        .chain((3..=9).map(|look| (look, 15, &second)))
+    {
+        let next = looks.with_speed(look, Speed::Half, &patch).unwrap();
+        let (plan, half) = (looks.plan(1).unwrap(), next.plan(1).unwrap());
+        let since = Duration::from_secs(at);
+        assert_eq!(
+            &shown(&plan, steps, since),
+            light,
+            "before the change of {look}"
+        );
+        let moment = Some((since.into(), since.into()));
+        (steps, _) = plan.steps_after(CueMove::in_place(look), &half, steps, moment);
+        assert_eq!(
+            &shown(&half, steps, since),
+            light,
+            "after the change of {look}"
+        );
+        looks = next;
+    }
 }
 
 /// A mover with a pan and a tilt of 16 bits, and a dimmer: the channels 1 to 5.

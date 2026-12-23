@@ -18,9 +18,9 @@
 //! freeze that sample. The Mixer owns priority level, start order and the end rules.
 
 use crate::clock::{
-    BeatCount, BeatOffset, BeatTime, Bpm, BpmRange, Clock, Since, TempoSource, When,
+    BeatCount, BeatOffset, BeatTime, Bpm, BpmRange, Clock, Since, TempoSource, When, whole_nanos,
 };
-use crate::{GrabId, OtherEnd, Value};
+use crate::{GrabId, OtherEnd, TimeUnit, Value};
 use core::time::Duration;
 use serde::{Deserialize, Serialize};
 
@@ -38,6 +38,10 @@ pub const LEVELS: usize = 8;
 /// The most starts of cues that a play keeps ([`CueSteps::starts`]): 2 for each of the first 2
 /// levels of a cue that refers to a cue stack.
 pub const CUE_STARTS: usize = 4;
+
+/// The most cue stacks whose place a play keeps after a change of their cues
+/// ([`CueSteps::chases`]): one for each of the first levels of reference that show.
+pub const CHASES: usize = LEVELS;
 
 /// What a client asks of looks and plays. The front checks it against the saved looks
 /// and the patch.
@@ -59,6 +63,17 @@ pub enum LookCommand {
     /// `look` (A 49).
     RecordCue {
         look: u16,
+    },
+    /// The cue `cue` of the cue stack `look` goes (CUE-REMOVE).
+    RemoveCue {
+        look: u16,
+        cue: u16,
+    },
+    /// The cue `cue` of the cue stack `look` goes to the place `to` (CUE-ORDER).
+    MoveCue {
+        look: u16,
+        cue: u16,
+        to: u16,
     },
     /// The values of `property` that the programmer holds on the lights `target` names, as
     /// the values of the cue `cue` of the cue stack `look` (UPDATE-CUE).
@@ -102,10 +117,21 @@ pub enum LookCommand {
         rows: u16,
     },
     AddPage,
+    SetPageName {
+        page: u16,
+        name: crate::Text,
+    },
+    RemovePage {
+        page: u16,
+    },
     PutControl {
         page: u16,
         cell: crate::GridCell,
         control: crate::CellControl,
+    },
+    RemoveControl {
+        page: u16,
+        cell: crate::GridCell,
     },
     SetButtonPress {
         look: u16,
@@ -168,7 +194,7 @@ pub enum LookCommand {
     },
     SetTimeUnit {
         look: u16,
-        unit: crate::TimeUnit,
+        unit: TimeUnit,
     },
     SetStackColour {
         look: u16,
@@ -407,8 +433,97 @@ pub struct CueSteps {
     /// The start of the cue that shows and of the cue before it, from the start of the play, for
     /// the first levels of reference between cue stacks with 2 Time units (CHASE-BEATS). A start
     /// keeps the time and the beats that it had when its cue came, so a new tempo moves no cue.
-    /// The tick sets them from the plan of the play ([`crate::State::with_cue_starts`]).
+    /// The tick sets them from the plan of the play ([`crate::State::with_steps`]).
     pub starts: [Since; CUE_STARTS],
+    /// The place of each cue stack whose cues or Speed changed while the play showed it, the last
+    /// change first.
+    pub chases: [Option<ChasePlace>; CHASES],
+}
+
+/// The place in the chase of the cue stack `look`, which started at `start`, after a change of
+/// its cues or its Speed while the play showed it (CUE-REMOVE, CUE-ORDER, CELL-SPEED): it is
+/// `place` after the start of a round at `at`, and it counts on from there. `waits_on` is the cue,
+/// counted from 0, of a cue stack that waits on one cue or for Go, and has no round: `place` is
+/// then after the start of this cue. `begins` says that a cue has its own Fade in from then on,
+/// because the cue that showed is gone, or because it was in its Fade in. Else the cue that showed
+/// goes on: `light` is its place in the last frame, whose output it fades from. Each moment is
+/// from the start of the play. The times are in whole nanoseconds of `unit`, the Time unit of the
+/// cue stack, because each copy of the state holds the places of each play.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ChasePlace {
+    look: u16,
+    waits_on: Option<u16>,
+    begins: bool,
+    unit: TimeUnit,
+    start: u64,
+    at: u64,
+    place: u64,
+    light: u64,
+}
+
+impl ChasePlace {
+    pub fn new(
+        (look, unit): (u16, TimeUnit),
+        [start, at]: [Since; 2],
+        [place, light]: [Duration; 2],
+        (waits_on, begins): (Option<usize>, bool),
+    ) -> Self {
+        Self {
+            look,
+            waits_on: waits_on.and_then(|cue| u16::try_from(cue).ok()),
+            begins,
+            unit,
+            start: whole_nanos(start.of(unit)),
+            at: whole_nanos(at.of(unit)),
+            place: whole_nanos(place),
+            light: whole_nanos(light),
+        }
+    }
+
+    /// The count of the chase at `now`, in its Time unit.
+    pub fn count(&self, now: Since) -> Duration {
+        let since = whole_nanos(now.of(self.unit)).saturating_sub(self.at);
+        Duration::from_nanos(since.saturating_add(self.place))
+    }
+
+    pub const fn light(&self) -> Duration {
+        Duration::from_nanos(self.light)
+    }
+
+    pub fn waits_on(&self) -> Option<usize> {
+        self.waits_on.map(usize::from)
+    }
+
+    pub const fn begins(&self) -> bool {
+        self.begins
+    }
+}
+
+impl CueSteps {
+    /// The place of the chase of the cue stack `look` that started at `start`, in `unit`. `None`
+    /// when its cues did not change since then.
+    pub fn chase(&self, look: Option<u16>, start: Since, unit: TimeUnit) -> Option<&ChasePlace> {
+        let start = whole_nanos(start.of(unit));
+        (self.chases.iter().flatten())
+            .find(|each| (Some(each.look), each.unit, each.start) == (look, unit, start))
+    }
+
+    /// The steps after a change of the cues of the chase `place`, while the cue stacks `shows`
+    /// show. When there is no room, the oldest place of a cue stack that does not show gives way.
+    pub fn with_chase(mut self, place: ChasePlace, shows: &[Option<u16>]) -> Self {
+        let own = |each: &Option<ChasePlace>| each.is_none_or(|each| each.look == place.look);
+        let dark =
+            |each: &Option<ChasePlace>| each.is_some_and(|each| !shows.contains(&Some(each.look)));
+        let gone =
+            (self.chases.iter().position(own)).or_else(|| self.chases.iter().rposition(dark));
+        if let Some(newer) = gone.and_then(|gone| self.chases.get_mut(..=gone)) {
+            newer.rotate_right(1);
+            if let Some(first) = newer.first_mut() {
+                *first = Some(place);
+            }
+        }
+        self
+    }
 }
 
 impl From<CueStep> for CueSteps {
@@ -421,6 +536,7 @@ impl From<CueStep> for CueSteps {
             row: 0,
             at: step.at.map(Since::from),
             starts: Default::default(),
+            chases: Default::default(),
         }
     }
 }
@@ -923,12 +1039,12 @@ impl Plays {
         }
     }
 
-    /// The cues of `play` start at `starts` ([`CueSteps::starts`]).
-    pub fn set_cue_starts(&mut self, play: PlayId, starts: [Since; CUE_STARTS]) {
+    /// `play` shows its cues as `steps` gives them.
+    pub fn set_steps(&mut self, play: PlayId, steps: CueSteps) {
         if let Some(Some(now)) = self.0.get_mut(play.slot())
             && now.play == play
         {
-            now.steps.starts = starts;
+            now.steps = steps;
         }
     }
 

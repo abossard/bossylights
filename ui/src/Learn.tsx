@@ -91,8 +91,8 @@ export type Learn = ReturnType<typeof createLearn>;
 function waitText(action: MappingAction | undefined, engine: Engine): string {
   const picture = engine.picture();
   if (picture?.controller.name === null) return "No MIDI controller is connected.";
-  if (action === undefined) return "Press a control on the screen.";
-  return `${isLevel(action) ? "Move a fader" : "Press a button or a pad"} on the MIDI controller for ${actionName(action, picture?.looks ?? [])}.`;
+  if (picture === undefined || action === undefined) return "Press a control on the screen.";
+  return `${isLevel(action) ? "Move a fader" : "Press a button or a pad"} on the MIDI controller for ${actionName(action, picture)}.`;
 }
 
 /** A setting of a mapping with its name over its values: Ready LED and Running LED have the same words. */
@@ -114,7 +114,10 @@ export function LearnOptions(props: { engine: Engine; learn: Learn }) {
   // By control, so that a button keeps its focus when a mapping changes.
   const controls = createMemo(() => props.learn.mappings().map(controlOf), [], { equals: (was, now) => was.length === now.length && was.every((each, at) => each === now[at]) });
   const mappingOf = (control: string) => props.learn.mappings().find((each) => controlOf(each) === control);
-  const nameOf = (mapping: Mapping | undefined) => (mapping ? mappingName(mapping, props.engine.picture()?.looks ?? []) : "");
+  const nameOf = (mapping: Mapping | undefined) => {
+    const picture = props.engine.picture();
+    return mapping && picture ? mappingName(mapping, picture) : "";
+  };
   return (
     <section class="layout-options" aria-label="Learn">
       <p class="layout-options-title">Learn</p>
