@@ -13,8 +13,11 @@
     reason = "the widget's side hands each port's end over a channel, off the output thread"
 )]
 
+mod pseudo_terminal;
+
 use outputs::Device;
 use outputs::dmx_usb_pro::{DmxUsbPro, Find, MESSAGE, never_wait};
+pub use pseudo_terminal::pseudo_terminal;
 use serialport::{SerialPort, TTYPort};
 use std::io::{self, Read, Write};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -50,7 +53,7 @@ impl Fake {
                 if !plugged.load(Ordering::Relaxed) {
                     return Err(io::Error::from(io::ErrorKind::NotFound));
                 }
-                let (ours, port) = TTYPort::pair()?;
+                let (ours, port) = pseudo_terminal()?;
                 never_wait(&port)?;
                 let mut ours = end(ours)?;
                 let give = give.clone();

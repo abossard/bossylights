@@ -3,6 +3,13 @@
 
 #![allow(dead_code, reason = "each test binary uses a part")]
 
+#[allow(
+    clippy::duplicate_mod,
+    reason = "some test binaries also use the test support of `outputs`, which holds this file"
+)]
+#[path = "../../../outputs/tests/common/pseudo_terminal.rs"]
+mod pseudo_terminal;
+
 use engine::{Engine, Open, Sender};
 use engine_core::{Adapter, OutputKind};
 use engine_server::Virtual;
@@ -141,7 +148,8 @@ pub const DEFAULTS: [u8; 3] = [9, 1, 40];
 
 /// A setup error is not a lost adapter. Report it before the device waits for settings.
 fn fake_serial_pair() -> (TTYPort, TTYPort) {
-    TTYPort::pair().expect("cannot create the fake serial pair for the DMX USB Pro")
+    pseudo_terminal::pseudo_terminal()
+        .expect("cannot create the fake serial pair for the DMX USB Pro")
 }
 
 /// A fake serial port for the adapter: `listen` reads its other end into `heard`, or

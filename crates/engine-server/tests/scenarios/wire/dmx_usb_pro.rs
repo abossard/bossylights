@@ -21,7 +21,7 @@ use std::time::Duration;
 /// terminal opened by its name, exclusive. Returns the engine's `open`, the test's end
 /// and the port's name.
 pub(crate) fn exclusive_adapter() -> (Open, TTYPort, String) {
-    let (ours, theirs) = TTYPort::pair().unwrap();
+    let (ours, theirs) = common::pseudo_terminal().unwrap();
     let name = theirs.name().unwrap();
     let ours = common::end(ours).unwrap();
     let path = name.clone();
