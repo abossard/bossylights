@@ -1,8 +1,8 @@
 Control Execute and the Programmer from the APC mini mk2. (one work item)
 
-Use `@APC-MINI` and Learn are built and on `main` (2026-12-23). What is left is `@APC-PROGRAMMER`: it needs PROGRAMMER-LAYOUT.
+`@APC-MINI` and Learn are built and on `main` (2026-12-23). What is left is `@APC-PROGRAMMER`: PROGRAMMER-LAYOUT is on `main` too, so it can start.
 
-`@APC-MINI` on each test. Add the tag of each part that the test covers.
+Use `@APC-MINI` on each test. Add the tag of each part that the test covers.
 
 `@APC-MINI` APC mini mk2: the built-in profile mirrors a page, pickup, LED feedback, Learn. Learn also maps each layout button, with LED feedback: a layout button has no fixed place on the APC mini mk2. The test uses a fake MIDI controller, as the fake adapter of `e2e/widget.ts`. It sends pad and fader input and records the LED feedback of the engine. (Q37, Q38, Q39; the layout buttons: owner, 2026-12-14; desk layout round 3)
 
