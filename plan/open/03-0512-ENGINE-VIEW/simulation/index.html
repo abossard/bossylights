@@ -1,0 +1,180 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Bossylights engine view</title>
+<meta name="claude:search" content="A working simulation of the Engine view of a lighting desk: a health monitor with a graph of all parts from the inputs to the lights, and a timeline below it. A person switches faults on, such as a pulled DMX cable or a busy computer, and sees the cause, what it reaches and when. The rules are text that can be changed in the page. Dark, flat, dense, like the control screen of a studio.">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@62..125,100..900&family=Big+Shoulders+Display:wght@100..900&display=swap">
+<style>
+/* The tokens of ui/src/kit/kit.css. The desk has one theme, because it stands in a dark room. */
+:root{color-scheme:dark;--bg:#1c1a17;--s1:#26231f;--s2:#36322c;--line:#46413a;--edge:#756e62;--paper:#f4efe6;--mute:#c4bbad;--ink:#1c1a17;--autopilot:#f2b705;--show:#20b2c9;--manual:#ef3e7b;--danger:#ff4a3d;--ok:#5fcf80;--warn:#ff9233;--room:#0f0e0c;--display:"Big Shoulders Display","Archivo Narrow",sans-serif;--ui:Archivo,system-ui,sans-serif;--mono:ui-monospace,SFMono-Regular,Menlo,monospace}
+[data-level=light]{--l:var(--danger)}[data-level=show]{--l:var(--warn)}[data-level=desk]{--l:var(--paper)}
+*{box-sizing:border-box;min-width:0}
+html{-webkit-text-size-adjust:100%}
+body{margin:0;background:var(--room);color:var(--paper);font:500 14px/1.4 var(--ui);overflow-x:clip;font-variant-numeric:tabular-nums}
+button,textarea{font:inherit;color:inherit}
+h1,h2,h3,p,ol,ul,dl,dd{margin:0;padding:0}ol,ul{list-style:none}
+button{min-height:44px;padding:0 14px;background:none;border:2px solid var(--line);border-radius:0;font-weight:700;font-size:13px;cursor:pointer}
+button:hover{border-color:var(--edge)}button[aria-pressed=true],button[aria-selected=true]{background:var(--paper);border-color:var(--paper);color:var(--ink)}
+:focus-visible{outline:2px solid var(--paper);outline-offset:2px}
+.mute{color:var(--mute)}.small{font-size:13px;font-weight:600;font-stretch:82%;color:var(--mute)}
+.lamp{flex:none;display:inline-block;width:12px;height:12px;border-radius:50%;border:2px solid var(--l,var(--mute));background:var(--l,none)}
+.lamp.off{background:none}
+
+.sim{display:flex;flex-wrap:wrap;align-items:center;gap:8px 16px;padding:10px 16px;background:#e9dfc9;color:var(--ink)}
+.sim b{font:800 22px/1.1 var(--display);letter-spacing:.02em}.sim p{font-weight:600}
+.faults{display:flex;flex-wrap:wrap;gap:4px}
+.sim button{border-color:#9b9078}.sim button:hover{border-color:var(--ink)}.sim button[aria-pressed=true]{background:var(--ink);border-color:var(--ink);color:var(--paper)}
+.sim :focus-visible{outline-color:var(--ink)}
+
+.first{display:flex;flex-direction:column;height:100vh;min-height:1010px;max-height:1300px}
+.desk{flex:1;display:grid;grid-template-rows:minmax(0,1fr) auto;min-height:0}
+.view{display:grid;grid-template-rows:auto auto minmax(366px,1fr) minmax(366px,1fr);background:var(--bg);margin:8px 8px 0;position:relative;overflow:hidden}
+.head{display:flex;align-items:center;gap:16px;height:30px;padding:0 8px;background:var(--s1)}
+.head h1{font:800 18.6px/1.2 var(--display);letter-spacing:.03em;color:var(--mute)}
+.head .small{margin-inline-start:auto;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+
+.verdict{display:flex;align-items:center;gap:8px 28px;padding:12px 16px;border-bottom:1px solid var(--line);min-height:86px}
+.verdict>div:first-child{flex:1 1 440px}
+.verdict h2{font:800 30px/1.08 var(--display);letter-spacing:.005em;text-wrap:balance}
+.verdict[data-level] h2{color:var(--l)}
+.verdict p{margin-top:2px;font-weight:600}
+.needs{display:grid;grid-template-columns:auto auto auto;gap:4px 16px;font-size:13px;font-weight:700}
+.needs li{display:flex;align-items:center;gap:6px;white-space:nowrap}
+.needs .lamp{--l:var(--ok)}.needs [data-gone=needed] .lamp{--l:var(--danger)}.needs [data-gone=optional] .lamp{--l:var(--mute);background:none}
+.needs [data-gone=needed]{color:var(--danger)}.needs [data-gone=optional]{color:var(--mute)}.needs i{font-style:normal;font-weight:600;color:var(--mute);font-stretch:82%}
+
+.mid{display:grid;grid-template-columns:minmax(0,1fr) 372px;min-height:0}
+.graphbox{display:grid;grid-template-rows:auto minmax(0,1fr);min-height:0}
+.tabs{display:flex;flex-wrap:wrap;align-items:center;gap:4px 14px;padding:8px 16px 4px}
+.tabs>div{display:flex}.tabs>div button+button{margin-inline-start:-2px}
+.tabs button{min-height:36px}
+.key{display:flex;flex-wrap:wrap;gap:2px 14px;font-size:13px;font-weight:600;font-stretch:82%;color:var(--mute)}.key span{display:inline-flex;align-items:center;gap:6px}
+.wrap{overflow-x:auto;overflow-y:hidden;min-height:0}
+.graph{position:relative;height:100%;min-width:690px}
+.graph svg{position:absolute;inset:0;width:100%;height:100%}
+.graph path{fill:none;stroke:var(--line);stroke-width:1.5}
+.graph path.base{stroke:none}
+.graph path.hot{stroke:var(--l);stroke-width:4}
+.graph path.through{stroke:var(--l);stroke-width:2.5;stroke-dasharray:3 5}
+.graph path.way{stroke:var(--paper);stroke-width:4}
+.graph.focus path:not(.hot,.through,.way,.control,.base){stroke:#2f2b26}
+.graph h3{position:absolute;top:0;font-size:13px;font-weight:700;color:var(--mute);text-align:center;font-stretch:82%}
+.node{position:absolute;display:flex;align-items:center;gap:8px;min-height:44px;height:46px;padding:0 9px;background:var(--s1);border:2px solid var(--line);text-align:start;line-height:1.18;transition:opacity .15s}
+.node span{flex:1;overflow:hidden}.node b,.node small{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.node b{font-weight:700}.node small{font-size:13px;font-weight:600;font-stretch:76%;color:var(--mute)}
+.node:hover{border-color:var(--mute)}
+.node[data-role=cause]{background:var(--l);border-color:var(--l);color:var(--ink)}.node[data-role=cause] small{color:var(--ink);font-weight:700}
+.node[data-role=hit]{border-color:var(--l);background:var(--bg)}.node[data-role=hit] small{color:var(--l)}
+.node[data-role=exposed]{border-style:dashed;border-color:var(--edge)}
+.graph.focus .node:not([data-role],.step,[aria-pressed=true]){background:#201d1a;border-color:#332f29;color:#978e80}.graph.focus .node:not([data-role],.step,[aria-pressed=true]) small{color:#978e80}.graph.focus .node:not([data-role],.step,[aria-pressed=true]) b{color:inherit}
+.node.step{border-color:var(--paper);background:var(--s2)}.node.step small{color:var(--paper);font-weight:700}.node.stuck{background:var(--danger);border-color:var(--danger);color:var(--ink)}.node.stuck small{color:var(--ink)}
+.node.out,.graph h3.out{display:none}
+.node[aria-pressed=true]{outline:2px solid var(--paper);outline-offset:3px;color:var(--paper);background:var(--s1);border-color:var(--paper)}
+.node[aria-pressed=true][data-role=cause]{background:var(--l);border-color:var(--l);color:var(--ink)}
+.node.idle b{color:var(--mute)}
+.disc{flex:none;width:26px;height:26px;border-radius:50%;border:2px solid var(--edge);background:#000}
+.node[data-held] .disc{border-style:dashed;border-color:var(--danger)}
+
+aside{border-inline-start:1px solid var(--line);overflow-y:auto;padding:8px 0 12px}
+aside h3{padding:6px 16px;font:800 18px/1.2 var(--display);letter-spacing:.03em;color:var(--mute)}
+.one{display:block;width:100%;padding:10px 16px;border:0;border-bottom:1px solid var(--line);text-align:start;font-weight:600;min-height:60px}
+.one:hover{background:var(--s1)}.one[aria-expanded=true]{background:var(--s1);cursor:default}
+.one .t{display:flex;gap:9px;align-items:baseline;font-size:14px;font-weight:700;line-height:1.25}.one .lamp{position:relative;top:1px}
+.one .w{display:block;padding-inline-start:21px;font-size:13px;font-weight:600;color:var(--mute)}.one .w em{font-style:normal;color:var(--l)}
+.chain{padding:2px 16px 12px 37px;background:var(--s1);border-bottom:1px solid var(--line);margin-top:-1px}
+.chain li{position:relative;display:grid;grid-template-columns:58px minmax(0,1fr);gap:0 8px;padding:5px 0;font-size:13px}
+.chain li::before{content:"";position:absolute;inset-inline-start:-14px;top:11px;width:8px;height:8px;border-radius:50%;background:var(--l)}
+.chain li:not(:last-child)::after{content:"";position:absolute;inset-inline-start:-11px;top:19px;bottom:-11px;width:2px;background:var(--l)}
+.chain b{display:block}.chain small{display:block;font-size:13px;font-stretch:82%;font-weight:600;color:var(--mute)}
+.none{padding:8px 16px;color:var(--mute);font-weight:600}
+.part{padding:0 16px 12px;border-bottom:1px solid var(--line)}
+.part h3{padding-inline:0;display:flex;justify-content:space-between;align-items:center;color:var(--paper);font-size:22px}.part h3 button{min-height:32px;font:700 13px var(--ui)}
+.part table{width:100%;border-collapse:collapse;font-size:13px;margin-bottom:6px}.part th{font-weight:600;color:var(--mute);text-align:end}.part td{text-align:end;font-weight:700;padding:2px 0}.part :is(th,td):first-child{text-align:start}
+.part svg{display:block;width:100%;height:46px;background:var(--room);margin:4px 0 8px}.part dt{font-size:13px;color:var(--mute);font-weight:600}.part dd{font-weight:700;font-size:13px;margin-bottom:4px}
+.who{width:calc(100% - 32px);margin:2px 16px 12px;border-collapse:separate;border-spacing:2px;font-size:13px;table-layout:fixed}
+.who th{font-weight:700;text-align:start;font-stretch:82%;color:var(--mute)}.who td{height:30px;padding:0 6px;font-weight:700;font-stretch:76%;color:var(--ink);background:var(--c);white-space:nowrap;overflow:hidden}.who td[colspan]{background:var(--s1);color:var(--mute)}
+.who .two{background:repeating-linear-gradient(115deg,var(--show) 0 14px,#8bdbe7 14px 28px);box-shadow:inset 0 0 0 2px var(--danger)}
+.way-row{display:grid;grid-template-columns:88px minmax(0,1fr) 62px;gap:8px;align-items:center;padding:3px 16px;font-size:13px;font-weight:600}.way-row b{text-align:end}.way-row .b{display:flex;gap:2px;height:16px}.way-row i{display:block;height:16px;min-width:2px}
+.stages{padding:2px 16px 8px;display:flex;flex-wrap:wrap;gap:2px 12px;font-size:13px;font-weight:600;color:var(--mute);font-stretch:82%}.stages span{display:inline-flex;gap:5px;align-items:center}.stages i{width:12px;height:12px}
+
+.low{display:grid;grid-template-rows:auto minmax(0,1fr);border-top:1px solid var(--line);min-height:0}
+.low .tabs{padding:6px 16px}.low .tabs .right{margin-inline-start:auto;gap:4px}.low .right button+button{margin:0}
+.low .pane{min-height:0;height:100%;overflow:auto;position:relative}#p-time{overflow-x:hidden}.low .pane[hidden]{display:none}
+#time{display:block;width:100%;cursor:crosshair;touch-action:pan-y}
+#tip{position:absolute;pointer-events:none;background:var(--paper);color:var(--ink);padding:5px 8px;font-size:13px;font-weight:700;line-height:1.3;white-space:nowrap;z-index:2}#tip small{display:block;font-size:13px;font-weight:600;font-stretch:82%}
+.two-up{display:grid;grid-template-columns:minmax(0,1.7fr) minmax(0,1fr);height:100%}
+.two-up>div{overflow:auto;padding:0 16px 10px}.two-up>div+div{border-inline-start:1px solid var(--line)}
+textarea{display:block;width:100%;height:100%;min-height:190px;resize:none;padding:8px 10px;background:var(--room);border:2px solid var(--edge);border-radius:0;font:500 13px/1.55 var(--mono);white-space:pre;overflow:auto}
+#ruletext{padding-bottom:10px}
+.counts li{display:flex;gap:8px;align-items:center;padding:3px 0;font-size:13px;font-weight:600;border-bottom:1px solid var(--s2)}.counts b{margin-inline-start:auto;font-weight:800}.counts .bad{color:var(--danger);display:block}
+.row{display:flex;flex-wrap:wrap;gap:4px;padding:6px 0}.row button{min-height:36px}
+pre{margin:0;font:500 13px/1.5 var(--mono);white-space:pre;color:var(--paper)}pre.wrapit{white-space:pre-wrap}
+.sel{color:var(--mute);font-weight:600;padding:4px 0 6px}
+
+.bar{display:flex;flex-wrap:wrap;align-items:center;justify-content:center;gap:8px 16px;padding:8px 16px;border-top:1px solid var(--line);background:var(--bg);margin:0 8px 8px}
+.bar .lay{display:flex;flex:1 1 0;flex-wrap:wrap;justify-content:center;gap:4px}
+.bar .black{border-color:var(--danger);padding-inline-end:34px}.bar .rel{border-style:dashed;color:var(--mute);text-align:start;line-height:1.1}
+.gm{display:flex;align-items:center;gap:8px;font-weight:700;font-size:13px}.gm b{font:800 22px/1 var(--display)}.gm i{width:44px;height:48px;border:2px solid var(--edge);background:var(--s2);padding:3px}.gm i::before{content:"";display:block;height:9px;background:var(--paper)}
+.bar .foot{flex:1 0 100%;text-align:center;font-size:13px;color:var(--mute);font-weight:600}.bar .foot b{color:var(--paper);letter-spacing:.05em;font-size:13px}
+.cover{position:absolute;inset:30px 0 0;display:grid;place-content:center;justify-items:center;gap:14px;background:var(--bg);text-align:center;padding:24px;z-index:3}.cover[hidden]{display:none}
+.cover h2{font:800 34px/1.1 var(--display)}.cover p{max-width:46ch;font-weight:600;color:var(--mute)}
+
+.notes{background:#e9dfc9;color:var(--ink);padding:44px max(5vw,16px) 56px;font-size:16px;line-height:1.5}
+.notes>*{max-width:1240px;margin-inline:auto}
+.notes h2{font:800 36px/1.05 var(--display);margin-bottom:6px;text-wrap:balance}.notes blockquote{margin:14px auto 30px;font-size:18px;font-weight:600;line-height:1.45}.notes blockquote p{max-width:66ch}.notes blockquote small{display:block;font-size:14px;margin-top:4px}
+.cols{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:32px}.cols h3{font:800 24px/1.1 var(--display);margin-bottom:6px}.cols p+p{margin-top:8px}.cols li{padding:6px 0;border-top:1px solid #b9ad92}.cols li b{font-weight:700}
+@media(max-width:1080px){.first{height:auto;min-height:0;max-height:none}.bar .lay{flex:1 0 100%;order:-1}.node{gap:5px;padding:0 6px}.node b{font-size:13px;font-stretch:76%}.node small{font-stretch:68%}.disc{width:18px;height:18px}.view{grid-template-rows:auto auto auto auto}.verdict{flex-wrap:wrap}.mid{grid-template-columns:minmax(0,1fr)}.graph{height:430px}aside{border-inline-start:0;border-top:1px solid var(--line);overflow:visible}.low .pane{min-height:250px}.cols{grid-template-columns:minmax(0,1fr)}.two-up{height:auto}}
+@media(max-width:700px){.head .small{display:none}.two-up{grid-template-columns:minmax(0,1fr)}.two-up>div+div{border-inline-start:0;border-top:1px solid var(--line)}textarea{min-height:260px}.verdict h2{font-size:26px}.needs{grid-template-columns:auto auto}.low .tabs .right{margin-inline-start:0}.key{display:none}}
+@media(prefers-reduced-motion:reduce){*{transition:none!important}}
+</style>
+</head>
+<body>
+<div class="first">
+<header class="sim">
+  <b>Simulation</b><p>No engine and no real light. Switch a fault on and see where it goes.</p>
+  <div class="faults" id="faults"></div>
+</header>
+<main class="desk">
+  <section class="view" aria-label="Engine">
+    <div class="head"><h1>Engine</h1><span class="small" id="cost"></span></div>
+    <div class="verdict" id="verdict"><div aria-live="polite"><h2 id="says"></h2><p class="mute" id="more"></p></div><ul class="needs" id="needs"></ul></div>
+    <div class="mid">
+      <div class="graphbox">
+        <div class="tabs"><div id="views"></div><p class="key" id="key"></p></div>
+        <div class="wrap"><div class="graph" id="graph"><svg id="lines" aria-hidden="true"></svg></div></div>
+      </div>
+      <aside id="side" aria-label="Findings"></aside>
+    </div>
+    <div class="low">
+      <div class="tabs"><div id="lowtabs"><button data-low="time" aria-pressed="true">Timeline</button><button data-low="rules" aria-pressed="false">Rules</button><button data-low="tests" aria-pressed="false">For tests</button></div>
+        <div class="right" id="timetools"><button id="live" aria-pressed="true">Live</button><button data-span="300" aria-pressed="false">30 s</button><button data-span="1200" aria-pressed="true">2 min</button><button id="every" aria-pressed="false">All parts</button></div></div>
+      <div class="pane" id="p-time"><canvas id="time" tabindex="0" role="slider" aria-label="Time" aria-valuemin="0" aria-valuemax="0" aria-valuenow="0"></canvas><div id="tip" hidden></div></div>
+      <div class="pane" id="p-rules" hidden><div class="two-up"><div id="ruletext"><textarea id="config" spellcheck="false" aria-label="Rules and views"></textarea></div><div><p class="sel">The same recording, projected again with each change.</p><div class="row"><button id="add">Add: slow save</button><button id="strict">Busy rule: 20 to 400</button><button id="reset">Default rules</button></div><ul class="counts" id="counts"></ul></div></div></div>
+      <div class="pane" id="p-tests" hidden><div class="two-up"><div><p class="sel" id="ask"></p><pre id="json"></pre></div><div><p class="sel">A test asks the same projection.</p><pre class="wrapit" id="example"></pre><p class="sel" id="same"></p><div class="row"><button id="copy">Copy the data</button></div></div></div></div>
+    </div>
+    <div class="cover" id="cover" hidden><h2>The view is closed</h2><p id="closed"></p><button id="open">Open the view</button></div>
+  </section>
+  <nav class="bar" aria-label="Desk">
+    <button class="black" aria-disabled="true">Blackout</button>
+    <div class="lay" id="lay"></div>
+    <button class="rel" aria-disabled="true">Release<br>Select a fixture</button>
+    <div class="gm"><b>100</b><i></i>Grand Master</div>
+    <p class="foot"><b>CONNECTED</b> &nbsp; garage, saved &nbsp; engine on 127.0.0.1:55655</p>
+  </nav>
+</main>
+</div>
+<section class="notes">
+  <h2>You decided this page on 8 December, and no item had it</h2>
+  <blockquote><p>"after a restart, the engine should determinsticly try to reach the previous state again. this should be shown on the engine page. e.g. if a hardware is not connected that the show needs it should show. some hardware is optional, e.g. midi input, other maybe not, e.g. DMX output"</p><small>Your answer D2, session of 8 December 2026. The lamps at the top right of the view show this now.</small></blockquote>
+  <div class="cols">
+    <div><h3>Why it costs almost nothing</h3><p>A part writes one record of 24 bytes for a piece of work, into a buffer of fixed size. It never waits, never asks for memory and never writes text.</p><p>The projection runs outside the engine, and only while somebody looks. Close the view above, and the number of projections goes to 0. Open it again, and the last minutes are still there.</p></div>
+    <div><h3>Why you can trust it</h3><p>The findings are a calculation of the recording and the rules. There is no guess and no learned model: the same recording gives the same fingerprint.</p><p>"Usual" is the middle value of the same part in the 2 minutes before, so there is no fixed limit in ms. It stays as it was while a finding is open, so a long fault never becomes normal.</p><p>The colour says how far a fault goes, and not how large it is.</p></div>
+    <div><h3>What the real engine has today</h3><ul><li><b>There now:</b> the delay of each output, the oldest press, the last gap, lost and late outputs, the load of the Playhead, the song data and the link to VirtualDJ.</li><li><b>New:</b> one buffer of records for all parts, the time of each step of a press, the steadiness of the beat, and who has control of each light.</li><li><b>New:</b> the rules, the projection and this view.</li></ul></div>
+  </div>
+</section>
+<script src="model.js"></script>
+<script src="view.js"></script>
+</body>
+</html>
