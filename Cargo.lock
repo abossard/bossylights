@@ -2460,6 +2460,20 @@ name = "os2l"
 version = "0.0.0"
 
 [[package]]
+name = "output-orders"
+version = "0.0.0"
+dependencies = [
+ "engine-core",
+ "fixture-library",
+ "looks",
+ "measure",
+ "nix",
+ "rig",
+ "rtrb",
+ "serialport",
+]
+
+[[package]]
 name = "outputs"
 version = "0.0.0"
 dependencies = [

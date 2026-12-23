@@ -1,0 +1,23 @@
+[package]
+name = "output-orders"
+description = "Tests only: every order of events on the way from a press to the frame that a device takes."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[features]
+test-support = [] # never on: the product files that the tests include name it
+
+[dev-dependencies]
+engine-core = { path = "../engine-core" }
+rtrb = "0.4.1"
+serialport = { version = "4.10.1", default-features = false }
+nix = { version = "0.26.4", default-features = false, features = ["fs", "net"] }
+fixture-library = { path = "../fixture-library" }
+looks = { path = "../looks" }
+measure = { path = "../measure" }
+rig = { path = "../rig" }

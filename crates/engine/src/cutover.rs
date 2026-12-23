@@ -5,7 +5,7 @@
 
 use std::sync::atomic::{AtomicU64, Ordering};
 
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
 #[repr(u8)]
 pub(crate) enum State {
     Serving,
@@ -30,7 +30,7 @@ pub(crate) enum Event {
     Stop,
 }
 
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
 pub(crate) enum Effect {
     Open,
     SendOld,
@@ -79,8 +79,13 @@ fn transition(state: State, event: Event) -> (State, Effect) {
     }
 }
 
+/// [`transition`] with the serving lane, which advances when T9 makes the new route visible.
+pub(crate) fn after(state: State, serving: u64, event: Event) -> (State, u64, Effect) {
+    let (next, effect) = transition(state, event);
+    (next, serving + u64::from(effect == Effect::ShowNew), effect)
+}
+
 /// One atomic word lets each actor see the phase and the serving lane together.
-/// The lane number advances when T9 makes the new route visible.
 pub(crate) struct Machine(AtomicU64);
 
 const PHASE_BITS: u32 = 3;
@@ -108,6 +113,17 @@ pub(super) enum Work {
     Stop,
 }
 
+pub(crate) fn rights(state: State, serving: u64, lane: u64) -> Work {
+    match (state, lane.cmp(&serving)) {
+        (State::Stopped, _) | (_, std::cmp::Ordering::Less) => Work::Stop,
+        (State::Returned, std::cmp::Ordering::Greater) => Work::Send,
+        (_, std::cmp::Ordering::Greater) => Work::Hold,
+        (State::Serving | State::Preparing, _) => Work::Send,
+        (State::Published | State::Switched, _) => Work::Drain,
+        (State::Returned, _) => Work::Stop,
+    }
+}
+
 impl Machine {
     pub(crate) fn new() -> Self {
         Self(AtomicU64::new(State::Serving as u64))
@@ -127,11 +143,10 @@ impl Machine {
         let mut word = self.0.load(Ordering::Acquire);
         loop {
             let state = State::decode(word);
-            let (next, effect) = transition(state, event);
+            let (next, serving, effect) = after(state, word >> PHASE_BITS, event);
             if state == next {
                 return effect;
             }
-            let serving = (word >> PHASE_BITS) + u64::from(effect == Effect::ShowNew);
             let new = (serving << PHASE_BITS) | next as u64;
             match self
                 .0
@@ -155,15 +170,6 @@ impl Machine {
 
     pub(super) fn work(&self, lane: u64) -> Work {
         let word = self.0.load(Ordering::Acquire);
-        let state = State::decode(word);
-        let serving = word >> PHASE_BITS;
-        match (state, lane.cmp(&serving)) {
-            (State::Stopped, _) | (_, std::cmp::Ordering::Less) => Work::Stop,
-            (State::Returned, std::cmp::Ordering::Greater) => Work::Send,
-            (_, std::cmp::Ordering::Greater) => Work::Hold,
-            (State::Serving | State::Preparing, _) => Work::Send,
-            (State::Published | State::Switched, _) => Work::Drain,
-            (State::Returned, _) => Work::Stop,
-        }
+        rights(State::decode(word), word >> PHASE_BITS, lane)
     }
 }

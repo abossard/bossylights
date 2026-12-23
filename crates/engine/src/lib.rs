@@ -86,10 +86,12 @@ use cutover::{Effect as CutoverEffect, Event as CutoverEvent, State as CutoverSt
 mod lane;
 mod life;
 mod recovery;
+mod shared;
 pub use lane::Route;
 use life::{EngineLife, LifeEvent, TickGuard};
 pub use life::{TickFailed, TickStatus};
 use publication::Reader;
+use shared::Shared;
 pub use snapshot::{Lateness, Origin, Snapshot};
 #[cfg(feature = "test-support")]
 pub use timing::{Timing, Timings};
@@ -175,56 +177,6 @@ pub struct Engine {
     /// The machine's one engine slot in tests (#319). Free again after `drop` joined the threads.
     #[cfg(any(test, feature = "test-support"))]
     _slot: engine_slot::Slot,
-}
-
-/// Between the threads of the engine. Atomics only.
-struct Shared {
-    /// The engine's life ([`life::Life`]): lanes send only while it runs.
-    life: Arc<EngineLife>,
-    waits: Arc<OutputWaits>,
-    /// Odd from just before the FIFO cutoff until this wake has handed all due frames.
-    wake: AtomicU64,
-    /// Boxes the free thread freed, so far.
-    freed: AtomicU64,
-    plan_bytes_freed: AtomicU64,
-    /// Of them, the devices. A plan the tick thread sends back on its own is counted
-    /// in `freed` before the front counts it, so an opening counts devices only.
-    devices_freed: AtomicU64,
-    /// Changes the sender ended, so far ([`Sender::revise`]). A wake reads it at its cutoff.
-    revision: AtomicU64,
-    /// The last generation ended in each slot, including waits cancelled and
-    /// once-uses that finished before the sender observed them.
-    ended: [AtomicU32; PLAYS],
-    /// FIFO command number of the version frozen in each slot.
-    kept: [AtomicU64; PLAYS],
-    /// The last generation in each slot that went into its Fade out (A 40).
-    fading: [AtomicU32; PLAYS],
-    /// Tail of the most recently completed frame. Prefix work can then be reused.
-    applied: AtomicU64,
-    /// The output of the last frame before the masters: the tick writes it, the front reads
-    /// it for Record (A 126).
-    before_masters: before::BeforeMasters,
-    /// A test holds the free thread: what goes back is not freed while set.
-    #[cfg(any(test, feature = "test-support"))]
-    stalled: AtomicBool,
-}
-
-impl Shared {
-    /// Order FIFO publication against the tick's next cutoff. Both operations
-    /// update this same atomic so a later cutoff sees the published command.
-    fn published(&self) -> Option<u64> {
-        let wake = self.wake.fetch_add(0, Ordering::AcqRel);
-        (life::phase(wake) == life::Phase::Handing).then_some(wake)
-    }
-
-    /// A wake already past its cutoff may still owe the old lane a frame.
-    /// Only the thread completing the handoff waits, never the tick or publisher.
-    fn finish_wake(&self, unfinished: Option<u64>) {
-        let Some(wake) = unfinished else { return };
-        while self.wake.load(Ordering::Acquire) == wake && self.life.get().sends() {
-            thread::sleep(Duration::from_millis(1));
-        }
-    }
 }
 
 impl Engine {

@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["crates/engine-core", "crates/fixture-library", "crates/rig", "crates/looks", "crates/show-file", "crates/wire", "crates/rt-thread", "crates/engine-slot", "crates/outputs", "crates/engine", "crates/engine-server", "crates/matrix-preview", "crates/audio", "crates/beat-input", "crates/fx-script", "crates/fx-2d", "crates/fx-move", "crates/os2l", "crates/song-fingerprint", "crates/measure", "shell"]
+members = ["crates/engine-core", "crates/fixture-library", "crates/rig", "crates/looks", "crates/show-file", "crates/wire", "crates/rt-thread", "crates/engine-slot", "crates/outputs", "crates/engine", "crates/output-orders", "crates/engine-server", "crates/matrix-preview", "crates/audio", "crates/beat-input", "crates/fx-script", "crates/fx-2d", "crates/fx-move", "crates/os2l", "crates/song-fingerprint", "crates/measure", "shell"]
 
 [workspace.package]
 version = "0.0.0"
@@ -32,3 +32,6 @@ debug-assertions = false
 [profile.dev.package.song-fingerprint]
 opt-level = 3
 debug-assertions = false
+# `output-orders` searches every order of events: it gets the speed of a release build, with all checks on.
+[profile.dev.package.output-orders]
+opt-level = 3
