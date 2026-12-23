@@ -2,7 +2,7 @@
 //! `AudioHash` answers.
 
 use core::fmt;
-use engine_core::OutputNumber;
+use engine_core::{OutputNumber, health::OutputWait};
 use measure::Summary;
 use serde::{Serialize, Serializer};
 
@@ -66,4 +66,6 @@ pub struct OutputLoad {
     pub lateness: Option<Summary>,
     #[cfg_attr(feature = "ts", ts(inline))]
     pub press: Option<Summary>,
+    #[cfg_attr(feature = "ts", ts(inline))]
+    pub wait: OutputWait,
 }

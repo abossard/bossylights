@@ -2,10 +2,10 @@
 // The UI sees one port (port.ts), whichever engine is behind it.
 // What happens next is decided by the state machine in connection.ts; what the
 // engine reported is kept by picture.ts.
-import { createSignal, type Accessor } from "solid-js";
+import { batch, createEffect, createMemo, createSignal, onCleanup, type Accessor } from "solid-js";
 import { pickEngine, start, transition, type Address, type Connection, type ConnectionEvent, type Effect } from "./connection";
 import type { ChannelNumbers, Command, Reply, Request } from "./engine-api";
-import { decode, receive, type Picture } from "./picture";
+import { decode, outputWaits, receive, type Picture } from "./picture";
 import type { OpenPort, Port } from "./port";
 import { socketPort } from "./socket-port";
 
@@ -19,6 +19,8 @@ export interface Engine {
   /** Replies follow command order. A lost connection retires its requests with undefined. */
   command: (command: Command) => Promise<Reply | undefined>;
   save: (request: SaveRequest) => Promise<Reply | undefined>;
+  /** One observation for all the output lines, while the view shows. */
+  observeOutputs: (visible: Accessor<boolean>) => Accessor<ReadonlyMap<number, string> | undefined>;
   /** The last bytes that the device of this output took. Counts outputs from 1. */
   sent: (output: number) => Promise<Reply | undefined>;
   /** The fixture types of the library that match a text. */
@@ -45,6 +47,8 @@ export interface Engine {
 }
 
 const RETRY_MS = 1000;
+// Use the Health display cadence, but on the browser clock, even without a picture.
+const LOAD_MS = 500;
 
 /** The engine's API. `?engine=ws://host:port/api` picks another engine; the desktop shell names its own. */
 export function engineAddress(): Address {
@@ -91,27 +95,35 @@ export function connectEngine(address: Address): Engine & { forShow: (id: number
     if (open === undefined) return;
     switch (effect) {
       case "open": {
-        port = open({
+        const current = open({
           opened: () => {
             opened = true;
             send("opened");
             request("Subscribe");
           },
           lost: () => {
+            if (port !== current) return;
+            port = undefined;
             disconnected();
             send("lost");
           },
           reply: (text) => {
+            // A delayed message must not consume the new connection's first answer.
+            if (port !== current) return;
             const reply = decode(text);
             if (reply === undefined) send("garbled");
             else if (typeof reply === "object" && ("Picture" in reply || "Changed" in reply)) {
-              setPicture((before) => receive(before, reply));
-              if ("Picture" in reply) setReady(true);
+              // Together, so that a view that asks at each new picture can also ask at the first one.
+              batch(() => {
+                setPicture((before) => receive(before, reply));
+                if ("Picture" in reply) setReady(true);
+              });
             } else if (!(typeof reply === "object" && "Health" in reply)) {
               pending.shift()?.(reply);
             }
           },
         });
+        port = current;
         return;
       }
       case "wait":
@@ -126,10 +138,46 @@ export function connectEngine(address: Address): Engine & { forShow: (id: number
     }
   };
 
+  // A change of view or show can retire the observer before the port returns its reply.
+  // Keep the pending request with the connection, not with the view.
+  let loading = false;
+  const observeOutputs = (visible: Accessor<boolean>) => {
+    const [lines, show] = createSignal<ReadonlyMap<number, string>>();
+    const [foreground, setForeground] = createSignal(!document.hidden);
+    const changed = () => setForeground(!document.hidden);
+    document.addEventListener("visibilitychange", changed);
+    onCleanup(() => document.removeEventListener("visibilitychange", changed));
+    const watching = createMemo(() => ready() && foreground() && visible());
+    createEffect(() => {
+      if (!watching()) return;
+      let active = true;
+      const observe = () => {
+        if (loading) {
+          // Another observation is due, but the previous one did not arrive.
+          show(undefined);
+          return;
+        }
+        loading = true;
+        void answered("Load").then((reply) => {
+          loading = false;
+          if (active) show(outputWaits(reply));
+        });
+      };
+      observe();
+      const timer = setInterval(observe, LOAD_MS);
+      onCleanup(() => {
+        active = false;
+        clearInterval(timer);
+        show(undefined);
+      });
+    });
+    return lines;
+  };
+
   startEffects.forEach(perform);
   // Bind the show to the controls, not to the latest reply. A callback can outlive a view.
   const controls = (show_id?: number): Engine => ({
-    picture, connection, ready,
+    picture, connection, ready, observeOutputs,
     command: (command) => answered({ Send: { command, show_id } }),
     save: (request) => {
       if (request === "RetrySave") return answered(request);

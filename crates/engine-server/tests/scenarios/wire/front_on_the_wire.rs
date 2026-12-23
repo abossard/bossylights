@@ -24,10 +24,23 @@ async fn painted(client: &mut Socket, frame: u64) -> Value {
     }
 }
 
-/// The picture of the next wake, after each command sent so far.
+/// The picture of the next wake, after each command sent so far. A wake makes a picture
+/// only if the reader asked for one before it: while it did not, more wakes go.
 async fn next_picture(client: &mut Socket, wakes: &Wakes) -> Value {
-    block_in_place(|| wakes.wake()).unwrap();
-    painted(client, wakes.woke()).await
+    loop {
+        let shown = painted(client, 0).await["state"]["frame"].as_u64().unwrap();
+        block_in_place(|| wakes.wake()).unwrap();
+        let picture = painted(client, shown + 1).await;
+        if picture["state"]["frame"].as_u64() == Some(wakes.woke()) {
+            return picture;
+        }
+    }
+}
+
+/// Holds the tick with a picture asked for: the next wake makes its picture.
+async fn hold_ticks(client: &mut Socket, wakes: &Wakes) {
+    block_in_place(|| wakes.hold()).unwrap();
+    next_picture(client, wakes).await;
 }
 
 /// The saved looks of a picture or a change, by number.
@@ -62,7 +75,7 @@ async fn a_picture_joins_the_looks_and_holds_of_its_own_snapshot_when_revision_b
         command(&mut desk, strip).await,
         json!({"Patched": {"fixture": 1}})
     );
-    block_in_place(|| wakes.hold()).unwrap();
+    hold_ticks(&mut desk, &wakes).await;
     send(&mut observer, &json!("Subscribe")).await;
     assert!(answer(&mut observer).await["Picture"].is_object());
     let colour = |[red, green, blue]: [u16; 3]| {
@@ -172,8 +185,7 @@ async fn a_stalled_reader_holds_at_most_the_history_of_hold_presses() {
         );
         // The tick stops: the reader takes no new snapshot and keeps the moment of each
         // press. The picture of one more wake is after the patch: no moment waits.
-        block_in_place(|| wakes.hold()).unwrap();
-        next_picture(&mut desk, &wakes).await;
+        hold_ticks(&mut desk, &wakes).await;
         let hold = |intensity: u16| json!({"SetIntensity": {"target": rig.target, "intensity": intensity}});
 
         // Hold presses until the history is full. The queue still has room.
@@ -307,7 +319,7 @@ async fn a_press_behind_an_edit_turn_is_in_the_very_next_frame() {
     let [holder, first, second, presser] = &mut clients[..] else {
         unreachable!("4 clients");
     };
-    block_in_place(|| wakes.hold()).unwrap();
+    hold_ticks(presser, &wakes).await;
     let (mut held, release_holder) = held_edit_turn("turn holder");
     let (mut b_held, release_b) = held_edit_turn("turn b");
     send(holder, &json!({"Send": {"command": group("turn holder")}})).await;
@@ -346,7 +358,7 @@ async fn a_save_that_waits_for_the_show_writer_holds_no_turn() {
         Engine::start_stepped(Universes::ONE, Box::new(outputs::open)).unwrap();
     let address = serve(engine, sender, None).await;
     let (mut saver, mut other) = (connect(address).await, connect(address).await);
-    block_in_place(|| wakes.hold()).unwrap();
+    hold_ticks(&mut other, &wakes).await;
     send(&mut saver, &json!({"SaveShowAs": {"path": file}})).await;
     // the writer waits, as on a slow disk
     writing.await.unwrap();

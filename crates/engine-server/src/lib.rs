@@ -15,7 +15,7 @@
 //! | Route | What |
 //! |---|---|
 //! | `GET /health` | `ok` while the engine runs |
-//! | `GET /load` | the load of each running part as JSON, as the request `Load` answers it: the `Summary` of the lateness and the press latency of each output, the Playhead, the audio hash and the link to VirtualDJ |
+//! | `GET /load` | the load of each running part as JSON, as the request `Load` answers it: the wait, lateness and press latency of each output, the Playhead, the audio hash and the link to VirtualDJ |
 //! | `GET /version` | the API version, as text: a client checks it before it talks |
 //! | `GET /api` | WebSocket: `Send`, `Query`, `Subscribe`, `Stop`, `Search`, `Fixture`, `Failures`, `Load`, `AudioHash`, `AddFolder`, `OpenSong`, `PlaySong`, `PauseSong`, `JumpSong`, `PerformSong` in, JSON replies out |
 //! | `POST /test/advance` | a debug build in virtual time only: runs the engine frames of a time span (`clock.rs`) |
@@ -55,14 +55,14 @@ use axum::http::header::{ACCESS_CONTROL_ALLOW_ORIGIN, CONTENT_TYPE, ORIGIN};
 use axum::http::{HeaderMap, HeaderValue, StatusCode};
 use axum::response::{IntoResponse, Response};
 use axum::routing::get;
-use engine::{Begun, Engine, Hand, ProjectView, Sender, Sends, Snapshot, TickStatus};
+use engine::{Begun, Engine, Hand, OutputWaits, ProjectView, Sender, Sends, Snapshot, TickStatus};
 use engine_core::health::HealthSample;
 use engine_core::{
     Button, ChannelLevel, ChannelNumbers, ColourPalette, Command, Cue, Definition, ExecuteControl,
     GroupMaster, Grouped, HeldLight, Kind, LookChaseOrder, LookFadeOut, LookPriority,
-    LookSoloGroup, LookSpeed, LookTiming, MAX_OUTPUTS, OutputNumber, PageSize, Patched, Play,
-    PlayState, Position, PositionPalette, Project, ProjectOutput, Real, Refusal, Rgb, SavedLook,
-    ShowFile, Status, StoredLayout, Text,
+    LookSoloGroup, LookSpeed, LookTiming, OutputNumber, PageSize, Patched, Play, PlayState,
+    Position, PositionPalette, Project, ProjectOutput, Real, Refusal, Rgb, SavedLook, ShowFile,
+    Status, StoredLayout, Text,
 };
 use library::Shelf;
 use looks::Looks;
@@ -278,6 +278,7 @@ async fn run(
         spare,
         tick: engine.tick_status(),
         sends: engine.sends(),
+        waits: engine.output_waits(),
         hashes,
         songs,
         life,
@@ -394,6 +395,7 @@ struct Api {
     tick: TickStatus,
     /// The last bytes that each open device took: the debug mode of its output.
     sends: Sends,
+    waits: Arc<OutputWaits>,
     /// The audio hash of each song file that a client asked for, and the time of each hash.
     hashes: hashes::Hashes,
     /// The Song list. It changes under an edit turn, and the show file keeps it.
@@ -1892,17 +1894,26 @@ fn shown_cue<'a>(picture: &'a Picture, play: &Play) -> Option<(u16, u16, &'a Cue
 fn load_report(api: &Api, now: &Picture) -> Option<String> {
     let mut sample = Box::new(HealthSample::new(Duration::ZERO, 0, Status::NotFound));
     let mut outputs = Vec::new();
-    for output in (1..)
-        .take(MAX_OUTPUTS)
-        .filter_map(|n| OutputNumber::try_from(n).ok())
-    {
-        if now.snapshot.health_sample(output, &mut sample) {
-            outputs.push(OutputLoad {
-                output,
-                lateness: sample.lateness.summary(),
-                press: sample.press.summary(),
-            });
-        }
+    for (slot, row) in api.waits.read().into_iter().enumerate() {
+        let (Some(output), Some((generation, wait))) = (OutputNumber::from_slot(slot), row) else {
+            continue;
+        };
+        let current =
+            now.snapshot.health_sample(output, &mut sample) && sample.generation == generation;
+        outputs.push(OutputLoad {
+            output,
+            lateness: if current {
+                sample.lateness.summary()
+            } else {
+                None
+            },
+            press: if current {
+                sample.press.summary()
+            } else {
+                None
+            },
+            wait,
+        });
     }
     let load = now.load(api.hashes.made_load());
     json(&Reply::Load {

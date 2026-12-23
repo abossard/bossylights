@@ -14,7 +14,7 @@
 //! | `{"Search": {"text": ...}}` | `{"Found": ...}`: the best matches of the fixture library |
 //! | `{"Fixture": {"maker": ..., "model": ...}}` | `{"Fixture": ...}`: its modes and channels, or `NoSuchFixture` |
 //! | `"Failures"` | `{"Failures": ...}`: the definition files that could not be read |
-//! | `"Load"` | `{"Load": {"outputs": [...], "playhead": ..., "audio_hash": ..., "link": {"latency": ..., "work": ..., "refused": 0}}}`: the `Summary` (count, mean, median, p95, p99, worst) of each running part, `null` for a part that has not run: the lateness and the press latency of each output, the Playhead and the audio hash. `link` is always there: the latency from the arrival of a message of VirtualDJ to the frame that uses its beat or its tempo, the work of the decoder for a message, and the number of messages that the decoder refused. `GET /load` answers the same JSON |
+//! | `"Load"` | `{"Load": {"outputs": [...], "playhead": ..., "audio_hash": ..., "link": {"latency": ..., "work": ..., "refused": 0}}}`: the `Summary` (count, mean, median, p95, p99, worst) of each running part, `null` for a part that has not run: the lateness and the press latency of each output, the Playhead and the audio hash. Each output also has its live wait and its last gap. `link` is always there: the latency from the arrival of a message of VirtualDJ to the frame that uses its beat or its tempo, the work of the decoder for a message, and the number of messages that the decoder refused. `GET /load` answers the same JSON |
 //! | `{"Controls": {"fixture": ...}}` | `{"Controls": ...}`: every channel of the patched fixture in one control, in cells, and each channel's rules, or `NotPatched` |
 //! | `{"Why": {"channel": {"universe": ..., "address": ...}}}` | `{"Why": {"channel": ..., "origin": ...}}`: what gives the channel its value at the output now, or `NoSuchUniverse`, `NoSuchAddress` |
 //! | `"UpdateSources"` | `{"UpdateSources": {"sources": [...]}}`: for each value that the programmer holds, the light, the property, the cue that gives the value below the programmer and the number of the palette that the cue refers to for a colour or a position, in the order of the cue stacks and of their cues |
@@ -390,8 +390,8 @@ pub enum Reply<'a> {
     },
     /// The answer to `Failures`, in the order of the files' names.
     Failures { failures: &'a [Failure<'a>] },
-    /// The answer to `Load`, and `GET /load`: the load of each running part, as the picture has
-    /// it, with the lateness and the press latency of each output that the engine has (A 185).
+    /// The answer to `Load` and `GET /load`: completed samples from the picture (A 185)
+    /// and the wait for each output at the time of the request.
     Load {
         #[cfg_attr(feature = "ts", ts(inline))]
         outputs: &'a [OutputLoad],

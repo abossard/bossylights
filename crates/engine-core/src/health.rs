@@ -5,6 +5,28 @@ use core::time::Duration;
 use measure::{Summary, Times};
 use serde::{Serialize, Serializer};
 
+/// The wait for an output at the time of a Load request, not the last engine frame.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+pub struct OutputWait {
+    #[cfg_attr(feature = "ts", ts(type = "{ secs: number, nanos: number }"))]
+    pub overdue: Duration,
+    #[cfg_attr(feature = "ts", ts(type = "{ secs: number, nanos: number } | null"))]
+    pub press: Option<Duration>,
+    #[cfg_attr(feature = "ts", ts(inline))]
+    pub last_gap: Option<OutputGap>,
+}
+
+/// The last completed gap that missed at least one whole output period.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+pub struct OutputGap {
+    #[cfg_attr(feature = "ts", ts(type = "{ secs: number, nanos: number }"))]
+    pub duration: Duration,
+    #[cfg_attr(feature = "ts", ts(type = "number"))]
+    pub missed: u64,
+}
+
 /// One run's counters at an engine time and the outage history of its reused adapter.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct HealthSample {

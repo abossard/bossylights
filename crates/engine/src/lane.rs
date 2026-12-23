@@ -44,6 +44,7 @@
 
 use crate::cutover::{Effect, Event, Machine, Work};
 use crate::life::EngineLife;
+use crate::output_wait::{Point, Receipts};
 use crate::recovery::{self, Event as RecoveryEvent, Recovery, State as RecoveryState, Watch};
 use crate::wake::Clock;
 use crate::{Device, Levels, Outcome, Run};
@@ -108,6 +109,7 @@ impl Route {
 
 /// A frame on its way to an output's device and back.
 struct Frame {
+    index: usize,
     /// Holds exactly the bytes this route gathers.
     bytes: Box<[u8]>,
     /// When it was due, since the engine started.
@@ -192,6 +194,7 @@ fn step(work: Work, waiting: usize, stop: bool, now: Duration, next: Duration) -
 /// The published word is a machine ([`held`], table in `docs/design/output-cutover.md`).
 struct Held {
     buffers: [Box<[AtomicU8]>; 2],
+    points: [Point; 2],
     published: AtomicU8,
 }
 
@@ -273,23 +276,25 @@ impl Held {
     fn new(length: usize) -> Self {
         Self {
             buffers: std::array::from_fn(|_| (0..length).map(|_| AtomicU8::new(0)).collect()),
+            points: Default::default(),
             published: AtomicU8::new(Word::Empty.encode()),
         }
     }
 
-    fn write(&self, bytes: &[u8]) -> bool {
-        self.begin_write(bytes)
+    fn write(&self, bytes: &[u8], prefix: Prefix, next_due: Duration) -> bool {
+        self.begin_write(bytes, prefix, next_due)
             .is_some_and(|(previous, next)| self.commit(previous, next))
     }
 
     /// Write, first half: the frame into the free buffer. The word it saw and the next.
-    fn begin_write(&self, bytes: &[u8]) -> Option<(u8, Word)> {
+    fn begin_write(&self, bytes: &[u8], prefix: Prefix, next_due: Duration) -> Option<(u8, Word)> {
         let previous = self.published.load(Ordering::Acquire);
         let (next, HeldEffect::WriteInto(index)) = held(Word::decode(previous), HeldEvent::Write)
         else {
             return None;
         };
         let buffer = self.buffers.get(usize::from(index))?;
+        self.points.get(usize::from(index))?.write(prefix, next_due);
         for (to, byte) in buffer.iter().zip(bytes) {
             to.store(*byte, Ordering::Relaxed);
         }
@@ -318,19 +323,17 @@ impl Held {
     }
 
     /// There is one reader, and it takes the selected frame exactly once.
-    fn take(&self, out: &mut [u8]) -> bool {
+    fn take(&self, out: &mut [u8]) -> Option<(Prefix, Duration)> {
         let word = Word::decode(self.published.load(Ordering::Acquire));
         let (next, HeldEffect::Send(index)) = held(word, HeldEvent::Take) else {
-            return false;
+            return None;
         };
-        let Some(buffer) = self.buffers.get(usize::from(index)) else {
-            return false;
-        };
+        let buffer = self.buffers.get(usize::from(index))?;
         for (byte, from) in out.iter_mut().zip(buffer) {
             *byte = from.load(Ordering::Relaxed);
         }
         self.published.store(next.encode(), Ordering::Relaxed);
-        true
+        Some(self.points.get(usize::from(index))?.read())
     }
 }
 
@@ -359,6 +362,7 @@ struct Shared {
     number: u64,
     clock: Clock,
     held: Option<Held>,
+    receipts: Arc<Receipts>,
 }
 
 /// Only an opener or the free thread joins a lane. The tick keeps its wait-free wake handle.
@@ -677,7 +681,7 @@ impl Lane {
         device: Option<Box<dyn Device>>,
         route: Route,
         clock: Clock,
-        life: Arc<EngineLife>,
+        engine: &crate::Shared,
         previous: Option<&Control>,
         #[cfg(feature = "test-support")] pause: Option<StartPause>,
     ) -> io::Result<(Self, Control)> {
@@ -690,7 +694,8 @@ impl Lane {
         let (done, back) = rtrb::RingBuffer::new(BOXES);
         let shared = Arc::new(Shared {
             stop: AtomicBool::new(false),
-            life,
+            life: Arc::clone(&engine.life),
+            receipts: engine.waits.lane(),
             ready: AtomicBool::new(false),
             recovery: Recovery::new(if device.is_some() {
                 RecoveryState::Healthy
@@ -738,8 +743,9 @@ impl Lane {
             }
             thread::yield_now();
         }
-        let spare = std::array::from_fn(|_| {
+        let spare = std::array::from_fn(|index| {
             Some(Frame {
+                index,
                 bytes: vec![0; route.length as usize].into_boxed_slice(),
                 due: Duration::ZERO,
                 next: Duration::ZERO,
@@ -790,6 +796,10 @@ impl Lane {
         }
     }
 
+    pub(crate) fn attach(&self, prefix: Prefix, output: engine_core::Output) {
+        self.control.0.shared.receipts.attach(prefix, output);
+    }
+
     pub(crate) fn wake_action(&self) -> Effect {
         self.control.cutover().effect(Event::Wake)
     }
@@ -835,8 +845,9 @@ impl Lane {
         gather(frame, &self.spans, &mut free.bytes);
         let shared = &self.control.0.shared;
         if let (Some(held), Some(receipt)) = (&shared.held, &mut self.held)
-            && held.write(&free.bytes)
+            && held.write(&free.bytes, prefix, next)
         {
+            shared.receipts.pending(BOXES, prefix);
             let at = shared.clock.now();
             let previous = receipt.latest.replace(Sent {
                 due,
@@ -847,6 +858,7 @@ impl Lane {
             self.keep(free);
             return previous.map_or(Hand::Handed, |sent| Hand::Replaced(Sent { at, ..sent }));
         }
+        shared.receipts.pending(free.index, prefix);
         free.due = due;
         free.next = next;
         free.prefix = prefix;
@@ -941,10 +953,10 @@ fn run(
         if !stop
             && matches!(work, Work::Send | Work::Drain)
             && let (Some(held), Some(reader)) = (&shared.held, &mut held_reader)
-            && held.take(&mut reader.bytes)
+            && let Some((prefix, next_due)) = held.take(&mut reader.bytes)
         {
             let at = clock.now();
-            let outcome = send(&mut devices, shared, &reader.bytes);
+            let outcome = send(&mut devices, shared, &reader.bytes, prefix, next_due);
             let _ = reader.result.push((outcome, at));
             continue;
         }
@@ -978,7 +990,7 @@ fn run(
                 if let Ok(frame) = waiting.pop() {
                     next = frame.next;
                     let at = clock.now();
-                    let outcome = send(&mut devices, shared, &frame.bytes);
+                    let outcome = send(&mut devices, shared, &frame.bytes, frame.prefix, next);
                     back(&mut done, frame, outcome, at);
                     clock.done();
                 }
@@ -987,12 +999,23 @@ fn run(
     }
 }
 
-fn send(devices: &mut Devices, shared: &Shared, bytes: &[u8]) -> Outcome {
+fn send(
+    devices: &mut Devices,
+    shared: &Shared,
+    bytes: &[u8],
+    prefix: Prefix,
+    next: Duration,
+) -> Outcome {
     devices.receive(&shared.recovery);
     let outcome = devices
         .current
         .as_mut()
         .map_or(Outcome::Failed, |device| device.take(bytes));
+    // The wait ends on return, not at the handoff time used for completed latency.
+    // Publish before either the held result or the ordinary box signals completion.
+    if outcome == Outcome::Accepted {
+        shared.receipts.accepted(prefix, next, shared.clock.now());
+    }
     match outcome {
         Outcome::Failed if shared.cutover.apply(Event::SendFailed) == Effect::RecordFailure => {
             shared.recovery.apply(RecoveryEvent::SendFailed);

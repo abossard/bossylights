@@ -321,12 +321,16 @@ async function expectFaultsIn(page: Page, readers: string[], why: string) {
   await useLayout(page, "Show");
 }
 
+/** The lines of the outputs without their Load reading: it is live, and output-lamp.spec.ts checks it. */
+const outputLines = async (page: Page) =>
+  (await outputsOf(page).getByTestId("outputs").getByRole("listitem").allInnerTexts()).map((line) => line.replace(/\n+Load [^\n]*/, ""));
+
 /** What Outputs and Show file show now, read in the layout Outputs: the lines of the outputs, the kinds that Add output offers, the save status of the show file, and the frame. */
 async function outputsShown(page: Page) {
   await useLayout(page, "Outputs");
   const setup = outputsOf(page).getByRole("button", { name: "Add output", exact: true }).locator("..");
   return {
-    lines: await outputsOf(page).getByTestId("outputs").getByRole("listitem").allInnerTexts(),
+    lines: await outputLines(page),
     kinds: await setup.getByRole("radio").allInnerTexts(),
     save: await showFileOf(page).getByRole("status").allInnerTexts(),
     frame: await outputsOf(page).getByTestId("frame-lit").innerText(),
@@ -904,7 +908,7 @@ async function reading(page: Page) {
   await useLayout(page, "Outputs");
   const setup = outputsOf(page).getByRole("button", { name: "Add output", exact: true }).locator("..");
   const outputs = {
-    lines: await outputsOf(page).getByTestId("outputs").getByRole("listitem").allInnerTexts(),
+    lines: await outputLines(page),
     kinds: await setup.getByRole("radio").allInnerTexts(),
     save: await showFileOf(page).getByRole("status").allInnerTexts(),
     frame: await outputsOf(page).getByTestId("frame-lit").allInnerTexts(),

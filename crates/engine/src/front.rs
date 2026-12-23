@@ -2802,6 +2802,7 @@ impl Sender {
             at,
             brings: Brings::Plan(v.clone()),
         }));
+        self.shared.waits.admitted(queued.len(), at);
         self.sent += chunk.fill_from_iter(queued) as u64;
         if grabbing {
             self.grabs.sent(self.sent, sets);
@@ -2846,9 +2847,11 @@ impl Sender {
         }
         let chunk = self.commands.write_chunk_uninit(1, &self.shared.life)?;
         let sets: Changes = make(&mut self.grabs).into();
+        let at = self.clock.now();
+        self.shared.waits.admitted(1, at);
         let sent = chunk.fill_from_iter(std::iter::once(Sent {
             command: EngineCommand::Grabs,
-            at: self.clock.now(),
+            at,
             brings: Brings::Grabs(Arc::clone(&sets)),
         }));
         self.sent += sent as u64;
@@ -3080,7 +3083,7 @@ impl Sender {
             Some(device),
             route,
             self.clock.clone(),
-            Arc::clone(&self.shared.life),
+            &self.shared,
             previous.as_ref(),
             #[cfg(feature = "test-support")]
             None,
@@ -3257,6 +3260,9 @@ impl Sender {
                 return Err(reason);
             }
         };
+        if output_wait::is_press(&command) {
+            self.shared.waits.admitted(1, at);
+        }
         chunk.fill_from_iter(std::iter::once(Sent {
             command,
             at,
@@ -3305,6 +3311,14 @@ impl Sender {
                 .let_go(None, released, &self.patch, Duration::ZERO)
                 .into()
         });
+        self.shared.waits.admitted(
+            commands
+                .iter()
+                .filter(|(command, _)| output_wait::is_press(command))
+                .count()
+                + usize::from(sets.is_some()),
+            at,
+        );
         chunk.fill_from_iter(
             commands
                 .into_iter()

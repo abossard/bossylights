@@ -1,11 +1,12 @@
 import { expect, test } from "../engine";
 import type { Page } from "@playwright/test";
 import { createSocket } from "node:dgram";
+import { readFileSync, writeFileSync } from "node:fs";
 import { connect, createServer, type AddressInfo, type Socket } from "node:net";
-import { framePeriod, send, sent } from "../api";
+import { framePeriod, query, request, send, sent } from "../api";
 import { plugWidget, type Widget } from "../widget";
-import { expectLamp, expectStatusColour, useLayout } from "../layout";
-import { afterEngine, afterPicture } from "../settled";
+import { barOf, expectLamp, expectStatusColour, useLayout } from "../layout";
+import { afterEngine, afterPicture, afterRequests, settled } from "../settled";
 
 // OUTPUT-LAMP (FR10 monitoring, A 110): each output line has a green lamp only while the output runs.
 // It has no lamp while the output is not found, connects or reconnects, and none while the desk does not know the state (the connection to the engine is lost).
@@ -20,12 +21,12 @@ async function levels(engine: string, output: number) {
   return { first, full: bytes.length >= 512, spot: bytes[5], wash: bytes[13], at21: bytes[20], lit: bytes.filter((value) => value !== 0).length };
 }
 
-/** The operator selects the kind of output in output setup, types its address when it has one, and adds it on universe 1. */
-async function addOutput(page: Page, kind: "DDP" | "DMX USB Pro", address?: string) {
+/** The operator selects the kind of output in output setup, types its address when it has one, and adds it on the selected universe. */
+async function addOutput(page: Page, kind: "DDP" | "DMX USB Pro", address?: string, first = 1) {
   const setup = page.getByRole("button", { name: "Add output" }).locator("..");
   await setup.getByRole("radio", { name: kind, exact: true }).click();
   if (address !== undefined) await setup.getByLabel("IP address", { exact: true }).fill(address);
-  await setup.getByLabel("First universe", { exact: true }).fill("1");
+  await setup.getByLabel("First universe", { exact: true }).fill(String(first));
   await setup.getByRole("button", { name: "Add output" }).click();
 }
 
@@ -219,3 +220,215 @@ for (const { status, colour, open } of states) {
     }
   });
 }
+
+// Delay delivery to the desk, not the engine. Keep the real answer and the connection
+// that got it. The browser still sees the reply, so settled can check the other requests.
+type LoadProbe = { requests: number; hold: boolean; held: Array<() => void>; disconnect?: () => void };
+type DeskWindow = Window & { probe: LoadProbe };
+
+async function observeLoad(page: Page) {
+  await page.addInitScript(() => {
+    const probe: LoadProbe = { requests: 0, hold: false, held: [] };
+    Object.assign(window, { probe });
+    const send = WebSocket.prototype.send;
+    WebSocket.prototype.send = function (data) {
+      if (data === '"Load"') {
+        probe.requests++;
+        probe.disconnect = () => this.close();
+        if (probe.hold) {
+          const receive = this.onmessage;
+          // Answers are ordered on this connection. Keep later answers with Load,
+          // but pass subscription messages through while the answer waits.
+          const queue: MessageEvent[] = [];
+          const forward = (event: MessageEvent) => {
+            const reply = JSON.parse(event.data);
+            if (reply?.Load) {
+              probe.held.push(() => {
+                if (this.onmessage !== forward) return;
+                this.onmessage = receive;
+                for (const answer of queue) receive?.call(this, answer);
+              });
+            }
+            if (reply?.Load || (queue.length && !reply?.Picture && !reply?.Changed && !reply?.Health)) queue.push(event);
+            else receive?.call(this, event);
+          };
+          this.onmessage = forward;
+        }
+      }
+      send.call(this, data);
+    };
+  });
+  return {
+    count: () => page.evaluate(() => (window as unknown as DeskWindow).probe.requests),
+    hold: () => page.evaluate(() => { (window as unknown as DeskWindow).probe.hold = true; }),
+    held: () => page.evaluate(() => (window as unknown as DeskWindow).probe.held.length),
+    disconnect: () => page.evaluate(() => (window as unknown as DeskWindow).probe.disconnect!()),
+    deliver: () => page.evaluate(() => (window as unknown as DeskWindow).probe.held.shift()!()),
+  };
+}
+
+async function outputLoad(engine: string) {
+  const reply = await request(engine, "Load");
+  if (typeof reply === "string" || !("Load" in reply)) throw Error(`Load: ${JSON.stringify(reply)}`);
+  const http = await fetch(`http://${engine}/load`);
+  expect(http.status).toBe(200);
+  expect(await http.json()).toEqual(reply);
+  return reply.Load.outputs;
+}
+
+// Read the time at the precision that the desk shows, in operator units.
+function shownMs(text: string, name: string, ms: number) {
+  const value = new RegExp(`\\b${name}[^\\d]*?(\\d+(?:\\.\\d+)?)\\s*ms\\b`, "i").exec(text)?.[1];
+  expect(value, `${name} in ms: ${text}`).toBeDefined();
+  expect(Number(value)).toBe(Number(ms.toFixed(value!.split(".")[1]?.length ?? 0)));
+}
+
+test.describe("Output Load with the engine clock held between frames", () => {
+  // Add output has no rate control. The garage show opens with a slower DDP output.
+  // Its number is not its place in the list. The operator adds the other DDP output.
+  const second = 12;
+  test.use({
+    clockMode: "virtual",
+    show: async ({ show, network }, use) => {
+      const device = await network.plug("LED Matrix line 1 at 30");
+      const rig = JSON.parse(readFileSync(show, "utf8"));
+      rig.outputs = [{ id: second, kind: { Ddp: { address: device.address, color: "Rgbw" } }, rate: "30", universes: { first: 2, count: 1 } }];
+      writeFileSync(show, JSON.stringify(rig));
+      await use(show);
+    },
+  });
+
+  test("Pause holds the Playhead. Outputs shows the press until each device takes Red on LED Matrix line 1. A lost Load answer does not stop DMX or supply a new reading after reconnection", { tag: ["@OUTPUT-WAIT"] }, async ({ page, engine, network, frames, clock }) => {
+    const probe = await observeLoad(page);
+    const strip = await network.plug("LED Matrix line 1");
+    const [slowDevice] = network.names();
+    const other = () => frames().filter((frame) => frame.device === slowDevice).at(-1)?.channels;
+    // The browser has no desktop folder picker. Use the same folder as the Song list test.
+    const folder = await fetch(`http://${engine}/test/add-folder`, { method: "POST", body: `${process.cwd()}/.music` });
+    expect(folder.ok).toBe(true);
+    await page.goto(`/?engine=ws://${engine}/api`);
+    const status = page.getByTestId("status");
+    await expect(status).toHaveText("connected");
+    await barOf(page).getByRole("button", { name: "Song", exact: true }).click();
+    await page.getByRole("region", { name: "Song list" }).getByRole("listitem").first().click();
+    const song = page.getByLabel("Open song", { exact: true });
+    const play = song.getByRole("button", { name: "Play", exact: true });
+    await play.click();
+    await expect(play).toHaveAttribute("aria-pressed", "true");
+    await song.getByRole("button", { name: "Pause", exact: true }).click();
+    await expect(play).toHaveAttribute("aria-pressed", "false");
+    const paused = await query(engine);
+    expect(paused.load.playhead).not.toBeNull();
+
+    await useLayout(page, "Outputs");
+    await addOutput(page, "DDP", strip.address, 2);
+    const lines = page.getByTestId("outputs").getByRole("listitem");
+    const ddp = lines.filter({ hasText: strip.address });
+    const slower = lines.filter({ hasText: slowDevice.slice("ddp ".length) });
+    await expect(ddp).toHaveCount(1);
+    await expect(slower).toHaveCount(1);
+    for (const line of [ddp, slower]) await line.getByRole("button", { name: "Debug" }).click();
+    await settled(page);
+    // Both devices took their frames at the new attachment. The next frame serves the faster device alone.
+    const admitted = await clock.now();
+    const periods = (await query(engine)).state.outputs.filter((out) => out !== null).map((out) => Math.floor(1e9 / Number(out.rate)));
+    const [fast, slow] = periods;
+    const between = Math.floor((slow - fast) / 2e6);
+    expect(between).toBeGreaterThan(0);
+    const dark = Array<number>(512).fill(0);
+    const red = dark.map((_, at) => at < 80 * 4 && at % 4 === 0 ? 255 : 0);
+    expect(strip.last()?.channels).toEqual(dark);
+    expect(other()).toEqual(dark);
+
+    await useLayout(page, "Programmer");
+    const hidden = await probe.count();
+    const programmer = page.getByRole("region", { name: "Programmer" });
+    await programmer.getByRole("button", { name: "LED Matrix line 1", exact: true }).click();
+    const fader = programmer.getByRole("slider", { name: "Red", exact: true });
+    await fader.press("End");
+    await expect(fader).toHaveAttribute("aria-valuenow", "100");
+    await settled(page);
+    const now = await clock.now();
+    expect(Math.round((now - admitted) * 1e6)).toBe(fast);
+    expect(strip.last()).toEqual({ type: 0x1b, channels: red });
+    expect(other()).toEqual(dark);
+    // Move only the browser clock by the connection retry interval, not the output clock.
+    const retry = 1000;
+    await page.clock.runFor(retry);
+    expect(await probe.count(), "no Load request with Outputs hidden").toBe(hidden);
+    await useLayout(page, "Outputs");
+    await page.clock.runFor(retry);
+    await settled(page);
+    const pixel = '[data-channel="2/1"]';
+    expect(await ddp.locator(pixel).getAttribute("data-value")).toBe("255");
+    expect(await slower.locator(pixel).count()).toBe(0);
+    const frame = (await query(engine)).state.frame;
+    const pending = await outputLoad(engine);
+    expect(pending).toMatchObject([
+      { output: 1, wait: { overdue: { secs: 0, nanos: 0 }, press: null, last_gap: null } },
+      { output: second, wait: { overdue: { secs: 0, nanos: 0 }, press: { secs: 0, nanos: fast }, last_gap: null } },
+    ]);
+    const ddpLoad = ddp.getByRole("group", { name: "Load", exact: true });
+    const slowerLoad = slower.getByRole("group", { name: "Load", exact: true });
+    for (const load of [ddpLoad, slowerLoad]) {
+      expect(await load.isVisible()).toBe(true);
+      shownMs(await load.innerText(), "Output", 0);
+      expect(await load.innerText()).toMatch(/Last gap\s*:?\s*(none|—)/i);
+    }
+    const accepted = /Press\s*:?\s*(none|—)/i;
+    expect(await ddpLoad.innerText()).toMatch(accepted);
+    shownMs(await slowerLoad.innerText(), "Press", now - admitted);
+    const count = await probe.count();
+    await page.clock.runFor(retry);
+    await settled(page);
+    expect(await probe.count()).toBeGreaterThan(count);
+    expect(await outputLoad(engine)).toEqual(pending);
+    shownMs(await slowerLoad.innerText(), "Press", now - admitted);
+
+    await clock.advance(between);
+    await page.clock.runFor(retry);
+    await settled(page);
+    expect((await query(engine)).state.frame).toBe(frame);
+    const later = await outputLoad(engine);
+    expect(later[0]).toEqual(pending[0]);
+    expect(later[1]).toMatchObject({ lateness: pending[1].lateness, press: pending[1].press, wait: { press: { secs: 0, nanos: fast + between * 1e6 } } });
+    shownMs(await slowerLoad.innerText(), "Press", now - admitted + between);
+
+    // The port stays open but no new observation arrives. Do not start another request.
+    const before = await probe.count();
+    await probe.hold();
+    await page.clock.runFor(retry);
+    await afterRequests(probe.held).toBe(1);
+    await page.clock.runFor(retry);
+    expect(await probe.count() - before).toBe(1);
+    expect(await status.innerText()).toMatch(/^connected$/i);
+    const unknown = /not known|no (fresh |new )?(reading|measurement)|not available|stopped|out of date/i;
+    expect(await slowerLoad.innerText()).toMatch(unknown);
+
+    // The slower device now takes the same red values. The next connection has its own Load request.
+    await probe.disconnect();
+    await expect(status).toHaveText("disconnected");
+    await clock.advance(await framePeriod(engine));
+    expect(other()).toEqual(red);
+    await page.clock.runFor(retry);
+    await expect(status).toHaveText("connected");
+    await page.clock.runFor(retry);
+    await afterRequests(probe.held).toBe(2);
+    await probe.deliver(); // The answer for the old connection still has a waiting press.
+    expect(await slowerLoad.innerText()).toMatch(unknown);
+    await probe.deliver();
+    await settled(page);
+    expect(await slowerLoad.innerText()).toMatch(accepted);
+    expect(await slowerLoad.innerText()).not.toMatch(unknown);
+    expect(await slower.locator(pixel).getAttribute("data-value")).toBe("255");
+    const resumed = await outputLoad(engine);
+    expect(resumed.map(({ output }) => output)).toEqual([1, second]);
+    for (const row of resumed) {
+      expect(row).toMatchObject({ wait: { overdue: { secs: 0, nanos: 0 }, press: null, last_gap: null } });
+      expect((await sent(engine, row.output)).bytes).toEqual(red);
+    }
+    const after = await query(engine);
+    expect(after.open_song).toEqual(paused.open_song);
+    expect(after.load.playhead).toEqual(paused.load.playhead);
+  });
+});

@@ -445,7 +445,7 @@ impl ShowBase {
             device,
             route,
             self.clock.clone(),
-            Arc::clone(&self.shared.life),
+            &self.shared,
             transfer.map(|(previous, _)| previous),
             #[cfg(feature = "test-support")]
             None,

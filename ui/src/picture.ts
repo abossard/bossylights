@@ -284,6 +284,34 @@ const isLink = (link: unknown): boolean => isObject(link) && isSummary(link.late
 /** A time of the Load in whole ns: the engine sends `{ secs, nanos }`. */
 const nsOf = ({ secs, nanos }: { secs: number; nanos: number }): number => secs * 1_000_000_000 + nanos;
 
+type OutputWait = Extract<Reply, { Load: unknown }>["Load"]["outputs"][number]["wait"];
+
+function isWait(wait: unknown): wait is OutputWait {
+  if (!isObject(wait) || !isSpan(wait.overdue) || !(wait.press === null || isSpan(wait.press))) return false;
+  const gap = wait.last_gap;
+  return gap === null || (isObject(gap) && isSpan(gap.duration) && positive(gap.missed));
+}
+
+/** A positive delay must not read as zero, even on the first late observation. */
+function waitTime(span: OutputWait["overdue"]): string {
+  const ms = nsOf(span) / 1_000_000;
+  if (ms === 0) return "0 ms";
+  return ms < 0.1 ? "<0.1 ms" : `${ms.toFixed(1)} ms`;
+}
+
+/** Unlike the summary lines, Outputs shows the current wait. An unreadable row has no reading. */
+export function outputWaits(reply: Reply | undefined): ReadonlyMap<number, string> {
+  const lines = new Map<number, string>();
+  if (typeof reply !== "object" || !("Load" in reply) || !isObject(reply.Load) || !Array.isArray(reply.Load.outputs)) return lines;
+  for (const row of reply.Load.outputs) {
+    if (!isObject(row) || !positive(row.output) || !isWait(row.wait)) continue;
+    const { overdue, press, last_gap: gap } = row.wait;
+    const last = gap === null ? "none" : `${waitTime(gap.duration)} (${gap.missed} ${gap.missed === 1 ? "period" : "periods"} missed)`;
+    lines.set(row.output, `Output late: ${waitTime(overdue)} · Oldest press: ${press === null ? "none" : waitTime(press)} · Last gap: ${last}`);
+  }
+  return lines;
+}
+
 /** One part of a Load line: its name, then its Count, Median, 95th percentile and Worst (LOAD-SUMMARY, A 184). `undefined` for a part that has not run. */
 export function loadPart(name: string, report: Load["playhead"]): string | undefined {
   if (report === null) return undefined;

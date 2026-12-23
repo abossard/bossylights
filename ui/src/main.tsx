@@ -41,7 +41,7 @@ function OutputDebug(props: { output: number; sent: Sent | undefined }) {
  * One line for each output. Its debug mode shows the DMX values that the output sent, asked again at each new picture.
  * `shows` gets the frame of each open debug cell, in the order of the lines: undefined while the cell waits for its first answer.
  */
-function Outputs(props: { engine: Engine; shows: (cells: ReadonlyArray<number | undefined>) => void }) {
+function Outputs(props: { engine: Engine; visible: boolean; shows: (cells: ReadonlyArray<number | undefined>) => void }) {
   const [debug, setDebug] = createSignal<ReadonlyMap<number, Cell | undefined>>(new Map());
   const asking = new Set<number>();
   const ask = (output: number) => {
@@ -72,6 +72,7 @@ function Outputs(props: { engine: Engine; shows: (cells: ReadonlyArray<number | 
     // The last picture says where each output sends; only a connected engine says how it is now.
     return picture ? outputLines(picture, props.engine.connection() === "connected" ? "now" : "before") : [];
   });
+  const load = props.engine.observeOutputs(() => props.visible && lines().length > 0);
   createEffect(() => {
     const open = debug();
     props.shows(lines().flatMap((line) => (open.has(line.output) ? [open.get(line.output)?.frame] : [])));
@@ -84,6 +85,9 @@ function Outputs(props: { engine: Engine; shows: (cells: ReadonlyArray<number | 
             <i class="k-lamp" data-colour={line().running ? "ok" : "plain"} data-fill={line().running ? "solid" : "outline"} aria-hidden="true" />
             {line().text}
             <Button kind="toggle" size="small" label="Debug" state={debug().has(line().output) ? "on" : "off"} onPress={() => toggle(line().output)} />
+            <p role="group" aria-label="Load">
+              <small aria-hidden="true">Load </small>{load()?.get(line().output) ?? "No new reading"}
+            </p>
             <Show when={debug().has(line().output)}>
               <OutputDebug output={line().output} sent={debug().get(line().output)?.sent} />
             </Show>
@@ -285,7 +289,7 @@ function createDesk(engine: Engine) {
           <Pane view="Outputs">
             <section class="outputs-view" aria-label="Outputs">
               <AddOutput engine={engine} />
-              <Outputs engine={engine} shows={setCells} />
+              <Outputs engine={engine} visible={regionOf(shown(), "Outputs") !== undefined} shows={setCells} />
               <FrameView frame={engine.picture()?.frame ?? []} outputs={engine.picture()?.project.outputs ?? []} connected={engine.ready()} />
               <Unread engine={engine} place="Outputs" />
             </section>

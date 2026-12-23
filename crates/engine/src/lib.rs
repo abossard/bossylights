@@ -57,6 +57,8 @@ mod before;
 mod blackout;
 mod front;
 mod grabs;
+mod output_wait;
+pub use output_wait::OutputWaits;
 mod publication;
 mod snapshot;
 mod tick;
@@ -179,6 +181,7 @@ pub struct Engine {
 struct Shared {
     /// The engine's life ([`life::Life`]): lanes send only while it runs.
     life: Arc<EngineLife>,
+    waits: Arc<OutputWaits>,
     /// Odd from just before the FIFO cutoff until this wake has handed all due frames.
     wake: AtomicU64,
     /// Boxes the free thread freed, so far.
@@ -323,6 +326,7 @@ impl Engine {
     ) -> io::Result<(Self, Sender)> {
         let shared = Arc::new(Shared {
             life: Arc::new(EngineLife::new()),
+            waits: Arc::new(OutputWaits::new(clock.clone())),
             wake: AtomicU64::new(0),
             freed: AtomicU64::new(0),
             plan_bytes_freed: AtomicU64::new(0),
@@ -415,6 +419,11 @@ impl Engine {
     /// What each open device read about itself, for the Health reply. Off the tick.
     pub fn readings(&self) -> Readings {
         self.readings.clone()
+    }
+
+    /// The wait for each active output, independent of snapshot requests.
+    pub fn output_waits(&self) -> Arc<OutputWaits> {
+        Arc::clone(&self.shared.waits)
     }
 
     /// The last bytes that each open device took: the debug mode of its output. Off the tick.

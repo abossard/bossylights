@@ -2,7 +2,7 @@
 //! waits for the front: commands arrive through one-way queues.
 
 use crate::front::{Brings, Retired, Sent, Version};
-use crate::lane::Lane;
+use crate::lane::{Lane, Prefix};
 use crate::publication::Hand;
 use crate::snapshot::{LinkTimes, OutputHealth, Publication};
 use crate::*;
@@ -224,6 +224,26 @@ impl Ticker {
             let generation = health.generation.wrapping_add(u64::from(present));
             *health = OutputHealth::ZERO;
             health.generation = generation;
+            self.shared
+                .waits
+                .visible(output, if present { generation } else { 0 });
+        }
+    }
+
+    /// A new attachment starts waiting at its actual first deadline, even if its
+    /// first frame is dropped. A held lane starts at T6, not at visibility (T9).
+    fn start_wait(&self, number: OutputNumber) {
+        let slot = number.slot();
+        if let (Some(Some(lane)), Some(schedule)) =
+            (self.devices.get(slot), self.state.attached_output(number))
+        {
+            lane.attach(
+                Prefix {
+                    attachment: (slot, self.generation(slot).wrapping_add(1)),
+                    presses: self.carried.presses.total,
+                },
+                schedule,
+            );
         }
     }
 
@@ -359,10 +379,7 @@ impl Carried {
     /// A command sent at `at` was applied.
     fn applied(&mut self, command: &EngineCommand, at: Duration) {
         self.commands.push(at);
-        if !matches!(
-            command,
-            EngineCommand::Attach { .. } | EngineCommand::RemoveOutput { .. }
-        ) {
+        if output_wait::is_press(command) {
             self.presses.push(at);
         }
     }
@@ -904,6 +921,19 @@ impl Ticker {
                         let _ = self.retired.push(Retired::Device(next));
                         return;
                     }
+                    next.attach(
+                        Prefix {
+                            attachment: (
+                                output.slot(),
+                                self.health
+                                    .get(output.slot())
+                                    .map_or(0, |health| health.generation)
+                                    .wrapping_add(1),
+                            ),
+                            presses: self.carried.presses.total,
+                        },
+                        schedule,
+                    );
                     *place = Some(Switch {
                         next,
                         schedule: schedule.fresh_lane(),
@@ -929,6 +959,7 @@ impl Ticker {
                     if let Some(Some(lane)) = self.devices.get_mut(output.slot()) {
                         lane.move_run(span);
                     }
+                    self.start_wait(output);
                     self.carried.attached(output.slot(), true);
                     self.attached(output.slot());
                 }
@@ -936,6 +967,7 @@ impl Ticker {
             }
             Brings::Nothing => {
                 if let EngineCommand::Attach { output, .. } = command {
+                    self.start_wait(output);
                     self.carried.attached(output.slot(), true);
                     self.attached(output.slot());
                     return;
@@ -1019,6 +1051,7 @@ impl Ticker {
             // The queue has room for every device a wake can retire (see `start`).
             let _ = self.retired.push(Retired::Device(old));
         }
+        self.start_wait(output);
         self.attached(output.slot());
     }
 

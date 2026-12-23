@@ -284,7 +284,7 @@ impl Opening {
                 device,
                 self.route,
                 self.clock,
-                Arc::clone(&self.shared.life),
+                &self.shared,
                 lease.previous.as_ref(),
                 #[cfg(feature = "test-support")]
                 self.lane_pause,
