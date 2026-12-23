@@ -1,24 +1,28 @@
 import { expect, test } from "../engine";
-import type { Page } from "@playwright/test";
+import type { Locator, Page } from "@playwright/test";
 import { createSocket } from "node:dgram";
 import { readFileSync, writeFileSync } from "node:fs";
 import { connect, createServer, type AddressInfo, type Socket } from "node:net";
 import { framePeriod, query, request, send, sent } from "../api";
 import { plugWidget, type Widget } from "../widget";
 import { barOf, expectLamp, expectStatusColour, useLayout } from "../layout";
-import { afterEngine, afterPicture, afterRequests, settled } from "../settled";
+import { afterEmitted, afterEngine, afterFrames, afterPicture, afterRequests, settled } from "../settled";
 
 // OUTPUT-LAMP (FR10 monitoring, A 110): each output line has a green lamp only while the output runs.
 // It has no lamp while the output is not found, connects or reconnects, and none while the desk does not know the state (the connection to the engine is lost).
 // The desk has no colour without a job: the status line has no cyan and no yellow. The DMX output stays the same.
+// OUTPUT-WAIT: Load on the line of an output shows how late the output is, the age of its oldest press and its last gap, while its device takes no frame and after it takes frames again.
 // The garage rig sends only the Mover at rest: 5 at 1/21. With the Mover at full intensity it sends 255 at 1/6 and at 1/14.
 const AT_REST = { first: 1, full: true, spot: 0, wash: 0, at21: 5, lit: 1 };
 const AT_FULL = { first: 1, full: true, spot: 255, wash: 255, at21: 5, lit: 3 };
 
-/** The debug mode of the output `output` (Q50): the Mover channels at 1/6 and 1/14, the colour macro at 1/21, and the number of channels of universe 1 that are not 0. */
+/** The channels of a frame from address 1 of universe `first`: the Mover channels at 1/6 and 1/14, the colour macro at 1/21, and the number of channels that are not 0. */
+const levelsOf = (bytes: number[], first = 1) => ({ first, full: bytes.length >= 512, spot: bytes[5], wash: bytes[13], at21: bytes[20], lit: bytes.filter((value) => value !== 0).length });
+
+/** The debug mode of the output `output` (Q50): the channels of universe 1 that it sent. */
 async function levels(engine: string, output: number) {
   const { first, bytes } = await sent(engine, output);
-  return { first, full: bytes.length >= 512, spot: bytes[5], wash: bytes[13], at21: bytes[20], lit: bytes.filter((value) => value !== 0).length };
+  return levelsOf(bytes, first);
 }
 
 /** The operator selects the kind of output in output setup, types its address when it has one, and adds it on the selected universe. */
@@ -30,8 +34,11 @@ async function addOutput(page: Page, kind: "DDP" | "DMX USB Pro", address?: stri
   await setup.getByRole("button", { name: "Add output" }).click();
 }
 
-test("add a DDP output and a DMX USB Pro: only a line that runs has a green lamp, and the DMX output is the same; unplug the DMX USB Pro and its lamp goes; when the connection to the engine is lost no line has a lamp, and the lamp of the DDP output comes back with the connection", { tag: ["@OUTPUT-LAMP"] }, async ({ page, engine: ENGINE, adapters, clock, clockMode }) => {
+test("add a DDP output and a DMX USB Pro: only a line that runs has a green lamp, and the DMX output is the same; unplug the DMX USB Pro and its lamp goes; when the connection to the engine is lost no line has a lamp, and the lamp of the DDP output comes back with the connection; Load shows how late the DMX USB Pro is and the age of its oldest press until it is plugged in again, and then its gap", { tag: ["@OUTPUT-LAMP", "@OUTPUT-WAIT"] }, async ({ page, engine: ENGINE, adapters, frames, clock, clockMode }) => {
   const udp = createSocket("udp4");
+  // The channels of each frame that the DDP device got: the bytes after the 10 bytes of the DDP header.
+  const onWire: number[][] = [];
+  udp.on("message", (packet) => onWire.push([...packet.subarray(10)]));
   await new Promise<void>((bound) => udp.bind(0, "127.0.0.1", bound));
   const to = `127.0.0.1:${udp.address().port}`;
   const added: number[] = [];
@@ -129,6 +136,20 @@ test("add a DDP output and a DMX USB Pro: only a line that runs has a green lamp
     await expectLamp(ddp, true, "the DDP output at full intensity");
     await expectLamp(usb, true, "the DMX USB Pro at full intensity");
 
+    /** The wait of each output as the engine reports it, after the next reading of Load. The line of each output shows the same. */
+    const waits = async () => {
+      await page.clock.runFor(1000);
+      await settled(page);
+      const rows = await outputLoad(ENGINE);
+      const waitOf = (output: number) => rows.find((row) => row.output === output)!.wait;
+      const read = { ddp: waitOf(ddpOutput), usb: waitOf(usbOutput) };
+      await expectWait(ddp, read.ddp);
+      await expectWait(usb, read.usb);
+      return read;
+    };
+    const onTime: Wait = { overdue: { secs: 0, nanos: 0 }, press: null, last_gap: null };
+    if (clockMode === "virtual") expect(await waits(), "both devices took each frame").toEqual({ ddp: onTime, usb: onTime });
+
     // The operator unplugs the DMX USB Pro. The engine sees it at a frame: its output reconnects and its line loses the lamp. The DDP output runs on, with its lamp.
     // A fake adapter that is gone fails each advance of the virtual clock, so the engine time moves with presses only: each press of the operator runs one engine frame.
     // The engine runs a frame when the DDP output (60 a second) or the DMX USB Pro (44 a second) is due. One period of the DMX USB Pro has at most 2 frames of the DDP output,
@@ -173,6 +194,62 @@ test("add a DDP output and a DMX USB Pro: only a line that runs has a green lamp
     await expect(usb).toContainText("DMX USB Pro, reconnecting");
     await expectLamp(ddp, true, "the DDP output after the connection comes back");
     await expectLamp(usb, false, "the DMX USB Pro that reconnects, after the connection comes back");
+
+    if (clockMode === "virtual") {
+      // The DMX USB Pro takes no frame. Its line shows how late it is and the age of its oldest press: a press that came after the unplug.
+      const { usb: late } = await waits();
+      expect(nsOf(late.overdue)).toBeGreaterThan(nsOf(onTime.overdue));
+      expect(late.press).not.toBeNull();
+      expect(late.last_gap, "the gap has no end yet").toBeNull();
+
+      // `clock.advance` moves the engine time by one frame period, then it fails, because the unplugged widget got no frame. The DDP device gets its frames: `goOn` gives the channels of the last one.
+      const period = await framePeriod(ENGINE);
+      const goOn = async () => {
+        const before = onWire.length;
+        await expect(clock.advance(period)).rejects.toThrow(`output ${usbOutput} (DMX USB Pro 1, not plugged) got 0 of `);
+        await afterEmitted(udp, "message", () => onWire.length, "the DDP device gets frames while the DMX USB Pro is unplugged").toBeGreaterThan(before);
+        return levelsOf(onWire.at(-1)!);
+      };
+
+      // Time goes on with no press: both times grow by that time, and the DDP output is not late.
+      expect(await goOn()).toEqual(AT_FULL);
+      const later = await waits();
+      expect(nsOf(later.usb.overdue) - nsOf(late.overdue)).toBe(period * 1e6);
+      expect(nsOf(later.usb.press!) - nsOf(late.press!)).toBe(period * 1e6);
+      expect(later.ddp).toEqual(onTime);
+
+      // The operator sets the intensity to 0. The DDP device gets it. The oldest press of the DMX USB Pro stays the same press, so its age grows with the late time.
+      await useLayout(page, "Programmer");
+      await intensity.press("Home");
+      await expect(intensity).toHaveAttribute("aria-valuenow", "0");
+      expect(await goOn(), "the DDP device gets the press while the DMX USB Pro is unplugged").toEqual(AT_REST);
+      await useLayout(page, "Outputs");
+      const last = await waits();
+      expect(nsOf(last.usb.overdue)).toBeGreaterThan(nsOf(later.usb.overdue));
+      expect(nsOf(last.usb.press!) - nsOf(later.usb.press!)).toBe(nsOf(last.usb.overdue) - nsOf(later.usb.overdue));
+      expect(last.usb.last_gap).toBeNull();
+      expect(last.ddp).toEqual(onTime);
+
+      // The operator plugs the DMX USB Pro in again. The desk finds it, and first writes the frame that it could not write at the unplug: the event that ends the wait. The engine time stands still until then.
+      const back = await plugWidget(adapters, "EN000001");
+      widgets.push(back);
+      await afterFrames(frames.log, () => back.count(6)).toBeGreaterThan(0);
+      const kept = back.count(6);
+      // The widget takes frames again. The status of a frame is in the picture of the next one, so the time goes on by 2 periods.
+      await clock.advance(period);
+      await clock.advance(period);
+      await expect(usb).toContainText("DMX USB Pro, running, 44 a second");
+      await expectLamp(usb, true, "the DMX USB Pro that is plugged in again");
+      await afterFrames(frames.log, () => back.count(6), "the DMX USB Pro gets frames again").toBeGreaterThan(kept);
+      expect(levelsOf(back.last(6)!.slice(1)), "the DMX USB Pro gets the press after it is plugged in again").toEqual(AT_REST);
+      // No output is late and no press waits. The line keeps the gap: it is longer than the last late time, with each whole period in it.
+      const { ddp: other, usb: returned } = await waits();
+      expect(other).toEqual(onTime);
+      expect(returned).toEqual({ ...onTime, last_gap: { duration: expect.anything(), missed: expect.any(Number) } });
+      expect(nsOf(returned.last_gap!.duration)).toBeGreaterThan(nsOf(last.usb.overdue));
+      const usbPeriod = Math.floor(1e9 / Number((await query(ENGINE)).state.outputs[usbOutput - 1]!.rate));
+      expect(returned.last_gap!.missed).toBe(Math.floor(nsOf(returned.last_gap!.duration) / usbPeriod));
+    }
   } finally {
     for (const output of added) await send(ENGINE, { RemoveOutput: { output } });
     await Promise.all(widgets.map((each) => each.unplug()));
@@ -274,6 +351,21 @@ async function outputLoad(engine: string) {
   expect(http.status).toBe(200);
   expect(await http.json()).toEqual(reply);
   return reply.Load.outputs;
+}
+
+type Wait = Awaited<ReturnType<typeof outputLoad>>[number]["wait"];
+
+const nsOf = ({ secs, nanos }: Wait["overdue"]) => secs * 1e9 + nanos;
+
+/** Load on the line of an output shows the wait that the engine reports. */
+async function expectWait(line: Locator, { overdue, press, last_gap: gap }: Wait) {
+  const text = await line.getByRole("group", { name: "Load", exact: true }).innerText();
+  shownMs(text, "Output late", nsOf(overdue) / 1e6);
+  if (press === null) expect(text).toContain("Oldest press: none");
+  else shownMs(text, "Oldest press", nsOf(press) / 1e6);
+  if (gap === null) return expect(text).toContain("Last gap: none");
+  shownMs(text, "Last gap", nsOf(gap.duration) / 1e6);
+  expect(text).toContain(`(${gap.missed} ${gap.missed === 1 ? "period" : "periods"} missed)`);
 }
 
 // Read the time at the precision that the desk shows, in operator units.

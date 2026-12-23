@@ -8,17 +8,26 @@ mod test_waits;
 
 use common::{Socket, answer, command, connect, send, serve};
 use engine::{Engine, Event, Wakes};
-use engine_core::{BEAT, Color, Outcome, Rate, ShowFile, Universes};
+use engine_core::{BEAT, Color, Outcome, OutputKind, Rate, ShowFile, Universes};
 use outputs::Device;
 use serde_json::{Value, json};
 use std::net::{SocketAddr, UdpSocket};
 use std::path::Path;
+use std::pin::pin;
 use std::sync::mpsc::{self, Receiver, Sender, SyncSender};
 use std::time::Duration;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpStream;
 
 const OUTPUT: u8 = 12;
+const GARAGE: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../../e2e/garage.bossylights");
+
+fn set_output(kind: OutputKind, universe: u16, rate: Rate) -> Value {
+    json!({"Send": {"command": {"SetOutput": {
+        "output": OUTPUT, "kind": kind, "rate": rate,
+        "universes": {"first": universe, "count": 1}
+    }}}})
+}
 
 // Only an explicitly held write waits. Dropping the permit also releases it on failure.
 struct Hold {
@@ -48,6 +57,7 @@ impl Device for Controlled {
 }
 
 struct Strip {
+    kind: OutputKind,
     udp: UdpSocket,
     holds: Sender<Hold>,
     results: Receiver<Outcome>,
@@ -105,9 +115,8 @@ impl Desk {
             }),
         )
         .unwrap();
-        let garage = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../e2e/garage.bossylights");
         assert_eq!(
-            engine_server::show::open(&garage, &mut sender).unwrap(),
+            engine_server::show::open(Path::new(GARAGE), &mut sender).unwrap(),
             ShowFile::Kept
         );
         let address = serve(engine, sender, None).await;
@@ -124,21 +133,51 @@ impl Desk {
         desk
     }
 
-    async fn attach(&mut self, universe: u16, rate: Rate) -> Strip {
+    /// The strip that the next device open of the engine finds.
+    fn plug(&self) -> Strip {
         let (udp, kind) = stream::receiver(Color::Rgbw);
         let (result, results) = mpsc::sync_channel(2);
         let (holds, next) = mpsc::channel();
         self.devices.send((next, result)).unwrap();
-        self.accept(json!({"SetOutput": {
-            "output": OUTPUT, "kind": kind, "rate": rate,
-            "universes": {"first": universe, "count": 1}
-        }}))
-        .await;
         Strip {
+            kind,
             udp,
             holds,
             results,
         }
+    }
+
+    async fn attach(&mut self, universe: u16, rate: Rate) -> Strip {
+        let strip = self.plug();
+        send(&mut self.socket, &set_output(strip.kind, universe, rate)).await;
+        assert_eq!(answer(&mut self.socket).await, "Accepted");
+        strip
+    }
+
+    /// Change an output that is in use. The old attachment lets go only in a wake, so
+    /// the tick wakes until the answer comes, and once more to show the new attachment.
+    /// The engine clock stands still: each wake is at the time now.
+    async fn switch(&mut self, request: &Value) -> Duration {
+        let at = self.wakes.now();
+        send(&mut self.socket, request).await;
+        {
+            let mut reply = pin!(answer(&mut self.socket));
+            let reply = loop {
+                tokio::select! {
+                    biased;
+                    reply = &mut reply => break reply,
+                    () = tokio::task::yield_now() => assert_eq!(self.wakes.wake_at(at).unwrap(), at),
+                }
+            };
+            assert_eq!(reply, "Accepted");
+        }
+        // The reader asks for the picture of the wake that shows the new attachment.
+        self.picture().await;
+        assert_eq!(self.wakes.wake_at(at).unwrap(), at);
+        self.wakes.written().unwrap();
+        self.wakes.events();
+        self.published().await;
+        at
     }
 
     async fn accept(&mut self, change: Value) {
@@ -396,7 +435,9 @@ async fn first_observation_after_the_deadline_and_no_double_count_during_catch_u
 }
 
 /// @OUTPUT-WAIT: the old device finishes after the new device has dropped its
-/// first frame. Both frames start with 91, but only the old strip took it.
+/// first frame. Both frames start with 91, but only the old strip took it. Then an
+/// edit of the output in use and another show attach it again. Each one starts a new
+/// wait: no gap and no press of the attachment before, and the deadlines of its rate.
 #[tokio::test(start_paused = true)]
 async fn removal_clears_the_row_and_a_late_receipt_cannot_serve_the_replacement() {
     let mut desk = Desk::garage().await;
@@ -439,6 +480,55 @@ async fn removal_clears_the_row_and_a_late_receipt_cannot_serve_the_replacement(
     desk.published().await;
     let delivered = desk.row().await;
     old.quiet();
+
+    let strip = desk.plug();
+    let folder = tempfile::tempdir().unwrap();
+    let path = folder.path().join("Saturday.bossylights");
+    let mut show: Value = serde_json::from_slice(&std::fs::read(GARAGE).unwrap()).unwrap();
+    show["outputs"] = json!([{
+        "id": OUTPUT, "kind": strip.kind, "rate": Rate::Thirty, "universes": {"first": 2, "count": 1}
+    }]);
+    std::fs::write(&path, serde_json::to_vec(&show).unwrap()).unwrap();
+    // The desk opens another show only when the show that is open has a file.
+    let friday = folder.path().join("Friday.bossylights");
+    send(&mut desk.socket, &json!({"SaveShowAs": {"path": friday}})).await;
+    assert_eq!(answer(&mut desk.socket).await, "Accepted");
+    let edit = |rate| set_output(strip.kind, 3, rate);
+    let open = json!({"OpenShow": {"path": path}});
+    // A show does not keep the red that the operator holds, so its first frame is dark.
+    for (case, request, universe, rate, first) in [
+        ("another strip", edit(Rate::Sixty), 3, Rate::Sixty, 17),
+        (
+            "another rate",
+            edit(Rate::FortyFour),
+            3,
+            Rate::FortyFour,
+            33,
+        ),
+        ("another show", open, 2, Rate::Thirty, 0),
+    ] {
+        println!("{case}");
+        assert!(desk.row().await["wait"]["last_gap"].is_object());
+        desk.press(universe, first).await;
+        let attached = desk.switch(&request).await;
+        strip.received(first);
+        waiting(&desk.row().await, Duration::ZERO, None, None);
+
+        let p = rate.period();
+        let due = attached + p;
+        assert_eq!(desk.wakes.next_at().unwrap(), due);
+        assert_eq!(desk.press(universe, first + 1).await, attached);
+        let late = p + p / 2;
+        desk.wakes.set_time(due + late);
+        waiting(&desk.row().await, late, Some(p + late), None);
+        desk.frame(&strip, due, first + 1);
+        desk.published().await;
+        waiting(&desk.row().await, late - p, None, Some((late, 1)));
+        desk.frame(&strip, due + p, first + 1);
+        desk.published().await;
+        waiting(&desk.row().await, Duration::ZERO, None, Some((late, 1)));
+        new.quiet();
+    }
     send(&mut desk.socket, &json!("Stop")).await;
 
     waiting(&before, p / 2, Some(due + p / 2 - first), None);
