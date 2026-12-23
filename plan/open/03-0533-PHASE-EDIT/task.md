@@ -1,3 +1,5 @@
+**Stopped.** The phases of a song come from Musicky or another tool, and the desk only reads them. (owner, 2026-12-23: "Phases and that stuff, is now with musicky or will come from some external tool, yes") The next lead decides with the answer of Musicky what is left: probably only reading the phases and the grid, in one new item. Do not build the text below.
+
 Edit the phase map and choose the beat grid on the same time scale. (one work item)
 
 Use `@PHASE-EDIT` on each test. Add the tag of each part that the test covers.
