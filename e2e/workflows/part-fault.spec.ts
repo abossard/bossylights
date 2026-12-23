@@ -810,8 +810,8 @@ for (const { part, bad, value, via } of PROGRAMMER_PARTS) {
 
 const GRAND_MASTER = (page: Page) => barControls(page).then((bar) => bar.getByRole("slider", { name: "Grand Master", exact: true }));
 
-/** The control `control` is there once, and the desk does not refuse a press on it. */
-const pressable = async (control: Locator) => (await control.count()) === 1 && (await control.getAttribute("aria-disabled")) !== "true";
+/** The control `control` is there once, and the desk does not refuse a press on it. One read: a control that goes between two reads would stop the test. */
+const pressable = (control: Locator) => control.evaluateAll((controls) => controls.length === 1 && controls[0].getAttribute("aria-disabled") !== "true");
 
 /** A command that the engine takes. */
 async function accepts(engine: string, command: Command) {

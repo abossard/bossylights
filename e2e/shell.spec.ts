@@ -21,7 +21,14 @@ const ADDRESS = SHELL_ENGINE;
 
 /** The event "a program or a device of the test did something": a shell or an engine wrote output or ended, a fake device got a packet, a fake window got a request, or a file of a data folder changed. */
 const happened = new EventEmitter();
-const happen = () => happened.emit("event");
+/** True when something came that can be the end of the engine: `until` then looks for its process. */
+let look = true;
+const happen = () => {
+  look = true;
+  happened.emit("event");
+};
+/** A packet comes from an engine that runs. So `until` does not look for the process, which starts a program: a busy computer needs up to 1 s for that, and an engine sends 30 packets in 1 s. */
+const packet = () => happened.emit("event");
 
 /**
  * Gives the value of `probe` once it is `ready`: the caller's expect compares it once. It reads `probe` at once, and again after each event `happened`. A probe that throws is read again at the next event.
@@ -29,6 +36,7 @@ const happen = () => happened.emit("event");
  */
 async function until<T>(what: string, probe: () => T | Promise<T>, ready: (value: T) => boolean, { engine = false } = {}): Promise<T> {
   let last = "nothing yet";
+  look = true;
   for (;;) {
     // The wait for the next event starts before the read, so no event between the read and the wait is lost.
     let next = () => {};
@@ -43,10 +51,12 @@ async function until<T>(what: string, probe: () => T | Promise<T>, ready: (value
       if ("value" in answer && ready(answer.value)) return answer.value;
       last = "value" in answer ? JSON.stringify(answer.value) : `an error: ${answer.error.message}`;
       let over = false;
-      if (engine) {
+      if (engine && look) {
+        look = false;
         try {
           over = gone();
         } catch (error) {
+          look = true;
           last += `; ${(error as Error).message}`; // not known: the next event reads again
         }
       }
@@ -164,7 +174,7 @@ test("save trouble and recovery follow the running show in both windows", { tag:
   const original = join(folder, "First.bossylights");
   const copy = join(folder, "Second.bossylights");
   const udp = createSocket("udp4");
-  udp.on("message", happen);
+  udp.on("message", packet);
   let levels: number[] = [];
   udp.on("message", (packet) => { levels = [...packet.subarray(10, 13)]; }); // RGB strip after the DDP header.
   await new Promise<void>((bound) => udp.bind(0, "127.0.0.1", bound));
@@ -266,7 +276,7 @@ const ends = [
 for (const [how, end] of ends) {
   test(`${how}: the engine keeps sending, a new shell adopts it and the frame count goes on`, { tag: "@r-outlive" }, async () => {
     const udp = createSocket("udp4");
-    udp.on("message", happen);
+    udp.on("message", packet);
     let level = -1;
     udp.on("message", (packet) => (level = packet[10])); // DDP has a ten-byte header.
     await new Promise<void>((bound) => udp.bind(0, "127.0.0.1", bound));
@@ -299,7 +309,7 @@ for (const [how, end] of ends) {
 
 test("the app opens a show file with a DDP output: its packets carry the patch with no SetOutput", { tag: "@f-project" }, async () => {
   const udp = createSocket("udp4");
-  udp.on("message", happen);
+  udp.on("message", packet);
   let first: Buffer | undefined;
   udp.on("message", (packet) => (first ??= packet));
   await new Promise<void>((bound) => udp.bind(0, "127.0.0.1", bound));
@@ -328,7 +338,7 @@ test("the app opens a show file with a DDP output: its packets carry the patch w
 
 test("the engine the shell starts reads the fixtures shipped with the app, has universe 5 and keeps the show", { tag: "@f-project" }, async () => {
   const udp = createSocket("udp4");
-  udp.on("message", happen);
+  udp.on("message", packet);
   let bytes: number[] = [];
   // LED Matrix line 4 of the garage rig is at 5/1 to 5/320. The Wash goes to the free address 5/321.
   const at = { universe: 5, address: 321 };
@@ -436,7 +446,7 @@ const engines = [
 for (const [whose, before] of engines) {
   test(`close the window: the engine ${whose} keeps sending its DDP bytes`, { tag: "@r-outlive", annotation: { type: "no-picture", description: "the test closes the window" } }, async () => {
     const udp = createSocket("udp4");
-    udp.on("message", happen);
+    udp.on("message", packet);
     let level = -1;
     udp.on("message", (packet) => (level = packet[10])); // DDP (3waylabs): a 10 byte header, then channel 1 of universe 1.
     await new Promise<void>((bound) => udp.bind(0, "127.0.0.1", bound));
@@ -592,7 +602,7 @@ const holders = [
 for (const [holder, answers, says] of holders) {
   test(`${holder} on the port: the shell says so and starts its engine once the port is free`, { tag: "@f-shell" }, async () => {
     const udp = createSocket("udp4");
-    udp.on("message", happen);
+    udp.on("message", packet);
     let first = -1;
     udp.on("message", (packet) => (first = packet[10])); // DDP has a ten-byte header.
     await new Promise<void>((bound) => udp.bind(0, "127.0.0.1", bound));

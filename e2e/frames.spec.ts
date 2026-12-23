@@ -105,6 +105,7 @@ test("a DMX USB Pro and a DDP device record each frame with its time and its seq
 // REC-FRAMES (Q59): the report writes the text and the time of each step from the start of its test, and the channels that changed between 2 steps.
 // A step has a picture only in a report run: the report then has one picture file for each step, and a step with no picture says so.
 // It keeps 2 runs: `latest` and `previous`. A third run removes the first.
+// The file `load.json` has the load report of each engine of a test and its longest waits. The page shows the longest waits of the run, each with what the test waited for.
 test("the report writes the time of each step and the channels that changed, and keeps the last 2 runs", { tag: ["@REC-FRAMES"] }, async ({}, testInfo) => {
   const folder = testInfo.outputPath("reports");
   const started = Date.parse("2026-12-11T10:00:00Z");
@@ -118,11 +119,11 @@ test("the report writes the time of each step and the channels that changed, and
     const report = new TestReport({ outputFolder });
     report.onBegin({ configFile: testInfo.outputPath("playwright.config.ts") } as FullConfig);
     const steps = [
-      { step: "Open the UI", time: started + 250, outputs: [{ output: 1, channels: { "1/21": 5 } }] },
+      { step: "Open the UI", time: started + 250, until: started + 1500, waits: { answer: { count: 2, total: 1200, longest: 900 } }, outputs: [{ output: 1, channels: { "1/21": 5 } }] },
       { step: `Press ${name}`, time: started + 1500, outputs: [{ output: 1, channels: { "1/21": 5, "1/24": 255 } }] },
     ].map((step, at) => (pictures ? { ...step, picture: taken(at) } : step));
     const test = { titlePath: () => ["", "frames.spec.ts", name], location: { file: "frames.spec.ts", line: 1 } } as unknown as TestCase;
-    const result = { status: "passed", startTime: new Date(started), steps: [], attachments: [{ name: "steps", contentType: "application/json", body: Buffer.from(JSON.stringify(steps)) }] } as unknown as TestResult;
+    const result = { status: "passed", startTime: new Date(started), steps: [], attachments: [{ name: "steps", body: Buffer.from(JSON.stringify(steps)) }, { name: "load", body: Buffer.from('{"Load":{}}') }] } as unknown as TestResult;
     report.onTestEnd(test, result);
     report.onEnd();
   };
@@ -150,8 +151,13 @@ test("the report writes the time of each step and the channels that changed, and
   // A step with no picture shows its text, its time and its changed channels, and the line that says that this run has no picture. The report folder has no picture file.
   expect(page("latest").split("No picture in this run").length - 1).toBe(2);
   expect(page("latest")).not.toContain("<img");
-  expect(files("latest")).toEqual(["dmx.json", "index.html"]);
+  expect(files("latest")).toEqual(["dmx.json", "index.html", "load.json"]);
   expect(dmx("latest")).toEqual(told("Go"));
+  const wait = { test: "Go", step: "Open the UI", from: started + 250, took: 1250, waits: { answer: { count: 2, total: 1200, longest: 900 } } };
+  const { tests } = JSON.parse(readFileSync(join(folder, "latest", "load.json"), "utf8"));
+  expect(tests).toEqual([{ test: "Go", status: "passed", engines: [{ Load: {} }], start: 250, longest: [wait, expect.objectContaining({ step: "Press Go", took: 0 })] }]);
+  expect(page("latest")).toContain("1.25 s after the step Open the UI");
+  expect(page("latest")).toContain("Answers of the engine: 2 in 1.20 s, the longest 0.90 s");
 
   run("Back");
   expect(page("latest")).toContain("1.500 s: Press Back");
@@ -164,7 +170,7 @@ test("the report writes the time of each step and the channels that changed, and
 
   // A report run: each step has its picture file in the report folder, next to the same text, time and changed channels. The file of dmx.json has no picture.
   run("Go", "pictures", true);
-  expect(files("latest", "pictures")).toEqual(["1-1.png", "1-2.png", "dmx.json", "index.html"]);
+  expect(files("latest", "pictures")).toEqual(["1-1.png", "1-2.png", "dmx.json", "index.html", "load.json"]);
   for (const at of [0, 1]) {
     expect(readFileSync(join(testInfo.outputPath("pictures"), "latest", `1-${at + 1}.png`))).toEqual(readFileSync(testInfo.outputPath(`step-${at + 1}.png`)));
     expect(page("latest", "pictures")).toContain(`<img src="1-${at + 1}.png" alt="">`);

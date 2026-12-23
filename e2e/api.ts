@@ -1,6 +1,7 @@
 // The engine's API as the tests speak it: typed by the generated engine-api.ts, so a test
 // cannot send a message the engine does not know.
 import type { Command, Reply, Request } from "../ui/src/engine-api.ts";
+import { waited } from "./waits";
 
 type Picture = Extract<Reply, { Picture: unknown }>["Picture"];
 
@@ -11,31 +12,69 @@ export const onCommand = (call: () => Promise<void>) => {
   beforeCommand = call;
 };
 
+let beforeQuestion: (engine: string) => Promise<void> = async () => {};
+
+/** `call` runs before each question that the test asks an engine by its address. It waits there until the engine answered the presses of the pages (`settled.ts`). */
+export const onQuestion = (call: (engine: string) => Promise<void>) => {
+  beforeQuestion = call;
+};
+
 /**
  * A connection to the engine that stays open. A `Query` or a `Controls` on it runs no engine frame.
  * The close lets go of the Blackout that the connection holds, in 1 engine frame. A close with no Blackout runs no engine frame.
  */
 export type Connection = { request: (message: Request) => Promise<Reply>; close: () => void };
 
-/** Opens a connection to the engine. Each request gets the engine's first answer to it that is not a `Changed`, in the order of the requests. */
-export async function connect(address: string): Promise<Connection> {
+/**
+ * A press of no show. The engine takes it in turn, after each press that it already has, and refuses it: it changes nothing and runs no engine frame.
+ * A new connection takes the same turn before its first answer (`hand` in `crates/engine-server/src/lib.rs`). So a question after it on a shared connection sees what it sees on a new one.
+ */
+const TURN: Request = { Send: { command: "ReleaseChannels", show_id: 2 ** 32 - 1 } };
+
+/**
+ * Node ends a new connection that is not open after 10 s, and a busy computer can need more. So a connection of a test has no limit of its own: 0 is no limit.
+ * Node gives no other way to its connections than these symbols: Node 24 uses the first one and Node 26 the second one. The first use of `WebSocket` sets them.
+ */
+const node = globalThis as unknown as Record<symbol, { constructor: new (options: object) => never } | undefined>;
+for (const version of typeof WebSocket === "function" ? [1, 2] : []) {
+  const symbol = Symbol.for(`undici.globalDispatcher.${version}`);
+  const Agent = node[symbol]?.constructor;
+  const timeout = 0;
+  if (Agent?.name === "Agent") node[symbol] = new Agent({ connect: { timeout } });
+}
+
+/** A new socket to the engine at `address`, when it is open. */
+async function socketTo(address: string): Promise<WebSocket> {
   const socket = new WebSocket(`ws://${address}/api`);
-  await new Promise((opened, failed) => {
+  await waited("connection", () => new Promise((opened, failed) => {
     socket.onopen = opened;
-    socket.onerror = failed;
-  });
+    socket.onerror = () => failed(new Error(`no connection to the engine at ${address}`));
+  }));
+  return socket;
+}
+
+/** Opens a connection to the engine. Each request gets the engine's first answer to it that is not a `Changed`, in the order of the requests. `closed` runs when the connection closes. */
+export async function connect(address: string, closed = () => {}): Promise<Connection> {
+  const socket = await socketTo(address);
   const waiting: Array<{ answered: (reply: Reply) => void; failed: (error: Error) => void }> = [];
-  socket.onclose = () => waiting.splice(0).forEach(({ failed }) => failed(new Error("the engine closed the connection before it answered")));
+  socket.onclose = () => {
+    closed();
+    waiting.splice(0).forEach(({ failed }) => failed(new Error("the engine closed the connection before it answered")));
+  };
   socket.onmessage = (event) => {
     const data: Reply = JSON.parse(String(event.data));
     if (typeof data === "string" || !("Changed" in data)) waiting.shift()?.answered(data);
   };
   return {
     request: async (message) => {
+      const ask = () => {
+        const reply = new Promise<Reply>((answered, failed) => waiting.push({ answered, failed }));
+        socket.send(JSON.stringify(message));
+        return reply;
+      };
+      if (message === TURN) return ask();
       if (typeof message === "object" && "Send" in message) await beforeCommand();
-      const reply = new Promise<Reply>((answered, failed) => waiting.push({ answered, failed }));
-      socket.send(JSON.stringify(message));
-      return reply;
+      return waited("answer", ask);
     },
     close: () => socket.close(),
   };
@@ -51,6 +90,38 @@ export async function request(address: string, message: Request): Promise<Reply>
   }
 }
 
+/** The connection for the questions of a test to each engine, by its address. It opens at the first question and closes with the engine. */
+const shared = new Map<string, Promise<Connection>>();
+
+function questionsTo(address: string): Promise<Connection> {
+  const known = shared.get(address);
+  if (known) return known;
+  const forget = () => {
+    if (shared.get(address) === open) shared.delete(address);
+  };
+  const open: Promise<Connection> = connect(address, forget);
+  open.catch(forget);
+  shared.set(address, open);
+  return open;
+}
+
+/** Closes the connection for the questions to the engine at `address`, before the engine stops. The next question opens a new one. */
+export function closeQuestions(address: string) {
+  shared.get(address)?.then((connection) => connection.close(), () => undefined);
+  shared.delete(address);
+}
+
+/**
+ * The engine's answer to `message`, which changes nothing, on the connection for the questions of the test. It has each press that came before the question: a press of a page of the test
+ * (`beforeQuestion`), also when the press is still on its way to the engine, and a press of another client that the engine already has (`TURN`).
+ */
+async function question(address: string, message: Request): Promise<Reply> {
+  await beforeQuestion(address);
+  const connection = await questionsTo(address);
+  const [, reply] = await Promise.all([connection.request(TURN), connection.request(message)]);
+  return reply;
+}
+
 /** What a `Picture` and each `Changed` always hold. The other fields of a `Changed` are `null` when they did not change. */
 type Seen = Pick<Picture, "state" | "project" | "library" | "adapters" | "ddp"> & { load: Picture["load"] | null };
 
@@ -60,29 +131,28 @@ type Seen = Pick<Picture, "state" | "project" | "library" | "adapters" | "ddp"> 
  * It waits for these events only: it has no time and no step. It fails when the engine closes the connection, or cannot be reached, before a picture holds.
  */
 export async function pictureWhere(address: string, holds: (picture: Seen) => boolean): Promise<Seen> {
-  const socket = new WebSocket(`ws://${address}/api`);
+  const socket = await socketTo(address);
   try {
-    return await new Promise<Seen>((found, failed) => {
-      socket.onerror = () => failed(new Error(`no connection to the engine at ${address}`));
+    return await waited("answer", () => new Promise<Seen>((found, failed) => {
       socket.onclose = () => failed(new Error("the engine closed the connection before its picture held"));
-      socket.onopen = () => socket.send(JSON.stringify("Subscribe"));
       socket.onmessage = (event) => {
         const reply: Reply = JSON.parse(String(event.data));
         if (typeof reply === "string") return;
         const picture = "Picture" in reply ? reply.Picture : "Changed" in reply ? reply.Changed : undefined;
         if (picture && holds(picture)) found(picture);
       };
-    });
+      socket.send(JSON.stringify("Subscribe"));
+    }));
   } finally {
     socket.close();
   }
 }
 
-/** `message` on the connection `to`, or on a connection of its own to the engine at the address `to`. */
-const ask = (to: string | Connection, message: Request): Promise<Reply> => (typeof to === "string" ? request(to, message) : to.request(message));
+/** The question `message` on the connection `to`, or on the connection for the questions to the engine at the address `to`. */
+const ask = (to: string | Connection, message: Request): Promise<Reply> => (typeof to === "string" ? question(to, message) : to.request(message));
 
-/** Sends one command and answers the engine's reply to it. */
-export const send = (to: string | Connection, command: Command): Promise<Reply> => ask(to, { Send: { command } });
+/** Sends one command and answers the engine's reply to it. At an address, the command has a connection of its own, because its close lets go of a Blackout and of each button that the command holds. */
+export const send = (to: string | Connection, command: Command): Promise<Reply> => (typeof to === "string" ? request(to, { Send: { command } }) : to.request({ Send: { command } }));
 
 /** What the engine answers a `Query`: its picture. */
 export async function query(to: string | Connection): Promise<Picture> {
@@ -106,7 +176,7 @@ type Sent = Extract<Reply, { Sent: unknown }>["Sent"];
 
 /** The debug mode of `output`: the last bytes that it sent, from address 1 of universe `first`. */
 export async function sent(address: string, output: number): Promise<Sent> {
-  const reply = await request(address, { Sent: { output } });
+  const reply = await ask(address, { Sent: { output } });
   if (typeof reply === "string" || !("Sent" in reply)) throw new Error(`a Sent answered ${JSON.stringify(reply)}`);
   return reply.Sent;
 }

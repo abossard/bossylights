@@ -8,13 +8,14 @@ import { randomUUID } from "node:crypto";
 import { closeSync, copyFileSync, existsSync, fstatSync, mkdirSync, openSync, readdirSync, readSync } from "node:fs";
 import { createInterface } from "node:readline";
 import type { OutputKind } from "../ui/src/engine-api.ts";
-import { connect, controls, pictureWhere, query, send, type Connection } from "./api";
+import { closeQuestions, connect, controls, pictureWhere, query, send, type Connection } from "./api";
 import { failureText, type Checked, type Recording, type Rig } from "./checks";
 import { openNetwork, type Network } from "./ddp";
 import { frameLogIn, now, readFrames, timeFrames, untilWritten, type Frame } from "./frames";
 import { programs } from "./programs";
 import { recordRequests } from "./settled";
 import { recordSteps } from "./steps";
+import { waited } from "./waits";
 import { unplugAll } from "./widget";
 
 export { expect } from "@playwright/test";
@@ -115,7 +116,7 @@ function virtualClock(address: string, context: BrowserContext, adapters: string
   const timed = new Map(before);
   const counted = frameCounter(log);
   const run = async (ms: number) => {
-    const reply = await fetch(`http://${address}/test/advance`, { method: "POST", body: String(ms) });
+    const reply = await waited("answer", () => fetch(`http://${address}/test/advance`, { method: "POST", body: String(ms) }));
     if (!reply.ok) throw new Error(`the engine did not advance ${ms} ms: ${await reply.text()}`);
     const { now, outputs }: Advanced = await reply.json();
     /** For each fake device: if it is plugged in, the outputs that sent to it, and the engine time of each frame that they sent, in order. */
@@ -201,6 +202,15 @@ export const newOs2lName = () => `Bossylights-test-${randomUUID()}`;
  */
 export const os2lFlags = (name = newOs2lName()) => ["--os2l", "127.0.0.1:0", "--os2l-name", name];
 
+/** How long the test report waits for the load report of an engine, in milliseconds. An engine that does not answer has no load report, and the test does not fail. */
+const LOAD_MS = 10_000;
+
+/** Gives the load report of the engine at `address` (`GET /load`, A 185) to the test report, if the engine still answers. */
+async function keepLoad(address: string) {
+  const load = await fetch(`http://${address}/load`, { signal: AbortSignal.timeout(LOAD_MS) }).then((answer) => answer.text()).catch(() => undefined);
+  if (load) await base.info().attach("load", { body: load, contentType: "application/json" });
+}
+
 /**
  * Starts the engine program on a show file or with the show locator of a test. It gives the address once the engine has opened the show and read the fixture library, and `stop`.
  * The engine has 8 universes, as the largest rig (Q7). With the real-time clock it listens for VirtualDJ on a free port and announces the name `os2lName`.
@@ -212,15 +222,17 @@ export async function start(program: string, show: string | { locator: string },
     env: { ...process.env, BOSSYLIGHTS_TEST_ADAPTERS: adapters, BOSSYLIGHTS_TEST_BROADCAST: network.broadcast },
   });
   const ended = new Promise((exited) => engine.on("exit", exited));
-  const address = await new Promise<string>((listening, failed) => {
+  const address = await waited("start", () => new Promise<string>((listening, failed) => {
     ended.then((code) => failed(new Error(`the engine ended with code ${code} before it listened`)));
     createInterface({ input: engine.stdout! }).on("line", (line) => {
       const found = /listening on http:\/\/(\S+),/.exec(line);
       if (found) listening(found[1]);
     });
-  });
+  }));
   await pictureWhere(address, ({ library }) => library !== "Reading");
   const stop = async () => {
+    await keepLoad(address);
+    closeQuestions(address);
     engine.kill();
     await ended;
   };
@@ -254,6 +266,19 @@ export const test = base.extend<
   pictures: [process.env.BOSSYLIGHTS_PICTURES === "on", { option: true }],
   /** The Bonjour name that the engine of this test announces for VirtualDJ with the real-time clock (VDJ-OS2L-LINK). Its port is free: the system gives it. */
   os2lName: async ({}, use) => use(newOs2lName()),
+  /** The browser of this worker after its first animation frame. Its graphics process is a new program, and a busy computer starts it late: no press of a test waits for that. */
+  browser: [
+    async ({ browser }, use) => {
+      const context = await browser.newContext();
+      const page = await context.newPage();
+      await page.evaluate(() => new Promise(requestAnimationFrame));
+      // The page closes before its context: a failed test keeps a picture of each page that a context closes.
+      await page.close();
+      await context.close();
+      await use(browser);
+    },
+    { scope: "worker" },
+  ],
   /** The engine program, built one time before the workers start (`programs.ts`). */
   program: [async ({}, use) => use(programs()["bossylights-engine"]), { scope: "worker" }],
   /**

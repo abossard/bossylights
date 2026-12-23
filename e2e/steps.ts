@@ -5,9 +5,13 @@
 import type { BrowserContext, Locator, Page, TestInfo } from "@playwright/test";
 import { sentLevels } from "../ui/src/picture.ts";
 import { onCommand, query, sent } from "./api";
+import { takeWaits, waited, type Waits } from "./waits";
 
-/** One step: its sentence, when it started, its picture (none when the run takes no pictures or its page is closed), and the channels that each output sends and that are not at 0. */
-export type Step = { step: string; time: number; picture?: string; outputs: Array<{ output: number; channels: Record<string, number> }> };
+/**
+ * One step: its sentence, when it started, its picture (none when the run takes no pictures or its page is closed), and the channels that each output sends and that are not at 0.
+ * `until` is the start of the next step, or the end of the test, and `waits` is what the test waited for until then.
+ */
+export type Step = { step: string; time: number; picture?: string; outputs: Array<{ output: number; channels: Record<string, number> }>; until?: number; waits?: Waits };
 
 /**
  * The sentence of each action of the operator, from the name of its control and the value that the action gives.
@@ -61,19 +65,22 @@ function sentence(moves: Move[]): string {
   return sentences.join(". ");
 }
 
-/** The accessible name of the control of `locator`, as the operator reads it. */
-async function nameOf(locator: Locator): Promise<string> {
+/** The accessible name of the control of `locator`, as the operator reads it, or `unnamed` for a control with no name. It waits for a control that is not on the page yet, as the action on it does. */
+async function nameOf(locator: Locator, unnamed = String(locator)): Promise<string> {
   const line = (await locator.ariaSnapshot().catch(() => "")).split("\n")[0];
   // A name with a colon is in single quotes, and a single quote in it is doubled.
   const name = /^- '?[\w-]+ ("(?:[^"\\]|\\.)*")/.exec(line.startsWith("- '") ? line.replaceAll("''", "'") : line)?.[1];
-  return name ? (JSON.parse(name) as string) : String(locator);
+  return name ? (JSON.parse(name) as string) : unnamed;
 }
 
+/**
+ * The name of the control of `locator` now, or `gone` when it is not on the page. An action can remove its control, and a wait for that control has no end.
+ * So one read takes the last of the head of the page and the control. The head is always there, is before each control and has no name.
+ */
+const nameNow = (locator: Locator, gone: string): Promise<string> => nameOf(locator.page().locator("head").or(locator).last(), gone);
+
 /** The name of the control that has the focus on `page`. */
-async function focused(page?: Page): Promise<string> {
-  const control = page?.locator("*:focus");
-  return control && (await control.count()) === 1 ? nameOf(control) : "the page";
-}
+const focused = (page?: Page): Promise<string> => (page ? nameNow(page.locator("*:focus"), "the page") : Promise.resolve("the page"));
 
 /** The value that an action gives: a text, a key, an option, or the name of a target control. */
 async function valueOf(arg: unknown): Promise<string> {
@@ -115,22 +122,22 @@ function watched<T extends object>(actor: T, watch: Watch, page?: Page): T {
           const move = await moveOf(target, name, args, page);
           await watch.end();
           watch.start([move], page);
-          return value.apply(target, args);
+          return waited("browser", () => value.apply(target, args));
         };
       if (name === "evaluate")
         return async (...args: unknown[]) => {
           await watch.end();
-          const result: unknown = await value.apply(target, args);
+          const result: unknown = await waited("browser", () => value.apply(target, args));
           if (result !== undefined) return result;
           const events = await sentEvents(page);
           if (events.length === 0) return result;
-          const control = apiName(target) === "Locator" ? await nameOf(target as Locator) : "the page";
+          const control = apiName(target) === "Locator" ? await nameNow(target as Locator, String(target)) : "the page";
           watch.start(events.map(({ type, value, time }) => ({ action: type, control, value, time })), page);
           return result;
         };
       return (...args: unknown[]) => {
         const result: unknown = value.apply(target, args);
-        return result instanceof Promise ? result.then(own) : own(result);
+        return result instanceof Promise ? waited("browser", () => result).then(own) : own(result);
       };
     },
   });
@@ -175,17 +182,25 @@ export async function recordSteps(context: BrowserContext, engine: string, testI
     }
     steps.push({ step: sentence(moves), time, picture, outputs: await outputs(engine) });
   };
+  /** Ends the wait of the last step now, and gives this time. */
+  const waitEnds = () => {
+    const now = Date.now();
+    const waits = takeWaits();
+    if (steps.length > 0) Object.assign(steps.at(-1)!, { until: now, waits });
+    return now;
+  };
   onCommand(keep);
   return {
     context: watched(context, {
       end: keep,
       start: (moves, page) => {
-        open = { moves, time: Date.now(), page };
+        open = { moves, time: waitEnds(), page };
       },
     }),
     end: async () => {
       onCommand(async () => {});
       await keep();
+      waitEnds();
       return steps;
     },
   };

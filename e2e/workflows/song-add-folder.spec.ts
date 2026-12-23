@@ -437,8 +437,9 @@ async function checkPlaces(page: Page, rig: { engine: string; clock: Clock }, pl
 
 /** The part Open song shows no bar and no beat: its element Bar . Beat is not there, or it has no bar and beat. */
 async function expectNoBarBeat(page: Page, where: string) {
-  const element = barBeatOf(page);
-  expect((await element.count()) === 0 || !/\d\.\d/.test(await element.innerText()), `the part Open song shows no bar and no beat ${where}`).toBe(true);
+  // One read: an element that goes between two reads would stop the test.
+  const shown = await barBeatOf(page).allInnerTexts();
+  expect(shown.every((text) => !/\d\.\d/.test(text)), `the part Open song shows no bar and no beat ${where}`).toBe(true);
 }
 
 /** The load that the engine reports for the Playhead (A 173, A 184): the count of the frames in which the Playhead ran, from its `Summary`. */

@@ -647,6 +647,8 @@ test("the bar holds Blackout, the layout buttons, Release and the Grand Master, 
       const name = nextNumber([...BAR, ...stored.map((each) => each.name)]);
       await plus.click();
       stored.push({ name, views: from });
+      // The new button moves the other buttons of the bar, so no check reads their places before it shows.
+      await expect(buttonOf(name), `the button + adds the layout button ${name}`).toHaveCount(1);
     };
 
     // The operator sets the Mover to full in Programmer. Then the operator adds a layout from the layout Programmer, from the layout Stage and from the layout Show with "+".

@@ -402,8 +402,8 @@ test("the list Running shows each cue stack that plays, also from another page o
   await execute.getByRole("tab", { name: "Page 1", exact: true }).click();
   await expect(faderOf(page, "Cue stack 2")).toHaveAttribute("aria-valuenow", "0");
 
-  // The desk opens a copy of the show file that holds the solo group in a new engine. No cue stack plays, and the output is at the home values.
-  await afterFile(show, () => readFileSync(show, "utf8").includes(`"${SOLO_GROUP}"`)).toBe(true);
+  // The desk opens a copy of the show file that holds the solo group of Cue stack 1 and of Cue stack 2 in a new engine. No cue stack plays, and the output is at the home values.
+  await afterFile(show, () => readFileSync(show, "utf8").split(`"${SOLO_GROUP}"`).length - 1).toBe(2);
   const copy = testInfo.outputPath("reopened.bossylights");
   copyFileSync(show, copy);
   const again = await reopen(copy);

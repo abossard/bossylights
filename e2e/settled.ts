@@ -6,8 +6,9 @@ import { expect, type BrowserContext, type Page } from "@playwright/test";
 import { EventEmitter } from "node:events";
 import { watch } from "node:fs";
 import { dirname } from "node:path";
-import { pictureWhere, query } from "./api";
+import { onQuestion, pictureWhere, query } from "./api";
 import { untilWritten } from "./frames";
+import { waited } from "./waits";
 
 /** The page after `recordRequests`: the requests that it sent to the engine and that have no answer yet, and the checks that wait for the next message. */
 type Own = {
@@ -18,6 +19,44 @@ type Own = {
 /** The pages of the test that are open now, in each browser context that `recordRequests` served. */
 const desks = new Set<Page>();
 
+/** Each page with a connection to an engine: the address of the engine, and how many requests of the page it has not answered. */
+const asked = new Map<Page, { engine: string; open: number }>();
+/** The event `answer`: a page has fewer requests with no answer. */
+const answers = new EventEmitter();
+const allAnswered = (engine: string) => [...asked.values()].every((page) => page.engine !== engine || page.open === 0);
+// A question on the connection of the test can be faster than a press of a page. So it waits until the engine answered each request of the pages: in virtual time the picture then has each press.
+onQuestion(async (engine) => {
+  if (!allAnswered(engine)) await waited("answer", () => untilEmitted(answers, "answer", () => allAnswered(engine)));
+});
+
+/**
+ * Keeps `asked` for `page`. It counts the messages on the wire, as the browser tells them to this process: a sent message comes before the end of the press.
+ * So a test that holds an answer back from its page does not hold back a question.
+ */
+function countRequests(page: Page) {
+  const forget = () => {
+    asked.delete(page);
+    answers.emit("answer");
+  };
+  page.on("websocket", (socket) => {
+    const { host: engine, pathname } = new URL(socket.url());
+    if (!pathname.endsWith("/api")) return;
+    const own = { engine, open: 0 };
+    asked.set(page, own);
+    socket.on("framesent", ({ payload }) => {
+      if (String(payload) !== '"Subscribe"') own.open += 1;
+    });
+    socket.on("framereceived", ({ payload }) => {
+      if (/^\{"(?:Picture|Changed|Health)"/.test(String(payload)) || own.open === 0) return;
+      own.open -= 1;
+      answers.emit("answer");
+    });
+    socket.on("close", () => asked.get(page) === own && forget());
+  });
+  page.on("framenavigated", (frame) => frame === page.mainFrame() && forget());
+  page.on("close", forget);
+}
+
 /**
  * Keeps, in each page of `context`, the requests that the page sent to the engine, and the answers of the engine.
  * The page opens one connection to the engine at the path `/api`. The engine answers each request of it in order. A `Picture`, a `Changed` and a `Health` are no answers (`ui/src/engine.ts`).
@@ -26,6 +65,7 @@ export async function recordRequests(context: BrowserContext) {
   const add = (page: Page) => {
     desks.add(page);
     page.on("close", () => desks.delete(page));
+    countRequests(page);
   };
   context.pages().forEach(add);
   context.on("page", add);
@@ -307,14 +347,14 @@ function changesIn(folder: string): EventEmitter {
  * It has no time and no loop. A `holds` that throws is false: the file is not there yet.
  */
 export function untilFolder(folder: string, holds: () => boolean): Promise<void> {
-  return untilEmitted(changesIn(folder), "change", () => {
+  return waited("file", () => untilEmitted(changesIn(folder), "change", () => {
     try {
       return holds();
     } catch {
       // The file is not there yet, or not complete: the next change is the next event.
       return false;
     }
-  });
+  }));
 }
 
 /**
