@@ -110,6 +110,7 @@ export function Fader(props: FaderProps) {
         tabindex={0}
         aria-label={props.label}
         aria-orientation="vertical"
+        data-learn={props.learn}
         {...offSays(props.off, reason)}
         aria-valuemin={0}
         aria-valuemax={props.most}

@@ -185,9 +185,17 @@ pub enum LookCommand {
     RemoveLayout {
         name: crate::Text,
     },
-    /// The press on the button of the cue stack `look` goes down.
+    MapControl(crate::Mapping),
+    UnmapControl {
+        profile: crate::Text,
+        control: crate::Text,
+        shift: bool,
+    },
+    /// The press on the button of the cue stack `look` goes down, with `press` in place of the
+    /// setting "Press" of the button.
     PressButton {
         look: u16,
+        press: Option<crate::Press>,
     },
     /// The press on the button of the cue stack `look` comes up.
     ReleaseButton {

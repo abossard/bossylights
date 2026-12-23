@@ -118,7 +118,8 @@ impl<'de> Deserialize<'de> for Members {
 
 /// The members of a group as a client sends them: a list that fits, or one of more than
 /// [`Members::MOST`], refused at set group.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[serde(untagged)]
 #[expect(
     clippy::large_enum_variant,
     reason = "no heap in a client's command: the members travel in place (`Members::MOST` says why)"
@@ -267,7 +268,7 @@ pub enum PatchCommand {
 
 /// How many pixels a generic strip has, or a row or a column of a pixel panel: 1 or more.
 /// 0 does not parse.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(try_from = "u16")]
 #[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(type = "number"))]
 pub struct Pixels(u16);

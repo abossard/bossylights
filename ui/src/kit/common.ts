@@ -76,6 +76,8 @@ export interface Pressable {
   off?: Off;
   /** A hardware control is mapped to it: a 9 px paper square in its corner. */
   mapped?: boolean;
+  /** What Learn gives to a control of the MIDI controller, as a text that the kit only keeps on the control. */
+  learn?: string;
 }
 
 /** Why a control is off: its own words, or `by`, the id of a line outside it that says why. */

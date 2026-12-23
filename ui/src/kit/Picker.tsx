@@ -7,6 +7,8 @@ export interface PickOption {
   sub?: string;
   /** Why this one cannot be picked. */
   off?: string;
+  /** As `learn` of a control, for this option. */
+  learn?: string;
   /** Something behind it has trouble: a red mark. */
   marked?: boolean;
   /** What it looks like, drawn above its name: a gobo, a slot of a colour wheel (`Disc`), an effect (`Preview`), a model. Pictures show it, cards and segments too where it is given. */
@@ -120,6 +122,7 @@ function Group(props: Inner) {
                 ref={(el) => createEffect(() => tabs() && option.name === props.picked && keepInStrip(el))}
                 aria-disabled={isOpen(option) ? undefined : "true"}
                 aria-describedby={describedBy(option, at())}
+                data-learn={option.learn}
                 onPointerDown={(e) => isOpen(option) && props.fires === "down" && e.button === 0 && props.onPick(option.name)}
                 // A click with no pointer behind it (detail 0) is Enter or Space.
                 onClick={(e) => isOpen(option) && (props.fires !== "down" || e.detail === 0) && props.onPick(option.name)}

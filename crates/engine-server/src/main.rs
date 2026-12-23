@@ -20,6 +20,11 @@
 //! `--os2l-name <name>` give another address and another name: a port 0 is a free port. In
 //! virtual time no code opens a socket, and the two flags change nothing.
 //!
+//! With `--midi` the engine opens the MIDI controller that it knows (`midi::Ports`). Without it,
+//! no code opens a MIDI port. An end-to-end test has a MIDI port of its own. With
+//! `--midi-profiles <folder>` a MIDI profile in the folder, a JSON file as those in
+//! `crates/midi/profiles`, replaces the built-in profile with its name.
+//!
 //! A debug build started with `--clock virtual` runs the engine in virtual time
 //! (`clock.rs` of the library): no engine frame comes unless a command or the debug route
 //! `POST /test/advance` asks for it.
@@ -42,7 +47,7 @@ use std::time::{Duration, Instant};
 #[path = "report_line.rs"]
 mod report_line;
 
-const USAGE: &str = "usage: bossylights-engine [--listen 127.0.0.1:7744] [--universes 8] [--fixtures <folder>] [--show <file> | --show-locator <file>] [--os2l 0.0.0.0:9996] [--os2l-name Bossylights]";
+const USAGE: &str = "usage: bossylights-engine [--listen 127.0.0.1:7744] [--universes 8] [--fixtures <folder>] [--show <file> | --show-locator <file>] [--os2l 0.0.0.0:9996] [--os2l-name Bossylights] [--midi] [--midi-profiles <folder>]";
 /// The flag only a debug build knows.
 #[cfg(debug_assertions)]
 const DEBUG_USAGE: &str = " [--clock virtual]";
@@ -65,6 +70,9 @@ struct Settings {
     /// Where VirtualDJ connects, and the name that the Bonjour service has.
     os2l: SocketAddr,
     os2l_name: String,
+    midi: bool,
+    /// The folder of the MIDI profiles of the operator.
+    midi_profiles: Option<PathBuf>,
     /// A debug build only: the engine runs in virtual time.
     #[cfg(debug_assertions)]
     virtual_time: bool,
@@ -117,13 +125,14 @@ async fn run(settings: Settings) {
         settings.universes.count()
     );
     // On the heap: in a debug build the future of the server is large.
-    let mut engine = Box::pin(engine_server::serve_on(
+    let mut engine = Box::pin(engine_server::serve_with(
         listener,
         engine,
         sender,
         clock,
         settings.fixtures,
         settings.show,
+        midi::Ports::new(settings.midi, settings.midi_profiles),
     ))
     .await
     .unwrap_or_else(|error| {
@@ -233,11 +242,17 @@ fn settings(args: &[String]) -> Result<Settings, String> {
         show: None,
         os2l: SocketAddr::from((Ipv4Addr::UNSPECIFIED, PORT)),
         os2l_name: NAME.to_owned(),
+        midi: false,
+        midi_profiles: None,
         #[cfg(debug_assertions)]
         virtual_time: false,
     };
     let mut args = args.iter();
     while let Some(flag) = args.next() {
+        if flag == "--midi" {
+            settings.midi = true;
+            continue;
+        }
         let value = args.next().ok_or(format!("{flag} needs a value"))?;
         match flag.as_str() {
             "--listen" => {
@@ -264,6 +279,7 @@ fn settings(args: &[String]) -> Result<Settings, String> {
                     .parse()
                     .map_err(|_| format!("not an address: {value}"))?;
             }
+            "--midi-profiles" => settings.midi_profiles = Some(PathBuf::from(value)),
             "--os2l-name" => settings.os2l_name.clone_from(value),
             #[cfg(debug_assertions)]
             "--clock" => {

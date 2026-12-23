@@ -1,17 +1,19 @@
-import { type ChildProcess, spawn } from "node:child_process";
+import { spawn } from "node:child_process";
 import { createHash } from "node:crypto";
 import { createSocket } from "node:dgram";
 import { EventEmitter } from "node:events";
-import { existsSync, mkdtempSync, readdirSync, readFileSync, watch } from "node:fs";
+import { mkdtempSync, readdirSync, readFileSync } from "node:fs";
 import { createServer } from "node:http";
 import type { Socket } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { Command, Reply } from "../ui/src/engine-api.ts";
 import { query, send } from "./api";
+import { LEDS } from "./controller";
 import { expect, test } from "./engine";
 import { useLayout } from "./layout";
-import { afterEmitted } from "./settled";
+import { afterEmitted, afterFrames } from "./settled";
+import { openTrace } from "./trace";
 
 // docs/history/process/plans/506.md part 6. Each test has its own engine. The checks read only the lines of
 // this test's output, fixture, cue stack and play.
@@ -61,37 +63,15 @@ async function connection(engine: string) {
 }
 
 test("the trace writes the press of a cue stack button, Blackout and an output that goes away, in this order", { tag: ["@f-trace", "@STEP-REMOVE"] }, async ({ page, engine }) => {
-  const folder = mkdtempSync(join(tmpdir(), "trace-"));
-  // One watch of the trace folder for each wait of the test: it starts before the trace, so each line that the trace writes is a change of it.
-  // A new watch for each wait can miss a line that comes before its stream starts (`changesIn` of `settled.ts`).
-  const changes = new EventEmitter();
-  const watching = watch(folder, { recursive: true }, () => changes.emit("change"));
-  const trace: ChildProcess = spawn(process.execPath, ["scripts/trace-run.mjs", "--engine", engine], {
-    env: { ...process.env, BOSSYLIGHTS_DATA_DIR: folder },
-    stdio: "ignore",
-  });
-  const ended = new Promise<number | null>((done) => trace.on("exit", done));
-  const file = () => {
-    if (!existsSync(join(folder, "traces"))) return undefined;
-    const files = readdirSync(join(folder, "traces"), { withFileTypes: true }).filter((f) => f.isFile());
-    return files.length === 1 ? join(folder, "traces", files[0].name) : undefined;
-  };
-  const lines = () => {
-    const written = file();
-    return written ? readFileSync(written, "utf8").split("\n").filter(Boolean) : [];
-  };
-  // Each order check looks for its line after the line of the step before it.
-  const index = (pattern: RegExp, after = -1) => lines().findIndex((line, at) => at > after && pattern.test(line));
-  const written = async (pattern: RegExp, after = -1) => {
-    await afterEmitted(changes, "change", () => index(pattern, after), String(pattern)).toBeGreaterThan(after);
-    return index(pattern, after);
-  };
+  const trace = openTrace(engine);
+  const { lines, written } = trace;
 
   const udp = createSocket("udp4");
   let bytes: number[] = [];
   udp.on("message", (packet) => { bytes = [...packet.subarray(10 + address - 1, 10 + address + 2)]; }); // DDP has a ten-byte header.
   await new Promise<void>((bound) => udp.bind(0, "127.0.0.1", bound));
   let fixture: number | undefined;
+  let ended: number | null = null;
   try {
     // Step 0: the first line says what the trace cannot see; then the start picture.
     await written(/ start engine=/);
@@ -161,12 +141,42 @@ test("the trace writes the press of a cue stack button, Blackout and an output t
       await send(engine, { RemoveOutput: { output } });
     } finally {
       udp.close();
-      watching.close();
-      trace.kill("SIGINT");
+      ended = await trace.stop();
     }
   }
-  expect(await ended).toBe(0);
+  expect(ended).toBe(0);
   expect(lines().at(-1)).toMatch(/ end stopped$/);
+});
+
+test.describe("with the real-time clock", () => {
+  test.use({ clockMode: "real" });
+
+  // In virtual time the test of the controller (`exec-grid.spec.ts`) checks the exact number of the first DMX frame. In real time a frame at the device has no number.
+  // Thus the number in the trace is after the engine frame before the move, and not after the engine frame of an answer that comes later.
+  test("the trace follows a move of the fader 9 of the APC mini mk2 to the DMX output", { tag: ["@f-trace", "@APC-MINI"] }, async ({ engine, network, frames, midi }) => {
+    const device = await network.plug("Strip");
+    const expectBytes = (bytes: number[]) => afterFrames(frames.log, () => device.last()?.channels.slice(address - 1, address + 2)).toEqual(bytes);
+    await accepted(engine, { SetOutput: { output, kind: { Ddp: { address: device.address, color: "Rgb" } }, universes: { first: universe, count: 1 }, rate: "30" } });
+    const fixture = await patched(engine, { PatchStrip: { name: "Trace pixel", pixels: 1, color: "Rgb", at: { universe, address } } });
+    expect(await send(engine, { SetColour: { target: { Fixture: { fixture } }, red: 65535, green: 0, blue: 0 } })).toHaveProperty("Grabbed");
+    await expectBytes([255, 0, 0]);
+    const controller = await midi.plug();
+    await afterEmitted(controller.leds, "led", controller.told).toBe(LEDS);
+    const trace = openTrace(engine);
+    try {
+      await trace.written(/ start engine=/);
+      const before = (await query(engine)).state.frame;
+      // From the top the fader sends 126 first and never 127.
+      controller.move(9, 126, 64);
+      await expectBytes([129, 0, 0]);
+      const at = await trace.written(/ midi in b03840 /);
+      const dmx = / midi in b03840 control="Fader 9" command=SetMaster\(level=129\) dmx=(\d+)$/.exec(trace.lines()[at])?.[1];
+      expect(Number(dmx), trace.lines()[at]).toBeGreaterThan(before);
+      expect(Number(dmx), trace.lines()[at]).toBeLessThanOrEqual((await query(engine)).state.frame);
+    } finally {
+      expect(await trace.stop()).toBe(0);
+    }
+  });
 });
 
 // #455: with no version check, a socket of another program can answer. Its message that is not JSON

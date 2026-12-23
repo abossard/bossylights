@@ -4,9 +4,10 @@
 
 mod common;
 
-use common::{answer, connect, send};
+use common::{connect, send};
 use engine::Engine;
 use engine_core::Universes;
+use futures_util::StreamExt;
 use serde_json::{Value, json};
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -33,7 +34,8 @@ async fn threads(folder: PathBuf) -> (u64, Value) {
     let mut socket = connect(address).await;
     send(&mut socket, &json!("Subscribe")).await;
     let library = loop {
-        let reply = answer(&mut socket).await;
+        let message = socket.next().await.unwrap().unwrap();
+        let reply: Value = serde_json::from_str(message.to_text().unwrap()).unwrap();
         let picture = reply.get("Picture").or_else(|| reply.get("Changed"));
         if let Some(picture) = picture
             && picture["library"] != json!("Reading")

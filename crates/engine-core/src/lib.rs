@@ -54,10 +54,10 @@ mod show;
 pub use api::{
     Button, ButtonDown, ButtonUp, CellControl, ChaseOrder, Cue, CueColour, CueEntry, CueGroupEntry,
     CuePosition, CueValues, Definition, ExecuteControl, HeldLight, HeldPress, LONG_PRESS,
-    LayoutViews, LookChaseOrder, LookColour, LookFadeOut, LookPriority, LookSoloGroup, LookSpeed,
-    LookTimeUnit, LookTiming, OutOfRange, PageSize, Palette, Pattern, Percent, Period, Playback,
-    Press, Real, Regions, Repeat, SavedLook, Speed, StackTiming, StoredLayout, Swatches, TimeUnit,
-    Use, View, WaveTarget,
+    LayoutViews, Level, LookChaseOrder, LookColour, LookFadeOut, LookPriority, LookSoloGroup,
+    LookSpeed, LookTimeUnit, LookTiming, Mapping, MappingAction, OutOfRange, PageSize, Palette,
+    Pattern, Percent, Period, Playback, Press, ReadyLed, Real, Regions, Repeat, RunningLed,
+    SavedLook, Speed, StackTiming, StoredLayout, Swatches, TimeUnit, Use, View, WaveTarget,
 };
 pub use channel::{
     ADDRESSES, AtPress, CHANNELS, Channel, ChannelLevel, ChannelNumbers, ChannelSet, Channels,
@@ -305,6 +305,11 @@ impl State {
         self.plays.takes_plan(play)
     }
 
+    /// The tempo and the place in the beat, as the picture shows them.
+    pub fn tempo(&self) -> Reading {
+        self.clock.reading()
+    }
+
     /// The settled beat count now.
     pub fn beat_now(&self) -> BeatTime {
         self.clock.beat_at(self.clock.at())
@@ -467,8 +472,9 @@ pub enum RecordOption {
 /// What a client may send: the closed list, numbers as sent. The engine front checks it
 /// against the project ([`Project::update`]); only that makes an [`EngineCommand`].
 /// No heap: `Patch` carries its four names in place, `SetGroup` its members, `SetOptions`
-/// its home values. Moved once per request, off the tick thread.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize)]
+/// its home values. Moved once per request, off the tick thread. The trace of a MIDI
+/// controller writes it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 #[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub enum Command {
@@ -889,12 +895,27 @@ pub enum Command {
         #[cfg_attr(feature = "ts", ts(type = "string"))]
         name: Text,
     },
+    /// Store the mapping (Q37): it replaces the one of the same control, with Shift or without.
+    /// Refused while Execute is locked.
+    MapControl(Mapping),
+    /// Take the mapping of `control` of the MIDI profile `profile` out, the one with Shift or the
+    /// one without. The control has its default function again. Refused while Execute is locked.
+    UnmapControl {
+        #[cfg_attr(feature = "ts", ts(type = "string"))]
+        profile: Text,
+        #[cfg_attr(feature = "ts", ts(type = "string"))]
+        control: Text,
+        shift: bool,
+    },
     /// The press on the button of the cue stack `look` goes down, and the connection holds
     /// the button until its `ReleaseButton`. The settings "Press" and "Held press" of the
     /// button give what it does ([`Press::down`]): answered `Started` with its play when it
     /// starts the cue stack. A press of 350 ms or more is a long press, on the clock of the
     /// engine (A 35, A 42).
     PressButton { look: u16 },
+    /// As `PressButton`, with `press` in place of the setting "Press" of the button: the press
+    /// on a control of the MIDI controller with a mapping (Q37).
+    PressMapping { look: u16, press: Press },
     /// The press on the button of the cue stack `look` that this connection holds comes up
     /// ([`Press::up`]). Nothing happens when it holds no press on that button.
     ReleaseButton { look: u16 },
@@ -1076,6 +1097,8 @@ impl Command {
             | Self::StoreLayout(_)
             | Self::RenameLayout { .. }
             | Self::RemoveLayout { .. }
+            | Self::MapControl(_)
+            | Self::UnmapControl { .. }
             | Self::SetOtherEnd { .. }
             | Self::SetInternalTempo { .. }
             | Self::SetTempoSource { .. }
@@ -1108,6 +1131,7 @@ impl Command {
             | Self::LockExecute { .. }
             | Self::SetRecordOption { .. }
             | Self::PressButton { .. }
+            | Self::PressMapping { .. }
             | Self::ReleaseButton { .. }
             | Self::SetFader { .. }
             | Self::StartLook { .. }

@@ -1047,6 +1047,16 @@ impl Base {
             LookCommand::RemoveLayout { name } => Change::Layout {
                 looks: self.unlocked()?.without_layout(&name),
             },
+            LookCommand::MapControl(mapping) => Change::Layout {
+                looks: self.unlocked()?.with_mapping(mapping, &self.patch)?,
+            },
+            LookCommand::UnmapControl {
+                profile,
+                control,
+                shift,
+            } => Change::Layout {
+                looks: self.unlocked()?.without_mapping(&profile, &control, shift),
+            },
             LookCommand::StartLook {
                 look,
                 when,
@@ -1068,13 +1078,13 @@ impl Base {
                     level,
                 }
             }
-            LookCommand::PressButton { look } => {
+            LookCommand::PressButton { look, press } => {
                 let button = self.looks.button(look).ok_or(Refusal::NoSuchLook)?;
                 Change::PressButton {
                     look,
                     priority: self.looks.priority(look),
                     plan: self.looks.plan(look)?,
-                    press: button.press,
+                    press: press.unwrap_or(button.press),
                     held: button.held,
                     start: button.start,
                 }

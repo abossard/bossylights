@@ -5,12 +5,13 @@
 //! start() --> thread "adapters": how many the system lists, each LOOK_EVERY ------> watch<u8>
 //!         --> thread "ddp": the devices that answer a query, each ASK_AGAIN -----> watch<[SocketAddrV4]>
 //!                                                                                  --> each picture
-//!         the audio hashes, the Song list, the open song and Play again come from a request, not from a thread
+//!         the audio hashes, the Song list, the open song, Play again and the place of the MIDI controller come from a request, not from a thread
 //! ```
 //!
 //! Neither the tick thread nor the API thread asks the system for its ports or the network
 //! for its devices. A thread stops when no picture reads what it finds any more.
 
+use crate::controller::Place;
 use crate::played::Played;
 use measure::Summary;
 use std::net::SocketAddrV4;
@@ -44,6 +45,8 @@ pub(crate) struct Found {
     pub open: watch::Receiver<Option<u32>>,
     /// What Play again starts. A request changes it (`played.rs`).
     pub offer: watch::Receiver<Option<Arc<Played>>>,
+    /// What the MIDI controller mirrors. A request and the controller change it (`controller.rs`).
+    pub place: watch::Receiver<Place>,
 }
 
 /// Starts both threads. A thread that cannot start finds nothing.
@@ -52,12 +55,14 @@ pub(crate) fn start(
     songs: watch::Receiver<Arc<[show_file::Song]>>,
     open: watch::Receiver<Option<u32>>,
     offer: watch::Receiver<Option<Arc<Played>>>,
+    place: watch::Receiver<Place>,
 ) -> Found {
     Found {
         load,
         songs,
         open,
         offer,
+        place,
         adapters: look("adapters", LOOK_EVERY, 0, outputs::dmx_usb_pro::found),
         ddp: look("ddp", ASK_AGAIN, Arc::from([]), || {
             outputs::ddp::found().into()

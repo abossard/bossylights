@@ -160,6 +160,17 @@ const healthLines = (h) => [
   ...(h.missed > 0 ? [`health missed=${h.missed} events`] : []),
 ];
 
+/** A message between the MIDI controller and the engine: `dmx` is the first engine frame that has the command. */
+function midi(event) {
+  const bytes = (message) => message.map((byte) => byte.toString(16).padStart(2, "0")).join("");
+  if (event.MidiIn) {
+    const { message, control, commands, frame } = event.MidiIn;
+    return `midi in ${bytes(message)} control=${quote(control)} command=${commands.map(word).join(",") || "-"} dmx=${frame ?? "-"}`;
+  }
+  if (event.MidiOut) return `midi out ${bytes(event.MidiOut.message)} control=${quote(event.MidiOut.control)}`;
+  return `midi missed=${event.MidiMissed} messages`;
+}
+
 /**
  * One step of the session: the state and an event in, the next state, the lines to write and
  * the act out. An event is `"open"`, a message of the engine, `"close"`, `"deadline"` (10 s after the
@@ -191,6 +202,7 @@ export function step(state, event, time) {
     const at = (text) => `${time} frame=${last.frame} ${text}`;
     return { state: { ...state, last }, lines: changes(state.last, last, event.Changed.channels, event.Changed.lights).map(at), act: null };
   }
+  if ((event?.MidiIn || event?.MidiOut || event?.MidiMissed) && state.name === "tracing") return { state, lines: [line(midi(event))], act: null };
   if (event?.Health && known) return { state, lines: healthLines(event.Health).map(line), act: null };
   return stay;
 }

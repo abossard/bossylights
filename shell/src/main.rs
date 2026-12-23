@@ -99,7 +99,8 @@ fn main() {
     let mut app = builder
         .setup(move |app| {
             // Before the window is built: it shows the engine found or started here.
-            let args = engine_args(address, shelf(app).as_deref(), data(app).as_deref());
+            let shelf = shelf(app);
+            let args = engine_args(address, shelf.as_deref(), data(app).as_deref(), midi(start));
             let mut keeper = Keeper::new(address, args);
             keeper.meet();
             eprintln!("bossylights: {}", window_engine(address, &keeper.engine));
@@ -326,6 +327,16 @@ fn start() -> Start {
         return Start::Test;
     }
     Start::Person
+}
+
+/// Whether the engine may open a MIDI controller. A test gives a data folder or hides the window,
+/// and never opens a real controller. A release build reads neither.
+fn midi(start: Start) -> bool {
+    #[cfg(debug_assertions)]
+    if std::env::var_os("BOSSYLIGHTS_DATA_DIR").is_some() {
+        return false;
+    }
+    start == Start::Person
 }
 
 /// The lock that keeps one window per engine. It goes with the process, however it ends.
@@ -640,13 +651,22 @@ fn start_engine(args: &[OsString]) -> Option<Child> {
 
 /// What the shell starts the engine with. Without a shelf the engine reads no fixtures; without
 /// a data folder it keeps no show. A calculation.
-fn engine_args(address: SocketAddr, shelf: Option<&Path>, data: Option<&Path>) -> Vec<OsString> {
+fn engine_args(
+    address: SocketAddr,
+    shelf: Option<&Path>,
+    data: Option<&Path>,
+    midi: bool,
+) -> Vec<OsString> {
     let mut args: Vec<OsString> = vec!["--listen".into(), address.to_string().into()];
     if let Some(shelf) = shelf {
         args.extend(["--fixtures".into(), shelf.into()]);
     }
     if let Some(data) = data {
         args.extend(["--show-locator".into(), data.join("show-location").into()]);
+        args.extend(["--midi-profiles".into(), data.join("midi-profiles").into()]);
+    }
+    if midi {
+        args.push("--midi".into());
     }
     args
 }

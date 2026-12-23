@@ -8,7 +8,7 @@ import { framePeriod, query, request, send, sent } from "../api";
 import { expectPlace, showTab } from "../cue-stacks";
 import { LAYOUTS, barControls, barOf, expectDeskEdge, expectLamp, expectStatusColour, showLayout, toolsOf, useLayout } from "../layout";
 import { plugWidget } from "../widget";
-import { afterEmitted, afterRequests, loadedAgain, settled, untilPage } from "../settled";
+import { afterEmitted, afterRequests, failsAtNextPicture, loadedAgain, settled, untilPage } from "../settled";
 
 /** The event `fault`: a page threw an error, or a connection of a desk closed. A test that waits for a desk reads the desk after the page changes, and after this event. */
 const faults = new EventEmitter();
@@ -1304,16 +1304,6 @@ test("a fault in Running or in Outputs shows in that view only: a press in Execu
   await expectExecute("Page 1");
   expect(loads, "the page did not load again").toBe(0);
 });
-
-/** The page fails when it shows the next picture, as after a fault in the code of the desk. The command changes no value: the engine runs 1 frame for it and sends the next picture. */
-async function failsAtNextPicture(page: Page, engine: string) {
-  await statusOf(page).evaluate((line) => {
-    line.setAttribute = () => {
-      throw new Error("the status line fails");
-    };
-  });
-  await accepts(engine, { ReleaseChannel: { channel: { universe: 8, address: 512 } } });
-}
 
 /** The page shows a picture of the engine. */
 const expectPicture = (page: Page) => expect(statusOf(page)).toHaveAttribute("data-frame", /^\d+$/);

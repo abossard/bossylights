@@ -27,6 +27,8 @@
 //! | `{"PerformSong": {"on": ...}}` | `"Accepted"`: PERFORM turns `on` or off. The Playhead of the open song holds at its place, and the show of the song keeps its cue there. While PERFORM is on, Play, Pause and Jump are refused (SONG-PERFORM). `{"Refused": {"reason": "NotACommand"}}` while no song is open |
 //! | `{"PlayAgain": {}}` | `"Accepted"`: the cue stacks in `play_again` of the picture start again, with their active cue, the level of their fader and the Grand Master of the time when the engine ended without a normal `Stop` (A 213). `{"Refused": {"reason": "NotACommand"}}` while there are none |
 //! | `{"ClosePlayAgain": {}}` | `"Accepted"`: nothing starts, and `play_again` of the picture is empty. So it is after a start of a cue stack, Play of a song, a change of show and `Stop` |
+//! | `{"ShowPlace": {"layout": ..., "page": ..., "turn": ...}}` | `"Accepted"`: the desk shows this layout and this page of Execute, and the MIDI controller mirrors them. `turn` is the one of the picture that the desk shows: with an older one the place does not change, because a later press on the controller won. The picture has both in `controller` with the name of the controller, `None` while none has its cable, and `turn`, which goes up each time that the controller shows another page: the desk then shows `page` |
+//! | `{"Learn": {"action": ...}}` | `"Accepted"`: the next key, pad or fader of the MIDI controller that fits gets this function with `MapControl`, and that press or move does nothing else. `null` ends the wait, and so does the end of the connection. The picture has the function in `controller` while the engine waits, and each mapping in `mappings`. Refused with `Locked` while Execute is locked, with `TooManyMappings` when the show has the most mappings, and with `Stale` for another show |
 //! | anything else | `{"Refused": {"reason": "NotACommand"}}` |
 
 #![cfg_attr(not(any(test, feature = "ts")), no_std)] // the TypeScript types may use std
@@ -44,6 +46,7 @@ use alloc::format;
 use alloc::string::String;
 use core::net::SocketAddrV4;
 
+mod controller;
 mod controls;
 mod health;
 mod library;
@@ -51,6 +54,7 @@ mod load;
 mod lowering;
 mod song;
 
+pub use controller::Controller;
 pub use controls::{
     Axis, Band, Cell, Change, ChannelFollows, ChannelRule, ChoiceItem, ColourPart, Control,
     ControlValue, Degrees, Direction, Does, Pace, RangeColour, Sense, Ties, Turn,
@@ -70,16 +74,16 @@ pub use song::{OpenSong, Song};
 use engine_core::{
     Button, ChannelLevel, ChannelNumbers, ColourPalette, Command, ExecuteControl, GrabId,
     GroupMaster, Grouped, HeldLight, Levels, LookChaseOrder, LookColour, LookFadeOut, LookPriority,
-    LookSoloGroup, LookSpeed, LookTimeUnit, LookTiming, OutputNumber, PageSize, Patched, PlayId,
-    PositionPalette, Project, Property, Real, RecordOption, Refusal, SavedLook, ShowFile, State,
-    StoredLayout, Text, Unopened,
+    LookSoloGroup, LookSpeed, LookTimeUnit, LookTiming, Mapping, MappingAction, OutputNumber,
+    PageSize, Patched, PlayId, PositionPalette, Project, Property, Real, RecordOption, Refusal,
+    SavedLook, ShowFile, State, StoredLayout, Text, Unopened,
 };
 use measure::Summary;
 use serde::{Deserialize, Serialize};
 /// The version of this API. `GET /version` answers it as text. A client that speaks
 /// another version does not talk to the engine. Raise it with every change a client of
 /// the old version would get wrong.
-pub const API_VERSION: u16 = 60;
+pub const API_VERSION: u16 = 61;
 
 /// The lock file of the engine on `port`, to join to the home folder of the user. The engine
 /// holds the lock for as long as its process runs, so a client on this machine can wait for
@@ -206,6 +210,23 @@ pub enum Request {
         #[cfg_attr(feature = "ts", ts(optional))]
         show_id: Option<u32>,
     },
+    /// The desk shows this layout and this page of Execute: the MIDI controller mirrors them
+    /// (Q37).
+    ShowPlace {
+        #[cfg_attr(feature = "ts", ts(type = "string"))]
+        layout: Text,
+        page: u16,
+        /// The `turn` of the picture that the desk shows. The place is not mirrored when the
+        /// controller showed another page since.
+        turn: u32,
+    },
+    /// The next control of the MIDI controller that fits gets this function (Q37), `None` to wait
+    /// no more.
+    Learn {
+        action: Option<MappingAction>,
+        #[cfg_attr(feature = "ts", ts(optional))]
+        show_id: Option<u32>,
+    },
 }
 
 /// Why the show could not be written where requested.
@@ -295,12 +316,17 @@ pub enum Reply<'a> {
         default_fade_out: Real,
         /// The layouts that the operator stored, in the order of storing (A 72).
         layouts: &'a [StoredLayout],
+        /// What the operator gave the controls of the MIDI controllers with Learn (Q37).
+        mappings: &'a [Mapping],
         /// Every song of the Song list, in the order of adding.
         #[cfg_attr(feature = "ts", ts(inline))]
         songs: &'a [Song<'a>],
         /// The open song of the layout Song and its Playhead (SONG-OPEN).
         #[cfg_attr(feature = "ts", ts(inline))]
         open_song: OpenSong,
+        /// The MIDI controller, and what it mirrors (Q37).
+        #[cfg_attr(feature = "ts", ts(inline))]
+        controller: Controller<'a>,
         /// Whether the patch, the groups and the looks are kept in a show file.
         show: ShowFile,
         show_id: u32,
@@ -403,6 +429,8 @@ pub enum Reply<'a> {
         /// The stored layouts when the looks changed since the last message, else `None`
         /// (A 72).
         layouts: Option<&'a [StoredLayout]>,
+        /// The mappings when the looks changed since the last message, else `None` (Q37).
+        mappings: Option<&'a [Mapping]>,
         /// Every song of the Song list when it changed since the last message, else `None`.
         #[cfg_attr(feature = "ts", ts(inline))]
         songs: Option<&'a [Song<'a>]>,
@@ -410,6 +438,10 @@ pub enum Reply<'a> {
         /// (SONG-OPEN).
         #[cfg_attr(feature = "ts", ts(inline))]
         open_song: Option<OpenSong>,
+        /// The MIDI controller, and what it mirrors, when they changed since the last message,
+        /// else `None` (Q37).
+        #[cfg_attr(feature = "ts", ts(inline))]
+        controller: Option<Controller<'a>>,
         /// Whether the patch, the groups and the looks are kept in a show file.
         show: ShowFile,
         show_id: u32,

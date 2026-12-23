@@ -52,6 +52,8 @@ Product terms only. A term is here when the operator sees it in the UI. Each ter
 | Fixture type | The library entry for one model: its modes and channels. | Fixture definition |
 | Flash | A cue stack plays only while you hold its button. | Flash |
 | Follows deck | The state of the transport of the open song while PERFORM is on and a deck of VirtualDJ plays the open song. The Playhead follows the deck. | none |
+| From the function | The first value of the setting Colour of a mapping. The LED has the colour of the cue stack that the control plays, or white. | none |
+| From the profile | The first value of the settings Press, Ready LED and Running LED of a mapping: the MIDI profile gives the value. | none |
 | Full output | A Record option. Record stores all attributes of all fixtures, with the values that they have at the output. The Grand Master, the group masters and Blackout do not change these values. | none |
 | FX | Values that change in time over a group. A cue refers to an FX. | EFX, RGB Matrix |
 | Go | Start the next cue of a cue stack with cue timing. | Next cue |
@@ -78,10 +80,12 @@ Product terms only. A term is here when the operator sees it in the UI. Each ter
 | Load | The work that a part of the engine reports while it runs, as the engine measures it. In Outputs, Load shows Output late, Oldest press and Last gap for each output. "No new reading" means that the desk has no current Load reading. The Playhead, the Audio hash and the Link each report the Count, the Median, the 95th percentile and the Worst of their times. The part Open song shows the line Load while a song is open. Execute shows the line Load with the Link while the Tempo source is VirtualDJ and the Link has run. The line has the name of each part that has run, then its Count, Median, 95th percentile and Worst, each time in whole ns, for example "Playhead: Count 45, Median 800 ns, 95th percentile 900 ns, Worst 1200 ns". A part that has not run is not in the line. It is a report and not a limit. | none |
 | Lock | A control in the line under the bar. While it is on, the desk refuses Arrange, each change of the layout, each change of the buttons and pages in Execute, and Remove. | none |
 | LTP | Latest takes precedence. The newest value has priority. It is the rule for colour, position and wheels. | LTP |
+| Mapping | A control of the MIDI controller with the function that Learn gave it. It has its own Press, Colour, Ready LED and Running LED. It replaces the default function of the control on each page. | none |
 | Masters | The view with the group masters. Add a group master there, then set its fader. | none |
 | Maximum intensity | The highest intensity of a fixture at the DMX output, in percent. Full intensity gives this value. | none |
 | Median | In the Load line: the time that half of the runs of a part took at most, in whole ns. | none |
 | MIDI controller | A hardware unit with pads and faders. You use it to operate the desk. | Input |
+| MIDI profile | The file that describes a MIDI controller: its controls with their places, its colours, its default functions, and what a press and each LED do. | Input profile |
 | Mode | One channel layout of a fixture type. You select the mode of a fixture before you add it, and you can change it in the Fixture options. | Mode |
 | Move | Put a control of Execute on another cell: press Move, the control, then a free cell. The free cell can be on another page. | none |
 | Name | The text that shows for a cue stack or a fixture in each view. You type the name of a cue stack in the field Name in the Cue stack options. You type the name of a fixture in the field Name beside Address before you add it, or in the Fixture options. | Name |
@@ -119,6 +123,7 @@ Product terms only. A term is here when the operator sees it in the UI. Each ter
 | Priority level | Low, Normal or High. A cue stack on a higher level has control over a cue stack on a lower level. | none |
 | Programmer | The values that you set by hand. They have priority over all cue stacks until you release them. | Simple Desk |
 | Quantity | The number of fixtures that one press on Add fixture or Add pixel panel adds, one after the other. The field is beside Address. More than one get the names Dimmer 1, Dimmer 2 and so on. | Quantity |
+| Ready LED | The setting of a mapping for its LED while its function is off: Off, Dim or Bright. | none |
 | Recent files | The list of recent show files in Show file. Press a file to open it. The desk keeps the list when it starts again. | Recent files |
 | Record | Store the values of the programmer as a cue. The Record option sets which values it stores. | DMX Dump |
 | Record option | The choice in the programmer that sets what Record stores: Changed attributes, Touched fixtures or Full output. | none |
@@ -136,6 +141,7 @@ Product terms only. A term is here when the operator sees it in the UI. Each ter
 | RGB | Pixels with 3 channels each: red, green and blue. A DDP output with RGB sends 510 of the 512 channels of one universe. | RGB |
 | RGBW | Pixels with 4 channels each: red, green, blue and white. | RGBW |
 | Running | The list of all cue stacks that play now, or that wait for their beat or their bar. | none |
+| Running LED | The setting of a mapping for its LED while its function is on: Bright, or Blink on the beat. | none |
 | Saved | In the line at the bottom of the desk, the state of a show file that the desk keeps. The desk saves each change by itself. | none |
 | Search all | The search box over the screen. Press Shift 2 times to open it and type parts of a song title. Enter opens the selected song in the layout Song. Escape or a press outside the box closes it. | none |
 | Show file | The file that holds one show: patch, cues, cue stacks, Execute and outputs. | Workspace |

@@ -980,7 +980,8 @@ fn the_room_beside_the_rows_holds_each_setting_at_its_longest() {
         + show_file::SPEEDS_ROOM
         + show_file::TIME_UNITS_ROOM
         + show_file::COLOURS_ROOM
-        + show_file::LAYOUTS_ROOM;
+        + show_file::LAYOUTS_ROOM
+        + show_file::MAPPINGS_ROOM;
     assert!(
         lists + settings <= show_file::BESIDE_ROWS_ROOM,
         "{settings} bytes of settings"

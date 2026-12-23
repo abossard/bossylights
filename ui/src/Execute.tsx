@@ -2,10 +2,11 @@ import { createEffect, createMemo, createSignal, For, Index, Show, type Accessor
 import { Portal } from "solid-js/web";
 import type { Engine } from "./engine";
 import type { Button as Placed, ChaseOrder, Command, GridCell, HeldPress, Play, PlayId, Playback, Press, PriorityLevel, Reading, Reply, Speed, StackTiming, When } from "./engine-api";
-import { commandError, inputTarget, masterLevel, masterName, masterPercent, Unread } from "./PlaybackControls";
+import { commandError, inputTarget, masterLevel, masterPercent, Unread } from "./PlaybackControls";
 import { beatsFault, cellName, fixturesOf, percentOf, sameCell, secondsFault, sizeFault, usedBy, wordOf } from "./Programmer";
 import { loadPart, type ExecuteControl, type LookColour, type LookTimeUnit, type PageSize } from "./picture";
 import { Steps } from "./Arrange";
+import { learnText, masterName, pageName } from "./mapping";
 import type { Axis } from "./layouts";
 import { Button, Fader, Field, named, offWith, ownLook, Picker, XY, type OwnColour } from "./kit/index";
 import { ENGINE_GONE } from "./kit/situations";
@@ -56,7 +57,7 @@ const TIME_UNITS: LookTimeUnit["unit"][] = ["Seconds", "Beats"];
 const FROM_CUE = "From Cue 1";
 
 /** The colours of the setting "Colour" in the options of a cue stack (A 242), each part from 0 to 65535. */
-const COLOURS: Record<string, OwnColour> = {
+export const COLOURS: Record<string, OwnColour> = {
   Red: { red: 65535, green: 0, blue: 0 },
   Orange: { red: 65535, green: 32768, blue: 0 },
   Yellow: { red: 65535, green: 65535, blue: 0 },
@@ -68,11 +69,12 @@ const COLOURS: Record<string, OwnColour> = {
   White: { red: 65535, green: 65535, blue: 65535 },
 };
 
-/** The name of the colour of a cue stack in the setting "Colour": empty for a colour that is not in the list. */
-const colourName = (own: LookColour | undefined): string => {
-  if (own?.set !== true) return FROM_CUE;
-  return Object.keys(COLOURS).find((name) => COLOURS[name]?.red === own.colour.red && COLOURS[name].green === own.colour.green && COLOURS[name].blue === own.colour.blue) ?? "";
-};
+/** The name of `colour` in the list of the colours: empty for a colour that is not in the list, and nothing for no colour. */
+export const colourNamed = (colour: OwnColour | null): string | undefined =>
+  colour === null ? undefined : (Object.keys(COLOURS).find((name) => COLOURS[name]?.red === colour.red && COLOURS[name].green === colour.green && COLOURS[name].blue === colour.blue) ?? "");
+
+/** The name of the colour of a cue stack in the setting "Colour". */
+const colourName = (own: LookColour | undefined): string => colourNamed(own?.set === true ? own.colour : null) ?? FROM_CUE;
 
 /** Why the desk refuses a change of the layout or the removal of a cue stack while Lock is on (A 36). */
 const LOCKED = "Execute is locked.";
@@ -106,9 +108,6 @@ export const blinkOf = (plays: Play[], beat: number): boolean | undefined => (wa
 /** The colour of a text that lies on the button of a cue stack while it is filled with its own colour `own`. A button with a fill of paper has ink (A 242, A 243). */
 const fillText = (own: LookColour | undefined) => (own === undefined ? {} : { "--fill-text": ownLook(own.colour).text });
 
-/** The name of a page of Execute, for example "Page 2". */
-const pageName = (page: number): string => `Page ${page}`;
-
 /** Why the desk refuses a move or a size of a button (A 33), a size of a page (A 149), a change or a removal while Lock is on (A 36), or another refusal. */
 const layoutError = (reply: Reply | undefined): string | undefined => {
   const reason = typeof reply === "object" && "Refused" in reply ? reply.Refused.reason : undefined;
@@ -141,7 +140,7 @@ function StackFader(props: { engine: Engine; session: Accessor<symbol | undefine
     const settle = level.expect(percent);
     void props.send([{ SetFader: { look: props.look, level: masterLevel(percent) } }]).then(([reply]) => settle(commandError(reply) === undefined));
   };
-  return <Fader label={props.name} own={props.own} most={100} value={level.read(masterPercent(props.level))} off={props.engine.ready() ? undefined : ENGINE_GONE} onChange={change} />;
+  return <Fader label={props.name} learn={learnText({ Level: { Stack: { look: props.look } } })} own={props.own} most={100} value={level.read(masterPercent(props.level))} off={props.engine.ready() ? undefined : ENGINE_GONE} onChange={change} />;
 }
 
 /**
@@ -155,7 +154,7 @@ function GroupMasterFader(props: { engine: Engine; session: Accessor<symbol | un
     const settle = level.expect(percent);
     void props.send([{ SetGroupMaster: { group: props.group, level: masterLevel(percent) } }]).then(([reply]) => settle(commandError(reply) === undefined));
   };
-  return <Fader label={masterName(props.group)} most={100} value={level.read(masterPercent(reported()))} off={props.engine.ready() ? undefined : ENGINE_GONE} onChange={change} />;
+  return <Fader label={masterName(props.group)} learn={learnText({ Level: { GroupMaster: { group: props.group } } })} most={100} value={level.read(masterPercent(reported()))} off={props.engine.ready() ? undefined : ENGINE_GONE} onChange={change} />;
 }
 
 /** A cue of a cue stack with Cue timing, by its number from 1, with its note. */
@@ -197,10 +196,10 @@ function CueLine(props: { active: Cue; next: Cue | undefined }) {
 /** A row of Go and Back of a play (A 147): its play, its level, 0 for the row of the cue stack of the play, the cue stack that it steps and its name, its active cue and its next cue. */
 type StepRowCues = { play: PlayId; level: number; look: number; name: string; active: Cue; next: Cue | undefined };
 
-/** The tools of the desk: Arrange, and the tools of Execute: Move, as the MOVE key of MagicQ, Cue stack options, as SET in MagicQ (A 27), Page options (A 149), Remove and Used by (A 62). */
-type Tool = "arrange" | "move" | "options" | "page" | "remove" | "usedBy";
+/** The tools of the desk: Arrange, Learn, and the tools of Execute: Move, as the MOVE key of MagicQ, Cue stack options, as SET in MagicQ (A 27), Page options (A 149), Remove and Used by (A 62). */
+type Tool = "arrange" | "learn" | "move" | "options" | "page" | "remove" | "usedBy";
 
-/** The tool that is on, with the look of the selected button when it has one. Only one tool is on at a time, Arrange too. The desk keeps it, so that it stays on in each layout. */
+/** The tool that is on, with the look of the selected button when it has one. Only one tool is on at a time, Arrange and Learn too. The desk keeps it, so that it stays on in each layout. */
 export type Mode = { tool: Tool; look?: number };
 
 /** The colour of the edge of the desk while the tool is on: red for Remove, paper for each other tool, and none with no tool on (A 108). */
@@ -294,7 +293,7 @@ export function Execute(props: { engine: Engine; mode: Signal<Mode | undefined>;
   const size = createMemo((): PageSize => props.engine.picture()?.pages[shown() - 1] ?? NEW_PAGE, NEW_PAGE, { equals: (before, now) => before[0] === now[0] && before[1] === now[1] });
   const cells = createMemo(() => cellsOf(size()));
   /** The tabs of the pages: made again only when the number of pages changes. */
-  const tabs = createMemo(() => named(Array.from({ length: pages() }, (_, at) => pageName(at + 1))));
+  const tabs = createMemo(() => Array.from({ length: pages() }, (_, at) => ({ name: pageName(at + 1), learn: learnText({ Page: { page: at + 1 } }) })));
   const buttonOn = (cell: GridCell) => props.engine.picture()?.buttons.find((each) => each.page === shown() && sameCell(each.cell, cell));
   /** The control that is not a cue stack on `cell` of the page that shows (A 138). */
   const controlOn = (cell: GridCell) => props.engine.picture()?.controls.find((each) => each.page === shown() && sameCell(each.cell, cell));
@@ -398,10 +397,10 @@ export function Execute(props: { engine: Engine; mode: Signal<Mode | undefined>;
     const current = mode();
     return current?.tool === tool ? current.look : undefined;
   };
-  /** The tool of Execute that is on and selects a cue stack. Arrange is a tool of the desk and Page options sets only the page: the view Execute works as with no tool while either is on. */
+  /** The tool of Execute that is on and selects a cue stack. Arrange and Learn are tools of the desk and Page options sets only the page: the view Execute works as with no tool while one of them is on. */
   const own = (): Mode | undefined => {
     const current = mode();
-    return current?.tool === "arrange" || current?.tool === "page" ? undefined : current;
+    return current?.tool === "arrange" || current?.tool === "learn" || current?.tool === "page" ? undefined : current;
   };
   const pressButton = (look: number) => {
     const current = own();
@@ -586,7 +585,7 @@ export function Execute(props: { engine: Engine; mode: Signal<Mode | undefined>;
   const setStartOnAudio = (on: boolean) => void send([{ SetStartOnAudio: { on } }]);
   /** The Tap of the controls of the tempo and the Tap in a cell: a press on each beat sets the tempo, and both send the same tap (A 131, A 140). A tap has no effect while the source is not Number, and the button says so (BEAT-MARKS). */
   const Tap = () => (
-    <Button label="Tap" says="Tap" sub={(clock()?.selected ?? "Number") === "Number" ? undefined : NUMBER_ONLY} holds={[NUMBER_ONLY]} {...offWith(off())} onPress={() => void send(["TapTempo"])} />
+    <Button label="Tap" says="Tap" learn={learnText("TapTempo")} sub={(clock()?.selected ?? "Number") === "Number" ? undefined : NUMBER_ONLY} holds={[NUMBER_ONLY]} {...offWith(off())} onPress={() => void send(["TapTempo"])} />
   );
   /** The current beat of the bar on the beat clock of the engine, from 0 to 3 (BEAT-MARKS). */
   const beatOfBar = createMemo(() => {
@@ -743,6 +742,7 @@ export function Execute(props: { engine: Engine; mode: Signal<Mode | undefined>;
                                 <Button
                                   kind="toggle"
                                   label={stack().name}
+                                  learn={learnText({ Stack: { look: stack().look } })}
                                   own={colourOf(stack().look)?.colour}
                                   state={runs(stack().look).length > 0 ? "on" : "off"}
                                   blink={blinkOf(plays(stack().look), clock()?.beat ?? 0)}
@@ -836,7 +836,7 @@ export function Execute(props: { engine: Engine; mode: Signal<Mode | undefined>;
                 <Steps axis={1} of={pageName(shown())} size={size()[1]} step={(axis, by) => void stepPage(axis, by)} />
               </section>
             </Show>
-            <Show when={!active("arrange")}>
+            <Show when={!active("arrange") && !active("learn")}>
               <Show when={shownUse()}>
                 {(use) => (
                   <section class="execute-panel" aria-label={`Used by ${use().name}`}>

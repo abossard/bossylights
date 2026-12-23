@@ -6,6 +6,7 @@ import { FrameView } from "./FrameView";
 import { changedOf, isStrip, layoutsOf, regionOf, shownOf } from "./layouts";
 import { outputError, Patch, Pixels, removeOutputError, universeFault } from "./Patch";
 import { edgeOf, Execute, type Mode } from "./Execute";
+import { createLearn, LearnOptions } from "./Learn";
 import { Why } from "./Why";
 import { Running } from "./Running";
 import { blackoutOn, PlaybackControls, Unread } from "./PlaybackControls";
@@ -221,9 +222,9 @@ function ViewFault(props: { view: View; again: () => void }) {
  * One fixed region at the right edge of the desk shows the options of the tool that is on, and the lists and the controls of the tempo of Execute, in each layout. The grid gets narrower while it shows (A 70, A 80, A 243).
  * While Arrange is on, a cover on each view takes the press, a button on each free cell takes the press, and the region at the right edge shows the Layout options (A 82, A 83).
  * The edge of the desk shows the tool that is on, and Blackout over it (A 108).
- * `before` is the place of the operator before a fault: the desk shows it again (A 217). `early` hears each layout that the operator selects before the first picture.
+ * `before` is the place of the operator before a fault: the desk shows it again (A 217). `selected` is the layout that the operator selected before the first picture, and `early` hears each one.
  */
-function createDesk(engine: Engine, before: Omit<Place, "show_id"> | undefined, early: (layout: string) => void) {
+function createDesk(engine: Engine, before: Omit<Place, "show_id"> | undefined, selected: string | undefined, early: (layout: string) => void) {
   /** The selection of the programmer. Record in the options of a cue stack clears it too. */
   const [selection, setSelection] = createSignal(NONE);
   /** The Fade of the programmer: the Programmer sets it, and Release in the bar uses it. */
@@ -263,24 +264,41 @@ function createDesk(engine: Engine, before: Omit<Place, "show_id"> | undefined, 
     store.clear();
     undo.clear();
   };
-  /** The first picture has the stored layouts: the layout from before a fault shows again, when the show has it. A layout that the operator selected before that picture stays. */
+  /** The first picture has the stored layouts: the layout from before a fault shows again, when the show has it. The place of the MIDI controller wins after a press on it, because that press can come during the load. A layout that the operator selected before that picture stays. */
   const drawn = createMemo(() => engine.picture() !== undefined);
-  let first = before?.layout;
   createEffect(on(drawn, (has) => {
-    if (has && first !== undefined && layoutsOf(stored()).some((each) => each.name === first)) show(first);
+    if (!has) return;
+    const controller = engine.picture()?.controller;
+    const pressed = before !== undefined && controller !== undefined && controller.turn > 0 ? controller : undefined;
+    if (pressed !== undefined) page[1](pressed.page);
+    const first = selected ?? (pressed ?? before)?.layout;
+    if (first !== undefined && layoutsOf(stored()).some((each) => each.name === first)) show(first);
   }));
   /** A press on a layout button. A change that is not stored goes, so Undo keeps it (A 92). */
   const press = (name: string) => {
     if (!drawn()) {
-      first = name;
+      selected = name;
       early(name);
     }
     if (changedOf(edited(), held())) undo.keep();
     show(name);
   };
-  /** The tool that is on: Arrange or a tool of Execute. It stays on while the operator shows another layout. Arrange and a tool of Execute are not on at the same time (A 82). */
+  /** The MIDI controller and the desk show the same place: a press on the controller shows its layout and its page here, and the engine hears each place that the desk shows, also after each connection. */
+  const turns = createMemo(() => engine.picture()?.controller.turn);
+  createEffect(on(turns, (turn, before) => {
+    const to = engine.picture()?.controller;
+    if (turn === undefined || before === undefined || turn <= before || to === undefined) return;
+    page[1](to.page);
+    if (to.layout !== layout[0]()) press(to.layout);
+  }));
+  createEffect(() => {
+    const turn = turns();
+    if (engine.ready() && turn !== undefined) void engine.showPlace({ layout: layout[0](), page: page[0](), turn });
+  });
+  /** The tool that is on: Arrange, Learn or a tool of Execute. It stays on while the operator shows another layout. Two of them are not on at the same time (A 82). */
   const tool = createSignal<Mode>();
   const arranging = () => tool[0]()?.tool === "arrange";
+  const learn = createLearn({ engine, on: () => tool[0]()?.tool === "learn", set: (on) => tool[1](on ? { tool: "learn" } : undefined) });
   /** What Arrange picked and what the layout store said goes when Arrange ends. */
   const endArrange = () => {
     arrangement.clear();
@@ -307,7 +325,7 @@ function createDesk(engine: Engine, before: Omit<Place, "show_id"> | undefined, 
   /** Execute failed: its tool and its region at the right edge end with it (A 216). */
   const endExecute = () => {
     setExecuteOptions(false);
-    if (!arranging()) tool[1](undefined);
+    if (!arranging() && !learn.on()) tool[1](undefined);
   };
   /** A view in its region. `failed` hears each fault of the view. `simpler` puts the view in a state that has less in it: a view that fails again at Show view again tries that state too. */
   const Pane = (props: { view: View; failed?: () => void; simpler?: () => void; children: JSX.Element }) => {
@@ -388,7 +406,7 @@ function createDesk(engine: Engine, before: Omit<Place, "show_id"> | undefined, 
             <FreeCells layout={shown} arrangement={arrangement} />
           </Show>
         </div>
-        <div class="options-edge" data-testid="options-edge" hidden={!arranging() && !executeOptions()} ref={setOptions} />
+        <div class="options-edge" data-testid="options-edge" hidden={!arranging() && !learn.on() && !executeOptions()} ref={setOptions} />
         <Show when={arranging() && options()}>
           {(mount) => (
             <Portal mount={mount()}>
@@ -397,10 +415,17 @@ function createDesk(engine: Engine, before: Omit<Place, "show_id"> | undefined, 
           )}
         </Show>
         <SearchAll engine={engine} show={() => press("Song")} />
+        <Show when={learn.on() && options()}>
+          {(mount) => (
+            <Portal mount={mount()}>
+              <LearnOptions engine={engine} learn={learn} />
+            </Portal>
+          )}
+        </Show>
       </div>
     ),
     buttons: <ShowButtons engine={engine} names={store.names} layout={layout[0]} show={press} changed={changedOf(edited(), held())} add={store.add} selection={[selection, setSelection]} fade={fade[0]()} />,
-    tools: <ToolLine engine={engine} arranging={arranging()} arrange={arrange} store={store} undo={undo} />,
+    tools: <ToolLine engine={engine} arranging={arranging()} arrange={arrange} store={store} undo={undo} learn={learn} />,
   };
 }
 
@@ -442,8 +467,7 @@ function App(props: { address: Address; stay: Stay }) {
   /** The layout that the operator selected before the first picture. That picture can have a show that makes the desk again. */
   let early: string | undefined;
   const desk = createMemo(on(show, (id) => {
-    const before = props.stay.place(id);
-    return createDesk(engine.forShow(id), early === undefined ? before : { page: before?.page ?? 1, layout: early }, (layout) => { early = layout; });
+    return createDesk(engine.forShow(id), props.stay.place(id), early, (layout) => { early = layout; });
   }));
   const drawn = createMemo(() => engine.picture() !== undefined);
   createEffect(() => {

@@ -6,7 +6,7 @@ import { expect, type BrowserContext, type Page } from "@playwright/test";
 import { EventEmitter } from "node:events";
 import { watch } from "node:fs";
 import { dirname } from "node:path";
-import { onQuestion, pictureWhere, query } from "./api";
+import { onQuestion, pictureWhere, query, send } from "./api";
 import { untilWritten } from "./frames";
 import { waited } from "./waits";
 
@@ -295,6 +295,16 @@ export async function loadedAgain(page: Page, act: () => Promise<unknown>) {
   await page.evaluate(() => void (document.documentElement.dataset.before = "the next load"));
   await act();
   await expect(page.locator("html[data-before]"), "the page loads again").toHaveCount(0);
+}
+
+/** The page fails when it shows the next picture, as after a fault in the code of the desk. The command changes no value: the engine runs 1 frame for it and sends the next picture. */
+export async function failsAtNextPicture(page: Page, engine: string) {
+  await page.getByTestId("status").evaluate((line) => {
+    line.setAttribute = () => {
+      throw new Error("the status line fails");
+    };
+  });
+  expect(await send(engine, { ReleaseChannel: { channel: { universe: 8, address: 512 } } })).toBe("Accepted");
 }
 
 /** The picture of an engine, as `pictureWhere` gives it. */

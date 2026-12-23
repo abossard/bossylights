@@ -1,5 +1,5 @@
 // What the engine reported last, kept in step with its replies. A calculation.
-import type { Button, ChannelLevel, ColourPalette, Grouped, GroupMaster, HeldLight, Levels, Library, LookChaseOrder, LookFadeOut, LookPriority, LookSoloGroup, LookTiming, Output, Patched, PositionPalette, Project, ProjectOutput, Reply, SavedLook, ShowFile, State, Status, StoredLayout, Unopened, View } from "./engine-api";
+import type { Button, ChannelLevel, ColourPalette, Grouped, GroupMaster, HeldLight, Levels, Library, LookChaseOrder, LookFadeOut, LookPriority, LookSoloGroup, LookTiming, Mapping, Output, Patched, PositionPalette, Project, ProjectOutput, Reply, SavedLook, ShowFile, State, Status, StoredLayout, Unopened, View } from "./engine-api";
 
 /** The Record option of the programmer (A 126): what Record stores. */
 export type RecordOption = Extract<Reply, { Picture: unknown }>["Picture"]["record_option"];
@@ -12,6 +12,7 @@ export type Song = Extract<Reply, { Picture: unknown }>["Picture"]["songs"][numb
 
 /** The open song of the layout Song: its place in the Song list, counted from 0, or `null` while no song is open, and the Playhead in ms from its start (SONG-OPEN). */
 export type OpenSong = Extract<Reply, { Picture: unknown }>["Picture"]["open_song"];
+export type Controller = Extract<Reply, { Picture: unknown }>["Picture"]["controller"];
 
 /** The Speed of one saved cue stack (A 132). */
 export type LookSpeed = Extract<Reply, { Picture: unknown }>["Picture"]["speeds"][number];
@@ -72,10 +73,14 @@ export interface Picture {
   default_fade_out: number;
   /** The layouts that the operator stored, in the order of storing (A 72). */
   layouts: StoredLayout[];
+  /** What the operator gave the controls of the MIDI controllers with Learn (Q37). */
+  mappings: Mapping[];
   /** Every song of the Song list, in the order of adding. */
   songs: Song[];
   /** The open song of the layout Song and its Playhead. */
   open_song: OpenSong;
+  /** The MIDI controller, the layout and the page of Execute that it mirrors, and what Learn waits with (Q37). */
+  controller: Controller;
   /** Every patched fixture, by number. */
   patch: Patched[];
   /** Every group, in the order they were made. */
@@ -275,6 +280,26 @@ const isLayouts = (layouts: unknown): boolean =>
 const isOpenSong = (open: unknown): boolean =>
   isObject(open) && (open.song === null || unsigned(open.song, 0xffff_ffff)) && unsigned(open.playhead, 0xffff_ffff) && typeof open.runs === "boolean" &&
   (open.perform === undefined || typeof open.perform === "boolean");
+
+/** The level of a mapping: Grand Master, or the cue stack or the group of its fader. */
+const isMappedLevel = (level: unknown): boolean =>
+  level === "GrandMaster" || (isObject(level) && ((isObject(level.Stack) && number16(level.Stack.look)) || (isObject(level.GroupMaster) && isText(level.GroupMaster.group))));
+
+/** The function of a mapping: its name, or its name with the layout, the page, the cue stack or the level. */
+const isMappingAction = (action: unknown): boolean => {
+  if (!isObject(action)) return action === "Blackout" || action === "TapTempo";
+  const { Layout, Page, Stack, Level } = action;
+  return (isObject(Layout) && isText(Layout.name)) || (isObject(Page) && number16(Page.page)) || (isObject(Stack) && number16(Stack.look)) || isMappedLevel(Level);
+};
+
+/** Learn shows each mapping with its settings. */
+const isMappings = (mappings: unknown): boolean =>
+  Array.isArray(mappings) &&
+  mappings.every((each) => isObject(each) && isText(each.profile) && isText(each.control) && typeof each.shift === "boolean" && isMappingAction(each.action) && (each.colour === null || isRgb(each.colour)) && [each.press, each.ready, each.running].every((setting) => setting === null || isText(setting)));
+
+/** The desk shows the layout and the page of the controller when its turn goes up. */
+const isController = (controller: unknown): boolean =>
+  isObject(controller) && (controller.name === null || typeof controller.name === "string") && unsigned(controller.turn, 0xffff_ffff) && typeof controller.layout === "string" && number16(controller.page) && (controller.learn === null || isMappingAction(controller.learn));
 
 /** The Song list shows the title and the length of each song. */
 const isSongs = (songs: unknown): boolean => Array.isArray(songs) && songs.every((song) => isObject(song) && typeof song.title === "string" && unsigned(song.length, 0xffff_ffff));
@@ -511,8 +536,10 @@ const RIG = {
   position_palettes: isPositionPalettes,
   looks: isLooks,
   layouts: isLayouts,
+  mappings: isMappings,
   songs: isSongs,
   open_song: isOpenSong,
+  controller: isController,
   record_option: (option: unknown): boolean => option === "ChangedAttributes" || option === "TouchedFixtures" || option === "FullOutput",
   load: (load: unknown): boolean => isObject(load) && isSummary(load.playhead) && isSummary(load.audio_hash) && isLink(load.link),
 } satisfies Partial<Record<keyof Picture, (value: unknown) => boolean>>;
@@ -545,8 +572,10 @@ const READERS: Record<Part, Place[]> = {
   lights: ["Programmer"],
   looks: ["Execute", "Running", "Programmer", "Why"],
   layouts: ["Bar"],
+  mappings: [],
   songs: ["Song list"],
   open_song: ["Song list"],
+  controller: [],
   record_option: ["Programmer"],
   load: [],
 };
@@ -587,8 +616,10 @@ const blank = (library: Library): Picture => ({
   colours: [],
   default_fade_out: 0,
   layouts: [],
+  mappings: [],
   songs: [],
   open_song: { song: null, playhead: 0, runs: false, perform: false },
+  controller: { name: null, turn: 0, layout: "Show", page: 1, learn: null },
   patch: [],
   groups: [],
   group_masters: [],

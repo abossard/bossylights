@@ -127,7 +127,7 @@ pub fn bounds(spans: &[Span]) -> Option<Run> {
 pub const OFF_BEAT: Duration = Duration::from_millis(2);
 
 /// A run of universes as a client sends it: `count` universes from `first`, counted from 1.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 #[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub struct RunNumbers {

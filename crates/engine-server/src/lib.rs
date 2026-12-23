@@ -18,7 +18,7 @@
 //! | `GET /health` | `ok` while the engine runs |
 //! | `GET /load` | the load of each running part as JSON, as the request `Load` answers it: the wait, lateness and press latency of each output, the Playhead, the audio hash and the link to VirtualDJ |
 //! | `GET /version` | the API version, as text: a client checks it before it talks |
-//! | `GET /api` | WebSocket: `Send`, `Query`, `Subscribe`, `Stop`, `Search`, `Fixture`, `Failures`, `Load`, `AudioHash`, `AddFolder`, `OpenSong`, `PlaySong`, `PauseSong`, `JumpSong`, `PerformSong`, `PlayAgain`, `ClosePlayAgain` in, JSON replies out |
+//! | `GET /api` | WebSocket: `Send`, `Query`, `Subscribe`, `Stop`, `Search`, `Fixture`, `Failures`, `Load`, `AudioHash`, `AddFolder`, `OpenSong`, `PlaySong`, `PauseSong`, `JumpSong`, `PerformSong`, `PlayAgain`, `ClosePlayAgain`, `ShowPlace`, `Learn` in, JSON replies out |
 //! | `POST /test/advance` | a debug build in virtual time only: runs the engine frames of a time span (`clock.rs`) |
 //! | `POST /test/beats` | a debug build in virtual time only: beats of a tempo source for the clock, before the engine frames at their time (`clock.rs`) |
 //! | `POST /test/samples?time=<ms>` | a debug build in virtual time only: the samples of a sound for the audio input, read before the engine frames at their time (`clock.rs`) |
@@ -35,6 +35,7 @@
 
 mod arrival;
 mod clock;
+mod controller;
 mod end;
 mod found;
 mod hashes;
@@ -68,9 +69,9 @@ use engine_core::health::HealthSample;
 use engine_core::{
     Button, ChannelLevel, ChannelNumbers, ColourPalette, Command, Cue, Definition, ExecuteControl,
     GroupMaster, Grouped, HeldLight, Kind, LookChaseOrder, LookColour, LookFadeOut, LookPriority,
-    LookSoloGroup, LookSpeed, LookTimeUnit, LookTiming, OutputNumber, PageSize, Patched, Play,
-    PlayState, Position, PositionPalette, Project, ProjectOutput, Real, Refusal, Rgb, SavedLook,
-    ShowFile, Status, StoredLayout, Text,
+    LookSoloGroup, LookSpeed, LookTimeUnit, LookTiming, Mapping, OutputNumber, PageSize, Patched,
+    Play, PlayState, Position, PositionPalette, Project, ProjectOutput, Real, Refusal, Rgb,
+    SavedLook, ShowFile, Status, StoredLayout, Text,
 };
 use library::Shelf;
 use looks::Looks;
@@ -88,7 +89,9 @@ use std::sync::{Arc, OnceLock, Weak};
 use std::task::Poll;
 use std::time::{Duration, Instant};
 use tokio::net::TcpListener;
-use tokio::sync::{Mutex, MutexGuard, OwnedSemaphorePermit, Semaphore, mpsc, oneshot, watch};
+use tokio::sync::{
+    Mutex, MutexGuard, OwnedSemaphorePermit, Semaphore, broadcast, mpsc, oneshot, watch,
+};
 use tokio::task::JoinHandle;
 use tokio::time::MissedTickBehavior;
 use wire::{
@@ -135,6 +138,19 @@ pub async fn serve_on(
     fixtures: Option<PathBuf>,
     show: Option<show::Source>,
 ) -> io::Result<Engine> {
+    serve_with(listener, engine, sender, clock, fixtures, show, None).await
+}
+
+/// [`serve_on`], with the MIDI controller that has its cable in one of the ports `midi`.
+pub async fn serve_with(
+    listener: TcpListener,
+    engine: Engine,
+    sender: Sender,
+    clock: Option<Virtual>,
+    fixtures: Option<PathBuf>,
+    show: Option<show::Source>,
+    midi: Option<midi::Ports>,
+) -> io::Result<Engine> {
     local(&listener)?;
     let listener = Arrivals::start(listener, engine.output_waits()).await?;
     // On the heap: the engine and its front are too large for each call on the stack.
@@ -145,6 +161,7 @@ pub async fn serve_on(
         clock,
         fixtures,
         show,
+        midi,
         end::HTTP_WAIT,
         end::REPLY_WAIT,
     ))
@@ -166,7 +183,7 @@ pub async fn serve_waiting(
     local(&listener)?;
     let listener = arrival::Direct(listener);
     run(
-        listener, engine, sender, None, fixtures, show, http_wait, reply_wait,
+        listener, engine, sender, None, fixtures, show, None, http_wait, reply_wait,
     )
     .await
 }
@@ -188,6 +205,7 @@ async fn run<L: axum::serve::Listener<Addr = SocketAddr>>(
     clock: Option<Virtual>,
     fixtures: Option<PathBuf>,
     show: Option<show::Source>,
+    midi: Option<midi::Ports>,
     http_wait: Duration,
     reply_wait: Duration,
 ) -> io::Result<Engine>
@@ -224,11 +242,14 @@ where
     };
     let offer = played::Offer::new(played.clone().and_then(|all| all.of_show(&sender.looks())));
     let songs = songs::Songs::new(listed);
+    let place = watch::channel(controller::Place::default()).0;
+    let trace = controller::Trace::channel();
     let found = found::start(
         hashes.load(),
         songs.watch(),
         songs.watch_open(),
         offer.watch(),
+        place.subscribe(),
     );
     if !opened.saves() {
         sender.keep_show_in(show_file::LIMIT);
@@ -310,6 +331,8 @@ where
         hashes,
         songs,
         offer,
+        place,
+        trace,
         life,
         reply_wait,
         connections: watch::channel(()).0,
@@ -335,10 +358,12 @@ where
         ticking,
         finished,
     ));
+    let controller = tokio::spawn(controller::run(Arc::clone(&api), midi));
     let any = || [(ACCESS_CONTROL_ALLOW_ORIGIN, "*")];
     let routes = Router::new()
         .route("/health", get(health_status))
         .route("/load", get(load_status))
+        .route("/controller", get(trace_controller))
         .route(
             "/version",
             get(move || async move { (any(), API_VERSION.to_string()) }),
@@ -362,6 +387,7 @@ where
     api.connections.closed().await;
     let saved = keeper.await;
     let playing = playing.await;
+    let _ = controller.await;
     let _ = finish_reader.send(());
     let engine = reader.await.map_err(io::Error::other)?;
     if api.tick_failed() {
@@ -438,6 +464,10 @@ struct Api {
     songs: songs::Songs,
     /// What Play again starts, while the desk shows it.
     offer: played::Offer,
+    /// What the MIDI controller mirrors.
+    place: watch::Sender<controller::Place>,
+    /// The messages of the MIDI controller, for each trace that runs.
+    trace: broadcast::Sender<Utf8Bytes>,
     life: watch::Sender<ServerLife>,
     /// Separate wait for each WebSocket reply once the server stops.
     reply_wait: Duration,
@@ -487,6 +517,7 @@ struct Picture {
     colours: Arc<[LookColour]>,
     default_fade_out: Real,
     layouts: Arc<[StoredLayout]>,
+    mappings: Arc<[Mapping]>,
     /// Compare authored revisions for deltas without pinning their compiled plans. Why
     /// reads the plan of a play through it ([`shown_cue`]).
     source: Weak<Looks>,
@@ -580,6 +611,11 @@ impl Picture {
                     .layouts
                     .get_or_init(|| moment.looks.layouts().collect()),
             ),
+            mappings: Arc::clone(
+                moment
+                    .mappings
+                    .get_or_init(|| moment.looks.mappings().collect()),
+            ),
             source: Arc::downgrade(&moment.looks),
             held: Arc::clone(&moment.held),
         }
@@ -613,6 +649,8 @@ struct Finds {
     open: Option<u32>,
     /// What Play again starts, while the desk shows it.
     offer: Option<Arc<played::Played>>,
+    /// What the MIDI controller mirrors.
+    place: controller::Place,
 }
 
 impl Finds {
@@ -625,6 +663,7 @@ impl Finds {
             songs: SongList(Arc::clone(&found.songs.borrow())),
             open: *found.open.borrow(),
             offer: found.offer.borrow().clone(),
+            place: found.place.borrow().clone(),
         }
     }
 
@@ -692,6 +731,7 @@ struct Moment {
     time_units: OnceLock<Arc<[LookTimeUnit]>>,
     colours: OnceLock<Arc<[LookColour]>>,
     layouts: OnceLock<Arc<[StoredLayout]>>,
+    mappings: OnceLock<Arc<[Mapping]>>,
     /// What the grabs hold, from the front's book.
     held: Arc<[Held]>,
 }
@@ -765,6 +805,7 @@ impl Moment {
             time_units: OnceLock::new(),
             colours: OnceLock::new(),
             layouts: OnceLock::new(),
+            mappings: OnceLock::new(),
             held: sender.held_lights().into_iter().map(Held::from).collect(),
         }
     }
@@ -1080,19 +1121,10 @@ async fn connect(
     socket: Result<WebSocketUpgrade, WebSocketUpgradeRejection>,
     State(api): State<Arc<Api>>,
 ) -> Response {
-    if !api.running() {
-        return StatusCode::SERVICE_UNAVAILABLE.into_response();
-    }
-    let socket = match socket {
+    let socket = match upgrade(&api, &headers, socket) {
         Ok(socket) => socket,
-        Err(error) => return error.into_response(),
+        Err(answer) => return answer,
     };
-    if !admitted(headers.get_all(ORIGIN), api.test_page) {
-        return StatusCode::FORBIDDEN.into_response();
-    }
-    let socket = socket
-        .max_message_size(MOST_MESSAGE)
-        .max_frame_size(MOST_MESSAGE);
     let Some(place) = api.take_place(window(headers.get_all(ORIGIN))) else {
         return socket.on_upgrade(|mut socket| async move {
             let full = CloseFrame {
@@ -1106,6 +1138,42 @@ async fn connect(
         talk(socket, arrival, api).await;
         drop(place);
     })
+}
+
+/// The socket of a request that may open one, else the answer.
+#[expect(
+    clippy::result_large_err,
+    reason = "the answer goes to the client at once"
+)]
+fn upgrade(
+    api: &Api,
+    headers: &HeaderMap,
+    socket: Result<WebSocketUpgrade, WebSocketUpgradeRejection>,
+) -> Result<WebSocketUpgrade, Response> {
+    if !api.running() {
+        return Err(StatusCode::SERVICE_UNAVAILABLE.into_response());
+    }
+    let socket = socket.map_err(IntoResponse::into_response)?;
+    if !admitted(headers.get_all(ORIGIN), api.test_page) {
+        return Err(StatusCode::FORBIDDEN.into_response());
+    }
+    Ok(socket
+        .max_message_size(MOST_MESSAGE)
+        .max_frame_size(MOST_MESSAGE))
+}
+
+/// `GET /controller`: each message between the MIDI controller and the engine, from the open
+/// socket on, for the trace (`scripts/trace-run.mjs`).
+async fn trace_controller(
+    headers: HeaderMap,
+    socket: Result<WebSocketUpgrade, WebSocketUpgradeRejection>,
+    State(api): State<Arc<Api>>,
+) -> Response {
+    let (lines, life) = (api.trace.subscribe(), api.life.subscribe());
+    match upgrade(&api, &headers, socket) {
+        Ok(socket) => socket.on_upgrade(|socket| controller::tell(socket, lines, life)),
+        Err(answer) => answer,
+    }
 }
 
 /// The most bytes of one message, and of one frame, that a connection reads (#550). Above
@@ -1674,6 +1742,37 @@ async fn take(
         Request::PerformSong { on } => enqueue(Job::PerformSong(on), None),
         Request::PlayAgain { show_id } => enqueue(Job::PlayAgain, show_id),
         Request::ClosePlayAgain { show_id } => enqueue(Job::ClosePlayAgain, show_id),
+        Request::ShowPlace { layout, page, turn } => {
+            api.place
+                .send_if_modified(|place| place.show(layout, page, turn));
+            Slot::ready(json(&Reply::Accepted))
+        }
+        Request::Learn { action, show_id } => {
+            let show_id = view(show_id);
+            if action.is_some()
+                && let Err(reason) = learns(&api.pictures.borrow(), show_id)
+            {
+                return refused(reason);
+            }
+            api.place
+                .send_if_modified(|place| place.learn(hand, action));
+            Slot::ready(json(&Reply::Accepted))
+        }
+    }
+}
+
+/// Whether the show `show_id` can get one more mapping.
+fn learns(now: &Picture, show_id: u32) -> Result<(), Refusal> {
+    if now.show_id != show_id {
+        Err(Refusal::Stale)
+    } else if now.snapshot.performance().locked {
+        Err(Refusal::Locked)
+    } else if now.mappings.len() == Mapping::MOST {
+        Err(Refusal::TooManyMappings {
+            most: u16::try_from(Mapping::MOST).unwrap_or(u16::MAX),
+        })
+    } else {
+        Ok(())
     }
 }
 
@@ -2315,25 +2414,15 @@ async fn begin(
     show_id: u32,
     arrived: Duration,
 ) -> Rest<Result<Reply<'static>, Refusal>> {
-    let shelf = Arc::clone(&api.shelf.borrow());
     let mut credit = None;
     let begun = if is_edit(&command) {
+        let shelf = Arc::clone(&api.shelf.borrow());
         edit(api, command, &shelf, &mut credit, hand, show_id).await
     } else {
-        credit = match Press::of(&command).credit(api) {
-            Ok(credit) => credit,
-            Err(reason) => return Box::pin(std::future::ready(Err(reason))),
-        };
-        // These controls belong to the desk. A release after Open still ends the hold.
-        let desk = matches!(
-            command,
-            Command::Blackout { .. } | Command::SetBlackoutLatch { .. } | Command::SetMaster { .. }
-        );
-        api.pressing(arrived, (!desk).then_some(show_id), &mut credit, |sender| {
-            api.begun(sender.begin_as(hand, command, shelf.fixtures()))
+        let pressed = press(api, command, hand, show_id, arrived).await;
+        pressed.map_or(Edited::Stopped, |pressed| {
+            Edited::from_result(pressed.map(|(begun, _)| begun))
         })
-        .await
-        .map_or(Edited::Stopped, Edited::from_result)
     };
     let reply = match begun {
         Edited::Stopped => Ok(Reply::Stopping),
@@ -2379,6 +2468,35 @@ async fn begin(
         Edited::Refused(reason) => Err(reason),
     };
     Box::pin(std::future::ready(reply))
+}
+
+/// Admits `command`, which is no edit, as [`send`] does. Gives with it the number of the last
+/// command that it queued ([`Sender::sent`]), `None` when it queued none. `None` in place of both
+/// when the engine stops first.
+async fn press(
+    api: &Api,
+    command: Command,
+    hand: Hand,
+    show_id: u32,
+    arrived: Duration,
+) -> Option<Result<(Begun, Option<u64>), Refusal>> {
+    let shelf = Arc::clone(&api.shelf.borrow());
+    let mut credit = match Press::of(&command).credit(api) {
+        Ok(credit) => credit,
+        Err(reason) => return Some(Err(reason)),
+    };
+    // These controls belong to the desk. A release after Open still ends the hold.
+    let desk = matches!(
+        command,
+        Command::Blackout { .. } | Command::SetBlackoutLatch { .. } | Command::SetMaster { .. }
+    );
+    api.pressing(arrived, (!desk).then_some(show_id), &mut credit, |sender| {
+        let before = sender.sent();
+        let begun = api.begun(sender.begin_as(hand, command, shelf.fixtures()))?;
+        let sent = sender.sent();
+        Ok((begun, (sent != before).then_some(sent)))
+    })
+    .await
 }
 
 /// What sending a command came to, before its reply.
@@ -2691,6 +2809,7 @@ impl Api {
         publisher.show_id = publisher.show_id.wrapping_add(1);
         self.songs.replace(Arc::clone(&songs));
         self.offer.close();
+        self.place.send_if_modified(controller::Place::end_learn);
         let saved = show::Kept::of_show(&publisher.sender, publisher.show_id, songs);
         self.patch.send_replace(saved.clone());
         self.revise(publisher, Some(credit));
@@ -2728,6 +2847,7 @@ impl Api {
     /// stops. A let-go that changes nothing queues nothing, for example of a hand that
     /// holds no button and no Blackout: in virtual time it runs no engine frame.
     async fn let_go(&self, hand: Hand) {
+        self.place.send_if_modified(|place| place.learn(hand, None));
         let mut turn = self.turn(Turn::Press).await;
         if !self.running() {
             return;
@@ -2796,8 +2916,10 @@ fn picture(
         colours: &now.colours,
         default_fade_out: now.default_fade_out,
         layouts: &now.layouts,
+        mappings: &now.mappings,
         songs: &songs::views(songs),
         open_song: open_song_of(open, &now.snapshot.performance()),
+        controller: now.finds.place.shown(),
         show,
         show_id: now.show_id,
         show_name: files.name(now.show_id),
@@ -3000,6 +3122,7 @@ fn changed(
     let colours = new_looks.then_some(now.colours.as_ref());
     let default_fade_out = new_looks.then_some(now.default_fade_out);
     let layouts = new_looks.then_some(now.layouts.as_ref());
+    let mappings = new_looks.then_some(now.mappings.as_ref());
     let load = load_changed(last, now);
     let songs = (last.finds.songs != now.finds.songs).then(|| songs::views(&now.finds.songs.0));
     let open_song = Some(open_song_of(now.finds.open, &now.snapshot.performance()))
@@ -3031,8 +3154,10 @@ fn changed(
         colours,
         default_fade_out,
         layouts,
+        mappings,
         songs: songs.as_deref(),
         open_song,
+        controller: (last.finds.place != now.finds.place).then(|| now.finds.place.shown()),
         show,
         show_id: now.show_id,
         show_name: files.and_then(|files| files.name(now.show_id)),

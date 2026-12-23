@@ -4,7 +4,7 @@
 // engine reported is kept by picture.ts.
 import { batch, createEffect, createMemo, createSignal, onCleanup, type Accessor } from "solid-js";
 import { pickEngine, start, transition, type Address, type Connection, type ConnectionEvent, type Effect } from "./connection";
-import type { ChannelNumbers, Command, Reply, Request } from "./engine-api";
+import type { ChannelNumbers, Command, MappingAction, Reply, Request } from "./engine-api";
 import { decode, outputWaits, receive, type Picture } from "./picture";
 import type { OpenPort, Port } from "./port";
 import { socketPort } from "./socket-port";
@@ -49,6 +49,10 @@ export interface Engine {
   playAgain: () => Promise<Reply | undefined>;
   /** The desk shows Play again no more, and nothing starts. */
   closePlayAgain: () => Promise<Reply | undefined>;
+  /** The desk shows this layout and this page of Execute: the MIDI controller mirrors them. */
+  showPlace: (place: { layout: string; page: number; turn: number }) => Promise<Reply | undefined>;
+  /** The next control of the MIDI controller that fits gets this function (Learn), or the engine waits no more. */
+  learn: (action: MappingAction | null) => Promise<Reply | undefined>;
   close: () => void;
 }
 
@@ -205,6 +209,8 @@ export function connectEngine(address: Address): Engine & { forShow: (id: number
     performSong: (on) => answered({ PerformSong: { on } }),
     playAgain: () => answered({ PlayAgain: { show_id } }),
     closePlayAgain: () => answered({ ClosePlayAgain: { show_id } }),
+    showPlace: (place) => answered({ ShowPlace: place }),
+    learn: (action) => answered({ Learn: { action, show_id } }),
     close: () => send("close"),
   });
   return { ...controls(), forShow: controls };

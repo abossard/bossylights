@@ -641,8 +641,26 @@ impl Project {
                     Command::RemoveLayout { name } => {
                         ProjectEffect::Look(LookCommand::RemoveLayout { name })
                     }
+                    Command::MapControl(mapping) => {
+                        ProjectEffect::Look(LookCommand::MapControl(mapping))
+                    }
+                    Command::UnmapControl {
+                        profile,
+                        control,
+                        shift,
+                    } => ProjectEffect::Look(LookCommand::UnmapControl {
+                        profile,
+                        control,
+                        shift,
+                    }),
                     Command::PressButton { look } => {
-                        ProjectEffect::Look(LookCommand::PressButton { look })
+                        ProjectEffect::Look(LookCommand::PressButton { look, press: None })
+                    }
+                    Command::PressMapping { look, press } => {
+                        ProjectEffect::Look(LookCommand::PressButton {
+                            look,
+                            press: Some(press),
+                        })
                     }
                     Command::ReleaseButton { look } => {
                         ProjectEffect::Look(LookCommand::ReleaseButton { look })

@@ -30,8 +30,9 @@ export const CRATES = {
   "output-orders": { kind: "action", deps: [] }, // tests: every order of events from a press to the frame that a device takes
   "engine-slot": { kind: "action", deps: [] }, // tests: the machine's one engine slot, an OS file lock (#319)
   engine: { kind: "tick", deps: ["engine-core", "measure", "rt-thread", "outputs", "rig", "looks", "fixture-library", "rtrb", "engine-slot"] }, // the front owns the patch: it checks a patch against the library and compiles the field table
-  "engine-server": { kind: "action", deps: ["beat-input", "engine", "engine-core", "fixture-library", "looks", "measure", "outputs", "rig", "rt-thread", "show-file", "song-fingerprint", "wire"] }, // reads the fixture folder, answers the library and the controls of a patched fixture, opens and saves the show file, asks outputs for the adapters and DDP devices that output setup lists, reads a song file and gives its audio hash, gives the clock the beats of the sound that it hears, reads each connection on a thread with real-time priority so that Load counts a press from its arrival
+  "engine-server": { kind: "action", deps: ["beat-input", "engine", "engine-core", "fixture-library", "looks", "measure", "midi", "outputs", "rig", "rt-thread", "show-file", "song-fingerprint", "wire"] }, // reads the fixture folder, answers the library and the controls of a patched fixture, opens and saves the show file, asks outputs for the adapters and DDP devices that output setup lists, reads a song file and gives its audio hash, gives the clock the beats of the sound that it hears, reads each connection on a thread with real-time priority so that Load counts a press from its arrival
   "beat-input": { kind: "action", deps: ["audio", "engine-core", "os2l"] }, // the samples of a sound through the audio analysis, each kick event a beat of the source Audio for the clock; the OS2L bytes of VirtualDJ, beats of the source VirtualDJ, from a TCP port with a Bonjour announcement. In virtual time it reads no device and no socket, and its only clock times the decoder for its load
+  midi: { kind: "action", deps: ["core-foundation", "coremidi", "engine-core", "serde", "serde_json"] }, // the MIDI controllers: a profile as data, the bytes of a port to presses, the states of the desk to LEDs. Opens a port of the system only with the flag of the engine
   shell: { kind: "action", deps: ["wire"] }, // knows the API version it speaks, nothing more
   "matrix-preview": { kind: "calc", deps: [] }, // the frame of a matrix and its PNG file: no std, alloc for the cells
   audio: { kind: "calc", deps: [] }, // the audio values of each block of sound, as the QLC+ fork gives them: no std, alloc
@@ -63,6 +64,8 @@ export const UI_FILES = {
   "Running.tsx": "view",
   "Bar.tsx": "view",
   "Arrange.tsx": "view",
+  "Learn.tsx": "view",
+  "mapping.ts": "calc", // the names of the mappings of the MIDI controller
   "FrameView.tsx": "view", // the frame bytes of the last picture. They are the value on each light (#634)
   "Why.tsx": "view",
   "stay.ts": "view", // what the desk keeps in the window for its next load after a fault

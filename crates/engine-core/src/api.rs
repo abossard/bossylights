@@ -1472,6 +1472,97 @@ impl StoredLayout {
     pub const ROOM: usize = Self::MOST + Self::BUILT_IN.len();
 }
 
+/// What a control of the MIDI controller does after Learn (Q37).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+pub enum MappingAction {
+    /// Shows this layout.
+    Layout {
+        #[cfg_attr(feature = "ts", ts(type = "string"))]
+        name: Text,
+    },
+    /// Shows this page of Execute, counted from 1.
+    Page {
+        page: u16,
+    },
+    /// A press on the button of this cue stack.
+    Stack {
+        look: u16,
+    },
+    Blackout,
+    TapTempo,
+    /// Sets this level. A fader has only this, and a key or a pad has only the others.
+    Level(#[cfg_attr(feature = "ts", ts(inline))] Level),
+}
+
+/// A level that a fader of the MIDI controller sets, from 0 to 255.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+pub enum Level {
+    /// Of this cue stack.
+    Stack {
+        look: u16,
+    },
+    /// The group master of this group.
+    GroupMaster {
+        #[cfg_attr(feature = "ts", ts(type = "string"))]
+        group: Text,
+    },
+    GrandMaster,
+}
+
+/// The LED of a mapping while its function is off.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+pub enum ReadyLed {
+    Off,
+    /// As `Bright` on a key.
+    Dim,
+    Bright,
+}
+
+/// The LED of a mapping while its function is on.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+pub enum RunningLed {
+    Bright,
+    /// On the beat on a pad. A key blinks with the clock of the controller.
+    Blink,
+}
+
+/// A control of a MIDI controller, and what the operator gave it with Learn (Q37). It has one
+/// mapping without Shift and one with Shift. Without `press`, `ready` or `running` the MIDI
+/// profile decides, and without `colour` the function.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+pub struct Mapping {
+    /// The names of the MIDI profile and of its control.
+    #[cfg_attr(feature = "ts", ts(type = "string"))]
+    pub profile: Text,
+    #[cfg_attr(feature = "ts", ts(type = "string"))]
+    pub control: Text,
+    pub shift: bool,
+    pub action: MappingAction,
+    /// Only `Stack` and `Blackout` use it.
+    pub press: Option<Press>,
+    pub colour: Option<Rgb>,
+    pub ready: Option<ReadyLed>,
+    pub running: Option<RunningLed>,
+}
+
+impl Mapping {
+    /// The most mappings that the desk stores.
+    pub const MOST: usize = 128;
+
+    /// Whether this is the mapping of `control` of `profile`, with Shift or without.
+    pub fn is_of(&self, profile: &Text, control: &Text, shift: bool) -> bool {
+        self.profile == *profile && self.control == *control && self.shift == shift
+    }
+}
+
 /// The order of a cue stack with chase timing (Q19, A 52): Loop plays Cue 1 to the last cue
 /// again and again, One time plays them once and then stops, Ping-pong plays them to the
 /// last cue and back, and Random plays a random cue that is not the cue before it.

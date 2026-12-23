@@ -71,6 +71,9 @@
 //!   "layouts": [
 //!     {"name":"Gig stage","columns":12,"rows":8,"regions":[{"view":"Execute","at":[1,1,9,8]},{"view":"Running","at":[10,1,3,8]}]}
 //!   ],
+//!   "mappings": [
+//!     {"profile":"APC mini mk2","control":"Pad 5, 5","shift":false,"action":{"Stack":{"look":1}},"press":"Flash","colour":null,"ready":null,"running":"Blink"}
+//!   ],
 //!   "songs": [
 //!     {"path":"/music/Purple Hat.mp3","hash":"23f12d8c0764...","title":"Purple Hat","length":330000,"grids":{"virtualdj":null,"analysis":{"bar_1_ms":0,"period_ms":468.75},"tag":null}}
 //!   ],
@@ -115,6 +118,7 @@
 //! | `start_on_audio` | the switch Start on audio beats: `true` when a button with Start Beat or Bar waits for the next beat or bar of Audio while the source is Audio. The clock follows it after Open. Only when it is `true` |
 //! | `bpm_range` | the BPM range of the source Audio: `"From100To200"` for 100 to 200, which doubles a tempo of Audio below 100 BPM. The clock follows it after Open. Only when it is not `"From72To144"`, 72 to 144 |
 //! | `layouts` | the layouts that the operator stored, in the order of storing, and the layouts of the desk that the operator stored in place (A 86), each with its name, its columns, its rows and its regions: a region holds a view and its place `[column, row, columns, rows]` (A 72, A 78). A layout with a list of `views` and no regions opens: it has 12 columns and 8 rows, and each view gets a region (A 78). A name of a built-in layout holds the regions that the operator stored for that layout (A 86). Only when there is one |
+//! | `mappings` | what the operator gave the controls of the MIDI controllers with Learn (Q37), each with the names of its MIDI profile and its control, with Shift or without, and its settings: `null` when the MIDI profile, or the function for `colour`, decides. Only when there is one |
 //! | `song_shows` | the show of each song (SONG-PLAY-RUN, A 168): the audio hash of the song in `song`, as in `songs`, and its cues in `cues`, in the order of their song time, each with its song time in ms in `time` and the cue in `cue`, as a row of `looks` holds it. A cue of a show holds its own values: a cue with `refers_to` makes the file not open. One entry for each song at most. A file with no `song_shows` key opens with no show. Only when there is one. [`LIMIT`] reserves no room for the shows, as for the songs |
 //! | `songs` | the Song list in the order of adding (SONG-ADD-FOLDER): for each song its file path, its audio hash as 64 lowercase hex characters, its title, its length in ms (0 when the file has no `length`) and its beat grids in `grids`: an object with the keys `virtualdj`, `analysis` and `tag`, each `null` or missing, or a beat grid `{"bar_1_ms": ..., "period_ms": ...}`, the time of bar 1 in ms from the start of the song and the time between 2 beats in ms, more than 0 (SONG-GRID-SHAPE, A 187). A song with no beat grid has no `grids`. A song with the old key `beats`, a list of beat times, opens with no beat grid. A file with no `songs` key opens with no song. Only when there is one. [`LIMIT`] reserves no room for the songs: a Song list that would take the file over [`MOST_BYTES`] makes the save fail |
 //! | `rules` | the Mixer's setting. A file that has the old key `brightness` opens: the desk ignores it, and the highest intensity wins |
@@ -127,7 +131,7 @@
 //!
 //! A file is at most [`MOST_BYTES`] long: one over it is not read, and neither is one
 //! whose patch and looks would be written back over it. A patch kept in a file ([`LIMIT`])
-//! reserves [`LOOKS_ROOM`] for look rows, settings, buttons, controls of Execute, priority levels, Fade outs, solo groups, orders, timings, Speeds, Time units, colours, the Default Fade out, the tempo, its source, the Beat offset, the switch Start on audio beats, the BPM range and layouts and [`OUTPUTS_ROOM`] for the outputs. Longer sequence and cue rows share the
+//! reserves [`LOOKS_ROOM`] for look rows, settings, buttons, controls of Execute, priority levels, Fade outs, solo groups, orders, timings, Speeds, Time units, colours, the Default Fade out, the tempo, its source, the Beat offset, the switch Start on audio beats, the BPM range, layouts and mappings and [`OUTPUTS_ROOM`] for the outputs. Longer sequence and cue rows share the
 //! remaining space with the patch. Edits on either side keep the next save in bounds.
 
 #![no_std]
@@ -151,7 +155,7 @@ use engine_core::{
     BeatGrids, BeatOffset, Bpm, BpmRange, Button, CellControl, ChannelNumbers, ChaseOrder, Command,
     Cue, ExecuteControl, FixtureOptions, GROUP_MASTERS, Grid, GridCell, LOOKS, LookChaseOrder,
     LookColour, LookFadeOut, LookPriority, LookSoloGroup, LookSpeed, LookTimeUnit, LookTiming,
-    MAX_OUTPUTS, Member, Members, MixRules, OtherEnd, OutputKind, OutputNumber, PageSize,
+    MAX_OUTPUTS, Mapping, Member, Members, MixRules, OtherEnd, OutputKind, OutputNumber, PageSize,
     PatchCommand, Position, PriorityLevel, Rate, Real, Refusal, Rgb, RunNumbers, SavedLook, Speed,
     StackTiming, StoredLayout, TempoSource, Text, TimeUnit, Unopened,
 };
@@ -321,9 +325,18 @@ pub const LAYOUTS_ROOM: usize = Parts::optional_len(
     StoredLayout::ROOM * LAYOUT_MOST,
 );
 
+/// The longest line of a mapping, with its 3 fully escaped names.
+const MAPPING_MOST: usize = r#"{"profile":"","control":"","shift":false,"action":{"Level":{"GroupMaster":{"group":""}}},"press":"Hybrid","colour":{"red":65535,"green":65535,"blue":65535},"ready":"Bright","running":"Bright"}"#.len()
+    + 3 * 6 * Text::MOST;
+
+/// The space guaranteed for the mappings of the MIDI controllers: [`Mapping::MOST`] lines, and
+/// the separators.
+pub const MAPPINGS_ROOM: usize =
+    Parts::optional_len("mappings", Mapping::MOST, Mapping::MOST * MAPPING_MOST);
+
 /// The space guaranteed beside the look rows: settings, buttons, controls of Execute,
 /// priority levels, Fade outs, solo groups, orders, timings, Speeds, Time units, colours, the
-/// Default Fade out, the tempo, its source and the stored layouts.
+/// Default Fade out, the tempo, its source, the stored layouts and the mappings.
 pub const BESIDE_ROWS_ROOM: usize = RULES_MOST
     + EXECUTE_ROOM
     + CONTROLS_ROOM
@@ -341,7 +354,8 @@ pub const BESIDE_ROWS_ROOM: usize = RULES_MOST
     + BEAT_OFFSET_MOST
     + START_ON_AUDIO_MOST
     + BPM_RANGE_MOST
-    + LAYOUTS_ROOM;
+    + LAYOUTS_ROOM
+    + MAPPINGS_ROOM;
 
 /// The space guaranteed for every look row and its line separator, and for the rest of the
 /// parts of the looks ([`BESIDE_ROWS_ROOM`]).
@@ -439,6 +453,8 @@ struct Parts {
     /// The layouts that the operator stored: the file has no `layouts` key when there are
     /// none.
     layouts: Vec<String>,
+    /// The mappings of the MIDI controllers: the file has no `mappings` key when there are none.
+    mappings: Vec<String>,
     /// The Song list: the file has no `songs` key when there is no song.
     songs: Vec<String>,
     /// The show of each song: the file has no `song_shows` key when no song has a show.
@@ -485,7 +501,7 @@ impl Parts {
     fn len(&self) -> usize {
         let base = Self::frame(
             "", "", "", "", "", "", "", "", "", "", "", "", "", "", "", "", "", "", "", "", "", "",
-            "", "", "", "", "", "", "",
+            "", "", "", "", "", "", "", "",
         )
         .len();
         let optional = |key: &str, lines: &[String]| {
@@ -525,6 +541,7 @@ impl Parts {
             + self.start_on_audio.len()
             + self.bpm_range.len()
             + optional("layouts", &self.layouts)
+            + optional("mappings", &self.mappings)
             + optional("songs", &self.songs)
             + optional("song_shows", &self.song_shows)
             + Self::join_len(
@@ -541,7 +558,7 @@ impl Parts {
     }
 
     /// The text of the file. `masters`, `palettes`, `positions`, `execute`, `controls`, `priorities`,
-    /// `fade_outs`, `solo_groups`, `chase_orders`, `timings`, `speeds`, `time_units`, `colours`, `layouts`, `songs` and `song_shows` are lines of [`Self::optional`], and `pages`, `default_fade_out`, `tempo`, `tempo_source`, `beat_offset`, `start_on_audio` and `bpm_range` are
+    /// `fade_outs`, `solo_groups`, `chase_orders`, `timings`, `speeds`, `time_units`, `colours`, `layouts`, `mappings`, `songs` and `song_shows` are lines of [`Self::optional`], and `pages`, `default_fade_out`, `tempo`, `tempo_source`, `beat_offset`, `start_on_audio` and `bpm_range` are
     /// each empty or a line.
     #[expect(
         clippy::too_many_arguments,
@@ -572,6 +589,7 @@ impl Parts {
         start_on_audio: &str,
         bpm_range: &str,
         layouts: &str,
+        mappings: &str,
         songs: &str,
         song_shows: &str,
         rules: &str,
@@ -579,7 +597,7 @@ impl Parts {
         outputs: &str,
     ) -> String {
         format!(
-            "{{\n  \"version\": {VERSION},\n  \"patch\": {patch},\n  \"groups\": {groups},{masters}{palettes}{positions}\n  \"looks\": {looks},{execute}{controls}{priorities}{fade_outs}{solo_groups}{chase_orders}{timings}{speeds}{time_units}{colours}{pages}{default_fade_out}{tempo}{tempo_source}{beat_offset}{start_on_audio}{bpm_range}{layouts}{songs}{song_shows}\n  \"rules\": {rules},\n  \"modes\": {modes},\n  \"outputs\": {outputs}\n}}\n",
+            "{{\n  \"version\": {VERSION},\n  \"patch\": {patch},\n  \"groups\": {groups},{masters}{palettes}{positions}\n  \"looks\": {looks},{execute}{controls}{priorities}{fade_outs}{solo_groups}{chase_orders}{timings}{speeds}{time_units}{colours}{pages}{default_fade_out}{tempo}{tempo_source}{beat_offset}{start_on_audio}{bpm_range}{layouts}{mappings}{songs}{song_shows}\n  \"rules\": {rules},\n  \"modes\": {modes},\n  \"outputs\": {outputs}\n}}\n",
         )
     }
 
@@ -614,6 +632,7 @@ impl Parts {
             &self.start_on_audio,
             &self.bpm_range,
             &Self::optional("layouts", &self.layouts),
+            &Self::optional("mappings", &self.mappings),
             &Self::optional("songs", &self.songs),
             &Self::optional("song_shows", &self.song_shows),
             &self.rules,
@@ -720,6 +739,10 @@ pub fn write_with_masters(
     }
     parts.layouts = looks
         .layouts()
+        .map(|row| line(&row))
+        .collect::<Option<Vec<_>>>()?;
+    parts.mappings = looks
+        .mappings()
         .map(|row| line(&row))
         .collect::<Option<Vec<_>>>()?;
     parts.songs = songs
@@ -838,6 +861,7 @@ fn parts(patch: &Patch, levels: &[u8; GROUP_MASTERS]) -> Option<Parts> {
         start_on_audio: String::new(),
         bpm_range: String::new(),
         layouts: Vec::new(),
+        mappings: Vec::new(),
         songs: Vec::new(),
         song_shows: Vec::new(),
         rules: line(&MixRules::default())?,
@@ -911,6 +935,7 @@ pub fn read_with_masters(text: &str, empty: &Patch) -> Result<Shown, Unopened> {
         start_on_audio,
         bpm_range,
         layouts,
+        mappings,
         songs,
         song_shows,
         rules,
@@ -1042,6 +1067,11 @@ pub fn read_with_masters(text: &str, empty: &Patch) -> Result<Shown, Unopened> {
             time_units.into_iter().try_fold(looks, |looks, row| {
                 looks.with_time_unit(row.look, row.unit, &patch)
             })
+        })
+        .and_then(|looks| {
+            mappings
+                .into_iter()
+                .try_fold(looks, |looks, row| looks.with_mapping(row, &patch))
         })
         .and_then(|looks| {
             looks.with_song_shows(song_shows.into_iter().map(SongShowIn::show), &patch)
@@ -1445,6 +1475,8 @@ struct File {
     bpm_range: BpmRange,
     #[serde(default)]
     layouts: Vec<StoredLayout>,
+    #[serde(default)]
+    mappings: Vec<Mapping>,
     #[serde(default)]
     songs: Vec<SongIn>,
     #[serde(default, deserialize_with = "one_show_each")]

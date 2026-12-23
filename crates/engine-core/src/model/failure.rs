@@ -115,6 +115,10 @@ pub enum Refusal {
     TooManyLayouts {
         most: u16,
     },
+    /// The desk stores at most `most` mappings of MIDI controllers ([`crate::Mapping::MOST`]).
+    TooManyMappings {
+        most: u16,
+    },
     /// The desk stores no layout of that name that can have another name: a layout of the desk
     /// keeps its name.
     NoSuchLayout,

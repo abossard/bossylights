@@ -57,12 +57,21 @@ function handle(event) {
   }
 }
 
+function connect(path, opened) {
+  const made = new WebSocket(`ws://${engine}/${path}`);
+  made.onopen = opened;
+  made.onmessage = (message) => received(String(message.data));
+  made.onclose = () => feed("close");
+  made.onerror = () => feed("close");
+  return made;
+}
+
+/** The messages of the MIDI controller have a socket of their own. It opens first, so the trace has each message after its line `start`. After that, only the end of the other socket ends the trace. */
 function open() {
-  socket = new WebSocket(`ws://${engine}/api`);
-  socket.onopen = () => feed("open");
-  socket.onmessage = (message) => received(String(message.data));
-  socket.onclose = () => feed("close");
-  socket.onerror = () => feed("close");
+  const controller = connect("controller", () => {
+    controller.onclose = controller.onerror = null;
+    socket = connect("api", () => feed("open"));
+  });
 }
 
 process.on("SIGINT", () => feed("stop"));

@@ -10,6 +10,7 @@ import { createInterface } from "node:readline";
 import type { OutputKind } from "../ui/src/engine-api.ts";
 import { closeQuestions, connect, controls, pictureWhere, query, send, type Connection } from "./api";
 import { failureText, type Checked, type Recording, type Rig } from "./checks";
+import { openMidi, type Midi } from "./controller";
 import { openNetwork, type Network } from "./ddp";
 import { frameLogIn, now, readFrames, timeFrames, untilWritten, type Frame } from "./frames";
 import { programs } from "./programs";
@@ -232,13 +233,14 @@ function endedDark(log: string, devices: string[]): boolean {
 
 /**
  * Starts the engine program on a show file or with the show locator of a test. It gives the address once the engine has opened the show and read the fixture library, `stop`, and `ended`, which ends with the engine.
+ * With the folder `midi` the engine finds the MIDI controllers of the test (`controller.ts`). With no folder it opens no MIDI port. A MIDI profile in the folder `midiProfiles` replaces the built-in profile with its name.
  * The engine has 8 universes, as the largest rig (Q7). With the real-time clock it listens for VirtualDJ on a free port and announces the name `os2lName`.
  */
-export async function start(program: string, show: string | { locator: string }, adapters: string, network: Network, clockMode: ClockMode, os2lName = newOs2lName(), { listen = "127.0.0.1:0", fixtures = "crates/rig/tests/definitions" } = {}) {
+export async function start(program: string, show: string | { locator: string }, adapters: string, network: Network, clockMode: ClockMode, os2lName = newOs2lName(), { listen = "127.0.0.1:0", fixtures = "crates/rig/tests/definitions", midi, midiProfiles }: { listen?: string; fixtures?: string; midi?: string; midiProfiles?: string } = {}) {
   const source = typeof show === "string" ? ["--show", show] : ["--show-locator", show.locator];
-  const engine = spawn(program, [...(clockMode === "virtual" ? ["--clock", "virtual"] : os2lFlags(os2lName)), "--listen", listen, "--universes", "8", "--fixtures", fixtures, ...source], {
+  const engine = spawn(program, [...(clockMode === "virtual" ? ["--clock", "virtual"] : os2lFlags(os2lName)), "--listen", listen, "--universes", "8", "--fixtures", fixtures, ...(midiProfiles === undefined ? [] : ["--midi-profiles", midiProfiles]), ...source], {
     stdio: ["ignore", "pipe", "inherit"],
-    env: { ...process.env, BOSSYLIGHTS_TEST_ADAPTERS: adapters, BOSSYLIGHTS_TEST_BROADCAST: network.broadcast },
+    env: { ...process.env, BOSSYLIGHTS_TEST_ADAPTERS: adapters, BOSSYLIGHTS_TEST_BROADCAST: network.broadcast, ...(midi !== undefined && { BOSSYLIGHTS_TEST_MIDI: midi }) },
   });
   const ended = new Promise((exited) => engine.on("exit", exited));
   const address = await waited("start", () => new Promise<string>((listening, failed) => {
@@ -272,6 +274,8 @@ export const test = base.extend<
     reopen: (show: string) => Promise<{ engine: string; clock: Clock; recording: Recorder }>;
     adapters: string;
     network: Network;
+    midi: Midi;
+    own: { address: string; startAgain: (midiProfiles?: string) => Promise<void> };
     frames: Frames;
     clock: Clock;
     recording: Recorder;
@@ -323,6 +327,17 @@ export const test = base.extend<
     await use(network);
     await network.close();
   },
+  /**
+   * The MIDI ports that this test's engine finds, with no controller at the start (`controller.ts`).
+   * A debug build of the engine reads `BOSSYLIGHTS_TEST_MIDI` and opens only the ports of this folder, never a real MIDI controller.
+   * A test that waits for an LED until its limit tells which LEDs were on.
+   */
+  midi: async ({}, use, testInfo) => {
+    const midi = openMidi();
+    await use(midi);
+    const shows = await midi.close();
+    if (testInfo.status === "timedOut" && shows.length > 0) throw new Error(`the MIDI controller at the end of the test: ${shows.join(", ")}`);
+  },
   /** Each frame that the DDP devices and the DMX USB Pro adapters of this test got until now, from its frame log (`frames.ts`). */
   frames: async ({}, use, testInfo) => {
     const log = frameLogIn(testInfo.outputPath());
@@ -334,12 +349,22 @@ export const test = base.extend<
     copyFileSync(GARAGE, show);
     await use(show);
   },
-  /** The address of this test's engine, once it has opened the garage rig and read the fixture library. */
-  engine: async ({ program, adapters, network, show, clockMode, os2lName }, use) => {
-    const engine = await start(program, show, adapters, network, clockMode, os2lName);
-    await use(engine.address);
-    await engine.stop();
+  /** This test's engine. After the request Stop, `startAgain` waits for its end and starts it again, at the same address and with the same show file, devices and MIDI ports. The new engine has the MIDI profiles of the folder `midiProfiles`. */
+  own: async ({ program, adapters, network, midi, show, clockMode, os2lName }, use) => {
+    const launch = (listen?: string, midiProfiles?: string) => start(program, show, adapters, network, clockMode, os2lName, { listen, midi: midi.folder, midiProfiles });
+    let running = await launch();
+    const { address } = running;
+    await use({
+      address,
+      startAgain: async (midiProfiles) => {
+        await running.ended;
+        running = await launch(address, midiProfiles);
+      },
+    });
+    await running.stop();
   },
+  /** The address of this test's engine, once it has opened the garage rig and read the fixture library. */
+  engine: async ({ own }, use) => use(own.address),
   /** Opens a show file in a new engine, as the desk opens it at its start, and gives the address of that engine. Each of these engines stops at the end of the test. */
   openShow: async ({ program, adapters, network, clockMode }, use) => {
     const engines: Array<Awaited<ReturnType<typeof start>>> = [];

@@ -2,16 +2,20 @@ import { EventEmitter } from "node:events";
 import { expect, test, type Clock } from "../engine";
 import type { Locator, Page } from "@playwright/test";
 import { createSocket } from "node:dgram";
-import { copyFileSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import { copyFileSync, mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
 import { isDeepStrictEqual } from "node:util";
-import type { Command, Reply } from "../../ui/src/engine-api.ts";
-import { framePeriod, query, request, send, sent } from "../api";
+import type { Command, Reply, Request } from "../../ui/src/engine-api.ts";
+import { connect, framePeriod, query, request, send, sent } from "../api";
 import { timeOf } from "../checks";
 import { commandsOf, recordCommands, sentBy } from "../commands";
+import { LEDS, lowerKey, padAt, RED, rightKey, SHIFT, WHITE, type Controller } from "../controller";
+import type { Network } from "../ddp";
 import type { Frame } from "../frames";
-import { boxOf, cellControlsOf, checkLayout, coloursOf, expectDeskEdge, inStrip, openTempo, PAPER_FILL, pressInPlace, tempoControlsOf, tempoOf, toolsOf, useLayout, type Rgba } from "../layout";
+import { barOf, boxOf, cellControlsOf, checkLayout, coloursOf, expectDeskEdge, inStrip, openTempo, PAPER_FILL, pressInPlace, putTapTempo, tempoControlsOf, tempoOf, toolsOf, useLayout, type Rgba } from "../layout";
 import { readRecording } from "../virtualdj";
-import { afterEmitted, afterEngine, afterFile, afterTransitions } from "../settled";
+import { afterEmitted, afterEngine, afterFile, afterPicture, afterTransitions, failsAtNextPicture, loadedAgain } from "../settled";
+import { openTrace } from "../trace";
 
 const OUTPUT = 12;
 
@@ -2552,11 +2556,11 @@ async function colourList(options: Locator) {
   return list;
 }
 
-/** The operator picks `name` in the list "Colour" in the options of a cue stack. The list shows it. */
-async function pickColour(options: Locator, name: string) {
+/** The operator picks `name` in the list "Colour" in the options of a cue stack, or of a mapping, where the first entry is `own`. The list shows it. */
+async function pickColour(options: Locator, name: string, own = FROM_CUE) {
   const list = await colourList(options);
   await list.click();
-  await expect(options.getByRole("option")).toHaveText([FROM_CUE, ...COLOURS]);
+  await expect(options.getByRole("option")).toHaveText([own, ...COLOURS]);
   await options.getByRole("option", { name, exact: true }).click();
   await expect(options.getByRole("option")).toHaveCount(0);
   await expect(list).toContainText(name);
@@ -2802,5 +2806,1121 @@ test("A cue stack has the colour of its Cue 1: its button has an edge in this co
     await expectOutput(AGAIN, debugAgain, lit);
     await toggle(button, false);
     await expectOutput(AGAIN, debugAgain, REST);
+  }
+});
+
+/** The Mover at full with Red 100% under Blackout: its two dimmers are at 0, and its colour stays. */
+const MOVER_DARK: Lit = { ...REST, "1/8": 18, "1/16": 255 };
+/** The Mover with Red 100% and its two dimmers at `level`. */
+const moverAt = (level: number): Lit => ({ ...MOVER_DARK, "1/6": level, "1/14": level });
+
+/** The LED of a pad: the colour of its cue stack at 50% while the cue stack is off, and at 100% while it runs. */
+const RED_OFF = `${RED} at 50%`;
+const RED_RUNS = `${RED} at 100%`;
+const WHITE_OFF = `${WHITE} at 50%`;
+const WHITE_RUNS = `${WHITE} at 100%`;
+
+/** Blackout is the button 8 below the pads. */
+const BLACKOUT_KEY = lowerKey(8);
+
+/** How long the UI waits before it connects again (`RETRY_MS` in `ui/src/engine.ts`). */
+const RETRY_MS = 1000;
+
+/** Checks the LEDs of the controller that are on, by note. Each other LED is off. */
+const expectLeds = (controller: Controller, lit: Record<number, string>, where: string) => afterEmitted(controller.leds, "led", controller.lit, where).toEqual(lit);
+
+/** The operator does `act` on the controller, which sends `commands` commands. In virtual time each command runs 1 engine frame, so the engine has run them when its frame count shows it. */
+async function onController(engine: string, commands: number, act: () => void) {
+  const { frame } = (await query(engine)).state;
+  act();
+  await afterPicture(engine, ({ state }) => state.frame).toBeGreaterThanOrEqual(frame + commands);
+}
+
+/** Checks who holds Blackout in the engine, and then the output `lit`. */
+async function expectBlackout(engine: string, latched: boolean, holders: number, lit: Lit) {
+  await afterPicture(engine, ({ state }) => state.blackout_hold).toEqual({ latched, holders });
+  await expectHeld(engine, lit);
+}
+
+/** The show of the APC-MINI tests: Page 1 has Cue stack 1, the Mover at full with Red 100%, on 2 cells, and Tap. Page 2 has Cue stack 2, the UV wash at full, which has no colour. The output is at rest, and Page 1 shows. */
+async function openForController(page: Page, engine: string, network: Network) {
+  const device = await network.plug("Strip");
+  await page.goto(`/?engine=ws://${engine}/api`);
+  await expect(page.getByTestId("status")).toHaveText("connected");
+
+  // The output of OUT-DDP at 60 frames a second, in debug mode. The output is at rest.
+  expect(await send(engine, { SetOutput: { output: OUTPUT, kind: { Ddp: { address: device.address, color: "Rgbw" } }, universes: { first: 1, count: 1 }, rate: "60" } })).toBe("Accepted");
+  const debug = await debugOf(page, device.address);
+  await expectOutput(engine, debug, REST);
+
+  // Record Cue stack 1 and Cue stack 2, and stop each. Put Tap on column 3, row 1 of Page 1. Cue stack 2 goes to column 1, row 1 of the new Page 2, and Cue stack 1 gets 2 columns.
+  const execute = page.getByRole("region", { name: "Execute", exact: true });
+  const grid = execute.getByRole("grid");
+  const pages = execute.getByRole("tablist", { name: "Page", exact: true });
+  const [mover, uv] = ["Cue stack 1", "Cue stack 2"].map((name) => execute.getByRole("button", { name: named(name) }));
+  await recordCue(page, engine, debug, "Mover", 100, MOVER_FULL, MOVER_RED);
+  await toggle(mover, false);
+  await expectOutput(engine, debug, REST);
+  await recordCue(page, engine, debug, "UV wash", 100, UV_FULL);
+  await toggle(uv, false);
+  await putTapTempo(page, 3, 1);
+  await execute.getByRole("button", { name: "Add page", exact: true }).click();
+  await expectPages(pages, ["Page 1", "Page 2"], "Page 2");
+  const [red, plain] = (await query(engine)).buttons.map(({ look }) => look);
+  const accepted = async (command: Command) => expect(await send(engine, command), JSON.stringify(command)).toBe("Accepted");
+  await accepted({ MoveButton: { look: plain, page: 2, cell: [1, 1] } });
+  await accepted({ SetButtonSize: { look: red, columns: 2, rows: null } });
+  await showPage(pages, "Page 1");
+  await expectCells(grid, [[1, 1, "Cue stack 1"], [3, 1, "Tap"]]);
+  await expectOutput(engine, debug, REST);
+  return { device, debug, execute, grid, pages, mover, red, plain, accepted };
+}
+
+// APC-MINI (Q37, Q38, Q39; owner, 2026-12-14 and 2026-12-21): the APC mini mk2 mirrors the page of Execute that shows, and its LEDs follow the desk. The controller of the test is a fake MIDI device (`controller.ts`).
+// Page 1 has Cue stack 1, the Mover at full with Red 100%, on 2 cells, and Tap. Page 2 has Cue stack 2, the UV wash at full, which has no colour.
+// The operator plugs the controller: the engine sets each LED. A pad shows the colour of its cue stack at 50%, white for a cell with no colour, and the button at the right of Page 1 is on.
+// - Pad: a tap on a pad of Cue stack 1 sends the red of the cue to the output, and its 2 pads are at 100%. The other messages of the controller do nothing: a system message, and a note of the drum channel. The next tap stops it.
+// - Page: the button 2 at the right shows Page 2 on the screen, and the output stays. The same pad plays Cue stack 2 there. A press on the tab of Page 1 on the screen shows Page 1 on the pads. The pads of a page that is not 8 by 8 are off and do nothing, as the pads on a fader, on an XY pad and on colour palettes.
+//   A button at the right with no page does nothing. With 7 pages, Shift and the button 6 or 7 at the right change the controller itself, so the page stays. The button 6 without Shift shows Page 6.
+// - Layout: the screen shows the layout Outputs. The controller still changes the page and plays Cue stack 2, and the layout Show then has the page of the controller.
+// - Windows: a second window of the desk opens on Page 1: the pads show Page 1, and the first window stays on Page 6. The button 2 at the right shows Page 2 in each window.
+//   Two presses, on the button 2 and then on the button 1: the engine gets the answer of the second window to the first press only after the second press. Page 1 stays, and the pad plays Cue stack 1 of Page 1.
+//   The second window fails on Page 1 and loads itself again. In that time the button 2 at the right shows Page 2: the pads stay on Page 2, the second window comes back with Page 2, and the pad plays Cue stack 2.
+// - Beat: two taps on the pad of Tap set the tempo. Cue stack 1 with Start on Beat waits after a press: the output stays at rest, and its LED is bright in the first half of the beat and off in the second half. It starts on the beat of the taps.
+// - Blackout: a tap on the button 8 below latches Blackout, and its LED blinks. The next tap ends it. A long press holds Blackout only while the finger is down, and ends a latch.
+// - Two pads of one button: the first press starts Cue stack 1 with Flash, and the last release ends it, also when another page shows at that time.
+// - Cable: the operator holds the pad and Blackout, and another desk holds Cue stack 2. The USB cable goes: the engine lets go of the pad and of Blackout, and the other desk keeps its hold.
+//   The cable comes back: the engine sets each LED again, a release of a press from before does nothing, Shift is not down any more, and a new press works.
+// - Faders: Page 3 has Cue stack 1 with a fader of 2 columns and 4 rows, the group master of the UV wash below it, and the group master of the Mover on column 5. The pads of the fader show its level from the bottom.
+//   The fader 1 of the controller moves the topmost fader with its left column on column 1: Cue stack 1. The fader 2 does nothing. A position from 0 to 127 is a level from 0 to 255: 64 is 129.
+//   Pickup: a fader moves its value only after it got to the value or past it. Until then the output stays, and the guide is on the pads of its column: white at 50% for the position of the fader, and the colour at 100% for the value.
+//   A fader at its end stop sends no message for the end stop. After the plug the first messages of the fader 9 from the top are 126 and 125, and it has the Grand Master at 100%.
+//   The guide ends when the fader gets to the value, with another fader, with a press and with another page. A change of the value on the screen, another page and the loss of the cable end the pickup.
+//   The fader 5 is the group master of the Mover, and the fader 9 is the Grand Master, with its guide on column 8.
+//   The faders 2, 3, 4, 6, 7 and 8 each move the same group master after it goes to their column.
+//   Page 3 with 9 columns has no pads, but its faders work, with the guide.
+// - Trace: `npm run trace` starts while the controller works. From then on it writes each message from the controller with its control, its command and the first DMX frame that has the change, and after it each message to an LED.
+//   The test compares it with the messages at the controller and with the frames at the DDP device. The messages from before the trace are not in it.
+//   The trace stands still while the controller sends 20000 messages: after that it writes how many messages it missed.
+// - Cable: the level of a fader stays at the output while the controller has no cable. After the return the engine does not know the position of the fader: it moves nothing before the pickup.
+// - The engine stops: each LED is off. It starts again while the controller has its cable, and with a folder that has a changed MIDI profile: the pad at the top left and the pad at the bottom right have changed places. The pads show Page 1.
+//   Then the desk connects again and still shows Page 2: the pads show Page 2, and a press on the pad at the bottom right gives the same output as the pad at the top left did.
+// The controller of the test refuses a message that sets an LED to what it shows, so the engine sends only the LEDs that changed.
+test("The APC mini mk2 mirrors the page of Execute that shows: a pad plays its cue stack at the DMX output and its LED shows the colour of the cue stack, off, waiting on the beat and running. The buttons at the right change the page on the screen, a button below is Blackout, and when the USB cable goes the engine lets go of each held button and sets each LED again after its return. The faders move a cue stack, a group master and the Grand Master after the pickup, with a guide on the pads. The trace follows a press and a move to the LED and to the first DMX frame, and a changed MIDI profile moves a pad", { tag: "@APC-MINI" }, async ({ page, engine, own, network, clock, frames, midi }, testInfo) => {
+  const { device, debug, execute, pages, mover, red, plain, accepted } = await openForController(page, engine, network);
+  const output = () => frames().filter((frame) => frame.device === device.name);
+
+  // Plug the controller: the engine sets each LED. Page 1 shows on the pads.
+  const [first, second, tap] = [padAt(1, 1), padAt(2, 1), padAt(3, 1)];
+  const page1 = (stack: string, pad = first) => ({ [pad]: stack, [second]: stack, [tap]: WHITE_OFF, [rightKey(1)]: "on" });
+  const page2 = (stack: string, pad = first) => ({ [pad]: stack, [rightKey(2)]: "on" });
+  const controller = await midi.plug();
+  await afterEmitted(controller.leds, "led", controller.told, "the engine sets each LED").toBe(LEDS);
+  await expectLeds(controller, page1(RED_OFF), "after the plug");
+
+  // Pad: one write has a system message, a press on the drum channel and the press on the pad, and the release comes in two writes. The output goes from rest to the red of the cue. A tap on the other pad stops it.
+  await expectHeld(engine, REST);
+  controller.send(0xf0, 0x47, 0x7f, 0x4f, 0x62, 0x00, 0x01, 0x00, 0xf7, 0x99, first, 0x7f, 0x90, first, 0x7f);
+  controller.send(0x80, first);
+  controller.send(0x00);
+  await expectLeds(controller, page1(RED_RUNS), "Cue stack 1 runs");
+  await expectFilled(mover, "Cue stack 1", RED_FILL, "after a press on the pad");
+  await expectOutput(engine, debug, MOVER_RED);
+  controller.tap(second);
+  await expectLeds(controller, page1(RED_OFF), "Cue stack 1 is off");
+  await expectOutput(engine, debug, REST);
+  controller.tap(second);
+  await expectLeds(controller, page1(RED_RUNS), "Cue stack 1 runs again");
+  await expectOutput(engine, debug, MOVER_RED);
+
+  // Page: the button 2 at the right shows Page 2 on the screen and on the pads, and the output stays. The same pad starts and stops Cue stack 2.
+  controller.tap(rightKey(2));
+  await expectLeds(controller, page2(WHITE_OFF), "Page 2 shows");
+  await expectPages(pages, ["Page 1", "Page 2"], "Page 2");
+  await expectOutput(engine, debug, MOVER_RED);
+  controller.tap(first);
+  await expectLeds(controller, page2(WHITE_RUNS), "Cue stack 2 runs");
+  await expectOutput(engine, debug, { ...MOVER_RED, ...UV_FULL });
+  controller.tap(first);
+  await expectLeds(controller, page2(WHITE_OFF), "Cue stack 2 is off");
+  await expectOutput(engine, debug, MOVER_RED);
+
+  // The operator shows Page 1 on the screen: the pads show it. A page of 9 columns has no pads: each pad is off, and a press on it does nothing before the next press on a button at the right.
+  await showPage(pages, "Page 1");
+  await expectLeds(controller, page1(RED_RUNS), "Page 1 shows from the screen");
+  await accepted({ SetPageSize: { page: 1, columns: 9, rows: 8 } });
+  await expectLeds(controller, { [rightKey(1)]: "on" }, "Page 1 has 9 columns");
+  controller.tap(first);
+  controller.tap(rightKey(2));
+  await expectPages(pages, ["Page 1", "Page 2"], "Page 2");
+  await expectOutput(engine, debug, MOVER_RED);
+  await accepted({ SetPageSize: { page: 1, columns: 8, rows: 8 } });
+  controller.tap(rightKey(1));
+  await expectLeds(controller, page1(RED_RUNS), "Page 1 has 8 columns again");
+  await expectPages(pages, ["Page 1", "Page 2"], "Page 1");
+  controller.tap(rightKey(3));
+  controller.tap(first);
+  await expectLeds(controller, page1(RED_OFF), "Page 1 stays, and Cue stack 1 is off");
+  await expectPages(pages, ["Page 1", "Page 2"], "Page 1");
+  await expectOutput(engine, debug, REST);
+
+  // Fader, XY pad and colour palettes: their pads are off, and a press on them does nothing before the next press on a button at the right.
+  const { fixture } = (await query(engine)).patch.find(({ name }) => name === "Mover")!;
+  await accepted({ SetGroup: { name: "Mover", members: [{ Fixture: { fixture } }] } });
+  await accepted({ PutControl: { page: 1, cell: [5, 5], control: { XyPad: { group: "Mover" } } } });
+  await accepted({ PutControl: { page: 1, cell: [1, 8], control: { ColourPalettes: { group: "Mover" } } } });
+  await accepted({ SetPlayback: { look: red, playback: "Fader" } });
+  await expectLeds(controller, { [tap]: WHITE_OFF, [rightKey(1)]: "on" }, "Cue stack 1 has a fader");
+  for (const pad of [first, padAt(5, 5), padAt(1, 8)]) controller.tap(pad);
+  controller.tap(rightKey(2));
+  await expectLeds(controller, page2(WHITE_OFF), "Page 2 shows after the presses on the fader, the XY pad and the colour palettes");
+  await expectOutput(engine, debug, REST);
+  controller.tap(rightKey(1));
+  await accepted({ SetPlayback: { look: red, playback: "Button" } });
+  await expectLeds(controller, page1(RED_OFF), "Cue stack 1 has a button again");
+
+  // Layout: the screen shows the layout Outputs, which has no Execute. The button 2 at the right shows Page 2 on the pads, and the pad plays Cue stack 2. The layout Show then has Page 2.
+  await useLayout(page, "Outputs");
+  await afterPicture(engine, (picture) => picture.controller).toMatchObject({ layout: "Outputs", page: 1 });
+  controller.tap(rightKey(2));
+  await expectLeds(controller, page2(WHITE_OFF), "Page 2 shows while the screen shows Outputs");
+  await expectHeld(engine, REST);
+  controller.tap(first);
+  await expectLeds(controller, page2(WHITE_RUNS), "Cue stack 2 runs while the screen shows Outputs");
+  await expectHeld(engine, UV_FULL);
+  controller.tap(first);
+  await expectLeds(controller, page2(WHITE_OFF), "Cue stack 2 is off while the screen shows Outputs");
+  await expectHeld(engine, REST);
+  await useLayout(page, "Show");
+  await expectPages(pages, ["Page 1", "Page 2"], "Page 2");
+  controller.tap(rightKey(1));
+  await expectLeds(controller, page1(RED_OFF), "Page 1 shows in the layout Show");
+
+  // Shift: the show gets 7 pages. With Shift down, the buttons 6 and 7 at the right do not change the page, and the pad of Page 1 plays Cue stack 1. Without Shift, the button 6 shows Page 6.
+  const seven = Array.from({ length: 7 }, (_, at) => `Page ${at + 1}`);
+  for (const _ of seven.slice(2)) await accepted("AddPage");
+  controller.press(SHIFT);
+  for (const n of [6, 7]) controller.tap(rightKey(n));
+  controller.tap(first);
+  controller.release(SHIFT);
+  await expectLeds(controller, page1(RED_RUNS), "Page 1 stays with Shift down, and Cue stack 1 runs");
+  await expectPages(pages, seven, "Page 1");
+  await expectOutput(engine, debug, MOVER_RED);
+  controller.tap(rightKey(6));
+  await expectLeds(controller, { [rightKey(6)]: "on" }, "Page 6 shows");
+  await expectPages(pages, seven, "Page 6");
+
+  // Windows: a second window opens on Page 1, and the pads show it. The first window stays on Page 6. A press on the controller shows Page 2 in each window.
+  const newWindow = await page.context().newPage();
+  /** Once `holds` is on, the messages of the second window wait in `late` and do not go to the engine. */
+  const [late, answers]: [Request[], EventEmitter] = [[], new EventEmitter()];
+  let holds = false;
+  /** The second window connects to the engine after this. */
+  let connects = Promise.resolve();
+  await newWindow.routeWebSocket(`ws://${engine}/api`, async (client) => {
+    await connects;
+    const server = client.connectToServer();
+    client.onMessage((message) => {
+      if (!holds) return server.send(message);
+      late.push(JSON.parse(String(message)));
+      answers.emit("answer");
+    });
+  });
+  await newWindow.goto(`/?engine=ws://${engine}/api`);
+  const newPages = newWindow.getByRole("region", { name: "Execute", exact: true }).getByRole("tablist", { name: "Page", exact: true });
+  await expectPages(newPages, seven, "Page 1");
+  await expectLeds(controller, page1(RED_RUNS), "the second window shows Page 1");
+  await expectPages(pages, seven, "Page 6");
+  holds = true;
+  controller.tap(rightKey(2));
+  for (const each of [pages, newPages]) await expectPages(each, seven, "Page 2");
+  await afterEmitted(answers, "answer", () => late, "the second window tells that it shows Page 2").toMatchObject([{ ShowPlace: { page: 2 } }]);
+
+  // The next press shows Page 1. The answer to the press before it comes to the engine now: Page 1 stays, and the pad stops Cue stack 1.
+  controller.tap(rightKey(1));
+  for (const each of [pages, newPages]) await expectPages(each, seven, "Page 1");
+  await expectOutput(engine, debug, MOVER_RED);
+  expect(await request(engine, late[0])).toBe("Accepted");
+
+  // The second window fails on Page 1 and loads itself again. Before it connects, the button 2 at the right shows Page 2. The second window comes back with Page 2, and the pad plays Cue stack 2.
+  holds = false;
+  let goOn = () => {};
+  connects = new Promise((resolve) => (goOn = resolve));
+  await loadedAgain(newWindow, () => failsAtNextPicture(newWindow, engine));
+  controller.tap(rightKey(2));
+  await expectPages(pages, seven, "Page 2");
+  await expectLeds(controller, page2(WHITE_OFF), "Page 2 shows while the second window loads");
+  goOn();
+  await expectPages(newPages, seven, "Page 2");
+  controller.tap(first);
+  await expectLeds(controller, page2(WHITE_RUNS), "Page 2 stays after the second window came back, and Cue stack 2 runs");
+  await expectOutput(engine, debug, { ...MOVER_RED, ...UV_FULL });
+  controller.tap(first);
+  controller.tap(rightKey(1));
+  for (const each of [pages, newPages]) await expectPages(each, seven, "Page 1");
+  await expectOutput(engine, debug, MOVER_RED);
+  await newWindow.close();
+  controller.tap(first);
+  await expectLeds(controller, page1(RED_OFF), "Cue stack 1 is off again");
+  await expectOutput(engine, debug, REST);
+
+  // Beat: two taps on the pad of Tap give 144 beats a minute. Cue stack 1 starts on the next beat after the press, and its LED shows that it waits: bright in the first half of the beat, off in the second half.
+  const desk: StartDesk = { page, engine, clock, debug, output };
+  await setStart(execute, "Cue stack 1", "Beat");
+  await onController(engine, 1, () => controller.tap(tap));
+  await clock.advance(TAP_GAP_MS);
+  await onController(engine, 1, () => controller.tap(tap));
+  const tapped = await beatsNow(desk);
+  expect(tapped.bpm, "two taps 25 frames apart on the pad give 144 beats a minute").toBeCloseTo(144, 0);
+  await toQuarterBeat(clock, tapped);
+  const count = output().length;
+  await onController(engine, 2, () => controller.tap(first));
+  await expectLeds(controller, page1(RED_RUNS), "Cue stack 1 waits, in the first half of the beat");
+  await expectHeld(engine, REST);
+  const waits = await beatsNow(desk);
+  const beat = nextBeat(waits);
+  await toTime(clock, beat - 15_000 / waits.bpm);
+  await expectLeds(controller, { [tap]: WHITE_OFF, [rightKey(1)]: "on" }, "Cue stack 1 waits, in the second half of the beat");
+  await expectHeld(engine, REST);
+  await expectStartIn(desk, count, beat, beat, REST, MOVER_RED);
+  await toTime(clock, beat + 45_000 / waits.bpm);
+  await expectLeds(controller, page1(RED_RUNS), "Cue stack 1 runs, also in the second half of a beat");
+  await expectOutput(engine, debug, MOVER_RED);
+
+  // Blackout: a tap latches it, and the next tap ends it. A long press holds it only while the finger is down, and ends a latch.
+  controller.tap(BLACKOUT_KEY);
+  await expectBlackout(engine, true, 0, MOVER_DARK);
+  await expectLeds(controller, { ...page1(RED_RUNS), [BLACKOUT_KEY]: "blinks" }, "Blackout is latched");
+  controller.tap(BLACKOUT_KEY);
+  await expectBlackout(engine, false, 0, MOVER_RED);
+  await expectLeds(controller, page1(RED_RUNS), "Blackout is off");
+  controller.press(BLACKOUT_KEY);
+  await expectBlackout(engine, false, 1, MOVER_DARK);
+  await clock.advance(LONG_PRESS_MS);
+  controller.release(BLACKOUT_KEY);
+  await expectBlackout(engine, false, 0, MOVER_RED);
+  controller.tap(BLACKOUT_KEY);
+  await expectBlackout(engine, true, 0, MOVER_DARK);
+  controller.press(BLACKOUT_KEY);
+  await expectBlackout(engine, true, 1, MOVER_DARK);
+  await clock.advance(LONG_PRESS_MS);
+  controller.release(BLACKOUT_KEY);
+  await expectBlackout(engine, false, 0, MOVER_RED);
+  controller.tap(first);
+  await expectLeds(controller, page1(RED_OFF), "Cue stack 1 is off");
+  await expectOutput(engine, debug, REST);
+
+  // Two pads: Cue stack 1 has Flash and starts at once. The release of the first pad keeps it, and Page 2 shows. The release of the second pad ends it, and it does not press the pad of Page 2.
+  for (const look of [red, plain]) await accepted({ SetButtonPress: { look, press: "Flash" } });
+  await accepted({ SetButtonStart: { look: red, start: "Now" } });
+  await onController(engine, 1, () => controller.press(first));
+  await expectHeld(engine, MOVER_RED);
+  controller.press(second);
+  controller.release(first);
+  controller.tap(rightKey(2));
+  await expectLeds(controller, page2(WHITE_OFF), "Page 2 shows while the pad is held");
+  await expectHeld(engine, MOVER_RED);
+  await onController(engine, 1, () => controller.release(second));
+  await expectHeld(engine, REST);
+  controller.tap(rightKey(1));
+  await expectLeds(controller, page1(RED_OFF), "Page 1 shows, and Cue stack 1 is off");
+
+  // Cable: the pad of Cue stack 1 and Blackout are held on the controller, and another desk holds Cue stack 2. The cable goes: only Cue stack 2 stays at the output.
+  const other = await connect(engine);
+  expect(await send(other, { PressButton: { look: plain } })).toHaveProperty("Started");
+  await expectHeld(engine, UV_FULL);
+  await onController(engine, 1, () => controller.press(first));
+  await expectHeld(engine, { ...MOVER_RED, ...UV_FULL });
+  controller.press(BLACKOUT_KEY);
+  await expectBlackout(engine, false, 1, MOVER_DARK);
+  controller.press(SHIFT);
+  await controller.unplug();
+  await afterPicture(engine, ({ state }) => ({ holders: state.blackout_hold.holders, plays: state.plays.length })).toEqual({ holders: 0, plays: 1 });
+  await expectHeld(engine, UV_FULL);
+
+  // The cable comes back: the engine sets each LED. The releases of the presses from before do nothing. Page 2 shows Cue stack 2, which runs.
+  const again = await midi.plug();
+  await afterEmitted(again.leds, "led", again.told, "the engine sets each LED again").toBe(LEDS);
+  await expectLeds(again, page1(RED_OFF), "after the return of the cable");
+  again.release(first);
+  again.release(BLACKOUT_KEY);
+  again.tap(rightKey(6));
+  await expectLeds(again, { [rightKey(6)]: "on" }, "Page 6 shows, because Shift is not down any more");
+  again.tap(rightKey(2));
+  await expectLeds(again, page2(WHITE_RUNS), "Cue stack 2 runs on Page 2");
+  await expectHeld(engine, UV_FULL);
+  again.tap(rightKey(1));
+  again.press(first);
+  await expectLeds(again, page1(RED_RUNS), "a new press works");
+  await expectHeld(engine, { ...MOVER_RED, ...UV_FULL });
+  again.release(first);
+  await expectLeds(again, page1(RED_OFF), "the release ends the new press");
+  await expectHeld(engine, UV_FULL);
+  other.close();
+  await afterPicture(engine, ({ state }) => state.plays.length).toBe(0);
+  await expectHeld(engine, REST);
+
+  // Faders: Page 3 gets the fader of Cue stack 1, the group master of the UV wash below it, and the group master of the Mover. The pads show Page 3, with Cue stack 1 at 0%.
+  const uvWash = (await query(engine)).patch.find(({ name }) => name === "UV wash")!.fixture;
+  await accepted({ SetGroup: { name: "UV", members: [{ Fixture: { fixture: uvWash } }] } });
+  for (const [group, cell] of [["UV", [1, 6]], ["Mover", [5, 1]]] as [string, [number, number]][]) {
+    await accepted({ AddGroupMaster: { group } });
+    await accepted({ PutControl: { page: 3, cell, control: { GroupMaster: { group } } } });
+  }
+  await accepted({ MoveButton: { look: red, page: 3, cell: [1, 1] } });
+  await accepted({ SetButtonSize: { look: red, columns: null, rows: 4 } });
+  await accepted({ SetPlayback: { look: red, playback: "Fader" } });
+  /** The LEDs of Page 3 with the lower `rows` rows of the fader of Cue stack 1 on. The guide is on column 1 in place of the page. */
+  const page3 = (rows: number, guide?: Record<number, string>) => ({
+    ...Object.fromEntries((guide === undefined ? [1, 2] : [2]).flatMap((column) => [4, 3, 2, 1].slice(0, rows).map((row) => [padAt(column, row), RED_RUNS]))),
+    ...(guide ?? { [padAt(1, 6)]: WHITE_RUNS }),
+    [padAt(5, 1)]: WHITE_RUNS,
+    [rightKey(3)]: "on",
+  });
+  again.tap(rightKey(3));
+  await expectLeds(again, page3(0), "Page 3 shows, and Cue stack 1 is at 0%");
+  await expectPages(pages, seven, "Page 3");
+
+  // Trace: it starts now. The line "start" says that it sees each message from now on.
+  const trace = openTrace(engine);
+  await trace.written(/ start engine=/);
+  const before = { in: again.log.in.length, out: again.log.out.length };
+  const traceOfMidi = () => trace.lines().flatMap((line) => line.match(/ (midi .*)$/)?.[1] ?? []);
+  /** Waits until the trace has each message of the controller since its start, and checks that it has no other message. */
+  const expectAllTraced = async () => {
+    for (const way of ["in", "out"] as const) {
+      const messages = () => traceOfMidi().flatMap((line) => line.match(new RegExp(`^midi ${way} (\\S+) `))?.[1] ?? []);
+      await afterEmitted(trace.changes, "change", messages, `each message ${way} in the trace`).toEqual(again.log[way].slice(before[way]));
+    }
+  };
+  /** Does one press or one move, which gives the LEDs `leds` and the output `lit`. The trace has one line for it, with the number of the first engine frame that has `lit` at the DDP device, and then one line for each message to an LED. */
+  const expectTraced = async (act: () => void, bytes: string, control: string, command: string, leds: Record<number, string>, lit: Lit) => {
+    await expectAllTraced();
+    await clock.now();
+    const [{ frame }, frameCount, lineCount, ledCount] = [(await query(engine)).state, output().length, traceOfMidi().length, again.log.out.length];
+    act();
+    await expectLeds(again, leds, `after ${command}`);
+    await expectHeld(engine, lit);
+    await clock.now();
+    // The device gets one frame for each engine frame.
+    const first = output().slice(frameCount).findIndex(({ channels }) => isDeepStrictEqual(litOf(channels), lit));
+    expect(first, `a frame with ${JSON.stringify(lit)} after ${command}`).toBeGreaterThanOrEqual(0);
+    await afterEmitted(trace.changes, "change", () => traceOfMidi().slice(lineCount).map((line) => line.replace(/^(midi out \S+) control=".+"$/, "$1")), `the trace of ${command}`).toEqual([
+      `midi in ${bytes} control="${control}" command=${command} dmx=${frame + 1 + first}`,
+      ...again.log.out.slice(ledCount).map((message) => `midi out ${message}`),
+    ]);
+  };
+
+  // Pickup: the engine does not know the position of the fader before its first move. At 50% it is not at the value 0%: the guide shows, and the output stays at rest. Down to 0% and up to 50% in one write: Cue stack 1 starts.
+  const slider = execute.getByRole("slider", { name: "Cue stack 1", exact: true });
+  again.move(1, 64);
+  await expectLeds(again, page3(0, { [padAt(1, 4)]: WHITE_OFF, [padAt(1, 8)]: RED_RUNS }), "the fader 1 is at 50%, and Cue stack 1 is at 0%");
+  await expectOutput(engine, debug, REST);
+  again.move(1, 0, 32, 64);
+  await expectLeds(again, page3(2), "the fader 1 has Cue stack 1 at 50%");
+  await expectOutput(engine, debug, moverAt(129));
+  await expect(slider).toHaveAttribute("aria-valuenow", "51");
+
+  // The fader 2 has no fader with its left column on column 2: it does nothing. The fader 1 goes up to 100%.
+  again.move(2, 0, 127);
+  await expectTraced(() => again.move(1, 127), "b0307f", "Fader 1", `SetFader(look=${red},level=255)`, page3(4), MOVER_RED);
+  again.move(1, 64);
+  await expectLeds(again, page3(2), "the fader 1 has Cue stack 1 at 50% again");
+  await expectOutput(engine, debug, moverAt(129));
+
+  // The operator moves the fader on the screen to 100%: the fader 1 has it no more. At 63% it does nothing, and from 100% it has Cue stack 1 again.
+  await slider.focus();
+  await slider.press("End");
+  await expectLeds(again, page3(4), "Cue stack 1 is at 100% from the screen");
+  await expectOutput(engine, debug, MOVER_RED);
+  again.move(1, 80);
+  await expectLeds(again, page3(4, { [padAt(1, 3)]: WHITE_OFF, [padAt(1, 1)]: RED_RUNS }), "the fader 1 is at 63%, and Cue stack 1 is at 100%");
+  await expectOutput(engine, debug, MOVER_RED);
+  again.move(1, 127);
+  await expectLeds(again, page3(4), "the fader 1 is at the value of Cue stack 1");
+  again.move(1, 64);
+  await expectLeds(again, page3(2), "the fader 1 has Cue stack 1 after the change on the screen");
+  await expectOutput(engine, debug, moverAt(129));
+  again.move(1, 127);
+  await expectLeds(again, page3(4), "Cue stack 1 is at 100%");
+  await expectOutput(engine, debug, MOVER_RED);
+
+  // Group master and Grand Master: each one is at 100%, and its fader is at 79%. The guide of the fader 9 ends the guide of the fader 5, and a press on a pad of the fader of Cue stack 1 ends it and does nothing else.
+  again.move(5, 100);
+  await expectLeds(again, { ...page3(4), [padAt(5, 2)]: WHITE_OFF }, "the fader 5 is at 79%, and the group master is at 100%");
+  await expectOutput(engine, debug, MOVER_RED);
+  again.move(9, 100);
+  await expectLeds(again, { ...page3(4), [padAt(8, 1)]: WHITE_RUNS, [padAt(8, 2)]: WHITE_OFF }, "the fader 9 is at 79%, and the Grand Master is at 100%");
+  await expectOutput(engine, debug, MOVER_RED);
+  again.tap(first);
+  await expectLeds(again, page3(4), "a press ends the guide");
+  await expectOutput(engine, debug, MOVER_RED);
+  again.move(5, 127, 64);
+  await expectOutput(engine, debug, moverAt(129));
+  again.move(9, 127, 64);
+  await expectOutput(engine, debug, moverAt(65));
+  for (const n of [5, 9]) again.move(n, 127);
+  await expectOutput(engine, debug, MOVER_RED);
+  // The group master of the Mover goes to the column of each other fader. The fader of that column gets past its value, and gives it a level of its own.
+  for (const n of [2, 3, 4, 6, 7, 8]) {
+    await accepted({ PutControl: { page: 3, cell: [n, 8], control: { GroupMaster: { group: "Mover" } } } });
+    again.move(n, 0, 127, 10 * n);
+    await expectOutput(engine, debug, moverAt(Math.round((10 * n * 255) / 127)));
+  }
+  await accepted({ PutControl: { page: 3, cell: [5, 1], control: { GroupMaster: { group: "Mover" } } } });
+  again.move(5, 0, 127);
+  await expectOutput(engine, debug, MOVER_RED);
+
+  // Page: Page 2 has no fader, so the fader 1 does nothing. A pad plays Cue stack 2 there. Back on Page 3 the fader 1 does nothing before it is at 100% again, and Page 1 on the screen ends its guide.
+  again.tap(rightKey(2));
+  await expectLeds(again, page2(WHITE_OFF), "Page 2 shows while Cue stack 1 is at 100%");
+  again.move(1, 20);
+  await expectTraced(() => again.press(first), "90387f", "Pad 1, 1", `PressButton(look=${plain})`, page2(WHITE_RUNS), { ...MOVER_RED, ...UV_FULL });
+  again.release(first);
+  await expectLeds(again, page2(WHITE_OFF), "Cue stack 2 is off on Page 2");
+  await expectOutput(engine, debug, MOVER_RED);
+  again.tap(rightKey(3));
+  await expectLeds(again, page3(4), "Page 3 shows again");
+  again.move(1, 40);
+  await expectLeds(again, page3(4, { [padAt(1, 6)]: WHITE_OFF, [padAt(1, 1)]: RED_RUNS }), "the fader 1 is at 31%, and Cue stack 1 is at 100%");
+  await expectOutput(engine, debug, MOVER_RED);
+  await showPage(pages, "Page 1");
+  await expectLeds(again, { [tap]: WHITE_OFF, [rightKey(1)]: "on" }, "Page 1 on the screen ends the guide");
+  again.tap(rightKey(3));
+
+  // Page 3 gets 9 columns: its pads are off, and the fader 1 works as before, with its guide.
+  await accepted({ SetPageSize: { page: 3, columns: 9, rows: 8 } });
+  again.move(1, 64);
+  await expectLeds(again, { [padAt(1, 4)]: WHITE_OFF, [padAt(1, 1)]: RED_RUNS, [rightKey(3)]: "on" }, "the fader 1 is at 50%, and Cue stack 1 is at 100% on a page of 9 columns");
+  await expectOutput(engine, debug, MOVER_RED);
+  again.move(1, 127, 64);
+  await expectLeds(again, { [rightKey(3)]: "on" }, "the fader 1 has Cue stack 1 on a page of 9 columns");
+  await expectOutput(engine, debug, moverAt(129));
+  await accepted({ SetPageSize: { page: 3, columns: 8, rows: 8 } });
+  await expectLeds(again, page3(2), "the fader 1 has Cue stack 1 after the change of the page");
+  await expectOutput(engine, debug, moverAt(129));
+
+  // Trace: it has each message of the controller since its start, and no other message.
+  await expectAllTraced();
+
+  // The trace stands still while the operator presses Shift 10000 times and then shows Page 2. After that each message is in the trace, or in the number of the messages that it missed.
+  const [lineCount, ledCount] = [traceOfMidi().length, again.log.out.length];
+  const missed = () => traceOfMidi().slice(lineCount).flatMap((line) => line.match(/^midi missed=(\d+) messages$/)?.[1] ?? []).map(Number);
+  await trace.late(async () => {
+    for (let press = 0; press < 10_000; press += 1) again.send(0x90, SHIFT, 0x7f, 0x80, SHIFT, 0);
+    again.tap(rightKey(2));
+    await expectLeds(again, page2(WHITE_OFF), "Page 2 shows while the trace stands still");
+  });
+  again.tap(rightKey(3));
+  await expectLeds(again, page3(2), "Page 3 shows while the trace writes again");
+  await expectOutput(engine, debug, moverAt(129));
+  await afterEmitted(trace.changes, "change", () => traceOfMidi().slice(lineCount).length - missed().length + missed().reduce((sum, count) => sum + count, 0), "the messages in the trace and the messages that it missed").toBe(20_000 + 4 + again.log.out.length - ledCount);
+  expect(missed().length, "the lines with the messages that the trace missed").toBeGreaterThan(0);
+  expect(await trace.stop()).toBe(0);
+
+  // Cable: it goes, and Cue stack 1 stays at 50%. It comes back: the fader 1 at 16% does nothing, also because its position from before does not count. At 50% it has Cue stack 1 again, and at 0% it stops it.
+  await again.unplug();
+  await afterPicture(engine, (picture) => picture.controller).toMatchObject({ name: null });
+  await expectOutput(engine, debug, moverAt(129));
+  const last = await midi.plug();
+  await afterEmitted(last.leds, "led", last.told, "the engine sets each LED after the second return").toBe(LEDS);
+  await expectLeds(last, page3(2), "Page 3 after the return of the cable");
+  last.move(1, 20);
+  await expectLeds(last, page3(2, { [padAt(1, 7)]: WHITE_OFF, [padAt(1, 4)]: RED_RUNS }), "the fader 1 is at 16%, and Cue stack 1 is at 50%");
+  await expectOutput(engine, debug, moverAt(129));
+  last.move(1, 64);
+  await expectLeds(last, page3(2), "the fader 1 is at the value of Cue stack 1 after the return");
+  last.move(1, 127);
+  await expectOutput(engine, debug, MOVER_RED);
+
+  // End stop: the fader 9 is at the top and the Grand Master is at 100%. The operator pulls the fader down: it sends 126 first and never 127, and the output follows.
+  last.move(9, 126, 125);
+  await expectOutput(engine, debug, moverAt(251));
+  await expectLeds(last, page3(4), "the fader 9 has the Grand Master from its end stop");
+  last.move(9, 120);
+  await expectOutput(engine, debug, moverAt(241));
+  last.move(9, 127);
+  await expectOutput(engine, debug, MOVER_RED);
+  last.move(1, 0);
+  await expectLeds(last, page3(0), "Cue stack 1 is at 0%");
+  await expectOutput(engine, debug, REST);
+
+  // Cue stack 1 gets its button on Page 1 again.
+  await accepted({ SetPlayback: { look: red, playback: "Button" } });
+  await accepted({ SetButtonSize: { look: red, columns: null, rows: 1 } });
+  await accepted({ MoveButton: { look: red, page: 1, cell: [1, 1] } });
+
+  // The engine stops with Page 2 on the screen: each LED is off.
+  last.tap(rightKey(2));
+  await expectLeds(last, page2(WHITE_OFF), "Page 2 shows before the engine stops");
+  await expectPages(pages, seven, "Page 2");
+  expect(await request(engine, "Stop")).toBe("Stopping");
+  await expectLeds(last, {}, "the engine stopped");
+
+  // The MIDI profile of the operator: the built-in profile with the pad at the top left and the pad at the bottom right in each other's place.
+  const profile: { controls: { name: string; place: [column: number, row: number] }[] } = JSON.parse(readFileSync("crates/midi/profiles/apc-mini-mk2.json", "utf8"));
+  const [topLeft, bottomRight] = ["Pad 1, 1", "Pad 8, 8"].map((name) => profile.controls.find((control) => control.name === name)!);
+  [topLeft.place, bottomRight.place] = [bottomRight.place, topLeft.place];
+  const folder = testInfo.outputPath("midi-profiles");
+  mkdirSync(folder);
+  writeFileSync(join(folder, "changed.json"), JSON.stringify(profile));
+  const moved = padAt(8, 8);
+
+  // The engine starts again with this profile: it finds the controller, and with no desk the pads show Page 1. The desk connects again with Page 2, and the pads follow it.
+  // The pad at the top left does nothing. The pad at the bottom right plays Cue stack 2, and its LED shows it.
+  const status = page.getByTestId("status");
+  await expect(status).toHaveText("disconnected");
+  await own.startAgain(folder);
+  await afterEmitted(last.leds, "led", last.told, "the new engine sets each LED").toBe(LEDS);
+  await expectLeds(last, page1(RED_OFF, moved), "the engine started, and no desk is connected");
+  await page.clock.runFor(RETRY_MS);
+  await expect(status).toHaveText("connected");
+  await expectLeds(last, page2(WHITE_OFF, moved), "the desk is connected again");
+  await expectPages(pages, seven, "Page 2");
+  await expectHeld(engine, REST);
+  last.tap(first);
+  last.press(moved);
+  await expectLeds(last, page2(WHITE_RUNS, moved), "Cue stack 2 runs in the new engine");
+  await expectHeld(engine, UV_FULL);
+  last.release(moved);
+  await expectLeds(last, page2(WHITE_OFF, moved), "Cue stack 2 is off in the new engine");
+  await expectHeld(engine, REST);
+});
+
+/** The colour Blue of a mapping on the controller. */
+const BLUE_OFF = "45 at 50%";
+const BLUE_RUNS = "45 at 100%";
+
+/** The settings of a mapping. The first value of each one takes what the MIDI profile, or the function, says. */
+const FROM_PROFILE = "From the profile";
+const FROM_FUNCTION = "From the function";
+const PRESSES = [FROM_PROFILE, "Hybrid", "Toggle", "Flash"];
+const READY_LED = [FROM_PROFILE, "Off", "Dim", "Bright"];
+const RUNNING_LED = [FROM_PROFILE, "Bright", "Blink"];
+
+/** The region Learn at the right edge. It shows while Learn is on. */
+const learnOf = (page: Page) => page.getByRole("region", { name: "Learn", exact: true });
+
+/** The button of a mapping in the list Mappings, for example "Outputs on Below 1" or "Blackout on Shift and Below 1". */
+const mappingOf = (page: Page, mapping: string) => learnOf(page).getByRole("list", { name: "Mappings", exact: true }).getByRole("button", { name: mapping, exact: true });
+
+/** With Learn on, the operator presses `target` on the screen: it sends no command, and Learn says what it waits for: a fader for a level, and a button or a pad for the rest. Then the operator does `act` on the controller: the list has `mapping`, and its settings show. */
+async function learnOn(target: Locator, mapping: string, act: () => void) {
+  const page = target.page();
+  const [name, control] = mapping.split(" on ");
+  const waits = `${control.startsWith("Fader") ? "Move a fader" : "Press a button or a pad"} on the MIDI controller for ${name}.`;
+  const sends = await sentBy(page, async () => {
+    await target.click();
+    await expect(learnOf(page).getByRole("status")).toHaveText(waits);
+  });
+  expect(sends, `Learn takes the press for ${mapping}`).toEqual([]);
+  act();
+  await expect(mappingOf(page, mapping)).toHaveAttribute("aria-pressed", "true");
+}
+
+/** Shows the settings of `mapping` in the region Learn. */
+async function settingsOf(page: Page, mapping: string) {
+  const button = mappingOf(page, mapping);
+  if ((await button.getAttribute("aria-pressed")) !== "true") await button.click();
+  await expect(button).toHaveAttribute("aria-pressed", "true");
+  return learnOf(page);
+}
+
+// APC-MINI, Learn (Q37; owner, 2026-12-14 and 2026-12-21): the operator gives a control of the MIDI controller another function: press Learn, press the control on the screen, then press or move the control on the controller.
+// While Learn is on, a press on a control on the screen that Learn can map does nothing else. The next key or fader that fits gets the mapping, and that press or move does nothing else.
+// Without a picked control, the controller works as before. While no controller is connected, the region Learn says so. The show is the show of the test above. Page 2 also has the fader of Cue stack 2 and the group master of the UV wash.
+// - Layout: Outputs on the button 1 below. A fader that moves first does not fit. The button shows the layout Outputs, its LED is on while the layout shows, and the output stays.
+//   Outputs on the pad 7, 7 is white, or blue with the colour Blue: at 50% while another layout shows, and at 100% while Outputs shows. Shift and the button 6 at the right get no mapping, because they change the controller itself.
+// - Cue stack: Cue stack 1 on the pads 5, 5 and 6, 6: the same DMX values as with its button on the screen, on each page, and each LED in the colour of the cue stack.
+// - Colour: Blue on the pad 5, 5 changes only its LED. A new colour of the cue stack changes the other pads and not this one. From the function gives the colour of the cue stack again.
+// - Ready LED and Running LED: Off, Dim and Bright while the cue stack is off, and Bright and Blink on the beat while it runs. The output stays.
+// - Press: each mapping has its own: Hybrid, Toggle or Flash, or the one of the MIDI profile, which is Hybrid. The button of the cue stack keeps its own. Blackout has the same values: a tap latches it with Hybrid and with Toggle, and a long press holds it with Hybrid and with Flash.
+// - The other functions: Blackout with Shift, Page 2, Tap, the Grand Master, the fader of Cue stack 2 and the group master of the UV wash. The LED of a control shows what a press on it does at that time, so also with Shift.
+//   A mapping replaces the default function of its control on each page: the button 8 below shows Page 2 and is not Blackout. After Remove it is Blackout again. A fader keeps the pickup, with the guide on its column in the colour of the mapping.
+// - Held: the release of a control ends its press, also when Shift goes up first and when Remove takes the mapping away. When the cable goes, the engine lets go of each control with a mapping.
+//   After the return each mapping has its LED and works, and a fader needs the pickup again. The fader 4 is at its end stop at the bottom: its first messages are 1 and 2, and it starts Cue stack 2.
+// - One control has one mapping without Shift and one with Shift: a new one replaces the old one. A mapping follows the new name of its layout, and it goes with its layout, its cue stack or its group.
+// - Lock: the desk refuses Learn and Remove, and the mappings work. A press on a pad plays its cue stack, also when Learn waits for a control.
+// - A picked control goes when Learn goes off, when Arrange or a tool of Execute goes on, which ends Learn, and when the page loads again: the next press on a pad plays its cue stack.
+// - The desk keeps at most 128 mappings. Then it refuses the next pick, and each mapping still works and still changes.
+// - The engine stops and starts again with a changed MIDI profile: its press is Flash, Ready is bright on a pad, and the pads 6, 6 and 7, 7 have each other's address. The show file has each mapping.
+//   The pad 5, 5 has its own settings and keeps them. The mapping of the pad 6, 6 has none, so it takes the ones of the profile, at the new address. The DMX values are the same.
+test("Learn gives a control of the APC mini mk2 a function: a layout button, a cue stack, a page, Blackout, Tap, the Grand Master, a fader of a cue stack and a group master. A mapping plays the same DMX values as the control on the screen, and it has its own Press, Colour, Ready LED and Running LED, which change only the LED or the press. The show file keeps the mappings, and a mapping with no settings of its own takes them from the MIDI profile", { tag: "@APC-MINI" }, async ({ page, engine, own, network, clock, frames, midi }, testInfo) => {
+  const { device, debug, grid, pages, mover, red, plain, accepted } = await openForController(page, engine, network);
+  const uvWash = (await query(engine)).patch.find(({ name }) => name === "UV wash")!.fixture;
+  await accepted({ SetGroup: { name: "UV", members: [{ Fixture: { fixture: uvWash } }] } });
+  await accepted({ AddGroupMaster: { group: "UV" } });
+  await accepted({ PutControl: { page: 2, cell: [3, 1], control: { GroupMaster: { group: "UV" } } } });
+  await accepted({ SetPlayback: { look: plain, playback: "Fader" } });
+
+  const [bar, tools, region] = [barOf(page), toolsOf(page), learnOf(page)];
+  const learn = tools.getByRole("button", { name: "Learn", exact: true });
+  const layoutButton = (name: string) => bar.getByRole("button", { name, exact: true });
+  expect(await learn.count(), "the line under the bar has the button Learn").toBe(1);
+
+  // Learn says that no controller is connected, and after the plug it says what to do.
+  await toggle(learn, true);
+  await expect(region.getByRole("status")).toHaveText("No MIDI controller is connected.");
+  let controller = await midi.plug();
+  await afterEmitted(controller.leds, "led", controller.told, "the engine sets each LED").toBe(LEDS);
+  await expect(region.getByRole("status")).toHaveText("Press a control on the screen.");
+  await toggle(learn, false);
+  const [first, pad5, pad6, pad7] = [[1, 1], [5, 5], [6, 6], [7, 7]].map(([column, row]) => padAt(column, row));
+  const [below1, below2, below8] = [1, 2, 8].map(lowerKey);
+  const [ON_PAD_5, ON_PAD_6] = ["Cue stack 1 on Pad 5, 5", "Cue stack 1 on Pad 6, 6"];
+  /** The LEDs of Page 1, with the LED `stack` on the 2 pads of Cue stack 1, and `more`. */
+  const page1 = (stack: string, more: Record<number, string> = {}) => ({ [first]: stack, [padAt(2, 1)]: stack, [padAt(3, 1)]: WHITE_OFF, [rightKey(1)]: "on", ...more });
+  await expectLeds(controller, page1(RED_OFF), "after the plug");
+  await recordCommands(page);
+
+  // Layout: Cue stack 1 runs. Learn takes the press on Outputs, and the fader 2 does not fit. The button 1 below gets the mapping, and the layout stays.
+  await toggle(mover, true);
+  await expectOutput(engine, debug, MOVER_RED);
+  await toggle(learn, true);
+  await learnOn(layoutButton("Outputs"), "Outputs on Below 1", () => {
+    controller.move(2, 10);
+    controller.tap(below1);
+  });
+  await expect(region.getByRole("list", { name: "Mappings", exact: true }).getByRole("button")).toHaveCount(1);
+  await expect(layoutButton("Show")).toHaveAttribute("aria-pressed", "true");
+  await expectLeds(controller, page1(RED_RUNS), "the layout Show still shows");
+  await expect(region.getByRole("radiogroup", { name: "Press", exact: true }), "a layout has no Press").toHaveCount(0);
+  await expectChoice(region, "Ready LED", READY_LED, FROM_PROFILE);
+  await expectChoice(region, "Running LED", RUNNING_LED, FROM_PROFILE);
+  await checkLayout(page, "Learn");
+
+  // The button 1 below shows the layout Outputs, and its LED is on, or it blinks with Blink, while the layout shows. The output stays. This LED has one colour, so Blue does not change it.
+  await pickColour(region, "Blue", FROM_FUNCTION);
+  for (const [running, led] of [["Bright", "on"], ["Blink", "blinks"]]) {
+    await choose(region, "Running LED", running);
+    controller.tap(below1);
+    await expect(layoutButton("Outputs")).toHaveAttribute("aria-pressed", "true");
+    await expectLeds(controller, page1(RED_RUNS, { [below1]: led }), `the layout Outputs shows, with ${running}`);
+    await expectHeld(engine, MOVER_RED);
+    await toggle(learn, false);
+    await expect(region).toHaveCount(0);
+    await layoutButton("Show").click();
+    await expectLeds(controller, page1(RED_RUNS), "the layout Show shows again");
+    await toggle(learn, true);
+    await settingsOf(page, "Outputs on Below 1");
+  }
+
+  // Ready LED of the button 1 below, while the layout Show shows. This LED has one brightness, so it is on with Dim and with Bright.
+  for (const [ready, more] of [["Dim", { [below1]: "on" }], ["Bright", { [below1]: "on" }], ["Off", {}], [FROM_PROFILE, {}]] as const) {
+    await choose(region, "Ready LED", ready);
+    await expectLeds(controller, page1(RED_RUNS, more), `the layout Show shows, with the Ready LED ${ready}`);
+  }
+
+  // Outputs on the pad 7, 7 too: Shift and the button 6 at the right change the controller itself, so Learn still waits after them. A layout has no colour, so the pad is white. Blue changes only its LED.
+  await learnOn(layoutButton("Outputs"), "Outputs on Pad 7, 7", () => {
+    controller.press(SHIFT);
+    controller.tap(rightKey(6));
+    controller.release(SHIFT);
+    controller.tap(pad7);
+  });
+  await expectLeds(controller, page1(RED_RUNS, { [pad7]: WHITE_OFF }), "the pad 7, 7 has the layout Outputs");
+  await pickColour(region, "Blue", FROM_FUNCTION);
+  await expectLeds(controller, page1(RED_RUNS, { [pad7]: BLUE_OFF }), "the pad 7, 7 has the colour Blue");
+  await toggle(learn, false);
+  controller.tap(pad7);
+  await expect(layoutButton("Outputs")).toHaveAttribute("aria-pressed", "true");
+  await expectLeds(controller, page1(RED_RUNS, { [pad7]: BLUE_RUNS, [below1]: "blinks" }), "the layout Outputs shows after a press on the pad 7, 7");
+  await expectHeld(engine, MOVER_RED);
+  await layoutButton("Show").click();
+  await toggle(learn, true);
+  await settingsOf(page, "Outputs on Pad 7, 7");
+  await region.getByRole("button", { name: "Remove", exact: true }).click();
+  await expectLeds(controller, page1(RED_RUNS), "the pad 7, 7 has no mapping");
+
+  // Cue stack: Learn takes the press on its button, so it still runs. The pads 5, 5 and 6, 6 show its red.
+  await learnOn(mover, ON_PAD_5, () => controller.tap(pad5));
+  await learnOn(mover, ON_PAD_6, () => controller.tap(pad6));
+  await expectHeld(engine, MOVER_RED);
+  await expectLeds(controller, page1(RED_RUNS, { [pad5]: RED_RUNS, [pad6]: RED_RUNS }), "Cue stack 1 runs, and 2 pads have a mapping");
+  await toggle(learn, false);
+  controller.tap(pad5);
+  await expectLeds(controller, page1(RED_OFF, { [pad5]: RED_OFF, [pad6]: RED_OFF }), "Cue stack 1 is off after a press on the pad 5, 5");
+  await expect(mover).toHaveAttribute("aria-pressed", "false");
+  await expectOutput(engine, debug, REST);
+  controller.tap(pad6);
+  await expectLeds(controller, page1(RED_RUNS, { [pad5]: RED_RUNS, [pad6]: RED_RUNS }), "Cue stack 1 runs after a press on the pad 6, 6");
+  await expectOutput(engine, debug, MOVER_RED);
+
+  // The pads keep their mapping on Page 2.
+  const page2 = (stack: string, more: Record<number, string> = {}) => ({ [padAt(3, 1)]: WHITE_RUNS, [rightKey(2)]: "on", [pad5]: stack, [pad6]: stack, ...more });
+  controller.tap(rightKey(2));
+  await expectLeds(controller, page2(RED_RUNS), "Page 2 shows");
+  controller.tap(pad5);
+  await expectLeds(controller, page2(RED_OFF), "Cue stack 1 is off, from Page 2");
+  await expectOutput(engine, debug, REST);
+  controller.tap(rightKey(1));
+  await expectPages(pages, ["Page 1", "Page 2"], "Page 1");
+
+  // Colour: Blue on the pad 5, 5. The other pads stay red, and the same press gives the same DMX values. With Learn on and no picked control, the controller works.
+  await toggle(learn, true);
+  const pads = (stack: string, own: string | undefined) => page1(stack, { ...(own !== undefined && { [pad5]: own }), [pad6]: stack });
+  await settingsOf(page, ON_PAD_5);
+  await pickColour(region, "Blue", FROM_FUNCTION);
+  await expectLeds(controller, pads(RED_OFF, BLUE_OFF), "the pad 5, 5 has the colour Blue");
+  await expectHeld(engine, REST);
+  controller.tap(pad5);
+  await expectLeds(controller, pads(RED_RUNS, BLUE_RUNS), "Cue stack 1 runs, and the pad 5, 5 is blue");
+  await expectHeld(engine, MOVER_RED);
+
+  // The cue stack gets the colour Green: the pads with the inherited colour follow it. From the function gives this colour to the pad 5, 5 too.
+  const [GREEN_RUNS, green] = ["21 at 100%", { red: 0, green: 65535, blue: 0 }];
+  await accepted({ SetStackColour: { look: red, colour: green } });
+  await expectLeds(controller, pads(GREEN_RUNS, BLUE_RUNS), "Cue stack 1 has the colour Green");
+  await pickColour(region, FROM_FUNCTION, FROM_FUNCTION);
+  await expectLeds(controller, pads(GREEN_RUNS, GREEN_RUNS), "the pad 5, 5 has the colour of Cue stack 1 again");
+  await pickColour(region, "Blue", FROM_FUNCTION);
+  await accepted({ SetStackColour: { look: red, colour: null } });
+  await expectLeds(controller, pads(RED_RUNS, BLUE_RUNS), "Cue stack 1 has the colour of its Cue 1 again");
+  await expectHeld(engine, MOVER_RED);
+
+  // Running LED: with Blink, the pad 5, 5 is bright in the first half of each beat and off in the second half while the cue stack runs. The other pads stay bright, and the output stays.
+  const desk: StartDesk = { page, engine, clock, debug, output: () => frames().filter((frame) => frame.device === device.name) };
+  await choose(region, "Running LED", "Blink");
+  await toQuarterBeat(clock, await beatsNow(desk));
+  await expectLeds(controller, pads(RED_RUNS, BLUE_RUNS), "Blink, in the first half of the beat");
+  await expectHeld(engine, MOVER_RED);
+  const now = await beatsNow(desk);
+  await toTime(clock, nextBeat(now) - 15_000 / now.bpm);
+  await expectLeds(controller, pads(RED_RUNS, undefined), "Blink, in the second half of the beat");
+  await expectHeld(engine, MOVER_RED);
+  await choose(region, "Running LED", "Bright");
+  await expectLeds(controller, pads(RED_RUNS, BLUE_RUNS), "Bright, in the second half of the beat");
+  controller.tap(pad5);
+  await expectHeld(engine, REST);
+
+  // Ready LED: only the pad 5, 5 changes while the cue stack is off.
+  for (const [ready, led] of [["Off", undefined], ["Bright", BLUE_RUNS], ["Dim", BLUE_OFF]] as const) {
+    await choose(region, "Ready LED", ready);
+    await expectLeds(controller, pads(RED_OFF, led), `the Ready LED ${ready}`);
+    await expectHeld(engine, REST);
+  }
+
+  // Press: a tap and a long press on the pad 5, 5 for each value. The profile says Hybrid.
+  await expectChoice(region, "Press", PRESSES, FROM_PROFILE);
+  const longMs = LONG_PRESS_MS + (await framePeriod(engine));
+  const presses = [[FROM_PROFILE, true, false], ["Hybrid", true, false], ["Flash", false, false], ["Toggle", true, true]] as const;
+  for (const [press, tapStays, holdStays] of presses) {
+    await choose(region, "Press", press);
+    await expectChoice(region, "Press", PRESSES, press);
+    const stop = async () => {
+      controller.tap(pad5);
+      await expectHeld(engine, REST);
+    };
+    await onController(engine, tapStays ? 1 : 2, () => controller.tap(pad5));
+    await expectHeld(engine, tapStays ? MOVER_RED : REST);
+    if (tapStays) await stop();
+    controller.press(pad5);
+    await expectHeld(engine, MOVER_RED);
+    await clock.advance(longMs);
+    controller.release(pad5);
+    await expectHeld(engine, holdStays ? MOVER_RED : REST);
+    if (holdStays) await stop();
+    // The button of the cue stack keeps its Hybrid: a tap on its pad of the page starts it, and the next tap stops it.
+    for (const lit of [MOVER_RED, REST]) {
+      controller.tap(first);
+      await expectHeld(engine, lit);
+    }
+  }
+
+  // The other functions, while Cue stack 1 runs: each press on the screen and each press or move on the controller only makes the mapping.
+  controller.tap(pad5);
+  await expectHeld(engine, MOVER_RED);
+  await learnOn(bar.getByRole("button", { name: /^Blackout/ }), "Blackout on Shift and Below 1", () => {
+    controller.press(SHIFT);
+    controller.tap(below1);
+    controller.release(SHIFT);
+  });
+  await learnOn(pages.getByRole("tab", { name: "Page 2", exact: true }), "Page 2 on Below 8", () => controller.tap(below8));
+  await learnOn(cellOf(grid, 3, 1).getByRole("button", { name: "Tap", exact: true }), "Tap on Below 2", () => controller.tap(below2));
+  await learnOn(bar.getByRole("slider", { name: "Grand Master", exact: true }), "Grand Master on Fader 3", () => {
+    controller.tap(below8);
+    controller.move(3, 0);
+  });
+  await expectPages(pages, ["Page 1", "Page 2"], "Page 2");
+  await expectBlackout(engine, false, 0, MOVER_RED);
+  await learnOn(cellOf(grid, 1, 1).getByRole("slider", { name: "Cue stack 2", exact: true }), "Cue stack 2 on Fader 4", () => controller.move(4, 0));
+  await learnOn(cellOf(grid, 3, 1).getByRole("slider", { name: "Group master of UV", exact: true }), "Group master of UV on Fader 5", () => controller.move(5, 0));
+  await expectLeds(controller, page2(RED_RUNS, { [pad5]: BLUE_RUNS, [below8]: "on" }), "Page 2 shows, and the button 8 below shows it");
+  await expectHeld(engine, MOVER_RED);
+
+  // The Grand Master on the fader 3: before the pickup the guide is on column 3, with the value in the colour of the mapping.
+  await settingsOf(page, "Grand Master on Fader 3");
+  await pickColour(region, "Blue", FROM_FUNCTION);
+  await toggle(learn, false);
+  controller.tap(rightKey(1));
+  const all1 = (more: Record<number, string> = {}) => ({ ...pads(RED_RUNS, BLUE_RUNS), ...more });
+  await expectLeds(controller, all1(), "Page 1 shows");
+  controller.move(3, 100);
+  await expectLeds(controller, all1({ [padAt(3, 1)]: BLUE_RUNS, [padAt(3, 2)]: WHITE_OFF }), "the fader 3 is at 79%, and the Grand Master is at 100%");
+  await expectOutput(engine, debug, MOVER_RED);
+  controller.move(3, 127, 64);
+  await expectLeds(controller, all1(), "the fader 3 has the Grand Master");
+  await expectOutput(engine, debug, moverAt(129));
+  controller.move(3, 127);
+  await expectOutput(engine, debug, MOVER_RED);
+
+  // The fader 4 is the fader of Cue stack 2, and the fader 5 is the group master of the UV wash, also while Page 1 shows.
+  controller.move(4, 0, 127);
+  await expectOutput(engine, debug, { ...MOVER_RED, ...UV_FULL });
+  controller.move(5, 127, 64);
+  await expectOutput(engine, debug, { ...MOVER_RED, "1/27": 129 });
+  controller.move(5, 127);
+  controller.move(4, 32);
+  await expectOutput(engine, debug, { ...MOVER_RED, "1/27": 64 });
+  controller.move(4, 0);
+  await expectOutput(engine, debug, MOVER_RED);
+
+  // Blackout with Shift: a tap latches it, and its LED blinks while Shift is down. Without Shift the button 1 below shows the layout Outputs.
+  controller.press(SHIFT);
+  controller.tap(below1);
+  await expectBlackout(engine, true, 0, MOVER_DARK);
+  await expectLeds(controller, all1({ [below1]: "blinks" }), "Blackout is latched, and Shift is down");
+  controller.release(SHIFT);
+  await expectLeds(controller, all1(), "Blackout is latched, and Shift is up");
+  await expect(layoutButton("Show")).toHaveAttribute("aria-pressed", "true");
+  controller.press(SHIFT);
+  controller.tap(below1);
+  controller.release(SHIFT);
+  await expectBlackout(engine, false, 0, MOVER_RED);
+
+  // Tap: two taps on the button 2 below give 144 beats a minute.
+  await onController(engine, 1, () => controller.tap(below2));
+  await clock.advance(TAP_GAP_MS);
+  await onController(engine, 1, () => controller.tap(below2));
+  expect((await beatsNow(desk)).bpm, "two taps 25 frames apart on the button 2 below give 144 beats a minute").toBeCloseTo(144, 0);
+
+  // Press of Blackout: a tap and a long press with Shift for each value. The LED blinks while Blackout is on.
+  await toggle(learn, true);
+  await settingsOf(page, "Blackout on Shift and Below 1");
+  await expectChoice(region, "Press", PRESSES, FROM_PROFILE);
+  controller.press(SHIFT);
+  for (const [press, tapStays, holdStays] of presses) {
+    await choose(region, "Press", press);
+    await expectChoice(region, "Press", PRESSES, press);
+    const stop = async () => {
+      controller.tap(below1);
+      await expectBlackout(engine, false, 0, MOVER_RED);
+    };
+    await onController(engine, tapStays ? 1 : 2, () => controller.tap(below1));
+    await expectBlackout(engine, tapStays, 0, tapStays ? MOVER_DARK : MOVER_RED);
+    if (tapStays) await stop();
+    controller.press(below1);
+    await expectBlackout(engine, holdStays, holdStays ? 0 : 1, MOVER_DARK);
+    await expectLeds(controller, all1({ [below1]: "blinks" }), `the button 1 below holds Blackout with ${press}`);
+    await clock.advance(longMs);
+    controller.release(SHIFT);
+    controller.release(below1);
+    await expectBlackout(engine, holdStays, 0, holdStays ? MOVER_DARK : MOVER_RED);
+    controller.press(SHIFT);
+    if (holdStays) await stop();
+    await expectLeds(controller, all1(), `Blackout is off with ${press}`);
+  }
+
+  // Cable: the operator holds Blackout with Flash and the pad 5, 5 with Flash. The cable goes: the engine lets go of both.
+  await choose(region, "Press", "Flash");
+  await settingsOf(page, ON_PAD_5);
+  controller.tap(pad5);
+  await expectHeld(engine, REST);
+  await choose(region, "Press", "Flash");
+  controller.press(pad5);
+  await expectHeld(engine, MOVER_RED);
+  controller.press(below1);
+  await expectBlackout(engine, false, 1, MOVER_DARK);
+  await controller.unplug();
+  await expectBlackout(engine, false, 0, REST);
+
+  // The cable comes back: each mapping has its LED, and the releases from before do nothing. The fader 3 needs the pickup again.
+  controller = await midi.plug();
+  await afterEmitted(controller.leds, "led", controller.told, "the engine sets each LED after the return of the cable").toBe(LEDS);
+  await expectLeds(controller, pads(RED_OFF, BLUE_OFF), "after the return of the cable");
+  controller.release(below1);
+  controller.release(pad5);
+  await choose(region, "Press", "Toggle");
+  controller.tap(pad5);
+  await expectLeds(controller, all1(), "Cue stack 1 runs after the return of the cable");
+  await expectBlackout(engine, false, 0, MOVER_RED);
+  controller.move(3, 100);
+  await expectLeds(controller, all1({ [padAt(3, 1)]: BLUE_RUNS, [padAt(3, 2)]: WHITE_OFF }), "the fader 3 has no pickup after the return of the cable");
+  await expectHeld(engine, MOVER_RED);
+  controller.move(3, 127, 64);
+  await expectHeld(engine, moverAt(129));
+  controller.move(3, 127);
+  await expectHeld(engine, MOVER_RED);
+  controller.move(4, 1, 2, 10);
+  await expectHeld(engine, { ...MOVER_RED, "1/27": 20 });
+  controller.move(4, 0);
+  await expectHeld(engine, MOVER_RED);
+
+  // The operator holds the pad 6, 6 with Flash, and Remove takes its mapping away. The release still ends the press. Then the pad gets its mapping again.
+  controller.tap(pad5);
+  await expectHeld(engine, REST);
+  await settingsOf(page, ON_PAD_6);
+  await choose(region, "Press", "Flash");
+  controller.press(pad6);
+  await expectHeld(engine, MOVER_RED);
+  await region.getByRole("button", { name: "Remove", exact: true }).click();
+  await expect(mappingOf(page, ON_PAD_6)).toHaveCount(0);
+  await expectHeld(engine, MOVER_RED);
+  controller.release(pad6);
+  await expectLeds(controller, page1(RED_OFF, { [pad5]: BLUE_OFF }), "the pad 6, 6 has no mapping");
+  await expectHeld(engine, REST);
+  await learnOn(mover, ON_PAD_6, () => controller.tap(pad6));
+  controller.tap(pad5);
+  await expectHeld(engine, MOVER_RED);
+
+  // Remove: the button 8 below is Blackout again, and it does not show Page 2.
+  await settingsOf(page, "Page 2 on Below 8");
+  await region.getByRole("button", { name: "Remove", exact: true }).click();
+  await expect(mappingOf(page, "Page 2 on Below 8")).toHaveCount(0);
+  controller.tap(below8);
+  await expectBlackout(engine, true, 0, MOVER_DARK);
+  await expectLeds(controller, all1({ [below8]: "blinks" }), "the button 8 below is Blackout again");
+  controller.tap(below8);
+  await expectBlackout(engine, false, 0, MOVER_RED);
+  await expectPages(pages, ["Page 1", "Page 2"], "Page 1");
+
+  // The stored layout Band takes the button 1 below from Outputs, and Blackout with Shift stays. The mapping follows the new name Club, and it goes with the layout.
+  await accepted({ StoreLayout: { name: "Band", columns: 12, rows: 8, regions: [{ view: "Execute", at: [1, 1, 9, 8] }, { view: "Running", at: [10, 1, 3, 8] }] } });
+  await learnOn(layoutButton("Band"), "Band on Below 1", () => controller.tap(below1));
+  await expect(mappingOf(page, "Outputs on Below 1")).toHaveCount(0);
+  await expect(mappingOf(page, "Blackout on Shift and Below 1")).toHaveCount(1);
+  await accepted({ RenameLayout: { from: "Band", to: "Club" } });
+  await expect(mappingOf(page, "Club on Below 1")).toHaveCount(1);
+  await toggle(learn, false);
+  controller.tap(below1);
+  await expect(layoutButton("Club")).toHaveAttribute("aria-pressed", "true");
+  await expectLeds(controller, all1({ [below1]: "on" }), "the layout Club shows");
+  await expectHeld(engine, MOVER_RED);
+  await layoutButton("Show").click();
+  await accepted({ RemoveLayout: { name: "Club" } });
+
+  // Cue stack 2 and the group go, with their mappings. The output stays.
+  await accepted({ RemoveLook: { look: plain } });
+  await accepted({ RemoveGroup: { name: "UV" } });
+  await toggle(learn, true);
+  const kept = [ON_PAD_5, ON_PAD_6, "Blackout on Shift and Below 1", "Tap on Below 2", "Grand Master on Fader 3"];
+  await expect(region.getByRole("list", { name: "Mappings", exact: true }).getByRole("button")).toHaveCount(kept.length);
+  for (const mapping of kept) await expect(mappingOf(page, mapping)).toHaveCount(1);
+  await expectHeld(engine, MOVER_RED);
+
+  // Lock while Learn waits for a control: two presses on the pad 1, 1 stop and start Cue stack 1, and make no mapping.
+  const lock = tools.getByRole("button", { name: "Lock", exact: true });
+  await layoutButton("Patch").click();
+  await expect(region.getByRole("status")).toContainText("Patch");
+  await toggle(lock, true);
+  for (const lit of [REST, MOVER_RED]) {
+    controller.tap(first);
+    await expectHeld(engine, lit);
+  }
+
+  // The desk refuses Remove and Learn, and a mapping still plays its cue stack.
+  await settingsOf(page, ON_PAD_6);
+  await region.getByRole("button", { name: "Remove", exact: true }).click();
+  await expect(region.getByRole("alert")).toContainText("locked");
+  await expect(mappingOf(page, ON_PAD_6)).toHaveCount(1);
+  await toggle(learn, false);
+  await learn.click();
+  await expect(tools.getByRole("alert")).toContainText("locked");
+  await expect(learn).toHaveAttribute("aria-pressed", "false");
+  controller.tap(pad6);
+  await expectLeds(controller, pads(RED_OFF, BLUE_OFF), "a press on the pad 6, 6 while Lock is on");
+  await expectOutput(engine, debug, REST);
+  await toggle(lock, false);
+
+  // A picked control goes when Learn goes off, when another tool ends Learn, and when the page loads again. The next press on a pad of Cue stack 1 plays it, and makes no mapping.
+  const { mappings } = await query(engine);
+  expect(mappings).toHaveLength(kept.length);
+  /** The other tool goes on, and Learn goes off. Then the other tool goes off. */
+  const other = async (tool: Locator) => {
+    await toggle(tool, true);
+    await expect(learn).toHaveAttribute("aria-pressed", "false");
+    await toggle(tool, false);
+  };
+  const [runs, isOff] = [[MOVER_RED, [RED_RUNS, BLUE_RUNS]], [REST, [RED_OFF, BLUE_OFF]]] as const;
+  for (const [how, leave, [lit, led]] of [
+    ["Learn goes off", () => toggle(learn, false), runs],
+    ["Arrange goes on", () => other(tools.getByRole("button", { name: "Arrange", exact: true })), isOff],
+    ["Move goes on", () => other(page.getByRole("region", { name: "Execute", exact: true }).getByRole("button", { name: "Move", exact: true })), runs],
+    ["the page loads again", async () => void (await page.reload()), isOff],
+  ] as const) {
+    await toggle(learn, true);
+    await layoutButton("Patch").click();
+    await expect(region.getByRole("status")).toContainText("Patch");
+    await leave();
+    await expect(page.getByTestId("status")).toHaveText("connected");
+    controller.tap(first);
+    await expectLeds(controller, pads(led[0], led[1]), `a press on the pad 1, 1 after ${how}`);
+    await expectHeld(engine, lit);
+    expect((await query(engine)).mappings, `the mappings after ${how}`).toEqual(mappings);
+  }
+
+  // The desk has 128 mappings, with the ones of another controller: it refuses the next pick, so a press on the pad 1, 1 plays Cue stack 1. A mapping that the desk has still changes.
+  for (let n = mappings.length + 1; n <= 128; n += 1) await accepted({ MapControl: { profile: "Another controller", control: `Key ${n}`, shift: false, action: "TapTempo", press: null, colour: null, ready: null, running: null } });
+  const { mappings: all } = await query(engine);
+  expect(all).toHaveLength(128);
+  await toggle(learn, true);
+  await layoutButton("Patch").click();
+  await expect(region.getByRole("alert")).toHaveText("The desk has at most 128 mappings.");
+  for (const [lit, led] of [runs, isOff]) {
+    controller.tap(first);
+    await expectLeds(controller, pads(led[0], led[1]), "a press on the pad 1, 1 while the desk has 128 mappings");
+    await expectHeld(engine, lit);
+  }
+  await settingsOf(page, ON_PAD_5);
+  for (const [ready, led] of [["Bright", BLUE_RUNS], ["Dim", BLUE_OFF]] as const) {
+    await choose(region, "Ready LED", ready);
+    await expectLeds(controller, pads(RED_OFF, led), `the Ready LED ${ready} while the desk has 128 mappings`);
+  }
+  expect((await query(engine)).mappings, "the mappings after the refused pick").toEqual(all);
+  await toggle(learn, false);
+
+  // The engine stops and starts again with the changed MIDI profile. The show file has each mapping.
+  const profile: { press: string; pad_led: { states: { ready: string } }; controls: { name: string; address: unknown }[] } = JSON.parse(readFileSync("crates/midi/profiles/apc-mini-mk2.json", "utf8"));
+  expect(profile.press, "the press of the built-in profile").toBe("Hybrid");
+  profile.press = "Flash";
+  profile.pad_led.states.ready = "Bright";
+  const [six, seven] = ["Pad 6, 6", "Pad 7, 7"].map((name) => profile.controls.find((control) => control.name === name)!);
+  [six.address, seven.address] = [seven.address, six.address];
+  const folder = testInfo.outputPath("midi-profiles");
+  mkdirSync(folder);
+  writeFileSync(join(folder, "changed.json"), JSON.stringify(profile));
+  expect(await request(engine, "Stop")).toBe("Stopping");
+  await expectLeds(controller, {}, "the engine stopped");
+  await own.startAgain(folder);
+  await afterEmitted(controller.leds, "led", controller.told, "the new engine sets each LED").toBe(LEDS);
+  expect((await query(engine)).mappings, "the mappings of the show file").toEqual(all);
+  const again = (own: string) => ({ ...page1(RED_RUNS), [padAt(3, 1)]: WHITE_RUNS, [pad5]: own, [pad7]: RED_RUNS });
+  await expectLeds(controller, again(BLUE_OFF), "Ready of the changed profile, and the pad 5, 5 with its own Ready LED");
+  await expectHeld(engine, REST);
+
+  // The pad at the new address has the press Flash of the profile. The pad 5, 5 keeps its Toggle. Both play the same DMX values as before.
+  controller.press(pad7);
+  await expectHeld(engine, MOVER_RED);
+  controller.release(pad7);
+  await expectHeld(engine, REST);
+  controller.tap(pad5);
+  await expectLeds(controller, again(BLUE_RUNS), "Cue stack 1 runs in the new engine");
+  await expectHeld(engine, MOVER_RED);
+  controller.tap(pad5);
+  await expectHeld(engine, REST);
+
+  // The desk connects again: the region Learn shows the settings of each mapping.
+  await page.clock.runFor(RETRY_MS);
+  await expect(page.getByTestId("status")).toHaveText("connected");
+  await toggle(learn, true);
+  for (const [mapping, press, ready, running, colour] of [
+    [ON_PAD_5, "Toggle", "Dim", "Bright", "Blue"],
+    [ON_PAD_6, FROM_PROFILE, FROM_PROFILE, FROM_PROFILE, FROM_FUNCTION],
+  ]) {
+    await settingsOf(page, mapping);
+    await expectChoice(region, "Press", PRESSES, press);
+    await expectChoice(region, "Ready LED", READY_LED, ready);
+    await expectChoice(region, "Running LED", RUNNING_LED, running);
+    await expect(await colourList(region)).toContainText(colour);
   }
 });

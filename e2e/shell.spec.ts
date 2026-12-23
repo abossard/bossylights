@@ -13,6 +13,7 @@ import { createServer, type ServerResponse } from "node:http";
 import type { AddressInfo } from "node:net";
 import { API_VERSION, type Command, type Library, type OutputKind } from "../ui/src/engine-api.ts";
 import * as api from "./api";
+import { lowerKey, openMidi } from "./controller";
 import { playAgain, record, recordCue2, showStagePage2, toggle } from "./cue-stacks";
 import { GARAGE, os2lFlags } from "./engine";
 import { useLayout } from "./layout";
@@ -355,7 +356,7 @@ test("the app opens a show file with a DDP output: its packets carry the patch w
   }
 });
 
-test("the engine the shell starts reads the fixtures shipped with the app, has universe 5 and keeps the show", { tag: "@f-project" }, async () => {
+test("the engine the shell starts reads the fixtures shipped with the app and the MIDI profiles of the data folder, has universe 5 and keeps the show", { tag: ["@f-project", "@APC-MINI"] }, async () => {
   const udp = createSocket("udp4");
   udp.on("message", packet);
   let bytes: number[] = [];
@@ -374,10 +375,20 @@ test("the engine the shell starts reads the fixtures shipped with the app, has u
     await until("a DDP packet with 200", () => bytes, (rgbw) => rgbw[0] === 200, { engine: true });
     expect(bytes).toEqual([200, 0, 0, 0]);
   };
+  // The operator has 4 MIDI profiles: one with a number that no MIDI message can hold, the built-in one with Blackout on the first button below the pads in place of the last one, a copy of it, and one with another name.
+  const midi = openMidi();
+  const profiles = join(data, "midi-profiles");
+  const profile: { key_led: object; controls: { name: string; address: object }[] } = JSON.parse(await readFile("crates/midi/profiles/apc-mini-mk2.json", "utf8"));
+  await mkdir(profiles);
+  await writeFile(join(profiles, "broken.json"), JSON.stringify({ ...profile, key_led: { ...profile.key_led, on: 200 } }));
+  const [firstKey, lastKey] = ["Below 1", "Below 8"].map((name) => profile.controls.find((control) => control.name === name)!);
+  [firstKey.address, lastKey.address] = [lastKey.address, firstKey.address];
+  for (const file of ["changed.json", "copy.json"]) await writeFile(join(profiles, file), JSON.stringify(profile));
+  await writeFile(join(profiles, "other.json"), JSON.stringify({ ...profile, name: "Another controller" }));
   const patched = async () =>
     (await query(ADDRESS)).patch.filter(({ name }) => name === "Wash").map(({ name, universe, address }) => ({ name, universe, address }));
   try {
-    const first = startShell(ADDRESS, { BOSSYLIGHTS_DATA_DIR: data });
+    const first = startShell(ADDRESS, { BOSSYLIGHTS_DATA_DIR: data, BOSSYLIGHTS_TEST_MIDI: midi.folder });
     await said(first, `started the engine on ${ADDRESS}`);
     // The shelf: fixtures/qlcplus, 1,782 files read, 5 modes refused (its README).
     expect(await libraryRead()).toEqual({ Read: { read: 1782, failed: 5 } });
@@ -386,6 +397,16 @@ test("the engine the shell starts reads the fixtures shipped with the app, has u
     const patch: Command = { Patch: { name: "Wash", maker: "Generic", model: "Generic RGB", mode: "RGB", at } };
     expect(await send(ADDRESS, patch)).toHaveProperty("Patched");
     await lightUp();
+    // The engine says which MIDI profiles it does not use, and uses the other one: Blackout is on while the first button below the pads is down, and ends when the USB cable goes.
+    await said(first, `the MIDI profile ${join(profiles, "broken.json")} is not used: a number does not fit in its MIDI message`);
+    for (const file of ["copy.json", "other.json"]) await said(first, `the MIDI profile ${join(profiles, file)} is not used: `);
+    const controller = await midi.plug();
+    controller.press(lowerKey(1));
+    await until("a DDP packet in Blackout", () => bytes, (rgbw) => rgbw[0] === 0, { engine: true });
+    expect(bytes).toEqual([0, 0, 0, 0]);
+    await controller.unplug();
+    await until("a DDP packet after Blackout", () => bytes, (rgbw) => rgbw[0] !== 0, { engine: true });
+    expect(bytes).toEqual([200, 0, 0, 0]);
     // The engine finishes its saves when it stops; the shell is gone first, as when the app quits and the engine ends.
     await kill(first.process);
     expect(await request(ADDRESS, "Stop")).toBe("Stopping");
@@ -401,6 +422,7 @@ test("the engine the shell starts reads the fixtures shipped with the app, has u
     await lightUp();
   } finally {
     udp.close();
+    await midi.close();
   }
 });
 

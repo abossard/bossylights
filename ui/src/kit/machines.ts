@@ -214,45 +214,6 @@ export const indicator: Machine<IndicatorState, IndicatorEvent> = {
   },
 };
 
-// ---- Learn
-
-type LearnState = "off" | "pick" | "wait";
-type LearnEvent = "press" | "hold" | "pick" | "moved" | "cancel" | "lockOn";
-
-/**
- * Learn: pick a control on screen, then move a control on the hardware. Pressed again, Learn ends.
- * Held, Learn picks itself (the owner's review: 'Learn itself should be learnable'): one hardware button then starts and ends Learn.
- */
-export const learn: Machine<LearnState, LearnEvent> = {
-  title: "Learn",
-  start: "off",
-  states: {
-    off: "Every control does what it does",
-    pick: "Step 1 of 2: the next press on a control picks it and does not fire it",
-    wait: "Step 2 of 2: waiting for a hardware control to move",
-  },
-  events: {
-    press: "the Learn button, or the hardware control mapped to it",
-    hold: "the Learn button is held for more than 350 ms",
-    pick: "a press on a control that can be learned",
-    moved: "a control on the hardware moves, other than the one mapped to Learn",
-    cancel: "Escape",
-    lockOn: "the lock comes into effect: LIVE on with Lock on",
-  },
-  table: {
-    off: { press: stay("pick"), hold: go("wait", ["StartLearn"], "Learn picked itself"), pick: stay("off"), moved: stay("off"), cancel: stay("off"), lockOn: stay("off") },
-    pick: { press: stay("off"), hold: go("wait", ["StartLearn"], "Learn picked itself"), pick: go("wait", ["StartLearn"]), moved: stay("pick"), cancel: stay("off"), lockOn: go("off", [], "the lock holds Learn: it ends, nothing is mapped") },
-    wait: {
-      press: go("off", ["CancelLearn"]),
-      hold: stay("wait"),
-      pick: stay("wait"),
-      moved: go("off", [], "mapped by the engine. The bar says what was mapped, for four seconds"),
-      cancel: go("off", ["CancelLearn"]),
-      lockOn: go("off", ["CancelLearn"], "the lock holds Learn: it ends, nothing is mapped"),
-    },
-  },
-};
-
 // ---- the Console layout
 
 type SurfaceState = "playing" | "editing" | "locked";
@@ -407,5 +368,5 @@ export const fader: Machine<FaderState, FaderEvent> = {
   },
 };
 
-export const MACHINES = { blackout, tempo, indicator, learn, surface, addLights, drag, fader } as const;
+export const MACHINES = { blackout, tempo, indicator, surface, addLights, drag, fader } as const;
 export type MachineName = keyof typeof MACHINES;

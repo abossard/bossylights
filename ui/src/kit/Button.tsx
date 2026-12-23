@@ -133,6 +133,7 @@ export function Button(props: ButtonProps) {
       data-state={state()}
       data-edge={props.dashed === true ? "dashed" : undefined}
       data-blink={toggle()?.blink}
+      data-learn={props.learn}
       style={ownStyle(props.own)}
       role={mark() === "knob" ? "switch" : undefined}
       aria-checked={mark() === "knob" ? state() === "on" : undefined}

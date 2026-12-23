@@ -3,6 +3,7 @@ import type { Engine } from "./engine";
 import { BlackoutButton, commandFeedback, masterLevel, masterPercent, MasterFader, Unread } from "./PlaybackControls";
 import { ReleaseButton, type Selection } from "./Programmer";
 import { isDesk } from "./layouts";
+import { learnText } from "./mapping";
 import { Button, LayoutButton, offWith } from "./kit/index";
 import { ENGINE_GONE } from "./kit/situations";
 
@@ -19,7 +20,7 @@ export function Bar(props: { engine: Engine; children: JSX.Element }) {
     <header class="bar" data-testid="bar">
       <BlackoutButton engine={props.engine} session={session} />
       {props.children}
-      <MasterFader engine={props.engine} session={session} label="Grand Master" level={props.engine.picture()?.state.master ?? 255} command={(level) => ({ SetMaster: { level } })} />
+      <MasterFader engine={props.engine} session={session} label="Grand Master" learn={{ Level: "GrandMaster" }} level={props.engine.picture()?.state.master ?? 255} command={(level) => ({ SetMaster: { level } })} />
     </header>
   );
 }
@@ -64,7 +65,7 @@ export function ShowButtons(props: { engine: Engine; names: Accessor<string[]>; 
     <>
       <div class="bar-layouts" role="group" aria-label="Layouts">
         <For each={props.names()}>
-          {(name) => <LayoutButton name={name} lit={props.layout() === name} stored={!isDesk(name)} changed={props.changed} onPress={() => props.show(name)} />}
+          {(name) => <LayoutButton name={name} lit={props.layout() === name} stored={!isDesk(name)} changed={props.changed} learn={learnText({ Layout: { name } })} onPress={() => props.show(name)} />}
         </For>
         <Button label="+" {...offWith(props.engine.ready() ? undefined : ENGINE_GONE)} onPress={props.add} />
         <Unread engine={props.engine} place="Bar" />

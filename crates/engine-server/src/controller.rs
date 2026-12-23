@@ -1,0 +1,974 @@
+//! The MIDI controller of the desk (APC-MINI, Q37): it mirrors the page of Execute that the desk
+//! shows. Its presses and its moves are commands of a hand of its own, as those of a page of the
+//! desk, and its LEDs follow each picture. A trace that runs gets each message. A control with a
+//! mapping does what Learn gave it, on each page.
+//!
+//! ```text
+//! midi::Ports --> events, each with its arrival --> run() --> the front, as a press of a client
+//!                                                    ^  |
+//!                pictures and the place of the desk -+  +--> midi::Leds: each LED that changed
+//! ```
+
+use crate::{Api, Picture, ServerLife, press, send};
+use axum::extract::ws::{Message, Utf8Bytes, WebSocket};
+use engine::Hand;
+use engine_core::{
+    CellControl, Command, ExecuteControl, GridCell, LONG_PRESS, Level, Mapping, MappingAction,
+    PageSize, Play, PlayState, Playback, Press, ReadyLed, Rgb, RunningLed, State, StoredLayout,
+    Text,
+};
+use midi::{
+    Control, Event, Function, Input, Kind, Leds, Light, Look, Ports, Profile, ShiftUse, Shows,
+};
+use serde::Serialize;
+use std::collections::VecDeque;
+use std::sync::Arc;
+use std::time::Duration;
+use tokio::sync::broadcast::error::RecvError;
+use tokio::sync::{broadcast, mpsc, oneshot, watch};
+
+/// How far from the value the first position of a fader after the plug can be, in levels: a fader
+/// at its end stop sends no message for the end stop.
+const NEAR: u8 = 4;
+
+/// A cell with no colour of its own.
+const WHITE: [u8; 3] = [u8::MAX; 3];
+
+/// The place in the desk that the controller mirrors: the last page of the desk that told its
+/// place, or the last press on the controller.
+#[derive(Clone, PartialEq)]
+pub(crate) struct Place {
+    /// The name of the controller that has its cable.
+    name: Option<Arc<str>>,
+    /// Goes up at each press on the controller that shows a layout or a page.
+    turn: u32,
+    layout: Text,
+    page: u16,
+    /// What the next control that fits gets with Learn, and the desk that asked for it.
+    learn: Option<(Hand, MappingAction)>,
+}
+
+impl Default for Place {
+    /// The desk starts in its first layout and on Page 1.
+    fn default() -> Self {
+        let [first, ..] = StoredLayout::BUILT_IN;
+        Self {
+            name: None,
+            turn: 0,
+            layout: Text::new(first).unwrap_or_default(),
+            page: 1,
+            learn: None,
+        }
+    }
+}
+
+impl Place {
+    /// The desk shows `layout` and `page`, and saw the press `turn` of the controller. A later
+    /// press wins: the desk shows its page next. Gives whether this is a change.
+    pub fn show(&mut self, layout: Text, page: u16, turn: u32) -> bool {
+        let same = self.layout == layout && self.page == page;
+        if same || turn < self.turn {
+            return false;
+        }
+        (self.layout, self.page) = (layout, page);
+        true
+    }
+
+    /// The next control that fits gets `action`. With `None`, nothing waits any more for the desk
+    /// `hand`. Gives whether this is a change.
+    pub fn learn(&mut self, hand: Hand, action: Option<MappingAction>) -> bool {
+        match action {
+            Some(action) => {
+                self.learn = Some((hand, action));
+                true
+            }
+            None => self.learn.is_some_and(|(of, _)| of == hand) && self.end_learn(),
+        }
+    }
+
+    /// Nothing waits for a control any more. Gives whether this is a change.
+    pub fn end_learn(&mut self) -> bool {
+        self.learn.take().is_some()
+    }
+
+    /// A press on the controller shows what `to` sets.
+    fn turn(&mut self, to: impl FnOnce(&mut Self)) {
+        to(self);
+        self.turn = self.turn.wrapping_add(1);
+    }
+
+    pub fn shown(&self) -> wire::Controller<'_> {
+        wire::Controller {
+            name: self.name.as_deref(),
+            turn: self.turn,
+            layout: self.layout,
+            page: self.page,
+            learn: self.learn.map(|(_, action)| action),
+        }
+    }
+}
+
+/// Runs until the engine stops. Then each LED is off.
+pub(crate) async fn run(api: Arc<Api>, ports: Option<Ports>) {
+    let Some(ports) = ports else { return };
+    let (tell, mut events) = mpsc::unbounded_channel();
+    let waits = Arc::clone(&api.waits);
+    let opened = ports.open(move |event| {
+        let _ = tell.send((waits.now(), event));
+    });
+    if let Err(error) = opened {
+        return eprintln!("bossylights-engine: no MIDI controller: {error}");
+    }
+    let mut pictures = api.pictures.clone();
+    let mut place = api.place.subscribe();
+    let mut life = api.life.subscribe();
+    let mut plugged: Option<Plugged> = None;
+    let mut trace = Trace::new(api.trace.clone());
+    loop {
+        tokio::select! {
+            biased;
+            () = async { let _ = life.wait_for(|life| life.ending()).await; } => break,
+            Some((arrived, event)) = events.recv() => {
+                let move_of_fader = matches!(event, Event::Input { input: Input::Position(_), .. });
+                if !move_of_fader && let Some(plugged) = &mut plugged {
+                    plugged.set_levels(&api, &mut trace).await;
+                }
+                match event {
+                    Event::Plugged { profile, leds } => {
+                        let name = Some(Arc::from(profile.name.as_str()));
+                        plugged = Some(Plugged::new(profile, leds, api.hand().await));
+                        api.place.send_modify(|place| place.name = name);
+                    }
+                    Event::Input { control, input, message } => if let Some(plugged) = &mut plugged {
+                        trace.heard(control, &plugged.profile, message);
+                        plugged.input(&api, &mut trace, arrived, control, input).await;
+                    },
+                    Event::Unplugged => if let Some(gone) = plugged.take() {
+                        api.let_go(gone.hand).await;
+                        api.place.send_modify(|place| place.name = None);
+                    },
+                }
+                // Of the moves that wait, only the last level of each fader goes to the engine.
+                if move_of_fader && !events.is_empty() {
+                    continue;
+                }
+            }
+            Ok(()) = pictures.changed(), if plugged.is_some() || trace.waits() => {}
+            Ok(()) = place.changed(), if plugged.is_some() => {}
+        }
+        if let Some(plugged) = &mut plugged {
+            plugged.set_levels(&api, &mut trace).await;
+        }
+        let picture = Arc::clone(&pictures.borrow_and_update());
+        trace.look(&picture);
+        if let Some(plugged) = &mut plugged {
+            let (layout, page) = {
+                let place = place.borrow_and_update();
+                (place.layout, page_of(&picture, place.page))
+            };
+            plugged.paint(&picture, layout, page, &mut trace);
+        }
+        trace.tell();
+    }
+    if let Some(mut plugged) = plugged {
+        plugged.dark(&mut trace);
+        let (done, written) = oneshot::channel();
+        plugged.leds.then(move || {
+            let _ = done.send(());
+        });
+        let _ = tokio::time::timeout(api.reply_wait, written).await;
+    }
+}
+
+/// A message between the engine and the controller, as the trace gets it.
+#[derive(Serialize)]
+enum Line {
+    MidiIn {
+        message: [u8; 3],
+        control: String,
+        /// The place of the control in the profile.
+        #[serde(skip)]
+        at: usize,
+        commands: Vec<Command>,
+        /// The number of the first command that the engine got ([`press`]).
+        #[serde(skip)]
+        sent: Option<u64>,
+        /// The first engine frame that has this command.
+        frame: Option<u64>,
+    },
+    MidiOut {
+        message: [u8; 3],
+        control: String,
+    },
+}
+
+/// The messages between the engine and the controller, in their order, for each trace that runs.
+/// While no trace runs, it keeps none.
+pub(crate) struct Trace {
+    to: broadcast::Sender<Utf8Bytes>,
+    lines: VecDeque<Line>,
+}
+
+impl Trace {
+    /// How many messages a slow trace can be late before it misses one.
+    const ROOM: usize = 512;
+
+    pub fn channel() -> broadcast::Sender<Utf8Bytes> {
+        broadcast::channel(Self::ROOM).0
+    }
+
+    const fn new(to: broadcast::Sender<Utf8Bytes>) -> Self {
+        Self {
+            to,
+            lines: VecDeque::new(),
+        }
+    }
+
+    fn runs(&self) -> bool {
+        self.to.receiver_count() > 0
+    }
+
+    /// Whether a line waits for the frame of its command.
+    fn waits(&self) -> bool {
+        !self.lines.is_empty()
+    }
+
+    /// The control `at` of `profile` sent `message`.
+    fn heard(&mut self, at: usize, profile: &Profile, message: [u8; 3]) {
+        if self.runs() {
+            self.lines.push_back(Line::MidiIn {
+                message,
+                control: profile.controls[at].name.clone(),
+                at,
+                commands: Vec::new(),
+                sent: None,
+                frame: None,
+            });
+        }
+    }
+
+    /// The last message of the control `from` gave `command`, with the number `number` in the
+    /// engine.
+    fn gave(&mut self, from: usize, command: Command, number: Option<u64>) {
+        for line in self.lines.iter_mut().rev() {
+            if let Line::MidiIn {
+                at, commands, sent, ..
+            } = line
+                && *at == from
+            {
+                commands.push(command);
+                *sent = sent.or(number);
+                return;
+            }
+        }
+    }
+
+    /// The engine sets the LED of `control` with `message`.
+    fn led(&mut self, control: &Control, message: [u8; 3]) {
+        if self.runs() {
+            self.lines.push_back(Line::MidiOut {
+                message,
+                control: control.name.clone(),
+            });
+        }
+    }
+
+    /// Finds the commands that `picture` is the first one to have.
+    fn look(&mut self, picture: &Picture) {
+        for line in &mut self.lines {
+            if let Line::MidiIn { sent, frame, .. } = line
+                && frame.is_none()
+                && sent.is_some_and(|sent| picture.snapshot.applied() >= sent)
+            {
+                *frame = Some(picture.snapshot.frame());
+            }
+        }
+    }
+
+    /// Tells each line before the first one that waits for its frame.
+    fn tell(&mut self) {
+        let ready = |line: &mut Line| match line {
+            Line::MidiIn { sent, frame, .. } => sent.is_none() || frame.is_some(),
+            Line::MidiOut { .. } => true,
+        };
+        while let Some(line) = self.lines.pop_front_if(ready) {
+            if let Ok(text) = serde_json::to_string(&line) {
+                let _ = self.to.send(text.into()); // the trace ended
+            }
+        }
+    }
+}
+
+/// Gives each of `lines` to the trace at `socket`, until one of the two ends.
+pub(crate) async fn tell(
+    mut socket: WebSocket,
+    mut lines: broadcast::Receiver<Utf8Bytes>,
+    mut life: watch::Receiver<ServerLife>,
+) {
+    loop {
+        let text = tokio::select! {
+            biased;
+            () = async { let _ = life.wait_for(|life| life.ending()).await; } => return,
+            heard = socket.recv() => match heard {
+                Some(Ok(_)) => continue,
+                Some(Err(_)) | None => return,
+            },
+            line = lines.recv() => match line {
+                Ok(text) => text,
+                Err(RecvError::Lagged(missed)) => format!(r#"{{"MidiMissed":{missed}}}"#).into(),
+                Err(RecvError::Closed) => return,
+            },
+        };
+        if socket.send(Message::Text(text)).await.is_err() {
+            return;
+        }
+    }
+}
+
+/// What a control does.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Does {
+    /// What Learn can give a control.
+    Act(MappingAction),
+    /// A pad on a fader of the page is on from this level on. A press does nothing.
+    Show { level: Level, from: u8 },
+}
+
+/// What a control does, and how.
+#[derive(Clone, Copy)]
+struct Face {
+    does: Does,
+    /// `None` for the setting Press of the button of a cue stack.
+    press: Option<Press>,
+    /// The number of its colour in the profile.
+    colour: u8,
+    /// In place of what the profile says for the LED.
+    ready: Option<Light>,
+    running: Option<Light>,
+}
+
+/// A press that is down: its release ends what the press began, also when the control does
+/// something else at that time.
+struct Held {
+    action: MappingAction,
+    /// Of the controls that do the same, each one has the press of the first.
+    press: Option<Press>,
+    /// The show at the press: a release after Open does not reach a cue stack of the new show.
+    show_id: u32,
+    arrived: Duration,
+    /// Whether Blackout was latched at the press.
+    latched: bool,
+}
+
+/// A fader of the controller. It has no motor, so it acts only from the value on (Q38).
+#[derive(Clone, Copy, Default)]
+struct Fader {
+    /// Where it is, as a level. The engine does not know it before the first move.
+    at: Option<u8>,
+    /// What it set last.
+    set: Option<Set>,
+}
+
+/// A level that a fader sets.
+#[derive(Clone, Copy)]
+struct Set {
+    level: Level,
+    to: u8,
+    show_id: u32,
+    arrived: Duration,
+    /// The number of its command ([`press`]), `None` until it goes to the engine.
+    sent: Option<u64>,
+}
+
+/// The pads of one column that show, in place of the page, where the fader `fader` is and where
+/// its value is.
+#[derive(Clone, Copy)]
+struct Guide {
+    fader: usize,
+    page: u16,
+}
+
+/// The controller that has its cable.
+struct Plugged {
+    profile: Arc<Profile>,
+    leds: Leds,
+    hand: Hand,
+    shift: bool,
+    /// For each control of the profile: its press that is down.
+    held: Vec<Option<Held>>,
+    /// For each control of the profile: its moves.
+    faders: Vec<Fader>,
+    /// While the last fader that moved does not have its value.
+    guide: Option<Guide>,
+    /// For each control of the profile: the last message to its LED.
+    lit: Vec<Option<[u8; 3]>>,
+}
+
+impl Plugged {
+    fn new(profile: Arc<Profile>, leds: Leds, hand: Hand) -> Self {
+        let controls = profile.controls.len();
+        Self {
+            profile,
+            leds,
+            hand,
+            shift: false,
+            held: (0..controls).map(|_| None).collect(),
+            faders: vec![Fader::default(); controls],
+            guide: None,
+            lit: vec![None; controls],
+        }
+    }
+
+    /// The operator uses the control `at`. A press, a move and each use of Shift end the guide.
+    async fn input(
+        &mut self,
+        api: &Arc<Api>,
+        trace: &mut Trace,
+        arrived: Duration,
+        at: usize,
+        input: Input,
+    ) {
+        let shift = self.profile.controls[at].kind == Kind::Shift;
+        if input != Input::Up || shift {
+            self.guide = None;
+        }
+        match input {
+            Input::Down | Input::Up if shift => self.shift = input == Input::Down,
+            Input::Down | Input::Position(_) if self.learns(api, trace, arrived, at) => {
+                if let Input::Position(position) = input {
+                    self.faders[at].at = Some(level_at(position));
+                }
+            }
+            Input::Position(position) => self.moves(api, arrived, at, position),
+            Input::Down => self.press(api, trace, arrived, at).await,
+            Input::Up => self.release(api, trace, arrived, at).await,
+        }
+    }
+
+    /// Gives the control `at` the function that waits for a control (Learn), when it fits: a
+    /// fader sets a level, and a key or a pad does the rest. Gives whether it fits. The mapping
+    /// is an edit, so it goes to the engine beside the presses, which never wait for it. While
+    /// Lock is on, the control works as before.
+    fn learns(&self, api: &Arc<Api>, trace: &mut Trace, arrived: Duration, at: usize) -> bool {
+        let control = &self.profile.controls[at];
+        let Some((_, action)) = api.place.borrow().learn else {
+            return false;
+        };
+        let (Some(profile), Some(name)) = (Text::new(&self.profile.name), Text::new(&control.name))
+        else {
+            return false;
+        };
+        let picture = Arc::clone(&api.pictures.borrow());
+        if matches!(action, MappingAction::Level(_)) != (control.kind == Kind::Fader)
+            || self.is_device(at)
+            || picture.snapshot.performance().locked
+        {
+            return false;
+        }
+        let command = Command::MapControl(Mapping {
+            profile,
+            control: name,
+            shift: self.shift,
+            action,
+            press: None,
+            colour: None,
+            ready: None,
+            running: None,
+        });
+        trace.gave(at, command, None);
+        api.place.send_if_modified(Place::end_learn);
+        let (api, hand) = (Arc::clone(api), self.hand);
+        tokio::spawn(async move { send(&api, command, hand, picture.show_id, arrived).await });
+        true
+    }
+
+    /// Whether the controller uses the control `at` for itself now.
+    fn is_device(&self, at: usize) -> bool {
+        self.shift && self.profile.controls[at].shift == Some(ShiftUse::Device)
+    }
+
+    /// The fader `at` moves to `position`. It sets its level only when it gets to the value or
+    /// moves past it (pickup), else the guide shows. The first position after the plug has only to
+    /// be near the value. [`Self::set_levels`] sends the level.
+    fn moves(&mut self, api: &Api, arrived: Duration, at: usize, position: u8) {
+        let to = level_at(position);
+        let before = self.faders[at].at.replace(to);
+        let picture = Arc::clone(&api.pictures.borrow());
+        let page = page_of(&picture, api.place.borrow().page);
+        let Some(Face {
+            does: Does::Act(MappingAction::Level(level)),
+            ..
+        }) = faces(&self.profile, &picture, page, self.shift)[at]
+        else {
+            return;
+        };
+        let value = self.value(&picture, at, level);
+        let picks_up = before.map_or(to.abs_diff(value) <= NEAR, |before| {
+            (before.min(to)..=before.max(to)).contains(&value)
+        });
+        if !picks_up {
+            self.guide = Some(Guide { fader: at, page });
+        } else if to != value {
+            self.faders[at].set = Some(Set {
+                level,
+                to,
+                show_id: picture.show_id,
+                arrived,
+                sent: None,
+            });
+        }
+    }
+
+    /// The value of `level`: what the fader `at` set, until `picture` has its command.
+    fn value(&self, picture: &Picture, at: usize, level: Level) -> u8 {
+        let ahead = self.faders[at].set.filter(|set| {
+            let applied = picture.snapshot.applied();
+            set.level == level && set.sent.is_none_or(|sent| applied < sent)
+        });
+        ahead.map_or_else(|| value_of(picture, level), |set| set.to)
+    }
+
+    /// Sends the last level of each fader that moved.
+    async fn set_levels(&mut self, api: &Api, trace: &mut Trace) {
+        for at in 0..self.faders.len() {
+            let Some(set @ Set { sent: None, .. }) = self.faders[at].set else {
+                continue;
+            };
+            let level = set.to;
+            let command = match set.level {
+                Level::Stack { look } => Command::SetFader { look, level },
+                Level::GroupMaster { group } => Command::SetGroupMaster { group, level },
+                Level::GrandMaster => Command::SetMaster { level },
+            };
+            let sent = self
+                .command(api, trace, at, command, set.show_id, set.arrived)
+                .await;
+            self.faders[at].set = sent.map(|sent| Set {
+                sent: Some(sent),
+                ..set
+            });
+        }
+    }
+
+    /// Of the controls that do the same, the first press counts.
+    async fn press(&mut self, api: &Api, trace: &mut Trace, arrived: Duration, at: usize) {
+        if self.is_device(at) || self.held[at].is_some() {
+            return;
+        }
+        let picture = Arc::clone(&api.pictures.borrow());
+        let page = page_of(&picture, api.place.borrow().page);
+        let Some(Face {
+            does: Does::Act(action),
+            press,
+            ..
+        }) = faces(&self.profile, &picture, page, self.shift)[at]
+        else {
+            return;
+        };
+        let first = self.held_as(action).map(|held| held.press);
+        let latched = picture.snapshot.performance().blackout_hold.latched;
+        self.held[at] = Some(Held {
+            action,
+            press: first.unwrap_or(press),
+            show_id: picture.show_id,
+            arrived,
+            latched,
+        });
+        if first.is_some() {
+            return;
+        }
+        let command = match action {
+            MappingAction::Stack { look } => press.map_or(Command::PressButton { look }, |press| {
+                Command::PressMapping { look, press }
+            }),
+            MappingAction::TapTempo => Command::TapTempo,
+            MappingAction::Blackout if press == Some(Press::Toggle) => {
+                Command::SetBlackoutLatch { on: !latched }
+            }
+            MappingAction::Blackout => Command::Blackout { on: true },
+            MappingAction::Layout { name } => {
+                return api
+                    .place
+                    .send_modify(|place| place.turn(|place| place.layout = name));
+            }
+            MappingAction::Page { page } => {
+                return api
+                    .place
+                    .send_modify(|place| place.turn(|place| place.page = page));
+            }
+            MappingAction::Level(_) => return,
+        };
+        self.command(api, trace, at, command, picture.show_id, arrived)
+            .await;
+    }
+
+    /// Of the controls that do the same, the last release counts. Blackout with Hybrid has the
+    /// gesture of the pointer on the screen (`blackout` in `ui/src/kit/machines.ts`): a tap
+    /// latches it or ends its latch, and the latch changes before the hold ends, so a tap has no
+    /// bright frame. With Toggle the press changed the latch, and with Flash only the hold ends.
+    async fn release(&mut self, api: &Api, trace: &mut Trace, arrived: Duration, at: usize) {
+        let Some(held) = self.held[at].take() else {
+            return;
+        };
+        if self.held_as(held.action).is_some() {
+            return;
+        }
+        let tap = arrived.saturating_sub(held.arrived) < LONG_PRESS;
+        let commands = match held.action {
+            MappingAction::Stack { look } => [None, Some(Command::ReleaseButton { look })],
+            MappingAction::Blackout => {
+                let latch = held.press == Some(Press::Hybrid) && (tap || held.latched);
+                let hold = held.press != Some(Press::Toggle);
+                [
+                    latch.then_some(Command::SetBlackoutLatch { on: !held.latched }),
+                    hold.then_some(Command::Blackout { on: false }),
+                ]
+            }
+            MappingAction::TapTempo
+            | MappingAction::Layout { .. }
+            | MappingAction::Page { .. }
+            | MappingAction::Level(_) => return,
+        };
+        for command in commands.into_iter().flatten() {
+            self.command(api, trace, at, command, held.show_id, arrived)
+                .await;
+        }
+    }
+
+    /// Sends the command that the control `at` gives, and gives its number ([`press`]). After a
+    /// refusal the LEDs show that nothing changed.
+    async fn command(
+        &self,
+        api: &Api,
+        trace: &mut Trace,
+        at: usize,
+        command: Command,
+        show_id: u32,
+        arrived: Duration,
+    ) -> Option<u64> {
+        let pressed = press(api, command, self.hand, show_id, arrived).await;
+        let sent = pressed.and_then(|pressed| pressed.ok()?.1);
+        trace.gave(at, command, sent);
+        trace.look(&api.pictures.borrow());
+        sent
+    }
+
+    /// The press of a control that is down and does `action`.
+    fn held_as(&self, action: MappingAction) -> Option<&Held> {
+        let mut held = self.held.iter().flatten();
+        held.find(|held| held.action == action)
+    }
+
+    /// Sets each LED that shows something else now.
+    fn paint(&mut self, picture: &Picture, layout: Text, page: u16, trace: &mut Trace) {
+        let state = picture.snapshot.performance();
+        let first_half = state.tempo().beat.rem_euclid(1.0) < 0.5;
+        let faces = faces(&self.profile, picture, page, self.shift);
+        let mut looks: Vec<_> = faces
+            .iter()
+            .map(|face| {
+                face.and_then(|face| {
+                    Some(Look {
+                        shows: shows(face.does, picture, layout, page)?,
+                        colour: face.colour,
+                        ready: face.ready,
+                        running: face.running,
+                    })
+                })
+            })
+            .collect();
+        self.guide(picture, page, &faces, &mut looks);
+        self.set(trace, |profile, at, control| {
+            profile.led(control, looks[at], first_half)
+        });
+    }
+
+    /// Puts the guide on its column of pads in `looks`: white for the position of the fader, and
+    /// its colour for the value. It ends on another page, and when the value comes to the fader.
+    fn guide(
+        &mut self,
+        picture: &Picture,
+        page: u16,
+        faces: &[Option<Face>],
+        looks: &mut [Option<Look>],
+    ) {
+        let Some(guide) = self.guide.take().filter(|guide| guide.page == page) else {
+            return;
+        };
+        let fader = guide.fader;
+        let Some(Face {
+            does: Does::Act(MappingAction::Level(level)),
+            colour,
+            ..
+        }) = faces[fader]
+        else {
+            return;
+        };
+        let (at, value) = (self.faders[fader].at, self.value(picture, fader, level));
+        let Some(at) = at.filter(|at| *at != value) else {
+            return;
+        };
+        self.guide = Some(guide);
+        let [columns, rows] = self.profile.pads();
+        let column = self.profile.controls[fader].place[0].min(columns);
+        let row = |level: u8| rows - steps(level, rows);
+        let white = self.profile.nearest(WHITE);
+        let look = |shows, colour| Look {
+            shows,
+            colour,
+            ready: None,
+            running: None,
+        };
+        for (control, shown) in self.profile.controls.iter().zip(looks) {
+            if control.kind == Kind::Pad && control.place[0] == column {
+                *shown = if control.place[1] == row(value) {
+                    Some(look(Shows::Running, colour))
+                } else {
+                    (control.place[1] == row(at)).then_some(look(Shows::Ready, white))
+                };
+            }
+        }
+    }
+
+    /// Sets each LED off.
+    fn dark(&mut self, trace: &mut Trace) {
+        self.set(trace, |profile, _, control| {
+            profile.led(control, None, false)
+        });
+    }
+
+    fn set(
+        &mut self,
+        trace: &mut Trace,
+        led: impl Fn(&Profile, usize, &Control) -> Option<[u8; 3]>,
+    ) {
+        let mut messages = Vec::new();
+        let controls = self.profile.controls.iter().zip(&mut self.lit);
+        for (at, (control, lit)) in controls.enumerate() {
+            let now = led(&self.profile, at, control);
+            if now != *lit {
+                *lit = now;
+                if let Some(message) = now {
+                    messages.extend(message);
+                    trace.led(control, message);
+                }
+            }
+        }
+        if !messages.is_empty() {
+            self.leds.send(messages);
+        }
+    }
+}
+
+/// The page that the desk shows: the last page when the show has fewer pages.
+fn page_of(picture: &Picture, page: u16) -> u16 {
+    page.min(u16::try_from(picture.pages.len()).unwrap_or(u16::MAX))
+}
+
+/// The level of a fader at `position`, rounded.
+fn level_at(position: u8) -> u8 {
+    let most = u16::from(Input::MOST);
+    let level = (u16::from(position) * u16::from(u8::MAX) + most / 2) / most;
+    u8::try_from(level).unwrap_or(u8::MAX)
+}
+
+/// How many of `rows` rows with equal parts of the levels are below `level`.
+fn steps(level: u8, rows: u16) -> u16 {
+    let below = u32::from(level) * u32::from(rows) / 256;
+    u16::try_from(below).unwrap_or(rows)
+}
+
+/// The value of `level` in `picture`, as its fader on the screen: a cue stack that is off, or in
+/// its Fade out, is at 0.
+fn value_of(picture: &Picture, level: Level) -> u8 {
+    let state = picture.snapshot.performance();
+    match level {
+        Level::Stack { look } => runs(&state, look).next().map_or(0, |play| play.level),
+        Level::GroupMaster { group } => {
+            let slot = picture.patch.group_master_slot(group.as_str());
+            slot.map_or(u8::MAX, |slot| state.group_masters[slot])
+        }
+        Level::GrandMaster => state.master,
+    }
+}
+
+/// What each control of the profile does while the desk shows `page`, with Shift or without: the
+/// function of its mapping, else its default function. With Shift, a control that has no mapping
+/// with Shift does the same as without. The pads mirror a page that has their columns and their
+/// rows, and do nothing on another page.
+fn faces(profile: &Profile, picture: &Picture, page: u16, shift: bool) -> Vec<Option<Face>> {
+    let [columns, rows] = profile.pads();
+    let size = usize::from(page)
+        .checked_sub(1)
+        .and_then(|at| picture.pages.get(at));
+    let mirrors = size == Some(&PageSize(columns, rows));
+    let default = |control: &Control| match control.function {
+        Some(Function::Page(page)) => (1..=picture.pages.len())
+            .contains(&usize::from(page))
+            .then_some(Does::Act(MappingAction::Page { page })),
+        Some(Function::Blackout) => Some(Does::Act(MappingAction::Blackout)),
+        Some(Function::GrandMaster) => Some(Does::Act(MappingAction::Level(Level::GrandMaster))),
+        None => {
+            let [column, row] = control.place;
+            match control.kind {
+                Kind::Pad if mirrors => cell(picture, page, GridCell(column, row)),
+                Kind::Fader => {
+                    fader(picture, page, column).map(|level| Does::Act(MappingAction::Level(level)))
+                }
+                Kind::Pad | Kind::Key | Kind::Shift => None,
+            }
+        }
+    };
+    let own: Vec<&Mapping> = (picture.mappings.iter())
+        .filter(|each| each.profile.as_str() == profile.name)
+        .collect();
+    let mapping = |control: &Control, shift: bool| {
+        let is_it = |each: &&&Mapping| each.shift == shift && each.control.as_str() == control.name;
+        own.iter().find(is_it).copied()
+    };
+    let face = |control: &Control| {
+        let with_shift = shift.then(|| mapping(control, true)).flatten();
+        let mapping = with_shift.or_else(|| mapping(control, false));
+        let does = mapping.map_or_else(|| default(control), |each| Some(Does::Act(each.action)))?;
+        let blackout = does == Does::Act(MappingAction::Blackout);
+        let press = mapping.and_then(|each| each.press);
+        let colour = mapping.and_then(|each| each.colour).map(bytes);
+        Some(Face {
+            does,
+            press: (blackout || mapping.is_some()).then(|| press.unwrap_or(profile.press)),
+            colour: profile.nearest(colour.unwrap_or_else(|| colour_of(picture, does))),
+            ready: mapping.and_then(|each| each.ready).map(ready_light),
+            running: mapping
+                .and_then(|each| each.running)
+                .map(running_light)
+                .or_else(|| blackout.then_some(profile.blackout_on)),
+        })
+    };
+    profile.controls.iter().map(face).collect()
+}
+
+const fn ready_light(led: ReadyLed) -> Light {
+    match led {
+        ReadyLed::Off => Light::Off,
+        ReadyLed::Dim => Light::Dim,
+        ReadyLed::Bright => Light::Bright,
+    }
+}
+
+const fn running_light(led: RunningLed) -> Light {
+    match led {
+        RunningLed::Bright => Light::Bright,
+        RunningLed::Blink => Light::Blink,
+    }
+}
+
+/// What a pad on a cell of Execute does. An XY pad and colour palettes have no function on a pad.
+fn cell(picture: &Picture, page: u16, cell: GridCell) -> Option<Does> {
+    let button = picture.buttons.iter().find(|each| each.fills(page, cell));
+    if let Some(button) = button {
+        let look = button.look;
+        return Some(match button.playback {
+            Playback::Button => Does::Act(MappingAction::Stack { look }),
+            Playback::Fader => Does::Show {
+                level: Level::Stack { look },
+                from: first_level(button.cell.1 + button.rows - cell.1, button.rows),
+            },
+        });
+    }
+    let on = |each: &&ExecuteControl| each.page == page && each.cell == cell;
+    match picture.controls.iter().find(on)?.control {
+        CellControl::TapTempo => Some(Does::Act(MappingAction::TapTempo)),
+        CellControl::GroupMaster { group } => Some(Does::Show {
+            level: Level::GroupMaster { group },
+            from: first_level(1, 1),
+        }),
+        CellControl::XyPad { .. } | CellControl::ColourPalettes { .. } => None,
+    }
+}
+
+/// The first level that is on in the row `row` from the bottom of a fader with `rows` rows: the
+/// level in rows, rounded, and the first row at each level above 0.
+fn first_level(row: u16, rows: u16) -> u8 {
+    if row <= 1 {
+        return 1;
+    }
+    let half_rows = u32::from(2 * row - 1) * u32::from(u8::MAX);
+    u8::try_from(half_rows.div_ceil(2 * u32::from(rows))).unwrap_or(u8::MAX)
+}
+
+/// The topmost fader or group master of `page` with its left column on `column`.
+fn fader(picture: &Picture, page: u16, column: u16) -> Option<Level> {
+    let stacks = picture.buttons.iter().filter_map(|each| {
+        let look = each.look;
+        let fader = each.page == page && each.playback == Playback::Fader;
+        fader.then_some((each.cell, Level::Stack { look }))
+    });
+    let masters = picture.controls.iter().filter_map(|each| {
+        let CellControl::GroupMaster { group } = each.control else {
+            return None;
+        };
+        (each.page == page).then_some((each.cell, Level::GroupMaster { group }))
+    });
+    let on = stacks.chain(masters).filter(|(cell, _)| cell.0 == column);
+    on.min_by_key(|(cell, _)| cell.1).map(|(_, level)| level)
+}
+
+/// The colour of the cue stack of a control, or white.
+fn colour_of(picture: &Picture, does: Does) -> [u8; 3] {
+    let stack = match does {
+        Does::Act(MappingAction::Stack { look } | MappingAction::Level(Level::Stack { look }))
+        | Does::Show {
+            level: Level::Stack { look },
+            ..
+        } => Some(look),
+        Does::Act(_) | Does::Show { .. } => None,
+    };
+    let own = picture.colours.iter().find(|each| Some(each.look) == stack);
+    own.map_or(WHITE, |own| bytes(own.colour))
+}
+
+fn bytes(Rgb { red, green, blue }: Rgb) -> [u8; 3] {
+    [red, green, blue].map(|part| part.to_be_bytes()[0])
+}
+
+/// The state of what a control does, with `layout` and `page` on the desk. `None` when its LED is
+/// off.
+fn shows(does: Does, picture: &Picture, layout: Text, page: u16) -> Option<Shows> {
+    let state = picture.snapshot.performance();
+    let running = match does {
+        Does::Act(MappingAction::Stack { look }) => return Some(stack_shows(&state, look)),
+        Does::Act(MappingAction::TapTempo) => false,
+        Does::Act(MappingAction::Layout { name }) => name == layout,
+        Does::Act(MappingAction::Page { page: number }) => number == page,
+        Does::Act(MappingAction::Blackout) => state.blackout,
+        Does::Act(MappingAction::Level(_)) => return None,
+        Does::Show { level, from } => {
+            return (value_of(picture, level) >= from).then_some(Shows::Running);
+        }
+    };
+    Some(if running {
+        Shows::Running
+    } else {
+        Shows::Ready
+    })
+}
+
+/// The plays of the cue stack `look` that are not in their Fade out.
+fn runs(state: &State, look: u16) -> impl Iterator<Item = &Play> {
+    state
+        .active_plays()
+        .filter(move |play| play.look == look && !matches!(play.state, PlayState::FadingOut { .. }))
+}
+
+/// As the button on the screen (`blinkOf` in `ui/src/Execute.tsx`): a cue stack in its Fade out is
+/// off, and it waits when each of its plays waits.
+fn stack_shows(state: &State, look: u16) -> Shows {
+    let waits = |play: &Play| matches!(play.state, PlayState::Waiting { .. });
+    if runs(state, look).next().is_none() {
+        Shows::Ready
+    } else if runs(state, look).all(waits) {
+        Shows::Waiting
+    } else {
+        Shows::Running
+    }
+}

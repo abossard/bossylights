@@ -426,10 +426,12 @@ main[data-edge="danger"]::after {
   font-weight: 700;
 }
 
-/* The list of the views of a press: one button for each view, as wide as the region. */
-.layout-views {
+/* The list of the views of a press, and the list of the mappings: one button for each, as wide as the region. */
+.layout-views,
+.learn-mappings {
   display: grid;
   gap: var(--sp-1);
+  margin: 0;
 }
 
 .layout-steps {
@@ -634,7 +636,8 @@ main[data-edge="danger"]::after {
 }
 
 .outputs,
-.running-list {
+.running-list,
+.learn-mappings {
   list-style: none;
   padding: 0;
 }

@@ -24,10 +24,10 @@ use alloc::vec::Vec;
 use core::time::Duration;
 use engine_core::{
     BeatOffset, Bpm, BpmRange, Button, CellControl, ChaseOrder, Cue, Definition, ExecuteControl,
-    GridCell, HeldPress, LOOKS, LightRun, LookChaseOrder, LookColour, LookFadeOut, LookPriority,
-    LookSoloGroup, LookSpeed, LookTimeUnit, LookTiming, MixRules, PageSize, Playback, Press,
-    PriorityLevel, Real, Refusal, Rgb, SavedLook, Speed, StackTiming, StoredLayout, TempoSource,
-    Text, TimeUnit, When,
+    GridCell, HeldPress, LOOKS, Level, LightRun, LookChaseOrder, LookColour, LookFadeOut,
+    LookPriority, LookSoloGroup, LookSpeed, LookTimeUnit, LookTiming, Mapping, MappingAction,
+    MixRules, PageSize, Playback, Press, PriorityLevel, Real, Refusal, Rgb, SavedLook, Speed,
+    StackTiming, StoredLayout, TempoSource, Text, TimeUnit, When,
 };
 use rig::Patch;
 
@@ -94,6 +94,8 @@ pub struct Looks {
     bpm_range: BpmRange,
     /// The layouts that the operator stored, in the order of storing (A 72).
     layouts: Vec<StoredLayout>,
+    /// What the operator gave the controls of the MIDI controllers with Learn (Q37).
+    mappings: Vec<Mapping>,
     /// The show of each song, by the audio hash of the song: its cues in the order of their
     /// song time (SONG-PLAY-RUN, A 168). A change of the tags of a song keeps its show.
     song_shows: BTreeMap<[u8; 32], Arc<[SongCue]>>,
@@ -815,6 +817,11 @@ impl Looks {
             return Err(Refusal::InvalidLayoutName);
         }
         stored.name = to;
+        for mapping in &mut next.mappings {
+            if mapping.action == (MappingAction::Layout { name: *from }) {
+                mapping.action = MappingAction::Layout { name: to };
+            }
+        }
         Ok(next)
     }
 
@@ -823,7 +830,74 @@ impl Looks {
     pub fn without_layout(&self, name: &Text) -> Self {
         let mut next = self.clone();
         next.layouts.retain(|stored| stored.name != *name);
+        if !Self::is_built_in(name) {
+            next.unmap(&[MappingAction::Layout { name: *name }]);
+        }
         next
+    }
+
+    /// The mappings of the MIDI controllers (Q37), the last new control at the end.
+    pub fn mappings(&self) -> impl Iterator<Item = Mapping> + '_ {
+        self.mappings.iter().copied()
+    }
+
+    /// The looks with `mapping` in place of the one of its control, with Shift or without.
+    /// Refused when what its action names is not in the show.
+    pub fn with_mapping(&self, mapping: Mapping, patch: &Patch) -> Result<Self, Refusal> {
+        match mapping.action {
+            MappingAction::Layout { name } => {
+                let stored = self.layouts.iter().any(|layout| layout.name == name);
+                if !stored && !Self::is_built_in(&name) {
+                    return Err(Refusal::NoSuchLayout);
+                }
+            }
+            MappingAction::Page { page } => {
+                if !(1..=self.pages()).contains(&page) {
+                    return Err(Refusal::OutsideGrid);
+                }
+            }
+            MappingAction::Stack { look } | MappingAction::Level(Level::Stack { look }) => {
+                self.cue_stack(look)?;
+            }
+            MappingAction::Level(Level::GroupMaster { group }) => {
+                patch.group_master_slot(group.as_str())?;
+            }
+            MappingAction::Blackout
+            | MappingAction::TapTempo
+            | MappingAction::Level(Level::GrandMaster) => {}
+        }
+        let mut next = self.clone();
+        let Mapping {
+            profile,
+            control,
+            shift,
+            ..
+        } = mapping;
+        let mut stored = next.mappings.iter_mut();
+        if let Some(stored) = stored.find(|each| each.is_of(&profile, &control, shift)) {
+            *stored = mapping;
+        } else if next.mappings.len() == Mapping::MOST {
+            return Err(Refusal::TooManyMappings {
+                most: u16::try_from(Mapping::MOST).unwrap_or(u16::MAX),
+            });
+        } else {
+            next.mappings.push(mapping);
+        }
+        Ok(next)
+    }
+
+    /// The looks without the mapping of `control` of `profile`, with Shift or without.
+    pub fn without_mapping(&self, profile: &Text, control: &Text, shift: bool) -> Self {
+        let mut next = self.clone();
+        next.mappings
+            .retain(|each| !each.is_of(profile, control, shift));
+        next
+    }
+
+    /// Takes each mapping to one of `actions` out: what they name goes.
+    fn unmap(&mut self, actions: &[MappingAction]) {
+        self.mappings
+            .retain(|mapping| !actions.contains(&mapping.action));
     }
 
     fn is_built_in(name: &Text) -> bool {
@@ -1246,6 +1320,10 @@ impl Looks {
         next.plans.remove(&look);
         next.buttons.remove(&look);
         next.options.remove(&look);
+        next.unmap(&[
+            MappingAction::Stack { look },
+            MappingAction::Level(Level::Stack { look }),
+        ]);
         Ok(next)
     }
 
@@ -1286,6 +1364,7 @@ impl Looks {
                 && at.control != CellControl::XyPad { group }
                 && at.control != CellControl::ColourPalettes { group }
         });
+        next.unmap(&[MappingAction::Level(Level::GroupMaster { group })]);
         Ok(next)
     }
 

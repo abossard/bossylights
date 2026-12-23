@@ -2,7 +2,8 @@ import { createEffect, createMemo, createSignal, For, on, onCleanup, onMount, Sh
 import { blackoutGesture, pressUp, shownValue, targetStep, type BlackoutGesture, type PressEvent, type Target } from "./kit/machines";
 import { ENGINE_GONE } from "./kit/situations";
 import type { Engine } from "./engine";
-import type { Command, Reply } from "./engine-api";
+import type { Command, MappingAction, Reply } from "./engine-api";
+import { learnText, masterName } from "./mapping";
 import { Button, Fader, named, offWith, Picker } from "./kit/index";
 import { type Place, unreadIn, unreadText } from "./picture";
 
@@ -29,9 +30,6 @@ export const masterLevel = (percent: number): number => Math.round((percent * 25
 
 /** The percent that a master fader shows for the byte that the engine reports. */
 export const masterPercent = (level: number): number => Math.round((level * 100) / 255);
-
-/** The name of the fader of the group master of `group`, in Masters and in a cell of Execute (A 37, A 138). */
-export const masterName = (group: string): string => `Group master of ${group}`;
 
 /** The next press can use an unanswered command. The first picture after its reply restores the engine as its input. */
 export function inputTarget<T>(props: ConnectedControl) {
@@ -94,6 +92,7 @@ export function commandError(reply: Reply | undefined): string | undefined {
   if (reason === "NoSuchLayout") return "This layout is no longer in the show file.";
   if (reason === "InvalidLayoutName") return "Type a name that no layout has.";
   if (reason === "InvalidStackName") return "Type a name that no other cue stack has.";
+  if (typeof reason === "object" && "TooManyMappings" in reason) return `The desk has at most ${reason.TooManyMappings.most} mappings.`;
   if (typeof reason === "object" && "TooManyLayouts" in reason) return `The desk has at most ${reason.TooManyLayouts.most} stored layouts.`;
   return `The engine refused this command (${typeof reason === "string" ? reason : Object.keys(reason)[0]}).`;
 }
@@ -149,6 +148,7 @@ export function BlackoutButton(props: ConnectedControl) {
       <Button colour="danger" label={name()} says={name()} filled={active()}
         sub={active() && !props.engine.picture()?.state.blackout_hold.latched ? "While held" : undefined}
         off={props.engine.ready() ? undefined : ENGINE_GONE}
+        learn={learnText("Blackout")}
         holds={["Blackout", "Blackout on", "While held"]} onPress={() => {}}
         held={{ onDown: () => press("down"), onUp: (ms) => press(pressUp(ms)), onLost: () => press("cancel") }} />
       <Show when={feedback.reason()}>{(reason) => <p class="refusal" role="alert">{reason()}</p>}</Show>
@@ -160,13 +160,13 @@ export function BlackoutButton(props: ConnectedControl) {
  * The Grand Master and each group master are in percent on the screen and a byte on the wire (DP2.2, A 37). The fader shows the `level` that the engine reports.
  * After a step, the fader shows the value it sent until the first picture after the reply. So a fast next step starts from the sent value.
  */
-export function MasterFader(props: ConnectedControl & { label: string; level: number; command: (level: number) => Command }) {
+export function MasterFader(props: ConnectedControl & { label: string; learn: MappingAction; level: number; command: (level: number) => Command }) {
   const feedback = commandFeedback(props);
   const level = inputTarget<number>(props);
   const shown = () => level.read(masterPercent(props.level));
   return (
     <div class="master">
-      <Fader label={props.label} most={100} value={shown()}
+      <Fader label={props.label} learn={learnText(props.learn)} most={100} value={shown()}
         off={props.engine.ready() ? undefined : ENGINE_GONE}
         onChange={(percent) => {
           feedback.clear();
@@ -215,7 +215,7 @@ export function PlaybackControls(props: { engine: Engine }) {
         {/* By name, so that a fader keeps its sent value and its focus when a new picture comes. */}
         <For each={masters().map((master) => master.group)}>
           {(group) => (
-            <MasterFader engine={props.engine} session={session} label={masterName(group)} level={levelOf(group)}
+            <MasterFader engine={props.engine} session={session} label={masterName(group)} learn={{ Level: { GroupMaster: { group } } }} level={levelOf(group)}
               command={(level) => ({ SetGroupMaster: { group, level } })} />
           )}
         </For>
