@@ -25,11 +25,13 @@ use core::time::Duration;
 use engine_core::{
     BeatOffset, Bpm, BpmRange, Button, CellControl, ChaseOrder, Cue, Definition, ExecuteControl,
     GridCell, HeldPress, LOOKS, LightRun, LookChaseOrder, LookColour, LookFadeOut, LookPriority,
-    LookSoloGroup, LookSpeed, LookTiming, MixRules, PageSize, Playback, Press, PriorityLevel, Real,
-    Refusal, Rgb, SavedLook, Speed, StackTiming, StoredLayout, TempoSource, Text, When,
+    LookSoloGroup, LookSpeed, LookTimeUnit, LookTiming, MixRules, PageSize, Playback, Press,
+    PriorityLevel, Real, Refusal, Rgb, SavedLook, Speed, StackTiming, StoredLayout, TempoSource,
+    Text, TimeUnit, When,
 };
 use rig::Patch;
 
+use compile::StackSource;
 pub use compile::{PLAN_BYTES, Plan, WORK_LIMIT, play_work};
 
 /// Why the saved looks of a show file are not restored.
@@ -100,10 +102,10 @@ pub struct Looks {
 }
 
 /// The options of a cue stack: its priority level (M16), its Fade out in seconds (M9,
-/// M21), its solo group (A 48), its timing (A 54), its order (A 52), its Speed (A 132) and its
-/// colour (A 242). A cue stack with none is on Normal (M14), with a Fade out of 0 s (M21), in
-/// no solo group, with Chase timing, in the order Loop, at the Speed Normal, in the colour of
-/// its Cue 1.
+/// M21), its solo group (A 48), its timing (A 54), its order (A 52), its Speed (A 132), its
+/// Time unit (CHASE-BEATS) and its colour (A 242). A cue stack with none is on Normal (M14), with a Fade out of 0 s (M21), in
+/// no solo group, with Chase timing, in the order Loop, at the Speed Normal, in
+/// Seconds, in the colour of its Cue 1.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 struct StackOptions {
     priority: PriorityLevel,
@@ -112,6 +114,7 @@ struct StackOptions {
     timing: StackTiming,
     order: ChaseOrder,
     speed: Speed,
+    unit: TimeUnit,
     colour: Option<Rgb>,
 }
 
@@ -597,6 +600,32 @@ impl Looks {
         self.change_options(look, |options| options.speed = speed, patch)
     }
 
+    /// The Time unit of the cue stack `look`: Seconds when the operator set none (CHASE-BEATS).
+    pub fn time_unit(&self, look: u16) -> TimeUnit {
+        self.options(look).unit
+    }
+
+    /// The Time unit of each saved look, by look.
+    pub fn time_units(&self) -> impl Iterator<Item = LookTimeUnit> + '_ {
+        self.saved.keys().map(|&look| LookTimeUnit {
+            look,
+            unit: self.time_unit(look),
+        })
+    }
+
+    /// The looks with the Time unit of the cue stack `look` set to `unit`, and its plan compiled
+    /// again: the plan reads the time or the beats of a play in this unit (CHASE-BEATS). Refused
+    /// for a look that is not a cue stack.
+    pub fn with_time_unit(
+        &self,
+        look: u16,
+        unit: TimeUnit,
+        patch: &Patch,
+    ) -> Result<Self, Refusal> {
+        self.cue_stack(look)?;
+        self.change_options(look, |options| options.unit = unit, patch)
+    }
+
     /// The colour of the cue stack `look` for its controls (STACK-COLOUR, A 242): the one that
     /// the operator chose, else the first colour of Cue 1 that gives light, else the colour of
     /// the cue stack that Cue 1 refers to. `None` when there is none, and for a Wave.
@@ -920,9 +949,10 @@ impl Looks {
         }
     }
 
-    /// The cues of the cue stack `look`, Cue 1 first, its order (A 52), its Speed (A 132) and
-    /// its timing (A 54): for its plan, and for each cue that refers to it (A 60).
-    fn cues_of(&self, look: u16) -> Result<(Vec<&Cue>, ChaseOrder, Speed, StackTiming), Refusal> {
+    /// The cues of the cue stack `look`, Cue 1 first, its order (A 52), its Speed (A 132), its
+    /// timing (A 54) and its Time unit (CHASE-BEATS): for its plan, and for each cue that refers
+    /// to it (A 60).
+    fn cues_of(&self, look: u16) -> Result<StackSource<'_>, Refusal> {
         let cues = self
             .cue_stack(look)?
             .iter()
@@ -931,12 +961,13 @@ impl Looks {
                 Definition::Pattern(_) => None,
             })
             .collect();
-        Ok((
+        Ok(StackSource {
             cues,
-            self.chase_order(look),
-            self.speed(look),
-            self.timing(look),
-        ))
+            order: self.chase_order(look),
+            speed: self.speed(look),
+            timing: self.timing(look),
+            unit: self.time_unit(look),
+        })
     }
 
     /// Already compiled against this revision's patch.

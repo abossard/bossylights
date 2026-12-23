@@ -363,6 +363,66 @@ export const tempoOf = (page: Page) => page.getByRole("region", { name: "Execute
 export const tempoControlsOf = (page: Page) => page.getByRole("group", { name: "Tempo", exact: true });
 export const cellControlsOf = (page: Page) => page.getByRole("group", { name: "Control in this cell", exact: true });
 
+/** The cell of the grid of Execute at `column` and `row`, for example "Column 1, row 1" (A 22). */
+export const cellOf = (page: Page, column: number, row: number) => page.getByRole("region", { name: "Execute", exact: true }).getByRole("gridcell", { name: `Column ${column}, row ${row}`, exact: true });
+
+/**
+ * Execute: press the free cell at `column` and `row`: the cell is selected, and the list "Control in this cell" shows. Press "Tap tempo" in the list:
+ * the list closes, no cell is selected, and the cell holds the button Tap (A 140). It gives the cell.
+ */
+export async function putTapTempo(page: Page, column: number, row: number) {
+  await useLayout(page, "Show");
+  const execute = page.getByRole("region", { name: "Execute", exact: true });
+  const cell = cellOf(page, column, row);
+  await cell.click();
+  await expect(cell).toHaveAttribute("aria-selected", "true");
+  const list = cellControlsOf(page);
+  const choice = list.getByRole("button", { name: "Tap tempo", exact: true });
+  expect(await choice.count(), "the list Control in this cell has the button Tap tempo").toBe(1);
+  await choice.click();
+  await expect(list).toHaveCount(0);
+  await expect(execute.locator('[role="gridcell"][aria-selected="true"]')).toHaveCount(0);
+  await expect(cell.getByRole("button", { name: "Tap", exact: true })).toHaveCount(1);
+  return cell;
+}
+
+/**
+ * The beat that the Beat marks of `root` show, 1 to 4: beside the Tap of a cell of Execute, or of the controls of the tempo (BEAT-MARKS). Of the 4 marks only the mark of the current beat has the fill of paper,
+ * and the name of the image has the same number. It reads the page one time: read it in `afterTransitions`.
+ */
+export async function beatMarkOf(root: Locator): Promise<number> {
+  const image = root.getByRole("img", { name: /^Beat \d of 4$/ });
+  expect(await image.count(), "Beat marks show beside Tap").toBe(1);
+  const lit = (await coloursOf(image.locator("i"))).map(({ ground }) => String(ground) === String(PAPER_FILL));
+  const beat = lit.indexOf(true) + 1;
+  expect({ name: await image.getAttribute("aria-label"), lit }, "one of the 4 marks is lit, and the name has its number").toEqual({ name: `Beat ${beat} of 4`, lit: [1, 2, 3, 4].map((mark) => mark === beat) });
+  return beat;
+}
+
+/** The beat that comes `count` beats after the beat `beat` of a bar of 4 beats. */
+export const beatAfter = (beat: number, count = 1) => ((beat - 1 + count) % 4) + 1;
+
+/** Checks that the text "No beat" shows in the controls of the tempo, or not: the Tempo source VirtualDJ or Audio sends no beat (BEAT-MARKS). A text that only keeps its room does not show. */
+export const expectNoBeat = (page: Page, shows: boolean) => expect(tempoControlsOf(page).getByText("No beat", { exact: true }).filter({ visible: true }), `"No beat" shows: ${shows}`).toHaveCount(shows ? 1 : 0);
+
+/** Checks that "No beat" is beside the choice Tempo source with nothing between them: at its right side, or directly below it in a region that is too narrow for both (BEAT-MARKS). It gives the side. */
+export async function sideOfNoBeat(page: Page): Promise<"right" | "below"> {
+  const choice = await boxOf(tempoControlsOf(page).getByRole("radiogroup", { name: "Tempo source", exact: true }));
+  const text = await boxOf(tempoControlsOf(page).getByText("No beat", { exact: true }));
+  const right = text.x - choice.x - choice.width;
+  const below = text.y - choice.y - choice.height;
+  expect(text.x, '"No beat" is not at the left side of the choice').toBeGreaterThanOrEqual(choice.x);
+  expect(Math.max(right, below), '"No beat" does not cover the choice').toBeGreaterThanOrEqual(0);
+  expect(Math.max(right, below), '"No beat" is less than its own height away from the choice').toBeLessThan(text.height);
+  return right >= 0 ? "right" : "below";
+}
+
+/** Checks that the button `tap` says "Number only", or not: a tap has no effect while the Tempo source is not Number (BEAT-MARKS). The button stays on. */
+export async function expectNumberOnly(tap: Locator, says: boolean) {
+  await expect(tap.getByText("Number only", { exact: true }).filter({ visible: true }), `Tap says "Number only": ${says}`).toHaveCount(says ? 1 : 0);
+  await expect(tap).toBeEnabled();
+}
+
 /**
  * Shows the controls of the tempo: the operator presses "Tempo" when it is not pressed. The controls show until a second press on "Tempo", also while a tool of Execute is on and after the desk showed another layout.
  * A page that loads again does not show them. A button that is not there fails the test at once.

@@ -1023,6 +1023,9 @@ impl Base {
             LookCommand::SetSpeed { look, speed } => Change::PutLook {
                 looks: self.looks.with_speed(look, speed, &self.patch)?,
             },
+            LookCommand::SetTimeUnit { look, unit } => Change::PutLook {
+                looks: self.looks.with_time_unit(look, unit, &self.patch)?,
+            },
             LookCommand::SetSoloGroup { look, group } => Change::Options {
                 looks: self.looks.with_solo_group(look, group)?,
             },
@@ -2000,7 +2003,9 @@ impl Sender {
     /// stack of its solo group that runs stops in the same frame, as Stop stops it (A 48).
     /// With `record`, the work of the play goes into the part of Record, and the programmer
     /// lets go of these lights in the chunk of the start ([`Sender::push_all`]). Each row of
-    /// Go and Back starts with its cue of `cues`, counted from 0, in the frame of the start.
+    /// Go and Back starts with its cue of `cues`, counted from 0, in the frame of the start. A
+    /// cue stack that starts now counts its beats on the beat when its button has Start Beat or
+    /// Bar (CHASE-BEATS).
     fn start_at(
         &mut self,
         (source, priority, cues): (Source, PriorityLevel, [u16; LEVELS]),
@@ -2043,6 +2048,10 @@ impl Sender {
         let mut commands = vec![(start, Brings::Plan(version.clone()))];
         if cues != [0; LEVELS] {
             commands.push((EngineCommand::ShowCues { play, cues }, Brings::Nothing));
+        }
+        let button = source.look().and_then(|look| self.looks.button(look));
+        if when == When::Now && button.is_some_and(|button| button.start != When::Now) {
+            commands.push((EngineCommand::CountOnBeat { play }, Brings::Nothing));
         }
         // the show of a song starts with Play: from this frame it samples at the Playhead,
         // which runs (SONG-PLAY-RUN)
@@ -2324,8 +2333,9 @@ impl Sender {
         });
         self.check_work(self.playing_work() + work, 0, true)?;
         self.check_plan_bytes(bytes)?;
-        // The Grand Master, then for each cue stack its start, its cues and a stop in its solo group.
-        self.room(1 + 3 * starts.len(), starts.len())?;
+        // The Grand Master, then for each cue stack its start, its cues, its count on the beat and
+        // a stop in its solo group.
+        self.room(1 + 4 * starts.len(), starts.len())?;
         self.push(EngineCommand::Master { level: master }, Brings::Nothing)?;
         for (look, level, cues, plan) in starts {
             let work = self.playing_work() + looks::play_work(plan.work());
@@ -3550,6 +3560,7 @@ impl Sender {
             | EngineCommand::Settle { .. }
             | EngineCommand::Tap
             | EngineCommand::ShowCues { .. }
+            | EngineCommand::CountOnBeat { .. }
             | EngineCommand::FollowPlayhead { .. }
             | EngineCommand::Transport(_)
             | EngineCommand::ReleaseTempo

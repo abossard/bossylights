@@ -16,6 +16,7 @@ Product terms only. A term is here when the operator sees it in the UI. Each ter
 | Bar . Beat | The bar, then the beat, of the beat grid of the song at the Playhead, as two numbers with a dot: 2.1 is bar 2, beat 1. Bar 1 begins at the time of bar 1 of the beat grid, and the beat period gives each beat after it. A bar has 4 beats. The part Open song shows it beside the Playhead, in its own element. A song with no beat grid shows none. It helps to find a place; the time is the place. | none |
 | Base value | The value that a channel has without the FX. | none |
 | Beat grid | The beats and bars of a song, for each source that has one: VirtualDJ, the analysis and the BPM tag. A beat grid is the time of bar 1 in ms from the start of the song and the beat period in ms. The beat grid of the song is the first one in the order VirtualDJ, the analysis, the BPM tag, until the operator selects another. A song has no beat grid until a source stores one. It is only a helper: it moves no Playhead and no cue. | Beat grid (VirtualDJ) |
+| Beat marks | The 4 marks beside Tap, one for each beat of a bar. The mark of the current beat is lit. They follow the beat of the tempo from each Tempo source. | none |
 | Beat offset | The time in ms that moves the beats of the Tempo source Audio in time. A positive value moves the beats later. You type it in the field Beat offset of the controls of the tempo, from -200 to 200 ms in steps of 1 ms. Its first value is 0 ms. It changes no tempo. | none |
 | Blackout | The intensity of all fixtures goes to zero. Fog, positions and wheels stay as they are. | Blackout |
 | BPM range | The choice after the Tempo source in the controls of the tempo: 72 to 144 or 100 to 200. The tempo of the Tempo source Audio is in this range. 72 to 144 is the first value: music above 144 BPM gives half of its tempo, so FX go on each second beat. Select 100 to 200 for fast music: FX then go on each beat. It does not change the tempo of Number or VirtualDJ. The Show file keeps it. | none |
@@ -42,7 +43,7 @@ Product terms only. A term is here when the operator sees it in the UI. Each ter
 | Engine | The part of Bossylights that plays the show and sends DMX. The app starts it, and starts it again when it ends by a fault. It runs on when the window closes. | none |
 | Execute | The view for the show: pages of buttons and faders that you arrange. | Virtual Console |
 | Fade | The time field of the programmer. It applies to Release and to each palette that you apply. | none |
-| Fade in | The time that a cue takes to reach its values. | Fade In |
+| Fade in | The time that a cue takes to reach its values, in seconds. With the Time unit Beats it is in beats. | Fade In |
 | Fade out | The time that the channels of a cue stack take to reach the values below after it stops. | Fade Out |
 | Fader | A control that sets a value from 0 to 100%. | Slider |
 | Fixture | One unit in your rig, at a universe and an address. | Fixture |
@@ -59,7 +60,7 @@ Product terms only. A term is here when the operator sees it in the UI. Each ter
 | Head | One part of a fixture that you control separately, for example one cell of an LED bar. | Head |
 | Held press | The setting of a button for a press that you hold: At once or Fade times. At once gives the full values of the cue at the first frame of the hold. | none |
 | Hide view | Take a view out of the layout that shows. The view and its state stay in the desk. | none |
-| Hold | The time that a cue stack with chase timing stays on one cue after its fade. | Hold |
+| Hold | The time that a cue stack with chase timing stays on one cue after its fade, in seconds. With the Time unit Beats it is in beats. | Hold |
 | Home value | The value that a channel has when no cue stack and no programmer value controls it. | none |
 | HTP | Highest takes precedence. The highest value has priority. It is the rule for intensity on one priority level. | HTP |
 | Hybrid | The setting of a button: a tap starts or stops its cue stack, and a long press plays it only while you hold the button. | none |
@@ -85,9 +86,11 @@ Product terms only. A term is here when the operator sees it in the UI. Each ter
 | Name | The text that shows for a cue stack or a fixture in each view. You type the name of a cue stack in the field Name in the Cue stack options. You type the name of a fixture in the field Name beside Address before you add it, or in the Fixture options. | Name |
 | New | The button in Show file that starts an empty show in a new file. The desk keeps the previous file. | New |
 | Next cue | The cue that Go starts next in a cue stack with cue timing. Execute shows it beside the Active cue. After the last cue it is Cue 1. | Next cue |
+| No beat | The text beside the Tempo source while VirtualDJ or Audio is selected and sends no beat, or no beat for more than 2 seconds. The beat goes on at the last tempo. | none |
 | No show file | In the line at the bottom of the desk, the text in place of the name when the show has no file. Save as in Show file gives it a file. | none |
 | Not found | In Outputs and in the line at the bottom of the desk, the state of an output whose device the desk cannot find. The desk connects when it finds the device. | none |
 | Note | The text that you write for a cue in the options of a cue stack. | Notes |
+| Number only | The text on Tap while the Tempo source is not Number. A press on Tap then has no effect. Select Number to use Tap. | none |
 | Oldest press | In Outputs, the time since the earliest press that the device has not taken, in ms. A press here is each change that you send to the output, for example with a button or a fader. "none" means that the device took each press. | none |
 | Only this cue | A choice of a palette line in the Update list. Confirm gives the cue the held value as its own value. The palette and the other cues stay as they are. | none |
 | Open | The button in Show file that opens an existing show in place of the current show. The desk saves changes to the selected file. | Open |
@@ -146,10 +149,11 @@ Product terms only. A term is here when the operator sees it in the UI. Each ter
 | Start on audio beats | The switch after the Beat offset in the controls of the tempo. While it is off, a button with Start Beat or Bar starts at once while the Tempo source is Audio. While it is on, the button waits for the next beat or bar of Audio. The beats of Audio drive FX in both states. It is off at first. The Show file keeps it. | none |
 | Stop | The button of a cue stack in Running. A press stops the cue stack with its Fade out. A cue stack that waits does not start. | none |
 | Store layout | Store the layout that shows in its place: a layout of the desk or a stored layout. The button is in the line under the bar. The show file keeps it. | none |
-| Tap tempo | Press Tap on each beat to set the tempo. | Tap |
-| Tempo | The speed of the music in beats per minute. Cue stacks with chase timing and FX follow it. The button Tempo in Execute shows it. Press this button to show the controls of the tempo in the region at the right edge, and press it again to hide them. | BPM |
+| Tap tempo | Press Tap on each beat to set the tempo. The desk takes the average of the last 8 taps. After a pause of more than 2 seconds, or a tap that is clearly a new tempo, it starts again. | Tap |
+| Tempo | The speed of the music in beats per minute. Cue stacks with the Time unit Beats and FX follow it. The button Tempo in Execute shows it. Press this button to show the controls of the tempo in the region at the right edge, and press it again to hide them. | BPM |
 | Tempo source | Where the tempo comes from: Number, VirtualDJ or Audio. You select it. | Beat generator |
 | Tilt | The movement of a fixture up and down, in degrees. | Tilt |
+| Time unit | The setting of a cue stack: Seconds or Beats. It gives the unit of the Fade in and the Hold of its cues. With Beats, the cue stack follows the tempo. Seconds is the first value. | none |
 | Timing | The setting of a cue stack: Chase timing or Cue timing. | none |
 | Toggle | The setting of a button: each press starts or stops its cue stack. | Toggle |
 | Touched fixtures | A Record option. Record stores all attributes of each fixture that you changed in the programmer, with the values that the fixture has at the output. The Grand Master, the group masters and Blackout do not change these values. | none |

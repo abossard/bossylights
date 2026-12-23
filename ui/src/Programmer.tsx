@@ -12,6 +12,9 @@ const intensityOf = (percent: number): number => Math.round((percent * 65535) / 
 /** Why the fields "Fade", "Fade in", "Hold", "Fade out" and "Default Fade out" refuse a text: each takes a time in seconds from 0 (A 39, A 40, A 41, A 49, A 64). */
 export const secondsFault = (text: string) => (/^\d+(\.\d+)?$/.test(text.trim()) ? undefined : "Type a time in seconds, for example 1.5");
 
+/** Why the fields "Fade in" and "Hold" of a cue stack with the Time unit Beats refuse a text: each takes a number of beats from 0 (CHASE-BEATS). */
+export const beatsFault = (text: string) => (/^\d+(\.\d+)?$/.test(text.trim()) ? undefined : "Type a number of beats, for example 0.5");
+
 /** Why a text is not a number of columns or rows: a whole number from 1. */
 export const sizeFault = (text: string): string | undefined => (/^[1-9]\d*$/.test(text.trim()) ? undefined : "Type a number from 1");
 

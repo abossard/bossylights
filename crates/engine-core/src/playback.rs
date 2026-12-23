@@ -17,7 +17,9 @@
 //! A Wave supplies entries sampled at its local beat. A natural end or stop can
 //! freeze that sample. The Mixer owns priority level, start order and the end rules.
 
-use crate::clock::{BeatOffset, BeatTime, Bpm, BpmRange, Clock, TempoSource, When};
+use crate::clock::{
+    BeatCount, BeatOffset, BeatTime, Bpm, BpmRange, Clock, Since, TempoSource, When,
+};
 use crate::{GrabId, OtherEnd, Value};
 use core::time::Duration;
 use serde::{Deserialize, Serialize};
@@ -32,6 +34,10 @@ pub const LOOKS: usize = 1024;
 /// each level of reference to a cue stack with cue timing below it (A 147). A cue stack with
 /// cue timing at a deeper level gets no row: it stays on Cue 1.
 pub const LEVELS: usize = 8;
+
+/// The most starts of cues that a play keeps ([`CueSteps::starts`]): 2 for each of the first 2
+/// levels of a cue that refers to a cue stack.
+pub const CUE_STARTS: usize = 4;
 
 /// What a client asks of looks and plays. The front checks it against the saved looks
 /// and the patch.
@@ -160,6 +166,10 @@ pub enum LookCommand {
         look: u16,
         speed: crate::Speed,
     },
+    SetTimeUnit {
+        look: u16,
+        unit: crate::TimeUnit,
+    },
     SetStackColour {
         look: u16,
         colour: Option<crate::Rgb>,
@@ -269,8 +279,8 @@ pub enum PriorityLevel {
 /// Where a play is: it waits from the beat `beat` of the grid count on for its Start
 /// `when`, Beat or Bar ([`Clock::due`]), it plays, it was stopped and the Mixer keeps its
 /// last values until it is released or started again, or it was stopped at the frame
-/// `since` and its channels go to the value below in `time`, its Fade out (M20). Then it
-/// ends.
+/// `since`, where it samples `at`, and its channels go to the value below in `time`, its Fade
+/// out (M20). Then it ends.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
 #[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub enum PlayState {
@@ -289,6 +299,9 @@ pub enum PlayState {
         #[serde(skip)]
         #[cfg_attr(feature = "ts", ts(skip))]
         time: Duration,
+        #[serde(skip)]
+        #[cfg_attr(feature = "ts", ts(skip))]
+        at: Since,
     },
 }
 
@@ -380,9 +393,14 @@ pub struct CueSteps {
     pub cues: [u16; LEVELS],
     /// The row of the last press, counted from 0.
     pub row: u8,
-    /// The time from the start of the play to the last press. The cue of its row and the cue
-    /// of each row below it start at this time. At the start no press came yet.
-    pub at: Option<Duration>,
+    /// The time and the beats from the start of the play to the last press. The cue of its row
+    /// and the cue of each row below it start there. At the start no press came yet.
+    pub at: Option<Since>,
+    /// The start of the cue that shows and of the cue before it, from the start of the play, for
+    /// the first levels of reference between cue stacks with 2 Time units (CHASE-BEATS). A start
+    /// keeps the time and the beats that it had when its cue came, so a new tempo moves no cue.
+    /// The tick sets them from the plan of the play ([`crate::State::with_cue_starts`]).
+    pub starts: [Since; CUE_STARTS],
 }
 
 impl From<CueStep> for CueSteps {
@@ -393,7 +411,8 @@ impl From<CueStep> for CueSteps {
         Self {
             cues,
             row: 0,
-            at: step.at,
+            at: step.at.map(Since::from),
+            starts: Default::default(),
         }
     }
 }
@@ -523,9 +542,9 @@ pub fn next_cue(cue: u16, cues: u16) -> u16 {
 
 /// A play on the tick thread: which look, its priority level, where it is, its start order,
 /// the elapsed count of the clock at its start (its own beat is the clock's less this), the
-/// time of its start (its Fade in counts from it), whether it has no Fade in (A 42), when
-/// the press on a button that started it becomes a long press (A 42), how much of the
-/// intensity of its cue shows, 255 full (A 45), the cue of each of its rows of Go and Back
+/// time of its start (its Fade in counts from it), its beats since then (CHASE-BEATS), whether
+/// it has no Fade in (A 42), when the press on a button that started it becomes a long press
+/// (A 42), how much of the intensity of its cue shows, 255 full (A 45), the cue of each of its rows of Go and Back
 /// with cue timing (A 55, A 147), and in a picture each row with its cue and the cue that Go
 /// starts next (A 146). A waiting play takes its order and start at its launch; until then
 /// `order` is its request's.
@@ -546,6 +565,10 @@ pub struct Play {
     #[serde(skip)]
     #[cfg_attr(feature = "ts", ts(skip))]
     pub begun: Duration,
+    /// Its beats since its start, for a cue stack with the Time unit Beats (CHASE-BEATS).
+    #[serde(skip)]
+    #[cfg_attr(feature = "ts", ts(skip))]
+    beats: BeatCount,
     #[serde(skip)]
     #[cfg_attr(feature = "ts", ts(skip))]
     pub at_once: bool,
@@ -592,6 +615,11 @@ impl Play {
     /// or that is in its Fade out does not step (A 55, A 56).
     pub fn steps(&self) -> bool {
         self.state == PlayState::Playing
+    }
+
+    /// The time and the beats since its start, at `now` on `clock`.
+    pub(crate) fn since(&self, clock: &Clock, now: Duration) -> Since {
+        self.beats.since(clock, self.begun, now)
     }
 }
 
@@ -667,6 +695,7 @@ impl Plays {
                 order,
                 start: clock.beat_at(now),
                 begun: now,
+                beats: BeatCount::start(clock, now, when != When::Now),
                 at_once,
                 long_press: None,
                 level,
@@ -697,6 +726,7 @@ impl Plays {
             .map(|(beat, play)| {
                 play.begun = clock.crossing(beat);
                 play.start = clock.beat_at(play.begun);
+                play.beats = BeatCount::start(clock, play.begun, true);
                 play
             })
         {
@@ -707,7 +737,8 @@ impl Plays {
 
     /// The plays started at once since the clock was last at the frame `now`, kept or
     /// not, begin at it on `clock`, which changed tempo since they were asked for: beat
-    /// zero in their applying frame.
+    /// zero in their applying frame. The beats of each other play go to the grid
+    /// ([`BeatCount::follow`]).
     pub fn begin_at(&mut self, clock: &Clock, now: Duration) {
         let settled = clock.beat_at(clock.at());
         for play in self.0.iter_mut().flatten() {
@@ -715,6 +746,9 @@ impl Plays {
             // play takes its start at its launch
             if play.start.after(settled) {
                 play.start = clock.beat_at(now);
+                play.beats = play.beats.again(clock, now);
+            } else {
+                play.beats = play.beats.follow(clock);
             }
         }
     }
@@ -779,18 +813,24 @@ impl Plays {
     }
 
     /// The row `row` of `play`, whose cue stack has `cues` cues, starts its next cue at the
-    /// frame `now`, after the last cue Cue 1, if it plays (A 55, A 56, A 147). It takes the
+    /// frame `now` of the clock, after the last cue Cue 1, if it plays (A 55, A 56, A 147). It takes the
     /// start order `order`: it is the latest (M17). Whether it did.
-    pub fn go(&mut self, play: PlayId, (row, cues): (u8, u16), now: Duration, order: u64) -> bool {
+    pub fn go(
+        &mut self,
+        play: PlayId,
+        (row, cues): (u8, u16),
+        now: (&Clock, Duration),
+        order: u64,
+    ) -> bool {
         self.step(play, row, now, |cue| next_cue(cue, cues))
             .map(|stepped| stepped.order = order)
             .is_some()
     }
 
     /// The row `row` of `play`, whose cue stack has `cues` cues, starts the cue before at the
-    /// frame `now`, before Cue 1 the last cue, if it plays (A 55, A 56, A 147). It keeps its
+    /// frame `now` of the clock, before Cue 1 the last cue, if it plays (A 55, A 56, A 147). It keeps its
     /// start order.
-    pub fn back(&mut self, play: PlayId, (row, cues): (u8, u16), now: Duration) {
+    pub fn back(&mut self, play: PlayId, (row, cues): (u8, u16), now: (&Clock, Duration)) {
         self.step(play, row, now, |cue| {
             cue.checked_sub(1).unwrap_or_else(|| cues.saturating_sub(1))
         });
@@ -802,14 +842,14 @@ impl Plays {
         &mut self,
         play: PlayId,
         row: u8,
-        now: Duration,
+        (clock, now): (&Clock, Duration),
         next: impl FnOnce(u16) -> u16,
     ) -> Option<&mut Play> {
         let stepped = self
             .0
             .get_mut(play.slot())?
             .as_mut()
-            .filter(|now| now.play == play && now.steps())?;
+            .filter(|held| held.play == play && held.steps())?;
         let (above, below) = stepped
             .steps
             .cues
@@ -818,18 +858,22 @@ impl Plays {
         *cue = next(*cue);
         below.fill(0);
         stepped.steps.row = row;
-        stepped.steps.at = Some(now.saturating_sub(stepped.begun));
+        stepped.steps.at = Some(stepped.since(clock, now));
         Some(stepped)
     }
 
-    /// `play` stops at the frame `since`, if it plays: its channels go to the value below in
+    /// `play` stops at the frame `since` of `clock`, if it plays: its channels go to the value below in
     /// `time`, its Fade out (M20).
-    pub fn fade_out(&mut self, play: PlayId, since: Duration, time: Duration) {
+    pub fn fade_out(&mut self, play: PlayId, (clock, since): (&Clock, Duration), time: Duration) {
         if let Some(Some(now)) = self.0.get_mut(play.slot())
             && now.play == play
             && now.state == PlayState::Playing
         {
-            now.state = PlayState::FadingOut { since, time };
+            now.state = PlayState::FadingOut {
+                since,
+                time,
+                at: now.since(clock, since),
+            };
         }
     }
 
@@ -859,6 +903,24 @@ impl Plays {
             && now.play == play
         {
             now.steps.cues = cues;
+        }
+    }
+
+    /// The beats of `play`, which started now, go to the beat, as with Start Beat (CHASE-BEATS).
+    pub fn count_on_beat(&mut self, play: PlayId, clock: &Clock) {
+        if let Some(Some(now)) = self.0.get_mut(play.slot())
+            && now.play == play
+        {
+            now.beats = BeatCount::start(clock, now.begun, true);
+        }
+    }
+
+    /// The cues of `play` start at `starts` ([`CueSteps::starts`]).
+    pub fn set_cue_starts(&mut self, play: PlayId, starts: [Since; CUE_STARTS]) {
+        if let Some(Some(now)) = self.0.get_mut(play.slot())
+            && now.play == play
+        {
+            now.steps.starts = starts;
         }
     }
 

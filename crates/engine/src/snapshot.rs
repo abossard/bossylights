@@ -9,7 +9,9 @@ use crate::{
     Priority, Refusal, State, Universes,
 };
 use engine_core::health::HealthSample;
-use engine_core::{CHANNELS, ChannelSet, Decoded, PLAYS, Play, SourceBeat, SourceTag, TempoSource};
+use engine_core::{
+    CHANNELS, ChannelSet, Decoded, PLAYS, Play, Since, SourceBeat, SourceTag, TempoSource,
+};
 use measure::{Summary, Times};
 use std::time::Duration;
 
@@ -157,6 +159,11 @@ impl Snapshot {
 
     pub fn now(&self) -> Duration {
         self.state.now
+    }
+
+    /// The time and the beats since its start at which `play` sampled in the frame.
+    pub fn sample_since(&self, play: &Play) -> Since {
+        self.state.sample_since(play)
     }
 
     pub fn blackout(&self) -> bool {

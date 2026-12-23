@@ -55,6 +55,9 @@
 //!   "speeds": [
 //!     {"look":1,"speed":"Double"}
 //!   ],
+//!   "time_units": [
+//!     {"look":1,"unit":"Beats"}
+//!   ],
 //!   "colours": [
 //!     {"look":1,"colour":{"red":0,"green":0,"blue":65535}}
 //!   ],
@@ -102,6 +105,7 @@
 //! | `chase_orders` | the order of each cue stack that is not Loop, by look (A 52). Only when there is one |
 //! | `timings` | the timing of each cue stack that is not Chase timing, by look (M3, A 54). Only when there is one |
 //! | `speeds` | the Speed of each cue stack that is not Normal, by look (STACK-SPEED, A 132). Only when there is one |
+//! | `time_units` | the Time unit of each cue stack that is not Seconds, by look (CHASE-BEATS). Only when there is one |
 //! | `colours` | the colour of each cue stack for which the operator chose one, by look (STACK-COLOUR, A 242). Only when there is one: a cue stack with no row has the colour of its Cue 1 |
 //! | `pages` | the pages of Execute. Their number, for example `2`, when each page has 8 by 8 cells. When a page has another size: the size of each page, Page 1 first, as `[columns, rows]`, for example `[[8,8],[12,8]]`, with 4 to 12 columns and 4 to 12 rows (A 149). Only when Execute has more than Page 1 or a page that is not 8 by 8 |
 //! | `default_fade_out` | the Default Fade out in seconds: the Fade out of each new cue stack (M21, A 41). Only when it is not 0 |
@@ -123,7 +127,7 @@
 //!
 //! A file is at most [`MOST_BYTES`] long: one over it is not read, and neither is one
 //! whose patch and looks would be written back over it. A patch kept in a file ([`LIMIT`])
-//! reserves [`LOOKS_ROOM`] for look rows, settings, buttons, controls of Execute, priority levels, Fade outs, solo groups, orders, timings, Speeds, colours, the Default Fade out, the tempo, its source, the Beat offset, the switch Start on audio beats, the BPM range and layouts and [`OUTPUTS_ROOM`] for the outputs. Longer sequence and cue rows share the
+//! reserves [`LOOKS_ROOM`] for look rows, settings, buttons, controls of Execute, priority levels, Fade outs, solo groups, orders, timings, Speeds, Time units, colours, the Default Fade out, the tempo, its source, the Beat offset, the switch Start on audio beats, the BPM range and layouts and [`OUTPUTS_ROOM`] for the outputs. Longer sequence and cue rows share the
 //! remaining space with the patch. Edits on either side keep the next save in bounds.
 
 #![no_std]
@@ -146,10 +150,10 @@ use core::num::NonZeroU16;
 use engine_core::{
     BeatGrids, BeatOffset, Bpm, BpmRange, Button, CellControl, ChannelNumbers, ChaseOrder, Command,
     Cue, ExecuteControl, FixtureOptions, GROUP_MASTERS, Grid, GridCell, LOOKS, LookChaseOrder,
-    LookColour, LookFadeOut, LookPriority, LookSoloGroup, LookSpeed, LookTiming, MAX_OUTPUTS,
-    Member, Members, MixRules, OtherEnd, OutputKind, OutputNumber, PageSize, PatchCommand,
-    Position, PriorityLevel, Rate, Real, Refusal, Rgb, RunNumbers, SavedLook, Speed, StackTiming,
-    StoredLayout, TempoSource, Text, Unopened,
+    LookColour, LookFadeOut, LookPriority, LookSoloGroup, LookSpeed, LookTimeUnit, LookTiming,
+    MAX_OUTPUTS, Member, Members, MixRules, OtherEnd, OutputKind, OutputNumber, PageSize,
+    PatchCommand, Position, PriorityLevel, Rate, Real, Refusal, Rgb, RunNumbers, SavedLook, Speed,
+    StackTiming, StoredLayout, TempoSource, Text, TimeUnit, Unopened,
 };
 use fixture_library::Mode;
 use looks::{Looks, SongCue, Unrestored};
@@ -274,6 +278,12 @@ const SPEED_MOST: usize = r#"{"look":65535,"speed":"Double"}"#.len();
 /// The space guaranteed for the Speeds: one for each look, and the separators.
 pub const SPEEDS_ROOM: usize = Parts::optional_len("speeds", LOOKS, LOOKS * SPEED_MOST);
 
+/// The longest line of a Time unit: the file has no line for Seconds.
+const TIME_UNIT_MOST: usize = r#"{"look":65535,"unit":"Beats"}"#.len();
+
+/// The space guaranteed for the Time units: one for each look, and the separators.
+pub const TIME_UNITS_ROOM: usize = Parts::optional_len("time_units", LOOKS, LOOKS * TIME_UNIT_MOST);
+
 /// The longest line of a colour: the file has no line for the colour of Cue 1.
 const COLOUR_MOST: usize =
     r#"{"look":65535,"colour":{"red":65535,"green":65535,"blue":65535}}"#.len();
@@ -312,8 +322,8 @@ pub const LAYOUTS_ROOM: usize = Parts::optional_len(
 );
 
 /// The space guaranteed beside the look rows: settings, buttons, controls of Execute,
-/// priority levels, Fade outs, solo groups, orders, timings, Speeds, colours, the Default Fade
-/// out, the tempo, its source and the stored layouts.
+/// priority levels, Fade outs, solo groups, orders, timings, Speeds, Time units, colours, the
+/// Default Fade out, the tempo, its source and the stored layouts.
 pub const BESIDE_ROWS_ROOM: usize = RULES_MOST
     + EXECUTE_ROOM
     + CONTROLS_ROOM
@@ -323,6 +333,7 @@ pub const BESIDE_ROWS_ROOM: usize = RULES_MOST
     + CHASE_ORDERS_ROOM
     + TIMINGS_ROOM
     + SPEEDS_ROOM
+    + TIME_UNITS_ROOM
     + COLOURS_ROOM
     + DEFAULT_FADE_OUT_MOST
     + TEMPO_MOST
@@ -404,6 +415,9 @@ struct Parts {
     /// The Speed of each cue stack that is not Normal: the file has no `speeds` key when
     /// there are none.
     speeds: Vec<String>,
+    /// The Time unit of each cue stack that is not Seconds: the file has no `time_units` key
+    /// when there are none.
+    time_units: Vec<String>,
     /// The colour of each cue stack for which the operator chose one: the file has no
     /// `colours` key when there are none.
     colours: Vec<String>,
@@ -471,7 +485,7 @@ impl Parts {
     fn len(&self) -> usize {
         let base = Self::frame(
             "", "", "", "", "", "", "", "", "", "", "", "", "", "", "", "", "", "", "", "", "", "",
-            "", "", "", "", "", "",
+            "", "", "", "", "", "", "",
         )
         .len();
         let optional = |key: &str, lines: &[String]| {
@@ -501,6 +515,7 @@ impl Parts {
             + optional("chase_orders", &self.chase_orders)
             + optional("timings", &self.timings)
             + optional("speeds", &self.speeds)
+            + optional("time_units", &self.time_units)
             + optional("colours", &self.colours)
             + self.pages.len()
             + self.default_fade_out.len()
@@ -526,7 +541,7 @@ impl Parts {
     }
 
     /// The text of the file. `masters`, `palettes`, `positions`, `execute`, `controls`, `priorities`,
-    /// `fade_outs`, `solo_groups`, `chase_orders`, `timings`, `speeds`, `colours`, `layouts`, `songs` and `song_shows` are lines of [`Self::optional`], and `pages`, `default_fade_out`, `tempo`, `tempo_source`, `beat_offset`, `start_on_audio` and `bpm_range` are
+    /// `fade_outs`, `solo_groups`, `chase_orders`, `timings`, `speeds`, `time_units`, `colours`, `layouts`, `songs` and `song_shows` are lines of [`Self::optional`], and `pages`, `default_fade_out`, `tempo`, `tempo_source`, `beat_offset`, `start_on_audio` and `bpm_range` are
     /// each empty or a line.
     #[expect(
         clippy::too_many_arguments,
@@ -547,6 +562,7 @@ impl Parts {
         chase_orders: &str,
         timings: &str,
         speeds: &str,
+        time_units: &str,
         colours: &str,
         pages: &str,
         default_fade_out: &str,
@@ -563,7 +579,7 @@ impl Parts {
         outputs: &str,
     ) -> String {
         format!(
-            "{{\n  \"version\": {VERSION},\n  \"patch\": {patch},\n  \"groups\": {groups},{masters}{palettes}{positions}\n  \"looks\": {looks},{execute}{controls}{priorities}{fade_outs}{solo_groups}{chase_orders}{timings}{speeds}{colours}{pages}{default_fade_out}{tempo}{tempo_source}{beat_offset}{start_on_audio}{bpm_range}{layouts}{songs}{song_shows}\n  \"rules\": {rules},\n  \"modes\": {modes},\n  \"outputs\": {outputs}\n}}\n",
+            "{{\n  \"version\": {VERSION},\n  \"patch\": {patch},\n  \"groups\": {groups},{masters}{palettes}{positions}\n  \"looks\": {looks},{execute}{controls}{priorities}{fade_outs}{solo_groups}{chase_orders}{timings}{speeds}{time_units}{colours}{pages}{default_fade_out}{tempo}{tempo_source}{beat_offset}{start_on_audio}{bpm_range}{layouts}{songs}{song_shows}\n  \"rules\": {rules},\n  \"modes\": {modes},\n  \"outputs\": {outputs}\n}}\n",
         )
     }
 
@@ -588,6 +604,7 @@ impl Parts {
             &Self::optional("chase_orders", &self.chase_orders),
             &Self::optional("timings", &self.timings),
             &Self::optional("speeds", &self.speeds),
+            &Self::optional("time_units", &self.time_units),
             &Self::optional("colours", &self.colours),
             &self.pages,
             &self.default_fade_out,
@@ -660,6 +677,11 @@ pub fn write_with_masters(
     parts.speeds = looks
         .speeds()
         .filter(|row| row.speed != Speed::Normal)
+        .map(|row| line(&row))
+        .collect::<Option<Vec<_>>>()?;
+    parts.time_units = looks
+        .time_units()
+        .filter(|row| row.unit != TimeUnit::Seconds)
         .map(|row| line(&row))
         .collect::<Option<Vec<_>>>()?;
     parts.colours = looks
@@ -806,6 +828,7 @@ fn parts(patch: &Patch, levels: &[u8; GROUP_MASTERS]) -> Option<Parts> {
         chase_orders: Vec::new(),
         timings: Vec::new(),
         speeds: Vec::new(),
+        time_units: Vec::new(),
         colours: Vec::new(),
         pages: String::new(),
         default_fade_out: String::new(),
@@ -878,6 +901,7 @@ pub fn read_with_masters(text: &str, empty: &Patch) -> Result<Shown, Unopened> {
         chase_orders,
         timings,
         speeds,
+        time_units,
         colours,
         pages,
         default_fade_out,
@@ -1013,6 +1037,11 @@ pub fn read_with_masters(text: &str, empty: &Patch) -> Result<Shown, Unopened> {
         .into_iter()
         .try_fold(looks.with_bpm_range(bpm_range), |looks, row| {
             looks.with_colour(row.look, Some(row.colour))
+        })
+        .and_then(|looks| {
+            time_units.into_iter().try_fold(looks, |looks, row| {
+                looks.with_time_unit(row.look, row.unit, &patch)
+            })
         })
         .and_then(|looks| {
             looks.with_song_shows(song_shows.into_iter().map(SongShowIn::show), &patch)
@@ -1396,6 +1425,8 @@ struct File {
     timings: Vec<LookTiming>,
     #[serde(default)]
     speeds: Vec<LookSpeed>,
+    #[serde(default)]
+    time_units: Vec<LookTimeUnit>,
     #[serde(default)]
     colours: Vec<ColourRow>,
     #[serde(default = "one_page")]

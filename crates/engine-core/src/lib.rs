@@ -36,7 +36,7 @@ mod model_output;
 #[path = "model/text.rs"]
 mod model_text;
 pub use clock::{
-    BEATS_PER_BAR, BeatOffset, BeatTime, Bpm, BpmRange, Clock, Decoded, Reading, Source,
+    BEATS_PER_BAR, BeatOffset, BeatTime, Bpm, BpmRange, Clock, Decoded, Reading, Since, Source,
     SourceBeat, TempoSource, When, beats,
 };
 pub use evaluate::{Binding, Elapsed, MAX_DEPTH, Node, Program, Sampled};
@@ -55,8 +55,9 @@ pub use api::{
     Button, ButtonDown, ButtonUp, CellControl, ChaseOrder, Cue, CueColour, CueEntry, CueGroupEntry,
     CuePosition, CueValues, Definition, ExecuteControl, HeldLight, HeldPress, LONG_PRESS,
     LayoutViews, LookChaseOrder, LookColour, LookFadeOut, LookPriority, LookSoloGroup, LookSpeed,
-    LookTiming, OutOfRange, PageSize, Palette, Pattern, Percent, Period, Playback, Press, Real,
-    Regions, Repeat, SavedLook, Speed, StackTiming, StoredLayout, Swatches, Use, View, WaveTarget,
+    LookTimeUnit, LookTiming, OutOfRange, PageSize, Palette, Pattern, Percent, Period, Playback,
+    Press, Real, Regions, Repeat, SavedLook, Speed, StackTiming, StoredLayout, Swatches, TimeUnit,
+    Use, View, WaveTarget,
 };
 pub use channel::{
     ADDRESSES, AtPress, CHANNELS, Channel, ChannelLevel, ChannelNumbers, ChannelSet, Channels,
@@ -84,8 +85,8 @@ pub use patch::{
     Target,
 };
 pub use playback::{
-    CueRow, CueStep, CueSteps, LEVELS, LOOKS, Launches, LookCommand, PLAYS, Play, PlayId,
-    PlayState, Playhead, Plays, PriorityLevel, StepRow, Stop, Transport, next_cue,
+    CUE_STARTS, CueRow, CueStep, CueSteps, LEVELS, LOOKS, Launches, LookCommand, PLAYS, Play,
+    PlayId, PlayState, Playhead, Plays, PriorityLevel, StepRow, Stop, Transport, next_cue,
 };
 pub use project::{Project, ProjectEffect, ProjectEvent, ProjectOutput};
 pub use show::{ShowFile, Unopened};
@@ -226,6 +227,13 @@ impl State {
         }
     }
 
+    /// The state with the starts of the cues of `play`, which its plan gives
+    /// ([`CueSteps::starts`]).
+    pub fn with_cue_starts(mut self, play: PlayId, starts: [Since; CUE_STARTS]) -> Self {
+        self.plays.set_cue_starts(play, starts);
+        self
+    }
+
     /// Commits a switched schedule, carrying the old adapter status on reuse.
     pub fn commit_output_schedule(
         self,
@@ -312,13 +320,13 @@ impl State {
         self.song
     }
 
-    /// The time since its start at which `play` samples now: the Playhead for the show of the
-    /// open song (SONG-PLAY-RUN), else the time since it began.
-    pub fn sample_since(&self, play: &Play) -> Duration {
+    /// The time and the beats since its start at which `play` samples now (CHASE-BEATS): the
+    /// Playhead for the show of the open song (SONG-PLAY-RUN), else since it began.
+    pub fn sample_since(&self, play: &Play) -> Since {
         if play.song {
-            self.song.at(self.now)
+            self.song.at(self.now).into()
         } else {
-            self.since(play.begun)
+            play.since(&self.clock, self.now)
         }
     }
 
@@ -847,6 +855,14 @@ pub enum Command {
     /// keeps the times that the operator typed. A play of it that runs takes the new Speed at
     /// once.
     SetSpeed { look: u16, speed: Speed },
+    /// Set the Time unit of the cue stack `look` to `unit` (CHASE-BEATS, Q17): the Fade in and
+    /// the Hold of each cue count seconds or beats of the desk. Each cue keeps the numbers that
+    /// the operator typed. A play of it that runs takes the new unit at once.
+    SetTimeUnit {
+        look: u16,
+        #[cfg_attr(feature = "ts", ts(inline))]
+        unit: TimeUnit,
+    },
     /// Set the colour of the cue stack `look` to `colour`, or to the colour of its Cue 1 when
     /// `colour` is `None` (STACK-COLOUR, A 242). It is the colour of its controls: the output
     /// does not change.
@@ -1054,6 +1070,7 @@ impl Command {
             | Self::SetTiming { .. }
             | Self::SetChaseOrder { .. }
             | Self::SetSpeed { .. }
+            | Self::SetTimeUnit { .. }
             | Self::SetStackColour { .. }
             | Self::SetDefaultFadeOut { .. }
             | Self::StoreLayout(_)
@@ -1280,6 +1297,11 @@ pub enum EngineCommand {
         play: PlayId,
         cues: [u16; LEVELS],
     },
+    /// `play` starts at once, and its beats go to the beat, because the button of its cue stack
+    /// has Start Beat or Bar (CHASE-BEATS). The front sends it with the `Start` of the play.
+    CountOnBeat {
+        play: PlayId,
+    },
     /// From this frame `play`, the show of the open song, samples at the Playhead
     /// (SONG-PLAY-RUN). The front sends it with the `Start` of the play.
     FollowPlayhead {
@@ -1501,7 +1523,12 @@ impl State {
             }
             EngineCommand::Go { play, row, cues } => {
                 let mut plays = state.plays;
-                if plays.go(play, (row.level, cues), state.now, state.order) {
+                if plays.go(
+                    play,
+                    (row.level, cues),
+                    (&state.clock, state.now),
+                    state.order,
+                ) {
                     State { plays, ..held }
                 } else {
                     state
@@ -1509,12 +1536,12 @@ impl State {
             }
             EngineCommand::Back { play, row, cues } => {
                 let mut plays = state.plays;
-                plays.back(play, (row.level, cues), state.now);
+                plays.back(play, (row.level, cues), (&state.clock, state.now));
                 State { plays, ..state }
             }
             EngineCommand::FadeOut { play, time } => {
                 let mut plays = state.plays;
-                plays.fade_out(play, state.now, time);
+                plays.fade_out(play, (&state.clock, state.now), time);
                 State { plays, ..state }
             }
             EngineCommand::Release { play } => {
@@ -1550,6 +1577,11 @@ impl State {
                 plays.show_cues(play, cues);
                 State { plays, ..state }
             }
+            EngineCommand::CountOnBeat { play } => {
+                let mut plays = state.plays;
+                plays.count_on_beat(play, &state.clock);
+                State { plays, ..state }
+            }
             EngineCommand::FollowPlayhead { play } => {
                 let mut plays = state.plays;
                 plays.follow_playhead(play);
@@ -1577,7 +1609,8 @@ impl State {
                 clock: state.clock.offset(offset),
                 ..state
             }
-            .launch(),
+            .launch()
+            .retempo(),
             EngineCommand::StartOnAudio { on } => State {
                 clock: state.clock.start_on_audio(on),
                 ..state
@@ -1614,7 +1647,8 @@ impl State {
         State { plays, ..self }
     }
 
-    /// After a change of tempo: the plays started at once begin at the frame as it is now.
+    /// After a change of tempo or grid: the plays started at once begin at the frame as it is
+    /// now, and the beats of the other plays go to the grid (CHASE-BEATS).
     fn retempo(self) -> State {
         let mut plays = self.plays;
         plays.begin_at(&self.clock, self.now);

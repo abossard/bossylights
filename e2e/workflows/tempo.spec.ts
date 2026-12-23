@@ -6,8 +6,8 @@ import { recordCommands, sentBy } from "../commands";
 import { changes, expectShown, type Lit } from "../delta";
 import { type Clock, expect, test } from "../engine";
 import type { Frame } from "../frames";
-import { cellControlsOf, inLayout, openTempo, tempoControlsOf, useLayout } from "../layout";
-import { afterEngine, afterFile } from "../settled";
+import { beatAfter, beatMarkOf, boxOf, cellOf, expectNoBeat, expectNumberOnly, inLayout, openTempo, putTapTempo, sideOfNoBeat, tempoControlsOf, useLayout } from "../layout";
+import { afterEngine, afterFile, afterTransitions } from "../settled";
 
 // TEMPO-TAP: the operator sets the tempo in Execute. A Wave FX on the Strobe of the garage rig shows the tempo at the DMX output.
 // One beat of the Wave goes from Red 240 to Blue 240 and back. After the same part of a beat the Wave has the same colour at each tempo. Only the time of that part changes.
@@ -19,6 +19,13 @@ const OUTPUT = 1;
 const FRAME_MS = 1000 / 60;
 /** The time between the 2 taps of the operator: 25 frames, which is 144 beats a minute. */
 const TAP_GAP_MS = 400;
+/** A pause that ends a series of taps: more than the 2 s that the engine waits for the next tap. */
+const SERIES_PAUSE_MS = 2100;
+/** The tempo with no tap, and the time of 1 beat at it, in ms. */
+const STEADY_BPM = 120;
+const STEADY_BEAT_MS = 60_000 / STEADY_BPM;
+/** The window in which "No beat" is at the right side of the Tempo source. */
+const WIDE = { width: 1920, height: 1080 };
 /** The Strobe at 1/81 to 1/87: Red at 1/81 and Blue at 1/83. The group Side holds only the Strobe. */
 const RED = 81;
 const BLUE = 83;
@@ -120,39 +127,35 @@ async function typeTempo(desk: Desk, bpm: number) {
   return tempo;
 }
 
-/** The cell of the grid of Execute at `column` and `row`, for example "Column 1, row 1" (A 22). */
-const cellOf = (page: Page, column: number, row: number) => page.getByRole("region", { name: "Execute", exact: true }).getByRole("gridcell", { name: `Column ${column}, row ${row}`, exact: true });
-
-/**
- * Execute: press the free cell at `column` and `row`: the cell is selected, and the list "Control in this cell" shows. Press "Tap tempo" in the list:
- * the list closes, no cell is selected, and the cell holds the button Tap (A 140). It gives the cell.
- */
-async function putTapTempo(page: Page, column: number, row: number) {
-  await useLayout(page, "Show");
-  const execute = page.getByRole("region", { name: "Execute", exact: true });
-  const cell = cellOf(page, column, row);
-  await cell.click();
-  await expect(cell).toHaveAttribute("aria-selected", "true");
-  const list = cellControlsOf(page);
-  const choice = list.getByRole("button", { name: "Tap tempo", exact: true });
-  expect(await choice.count(), "the list Control in this cell has the button Tap tempo").toBe(1);
-  await choice.click();
-  await expect(list).toHaveCount(0);
-  await expect(execute.locator('[role="gridcell"][aria-selected="true"]')).toHaveCount(0);
-  await expect(cell.getByRole("button", { name: "Tap", exact: true })).toHaveCount(1);
-  return cell;
-}
-
 /** The cell shows the tempo in charge as text, in whole beats per minute, and no other number (A 140). */
 const shows = (cell: Locator, bpm: number) => expect(cell, `the cell shows the tempo ${bpm}`).toContainText(new RegExp(`(^|\\D)${bpm}(\\D|$)`));
 
-/** The operator presses `tap` twice. The second press comes 400 ms of engine time after the frame of the first, so the taps are 25 frames apart: 144 beats a minute. Each press sends one tap. */
-async function tapTwice(desk: Desk, tap: Locator) {
-  // The last event before the first tap is a command, so the first tap comes on a frame.
+/** The operator presses `tap`. The press sends one tap. */
+const tapOnce = async (desk: Desk, tap: Locator) => expect(await operate(desk, () => tap.click()), "a press on Tap sends one tap").toEqual(["TapTempo"]);
+
+/** The first tap of a series. The last event before it is a command, so it comes on a frame. */
+async function tapFirst(desk: Desk, tap: Locator) {
   expect(await send(desk.engine, "ReleaseChannels")).toBe("Accepted");
-  expect(await operate(desk, () => tap.click()), "a press on Tap sends one tap").toEqual(["TapTempo"]);
-  await desk.clock.advance(TAP_GAP_MS);
-  expect(await operate(desk, () => tap.click()), "a press on Tap sends one tap").toEqual(["TapTempo"]);
+  await tapOnce(desk, tap);
+}
+
+/** The next tap of a series, `gap` frames of the output after the tap before it. The tap before it ran the first of these frames. A `gap` of 1 and a multiple of 3 gives a whole number of ms, so the tap comes on a frame. */
+async function tapAfter(desk: Desk, tap: Locator, gap: number) {
+  await desk.clock.advance(Math.round((gap - 1) * FRAME_MS));
+  await tapOnce(desk, tap);
+}
+
+/** The operator presses `tap` twice, 25 frames apart: 144 beats a minute. */
+async function tapTwice(desk: Desk, tap: Locator) {
+  await tapFirst(desk, tap);
+  await tapAfter(desk, tap, 25);
+}
+
+/** The operator selects `source` in the choice Tempo source of the controls of the tempo. */
+async function selectSource(desk: Desk, source: string) {
+  const choice = tempoControlsOf(desk.page).getByRole("radiogroup", { name: "Tempo source", exact: true }).getByRole("radio", { name: source, exact: true });
+  await operate(desk, () => choice.click());
+  await expect(choice).toHaveAttribute("aria-checked", "true");
 }
 
 /**
@@ -208,7 +211,7 @@ async function saveAs(page: Page, file: string) {
   await expect(showFile.getByRole("status")).toHaveText("Autosave on");
 }
 
-test("type a BPM from 30 to 300 in Execute, or tap the beat: a running Wave goes faster or slower at the DMX output, with the same colour after the same part of a beat. The show file keeps the BPM, and after the desk opens it the same Wave gives the same output. A Tap in a free cell of Execute shows the tempo in charge and sets the tempo as the Tap below the grid does, also after the desk opens the show file again", { tag: ["@TEMPO-TAP", "@CELL-TAP-TEMPO", "@EXECUTE-LOOK", "@EXECUTE-FILL"] }, async ({ page, engine, network, frames: allFrames, clock, reopen }, testInfo) => {
+test("type a BPM from 30 to 300 in Execute, or tap the beat: a running Wave goes faster or slower at the DMX output, with the same colour after the same part of a beat. The show file keeps the BPM, and after the desk opens it the same Wave gives the same output. A Tap in a free cell of Execute shows the tempo in charge and sets the tempo as the Tap below the grid does, also after the desk opens the show file again. The tempo is the average of the last 8 taps of a series, and a clearly different tap starts a new series. The Beat marks beside each Tap go on by 1 with each tap and with each beat", { tag: ["@TEMPO-TAP", "@CELL-TAP-TEMPO", "@EXECUTE-LOOK", "@EXECUTE-FILL", "@TEMPO-LIVE", "@TAP-AVERAGE", "@BEAT-MARKS"] }, async ({ page, engine, network, frames: allFrames, clock, reopen }, testInfo) => {
   const device = await network.plug("Strip");
   const to = device.address;
   const output = () => allFrames().filter((frame) => frame.device === device.name);
@@ -363,4 +366,91 @@ test("type a BPM from 30 to 300 in Execute, or tap the beat: a running Wave goes
   await expect(kept2).toHaveValue("144");
   await shows(cellAgain, 144);
   await playWave(reopened, 144, [[1, 5], [2, 5]]);
+
+  // BEAT-MARKS: the marks beside the Tap of the cell and beside the Tap of the controls show the same beat.
+  const { tap: panelTap } = await tempoControls(reopened);
+  const againTap = cellAgain.getByRole("button", { name: "Tap", exact: true });
+  let mark = 0;
+  const expectMark = (beat: number, why: string) => {
+    mark = beat;
+    return afterTransitions(page, async () => [await beatMarkOf(cellAgain), await beatMarkOf(tempoControlsOf(page))], why).toEqual([beat, beat]);
+  };
+  /** The next taps of a series, each after its gap in frames. Each tap is the next beat, also a tap that is early or late: the lit mark goes on by exactly 1. */
+  const tapSeries = async (tap: Locator, gaps: number[]) => {
+    for (const gap of gaps) {
+      await tapAfter(reopened, tap, gap);
+      await expectMark(beatAfter(mark), `a tap ${gap} frames after the tap before it is the next beat`);
+    }
+  };
+  const readMark = async () => {
+    await afterTransitions(page, async () => (mark = await beatMarkOf(cellAgain))).toBeGreaterThan(0);
+    await expectMark(mark, "the 2 Beat marks show the same beat");
+  };
+
+  // TAP-AVERAGE: a typed tempo ends the taps. A new series has the gaps 25, 25 and 22 frames: the last tap is early. The tempo is the average, 24 frames or 150, and not the 164 of the last gap: it stays nearer to 144. The Wave has a beat of 24 frames.
+  await typeTempo(reopened, 60);
+  await tapFirst(reopened, againTap);
+  await readMark();
+  await tapSeries(againTap, [25, 25, 22]);
+  await expect(kept2).toHaveValue("150");
+  await shows(cellAgain, 150);
+  await playWave(reopened, 150, [[1, 6], [3, 6]]);
+
+  // A pause of more than 2 s ends the series: the next 2 taps set 90 at once, with no gap of the series before.
+  await tempoControls(reopened);
+  await last.clock.advance(SERIES_PAUSE_MS);
+  await tapFirst(reopened, againTap);
+  await readMark();
+  await tapSeries(againTap, [40]);
+  await expect(kept2).toHaveValue("90");
+
+  // With no pause, a gap of 28 frames after a gap of 40 is a new tempo: 1 tap on the Tap of the controls sets it at once, 129. An average with the gap before it is 106.
+  await tapSeries(panelTap, [28]);
+  await expect(kept2).toHaveValue("129");
+
+  // The series goes on, with a late tap in it. The last 8 taps have 7 gaps of 25 frames, so the tempo is 144. With one more tap it is 142, and with all the taps of the series it is 139. The Wave has a beat of 25 frames.
+  await tapSeries(panelTap, [28, 25, 28, 25, 25, 25, 25, 25, 25, 25]);
+  await expect(kept2).toHaveValue("144");
+  await shows(cellAgain, 144);
+  await playWave(reopened, 144, [[1, 5], [2, 5]]);
+
+  // With no tap the marks follow the beat clock of the engine: at 120 the lit mark goes on by 1 after each 500 ms, read in the middle of a beat.
+  await typeTempo(reopened, STEADY_BPM);
+  const { beat } = (await query(last.engine)).state.clock;
+  await last.clock.advance(Math.round((1.5 - (beat % 1)) * STEADY_BEAT_MS));
+  await readMark();
+  for (let count = 1; count <= 4; count += 1) {
+    await last.clock.advance(STEADY_BEAT_MS);
+    await expectMark(beatAfter(mark), `the beat ${count} at 120 lights the next mark`);
+  }
+
+  // The operator selects VirtualDJ, which sends nothing: "No beat" shows and each Tap says "Number only", and no Tap moves. A press on Tap still sends its tap, and the tempo stays 120.
+  const taps = [againTap, panelTap];
+  const says = async (silent: boolean) => {
+    await expectNoBeat(page, silent);
+    for (const each of taps) await expectNumberOnly(each, silent);
+  };
+  await says(false);
+  const boxes = await Promise.all(taps.map(boxOf));
+  await selectSource(reopened, "VirtualDJ");
+  await says(true);
+  expect(await Promise.all(taps.map(boxOf)), "each Tap keeps its place and its size").toEqual(boxes);
+  // "No beat" is directly below the choice in the window of the test, where the region is too narrow for both. In a window of 1920 px it is at the right side of the choice.
+  expect(await sideOfNoBeat(page)).toBe("below");
+  const usual = page.viewportSize()!;
+  await page.setViewportSize(WIDE);
+  await says(true);
+  expect(await sideOfNoBeat(page)).toBe("right");
+  await page.setViewportSize(usual);
+  await tapTwice(reopened, againTap);
+  await expect(kept2).toHaveValue("120");
+  await shows(cellAgain, 120);
+
+  // The operator selects Number: the 2 texts go, and 2 taps set 144.
+  await selectSource(reopened, "Number");
+  await says(false);
+  expect(await Promise.all(taps.map(boxOf)), "each Tap keeps its place and its size").toEqual(boxes);
+  await tapTwice(reopened, panelTap);
+  await expect(kept2).toHaveValue("144");
+  await shows(cellAgain, 144);
 });

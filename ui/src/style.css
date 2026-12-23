@@ -1223,8 +1223,64 @@ main[data-edge="danger"]::after {
   white-space: nowrap;
 }
 
+/* The Beat marks are at the right end of the line of the tempo (BEAT-MARKS). */
 .execute-tempo {
-  text-overflow: ellipsis;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+/* The 4 Beat marks: the mark of the current beat is lit. */
+.execute-beats {
+  display: inline-flex;
+  flex: none;
+  gap: 3px;
+}
+
+.execute-beats i {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--line);
+}
+
+.execute-beats i[data-on] {
+  background: var(--paper);
+}
+
+.execute-panel > .execute-beats {
+  align-self: center;
+}
+
+/* "Number only" on the Tap of a cell shows in full: its size follows the width of the button, down to 10 px, and then it goes on a second line. */
+.pane:not([data-size="strip"]) .execute-button:has(> .execute-tempo) > .k-btn .k-reason {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  max-width: 100%;
+  overflow: hidden;
+  font-size: clamp(10px, calc((100cqw - 12px) / 6.2), var(--text-sm));
+  line-height: 1.1;
+  white-space: normal;
+}
+
+/* The Tempo source, and "No beat" beside it, or below it in a narrow region. */
+.execute-source {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: var(--sp-1) var(--sp-2);
+}
+
+/* The text keeps its room while it does not show, so that nothing beside it moves. */
+.execute-no-beat {
+  font-size: var(--text-sm);
+  font-weight: 700;
+}
+
+.execute-no-beat:not([data-on]) {
+  visibility: hidden;
 }
 
 /* The cue number shows in full. Only the note gets shorter, with an ellipsis (A 146). */
@@ -1330,6 +1386,22 @@ main[data-edge="danger"]::after {
 
   .pane:not([data-size="strip"]) .execute-button > .k-fader ~ .execute-own > .execute-steps > .k-btn {
     font-size: 11px;
+  }
+
+  /* The number of the tempo and the 4 Beat marks show in full, with no word. */
+  .execute-tempo-name {
+    display: none;
+  }
+}
+
+@container (width < 80px) {
+  .execute-tempo > .execute-beats {
+    gap: 1px;
+  }
+
+  .execute-tempo > .execute-beats i {
+    width: 6px;
+    height: 6px;
   }
 }
 

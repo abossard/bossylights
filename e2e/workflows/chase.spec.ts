@@ -2,11 +2,11 @@ import { expect, test, type Clock, type Recorder } from "../engine";
 import type { Locator, Page } from "@playwright/test";
 import { copyFileSync, readFileSync } from "node:fs";
 import { isDeepStrictEqual } from "node:util";
-import { framePeriod, send, sent } from "../api";
-import { expectFade, expectNoDroppedFrames, expectValue, timeOf, type Checked, type Recording } from "../checks";
+import { framePeriod, query, send, sent } from "../api";
+import { expectFade, expectNoDroppedFrames, expectValue, frameAfter, timeOf, type Checked, type Recording } from "../checks";
 import { expectPlace, playing, showStagePage2, showTab } from "../cue-stacks";
 import type { Frame } from "../frames";
-import { useLayout } from "../layout";
+import { openTempo, tempoControlsOf, useLayout } from "../layout";
 import { afterEngine, afterFile, loadedAgain, settled } from "../settled";
 
 const OUTPUT = 1;
@@ -95,13 +95,44 @@ type Order = (typeof ORDERS)[number];
 const SPEEDS = { Half: 0.5, Normal: 1, Double: 2 } as const;
 type Speed = keyof typeof SPEEDS;
 
+/** The settings "Speed" and "Time unit" in the options of a cue stack, with the choices of each. With Beats, the numbers of the Fade in and the Hold of each cue are beats of the desk (CHASE-BEATS). */
+const CHOICES = { Speed: Object.keys(SPEEDS), "Time unit": ["Seconds", "Beats"] };
+type Choice = keyof typeof CHOICES;
+
+/** The tempos that the operator types for CHASE-BEATS, in beats a minute: the second is 2 times the first. At 90 a beat has 40 frames, at 180 it has 20 frames. */
+const SLOW = 90;
+const FAST = 180;
+/** The time of `beats` beats at the tempo `bpm`, in milliseconds. */
+const msOf = (beats: number, bpm: number) => (beats * 60_000) / bpm;
+/** The factor of the times of the cues at the tempo `bpm`: with Beats, the Fade in 0.5 takes 0.5 beat, that is 0.5 s at 60 beats a minute. */
+const paceOf = (bpm: number) => bpm / 60;
+
+/** The tempo after a small move of the pitch of the DJ, from SLOW. */
+const PITCHED = 93;
+/**
+ * A cue that refers to Cue stack 1 starts it with Cue 1. The operator types PITCHED in the Hold of Cue 2 of its third loop, and SLOW in the Hold of Cue 3, and the run ends in Cue 2 of the fourth loop:
+ * the places in Cue stack 1, in seconds or in beats.
+ */
+const THIRD_LOOP = 9;
+const [PITCH_AT, BACK_AT, REFERS_END] = [THIRD_LOOP + 2.25, THIRD_LOOP + 3.5, THIRD_LOOP + 6.25];
+/** The Hold of the cue that refers to Cue stack 1: longer than the run, in seconds and in beats. */
+const LONG_HOLD = "40";
+
+/** A tempo in beats a minute, and the engine time from which it counts. */
+type TempoFrom = { at: number; bpm: number };
+
 /** The cue of each step in the order Loop (A 50): Cue 1, Cue 2, Cue 3, then Cue 1 again. The value is the index in CUES. */
 const LOOP = (step: number) => step % CUES.length;
 /** The cue of each step in the order Ping-pong (A 52): Cue 1, Cue 2, Cue 3, Cue 2, then Cue 1 again. The first and the last cue play once at each turn. */
 const PING_PONG = (step: number) => [0, 1, 2, 1][step % 4];
 
-/** The colour wheel of the Spot of the Mover is at 1/8: index 7 of the channels of a frame of universe 1. */
+/** The colour wheel of the Spot of the Mover is at 1/8: index 7 of the channels of a frame of universe 1. Its dimmer is at 1/6. */
 const WHEEL_AT = 7;
+const DIMMER_AT = 5;
+
+/** The Fade out of Cue stack 1 for the stop in Beats: the text in the field "Fade out", in seconds also with the Time unit Beats, and the time in milliseconds. */
+const FADE_OUT = "1";
+const FADE_OUT_MS = 1000;
 
 /** A new cue has the Fade in 0 s (A 39) and the Hold 1 s (A 49). */
 const NEW_CUE = { fadeIn: "0", hold: "1" };
@@ -139,8 +170,8 @@ async function expectOutput(engine: string, debug: Locator, lit: Lit) {
   await expectLit(debug, lit);
 }
 
-/** The setting of Cue stack 1 in the show file `file`: the `field` of its line in `list`. The file has no line for the first value of a setting (Loop, Normal): then it is `none`. */
-function stackSetting(file: string, list: "chase_orders" | "speeds", field: "order" | "speed", none: string): string {
+/** The setting of Cue stack 1 in the show file `file`: the `field` of its line in `list`. The file has no line for the first value of a setting (Loop, Normal, Seconds): then it is `none`. */
+function stackSetting(file: string, list: "chase_orders" | "speeds" | "time_units", field: "order" | "speed" | "unit", none: string): string {
   const show = JSON.parse(readFileSync(file, "utf8"));
   const { look } = show.looks.find(({ name }: { name: string }) => name === "Cue stack 1");
   return (show[list] ?? []).find((line: { look: number }) => line.look === look)?.[field] ?? none;
@@ -246,6 +277,15 @@ async function setTime(options: Locator, n: number, label: "Fade in" | "Hold", t
   await expect(field).toHaveValue(text);
 }
 
+/** Types `text` in the field "Fade out" of the options of Cue stack 1 and presses Enter. The field keeps the time. */
+async function setFadeOut(page: Page, text: string) {
+  const field = (await optionsOf(page, "Cue stack 1")).getByLabel("Fade out", { exact: true });
+  await field.fill(text);
+  await field.press("Enter");
+  await expect(field).toHaveValue(text);
+  await toggle(optionsButton(page), false);
+}
+
 /**
  * Sets the faders of the programmer for Cue `n` of Cue stack 1, opens the options of Cue stack 1 and presses Record there (A 49).
  * Cue stack 1 gets Cue `n` after its last cue, with the Fade in 0 s and the Hold 1 s. The programmer releases the values and the selection clears.
@@ -284,34 +324,70 @@ function changeOf(frames: Frame[], device: string, after: number): number {
  * of the cue before it to the value of the cue. Cue 1 at the start comes from the value below. Then the channel has the value of the cue until the next cue starts.
  * When `wheel` is true, the colour wheel jumps to the value of the cue at the start of each cue (M20). The frame of the start of Cue stack 1 has the value of Cue 1.
  * The engine time of a frame is not exactly at the start of a cue, so the check of the colour wheel skips the one frame that is less than half a frame from the start of each later cue.
- * The `speed` is the factor of the setting "Speed" (Q30): the Fade in and the Hold of each cue take that many times less time.
+ * `after` gives the time after the start for each time of the cues: the setting "Speed" (Q30), and with the Time unit Beats the tempo, make the Fade in and the Hold of each cue longer or shorter (CHASE-BEATS).
  */
-function chaseChecks(recording: Recording, start: number, end: number, channels: readonly FadeChannel[], wheel: boolean, cueOf: (step: number) => number = LOOP, speed = 1): Checked[] {
+function chaseChecks(recording: Recording, start: number, end: number, channels: readonly FadeChannel[], wheel: boolean, cueOf: (step: number) => number = LOOP, after: (ms: number) => number = (ms) => ms): Checked[] {
   const checks: Checked[] = [];
   let below = BELOW;
-  for (let at = start, step = 0; at < end; step += 1) {
+  for (let from = 0, step = 0; start + after(from) < end; step += 1) {
     const cue = CUES[cueOf(step)];
-    const faded = at + cue.fadeMs / speed;
-    const next = faded + cue.holdMs / speed;
+    const at = start + after(from);
+    const faded = start + after(from + cue.fadeMs);
+    const next = start + after(from + cue.fadeMs + cue.holdMs);
     for (const channel of channels) {
       checks.push(expectFade(recording, { fixture: "Mover", channel, from: at, to: faded, start: below[channel], end: cue.values[channel], tolerance: { frames: 0, value: 1 } }));
       if (faded < end) checks.push(expectValue(recording, { fixture: "Mover", channel, from: faded, to: Math.min(next, end), value: cue.values[channel] }));
     }
     if (wheel) checks.push(expectValue(recording, { fixture: "Mover", channel: "Color wheel", from: step === 0 ? at : at + PERIOD / 2, to: Math.min(next - PERIOD / 2, end), value: cue.wheel }));
     below = cue.values;
-    at = next;
+    from += cue.fadeMs + cue.holdMs;
   }
   return checks;
 }
 
+/**
+ * The time after the start for each time of the cues, for `chaseChecks`, with the Time unit Beats: 1000 of the times of the cues is 1 beat. The tempo `now` counts from the start,
+ * and each tempo of `later` counts from its own time on. So a new tempo changes only how fast the beats go, and the cue goes on from the same place.
+ */
+function inBeats(now: TempoFrom, ...later: TempoFrom[]): (ms: number) => number {
+  return (ms) => {
+    const [next, ...rest] = later;
+    const time = ms / paceOf(now.bpm);
+    if (next === undefined || now.at + time <= next.at) return time;
+    const passed = next.at - now.at;
+    return passed + inBeats(next, ...rest)(ms - passed * paceOf(now.bpm));
+  };
+}
+
 type Desk = { engine: string; clock: Clock; recording: Recorder };
 
-/** Starts Cue stack 1 alone with its button and advances `ms`: the frames, the time before the press, the frame of the start and the end. */
-async function startFor(page: Page, { engine, clock, recording }: Desk, device: string, ms: number) {
+/** Moves the engine time on to `time`. It does nothing when the engine time is later. */
+async function toTime(clock: Clock, time: number) {
+  const now = await clock.now();
+  if (time > now) await clock.advance(Math.ceil(time - now));
+}
+
+/**
+ * Types `bpm` in the field Tempo of Execute and presses Enter. The controls of the tempo show. It gives the tempo with the engine time directly before the press on Enter:
+ * the tempo counts from the time at which the page sends it, and the frame of the press comes after it.
+ */
+async function typeTempo(page: Page, { engine, clock }: Desk, bpm: number): Promise<TempoFrom> {
+  await useLayout(page, "Show");
+  const field = tempoControlsOf(page).getByRole("spinbutton", { name: "Tempo", exact: true });
+  await field.fill(String(bpm));
+  const at = await clock.now();
+  await field.press("Enter");
+  await afterEngine(async () => (await query(engine)).state.clock.bpm).toBe(bpm);
+  return { at, bpm };
+}
+
+/** Starts the cue stack `name`, Cue stack 1 if not given, alone with its button, runs `meanwhile` and advances `ms`: the frames, the time before the press, the frame of the start and the end. */
+async function startFor(page: Page, { engine, clock, recording }: Desk, device: string, ms: number, meanwhile = async () => {}, name = "Cue stack 1") {
   await useLayout(page, "Show");
   await clock.advance(await framePeriod(engine));
   const before = await clock.now();
-  await toggle(buttonOf(page, "Cue stack 1"), true);
+  await toggle(buttonOf(page, name), true);
+  await meanwhile();
   await clock.advance(ms);
   const end = await clock.now();
   const frames = recording.read();
@@ -321,18 +397,127 @@ async function startFor(page: Page, { engine, clock, recording }: Desk, device: 
 /**
  * Starts Cue stack 1 alone with its button and advances 6 s: Cue 1, Cue 2, Cue 3, Cue 1 again, and the start of Cue 2 again.
  * The test checks each frame at the fake DDP device `device`. Then its button stops it: its Fade out is 0 s, so the output is at rest at once.
- * With the factor `speed` of the setting "Speed" the same cues take that many times less time, so the run is that many times shorter.
+ * With the factor `speed` of the setting "Speed", and of the tempo with the Time unit Beats, the same cues take that many times less time, so the run is that many times shorter.
+ * It gives the time after the start of each change of the colour wheel.
  */
-async function runs(page: Page, desk: Desk, debug: Locator, device: string, check: (checked: Checked) => void, speed = 1) {
+async function runs(page: Page, desk: Desk, debug: Locator, device: string, check: (checked: Checked) => void, speed = 1, meanwhile?: () => Promise<void>): Promise<number[]> {
   const { engine } = desk;
   const button = buttonOf(page, "Cue stack 1");
-  const { frames, before, start, end } = await startFor(page, desk, device, RUN_MS / speed);
-  for (const checked of chaseChecks(frames, start, end, FADES, true, LOOP, speed)) check(checked);
+  const { frames, before, start, end } = await startFor(page, desk, device, RUN_MS / speed, meanwhile);
+  for (const checked of chaseChecks(frames, start, end, FADES, true, LOOP, (ms) => ms / speed)) check(checked);
   check(expectNoDroppedFrames(frames, { fixture: "Mover", channel: "Spot: Dimmer", from: before, to: end }));
   await expect(button).toHaveAttribute("aria-pressed", "true");
 
   await toggle(button, false);
   await expectOutput(engine, debug, REST);
+  const own = frames.frames.filter((frame) => frame.device === device && timeOf(frame) >= start && timeOf(frame) <= end);
+  return own.filter((frame, at) => at > 0 && frame.channels[WHEEL_AT] !== own[at - 1].channels[WHEEL_AT]).map((frame) => timeOf(frame) - start);
+}
+
+/**
+ * CHASE-BEATS: starts Cue stack 1 alone at the tempo SLOW, with the Time unit Beats. In the Hold of Cue 1 the operator types FAST, and in the Hold of Cue 2 the operator types SLOW again.
+ * Each cue goes on from the same place at the new tempo: the test checks each frame until Cue 1 comes again. Then the button stops Cue stack 1, and the output is at rest at once.
+ */
+async function runsThroughTempos(page: Page, desk: Desk, debug: Locator, device: string, check: (checked: Checked) => void) {
+  const { engine, clock } = desk;
+  const typed: TempoFrom[] = [];
+  const { frames, before, start, end } = await startFor(page, desk, device, msOf(3, SLOW), async () => {
+    await toTime(clock, (await clock.now()) + msOf(0.75, SLOW));
+    typed.push(await typeTempo(page, desk, FAST));
+    await toTime(clock, typed[0].at + msOf(1.5, FAST));
+    typed.push(await typeTempo(page, desk, SLOW));
+  });
+  for (const checked of chaseChecks(frames, start, end, FADES, true, LOOP, inBeats({ at: start, bpm: SLOW }, ...typed))) check(checked);
+  check(expectNoDroppedFrames(frames, { fixture: "Mover", channel: "Spot: Dimmer", from: before, to: end }));
+  await toggle(buttonOf(page, "Cue stack 1"), false);
+  await expectOutput(engine, debug, REST);
+}
+
+/**
+ * CHASE-BEATS: starts Cue stack 1 alone at the tempo SLOW, with the Time unit Beats and the Fade out of 1 s. In the middle of the Fade in of Cue 2 the operator types FAST: the Spot dimmer goes on
+ * from its value, faster, on a line with one bend and no jump. In the Hold of Cue 2 the operator presses the button, and types SLOW in the Fade out: the Fade out takes its seconds from the values of Cue 2,
+ * and no new cue starts.
+ */
+async function fadesThroughTempos(page: Page, desk: Desk, debug: Locator, device: string, check: (checked: Checked) => void) {
+  const { engine, clock } = desk;
+  let faster: TempoFrom = { at: 0, bpm: FAST };
+  let stop = 0;
+  const { frames, start } = await startFor(page, desk, device, FADE_OUT_MS, async () => {
+    await toTime(clock, (await clock.now()) + msOf(1.5, SLOW));
+    faster = await typeTempo(page, desk, FAST);
+    await toTime(clock, faster.at + msOf(0.75, FAST));
+    stop = await clock.now();
+    await toggle(buttonOf(page, "Cue stack 1"), false);
+    await typeTempo(page, desk, SLOW);
+  });
+
+  const after = inBeats({ at: start, bpm: SLOW }, faster);
+  const [from, to] = [CUES[0].fadeMs + CUES[0].holdMs, CUES[0].fadeMs + CUES[0].holdMs + CUES[1].fadeMs].map((ms) => start + after(ms));
+  const [first, last] = [CUES[0], CUES[1]].map((cue) => cue.values["Spot: Dimmer"]);
+  const line = (t: number) => (t <= faster.at ? first + ((last - first) * (t - from)) / msOf(1, SLOW) : last + ((first - last) * (to - t)) / msOf(1, FAST));
+  const fade = frames.frames.filter((frame) => frame.device === device && timeOf(frame) >= from && timeOf(frame) <= to);
+  expect(fade.filter((frame) => timeOf(frame) > faster.at).length, "the output sent frames of the Fade in after the new tempo").toBeGreaterThan(0);
+  expect(
+    fade.map((frame) => ({ t: timeOf(frame), got: frame.channels[DIMMER_AT], want: line(timeOf(frame)) })).filter(({ got, want }) => Math.abs(got - want) > 1),
+    "each frame of the Fade in of Cue 2 has the value of its line in beats, and the new tempo makes no jump",
+  ).toEqual([]);
+
+  const stopped = frameAfter(frames.frames, device, stop);
+  for (const channel of FADES) check(expectFade(frames, { fixture: "Mover", channel, from: stopped, to: stopped + FADE_OUT_MS, start: CUES[1].values[channel], end: BELOW[channel], tolerance: { frames: 0, value: 1 } }));
+  check(expectValue(frames, { fixture: "Mover", channel: "Color wheel", from: stopped, to: stopped + FADE_OUT_MS, value: 0 }));
+  await expectOutput(engine, debug, REST);
+}
+
+/**
+ * CHASE-BEATS: starts Cue stack 2 alone at the tempo SLOW. It has Chase timing: its Cue 1 has the Hold 1, and its Cue 2 refers to Cue stack 1, which counts in `unit`. Cue stack 2 has the other Time unit.
+ * In 2 cues of Cue stack 1 the operator types a tempo that is near. Cue stack 1 goes on from the same place: with Beats at the new tempo, with Seconds as before. Then the button stops Cue stack 2, and the output is at rest at once.
+ */
+async function refersThroughTempos(page: Page, desk: Desk, debug: Locator, device: string, check: (checked: Checked) => void, unit: "Seconds" | "Beats") {
+  const { engine, clock } = desk;
+  const [held, one] = unit === "Beats" ? [1000, msOf(1, SLOW)] : [msOf(1, SLOW), 1000];
+  const typed: TempoFrom[] = [];
+  const { frames, before, start, end } = await startFor(page, desk, device, Math.ceil((REFERS_END - BACK_AT) * one), async () => {
+    const second = (await clock.now()) + held;
+    await toTime(clock, second + PITCH_AT * one);
+    typed.push(await typeTempo(page, desk, PITCHED));
+    await toTime(clock, second + BACK_AT * one);
+    typed.push(await typeTempo(page, desk, SLOW));
+  }, "Cue stack 2");
+  const second = start + held;
+  const after = unit === "Beats" ? inBeats({ at: second, bpm: SLOW }, ...typed) : (ms: number) => ms;
+  for (const checked of chaseChecks(frames, second, end, [], true, LOOP, after)) check(checked);
+  const [from, to] = [2.5, 3].map((place) => second + after((THIRD_LOOP + place) * 1000));
+  check(expectFade(frames, { fixture: "Mover", channel: "Spot: Dimmer", from, to, start: CUES[1].values["Spot: Dimmer"], end: CUES[2].values["Spot: Dimmer"], tolerance: { frames: 0, value: 1 } }));
+  check(expectNoDroppedFrames(frames, { fixture: "Mover", channel: "Spot: Dimmer", from: before, to: end }));
+  await toggle(buttonOf(page, "Cue stack 2"), false);
+  await expectOutput(engine, debug, REST);
+}
+
+/** In the options `options` of a cue stack, selects the Timing `timing`. */
+async function setTiming(options: Locator, timing: "Chase timing" | "Cue timing") {
+  const radio = options.getByRole("radiogroup", { name: "Timing", exact: true }).getByRole("radio", { name: timing, exact: true });
+  await radio.click();
+  await expect(radio).toHaveAttribute("aria-checked", "true");
+}
+
+/**
+ * CHASE-BEATS: starts Cue stack `n`, which has Cue timing and is on column `n`, row 1 of Execute, with its button. After `wait` the operator presses Go in its cell: Cue 2 is active. It advances `ms` and gives
+ * the frames, the frame of Go and the end. Then the button stops the cue stack, and the output is at rest at once.
+ */
+async function goIn(page: Page, { engine, clock, recording }: Desk, debug: Locator, device: string, n: number, wait: number, ms: number) {
+  await useLayout(page, "Show");
+  await toggle(buttonOf(page, `Cue stack ${n}`), true);
+  await clock.advance(wait);
+  const before = await clock.now();
+  const cell = page.getByRole("region", { name: "Execute", exact: true }).getByRole("gridcell", { name: `Column ${n}, row 1`, exact: true });
+  await cell.getByRole("button", { name: "Go", exact: true }).click();
+  await expect(cell.getByRole("group", { name: "Active cue", exact: true })).toHaveText("Cue 2");
+  await clock.advance(ms);
+  const end = await clock.now();
+  const frames = recording.read();
+  await toggle(buttonOf(page, `Cue stack ${n}`), false);
+  await expectOutput(engine, debug, REST);
+  return { frames, go: frameAfter(frames.frames, device, before), end };
 }
 
 /**
@@ -403,24 +588,24 @@ async function setOrder(page: Page, engine: string, debug: Locator, from: Order,
   await expectOutput(engine, debug, REST);
 }
 
-/** Checks the setting "Speed" in the options of a cue stack: 3 options, and only `speed` is selected. A setting that is not there fails the test at once. */
-async function expectSpeed(options: Locator, speed: Speed) {
+/** Checks the setting `name` in the options of a cue stack: each of its choices, and only `picked` is selected. A setting that is not there fails the test at once. */
+async function expectChoice(options: Locator, name: Choice, picked: string) {
   await expect(options.getByRole("radiogroup", { name: "Order", exact: true })).toHaveCount(1);
-  const choice = options.getByRole("radiogroup", { name: "Speed", exact: true });
-  expect(await choice.count(), "the options of a cue stack have the setting Speed").toBe(1);
-  await expect(choice.getByRole("radio")).toHaveCount(Object.keys(SPEEDS).length);
-  for (const each of Object.keys(SPEEDS)) await expect(choice.getByRole("radio", { name: each, exact: true })).toHaveAttribute("aria-checked", String(each === speed));
+  const choice = options.getByRole("radiogroup", { name, exact: true });
+  expect(await choice.count(), `the options of a cue stack have the setting ${name}`).toBe(1);
+  await expect(choice.getByRole("radio")).toHaveCount(CHOICES[name].length);
+  for (const each of CHOICES[name]) await expect(choice.getByRole("radio", { name: each, exact: true })).toHaveAttribute("aria-checked", String(each === picked));
 }
 
-/** In the options of Cue stack 1, changes the Speed from `from` to `to`. The cues keep the times that the operator typed, and Cue stack 1 does not start: the output is at rest. */
-async function setSpeed(page: Page, engine: string, debug: Locator, from: Speed, to: Speed) {
-  const options = await optionsOf(page, "Cue stack 1");
-  await expectSpeed(options, from);
-  await options.getByRole("radiogroup", { name: "Speed", exact: true }).getByRole("radio", { name: to, exact: true }).click();
-  await expectSpeed(options, to);
-  await expectCues(options, CUES);
+/** In the options of the cue stack `stack`, Cue stack 1 if not given, changes the setting `name` from `from` to `to`. The cues keep the times `times` that the operator typed, and the cue stack does not start: the output is at rest. */
+async function setChoice(page: Page, engine: string, debug: Locator, name: Choice, from: string, to: string, stack = "Cue stack 1", times: Parameters<typeof expectCues>[1] = CUES) {
+  const options = await optionsOf(page, stack);
+  await expectChoice(options, name, from);
+  await options.getByRole("radiogroup", { name, exact: true }).getByRole("radio", { name: to, exact: true }).click();
+  await expectChoice(options, name, to);
+  await expectCues(options, times);
   await toggle(optionsButton(page), false);
-  await expect(buttonOf(page, "Cue stack 1")).toHaveAttribute("aria-pressed", "false");
+  await expect(buttonOf(page, stack)).toHaveAttribute("aria-pressed", "false");
   await expectOutput(engine, debug, REST);
 }
 
@@ -480,12 +665,12 @@ async function runsRandom(page: Page, desk: Desk, debug: Locator, device: string
 /**
  * Starts Cue stack 1 alone in the order One time and advances 6 s. It plays Cue 1, Cue 2 and Cue 3 once, as in a loop. After the Hold of Cue 3, at 4.5 s,
  * it stops with its Fade out of 0 s (A 52): the fade channels and the colour wheel are at rest at once. The check skips the frame of the stop (A 40).
- * The button shows Cue stack 1 stopped, and the output is at rest.
+ * The button shows Cue stack 1 stopped, and the output is at rest. With the factor `speed` the same cues take that many times less time, as in `runs`.
  */
-async function runsOneTime(page: Page, desk: Desk, debug: Locator, device: string, check: (checked: Checked) => void) {
-  const { frames, before, start, end } = await startFor(page, desk, device, ONE_TIME_MS);
-  const stop = start + ONE_ROUND_MS;
-  for (const checked of chaseChecks(frames, start, stop - PERIOD / 2, FADES, true)) check(checked);
+async function runsOneTime(page: Page, desk: Desk, debug: Locator, device: string, check: (checked: Checked) => void, speed = 1) {
+  const { frames, before, start, end } = await startFor(page, desk, device, ONE_TIME_MS / speed);
+  const stop = start + ONE_ROUND_MS / speed;
+  for (const checked of chaseChecks(frames, start, stop - PERIOD / 2, FADES, true, LOOP, (ms) => ms / speed)) check(checked);
   for (const channel of FADES) check(expectValue(frames, { fixture: "Mover", channel, from: stop + PERIOD * 1.5, to: end, value: BELOW[channel] }));
   check(expectValue(frames, { fixture: "Mover", channel: "Color wheel", from: stop + PERIOD * 1.5, to: end, value: 0 }));
   check(expectNoDroppedFrames(frames, { fixture: "Mover", channel: "Spot: Dimmer", from: before, to: end }));
@@ -524,7 +709,12 @@ async function runsOneTime(page: Page, desk: Desk, debug: Locator, device: strin
 // Cue stack 1 and the test reads each frame. The show file keeps the Speed: the desk opens a copy in a new engine, the options show the Speed, and the same button plays the same frames.
 // The test starts with no speed in the press: only the show file can give it. It checks the Fade in and the Hold of the chase. An FX in a cue comes with FX-ITEM, which checks the Speed for FX.
 // (A 132) The setting "Speed" is a group of 3 buttons in the options of a cue stack, as "Order" (A 52): the group has the name "Speed" and the buttons Half, Normal and Double.
-test("record Cue 2 and Cue 3 into Cue stack 1 with Record in its options, and type a Fade in and a Hold for each cue: Cue stack 1 runs from cue to cue on time in a loop, each fade channel of the Mover goes in a straight line from the cue before to the next cue in its Fade in and stays there for its Hold, and the colour wheel jumps at the start of each cue; a cue stack that started later keeps its colour at each new cue of Cue stack 1; the show file keeps each cue with its times; set the Order in the options of Cue stack 1 to Ping-pong, Random or One time: Ping-pong goes from Cue 1 to Cue 3 and back, Random goes to a random cue that is not the cue before it, One time plays each cue once and then stops, and the show file keeps the Order; set the Speed in the options of Cue stack 1 to Double, Half or Normal: the Fade in and the Hold of each cue take half as long at Double, twice as long at Half and the same at Normal, the fields of the cues keep the typed times, and the show file keeps the Speed, so after the desk opens it the button of Cue stack 1 plays the same frames; the page fails while Cue stack 1 plays: it loads again by itself with the same layout and page of Execute, and each frame of the chase is there", { tag: ["@CHASE-CUES", "@CHASE-ORDER", "@STACK-SPEED", "@STAY-LIVE", "@PAGE-RETURN", "@DESK-STATUS", "@STAY-LIVE-REPAIR"] }, async ({ page, engine: ENGINE, show, reopen, network, clock, recording, check }, testInfo) => {
+// CHASE-BEATS (Q17): the options of a cue stack have the setting "Time unit": Seconds or Beats, first Seconds. With Beats, the numbers of the Fade in and the Hold of each cue are beats of the desk, and the fields
+// keep the typed numbers. With Seconds a new tempo changes nothing. With Beats the chase of 3 cues runs at 180 and at 90 beats a minute: the beats between 2 changes of the colour wheel are equal, and each frame is on
+// its place in beats. The operator types a new tempo in the Hold of a cue, in the middle of a Fade in and in the Fade out: the cue goes on from its place at the new tempo, and no value jumps. The Fade out stays in seconds.
+// Each Speed and the Order One time work on Beats too. The show file keeps the Time unit: the desk opens a copy in a new engine, and the same button plays the same frames. A cue stack in Seconds with a cue that
+// refers to Cue stack 1 plays its cues in beats, also with Chase timing: a small change of the tempo does not move the place in Cue stack 1. With Cue timing the Fade in after Go counts beats. `beat-input.spec.ts` checks the tempo and the beats of VirtualDJ, Tap and Audio.
+test("record Cue 2 and Cue 3 into Cue stack 1 with Record in its options, and type a Fade in and a Hold for each cue: Cue stack 1 runs from cue to cue on time in a loop, each fade channel of the Mover goes in a straight line from the cue before to the next cue in its Fade in and stays there for its Hold, and the colour wheel jumps at the start of each cue; a cue stack that started later keeps its colour at each new cue of Cue stack 1; the show file keeps each cue with its times; set the Order in the options of Cue stack 1 to Ping-pong, Random or One time: Ping-pong goes from Cue 1 to Cue 3 and back, Random goes to a random cue that is not the cue before it, One time plays each cue once and then stops, and the show file keeps the Order; set the Speed in the options of Cue stack 1 to Double, Half or Normal: the Fade in and the Hold of each cue take half as long at Double, twice as long at Half and the same at Normal, the fields of the cues keep the typed times, and the show file keeps the Speed, so after the desk opens it the button of Cue stack 1 plays the same frames; the page fails while Cue stack 1 plays: it loads again by itself with the same layout and page of Execute, and each frame of the chase is there; set the Time unit in the options of Cue stack 1 to Beats: the Fade in and the Hold of each cue count beats of the desk at each tempo, also when the operator types a new tempo in a Hold or in a fade, no value jumps, the Speed, the Order One time, Go and a cue that refers to Cue stack 1 work with it, and the show file keeps it", { tag: ["@CHASE-CUES", "@CHASE-ORDER", "@STACK-SPEED", "@STAY-LIVE", "@PAGE-RETURN", "@DESK-STATUS", "@STAY-LIVE-REPAIR", "@TEMPO-LIVE", "@CHASE-BEATS"] }, async ({ page, engine: ENGINE, show, reopen, network, clock, recording, check }, testInfo) => {
   test.slow();
   await page.goto(`/?engine=ws://${ENGINE}/api`);
   await expect(page.getByTestId("status")).toHaveText("connected");
@@ -650,13 +840,9 @@ test("record Cue 2 and Cue 3 into Cue stack 1 with Record in its options, and ty
   // wait until the show file has it, and start Cue stack 1 alone: the same cues take the Fade in and the Hold that the Speed gives. Then the desk opens a copy of the show file in a new engine:
   // the options show the Speed and the same typed times, and the button of Cue stack 1 gives the same frames again, with no Speed in the press.
   let current: { desk: Desk; debug: Locator; file: string } = { desk: again, debug: debugAgain, file: copy };
-  let was: Speed = "Normal";
-  for (const speed of ["Double", "Half", "Normal"] as const) {
-    await setSpeed(page, current.desk.engine, current.debug, was, speed);
-    await afterFile(current.file, () => stackSetting(current.file, "speeds", "speed", "Normal")).toBe(speed);
-    await runs(page, current.desk, current.debug, device.name, check, SPEEDS[speed]);
-
-    const file = testInfo.outputPath(`speed-${speed}.bossylights`);
+  /** The desk opens a copy of the show file in a new engine, with the name `name`. The output is at rest, and the options of Cue stack 1 show each choice of `kept` and the same typed times. */
+  const openAgain = async (name: string, kept: Partial<Record<Choice, string>>) => {
+    const file = testInfo.outputPath(name);
     copyFileSync(current.file, file);
     const next = await reopen(file);
     await page.goto(`/?engine=ws://${next.engine}/api`);
@@ -667,12 +853,112 @@ test("record Cue 2 and Cue 3 into Cue stack 1 with Record in its options, and ty
     await next.recording.mark();
 
     const shown = await optionsOf(page, "Cue stack 1");
-    await expectSpeed(shown, speed);
+    for (const [choice, picked] of Object.entries(kept)) await expectChoice(shown, choice as Choice, picked);
     await expectCues(shown, CUES);
     await toggle(optionsButton(page), false);
     await expectOutput(next.engine, debugNext, REST);
-    await runs(page, next, debugNext, device.name, check, SPEEDS[speed]);
     current = { desk: next, debug: debugNext, file };
+  };
+  let was: Speed = "Normal";
+  for (const speed of ["Double", "Half", "Normal"] as const) {
+    await setChoice(page, current.desk.engine, current.debug, "Speed", was, speed);
+    await afterFile(current.file, () => stackSetting(current.file, "speeds", "speed", "Normal")).toBe(speed);
+    await runs(page, current.desk, current.debug, device.name, check, SPEEDS[speed]);
+    await openAgain(`speed-${speed}.bossylights`, { Speed: speed });
+    await runs(page, current.desk, current.debug, device.name, check, SPEEDS[speed]);
     was = speed;
   }
+
+  // CHASE-BEATS: the options show the Time unit Seconds, and a show file with only Seconds says nothing about it. The operator types a new tempo in the Hold of Cue 1: with Seconds each frame is the same as at the tempo before.
+  const inSeconds = await optionsOf(page, "Cue stack 1");
+  await expectChoice(inSeconds, "Time unit", "Seconds");
+  await toggle(optionsButton(page), false);
+  expect(readFileSync(current.file, "utf8"), "a show file with only Seconds has no Time unit").not.toContain("time_units");
+  await openTempo(page);
+  await runs(page, current.desk, current.debug, device.name, check, 1, async () => {
+    await toTime(current.desk.clock, (await current.desk.clock.now()) + BEFORE_SECOND_MS);
+    await typeTempo(page, current.desk, FAST);
+  });
+
+  // Select Beats. The cues keep the typed numbers, and the show file has the Time unit. The field Hold refuses a text that is no number of beats, and it keeps its number.
+  await setChoice(page, current.desk.engine, current.debug, "Time unit", "Seconds", "Beats");
+  await afterFile(current.file, () => stackSetting(current.file, "time_units", "unit", "Seconds")).toBe("Beats");
+  const refusing = await optionsOf(page, "Cue stack 1");
+  const hold = cueIn(refusing, 1).getByLabel("Hold", { exact: true });
+  await hold.fill("half");
+  await hold.press("Enter");
+  await expect(cueIn(refusing, 1)).toContainText("Type a number of beats, for example 0.5");
+  // The reason is part of the label of the field while it shows, so the test presses Escape on the keyboard: the field has the focus.
+  await page.keyboard.press("Escape");
+  await expectCues(refusing, CUES);
+  await toggle(optionsButton(page), false);
+
+  // The same cues at 180 and at 90 beats a minute: each frame is on its place in beats, and the beats between 2 changes of the colour wheel are equal. A frame can come up to 1 frame after the change, at each tempo.
+  const beatsOf: number[][] = [];
+  for (const bpm of [FAST, SLOW]) {
+    await typeTempo(page, current.desk, bpm);
+    beatsOf.push((await runs(page, current.desk, current.debug, device.name, check, paceOf(bpm))).map((ms) => ms / msOf(1, bpm)));
+  }
+  const [fast, slow] = beatsOf;
+  expect(fast.length, "the colour wheel changes the same number of times in the same beats at each tempo").toBe(slow.length);
+  for (const [at, beats] of fast.entries()) expect(Math.abs(beats - slow[at]), `the change ${at + 1} of the colour wheel comes after the same beats at each tempo: ${fast} and ${slow}`).toBeLessThanOrEqual(PERIOD / msOf(1, FAST) + PERIOD / msOf(1, SLOW));
+
+  // The operator types a new tempo in the Hold of 2 cues, then in the middle of a Fade in, and then in the Fade out, which takes its seconds.
+  await runsThroughTempos(page, current.desk, current.debug, device.name, check);
+  await setFadeOut(page, FADE_OUT);
+  await fadesThroughTempos(page, current.desk, current.debug, device.name, check);
+  await setFadeOut(page, "0");
+
+  // The Speed Double makes the beats half as long, and Half makes them twice as long. The desk opens a copy of the show file in a new engine: it keeps Beats, Double, the typed numbers and the tempo, and the same button gives the same frames.
+  await setChoice(page, current.desk.engine, current.debug, "Speed", "Normal", "Double");
+  await afterFile(current.file, () => stackSetting(current.file, "speeds", "speed", "Normal")).toBe("Double");
+  await runs(page, current.desk, current.debug, device.name, check, paceOf(SLOW) * SPEEDS.Double);
+  await openAgain("beats.bossylights", { "Time unit": "Beats", Speed: "Double" });
+  await useLayout(page, "Show");
+  await openTempo(page);
+  await expect(tempoControlsOf(page).getByRole("spinbutton", { name: "Tempo", exact: true })).toHaveValue(String(SLOW));
+  await runs(page, current.desk, current.debug, device.name, check, paceOf(SLOW) * SPEEDS.Double);
+  await setChoice(page, current.desk.engine, current.debug, "Speed", "Double", "Half");
+  await runs(page, current.desk, current.debug, device.name, check, paceOf(SLOW) * SPEEDS.Half);
+  await setChoice(page, current.desk.engine, current.debug, "Speed", "Half", "Normal");
+
+  // In the order One time, Cue stack 1 stops by itself after the beats of its 3 cues.
+  await setOrder(page, current.desk.engine, current.debug, "Loop", "One time");
+  await runsOneTime(page, current.desk, current.debug, device.name, check, paceOf(SLOW));
+  await setOrder(page, current.desk.engine, current.debug, "One time", "Loop");
+
+  // Cue stack 2 has the Time unit Seconds. Set Cue timing in its options and pick Cue stack 1 in "Refer to cue stack": Cue 2 refers to Cue stack 1. After Go, Cue stack 1 plays its cues in beats, from the frame of Go on.
+  const refers = await optionsOf(page, "Cue stack 2");
+  await expectChoice(refers, "Time unit", "Seconds");
+  await setTiming(refers, "Cue timing");
+  await refers.getByRole("combobox", { name: /^Refer to cue stack/ }).click();
+  await refers.getByRole("option", { name: "Cue stack 1", exact: true }).click();
+  await expect(cueIn(refers, 2)).toContainText("Cue stack 1");
+  await toggle(optionsButton(page), false);
+  const inner = await goIn(page, current.desk, current.debug, device.name, 2, msOf(0.75, SLOW), msOf(3, SLOW));
+  for (const checked of chaseChecks(inner.frames, inner.go, inner.end, [], true, LOOP, (ms) => ms / paceOf(SLOW))) check(checked);
+  check(expectFade(inner.frames, { fixture: "Mover", channel: "Spot: Dimmer", from: inner.go + msOf(1, SLOW), to: inner.go + msOf(2, SLOW), start: CUES[0].values["Spot: Dimmer"], end: CUES[1].values["Spot: Dimmer"], tolerance: { frames: 0, value: 1 } }));
+
+  // Set Chase timing for Cue stack 2 and a long Hold for its Cue 2: it goes to Cue 2 by itself. A small change of the tempo, as a DJ makes it with the pitch, does not move the place in Cue stack 1. Then the same with the 2 Time units exchanged.
+  const refersOnTime = await optionsOf(page, "Cue stack 2");
+  await setTiming(refersOnTime, "Chase timing");
+  await setTime(refersOnTime, 2, "Hold", LONG_HOLD);
+  await toggle(optionsButton(page), false);
+  await refersThroughTempos(page, current.desk, current.debug, device.name, check, "Beats");
+  const long = [NEW_CUE, { ...NEW_CUE, hold: LONG_HOLD }];
+  await setChoice(page, current.desk.engine, current.debug, "Time unit", "Beats", "Seconds");
+  await setChoice(page, current.desk.engine, current.debug, "Time unit", "Seconds", "Beats", "Cue stack 2", long);
+  await refersThroughTempos(page, current.desk, current.debug, device.name, check, "Seconds");
+  await setChoice(page, current.desk.engine, current.debug, "Time unit", "Seconds", "Beats");
+
+  // Set Cue timing for Cue stack 1. After Go, Cue 2 fades in from Cue 1 in 1 beat, and then it stays.
+  await setTiming(await optionsOf(page, "Cue stack 1"), "Cue timing");
+  await toggle(optionsButton(page), false);
+  const stepped = await goIn(page, current.desk, current.debug, device.name, 1, msOf(0.75, SLOW), msOf(1.5, SLOW));
+  const faded = stepped.go + msOf(1, SLOW);
+  for (const channel of FADES) {
+    check(expectFade(stepped.frames, { fixture: "Mover", channel, from: stepped.go, to: faded, start: CUES[0].values[channel], end: CUES[1].values[channel], tolerance: { frames: 0, value: 1 } }));
+    check(expectValue(stepped.frames, { fixture: "Mover", channel, from: faded, to: stepped.end, value: CUES[1].values[channel] }));
+  }
+  check(expectValue(stepped.frames, { fixture: "Mover", channel: "Color wheel", from: stepped.go, to: stepped.end, value: CUES[1].wheel }));
 });

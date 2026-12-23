@@ -4,6 +4,7 @@ import { basename, dirname, join, resolve } from "node:path";
 import { framePeriod, query, request, sent } from "../api";
 import { execute, expectPlace, faderTo, inOptions, playAgain, playing, record, recordCue2, showStagePage2, showTab, toggle } from "../cue-stacks";
 import type { DdpDevice } from "../ddp";
+import { timeOf } from "../checks";
 import { expectShown } from "../delta";
 import { expect, GARAGE, start, test as base } from "../engine";
 import { barOf, expectGreen, LAYOUTS, showLayout, toolsOf, useLayout } from "../layout";
@@ -296,8 +297,11 @@ const APP_WINDOW = { width: 640, height: 420 };
 const RETRY_MS = 1000;
 /** Cue 2 of Cue stack 1 with the Mover at 50%, and Slow blue with its fader at 50%. The Grand Master is at 80%. */
 const [MOVER, BLUE] = [102, 102];
+/** The beats for which the chase in beats runs after Play again, and the most that the first frame of a new cue is away from its beat: 2 frames. */
+const CHASE_BEATS = 4;
+const ON_BEAT_MS = 35;
 
-test("Play again gives the DMX values from before a forced end, and the desk starts nothing without it. A start, Close, a change of show and a normal Stop leave nothing to play again. The desk shows the same layout and page of Execute after a forced end", { tag: ["@STAY-LIVE", "@PLAY-AGAIN", "@PAGE-RETURN", "@DESK-STATUS", "@FAULT-LINE"] }, async ({ page, engine, desk, clock, clockMode, network, frames, show }) => {
+test("Play again gives the DMX values from before a forced end, and the desk starts nothing without it. A start, Close, a change of show and a normal Stop leave nothing to play again. The desk shows the same layout and page of Execute after a forced end. A chase in beats with Start Beat comes back on the beat", { tag: ["@STAY-LIVE", "@PLAY-AGAIN", "@PAGE-RETURN", "@DESK-STATUS", "@FAULT-LINE", "@TEMPO-LIVE", "@CHASE-BEATS"] }, async ({ page, engine, desk, clock, clockMode, network, frames, show }) => {
   const device = (await network.plug("Garage")).address;
   const folder = dirname(show);
   const status = page.getByTestId("status");
@@ -506,5 +510,38 @@ test("Play again gives the DMX values from before a forced end, and the desk sta
     await expectLevels(0, 0);
     await nothingToPlay();
     await expectPlaying([]);
+  });
+
+  // CHASE-BEATS: Play again starts a cue stack as a press on its button does. The operator presses it a quarter beat after a beat of the new engine: from the next beat on, each beat starts 1 new cue.
+  await test.step("Cue stack 1 is a chase in beats with Start Beat: after a forced end and Play again between 2 beats, its new cues come on the beats", async () => {
+    await inOptions(page, 1, async (options) => {
+      await pick(options, "Timing", "Chase timing");
+      await pick(options, "Time unit", "Beats");
+      await pick(options, "Start", "Beat");
+    });
+    await toggle(page, 1, true);
+    await clock.advance(2 * RETRY_MS);
+    await afterFile(`${show}.playing`, () => JSON.parse(contents(`${show}.playing`)).stacks.map(({ look }: { look: number }) => look)).toEqual([1]);
+    await restart();
+    await expect(again).toHaveText("Play again: Cue stack 1");
+
+    await clock.advance(await framePeriod(engine));
+    const now = await clock.now();
+    const { beat, bpm } = (await query(engine)).state.clock;
+    const beatMs = 60_000 / bpm;
+    const next = now + (Math.ceil(beat) - beat) * beatMs;
+    await clock.advance(Math.ceil(next + beatMs / 4 - now));
+    const last = frames().length - 1;
+    await again.click();
+    await expect(again).toHaveCount(0);
+    await clock.advance(Math.ceil((CHASE_BEATS + 0.25) * beatMs));
+    await clock.now();
+    const rows = frames().slice(last);
+    const beats = rows
+      .filter(({ channels }, at) => at > 0 && channels[5] !== rows[at - 1].channels[5])
+      .map((frame) => (timeOf(frame) - next) / beatMs)
+      .filter((at) => at > 0.5);
+    expect(beats.map(Math.round), `each beat after Play again starts 1 new cue: ${beats}`).toEqual(Array.from({ length: CHASE_BEATS }, (_, n) => n + 1));
+    for (const at of beats) expect(Math.abs(at - Math.round(at)) * beatMs, `the new cue at beat ${at} is on its beat`).toBeLessThanOrEqual(ON_BEAT_MS);
   });
 });

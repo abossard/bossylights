@@ -3,8 +3,8 @@ import { Portal } from "solid-js/web";
 import type { Engine } from "./engine";
 import type { Button as Placed, ChaseOrder, Command, GridCell, HeldPress, Play, PlayId, Playback, Press, PriorityLevel, Reading, Reply, Speed, StackTiming, When } from "./engine-api";
 import { commandError, inputTarget, masterLevel, masterName, masterPercent, Unread } from "./PlaybackControls";
-import { cellName, fixturesOf, percentOf, sameCell, secondsFault, sizeFault, usedBy, wordOf } from "./Programmer";
-import { loadPart, type ExecuteControl, type LookColour, type PageSize } from "./picture";
+import { beatsFault, cellName, fixturesOf, percentOf, sameCell, secondsFault, sizeFault, usedBy, wordOf } from "./Programmer";
+import { loadPart, type ExecuteControl, type LookColour, type LookTimeUnit, type PageSize } from "./picture";
 import { Steps } from "./Arrange";
 import type { Axis } from "./layouts";
 import { Button, Fader, Field, named, offWith, ownLook, Picker, XY, type OwnColour } from "./kit/index";
@@ -31,6 +31,12 @@ const STARTS: When[] = ["Now", "Beat", "Bar"];
 /** The choice "Tempo source" beside the field "Tempo" (A 136): Number, Audio and VirtualDJ, in this order. */
 const TEMPO_SOURCES: Reading["selected"][] = ["Number", "Audio", "VirtualDJ"];
 
+/** What each Tap says while the Tempo source is not Number (BEAT-MARKS). */
+const NUMBER_ONLY = "Number only";
+
+/** The beats of a bar, one for each of the Beat marks (BEAT-MARKS). */
+const BEATS = [0, 1, 2, 3];
+
 /** The name of each setting of the choice "BPM range" after the choice "Tempo source" (A 178): 72 to 144 and 100 to 200, in this order. */
 const BPM_RANGES: Record<Reading["bpm_range"], string> = { From72To144: "72 to 144", From100To200: "100 to 200" };
 
@@ -42,6 +48,9 @@ const ORDERS: Record<ChaseOrder, string> = { Loop: "Loop", OneTime: "One time", 
 
 /** The setting "Speed" in the options of a cue stack (A 132): Half, Normal and Double, in this order. */
 const SPEEDS: Speed[] = ["Half", "Normal", "Double"];
+
+/** The setting "Time unit" in the options of a cue stack (CHASE-BEATS): Seconds and Beats, in this order. */
+const TIME_UNITS: LookTimeUnit["unit"][] = ["Seconds", "Beats"];
 
 /** The first setting of "Colour" in the options of a cue stack: the colour comes from its Cue 1 (A 242). */
 const FROM_CUE = "From Cue 1";
@@ -239,10 +248,12 @@ type OptionField = "name" | "columns" | "rows" | "fadeOut" | "soloGroup" | `fade
  * From Cue 1, or one of 9 colours. A new cue stack has From Cue 1: the first colour of its Cue 1 that gives light. A cue stack with no colour has a plain edge and a fill of paper (A 242).
  * The setting "Order" gives the sequence of the cues: Loop, One time, Ping-pong or Random (A 52). A new cue stack has Loop.
  * The setting "Speed" gives Half, Normal or Double (A 132). A new cue stack has Normal. At Half the Fade in and the Hold of each cue take twice as long, at Double half as long. The fields of the cues keep the times that you typed.
+ * The setting "Time unit" gives Seconds or Beats (CHASE-BEATS). A new cue stack has Seconds. With Beats the Fade in and the Hold of each cue count beats of the tempo in charge, and the fields keep the numbers that you typed.
  * The field "Default Fade out" gives the Fade out of each new cue stack (A 41). It is in the region at the right edge while Cue stack options is on, also with no cue stack selected (A 243).
  * The button "Tempo" in the line at the top shows the tempo in charge. A press on it shows the controls of the tempo in the region at the right edge, and a second press hides them. It is not a tool: the tool that is on stays on, and the region shows both (A 243).
  * The field "Tempo" shows the tempo in charge, in whole beats per minute. A number sets the tempo, and ends the taps: a number outside 30 to 300 takes the nearest end. The button "Tap" sets the tempo on each beat (A 131).
  * The choice "Tempo source" gives Number, Audio or VirtualDJ. A new desk has Number. A tap has an effect only while the source is Number, and a tap does not select Number (A 136).
+ * With another source each Tap says "Number only". The text "No beat" beside the choice shows while the source sends no beat. The 4 Beat marks beside each Tap show the current beat of the bar (BEAT-MARKS).
  * The field "Beat offset" gives the ms that moves the beats of the source Audio in time, from -200 to 200 and 0 at first: a number outside this range takes the nearest end, and a change moves the beats at once (A 153).
  * The choice "BPM range" after the choice "Tempo source" gives 72 to 144 or 100 to 200 for the tempo of the source Audio. A new desk has 72 to 144. It does not change the tempo of Number or VirtualDJ (A 178).
  * The switch "Start on audio beats" is a toggle button after the field "Beat offset", pressed while it is on. It is off at first. While it is off, a button with Start Beat or Bar starts at once while the source is Audio (A 177).
@@ -437,7 +448,7 @@ export function Execute(props: { engine: Engine; mode: Signal<Mode | undefined>;
     const looks = props.engine.picture()?.looks ?? [];
     return looks.filter((each, at) => "cue" in each && each.look !== look && looks.findIndex((other) => other.look === each.look) === at);
   };
-  /** The cue stack whose options are open, with its priority level, its Fade out, its solo group, its timing, its order, its Speed, its colour, its button and its cues: the n-th row of the look is Cue n. */
+  /** The cue stack whose options are open, with its priority level, its Fade out, its solo group, its timing, its order, its Speed, its Time unit, its colour, its button and its cues: the n-th row of the look is Cue n. */
   const opened = () => {
     const look = pickedBy("options");
     if (look === undefined) return undefined;
@@ -450,8 +461,9 @@ export function Execute(props: { engine: Engine; mode: Signal<Mode | undefined>;
     const timing = picture?.timings.find((each) => each.look === look)?.timing ?? "Chase";
     const order = picture?.chase_orders.find((each) => each.look === look)?.order ?? "Loop";
     const speed = picture?.speeds.find((each) => each.look === look)?.speed ?? "Normal";
+    const unit = picture?.time_units.find((each) => each.look === look)?.unit ?? "Seconds";
     const button = picture?.buttons.find((each) => each.look === look);
-    return stack && level && fadeOut && button ? { look: stack.look, name: stack.name, priority: level.priority, fadeOut: fadeOut.seconds, soloGroup, timing, order, speed, colour: colourName(colourOf(stack.look)), button, cues: rows.flatMap((each) => ("cue" in each ? [each.cue] : [])) } : undefined;
+    return stack && level && fadeOut && button ? { look: stack.look, name: stack.name, priority: level.priority, fadeOut: fadeOut.seconds, soloGroup, timing, order, speed, unit, colour: colourName(colourOf(stack.look)), button, cues: rows.flatMap((each) => ("cue" in each ? [each.cue] : [])) } : undefined;
   };
   /** Sets the Name of the cue stack `look` to `text` (A 151). */
   const setName = async (look: number, text: string) => {
@@ -534,6 +546,12 @@ export function Execute(props: { engine: Engine; mode: Signal<Mode | undefined>;
     if (speed === undefined) return;
     setReason(commandError(await props.engine.command({ SetSpeed: { look, speed } })) ?? "");
   };
+  /** Sets the Time unit of the cue stack `look`: Seconds or Beats (CHASE-BEATS). */
+  const setTimeUnit = async (look: number, name: string) => {
+    const unit = TIME_UNITS.find((each) => each === name);
+    if (unit === undefined) return;
+    setReason(commandError(await props.engine.command({ SetTimeUnit: { look, unit } })) ?? "");
+  };
   /** Sets the colour of the cue stack `look`: a colour of the list, or the colour of its Cue 1 (A 242). */
   const setColour = async (look: number, name: string) => {
     setReason(commandError(await props.engine.command({ SetStackColour: { look, colour: COLOURS[name] ?? null } })) ?? "");
@@ -566,8 +584,21 @@ export function Execute(props: { engine: Engine; mode: Signal<Mode | undefined>;
   const setBeatOffset = (text: string) => void send([{ SetBeatOffset: { offset: Number(text) } }]);
   /** Turns the switch Start on audio beats on or off: with the source Audio, a button with Start Beat or Bar waits for the beats of Audio only while it is on (A 177). */
   const setStartOnAudio = (on: boolean) => void send([{ SetStartOnAudio: { on } }]);
-  /** Sets the tempo on each beat: the Tap of the controls of the tempo and the Tap in a cell send the same tap (A 131, A 140). */
-  const tap = () => void send(["TapTempo"]);
+  /** The Tap of the controls of the tempo and the Tap in a cell: a press on each beat sets the tempo, and both send the same tap (A 131, A 140). A tap has no effect while the source is not Number, and the button says so (BEAT-MARKS). */
+  const Tap = () => (
+    <Button label="Tap" says="Tap" sub={(clock()?.selected ?? "Number") === "Number" ? undefined : NUMBER_ONLY} holds={[NUMBER_ONLY]} {...offWith(off())} onPress={() => void send(["TapTempo"])} />
+  );
+  /** The current beat of the bar on the beat clock of the engine, from 0 to 3 (BEAT-MARKS). */
+  const beatOfBar = createMemo(() => {
+    const beat = clock()?.beat;
+    return beat === undefined ? undefined : Math.floor(beat) % BEATS.length;
+  });
+  /** The Beat marks: 1 mark for each beat of a bar, and the mark of the current beat is lit. */
+  const BeatMarks = () => (
+    <span class="execute-beats" role="img" aria-label={beatOfBar() === undefined ? "Beat marks" : `Beat ${beatOfBar()! + 1} of ${BEATS.length}`}>
+      <For each={BEATS}>{(beat) => <i data-on={beatOfBar() === beat ? "" : undefined} />}</For>
+    </span>
+  );
   /** Selects the BPM range of the source Audio: with 100 to 200, fast music gives its full tempo (A 178). */
   const setBpmRange = (name: string) => {
     const range = (Object.keys(BPM_RANGES) as Reading["bpm_range"][]).find((each) => BPM_RANGES[each] === name);
@@ -755,8 +786,11 @@ export function Execute(props: { engine: Engine; mode: Signal<Mode | undefined>;
                       </Show>
                       <Show when={tapOn(cell)}>
                         <div class="execute-button" style={spanOf(undefined)}>
-                          <Button label="Tap" {...offWith(off())} onPress={tap} />
-                          <div class="execute-tempo">Tempo {tempo()}</div>
+                          <Tap />
+                          <div class="execute-tempo">
+                            <span><span class="execute-tempo-name">Tempo </span>{tempo()}</span>
+                            <BeatMarks />
+                          </div>
                         </div>
                       </Show>
                       <Show when={xyPadOn(cell)}>
@@ -819,8 +853,12 @@ export function Execute(props: { engine: Engine; mode: Signal<Mode | undefined>;
                   <Show when={tempoShows()}>
                     <div class="execute-panel" role="group" aria-label="Tempo">
                       <Field kind="number" label="Tempo" least={30} most={300} value={tempo()} saves="enter or leave" {...offWith(off())} onText={setTempo} />
-                      <Button label="Tap" {...offWith(off())} onPress={tap} />
-                      <Picker kind="segments" label="Tempo source" options={named(TEMPO_SOURCES)} picked={clock()?.selected ?? "Number"} {...offWith(off())} onPick={setTempoSource} />
+                      <Tap />
+                      <BeatMarks />
+                      <div class="execute-source">
+                        <Picker kind="segments" label="Tempo source" options={named(TEMPO_SOURCES)} picked={clock()?.selected ?? "Number"} {...offWith(off())} onPick={setTempoSource} />
+                        <span class="execute-no-beat" data-on={clock()?.no_beat === true ? "" : undefined}>No beat</span>
+                      </div>
                       <Picker kind="segments" label="BPM range" options={named(Object.values(BPM_RANGES))} picked={BPM_RANGES[clock()?.bpm_range ?? "From72To144"]} {...offWith(off())} onPick={setBpmRange} />
                       <Field kind="number" label="Beat offset" least={-200} most={200} value={String(clock()?.beat_offset ?? 0)} saves="enter or leave" {...offWith(off())} onText={setBeatOffset} />
                       <Button kind="toggle" label="Start on audio beats" state={clock()?.start_on_audio ? "on" : "off"} {...offWith(off())} onPress={() => setStartOnAudio(!clock()?.start_on_audio)} />
@@ -864,15 +902,17 @@ export function Execute(props: { engine: Engine; mode: Signal<Mode | undefined>;
                   <Picker kind="list" label="Colour" options={named([FROM_CUE, ...Object.keys(COLOURS)])} picked={stack().colour} {...offWith(off())} onPick={(name) => void setColour(stack().look, name)} />
                   <Field kind="text" label="Columns" value={typed().columns ?? String(stack().button.columns)} saves="enter or leave" refuse={sizeFault} {...offWith(off())} onText={(text) => void setSize(stack().look, { columns: text })} />
                   <Field kind="text" label="Rows" value={typed().rows ?? String(stack().button.rows)} saves="enter or leave" refuse={sizeFault} {...offWith(off())} onText={(text) => void setSize(stack().look, { rows: text })} />
+                  <Picker kind="segments" label="Time unit" options={named(TIME_UNITS)} picked={stack().unit} {...offWith(off())} onPick={(name) => void setTimeUnit(stack().look, name)} />
                   <Index each={stack().cues}>
                     {(cue, at) => {
                       const number = at + 1;
+                      const timeFault = () => (stack().unit === "Beats" ? beatsFault : secondsFault);
                       return (
                         <div role="group" aria-label={`Cue ${number}`}>
                           <Show when={nameOf(cue().refers_to)}>{(name) => <span>{name()}</span>}</Show>
                           <For each={cue().groups ?? []}>{(entry) => <span>{entry.group}</span>}</For>
-                          <Field kind="text" label="Fade in" value={typed()[`fadeIn ${number}`] ?? String(cue().fade_in)} saves="enter or leave" refuse={secondsFault} {...offWith(off())} onText={(text) => void setFadeIn(stack().look, number, text)} />
-                          <Field kind="text" label="Hold" value={typed()[`hold ${number}`] ?? String(cue().hold)} saves="enter or leave" refuse={secondsFault} {...offWith(off())} onText={(text) => void setHold(stack().look, number, text)} />
+                          <Field kind="text" label="Fade in" value={typed()[`fadeIn ${number}`] ?? String(cue().fade_in)} saves="enter or leave" refuse={timeFault()} {...offWith(off())} onText={(text) => void setFadeIn(stack().look, number, text)} />
+                          <Field kind="text" label="Hold" value={typed()[`hold ${number}`] ?? String(cue().hold)} saves="enter or leave" refuse={timeFault()} {...offWith(off())} onText={(text) => void setHold(stack().look, number, text)} />
                           <Field kind="text" label="Note" clears value={typed()[`note ${number}`] ?? cue().note} saves="enter or leave" {...offWith(off())} onText={(text) => void setNote(stack().look, number, text)} />
                         </div>
                       );

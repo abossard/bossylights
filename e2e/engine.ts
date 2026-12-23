@@ -211,6 +211,25 @@ async function keepLoad(address: string) {
   if (load) await base.info().attach("load", { body: load, contentType: "application/json" });
 }
 
+/** Removes each output of the engine at `desk`, and gives the name of the fake device of each one that is plugged in. */
+async function removeOutputs(desk: Connection, adapters: string, network: Network): Promise<string[]> {
+  const devices: string[] = [];
+  for (const [at, output] of (await query(desk)).project.outputs.entries()) {
+    if (!output) continue;
+    const reply = await send(desk, { RemoveOutput: { output: at + 1 } });
+    if (reply !== "Accepted") throw new Error(`an engine of the test did not remove output ${at + 1}: ${JSON.stringify(reply)}`);
+    const device = "Kind" in output ? deviceOf(output.Kind.kind, adapters, network) : undefined;
+    if (device?.plugged) devices.push(device.name);
+  }
+  return devices;
+}
+
+/** True when the last frame of each device of `devices` in the frame log `log` has no engine time: it is the dark frame of the last removed output that sent to the device. A device with no frame gets none. */
+function endedDark(log: string, devices: string[]): boolean {
+  const all = readFrames(log);
+  return devices.every((device) => all.filter((frame) => frame.device === device).at(-1)?.t === undefined);
+}
+
 /**
  * Starts the engine program on a show file or with the show locator of a test. It gives the address once the engine has opened the show and read the fixture library, `stop`, and `ended`, which ends with the engine.
  * The engine has 8 universes, as the largest rig (Q7). With the real-time clock it listens for VirtualDJ on a free port and announces the name `os2lName`.
@@ -237,25 +256,6 @@ export async function start(program: string, show: string | { locator: string },
     await ended;
   };
   return { address, stop, ended };
-}
-
-/** Removes each output of the engine at `desk`, and gives the name of the fake device of each one that is plugged in. */
-async function removeOutputs(desk: Connection, adapters: string, network: Network): Promise<string[]> {
-  const devices: string[] = [];
-  for (const [at, output] of (await query(desk)).project.outputs.entries()) {
-    if (!output) continue;
-    const reply = await send(desk, { RemoveOutput: { output: at + 1 } });
-    if (reply !== "Accepted") throw new Error(`an engine of the test did not remove output ${at + 1}: ${JSON.stringify(reply)}`);
-    const device = "Kind" in output ? deviceOf(output.Kind.kind, adapters, network) : undefined;
-    if (device?.plugged) devices.push(device.name);
-  }
-  return devices;
-}
-
-/** True when the last frame of each device of `devices` in the frame log `log` has no engine time: it is the dark frame of the last removed output that sent to the device. A device with no frame gets none. */
-function endedDark(log: string, devices: string[]): boolean {
-  const all = readFrames(log);
-  return devices.every((device) => all.filter((frame) => frame.device === device).at(-1)?.t === undefined);
 }
 
 /** The frames that the fake devices got until now, and the frame log `log` that they write into: a test waits for the event "a device wrote a frame" with `afterFrames(frames.log, ...)`. */

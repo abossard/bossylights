@@ -1503,6 +1503,26 @@ pub struct LookSpeed {
     pub speed: Speed,
 }
 
+/// The unit of the Fade in and the Hold of each cue of a cue stack (CHASE-BEATS, Q17): seconds,
+/// or beats of the desk.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+pub enum TimeUnit {
+    #[default]
+    Seconds,
+    Beats,
+}
+
+/// The Time unit of a saved cue stack (CHASE-BEATS). A pair `{look, unit}` on the wire.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+pub struct LookTimeUnit {
+    pub look: u16,
+    #[cfg_attr(feature = "ts", ts(inline))]
+    pub unit: TimeUnit,
+}
+
 /// The colour of a saved cue stack that has one (STACK-COLOUR, A 242). `set` says that the
 /// operator chose it: else it comes from Cue 1. `{look, colour, set}` on the wire.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]

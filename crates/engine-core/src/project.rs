@@ -623,6 +623,9 @@ impl Project {
                     Command::SetSpeed { look, speed } => {
                         ProjectEffect::Look(LookCommand::SetSpeed { look, speed })
                     }
+                    Command::SetTimeUnit { look, unit } => {
+                        ProjectEffect::Look(LookCommand::SetTimeUnit { look, unit })
+                    }
                     Command::SetStackColour { look, colour } => {
                         ProjectEffect::Look(LookCommand::SetStackColour { look, colour })
                     }

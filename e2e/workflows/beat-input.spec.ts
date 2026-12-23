@@ -8,12 +8,13 @@ import type { Command } from "../../ui/src/engine-api.ts";
 import { framePeriod, pictureWhere, query, send, sent } from "../api";
 import { timeOf } from "../checks";
 import { recordCommands, sentBy } from "../commands";
+import { inOptions, recordCue2 } from "../cue-stacks";
 import { breakBeat, breakBeatAt, clickAt, CLICK_GAP_MS, clickTrack, giveSamples } from "../click-track";
 import { type Clock, expect, test } from "../engine";
 import type { Frame } from "../frames";
-import { openTempo, tempoControlsOf, useLayout } from "../layout";
+import { beatAfter, beatMarkOf, cellOf, expectNoBeat, expectNumberOnly, openTempo, putTapTempo, tempoControlsOf, useLayout } from "../layout";
 import { linkCounts } from "../load";
-import { afterEngine, afterFile } from "../settled";
+import { afterEngine, afterFile, afterTransitions } from "../settled";
 import { giveOs2l, readBytes, readRecording } from "../virtualdj";
 
 // BEAT-CLICK-TRACK (FR5, DP5): the crate `beat-input` gives the clock the beats of the sound that the engine hears, with the tempo source Audio.
@@ -46,6 +47,12 @@ import { giveOs2l, readBytes, readRecording } from "../virtualdj";
 // and the engine of each test gets a free port and its own name (`os2lFlags` of `e2e/engine.ts`), so a desk of the owner with VirtualDJ runs during a test run. The test browses with `dns-sd -B _os2l._tcp`, resolves its own name with `dns-sd -L`,
 // and sends the bytes of a connection to the port that the service names.
 //
+// CHASE-BEATS (Q17; owner, 2026-12-22): with the Time unit Beats in the options of a cue stack, the Fade in and the Hold of each cue count beats of the desk, and a chase that starts on the beat stays on the beat of each Tempo source.
+// The operator records Cue 2 of Cue stack 1, the UV wash at 50%, and selects Beats. With VirtualDJ, each cue takes 1 beat, half of it as Fade in. The beats have the tempo 126, then a beat with `change` and the tempo 135.84 comes
+// before its time. Each beat starts 1 new cue. At the beat with `change` the chase goes faster until the next beat, so its new cue comes less than half a beat after it, and no value jumps. Then the operator selects Number and
+// taps twice in the middle of a fade: the new cues come on the beats of the second tap. With Audio and the sound click_120, a cue with the Fade in 0 and the Hold 1 is a jump on each click.
+// A start that does not wait for the beat goes to the beat too, when the button has Start Beat: with the switch Start on audio beats off, and with the fader of the cue stack, the chase starts between 2 beats and its next cues come on the beats. `chase.spec.ts` checks the tempo that the operator types.
+//
 // VDJ-LINK-LATENCY (owner, 2026-12-20: "yes, keep the histogram, do that for the link as well"; A 186): the link reports its load as each running part does, in the field `link` of `load` in the picture, of the request `Load`
 // and of `GET /load` (`e2e/load.ts`): `latency` is the `Summary` of the time from the arrival of the bytes of a message to the engine frame that uses its beat or its tempo, `work` is the `Summary` of the work of the decoder
 // for a message, and `refused` is the number of messages that the decoder stops. Execute shows the line Load with the Link, Count, Median, 95th percentile and Worst, while the Tempo source is VirtualDJ.
@@ -66,6 +73,12 @@ const litOf = (channels: number[]): Lit => Object.fromEntries(channels.flatMap((
 const REST: Lit = { "1/21": 5 };
 /** The UV wash of the garage rig (Q58) has its dimmer at 1/27: full intensity gives 255. */
 const UV_FULL: Lit = { ...REST, "1/27": 255 };
+
+/** Cue 1 of Cue stack 1 gives 1/27 at 255, and Cue 2, the UV wash at 50%, gives 128 (CHASE-BEATS). */
+const UV = 27;
+const CUE_VALUES = [255, 128];
+/** The choices of the setting "Time unit" in the options of a cue stack. Seconds is the first value. */
+const TIME_UNITS = ["Seconds", "Beats"];
 
 /** A beat of the grid in 35 ms of a beat of the sound is locked to it (AUDIO-LOCK, as the spike clock measures it). */
 const LOCKED_MS = 35;
@@ -233,6 +246,14 @@ async function setStart(execute: Locator, name: string, start: Start) {
   await toggle(execute.getByRole("button", { name: "Cue stack options", exact: true }), false);
 }
 
+/** In the options `options` of a cue stack, the operator presses Beats in the choice "Time unit". Before the press it shows Seconds. */
+async function countBeats(options: Locator) {
+  expect(await options.getByRole("radiogroup", { name: "Time unit", exact: true }).count(), "the options of the cue stack have the choice Time unit").toBe(1);
+  await expectChoice(options, "Time unit", TIME_UNITS, "Seconds");
+  await choose(options, "Time unit", "Beats");
+  await expectChoice(options, "Time unit", TIME_UNITS, "Beats");
+}
+
 /** The operator saves the show as the file `file` with "Save as…" in Show file. */
 async function saveAs(page: Page, file: string) {
   await useLayout(page, "Outputs");
@@ -258,6 +279,24 @@ const switchOf = (execute: Locator) => tempoControlsOf(execute.page()).getByRole
 async function expectSwitch(execute: Locator, on: boolean) {
   expect(await switchOf(execute).count(), "Execute has the switch Start on audio beats").toBe(1);
   await expect(switchOf(execute)).toHaveAttribute("aria-pressed", String(on));
+}
+
+/** BEAT-MARKS: the cell of Execute, column and row, in which the operator puts a Tap. */
+const TAP_CELL = [2, 1] as const;
+
+/** BEAT-MARKS: the 2 places with a Tap and its Beat marks: the controls of the tempo, and the cell of Execute. */
+const tapPlacesOf = (page: Page) => [tempoControlsOf(page), cellOf(page, ...TAP_CELL)];
+
+/** BEAT-MARKS: the beats of the bar, 1 to 4, that the lit marks of the 2 places show. */
+const marksOf = (page: Page) => Promise.all(tapPlacesOf(page).map(beatMarkOf));
+
+/** BEAT-MARKS: the lit mark beside the Tap of the controls of the tempo and the lit mark in the cell are the beat `beat` of the bar, 1 to 4. */
+const expectMark = (page: Page, beat: number, why: string) => afterTransitions(page, () => marksOf(page), why).toEqual([beat, beat]);
+
+/** BEAT-MARKS: the text "No beat" shows, or not. Each Tap says "Number only" while the Tempo source is not Number. */
+async function expectSilent(page: Page, noBeat: boolean, numberOnly = true) {
+  await expectNoBeat(page, noBeat);
+  for (const place of tapPlacesOf(page)) await expectNumberOnly(place.getByRole("button", { name: "Tap", exact: true }), numberOnly);
 }
 
 /** The operator presses the switch Start on audio beats, which is not `on` before. The switch shows `on` after the press. */
@@ -360,10 +399,46 @@ async function expectWaveAtAudioTempo(desk: Desk, after: number) {
   await expectOutput(engine, debug, REST);
 }
 
+/** The clicks of the sound for which the chase in beats runs. */
+const CHASE_CLICKS = 8;
+
+/** CHASE-BEATS: the operator stops Cue stack 1, records its Cue 2 and selects Beats. A new cue has the Fade in 0 and the Hold 1, so each cue is a jump on a beat. */
+async function recordChase({ page, engine, debug }: Desk, stack: Locator) {
+  await toggle(stack, false);
+  await expectOutput(engine, debug, REST);
+  await recordCue2(page, "UV wash", 50, 1);
+  await inOptions(page, 1, countBeats);
+  await expectOutput(engine, debug, REST);
+}
+
+/**
+ * CHASE-BEATS: the Tempo source is Audio and the button of the chase has Start Beat. The operator presses the button a quarter beat after a click. When it `waits`, the switch Start on audio beats is on, and Cue 1 comes on the next click.
+ * With the switch off Cue 1 comes at once. In both, each of the next clicks gives 1 new value, and its first frame is in 35 ms of the click. Then the button stops the chase.
+ */
+async function expectChaseOnClicks(desk: Desk, stack: Locator, waits: boolean) {
+  const { engine, clock, debug, output } = desk;
+  const from = Math.ceil(((await clock.now()) - clickAt(FIRST_SAMPLE_MS, 0)) / CLICK_GAP_MS);
+  await toTime(clock, clickAt(FIRST_SAMPLE_MS, from) + CLICK_GAP_MS / 4);
+  const last = output().length - 1;
+  await operated(desk, () => stack.click());
+  await toTime(clock, clickAt(FIRST_SAMPLE_MS, from + CHASE_CLICKS) + 60);
+  const jumps = output()
+    .slice(last)
+    .map((frame) => ({ t: timeOf(frame), value: frame.channels[UV - 1] }))
+    .filter(({ value }, at, rows) => at > 0 && value !== rows[at - 1].value);
+  const atOnce = waits ? 0 : 1;
+  expect(jumps.map(({ value }) => value), "each click gives 1 new cue").toEqual(Array.from({ length: atOnce + CHASE_CLICKS }, (_, n) => CUE_VALUES[n % CUE_VALUES.length]));
+  if (!waits) expect(jumps[0].t, "with the switch off the chase did not wait for the next click").toBeLessThan(clickAt(FIRST_SAMPLE_MS, from + 1) - CLICK_GAP_MS / 2);
+  for (const [n, { t }] of jumps.slice(atOnce).entries())
+    expect(Math.abs(t - clickAt(FIRST_SAMPLE_MS, from + 1 + n)), `the first frame of the new cue at click ${n + 1} after the press is in 35 ms of it, with the switch ${waits ? "on" : "off"}`).toBeLessThanOrEqual(LOCKED_MS);
+  await toggle(stack, false);
+  await expectOutput(engine, debug, REST);
+}
+
 /** What a run gives: each frame of the output from the press on, with its engine time and its channels, and the index of the first frame that is not at rest. */
 type Run = { rows: Array<{ t: number; channels: number[] }>; at: number; off: { rows: Array<{ t: number; channels: number[] }>; at: number } };
 
-test("With the tempo source Audio and the samples of the sound click_120 by engine time, a button with Start Beat starts in the DMX frame on the next click, within 35 ms of it, and a second engine with the same show gives equal DMX frames. With the switch Start on audio beats off it starts in the first frame after the press, FX still follow the beats of Audio, and the show file keeps the switch", { tag: ["@BEAT-CLICK-TRACK", "@START-AUDIO-SWITCH", "@EXECUTE-LOOK", "@EXECUTE-FILL"] }, async ({ page, engine, frames, network, reopen }, testInfo) => {
+test("With the tempo source Audio and the samples of the sound click_120 by engine time, a button with Start Beat starts in the DMX frame on the next click, within 35 ms of it, and a second engine with the same show gives equal DMX frames. With the switch Start on audio beats off it starts in the first frame after the press, FX still follow the beats of Audio, and the show file keeps the switch. A chase with the Time unit Beats gives 1 new cue on each click, also when it starts at once between 2 clicks. The desk says No beat until the first click, and the Beat marks go on by 1 with each click", { tag: ["@BEAT-CLICK-TRACK", "@START-AUDIO-SWITCH", "@EXECUTE-LOOK", "@EXECUTE-FILL", "@TEMPO-LIVE", "@CHASE-BEATS", "@BEAT-MARKS"] }, async ({ page, engine, frames, network, reopen }, testInfo) => {
   test.slow();
   const device = await network.plug("Strip");
   const output = () => frames().filter((frame) => frame.device === device.name);
@@ -383,6 +458,8 @@ test("With the tempo source Audio and the samples of the sound click_120 by engi
   await toggle(stack, false);
   await expectOutput(engine, debug, REST);
   await setStart(execute, "Cue stack 1", "Beat");
+  // BEAT-MARKS: the operator puts a Tap in a cell. The show file keeps it for each run.
+  await putTapTempo(page, ...TAP_CELL);
 
   // The group Side holds the Strobe. The desk has no control that makes or plays a Wave (FX-2D replaces it), so the test makes the Wave through the engine API, as TEMPO-TAP does.
   await storeGroup(page, "Strobe", SIDE);
@@ -420,12 +497,19 @@ test("With the tempo source Audio and the samples of the sound click_120 by engi
     await afterEngine(async () => (await query(AGAIN)).state.clock.bpm).toBe(60);
     await selectSource(desk, execute, "Audio");
     await expectSwitch(execute, false);
+    await expectSilent(page, true);
 
     await giveSamples(AGAIN, clickTrack(), FIRST_SAMPLE_MS);
     await clock.now();
     const given = output().length;
-    const press = clickAt(FIRST_SAMPLE_MS, PRESS_AFTER) + CLICK_GAP_MS / 4;
-    await toTime(clock, press);
+    // BEAT-MARKS: the text "No beat" goes with the beats of Audio. A quarter beat after each click the lit mark is the next beat. The first beat of a bar is free with Audio.
+    let mark = 0;
+    for (let click = PRESS_AFTER - 4; click <= PRESS_AFTER; click += 1) {
+      await toTime(clock, clickAt(FIRST_SAMPLE_MS, click) + CLICK_GAP_MS / 4);
+      if (mark === 0) await afterTransitions(page, async () => ([mark] = await marksOf(page))[0]).toBeGreaterThan(0);
+      else await expectMark(page, (mark = beatAfter(mark)), `click ${click} lights the next mark`);
+    }
+    await expectSilent(page, false);
     expect((await litAt(AGAIN)).lit, "the output before the press").toEqual(REST);
     const before = output().slice(given).map((frame) => litOf(frame.channels));
     expect(before.length, "the output sent frames while the samples came").toBeGreaterThan(0);
@@ -485,8 +569,13 @@ test("With the tempo source Audio and the samples of the sound click_120 by engi
     await giveSamples(reopened.engine, clickTrack(), FIRST_SAMPLE_MS);
     await reopened.clock.now();
     const kept = await pressAfterClick(reopened, stack, PRESS_AFTER);
-    if (final) expectWaited(kept);
-    else expectAtOnce(kept);
+    if (final) {
+      expectWaited(kept);
+      await recordChase(reopened, stack);
+      await expectChaseOnClicks(reopened, stack, true);
+      await pressSwitch(reopened, execute, false);
+      await expectChaseOnClicks(reopened, stack, false);
+    } else expectAtOnce(kept);
     return { rows, at, off: { rows: off.rows, at: off.at } };
   };
 
@@ -715,10 +804,41 @@ const CHANGES: Change[] = [
   { what: "the change of tempo", line: 324, pos: 54, songLine: 322, bpm: 135.84, bar: 56, atOnce: true },
 ];
 
+/** The time of 1 beat at the tempo `bpm`, in ms. */
+const beatOf = (bpm: number) => 60_000 / bpm;
+
+/** The 2 tempos of the beats of VirtualDJ for the chase in beats. The first beat with the second tempo has `change` and comes 0.7 beat after the beat before it. The engine gets 8 beats with each tempo. */
+const [BEFORE_BPM, AFTER_BPM] = [126, 135.84];
+const CHANGE_AFTER = 0.7;
+const BEATS_EACH = 8;
+/** The time between the 2 taps of the operator, without the frame of the first tap, in ms. */
+const TAP_GAP_MS = 400;
+/** The beats after the second tap for which the chase runs. */
+const TAPPED_BEATS = 4;
+/** The most that 1/27 can change between 2 frames, a quarter of the change from Cue 1 to Cue 2: a Fade in of half a beat gives smaller steps, and a jump gives a larger one. */
+const MOST_STEP = 32;
+
+/**
+ * CHASE-BEATS: the engine time of each new cue of Cue stack 1 in `rows`, frames of the output one after the other. Each cue has a Fade in and a Hold, so a new cue starts at the first frame in which 1/27 changes
+ * after it stayed the same. No value jumps: each step between 2 frames is a step of a Fade in.
+ */
+function newCuesIn(rows: Frame[]): number[] {
+  const values = rows.map((frame) => frame.channels[UV - 1]);
+  const largest = Math.max(...values.slice(1).map((value, at) => Math.abs(value - values[at])));
+  expect(largest, `no step of 1/27 between 2 frames is a jump: ${values}`).toBeLessThanOrEqual(MOST_STEP);
+  return rows.filter((_, at) => at > 1 && values[at] !== values[at - 1] && values[at - 1] === values[at - 2]).map(timeOf);
+}
+
+/** Checks that a new cue which starts in the frame at `cue` is on the beat at `beat`: it is not before it, and it is in 35 ms of it. */
+function expectOnBeat(cue: number, beat: number, what: string) {
+  expect(cue, `${what} is not before its beat`).toBeGreaterThanOrEqual(beat - 0.01);
+  expect(cue - beat, `${what} is on its beat`).toBeLessThanOrEqual(LOCKED_MS);
+}
+
 /** The song message of OS2L with the tempo `bpm` of the song: `{"evt":"song","bpm":125.996948}`. The recording has none (VDJ-OS2L-LINK). */
 const songMessage = (bpm: number) => JSON.stringify({ evt: "song", bpm });
 
-test("With the tempo source VirtualDJ and the OS2L bytes of the recording by engine time, the tempo of the song is the tempo of the clock before the first beat, the beat messages give the grid and the tempo, and a button with Start Beat starts in the DMX frame on the next beat and with Start Bar on the next bar, at the change of track and at the change of tempo", { tag: ["@VDJ-OS2L-LINK", "@VDJ-LINK-LATENCY", "@EXECUTE-LOOK", "@EXECUTE-FILL"] }, async ({ page, engine, clock, frames, network }) => {
+test("With the tempo source VirtualDJ and the OS2L bytes of the recording by engine time, the tempo of the song is the tempo of the clock before the first beat, the beat messages give the grid and the tempo, and a button with Start Beat starts in the DMX frame on the next beat and with Start Bar on the next bar, at the change of track and at the change of tempo. A chase with the Time unit Beats gives 1 new cue on each beat of VirtualDJ, also after a change of tempo, and on each beat after 2 taps, and no value jumps. The Beat marks show each beat of VirtualDJ, the first mark lights with the DMX values of Start Bar, and the desk says No beat while VirtualDJ sends no beat", { tag: ["@VDJ-OS2L-LINK", "@VDJ-LINK-LATENCY", "@EXECUTE-LOOK", "@EXECUTE-FILL", "@TEMPO-LIVE", "@CHASE-BEATS", "@BEAT-MARKS"] }, async ({ page, engine, clock, frames, network }) => {
   const device = await network.plug("Strip");
   const output = () => frames().filter((frame) => frame.device === device.name);
   await page.goto(`/?engine=ws://${engine}/api`);
@@ -738,6 +858,9 @@ test("With the tempo source VirtualDJ and the OS2L bytes of the recording by eng
   await toggle(stack, false);
   await expectOutput(engine, debug, REST);
 
+  // BEAT-MARKS: the operator puts a Tap in a cell. Its marks show the same beats as the marks of the controls of the tempo.
+  await putTapTempo(page, ...TAP_CELL);
+
   // The operator selects Number and types the tempo 60. Then the operator selects VirtualDJ. VirtualDJ sent nothing yet, so the tempo stays 60.
   await openTempo(page);
   const tempo = tempoControlsOf(page).getByRole("spinbutton", { name: "Tempo", exact: true });
@@ -747,6 +870,7 @@ test("With the tempo source VirtualDJ and the OS2L bytes of the recording by eng
   await afterEngine(async () => (await query(engine)).state.clock.bpm).toBe(60);
   await selectSource(desk, execute, "VirtualDJ");
   expect((await tapped(desk, tap)).bpm, "VirtualDJ sent nothing yet: the tempo stays 60").toBeCloseTo(60, 6);
+  await expectSilent(page, true);
 
   // VDJ-LINK-LATENCY: VirtualDJ sent nothing yet, so the link has no latency and no work to report and has refused nothing, and Execute shows no Load although the Tempo source is VirtualDJ.
   expect(await linkCounts(engine, "before the first message"), "the link has reported nothing before the first message").toEqual({ latency: null, work: null, refused: 0 });
@@ -784,13 +908,22 @@ test("With the tempo source VirtualDJ and the OS2L bytes of the recording by eng
   // Before the first beat the tempo of the song is the tempo of the clock: 125.996948 beats a minute, and not 60.
   await toTime(clock, songs[0].time + 20);
   expect((await tapped(desk, tap)).bpm, "the tempo of the first song message is the tempo of the clock").toBeCloseTo(tempos[0].bpm, 2);
+  // A song message is no beat.
+  await expectSilent(page, true);
 
   // The first beat has change and bpm 126: the grid has a beat at its stamp at once, and the tempo is 126. The second beat comes 470 ms later, which is 127.66 beats a minute:
   // the tempo stays the bpm of the beat, 126.
   await toTime(clock, vdj[0].time + 35);
   expectBeatAt(await tapped(desk, tap), vdj[0].time, 126);
+  await expectSilent(page, false);
+  await expectMark(page, 1, "the pos 0 of VirtualDJ is the first beat of a bar");
   await toTime(clock, vdj[1].time + 35);
   expect((await tapped(desk, tap)).bpm, "the tempo is the bpm of the beat, and not the time between the beats").toBeCloseTo(126, 2);
+  await expectMark(page, 2, "the pos 1 of VirtualDJ lights the second mark");
+  for (const { time, pos } of vdj.slice(2, 5)) {
+    await toTime(clock, time + 35);
+    await expectMark(page, (pos % 4) + 1, `the pos ${pos} of VirtualDJ lights its mark`);
+  }
 
   for (const row of CHANGES) {
     const at = vdj.findIndex(({ line }) => line === row.line);
@@ -829,10 +962,12 @@ test("With the tempo source VirtualDJ and the OS2L bytes of the recording by eng
     await toTime(clock, beforeBar.time + 60);
     const onBefore = await tapped(desk, tap);
     expect((await litAt(engine)).lit, `${row.what}: pos ${beforeBar.pos} is not the first beat of a bar`).toEqual(REST);
+    await expectMark(page, 4, `${row.what}: pos ${beforeBar.pos} lights the last mark, and the output is at rest`);
     expect(onBefore.bpm, `${row.what}: the tempo is the bpm of the beats`).toBeCloseTo(row.bpm, 2);
     const crossing = nextBeat(onBefore);
     expect(Math.abs(crossing - bar.time), `${row.what}: a beat of the grid is in 35 ms of pos ${bar.pos}`).toBeLessThanOrEqual(LOCKED_MS);
     await expectStartIn(desk, barPressed, Math.min(crossing, bar.time), Math.max(crossing, bar.time), REST, UV_FULL);
+    await expectMark(page, 1, `${row.what}: the first mark lights with the DMX values of the cue stack`);
     await expect(stack).toHaveAttribute("aria-pressed", "true");
     await expectLit(debug, UV_FULL);
     await toggle(stack, false);
@@ -842,11 +977,16 @@ test("With the tempo source VirtualDJ and the OS2L bytes of the recording by eng
   // The last song message, with 102.091019 when deck 2 stops, has no beat after it. It comes after 2 beats, so the tempo stays the bpm of the last beats: 135.84.
   await toTime(clock, songs.at(-1)!.time + 100);
   expect((await tapped(desk, tap)).bpm, "the last song message changes nothing").toBeCloseTo(135.84, 2);
+  await expectSilent(page, false);
+  // The beats of the recording stop. More than 2 s after the last one the desk says "No beat".
+  await toTime(clock, vdj.at(-1)!.time + 2500);
+  await expectSilent(page, true);
 
   // A beat message with no bpm: the grid has a beat at its stamp. The first one comes more than 2 s after the last beat, so the tempo stays 135.84. The second has no change and comes 500 ms after the first:
   // the tempo is the time between them as 1 beat, 120. The third has change and comes 900 ms after the second: it does not take the time from the beat before, so the tempo stays 120 and is not 66.67.
   await toTime(clock, stockAt + 35);
   expectBeatAt(await tapped(desk, tap), stockAt, 135.84);
+  await expectSilent(page, false);
   await toTime(clock, stockAt + 500 + 35);
   expectBeatAt(await tapped(desk, tap), stockAt + 500, 120);
   await toTime(clock, stockAt + 1400 + 35);
@@ -873,10 +1013,90 @@ test("With the tempo source VirtualDJ and the OS2L bytes of the recording by eng
   for (const other of ["Number", "Audio"] as const) {
     await selectSource(desk, execute, other);
     await afterEngine(() => loadOf(execute).count(), { message: `Execute shows no Load while the Tempo source is ${other}` }).toBe(0);
+    // Number needs no beat, and Tap sets it. Audio hears no sound here.
+    await expectSilent(page, other === "Audio", other === "Audio");
     expect(await linkCounts(engine, `with the Tempo source ${other}`), `the link keeps its counts with the Tempo source ${other}`).toEqual(refused);
   }
   await selectSource(desk, execute, "VirtualDJ");
   await afterEngine(() => shownLink(execute), { message: "Execute shows the line Load again when VirtualDJ is selected again" }).toBe(counted.latency);
+
+  // CHASE-BEATS: the operator records Cue 2 of Cue stack 1, the UV wash at 50%. In the options the operator selects Beats and Start Beat, and types the Fade in 0.5 and the Hold 0.5 for each cue: each cue takes 1 beat.
+  await recordCue2(page, "UV wash", 50, 1);
+  await inOptions(page, 1, async (options) => {
+    await countBeats(options);
+    for (const n of [1, 2])
+      for (const label of ["Fade in", "Hold"]) {
+        const field = options.getByRole("group", { name: `Cue ${n}`, exact: true }).getByLabel(label, { exact: true });
+        await setField(field, 0.5);
+        await expect(field).toHaveValue("0.5");
+      }
+    await choose(options, "Start", "Beat");
+    await expectChoice(options, "Start", STARTS, "Beat");
+  });
+  await expectOutput(engine, debug, REST);
+
+  // VirtualDJ sends 8 beats at 126, then a beat with `change` and 135.84 that comes 0.7 beat after the last one, and 7 more at 135.84. The operator presses the button 35 ms after the first beat: Cue 1 starts on the second.
+  const begins = (await clock.now()) + 500;
+  const changes = begins + (BEATS_EACH - 1 + CHANGE_AFTER) * beatOf(BEFORE_BPM);
+  const played = Array.from({ length: 2 * BEATS_EACH }, (_, pos) => {
+    const later = pos - BEATS_EACH;
+    return later < 0 ? { time: begins + pos * beatOf(BEFORE_BPM), pos, bpm: BEFORE_BPM, change: false } : { time: changes + later * beatOf(AFTER_BPM), pos, bpm: AFTER_BPM, change: later === 0 };
+  });
+  for (const { time, ...beat } of played) await giveOs2l(engine, JSON.stringify({ evt: "beat", ...beat }), time);
+  await toTime(clock, begins + 35);
+  const chase = output().length;
+  await operated(desk, () => stack.click());
+  await toTime(clock, played.at(-1)!.time + LOCKED_MS + FRAME_MS);
+
+  // Each beat after the press starts 1 new cue. At the beat with `change` the chase is 0.3 beat behind: it goes faster until the next beat, so the new cue comes less than half a beat after it. Each other cue is on its beat.
+  const cues = newCuesIn(output().slice(chase));
+  const beatsAfter = played.slice(1);
+  expect(cues, "each beat of VirtualDJ after the press gives 1 new cue").toHaveLength(beatsAfter.length);
+  for (const [n, { time, pos, change }] of beatsAfter.entries()) {
+    if (!change) expectOnBeat(cues[n], time, `the new cue of the beat ${pos}`);
+    else {
+      expect(cues[n], "the new cue of the beat with change is not before it").toBeGreaterThanOrEqual(time - 0.01);
+      expect(cues[n] - time, "the new cue of the beat with change comes less than half a beat after it").toBeLessThan(beatOf(AFTER_BPM) / 2);
+    }
+  }
+
+  // The operator selects Number and taps in the middle of a Fade in, a quarter beat after a beat, and taps again. The tempo is the time between the 2 taps, and from the second tap on each beat of it starts 1 new cue.
+  // The cue that is on its way at the first tap comes first: it goes to the beat of the taps.
+  await selectSource(desk, execute, "Number");
+  const passed = Math.ceil(((await clock.now()) - played.at(-1)!.time) / beatOf(AFTER_BPM));
+  await toTime(clock, played.at(-1)!.time + (passed + 0.25) * beatOf(AFTER_BPM));
+  const taps = output().length;
+  const firstTap = await clock.now();
+  await tapped(desk, tap);
+  await clock.advance(TAP_GAP_MS);
+  const secondTap = await clock.now();
+  await tapped(desk, tap);
+  const period = secondTap - firstTap;
+  await toTime(clock, secondTap + TAPPED_BEATS * period + LOCKED_MS + FRAME_MS);
+  const [, ...onTaps] = newCuesIn(output().slice(taps));
+  expect(onTaps, "each beat after the second tap gives 1 new cue").toHaveLength(TAPPED_BEATS);
+  for (const [n, cue] of onTaps.entries()) expectOnBeat(cue, secondTap + (n + 1) * period, `the new cue of the beat ${n + 1} after the second tap`);
+  await toggle(stack, false);
+  await expectOutput(engine, debug, REST);
+
+  // The operator selects Playback Fader. The Start stays Beat. The operator raises the fader a quarter beat after a beat of the taps: the chase starts at once, and from the next beat on each beat starts 1 new cue.
+  await inOptions(page, 1, async (options) => {
+    await choose(options, "Playback", "Fader");
+    await expectChoice(options, "Playback", ["Button", "Fader"], "Fader");
+    await expectChoice(options, "Start", STARTS, "Beat");
+  });
+  const fader = execute.getByRole("slider", { name: "Cue stack 1", exact: true });
+  const raisedAfter = Math.ceil(((await clock.now()) - secondTap) / period);
+  await toTime(clock, secondTap + (raisedAfter + 0.25) * period);
+  const raised = output().length - 2;
+  await operated(desk, () => fader.press("End"));
+  await toTime(clock, secondTap + (raisedAfter + TAPPED_BEATS) * period + LOCKED_MS + FRAME_MS);
+  const [atOnce, ...onBeats] = newCuesIn(output().slice(raised));
+  expect(atOnce, "the chase starts at once with its fader").toBeLessThan(secondTap + (raisedAfter + 0.5) * period);
+  for (const [n, cue] of onBeats.entries()) expectOnBeat(cue, secondTap + (raisedAfter + n + 1) * period, `the new cue of the beat ${n + 1} after the fader`);
+  expect(onBeats, "each beat after the start with the fader gives 1 new cue").toHaveLength(TAPPED_BEATS);
+  await operated(desk, () => fader.press("Home"));
+  await expectOutput(engine, debug, REST);
 });
 
 /** Runs `dns-sd` with `args`, gives the first value that `found` takes from a line of its output, and ends it. The wait is for the line: the test ends on it. */

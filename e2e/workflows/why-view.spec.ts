@@ -607,14 +607,17 @@ const READ_MS = 700;
 const AT_OUTPUT = 0;
 /**
  * The orders of Chase timing (A 52), each with the cue of each step that the test reads, from Cue 1 (A 50). The operator presses Stop in Running in the last step
- * of Loop, Ping-pong and Random. One time stops by itself after the Hold of Cue 3.
+ * of Loop, Ping-pong and Random. One time stops by itself after the Hold of Cue 3. With the Time unit Beats, the numbers of the Fade in and the Hold are beats (CHASE-BEATS).
  */
 const ORDERS = [
-  { order: "Loop", cues: [1, 2, 3, 1, 2] },
-  { order: "Ping-pong", cues: [1, 2, 3, 2, 1] },
-  { order: "Random", cues: [1, AT_OUTPUT, AT_OUTPUT, AT_OUTPUT, AT_OUTPUT, AT_OUTPUT] },
-  { order: "One time", cues: [1, 2, 3] },
+  { order: "Loop", unit: "Beats", cues: [1, 2, 3, 1, 2] },
+  { order: "Loop", unit: "Seconds", cues: [1, 2, 3, 1, 2] },
+  { order: "Ping-pong", unit: "Seconds", cues: [1, 2, 3, 2, 1] },
+  { order: "Random", unit: "Seconds", cues: [1, AT_OUTPUT, AT_OUTPUT, AT_OUTPUT, AT_OUTPUT, AT_OUTPUT] },
+  { order: "One time", unit: "Seconds", cues: [1, 2, 3] },
 ] as const;
+/** The tempo of a new desk in beats a minute, which the test does not change. */
+const TEMPO = 124;
 
 /** The number of the cue of Cue stack 1 with Chase timing that has the values `lit` at the output. */
 function cueAt(lit: Lit): number {
@@ -743,6 +746,7 @@ async function recordCueInto(page: Page, engine: string, debug: Locator, n: numb
 // The red channel of the Strobe stays selected. For each Order the operator starts Cue stack 1, and the test reads the output and the Why view in the Hold of each cue:
 // - Loop: Cue 1, Cue 2, Cue 3, Cue 1, Cue 2. - Ping-pong: Cue 1, Cue 2, Cue 3, Cue 2, Cue 1. - Random: Cue 1, then the cue at the output. - One time: Cue 1, Cue 2, Cue 3.
 // Cue 1 names Orange, Cue 2 names Lime, and Cue 3 has no line "Palette". The test reads in virtual time, so each read is at a known time of the chase.
+// The first run has the Time unit Beats, and the others have Seconds: in both the Why view names the cue at the output, also in the Fade out, which takes seconds (CHASE-BEATS).
 // Stop in Running in the last cue: half of the Fade out later the cue stack is past the end of that cue in its chase, but the output fades from that cue, and the Why view names it.
 // One time stops by itself after the Hold of Cue 3: in its Fade out the Why view names Cue 3. After each Fade out the output is at rest, and the Why view gives its home line.
 // At the end of the Fade out of One time the connection is slow: the answer to Why comes after the last picture. The Why view then asks again, so it gives its home line with no new frame.
@@ -751,7 +755,7 @@ async function recordCueInto(page: Page, engine: string, debug: Locator, n: numb
 // picks Cue stack 1 in the list "Refer to cue stack": Cue 2 of Cue stack 2 refers to Cue stack 1. The operator starts Cue stack 2: Why names Cue stack 2 and Cue 1. After Go, the button of
 // Cue stack 1 stays off, and Cue stack 1 plays from cue to cue on time (A 60). In the Hold of each cue Why names the button of Cue stack 2 in column 2, row 1, Cue stack 1, its cue and its palette:
 // Cue 1 with Orange, Cue 2 with Lime, Cue 3 with no palette, and Cue 1 with Orange again.
-test("record Cue stack 1 with three cues, Cue 1 at the colour palette Orange, Cue 2 at the colour palette Lime and the position palette Drums, Cue 3 at its own Red 50%, and set Cue timing: the Why view names the active cue and its palette at the start and after each press on Go and Back, and the cue with its own value shows no palette; set Chase timing: in the orders Loop, Ping-pong, Random and One time the Why view of the selected channel follows the cue at the output and its palette with no new press, also in the Fade out after Stop and after the last cue of One time, and also when an answer to the Why view comes late; record Cue stack 2 with its own Cue 1 and Cue timing, and its Cue 2 refers to Cue stack 1: after Go the Why view names the button of Cue stack 2 as the playback, and Cue stack 1, the cue of Cue stack 1 at the output and its palette, with no new press", { tag: ["@WHY-CUE-GO", "@WHY-CHASE-CUE", "@WHY-REFER-CUE"] }, async ({ page, engine: ENGINE, network, clock, recording, check }) => {
+test("record Cue stack 1 with three cues, Cue 1 at the colour palette Orange, Cue 2 at the colour palette Lime and the position palette Drums, Cue 3 at its own Red 50%, and set Cue timing: the Why view names the active cue and its palette at the start and after each press on Go and Back, and the cue with its own value shows no palette; set Chase timing: in the orders Loop, Ping-pong, Random and One time the Why view of the selected channel follows the cue at the output and its palette with no new press, with the Time unit Beats and Seconds, also in the Fade out after Stop and after the last cue of One time, and also when an answer to the Why view comes late; record Cue stack 2 with its own Cue 1 and Cue timing, and its Cue 2 refers to Cue stack 1: after Go the Why view names the button of Cue stack 2 as the playback, and Cue stack 1, the cue of Cue stack 1 at the output and its palette, with no new press", { tag: ["@WHY-CUE-GO", "@WHY-CHASE-CUE", "@WHY-REFER-CUE", "@TEMPO-LIVE", "@CHASE-BEATS"] }, async ({ page, engine: ENGINE, network, clock, recording, check }) => {
   test.slow();
   // The output of OUT-DDP to a fake DDP device, in debug mode. The output is at rest. The mark keeps the patch and the output for the checks of the frames.
   // The connection of the desk goes through a slow connection that holds no answer until the test asks for it.
@@ -917,13 +921,18 @@ test("record Cue stack 1 with three cues, Cue 1 at the colour palette Orange, Cu
   const stop = page.getByRole("region", { name: "Running", exact: true }).getByRole("button", { name: "Stop", exact: true });
   /** Advances the engine time to `at`, in whole milliseconds. */
   const advanceTo = async (at: number) => clock.advance(Math.round(at - (await clock.now())));
-  for (const { order, cues } of ORDERS) {
-    // Set the Order in the options of Cue stack 1. Cue stack 1 does not start: the output is at rest.
+  for (const { order, unit, cues } of ORDERS) {
+    // Set the Order and the Time unit in the options of Cue stack 1. Cue stack 1 does not start: the output is at rest.
     await inOptionsOfStack(page, async (options) => {
-      const radio = options.getByRole("radiogroup", { name: "Order", exact: true }).getByRole("radio", { name: order, exact: true });
-      await radio.click();
-      await expect(radio).toHaveAttribute("aria-checked", "true");
+      for (const [name, picked] of [["Order", order], ["Time unit", unit]]) {
+        const radio = options.getByRole("radiogroup", { name, exact: true }).getByRole("radio", { name: picked, exact: true });
+        expect(await radio.count(), `the options of Cue stack 1 have ${picked} in the setting ${name}`).toBe(1);
+        await radio.click();
+        await expect(radio).toHaveAttribute("aria-checked", "true");
+      }
     });
+    // In Beats, 1000 of the times of the cues is 1 beat.
+    const pace = unit === "Beats" ? TEMPO / 60 : 1;
     await expectOutput(ENGINE, debug, REST);
 
     // Start Cue stack 1 with its button. The red channel of the Strobe stays selected. In the Hold of each cue the output has the values of the cue, and the Why view names
@@ -934,11 +943,11 @@ test("record Cue stack 1 with three cues, Cue 1 at the colour palette Orange, Cu
     let cue = 1;
     for (const step of cues) {
       await useLayout(page, "Patch");
-      await advanceTo(at + READ_MS);
+      await advanceTo(at + READ_MS / pace);
       cue = step === AT_OUTPUT ? cueAt((await litAt(ENGINE)).lit) : step;
       await expectWhy(why, lines("1/81", "Strobe", cue, CHASE[cue - 1].palette));
       await expectOutput(ENGINE, debug, CHASE[cue - 1].lit);
-      at += CHASE[cue - 1].ms;
+      at += CHASE[cue - 1].ms / pace;
     }
     const before = await clock.now();
 

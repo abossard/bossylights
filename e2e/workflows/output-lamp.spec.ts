@@ -7,7 +7,7 @@ import { framePeriod, query, request, send, sent } from "../api";
 import { record, stack, toggle } from "../cue-stacks";
 import { plugWidget, type Widget } from "../widget";
 import { barOf, boxOf, expectGreen, expectLamp, expectStatusColour, LAYOUTS, toolsOf, useLayout } from "../layout";
-import { afterEmitted, afterEngine, afterFrames, afterPicture, afterRequests, settled } from "../settled";
+import { afterEmitted, afterEngine, afterPicture, afterRequests, settled } from "../settled";
 
 // OUTPUT-LAMP (FR10 monitoring, A 110): each output line has a green lamp only while the output runs.
 // It has no lamp while the output is not found, connects or reconnects, and none while the desk does not know the state (the connection to the engine is lost).
@@ -46,7 +46,7 @@ async function addOutput(page: Page, kind: "DDP" | "DMX USB Pro", address?: stri
   await setup.getByRole("button", { name: "Add output" }).click();
 }
 
-test("add a DDP output and a DMX USB Pro: only a line that runs has a green lamp, and the DMX output is the same; unplug the DMX USB Pro and its lamp goes; when the connection to the engine is lost no line has a lamp, and the lamp of the DDP output comes back with the connection; Load shows how late the DMX USB Pro is and the age of its oldest press until it is plugged in again, and then its gap; an adapter that does not answer is looked for again, and the first frame after the return has the last press; one line names each output with a fault in each layout, and no control moves when it comes or goes", { tag: ["@OUTPUT-LAMP", "@OUTPUT-WAIT", "@OUTPUT-MODEL", "@REPLUG-FRESH", "@REPLUG-ALWAYS", "@DESK-STATUS", "@FAULT-LINE", "@OUTPUT-REMOVE"] }, async ({ page, engine: ENGINE, adapters, frames, clock, clockMode, show }) => {
+test("add a DDP output and a DMX USB Pro: only a line that runs has a green lamp, and the DMX output is the same; unplug the DMX USB Pro and its lamp goes; when the connection to the engine is lost no line has a lamp, and the lamp of the DDP output comes back with the connection; Load shows how late the DMX USB Pro is and the age of its oldest press until it is plugged in again, and then its gap; an adapter that does not answer is looked for again, and the first frame after the return has the last press; one line names each output with a fault in each layout, and no control moves when it comes or goes", { tag: ["@OUTPUT-LAMP", "@OUTPUT-WAIT", "@OUTPUT-MODEL", "@REPLUG-FRESH", "@REPLUG-ALWAYS", "@DESK-STATUS", "@FAULT-LINE", "@OUTPUT-REMOVE"] }, async ({ page, engine: ENGINE, adapters, clock, clockMode, show }) => {
   const udp = createSocket("udp4");
   // The channels of each frame that the DDP device got: the bytes after the 10 bytes of the DDP header.
   const onWire: number[][] = [];

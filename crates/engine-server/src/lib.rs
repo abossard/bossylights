@@ -68,9 +68,9 @@ use engine_core::health::HealthSample;
 use engine_core::{
     Button, ChannelLevel, ChannelNumbers, ColourPalette, Command, Cue, Definition, ExecuteControl,
     GroupMaster, Grouped, HeldLight, Kind, LookChaseOrder, LookColour, LookFadeOut, LookPriority,
-    LookSoloGroup, LookSpeed, LookTiming, OutputNumber, PageSize, Patched, Play, PlayState,
-    Position, PositionPalette, Project, ProjectOutput, Real, Refusal, Rgb, SavedLook, ShowFile,
-    Status, StoredLayout, Text,
+    LookSoloGroup, LookSpeed, LookTimeUnit, LookTiming, OutputNumber, PageSize, Patched, Play,
+    PlayState, Position, PositionPalette, Project, ProjectOutput, Real, Refusal, Rgb, SavedLook,
+    ShowFile, Status, StoredLayout, Text,
 };
 use library::Shelf;
 use looks::Looks;
@@ -483,6 +483,7 @@ struct Picture {
     chase_orders: Arc<[LookChaseOrder]>,
     timings: Arc<[LookTiming]>,
     speeds: Arc<[LookSpeed]>,
+    time_units: Arc<[LookTimeUnit]>,
     colours: Arc<[LookColour]>,
     default_fade_out: Real,
     layouts: Arc<[StoredLayout]>,
@@ -563,6 +564,11 @@ impl Picture {
                 moment
                     .speeds
                     .get_or_init(|| moment.looks.speeds().collect()),
+            ),
+            time_units: Arc::clone(
+                moment
+                    .time_units
+                    .get_or_init(|| moment.looks.time_units().collect()),
             ),
             colours: Arc::clone(
                 moment
@@ -683,6 +689,7 @@ struct Moment {
     chase_orders: OnceLock<Arc<[LookChaseOrder]>>,
     timings: OnceLock<Arc<[LookTiming]>>,
     speeds: OnceLock<Arc<[LookSpeed]>>,
+    time_units: OnceLock<Arc<[LookTimeUnit]>>,
     colours: OnceLock<Arc<[LookColour]>>,
     layouts: OnceLock<Arc<[StoredLayout]>>,
     /// What the grabs hold, from the front's book.
@@ -755,6 +762,7 @@ impl Moment {
             chase_orders: OnceLock::new(),
             timings: OnceLock::new(),
             speeds: OnceLock::new(),
+            time_units: OnceLock::new(),
             colours: OnceLock::new(),
             layouts: OnceLock::new(),
             held: sender.held_lights().into_iter().map(Held::from).collect(),
@@ -1995,8 +2003,8 @@ fn shown_cue<'a>(picture: &'a Picture, play: &Play) -> Option<(u16, u16, &'a Cue
         return None;
     }
     let since = match play.state {
-        PlayState::Playing => Some(picture.snapshot.now().saturating_sub(play.begun)),
-        PlayState::FadingOut { since, .. } => Some(since.saturating_sub(play.begun)),
+        PlayState::Playing => Some(picture.snapshot.sample_since(play)),
+        PlayState::FadingOut { at, .. } => Some(at),
         PlayState::Kept | PlayState::Waiting { .. } => None,
     };
     let plan = picture.source.upgrade()?.plan(play.look).ok()?;
@@ -2784,6 +2792,7 @@ fn picture(
         chase_orders: &now.chase_orders,
         timings: &now.timings,
         speeds: &now.speeds,
+        time_units: &now.time_units,
         colours: &now.colours,
         default_fade_out: now.default_fade_out,
         layouts: &now.layouts,
@@ -2987,6 +2996,7 @@ fn changed(
     let chase_orders = new_looks.then_some(now.chase_orders.as_ref());
     let timings = new_looks.then_some(now.timings.as_ref());
     let speeds = new_looks.then_some(now.speeds.as_ref());
+    let time_units = new_looks.then_some(now.time_units.as_ref());
     let colours = new_looks.then_some(now.colours.as_ref());
     let default_fade_out = new_looks.then_some(now.default_fade_out);
     let layouts = new_looks.then_some(now.layouts.as_ref());
@@ -3017,6 +3027,7 @@ fn changed(
         chase_orders,
         timings,
         speeds,
+        time_units,
         colours,
         default_fade_out,
         layouts,

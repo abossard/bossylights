@@ -15,6 +15,8 @@ export type OpenSong = Extract<Reply, { Picture: unknown }>["Picture"]["open_son
 
 /** The Speed of one saved cue stack (A 132). */
 export type LookSpeed = Extract<Reply, { Picture: unknown }>["Picture"]["speeds"][number];
+/** The Time unit of one saved cue stack (CHASE-BEATS). */
+export type LookTimeUnit = Extract<Reply, { Picture: unknown }>["Picture"]["time_units"][number];
 
 /** The colour of one saved cue stack that has one (A 242): `set` when the operator chose it, else it comes from Cue 1. */
 export type LookColour = Extract<Reply, { Picture: unknown }>["Picture"]["colours"][number];
@@ -62,6 +64,8 @@ export interface Picture {
   timings: LookTiming[];
   /** The Speed of each saved cue stack (A 132). */
   speeds: LookSpeed[];
+  /** The Time unit of each saved cue stack (CHASE-BEATS). */
+  time_units: LookTimeUnit[];
   /** The colour of each saved cue stack that has one (A 242). */
   colours: LookColour[];
   /** The Default Fade out: the Fade out of each new cue stack, in seconds. */
@@ -217,6 +221,10 @@ const isTimings = (timings: unknown): boolean =>
 const isSpeeds = (speeds: unknown): boolean =>
   Array.isArray(speeds) && speeds.every((each) => isObject(each) && Number.isSafeInteger(each.look) && (each.speed === "Half" || each.speed === "Normal" || each.speed === "Double"));
 
+/** The options of a cue stack read its Time unit. */
+const isTimeUnits = (units: unknown): boolean =>
+  Array.isArray(units) && units.every((each) => isObject(each) && Number.isSafeInteger(each.look) && (each.unit === "Seconds" || each.unit === "Beats"));
+
 /** Execute and Running read the colour of a cue stack, and its options read whether the operator chose it. */
 const isColours = (colours: unknown): boolean =>
   Array.isArray(colours) && colours.every((each) => isObject(each) && Number.isSafeInteger(each.look) && isRgb(each.colour) && typeof each.set === "boolean");
@@ -233,6 +241,7 @@ const EXECUTE = {
   chase_orders: isChaseOrders,
   timings: isTimings,
   speeds: isSpeeds,
+  time_units: isTimeUnits,
   colours: isColours,
   default_fade_out: (seconds: unknown): boolean => typeof seconds === "number",
 } satisfies Partial<Record<keyof Picture, (value: unknown) => boolean>>;
@@ -394,6 +403,7 @@ const isClock = (clock: unknown): boolean =>
   typeof clock.beat_offset === "number" &&
   Number.isInteger(clock.beat_offset) &&
   typeof clock.start_on_audio === "boolean" &&
+  typeof clock.no_beat === "boolean" &&
   typeof clock.beat === "number" &&
   Number.isFinite(clock.beat) &&
   (clock.bpm_range === "From72To144" || clock.bpm_range === "From100To200");
@@ -556,7 +566,7 @@ const isChannel = (value: unknown): boolean => isObject(value) && positive(value
 
 /** The picture before the first `Picture`: no part has a value. A part that is bad in the first `Picture` keeps its value here (A 113). The Grand Master is at full, as the bar shows it with no picture. */
 const blank = (library: Library): Picture => ({
-  state: { frame: 0, blackout: false, blackout_hold: { latched: false, holders: 0 }, master: 255, outputs: [], plays: [], clock: { bpm: 124, feed: 124, source: "Feed", selected: "Number", beat_offset: 0, start_on_audio: false, bpm_range: "From72To144", beat: 0, elapsed: 0 } },
+  state: { frame: 0, blackout: false, blackout_hold: { latched: false, holders: 0 }, master: 255, outputs: [], plays: [], clock: { bpm: 124, feed: 124, source: "Feed", selected: "Number", beat_offset: 0, no_beat: false, start_on_audio: false, bpm_range: "From72To144", beat: 0, elapsed: 0 } },
   project: { outputs: [] },
   show: undefined,
   library,
@@ -573,6 +583,7 @@ const blank = (library: Library): Picture => ({
   chase_orders: [],
   timings: [],
   speeds: [],
+  time_units: [],
   colours: [],
   default_fade_out: 0,
   layouts: [],

@@ -9,7 +9,7 @@ use crate::*;
 use engine_core::health::lateness_is_under_target;
 use engine_core::{
     AtPress, ChannelSet, CueRow, Elapsed, Fade, FadeStart, GRABS, GrabChange, GrabEntry,
-    GrabStarts, Grabs, Leaves, Offers, Play, Progress, ROWS,
+    GrabStarts, Grabs, Leaves, Offers, Play, Progress, ROWS, Since,
 };
 use measure::Times;
 use rig::{FieldPlan, Words};
@@ -50,9 +50,9 @@ pub(crate) struct Ticker {
     table: FieldPlan,
     /// Each play's plan, by slot, beside `State::plays`.
     plans: [Option<Version>; PLAYS],
-    /// The moment each kept play froze at, by slot, and how far it was into its Fade in:
+    /// The moment each kept play froze at, by slot, and the time and the beats since its start:
     /// sampled there every frame.
-    frozen: [Option<(Elapsed, Duration)>; PLAYS],
+    frozen: [Option<(Elapsed, Since)>; PLAYS],
     /// The stop that waits for the launch of a play, by the slot of the play that stops: the
     /// play that launches, and how the other play stops (A 134).
     stops_on_launch: [Option<(PlayId, Stop)>; PLAYS],
@@ -691,8 +691,8 @@ impl Ticker {
         }
     }
 
-    /// Cross waiting launches, once ends, the ends of One time and the ends of Fade outs
-    /// before the next FIFO event. Under `Reveal` a once-use ends with nothing kept. The last sample a kept
+    /// Cross waiting launches, once ends, the ends of One time, the ends of Fade outs and the
+    /// starts of cues before the next FIFO event. Under `Reveal` a once-use ends with nothing kept. The last sample a kept
     /// once-use (under `Stay`) holds is its left limit, regardless of how late this wake is.
     fn settle(&mut self, at: Duration) {
         self.apply(EngineCommand::Settle { at });
@@ -701,7 +701,7 @@ impl Ticker {
             let Some(play) = self.state.play_at(slot) else {
                 continue;
             };
-            if let PlayState::FadingOut { since, time } = play.state
+            if let PlayState::FadingOut { since, time, .. } = play.state
                 && self.state.since(since) >= time
             {
                 self.ended(play.play);
@@ -718,7 +718,8 @@ impl Ticker {
                 }
             } else if play.state == PlayState::Playing
                 && let Some(Some(version)) = self.plans.get(slot)
-                && let Some(time) = version.plan.ended(self.state.since(play.begun))
+                && version.plan.ends()
+                && let Some(time) = version.plan.ended(self.state.sample_since(&play))
             {
                 // a cue stack with the order One time stops as Stop stops it (A 52)
                 match stops(self.state.rules) {
@@ -726,6 +727,14 @@ impl Ticker {
                     End::Remove if time.is_zero() => self.ended(play.play),
                     End::Remove => self.fade_out(play.play, time),
                 }
+            } else if play.state == PlayState::Playing
+                && let Some(Some(version)) = self.plans.get(slot)
+                && let Some(starts) = version
+                    .plan
+                    .cue_starts(play.steps, self.state.sample_since(&play))
+                    .filter(|starts| *starts != play.steps.starts)
+            {
+                self.state = self.state.with_cue_starts(play.play, starts);
             }
         }
     }
@@ -1355,7 +1364,7 @@ impl Ticker {
             for play in state.sounding_plays() {
                 let slot = play.play.slot();
                 let began = (runs && play.song).then(Instant::now);
-                // the moment it samples, the time since its start, and its Fade out
+                // the moment it samples, the time and the beats since its start, and its Fade out
                 let at = match play.state {
                     PlayState::Kept => frozen
                         .get(slot)
@@ -1367,9 +1376,9 @@ impl Ticker {
                         state.sample_since(&play),
                         None,
                     )),
-                    PlayState::FadingOut { since, time } => Some((
+                    PlayState::FadingOut { since, time, at } => Some((
                         state.elapsed_since(play.start),
-                        since.saturating_sub(play.begun),
+                        at,
                         Some(Progress {
                             elapsed: state.since(since),
                             time,

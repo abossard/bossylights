@@ -70,16 +70,16 @@ pub use song::{OpenSong, Song};
 use engine_core::{
     Button, ChannelLevel, ChannelNumbers, ColourPalette, Command, ExecuteControl, GrabId,
     GroupMaster, Grouped, HeldLight, Levels, LookChaseOrder, LookColour, LookFadeOut, LookPriority,
-    LookSoloGroup, LookSpeed, LookTiming, OutputNumber, PageSize, Patched, PlayId, PositionPalette,
-    Project, Property, Real, RecordOption, Refusal, SavedLook, ShowFile, State, StoredLayout, Text,
-    Unopened,
+    LookSoloGroup, LookSpeed, LookTimeUnit, LookTiming, OutputNumber, PageSize, Patched, PlayId,
+    PositionPalette, Project, Property, Real, RecordOption, Refusal, SavedLook, ShowFile, State,
+    StoredLayout, Text, Unopened,
 };
 use measure::Summary;
 use serde::{Deserialize, Serialize};
 /// The version of this API. `GET /version` answers it as text. A client that speaks
 /// another version does not talk to the engine. Raise it with every change a client of
 /// the old version would get wrong.
-pub const API_VERSION: u16 = 59;
+pub const API_VERSION: u16 = 60;
 
 /// The lock file of the engine on `port`, to join to the home folder of the user. The engine
 /// holds the lock for as long as its process runs, so a client on this machine can wait for
@@ -285,6 +285,9 @@ pub enum Reply<'a> {
         /// The Speed of each saved cue stack, by look (A 132).
         #[cfg_attr(feature = "ts", ts(inline))]
         speeds: &'a [LookSpeed],
+        /// The Time unit of each saved cue stack, by look (CHASE-BEATS).
+        #[cfg_attr(feature = "ts", ts(inline))]
+        time_units: &'a [LookTimeUnit],
         /// The colour of each saved cue stack that has one, by look (A 242).
         #[cfg_attr(feature = "ts", ts(inline))]
         colours: &'a [LookColour],
@@ -387,6 +390,10 @@ pub enum Reply<'a> {
         /// else `None` (A 132).
         #[cfg_attr(feature = "ts", ts(inline))]
         speeds: Option<&'a [LookSpeed]>,
+        /// The Time unit of each saved cue stack when the looks changed since the last message,
+        /// else `None` (CHASE-BEATS).
+        #[cfg_attr(feature = "ts", ts(inline))]
+        time_units: Option<&'a [LookTimeUnit]>,
         /// The colour of each saved cue stack that has one when the looks changed since the
         /// last message, else `None` (A 242).
         #[cfg_attr(feature = "ts", ts(inline))]
