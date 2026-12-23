@@ -83,6 +83,14 @@ pub enum LookCommand {
         target: crate::Target,
         property: crate::Property,
     },
+    /// The values that the programmer holds on the raw channels `channels` of the fixture
+    /// `fixture`, as channel values of the cue `cue` of the cue stack `look` (UPDATE-ADD).
+    UpdateCueChannels {
+        look: u16,
+        cue: u16,
+        fixture: u16,
+        channels: crate::ChannelRuns,
+    },
     /// The stores that follow are one Update, until `KeepUpdate` (UPDATE-UNDO).
     BeginUpdate,
     /// The stores since `BeginUpdate` are one change that `UndoUpdate` takes back.

@@ -306,7 +306,7 @@ async function recordInto(page: Page, engine: string, debug: Locator, n: number)
   const options = await optionsOf(page, "Cue stack 1");
   const before = CUES.slice(0, n - 1).map(() => NEW_CUE);
   await expectCues(options, before);
-  await options.getByRole("button", { name: "Record", exact: true }).click();
+  await options.getByRole("button", { name: `Record Cue ${n}`, exact: true }).click();
   await expectCues(options, [...before, NEW_CUE]);
   await useLayout(page, "Programmer");
   await expect(fixtureOf(page, "Mover")).toHaveAttribute("aria-pressed", "false");
@@ -800,7 +800,7 @@ async function nestedThroughEdits(page: Page, desk: Desk, debug: Locator, device
     }
     const options = await optionsOf(page, "Cue stack 1");
     await to(4.5);
-    await options.getByRole("button", { name: "Record", exact: true }).click();
+    await options.getByRole("button", { name: "Record Cue 4", exact: true }).click();
     await expectEdited(options, [0, 1, 2, RECORDED]);
     await to(6);
     await moveCue(options, 2, "Later", [0, 2, 1, RECORDED]);
@@ -967,7 +967,7 @@ const addsCues: Edits = async (options, to) => {
   await faderTo(programmerOf(page), "Blue", 100);
   await useLayout(page, "Show");
   await to(5.2);
-  await options.getByRole("button", { name: "Record", exact: true }).click();
+  await options.getByRole("button", { name: `Record Cue ${CUES.length + 1}`, exact: true }).click();
   await expectCues(options, [...CUES, NEW_CUE]);
   await to(6.2);
   await options.getByRole("combobox", { name: /^Refer to cue stack/ }).click();

@@ -83,7 +83,7 @@ async function setField(page: Page, label: string, value: number) {
   await expect(field).toHaveValue(String(value));
 }
 
-/** Presses the cell at `column` and `row` of `grid`: it selects `fixture`. Then sets the intensity to `percent`. A value was set before, so the press starts a new selection. */
+/** Presses the cell at `column` and `row` of `grid`: it selects `fixture`. Then sets the intensity to `percent`. A value was set before, or no fixture is selected, so the press selects this fixture only. */
 async function cellTo(page: Page, grid: Locator, column: number, row: number, fixture: string, percent: number) {
   await useLayout(page, "Programmer");
   await cellOf(grid, column, row).click();
@@ -121,7 +121,7 @@ async function stageGrid(page: Page, engine: string) {
 // Stage is a list: the Mover on column 1 and the UV wash on column 2. A press on a cell and an intensity give the value at its fixture only.
 // The operator sets 3 columns and 2 rows and moves the Mover to column 3, row 2: a press on that cell gives the value at the Mover.
 // A second group, Front, of the UV wash and then the Mover, is a new list in that order. A new engine opens the show file: it keeps both grids.
-test("store the Mover and the UV wash as the group Stage: the group button and the intensity give the value at each fixture; arrange Stage as a grid of 3 columns and 2 rows: a press on a cell gives the value at its fixture, also after the desk opens the show file again", { tag: ["@GROUP-MAKE", "@GROUP-GRID-LAYOUT", "@OUTPUT-LAMP"] }, async ({ page, engine: ENGINE, show, openShow }, testInfo) => {
+test("store the Mover and the UV wash as the group Stage: the group button and the intensity give the value at each fixture; arrange Stage as a grid of 3 columns and 2 rows: a press on a cell gives the value at its fixture, also after the desk opens the show file again", { tag: ["@GROUP-MAKE", "@GROUP-GRID-LAYOUT", "@OUTPUT-LAMP", "@PROGRAMMER-FLOW", "@STORE-REPLACES"] }, async ({ page, engine: ENGINE, show, openShow }, testInfo) => {
   const udp = createSocket("udp4");
   await new Promise<void>((bound) => udp.bind(0, "127.0.0.1", bound));
   const to = `127.0.0.1:${udp.address().port}`;
@@ -236,6 +236,29 @@ test("store the Mover and the UV wash as the group Stage: the group button and t
     await useLayout(page, "Programmer");
     await toggle(front, true);
     await expectGrid(page, SECOND, [["UV wash", "Mover"]]);
+
+    // STORE-REPLACES: the Ball joins the UV wash and the Mover in the selection. The button says that it replaces Stage, which no cue uses. The UV wash and the Mover keep their cells,
+    // and the Ball gets the first free cell. The same fixtures on Front, which has no free cell: the Ball gets a new row. A store that works clears the name, and it does not change the output.
+    const stored = await levels(AGAIN);
+    await toggle(programmer.getByRole("button", { name: "Ball", exact: true }), true);
+    for (const [name, rows] of [
+      [GROUP, [["Ball", "UV wash", null], [null, null, "Mover"]]],
+      [SECOND, [["UV wash", "Mover"], ["Ball", null]]],
+    ] as const) {
+      await programmer.getByLabel("Group name", { exact: true }).fill(name);
+      const replace = programmer.getByRole("button", { name: `Replace ${name}, in no cue`, exact: true });
+      await expect(replace, "the button says what it replaces and that no cue uses it").toHaveCount(1);
+      await replace.click();
+      await expect(programmer.getByRole("alert")).toHaveCount(0);
+      await expect(programmer.getByLabel("Group name", { exact: true })).toHaveValue("");
+      await toggle(programmer.getByRole("button", { name, exact: true }), true);
+      await expectGrid(page, name, rows.map((row) => [...row]));
+    }
+    await afterEngine(() => levels(AGAIN)).toEqual(stored);
+    // A second press on the button of Front clears the selection, and the grid of Front stays. The cell of the Ball gives its intensity, and the Mover keeps the 0 and the UV wash the 128 of before.
+    await toggle(front, false);
+    await cellTo(page, programmer.getByRole("grid", { name: SECOND, exact: true }), 1, 2, "Ball", 100);
+    await afterEngine(() => levels(AGAIN)).toEqual({ ...stored, lit: stored.lit + 1 });
   } finally {
     udp.close();
   }

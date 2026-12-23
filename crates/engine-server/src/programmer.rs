@@ -12,7 +12,7 @@
 use crate::Picture;
 use engine_core::{
     ADDRESSES, ChannelNumbers, ChannelRuns, Command, Grouped, HeldLight, Levels, Member, Members,
-    Patched, Position, Rgb, Target, Text, Value,
+    NameChange, Patched, Position, Rgb, Target, Text, Value,
 };
 use rig::Patch;
 use wire::{Attribute, Band, Control, Linear, Ring, Select, Sense};
@@ -125,16 +125,20 @@ impl Programmer {
     }
 
     /// The programmer after the edit `command`, which gave the show `patch`. A new cue has the
-    /// values, so the selection ends. A selected group has its fixtures of now, and when it is
-    /// gone they stay selected. A fixture that is gone leaves the selection.
+    /// values, so the selection ends. A selected group has its name and its fixtures of now, and
+    /// when it is gone they stay selected. A fixture that is gone leaves the selection.
     pub fn follow(&self, command: &Command, patch: &Patch) -> Self {
         if matches!(command, Command::Record | Command::RecordCue { .. }) {
             return self.with(self.attribute, Selection::default(), self.channel, patch);
         }
         let before = &self.selection;
-        let group = before
-            .group
-            .and_then(|group| Selection::of_group(group, patch));
+        let group = if let Command::RenameGroup { from, to } = *command {
+            let renamed = NameChange::GroupRenamed { from, to };
+            before.group.and_then(|group| renamed.group(group))
+        } else {
+            before.group
+        };
+        let group = group.and_then(|group| Selection::of_group(group, patch));
         let selection = Selection {
             applied: before.applied,
             ..group.unwrap_or_else(|| Selection::of(before.fixtures.clone(), patch))

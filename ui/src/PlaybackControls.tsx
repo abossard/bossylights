@@ -2,10 +2,10 @@ import { createEffect, createMemo, createSignal, For, on, onCleanup, onMount, Sh
 import { blackoutGesture, pressUp, shownValue, targetStep, type BlackoutGesture, type PressEvent, type Target } from "./kit/machines";
 import { ENGINE_GONE } from "./kit/situations";
 import type { Engine } from "./engine";
-import type { Command, MappingAction, Reply } from "./engine-api";
+import type { Command, MappingAction, Play, Reply } from "./engine-api";
 import { learnText, masterName } from "./mapping";
-import { Button, Fader, named, offWith, Picker } from "./kit/index";
-import { type Place, unreadIn, unreadText } from "./picture";
+import { Button, Fader, named, offWith, Picker, type Off } from "./kit/index";
+import { type Picture, type Place, unreadIn, unreadText } from "./picture";
 
 export interface ConnectedControl {
   engine: Engine;
@@ -31,6 +31,16 @@ export const masterLevel = (percent: number): number => Math.round((percent * 25
 /** The percent that a master fader shows for the byte that the engine reports. */
 export const masterPercent = (level: number): number => Math.round((level * 100) / 255);
 
+/** A play runs until it stops: a play in its Fade out is stopped for the operator (A 40). */
+export const runsNow = (play: Play): boolean => !(typeof play.state === "object" && "FadingOut" in play.state);
+
+/** Stops each play of the cue stack `look` that runs, with its Fade out. It gives the reason of the first refusal, or an empty text. */
+export async function stopStack(engine: Engine, look: number): Promise<string> {
+  const running = (engine.picture()?.state.plays ?? []).filter((play) => play.look === look && runsNow(play));
+  const replies = await Promise.all(running.map((play) => engine.command({ StopLook: { play: play.play } })));
+  return replies.map(commandError).find((why) => why !== undefined) ?? "";
+}
+
 /** The next press can use an unanswered command. The first picture after its reply restores the engine as its input. */
 export function inputTarget<T>(props: ConnectedControl) {
   let target: Target<T> = { sent: 0 };
@@ -48,6 +58,41 @@ export function inputTarget<T>(props: ConnectedControl) {
     },
   };
 }
+
+/**
+ * A button that does its work at the second press. After the first press it shows `again`, with `says` under it, and a press on another place cancels it. With no `again` the first press does the work.
+ * The button is on its own line, so the second press at the same place lands on it. `onAsk` comes with the first press, for a refusal from before that goes then.
+ */
+export function SecondPress(props: { label: string; again: string | undefined; says?: string | undefined; colour?: "danger"; size?: "small"; off: Off | undefined; onAsk?: () => void; onPress: () => void }) {
+  const [armed, setArmed] = createSignal(false);
+  let button: HTMLElement | undefined;
+  // When the button asks for another thing, the next press on it is a first press. A new picture with the same text cancels nothing.
+  const again = createMemo(() => props.again);
+  createEffect(on(again, () => setArmed(false), { defer: true }));
+  // A click, not a pointer down: the button gets smaller, and a button beside it must not move away before the pointer comes up.
+  const cancel = ({ target }: MouseEvent) => {
+    if (!(target instanceof Node && button?.contains(target))) setArmed(false);
+  };
+  document.addEventListener("click", cancel, true);
+  onCleanup(() => document.removeEventListener("click", cancel, true));
+  const press = () => {
+    const asks = !armed() && Boolean(again());
+    setArmed(asks);
+    if (!asks) return props.onPress();
+    props.onAsk?.();
+    // The button is larger now: its view scrolls when `says` is below its edge. The button then still covers the place of the first press.
+    button?.scrollIntoView({ block: "nearest" });
+  };
+  return (
+    <div data-asks ref={(element) => (button = element)}>
+      <Button {...(props.colour && { colour: props.colour })} {...(props.size && { size: props.size })} label={(armed() && again()) || props.label} {...(armed() && props.says && { sub: props.says })} {...offWith(props.off)} onPress={press} />
+    </div>
+  );
+}
+
+/** What the first press on a Remove says when the group master of `group` goes and is below 100%. */
+export const backToFull = (group: string, picture: Picture | undefined): string | undefined =>
+  picture?.group_masters.some((master) => master.group === group && master.level < 255) ? `${group} goes back to 100%` : undefined;
 
 /** Each control keeps the engine's refusal visible until the next press on that control. */
 export function commandFeedback(props: ConnectedControl) {
@@ -76,6 +121,9 @@ export const NO_CHANGE = "No change to undo";
 /** Why the only cue of a cue stack cannot go (CUE-REMOVE). */
 export const LAST_CUE = "Use Remove in Execute for the full cue stack.";
 
+/** Why the desk refuses a change or a removal while Lock is on (A 36). */
+export const LOCKED = "Execute is locked.";
+
 export function commandError(reply: Reply | undefined): string | undefined {
   if (!reply) return "The engine disconnected before answering.";
   if (reply === "Stopping") return "The engine is stopping.";
@@ -89,6 +137,8 @@ export function commandError(reply: Reply | undefined): string | undefined {
   if (reason === "EmptyProgrammer") return "The programmer holds no value.";
   if (reason === "NothingToUndo") return NO_CHANGE;
   if (reason === "LastCue") return LAST_CUE;
+  if (reason === "Locked") return LOCKED;
+  if (reason === "InvalidName") return "Type a name that is not in use.";
   if (typeof reason === "object" && "TooManyEntries" in reason) return "The programmer holds too many different values for one cue.";
   if (typeof reason === "object" && "TooManyGroupMasters" in reason) return `The desk has at most ${reason.TooManyGroupMasters.most} group masters.`;
   if (typeof reason === "object" && "TooManyXyPads" in reason) return `Execute has at most ${reason.TooManyXyPads.most} XY pads.`;
@@ -182,8 +232,8 @@ export function MasterFader(props: ConnectedControl & { label: string; learn: Ma
   );
 }
 
-/** The picked group belongs to this window. A group that is no longer in the picture is not picked. */
-function AddGroupMaster(props: ConnectedControl) {
+/** Adds or removes the group master of the picked group (MASTER-REMOVE). The picked group belongs to this window. A group that is no longer in the picture is not picked. */
+function GroupMasterOf(props: ConnectedControl) {
   const feedback = commandFeedback(props);
   const [picked, setPicked] = createSignal("");
   const groups = createMemo(() => (props.engine.picture()?.groups ?? []).map((group) => group.name), [], {
@@ -191,9 +241,10 @@ function AddGroupMaster(props: ConnectedControl) {
   });
   const options = createMemo(() => named(groups()));
   const group = () => (groups().includes(picked()) ? picked() : "");
+  const mastered = () => props.engine.picture()?.group_masters.some((master) => master.group === group()) ?? false;
   const off = () => {
     if (group() === "") return "Select a group.";
-    if (props.engine.picture()?.group_masters.some((master) => master.group === group())) return "This group has a group master.";
+    if (mastered()) return "This group has a group master.";
     return props.engine.ready() ? undefined : ENGINE_GONE;
   };
   return (
@@ -203,6 +254,14 @@ function AddGroupMaster(props: ConnectedControl) {
         feedback.clear();
         void feedback.send({ AddGroupMaster: { group: group() } });
       }} />
+      <Show when={mastered()}>
+        <SecondPress colour="danger" label="Remove group master" again={`Press again to remove ${masterName(group())}`} says={backToFull(group(), props.engine.picture())} off={props.engine.ready() ? undefined : ENGINE_GONE}
+          onAsk={feedback.clear}
+          onPress={() => {
+            feedback.clear();
+            void feedback.send({ RemoveGroupMaster: { group: group() } });
+          }} />
+      </Show>
       <Show when={feedback.reason()}>{(reason) => <p class="refusal" role="alert">{reason()}</p>}</Show>
     </div>
   );
@@ -224,7 +283,7 @@ export function PlaybackControls(props: { engine: Engine }) {
           )}
         </For>
       </div>
-      <AddGroupMaster engine={props.engine} session={session} />
+      <GroupMasterOf engine={props.engine} session={session} />
       <Unread engine={props.engine} place="Masters" />
     </section>
   );

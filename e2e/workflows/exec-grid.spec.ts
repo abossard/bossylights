@@ -13,7 +13,7 @@ import { launchpad, LEDS, lowerKey, padAt, RED, rightKey, SHIFT, WHITE, type Con
 import { faderTo } from "../cue-stacks";
 import type { Network } from "../ddp";
 import type { Frame } from "../frames";
-import { barControls, barOf, boxOf, cellControlsOf, channelOf, checkLayout, coloursOf, expectDeskEdge, expectRings, expectUnderFinger, inStrip, isAt, openTempo, PAPER_FILL, pressInPlace, pressOn, programmerOf, putControl, putTapTempo, type Rgba, showFader, tempoControlsOf, tempoOf, toolsOf, useLayout } from "../layout";
+import { barControls, barOf, boxOf, cellControlsOf, channelOf, checkLayout, coloursOf, expectDeskEdge, expectPinkFill, expectRings, expectUnderFinger, inStrip, isAt, openTempo, PAPER_FILL, pressInPlace, pressOn, programmerOf, putControl, putTapTempo, type Rgba, showFader, tempoControlsOf, tempoOf, toolsOf, useLayout } from "../layout";
 import { readRecording } from "../virtualdj";
 import { afterEmitted, afterEngine, afterFile, afterFrames, afterPicture, afterTransitions, failsAtNextPicture, loadedAgain, settled } from "../settled";
 import { openTrace } from "../trace";
@@ -2531,7 +2531,7 @@ test("The Cue stack options have the field Name: a new name shows in the cell, i
   await intensityTo(page, 40);
   await expectOutput(engine, debug, UV_40);
   const recording = await optionsOfButton(execute, "Cue stack 1");
-  await recording.getByRole("button", { name: "Record", exact: true }).click();
+  await recording.getByRole("button", { name: "Record Cue 2", exact: true }).click();
   await expect(recording.getByRole("group", { name: "Cue 2", exact: true })).toBeVisible();
   await choose(recording, "Timing", "Cue timing");
   await expectChoice(recording, "Timing", ["Chase timing", "Cue timing"], "Cue timing");
@@ -3728,6 +3728,7 @@ async function settingsOf(page: Page, mapping: string) {
 //   After the return each mapping has its LED and works, and a fader needs the pickup again. The fader 4 is at its end stop at the bottom: its first messages are 1 and 2, and it starts Cue stack 2.
 // - Page: a mapping has the name on the tab of its page: Page 4 has the name Strobes. The operator takes Page 3 out on the screen while the controller shows it: its mapping goes, and Strobes, now the third page, shows on the desk and on the controller.
 //   The mapping of Strobes still shows Strobes, and the fader 1 of the controller plays its Cue stack 2. When another desk takes a page out while Learn waits with a page, Learn waits no more, and the next press makes no mapping.
+//   When another desk gives a group a new name while Learn waits with its group master, Learn waits no more. The mapping that the group master has follows the new name.
 // - One control has one mapping without Shift and one with Shift: a new one replaces the old one. A mapping follows the new name of its layout, and it goes with its layout, its cue stack or its group.
 // - Lock: the desk refuses Learn and Remove, and the mappings work. A press on a pad plays its cue stack, also when Learn waits for a control.
 // - A picked control goes when Learn goes off, when Arrange or a tool of Execute goes on, which ends Learn, and when the page loads again: the next press on a pad plays its cue stack.
@@ -3934,6 +3935,13 @@ test("Learn gives a control of the APC mini mk2 a function: a layout button, a c
   await expectBlackout(engine, false, 0, MOVER_RED);
   await learnOn(cellOf(grid, 1, 1).getByRole("slider", { name: "Cue stack 2", exact: true }), "Cue stack 2 on Fader 4", () => controller.move(4, 0));
   await learnOn(cellOf(grid, 3, 1).getByRole("slider", { name: "Group master of UV", exact: true }), "Group master of UV on Fader 5", () => controller.move(5, 0));
+  // Learn waits with the group master of UV, and another desk gives UV the name Wash and then UV again.
+  await cellOf(grid, 3, 1).getByRole("slider", { name: "Group master of UV", exact: true }).click();
+  await expect(region.getByRole("status")).toContainText("Group master of UV");
+  await accepted({ RenameGroup: { from: "UV", to: "Wash" } });
+  await expect(region.getByRole("status")).toHaveText("Press a control on the screen.");
+  await expect(mappingOf(page, "Group master of Wash on Fader 5")).toHaveCount(1);
+  await accepted({ RenameGroup: { from: "Wash", to: "UV" } });
   await expectLeds(controller, page2(RED_RUNS, { [pad5]: BLUE_RUNS, [below8]: "on" }), "Page 2 shows, and the button 8 below shows it");
   await expectHeld(engine, MOVER_RED);
 
@@ -4649,12 +4657,14 @@ const SPOT: Command = { Patch: { name: "Spot", maker: "American DJ", model: "Foc
 // The ring on the screen marks the fader of the last change on the controller, also the Grand Master, and the next press on the controller clears it. A position from 0 to 127 is a level from 0 to 255: 64 is 129, which is 51%.
 // The buttons of the Fixture selection are the fixtures: 1 Mover, 3 UV wash, 6 LED Matrix line 1, and with Shift 2 Spot.
 // - Intensity: the fader 1 is at 50% and the Mover at 0%, so the guide shows and the output stays. From 0% the fader has the intensity.
+//   Release lets go of the value while the fader is in the hand. The fader that moves on shows the guide, and from 0% it has the intensity again.
 // - FX and Palettes have no linear value: the fader 1 does nothing. The Grand Master at 50% gives half of the intensity. Back in Intensity, the fader 1 needs the pickup again.
 // - Colour: Green moves, and Red and Blue stay. Red and Green come in one write, and both arrive. After the pad of white, the fader 3 does nothing until it gets to the 100% of Blue.
 // - Position: Pan, then Tilt. Each one keeps the other.
 // - Beam: the speed of pan and tilt of the Mover goes from fast at 0 to slow at 255, so a fader at 0% sends 255. Its strobe has the values 10 to 250. The fader 1 of the Spot is its zoom.
 // - Channels: the screen shows the page 2, so the fader 1 is the channel 13. A second window opens and shows the page 2 too. The Mover and the UV wash are selected, and the value goes only to the Mover, as the first selected fixture.
-//   Then no window is open. The next press on the UV wash selects only it, with its first page, so the fader 1 is its channel 1.
+//   Then no window is open. Record puts each value in a new cue stack. The next press on the UV wash selects only it, with its first page, so the fader 1 is its channel 1.
+// - Update: no cue controls the value of the UV wash, so the operator adds it to the cue of Record. Release with no selection lets go of it, and the output stays.
 test("While the layout Programmer shows, the faders 1 to 8 of the APC mini mk2 set the values of the attribute that shows at the DMX output, with the pickup and the guide: the intensity, red, green and blue, pan and tilt, the zoom, the speeds and the channels of the page on the screen. The ring on the screen marks the fader of the last change, and the fader 9 is the Grand Master", { tag: ["@APC-MINI", "@APC-PROGRAMMER"] }, async ({ page, engine, network, frames, midi }) => {
   const { device } = await openForController(page, engine, network, 5);
   expect(await send(engine, SPOT)).toEqual({ Patched: { fixture: expect.any(Number) } });
@@ -4721,6 +4731,18 @@ test("While the layout Programmer shows, the faders 1 to 8 of the APC mini mk2 s
   await expect(slider("Intensity")).toHaveAttribute("aria-valuenow", "51");
   await expectRings(page, [], "after a press on an attribute");
   controller.move(1, 20);
+  await expectChange({ "1/6": 40, "1/14": 40 });
+
+  // Release while the fader 1 is in the hand at 40. It moves on to 44, and then down to 0 and up to 40 in one write.
+  const release = (await barControls(page)).getByRole("button", { name: "Release", exact: true });
+  await expectPinkFill(release, true, "while the programmer holds the value of the fader 1");
+  await release.click();
+  await expectChange({ "1/6": 0, "1/14": 0 });
+  await expectPinkFill(release, false, "after Release");
+  controller.move(1, 22);
+  await expectLeds(controller, { ...on(intensity, mover), [padAt(1, 7)]: WHITE_OFF, [padAt(1, 8)]: WHITE_RUNS }, "the fader 1 is at 17%, and Release set the intensity to 0%");
+  await expectChange({});
+  controller.move(1, 0, 20);
   await expectChange({ "1/6": 40, "1/14": 40 });
 
   // Colour: the value of the fader 1 ended the selection of the Mover. Green moves on the line 1, and then Red and Green go to 100% in one write.
@@ -4791,10 +4813,34 @@ test("While the layout Programmer shows, the faders 1 to 8 of the APC mini mk2 s
   await expect(prism).toHaveAttribute("aria-valuenow", "129");
   await expectRings(page, [(await prism.getAttribute("aria-label"))!], "after the fader 1 in Channels");
 
-  // No window: the UV wash has fewer channels than the first one of the page 2, and a new selection has its first page.
+  // No window: Record, and then the UV wash. It has fewer channels than the first one of the page 2, and a new selection has its first page.
   await other.close();
   await page.goto("about:blank");
+  controller.tap(record);
+  await expectLeds(controller, on(channels), "Record clears the selection and the programmer");
+  await expectChange({});
   controller.tap(uv);
   controller.move(1, 0, 64);
   await expectChange({ "1/27": 129 });
+
+  // Update: the value goes in the cue of Record. A second press on the UV wash clears the selection, because the value ended the first one, and Release lets go of each value.
+  await page.goto(`/?engine=ws://${engine}/api`);
+  await useLayout(page, "Programmer");
+  await programmerOf(page).getByRole("button", { name: "Update", exact: true }).click();
+  const update = page.getByRole("region", { name: "Update", exact: true });
+  const loose = update.getByRole("listitem");
+  await expect(loose).toHaveCount(1);
+  await expect(loose).toContainText("UV wash");
+  await loose.getByRole("combobox", { name: /^Add to cue/ }).click();
+  await page.getByRole("option", { name: "Cue stack 3, Cue 1", exact: true }).click();
+  await update.getByRole("button", { name: "Confirm", exact: true }).click();
+  await expect(update).toHaveCount(0);
+  for (const pressed of [true, false]) {
+    controller.tap(uv);
+    await expect(programmerOf(page).getByRole("button", { name: "UV wash", exact: true })).toHaveAttribute("aria-pressed", String(pressed));
+  }
+  await expectPinkFill(release, true, "while the programmer holds the value of the UV wash");
+  await release.click();
+  await expectPinkFill(release, false, "after Release with no selection");
+  await expectChange({});
 });

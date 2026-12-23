@@ -207,7 +207,7 @@ test("change the Note of a cue and the Fade out of a cue stack while it plays: a
   // The programmer has Blue, and Record in the options of Cue stack 1 stores it as Cue 2. Each cue has a Hold of 0.5 s.
   await program(page, "Blue");
   const options = await optionsOf(page, "Cue stack 1");
-  await options.getByRole("button", { name: "Record", exact: true }).click();
+  await options.getByRole("button", { name: "Record Cue 2", exact: true }).click();
   await expect(cueIn(options, 2)).toHaveCount(1);
   for (const n of [1, 2]) await type(cueIn(options, n), "Hold", HOLD);
   await clock.advance(await framePeriod(ENGINE));

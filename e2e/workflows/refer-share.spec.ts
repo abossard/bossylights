@@ -1,7 +1,7 @@
-import { expect, test } from "../engine";
+import { type Clock, expect, test } from "../engine";
 import type { Locator, Page } from "@playwright/test";
 import { framePeriod, send, sent } from "../api";
-import { programmerOf, showFader, useLayout } from "../layout";
+import { pressForOneFrame, programmerOf, showFader, useLayout } from "../layout";
 
 const OUTPUT = 1;
 
@@ -191,11 +191,11 @@ test("a Go and a Back of a cue stack with cue timing fade the Pan and the Tilt o
   // Cue 2 and Cue 3 have a Fade in of 1 s. Cue timing: Cue stack 1 starts at Cue 1 and waits for Go.
   await program(page, SECOND);
   const options = await optionsOf(page, "Cue stack 1");
-  await options.getByRole("button", { name: "Record", exact: true }).click();
+  await options.getByRole("button", { name: "Record Cue 2", exact: true }).click();
   await expect(cueIn(options, 2)).toHaveCount(1);
   await program(page);
   await optionsOf(page, "Cue stack 1");
-  await options.getByRole("button", { name: "Record", exact: true }).click();
+  await options.getByRole("button", { name: "Record Cue 3", exact: true }).click();
   await expect(cueIn(options, 3)).toHaveCount(1);
   for (const n of [2, 3]) await type(cueIn(options, n), "Fade in", FADE_IN);
   await options.getByRole("radio", { name: "Cue timing", exact: true }).click();
@@ -249,10 +249,10 @@ const GREEN: Lit = { ...REST, "1/6": 255, "1/8": 54, "1/14": 255, "1/17": 255 };
 /** The output when the 4 lines of the LED Matrix show red `value` and nothing else shows: Red of each pixel, the first channel of its 4. */
 const redLines = (value: number): Lit => ({ ...REST, ...Object.fromEntries(LINES.flatMap((line) => Array.from({ length: PIXELS }, (_, pixel): [string, number] => [`${line + 1}/${4 * pixel + 1}`, value]))) });
 
-/** In the options `options` of a cue stack, picks the cue stack `name` in the list Refer to cue stack: a new cue refers to it. */
-async function referTo(options: Locator, name: string) {
+/** In the options `options` of a cue stack, picks the cue stack `name` in the list Refer to cue stack with a press that is longer than one frame: a new cue refers to it. */
+async function referTo(options: Locator, name: string, engine: string, clock: Clock) {
   await options.getByRole("combobox", { name: /^Refer to cue stack/ }).click();
-  await options.getByRole("option", { name, exact: true }).click();
+  await pressForOneFrame(options.getByRole("option", { name, exact: true }), engine, clock);
 }
 
 // REFER-SHARE (M4, A 55, A 60, A 61): a cue that refers to a cue stack shares the plan of that cue stack and does not copy it.
@@ -300,9 +300,9 @@ test("each of the Cue stacks 2 to 8 has a Cue 1 with the Mover in green and 2 cu
     await press(page, `Cue stack ${look}`, false);
     const options = await optionsOf(page, `Cue stack ${look}`);
     await type(cueIn(options, 1), "Hold", "0.1");
-    await referTo(options, `Cue stack ${look - 1}`);
+    await referTo(options, `Cue stack ${look - 1}`, ENGINE, clock);
     await expect(cueIn(options, 2)).toHaveCount(1);
-    await referTo(options, `Cue stack ${look - 1}`);
+    await referTo(options, `Cue stack ${look - 1}`, ENGINE, clock);
     await expect(cueIn(options, 3)).toHaveCount(1);
     await expect(alertOf(page)).toHaveCount(0);
   }

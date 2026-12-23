@@ -568,11 +568,11 @@ const isPalettes = (palettes: unknown): boolean => Array.isArray(palettes) && pa
 
 const isPositionPalettes = (palettes: unknown): boolean => Array.isArray(palettes) && palettes.every((palette) => isObject(palette) && isText(palette.name));
 
-/** The Programmer shows the intensity, the colour and the position that a light holds, or none of them, and whether the light holds a zoom or a gobo. */
+/** The Programmer shows the intensity, the colour and the position that a light holds, or none of them, and whether the light holds a zoom and each gobo wheel. */
 const isHeldLight = (light: unknown): boolean =>
   isObject(light) && number16(light.light) && (light.intensity === null || unsigned(light.intensity, WORD)) && (light.colour === null || isRgb(light.colour)) &&
   (light.position === null || (isObject(light.position) && unsigned(light.position.pan, WORD) && unsigned(light.position.tilt, WORD))) &&
-  typeof light.zoom === "boolean" && typeof light.gobo === "boolean";
+  typeof light.zoom === "boolean" && Array.isArray(light.gobos) && light.gobos.every((held) => typeof held === "boolean");
 
 const isLights = (lights: unknown): lights is HeldLight[] => Array.isArray(lights) && lights.every(isHeldLight);
 
@@ -770,7 +770,7 @@ export function hold(lights: HeldLight[], changed: HeldLight[]): HeldLight[] {
   if (changed.length === 0) return lights;
   const by = new Map(lights.map((light) => [light.light, light]));
   for (const light of changed) {
-    if (light.intensity === null && light.colour === null && light.position === null && !light.zoom && !light.gobo) by.delete(light.light);
+    if (light.intensity === null && light.colour === null && light.position === null && !light.zoom && !light.gobos.includes(true)) by.delete(light.light);
     else by.set(light.light, light);
   }
   return [...by.values()].sort((a, b) => a.light - b.light);
@@ -843,6 +843,9 @@ export const CHANNELS = 512;
 
 /** A channel counted from 0 over all universes. */
 export const flat = (at: ChannelNumbers): number => (at.universe - 1) * CHANNELS + at.address - 1;
+
+/** Whether the programmer holds a value: of a light, or a channel. */
+export const holdsValue = (picture: Picture | undefined): boolean => picture !== undefined && (picture.lights.length > 0 || picture.held_channels.length > 0);
 
 /** Whether `runs`, the held channels of the picture, have a channel of the `count` channels from `at`, counted from 0 over all universes. */
 export const holdsChannel = (runs: Picture["held_channels"], at: number, count = 1): boolean => runs.some((run) => flat(run) < at + count && flat(run) + run.count > at);

@@ -9,7 +9,7 @@ import { edgeOf, Execute, type Mode } from "./Execute";
 import { createLearn, LearnOptions } from "./Learn";
 import { Why } from "./Why";
 import { Running } from "./Running";
-import { blackoutOn, PlaybackControls, Unread } from "./PlaybackControls";
+import { blackoutOn, PlaybackControls, SecondPress, Unread } from "./PlaybackControls";
 import { FixtureSelection } from "./FixtureSelection";
 import { createLights } from "./output-light";
 import { AttributeView, Programmer } from "./Programmer";
@@ -74,23 +74,13 @@ function Outputs(props: { engine: Engine; visible: boolean; shows: (cells: Reado
     }
     setDebug(next);
   };
-  /** The output number of the first press on Remove output: the next press on that button removes the output. A press on another place cancels it. */
-  const [armed, setArmed] = createSignal<number>();
   const [reason, setReason] = createSignal("");
   const remove = async (output: number) => {
-    setReason("");
-    if (armed() !== output) return setArmed(output);
-    setArmed(undefined);
     const reply = await props.engine.command({ RemoveOutput: { output } });
     // The next output can get this number: it opens with no debug mode.
     if (reply === "Accepted") setDebug((before) => new Map([...before].filter(([each]) => each !== output)));
     setReason(removeOutputError(reply, props.engine.picture()?.patch ?? []) ?? "");
   };
-  const cancel = ({ target }: MouseEvent) => {
-    if (!(target instanceof Element && target.closest(`[data-asks="${armed()}"]`))) setArmed(undefined);
-  };
-  document.addEventListener("click", cancel, true);
-  onCleanup(() => document.removeEventListener("click", cancel, true));
   const setUpOf = (output: number) => props.engine.picture()?.project.outputs[output - 1];
   const lines = createMemo(() => {
     const picture = props.engine.picture();
@@ -114,9 +104,7 @@ function Outputs(props: { engine: Engine; visible: boolean; shows: (cells: Reado
               {line().text}
               <Show when={setUpOf(line().output)}>{(setUp) => <>, {outputUniverses(setUp())}</>}</Show>
               <Button kind="toggle" size="small" label="Debug" state={debug().has(line().output) ? "on" : "off"} onPress={() => toggle(line().output)} />
-              <span data-asks={line().output}>
-                <Button colour="danger" size="small" label={armed() === line().output ? `Press again to remove ${outputName(setUpOf(line().output))}` : "Remove output"} onPress={() => void remove(line().output)} />
-              </span>
+              <SecondPress colour="danger" size="small" label="Remove output" again={`Press again to remove ${outputName(setUpOf(line().output))}`} off={undefined} onAsk={() => setReason("")} onPress={() => void remove(line().output)} />
               <p role="group" aria-label="Load">
                 <small aria-hidden="true">Load </small>{load()?.get(line().output) ?? "No new reading"}
               </p>

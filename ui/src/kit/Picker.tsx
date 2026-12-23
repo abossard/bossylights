@@ -249,24 +249,29 @@ function List(props: Inner) {
         </button>
         <Show when={isOpen()}>
           <div class="k-list-options" id={`${id}-list`} role="listbox" aria-labelledby={`${id}-label`}>
-            <For each={props.options}>
-              {(option, i) => (
-                <div
-                  class="k-list-opt"
-                  classList={{ "is-at": option.name === at(), "is-off": option.off !== undefined }}
-                  id={`${id}-${i()}`}
-                  role="option"
-                  aria-selected={option.name === props.picked}
-                  aria-disabled={option.off !== undefined}
-                  // The press must not take the focus from the button: the list would close before the pick.
-                  onPointerDown={(e) => e.preventDefault()}
-                  onPointerMove={() => option.off === undefined && setAt(option.name)}
-                  onClick={() => option.off === undefined && pick(option.name)}
-                >
-                  <span class="k-label">{option.name}</span>
-                  <Show when={option.off ?? option.sub}>{(line) => <span class={option.off === undefined ? "k-sub" : "k-reason"}>{line()}</span>}</Show>
-                </div>
-              )}
+            {/* One row for each name: a new list with the same names keeps the row under the finger, else the browser sends no click. */}
+            <For each={props.options.map((o) => o.name)}>
+              {(name, i) => {
+                const option = () => props.options.find((o) => o.name === name);
+                const isOff = () => option()?.off !== undefined;
+                return (
+                  <div
+                    class="k-list-opt"
+                    classList={{ "is-at": name === at(), "is-off": isOff() }}
+                    id={`${id}-${i()}`}
+                    role="option"
+                    aria-selected={name === props.picked}
+                    aria-disabled={isOff()}
+                    // The press must not take the focus from the button: the list would close before the pick.
+                    onPointerDown={(e) => e.preventDefault()}
+                    onPointerMove={() => isOff() || setAt(name)}
+                    onClick={() => isOff() || pick(name)}
+                  >
+                    <span class="k-label">{name}</span>
+                    <Show when={option()?.off ?? option()?.sub}>{(line) => <span class={isOff() ? "k-reason" : "k-sub"}>{line()}</span>}</Show>
+                  </div>
+                );
+              }}
             </For>
           </div>
         </Show>

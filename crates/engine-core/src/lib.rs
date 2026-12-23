@@ -82,8 +82,8 @@ pub use output::{
 };
 pub use patch::{
     ColourPalette, DimmerCurve, FixtureOptions, Grid, GridCell, GroupMaster, Grouped, Home, Homes,
-    Layout, Limits, Member, MemberList, Members, PatchCommand, Patched, Pixels, PositionPalette,
-    Target,
+    Layout, Limits, Member, MemberList, Members, NameChange, PaletteKind, PatchCommand, Patched,
+    Pixels, PositionPalette, Target,
 };
 pub use playback::{
     CHASES, CUE_STARTS, ChasePlace, CueRow, CueStep, CueSteps, LEVELS, LOOKS, Launches,
@@ -517,6 +517,13 @@ pub enum Command {
         #[cfg_attr(feature = "ts", ts(type = "string"))]
         group: Text,
     },
+    /// Remove the group master of the group `group`: its fixtures are at full under it, and its
+    /// cell of Execute and its mapping go (MASTER-REMOVE). The group stays. Nothing happens if
+    /// the group has none. Refused with `Locked` while Execute is locked.
+    RemoveGroupMaster {
+        #[cfg_attr(feature = "ts", ts(type = "string"))]
+        group: Text,
+    },
     /// How much shows of the intensity of each fixture of the group `group` under its
     /// group master, 255 full. It multiplies with Master and with each other group master
     /// of the fixture (A 37).
@@ -661,10 +668,12 @@ pub enum Command {
     /// The Release of the programmer: let every direct hold of each property go on the
     /// lights `target` names, and each raw channel of their fixtures, in one step. As `ReleaseProperty` otherwise: each fade channel
     /// starts its fade at the same frame, and no property shows a value between (A 65).
-    Release { target: Target, fade: Real },
+    /// With no `target` it lets go of each value of the programmer (RELEASE-NOTHING).
+    Release { target: Option<Target>, fade: Real },
     /// Make a group, or replace the one of this name. Its members are lights or fixtures,
     /// in the order given, each patched. Unpatching a fixture takes it out of its groups.
-    /// The group is a list: a grid of one row, its members in their order.
+    /// A new group is a list: a grid of one row, its members in their order. On a name that
+    /// is in use, each member that stays keeps its cell (STORE-REPLACES).
     SetGroup {
         #[cfg_attr(feature = "ts", ts(type = "string"))]
         name: Text,
@@ -707,8 +716,39 @@ pub enum Command {
         palette: Text,
         fade: Real,
     },
-    /// Remove a group. Nothing happens if there is none.
+    /// Give the group `from` the name `to` in each place that has it, with no change of the
+    /// output (GROUP-REMOVE). Refused with `InvalidName` when `to` is empty or another group
+    /// has it.
+    RenameGroup {
+        #[cfg_attr(feature = "ts", ts(type = "string"))]
+        from: Text,
+        #[cfg_attr(feature = "ts", ts(type = "string"))]
+        to: Text,
+    },
+    /// Remove a group with its group master. Each cue keeps the values that it gave the lights
+    /// of the group (GROUP-REMOVE). Nothing happens if there is none. Refused with `Locked`
+    /// while Execute is locked, and with `TooManyEntries` when a cue has no room for the
+    /// values.
     RemoveGroup {
+        #[cfg_attr(feature = "ts", ts(type = "string"))]
+        name: Text,
+    },
+    /// Give the palette `from` of `kind` the name `to`, with no change of the output
+    /// (PALETTE-REMOVE). Refused with `InvalidName` when `to` is empty or another palette of
+    /// the kind has it.
+    RenamePalette {
+        #[cfg_attr(feature = "ts", ts(inline))]
+        kind: PaletteKind,
+        #[cfg_attr(feature = "ts", ts(type = "string"))]
+        from: Text,
+        #[cfg_attr(feature = "ts", ts(type = "string"))]
+        to: Text,
+    },
+    /// Remove the palette `name` of `kind`. Each cue keeps the values that it had from the
+    /// palette (PALETTE-REMOVE). Otherwise as `RemoveGroup`.
+    RemovePalette {
+        #[cfg_attr(feature = "ts", ts(inline))]
+        kind: PaletteKind,
         #[cfg_attr(feature = "ts", ts(type = "string"))]
         name: Text,
     },
@@ -770,6 +810,16 @@ pub enum Command {
         cue: u16,
         target: Target,
         property: Property,
+    },
+    /// As `UpdateCue` for raw channels: the values that the programmer holds on the channels
+    /// `channels` of the fixture `fixture` become channel values of the cue (UPDATE-ADD). A
+    /// channel value replaces what the cue held on that channel.
+    UpdateCueChannels {
+        look: u16,
+        cue: u16,
+        fixture: u16,
+        #[cfg_attr(feature = "ts", ts(type = "Array<[number, number]>"))]
+        channels: ChannelRuns,
     },
     /// Update (UPDATE-UNDO, A 124): the stores that follow, `UpdateCue`, `SetColourPalette`
     /// and `SetPositionPalette`, are one change, until `KeepUpdate`. The cues and the palettes
@@ -1107,7 +1157,10 @@ impl Command {
             | Self::Rename { .. }
             | Self::SetOptions { .. }
             | Self::SetGroup { .. }
+            | Self::RenameGroup { .. }
             | Self::RemoveGroup { .. }
+            | Self::RenamePalette { .. }
+            | Self::RemovePalette { .. }
             | Self::SetGroupGrid { .. }
             | Self::MoveInGroup { .. }
             | Self::SetColourPalette { .. }
@@ -1119,6 +1172,7 @@ impl Command {
             | Self::RemoveCue { .. }
             | Self::MoveCue { .. }
             | Self::UpdateCue { .. }
+            | Self::UpdateCueChannels { .. }
             | Self::UndoUpdate
             | Self::ReferCue { .. }
             | Self::MoveButton { .. }
@@ -1158,7 +1212,8 @@ impl Command {
             | Self::SetStartOnAudio { .. }
             | Self::SetBpmRange { .. }
             | Self::SetAudioInput { .. }
-            | Self::AddGroupMaster { .. } => Kind::Edit,
+            | Self::AddGroupMaster { .. }
+            | Self::RemoveGroupMaster { .. } => Kind::Edit,
             Self::SetOutput { .. }
             | Self::RemoveOutput { .. }
             | Self::SetAcceptableDelay { .. } => Kind::Output,

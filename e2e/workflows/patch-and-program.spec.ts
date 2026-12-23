@@ -891,7 +891,7 @@ test("press Mover and UV wash, type 6 in Channels and 200 in Value: the output s
   await toggle(options, true);
   await stack(5).click();
   const cues = page.getByRole("region", { name: "Options of Cue stack 5", exact: true });
-  await cues.getByRole("button", { name: "Record", exact: true }).click();
+  await cues.getByRole("button", { name: "Record Cue 2", exact: true }).click();
   await expect(cues.getByRole("group", { name: /^Cue \d+$/ })).toHaveCount(2);
   const cueTiming = cues.getByRole("radiogroup", { name: "Timing", exact: true }).getByRole("radio", { name: "Cue timing", exact: true });
   await cueTiming.click();

@@ -27,6 +27,10 @@ const REST: Look = { spot: 0, wash: 0, uv: 0, at21: 5, lit: 1 };
 const FULL: Look = { spot: 255, wash: 255, uv: 255, at21: 5, lit: 4 };
 /** The group Stage at 50% intensity: 128 at 1/6, 1/14 and 1/27. */
 const HALF: Look = { spot: 128, wash: 128, uv: 128, at21: 5, lit: 4 };
+/** The name that the operator gives Cue stack 2 in the line beside Record (RECORD-RESULT). It starts with the old name, so the button is found by it. */
+const HALF_NAME = "Cue stack 2 half";
+/** The cues with a group entry for Stage before the Ball joins it: those of Cue stacks 1, 2, 3 and 7 (STORE-REPLACES). */
+const STAGE_CUES = 4;
 
 /** The second group of the cue with many fixtures: the Ball at 1/31 to 1/79 and the Strobe at 1/81 to 1/87. */
 const FRONT = "Front";
@@ -350,7 +354,7 @@ async function expectGroupEntry(page: Page, name: string, heads: string[]) {
 // Cue stack 7 plays alone. The operator selects the Mover, the UV wash and the Ball, types the name Stage and presses Store group: the Ball joins Stage. The playing cue gives 255 at 1/36 to the Ball, with no other change:
 // the UV wash keeps 102 at 1/27 from its head entry, and Cue stack 7 stays on. The cue stacks keep one group entry for Stage and no head entry for the Ball. Cue stack 7 stops, and Cue stack 1, which did not play, starts:
 // it also gives 255 to the Ball. The operator saves the show with "Save as…", and the desk opens it again: Cue stack 7 and then Cue stack 1 give the same output as before the save.
-test("press the group button Stage, set the intensity to full and press Record: the new cue stack starts, the programmer releases the values, the output does not change, and a Release in the programmer leaves the values of the cue at the output. The button of each new cue stack in Execute stops and starts it. One cue holds many fixtures and groups with the intensity, colour, pan and tilt that you changed: Record stores only these, and the button plays each of them at the output. A colour on the Mover gives the slot of the nearest colour of its colour wheel, also when the button plays the cue. The desk has no step and no sequence: the engine refuses both, a Wave plays a recorded cue, and the desk has no old look pad. The Record option Touched fixtures stores each attribute of the fixtures that you changed, and Full output stores each attribute of all fixtures, with the values before the Grand Master, the group masters and Blackout: each new cue alone gives these values at the output, also after the desk saves the show and opens it again. When all heads of a group get the same value, Record stores one group entry, and the options of the cue stack show the name of the group. A head entry in the same cue has priority over the group entry at the output, also after the desk opens the show again. When you add a fixture to a group with Store group, each cue with a group entry for that group controls the new fixture: the playing cue gives it its value at once, a cue that does not play gives it its value when it starts, and the same holds after the desk saves the show and opens it again. One fader of the attribute Channels moves the 1,280 channels of the 4 lines of the LED Matrix in one frame, and a cue holds them", { tag: ["@CUE-RECORD-FIRST", "@CUE-PLAY-BUTTON", "@CUE-MANY-FIXTURES", "@CUE-WHEEL-COLOUR", "@STEP-REMOVE", "@CUE-RECORD-FRAMES", "@SEQUENCE-REMOVE", "@CLOCK-CHECK-DELTAS", "@PROGRAMMER-PINK", "@RECORD-MODE", "@CUE-GROUP-ENTRY", "@GROUP-ENTRY-FOLLOW", "@PROGRAMMER-LAYOUT", "@PROGRAMMER-CHANNELS"] }, async ({ page, engine: ENGINE, network, frames: allFrames, clock, reopen }, testInfo) => {
+test("press the group button Stage, set the intensity to full and press Record: the new cue stack starts, the programmer releases the values, the output does not change, and a Release in the programmer leaves the values of the cue at the output. The button of each new cue stack in Execute stops and starts it. One cue holds many fixtures and groups with the intensity, colour, pan and tilt that you changed: Record stores only these, and the button plays each of them at the output. A colour on the Mover gives the slot of the nearest colour of its colour wheel, also when the button plays the cue. The desk has no step and no sequence: the engine refuses both, a Wave plays a recorded cue, and the desk has no old look pad. The Record option Touched fixtures stores each attribute of the fixtures that you changed, and Full output stores each attribute of all fixtures, with the values before the Grand Master, the group masters and Blackout: each new cue alone gives these values at the output, also after the desk saves the show and opens it again. When all heads of a group get the same value, Record stores one group entry, and the options of the cue stack show the name of the group. A head entry in the same cue has priority over the group entry at the output, also after the desk opens the show again. When you add a fixture to a group with Store group, each cue with a group entry for that group controls the new fixture: the playing cue gives it its value at once, a cue that does not play gives it its value when it starts, and the same holds after the desk saves the show and opens it again. One fader of the attribute Channels moves the 1,280 channels of the 4 lines of the LED Matrix in one frame, and a cue holds them", { tag: ["@CUE-RECORD-FIRST", "@CUE-PLAY-BUTTON", "@CUE-MANY-FIXTURES", "@CUE-WHEEL-COLOUR", "@STEP-REMOVE", "@CUE-RECORD-FRAMES", "@SEQUENCE-REMOVE", "@CLOCK-CHECK-DELTAS", "@PROGRAMMER-PINK", "@RECORD-MODE", "@CUE-GROUP-ENTRY", "@GROUP-ENTRY-FOLLOW", "@PROGRAMMER-LAYOUT", "@PROGRAMMER-CHANNELS", "@PROGRAMMER-FLOW", "@RECORD-RESULT", "@STORE-REPLACES"] }, async ({ page, engine: ENGINE, network, frames: allFrames, clock, reopen }, testInfo) => {
   test.slow();
   const device = await network.plug("Strip");
   const to = device.address;
@@ -402,6 +406,12 @@ test("press the group button Stage, set the intensity to full and press Record: 
   await expect(mover).toHaveAttribute("aria-pressed", "false");
   await expect(uv).toHaveAttribute("aria-pressed", "false");
 
+  // RECORD-RESULT: one line beside Record shows the new cue stack: its name in the field Name, its page and its place.
+  const newStack = programmer.getByRole("group", { name: "New cue stack", exact: true });
+  await expect(newStack, "one line shows the new cue stack after Record").toHaveCount(1);
+  const newName = newStack.getByLabel("Name", { exact: true });
+  await expect(newName).toHaveValue("Cue stack 1");
+  await expect(newStack).toContainText("Page 1, column 1, row 1");
   // The programmer released the values: press Stage, and the Intensity fader shows 0, the intensity that the programmer holds.
   await toggle(group, true);
   await showAttribute(page, "Intensity");
@@ -430,6 +440,7 @@ test("press the group button Stage, set the intensity to full and press Record: 
   await expectDebug(debug, 128);
   await useLayout(page, "Programmer");
   await expectHeldThumbs(programmer, { Intensity: true }, "while the programmer holds Intensity 50% over Cue stack 1");
+  await expect(newStack, "the line goes when the programmer holds a value again").toHaveCount(0);
 
   // Release: the cue stack below gets control again, and the output gives the 255 of the cue. The Intensity fader shows 0, and its thumb is not pink.
   await (await barControls(page)).getByRole("button", { name: "Release", exact: true }).click();
@@ -469,6 +480,7 @@ test("press the group button Stage, set the intensity to full and press Record: 
   const first = buttonOf(page, "Cue stack 1");
   await expect(first).toHaveCount(1);
   await expect(first).toContainText("Cue stack 1");
+  await expect(execute.getByRole("gridcell", { name: "Column 1, row 1", exact: true })).toContainText("Cue stack 1");
   await expect(execute.getByRole("grid").getByRole("button", { name: /^Cue stack/ })).toHaveCount(1);
   await expect(first).toHaveAttribute("aria-pressed", "true");
 
@@ -478,7 +490,7 @@ test("press the group button Stage, set the intensity to full and press Record: 
   await first.click();
   const options = page.getByLabel("Options of Cue stack 1", { exact: true });
   await expect(options).toHaveCount(1);
-  await expectPinkButton(options.getByRole("button", { name: "Record", exact: true }), "Record in the options of Cue stack 1");
+  await expectPinkButton(options.getByRole("button", { name: "Record Cue 2", exact: true }), "Record in the options of Cue stack 1");
   await toggle(optionsButton, false);
   await expect(options).toHaveCount(0);
   await expect(first).toHaveAttribute("aria-pressed", "true");
@@ -522,11 +534,19 @@ test("press the group button Stage, set the intensity to full and press Record: 
   await afterEngine(() => levels(ENGINE)).toEqual({ first: 1, full: true, ...HALF });
   await expectDebug(debug, 128);
 
-  // Press the button of Cue stack 2: it stops, and the output is at rest.
-  await useLayout(page, "Show");
-  await toggle(second, false);
+  // RECORD-RESULT: the line still shows Cue stack 2. Type a name in the line and press Stop, with no change of layout: the output is at rest. Execute shows the name, and the button is not pressed.
+  await useLayout(page, "Programmer");
+  await expect(newName).toHaveValue("Cue stack 2");
+  await expect(newStack).toContainText("Page 1, column 2, row 1");
+  await newName.fill(HALF_NAME);
+  await newName.press("Enter");
+  await newStack.getByRole("button", { name: "Stop", exact: true }).click();
   await afterEngine(() => levels(ENGINE)).toEqual({ first: 1, full: true, ...REST });
+  await expect(programmer.getByRole("alert")).toHaveCount(0);
   await expectDebug(debug, 0);
+  await useLayout(page, "Show");
+  await expect(second).toContainText(HALF_NAME);
+  await expect(second).toHaveAttribute("aria-pressed", "false");
 
   // Each button plays its own cue: Cue stack 1 gives 255, and a second press stops it.
   await toggle(first, true);
@@ -1088,12 +1108,16 @@ test("press the group button Stage, set the intensity to full and press Record: 
 
   // GROUP-ENTRY-FOLLOW: Cue stack 7 plays alone, and the Ball has no value: 1/36 is at 0. Select the Mover, the UV wash and the Ball, type the name Stage and press Store group.
   // Store group replaces the members of Stage, so the Ball joins the Mover and the UV wash. Then clear the selection. The programmer holds no value.
+  // STORE-REPLACES: the button says that it replaces Stage, and how many cues have a group entry for it.
   expect(rig).toEqual({ ...HOMED, ...STAGE_UV });
   await useLayout(page, "Programmer");
   for (const button of [mover, uv, ball]) await toggle(button, true);
   await programmer.getByLabel("Group name", { exact: true }).fill(GROUP);
-  await programmer.getByRole("button", { name: "Store group", exact: true }).click();
+  const replace = programmer.getByRole("button", { name: `Replace ${GROUP}, in ${STAGE_CUES} cues`, exact: true });
+  await expect(replace, "the button says what it replaces and how many cues use it").toHaveCount(1);
+  await replace.click();
   await expect(programmer.getByRole("alert")).toHaveCount(0);
+  await expect(programmer.getByLabel("Group name", { exact: true })).toHaveValue("");
   await expect(group).toHaveCount(1);
   for (const button of [mover, uv, ball]) await toggle(button, false);
   await expect(group).toHaveAttribute("aria-pressed", "false");
@@ -1151,4 +1175,19 @@ test("press the group button Stage, set the intensity to full and press Record: 
   expect(rig).toEqual({ ...HOMED, ...STAGE_BALL });
   await expectGroupEntry(page, "Cue stack 1", ["Mover", "UV wash", "Ball"]);
   await expectGroupEntry(page, "Cue stack 7", ["Mover", "Ball"]);
+
+  // RECORD-RESULT: the operator records Cue stack 9 and then removes it in Execute. The line "New cue stack" goes, as its cue stack is no longer in the show.
+  await useLayout(page, "Programmer");
+  await toggle(group, true);
+  await intensityTo(page, 50);
+  await useLayout(page, "Programmer");
+  await programmer.getByRole("button", { name: "Record", exact: true }).click();
+  await expect(newName).toHaveValue("Cue stack 9");
+  await useLayout(page, "Show");
+  const ninth = buttonOf(page, "Cue stack 9");
+  await execute.getByRole("button", { name: "Remove", exact: true }).click();
+  await ninth.click();
+  await expect(ninth).toHaveCount(0);
+  await useLayout(page, "Programmer");
+  await expect(newStack, "the line goes with its cue stack").toHaveCount(0);
 });

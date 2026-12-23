@@ -53,8 +53,8 @@ impl Sender {
         }
     }
 
-    /// Undo has no Update to take back: the lights that the kept ones name are gone, or can be
-    /// the lights of another fixture.
+    /// Undo has no Update to take back: the lights, the groups or the palettes that the kept
+    /// ones name are gone, or can be others.
     pub(super) fn forget_updates(&mut self) {
         self.updating = None;
         self.updates.clear();

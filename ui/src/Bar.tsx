@@ -72,7 +72,7 @@ export function ShowButtons(props: { engine: Engine; names: Accessor<string[]>; 
         <Button label="+" {...offWith(props.engine.ready() ? undefined : ENGINE_GONE)} onPress={props.add} />
         <Unread engine={props.engine} place="Bar" />
       </div>
-      <div>
+      <div class="bar-release">
         <ReleaseButton engine={props.engine} programmer={props.programmer} refused={setRefusal} />
         <Show when={refusal()}>{(why) => <p class="refusal" role="alert">{why()}</p>}</Show>
       </div>

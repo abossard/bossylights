@@ -343,7 +343,7 @@ async function recordInto(page: Page, engine: string, debug: Locator, n: number)
   const options = await optionsOf(page, "Cue stack 1");
   const before = CUES.slice(0, n - 1).map(() => NEW_CUE);
   await expectCues(options, before);
-  await options.getByRole("button", { name: "Record", exact: true }).click();
+  await options.getByRole("button", { name: `Record Cue ${n}`, exact: true }).click();
   await expectCues(options, [...before, NEW_CUE]);
   await useLayout(page, "Programmer");
   await expect(fixtureOf(page, "Mover")).toHaveAttribute("aria-pressed", "false");
@@ -1318,7 +1318,7 @@ test("set the Timing of Cue stack 1 to Cue timing in its options: Go and Back sh
   await program(page, ENGINE, debug, LIGHT_BLUE.faders, LIGHT_BLUE.lit);
   const target = await optionsOf(page, "Cue stack 3");
   await expectCues(target, [NEW_CUE]);
-  await target.getByRole("button", { name: "Record", exact: true }).click();
+  await target.getByRole("button", { name: "Record Cue 2", exact: true }).click();
   await expectCues(target, [NEW_CUE, NEW_CUE]);
   await useLayout(page, "Programmer");
   await expect(fixtureOf(page, "Mover")).toHaveAttribute("aria-pressed", "false");
@@ -1452,7 +1452,7 @@ test("set the Timing of Cue stack 1 to Cue timing in its options: Go and Back sh
   await program(page, again.engine, debugAgain, UV_LOW.faders, UV_LOW.lit, "UV wash");
   const lowest = await optionsOf(page, "Cue stack 2");
   await expectCues(lowest, [NEW_CUE]);
-  await lowest.getByRole("button", { name: "Record", exact: true }).click();
+  await lowest.getByRole("button", { name: "Record Cue 2", exact: true }).click();
   await expectCues(lowest, [NEW_CUE, NEW_CUE]);
   await lowest.getByRole("radiogroup", { name: "Timing", exact: true }).getByRole("radio", { name: "Cue timing", exact: true }).click();
   await expectTiming(lowest, "Cue timing");

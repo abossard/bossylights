@@ -2,7 +2,9 @@
 //! why a command is refused. The messages around it (`Request`, `Reply`, the health and
 //! library views, `API_VERSION`) are in `crates/wire`.
 
-use crate::{Light, LightRun, OutputNumber, Position, Property, Rgb, Text, Wheel, When};
+use crate::{
+    Light, LightRun, NameChange, OutputNumber, Position, Property, Rgb, Text, Wheel, When,
+};
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 
 /// A number outside the range its type holds: the request is no command
@@ -274,6 +276,19 @@ impl CueValues {
             },
             gobos: self.gobos,
         })
+    }
+
+    /// Whether it has a value of `property`, its own or of a palette.
+    pub fn has(&self, property: crate::Property) -> bool {
+        match property {
+            crate::Property::Intensity => self.intensity.is_some(),
+            crate::Property::Colour => self.colour.is_some() || self.colour_palette.is_some(),
+            crate::Property::Position => self.position.is_some() || self.position_palette.is_some(),
+            crate::Property::Zoom => self.zoom.is_some(),
+            crate::Property::Gobo(wheel) => {
+                self.gobos.get(wheel.index()).is_some_and(Option::is_some)
+            }
+        }
     }
 
     /// These values with each value that `held` has on top: a colour or a palette of
@@ -613,17 +628,6 @@ impl Cue {
             let _ = channels.push(*entry);
         }
         Self { channels, ..*self }
-    }
-
-    /// This cue without its group entry for the group `group`, as Remove group leaves it: the
-    /// group entry goes with its group, as a group master does (A 38). Its other entries,
-    /// its Fade in, its Hold, its note and the cue stack that it refers to stay.
-    pub fn without_group(&self, group: Text) -> Option<Self> {
-        let mut groups = Items::default();
-        for entry in self.groups().iter().filter(|entry| entry.group != group) {
-            groups.push(*entry)?;
-        }
-        Some(Self { groups, ..*self })
     }
 
     /// This cue with the values of `held` on top (UPDATE-CUE): on each light of `held`, each
@@ -1250,6 +1254,22 @@ pub enum CellControl {
 }
 
 impl CellControl {
+    /// This control after `change`: `None` when its group or its group master goes.
+    pub fn after(self, change: NameChange) -> Option<Self> {
+        Some(match self {
+            Self::GroupMaster { group } => Self::GroupMaster {
+                group: change.group_master(group)?,
+            },
+            Self::XyPad { group } => Self::XyPad {
+                group: change.group(group)?,
+            },
+            Self::ColourPalettes { group } => Self::ColourPalettes {
+                group: change.group(group)?,
+            },
+            Self::TapTempo | Self::Speed { .. } => self,
+        })
+    }
+
     /// The desk puts at most this many XY pads in Execute: the show file keeps room for them
     /// (A 143).
     pub const XY_PADS: usize = 16;
@@ -1658,6 +1678,17 @@ pub enum MappingAction {
     Level(#[cfg_attr(feature = "ts", ts(inline))] Level),
 }
 
+impl MappingAction {
+    /// This function after `change`: `None` when its group master goes.
+    pub fn after(self, change: NameChange) -> Option<Self> {
+        if let Self::Level(Level::GroupMaster { group }) = self {
+            let group = change.group_master(group)?;
+            return Some(Self::Level(Level::GroupMaster { group }));
+        }
+        Some(self)
+    }
+}
+
 /// A level that a fader of the MIDI controller sets, from 0 to 255.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -1871,8 +1902,8 @@ pub struct HeldLight {
     pub intensity: Option<u16>,
     pub colour: Option<crate::Rgb>,
     pub position: Option<crate::Position>,
-    /// Whether something holds its zoom, and whether something holds a gobo of it. The frame
-    /// has the values.
+    /// Whether something holds its zoom, and whether something holds each gobo wheel of it,
+    /// wheel 1 first. The frame has the values.
     pub zoom: bool,
-    pub gobo: bool,
+    pub gobos: [bool; crate::Wheel::COUNT],
 }

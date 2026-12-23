@@ -17,7 +17,7 @@
 //! | `"Load"` | `{"Load": {"outputs": [...], "playhead": ..., "audio_hash": ..., "audio_input": ..., "song_data": ..., "link": {"latency": ..., "work": ..., "refused": 0}}}`: the `Summary` (count, mean, median, p95, p99, worst) of each running part, `null` for a part that has not run: the lateness and the press latency of each output, the Playhead, the audio hash, the audio input and the reading of the song data. Each output also has its live wait and its last gap. `link` is always there: the latency from the arrival of a message of VirtualDJ to the frame that uses its beat or its tempo, the work of the decoder for a message, and the number of messages that the decoder refused. `GET /load` answers the same JSON |
 //! | `{"Controls": {"fixture": ...}}` | `{"Controls": ...}`: every channel of the patched fixture in one control, in cells, each channel's rules, and its strobes and speeds, or `NotPatched` |
 //! | `{"Why": {"channel": {"universe": ..., "address": ...}}}` | `{"Why": {"channel": ..., "origin": ...}}`: what gives the channel its value at the output now, or `NoSuchUniverse`, `NoSuchAddress` |
-//! | `"UpdateSources"` | `{"UpdateSources": {"sources": [...]}}`: for each value that the programmer holds, the light, the property, the cue that gives the value below the programmer and the number of the palette that the cue refers to for a colour or a position, in the order of the cue stacks and of their cues |
+//! | `"UpdateSources"` | `{"UpdateSources": {"sources": [...], "active": [...]}}`: each value that the programmer holds, a property of a light or raw channels of a fixture, with the cue that gives the value below the programmer and the number of the palette that the cue refers to for a colour or a position, or `null` when no cue controls it; and the cues that are active now |
 //! | `{"AudioHash": {"path": ...}}` | `{"AudioHash": {"hash": ...}}`: the audio hash of the file at `path`, 64 lowercase hex characters, or `{"AudioHashFailed": {"with": ...}}` when the engine cannot read the file. The engine reads a file only when its path and its file change time are new. The picture reports the time of each hash in `load` |
 //! | `{"AddFolder": {"path": ...}}` | `"Accepted"` when the engine read each file of the folder, or the file, or `{"AddFolderFailed": {"with": ...}}` when it could not read the folder, the file or one of the files of the folder. The engine adds each MP3 file of the folder, in the order of the file names, or the MP3 file at `path`, to the Song list (a drop of files on the Song list sends the path of each file), except a file with the audio hash of a song of the list. A file that it cannot read adds no song, and the other files are still added. The picture has the Song list in `songs`: for each song its path, its audio hash, its title (the title in the tag of the file, or the name of the file), its length in ms, its beat grids in `grids` and in `data` what another program made for it: the grid and the phases, or why there are none |
 //! | `{"OpenSong": {"song": ...}}` | `"Accepted"` when the Song list has a song at place `song`, counted from 0: it is the open song, with its Playhead at the start, and it replaces the open song before it. The show of the song before it ends, and the Playhead holds. Else `{"Refused": {"reason": "NotACommand"}}`. The picture has the open song in `open_song`: the place `song` of the open song, `None` while no song is open, the `playhead` in ms, and `runs`, whether the Playhead runs |
@@ -90,7 +90,7 @@ use serde::{Deserialize, Serialize};
 /// The version of this API. `GET /version` answers it as text. A client that speaks
 /// another version does not talk to the engine. Raise it with every change a client of
 /// the old version would get wrong.
-pub const API_VERSION: u16 = 66;
+pub const API_VERSION: u16 = 67;
 
 /// The lock file of the engine on `port`, to join to the home folder of the user. The engine
 /// holds the lock for as long as its process runs, so a client on this machine can wait for
@@ -586,17 +586,19 @@ pub enum Reply<'a> {
         channel: ChannelNumbers,
         origin: Origin<'a>,
     },
-    /// The answer to `UpdateSources`, from the newest frame: for each value that the
-    /// programmer holds and a cue gives below it, the cue stack `look` and its cue `cue`,
-    /// counted from 1, that give it. In the order of the cue stacks and of their cues.
+    /// The answer to `UpdateSources`, from the newest frame: each value that the programmer
+    /// holds, with the cue that gives the value below it, and the cues that are active. The
+    /// values with a cue come first, in the order of the cue stacks and of their cues.
     UpdateSources {
         #[cfg_attr(
             feature = "ts",
             ts(
-                type = "Array<{ light: number, property: Property, look: number, cue: number, palette: number | null }>"
+                type = "Array<{ held: { Light: { light: number, property: Property } } | { Channels: { fixture: number, first: number, last: number } }, cue: { look: number, cue: number, palette: number | null } | null }>"
             )
         )]
         sources: &'a [UpdateSource],
+        #[cfg_attr(feature = "ts", ts(type = "Array<{ look: number, cue: number }>"))]
+        active: &'a [ActiveCue],
     },
     /// The answer to `AudioHash`.
     AudioHash {
@@ -626,17 +628,37 @@ pub struct AudioInput<'a> {
     pub state: InputState,
 }
 
-/// One value that the programmer holds: `property` of the light `light`, counted from 1,
-/// and the cue `cue` of the cue stack `look` that gives the value below the programmer.
-/// `palette` is the number of the palette that the cue refers to for a colour or a position,
-/// from 1 in the order the palettes were made (Q21), else `None`.
+/// One value that the programmer holds, and the cue that gives the value below the
+/// programmer, `None` when no cue controls it (UPDATE-ADD).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
 pub struct UpdateSource {
-    pub light: u16,
-    pub property: Property,
+    pub held: HeldValue,
+    pub cue: Option<SourceCue>,
+}
+
+/// A value that the programmer holds: `property` of the light `light`, or the raw channels
+/// `first` to `last` of the fixture `fixture`, each counted from 1.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+pub enum HeldValue {
+    Light { light: u16, property: Property },
+    Channels { fixture: u16, first: u16, last: u16 },
+}
+
+/// The cue `cue` of the cue stack `look`, counted from 1. `palette` is the number of the
+/// palette that the cue refers to for a colour or a position, from 1 in the order the
+/// palettes were made (Q21), else `None`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+pub struct SourceCue {
     pub look: u16,
     pub cue: u16,
     pub palette: Option<u16>,
+}
+
+/// A cue that is active now: the cue `cue` of the cue stack `look`, counted from 1.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize)]
+pub struct ActiveCue {
+    pub look: u16,
+    pub cue: u16,
 }
 
 /// Channels one after the other in a universe that the programmer holds: `count` channels from

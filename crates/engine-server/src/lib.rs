@@ -802,7 +802,7 @@ struct Moment {
 
 /// A held light as a moment keeps it: 15 bytes, so one revision pays for a moment that
 /// holds all lights. `has` says which parts it holds: bit 0 the intensity, bit 1 the
-/// colour, bit 2 the position, bit 3 the zoom, and bit 4 a gobo.
+/// colour, bit 2 the position, bit 3 the zoom, and bits 4 to 6 the gobo wheels.
 #[derive(Clone, Copy)]
 #[repr(C, packed)]
 struct Held {
@@ -815,12 +815,15 @@ struct Held {
 
 impl From<HeldLight> for Held {
     fn from(held: HeldLight) -> Self {
+        let [first, second, third] = held.gobos;
         let parts = [
             held.intensity.is_some(),
             held.colour.is_some(),
             held.position.is_some(),
             held.zoom,
-            held.gobo,
+            first,
+            second,
+            third,
         ];
         Self {
             light: held.light,
@@ -847,7 +850,7 @@ impl From<Held> for HeldLight {
             colour: (has & 2 != 0).then_some(Rgb { red, green, blue }),
             position: (has & 4 != 0).then_some(Position { pan, tilt }),
             zoom: has & 8 != 0,
-            gobo: has & 16 != 0,
+            gobos: core::array::from_fn(|at| has & (16 << at) != 0),
         }
     }
 }
@@ -2145,8 +2148,10 @@ fn answer(
         }
         Later::UpdateSources => {
             let now = Arc::clone(&pictures.borrow());
+            let (sources, active) = update::sources(&now);
             json(&Reply::UpdateSources {
-                sources: &update::sources(&now),
+                sources: &sources,
+                active: &active,
             })
         }
     }
@@ -2711,8 +2716,15 @@ async fn edit(
         }
     }
     if matches!(begun, Edited::Begun(_)) {
-        // Learn can wait with the number of a page that went or that moved up.
-        if matches!(command, Command::RemovePage { .. }) {
+        // Learn can wait with the number of a page that went or that moved up, and with the
+        // group master of a group that went or that has a new name.
+        if matches!(
+            command,
+            Command::RemovePage { .. }
+                | Command::RenameGroup { .. }
+                | Command::RemoveGroup { .. }
+                | Command::RemoveGroupMaster { .. }
+        ) {
             api.place.send_if_modified(controller::Place::end_learn);
         }
         api.program(|programmer, patch| programmer.follow(&command, patch));
@@ -3341,7 +3353,7 @@ fn held_changes(last: &[Held], now: &[Held]) -> Vec<HeldLight> {
         colour: None,
         position: None,
         zoom: false,
-        gobo: false,
+        gobos: [false; engine_core::Wheel::COUNT],
     };
     let (mut last, mut now) = (
         last.iter().copied().map(HeldLight::from).peekable(),

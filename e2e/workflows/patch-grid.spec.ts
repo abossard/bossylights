@@ -846,7 +846,7 @@ test("record cues with the UV wash and other fixtures, then remove the UV wash i
   await expect(optionsButton).toHaveAttribute("aria-pressed", "true");
   await stackOf(page, 1).click();
   const options = page.getByRole("region", { name: "Options of Cue stack 1", exact: true });
-  await options.getByRole("button", { name: "Record", exact: true }).click();
+  await options.getByRole("button", { name: "Record Cue 2", exact: true }).click();
   await expect(options.getByRole("group", { name: /^Cue \d+$/ })).toHaveCount(2);
   const cueTiming = options.getByRole("radiogroup", { name: "Timing", exact: true }).getByRole("radio", { name: "Cue timing", exact: true });
   await cueTiming.click();
@@ -1351,7 +1351,7 @@ test("record Cue stack 1 with cue timing and a Fade in of 2 s, then move the UV 
   await expect(optionsButton).toHaveAttribute("aria-pressed", "true");
   await stack.click();
   const options = page.getByRole("region", { name: "Options of Cue stack 1", exact: true });
-  await options.getByRole("button", { name: "Record", exact: true }).click();
+  await options.getByRole("button", { name: "Record Cue 2", exact: true }).click();
   await expect(options.getByRole("group", { name: /^Cue \d+$/ })).toHaveCount(2);
   const cue = (n: 1 | 2) => options.getByRole("group", { name: `Cue ${n}`, exact: true });
   /** Types `seconds` in the field `field` and presses Enter. */

@@ -2,6 +2,9 @@
 // The bar holds Blackout, the layout buttons, Release and the Grand Master. The line under the bar holds Arrange and Lock (ARRANGE-SIZE). A layout button shows its layout and has `aria-pressed`.
 // `showLayout` and `useLayout` read the layout that shows (LAYOUT-READ): one check in one page evaluation, so each workflow test checks each layout that it uses.
 import { expect, type Locator, type Page } from "@playwright/test";
+import { framePeriod } from "./api";
+import type { Clock } from "./engine";
+import { afterTransitions, settled } from "./settled";
 
 /** The layouts of the desk, in the order of their buttons in the bar. */
 export const LAYOUTS = ["Show", "Programmer", "Patch", "Outputs", "Stage"] as const;
@@ -530,6 +533,74 @@ export async function expectUnderFinger(button: Locator, armed: Locator, free: L
   await page.setViewportSize(window);
 }
 
+/** The button of the second press of a Remove in `view`, after the first press: "Press again to remove Red". */
+export const againOf = (view: Locator, what: string) => view.getByRole("button", { name: new RegExp(`^Press again to remove ${what}\\b`) });
+
+/**
+ * Removes `what` with the red button `button` in `view`, which asks for a second press under the finger. The first press says `says`. A press on `free` cancels it.
+ * While Lock is on, the desk refuses the second press and says why. `expectKept` checks that a press that removes nothing changes nothing: it presses nothing itself, because that cancels the first press.
+ */
+export async function removeAtSecondPress(view: Locator, { button, what, says, free, expectKept }: { button: string; what: string; says: RegExp; free: Locator; expectKept: () => Promise<void> }) {
+  const remove = view.getByRole("button", { name: button, exact: true });
+  const again = againOf(view, what);
+  const lock = toolsOf(view.page()).getByRole("button", { name: "Lock", exact: true });
+  const pressTwice = async () => {
+    await remove.click();
+    await expect(again).toHaveText(says);
+    await expectKept();
+    await again.click();
+    await expect(again).toHaveCount(0);
+  };
+  await expect(remove, `the operator can remove ${what}`).toHaveCount(1);
+  await expectRedButton(remove, button);
+  await expectUnderFinger(remove, again, free, [1280]);
+  await lock.click();
+  await expect(lock).toHaveAttribute("aria-pressed", "true");
+  await pressTwice();
+  await expect(view.getByRole("alert")).toContainText("locked");
+  await expectKept();
+  await lock.click();
+  await expect(lock).toHaveAttribute("aria-pressed", "false");
+  await pressTwice();
+  await expect(remove, `${what} is gone, and its button too`).toHaveCount(0);
+  await expect(view.getByRole("alert")).toHaveCount(0);
+}
+
+/** Types the name `to` in the field `field` in `view`. First the desk refuses the name `taken`, which is in use. */
+export async function renameTo(view: Locator, field: string, { taken, to }: { taken: string; to: string }) {
+  const name = view.getByLabel(field, { exact: true });
+  await expect(name, `the operator has the field ${field}`).toHaveCount(1);
+  await name.fill(taken);
+  await name.press("Enter");
+  const refusal = view.getByText("Type a name that is not in use");
+  await expect(refusal).toHaveCount(1);
+  await name.fill(to);
+  await name.press("Enter");
+  await expect(refusal).toHaveCount(0);
+}
+
+/**
+ * Types the name `to` in the field `field` in `view` and taps `tapped`. The field saves when the operator leaves it, and on a touch screen the leave and the tap come together.
+ * So one task of the page has the two of them, and the engine answers after both.
+ */
+export async function renameAndTap(view: Locator, field: string, to: string, tapped: Locator) {
+  await view.getByLabel(field, { exact: true }).fill(to);
+  await tapped.evaluate((button: HTMLElement) => {
+    (document.activeElement as HTMLElement).blur();
+    button.click();
+  });
+}
+
+/** Presses `target` for one frame of the engine: the UI gets a new picture while the finger is down. */
+export async function pressForOneFrame(target: Locator, engine: string, clock: Clock) {
+  const page = target.page();
+  await target.hover();
+  await page.mouse.down();
+  await clock.advance(await framePeriod(engine));
+  await settled(page);
+  await page.mouse.up();
+}
+
 /** Where Blackout, Release and the Grand Master are: the bar, or the whole page on a desk with no bar. */
 export async function barControls(page: Page): Promise<Locator> {
   return (await barOf(page).count()) === 0 ? page.locator("body") : barOf(page);
@@ -682,6 +753,12 @@ export const expectRedButton = (button: Locator, where: string) => expectButtonC
 
 /** The button is pink: its border or its ground is `--layer-manual`, as `Record` and `Release` have it (A 109). */
 export const expectPinkButton = (button: Locator, where: string) => expectButtonColour(button, PINK, "pink", where);
+
+/** The ground of the button is `--layer-manual` while it is `filled`, as Release has it while the programmer holds a value (RELEASE-NOTHING), and else it is not. */
+export async function expectPinkFill(button: Locator, filled: boolean, where: string) {
+  const ground = afterTransitions(button.page(), async () => (await coloursOf(button))[0].ground, `the button is ${filled ? "" : "not "}filled in pink ${where}`);
+  await (filled ? ground : ground.not).toEqual([...PINK, 255]);
+}
 
 /** The count of pink pixels in a screenshot of `element`. */
 async function pinkPixelsIn(element: Locator): Promise<number> {

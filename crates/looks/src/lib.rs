@@ -27,8 +27,9 @@ use engine_core::{
     BeatOffset, Bpm, BpmRange, Button, CellControl, ChaseOrder, Cue, Definition, ExecuteControl,
     ExecutePage, GridCell, HeldPress, LOOKS, Level, LightRun, LookChaseOrder, LookColour,
     LookFadeOut, LookPriority, LookSoloGroup, LookSpeed, LookTimeUnit, LookTiming, Mapping,
-    MappingAction, MixRules, PageSize, Playback, Press, PriorityLevel, Real, Refusal, ReportPeriod,
-    Rgb, SavedLook, Speed, StackTiming, StoredLayout, TempoSource, Text, TimeUnit, When,
+    MappingAction, MixRules, NameChange, PageSize, Playback, Press, PriorityLevel, Real, Refusal,
+    ReportPeriod, Rgb, SavedLook, Speed, StackTiming, StoredLayout, TempoSource, Text, TimeUnit,
+    When,
 };
 use rig::Patch;
 
@@ -1060,15 +1061,7 @@ impl Looks {
         held: &Cue,
         patch: &Patch,
     ) -> Result<Self, Refusal> {
-        self.change_cue(
-            (look, cue),
-            |each| {
-                each.updated(held).ok_or(Refusal::TooManyEntries {
-                    most: u16::try_from(Cue::MOST).unwrap_or(u16::MAX),
-                })
-            },
-            patch,
-        )
+        self.change_cue((look, cue), |each| patch.updated(&each, held), patch)
     }
 
     /// The looks with the cue `cue` of the cue stack `look` changed by `change`.
@@ -1448,20 +1441,40 @@ impl Looks {
         })
     }
 
-    /// The whole graph without the group entries of the removed group `group`, compiled
-    /// against `patch`, the patch without it: each cue loses its group entry for the group,
-    /// and the cells of its group master, its XY pad and its colour palettes in Execute are
-    /// free, as a group master goes with its group (A 38, A 143, A 145). A failed rebind names
-    /// the definition that would no longer play.
-    pub fn without_group(&self, group: Text, patch: &Patch) -> Result<Self, Refusal> {
-        let mut next = self.pruned(patch, |cue| cue.without_group(group))?;
-        next.controls.retain(|at| {
-            at.control != CellControl::GroupMaster { group }
-                && at.control != CellControl::XyPad { group }
-                && at.control != CellControl::ColourPalettes { group }
-        });
-        next.unmap(&[MappingAction::Level(Level::GroupMaster { group })]);
-        Ok(next)
+    /// The whole graph after `change`, compiled against `patch`, the patch that the change made
+    /// of `before`: each cue keeps its values ([`Patch::cue_after`]), and each Wave, each cell
+    /// of Execute and each mapping follows the name of its group. A cell and a mapping go with
+    /// their group or their group master (A 38, A 143, A 145). `TooManyEntries` and a failed
+    /// rebind as [`Self::without_lights`]: a Wave of a group that goes would no longer play.
+    pub fn after(
+        &self,
+        change: NameChange,
+        before: &Patch,
+        patch: &Patch,
+    ) -> Result<Self, Refusal> {
+        let mut named = self.clone();
+        for rows in named.saved.values_mut() {
+            // a Wave has one row
+            if let [row] = **rows
+                && let Definition::Pattern(pattern) = row.definition
+            {
+                let definition = Definition::Pattern(pattern::after(pattern, change));
+                *rows = Arc::from([SavedLook { definition, ..row }]);
+            }
+        }
+        named.controls = (self.controls.iter())
+            .filter_map(|at| {
+                let control = at.control.after(change)?;
+                Some(ExecuteControl { control, ..*at })
+            })
+            .collect();
+        named.mappings = (self.mappings.iter())
+            .filter_map(|mapping| {
+                let action = mapping.action.after(change)?;
+                Some(Mapping { action, ..*mapping })
+            })
+            .collect();
+        named.pruned(patch, |cue| patch.cue_after(before, change, cue))
     }
 
     /// The whole graph with each cue as `prune` gives it, compiled against `patch`.

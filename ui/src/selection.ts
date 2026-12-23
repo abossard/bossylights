@@ -1,5 +1,5 @@
 // The selection of the programmer, and what its three views share: the Programmer, Attribute and the Fixture selection (PROGRAMMER-LAYOUT).
-import { createMemo, createSignal, type Accessor, type Signal } from "solid-js";
+import { createEffect, createMemo, createSignal, type Accessor, type Signal } from "solid-js";
 import type { Engine, SelectPress } from "./engine";
 import type { Band, Command, Grouped, Member, Patched, Target } from "./engine-api";
 import { NOTHING_SELECTED, type Programmed } from "./picture";
@@ -78,7 +78,7 @@ export interface ProgrammerState {
   fade: Signal<number>;
   attribute: [shown: Accessor<Attribute>, show: (attribute: Attribute) => void];
   /** The name of the group whose grid the Programmer shows: the group that the operator selected last. */
-  grid: Accessor<string | undefined>;
+  grid: Signal<string | undefined>;
   /** "Used by": off, on with no palette, or on with the palette whose list shows. */
   using: Signal<"off" | "on" | PaletteOf>;
   /** The selected channels of the attribute Channels. */
@@ -89,7 +89,12 @@ export function createProgrammer(engine: Engine): ProgrammerState {
   const programmed = createMemo(() => engine.picture()?.programmer ?? NOTHING_SELECTED);
   const press = (press: SelectPress) => void engine.select(press);
   const attribute = createMemo(() => programmed().attribute);
-  const grid = createMemo<string | undefined>((last) => programmed().group ?? last);
+  const grid = createSignal<string>();
+  const group = createMemo(() => programmed().group);
+  createEffect(() => {
+    const selected = group();
+    if (selected !== null) grid[1](selected);
+  });
   const using: ProgrammerState["using"] = createSignal<"off" | "on" | PaletteOf>("off");
   /** The picks are for one selection, and for the type and the mode of its first fixture. After a change of these, no channel is selected. */
   const of = createMemo(() => {

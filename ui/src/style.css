@@ -469,6 +469,18 @@ main[data-edge="danger"]::after {
   gap: var(--sp-1);
 }
 
+/* The reason of Release goes on 2 lines, so the layout buttons keep their room (BAR-ROW). */
+.bar-release .k-btn:has(.k-reason) {
+  padding-inline: var(--sp-2);
+}
+
+.bar-release .k-reason {
+  max-width: 6.5rem;
+  line-height: 1.1;
+  text-align: start;
+  white-space: normal;
+}
+
 /* The Grand Master in the bar: the track is short, with its value and its name beside it. */
 .bar .k-fader {
   flex-direction: row;
@@ -1011,9 +1023,7 @@ main[data-edge="danger"]::after {
 }
 
 /* A button that asks for a second press is on its own line. A long name wraps, so it is no wider than the pane. */
-.patch [data-asks] .k-btn,
-.options-edge [data-asks] .k-btn,
-.outputs [data-asks] .k-btn {
+[data-asks] .k-btn {
   white-space: normal;
 }
 

@@ -6,8 +6,8 @@ use crate::grabs::{Change as GrabSet, Changes, Grabs, InFlight, RawHolds};
 use crate::lane::Lane;
 use crate::*;
 use engine_core::{
-    ButtonDown, ButtonUp, ChannelHold, ChannelSet, CueRow, LEVELS, LONG_PRESS, Member, PageSize,
-    PatchCommand, RawChange, RecordOption, Target, Transport,
+    ButtonDown, ButtonUp, CHANNELS, ChannelHold, ChannelSet, CueRow, LEVELS, LONG_PRESS, Member,
+    NameChange, PageSize, PatchCommand, RawChange, RecordOption, Target, Transport,
 };
 use looks::{CueMove, Plan};
 use rig::{FieldPlan, PatchEffect, Whole};
@@ -450,12 +450,13 @@ enum Change {
         sets: Vec<(u16, ChannelSet)>,
         hold: ChannelHold,
     },
-    /// The new patch, `None` when it stays, what it does to the raw holds, and the saved looks
-    /// whose lights it changes.
+    /// The new patch, `None` when it stays, what it does to the raw holds and to the names of
+    /// the groups and the palettes, and the saved looks whose lights it changes.
     Patch {
         patch: Option<Box<Patch>>,
         effects: Vec<PatchEffect>,
         raw: Vec<RawChange>,
+        names: Option<Box<NameChange>>,
         rebound: Option<Looks>,
         invalid: Vec<Arc<Plan>>,
     },
@@ -488,6 +489,13 @@ enum Change {
         cue: u16,
         property: Property,
         runs: Vec<LightRun>,
+    },
+    /// The values that the programmer holds on the raw channels of `sets`, read when the
+    /// change is admitted, as channel values of the cue (UPDATE-ADD).
+    UpdateCueChannels {
+        look: u16,
+        cue: u16,
+        sets: Vec<(u16, ChannelSet)>,
     },
     /// The stores that follow are one Update, until `KeepUpdate` (UPDATE-UNDO).
     BeginUpdate,
@@ -609,6 +617,10 @@ enum Change {
         property: Option<Property>,
         runs: Vec<LightRun>,
         channels: Vec<(u16, ChannelSet)>,
+        fade: Duration,
+    },
+    /// Each value of the programmer goes, read when the change is admitted (RELEASE-NOTHING).
+    ReleaseHeld {
         fade: Duration,
     },
     UpdateGrab {
@@ -778,12 +790,16 @@ impl Base {
                 channels: vec![],
                 fade,
             },
-            Some(ProjectEffect::Release { target, fade }) => Change::ReleaseProperty {
+            Some(ProjectEffect::Release {
+                target: Some(target),
+                fade,
+            }) => Change::ReleaseProperty {
                 property: None,
                 runs: self.patch.runs(target)?,
                 channels: self.patch.channel_sets(target, None)?,
                 fade,
             },
+            Some(ProjectEffect::Release { target: None, fade }) => Change::ReleaseHeld { fade },
             Some(ProjectEffect::Channels {
                 target,
                 channels,
@@ -793,14 +809,19 @@ impl Base {
                 hold,
             },
             Some(ProjectEffect::Patch(command)) => {
+                let names = self.patch.name_change(&command);
+                if names.is_some_and(NameChange::removes) {
+                    self.unlocked()?;
+                }
                 // A new colour of a palette and new options of a fixture keep the lights and
                 // fields of each plan, and give only new words: each running cue stack takes
-                // them (Q21).
-                let new_words = matches!(
-                    command,
-                    engine_core::PatchCommand::SetColourPalette { .. }
-                        | engine_core::PatchCommand::SetOptions { .. }
-                );
+                // them (Q21). A change of the names keeps the words too.
+                let same_fields = names.is_some()
+                    || matches!(
+                        command,
+                        engine_core::PatchCommand::SetColourPalette { .. }
+                            | engine_core::PatchCommand::SetOptions { .. }
+                    );
                 let (patch, effects) =
                     self.patch
                         .update_with_looks(command, library, self.looks.rows())?;
@@ -809,9 +830,9 @@ impl Base {
                     check_pending_patch(patch, project, &self.pending, &self.routed)?;
                 }
                 // as is one that would leave a saved look naming nothing. Remove fixture
-                // takes the lights of the fixture out of each cue (FR2.1), Remove group
-                // takes the group entries of the group (A 38), and another type or mode
-                // takes the values of the fixture to its new lights (A 227).
+                // takes the lights of the fixture out of each cue (FR2.1), each cue follows a
+                // change of the names with its values, and another type or mode takes the
+                // values of the fixture to its new lights (A 227).
                 let gone = effects.iter().find_map(|effect| {
                     if let PatchEffect::Gone { lights } = effect {
                         Some(*lights)
@@ -828,14 +849,18 @@ impl Base {
                             Ok(looks)
                         }
                         (Some(lights), _) => self.looks.without_lights(lights, new),
-                        (None, engine_core::PatchCommand::RemoveGroup { name }) => {
-                            self.looks.without_group(name, new)
-                        }
-                        (None, _) => self.looks.rebind(new),
+                        (None, _) => match names {
+                            Some(change) => {
+                                let looks = self.looks.after(change, &self.patch, new)?;
+                                new.fits_looks(looks.rows())?;
+                                Ok(looks)
+                            }
+                            None => self.looks.rebind(new),
+                        },
                     })
                     .transpose()?;
                 let mut invalid = Vec::new();
-                if let Some(new) = patch.as_ref().filter(|_| !new_words) {
+                if let Some(new) = patch.as_ref().filter(|_| !same_fields) {
                     // A press can start or stop any saved root while this prepare runs.
                     // Check its bindings, and those of earlier versions a stop could freeze.
                     for saved in self.looks.all() {
@@ -854,6 +879,7 @@ impl Base {
                 }
                 Change::Patch {
                     raw: self.patch.raw_changes(&command),
+                    names: names.map(Box::new),
                     patch: patch.map(Box::new),
                     effects,
                     rebound,
@@ -975,6 +1001,16 @@ impl Base {
                 cue,
                 property,
                 runs: self.patch.runs(target)?,
+            },
+            LookCommand::UpdateCueChannels {
+                look,
+                cue,
+                fixture,
+                channels,
+            } => Change::UpdateCueChannels {
+                look,
+                cue,
+                sets: (self.patch).channel_sets(Target::Fixture { fixture }, Some(&channels))?,
             },
             LookCommand::BeginUpdate => Change::BeginUpdate,
             LookCommand::KeepUpdate => Change::KeepUpdate,
@@ -1810,9 +1846,14 @@ impl Sender {
                 patch,
                 effects,
                 raw,
+                names,
                 rebound,
                 invalid,
             } => {
+                let names = names.map(|change| *change);
+                if self.locked && names.is_some_and(NameChange::removes) {
+                    return Err(Refusal::Locked);
+                }
                 // a play that takes its new plan in the chunk of the new table never meets
                 // the new patch with its old plan (FR2.1)
                 // The show of a song takes the plan that the rebound looks compiled for it.
@@ -1829,7 +1870,7 @@ impl Sender {
                 // The live levels move with their slots, in the chunk of the new table.
                 let mut effects = effects;
                 let levels = patch.as_ref().map_or(self.group_masters, |new| {
-                    new.remastered_levels(&self.patch, &self.group_masters)
+                    new.remastered_levels(&self.patch, names, &self.group_masters)
                 });
                 if levels != self.group_masters {
                     effects.push(PatchEffect::Send(EngineCommand::GroupMasters { levels }));
@@ -1839,7 +1880,10 @@ impl Sender {
                 effects.extend(raw.map(PatchEffect::Send));
                 let gone = (effects.iter()).any(|e| matches!(e, PatchEffect::Gone { .. }));
                 let begun = self.publish(effects, rebound.as_ref(), patch.as_deref(), &[], None)?;
-                if gone {
+                if let Some(change) = names {
+                    self.grabs.follow(change);
+                }
+                if gone || names.is_some() {
                     self.forget_updates();
                 }
                 self.group_masters = levels;
@@ -1921,7 +1965,25 @@ impl Sender {
                 cue,
                 property,
                 runs,
-            } => self.update_cue((look, cue), property, &runs)?,
+            } => {
+                let held = self.grabs.held_property(property, &runs);
+                self.update_cue((look, cue), &self.patch.cue(&held, &[])?)?
+            }
+            Change::UpdateCueChannels { look, cue, sets } => {
+                let named = |at: usize| {
+                    sets.iter().any(|(universe, set)| {
+                        usize::from(*universe) == at / ADDRESSES && set.has(at % ADDRESSES)
+                    })
+                };
+                let channels =
+                    (self.patch).cue_channels(|at| named(at).then(|| self.raw.value(at)).flatten());
+                let held = (self.patch.cue(&[], &[])?).with_channels(&channels).ok_or(
+                    Refusal::TooManyEntries {
+                        most: engine_core::Cue::MOST as u16,
+                    },
+                )?;
+                self.update_cue((look, cue), &held)?
+            }
             Change::BeginUpdate => {
                 self.begin_update();
                 Begun::Queued
@@ -2029,12 +2091,15 @@ impl Sender {
                 channels,
                 fade,
             } => {
-                let held = self.grabs.releasing(property, &runs);
-                let patch = Arc::clone(&self.patch);
                 let raw = self.raw_leave(channels, fade);
-                self.grab_changes(raw, run_visits(&held), false, |grabs| {
-                    grabs.let_go(property, &held, &patch, fade)
-                })?;
+                self.let_go(property, &runs, raw, fade)?;
+                Begun::Queued
+            }
+            Change::ReleaseHeld { fade } => {
+                let held = self.grabs.held_runs();
+                let runs: Vec<LightRun> = held.iter().map(|(run, ..)| *run).collect();
+                let raw = self.raw.leave(0..CHANNELS, fade);
+                self.let_go(None, &runs, raw, fade)?;
                 Begun::Queued
             }
             Change::UpdateGrab { grab, value } => {
@@ -2652,23 +2717,18 @@ impl Sender {
         Ok(begun)
     }
 
-    /// Update: the values of `property` that the programmer holds on the lights of `runs`
-    /// become values of the cue `cue` of the cue stack `look`, in real units (M5). The
-    /// programmer keeps its values, so the output does not change until it lets them go
-    /// (UPDATE-CUE).
+    /// Update: the values of `held`, which the programmer holds, become values of the cue
+    /// `cue` of the cue stack `look`, in real units (M5). The programmer keeps its values, so
+    /// the output does not change until it lets them go (UPDATE-CUE).
     fn update_cue(
         &mut self,
         (look, cue): (u16, u16),
-        property: Property,
-        runs: &[LightRun],
+        held: &engine_core::Cue,
     ) -> Result<Begun, Refusal> {
-        let held = self.grabs.held_property(property, runs);
-        if held.is_empty() {
+        if held.as_slice().is_empty() && held.channels().is_empty() {
             return Err(Refusal::EmptyProgrammer);
         }
-        let looks =
-            self.looks
-                .update_cue((look, cue), &self.patch.cue(&held, &[])?, &self.patch)?;
+        let looks = self.looks.update_cue((look, cue), held, &self.patch)?;
         self.patch.fits_looks(looks.rows())?;
         let begun = self.publish(Vec::new(), Some(&looks), None, &[], None)?;
         self.looks = Arc::new(looks);
@@ -2735,6 +2795,22 @@ impl Sender {
         let bound = self.patch.bind_channels(&cue)?;
         let raw = (self.raw).leave(bound.iter().map(|(at, _)| *at as usize), Duration::ZERO);
         Ok((cue, Released { runs, raw }))
+    }
+
+    /// Lets go of `property`, or of each property when `None`, on the lights of `runs`, and
+    /// of the raw holds that `raw` ends, in one change, with the Fade `fade` (A 65).
+    fn let_go(
+        &mut self,
+        property: Option<Property>,
+        runs: &[LightRun],
+        raw: Vec<RawChange>,
+        fade: Duration,
+    ) -> Result<(), Refusal> {
+        let held = self.grabs.releasing(property, runs);
+        let patch = Arc::clone(&self.patch);
+        self.grab_changes(raw, run_visits(&held), false, |grabs| {
+            grabs.let_go(property, &held, &patch, fade)
+        })
     }
 
     /// The end of the hold of each held channel of `sets`, with the Fade `fade`.

@@ -18,8 +18,8 @@
 
 use engine_core::{
     ADDRESSES, ChannelSet, GRABS, GrabChange, GrabEntry, GrabId, HeldLight, Levels, Light,
-    LightNumber, LightRun, Lights, MAX_LIGHTS, Position, Property, RawChange, Refusal, Text,
-    Universes, Value, Wheel, hold_raw,
+    LightNumber, LightRun, Lights, MAX_LIGHTS, NameChange, PaletteKind, Position, Property,
+    RawChange, Refusal, Text, Universes, Value, Wheel, hold_raw,
 };
 use rig::{GroupHold, PaletteNumbers, Patch, Words};
 use std::collections::{BTreeMap, HashMap, VecDeque};
@@ -295,6 +295,20 @@ impl Grabs {
         }];
         changes.extend(self.rescale(Some(value.property()), &held, patch));
         changes
+    }
+
+    /// Each grab follows `change`: a value keeps its light, also when its group or its palette
+    /// goes. Record then stores it as a value of its own.
+    pub(crate) fn follow(&mut self, change: NameChange) {
+        for grab in self.entries.iter_mut().flatten() {
+            grab.group = grab.group.and_then(|group| change.group(group));
+            let kind = match grab.property {
+                Property::Colour => PaletteKind::Colour,
+                Property::Position => PaletteKind::Position,
+                Property::Intensity | Property::Zoom | Property::Gobo(_) => continue,
+            };
+            grab.palette = grab.palette.and_then(|at| change.palette(kind, at));
+        }
     }
 
     /// The live grab `id` ends: kept on the lights it still holds, until released.
@@ -686,7 +700,12 @@ impl Grabs {
                     colour,
                     position,
                     zoom: value(light, Property::Zoom).is_some(),
-                    gobo: (1..).map_while(Wheel::new).any(gobo),
+                    gobos: core::array::from_fn(|at| {
+                        u8::try_from(at + 1)
+                            .ok()
+                            .and_then(Wheel::new)
+                            .is_some_and(gobo)
+                    }),
                 })
             })
             .collect()

@@ -537,6 +537,8 @@ test("Play again gives the DMX values from before a forced end, and the desk sta
       await pick(options, "Time unit", "Beats");
       await pick(options, "Start", "Beat");
     });
+    // The next engine opens the show file, so the forced end waits until the file has the last change.
+    await afterFile(show, () => contents(show)).toMatch(/"start":\s*"Beat"/);
     await toggle(page, 1, true);
     await clock.advance(2 * RETRY_MS);
     await afterFile(`${show}.playing`, () => JSON.parse(contents(`${show}.playing`)).stacks.map(({ look }: { look: number }) => look)).toEqual([1]);
@@ -750,6 +752,12 @@ test("The desk keeps the last 10 saved states of a show. The operator removes Cu
   await selectFixture(programmerOf(page).getByRole("group", { name: "Fixtures", exact: true }).getByRole("button", { name: "Mover", exact: true }));
   await showAttribute(page, "Position");
 
+  // The programmer holds the position of the Mover, and the Update list is open. Both are of the show that goes: Open copy ends them.
+  const updates = programmerOf(page).getByRole("region", { name: "Update", exact: true });
+  await programmerOf(page).getByRole("slider", { name: "Pan", exact: true }).press("End");
+  await programmerOf(page).getByRole("button", { name: "Update", exact: true }).click();
+  await expect(updates).toContainText("Mover");
+
   // A change that the desk could not save yet makes no copy. Then the operator opens the oldest copy: the desk saves the change first,
   // which takes the place of that copy, and still opens it, also after a refusal of the first name.
   mkdirSync(`${show}.saving`);
@@ -783,6 +791,9 @@ test("The desk keeps the last 10 saved states of a show. The operator removes Cu
   expect(programmer, "the show of the copy has no selection").toMatchObject({ fixtures: [], group: null, attribute: "Intensity" });
   expect(audio_input.chosen).toBe("BlackHole 2ch");
   expect(open_song).toEqual({ song: null, playhead: 0, runs: false, perform: false });
+  await useLayout(page, "Programmer");
+  await expect(updates).toHaveCount(0);
+  await useLayout(page, "Show");
 
   // The cue of the removed stack plays again. A change to the new file goes into its own copies.
   await levels(page, engine, original, 0, 0);

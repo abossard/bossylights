@@ -88,7 +88,7 @@ export async function inOptions(page: Page, id: number, change: (options: Locato
 export async function recordCue2(page: Page, fixture: string, percent: number, id: number) {
   await program(page, fixture, percent);
   await inOptions(page, id, async (options) => {
-    await options.getByRole("button", { name: "Record", exact: true }).click();
+    await options.getByRole("button", { name: "Record Cue 2", exact: true }).click();
     await expect(options.getByRole("group", { name: "Cue 2", exact: true })).toHaveCount(1);
   });
 }

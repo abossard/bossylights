@@ -189,8 +189,11 @@ pub enum ProjectEffect {
     Patch(PatchCommand),
     /// The front lets go of each property that the programmer holds on the lights `target`
     /// names, and of each raw channel of their fixtures, in one change, with the Fade `fade`
-    /// (A 65).
-    Release { target: Target, fade: Duration },
+    /// (A 65). With no `target` it lets go of each value of the programmer.
+    Release {
+        target: Option<Target>,
+        fade: Duration,
+    },
     /// The raw channels `channels` of each fixture that `target` names take `hold`, in one
     /// chunk.
     Channels {
@@ -496,11 +499,23 @@ impl Project {
                             });
                         }
                     },
+                    Command::RenameGroup { from, to } => {
+                        ProjectEffect::Patch(PatchCommand::RenameGroup { from, to })
+                    }
                     Command::RemoveGroup { name } => {
                         ProjectEffect::Patch(PatchCommand::RemoveGroup { name })
                     }
+                    Command::RenamePalette { kind, from, to } => {
+                        ProjectEffect::Patch(PatchCommand::RenamePalette { kind, from, to })
+                    }
+                    Command::RemovePalette { kind, name } => {
+                        ProjectEffect::Patch(PatchCommand::RemovePalette { kind, name })
+                    }
                     Command::AddGroupMaster { group } => {
                         ProjectEffect::Patch(PatchCommand::AddGroupMaster { group })
+                    }
+                    Command::RemoveGroupMaster { group } => {
+                        ProjectEffect::Patch(PatchCommand::RemoveGroupMaster { group })
                     }
                     Command::SetGroupMaster { group, level } => {
                         ProjectEffect::GroupMaster { group, level }
@@ -586,6 +601,17 @@ impl Project {
                         cue,
                         target,
                         property,
+                    }),
+                    Command::UpdateCueChannels {
+                        look,
+                        cue,
+                        fixture,
+                        channels,
+                    } => ProjectEffect::Look(LookCommand::UpdateCueChannels {
+                        look,
+                        cue,
+                        fixture,
+                        channels,
                     }),
                     Command::BeginUpdate => ProjectEffect::Look(LookCommand::BeginUpdate),
                     Command::KeepUpdate => ProjectEffect::Look(LookCommand::KeepUpdate),

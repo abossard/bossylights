@@ -13,11 +13,15 @@
 //! | unpatch | removes it, its lights' held values go, and it leaves its groups and its position palettes: an empty palette stays, because a cue refers to a palette by its number | not patched |
 //! | rename | | not patched |
 //! | set options | the Grand Master scales its channels or not, Blackout darkens them or not, a home value is the value at rest of its channel, a pan or tilt outside its limits goes out as the limit, the intensity of its lights goes through the dimmer curve, times the maximum intensity, and each grab of its lights binds again | not patched, a home value for a channel it does not have, a limit outside the travel, a maximum intensity above 100% |
-//! | set group | makes a group or replaces the one of that name: members in order, a list: a grid of one row | a member not patched |
+//! | set group | makes a group or replaces the one of that name: members in order. A new group is a list: a grid of one row. On a name in use, each member that stays keeps its cell, and each new one takes the first free cell | a member not patched |
 //! | set group grid | a grid of columns by rows, each kept when not given: each member keeps its cell | no such group, no cell or more than [`Grid::MOST`], a member outside |
 //! | move in group | a member on a free cell of the grid | no such group, not a member, outside, another member on the cell |
-//! | remove group | | |
+//! | rename group | another name for the group and its group master | no such group, an empty name, a name in use |
+//! | remove group | its group master goes too | |
+//! | add, remove group master | each fixture of the group follows a group master or not | no such group, more than [`GROUP_MASTERS`] |
 //! | set colour palette | makes a colour palette or replaces the one of that name: one general colour (M8), each cue that refers to it takes the new colour (Q21) | |
+//! | rename palette | another name for a colour palette or a position palette, which keeps its number | no such palette, an empty name, a name in use |
+//! | remove palette | each higher number of its kind goes down by 1 | |
 //! | set, release intensity or colour | sent for one light, the lights of a fixture, or of every member of a group: a group as one effect, all its runs in one frame, and a set keeps the name of the group (M6) | not patched, no such light, no such group |
 //! | apply palette | sets the colour of the palette as set colour does, and the grab refers to the palette | as set colour, no such palette |
 //! | apply position palette | each light of the target that the palette holds takes its own position, and its grab refers to the palette: a light that the palette does not hold does not change | as set colour, no such palette |
@@ -26,6 +30,10 @@
 //! name: the position of each light (M8), and each cue that refers to it takes the new
 //! positions (Q21). A show file keeps them with [`Patch::position_heads`] and brings them
 //! back with [`Patch::restored_position_palette`].
+//!
+//! A cue, a Wave, a value of the programmer, a cell of Execute and a mapping keep the name of a
+//! group or the number of a palette. [`Patch::name_change`] says what a command does to them,
+//! and [`Patch::cue_after`] gives the cue that keeps its values.
 //!
 //! No two fixtures share a channel: a patch, move or show file that would make two is
 //! refused ([`Refusal::Overlaps`]), so every channel has one writer.
@@ -64,8 +72,9 @@ use engine_core::{
     ChannelNumbers, ChannelRuns, ChannelSet, ColourPalette, Configured, Cue, CueChannels, CueEntry,
     CueGroupEntry, CueValues, EngineCommand, Field, FixtureOptions, Follows, GROUP_MASTERS, Grid,
     GridCell, GroupMaster, Grouped, Home, Homes, Light, LightNumber, LightRun, Lights, Limited,
-    Limits, Member, OutputKind, PatchCommand, Patched, Position, PositionPalette, Project,
-    Property, RawChange, Refusal, Rgb, Run, SavedLook, Target, Text, Universes, Value, WaveTarget,
+    Limits, Member, NameChange, OutputKind, PaletteKind, PatchCommand, Patched, Position,
+    PositionPalette, Project, Property, RawChange, Refusal, Rgb, Run, SavedLook, Target, Text,
+    Universes, Value, WaveTarget,
 };
 use fixture_library::{Fixture, Mode};
 
@@ -209,6 +218,41 @@ impl Group {
         }
     }
 
+    /// This group with `members`, as Store group makes it on a name that is in use
+    /// (STORE-REPLACES): each member that stays keeps its cell, and each new one takes the
+    /// first free cell, row by row, and then a new row. A list when no member stays, or
+    /// when the grid would have more than [`Grid::MOST`] cells.
+    fn stored(&self, members: Vec<Member>) -> Self {
+        let mut taken = BTreeSet::new();
+        let kept: Vec<Option<GridCell>> = (members.iter())
+            .map(|member| {
+                let at = self.members.iter().position(|old| old == member)?;
+                let cell = *self.cells.get(at)?;
+                taken.insert((cell.0, cell.1)).then_some(cell)
+            })
+            .collect();
+        if taken.is_empty() {
+            return Self::list(self.name.clone(), members);
+        }
+        let mut free = (1..=u16::MAX)
+            .flat_map(|row| (1..=self.columns).map(move |column| GridCell(column, row)))
+            .filter(|cell| !taken.contains(&(cell.0, cell.1)));
+        let cells: Vec<GridCell> = (kept.into_iter())
+            .filter_map(|cell| cell.or_else(|| free.next()))
+            .collect();
+        let rows = cells.iter().map(|cell| cell.1).fold(self.rows, u16::max);
+        if usize::from(self.columns) * usize::from(rows) > Grid::MOST {
+            return Self::list(self.name.clone(), members);
+        }
+        Self {
+            name: self.name.clone(),
+            members,
+            columns: self.columns,
+            rows,
+            cells,
+        }
+    }
+
     /// The group of a pixel panel of `columns` by `rows` pixels from light `first` on:
     /// one pixel on each cell, row by row (A 16). Refused as [`Self::arranged`] refuses.
     fn panel(name: String, first: u16, columns: u16, rows: u16) -> Result<Self, Refusal> {
@@ -325,6 +369,20 @@ pub enum Unplaced {
     Taken,
     /// Patched there, it would be refused for this reason.
     Refused(Refusal),
+}
+
+/// What a cue gives one channel ([`Patch::given`]).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Given {
+    /// A channel value of the cue. `brightness` is its distance from the dark value on a
+    /// dimmer channel, and 0 on each other channel.
+    Channel { brightness: u8 },
+    /// A value of the light that uses the channel: the property that the channel shows, and
+    /// the values that the cue gives the light.
+    Light {
+        property: Property,
+        values: CueValues,
+    },
 }
 
 /// What follows a change, as data, in the order the front does it.
@@ -641,7 +699,11 @@ impl Patch {
                 for member in members.as_slice() {
                     self.member(*member)?;
                 }
-                let group = Group::list(name.as_str().to_string(), members.as_slice().to_vec());
+                let members = members.as_slice().to_vec();
+                let group = match self.group(name.as_str()) {
+                    Ok(group) => group.stored(members),
+                    Err(_) => Group::list(name.as_str().to_string(), members),
+                };
                 let patch = self.with_group(group);
                 Ok(if self.mastered(name.as_str()) {
                     patch.remastered()
@@ -678,6 +740,16 @@ impl Patch {
                 };
                 Ok((Some(self.arranged(name.as_str(), grid)?), vec![]))
             }
+            PatchCommand::RenameGroup { from, to } => {
+                let mut patch = self.clone();
+                let groups = patch.groups.iter_mut().map(|group| &mut group.name);
+                rename(groups, (from, to), Refusal::NoSuchGroup)?;
+                let masters = patch.group_masters.iter_mut();
+                for master in masters.filter(|group| *group == from.as_str()) {
+                    *master = to.as_str().to_string();
+                }
+                Ok((Some(patch), vec![]))
+            }
             PatchCommand::RemoveGroup { name } => {
                 let mut patch = self.clone();
                 patch.groups.retain(|g| g.name != name.as_str());
@@ -700,6 +772,14 @@ impl Patch {
                 }
                 let mut patch = self.clone();
                 patch.group_masters.push(group.as_str().to_string());
+                Ok(patch.remastered())
+            }
+            PatchCommand::RemoveGroupMaster { group } => {
+                if !self.mastered(group.as_str()) {
+                    return Ok((None, vec![]));
+                }
+                let mut patch = self.clone();
+                patch.group_masters.retain(|each| each != group.as_str());
                 Ok(patch.remastered())
             }
             PatchCommand::SetColourPalette { name, colour } => {
@@ -764,6 +844,31 @@ impl Patch {
                     })
                     .collect::<Result<Vec<_>, _>>()?;
                 Ok((None, grabs))
+            }
+            PatchCommand::RenamePalette { kind, from, to } => {
+                let mut patch = self.clone();
+                let names = (from, to);
+                match kind {
+                    PaletteKind::Colour => {
+                        let palettes = patch.palettes.iter_mut().map(|p| &mut p.name);
+                        rename(palettes, names, Refusal::NoSuchPalette)?;
+                    }
+                    PaletteKind::Position => {
+                        let palettes = patch.position_palettes.iter_mut().map(|p| &mut p.name);
+                        rename(palettes, names, Refusal::NoSuchPalette)?;
+                    }
+                }
+                Ok((Some(patch), vec![]))
+            }
+            PatchCommand::RemovePalette { kind, name } => {
+                let mut patch = self.clone();
+                match kind {
+                    PaletteKind::Colour => patch.palettes.retain(|p| p.name != name.as_str()),
+                    PaletteKind::Position => {
+                        patch.position_palettes.retain(|p| p.name != name.as_str());
+                    }
+                }
+                Ok((Some(patch), vec![]))
             }
         }
     }
@@ -1037,21 +1142,109 @@ impl Patch {
         let now = Parts::of(self.entry(fixture).ok()?);
         let cued = before.cue_values(cue).ok()?;
         let others = cue.without(before.run(was.entry)?)?;
-        let grouped = self.cue_values(&others).ok()?;
         let mut lights: BTreeMap<u16, CueValues> = BTreeMap::new();
         for property in Property::ALL {
-            let of = |values: &BTreeMap<u16, CueValues>, light: u16| {
-                let values = values.get(&light)?.only(property);
+            let of = |light: u16| {
+                let values = cued.get(&light)?.only(property);
                 (values != CueValues::default()).then_some(values)
             };
-            for (light, value) in was.values(&now, property, |light| of(&cued, light)) {
-                if of(&grouped, light) != Some(value) {
-                    let values = lights.entry(light).or_default();
-                    *values = values.with_held(&value);
-                }
+            for (light, value) in was.values(&now, property, of) {
+                let values = lights.entry(light).or_default();
+                *values = values.with_held(&value);
             }
         }
-        others.updated(&Cue::new(&head_entries(lights))?)
+        self.with_values(&others, lights)
+    }
+
+    /// `cue`, a cue on the patch `before`, after `change` made this patch: it gives each light
+    /// the values that it gave there. Each group entry and each palette number follow the
+    /// change. An entry takes the colour of a colour palette that goes. A light takes its
+    /// position of a position palette that goes, and its values of a group that goes, in a head
+    /// entry. `None` when the cue then has more than [`Cue::MOST`] entries.
+    pub fn cue_after(&self, before: &Self, change: NameChange, cue: &Cue) -> Option<Cue> {
+        let mut entries = Vec::new();
+        for entry in cue.as_slice() {
+            let values = before.values_after(change, &entry.values, None)?;
+            entries.push(CueEntry { values, ..*entry });
+        }
+        entries.retain(|entry| entry.values != CueValues::default());
+        let mut groups = Vec::new();
+        for entry in cue.groups() {
+            if let Some(group) = change.group(entry.group) {
+                let values = before.values_after(change, &entry.values, None)?;
+                groups.push(CueGroupEntry { group, values });
+            }
+        }
+        groups.retain(|entry| entry.values != CueValues::default());
+        let mut lights = before.cue_values(cue).ok()?;
+        for (light, values) in &mut lights {
+            let light = LightNumber::new(light.checked_sub(1)?, self.lights);
+            *values = before.values_after(change, values, light)?;
+        }
+        let followed = Cue::new(&entries)?
+            .with_groups(&groups)?
+            .with_channels(cue.channels())?;
+        self.with_values(&cue.with_values_of(&followed), lights)
+    }
+
+    /// `values` on this patch, as they are after `change`: each palette number follows the
+    /// change, and the colour of a colour palette that goes takes the place of its number. So
+    /// does the position of `light` of a position palette that goes, when there is a light.
+    /// `None` when a value has no real unit.
+    fn values_after(
+        &self,
+        change: NameChange,
+        values: &CueValues,
+        light: Option<LightNumber>,
+    ) -> Option<CueValues> {
+        let colour_palette =
+            (values.colour_palette).and_then(|at| change.palette(PaletteKind::Colour, at));
+        let position_palette =
+            (values.position_palette).and_then(|at| change.palette(PaletteKind::Position, at));
+        let gone = Light {
+            colour: match values.colour_palette {
+                Some(_) if colour_palette.is_none() => self.cue_colour(values).ok()?,
+                _ => None,
+            },
+            position: match (values.position_palette, light) {
+                (Some(number), Some(light)) if position_palette.is_none() => {
+                    self.palette_position(number, light).ok()?
+                }
+                _ => None,
+            },
+            ..Light::default()
+        };
+        let (pan, tilt) = light.map_or((0, 0), |light| self.travel(light));
+        let kept = CueValues {
+            colour_palette,
+            position_palette,
+            ..*values
+        };
+        Some(kept.with_held(&CueValues::of(&gone, pan, tilt)?))
+    }
+
+    /// `cue` with a head entry for each value of `lights`, by light counted from 1, that `cue`
+    /// does not give the light. It stays as it is when it gives them all. `None` when it then
+    /// has more than [`Cue::MOST`] entries.
+    fn with_values(
+        &self,
+        cue: &Cue,
+        lights: impl IntoIterator<Item = (u16, CueValues)>,
+    ) -> Option<Cue> {
+        let given = self.cue_values(cue).ok()?;
+        let missing = head_entries(lights.into_iter().map(|(light, values)| {
+            let given = given.get(&light).copied().unwrap_or_default();
+            let own = (Property::ALL.into_iter())
+                .filter(|property| values.only(*property) != given.only(*property))
+                .fold(CueValues::default(), |own, property| {
+                    own.with_held(&values.only(property))
+                });
+            (light, own)
+        }));
+        if missing.is_empty() {
+            return Some(*cue);
+        }
+        cue.updated(&Cue::new(&missing)?)
     }
 
     /// This patch after [`Self::add`] added the fixtures `numbers`, and what follows: the
@@ -1102,21 +1295,7 @@ impl Patch {
         let grouped = Cue::new(&[])
             .and_then(|cue| cue.with_groups(&self.group_entries(&lights, groups)))
             .ok_or(most)?;
-        let below = self.cue_values(&grouped)?;
-        let own = lights.into_iter().map(|(light, values)| {
-            let own = below.get(&light).map_or(values, |under| {
-                Property::ALL
-                    .into_iter()
-                    .filter(|property| values.only(*property) != under.only(*property))
-                    .fold(CueValues::default(), |own, property| {
-                        own.with_held(&values.only(property))
-                    })
-            });
-            (light, own)
-        });
-        Cue::new(&head_entries(own))
-            .and_then(|cue| cue.with_groups(grouped.groups()))
-            .ok_or(most)
+        self.with_values(&grouped, lights).ok_or(most)
     }
 
     /// The values that each light of `held` holds, in real units, by light counted from 1, in
@@ -1520,32 +1699,124 @@ impl Patch {
         vec![]
     }
 
+    /// What `command`, a change of this patch, does to the names of the groups and the numbers
+    /// of the palettes: `None` when each of them stays.
+    pub fn name_change(&self, command: &PatchCommand) -> Option<NameChange> {
+        if let PatchCommand::RenameGroup { from, to } = *command {
+            return Some(NameChange::GroupRenamed { from, to });
+        }
+        if let PatchCommand::RemoveGroup { name: group } = *command {
+            return (self.group(group.as_str()).is_ok())
+                .then_some(NameChange::GroupRemoved { group });
+        }
+        if let PatchCommand::RemoveGroupMaster { group } = *command {
+            return (self.mastered(group.as_str()))
+                .then_some(NameChange::GroupMasterRemoved { group });
+        }
+        if let PatchCommand::RenamePalette { .. } = command {
+            return Some(NameChange::PaletteRenamed);
+        }
+        if let PatchCommand::RemovePalette { kind, name } = *command {
+            let at = match kind {
+                PaletteKind::Colour => (self.palettes.iter()).position(|p| p.name == name.as_str()),
+                PaletteKind::Position => {
+                    (self.position_palettes.iter()).position(|p| p.name == name.as_str())
+                }
+            };
+            let number = u16::try_from(at?).ok()?.checked_add(1)?;
+            return Some(NameChange::PaletteRemoved { kind, number });
+        }
+        None
+    }
+
     /// The channel values of a cue for each channel of a fixture that `held` gives a value,
     /// by channel, counted from 0 over the whole space: channels of a fixture one after the
     /// other with one value share an entry.
     pub fn cue_channels(&self, held: impl Fn(usize) -> Option<u8>) -> Vec<CueChannels> {
-        let mut channels: Vec<CueChannels> = Vec::new();
+        (self.channel_runs(held).into_iter())
+            .map(|((fixture, channel, count), value)| CueChannels {
+                fixture,
+                channel,
+                count,
+                value,
+            })
+            .collect()
+    }
+
+    /// Each channel of a fixture that `of` gives a value, by channel, counted from 0 over the
+    /// whole space: channels of a fixture one after the other with one value are one run, as
+    /// its fixture, its first channel, counted from 1 in the fixture, and their count.
+    pub fn channel_runs<T: PartialEq>(
+        &self,
+        of: impl Fn(usize) -> Option<T>,
+    ) -> Vec<((u16, u16, u16), T)> {
+        let mut runs: Vec<((u16, u16, u16), T)> = Vec::new();
         for entry in &self.fixtures {
             for (channel, at) in (1..=entry.count()).zip(flat(entry.at)..) {
-                let Some(value) = held(at) else { continue };
-                match channels.last_mut() {
-                    Some(last)
-                        if last.fixture == entry.number
-                            && last.value == value
-                            && last.channel + last.count == channel =>
+                let Some(value) = of(at) else { continue };
+                match runs.last_mut() {
+                    Some(((fixture, first, count), last))
+                        if *fixture == entry.number
+                            && *last == value
+                            && *first + *count == channel =>
                     {
-                        last.count += 1;
+                        *count += 1;
                     }
-                    _ => channels.push(CueChannels {
-                        fixture: entry.number,
-                        channel,
-                        count: 1,
-                        value,
-                    }),
+                    _ => runs.push(((entry.number, channel, 1), value)),
                 }
             }
         }
-        channels
+        runs
+    }
+
+    /// The channels, counted from 0 over the whole space, that `cue` gives a value: as a
+    /// channel value, or as a value of a light on a field of it (UPDATE-ADD).
+    fn channels_of(&self, cue: &Cue) -> Result<BTreeSet<u32>, Refusal> {
+        let mut channels: BTreeSet<u32> = (self.bind_channels(cue)?.into_iter())
+            .map(|(at, _)| at)
+            .collect();
+        let values = self.cue_values(cue)?;
+        for entry in &self.fixtures {
+            for (light, fields) in (entry.first.index()..).zip(&entry.fields) {
+                let Some(values) = values.get(&(light + 1)) else {
+                    continue;
+                };
+                let given = |at: &u32| {
+                    fields
+                        .property_on(*at)
+                        .is_some_and(|property| values.has(property))
+                };
+                channels.extend(
+                    (fields.fields())
+                        .flat_map(|field| match field {
+                            Field::Byte(at) => [at, at],
+                            Field::Word(pair) => [pair.coarse, pair.fine],
+                        })
+                        .filter(given),
+                );
+            }
+        }
+        Ok(channels)
+    }
+
+    /// `cue` with the values of `held` on top (UPDATE-CUE): its lights as [`Cue::updated`]
+    /// gives them, and its channel values. A channel value wins inside a cue, so the cue
+    /// loses its channel value on each channel that `held` gives a value.
+    pub fn updated(&self, cue: &Cue, held: &Cue) -> Result<Cue, Refusal> {
+        let over = self.channels_of(held)?;
+        let mut channels: BTreeMap<u32, u8> = self.bind_channels(cue)?.into_iter().collect();
+        channels.retain(|at, _| !over.contains(at));
+        channels.extend(self.bind_channels(held)?);
+        let channels = self.cue_channels(|at| {
+            u32::try_from(at)
+                .ok()
+                .and_then(|at| channels.get(&at).copied())
+        });
+        cue.updated(held)
+            .and_then(|cue| cue.with_channels(&channels))
+            .ok_or(Refusal::TooManyEntries {
+                most: u16::try_from(Cue::MOST).unwrap_or(u16::MAX),
+            })
     }
 
     /// Check the channel values of a cue and give each of their channels, counted from 0 over
@@ -1681,17 +1952,25 @@ impl Patch {
     }
 
     /// The level of each group master slot of `self` after this patch took the place of
-    /// `before`: a group master keeps its level where its slot moved, a new slot is full.
-    /// `levels` are the levels by slot of `before`.
+    /// `before`, with the change `change` of the names: a group master keeps its level where its
+    /// slot moved, and a new slot is full. `levels` are the levels by slot of `before`.
     pub fn remastered_levels(
         &self,
         before: &Self,
+        change: Option<NameChange>,
         levels: &[u8; GROUP_MASTERS],
     ) -> [u8; GROUP_MASTERS] {
         let mut kept = [u8::MAX; GROUP_MASTERS];
-        for (level, group) in kept.iter_mut().zip(&self.group_masters) {
-            if let Ok(slot) = before.group_master_slot(group) {
-                *level = levels.get(slot).copied().unwrap_or(u8::MAX);
+        for (level, group) in levels.iter().zip(&before.group_masters) {
+            let now = Text::new(group).and_then(|group| match change {
+                Some(change) => change.group_master(group),
+                None => Some(group),
+            });
+            if let Some(slot) = now
+                .and_then(|group| self.group_master_slot(group.as_str()).ok())
+                .and_then(|slot| kept.get_mut(slot))
+            {
+                *slot = *level;
             }
         }
         kept
@@ -1738,23 +2017,38 @@ impl Patch {
         }
     }
 
+    /// What `cue` gives the channel `at`, counted from 0 over the whole space: its channel
+    /// value, which has priority over its other values (PROGRAMMER-CHANNELS), else the value of
+    /// the light that uses the channel. `None` when it gives the channel no value.
+    pub fn given(&self, cue: &Cue, at: u32) -> Option<Given> {
+        let shown = self.fixtures.iter().find_map(|entry| {
+            (entry.first.index()..)
+                .zip(&entry.fields)
+                .find_map(|(light, fields)| Some((entry, light + 1, fields.property_on(at)?)))
+        });
+        let bound = self.bind_channels(cue).ok()?;
+        if let Some((_, value)) = bound.into_iter().find(|(held, _)| *held == at) {
+            let dark = shown
+                .filter(|(.., property)| *property == Property::Intensity)
+                .and_then(|(entry, ..)| entry.configured.iter().find(|c| c.at == at))
+                .map(|c| c.dark);
+            return Some(Given::Channel {
+                brightness: dark.map_or(0, |dark| value.abs_diff(dark)),
+            });
+        }
+        let (_, light, property) = shown?;
+        let values = self.cue_values_at(cue, light)?;
+        (values.has(property)).then_some(Given::Light { property, values })
+    }
+
     /// The name of the palette that `cue` refers to for what `channel` shows: a colour
     /// palette on a colour channel, a position palette on a pan or tilt channel (M1).
     /// `None` when the cue holds its own value there, or no light uses the channel.
     pub fn cue_palette(&self, cue: &Cue, channel: ChannelNumbers) -> Option<&str> {
         let at = u32::try_from(flat(channel)).ok()?;
-        // a channel value of the cue has priority over its other values
-        if (self.bind_channels(cue).ok()?.iter()).any(|(held, _)| *held == at) {
+        let Given::Light { property, values } = self.given(cue, at)? else {
             return None;
-        }
-        let (light, property) = self.fixtures.iter().find_map(|e| {
-            (e.first.index()..)
-                .zip(&e.fields)
-                .find_map(|(light, fields)| {
-                    fields.property_on(at).map(|property| (light + 1, property))
-                })
-        })?;
-        let values = self.cue_values_at(cue, light)?;
+        };
         let index = |number: Option<u16>| usize::from(number?).checked_sub(1);
         let name = match property {
             Property::Colour => &self.palettes.get(index(values.colour_palette)?)?.name,
@@ -2441,6 +2735,28 @@ fn group_of(target: &Target) -> Option<Text> {
         Target::Group { group } => Some(*group),
         Target::Light { .. } | Target::Fixture { .. } | Target::Members { .. } => None,
     }
+}
+
+/// The one of `names` that is `from` becomes `to`. `InvalidName` when `to` is empty or another
+/// one is `to`, and `missing` when no one is `from`.
+fn rename<'a>(
+    names: impl Iterator<Item = &'a mut String>,
+    (from, to): (Text, Text),
+    missing: Refusal,
+) -> Result<(), Refusal> {
+    let mut found = None;
+    for name in names {
+        if name.as_str() == from.as_str() {
+            found = Some(name);
+        } else if name.as_str() == to.as_str() {
+            return Err(Refusal::InvalidName);
+        }
+    }
+    if to.as_str().trim().is_empty() {
+        return Err(Refusal::InvalidName);
+    }
+    *found.ok_or(missing)? = to.as_str().to_string();
+    Ok(())
 }
 
 /// The lights of `run`, counted from 1.

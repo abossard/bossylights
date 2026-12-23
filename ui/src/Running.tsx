@@ -1,8 +1,8 @@
 import { createSignal, For, Show } from "solid-js";
 import type { Engine } from "./engine";
-import type { Play, PlayId } from "./engine-api";
-import { blinkOf, runsNow } from "./Execute";
-import { commandError, Unread } from "./PlaybackControls";
+import type { Play } from "./engine-api";
+import { blinkOf } from "./Execute";
+import { commandError, runsNow, stopStack, Unread } from "./PlaybackControls";
 import { Button, offWith, ownLook } from "./kit/index";
 import { ENGINE_GONE } from "./kit/situations";
 
@@ -32,12 +32,6 @@ export function Running(props: { engine: Engine }) {
     const { fill, edge } = ownLook(own.colour);
     return { "--mark": fill, "--mark-edge": edge };
   };
-  /** Stops each play of the cue stack `look` that runs, with its Fade out. */
-  const stop = async (look: number) => {
-    const running: PlayId[] = plays().filter((play) => play.look === look && runsNow(play)).map((play) => play.play);
-    const replies = await Promise.all(running.map((play) => props.engine.command({ StopLook: { play } })));
-    setReason(replies.map(commandError).find((why) => why !== undefined) ?? "");
-  };
   const releaseAll = async () => setReason(commandError(await props.engine.command("ReleaseAll")) ?? "");
   return (
     <section aria-label="Running" class="running">
@@ -55,7 +49,7 @@ export function Running(props: { engine: Engine }) {
                     <span class="running-waits">Waits</span>
                   </Show>
                 </span>
-                <Button label="Stop" {...offWith(off())} onPress={() => void stop(look)} />
+                <Button label="Stop" {...offWith(off())} onPress={() => void stopStack(props.engine, look).then(setReason)} />
               </li>
             )}
           </For>

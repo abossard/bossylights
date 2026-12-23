@@ -364,7 +364,7 @@ test("record 14 cue stacks of the full rig and start them in Execute until the e
   // The programmer has priority, so the output does not change.
   await showAttribute(page, "Palettes");
   await programmer.getByLabel("Palette name", { exact: true }).fill(WASH);
-  await taken(page, answers, () => programmer.getByRole("button", { name: "Store colour palette", exact: true }).click());
+  await taken(page, answers, () => programmer.getByRole("button", { name: new RegExp(`^Replace ${WASH}, in \\d+ cues$`) }).click());
   await expect(programmer.getByRole("alert")).toHaveCount(0);
   await outputIs(PROGRAMMED);
 

@@ -1,11 +1,11 @@
-import { createMemo, createSignal, For, onCleanup, Show, type Accessor, type Signal } from "solid-js";
+import { createMemo, createSignal, For, Show, type Accessor, type Signal } from "solid-js";
 import type { Engine } from "./engine";
 import type { Cell, ChannelFunction, ChannelNumbers, Color, Command, Degrees, DimmerCurve, FixtureOptions, Limits, Match, ModeChannels, Patched, ProjectOutput, Reply } from "./engine-api";
 import { CHANNELS, flat, sentChannels, type Picture } from "./picture";
-import { commandError, Unread } from "./PlaybackControls";
+import { commandError, SecondPress, Unread } from "./PlaybackControls";
 import { createControls, createReply, travelOf } from "./fixture-controls";
 import { valueFault } from "./Channels";
-import { sizeFault, usedBy } from "./Programmer";
+import { CUE_FULL, sizeFault, usedBy, usesText } from "./Programmer";
 import { fixturesOf } from "./selection";
 import { Button, Field, named, offWith, Picker } from "./kit/index";
 import { ENGINE_GONE } from "./kit/situations";
@@ -103,8 +103,8 @@ const nextPlace = (picture: Picture, at: ChannelNumbers, channels: number, quant
 /** How many cues use a fixture: a cue has values for one of its heads or its channels, or for a group with the fixture. */
 const cuesWith = ({ first, lights, fixture }: Patched, { groups, patch, looks }: Picture): string => {
   const its = new Set(groups.filter((group) => fixturesOf(group, patch).includes(fixture)).map(({ name }) => name));
-  const cues = usedBy(looks, (cue) => cue.entries.some(({ light, count }) => light < first + lights && first < light + count) || (cue.groups ?? []).some(({ group }) => its.has(group)) || (cue.channels ?? []).some((held) => held.fixture === fixture)).length;
-  return cues === 0 ? "No cue uses it" : cues === 1 ? "1 cue uses it" : `${cues} cues use it`;
+  const uses = usedBy(looks, (cue) => cue.entries.some(({ light, count }) => light < first + lights && first < light + count) || (cue.groups ?? []).some(({ group }) => its.has(group)) || (cue.channels ?? []).some((held) => held.fixture === fixture));
+  return usesText(uses);
 };
 
 /** The refusal of a reply, when it is one. */
@@ -149,7 +149,7 @@ const patchError = (reply: Reply | undefined, picture: Picture | undefined, chan
       return channels > CHANNELS ? `One output must send universes ${first} to ${last} for this fixture` : `The fixture does not fit in the rest of universe ${first}. Select another address.`;
     }
     if ("Unsupported" in reason) return "The desk cannot set the colour of this mode. Select another mode.";
-    if ("TooManyEntries" in reason) return "A cue has too many different values for this change";
+    if ("TooManyEntries" in reason) return CUE_FULL;
     const output = "NotSent" in reason ? picture?.project.outputs[reason.NotSent.output - 1] : undefined;
     if (output) return `The RGB output does not send ${channelNames(unsent(output))}. Select another address.`;
     const used = "Overlaps" in reason ? picture?.patch.find(({ fixture }) => fixture === reason.Overlaps.fixture) : undefined;
@@ -237,11 +237,10 @@ function createModes(engine: Engine, type: Accessor<FixtureType | undefined>): A
 
 /**
  * The options of one fixture, with its name and its address as the title. A change goes to the engine at once. `refused` gets the reason when the engine refuses it, else an empty text, and `refusal` is that reason.
- * A press on a mode of its fixture type changes its mode (A 227). The first press on "Change fixture type" shows `type`, the type and the mode that are selected in the library, and the attributes that it takes no value of. The second press changes the fixture to it (A 228).
- * The first press moves no control, so the second press at the same place lands on the same button: the button has its own line, and a refusal from before stays until the second press.
+ * A press on a mode of its fixture type changes its mode (A 227). The first press on "Change fixture type" shows `type`, the type and the mode that are selected in the library, and the attributes that it takes no value of. The second press changes the fixture to it (A 228). A refusal from before stays until the second press, so that the first press moves no control.
  * The home value of each channel is its value at rest. A fixture with pan and tilt also has their limits in degrees.
  */
-function Options(props: { engine: Engine; fixture: Patched; type: (FixtureType & { mode: string }) | undefined; armed: boolean; arm: (on: boolean) => void; refusal: string; refused: (reason: string) => void }) {
+function Options(props: { engine: Engine; fixture: Patched; type: (FixtureType & { mode: string }) | undefined; refusal: string; refused: (reason: string) => void }) {
   const controls = createControls(props.engine, () => props.fixture);
   /** No reply from before: a home value goes to a channel by its number, and another mode can have another channel there. */
   const reply = () => (controls.loading ? undefined : controls());
@@ -272,17 +271,6 @@ function Options(props: { engine: Engine; fixture: Patched; type: (FixtureType &
     const kept = attributesOf(next.channels);
     return attributesOf(now.Controls.cells.flatMap((cell) => cell.channels)).filter((attribute) => !kept.includes(attribute));
   };
-  const typeText = () => {
-    if (!props.armed || !props.type) return { label: "Change fixture type" };
-    const label = `Press again to change ${props.fixture.name} to ${typeName(props.type)}`;
-    return lost().length > 0 ? { label, sub: `It has no ${lost().join(", ")}` } : { label };
-  };
-  const changeType = () => {
-    if (!props.type) return;
-    if (!props.armed) return props.arm(true);
-    props.arm(false);
-    change(props.type, newModes());
-  };
   const set = (change: Partial<FixtureOptions>) => void send({ SetOptions: { fixture: props.fixture.fixture, options: { ...props.fixture.options, ...change } } });
   const setHome = (channel: number, value: number) => set({ home: [...props.fixture.options.home.filter((each) => each.channel !== channel), { channel, value }] });
   return (
@@ -292,9 +280,7 @@ function Options(props: { engine: Engine; fixture: Patched; type: (FixtureType &
         <Field kind="text" label="Name" value={props.fixture.name} saves="enter or leave" refuse={nameFault} onText={(name) => void send({ Rename: { fixture: props.fixture.fixture, name } })} />
         <Picker kind="cards" label="Mode" options={choices()} picked={props.fixture.mode} {...offWith(modes()?.length === 0 ? "This fixture type is not in the library" : undefined)} onPick={setMode} />
       </div>
-      <div data-asks="type">
-        <Button {...typeText()} {...offWith(props.type ? undefined : "Select a fixture type")} onPress={changeType} />
-      </div>
+      <SecondPress label="Change fixture type" again={props.type ? `Press again to change ${props.fixture.name} to ${typeName(props.type)}` : undefined} says={lost().length > 0 ? `It has no ${lost().join(", ")}` : undefined} off={props.type ? undefined : "Select a fixture type"} onPress={() => props.type && change(props.type, newModes())} />
       <Show when={props.refusal}>{(refusal) => <p class="refusal" role="alert">{refusal()}</p>}</Show>
       <div class="patch-at">
         <Button kind="toggle" label="Exclude from Grand Master" state={props.fixture.options.exclude_grand_master ? "on" : "off"} onPress={() => set({ exclude_grand_master: !props.fixture.options.exclude_grand_master })} />
@@ -426,30 +412,20 @@ export function Patch(props: { engine: Engine; channel: Signal<ChannelNumbers | 
     const reply = await props.engine.command({ Move: { fixture: fixture.fixture, at: { universe: Number(universe()), address: Number(address()) } } });
     setReason(patchError(reply, props.engine.picture(), fixture.channels) ?? "");
   };
-  /** The first press came on "Remove fixture" or on "Change fixture type": the next press on that button does it. */
-  const [armed, setArmed] = createSignal<"remove" | "type">();
-  const removeText = () => {
+  const usesOfSelected = () => {
     const picture = props.engine.picture();
-    const fixture = armed() === "remove" ? selected() : undefined;
-    return picture && fixture ? { label: `Press again to remove ${fixture.name}`, sub: cuesWith(fixture, picture) } : { label: "Remove fixture" };
+    const fixture = selected();
+    return picture && fixture ? cuesWith(fixture, picture) : undefined;
   };
   const remove = async () => {
     const fixture = selected();
     if (!fixture) return setReason("Select a fixture on the universe grid");
-    setReason("");
-    if (armed() !== "remove") return setArmed("remove");
-    setArmed(undefined);
     const why = patchError(await props.engine.command({ Unpatch: { fixture: fixture.fixture } }), props.engine.picture());
-    if (why) return setReason(why);
+    setReason(why ?? "");
+    if (why) return;
     setChosen(undefined);
     setOpened(false);
   };
-  // A click, not a pointer down: the button gets smaller, and a button beside it must not move away before the pointer comes up.
-  const cancel = ({ target }: MouseEvent) => {
-    if (!(target instanceof Element && target.closest(`[data-asks="${armed()}"]`))) setArmed(undefined);
-  };
-  document.addEventListener("click", cancel, true);
-  onCleanup(() => document.removeEventListener("click", cancel, true));
   let view: HTMLElement | undefined;
   const open = () => {
     if (options()) return setOpened(false);
@@ -485,9 +461,7 @@ export function Patch(props: { engine: Engine; channel: Signal<ChannelNumbers | 
         <Button label="Move fixture" {...offWith(props.engine.ready() ? undefined : ENGINE_GONE)} onPress={() => void move()} />
         <Button kind="toggle" label="Fixture options" state={options() ? "on" : "off"} {...offWith(props.engine.ready() ? undefined : ENGINE_GONE)} onPress={open} />
       </div>
-      <div data-asks="remove">
-        <Button colour="danger" {...removeText()} {...offWith(props.engine.ready() ? undefined : ENGINE_GONE)} onPress={() => void remove()} />
-      </div>
+      <SecondPress colour="danger" label="Remove fixture" again={selected() ? `Press again to remove ${selected()?.name}` : undefined} says={usesOfSelected()} off={props.engine.ready() ? undefined : ENGINE_GONE} onAsk={() => setReason("")} onPress={() => void remove()} />
       <div class="patch-at">
         <Field kind="text" label="Columns" value={columns()} placeholder="1" saves="enter or leave" refuse={sizeFault} onText={(typed) => setColumns(typed.trim())} />
         <Field kind="text" label="Rows" value={rows()} placeholder="1" saves="enter or leave" refuse={sizeFault} onText={(typed) => setRows(typed.trim())} />
@@ -499,7 +473,7 @@ export function Patch(props: { engine: Engine; channel: Signal<ChannelNumbers | 
       <For each={options() ? [chosen()] : []}>
         {(its) => (
           <Show when={options()}>
-            {(fixture) => <Options engine={props.engine} fixture={fixture()} type={pickedType()} armed={armed() === "type"} arm={(on) => setArmed(on ? "type" : undefined)} refusal={reasonOf(its)} refused={(why) => setRefusal({ text: why, fixture: its })} />}
+            {(fixture) => <Options engine={props.engine} fixture={fixture()} type={pickedType()} refusal={reasonOf(its)} refused={(why) => setRefusal({ text: why, fixture: its })} />}
           </Show>
         )}
       </For>

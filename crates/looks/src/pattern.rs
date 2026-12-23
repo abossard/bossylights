@@ -2,7 +2,8 @@
 
 use alloc::vec::Vec;
 use engine_core::{
-    Cue, CueValues, Definition, Node, Palette, Pattern, Real, Refusal, Rgb, Swatches,
+    Cue, CueValues, Definition, NameChange, Node, Palette, Pattern, Real, Refusal, Rgb, Swatches,
+    WaveTarget,
 };
 use rig::{Patch, WaveBinding};
 
@@ -16,6 +17,26 @@ pub(crate) fn reference(pattern: &Pattern) -> Option<u16> {
             palette: Palette::Inline(_),
             ..
         } => None,
+    }
+}
+
+/// `pattern` after `change`: a Wave follows the new name of its group. A Wave of a group that
+/// goes keeps the name, so the patch without the group refuses to bind it.
+pub(crate) fn after(pattern: Pattern, change: NameChange) -> Pattern {
+    let Pattern::Wave {
+        target,
+        period,
+        palette,
+    } = pattern;
+    Pattern::Wave {
+        target: match target {
+            WaveTarget::Group { group } => WaveTarget::Group {
+                group: change.group(group).unwrap_or(group),
+            },
+            WaveTarget::Matrix { .. } => target,
+        },
+        period,
+        palette,
     }
 }
 

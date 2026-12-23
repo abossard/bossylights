@@ -8,6 +8,7 @@
 //! ```
 
 use crate::{ChannelNumbers, Color, Property, Rgb, Text, Value};
+use core::cmp::Ordering;
 use core::fmt;
 use core::num::NonZeroU16;
 use core::time::Duration;
@@ -230,6 +231,10 @@ pub enum PatchCommand {
         name: Text,
         members: Members,
     },
+    RenameGroup {
+        from: Text,
+        to: Text,
+    },
     RemoveGroup {
         name: Text,
     },
@@ -244,6 +249,9 @@ pub enum PatchCommand {
         cell: GridCell,
     },
     AddGroupMaster {
+        group: Text,
+    },
+    RemoveGroupMaster {
         group: Text,
     },
     SetColourPalette {
@@ -264,6 +272,101 @@ pub enum PatchCommand {
         palette: Text,
         fade: Duration,
     },
+    RenamePalette {
+        kind: PaletteKind,
+        from: Text,
+        to: Text,
+    },
+    RemovePalette {
+        kind: PaletteKind,
+        name: Text,
+    },
+}
+
+/// The kind of a palette (M8). Each kind has its own names and its own numbers.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+pub enum PaletteKind {
+    Colour,
+    Position,
+}
+
+/// What a command does to the names and the numbers that other parts of the show keep: a cue,
+/// a Wave, a value of the programmer, a cell of Execute and a mapping keep a group by its name
+/// and a palette by its number, from 1. Each of them follows the change with
+/// [`Self::group`], [`Self::group_master`] and [`Self::palette`].
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum NameChange {
+    GroupRenamed {
+        from: Text,
+        to: Text,
+    },
+    /// The group master of the group goes too.
+    GroupRemoved {
+        group: Text,
+    },
+    /// The group stays.
+    GroupMasterRemoved {
+        group: Text,
+    },
+    /// The palette keeps its number.
+    PaletteRenamed,
+    /// Each higher number of the kind goes down by 1.
+    PaletteRemoved {
+        kind: PaletteKind,
+        number: u16,
+    },
+}
+
+impl NameChange {
+    /// The name of the group `group` after the change: `None` when the group goes.
+    pub fn group(self, group: Text) -> Option<Text> {
+        match self {
+            Self::GroupRenamed { from, to } => Some(if from == group { to } else { group }),
+            Self::GroupRemoved { group: gone } => Some(group).filter(|group| *group != gone),
+            Self::GroupMasterRemoved { .. }
+            | Self::PaletteRenamed
+            | Self::PaletteRemoved { .. } => Some(group),
+        }
+    }
+
+    /// The name of the group master of `group` after the change: `None` when it goes.
+    pub fn group_master(self, group: Text) -> Option<Text> {
+        if self == (Self::GroupMasterRemoved { group }) {
+            None
+        } else {
+            self.group(group)
+        }
+    }
+
+    /// The number of the palette `number` of `kind` after the change: `None` when it goes.
+    pub fn palette(self, kind: PaletteKind, number: u16) -> Option<u16> {
+        match self {
+            Self::PaletteRemoved {
+                kind: of,
+                number: gone,
+            } if of == kind => match number.cmp(&gone) {
+                Ordering::Less => Some(number),
+                Ordering::Equal => None,
+                Ordering::Greater => number.checked_sub(1),
+            },
+            Self::GroupRenamed { .. }
+            | Self::GroupRemoved { .. }
+            | Self::GroupMasterRemoved { .. }
+            | Self::PaletteRenamed
+            | Self::PaletteRemoved { .. } => Some(number),
+        }
+    }
+
+    /// Whether the change takes something out of the show, which Lock refuses.
+    pub const fn removes(self) -> bool {
+        match self {
+            Self::GroupRemoved { .. }
+            | Self::GroupMasterRemoved { .. }
+            | Self::PaletteRemoved { .. } => true,
+            Self::GroupRenamed { .. } | Self::PaletteRenamed => false,
+        }
+    }
 }
 
 /// How many pixels a generic strip has, or a row or a column of a pixel panel: 1 or more.

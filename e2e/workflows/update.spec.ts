@@ -3,7 +3,7 @@ import type { Locator, Page } from "@playwright/test";
 import { copyFileSync, readFileSync } from "node:fs";
 import { isDeepStrictEqual } from "node:util";
 import { framePeriod, query, send, sent } from "../api";
-import { barControls, inLayout, programmerOf, setChannels, showAttribute, showFader, toolsOf, useLayout } from "../layout";
+import { againOf, barControls, inLayout, pressForOneFrame, programmerOf, setChannels, showAttribute, showFader, toolsOf, useLayout } from "../layout";
 import { afterEngine, afterFile } from "../settled";
 
 const OUTPUT = 1;
@@ -40,6 +40,13 @@ const ROUNDS = [
   { cue: 1, uv: { percent: 80, dmx: 204 }, blue: { percent: 60, dmx: 153 }, undo: false },
   { cue: 2, uv: { percent: 40, dmx: 102 }, blue: { percent: 80, dmx: 204 }, undo: true },
 ] as const;
+
+/**
+ * UPDATE-ADD: what the operator holds on the Mover, which no cue controls: Blue 100%, which gives 255 on the Blue of its Wash at 1/18 and Blue on its colour wheel at 1/8,
+ * Gobo 3 of its static gobo wheel, which gives 27 at 1/9, and channel 5, its Pan/Tilt speed, at 40. With them the operator holds the intensity of the UV wash at 20%, which Cue 2 of Cue stack 1 controls.
+ */
+const ADDED: Lit = { "1/5": 40, "1/8": 72, "1/9": 27, "1/18": 255 };
+const WITH_ADDED = { percent: 20, dmx: 51 };
 
 /** The debug mode of the output (Q50): each channel of universe 1 that is not 0. */
 async function litAt(engine: string) {
@@ -187,7 +194,7 @@ async function goTo(page: Page, engine: string, debug: Locator, from: number, to
 // The show file keeps each stored value: a new engine that opens a copy of it gives the same values at Cue 1, at Go to Cue 2, and in Cue stack 2.
 // There, a new Update changes Cue 1 and the Blue of Cue stack 2, and Cue 2 goes with Remove (CUE-REMOVE). Undo gives the Blue its value from before, Cue 1 keeps its new value, and Cue 2 does not come back.
 // Then an Update, and after it a new Cue 2, a note and a new name of Cue stack 1. Undo takes back only the Update: the new cue, the note and the name stay.
-test("press Update in the programmer while it holds the intensity of the UV wash and the Blue of the Strobe: the list names the cue of Cue stack 1 and the cue of Cue stack 2 that control them, and stores nothing. After Confirm and Release the output gives the new values, Go and Back give the new value of the updated cue and the old value of the other cue, a second Update on the other cue changes only that cue, Undo after a third Update gives the cues their values from before it, Undo after a cue moves with Earlier takes back an older Update only for the other cue stack, and a new engine that opens the show file gives the same values", { tag: ["@UPDATE-CUE", "@UPDATE-UNDO", "@STACK-EDIT", "@CUE-ORDER"] }, async ({ page, engine: ENGINE, show, reopen, network, clock }, testInfo) => {
+test("press Update in the programmer while it holds the intensity of the UV wash and the Blue of the Strobe: the list names the cue of Cue stack 1 and the cue of Cue stack 2 that control them, and stores nothing. After Confirm and Release the output gives the new values, Go and Back give the new value of the updated cue and the old value of the other cue, a second Update on the other cue changes only that cue, Undo after a third Update gives the cues their values from before it, Undo after a cue moves with Earlier takes back an older Update only for the other cue stack, and a new engine that opens the show file gives the same values", { tag: ["@UPDATE-CUE", "@UPDATE-UNDO", "@STACK-EDIT", "@CUE-ORDER", "@PROGRAMMER-FLOW", "@UPDATE-ADD"] }, async ({ page, engine: ENGINE, show, reopen, network, clock }, testInfo) => {
   test.slow();
   await page.goto(`/?engine=ws://${ENGINE}/api`);
   await expect(page.getByTestId("status")).toHaveText("connected");
@@ -211,7 +218,9 @@ test("press Update in the programmer while it holds the intensity of the UV wash
   await expectOutput(ENGINE, debug, lit(FIRST.uv[1], 0));
   const options = await optionsOf(page, "Cue stack 1");
   await expect(cuesIn(options)).toHaveCount(1);
-  await options.getByRole("button", { name: "Record", exact: true }).click();
+  const recordCue = options.getByRole("button", { name: "Record Cue 2", exact: true });
+  await expect(recordCue, "Record says which cue it makes").toHaveCount(1);
+  await recordCue.click();
   await expect(cuesIn(options)).toHaveCount(2);
   await toggle(optionsButton(page), false);
   await useLayout(page, "Programmer");
@@ -318,6 +327,49 @@ test("press Update in the programmer while it holds the intensity of the UV wash
   stored.blue = ROUNDS[0].blue.dmx;
   await expectOutput(ENGINE, debug, lit(stored.uv[0], stored.blue));
   await playCues(1);
+
+  // UPDATE-ADD needs Cue 2 as the active cue.
+  await goTo(page, ENGINE, debug, 1, 2, lit(stored.uv[1], stored.blue));
+
+  // UPDATE-ADD: the operator holds a new intensity of the UV wash, and a colour, a gobo and a channel of the Mover. Cue 2 of Cue stack 1 is the active cue, and no cue controls the Mover.
+  await hold(page, "UV wash", "Intensity", WITH_ADDED.percent);
+  await hold(page, "Mover", "Blue", 100);
+  await showAttribute(page, "Beam");
+  await programmerOf(page).getByRole("radiogroup", { name: "Static gobo", exact: true }).getByRole("radio", { name: "Gobo 3", exact: true }).click();
+  await setChannels(page, "5", 40);
+  const added = { ...lit(WITH_ADDED.dmx, stored.blue), ...ADDED };
+  await expectOutput(ENGINE, debug, added);
+  // Update: the list has the line of Cue 2 for the UV wash, and one line for the Mover with the list of the active cues. The press on Update and the choice of a cue store nothing. The press on a cue is longer than one frame.
+  const saved = (await query(ENGINE)).looks;
+  await useLayout(page, "Programmer");
+  await programmerOf(page).getByRole("button", { name: "Update", exact: true }).click();
+  const list = programmerOf(page).getByRole("region", { name: "Update", exact: true });
+  const loose = list.getByRole("listitem").filter({ has: page.getByRole("combobox", { name: /^Add to cue/ }) });
+  await expect(loose, "the list has one line for the values that no cue controls").toHaveCount(1);
+  await expect(loose).toContainText("Mover");
+  await expect(list.getByRole("listitem")).toHaveCount(2);
+  await expect(list.getByRole("listitem").first()).toHaveText("Cue stack 1, Cue 2");
+  await loose.getByRole("combobox", { name: /^Add to cue/ }).click();
+  await expect(loose.getByRole("option")).toHaveText(["Cue stack 1, Cue 2", "Cue stack 2, Cue 1"]);
+  await pressForOneFrame(loose.getByRole("option", { name: "Cue stack 1, Cue 2", exact: true }), ENGINE, clock);
+  await expect(loose.getByRole("combobox"), "a normal press selects the cue").toHaveAccessibleName(/Cue stack 1, Cue 2$/);
+  expect(isDeepStrictEqual((await query(ENGINE)).looks, saved), "the choice of a cue stores nothing").toBe(true);
+  // Confirm: Cue 2 takes the held values. After Release of both fixtures the output keeps them. Cue 1 and Cue stack 2 do not change.
+  await list.getByRole("button", { name: "Confirm", exact: true }).click();
+  await expect(list).toHaveCount(0);
+  await expect(programmerOf(page).getByRole("alert")).toHaveCount(0);
+  await toggle(fixtureOf(page, "UV wash"), true);
+  await toggle(fixtureOf(page, "Mover"), true);
+  await (await barControls(page)).getByRole("button", { name: "Release", exact: true }).click();
+  await expectOutput(ENGINE, debug, added);
+  stored.uv[1] = WITH_ADDED.dmx;
+  await goTo(page, ENGINE, debug, 2, 1, lit(stored.uv[0], stored.blue));
+  // Cue stack 1 stops and starts again: Cue 1 has only the UV wash, and Go gives Cue 2 with the Mover.
+  await toggle(buttonOf(page, "Cue stack 1"), false);
+  await expectOutput(ENGINE, debug, lit(0, stored.blue));
+  await toggle(buttonOf(page, "Cue stack 1"), true);
+  await expectOutput(ENGINE, debug, lit(stored.uv[0], stored.blue));
+  await goTo(page, ENGINE, debug, 1, 2, added);
   const kept = (await query(ENGINE)).looks;
   await afterFile(show, () => JSON.parse(readFileSync(show, "utf8")).looks).toEqual(kept);
 
@@ -331,14 +383,14 @@ test("press Update in the programmer while it holds the intensity of the UV wash
   await expectOutput(again.engine, debugAgain, REST);
   await again.clock.advance(await framePeriod(again.engine));
 
-  // Start both cue stacks: Cue 1 gives the value of the first Update, and Cue stack 2 gives the Blue of the first Update. Go gives the value of the second Update, and Back gives Cue 1 again. Undo took back the third Update.
+  // Start both cue stacks: Cue 1 gives the value of the first Update, and Cue stack 2 gives the Blue of the first Update. Go gives Cue 2 with the values of UPDATE-ADD, and Back gives Cue 1 again. Undo took back the third Update.
   await useLayout(page, "Show");
   await toggle(buttonOf(page, "Cue stack 1"), true);
   await expectActive(page, "Cue stack 1", 1);
   await expectOutput(again.engine, debugAgain, lit(stored.uv[0], 0));
   await toggle(buttonOf(page, "Cue stack 2"), true);
   await expectOutput(again.engine, debugAgain, lit(stored.uv[0], stored.blue));
-  await goTo(page, again.engine, debugAgain, 1, 2, lit(stored.uv[1], stored.blue));
+  await goTo(page, again.engine, debugAgain, 1, 2, added);
   await goTo(page, again.engine, debugAgain, 2, 1, lit(stored.uv[0], stored.blue));
 
   /** Holds the intensity of the UV wash at `uv` percent and the Blue of the Strobe at `blue` percent, and stores both with Update and Confirm. Then Release: the cues give the new values. */
@@ -377,7 +429,7 @@ test("press Update in the programmer while it holds the intensity of the UV wash
   await toggle(fixtureOf(page, "Mover"), true);
   await setChannels(page, "5", 100);
   const later = await optionsOf(page, "Cue stack 1");
-  await later.getByRole("button", { name: "Record", exact: true }).click();
+  await later.getByRole("button", { name: "Record Cue 2", exact: true }).click();
   await expect(cuesIn(later)).toHaveCount(2);
   await cuesIn(later).first().getByLabel("Note", { exact: true }).fill("Verse");
   await cuesIn(later).first().getByLabel("Note", { exact: true }).press("Enter");
@@ -400,6 +452,27 @@ test("press Update in the programmer while it holds the intensity of the UV wash
   await expectOutput(again.engine, debugAgain, { ...lit(102, 255), ...mover });
   await undoUpdate(page);
   await expectOutput(again.engine, debugAgain, { ...lit(255, stored.blue), ...mover });
+
+  // UPDATE-ADD: Cue stack 3 gives the UV wash 20% and starts after Walls. The operator holds the dimmer channel of the UV wash, and Update names the cue that gives the channel: the brighter one, Cue 2 of Walls.
+  // After Confirm its channel value 30 goes before its intensity of 100%, so Cue stack 3 gives the channel, 51, and the second Update names Cue stack 3.
+  await hold(page, "UV wash", "Intensity", WITH_ADDED.percent);
+  await useLayout(page, "Programmer");
+  await programmerOf(page).getByRole("button", { name: "Record", exact: true }).click();
+  await expectOutput(again.engine, debugAgain, { ...lit(255, stored.blue), ...mover });
+  for (const { cue, held, after } of [{ cue: "Walls, Cue 2", held: 30, after: WITH_ADDED.dmx }, { cue: "Cue stack 3, Cue 1", held: 100, after: 100 }]) {
+    await useLayout(page, "Programmer");
+    await toggle(fixtureOf(page, "UV wash"), true);
+    await setChannels(page, "1", held);
+    await expectOutput(again.engine, debugAgain, { ...lit(held, stored.blue), ...mover });
+    await useLayout(page, "Programmer");
+    await programmerOf(page).getByRole("button", { name: "Update", exact: true }).click();
+    await expect(list.getByRole("listitem")).toHaveText([cue]);
+    await list.getByRole("button", { name: "Confirm", exact: true }).click();
+    await expect(list).toHaveCount(0);
+    await toggle(fixtureOf(page, "UV wash"), true);
+    await (await barControls(page)).getByRole("button", { name: "Release", exact: true }).click();
+    await expectOutput(again.engine, debugAgain, { ...lit(after, stored.blue), ...mover });
+  }
 });
 
 /** One colour of the Strobe as its Red, Green and Blue at 1/81 to 1/83 (A 19), and one position of the Mover as its pan and tilt at 1/1 to 1/4 (A 9). */
@@ -478,10 +551,12 @@ const paletteOf = (page: Page, group: "Colour palettes" | "Position palettes", n
   programmerOf(page).getByRole("group", { name: group, exact: true }).getByRole("button", { name, exact: true });
 
 /** Types `name` in "Palette name" and presses `store`: the palette gets the held values of the selection. The desk does not refuse it. */
-async function storePalette(page: Page, store: "Store colour palette" | "Store position palette", name: string) {
+async function storePalette(page: Page, store: string, name: string) {
   await showAttribute(page, "Palettes");
   await programmerOf(page).getByLabel("Palette name", { exact: true }).fill(name);
-  await programmerOf(page).getByRole("button", { name: store, exact: true }).click();
+  const button = programmerOf(page).getByRole("button", { name: store, exact: true });
+  await expect(button).toHaveCount(1);
+  await button.click();
   await expect(programmerOf(page).getByRole("alert")).toHaveCount(0);
 }
 
@@ -505,7 +580,7 @@ async function releaseBoth(page: Page) {
 // After each Confirm, Undo in the line under the bar is on (UPDATE-UNDO, A 124). Round 4 changes a cue and a palette with one Confirm. After Release, one press on Undo takes back both:
 // the palette Aim has its position from round 3, and Cue stack 1 refers to the palette Ocean again, so it gives the Green of round 1. The palettes and the cues are as after round 3.
 // The new engine gives the same values, and a new colour on Ocean changes Cue stack 1 too: that proves the reference, as a byte match of the old value does not.
-test("play a cue stack that refers to the colour palette Ocean and the position palette Aim, hold a colour and a position and press Update: the list names each palette with the cue and has the choices Change the palette and Only this cue. After Confirm, Change the palette gives each cue stack the new value, Only this cue gives only that cue its own value, Undo after the last Update gives the palette its old position and the cue its reference to the palette again, and a new engine that opens the show file gives the same values", { tag: ["@UPDATE-PALETTE", "@UPDATE-UNDO"] }, async ({ page, engine: ENGINE, show, reopen, network, clock }, testInfo) => {
+test("play a cue stack that refers to the colour palette Ocean and the position palette Aim, hold a colour and a position and press Update: the list names each palette with the cue and has the choices Change the palette and Only this cue. After Confirm, Change the palette gives each cue stack the new value, Only this cue gives only that cue its own value, Undo after the last Update gives the palette its old position and the cue its reference to the palette again, and a new engine that opens the show file gives the same values", { tag: ["@UPDATE-PALETTE", "@UPDATE-UNDO", "@PROGRAMMER-FLOW", "@STORE-REPLACES"] }, async ({ page, engine: ENGINE, show, reopen, network, clock }, testInfo) => {
   test.slow();
   await page.goto(`/?engine=ws://${ENGINE}/api`);
   await expect(page.getByTestId("status")).toHaveText("connected");
@@ -640,15 +715,39 @@ test("play a cue stack that refers to the colour palette Ocean and the position 
   running = 0;
   await playEach();
 
-  // A new colour on Ocean and a new position on Aim: the cue stacks that refer to them follow. Cue stack 2 has its own colour and position, and Cue stack 3 has its own colour.
+  // A new colour on Ocean and a new position on Aim: the cue stacks that refer to them follow, and each button says how many cues that is (STORE-REPLACES). Cue stack 2 has its own colour and position, and Cue stack 3 has its own colour.
   await hold(page, "Strobe", START.colour.fader, START.colour.percent);
-  await storePalette(page, "Store colour palette", OCEAN);
+  await storePalette(page, `Replace ${OCEAN}, in 1 cue`, OCEAN);
   await holdPosition(page, START.position);
-  await storePalette(page, "Store position palette", AIM);
+  await storePalette(page, `Replace ${AIM}, in 2 cues`, AIM);
   await releaseBoth(page);
   palettes.colour = START.colour.dmx;
   palettes.position = START.position.dmx;
   await playEach();
   await showAttribute(page, "Palettes");
   await expect(paletteOf(page, "Colour palettes", REEF)).toHaveCount(1);
+
+  // PALETTE-REMOVE while the list of Update is open: the operator holds a new colour over Cue stack 1, which refers to Ocean, presses Update and then removes Ocean. The line then names the cue, and not the palette Reef.
+  // Confirm stores the colour into the cue, and Reef keeps its colour.
+  await play(1);
+  await hold(page, "Strobe", "Red", 60);
+  await useLayout(page, "Programmer");
+  const programmer = programmerOf(page);
+  await programmer.getByRole("button", { name: "Update", exact: true }).click();
+  const list = programmer.getByRole("region", { name: "Update", exact: true });
+  await expect(list.getByRole("listitem")).toContainText([OCEAN]);
+  const others = (await query(desk.engine)).palettes.filter(({ name }) => name !== OCEAN);
+  await showAttribute(page, "Palettes");
+  await toggle(programmer.getByRole("button", { name: "Used by", exact: true }), true);
+  await paletteOf(page, "Colour palettes", OCEAN).click();
+  await programmer.getByRole("button", { name: "Remove palette", exact: true }).click();
+  await againOf(programmer, OCEAN).click();
+  await expect(paletteOf(page, "Colour palettes", OCEAN)).toHaveCount(0);
+  await expect(list.getByRole("listitem"), "the line does not name another palette").toHaveText(["Cue stack 1, Cue 1"]);
+  await list.getByRole("button", { name: "Confirm", exact: true }).click();
+  await expect(list).toHaveCount(0);
+  expect((await query(desk.engine)).palettes).toEqual(others);
+  await releaseBoth(page);
+  own[0].colour = [153, 0, 0];
+  await playEach();
 });

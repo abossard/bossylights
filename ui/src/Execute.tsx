@@ -1,8 +1,8 @@
-import { createEffect, createMemo, createSignal, For, Index, onCleanup, Show, type Accessor, type Signal } from "solid-js";
+import { createEffect, createMemo, createSignal, For, Index, Show, type Accessor, type Signal } from "solid-js";
 import { Portal } from "solid-js/web";
 import type { Engine } from "./engine";
 import type { Button as Placed, ChaseOrder, Command, GridCell, HeldPress, Play, PlayId, Playback, Press, PriorityLevel, Reading, Reply, Speed, StackTiming, When } from "./engine-api";
-import { commandError, inputTarget, LAST_CUE, masterLevel, masterPercent, Unread } from "./PlaybackControls";
+import { commandError, inputTarget, LAST_CUE, LOCKED, masterLevel, masterPercent, runsNow, SecondPress, Unread } from "./PlaybackControls";
 import { beatsFault, cellName, percentOf, sameCell, secondsFault, sizeFault, usedBy, wordOf } from "./Programmer";
 import { fixturesOf } from "./selection";
 import { loadPart, type ExecuteControl, type ExecutePage, type LookColour, type LookTimeUnit } from "./picture";
@@ -81,9 +81,6 @@ export const colourNamed = (colour: OwnColour | null): string | undefined =>
 /** The name of the colour of a cue stack in the setting "Colour". */
 const colourName = (own: LookColour | undefined): string => colourNamed(own?.set === true ? own.colour : null) ?? FROM_CUE;
 
-/** Why the desk refuses a change of the layout or the removal of a cue stack while Lock is on (A 36). */
-const LOCKED = "Execute is locked.";
-
 /** Why the desk refuses a cue that refers to a cue stack when the references make a loop (A 61). */
 const LOOP = "A loop of cue stacks is not possible.";
 
@@ -94,9 +91,6 @@ const referError = (reply: Reply | undefined): string | undefined =>
 /** The cue stack that uses the cue stack of a refused command: with a cue that refers to it (A 61). */
 const inUseBy = (reply: Reply | undefined): number | undefined =>
   typeof reply === "object" && "Refused" in reply && typeof reply.Refused.reason === "object" && "LookInUse" in reply.Refused.reason ? reply.Refused.reason.LookInUse.look : undefined;
-
-/** A play runs until it stops: a play in its Fade out is stopped for the operator (A 40). */
-export const runsNow = (play: Play): boolean => !(typeof play.state === "object" && "FadingOut" in play.state);
 
 /** A cue stack waits when each of its plays that run waits for its beat or its bar (A 134): no value of it is in the output. */
 const waitsNow = (plays: Play[]): boolean => {
@@ -119,7 +113,6 @@ const LAST_PAGE = "A show keeps its last page.";
 /** Why the desk refuses a move or a size of a button (A 33), a size of a page (A 149), a change or a removal while Lock is on (A 36), or another refusal. */
 const layoutError = (reply: Reply | undefined): string | undefined => {
   const reason = typeof reply === "object" && "Refused" in reply ? reply.Refused.reason : undefined;
-  if (reason === "Locked") return LOCKED;
   if (reason === "CellTaken") return "The button covers another control.";
   if (reason === "OutsideGrid") return "The button goes past the edge of the page.";
   if (reason === "ControlInLastColumn") return "A control is in the last column. Move it first.";
@@ -541,22 +534,11 @@ export function Execute(props: { engine: Engine; mode: Signal<Mode | undefined>;
     setTyped({});
     setReason(commandError(await props.engine.command({ MoveCue: { look, cue, to } })) ?? "");
   };
-  /** The cue, or the page by its number, that the next press on its Remove takes out: the first press came. */
-  const [armed, setArmed] = createSignal<number | string>();
-  /** Takes the cue `cue` out of the cue stack `look` at the second press (CUE-REMOVE). The desk refuses it while Lock is on. */
+  /** Takes the cue `cue` out of the cue stack `look` (CUE-REMOVE). The desk refuses it while Lock is on. */
   const removeCue = async (look: number, cue: number) => {
-    setReason("");
-    if (armed() !== cue) return setArmed(cue);
-    setArmed(undefined);
     setTyped({});
     setReason(layoutError(await props.engine.command({ RemoveCue: { look, cue } })) ?? "");
   };
-  // A click, not a pointer down: the button gets smaller, and a button beside it must not move away before the pointer comes up.
-  const cancel = ({ target }: MouseEvent) => {
-    if (!(target instanceof Element && target.closest(`[data-asks="${armed()}"]`))) setArmed(undefined);
-  };
-  document.addEventListener("click", cancel, true);
-  onCleanup(() => document.removeEventListener("click", cancel, true));
   /** Adds a cue after the last cue of the cue stack `look` that refers to the cue stack with the name `name` (A 59). The engine refuses a loop of references (A 61). */
   const referTo = async (look: number, name: string) => {
     const to = othersOf(look).find((each) => each.name === name)?.look;
@@ -655,16 +637,12 @@ export function Execute(props: { engine: Engine; mode: Signal<Mode | undefined>;
     void send([{ SetBpmRange: { range } }]);
   };
   const chosenInput = () => props.engine.picture()?.audio_input.chosen ?? undefined;
-  /** The options of the choice Audio input: "No input", the devices, and the selected device also while the engine does not find it. An open list keeps its options until they change. */
-  const inputs = createMemo(
-    () => {
-      const devices = props.engine.picture()?.audio_input.devices ?? [];
-      const chosen = chosenInput();
-      return [NO_INPUT, ...devices, ...(chosen === undefined || devices.includes(chosen) ? [] : [chosen])];
-    },
-    [NO_INPUT],
-    { equals: (was, now) => was.length === now.length && was.every((name, i) => name === now[i]) },
-  );
+  /** The options of the choice Audio input: "No input", the devices, and the selected device also while the engine does not find it. */
+  const inputs = () => {
+    const devices = props.engine.picture()?.audio_input.devices ?? [];
+    const chosen = chosenInput();
+    return [NO_INPUT, ...devices, ...(chosen === undefined || devices.includes(chosen) ? [] : [chosen])];
+  };
   /** Selects the audio input that the desk hears (AUDIO-INPUT-DEVICE). */
   const setAudioInput = (name: string) => void send([{ SetAudioInput: { input: name === NO_INPUT ? null : name } }]);
   /** Selects the source of the tempo: Number, Audio or VirtualDJ (A 136). */
@@ -695,23 +673,20 @@ export function Execute(props: { engine: Engine; mode: Signal<Mode | undefined>;
   };
   /** The cue stacks on the page that shows. */
   const stacksHere = () => props.engine.picture()?.buttons.filter((each) => each.page === shown()).map((each) => each.look) ?? [];
-  /** What goes with the page that shows, for example "2 cue stacks and 1 control go with it": a speed on another page goes with its cue stack. Empty for a page with nothing on it. */
+  /** What goes with the page that shows, for example "2 cue stacks and 1 control go with it": a speed on another page goes with its cue stack. Undefined for a page with nothing on it. */
   const goesWithPage = () => {
     const gone = stacksHere();
     const controls = props.engine.picture()?.controls.filter(({ page, control }) => page === shown() || (typeof control === "object" && "Speed" in control && gone.includes(control.Speed.look))) ?? [];
     const count = (number: number, word: string) => (number === 0 ? [] : [`${number} ${word}${number === 1 ? "" : "s"}`]);
     const parts = [...count(gone.length, "cue stack"), ...count(controls.length, "control")];
-    return parts.length === 0 ? "" : `${parts.join(" and ")} ${gone.length + controls.length === 1 ? "goes" : "go"} with it`;
+    return parts.length === 0 ? undefined : `${parts.join(" and ")} ${gone.length + controls.length === 1 ? "goes" : "go"} with it`;
   };
   /**
-   * Removes the page that shows with its cue stacks and its controls, at the second press when something is on it (CELL-REMOVE). The next page shows, or the last page.
+   * Removes the page that shows with its cue stacks and its controls (CELL-REMOVE). The next page shows, or the last page.
    * The desk refuses it while a cue on another page refers to a cue stack of the page: then the reason names both.
    */
   const removePage = async () => {
     const page = shown();
-    setReason("");
-    if (armed() !== pageNumber(page) && goesWithPage() !== "") return setArmed(pageNumber(page));
-    setArmed(undefined);
     setChosen(undefined);
     const last = pages() === page;
     const reply = await props.engine.command({ RemovePage: { page } });
@@ -954,14 +929,8 @@ export function Execute(props: { engine: Engine; mode: Signal<Mode | undefined>;
                 <Field kind="text" label="Name" clears value={typedPage() ?? props.engine.picture()?.pages[shown() - 1]?.[2] ?? ""} saves="enter or leave" {...offWith(off())} onText={(text) => void setPageName(text)} />
                 <Steps axis={0} of={pageName()} size={size()[0]} step={(axis, by) => void stepPage(axis, by)} />
                 <Steps axis={1} of={pageName()} size={size()[1]} step={(axis, by) => void stepPage(axis, by)} />
-                <div data-asks={pageNumber(shown())}>
-                  <Button
-                    colour="danger"
-                    {...(armed() === pageNumber(shown()) ? { label: `Press again to remove ${pageName()}`, sub: goesWithPage() } : { label: "Remove page" })}
-                    {...offWith(off() ?? (pages() === 1 ? LAST_PAGE : undefined))}
-                    onPress={() => void removePage()}
-                  />
-                </div>
+                {/* A page with nothing on it goes at the first press. */}
+                <SecondPress colour="danger" label="Remove page" again={goesWithPage() === undefined ? undefined : `Press again to remove ${pageName()}`} says={goesWithPage()} off={off() ?? (pages() === 1 ? LAST_PAGE : undefined)} onAsk={() => setReason("")} onPress={() => void removePage()} />
                 {/* The reason is last, so that no button moves away from the finger when it comes or goes. */}
                 <Show when={reason()}>{(why) => <p class="refusal" role="alert">{why()}</p>}</Show>
               </section>
@@ -1055,14 +1024,12 @@ export function Execute(props: { engine: Engine; mode: Signal<Mode | undefined>;
                           <Field kind="text" label="Note" clears value={typed()[`note ${number}`] ?? cue().note} saves="enter or leave" {...offWith(off())} onText={(text) => void setNote(stack().look, number, text)} />
                           <Show when={at > 0}><Button label="Earlier" {...offWith(off())} onPress={() => void moveCue(stack().look, number, number - 1)} /></Show>
                           <Show when={number < stack().cues.length}><Button label="Later" {...offWith(off())} onPress={() => void moveCue(stack().look, number, number + 1)} /></Show>
-                          <div data-asks={number}>
-                            <Button colour="danger" label={armed() === number ? `Press again to remove Cue ${number}` : "Remove"} {...offWith(off() ?? (stack().cues.length === 1 ? LAST_CUE : undefined))} onPress={() => void removeCue(stack().look, number)} />
-                          </div>
+                          <SecondPress colour="danger" label="Remove" again={`Press again to remove Cue ${number}`} off={off() ?? (stack().cues.length === 1 ? LAST_CUE : undefined)} onAsk={() => setReason("")} onPress={() => void removeCue(stack().look, number)} />
                         </div>
                       );
                     }}
                   </Index>
-                  <Button filled colour="manual" label="Record" {...offWith(off())} onPress={() => void recordCue(stack().look)} />
+                  <Button filled colour="manual" label={`Record Cue ${stack().cues.length + 1}`} {...offWith(off())} onPress={() => void recordCue(stack().look)} />
                   <Picker kind="list" label="Refer to cue stack" options={named(othersOf(stack().look).map((each) => each.name))} picked="" {...offWith(off())} onPick={(name) => void referTo(stack().look, name)} />
                   <Picker kind="segments" label="Timing" options={named(Object.values(TIMINGS))} picked={TIMINGS[stack().timing]} {...offWith(off())} onPick={(name) => void setTiming(stack().look, name)} />
                   <Picker kind="segments" label="Order" options={named(Object.values(ORDERS))} picked={ORDERS[stack().order]} {...offWith(off())} onPick={(name) => void setOrder(stack().look, name)} />

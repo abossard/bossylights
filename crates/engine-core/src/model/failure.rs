@@ -126,6 +126,8 @@ pub enum Refusal {
     InvalidLayoutName,
     /// The new name of a cue stack is empty, or another look has it (A 152).
     InvalidStackName,
+    /// The new name of a group or of a palette is empty, or another one of its kind has it.
+    InvalidName,
     /// Another page of Execute has the new name of a page, or can show it as its number, for
     /// example "Page 3" (PAGE-NAMES).
     InvalidPageName,

@@ -730,7 +730,7 @@ async function inOptionsOfStack(page: Page, use: (options: Locator) => Promise<v
 async function recordCueInto(page: Page, engine: string, debug: Locator, n: number) {
   await inOptionsOfStack(page, async (options) => {
     await expect(options.getByRole("group", { name: `Cue ${n}`, exact: true })).toHaveCount(0);
-    await options.getByRole("button", { name: "Record", exact: true }).click();
+    await options.getByRole("button", { name: `Record Cue ${n}`, exact: true }).click();
     await expect(options.getByRole("group", { name: `Cue ${n}`, exact: true })).toHaveCount(1);
   });
   await expectOutput(engine, debug, REST);
