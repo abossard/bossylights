@@ -1,6 +1,6 @@
 Run a 2D FX and show its preview. (one work item)
 
-**Changed on 2026-12-23.** The operator sees and changes these settings on each script, as in the HUE matrix of the QLC+ fork: the rotation, the mirror with its 4 blends, and the change on the beat (Mirror, Invert, Blackout or Whiteout, on the first beat, in turn or random, by rows or columns). `crates/fx-2d` calculates them already. The test sets each of them in the real UI and compares the DMX values and the live preview over the animation, also at the beat where the picture changes. The check is automatic. (owner, `decisions/fx.md`) Masks, brightness and layers are in FX-LAYERS.
+**Changed on 2026-12-23.** The operator sees and changes these settings on each script, as in the HUE matrix of the QLC+ fork: the rotation, the mirror with its 4 blends, and the change on the beat (Mirror, Invert, Blackout or Whiteout, on the first beat, in turn or random, by rows or columns). `crates/fx-2d` calculates them already. The test sets each of them in the real UI and compares the DMX values and the live preview over the animation, also at the beat where the picture changes. The check is automatic. A second rig for this test has its lights as pixels on a DDP output to the WLED simulator, and each of the 70 scripts runs from the desk to its picture there. (owner, `decisions/fx.md`) Masks, brightness and layers are in FX-LAYERS.
 
 Use `@FX-2D` on each test. Add the tag of each part that the test covers.
 
