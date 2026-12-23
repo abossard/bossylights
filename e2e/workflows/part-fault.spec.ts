@@ -331,7 +331,7 @@ async function outputsShown(page: Page) {
   const setup = outputsOf(page).getByRole("button", { name: "Add output", exact: true }).locator("..");
   return {
     lines: await outputLines(page),
-    kinds: await setup.getByRole("radio").allInnerTexts(),
+    kinds: await setup.getByRole("radiogroup", { name: "Output", exact: true }).getByRole("radio").allInnerTexts(),
     save: await showFileOf(page).getByRole("status").allInnerTexts(),
     frame: await outputsOf(page).getByTestId("frame-lit").innerText(),
   };
@@ -909,7 +909,7 @@ async function reading(page: Page) {
   const setup = outputsOf(page).getByRole("button", { name: "Add output", exact: true }).locator("..");
   const outputs = {
     lines: await outputLines(page),
-    kinds: await setup.getByRole("radio").allInnerTexts(),
+    kinds: await setup.getByRole("radiogroup", { name: "Output", exact: true }).getByRole("radio").allInnerTexts(),
     save: await showFileOf(page).getByRole("status").allInnerTexts(),
     frame: await outputsOf(page).getByTestId("frame-lit").allInnerTexts(),
   };
@@ -977,17 +977,17 @@ const PATCH_AGAIN: Command[] = [{ SetColourPalette: { name: "Warm", red: 65535, 
 const KINDS = (device: string) => ["DDP", `DDP ${device}`, "DMX USB Pro"];
 const LINES = (device: string) => [`DDP to ${device}, running, 60 a second\nDebug`];
 
-/** The list of Patch for the garage rig. */
+/** The list of Patch for the garage rig: the name of each fixture, its type, its mode and its address. */
 const GARAGE_PATCH = [
-  "1: Varytec Hero Spot Wash 140 2in1 RGBW+W, 23 Channel, 1/1",
-  "2: Stairville Hz-200 DMX, Default, 1/25",
-  "3: Cameo Thunderwash 600 UV, 4 Channel, 1/27",
-  "4: Stairville Beam Ball 100 Quad LED, 49-Channel, 1/31",
-  "5: Eurolite LED IP PIX Strobe Frost, 7 Channel, 1/81",
-  "6: Generic RGBW strip, 80 pixels, 2/1",
-  "7: Generic RGBW strip, 80 pixels, 3/1",
-  "8: Generic RGBW strip, 80 pixels, 4/1",
-  "9: Generic RGBW strip, 80 pixels, 5/1",
+  "1: Mover, Varytec Hero Spot Wash 140 2in1 RGBW+W, 23 Channel, 1/1",
+  "2: Haze, Stairville Hz-200 DMX, Default, 1/25",
+  "3: UV wash, Cameo Thunderwash 600 UV, 4 Channel, 1/27",
+  "4: Ball, Stairville Beam Ball 100 Quad LED, 49-Channel, 1/31",
+  "5: Strobe, Eurolite LED IP PIX Strobe Frost, 7 Channel, 1/81",
+  "6: LED Matrix line 1, Generic RGBW strip, 80 pixels, 2/1",
+  "7: LED Matrix line 2, Generic RGBW strip, 80 pixels, 3/1",
+  "8: LED Matrix line 3, Generic RGBW strip, 80 pixels, 4/1",
+  "9: LED Matrix line 4, Generic RGBW strip, 80 pixels, 5/1",
 ];
 
 /**

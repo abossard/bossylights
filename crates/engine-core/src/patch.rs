@@ -9,6 +9,7 @@
 
 use crate::{ChannelNumbers, Color, Property, Rgb, Text, Value};
 use core::fmt;
+use core::num::NonZeroU16;
 use core::time::Duration;
 use serde::de::{Deserializer, Error, SeqAccess, Visitor};
 use serde::{Deserialize, Serialize};
@@ -169,6 +170,14 @@ pub enum PatchCommand {
         mode: Text,
         at: ChannelNumbers,
     },
+    PatchMany {
+        name: Text,
+        maker: Text,
+        model: Text,
+        mode: Text,
+        at: ChannelNumbers,
+        quantity: NonZeroU16,
+    },
     PatchStrip {
         name: Text,
         pixels: Pixels,
@@ -179,11 +188,19 @@ pub enum PatchCommand {
         name: Text,
         columns: Pixels,
         rows: Pixels,
+        color: Color,
         at: ChannelNumbers,
+        quantity: NonZeroU16,
     },
     Move {
         fixture: u16,
         at: ChannelNumbers,
+    },
+    ChangeType {
+        fixture: u16,
+        maker: Text,
+        model: Text,
+        mode: Text,
     },
     Unpatch {
         fixture: u16,

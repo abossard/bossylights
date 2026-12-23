@@ -25,6 +25,8 @@ export interface Engine {
   sent: (output: number) => Promise<Reply | undefined>;
   /** The fixture types of the library that match a text. */
   search: (text: string) => Promise<Reply | undefined>;
+  /** The modes of one fixture type of the library, each with the name and the function of its channels. */
+  fixtureType: (maker: string, model: string) => Promise<Reply | undefined>;
   /** Each channel of a patched fixture with its rules, in cells. */
   controls: (fixture: number) => Promise<Reply | undefined>;
   /** What gives a channel its value at the output now: the programmer, a cue stack and its cue, or its home value (M1). */
@@ -187,6 +189,7 @@ export function connectEngine(address: Address): Engine & { forShow: (id: number
     },
     sent: (output) => answered({ Sent: { output } }),
     search: (text) => answered({ Search: { text } }),
+    fixtureType: (maker, model) => answered({ Fixture: { maker, model } }),
     controls: (fixture) => answered({ Controls: { fixture } }),
     why: (channel) => answered({ Why: { channel } }),
     updateSources: () => answered("UpdateSources"),

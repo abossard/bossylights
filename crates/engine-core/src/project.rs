@@ -334,6 +334,21 @@ impl Project {
                         mode,
                         at,
                     }),
+                    Command::PatchMany {
+                        name,
+                        maker,
+                        model,
+                        mode,
+                        at,
+                        quantity,
+                    } => ProjectEffect::Patch(PatchCommand::PatchMany {
+                        name,
+                        maker,
+                        model,
+                        mode,
+                        at,
+                        quantity,
+                    }),
                     Command::PatchStrip {
                         name,
                         pixels,
@@ -349,16 +364,31 @@ impl Project {
                         name,
                         columns,
                         rows,
+                        color,
                         at,
+                        quantity,
                     } => ProjectEffect::Patch(PatchCommand::PatchPanel {
                         name,
                         columns,
                         rows,
+                        color,
                         at,
+                        quantity,
                     }),
                     Command::Move { fixture, at } => {
                         ProjectEffect::Patch(PatchCommand::Move { fixture, at })
                     }
+                    Command::ChangeType {
+                        fixture,
+                        maker,
+                        model,
+                        mode,
+                    } => ProjectEffect::Patch(PatchCommand::ChangeType {
+                        fixture,
+                        maker,
+                        model,
+                        mode,
+                    }),
                     Command::Unpatch { fixture } => {
                         ProjectEffect::Patch(PatchCommand::Unpatch { fixture })
                     }

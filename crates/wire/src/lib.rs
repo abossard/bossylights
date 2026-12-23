@@ -5,7 +5,7 @@
 //!
 //! | Client sends | Engine answers |
 //! |---|---|
-//! | `{"Send": {"command": ...}}` | `"Accepted"`, `{"Patched": {"fixture": ...}}` for `Patch`, `{"Started": {"play": ...}}` for `StartLook`, `{"Grabbed": {"grab": ...}}` for a set, or `{"Refused": {"reason": ...}}`. `"Stopping"` once the engine stops: nothing changed. `"Failed"` when the server failed while working on it: the picture says what is live |
+//! | `{"Send": {"command": ...}}` | `"Accepted"`, `{"Patched": {"fixture": ...}}` for `Patch` and each other command that adds fixtures, with the number of the first, `{"Started": {"play": ...}}` for `StartLook`, `{"Grabbed": {"grab": ...}}` for a set, or `{"Refused": {"reason": ...}}`. `"Stopping"` once the engine stops: nothing changed. `"Failed"` when the server failed while working on it: the picture says what is live |
 //! | `"Query"` | `{"Picture": ...}`: the state, the project, the patch, every level, the bytes of the last frame, every held light and output health |
 //! | `"Subscribe"` | `{"Picture": ...}`, then `{"Changed": ...}` for new frames and `{"Health": ...}` for output timing and events |
 //! | `{"NewShow":{"path":"..."}}` or `{"OpenShow":{"path":"..."}}` | `"Accepted"`, `OpenFailed`, `SaveFailed`, `Refused` for a stale request, or `"Stopping"` |
@@ -76,7 +76,7 @@ use serde::{Deserialize, Serialize};
 /// The version of this API. `GET /version` answers it as text. A client that speaks
 /// another version does not talk to the engine. Raise it with every change a client of
 /// the old version would get wrong.
-pub const API_VERSION: u16 = 55;
+pub const API_VERSION: u16 = 56;
 
 /// What a client sends. A key it does not know, here or in any type it carries, refuses
 /// the request: a misspelled field would otherwise be ignored without a word.

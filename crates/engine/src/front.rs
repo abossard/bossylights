@@ -760,8 +760,9 @@ impl Base {
                     check_pending_patch(patch, project, &self.pending, &self.routed)?;
                 }
                 // as is one that would leave a saved look naming nothing. Remove fixture
-                // takes the lights of the fixture out of each cue (FR2.1), and Remove group
-                // takes the group entries of the group (A 38).
+                // takes the lights of the fixture out of each cue (FR2.1), Remove group
+                // takes the group entries of the group (A 38), and another type or mode
+                // takes the values of the fixture to its new lights (A 227).
                 let gone = effects.iter().find_map(|effect| {
                     if let PatchEffect::Gone { lights } = effect {
                         Some(*lights)
@@ -772,6 +773,11 @@ impl Base {
                 let rebound = patch
                     .as_ref()
                     .map(|new| match (gone, command) {
+                        (_, engine_core::PatchCommand::ChangeType { fixture, .. }) => {
+                            let looks = self.looks.retyped(fixture, &self.patch, new)?;
+                            new.fits_looks(looks.rows())?;
+                            Ok(looks)
+                        }
                         (Some(lights), _) => self.looks.without_lights(lights, new),
                         (None, engine_core::PatchCommand::RemoveGroup { name }) => {
                             self.looks.without_group(name, new)
@@ -1645,7 +1651,11 @@ impl Sender {
                 if levels != self.group_masters {
                     effects.push(PatchEffect::Send(EngineCommand::GroupMasters { levels }));
                 }
+                let gone = (effects.iter()).any(|e| matches!(e, PatchEffect::Gone { .. }));
                 let begun = self.publish(effects, rebound.as_ref(), patch.as_deref(), &[])?;
+                if gone {
+                    self.forget_updates();
+                }
                 self.group_masters = levels;
                 if let Some(patch) = patch {
                     self.patch = Arc::new(*patch);

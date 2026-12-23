@@ -192,9 +192,14 @@ pub struct CuePosition {
 
 impl CueValues {
     /// The values of `light` in real units, on a light that pans `pan` and tilts `tilt`
-    /// degrees. `None` when it holds a position on an axis that does not move.
+    /// degrees: an axis that does not move has 0, and a light with no such axis has no
+    /// position. `None` when a value has no real unit.
     pub fn of(light: &Light, pan: u16, tilt: u16) -> Option<Self> {
         let percent = |word| Real::of(word, 100);
+        let degrees = |word, travel| match travel {
+            0 => Some(Real::default()),
+            _ => Real::of(word, travel),
+        };
         Some(Self {
             intensity: match light.intensity {
                 Some(word) => Some(percent(word)?),
@@ -209,10 +214,10 @@ impl CueValues {
                 None => None,
             },
             colour_palette: None,
-            position: match light.position {
+            position: match light.position.filter(|_| pan > 0 || tilt > 0) {
                 Some(at) => Some(CuePosition {
-                    pan: Real::of(at.pan, pan)?,
-                    tilt: Real::of(at.tilt, tilt)?,
+                    pan: degrees(at.pan, pan)?,
+                    tilt: degrees(at.tilt, tilt)?,
                 }),
                 None => None,
             },
@@ -226,9 +231,10 @@ impl CueValues {
     }
 
     /// These values as a light holds them, on a light that pans `pan` and tilts `tilt`
-    /// degrees. `None` when a value is past the end of its travel. The colour of a colour
-    /// palette and the position of a position palette are not in them: the patch keeps the
-    /// palettes.
+    /// degrees. A pan or tilt past the end of its travel is the end of it, and a light with
+    /// neither has no position (A 228). `None` when another value is past its full. The
+    /// colour of a colour palette and the position of a position palette are not in them: the
+    /// patch keeps the palettes.
     pub fn light(&self, pan: u16, tilt: u16) -> Option<Light> {
         let word = |value: Real| value.word(100);
         Some(Light {
@@ -240,13 +246,13 @@ impl CueValues {
                 Some(colour) => Some(colour.rgb()?),
                 None => None,
             },
-            position: match self.position {
-                Some(at) => Some(Position {
-                    pan: at.pan.word(pan)?,
-                    tilt: at.tilt.word(tilt)?,
+            position: self
+                .position
+                .filter(|_| pan > 0 || tilt > 0)
+                .map(|at| Position {
+                    pan: at.pan.word_inside(pan),
+                    tilt: at.tilt.word_inside(tilt),
                 }),
-                None => None,
-            },
             zoom: match self.zoom {
                 Some(value) => Some(word(value)?),
                 None => None,
@@ -360,6 +366,12 @@ impl Real {
             return None;
         }
         u16::try_from((u64::from(self.0) * u64::from(u16::MAX) + whole / 2) / whole).ok()
+    }
+
+    /// As [`Self::word`], and the end of the range for a value past it: 0 on a range of 0
+    /// units.
+    fn word_inside(self, of: u16) -> u16 {
+        self.word(of).unwrap_or(if of == 0 { 0 } else { u16::MAX })
     }
 
     /// As a time, for a value in seconds.
@@ -607,8 +619,8 @@ impl Cue {
         Some(Self { entries, ..*self })
     }
 
-    /// The values of the entry that has `light`, counted from 1.
-    fn values_at(&self, light: u16) -> Option<CueValues> {
+    /// The values of the head entry that has `light`, counted from 1.
+    pub fn values_at(&self, light: u16) -> Option<CueValues> {
         self.as_slice()
             .iter()
             .find(|entry| {

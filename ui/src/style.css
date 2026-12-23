@@ -346,7 +346,8 @@ main[data-edge="danger"]::after {
 }
 
 .layout-options-title,
-.layout-view {
+.layout-view,
+.patch-title {
   font-weight: 700;
 }
 
@@ -644,6 +645,17 @@ main[data-edge="danger"]::after {
   justify-items: center;
   gap: var(--sp-2);
   margin-top: var(--sp-4);
+}
+
+.patch-options {
+  display: grid;
+  justify-items: center;
+  gap: var(--sp-2);
+}
+
+/* A button that asks for a second press is on its own line. A long name wraps, so it is no wider than the pane. */
+.patch [data-asks] .k-btn {
+  white-space: normal;
 }
 
 .patch-types {

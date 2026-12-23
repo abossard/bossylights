@@ -1,6 +1,7 @@
 import { expect, test } from "../engine";
 import { createSocket } from "node:dgram";
 import { framePeriod, query, send, sent } from "../api";
+import type { DdpDevice } from "../ddp";
 import { plugWidget, type Widget } from "../widget";
 import { useLayout } from "../layout";
 import { afterEngine, afterFrames } from "../settled";
@@ -15,7 +16,9 @@ const AT = 400;
 // OUT-DDP-FIND (Q36): then two DDP devices come on the network. Output setup lists each one with its IP address (A 5).
 // The operator selects the second one, which fills its IP address, and adds it on universe 1. Its debug mode shows the same values, and only that device gets them.
 // OUT-UNIVERSES (Q36): then the operator patches a dimmer at 2/400 at full. The other device on universes 1 and 2 sends both, and a third device on universe 2 sends universe 2 only.
-test("add a DDP output, then a DMX USB Pro and a DDP device that the desk finds, on universe 1, then DDP devices on universes 1 and 2 and on universe 2: the output list shows each, and its debug mode sends each universe", { tag: ["@OUT-DDP", "@OUT-USB-PRO", "@OUT-DDP-FIND", "@OUT-UNIVERSES", "@QUEUE-DELTA"] }, async ({ page, engine: ENGINE, adapters, network, clock, frames }) => {
+// DDP-COLOUR (owner, 2026-12-22): then the operator picks RGB for a fourth device on universe 6: it gets RGB pixels, and pixel 2 in red gives 255, 0, 0 at channels 4 to 6.
+// An RGB output sends 510 of the 512 channels, so the desk refuses a fixture on 6/511, and an RGB output on universe 7 with a fixture on 7/512. It names the channels that do not go out.
+test("add a DDP output, then a DMX USB Pro and a DDP device that the desk finds, on universe 1, then DDP devices on universes 1 and 2 and on universe 2: the output list shows each, and its debug mode sends each universe", { tag: ["@OUT-DDP", "@OUT-USB-PRO", "@OUT-DDP-FIND", "@OUT-UNIVERSES", "@QUEUE-DELTA", "@PATCH-RIG", "@DDP-COLOUR"] }, async ({ page, engine: ENGINE, adapters, network, clock, frames }) => {
   const udp = createSocket("udp4");
   await new Promise<void>((bound) => udp.bind(0, "127.0.0.1", bound));
   const to = `127.0.0.1:${udp.address().port}`;
@@ -250,6 +253,82 @@ test("add a DDP output, then a DMX USB Pro and a DDP device that the desk finds,
         return { type: frame?.type, size: frame?.channels.length, at400: frame?.channels[AT - 1], lit: frame?.channels.filter((value) => value !== 0).length };
       })
       .toEqual({ type: 0x1b, size: 512, at400: 255, lit: 1 });
+
+    // DDP-COLOUR: a fourth device comes on the network. Add output has RGBW picked for DDP. Pick RGB and add it with first universe 6 and 1 universe.
+    const fourth = await network.plug("Pixels");
+    await addOutput.getByRole("radio", { name: `DDP ${fourth.address}`, exact: true }).click();
+    const pixels = addOutput.getByRole("radiogroup", { name: "Pixels", exact: true });
+    await expect(pixels.getByRole("radio", { name: "RGBW", exact: true })).toHaveAttribute("aria-checked", "true");
+    await pixels.getByRole("radio", { name: "RGB", exact: true }).click();
+    await addOutput.getByLabel("First universe", { exact: true }).fill("6");
+    await addOutput.getByRole("button", { name: "Add output" }).click();
+    await expect(page.getByTestId("outputs").getByRole("listitem").filter({ hasText: `DDP to ${fourth.address}` })).toHaveCount(1);
+    await clock.advance(await framePeriod(ENGINE));
+    const outputsOf = async () => (await query(ENGINE)).project.outputs;
+    expect(await outputsOf()).toContainEqual({ Kind: { kind: { Ddp: { address: fourth.address, color: "Rgb" } }, universes: { first: 6, count: 1 } } });
+    /** The type and the size of the last frame of `device`, and each channel of it that is not 0. */
+    const frameOf = (device: DdpDevice) => {
+      const frame = device.last();
+      return { type: frame?.type, size: frame?.channels.length, lit: Object.fromEntries((frame?.channels ?? []).flatMap((value, at): [number, number][] => (value > 0 ? [[at + 1, value]] : []))) };
+    };
+    await afterFrames(frames.log, () => frameOf(fourth)).toEqual({ type: 0x0b, size: 510, lit: {} });
+
+    // Add one RGB pixel at 6/4: it is pixel 2 of the output. In red it gives 255, 0, 0 at channels 4 to 6, and no other channel of the device is lit.
+    await useLayout(page, "Patch");
+    const universe = patch.getByLabel("Universe", { exact: true });
+    const address = patch.getByLabel("Address", { exact: true });
+    const name = patch.getByLabel("Name", { exact: true });
+    await name.fill("Pixel");
+    await universe.fill("6");
+    await address.fill("4");
+    await patch.getByLabel("Columns", { exact: true }).fill("1");
+    await patch.getByLabel("Rows", { exact: true }).fill("1");
+    await patch.getByRole("button", { name: "Add pixel panel", exact: true }).click();
+    await expect(patch.getByRole("listitem").filter({ hasText: "Pixel, Generic Pixel panel, 1 columns, 1 rows, 6/4" })).toHaveCount(1);
+    await useLayout(page, "Programmer");
+    await programmer.getByRole("group", { name: "Fixtures", exact: true }).getByRole("button", { name: "Pixel", exact: true }).click();
+    const red = programmer.getByRole("slider", { name: "Red", exact: true });
+    await red.press("End");
+    await expect(red).toHaveAttribute("aria-valuenow", "100");
+    const inRed = { type: 0x0b, size: 510, lit: { 4: 255 } };
+    await afterFrames(frames.log, () => frameOf(fourth)).toEqual(inRed);
+
+    // Add the dimmer at 6/511, a channel that the RGB output does not send. The desk refuses it and names the channels. The patch and the frame do not change.
+    await useLayout(page, "Patch");
+    const rig = (await query(ENGINE)).patch;
+    await name.fill("Edge");
+    await universe.fill("6");
+    await address.fill("511");
+    await patch.getByRole("button", { name: "Add fixture" }).click();
+    await expect(patch.getByRole("alert")).toContainText("6/511 and 6/512");
+    await afterEngine(async () => (await query(ENGINE)).patch).toEqual(rig);
+    expect(frameOf(fourth)).toEqual(inRed);
+
+    // Add it at 7/512. An RGB output on universe 7 does not send that channel: the desk refuses the output, and names the channels and the fixture. The outputs do not change.
+    await universe.fill("7");
+    await address.fill("512");
+    await patch.getByRole("button", { name: "Add fixture" }).click();
+    await expect(patch.getByRole("listitem").filter({ hasText: `Edge, ${DIMMER.maker} ${DIMMER.model}, ${DIMMER.mode}, 7/512` })).toHaveCount(1);
+    await expect(patch.getByRole("alert")).toHaveCount(0);
+    await useLayout(page, "Outputs");
+    const outputs = await outputsOf();
+    const fifth = await network.plug("Edge");
+    await addOutput.getByRole("radio", { name: `DDP ${fifth.address}`, exact: true }).click();
+    await addOutput.getByLabel("First universe", { exact: true }).fill("7");
+    await pixels.getByRole("radio", { name: "RGB", exact: true }).click();
+    await addOutput.getByRole("button", { name: "Add output" }).click();
+    await expect(addOutput.getByRole("alert")).toContainText("7/511 and 7/512");
+    await expect(addOutput.getByRole("alert")).toContainText("Edge");
+    await afterEngine(outputsOf).toEqual(outputs);
+
+    // Pick RGBW and press again: the output is there, and the device gets the 512 channels of universe 7.
+    await pixels.getByRole("radio", { name: "RGBW", exact: true }).click();
+    await addOutput.getByRole("button", { name: "Add output" }).click();
+    await expect(page.getByTestId("outputs").getByRole("listitem").filter({ hasText: `DDP to ${fifth.address}` })).toHaveCount(1);
+    await expect(addOutput.getByRole("alert")).toHaveCount(0);
+    await clock.advance(await framePeriod(ENGINE));
+    expect(await outputsOf()).toContainEqual({ Kind: { kind: { Ddp: { address: fifth.address, color: "Rgbw" } }, universes: { first: 7, count: 1 } } });
+    await afterFrames(frames.log, () => frameOf(fifth)).toEqual({ type: 0x1b, size: 512, lit: {} });
   } finally {
     if (second !== undefined) await send(ENGINE, { RemoveOutput: { output: second } });
     if (spread !== undefined) await send(ENGINE, { RemoveOutput: { output: spread } });

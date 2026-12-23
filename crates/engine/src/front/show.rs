@@ -525,8 +525,7 @@ impl Sender {
         self.released_all();
         self.commands.held -= self.presses.len();
         self.presses.clear();
-        self.updating = None;
-        self.updates.clear();
+        self.forget_updates();
         self.perform = false;
         self.project = next.project;
         self.routed = Arc::default();

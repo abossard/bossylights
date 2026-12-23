@@ -90,7 +90,7 @@ pub use playback::{
 pub use project::{Project, ProjectEffect, ProjectEvent, ProjectOutput};
 pub use show::{ShowFile, Unopened};
 
-use core::num::NonZeroU32;
+use core::num::{NonZeroU16, NonZeroU32};
 use core::time::Duration;
 use serde::{Deserialize, Serialize};
 
@@ -530,6 +530,24 @@ pub enum Command {
         mode: Text,
         at: ChannelNumbers,
     },
+    /// Add `quantity` fixtures one after the other, the first at `at`, as `Patch` adds one:
+    /// all or none. One fixture has the name `name`. More have the names "`name` 1",
+    /// "`name` 2" and so on, after the highest one in use. Each one after the first starts
+    /// on the next channel, or at address 1 of the next universe when the rest of this one
+    /// does not hold it. The reply carries the number of the first.
+    PatchMany {
+        #[cfg_attr(feature = "ts", ts(type = "string"))]
+        name: Text,
+        #[cfg_attr(feature = "ts", ts(type = "string"))]
+        maker: Text,
+        #[cfg_attr(feature = "ts", ts(type = "string"))]
+        model: Text,
+        #[cfg_attr(feature = "ts", ts(type = "string"))]
+        mode: Text,
+        at: ChannelNumbers,
+        #[cfg_attr(feature = "ts", ts(type = "number"))]
+        quantity: NonZeroU16,
+    },
     /// Add a generic strip of `pixels` pixels, each red, green, blue (and white for
     /// `Rgbw`), from `at` on: one light per pixel, no definition file. As `Patch` otherwise.
     PatchStrip {
@@ -539,18 +557,35 @@ pub enum Command {
         color: Color,
         at: ChannelNumbers,
     },
-    /// Add a generic pixel panel of `columns` by `rows` RGB pixels from `at` on: one light
-    /// per pixel, row by row, no definition file, and a group of its pixels on a grid of
-    /// `columns` by `rows`, with the name `name`, or "`name` 2" and so on when a group has it. As `PatchStrip` otherwise.
+    /// Add `quantity` generic pixel panels of `columns` by `rows` pixels, the first at `at`,
+    /// as `PatchMany` adds fixtures: one light per pixel, each red, green, blue (and white
+    /// for `Rgbw`), row by row, no definition file. Each has a group of its pixels on a grid of `columns` by `rows`, with the name
+    /// of the panel, or that name and " 2" and so on when a group has it.
     PatchPanel {
         #[cfg_attr(feature = "ts", ts(type = "string"))]
         name: Text,
         columns: Pixels,
         rows: Pixels,
+        color: Color,
         at: ChannelNumbers,
+        #[cfg_attr(feature = "ts", ts(type = "number"))]
+        quantity: NonZeroU16,
     },
     /// Give a fixture a new address. Its lights keep their numbers and held values.
     Move { fixture: u16, at: ChannelNumbers },
+    /// Give a fixture another mode of its type, or another type of the library. It keeps its
+    /// number, name, address, groups, options and cues: the values of a cue go to the
+    /// channels of the new mode by attribute. The programmer lets go of its lights. Refused
+    /// as `Patch` is.
+    ChangeType {
+        fixture: u16,
+        #[cfg_attr(feature = "ts", ts(type = "string"))]
+        maker: Text,
+        #[cfg_attr(feature = "ts", ts(type = "string"))]
+        model: Text,
+        #[cfg_attr(feature = "ts", ts(type = "string"))]
+        mode: Text,
+    },
     /// Remove a fixture. Its lights' held values go.
     Unpatch { fixture: u16 },
     Rename {
@@ -975,9 +1010,11 @@ impl Command {
     pub const fn kind(&self) -> Kind {
         match self {
             Self::Patch { .. }
+            | Self::PatchMany { .. }
             | Self::PatchStrip { .. }
             | Self::PatchPanel { .. }
             | Self::Move { .. }
+            | Self::ChangeType { .. }
             | Self::Unpatch { .. }
             | Self::Rename { .. }
             | Self::SetOptions { .. }

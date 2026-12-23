@@ -1201,6 +1201,14 @@ impl Looks {
         self.pruned(patch, |cue| cue.without(gone))
     }
 
+    /// The whole graph after a change of the type or the mode of the fixture `fixture`,
+    /// compiled against `patch`, the patch after `before`: each cue keeps the values of the
+    /// fixture, by attribute ([`Patch::cue_from`]). `TooManyEntries` and a failed rebind as
+    /// [`Self::without_lights`].
+    pub fn retyped(&self, fixture: u16, before: &Patch, patch: &Patch) -> Result<Self, Refusal> {
+        self.pruned(patch, |cue| patch.cue_from(before, fixture, cue))
+    }
+
     /// The whole graph without the group entries of the removed group `group`, compiled
     /// against `patch`, the patch without it: each cue loses its group entry for the group,
     /// and the cells of its group master, its XY pad and its colour palettes in Execute are

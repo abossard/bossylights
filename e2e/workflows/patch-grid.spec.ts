@@ -1,9 +1,9 @@
-import { expect, test } from "../engine";
-import type { Locator } from "@playwright/test";
+import { expect, GARAGE, test } from "../engine";
+import type { Locator, Page } from "@playwright/test";
 import { createSocket } from "node:dgram";
-import { copyFileSync, readFileSync } from "node:fs";
+import { copyFileSync, readFileSync, writeFileSync } from "node:fs";
 import { framePeriod, query, send, sent } from "../api";
-import { expectNeutralCells, expectRedButton, useLayout } from "../layout";
+import { barControls, expectNeutralCells, expectRedButton, toolsOf, useLayout } from "../layout";
 import { afterEngine, afterFile } from "../settled";
 
 const OUTPUT = 12;
@@ -48,6 +48,8 @@ const UNIVERSE_1: Block[] = [
 // PATCH-MOVE (Q10): the operator selects a fixture on the universe grid, selects a free cell, and presses "Move fixture".
 // The dimmer goes from 1/100 to 1/200, and the Mover from 1/1 to 1/300: their values go to the new channels at the output.
 // A move onto a used channel is refused and names the fixture on that channel. The grid, the patch of the engine and the output do not change.
+// FIXTURE-REMOVE-ASKS (owner, 2026-12-22): the first press on "Remove fixture" removes nothing: the button shows the name of the fixture and the number of its cues.
+// The second press removes the fixture. A press on another place between them cancels it.
 // PIXEL-PANEL (Q12): the operator selects the free cell 1/100, types 4 columns and 3 rows, and presses "Add pixel panel".
 // The panel is one fixture with the name "Pixel panel" and a grid of 4 columns and 3 rows. Its 12 RGB pixels use 36 channels, 1/100 to 1/135.
 // In the programmer the operator selects the panel and sets a colour with the Red, Green and Blue faders: the output sends that colour at each pixel.
@@ -62,6 +64,9 @@ const UNIVERSE_1: Block[] = [
 // The decision for a missing decision, which the build agent adds to DECISIONS.md:
 // (A 16) The desk makes the group when you add the pixel panel, as "Add RGB Panel" in QLC+ makes a fixture group with the grid of the panel.
 // The programmer puts its fixture buttons in the group "Fixtures" and its group buttons in the group "Groups", so a fixture and a group can have the same name.
+// FIXTURE-TYPE (owner, 2026-12-22): Record stores the values that the operator gave through this group. The operator changes the panel to a PAR with "Change fixture type": the PAR keeps the group and the cue,
+// so the output sends the intensity and the colour of the cue at the channels of the PAR, and the group button controls the PAR. A Beam Ball in its place gets the same values on its dimmer and on each of its 10 heads.
+// The first press names an attribute also when the new type has channels of it that the desk cannot set: a wash with zoom and then a profile that has only focus and prism.
 const ADDRESS = 100;
 const MOVED = 200;
 const MOVER = 300;
@@ -81,7 +86,7 @@ async function faderTo(programmer: Locator, name: string, percent: 0 | 50 | 100)
   await expect(fader).toHaveAttribute("aria-valuenow", String(percent));
 }
 
-test("patch a dimmer on the free cell 1/100 of the universe grid, set its intensity to full, then move it and the Mover to free cells: the output sends their values at the new channels; remove them, add a pixel panel on 1/100 and set a colour: the output sends the colour at each pixel; press the group of the panel and set a colour: the output sends the colour at each pixel", { tag: ["@PATCH-ADD-GRID", "@PATCH-MOVE", "@PATCH-REMOVE", "@PIXEL-PANEL", "@PIXEL-PANEL-GROUP", "@TOOL-EDGE", "@OUTPUT-LAMP"] }, async ({ page, engine: ENGINE }) => {
+test("patch a dimmer on the free cell 1/100 of the universe grid, set its intensity to full, then move it and the Mover to free cells: the output sends their values at the new channels; remove them, add a pixel panel on 1/100 and set a colour: the output sends the colour at each pixel; press the group of the panel and set a colour: the output sends the colour at each pixel; record it and change the panel to another fixture type: the output sends the values of the cue at the channels of the new type", { tag: ["@PATCH-ADD-GRID", "@PATCH-MOVE", "@PATCH-REMOVE", "@PIXEL-PANEL", "@PIXEL-PANEL-GROUP", "@TOOL-EDGE", "@OUTPUT-LAMP", "@PATCH-RIG", "@FIXTURE-REMOVE-ASKS", "@FIXTURE-TYPE"] }, async ({ page, engine: ENGINE }) => {
   const udp = createSocket("udp4");
   await new Promise<void>((bound) => udp.bind(0, "127.0.0.1", bound));
   const to = `127.0.0.1:${udp.address().port}`;
@@ -241,10 +246,25 @@ test("patch a dimmer on the free cell 1/100 of the universe grid, set its intens
 
     // PATCH-REMOVE: select the dimmer on the grid and remove it. Its block goes from the grid, and 1/200 goes to 0 at the output.
     // TOOL-EDGE (A 108): Remove fixture is a red button, and its press gives the same output as before.
+    // FIXTURE-REMOVE-ASKS: the first press shows the dimmer and its cues on the red button. The grid, the patch of the engine and the 512 values do not change.
     const remove = patch.getByRole("button", { name: "Remove fixture" });
+    const removeDimmer = patch.getByRole("button", { name: new RegExp(`^Press again to remove ${DIMMER.model}`) });
     await at(MOVED).click();
     await expectRedButton(remove, "Remove fixture");
     await remove.click();
+    await expect(removeDimmer).toContainText("No cue uses it");
+    await expect(remove).toHaveCount(0);
+    await expectRedButton(removeDimmer, "Remove fixture after the first press");
+    await unchanged();
+
+    // A press on the free cell 1/180 cancels it: the next press is a first press again, and it removes nothing. The press after it removes the dimmer.
+    await at(180).click();
+    await expect(removeDimmer).toHaveCount(0);
+    await remove.click();
+    await expect(removeDimmer).toHaveCount(1);
+    await unchanged();
+    await removeDimmer.click();
+    await expect(remove).toHaveCount(1);
     const freeAfterDimmer: Block[] = [
       ...moverMoved.slice(0, 6),
       { fixture: null, from: 88, to: MOVER - 1 },
@@ -267,6 +287,7 @@ test("patch a dimmer on the free cell 1/100 of the universe grid, set its intens
     await useLayout(page, "Patch");
     await at(MOVER + 10).click();
     await remove.click();
+    await patch.getByRole("button", { name: /^Press again to remove Mover/ }).click();
     const allFree: Block[] = [...moverMoved.slice(0, 6), { fixture: null, from: 88, to: 512 }];
     await afterEngine(() => blocksOf(universe1, 1)).toEqual({ cells: 512, channels: 512, blocks: allFree });
     await expect(universe1.getByText("Mover", { exact: true })).toHaveCount(0);
@@ -381,6 +402,44 @@ test("patch a dimmer on the free cell 1/100 of the universe grid, set its intens
     await expect(debug.locator(`[data-channel="1/${ADDRESS + 2}"]`)).toHaveAttribute("data-value", "128");
     await expect(debug.locator(`[data-channel="1/${ADDRESS + PANEL_CHANNELS - 3}"]`)).toHaveAttribute("data-value", "255");
     await expect(debug.locator(`[data-channel="1/${ADDRESS + PANEL_CHANNELS - 1}"]`)).toHaveAttribute("data-value", "128");
+
+    // FIXTURE-TYPE: set the intensity of the group to full and press Record. Cue stack 1 starts with the values of the group, and the output does not change.
+    await useLayout(page, "Programmer");
+    await faderTo(programmer, "Intensity", 100);
+    await programmer.getByRole("button", { name: "Record", exact: true }).click();
+    await expect(panelGroup).toHaveAttribute("aria-pressed", "false");
+    await afterEngine(panelOutput).toEqual({ first: 1, full: true, before: 0, panel: pixels(255, 0, 128), after: 0, lit: 24 });
+
+    // Change the panel to the PAR, which has no heads: the output sends the intensity and the colour of the cue at the dimmer, Red and Blue of the PAR.
+    const lit = async () => (await litOf(ENGINE)).lit;
+    const par = { [`1/${ADDRESS}`]: 255, [`1/${ADDRESS + 1}`]: 255, [`1/${ADDRESS + 3}`]: 128 };
+    await useLayout(page, "Patch");
+    await at(ADDRESS).click();
+    await patch.getByRole("button", { name: "Fixture options", exact: true }).click();
+    await changeTo(patch, PANEL.name, PAR);
+    await afterEngine(lit, "Cue stack 1 after the change of the panel to the PAR").toEqual(par);
+
+    // The PAR is in the group of the panel: the group button at 50% gives 128 at its dimmer. Release gives the PAR back to Cue stack 1.
+    await useLayout(page, "Programmer");
+    await panelGroup.click();
+    await faderTo(programmer, "Intensity", 50);
+    await afterEngine(lit).toEqual({ ...par, [`1/${ADDRESS}`]: 128 });
+    await (await barControls(page)).getByRole("button", { name: "Release", exact: true }).click();
+    await afterEngine(lit).toEqual(par);
+
+    // Change the PAR to the Beam Ball, with a dimmer and 10 heads: the dimmer gets the intensity, and Red and Blue of each head the colour.
+    await useLayout(page, "Patch");
+    await changeTo(patch, PANEL.name, BEAM_BALL);
+    await afterEngine(lit, "Cue stack 1 after the change of the PAR to the Beam Ball").toEqual({
+      [`1/${ADDRESS + 5}`]: 255,
+      ...Object.fromEntries(Array.from({ length: 10 }, (_, head) => [[`1/${ADDRESS + 7 + 4 * head}`, 255], [`1/${ADDRESS + 9 + 4 * head}`, 128]]).flat()),
+    });
+
+    // Change it to the wash, which has zoom. The profile has focus and prism, but the desk has no value for them: the first press says that beam goes.
+    await changeTo(patch, PANEL.name, ZOOM_WASH);
+    await pickType(patch, PROFILE);
+    await patch.getByRole("button", { name: "Change fixture type", exact: true }).click();
+    await expect(patch.getByRole("button", { name: `Press again to change ${PANEL.name} to ${PROFILE.maker} ${PROFILE.model}` })).toHaveText(/It has no beam$/);
   } finally {
     if (fixture !== undefined) {
       await send(ENGINE, { ReleaseIntensity: { target: { Fixture: { fixture } } } });
@@ -582,7 +641,7 @@ test("press the cell 1/27 of the universe grid, then type Universe and Address: 
     await expectOutput(full);
     await expectWhy(why, WHY_UV_WASH);
 
-    // Type the universe 1 again: the grid of universe 1 shows 1/27 as the selected cell. The address field still holds 400, but 1/400 is not selected.
+    // Type the universe 1 again: the grid of universe 1 shows 1/27 as the selected cell. The address field holds 401, the next free place after the dimmer, and 1/400 is not selected.
     await universe.fill("1");
     await expect(gridOf(1)).toBeVisible();
     await expect(cellOf(1, 27)).toHaveAttribute("aria-selected", "true");
@@ -634,11 +693,142 @@ test("press the cell 1/27 of the universe grid, then type Universe and Address: 
   }
 });
 
+// The steps that FIXTURE-OUT-OF-CUES, FIXTURE-MODE and FIXTURE-TYPE share: the output list, the programmer, Record, Update and Undo, the buttons of Execute, and a fixture type in the Patch.
+
+/** Turns on the debug mode of the DDP output to `address` in the output list. */
+async function debugOf(page: Page, address: string) {
+  await useLayout(page, "Outputs");
+  const line = page.getByTestId("outputs").getByRole("listitem").filter({ hasText: `DDP to ${address}` });
+  await line.getByRole("button", { name: "Debug" }).click();
+  const debug = line.getByTestId(`debug-${OUTPUT}`);
+  await expect(debug).toHaveCount(1);
+  return debug;
+}
+
+/** Checks the output at the engine and in the debug mode of the UI: `lit` and no other channel that is not 0. */
+async function expectOutput(engine: string, debug: Locator, lit: Record<string, number>) {
+  await afterEngine(() => litOf(engine)).toEqual({ first: 1, full: true, lit });
+  await useLayout(debug.page(), "Outputs");
+  await expect(debug.locator("[data-channel]")).toHaveCount(Object.keys(lit).length);
+  for (const [channel, value] of Object.entries(lit)) await expect(debug.locator(`[data-channel="${channel}"]`)).toHaveAttribute("data-value", String(value));
+}
+
+const programmerOf = (page: Page) => page.getByRole("region", { name: "Programmer" });
+/** The fixture buttons of the programmer. */
+const fixturesOf = (page: Page) => programmerOf(page).getByRole("group", { name: "Fixtures", exact: true });
+
+/** In the programmer, selects the fixtures `names` in their order. */
+async function select(page: Page, names: string[]) {
+  await useLayout(page, "Programmer");
+  for (const name of names) {
+    const button = fixturesOf(page).getByRole("button", { name, exact: true });
+    await button.click();
+    await expect(button).toHaveAttribute("aria-pressed", "true");
+  }
+}
+
+/** In the programmer, selects the fixtures `names` and sets their intensity to `percent`. */
+async function program(page: Page, names: string[], percent: 50 | 100) {
+  await select(page, names);
+  await faderTo(programmerOf(page), "Intensity", percent);
+}
+
+const executeOf = (page: Page) => page.getByRole("region", { name: "Execute", exact: true });
+const stackName = (n: number) => new RegExp(`^Cue stack ${n}\\b`);
+/** The button of Cue stack `n` in Execute. */
+const stackOf = (page: Page, n: number) => executeOf(page).getByRole("grid").getByRole("button", { name: stackName(n) });
+
+/** Presses the button of Cue stack `n` in Execute: it then runs (`runs`) or it stops. */
+async function press(page: Page, n: number, runs: boolean) {
+  await useLayout(page, "Show");
+  await stackOf(page, n).click();
+  await expect(stackOf(page, n)).toHaveAttribute("aria-pressed", String(runs));
+}
+
+/** Presses Record in the programmer: the new Cue stack `n` starts and sends `lit`, and the programmer clears the selection. Its button then stops it, and the output is at `rest`. */
+async function recordNew(engine: string, debug: Locator, n: number, lit: Record<string, number>, rest: Record<string, number> = REST) {
+  const page = debug.page();
+  await useLayout(page, "Programmer");
+  await programmerOf(page).getByRole("button", { name: "Record", exact: true }).click();
+  await expect(fixturesOf(page).locator('[aria-pressed="true"]')).toHaveCount(0);
+  await useLayout(page, "Show");
+  await expect(stackOf(page, n)).toHaveAttribute("aria-pressed", "true");
+  await expectOutput(engine, debug, lit);
+  await press(page, n, false);
+  await expectOutput(engine, debug, rest);
+}
+
+/** In the programmer, holds the intensity of the fixture `name` at `percent`, then presses Update and Confirm: the cue below gets it, and Undo is on. Release in the bar gives the fixture back to its cue. */
+async function updateIntensity(page: Page, name: string, percent: 50 | 100) {
+  await program(page, [name], percent);
+  await programmerOf(page).getByRole("button", { name: "Update", exact: true }).click();
+  const list = programmerOf(page).getByRole("region", { name: "Update", exact: true });
+  await list.getByRole("button", { name: "Confirm", exact: true }).click();
+  await expect(list).toHaveCount(0);
+  await expect(undoOf(page)).not.toHaveAttribute("aria-disabled", "true");
+  await (await barControls(page)).getByRole("button", { name: "Release", exact: true }).click();
+}
+
+/** The button Undo in the line under the bar. */
+const undoOf = (page: Page) => toolsOf(page).getByRole("button", { name: "Undo", exact: true });
+
+/** Presses Undo, which is on after an Update: the desk has nothing to take back. The caller then checks that the cues give the same output (A 223, A 229). */
+async function expectNothingToUndo(page: Page) {
+  await undoOf(page).click();
+  await expect(toolsOf(page).getByRole("alert")).toHaveText("No change to undo");
+}
+
+/** Finds the fixture type `type` in the library of the Patch `patch` and picks its mode. */
+async function pickType(patch: Locator, type: typeof DIMMER) {
+  await patch.getByLabel("Fixture type", { exact: true }).fill(type.model);
+  await patch.getByRole("option", { name: `${type.maker} ${type.model}` }).click();
+  await patch.getByRole("radiogroup", { name: "Mode", exact: true }).first().getByRole("radio", { name: new RegExp(`^${type.mode}`) }).click();
+}
+
+/** Changes the fixture `name`, whose options are open in the Patch `patch`, to the type and the mode `type`: the first press on "Change fixture type" shows the new type, and the second press changes the fixture. */
+async function changeTo(patch: Locator, name: string, type: typeof DIMMER) {
+  await pickType(patch, type);
+  await patch.getByRole("button", { name: "Change fixture type", exact: true }).click();
+  await patch.getByRole("button", { name: `Press again to change ${name} to ${type.maker} ${type.model}` }).click();
+  await expect(patch.getByRole("listitem").filter({ hasText: `${name}, ${type.maker} ${type.model}, ${type.mode}` })).toHaveCount(1);
+  await expect(patch.getByRole("alert")).toHaveCount(0);
+}
+
+/** Presses the button `button` with the mouse, `part` of its width from its left edge. It gives the place of the press. */
+async function pressOn(button: Locator, part: number) {
+  await button.scrollIntoViewIfNeeded();
+  const box = (await button.boundingBox())!;
+  const place = { x: box.x + box.width * part, y: box.y + box.height / 2 };
+  await button.page().mouse.click(place.x, place.y);
+  return place;
+}
+
+/**
+ * A button that asks for a second press stays under the finger: after the first press on `button`, the button of the second press, `armed`, is at the same place.
+ * It checks 3 places on the button in 3 windows. A press on the free cell `free` cancels each first press.
+ */
+async function expectUnderFinger(button: Locator, armed: Locator, free: Locator) {
+  const page = button.page();
+  const window = page.viewportSize()!;
+  for (const width of [1280, 1440, 1920]) {
+    await page.setViewportSize({ width, height: 900 });
+    for (const part of [0.1, 0.5, 0.9]) {
+      const place = await pressOn(button, part);
+      await expect(armed).toHaveCount(1);
+      expect(await armed.evaluate((element, { x, y }) => element.contains(document.elementFromPoint(x, y)), place), `the second press at ${part * 100}% of the button lands on it in a window of ${width} px`).toBe(true);
+      await free.click();
+      await expect(armed).toHaveCount(0);
+    }
+  }
+  await page.setViewportSize(window);
+}
+
 // FIXTURE-OUT-OF-CUES (FR2.1, DP2.1, DP8): Remove fixture in the Patch removes the fixture from each cue, as the delete of a fixture in MagicQ, also while a cue stack plays.
 // The operator records Cue stack 1 with cue timing: Cue 1 holds the Mover, the UV wash and the Ball at full, and Cue 2 holds the Mover and the UV wash at 50%.
 // Cue stack 2 holds the UV wash and the Ball at 50%. While Cue stack 1 plays Cue 1, the operator removes the UV wash on the universe grid. The desk does not refuse it.
 // Cue stack 1 stays on Cue 1. In each frame from the press, the Mover and the Ball keep the values of Cue 1, and the dimmer of the UV wash at 1/27 goes from 255 to 0 and stays at 0.
 // Go gives Cue 2 with only the Mover. Cue stack 2, stopped at the removal, plays only the Ball. A dimmer that the operator then adds on the free address 1/27 gets no value from a cue.
+// Before the removal an Update sets the UV wash in Cue stack 2 to full. The dimmer gets the head of the UV wash, so Undo after the removal takes back nothing, and no old value goes to the dimmer (A 223).
 // The engine saves the show file. A new engine opens a copy of it, and each cue stack gives the same DMX output.
 
 /** The cues of FIXTURE-OUT-OF-CUES at the output: the dimmers of the Mover at 1/6 and 1/14, its colour macro at 5 at 1/21, the dimmer of the UV wash at 1/27 and the master dimmer of the Ball at 1/36. */
@@ -653,7 +843,7 @@ const NO_UV: Block[] = [...UNIVERSE_1.slice(0, 3), { fixture: null, from: 27, to
 /** The universe grid of universe 1 with the dimmer on the free address 1/27. */
 const DIMMER_AT_27: Block[] = [...UNIVERSE_1.slice(0, 3), { fixture: DIMMER.model, from: 27, to: 27 }, { fixture: null, from: 28, to: 30 }, ...UNIVERSE_1.slice(4)];
 
-test("record cues with the UV wash and other fixtures, then remove the UV wash in the Patch while Cue stack 1 plays: each cue keeps its other fixtures, a cue stack that plays or that was stopped sends the same values for them and nothing at the free address 1/27, also for a dimmer that the operator adds there, and also after the desk opens the show file again", { tag: ["@FIXTURE-OUT-OF-CUES", "@REMOVE-UNDER-PLAY-TESTS"] }, async ({ page, engine: ENGINE, network, frames: allFrames, clock, show, reopen }, testInfo) => {
+test("record cues with the UV wash and other fixtures, then remove the UV wash in the Patch while Cue stack 1 plays: each cue keeps its other fixtures, a cue stack that plays or that was stopped sends the same values for them and nothing at the free address 1/27, also for a dimmer that the operator adds there, and also after the desk opens the show file again", { tag: ["@FIXTURE-OUT-OF-CUES", "@REMOVE-UNDER-PLAY-TESTS", "@PATCH-RIG", "@FIXTURE-REMOVE-ASKS"] }, async ({ page, engine: ENGINE, network, frames: allFrames, clock, show, reopen }, testInfo) => {
   const device = await network.plug("Strip");
   /** The channels of each frame that the fake device received, in the order of arrival. */
   const frames = () => allFrames().filter((frame) => frame.device === device.name).map((frame) => frame.channels);
@@ -662,74 +852,27 @@ test("record cues with the UV wash and other fixtures, then remove the UV wash i
 
   // The output of universes 1 and 2 to the fake device, in debug mode. At rest only the colour macro of the Mover sends: 5 at 1/21.
   expect(await send(ENGINE, { SetOutput: { output: OUTPUT, kind: { Ddp: { address: device.address, color: "Rgbw" } }, universes: { first: 1, count: 2 }, rate: null } })).toBe("Accepted");
-  /** Turns on the debug mode of the output in the output list. */
-  const debugOf = async () => {
-    await useLayout(page, "Outputs");
-    const line = page.getByTestId("outputs").getByRole("listitem").filter({ hasText: `DDP to ${device.address}` });
-    await line.getByRole("button", { name: "Debug" }).click();
-    const debug = line.getByTestId(`debug-${OUTPUT}`);
-    await expect(debug).toHaveCount(1);
-    return debug;
-  };
-  /** Checks the output at the engine and in the debug mode of the UI: `lit` and no other channel that is not 0. */
-  const expectOutput = async (engine: string, debug: Locator, lit: Record<string, number>) => {
-    await afterEngine(() => litOf(engine)).toEqual({ first: 1, full: true, lit });
-    await useLayout(page, "Outputs");
-    await expect(debug.locator("[data-channel]")).toHaveCount(Object.keys(lit).length);
-    for (const [channel, value] of Object.entries(lit)) await expect(debug.locator(`[data-channel="${channel}"]`)).toHaveAttribute("data-value", String(value));
-  };
-  const debug = await debugOf();
+  const debug = await debugOf(page, device.address);
   await expectOutput(ENGINE, debug, REST);
 
-  const programmer = page.getByRole("region", { name: "Programmer" });
-  const fixtures = programmer.getByRole("group", { name: "Fixtures", exact: true });
-  /** In the programmer, selects the fixtures `names` and sets their intensity to `percent`. */
-  const program = async (names: string[], percent: 50 | 100) => {
-    await useLayout(page, "Programmer");
-    for (const name of names) {
-      const button = fixtures.getByRole("button", { name, exact: true });
-      await button.click();
-      await expect(button).toHaveAttribute("aria-pressed", "true");
-    }
-    await faderTo(programmer, "Intensity", percent);
-  };
-  const execute = page.getByRole("region", { name: "Execute", exact: true });
-  const stackName = (n: number) => new RegExp(`^Cue stack ${n}\\b`);
-  /** The button of Cue stack `n` in Execute, and its cell with Go and the Active cue of a cue stack with cue timing. */
-  const stackOf = (n: number) => execute.getByRole("grid").getByRole("button", { name: stackName(n) });
+  const execute = executeOf(page);
+  /** The cell of Cue stack `n` in Execute, with Go and the Active cue of a cue stack with cue timing. */
   const cellOf = (n: number) => execute.getByRole("gridcell").filter({ has: page.getByRole("button", { name: stackName(n) }) });
   const activeOf = (n: number) => cellOf(n).getByRole("group", { name: "Active cue", exact: true });
-  /** Presses the button of Cue stack `n` in Execute: it then runs (`runs`) or it stops. */
-  const press = async (n: number, runs: boolean) => {
-    await useLayout(page, "Show");
-    await stackOf(n).click();
-    await expect(stackOf(n)).toHaveAttribute("aria-pressed", String(runs));
-  };
-  /** Presses Record in the programmer: the new Cue stack `n` starts and sends `lit`, and the programmer clears the selection. Its button then stops it. */
-  const recordNew = async (n: number, lit: Record<string, number>) => {
-    await useLayout(page, "Programmer");
-    await programmer.getByRole("button", { name: "Record", exact: true }).click();
-    await expect(fixtures.getByRole("button", { name: "UV wash", exact: true })).toHaveAttribute("aria-pressed", "false");
-    await useLayout(page, "Show");
-    await expect(stackOf(n)).toHaveAttribute("aria-pressed", "true");
-    await expectOutput(ENGINE, debug, lit);
-    await press(n, false);
-    await expectOutput(ENGINE, debug, REST);
-  };
 
   // Cue stack 1, Cue 1: select the Mover, the UV wash and the Ball, set the intensity to full and press Record.
-  await program(["Mover", "UV wash", "Ball"], 100);
+  await program(page, ["Mover", "UV wash", "Ball"], 100);
   await expectOutput(ENGINE, debug, CUE_1);
-  await recordNew(1, CUE_1);
+  await recordNew(ENGINE, debug, 1, CUE_1);
 
   // Cue stack 1, Cue 2: select the Mover and the UV wash and set the intensity to 50%. Record in the options of Cue stack 1 adds Cue 2. Cue timing makes it wait for Go at each cue.
-  await program(["Mover", "UV wash"], 50);
+  await program(page, ["Mover", "UV wash"], 50);
   await expectOutput(ENGINE, debug, CUE_2);
   await useLayout(page, "Show");
   const optionsButton = execute.getByRole("button", { name: "Cue stack options", exact: true });
   await optionsButton.click();
   await expect(optionsButton).toHaveAttribute("aria-pressed", "true");
-  await stackOf(1).click();
+  await stackOf(page, 1).click();
   const options = page.getByRole("region", { name: "Options of Cue stack 1", exact: true });
   await options.getByRole("button", { name: "Record", exact: true }).click();
   await expect(options.getByRole("group", { name: /^Cue \d+$/ })).toHaveCount(2);
@@ -738,16 +881,22 @@ test("record cues with the UV wash and other fixtures, then remove the UV wash i
   await expect(cueTiming).toHaveAttribute("aria-checked", "true");
   await optionsButton.click();
   await expect(optionsButton).toHaveAttribute("aria-pressed", "false");
-  await expect(stackOf(1)).toHaveAttribute("aria-pressed", "false");
+  await expect(stackOf(page, 1)).toHaveAttribute("aria-pressed", "false");
   await expectOutput(ENGINE, debug, REST);
 
   // Cue stack 2: select the UV wash and the Ball, set the intensity to 50% and press Record.
-  await program(["UV wash", "Ball"], 50);
+  await program(page, ["UV wash", "Ball"], 50);
   await expectOutput(ENGINE, debug, STACK_2);
-  await recordNew(2, STACK_2);
+  await recordNew(ENGINE, debug, 2, STACK_2);
+
+  // Cue stack 2 plays. Update stores the UV wash at full into its cue, and Undo can take it back.
+  await press(page, 2, true);
+  await updateIntensity(page, "UV wash", 100);
+  await expectOutput(ENGINE, debug, { ...STACK_2, "1/27": 255 });
+  await press(page, 2, false);
 
   // Cue stack 1 plays Cue 1.
-  await press(1, true);
+  await press(page, 1, true);
   await expect(activeOf(1)).toHaveText("Cue 1");
   await expectOutput(ENGINE, debug, CUE_1);
 
@@ -758,8 +907,14 @@ test("record cues with the UV wash and other fixtures, then remove the UV wash i
   const at = (channel: number) => universe1.getByRole("gridcell", { name: `1/${channel}`, exact: true });
   await at(27).click();
   await expect(at(27)).toHaveAttribute("aria-selected", "true");
-  const atRemove = frames().length;
+  // FIXTURE-REMOVE-ASKS: the first press shows the UV wash and its 3 cues, and it removes nothing: Cue stack 1 still sends Cue 1.
   await patch.getByRole("button", { name: "Remove fixture", exact: true }).click();
+  const removeUv = patch.getByRole("button", { name: /^Press again to remove UV wash/ });
+  await expect(removeUv).toContainText("3 cues use it");
+  await afterEngine(() => blocksOf(universe1, 1)).toEqual({ cells: 512, channels: 512, blocks: UNIVERSE_1 });
+  await afterEngine(() => litOf(ENGINE)).toEqual({ first: 1, full: true, lit: CUE_1 });
+  const atRemove = frames().length;
+  await removeUv.click();
   await afterEngine(() => blocksOf(universe1, 1)).toEqual({ cells: 512, channels: 512, blocks: NO_UV });
   await expect(patch.getByRole("alert")).toHaveCount(0);
   expect((await query(ENGINE)).patch.filter((p) => p.name === "UV wash")).toEqual([]);
@@ -777,7 +932,7 @@ test("record cues with the UV wash and other fixtures, then remove the UV wash i
 
   // Cue stack 1 still plays Cue 1: the Mover and the Ball keep their values, and nothing at the free address 1/27.
   await useLayout(page, "Show");
-  await expect(stackOf(1)).toHaveAttribute("aria-pressed", "true");
+  await expect(stackOf(page, 1)).toHaveAttribute("aria-pressed", "true");
   await expect(activeOf(1)).toHaveText("Cue 1");
   await expectOutput(ENGINE, debug, withoutUv(CUE_1));
 
@@ -787,16 +942,16 @@ test("record cues with the UV wash and other fixtures, then remove the UV wash i
     await cellOf(1).getByRole("button", { name: "Go", exact: true }).click();
     await expect(activeOf(1)).toHaveText("Cue 2");
     await expectOutput(engine, debug, withoutUv(CUE_2));
-    await press(1, false);
+    await press(page, 1, false);
     await expectOutput(engine, debug, REST);
-    await press(2, true);
+    await press(page, 2, true);
     await expectOutput(engine, debug, withoutUv(STACK_2));
-    await press(2, false);
+    await press(page, 2, false);
     await expectOutput(engine, debug, REST);
   };
   /** Cue stack 1 starts again after a stop: Cue 1 sends the Mover and the Ball, and nothing at 1/27. Then Go and Cue stack 2. */
   const playsAgain = async (engine: string, debug: Locator) => {
-    await press(1, true);
+    await press(page, 1, true);
     await expect(activeOf(1)).toHaveText("Cue 1");
     await expectOutput(engine, debug, withoutUv(CUE_1));
     await goAndStack2(engine, debug);
@@ -816,6 +971,9 @@ test("record cues with the UV wash and other fixtures, then remove the UV wash i
   await afterEngine(() => blocksOf(universe1, 1)).toEqual({ cells: 512, channels: 512, blocks: DIMMER_AT_27 });
   await expect(patch.getByRole("alert")).toHaveCount(0);
   await expectOutput(ENGINE, debug, REST);
+
+  // Undo takes back nothing: the Update from before the removal names the head of the UV wash, which the dimmer has now. Each cue stack sends nothing to the dimmer.
+  await expectNothingToUndo(page);
   await playsAgain(ENGINE, debug);
 
   // The engine saves each change into the show file: it holds the dimmer at 1/27 and no UV wash. The desk opens a copy of it in a new engine. The output is at rest.
@@ -827,13 +985,300 @@ test("record cues with the UV wash and other fixtures, then remove the UV wash i
   const again = await reopen(copy);
   await page.goto(`/?engine=ws://${again.engine}/api`);
   await expect(page.getByTestId("status")).toHaveText("connected");
-  const debugAgain = await debugOf();
+  const debugAgain = await debugOf(page, device.address);
   await expectOutput(again.engine, debugAgain, REST);
 
   // The Patch of the show file has the dimmer on 1/27 and no UV wash. Each cue stack gives the same DMX output as before.
   await useLayout(page, "Patch");
   await afterEngine(() => blocksOf(universe1, 1)).toEqual({ cells: 512, channels: 512, blocks: DIMMER_AT_27 });
   await playsAgain(again.engine, debugAgain);
+});
+
+// FIXTURE-MODE (owner, 2026-12-22): the Fixture options show the modes of the fixture type. A press on a mode changes the mode and keeps the fixture: its name, its number, its address, its groups, its options and its cues.
+// A cue stores values by attribute, so the values go to the channels of the new mode. When the new mode needs a channel that another fixture uses, the desk refuses it as for Add fixture, and nothing changes.
+// The operator sets the home value of Tilt of the Ball to 64. Cue stack 1 holds the Ball in its 49-Channel mode, a dimmer and 10 heads with a colour each, at full with Red 100% and Green 50%.
+// Cue stack 2 holds the group Front, the Ball and the Mover, at 50% with Pan at its end, and the position palette Center has the same position. While Cue stack 1 plays, the operator presses 11-Channel, a mode with
+// one colour for all heads: the output sends the same intensity, colour and home value at the channels of that mode. The programmer holds Blue for the Ball at that press and lets go of it (A 227), and Undo does not take back
+// the Update that stored the intensity before it (A 229). A dimmer at 1/50 stops the way back to 49-Channel until the operator moves it. Then the output is as before.
+// FIXTURE-TYPE (owner, 2026-12-22): "Change fixture type" changes the Ball to the fixture type and the mode that the operator picked in the library. The first press changes nothing: the button shows the new type and the
+// attributes that it does not have, also when the type has channels of the attribute and the desk cannot set them. A press on another place cancels it. The second press at the same place changes the fixture: the attributes that both types have keep their values, and the output sends them at the channels of the new type.
+// The PAR has no pan and tilt, so Cue stack 2 sends the position only to the Mover. The desk opens a copy of the show file in a new engine, and each cue stack gives the same DMX output.
+// FIXTURE-REMOVE-ASKS: the operator removes the Ball there. Its 2 cues are one with the fixture and one with the group. The show file without it opens again, and Cue stack 2 sends only the Mover.
+// At the end the desk opens a show with a cue that has no room for the values of another mode: it refuses the mode and says why.
+
+/** The PAR that takes the place of the Ball: a dimmer, red, green, blue and strobe, and no position. */
+const PAR = { maker: "MARQ", model: "Colormax Par64", mode: "5-Channel" };
+/** The type of the Ball: 49-Channel has a dimmer and 10 heads. */
+const BEAM_BALL = { maker: "Stairville", model: "Beam Ball 100 Quad LED", mode: "49-Channel" };
+/** A wash with zoom, and a profile with focus and prism and no zoom. Zoom is the only value of beam that the desk sends. */
+const ZOOM_WASH = { maker: "Martin", model: "Rush MH6 Wash", mode: "Standard" };
+const PROFILE = { maker: "Martin", model: "Rush MH5 Profile", mode: "Mode 1" };
+/** Types with hue and saturation and no red, green and blue: the desk sends no colour to them. `lost` is what the first press says for the Ball. */
+const NO_COLOUR = [
+  { type: { maker: "Briteq", model: "BT-Theatre 261FC", mode: "6 Channel HSI" }, lost: "colour, position" },
+  { type: { maker: "Chauvet", model: "Ovation CYC 1 FC", mode: "HSV" }, lost: "intensity, colour, position" },
+];
+/** The output at rest with the home value 64 of Tilt of the Ball at 1/33, the third channel of its 49-Channel mode. */
+const TILT_REST = { "1/21": 5, "1/33": 64 };
+/** Cue stack 1 with the Ball in its 49-Channel mode: the dimmer at 1/36, and Red and Green of each of its 10 heads from 1/38, with 4 channels for each head. */
+const BALL_49 = { ...TILT_REST, "1/36": 255, ...Object.fromEntries(Array.from({ length: 10 }, (_, head) => [[`1/${38 + 4 * head}`, 255], [`1/${39 + 4 * head}`, 128]]).flat()) };
+/** Cue stack 1 with the Ball in its 11-Channel mode: Tilt at 1/32, the dimmer at 1/34, Red at 1/36 and Green at 1/37. */
+const BALL_11 = { "1/21": 5, "1/32": 64, "1/34": 255, "1/36": 255, "1/37": 128 };
+/** Cue stack 1 with the PAR on the address of the Ball: the dimmer at 1/31, Red at 1/32 and Green at 1/33. */
+const PAR_FULL = { "1/21": 5, "1/31": 255, "1/32": 255, "1/33": 128 };
+/**
+ * A cue with 64 entries, the most that a cue can have. The first one has the UV wash, the Ball and the Strobe, which have the heads 5 to 17, at full. Each other one has a pixel of the LED Matrix lines, and its neighbours have another intensity.
+ * In 11-Channel the Ball has 1 head and not 11, so the first entry becomes 2 entries.
+ */
+const FULL_CUE = Array.from({ length: 64 }, (_, at) => ({
+  ...(at === 0 ? { light: 5, count: 13 } : { light: 17 + at, count: 1 }),
+  values: { intensity: at === 0 ? 100 : 10 + (at % 2) * 10, colour: null, colour_palette: null, position: null, position_palette: null, zoom: null, gobos: [null, null, null] },
+}));
+/** The Mover in Cue stack 2: the 16 bits of Pan at 1/1 and 1/2, and its two dimmers at 50%. */
+const MOVER_HALF = { "1/1": 255, "1/2": 255, "1/6": 128, "1/14": 128, "1/21": 5 };
+
+test("record a cue stack with the Ball and one with a group of the Ball and the Mover, then change the mode of the Ball in its options while the first cue stack plays, and then its fixture type: the output sends the same intensity and colour at the channels of the new mode and of the new type, a mode that needs the channel of another fixture changes nothing, and the show file opens with the same output, also after the operator removes the Ball", { tag: ["@PATCH-RIG", "@FIXTURE-MODE", "@FIXTURE-TYPE", "@FIXTURE-REMOVE-ASKS"] }, async ({ page, engine: ENGINE, network, show, reopen, openShow }, testInfo) => {
+  const device = await network.plug("Strip");
+  await page.goto(`/?engine=ws://${ENGINE}/api`);
+  await expect(page.getByTestId("status")).toHaveText("connected");
+
+  // The output of universes 1 and 2 to the fake device, in debug mode.
+  expect(await send(ENGINE, { SetOutput: { output: OUTPUT, kind: { Ddp: { address: device.address, color: "Rgbw" } }, universes: { first: 1, count: 2 }, rate: null } })).toBe("Accepted");
+  const debug = await debugOf(page, device.address);
+  await expectOutput(ENGINE, debug, REST);
+
+  const patch = page.getByRole("region", { name: "Patch" });
+  const universe1 = patch.getByRole("grid", { name: "Universe 1" });
+  const at = (channel: number) => universe1.getByRole("gridcell", { name: `1/${channel}`, exact: true });
+  const address = patch.getByLabel("Address", { exact: true });
+  const alert = patch.getByRole("alert");
+  const optionsButton = patch.getByRole("button", { name: "Fixture options", exact: true });
+  const optionsOf = (name: string) => patch.getByRole("region", { name: `Options of ${name}`, exact: true });
+  const ball = optionsOf("Ball");
+  const tilt = ball.getByLabel("Home value of Tilt", { exact: true });
+  /** The modes in the options of the Ball. Each one has its name and its number of channels. */
+  const modes = ball.getByRole("radiogroup", { name: "Mode", exact: true }).getByRole("radio");
+  const mode = (channels: 11 | 49) => ball.getByRole("radiogroup", { name: "Mode", exact: true }).getByRole("radio", { name: new RegExp(`^${channels}-Channel`) });
+  /** Shows the Patch, and selects the Ball on its first cell. "Fixture options" opens its options when none are open, because open options follow the selected fixture. Its title has its name and its address. */
+  const openBall = async () => {
+    await useLayout(page, "Patch");
+    await at(31).click();
+    if ((await optionsButton.getAttribute("aria-pressed")) !== "true") await optionsButton.click();
+    await expect(ball.getByText("Ball, 1/31", { exact: true })).toBeVisible();
+  };
+  /** Checks that the Ball has the channels 1/31 to 1/`to`, and that the list of the Patch shows it with `type`, its fixture type and its mode. */
+  const expectBall = async (to: number, type: string) => {
+    await expect(alert).toHaveCount(0);
+    await afterEngine(async () => (await blocksOf(universe1, 1)).blocks.filter(({ fixture }) => fixture === "Ball")).toEqual([{ fixture: "Ball", from: 31, to }]);
+    await expect(patch.getByRole("listitem").filter({ hasText: /^4: / })).toHaveText(`4: Ball, ${type}, 1/31`);
+  };
+  /** The patch of the engine and the output. */
+  const rig = async () => ({ patch: (await query(ENGINE)).patch, output: await litOf(ENGINE) });
+
+  // The options of the Ball: set the home value of Tilt to 64. The output sends it at 1/33.
+  await openBall();
+  await tilt.fill("64");
+  await tilt.press("Enter");
+  await expect(tilt).toHaveValue("64");
+  await expectOutput(ENGINE, debug, TILT_REST);
+
+  // Cue stack 1: the Ball at 50% with Red 100% and Green 50%.
+  const ballHalf = { ...BALL_49, "1/36": 128 };
+  await program(page, ["Ball"], 50);
+  await faderTo(programmerOf(page), "Red", 100);
+  await faderTo(programmerOf(page), "Green", 50);
+  await expectOutput(ENGINE, debug, ballHalf);
+  await recordNew(ENGINE, debug, 1, ballHalf, TILT_REST);
+
+  // Cue stack 2: the group Front of the Ball and the Mover at 50%, with Pan at its end. The position palette Center gets the same position of both fixtures.
+  await select(page, ["Ball", "Mover"]);
+  const programmer = programmerOf(page);
+  await programmer.getByLabel("Group name", { exact: true }).fill("Front");
+  await programmer.getByRole("button", { name: "Store group", exact: true }).click();
+  const front = programmer.getByRole("group", { name: "Groups", exact: true }).getByRole("button", { name: "Front", exact: true });
+  await front.click();
+  await expect(front).toHaveAttribute("aria-pressed", "true");
+  await faderTo(programmer, "Intensity", 50);
+  const pan = programmer.getByRole("slider", { name: "Pan", exact: true });
+  await pan.focus();
+  await pan.press("End");
+  await expect(pan).toHaveAttribute("aria-valuenow", "540");
+  await programmer.getByLabel("Palette name", { exact: true }).fill("Center");
+  await programmer.getByRole("button", { name: "Store position palette", exact: true }).click();
+  await expect(programmer.getByRole("group", { name: "Position palettes", exact: true }).getByRole("button", { name: "Center", exact: true })).toHaveCount(1);
+  const frontHalf = { ...MOVER_HALF, "1/31": 255, "1/32": 255, "1/36": 128 };
+  await expectOutput(ENGINE, debug, frontHalf);
+  await recordNew(ENGINE, debug, 2, frontHalf, TILT_REST);
+
+  // Cue stack 1 plays. Update stores the Ball at full into its cue. Then the programmer holds Blue 100% for the Ball, over the cue.
+  await press(page, 1, true);
+  await expectOutput(ENGINE, debug, ballHalf);
+  await updateIntensity(page, "Ball", 100);
+  await expectOutput(ENGINE, debug, BALL_49);
+  await useLayout(page, "Programmer");
+  await faderTo(programmer, "Blue", 100);
+  await afterEngine(async () => (await litOf(ENGINE)).lit).toMatchObject(Object.fromEntries(Array.from({ length: 10 }, (_, head) => [`1/${40 + 4 * head}`, 255])));
+
+  // FIXTURE-MODE: the options of the Ball show the 4 modes of its fixture type, and 49-Channel is the mode in use. No type is picked in the library, so Change fixture type is off.
+  await openBall();
+  await expect(modes).toHaveText([/^7-Channel/, /^11-Channel/, /^15-Channel/, /^49-Channel/]);
+  await expect(mode(49)).toHaveAttribute("aria-checked", "true");
+  const changeType = ball.getByRole("button", { name: "Change fixture type", exact: true });
+  await expect(changeType).toHaveAccessibleDescription("Select a fixture type");
+
+  // A press on a mode changes the fixture at once, so no other control touches a mode: 8 px or more are between them.
+  const cards = (await ball.getByRole("radiogroup", { name: "Mode", exact: true }).boundingBox())!;
+  for (const name of ["Change fixture type", "Exclude from Grand Master", "Exclude from Blackout"]) {
+    const box = (await ball.getByRole("button", { name, exact: true }).boundingBox())!;
+    expect(Math.round(Math.max(box.x - cards.x - cards.width, cards.x - box.x - box.width, box.y - cards.y - cards.height, cards.y - box.y - box.height)), `the space between the modes and ${name}`).toBeGreaterThanOrEqual(8);
+  }
+
+  // The Strobe has a fixture type that is not in the library of this desk: its options show only the mode in use, and the choice is off.
+  await at(81).click();
+  const strobeMode = optionsOf("Strobe").getByRole("radiogroup", { name: "Mode", exact: true }).getByRole("radio");
+  await expect(strobeMode).toHaveText([/^7 Channel/]);
+  await expect(strobeMode).toHaveAccessibleDescription("This fixture type is not in the library");
+
+  // Press 11-Channel: the Ball has 1/31 to 1/41, and Cue stack 1 still plays with the same intensity and colour at the channels of that mode. The home value of Tilt goes with its channel to 1/32.
+  // The programmer lets go of the Ball: its Blue goes.
+  await openBall();
+  await mode(11).click();
+  await expect(mode(11)).toHaveAttribute("aria-checked", "true");
+  await expectBall(41, "Stairville Beam Ball 100 Quad LED, 11-Channel");
+  await expect(tilt).toHaveValue("64");
+  await expectOutput(ENGINE, debug, BALL_11);
+  await useLayout(page, "Show");
+  await expect(stackOf(page, 1)).toHaveAttribute("aria-pressed", "true");
+
+  // Undo takes back nothing: the Update from before the change names the heads of 49-Channel. The cue keeps its intensity.
+  await expectNothingToUndo(page);
+  await expectOutput(ENGINE, debug, BALL_11);
+
+  // Add a dimmer at 1/50, which 49-Channel needs. The desk refuses that mode and names the dimmer. The Ball keeps its mode, and the patch and the output do not change.
+  await openBall();
+  await pickType(patch, DIMMER);
+  await address.fill("50");
+  await address.press("Enter");
+  await patch.getByRole("button", { name: "Add fixture", exact: true }).click();
+  await expect(at(50)).toHaveAttribute("data-fixture", DIMMER.model);
+  const beside = await rig();
+  await mode(49).click();
+  await expect(alert).toHaveText(`${DIMMER.model} uses these channels`);
+  await afterEngine(rig).toEqual(beside);
+  await expect(mode(11)).toHaveAttribute("aria-checked", "true");
+
+  // Move the dimmer to 1/200 and press 49-Channel again: the output is as before the first change of the mode, and nothing goes to the dimmer.
+  await at(50).click();
+  await address.fill("200");
+  await address.press("Enter");
+  await patch.getByRole("button", { name: "Move fixture", exact: true }).click();
+  await expect(at(200)).toHaveAttribute("data-fixture", DIMMER.model);
+  await openBall();
+  await mode(49).click();
+  await expect(mode(49)).toHaveAttribute("aria-checked", "true");
+  await expectBall(79, "Stairville Beam Ball 100 Quad LED, 49-Channel");
+  await expect(tilt).toHaveValue("64");
+  await expectOutput(ENGINE, debug, BALL_49);
+
+  // FIXTURE-TYPE: the desk sends no colour to a type with only hue and saturation. The first press on Change fixture type says that colour goes. A press on the free cell 1/300 cancels it.
+  await openBall();
+  const before = await rig();
+  for (const { type, lost } of NO_COLOUR) {
+    await pickType(patch, type);
+    await changeType.click();
+    await expect(ball.getByRole("button", { name: `Press again to change Ball to ${type.maker} ${type.model}` })).toHaveText(new RegExp(`It has no ${lost}$`));
+    await at(300).click();
+  }
+
+  // Pick the PAR in the library. The first press shows the PAR and the attribute that it does not have. The patch and the output do not change.
+  await pickType(patch, PAR);
+  const confirmType = ball.getByRole("button", { name: new RegExp(`^Press again to change Ball to ${PAR.maker} ${PAR.model}`) });
+  await changeType.click();
+  await expect(confirmType).toHaveText(/It has no position$/);
+  await afterEngine(rig).toEqual(before);
+
+  // A press on the free cell 1/300 cancels it: the next press is a first press again. The press after it, at the same place, changes the Ball to the PAR on the same address, with the same name.
+  await at(300).click();
+  await expect(confirmType).toHaveCount(0);
+  await expectUnderFinger(changeType, confirmType, at(300));
+  const place = await pressOn(changeType, 0.1);
+  await expect(confirmType).toHaveCount(1);
+  await afterEngine(rig).toEqual(before);
+  await page.mouse.click(place.x, place.y);
+  await expect(changeType).toHaveCount(1);
+  await expectBall(35, `${PAR.maker} ${PAR.model}, ${PAR.mode}`);
+  await expect(ball.getByText("Ball, 1/31", { exact: true })).toBeVisible();
+  await expect(ball.getByLabel("Home value of Red Dimmer", { exact: true })).toHaveValue("0");
+  await expect(tilt).toHaveCount(0);
+
+  // Cue stack 1 still plays: the PAR has the same intensity and colour. Cue stack 2 gives the group Front its intensity, and the position goes only to the Mover.
+  const playsPar = async (engine: string, debug: Locator) => {
+    await expectOutput(engine, debug, PAR_FULL);
+    await press(page, 1, false);
+    await expectOutput(engine, debug, REST);
+    await press(page, 2, true);
+    await expectOutput(engine, debug, { ...MOVER_HALF, "1/31": 128 });
+    await press(page, 2, false);
+    await expectOutput(engine, debug, REST);
+  };
+  await playsPar(ENGINE, debug);
+
+  /** The mode of the Ball in the show file `file`, with its maker and its model, or undefined when the file has no Ball. */
+  const ballIn = (file: string) => (JSON.parse(readFileSync(file, "utf8")).patch as Array<{ name: string; mode: string }>).find(({ name }) => name === "Ball")?.mode;
+  /** Shows the desk of `engine` in the page, with the debug mode of the output. The output is at rest. */
+  const showDesk = async (engine: string) => {
+    await page.goto(`/?engine=ws://${engine}/api`);
+    await expect(page.getByTestId("status")).toHaveText("connected");
+    const debug = await debugOf(page, device.address);
+    await expectOutput(engine, debug, REST);
+    return debug;
+  };
+
+  // The engine saves the change into the show file. The desk opens a copy of it in a new engine: the Ball is the PAR, and each cue stack gives the same DMX output.
+  await afterFile(show, () => ballIn(show)).toBe(`${PAR.maker} / ${PAR.model} / ${PAR.mode}`);
+  const copy = testInfo.outputPath("reopened.bossylights");
+  copyFileSync(show, copy);
+  const again = await reopen(copy);
+  const debugAgain = await showDesk(again.engine);
+  await useLayout(page, "Patch");
+  await expectBall(35, `${PAR.maker} ${PAR.model}, ${PAR.mode}`);
+  await press(page, 1, true);
+  await playsPar(again.engine, debugAgain);
+
+  // FIXTURE-REMOVE-ASKS: remove the Ball there. The first press counts the cue with the fixture and the cue with the group Front. The second press at the same place removes the Ball.
+  await useLayout(page, "Patch");
+  await at(31).click();
+  const remove = patch.getByRole("button", { name: "Remove fixture", exact: true });
+  const removeBall = patch.getByRole("button", { name: /^Press again to remove Ball/ });
+  await expectUnderFinger(remove, removeBall, at(300));
+  const removePlace = await pressOn(remove, 0.1);
+  await expect(removeBall).toContainText("2 cues use it");
+  await page.mouse.click(removePlace.x, removePlace.y);
+  await expect(at(31)).not.toHaveAttribute("data-fixture");
+  await expect(alert).toHaveCount(0);
+
+  // The show file without the Ball opens in a new engine. Cue stack 2 sends only the Mover. Cue stack 1 has nothing more to send: it starts, and the output does not change.
+  await afterFile(copy, () => ballIn(copy)).toBeUndefined();
+  const last = testInfo.outputPath("removed.bossylights");
+  copyFileSync(copy, last);
+  const LAST = await openShow(last);
+  const debugLast = await showDesk(LAST);
+  await press(page, 2, true);
+  await expectOutput(LAST, debugLast, MOVER_HALF);
+  await press(page, 2, false);
+  await press(page, 1, true);
+  await expectOutput(LAST, debugLast, REST);
+
+  // The garage rig with a full cue: the desk refuses 11-Channel, because the cue would get 65 entries. The text says so of the cue and not of the programmer, which holds nothing. The Ball keeps its mode.
+  const full = testInfo.outputPath("full.bossylights");
+  writeFileSync(full, JSON.stringify({ ...JSON.parse(readFileSync(GARAGE, "utf8")), looks: [{ look: 1, name: "Cue stack 1", cue: { entries: FULL_CUE, fade_in: 0, hold: 1, note: "" } }] }));
+  await page.goto(`/?engine=ws://${await openShow(full)}/api`);
+  await expect(page.getByTestId("status")).toHaveText("connected");
+  await openBall();
+  await mode(11).click();
+  await expect(alert).toContainText("too many different values");
+  await expect(alert).not.toContainText("programmer");
+  await expect(mode(49)).toHaveAttribute("aria-checked", "true");
 });
 
 // MOVE-DURING-FADE (FR2.1, DP2.1, DP4.3): when the operator moves a fixture in the Patch while a fade of a cue stack runs, the fade continues at the new address

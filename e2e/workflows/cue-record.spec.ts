@@ -204,12 +204,13 @@ async function faderTo(programmer: Locator, name: string, to: number) {
   }
 }
 
-/** In the patch, selects 1/`address` on the universe grid and opens the options of `fixture`. The Home value field of `channel` shows 0: type `value` and press Enter. */
+/** In the patch, selects 1/`address` on the universe grid and opens the options of `fixture`: options that are open follow the selected fixture (OPTIONS-FOLLOW). The Home value field of `channel` shows 0: type `value` and press Enter. */
 async function homeTo(page: Page, address: number, fixture: string, channel: string, value: number) {
   await useLayout(page, "Patch");
   const patch = page.getByRole("region", { name: "Patch" });
   await patch.getByRole("grid", { name: "Universe 1" }).getByRole("gridcell", { name: `1/${address}`, exact: true }).click();
-  await patch.getByRole("button", { name: "Fixture options", exact: true }).click();
+  const button = patch.getByRole("button", { name: "Fixture options", exact: true });
+  if ((await button.getAttribute("aria-pressed")) !== "true") await button.click();
   const field = page.getByLabel(`Options of ${fixture}`, { exact: true }).getByLabel(`Home value of ${channel}`, { exact: true });
   await expect(field).toHaveValue("0");
   await field.fill(String(value));

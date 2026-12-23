@@ -56,12 +56,13 @@ async function grandMaster(page: Page, percent: number) {
   await expect(fader).toHaveAttribute("aria-valuenow", String(percent));
 }
 
-/** Selects the fixture at 1/`channel` on the universe grid, then opens its options with "Fixture options". The options have the name of the fixture. */
+/** Selects the fixture at 1/`channel` on the universe grid, and opens its options with "Fixture options" when no options are open: open options follow the selected fixture, and a second press closes them (OPTIONS-FOLLOW). The options have the name of the fixture. */
 async function optionsOf(page: Page, channel: number, fixture: string) {
   await useLayout(page, "Patch");
   const patch = page.getByRole("region", { name: "Patch" });
   await patch.getByRole("grid", { name: "Universe 1" }).getByRole("gridcell", { name: `1/${channel}`, exact: true }).click();
-  await patch.getByRole("button", { name: "Fixture options", exact: true }).click();
+  const button = patch.getByRole("button", { name: "Fixture options", exact: true });
+  if ((await button.getAttribute("aria-pressed")) !== "true") await button.click();
   return page.getByLabel(`Options of ${fixture}`, { exact: true });
 }
 
@@ -341,13 +342,27 @@ async function press(fader: Locator, key: string, degrees: number) {
 // FIXT-DIMMER-CURVE (Q11, A 12): the dimmer and the Mover at full give 255. In the options of the dimmer the curve is Linear and the maximum intensity is 100 at first.
 // A maximum intensity of 50% gives 128 at full, and 64 at 50% intensity. Square law gives the square of the intensity: 50% with the maximum at 50% gives 32,
 // 50% with the maximum at 100% gives 64, and 80% gives 163. Linear at 80% gives 204. The Mover has no options, so it stays at 255 on 1/6 and 1/14.
-test("set a home value in the options of a fixture, pan and tilt limits in the options of the Mover, and a dimmer curve and a maximum intensity in the options of the dimmer: the output sends the home value at rest, a pan or tilt outside the limits as the limit, and the intensity through the curve and the maximum", { tag: ["@FIXT-HOME", "@FIXT-PAN-TILT-LIMITS", "@FIXT-DIMMER-CURVE", "@CONTROLS-WIRE"] }, async ({ page, engine: ENGINE }) => {
+// OPTIONS-FOLLOW (owner, 2026-12-22): the options are open and have the name and the address of the dimmer as their title. The operator presses only the cell 1/1: the same options
+// show the Mover. The Mover has many more options than the dimmer, but the universe grid stays at its place, so the next press lands on the cell that the operator sees there.
+// A maximum intensity of 50% there gives 128 at 1/6 and 1/14, and the dimmer keeps 255. A press on the cell 1/100 shows the options of the dimmer again.
+// Then the desk loses its connection to the engine, and the operator presses the cell 1/1 before it comes back: with the connection, the options of the Mover have their home values and their limits.
+// At the end a second press on "Fixture options" closes them.
+test("set a home value in the options of a fixture, pan and tilt limits in the options of the Mover, and a dimmer curve and a maximum intensity in the options of the dimmer: the output sends the home value at rest, a pan or tilt outside the limits as the limit, and the intensity through the curve and the maximum", { tag: ["@FIXT-HOME", "@FIXT-PAN-TILT-LIMITS", "@FIXT-DIMMER-CURVE", "@CONTROLS-WIRE", "@PATCH-RIG", "@OPTIONS-FOLLOW"] }, async ({ page, engine: ENGINE }) => {
   const udp = createSocket("udp4");
   await new Promise<void>((bound) => udp.bind(0, "127.0.0.1", bound));
   const to = `127.0.0.1:${udp.address().port}`;
+  // While `cut` is true the desk gets no connection to the engine. `lose` ends the connection that it has.
+  let cut = false;
+  let lose = () => {};
+  await page.routeWebSocket(`ws://${ENGINE}/api`, (desk) => {
+    if (cut) return void desk.close();
+    const engine = desk.connectToServer();
+    lose = () => void Promise.all([engine.close(), desk.close()]);
+  });
+  const status = page.getByTestId("status");
   try {
     await page.goto(`/?engine=ws://${ENGINE}/api`);
-    await expect(page.getByTestId("status")).toHaveText("connected");
+    await expect(status).toHaveText("connected");
     expect(await send(ENGINE, { SetOutput: { output: OUTPUT, kind: { Ddp: { address: to, color: "Rgbw" } }, universes: { first: 1, count: 1 }, rate: null } })).toBe("Accepted");
     const debug = await debugOf(page, to);
 
@@ -478,8 +493,36 @@ test("set a home value in the options of a fixture, pan and tilt limits in the o
     await full(page, "Mover");
     await afterEngine(() => curves(ENGINE)).toEqual({ first: 1, full: true, dimmer: 255, spot: 255, wash: 255, lit: 8 });
 
-    // In the options of the dimmer, the dimmer curve is Linear and the maximum intensity is 100 at first.
+    // OPTIONS-FOLLOW: open the options of the dimmer. Press only the cell 1/1 of the Mover: the options show the Mover, with its name and address as the title and its home value of Pan.
     const curved = await optionsOf(page, ADDRESS, DIMMER.model);
+    await expect(curved.getByText(`${DIMMER.model}, 1/${ADDRESS}`, { exact: true })).toBeVisible();
+    // The window shows the top of the Patch and the universe grid. The cell stays where the operator presses it, so a second press at that place selects it too.
+    const window = page.viewportSize()!;
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await patch.getByLabel("Fixture type", { exact: true }).scrollIntoViewIfNeeded();
+    const moverCell = patch.getByRole("gridcell", { name: "1/1", exact: true });
+    const place = (await moverCell.boundingBox())!;
+    const pressPlace = () => page.mouse.click(place.x + place.width / 2, place.y + place.height / 2);
+    await pressPlace();
+    await expect(mover.getByText("Mover, 1/1", { exact: true })).toBeVisible();
+    await expect(curved).toHaveCount(0);
+    await expect(mover.getByLabel("Home value of Pan", { exact: true })).toHaveValue("128");
+    expect(await moverCell.boundingBox(), "the cell 1/1 after its options show").toEqual(place);
+    await pressPlace();
+    await expect(moverCell).toHaveAttribute("aria-selected", "true");
+    await page.setViewportSize(window);
+
+    // Maximum intensity 50%: the Mover gives 128 on its two dimmer channels, and the dimmer keeps 255. At 100% each one gives 255 again.
+    await maximum(mover, 50);
+    await afterEngine(() => curves(ENGINE)).toEqual({ first: 1, full: true, dimmer: 255, spot: 128, wash: 128, lit: 8 });
+    await maximum(mover, 100);
+    await afterEngine(() => curves(ENGINE)).toEqual({ first: 1, full: true, dimmer: 255, spot: 255, wash: 255, lit: 8 });
+
+    // Press only the cell 1/100: the options show the dimmer again.
+    await cell.click();
+    await expect(mover).toHaveCount(0);
+
+    // In the options of the dimmer, the dimmer curve is Linear and the maximum intensity is 100 at first.
     const curveChoice = curved.getByRole("radiogroup", { name: "Dimmer curve", exact: true });
     await expect(curveChoice.getByRole("radio", { name: "Linear", exact: true })).toHaveAttribute("aria-checked", "true");
     await expect(curveChoice.getByRole("radio", { name: "Square law", exact: true })).toHaveAttribute("aria-checked", "false");
@@ -524,6 +567,28 @@ test("set a home value in the options of a fixture, pan and tilt limits in the o
     await expect(debug.locator("[data-channel]")).toHaveCount(8);
     await expect(debug.locator(`[data-channel="1/${ADDRESS}"]`)).toHaveAttribute("data-value", "204");
     await expect(debug.locator(`[data-channel="1/${WASH}"]`)).toHaveAttribute("data-value", "255");
+
+    // OPTIONS-FOLLOW: the desk loses its connection to the engine. The operator presses the cell 1/1, and the options show the Mover. When the connection is back, they have its home values and its limits.
+    await useLayout(page, "Patch");
+    cut = true;
+    lose();
+    await expect(status).toHaveText("disconnected");
+    await moverCell.click();
+    await expect(mover.getByText("Mover, 1/1", { exact: true })).toBeVisible();
+    cut = false;
+    await expect(status).toHaveText("connected");
+    await expect(mover.getByLabel("Home value of Pan", { exact: true })).toHaveValue("128");
+    await expect(mover.getByLabel("Maximum pan", { exact: true })).toHaveValue("400");
+    await cell.click();
+    await expect(mover).toHaveCount(0);
+
+    // A second press on Fixture options closes the options. The output does not change.
+    const optionsButton = patch.getByRole("button", { name: "Fixture options", exact: true });
+    await expect(optionsButton).toHaveAttribute("aria-pressed", "true");
+    await optionsButton.click();
+    await expect(optionsButton).toHaveAttribute("aria-pressed", "false");
+    await expect(curved).toHaveCount(0);
+    await afterEngine(() => curves(ENGINE)).toEqual({ first: 1, full: true, dimmer: 204, spot: 255, wash: 255, lit: 8 });
   } finally {
     udp.close();
   }

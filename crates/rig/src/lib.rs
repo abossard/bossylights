@@ -313,41 +313,40 @@ fn heads(mode: &Mode) -> Vec<Option<usize>> {
 }
 
 /// A generic strip of `pixels` pixels without a definition file: its model's name, and a
-/// mode of one head per pixel (red, green, blue, and white for `Rgbw`) in one row.
+/// mode of one head per pixel in one row.
 fn strip(pixels: Pixels, color: Color) -> (&'static str, Mode) {
-    let (model, functions): (_, &[Function]) = match color {
-        Color::Rgb => (
-            "RGB strip",
-            &[Function::Red, Function::Green, Function::Blue],
-        ),
-        Color::Rgbw => (
-            "RGBW strip",
-            &[
-                Function::Red,
-                Function::Green,
-                Function::Blue,
-                Function::White,
-            ],
-        ),
+    let model = match color {
+        Color::Rgb => "RGB strip",
+        Color::Rgbw => "RGBW strip",
     };
     let name = format!("{} pixels", pixels.count());
-    (model, pixel_grid(name, pixels.count(), 1, functions))
+    (model, pixel_grid(name, pixels.count(), 1, color))
 }
 
-/// A generic pixel panel of `columns` by `rows` RGB pixels without a definition file: its
-/// model's name, and a mode of one head per pixel (red, green, blue), row by row.
-fn panel(columns: Pixels, rows: Pixels) -> (&'static str, Mode) {
+/// A generic pixel panel of `columns` by `rows` pixels without a definition file: its
+/// model's name, and a mode of one head per pixel, row by row.
+fn panel(columns: Pixels, rows: Pixels, color: Color) -> (&'static str, Mode) {
+    let model = match color {
+        Color::Rgb => "Pixel panel",
+        Color::Rgbw => "RGBW pixel panel",
+    };
     let name = format!("{} columns, {} rows", columns.count(), rows.count());
-    let functions = &[Function::Red, Function::Green, Function::Blue];
-    (
-        "Pixel panel",
-        pixel_grid(name, columns.count(), rows.count(), functions),
-    )
+    let mode = pixel_grid(name, columns.count(), rows.count(), color);
+    (model, mode)
 }
 
 /// A mode `name` of `width` by `height` heads, row by row: each head has one channel for
-/// each of `functions`.
-fn pixel_grid(name: String, width: u16, height: u16, functions: &[Function]) -> Mode {
+/// red, green and blue, and one for white with `Rgbw`.
+fn pixel_grid(name: String, width: u16, height: u16, color: Color) -> Mode {
+    let functions: &[Function] = match color {
+        Color::Rgb => &[Function::Red, Function::Green, Function::Blue],
+        Color::Rgbw => &[
+            Function::Red,
+            Function::Green,
+            Function::Blue,
+            Function::White,
+        ],
+    };
     let channel = |function: &Function| {
         let mut channel = fixture_library::Channel {
             name: format!("{function:?}"),

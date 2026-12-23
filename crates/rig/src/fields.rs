@@ -89,6 +89,14 @@ impl LightFields {
             .and_then(|(_, feed)| feed.property())
     }
 
+    /// Whether it shows `property`: on a field, or as the intensity of a light that no dimmer
+    /// carries.
+    pub(crate) fn shows(&self, property: Property) -> bool {
+        let of = Some(property);
+        self.feeds.iter().any(|(_, feed)| feed.property() == of)
+            || (property == Property::Intensity && self.dimmerless.is_some())
+    }
+
     /// What a play of `value` offers on each of its targets ([`Self::targets`]): `None`
     /// where it has nothing. On a light that no dimmer carries, first the intensity of
     /// `value` as it is, then each field with the colour whole: the Mixer scales the colour

@@ -4,7 +4,7 @@ import { createArrangement, createLayoutStore, createUndo, FreeCells, LayoutOpti
 import { Bar, ShowButtons } from "./Bar";
 import { FrameView } from "./FrameView";
 import { changedOf, isStrip, layoutsOf, regionOf, shownOf } from "./layouts";
-import { Patch, universeFault } from "./Patch";
+import { outputError, Patch, Pixels, universeFault } from "./Patch";
 import { edgeOf, Execute, hasOptions, type Mode } from "./Execute";
 import { Why } from "./Why";
 import { Running } from "./Running";
@@ -12,9 +12,8 @@ import { blackoutOn, PlaybackControls, Unread } from "./PlaybackControls";
 import { NONE, Programmer } from "./Programmer";
 import { ShowFileControls } from "./ShowFileControls";
 import { SongList } from "./SongList";
-import { commandError } from "./PlaybackControls";
 import { connectEngine, engineAddress, type Engine } from "./engine";
-import type { ChannelNumbers, Reply, StoredLayout, View } from "./engine-api";
+import type { ChannelNumbers, Color, OutputKind, Reply, StoredLayout, View } from "./engine-api";
 import { Button, Cover, Field, named, offWith, Picker, ViewHead } from "./kit/index";
 import { ENGINE_GONE } from "./kit/situations";
 import { adapterName, freeOutput, outputLines, sentLevels, sentText, shownFrame } from "./picture";
@@ -112,8 +111,8 @@ function ipAddressFault(text: string): string | undefined {
 const countFault = (text: string): string | undefined => (/^[1-9]\d*$/.test(text.trim()) ? undefined : "Type a number of universes from 1");
 
 /**
- * Adds a DDP output, or a DMX USB Pro that the engine finds, at the first free output number. It sends all 512 channels of each universe (A 2).
- * A DDP output sends its number of universes from its first universe. A DMX USB Pro sends 1 universe (A 6).
+ * Adds a DDP output, or a DMX USB Pro that the engine finds, at the first free output number (A 2).
+ * A DDP output sends its number of universes from its first universe, as RGBW or RGB pixels. RGB can lose the last channels of its last universe: the desk refuses it when a fixture uses one of them. A DMX USB Pro sends 1 universe (A 6).
  * When the operator picks a DDP device that the engine finds, its address goes into the IP address field.
  * When the engine no longer finds the picked DMX USB Pro or DDP device, the picker goes back to DDP. The IP address stays.
  */
@@ -123,6 +122,7 @@ function AddOutput(props: { engine: Engine }) {
   const [address, setAddress] = createSignal("");
   const [universe, setUniverse] = createSignal("");
   const [count, setCount] = createSignal("1");
+  const [colour, setColour] = createSignal<Color>("Rgbw");
   const [reason, setReason] = createSignal("");
   const found = createMemo(() => props.engine.picture()?.adapters ?? 0);
   // Each frame brings a new list: the options change only when the devices change.
@@ -151,15 +151,10 @@ function AddOutput(props: { engine: Engine }) {
     if (!universe()) return setReason("Type the first universe");
     if (usb === 0 && !count()) return setReason("Type the number of universes");
     setReason("");
-    const reply = await props.engine.command({
-      SetOutput: {
-        output: number,
-        kind: usb === 0 ? { Ddp: { address: address().trim(), color: "Rgbw" } } : { DmxUsbPro: { adapter: usb } },
-        universes: { first: Number(universe()), count: usb === 0 ? Number(count()) : 1 },
-        rate: null,
-      },
-    });
-    setReason(reply === "Accepted" ? "" : (commandError(reply) ?? ""));
+    const kind: OutputKind = usb === 0 ? { Ddp: { address: address().trim(), color: colour() } } : { DmxUsbPro: { adapter: usb } };
+    const universes = { first: Number(universe()), count: usb === 0 ? Number(count()) : 1 };
+    const reply = await props.engine.command({ SetOutput: { output: number, kind, universes, rate: null } });
+    setReason(outputError(reply, { Kind: { kind, universes } }, props.engine.picture()?.patch ?? []) ?? "");
   };
   return (
     <div class="add-output">
@@ -170,6 +165,7 @@ function AddOutput(props: { engine: Engine }) {
       <Field kind="text" label="First universe" value={universe()} placeholder="1" saves="enter or leave" refuse={universeFault} onText={(text) => setUniverse(text.trim())} />
       <Show when={adapter() === 0}>
         <Field kind="text" label="Number of universes" value={count()} placeholder="1" saves="enter or leave" refuse={countFault} onText={(text) => setCount(text.trim())} />
+        <Pixels order={["Rgbw", "Rgb"]} colour={colour()} onPick={setColour} />
       </Show>
       <Button label="Add output" {...offWith(off())} onPress={() => void add()} />
       <Show when={reason()}>{(why) => <p class="refusal" role="alert">{why()}</p>}</Show>

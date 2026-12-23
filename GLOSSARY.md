@@ -20,6 +20,7 @@ Product terms only. A term is here when the operator sees it in the UI. Each ter
 | Blackout | The intensity of all fixtures goes to zero. Fog, positions and wheels stay as they are. | Blackout |
 | BPM range | The choice in Execute beside the Tempo source: 72 to 144 or 100 to 200. The tempo of the Tempo source Audio is in this range. 72 to 144 is the first value: music above 144 BPM gives half of its tempo, so FX go on each second beat. Select 100 to 200 for fast music: FX then go on each beat. It does not change the tempo of Number or VirtualDJ. The Show file keeps it. | none |
 | Button | A control in Execute that starts or stops a cue stack. | Button |
+| Change fixture type | The button in the Fixture options that changes a fixture to the fixture type and the mode that you select in the library, for example for a rented fixture. The first press shows the new type and the attributes that it does not have. The second press changes the fixture. A press on another place cancels it. | none |
 | Change the palette | A choice of a palette line in the Update list. Confirm stores the held value into the palette, and each cue that refers to the palette gives the new value. | none |
 | Changed attributes | The first Record option. Record stores only the attributes that you changed in the programmer. | none |
 | Channel | One DMX value from 0 to 255 that a fixture reads. | Channel |
@@ -41,7 +42,7 @@ Product terms only. A term is here when the operator sees it in the UI. Each ter
 | Fade out | The time that the channels of a cue stack take to reach the values below after it stops. | Fade Out |
 | Fader | A control that sets a value from 0 to 100%. | Slider |
 | Fixture | One unit in your rig, at a universe and an address. | Fixture |
-| Fixture options | The settings of one fixture: exclusion from Grand Master and Blackout, pan and tilt limits, dimmer curve, home values. | none |
+| Fixture options | The settings of one fixture: its name, mode, fixture type, exclusion from Grand Master and Blackout, pan and tilt limits, dimmer curve, home values. While they are open, they show the fixture that you select on the universe grid. | none |
 | Fixture type | The library entry for one model: its modes and channels. | Fixture definition |
 | Flash | A cue stack plays only while you hold its button. | Flash |
 | Follows deck | The state of the transport of the open song while PERFORM is on and a deck of VirtualDJ plays the open song. The Playhead follows the deck. | none |
@@ -75,9 +76,9 @@ Product terms only. A term is here when the operator sees it in the UI. Each ter
 | Maximum intensity | The highest intensity of a fixture at the DMX output, in percent. Full intensity gives this value. | none |
 | Median | In the Load line: the time that half of the runs of a part took at most, in whole ns. | none |
 | MIDI controller | A hardware unit with pads and faders. You use it to operate the desk. | Input |
-| Mode | One channel layout of a fixture type. | Mode |
+| Mode | One channel layout of a fixture type. You select the mode of a fixture before you add it, and you can change it in the Fixture options. | Mode |
 | Move | Put a control of Execute on another cell: press Move, the control, then a free cell. The free cell can be on another page. | none |
-| Name | The text that shows on the button of a cue stack in Execute and in Running. You type it in the field Name in the Cue stack options. | Name |
+| Name | The text that shows for a cue stack or a fixture in each view. You type the name of a cue stack in the field Name in the Cue stack options. You type the name of a fixture in the field Name beside Address before you add it, or in the Fixture options. | Name |
 | New | The button in Show file that starts an empty show in a new file. The desk keeps the previous file. | New |
 | Next cue | The cue that Go starts next in a cue stack with cue timing. Execute shows it beside the Active cue. After the last cue it is Cue 1. | Next cue |
 | Note | The text that you write for a cue in the options of a cue stack. | Notes |
@@ -97,7 +98,8 @@ Product terms only. A term is here when the operator sees it in the UI. Each ter
 | Pause | The button of the open song in the layout Song. A press holds the Playhead at its place. The output keeps the cue of the song at the Playhead. | Pause |
 | PERFORM | The switch in the transport of the open song in the layout Song. While it is on, the Playhead follows the deck of VirtualDJ that plays the open song. A press on Play, Pause or Jump changes no Playhead and no output, and the desk gives the reason. A second press sets it off, and Play plays the open song again. It is off at first. | none |
 | Pickup | A hardware fader gets control only when it reaches the current value. | Catch up |
-| Pixel panel | A grid of pixels with columns and rows. | RGB Panel |
+| Pixel panel | A grid of RGB or RGBW pixels with columns and rows. | RGB Panel |
+| Pixels | The choice for the channels of one pixel: RGB or RGBW. It is beside Rows for Add pixel panel, and in Add output for a DDP output. | none |
 | Play | The button of the open song in the layout Song. A press runs the Playhead from its place on the time of the desk. The cue of the song at the Playhead plays. Play shows pressed while the Playhead runs. | Play |
 | Playback | A button or a fader in Execute that plays one cue stack. | Button, Slider |
 | Playhead | The place in the open song, as a time in minutes and seconds. It is at the start, 0:00, when a song opens. Play runs it and Pause holds it. Jump sets it to a time that you type. Only a time moves it: the time of the desk, or a time that you type. A beat or a bar does not move it. The part Open song also shows the Bar . Beat of the beat grid at the Playhead, beside the time and not in it: the time stays first. | Cursor |
@@ -105,6 +107,7 @@ Product terms only. A term is here when the operator sees it in the UI. Each ter
 | Priority | The rule that selects one value when two or more cue stacks set the same channel. | HTP, LTP |
 | Priority level | Low, Normal or High. A cue stack on a higher level has control over a cue stack on a lower level. | none |
 | Programmer | The values that you set by hand. They have priority over all cue stacks until you release them. | Simple Desk |
+| Quantity | The number of fixtures that one press on Add fixture or Add pixel panel adds, one after the other. The field is beside Address. More than one get the names Dimmer 1, Dimmer 2 and so on. | Quantity |
 | Recent files | The list of recent show files in Show file. Press a file to open it. The desk keeps the list when it starts again. | Recent files |
 | Record | Store the values of the programmer as a cue. The Record option sets which values it stores. | DMX Dump |
 | Record option | The choice in the programmer that sets what Record stores: Changed attributes, Touched fixtures or Full output. | none |
@@ -113,9 +116,12 @@ Product terms only. A term is here when the operator sees it in the UI. Each ter
 | Release | Remove a value from the programmer. The cue stacks below get control again. | Reset |
 | Release all | Stop each cue stack that you started, and release each value in the programmer. | Stop All Functions |
 | Remove | Take a cue stack and its cue out of the show: press Remove in Execute, then the button of the cue stack. | Delete |
+| Remove fixture | The button in Patch that takes the selected fixture out of the show and out of each cue. The first press shows the name of the fixture and the number of its cues. The second press removes it. A press on another place cancels it. | Remove fixture |
 | Remove layout | Take a stored layout out of the show file: press Remove layout in the Layout options, then press it again. | none |
 | Rename | Change the name of the stored layout that shows: type the new name in the field Rename in the Layout options, then press Enter. It is off for a layout of the desk. | none |
 | Reset layout | Give a layout of the desk its default regions again: press Reset layout in the Layout options. It is off for a stored layout. | none |
+| RGB | Pixels with 3 channels each: red, green and blue. A DDP output with RGB sends 510 of the 512 channels of one universe. | RGB |
+| RGBW | Pixels with 4 channels each: red, green, blue and white. | RGBW |
 | Running | The list of all cue stacks that play now. | none |
 | Show file | The file that holds one show: patch, cues, cue stacks, Execute and outputs. | Workspace |
 | Solo group | A set of cue stacks. When one cue stack of the set starts, the others stop. | Solo Frame |

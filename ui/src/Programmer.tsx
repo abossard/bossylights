@@ -1,7 +1,6 @@
-import { createMemo, createResource, createSignal, For, Index, Show, type Signal } from "solid-js";
+import { createEffect, createMemo, createResource, createSignal, For, Index, on, Show, type Accessor, type Signal } from "solid-js";
 import type { Engine } from "./engine";
-import type { Cell, Command, Cue, Grid, GridCell, Grouped, HeldLight, Member, Patched, Position, Property, Reply, Rgb, SavedLook, Target } from "./engine-api";
-import { sizeFault, travelOf } from "./Patch";
+import type { Cell, Command, Cue, Degrees, Grid, GridCell, Grouped, HeldLight, Member, Patched, Position, Property, Reply, Rgb, SavedLook, Target } from "./engine-api";
 import type { RecordOption } from "./picture";
 import { commandError, inputTarget, Unread } from "./PlaybackControls";
 import { Button, Fader, Field, named, offWith, Picker } from "./kit/index";
@@ -13,12 +12,35 @@ const intensityOf = (percent: number): number => Math.round((percent * 65535) / 
 /** Why the fields "Fade", "Fade in", "Hold", "Fade out" and "Default Fade out" refuse a text: each takes a time in seconds from 0 (A 39, A 40, A 41, A 49, A 64). */
 export const secondsFault = (text: string) => (/^\d+(\.\d+)?$/.test(text.trim()) ? undefined : "Type a time in seconds, for example 1.5");
 
+/** Why a text is not a number of columns or rows: a whole number from 1. */
+export const sizeFault = (text: string): string | undefined => (/^[1-9]\d*$/.test(text.trim()) ? undefined : "Type a number from 1");
+
 /** The percent of a 16-bit word. */
 export const percentOf = (word: number): number => Math.round((word * 100) / 65535);
+
+/**
+ * The reply of the engine to the question `ask` about `about`. It asks again only when `keys` of `about` change: each picture brings new objects.
+ * While it is `loading`, the reply is the one from before. A question that got no reply because the engine was gone goes to the engine again when it is back.
+ */
+export function createReply<T extends object>(engine: Engine, about: Accessor<T | undefined>, keys: readonly (keyof T)[], ask: (about: T) => Promise<Reply | undefined>) {
+  const changed = createMemo(about, undefined, { equals: (was, now) => keys.every((key) => was?.[key] === now?.[key]) });
+  const [reply, { refetch }] = createResource(changed, ask);
+  createEffect(on(engine.ready, (ready) => void (ready && !reply.loading && reply() === undefined && refetch()), { defer: true }));
+  return reply;
+}
+
+/** The Controls reply of `fixture`. The engine answers again for another fixture, and for another type or mode of the same one. */
+export const createControls = (engine: Engine, fixture: Accessor<Patched | undefined>) => createReply(engine, fixture, ["fixture", "maker", "model", "mode"], (each) => engine.controls(each.fixture));
 
 /** True when a fixture has colour mixing, from its Controls reply. */
 const mixesColour = (reply: Reply | undefined): boolean =>
   typeof reply === "object" && "Controls" in reply && reply.Controls.cells.some((cell: Cell) => cell.controls.some((control) => "Colour" in control));
+
+/** The travel in degrees of a fixture with pan and tilt, from its Controls reply. A fixture type with no travel in degrees has none. */
+export const travelOf = (reply: Reply | undefined): Degrees | undefined => {
+  if (typeof reply !== "object" || !("Controls" in reply)) return;
+  for (const control of reply.Controls.cells.flatMap((cell: Cell) => cell.controls)) if ("Position" in control && control.Position.degrees) return control.Position.degrees;
+};
 
 /** The 16-bit word that `SetProperty` sends for a fader at `degrees` on a travel of `of` degrees. */
 export const wordOf = (degrees: number, of: number): number => Math.round((degrees * 65535) / of);
@@ -265,7 +287,7 @@ export function Programmer(props: { engine: Engine; selection: Signal<Selection>
       setReason(why);
     });
   };
-  const [controls] = createResource(() => fixture()?.fixture, (each) => props.engine.controls(each));
+  const controls = createControls(props.engine, fixture);
   const held = (): Position => heldLight()?.position ?? { pan: 0, tilt: 0 };
   const heldColour = (): Rgb => heldLight()?.colour ?? { red: 0, green: 0, blue: 0 };
   /** After a move, the Red, Green and Blue faders show the colour that they sent until the first picture after the reply, so a fast next move starts from it. */

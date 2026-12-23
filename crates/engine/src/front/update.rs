@@ -52,6 +52,13 @@ impl Sender {
         }
     }
 
+    /// Undo has no Update to take back: the lights that the kept ones name are gone, or can be
+    /// the lights of another fixture.
+    pub(super) fn forget_updates(&mut self) {
+        self.updating = None;
+        self.updates.clear();
+    }
+
     /// Gives the cues and the palettes of the last kept Update back, and each running cue
     /// stack takes them at once, as it takes a new value of a palette (Q21).
     pub(super) fn undo_update(&mut self) -> Result<Begun, Refusal> {

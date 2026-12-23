@@ -5,10 +5,12 @@
 //! | Command | Does | Refused when |
 //! |---|---|---|
 //! | patch | adds a fixture: the lowest free number, the first free lights from the lowest | no such fixture, no such mode, past the end of the universe, on another fixture's channels, no lights left |
+//! | patch many | adds a quantity of fixtures one after the other, as patch adds each, all or none. One that the rest of its universe does not hold starts at address 1 of the next one. More than one have the names "name 1", "name 2" and so on, after the highest one in use | as patch, a name too long for the show file |
 //! | patch strip | adds a generic strip of N pixels, RGB or RGBW, as patch does | as patch, but never no such fixture or mode |
-//! | patch panel | adds a generic pixel panel of columns by rows RGB pixels, as patch strip does, and a group with its name, or with the first free name of "name 2", "name 3" and so on: a grid of columns by rows, one pixel on each cell, row by row | as patch strip, more pixels than [`Grid::MOST`] |
+//! | patch panel | adds a quantity of generic pixel panels of columns by rows pixels, RGB or RGBW, as patch many does, and for each a group with its name, or with the first free name of "name 2", "name 3" and so on: a grid of columns by rows, one pixel on each cell, row by row | as patch strip, more pixels than [`Grid::MOST`] |
 //! | move | new address, the same lights: their held values stay | not patched, past the end, on another fixture's channels |
-//! | unpatch | removes it, its lights' held values go, and it leaves its groups | not patched |
+//! | change type | another mode of its type, or another type of the library, at the same address: it keeps its number, name, groups and options, a home value goes to the channel of the same name, a pan or tilt limit stays inside the travel, its lights are the first free ones, and what a cue or a position palette holds for it goes to them by attribute ([`Patch::cue_from`]) | not patched, as patch |
+//! | unpatch | removes it, its lights' held values go, and it leaves its groups and its position palettes: an empty palette stays, because a cue refers to a palette by its number | not patched |
 //! | rename | | not patched |
 //! | set options | the Grand Master scales its channels or not, Blackout darkens them or not, a home value is the value at rest of its channel, a pan or tilt outside its limits goes out as the limit, the intensity of its lights goes through the dimmer curve, times the maximum intensity, and each grab of its lights binds again | not patched, a home value for a channel it does not have, a limit outside the travel, a maximum intensity above 100% |
 //! | set group | makes a group or replaces the one of that name: members in order, a list: a grid of one row | a member not patched |
@@ -44,8 +46,8 @@
 use crate::channels::{self, Lowered};
 use crate::writer::{Part, Writer};
 use crate::{
-    ADDRESSES, FieldPlan, LightFields, Unfit, Words, compile, flat, lights_of, panel, strip,
-    supports, unflat,
+    ADDRESSES, FieldPlan, LightFields, Unfit, Words, compile, flat, has_own, lights_of, panel,
+    strip, supports, unflat,
 };
 use alloc::boxed::Box;
 use alloc::collections::{BTreeMap, BTreeSet};
@@ -61,9 +63,9 @@ use core::time::Duration;
 use engine_core::{
     ChannelNumbers, ColourPalette, Configured, Cue, CueEntry, CueGroupEntry, CueValues,
     EngineCommand, Field, FixtureOptions, Follows, GROUP_MASTERS, Grid, GridCell, GroupMaster,
-    Grouped, Light, LightNumber, LightRun, Lights, Limited, Limits, Member, OutputKind,
-    PatchCommand, Patched, Position, PositionPalette, Project, Property, Refusal, Rgb, Run,
-    SavedLook, Target, Text, Universes, Value, WaveTarget,
+    Grouped, Home, Homes, Light, LightNumber, LightRun, Lights, Limited, Limits, Member,
+    OutputKind, PatchCommand, Patched, Position, PositionPalette, Project, Property, Refusal, Rgb,
+    Run, SavedLook, Target, Text, Universes, Value, WaveTarget,
 };
 use fixture_library::{Fixture, Mode};
 
@@ -341,8 +343,9 @@ pub enum PatchEffect {
         runs: Vec<LightRun>,
         fade: Duration,
     },
-    /// The lights of an unpatched fixture: every grab lets go of them, and each cue loses
-    /// its entries on them (FR2.1).
+    /// The lights that a fixture had before it was unpatched, or before it got another type
+    /// or mode: every grab lets go of them. Each cue loses its entries on them (FR2.1), or
+    /// gives them to the new lights (A 227).
     Gone { lights: LightRun },
     /// A new grab of `value` on these runs, lowest first: the front gives it its ID. The
     /// number of the colour palette that gives the value, when one does (Q21). Its fade
@@ -457,23 +460,28 @@ impl Patch {
                 model,
                 mode,
                 at,
-            } => {
-                let fixture = library
-                    .iter()
-                    .find(|f| f.maker == maker.as_str() && f.model == model.as_str())
-                    .ok_or(Refusal::NoSuchFixture)?;
-                let mode = fixture
-                    .modes
-                    .iter()
-                    .find(|m| m.name == mode.as_str())
-                    .ok_or(Refusal::NoSuchMode)?;
-                self.add(
-                    name.as_str(),
-                    &fixture.maker,
-                    &fixture.model,
-                    mode.clone(),
+            } => self.changed_by(
+                PatchCommand::PatchMany {
+                    name,
+                    maker,
+                    model,
+                    mode,
                     at,
-                )
+                    quantity: NonZeroU16::MIN,
+                },
+                library,
+            ),
+            PatchCommand::PatchMany {
+                name,
+                maker,
+                model,
+                mode,
+                at,
+                quantity,
+            } => {
+                let kind = mode_of(library, (&maker, &model, &mode))?;
+                let (patch, numbers) = self.add(name.as_str(), kind, at, quantity)?;
+                Ok(patch.patched(&numbers))
             }
             PatchCommand::PatchStrip {
                 name,
@@ -482,28 +490,37 @@ impl Patch {
                 at,
             } => {
                 // a strip longer than the lights left is refused before it is built
-                self.free_lights(usize::from(pixels.count()))?;
+                self.free_lights(&self.fixtures, usize::from(pixels.count()))?;
                 let (model, mode) = strip(pixels, color);
-                self.add(name.as_str(), "Generic", model, mode, at)
+                let kind = ("Generic", model, &mode);
+                let (patch, numbers) = self.add(name.as_str(), kind, at, NonZeroU16::MIN)?;
+                Ok(patch.patched(&numbers))
             }
             PatchCommand::PatchPanel {
                 name,
                 columns,
                 rows,
+                color,
                 at,
+                quantity,
             } => {
                 // a panel with more pixels than the lights left is refused before it is built
-                let first =
-                    self.free_lights(usize::from(columns.count()) * usize::from(rows.count()))?;
-                let group = Group::panel(
-                    self.free_group_name(name.as_str()),
-                    first.index() + 1,
-                    columns.count(),
-                    rows.count(),
-                )?;
-                let (model, mode) = panel(columns, rows);
-                let (patch, effects) = self.add(name.as_str(), "Generic", model, mode, at)?;
-                Ok((patch.map(|patch| patch.with_group(group)), effects))
+                let pixels = usize::from(columns.count()) * usize::from(rows.count());
+                self.free_lights(&self.fixtures, pixels)?;
+                let (model, mode) = panel(columns, rows, color);
+                let kind = ("Generic", model, &mode);
+                let (mut patch, numbers) = self.add(name.as_str(), kind, at, quantity)?;
+                for number in &numbers {
+                    let entry = patch.entry(*number)?;
+                    let group = Group::panel(
+                        patch.free_group_name(&entry.name),
+                        entry.first.index() + 1,
+                        columns.count(),
+                        rows.count(),
+                    )?;
+                    patch.groups.push(group);
+                }
+                Ok(patch.patched(&numbers))
             }
             PatchCommand::Move { fixture, at } => {
                 let entry = self.entry(fixture)?;
@@ -520,6 +537,22 @@ impl Patch {
                 let writers = PatchEffect::Fields(patch.prepare());
                 Ok((Some(patch), vec![writers]))
             }
+            PatchCommand::ChangeType {
+                fixture,
+                maker,
+                model,
+                mode,
+            } => {
+                let was = self.entry(fixture)?;
+                let kind = mode_of(library, (&maker, &model, &mode))?;
+                let now = self.retyped(was, kind)?;
+                let mut patch = self.clone();
+                patch.follow(&Parts::of(was), &Parts::of(&now));
+                let patch = patch.changed(fixture, |entry| *entry = now);
+                let mut effects = vec![PatchEffect::Fields(patch.prepare())];
+                effects.extend(self.run(was).map(|lights| PatchEffect::Gone { lights }));
+                Ok((Some(patch), effects))
+            }
             PatchCommand::Unpatch { fixture } => {
                 let entry = self.entry(fixture)?;
                 let run = self.run(entry);
@@ -533,6 +566,11 @@ impl Patch {
                 let mut patch = self.with(fixtures);
                 for group in &mut patch.groups {
                     group.leave(gone);
+                }
+                for palette in &mut patch.position_palettes {
+                    palette
+                        .heads
+                        .retain(|(light, _)| !entry.has(light.index() + 1));
                 }
                 let mut effects = vec![PatchEffect::Fields(patch.prepare())];
                 effects.extend(run.map(|lights| PatchEffect::Gone { lights }));
@@ -759,32 +797,9 @@ impl Patch {
         let mut fixtures = self.fixtures.clone();
         for p in placed {
             let number = p.fixture.get();
-            let first = p
-                .first
-                .checked_sub(1)
-                .and_then(|index| LightNumber::new(index, self.lights))
-                .ok_or((number, Unplaced::Refused(Refusal::NoLightsLeft)))?;
-            let rigged = compile(&p.mode, p.at, first, self.universes, self.lights)
-                .map_err(|unfit| (number, Unplaced::Refused(refusal(unfit))))?;
-            if let Some(fixture) = on(&fixtures, number, p.at, p.mode.channels.len()) {
-                return Err((number, Unplaced::Refused(Refusal::Overlaps { fixture })));
-            }
-            let entry = Entry {
-                number,
-                name: p.name,
-                maker: p.maker,
-                model: p.model,
-                mode: p.mode,
-                text: None,
-                at: p.at,
-                first,
-                lights: rigged.lights,
-                options: p.options,
-                writers: rigged.writers,
-                configured: rigged.configured,
-                followers: rigged.followers,
-                fields: dimmed(rigged.fields, &p.options),
-            };
+            let entry = self
+                .placed(&fixtures, p, None)
+                .map_err(|refusal| (number, Unplaced::Refused(refusal)))?;
             if fixtures
                 .iter()
                 .any(|e| e.number == number || e.shares_lights(&entry))
@@ -830,8 +845,7 @@ impl Patch {
                     .checked_sub(e.first.index())
                     .is_some_and(|from| usize::from(from) < e.fields.len())
             })
-            .and_then(|e| e.mode.degrees)
-            .map_or((0, 0), |degrees| (degrees.pan, degrees.tilt))
+            .map_or((0, 0), |e| travel_of(&e.mode))
     }
 
     /// The fields of `light` and what a value offers on them. `None` for a light no
@@ -843,47 +857,225 @@ impl Patch {
         })
     }
 
-    /// Adds `mode` at `at` under the lowest free number, on the first free lights.
+    /// This patch with `quantity` fixtures of `mode` added, and their numbers: the first at
+    /// `at`, each other one after the one before it ([`following`]), under the lowest free
+    /// number and on the first free lights. All or none: the first that does not fit
+    /// refuses them all.
     fn add(
         &self,
         name: &str,
-        maker: &str,
-        model: &str,
-        mode: Mode,
+        (maker, model, mode): (&str, &str, &Mode),
         at: ChannelNumbers,
-    ) -> Result<(Option<Self>, Vec<PatchEffect>), Refusal> {
-        let number = self.free_number().ok_or(Refusal::NoLightsLeft)?;
-        let first = self.free_lights(lights_of(&mode))?;
-        let rigged = compile(&mode, at, first, self.universes, self.lights).map_err(refusal)?;
-        self.free_channels(number, at, mode.channels.len())?;
+        quantity: NonZeroU16,
+    ) -> Result<(Self, Vec<u16>), Refusal> {
+        let channels = mode.channels.len();
         let text = self
             .limit
-            .and_then(|limit| (limit.encode)(maker, model, &mode));
-        let entry = Entry {
+            .and_then(|limit| (limit.encode)(maker, model, mode));
+        let numbered = (quantity > NonZeroU16::MIN).then(|| self.next_name(name));
+        let mut fixtures = self.fixtures.clone();
+        let mut numbers = Vec::new();
+        let mut free = Some(at);
+        for nth in 0..u32::from(quantity.get()) {
+            let name = numbered.map_or_else(
+                || name.to_string(),
+                |next| format!("{name} {}", next.saturating_add(nth)),
+            );
+            if name.len() > Text::MOST {
+                return Err(Refusal::NotACommand);
+            }
+            let at = free.ok_or(refusal(Unfit::PastTheEnd { channels }))?;
+            let number = free_number(&fixtures).ok_or(Refusal::NoLightsLeft)?;
+            let new = Placed {
+                fixture: number,
+                name,
+                maker: maker.to_string(),
+                model: model.to_string(),
+                mode: mode.clone(),
+                at,
+                first: self.free_lights(&fixtures, lights_of(mode))?.index() + 1,
+                options: FixtureOptions::default(),
+            };
+            let entry = self.placed(&fixtures, new, text.clone())?;
+            let place = fixtures.partition_point(|e| e.number < entry.number);
+            fixtures.insert(place, Arc::new(entry));
+            numbers.push(number.get());
+            free = following(at, channels);
+        }
+        Ok((self.with(fixtures), numbers))
+    }
+
+    /// The fixture `new` with the file's text `text` of its definition, to stand beside
+    /// `fixtures`. Refused when it does not fit at its address or on its lights, and when
+    /// another one of `fixtures` has one of its channels.
+    fn placed(
+        &self,
+        fixtures: &[Arc<Entry>],
+        new: Placed,
+        text: Option<Arc<str>>,
+    ) -> Result<Entry, Refusal> {
+        let number = new.fixture.get();
+        let first = new
+            .first
+            .checked_sub(1)
+            .and_then(|index| LightNumber::new(index, self.lights))
+            .ok_or(Refusal::NoLightsLeft)?;
+        let rigged =
+            compile(&new.mode, new.at, first, self.universes, self.lights).map_err(refusal)?;
+        if let Some(fixture) = on(fixtures, number, new.at, new.mode.channels.len()) {
+            return Err(Refusal::Overlaps { fixture });
+        }
+        Ok(Entry {
             number,
-            name: name.to_string(),
-            maker: maker.to_string(),
-            model: model.to_string(),
-            mode,
+            name: new.name,
+            maker: new.maker,
+            model: new.model,
+            mode: new.mode,
             text,
-            at,
+            at: new.at,
             first,
             lights: rigged.lights,
-            options: FixtureOptions::default(),
+            options: new.options,
             writers: rigged.writers,
             configured: rigged.configured,
             followers: rigged.followers,
-            fields: rigged.fields,
+            fields: dimmed(rigged.fields, &new.options),
+        })
+    }
+
+    /// The fixture `was` in `mode` at its address, with its number, its name and its options:
+    /// on the first free lights without it. Refused as [`Self::add`] refuses.
+    fn retyped(
+        &self,
+        was: &Entry,
+        (maker, model, mode): (&str, &str, &Mode),
+    ) -> Result<Entry, Refusal> {
+        let others: Vec<_> = self
+            .fixtures
+            .iter()
+            .filter(|e| e.number != was.number)
+            .cloned()
+            .collect();
+        let new = Placed {
+            fixture: NonZeroU16::new(was.number).ok_or(Refusal::NotPatched)?,
+            name: was.name.clone(),
+            maker: maker.to_string(),
+            model: model.to_string(),
+            mode: mode.clone(),
+            at: was.at,
+            first: self.free_lights(&others, lights_of(mode))?.index() + 1,
+            options: was.options_on(mode),
         };
-        let mut fixtures = self.fixtures.clone();
-        let place = fixtures.partition_point(|e| e.number < number);
-        fixtures.insert(place, Arc::new(entry));
-        let patch = self.with(fixtures);
-        let writers = PatchEffect::Fields(patch.prepare());
-        Ok((
-            Some(patch),
-            vec![PatchEffect::Patched { fixture: number }, writers],
-        ))
+        let text = self
+            .limit
+            .and_then(|limit| (limit.encode)(maker, model, mode));
+        self.placed(&others, new, text)
+    }
+
+    /// The groups and the position palettes follow the fixture from the lights of `was` to
+    /// those of `now`: a light that is a member stays the same part. When a group then has no
+    /// light of the fixture, or had all of them and now has not, the fixture itself is the
+    /// member, on the cell of the first of its lights: so a group keeps the fixture (A 227). A
+    /// position keeps its degrees ([`turned`]).
+    fn follow(&mut self, was: &Parts<'_>, now: &Parts<'_>) {
+        let its = |member: &Member| match *member {
+            Member::Light { light } => was.entry.has(light).then_some(light),
+            Member::Fixture { .. } => None,
+        };
+        let gone =
+            |member: &Member| its(member).is_some_and(|light| was.same(light, now).is_none());
+        for group in &mut self.groups {
+            let held: BTreeSet<u16> = group.members.iter().filter_map(its).collect();
+            let kept = held
+                .iter()
+                .filter_map(|&light| was.same(light, now))
+                .count();
+            let whole = held.len() == was.lights().len();
+            let needs = if whole { now.lights().len() } else { 1 };
+            if kept < needs {
+                let fixture = now.entry.number;
+                if let Some(first) = group.members.iter_mut().find(|m| its(m).is_some()) {
+                    *first = Member::Fixture { fixture };
+                }
+                group.leave(|member| its(member).is_some());
+            }
+            group.leave(gone);
+            for member in &mut group.members {
+                if let Member::Light { light } = member {
+                    *light = was.same(*light, now).unwrap_or(*light);
+                }
+            }
+        }
+        for palette in &mut self.position_palettes {
+            let positions = was.values(now, Property::Position, |light| {
+                let mut heads = palette.heads.iter();
+                heads
+                    .find(|(head, _)| head.index() + 1 == light)
+                    .map(|(_, at)| *at)
+            });
+            palette
+                .heads
+                .retain(|(light, _)| !was.entry.has(light.index() + 1));
+            let lights = self.lights;
+            let (from, to) = (travel_of(&was.entry.mode), travel_of(&now.entry.mode));
+            palette
+                .heads
+                .extend(positions.into_iter().filter_map(|(light, at)| {
+                    let light = LightNumber::new(light.checked_sub(1)?, lights)?;
+                    Some((light, turned(at, from, to)))
+                }));
+        }
+    }
+
+    /// `cue`, a cue on the patch `before`, after a change of the type or the mode of the
+    /// fixture `fixture` there made this patch: the values that it gives the fixture go to its
+    /// lights here, each attribute as [`Parts::values`] says. A group entry stays, and a head
+    /// entry holds each value that the group entries do not give. `None` when it then has more
+    /// than [`Cue::MOST`] entries.
+    pub fn cue_from(&self, before: &Self, fixture: u16, cue: &Cue) -> Option<Cue> {
+        let was = Parts::of(before.entry(fixture).ok()?);
+        let now = Parts::of(self.entry(fixture).ok()?);
+        let cued = before.cue_values(cue).ok()?;
+        let others = cue.without(before.run(was.entry)?)?;
+        let grouped = self.cue_values(&others).ok()?;
+        let mut lights: BTreeMap<u16, CueValues> = BTreeMap::new();
+        for property in Property::ALL {
+            let of = |values: &BTreeMap<u16, CueValues>, light: u16| {
+                let values = values.get(&light)?.only(property);
+                (values != CueValues::default()).then_some(values)
+            };
+            for (light, value) in was.values(&now, property, |light| of(&cued, light)) {
+                if of(&grouped, light) != Some(value) {
+                    let values = lights.entry(light).or_default();
+                    *values = values.with_held(&value);
+                }
+            }
+        }
+        others.updated(&Cue::new(&head_entries(lights))?)
+    }
+
+    /// This patch after [`Self::add`] added the fixtures `numbers`, and what follows: the
+    /// reply says the number of the first.
+    fn patched(self, numbers: &[u16]) -> (Option<Self>, Vec<PatchEffect>) {
+        let effects = numbers
+            .first()
+            .map(|&fixture| PatchEffect::Patched { fixture })
+            .into_iter()
+            .chain([PatchEffect::Fields(self.prepare())])
+            .collect();
+        (Some(self), effects)
+    }
+
+    /// The number after the highest "`name` n" of the fixtures, 1 when none has such a name.
+    fn next_name(&self, name: &str) -> u32 {
+        self.fixtures
+            .iter()
+            .filter_map(|e| {
+                let number = e.name.strip_prefix(name)?.strip_prefix(' ')?;
+                number.parse::<u32>().ok()
+            })
+            .max()
+            .map_or(1, |highest| highest.saturating_add(1))
     }
 
     /// `Unsupported` when a light of `runs` cannot show `value`.
@@ -911,8 +1103,7 @@ impl Patch {
             .and_then(|cue| cue.with_groups(&self.group_entries(&lights, groups)))
             .ok_or(most)?;
         let below = self.cue_values(&grouped)?;
-        let mut entries: Vec<CueEntry> = Vec::new();
-        for (light, values) in lights {
+        let own = lights.into_iter().map(|(light, values)| {
             let own = below.get(&light).map_or(values, |under| {
                 Property::ALL
                     .into_iter()
@@ -921,23 +1112,9 @@ impl Patch {
                         own.with_held(&values.only(property))
                     })
             });
-            if own == CueValues::default() {
-                continue;
-            }
-            match entries.last_mut() {
-                Some(last)
-                    if last.values == own && last.light.checked_add(last.count) == Some(light) =>
-                {
-                    last.count += 1;
-                }
-                _ => entries.push(CueEntry {
-                    light,
-                    count: 1,
-                    values: own,
-                }),
-            }
-        }
-        Cue::new(&entries)
+            (light, own)
+        });
+        Cue::new(&head_entries(own))
             .and_then(|cue| cue.with_groups(grouped.groups()))
             .ok_or(most)
     }
@@ -1020,8 +1197,7 @@ impl Patch {
     /// [`LightFields::shown`] gives it from `word`, the word on a field before the Grand
     /// Master, the group masters and Blackout, and `intensity`, the intensity of a light that
     /// no dimmer carries. One light for each run, in light order, as [`Patch::cue`] takes
-    /// them. A position on an axis of a fixture with no travel in degrees is left out: a cue
-    /// has no value for it.
+    /// them.
     pub fn shown(
         &self,
         of: impl Fn(LightRun) -> bool,
@@ -1034,18 +1210,13 @@ impl Patch {
             .iter()
             .filter(|e| LightRun::new(e.first, e.lights, self.lights).is_some_and(&of))
             .flat_map(|e| {
-                let (pan, tilt) = e.mode.degrees.map_or((0, 0), |d| (d.pan, d.tilt));
                 (e.first.index()..)
                     .zip(&e.fields)
                     .filter_map(move |(index, fields)| {
                         let light = LightNumber::new(index, self.lights)?;
-                        let mut value = fields.shown(word, intensity(light));
-                        value.position = value
-                            .position
-                            .filter(|at| (at.pan == 0 || pan > 0) && (at.tilt == 0 || tilt > 0));
                         Some((
                             LightRun::new(light, 1, self.lights)?,
-                            value,
+                            fields.shown(word, intensity(light)),
                             PaletteNumbers::default(),
                         ))
                     })
@@ -1103,8 +1274,10 @@ impl Patch {
     }
 
     /// Check a cue's entries and give each light of the cue with its values on that light,
-    /// as [`Patch::cue_values`] gives them, in light order. A pan or tilt past the travel of
-    /// its fixture is refused.
+    /// as [`Patch::cue_values`] gives them, in light order. A cue keeps a value that its
+    /// fixture cannot show, for another type of the fixture: a position is inside the travel of
+    /// the fixture ([`CueValues::light`]), and a light has no word for a value that it has no
+    /// field or no slot for (A 228).
     pub fn cue_lights(&self, cue: &Cue) -> Result<Vec<(LightRun, Light)>, Refusal> {
         let mut lights: Vec<(LightRun, Light)> = Vec::new();
         for (light, cued) in self.cue_values(cue)? {
@@ -1116,26 +1289,6 @@ impl Patch {
                 values.position = self.palette_position(number, run.first())?;
             }
             lights.push((run, values));
-        }
-        // One check for each run of lights with the same values: a check reads every writer.
-        let mut same: Option<(LightRun, &Light)> = None;
-        for (run, values) in &lights {
-            match &mut same {
-                Some((last, held))
-                    if *held == values
-                        && last.first().index() + last.count() == run.first().index() =>
-                {
-                    *last = last.joined(run.count());
-                }
-                _ => {
-                    if let Some((last, held)) = same.replace((*run, values)) {
-                        supports(&self.writers, &[last], held)?;
-                    }
-                }
-            }
-        }
-        if let Some((last, held)) = same {
-            supports(&self.writers, &[last], held)?;
         }
         Ok(lights)
     }
@@ -1805,22 +1958,9 @@ impl Patch {
             .map_or(Ok(()), |fixture| Err(Refusal::Overlaps { fixture }))
     }
 
-    /// The lowest number no fixture has.
-    fn free_number(&self) -> Option<u16> {
-        let mut number = 1_u16;
-        for entry in &self.fixtures {
-            if entry.number != number {
-                break;
-            }
-            number = number.checked_add(1)?;
-        }
-        Some(number)
-    }
-
-    /// The first of `needs` lights in a row that no fixture has, from the lowest.
-    fn free_lights(&self, needs: usize) -> Result<LightNumber, Refusal> {
-        let mut taken: Vec<(u16, u16)> = self
-            .fixtures
+    /// The first of `needs` lights in a row that none of `fixtures` has, from the lowest.
+    fn free_lights(&self, fixtures: &[Arc<Entry>], needs: usize) -> Result<LightNumber, Refusal> {
+        let mut taken: Vec<(u16, u16)> = fixtures
             .iter()
             .map(|e| (e.first.index(), e.lights))
             .collect();
@@ -1899,6 +2039,38 @@ impl Entry {
             .unwrap_or(rest)
     }
 
+    /// Its options in the mode `mode`: a home value goes to the channel with the name of its
+    /// channel, the n-th one of that name to the n-th one, and goes when there is none. A pan
+    /// or tilt limit is inside the travel, and goes with an axis that does not move.
+    fn options_on(&self, mode: &Mode) -> FixtureOptions {
+        let homes: Vec<Home> = (self.options.home.as_slice().iter())
+            .filter_map(|home| {
+                let index = usize::from(home.channel).checked_sub(1)?;
+                let name = &self.mode.channels.get(index)?.name;
+                let before = self.mode.channels.iter().take(index);
+                let nth = before.filter(|channel| channel.name == *name).count();
+                let (channel, _) = (1..)
+                    .zip(&mode.channels)
+                    .filter(|(_, channel)| channel.name == *name)
+                    .nth(nth)?;
+                Some(Home { channel, ..*home })
+            })
+            .collect();
+        let inside = |limits: Option<Limits>, travel: u16| {
+            limits.filter(|_| travel > 0).map(|limits| Limits {
+                min: limits.min.min(travel),
+                max: limits.max.min(travel),
+            })
+        };
+        let (pan, tilt) = travel_of(mode);
+        FixtureOptions {
+            home: Homes::new(&homes).unwrap_or_default(),
+            pan: inside(self.options.pan, pan),
+            tilt: inside(self.options.tilt, tilt),
+            ..self.options
+        }
+    }
+
     /// Whether `member` names it or one of its lights.
     fn holds(&self, member: Member) -> bool {
         match member {
@@ -1920,6 +2092,63 @@ impl Entry {
         let (from, to) = (self.first.index(), self.first.index() + self.lights);
         let (other_from, other_to) = (other.first.index(), other.first.index() + other.lights);
         from < other_to && other_from < to
+    }
+}
+
+/// The lights of a fixture by what each is: first the fixture itself, when its mode makes a
+/// light of it, then its heads. A light counts from 1.
+struct Parts<'a> {
+    entry: &'a Entry,
+    /// How many of its lights are the fixture itself: 0 or 1.
+    own: u16,
+}
+
+impl<'a> Parts<'a> {
+    fn of(entry: &'a Entry) -> Self {
+        Self {
+            entry,
+            own: u16::from(has_own(&entry.mode)),
+        }
+    }
+
+    fn lights(&self) -> Range<u16> {
+        let first = self.entry.first.index() + 1;
+        first..first + self.entry.lights
+    }
+
+    /// The light of `other` that is the same part as `light` here: the fixture itself, or the
+    /// head with the same number.
+    fn same(&self, light: u16, other: &Self) -> Option<u16> {
+        let from = (self.lights().contains(&light)).then(|| light - self.lights().start)?;
+        let at = match from.checked_sub(self.own) {
+            Some(head) => other.own + head,
+            None => other.own.checked_sub(1)?,
+        };
+        other.lights().nth(usize::from(at))
+    }
+
+    /// What each light of `now`, the lights of the fixture after a change of its type or its
+    /// mode, gets of `property`, when each light here has what `held` gives: the value of the
+    /// same part. A part that did not show the property, or was not there, gets the value of
+    /// the first light that has one: the fixture itself, then its heads (A 227).
+    fn values<T: Copy>(
+        &self,
+        now: &Self,
+        property: Property,
+        held: impl Fn(u16) -> Option<T>,
+    ) -> Vec<(u16, T)> {
+        let first = self.lights().find_map(&held);
+        let shown = |light: u16| {
+            let at = usize::from(light - self.lights().start);
+            (self.entry.fields.get(at)).is_some_and(|fields| fields.shows(property))
+        };
+        now.lights()
+            .filter_map(|light| {
+                let same = now.same(light, self);
+                let value = same.and_then(&held);
+                Some((light, value.or(first.filter(|_| !same.is_some_and(shown)))?))
+            })
+            .collect()
     }
 }
 
@@ -1951,6 +2180,93 @@ impl WaveBinding {
     pub fn bytes(&self) -> usize {
         size_of::<Self>() + size_of::<LightRun>() * self.runs.len()
     }
+}
+
+/// How far a fixture in `mode` pans and tilts, in degrees: 0 on an axis that does not move.
+fn travel_of(mode: &Mode) -> (u16, u16) {
+    mode.degrees
+        .map_or((0, 0), |degrees| (degrees.pan, degrees.tilt))
+}
+
+/// The position `at` of a fixture that pans and tilts `from` degrees, on one that pans and
+/// tilts `to` degrees: the same degrees, or the end of the travel. An axis that does not move
+/// on one of them keeps its word, so the position comes back with the fixture (A 228).
+fn turned(at: Position, from: (u16, u16), to: (u16, u16)) -> Position {
+    let axis = |word: u16, from: u16, to: u16| {
+        if from == 0 || to == 0 {
+            return word;
+        }
+        let (word, from, to) = (u32::from(word), u32::from(from), u32::from(to));
+        u16::try_from((word * from + to / 2) / to).unwrap_or(u16::MAX)
+    };
+    Position {
+        pan: axis(at.pan, from.0, to.0),
+        tilt: axis(at.tilt, from.1, to.1),
+    }
+}
+
+/// The mode `mode` of the fixture `maker` `model` of `library`, with its maker and its model.
+fn mode_of<'a>(
+    library: &'a [Fixture],
+    (maker, model, mode): (&Text, &Text, &Text),
+) -> Result<(&'a str, &'a str, &'a Mode), Refusal> {
+    let fixture = library
+        .iter()
+        .find(|f| f.maker == maker.as_str() && f.model == model.as_str())
+        .ok_or(Refusal::NoSuchFixture)?;
+    let mode = fixture
+        .modes
+        .iter()
+        .find(|m| m.name == mode.as_str())
+        .ok_or(Refusal::NoSuchMode)?;
+    Ok((&fixture.maker, &fixture.model, mode))
+}
+
+/// The head entries of a cue that gives each light its values, by light counted from 1 in
+/// light order: lights one after the other with the same values share one entry, and a light
+/// with no value has none.
+fn head_entries(lights: impl IntoIterator<Item = (u16, CueValues)>) -> Vec<CueEntry> {
+    let mut entries: Vec<CueEntry> = Vec::new();
+    for (light, values) in lights {
+        if values == CueValues::default() {
+            continue;
+        }
+        match entries.last_mut() {
+            Some(last)
+                if last.values == values && last.light.checked_add(last.count) == Some(light) =>
+            {
+                last.count += 1;
+            }
+            _ => entries.push(CueEntry {
+                light,
+                count: 1,
+                values,
+            }),
+        }
+    }
+    entries
+}
+
+/// The lowest number that none of `fixtures` has.
+fn free_number(fixtures: &[Arc<Entry>]) -> Option<NonZeroU16> {
+    let mut number = NonZeroU16::MIN;
+    for entry in fixtures {
+        if entry.number != number.get() {
+            break;
+        }
+        number = number.checked_add(1)?;
+    }
+    Some(number)
+}
+
+/// Where the fixture after one of `channels` channels at `at` goes: on the next channel, or
+/// at address 1 of the next universe when the rest of this one does not hold it and a whole
+/// universe does.
+fn following(at: ChannelNumbers, channels: usize) -> Option<ChannelNumbers> {
+    let next = flat(at) + channels;
+    let rest = ADDRESSES - next % ADDRESSES;
+    let holds = channels <= rest || channels > ADDRESSES;
+    unflat(if holds { next } else { next + rest })
 }
 
 /// The lowest number of `fixtures` other than `number` that has one of the `channels`
