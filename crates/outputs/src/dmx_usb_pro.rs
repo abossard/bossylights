@@ -15,7 +15,7 @@
 //! | Thread | Does |
 //! |---|---|
 //! | output thread | [`DmxUsbPro::take`]: puts the message in a one-slot wait-free queue and wakes the port thread. Never calls the serial driver: a vanishing device holds the driver up for many milliseconds |
-//! | port thread, one per adapter | owns the port: at each new port asks the widget its settings (label 3), then writes each message, never more often than the link drains. While the adapter is not there yet, or after a write fails or the port takes no byte for [`STALLED_FOR`] (then it closes the port first), it looks for the adapter every [`LOOK_EVERY`] |
+//! | port thread, one per adapter | owns the port: at each new port asks the widget its settings (label 3), then writes each message, never more often than the link drains. It closes the port when a write fails, the port takes no byte for [`STALLED_FOR`] or the widget does not answer. With no port it looks for the adapter, at most every [`LOOK_EVERY`], so at once after a port that worked for longer. When the widget answers, it throws away the frames from before |
 
 use crate::{Adapter, Device, Limits, Outcome, Reading};
 use engine_core::ADDRESSES;
@@ -66,7 +66,7 @@ const ASKS: u8 = 2;
 const ANSWER_WITHIN: Duration = Duration::from_millis(50);
 // Below FTDI's 16 ms latency timer (AN232B-04, its default) no answer would ever come in time.
 const _: () = assert!(ANSWER_WITHIN.as_millis() > 16);
-/// How often the port thread looks for a lost adapter.
+/// The least time from one look for the adapter to the next.
 const LOOK_EVERY: Duration = Duration::from_millis(500);
 /// How often an idle port thread checks whether it should stop.
 const WATCH_EVERY: Duration = Duration::from_millis(100);
@@ -280,7 +280,8 @@ pub struct DmxUsbPro {
 pub(crate) struct Shared {
     /// Set while there is no port: not found yet, or lost.
     lost: AtomicBool,
-    /// The messages the port thread wrote to the port, so far.
+    /// The messages that left the queue, so far: written, lost with the port or thrown
+    /// away.
     written: AtomicU64,
     stop: AtomicBool,
     /// The route finish the opener asked and the port thread has not answered: its
@@ -306,7 +307,7 @@ pub struct LostWith(Arc<Shared>);
 
 impl LostWith {
     /// Why the port was lost, refused to open or closed last, if it was: the system's
-    /// error, or "not a DMX USB Pro" for a widget that never answered label 3.
+    /// error, or "not a DMX USB Pro" for a widget that did not answer label 3.
     pub fn get(&self) -> Option<io::Error> {
         Cause::unpacked(self.0.lost_with.load(Ordering::Relaxed)).map(Cause::error)
     }
@@ -317,7 +318,7 @@ impl LostWith {
 enum Cause {
     /// The system's error.
     Os(Errno),
-    /// The widget never answered label 3 in range: [`ASKS`] tries heard nothing.
+    /// The widget did not answer label 3 in range: [`ASKS`] tries heard nothing.
     NotAPro,
 }
 
@@ -350,8 +351,9 @@ impl Cause {
 impl DmxUsbPro {
     /// Looks for the port once, here, then hands it to its own thread. An adapter that
     /// is not there, or that refuses to open, is no error: the thread looks for it every
-    /// [`LOOK_EVERY`], and frames fail until it is found. Fails only when the system
-    /// refuses a thread. Call it off the output thread.
+    /// [`LOOK_EVERY`], and frames fail until it is found. An adapter that does not answer
+    /// is closed and looked for again too. Fails only when the system refuses a thread.
+    /// Call it off the output thread.
     pub fn open(find: Find) -> io::Result<Self> {
         Self::start(find, LINK_TIME, false)
     }
@@ -366,6 +368,7 @@ impl DmxUsbPro {
     }
 
     fn start(mut find: Find, link_time: Duration, virtual_time: bool) -> io::Result<Self> {
+        let look_at = Instant::now() + LOOK_EVERY;
         let found = find();
         let link = next(Link::NotFound, seen_of(&found), Instant::now());
         let port = found.ok();
@@ -377,11 +380,11 @@ impl DmxUsbPro {
             ..Shared::default()
         });
         let port_thread = PortThread {
-            find: Some(find),
+            find,
+            look_at,
             port,
             link,
             messages,
-            unsent: None,
             ask: Ask::Try(1),
             shared: Arc::clone(&shared),
             answer,
@@ -500,8 +503,9 @@ impl DmxUsbPro {
         }
     }
 
-    /// Virtual time only: waits until the port thread wrote more than `written`
-    /// messages, lost the port, or began a route finish, which can discard the message.
+    /// Virtual time only: waits until more than `written` messages left the queue, the
+    /// port is lost, or a route finish began. The port can be lost and found between two
+    /// looks here, so the count alone must end the wait.
     fn wait_written(&self, written: u64) {
         while self.shared.written.load(Ordering::Acquire) == written
             && !self.shared.lost.load(Ordering::Acquire)
@@ -582,14 +586,13 @@ const fn waited(open: bool, heard: Wake) -> Wait {
 
 /// The one thread that calls the serial driver for this adapter.
 struct PortThread {
-    /// Looks for the adapter. Dropped when the widget is refused: never looked for again.
-    find: Option<Find>,
+    /// Looks for the adapter.
+    find: Find,
+    /// The earliest time of the next look.
+    look_at: Instant,
     port: Option<TTYPort>,
     link: Link,
     messages: rtrb::Consumer<[u8; MESSAGE]>,
-    /// The message whose write lost the port. Written first once the adapter is found
-    /// again, then the one `take` queued meanwhile. A route finish discards both.
-    unsent: Option<[u8; MESSAGE]>,
     /// Where asking the widget on the current port its settings stands.
     ask: Ask,
     shared: Arc<Shared>,
@@ -603,15 +606,17 @@ struct PortThread {
 }
 
 impl PortThread {
-    fn lose(&mut self, with: Errno) {
-        self.close(Link::Lost { with });
+    /// Closes the port: [`ASKS`] tries heard nothing. The adapter is looked for again.
+    fn refuse(&mut self) {
+        self.close(next(self.link, Seen::Silent, Instant::now()));
     }
 
-    /// Closes the port: two tries heard nothing, so this is no DMX USB Pro. Drops the
-    /// finder, so it is never looked for again: opening a foreign port is no harmless look.
-    fn refuse(&mut self) {
-        self.find = None;
-        self.close(next(self.link, Seen::Silent, Instant::now()));
+    /// Throws away what `take` queued. Each message counts as written, so that
+    /// [`DmxUsbPro::wait_written`] ends.
+    fn forget(&mut self) {
+        while self.messages.pop().is_ok() {
+            self.shared.written.fetch_add(1, Ordering::Release);
+        }
     }
 
     /// Closes the port and keeps why: `link` is one without a port.
@@ -672,52 +677,50 @@ impl PortThread {
         let _ = self.answer.try_send(());
     }
 
-    /// One turn of a route finish. On a healthy port the last accepted message is
-    /// written first. A failed write belongs to the old route and never replays on the
-    /// new one. Returns whether the route is finished.
+    /// One turn of a route finish. When the widget on the port answered, the last accepted
+    /// message is written first; else it is thrown away, so it never replays on the new
+    /// route. Returns whether the route is finished.
     fn finish_turn(&mut self) -> bool {
         if self.port.is_some()
-            && self.unsent.is_none()
+            && self.ask == Ask::Read
             && let Ok(message) = self.messages.pop()
         {
             self.write(&message);
             return false;
         }
-        self.unsent = None;
-        while self.messages.pop().is_ok() {}
+        self.forget();
         if let Some(port) = &self.port
             && let Some(with) = loses_after(drain(port, self.link_time))
         {
             let _ = port.clear(ClearBuffer::Output);
-            self.lose(with);
+            self.close(Link::Lost {
+                why: Cause::Os(with),
+            });
         }
         true
     }
 
-    /// One turn while running: looks for the adapter (never after it was refused), asks
-    /// the widget its settings, or writes one whole message.
+    /// One turn while running: looks for the adapter, asks the widget its settings, or
+    /// writes one whole message.
     fn step(&mut self) {
         if self.port.is_none() {
-            // An adapter not found or lost is gone for a while; then look again.
-            // `drop` and a route finish wake it; a wake left over from `take` does not
-            // cut the wait short.
-            let look_at = Instant::now() + LOOK_EVERY;
+            // Looks count from one to the next, so a port that worked for longer than
+            // `LOOK_EVERY` is looked for at once. `drop` and a route finish wake it; a
+            // wake left over from `take` does not cut the wait short.
             let asked = || {
                 cuts_look_short(
                     self.shared.stop.load(Ordering::Relaxed),
                     self.shared.finish.load(Ordering::Acquire),
                 )
             };
-            while Instant::now() < look_at && !asked() {
-                thread::park_timeout(look_at.saturating_duration_since(Instant::now()));
+            while Instant::now() < self.look_at && !asked() {
+                thread::park_timeout(self.look_at.saturating_duration_since(Instant::now()));
             }
             if asked() {
                 return;
             }
-            let Some(find) = &mut self.find else {
-                return;
-            };
-            let found = find();
+            self.look_at = Instant::now() + LOOK_EVERY;
+            let found = (self.find)();
             self.link = next(self.link, seen_of(&found), Instant::now());
             if let Some(why) = cause(self.link) {
                 self.shared.lost_with.store(why.packed(), Ordering::Relaxed);
@@ -736,8 +739,7 @@ impl PortThread {
             }
             return;
         }
-        // The one that failed was taken before the one queued.
-        let Some(message) = self.unsent.take().or_else(|| self.messages.pop().ok()) else {
+        let Ok(message) = self.messages.pop() else {
             thread::park_timeout(WATCH_EVERY);
             return;
         };
@@ -745,7 +747,9 @@ impl PortThread {
     }
 
     /// One try at the widget's settings: clears the input, writes label 3, then reads
-    /// what comes for at most [`ANSWER_WITHIN`]. A stop or a finish cuts the wait.
+    /// what comes for at most [`ANSWER_WITHIN`]. A stop or a finish cuts the wait. On the
+    /// answer the queue is emptied before the settings are stored: `take` queues only
+    /// after that, so the first frame on this port is a new one.
     fn try_ask(&mut self) -> Tried {
         let Some(port) = &self.port else {
             return Tried::Lost;
@@ -774,6 +778,7 @@ impl PortThread {
                 length += read;
             }
             if let Some(settings) = settings_of(heard.get(..length).unwrap_or_default()) {
+                self.forget();
                 self.shared
                     .settings
                     .store(settings.packed(), Ordering::Release);
@@ -797,7 +802,7 @@ impl PortThread {
     }
 
     /// Writes one whole message, then waits out the rest of its link time. A write that
-    /// loses the port keeps the message as `unsent`.
+    /// loses the port closes it, and the message is gone.
     #[expect(
         clippy::disallowed_methods,
         reason = "the port thread sleeps; the output thread never does"
@@ -813,19 +818,16 @@ impl PortThread {
                 self.shared.written.fetch_add(1, Ordering::Release);
                 thread::sleep(self.link_time.saturating_sub(started.elapsed()));
             }
-            Link::Lost { with } | Link::CannotOpen { with } => {
-                self.unsent = Some(*message);
-                self.lose(with);
+            // Closed first: `take` must see the loss when the count ends its wait.
+            Link::Lost { .. } | Link::CannotOpen { .. } | Link::NotFound => {
+                self.close(self.link);
+                self.shared.written.fetch_add(1, Ordering::Release);
             }
-            // A write never leads here: the link was found before it, and a refused port
-            // is closed.
-            Link::NotFound | Link::NotAPro => {}
         }
     }
 }
 
-/// Where asking the widget on the current port its settings stands. Every pair:
-/// `docs/design/outputs.md`, "Ask".
+/// Where asking the widget on the current port its settings stands.
 ///
 /// ```text
 /// [*] --> Try(1) --nothing--> Try(2) --nothing--> Refused
@@ -837,8 +839,8 @@ enum Ask {
     Try(u8),
     /// The widget answered: its settings are kept. No more tries on this port.
     Read,
-    /// [`ASKS`] tries heard nothing: no DMX USB Pro. The port is closed and never looked
-    /// for again.
+    /// [`ASKS`] tries heard nothing. The port is closed; the next one found is asked from
+    /// try 1.
     Refused,
 }
 
@@ -945,22 +947,20 @@ fn write_all(port: &TTYPort, message: &[u8], mut link: Link) -> Link {
                 thread::sleep(QUEUE_FULL);
             }
             Link::Writing | Link::Stalled { .. } => {}
-            Link::NotFound | Link::CannotOpen { .. } | Link::Lost { .. } | Link::NotAPro => {
-                return link;
-            }
+            Link::NotFound | Link::CannotOpen { .. } | Link::Lost { .. } => return link,
         }
     }
     next(link, Seen::Whole, Instant::now())
 }
 
-/// The port thread's link to the adapter. Every pair: `docs/design/outputs.md`.
+/// The port thread's link to the adapter.
 ///
 /// ```text
 /// [*] --> NotFound --found--> Writing --no byte--> Stalled --whole--> Writing
 /// NotFound --refused--> CannotOpen --found--> Writing
 /// Stalled --STALLED_FOR after its first no byte--> Lost --found again--> Writing
 /// any write error --> Lost; a refused look --> CannotOpen
-/// Writing --two tries heard nothing--> NotAPro: never looked for again
+/// Writing --two tries heard nothing--> Lost
 /// ```
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Link {
@@ -973,11 +973,8 @@ enum Link {
     Writing,
     /// A write of the current message took no byte at `since`: the driver queue is full.
     Stalled { since: Instant },
-    /// No port: closed after `with`, looked for every [`LOOK_EVERY`].
-    Lost { with: Errno },
-    /// No port: closed after its widget never answered label 3. Never looked for again;
-    /// setting the output again opens a new device.
-    NotAPro,
+    /// No port: closed because of `why`, looked for every [`LOOK_EVERY`].
+    Lost { why: Cause },
 }
 
 /// What the port thread saw.
@@ -1031,8 +1028,8 @@ fn errno_of(error: &io::Error) -> Errno {
 /// Why a link has no port, if it keeps why.
 const fn cause(link: Link) -> Option<Cause> {
     match link {
-        Link::CannotOpen { with } | Link::Lost { with } => Some(Cause::Os(with)),
-        Link::NotAPro => Some(Cause::NotAPro),
+        Link::CannotOpen { with } => Some(Cause::Os(with)),
+        Link::Lost { why } => Some(why),
         Link::NotFound | Link::Writing | Link::Stalled { .. } => None,
     }
 }
@@ -1042,16 +1039,16 @@ fn next(link: Link, seen: Seen, now: Instant) -> Link {
     let stalled_since = |since: Instant| {
         if now.saturating_duration_since(since) >= STALLED_FOR {
             Link::Lost {
-                with: Errno::ETIMEDOUT,
+                why: Cause::Os(Errno::ETIMEDOUT),
             }
         } else {
             Link::Stalled { since }
         }
     };
     match (link, seen) {
-        // Never written to nor looked for again: every seen is n/a.
-        (Link::NotAPro, _) => Link::NotAPro,
-        (Link::Writing, Seen::Silent) => Link::NotAPro,
+        (Link::Writing, Seen::Silent) => Link::Lost {
+            why: Cause::NotAPro,
+        },
         // An ask needs a port and is written whole before it is heard.
         (
             same @ (Link::NotFound
@@ -1060,7 +1057,9 @@ fn next(link: Link, seen: Seen, now: Instant) -> Link {
             | Link::Stalled { .. }),
             Seen::Silent,
         ) => same,
-        (_, Seen::Error(with)) => Link::Lost { with },
+        (_, Seen::Error(with)) => Link::Lost {
+            why: Cause::Os(with),
+        },
         (
             Link::NotFound | Link::CannotOpen { .. } | Link::Lost { .. } | Link::Writing,
             Seen::Found,
@@ -1086,7 +1085,7 @@ fn next(link: Link, seen: Seen, now: Instant) -> Link {
 
 /// The port thread's life. A stop never cuts a message: it is looked at between
 /// messages, and [`write_all`] returns only once the whole message is written or the
-/// port is lost. Every pair: `docs/design/outputs.md`.
+/// port is lost.
 ///
 /// ```text
 /// [*] --> Running --finish asked--> Finishing --finished, answer--> Running
@@ -1097,8 +1096,8 @@ fn next(link: Link, seen: Seen, now: Instant) -> Link {
 enum Life {
     /// Writes messages and looks for a lost adapter.
     Running,
-    /// Ends the old route: its last accepted message goes out, nothing older replays,
-    /// the driver drains. `asked` is the number the opener waits for.
+    /// Ends the old route: its last accepted message goes out if the widget answered, else
+    /// it is thrown away; the driver drains. `asked` is the number the opener waits for.
     Finishing { asked: u32 },
     /// Stopped: the driver sends what it holds, so the next opener's first frame is whole.
     Draining,

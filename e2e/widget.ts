@@ -2,6 +2,7 @@
 // The engine of the test finds each widget in its folder of test adapters (`e2e/engine.ts`).
 // That folder is in the output folder of the test, so each widget writes each "send DMX" message that it gets into the frame log of the test (`frames.ts`).
 import { spawn } from "node:child_process";
+import { EventEmitter } from "node:events";
 import { rmSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { createInterface } from "node:readline";
@@ -10,6 +11,7 @@ import { frameLogIn, recordFrames } from "./frames";
 /**
  * The widget, in Python: Node cannot open a pseudo terminal. It links its port into the folder, answers
  * "get widget parameters" (label 3) with firmware 1.44, and prints the label, the data and the time in milliseconds since 1970 of each message.
+ * With the argument "silent" it does not answer.
  * The process of the test holds the write end of the standard input of the widget. When that process ends, the input closes and the widget ends too.
  */
 const WIDGET = `
@@ -40,7 +42,7 @@ while True:
         if message[-1] != 0xE7:
             got = message[1:] + got
             continue
-        if message[1] == 3:
+        if message[1] == 3 and sys.argv[2] != "silent":
             os.write(master, ANSWER)
         print(message[1], message[4:-1].hex(), received, flush=True)
 `;
@@ -50,8 +52,12 @@ export type Widget = {
   name: string;
   /** The data of the last message with `label` that the widget got. For "send DMX" (label 6): the start code, then the channels. */
   last: (label: number) => number[] | undefined;
+  /** The data of the first message with `label` that this widget got, as `last` gives it. */
+  first: (label: number) => number[] | undefined;
   /** How many messages with `label` the widget got. */
   count: (label: number) => number;
+  /** The event "message": the widget got a message, and `first`, `last` and `count` have it. */
+  messages: EventEmitter;
   /** Removes the widget from the folder and stops it. */
   unplug: () => Promise<void>;
 };
@@ -66,10 +72,13 @@ export async function unplugAll(adapters: string): Promise<void> {
   await Promise.all(stops.map((stop) => stop()));
 }
 
-/** Plugs a widget with the USB serial number `serial` into the folder of test adapters `adapters`. The `adapters` fixture of the test unplugs it at the end of the test (`unplugAll`). */
-export async function plugWidget(adapters: string, serial: string): Promise<Widget> {
+/**
+ * Plugs a widget with the USB serial number `serial` into the folder of test adapters `adapters`. The `adapters` fixture of the test unplugs it at the end of the test (`unplugAll`).
+ * With `answers: false` the widget gets each message and answers none: a cable that goes while the desk opens the adapter, and no error tells the desk.
+ */
+export async function plugWidget(adapters: string, serial: string, { answers = true } = {}): Promise<Widget> {
   const link = join(adapters, serial);
-  const widget = spawn("python3", ["-I", "-c", WIDGET, link], { stdio: ["pipe", "pipe", "inherit"] });
+  const widget = spawn("python3", ["-I", "-c", WIDGET, link, answers ? "answers" : "silent"], { stdio: ["pipe", "pipe", "inherit"] });
   const ended = new Promise((exited) => widget.on("exit", exited));
   const unplug = async () => {
     rmSync(link, { force: true });
@@ -77,8 +86,10 @@ export async function plugWidget(adapters: string, serial: string): Promise<Widg
     await ended;
   };
   plugged.set(adapters, [...(plugged.get(adapters) ?? []), unplug]);
+  const first = new Map<number, number[]>();
   const last = new Map<number, number[]>();
   const counts = new Map<number, number>();
+  const messages = new EventEmitter();
   const name = `usb-pro ${serial}`;
   const record = recordFrames(frameLogIn(dirname(adapters)), name);
   await new Promise<void>((plugged, failed) => {
@@ -88,15 +99,19 @@ export async function plugWidget(adapters: string, serial: string): Promise<Widg
       if (line === "plugged") return plugged();
       const [label, data, received] = line.split(" ");
       last.set(Number(label), [...Buffer.from(data, "hex")]);
+      if (!first.has(Number(label))) first.set(Number(label), last.get(Number(label))!);
       counts.set(Number(label), (counts.get(Number(label)) ?? 0) + 1);
       // A "send DMX" message (label 6) is one frame: the start code, then the channels from address 1.
       if (Number(label) === 6) record({ received: Number(received), channels: last.get(6)!.slice(1) });
+      messages.emit("message");
     });
   });
   return {
     name,
+    first: (label) => first.get(label),
     last: (label) => last.get(label),
     count: (label) => counts.get(label) ?? 0,
+    messages,
     unplug,
   };
 }

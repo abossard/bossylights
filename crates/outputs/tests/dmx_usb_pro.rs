@@ -83,11 +83,16 @@ fn an_unplugged_port_fails_until_the_port_thread_opens_a_new_one() {
     let frame = [42; 512];
     take_when_free(&mut device, &frame);
 
+    // Not there until a frame fails: the port thread looks for a lost adapter at once.
+    fake.plugged().store(false, Ordering::Relaxed);
     drop(fake.next_end()); // unplugged
     let mut seen = vec![];
     while seen.last() != Some(&Outcome::Accepted) || !seen.contains(&Outcome::Failed) {
         thread::yield_now();
         let outcome = device.take(&frame);
+        if outcome == Outcome::Failed {
+            fake.plugged().store(true, Ordering::Relaxed);
+        }
         if seen.last() != Some(&outcome) {
             seen.push(outcome);
         }
@@ -100,8 +105,7 @@ fn an_unplugged_port_fails_until_the_port_thread_opens_a_new_one() {
         seen.remove(0);
     }
     assert_eq!(seen, [Outcome::Failed, Outcome::Accepted]);
-    let mut end = fake.next_end();
-    assert_eq!(read_message(&mut end)[5], 42);
+    assert_eq!(fake.first_message()[5], 42);
 }
 
 /// What [`take_until_stuck`] found.
@@ -136,9 +140,8 @@ fn take_until_stuck(device: &mut DmxUsbPro, fake: &mut Fake, end: &mut TTYPort) 
     // (the port was lost on the way, `pace` was counted on the current port)
     let (mut lost, mut paced_here) = (false, true);
     loop {
-        while let Some(mut newer) = fake.new_end() {
-            common::answer_ask(&mut newer); // the widget of the port found again
-            *end = newer;
+        while let Some(newer) = fake.answered_end() {
+            *end = newer; // the port found again
             (lost, paced_here, run) = (true, false, 0);
         }
         let level = accepted.last().map_or(1, |last: &u8| last % 255 + 1);
@@ -163,41 +166,6 @@ fn take_until_stuck(device: &mut DmxUsbPro, fake: &mut Fake, end: &mut TTYPort) 
 }
 
 #[test]
-fn a_loss_throws_away_no_accepted_frame_they_go_out_first_on_the_new_port_in_order() {
-    // The port thread waits in the middle of a message, one more queued, when the port is
-    // unplugged: both go out first on the new port, in order, before the frame taken once
-    // it is back (level 0). A port thread that was still writing has fewer unsent, and
-    // sends only those first: the case was not reached, so it is set up again.
-    loop {
-        let (find, mut fake) = Fake::new(true);
-        let mut device = DmxUsbPro::open(find).unwrap();
-        let mut end = fake.next_end();
-        let accepted = take_until_stuck(&mut device, &mut fake, &mut end).accepted;
-
-        drop(end); // unplugged
-        let mut failed = false;
-        loop {
-            match device.take(&[0; 512]) {
-                Outcome::Accepted if failed => break,
-                Outcome::Failed => failed = true,
-                Outcome::Accepted | Outcome::Dropped => {}
-            }
-            thread::yield_now();
-        }
-        let mut end = fake.next_end();
-        let unsent: Vec<u8> = std::iter::repeat_with(|| read_message(&mut end)[5])
-            .take_while(|&level| level != 0)
-            .collect();
-        let last = unsent.len() <= 2 && accepted.ends_with(&unsent);
-        assert!(last, "sent {unsent:?} first, accepted {accepted:?}");
-        // The one being written, and the one queued behind it.
-        if unsent.len() == 2 {
-            break;
-        }
-    }
-}
-
-#[test]
 fn a_stop_in_the_middle_of_a_message_finishes_it_and_sends_what_the_driver_holds() {
     // The port thread waits in the middle of a message. The stop begins; the test reads
     // one message, which lets the rest of the stalled one in, and reads on. Every message
@@ -207,7 +175,8 @@ fn a_stop_in_the_middle_of_a_message_finishes_it_and_sends_what_the_driver_holds
     // stop that closed without waiting for the driver to empty loses some. A Linux pseudo
     // terminal reports no bytes held, so there the drain cannot wait and is not checked.
     // A runner that pauses past the 500 ms a stall may take loses the port first (a time
-    // out): the case was not reached, so it is set up again. Any other loss fails.
+    // out), and nobody answers the port found again (not a DMX USB Pro): the case was not
+    // reached, so it is set up again. Any other loss fails.
     let checks_drain = cfg!(target_os = "macos");
     let (accepted, levels) = loop {
         let (find, mut fake) = Fake::silent(true);
@@ -246,7 +215,13 @@ fn a_stop_in_the_middle_of_a_message_finishes_it_and_sends_what_the_driver_holds
         stopping.join().unwrap();
         match lost_with.get() {
             None => break (accepted, levels),
-            Some(lost) => assert_eq!(lost.kind(), io::ErrorKind::TimedOut, "{lost}"),
+            Some(lost) => assert!(
+                matches!(
+                    lost.kind(),
+                    io::ErrorKind::TimedOut | io::ErrorKind::InvalidData
+                ),
+                "{lost}"
+            ),
         }
     };
     let in_order = !levels.is_empty() && accepted.starts_with(&levels);
@@ -262,26 +237,40 @@ fn a_stop_in_the_middle_of_a_message_finishes_it_and_sends_what_the_driver_holds
     }
 }
 
+/// @OUTPUT-MODEL @REPLUG-FRESH: the port is unplugged with a message unsent and one queued.
+/// Both are old when the port is found again, also when no route finish came while it was
+/// lost. The route ends right after the return: the frame accepted there still goes out.
 #[test]
-fn a_route_finished_while_lost_never_replays_the_old_route_on_the_found_port() {
-    let (find, mut fake) = Fake::new(true);
-    let mut device = DmxUsbPro::open(find).unwrap();
-    let mut end = fake.next_end();
-    take_until_stuck(&mut device, &mut fake, &mut end);
-    fake.plugged().store(false, Ordering::Relaxed);
-    drop(end); // unplugged with a message unsent and one queued
-    while device.take(&[0; 512]) != Outcome::Failed {
-        thread::yield_now();
+fn a_loss_never_replays_an_old_frame_on_the_found_port() {
+    for finished_while_lost in [false, true] {
+        let (find, mut fake) = Fake::new(true);
+        let mut device = DmxUsbPro::open(find).unwrap();
+        let mut end = fake.next_end();
+        take_until_stuck(&mut device, &mut fake, &mut end);
+        fake.plugged().store(false, Ordering::Relaxed);
+        drop(end); // unplugged with a message unsent and one queued
+        while device.take(&[0; 512]) != Outcome::Failed {
+            thread::yield_now();
+        }
+        if finished_while_lost {
+            device.finish_route();
+        }
+        // A port that a stall opened just before the unplug is no found port.
+        while fake.answered_end().is_some() {}
+        fake.plugged().store(true, Ordering::Relaxed);
+        // The widget reads from the start: the drain of the route finish waits for it.
+        let first = thread::spawn(move || fake.first_message()[5]);
+        take_when_free(&mut device, &[77]);
+        device.finish_route();
+        drop(device); // ends the read of a widget that got no frame
+        assert_eq!(
+            first
+                .join()
+                .expect("the frame accepted after the return is lost"),
+            77,
+            "an old frame came first, finished while lost: {finished_while_lost}"
+        );
     }
-    device.finish_route();
-    fake.plugged().store(true, Ordering::Relaxed);
-    take_when_free(&mut device, &[77]);
-    let mut end = fake.next_end();
-    assert_eq!(
-        read_message(&mut end)[5],
-        77,
-        "an old-route message came first"
-    );
 }
 
 #[test]
@@ -412,11 +401,12 @@ fn the_port_thread_asks_the_widget_its_settings_at_most_twice_before_its_first_m
     }
 }
 
-/// #293, the Ask table's Refused cell: two tries that hear no answer in range close the
-/// port. Not a DMX USB Pro: no label 6 ever reaches it, `take` fails and the cause says why,
-/// and its finder is dropped: the port is never looked for again.
+/// @OUTPUT-MODEL @REPLUG-ALWAYS: two tries that hear no answer in range close the port (#293).
+/// Not a DMX USB Pro: no label 6 ever reaches it, `take` fails and the cause says why. It can
+/// also be a cable pulled while the desk opened the adapter. So the port thread looks for the
+/// adapter again, and uses it when it answers.
 #[test]
-fn a_widget_that_never_answers_in_range_is_refused_as_not_a_dmx_usb_pro() {
+fn a_widget_that_never_answers_in_range_is_closed_and_used_when_it_answers_later() {
     // (case, the answer to each try)
     let cases: [(&str, &[Option<[u8; 10]>]); 2] = [
         ("never answers", &[None, None]),
@@ -426,13 +416,7 @@ fn a_widget_that_never_answers_in_range_is_refused_as_not_a_dmx_usb_pro() {
         ),
     ];
     for (case, answers) in cases {
-        let (mut fake_find, mut fake) = Fake::silent(true);
-        // Each look is a message; the channel closes when the finder is dropped.
-        let (looked, looks) = mpsc::channel();
-        let find: Find = Box::new(move || {
-            let _ = looked.send(());
-            fake_find()
-        });
+        let (find, mut fake) = Fake::silent(true);
         let mut device = DmxUsbPro::open(find).unwrap();
         let mut end = fake.next_end();
         assert_eq!(device.take(&[7; 512]), Outcome::Dropped, "{case}: asking");
@@ -457,13 +441,14 @@ fn a_widget_that_never_answers_in_range_is_refused_as_not_a_dmx_usb_pro() {
             .map_or_else(|e| e.kind() != io::ErrorKind::TimedOut, |_| true);
         assert!(closed, "{case}: the port is still open: {read:?}");
         assert!(rest.is_empty(), "{case}: {rest:?}");
-        assert_eq!(looks.recv(), Ok(()), "{case}: the look at open");
-        assert_eq!(
-            looks.recv(),
-            Err(mpsc::RecvError),
-            "{case}: the finder was kept"
-        );
-        drop(device);
+        // The widget of each port that the port thread opens from now answers.
+        while device.take(&[7; 512]) != Outcome::Accepted {
+            if let Some(newer) = fake.answered_end() {
+                end = newer;
+            }
+            thread::yield_now();
+        }
+        assert_eq!(read_message(&mut end)[5], 7, "{case}, then answers");
     }
 }
 
@@ -507,11 +492,14 @@ fn a_port_found_again_is_asked_again_and_keeps_nothing_until_it_answers() {
     end.write_all(&answer(20, 4, 30)).unwrap();
     assert_eq!(Some(settings_read(&device)), Settings::new(20, 4, 30));
 
+    // Not there until a frame fails: the port thread looks for a lost adapter at once.
+    fake.plugged().store(false, Ordering::Relaxed);
     drop(end); // unplugged
     let frame = [42; 512];
     while device.take(&frame) != Outcome::Failed {
         thread::yield_now();
     }
+    fake.plugged().store(true, Ordering::Relaxed);
     let mut end = fake.next_end();
     read_ask(&mut end);
     assert_eq!(

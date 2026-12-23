@@ -29,6 +29,8 @@ use std::time::Duration;
 pub struct Fake {
     plugged: Arc<AtomicBool>,
     ends: mpsc::Receiver<TTYPort>,
+    /// Its widget answers by itself: not a [`Fake::silent`].
+    answers: bool,
 }
 
 impl Fake {
@@ -69,7 +71,12 @@ impl Fake {
                 Ok(port)
             })
         };
-        (find, Self { plugged, ends })
+        let fake = Self {
+            plugged,
+            ends,
+            answers,
+        };
+        (find, fake)
     }
 
     /// Whether the adapter is plugged in, for the test to change.
@@ -83,8 +90,29 @@ impl Fake {
     }
 
     /// The test's end of a port the finder opened, if it opened one not handed out yet.
-    pub fn new_end(&mut self) -> Option<TTYPort> {
-        self.ends.try_recv().ok()
+    /// Its widget answered label 3, also the widget of a [`Fake::silent`].
+    pub fn answered_end(&mut self) -> Option<TTYPort> {
+        let mut end = match self.ends.try_recv() {
+            Ok(end) => end,
+            Err(mpsc::TryRecvError::Empty) => return None,
+            Err(mpsc::TryRecvError::Disconnected) => {
+                panic!("the port thread dropped the finder: it never looks for the adapter again")
+            }
+        };
+        if !self.answers {
+            answer_ask(&mut end);
+        }
+        Some(end)
+    }
+
+    /// The first whole message on the next port that brings one. A port that the port
+    /// thread closed before, because the answer came late, brings none.
+    pub fn first_message(&mut self) -> [u8; MESSAGE] {
+        loop {
+            if let Ok(message) = next_message(&mut self.next_end()) {
+                return message;
+            }
+        }
     }
 }
 
@@ -120,14 +148,19 @@ pub const ASKED: [u8; 7] = [0x7E, 3, 2, 0, 0, 0, 0xE7];
 
 /// The next whole message on the test's end, past any label 3 request.
 pub fn read_message(end: &mut TTYPort) -> [u8; MESSAGE] {
+    next_message(end).expect("hang: no whole message came")
+}
+
+/// [`read_message`], or why the port brings no whole message.
+fn next_message(end: &mut TTYPort) -> io::Result<[u8; MESSAGE]> {
     let mut message = [0; MESSAGE];
     let (head, rest) = message.split_at_mut(ASKED.len());
     loop {
-        end.read_exact(head).expect("hang: no whole message came");
+        end.read_exact(head)?;
         if *head != ASKED {
             break;
         }
     }
-    end.read_exact(rest).expect("hang: no whole message came");
-    message
+    end.read_exact(rest)?;
+    Ok(message)
 }

@@ -6,12 +6,14 @@ import { connect, createServer, type AddressInfo, type Socket } from "node:net";
 import { framePeriod, query, request, send, sent } from "../api";
 import { plugWidget, type Widget } from "../widget";
 import { barOf, expectLamp, expectStatusColour, useLayout } from "../layout";
-import { afterEmitted, afterEngine, afterFrames, afterPicture, afterRequests, settled } from "../settled";
+import { afterEmitted, afterEngine, afterPicture, afterRequests, settled } from "../settled";
 
 // OUTPUT-LAMP (FR10 monitoring, A 110): each output line has a green lamp only while the output runs.
 // It has no lamp while the output is not found, connects or reconnects, and none while the desk does not know the state (the connection to the engine is lost).
 // The desk has no colour without a job: the status line has no cyan and no yellow. The DMX output stays the same.
 // OUTPUT-WAIT: Load on the line of an output shows how late the output is, the age of its oldest press and its last gap, while its device takes no frame and after it takes frames again.
+// REPLUG-ALWAYS: the desk looks again and again for a DMX USB Pro that does not answer it, so the output comes back when the cable is right.
+// REPLUG-FRESH: the first frame that a DMX USB Pro gets after its return is the newest one, not a frame from before the unplug.
 // The garage rig sends only the Mover at rest: 5 at 1/21. With the Mover at full intensity it sends 255 at 1/6 and at 1/14.
 const AT_REST = { first: 1, full: true, spot: 0, wash: 0, at21: 5, lit: 1 };
 const AT_FULL = { first: 1, full: true, spot: 255, wash: 255, at21: 5, lit: 3 };
@@ -34,7 +36,7 @@ async function addOutput(page: Page, kind: "DDP" | "DMX USB Pro", address?: stri
   await setup.getByRole("button", { name: "Add output" }).click();
 }
 
-test("add a DDP output and a DMX USB Pro: only a line that runs has a green lamp, and the DMX output is the same; unplug the DMX USB Pro and its lamp goes; when the connection to the engine is lost no line has a lamp, and the lamp of the DDP output comes back with the connection; Load shows how late the DMX USB Pro is and the age of its oldest press until it is plugged in again, and then its gap", { tag: ["@OUTPUT-LAMP", "@OUTPUT-WAIT"] }, async ({ page, engine: ENGINE, adapters, frames, clock, clockMode }) => {
+test("add a DDP output and a DMX USB Pro: only a line that runs has a green lamp, and the DMX output is the same; unplug the DMX USB Pro and its lamp goes; when the connection to the engine is lost no line has a lamp, and the lamp of the DDP output comes back with the connection; Load shows how late the DMX USB Pro is and the age of its oldest press until it is plugged in again, and then its gap; an adapter that does not answer is looked for again, and the first frame after the return has the last press", { tag: ["@OUTPUT-LAMP", "@OUTPUT-WAIT", "@OUTPUT-MODEL", "@REPLUG-FRESH", "@REPLUG-ALWAYS"] }, async ({ page, engine: ENGINE, adapters, clock, clockMode }) => {
   const udp = createSocket("udp4");
   // The channels of each frame that the DDP device got: the bytes after the 10 bytes of the DDP header.
   const onWire: number[][] = [];
@@ -230,17 +232,26 @@ test("add a DDP output and a DMX USB Pro: only a line that runs has a green lamp
       expect(last.usb.last_gap).toBeNull();
       expect(last.ddp).toEqual(onTime);
 
-      // The operator plugs the DMX USB Pro in again. The desk finds it, and first writes the frame that it could not write at the unplug: the event that ends the wait. The engine time stands still until then.
+      // The operator plugs the DMX USB Pro in with a bad cable: the adapter does not answer the question for its settings (label 3), and no error tells the desk.
+      // The desk asks at most 2 times each time that it opens the adapter, so question 3 shows that it opened the adapter again.
+      // The engine time stands still until the DMX USB Pro is back: no press and no advance.
+      const loose = await plugWidget(adapters, "EN000001", { answers: false });
+      widgets.push(loose);
+      await afterEmitted(loose.messages, "message", () => loose.count(3), "the desk opens an adapter that does not answer again").toBeGreaterThan(2);
+      await loose.unplug();
+      expect(loose.count(6), "an adapter that does not answer gets no frame").toBe(0);
+
+      // The operator plugs the DMX USB Pro in with a good cable. The desk finds it and asks for its settings: the event that ends the wait.
       const back = await plugWidget(adapters, "EN000001");
       widgets.push(back);
-      await afterFrames(frames.log, () => back.count(6)).toBeGreaterThan(0);
-      const kept = back.count(6);
+      await afterEmitted(back.messages, "message", () => back.count(3), "the desk opens the adapter that is plugged in again").toBeGreaterThan(0);
       // The widget takes frames again. The status of a frame is in the picture of the next one, so the time goes on by 2 periods.
       await clock.advance(period);
       await clock.advance(period);
       await expect(usb).toContainText("DMX USB Pro, running, 44 a second");
       await expectLamp(usb, true, "the DMX USB Pro that is plugged in again");
-      await afterFrames(frames.log, () => back.count(6), "the DMX USB Pro gets frames again").toBeGreaterThan(kept);
+      await afterEmitted(back.messages, "message", () => back.count(6), "the DMX USB Pro gets frames again").toBeGreaterThan(0);
+      expect(levelsOf(back.first(6)!.slice(1)), "the first frame after the DMX USB Pro is plugged in again has the last press").toEqual(AT_REST);
       expect(levelsOf(back.last(6)!.slice(1)), "the DMX USB Pro gets the press after it is plugged in again").toEqual(AT_REST);
       // No output is late and no press waits. The line keeps the gap: it is longer than the last late time, with each whole period in it.
       const { ddp: other, usb: returned } = await waits();

@@ -23,7 +23,7 @@ fn a_returning_usb_port_sends_only_the_run_accepted_while_it_was_lost() {
     let lost = opened.recv().unwrap();
     fake.plugged().store(false, Ordering::Release);
     drop(fake.next_end());
-    // A failed write is normally replayed when the physical port returns.
+    // The engine sees the loss at a failed write. Its frame is of the old route.
     while lost.get().is_none() {
         wakes.wake().unwrap();
     }
