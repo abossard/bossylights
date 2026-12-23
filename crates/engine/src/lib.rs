@@ -210,6 +210,7 @@ impl Engine {
         let slot = engine_slot::take()?;
         let (clock, trace, wakes) = wake::stepped();
         let (engine, sender) = Self::start_on(slot, universes, open, clock, trace, None)?;
+        let wakes = engine.held_by(wakes);
         Ok((engine, sender, wakes))
     }
 
@@ -223,6 +224,7 @@ impl Engine {
         let (clock, trace, wakes) = wake::stepped();
         let (writer, timings) = timing::TimingWriter::new(clock.clone());
         let (engine, sender) = Self::start_on(slot, universes, open, clock, trace, Some(writer))?;
+        let wakes = engine.held_by(wakes);
         Ok((engine, sender, wakes, timings))
     }
 
@@ -242,6 +244,7 @@ impl Engine {
             #[cfg(feature = "test-support")]
             None,
         )?;
+        let wakes = engine.held_by(wakes);
         Ok((engine, sender, wakes))
     }
 
@@ -367,6 +370,15 @@ impl Engine {
             _slot: slot,
         };
         Ok((engine, sender))
+    }
+
+    /// `wakes`, which can now wake the tick thread of this engine from its sleep.
+    #[cfg(any(feature = "test-support", debug_assertions))]
+    fn held_by(&self, wakes: Wakes) -> Wakes {
+        match &self.tick {
+            Some(tick) => wakes.of(tick.thread()),
+            None => wakes,
+        }
     }
 
     /// What each open device read about itself, for the Health reply. Off the tick.

@@ -223,13 +223,15 @@ mod stepped {
         AtomicBool, AtomicU8, AtomicU64,
         Ordering::{Acquire, Relaxed, Release, SeqCst},
     };
-    use std::thread;
+    use std::thread::{self, Thread};
     use std::time::Duration;
 
     /// Events the trace holds until the test reads them.
     const EVENTS: usize = 1 << 16;
-    /// How often a held tick, and a test waiting for the tick, look again.
+    /// How often a test that waits for the tick looks again.
     const LOOK: Duration = Duration::from_micros(50);
+    /// The longest a held tick sleeps: the test wakes it, but the end of the engine does not.
+    const HELD: Duration = Duration::from_millis(10);
     /// The longest a running tick sleeps before it looks at the mode again.
     const PACE: Duration = Duration::from_millis(1);
 
@@ -347,7 +349,7 @@ mod stepped {
                         if self.granted.load(SeqCst) >= wait {
                             break;
                         }
-                        thread::sleep(LOOK);
+                        thread::park_timeout(HELD);
                     }
                     Mode::Run => {
                         let gone = entered.elapsed();
@@ -375,7 +377,7 @@ mod stepped {
             self.at_cut.store(wake, SeqCst);
             while self.released.load(SeqCst) < wake && !stop.get().over() {
                 self.check_failure();
-                thread::sleep(LOOK);
+                thread::park_timeout(HELD);
             }
         }
 
@@ -389,6 +391,8 @@ mod stepped {
     pub struct Wakes {
         steps: Arc<Steps>,
         events: rtrb::Consumer<Event>,
+        /// The tick thread, once it runs.
+        tick: Option<Thread>,
     }
 
     /// A stepped clock that starts running, its trace, and the test's end of both.
@@ -439,20 +443,36 @@ mod stepped {
             Wakes {
                 steps,
                 events: read,
+                tick: None,
             },
         )
     }
 
     impl Wakes {
+        /// These wakes, of the thread `tick`: a held tick sleeps until [`Wakes`] wakes it, so an idle engine takes no processor time.
+        pub(crate) fn of(mut self, tick: &Thread) -> Self {
+            self.tick = Some(tick.clone());
+            self
+        }
+
+        /// Call it after each change that a held tick waits for.
+        fn wake_tick(&self) {
+            if let Some(tick) = &self.tick {
+                tick.unpark();
+            }
+        }
+
         /// Requests an unwind from the real tick on its next wait, including a held cutoff.
         pub fn fail_tick(&self) {
             self.steps.fail_tick.store(true, SeqCst);
+            self.wake_tick();
         }
 
         /// Holds the tick at its next wait: from now on each wake waits for
         /// [`Wakes::wake`] or [`Wakes::cut`]. Returns once the tick holds.
         pub fn hold(&self) -> io::Result<()> {
             self.steps.mode.store(Mode::Hold as u8, SeqCst);
+            self.wake_tick();
             self.next().map(drop)
         }
 
@@ -461,6 +481,7 @@ mod stepped {
         pub fn wake(&self) -> io::Result<Duration> {
             let wake = self.next()?;
             self.steps.granted.store(wake, SeqCst);
+            self.wake_tick();
             self.until(|steps| steps.waits.load(SeqCst) > wake)?;
             Ok(self.steps.now())
         }
@@ -511,6 +532,7 @@ mod stepped {
             let wake = self.next()?;
             self.steps.cut.store(wake, SeqCst);
             self.steps.granted.store(wake, SeqCst);
+            self.wake_tick();
             self.until(|steps| steps.at_cut.load(SeqCst) == wake)?;
             Ok(self.steps.now())
         }
@@ -519,6 +541,7 @@ mod stepped {
         pub fn finish(&self) -> io::Result<()> {
             let wake = self.steps.at_cut.load(SeqCst);
             self.steps.released.store(wake, SeqCst);
+            self.wake_tick();
             self.until(|steps| steps.waits.load(SeqCst) > wake)
         }
 
@@ -527,6 +550,7 @@ mod stepped {
             self.steps.mode.store(Mode::Run as u8, SeqCst);
             let held = self.steps.at_cut.load(SeqCst);
             self.steps.released.fetch_max(held, SeqCst);
+            self.wake_tick();
         }
 
         /// What happened since the last call: each due hand-over and what came of it,
