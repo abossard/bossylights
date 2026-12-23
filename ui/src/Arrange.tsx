@@ -1,6 +1,6 @@
 import { createMemo, createSignal, createUniqueId, For, Show, type Accessor } from "solid-js";
 import type { Engine } from "./engine";
-import type { Command, StoredLayout, View } from "./engine-api";
+import type { Command, Reply, StoredLayout, View } from "./engine-api";
 import { type Axis, type Cell, deskLayout, freeCells, hideView, isDesk, layoutsOf, moveView, nextNumber, putView, regionOf, showView, sizeGrid, sizeView, VIEWS } from "./layouts";
 import { commandError, commandFeedback, type ConnectedControl, NO_CHANGE } from "./PlaybackControls";
 import { Button, Field, offWith } from "./kit/index";
@@ -155,13 +155,37 @@ export function createUndo(props: { engine: Engine; shown: Accessor<StoredLayout
 export type LayoutUndo = ReturnType<typeof createUndo>;
 
 /**
+ * Play again (A 213): one button with the names of the cue stacks that played before the engine ended, and one that closes it.
+ * The engine takes both away: after a press on one of them, and after a start of a cue stack.
+ */
+function PlayAgain(props: { engine: Engine; names: string }) {
+  const [reason, setReason] = createSignal("");
+  const send = async (request: Promise<Reply | undefined>) => setReason(commandError(await request) ?? "");
+  return (
+    <>
+      <Show when={reason()}>{(why) => <p class="refusal" role="alert">{why()}</p>}</Show>
+      <div class="play-again">
+        <Button label={`Play again: ${props.names}`} onPress={() => void send(props.engine.playAgain())} />
+        <Button label="Close Play again" glyph="×" onPress={() => void send(props.engine.closePlayAgain())} />
+      </div>
+    </>
+  );
+}
+
+/**
  * The line under the bar (A 82): it holds the tools of the layout, Arrange, Store layout, Undo and Lock, and it stays on the screen in each layout.
  * A press on Arrange turns it on or off. While Lock is on, the desk refuses to turn Arrange on, and Arrange stays off. A press that turns Arrange off always works.
  * The refusals of the stored layouts and of Undo show here too, also with Arrange off (A 86, A 91). Undo is off while it has no change to take back, and it says why.
+ * After an end of the engine that was no normal Stop, it holds Play again at its right side. The tools stay in their place when Play again comes and goes.
  */
 export function ToolLine(props: { engine: Engine; arranging: boolean; arrange: (on: boolean) => void; store: LayoutStore; undo: LayoutUndo }) {
   const session = createMemo(() => (props.engine.ready() ? Symbol() : undefined));
   const [reason, setReason] = createSignal("");
+  /** The names of the cue stacks that Play again starts, or nothing. */
+  const played = createMemo(() => {
+    const picture = props.engine.ready() ? props.engine.picture() : undefined;
+    return (picture?.play_again ?? []).flatMap((look) => picture?.looks.find((each) => each.look === look)?.name ?? []).join(", ");
+  });
   const press = () => {
     setReason("");
     if (!props.arranging && (props.engine.picture()?.locked ?? false)) return setReason(LAYOUT_LOCKED);
@@ -177,6 +201,9 @@ export function ToolLine(props: { engine: Engine; arranging: boolean; arrange: (
       <Show when={props.store.reason()}>{(why) => <p class="refusal" role="alert">{why()}</p>}</Show>
       <Show when={props.store.stored()}>{(name) => <p class="stored" role="status">Stored the layout {name()}.</p>}</Show>
       <Show when={props.undo.reason()}>{(why) => <p class="refusal" role="alert">{why()}</p>}</Show>
+      <Show when={played()} fallback={<div class="play-again" />}>
+        {(names) => <PlayAgain engine={props.engine} names={names()} />}
+      </Show>
     </div>
   );
 }

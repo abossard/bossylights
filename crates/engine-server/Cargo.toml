@@ -37,6 +37,7 @@ rig = { path = "../rig" }
 show-file = { path = "../show-file" }
 song-fingerprint = { path = "../song-fingerprint" } # the audio hash of a song file
 axum = { version = "0.8.9", default-features = false, features = ["http1", "tokio", "ws"] }
+serde = { version = "1.0.229", features = ["derive"] } # the file with what plays
 serde_json = "1.0.154"
 tempfile = "3.27.0" # publish a show without replacing an existing destination
 tokio = { version = "1.54.1", features = ["rt", "macros", "net", "time", "sync"] }

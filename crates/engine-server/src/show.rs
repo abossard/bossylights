@@ -408,7 +408,12 @@ enum Request {
 pub struct Saves {
     jobs: mpsc::UnboundedSender<Request>,
     pub(crate) recent: watch::Receiver<Arc<[String]>>,
+    /// `None` until the show has a file.
+    pub(crate) active: watch::Receiver<Option<Active>>,
 }
+
+/// The show and the file that keeps it.
+pub(crate) type Active = (u32, Arc<Path>);
 
 impl Saves {
     #[cfg(feature = "test-support")]
@@ -458,12 +463,15 @@ pub(crate) fn keep_at(
 ) -> (Saves, impl Future<Output = ()>) {
     let (jobs, mut requests) = mpsc::unbounded_channel::<Request>();
     let (files, recent) = watch::channel(Arc::clone(&location.recent));
+    let first = path.as_deref().map(|path| (saved.show_id, path.into()));
+    let (activate, active) = watch::channel(first);
     let mut disk = Disk {
         path,
         location,
         saved,
         state,
         files,
+        active: activate,
     };
     let keeper = async move {
         #[cfg(feature = "test-support")]
@@ -521,7 +529,12 @@ pub(crate) fn keep_at(
         let last = patches.borrow().clone();
         let _ = disk.flush(last).await;
     };
-    (Saves { jobs, recent }, keeper)
+    let saves = Saves {
+        jobs,
+        recent,
+        active,
+    };
+    (saves, keeper)
 }
 
 /// The active path, its last saved state, and its list of previous files have one owner.
@@ -531,6 +544,7 @@ struct Disk {
     saved: Kept,
     state: watch::Sender<ShowFile>,
     files: watch::Sender<Arc<[String]>>,
+    active: watch::Sender<Option<Active>>,
 }
 
 impl Disk {
@@ -612,6 +626,8 @@ impl Disk {
         })
         .await
         .map_err(|_| SaveFailure::CannotWrite)??;
+        self.active
+            .send_replace(Some((saved.show_id, path.as_path().into())));
         self.saved = saved;
         self.path = Some(path);
         self.location.recent = Arc::clone(&recent);

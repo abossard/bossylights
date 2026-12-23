@@ -17,7 +17,7 @@
 //! | `GET /health` | `ok` while the engine runs |
 //! | `GET /load` | the load of each running part as JSON, as the request `Load` answers it: the wait, lateness and press latency of each output, the Playhead, the audio hash and the link to VirtualDJ |
 //! | `GET /version` | the API version, as text: a client checks it before it talks |
-//! | `GET /api` | WebSocket: `Send`, `Query`, `Subscribe`, `Stop`, `Search`, `Fixture`, `Failures`, `Load`, `AudioHash`, `AddFolder`, `OpenSong`, `PlaySong`, `PauseSong`, `JumpSong`, `PerformSong` in, JSON replies out |
+//! | `GET /api` | WebSocket: `Send`, `Query`, `Subscribe`, `Stop`, `Search`, `Fixture`, `Failures`, `Load`, `AudioHash`, `AddFolder`, `OpenSong`, `PlaySong`, `PauseSong`, `JumpSong`, `PerformSong`, `PlayAgain`, `ClosePlayAgain` in, JSON replies out |
 //! | `POST /test/advance` | a debug build in virtual time only: runs the engine frames of a time span (`clock.rs`) |
 //! | `POST /test/beats` | a debug build in virtual time only: beats of a tempo source for the clock, before the engine frames at their time (`clock.rs`) |
 //! | `POST /test/samples?time=<ms>` | a debug build in virtual time only: the samples of a sound for the audio input, read before the engine frames at their time (`clock.rs`) |
@@ -38,6 +38,7 @@ mod found;
 mod hashes;
 mod health;
 mod library;
+mod played;
 mod report_line;
 pub mod show;
 mod songs;
@@ -206,8 +207,20 @@ async fn run(
         },
         Some(Err(why)) => (ShowFile::LeftAlone { why: *why }, Vec::new()),
     };
+    // What played before an end that was no normal Stop. It stays on the disk for the next start
+    // when its show does not open.
+    let played = match &show {
+        Some(Ok(path)) if opened.saves() => played::read(path),
+        Some(_) | None => None,
+    };
+    let offer = played::Offer::new(played.clone().and_then(|all| all.of_show(&sender.looks())));
     let songs = songs::Songs::new(listed);
-    let found = found::start(hashes.load(), songs.watch(), songs.watch_open());
+    let found = found::start(
+        hashes.load(),
+        songs.watch(),
+        songs.watch_open(),
+        offer.watch(),
+    );
     if !opened.saves() {
         sender.keep_show_in(show_file::LIMIT);
     }
@@ -222,7 +235,7 @@ async fn run(
         saved,
         patch.subscribe(),
         kept,
-        keeper_stop,
+        keeper_stop.clone(),
     );
     let mut health = health::Reader::new(engine.readings());
     let first = Moment::of(&sender, show_id);
@@ -261,6 +274,12 @@ async fn run(
         next_request: Instant::now(),
     };
     let (painted, pictures) = watch::channel(Arc::new(picture));
+    let playing = tokio::spawn(played::keep(
+        saves.active.clone(),
+        pictures.clone(),
+        keeper_stop,
+        played,
+    ));
     let (history, spare) = history();
     let api = Arc::new(Api {
         moments,
@@ -281,6 +300,7 @@ async fn run(
         waits: engine.output_waits(),
         hashes,
         songs,
+        offer,
         life,
         reply_wait,
         connections: watch::channel(()).0,
@@ -331,13 +351,19 @@ async fn run(
     // failure that cancels their clean Stop drains, including a blocked socket write.
     api.connections.closed().await;
     let saved = keeper.await;
+    let playing = playing.await;
     let _ = finish_reader.send(());
     let engine = reader.await.map_err(io::Error::other)?;
     if api.tick_failed() {
         return Err(failed_engine(engine, api));
     }
     saved.map_err(io::Error::other)?;
-    served.map(|()| engine)
+    served?;
+    // A normal Stop leaves nothing to play again.
+    if let Some(show) = playing.map_err(io::Error::other)? {
+        played::remove(&show);
+    }
+    Ok(engine)
 }
 
 /// The tick is gone. Joining its output cleanup can wait on a stuck driver. Give the
@@ -400,6 +426,8 @@ struct Api {
     hashes: hashes::Hashes,
     /// The Song list. It changes under an edit turn, and the show file keeps it.
     songs: songs::Songs,
+    /// What Play again starts, while the desk shows it.
+    offer: played::Offer,
     life: watch::Sender<ServerLife>,
     /// Separate wait for each WebSocket reply once the server stops.
     reply_wait: Duration,
@@ -567,6 +595,8 @@ struct Finds {
     songs: SongList,
     /// The place of the open song in the Song list.
     open: Option<u32>,
+    /// What Play again starts, while the desk shows it.
+    offer: Option<Arc<played::Played>>,
 }
 
 impl Finds {
@@ -578,11 +608,24 @@ impl Finds {
             load: *found.load.borrow(),
             songs: SongList(Arc::clone(&found.songs.borrow())),
             open: *found.open.borrow(),
+            offer: found.offer.borrow().clone(),
         }
+    }
+
+    /// The cue stacks that Play again starts, in the order of their starts.
+    fn play_again(&self) -> Vec<u16> {
+        self.offer
+            .as_ref()
+            .map_or_else(Vec::new, |offer| offer.looks())
     }
 }
 
 impl Picture {
+    /// What Play again starts, while the desk shows it.
+    fn offer(&self) -> Option<&Arc<played::Played>> {
+        self.finds.offer.as_ref()
+    }
+
     /// The load that this picture reports, with `audio_hash` for the part that the server
     /// finds.
     fn load(&self, audio_hash: Option<Summary>) -> Load {
@@ -1472,6 +1515,10 @@ enum Job {
     JumpSong(u32),
     /// PERFORM of the open song turns on or off.
     PerformSong(bool),
+    /// The cue stacks that played before the engine ended start again.
+    PlayAgain,
+    /// The desk shows Play again no more.
+    ClosePlayAgain,
 }
 
 impl Job {
@@ -1487,7 +1534,9 @@ impl Job {
             | Self::PlaySong
             | Self::PauseSong
             | Self::JumpSong(_)
-            | Self::PerformSong(_) => false,
+            | Self::PerformSong(_)
+            | Self::PlayAgain
+            | Self::ClosePlayAgain => false,
         }
     }
 }
@@ -1600,6 +1649,8 @@ async fn take(
         Request::PauseSong => enqueue(Job::PauseSong, None),
         Request::JumpSong { at } => enqueue(Job::JumpSong(at), None),
         Request::PerformSong { on } => enqueue(Job::PerformSong(on), None),
+        Request::PlayAgain { show_id } => enqueue(Job::PlayAgain, show_id),
+        Request::ClosePlayAgain { show_id } => enqueue(Job::ClosePlayAgain, show_id),
     }
 }
 
@@ -1651,7 +1702,15 @@ fn worker(
                                 Box::pin(open_song(Arc::clone(&api), song, show_id))
                             }
                             Job::PlaySong => {
-                                Box::pin(transport(Arc::clone(&api), show_id, Sender::play_song))
+                                let shown = Arc::clone(&api);
+                                Box::pin(transport(
+                                    Arc::clone(&api),
+                                    show_id,
+                                    move |sender, song| {
+                                        let played = sender.play_song(song);
+                                        played.inspect(|()| shown.offer.close())
+                                    },
+                                ))
                             }
                             Job::PauseSong => {
                                 Box::pin(transport(Arc::clone(&api), show_id, |sender, _| {
@@ -1667,6 +1726,10 @@ fn worker(
                                 Box::pin(transport(Arc::clone(&api), show_id, move |sender, _| {
                                     sender.perform_song(on)
                                 }))
+                            }
+                            Job::PlayAgain => Box::pin(play_again(Arc::clone(&api), show_id)),
+                            Job::ClosePlayAgain => {
+                                Box::pin(close_play_again(Arc::clone(&api), show_id))
                             }
                         };
                         let _ = admitted.send(());
@@ -1763,6 +1826,31 @@ async fn transport(
         })
         .await;
     changed.map_or(Reply::Stopping, replied)
+}
+
+/// The reply to `PlayAgain`: under the front, the cue stacks of the Offer start again (A 213).
+/// Refused with `NotACommand` while there is none.
+async fn play_again(api: Arc<Api>, show_id: u32) -> Reply<'static> {
+    let started = api
+        .changing(Turn::Press, Some(show_id), &mut None, |sender| {
+            let offer = api.offer.now().ok_or(Refusal::NotACommand)?;
+            offer.start(sender)?;
+            api.offer.close();
+            Ok(Reply::Accepted)
+        })
+        .await;
+    started.map_or(Reply::Stopping, replied)
+}
+
+/// The reply to `ClosePlayAgain`: the desk shows Play again no more, and nothing starts.
+async fn close_play_again(api: Arc<Api>, show_id: u32) -> Reply<'static> {
+    let closed = api
+        .changing(Turn::Press, Some(show_id), &mut None, |_| {
+            api.offer.close();
+            Ok(Reply::Accepted)
+        })
+        .await;
+    closed.map_or(Reply::Stopping, replied)
 }
 
 /// The open song as the picture shows it: its place, and its Playhead from the engine state
@@ -2206,7 +2294,7 @@ async fn begin(
             Turn::Press,
             (!desk).then_some(show_id),
             &mut credit,
-            |sender| sender.begin_as(hand, command, shelf.fixtures()),
+            |sender| api.begun(sender.begin_as(hand, command, shelf.fixtures())),
         )
         .await
         .map_or(Edited::Stopped, Edited::from_result)
@@ -2357,7 +2445,7 @@ async fn edit(
                 let mut credit = Some(credit);
                 let admitted = api
                     .changing(Turn::Edit, Some(show_id), &mut credit, |sender| {
-                        sender.admit_as(hand, prepared)
+                        api.begun(sender.admit_as(hand, prepared))
                     })
                     .await;
                 if matches!(admitted, Some(Ok(Begun::Opening(_)))) {
@@ -2514,6 +2602,14 @@ impl Api {
         let _ = self.moments.send(moment);
     }
 
+    /// A start of a cue stack takes Play again from the desk, in the turn of the start.
+    fn begun(&self, begun: Result<Begun, Refusal>) -> Result<Begun, Refusal> {
+        if let Ok(Begun::Started { .. }) = begun {
+            self.offer.close();
+        }
+        begun
+    }
+
     async fn show_base(&self) -> Result<engine::ShowBase, show::Trouble> {
         let mut turn = self.turn(Turn::Edit).await;
         if !self.running() {
@@ -2544,6 +2640,7 @@ impl Api {
         let handoff = publisher.sender.publish_show(next)?;
         publisher.show_id = publisher.show_id.wrapping_add(1);
         self.songs.replace(Arc::clone(&songs));
+        self.offer.close();
         let saved = show::Kept::of_show(&publisher.sender, publisher.show_id, songs);
         self.patch.send_replace(saved.clone());
         self.revise(publisher, Some(credit));
@@ -2653,6 +2750,7 @@ fn picture(
         show,
         show_id: now.show_id,
         recent_files,
+        play_again: &now.finds.play_again(),
         universes: now.snapshot.universes(),
         frame: now.snapshot.bytes(),
         lights: &now
@@ -2849,6 +2947,7 @@ fn changed(
     let songs = (last.finds.songs != now.finds.songs).then(|| songs::views(&now.finds.songs.0));
     let open_song = Some(open_song_of(now.finds.open, &now.snapshot.performance()))
         .filter(|open| *open != open_song_of(last.finds.open, &last.snapshot.performance()));
+    let play_again = (last.finds.offer != now.finds.offer).then(|| now.finds.play_again());
     json(&Reply::Changed {
         state: now.snapshot.performance(),
         project: now.project,
@@ -2879,6 +2978,7 @@ fn changed(
         show,
         show_id: now.show_id,
         recent_files,
+        play_again: play_again.as_deref(),
         channels: &channels,
         frame: now.snapshot.bytes(),
         lights: &lights,

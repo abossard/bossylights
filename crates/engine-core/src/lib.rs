@@ -1274,6 +1274,12 @@ pub enum EngineCommand {
     },
     /// A tap, at the time the clock was settled to.
     Tap,
+    /// `play` starts with `cues`, one cue for each row of Go and Back, and not with Cue 1
+    /// (A 213). The front sends it with the `Start` of the play.
+    ShowCues {
+        play: PlayId,
+        cues: [u16; LEVELS],
+    },
     /// From this frame `play`, the show of the open song, samples at the Playhead
     /// (SONG-PLAY-RUN). The front sends it with the `Start` of the play.
     FollowPlayhead {
@@ -1539,6 +1545,11 @@ impl State {
             }
             .launch()
             .retempo(),
+            EngineCommand::ShowCues { play, cues } => {
+                let mut plays = state.plays;
+                plays.show_cues(play, cues);
+                State { plays, ..state }
+            }
             EngineCommand::FollowPlayhead { play } => {
                 let mut plays = state.plays;
                 plays.follow_playhead(play);

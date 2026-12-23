@@ -45,6 +45,10 @@ export interface Engine {
   jumpSong: (at: number) => Promise<Reply | undefined>;
   /** PERFORM: turns on or off. While it is on, the engine refuses Play, Pause and Jump. */
   performSong: (on: boolean) => Promise<Reply | undefined>;
+  /** Play again: the cue stacks that played before the engine ended start again. */
+  playAgain: () => Promise<Reply | undefined>;
+  /** The desk shows Play again no more, and nothing starts. */
+  closePlayAgain: () => Promise<Reply | undefined>;
   close: () => void;
 }
 
@@ -199,6 +203,8 @@ export function connectEngine(address: Address): Engine & { forShow: (id: number
     pauseSong: () => answered("PauseSong"),
     jumpSong: (at) => answered({ JumpSong: { at } }),
     performSong: (on) => answered({ PerformSong: { on } }),
+    playAgain: () => answered({ PlayAgain: { show_id } }),
+    closePlayAgain: () => answered({ ClosePlayAgain: { show_id } }),
     close: () => send("close"),
   });
   return { ...controls(), forShow: controls };

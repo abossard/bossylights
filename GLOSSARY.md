@@ -26,6 +26,7 @@ Product terms only. A term is here when the operator sees it in the UI. Each ter
 | Channel | One DMX value from 0 to 255 that a fixture reads. | Channel |
 | Channel group | A named set of channels that one fader controls. | Channel Group |
 | Chase timing | The setting of a cue stack that runs from cue to cue on time. | Chaser |
+| Close Play again | The button beside Play again that takes it away and starts nothing. | none |
 | Colour | The setting of a cue stack for the colour of its button or its fader, and of its mark in Running. The edge has this colour while the cue stack is off, and the control is filled with it while the cue stack runs. From Cue 1 is the first value: it gives the first colour of Cue 1 that gives light. A cue stack with no colour in Cue 1 has a plain edge and is filled with paper. The setting does not change the output. The Show file keeps it. | none |
 | Confirm | The button of the Update list. A press stores each held value of the programmer into its cue. | none |
 | Count | In the Load line: how many times a part ran. For the Playhead, it is the number of frames in which the Playhead ran. For the Audio hash, it is the number of audio hashes that the engine made. For the Link, it is the number of messages of VirtualDJ with a beat or a tempo that the engine used. | none |
@@ -37,6 +38,7 @@ Product terms only. A term is here when the operator sees it in the UI. Each ter
 | Default Fade out | The desk setting that gives the Fade out of each new cue stack. Its first value is 0 s. It shows with the Cue stack options, also while no cue stack is selected. | none |
 | Dimmer curve | The rule in the options of a fixture that changes its intensity before the DMX output: Linear or Square law. | Channel modifier |
 | DMX monitor | The view with the live value of each DMX channel. | DMX Monitor |
+| Engine | The part of Bossylights that plays the show and sends DMX. The app starts it, and starts it again when it ends by a fault. It runs on when the window closes. | none |
 | Execute | The view for the show: pages of buttons and faders that you arrange. | Virtual Console |
 | Fade | The time field of the programmer. It applies to Release and to each palette that you apply. | none |
 | Fade in | The time that a cue takes to reach its values. | Fade In |
@@ -102,6 +104,7 @@ Product terms only. A term is here when the operator sees it in the UI. Each ter
 | Pixel panel | A grid of RGB or RGBW pixels with columns and rows. | RGB Panel |
 | Pixels | The choice for the channels of one pixel: RGB or RGBW. It is beside Rows for Add pixel panel, and in Add output for a DDP output. | none |
 | Play | The button of the open song in the layout Song. A press runs the Playhead from its place on the time of the desk. The cue of the song at the Playhead plays. Play shows pressed while the Playhead runs. | Play |
+| Play again | The button in the line under the bar after the engine ended by a fault. It has the names of the cue stacks that played. A press starts them again with their active cue, the level of their fader and the Grand Master. The desk starts nothing without this press. The button goes when you start another cue stack or a song, when you change the show, and when you press Close Play again. | none |
 | Playback | A button or a fader in Execute that plays one cue stack. | Button, Slider |
 | Playhead | The place in the open song, as a time in minutes and seconds. It is at the start, 0:00, when a song opens. Play runs it and Pause holds it. Jump sets it to a time that you type. Only a time moves it: the time of the desk, or a time that you type. A beat or a bar does not move it. The part Open song also shows the Bar . Beat of the beat grid at the Playhead, beside the time and not in it: the time stays first. | Cursor |
 | Press | The setting of a button for what a press on it does: Hybrid, Toggle or Flash. | On button press |
@@ -125,6 +128,8 @@ Product terms only. A term is here when the operator sees it in the UI. Each ter
 | RGBW | Pixels with 4 channels each: red, green, blue and white. | RGBW |
 | Running | The list of all cue stacks that play now, or that wait for their beat or their bar. | none |
 | Show file | The file that holds one show: patch, cues, cue stacks, Execute and outputs. | Workspace |
+| Show the desk again | The only button on the page after the desk stopped again after each start. A press loads the desk one time. The output continues. | none |
+| Show view again | The button in a view that stopped by a fault. A press shows the view again. The other views and the output work all the time. | none |
 | Solo group | A set of cue stacks. When one cue stack of the set starts, the others stop. | Solo Frame |
 | Song | One audio file that the desk knows. Its title is the title in its tag, or the name of its file when the tag has no title. Its length shows in minutes and seconds, for example 5:30. | Audio |
 | Song list | The view with all songs of the desk. Add songs with Add folder. The show file keeps the list. | none |

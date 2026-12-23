@@ -5,7 +5,9 @@ use crate::blackout::{self, Blackout};
 use crate::grabs::{Change as GrabSet, Changes, Grabs, InFlight};
 use crate::lane::Lane;
 use crate::*;
-use engine_core::{ButtonDown, ButtonUp, CueRow, LONG_PRESS, PageSize, RecordOption, Transport};
+use engine_core::{
+    ButtonDown, ButtonUp, CueRow, LEVELS, LONG_PRESS, PageSize, RecordOption, Transport,
+};
 use looks::Plan;
 use rig::{FieldPlan, PatchEffect, Whole};
 
@@ -1175,7 +1177,8 @@ struct Live {
     /// The play is in its Fade out: the front stopped it, or the tick ended its cues
     /// (A 52). For a press it does not run (A 40).
     fading: bool,
-    /// Record started the play: its work goes first into the part of Record (RECORD-ROOM).
+    /// The work of the play goes first into the part of Record (RECORD-ROOM): Record started
+    /// it, or Play again had no other room for it.
     recorded: bool,
     current: Version,
     /// A once-use can finish just before a pending plan swap. The tick publishes
@@ -1908,20 +1911,41 @@ impl Sender {
         Ok(begun)
     }
 
-    /// Starts the play of `look` at `priority` with `plan`: with no Fade in when `at_once`,
-    /// and with `level` of the intensity of its cue. With `long_press`, its Fade in ends at
-    /// that time unless the press that started it comes up before (A 42). Each other cue
-    /// stack of its solo group that runs stops in the same frame, as Stop stops it (A 48).
-    /// The programmer lets go of `released` in the chunk of the start ([`Sender::push_all`]):
-    /// Record started the play.
+    /// [`Self::start_at`] Cue 1 of each cue stack.
     fn start(
         &mut self,
         (source, priority): (Source, PriorityLevel),
-        (when, at_once, level): (When, bool, u8),
+        timing: (When, bool, u8),
         usage: Use,
         plan: Arc<Plan>,
         long_press: Option<Duration>,
         released: &[LightRun],
+    ) -> Result<PlayId, Refusal> {
+        self.start_at(
+            (source, priority, [0; LEVELS]),
+            timing,
+            usage,
+            plan,
+            long_press,
+            (!released.is_empty()).then_some(released),
+        )
+    }
+
+    /// Starts the play of `look` at `priority` with `plan`: with no Fade in when `at_once`,
+    /// and with `level` of the intensity of its cue. With `long_press`, its Fade in ends at
+    /// that time unless the press that started it comes up before (A 42). Each other cue
+    /// stack of its solo group that runs stops in the same frame, as Stop stops it (A 48).
+    /// With `record`, the work of the play goes into the part of Record, and the programmer
+    /// lets go of these lights in the chunk of the start ([`Sender::push_all`]). Each row of
+    /// Go and Back starts with its cue of `cues`, counted from 0, in the frame of the start.
+    fn start_at(
+        &mut self,
+        (source, priority, cues): (Source, PriorityLevel, [u16; LEVELS]),
+        (when, at_once, level): (When, bool, u8),
+        usage: Use,
+        plan: Arc<Plan>,
+        long_press: Option<Duration>,
+        record: Option<&[LightRun]>,
     ) -> Result<PlayId, Refusal> {
         // No play has generation zero. The `Shared::ended` of each slot starts at zero.
         let held = self
@@ -1933,7 +1957,7 @@ impl Sender {
         self.check_work(
             self.playing_work() + looks::play_work(plan.work()),
             0,
-            released,
+            record.is_some(),
         )?;
         let bytes = plan.bytes() as u64;
         self.check_plan_bytes(bytes)?;
@@ -1954,6 +1978,9 @@ impl Sender {
             level,
         };
         let mut commands = vec![(start, Brings::Plan(version.clone()))];
+        if cues != [0; LEVELS] {
+            commands.push((EngineCommand::ShowCues { play, cues }, Brings::Nothing));
+        }
         // the show of a song starts with Play: from this frame it samples at the Playhead,
         // which runs (SONG-PLAY-RUN)
         if let Source::Song(_) = source {
@@ -1977,7 +2004,7 @@ impl Sender {
             };
             (command, Brings::Nothing)
         }));
-        self.push_all(commands, released)?;
+        self.push_all(commands, record.unwrap_or_default())?;
         if !waits {
             for stop in solo {
                 self.stopped(stop);
@@ -1996,7 +2023,7 @@ impl Sender {
                     source,
                     hold,
                     fading: false,
-                    recorded: !released.is_empty(),
+                    recorded: record.is_some(),
                     current: version,
                     earlier: None,
                 });
@@ -2203,6 +2230,53 @@ impl Sender {
                 .map(drop),
             None => self.push(EngineCommand::Transport(Transport::Play), Brings::Nothing),
         }
+    }
+
+    /// Play again (A 213): the Grand Master takes `master`, then each cue stack of `stacks`
+    /// starts now, in their order: with the level of its fader and with the cue of each row of
+    /// Go and Back, counted from 0. Its cue has its Fade in, as after a press on its button. A
+    /// cue stack that the show does not have starts nothing. All of them had room before the
+    /// end, the plays of Record too: what does not fit in the [`play_room`] of the rig goes into
+    /// the part of Record. Refused, nothing changes.
+    pub fn play_again(
+        &mut self,
+        master: u8,
+        stacks: impl IntoIterator<Item = (u16, u8, [u16; LEVELS])>,
+    ) -> Result<(), Refusal> {
+        require_tick(&self.shared.life)?;
+        self.reap();
+        let starts: Vec<_> = stacks
+            .into_iter()
+            .filter_map(|(look, level, cues)| {
+                Some((look, level, cues, self.looks.plan(look).ok()?))
+            })
+            .collect();
+        // All the checks of the starts come first, so no start after them is refused.
+        if self.plays.iter().filter(|live| live.is_none()).count() < starts.len() {
+            return Err(Refusal::PlayFull);
+        }
+        let (work, bytes) = starts.iter().fold((0, 0), |(work, bytes), (.., plan)| {
+            let booked = looks::play_work(plan.work());
+            (work + booked, bytes + plan.bytes() as u64)
+        });
+        self.check_work(self.playing_work() + work, 0, true)?;
+        self.check_plan_bytes(bytes)?;
+        // The Grand Master, then for each cue stack its start, its cues and a stop in its solo group.
+        self.room(1 + 3 * starts.len(), starts.len())?;
+        self.push(EngineCommand::Master { level: master }, Brings::Nothing)?;
+        for (look, level, cues, plan) in starts {
+            let work = self.playing_work() + looks::play_work(plan.work());
+            let record = self.check_work(work, 0, false).is_err();
+            self.start_at(
+                (Source::Look(look), self.looks.priority(look), cues),
+                (When::Now, false, level),
+                Use::default(),
+                plan,
+                None,
+                record.then_some(&[][..]),
+            )?;
+        }
+        Ok(())
     }
 
     /// Pause in the transport of the layout Song (SONG-PLAY-RUN, A 168): the Playhead of the
@@ -2454,16 +2528,16 @@ impl Sender {
     /// Checks the work of a command: the plays book `playing` after it, and the lights it
     /// changes `extra_lights` more. A command that adds play work keeps the plays of the
     /// wake in the [`play_room`] of the rig and a part of its [`record_room`]: all of it
-    /// for Record, which lets go of `released` in the programmer, else only the part that
-    /// the plays of Record use. So the plays never take the reserve of the programmer and
-    /// a palette store, and the cue stacks leave the record room to Record (RECORD-ROOM).
+    /// for a start in the part of Record (`record`), else only the part that the plays of
+    /// Record use. So the plays never take the reserve of the programmer and a palette
+    /// store, and the cue stacks leave the record room to Record (RECORD-ROOM).
     /// Even a full set of plans leaves room to write one light property, end its grab and
     /// release it.
     fn check_work(
         &self,
         mut playing: usize,
         extra_lights: usize,
-        released: &[LightRun],
+        record: bool,
     ) -> Result<(), Refusal> {
         let adds = playing > self.playing_work();
         let mut lights = self.grabs.reserved() + extra_lights;
@@ -2474,10 +2548,10 @@ impl Sender {
             }
         }
         let rig = self.patch.patched_lights();
-        let records = if released.is_empty() {
-            self.record_work().min(record_room(rig))
-        } else {
+        let records = if record {
             record_room(rig)
+        } else {
+            self.record_work().min(record_room(rig))
         };
         if adds && playing > play_room(rig) + records {
             return Err(Refusal::WorkLimit);
@@ -2745,7 +2819,7 @@ impl Sender {
             }
         }
         if !changed.is_empty() || book > 0 {
-            self.check_work(playing, book, released)?;
+            self.check_work(playing, book, !released.is_empty())?;
             self.check_plan_bytes(bytes)?;
         }
         let at = self.clock.now();
@@ -2858,7 +2932,7 @@ impl Sender {
             return Ok(());
         }
         if check {
-            self.check_work(self.playing_work(), visits, &[])?;
+            self.check_work(self.playing_work(), visits, false)?;
         }
         let chunk = self.commands.write_chunk_uninit(1, &self.shared.life)?;
         let sets: Changes = make(&mut self.grabs).into();
@@ -3400,6 +3474,7 @@ impl Sender {
             | EngineCommand::StopOnLaunch { .. }
             | EngineCommand::Settle { .. }
             | EngineCommand::Tap
+            | EngineCommand::ShowCues { .. }
             | EngineCommand::FollowPlayhead { .. }
             | EngineCommand::Transport(_)
             | EngineCommand::ReleaseTempo

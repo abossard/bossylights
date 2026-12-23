@@ -1,4 +1,4 @@
-import { createEffect, createMemo, createSignal, For, Index, on, onCleanup, Show, untrack, type JSX } from "solid-js";
+import { createEffect, createMemo, createSignal, ErrorBoundary, For, Index, on, onCleanup, onMount, Show, untrack, type JSX } from "solid-js";
 import { Portal, render } from "solid-js/web";
 import { createArrangement, createLayoutStore, createUndo, FreeCells, LayoutOptions, ToolLine } from "./Arrange";
 import { Bar, ShowButtons } from "./Bar";
@@ -12,6 +12,8 @@ import { blackoutOn, PlaybackControls, Unread } from "./PlaybackControls";
 import { NONE, Programmer } from "./Programmer";
 import { ShowFileControls } from "./ShowFileControls";
 import { SongList } from "./SongList";
+import { createStay, type Place, type Stay } from "./stay";
+import type { Address } from "./connection";
 import { connectEngine, engineAddress, type Engine } from "./engine";
 import type { ChannelNumbers, Color, OutputKind, Reply, StoredLayout, View } from "./engine-api";
 import { Button, Cover, Field, named, offWith, Picker, ViewHead } from "./kit/index";
@@ -76,6 +78,8 @@ function Outputs(props: { engine: Engine; visible: boolean; shows: (cells: Reado
     const open = debug();
     props.shows(lines().flatMap((line) => (open.has(line.output) ? [open.get(line.output)?.frame] : [])));
   });
+  // After a fault in the view, the status line waits for no debug cell.
+  onCleanup(() => props.shows([]));
   return (
     <ul class="outputs" data-testid="outputs">
       <Index each={lines()}>
@@ -173,6 +177,16 @@ function AddOutput(props: { engine: Engine }) {
   );
 }
 
+/** A view with a fault: the fault stays in its region, and the other views work (A 216). `again` draws the view new. */
+function ViewFault(props: { view: View; again: () => void }) {
+  return (
+    <section class="view-fault" aria-label={props.view}>
+      <p class="refusal" role="alert">This view stopped. The other views and the output work.</p>
+      <Button label="Show view again" onPress={props.again} />
+    </section>
+  );
+}
+
 /**
  * The desk is a frame in the window (A 66): the layout fills the window above the bar and the line under it, and the page does not scroll.
  * The desk draws each layout from its data: its columns, its rows and one region for each view (A 78).
@@ -180,8 +194,9 @@ function AddOutput(props: { engine: Engine }) {
  * One fixed region at the right edge of the desk shows the options of the tool that is on, and the lists and the controls of the tempo of Execute, in each layout. The grid gets narrower while it shows (A 70, A 80, A 243).
  * While Arrange is on, a cover on each view takes the press, a button on each free cell takes the press, and the region at the right edge shows the Layout options (A 82, A 83).
  * The edge of the desk shows the tool that is on, and Blackout over it (A 108).
+ * `before` is the place of the operator before a fault: the desk shows it again (A 217).
  */
-function createDesk(engine: Engine) {
+function createDesk(engine: Engine, before: Place | undefined) {
   /** The selection of the programmer. Record in the options of a cue stack clears it too. */
   const [selection, setSelection] = createSignal(NONE);
   /** The Fade of the programmer: the Programmer sets it, and Release in the bar uses it. */
@@ -189,6 +204,8 @@ function createDesk(engine: Engine) {
   /** The channel that the operator selected on the universe grid of the Patch. The Why view shows it in each layout that shows Why (A 105). */
   const channel = createSignal<ChannelNumbers>();
   const layout = createSignal("Show");
+  /** The page of Execute that shows. */
+  const page = createSignal(before?.page ?? 1);
   /** The layouts that the operator stored. The list changes only when the looks change, not at each frame. */
   const stored = createMemo(() => engine.picture()?.layouts ?? []);
   /** The layout that shows with the sizes that the operator gave its views with Arrange. A press on a layout button shows the layout as the show file holds it again (A 72, A 86). */
@@ -219,6 +236,11 @@ function createDesk(engine: Engine) {
     store.clear();
     undo.clear();
   };
+  /** The first picture has the stored layouts: the layout from before a fault shows again, when the show has it. */
+  const drawn = createMemo(() => engine.picture() !== undefined);
+  createEffect(on(drawn, (has) => {
+    if (has && before && layoutsOf(stored()).some((each) => each.name === before.layout)) show(before.layout);
+  }));
   /** A press on a layout button. A change that is not stored goes, so Undo keeps it (A 92). */
   const press = (name: string) => {
     if (changedOf(edited(), held())) undo.keep();
@@ -262,7 +284,12 @@ function createDesk(engine: Engine) {
         <Show when={region() && !isStrip(region())}>
           <ViewHead name={props.view} />
         </Show>
-        {props.children}
+        <ErrorBoundary fallback={(error, reset) => {
+          console.error(error);
+          return <ViewFault view={props.view} again={reset} />;
+        }}>
+          {props.children}
+        </ErrorBoundary>
         <Show when={arranging() && region()}>
           {(at) => <Cover name={props.view} columns={at()[2]} rows={at()[3]} selected={arrangement.view() === props.view} onPress={() => arrangement.select(props.view)} />}
         </Show>
@@ -272,6 +299,7 @@ function createDesk(engine: Engine) {
   return {
     edge,
     frame,
+    place: () => ({ layout: layout[0](), page: page[0]() }),
     views: (
       <div class="desk">
         <div class="layout" data-testid="layout" style={{ "--columns": shown()?.columns, "--rows": shown()?.rows }}>
@@ -279,7 +307,7 @@ function createDesk(engine: Engine) {
             <PlaybackControls engine={engine} />
           </Pane>
           <Pane view="Execute">
-            <Execute engine={engine} mode={tool} fade={fade[0]} optionsIn={options} needsOptions={setExecuteOptions} clearSelection={() => setSelection(NONE)} />
+            <Execute engine={engine} mode={tool} page={page} fade={fade[0]} optionsIn={options} needsOptions={setExecuteOptions} clearSelection={() => setSelection(NONE)} />
           </Pane>
           <Pane view="Running">
             <Running engine={engine} />
@@ -326,13 +354,27 @@ function createDesk(engine: Engine) {
   };
 }
 
+/** The shell starts the engine no more: it gives the page the event `bossylights-engine-gone`, again and again. True from the event until an engine answers. */
+function createEngineGone(engine: Engine) {
+  const [gone, setGone] = createSignal(false);
+  const tell = () => setGone(!engine.ready());
+  onMount(() => window.addEventListener("bossylights-engine-gone", tell));
+  onCleanup(() => window.removeEventListener("bossylights-engine-gone", tell));
+  createEffect(() => engine.ready() && setGone(false));
+  return gone;
+}
+
 /** Keep Blackout and the Grand Master on the same connection. Replace only the show controls. */
-function App() {
-  const address = engineAddress();
-  const engine = connectEngine(address);
+function App(props: { address: Address; stay: Stay }) {
+  const engine = connectEngine(props.address);
   onCleanup(engine.close);
+  const gone = createEngineGone(engine);
   const show = createMemo(() => engine.picture()?.show_id ?? 0);
-  const desk = createMemo(on(show, (id) => createDesk(engine.forShow(id))));
+  const desk = createMemo(on(show, (id) => createDesk(engine.forShow(id), props.stay.place(id))));
+  const drawn = createMemo(() => engine.picture() !== undefined);
+  createEffect(() => {
+    if (drawn()) props.stay.keep({ show_id: show(), ...desk().place() });
+  });
   return (
     <main data-edge={desk().edge()}>
       {desk().views}
@@ -343,11 +385,40 @@ function App() {
           {engine.connection()}
         </p>
         <p class="label" data-testid="engine">
-          {"url" in address ? `engine on ${address.url.host}` : `not an engine address: ${address.unusable}`}
+          {"url" in props.address ? `engine on ${props.address.url.host}` : `not an engine address: ${props.address.unusable}`}
         </p>
+        <Show when={gone()}>
+          <p class="refusal" role="alert">The engine does not start. Quit Bossylights, then open it again.</p>
+        </Show>
       </footer>
     </main>
   );
 }
 
-render(() => <App />, document.getElementById("root")!);
+/** The page after a fault outside the views, when the desk loads itself no more (A 218). */
+function DeskFault(props: { again: () => void }) {
+  return (
+    <main class="desk-fault">
+      <p class="refusal" role="alert">The desk stopped again after each start. The output continues.</p>
+      <Button label="Show the desk again" onPress={props.again} />
+    </main>
+  );
+}
+
+/** The desk. After a fault outside the views it loads itself again, and after some faults in a row it shows the fault. */
+function Page() {
+  const address = engineAddress();
+  const stay = createStay("url" in address ? address.url.href : address.unusable);
+  const fault = () => <DeskFault again={stay.again} />;
+  if (stay.stopped) return fault();
+  return (
+    <ErrorBoundary fallback={(error) => {
+      console.error(error);
+      return stay.loadAfterFault() ? undefined : fault();
+    }}>
+      <App address={address} stay={stay} />
+    </ErrorBoundary>
+  );
+}
+
+render(() => <Page />, document.getElementById("root")!);

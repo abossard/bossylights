@@ -1,0 +1,100 @@
+// The steps of the operator with the cue stacks of the desk, for the workflow of the show file (`workflows/show-file.spec.ts`) and for the real app (`shell.spec.ts`).
+import { expect, type Locator, type Page } from "@playwright/test";
+import { readFileSync } from "node:fs";
+import { barOf, type Layout, useLayout } from "./layout";
+import { afterFile } from "./settled";
+
+const region = (page: Page) => page.getByRole("region", { name: "Execute", exact: true });
+
+/** The grid of Execute. */
+export const execute = (page: Page) => region(page).getByRole("grid");
+
+/** The button of Cue stack `id` in Execute. */
+export const stack = (page: Page, id: number) => execute(page).getByRole("button", { name: new RegExp(`^Cue stack ${id}\\b`) });
+
+/** The tabs of the pages of Execute. */
+const tabs = (page: Page) => region(page).getByRole("tablist", { name: "Page", exact: true });
+
+/** Shows the page `name` of Execute. */
+export async function showTab(page: Page, name: string) {
+  const tab = tabs(page).getByRole("tab", { name, exact: true });
+  await tab.click();
+  await expect(tab).toHaveAttribute("aria-selected", "true");
+}
+
+/** Adds Page 2 to Execute: it shows. Then the desk shows the layout Stage. */
+export async function showStagePage2(page: Page) {
+  await useLayout(page, "Show");
+  await region(page).getByRole("button", { name: "Add page", exact: true }).click();
+  await useLayout(page, "Stage");
+  await expectPlace(page, "Stage", "Page 2");
+}
+
+/** The desk shows the layout `layout` and the page `name` of Execute. */
+export async function expectPlace(page: Page, layout: Layout, name: string) {
+  await expect(barOf(page).getByRole("group", { name: "Layouts", exact: true }).locator('[aria-pressed="true"]')).toHaveText(layout);
+  await expect(tabs(page).locator('[aria-selected="true"]')).toHaveText(name);
+}
+
+/** The cue stacks that play, in Running. */
+export const playing = (page: Page) => page.getByRole("region", { name: "Running", exact: true }).getByRole("listitem");
+
+/** The button with the names of the cue stacks that played before the engine ended. */
+export const playAgain = (page: Page) => page.getByRole("button", { name: /^Play again/ });
+
+/** Moves a fader to `percent`: End, then PageDown in steps of 10. Each step waits for the value that the engine holds. */
+export async function faderTo(fader: Locator, percent: number) {
+  await fader.press("End");
+  await expect(fader).toHaveAttribute("aria-valuenow", "100");
+  for (let at = 90; at >= percent; at -= 10) {
+    await fader.press("PageDown");
+    await expect(fader).toHaveAttribute("aria-valuenow", String(at));
+  }
+}
+
+/** Sets the intensity of `fixture` in the programmer. */
+async function program(page: Page, fixture: string, percent: number) {
+  await useLayout(page, "Programmer");
+  const programmer = page.getByRole("region", { name: "Programmer", exact: true });
+  await programmer.getByRole("group", { name: "Fixtures", exact: true }).getByRole("button", { name: fixture, exact: true }).click();
+  await faderTo(programmer.getByRole("slider", { name: "Intensity", exact: true }), percent);
+  return programmer;
+}
+
+/** Records the intensity of `fixture` as the new Cue stack `id`. It starts, and the show file `file` holds it. */
+export async function record(page: Page, file: string, fixture: string, percent: number, id: number) {
+  const programmer = await program(page, fixture, percent);
+  await programmer.getByRole("button", { name: "Record", exact: true }).click();
+  await useLayout(page, "Show");
+  await expect(stack(page, id)).toHaveAttribute("aria-pressed", "true");
+  await afterFile(file, () => readFileSync(file, "utf8")).toContain(`"Cue stack ${id}"`);
+}
+
+/** Opens the options of Cue stack `id`, makes a change there, and closes them. The cue stack does not start or stop. */
+export async function inOptions(page: Page, id: number, change: (options: Locator) => Promise<void>) {
+  await useLayout(page, "Show");
+  const tool = region(page).getByRole("button", { name: "Cue stack options", exact: true });
+  await tool.click();
+  await stack(page, id).click();
+  await change(page.getByRole("region", { name: `Options of Cue stack ${id}`, exact: true }));
+  await tool.click();
+  await expect(tool).toHaveAttribute("aria-pressed", "false");
+}
+
+/** Records the intensity of `fixture` as Cue 2 of Cue stack `id`, in its options. */
+export async function recordCue2(page: Page, fixture: string, percent: number, id: number) {
+  await program(page, fixture, percent);
+  await inOptions(page, id, async (options) => {
+    await options.getByRole("button", { name: "Record", exact: true }).click();
+    await expect(options.getByRole("group", { name: "Cue 2", exact: true })).toHaveCount(1);
+  });
+}
+
+/** Presses the button of Cue stack `id`: it starts, or it stops. */
+export async function toggle(page: Page, id: number, on: boolean) {
+  await useLayout(page, "Show");
+  const button = stack(page, id);
+  await expect(button).toHaveAttribute("aria-pressed", String(!on));
+  await button.click();
+  await expect(button).toHaveAttribute("aria-pressed", String(on));
+}

@@ -11,7 +11,7 @@ publish = false
 # docs/coding.md: rule 3 (state machines) and rule 6 (errors). Every package uses these.
 # The core crates add unwrap_used, expect_used, panic and indexing_slicing in their lib.rs.
 [workspace.lints.rust]
-unsafe_code = "deny" # each crate root forbids it; only rt-thread and the allocation guard test may expect it
+unsafe_code = "deny" # each crate root forbids it; only rt-thread, the test window of the shell (debug builds) and the allocation guard test may expect it
 
 [workspace.lints.clippy]
 struct_excessive_bools = "deny"

@@ -1,12 +1,13 @@
-import type { Page } from "@playwright/test";
-import { mkdirSync, readFileSync, symlinkSync, writeFileSync } from "node:fs";
-import { basename, join, resolve } from "node:path";
-import { framePeriod, query, sent } from "../api";
+import type { Locator, Page } from "@playwright/test";
+import { mkdirSync, readdirSync, readFileSync, symlinkSync, writeFileSync } from "node:fs";
+import { basename, dirname, join, resolve } from "node:path";
+import { framePeriod, query, request, sent } from "../api";
+import { execute, expectPlace, faderTo, inOptions, playAgain, playing, record, recordCue2, showStagePage2, showTab, toggle } from "../cue-stacks";
 import type { DdpDevice } from "../ddp";
 import { expectShown } from "../delta";
 import { expect, GARAGE, start, test as base } from "../engine";
-import { barOf, useLayout } from "../layout";
-import { afterEngine, afterFile, afterFrames, settled } from "../settled";
+import { barOf, LAYOUTS, toolsOf, useLayout } from "../layout";
+import { afterEngine, afterFile, afterFolder, afterFrames, settled, untilPage } from "../settled";
 
 const garage: {
   patch: { mode: string; at: { universe: number; address: number } }[];
@@ -25,8 +26,11 @@ function garageLibrary(folder: string) {
   }
 }
 
+/** How the engine ends: by force, as after a crash, or with the request Stop, as after a normal quit. */
+type End = "force" | "Stop";
+
 /** As in the app, the engine gets only its locator at each start. The UI and the step report use the same address again. */
-const test = base.extend<{ desk: { address: string; restart: () => Promise<void> } }>({
+const test = base.extend<{ desk: { address: string; restart: (end?: End) => Promise<void> } }>({
   desk: async ({ program, adapters, network, clockMode, os2lName, show }, use, info) => {
     const locator = info.outputPath("show-location");
     const fixtures = info.outputPath("fixtures");
@@ -36,8 +40,11 @@ const test = base.extend<{ desk: { address: string; restart: () => Promise<void>
     let running = await launch();
     await use({
       address: running.address,
-      restart: async () => {
-        await running.stop();
+      restart: async (end = "force") => {
+        if (end === "Stop") {
+          expect(await request(running.address, "Stop")).toBe("Stopping");
+          await running.ended;
+        } else await running.stop();
         running = await launch(running.address);
       },
     });
@@ -48,8 +55,6 @@ const test = base.extend<{ desk: { address: string; restart: () => Promise<void>
 
 const showFile = (page: Page) => page.getByRole("region", { name: "Show file", exact: true });
 const outputs = (page: Page) => page.getByTestId("outputs").getByRole("listitem");
-const execute = (page: Page) => page.getByRole("region", { name: "Execute", exact: true }).getByRole("grid");
-const stack = (page: Page, id: number) => execute(page).getByRole("button", { name: new RegExp(`^Cue stack ${id}\\b`) });
 
 /** The pixels of one LED Matrix line of the garage rig (Q58). */
 const PIXELS = 80;
@@ -148,28 +153,6 @@ async function levels(page: Page, engine: string, address: string, mover: number
 }
 
 const contents = (file: string) => readFileSync(file, "utf8");
-
-async function record(page: Page, file: string, fixture: string, percent: 50 | 100, id: number) {
-  await useLayout(page, "Programmer");
-  const programmer = page.getByRole("region", { name: "Programmer", exact: true });
-  await programmer.getByRole("group", { name: "Fixtures", exact: true }).getByRole("button", { name: fixture, exact: true }).click();
-  const intensity = programmer.getByRole("slider", { name: "Intensity", exact: true });
-  await intensity.press("End");
-  for (let at = 100; at > percent; at -= 10) await intensity.press("PageDown");
-  await expect(intensity).toHaveAttribute("aria-valuenow", String(percent));
-  await programmer.getByRole("button", { name: "Record", exact: true }).click();
-  await useLayout(page, "Show");
-  await expect(stack(page, id)).toHaveAttribute("aria-pressed", "true");
-  await afterFile(file, () => contents(file)).toContain(`"Cue stack ${id}"`);
-}
-
-async function toggle(page: Page, id: number, on: boolean) {
-  await useLayout(page, "Show");
-  const button = stack(page, id);
-  await expect(button).toHaveAttribute("aria-pressed", String(!on));
-  await button.click();
-  await expect(button).toHaveAttribute("aria-pressed", String(on));
-}
 
 async function choose(page: Page, action: "New" | "Open", file: string) {
   await useLayout(page, "Outputs");
@@ -275,4 +258,221 @@ test("New keeps the previous show. Open and Recent files change the show. Each c
   await levels(page, engine, party, 0, 0);
   await toggle(page, 2, true);
   await levels(page, engine, party, 128, 0);
+});
+
+/** The window of the app as it opens (`shell/src/main.rs`). */
+const APP_WINDOW = { width: 640, height: 420 };
+
+/** The page tries to connect again after this time (`ui/src/engine.ts`). */
+const RETRY_MS = 1000;
+/** Cue 2 of Cue stack 1 with the Mover at 50%, and Slow blue with its fader at 50%. The Grand Master is at 80%. */
+const [MOVER, BLUE] = [102, 102];
+
+test("Play again gives the DMX values from before a forced end, and the desk starts nothing without it. A start, Close, a change of show and a normal Stop leave nothing to play again. The desk shows the same layout and page of Execute after a forced end", { tag: ["@STAY-LIVE", "@PLAY-AGAIN", "@PAGE-RETURN"] }, async ({ page, engine, desk, clock, clockMode, network, frames, show }) => {
+  const device = (await network.plug("Garage")).address;
+  const folder = dirname(show);
+  const status = page.getByTestId("status");
+  const again = playAgain(page);
+  const master = barOf(page).getByRole("slider", { name: "Grand Master", exact: true });
+  const blue = execute(page).getByRole("slider", { name: "Slow blue", exact: true });
+  const cell = execute(page).getByRole("gridcell").filter({ has: page.getByRole("button", { name: /^Cue stack 1\b/ }) });
+
+  /** The engine ends and starts again, with no press. The page stays open and connects again by itself. */
+  const restart = async (end?: End) => {
+    // More frames than the next engine has at its start: a lower number on the page is the picture of the next engine.
+    await clock.advance(RETRY_MS);
+    await settled(page);
+    const last = Number(await status.getAttribute("data-frame"));
+    await desk.restart(end);
+    if (clockMode === "virtual") {
+      await expect(status).toHaveText("disconnected");
+      await page.clock.runFor(RETRY_MS);
+    }
+    await untilPage(page, async () => Number(await status.getAttribute("data-frame")) < last);
+    await settled(page);
+  };
+  const expectLevels = (mover: number, uv: number) => levels(page, engine, device, mover, uv);
+  const expectPlaying = async (names: string[]) => {
+    await useLayout(page, "Show");
+    await expect(playing(page)).toHaveCount(names.length);
+    for (const name of names) await expect(playing(page).filter({ hasText: name })).toHaveCount(1);
+  };
+  /** What plays is in its file beside the show: a forced end after this keeps it. */
+  const plays = (stacks: Array<{ look: number; level: number; cues: number[] }>, level: number) =>
+    afterFile(`${show}.playing`, () => JSON.parse(contents(`${show}.playing`))).toEqual({ stacks, master: level });
+  /**
+   * The place of each control in the bar and in the line under it, without the 2 buttons of Play again: in the window of the test and in the window of the app.
+   * While Play again shows, its 2 buttons are in the window in full, and it is as wide as its close button or wider.
+   */
+  const places = async () => {
+    const now = page.viewportSize()!;
+    const found: Record<string, string[]> = {};
+    for (const size of [APP_WINDOW, now]) {
+      await page.setViewportSize(size);
+      const buttons = await toolsOf(page).getByRole("button", { name: /Play again/ }).all();
+      for (const button of buttons) await expect(button, `${size.width} x ${size.height}`).toBeInViewport({ ratio: 1 });
+      const [play, close] = await Promise.all(buttons.map(async (button) => (await button.boundingBox())!.width));
+      if (close) expect(play, `the width of Play again at ${size.width} x ${size.height}`).toBeGreaterThanOrEqual(close);
+      found[`${size.width} x ${size.height}`] = await barOf(page).or(toolsOf(page)).locator('button, [role="slider"]').evaluateAll((controls) =>
+        controls
+          .map((control) => ({ name: control.getAttribute("aria-label") ?? control.textContent, at: control.getBoundingClientRect() }))
+          .filter(({ name }) => !name?.includes("Play again"))
+          .map(({ name, at }) => `${name}: ${[at.left, at.top, at.right, at.bottom].map(Math.round).join(", ")}`),
+      );
+    }
+    return found;
+  };
+  const nothingToPlay = async () => {
+    await expect(again).toHaveCount(0);
+    await afterFolder(folder, () => readdirSync(folder).filter((name) => name.endsWith(".playing"))).toEqual([]);
+  };
+  const pick = async (options: Locator, setting: string, value: string) => {
+    const choice = options.getByRole("radiogroup", { name: setting, exact: true }).getByRole("radio", { name: value, exact: true });
+    await choice.click();
+    await expect(choice).toHaveAttribute("aria-checked", "true");
+  };
+
+  // Cue stack 1 has 2 cues with Cue timing. Cue stack 2 has a fader and the name Slow blue. The show file holds the last change.
+  await page.goto(`/?engine=ws://${engine}/api`);
+  await expect(status).toHaveText("connected");
+  await addOutput(page, device);
+  await record(page, show, "Mover", 100, 1);
+  await toggle(page, 1, false);
+  await recordCue2(page, "Mover", 50, 1);
+  await inOptions(page, 1, (options) => pick(options, "Timing", "Cue timing"));
+  await record(page, show, "UV wash", 100, 2);
+  await toggle(page, 2, false);
+  await inOptions(page, 2, async (options) => {
+    await pick(options, "Playback", "Fader");
+    const name = options.getByLabel("Name", { exact: true });
+    await name.fill("Slow blue");
+    await name.press("Enter");
+    await expect(blue).toHaveCount(1);
+  });
+  await afterFile(show, () => contents(show)).toContain('"Slow blue"');
+  await expectLevels(0, 0);
+
+  /** The order of the starts: Slow blue, then Cue stack 1. */
+  const bothPlay = () => plays([{ look: 2, level: 128, cues: [] }, { look: 1, level: 255, cues: [2] }], 204);
+  await test.step("Slow blue plays at 50%, then Cue stack 1 plays Cue 2, with the Grand Master at 80%", async () => {
+    await useLayout(page, "Show");
+    await faderTo(blue, 50);
+    await toggle(page, 1, true);
+    await cell.getByRole("button", { name: "Go", exact: true }).click();
+    await expect(cell.getByRole("group", { name: "Active cue", exact: true })).toHaveText("Cue 2");
+    await faderTo(master, 80);
+    await expectLevels(MOVER, BLUE);
+    await bothPlay();
+  });
+
+  const both = "Play again: Slow blue, Cue stack 1";
+  await test.step("The engine ends by force 2 times with no press between: the output is at rest, and the names stay", async () => {
+    for (const end of ["first", "second"]) {
+      await restart();
+      await expectLevels(0, 0);
+      await expect(again, `after the ${end} end`).toHaveCount(1);
+      await expect(again).toHaveText(both);
+    }
+    await expect(master).toHaveAttribute("aria-valuenow", "100");
+    for (const layout of LAYOUTS) {
+      await useLayout(page, layout);
+      await expect(again).toHaveAccessibleName(both);
+    }
+    await expectPlaying([]);
+  });
+
+  await test.step("One press on Play again gives the values from before", async () => {
+    await clock.now();
+    const before = frames().length;
+    // The operator presses two times. The button goes after the first press, and the second press takes no tool that is there then.
+    const { x, y, width, height } = (await again.boundingBox())!;
+    const middle = [x + width / 2, y + height / 2] as const;
+    await page.mouse.click(...middle);
+    await expect(again).toHaveCount(0);
+    await page.mouse.click(...middle);
+    await settled(page);
+    for (const tool of ["Arrange", "Lock"]) await expect(toolsOf(page).getByRole("button", { name: tool, exact: true })).toHaveAttribute("aria-pressed", "false");
+    await expectLevels(MOVER, BLUE);
+    // Each light goes from rest to its value from before: no frame has Cue 1, or a value without the fader or the Grand Master.
+    await clock.now();
+    const sent = frames().slice(before).map(({ channels }) => ({ mover: channels[5], blue: channels[26] }));
+    expect(sent.at(-1)).toEqual({ mover: MOVER, blue: BLUE });
+    expect(sent.filter(({ mover, blue }) => ![0, MOVER].includes(mover) || ![0, BLUE].includes(blue))).toEqual([]);
+    await expectPlaying(["Slow blue", "Cue stack 1"]);
+    await expect(cell.getByRole("group", { name: "Active cue", exact: true })).toHaveText("Cue 2");
+    await expect(blue).toHaveAttribute("aria-valuenow", "50");
+    await expect(master).toHaveAttribute("aria-valuenow", "80");
+    await bothPlay();
+  });
+
+  await test.step("The operator starts Slow blue in place of Play again: the button goes, and it does not come back", async () => {
+    await restart();
+    await expectLevels(0, 0);
+    await expect(again).toHaveText(both);
+    await useLayout(page, "Show");
+    await faderTo(blue, 50);
+    await expectLevels(0, 128);
+    await expect(again).toHaveCount(0);
+    await useLayout(page, "Show");
+    await playing(page).getByRole("button", { name: "Stop", exact: true }).click();
+    await expectLevels(0, 0);
+    await nothingToPlay();
+  });
+
+  /** Cue stack 1 plays Cue 1 at full. */
+  const playOne = async () => {
+    await toggle(page, 1, true);
+    await expectLevels(255, 0);
+    await plays([{ look: 1, level: 255, cues: [1] }], 255);
+  };
+  const endOne = async () => {
+    await playOne();
+    await restart();
+    await expectLevels(0, 0);
+    await expect(again).toHaveText("Play again: Cue stack 1");
+  };
+
+  await test.step("Close Play again starts nothing, and the button does not come back. The button moves no other control", async () => {
+    await expectLevels(0, 0);
+    const before = await places();
+    await endOne();
+    expect(await places(), "each control stays in its place while Play again shows").toEqual(before);
+    await page.getByRole("button", { name: "Close Play again", exact: true }).click();
+    await expectLevels(0, 0);
+    await nothingToPlay();
+    expect(await places(), "each control stays in its place after Close Play again").toEqual(before);
+    await restart();
+    await expectLevels(0, 0);
+    await nothingToPlay();
+  });
+
+  await test.step("New and Open leave nothing to play again in both shows", async () => {
+    await endOne();
+    await choose(page, "New", join(folder, "Second.bossylights"));
+    await nothingToPlay();
+    await choose(page, "Open", show);
+    await expectLevels(0, 0);
+    await nothingToPlay();
+  });
+
+  await test.step("The engine ends by force after New and Open: the desk still shows the layout Stage and Page 2 of Execute", async () => {
+    await playOne();
+    await showStagePage2(page);
+    await afterFile(show, () => JSON.parse(contents(show)).pages).toBe(2);
+    await restart();
+    await expect(again).toHaveText("Play again: Cue stack 1");
+    await expectPlace(page, "Stage", "Page 2");
+    await showTab(page, "Page 1");
+    await again.click();
+    await expectLevels(255, 0);
+    await toggle(page, 1, false);
+  });
+
+  await test.step("A normal Stop leaves nothing to play again", async () => {
+    await playOne();
+    await restart("Stop");
+    await expectLevels(0, 0);
+    await nothingToPlay();
+    await expectPlaying([]);
+  });
 });

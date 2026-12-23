@@ -25,6 +25,8 @@
 //! | `"PauseSong"` | `"Accepted"`: Pause, the Playhead of the open song holds at its place, and so does the cue of its show. `{"Refused": {"reason": "NotACommand"}}` while no song is open, `{"Refused": {"reason": "Perform"}}` while PERFORM is on |
 //! | `{"JumpSong": {"at": ...}}` | `"Accepted"`: Jump, the Playhead of the open song takes the song time `at` in ms at once, forward or back, and keeps its state: it runs on from there, or it holds there. The show of the open song plays its cue at the new Playhead, and the cues between the two places do not play (SONG-JUMP). `{"Refused": {"reason": "NotACommand"}}` while no song is open, `{"Refused": {"reason": "Perform"}}` while PERFORM is on |
 //! | `{"PerformSong": {"on": ...}}` | `"Accepted"`: PERFORM turns `on` or off. The Playhead of the open song holds at its place, and the show of the song keeps its cue there. While PERFORM is on, Play, Pause and Jump are refused (SONG-PERFORM). `{"Refused": {"reason": "NotACommand"}}` while no song is open |
+//! | `{"PlayAgain": {}}` | `"Accepted"`: the cue stacks in `play_again` of the picture start again, with their active cue, the level of their fader and the Grand Master of the time when the engine ended without a normal `Stop` (A 213). `{"Refused": {"reason": "NotACommand"}}` while there are none |
+//! | `{"ClosePlayAgain": {}}` | `"Accepted"`: nothing starts, and `play_again` of the picture is empty. So it is after a start of a cue stack, Play of a song, a change of show and `Stop` |
 //! | anything else | `{"Refused": {"reason": "NotACommand"}}` |
 
 #![cfg_attr(not(any(test, feature = "ts")), no_std)] // the TypeScript types may use std
@@ -38,6 +40,7 @@
 
 extern crate alloc;
 
+use alloc::format;
 use alloc::string::String;
 use core::net::SocketAddrV4;
 
@@ -76,7 +79,20 @@ use serde::{Deserialize, Serialize};
 /// The version of this API. `GET /version` answers it as text. A client that speaks
 /// another version does not talk to the engine. Raise it with every change a client of
 /// the old version would get wrong.
-pub const API_VERSION: u16 = 57;
+pub const API_VERSION: u16 = 58;
+
+/// The lock file of the engine on `port`, to join to the temp folder. The engine holds the
+/// lock for as long as its process runs, so a client on this machine can wait for its end.
+/// On Unix this is a full path, which replaces the temp folder: a terminal can have its own
+/// `TMPDIR`, and the app then reads the file of an earlier engine.
+pub fn engine_lock(port: u16) -> String {
+    let folder = if cfg!(unix) { "/tmp/" } else { "" };
+    format!("{folder}bossylights-engine-{port}.lock")
+}
+
+/// What the lock file of an engine holds once the engine ended after a normal `Stop`. It is
+/// empty while the engine runs, and after each other end.
+pub const STOPPED: &str = "stopped";
 
 /// What a client sends. A key it does not know, here or in any type it carries, refuses
 /// the request: a misspelled field would otherwise be ignored without a word.
@@ -174,6 +190,16 @@ pub enum Request {
     /// PERFORM: turns `on` or off. The Playhead of the open song holds at its place. While it is
     /// on, Play, Pause and Jump are refused (SONG-PERFORM).
     PerformSong { on: bool },
+    /// The cue stacks that played before the engine ended start again (A 213).
+    PlayAgain {
+        #[cfg_attr(feature = "ts", ts(optional))]
+        show_id: Option<u32>,
+    },
+    /// Leaves nothing to play again, and starts nothing.
+    ClosePlayAgain {
+        #[cfg_attr(feature = "ts", ts(optional))]
+        show_id: Option<u32>,
+    },
 }
 
 /// Why the show could not be written where requested.
@@ -270,6 +296,9 @@ pub enum Reply<'a> {
         show: ShowFile,
         show_id: u32,
         recent_files: &'a [String],
+        /// The cue stacks that `PlayAgain` starts, by look, in the order of their starts.
+        /// Empty when there is nothing to play again.
+        play_again: &'a [u16],
         universes: &'a [Levels],
         /// The bytes of the last frame, every universe: what the outputs send.
         frame: &'a [Levels],
@@ -369,6 +398,9 @@ pub enum Reply<'a> {
         show: ShowFile,
         show_id: u32,
         recent_files: Option<&'a [String]>,
+        /// The cue stacks that `PlayAgain` starts when they changed since the last message,
+        /// else `None`.
+        play_again: Option<&'a [u16]>,
         channels: &'a [ChannelLevel],
         /// The bytes of this frame, every universe: the whole frame each time, never a
         /// change (DP5.1).

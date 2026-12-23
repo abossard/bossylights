@@ -4,9 +4,10 @@ import { copyFileSync, readFileSync } from "node:fs";
 import { isDeepStrictEqual } from "node:util";
 import { framePeriod, send, sent } from "../api";
 import { expectFade, expectNoDroppedFrames, expectValue, timeOf, type Checked, type Recording } from "../checks";
+import { expectPlace, playing, showStagePage2, showTab } from "../cue-stacks";
 import type { Frame } from "../frames";
 import { useLayout } from "../layout";
-import { afterEngine, afterFile } from "../settled";
+import { afterEngine, afterFile, loadedAgain, settled } from "../settled";
 
 const OUTPUT = 1;
 /** The output sends 60 frames each second: the time between 2 frames, in milliseconds. */
@@ -334,6 +335,45 @@ async function runs(page: Page, desk: Desk, debug: Locator, device: string, chec
   await expectOutput(engine, debug, REST);
 }
 
+/**
+ * Starts Cue stack 1 alone and shows Stage and Page 2. Then the page fails: the next picture of the engine throws an error in the status line, which is in no view. Nobody presses a button.
+ * The page loads again by itself and shows Stage and Page 2 again, and Running has Cue stack 1. The device got each frame of the chase, from the start on. Then Stop in Running stops Cue stack 1: the output is at rest at once.
+ */
+async function runsWhilePageFails(page: Page, { engine, clock, recording }: Desk, device: { name: string; address: string }, check: (checked: Checked) => void) {
+  await showStagePage2(page);
+  await showTab(page, "Page 1");
+  await clock.advance(await framePeriod(engine));
+  const before = await clock.now();
+  await toggle(buttonOf(page, "Cue stack 1"), true);
+  await showTab(page, "Page 2");
+
+  const status = page.getByTestId("status");
+  await status.evaluate((line) => {
+    line.setAttribute = () => {
+      throw new Error("the status line fails");
+    };
+  });
+  // The command changes no value. The engine runs 1 frame for it and sends the next picture.
+  await loadedAgain(page, () => send(engine, { ReleaseChannel: { channel: { universe: 8, address: 512 } } }));
+  await expect(status).toHaveText("connected");
+  await settled(page);
+  await expectPlace(page, "Stage", "Page 2");
+  await expect(playing(page)).toHaveCount(1);
+  await expect(playing(page)).toContainText("Cue stack 1");
+
+  await clock.advance(RUN_MS);
+  const end = await clock.now();
+  const frames = recording.read();
+  for (const checked of chaseChecks(frames, changeOf(frames.frames, device.name, before), end, FADES, true)) check(checked);
+  check(expectNoDroppedFrames(frames, { fixture: "Mover", channel: "Spot: Dimmer", from: before, to: end }));
+
+  await playing(page).getByRole("button", { name: "Stop", exact: true }).click();
+  await expect(playing(page)).toHaveCount(0);
+  await showTab(page, "Page 1");
+  // Debug closed with the page.
+  await expectOutput(engine, await debugOf(page, device.address), REST);
+}
+
 /** Checks the setting "Order" in the options of a cue stack: 4 options, and only `order` is selected. */
 async function expectOrder(options: Locator, order: Order) {
   const choice = options.getByRole("radiogroup", { name: "Order", exact: true });
@@ -474,7 +514,7 @@ async function runsOneTime(page: Page, desk: Desk, debug: Locator, device: strin
 // Cue stack 1 and the test reads each frame. The show file keeps the Speed: the desk opens a copy in a new engine, the options show the Speed, and the same button plays the same frames.
 // The test starts with no speed in the press: only the show file can give it. It checks the Fade in and the Hold of the chase. An FX in a cue comes with FX-ITEM, which checks the Speed for FX.
 // (A 132) The setting "Speed" is a group of 3 buttons in the options of a cue stack, as "Order" (A 52): the group has the name "Speed" and the buttons Half, Normal and Double.
-test("record Cue 2 and Cue 3 into Cue stack 1 with Record in its options, and type a Fade in and a Hold for each cue: Cue stack 1 runs from cue to cue on time in a loop, each fade channel of the Mover goes in a straight line from the cue before to the next cue in its Fade in and stays there for its Hold, and the colour wheel jumps at the start of each cue; a cue stack that started later keeps its colour at each new cue of Cue stack 1; the show file keeps each cue with its times; set the Order in the options of Cue stack 1 to Ping-pong, Random or One time: Ping-pong goes from Cue 1 to Cue 3 and back, Random goes to a random cue that is not the cue before it, One time plays each cue once and then stops, and the show file keeps the Order; set the Speed in the options of Cue stack 1 to Double, Half or Normal: the Fade in and the Hold of each cue take half as long at Double, twice as long at Half and the same at Normal, the fields of the cues keep the typed times, and the show file keeps the Speed, so after the desk opens it the button of Cue stack 1 plays the same frames", { tag: ["@CHASE-CUES", "@CHASE-ORDER", "@STACK-SPEED"] }, async ({ page, engine: ENGINE, show, reopen, network, clock, recording, check }, testInfo) => {
+test("record Cue 2 and Cue 3 into Cue stack 1 with Record in its options, and type a Fade in and a Hold for each cue: Cue stack 1 runs from cue to cue on time in a loop, each fade channel of the Mover goes in a straight line from the cue before to the next cue in its Fade in and stays there for its Hold, and the colour wheel jumps at the start of each cue; a cue stack that started later keeps its colour at each new cue of Cue stack 1; the show file keeps each cue with its times; set the Order in the options of Cue stack 1 to Ping-pong, Random or One time: Ping-pong goes from Cue 1 to Cue 3 and back, Random goes to a random cue that is not the cue before it, One time plays each cue once and then stops, and the show file keeps the Order; set the Speed in the options of Cue stack 1 to Double, Half or Normal: the Fade in and the Hold of each cue take half as long at Double, twice as long at Half and the same at Normal, the fields of the cues keep the typed times, and the show file keeps the Speed, so after the desk opens it the button of Cue stack 1 plays the same frames; the page fails while Cue stack 1 plays: it loads again by itself with the same layout and page of Execute, and each frame of the chase is there", { tag: ["@CHASE-CUES", "@CHASE-ORDER", "@STACK-SPEED", "@STAY-LIVE", "@PAGE-RETURN"] }, async ({ page, engine: ENGINE, show, reopen, network, clock, recording, check }, testInfo) => {
   test.slow();
   await page.goto(`/?engine=ws://${ENGINE}/api`);
   await expect(page.getByTestId("status")).toHaveText("connected");
@@ -551,6 +591,9 @@ test("record Cue 2 and Cue 3 into Cue stack 1 with Record in its options, and ty
 
   // The show file that holds Cue stack 2 holds each change before it, also each cue of Cue stack 1 with its Fade in and its Hold.
   await afterFile(show, () => readFileSync(show, "utf8").includes('"Cue stack 2"')).toBe(true);
+
+  // PAGE-RETURN: Cue stack 1 plays while the page fails and loads again.
+  await runsWhilePageFails(page, { engine: ENGINE, clock, recording }, device, check);
 
   // CHASE-ORDER: the options of Cue stack 1 show the Order Loop. Set Ping-pong and start Cue stack 1 alone: Cue 1, Cue 2, Cue 3, Cue 2, Cue 1 and Cue 2 again.
   await setOrder(page, ENGINE, debug, "Loop", "Ping-pong");

@@ -212,7 +212,7 @@ async function keepLoad(address: string) {
 }
 
 /**
- * Starts the engine program on a show file or with the show locator of a test. It gives the address once the engine has opened the show and read the fixture library, and `stop`.
+ * Starts the engine program on a show file or with the show locator of a test. It gives the address once the engine has opened the show and read the fixture library, `stop`, and `ended`, which ends with the engine.
  * The engine has 8 universes, as the largest rig (Q7). With the real-time clock it listens for VirtualDJ on a free port and announces the name `os2lName`.
  */
 export async function start(program: string, show: string | { locator: string }, adapters: string, network: Network, clockMode: ClockMode, os2lName = newOs2lName(), { listen = "127.0.0.1:0", fixtures = "crates/rig/tests/definitions" } = {}) {
@@ -236,7 +236,7 @@ export async function start(program: string, show: string | { locator: string },
     engine.kill();
     await ended;
   };
-  return { address, stop };
+  return { address, stop, ended };
 }
 
 /** The frames that the fake devices got until now, and the frame log `log` that they write into: a test waits for the event "a device wrote a frame" with `afterFrames(frames.log, ...)`. */

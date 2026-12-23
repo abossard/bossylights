@@ -5,12 +5,13 @@
 //! start() --> thread "adapters": how many the system lists, each LOOK_EVERY ------> watch<u8>
 //!         --> thread "ddp": the devices that answer a query, each ASK_AGAIN -----> watch<[SocketAddrV4]>
 //!                                                                                  --> each picture
-//!         the audio hashes, the Song list and the open song come from a request, not from a thread
+//!         the audio hashes, the Song list, the open song and Play again come from a request, not from a thread
 //! ```
 //!
 //! Neither the tick thread nor the API thread asks the system for its ports or the network
 //! for its devices. A thread stops when no picture reads what it finds any more.
 
+use crate::played::Played;
 use measure::Summary;
 use std::net::SocketAddrV4;
 use std::sync::Arc;
@@ -28,7 +29,7 @@ const LOOK_EVERY: Duration = Duration::from_millis(500);
 const ASK_AGAIN: Duration = Duration::from_secs(2);
 
 /// What the engine finds, each looked at again on its own thread.
-pub struct Found {
+pub(crate) struct Found {
     /// How many DMX USB Pro adapters the system lists. None until the first look.
     pub adapters: watch::Receiver<u8>,
     /// The IP address of each DDP device that answers, in order. None until the first
@@ -41,18 +42,22 @@ pub struct Found {
     pub songs: watch::Receiver<Arc<[show_file::Song]>>,
     /// The place of the open song in the Song list. A request changes it (`songs.rs`).
     pub open: watch::Receiver<Option<u32>>,
+    /// What Play again starts. A request changes it (`played.rs`).
+    pub offer: watch::Receiver<Option<Arc<Played>>>,
 }
 
 /// Starts both threads. A thread that cannot start finds nothing.
-pub fn start(
+pub(crate) fn start(
     load: watch::Receiver<Option<Summary>>,
     songs: watch::Receiver<Arc<[show_file::Song]>>,
     open: watch::Receiver<Option<u32>>,
+    offer: watch::Receiver<Option<Arc<Played>>>,
 ) -> Found {
     Found {
         load,
         songs,
         open,
+        offer,
         adapters: look("adapters", LOOK_EVERY, 0, outputs::dmx_usb_pro::found),
         ddp: look("ddp", ASK_AGAIN, Arc::from([]), || {
             outputs::ddp::found().into()

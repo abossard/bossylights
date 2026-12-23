@@ -25,7 +25,7 @@ export const CRATES = {
   looks: { kind: "calc", deps: ["engine-core", "rig"] }, // saved looks: checked against the patch, compiled into plans for the core
   "show-file": { kind: "calc", deps: ["engine-core", "fixture-library", "rig", "looks", "serde", "serde_json"] }, // the patch as a show file's text and back, checked as the commands check. Reads no files
   wire: { kind: "calc", deps: ["engine-core", "fixture-library", "measure", "rig", "serde", "ts-rs"] }, // the app's messages: Request, Reply, the health and library views, and the controls of a patched fixture from its lowered mode. The core knows only commands and channels (Q16). ts-rs: optional, feature `ts`, as in engine-core: only its own generator test turns it on
-  "rt-thread": { kind: "tick", deps: ["engine-core", "libc"] }, // the only unsafe: asks for real-time priority
+  "rt-thread": { kind: "tick", deps: ["engine-core", "libc"] }, // the only unsafe of a release build: asks for real-time priority
   outputs: { kind: "tick", deps: ["engine-core", "nix", "rtrb", "serialport"] }, // opens devices, takes frames: only it knows bytes
   "engine-slot": { kind: "action", deps: [] }, // tests: the machine's one engine slot, an OS file lock (#319)
   engine: { kind: "tick", deps: ["engine-core", "measure", "rt-thread", "outputs", "rig", "looks", "fixture-library", "rtrb", "engine-slot"] }, // the front owns the patch: it checks a patch against the library and compiles the field table
@@ -63,6 +63,7 @@ export const UI_FILES = {
   "Arrange.tsx": "view",
   "FrameView.tsx": "view", // the frame bytes of the last picture. They are the value on each light (#634)
   "Why.tsx": "view",
+  "stay.ts": "view", // what the desk keeps in the window for its next load after a fault
   "kit/": "kit", // the pure components the controls are drawn with, and their state machines: props in, a gesture out (#102)
   "connection.test.mjs": "test",
   "kit.test.mjs": "test",

@@ -33,6 +33,8 @@ export interface Picture {
   /** A change of show invalidates selections even if both shows use the same fixture numbers. */
   show_id?: number;
   recent_files?: string[];
+  /** The cue stacks that Play again starts, in the order of their starts. */
+  play_again?: number[];
   library: Library;
   universes: Levels[];
   /** The bytes of the last frame, every universe: what the outputs send. Whole in each reply. */
@@ -635,18 +637,20 @@ function readLights(picture: Picture, lights: unknown, whole: boolean): { lights
  * The parts of the outputs and the show after a reply, each on its own (FR10.1). A good part replaces the part before, and its fault goes with the next good part.
  * A bad part keeps the last good value and is unread. An output of `state` or `project` that is bad keeps the output before, at its number.
  */
-function readOutputs(picture: Picture, body: Record<string, unknown>): { parts: Pick<Picture, "show" | "show_id" | "recent_files" | "frame" | "adapters" | "ddp" | "state" | "project">; unread: OutputPart[] } {
+function readOutputs(picture: Picture, body: Record<string, unknown>): { parts: Pick<Picture, "show" | "show_id" | "recent_files" | "play_again" | "frame" | "adapters" | "ddp" | "state" | "project">; unread: OutputPart[] } {
   const unread = unreadOutputs(body);
   const whole = Object.fromEntries(OUTPUT_PARTS.map((part) => [part, unread.includes(part) ? picture[part] : body[part]])) as Pick<Picture, keyof typeof OUTPUT>;
   const kept = <T>(before: Array<T | null>, now: unknown[], each: (output: unknown) => boolean): Array<T | null> => now.map((output, at) => (each(output) ? (output as T | null) : (before[at] ?? null)));
   const { state, project } = body;
   const recent = Array.isArray(body.recent_files) && body.recent_files.every(isText) ? body.recent_files : picture.recent_files;
+  const again = Array.isArray(body.play_again) && body.play_again.every(number16) ? body.play_again : picture.play_again;
   const id = typeof body.show_id === "number" && unsigned(body.show_id, 0xffff_ffff) ? body.show_id : picture.show_id;
   return {
     parts: {
       ...whole,
       ...((id !== undefined || "show_id" in body) && { show_id: id }),
       ...((recent || "recent_files" in body) && { recent_files: recent }),
+      ...((again || "play_again" in body) && { play_again: again }),
       state: isState(state) ? { ...(state as StateRead), outputs: kept(picture.state.outputs, state.outputs, isOutput) } : picture.state,
       project: isProject(project) ? { ...(project as Pick<Project, "outputs">), outputs: kept(picture.project.outputs, project.outputs, isProjectOutput) } : picture.project,
     },

@@ -1,3 +1,4 @@
+import { copyFileSync, readFileSync } from "node:fs";
 import { EventEmitter } from "node:events";
 import { expect, test } from "../engine";
 import type { Locator, Page } from "@playwright/test";
@@ -5,9 +6,10 @@ import type { Value } from "../../ui/src/engine-api.ts";
 import { framePeriod, send, sent } from "../api";
 import { expectFade, expectNoDroppedFrames, frameAfter } from "../checks";
 import { recordCommands, sentBy } from "../commands";
+import { playAgain, playing } from "../cue-stacks";
 import { changes, expectShown, type Lit } from "../delta";
 import { barControls, inLayout, useLayout } from "../layout";
-import { afterEmitted } from "../settled";
+import { afterEmitted, afterFile } from "../settled";
 
 const OUTPUT = 1;
 /** The output sends the universes 1 to 5: the fixtures of universe 1 and the 4 lines of the LED Matrix. */
@@ -250,7 +252,9 @@ async function pressOn(page: Page, answers: Answers, fader: Locator, key: string
 // DIMMERLESS-FADE: the work of a fade fits the work limit. The refused cue stack stops and starts again with a Fade in of 1.5 s, at the full room of the cue stacks.
 // The engine takes the start. The Strobe and the LED Matrix have no dimmer: their intensity stays full (HTP), and their colour goes in a straight line from Blue to Red.
 // The output sends each frame of the fade.
-test("record 14 cue stacks of the full rig and start them in Execute until the engine refuses a start for its work limit: the programmer still sets the intensity, the colour, the pan and the tilt of the full rig, a store of the colour palette goes to the running cue stacks, and Record of the full rig with 7 properties starts 9 new cue stacks, one after the other, with no refusal and no change at the output; after them the programmer still sets the full rig; a cue stack that the engine refused stays refused with an empty programmer, and starts when another cue stack stops; it starts again with a Fade in at the full room of the cue stacks, and the Strobe and the LED Matrix fade from Blue to Red in each frame", { tag: ["@WORK-RESERVE", "@FRAME-DELTA", "@RECORD-ROOM", "@DIMMERLESS-FADE"] }, async ({ page, engine: ENGINE, network, clock, recording, check }) => {
+// PLAY-AGAIN (A 213): the desk opens a copy of the show file and of the file with what plays, as after a forced end. The cue stacks that play now had room before the end,
+// the plays of Record too, so one press on Play again starts them all: the engine refuses none, and the output is the same as before the end.
+test("record 14 cue stacks of the full rig and start them in Execute until the engine refuses a start for its work limit: the programmer still sets the intensity, the colour, the pan and the tilt of the full rig, a store of the colour palette goes to the running cue stacks, and Record of the full rig with 7 properties starts 9 new cue stacks, one after the other, with no refusal and no change at the output; after them the programmer still sets the full rig; a cue stack that the engine refused stays refused with an empty programmer, and starts when another cue stack stops; it starts again with a Fade in at the full room of the cue stacks, and the Strobe and the LED Matrix fade from Blue to Red in each frame; after a forced end, one press on Play again starts all these cue stacks again", { tag: ["@WORK-RESERVE", "@FRAME-DELTA", "@RECORD-ROOM", "@DIMMERLESS-FADE", "@STAY-LIVE", "@PLAY-AGAIN"] }, async ({ page, engine: ENGINE, network, clock, recording, check, show, reopen }, testInfo) => {
   test.slow();
   const answers = answersOf(page);
   await page.goto(`/?engine=ws://${ENGINE}/api`);
@@ -449,4 +453,30 @@ test("record 14 cue stacks of the full rig and start them in Execute until the e
     check(expectNoDroppedFrames(frames, { fixture, channel: "Red", from: before, to: end }));
   }
   await outputIs({ ...stacksIn(1), ...GOBOS });
+
+  // PLAY-AGAIN: the files as a forced end leaves them, in a new engine. Nothing plays there.
+  const plays = [...running.slice(1), refused[0], ...Array.from({ length: RECORDS }, (_, record) => `Cue stack ${LAST + record + 1}`)];
+  const files = [show, `${show}.playing`];
+  await afterFile(files[1], () => JSON.parse(readFileSync(files[1], "utf8")).stacks).toHaveLength(plays.length);
+  await afterFile(show, () => readFileSync(show, "utf8")).toContain(`"Cue stack ${LAST + RECORDS}"`);
+  const copy = testInfo.outputPath("after-the-end.bossylights");
+  for (const [at, file] of files.entries()) copyFileSync(file, [copy, `${copy}.playing`][at]);
+  const next = await reopen(copy);
+  await page.goto(`/?engine=ws://${next.engine}/api`);
+  await expect(page.getByTestId("status")).toHaveText("connected");
+  await debugOf(page, device.address);
+  const rest = await frameOf(next.engine, next.clock);
+  await execute(page);
+  await expect(playing(page)).toHaveCount(0);
+
+  // One press on Play again: each cue stack plays again, and the output is the same as before the end.
+  const from = answers.length;
+  await playAgain(page).click();
+  await afterEmitted(answers.arrived, "answer", () => answers.slice(from)).not.toEqual([]);
+  expect(answers.slice(from), "the engine refuses no cue stack that played before the end").toEqual(["Accepted"]);
+  await expect(playing(page)).toHaveCount(plays.length);
+  for (const name of plays) await expect(buttonOf(page, name)).toHaveAttribute("aria-pressed", "true");
+  await expect(playAgain(page)).toHaveCount(0);
+  await next.clock.advance(FADE_MS);
+  await expectOutput(next.engine, debug, next.clock, rest, was);
 });

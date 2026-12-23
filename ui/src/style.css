@@ -104,6 +104,16 @@ main[data-edge="danger"]::after {
   display: none;
 }
 
+/* A fault in the middle of its region, or of the window (A 216, A 218). */
+.view-fault,
+.desk-fault {
+  display: grid;
+  grid-template: none;
+  gap: var(--sp-2);
+  place-content: center;
+  justify-items: center;
+}
+
 /* While Arrange is on, a free cell of the layout is a button: a press moves the selected view there, or lists the views that do not show (A 83). */
 .free-cell {
   min-width: 0;
@@ -324,6 +334,7 @@ main[data-edge="danger"]::after {
   align-items: center;
   justify-content: center;
   gap: var(--sp-2) var(--sp-4);
+  min-width: 0;
   padding: var(--sp-1) var(--sp-4);
   border-block-start: 1px solid var(--line);
 }
@@ -338,6 +349,44 @@ main[data-edge="danger"]::after {
   color: var(--ok);
   font-size: var(--text-sm);
   font-weight: 600;
+}
+
+/* Play again takes the room at the right of the tools (A 213). The line keeps this room also with nothing to play again, and the same room at the left, so the tools stay in their place when Play again comes and goes. In a narrow window the room at the left goes first. */
+.tools::before,
+.play-again {
+  flex: 1 1 0;
+}
+
+.tools::before {
+  content: "";
+}
+
+.play-again {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+  min-width: 120px;
+}
+
+/* A message takes the room that Play again does not use. With both in a narrow window, the message goes to a second line. */
+.tools:has(p)::before,
+.tools:has(p) .play-again:empty {
+  display: none;
+}
+
+.tools:has(p):has(.play-again:not(:empty)) {
+  flex-wrap: wrap;
+}
+
+/* The names end with an ellipsis. */
+.play-again .k-btn:not(.is-glyph) {
+  min-width: var(--target);
+}
+
+.play-again .k-btn:not(.is-glyph) .k-label {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 /* The Layout options in the region at the right edge: the selected view, and its columns and rows with one button for each step. */

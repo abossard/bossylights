@@ -8,19 +8,24 @@
 //! ```text
 //! GET /version --> nothing answers --> start one   (Ours, or Gone if it ends first)
 //!              --> same version    --> adopt it    (Ours)
-//!              --> anything else   --> say so (NotOurs); on this machine ask again every
-//!                                      second, and start one or adopt one once it is gone
+//!              --> anything else   --> say so (NotOurs)
 //! ```
+//!
+//! On this machine the shell asks again when the engine ends, and every second while it has
+//! none. So it starts the engine again after a crash, and it starts or adopts one once another
+//! program is gone. It starts none after a normal `Stop`, and none after [`STARTS`] starts in a
+//! row that failed: then the page says what the operator can do.
 
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
-#![forbid(unsafe_code)]
+// Only a window of the tests needs `unsafe`, and a release build has none: see `hold_priority`.
+#![cfg_attr(not(debug_assertions), forbid(unsafe_code))]
 
 use std::ffi::OsString;
 use std::fs::File;
 use std::io::{Read, Write};
 use std::net::{SocketAddr, TcpStream};
 use std::path::{Path, PathBuf};
-use std::process::{Child, Command};
+use std::process::{Child, Command, ExitStatus};
 use std::thread;
 use std::time::{Duration, Instant};
 
@@ -31,8 +36,10 @@ const ADDRESS: &str = "127.0.0.1:7744";
 /// How long an engine this shell started may take to answer, or to end. Longer than the
 /// engine waits for the port of an engine that is stopping (3 s).
 const START: Duration = Duration::from_secs(5);
-/// How often the shell asks the address again while something else holds it.
+/// How often the shell asks the address again while it has no engine there.
 const POLL: Duration = Duration::from_secs(1);
+/// How many starts in a row may fail before the shell starts no more.
+const STARTS: u32 = 3;
 
 /// What answered on the engine's address.
 #[derive(Debug, PartialEq, Eq)]
@@ -45,31 +52,22 @@ enum Found {
 }
 
 /// What the shell does about what answered on the engine's address. Table E of docs/history/process/plans/398.md.
-#[derive(Debug, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Next {
     Start,
     Adopt,
-    /// Ask again: what holds the address may go.
+    /// Something else holds the address. It may go.
     Wait,
-    /// Something holds an address of another machine: the shell can start nothing there.
-    Nothing,
-}
-
-/// What the shell does about `found` on an address of this machine (`local`) or another. A
-/// calculation.
-fn next(found: &Found, local: bool) -> Next {
-    match found {
-        Found::Nothing => Next::Start,
-        Found::Same => Next::Adopt,
-        Found::Other(_) if local => Next::Wait,
-        Found::Other(_) => Next::Nothing,
-    }
+    /// The engine got a normal `Stop`: the shell starts none.
+    Stopped,
+    /// The last [`STARTS`] starts failed: the shell starts no more.
+    GiveUp,
 }
 
 /// The engine this shell found or started. Whichever it is, the window closing leaves it running.
 enum Engine {
-    /// One of this version: started by this shell, or adopted.
-    Ours,
+    /// One of this version: the process that this shell started, or none for an adopted one.
+    Ours(Option<Child>),
     /// Another version: the window says so.
     NotOurs,
     /// None could be started, or ours ended before it answered.
@@ -102,8 +100,9 @@ fn main() {
         .setup(move |app| {
             // Before the window is built: it shows the engine found or started here.
             let args = engine_args(address, shelf(app).as_deref(), data(app).as_deref());
-            let engine = meet(address, args);
-            eprintln!("bossylights: {}", window_engine(address, &engine));
+            let mut keeper = Keeper::new(address, args);
+            keeper.meet();
+            eprintln!("bossylights: {}", window_engine(address, &keeper.engine));
             #[cfg(debug_assertions)]
             if let tauri::WebviewUrl::External(test_page) = &page {
                 // The test page may close the window, as a person does: the tests see what follows.
@@ -126,9 +125,16 @@ fn main() {
                 Some(policy) => window.background_throttling(policy),
             };
             let window = window.build()?;
+            #[cfg(all(debug_assertions, target_os = "macos"))]
+            if showing.hidden_page == HiddenPage::Runs {
+                hold_priority(&window)?;
+            }
             // A path of this computer names a file on the engine only for a local engine.
             if address.ip().is_loopback() {
                 pass_drops(&window);
+            }
+            if keeper.local {
+                thread::spawn(move || keeper.keep(&window));
             }
             Ok(())
         })
@@ -222,8 +228,8 @@ enum HiddenPage {
     /// It sleeps (WebKit's default, `Suspend`).
     Sleeps,
     /// It runs. A hidden window whose page sleeps before it has loaded never loads it:
-    /// under load, a test window then never closes (#324). WebKit still lowers its process
-    /// to background priority, so on a busy Mac it may get no time at all (#413).
+    /// under load, a test window then never closes (#324). [`hold_priority`] keeps its process
+    /// at normal priority.
     Runs,
 }
 
@@ -269,6 +275,44 @@ fn throttling(page: HiddenPage) -> Option<BackgroundThrottlingPolicy> {
     }
 }
 
+/// Keeps the page of a hidden test window at normal priority. Without this WebKit lowers its
+/// process to background priority, and a busy Mac then gives it no time at all (#413).
+///
+/// WebKit has two reasons to lower it. The first is that no work of the app needs the page: a
+/// script call is such work, so one call each [`POLL`] is enough. The second is a preference,
+/// which has no public name. With the calls only, the priority goes from 47 to 4 about 30 s after
+/// the load. The command line of the app cannot set the preference, so this needs `unsafe` (A 219).
+#[cfg(all(debug_assertions, target_os = "macos"))]
+#[expect(
+    unsafe_code,
+    reason = "Tauri gives the web view as a pointer; each block says why it is sound"
+)]
+fn hold_priority(window: &tauri::WebviewWindow) -> tauri::Result<()> {
+    use objc2_foundation::{NSNumber, NSObject, NSObjectNSKeyValueCoding, ns_string};
+
+    window.with_webview(|webview| {
+        // SAFETY: Tauri runs this on the main thread with the `WKWebView` of the window, which
+        // lives across the call. Every Objective-C object of the system is an `NSObject`.
+        let view = unsafe { &*webview.inner().cast::<NSObject>() };
+        // SAFETY: the preference is a `BOOL`, and `NSNumber` is the type for it.
+        unsafe {
+            view.setValue_forKeyPath(
+                Some(&NSNumber::new_bool(false)),
+                ns_string!(
+                    "configuration.preferences.pageVisibilityBasedProcessSuppressionEnabled"
+                ),
+            );
+        }
+    })?;
+    let window = window.clone();
+    thread::spawn(move || {
+        while window.eval("0").is_ok() {
+            thread::sleep(POLL);
+        }
+    });
+    Ok(())
+}
+
 /// Who started the window: the tests set `BOSSYLIGHTS_HIDDEN_WINDOW` (a debug build only). A
 /// release build never reads it: its window is always a person's.
 fn start() -> Start {
@@ -306,7 +350,7 @@ fn this_machine(address: SocketAddr) -> bool {
 /// Which engine the window talks to, if any. A calculation.
 fn window_engine(address: SocketAddr, engine: &Engine) -> String {
     match engine {
-        Engine::Ours | Engine::NotOurs => {
+        Engine::Ours(_) | Engine::NotOurs => {
             format!("the window talks to the engine on {address}")
         }
         Engine::Gone => format!("the window has no engine on {address}"),
@@ -393,77 +437,184 @@ fn data_folder(dir: Option<PathBuf>) -> Option<PathBuf> {
         .map(|()| dir)
 }
 
-/// Adopts the engine on `address`, or starts one with `args`, or says why it starts nothing.
-fn meet(address: SocketAddr, args: Vec<OsString>) -> Engine {
-    let found = found(ask_version(address).as_deref());
-    let next = next(&found, this_machine(address));
-    if let Found::Other(answer) = &found {
-        let then = if next == Next::Wait {
-            "starting one once it is gone"
-        } else {
-            "starting nothing"
-        };
-        eprintln!(
-            "bossylights: the engine on {address} speaks api {answer}, this app {}: {then}",
-            wire::API_VERSION
-        );
-    }
-    match next {
-        Next::Start => start_ours(address, &args),
-        Next::Adopt => adopted(address),
-        Next::Wait => {
-            thread::spawn(move || watch(address, &args));
-            Engine::NotOurs
-        }
-        Next::Nothing => Engine::NotOurs,
-    }
+/// Keeps an engine on the address of the window: it finds the engine there or starts one, and
+/// starts one again when the engine ends without a normal `Stop`.
+struct Keeper {
+    address: SocketAddr,
+    args: Vec<OsString>,
+    /// The address is one of this machine. The shell starts an engine again only here.
+    local: bool,
+    engine: Engine,
+    /// The last engine ended after a normal `Stop`: one that this shell started then ends with
+    /// success, and an adopted one leaves the mark [`wire::STOPPED`].
+    stopped: bool,
+    /// How many starts in a row failed: the engine ended before it answered, or within
+    /// [`START`] after that.
+    failed: u32,
+    /// What the shell did last. It says one time why it starts nothing.
+    last: Option<Next>,
 }
 
-/// Asks `address` every [`POLL`] until what holds it is gone, then starts an engine there or
-/// adopts the one someone else started. The window, asking too, connects by itself.
-fn watch(address: SocketAddr, args: &[OsString]) {
-    loop {
-        thread::sleep(POLL);
-        match next(&found(ask_version(address).as_deref()), true) {
+impl Keeper {
+    fn new(address: SocketAddr, args: Vec<OsString>) -> Self {
+        Self {
+            address,
+            args,
+            local: this_machine(address),
+            engine: Engine::Gone,
+            stopped: false,
+            failed: 0,
+            last: None,
+        }
+    }
+
+    /// What the shell does about `found`. A calculation.
+    fn next(&self, found: &Found) -> Next {
+        match found {
+            Found::Same => Next::Adopt,
+            Found::Other(_) => Next::Wait,
+            Found::Nothing if self.stopped => Next::Stopped,
+            Found::Nothing if self.failed >= STARTS => Next::GiveUp,
+            Found::Nothing => Next::Start,
+        }
+    }
+
+    /// Adopts the engine on the address, or starts one, or says why it starts nothing.
+    fn meet(&mut self) {
+        let address = self.address;
+        let found = found(ask_version(address).as_deref());
+        let next = self.next(&found);
+        let news = self.last.replace(next) != Some(next);
+        let say = |what: &str| {
+            if news {
+                eprintln!("bossylights: the engine on {address} {what}");
+            }
+        };
+        if let Found::Other(answer) = &found {
+            let then = if self.local {
+                "starting one once it is gone"
+            } else {
+                "starting nothing"
+            };
+            let ours = wire::API_VERSION;
+            say(&format!("speaks api {answer}, this app {ours}: {then}"));
+        }
+        self.engine = match next {
             Next::Start => {
-                start_ours(address, args);
-                return;
+                if let Engine::Ours(_) = self.engine {
+                    eprintln!("bossylights: the engine on {address} ended; starting it again");
+                }
+                self.start()
             }
             Next::Adopt => {
-                adopted(address);
-                return;
+                if news {
+                    eprintln!(
+                        "bossylights: adopted the engine on {address} (api {})",
+                        wire::API_VERSION
+                    );
+                }
+                Engine::Ours(None)
             }
-            Next::Wait | Next::Nothing => {}
+            Next::Wait => Engine::NotOurs,
+            Next::Stopped => {
+                say("stopped; the app does not start it again");
+                Engine::Gone
+            }
+            Next::GiveUp => {
+                say("does not start; the app starts no more");
+                Engine::Gone
+            }
+        };
+        self.failed = match (next, &self.engine) {
+            (Next::Start, Engine::Gone) => self.failed + 1,
+            (Next::Adopt, _) => 0,
+            _ => self.failed,
+        };
+    }
+
+    /// Starts an engine and waits until it answers or ends. One that is still silent after
+    /// [`START`] is kept, it may answer later.
+    fn start(&mut self) -> Engine {
+        let Some(mut child) = start_engine(&self.args) else {
+            return Engine::Gone;
+        };
+        let until = Instant::now() + START;
+        if let Some(status) = ended_silent(self.address, &mut child, Some(until)) {
+            self.stopped = status.success();
+            return Engine::Gone;
+        }
+        eprintln!("bossylights: started the engine on {}", self.address);
+        Engine::Ours(Some(child))
+    }
+
+    /// Meets the engine again each time it ends, and every [`POLL`] while there is none. The
+    /// window, asking too, connects by itself.
+    fn keep(mut self, window: &tauri::WebviewWindow) {
+        loop {
+            match &mut self.engine {
+                Engine::Ours(Some(child)) => {
+                    ended_silent(self.address, child, None);
+                    let answered = Instant::now();
+                    self.stopped = child.wait().is_ok_and(|status| status.success());
+                    let failed = answered.elapsed() < START;
+                    self.failed = if failed { self.failed + 1 } else { 0 };
+                }
+                Engine::Ours(None) => {
+                    wait_adopted(self.address.port());
+                    self.stopped = std::fs::read_to_string(engine_lock(self.address.port()))
+                        .is_ok_and(|text| text == wire::STOPPED);
+                }
+                Engine::NotOurs | Engine::Gone => thread::sleep(POLL),
+            }
+            self.meet();
+            // At each pass: a page that loads later gets it too.
+            if self.last == Some(Next::GiveUp)
+                && let Err(error) = window.eval(ENGINE_GONE)
+            {
+                eprintln!(
+                    "bossylights: the page does not know that the engine does not start: {error}"
+                );
+            }
         }
     }
 }
 
-/// Starts an engine with `args` and waits until it answers on `address` or ends.
-fn start_ours(address: SocketAddr, args: &[OsString]) -> Engine {
-    start_engine(args).map_or(Engine::Gone, |child| answered(address, child))
+/// What the page runs while the shell starts no more engines: the event
+/// `bossylights-engine-gone` on its window.
+const ENGINE_GONE: &str = "window.dispatchEvent(new Event(\"bossylights-engine-gone\"));";
+
+/// The lock file of the engine on `port`.
+fn engine_lock(port: u16) -> PathBuf {
+    std::env::temp_dir().join(wire::engine_lock(port))
 }
 
-/// Says the shell adopted the engine on `address`.
-fn adopted(address: SocketAddr) -> Engine {
-    eprintln!(
-        "bossylights: adopted the engine on {address} (api {})",
-        wire::API_VERSION
-    );
-    Engine::Ours
+/// Waits until the adopted engine on `port` ends: the system then frees its lock. The address
+/// does not show the end: after a `Stop` the engine answers no more before its process ends.
+/// For an engine with no lock this waits [`POLL`], and the shell asks the address again.
+fn wait_adopted(port: u16) {
+    let held = File::open(engine_lock(port))
+        .is_ok_and(|file| file.try_lock().is_err() && file.lock().is_ok());
+    if !held {
+        thread::sleep(POLL);
+    }
 }
 
-/// Waits until the engine this shell started answers on `address`, or ends. One that ends
-/// is gone; one that is still silent after [`START`] is kept, it may answer later.
-fn answered(address: SocketAddr, mut child: Child) -> Engine {
-    let until = Instant::now() + START;
+/// Waits until the engine this shell started answers on `address`, or ends: how it ended before
+/// the shell got an answer. An engine that is still silent at `until` did not end.
+fn ended_silent(
+    address: SocketAddr,
+    child: &mut Child,
+    until: Option<Instant>,
+) -> Option<ExitStatus> {
     loop {
         if let Ok(Some(status)) = child.try_wait() {
             eprintln!("bossylights: the engine on {address} ended at start ({status})");
-            return Engine::Gone;
+            return Some(status);
         }
-        if found(ask_version(address).as_deref()) == Found::Same || Instant::now() >= until {
-            eprintln!("bossylights: started the engine on {address}");
-            return Engine::Ours;
+        if found(ask_version(address).as_deref()) == Found::Same
+            || until.is_some_and(|until| Instant::now() >= until)
+        {
+            return None;
         }
         thread::sleep(Duration::from_millis(20));
     }
@@ -501,9 +652,16 @@ fn detach(command: &mut Command) -> &mut Command {
     command
 }
 
-/// The whole HTTP answer to `GET /version`, or `None` when nothing listens.
+/// The whole HTTP answer to `GET /version`, or `None` when nothing listens. On this machine the
+/// system says at some time that nothing listens, and only that counts: with a network filter a
+/// connection to a running engine can take many seconds on a busy computer.
 fn ask_version(address: SocketAddr) -> Option<String> {
-    let mut stream = TcpStream::connect_timeout(&address, Duration::from_secs(1)).ok()?;
+    let stream = if this_machine(address) {
+        TcpStream::connect(address)
+    } else {
+        TcpStream::connect_timeout(&address, Duration::from_secs(1))
+    };
+    let mut stream = stream.ok()?;
     let mut answer = String::new();
     let _ = stream.set_read_timeout(Some(Duration::from_secs(2)));
     let _ = write!(stream, "GET /version HTTP/1.0\r\nHost: {address}\r\n\r\n")

@@ -6,7 +6,7 @@ import type { Command } from "../../ui/src/engine-api.ts";
 import { framePeriod, query, send, sent } from "../api";
 import { LAYOUTS, barControls, barOf, expectLamp, expectStatusColour, toolsOf, useLayout } from "../layout";
 import { plugWidget } from "../widget";
-import { afterEmitted, afterRequests, untilPage } from "../settled";
+import { afterEmitted, afterRequests, loadedAgain, untilPage } from "../settled";
 
 /** The event `fault`: a page threw an error, or a connection of a desk closed. A test that waits for a desk reads the desk after the page changes, and after this event. */
 const faults = new EventEmitter();
@@ -1170,3 +1170,130 @@ for (const text of ["not json", '{"Picture": null}']) {
     expect(await barOf(page).getByRole("button", { name: "+", exact: true }).getAttribute("aria-disabled"), `the bar does not work after the message ${text}`).toBe("true");
   });
 }
+
+/** The output 12 of the engine sends universe 1 to a DDP device at `address`. */
+const outputTo = (address: string, output = OUTPUT): Command => ({ SetOutput: { output, kind: { Ddp: { address, color: "Rgbw" } }, universes: { first: 1, count: 1 }, rate: null } });
+
+/** The next new line in the list `list` throws an error in the page, as a fault in the code of the view. A view that shows again has a new list, with no fault. */
+const failsAtNextLine = (list: Locator) =>
+  list.evaluate((lines) => {
+    lines.insertBefore = () => {
+      throw new Error("the list fails");
+    };
+  });
+
+// PAGE-RETURN: a fault in one view stays in that view. The list of Running fails when Cue stack 1 starts, and the list of Outputs fails when the engine gets a second output, with Debug open.
+// The region of the view shows the fault and one button, and no other view and no other place shows a fault. The page does not load again. Execute sets the DMX output, and the status shows each engine frame.
+// A press on "Show view again" shows the view with the values of now, and its controls work.
+test("a fault in Running or in Outputs shows in that view only: a press in Execute sets the DMX output, the page does not load again, and Show view again shows the view with its values of now", { tag: ["@STAY-LIVE", "@PAGE-RETURN"] }, async ({ page, engine: ENGINE, network }) => {
+  const device = await network.plug("Strip");
+  const second = await network.plug("Second");
+  await page.goto(`/?engine=ws://${ENGINE}/api`);
+  await expect(statusOf(page)).toHaveText("connected");
+  let loads = 0;
+  page.on("load", () => (loads += 1));
+  await accepts(ENGINE, outputTo(device.address));
+  const stack = buttonOf(page, "Cue stack 1");
+
+  const views: Array<{ view: string; list: () => Locator; act: () => Promise<void>; again: () => Promise<void> }> = [
+    {
+      view: "Running",
+      list: () => runningOf(page).getByRole("list"),
+      act: async () => {
+        await record(page, "Mover");
+        await expect(stack).toHaveAttribute("aria-pressed", "true");
+      },
+      again: async () => {
+        await expect(runningOf(page).getByRole("listitem")).toHaveCount(1);
+        await runningOf(page).getByRole("listitem").filter({ hasText: "Cue stack 1" }).getByRole("button", { name: "Stop", exact: true }).click();
+        await expect(runningOf(page).getByRole("listitem")).toHaveCount(0);
+      },
+    },
+    {
+      view: "Outputs",
+      list: () => page.getByTestId("outputs"),
+      act: async () => {
+        await stack.click();
+        await useLayout(page, "Outputs");
+        await page.getByTestId("outputs").getByRole("button", { name: "Debug" }).click();
+        await expect(page.getByTestId(`debug-${OUTPUT}`)).toHaveCount(1);
+        await accepts(ENGINE, outputTo(second.address, OUTPUT + 1));
+      },
+      again: async () => {
+        await expect(page.getByTestId("outputs").getByRole("listitem")).toContainText([`DDP to ${device.address}`, `DDP to ${second.address}`]);
+        await useLayout(page, "Show");
+        await stack.click();
+      },
+    },
+  ];
+  for (const { view, list, act, again } of views) {
+    await expectFaultsIn(page, [], `no fault before the fault in ${view}`);
+    await failsAtNextLine(list());
+    await act();
+    await expectFaultsIn(page, [view], `the fault in ${view} shows in ${view} only`);
+    await expectOutput(ENGINE, { mover: 255, uv: 0 }, `Cue stack 1 plays with the fault in ${view}`);
+    await stack.click();
+    await expectOutput(ENGINE, { mover: 0, uv: 0 }, `the button of Cue stack 1 stops it with the fault in ${view}`);
+    await stack.click();
+    await expectOutput(ENGINE, { mover: 255, uv: 0 }, `the button of Cue stack 1 starts it with the fault in ${view}`);
+    await expect(statusOf(page), `the status shows each engine frame with the fault in ${view}`).toHaveAttribute("data-frame", String((await query(ENGINE)).state.frame));
+
+    if (view === "Outputs") await useLayout(page, "Outputs");
+    const region = page.getByRole("region", { name: view, exact: true });
+    await expect(region.getByRole("alert")).toHaveText("This view stopped. The other views and the output work.");
+    await region.getByRole("button", { name: "Show view again", exact: true }).click();
+    await again();
+    await expectFaultsIn(page, [], `no fault after Show view again in ${view}`);
+    await expectOutput(ENGINE, { mover: 0, uv: 0 }, `${view} works after Show view again`);
+  }
+  expect(loads, "the page did not load again").toBe(0);
+});
+
+// PAGE-RETURN: the status line, which is in no view, fails at each load of the page. The desk loads itself again, and after some loads it stops: the page has only the text and one button, and it does not load in a loop.
+// The DMX output goes on. A press on the button loads the page one time: with the fault still there, the text comes back. With the fault gone, the desk works.
+test("the page fails again after each load: the desk loads itself no more, and shows one button that loads it one time. The DMX output goes on, and the desk works when the fault is gone", { tag: ["@STAY-LIVE", "@PAGE-RETURN"] }, async ({ page, engine: ENGINE, network }) => {
+  const device = await network.plug("Strip");
+  await accepts(ENGINE, outputTo(device.address));
+  let loads = 0;
+  page.on("load", () => (loads += 1));
+  const fault = await page.addInitScript(() => {
+    const set = Element.prototype.setAttribute;
+    Element.prototype.setAttribute = function (this: Element, name: string, value: string) {
+      if (name === "data-frame") throw new Error("the status line fails");
+      set.call(this, name, value);
+    };
+  });
+  const again = page.getByRole("button", { name: "Show the desk again", exact: true });
+  const expectStopped = async () => {
+    await expect(page.getByRole("alert")).toHaveText("The desk stopped again after each start. The output continues.");
+    await expect(page.getByRole("button")).toHaveCount(1);
+    await expect(again).toHaveCount(1);
+  };
+  await page.goto(`/?engine=ws://${ENGINE}/api`);
+  await expectStopped();
+  const stopped = loads;
+  expect(stopped, "the desk loads itself again before it stops").toBeGreaterThan(1);
+
+  const uv = (intensity: number): Command => ({ SetIntensity: { target: { Fixture: { fixture: 3 } }, intensity } });
+  await accepts(ENGINE, uv(65535));
+  await expectOutput(ENGINE, { mover: 0, uv: 255 }, "the DMX output goes on while the desk does not show");
+  await loadedAgain(page, () => again.click());
+  await expectStopped();
+  await accepts(ENGINE, uv(0));
+  await expectOutput(ENGINE, { mover: 0, uv: 0 }, "the DMX output goes on after the press");
+  expect(loads, "a press on the button loads the page one time").toBe(stopped + 1);
+
+  await fault.dispose();
+  await loadedAgain(page, () => again.click());
+  await expect(statusOf(page)).toHaveText("connected");
+  await record(page, "Mover");
+  await expectOutput(ENGINE, { mover: 255, uv: 0 }, "the desk works when the fault is gone");
+  expect(loads, "the desk without the fault loads one time").toBe(stopped + 2);
+
+  // A load by the operator is no fault: the desk shows after each one, also with no press between them.
+  for (let load = 1; load <= stopped + 1; load += 1) {
+    await page.reload();
+    await expect(statusOf(page), `load ${load} by the operator`).toHaveText("connected");
+    expect(await page.getByRole("alert").count()).toBe(0);
+  }
+});

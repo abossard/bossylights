@@ -2,6 +2,8 @@
 //!
 //! One engine per machine and port: a second one finds the port's lock taken and ends
 //! before it starts anything. The system frees the lock when the process ends, however.
+//! The lock file says [`wire::STOPPED`] after a normal `Stop` and is empty after each other
+//! end, so the app knows whether to start the engine again.
 //! An engine that got `Stop` stops answering before its process ends, so a new one waits
 //! up to [`FREED`] for the lock before it gives up.
 //! On `Stop` it saves the show file, prints what it measured to stderr and ends.
@@ -29,6 +31,7 @@ use engine_core::{Counters, MAX_OUTPUTS, OutputNumber, Universes};
 use engine_server::show::Source;
 use engine_server::{Virtual, Way};
 use std::fs::{File, TryLockError};
+use std::io::Write;
 use std::net::{Ipv4Addr, SocketAddr};
 use std::path::PathBuf;
 use std::process::exit;
@@ -101,7 +104,7 @@ async fn run(settings: Settings) {
         eprintln!("bossylights-engine: no address to listen on: {error}");
         exit(1);
     });
-    let _lock = early.unwrap_or_else(|| locked(listening.port()));
+    let mut lock = early.unwrap_or_else(|| locked(listening.port()));
     // No outputs yet: a client adds them with `SetOutput`.
     let (mut engine, sender, clock) = start(&settings).unwrap_or_else(|error| {
         eprintln!("bossylights-engine: the tick thread did not start: {error}");
@@ -127,6 +130,11 @@ async fn run(settings: Settings) {
         eprintln!("bossylights-engine: {error}");
         exit(1);
     });
+    if let Err(error) = lock.write_all(wire::STOPPED.as_bytes()) {
+        eprintln!(
+            "bossylights-engine: the lock file does not say that the engine stopped: {error}"
+        );
+    }
     match report(&mut engine) {
         Ok(report) => eprint!("{report}"),
         Err(error) => {
@@ -159,17 +167,26 @@ fn open_link(engine: &mut Engine, address: SocketAddr, name: &str) -> Option<Lin
 
 /// Holds the lock of `port` for as long as the process runs, or says who has it. Waits up
 /// to [`FREED`] while another engine has it: one that is stopping lets go when it ends.
+/// Empties the file, which can say that the engine before stopped.
 fn lock(port: u16) -> Result<File, String> {
-    let path = std::env::temp_dir().join(format!("bossylights-engine-{port}.lock"));
-    // Opened for reading when it exists: the file stays in the temp folder, and another
-    // user cannot write it. A lock does not need write access.
-    let file = File::open(&path)
-        .or_else(|_| File::create(&path))
+    let path = std::env::temp_dir().join(wire::engine_lock(port));
+    // The file stays in the temp folder, and another user cannot write it: then it is opened
+    // for reading. A lock does not need write access.
+    let file = File::options()
+        .read(true)
+        .write(true)
+        .create(true)
+        .truncate(false)
+        .open(&path)
+        .or_else(|_| File::open(&path))
         .map_err(|e| format!("cannot open {}: {e}", path.display()))?;
     let until = Instant::now() + FREED;
     loop {
         match file.try_lock() {
-            Ok(()) => return Ok(file),
+            Ok(()) => {
+                let _ = file.set_len(0); // The file of another user stays as it is.
+                return Ok(file);
+            }
             Err(TryLockError::WouldBlock) if Instant::now() < until => thread::sleep(LOOK),
             Err(TryLockError::WouldBlock) => {
                 return Err(format!(

@@ -290,6 +290,13 @@ export async function untilPage(page: Page, holds: () => Promise<boolean> | bool
   }
 }
 
+/** Runs `act`, and ends when the page has loaded again after it: the page has a new document. */
+export async function loadedAgain(page: Page, act: () => Promise<unknown>) {
+  await page.evaluate(() => void (document.documentElement.dataset.before = "the next load"));
+  await act();
+  await expect(page.locator("html[data-before]"), "the page loads again").toHaveCount(0);
+}
+
 /** The picture of an engine, as `pictureWhere` gives it. */
 type Seen = Parameters<Parameters<typeof pictureWhere>[1]>[0];
 

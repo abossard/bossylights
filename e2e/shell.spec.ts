@@ -1,17 +1,19 @@
 // The real shell and engine processes: the engine outlives the window (#107).
 // Its own free port, so it never meets the engine of `npm run dev`, the other tests or another run.
 import { expect, test } from "@playwright/test";
-import { type ChildProcess, execFileSync, spawn, spawnSync } from "node:child_process";
+import { type ChildProcess, execFile, execFileSync, spawn, spawnSync } from "node:child_process";
 import { createSocket } from "node:dgram";
 import { EventEmitter } from "node:events";
-import { copyFileSync, mkdtempSync, watch, type FSWatcher } from "node:fs";
+import { copyFileSync, existsSync, linkSync, mkdtempSync, readFileSync, watch, writeFileSync, type FSWatcher } from "node:fs";
 import { mkdir, mkdtemp, readFile, rm, rmdir, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { basename, join } from "node:path";
+import { isDeepStrictEqual } from "node:util";
 import { createServer, type ServerResponse } from "node:http";
 import type { AddressInfo } from "node:net";
 import { API_VERSION, type Command, type Library, type OutputKind } from "../ui/src/engine-api.ts";
 import * as api from "./api";
+import { playAgain, record, recordCue2, showStagePage2, toggle } from "./cue-stacks";
 import { GARAGE, os2lFlags } from "./engine";
 import { useLayout } from "./layout";
 import { NOWHERE, SHELL_ENGINE, UI } from "./ports";
@@ -54,7 +56,7 @@ async function until<T>(what: string, probe: () => T | Promise<T>, ready: (value
       if (engine && look) {
         look = false;
         try {
-          over = gone();
+          over = await gone();
         } catch (error) {
           look = true;
           last += `; ${(error as Error).message}`; // not known: the next event reads again
@@ -113,11 +115,11 @@ const dataFolder = () => {
 
 /** Starts the shell as the tests do: its window hidden, the app never in front (#316), a fresh data folder unless `env` names one. `{ BOSSYLIGHTS_HIDDEN_WINDOW: undefined }` starts it as a person does.
  * On the runner's display the window is visible unless `env` hides it, and shows the page of the run unless `env` names one.
- * `detached` starts it in a process group of its own, as a terminal does. */
-function startShell(address = ADDRESS, env: Record<string, string | undefined> = {}, detached = false): Shell {
+ * `detached` starts it in a process group of its own, as a terminal does. `program` is the shell to start: it starts the engine that is beside its own file. */
+function startShell(address = ADDRESS, env: Record<string, string | undefined> = {}, detached = false, program = programs().bossylights): Shell {
   const window = RUNNER_DISPLAY ? { BOSSYLIGHTS_UI: UI } : { BOSSYLIGHTS_HIDDEN_WINDOW: "1" };
   const all = { ...process.env, BOSSYLIGHTS_ENGINE: address, ...window, BOSSYLIGHTS_DATA_DIR: env.BOSSYLIGHTS_DATA_DIR ?? dataFolder(), ...env };
-  const child = spawn(programs().bossylights, [],{ env: all, detached });
+  const child = spawn(program, [], { env: all, detached });
   track(child);
   let text = "";
   child.stdout?.on("data", (chunk: Buffer) => (text += chunk.toString()));
@@ -134,13 +136,18 @@ async function kill(child: ChildProcess) {
   await exited;
 }
 
+/** The engine processes for this address. The test reads packets and requests while pgrep looks: a look takes longer than the time between two DDP packets. */
+const enginePids = () =>
+  new Promise<number[]>((found, failed) => {
+    execFile("pgrep", ["-f", `bossylights-engine --listen ${ADDRESS}`], (error, stdout) => {
+      if (!error) found(stdout.trim().split("\n").map(Number));
+      else if (error.code === 1) found([]); // pgrep exits 1 when it finds none
+      else failed(new Error(`pgrep could not look for the engine: ${error.message}`));
+    });
+  });
+
 /** No engine process for this address is left. The engine answers no more before it ends, and keeps the port's lock until it has: a new engine started too early is refused. */
-const gone = () => {
-  const pgrep = spawnSync("pgrep", ["-f", `bossylights-engine --listen ${ADDRESS}`], { stdio: "ignore" });
-  if (pgrep.status === 0) return false;
-  if (pgrep.status === 1) return true; // pgrep exits 1 when it finds none
-  throw new Error(`pgrep could not look for the engine: ${pgrep.error?.message ?? `it ended with ${pgrep.signal ?? pgrep.status}`}`);
-};
+const gone = async () => (await enginePids()).length === 0;
 
 const health = () =>
   fetch(`http://${ADDRESS}/health`).then(
@@ -155,6 +162,8 @@ const libraryRead = (): Promise<Library> => api.pictureWhere(ADDRESS, ({ library
 test.afterEach(async () => {
   for (const child of started) await kill(child);
   started.clear();
+  // A shell can end while its engine starts: that engine gets the Stop once it listens.
+  await until("the engine listens or is gone", async () => (await health()) === 200 || gone(), (over) => over);
   if ((await health()) === 200) expect(await request(ADDRESS, "Stop")).toBe("Stopping");
   await until("the engine stops listening", health, (status) => status === "nobody");
   await until("the engine process ends", gone, (ended) => ended);
@@ -485,19 +494,30 @@ for (const [whose, before] of engines) {
 }
 
 /** What the window's page shows, as the text its layout makes, and whether it is visible and focused: the page posts it
- * here on every change. A hidden window's timers are slowed, so the page uses none. The newest post wins. */
+ * here on every change. A hidden window's timers are slowed, so the page uses none. The newest post of the newest load wins.
+ * The page also asks for a press of the test. The answer waits for the press, as in `closingPage`. */
 async function windowText() {
   let posts = 0;
-  let last = new URLSearchParams({ post: "0" });
+  let last = new URLSearchParams({ load: "0", post: "0" });
   let seen = "";
+  let asked: ServerResponse | undefined;
+  const loads = new Set<string>();
   const server = createServer((ask, answer) => {
     happen();
+    if (ask.url === "/press") {
+      answer.setHeader("access-control-allow-origin", "*");
+      answer.on("close", () => asked === answer && (asked = undefined)); // the page ended
+      asked = answer;
+      return;
+    }
     let text = "";
     ask.on("data", (chunk: Buffer) => (text += chunk.toString()));
     ask.on("end", () => {
       posts++;
       const said = new URL(ask.url ?? "/", to).searchParams;
-      if (Number(said.get("post")) > Number(last.get("post"))) [last, seen] = [said, text];
+      loads.add(said.get("load")!);
+      const newer = (name: string) => Number(said.get(name)) - Number(last.get(name));
+      if ((newer("load") || newer("post")) > 0) [last, seen] = [said, text];
       answer.end();
     });
   });
@@ -509,7 +529,9 @@ async function windowText() {
       let post = 0;
       const send = () => {
         const page = new URLSearchParams({
+          load: String(performance.timeOrigin),
           post: String(++post),
+          on: [...document.querySelectorAll('[aria-pressed="true"], [aria-selected="true"]')].map((each) => each.textContent).join(),
           readyState: document.readyState,
           href: location.href,
           visibility: document.visibilityState,
@@ -517,18 +539,36 @@ async function windowText() {
         });
         fetch("${to}?" + page, { method: "POST", mode: "no-cors", body: document.body?.innerText ?? "" }).catch(() => {});
       };
-      new MutationObserver(send).observe(document, { subtree: true, childList: true, characterData: true });
+      new MutationObserver(send).observe(document, { subtree: true, childList: true, characterData: true, attributeFilter: ["aria-pressed", "aria-selected"] });
       for (const change of ["readystatechange", "visibilitychange"]) document.addEventListener(change, send);
       for (const change of ["focus", "blur"]) window.addEventListener(change, send);
       send();
+      const ask = () => fetch("${to}press").then((r) => r.text()).then((name) => {
+        [...document.querySelectorAll("button")].find((each) => each.textContent === name)?.click();
+        ask();
+      }, ask);
+      ask();
     }`,
+    /** Presses the button with the text `name` in the window. */
+    press: async (name: string) => {
+      const page = (await until(`the window asks for the press of ${name}`, () => asked, (waiting) => waiting !== undefined))!;
+      asked = undefined;
+      page.end(name);
+    },
+    /** How many times the window loaded its page. */
+    loads: () => loads.size,
+    /** The text of each control that is on: a layout, a page of Execute, a cue stack that plays. */
+    on: () => (last.get("on") ?? "").split(","),
     /** The lines the page showed last, in lower case (the status is styled upper case). */
     lines: () => seen.toLowerCase().split("\n"),
     /** How the window showed last: page visibility and focus, as the page said them. */
     showing: () => ({ visibility: last.get("visibility"), focus: last.get("focus") }),
     status: () =>
       `Window posts: ${posts}\nLast readyState: ${last.get("readyState") ?? "(none)"}\nLast href: ${last.get("href") ?? "(none)"}`,
-    close: () => new Promise((closed) => server.close(closed)),
+    close: () => {
+      server.closeAllConnections();
+      return new Promise((closed) => server.close(closed));
+    },
   };
 }
 
@@ -556,6 +596,285 @@ test("the window shows the engine on the test port", { tag: "@f-shell" }, async 
     await window.close();
   }
 });
+
+/** A DDP device of the test, and a data folder with the garage rig (Q58) that sends universe 1 to it: each engine that opens the show sends at once. */
+async function litFolder() {
+  const udp = createSocket("udp4");
+  let frame: Buffer | undefined;
+  udp.on("message", (packet) => (frame = packet));
+  udp.on("message", happen);
+  await new Promise<void>((bound) => udp.bind(0, "127.0.0.1", bound));
+  const data = dataFolder();
+  const show = join(data, "Show.bossylights");
+  const outputs = [{ id: 1, kind: { Ddp: { address: `127.0.0.1:${udp.address().port}`, color: "Rgb" } }, rate: "30", universes: { first: 1, count: 1 } }];
+  writeFileSync(show, JSON.stringify({ ...JSON.parse(readFileSync(show, "utf8")), outputs }));
+  /** The channels of the last frame, or nothing before the first one. DDP has a ten-byte header. */
+  const levels = (addresses: number[]) => frame && addresses.map((address) => frame![10 + address - 1]);
+  /** The channels of the first new frame for which `ready` is true. */
+  const next = (addresses: number[], ready: (levels: number[]) => boolean = () => true) => {
+    frame = undefined;
+    return until(`a DDP packet for ${addresses}`, () => levels(addresses), (now) => now !== undefined && ready(now));
+  };
+  /** A value that the test sends now is on the wire. */
+  const drive = async (value: number) => {
+    expect(await send(ADDRESS, { SetChannel: { channel: { universe: 1, address: 1 }, value } })).toBe("Accepted");
+    expect(await next([1], ([level]) => level === value)).toEqual([value]);
+  };
+  return { data, show, levels, next, drive, close: () => udp.close() };
+}
+
+/** Ends the process of the page of the window of `program` by force. macOS names it after the program, so the program of the test has a name that no other app has. */
+async function endPage(program: string) {
+  const name = `"${basename(program)} Web Content"`;
+  await until(
+    `macOS ends the process ${name}`,
+    () => {
+      const pid = execFileSync("lsappinfo", ["list"], { encoding: "utf8" }).split(name)[1]?.match(/ pid = (\d+)/)?.[1];
+      return pid !== undefined && process.kill(Number(pid), "SIGKILL"); // it throws for a process that ended before
+    },
+    (killed) => killed,
+  );
+}
+
+/** The two dimmers of the Mover, its colour macro, which rests at 5, the dimmer of the UV wash and the dimmer of the Ball. */
+const LIGHTS = [6, 14, 21, 27, 36];
+const REST = [0, 0, 5, 0, 0];
+/** Cue stack 1 is a chase: Cue 1 has the Mover at full, and Cue 2 has the Ball at full. Cue stack 2 holds the UV wash at full. */
+const CHASE = [[255, 255, 5, 255, 0], [0, 0, 5, 255, 255]];
+
+test("the engine ends by force: the app starts it again and no cue stack, and one press on Play again gives the DMX values from before. The page of the window ends by force: the app loads it again with the same layout and page of Execute, and the output goes on. After a normal Stop the app starts no engine", { tag: ["@STAY-LIVE", "@ENGINE-START-AGAIN", "@PLAY-AGAIN", "@PAGE-RETURN"] }, async ({ page, baseURL }) => {
+  test.slow(); // A busy computer gives the page of a hidden window little time (#413), and this test reads it more than once.
+  const device = await litFolder();
+  const window = await windowText();
+  // The app of this test has a name of its own, for `endPage`. It starts the engine that is beside it.
+  const app = mkdtempSync(join(tmpdir(), "bossylights-app-"));
+  folders.add(app);
+  const program = join(app, `bossylights-${ADDRESS.split(":")[1]}`);
+  linkSync(programs().bossylights, program);
+  linkSync(programs()["bossylights-engine"], join(app, "bossylights-engine"));
+  const shell = startShell(ADDRESS, { BOSSYLIGHTS_DATA_DIR: device.data, BOSSYLIGHTS_UI: baseURL!, BOSSYLIGHTS_WINDOW_SCRIPT: window.script }, false, program);
+  const file = `${device.show}.playing`;
+  const again = playAgain(page);
+  const starts = () => shell.said().split(`started the engine on ${ADDRESS}`).length - 1;
+  const expectChase = async () => {
+    for (const cue of CHASE) expect(await device.next(LIGHTS, (levels) => isDeepStrictEqual(levels, cue))).toEqual(cue);
+  };
+  /** The window shows the line `Play again`, or none, and a Stop in Running for each cue stack that plays. */
+  const windowShows = (line: string | undefined, plays: number) =>
+    until(
+      `the window shows ${line} and ${plays} cue stacks in Running`,
+      () => ({ line: window.lines().find((each) => each.startsWith("play again")), plays: window.lines().filter((each) => each === "stop").length }),
+      (shown) => shown.line === line && shown.plays === plays,
+    );
+  try {
+    await test.step("Cue stack 1 and Cue stack 2 play", async () => {
+      await said(shell, `started the engine on ${ADDRESS}`);
+      await page.goto(`/?engine=ws://${ADDRESS}/api`);
+      await expect(page.getByTestId("status")).toHaveText("connected");
+      expect(await device.next(LIGHTS)).toEqual(REST);
+      await record(page, device.show, "Mover", 100, 1);
+      await toggle(page, 1, false);
+      await recordCue2(page, "Ball", 100, 1);
+      await toggle(page, 1, true);
+      await record(page, device.show, "UV wash", 100, 2);
+      await expectChase();
+      // A forced end after this keeps what plays.
+      const stacks = [{ look: 1, level: 255, cues: [] }, { look: 2, level: 255, cues: [] }];
+      expect(await until("the file beside the show has both cue stacks", () => JSON.parse(readFileSync(file, "utf8")), (kept) => kept.stacks.length === 2)).toEqual({ stacks, master: 255 });
+    });
+
+    await test.step("The engine ends by force, and nobody presses a button", async () => {
+      const [engine] = await enginePids();
+      process.kill(engine, "SIGKILL");
+      await said(shell, `the engine on ${ADDRESS} ended; starting it again`);
+      expect(await until("the shell starts the engine again", starts, (count) => count > 1)).toBe(2);
+      await expect(again).toHaveText("Play again: Cue stack 1, Cue stack 2");
+      expect(await device.next(LIGHTS)).toEqual(REST);
+      expect(await enginePids()).toHaveLength(1);
+      expect(await enginePids()).not.toContain(engine);
+      await windowShows("play again: cue stack 1, cue stack 2", 0);
+    });
+
+    await test.step("One press on Play again", async () => {
+      await again.click();
+      await expectChase();
+      await expect(again).toHaveCount(0);
+      await windowShows(undefined, 2);
+    });
+
+    /** Ends the page process with no press after it, and waits until the window shows its next load. */
+    const pageEnds = async () => {
+      const loads = window.loads();
+      await endPage(program);
+      expect(await until("the window loads its page again", window.loads, (count) => count > loads)).toBe(loads + 1);
+      const lines = await until("the window shows the desk or its text", window.lines, (shown) => shown.includes("connected") || shown.includes("show the desk again"));
+      return lines.includes("connected");
+    };
+
+    await test.step("The window shows Stage and Page 2, and its page process ends", async () => {
+      await showStagePage2(page);
+      for (const name of ["Stage", "Page 2"]) {
+        await window.press(name);
+        await until(`the window shows ${name}`, window.on, (on) => on.includes(name));
+      }
+      expect(await pageEnds()).toBe(true);
+      await expectChase();
+      await windowShows(undefined, 2);
+      expect(window.on()).toEqual(["Page 2", "Stage"]);
+      for (const plays of [1, 0]) {
+        await window.press("Stop");
+        await windowShows(undefined, plays);
+      }
+      expect(await device.next(LIGHTS, (levels) => isDeepStrictEqual(levels, REST))).toEqual(REST);
+    });
+
+    await test.step("The page process ends after each load: the window shows one button that loads the desk", async () => {
+      let ends = 1;
+      while (await pageEnds()) expect(ends++, "ends of the page with no press between them").toBeLessThan(3);
+      expect(window.lines()).toContain("the desk stopped again after each start. the output continues.");
+      await device.drive(88);
+      const loads = window.loads();
+      await window.press("Show the desk again");
+      await until("the window shows the desk", window.lines, (lines) => lines.includes("connected"));
+      expect(window.loads()).toBe(loads + 1);
+    });
+
+    await test.step("The engine gets a normal Stop", async () => {
+      expect(await request(ADDRESS, "Stop")).toBe("Stopping");
+      await said(shell, `the engine on ${ADDRESS} stopped; the app does not start it again`);
+      await until("the engine process ends", gone, (ended) => ended);
+      expect(starts()).toBe(2);
+      expect(existsSync(file)).toBe(false);
+    });
+  } finally {
+    await kill(shell.process);
+    await window.close();
+    device.close();
+  }
+});
+
+test("the engine ends again directly after each start: the app stops after 3 starts, and the desk says what the operator can do", { tag: ["@STAY-LIVE", "@ENGINE-START-AGAIN"] }, async ({ baseURL }) => {
+  test.slow(); // As the test before it.
+  const device = await litFolder();
+  const app = mkdtempSync(join(tmpdir(), "bossylights-app-"));
+  folders.add(app);
+  const [program, log, fault] = ["bossylights", "starts", "fault"].map((name) => join(app, name));
+  linkSync(programs().bossylights, program);
+  // The engine of this app writes a line at each start, and it ends at once while the file `fault` is there.
+  writeFileSync(join(app, "bossylights-engine"), `#!/bin/sh\necho start >> "${log}"\n[ -e "${fault}" ] && exit 1\nexec "${programs()["bossylights-engine"]}" "$@"\n`, { mode: 0o755 });
+  const starts = () => readFileSync(log, "utf8").split("\n").length - 1;
+  const windows: Array<Awaited<ReturnType<typeof windowText>>> = [];
+  const open = async () => {
+    const window = await windowText();
+    windows.push(window);
+    return { window, shell: startShell(ADDRESS, { BOSSYLIGHTS_DATA_DIR: device.data, BOSSYLIGHTS_UI: baseURL!, BOSSYLIGHTS_WINDOW_SCRIPT: window.script }, false, program) };
+  };
+  const text = "the engine does not start. quit bossylights, then open it again.";
+  const givesUp = async ({ window, shell }: Awaited<ReturnType<typeof open>>) => {
+    await said(shell, `the engine on ${ADDRESS} does not start; the app starts no more`);
+    await until("the window says what the operator can do", window.lines, (lines) => lines.includes(text));
+    expect(await gone()).toBe(true);
+  };
+  try {
+    writeFileSync(fault, "");
+    const first = await open();
+    await givesUp(first);
+    expect(starts()).toBe(3);
+    expect(device.levels([1])).toBeUndefined();
+
+    // The operator does what the text says, and the fault is gone.
+    await kill(first.shell.process);
+    await rm(fault);
+    const second = await open();
+    await said(second.shell, `started the engine on ${ADDRESS}`);
+    const lines = await until("the window shows connected", second.window.lines, (lines) => lines.includes("connected"));
+    expect(lines).not.toContain(text);
+    expect(starts()).toBe(4);
+    expect(await device.next([1])).toEqual([0]);
+    await device.drive(88);
+
+    // The fault comes back while the engine runs. A forced end soon after a start counts as one of the 3, so the app starts it 2 or 3 times.
+    writeFileSync(fault, "");
+    process.kill((await enginePids())[0], "SIGKILL");
+    await givesUp(second);
+    expect(starts()).toBeGreaterThan(5);
+  } finally {
+    for (const child of started) await kill(child);
+    for (const window of windows) await window.close();
+    device.close();
+  }
+});
+
+/** How a test ends an engine: by force, as after a crash, or with the request Stop, as after a normal quit. */
+type End = "force" | "Stop";
+// [what happens to the adopted engine, how it ends, whether another program then holds the port, how an earlier engine on the port ended].
+// The app is not the parent of an adopted engine, so it cannot read its exit status. After an earlier engine, the adopted engine has a temp folder of its own, as in a terminal with its own TMPDIR.
+const adopted: Array<[what: string, end: End, taken?: boolean, earlier?: End]> = [
+  ["ends by force and nothing holds the port", "force"],
+  ["ends by force and another program holds the port", "force", true],
+  ["ends by force after an earlier engine got a normal Stop", "force", false, "Stop"],
+  ["gets a normal Stop", "Stop"],
+  ["gets a normal Stop after an earlier engine ended by force", "Stop", false, "force"],
+];
+for (const [what, end, taken, earlier] of adopted) {
+  test(`an adopted engine ${what}: the app starts ${end === "Stop" ? "no engine" : "one engine when the port is free"}`, { tag: ["@STAY-LIVE", "@ENGINE-START-AGAIN"] }, async () => {
+    const device = await litFolder();
+    const [host, port] = ADDRESS.split(":");
+    const other = createServer((_, answer) => answer.writeHead(404).end());
+    const run = async (env: Record<string, string> = {}) => {
+      const engine = track(spawn(programs()["bossylights-engine"], ["--listen", ADDRESS, ...os2lFlags(), "--show", device.show], { stdio: ["ignore", "pipe", "ignore"], detached: true, env: { ...process.env, ...env } }));
+      await until("the engine listens", health, (status) => status === 200);
+      return engine;
+    };
+    const stop = async (engine: ChildProcess, how: End) => {
+      if (how === "force") return kill(engine);
+      expect(await request(ADDRESS, "Stop")).toBe("Stopping");
+      await until("the engine process ends", () => engine.exitCode, (code) => code !== null);
+    };
+    const temp = mkdtempSync(join(tmpdir(), "bossylights-temp-"));
+    folders.add(temp);
+    if (earlier) await stop(await run(), earlier);
+    const engine = await run(earlier && { TMPDIR: temp });
+    const shell = startShell(ADDRESS, { BOSSYLIGHTS_DATA_DIR: device.data });
+    /** What the shell says first about the end of the engine. */
+    const saysOfEnd = () => until("the shell says that the engine ended or stopped", () => /the engine on \S+ (?:ended|stopped); .*(?=\n)/.exec(shell.said())?.[0], (line) => line !== undefined);
+    try {
+      await said(shell, `adopted the engine on ${ADDRESS}`);
+      await device.drive(77);
+
+      if (end === "Stop") {
+        await stop(engine, end);
+        expect(await saysOfEnd()).toBe(`the engine on ${ADDRESS} stopped; the app does not start it again`);
+        expect(shell.said()).not.toContain("started the engine");
+        expect(await gone()).toBe(true);
+        return;
+      }
+
+      // The shell stands still while the port changes hands: it sees the end of the engine and the new holder together.
+      shell.process.kill("SIGSTOP");
+      await stop(engine, end);
+      if (taken) await new Promise<void>((listening) => other.listen(Number(port), host, listening));
+      shell.process.kill("SIGCONT");
+      if (taken) {
+        await said(shell, `the engine on ${ADDRESS} speaks api unknown (HTTP/1.1 404 Not Found)`);
+        expect(shell.said()).toContain("starting one once it is gone");
+        expect(shell.said()).not.toContain("started the engine");
+        expect(await gone()).toBe(true);
+        other.closeAllConnections();
+        await new Promise((closed) => other.close(closed));
+      } else expect(await saysOfEnd()).toBe(`the engine on ${ADDRESS} ended; starting it again`);
+      await said(shell, `started the engine on ${ADDRESS}`);
+      expect(await device.next([1])).toEqual([0]);
+      await device.drive(88);
+      expect(await enginePids()).toHaveLength(1);
+    } finally {
+      await kill(shell.process);
+      other.closeAllConnections();
+      if (other.listening) await new Promise((closed) => other.close(closed));
+      device.close();
+    }
+  });
+}
 
 // [which engine, the address of the second shell from the port of the first and another port, whether it opens a window].
 // Every address of this machine is one engine for the window lock: an engine on 0.0.0.0 answers on 127.0.0.1 too.
@@ -641,7 +960,7 @@ test("an engine of this version that ends its answer with a new line: the shell 
   const shell = startShell();
   try {
     await said(shell, `adopted the engine on ${ADDRESS}`);
-    expect(gone()).toBe(true);
+    expect(await gone()).toBe(true);
     expect(shell.said()).not.toContain("started the engine");
   } finally {
     await kill(shell.process);

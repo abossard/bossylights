@@ -852,6 +852,16 @@ impl Plays {
         }
     }
 
+    /// `play` shows `cues` from its start, one cue for each row of Go and Back, counted from 0
+    /// (A 213). No press came yet, so the Fade in counts from the start.
+    pub fn show_cues(&mut self, play: PlayId, cues: [u16; LEVELS]) {
+        if let Some(Some(now)) = self.0.get_mut(play.slot())
+            && now.play == play
+        {
+            now.steps.cues = cues;
+        }
+    }
+
     /// `play` plays the show of the open song: it samples at the Playhead (SONG-PLAY-RUN).
     pub fn follow_playhead(&mut self, play: PlayId) {
         if let Some(Some(now)) = self.0.get_mut(play.slot())
