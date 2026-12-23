@@ -333,10 +333,12 @@ main[data-edge="danger"]::after {
   display: flex;
   align-items: center;
   justify-content: center;
-  gap: var(--sp-2) var(--sp-4);
+  gap: var(--sp-2) var(--tools-gap);
   min-width: 0;
-  padding: var(--sp-1) var(--sp-4);
+  padding: var(--sp-1) var(--tools-gap);
   border-block-start: 1px solid var(--line);
+  /* In the smallest window of the app, 640 px wide, the 5 tools and Play again have room beside each other. */
+  --tools-gap: clamp(var(--sp-1), 2.5vw - 12px, var(--sp-4));
 }
 
 .tools .refusal,
