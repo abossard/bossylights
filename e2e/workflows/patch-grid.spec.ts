@@ -3,7 +3,7 @@ import type { Locator, Page } from "@playwright/test";
 import { createSocket } from "node:dgram";
 import { copyFileSync, readFileSync, writeFileSync } from "node:fs";
 import { framePeriod, query, send, sent } from "../api";
-import { barControls, expectNeutralCells, expectRedButton, toolsOf, useLayout } from "../layout";
+import { barControls, expectNeutralCells, expectRedButton, expectUnderFinger, pressOn, toolsOf, useLayout } from "../layout";
 import { afterEngine, afterFile } from "../settled";
 
 const OUTPUT = 12;
@@ -792,35 +792,6 @@ async function changeTo(patch: Locator, name: string, type: typeof DIMMER) {
   await patch.getByRole("button", { name: `Press again to change ${name} to ${type.maker} ${type.model}` }).click();
   await expect(patch.getByRole("listitem").filter({ hasText: `${name}, ${type.maker} ${type.model}, ${type.mode}` })).toHaveCount(1);
   await expect(patch.getByRole("alert")).toHaveCount(0);
-}
-
-/** Presses the button `button` with the mouse, `part` of its width from its left edge. It gives the place of the press. */
-async function pressOn(button: Locator, part: number) {
-  await button.scrollIntoViewIfNeeded();
-  const box = (await button.boundingBox())!;
-  const place = { x: box.x + box.width * part, y: box.y + box.height / 2 };
-  await button.page().mouse.click(place.x, place.y);
-  return place;
-}
-
-/**
- * A button that asks for a second press stays under the finger: after the first press on `button`, the button of the second press, `armed`, is at the same place.
- * It checks 3 places on the button in 3 windows. A press on the free cell `free` cancels each first press.
- */
-async function expectUnderFinger(button: Locator, armed: Locator, free: Locator) {
-  const page = button.page();
-  const window = page.viewportSize()!;
-  for (const width of [1280, 1440, 1920]) {
-    await page.setViewportSize({ width, height: 900 });
-    for (const part of [0.1, 0.5, 0.9]) {
-      const place = await pressOn(button, part);
-      await expect(armed).toHaveCount(1);
-      expect(await armed.evaluate((element, { x, y }) => element.contains(document.elementFromPoint(x, y)), place), `the second press at ${part * 100}% of the button lands on it in a window of ${width} px`).toBe(true);
-      await free.click();
-      await expect(armed).toHaveCount(0);
-    }
-  }
-  await page.setViewportSize(window);
 }
 
 // FIXTURE-OUT-OF-CUES (FR2.1, DP2.1, DP8): Remove fixture in the Patch removes the fixture from each cue, as the delete of a fixture in MagicQ, also while a cue stack plays.

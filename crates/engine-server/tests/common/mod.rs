@@ -28,6 +28,7 @@ use std::thread;
 use std::time::Duration;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::{TcpSocket, TcpStream};
+use tokio::sync::{oneshot, watch};
 use tokio_tungstenite::tungstenite::client::IntoClientRequest;
 use tokio_tungstenite::tungstenite::http::HeaderValue;
 use tokio_tungstenite::tungstenite::http::header::ORIGIN;
@@ -503,6 +504,23 @@ pub async fn saved_cue(socket: &mut Socket, colour: [u8; 3]) {
     assert!(play.is_object(), "Record: {recorded}");
     let release = serde_json::json!({"ReleaseHold": {"play": play}});
     assert_eq!(command(socket, release).await, "Accepted");
+}
+
+/// Holds the next edit of the group `name` at its edit turn, with the gate and the front.
+/// While it holds them, the receiver gives the number of turns that wait behind it. The
+/// sender lets it go. The group names are unique in the tests of this process.
+pub fn held_edit_turn(name: &str) -> (watch::Receiver<Option<usize>>, oneshot::Sender<()>) {
+    let (waiting, behind) = watch::channel(None);
+    let (release, released) = oneshot::channel();
+    engine_server::hold_edit_turn(name, waiting, released);
+    (behind, release)
+}
+
+/// Waits until the held edit turn holds the front and `turns` turns wait behind it.
+pub async fn behind(held: &mut watch::Receiver<Option<usize>>, turns: usize) {
+    held.wait_for(|waiting| *waiting >= Some(turns))
+        .await
+        .unwrap();
 }
 
 /// The most bytes of one message or frame on `/api` (#550).

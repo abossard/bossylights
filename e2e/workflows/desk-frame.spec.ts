@@ -3052,8 +3052,8 @@ async function pipeTo(engine: string) {
   return { address: `127.0.0.1:${(server.address() as AddressInfo).port}`, cut: lose, close: async () => { lose(); await new Promise((closed) => server.close(closed)); } };
 }
 
-/** One state of the Show file: the engine that the page opens, and the steps. A step has an action of the operator or of the world, then the words of the Show file and their colour. */
-type ShowFileScene = { address: string; close: () => Promise<void>; steps: Array<{ act?: () => Promise<void>; text: string; colour: "green" | "red" | "none" }> };
+/** One state of the Show file: the engine that the page opens, and the steps. A step has an action of the operator or of the world, then the words of the Show file and their colour, and the line at the bottom and the title of the window (SHOW-NAME). */
+type ShowFileScene = { address: string; close: () => Promise<void>; steps: Array<{ act?: () => Promise<void>; text: string; colour: "green" | "red" | "none"; line: string; title: string }> };
 type ShowFileWorld = { page: Page; engine: string; show: string; openShow: (show: string) => Promise<string>; outputPath: (name: string) => string };
 
 const SHOW_FILE_STATES: Array<{ state: string; scene: (world: ShowFileWorld) => Promise<ShowFileScene> }> = [
@@ -3066,9 +3066,9 @@ const SHOW_FILE_STATES: Array<{ state: string; scene: (world: ShowFileWorld) => 
         address: engine,
         close: async () => rmSync(blocked, { recursive: true, force: true }),
         steps: [
-          { text: "Autosave on", colour: "green" },
-          { act: async () => { mkdirSync(blocked); await storeOf(page).click(); }, text: "Changes are unsaved.", colour: "red" },
-          { act: async () => { rmdirSync(blocked); await VIEWS["Show file"](page).getByRole("button", { name: "Retry save" }).click(); }, text: "Autosave on", colour: "green" },
+          { text: "Autosave on", colour: "green", line: "garage, saved", title: "garage - Bossylights" },
+          { act: async () => { mkdirSync(blocked); await storeOf(page).click(); }, text: "Changes are unsaved.", colour: "red", line: "garage, changes are unsaved", title: "garage - Bossylights" },
+          { act: async () => { rmdirSync(blocked); await VIEWS["Show file"](page).getByRole("button", { name: "Retry save" }).click(); }, text: "Autosave on", colour: "green", line: "garage, saved", title: "garage - Bossylights" },
         ],
       };
     },
@@ -3078,7 +3078,7 @@ const SHOW_FILE_STATES: Array<{ state: string; scene: (world: ShowFileWorld) => 
     scene: async ({ openShow, outputPath }) => {
       const broken = outputPath("broken.bossylights");
       writeFileSync(broken, "{}");
-      return { address: await openShow(broken), close: async () => {}, steps: [{ text: BROKEN_SHOW, colour: "red" }] };
+      return { address: await openShow(broken), close: async () => {}, steps: [{ text: BROKEN_SHOW, colour: "red", line: "No show file, changes are unsaved", title: "Bossylights" }] };
     },
   },
   {
@@ -3089,8 +3089,8 @@ const SHOW_FILE_STATES: Array<{ state: string; scene: (world: ShowFileWorld) => 
         address: pipe.address,
         close: pipe.close,
         steps: [
-          { text: "Autosave on", colour: "green" },
-          { act: async () => { pipe.cut(); await expect(page.getByTestId("status")).toHaveText("disconnected"); }, text: "Save status unknown", colour: "none" },
+          { text: "Autosave on", colour: "green", line: "garage, saved", title: "garage - Bossylights" },
+          { act: async () => { pipe.cut(); await expect(page.getByTestId("status")).toHaveText("disconnected"); }, text: "Save status unknown", colour: "none", line: "garage", title: "garage - Bossylights" },
         ],
       };
     },
@@ -3098,17 +3098,21 @@ const SHOW_FILE_STATES: Array<{ state: string; scene: (world: ShowFileWorld) => 
 ];
 
 for (const { state, scene } of SHOW_FILE_STATES) {
-  test(`the Show file shows ${state}: only Autosave on is green`, { tag: ["@STORED-GREEN"] }, async ({ page, engine, show, openShow }, testInfo) => {
+  test(`the Show file shows ${state}: only Autosave on is green`, { tag: ["@STORED-GREEN", "@DESK-STATUS", "@SHOW-NAME"] }, async ({ page, engine, show, openShow }, testInfo) => {
     const { address, steps, close } = await scene({ page, engine, show, openShow, outputPath: (name) => testInfo.outputPath(name) });
     try {
       await page.goto(`/?engine=ws://${address}/api`);
       await expect(page.getByTestId("status")).toHaveText("connected");
       await showLayout(page, "Outputs");
       const file = VIEWS["Show file"](page);
-      for (const { act, text, colour } of steps) {
+      for (const { act, text, colour, line, title } of steps) {
         await act?.();
         await expect(file.getByRole("status"), `the Show file says "${text}"`).toHaveText(text);
         await expectGreen(file, colour === "green", `the Show file with "${text}"`, colour === "green" ? undefined : colour === "red");
+        const name = page.getByTestId("show-name");
+        await expect(name).toHaveText(line);
+        await expectGreen(name, false, `the line at the bottom with "${line}"`, colour === "red");
+        await expect(page).toHaveTitle(title);
       }
     } finally {
       await close();

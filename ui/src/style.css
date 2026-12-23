@@ -464,14 +464,96 @@ main[data-edge="danger"]::after {
   height: 56px;
 }
 
+/* The value keeps the room of "100", so no control beside it moves when the Grand Master changes. */
+.bar .k-status[data-kind="value"] {
+  align-items: flex-end;
+}
+
+.bar .k-status[data-kind="value"]::after {
+  height: 0;
+  visibility: hidden;
+  font: 800 var(--display-md) / 0 var(--font-display);
+  content: "100";
+}
+
+/* The group masters below 100% in the bar: 2 rows, then the next column. The 2 rows are as high as the track of the Grand Master, and each place keeps its size. */
+.low-masters {
+  display: grid;
+  grid-auto-columns: 7.5rem;
+  grid-auto-flow: column;
+  grid-template-rows: repeat(2, 26px);
+  gap: var(--sp-1);
+}
+
+.low-masters .k-btn {
+  width: 100%;
+  min-height: 26px;
+}
+
+.low-masters .k-btn-text {
+  flex: 1;
+  flex-direction: row;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--sp-1);
+}
+
+.low-masters .k-label {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.low-masters .k-reason {
+  flex: none;
+  color: inherit;
+}
+
 .desk-status {
   display: flex;
   justify-content: center;
+  min-width: 0;
   gap: var(--sp-4);
 }
 
 .desk-status p {
   margin: 0;
+}
+
+/* Each part of the status line stays on one line, so the line keeps its height and no control above it moves. In a narrow window the address of the engine gets shorter first, then the show file, then the fault line. */
+.desk-status > * {
+  flex: none;
+  min-width: 0;
+  white-space: nowrap;
+}
+
+.desk-status > .label {
+  flex-shrink: 1000;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.desk-status > .show-name {
+  flex-shrink: 30;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.desk-status > [aria-live] {
+  flex-shrink: 1;
+}
+
+.desk-status .fault-line {
+  display: block;
+  max-width: 100%;
+  margin: 0;
+  padding: 0;
+  overflow: hidden;
+  border: 0;
+  background: none;
+  font: inherit;
+  font-size: var(--text-sm);
+  text-overflow: ellipsis;
+  cursor: pointer;
 }
 
 .playback {
@@ -633,7 +715,7 @@ main[data-edge="danger"]::after {
   font-size: var(--text-sm);
 }
 
-/* One line of Outputs: the lamp, the words and Debug. The DMX values of Debug have a line of their own, so no line goes past a narrow region. */
+/* One line of Outputs: the lamp, the words and Debug. Remove output and the DMX values of Debug have a line of their own, so no line goes past a narrow region. */
 .outputs li {
   display: flex;
   flex-wrap: wrap;
@@ -642,7 +724,8 @@ main[data-edge="danger"]::after {
   gap: var(--sp-2);
 }
 
-.outputs li > p {
+.outputs li > p,
+.outputs [data-asks] {
   flex-basis: 100%;
 }
 
@@ -696,6 +779,12 @@ main[data-edge="danger"]::after {
 
 .save-summary {
   justify-content: space-between;
+}
+
+.open-show {
+  margin: 0;
+  font-weight: 700;
+  overflow-wrap: anywhere;
 }
 
 .recent-files {
@@ -805,7 +894,8 @@ main[data-edge="danger"]::after {
 }
 
 /* A button that asks for a second press is on its own line. A long name wraps, so it is no wider than the pane. */
-.patch [data-asks] .k-btn {
+.patch [data-asks] .k-btn,
+.outputs [data-asks] .k-btn {
   white-space: normal;
 }
 

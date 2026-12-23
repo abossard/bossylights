@@ -158,7 +158,8 @@
 .k-btn[data-blink]:not(:disabled, [aria-disabled="true"]) { border-color: var(--own-edge, var(--paper)); transition: none; }
 .k-btn[data-blink="false"]:not(:disabled, [aria-disabled="true"]) { border-color: transparent; }
 /* off: dashed, and it says why */
-.k-btn:is(:disabled, [aria-disabled="true"]) { cursor: default; background: none; color: var(--mute); border-color: var(--line); border-style: dashed; padding-block: 5px; }
+.k-btn:is(:disabled, [aria-disabled="true"]) { cursor: default; background: none; color: var(--mute); border-color: var(--line); border-style: dashed; }
+.k-btn:has(.k-reason[aria-hidden]) { padding-block: 5px; }
 /* the operator's own and not on: dashed, and not off */
 .k-btn[data-edge="dashed"] { border-style: dashed; }
 /* one sign in place of the words */

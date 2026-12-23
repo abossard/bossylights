@@ -376,11 +376,11 @@ impl Carried {
         }
     }
 
-    /// A command sent at `at` was applied.
-    fn applied(&mut self, command: &EngineCommand, at: Duration) {
+    /// A command sent at `at` was applied. Its press arrived at the engine at `arrived`.
+    fn applied(&mut self, command: &EngineCommand, at: Duration, arrived: Duration) {
         self.commands.push(at);
         if output_wait::is_press(command) {
-            self.presses.push(at);
+            self.presses.push(arrived);
         }
     }
 
@@ -584,7 +584,7 @@ impl Ticker {
                         .and_then(Option::as_ref)
                         .map_or(CutoverEffect::Nothing, |lane| lane.wake_action());
                 }
-                self.carried.applied(&sent.command, sent.at);
+                self.carried.applied(&sent.command, sent.at, sent.arrived);
                 self.applied_one();
                 #[cfg(feature = "test-support")]
                 {

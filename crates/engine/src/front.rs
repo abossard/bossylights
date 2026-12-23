@@ -108,6 +108,8 @@ pub struct Sender {
     hands: u64,
     /// The presses on buttons that the hands hold down, in the order of the presses.
     presses: Vec<Pressed>,
+    /// When the press that is admitted now arrived at the engine ([`Sender::arrived`]).
+    arrival: Option<Duration>,
     /// Who keeps Blackout on.
     blackout: Blackout,
     /// Boxes this sender sent back from the tick thread, so far. The free thread counts
@@ -129,10 +131,12 @@ enum PrefixWork {
     Lights(usize),
 }
 
-/// A command, when it was sent, and what it brings.
+/// A command, when it was sent, when its press arrived at the engine, and what it brings.
 pub(crate) struct Sent {
     pub(crate) command: EngineCommand,
     pub(crate) at: Duration,
+    /// Load counts from here ([`Sender::arrived`]). It is `at` for all but a press.
+    pub(crate) arrived: Duration,
     pub(crate) brings: Brings,
 }
 
@@ -411,6 +415,11 @@ pub struct Prepared {
 enum Change {
     Nothing,
     Send(EngineCommand),
+    /// `dark` is the last frame of the output, or `None` when it sends no more frame.
+    RemoveOutput {
+        output: OutputNumber,
+        dark: Option<Box<[u8]>>,
+    },
     /// The level of the group master at `slot`.
     GroupMaster {
         slot: usize,
@@ -722,6 +731,12 @@ impl Base {
         }
         let change = match effect {
             None => Change::Nothing,
+            Some(ProjectEffect::Send(EngineCommand::RemoveOutput { output })) => {
+                Change::RemoveOutput {
+                    output,
+                    dark: self.dark_frame(output),
+                }
+            }
             Some(ProjectEffect::Send(command)) => Change::Send(command),
             Some(ProjectEffect::GroupMaster { group, level }) => Change::GroupMaster {
                 slot: self.patch.group_master_slot(group.as_str())?,
@@ -847,6 +862,34 @@ impl Base {
             project,
             change,
         })
+    }
+
+    /// The last frame of `output` when the operator removes it: the rig at rest in Blackout.
+    /// `None` when another output feeds the same device with at least as many universes:
+    /// the device stays lit.
+    fn dark_frame(&self, output: OutputNumber) -> Option<Box<[u8]>> {
+        let (universes, whole) = match self.project.output(output)? {
+            ProjectOutput::Kind { kind, universes } => {
+                let fed = self.project.kept_outputs().any(|(other, sends, run, _)| {
+                    other != output && sends.same_device(kind) && run.count() >= universes.count()
+                });
+                if fed {
+                    return None;
+                }
+                (universes, outputs::limits(kind).whole)
+            }
+            ProjectOutput::Attached { universes } => (universes, outputs::Limits::RAW.whole),
+        };
+        let span = universes.span(whole);
+        let mut dark = vec![0; span.len as usize].into_boxed_slice();
+        for channel in self.patch.prepare().configured() {
+            if let Some(at) = channel.at.checked_sub(span.start)
+                && let Some(byte) = dark.get_mut(at as usize)
+            {
+                *byte = channel.rest_in_blackout();
+            }
+        }
+        Some(dark)
     }
 
     /// The looks, for a change of the layout of Execute or a removal: `Locked` while Execute is locked.
@@ -1349,6 +1392,7 @@ impl Sender {
             grabbed: 0,
             hands: 0,
             presses: Vec::new(),
+            arrival: None,
             blackout: Blackout::new(),
             retired: 0,
             devices: 0,
@@ -1407,6 +1451,15 @@ impl Sender {
         self.take_back_abandoned();
         let prepared = self.base().prepare(command, library)?;
         self.admit_as(hand, prepared)
+    }
+
+    /// Admits with `press` a press that arrived at the engine at `at` ([`crate::OutputWaits::now`]):
+    /// Load counts each command that it queues from there, with its wait for the front.
+    pub fn arrived<T>(&mut self, at: Duration, press: impl FnOnce(&mut Self) -> T) -> T {
+        self.arrival = Some(at);
+        let admitted = press(self);
+        self.arrival = None;
+        admitted
     }
 
     /// A new hand, for one connection.
@@ -1530,15 +1583,25 @@ impl Sender {
                 Begun::Queued
             }
             Change::Send(command) => {
-                if let EngineCommand::Attach { output, .. }
-                | EngineCommand::RemoveOutput { output } = command
-                {
+                if let EngineCommand::Attach { output, .. } = command {
                     self.check_handoff(output)?;
                 }
                 self.push(command, Brings::Nothing)?;
-                if let EngineCommand::RemoveOutput { output } = command {
-                    self.set_attached_route(output, None);
+                Begun::Queued
+            }
+            Change::RemoveOutput { output, dark } => {
+                self.check_handoff(output)?;
+                let lane = self.lanes.get(output.slot()).cloned().flatten();
+                // Before the push: after it, the free thread can end the lane at once.
+                if let Some(lane) = &lane {
+                    lane.set_last_frame(dark);
                 }
+                let pushed = self.push(EngineCommand::RemoveOutput { output }, Brings::Nothing);
+                if let (Err(_), Some(lane)) = (&pushed, &lane) {
+                    lane.set_last_frame(None);
+                }
+                pushed?;
+                self.set_attached_route(output, None);
                 Begun::Queued
             }
             Change::Open {
@@ -2823,6 +2886,7 @@ impl Sender {
             self.check_plan_bytes(bytes)?;
         }
         let at = self.clock.now();
+        let arrived = self.arrival.unwrap_or(at);
         let chunk = self
             .commands
             .write_chunk_uninit(places + changed.len(), &self.shared.life)?;
@@ -2836,11 +2900,13 @@ impl Sender {
                 PatchEffect::Fields(table) => queued.push(Sent {
                     command: EngineCommand::Fields,
                     at,
+                    arrived,
                     brings: Brings::Fields(table),
                 }),
                 PatchEffect::Send(command) => queued.push(Sent {
                     command,
                     at,
+                    arrived,
                     brings: Brings::Nothing,
                 }),
                 PatchEffect::Gone { lights } => {
@@ -2883,15 +2949,17 @@ impl Sender {
             queued.push(Sent {
                 command: EngineCommand::Grabs,
                 at,
+                arrived,
                 brings: Brings::Grabs(Arc::clone(sets)),
             });
         }
         queued.extend(changed.iter().map(|v| Sent {
             command: EngineCommand::Plan { play: v.play },
             at,
+            arrived,
             brings: Brings::Plan(v.clone()),
         }));
-        self.shared.waits.admitted(queued.len(), at);
+        self.shared.waits.admitted(queued.len(), arrived);
         self.sent += chunk.fill_from_iter(queued) as u64;
         if grabbing {
             self.grabs.sent(self.sent, sets);
@@ -2937,10 +3005,12 @@ impl Sender {
         let chunk = self.commands.write_chunk_uninit(1, &self.shared.life)?;
         let sets: Changes = make(&mut self.grabs).into();
         let at = self.clock.now();
-        self.shared.waits.admitted(1, at);
+        let arrived = self.arrival.unwrap_or(at);
+        self.shared.waits.admitted(1, arrived);
         let sent = chunk.fill_from_iter(std::iter::once(Sent {
             command: EngineCommand::Grabs,
             at,
+            arrived,
             brings: Brings::Grabs(Arc::clone(&sets)),
         }));
         self.sent += sent as u64;
@@ -3342,6 +3412,7 @@ impl Sender {
             return Err(reason);
         }
         let at = self.clock.now();
+        let arrived = self.arrival.unwrap_or(at);
         let chunk = match self.commands.write_chunk_uninit(1, &self.shared.life) {
             Ok(chunk) => chunk,
             Err(reason) => {
@@ -3350,11 +3421,12 @@ impl Sender {
             }
         };
         if output_wait::is_press(&command) {
-            self.shared.waits.admitted(1, at);
+            self.shared.waits.admitted(1, arrived);
         }
         chunk.fill_from_iter(std::iter::once(Sent {
             command,
             at,
+            arrived,
             brings,
         }));
         self.record(needs);
@@ -3391,6 +3463,7 @@ impl Sender {
             return Self::refuse_chunk(commands, reason);
         }
         let at = self.clock.now();
+        let arrived = self.arrival.unwrap_or(at);
         let chunk = match self.commands.write_chunk_uninit(places, &self.shared.life) {
             Ok(chunk) => chunk,
             Err(reason) => return Self::refuse_chunk(commands, reason),
@@ -3406,7 +3479,7 @@ impl Sender {
                 .filter(|(command, _)| output_wait::is_press(command))
                 .count()
                 + usize::from(sets.is_some()),
-            at,
+            arrived,
         );
         chunk.fill_from_iter(
             commands
@@ -3414,11 +3487,13 @@ impl Sender {
                 .map(|(command, brings)| Sent {
                     command,
                     at,
+                    arrived,
                     brings,
                 })
                 .chain(sets.iter().map(|sets| Sent {
                     command: EngineCommand::Grabs,
                     at,
+                    arrived,
                     brings: Brings::Grabs(Arc::clone(sets)),
                 })),
         );

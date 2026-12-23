@@ -1,12 +1,14 @@
-import { expect, test } from "../engine";
+import { expect, GARAGE, test } from "../engine";
 import type { Locator, Page } from "@playwright/test";
 import { createSocket } from "node:dgram";
 import { EventEmitter } from "node:events";
+import { copyFileSync } from "node:fs";
 import type { Command } from "../../ui/src/engine-api.ts";
-import { framePeriod, query, send, sent } from "../api";
-import { LAYOUTS, barControls, barOf, expectLamp, expectStatusColour, toolsOf, useLayout } from "../layout";
+import { framePeriod, query, request, send, sent } from "../api";
+import { expectPlace, showTab } from "../cue-stacks";
+import { LAYOUTS, barControls, barOf, expectDeskEdge, expectLamp, expectStatusColour, showLayout, toolsOf, useLayout } from "../layout";
 import { plugWidget } from "../widget";
-import { afterEmitted, afterRequests, loadedAgain, untilPage } from "../settled";
+import { afterEmitted, afterRequests, loadedAgain, settled, untilPage } from "../settled";
 
 /** The event `fault`: a page threw an error, or a connection of a desk closed. A test that waits for a desk reads the desk after the page changes, and after this event. */
 const faults = new EventEmitter();
@@ -258,12 +260,14 @@ const showFileOf = (page: Page) => page.getByRole("region", { name: "Show file",
 /**
  * The connection of the desk to the engine goes through the test. `corrupt(change)` changes each `Changed` reply that goes to the desk from now on, until `repair()`.
  * `first(change)` changes the first `Picture` reply that goes to the desk after the call. `picture(part)` sends a `Picture` reply to the desk: the picture of the engine now, with `part` in place of its own.
+ * `hold()` keeps the next `Picture` reply and each reply after it, and gives the function that sends them to the desk.
  * `opened()` and `closed()` count the connections that the desk opened and closed.
  */
 async function through(page: Page, engine: string) {
   let change: ((changed: Changed) => void) | undefined;
   let beginning: ((picture: Changed) => void) | undefined;
   let toDesk: ((text: string) => void) | undefined;
+  let held: Array<() => void> | undefined;
   let opened = 0;
   let closed = 0;
   await page.routeWebSocket(`ws://${engine}/api`, (desk) => {
@@ -274,7 +278,7 @@ async function through(page: Page, engine: string) {
       closed += 1;
       faults.emit("fault");
     });
-    server.onMessage((message) => {
+    const deliver = (message: string | Buffer) => {
       const reply: unknown = JSON.parse(String(message));
       if (typeof reply === "object" && reply !== null && "Picture" in reply && beginning !== undefined) {
         beginning(reply.Picture as Changed);
@@ -284,9 +288,21 @@ async function through(page: Page, engine: string) {
       if (change === undefined || typeof reply !== "object" || reply === null || !("Changed" in reply)) return desk.send(message);
       change(reply.Changed as Changed);
       desk.send(JSON.stringify(reply));
+    };
+    server.onMessage((message) => {
+      if (held !== undefined && (held.length > 0 || String(message).startsWith('{"Picture"'))) held.push(() => deliver(message));
+      else deliver(message);
     });
   });
   return {
+    hold: () => {
+      const replies: Array<() => void> = [];
+      held = replies;
+      return () => {
+        held = undefined;
+        for (const each of replies) each();
+      };
+    },
     first: (next: (picture: Changed) => void) => {
       beginning = next;
     },
@@ -973,7 +989,7 @@ const PATCH_AGAIN: Command[] = [{ SetColourPalette: { name: "Warm", red: 65535, 
 
 /** The kinds that Add output offers, and the line of the output 12, when a DDP device and a DMX USB Pro are plugged in and the output runs. */
 const KINDS = (device: string) => ["DDP", `DDP ${device}`, "DMX USB Pro"];
-const LINES = (device: string) => [`DDP to ${device}, running, 60 a second\nDebug`];
+const LINES = (device: string) => [`DDP to ${device}, running, 60 a second, universe 1\nDebug\nRemove output`];
 
 /** The list of Patch for the garage rig: the name of each fixture, its type, its mode and its address. */
 const GARAGE_PATCH = [
@@ -1185,7 +1201,7 @@ const failsAtNextLine = (list: Locator) =>
 // PAGE-RETURN: a fault in one view stays in that view. The list of Running fails when Cue stack 1 starts, and the list of Outputs fails when the engine gets a second output, with Debug open.
 // The region of the view shows the fault and one button, and no other view and no other place shows a fault. The page does not load again. Execute sets the DMX output, and the status shows each engine frame.
 // A press on "Show view again" shows the view with the values of now, and its controls work.
-test("a fault in Running or in Outputs shows in that view only: a press in Execute sets the DMX output, the page does not load again, and Show view again shows the view with its values of now", { tag: ["@STAY-LIVE", "@PAGE-RETURN"] }, async ({ page, engine: ENGINE, network }) => {
+test("a fault in Running or in Outputs shows in that view only: a press in Execute sets the DMX output, the page does not load again, and Show view again shows the view with its values of now. A fault in Execute ends its tool, and Page 1 shows when Page 2 fails again", { tag: ["@STAY-LIVE", "@PAGE-RETURN", "@DESK-STATUS", "@STAY-LIVE-REPAIR"] }, async ({ page, engine: ENGINE, network }) => {
   const device = await network.plug("Strip");
   const second = await network.plug("Second");
   await page.goto(`/?engine=ws://${ENGINE}/api`);
@@ -1246,26 +1262,122 @@ test("a fault in Running or in Outputs shows in that view only: a press in Execu
     await expectFaultsIn(page, [], `no fault after Show view again in ${view}`);
     await expectOutput(ENGINE, { mover: 0, uv: 0 }, `${view} works after Show view again`);
   }
+
+  // STAY-LIVE-REPAIR: Execute fails when the engine gets a third page, while Page 2 shows and Cue stack options is on. The tool ends with the view: the region at the right edge goes, and the desk has no edge.
+  const execute = executeOf(page);
+  const options = execute.getByRole("button", { name: "Cue stack options", exact: true });
+  const viewAgain = execute.getByRole("button", { name: "Show view again", exact: true });
+  const expectExecute = async (name: string) => {
+    await expectFaultsIn(page, [], `no fault in ${name} after Show view again`);
+    await expectPlace(page, "Show", name);
+    await expect(options).toHaveAttribute("aria-pressed", "false");
+    await showTab(page, "Page 1");
+    await toggle(stack, true);
+    await expectOutput(ENGINE, { mover: 255, uv: 0 }, `the button of Cue stack 1 starts it after ${name} came back`);
+    await toggle(stack, false);
+    await expectOutput(ENGINE, { mover: 0, uv: 0 }, `the button of Cue stack 1 stops it after ${name} came back`);
+  };
+  await execute.getByRole("button", { name: "Add page", exact: true }).click();
+  await expectPlace(page, "Show", "Page 2");
+  await toggle(options, true);
+  await expect(page.getByTestId("options-edge")).toBeVisible();
+  await failsAtNextLine(execute.getByRole("tablist", { name: "Page", exact: true }));
+  await accepts(ENGINE, "AddPage");
+  await expect(execute.getByRole("alert")).toHaveText("This view stopped. The other views and the output work.");
+  await expect(page.getByTestId("options-edge")).toBeHidden();
+  await expectDeskEdge(page, "none", "while Execute shows its fault");
+  await expectFaultsIn(page, ["Execute"], "the fault in Execute shows in Execute only");
+  await viewAgain.click();
+  await expectExecute("Page 2");
+
+  // The fault stays while Page 2 is selected: one press on Show view again shows Page 1.
+  await page.evaluate(() => {
+    const set = Element.prototype.setAttribute;
+    Element.prototype.setAttribute = function (this: Element, name: string, value: string) {
+      if (name === "aria-selected" && String(value) === "true" && this.textContent === "Page 2") throw new Error("Page 2 fails");
+      set.call(this, name, value);
+    };
+  });
+  await execute.getByRole("tab", { name: "Page 2", exact: true }).click();
+  await expectFaultsIn(page, ["Execute"], "the fault of Page 2 shows in Execute only");
+  await viewAgain.click();
+  await expectExecute("Page 1");
   expect(loads, "the page did not load again").toBe(0);
 });
 
+/** The page fails when it shows the next picture, as after a fault in the code of the desk. The command changes no value: the engine runs 1 frame for it and sends the next picture. */
+async function failsAtNextPicture(page: Page, engine: string) {
+  await statusOf(page).evaluate((line) => {
+    line.setAttribute = () => {
+      throw new Error("the status line fails");
+    };
+  });
+  await accepts(engine, { ReleaseChannel: { channel: { universe: 8, address: 512 } } });
+}
+
+/** The page shows a picture of the engine. */
+const expectPicture = (page: Page) => expect(statusOf(page)).toHaveAttribute("data-frame", /^\d+$/);
+
+// STAY-LIVE-REPAIR: the operator presses Programmer before the page has its first picture. Programmer stays when the picture comes: with no layout from before, and after a fault, when the desk remembers Stage.
+// Open gives the show a higher number, and the desk is made again for that number.
+for (const { show, opens } of [{ show: "the first show of the engine", opens: false }, { show: "a show after Open", opens: true }]) {
+  test(`a layout that the operator presses before the first picture stays when the picture comes, with ${show}`, { tag: ["@DESK-STATUS", "@STAY-LIVE-REPAIR"] }, async ({ page, engine: ENGINE, network }, testInfo) => {
+    const device = await network.plug("Strip");
+    if (opens) {
+      const second = testInfo.outputPath("second.bossylights");
+      copyFileSync(GARAGE, second);
+      expect(await request(ENGINE, { OpenShow: { path: second } })).toBe("Accepted");
+    }
+    expect((await query(ENGINE)).show_id > 0).toBe(opens);
+    await accepts(ENGINE, outputTo(device.address));
+    const desk = await through(page, ENGINE);
+    const programmer = barOf(page).getByRole("button", { name: "Programmer", exact: true });
+    const loads: Array<{ why: string; load: () => Promise<unknown> }> = [
+      { why: "with no layout from before", load: () => page.goto(`/?engine=ws://${ENGINE}/api`) },
+      { why: "after a fault in Stage", load: () => loadedAgain(page, () => failsAtNextPicture(page, ENGINE)) },
+    ];
+    for (const { why, load } of loads) {
+      const letGo = desk.hold();
+      await load();
+      await programmer.click();
+      await expect(programmer, why).toHaveAttribute("aria-pressed", "true");
+      await expect(statusOf(page), why).not.toHaveAttribute("data-frame", /./);
+      letGo();
+      await expectPicture(page);
+      await settled(page);
+      await expect(barOf(page).getByRole("group", { name: "Layouts", exact: true }).locator('[aria-pressed="true"]'), why).toHaveText("Programmer");
+      expect(await page.getByRole("alert").count(), why).toBe(0);
+      await showLayout(page, "Stage");
+    }
+    await record(page, "Mover");
+    await expectOutput(ENGINE, { mover: 255, uv: 0 }, "the desk works after the presses");
+  });
+}
+
 // PAGE-RETURN: the status line, which is in no view, fails at each load of the page. The desk loads itself again, and after some loads it stops: the page has only the text and one button, and it does not load in a loop.
 // The DMX output goes on. A press on the button loads the page one time: with the fault still there, the text comes back. With the fault gone, the desk works.
-test("the page fails again after each load: the desk loads itself no more, and shows one button that loads it one time. The DMX output goes on, and the desk works when the fault is gone", { tag: ["@STAY-LIVE", "@PAGE-RETURN"] }, async ({ page, engine: ENGINE, network }) => {
+// STAY-LIVE-REPAIR: a press before the first picture, and the repeat of a held key, do not set the count of the faults back. A press on the desk that shows does.
+test("the page fails again after each load: the desk loads itself no more, and shows one button that loads it one time. The DMX output goes on, and the desk works when the fault is gone. Only a press on the desk that shows sets the count of the faults back", { tag: ["@STAY-LIVE", "@PAGE-RETURN", "@DESK-STATUS", "@STAY-LIVE-REPAIR"] }, async ({ page, engine: ENGINE, network }) => {
   const device = await network.plug("Strip");
   await accepts(ENGINE, outputTo(device.address));
   let loads = 0;
-  page.on("load", () => (loads += 1));
+  // A page that fails before all its files came has no event "load".
+  page.on("framenavigated", () => (loads += 1));
   const fault = await page.addInitScript(() => {
     const set = Element.prototype.setAttribute;
     Element.prototype.setAttribute = function (this: Element, name: string, value: string) {
       if (name === "data-frame") throw new Error("the status line fails");
       set.call(this, name, value);
     };
+    // The page started and has no picture yet.
+    document.addEventListener("DOMContentLoaded", () => {
+      document.body.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true }));
+      document.body.dispatchEvent(new KeyboardEvent("keydown", { key: "x", repeat: true, bubbles: true }));
+    });
   });
   const again = page.getByRole("button", { name: "Show the desk again", exact: true });
   const expectStopped = async () => {
-    await expect(page.getByRole("alert")).toHaveText("The desk stopped again after each start. The output continues.");
+    await expect(page.getByRole("alert")).toHaveText("The desk stopped again after each start. This does not stop the output.");
     await expect(page.getByRole("button")).toHaveCount(1);
     await expect(again).toHaveCount(1);
   };
@@ -1296,4 +1408,22 @@ test("the page fails again after each load: the desk loads itself no more, and s
     await expect(statusOf(page), `load ${load} by the operator`).toHaveText("connected");
     expect(await page.getByRole("alert").count()).toBe(0);
   }
+
+  // A press on the desk that shows sets the count of the faults back: the desk comes back after each fault, and the DMX output stays.
+  for (let failure = 1; failure <= stopped + 1; failure += 1) {
+    await loadedAgain(page, () => failsAtNextPicture(page, ENGINE));
+    await expectPicture(page);
+    await showLayout(page, LAYOUTS[failure % LAYOUTS.length]);
+    await expectOutput(ENGINE, { mover: 255, uv: 0 }, `the DMX output stays after the fault ${failure}`);
+  }
+  // A key that the operator holds from before the first fault repeats on each page. It is no press on the desk: the desk stops.
+  await page.keyboard.down("x");
+  for (let failure = 1; failure < stopped; failure += 1) {
+    await loadedAgain(page, () => failsAtNextPicture(page, ENGINE));
+    await expectPicture(page);
+    await page.keyboard.down("x");
+  }
+  await failsAtNextPicture(page, ENGINE);
+  await expectStopped();
+  await expectOutput(ENGINE, { mover: 255, uv: 0 }, "the DMX output stays while the desk does not show");
 });

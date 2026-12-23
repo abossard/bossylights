@@ -316,14 +316,25 @@ fn an_old_retry_in_flight_at_cutover_recovers_the_reused_adapter() {
     }
 }
 
+/// @OUTPUT-REMOVE: The accepted lane ends dark. Its device takes 0 on each channel as its
+/// last frame, before the engine lets it go, and no frame comes after it.
 // proves: f-reroute
 #[test]
 fn a_removal_after_acceptance_cannot_bring_back_the_accepted_lane() {
     use engine::{Begun, Event};
     use engine_core::{ChannelNumbers, Command, Refusal, RunNumbers};
     let (wire, kind) = stream::receiver(Color::Rgb);
-    let (mut engine, mut sender, mut wakes) =
-        Engine::start_stepped(Universes::new(2).unwrap(), Box::new(outputs::open)).unwrap();
+    let (tell, told) = mpsc::channel();
+    let (mut engine, mut sender, mut wakes) = Engine::start_stepped(
+        Universes::new(2).unwrap(),
+        Box::new(move |kind| {
+            Ok(Box::new(Told {
+                device: outputs::open(kind)?,
+                tell: tell.clone(),
+            }))
+        }),
+    )
+    .unwrap();
     let output = 1.try_into().unwrap();
     let set = |first| Command::SetOutput {
         output,
@@ -373,7 +384,29 @@ fn a_removal_after_acceptance_cannot_bring_back_the_accepted_lane() {
     assert!(!wakes.events().iter().any(|event| matches!(event,
         Event::Handed { output: number, .. } if *number == output
     )));
+    let last = told.iter().map_while(|frame| frame).last();
+    assert_eq!(last, Some(vec![0; 510]), "the removed output ends dark");
+    assert_eq!(read(&wire, 510), 0);
     empty(&wire);
+}
+
+/// A device that tells the test each frame that it takes, and `None` when the engine lets it go.
+struct Told {
+    device: Box<dyn Device>,
+    tell: mpsc::Sender<Option<Vec<u8>>>,
+}
+
+impl Drop for Told {
+    fn drop(&mut self) {
+        let _ = self.tell.send(None);
+    }
+}
+
+impl Device for Told {
+    fn take(&mut self, bytes: &[u8]) -> Outcome {
+        let _ = self.tell.send(Some(bytes.to_vec()));
+        self.device.take(bytes)
+    }
 }
 
 /// T1 depends on replacing the lane even when both adapters use identical spans.

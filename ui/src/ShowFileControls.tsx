@@ -134,6 +134,7 @@ function ConnectedShowFile(props: { show: ShowFile; save: Engine["save"]; recent
 export function ShowFileControls(props: { engine: Engine }) {
   return (
     <section class="show-file" aria-label="Show file">
+      <Show when={props.engine.picture()?.show_name}>{(name) => <p class="open-show" data-testid="open-show">{name()}</p>}</Show>
       <Show when={props.engine.ready() && props.engine.picture()?.show} fallback={<p class="save-status" role="status">Save status unknown</p>}>
         {(show) => <ConnectedShowFile show={show()} save={props.engine.save} recent={props.engine.picture()?.recent_files ?? []} />}
       </Show>

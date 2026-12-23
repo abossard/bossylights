@@ -431,6 +431,19 @@ impl Adapter {
     fn end(self) {
         drop(self.finish().and_then(terminated));
     }
+
+    /// [`Adapter::end`] of a removed output: `dark` is the last frame. A device can have a
+    /// queue of one place, so the frame before `dark` goes out first.
+    fn end_dark(self, dark: &[u8], life: &EngineLife) {
+        let Some(device) = self.finish() else {
+            return;
+        };
+        let mut adapter = Self::new(device);
+        if life.get().sends() {
+            adapter.take(dark);
+        }
+        adapter.end();
+    }
 }
 
 /// The device after its closing frames (#546), or `None` when it unwound in them.
@@ -463,6 +476,15 @@ impl Control {
             return;
         }
         delivery.install(device);
+    }
+
+    /// The last frame that the device takes when this lane goes, or `None` for no more frame.
+    pub(crate) fn set_last_frame(&self, last: Option<Box<[u8]>>) {
+        self.0
+            .port
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .last_frame = last;
     }
 
     /// A refused restart or a carried loss registers this lane with the recovery worker.
@@ -580,11 +602,15 @@ impl Control {
         };
         drop(port.old.pop());
         let retired = port.retired.take();
+        let last_frame = port.last_frame.take();
         // Release the delivery lock before joining. The handoff can now drain
         // the adapter even while the free thread reclaims the old worker.
         drop(port);
         if let Ok((Some(adapter), _scratch)) = thread.join() {
-            adapter.end();
+            match last_frame {
+                Some(dark) => adapter.end_dark(&dark, &self.0.shared.life),
+                None => adapter.end(),
+            }
         }
         // While the engine sends, a new lane carries the stream of a retired device,
         // and the opener can still reuse a returned one.
@@ -615,6 +641,8 @@ struct Delivery {
     returned: rtrb::Consumer<Option<Adapter>>,
     /// A replaced device that finished its last write. Freed with the old lane.
     retired: Option<DeviceBox>,
+    /// The dark frame of an output that the operator removed.
+    last_frame: Option<Box<[u8]>>,
 }
 
 impl Delivery {
@@ -763,6 +791,7 @@ impl Lane {
                 old,
                 returned,
                 retired: None,
+                last_frame: None,
             }
             .into(),
         }));

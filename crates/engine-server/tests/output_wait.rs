@@ -1,23 +1,25 @@
-//! @OUTPUT-WAIT: the garage show, real RGBW DDP and both Load replies. Only the
-//! test moves the engine clock. The server reader has a separate virtual clock.
+//! @OUTPUT-WAIT and @LOAD-WHOLE-PRESS: the garage show, real RGBW DDP and both Load
+//! replies. Only the test moves the engine clock. The server reader has a separate virtual clock.
 
 mod common;
 #[path = "../../outputs/tests/common/stream.rs"]
 mod stream;
 mod test_waits;
 
-use common::{Socket, answer, command, connect, send, serve};
+use common::{Socket, answer, behind, command, connect, held_edit_turn, send, serve};
 use engine::{Engine, Event, Wakes};
 use engine_core::{BEAT, Color, Outcome, OutputKind, Rate, ShowFile, Universes};
+use engine_server::show::Source;
 use outputs::Device;
 use serde_json::{Value, json};
+use std::fs;
 use std::net::{SocketAddr, UdpSocket};
 use std::path::Path;
 use std::pin::pin;
 use std::sync::mpsc::{self, Receiver, Sender, SyncSender};
 use std::time::Duration;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
-use tokio::net::TcpStream;
+use tokio::net::{TcpListener, TcpStream};
 
 const OUTPUT: u8 = 12;
 const GARAGE: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../../e2e/garage.bossylights");
@@ -78,13 +80,30 @@ impl Strip {
     #[track_caller]
     fn received(&self, red: u8) {
         assert_eq!(self.results.try_recv(), Ok(Outcome::Accepted));
+        self.packet(red);
+        self.quiet();
+    }
+
+    /// The last 2 writes of a removed output: `red`, then the dark frame (@OUTPUT-REMOVE).
+    /// The engine writes the dark frame after the thread of the output ended, so the check
+    /// waits for each result. The device goes after it, and a missing write is an error.
+    #[track_caller]
+    fn ended(&self, red: u8) {
+        for first in [red, 0] {
+            assert_eq!(self.results.recv(), Ok(Outcome::Accepted));
+            self.packet(first);
+        }
+        self.quiet();
+    }
+
+    #[track_caller]
+    fn packet(&self, red: u8) {
         let mut packet = [0; 1500];
         assert_eq!(self.udp.recv(&mut packet).unwrap(), 10 + 512);
         assert_eq!(packet[0], 0x41);
         assert_eq!(&packet[2..10], &[0x1b, 1, 0, 0, 0, 0, 2, 0]);
         assert_eq!(packet[10], red);
         assert_eq!(packet[11..522], [0; 511]);
-        self.quiet();
     }
 
     #[track_caller]
@@ -102,6 +121,11 @@ struct Desk {
 
 impl Desk {
     async fn garage() -> Self {
+        Self::start(None).await
+    }
+
+    /// The garage show, or the show file `show`.
+    async fn start(show: Option<Source>) -> Self {
         let (devices, opens) = mpsc::channel();
         let (engine, mut sender, wakes) = Engine::start_stepped(
             Universes::new(5).unwrap(),
@@ -115,11 +139,18 @@ impl Desk {
             }),
         )
         .unwrap();
-        assert_eq!(
-            engine_server::show::open(Path::new(GARAGE), &mut sender).unwrap(),
-            ShowFile::Kept
-        );
-        let address = serve(engine, sender, None).await;
+        let address = if show.is_some() {
+            let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+            let address = listener.local_addr().unwrap();
+            tokio::spawn(engine_server::serve(listener, engine, sender, None, show));
+            address
+        } else {
+            assert_eq!(
+                engine_server::show::open(Path::new(GARAGE), &mut sender).unwrap(),
+                ShowFile::Kept
+            );
+            serve(engine, sender, None).await
+        };
         let socket = connect(address).await;
         wakes.hold().unwrap();
         let mut desk = Self {
@@ -435,9 +466,10 @@ async fn first_observation_after_the_deadline_and_no_double_count_during_catch_u
 }
 
 /// @OUTPUT-WAIT: the old device finishes after the new device has dropped its
-/// first frame. Both frames start with 91, but only the old strip took it. Then an
-/// edit of the output in use and another show attach it again. Each one starts a new
-/// wait: no gap and no press of the attachment before, and the deadlines of its rate.
+/// first frame. Both frames start with 91, but only the old strip took it, and it ends
+/// dark after it (@OUTPUT-REMOVE). Then an edit of the output in use and another show
+/// attach it again. Each one starts a new wait: no gap and no press of the attachment
+/// before, and the deadlines of its rate.
 #[tokio::test(start_paused = true)]
 async fn removal_clears_the_row_and_a_late_receipt_cannot_serve_the_replacement() {
     let mut desk = Desk::garage().await;
@@ -473,7 +505,7 @@ async fn removal_clears_the_row_and_a_late_receipt_cannot_serve_the_replacement(
     desk.wakes.set_time(returned);
     permit.send(Outcome::Accepted).unwrap();
     desk.wakes.written().unwrap();
-    old.received(91);
+    old.ended(91);
     assert_eq!(new.results.try_recv(), Ok(Outcome::Dropped));
     let replacement = desk.row().await;
     desk.frame(&new, attached + p, 91);
@@ -540,4 +572,150 @@ async fn removal_clears_the_row_and_a_late_receipt_cannot_serve_the_replacement(
     );
     assert_eq!(replacement["press"], Value::Null);
     waiting(&delivered, Duration::ZERO, None, Some((p, 1)));
+}
+
+/// What a press waits for, between its arrival at the engine and its admission.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Behind {
+    /// The front, which an edit of another desk holds.
+    Front,
+    /// An edit of its own desk, which holds the front.
+    OwnEdit,
+    /// The thread of the API, which is busy. It is the thread of this test.
+    Api,
+}
+
+/// @LOAD-WHOLE-PRESS: Load counts a press from its arrival at the engine, so each wait
+/// before the admission is in the live wait and in the latency of the frame.
+#[tokio::test(start_paused = true)]
+async fn load_counts_a_press_from_its_arrival() {
+    // The garage show with a song and a cue stack, which played when the engine ended.
+    let folder = tempfile::tempdir().unwrap();
+    let file = folder.path().join("Garage.bossylights");
+    let mut show: Value = serde_json::from_slice(&fs::read(GARAGE).unwrap()).unwrap();
+    show["songs"] = json!([{
+        "path": folder.path().join("Friday.mp3"), "hash": "ab".repeat(32),
+        "title": "Friday", "length": 180_000
+    }]);
+    show["looks"] = json!([{"look": 1, "name": "Full", "cue": {"entries": [
+        {"light": 1, "count": 1, "values": {"intensity": 100}}
+    ]}}]);
+    fs::write(&file, show.to_string()).unwrap();
+    let played = json!({"stacks": [{"look": 1, "level": 255, "cues": []}], "master": 255});
+    fs::write(
+        file.with_extension("bossylights.playing"),
+        played.to_string(),
+    )
+    .unwrap();
+    let mut desk = Desk::start(Some(Source::File(file))).await;
+    let mut other = connect(desk.address).await;
+    // Answered once the connection has its hand, which takes a turn at the front.
+    send(&mut other, &json!("Query")).await;
+    assert!(answer(&mut other).await["Picture"].is_object());
+    let client = desk.socket.get_ref().get_ref().local_addr().unwrap();
+
+    let rate = Rate::Sixty;
+    let p = rate.period();
+    let strip = desk.attach(2, rate).await;
+    let start = desk.wakes.next_at().unwrap();
+    desk.frame(&strip, start, 0);
+    desk.published().await;
+    let sent = |command: Value| json!({"Send": {"command": command}});
+    let channel = |red| {
+        sent(json!({"SetChannel": {
+            "channel": {"universe": 2, "address": 1}, "value": red
+        }}))
+    };
+    let hold = sent(json!({"SetIntensity": {
+        "target": {"Fixture": {"fixture": 1}}, "intensity": 0x8080
+    }}));
+    let start = sent(json!({"StartLook": {"look": 1}}));
+    let mut counted = 0;
+    // The hold and the cue stack are on the mover in universe 1: the strip keeps its red.
+    // Play again is 2 presses for Load: the Grand Master and the start of the cue stack.
+    for (case, waits, press, presses, red) in [
+        ("behind another desk", Behind::Front, channel(91), 1, 91),
+        ("a hold behind an edit", Behind::OwnEdit, hold, 1, 91),
+        ("Play again", Behind::Api, json!({"PlayAgain": {}}), 2, 91),
+        ("a start behind an edit", Behind::OwnEdit, start, 1, 91),
+        ("before the API reads it", Behind::Api, channel(92), 1, 92),
+        (
+            "open a song",
+            Behind::Api,
+            json!({"OpenSong": {"song": 0}}),
+            1,
+            92,
+        ),
+        ("Play", Behind::Api, json!("PlaySong"), 1, 92),
+        (
+            "Jump",
+            Behind::Api,
+            json!({"JumpSong": {"at": 60_000}}),
+            1,
+            92,
+        ),
+        ("Pause", Behind::Api, json!("PauseSong"), 1, 92),
+        (
+            "PERFORM",
+            Behind::Api,
+            json!({"PerformSong": {"on": true}}),
+            1,
+            92,
+        ),
+    ] {
+        println!("{case}");
+        let due = desk.wakes.next_at().unwrap();
+        let arrived = due - p + p / 4;
+        let admitted = due - p + p / 2;
+        desk.wakes.set_time(arrived);
+        let edit = sent(json!({"SetGroup": {"name": case, "members": []}}));
+        let holder = match waits {
+            Behind::Front => Some(&mut other),
+            Behind::OwnEdit => Some(&mut desk.socket),
+            Behind::Api => None,
+        };
+        let mut turn = None;
+        if let Some(holder) = holder {
+            let (mut held, release) = held_edit_turn(case);
+            send(holder, &edit).await;
+            behind(&mut held, 0).await;
+            turn = Some((held, release));
+        }
+        let (signal, heard) = mpsc::channel();
+        engine_server::signal_arrival(client, signal);
+        send(&mut desk.socket, &press).await;
+        if let (Behind::Front, Some((held, _))) = (waits, &mut turn) {
+            behind(held, 1).await;
+        }
+        // The engine signals after it gave the time to the bytes of the press. The wait
+        // blocks the thread of the API, so only another thread can take the time.
+        heard.recv().unwrap();
+        desk.wakes.set_time(admitted);
+        if let Some((_, release)) = turn {
+            release.send(()).unwrap();
+            let holder = match waits {
+                Behind::Front => &mut other,
+                Behind::OwnEdit | Behind::Api => &mut desk.socket,
+            };
+            assert_eq!(answer(holder).await, "Accepted");
+        }
+        let reply = answer(&mut desk.socket).await;
+        assert!(reply.get("Refused").is_none(), "{reply}");
+
+        let row = desk.row().await;
+        waiting(&row, Duration::ZERO, Some(admitted - arrived), None);
+        desk.frame(&strip, due, red);
+        desk.published().await;
+        // The next frame brings the time of this one to Load.
+        desk.frame(&strip, due + p, red);
+        desk.published().await;
+        let row = desk.row().await;
+        waiting(&row, Duration::ZERO, None, None);
+        counted += presses;
+        assert_eq!(row["press"]["count"], counted, "{row}");
+        for time in ["mean", "worst"] {
+            assert_eq!(row["press"][time], json!(due - arrived), "{time}: {row}");
+        }
+    }
+    send(&mut desk.socket, &json!("Stop")).await;
 }

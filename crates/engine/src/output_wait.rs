@@ -1,4 +1,4 @@
-//! Live output waits. The front knows when a press entered the FIFO. The tick knows the
+//! Live output waits. The front knows when each press in the FIFO arrived at the engine. The tick knows the
 //! first deadline of each attachment. Only the device thread knows that it took a frame.
 //! The reader joins those facts without asking the tick for a picture or a wake.
 
@@ -275,7 +275,13 @@ impl OutputWaits {
         }
     }
 
-    pub(crate) fn admitted(&self, count: usize, at: Duration) {
+    /// The time of the engine clock: when bytes of a client arrive.
+    pub fn now(&self) -> Duration {
+        self.clock.now()
+    }
+
+    /// `count` presses that arrived at the engine at `arrived` enter the FIFO.
+    pub(crate) fn admitted(&self, count: usize, arrived: Duration) {
         if count == 0 {
             return;
         }
@@ -285,7 +291,7 @@ impl OutputWaits {
         }
         for _ in 0..count {
             let number = history.total;
-            history.presses.push((number, at));
+            history.presses.push((number, arrived));
             history.total = number.wrapping_add(1);
         }
     }
@@ -313,8 +319,9 @@ impl OutputWaits {
                 .presses
                 .binary_search_by_key(&progress.prefix.presses, |(number, _)| *number)
                 .ok()
-                .and_then(|i| history.presses.get(i))
-                .map(|&(_, at)| at);
+                .and_then(|i| history.presses.get(i..))
+                // A press behind an edit of its desk can enter after a press that arrived later.
+                .and_then(|waiting| waiting.iter().map(|&(_, arrived)| arrived).min());
             if let Some(row) = rows.get_mut(slot) {
                 *row = Some((generation, progress.wait(now, press)));
             }

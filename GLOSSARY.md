@@ -23,6 +23,7 @@ Product terms only. A term is here when the operator sees it in the UI. Each ter
 | Change fixture type | The button in the Fixture options that changes a fixture to the fixture type and the mode that you select in the library, for example for a rented fixture. The first press shows the new type and the attributes that it does not have. The second press changes the fixture. A press on another place cancels it. | none |
 | Change the palette | A choice of a palette line in the Update list. Confirm stores the held value into the palette, and each cue that refers to the palette gives the new value. | none |
 | Changed attributes | The first Record option. Record stores only the attributes that you changed in the programmer. | none |
+| Changes are unsaved | In the line at the bottom of the desk, the state of a show that has no show file, or that the desk cannot save. Show file has the reason. | none |
 | Channel | One DMX value from 0 to 255 that a fixture reads. | Channel |
 | Channel group | A named set of channels that one fader controls. | Channel Group |
 | Chase timing | The setting of a cue stack that runs from cue to cue on time. | Chaser |
@@ -54,7 +55,7 @@ Product terms only. A term is here when the operator sees it in the UI. Each ter
 | Go | Start the next cue of a cue stack with cue timing. | Next cue |
 | Grand Master | One fader that scales the intensity of the full rig. | Grand Master |
 | Group | A named grid of fixtures or heads. A list is a grid with one row. | Fixture Group |
-| Group master | One fader that scales the intensity of a set of fixtures. | none |
+| Group master | One fader that scales the intensity of a set of fixtures. While it is below 100%, the bar shows a button with its name and its percent in each layout. A press on the button sets it to 100%. | none |
 | Head | One part of a fixture that you control separately, for example one cell of an LED bar. | Head |
 | Held press | The setting of a button for a press that you hold: At once or Fade times. At once gives the full values of the cue at the first frame of the hold. | none |
 | Hide view | Take a view out of the layout that shows. The view and its state stay in the desk. | none |
@@ -84,6 +85,8 @@ Product terms only. A term is here when the operator sees it in the UI. Each ter
 | Name | The text that shows for a cue stack or a fixture in each view. You type the name of a cue stack in the field Name in the Cue stack options. You type the name of a fixture in the field Name beside Address before you add it, or in the Fixture options. | Name |
 | New | The button in Show file that starts an empty show in a new file. The desk keeps the previous file. | New |
 | Next cue | The cue that Go starts next in a cue stack with cue timing. Execute shows it beside the Active cue. After the last cue it is Cue 1. | Next cue |
+| No show file | In the line at the bottom of the desk, the text in place of the name when the show has no file. Save as in Show file gives it a file. | none |
+| Not found | In Outputs and in the line at the bottom of the desk, the state of an output whose device the desk cannot find. The desk connects when it finds the device. | none |
 | Note | The text that you write for a cue in the options of a cue stack. | Notes |
 | Oldest press | In Outputs, the time since the earliest press that the device has not taken, in ms. A press here is each change that you send to the output, for example with a button or a fader. "none" means that the device took each press. | none |
 | Only this cue | A choice of a palette line in the Update list. Confirm gives the cue the held value as its own value. The palette and the other cues stay as they are. | none |
@@ -115,6 +118,7 @@ Product terms only. A term is here when the operator sees it in the UI. Each ter
 | Recent files | The list of recent show files in Show file. Press a file to open it. The desk keeps the list when it starts again. | Recent files |
 | Record | Store the values of the programmer as a cue. The Record option sets which values it stores. | DMX Dump |
 | Record option | The choice in the programmer that sets what Record stores: Changed attributes, Touched fixtures or Full output. | none |
+| Reconnecting | In Outputs and in the line at the bottom of the desk, the state of an output that lost its device. The desk tries to connect again by itself. | none |
 | Refer to cue stack | The list of the other cue stacks in the options of a cue stack. Pick one to add a cue that plays it. | Add |
 | Region | A place on the grid of a layout that holds one view: column, row, columns and rows. | none |
 | Release | Remove a value from the programmer. The cue stacks below get control again. | Reset |
@@ -122,13 +126,15 @@ Product terms only. A term is here when the operator sees it in the UI. Each ter
 | Remove | Take a cue stack and its cue out of the show: press Remove in Execute, then the button of the cue stack. | Delete |
 | Remove fixture | The button in Patch that takes the selected fixture out of the show and out of each cue. The first press shows the name of the fixture and the number of its cues. The second press removes it. A press on another place cancels it. | Remove fixture |
 | Remove layout | Take a stored layout out of the show file: press Remove layout in the Layout options, then press it again. | none |
+| Remove output | The button of an output in Outputs that takes the output out of the show. The first press shows the name of the output. The second press removes it: its last frame is the rig at rest in Blackout. When another output sends at least as many universes to the same device, the device stays lit. A press on another place cancels it. | none |
 | Rename | Change the name of the stored layout that shows: type the new name in the field Rename in the Layout options, then press Enter. It is off for a layout of the desk. | none |
 | Reset layout | Give a layout of the desk its default regions again: press Reset layout in the Layout options. It is off for a stored layout. | none |
 | RGB | Pixels with 3 channels each: red, green and blue. A DDP output with RGB sends 510 of the 512 channels of one universe. | RGB |
 | RGBW | Pixels with 4 channels each: red, green, blue and white. | RGBW |
 | Running | The list of all cue stacks that play now, or that wait for their beat or their bar. | none |
+| Saved | In the line at the bottom of the desk, the state of a show file that the desk keeps. The desk saves each change by itself. | none |
 | Show file | The file that holds one show: patch, cues, cue stacks, Execute and outputs. | Workspace |
-| Show the desk again | The only button on the page after the desk stopped again after each start. A press loads the desk one time. The output continues. | none |
+| Show the desk again | The only button on the page after the desk stopped again after each start. A press loads the desk one time. This does not stop the output. | none |
 | Show view again | The button in a view that stopped by a fault. A press shows the view again. The other views and the output work all the time. | none |
 | Solo group | A set of cue stacks. When one cue stack of the set starts, the others stop. | Solo Frame |
 | Song | One audio file that the desk knows. Its title is the title in its tag, or the name of its file when the tag has no title. Its length shows in minutes and seconds, for example 5:30. | Audio |

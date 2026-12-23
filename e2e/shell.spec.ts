@@ -147,7 +147,17 @@ const enginePids = () =>
   });
 
 /** No engine process for this address is left. The engine answers no more before it ends, and keeps the port's lock until it has: a new engine started too early is refused. */
-const gone = async () => (await enginePids()).length === 0;
+const gone = async () => {
+  const pids = await enginePids();
+  // An engine closes its pipes and its port before its process ends. The end of the process is an event too: a program waits for each engine that the test saw.
+  const [program, ...flags] = process.platform === "darwin" ? ["caffeinate", "-w"] : ["tail", "-f", "/dev/null", "--pid"];
+  for (const pid of pids.filter((each) => !seen.has(each))) {
+    seen.add(pid);
+    execFile(program, [...flags, String(pid)], happen);
+  }
+  return pids.length === 0;
+};
+const seen = new Set<number>();
 
 const health = () =>
   fetch(`http://${ADDRESS}/health`).then(
@@ -394,20 +404,26 @@ test("the engine the shell starts reads the fixtures shipped with the app, has u
   }
 });
 
-// [where the data folder is, below a fresh folder that holds the file "a file", whether the shell makes it, the show]. Table F of docs/history/process/plans/398-slice-4.md: F2, F3.
+// [where the data folder is, below a fresh folder that holds the file "a file", whether the shell makes it, the show, the line at the bottom of the window (SHOW-NAME)]. Table F of docs/history/process/plans/398-slice-4.md: F2, F3.
 const dataFolders = [
-  ["two levels below a new folder", "new/two deep", true, "Kept"],
-  ["below a file", "a file/below", false, "None"],
+  ["two levels below a new folder", "new/two deep", true, "Kept", "Show, saved"],
+  ["below a file", "a file/below", false, "None", "No show file, changes are unsaved"],
 ] as const;
-for (const [where, below, made, show] of dataFolders) {
-  test(`a data folder ${where}: made ${made}, show ${show}`, { tag: "@f-project" }, async () => {
+for (const [where, below, made, show, line] of dataFolders) {
+  test(`a data folder ${where}: made ${made}, show ${show}`, { tag: ["@f-project", "@DESK-STATUS", "@SHOW-NAME"] }, async ({ baseURL }) => {
     const root = dataFolder();
     await writeFile(join(root, "a file"), "");
     const data = join(root, below);
-    const shell = startShell(ADDRESS, { BOSSYLIGHTS_DATA_DIR: data });
-    await said(shell, `started the engine on ${ADDRESS}`);
-    expect((await query(ADDRESS)).show).toBe(show);
-    expect(await stat(data).then((found) => found.isDirectory(), () => false)).toBe(made);
+    const window = await windowText();
+    try {
+      const shell = startShell(ADDRESS, { BOSSYLIGHTS_DATA_DIR: data, BOSSYLIGHTS_UI: baseURL!, BOSSYLIGHTS_WINDOW_SCRIPT: window.script });
+      await said(shell, `started the engine on ${ADDRESS}`);
+      expect((await query(ADDRESS)).show).toBe(show);
+      expect(await stat(data).then((found) => found.isDirectory(), () => false)).toBe(made);
+      await until(`the window shows "${line}"`, window.lines, (lines) => lines.includes(line.toLowerCase()), { engine: true });
+    } finally {
+      await window.close();
+    }
   });
 }
 
@@ -579,12 +595,13 @@ function windowProcesses(): string {
 }
 
 // The page's text as laid out in the window's web view is read, not its pixels.
-test("the window shows the engine on the test port", { tag: "@f-shell" }, async ({ baseURL }) => {
+test("the window shows the engine on the test port, and its title has the name of the show file", { tag: ["@f-shell", "@DESK-STATUS", "@SHOW-NAME"] }, async ({ baseURL }) => {
   const window = await windowText();
   const shell = startShell(ADDRESS, { BOSSYLIGHTS_UI: baseURL!, BOSSYLIGHTS_WINDOW_SCRIPT: window.script });
   try {
     await until("the window shows connected", window.lines, (lines) => lines.includes("connected"));
     expect(window.lines()).toContain(`engine on ${ADDRESS}`);
+    await said(shell, "the window has the title Show - Bossylights");
   } catch (cause) {
     throw new Error(
       `Shell output:\n${shell.said() || "(none)"}\nLast window lines: ${JSON.stringify(window.lines())}\n` +
@@ -642,7 +659,7 @@ const REST = [0, 0, 5, 0, 0];
 /** Cue stack 1 is a chase: Cue 1 has the Mover at full, and Cue 2 has the Ball at full. Cue stack 2 holds the UV wash at full. */
 const CHASE = [[255, 255, 5, 255, 0], [0, 0, 5, 255, 255]];
 
-test("the engine ends by force: the app starts it again and no cue stack, and one press on Play again gives the DMX values from before. The page of the window ends by force: the app loads it again with the same layout and page of Execute, and the output goes on. After a normal Stop the app starts no engine", { tag: ["@STAY-LIVE", "@ENGINE-START-AGAIN", "@PLAY-AGAIN", "@PAGE-RETURN"] }, async ({ page, baseURL }) => {
+test("the engine ends by force: the app starts it again and no cue stack, and one press on Play again gives the DMX values from before. The page of the window ends by force: the app loads it again with the same layout and page of Execute, and the output goes on. After a normal Stop the app starts no engine", { tag: ["@STAY-LIVE", "@ENGINE-START-AGAIN", "@PLAY-AGAIN", "@PAGE-RETURN", "@DESK-STATUS", "@STAY-LIVE-REPAIR"] }, async ({ page, baseURL }) => {
   test.slow(); // A busy computer gives the page of a hidden window little time (#413), and this test reads it more than once.
   const device = await litFolder();
   const window = await windowText();
@@ -731,7 +748,7 @@ test("the engine ends by force: the app starts it again and no cue stack, and on
     await test.step("The page process ends after each load: the window shows one button that loads the desk", async () => {
       let ends = 1;
       while (await pageEnds()) expect(ends++, "ends of the page with no press between them").toBeLessThan(3);
-      expect(window.lines()).toContain("the desk stopped again after each start. the output continues.");
+      expect(window.lines()).toContain("the desk stopped again after each start. this does not stop the output.");
       await device.drive(88);
       const loads = window.loads();
       await window.press("Show the desk again");

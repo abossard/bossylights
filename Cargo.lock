@@ -894,6 +894,7 @@ dependencies = [
  "nix",
  "outputs",
  "rig",
+ "rt-thread",
  "rtrb",
  "serde",
  "serde_json",

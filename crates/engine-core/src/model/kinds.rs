@@ -30,6 +30,15 @@ impl OutputKind {
             Self::DmxUsbPro { .. } => Rate::FortyFour,
         }
     }
+
+    /// Whether both send to one device. The pixels of a DDP device do not count.
+    pub fn same_device(self, other: Self) -> bool {
+        match (self, other) {
+            (Self::Ddp { address: a, .. }, Self::Ddp { address: b, .. }) => a == b,
+            (Self::DmxUsbPro { adapter: a }, Self::DmxUsbPro { adapter: b }) => a == b,
+            _ => false,
+        }
+    }
 }
 
 /// Which DMX USB Pro: 1 is the first such adapter in the order of their USB serial

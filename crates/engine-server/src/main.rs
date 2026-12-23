@@ -2,6 +2,7 @@
 //!
 //! One engine per machine and port: a second one finds the port's lock taken and ends
 //! before it starts anything. The system frees the lock when the process ends, however.
+//! An engine on port 0 has no lock: the system gives it a free port, and no app looks for it.
 //! The lock file says [`wire::STOPPED`] after a normal `Stop` and is empty after each other
 //! end, so the app knows whether to start the engine again.
 //! An engine that got `Stop` stops answering before its process ends, so a new one waits
@@ -30,7 +31,7 @@ use engine::{Engine, Lateness, TickFailed};
 use engine_core::{Counters, MAX_OUTPUTS, OutputNumber, Universes};
 use engine_server::show::Source;
 use engine_server::{Virtual, Way};
-use std::fs::{File, TryLockError};
+use std::fs::{self, File, TryLockError};
 use std::io::Write;
 use std::net::{Ipv4Addr, SocketAddr};
 use std::path::PathBuf;
@@ -87,10 +88,10 @@ async fn run(settings: Settings) {
             exit(1);
         })
     };
-    // A port asked for is locked before it is bound: an engine that is stopping still
-    // listens until it lets go. Port 0 is the free port the system gives, locked once known.
+    // The port is locked before it is bound: an engine that is stopping still listens until
+    // it lets go.
     let asked = settings.listen.port();
-    let early = (asked != 0).then(|| locked(asked));
+    let lock = (asked != 0).then(|| locked(asked));
     let listener = tokio::net::TcpListener::bind(settings.listen)
         .await
         .unwrap_or_else(|error| {
@@ -104,7 +105,6 @@ async fn run(settings: Settings) {
         eprintln!("bossylights-engine: no address to listen on: {error}");
         exit(1);
     });
-    let mut lock = early.unwrap_or_else(|| locked(listening.port()));
     // No outputs yet: a client adds them with `SetOutput`.
     let (mut engine, sender, clock) = start(&settings).unwrap_or_else(|error| {
         eprintln!("bossylights-engine: the tick thread did not start: {error}");
@@ -130,7 +130,9 @@ async fn run(settings: Settings) {
         eprintln!("bossylights-engine: {error}");
         exit(1);
     });
-    if let Err(error) = lock.write_all(wire::STOPPED.as_bytes()) {
+    if let Some(mut lock) = lock
+        && let Err(error) = lock.write_all(wire::STOPPED.as_bytes())
+    {
         eprintln!(
             "bossylights-engine: the lock file does not say that the engine stopped: {error}"
         );
@@ -169,9 +171,14 @@ fn open_link(engine: &mut Engine, address: SocketAddr, name: &str) -> Option<Lin
 /// to [`FREED`] while another engine has it: one that is stopping lets go when it ends.
 /// Empties the file, which can say that the engine before stopped.
 fn lock(port: u16) -> Result<File, String> {
-    let path = std::env::temp_dir().join(wire::engine_lock(port));
-    // The file stays in the temp folder, and another user cannot write it: then it is opened
-    // for reading. A lock does not need write access.
+    let path = std::env::home_dir()
+        .unwrap_or_else(std::env::temp_dir)
+        .join(wire::engine_lock(port));
+    if let Some(folder) = path.parent() {
+        let _ = fs::create_dir_all(folder); // The open below says what is wrong.
+    }
+    // The file stays there, and this user cannot write it after an engine of another user, for
+    // example with `sudo`: then it is opened for reading. A lock does not need write access.
     let file = File::options()
         .read(true)
         .write(true)

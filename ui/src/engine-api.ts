@@ -211,7 +211,12 @@ perform: boolean, },
 /**
  * Whether the patch, the groups and the looks are kept in a show file.
  */
-show: ShowFile, show_id: number, recent_files: Array<string>, 
+show: ShowFile, show_id: number, 
+/**
+ * The name of the show file without its extension. `None` while the show has no file,
+ * and until the engine tells the file of a new show.
+ */
+show_name: string | null, recent_files: Array<string>, 
 /**
  * The cue stacks that `PlayAgain` starts, by look, in the order of their starts.
  * Empty when there is nothing to play again.
@@ -446,7 +451,11 @@ perform: boolean, } | null,
 /**
  * Whether the patch, the groups and the looks are kept in a show file.
  */
-show: ShowFile, show_id: number, recent_files: Array<string> | null, 
+show: ShowFile, show_id: number, 
+/**
+ * The name of the show file when it changed since the last message, else `None`.
+ */
+show_name: string | null, recent_files: Array<string> | null, 
 /**
  * The cue stacks that `PlayAgain` starts when they changed since the last message,
  * else `None`.
@@ -984,4 +993,4 @@ export type ShowFile = "None" | "Kept" | "NotSaved" | { "LeftAlone": { why: Unop
 
 export type Unopened = "CannotRead" | { "Broken": { line: number, column: number, } } | { "Taken": { fixture: number, } } | { "LookTaken": { look: number, } } | { "Refused": { reason: Refusal, } } | { "TooBig": { most: number, } };
 
-export const API_VERSION = 58;
+export const API_VERSION = 59;

@@ -196,6 +196,8 @@ impl Desk {
     // The show file brought both outputs back (#507). They run from the open, so their
     // frames are not on the night's deadlines: take them out, and forget what they
     // handed and what the adapter heard, before `attach` sets each again at its deadline.
+    // A removed output ends dark (@OUTPUT-REMOVE): the adapter hears one more frame after
+    // the wake that takes the removal, and it is not the first frame of the night.
     async fn remove_the_shown_outputs(&mut self) {
         let picture = self.picture().await;
         let outputs = &picture["project"]["outputs"];
@@ -205,12 +207,28 @@ impl Desk {
         );
         // the night's DDP address: each desk listens on a new socket
         assert!(outputs[1]["Kind"]["kind"]["Ddp"].is_object(), "{outputs}");
+        block_in_place(|| self.wakes.written()).unwrap();
+        // The adapter took each frame that the tick handed it. Count no `Came`: the tick
+        // reads the outcome of the last frame at the next wake only.
+        self.dmx_index = 1;
+        for event in self.wakes.events() {
+            match event {
+                Event::Handed { output, .. } if output.slot() == 0 => self.dmx_index += 1,
+                Event::Came {
+                    output, outcome, ..
+                } if output.slot() == 0 => assert_eq!(outcome, Outcome::Accepted),
+                Event::Handed { .. } | Event::Came { .. } | Event::Counted { .. } => {}
+            }
+        }
         for output in [1, 2] {
             self.accepted(json!({"RemoveOutput":{"output":output}}))
                 .await;
         }
+        block_in_place(|| {
+            self.wakes.wake().unwrap();
+            common::heard_until(&self.heard, |frames| frames.len() >= self.dmx_index);
+        });
         drop(self.wakes.events());
-        self.dmx_index = self.heard.lock().unwrap().len();
     }
 
     // DMX is due exactly on the end of the chase. DDP is due 8 ms later, once the Wave has

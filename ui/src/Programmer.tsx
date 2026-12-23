@@ -3,7 +3,7 @@ import type { Engine } from "./engine";
 import type { Cell, Command, Cue, Degrees, Grid, GridCell, Grouped, HeldLight, Member, Patched, Position, Property, Reply, Rgb, SavedLook, Target } from "./engine-api";
 import type { RecordOption } from "./picture";
 import { commandError, inputTarget, Unread } from "./PlaybackControls";
-import { Button, Fader, Field, named, offWith, Picker } from "./kit/index";
+import { Button, Fader, Field, named, offWith, Picker, type Off } from "./kit/index";
 import { ENGINE_GONE } from "./kit/situations";
 
 /** The 16-bit word that `SetIntensity` and `SetColour` send for a fader at `percent`. */
@@ -93,8 +93,11 @@ const oneTargetOf = (selection: Selection): Target =>
 /** The first selected fixture, when the patch has it. */
 const firstOf = (engine: Engine, selection: Selection): Patched | undefined => engine.picture()?.patch.find((each) => each.fixture === selection.fixtures[0]);
 
-/** Why a value of the programmer is off: the engine is gone, or no fixture is selected. */
-const selectionOff = (engine: Engine, selection: Selection): string | undefined => (!engine.ready() ? ENGINE_GONE : firstOf(engine, selection) === undefined ? "Select a fixture" : undefined);
+/** Why a control is off: its own reason, else the engine that is gone. The own reason stays under the control when the engine goes, so the control keeps its size. */
+const offFor = (engine: Engine, own: string | undefined): Off | undefined => own ?? (engine.ready() ? undefined : ENGINE_GONE);
+const unselected = (engine: Engine, selection: Selection) => (firstOf(engine, selection) === undefined ? "Select a fixture" : undefined);
+/** Why a value of the programmer is off: no fixture is selected, or the engine is gone. */
+const selectionOff = (engine: Engine, selection: Selection) => offFor(engine, unselected(engine, selection));
 
 /**
  * Sends the commands that `commands` makes from the selection. The next press on a fixture then starts a new selection.
@@ -260,8 +263,8 @@ export function Programmer(props: { engine: Engine; selection: Signal<Selection>
   const positionPalettes = () => props.engine.picture()?.position_palettes ?? [];
   const fixture = () => firstOf(props.engine, selection());
   const off = () => selectionOff(props.engine, selection());
-  const storeOff = () => off() ?? (name().trim() === "" ? "Type a group name" : undefined);
-  const storePaletteOff = () => off() ?? (paletteName().trim() === "" ? "Type a palette name" : undefined);
+  const storeOff = () => offFor(props.engine, unselected(props.engine, selection()) ?? (name().trim() === "" ? "Type a group name" : undefined));
+  const storePaletteOff = () => offFor(props.engine, unselected(props.engine, selection()) ?? (paletteName().trim() === "" ? "Type a palette name" : undefined));
   const gridGroup = () => groups().find((group) => group.name === gridName());
   /** The selected cell while it is free on the grid of the shown group. */
   const freeCell = () => {
@@ -273,7 +276,7 @@ export function Programmer(props: { engine: Engine; selection: Signal<Selection>
     const group = gridGroup();
     return group && fixtureToMove(group, selection().fixtures);
   };
-  const moveOff = () => (!props.engine.ready() ? ENGINE_GONE : moving() === undefined ? "Select one fixture of the group" : freeCell() === undefined ? "Select a free cell" : undefined);
+  const moveOff = () => offFor(props.engine, moving() === undefined ? "Select one fixture of the group" : freeCell() === undefined ? "Select a free cell" : undefined);
   /** What the programmer holds for the first light of the first selected fixture: the light that the faders show. A value that it does not hold is null. */
   const heldLight = (): HeldLight | undefined => props.engine.picture()?.lights.find((light) => light.light === fixture()?.first);
   const session = createMemo(() => (props.engine.ready() ? Symbol() : undefined));
@@ -505,7 +508,7 @@ export function Programmer(props: { engine: Engine; selection: Signal<Selection>
                 )}
               </Index>
             </ul>
-            <Button label="Confirm" {...offWith(!props.engine.ready() ? ENGINE_GONE : sources().length === 0 ? "No cue controls a held value" : undefined)} onPress={() => void confirm()} />
+            <Button label="Confirm" {...offWith(offFor(props.engine, sources().length === 0 ? "No cue controls a held value" : undefined))} onPress={() => void confirm()} />
           </section>
         )}
       </Show>

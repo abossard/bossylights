@@ -4,9 +4,10 @@ import { createSocket } from "node:dgram";
 import { readFileSync, writeFileSync } from "node:fs";
 import { connect, createServer, type AddressInfo, type Socket } from "node:net";
 import { framePeriod, query, request, send, sent } from "../api";
+import { record, stack, toggle } from "../cue-stacks";
 import { plugWidget, type Widget } from "../widget";
-import { barOf, expectLamp, expectStatusColour, useLayout } from "../layout";
-import { afterEmitted, afterEngine, afterPicture, afterRequests, settled } from "../settled";
+import { barOf, boxOf, expectGreen, expectLamp, expectStatusColour, LAYOUTS, toolsOf, useLayout } from "../layout";
+import { afterEmitted, afterEngine, afterFrames, afterPicture, afterRequests, settled } from "../settled";
 
 // OUTPUT-LAMP (FR10 monitoring, A 110): each output line has a green lamp only while the output runs.
 // It has no lamp while the output is not found, connects or reconnects, and none while the desk does not know the state (the connection to the engine is lost).
@@ -14,9 +15,18 @@ import { afterEmitted, afterEngine, afterPicture, afterRequests, settled } from 
 // OUTPUT-WAIT: Load on the line of an output shows how late the output is, the age of its oldest press and its last gap, while its device takes no frame and after it takes frames again.
 // REPLUG-ALWAYS: the desk looks again and again for a DMX USB Pro that does not answer it, so the output comes back when the cable is right.
 // REPLUG-FRESH: the first frame that a DMX USB Pro gets after its return is the newest one, not a frame from before the unplug.
-// The garage rig sends only the Mover at rest: 5 at 1/21. With the Mover at full intensity it sends 255 at 1/6 and at 1/14.
+// FAULT-LINE (owner, 2026-12-22): while an output has a fault, or the desk has no engine, one line names it in each layout, also in the layout 7 of the operator and in Arrange. A new output that is not found before its first frame, or that connects, is no fault.
+// No control moves when the line comes or goes: the operator can have a finger on a button. A press on the line shows the layout Outputs.
+// The garage rig sends only the Mover at rest: 5 at 1/21. With the Mover at full intensity it sends 255 at 1/6 and at 1/14. Cue stack 1 is the UV wash at full: 255 at 1/27.
 const AT_REST = { first: 1, full: true, spot: 0, wash: 0, at21: 5, lit: 1 };
 const AT_FULL = { first: 1, full: true, spot: 255, wash: 255, at21: 5, lit: 3 };
+const UV = 27;
+/** The time between two tries of the page to connect again (`ui/src/engine.ts`). */
+const RETRY_MS = 1000;
+/** The window of the app as it opens (`shell/src/main.rs`). */
+const APP_WINDOW = { width: 640, height: 420 };
+/** Each layout of the desk: Song and the layout 7 of the operator too. */
+const DESK_LAYOUTS = [...LAYOUTS, "Song", "7"];
 
 /** The channels of a frame from address 1 of universe `first`: the Mover channels at 1/6 and 1/14, the colour macro at 1/21, and the number of channels that are not 0. */
 const levelsOf = (bytes: number[], first = 1) => ({ first, full: bytes.length >= 512, spot: bytes[5], wash: bytes[13], at21: bytes[20], lit: bytes.filter((value) => value !== 0).length });
@@ -36,7 +46,7 @@ async function addOutput(page: Page, kind: "DDP" | "DMX USB Pro", address?: stri
   await setup.getByRole("button", { name: "Add output" }).click();
 }
 
-test("add a DDP output and a DMX USB Pro: only a line that runs has a green lamp, and the DMX output is the same; unplug the DMX USB Pro and its lamp goes; when the connection to the engine is lost no line has a lamp, and the lamp of the DDP output comes back with the connection; Load shows how late the DMX USB Pro is and the age of its oldest press until it is plugged in again, and then its gap; an adapter that does not answer is looked for again, and the first frame after the return has the last press", { tag: ["@OUTPUT-LAMP", "@OUTPUT-WAIT", "@OUTPUT-MODEL", "@REPLUG-FRESH", "@REPLUG-ALWAYS"] }, async ({ page, engine: ENGINE, adapters, clock, clockMode }) => {
+test("add a DDP output and a DMX USB Pro: only a line that runs has a green lamp, and the DMX output is the same; unplug the DMX USB Pro and its lamp goes; when the connection to the engine is lost no line has a lamp, and the lamp of the DDP output comes back with the connection; Load shows how late the DMX USB Pro is and the age of its oldest press until it is plugged in again, and then its gap; an adapter that does not answer is looked for again, and the first frame after the return has the last press; one line names each output with a fault in each layout, and no control moves when it comes or goes", { tag: ["@OUTPUT-LAMP", "@OUTPUT-WAIT", "@OUTPUT-MODEL", "@REPLUG-FRESH", "@REPLUG-ALWAYS", "@DESK-STATUS", "@FAULT-LINE", "@OUTPUT-REMOVE"] }, async ({ page, engine: ENGINE, adapters, frames, clock, clockMode, show }) => {
   const udp = createSocket("udp4");
   // The channels of each frame that the DDP device got: the bytes after the 10 bytes of the DDP header.
   const onWire: number[][] = [];
@@ -47,10 +57,14 @@ test("add a DDP output and a DMX USB Pro: only a line that runs has a green lamp
   const widgets: Widget[] = [];
   // The window reaches the engine through a pipe. While `cut` is true the pipe takes no new connection, and `lose()` ends each connection that it has.
   let cut = false;
+  let refused = 0;
   const pipes = new Set<Socket>();
   const [host, port] = ENGINE.split(":");
   const pipe = createServer((window) => {
-    if (cut) return window.destroy();
+    if (cut) {
+      refused += 1;
+      return window.destroy();
+    }
     const engine = connect(Number(port), host);
     for (const end of [window, engine]) {
       pipes.add(end);
@@ -68,6 +82,14 @@ test("add a DDP output and a DMX USB Pro: only a line that runs has a green lamp
     await expect(status).toHaveText("connected");
     await expectStatusColour(status, "neutral", "connected");
 
+    // The operator records Cue stack 1, stops it, and adds the layout 7.
+    await record(page, show, "UV wash", 100, 1);
+    await toggle(page, 1, false);
+    await barOf(page).getByRole("button", { name: "+", exact: true }).click();
+    const own = barOf(page).getByRole("button", { name: "7", exact: true });
+    await expect(own).toHaveAttribute("aria-pressed", "true");
+    const fault = page.getByTestId("fault-line");
+
     await useLayout(page, "Outputs");
     const lines = page.getByTestId("outputs").getByRole("listitem");
 
@@ -79,9 +101,11 @@ test("add a DDP output and a DMX USB Pro: only a line that runs has a green lamp
     if (clockMode === "virtual") {
       await expect(ddp).toContainText(`DDP to ${to}, not found`);
       await expectLamp(ddp, false, "a DDP output that is not found");
+      await expect(fault, "a new output has no fault before its first frame").toHaveCount(0);
       await clock.advance(await framePeriod(ENGINE));
       await expect(ddp).toContainText(`DDP to ${to}, connecting`);
       await expectLamp(ddp, false, "a DDP output that connects");
+      await expect(fault, "a new output that connects has no fault").toHaveCount(0);
     }
     await clock.advance(await framePeriod(ENGINE));
     await expect(ddp).toContainText(/, running, \d+ a second/);
@@ -152,6 +176,36 @@ test("add a DDP output and a DMX USB Pro: only a line that runs has a green lamp
     const onTime: Wait = { overdue: { secs: 0, nanos: 0 }, press: null, last_gap: null };
     if (clockMode === "virtual") expect(await waits(), "both devices took each frame").toEqual({ ddp: onTime, usb: onTime });
 
+    // Both outputs run, so the desk has no fault line. The test keeps the place of each control of each layout in the window of the test and in the window of the app, and of the finger of the operator on Cue stack 1.
+    // The views of the layout Outputs tell the state of each output and which adapters are found, so their words and choices change with the fault. There the test keeps the bar and the tools.
+    const showIn = async (layout: string) => {
+      const button = barOf(page).getByRole("button", { name: layout, exact: true });
+      await button.click();
+      await expect(button).toHaveAttribute("aria-pressed", "true");
+    };
+    const places = async () => {
+      const now = page.viewportSize()!;
+      const found: Record<string, string[]> = {};
+      for (const layout of DESK_LAYOUTS) {
+        await showIn(layout);
+        const parts = ["bar", "tools", ...(layout === "Outputs" ? [] : ["layout"])];
+        for (const size of [APP_WINDOW, now]) {
+          await page.setViewportSize(size);
+          found[`${layout}, ${size.width} wide`] = await page.locator(parts.map((part) => `[data-testid="${part}"]`).join(", ")).locator('button, input, select, [role="slider"]').evaluateAll((controls) =>
+            controls
+              .filter((control) => control.checkVisibility())
+              .map((control) => ({ name: control.getAttribute("aria-label") ?? control.textContent, at: control.getBoundingClientRect() }))
+              .map(({ name, at }) => `${name}: ${[at.left, at.top, at.right, at.bottom].join(", ")}`),
+          );
+        }
+      }
+      await useLayout(page, "Show");
+      return found;
+    };
+    await expect(fault, "no fault line while both outputs run").toHaveCount(0);
+    const still = await places();
+    const finger = await boxOf(stack(page, 1));
+
     // The operator unplugs the DMX USB Pro. The engine sees it at a frame: its output reconnects and its line loses the lamp. The DDP output runs on, with its lamp.
     // A fake adapter that is gone fails each advance of the virtual clock, so the engine time moves with presses only: each press of the operator runs one engine frame.
     // The engine runs a frame when the DDP output (60 a second) or the DMX USB Pro (44 a second) is due. One period of the DMX USB Pro has at most 2 frames of the DDP output,
@@ -176,26 +230,93 @@ test("add a DDP output and a DMX USB Pro: only a line that runs has a green lamp
     await expectLamp(usb, false, "a DMX USB Pro that reconnects");
     await expectLamp(ddp, true, "the DDP output next to a DMX USB Pro that reconnects");
 
+    // One line names the DMX USB Pro and its state in each layout of the desk, in the layout 7 of the operator and in Arrange. It has the red of a refusal. No control moved. A press on the line shows Outputs.
+    const reconnects = "DMX USB Pro, reconnecting";
+    const expectFault = async (words: string, where: string) => {
+      await expect(fault, `the fault line ${where}`).toHaveText(words);
+      await expect(fault, `the fault line ${where}`).toBeInViewport({ ratio: 1 });
+    };
+    const expectFaultIn = async (layouts: readonly string[], words: string, state = "") => {
+      for (const layout of layouts) {
+        await showIn(layout);
+        await expectFault(words, `in the layout ${layout}${state}`);
+      }
+    };
+    const arrange = toolsOf(page).getByRole("button", { name: "Arrange", exact: true });
+    const setArrange = async (on: boolean) => {
+      await arrange.click();
+      await expect(arrange).toHaveAttribute("aria-pressed", String(on));
+    };
+    const pressFault = async () => {
+      await fault.click();
+      await expect(barOf(page).getByRole("button", { name: "Outputs", exact: true })).toHaveAttribute("aria-pressed", "true");
+    };
+    for (const layout of LAYOUTS) {
+      await useLayout(page, layout);
+      await expectFault(reconnects, `in ${layout}`);
+    }
+    await expectFaultIn(["Song", "7"], reconnects);
+    await setArrange(true);
+    await expectFault(reconnects, "in Arrange");
+    await setArrange(false);
+    expect(await places(), "no control moves when the fault line comes").toEqual(still);
+    await expectGreen(fault, false, "the fault line", true);
+    await pressFault();
+    await expect(usb).toBeInViewport();
+
     // The connection to the engine is lost. The desk shows the last state of each output, and no line says that its output runs: no line has a lamp.
-    cut = true;
-    lose();
-    await expect(status).toHaveText("disconnected");
-    await expectStatusColour(status, "red", "disconnected");
+    const loseEngine = async () => {
+      cut = true;
+      lose();
+      await expect(status).toHaveText("disconnected");
+      await expectStatusColour(status, "red", "disconnected");
+    };
+    // The window tries again after its retry time. That is a timer of the browser, so only the browser clock moves: a fake adapter that is gone fails each advance of the engine time.
+    const connectAgain = async () => {
+      cut = false;
+      if (clockMode === "virtual") await page.clock.runFor(RETRY_MS);
+      await expect(status).toHaveText("connected");
+      await expectStatusColour(status, "neutral", "connected again");
+    };
+    await loseEngine();
     for (const [line, name] of [[ddp, "DDP output"], [usb, "DMX USB Pro"]] as const) {
       await expect(line).toContainText("state not known");
       await expectLamp(line, false, `the ${name} when the connection is lost`);
     }
+    // The state of the outputs is not known, so the fault line names only the engine. The page tries to connect again and finds no engine: the line stays, and it does not blink.
+    await expectFault("Engine not connected", "with no engine");
+    if (clockMode === "virtual") {
+      await fault.evaluate((line) => void (line.dataset.kept = "true"));
+      await page.clock.runFor(RETRY_MS);
+      await afterEmitted(pipe, "connection", () => refused, "the page tries to connect again").toBeGreaterThan(0);
+      await expect(status).toHaveText("disconnected");
+      await expectFault("Engine not connected", "after a try with no engine");
+      await expect(fault, "the fault line stays while the page tries again").toHaveAttribute("data-kept", "true");
+    }
+    // The layout buttons need no engine: the line shows in each layout, and no control moved.
+    await expectFaultIn(DESK_LAYOUTS, "Engine not connected", " with no engine");
+    expect(await places(), "no control moves when the engine goes").toEqual(still);
+    await pressFault();
 
     // The window connects again. The DDP output runs, so its lamp comes back. The DMX USB Pro still reconnects: no lamp.
-    // The window tries again after its retry time. That is a timer of the browser, so only the browser clock moves: a fake adapter that is gone fails each advance of the engine time.
-    cut = false;
-    if (clockMode === "virtual") await page.clock.runFor(1000);
-    await expect(status).toHaveText("connected");
-    await expectStatusColour(status, "neutral", "connected again");
+    await connectAgain();
     await expect(ddp).toContainText(/, running, \d+ a second/);
     await expect(usb).toContainText("DMX USB Pro, reconnecting");
     await expectLamp(ddp, true, "the DDP output after the connection comes back");
     await expectLamp(usb, false, "the DMX USB Pro that reconnects, after the connection comes back");
+    await expectFault(reconnects, "after the connection comes back");
+
+    // The operator uses Arrange, and the connection is lost and comes back one more time: no control moves.
+    await setArrange(true);
+    const arranged = await places();
+    await loseEngine();
+    await expectFault("Engine not connected", "in Arrange with no engine");
+    expect(await places(), "no control moves in Arrange when the engine goes").toEqual(arranged);
+    await connectAgain();
+    await setArrange(false);
+    await expectFault(reconnects, "after the connection comes back again");
+    expect(await places(), "no control moves when the engine comes back").toEqual(still);
+    await useLayout(page, "Outputs");
 
     if (clockMode === "virtual") {
       // The DMX USB Pro takes no frame. Its line shows how late it is and the age of its oldest press: a press that came after the unplug.
@@ -219,6 +340,31 @@ test("add a DDP output and a DMX USB Pro: only a line that runs has a green lamp
       expect(nsOf(later.usb.overdue) - nsOf(late.overdue)).toBe(period * 1e6);
       expect(nsOf(later.usb.press!) - nsOf(late.press!)).toBe(period * 1e6);
       expect(later.ddp).toEqual(onTime);
+
+      // The operator presses Cue stack 1 at its place from before the unplug: it starts, and the DDP device gets the UV wash at full. A second press there stops it.
+      await useLayout(page, "Show");
+      expect(onWire.at(-1)![UV - 1], "the UV wash before the press").toBe(0);
+      for (const on of [true, false]) {
+        await page.mouse.click(finger.x + finger.width / 2, finger.y + finger.height / 2);
+        await expect(stack(page, 1)).toHaveAttribute("aria-pressed", String(on));
+        expect(await goOn(), "the DDP device keeps the Mover").toEqual({ ...AT_FULL, lit: AT_FULL.lit + Number(on) });
+        expect(onWire.at(-1)![UV - 1], `the UV wash after the press that ${on ? "starts" : "stops"} Cue stack 1`).toBe(on ? 255 : 0);
+      }
+
+      // The show has a second DMX USB Pro that was never plugged in. After its first frame fails, the line names both outputs, in the order of their numbers.
+      expect(await send(ENGINE, { SetOutput: { output: usbOutput + 1, kind: { DmxUsbPro: { adapter: 2 } }, universes: { first: 1, count: 1 }, rate: null } })).toBe("Accepted");
+      for (const frame of ["first", "second"]) expect(await goOn(), `the DDP device keeps its values, ${frame} frame`).toEqual(AT_FULL);
+      await settled(page);
+      await expectFault(`${reconnects} · DMX USB Pro 2, not found`, "with two faults");
+
+      // The operator removes the second DMX USB Pro with 2 presses. The line names one output again, and the DDP device keeps its values.
+      await useLayout(page, "Outputs");
+      const never = lines.filter({ hasText: /^DMX USB Pro 2,/ });
+      await never.getByRole("button", { name: "Remove output", exact: true }).click();
+      await never.getByRole("button", { name: "Press again to remove DMX USB Pro 2", exact: true }).click();
+      await expect(never).toHaveCount(0);
+      await expectFault(reconnects, "after Remove output");
+      expect(await goOn(), "the DDP device keeps its values after Remove output").toEqual(AT_FULL);
 
       // The operator sets the intensity to 0. The DDP device gets it. The oldest press of the DMX USB Pro stays the same press, so its age grows with the late time.
       await useLayout(page, "Programmer");
@@ -260,6 +406,10 @@ test("add a DDP output and a DMX USB Pro: only a line that runs has a green lamp
       expect(nsOf(returned.last_gap!.duration)).toBeGreaterThan(nsOf(last.usb.overdue));
       const usbPeriod = Math.floor(1e9 / Number((await query(ENGINE)).state.outputs[usbOutput - 1]!.rate));
       expect(returned.last_gap!.missed).toBe(Math.floor(nsOf(returned.last_gap!.duration) / usbPeriod));
+
+      // Both outputs run again: the fault line goes, and no control moved.
+      await expect(fault, "no fault line after the DMX USB Pro is plugged in again").toHaveCount(0);
+      expect(await places(), "no control moves when the fault line goes").toEqual(still);
     }
   } finally {
     for (const output of added) await send(ENGINE, { RemoveOutput: { output } });

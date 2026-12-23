@@ -1,6 +1,6 @@
-import { createMemo, For, type Accessor, type JSX, type Signal } from "solid-js";
+import { createMemo, For, Show, type Accessor, type JSX, type Signal } from "solid-js";
 import type { Engine } from "./engine";
-import { BlackoutButton, MasterFader, Unread } from "./PlaybackControls";
+import { BlackoutButton, commandFeedback, masterLevel, masterPercent, MasterFader, Unread } from "./PlaybackControls";
 import { ReleaseButton, type Selection } from "./Programmer";
 import { isDesk } from "./layouts";
 import { Button, LayoutButton, offWith } from "./kit/index";
@@ -24,7 +24,41 @@ export function Bar(props: { engine: Engine; children: JSX.Element }) {
   );
 }
 
-/** Only the layout buttons and Release belong to the current show. */
+/**
+ * One place for each group master, in their order. The place has a button with the name and the percent while the group master is below 100%, and a press sets it to 100%.
+ * The place stays while the show has the group master, so no control in the bar moves when a button comes or goes, and the second press of a double press is on an empty place.
+ */
+function LowMasters(props: { engine: Engine }) {
+  const session = createMemo(() => (props.engine.ready() ? Symbol() : undefined));
+  const feedback = commandFeedback({ engine: props.engine, session });
+  const masters = () => props.engine.picture()?.group_masters ?? [];
+  const groups = createMemo(() => masters().map((master) => master.group), [], { equals: (was, now) => was.length === now.length && was.every((group, at) => group === now[at]) });
+  const percentOf = (group: string) => masterPercent(masters().find((master) => master.group === group)?.level ?? 255);
+  const reset = (group: string) => {
+    feedback.clear();
+    void feedback.send({ SetGroupMaster: { group, level: masterLevel(100) } });
+  };
+  return (
+    <Show when={groups().length > 0}>
+      <div>
+        <div class="low-masters">
+          <For each={groups()}>
+            {(group) => (
+              <div>
+                <Show when={percentOf(group) < 100}>
+                  <Button size="small" label={group} sub={`${percentOf(group)}%`} says={`${group} ${percentOf(group)}%`} {...offWith(props.engine.ready() ? undefined : ENGINE_GONE)} onPress={() => reset(group)} />
+                </Show>
+              </div>
+            )}
+          </For>
+        </div>
+        <Show when={feedback.reason()}>{(reason) => <p class="refusal" role="alert">{reason()}</p>}</Show>
+      </div>
+    </Show>
+  );
+}
+
+/** Only the layout buttons, Release and the group masters belong to the current show. */
 export function ShowButtons(props: { engine: Engine; names: Accessor<string[]>; layout: Accessor<string>; show: (name: string) => void; changed: boolean; add: () => void; selection: Signal<Selection>; fade: number }) {
   return (
     <>
@@ -36,6 +70,7 @@ export function ShowButtons(props: { engine: Engine; names: Accessor<string[]>; 
         <Unread engine={props.engine} place="Bar" />
       </div>
       <ReleaseButton engine={props.engine} selection={props.selection} fade={props.fade} />
+      <LowMasters engine={props.engine} />
     </>
   );
 }

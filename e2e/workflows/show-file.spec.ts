@@ -1,12 +1,12 @@
 import type { Locator, Page } from "@playwright/test";
-import { mkdirSync, readdirSync, readFileSync, symlinkSync, writeFileSync } from "node:fs";
+import { mkdirSync, readdirSync, readFileSync, rmdirSync, symlinkSync, writeFileSync } from "node:fs";
 import { basename, dirname, join, resolve } from "node:path";
 import { framePeriod, query, request, sent } from "../api";
 import { execute, expectPlace, faderTo, inOptions, playAgain, playing, record, recordCue2, showStagePage2, showTab, toggle } from "../cue-stacks";
 import type { DdpDevice } from "../ddp";
 import { expectShown } from "../delta";
 import { expect, GARAGE, start, test as base } from "../engine";
-import { barOf, LAYOUTS, toolsOf, useLayout } from "../layout";
+import { barOf, expectGreen, LAYOUTS, showLayout, toolsOf, useLayout } from "../layout";
 import { afterEngine, afterFile, afterFolder, afterFrames, settled, untilPage } from "../settled";
 
 const garage: {
@@ -174,7 +174,21 @@ async function recent(page: Page, file: string) {
   await settled(page);
 }
 
-test("New keeps the previous show. Open and Recent files change the show. Each cue gives the same DMX output after the desk starts again", { tag: ["@SHOW-OPEN", "@SHOW-NEW", "@SHOW-RECENT", "@PATCH-RIG", "@PANEL-RGBW", "@PATCH-QUANTITY"] }, async ({ page, engine, desk, clock, network, frames, show }, info) => {
+/** The line at the bottom has the name and the state of the open show file in each layout, in red when changes are unsaved. The title of the window and Show file have the same name (SHOW-NAME). */
+async function expectName(page: Page, name: string, state: "saved" | "changes are unsaved" = "saved") {
+  const line = page.getByTestId("show-name");
+  for (const layout of LAYOUTS) {
+    await showLayout(page, layout);
+    await expect(line).toHaveText(`${name}, ${state}`);
+    await expect(line).toBeInViewport({ ratio: 1 });
+    await expectGreen(line, false, `"${name}, ${state}" in ${layout}`, state !== "saved");
+  }
+  await expect(page).toHaveTitle(`${name} - Bossylights`);
+  await useLayout(page, "Outputs");
+  await expect(showFile(page).getByTestId("open-show")).toHaveText(name);
+}
+
+test("New keeps the previous show. Open and Recent files change the show. Each cue gives the same DMX output after the desk starts again", { tag: ["@SHOW-OPEN", "@SHOW-NEW", "@SHOW-RECENT", "@PATCH-RIG", "@PANEL-RGBW", "@PATCH-QUANTITY", "@DESK-STATUS", "@SHOW-NAME"] }, async ({ page, engine, desk, clock, network, frames, show }, info) => {
   const original = (await network.plug("Garage")).address;
   const partyDevice = await network.plug("Party");
   const party = partyDevice.address;
@@ -191,6 +205,7 @@ test("New keeps the previous show. Open and Recent files change the show. Each c
   // The garage show has a cue in play when the operator presses New.
   await page.goto(`/?engine=ws://${engine}/api`);
   await expect(page.getByTestId("status")).toHaveText("connected");
+  await expectName(page, "garage");
   await addOutput(page, original);
   await levels(page, engine, original, 0, 0);
   await record(page, show, "Mover", 100, 1);
@@ -201,6 +216,7 @@ test("New keeps the previous show. Open and Recent files change the show. Each c
   await choose(page, "New", saturday);
   await afterFile(saturday, () => JSON.parse(contents(saturday))).toMatchObject({ patch: [], looks: [], outputs: [] });
   expect(contents(show), "New keeps the garage show intact").toBe(beforeNew);
+  await expectName(page, "Saturday");
   await useLayout(page, "Show");
   await expect(execute(page).getByRole("button", { name: /^Cue stack / })).toHaveCount(0);
   await patchGarage(page);
@@ -220,6 +236,7 @@ test("New keeps the previous show. Open and Recent files change the show. Each c
 
   // Open replaces Saturday while its cue plays. No restart or page load. Record a second cue in the garage show.
   await choose(page, "Open", show);
+  await expectName(page, "garage");
   await levels(page, engine, original, 0, 0);
   await toggle(page, 1, true);
   await levels(page, engine, original, 255, 0);
@@ -236,6 +253,7 @@ test("New keeps the previous show. Open and Recent files change the show. Each c
 
   // The desk keeps Saturday in Recent files across starts. Its second cue must go to Saturday, not the garage show.
   await recent(page, saturday);
+  await expectName(page, "Saturday");
   await levels(page, engine, party, 0, 0);
   await toggle(page, 1, true);
   await levels(page, engine, party, 0, 255);
@@ -256,7 +274,18 @@ test("New keeps the previous show. Open and Recent files change the show. Each c
   await levels(page, engine, original, 0, 128);
   await recent(page, saturday);
   await levels(page, engine, party, 0, 0);
+
+  // The engine cannot write the show file. Each layout says that changes are unsaved, and the cue plays as before. Then the engine can write it again, and the operator presses Retry save.
+  const blocked = `${saturday}.saving`;
+  mkdirSync(blocked);
+  await useLayout(page, "Show");
+  await toolsOf(page).getByRole("button", { name: "Store layout", exact: true }).click();
+  await expectName(page, "Saturday", "changes are unsaved");
   await toggle(page, 2, true);
+  await levels(page, engine, party, 128, 0);
+  rmdirSync(blocked);
+  await showFile(page).getByRole("button", { name: "Retry save", exact: true }).click();
+  await expectName(page, "Saturday");
   await levels(page, engine, party, 128, 0);
 });
 
@@ -268,16 +297,17 @@ const RETRY_MS = 1000;
 /** Cue 2 of Cue stack 1 with the Mover at 50%, and Slow blue with its fader at 50%. The Grand Master is at 80%. */
 const [MOVER, BLUE] = [102, 102];
 
-test("Play again gives the DMX values from before a forced end, and the desk starts nothing without it. A start, Close, a change of show and a normal Stop leave nothing to play again. The desk shows the same layout and page of Execute after a forced end", { tag: ["@STAY-LIVE", "@PLAY-AGAIN", "@PAGE-RETURN"] }, async ({ page, engine, desk, clock, clockMode, network, frames, show }) => {
+test("Play again gives the DMX values from before a forced end, and the desk starts nothing without it. A start, Close, a change of show and a normal Stop leave nothing to play again. The desk shows the same layout and page of Execute after a forced end", { tag: ["@STAY-LIVE", "@PLAY-AGAIN", "@PAGE-RETURN", "@DESK-STATUS", "@FAULT-LINE"] }, async ({ page, engine, desk, clock, clockMode, network, frames, show }) => {
   const device = (await network.plug("Garage")).address;
   const folder = dirname(show);
   const status = page.getByTestId("status");
   const again = playAgain(page);
+  const fault = page.getByTestId("fault-line");
   const master = barOf(page).getByRole("slider", { name: "Grand Master", exact: true });
   const blue = execute(page).getByRole("slider", { name: "Slow blue", exact: true });
   const cell = execute(page).getByRole("gridcell").filter({ has: page.getByRole("button", { name: /^Cue stack 1\b/ }) });
 
-  /** The engine ends and starts again, with no press. The page stays open and connects again by itself. */
+  /** The engine ends and starts again, with no press. The page stays open and connects again by itself. The fault line says that the engine is not connected, until the page shows the picture of the next engine. */
   const restart = async (end?: End) => {
     // More frames than the next engine has at its start: a lower number on the page is the picture of the next engine.
     await clock.advance(RETRY_MS);
@@ -286,10 +316,12 @@ test("Play again gives the DMX values from before a forced end, and the desk sta
     await desk.restart(end);
     if (clockMode === "virtual") {
       await expect(status).toHaveText("disconnected");
+      await expect(fault).toHaveText("Engine not connected");
       await page.clock.runFor(RETRY_MS);
     }
     await untilPage(page, async () => Number(await status.getAttribute("data-frame")) < last);
     await settled(page);
+    await expect(fault).toHaveCount(0);
   };
   const expectLevels = (mover: number, uv: number) => levels(page, engine, device, mover, uv);
   const expectPlaying = async (names: string[]) => {

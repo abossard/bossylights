@@ -1047,7 +1047,6 @@ test("press the group button Stage, set the intensity to full and press Record: 
   await afterFile(followed, () => existsSync(followed) && readFileSync(followed, "utf8").includes('"Cue stack 7"')).toBe(true);
   const followedCopy = testInfo.outputPath("group-follow-opened.bossylights");
   copyFileSync(followed, followedCopy);
-  for (const output of [OUTPUT, MATRIX_OUTPUT]) expect(await send(again.engine, { RemoveOutput: { output } })).toBe("Accepted");
   const followedAgain = await reopen(followedCopy);
   await page.goto(`/?engine=ws://${followedAgain.engine}/api`);
   await expect(page.getByTestId("status")).toHaveText("connected");

@@ -188,10 +188,9 @@ function AddGroupMaster(props: ConnectedControl) {
   const options = createMemo(() => named(groups()));
   const group = () => (groups().includes(picked()) ? picked() : "");
   const off = () => {
-    if (!props.engine.ready()) return ENGINE_GONE;
     if (group() === "") return "Select a group.";
     if (props.engine.picture()?.group_masters.some((master) => master.group === group())) return "This group has a group master.";
-    return undefined;
+    return props.engine.ready() ? undefined : ENGINE_GONE;
   };
   return (
     <div class="add-group-master">

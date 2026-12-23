@@ -873,7 +873,6 @@ test("The operator opens the layout Song and sees the Song list. A folder adds e
     expect(kept.map(({ song, cues }) => ({ song, times: cues.map(({ time }) => time) })), "the show file keeps the show of Purple Hat under its audio hash").toEqual([{ song: purpleHat, times: SONG_CUES.map(({ time }) => time) }]);
     const savedCopy = testInfo.outputPath("song-show-opened.bossylights");
     copyFileSync(savedShow, savedCopy);
-    expect(await send(fifth.engine, { RemoveOutput: { output: OUTPUT } })).toBe("Accepted");
     const sixth = await reopen(savedCopy);
     expect((await query(sixth.engine)).show, "the sixth engine opens the saved show file").toBe("Kept");
     await afterEngine(() => litAt(sixth.engine), { message: "The sixth engine sends the output of the show file at rest" }).toEqual(REST);
@@ -949,7 +948,6 @@ test("The operator opens the layout Song and sees the Song list. A folder adds e
     beatShow.songs[0].grids = { analysis: ANALYSIS, tag: TAG };
     const withGrids = testInfo.outputPath("song-grids.bossylights");
     writeFileSync(withGrids, JSON.stringify(beatShow));
-    expect(await send(sixth.engine, { RemoveOutput: { output: OUTPUT } })).toBe("Accepted");
     const seventh = await reopen(withGrids);
     expect((await query(seventh.engine)).show, "the seventh engine opens the show file with the grids").toBe("Kept");
     expect(await gridsOf(seventh.engine), "the engine holds the grids of the show file: only the copy of Purple Hat has grids, the analysis and the BPM tag, and none from VirtualDJ").toEqual([{ virtualdj: null, analysis: ANALYSIS, tag: TAG }, NO_GRIDS, NO_GRIDS, NO_GRIDS]);
@@ -1104,7 +1102,6 @@ test("The operator opens the layout Song and sees the Song list. A folder adds e
     copyFileSync(savedGrids, gridsCopy);
 
     // An eighth engine opens the saved file: it holds the same grids, the element Bar . Beat reads the analysis grid at the start, at the same typed places, and after Play ran one bar, and the output is the cue at each place.
-    expect(await send(seventh.engine, { RemoveOutput: { output: OUTPUT } })).toBe("Accepted");
     const eighth = await reopen(gridsCopy);
     expect((await query(eighth.engine)).show, "the eighth engine opens the saved show file").toBe("Kept");
     expect(await gridsOf(eighth.engine), "the engine that opens the saved file holds the same grids").toEqual([{ virtualdj: null, analysis: ANALYSIS, tag: TAG }, NO_GRIDS, NO_GRIDS, NO_GRIDS]);
@@ -1141,7 +1138,6 @@ test("The operator opens the layout Song and sees the Song list. A folder adds e
     orderShow.songs[3].beats = Array.from({ length: 500 }, (_, beat) => beat * ANALYSIS.period_ms);
     const withOrder = testInfo.outputPath("song-grids-order.bossylights");
     writeFileSync(withOrder, JSON.stringify(orderShow));
-    expect(await send(eighth.engine, { RemoveOutput: { output: OUTPUT } })).toBe("Accepted");
     const ninth = await reopen(withOrder);
     expect((await query(ninth.engine)).show, "the ninth engine opens the show file with grids of each source and the old list of beats").toBe("Kept");
     expect(await gridsOf(ninth.engine), "the engine holds the grids of each song, and no grid for the song with the old list of beats").toEqual([

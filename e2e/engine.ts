@@ -239,6 +239,25 @@ export async function start(program: string, show: string | { locator: string },
   return { address, stop, ended };
 }
 
+/** Removes each output of the engine at `desk`, and gives the name of the fake device of each one that is plugged in. */
+async function removeOutputs(desk: Connection, adapters: string, network: Network): Promise<string[]> {
+  const devices: string[] = [];
+  for (const [at, output] of (await query(desk)).project.outputs.entries()) {
+    if (!output) continue;
+    const reply = await send(desk, { RemoveOutput: { output: at + 1 } });
+    if (reply !== "Accepted") throw new Error(`an engine of the test did not remove output ${at + 1}: ${JSON.stringify(reply)}`);
+    const device = "Kind" in output ? deviceOf(output.Kind.kind, adapters, network) : undefined;
+    if (device?.plugged) devices.push(device.name);
+  }
+  return devices;
+}
+
+/** True when the last frame of each device of `devices` in the frame log `log` has no engine time: it is the dark frame of the last removed output that sent to the device. A device with no frame gets none. */
+function endedDark(log: string, devices: string[]): boolean {
+  const all = readFrames(log);
+  return devices.every((device) => all.filter((frame) => frame.device === device).at(-1)?.t === undefined);
+}
+
 /** The frames that the fake devices got until now, and the frame log `log` that they write into: a test waits for the event "a device wrote a frame" with `afterFrames(frames.log, ...)`. */
 type Frames = (() => Frame[]) & { log: string };
 
@@ -333,30 +352,28 @@ export const test = base.extend<
   },
   /**
    * Opens a show file in a new engine, as the desk opens it at its start, for the checks over time. It gives the address of that engine, its clock and its recording.
-   * First the engine of the test stops its outputs: it removes each output, and each frame that it sent is then in the frame log with its engine time.
+   * First each engine before it, the engine of the test and each one that this function opened, stops its outputs: it removes each output, and each frame that it listed is then in the frame log with its engine time.
+   * A removed output sends one more frame, the dark one (OUTPUT-REMOVE). It comes after the answer of the engine, and the engine does not list it, so it has no engine time. In virtual time the new engine starts after these frames.
    * So the devices get only the frames of the new engine, and its recording has only these frames. Each of these engines stops at the end of the test.
    */
   reopen: async ({ program, adapters, network, clockMode, engine, clock, context, frames }, use, testInfo) => {
-    const opened: Array<{ stop: () => Promise<void>; connection: Connection }> = [];
+    const opened: Array<{ stop: () => Promise<void>; connection: Connection; clock: Clock }> = [];
     await use(async (show) => {
       const desk = await connect(engine);
+      const dark: string[] = [];
       try {
-        const { project } = await query(desk);
-        for (const [at, output] of project.outputs.entries()) {
-          if (!output) continue;
-          const reply = await send(desk, { RemoveOutput: { output: at + 1 } });
-          if (reply !== "Accepted") throw new Error(`the engine of the test did not remove output ${at + 1}: ${JSON.stringify(reply)}`);
-        }
+        for (const connection of [desk, ...opened.map(({ connection }) => connection)]) dark.push(...(await removeOutputs(connection, adapters, network)));
       } finally {
         desk.close();
       }
-      await clock.now();
+      for (const each of [clock, ...opened.map(({ clock }) => clock)]) await each.now();
       const log = frameLogIn(testInfo.outputPath());
+      if (clockMode === "virtual") await untilWritten(log, () => endedDark(log, dark));
       const [before, first] = [countsIn(log), frames().length];
       const started = await start(program, show, adapters, network, clockMode);
       const connection = await connect(started.address);
-      opened.push({ stop: started.stop, connection });
       const own = clockMode === "real" ? realClock : virtualClock(started.address, context, adapters, network, log, before);
+      opened.push({ stop: started.stop, connection, clock: own });
       return { engine: started.address, clock: own, recording: recorder(connection, own, adapters, network, () => frames().slice(first)) };
     });
     for (const { stop, connection } of opened) {

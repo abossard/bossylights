@@ -116,6 +116,11 @@ fn main() {
             }
             let window = tauri::WebviewWindowBuilder::new(app, "main", page)
                 .title("Bossylights")
+                // The page gives the title the name of the show file.
+                .on_document_title_changed(|window, title| match window.set_title(&title) {
+                    Ok(()) => eprintln!("bossylights: the window has the title {title}"),
+                    Err(error) => eprintln!("bossylights: the window has an old title: {error}"),
+                })
                 .inner_size(640.0, 420.0)
                 .visible(showing.visible)
                 .focused(showing.activates)
@@ -585,7 +590,9 @@ const ENGINE_GONE: &str = "window.dispatchEvent(new Event(\"bossylights-engine-g
 
 /// The lock file of the engine on `port`.
 fn engine_lock(port: u16) -> PathBuf {
-    std::env::temp_dir().join(wire::engine_lock(port))
+    std::env::home_dir()
+        .unwrap_or_else(std::env::temp_dir)
+        .join(wire::engine_lock(port))
 }
 
 /// Waits until the adopted engine on `port` ends: the system then frees its lock. The address

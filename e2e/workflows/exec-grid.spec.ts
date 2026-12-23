@@ -2338,7 +2338,6 @@ test("The Cue stack options have the field Name: a new name shows in the cell, i
   // SHOW-VERSION: open the same show without the version number. Each cue must give the same DMX values again.
   const legacy = testInfo.outputPath("stack-name-without-version.bossylights");
   writeFileSync(legacy, JSON.stringify(show));
-  expect(await send(AGAIN, { RemoveOutput: { output: OUTPUT } })).toBe("Accepted");
   const { engine: OLD } = await reopen(legacy);
   await page.goto(`/?engine=ws://${OLD}/api`);
   await expect(page.getByTestId("status")).toHaveText("connected");

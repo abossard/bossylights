@@ -193,7 +193,6 @@ test("the other end of a cue stack has its own command: with Stay, Stop keeps th
   await expectSteady(stayed.engine, stayed.clock, debugStayed, BOTH);
 
   // The desk opens the copy that holds Reveal in a new engine. The same presses: Stop on Cue stack 2 gives the output back to Cue stack 1, and the kept play goes away.
-  expect(await send(stayed.engine, { RemoveOutput: { output: OUTPUT } })).toBe("Accepted");
   const revealed = await reopen(revealShow);
   const debugRevealed = await connect(page, revealed.engine, device.address);
   await expectOutput(revealed.engine, debugRevealed, REST);

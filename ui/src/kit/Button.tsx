@@ -163,7 +163,7 @@ export function Button(props: ButtonProps) {
         <span class="k-label">{props.glyph ?? props.label}</span>
         <Show when={lineUnder(props.off, props.sub ?? word())}>
           {(line) => (
-            <span class="k-reason" id={reason} aria-hidden={props.off === undefined ? undefined : "true"}>
+            <span class="k-reason" id={reason} aria-hidden={typeof props.off === "string" ? "true" : undefined}>
               {line()}
             </span>
           )}

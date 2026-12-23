@@ -4,13 +4,15 @@
 //! turn.
 
 use crate::test_text::{test_names, text_of, words};
-use crate::wire_common::{Socket, answer, command, connect, record, send, serve, taken};
+use crate::wire_common::{
+    Socket, answer, behind, command, connect, held_edit_turn, record, send, serve, taken,
+};
 
 use engine::{Engine, Wakes};
 use engine_core::Universes;
 use futures_util::{FutureExt, StreamExt};
 use serde_json::{Value, json};
-use tokio::sync::{oneshot, watch};
+use tokio::sync::oneshot;
 use tokio::task::block_in_place;
 
 /// The picture of frame `frame` or a later one, without a wake: the reader paints it.
@@ -270,23 +272,6 @@ fn press(value: u8) -> Value {
 /// An edit: the empty group `name`.
 fn group(name: &str) -> Value {
     json!({"SetGroup": {"name": name, "members": []}})
-}
-
-/// Holds the next edit of the group `name` at its edit turn, with the gate and the front.
-/// While it holds them, the receiver gives the number of turns that wait behind it. The
-/// sender lets it go. The group names are unique in the tests of this process.
-fn held_edit_turn(name: &str) -> (watch::Receiver<Option<usize>>, oneshot::Sender<()>) {
-    let (waiting, behind) = watch::channel(None);
-    let (release, released) = oneshot::channel();
-    engine_server::hold_edit_turn(name, waiting, released);
-    (behind, release)
-}
-
-/// Waits until the held edit turn holds the front and `turns` turns wait behind it.
-async fn behind(held: &mut watch::Receiver<Option<usize>>, turns: usize) {
-    held.wait_for(|waiting| *waiting >= Some(turns))
-        .await
-        .unwrap();
 }
 
 /// Holds the next write of the show file `file`, as on a slow disk. The receiver hears when

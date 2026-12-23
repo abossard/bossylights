@@ -32,6 +32,8 @@ export interface Picture {
   show: ShowFile | undefined;
   /** A change of show invalidates selections even if both shows use the same fixture numbers. */
   show_id?: number;
+  /** The name of the open show file. Null while the show has no file, and until the engine tells the file of a new show. */
+  show_name?: string | null;
   recent_files?: string[];
   /** The cue stacks that Play again starts, in the order of their starts. */
   play_again?: number[];
@@ -598,13 +600,13 @@ export function receive(picture: Picture | undefined, reply: Reply): Picture | u
   const read = delta(EXECUTE, picture, reply.Changed);
   const rig = delta(RIG, picture, reply.Changed);
   const lights = readLights(picture, reply.Changed.lights, false);
-  const outputs = readOutputs(picture, reply.Changed);
+  const outputs = readOutputs(picture, reply.Changed, false);
   return { ...outputs.parts, library, ...read.parts, ...rig.parts, lights: lights.lights, universes: Array.isArray(channels) && channels.every(isChannel) ? merge(picture.universes, channels) : picture.universes, unread: [...read.unread, ...rig.unread, ...lights.unread, ...outputs.unread] };
 }
 
 /** A `Picture`: the first, or one after the connection went. `picture` is what the desk had before (`blank` for the first). Its parts are each on their own, as in a `Changed` reply (FR10.1, A 113, A 114). */
 function restated(picture: Picture, body: Extract<Reply, { Picture: unknown }>["Picture"]): Picture {
-  const outputs = readOutputs(picture, body);
+  const outputs = readOutputs(picture, body, true);
   const read = delta(EXECUTE, picture, body, true);
   const rig = delta(RIG, picture, body, true);
   const lights = readLights(picture, body.lights, true);
@@ -636,8 +638,9 @@ function readLights(picture: Picture, lights: unknown, whole: boolean): { lights
 /**
  * The parts of the outputs and the show after a reply, each on its own (FR10.1). A good part replaces the part before, and its fault goes with the next good part.
  * A bad part keeps the last good value and is unread. An output of `state` or `project` that is bad keeps the output before, at its number.
+ * `restates` is true for a `Picture`: with no name in it, the show has no file. In a `Changed` reply no name is no new name, but a new show has not the name of the show before it.
  */
-function readOutputs(picture: Picture, body: Record<string, unknown>): { parts: Pick<Picture, "show" | "show_id" | "recent_files" | "play_again" | "frame" | "adapters" | "ddp" | "state" | "project">; unread: OutputPart[] } {
+function readOutputs(picture: Picture, body: Record<string, unknown>, restates: boolean): { parts: Pick<Picture, "show" | "show_id" | "show_name" | "recent_files" | "play_again" | "frame" | "adapters" | "ddp" | "state" | "project">; unread: OutputPart[] } {
   const unread = unreadOutputs(body);
   const whole = Object.fromEntries(OUTPUT_PARTS.map((part) => [part, unread.includes(part) ? picture[part] : body[part]])) as Pick<Picture, keyof typeof OUTPUT>;
   const kept = <T>(before: Array<T | null>, now: unknown[], each: (output: unknown) => boolean): Array<T | null> => now.map((output, at) => (each(output) ? (output as T | null) : (before[at] ?? null)));
@@ -645,10 +648,12 @@ function readOutputs(picture: Picture, body: Record<string, unknown>): { parts: 
   const recent = Array.isArray(body.recent_files) && body.recent_files.every(isText) ? body.recent_files : picture.recent_files;
   const again = Array.isArray(body.play_again) && body.play_again.every(number16) ? body.play_again : picture.play_again;
   const id = typeof body.show_id === "number" && unsigned(body.show_id, 0xffff_ffff) ? body.show_id : picture.show_id;
+  const name = isText(body.show_name) ? body.show_name : restates || id !== picture.show_id ? null : picture.show_name;
   return {
     parts: {
       ...whole,
       ...((id !== undefined || "show_id" in body) && { show_id: id }),
+      ...((name || "show_name" in body) && { show_name: name }),
       ...((recent || "recent_files" in body) && { recent_files: recent }),
       ...((again || "play_again" in body) && { play_again: again }),
       state: isState(state) ? { ...(state as StateRead), outputs: kept(picture.state.outputs, state.outputs, isOutput) } : picture.state,
@@ -686,6 +691,13 @@ export function showTrouble(show: ShowFile): string | undefined {
     case "None": return "No show file chosen. Changes are unsaved.";
     case "NotSaved": return "Changes are unsaved.";
   }
+}
+
+/** The line at the bottom of the desk: the name of the show file and its state, for example "Saturday, saved". `known` is false with no engine: then only the name. Empty until the engine tells the name of a new show. */
+export function showLine({ show, show_name }: Picture, known: boolean): string {
+  const name = show_name ?? (show === "None" || typeof show === "object" ? "No show file" : "");
+  if (name === "" || show === undefined || !known) return name;
+  return `${name}, ${showTrouble(show) ? "changes are unsaved" : "saved"}`;
 }
 
 const SAVE_FAILURE = {
@@ -783,6 +795,19 @@ export function outputLines(picture: Picture, seen: Seen): Array<{ output: numbe
   );
 }
 
+/**
+ * Every output with a fault, in the order of the output numbers: "DMX USB Pro, reconnecting · DMX USB Pro 2, not found". Empty with no fault.
+ * A new output is not found until its first frame, so not found is a fault only after a frame failed.
+ */
+export function outputFaults(picture: Picture): string {
+  return picture.state.outputs
+    .flatMap((output, at) => {
+      const fault = output && (typeof output.status !== "string" || (output.status === "NotFound" && output.counters?.failed > 0));
+      return fault ? [`${outputName(picture.project.outputs[at])}, ${stateWord(output.status)}`] : [];
+    })
+    .join(" · ");
+}
+
 /** The first output number with no output set, counted from 1. Undefined when each number has one. */
 export function freeOutput(picture: Picture): number | undefined {
   const at = picture.project.outputs.findIndex((output) => !output);
@@ -791,17 +816,24 @@ export function freeOutput(picture: Picture): number | undefined {
 
 /** "DMX USB Pro, running, 44 a second", "DDP to 10.0.0.5:4048, reconnecting". Seen before: "state not known". */
 export function outputLine(output: Output, setUp: ProjectOutput | null | undefined, seen: Seen): string {
-  if (seen === "before") return `${where(setUp)}, state not known`;
+  if (seen === "before") return `${outputName(setUp)}, state not known`;
   const state = stateWord(output.status);
-  return [where(setUp), state, ...(state === "running" ? [`${output.rate} a second`] : [])].join(", ");
+  return [outputName(setUp), state, ...(state === "running" ? [`${output.rate} a second`] : [])].join(", ");
 }
 
-function where(setUp: ProjectOutput | null | undefined): string {
+/** The name of an output in the UI: where it sends. */
+export function outputName(setUp: ProjectOutput | null | undefined): string {
   if (!setUp) return "an output";
   if ("Attached" in setUp) return "a test device";
   const kind = setUp.Kind.kind;
   if ("Ddp" in kind) return `DDP to ${kind.Ddp.address}`;
   return adapterName(kind.DmxUsbPro.adapter);
+}
+
+/** The universes that an output sends: "universe 1", "universes 2 to 5". */
+export function outputUniverses(setUp: ProjectOutput): string {
+  const { first, count } = "Kind" in setUp ? setUp.Kind.universes : setUp.Attached.universes;
+  return count === 1 ? `universe ${first}` : `universes ${first} to ${first + count - 1}`;
 }
 
 /** The name of a DMX USB Pro adapter in the UI: "DMX USB Pro" for adapter 1, "DMX USB Pro 2" for adapter 2. */

@@ -337,7 +337,8 @@ async function runs(page: Page, desk: Desk, debug: Locator, device: string, chec
 
 /**
  * Starts Cue stack 1 alone and shows Stage and Page 2. Then the page fails: the next picture of the engine throws an error in the status line, which is in no view. Nobody presses a button.
- * The page loads again by itself and shows Stage and Page 2 again, and Running has Cue stack 1. The device got each frame of the chase, from the start on. Then Stop in Running stops Cue stack 1: the output is at rest at once.
+ * The page loads again by itself and shows Stage and Page 2 again, and Running has Cue stack 1. Then the operator leaves the page, and no page is there while the chase plays. A new page has Cue stack 1 in Running (STAY-LIVE-REPAIR).
+ * The device got each frame of the chase, from the start on. Then Stop in Running stops Cue stack 1: the output is at rest at once.
  */
 async function runsWhilePageFails(page: Page, { engine, clock, recording }: Desk, device: { name: string; address: string }, check: (checked: Checked) => void) {
   await showStagePage2(page);
@@ -358,6 +359,15 @@ async function runsWhilePageFails(page: Page, { engine, clock, recording }: Desk
   await expect(status).toHaveText("connected");
   await settled(page);
   await expectPlace(page, "Stage", "Page 2");
+  await expect(playing(page)).toHaveCount(1);
+  await expect(playing(page)).toContainText("Cue stack 1");
+
+  const desk = page.url();
+  await page.goto("about:blank");
+  await clock.advance(RUN_MS);
+  await page.goto(desk);
+  await expect(status).toHaveText("connected");
+  await expectPlace(page, "Show", "Page 1");
   await expect(playing(page)).toHaveCount(1);
   await expect(playing(page)).toContainText("Cue stack 1");
 
@@ -514,7 +524,7 @@ async function runsOneTime(page: Page, desk: Desk, debug: Locator, device: strin
 // Cue stack 1 and the test reads each frame. The show file keeps the Speed: the desk opens a copy in a new engine, the options show the Speed, and the same button plays the same frames.
 // The test starts with no speed in the press: only the show file can give it. It checks the Fade in and the Hold of the chase. An FX in a cue comes with FX-ITEM, which checks the Speed for FX.
 // (A 132) The setting "Speed" is a group of 3 buttons in the options of a cue stack, as "Order" (A 52): the group has the name "Speed" and the buttons Half, Normal and Double.
-test("record Cue 2 and Cue 3 into Cue stack 1 with Record in its options, and type a Fade in and a Hold for each cue: Cue stack 1 runs from cue to cue on time in a loop, each fade channel of the Mover goes in a straight line from the cue before to the next cue in its Fade in and stays there for its Hold, and the colour wheel jumps at the start of each cue; a cue stack that started later keeps its colour at each new cue of Cue stack 1; the show file keeps each cue with its times; set the Order in the options of Cue stack 1 to Ping-pong, Random or One time: Ping-pong goes from Cue 1 to Cue 3 and back, Random goes to a random cue that is not the cue before it, One time plays each cue once and then stops, and the show file keeps the Order; set the Speed in the options of Cue stack 1 to Double, Half or Normal: the Fade in and the Hold of each cue take half as long at Double, twice as long at Half and the same at Normal, the fields of the cues keep the typed times, and the show file keeps the Speed, so after the desk opens it the button of Cue stack 1 plays the same frames; the page fails while Cue stack 1 plays: it loads again by itself with the same layout and page of Execute, and each frame of the chase is there", { tag: ["@CHASE-CUES", "@CHASE-ORDER", "@STACK-SPEED", "@STAY-LIVE", "@PAGE-RETURN"] }, async ({ page, engine: ENGINE, show, reopen, network, clock, recording, check }, testInfo) => {
+test("record Cue 2 and Cue 3 into Cue stack 1 with Record in its options, and type a Fade in and a Hold for each cue: Cue stack 1 runs from cue to cue on time in a loop, each fade channel of the Mover goes in a straight line from the cue before to the next cue in its Fade in and stays there for its Hold, and the colour wheel jumps at the start of each cue; a cue stack that started later keeps its colour at each new cue of Cue stack 1; the show file keeps each cue with its times; set the Order in the options of Cue stack 1 to Ping-pong, Random or One time: Ping-pong goes from Cue 1 to Cue 3 and back, Random goes to a random cue that is not the cue before it, One time plays each cue once and then stops, and the show file keeps the Order; set the Speed in the options of Cue stack 1 to Double, Half or Normal: the Fade in and the Hold of each cue take half as long at Double, twice as long at Half and the same at Normal, the fields of the cues keep the typed times, and the show file keeps the Speed, so after the desk opens it the button of Cue stack 1 plays the same frames; the page fails while Cue stack 1 plays: it loads again by itself with the same layout and page of Execute, and each frame of the chase is there", { tag: ["@CHASE-CUES", "@CHASE-ORDER", "@STACK-SPEED", "@STAY-LIVE", "@PAGE-RETURN", "@DESK-STATUS", "@STAY-LIVE-REPAIR"] }, async ({ page, engine: ENGINE, show, reopen, network, clock, recording, check }, testInfo) => {
   test.slow();
   await page.goto(`/?engine=ws://${ENGINE}/api`);
   await expect(page.getByTestId("status")).toHaveText("connected");
@@ -648,7 +658,6 @@ test("record Cue 2 and Cue 3 into Cue stack 1 with Record in its options, and ty
 
     const file = testInfo.outputPath(`speed-${speed}.bossylights`);
     copyFileSync(current.file, file);
-    expect(await send(current.desk.engine, { RemoveOutput: { output: OUTPUT } })).toBe("Accepted");
     const next = await reopen(file);
     await page.goto(`/?engine=ws://${next.engine}/api`);
     await expect(page.getByTestId("status")).toHaveText("connected");

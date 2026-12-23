@@ -448,6 +448,17 @@ pub struct Configured {
     pub follows: Follows,
 }
 
+impl Configured {
+    /// What the channel sends when nothing plays and Blackout is on.
+    pub const fn rest_in_blackout(self) -> u8 {
+        if self.follows.has(Follows::BLACKOUT) {
+            self.dark
+        } else {
+            self.rest
+        }
+    }
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Scale {
     Full,

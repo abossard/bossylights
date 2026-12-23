@@ -387,6 +387,38 @@ export async function pressInPlace(element: Locator) {
   await element.page().mouse.click(x + width / 2, y + height / 2);
 }
 
+/** Presses the button `button` with the mouse, `part` of its width from its left edge. It gives the place of the press. */
+export async function pressOn(button: Locator, part: number) {
+  await button.scrollIntoViewIfNeeded();
+  const box = (await button.boundingBox())!;
+  const place = { x: box.x + box.width * part, y: box.y + box.height / 2 };
+  await button.page().mouse.click(place.x, place.y);
+  return place;
+}
+
+/** True when a press at `place` in the window lands on `button`. */
+export const isAt = (button: Locator, place: { x: number; y: number }) => button.evaluate((element, { x, y }) => element.contains(document.elementFromPoint(x, y)), place);
+
+/**
+ * A button that asks for a second press stays under the finger: after the first press on `button`, the button of the second press, `armed`, is at the same place.
+ * It checks 3 places on the button in windows of `widths` px. A press on the free cell `free` cancels each first press.
+ */
+export async function expectUnderFinger(button: Locator, armed: Locator, free: Locator, widths = [1280, 1440, 1920]) {
+  const page = button.page();
+  const window = page.viewportSize()!;
+  for (const width of widths) {
+    await page.setViewportSize({ width, height: 900 });
+    for (const part of [0.1, 0.5, 0.9]) {
+      const place = await pressOn(button, part);
+      await expect(armed).toHaveCount(1);
+      expect(await isAt(armed, place), `the second press at ${part * 100}% of the button lands on it in a window of ${width} px`).toBe(true);
+      await free.click();
+      await expect(armed).toHaveCount(0);
+    }
+  }
+  await page.setViewportSize(window);
+}
+
 /** Where Blackout, Release and the Grand Master are: the bar, or the whole page on a desk with no bar. */
 export async function barControls(page: Page): Promise<Locator> {
   return (await barOf(page).count()) === 0 ? page.locator("body") : barOf(page);

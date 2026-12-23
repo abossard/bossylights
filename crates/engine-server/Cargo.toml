@@ -34,20 +34,21 @@ outputs = { path = "../outputs" } # the adapters and the DDP devices that output
 wire = { path = "../wire" } # the messages it moves
 fixture-library = { path = "../fixture-library" }
 rig = { path = "../rig" }
+rt-thread = { path = "../rt-thread" } # the thread that gives each press its arrival at the engine
 show-file = { path = "../show-file" }
 song-fingerprint = { path = "../song-fingerprint" } # the audio hash of a song file
 axum = { version = "0.8.9", default-features = false, features = ["http1", "tokio", "ws"] }
 serde = { version = "1.0.229", features = ["derive"] } # the file with what plays
 serde_json = "1.0.154"
 tempfile = "3.27.0" # publish a show without replacing an existing destination
-tokio = { version = "1.54.1", features = ["rt", "macros", "net", "time", "sync"] }
+tokio = { version = "1.54.1", features = ["rt", "macros", "net", "time", "sync", "io-util"] }
 tungstenite = { version = "0.29.0", default-features = false } # the error of a read on axum's WebSocket: a message above the limit (#550)
 
 [features]
 # Hooks for this crate's own tests: which looks' edits reached the blocking pool,
 # and `serve_waiting` with another listener and limits for HTTP connections and
 # WebSocket replies at Stop (#591, #589). An edit turn and a show write that a test
-# holds.
+# holds, and a signal when bytes of a client arrive.
 test-support = []
 
 [dev-dependencies]

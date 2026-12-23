@@ -3,6 +3,9 @@
 #[path = "process/child.rs"]
 mod child;
 mod common;
+#[cfg(unix)]
+#[path = "process/lock_file.rs"]
+mod lock_file;
 #[path = "process/stop_send.rs"]
 mod stop_send;
 mod test_text;

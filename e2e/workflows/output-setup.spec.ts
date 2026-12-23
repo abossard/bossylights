@@ -1,10 +1,15 @@
 import { expect, test } from "../engine";
+import type { Locator } from "@playwright/test";
 import { createSocket } from "node:dgram";
+import { copyFileSync, readFileSync } from "node:fs";
 import { framePeriod, query, send, sent } from "../api";
+import type { Reply, Request } from "../../ui/src/engine-api.ts";
+import { expectNoDroppedFrames } from "../checks";
+import { record, toggle } from "../cue-stacks";
 import type { DdpDevice } from "../ddp";
 import { plugWidget, type Widget } from "../widget";
-import { useLayout } from "../layout";
-import { afterEngine, afterFrames } from "../settled";
+import { expectUnderFinger, isAt, pressOn, useLayout } from "../layout";
+import { afterEngine, afterFile, afterFrames } from "../settled";
 
 const DIMMER = { maker: "Proel", model: "Analogue Dimmer 6Ch", mode: "1Ch Group Mode" };
 const AT = 400;
@@ -18,7 +23,9 @@ const AT = 400;
 // OUT-UNIVERSES (Q36): then the operator patches a dimmer at 2/400 at full. The other device on universes 1 and 2 sends both, and a third device on universe 2 sends universe 2 only.
 // DDP-COLOUR (owner, 2026-12-22): then the operator picks RGB for a fourth device on universe 6: it gets RGB pixels, and pixel 2 in red gives 255, 0, 0 at channels 4 to 6.
 // An RGB output sends 510 of the 512 channels, so the desk refuses a fixture on 6/511, and an RGB output on universe 7 with a fixture on 7/512. It names the channels that do not go out.
-test("add a DDP output, then a DMX USB Pro and a DDP device that the desk finds, on universe 1, then DDP devices on universes 1 and 2 and on universe 2: the output list shows each, and its debug mode sends each universe", { tag: ["@OUT-DDP", "@OUT-USB-PRO", "@OUT-DDP-FIND", "@OUT-UNIVERSES", "@QUEUE-DELTA", "@PATCH-RIG", "@DDP-COLOUR"] }, async ({ page, engine: ENGINE, adapters, network, clock, frames }) => {
+// OUTPUT-REMOVE (owner, 2026-12-22): the line of each output names its universes. Then the operator records the Mover and the dimmer as Cue stack 1, and removes the third device and the DMX USB Pro, each with 2 presses.
+// The last frame of a removed output is the rig at rest with Blackout, and its device gets no more frames. The other device keeps its DMX values, also after the desk opens the saved show again.
+test("add a DDP output, then a DMX USB Pro and a DDP device that the desk finds, on universe 1, then DDP devices on universes 1 and 2 and on universe 2: the output list shows each, and its debug mode sends each universe; Remove output ends one output dark with 2 presses, and the others keep their DMX values", { tag: ["@OUT-DDP", "@OUT-USB-PRO", "@OUT-DDP-FIND", "@OUT-UNIVERSES", "@QUEUE-DELTA", "@PATCH-RIG", "@DDP-COLOUR", "@DESK-STATUS", "@OUTPUT-REMOVE"] }, async ({ page, engine: ENGINE, adapters, network, clock, frames, recording, check, show, reopen }, testInfo) => {
   const udp = createSocket("udp4");
   await new Promise<void>((bound) => udp.bind(0, "127.0.0.1", bound));
   const to = `127.0.0.1:${udp.address().port}`;
@@ -329,6 +336,183 @@ test("add a DDP output, then a DMX USB Pro and a DDP device that the desk finds,
     await clock.advance(await framePeriod(ENGINE));
     expect(await outputsOf()).toContainEqual({ Kind: { kind: { Ddp: { address: fifth.address, color: "Rgbw" } }, universes: { first: 7, count: 1 } } });
     await afterFrames(frames.log, () => frameOf(fifth)).toEqual({ type: 0x1b, size: 512, lit: {} });
+
+    // OUTPUT-REMOVE: the line of each output names its universes after its state.
+    for (const [of, words] of [
+      [usbLine, "DMX USB Pro 2, running, 44 a second, universe 1"],
+      [spreadLine, `DDP to ${other.address}, running, 60 a second, universes 1 to 2`],
+      [secondLine, `DDP to ${third.address}, running, 60 a second, universe 2`],
+    ] as const) await afterEngine(async () => (await of.innerText()).split("\n")[0], "the line of an output names its universes").toBe(words);
+
+    // The operator records the Mover at full with the dimmer as Cue stack 1. The other device gets both, the DMX USB Pro gets the Mover, and the third device gets the dimmer.
+    /** The size of the last message that the DMX USB Pro got, and each channel of it that is not 0. Byte 0 is the start code. */
+    const usbFrame = () => {
+      const data = selected.last(6) ?? [];
+      return { size: data.length, lit: Object.fromEntries(data.flatMap((value, at): [number, number][] => (value > 0 ? [[at, value]] : []))) };
+    };
+    const REST = { 21: 5 };
+    const MOVER = { 6: 255, 14: 255, ...REST };
+    expect(frameOf(other)).toEqual({ type: 0x1b, size: 1024, lit: { ...REST, [512 + AT]: 255 } });
+    await record(page, show, "Mover", 100, 1);
+    await clock.advance(await framePeriod(ENGINE));
+    const both = { type: 0x1b, size: 1024, lit: { ...MOVER, [512 + AT]: 255 } };
+    await afterFrames(frames.log, () => frameOf(other)).toEqual(both);
+    await afterFrames(frames.log, usbFrame).toEqual({ size: 513, lit: MOVER });
+    expect(frameOf(third)).toEqual({ type: 0x1b, size: 512, lit: { [AT]: 255 } });
+
+    /** The button of a line that removes its output, before the first press and after it. */
+    const removeOf = (of: Locator) => of.getByRole("button", { name: "Remove output", exact: true });
+    const againOf = (of: Locator, name: string) => of.getByRole("button", { name: `Press again to remove ${name}`, exact: true });
+
+    // One press only asks. The third device gets its frames, and the show keeps the output. A press on another line asks there, and a press on another place asks no more.
+    await useLayout(page, "Outputs");
+    const kept = await outputsOf();
+    await removeOf(secondLine).click();
+    await expect(againOf(secondLine, `DDP to ${third.address}`)).toHaveCount(1);
+    const got = third.frames();
+    await clock.advance(await framePeriod(ENGINE));
+    await afterFrames(frames.log, third.frames, "the third device gets frames after one press").toBeGreaterThan(got);
+    await removeOf(spreadLine).click();
+    await expect(againOf(spreadLine, `DDP to ${other.address}`)).toHaveCount(1);
+    await expect(removeOf(secondLine)).toHaveCount(1);
+    const rgbw = pixels.getByRole("radio", { name: "RGBW", exact: true });
+    await rgbw.click();
+    await expect(removeOf(spreadLine)).toHaveCount(1);
+    for (const [of, name] of [
+      [usbLine, "DMX USB Pro 2"],
+      [spreadLine, `DDP to ${other.address}`],
+    ] as const) await expectUnderFinger(removeOf(of), againOf(of, name), rgbw, [640, 800, 1280]);
+    await afterEngine(outputsOf, "one press removes no output").toEqual(kept);
+
+    /**
+     * The operator removes the output of the line `of` with 2 presses, and the time goes on: its line goes. Each output that sends the first channel of `fixture` keeps its frames with no gap.
+     * No removed output sends that channel.
+     */
+    const remove = async (of: Locator, name: string, fixture: string) => {
+      await recording.mark();
+      const from = await clock.now();
+      await removeOf(of).click();
+      await againOf(of, name).click();
+      await expect(of).toHaveCount(0);
+      await clock.advance(2 * (await framePeriod(ENGINE)));
+      const { frames, rigs } = recording.read();
+      const channel = rigs.at(-1)!.fixtures.find((each) => each.name === fixture)!.channels[0].name;
+      check(expectNoDroppedFrames({ frames, rigs }, { fixture, channel, from, to: await clock.now() }));
+    };
+
+    // The operator corrects the output of the third device: a new output sends universes 2 to 3 to it, as RGB pixels.
+    const oldLine = secondLine.filter({ hasText: "universe 2" });
+    const newLine = secondLine.filter({ hasText: "universes 2 to 3" });
+    await addOutput.getByRole("radio", { name: "DDP", exact: true }).click();
+    await addOutput.getByLabel("IP address", { exact: true }).fill(third.address);
+    await addOutput.getByLabel("First universe", { exact: true }).fill("2");
+    await addOutput.getByLabel("Number of universes", { exact: true }).fill("2");
+    await pixels.getByRole("radio", { name: "RGB", exact: true }).click();
+    await addOutput.getByRole("button", { name: "Add output" }).click();
+    await expect(newLine).toHaveCount(1);
+    await clock.advance(await framePeriod(ENGINE));
+    await afterFrames(frames.log, () => frameOf(third).size, "the third device gets frames of the new output").toBe(1023);
+
+    // Remove the old output, then the new one. The third device stays lit while an output sends to it. Only its last frame is dark, and it gets no more frames. The other device keeps its frames and its values.
+    const lit = third.frames();
+    for (const of of [oldLine, newLine]) await remove(of, `DDP to ${third.address}`, "Mover");
+    await afterEngine(outputsOf, "only the outputs of the third device go").toEqual(kept.map((output, at) => (at === one - 1 ? null : output)));
+    await afterFrames(frames.log, () => frameOf(third), "the last frame of the third device is dark").toEqual({ type: 0x0b, size: 1023, lit: {} });
+    const levels = frames().filter(({ device }) => device === third.name).slice(lit).map(({ channels }) => channels[AT - 1]);
+    expect(levels, "only the last frame of the third device is dark").toEqual(levels.map((_, at) => (at === levels.length - 1 ? 0 : 255)));
+    const [last, before] = [third.frames(), other.frames()];
+    await clock.advance(2 * (await framePeriod(ENGINE)));
+    expect(other.frames(), "the other device gets its frames").toBeGreaterThan(before);
+    expect(frameOf(other), "the other device keeps its values").toEqual(both);
+    expect(third.frames(), "the third device gets no more frames").toBe(last);
+
+    // Remove the DMX USB Pro. Its last frame is the rig at rest: the colour macro of the Mover stays at 5, and the Mover is dark.
+    await remove(usbLine, "DMX USB Pro 2", patched[0].name);
+    await afterFrames(frames.log, usbFrame, "the last frame of the DMX USB Pro is dark").toEqual({ size: 513, lit: REST });
+    const sentToUsb = selected.count(6);
+    await clock.advance(2 * (await framePeriod(ENGINE)));
+    expect(frameOf(other), "the other device keeps its values").toEqual(both);
+    expect(selected.count(6), "the DMX USB Pro gets no more frames").toBe(sentToUsb);
+
+    // The show file holds neither one. The desk opens a copy in a new engine: Cue stack 1 gives the other device the same values, and the 2 removed devices get no frame.
+    const numbers = kept.flatMap((output, at) => (output && ![one, added].includes(at + 1) ? [at + 1] : []));
+    await afterFile(show, () => (JSON.parse(readFileSync(show, "utf8")) as { outputs: Array<{ id: number }> }).outputs.map(({ id }) => id), "the show file holds the outputs that stay").toEqual(numbers);
+    const copy = testInfo.outputPath("removed-outputs.bossylights");
+    copyFileSync(show, copy);
+    const again = await reopen(copy);
+    // The test answers the first Remove output of the page as the engine does when it opens a device for more than 10 seconds. That command does not go to the engine.
+    let opening = true;
+    await page.routeWebSocket(`ws://${again.engine}/api`, (client) => {
+      const server = client.connectToServer();
+      client.onMessage((message) => {
+        const request: Request = JSON.parse(String(message));
+        if (opening && typeof request === "object" && "Send" in request && typeof request.Send.command === "object" && "RemoveOutput" in request.Send.command) {
+          opening = false;
+          const refused: Reply = { Refused: { reason: "Opening" } };
+          client.send(JSON.stringify(refused));
+        } else server.send(message);
+      });
+    });
+    await page.goto(`/?engine=ws://${again.engine}/api`);
+    await expect(page.getByTestId("status")).toHaveText("connected");
+    await useLayout(page, "Outputs");
+    await expect(spreadLine).toHaveCount(1);
+    for (const gone of [secondLine, usbLine]) await expect(gone).toHaveCount(0);
+    await again.clock.advance(await framePeriod(again.engine));
+    await afterFrames(frames.log, () => frameOf(other), "the other device is at rest after the desk opens the show").toEqual({ ...both, lit: REST });
+    await toggle(page, 1, true);
+    await again.clock.advance(await framePeriod(again.engine));
+    await afterFrames(frames.log, () => frameOf(other), "Cue stack 1 gives the other device its values again").toEqual(both);
+    expect({ third: third.frames(), usb: selected.count(6) }, "the removed devices get no frame").toEqual({ third: last, usb: sentToUsb });
+
+    // The operator adds the third device again, with universes 5 and 6. Then the operator adds a row of 2 pixels from 5/510 to 6/3: only this output sends both of its universes.
+    await useLayout(page, "Outputs");
+    await addOutput.getByRole("radio", { name: "DDP", exact: true }).click();
+    await addOutput.getByLabel("IP address", { exact: true }).fill(third.address);
+    await addOutput.getByLabel("First universe", { exact: true }).fill("5");
+    await addOutput.getByLabel("Number of universes", { exact: true }).fill("2");
+    await addOutput.getByRole("button", { name: "Add output" }).click();
+    await expect(secondLine).toHaveCount(1);
+    await useLayout(page, "Patch");
+    await name.fill("Row");
+    await universe.fill("5");
+    await address.fill("510");
+    await patch.getByLabel("Columns", { exact: true }).fill("2");
+    await patch.getByLabel("Rows", { exact: true }).fill("1");
+    await patch.getByRole("button", { name: "Add pixel panel", exact: true }).click();
+    await expect(patch.getByRole("listitem").filter({ hasText: "Row, Generic Pixel panel, 2 columns, 1 rows, 5/510" })).toHaveCount(1);
+    await again.clock.advance(await framePeriod(again.engine));
+    const wide = { type: 0x1b, size: 1024, lit: { [512 + 4]: 255 } };
+    await afterFrames(frames.log, () => frameOf(third), "Cue stack 1 gives the red pixel at 6/4").toEqual(wide);
+
+    // The desk refuses to remove that output, first while it still opens the output, then because the row needs it. Each reason is in Outputs and goes at the next press. The output stays, and the third device keeps its frames and its values.
+    await useLayout(page, "Outputs");
+    const alert = page.getByRole("region", { name: "Outputs", exact: true }).getByRole("alert");
+    const outputsAgain = async () => (await query(again.engine)).project.outputs;
+    const stay = await outputsAgain();
+    for (const why of ["The desk still opens this output. Try again.", "Row needs this output. Add an output for its universes, or remove the fixture."]) {
+      await removeOf(secondLine).click();
+      await expect(alert).toHaveCount(0);
+      await againOf(secondLine, `DDP to ${third.address}`).click();
+      await expect(alert).toHaveText(why);
+      await expect(removeOf(secondLine)).toHaveCount(1);
+      await afterEngine(outputsAgain, "the refused removal changes no output").toEqual(stay);
+      const count = third.frames();
+      await again.clock.advance(await framePeriod(again.engine));
+      await afterFrames(frames.log, third.frames, "the third device gets frames after the refusal").toBeGreaterThan(count);
+      expect(frameOf(third), "the third device keeps its values").toEqual(wide);
+    }
+
+    // The next press is on another line, and the reason goes. The lines stay at their places, in a window that shows each line: the second press at the same place removes the output of that line.
+    await page.setViewportSize({ width: 1280, height: 1600 });
+    const confirm = againOf(spreadLine, `DDP to ${other.address}`);
+    const place = await pressOn(removeOf(spreadLine), 0.5);
+    await expect(alert).toHaveCount(0);
+    await expect(confirm).toHaveCount(1);
+    expect(await isAt(confirm, place), "the second press lands on the button after the reason goes").toBe(true);
+    await page.mouse.click(place.x, place.y);
+    await expect(spreadLine).toHaveCount(0);
+    await afterFrames(frames.log, () => frameOf(other), "the last frame of the other device is dark").toEqual({ ...both, lit: REST });
   } finally {
     if (second !== undefined) await send(ENGINE, { RemoveOutput: { output: second } });
     if (spread !== undefined) await send(ENGINE, { RemoveOutput: { output: spread } });

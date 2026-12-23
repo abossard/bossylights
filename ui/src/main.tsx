@@ -4,7 +4,7 @@ import { createArrangement, createLayoutStore, createUndo, FreeCells, LayoutOpti
 import { Bar, ShowButtons } from "./Bar";
 import { FrameView } from "./FrameView";
 import { changedOf, isStrip, layoutsOf, regionOf, shownOf } from "./layouts";
-import { outputError, Patch, Pixels, universeFault } from "./Patch";
+import { outputError, Patch, Pixels, removeOutputError, universeFault } from "./Patch";
 import { edgeOf, Execute, type Mode } from "./Execute";
 import { Why } from "./Why";
 import { Running } from "./Running";
@@ -17,8 +17,8 @@ import type { Address } from "./connection";
 import { connectEngine, engineAddress, type Engine } from "./engine";
 import type { ChannelNumbers, Color, OutputKind, Reply, StoredLayout, View } from "./engine-api";
 import { Button, Cover, Field, named, offWith, Picker, ViewHead } from "./kit/index";
-import { ENGINE_GONE } from "./kit/situations";
-import { adapterName, freeOutput, outputLines, sentLevels, sentText, shownFrame } from "./picture";
+import { ENGINE_GONE, NOT_CONNECTED } from "./kit/situations";
+import { adapterName, freeOutput, outputFaults, outputLines, outputName, outputUniverses, sentLevels, sentText, showLine, shownFrame, showTrouble } from "./picture";
 import "./style.css";
 
 type Sent = Extract<Reply, { Sent: unknown }>["Sent"];
@@ -41,6 +41,7 @@ function OutputDebug(props: { output: number; sent: Sent | undefined }) {
 /**
  * One line for each output. Its debug mode shows the DMX values that the output sent, asked again at each new picture.
  * `shows` gets the frame of each open debug cell, in the order of the lines: undefined while the cell waits for its first answer.
+ * The first press on Remove output moves no line and no button, so the second press at the same place lands on it: the button has its own line, and a refusal is below the list.
  */
 function Outputs(props: { engine: Engine; visible: boolean; shows: (cells: ReadonlyArray<number | undefined>) => void }) {
   const [debug, setDebug] = createSignal<ReadonlyMap<number, Cell | undefined>>(new Map());
@@ -68,6 +69,24 @@ function Outputs(props: { engine: Engine; visible: boolean; shows: (cells: Reado
     }
     setDebug(next);
   };
+  /** The output number of the first press on Remove output: the next press on that button removes the output. A press on another place cancels it. */
+  const [armed, setArmed] = createSignal<number>();
+  const [reason, setReason] = createSignal("");
+  const remove = async (output: number) => {
+    setReason("");
+    if (armed() !== output) return setArmed(output);
+    setArmed(undefined);
+    const reply = await props.engine.command({ RemoveOutput: { output } });
+    // The next output can get this number: it opens with no debug mode.
+    if (reply === "Accepted") setDebug((before) => new Map([...before].filter(([each]) => each !== output)));
+    setReason(removeOutputError(reply, props.engine.picture()?.patch ?? []) ?? "");
+  };
+  const cancel = ({ target }: MouseEvent) => {
+    if (!(target instanceof Element && target.closest(`[data-asks="${armed()}"]`))) setArmed(undefined);
+  };
+  document.addEventListener("click", cancel, true);
+  onCleanup(() => document.removeEventListener("click", cancel, true));
+  const setUpOf = (output: number) => props.engine.picture()?.project.outputs[output - 1];
   const lines = createMemo(() => {
     const picture = props.engine.picture();
     // The last picture says where each output sends; only a connected engine says how it is now.
@@ -81,23 +100,30 @@ function Outputs(props: { engine: Engine; visible: boolean; shows: (cells: Reado
   // After a fault in the view, the status line waits for no debug cell.
   onCleanup(() => props.shows([]));
   return (
-    <ul class="outputs" data-testid="outputs">
-      <Index each={lines()}>
-        {(line) => (
-          <li class="label">
-            <i class="k-lamp" data-colour={line().running ? "ok" : "plain"} data-fill={line().running ? "solid" : "outline"} aria-hidden="true" />
-            {line().text}
-            <Button kind="toggle" size="small" label="Debug" state={debug().has(line().output) ? "on" : "off"} onPress={() => toggle(line().output)} />
-            <p role="group" aria-label="Load">
-              <small aria-hidden="true">Load </small>{load()?.get(line().output) ?? "No new reading"}
-            </p>
-            <Show when={debug().has(line().output)}>
-              <OutputDebug output={line().output} sent={debug().get(line().output)?.sent} />
-            </Show>
-          </li>
-        )}
-      </Index>
-    </ul>
+    <>
+      <ul class="outputs" data-testid="outputs">
+        <Index each={lines()}>
+          {(line) => (
+            <li class="label">
+              <i class="k-lamp" data-colour={line().running ? "ok" : "plain"} data-fill={line().running ? "solid" : "outline"} aria-hidden="true" />
+              {line().text}
+              <Show when={setUpOf(line().output)}>{(setUp) => <>, {outputUniverses(setUp())}</>}</Show>
+              <Button kind="toggle" size="small" label="Debug" state={debug().has(line().output) ? "on" : "off"} onPress={() => toggle(line().output)} />
+              <span data-asks={line().output}>
+                <Button colour="danger" size="small" label={armed() === line().output ? `Press again to remove ${outputName(setUpOf(line().output))}` : "Remove output"} onPress={() => void remove(line().output)} />
+              </span>
+              <p role="group" aria-label="Load">
+                <small aria-hidden="true">Load </small>{load()?.get(line().output) ?? "No new reading"}
+              </p>
+              <Show when={debug().has(line().output)}>
+                <OutputDebug output={line().output} sent={debug().get(line().output)?.sent} />
+              </Show>
+            </li>
+          )}
+        </Index>
+      </ul>
+      <Show when={reason()}>{(why) => <p class="refusal" role="alert">{why()}</p>}</Show>
+    </>
   );
 }
 
@@ -146,7 +172,7 @@ function AddOutput(props: { engine: Engine }) {
     const picture = props.engine.picture();
     return picture ? freeOutput(picture) : undefined;
   };
-  const off = () => (!props.engine.ready() ? ENGINE_GONE : output() === undefined ? "Each output number is in use" : undefined);
+  const off = () => (output() === undefined ? "Each output number is in use" : props.engine.ready() ? undefined : ENGINE_GONE);
   const add = async () => {
     const number = output();
     if (number === undefined) return;
@@ -194,9 +220,9 @@ function ViewFault(props: { view: View; again: () => void }) {
  * One fixed region at the right edge of the desk shows the options of the tool that is on, and the lists and the controls of the tempo of Execute, in each layout. The grid gets narrower while it shows (A 70, A 80, A 243).
  * While Arrange is on, a cover on each view takes the press, a button on each free cell takes the press, and the region at the right edge shows the Layout options (A 82, A 83).
  * The edge of the desk shows the tool that is on, and Blackout over it (A 108).
- * `before` is the place of the operator before a fault: the desk shows it again (A 217).
+ * `before` is the place of the operator before a fault: the desk shows it again (A 217). `early` hears each layout that the operator selects before the first picture.
  */
-function createDesk(engine: Engine, before: Place | undefined) {
+function createDesk(engine: Engine, before: Omit<Place, "show_id"> | undefined, early: (layout: string) => void) {
   /** The selection of the programmer. Record in the options of a cue stack clears it too. */
   const [selection, setSelection] = createSignal(NONE);
   /** The Fade of the programmer: the Programmer sets it, and Release in the bar uses it. */
@@ -236,13 +262,18 @@ function createDesk(engine: Engine, before: Place | undefined) {
     store.clear();
     undo.clear();
   };
-  /** The first picture has the stored layouts: the layout from before a fault shows again, when the show has it. */
+  /** The first picture has the stored layouts: the layout from before a fault shows again, when the show has it. A layout that the operator selected before that picture stays. */
   const drawn = createMemo(() => engine.picture() !== undefined);
+  let first = before?.layout;
   createEffect(on(drawn, (has) => {
-    if (has && before && layoutsOf(stored()).some((each) => each.name === before.layout)) show(before.layout);
+    if (has && first !== undefined && layoutsOf(stored()).some((each) => each.name === first)) show(first);
   }));
   /** A press on a layout button. A change that is not stored goes, so Undo keeps it (A 92). */
   const press = (name: string) => {
+    if (!drawn()) {
+      first = name;
+      early(name);
+    }
     if (changedOf(edited(), held())) undo.keep();
     show(name);
   };
@@ -272,7 +303,21 @@ function createDesk(engine: Engine, before: Place | undefined) {
   const [options, setOptions] = createSignal<HTMLElement>();
   /** Whether Execute shows something in the region at the right edge: the options of its tool, the controls of the tempo or a list. */
   const [executeOptions, setExecuteOptions] = createSignal(false);
-  const Pane = (props: { view: View; children: JSX.Element }) => {
+  /** Execute failed: its tool and its region at the right edge end with it (A 216). */
+  const endExecute = () => {
+    setExecuteOptions(false);
+    if (!arranging()) tool[1](undefined);
+  };
+  /** A view in its region. `failed` hears each fault of the view. `simpler` puts the view in a state that has less in it: a view that fails again at Show view again tries that state too. */
+  const Pane = (props: { view: View; failed?: () => void; simpler?: () => void; children: JSX.Element }) => {
+    let faults = 0;
+    const again = (reset: () => void) => {
+      const before = faults;
+      reset();
+      if (faults === before || !props.simpler) return;
+      props.simpler();
+      reset();
+    };
     const region = () => regionOf(shown(), props.view);
     /** The grid area of the region of the view, or nothing when the layout has no region for it. */
     const place = () => {
@@ -286,7 +331,9 @@ function createDesk(engine: Engine, before: Place | undefined) {
         </Show>
         <ErrorBoundary fallback={(error, reset) => {
           console.error(error);
-          return <ViewFault view={props.view} again={reset} />;
+          faults += 1;
+          props.failed?.();
+          return <ViewFault view={props.view} again={() => again(reset)} />;
         }}>
           {props.children}
         </ErrorBoundary>
@@ -300,13 +347,14 @@ function createDesk(engine: Engine, before: Place | undefined) {
     edge,
     frame,
     place: () => ({ layout: layout[0](), page: page[0]() }),
+    showOutputs: () => press("Outputs"),
     views: (
       <div class="desk">
         <div class="layout" data-testid="layout" style={{ "--columns": shown()?.columns, "--rows": shown()?.rows }}>
           <Pane view="Masters">
             <PlaybackControls engine={engine} />
           </Pane>
-          <Pane view="Execute">
+          <Pane view="Execute" failed={endExecute} simpler={() => page[1](1)}>
             <Execute engine={engine} mode={tool} page={page} fade={fade[0]} optionsIn={options} needsOptions={setExecuteOptions} clearSelection={() => setSelection(NONE)} />
           </Pane>
           <Pane view="Running">
@@ -369,11 +417,37 @@ function App(props: { address: Address; stay: Stay }) {
   const engine = connectEngine(props.address);
   onCleanup(engine.close);
   const gone = createEngineGone(engine);
+  /** No engine answers. It stays true while the page tries to connect again, until an engine answers. It is false during the first try. */
+  const lost = createMemo<boolean>((was) => !engine.ready() && (was || (engine.connection() !== "connecting" && engine.connection() !== "connected")), false);
+  /** What each layout shows: the engine that is not connected, or each output with a fault. The desk does not know the outputs without an engine. */
+  const fault = createMemo(() => {
+    if (lost()) return NOT_CONNECTED;
+    const picture = engine.picture();
+    return picture ? outputFaults(picture) : "";
+  });
+  const line = createMemo(() => {
+    const picture = engine.picture();
+    return picture ? showLine(picture, !lost()) : "";
+  });
+  /** The changes are unsaved, or the desk has no show file. */
+  const unsaved = () => {
+    const file = engine.picture()?.show;
+    return !lost() && file !== undefined && showTrouble(file) !== undefined;
+  };
+  const name = createMemo(() => engine.picture()?.show_name);
+  createEffect(() => { document.title = name() ? `${name()} - Bossylights` : "Bossylights"; });
   const show = createMemo(() => engine.picture()?.show_id ?? 0);
-  const desk = createMemo(on(show, (id) => createDesk(engine.forShow(id), props.stay.place(id))));
+  /** The layout that the operator selected before the first picture. That picture can have a show that makes the desk again. */
+  let early: string | undefined;
+  const desk = createMemo(on(show, (id) => {
+    const before = props.stay.place(id);
+    return createDesk(engine.forShow(id), early === undefined ? before : { page: before?.page ?? 1, layout: early }, (layout) => { early = layout; });
+  }));
   const drawn = createMemo(() => engine.picture() !== undefined);
   createEffect(() => {
-    if (drawn()) props.stay.keep({ show_id: show(), ...desk().place() });
+    if (!drawn()) return;
+    early = undefined;
+    props.stay.keep({ show_id: show(), ...desk().place() });
   });
   return (
     <main data-edge={desk().edge()}>
@@ -384,11 +458,21 @@ function App(props: { address: Address; stay: Stay }) {
         <p class="status" data-status={engine.connection()} data-frame={desk().frame()} data-testid="status">
           {engine.connection()}
         </p>
+        <Show when={!gone() && line()}>
+          <p class="show-name" classList={{ label: !unsaved(), refusal: unsaved() }} data-testid="show-name">{line()}</p>
+        </Show>
         <p class="label" data-testid="engine">
           {"url" in props.address ? `engine on ${props.address.url.host}` : `not an engine address: ${props.address.unusable}`}
         </p>
+        <div aria-live="polite">
+          <Show when={!gone() && fault()}>
+            <button type="button" id={ENGINE_GONE.by} class="refusal fault-line" data-testid="fault-line" onClick={() => desk().showOutputs()}>
+              {fault()}
+            </button>
+          </Show>
+        </div>
         <Show when={gone()}>
-          <p class="refusal" role="alert">The engine does not start. Quit Bossylights, then open it again.</p>
+          <p id={ENGINE_GONE.by} class="refusal" role="alert">The engine does not start. Quit Bossylights, then open it again.</p>
         </Show>
       </footer>
     </main>
@@ -399,7 +483,7 @@ function App(props: { address: Address; stay: Stay }) {
 function DeskFault(props: { again: () => void }) {
   return (
     <main class="desk-fault">
-      <p class="refusal" role="alert">The desk stopped again after each start. The output continues.</p>
+      <p class="refusal" role="alert">The desk stopped again after each start. This does not stop the output.</p>
       <Button label="Show the desk again" onPress={props.again} />
     </main>
   );

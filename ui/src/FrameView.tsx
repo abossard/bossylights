@@ -1,5 +1,5 @@
 import { Index } from "solid-js";
-import { ENGINE_GONE } from "./kit/situations";
+import { NOT_CONNECTED } from "./kit/situations";
 import type { Levels, ProjectOutput } from "./engine-api";
 import { litChannels, sentChannels } from "./picture";
 
@@ -19,7 +19,7 @@ export function FrameView(props: { frame: Levels[]; outputs: Array<ProjectOutput
       .map(({ universe, address, value }) => `${universe}/${address} ${value}`)
       .join(" · ") || "Every channel at 0";
   const note = () => (none() ? "No output sends a channel. " : "");
-  const text = () => (props.frame.length === 0 ? "No frame from the engine yet" : props.connected ? `${note()}${bytes()}` : `${ENGINE_GONE}. ${note()}The last frame it sent: ${bytes()}`);
+  const text = () => (props.frame.length === 0 ? "No frame from the engine yet" : props.connected ? `${note()}${bytes()}` : `${NOT_CONNECTED}. ${note()}The last frame it sent: ${bytes()}`);
   return (
     <section aria-label="Frame" class="frame" classList={{ "is-gone": !props.connected }} data-testid="frame">
       <Index each={props.frame}>

@@ -79,15 +79,21 @@ use serde::{Deserialize, Serialize};
 /// The version of this API. `GET /version` answers it as text. A client that speaks
 /// another version does not talk to the engine. Raise it with every change a client of
 /// the old version would get wrong.
-pub const API_VERSION: u16 = 58;
+pub const API_VERSION: u16 = 59;
 
-/// The lock file of the engine on `port`, to join to the temp folder. The engine holds the
-/// lock for as long as its process runs, so a client on this machine can wait for its end.
-/// On Unix this is a full path, which replaces the temp folder: a terminal can have its own
-/// `TMPDIR`, and the app then reads the file of an earlier engine.
+/// The lock file of the engine on `port`, to join to the home folder of the user. The engine
+/// holds the lock for as long as its process runs, so a client on this machine can wait for
+/// its end. It is not in a temp folder: other users can put a link there, and a terminal can
+/// have its own `TMPDIR`.
 pub fn engine_lock(port: u16) -> String {
-    let folder = if cfg!(unix) { "/tmp/" } else { "" };
-    format!("{folder}bossylights-engine-{port}.lock")
+    let folder = if cfg!(target_os = "macos") {
+        "Library/Caches/Bossylights"
+    } else if cfg!(windows) {
+        "AppData/Local/Bossylights"
+    } else {
+        ".cache/bossylights"
+    };
+    format!("{folder}/engine-{port}.lock")
 }
 
 /// What the lock file of an engine holds once the engine ended after a normal `Stop`. It is
@@ -295,6 +301,9 @@ pub enum Reply<'a> {
         /// Whether the patch, the groups and the looks are kept in a show file.
         show: ShowFile,
         show_id: u32,
+        /// The name of the show file without its extension. `None` while the show has no file,
+        /// and until the engine tells the file of a new show.
+        show_name: Option<&'a str>,
         recent_files: &'a [String],
         /// The cue stacks that `PlayAgain` starts, by look, in the order of their starts.
         /// Empty when there is nothing to play again.
@@ -397,6 +406,8 @@ pub enum Reply<'a> {
         /// Whether the patch, the groups and the looks are kept in a show file.
         show: ShowFile,
         show_id: u32,
+        /// The name of the show file when it changed since the last message, else `None`.
+        show_name: Option<&'a str>,
         recent_files: Option<&'a [String]>,
         /// The cue stacks that `PlayAgain` starts when they changed since the last message,
         /// else `None`.

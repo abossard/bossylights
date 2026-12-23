@@ -134,6 +134,14 @@ export const outputError = (reply: Reply | undefined, output: ProjectOutput, pat
   return `RGB does not send ${channelNames(lost)}. ${fixture.name} uses a channel there. Select RGBW, or move ${fixture.name}.`;
 };
 
+/** Why the desk did not remove an output, and what helps. */
+export const removeOutputError = (reply: Reply | undefined, patch: Patched[]): string | undefined => {
+  const reason = refusalOf(reply);
+  if (reason === "Opening") return "The desk still opens this output. Try again.";
+  const fixture = typeof reason === "object" && "StreamsFixture" in reason ? patch.find((each) => each.fixture === reason.StreamsFixture.fixture) : undefined;
+  return fixture ? `${fixture.name} needs this output. Add an output for its universes, or remove the fixture.` : commandError(reply);
+};
+
 /** Why the desk did not add, move, change or remove a fixture of `channels` channels, and what helps. A fixture on a channel that another fixture uses gives the name of that fixture. */
 const patchError = (reply: Reply | undefined, picture: Picture | undefined, channels = 0): string | undefined => {
   const reason = refusalOf(reply);

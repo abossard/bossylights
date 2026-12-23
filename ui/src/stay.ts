@@ -45,6 +45,8 @@ export function createStay(engine: string) {
   let failures = before?.failures ?? 0;
   let stopped = failures >= MOST_FAILURES;
   let loadsItself = false;
+  /** The desk shows a picture, so a press is on the desk. */
+  let shows = false;
   const write = (next: number) => storage?.setItem(KEY, JSON.stringify({ engine, failures: next, place } satisfies Kept));
   const load = () => {
     loadsItself = true;
@@ -52,10 +54,10 @@ export function createStay(engine: string) {
   };
   if (!stopped) write(failures + 1);
   window.addEventListener("pagehide", () => loadsItself || storage?.removeItem(KEY));
-  // A press on the desk: it works, so the next failure is the first one.
+  // A press on the desk that shows: it works, so the next failure is the first one. A key that the operator holds repeats on each page: it is no press.
   for (const press of ["pointerdown", "click", "keydown"]) {
-    window.addEventListener(press, () => {
-      if (stopped || failures === 0) return;
+    window.addEventListener(press, (event) => {
+      if (!shows || stopped || failures === 0 || (event instanceof KeyboardEvent && event.repeat)) return;
       failures = 0;
       write(1);
     }, { capture: true });
@@ -65,8 +67,9 @@ export function createStay(engine: string) {
     stopped,
     /** The place from before in the show `show_id`: after a failure of the page, and after a new engine, whose numbers start at 0 again. New and Open give a higher number, and the desk starts new there. */
     place: (show_id: number) => (place !== undefined && show_id <= place.show_id ? place : undefined),
-    /** The operator is at `next` now. */
+    /** The desk shows a picture, and the operator is at `next` now. */
     keep: (next: Place) => {
+      shows = true;
       place = next;
       write(failures + 1);
     },

@@ -407,9 +407,35 @@ enum Request {
 #[derive(Clone)]
 pub struct Saves {
     jobs: mpsc::UnboundedSender<Request>,
-    pub(crate) recent: watch::Receiver<Arc<[String]>>,
+    pub(crate) files: watch::Receiver<Arc<Files>>,
     /// `None` until the show has a file.
     pub(crate) active: watch::Receiver<Option<Active>>,
+}
+
+/// What a client shows about the file of the show `show_id`. One value, so that one change
+/// gives one message.
+pub(crate) struct Files {
+    pub(crate) show_id: u32,
+    /// The name of the file without its extension. `None` until the show has a file.
+    name: Option<String>,
+    pub(crate) recent: Arc<[String]>,
+}
+
+impl Files {
+    fn of(show_id: u32, path: Option<&Path>, recent: &Arc<[String]>) -> Arc<Self> {
+        let name = path.and_then(Path::file_stem);
+        Arc::new(Self {
+            show_id,
+            name: name.map(|name| name.to_string_lossy().into_owned()),
+            recent: Arc::clone(recent),
+        })
+    }
+
+    /// The name for a picture of the show `show_id`: after New and Open, a picture has the new
+    /// show before the file is told.
+    pub(crate) fn name(&self, show_id: u32) -> Option<&str> {
+        self.name.as_deref().filter(|_| self.show_id == show_id)
+    }
 }
 
 /// The show and the file that keeps it.
@@ -462,7 +488,8 @@ pub(crate) fn keep_at(
     mut stopped: watch::Receiver<bool>,
 ) -> (Saves, impl Future<Output = ()>) {
     let (jobs, mut requests) = mpsc::unbounded_channel::<Request>();
-    let (files, recent) = watch::channel(Arc::clone(&location.recent));
+    let first = Files::of(saved.show_id, path.as_deref(), &location.recent);
+    let (tell, files) = watch::channel(first);
     let first = path.as_deref().map(|path| (saved.show_id, path.into()));
     let (activate, active) = watch::channel(first);
     let mut disk = Disk {
@@ -470,7 +497,7 @@ pub(crate) fn keep_at(
         location,
         saved,
         state,
-        files,
+        files: tell,
         active: activate,
     };
     let keeper = async move {
@@ -531,7 +558,7 @@ pub(crate) fn keep_at(
     };
     let saves = Saves {
         jobs,
-        recent,
+        files,
         active,
     };
     (saves, keeper)
@@ -543,7 +570,7 @@ struct Disk {
     location: Location,
     saved: Kept,
     state: watch::Sender<ShowFile>,
-    files: watch::Sender<Arc<[String]>>,
+    files: watch::Sender<Arc<Files>>,
     active: watch::Sender<Option<Active>>,
 }
 
@@ -628,10 +655,11 @@ impl Disk {
         .map_err(|_| SaveFailure::CannotWrite)??;
         self.active
             .send_replace(Some((saved.show_id, path.as_path().into())));
+        self.files
+            .send_replace(Files::of(saved.show_id, Some(&path), &recent));
         self.saved = saved;
         self.path = Some(path);
-        self.location.recent = Arc::clone(&recent);
-        self.files.send_replace(recent);
+        self.location.recent = recent;
         self.state.send_replace(ShowFile::Kept);
         Ok(())
     }

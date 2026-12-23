@@ -1,8 +1,8 @@
 //! The fixture library of this engine: the definitions in the `--fixtures` folder, read
-//! once on a thread of their own, and the answers to `Search`, `Fixture` and `Failures`.
+//! once on threads of their own, and the answers to `Search`, `Fixture` and `Failures`.
 //!
 //! ```text
-//! start(folder) --> thread "fixtures": every .qxf under the folder --> watch<Shelf> --> each connection
+//! start(folder) --> threads "fixtures": every .qxf under the folder --> watch<Shelf> --> each connection
 //! ```
 //!
 //! Neither the tick thread nor the API thread reads a file or parses one. A file that
@@ -16,7 +16,8 @@ use std::collections::HashMap;
 use std::fs::{self, File};
 use std::io::{self, Read};
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::{Arc, OnceLock};
 use std::thread;
 use tokio::sync::watch;
 use wire::{
@@ -74,7 +75,7 @@ impl From<io::Error> for Cause {
     }
 }
 
-/// Starts reading `folder` on a thread of its own. The shelf says `Reading` until it is
+/// Starts reading `folder` on threads of their own. The shelf says `Reading` until it is
 /// done; with no folder it says `NoFolder`.
 pub fn start(folder: Option<PathBuf>) -> watch::Receiver<Arc<Shelf>> {
     let Some(folder) = folder else {
@@ -100,11 +101,83 @@ fn read(folder: &Path) -> Shelf {
         return Shelf::CannotOpen;
     }
     paths.sort();
-    let files = paths.into_iter().map(|path| {
-        let bytes = bytes(&path);
-        (path, bytes)
+    shelve(read_files(&paths, folder), unlisted, folder)
+}
+
+/// The threads for each core that read the files. Measured with 1,782 files and 10 cores
+/// (LIBRARY-FAST): 2 is as fast as 1 or 4 with no other load, and at load 80 it is faster
+/// than 1 and more steady than 4.
+const THREADS: usize = 2;
+
+/// A file under the folder by its name: its fixture, or the rows that say why there is none.
+type FileRead = (String, Result<Fixture, Vec<Failed>>);
+
+/// Reads the files at `paths` on some threads: what each gives, in the order of `paths`. This
+/// thread reads too, so it reads all of them when the system gives no other thread.
+fn read_files(paths: &[PathBuf], folder: &Path) -> Vec<FileRead> {
+    let done: Vec<OnceLock<FileRead>> = paths.iter().map(|_| OnceLock::new()).collect();
+    let next = AtomicUsize::new(0);
+    let work = || {
+        loop {
+            let at = next.fetch_add(1, Ordering::Relaxed);
+            let (Some(path), Some(place)) = (paths.get(at), done.get(at)) else {
+                return;
+            };
+            let file = name(folder, path);
+            let fixture = fixture(&file, path);
+            let _ = place.set((file, fixture));
+        }
+    };
+    let threads = thread::available_parallelism().map_or(1, |cores| THREADS * cores.get());
+    thread::scope(|scope| {
+        for _ in 1..threads.min(paths.len()) {
+            let reader = thread::Builder::new().name("fixtures".into());
+            let _ = reader.spawn_scoped(scope, work);
+        }
+        work();
     });
-    shelve(files, unlisted, folder)
+    done.into_iter().filter_map(OnceLock::into_inner).collect()
+}
+
+/// Reads and parses the file at `path`, named `file` on the shelf.
+fn fixture(file: &str, path: &Path) -> Result<Fixture, Vec<Failed>> {
+    let bytes = bytes(path).map_err(|why| vec![row(file, None, why)])?;
+    parse(file, &bytes).map_err(|error| {
+        if let Problem::NoModeKept(modes) = &error.problem {
+            refused(file, modes)
+        } else {
+            vec![row(file, error.line, Cause::Definition(error.problem))]
+        }
+    })
+}
+
+/// The name of the file at `path` on the shelf: under `folder`, with `/` between folders.
+fn name(folder: &Path, path: &Path) -> String {
+    let under = path.strip_prefix(folder).unwrap_or(path);
+    under
+        .components()
+        .map(|part| part.as_os_str().to_string_lossy())
+        .collect::<Vec<_>>()
+        .join("/")
+}
+
+fn row(file: &str, line: Option<u32>, why: Cause) -> Failed {
+    Failed {
+        file: file.to_owned(),
+        line,
+        why,
+    }
+}
+
+/// A refused mode is one row, whether or not the file's other modes are read.
+fn refused(file: &str, modes: &[Refused]) -> Vec<Failed> {
+    let why = |r: &Refused| Cause::ModeRefused {
+        mode: r.mode.clone(),
+        problem: r.problem.clone(),
+    };
+    (modes.iter())
+        .map(|r| row(file, Some(r.line), why(r)))
+        .collect()
 }
 
 /// The bytes of the file at `path`. Only a file is opened: a named pipe or a device could
@@ -151,77 +224,27 @@ fn files(
     Ok(())
 }
 
-/// The shelf for these files: each parsed, or a failure that says why. Names are under
-/// `folder`, with `/` between folders. Files are taken one at a time: only the fixtures
-/// read stay.
-fn shelve(
-    files: impl IntoIterator<Item = (PathBuf, Result<Vec<u8>, Cause>)>,
-    unlisted: Vec<(PathBuf, io::Error)>,
-    folder: &Path,
-) -> Shelf {
-    let name = |path: &Path| {
-        let under = path.strip_prefix(folder).unwrap_or(path);
-        under
-            .components()
-            .map(|part| part.as_os_str().to_string_lossy())
-            .collect::<Vec<_>>()
-            .join("/")
-    };
+/// The shelf of what `files` gave, in their order: of two files with the same maker and model
+/// the first one is on the shelf.
+fn shelve(files: Vec<FileRead>, unlisted: Vec<(PathBuf, io::Error)>, folder: &Path) -> Shelf {
     let mut fixtures = Vec::new();
     let mut failures: Vec<Failed> = unlisted
         .into_iter()
-        .map(|(path, error)| Failed {
-            file: name(&path),
-            line: None,
-            why: error.into(),
-        })
+        .map(|(path, error)| row(&name(folder, &path), None, error.into()))
         .collect();
     // Each maker and model, and the file it came from.
     let mut shelved: HashMap<(String, String), String> = HashMap::new();
-    for (path, bytes) in files {
-        let file = name(&path);
-        // A refused mode is one row, whether or not the file's other modes are read.
-        let rows = |refused: &[Refused]| -> Vec<Failed> {
-            (refused.iter())
-                .map(|r| Failed {
-                    file: file.clone(),
-                    line: Some(r.line),
-                    why: Cause::ModeRefused {
-                        mode: r.mode.clone(),
-                        problem: r.problem.clone(),
-                    },
-                })
-                .collect()
-        };
-        let one = |line, why| {
-            vec![Failed {
-                file: file.clone(),
-                line,
-                why,
-            }]
-        };
-        let read = (bytes.map_err(|why| one(None, why)))
-            .and_then(|bytes| {
-                parse(&file, &bytes).map_err(|error| {
-                    if let Problem::NoModeKept(modes) = &error.problem {
-                        rows(modes)
-                    } else {
-                        one(error.line, Cause::Definition(error.problem))
-                    }
-                })
-            })
-            .and_then(|fixture| match unaskable(&fixture, &shelved) {
-                Some(problem) => Err([one(None, problem), rows(&fixture.refused)]
-                    .into_iter()
-                    .flatten()
-                    .collect()),
-                None => Ok(fixture),
-            });
+    for (file, read) in files {
         match read {
             Ok(fixture) => {
-                failures.extend(rows(&fixture.refused));
-                shelved.insert((fixture.maker.clone(), fixture.model.clone()), file);
-                fixtures.push(fixture);
+                let problem = unaskable(&fixture, &shelved);
+                let shelves = problem.is_none();
+                failures.extend(problem.map(|why| row(&file, None, why)));
+                failures.extend(refused(&file, &fixture.refused));
+                if shelves {
+                    shelved.insert((fixture.maker.clone(), fixture.model.clone()), file);
+                    fixtures.push(fixture);
+                }
             }
             Err(rows) => failures.extend(rows),
         }

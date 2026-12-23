@@ -342,7 +342,6 @@ test("type a BPM from 30 to 300 in Execute, or tap the beat: a running Wave goes
   await afterFile(savedCell, () => existsSync(savedCell) && readFileSync(savedCell, "utf8").includes(`"${SIDE}"`)).toBe(true);
   const copyCell = testInfo.outputPath("tempo-cell-opened.bossylights");
   copyFileSync(savedCell, copyCell);
-  expect(await send(opened.engine, { RemoveOutput: { output: OUTPUT } })).toBe("Accepted");
   const last = await reopen(copyCell);
   await page.goto(`/?engine=ws://${last.engine}/api`);
   await expect(page.getByTestId("status")).toHaveText("connected");
