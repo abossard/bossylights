@@ -41,6 +41,10 @@ const BEATS = [0, 1, 2, 3];
 
 /** The name of each setting of the choice "BPM range" after the choice "Tempo source" (A 178): 72 to 144 and 100 to 200, in this order. */
 const BPM_RANGES: Record<Reading["bpm_range"], string> = { From72To144: "72 to 144", From100To200: "100 to 200" };
+/** The first option of the choice Audio input: the desk opens no device. */
+const NO_INPUT = "No input";
+/** The texts beside the choice Audio input, by the state of the input. */
+const INPUT_TEXTS = { Lost: "Input lost", Silent: "No sound" } as const;
 
 /** The name of each setting of "Timing" in the options of a cue stack (A 54). */
 const TIMINGS: Record<StackTiming, string> = { Chase: "Chase timing", Cue: "Cue timing" };
@@ -654,6 +658,19 @@ export function Execute(props: { engine: Engine; mode: Signal<Mode | undefined>;
     if (range === undefined) return;
     void send([{ SetBpmRange: { range } }]);
   };
+  const chosenInput = () => props.engine.picture()?.audio_input.chosen ?? undefined;
+  /** The options of the choice Audio input: "No input", the devices, and the selected device also while the engine does not find it. An open list keeps its options until they change. */
+  const inputs = createMemo(
+    () => {
+      const devices = props.engine.picture()?.audio_input.devices ?? [];
+      const chosen = chosenInput();
+      return [NO_INPUT, ...devices, ...(chosen === undefined || devices.includes(chosen) ? [] : [chosen])];
+    },
+    [NO_INPUT],
+    { equals: (was, now) => was.length === now.length && was.every((name, i) => name === now[i]) },
+  );
+  /** Selects the audio input that the desk hears (AUDIO-INPUT-DEVICE). */
+  const setAudioInput = (name: string) => void send([{ SetAudioInput: { input: name === NO_INPUT ? null : name } }]);
   /** Selects the source of the tempo: Number, Audio or VirtualDJ (A 136). */
   const setTempoSource = (name: string) => {
     const source = TEMPO_SOURCES.find((each) => each === name);
@@ -979,6 +996,12 @@ export function Execute(props: { engine: Engine; mode: Signal<Mode | undefined>;
                       <Picker kind="segments" label="BPM range" options={named(Object.values(BPM_RANGES))} picked={BPM_RANGES[clock()?.bpm_range ?? "From72To144"]} {...offWith(off())} onPick={setBpmRange} />
                       <Field kind="number" label="Beat offset" least={-200} most={200} value={String(clock()?.beat_offset ?? 0)} saves="enter or leave" {...offWith(off())} onText={setBeatOffset} />
                       <Button kind="toggle" label="Start on audio beats" state={clock()?.start_on_audio ? "on" : "off"} {...offWith(off())} onPress={() => setStartOnAudio(!clock()?.start_on_audio)} />
+                      <div class="execute-source">
+                        <Picker kind="list" label="Audio input" options={named(inputs())} picked={chosenInput() ?? NO_INPUT} {...offWith(off())} onPick={setAudioInput} />
+                        <span class="execute-input-state">
+                          <For each={Object.entries(INPUT_TEXTS)}>{([state, text]) => <span class="execute-no-beat" data-on={props.engine.picture()?.audio_input.state === state ? "" : undefined}>{text}</span>}</For>
+                        </span>
+                      </div>
                       <Show when={link()}>
                         {(report) => (
                           <>

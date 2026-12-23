@@ -11,6 +11,17 @@
 //! block that ends by the engine time of that frame, and no other. A beat reads no device, no
 //! socket and no clock, so equal samples and equal engine times give equal beats.
 //!
+//! Each `Values` of the analysis goes to a [`Place`] with the engine time at which its block
+//! ends. The place holds the last 4 blocks. From its own thread the render part reads the
+//! newest block that ends at or before the engine time of its frame, and no part waits on a
+//! lock (AUDIO-VALUES-SHARE).
+//!
+//! In real time a [`Capture`] hears a device: it brings the samples to the rate of the analysis
+//! and gives each block an end time that follows the engine clock with no step
+//! (BEAT-ANCHOR-DRIFT). [`listen`] opens the device that the [`Input`] holds as the choice of
+//! the operator, and opens it again after a loss (AUDIO-INPUT-DEVICE). [`System`] gives the
+//! devices of the system.
+//!
 //! The bytes of an OS2L connection of VirtualDJ are the other input (VDJ-OS2L-LINK). A
 //! [`Connection`] gives the beats of the source VirtualDJ that its bytes hold, with the stamp
 //! of their arrival. In real time a [`Link`] listens on a TCP address, announces the Bonjour
@@ -19,14 +30,24 @@
 //! computer times the decoder for its load (A 186), and no beat reads it.
 #![forbid(unsafe_code)]
 
+mod anchor;
+mod capture;
+mod input;
 mod link;
+mod place;
+mod system;
 mod virtualdj;
 
+pub use capture::Capture;
+pub use input::{Devices, Failed, Input, InputView, Samples, Stream, listen};
 pub use link::{Link, NAME, PORT, Sink};
+pub use place::Place;
+pub use system::System;
 pub use virtualdj::{Connection, Replay};
 
 use audio::{Analyser, HOP, KICK_DELAY_MS, Parameters, RATE};
 use engine_core::{SourceBeat, TempoSource};
+use place::Writer;
 use std::collections::VecDeque;
 use std::fmt;
 
@@ -34,6 +55,9 @@ const NANOS: i128 = 1_000_000_000;
 
 /// The delay of a kick event in whole microseconds, in nanoseconds.
 const KICK_DELAY_NANOS: i64 = (KICK_DELAY_MS * 1000.0) as i64 * 1000;
+
+/// A sample other than 0 counts as sound for 2 s, in nanoseconds.
+const SOUND_NANOS: i64 = 2_000_000_000;
 
 /// The bytes of a sound are not a whole number of samples.
 #[derive(Debug, PartialEq, Eq)]
@@ -64,11 +88,69 @@ impl Sound {
     }
 }
 
-/// The analysis of the sound that the engine hears, and the sounds that wait for it.
-pub struct Hearing {
+/// The analysis of the sound that the engine hears, block by block.
+struct Analysis {
     analyser: Analyser,
     /// The kick events that the analysis counted when it last gave a beat.
     kicks: u64,
+    /// Gets each `Values` of the analysis for the render part.
+    place: Writer,
+    /// The engine time of the end of the last block with a sample other than 0, in nanoseconds.
+    sound_at: Option<i64>,
+}
+
+impl Analysis {
+    fn new() -> Self {
+        Self {
+            analyser: Analyser::new(Parameters::default()),
+            kicks: 0,
+            place: Writer::new(),
+            sound_at: None,
+        }
+    }
+
+    /// Forgets the sound: the next block is the first of a new sound. The place stays the same.
+    fn restart(&mut self) {
+        self.analyser = Analyser::new(Parameters::default());
+        self.kicks = 0;
+        self.sound_at = None;
+    }
+
+    /// Reads a block that ends at the engine time `end`, in nanoseconds: writes its `Values` to
+    /// the place, and adds the beat of a kick event to `beats`.
+    fn push(&mut self, end: i64, block: &[f32; HOP], beats: &mut Vec<SourceBeat>) {
+        if block.iter().any(|sample| *sample != 0.0) {
+            self.sound_at = Some(end);
+        }
+        let values = self.analyser.push(block);
+        self.place.write(end, values);
+        let kicked = values.events.kick > self.kicks;
+        self.kicks = values.events.kick;
+        if kicked {
+            let time = end.saturating_sub(KICK_DELAY_NANOS);
+            let tempo = values
+                .tempo
+                .corrected_bpm()
+                .map(|bpm| (bpm * 1000.0).round() as u32);
+            // A tempo outside the range of the clock leaves the beat with no tempo.
+            if let Some(beat) = SourceBeat::new(TempoSource::Audio, time, tempo)
+                .or_else(|| SourceBeat::new(TempoSource::Audio, time, None))
+            {
+                beats.push(beat);
+            }
+        }
+    }
+
+    /// True while a sample other than 0 is in the last 2 s before the engine time `now`.
+    fn sounds(&self, now: i64) -> bool {
+        self.sound_at
+            .is_some_and(|at| now.saturating_sub(at) <= SOUND_NANOS)
+    }
+}
+
+/// The analysis of the sounds that come with an engine time, and the sounds that wait for it.
+pub struct Hearing {
+    analysis: Analysis,
     /// In the order they were given.
     sounds: VecDeque<Sound>,
 }
@@ -83,10 +165,26 @@ impl Hearing {
     /// A hearing with the default parameters of the analysis, and no sound.
     pub fn new() -> Self {
         Self {
-            analyser: Analyser::new(Parameters::default()),
-            kicks: 0,
+            analysis: Analysis::new(),
             sounds: VecDeque::new(),
         }
+    }
+
+    /// The place of the last `Values` of the analysis, for the render part.
+    pub fn place(&self) -> Place {
+        self.analysis.place.place()
+    }
+
+    /// True while a sample other than 0 is in the last 2 s before the engine time `now`, in
+    /// nanoseconds.
+    pub fn sounds(&self, now: i64) -> bool {
+        self.analysis.sounds(now)
+    }
+
+    /// Drops the sounds that wait, and forgets the sound that the analysis heard.
+    pub fn stop(&mut self) {
+        self.sounds.clear();
+        self.analysis.restart();
     }
 
     /// Adds a sound after the sounds that wait. `bytes` are its samples as `f32`, the low byte
@@ -110,15 +208,11 @@ impl Hearing {
         Ok(())
     }
 
-    /// Reads each block of the sounds that ends by the engine time `until`, in nanoseconds, and
-    /// adds the beat of each kick event to `beats`, in order. Calls to this function must
-    /// have a rising `until`.
+    /// Reads each block of the sounds that ends by the engine time `until`, in nanoseconds,
+    /// writes its `Values` to the place, and adds the beat of each kick event to `beats`, in
+    /// order. Calls to this function must have a rising `until`.
     pub fn hear(&mut self, until: i64, beats: &mut Vec<SourceBeat>) {
-        let Self {
-            analyser,
-            kicks,
-            sounds,
-        } = self;
+        let Self { analysis, sounds } = self;
         while let Some(sound) = sounds.front_mut() {
             let Some(block) = sound.samples.as_chunks::<HOP>().0.get(sound.read) else {
                 sounds.pop_front();
@@ -129,22 +223,7 @@ impl Hearing {
                 break;
             }
             sound.read += 1;
-            let values = analyser.push(block);
-            let kicked = values.events.kick > *kicks;
-            *kicks = values.events.kick;
-            if kicked {
-                let time = end.saturating_sub(KICK_DELAY_NANOS);
-                let tempo = values
-                    .tempo
-                    .corrected_bpm()
-                    .map(|bpm| (bpm * 1000.0).round() as u32);
-                // A tempo outside the range of the clock leaves the beat with no tempo.
-                if let Some(beat) = SourceBeat::new(TempoSource::Audio, time, tempo)
-                    .or_else(|| SourceBeat::new(TempoSource::Audio, time, None))
-                {
-                    beats.push(beat);
-                }
-            }
+            analysis.push(end, block, beats);
         }
     }
 }

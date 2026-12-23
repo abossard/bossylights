@@ -4,8 +4,8 @@
 use engine_core::{
     BeatOffset, Bpm, BpmRange, ChannelNumbers, Color, Cue, CueChannels, CueColour, CueEntry,
     CueGroupEntry, CuePosition, CueValues, Definition, Light, Lights, Member, Members, MixRules,
-    OtherEnd, PatchCommand, Pixels, Refusal, Rgb, SavedLook, TempoSource, Text, Universes,
-    Unopened, Wheel,
+    OtherEnd, PatchCommand, Pixels, Refusal, ReportPeriod, Rgb, SavedLook, TempoSource, Text,
+    Universes, Unopened, Wheel,
 };
 use fixture_library::{Fixture, parse};
 use looks::Looks;
@@ -955,8 +955,8 @@ fn a_file_one_byte_over_the_most_is_not_read() {
 
 /// A show with each setting at its longest value keeps the room beside the rows, and no byte
 /// more: the room of the lists and the rules, and the lines of the Default Fade out, the tempo,
-/// the tempo source, the Beat offset, the switch Start on audio beats and the BPM range, as the
-/// file writes them.
+/// the tempo source, the Beat offset, the switch Start on audio beats, the BPM range, the Audio
+/// input and the report period of VirtualDJ, as the file writes them.
 #[test]
 fn the_room_beside_the_rows_holds_each_setting_at_its_longest() {
     let real = |value: f64| serde_json::from_value(serde_json::json!(value)).unwrap();
@@ -967,7 +967,9 @@ fn the_room_beside_the_rows_holds_each_setting_at_its_longest() {
         .with_tempo_source(TempoSource::VirtualDJ)
         .with_beat_offset(BeatOffset::new(-200).unwrap())
         .with_start_on_audio(true)
-        .with_bpm_range(BpmRange::From100To200);
+        .with_bpm_range(BpmRange::From100To200)
+        .with_audio_input(Some(text(&"\u{1}".repeat(Text::MOST))))
+        .with_vdj_report_period(ReportPeriod::new(1000).unwrap());
     let bytes = |looks: &Looks| show_file::write(&empty(), looks, &[]).unwrap().len();
     let settings = bytes(&longest) - bytes(&first);
     let lists = show_file::RULES_MOST
@@ -1052,6 +1054,60 @@ fn the_mixer_settings_are_saved_and_read_back() {
         let file = show_file::write(&empty(), &Looks::new().with_rules(rules), &[]).unwrap();
         let (_, looks, _) = show_file::read(&file, &empty()).unwrap();
         assert_eq!(looks.rules(), rules);
+    }
+}
+
+/// The file has the line of the Audio input only with a choice, and the line of the report period
+/// of VirtualDJ only when it is not the start value 10 ms. A period is 1 to 1000 ms.
+#[test]
+fn the_audio_input_and_the_report_period_are_saved_and_read_back() {
+    let start = ReportPeriod::default();
+    assert_eq!(start.ms(), 10);
+    let first = Looks::new();
+    assert_eq!(
+        (first.audio_input(), first.vdj_report_period()),
+        (None, start)
+    );
+    let input = Some(text("BlackHole 2ch"));
+    let period = |ms| ReportPeriod::new(ms).unwrap();
+    let input_line = r#""audio_input": "BlackHole 2ch""#;
+    // (the Audio input, the report period, the lines of the file)
+    let cases = [
+        (None, start, vec![]),
+        (input, start, vec![input_line]),
+        (None, period(1), vec![r#""vdj_report_period": 1"#]),
+        (
+            input,
+            period(1000),
+            vec![input_line, r#""vdj_report_period": 1000"#],
+        ),
+    ];
+    for (input, period, lines) in cases {
+        let looks = Looks::new()
+            .with_audio_input(input)
+            .with_vdj_report_period(period);
+        let file = show_file::write(&empty(), &looks, &[]).unwrap();
+        let written: Vec<&str> = file
+            .lines()
+            .map(|line| line.trim().trim_end_matches(','))
+            .filter(|line| line.contains("audio_input") || line.contains("vdj_report_period"))
+            .collect();
+        assert_eq!(written, lines);
+        let (_, read, _) = show_file::read(&file, &empty()).unwrap();
+        assert_eq!(
+            (read.audio_input(), read.vdj_report_period()),
+            (input, period)
+        );
+    }
+    let file =
+        show_file::write(&empty(), &first.with_vdj_report_period(period(1000)), &[]).unwrap();
+    for wrong in ["0", "1001", "10.5"] {
+        let file = file.replace("period\": 1000", &format!("period\": {wrong}"));
+        let read = show_file::read(&file, &empty()).map(|_| ());
+        assert!(
+            matches!(read, Err(Unopened::Broken { .. })),
+            "{wrong}: {read:?}"
+        );
     }
 }
 

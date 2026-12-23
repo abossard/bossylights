@@ -165,6 +165,24 @@ fn a_channel_on_a_shorter_buffer_changes_nothing() {
     assert_eq!((one, holds), ([Levels::ZERO], [ChannelSet::NONE]));
 }
 
+/// The operator selects the tempo source Audio.
+const AUDIO: EngineCommand = EngineCommand::Select {
+    source: TempoSource::Audio,
+};
+
+/// The clock as the picture of the engine shows it.
+fn clock(state: &State) -> serde_json::Value {
+    serde_json::to_value(state).unwrap()["clock"].clone()
+}
+
+/// A beat of Audio at the engine time `time` in nanoseconds, with the tempo `milli` in 1/1000
+/// BPM.
+fn beat_of_audio(time: i64, milli: u32) -> [EngineCommand; 2] {
+    let at = std::time::Duration::from_nanos(u64::try_from(time).unwrap());
+    let beat = SourceBeat::new(TempoSource::Audio, time, Some(milli)).unwrap();
+    [EngineCommand::Settle { at }, EngineCommand::Beat(beat)]
+}
+
 /// The BPM range gives the tempo of each beat of Audio, as the picture of the engine shows
 /// it. 72 to 144 takes the tempo as it comes. 100 to 200 doubles a tempo below 100 BPM and
 /// halves a tempo of 200 BPM or more. The operator selects the range while Audio plays: the
@@ -193,17 +211,10 @@ fn the_bpm_range_gives_the_tempo_of_each_beat_of_audio() {
     for (range, milli, bpm) in cases {
         // one beat of the tempo apart, in ns
         let gap = 60_000_000_000_000 / i64::from(milli);
-        let beat = |n: i64| {
-            let at = std::time::Duration::from_nanos(u64::try_from(n * gap).unwrap());
-            let beat = SourceBeat::new(TempoSource::Audio, n * gap, Some(milli)).unwrap();
-            [EngineCommand::Settle { at }, EngineCommand::Beat(beat)]
-        };
-        let audio = EngineCommand::Select {
-            source: TempoSource::Audio,
-        };
+        let beat = |n: i64| beat_of_audio(n * gap, milli);
         // 5 beats with 72 to 144: rule E takes the tempo from their lengths
         let mut state = calm();
-        send(&mut state, audio);
+        send(&mut state, AUDIO);
         for command in (1..=5).flat_map(beat) {
             send(&mut state, command);
         }
@@ -221,5 +232,52 @@ fn the_bpm_range_gives_the_tempo_of_each_beat_of_audio() {
             (shown - bpm).abs() < 1e-6,
             "{range:?} at {milli}: {shown} BPM"
         );
+    }
+}
+
+/// The tempo of the clock stays the tempo that the analysis gives while kicks come between the
+/// beats, in each rhythm (AUDIO-TEMPO-DRIFT). A song that changes its tempo is different: each
+/// gap between its kicks is the new one, and the clock follows before the analysis gives the
+/// new tempo.
+#[test]
+fn kicks_between_the_beats_do_not_change_the_tempo_of_audio() {
+    /// The analysis finds a kick at the end of a block of 1/60 s.
+    const BLOCK: f64 = 1e9 / 60.0;
+    const KICKS: usize = 48;
+    /// The clock has the new tempo of a song after this many kicks.
+    const FOLLOWED: usize = 16;
+    let (mut universes, mut holds) = ([Levels::ZERO; 2], [ChannelSet::NONE; 2]);
+    let mut grabs = no_grabs();
+    let mut send = |state, command| update(state, &mut universes, &mut holds, &mut grabs, command);
+    // (tempo of the analysis in BPM, the gaps between the kicks in beats of it, again and
+    // again, the kicks before the first check, tempo of the clock in BPM)
+    let cases: [(u32, &[f64], usize, f64); 7] = [
+        (87, &[0.75, 1.25], 0, 87.0),
+        (100, &[0.75, 0.75, 0.5], 0, 100.0),
+        (120, &[0.75, 0.75, 0.5], 0, 120.0),
+        (120, &[1.0, 1.0, 0.75, 0.75, 0.5], 0, 120.0),
+        (100, &[0.75, 0.75, 0.75, 0.75, 0.5, 0.5], 0, 100.0),
+        (120, &[0.75, 0.75, 0.75, 0.75, 0.5, 0.5], 0, 120.0),
+        // the song goes from 100 to 126 BPM, and the analysis still gives 100
+        (100, &[100.0 / 126.0], FOLLOWED, 126.0),
+    ];
+    for (analysis, gaps, from, bpm) in cases {
+        let beat = 60e9 / f64::from(analysis);
+        // 8 beats of the analysis, then the gaps; the song starts in the middle of a block
+        let kicks = [1.0; 8].iter().chain(gaps.iter().cycle());
+        let mut song = BLOCK / 2.0;
+        let mut state = send(calm(), AUDIO);
+        for (kick, gap) in kicks.take(8 + KICKS).enumerate() {
+            song += gap * beat;
+            let time = ((song / BLOCK).ceil() * BLOCK).round() as i64;
+            state = beat_of_audio(time, analysis * 1000)
+                .into_iter()
+                .fold(state, &mut send);
+            let shown = clock(&state)["bpm"].as_f64().unwrap();
+            assert!(
+                kick < 8 + from || (shown - bpm).abs() <= bpm / 50.0,
+                "{analysis} BPM with the gaps {gaps:?}: the clock has {shown} BPM after kick {kick}, and not {bpm} BPM"
+            );
+        }
     }
 }

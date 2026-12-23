@@ -41,6 +41,23 @@ pub trait Sink: Send {
     fn decoded_load(&mut self, _decoded: Decoded) {}
 }
 
+/// More than one input can give its beats to the same sink.
+impl<S: Sink> Sink for Arc<Mutex<S>> {
+    fn now(&self) -> i64 {
+        self.lock().unwrap_or_else(PoisonError::into_inner).now()
+    }
+
+    fn send(&mut self, beat: SourceBeat) {
+        let mut sink = self.lock().unwrap_or_else(PoisonError::into_inner);
+        sink.send(beat);
+    }
+
+    fn decoded_load(&mut self, decoded: Decoded) {
+        let mut sink = self.lock().unwrap_or_else(PoisonError::into_inner);
+        sink.decoded_load(decoded);
+    }
+}
+
 /// The link: a TCP port that listens and a Bonjour announcement. Dropping it ends the announcement.
 pub struct Link {
     announcement: Child,

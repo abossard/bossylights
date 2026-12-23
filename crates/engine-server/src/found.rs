@@ -6,6 +6,7 @@
 //!         --> thread "song data" (`song_facts.rs`): the data of each song -------> watch<SongFacts>
 //!         --> thread "ddp": the devices that answer a query, each ASK_AGAIN -----> watch<[SocketAddrV4]>
 //!                                                                                  --> each picture
+//!         the audio inputs come from the threads of `beat_input::listen`, or from a debug route
 //!         the audio hashes, the Song list, the open song, Play again and the place of the MIDI controller come from a request, not from a thread
 //! ```
 //!
@@ -15,6 +16,7 @@
 use crate::controller::Place;
 use crate::played::Played;
 use crate::song_facts::SongFacts;
+use beat_input::Input;
 use measure::Summary;
 use std::net::SocketAddrV4;
 use std::sync::Arc;
@@ -51,6 +53,9 @@ pub(crate) struct Found {
     pub offer: watch::Receiver<Option<Arc<Played>>>,
     /// What the MIDI controller mirrors. A request and the controller change it (`controller.rs`).
     pub place: watch::Receiver<Place>,
+    /// The audio inputs, and the one that the operator selected. Each picture gives it the
+    /// choice of the show.
+    pub input: Input,
 }
 
 /// Starts both threads. A thread that cannot start finds nothing.
@@ -61,6 +66,7 @@ pub(crate) fn start(
     open: watch::Receiver<Option<u32>>,
     offer: watch::Receiver<Option<Arc<Played>>>,
     place: watch::Receiver<Place>,
+    input: Input,
 ) -> Found {
     Found {
         load,
@@ -69,6 +75,7 @@ pub(crate) fn start(
         open,
         offer,
         place,
+        input,
         adapters: look("adapters", LOOK_EVERY, 0, outputs::dmx_usb_pro::found),
         ddp: look("ddp", ASK_AGAIN, Arc::from([]), || {
             outputs::ddp::found().into()

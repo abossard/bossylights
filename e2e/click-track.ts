@@ -6,6 +6,8 @@
 import { expect } from "@playwright/test";
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
+import { framePeriod } from "./api";
+import type { Clock } from "./engine";
 
 /** The rate of the analysis in samples a second. */
 const RATE = 30_000;
@@ -136,12 +138,25 @@ export function breakBeat(): Uint8Array<ArrayBuffer> {
 }
 
 /**
+ * Sets the audio inputs that the engine finds: `POST /test/inputs`, a debug route of virtual time that stands in for the devices of the system (AUDIO-INPUT-DEVICE).
+ * The body is the JSON list of their names. The route runs no engine frame, so the test runs the next one: the desk shows the devices after it.
+ */
+export async function listInputs(engine: string, clock: Clock, names: string[]) {
+  const reply = await fetch(`http://${engine}/test/inputs`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(names) });
+  const answer = await reply.text();
+  expect(reply.status, `the debug route takes the names of the audio inputs ${names.join(", ")}: ${answer}`).toBe(200);
+  await clock.advance(await framePeriod(engine));
+}
+
+/**
  * Gives the engine the samples `bytes` of a sound as the audio input gives them: `POST /test/samples?time=<ms>`, a debug route of virtual time, beside `POST /test/beats`.
  * The body is the bytes of `f32` samples, the low byte first, 1 channel, 30,000 samples a second. `time` is the engine time in ms of the first sample, and it can have a fraction.
  * The route runs no engine frame. Before each engine frame, of an advance or of a command, the engine reads the samples of the sound up to the engine time of that frame.
+ * With `input`, the sound comes from the device at that place in the list of `listInputs`, from 1: the engine hears it only while the operator has that device selected and the device is in the list.
  */
-export async function giveSamples(engine: string, bytes: Uint8Array<ArrayBuffer>, time: number) {
-  const reply = await fetch(`http://${engine}/test/samples?time=${time}`, { method: "POST", headers: { "content-type": "application/octet-stream" }, body: bytes });
+export async function giveSamples(engine: string, bytes: Uint8Array<ArrayBuffer>, time: number, input?: number) {
+  const from = input === undefined ? "" : `&input=${input}`;
+  const reply = await fetch(`http://${engine}/test/samples?time=${time}${from}`, { method: "POST", headers: { "content-type": "application/octet-stream" }, body: bytes });
   const answer = await reply.text();
   expect(reply.status, `the debug route takes the samples of a sound at the engine time ${time}: ${answer}`).toBe(200);
 }

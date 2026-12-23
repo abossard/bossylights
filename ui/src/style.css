@@ -1401,6 +1401,15 @@ main[data-edge="danger"]::after {
   visibility: hidden;
 }
 
+/* The texts of the audio input are in one place: only one of them shows. */
+.execute-input-state {
+  display: grid;
+}
+
+.execute-input-state > * {
+  grid-area: 1 / 1;
+}
+
 /* The cue number shows in full. Only the note gets shorter, with an ellipsis (A 146). */
 .execute-active,
 .execute-next {

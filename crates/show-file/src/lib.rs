@@ -68,6 +68,8 @@
 //!   "beat_offset": 40,
 //!   "start_on_audio": true,
 //!   "bpm_range": "From100To200",
+//!   "audio_input": "BlackHole 2ch",
+//!   "vdj_report_period": 20,
 //!   "layouts": [
 //!     {"name":"Gig stage","columns":12,"rows":8,"regions":[{"view":"Execute","at":[1,1,9,8]},{"view":"Running","at":[10,1,3,8]}]}
 //!   ],
@@ -117,6 +119,8 @@
 //! | `beat_offset` | the Beat offset of the source Audio in ms, from -200 to 200: a positive value moves the beats of the Tempo source Audio later. The clock follows it after Open. Only when it is not 0 |
 //! | `start_on_audio` | the switch Start on audio beats: `true` when a button with Start Beat or Bar waits for the next beat or bar of Audio while the source is Audio. The clock follows it after Open. Only when it is `true` |
 //! | `bpm_range` | the BPM range of the source Audio: `"From100To200"` for 100 to 200, which doubles a tempo of Audio below 100 BPM. The clock follows it after Open. Only when it is not `"From72To144"`, 72 to 144 |
+//! | `audio_input` | the name of the audio input that the operator selected, of at most 128 bytes. The desk hears it after Open, when it finds a device with that name. Only when the operator selected one |
+//! | `vdj_report_period` | the time between two reports of a deck that the desk asks VirtualDJ for, in ms from 1 to 1000. Only when it is not 10 |
 //! | `layouts` | the layouts that the operator stored, in the order of storing, and the layouts of the desk that the operator stored in place (A 86), each with its name, its columns, its rows and its regions: a region holds a view and its place `[column, row, columns, rows]` (A 72, A 78). A layout with a list of `views` and no regions opens: it has 12 columns and 8 rows, and each view gets a region (A 78). A name of a built-in layout holds the regions that the operator stored for that layout (A 86). Only when there is one |
 //! | `mappings` | what the operator gave the controls of the MIDI controllers with Learn (Q37), each with the names of its MIDI profile and its control, with Shift or without, and its settings: `null` when the MIDI profile, or the function for `colour`, decides. Only when there is one |
 //! | `song_shows` | the show of each song (SONG-PLAY-RUN, A 168): the audio hash of the song in `song`, as in `songs`, and its cues in `cues`, in the order of their song time, each with its song time in ms in `time` and the cue in `cue`, as a row of `looks` holds it. A cue of a show holds its own values: a cue with `refers_to` makes the file not open. One entry for each song at most. A file with no `song_shows` key opens with no show. Only when there is one. [`LIMIT`] reserves no room for the shows, as for the songs |
@@ -156,8 +160,8 @@ use engine_core::{
     Cue, ExecuteControl, ExecutePage, FixtureOptions, GROUP_MASTERS, Grid, GridCell, LOOKS,
     LookChaseOrder, LookColour, LookFadeOut, LookPriority, LookSoloGroup, LookSpeed, LookTimeUnit,
     LookTiming, MAX_OUTPUTS, Mapping, Member, Members, MixRules, OtherEnd, OutputKind,
-    OutputNumber, PatchCommand, Position, PriorityLevel, Rate, Real, Refusal, Rgb, RunNumbers,
-    SavedLook, Speed, StackTiming, StoredLayout, TempoSource, Text, TimeUnit, Unopened,
+    OutputNumber, PatchCommand, Position, PriorityLevel, Rate, Real, Refusal, ReportPeriod, Rgb,
+    RunNumbers, SavedLook, Speed, StackTiming, StoredLayout, TempoSource, Text, TimeUnit, Unopened,
 };
 use fixture_library::Mode;
 use looks::{Looks, SongCue, Unrestored};
@@ -324,6 +328,13 @@ const START_ON_AUDIO_MOST: usize = "\n  \"start_on_audio\": true,".len();
 /// The longest line of the BPM range: the file has no line for 72 to 144.
 const BPM_RANGE_MOST: usize = "\n  \"bpm_range\": \"From100To200\",".len();
 
+/// The longest line of the audio input, with its fully escaped name: the file has no line for
+/// no input.
+const AUDIO_INPUT_MOST: usize = "\n  \"audio_input\": \"\",".len() + 6 * Text::MOST;
+
+/// The longest line of the report period of VirtualDJ: the file has no line for 10 ms.
+const VDJ_REPORT_PERIOD_MOST: usize = "\n  \"vdj_report_period\": 1000,".len();
+
 /// The longest line of a stored layout, with its fully escaped name and a region for each view (A 78).
 const LAYOUT_MOST: usize = r#"{"name":"","columns":255,"rows":255,"regions":[{"view":"Execute","at":[255,255,255,255]},{"view":"Masters","at":[255,255,255,255]},{"view":"Running","at":[255,255,255,255]},{"view":"Programmer","at":[255,255,255,255]},{"view":"Patch","at":[255,255,255,255]},{"view":"Outputs","at":[255,255,255,255]},{"view":"Show file","at":[255,255,255,255]},{"view":"Why","at":[255,255,255,255]},{"view":"Song list","at":[255,255,255,255]},{"view":"Attribute","at":[255,255,255,255]},{"view":"Fixture selection","at":[255,255,255,255]}]}"#.len()
     + 6 * Text::MOST;
@@ -365,6 +376,8 @@ pub const BESIDE_ROWS_ROOM: usize = RULES_MOST
     + BEAT_OFFSET_MOST
     + START_ON_AUDIO_MOST
     + BPM_RANGE_MOST
+    + AUDIO_INPUT_MOST
+    + VDJ_REPORT_PERIOD_MOST
     + LAYOUTS_ROOM
     + MAPPINGS_ROOM;
 
@@ -461,6 +474,10 @@ struct Parts {
     start_on_audio: String,
     /// The BPM range as a line of the file: empty when it is 72 to 144.
     bpm_range: String,
+    /// The audio input as a line of the file: empty when the operator selected no input.
+    audio_input: String,
+    /// The report period of VirtualDJ as a line of the file: empty when it is 10 ms.
+    vdj_report_period: String,
     /// The layouts that the operator stored: the file has no `layouts` key when there are
     /// none.
     layouts: Vec<String>,
@@ -512,7 +529,7 @@ impl Parts {
     fn len(&self) -> usize {
         let base = Self::frame(
             "", "", "", "", "", "", "", "", "", "", "", "", "", "", "", "", "", "", "", "", "", "",
-            "", "", "", "", "", "", "", "",
+            "", "", "", "", "", "", "", "", "", "",
         )
         .len();
         let optional = |key: &str, lines: &[String]| {
@@ -551,6 +568,8 @@ impl Parts {
             + self.beat_offset.len()
             + self.start_on_audio.len()
             + self.bpm_range.len()
+            + self.audio_input.len()
+            + self.vdj_report_period.len()
             + optional("layouts", &self.layouts)
             + optional("mappings", &self.mappings)
             + optional("songs", &self.songs)
@@ -569,7 +588,7 @@ impl Parts {
     }
 
     /// The text of the file. `masters`, `palettes`, `positions`, `execute`, `controls`, `priorities`,
-    /// `fade_outs`, `solo_groups`, `chase_orders`, `timings`, `speeds`, `time_units`, `colours`, `layouts`, `mappings`, `songs` and `song_shows` are lines of [`Self::optional`], and `pages`, `default_fade_out`, `tempo`, `tempo_source`, `beat_offset`, `start_on_audio` and `bpm_range` are
+    /// `fade_outs`, `solo_groups`, `chase_orders`, `timings`, `speeds`, `time_units`, `colours`, `layouts`, `mappings`, `songs` and `song_shows` are lines of [`Self::optional`], and `pages`, `default_fade_out`, `tempo`, `tempo_source`, `beat_offset`, `start_on_audio`, `bpm_range`, `audio_input` and `vdj_report_period` are
     /// each empty or a line.
     #[expect(
         clippy::too_many_arguments,
@@ -599,6 +618,8 @@ impl Parts {
         beat_offset: &str,
         start_on_audio: &str,
         bpm_range: &str,
+        audio_input: &str,
+        vdj_report_period: &str,
         layouts: &str,
         mappings: &str,
         songs: &str,
@@ -608,7 +629,7 @@ impl Parts {
         outputs: &str,
     ) -> String {
         format!(
-            "{{\n  \"version\": {VERSION},\n  \"patch\": {patch},\n  \"groups\": {groups},{masters}{palettes}{positions}\n  \"looks\": {looks},{execute}{controls}{priorities}{fade_outs}{solo_groups}{chase_orders}{timings}{speeds}{time_units}{colours}{pages}{default_fade_out}{tempo}{tempo_source}{beat_offset}{start_on_audio}{bpm_range}{layouts}{mappings}{songs}{song_shows}\n  \"rules\": {rules},\n  \"modes\": {modes},\n  \"outputs\": {outputs}\n}}\n",
+            "{{\n  \"version\": {VERSION},\n  \"patch\": {patch},\n  \"groups\": {groups},{masters}{palettes}{positions}\n  \"looks\": {looks},{execute}{controls}{priorities}{fade_outs}{solo_groups}{chase_orders}{timings}{speeds}{time_units}{colours}{pages}{default_fade_out}{tempo}{tempo_source}{beat_offset}{start_on_audio}{bpm_range}{audio_input}{vdj_report_period}{layouts}{mappings}{songs}{song_shows}\n  \"rules\": {rules},\n  \"modes\": {modes},\n  \"outputs\": {outputs}\n}}\n",
         )
     }
 
@@ -642,6 +663,8 @@ impl Parts {
             &self.beat_offset,
             &self.start_on_audio,
             &self.bpm_range,
+            &self.audio_input,
+            &self.vdj_report_period,
             &Self::optional("layouts", &self.layouts),
             &Self::optional("mappings", &self.mappings),
             &Self::optional("songs", &self.songs),
@@ -747,6 +770,14 @@ pub fn write_with_masters(
     let bpm_range = looks.bpm_range();
     if bpm_range != BpmRange::default() {
         parts.bpm_range = format!("\n  \"bpm_range\": {},", line(&bpm_range)?);
+    }
+    if let Some(audio_input) = looks.audio_input() {
+        parts.audio_input = format!("\n  \"audio_input\": {},", line(&audio_input)?);
+    }
+    let vdj_report_period = looks.vdj_report_period();
+    if vdj_report_period != ReportPeriod::default() {
+        parts.vdj_report_period =
+            format!("\n  \"vdj_report_period\": {},", line(&vdj_report_period)?);
     }
     parts.layouts = looks
         .layouts()
@@ -871,6 +902,8 @@ fn parts(patch: &Patch, levels: &[u8; GROUP_MASTERS]) -> Option<Parts> {
         beat_offset: String::new(),
         start_on_audio: String::new(),
         bpm_range: String::new(),
+        audio_input: String::new(),
+        vdj_report_period: String::new(),
         layouts: Vec::new(),
         mappings: Vec::new(),
         songs: Vec::new(),
@@ -945,6 +978,8 @@ pub fn read_with_masters(text: &str, empty: &Patch) -> Result<Shown, Unopened> {
         beat_offset,
         start_on_audio,
         bpm_range,
+        audio_input,
+        vdj_report_period,
         layouts,
         mappings,
         songs,
@@ -1069,9 +1104,13 @@ pub fn read_with_masters(text: &str, empty: &Patch) -> Result<Shown, Unopened> {
         Unrestored::Taken(look) => Unopened::LookTaken { look },
         Unrestored::Refused(reason) => Unopened::Refused { reason },
     })?;
+    let looks = looks
+        .with_bpm_range(bpm_range)
+        .with_audio_input(audio_input)
+        .with_vdj_report_period(vdj_report_period);
     let looks = colours
         .into_iter()
-        .try_fold(looks.with_bpm_range(bpm_range), |looks, row| {
+        .try_fold(looks, |looks, row| {
             looks.with_colour(row.look, Some(row.colour))
         })
         .and_then(|looks| {
@@ -1484,6 +1523,10 @@ struct File {
     start_on_audio: bool,
     #[serde(default)]
     bpm_range: BpmRange,
+    #[serde(default)]
+    audio_input: Option<Text>,
+    #[serde(default)]
+    vdj_report_period: ReportPeriod,
     #[serde(default)]
     layouts: Vec<StoredLayout>,
     #[serde(default)]

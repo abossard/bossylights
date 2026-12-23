@@ -36,8 +36,8 @@ mod model_output;
 #[path = "model/text.rs"]
 mod model_text;
 pub use clock::{
-    BEATS_PER_BAR, BeatOffset, BeatTime, Bpm, BpmRange, Clock, Decoded, Reading, Since, Source,
-    SourceBeat, TempoSource, When, beats,
+    BEATS_PER_BAR, BeatOffset, BeatTime, Bpm, BpmRange, Clock, Decoded, Reading, ReportPeriod,
+    Since, Source, SourceBeat, TempoSource, When, beats,
 };
 pub use evaluate::{Binding, Elapsed, MAX_DEPTH, Node, Program, Sampled};
 mod mix;
@@ -54,11 +54,11 @@ mod show;
 pub use api::{
     Button, ButtonDown, ButtonUp, CellControl, ChannelRuns, ChaseOrder, Cue, CueChannels,
     CueColour, CueEntry, CueGroupEntry, CuePosition, CueValues, Definition, ExecuteControl,
-    ExecutePage, HeldLight, HeldPress, LONG_PRESS, LayoutViews, Level, LookChaseOrder, LookColour,
-    LookFadeOut, LookPriority, LookSoloGroup, LookSpeed, LookTimeUnit, LookTiming, Mapping,
-    MappingAction, OutOfRange, PageSize, Palette, Pattern, Percent, Period, Playback, Press,
-    ReadyLed, Real, Regions, Repeat, RunningLed, SavedLook, Speed, StackTiming, StoredLayout,
-    Swatches, TimeUnit, Use, View, WaveTarget,
+    ExecutePage, HeldLight, HeldPress, InputState, LONG_PRESS, LayoutViews, Level, LookChaseOrder,
+    LookColour, LookFadeOut, LookPriority, LookSoloGroup, LookSpeed, LookTimeUnit, LookTiming,
+    Mapping, MappingAction, OutOfRange, PageSize, Palette, Pattern, Percent, Period, Playback,
+    Press, ReadyLed, Real, Regions, Repeat, RunningLed, SavedLook, Speed, StackTiming,
+    StoredLayout, Swatches, TimeUnit, Use, View, WaveTarget,
 };
 pub use channel::{
     ADDRESSES, AtPress, CHANNELS, Channel, ChannelLevel, ChannelNumbers, ChannelSet, Channels,
@@ -1054,6 +1054,13 @@ pub enum Command {
         #[cfg_attr(feature = "ts", ts(inline))]
         range: BpmRange,
     },
+    /// Hear the audio input with the name `input`, or no input when it is `None`
+    /// (AUDIO-INPUT-DEVICE). The desk keeps the name of a device that it does not find, and
+    /// opens the device when it comes. The show file keeps it.
+    SetAudioInput {
+        #[cfg_attr(feature = "ts", ts(type = "string | null"))]
+        input: Option<Text>,
+    },
     /// A tap at the time the engine takes it: it marks a beat, and a second one 200 ms
     /// to 2 s later sets the tempo for every play, until `ReleaseTempo`.
     TapTempo,
@@ -1150,6 +1157,7 @@ impl Command {
             | Self::SetBeatOffset { .. }
             | Self::SetStartOnAudio { .. }
             | Self::SetBpmRange { .. }
+            | Self::SetAudioInput { .. }
             | Self::AddGroupMaster { .. } => Kind::Edit,
             Self::SetOutput { .. }
             | Self::RemoveOutput { .. }

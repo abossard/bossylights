@@ -20,6 +20,8 @@
 //! `--os2l-name <name>` give another address and another name: a port 0 is a free port. In
 //! virtual time no code opens a socket, and the two flags change nothing.
 //!
+//! In real time the engine lists the audio inputs of the system, and opens the one that the
+//! operator selects (`beat_input::listen`). In virtual time no code opens a device.
 //! With `--midi` the engine opens the MIDI controller that it knows (`midi::Ports`). Without it,
 //! no code opens a MIDI port. An end-to-end test has a MIDI port of its own. With
 //! `--midi-profiles <folder>` a MIDI profile in the folder, a JSON file as those in
@@ -31,7 +33,7 @@
 
 #![forbid(unsafe_code)]
 
-use beat_input::{Link, NAME, PORT};
+use beat_input::{Input, Link, NAME, PORT, System, listen};
 use engine::{Engine, Lateness, TickFailed};
 use engine_core::{Counters, MAX_OUTPUTS, OutputNumber, Universes};
 use engine_server::show::Source;
@@ -41,6 +43,7 @@ use std::io::Write;
 use std::net::{Ipv4Addr, SocketAddr};
 use std::path::PathBuf;
 use std::process::exit;
+use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::{Duration, Instant};
 
@@ -120,8 +123,9 @@ async fn run(settings: Settings) {
         eprintln!("bossylights-engine: the tick thread did not start: {error}");
         exit(1);
     });
-    // In virtual time the clock of the route has the beats: no socket opens.
-    let _link = open_link(&mut engine, settings.os2l, &settings.os2l_name);
+    // In virtual time the clock of the route has the beats: no socket and no device opens.
+    let input = Input::default();
+    let _link = open_sources(&mut engine, settings.os2l, &settings.os2l_name, &input);
     println!(
         "bossylights-engine listening on http://{listening}, {} universes",
         settings.universes.count()
@@ -137,6 +141,7 @@ async fn run(settings: Settings) {
         engine,
         sender,
         clock,
+        input,
         files,
         midi::Ports::new(settings.midi, settings.midi_profiles),
     ))
@@ -171,11 +176,20 @@ fn start(settings: &Settings) -> std::io::Result<(Engine, engine::Sender, Option
     Engine::start(settings.universes).map(|(engine, sender)| (engine, sender, None))
 }
 
-/// The link to VirtualDJ, when the engine runs in real time. The desk works with no link: it
-/// says why on stderr.
-fn open_link(engine: &mut Engine, address: SocketAddr, name: &str) -> Option<Link> {
-    let beats = engine.beats()?;
-    Link::open(address, name, Way(beats))
+/// The sources of the beats, when the engine runs in real time: the audio `input` hears the
+/// devices of the system, and the link to VirtualDJ opens. The desk works without them: it says
+/// why on stderr.
+fn open_sources(
+    engine: &mut Engine,
+    address: SocketAddr,
+    name: &str,
+    input: &Input,
+) -> Option<Link> {
+    let way = Arc::new(Mutex::new(Way(engine.beats()?)));
+    if let Err(error) = listen(input.clone(), System, Arc::clone(&way)) {
+        eprintln!("bossylights-engine: no audio input: {error}");
+    }
+    Link::open(address, name, way)
         .map_err(|error| {
             eprintln!("bossylights-engine: no link to VirtualDJ on {address}: {error}")
         })

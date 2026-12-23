@@ -12,6 +12,7 @@ Product terms only. A term is here when the operator sees it in the UI. Each ter
 | Arrange | The tool that changes the layout that shows: press Arrange, then a view or a free cell. Each view stays live and the output continues. | none |
 | Attribute | One kind of control on a fixture: intensity, colour, position, beam, FX or channels. The view Attribute selects the one that the Programmer shows. | Channel type |
 | Audio hash | The code that the engine makes from the audio of a song file. Two files with the same audio have the same audio hash. The engine counts the time of each audio hash that it makes in the Load. A file that the engine knows adds no count. | none |
+| Audio input | The choice in the controls of the tempo that selects the device that the desk hears for the Tempo source Audio. A driver that gives the sound of the computer back, for example BlackHole, is one of the devices. No input is the first value. The Show file keeps the name of the device. | Input device |
 | Automatic | The text that Play shows while PERFORM is on. VirtualDJ plays the song, and a press on Play does nothing. | none |
 | Back | Return to the cue before, in a cue stack with cue timing. | Previous cue |
 | Bar . Beat | The bar, then the beat, of the beat grid of the song at the Playhead, as two numbers with a dot: 2.1 is bar 2, beat 1. Bar 1 begins at the time of bar 1 of the beat grid, and the beat period gives each beat after it. A bar has 4 beats. The part Open song shows it beside the Playhead, in its own element. A song with no beat grid shows none. It helps to find a place; the time is the place. | none |
@@ -75,6 +76,7 @@ Product terms only. A term is here when the operator sees it in the UI. Each ter
 | Home value | The value that a channel has when no cue stack and no programmer value controls it. | none |
 | HTP | Highest takes precedence. The highest value has priority. It is the rule for intensity on one priority level. | HTP |
 | Hybrid | The setting of a button: a tap starts or stops its cue stack, and a long press plays it only while you hold the button. | none |
+| Input lost | The text beside the Audio input while the desk does not find the selected device, cannot open it, or gets no samples from it. The beat goes on at the last tempo. The desk hears the device again when the device comes back. | none |
 | Intensity | How much light a fixture gives, from 0 to 100%. | Intensity |
 | IP address | The network address and port of a DDP output, for example 192.168.1.50:4048. | IP Address |
 | Jump | The field of the open song in the layout Song. You type a time as m:ss and press Enter. The Playhead takes this time at once, forward or back. The output shows the cue of the song at this time. The cues between the old place and the new place do not play. | none |
@@ -101,8 +103,10 @@ Product terms only. A term is here when the operator sees it in the UI. Each ter
 | New | The button in Show file that starts an empty show in a new file. The desk keeps the previous file. | New |
 | Next cue | The cue that Go starts next in a cue stack with cue timing. Execute shows it beside the Active cue. After the last cue it is Cue 1. | Next cue |
 | No beat | The text beside the Tempo source while VirtualDJ or Audio is selected and sends no beat, or no beat for more than 2 seconds. The beat goes on at the last tempo. | none |
+| No input | The first value of the Audio input: the desk opens no device and hears no sound. | none |
 | No phases | What the Song list, Search all and Open song show for a song with no phases. A second sentence gives the reason when the desk cannot read the song data, or when the data has a new form. | none |
 | No show file | In the line at the bottom of the desk, the text in place of the name when the show has no file. Save as in Show file gives it a file. | none |
+| No sound | The text beside the Audio input while the selected device gives no sound for more than 2 seconds. If the device has sound, let Bossylights use the microphone in the settings of macOS. | none |
 | Not found | In Outputs and in the line at the bottom of the desk, the state of an output whose device the desk cannot find. The desk connects when it finds the device. | none |
 | Note | The text that you write for a cue in the options of a cue stack. | Notes |
 | Number only | The text on Tap while the Tempo source is not Number. A press on Tap then has no effect. Select Number to use Tap. | none |

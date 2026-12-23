@@ -1094,6 +1094,9 @@ impl Base {
             LookCommand::SetDefaultFadeOut { seconds } => Change::Options {
                 looks: self.looks.with_default_fade_out(seconds),
             },
+            LookCommand::SetAudioInput { input } => Change::Options {
+                looks: self.looks.with_audio_input(input),
+            },
             LookCommand::StoreLayout(layout) => Change::Layout {
                 looks: self.unlocked()?.with_layout(layout)?,
             },

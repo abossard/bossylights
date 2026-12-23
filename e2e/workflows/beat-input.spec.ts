@@ -9,8 +9,9 @@ import { framePeriod, pictureWhere, query, send, sent } from "../api";
 import { timeOf } from "../checks";
 import { recordCommands, sentBy } from "../commands";
 import { inOptions, recordCue2 } from "../cue-stacks";
-import { breakBeat, breakBeatAt, clickAt, CLICK_GAP_MS, clickTrack, giveSamples } from "../click-track";
+import { breakBeat, breakBeatAt, clickAt, CLICK_GAP_MS, clickTrack, giveSamples, listInputs } from "../click-track";
 import { type Clock, expect, test } from "../engine";
+import type { Network } from "../ddp";
 import type { Frame } from "../frames";
 import { beatAfter, beatMarkOf, cellOf, expectNoBeat, expectNumberOnly, openTempo, programmerOf, putTapTempo, tempoControlsOf, useLayout } from "../layout";
 import { linkCounts } from "../load";
@@ -591,8 +592,9 @@ test("With the tempo source Audio and the samples of the sound click_120 by engi
 // The sound break_174 (`e2e/click-track.ts`) has 174 beats a minute, so with 72 to 144 the analysis gives about 87, and with 100 to 200 about 174.
 // The beats of Audio drive only FX, so the test reads an FX and no look start, and it does not check where the beat is.
 // The FX is a Wave of 1 beat on the Strobe over Red, Green and Blue: it makes one pass on each beat of the clock, and the colour of each frame gives its place in the pass.
-// The test gives the samples of break_174 by engine time and counts the passes of the Wave in 12 beats of the sound: 6 passes with 72 to 144, one on each second beat, and 12 with 100 to 200, one on each beat.
-// In these 12 beats the clock has the tempo of the analysis with 72 to 144. Before beat 37 and after beat 52 of break_174, rule E of AUDIO-LOCK gives another tempo with 72 to 144: the item AUDIO-TEMPO-DRIFT repairs that.
+// The test gives the samples of break_174 by engine time and counts the passes of the Wave in the beats of the sound: one on each second beat with 72 to 144, and one on each beat with 100 to 200.
+// With 72 to 144 the test counts from beat 12 to the end of the sound, and it reads the count at each second beat (AUDIO-TEMPO-DRIFT). The kicks of break_174 are 0.75 and 1.25 beats of 87 BPM apart: a clock that takes 1.25 beats as 1 beat drifts.
+// The count at the end is not sufficient: a drift that goes one way and then the other way gives the correct count at the end.
 // The operator selects 100 to 200 and saves the show. A new engine opens the file: the choice shows 100 to 200, and the Wave makes the same passes.
 // With the source Number, 100 to 200 does not change the tempo 90 that the operator types: the Wave makes one pass on each beat of 90.
 
@@ -611,10 +613,15 @@ const PASS_SWATCHES = [
   { red: 0, green: 0, blue: 240 * 257 },
 ];
 
-/** The Wave starts on this beat of break_174 (the first beat is 0). The test counts its passes from the beat PASS_FROM for PASS_BEATS beats of the sound. */
+/** With 100 to 200 the Wave starts on this beat of break_174 (the first beat is 0). The test counts its passes from the beat PASS_FROM for PASS_BEATS beats of the sound. */
 const PASS_START = 36;
 const PASS_FROM = 38;
 const PASS_BEATS = 12;
+
+/** With 72 to 144 the Wave starts on the beat STEADY_START, when the analysis has the tempo of the sound. The test counts its passes from the beat STEADY_FROM to STEADY_TO, the last second beat of the sound. */
+const STEADY_START = 10;
+const STEADY_FROM = 12;
+const STEADY_TO = 84;
 
 /** The tempo that the operator types with the source Number, below 100, and the beats of it in which the test counts the passes. */
 const NUMBER_BPM = 90;
@@ -641,10 +648,10 @@ function passesOf(rows: Frame[]): number {
 
 /**
  * The Wave starts at the engine time `start`, while the output is at rest. The desk has no control that plays a Wave (FX-2D replaces it), so the test starts it through the engine API, as TEMPO-TAP does.
- * The test gives the passes of the Wave from the engine time `from` to `to`, in the frames of the output. The debug mode of the output sends the last frame.
+ * The test gives the frames of the output from the engine time `from` to `to`. The debug mode of the output sends the last frame.
  * Then the Wave stops, and the output and the debug mode in the UI go back to rest. The test reads the debug mode in the UI only at rest, as the test of BEAT-CLICK-TRACK does for its Wave.
  */
-async function wavePasses(desk: Desk, start: number, from: number, to: number) {
+async function waveFrames(desk: Desk, start: number, from: number, to: number) {
   const { engine, clock, output, debug } = desk;
   await toTime(clock, start);
   expect((await litAt(engine)).lit, "the output before the Wave").toEqual(REST);
@@ -657,7 +664,7 @@ async function wavePasses(desk: Desk, start: number, from: number, to: number) {
   expect(await send(engine, { StopLook: { play } })).toBe("Accepted");
   await clock.advance(await framePeriod(engine));
   await expectOutput(engine, debug, REST);
-  return passesOf(rows);
+  return rows;
 }
 
 /** The operator presses `range` in the choice "BPM range" in Execute. The choice shows it. */
@@ -668,16 +675,20 @@ async function selectRange(desk: Desk, execute: Locator, range: string) {
 }
 
 /**
- * The test gives the samples of break_174 with the engine time FIRST_SAMPLE_MS for the first sample, starts the Wave on the beat PASS_START of the sound,
- * and gives the passes of the Wave from the beat PASS_FROM for PASS_BEATS beats.
+ * The test gives the samples of break_174 with the engine time FIRST_SAMPLE_MS for the first sample, starts the Wave on the beat `start` of the sound,
+ * and gives the frames of the output from the beat `from` to the beat `to`.
  */
-async function passesInBreak(desk: Desk) {
+async function framesInBreak(desk: Desk, start: number, from: number, to: number) {
   await giveSamples(desk.engine, breakBeat(), FIRST_SAMPLE_MS);
   await desk.clock.now();
-  return wavePasses(desk, breakBeatAt(FIRST_SAMPLE_MS, PASS_START), breakBeatAt(FIRST_SAMPLE_MS, PASS_FROM), breakBeatAt(FIRST_SAMPLE_MS, PASS_FROM + PASS_BEATS));
+  return waveFrames(desk, breakBeatAt(FIRST_SAMPLE_MS, start), breakBeatAt(FIRST_SAMPLE_MS, from), breakBeatAt(FIRST_SAMPLE_MS, to));
 }
 
-test("Execute has the choice BPM range beside the Tempo source, with 72 to 144 at first. With the tempo source Audio and the samples of the sound break_174 by engine time, a Wave of 1 beat makes one pass on each second beat of the sound with 72 to 144, and one pass on each beat with 100 to 200. The BPM range does not change the tempo that the operator types with the source Number, and the show file keeps it", { tag: ["@BEAT-BPM-RANGE", "@EXECUTE-LOOK", "@EXECUTE-FILL"] }, async ({ page, engine, clock, frames, network, reopen }, testInfo) => {
+/** The passes of the Wave from the beat PASS_FROM of break_174 for PASS_BEATS beats. */
+const passesInBreak = async (desk: Desk) => passesOf(await framesInBreak(desk, PASS_START, PASS_FROM, PASS_FROM + PASS_BEATS));
+
+/** The desk that counts the passes of the Wave: the output of OUT-DDP in debug mode at rest, and the Wave of 1 beat on the group Side. It gives the desk, and the address of the output. */
+async function passDesk(page: Page, engine: string, clock: Clock, frames: () => Frame[], network: Network): Promise<{ desk: Desk; address: string }> {
   const device = await network.plug("Strip");
   const output = () => frames().filter((frame) => frame.device === device.name);
   await page.goto(`/?engine=ws://${engine}/api`);
@@ -693,6 +704,11 @@ test("Execute has the choice BPM range beside the Tempo source, with 72 to 144 a
   // The group Side holds the Strobe. The desk has no control that makes a Wave (FX-2D replaces it), so the test makes the Wave through the engine API, as TEMPO-TAP does.
   await storeGroup(page, "Strobe", SIDE);
   expect(await send(engine, { PutPattern: { look: PASS_LOOK, name: "Side passes", pattern: { Wave: { target: { Group: { group: SIDE } }, period: 1, palette: { Inline: PASS_SWATCHES } } } } })).toBe("Accepted");
+  return { desk, address: device.address };
+}
+
+test("Execute has the choice BPM range beside the Tempo source, with 72 to 144 at first. With the tempo source Audio and the samples of the sound break_174 by engine time, a Wave of 1 beat makes one pass on each second beat of the sound with 72 to 144, for the whole sound, and one pass on each beat with 100 to 200. The BPM range does not change the tempo that the operator types with the source Number, and the show file keeps it", { tag: ["@BEAT-BPM-RANGE", "@AUDIO-TEMPO-DRIFT", "@EXECUTE-LOOK", "@EXECUTE-FILL"] }, async ({ page, engine, clock, frames, network, reopen }, testInfo) => {
+  const { desk, address } = await passDesk(page, engine, clock, frames, network);
 
   // Execute has the choice BPM range beside the Tempo source. A new desk has 72 to 144 and the source Number.
   await openTempo(page);
@@ -719,18 +735,20 @@ test("Execute has the choice BPM range beside the Tempo source, with 72 to 144 a
   await expect(tempo).toHaveValue(String(NUMBER_BPM));
   await afterEngine(async () => (await query(engine)).state.clock.bpm).toBe(NUMBER_BPM);
   const typedFrom = Math.ceil(await clock.now()) + 100;
-  const typed = await wavePasses(desk, typedFrom, typedFrom, typedFrom + (NUMBER_BEATS * 60_000) / NUMBER_BPM);
+  const typed = passesOf(await waveFrames(desk, typedFrom, typedFrom, typedFrom + (NUMBER_BEATS * 60_000) / NUMBER_BPM));
   expect(Math.round(typed), `with the source Number and 100 to 200 the Wave makes one pass on each beat of the tempo that the operator typed: ${typed}`).toBe(NUMBER_BEATS);
 
-  // The first run: a new engine opens the first copy. The BPM range is 72 to 144. The operator selects the source Audio. The Wave makes one pass on each second beat of break_174.
-  const one = await openDesk(page, reopen, copyOne, device.address, output);
+  // The first run: a new engine opens the first copy. The BPM range is 72 to 144. The operator selects the source Audio. The Wave makes one pass on each second beat of break_174, from the beat STEADY_FROM to the end of the sound.
+  const one = await openDesk(page, reopen, copyOne, address, desk.output);
   await expectChoice(tempoControlsOf(execute.page()), "BPM range", RANGES, START_RANGE);
   await selectSource(one, execute, "Audio");
-  const half = await passesInBreak(one);
-  expect(Math.round(half), `with 72 to 144 the Wave makes one pass on each second beat of break_174: ${half} passes in ${PASS_BEATS} beats`).toBe(PASS_BEATS / 2);
+  const steady = await framesInBreak(one, STEADY_START, STEADY_FROM, STEADY_TO);
+  const seconds = Array.from({ length: (STEADY_TO - STEADY_FROM) / 2 }, (_, at) => STEADY_FROM + 2 * (at + 1));
+  const passes = seconds.map((beat) => passesOf(steady.filter((frame) => timeOf(frame) <= breakBeatAt(FIRST_SAMPLE_MS, beat))));
+  expect(passes.map(Math.round), `with 72 to 144 the Wave makes one pass on each second beat of break_174, from beat ${STEADY_FROM} to beat ${STEADY_TO}: ${passes.map((count) => count.toFixed(2)).join(" ")}`).toEqual(seconds.map((_, at) => at + 1));
 
   // The second run: a new engine opens the second copy. The operator selects the source Audio and the BPM range 100 to 200. The Wave makes one pass on each beat of break_174.
-  const two = await openDesk(page, reopen, copyTwo, device.address, output);
+  const two = await openDesk(page, reopen, copyTwo, address, desk.output);
   await expectChoice(tempoControlsOf(execute.page()), "BPM range", RANGES, START_RANGE);
   await selectSource(two, execute, "Audio");
   await selectRange(two, execute, FAST_RANGE);
@@ -742,11 +760,127 @@ test("Execute has the choice BPM range beside the Tempo source, with 72 to 144 a
   await saveAs(page, fast);
   const again = testInfo.outputPath("fast-range-reopened.bossylights");
   copyFileSync(fast, again);
-  const reopened = await openDesk(page, reopen, again, device.address, output);
+  const reopened = await openDesk(page, reopen, again, address, desk.output);
   await expectChoice(tempoControlsOf(execute.page()), "Tempo source", SOURCES, "Audio");
   await expectChoice(tempoControlsOf(execute.page()), "BPM range", RANGES, FAST_RANGE);
   const kept = await passesInBreak(reopened);
   expect(Math.round(kept), `the show file keeps 100 to 200: the Wave makes one pass on each beat of break_174 again: ${kept} passes in ${PASS_BEATS} beats`).toBe(Math.round(whole));
+});
+
+// AUDIO-INPUT-DEVICE (FR5, DP5, DP9.1, DP11, M27): the operator selects the device that the desk hears in the choice "Audio input" of the controls of the tempo. BlackHole, a loopback driver, is one of the devices.
+// No test opens a device: `POST /test/inputs` gives the names of the devices, and `POST /test/samples` with `input` gives the sound of one of them.
+// The test counts the passes of the Wave of BEAT-BPM-RANGE before and after each change, in 24 beats of a sound from its beat 20 on, when the analysis has the tempo of the sound.
+// A desk that hears no sound has the tempo 124: 17 passes in 24 beats of break_174. With break_174 on the selected device it makes 12, one on each second beat (72 to 144). A desk that hears click_120 in that time makes 17.
+// The device leaves: the desk shows "Input lost" and keeps the name, and the Wave goes on at the last tempo. The device comes back with no press, and the Wave makes one pass on each click of click_120.
+// The show file keeps the name. A new engine shows it selected, also when it does not find the device.
+
+/** The first option of the choice Audio input. A new desk has it, and opens no device. */
+const NO_INPUT = "No input";
+const BLACKHOLE = "BlackHole 2ch";
+const MIXER = "Mixer";
+
+/** The texts beside the choice Audio input: the desk does not find the selected device, or the device has no sound. */
+const INPUT_TEXTS = ["Input lost", "No sound"] as const;
+
+/** The passes are counted from this beat of a sound, for this number of its beats. The Wave starts 2 beats before. */
+const HEARD_FROM = 20;
+const HEARD_BEATS = 24;
+
+/** The passes in HEARD_BEATS beats of break_174 at 124 BPM, the tempo of a new desk, and with the tempo of break_174. */
+const NEW_DESK_PASSES = 17;
+const BREAK_PASSES = 12;
+
+/** The list "Audio input" in the controls of the tempo. Its name ends with the device that it shows. A list that is not there fails the test at once. */
+async function inputList(page: Page) {
+  const list = tempoControlsOf(page).getByRole("combobox", { name: /^Audio input\b/ });
+  expect(await list.count(), "the controls of the tempo have the choice Audio input").toBe(1);
+  return list;
+}
+
+/** Checks that the choice Audio input shows `picked`, and that `text` is the only text about the input that shows, or none. A text that only keeps its room does not show. */
+async function expectInput(page: Page, picked: string, text?: (typeof INPUT_TEXTS)[number]) {
+  await expect(await inputList(page)).toHaveAccessibleName(`Audio input ${picked}`);
+  for (const each of INPUT_TEXTS) await expect(tempoControlsOf(page).getByText(each, { exact: true }).filter({ visible: true }), `"${each}" shows: ${each === text}`).toHaveCount(each === text ? 1 : 0);
+}
+
+/** The operator opens the choice Audio input, reads the devices `devices` in it after "No input", and picks `picked`. With no `picked` the operator closes the list. */
+async function pickInput(desk: Desk, devices: string[], picked?: string) {
+  const list = await inputList(desk.page);
+  const options = tempoControlsOf(desk.page).getByRole("option");
+  await operated(desk, async () => {
+    await list.click();
+    await expect(options).toHaveText([NO_INPUT, ...devices]);
+    await (picked === undefined ? list : options.filter({ hasText: picked })).click();
+    await expect(options).toHaveCount(0);
+  });
+}
+
+/** The passes of the Wave from the beat HEARD_FROM for HEARD_BEATS beats. `beatAt` gives the engine time of each beat. */
+const passesHeard = async (desk: Desk, beatAt: (beat: number) => number) => passesOf(await waveFrames(desk, beatAt(HEARD_FROM - 2), beatAt(HEARD_FROM), beatAt(HEARD_FROM + HEARD_BEATS)));
+
+/** Gives `bytes` as the sound of the device `name` of `devices`. The first sample comes FIRST_SAMPLE_MS after now. It gives the engine time of that sample. */
+async function soundOn({ engine, clock }: Desk, devices: string[], name: string, bytes: Uint8Array<ArrayBuffer>) {
+  const first = (await clock.now()) + FIRST_SAMPLE_MS;
+  await giveSamples(engine, bytes, first, devices.indexOf(name) + 1);
+  return first;
+}
+
+test("The operator selects the device that the desk hears in the choice Audio input. A new desk has No input. A Wave of 1 beat follows the sound of the selected device and of no other device, and the desk shows No sound while the device is silent. When the device leaves, the desk shows Input lost, keeps the name and goes on at the last tempo. When the device comes back, the Wave follows its sound again with no press. The show file keeps the device", { tag: ["@AUDIO-INPUT-DEVICE"] }, async ({ page, engine, clock, frames, network, reopen }, testInfo) => {
+  test.slow();
+  const { desk, address } = await passDesk(page, engine, clock, frames, network);
+  await openTempo(page);
+  const execute = page.getByRole("region", { name: "Execute", exact: true });
+
+  // A new desk has "No input" and shows no text about it. The operator selects BlackHole. It is silent, also while the Tempo source is not Audio.
+  await expectInput(page, NO_INPUT);
+  const both = [BLACKHOLE, MIXER];
+  await listInputs(engine, clock, both);
+  await expectInput(page, NO_INPUT);
+  await pickInput(desk, both, BLACKHOLE);
+  await expectInput(page, BLACKHOLE, "No sound");
+  await selectSource(desk, execute, "Audio");
+
+  // The desk does not hear break_174 on the Mixer: the Wave stays at the tempo of the new desk, and BlackHole stays silent.
+  const other = await soundOn(desk, both, MIXER, breakBeat());
+  const unheard = await passesHeard(desk, (beat) => breakBeatAt(other, beat));
+  expect(Math.round(unheard), `break_174 on the Mixer does not change the tempo of the Wave: ${unheard}`).toBe(NEW_DESK_PASSES);
+  await expectInput(page, BLACKHOLE, "No sound");
+
+  // The desk hears break_174 on BlackHole: the Wave makes one pass on each second beat of it.
+  const heard = await soundOn(desk, both, BLACKHOLE, breakBeat());
+  const before = await passesHeard(desk, (beat) => breakBeatAt(heard, beat));
+  expect(Math.round(before), `the Wave makes one pass on each second beat of break_174 on BlackHole: ${before}`).toBe(BREAK_PASSES);
+  await expectInput(page, BLACKHOLE);
+
+  // BlackHole leaves before the first sample of click_120 on it. The choice keeps the name, and the Wave goes on at the tempo of break_174.
+  const lost = await soundOn(desk, both, BLACKHOLE, clickTrack());
+  await listInputs(engine, clock, [MIXER]);
+  await expectInput(page, BLACKHOLE, "Input lost");
+  await pickInput(desk, [MIXER, BLACKHOLE]);
+  const after = await passesHeard(desk, (beat) => breakBeatAt(lost, beat));
+  expect(Math.round(after), `without BlackHole the Wave goes on at the last tempo: ${after}`).toBe(BREAK_PASSES);
+  await expectInput(page, BLACKHOLE, "Input lost");
+
+  // BlackHole comes back at another place in the list. It is silent: its sound of before does not go on. Then the Wave makes one pass on each click of the new sound.
+  const back = [MIXER, BLACKHOLE];
+  await listInputs(engine, clock, back);
+  await expectInput(page, BLACKHOLE, "No sound");
+  const again = await soundOn(desk, back, BLACKHOLE, clickTrack());
+  const returned = await passesHeard(desk, (beat) => clickAt(again, beat));
+  expect(Math.round(returned), `the Wave makes one pass on each click of click_120 on BlackHole: ${returned}`).toBe(HEARD_BEATS);
+  await expectInput(page, BLACKHOLE);
+
+  // The operator saves the show. A new engine that finds no device opens a copy of the file: BlackHole is selected and lost. The engine finds it, and the operator selects No input: the desk shows no text about it.
+  const saved = testInfo.outputPath("audio-input.bossylights");
+  await saveAs(page, saved);
+  const copy = testInfo.outputPath("audio-input-reopened.bossylights");
+  copyFileSync(saved, copy);
+  const reopened = await openDesk(page, reopen, copy, address, desk.output);
+  await expectInput(page, BLACKHOLE, "Input lost");
+  await listInputs(reopened.engine, reopened.clock, both);
+  await expectInput(page, BLACKHOLE, "No sound");
+  await pickInput(reopened, both, NO_INPUT);
+  await expectInput(page, NO_INPUT);
 });
 
 /** One frame of the output at 60 frames a second, in ms. */

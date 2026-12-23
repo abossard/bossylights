@@ -1,6 +1,6 @@
 [package]
 name = "beat-input"
-description = "The beats that the engine hears: the samples of a sound go through the audio analysis, and each kick event becomes a beat of the tempo source Audio. The OS2L bytes of VirtualDJ become beats of the tempo source VirtualDJ."
+description = "The beats that the engine hears: the samples of a sound go through the audio analysis, and each kick event becomes a beat of the tempo source Audio. The samples come with an engine time, or from the input device that the operator chose. The OS2L bytes of VirtualDJ become beats of the tempo source VirtualDJ."
 version.workspace = true
 edition.workspace = true
 license.workspace = true
@@ -11,5 +11,9 @@ workspace = true
 
 [dependencies]
 audio = { path = "../audio" } # the analysis of each block of sound
+cpal = "0.18.2" # the input devices of the system
 engine-core = { path = "../engine-core" } # the beat that the clock takes
+measure = { path = "../measure" } # the `Summary` that the audio input reports as its load
 os2l = { path = "../os2l" } # the decoder of the bytes of a VirtualDJ connection
+rtrb = "0.4.1" # the rings from the callback of a device: no lock and no allocation
+rubato = "5.1.1" # brings the samples of a device to the rate of the analysis

@@ -14,7 +14,7 @@
 //! | `{"Search": {"text": ...}}` | `{"Found": ...}`: the best matches of the fixture library |
 //! | `{"Fixture": {"maker": ..., "model": ...}}` | `{"Fixture": ...}`: its modes and channels, or `NoSuchFixture` |
 //! | `"Failures"` | `{"Failures": ...}`: the definition files that could not be read |
-//! | `"Load"` | `{"Load": {"outputs": [...], "playhead": ..., "audio_hash": ..., "song_data": ..., "link": {"latency": ..., "work": ..., "refused": 0}}}`: the `Summary` (count, mean, median, p95, p99, worst) of each running part, `null` for a part that has not run: the lateness and the press latency of each output, the Playhead, the audio hash and the reading of the song data. Each output also has its live wait and its last gap. `link` is always there: the latency from the arrival of a message of VirtualDJ to the frame that uses its beat or its tempo, the work of the decoder for a message, and the number of messages that the decoder refused. `GET /load` answers the same JSON |
+//! | `"Load"` | `{"Load": {"outputs": [...], "playhead": ..., "audio_hash": ..., "audio_input": ..., "song_data": ..., "link": {"latency": ..., "work": ..., "refused": 0}}}`: the `Summary` (count, mean, median, p95, p99, worst) of each running part, `null` for a part that has not run: the lateness and the press latency of each output, the Playhead, the audio hash, the audio input and the reading of the song data. Each output also has its live wait and its last gap. `link` is always there: the latency from the arrival of a message of VirtualDJ to the frame that uses its beat or its tempo, the work of the decoder for a message, and the number of messages that the decoder refused. `GET /load` answers the same JSON |
 //! | `{"Controls": {"fixture": ...}}` | `{"Controls": ...}`: every channel of the patched fixture in one control, in cells, and each channel's rules, or `NotPatched` |
 //! | `{"Why": {"channel": {"universe": ..., "address": ...}}}` | `{"Why": {"channel": ..., "origin": ...}}`: what gives the channel its value at the output now, or `NoSuchUniverse`, `NoSuchAddress` |
 //! | `"UpdateSources"` | `{"UpdateSources": {"sources": [...]}}`: for each value that the programmer holds, the light, the property, the cue that gives the value below the programmer and the number of the palette that the cue refers to for a colour or a position, in the order of the cue stacks and of their cues |
@@ -75,17 +75,17 @@ pub use song::{
 
 use engine_core::{
     Button, ChannelLevel, ChannelNumbers, ColourPalette, Command, ExecuteControl, ExecutePage,
-    GrabId, GroupMaster, Grouped, HeldLight, Levels, LookChaseOrder, LookColour, LookFadeOut,
-    LookPriority, LookSoloGroup, LookSpeed, LookTimeUnit, LookTiming, Mapping, MappingAction,
-    OutputNumber, Patched, PlayId, PositionPalette, Project, Property, Real, RecordOption, Refusal,
-    SavedLook, ShowFile, State, StoredLayout, Text, Unopened,
+    GrabId, GroupMaster, Grouped, HeldLight, InputState, Levels, LookChaseOrder, LookColour,
+    LookFadeOut, LookPriority, LookSoloGroup, LookSpeed, LookTimeUnit, LookTiming, Mapping,
+    MappingAction, OutputNumber, Patched, PlayId, PositionPalette, Project, Property, Real,
+    RecordOption, Refusal, SavedLook, ShowFile, State, StoredLayout, Text, Unopened,
 };
 use measure::Summary;
 use serde::{Deserialize, Serialize};
 /// The version of this API. `GET /version` answers it as text. A client that speaks
 /// another version does not talk to the engine. Raise it with every change a client of
 /// the old version would get wrong.
-pub const API_VERSION: u16 = 63;
+pub const API_VERSION: u16 = 64;
 
 /// The lock file of the engine on `port`, to join to the home folder of the user. The engine
 /// holds the lock for as long as its process runs, so a client on this machine can wait for
@@ -272,6 +272,10 @@ pub enum Reply<'a> {
         /// order: for example `"192.168.1.50:4048"`.
         #[cfg_attr(feature = "ts", ts(type = "Array<string>"))]
         ddp: &'a [SocketAddrV4],
+        /// The audio inputs that the engine finds now, the one that the operator selected, and
+        /// its state (AUDIO-INPUT-DEVICE).
+        #[cfg_attr(feature = "ts", ts(inline))]
+        audio_input: AudioInput<'a>,
         /// Every patched fixture, by number.
         patch: &'a [Patched<'a>],
         /// Every group, in the order they were made.
@@ -376,6 +380,10 @@ pub enum Reply<'a> {
         /// order: for example `"192.168.1.50:4048"`.
         #[cfg_attr(feature = "ts", ts(type = "Array<string>"))]
         ddp: &'a [SocketAddrV4],
+        /// The audio inputs that the engine finds now, the one that the operator selected, and
+        /// its state (AUDIO-INPUT-DEVICE).
+        #[cfg_attr(feature = "ts", ts(inline))]
+        audio_input: AudioInput<'a>,
         /// The whole patch when it changed since the last message, else `None`.
         patch: Option<&'a [Patched<'a>]>,
         /// Every group when the patch changed since the last message, else `None`.
@@ -499,6 +507,9 @@ pub enum Reply<'a> {
         playhead: Option<Summary>,
         #[cfg_attr(feature = "ts", ts(inline))]
         audio_hash: Option<Summary>,
+        /// The work of the audio input on each push of samples of the device.
+        #[cfg_attr(feature = "ts", ts(inline))]
+        audio_input: Option<Summary>,
         #[cfg_attr(feature = "ts", ts(inline))]
         song_data: Option<Summary>,
         #[cfg_attr(feature = "ts", ts(inline))]
@@ -546,6 +557,20 @@ pub enum Reply<'a> {
     /// files, `with` the system's error number when it gave one. It added the songs of the
     /// files that it could read.
     AddFolderFailed { with: Option<i32> },
+}
+
+/// The audio input, as the picture has it.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+pub struct AudioInput<'a> {
+    /// The name of each audio input that the engine finds, in the order of the system.
+    #[cfg_attr(feature = "ts", ts(type = "Array<string>"))]
+    pub devices: &'a [Text],
+    /// The name that the operator selected, or `None` for no input. The engine may not find it.
+    #[cfg_attr(feature = "ts", ts(type = "string | null"))]
+    pub chosen: Option<Text>,
+    #[cfg_attr(feature = "ts", ts(inline))]
+    pub state: InputState,
 }
 
 /// One value that the programmer holds: `property` of the light `light`, counted from 1,

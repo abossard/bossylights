@@ -770,6 +770,9 @@ impl Project {
                     Command::SetBpmRange { range } => {
                         ProjectEffect::Look(LookCommand::SetBpmRange { range })
                     }
+                    Command::SetAudioInput { input } => {
+                        ProjectEffect::Look(LookCommand::SetAudioInput { input })
+                    }
                     Command::TapTempo => ProjectEffect::Send(EngineCommand::Tap),
                     Command::ReleaseTempo => ProjectEffect::Send(EngineCommand::ReleaseTempo),
                     Command::StopLook { play } => {

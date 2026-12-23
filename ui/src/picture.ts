@@ -7,6 +7,7 @@ export type RecordOption = Extract<Reply, { Picture: unknown }>["Picture"]["reco
 
 /** The work of the running parts of the engine: the Playhead of the open song, the audio hash and the link to VirtualDJ, each `null` until it has run, else the `Summary` of its times. The link has 2 such times and the number of messages that it refused. */
 export type Load = Extract<Reply, { Picture: unknown }>["Picture"]["load"];
+export type AudioInput = Extract<Reply, { Picture: unknown }>["Picture"]["audio_input"];
 
 /** One song of the Song list: its file path, its audio hash, its title and its beat grids. */
 export type Song = Extract<Reply, { Picture: unknown }>["Picture"]["songs"][number];
@@ -107,6 +108,8 @@ export interface Picture {
   adapters: number;
   /** The IP address of each DDP device that the engine finds now, with its port, in order. */
   ddp: string[];
+  /** The audio inputs that the engine finds now, the one that the operator selected, and its state. */
+  audio_input: AudioInput;
   /** The parts that the desk could not read in the last reply that had them (FR10.1). The picture keeps the last good value of each, or the value of `blank` when the first `Picture` had none. Each place that reads a part shows a fault (A 112, A 114). */
   unread: Part[];
 }
@@ -462,12 +465,21 @@ const isProject = (project: unknown): project is Record<string, unknown> & { out
 /** The IP address of each DDP device that the engine finds. */
 const isDdp = (devices: unknown): boolean => Array.isArray(devices) && devices.every((device) => typeof device === "string");
 
+/** The audio inputs that the engine finds, the selected one and its state. */
+const isAudioInput = (input: unknown): boolean =>
+  isObject(input) &&
+  Array.isArray(input.devices) &&
+  input.devices.every((device) => typeof device === "string") &&
+  (input.chosen === null || typeof input.chosen === "string") &&
+  (input.state === "Off" || input.state === "Lost" || input.state === "Silent" || input.state === "Sound");
+
 /** Each part of the outputs and the show that a reply brings whole, with its check (FR10.1). `state` and `project` come after: each of their outputs is a part. */
 const OUTPUT = {
   show: isShowFile,
   frame: isLevels,
   adapters: (found: unknown): boolean => unsigned(found, 255),
   ddp: isDdp,
+  audio_input: isAudioInput,
 } satisfies Partial<Record<keyof Picture, (value: unknown) => boolean>>;
 
 type OutputPart = keyof typeof OUTPUT | "state" | "state.outputs" | "project" | "project.outputs";
@@ -573,6 +585,7 @@ const READERS: Record<Part, Place[]> = {
   frame: ["Outputs"],
   adapters: ["Outputs"],
   ddp: ["Outputs"],
+  audio_input: ["Execute"],
   state: ["Masters", "Execute", "Running", "Outputs"],
   "state.outputs": ["Outputs"],
   project: ["Outputs"],
@@ -645,6 +658,7 @@ const blank = (library: Library): Picture => ({
   load: { audio_hash: null, song_data: null, playhead: null, link: { latency: null, work: null, refused: 0 } },
   adapters: 0,
   ddp: [],
+  audio_input: { devices: [], chosen: null, state: "Off" },
   unread: [],
 });
 
@@ -697,7 +711,7 @@ function readLights(picture: Picture, lights: unknown, whole: boolean): { lights
  * A bad part keeps the last good value and is unread. An output of `state` or `project` that is bad keeps the output before, at its number.
  * `restates` is true for a `Picture`: with no name in it, the show has no file. In a `Changed` reply no name is no new name, but a new show has not the name of the show before it.
  */
-function readOutputs(picture: Picture, body: Record<string, unknown>, restates: boolean): { parts: Pick<Picture, "show" | "show_id" | "show_name" | "recent_files" | "play_again" | "frame" | "adapters" | "ddp" | "state" | "project">; unread: OutputPart[] } {
+function readOutputs(picture: Picture, body: Record<string, unknown>, restates: boolean): { parts: Pick<Picture, "show" | "show_id" | "show_name" | "recent_files" | "play_again" | "frame" | "adapters" | "ddp" | "audio_input" | "state" | "project">; unread: OutputPart[] } {
   const unread = unreadOutputs(body);
   const whole = Object.fromEntries(OUTPUT_PARTS.map((part) => [part, unread.includes(part) ? picture[part] : body[part]])) as Pick<Picture, keyof typeof OUTPUT>;
   const kept = <T>(before: Array<T | null>, now: unknown[], each: (output: unknown) => boolean): Array<T | null> => now.map((output, at) => (each(output) ? (output as T | null) : (before[at] ?? null)));

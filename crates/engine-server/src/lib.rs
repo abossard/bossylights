@@ -65,6 +65,7 @@ use axum::http::{HeaderMap, HeaderValue, StatusCode};
 use axum::response::{IntoResponse, Response};
 use axum::routing::get;
 use axum::serve::IncomingStream;
+use beat_input::{Input, InputView};
 use engine::{Begun, Engine, Hand, OutputWaits, ProjectView, Sender, Sends, Snapshot, TickStatus};
 use engine_core::health::HealthSample;
 use engine_core::{
@@ -97,8 +98,8 @@ use tokio::sync::{
 use tokio::task::JoinHandle;
 use tokio::time::MissedTickBehavior;
 use wire::{
-    API_VERSION, AudioHash, HeldChannels, Library, LinkLoad, Load, OpenSong, OutputLoad, OutputRow,
-    Reply, Request, SaveFailure,
+    API_VERSION, AudioHash, AudioInput, HeldChannels, Library, LinkLoad, Load, OpenSong,
+    OutputLoad, OutputRow, Reply, Request, SaveFailure,
 };
 
 /// Whether the engine may listen on `address`: `127.0.0.1` only, any port. A calculation.
@@ -145,7 +146,8 @@ pub async fn serve_on(
         show,
         song_data: None,
     };
-    serve_with(listener, engine, sender, clock, files, None).await
+    let input = Input::default();
+    serve_with(listener, engine, sender, clock, input, files, None).await
 }
 
 /// What the server reads from the disk, and the show file that it saves to.
@@ -158,13 +160,15 @@ pub struct Files {
     pub song_data: Option<PathBuf>,
 }
 
-/// [`serve_on`], with the folder of the song data, and with the MIDI controller that has its
-/// cable in one of the ports `midi`.
+/// [`serve_on`], with the audio `input` that the operator selects, with the folder of the song
+/// data, and with the MIDI controller that has its cable in one of the ports `midi`. In real time
+/// the caller lets the input hear the devices of the system ([`beat_input::listen`]).
 pub async fn serve_with(
     listener: TcpListener,
     engine: Engine,
     sender: Sender,
     clock: Option<Virtual>,
+    input: Input,
     files: Files,
     midi: Option<midi::Ports>,
 ) -> io::Result<Engine> {
@@ -176,6 +180,7 @@ pub async fn serve_with(
         engine,
         sender,
         clock,
+        input,
         files,
         midi,
         end::HTTP_WAIT,
@@ -203,8 +208,9 @@ pub async fn serve_waiting(
         show,
         song_data: None,
     };
+    let input = Input::default();
     run(
-        listener, engine, sender, None, files, None, http_wait, reply_wait,
+        listener, engine, sender, None, input, files, None, http_wait, reply_wait,
     )
     .await
 }
@@ -224,6 +230,7 @@ async fn run<L: axum::serve::Listener<Addr = SocketAddr>>(
     mut engine: Engine,
     mut sender: Sender,
     clock: Option<Virtual>,
+    input: Input,
     files: Files,
     midi: Option<midi::Ports>,
     http_wait: Duration,
@@ -276,6 +283,7 @@ where
         songs.watch_open(),
         offer.watch(),
         place.subscribe(),
+        input.clone(),
     );
     if !opened.saves() {
         sender.keep_show_in(show_file::LIMIT);
@@ -295,9 +303,10 @@ where
     );
     let mut health = health::Reader::new(engine.readings());
     let first = Moment::of(&sender, show_id);
+    found.input.choose(first.looks.audio_input());
     // A snapshot of a wake after every command queued so far: taken under `first`.
     let requested_at = Instant::now();
-    let (mut ticking, asks) = clock.map(Virtual::parts).unzip();
+    let (mut ticking, asks) = clock.map(|clock| clock.parts(input.clone())).unzip();
     let fresh = match &mut ticking {
         Some(ticking) => ticking.fresh(&mut engine, &first.project),
         None => engine.fresh(),
@@ -355,6 +364,7 @@ where
         sends: engine.sends(),
         waits: engine.output_waits(),
         hashes,
+        input,
         songs,
         offer,
         place,
@@ -487,6 +497,8 @@ struct Api {
     waits: Arc<OutputWaits>,
     /// The audio hash of each song file that a client asked for, and the time of each hash.
     hashes: Arc<hashes::Hashes>,
+    /// The audio input, for its load.
+    input: Input,
     /// The Song list. It changes under an edit turn, and the show file keeps it.
     songs: songs::Songs,
     /// What Play again starts, while the desk shows it.
@@ -543,6 +555,7 @@ struct Picture {
     time_units: Arc<[LookTimeUnit]>,
     colours: Arc<[LookColour]>,
     default_fade_out: Real,
+    audio_input: Option<Text>,
     layouts: Arc<[StoredLayout]>,
     mappings: Arc<[Mapping]>,
     /// Compare authored revisions for deltas without pinning their compiled plans. Why
@@ -593,6 +606,7 @@ impl Picture {
                     .get_or_init(|| moment.looks.execute_pages().collect()),
             ),
             default_fade_out: moment.looks.default_fade_out(),
+            audio_input: moment.looks.audio_input(),
             priorities: Arc::clone(
                 moment
                     .priorities
@@ -680,6 +694,8 @@ struct Finds {
     offer: Option<Arc<played::Played>>,
     /// What the MIDI controller mirrors.
     place: controller::Place,
+    /// The audio inputs that the engine finds, and the state of the selected one.
+    input: InputView,
 }
 
 impl Finds {
@@ -694,6 +710,7 @@ impl Finds {
             open: *found.open.borrow(),
             offer: found.offer.borrow().clone(),
             place: found.place.borrow().clone(),
+            input: found.input.view(),
         }
     }
 
@@ -887,6 +904,7 @@ impl Front {
     ) -> Option<Picture> {
         self.receive();
         let moment = under(&mut self.kept, snapshot.applied(), snapshot.revision())?;
+        self.found.input.choose(moment.looks.audio_input());
         Some(Picture::of(
             snapshot.clone(),
             requested_at,
@@ -2190,6 +2208,7 @@ fn load_report(api: &Api, now: &Picture) -> Option<String> {
         outputs: &outputs,
         playhead: load.playhead,
         audio_hash: load.audio_hash,
+        audio_input: api.input.load(),
         song_data: load.song_data,
         link: load.link,
     })
@@ -2918,6 +2937,15 @@ impl Api {
     }
 }
 
+/// The audio input of `now` for the messages.
+fn audio_input(now: &Picture) -> AudioInput<'_> {
+    AudioInput {
+        devices: &now.finds.input.devices,
+        chosen: now.audio_input,
+        state: now.finds.input.state,
+    }
+}
+
 /// The whole picture. `made`, `songs` and `open`, the place of the open song, are what the
 /// engine has now: a reply to `AudioHash`, `AddFolder` or `OpenSong` is in the next picture that
 /// a client asks for, before the reader takes its next frame.
@@ -2937,6 +2965,7 @@ fn picture(
         library: now.finds.library,
         adapters: now.finds.adapters,
         ddp: &now.finds.ddp,
+        audio_input: audio_input(now),
         patch: &now.patch.fixtures(),
         groups: &now.patch.groups(),
         group_masters: &now
@@ -3182,6 +3211,7 @@ fn changed(
         library: now.finds.library,
         adapters: now.finds.adapters,
         ddp: &now.finds.ddp,
+        audio_input: audio_input(now),
         patch: fixtures.as_deref(),
         groups: groups.as_deref(),
         group_masters: group_masters.as_deref(),

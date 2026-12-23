@@ -86,8 +86,9 @@ const INTERVALS: usize = 7;
 /// The beat lengths that rule E keeps for the tempo of Audio.
 const LENGTHS: usize = 8;
 
-/// Rule E takes the tempo of the gaps from this count of beat lengths on, and holds its
-/// gate of 1/4 beat from this count of moves of the grid on.
+/// Rule E takes the tempo of the gaps from this count of beat lengths on, takes a gap that is
+/// far off the beats from this count of repeats on, and holds its gate of 1/4 beat from this
+/// count of moves of the grid on.
 const SURE: u32 = 4;
 
 /// A beat in the nanoseconds of [`Since`]: 1 beat is 1 s, so a plan reads beats as it reads time.
@@ -262,6 +263,42 @@ impl TryFrom<i16> for BeatOffset {
 
     fn try_from(ms: i16) -> Result<Self, Self::Error> {
         Self::new(ms).ok_or("a Beat offset is -200 to 200 ms")
+    }
+}
+
+/// The time between two reports of a deck that the desk asks VirtualDJ for, in whole ms from
+/// 1 to 1000. 10 is the first value.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(try_from = "u16")]
+pub struct ReportPeriod(u16);
+
+impl ReportPeriod {
+    /// `None` outside 1 to 1000.
+    pub const fn new(ms: u16) -> Option<Self> {
+        if 1 <= ms && ms <= 1000 {
+            Some(Self(ms))
+        } else {
+            None
+        }
+    }
+
+    /// The period in ms.
+    pub const fn ms(self) -> u16 {
+        self.0
+    }
+}
+
+impl Default for ReportPeriod {
+    fn default() -> Self {
+        Self(10)
+    }
+}
+
+impl TryFrom<u16> for ReportPeriod {
+    type Error = &'static str;
+
+    fn try_from(ms: u16) -> Result<Self, Self::Error> {
+        Self::new(ms).ok_or("a report period is 1 to 1000 ms")
     }
 }
 
@@ -904,6 +941,10 @@ impl Dating {
 struct Heard {
     /// The engine time of the last beat that counts for the gaps, in nanoseconds.
     last: Option<i64>,
+    /// The last gap between two such beats, in nanoseconds.
+    gap: Option<i128>,
+    /// The gaps in a row up to the last one that are each in 10 % of the gap before.
+    repeats: u32,
     /// The last beat lengths in nanoseconds, the newest first, and how many of them count.
     lengths: [u64; LENGTHS],
     count: usize,
@@ -919,6 +960,8 @@ impl Heard {
     /// No beat of Audio yet.
     const NONE: Self = Self {
         last: None,
+        gap: None,
+        repeats: 0,
         lengths: [0; LENGTHS],
         count: 0,
         taken: 0,
@@ -929,26 +972,37 @@ impl Heard {
     /// The tempo part of rule E (`octave`) for a beat at `time` with the tempo number
     /// `unit`, and the tempo from `time` on: `None` keeps the tempo in use. A beat under
     /// 200 ms after the last one makes no gap, and a beat with no tempo number changes no
-    /// tempo. A gap of up to 2 s in 1/4 beat of a whole count of beats of `unit` gives a
-    /// beat length. The tempo is `unit` before 4 lengths, then the tempo of the last 8.
+    /// tempo. A gap of up to 2 s in 1/8 beat of a whole count of beats of `unit` gives a
+    /// beat length. A gap farther off, up to 1/4 beat, gives one only after 4 repeats, each in
+    /// 10 % of the gap before it: a song with a new tempo repeats its gap again and again, and
+    /// a rhythm has at most 4 equal gaps of 0.75 beat in a row (AUDIO-TEMPO-DRIFT). The tempo
+    /// is `unit` before 4 lengths, then the tempo of the last 8.
     fn gap(self, time: i64, unit: Option<Tempo>) -> (Self, Option<Tempo>) {
-        let gap = self
-            .last
-            .map_or(i128::MAX, |last| i128::from(time) - i128::from(last));
-        if gap < signed(BOUNCE) {
+        let gap = self.last.map(|last| i128::from(time) - i128::from(last));
+        if gap.is_some_and(|gap| gap < signed(BOUNCE)) {
             return (self, None);
         }
+        let repeats = match (self.gap, gap) {
+            (Some(before), Some(gap)) if 10 * (gap - before).abs() <= before => {
+                self.repeats.saturating_add(1)
+            }
+            (Some(_) | None, _) => 0,
+        };
         let mut heard = Self {
             last: Some(time),
+            gap,
+            repeats,
             ..self
         };
         let Some(unit) = unit else {
             return (heard, None);
         };
-        if gap <= signed(LAPSE) {
+        if let Some(gap) = gap.filter(|gap| *gap <= signed(LAPSE)) {
             let (scaled, span) = (gap * i128::from(unit.beats), i128::from(unit.span));
             let beats = (2 * scaled + span) / (2 * span);
-            if beats >= 1 && 4 * (scaled - beats * span).abs() <= span {
+            let off = (scaled - beats * span).abs();
+            let near = if repeats >= SURE { 4 } else { 8 };
+            if beats >= 1 && near * off <= span {
                 heard.lengths.rotate_right(1);
                 heard.lengths[0] = u64::try_from((2 * gap + beats) / (2 * beats)).unwrap_or(0);
                 heard.count = (heard.count + 1).min(LENGTHS);

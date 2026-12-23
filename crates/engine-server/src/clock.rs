@@ -16,12 +16,21 @@
 //! engine frame, of an advance or of a command, the clock gets each beat up to the time of
 //! that frame, in the order they came ([`engine::Beats`]).
 //!
+//! `POST /test/inputs` runs no engine frame either. Its body is a JSON list of names, for
+//! example `["BlackHole 2ch", "Mixer"]`: the audio inputs that the engine finds from now on, in
+//! place of the devices of the system. In virtual time no code opens a device: a selected
+//! device in the list counts as open.
+//!
 //! `POST /test/samples?time=<ms>` runs no engine frame either. Its body is the samples of a
 //! sound as the audio input gives them: `f32`, the low byte first, 1 channel, 30,000 samples
 //! a second. `time` is the engine time of the first sample in milliseconds, with a fraction if
 //! it needs one. The samples wait. Before each engine frame, of an advance or of a command,
 //! the input part reads each block of them that ends by the time of that frame, and the beats
 //! of the Audio source that it finds go to the clock as the beats above do ([`beat_input`]).
+//! With `&input=<n>` the sound comes from the device at place `n` of the list of
+//! `/test/inputs`, from 1. The desk hears it only while that device is open: it drops the sound
+//! of another device, and the sound of a device that closes stops. Without `input` the desk
+//! hears the sound with each choice.
 //!
 //! `POST /test/os2l?time=<ms>` runs no engine frame either. Its body is bytes of an OS2L
 //! connection as VirtualDJ sends them, any piece of a message or more than one message.
@@ -65,13 +74,14 @@ mod on {
     use axum::http::{StatusCode, Uri};
     use axum::response::{IntoResponse, Response};
     use axum::routing::post;
-    use beat_input::{Hearing, NotSamples, Replay};
+    use beat_input::{Hearing, Input, NotSamples, Replay};
     use engine::{Beats, Engine, Event, Open, ProjectView, Sender, Snapshot, TickFailed, Wakes};
     use engine_core::{
-        Outcome, OutputKind, OutputNumber, Project, ProjectOutput, SourceBeat, TempoSource,
+        Outcome, OutputKind, OutputNumber, Project, ProjectOutput, SourceBeat, TempoSource, Text,
         Universes,
     };
     use std::io;
+    use std::num::NonZeroUsize;
     use std::sync::Arc;
     use std::time::Duration;
     use tokio::sync::{mpsc, oneshot};
@@ -99,7 +109,7 @@ mod on {
         }
 
         /// The reader's end and the end of the commands and the route.
-        pub(crate) fn parts(self) -> (Ticking, Asks) {
+        pub(crate) fn parts(self, input: Input) -> (Ticking, Asks) {
             let (asks, asked) = mpsc::unbounded_channel();
             (
                 Ticking {
@@ -107,6 +117,8 @@ mod on {
                     beats: self.beats,
                     waiting: Vec::new(),
                     hearing: Hearing::new(),
+                    input,
+                    device: None,
                     replay: Replay::new(),
                     asks: asked,
                     got: Vec::new(),
@@ -125,8 +137,15 @@ mod on {
         /// Beats of a tempo source, which wait for their frame.
         Beats(Vec<SourceBeat>, oneshot::Sender<()>),
         /// The samples of a sound, and the engine time of its first sample in nanoseconds:
-        /// they wait for their frame.
-        Samples(i64, Bytes, oneshot::Sender<Result<(), NotSamples>>),
+        /// they wait for their frame. With the place of the device that they come from.
+        Samples(
+            i64,
+            Option<NonZeroUsize>,
+            Bytes,
+            oneshot::Sender<Result<(), NotSamples>>,
+        ),
+        /// The names of the audio inputs that the engine finds.
+        Inputs(Vec<Text>, oneshot::Sender<()>),
         /// The bytes of an OS2L connection, and the engine time in nanoseconds at which
         /// they arrive: they wait for their frame.
         Os2l(i64, Bytes, oneshot::Sender<()>),
@@ -173,10 +192,25 @@ mod on {
                 .map_err(|_| io::Error::other("the engine stopped"))?
         }
 
-        async fn samples(&self, time: i64, bytes: Bytes) -> io::Result<Result<(), NotSamples>> {
+        async fn inputs(&self, names: Vec<Text>) -> io::Result<()> {
             let (done, taken) = oneshot::channel();
             self.0
-                .send(Ask::Samples(time, bytes, done))
+                .send(Ask::Inputs(names, done))
+                .map_err(|_| io::Error::other("the engine stopped"))?;
+            taken
+                .await
+                .map_err(|_| io::Error::other("the engine stopped"))
+        }
+
+        async fn samples(
+            &self,
+            time: i64,
+            place: Option<NonZeroUsize>,
+            bytes: Bytes,
+        ) -> io::Result<Result<(), NotSamples>> {
+            let (done, taken) = oneshot::channel();
+            self.0
+                .send(Ask::Samples(time, place, bytes, done))
                 .map_err(|_| io::Error::other("the engine stopped"))?;
             taken
                 .await
@@ -213,6 +247,10 @@ mod on {
         waiting: Vec<SourceBeat>,
         /// The sounds that wait, and the beats that they give.
         hearing: Hearing,
+        /// The audio input that the operator selects, and the device that the sounds of
+        /// `hearing` come from. `None` for sounds with no device.
+        input: Input,
+        device: Option<Text>,
         /// The bytes of the OS2L connection that wait, and the beats that they give.
         replay: Replay,
         asks: mpsc::UnboundedReceiver<Ask>,
@@ -295,7 +333,13 @@ mod on {
         fn give(&mut self, at: Duration) {
             let at = i64::try_from(at.as_nanos()).unwrap_or(i64::MAX);
             let decoded = self.replay.arrive(at, &mut self.waiting);
+            if self.device.is_some() && self.device != self.input.open() {
+                self.device = None;
+                self.hearing.stop();
+            }
             self.hearing.hear(at, &mut self.waiting);
+            self.input
+                .heard(self.device.is_some() && self.hearing.sounds(at));
             let mut full = false;
             self.waiting.retain(|beat| {
                 if !full && beat.time() <= at {
@@ -304,6 +348,26 @@ mod on {
                 full || beat.time() > at
             });
             self.beats.read_load(decoded);
+        }
+
+        /// Adds the samples of a sound that starts at the engine time `time`. `place` is the
+        /// place of its device in the list, from 1: the sound is dropped when that device is
+        /// not open.
+        fn sound(
+            &mut self,
+            time: i64,
+            place: Option<NonZeroUsize>,
+            bytes: &[u8],
+        ) -> Result<(), NotSamples> {
+            let device = place.and_then(|place| {
+                let devices = self.input.view().devices;
+                devices.get(place.get() - 1).copied()
+            });
+            if place.is_some() && (device.is_none() || device != self.input.open()) {
+                return Ok(());
+            }
+            self.device = device;
+            self.hearing.give(time, bytes)
         }
 
         /// Runs each engine frame due in `span` after the engine time now, then moves the
@@ -356,8 +420,12 @@ mod on {
                 ticking.waiting.extend(beats);
                 let _ = done.send(());
             }
-            Ask::Samples(time, bytes, done) => {
-                let _ = done.send(ticking.hearing.give(time, &bytes));
+            Ask::Samples(time, place, bytes, done) => {
+                let _ = done.send(ticking.sound(time, place, &bytes));
+            }
+            Ask::Inputs(names, done) => {
+                ticking.input.list(names);
+                let _ = done.send(());
             }
             Ask::Os2l(time, bytes, done) => {
                 ticking.replay.give(time, &bytes);
@@ -372,6 +440,7 @@ mod on {
             routes
                 .route("/test/advance", post(advance))
                 .route("/test/beats", post(beats))
+                .route("/test/inputs", post(inputs))
                 .route("/test/os2l", post(os2l))
                 .route(
                     "/test/samples",
@@ -440,19 +509,38 @@ mod on {
         }
     }
 
+    /// `POST /test/inputs`: the body is a JSON list of names, as the top of this file says.
+    async fn inputs(State(api): State<Arc<Api>>, body: String) -> Response {
+        let Some(asks) = &api.clock else {
+            return StatusCode::NOT_FOUND.into_response();
+        };
+        let Ok(names) = serde_json::from_str(&body) else {
+            return (
+                StatusCode::BAD_REQUEST,
+                "the body is a JSON list of names, each of at most 128 bytes",
+            )
+                .into_response();
+        };
+        match asks.inputs(names).await {
+            Ok(()) => StatusCode::OK.into_response(),
+            Err(error) => (StatusCode::INTERNAL_SERVER_ERROR, error.to_string()).into_response(),
+        }
+    }
+
     /// `POST /test/samples?time=<ms>`: the body is the samples, as the top of this file says.
     async fn samples(State(api): State<Arc<Api>>, uri: Uri, body: Bytes) -> Response {
         let Some(asks) = &api.clock else {
             return StatusCode::NOT_FOUND.into_response();
         };
-        let Some(time) = query_time(&uri) else {
+        let place = query(&uri, "input=").map(str::parse).transpose();
+        let (Some(time), Ok(place)) = (query_time(&uri), place) else {
             return (
                 StatusCode::BAD_REQUEST,
-                "the query is time=<ms>: the engine time of the first sample in milliseconds",
+                "the query is time=<ms>: the engine time of the first sample in milliseconds, and input=<n>, or no input: the place of the device in the list of /test/inputs, from 1",
             )
                 .into_response();
         };
-        match asks.samples(time, body).await {
+        match asks.samples(time, place, body).await {
             Ok(Ok(())) => StatusCode::OK.into_response(),
             Ok(Err(error)) => (StatusCode::BAD_REQUEST, error.to_string()).into_response(),
             Err(error) => (StatusCode::INTERNAL_SERVER_ERROR, error.to_string()).into_response(),
@@ -477,14 +565,16 @@ mod on {
         }
     }
 
+    /// The value after `key` in the query.
+    fn query<'a>(uri: &'a Uri, key: &str) -> Option<&'a str> {
+        uri.query()?
+            .split('&')
+            .find_map(|pair| pair.strip_prefix(key))
+    }
+
     /// An engine time in nanoseconds: `time` of the query, in milliseconds.
     fn query_time(uri: &Uri) -> Option<i64> {
-        let time = uri
-            .query()?
-            .split('&')
-            .find_map(|pair| pair.strip_prefix("time="))?
-            .parse::<f64>()
-            .ok()?;
+        let time = query(uri, "time=")?.parse::<f64>().ok()?;
         let nanos = (time * 1e6).round();
         (nanos.abs() < i64::MAX as f64).then_some(nanos as i64)
     }
@@ -538,11 +628,9 @@ mod on {
 mod off {
     use crate::{Api, Reading};
     use axum::Router;
+    use beat_input::Input;
     use engine::{Engine, ProjectView, Snapshot, TickFailed};
     use std::sync::Arc;
-
-    // A release build has no virtual time, so it reads no sound of a test yet.
-    use beat_input as _;
 
     /// A release build has no virtual time.
     pub enum Virtual {}
@@ -554,7 +642,7 @@ mod off {
     pub(crate) enum Ticking {}
 
     impl Virtual {
-        pub(crate) fn parts(self) -> (Ticking, Asks) {
+        pub(crate) fn parts(self, _: Input) -> (Ticking, Asks) {
             match self {}
         }
     }

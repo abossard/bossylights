@@ -295,6 +295,9 @@ pub enum LookCommand {
     SetBpmRange {
         range: BpmRange,
     },
+    SetAudioInput {
+        input: Option<crate::Text>,
+    },
 }
 
 /// The priority level of a cue stack (M14, M16). A higher level has control of each

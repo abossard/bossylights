@@ -111,6 +111,21 @@ pub enum Repeat {
     Once,
 }
 
+/// The state of the audio input that the operator chose (AUDIO-INPUT-DEVICE).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+pub enum InputState {
+    /// The operator chose no input.
+    #[default]
+    Off,
+    /// The chosen device is not open.
+    Lost,
+    /// The device is open and has no sound.
+    Silent,
+    /// The device is open and has sound.
+    Sound,
+}
+
 /// One entry of a cue: `values` on the `count` lights from light `light`, counted from 1.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]

@@ -27,8 +27,8 @@ use engine_core::{
     BeatOffset, Bpm, BpmRange, Button, CellControl, ChaseOrder, Cue, Definition, ExecuteControl,
     ExecutePage, GridCell, HeldPress, LOOKS, Level, LightRun, LookChaseOrder, LookColour,
     LookFadeOut, LookPriority, LookSoloGroup, LookSpeed, LookTimeUnit, LookTiming, Mapping,
-    MappingAction, MixRules, PageSize, Playback, Press, PriorityLevel, Real, Refusal, Rgb,
-    SavedLook, Speed, StackTiming, StoredLayout, TempoSource, Text, TimeUnit, When,
+    MappingAction, MixRules, PageSize, Playback, Press, PriorityLevel, Real, Refusal, ReportPeriod,
+    Rgb, SavedLook, Speed, StackTiming, StoredLayout, TempoSource, Text, TimeUnit, When,
 };
 use rig::Patch;
 
@@ -92,6 +92,11 @@ pub struct Looks {
     start_on_audio: bool,
     /// The BPM range of the source Audio that the operator selected: the show file keeps it.
     bpm_range: BpmRange,
+    /// The name of the audio input that the operator selected, `None` for no input: the show
+    /// file keeps it.
+    audio_input: Option<Text>,
+    /// The time between two reports of a deck of VirtualDJ: the show file keeps it.
+    vdj_report_period: ReportPeriod,
     /// The layouts that the operator stored, in the order of storing (A 72).
     layouts: Vec<StoredLayout>,
     /// What the operator gave the controls of the MIDI controllers with Learn (Q37).
@@ -789,6 +794,32 @@ impl Looks {
     pub fn with_bpm_range(&self, range: BpmRange) -> Self {
         Self {
             bpm_range: range,
+            ..self.clone()
+        }
+    }
+
+    /// The name of the audio input that the operator selected, `None` for no input.
+    pub const fn audio_input(&self) -> Option<Text> {
+        self.audio_input
+    }
+
+    /// The looks with the audio input `input`.
+    pub fn with_audio_input(&self, input: Option<Text>) -> Self {
+        Self {
+            audio_input: input,
+            ..self.clone()
+        }
+    }
+
+    /// The time between two reports of a deck of VirtualDJ, 10 ms at first.
+    pub const fn vdj_report_period(&self) -> ReportPeriod {
+        self.vdj_report_period
+    }
+
+    /// The looks with the time `period` between two reports of a deck of VirtualDJ.
+    pub fn with_vdj_report_period(&self, period: ReportPeriod) -> Self {
+        Self {
+            vdj_report_period: period,
             ..self.clone()
         }
     }

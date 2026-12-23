@@ -39,7 +39,8 @@ async fn two_runs_give_equal_frames() {
 }
 
 /// `POST /test/samples` takes whole `f32` samples and the engine time of the first one, and
-/// refuses the rest with 400.
+/// refuses the rest with 400. `input` is the place of a device from 1: the samples of a device
+/// that is not open are correct too.
 #[tokio::test]
 async fn the_samples_route_refuses_what_is_not_samples_with_a_time() {
     let (engine, sender, clock) = Virtual::start(Universes::ONE).unwrap();
@@ -50,6 +51,8 @@ async fn the_samples_route_refuses_what_is_not_samples_with_a_time() {
         ("?time=0", 7, 400),
         ("", 8, 400),
         ("?time=soon", 8, 400),
+        ("?time=0&input=1", 8, 200),
+        ("?time=0&input=Mixer", 8, 400),
     ] {
         let status_of = post_samples(address, query, bytes).await;
         assert_eq!(status_of, status, "{query} with {bytes} bytes");
