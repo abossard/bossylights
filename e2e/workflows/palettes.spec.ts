@@ -5,7 +5,7 @@ import { copyFileSync, existsSync, readFileSync } from "node:fs";
 import { framePeriod, query, send, sent } from "../api";
 import { recordCommands, sentBy } from "../commands";
 import { changes, expectShown } from "../delta";
-import { barControls, inLayout, useLayout } from "../layout";
+import { barControls, cellControlsOf, inLayout, useLayout } from "../layout";
 import { afterEngine, afterFile } from "../settled";
 
 const OUTPUT = 12;
@@ -689,7 +689,7 @@ async function putPalettes(page: Page, group: string, column: number, row: numbe
   const cell = cellOf(page, column, row);
   await cell.click();
   await expect(cell).toHaveAttribute("aria-selected", "true");
-  const list = execute.getByRole("group", { name: "Control in this cell", exact: true });
+  const list = cellControlsOf(page);
   const choice = list.getByRole("button", { name: `Colour palettes of ${group}`, exact: true });
   expect(await choice.count(), `the list Control in this cell has the button "Colour palettes of ${group}"`).toBe(1);
   await choice.click();

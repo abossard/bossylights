@@ -78,7 +78,7 @@ async function shown(page: Page) {
   return {
     pages: await execute.getByRole("tablist", { name: "Page", exact: true }).getByRole("tab").allInnerTexts(),
     buttons: await execute.getByRole("grid").getByRole("button").evaluateAll((all) => all.map((button) => ({ name: (button as HTMLElement).innerText, pressed: button.getAttribute("aria-pressed") }))),
-    defaultFadeOut: await valuesOf(execute.getByLabel("Default Fade out", { exact: true })),
+    defaultFadeOut: await valuesOf(page.getByLabel("Default Fade out", { exact: true })),
     lock: await pressedOf(lockOf(page)),
     priorityLevel: await pickedIn("Priority level"),
     fadeOut: await valuesOf(options.getByLabel("Fade out", { exact: true })),
@@ -853,7 +853,7 @@ async function showOf(engine: string, address: string, more: (look: number) => C
 }
 
 /**
- * What the operator reads in a desk that is new: it shows the layout Show, and the options of Cue stack 1 when its button is there. Then the Programmer with the Mover selected, Patch and Outputs.
+ * What the operator reads in a desk that is new: it shows the layout Show with Cue stack options on, and the options of Cue stack 1 when its button is there. Then the Programmer with the Mover selected, Patch and Outputs.
  * A view with no value gives an empty list. The reads do not wait. The desk shows the layout Show again.
  */
 async function reading(page: Page) {
@@ -864,18 +864,16 @@ async function reading(page: Page) {
   const options = page.getByRole("region", { name: "Options of Cue stack 1", exact: true });
   const valuesOf = (field: Locator) => field.evaluateAll((inputs) => inputs.map((input) => (input as HTMLInputElement).value));
   const pickedIn = (name: string) => options.getByRole("radiogroup", { name, exact: true }).getByRole("radio", { checked: true }).allInnerTexts();
-  const opens = (await stack.count()) === 1 && (await pressable(optionsButton));
-  if (opens) {
-    await optionsButton.click();
-    await stack.click();
-  }
+  const opens = await pressable(optionsButton);
+  if (opens) await optionsButton.click();
+  if (opens && (await stack.count()) === 1) await stack.click();
   const masters = mastersOf(page);
   const faders = (region: Locator) => region.getByRole("slider").evaluateAll((all) => all.map((fader) => `${fader.getAttribute("aria-label")} ${fader.getAttribute("aria-valuenow")}`));
   const show = {
     pages: await execute.getByRole("tablist", { name: "Page", exact: true }).getByRole("tab").allInnerTexts(),
     buttons: await execute.getByRole("grid").getByRole("button").evaluateAll((all) => all.map((button) => ({ name: (button as HTMLElement).innerText, pressed: button.getAttribute("aria-pressed") }))),
     lock: await lockOf(page).evaluateAll((all) => all.map((button) => button.getAttribute("aria-pressed"))),
-    defaultFadeOut: await valuesOf(execute.getByLabel("Default Fade out", { exact: true })),
+    defaultFadeOut: await valuesOf(page.getByLabel("Default Fade out", { exact: true })),
     priority: await pickedIn("Priority level"),
     fadeOut: await valuesOf(options.getByLabel("Fade out", { exact: true })),
     soloGroup: await valuesOf(options.getByLabel("Solo group", { exact: true })),

@@ -160,6 +160,10 @@ pub enum LookCommand {
         look: u16,
         speed: crate::Speed,
     },
+    SetStackColour {
+        look: u16,
+        colour: Option<crate::Rgb>,
+    },
     SetDefaultFadeOut {
         seconds: crate::Real,
     },

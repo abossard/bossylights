@@ -1,5 +1,5 @@
 import { createUniqueId, For, Show } from "solid-js";
-import { lampOf, lineUnder, offSays, type Colour, type Pressable, type Signal, type ToggleState } from "./common.ts";
+import { lampOf, lineUnder, offSays, ownStyle, type Colour, type OwnColour, type Pressable, type Signal, type ToggleState } from "./common.ts";
 import { heldPointer } from "./holding.ts";
 
 export type { ToggleState } from "./common.ts";
@@ -21,8 +21,8 @@ interface Shared extends Pressable {
   sub?: string;
   /** Whose it is. Plain: an outline, and paper when it is on. */
   colour?: Colour;
-  /** A colour of its own in place of `colour`: a swatch. */
-  own?: string;
+  /** A colour of its own, in place of the paper of a plain button: its edge, and its fill when it is filled. */
+  own?: OwnColour;
   /** One sign in place of the words: "×". The label is still what a screen reader hears. */
   glyph?: string;
   /** `small`: 30 px, for an expert screen or inside another part. `large`: LIVE. */
@@ -50,7 +50,7 @@ interface Shared extends Pressable {
 
 export interface ActionProps extends Shared {
   kind?: "action";
-  /** Filled: the one main action of a view, or what a press takes away (Release, Stop). */
+  /** Filled: the one main action of a view, or what a press takes away (Release, Stop). Off, it is not filled. */
   filled?: boolean;
   /** A solid lamp in this colour before the label, as long as the button is there: the trouble it opens. */
   lamp?: Signal;
@@ -62,6 +62,8 @@ export interface ToggleProps extends Shared {
   mark?: ToggleMark;
   /** On is shown by the mark alone: no fill. */
   quiet?: boolean;
+  /** It is on and waits for its beat, as a blinking light of a controller: not filled, and its edge shows while this is true. Left out: it does not wait. */
+  blink?: boolean;
   /** The colour of the lamp while it is on. Left out: the colour of the button, paper when plain. */
   lamp?: Signal;
 }
@@ -82,8 +84,8 @@ export function Button(props: ButtonProps) {
   const mark = () => toggle()?.mark;
   const filled = () => {
     const t = toggle();
-    if (t) return t.state === "on" && t.quiet !== true;
-    return props.kind !== "toggle" && props.filled === true;
+    if (t) return t.state === "on" && t.quiet !== true && t.blink === undefined;
+    return props.kind !== "toggle" && props.filled === true && props.off === undefined;
   };
   const signal = () => (props.kind === "toggle" ? undefined : props.lamp);
   const lampColour = (): Signal => {
@@ -130,7 +132,8 @@ export function Button(props: ButtonProps) {
       data-mark={mark()}
       data-state={state()}
       data-edge={props.dashed === true ? "dashed" : undefined}
-      style={props.own === undefined ? {} : { "--own": props.own }}
+      data-blink={toggle()?.blink}
+      style={ownStyle(props.own)}
       role={mark() === "knob" ? "switch" : undefined}
       aria-checked={mark() === "knob" ? state() === "on" : undefined}
       aria-expanded={mark() === "chevron" ? state() === "on" : undefined}

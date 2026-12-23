@@ -227,8 +227,23 @@ async function recordCue(page: Page, engine: string, debug: Locator, fixture: st
   await expectOutput(engine, debug, REST);
 }
 
-/** The field "Default Fade out" of Execute: the Fade out of each new cue stack (M21, A 41). */
-const defaultFadeOut = (page: Page) => page.getByRole("region", { name: "Execute", exact: true }).getByLabel("Default Fade out", { exact: true });
+/**
+ * The operator presses "Cue stack options": the region at the right edge shows the options of a new cue stack, with no cue stack selected, and the field "Default Fade out" shows `value` (M21, A 41, EXECUTE-FILL).
+ * With `next`, the operator types it in the field and presses Enter. Then the operator presses "Cue stack options" again.
+ */
+async function expectDefaultFadeOut(page: Page, value: string, next?: string) {
+  await useLayout(page, "Show");
+  await toggle(optionsButton(page), true);
+  const field = page.getByTestId("options-edge").getByRole("region", { name: "Options of a new cue stack", exact: true }).getByLabel("Default Fade out", { exact: true });
+  expect(await field.count(), "the options of a new cue stack have the field Default Fade out").toBe(1);
+  await expect(field).toHaveValue(value);
+  if (next !== undefined) {
+    await field.fill(next);
+    await field.press("Enter");
+    await expect(field).toHaveValue(next);
+  }
+  await toggle(optionsButton(page), false);
+}
 
 /**
  * Records the cue stack `name` with the UV wash at full, while the Default Fade out is 2 s. Its options show the Fade in 0 s and the Fade out 2 s.
@@ -600,14 +615,13 @@ function readShow(path: string): { rules?: Record<string, unknown>; priorities?:
 // and Cue stack 7, the Strobe at 50% with Red 100%. The Default Fade out gives each the Fade out 2 s, and the operator sets the Fade in of each to 1.5 s.
 // In each start order the test reads each frame of the Strobe through the 4 fades: the Fade in of the first cue stack from rest, the crossfade to the second,
 // the Fade out of the second back to the first, and the Fade out of the first to rest. The intensity is HTP and the colour is LTP on one priority level (Q24).
-test("set the Fade in of a cue stack to 1.5 s and its Fade out to 2.5 s in its options: when it starts, the intensity and the colour of the Mover go in a straight line from the value below to the values of the cue in 1.5 s, and when it stops, back to the value below in 2.5 s, from rest and over a cue stack on the level Low; the colour wheel jumps at once, and a Fade out of 0 s jumps; the show file keeps the Fade in and the Fade out; the Default Fade out, first 0 s, gives the Fade out of each new cue stack, and the show file keeps it; on one priority level the intensity is HTP and the other channels are LTP, in both start orders, as the default rule of the garage rig, also when a show file that stores the old setting Latest opens again, and the saved show file has no setting for intensity; a held button plays its cue stack At once by default, with the full values of the cue at the first frame of the hold and the value below at once at the release, or with Fade times, and the show file keeps the setting; the engine makes a held Hybrid press a long press at 350 ms of engine time; when a desk loses its connection, the engine releases each button that the desk holds as a release, and a Hybrid tap and a Toggle press stay on; on the Strobe, a fixture with no dimmer, each Fade in, crossfade and Fade out in both start orders fades the intensity and the colour separately, and the intensity scales the colour", { tag: ["@CUE-FADE-IN", "@STACK-FADE-OUT", "@FADE-OUT-DEFAULT", "@LEVEL-HTP-LTP", "@FLASH-FADE", "@LONG-PRESS-VIRTUAL", "@BUTTON-GESTURE", "@BUTTON-HAND-RELEASE", "@DIMMERLESS-FADE", "@HTP-ONLY"] }, async ({ page, context, engine: ENGINE, show, reopen, network, clock, recording, check }, testInfo) => {
+test("set the Fade in of a cue stack to 1.5 s and its Fade out to 2.5 s in its options: when it starts, the intensity and the colour of the Mover go in a straight line from the value below to the values of the cue in 1.5 s, and when it stops, back to the value below in 2.5 s, from rest and over a cue stack on the level Low; the colour wheel jumps at once, and a Fade out of 0 s jumps; the show file keeps the Fade in and the Fade out; the Default Fade out, first 0 s, gives the Fade out of each new cue stack, and the show file keeps it; on one priority level the intensity is HTP and the other channels are LTP, in both start orders, as the default rule of the garage rig, also when a show file that stores the old setting Latest opens again, and the saved show file has no setting for intensity; a held button plays its cue stack At once by default, with the full values of the cue at the first frame of the hold and the value below at once at the release, or with Fade times, and the show file keeps the setting; the engine makes a held Hybrid press a long press at 350 ms of engine time; when a desk loses its connection, the engine releases each button that the desk holds as a release, and a Hybrid tap and a Toggle press stay on; on the Strobe, a fixture with no dimmer, each Fade in, crossfade and Fade out in both start orders fades the intensity and the colour separately, and the intensity scales the colour", { tag: ["@CUE-FADE-IN", "@STACK-FADE-OUT", "@FADE-OUT-DEFAULT", "@LEVEL-HTP-LTP", "@FLASH-FADE", "@LONG-PRESS-VIRTUAL", "@BUTTON-GESTURE", "@BUTTON-HAND-RELEASE", "@DIMMERLESS-FADE", "@HTP-ONLY", "@EXECUTE-LOOK", "@EXECUTE-FILL"] }, async ({ page, context, engine: ENGINE, show, reopen, network, clock, recording, check }, testInfo) => {
   test.slow();
   await page.goto(`/?engine=ws://${ENGINE}/api`);
   await expect(page.getByTestId("status")).toHaveText("connected");
 
   // The first value of the Default Fade out is 0 s.
-  await useLayout(page, "Show");
-  await expect(defaultFadeOut(page)).toHaveValue("0");
+  await expectDefaultFadeOut(page, "0");
 
   // The output of OUT-DDP to a fake DDP device, set before the item, in debug mode. The output is at rest. The mark keeps the patch and the output for the checks.
   const device = await network.plug("Strip");
@@ -701,12 +715,7 @@ test("set the Fade in of a cue stack to 1.5 s and its Fade out to 2.5 s in its o
   await recordCue(page, ENGINE, debug, "UV wash", [["Intensity", 50]], UV_HALF, "Cue stack 3");
 
   // Type 2 in "Default Fade out" and press Enter. Each cue stack that exists keeps its Fade out: 0 s, 2.5 s and 0 s. The output is at rest.
-  const setting = defaultFadeOut(page);
-  await useLayout(page, "Show");
-  await expect(setting).toHaveValue("0");
-  await setting.fill(DEFAULT_FADE_OUT);
-  await setting.press("Enter");
-  await expect(setting).toHaveValue(DEFAULT_FADE_OUT);
+  await expectDefaultFadeOut(page, "0", DEFAULT_FADE_OUT);
   for (const [name, fadeOutTime] of [["Cue stack 1", "0"], ["Cue stack 2", FADE_OUT], ["Cue stack 3", "0"]]) {
     const kept = await optionsOf(page, name);
     await expect(kept.getByLabel("Fade out", { exact: true })).toHaveValue(fadeOutTime);
@@ -732,8 +741,7 @@ test("set the Fade in of a cue stack to 1.5 s and its Fade out to 2.5 s in its o
   await again.recording.mark();
 
   // The Default Fade out from the show file is 2 s.
-  await useLayout(page, "Show");
-  await expect(defaultFadeOut(page)).toHaveValue(DEFAULT_FADE_OUT);
+  await expectDefaultFadeOut(page, DEFAULT_FADE_OUT);
 
   // The options of each cue stack show its Fade in and its Fade out from the show file: 1.5 s and 2.5 s for Cue stack 2, 0 s for Cue stack 1 and Cue stack 3,
   // and 0 s and 2 s for Cue stack 4. The button of Cue stack 2 keeps the held press Fade times, and each other button has At once.

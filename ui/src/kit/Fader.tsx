@@ -1,6 +1,6 @@
 import { createEffect, createSignal, createUniqueId, Show } from "solid-js";
 import { fader, step } from "./machines.ts";
-import { dragged, keyStep, lineUnder, offSays, scaled, wheeled, wheelUp, type Pressable } from "./common.ts";
+import { dragged, keyStep, lineUnder, offSays, ownStyle, scaled, wheeled, wheelUp, type OwnColour, type Pressable } from "./common.ts";
 import { capture } from "./dragging.ts";
 import { Status } from "./Status.tsx";
 
@@ -12,6 +12,8 @@ export interface FaderProps extends Pressable {
   value: number;
   /** A hand holds it: the thumb is pink, as the crosshair of XY. */
   held?: boolean;
+  /** A colour of its own: the edge of the track, and its fill up to the thumb. */
+  own?: OwnColour;
   onChange: (value: number) => void;
 }
 
@@ -112,7 +114,7 @@ export function Fader(props: FaderProps) {
         aria-valuemin={0}
         aria-valuemax={props.most}
         aria-valuenow={value()}
-        style={{ "--at": String(at()) }}
+        style={{ "--at": String(at()), ...ownStyle(props.own) }}
         onPointerDown={down}
         onPointerMove={move}
         onPointerUp={(e) => lift(e, "up")}

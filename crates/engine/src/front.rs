@@ -847,7 +847,7 @@ impl Base {
         })
     }
 
-    /// The looks, for a change of the layout of Execute: `Locked` while Execute is locked.
+    /// The looks, for a change of the layout of Execute or a removal: `Locked` while Execute is locked.
     fn unlocked(&self) -> Result<&Looks, Refusal> {
         if self.locked {
             Err(Refusal::Locked)
@@ -874,7 +874,7 @@ impl Base {
             }
             LookCommand::RemoveLook { look } => Change::RemoveLook {
                 look,
-                looks: self.looks.remove(look)?,
+                looks: self.unlocked()?.remove(look)?,
             },
             LookCommand::Record => Change::Record,
             LookCommand::RecordCue { look } => Change::RecordCue { look },
@@ -983,6 +983,9 @@ impl Base {
             },
             LookCommand::SetName { look, name } => Change::Options {
                 looks: self.looks.with_name(look, name)?,
+            },
+            LookCommand::SetStackColour { look, colour } => Change::Options {
+                looks: self.looks.with_colour(look, colour)?,
             },
             LookCommand::SetDefaultFadeOut { seconds } => Change::Options {
                 looks: self.looks.with_default_fade_out(seconds),
@@ -1474,7 +1477,7 @@ impl Sender {
     /// Queues what `prepared` does, all of it or none of it. `Stale` when another change
     /// replaced its base since: nothing changes, prepare it again. Checks here only what
     /// a play, Lock or the queue decides: which plays a change touches, a play slot, a
-    /// change of the layout while Execute is locked, room.
+    /// change of the layout or a removal while Execute is locked, room.
     pub fn admit(&mut self, prepared: Prepared) -> Result<Begun, Refusal> {
         self.admit_as(Hand::ENGINE, prepared)
     }
@@ -1670,6 +1673,9 @@ impl Sender {
                 self.looks = Arc::new(looks);
                 Begun::Queued
             }
+            Change::Layout { .. } | Change::RemoveLook { .. } if self.locked => {
+                return Err(Refusal::Locked);
+            }
             Change::RemoveLook { look, looks } => {
                 // a play of another cue stack that refers to `look` keeps it (A 61)
                 if let Some(parent) = (self.plays.iter().flatten())
@@ -1720,7 +1726,6 @@ impl Sender {
             }
             Change::UndoUpdate => self.undo_update()?,
             Change::PositionPalette { name, runs } => self.store_positions(name, &runs)?,
-            Change::Layout { .. } if self.locked => return Err(Refusal::Locked),
             Change::Layout { looks } | Change::Options { looks } => {
                 self.looks = Arc::new(looks);
                 Begun::Queued

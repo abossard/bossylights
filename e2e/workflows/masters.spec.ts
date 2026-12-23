@@ -3,7 +3,7 @@ import type { Locator, Page } from "@playwright/test";
 import { createSocket } from "node:dgram";
 import { copyFileSync, readFileSync } from "node:fs";
 import { send, sent } from "../api";
-import { barControls, checkLayout, useLayout } from "../layout";
+import { barControls, cellControlsOf, checkLayout, useLayout } from "../layout";
 import { afterEngine, afterFile } from "../settled";
 
 const OUTPUT = 12;
@@ -123,7 +123,7 @@ async function putGroupMaster(page: Page, group: string, column: number, row: nu
   const execute = page.getByRole("region", { name: "Execute", exact: true });
   const cell = cellOf(page, column, row);
   await cell.click();
-  const list = execute.getByRole("group", { name: "Control in this cell", exact: true });
+  const list = cellControlsOf(page);
   await expect(list.getByRole("button", { name: masterOf(group), exact: true })).toHaveCount(1);
   await expect(cell).toHaveAttribute("aria-selected", "true");
   await list.getByRole("button", { name: masterOf(group), exact: true }).click();

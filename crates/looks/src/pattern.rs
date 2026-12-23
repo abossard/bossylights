@@ -1,7 +1,9 @@
 //! Resolve a Wave's swatches and bind its spatial phase before a play reaches the tick.
 
 use alloc::vec::Vec;
-use engine_core::{Cue, Definition, Node, Palette, Pattern, Refusal, Rgb, Swatches};
+use engine_core::{
+    Cue, CueValues, Definition, Node, Palette, Pattern, Real, Refusal, Rgb, Swatches,
+};
 use rig::{Patch, WaveBinding};
 
 pub(crate) fn reference(pattern: &Pattern) -> Option<u16> {
@@ -17,17 +19,42 @@ pub(crate) fn reference(pattern: &Pattern) -> Option<u16> {
     }
 }
 
-/// The colour of each entry of `cue`, in the order of the entries (A 21), the group entries
-/// first (M6): an entry with no colour gives no swatch, an entry that refers to a colour
-/// palette gives the colour of the palette in `patch`. A Wave holds at most
-/// [`Swatches::MOST`].
-fn colours(cue: &Cue, patch: &Patch) -> Result<Swatches, Refusal> {
+/// The values of each entry of `cue`, in the order of the entries (A 21), the group entries
+/// first (M6).
+fn values(cue: &Cue) -> impl Iterator<Item = &CueValues> {
     let groups = cue.groups().iter().map(|entry| &entry.values);
-    let colours = groups
-        .chain(cue.as_slice().iter().map(|entry| &entry.values))
+    groups.chain(cue.as_slice().iter().map(|entry| &entry.values))
+}
+
+/// The colour of each entry of `cue`, in the order of [`values`]: an entry with no colour gives
+/// no swatch, an entry that refers to a colour palette gives the colour of the palette in
+/// `patch`. A Wave holds at most [`Swatches::MOST`].
+fn colours(cue: &Cue, patch: &Patch) -> Result<Swatches, Refusal> {
+    let colours = values(cue)
         .filter_map(|values| patch.cue_colour(values).transpose())
         .collect::<Result<Vec<Rgb>, Refusal>>()?;
     Swatches::new(&colours).ok_or(Refusal::WorkLimit)
+}
+
+/// The first colour of `cue` that gives light, at full brightness, so that a dim cue has a
+/// colour that shows (A 242): no black, and no entry at intensity 0. `None` when `cue` has no
+/// such colour.
+pub(crate) fn lit_colour(cue: &Cue, patch: &Patch) -> Option<Rgb> {
+    values(cue)
+        .filter(|values| values.intensity != Some(Real::default()))
+        .filter_map(|values| patch.cue_colour(values).ok().flatten())
+        .find_map(|Rgb { red, green, blue }| {
+            let most = red.max(green).max(blue);
+            let full = |part: u16| {
+                let part = (u32::from(part) * u32::from(u16::MAX)).checked_div(u32::from(most))?;
+                u16::try_from(part).ok()
+            };
+            Some(Rgb {
+                red: full(red)?,
+                green: full(green)?,
+                blue: full(blue)?,
+            })
+        })
 }
 
 /// The wave's node, its swatches and its bound lights.

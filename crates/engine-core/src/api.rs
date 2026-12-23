@@ -1503,6 +1503,17 @@ pub struct LookSpeed {
     pub speed: Speed,
 }
 
+/// The colour of a saved cue stack that has one (STACK-COLOUR, A 242). `set` says that the
+/// operator chose it: else it comes from Cue 1. `{look, colour, set}` on the wire.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+pub struct LookColour {
+    pub look: u16,
+    pub colour: Rgb,
+    pub set: bool,
+}
+
 /// Each saved row contains exactly one definition, under `pattern` or `cue`. A
 /// cue stack has one row for each cue, one after the other in the order of its cues, Cue 1
 /// first: each row has the number and the name of the cue stack.

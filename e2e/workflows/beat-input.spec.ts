@@ -11,7 +11,7 @@ import { recordCommands, sentBy } from "../commands";
 import { breakBeat, breakBeatAt, clickAt, CLICK_GAP_MS, clickTrack, giveSamples } from "../click-track";
 import { type Clock, expect, test } from "../engine";
 import type { Frame } from "../frames";
-import { useLayout } from "../layout";
+import { openTempo, tempoControlsOf, useLayout } from "../layout";
 import { linkCounts } from "../load";
 import { afterEngine, afterFile } from "../settled";
 import { giveOs2l, readBytes, readRecording } from "../virtualdj";
@@ -196,7 +196,7 @@ async function operated(desk: Desk, act: () => Promise<void>) {
 }
 
 /** The element "Load" of Execute (VDJ-LINK-LATENCY, A 186). It shows only while the Tempo source is VirtualDJ and the link has a latency to report. */
-const loadOf = (execute: Locator) => execute.getByLabel("Load", { exact: true });
+const loadOf = (execute: Locator) => tempoControlsOf(execute.page()).getByLabel("Load", { exact: true });
 
 /**
  * The count that the line Load of Execute shows for the Link (A 186): `Link: Count <n>, Median <n> ns, 95th percentile <n> ns, Worst <n> ns`, each time in whole ns with digits only, and no other part in the line.
@@ -210,9 +210,9 @@ async function shownLink(execute: Locator): Promise<number | string> {
 
 /** The operator presses `source` in the choice "Tempo source" in Execute. The choice shows it. */
 async function selectSource(desk: Desk, execute: Locator, source: Source) {
-  expect(await execute.getByRole("radiogroup", { name: "Tempo source", exact: true }).count(), "Execute has the choice Tempo source").toBe(1);
-  await operated(desk, () => choose(execute, "Tempo source", source));
-  await expectChoice(execute, "Tempo source", SOURCES, source);
+  expect(await tempoControlsOf(execute.page()).getByRole("radiogroup", { name: "Tempo source", exact: true }).count(), "Execute has the choice Tempo source").toBe(1);
+  await operated(desk, () => choose(tempoControlsOf(execute.page()), "Tempo source", source));
+  await expectChoice(tempoControlsOf(execute.page()), "Tempo source", SOURCES, source);
 }
 
 /** Presses "Cue stack options", then the button of the cue stack `name`: its options show. The press on the button does not start the cue stack. */
@@ -252,7 +252,7 @@ async function toTime(clock: Clock, time: number) {
 }
 
 /** START-AUDIO-SWITCH: the switch "Start on audio beats" beside the Tempo source in Execute. It is a button that is pressed while the switch is on. */
-const switchOf = (execute: Locator) => execute.getByRole("button", { name: "Start on audio beats", exact: true });
+const switchOf = (execute: Locator) => tempoControlsOf(execute.page()).getByRole("button", { name: "Start on audio beats", exact: true });
 
 /** Checks that Execute has the switch Start on audio beats, and that it is on or off. */
 async function expectSwitch(execute: Locator, on: boolean) {
@@ -283,7 +283,7 @@ async function storeGroup(page: Page, fixture: string, name: string) {
 /** The engine that opens a show file in a new engine: its address and its clock. */
 type Reopen = (show: string) => Promise<{ engine: string; clock: Clock }>;
 
-/** Opens the show file `copy` in a new engine and shows it in the page, with the debug mode of the output that sends to `address`. The output is at rest. */
+/** Opens the show file `copy` in a new engine and shows it in the page, with the debug mode of the output that sends to `address` and the controls of the tempo in Execute. The output is at rest. */
 async function openDesk(page: Page, reopen: Reopen, copy: string, address: string, output: () => Frame[]): Promise<Desk> {
   const { engine, clock } = await reopen(copy);
   await page.goto(`/?engine=ws://${engine}/api`);
@@ -291,6 +291,7 @@ async function openDesk(page: Page, reopen: Reopen, copy: string, address: strin
   await recordCommands(page);
   const debug = await debugOf(page, address);
   await expectOutput(engine, debug, REST);
+  await openTempo(page);
   return { page, engine, clock, debug, output };
 }
 
@@ -362,7 +363,7 @@ async function expectWaveAtAudioTempo(desk: Desk, after: number) {
 /** What a run gives: each frame of the output from the press on, with its engine time and its channels, and the index of the first frame that is not at rest. */
 type Run = { rows: Array<{ t: number; channels: number[] }>; at: number; off: { rows: Array<{ t: number; channels: number[] }>; at: number } };
 
-test("With the tempo source Audio and the samples of the sound click_120 by engine time, a button with Start Beat starts in the DMX frame on the next click, within 35 ms of it, and a second engine with the same show gives equal DMX frames. With the switch Start on audio beats off it starts in the first frame after the press, FX still follow the beats of Audio, and the show file keeps the switch", { tag: ["@BEAT-CLICK-TRACK", "@START-AUDIO-SWITCH"] }, async ({ page, engine, frames, network, reopen }, testInfo) => {
+test("With the tempo source Audio and the samples of the sound click_120 by engine time, a button with Start Beat starts in the DMX frame on the next click, within 35 ms of it, and a second engine with the same show gives equal DMX frames. With the switch Start on audio beats off it starts in the first frame after the press, FX still follow the beats of Audio, and the show file keeps the switch", { tag: ["@BEAT-CLICK-TRACK", "@START-AUDIO-SWITCH", "@EXECUTE-LOOK", "@EXECUTE-FILL"] }, async ({ page, engine, frames, network, reopen }, testInfo) => {
   test.slow();
   const device = await network.plug("Strip");
   const output = () => frames().filter((frame) => frame.device === device.name);
@@ -413,7 +414,7 @@ test("With the tempo source Audio and the samples of the sound click_120 by engi
     const { engine: AGAIN, clock, debug: debugAgain } = desk;
     await expect(stack).toHaveAttribute("aria-pressed", "false");
 
-    const tempo = execute.getByRole("spinbutton", { name: "Tempo", exact: true });
+    const tempo = tempoControlsOf(page).getByRole("spinbutton", { name: "Tempo", exact: true });
     await setField(tempo, 60);
     await expect(tempo).toHaveValue("60");
     await afterEngine(async () => (await query(AGAIN)).state.clock.bpm).toBe(60);
@@ -477,7 +478,7 @@ test("With the tempo source Audio and the samples of the sound click_120 by engi
     copyFileSync(file, again);
     const reopened = await openDesk(page, reopen, again, device.address, output);
     await expect(stack).toHaveAttribute("aria-pressed", "false");
-    await expectChoice(execute, "Tempo source", SOURCES, "Audio");
+    await expectChoice(tempoControlsOf(execute.page()), "Tempo source", SOURCES, "Audio");
     await expectSwitch(execute, final);
 
     // The samples come again in the new engine. The press shows the switch: on, the cue stack waits for the next click, off, it starts in the first frame after the press.
@@ -572,9 +573,9 @@ async function wavePasses(desk: Desk, start: number, from: number, to: number) {
 
 /** The operator presses `range` in the choice "BPM range" in Execute. The choice shows it. */
 async function selectRange(desk: Desk, execute: Locator, range: string) {
-  expect(await execute.getByRole("radiogroup", { name: "BPM range", exact: true }).count(), "Execute has the choice BPM range").toBe(1);
-  await operated(desk, () => choose(execute, "BPM range", range));
-  await expectChoice(execute, "BPM range", RANGES, range);
+  expect(await tempoControlsOf(execute.page()).getByRole("radiogroup", { name: "BPM range", exact: true }).count(), "Execute has the choice BPM range").toBe(1);
+  await operated(desk, () => choose(tempoControlsOf(execute.page()), "BPM range", range));
+  await expectChoice(tempoControlsOf(execute.page()), "BPM range", RANGES, range);
 }
 
 /**
@@ -587,7 +588,7 @@ async function passesInBreak(desk: Desk) {
   return wavePasses(desk, breakBeatAt(FIRST_SAMPLE_MS, PASS_START), breakBeatAt(FIRST_SAMPLE_MS, PASS_FROM), breakBeatAt(FIRST_SAMPLE_MS, PASS_FROM + PASS_BEATS));
 }
 
-test("Execute has the choice BPM range beside the Tempo source, with 72 to 144 at first. With the tempo source Audio and the samples of the sound break_174 by engine time, a Wave of 1 beat makes one pass on each second beat of the sound with 72 to 144, and one pass on each beat with 100 to 200. The BPM range does not change the tempo that the operator types with the source Number, and the show file keeps it", { tag: ["@BEAT-BPM-RANGE"] }, async ({ page, engine, clock, frames, network, reopen }, testInfo) => {
+test("Execute has the choice BPM range beside the Tempo source, with 72 to 144 at first. With the tempo source Audio and the samples of the sound break_174 by engine time, a Wave of 1 beat makes one pass on each second beat of the sound with 72 to 144, and one pass on each beat with 100 to 200. The BPM range does not change the tempo that the operator types with the source Number, and the show file keeps it", { tag: ["@BEAT-BPM-RANGE", "@EXECUTE-LOOK", "@EXECUTE-FILL"] }, async ({ page, engine, clock, frames, network, reopen }, testInfo) => {
   const device = await network.plug("Strip");
   const output = () => frames().filter((frame) => frame.device === device.name);
   await page.goto(`/?engine=ws://${engine}/api`);
@@ -605,10 +606,11 @@ test("Execute has the choice BPM range beside the Tempo source, with 72 to 144 a
   expect(await send(engine, { PutPattern: { look: PASS_LOOK, name: "Side passes", pattern: { Wave: { target: { Group: { group: SIDE } }, period: 1, palette: { Inline: PASS_SWATCHES } } } } })).toBe("Accepted");
 
   // Execute has the choice BPM range beside the Tempo source. A new desk has 72 to 144 and the source Number.
+  await openTempo(page);
   const execute = page.getByRole("region", { name: "Execute", exact: true });
-  expect(await execute.getByRole("radiogroup", { name: "BPM range", exact: true }).count(), "Execute has the choice BPM range").toBe(1);
-  await expectChoice(execute, "BPM range", RANGES, START_RANGE);
-  await expectChoice(execute, "Tempo source", SOURCES, "Number");
+  expect(await tempoControlsOf(execute.page()).getByRole("radiogroup", { name: "BPM range", exact: true }).count(), "Execute has the choice BPM range").toBe(1);
+  await expectChoice(tempoControlsOf(execute.page()), "BPM range", RANGES, START_RANGE);
+  await expectChoice(tempoControlsOf(execute.page()), "Tempo source", SOURCES, "Number");
 
   // The operator saves the show with "Save as…". Each run opens its own copy of the file in a new engine.
   const saved = testInfo.outputPath("bpm-range.bossylights");
@@ -623,7 +625,7 @@ test("Execute has the choice BPM range beside the Tempo source, with 72 to 144 a
 
   // With the source Number the BPM range changes no tempo: with 100 to 200 the operator types the tempo 90, and the Wave makes one pass on each beat of 90, not of 180.
   await selectRange(desk, execute, FAST_RANGE);
-  const tempo = execute.getByRole("spinbutton", { name: "Tempo", exact: true });
+  const tempo = tempoControlsOf(page).getByRole("spinbutton", { name: "Tempo", exact: true });
   await setField(tempo, NUMBER_BPM);
   await expect(tempo).toHaveValue(String(NUMBER_BPM));
   await afterEngine(async () => (await query(engine)).state.clock.bpm).toBe(NUMBER_BPM);
@@ -633,14 +635,14 @@ test("Execute has the choice BPM range beside the Tempo source, with 72 to 144 a
 
   // The first run: a new engine opens the first copy. The BPM range is 72 to 144. The operator selects the source Audio. The Wave makes one pass on each second beat of break_174.
   const one = await openDesk(page, reopen, copyOne, device.address, output);
-  await expectChoice(execute, "BPM range", RANGES, START_RANGE);
+  await expectChoice(tempoControlsOf(execute.page()), "BPM range", RANGES, START_RANGE);
   await selectSource(one, execute, "Audio");
   const half = await passesInBreak(one);
   expect(Math.round(half), `with 72 to 144 the Wave makes one pass on each second beat of break_174: ${half} passes in ${PASS_BEATS} beats`).toBe(PASS_BEATS / 2);
 
   // The second run: a new engine opens the second copy. The operator selects the source Audio and the BPM range 100 to 200. The Wave makes one pass on each beat of break_174.
   const two = await openDesk(page, reopen, copyTwo, device.address, output);
-  await expectChoice(execute, "BPM range", RANGES, START_RANGE);
+  await expectChoice(tempoControlsOf(execute.page()), "BPM range", RANGES, START_RANGE);
   await selectSource(two, execute, "Audio");
   await selectRange(two, execute, FAST_RANGE);
   const whole = await passesInBreak(two);
@@ -652,8 +654,8 @@ test("Execute has the choice BPM range beside the Tempo source, with 72 to 144 a
   const again = testInfo.outputPath("fast-range-reopened.bossylights");
   copyFileSync(fast, again);
   const reopened = await openDesk(page, reopen, again, device.address, output);
-  await expectChoice(execute, "Tempo source", SOURCES, "Audio");
-  await expectChoice(execute, "BPM range", RANGES, FAST_RANGE);
+  await expectChoice(tempoControlsOf(execute.page()), "Tempo source", SOURCES, "Audio");
+  await expectChoice(tempoControlsOf(execute.page()), "BPM range", RANGES, FAST_RANGE);
   const kept = await passesInBreak(reopened);
   expect(Math.round(kept), `the show file keeps 100 to 200: the Wave makes one pass on each beat of break_174 again: ${kept} passes in ${PASS_BEATS} beats`).toBe(Math.round(whole));
 });
@@ -716,7 +718,7 @@ const CHANGES: Change[] = [
 /** The song message of OS2L with the tempo `bpm` of the song: `{"evt":"song","bpm":125.996948}`. The recording has none (VDJ-OS2L-LINK). */
 const songMessage = (bpm: number) => JSON.stringify({ evt: "song", bpm });
 
-test("With the tempo source VirtualDJ and the OS2L bytes of the recording by engine time, the tempo of the song is the tempo of the clock before the first beat, the beat messages give the grid and the tempo, and a button with Start Beat starts in the DMX frame on the next beat and with Start Bar on the next bar, at the change of track and at the change of tempo", { tag: ["@VDJ-OS2L-LINK", "@VDJ-LINK-LATENCY"] }, async ({ page, engine, clock, frames, network }) => {
+test("With the tempo source VirtualDJ and the OS2L bytes of the recording by engine time, the tempo of the song is the tempo of the clock before the first beat, the beat messages give the grid and the tempo, and a button with Start Beat starts in the DMX frame on the next beat and with Start Bar on the next bar, at the change of track and at the change of tempo", { tag: ["@VDJ-OS2L-LINK", "@VDJ-LINK-LATENCY", "@EXECUTE-LOOK", "@EXECUTE-FILL"] }, async ({ page, engine, clock, frames, network }) => {
   const device = await network.plug("Strip");
   const output = () => frames().filter((frame) => frame.device === device.name);
   await page.goto(`/?engine=ws://${engine}/api`);
@@ -737,8 +739,9 @@ test("With the tempo source VirtualDJ and the OS2L bytes of the recording by eng
   await expectOutput(engine, debug, REST);
 
   // The operator selects Number and types the tempo 60. Then the operator selects VirtualDJ. VirtualDJ sent nothing yet, so the tempo stays 60.
-  const tempo = execute.getByRole("spinbutton", { name: "Tempo", exact: true });
-  const tap = execute.getByRole("button", { name: "Tap", exact: true });
+  await openTempo(page);
+  const tempo = tempoControlsOf(page).getByRole("spinbutton", { name: "Tempo", exact: true });
+  const tap = tempoControlsOf(page).getByRole("button", { name: "Tap", exact: true });
   await setField(tempo, 60);
   await expect(tempo).toHaveValue("60");
   await afterEngine(async () => (await query(engine)).state.clock.bpm).toBe(60);
@@ -903,14 +906,15 @@ const linkTo = (port: number) =>
 test.describe("with the real-time clock", () => {
   test.use({ clockMode: "real" });
 
-  test("The engine announces the Bonjour service _os2l._tcp with the name of its flag and listens on the port of the service. The bytes of a connection to that port reach the clock with the tempo source VirtualDJ: a song message gives its tempo, and a beat message gives its bpm", { tag: ["@VDJ-OS2L-LINK", "@VDJ-LINK-LATENCY"] }, async ({ page, engine, os2lName }) => {
+  test("The engine announces the Bonjour service _os2l._tcp with the name of its flag and listens on the port of the service. The bytes of a connection to that port reach the clock with the tempo source VirtualDJ: a song message gives its tempo, and a beat message gives its bpm", { tag: ["@VDJ-OS2L-LINK", "@VDJ-LINK-LATENCY", "@EXECUTE-LOOK", "@EXECUTE-FILL"] }, async ({ page, engine, os2lName }) => {
     await page.goto(`/?engine=ws://${engine}/api`);
     await expect(page.getByTestId("status")).toHaveText("connected");
 
     // The operator selects VirtualDJ in Execute.
+    await openTempo(page);
     const execute = page.getByRole("region", { name: "Execute", exact: true });
-    await choose(execute, "Tempo source", "VirtualDJ");
-    await expectChoice(execute, "Tempo source", SOURCES, "VirtualDJ");
+    await choose(tempoControlsOf(execute.page()), "Tempo source", "VirtualDJ");
+    await expectChoice(tempoControlsOf(execute.page()), "Tempo source", SOURCES, "VirtualDJ");
     await pictureWhere(engine, ({ state }) => state.clock.selected === "VirtualDJ");
 
     // VirtualDJ with os2lDirectIp on Auto browses _os2l._tcp, resolves the name and connects to its port. `dns-sd` does the same here, for the name of this engine:

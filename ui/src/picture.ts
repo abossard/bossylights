@@ -16,6 +16,9 @@ export type OpenSong = Extract<Reply, { Picture: unknown }>["Picture"]["open_son
 /** The Speed of one saved cue stack (A 132). */
 export type LookSpeed = Extract<Reply, { Picture: unknown }>["Picture"]["speeds"][number];
 
+/** The colour of one saved cue stack that has one (A 242): `set` when the operator chose it, else it comes from Cue 1. */
+export type LookColour = Extract<Reply, { Picture: unknown }>["Picture"]["colours"][number];
+
 /** A control in a cell of Execute that is not a cue stack, on its page and its cell (A 138). */
 export type ExecuteControl = Extract<Reply, { Picture: unknown }>["Picture"]["controls"][number];
 
@@ -55,6 +58,8 @@ export interface Picture {
   timings: LookTiming[];
   /** The Speed of each saved cue stack (A 132). */
   speeds: LookSpeed[];
+  /** The colour of each saved cue stack that has one (A 242). */
+  colours: LookColour[];
   /** The Default Fade out: the Fade out of each new cue stack, in seconds. */
   default_fade_out: number;
   /** The layouts that the operator stored, in the order of storing (A 72). */
@@ -208,6 +213,10 @@ const isTimings = (timings: unknown): boolean =>
 const isSpeeds = (speeds: unknown): boolean =>
   Array.isArray(speeds) && speeds.every((each) => isObject(each) && Number.isSafeInteger(each.look) && (each.speed === "Half" || each.speed === "Normal" || each.speed === "Double"));
 
+/** Execute and Running read the colour of a cue stack, and its options read whether the operator chose it. */
+const isColours = (colours: unknown): boolean =>
+  Array.isArray(colours) && colours.every((each) => isObject(each) && Number.isSafeInteger(each.look) && isRgb(each.colour) && typeof each.set === "boolean");
+
 /** Each part of Execute in a reply, with its check (FR10.1). */
 const EXECUTE = {
   buttons: isButtons,
@@ -220,6 +229,7 @@ const EXECUTE = {
   chase_orders: isChaseOrders,
   timings: isTimings,
   speeds: isSpeeds,
+  colours: isColours,
   default_fade_out: (seconds: unknown): boolean => typeof seconds === "number",
 } satisfies Partial<Record<keyof Picture, (value: unknown) => boolean>>;
 
@@ -370,7 +380,7 @@ const isProjectOutput = (output: unknown): boolean => {
   return isObject(kind.DmxUsbPro) && unsigned(kind.DmxUsbPro.adapter, 255) && kind.DmxUsbPro.adapter !== 0;
 };
 
-/** The tempo in charge, who sets it, and the source of the tempo that the operator selected. */
+/** The tempo in charge and its beat, who sets it, and the source of the tempo that the operator selected. */
 const isClock = (clock: unknown): boolean =>
   isObject(clock) &&
   typeof clock.bpm === "number" &&
@@ -380,6 +390,8 @@ const isClock = (clock: unknown): boolean =>
   typeof clock.beat_offset === "number" &&
   Number.isInteger(clock.beat_offset) &&
   typeof clock.start_on_audio === "boolean" &&
+  typeof clock.beat === "number" &&
+  Number.isFinite(clock.beat) &&
   (clock.bpm_range === "From72To144" || clock.bpm_range === "From100To200");
 
 /** The state reads the Grand Master, Blackout and its hold, the plays, the clock and the frame number. Each output of it is a part on its own. */
@@ -502,6 +514,7 @@ export type Place = View | "Bar";
 /** The places that read each part: a bad part shows one fault in each of them, and in no other place (A 112, A 114). */
 const READERS: Record<Part, Place[]> = {
   ...(Object.fromEntries(EXECUTE_PARTS.map((part) => [part, ["Execute"]])) as Record<ExecutePart, Place[]>),
+  colours: ["Execute", "Running"],
   show: ["Show file"],
   frame: ["Outputs"],
   adapters: ["Outputs"],
@@ -556,6 +569,7 @@ const blank = (library: Library): Picture => ({
   chase_orders: [],
   timings: [],
   speeds: [],
+  colours: [],
   default_fade_out: 0,
   layouts: [],
   songs: [],

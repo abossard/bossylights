@@ -54,9 +54,9 @@ mod show;
 pub use api::{
     Button, ButtonDown, ButtonUp, CellControl, ChaseOrder, Cue, CueColour, CueEntry, CueGroupEntry,
     CuePosition, CueValues, Definition, ExecuteControl, HeldLight, HeldPress, LONG_PRESS,
-    LayoutViews, LookChaseOrder, LookFadeOut, LookPriority, LookSoloGroup, LookSpeed, LookTiming,
-    OutOfRange, PageSize, Palette, Pattern, Percent, Period, Playback, Press, Real, Regions,
-    Repeat, SavedLook, Speed, StackTiming, StoredLayout, Swatches, Use, View, WaveTarget,
+    LayoutViews, LookChaseOrder, LookColour, LookFadeOut, LookPriority, LookSoloGroup, LookSpeed,
+    LookTiming, OutOfRange, PageSize, Palette, Pattern, Percent, Period, Playback, Press, Real,
+    Regions, Repeat, SavedLook, Speed, StackTiming, StoredLayout, Swatches, Use, View, WaveTarget,
 };
 pub use channel::{
     ADDRESSES, AtPress, CHANNELS, Channel, ChannelLevel, ChannelNumbers, ChannelSet, Channels,
@@ -847,6 +847,10 @@ pub enum Command {
     /// keeps the times that the operator typed. A play of it that runs takes the new Speed at
     /// once.
     SetSpeed { look: u16, speed: Speed },
+    /// Set the colour of the cue stack `look` to `colour`, or to the colour of its Cue 1 when
+    /// `colour` is `None` (STACK-COLOUR, A 242). It is the colour of its controls: the output
+    /// does not change.
+    SetStackColour { look: u16, colour: Option<Rgb> },
     /// Set the Default Fade out to `seconds` (M21): the Fade out of each new cue stack. The
     /// cue stacks that exist keep their Fade out.
     SetDefaultFadeOut { seconds: Real },
@@ -1050,6 +1054,7 @@ impl Command {
             | Self::SetTiming { .. }
             | Self::SetChaseOrder { .. }
             | Self::SetSpeed { .. }
+            | Self::SetStackColour { .. }
             | Self::SetDefaultFadeOut { .. }
             | Self::StoreLayout(_)
             | Self::RenameLayout { .. }

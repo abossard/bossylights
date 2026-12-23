@@ -263,7 +263,7 @@ fn a_refused_admission_keeps_the_project_the_looks_and_the_next_frame() {
         universes: RunNumbers { first: 1, count: 1 },
         rate: None,
     };
-    let cases: [Case; 10] = [
+    let cases: [Case; 11] = [
         // stale base: another client's edit admitted while this one was prepared
         (
             "a record over a renamed patch",
@@ -346,9 +346,9 @@ fn a_refused_admission_keeps_the_project_the_looks_and_the_next_frame() {
             &[Refusal::PlayFull],
         ),
         // refused edits
-        // Lock is not in the looks (LOCK-LIVE): a move of a button prepared before another
-        // client's Lock is refused all the same. Over `/api` a stale base prepares again
-        // and gets `Locked`.
+        // Lock is not in the looks (LOCK-LIVE): a move of a button or a removal of a cue stack
+        // (LOCK-REMOVE) prepared before another client's Lock is refused all the same. Over
+        // `/api` a stale base prepares again and gets `Locked`.
         (
             "a move of a button prepared before Lock",
             |_| Command::MoveButton {
@@ -356,6 +356,12 @@ fn a_refused_admission_keeps_the_project_the_looks_and_the_next_frame() {
                 page: 1,
                 cell: GridCell(3, 2),
             },
+            Before::Admitted(lock),
+            &[Refusal::Stale, Refusal::Locked],
+        ),
+        (
+            "a removal prepared before Lock",
+            |_| Command::RemoveLook { look: 1 },
             Before::Admitted(lock),
             &[Refusal::Stale, Refusal::Locked],
         ),

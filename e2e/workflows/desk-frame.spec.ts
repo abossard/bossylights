@@ -3582,23 +3582,23 @@ const whileArranging = (fault: (page: Page) => Promise<void>) => async (page: Pa
   await fault(page);
 };
 
-/** Adds a cell to Execute with the text `words` in the style `css`, on the ground `ground`. With `fader`, the cell holds a fader. */
-const addCell = (words: string, css: Record<string, string>, ground: string, fader = false) => (page: Page) =>
-  VIEWS.Execute(page).evaluate((view, { words, css, ground, fader }) => {
+/** Adds a cell to Execute with the text `words` in the style `css`, on the ground `ground`. The cell can hold a fader beside the text, or the text can be the name of a button. */
+const addCell = (words: string, css: Record<string, string>, ground: string, holds?: "fader" | "button") => (page: Page) =>
+  VIEWS.Execute(page).evaluate((view, { words, css, ground, holds }) => {
     const cell = document.createElement("div");
     cell.setAttribute("role", "gridcell");
     Object.assign(cell.style, { width: "80px", background: ground });
-    if (fader) {
+    if (holds === "fader") {
       const slider = document.createElement("div");
       slider.setAttribute("role", "slider");
       cell.append(slider);
     }
-    const text = document.createElement("span");
+    const text = document.createElement(holds === "button" ? "button" : "span");
     text.textContent = words;
     Object.assign(text.style, css);
     cell.append(text);
     view.append(cell);
-  }, { words, css, ground, fader });
+  }, { words, css, ground, holds });
 
 /** The paper and the ink of the desk. */
 const PAPER = "#f4efe6";
@@ -3653,8 +3653,10 @@ const READ_ROWS: ReadRow[] = [
   // STACK-LABEL-FIT: the name that the desk gives to a cue stack and the value of a fader in Execute show in full and can be read. A note that the operator types may end with an ellipsis.
   { why: "the name of a cue stack in Execute that ends with an ellipsis is cut", tag: ["@STACK-LABEL-FIT"], layout: "Show", fault: addCell("Cue stack 9", { ...CUT, textOverflow: "ellipsis" }, INK), presses: ["useLayout"], target: "Show", fails: /Cue stack 9\W+is cut by/ },
   { why: "a note in Execute that ends with an ellipsis on purpose is not a fault", tag: ["@STACK-LABEL-FIT"], layout: "Show", fault: addCell(LONG_TEXT, { ...CUT, textOverflow: "ellipsis" }, INK), presses: ["useLayout"], target: "Show", fails: false },
-  { why: "the value of a fader in Execute in the colour of its ground cannot be read", tag: ["@STACK-LABEL-FIT"], layout: "Show", fault: addCell("50", { color: PAPER }, PAPER, true), presses: ["useLayout"], target: "Show", fails: /50\W+in Execute has a contrast of 1\.00 to 1/ },
-  { why: "the value of a fader in Execute in ink on paper can be read", tag: ["@STACK-LABEL-FIT"], layout: "Show", fault: addCell("50", { color: INK }, PAPER, true), presses: ["useLayout"], target: "Show", fails: false },
+  { why: "the value of a fader in Execute in the colour of its ground cannot be read", tag: ["@STACK-LABEL-FIT"], layout: "Show", fault: addCell("50", { color: PAPER }, PAPER, "fader"), presses: ["useLayout"], target: "Show", fails: /50\W+in Execute has a contrast of 1\.00 to 1/ },
+  { why: "the value of a fader in Execute in ink on paper can be read", tag: ["@STACK-LABEL-FIT"], layout: "Show", fault: addCell("50", { color: INK }, PAPER, "fader"), presses: ["useLayout"], target: "Show", fails: false },
+  // STACK-COLOUR: the text on a button in Execute can be read on the colour of its cue stack.
+  { why: "the name on a button in Execute in the colour of its ground cannot be read", tag: ["@EXECUTE-LOOK", "@STACK-COLOUR"], layout: "Show", fault: addCell("Red wash", { color: PAPER, background: PAPER }, INK, "button"), presses: ["useLayout"], target: "Show", fails: /Red wash\W+in Execute has a contrast of 1\.00 to 1/ },
   // ARRANGE-READ: while Arrange is on, a cover on each view takes the press. The check presses the cover of each view, and not the controls under it. The region at the right edge and the free cells are read as the views are.
   { why: "with Arrange on, a control under the cover of its view is not a fault: the check presses the cover", tag: ["@ARRANGE-READ"], layout: "Show", fault: whileArranging(putOver(releaseAllOf)), presses: ["useLayout"], target: "Show", fails: false },
   { why: "with Arrange on, a cover that another element covers", tag: ["@ARRANGE-READ"], layout: "Show", fault: whileArranging(putOver((page) => coverOf(page, "Execute"))), presses: ["useLayout"], target: "Show", fails: /Arrange: Execute in Execute is covered by/ },

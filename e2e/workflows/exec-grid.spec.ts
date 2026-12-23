@@ -9,9 +9,9 @@ import { framePeriod, query, request, send, sent } from "../api";
 import { timeOf } from "../checks";
 import { commandsOf, recordCommands, sentBy } from "../commands";
 import type { Frame } from "../frames";
-import { checkLayout, expectDeskEdge, toolsOf, useLayout } from "../layout";
+import { boxOf, cellControlsOf, checkLayout, coloursOf, expectDeskEdge, inStrip, openTempo, PAPER_FILL, pressInPlace, tempoControlsOf, tempoOf, toolsOf, useLayout, type Rgba } from "../layout";
 import { readRecording } from "../virtualdj";
-import { afterEmitted, afterEngine, afterFile } from "../settled";
+import { afterEmitted, afterEngine, afterFile, afterTransitions } from "../settled";
 
 const OUTPUT = 12;
 
@@ -28,6 +28,8 @@ const UV_HALF: Lit = { ...REST, "1/27": 128 };
 /** The Mover of the garage rig at 1/1 to 1/23: its intensity sets its two dimmer channels, Spot at 1/6 and Wash at 1/14. */
 const MOVER_HALF: Lit = { ...REST, "1/6": 128, "1/14": 128 };
 const MOVER_FULL: Lit = { ...REST, "1/6": 255, "1/14": 255 };
+/** The Mover at full with Red 100%: 255 at 1/16. The nearest colour of the wheel is Red: 18 at 1/8. */
+const MOVER_RED: Lit = { ...MOVER_FULL, "1/8": 18, "1/16": 255 };
 /** The UV wash at full and the Mover at 50% at the same time. */
 const UV_FULL_MOVER_HALF: Lit = { ...REST, "1/27": 255, "1/6": 128, "1/14": 128 };
 
@@ -229,8 +231,11 @@ async function expectPresses(execute: Locator, clock: Clock, engine: string, deb
   return tap;
 }
 
-/** In the programmer, presses the fixture button `fixture`, sets the intensity to `percent` and presses Record. Before Record the output sends `lit`. */
-async function recordCue(page: Page, engine: string, debug: Locator, fixture: string, percent: number, lit: Lit) {
+/**
+ * In the programmer, presses the fixture button `fixture`, sets the intensity to `percent` and presses Record. Before Record the output sends `lit`.
+ * With `red`, the operator moves the Red fader to 100% before Record, and the output goes from `lit` to `red`.
+ */
+async function recordCue(page: Page, engine: string, debug: Locator, fixture: string, percent: number, lit: Lit, red?: Lit) {
   await useLayout(page, "Programmer");
   const programmer = page.getByRole("region", { name: "Programmer" });
   const button = programmer.getByRole("group", { name: "Fixtures", exact: true }).getByRole("button", { name: fixture, exact: true });
@@ -238,6 +243,14 @@ async function recordCue(page: Page, engine: string, debug: Locator, fixture: st
   await intensityTo(page, percent);
   await expectOutput(engine, debug, lit);
   await useLayout(page, "Programmer");
+  if (red !== undefined) {
+    const fader = programmer.getByRole("slider", { name: "Red", exact: true });
+    await fader.focus();
+    await fader.press("End");
+    await expect(fader).toHaveAttribute("aria-valuenow", "100");
+    await expectOutput(engine, debug, red);
+    await useLayout(page, "Programmer");
+  }
   await programmer.getByRole("button", { name: "Record", exact: true }).click();
   await expect(button).toHaveAttribute("aria-pressed", "false");
   await useLayout(page, "Show");
@@ -749,8 +762,8 @@ type Playback = "Button" | "Fader";
 
 /** One change of the layout that Lock refuses (Q23), and the layout after the same change when Lock is off. */
 type Locked = {
-  /** The control of the change: Move, Add page, the field Columns or Rows, Flash in the choice "Press", Fade times in the choice "Held press", or Fader in the choice "Playback" of Cue stack 1. */
-  control: "Move" | "Add page" | "Columns" | "Rows" | "Press" | "Held press" | "Playback";
+  /** The control of the change: Move, Add page, the field Columns or Rows, Flash in the choice "Press", Fade times in the choice "Held press", or Fader in the choice "Playback" of Cue stack 1, or Remove and the button of Cue stack 1. */
+  control: "Move" | "Add page" | "Columns" | "Rows" | "Press" | "Held press" | "Playback" | "Remove";
   /** The tabs of the pages and the page that shows after the change. */
   pages: string[];
   shows: string;
@@ -771,6 +784,7 @@ const LOCKS: Locked[] = [
   { control: "Press", pages: ["Page 1"], shows: "Page 1", placed: [[1, 1, "Cue stack 1"]], covers: [[1, 1, "Cue stack 1"], [2, 1, ""], [1, 2, ""]], press: "Flash", held: "At once", playback: "Button" },
   { control: "Held press", pages: ["Page 1"], shows: "Page 1", placed: [[1, 1, "Cue stack 1"]], covers: [[1, 1, "Cue stack 1"], [2, 1, ""], [1, 2, ""]], press: "Hybrid", held: "Fade times", playback: "Button" },
   { control: "Playback", pages: ["Page 1"], shows: "Page 1", placed: [], covers: [[2, 1, ""], [1, 2, ""]], press: "Hybrid", held: "At once", playback: "Fader" },
+  { control: "Remove", pages: ["Page 1"], shows: "Page 1", placed: [], covers: [[1, 1, ""], [2, 1, ""], [1, 2, ""]], press: "Hybrid", held: "At once", playback: "Button" },
 ];
 
 /** Checks the choice `name` in the options of a cue stack: each of `all`, and only `picked` is selected. */
@@ -842,9 +856,13 @@ const PRESSES_OF_FIRST: Record<Press, Presses> = {
   Flash: { name: "Cue stack 1", press: "Flash", lit: UV_FULL, tapStays: false, holdStays: false },
 };
 
-/** Does the change of `control` on Cue stack 1: presses Move or Add page, or opens the options of Cue stack 1 and sets 2 columns, 2 rows, Flash, Fade times or Fader. */
+/** Does the change of `control` on Cue stack 1: presses Move or Add page, presses Remove and then the button of Cue stack 1, or opens the options of Cue stack 1 and sets 2 columns, 2 rows, Flash, Fade times or Fader. */
 async function changeLayout(execute: Locator, control: Locked["control"]) {
   if (control === "Move" || control === "Add page") return execute.getByRole("button", { name: control, exact: true }).click();
+  if (control === "Remove") {
+    await toggle(execute.getByRole("button", { name: control, exact: true }), true);
+    return execute.getByRole("button", { name: named("Cue stack 1") }).click();
+  }
   await toggle(execute.getByRole("button", { name: "Cue stack options", exact: true }), true);
   await execute.getByRole("button", { name: named("Cue stack 1") }).click();
   const optionsOf = execute.page().getByRole("region", { name: "Options of Cue stack 1", exact: true });
@@ -867,8 +885,10 @@ async function changeLayout(execute: Locator, control: Locked["control"]) {
 // A press on Lock in the bar does not write the show file, and the engine sends only "locked" for it.
 // While Lock is on, the desk refuses each of the 6 changes of the layout: also the setting "Held press" and the choice "Playback".
 // A move that the operator started before Lock gets the refusal too. Cue stack 1 plays on with the same output while the operator presses Lock.
+// LOCK-REMOVE (owner, 2026-12-22; product audit): Lock also refuses Remove. The operator presses Remove, then the button of Cue stack 1: the desk refuses it with the same text, the button stays, and its presses give the same output as before.
+// The engine refuses the command of another client too. With Lock off, the same presses remove Cue stack 1.
 for (const locked of LOCKS) {
-  test(`Lock refuses a change with ${locked.control}, and a press on a button still plays its cue stack`, { tag: ["@EXEC-BUTTON-MODES", "@DESK-BAR", "@LONG-PRESS-VIRTUAL", "@LOCK-LIVE", "@BUTTON-GESTURE", "@TOOL-EDGE"] }, async ({ page, engine: ENGINE, show, clock }) => {
+  test(`Lock refuses a change with ${locked.control}, and a press on a button still plays its cue stack`, { tag: ["@EXEC-BUTTON-MODES", "@DESK-BAR", "@LONG-PRESS-VIRTUAL", "@LOCK-LIVE", "@BUTTON-GESTURE", "@TOOL-EDGE", "@EXECUTE-LOOK", "@EXECUTE-FILL", ...(locked.control === "Remove" ? ["@LOCK-REMOVE"] : [])] }, async ({ page, engine: ENGINE, show, clock }) => {
     const udp = createSocket("udp4");
     await new Promise<void>((bound) => udp.bind(0, "127.0.0.1", bound));
     const to = `127.0.0.1:${udp.address().port}`;
@@ -930,8 +950,14 @@ for (const locked of LOCKS) {
       await changeLayout(execute, locked.control);
       await expect(execute.getByRole("alert")).toHaveText(LOCKED);
       await expect(move).toHaveAttribute("aria-pressed", "false");
-      // TOOL-EDGE (A 108): a refused Move or Add page turns no tool on, so the edge has no colour. The other changes open Cue stack options, a tool that Lock does not refuse: the edge is paper.
-      await expectDeskEdge(page, locked.control === "Move" || locked.control === "Add page" ? "none" : "paper", `after ${locked.control} while Lock is on`);
+      // TOOL-EDGE (A 108): a refused Move or Add page turns no tool on, and Remove ends with its press, so the edge has no colour. The other changes open Cue stack options, a tool that Lock does not refuse: the edge is paper.
+      await expectDeskEdge(page, ["Move", "Add page", "Remove"].includes(locked.control) ? "none" : "paper", `after ${locked.control} while Lock is on`);
+
+      // LOCK-REMOVE: the engine refuses the removal of Cue stack 1 from another client too.
+      if (locked.control === "Remove") {
+        const { look } = (await query(ENGINE)).looks.find(({ name }) => name === "Cue stack 1")!;
+        expect(await send(ENGINE, { RemoveLook: { look } }), "the engine refuses the removal from another client while Lock is on").toEqual({ Refused: { reason: "Locked" } });
+      }
 
       // In the options the fields show 1 column and 1 row, the button keeps Hybrid and At once, and Cue stack 1 keeps its button. Close the options.
       if (await options.getAttribute("aria-pressed") === "true") {
@@ -948,6 +974,12 @@ for (const locked of LOCKS) {
       await expectCells(grid, [[1, 1, "Cue stack 1"]]);
       await expectCovers(grid, [[1, 1, "Cue stack 1"], [2, 1, ""], [1, 2, ""]]);
       await expectOutput(ENGINE, debug, REST);
+
+      // A press on a free cell while Lock is on: the engine refuses each control of the list "Control in this cell", so the list does not show, and each cell keeps its place under the finger.
+      const cells = await cellBoxes(grid);
+      await pressInPlace(cellOf(grid, 2, 8));
+      expect(await cellControlsOf(page).count(), "a press on a free cell shows no list while Lock is on").toBe(0);
+      expect(await cellBoxes(grid), "a press on a free cell moves no cell while Lock is on").toEqual(cells);
 
       // While Lock is on, presses on the button still play Cue stack 1 as Hybrid: a tap starts and stops it, and a long press plays it only while held.
       await expect(lock).toHaveAttribute("aria-pressed", "true");
@@ -978,13 +1010,17 @@ for (const locked of LOCKS) {
       }
 
       // The layout has the change. On Page 1 each press on the button gives the output of its setting, and at the end the output is at rest.
-      // With Fader, the fader of Cue stack 1 is in the cell of its button and plays it.
+      // With Fader, the fader of Cue stack 1 is in the cell of its button and plays it. After Remove, Cue stack 1 is not in the show: no button, no cue stack in Running, and the output is at rest.
       await expectPages(pages, locked.pages, locked.shows);
       await showPage(pages, "Page 1");
       await expectCells(grid, locked.placed);
       await expectCovers(grid, locked.covers);
       if (locked.playback === "Fader") await expectFader(grid, ENGINE, debug);
-      else await expectPresses(execute, clock, ENGINE, debug, PRESSES_OF_FIRST[locked.press]);
+      else if (locked.control === "Remove") {
+        await expect(page.getByRole("region", { name: "Running", exact: true }).getByRole("listitem")).toHaveCount(0);
+        expect((await query(ENGINE)).looks, "the show has no cue stack").toEqual([]);
+        await expectOutput(ENGINE, debug, REST);
+      } else await expectPresses(execute, clock, ENGINE, debug, PRESSES_OF_FIRST[locked.press]);
     } finally {
       changed.close();
       udp.close();
@@ -1022,24 +1058,24 @@ async function operated(desk: StartDesk, act: () => Promise<void>) {
 
 /** Checks that Execute has the choice "Tempo source". A choice that is not there fails the test at once. */
 async function hasSourceChoice(execute: Locator) {
-  expect(await execute.getByRole("radiogroup", { name: "Tempo source", exact: true }).count(), "Execute has the choice Tempo source").toBe(1);
+  expect(await tempoControlsOf(execute.page()).getByRole("radiogroup", { name: "Tempo source", exact: true }).count(), "Execute has the choice Tempo source").toBe(1);
 }
 
 /** Checks the choice "Tempo source" in Execute: Number, Audio and VirtualDJ, and only `source` is selected. */
 async function expectSource(execute: Locator, source: Source) {
   await hasSourceChoice(execute);
-  await expectChoice(execute, "Tempo source", SOURCES, source);
+  await expectChoice(tempoControlsOf(execute.page()), "Tempo source", SOURCES, source);
 }
 
 /** The operator presses `source` in the choice "Tempo source". The choice shows it. */
 async function selectSource(desk: StartDesk, execute: Locator, source: Source) {
   await hasSourceChoice(execute);
-  await operated(desk, () => choose(execute, "Tempo source", source));
+  await operated(desk, () => choose(tempoControlsOf(execute.page()), "Tempo source", source));
   await expectSource(execute, source);
 }
 
 /** START-AUDIO-SWITCH: the switch "Start on audio beats" beside the Tempo source in Execute. It is a button that is pressed while the switch is on, and it is off at first. */
-const startOnAudio = (execute: Locator) => execute.getByRole("button", { name: "Start on audio beats", exact: true });
+const startOnAudio = (execute: Locator) => tempoControlsOf(execute.page()).getByRole("button", { name: "Start on audio beats", exact: true });
 
 /** Checks that Execute has the switch Start on audio beats, and that it is on or off. */
 async function expectStartOnAudio(execute: Locator, on: boolean) {
@@ -1273,6 +1309,57 @@ async function optionsOfButton(execute: Locator, name: string) {
 /** Ends "Cue stack options". */
 const closeOptions = (execute: Locator) => toggle(execute.getByRole("button", { name: "Cue stack options", exact: true }), false);
 
+/** The item of the cue stack `name` in the list Running. Its mark is before the name (WAIT-LOOK). */
+const runningItem = (page: Page, name: string) => page.getByRole("region", { name: "Running", exact: true }).getByRole("listitem").filter({ hasText: name });
+
+/** The buttons on the grid of Execute. */
+const gridButtons = (page: Page) => page.getByRole("region", { name: "Execute", exact: true }).getByRole("grid").getByRole("button");
+
+/** The ground of each button on the grid of Execute. */
+const groundsOf = async (page: Page) => (await coloursOf(gridButtons(page))).map(({ ground }) => ground);
+
+/** The mark of the cue stack in the item `item` of Running shows. */
+const markShows = (item: Locator) => item.evaluate((node) => getComputedStyle(node, "::before").display !== "none");
+
+/**
+ * WAIT-LOOK: the cue stack `name` of `button` waits for its beat or its bar. Its button is pressed, and each button on the grid has the ground that it had before the press, `grounds`: the button is not filled, and no other button changed.
+ * The mark in Running is not filled too, and the item says that the cue stack waits. The edges of the button and of the mark are paper in the first half of each beat (`bright`), and not in the second half.
+ */
+async function expectWaits(button: Locator, name: string, grounds: Rgba[], bright: boolean, where: string) {
+  const page = button.page();
+  const item = runningItem(page, name);
+  await expect(button).toHaveAttribute("aria-pressed", "true");
+  await expect(item).toHaveCount(1);
+  const isPaper = (colour: Rgba) => isDeepStrictEqual(colour, PAPER_FILL);
+  expect(await markShows(item), `${where}: the mark of ${name} shows in Running`).toBe(true);
+  await afterTransitions(
+    page,
+    async () => {
+      const [[own], [mark]] = [await coloursOf(button), await coloursOf(item, "::before")];
+      return { grounds: await groundsOf(page), edge: isPaper(own.edge), mark: { filled: isPaper(mark.ground), edge: isPaper(mark.edge) } };
+    },
+    `${where}: the button of ${name} is not filled, and its edge is ${bright ? "bright" : "dark"}`,
+  ).toEqual({ grounds, edge: bright, mark: { filled: false, edge: bright } });
+  expect(await item.getByText("Waits", { exact: true }).isVisible(), `${where}: Running shows that ${name} waits`).toBe(true);
+}
+
+/** WAIT-LOOK, STACK-COLOUR: the cue stack `name` of `button` runs. Its button and its mark in Running are filled with `colour`, and its item does not say that it waits. */
+async function expectFilled(button: Locator, name: string, colour: Rgba, where: string) {
+  const page = button.page();
+  const item = runningItem(page, name);
+  await expect(button).toHaveAttribute("aria-pressed", "true");
+  await expect(item).toHaveCount(1);
+  await afterTransitions(
+    page,
+    async () => {
+      const [[own], [mark]] = [await coloursOf(button), await coloursOf(item, "::before")];
+      return { button: own.ground, mark: mark.ground };
+    },
+    `${where}: the button of ${name} and its mark in Running are filled`,
+  ).toEqual({ button: colour, mark: colour });
+  await expect(item).not.toContainText("Waits");
+}
+
 /** The operator presses `start` in the choice "Start" in the options of the cue stack `name`. The choice shows it. */
 async function setStart(execute: Locator, name: string, start: Start) {
   const options = await optionsOfButton(execute, name);
@@ -1300,9 +1387,11 @@ async function setSoloGroup(execute: Locator, name: string, group: string) {
  * The time is the engine time: the test moves it on with the clock, and compares the time of the frames with the time of the beat.
  * The beat is the beat of the grid that the engine reports. With `held` it is the beat of the grid `held`, which the test marked before, and the engine must report this grid:
  * the frame is then on the beat of a grid that nothing moved in between. It gives the grid at the press: its engine time and its beat.
+ * WAIT-LOOK: while the cue stack waits, its button is not filled and its edge blinks on the beat: bright after each beat, dark before the next. The button is filled when the cue stack starts. Running shows the same.
+ * Its item in Running is as high while it waits as while it runs, so the start moves no Stop below it.
  */
 async function expectStartAt(desk: StartDesk, button: Locator, start: Start, from: Lit, to: Lit, held?: Grid): Promise<Grid> {
-  const { engine, clock, debug, output } = desk;
+  const { page, engine, clock, debug, output } = desk;
   const unit = BEATS_BETWEEN[start];
   const gridNow = async (): Promise<Grid> => {
     const t = await clock.now();
@@ -1320,6 +1409,9 @@ async function expectStartAt(desk: StartDesk, button: Locator, start: Start, fro
   expect(before % unit, `${start}: the press comes a quarter beat after a beat`).toBeLessThan(0.3);
   expect((await litAt(engine)).lit, `${start}: the output before the press`).toEqual(from);
   await expectLit(debug, from);
+  const name = (await button.innerText()).trim();
+  await afterTransitions(page, async () => (await coloursOf(button))[0].ground, `${start}: the button of ${name} is not filled before the press`).not.toEqual(PAPER_FILL);
+  const grounds = await groundsOf(page);
 
   // The tap sends the press and the release of the button. In virtual time each command runs 1 engine frame, so the engine has run them when its frame count shows it.
   const first = output().length;
@@ -1332,15 +1424,22 @@ async function expectStartAt(desk: StartDesk, button: Locator, start: Start, fro
     await clock.advance(Math.floor(ms) - moved);
     moved = Math.floor(ms);
   };
+  const itemHeight = async () => (await boxOf(runningItem(page, name))).height;
+  let waiting: number | undefined;
 
   if (start !== "Now") {
+    expect((await litAt(engine)).lit, `${start}: the output after the press`).toEqual(from);
+    await expectWaits(button, name, grounds, true, `${start}, after the press`);
+    waiting = await itemHeight();
     // Each beat before the crossing: the output stays `from`. 60 ms before the crossing it is still `from`.
     for (let beat = Math.ceil(now); beat < target; beat += 1) {
       await goTo(((beat - now) * 60_000) / bpm + 60);
       expect((await litAt(engine)).lit, `${start}: the output after beat ${beat}, before beat ${target}`).toEqual(from);
+      await expectWaits(button, name, grounds, true, `${start}, after beat ${beat}, before beat ${target}`);
     }
     await goTo(wait - 60);
     expect((await litAt(engine)).lit, `${start}: the output 60 ms before beat ${target}`).toEqual(from);
+    await expectWaits(button, name, grounds, false, `${start}, 60 ms before beat ${target}`);
   }
   await goTo(start === "Now" ? 50 : wait + 60);
   expect((await litAt(engine)).lit, `${start}: the output after the start`).toEqual(to);
@@ -1355,7 +1454,8 @@ async function expectStartAt(desk: StartDesk, button: Locator, start: Start, fro
     expect(rows[at].t, `${start}: the first frame of the cue stack is not before beat ${target}`).toBeGreaterThanOrEqual(crossing - 0.01);
     expect(rows[at].t - crossing, `${start}: the first frame of the cue stack is on beat ${target}`).toBeLessThan(FRAME_MS + 0.01);
   }
-  await expect(button).toHaveAttribute("aria-pressed", "true");
+  await expectFilled(button, name, PAPER_FILL, `${start}, after the start`);
+  if (waiting !== undefined) expect(await itemHeight(), `${start}: the item of ${name} in Running is as high after the start as before it`).toBe(waiting);
   await expectLit(debug, to);
   return { t: pressed, beat: now, bpm };
 }
@@ -1366,6 +1466,9 @@ async function expectStartAt(desk: StartDesk, button: Locator, start: Start, fro
 // Now starts at once, Beat on the next beat, and Bar on the next bar, with no frame of the cue stack before. The output stays at rest on each beat before the bar.
 // Then the operator sets Beat and Toggle on Cue stack 2, and puts both cue stacks in the solo group Front. Cue stack 1 runs. A tap on Cue stack 2 changes the output on the next beat:
 // the UV wash goes to 0 in the same frame in which the Mover gets 128. The show file keeps the Start of each button: a new engine opens it, and each button has its Start and gives the same output.
+// WAIT-LOOK (owner, 2026-12-22; product audit): while a cue stack waits for its beat or its bar, the edge of its button blinks on the beat and the button is not filled. Running shows the same with its mark, and says "Waits",
+// also in a region with 1 row and in a narrow region, and its item keeps its height at the start.
+// The button and the mark fill at the start. The blink comes from the beat of the picture, so each state has one look. A second tap while the cue stack waits cancels the start: each frame of the next bar is at rest.
 // The decision for a missing decision, which the build agent adds to DECISIONS.md:
 // (A 134) The options of a cue stack have the choice "Start" with Now, Beat and Bar, as the choice "Press" (A 35). A new button has Now. A tap on a button with Beat or Bar starts its cue stack on the next beat or bar of the tempo, and not before.
 // SOURCE-CHOICE (M29) continues with Cue stack 2 (Beat, Toggle). Execute has the choice "Tempo source" beside the field Tempo, with Number, Audio and VirtualDJ. A new desk has Number.
@@ -1401,7 +1504,7 @@ async function expectStartAt(desk: StartDesk, button: Locator, start: Start, fro
 //   1 frame or more before the next beat of the grid before it: the grid moved to the beat with change at once. Then the grid has a beat at the time of the beat with change.
 // - Cue stack 1 starts on the next beat with a pos that is a multiple of 4: pos 4 after the change of track, and pos 56 after the change of tempo. It does not start on pos 3 or pos 55.
 //   Its first DMX frame is the first frame on the beat of the grid at that pos, or on the beat of VirtualDJ, and the grid is in 35 ms of the beat of VirtualDJ.
-test("Each button has the choice Start in the options of its cue stack: Now, Beat or Bar. A tap between beats starts the cue stack at the DMX output on the next beat or bar, and not before. Execute has the choice Tempo source: while it is Audio or VirtualDJ, two taps do not move the DMX frame in which a button starts on the beat, and with Number they do. The show file keeps the Start of each button and the Tempo source. A beat of Audio moves the grid at the next wake by half of its distance to the nearest beat, also before the time 0, and a button starts in the DMX frame on the next beat of that grid. A beat of VirtualDJ changes nothing while the source is Audio. With the kicks of a song and a wrong tempo number, a button starts on the beat of the song, and a kick between beats does not move the grid. With the Tempo source VirtualDJ and the beats of a recording of VirtualDJ, the tempo of the song is the start value until 2 beats came, the tempo is the bpm of each beat and not the time between the beats, a beat with change moves the grid at once, and a button starts in the DMX frame on the beat and on the bar of pos, across a change of track and a change of tempo", { tag: ["@BUTTON-START", "@SOURCE-CHOICE", "@SOURCE-BEATS", "@AUDIO-LOCK", "@VDJ-BEATS", "@START-AUDIO-SWITCH"] }, async ({ page, engine, clock, frames, network, reopen }, testInfo) => {
+test("Each button has the choice Start in the options of its cue stack: Now, Beat or Bar. A tap between beats starts the cue stack at the DMX output on the next beat or bar, and not before. Execute has the choice Tempo source: while it is Audio or VirtualDJ, two taps do not move the DMX frame in which a button starts on the beat, and with Number they do. The show file keeps the Start of each button and the Tempo source. A beat of Audio moves the grid at the next wake by half of its distance to the nearest beat, also before the time 0, and a button starts in the DMX frame on the next beat of that grid. A beat of VirtualDJ changes nothing while the source is Audio. With the kicks of a song and a wrong tempo number, a button starts on the beat of the song, and a kick between beats does not move the grid. With the Tempo source VirtualDJ and the beats of a recording of VirtualDJ, the tempo of the song is the start value until 2 beats came, the tempo is the bpm of each beat and not the time between the beats, a beat with change moves the grid at once, and a button starts in the DMX frame on the beat and on the bar of pos, across a change of track and a change of tempo", { tag: ["@BUTTON-START", "@SOURCE-CHOICE", "@SOURCE-BEATS", "@AUDIO-LOCK", "@VDJ-BEATS", "@START-AUDIO-SWITCH", "@EXECUTE-LOOK", "@WAIT-LOOK", "@EXECUTE-FILL"] }, async ({ page, engine, clock, frames, network, reopen }, testInfo) => {
   test.slow();
   const device = await network.plug("Strip");
   const output = () => frames().filter((frame) => frame.device === device.name);
@@ -1425,8 +1528,9 @@ test("Each button has the choice Start in the options of its cue stack: Now, Bea
   await toggle(second, false);
   await expectOutput(engine, debug, REST);
 
-  // The operator types the tempo 60 in the field Tempo.
-  const tempo = execute.getByRole("spinbutton", { name: "Tempo", exact: true });
+  // The operator shows the controls of the tempo with "Tempo" and types the tempo 60 in the field Tempo.
+  await openTempo(page);
+  const tempo = tempoControlsOf(page).getByRole("spinbutton", { name: "Tempo", exact: true });
   expect(await tempo.count(), "Execute has the number field Tempo").toBe(1);
   await setField(tempo, 60);
   await expect(tempo).toHaveValue("60");
@@ -1440,9 +1544,36 @@ test("Each button has the choice Start in the options of its cue stack: Now, Bea
 
   // Each Start of Cue stack 1, with the press Hybrid: a tap starts the cue stack at the output as the Start says. After Now and Beat the next tap stops it. After Bar it keeps running.
   const desk: StartDesk = { page, engine, clock, debug, output };
+  // WAIT-LOOK: with Bar, a second tap while Cue stack 1 waits cancels the start: the button is not pressed, Running is empty, and each frame of the next bar is at rest.
+  // Running shows the wait and the start also in a region with 1 row (Beat), and in the narrow region that it has while Page options is on (Bar).
+  const pageOptions = execute.getByRole("button", { name: "Page options", exact: true });
   for (const start of STARTS) {
     await setStart(execute, "Cue stack 1", start);
-    await expectStartAt(desk, first, start, REST, UV_FULL);
+    if (start === "Bar") {
+      const place = await beatsNow(desk);
+      await toQuarterBeat(clock, place);
+      const from = output().length;
+      await operated(desk, () => toggle(first, true));
+      await expect(runningItem(page, "Cue stack 1")).toContainText("Waits");
+      await operated(desk, () => toggle(first, false));
+      await expect(runningItem(page, "Cue stack 1")).toHaveCount(0);
+      await clock.advance(Math.ceil((BEATS_BETWEEN.Bar * 60_000) / place.bpm));
+      await expectOutput(engine, debug, REST);
+      const after = output().slice(from).map((frame) => litOf(frame.channels));
+      expect(after.length, "the output sent frames after the first tap").toBeGreaterThan(0);
+      expect(after.filter((lit) => !isDeepStrictEqual(lit, REST)), "each frame from the first tap to the end of the next bar is at rest").toEqual([]);
+    }
+    const starts = async () => void (await expectStartAt(desk, first, start, REST, UV_FULL));
+    if (start === "Beat") {
+      // Without the controls of the tempo at the right edge, the row has room for Release all and Cue stack 1.
+      await toggle(tempoOf(page), false);
+      await inStrip(page, "Running", { rows: 4, columns: 0 }, starts);
+      await openTempo(page);
+    } else {
+      if (start === "Bar") await toggle(pageOptions, true);
+      await starts();
+      if (start === "Bar") await toggle(pageOptions, false);
+    }
     if (start !== "Bar") {
       await toggle(first, false);
       await expectOutput(engine, debug, REST);
@@ -1459,12 +1590,12 @@ test("Each button has the choice Start in the options of its cue stack: Now, Bea
   await setSoloGroup(execute, "Cue stack 2", "Front");
   await expectOutput(engine, debug, UV_FULL);
 
-  // A tap on Cue stack 2 a quarter beat after a beat: the UV wash stays at 255 until the next beat. On the beat the first frame that is not UV_FULL has the Mover at 128 and the UV wash at 0.
+  // A tap on Cue stack 2 a quarter beat after a beat: the UV wash stays at 255 until the next beat, and the button of Cue stack 1 stays filled. On the beat the first frame that is not UV_FULL has the Mover at 128 and the UV wash at 0.
   const grid = await expectStartAt(desk, second, "Beat", UV_FULL, MOVER_HALF);
   await expect(first).toHaveAttribute("aria-pressed", "false");
 
   // Execute has the choice "Tempo source": Number is selected. Cue stack 2 stops, and the output is at rest.
-  const tap = execute.getByRole("button", { name: "Tap", exact: true });
+  const tap = tempoControlsOf(page).getByRole("button", { name: "Tap", exact: true });
   await expectSource(execute, "Number");
   await toggle(second, false);
   await expectOutput(engine, debug, REST);
@@ -1525,6 +1656,7 @@ test("Each button has the choice Start in the options of its cue stack: Now, Bea
   await closeOptions(execute);
 
   // The show file keeps the Tempo source: Audio. The tempo is 60. It keeps the switch Start on audio beats: on.
+  await openTempo(page);
   await expectSource(execute, "Audio");
   await expectStartOnAudio(execute, true);
   await afterEngine(async () => (await query(AGAIN)).state.clock.bpm).toBe(60);
@@ -1806,7 +1938,8 @@ async function expectGrid(grid: Locator, columns: number, rows: number) {
 // column or row, and as a control that fills the last column or row from the cell before. The desk refuses each of them. After the operator moves the control, the step works.
 // The operator saves the show with "Save as…" and a new engine opens it: Page 1 and Page 3 have 8 by 8, Page 2 has 12 by 8, and a press on column 12, row 8 of Page 2 plays
 // Cue stack 1 at the DMX output. Only a page of 8 by 8 mirrors the MIDI controller one to one (FR9.3, DP9.3, APC-MINI): the hardware behaviour is not a part of this test.
-test("Page options in Execute give the page that shows 4 to 12 columns and 4 to 12 rows, 8 by 8 at first: the desk refuses a step past a limit and a step that cuts a control, and a cue stack in a new column plays at the DMX output after save and open", { tag: ["@PAGE-SIZE"] }, async ({ page, engine, network, reopen }, testInfo) => {
+// EXECUTE-FILL: with 3 pages, a second press at the place of a tool turns it off and no other tool on, also when the region at the right edge makes Execute narrower.
+test("Page options in Execute give the page that shows 4 to 12 columns and 4 to 12 rows, 8 by 8 at first: the desk refuses a step past a limit and a step that cuts a control, and a cue stack in a new column plays at the DMX output after save and open", { tag: ["@PAGE-SIZE", "@EXECUTE-LOOK", "@EXECUTE-FILL"] }, async ({ page, engine, network, reopen }, testInfo) => {
   const device = await network.plug("Strip");
   await page.goto(`/?engine=ws://${engine}/api`);
   await expect(page.getByTestId("status")).toHaveText("connected");
@@ -1987,6 +2120,8 @@ test("Page options in Execute give the page that shows 4 to 12 columns and 4 to 
   await expectGrid(grid, 8, 8);
   await showPage(pages, "Page 2");
   await expectGrid(grid, 12, 8);
+  await expectSecondPressEnds(execute, "with 3 pages");
+  await sends(UV_FULL);
 
   // The operator saves the show with "Save as…". The desk opens a copy of the file in a new engine. The output is at rest, and Cue stack 1 does not run.
   const saved = testInfo.outputPath("page-size.bossylights");
@@ -2293,7 +2428,7 @@ const OFFSETS: OffsetRow[] = [
 // The operator saves the show with "Save as…", and a new engine opens it: the field shows 137, the tempo is 60 and the source is Audio. Audio sends 5 kicks and then none, as before: the grid, and the DMX frame in which Cue stack 1 starts, are 137 ms later than the grid with no offset.
 // The decision for a missing decision, which the test agent adds to DECISIONS.md:
 // (A 153) The field "Beat offset" is a number field as the field "Tempo" (A 131): a whole number of ms from -200 to 200, 0 at first. A number outside the range, or with a fraction, takes the nearest whole number inside the range.
-test("Execute has the field Beat offset beside the Tempo source, from -200 ms to 200 ms with the start value 0: a positive value moves the grid of the source Audio later at once, also in a break with no kick, the tempo stays, a button with Start Beat starts in the DMX frame on the next beat of the moved grid, also when the operator types the offset while it waits, and the show file keeps the offset", { tag: ["@BEAT-OFFSET", "@START-AUDIO-SWITCH"] }, async ({ page, engine, clock, frames, network, reopen }, testInfo) => {
+test("Execute has the field Beat offset beside the Tempo source, from -200 ms to 200 ms with the start value 0: a positive value moves the grid of the source Audio later at once, also in a break with no kick, the tempo stays, a button with Start Beat starts in the DMX frame on the next beat of the moved grid, also when the operator types the offset while it waits, and the show file keeps the offset", { tag: ["@BEAT-OFFSET", "@START-AUDIO-SWITCH", "@EXECUTE-LOOK", "@EXECUTE-FILL"] }, async ({ page, engine, clock, frames, network, reopen }, testInfo) => {
   const device = await network.plug("Strip");
   const output = () => frames().filter((frame) => frame.device === device.name);
   await page.goto(`/?engine=ws://${engine}/api`);
@@ -2313,17 +2448,18 @@ test("Execute has the field Beat offset beside the Tempo source, from -200 ms to
 
   // The tempo is 60, and the source is Audio.
   const desk: StartDesk = { page, engine, clock, debug, output };
-  const tempo = execute.getByRole("spinbutton", { name: "Tempo", exact: true });
+  await openTempo(page);
+  const tempo = tempoControlsOf(page).getByRole("spinbutton", { name: "Tempo", exact: true });
   await setField(tempo, 60);
   await afterEngine(async () => (await query(engine)).state.clock.bpm).toBe(60);
   await selectSource(desk, execute, "Audio");
-  const tap = execute.getByRole("button", { name: "Tap", exact: true });
+  const tap = tempoControlsOf(page).getByRole("button", { name: "Tap", exact: true });
 
   // START-AUDIO-SWITCH: the operator turns on the switch Start on audio beats: with it off, Cue stack 1 would start at once while the source is Audio. The show file keeps the switch.
   await turnOnStartOnAudio(desk, execute);
 
   // Execute has the field Beat offset: its start value is 0, and it has the range from -200 to 200.
-  const offset = execute.getByRole("spinbutton", { name: "Beat offset", exact: true });
+  const offset = tempoControlsOf(page).getByRole("spinbutton", { name: "Beat offset", exact: true });
   expect(await offset.count(), "Execute has the field Beat offset").toBe(1);
   await expect(offset).toHaveValue("0");
   await expect(offset).toHaveAttribute("min", "-200");
@@ -2387,6 +2523,7 @@ test("Execute has the field Beat offset beside the Tempo source, from -200 ms to
   await expect(stack).toHaveAttribute("aria-pressed", "false");
 
   // The show file keeps the Beat offset 137, the source Audio, the tempo 60 and the Start Beat of Cue stack 1.
+  await openTempo(page);
   await expect(offset).toHaveValue("137");
   await expectSource(execute, "Audio");
   await expectStartOnAudio(execute, true);
@@ -2401,4 +2538,270 @@ test("Execute has the field Beat offset beside the Tempo source, from -200 ms to
   await expectStartOnBeat(opened, stack, lastAgain - LAST_LEAD + 137);
   await toggle(stack, false);
   await expectOutput(AGAIN, debugAgain, REST);
+});
+
+/** The list "Colour" in the Cue stack options: the colour of Cue 1, or one of these names. */
+const FROM_CUE = "From Cue 1";
+const COLOURS = ["Red", "Orange", "Yellow", "Green", "Cyan", "Blue", "Violet", "Pink", "White"];
+const RED_FILL: Rgba = [255, 0, 0, 255];
+const BLUE_FILL: Rgba = [0, 0, 255, 255];
+
+/** The list "Colour" in the options of a cue stack. Its name starts with "Colour" and ends with the colour that it shows. A list that is not there fails the test at once. */
+async function colourList(options: Locator) {
+  const list = options.getByRole("combobox", { name: /^Colour\b/ });
+  expect(await list.count(), "the options of the cue stack have the list Colour").toBe(1);
+  return list;
+}
+
+/** The operator picks `name` in the list "Colour" in the options of a cue stack. The list shows it. */
+async function pickColour(options: Locator, name: string) {
+  const list = await colourList(options);
+  await list.click();
+  await expect(options.getByRole("option")).toHaveText([FROM_CUE, ...COLOURS]);
+  await options.getByRole("option", { name, exact: true }).click();
+  await expect(options.getByRole("option")).toHaveCount(0);
+  await expect(list).toContainText(name);
+}
+
+/** STACK-COLOUR: the button of a cue stack that is off has the ground of each button that is off, as `Move`, and an edge in the colour of its cue stack. It gives the edge. */
+async function edgeOff(button: Locator, where: string): Promise<Rgba> {
+  const page = button.page();
+  await expect(button).toHaveAttribute("aria-pressed", "false");
+  const [move] = await coloursOf(page.getByRole("region", { name: "Execute", exact: true }).getByRole("button", { name: "Move", exact: true }));
+  await afterTransitions(page, async () => (await coloursOf(button))[0].ground, `${where}: the button is not filled`).toEqual(move.ground);
+  return (await coloursOf(button))[0].edge;
+}
+
+/** The edge is blue: the desk can mix blue with white, because blue is dark on the ground of the desk. Its blue part is full and at least 2 times each other part. */
+function expectBlueEdge([red, green, blue, alpha]: Rgba, where: string) {
+  expect({ blue, alpha }, `${where}: the edge is blue`).toEqual({ blue: 255, alpha: 255 });
+  expect(Math.max(red, green) * 2, `${where}: the edge is blue`).toBeLessThanOrEqual(blue);
+}
+
+/** The tools of Execute. They are in one line above the grid (EXECUTE-FILL). */
+const EXECUTE_TOOLS = ["Move", "Cue stack options", "Page options", "Remove", "Used by"];
+/** The least height of a part that the operator presses, in px: the target of the kit. */
+const TARGET = 44;
+
+/** The least height of the track of a fader in a cell of 1 by 1, in px, while Cue stack options is on: its height before the rows shared the free space. The owner asks that each target stays at least as large. */
+const TRACK = 46;
+
+/** The box of each cell of the grid in the window, row by row. */
+const cellBoxes = (grid: Locator) =>
+  grid.getByRole("gridcell").evaluateAll((cells) => cells.map((cell) => {
+    const { x, y, width, height } = cell.getBoundingClientRect();
+    return { x, y, width, height };
+  }));
+
+/**
+ * EXECUTE-FILL: the operator sees the whole page of Execute, and nothing scrolls: each cell shows in full in the view and in the window, and a press on the centre of a cell hits it.
+ * The 5 tools and Tempo are in one line above row 1, and each of them is a full target. It gives the boxes of the cells, row by row.
+ */
+async function expectWholePage(execute: Locator, where: string) {
+  const grid = execute.getByRole("grid");
+  const faults = await grid.evaluate((grid) => {
+    const SLACK = 1;
+    const view = grid.closest("[data-view]")!;
+    const pane = view.getBoundingClientRect();
+    const faults: string[] = [];
+    for (let part: Element = grid; view.contains(part); part = part.parentElement!)
+      if (/auto|scroll/.test(getComputedStyle(part).overflowY) && part.scrollHeight > part.clientHeight + SLACK) faults.push(`${part.classList[0]} scrolls`);
+    for (const cell of grid.querySelectorAll('[role="gridcell"]')) {
+      const { left, top, right, bottom } = cell.getBoundingClientRect();
+      const shows = left >= pane.left - SLACK && right <= Math.min(pane.right, window.innerWidth) + SLACK && top >= pane.top - SLACK && bottom <= Math.min(pane.bottom, window.innerHeight) + SLACK;
+      if (!shows || !cell.contains(document.elementFromPoint((left + right) / 2, (top + bottom) / 2))) faults.push(`${cell.getAttribute("aria-label")} does not show in full`);
+    }
+    return faults;
+  });
+  expect(faults, `${where}: each cell of the page shows in full with no scroll`).toEqual([]);
+  const cells = await cellBoxes(grid);
+  const tools = await Promise.all([...EXECUTE_TOOLS.map((name) => execute.getByRole("button", { name, exact: true })), tempoOf(execute.page())].map(boxOf));
+  const [tops, ends] = [tools.map(({ y }) => y), tools.map(({ y, height }) => y + height)];
+  expect(Math.max(...tops), `${where}: the 5 tools and Tempo are in one line`).toBeLessThan(Math.min(...ends));
+  expect(Math.max(...ends), `${where}: the tools are above row 1`).toBeLessThanOrEqual(cells[0].y);
+  expect(Math.min(...tools.map(({ height }) => height)), `${where}: each tool is a full target`).toBeGreaterThanOrEqual(TARGET);
+  return cells;
+}
+
+/**
+ * EXECUTE-FILL: the operator presses each tool of Execute two times at the same place of the window. The first press turns it on, and the second press turns it off and no other tool on.
+ * So the tool stays under the finger, also when the region at the right edge shows its options and makes Execute narrower.
+ */
+async function expectSecondPressEnds(execute: Locator, where: string) {
+  const page = execute.page();
+  const tools = [...EXECUTE_TOOLS.map((name) => execute.getByRole("button", { name, exact: true })), tempoOf(page)];
+  for (const [at, tool] of tools.entries()) {
+    const name = EXECUTE_TOOLS[at] ?? "Tempo";
+    const { x, y, width, height } = await boxOf(tool);
+    for (const on of [true, false]) {
+      await page.mouse.click(x + width / 2, y + height / 2);
+      const pressed = await Promise.all(tools.map((each) => each.getAttribute("aria-pressed")));
+      expect(pressed, `${where}: the ${on ? "first" : "second"} press at the place of ${name} turns ${on ? "only it on" : "it off, and no other tool on"}`).toEqual(tools.map((_, each) => String(on && each === at)));
+    }
+  }
+}
+
+// STACK-COLOUR (owner, 2026-12-22; product audit): a cue stack has a colour. Its first value comes from the colour in Cue 1, so the operator does nothing.
+// The operator records the Mover at full with Red 100% as Cue stack 1. It runs: its button and its mark in Running are filled with red, and the output sends the red of the cue. Off, its button has a red edge.
+// Then the operator records the UV wash at full as Cue stack 2. It has no colour in Cue 1: its button is filled with paper, as before.
+// In the options of Cue stack 2 the list Colour shows From Cue 1. The operator picks each colour, one after the other: each one fills the button with a colour of its own, the text on it is easy to read, and the output keeps the UV wash at full.
+// With From Cue 1 the button is paper again. With Blue the button, the mark in Running and the fader of the cue stack are blue.
+// EXECUTE-FILL (owner, 2026-12-22; product audit): the cells of the page share the free space of the view. All 8 rows show with no scroll in the layout Show, also with the region at the right edge open, and the tools are in one line above them.
+// The operator moves Cue stack 1 to row 8 and presses it there: the output sends the red of the cue. The controls of the tempo, the list "Control in this cell" and the list of Used by show in the region at the right edge and cover no cell. A second press at the place of a tool turns it off. In a larger window each cell is larger.
+// The operator saves the show with "Save as…". The file has only the colour that the operator picked, so Cue stack 1 is in it as in a show from before this item. A new engine opens it: Cue stack 1 is red and Cue stack 2 is blue, and each press gives the same output, also the press in row 8.
+test("A cue stack has the colour of its Cue 1: its button has an edge in this colour while it is off, and the button, the mark in Running and the fader are filled with it while it runs. The Cue stack options can change the colour, the text on each colour is easy to read, the DMX output stays, and the show file keeps the colour. All 8 rows of the page show with no scroll, a press on the cue stack in row 8 plays it at the DMX output, and the controls of the tempo cover no cell", { tag: ["@EXECUTE-LOOK", "@STACK-COLOUR", "@EXECUTE-FILL"] }, async ({ page, engine, network, reopen }, testInfo) => {
+  const device = await network.plug("Strip");
+  await page.goto(`/?engine=ws://${engine}/api`);
+  await expect(page.getByTestId("status")).toHaveText("connected");
+
+  // The output of OUT-DDP in debug mode. The output is at rest.
+  expect(await send(engine, { SetOutput: { output: OUTPUT, kind: { Ddp: { address: device.address, color: "Rgbw" } }, universes: { first: 1, count: 1 }, rate: "60" } })).toBe("Accepted");
+  const debug = await debugOf(page, device.address);
+  await expectOutput(engine, debug, REST);
+
+  // Record the Mover at full with Red 100%: Cue stack 1 runs, and its button and its mark in Running are filled with red. Stop it: the output is at rest, and the button has a red edge. Press it: it is filled with red again.
+  const execute = page.getByRole("region", { name: "Execute", exact: true });
+  const grid = execute.getByRole("grid");
+  const first = cellOf(grid, 1, 1).getByRole("button", { name: named("Cue stack 1") });
+  await recordCue(page, engine, debug, "Mover", 100, MOVER_FULL, MOVER_RED);
+  await expectFilled(first, "Cue stack 1", RED_FILL, "after Record");
+  await expectOutput(engine, debug, MOVER_RED);
+  await toggle(first, false);
+  await expectOutput(engine, debug, REST);
+  expect(await edgeOff(first, "Cue stack 1 is off"), "the button of Cue stack 1 has a red edge").toEqual(RED_FILL);
+  await toggle(first, true);
+  await expectFilled(first, "Cue stack 1", RED_FILL, "after a press on the button");
+  await expectOutput(engine, debug, MOVER_RED);
+  await toggle(first, false);
+  await expectOutput(engine, debug, REST);
+
+  // Record the UV wash at full: Cue 1 of Cue stack 2 has no colour, so its button and its mark in Running are filled with paper.
+  const second = cellOf(grid, 2, 1).getByRole("button", { name: named("Cue stack 2") });
+  await recordCue(page, engine, debug, "UV wash", 100, UV_FULL);
+  await expectFilled(second, "Cue stack 2", PAPER_FILL, "with no colour in Cue 1");
+  await expectOutput(engine, debug, UV_FULL);
+
+  // The list Colour in the options of Cue stack 2 shows From Cue 1. Pick each colour: the button has a colour of its own for each, the check of the layout reads the text on it, and the output does not change.
+  const options = await optionsOfButton(execute, "Cue stack 2");
+  await expect(await colourList(options)).toContainText(FROM_CUE);
+  const fills = [PAPER_FILL];
+  for (const name of COLOURS) {
+    await pickColour(options, name);
+    await afterTransitions(page, async () => (await coloursOf(second))[0].ground, `the button changes with the colour ${name}`).not.toEqual(fills.at(-1));
+    fills.push((await coloursOf(second))[0].ground);
+    await checkLayout(page, `the colour ${name}`);
+    await expectHeld(engine, UV_FULL);
+  }
+  expect(new Set(fills.map(String)).size, "each colour of the list fills the button with a colour of its own").toBe(fills.length);
+
+  // From Cue 1 gives paper again, and Blue gives blue.
+  await pickColour(options, FROM_CUE);
+  await expectFilled(second, "Cue stack 2", PAPER_FILL, "with From Cue 1 again");
+  await pickColour(options, "Blue");
+  await expectFilled(second, "Cue stack 2", BLUE_FILL, "with Blue");
+  await expectHeld(engine, UV_FULL);
+
+  // Set Playback to Fader while Cue stack 2 runs: the fader is at 100%, its track is filled with blue and has a blue edge. Set it back to Button.
+  await choose(options, "Playback", "Fader");
+  const fader = cellOf(grid, 2, 1).getByRole("slider", { name: "Cue stack 2", exact: true });
+  await expect(fader).toHaveAttribute("aria-valuenow", "100");
+  await afterTransitions(page, async () => (await coloursOf(fader.locator(".k-fader-fill")))[0].ground, "the fader is filled with blue").toEqual(BLUE_FILL);
+  const track = (await coloursOf(fader))[0].edge;
+  expectBlueEdge(track, "the track of the fader");
+  expect((await boxOf(fader)).height, "EXECUTE-FILL: the track of a fader in 1 cell is at least as high as before").toBeGreaterThanOrEqual(TRACK);
+  await checkLayout(page, "the fader in blue");
+  await expectHeld(engine, UV_FULL);
+  await choose(options, "Playback", "Button");
+  await expectFilled(second, "Cue stack 2", BLUE_FILL, "as a button again");
+  await closeOptions(execute);
+  await expectOutput(engine, debug, UV_FULL);
+
+  // Stop Cue stack 2: the output is at rest, and its button has the same blue edge as the track of the fader.
+  await toggle(second, false);
+  await expectOutput(engine, debug, REST);
+  expect(await edgeOff(second, "Cue stack 2 is off"), "the button of Cue stack 2 has the edge of the track of its fader").toEqual(track);
+
+  // EXECUTE-FILL: all 8 rows show with no scroll, and the tools are in one line above them. It is the same with Cue stack options on: the region at the right edge makes Execute narrower.
+  const cells = await expectWholePage(execute, "with no tool on");
+  await toggle(execute.getByRole("button", { name: "Cue stack options", exact: true }), true);
+  await expectWholePage(execute, "with Cue stack options on");
+  await closeOptions(execute);
+  expect((await boxOf(first)).height, "the button of a cue stack is a full target").toBeGreaterThanOrEqual(TARGET);
+
+  // The operator moves Cue stack 1 to column 1, row 8, and presses it there. Nothing scrolls before a press. The output is at rest before the press and sends the red of the cue after it. A second press stops the cue stack.
+  const corner = cellOf(grid, 1, 8);
+  const lowest = corner.getByRole("button", { name: named("Cue stack 1") });
+  const move = execute.getByRole("button", { name: "Move", exact: true });
+  await toggle(move, true);
+  await pressInPlace(first);
+  await expect(cellOf(grid, 1, 1)).toHaveAttribute("aria-selected", "true");
+  await pressInPlace(corner);
+  await expect(lowest).toHaveCount(1);
+  await expect(move).toHaveAttribute("aria-pressed", "false");
+  await expectOutput(engine, debug, REST);
+  await pressInPlace(corner);
+  await expectFilled(lowest, "Cue stack 1", RED_FILL, "in row 8");
+  await expectOutput(engine, debug, MOVER_RED);
+  await pressInPlace(corner);
+  await expect(lowest).toHaveAttribute("aria-pressed", "false");
+  await expectOutput(engine, debug, REST);
+
+  // Tempo shows the tempo in charge. A press on it shows the controls of the tempo, a press on a free cell in row 8 shows the list "Control in this cell", and Used by shows the cues that refer to a cue stack.
+  // Each of them shows in the region at the right edge, because options never open on the grid (rule 6 of the desk, DECISIONS.md): each cell still shows in full and takes its press. The next press closes them, and each cell has its place again. The output does not change.
+  await expect(tempoOf(page)).toHaveAccessibleName(new RegExp(`^Tempo\\W*${Math.round((await query(engine)).state.clock.bpm)}$`));
+  const usedBy = execute.getByRole("button", { name: "Used by", exact: true });
+  for (const { what, panel, opens, closes } of [
+    { what: "the controls of the tempo", panel: tempoControlsOf(page), opens: [tempoOf(page)], closes: tempoOf(page) },
+    { what: "the list Control in this cell", panel: cellControlsOf(page), opens: [cellOf(grid, 2, 8)], closes: cellOf(grid, 2, 8) },
+    { what: "the list of Used by", panel: page.getByRole("region", { name: "Used by Cue stack 2", exact: true }), opens: [usedBy, second], closes: usedBy },
+  ]) {
+    await expect(panel, `${what}: closed before the press`).toBeHidden();
+    for (const press of opens) await pressInPlace(press);
+    await expect(panel, `${what}: open after the press`).toBeVisible();
+    await expectWholePage(execute, `with ${what}`);
+    expect(await page.getByTestId("options-edge").filter({ has: panel }).count(), `${what}: in the region at the right edge`).toBe(1);
+    await checkLayout(page, what);
+    await pressInPlace(closes);
+    await expect(panel, `${what}: closed after the next press`).toBeHidden();
+    expect(await cellBoxes(grid), `${what}: each cell has its place again`).toEqual(cells);
+  }
+  await expectSecondPressEnds(execute, "with 1 page");
+  await expectOutput(engine, debug, REST);
+
+  // In a larger window each cell is wider and higher, and all rows show with no scroll. Then the window has its first size again.
+  const small = page.viewportSize()!;
+  await page.setViewportSize({ width: 1600, height: 1000 });
+  const large = await expectWholePage(execute, "in a larger window");
+  expect(large.every(({ width, height }, at) => width > cells[at].width && height > cells[at].height), "each cell is wider and higher in a larger window").toBe(true);
+  await checkLayout(page, "a larger window");
+  await page.setViewportSize(small);
+
+  // The operator saves the show with "Save as…". The show file has one colour: the Blue that the operator picked for Cue stack 2.
+  const saved = testInfo.outputPath("stack-colour.bossylights");
+  await saveAs(page, saved);
+  expect((JSON.parse(readFileSync(saved, "utf8")) as { colours?: unknown }).colours, "the show file has the colour that the operator picked, and no other").toEqual([{ look: 2, colour: { red: 0, green: 0, blue: 65535 } }]);
+
+  // The desk opens a copy of the show file in a new engine. The output is at rest. Cue stack 1 has a red edge, as a cue stack of a show from before this item, and Cue stack 2 has the blue edge.
+  const copy = testInfo.outputPath("reopened-stack-colour.bossylights");
+  copyFileSync(saved, copy);
+  const { engine: AGAIN } = await reopen(copy);
+  await page.goto(`/?engine=ws://${AGAIN}/api`);
+  await expect(page.getByTestId("status")).toHaveText("connected");
+  const debugAgain = await debugOf(page, device.address);
+  await expectOutput(AGAIN, debugAgain, REST);
+  expect(await edgeOff(lowest, "Cue stack 1 after the open"), "the button of Cue stack 1 has a red edge").toEqual(RED_FILL);
+  expect(await edgeOff(second, "Cue stack 2 after the open"), "the button of Cue stack 2 has the blue edge").toEqual(track);
+  await expect(await colourList(await optionsOfButton(execute, "Cue stack 1"))).toContainText(FROM_CUE);
+  await closeOptions(execute);
+  await expect(await colourList(await optionsOfButton(execute, "Cue stack 2"))).toContainText("Blue");
+  await closeOptions(execute);
+
+  // Each press gives the same output and the same colour as before the save. Cue stack 1 is in row 8.
+  for (const [button, name, fill, lit] of [[lowest, "Cue stack 1", RED_FILL, MOVER_RED], [second, "Cue stack 2", BLUE_FILL, UV_FULL]] as const) {
+    await toggle(button, true);
+    await expectFilled(button, name, fill, "after the open");
+    await expectOutput(AGAIN, debugAgain, lit);
+    await toggle(button, false);
+    await expectOutput(AGAIN, debugAgain, REST);
+  }
 });

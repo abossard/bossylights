@@ -4,10 +4,10 @@ import type { Engine } from "./engine";
 import type { Button as Placed, ChaseOrder, Command, GridCell, HeldPress, Play, PlayId, Playback, Press, PriorityLevel, Reading, Reply, Speed, StackTiming, When } from "./engine-api";
 import { commandError, inputTarget, masterLevel, masterName, masterPercent, Unread } from "./PlaybackControls";
 import { cellName, fixturesOf, percentOf, sameCell, secondsFault, sizeFault, usedBy, wordOf } from "./Programmer";
-import { loadPart, type ExecuteControl, type PageSize } from "./picture";
+import { loadPart, type ExecuteControl, type LookColour, type PageSize } from "./picture";
 import { Steps } from "./Arrange";
 import type { Axis } from "./layouts";
-import { Button, Fader, Field, named, offWith, Picker, XY } from "./kit/index";
+import { Button, Fader, Field, named, offWith, ownLook, Picker, XY, type OwnColour } from "./kit/index";
 import { ENGINE_GONE } from "./kit/situations";
 
 /** The size of a new page, and of a page that the desk has not reported: 8 columns and 8 rows (A 149). */
@@ -43,7 +43,29 @@ const ORDERS: Record<ChaseOrder, string> = { Loop: "Loop", OneTime: "One time", 
 /** The setting "Speed" in the options of a cue stack (A 132): Half, Normal and Double, in this order. */
 const SPEEDS: Speed[] = ["Half", "Normal", "Double"];
 
-/** Why the desk refuses a change of the layout while Lock is on (A 36). */
+/** The first setting of "Colour" in the options of a cue stack: the colour comes from its Cue 1 (A 242). */
+const FROM_CUE = "From Cue 1";
+
+/** The colours of the setting "Colour" in the options of a cue stack (A 242), each part from 0 to 65535. */
+const COLOURS: Record<string, OwnColour> = {
+  Red: { red: 65535, green: 0, blue: 0 },
+  Orange: { red: 65535, green: 32768, blue: 0 },
+  Yellow: { red: 65535, green: 65535, blue: 0 },
+  Green: { red: 0, green: 65535, blue: 0 },
+  Cyan: { red: 0, green: 65535, blue: 65535 },
+  Blue: { red: 0, green: 0, blue: 65535 },
+  Violet: { red: 32768, green: 0, blue: 65535 },
+  Pink: { red: 65535, green: 26214, blue: 45875 },
+  White: { red: 65535, green: 65535, blue: 65535 },
+};
+
+/** The name of the colour of a cue stack in the setting "Colour": empty for a colour that is not in the list. */
+const colourName = (own: LookColour | undefined): string => {
+  if (own?.set !== true) return FROM_CUE;
+  return Object.keys(COLOURS).find((name) => COLOURS[name]?.red === own.colour.red && COLOURS[name].green === own.colour.green && COLOURS[name].blue === own.colour.blue) ?? "";
+};
+
+/** Why the desk refuses a change of the layout or the removal of a cue stack while Lock is on (A 36). */
 const LOCKED = "Execute is locked.";
 
 /** Why the desk refuses a cue that refers to a cue stack when the references make a loop (A 61). */
@@ -60,10 +82,25 @@ const inUseBy = (reply: Reply | undefined): number | undefined =>
 /** A play runs until it stops: a play in its Fade out is stopped for the operator (A 40). */
 export const runsNow = (play: Play): boolean => !(typeof play.state === "object" && "FadingOut" in play.state);
 
+/** A cue stack waits when each of its plays that run waits for its beat or its bar (A 134): no value of it is in the output. */
+const waitsNow = (plays: Play[]): boolean => {
+  const running = plays.filter(runsNow);
+  return running.length > 0 && running.every((play) => typeof play.state === "object" && "Waiting" in play.state);
+};
+
+/**
+ * The blink of a cue stack with the plays `plays` at `beat` of the tempo, as an LED of a controller: `undefined` while it does not wait. While it waits, its edge shows (true) in the first half of each beat,
+ * and not (false) in the second half. The beat can be negative.
+ */
+export const blinkOf = (plays: Play[], beat: number): boolean | undefined => (waitsNow(plays) ? beat - Math.floor(beat) < 0.5 : undefined);
+
+/** The colour of a text that lies on the button of a cue stack while it is filled with its own colour `own`. A button with a fill of paper has ink (A 242, A 243). */
+const fillText = (own: LookColour | undefined) => (own === undefined ? {} : { "--fill-text": ownLook(own.colour).text });
+
 /** The name of a page of Execute, for example "Page 2". */
 const pageName = (page: number): string => `Page ${page}`;
 
-/** Why the desk refuses a move or a size of a button (A 33), a size of a page (A 149), a change while Lock is on (A 36), or another refusal. */
+/** Why the desk refuses a move or a size of a button (A 33), a size of a page (A 149), a change or a removal while Lock is on (A 36), or another refusal. */
 const layoutError = (reply: Reply | undefined): string | undefined => {
   const reason = typeof reply === "object" && "Refused" in reply ? reply.Refused.reason : undefined;
   if (reason === "Locked") return LOCKED;
@@ -88,14 +125,14 @@ const fills = (button: Placed, cell: GridCell): boolean =>
  * and the engine starts, sets or stops the cue stack. After a move, the fader shows the level that it sent until the first picture after the reply,
  * so a fast next move starts from it. While Move, Cue stack options or Remove is on, a move does not change the level: the press on its cell selects the cue stack.
  */
-function StackFader(props: { engine: Engine; session: Accessor<symbol | undefined>; look: number; name: string; level: number; selects: boolean; send: (commands: Command[]) => Promise<(Reply | undefined)[]> }) {
+function StackFader(props: { engine: Engine; session: Accessor<symbol | undefined>; look: number; name: string; own: OwnColour | undefined; level: number; selects: boolean; send: (commands: Command[]) => Promise<(Reply | undefined)[]> }) {
   const level = inputTarget<number>(props);
   const change = (percent: number) => {
     if (props.selects) return;
     const settle = level.expect(percent);
     void props.send([{ SetFader: { look: props.look, level: masterLevel(percent) } }]).then(([reply]) => settle(commandError(reply) === undefined));
   };
-  return <Fader label={props.name} most={100} value={level.read(masterPercent(props.level))} off={props.engine.ready() ? undefined : ENGINE_GONE} onChange={change} />;
+  return <Fader label={props.name} own={props.own} most={100} value={level.read(masterPercent(props.level))} off={props.engine.ready() ? undefined : ENGINE_GONE} onChange={change} />;
 }
 
 /**
@@ -130,7 +167,7 @@ function CueText(props: Cue) {
   );
 }
 
-/** The groups "Active cue" and "Next cue" of a row of Go and Back, on one line: the next cue only when Go starts a cue (A 58, A 146). */
+/** The groups "Active cue" and "Next cue" of a row of Go and Back, on one line: the next cue only when Go starts a cue (A 58, A 146). In the row of the cue stack of a button, the line lies on the lower part of the button (A 243). */
 function CueLine(props: { active: Cue; next: Cue | undefined }) {
   return (
     <div class="execute-cues">
@@ -157,9 +194,6 @@ type Tool = "arrange" | "move" | "options" | "page" | "remove" | "usedBy";
 /** The tool that is on, with the look of the selected button when it has one. Only one tool is on at a time, Arrange too. The desk keeps it, so that it stays on in each layout. */
 export type Mode = { tool: Tool; look?: number };
 
-/** Whether the tool that is on has options: the desk shows its region at the right edge then (A 80). */
-export const hasOptions = (mode: Mode | undefined): boolean => mode?.tool === "options" || mode?.tool === "page";
-
 /** The colour of the edge of the desk while the tool is on: red for Remove, paper for each other tool, and none with no tool on (A 108). */
 export const edgeOf = (mode: Mode | undefined): "paper" | "danger" | undefined => (mode === undefined ? undefined : mode.tool === "remove" ? "danger" : "paper");
 
@@ -169,8 +203,10 @@ type OptionField = "name" | "columns" | "rows" | "fadeOut" | "soloGroup" | `fade
 /**
  * Execute: pages of a grid, 8 columns and 8 rows at first, with the button of each cue stack in its cell. The tabs "Page" show one page at a time,
  * and "Add page" adds an empty page after the last page and shows it (A 32). A cue stack keeps its output on each page.
+ * The tools and the pages are in one line at the top. The tools are first and keep their width, so a second press at the same place turns a tool off, also when the region at the right edge opens and Execute gets narrower.
+ * The columns and the rows of the page share the rest of the view, so a cell grows with the display. When a row has less than 58 px, the grid scrolls. A refusal lies over the last row and takes no press (A 243).
  * A button fills its cell and the cells to its right and below it, as its size in columns and rows gives (A 33).
- * The button is pressed while its cue stack runs. A cue stack in its Fade out is stopped (A 40). Its setting "Press" gives what a press does: Hybrid, Toggle or Flash (A 35).
+ * The button is pressed while its cue stack runs, and filled. While the cue stack waits for its beat or its bar, the button is not filled and its edge blinks on the beat. A cue stack in its Fade out is stopped (A 40). Its setting "Press" gives what a press does: Hybrid, Toggle or Flash (A 35).
  * The setting "Held press" of the button applies to a Flash press and to a long Hybrid press: At once or Fade times (A 42).
  * The setting "Start" of the button gives when a press that starts the cue stack plays it: Now, or on the next beat or bar of the tempo. A new button has Now (A 134).
  * The button sends only the press and the release to the engine. The engine starts or stops the cue stack with these settings,
@@ -182,7 +218,7 @@ type OptionField = "name" | "columns" | "rows" | "fadeOut" | "soloGroup" | `fade
  * While Move is pressed, a press on a button selects its cell and does not start or stop its cue stack. A press on a tab shows that page,
  * and Move stays on. A press on a free cell then moves the button there, and Move ends (A 34).
  * While Cue stack options is pressed, a press on a button opens the options of its cue stack and does not start or stop it.
- * The options open in the region at the right edge of the desk, in the element `optionsIn`, and not on the grid (A 70, A 80).
+ * The options open in the region at the right edge of the desk, in the element `optionsIn`, and not on the grid (A 70, A 80). So do the controls of the tempo, the list "Control in this cell" and the Used by list (A 243). `needsOptions` tells the desk when Execute uses this region.
  * The options set the priority level of the cue stack, its setting "Press" and its choice "Playback".
  * They also set the size of its button, its Fade out (A 40) and its solo group (A 48). When a cue stack of a solo group starts, each other cue stack of the group stops with its Fade out.
  * After "Rows", the options show one group for each cue: "Cue 1", "Cue 2" and more. Each group sets the Fade in (A 39), the Hold (A 49) and the Note of its cue (A 57).
@@ -194,13 +230,17 @@ type OptionField = "name" | "columns" | "rows" | "fadeOut" | "soloGroup" | `fade
  * The setting "Timing" gives Chase timing or Cue timing (A 54). A new cue stack has Chase timing.
  * With Cue timing, the cell of the cue stack also has "Go" and "Back": Go starts the next cue and Back the cue before (A 55, A 56).
  * Go starts a cue stack that is stopped with Cue 1. Back does nothing then.
+ * Go is filled and has two thirds of the width, so a small miss does not press Back. On a button of more rows, the name keeps its height, and Go and Back take the rest (A 244).
  * While the cue stack runs, the cell also has the group "Active cue" with the cue that the last Go or Back started and its note (A 58),
  * and beside it the group "Next cue" with the cue that Go starts next and its note. After the last cue the next cue is Cue 1 (A 146).
  * Each row of Go and Back is a group with the name of the cue stack that it steps: first the row of the cue stack of the cell. While the cue stack runs, one row follows
  * for each level of reference to a cue stack with Cue timing whose cue is active, with its own Go, Back, "Active cue" and "Next cue". Go and Back of a row step only its cue stack (A 147).
+ * The button has an edge in the colour of its cue stack while it is off, and is filled with it while the cue stack runs. The track of a fader has the same edge and fill. The setting "Colour" gives this colour:
+ * From Cue 1, or one of 9 colours. A new cue stack has From Cue 1: the first colour of its Cue 1 that gives light. A cue stack with no colour has a plain edge and a fill of paper (A 242).
  * The setting "Order" gives the sequence of the cues: Loop, One time, Ping-pong or Random (A 52). A new cue stack has Loop.
  * The setting "Speed" gives Half, Normal or Double (A 132). A new cue stack has Normal. At Half the Fade in and the Hold of each cue take twice as long, at Double half as long. The fields of the cues keep the times that you typed.
- * The field "Default Fade out" gives the Fade out of each new cue stack (A 41).
+ * The field "Default Fade out" gives the Fade out of each new cue stack (A 41). It is in the region at the right edge while Cue stack options is on, also with no cue stack selected (A 243).
+ * The button "Tempo" in the line at the top shows the tempo in charge. A press on it shows the controls of the tempo in the region at the right edge, and a second press hides them. It is not a tool: the tool that is on stays on, and the region shows both (A 243).
  * The field "Tempo" shows the tempo in charge, in whole beats per minute. A number sets the tempo, and ends the taps: a number outside 30 to 300 takes the nearest end. The button "Tap" sets the tempo on each beat (A 131).
  * The choice "Tempo source" gives Number, Audio or VirtualDJ. A new desk has Number. A tap has an effect only while the source is Number, and a tap does not select Number (A 136).
  * The field "Beat offset" gives the ms that moves the beats of the source Audio in time, from -200 to 200 and 0 at first: a number outside this range takes the nearest end, and a change moves the beats at once (A 153).
@@ -209,25 +249,28 @@ type OptionField = "name" | "columns" | "rows" | "fadeOut" | "soloGroup" | `fade
  * Page options, a tool beside Cue stack options, shows "Columns" and "Rows" of the page that shows in the region at the right edge, with 1 press for each column or row more or fewer:
  * 4 to 12 columns and 4 to 12 rows. The desk refuses a step past a limit, and a step that leaves a button or a control in the column or row that goes: the refusal shows above the steps, in the region at the right edge,
  * so that a tall page does not push it out of sight. While it is on, a press on a button plays it (A 149).
- * While Lock is on (the line under the bar has it), the desk refuses Move, Add page, a step of Page options, and a change of the size, of the setting "Press", of the setting "Held press", of the setting "Start" or of the choice "Playback" (A 36, A 43, A 134).
+ * While Lock is on (the line under the bar has it), the desk refuses Move, Add page, a step of Page options, the removal of a cue stack, and a change of the size, of the setting "Press", of the setting "Held press", of the setting "Start" or of the choice "Playback" (A 36, A 43, A 134).
  * The other presses and the faders still work.
  * While Remove is pressed, a press on a button removes its cue stack, and Remove ends (A 31). The engine stops each play of a cue stack that runs or fades out at once.
  * The desk refuses the removal of a cue stack that a cue refers to: the cue stack stays, and keeps on when it runs (A 61).
  * While "Used by" is pressed, a press on a button shows the Used by list of its cue stack: each cue that refers to it (A 62). The press does not start or stop the cue stack.
- * With no tool on, a press on a free cell selects it, and a second press on it ends the selection. Execute shows the list "Control in this cell" for the selected cell:
+ * With no tool on, a press on a free cell selects it, and a second press on it ends the selection. While Lock is on, a press on a free cell selects nothing, because the desk refuses each control for it (A 243).
+ * Execute shows the list "Control in this cell" for the selected cell in place of the controls of the tempo:
  * one button for each group master in Masters, then "Tap tempo", then one button "XY pad of" and the group for each group, then one button "Colour palettes of" and the group for each group.
  * A press on one puts its control in the cell, and the list closes (A 138, A 140, A 142, A 144).
  * The fader of a group master sets the same level as the fader in Masters. The cell of "Tap tempo" holds the button "Tap" and the tempo in charge as text.
- * Its "Tap" sends the same tap as the "Tap" below the grid. The XY pad of a group sets Pan and Tilt of each fixture of the group, as a value of the programmer: left to right is Pan and bottom to top is Tilt.
+ * Its "Tap" sends the same tap as the "Tap" of the controls of the tempo. The XY pad of a group sets Pan and Tilt of each fixture of the group, as a value of the programmer: left to right is Pan and bottom to top is Tilt.
  * It shows the position that the programmer holds for the first fixture of the group that has one.
  * The colour palettes of a group show as one button for each colour palette of the desk, in the order that the operator made them. A press on one applies the palette to each fixture of the group
  * with the Fade of the programmer, and changes no other fixture and not the selection (A 144). A group master, "Tap tempo", the XY pad of a group and the colour palettes of a group have one cell at most: a control that has a cell leaves it.
  */
-export function Execute(props: { engine: Engine; mode: Signal<Mode | undefined>; fade: Accessor<number>; optionsIn: Accessor<HTMLElement | undefined>; clearSelection: () => void }) {
+export function Execute(props: { engine: Engine; mode: Signal<Mode | undefined>; fade: Accessor<number>; optionsIn: Accessor<HTMLElement | undefined>; needsOptions: (on: boolean) => void; clearSelection: () => void }) {
   const session = createMemo(() => props.engine.ready() ? Symbol() : undefined);
   const [reason, setReason] = createSignal("");
   const [mode, setMode] = props.mode;
   const [page, setPage] = createSignal(1);
+  /** Whether the controls of the tempo show (A 243). */
+  const [tempoShows, setTempoShows] = createSignal(false);
   /** The name, the size, the Fade in, the Hold and the Note of each cue, the Fade out and the solo group that the operator typed in the options, until the desk refuses it: then the fields show the values of the desk again. */
   const [typed, setTyped] = createSignal<Partial<Record<OptionField, string>>>({});
   /** The Default Fade out that the operator typed, until the desk refuses it: then the field shows the value of the desk again. */
@@ -270,6 +313,8 @@ export function Execute(props: { engine: Engine; mode: Signal<Mode | undefined>;
     return props.engine.picture()?.looks.find((each) => each.look === look);
   };
   const plays = (look: number) => props.engine.picture()?.state.plays.filter((play) => play.look === look) ?? [];
+  /** The colour of the cue stack `look`: `undefined` when it has none (A 242). */
+  const colourOf = (look: number) => props.engine.picture()?.colours.find((each) => each.look === look);
   /** The plays of the cue stack `look` that run. */
   const runs = (look: number) => plays(look).filter(runsNow);
   const locked = () => props.engine.picture()?.locked ?? false;
@@ -321,11 +366,11 @@ export function Execute(props: { engine: Engine; mode: Signal<Mode | undefined>;
   const backRow = (row: StepRowCues) => void send([{ BackRow: { play: row.play, level: row.level, look: row.look } }]);
   /** The name of the cue stack `look`. */
   const nameOf = (look: number | undefined): string | undefined => props.engine.picture()?.looks.find((each) => each.look === look)?.name;
-  /** Why the desk refuses the removal of the cue stack `look`: a cue of another cue stack refers to it, for example "Cue stack 4 refers to Cue stack 3." (A 61), or another refusal. */
+  /** Why the desk refuses the removal of the cue stack `look`: a cue of another cue stack refers to it, for example "Cue stack 4 refers to Cue stack 3." (A 61), Lock is on (A 36), or another refusal. */
   const removeError = (reply: Reply | undefined, look: number): string | undefined => {
     const user = nameOf(inUseBy(reply));
     const name = nameOf(look);
-    return user === undefined || name === undefined ? commandError(reply) : `${user} refers to ${name}.`;
+    return user === undefined || name === undefined ? layoutError(reply) : `${user} refers to ${name}.`;
   };
   /**
    * Removes the cue stack `look` with one command. The engine stops each play of the cue stack at once, also a play in its Fade out, so that its channels go to the value below,
@@ -392,7 +437,7 @@ export function Execute(props: { engine: Engine; mode: Signal<Mode | undefined>;
     const looks = props.engine.picture()?.looks ?? [];
     return looks.filter((each, at) => "cue" in each && each.look !== look && looks.findIndex((other) => other.look === each.look) === at);
   };
-  /** The cue stack whose options are open, with its priority level, its Fade out, its solo group, its timing, its order, its Speed, its button and its cues: the n-th row of the look is Cue n. */
+  /** The cue stack whose options are open, with its priority level, its Fade out, its solo group, its timing, its order, its Speed, its colour, its button and its cues: the n-th row of the look is Cue n. */
   const opened = () => {
     const look = pickedBy("options");
     if (look === undefined) return undefined;
@@ -406,7 +451,7 @@ export function Execute(props: { engine: Engine; mode: Signal<Mode | undefined>;
     const order = picture?.chase_orders.find((each) => each.look === look)?.order ?? "Loop";
     const speed = picture?.speeds.find((each) => each.look === look)?.speed ?? "Normal";
     const button = picture?.buttons.find((each) => each.look === look);
-    return stack && level && fadeOut && button ? { look: stack.look, name: stack.name, priority: level.priority, fadeOut: fadeOut.seconds, soloGroup, timing, order, speed, button, cues: rows.flatMap((each) => ("cue" in each ? [each.cue] : [])) } : undefined;
+    return stack && level && fadeOut && button ? { look: stack.look, name: stack.name, priority: level.priority, fadeOut: fadeOut.seconds, soloGroup, timing, order, speed, colour: colourName(colourOf(stack.look)), button, cues: rows.flatMap((each) => ("cue" in each ? [each.cue] : [])) } : undefined;
   };
   /** Sets the Name of the cue stack `look` to `text` (A 151). */
   const setName = async (look: number, text: string) => {
@@ -489,6 +534,10 @@ export function Execute(props: { engine: Engine; mode: Signal<Mode | undefined>;
     if (speed === undefined) return;
     setReason(commandError(await props.engine.command({ SetSpeed: { look, speed } })) ?? "");
   };
+  /** Sets the colour of the cue stack `look`: a colour of the list, or the colour of its Cue 1 (A 242). */
+  const setColour = async (look: number, name: string) => {
+    setReason(commandError(await props.engine.command({ SetStackColour: { look, colour: COLOURS[name] ?? null } })) ?? "");
+  };
   /** Sets the Default Fade out, the Fade out of each new cue stack, to the seconds in `text` (A 41). */
   const setDefaultFadeOut = async (text: string) => {
     setTypedDefault(text);
@@ -517,7 +566,7 @@ export function Execute(props: { engine: Engine; mode: Signal<Mode | undefined>;
   const setBeatOffset = (text: string) => void send([{ SetBeatOffset: { offset: Number(text) } }]);
   /** Turns the switch Start on audio beats on or off: with the source Audio, a button with Start Beat or Bar waits for the beats of Audio only while it is on (A 177). */
   const setStartOnAudio = (on: boolean) => void send([{ SetStartOnAudio: { on } }]);
-  /** Sets the tempo on each beat: the Tap below the grid and the Tap in a cell send the same tap (A 131, A 140). */
+  /** Sets the tempo on each beat: the Tap of the controls of the tempo and the Tap in a cell send the same tap (A 131, A 140). */
   const tap = () => void send(["TapTempo"]);
   /** Selects the BPM range of the source Audio: with 100 to 200, fast music gives its full tempo (A 178). */
   const setBpmRange = (name: string) => {
@@ -603,8 +652,9 @@ export function Execute(props: { engine: Engine; mode: Signal<Mode | undefined>;
     const at = chosen();
     if (at !== undefined && at.page === shown() && filled(at.cell)) setChosen(undefined);
   });
+  createEffect(() => props.needsOptions(active("options") || active("page") || active("usedBy") || tempoShows() || choosing() !== undefined));
   /**
-   * A press on a free cell moves the selected button there. With no tool on, it selects the free cell, or ends the selection of the cell (A 138).
+   * A press on a free cell moves the selected button there. With no tool on, it selects the free cell, or ends the selection of the cell (A 138). While Lock is on, it only ends the selection.
    * A press on a cell with a button is the press of the button. A press on a cell with a fader selects its cue stack while Move, Cue stack options or Remove is on.
    */
   const pressCell = async (cell: GridCell) => {
@@ -612,7 +662,7 @@ export function Execute(props: { engine: Engine; mode: Signal<Mode | undefined>;
     if (placed?.playback === "Fader" && selecting()) pressButton(placed.look);
     if (!selecting() && !filled(cell)) {
       const at = choosing();
-      setChosen(at !== undefined && sameCell(at, cell) ? undefined : { page: shown(), cell });
+      setChosen(locked() || (at !== undefined && sameCell(at, cell)) ? undefined : { page: shown(), cell });
       return;
     }
     const moving = pickedBy("move");
@@ -623,144 +673,124 @@ export function Execute(props: { engine: Engine; mode: Signal<Mode | undefined>;
   };
   return (
     <section aria-label="Execute" class="execute">
-      <Picker
-        kind="tabs"
-        label="Page"
-        options={tabs()}
-        picked={pageName(shown())}
-        {...offWith(off())}
-        after={{ label: "Add page", onPress: () => void addPage() }}
-        onPick={(name) => {
-          setChosen(undefined);
-          setPage(Number(name.slice("Page ".length)));
-        }}
-      />
-      <div class="execute-grid" role="grid" style={{ "--columns": size()[0] }}>
-        <For each={cells()}>
-          {(row) => (
-            <div class="execute-row" role="row">
-              <For each={row}>
-                {(cell) => (
-                  <div class="execute-cell" role="gridcell" aria-label={cellName(cell)} aria-selected={selected(cell)} onClick={() => void pressCell(cell)}>
-                    <Show when={stackOn(cell)}>
-                      {(stack) => (
-                        <div class="execute-button" style={spanOf(buttonOn(cell))}>
-                          <Show
-                            when={buttonOn(cell)?.playback === "Fader"}
-                            fallback={
-                              <Button
-                                kind="toggle"
-                                label={stack().name}
-                                state={runs(stack().look).length > 0 ? "on" : "off"}
-                                {...offWith(off())}
-                                held={{ onDown: () => pressButton(stack().look), onUp: () => void playUp(stack().look), onLost: () => void playUp(stack().look) }}
-                                onPress={() => {}}
-                              />
-                            }
-                          >
-                            <StackFader engine={props.engine} session={session} look={stack().look} name={stack().name} level={runs(stack().look)[0]?.level ?? 0} selects={selecting()} send={send} />
-                          </Show>
-                          <Show when={stepsCues(stack().look)}>
-                            <div class="execute-own" role="group" aria-label={stack().name}>
-                              <div class="execute-steps">
-                                <Button label="Go" {...offWith(off())} onPress={() => go(stack().look)} />
-                                <Button label="Back" {...offWith(off())} onPress={() => back(stack().look)} />
-                              </div>
-                              <Show when={rowsOf(stack().look)[0]}>{(row) => <CueLine active={row().active} next={row().next} />}</Show>
-                            </div>
-                            <Index each={rowsOf(stack().look).slice(1)}>
-                              {(row) => (
-                                <div class="execute-level" role="group" aria-label={row().name}>
-                                  <div class="execute-steps">
-                                    <Button label="Go" {...offWith(off())} onPress={() => goRow(row())} />
-                                    <Button label="Back" {...offWith(off())} onPress={() => backRow(row())} />
-                                  </div>
-                                  <CueLine active={row().active} next={row().next} />
-                                </div>
-                              )}
-                            </Index>
-                          </Show>
-                        </div>
-                      )}
-                    </Show>
-                    <Show when={groupMasterOn(cell)}>
-                      {(master) => (
-                        <div class="execute-button execute-master" style={spanOf(undefined)}>
-                          <GroupMasterFader engine={props.engine} session={session} group={master().group} send={send} />
-                        </div>
-                      )}
-                    </Show>
-                    <Show when={tapOn(cell)}>
-                      <div class="execute-button" style={spanOf(undefined)}>
-                        <Button label="Tap" {...offWith(off())} onPress={tap} />
-                        <div class="execute-tempo">Tempo {tempo()}</div>
-                      </div>
-                    </Show>
-                    <Show when={xyPadOn(cell)}>
-                      {(pad) => {
-                        const held = createMemo(() => padHeld(pad().group));
-                        return (
-                          <div class="execute-button execute-pad" style={spanOf(undefined)}>
-                            <XY label={`XY pad of ${pad().group}`} across={held()?.across ?? 0} up={held()?.up ?? 0} held={held() !== undefined} {...offWith(off())} onChange={(across, up) => setPad(pad().group, across, up)} />
-                          </div>
-                        );
-                      }}
-                    </Show>
-                    <Show when={palettesOn(cell)}>
-                      {(palettes) => (
-                        <div class="execute-button execute-palettes" style={spanOf(undefined)}>
-                          <div role="group" aria-label={`Colour palettes of ${palettes().group}`}>
-                            <For each={props.engine.picture()?.palettes ?? []}>
-                              {(palette) => <Button size="small" label={palette.name} {...offWith(off())} onPress={() => applyPalette(palettes().group, palette.name)} />}
-                            </For>
-                          </div>
-                        </div>
-                      )}
-                    </Show>
-                  </div>
-                )}
-              </For>
-            </div>
-          )}
-        </For>
+      <div class="execute-line">
+        <div class="execute-tools">
+          <Button kind="toggle" label="Move" state={active("move") ? "on" : "off"} {...offWith(off())} onPress={() => toggle("move")} />
+          <Button kind="toggle" label="Cue stack options" state={active("options") ? "on" : "off"} {...offWith(off())} onPress={() => toggle("options")} />
+          <Button kind="toggle" label="Page options" state={active("page") ? "on" : "off"} {...offWith(off())} onPress={() => toggle("page")} />
+          <Button kind="toggle" colour="danger" label="Remove" state={active("remove") ? "on" : "off"} {...offWith(off())} onPress={() => toggle("remove")} />
+          <Button kind="toggle" label="Used by" state={active("usedBy") ? "on" : "off"} {...offWith(off())} onPress={() => toggle("usedBy")} />
+          <Button kind="toggle" label="Tempo" sub={tempo()} state={tempoShows() ? "on" : "off"} {...offWith(off())} onPress={() => setTempoShows(!tempoShows())} />
+        </div>
+        <Picker
+          kind="tabs"
+          label="Page"
+          options={tabs()}
+          picked={pageName(shown())}
+          {...offWith(off())}
+          after={{ label: "Add page", onPress: () => void addPage() }}
+          onPick={(name) => {
+            setChosen(undefined);
+            setPage(Number(name.slice("Page ".length)));
+          }}
+        />
       </div>
-      <div class="execute-tools">
-        <Show when={choosing()}>
-          {(cell) => (
-            <div class="execute-controls" role="group" aria-label="Control in this cell">
-              <For each={(props.engine.picture()?.group_masters ?? []).map((master) => master.group)}>
-                {(group) => <Button label={masterName(group)} {...offWith(off())} onPress={() => void putControl(cell(), { GroupMaster: { group } })} />}
-              </For>
-              <Button label="Tap tempo" {...offWith(off())} onPress={() => void putControl(cell(), "TapTempo")} />
-              <For each={props.engine.picture()?.groups ?? []}>
-                {(group) => <Button label={`XY pad of ${group.name}`} {...offWith(off())} onPress={() => void putControl(cell(), { XyPad: { group: group.name } })} />}
-              </For>
-              <For each={props.engine.picture()?.groups ?? []}>
-                {(group) => <Button label={`Colour palettes of ${group.name}`} {...offWith(off())} onPress={() => void putControl(cell(), { ColourPalettes: { group: group.name } })} />}
-              </For>
-            </div>
-          )}
-        </Show>
-        <Button kind="toggle" label="Move" state={active("move") ? "on" : "off"} {...offWith(off())} onPress={() => toggle("move")} />
-        <Button kind="toggle" label="Cue stack options" state={active("options") ? "on" : "off"} {...offWith(off())} onPress={() => toggle("options")} />
-        <Button kind="toggle" label="Page options" state={active("page") ? "on" : "off"} {...offWith(off())} onPress={() => toggle("page")} />
-        <Field kind="text" label="Default Fade out" value={typedDefault() ?? String(props.engine.picture()?.default_fade_out ?? 0)} saves="enter or leave" refuse={secondsFault} {...offWith(off())} onText={(text) => void setDefaultFadeOut(text)} />
-        <Field kind="number" label="Tempo" least={30} most={300} value={tempo()} saves="enter or leave" {...offWith(off())} onText={setTempo} />
-        <Button label="Tap" {...offWith(off())} onPress={tap} />
-        <Picker kind="segments" label="Tempo source" options={named(TEMPO_SOURCES)} picked={clock()?.selected ?? "Number"} {...offWith(off())} onPick={setTempoSource} />
-        <Picker kind="segments" label="BPM range" options={named(Object.values(BPM_RANGES))} picked={BPM_RANGES[clock()?.bpm_range ?? "From72To144"]} {...offWith(off())} onPick={setBpmRange} />
-        <Field kind="number" label="Beat offset" least={-200} most={200} value={String(clock()?.beat_offset ?? 0)} saves="enter or leave" {...offWith(off())} onText={setBeatOffset} />
-        <Button kind="toggle" label="Start on audio beats" state={clock()?.start_on_audio ? "on" : "off"} {...offWith(off())} onPress={() => setStartOnAudio(!clock()?.start_on_audio)} />
-        <Show when={link()}>
-          {(report) => (
-            <>
-              <small class="label" aria-hidden="true">Load</small>
-              <span role="group" aria-label="Load">{report()}</span>
-            </>
-          )}
-        </Show>
-        <Button kind="toggle" colour="danger" label="Remove" state={active("remove") ? "on" : "off"} {...offWith(off())} onPress={() => toggle("remove")} />
-        <Button kind="toggle" label="Used by" state={active("usedBy") ? "on" : "off"} {...offWith(off())} onPress={() => toggle("usedBy")} />
+      <div class="execute-stage">
+        <div class="execute-grid" role="grid" style={{ "--columns": size()[0] }}>
+          <For each={cells()}>
+            {(row) => (
+              <div class="execute-row" role="row">
+                <For each={row}>
+                  {(cell) => (
+                    <div class="execute-cell" role="gridcell" aria-label={cellName(cell)} aria-selected={selected(cell)} onClick={() => void pressCell(cell)}>
+                      <Show when={stackOn(cell)}>
+                        {(stack) => (
+                          <div class="execute-button" style={spanOf(buttonOn(cell))}>
+                            <Show
+                              when={buttonOn(cell)?.playback === "Fader"}
+                              fallback={
+                                <Button
+                                  kind="toggle"
+                                  label={stack().name}
+                                  own={colourOf(stack().look)?.colour}
+                                  state={runs(stack().look).length > 0 ? "on" : "off"}
+                                  blink={blinkOf(plays(stack().look), clock()?.beat ?? 0)}
+                                  {...offWith(off())}
+                                  held={{ onDown: () => pressButton(stack().look), onUp: () => void playUp(stack().look), onLost: () => void playUp(stack().look) }}
+                                  onPress={() => {}}
+                                />
+                              }
+                            >
+                              <StackFader engine={props.engine} session={session} look={stack().look} name={stack().name} own={colourOf(stack().look)?.colour} level={runs(stack().look)[0]?.level ?? 0} selects={selecting()} send={send} />
+                            </Show>
+                            <Show when={stepsCues(stack().look)}>
+                              <div class="execute-own" role="group" aria-label={stack().name} style={fillText(colourOf(stack().look))}>
+                                <div class="execute-steps">
+                                  <Button filled label="Go" {...offWith(off())} onPress={() => go(stack().look)} />
+                                  <Button label="Back" {...offWith(off())} onPress={() => back(stack().look)} />
+                                </div>
+                                <Show when={rowsOf(stack().look)[0]}>{(row) => <CueLine active={row().active} next={row().next} />}</Show>
+                              </div>
+                              <Index each={rowsOf(stack().look).slice(1)}>
+                                {(row) => (
+                                  <div class="execute-level" role="group" aria-label={row().name}>
+                                    <CueLine active={row().active} next={row().next} />
+                                    <div class="execute-steps">
+                                      <Button filled label="Go" {...offWith(off())} onPress={() => goRow(row())} />
+                                      <Button label="Back" {...offWith(off())} onPress={() => backRow(row())} />
+                                    </div>
+                                  </div>
+                                )}
+                              </Index>
+                            </Show>
+                          </div>
+                        )}
+                      </Show>
+                      <Show when={groupMasterOn(cell)}>
+                        {(master) => (
+                          <div class="execute-button execute-master" style={spanOf(undefined)}>
+                            <GroupMasterFader engine={props.engine} session={session} group={master().group} send={send} />
+                          </div>
+                        )}
+                      </Show>
+                      <Show when={tapOn(cell)}>
+                        <div class="execute-button" style={spanOf(undefined)}>
+                          <Button label="Tap" {...offWith(off())} onPress={tap} />
+                          <div class="execute-tempo">Tempo {tempo()}</div>
+                        </div>
+                      </Show>
+                      <Show when={xyPadOn(cell)}>
+                        {(pad) => {
+                          const held = createMemo(() => padHeld(pad().group));
+                          return (
+                            <div class="execute-button execute-pad" style={spanOf(undefined)}>
+                              <XY label={`XY pad of ${pad().group}`} across={held()?.across ?? 0} up={held()?.up ?? 0} held={held() !== undefined} {...offWith(off())} onChange={(across, up) => setPad(pad().group, across, up)} />
+                            </div>
+                          );
+                        }}
+                      </Show>
+                      <Show when={palettesOn(cell)}>
+                        {(palettes) => (
+                          <div class="execute-button execute-palettes" style={spanOf(undefined)}>
+                            <div role="group" aria-label={`Colour palettes of ${palettes().group}`}>
+                              <For each={props.engine.picture()?.palettes ?? []}>
+                                {(palette) => <Button size="small" label={palette.name} {...offWith(off())} onPress={() => applyPalette(palettes().group, palette.name)} />}
+                              </For>
+                            </div>
+                          </div>
+                        )}
+                      </Show>
+                    </div>
+                  )}
+                </For>
+              </div>
+            )}
+          </For>
+        </div>
+        <div class="execute-over">
+          <Show when={!active("page") && reason()}>{(why) => <p class="refusal" role="alert">{why()}</p>}</Show>
+          <Unread engine={props.engine} place="Execute" />
+        </div>
       </div>
       <Show when={props.optionsIn()}>
         {(mount) => (
@@ -772,6 +802,56 @@ export function Execute(props: { engine: Engine; mode: Signal<Mode | undefined>;
                 <Steps axis={1} of={pageName(shown())} size={size()[1]} step={(axis, by) => void stepPage(axis, by)} />
               </section>
             </Show>
+            <Show when={!active("arrange")}>
+              <Show when={shownUse()}>
+                {(use) => (
+                  <section class="execute-panel" aria-label={`Used by ${use().name}`}>
+                    <p>{`Used by ${use().name}`}</p>
+                    <ul>
+                      <For each={use().lines}>{(line) => <li>{line}</li>}</For>
+                    </ul>
+                  </section>
+                )}
+              </Show>
+              <Show
+                when={choosing()}
+                fallback={
+                  <Show when={tempoShows()}>
+                    <div class="execute-panel" role="group" aria-label="Tempo">
+                      <Field kind="number" label="Tempo" least={30} most={300} value={tempo()} saves="enter or leave" {...offWith(off())} onText={setTempo} />
+                      <Button label="Tap" {...offWith(off())} onPress={tap} />
+                      <Picker kind="segments" label="Tempo source" options={named(TEMPO_SOURCES)} picked={clock()?.selected ?? "Number"} {...offWith(off())} onPick={setTempoSource} />
+                      <Picker kind="segments" label="BPM range" options={named(Object.values(BPM_RANGES))} picked={BPM_RANGES[clock()?.bpm_range ?? "From72To144"]} {...offWith(off())} onPick={setBpmRange} />
+                      <Field kind="number" label="Beat offset" least={-200} most={200} value={String(clock()?.beat_offset ?? 0)} saves="enter or leave" {...offWith(off())} onText={setBeatOffset} />
+                      <Button kind="toggle" label="Start on audio beats" state={clock()?.start_on_audio ? "on" : "off"} {...offWith(off())} onPress={() => setStartOnAudio(!clock()?.start_on_audio)} />
+                      <Show when={link()}>
+                        {(report) => (
+                          <>
+                            <small class="label" aria-hidden="true">Load</small>
+                            <span role="group" aria-label="Load">{report()}</span>
+                          </>
+                        )}
+                      </Show>
+                    </div>
+                  </Show>
+                }
+              >
+                {(cell) => (
+                  <div class="execute-panel" role="group" aria-label="Control in this cell">
+                    <For each={(props.engine.picture()?.group_masters ?? []).map((master) => master.group)}>
+                      {(group) => <Button label={masterName(group)} {...offWith(off())} onPress={() => void putControl(cell(), { GroupMaster: { group } })} />}
+                    </For>
+                    <Button label="Tap tempo" {...offWith(off())} onPress={() => void putControl(cell(), "TapTempo")} />
+                    <For each={props.engine.picture()?.groups ?? []}>
+                      {(group) => <Button label={`XY pad of ${group.name}`} {...offWith(off())} onPress={() => void putControl(cell(), { XyPad: { group: group.name } })} />}
+                    </For>
+                    <For each={props.engine.picture()?.groups ?? []}>
+                      {(group) => <Button label={`Colour palettes of ${group.name}`} {...offWith(off())} onPress={() => void putControl(cell(), { ColourPalettes: { group: group.name } })} />}
+                    </For>
+                  </div>
+                )}
+              </Show>
+            </Show>
             <Show when={opened()}>
               {(stack) => (
                 <section aria-label={`Options of ${stack().name}`}>
@@ -781,6 +861,7 @@ export function Execute(props: { engine: Engine; mode: Signal<Mode | undefined>;
                   <Picker kind="segments" label="Held press" options={named(Object.values(HELD))} picked={HELD[stack().button.held]} {...offWith(off())} onPick={(name) => void setHeld(stack().look, name)} />
                   <Picker kind="segments" label="Start" options={named(STARTS)} picked={stack().button.start} {...offWith(off())} onPick={(name) => void setStart(stack().look, name)} />
                   <Picker kind="segments" label="Playback" options={named(PLAYBACKS)} picked={stack().button.playback} {...offWith(off())} onPick={(name) => void setPlayback(stack().look, name)} />
+                  <Picker kind="list" label="Colour" options={named([FROM_CUE, ...Object.keys(COLOURS)])} picked={stack().colour} {...offWith(off())} onPick={(name) => void setColour(stack().look, name)} />
                   <Field kind="text" label="Columns" value={typed().columns ?? String(stack().button.columns)} saves="enter or leave" refuse={sizeFault} {...offWith(off())} onText={(text) => void setSize(stack().look, { columns: text })} />
                   <Field kind="text" label="Rows" value={typed().rows ?? String(stack().button.rows)} saves="enter or leave" refuse={sizeFault} {...offWith(off())} onText={(text) => void setSize(stack().look, { rows: text })} />
                   <Index each={stack().cues}>
@@ -807,20 +888,14 @@ export function Execute(props: { engine: Engine; mode: Signal<Mode | undefined>;
                 </section>
               )}
             </Show>
+            <Show when={active("options")}>
+              <section aria-label="Options of a new cue stack">
+                <Field kind="text" label="Default Fade out" value={typedDefault() ?? String(props.engine.picture()?.default_fade_out ?? 0)} saves="enter or leave" refuse={secondsFault} {...offWith(off())} onText={(text) => void setDefaultFadeOut(text)} />
+              </section>
+            </Show>
           </Portal>
         )}
       </Show>
-      <Show when={shownUse()}>
-        {(use) => (
-          <section aria-label={`Used by ${use().name}`}>
-            <ul>
-              <For each={use().lines}>{(line) => <li>{line}</li>}</For>
-            </ul>
-          </section>
-        )}
-      </Show>
-      <Show when={!active("page") && reason()}>{(why) => <p class="refusal" role="alert">{why()}</p>}</Show>
-      <Unread engine={props.engine} place="Execute" />
     </section>
   );
 }

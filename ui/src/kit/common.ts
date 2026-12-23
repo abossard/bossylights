@@ -91,6 +91,61 @@ export const lineUnder = (off: Off | undefined, on?: string): string | undefined
 /** The reasons a control is off, as it says them under itself: the given ones that are not empty, each once, in order. */
 export const saidOnce = (reasons: readonly (string | undefined)[]): string[] => [...new Set(reasons.filter((r): r is string => r !== undefined && r !== ""))];
 
+/** A colour of its own, as a light has it: each part from 0 to 65535. */
+export interface OwnColour {
+  red: number;
+  green: number;
+  blue: number;
+}
+
+/** How a control shows a colour of its own. */
+export interface OwnLook {
+  /** The colour: the fill of a control that is on. */
+  fill: string;
+  /** Black or white, the one that is easier to read on the fill: never less than 4.5 to 1. */
+  text: string;
+  /** The colour, mixed with white until it has 3 to 1 with the ground: the edge. Blue is dark on the desk, red stays red. */
+  edge: string;
+}
+
+/** The parts of a colour of the screen, from 0 to 255. */
+type Bytes = [red: number, green: number, blue: number];
+
+/** The relative luminance (WCAG 2.2). */
+const luminance = (colour: Bytes): number => {
+  const [red, green, blue] = colour.map((part) => (part / 255 <= 0.04045 ? part / 255 / 12.92 : ((part / 255 + 0.055) / 1.055) ** 2.4)) as Bytes;
+  return 0.2126 * red + 0.7152 * green + 0.0722 * blue;
+};
+
+/** The contrast of a colour with a ground (WCAG 2.2). */
+const contrast = (colour: Bytes, ground: Bytes): number => {
+  const [low, high] = [luminance(colour), luminance(ground)].sort((a, b) => a - b) as [number, number];
+  return (high + 0.05) / (low + 0.05);
+};
+
+const BLACK: Bytes = [0, 0, 0];
+const WHITE: Bytes = [255, 255, 255];
+/** The lighter ground beside an edge: `--s1`, the ground of a cell. */
+const GROUND: Bytes = [38, 35, 31];
+
+const mixed = (colour: Bytes, white: number): Bytes => colour.map((part) => Math.round(part + (255 - part) * white)) as Bytes;
+const css = (colour: Bytes): string => `rgb(${colour.join(" ")})`;
+
+/** The fill, the text and the edge of a control with the colour `own`. */
+export function ownLook({ red, green, blue }: OwnColour): OwnLook {
+  const fill = [red, green, blue].map((part) => Math.round(part / 257)) as Bytes;
+  let white = 0;
+  while (contrast(mixed(fill, white), GROUND) < 3) white += 0.05;
+  return { fill: css(fill), text: css(contrast(BLACK, fill) >= contrast(WHITE, fill) ? BLACK : WHITE), edge: css(mixed(fill, white)) };
+}
+
+/** The colour `own` as the variables that the kit reads: `--own`, `--own-text` and `--own-edge`. None when there is no colour. */
+export const ownStyle = (own: OwnColour | undefined): Record<string, string> => {
+  if (own === undefined) return {};
+  const { fill, text, edge } = ownLook(own);
+  return { "--own": fill, "--own-text": text, "--own-edge": edge };
+};
+
 /** "Chase L-R" must not break at its hyphen. */
 export const unbroken = (text: string) => text.replace(/-/g, "‑");
 

@@ -5,7 +5,7 @@ import { isDeepStrictEqual } from "node:util";
 import type { Command } from "../../ui/src/engine-api.ts";
 import { framePeriod, query, send, sent } from "../api";
 import { nameOf, recordCommands, sentBy } from "../commands";
-import { inLayout, useLayout } from "../layout";
+import { boxOf, coloursOf, inLayout, PAPER_FILL, pressInPlace, useLayout } from "../layout";
 import { expectFade, expectNoDroppedFrames, expectValue, timeOf, type Checked, type Recording } from "../checks";
 import type { Frame } from "../frames";
 import { afterEngine, afterFile } from "../settled";
@@ -1134,7 +1134,9 @@ async function runsRows(page: Page, { engine, clock, recording }: Desk, debug: L
 // Cue stack 2: 2 levels. The cell of Cue stack 4 gets one more row of Go and Back for each level, each with its active cue and its next cue, and a row shows only while its cue is active.
 // Go and Back in a row step only its cue stack, and the cue stack waits there longer than the Hold of its cues. Go after the last cue starts Cue 1, Back on Cue 1 starts the last cue (A 56),
 // and a cue stack starts with Cue 1 each time the cue that refers to it starts (A 60). A cue stack with Chase timing that a cue refers to gets no row. The test reads each frame.
-test("set the Timing of Cue stack 1 to Cue timing in its options: Go and Back show in its cell in Execute, Cue stack 1 stays on Cue 1 until a press on Go or Back, each press fades each channel in the Fade in of the new cue, a channel that the new cue does not hold goes to the value below, and the colour wheel jumps; each Go makes Cue stack 1 the latest, so its colour takes control from a cue stack that started later; the show file keeps the timing; set Chase timing again: Go and Back go away and Cue stack 1 runs from cue to cue on time with the Fade in and the Hold of each cue; type a Note for each cue in the options: with Cue timing the cell of Cue stack 1 shows the active cue and its note while it runs, at each Go and Back, a stopped cue stack and Chase timing show none, and the show file keeps each note; the cell also shows the next cue and its note beside the active cue, after the last cue the next cue is Cue 1, and Go starts the cue that the cell shows as next, also Go from the last cue, which starts Cue 1 at the output; pick a cue stack in the list Refer to cue stack in the options: the new cue plays the values of that cue stack, also after a change to it, the engine refuses a loop of references and Remove of a cue stack that a cue refers to, Used by in Execute shows the cues that refer to a cue stack, and the show file keeps each reference; with a Fade out of 2 s, Go on the stopped Cue stack 1 starts Cue 1, Go on the running Cue stack 1 starts Cue 2, and Go in the Fade out starts Cue 1 again, also two presses in one turn of the page, and each press sends one Go command that names no play; each press on Remove, then on a button, sends one command that names no play and removes the cue stack in one engine frame, also while it runs or fades out, and the show file keeps the result; a cue that refers to a cue stack with Cue timing waits for Go and Back of its own row: the cell of the outer cue stack gets one more row of Go and Back for each level, each with its active cue and next cue, and each row shows only while its cue is active", { tag: ["@ACTION-DECISION", "@CELL-NEXT-CUE", "@CUE-GO-BACK", "@CUE-NOTE", "@CUE-REFER", "@GO-STARTS-STACK", "@REFER-GO-ROWS", "@REMOVE-ONE-STEP", "@STACK-LABEL-FIT"] }, async ({ page, engine: ENGINE, show, reopen, network, clock, recording, check }, testInfo) => {
+// GO-LARGE (owner, 2026-12-22; product audit): the operator gives the button of Cue stack 1 2 rows. Go and Back take the extra height, Go has two thirds of the width and is filled, and Back is not filled.
+// A press at the middle of the second row of the button is a press on Go: Cue stack 1 goes to Cue 2 at the output.
+test("set the Timing of Cue stack 1 to Cue timing in its options: Go and Back show in its cell in Execute, Cue stack 1 stays on Cue 1 until a press on Go or Back, each press fades each channel in the Fade in of the new cue, a channel that the new cue does not hold goes to the value below, and the colour wheel jumps; each Go makes Cue stack 1 the latest, so its colour takes control from a cue stack that started later; the show file keeps the timing; set Chase timing again: Go and Back go away and Cue stack 1 runs from cue to cue on time with the Fade in and the Hold of each cue; type a Note for each cue in the options: with Cue timing the cell of Cue stack 1 shows the active cue and its note while it runs, at each Go and Back, a stopped cue stack and Chase timing show none, and the show file keeps each note; the cell also shows the next cue and its note beside the active cue, after the last cue the next cue is Cue 1, and Go starts the cue that the cell shows as next, also Go from the last cue, which starts Cue 1 at the output; pick a cue stack in the list Refer to cue stack in the options: the new cue plays the values of that cue stack, also after a change to it, the engine refuses a loop of references and Remove of a cue stack that a cue refers to, Used by in Execute shows the cues that refer to a cue stack, and the show file keeps each reference; with a Fade out of 2 s, Go on the stopped Cue stack 1 starts Cue 1, Go on the running Cue stack 1 starts Cue 2, and Go in the Fade out starts Cue 1 again, also two presses in one turn of the page, and each press sends one Go command that names no play; each press on Remove, then on a button, sends one command that names no play and removes the cue stack in one engine frame, also while it runs or fades out, and the show file keeps the result; a cue that refers to a cue stack with Cue timing waits for Go and Back of its own row: the cell of the outer cue stack gets one more row of Go and Back for each level, each with its active cue and next cue, and each row shows only while its cue is active", { tag: ["@ACTION-DECISION", "@CELL-NEXT-CUE", "@CUE-GO-BACK", "@CUE-NOTE", "@CUE-REFER", "@GO-STARTS-STACK", "@REFER-GO-ROWS", "@REMOVE-ONE-STEP", "@STACK-LABEL-FIT", "@EXECUTE-LOOK", "@GO-LARGE"] }, async ({ page, engine: ENGINE, show, reopen, network, clock, recording, check }, testInfo) => {
   test.slow();
   await page.goto(`/?engine=ws://${ENGINE}/api`);
   await expect(page.getByTestId("status")).toHaveText("connected");
@@ -1183,7 +1185,23 @@ test("set the Timing of Cue stack 1 to Cue timing in its options: Go and Back sh
   await setField(edit, 2, "Note", EDITED[1]);
   await setField(edit, 3, "Note", EDITED[2]);
   await expectCues(edit, withNotes(EDITED));
+
+  // GO-LARGE: give the button of Cue stack 1 2 rows. Go and Back are higher than before. With the options closed, Go has two thirds of the width of the two, and only Go is filled.
+  const steps = [stepOf(page, "Cue stack 1", "Go"), stepOf(page, "Cue stack 1", "Back")];
+  const heights = async () => (await Promise.all(steps.map(boxOf))).map(({ height }) => height);
+  const before = await heights();
+  expect(Math.min(...before), "Go and Back of a button of 1 row are 24 px high at least").toBeGreaterThanOrEqual(24);
+  const rows = edit.getByLabel("Rows", { exact: true });
+  await rows.fill("2");
+  await rows.press("Enter");
+  await expect(rows).toHaveValue("2");
+  await afterEngine(async () => (await heights()).map((height, at) => height > before[at]), { message: "Go and Back are higher on a button of 2 rows" }).toEqual([true, true]);
   await toggle(optionsButton(page), false);
+  const [goBox, backBox] = await Promise.all(steps.map(boxOf));
+  expect(goBox.width / (goBox.width + backBox.width), "Go has two thirds of the width of Go and Back").toBeGreaterThan(0.6);
+  const [[goColours], [backColours]] = await Promise.all(steps.map((step) => coloursOf(step)));
+  expect(goColours.ground, "Go is filled").toEqual(PAPER_FILL);
+  expect(backColours.ground, "Back is not filled").not.toEqual(PAPER_FILL);
   await expectActive(page, "Cue stack 1", null, EDITED);
   await expectOutput(ENGINE, debug, REST);
 
@@ -1214,8 +1232,9 @@ test("set the Timing of Cue stack 1 to Cue timing in its options: Go and Back sh
 
   // Press Go of Cue stack 1: Cue stack 1 becomes the latest, and its cell shows Cue 2 with its changed note. Each fade channel goes in a straight line from its value at the output
   // to Cue 2 in 1 s: the colour from the colour of Cue stack 2, the dimmers from 255 to 128 (HTP over 51 of Cue stack 2), and the UV wash to 0. The colour wheel jumps to 108.
+  // GO-LARGE: the press is at the middle of the second row of the button, column 1, row 2: half of the width and 3/4 of the height of the button.
   const going = await clock.now();
-  await stepOf(page, "Cue stack 1", "Go").click();
+  await pressInPlace(page.getByRole("region", { name: "Execute", exact: true }).getByRole("gridcell", { name: "Column 1, row 2", exact: true }));
   await expectActive(page, "Cue stack 1", 1, EDITED);
   await clock.advance(2 * CUES[1].fadeMs);
   await expectActive(page, "Cue stack 1", 1, EDITED);

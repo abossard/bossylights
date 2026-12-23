@@ -16,9 +16,9 @@ Product terms only. A term is here when the operator sees it in the UI. Each ter
 | Bar . Beat | The bar, then the beat, of the beat grid of the song at the Playhead, as two numbers with a dot: 2.1 is bar 2, beat 1. Bar 1 begins at the time of bar 1 of the beat grid, and the beat period gives each beat after it. A bar has 4 beats. The part Open song shows it beside the Playhead, in its own element. A song with no beat grid shows none. It helps to find a place; the time is the place. | none |
 | Base value | The value that a channel has without the FX. | none |
 | Beat grid | The beats and bars of a song, for each source that has one: VirtualDJ, the analysis and the BPM tag. A beat grid is the time of bar 1 in ms from the start of the song and the beat period in ms. The beat grid of the song is the first one in the order VirtualDJ, the analysis, the BPM tag, until the operator selects another. A song has no beat grid until a source stores one. It is only a helper: it moves no Playhead and no cue. | Beat grid (VirtualDJ) |
-| Beat offset | The time in ms that moves the beats of the Tempo source Audio in time. A positive value moves the beats later. You type it in the field Beat offset in Execute, from -200 to 200 ms in steps of 1 ms. Its first value is 0 ms. It changes no tempo. | none |
+| Beat offset | The time in ms that moves the beats of the Tempo source Audio in time. A positive value moves the beats later. You type it in the field Beat offset of the controls of the tempo, from -200 to 200 ms in steps of 1 ms. Its first value is 0 ms. It changes no tempo. | none |
 | Blackout | The intensity of all fixtures goes to zero. Fog, positions and wheels stay as they are. | Blackout |
-| BPM range | The choice in Execute beside the Tempo source: 72 to 144 or 100 to 200. The tempo of the Tempo source Audio is in this range. 72 to 144 is the first value: music above 144 BPM gives half of its tempo, so FX go on each second beat. Select 100 to 200 for fast music: FX then go on each beat. It does not change the tempo of Number or VirtualDJ. The Show file keeps it. | none |
+| BPM range | The choice after the Tempo source in the controls of the tempo: 72 to 144 or 100 to 200. The tempo of the Tempo source Audio is in this range. 72 to 144 is the first value: music above 144 BPM gives half of its tempo, so FX go on each second beat. Select 100 to 200 for fast music: FX then go on each beat. It does not change the tempo of Number or VirtualDJ. The Show file keeps it. | none |
 | Button | A control in Execute that starts or stops a cue stack. | Button |
 | Change fixture type | The button in the Fixture options that changes a fixture to the fixture type and the mode that you select in the library, for example for a rented fixture. The first press shows the new type and the attributes that it does not have. The second press changes the fixture. A press on another place cancels it. | none |
 | Change the palette | A choice of a palette line in the Update list. Confirm stores the held value into the palette, and each cue that refers to the palette gives the new value. | none |
@@ -26,6 +26,7 @@ Product terms only. A term is here when the operator sees it in the UI. Each ter
 | Channel | One DMX value from 0 to 255 that a fixture reads. | Channel |
 | Channel group | A named set of channels that one fader controls. | Channel Group |
 | Chase timing | The setting of a cue stack that runs from cue to cue on time. | Chaser |
+| Colour | The setting of a cue stack for the colour of its button or its fader, and of its mark in Running. The edge has this colour while the cue stack is off, and the control is filled with it while the cue stack runs. From Cue 1 is the first value: it gives the first colour of Cue 1 that gives light. A cue stack with no colour in Cue 1 has a plain edge and is filled with paper. The setting does not change the output. The Show file keeps it. | none |
 | Confirm | The button of the Update list. A press stores each held value of the programmer into its cue. | none |
 | Count | In the Load line: how many times a part ran. For the Playhead, it is the number of frames in which the Playhead ran. For the Audio hash, it is the number of audio hashes that the engine made. For the Link, it is the number of messages of VirtualDJ with a beat or a tempo that the engine used. | none |
 | Cue | A stored set of values for heads and groups. It is one entry of a cue stack. | Scene, Step |
@@ -33,7 +34,7 @@ Product terms only. A term is here when the operator sees it in the UI. Each ter
 | Cue stack options | The settings of one cue stack, for example its priority level. | none |
 | Cue timing | The setting of a cue stack that waits for Go at each cue. | Cue List |
 | Debug mode | A setting of an output. The UI shows the DMX values that the output sends. | none |
-| Default Fade out | The desk setting that gives the Fade out of each new cue stack. Its first value is 0 s. | none |
+| Default Fade out | The desk setting that gives the Fade out of each new cue stack. Its first value is 0 s. It shows with the Cue stack options, also while no cue stack is selected. | none |
 | Dimmer curve | The rule in the options of a fixture that changes its intensity before the DMX output: Linear or Square law. | Channel modifier |
 | DMX monitor | The view with the live value of each DMX channel. | DMX Monitor |
 | Execute | The view for the show: pages of buttons and faders that you arrange. | Virtual Console |
@@ -68,9 +69,9 @@ Product terms only. A term is here when the operator sees it in the UI. Each ter
 | Learn | Map a hardware control to a control in the UI: press Learn, touch the control, move the hardware. | Auto Detect |
 | LED feedback | The LEDs of the MIDI controller show the state of the desk. | Feedback |
 | Linear | The dimmer curve that gives the intensity unchanged at the DMX output. | Linear |
-| Link | The connection to VirtualDJ. In the Load line it is the time from the arrival of a message of VirtualDJ to the engine frame that uses its beat or its tempo, in whole ns. Execute shows it while the Tempo source is VirtualDJ. | none |
+| Link | The connection to VirtualDJ. In the Load line it is the time from the arrival of a message of VirtualDJ to the engine frame that uses its beat or its tempo, in whole ns. It shows with the controls of the tempo while the Tempo source is VirtualDJ. | none |
 | Load | The work that a part of the engine reports while it runs, as the engine measures it. In Outputs, Load shows Output late, Oldest press and Last gap for each output. "No new reading" means that the desk has no current Load reading. The Playhead, the Audio hash and the Link each report the Count, the Median, the 95th percentile and the Worst of their times. The part Open song shows the line Load while a song is open. Execute shows the line Load with the Link while the Tempo source is VirtualDJ and the Link has run. The line has the name of each part that has run, then its Count, Median, 95th percentile and Worst, each time in whole ns, for example "Playhead: Count 45, Median 800 ns, 95th percentile 900 ns, Worst 1200 ns". A part that has not run is not in the line. It is a report and not a limit. | none |
-| Lock | A control in the line under the bar. While it is on, the desk refuses Arrange, each change of the layout, and each change of the buttons and pages in Execute. | none |
+| Lock | A control in the line under the bar. While it is on, the desk refuses Arrange, each change of the layout, each change of the buttons and pages in Execute, and Remove. | none |
 | LTP | Latest takes precedence. The newest value has priority. It is the rule for colour, position and wheels. | LTP |
 | Masters | The view with the group masters. Add a group master there, then set its fader. | none |
 | Maximum intensity | The highest intensity of a fixture at the DMX output, in percent. Full intensity gives this value. | none |
@@ -122,7 +123,7 @@ Product terms only. A term is here when the operator sees it in the UI. Each ter
 | Reset layout | Give a layout of the desk its default regions again: press Reset layout in the Layout options. It is off for a stored layout. | none |
 | RGB | Pixels with 3 channels each: red, green and blue. A DDP output with RGB sends 510 of the 512 channels of one universe. | RGB |
 | RGBW | Pixels with 4 channels each: red, green, blue and white. | RGBW |
-| Running | The list of all cue stacks that play now. | none |
+| Running | The list of all cue stacks that play now, or that wait for their beat or their bar. | none |
 | Show file | The file that holds one show: patch, cues, cue stacks, Execute and outputs. | Workspace |
 | Solo group | A set of cue stacks. When one cue stack of the set starts, the others stop. | Solo Frame |
 | Song | One audio file that the desk knows. Its title is the title in its tag, or the name of its file when the tag has no title. Its length shows in minutes and seconds, for example 5:30. | Audio |
@@ -131,11 +132,11 @@ Product terms only. A term is here when the operator sees it in the UI. Each ter
 | Speed | The setting of a cue stack: Half, Normal or Double. At Half, the Fade in and the Hold of its cues, and its FX, take twice as long. At Double, they take half as long. Normal is the first value. | none |
 | Square law | The dimmer curve that gives the square of the intensity at the DMX output. For example, 50% gives 25%. | none |
 | Start | The setting of a button for when its cue stack starts: Now, Beat or Bar. Now starts it at once. Beat starts it on the next beat of the tempo. Bar starts it on the next bar, which has 4 beats. Now is the first value. | none |
-| Start on audio beats | The switch in Execute beside the Tempo source. While it is off, a button with Start Beat or Bar starts at once while the Tempo source is Audio. While it is on, the button waits for the next beat or bar of Audio. The beats of Audio drive FX in both states. It is off at first. The Show file keeps it. | none |
-| Stop | The button of a cue stack in Running. A press stops the cue stack with its Fade out. | none |
+| Start on audio beats | The switch after the Beat offset in the controls of the tempo. While it is off, a button with Start Beat or Bar starts at once while the Tempo source is Audio. While it is on, the button waits for the next beat or bar of Audio. The beats of Audio drive FX in both states. It is off at first. The Show file keeps it. | none |
+| Stop | The button of a cue stack in Running. A press stops the cue stack with its Fade out. A cue stack that waits does not start. | none |
 | Store layout | Store the layout that shows in its place: a layout of the desk or a stored layout. The button is in the line under the bar. The show file keeps it. | none |
 | Tap tempo | Press Tap on each beat to set the tempo. | Tap |
-| Tempo | The speed of the music in beats per minute. Cue stacks with chase timing and FX follow it. | BPM |
+| Tempo | The speed of the music in beats per minute. Cue stacks with chase timing and FX follow it. The button Tempo in Execute shows it. Press this button to show the controls of the tempo in the region at the right edge, and press it again to hide them. | BPM |
 | Tempo source | Where the tempo comes from: Number, VirtualDJ or Audio. You select it. | Beat generator |
 | Tilt | The movement of a fixture up and down, in degrees. | Tilt |
 | Timing | The setting of a cue stack: Chase timing or Cue timing. | none |
@@ -148,6 +149,7 @@ Product terms only. A term is here when the operator sees it in the UI. Each ter
 | View | One part of the desk with one job, for example Execute or Patch. A layout gives each view a region. | none |
 | Visualizer | The 3D view of your rig that shows the light beams live. | 3D view |
 | Waiting for the song | The state of the transport of the open song while PERFORM is on and no deck of VirtualDJ plays the open song. The Playhead holds. | none |
+| Waits | The text of a cue stack in Running while it waits for its beat or its bar, as its Start says. The output does not change until the cue stack starts. Its button is not filled, and the edge of the button blinks on the beat. | none |
 | Why | The view that shows which playback, cue stack, cue and palette give a channel its value. | none |
 | Worst | In the Load line: the longest time of one run of a part, in whole ns. | none |
 | XY pad | A square control that sets pan and tilt with one finger. | XY Pad |

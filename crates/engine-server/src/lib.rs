@@ -59,7 +59,7 @@ use engine::{Begun, Engine, Hand, OutputWaits, ProjectView, Sender, Sends, Snaps
 use engine_core::health::HealthSample;
 use engine_core::{
     Button, ChannelLevel, ChannelNumbers, ColourPalette, Command, Cue, Definition, ExecuteControl,
-    GroupMaster, Grouped, HeldLight, Kind, LookChaseOrder, LookFadeOut, LookPriority,
+    GroupMaster, Grouped, HeldLight, Kind, LookChaseOrder, LookColour, LookFadeOut, LookPriority,
     LookSoloGroup, LookSpeed, LookTiming, OutputNumber, PageSize, Patched, Play, PlayState,
     Position, PositionPalette, Project, ProjectOutput, Real, Refusal, Rgb, SavedLook, ShowFile,
     Status, StoredLayout, Text,
@@ -445,6 +445,7 @@ struct Picture {
     chase_orders: Arc<[LookChaseOrder]>,
     timings: Arc<[LookTiming]>,
     speeds: Arc<[LookSpeed]>,
+    colours: Arc<[LookColour]>,
     default_fade_out: Real,
     layouts: Arc<[StoredLayout]>,
     /// Compare authored revisions for deltas without pinning their compiled plans. Why
@@ -524,6 +525,11 @@ impl Picture {
                 moment
                     .speeds
                     .get_or_init(|| moment.looks.speeds().collect()),
+            ),
+            colours: Arc::clone(
+                moment
+                    .colours
+                    .get_or_init(|| moment.looks.colours(&moment.patch).collect()),
             ),
             layouts: Arc::clone(
                 moment
@@ -624,6 +630,7 @@ struct Moment {
     chase_orders: OnceLock<Arc<[LookChaseOrder]>>,
     timings: OnceLock<Arc<[LookTiming]>>,
     speeds: OnceLock<Arc<[LookSpeed]>>,
+    colours: OnceLock<Arc<[LookColour]>>,
     layouts: OnceLock<Arc<[StoredLayout]>>,
     /// What the grabs hold, from the front's book.
     held: Arc<[Held]>,
@@ -695,6 +702,7 @@ impl Moment {
             chase_orders: OnceLock::new(),
             timings: OnceLock::new(),
             speeds: OnceLock::new(),
+            colours: OnceLock::new(),
             layouts: OnceLock::new(),
             held: sender.held_lights().into_iter().map(Held::from).collect(),
         }
@@ -2637,6 +2645,7 @@ fn picture(
         chase_orders: &now.chase_orders,
         timings: &now.timings,
         speeds: &now.speeds,
+        colours: &now.colours,
         default_fade_out: now.default_fade_out,
         layouts: &now.layouts,
         songs: &songs::views(songs),
@@ -2833,6 +2842,7 @@ fn changed(
     let chase_orders = new_looks.then_some(now.chase_orders.as_ref());
     let timings = new_looks.then_some(now.timings.as_ref());
     let speeds = new_looks.then_some(now.speeds.as_ref());
+    let colours = new_looks.then_some(now.colours.as_ref());
     let default_fade_out = new_looks.then_some(now.default_fade_out);
     let layouts = new_looks.then_some(now.layouts.as_ref());
     let load = load_changed(last, now);
@@ -2861,6 +2871,7 @@ fn changed(
         chase_orders,
         timings,
         speeds,
+        colours,
         default_fade_out,
         layouts,
         songs: songs.as_deref(),

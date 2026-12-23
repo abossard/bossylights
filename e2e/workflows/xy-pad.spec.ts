@@ -4,7 +4,7 @@ import { framePeriod, query, send, sent } from "../api";
 import { recordCommands, sentBy } from "../commands";
 import { changes, expectShown, type Lit } from "../delta";
 import { type Clock, expect, test } from "../engine";
-import { inLayout, useLayout } from "../layout";
+import { cellControlsOf, inLayout, useLayout } from "../layout";
 import { afterEngine, afterFile } from "../settled";
 
 // CELL-XY-PAD (A 142): the operator puts an XY pad for a group into a free cell of Execute. A drag on the pad sets Pan and Tilt of each fixture of the group at the DMX output.
@@ -13,6 +13,8 @@ import { afterEngine, afterFile } from "../settled";
 // the Mover has the Tilt word at 1/3 and 1/4, and the Ball has 192 coarse bytes for a fixed Tilt, at 1/33 and 1/34. A show file keeps the cell, and the programmer holds no position after Open.
 
 const OUTPUT = 1;
+/** The least height of an XY pad in its cell, in px: its height before the rows of the page shared the free space (EXECUTE-FILL). */
+const PAD_HEIGHT = 46;
 const BACK = "Back";
 const SPOT = "Spot";
 
@@ -152,7 +154,7 @@ async function putXyPad(page: Page, group: string, column: number, row: number) 
   const cell = cellOf(page, column, row);
   await cell.click();
   await expect(cell).toHaveAttribute("aria-selected", "true");
-  const list = execute.getByRole("group", { name: "Control in this cell", exact: true });
+  const list = cellControlsOf(page);
   const choice = list.getByRole("button", { name: `XY pad of ${group}`, exact: true });
   expect(await choice.count(), `the list Control in this cell has the button "XY pad of ${group}"`).toBe(1);
   await choice.click();
@@ -178,7 +180,8 @@ async function drag(desk: Desk, { group, points }: Drag) {
   const box = await pad.boundingBox();
   expect(box, `the XY pad of ${group} shows`).not.toBeNull();
   const { x, y, width, height } = box!;
-  expect(Math.min(width, height), `the XY pad of ${group} has a size`).toBeGreaterThan(0);
+  // EXECUTE-FILL (owner, 2026-12-22): each target stays at least as large as before the rows shared the free space.
+  expect(height, `the XY pad of ${group} is at least as high as before`).toBeGreaterThanOrEqual(PAD_HEIGHT);
   const where = ([across, up]: [number, number]) => ({ x: x + (across / 100) * width, y: y + (1 - up / 100) * height });
   for (const [index, { at, pose, why }] of points.entries()) {
     const to = where(at);
@@ -217,7 +220,7 @@ function controlsIn(file: string): unknown {
   }
 }
 
-test("put the XY pad of a group in a free cell of Execute: a drag on the pad sets Pan and Tilt of each fixture of the group at the DMX output, each fixture over its own range, and not the fixtures that the programmer selects. The show file keeps the pads, and after the desk opens it a drag on a pad sets Pan and Tilt again", { tag: ["@CELL-XY-PAD"] }, async ({ page, engine, network, clock, reopen }, testInfo) => {
+test("put the XY pad of a group in a free cell of Execute: a drag on the pad sets Pan and Tilt of each fixture of the group at the DMX output, each fixture over its own range, and not the fixtures that the programmer selects. The show file keeps the pads, and after the desk opens it a drag on a pad sets Pan and Tilt again", { tag: ["@CELL-XY-PAD", "@EXECUTE-LOOK", "@EXECUTE-FILL"] }, async ({ page, engine, network, clock, reopen }, testInfo) => {
   const device = await network.plug("Strip");
   const to = device.address;
   await page.goto(`/?engine=ws://${engine}/api`);

@@ -151,7 +151,7 @@ pub enum Refusal {
     /// cell that another button on its page fills. For Record: each cell of each page of
     /// Execute is filled.
     CellTaken,
-    /// Execute is locked: the layout does not change (Q23).
+    /// Execute is locked: the layout does not change, and no cue stack goes (Q23).
     Locked,
     /// The group has no such member.
     NotInGroup,

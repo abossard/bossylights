@@ -1,4 +1,4 @@
-import { createEffect, createSignal, createUniqueId, For, Show, type JSX } from "solid-js";
+import { createEffect, createSignal, createUniqueId, For, onCleanup, Show, type JSX } from "solid-js";
 import { lineUnder, neighbour, nextOpen, offSays, stopOf, type Pressable } from "./common.ts";
 
 export interface PickOption {
@@ -47,14 +47,18 @@ export interface PickerProps extends Pressable {
   onPick: (name: string) => void;
 }
 
-/** The picked tab is scrolled into its strip, sideways. The page around it never moves. */
-function inStrip(tab: HTMLElement) {
+/** The picked tab is scrolled into its strip, sideways, when it is picked and when the strip gets another width. The page around it never moves. */
+function keepInStrip(tab: HTMLElement) {
   const strip = tab.parentElement;
   if (!strip) return;
-  const s = strip.getBoundingClientRect();
-  const t = tab.getBoundingClientRect();
-  if (t.left < s.left) strip.scrollLeft -= s.left - t.left;
-  else if (t.right > s.right) strip.scrollLeft += t.right - s.right;
+  const sizes = new ResizeObserver(() => {
+    const s = strip.getBoundingClientRect();
+    const t = tab.getBoundingClientRect();
+    if (t.left < s.left) strip.scrollLeft -= s.left - t.left;
+    else if (t.right > s.right) strip.scrollLeft += t.right - s.right;
+  });
+  sizes.observe(strip);
+  onCleanup(() => sizes.disconnect());
 }
 
 /** Plain names as options. */
@@ -113,7 +117,7 @@ function Group(props: Inner) {
                 aria-selected={tabs() ? option.name === props.picked : undefined}
                 aria-checked={tabs() ? undefined : option.name === props.picked}
                 tabindex={option.name === stop() ? 0 : -1}
-                ref={(el) => createEffect(() => tabs() && option.name === props.picked && inStrip(el))}
+                ref={(el) => createEffect(() => tabs() && option.name === props.picked && keepInStrip(el))}
                 aria-disabled={isOpen(option) ? undefined : "true"}
                 aria-describedby={describedBy(option, at())}
                 onPointerDown={(e) => isOpen(option) && props.fires === "down" && e.button === 0 && props.onPick(option.name)}

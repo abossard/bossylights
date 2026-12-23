@@ -4,8 +4,8 @@ import { EventEmitter } from "node:events";
 import type { Command, Reply, Request } from "../ui/src/engine-api.ts";
 import { query, send } from "./api";
 import { expect, test as base } from "./engine";
-import { useLayout } from "./layout";
-import { afterEmitted, afterEngine, afterPicture } from "./settled";
+import { coloursOf, useLayout } from "./layout";
+import { afterEmitted, afterEngine, afterPicture, transitioned } from "./settled";
 
 const liveUrl = (engine: string) => `/?engine=ws://${engine}/api`;
 const blackout = (page: Page) => page.getByRole("button", { name: /^Blackout/ });
@@ -437,7 +437,8 @@ test("a refused press is shown without moving the button, and a health push cann
   await rig.frame(200);
 });
 
-test("#432 an off Blackout and an off cue stack button keep the focus, say why and send nothing", { tag: ["@r-why", "@STEP-REMOVE"] }, async ({ page, engine, rig }) => {
+// GO-LARGE (owner, 2026-12-22; product audit): Go and Release all are filled while the desk has its engine. With no engine they do nothing, so they look off as Back does: the operator sees no filled button that does not work.
+test("#432 an off Blackout and an off cue stack button keep the focus, say why and send nothing", { tag: ["@r-why", "@STEP-REMOVE", "@EXECUTE-LOOK", "@GO-LARGE", "@RELEASE-PLACE"] }, async ({ page, engine, rig }) => {
   const commands: Command[] = [];
   let cut = false;
   let disconnect = async () => {};
@@ -453,6 +454,16 @@ test("#432 an off Blackout and an off cue stack button keep the focus, say why a
   });
   await openDesk(engine, page);
   await recordBlueCue(page, rig);
+  await accepted(engine, { SetTiming: { look, timing: "Cue" } });
+  const [go, back, releaseAll] = ["Go", "Back", "Release all"].map((name) => page.getByRole("button", { name, exact: true }));
+  const grounds = async () => {
+    await transitioned(page);
+    return (await Promise.all([go, back, releaseAll].map((button) => coloursOf(button)))).map(([{ ground }]) => ground);
+  };
+  await expect(go).toBeEnabled();
+  const [goOn, backOn, releaseOn] = await grounds();
+  expect(goOn, "Go is filled").not.toEqual(backOn);
+  expect(releaseOn, "Release all is filled as Go").toEqual(goOn);
   const start = commands.length;
   await expect(stack(page)).toBeEnabled();
   cut = true;
@@ -461,6 +472,8 @@ test("#432 an off Blackout and an off cue stack button keep the focus, say why a
     await expect(control).toHaveAttribute("aria-disabled", "true");
     await expect(control).toHaveAccessibleDescription("Engine not connected");
   }
+  const [goOff, backOff, releaseOff] = await grounds();
+  expect({ go: goOff, releaseAll: releaseOff }, "Go and Release all with no engine have the ground of Back, and no fill").toEqual({ go: backOff, releaseAll: backOff });
   const reached = new Set<string>();
   await page.locator("body").focus();
   for (let tab = 0; tab < 60 && reached.size < 2; tab++) {

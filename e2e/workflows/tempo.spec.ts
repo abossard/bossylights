@@ -6,7 +6,7 @@ import { recordCommands, sentBy } from "../commands";
 import { changes, expectShown, type Lit } from "../delta";
 import { type Clock, expect, test } from "../engine";
 import type { Frame } from "../frames";
-import { inLayout, useLayout } from "../layout";
+import { cellControlsOf, inLayout, openTempo, tempoControlsOf, useLayout } from "../layout";
 import { afterEngine, afterFile } from "../settled";
 
 // TEMPO-TAP: the operator sets the tempo in Execute. A Wave FX on the Strobe of the garage rig shows the tempo at the DMX output.
@@ -87,12 +87,13 @@ async function toggle(button: Locator, pressed: boolean) {
 /** The desk of a test: the page, its engine, the engine time, the frames that the output got, and its debug mode in the UI. */
 type Desk = { page: Page; engine: string; clock: Clock; output: () => Frame[]; debug: Locator };
 
-/** The field Tempo and the button Tap below the grid of Execute, with the view Show on. A Tap in a cell of the grid is another button (A 140). A control that is not there fails the test at once. */
+/** The field Tempo and the button Tap of the controls of the tempo in Execute, with the view Show on. The button "Tempo" shows them (EXECUTE-FILL). A Tap in a cell of the grid is another button (A 140). A control that is not there fails the test at once. */
 async function tempoControls(desk: Desk) {
   await useLayout(desk.page, "Show");
   const execute = desk.page.getByRole("region", { name: "Execute", exact: true });
   await expect(execute.getByRole("grid")).toHaveCount(1);
-  const [tempo, tap] = [execute.getByRole("spinbutton", { name: "Tempo", exact: true }), execute.getByRole("button", { name: "Tap", exact: true }).and(desk.page.locator(':not([role="gridcell"] *)'))];
+  await openTempo(desk.page);
+  const [tempo, tap] = [tempoControlsOf(desk.page).getByRole("spinbutton", { name: "Tempo", exact: true }), tempoControlsOf(desk.page).getByRole("button", { name: "Tap", exact: true })];
   expect(await tempo.count(), "Execute has the number field Tempo").toBe(1);
   expect(await tap.count(), "Execute has the button Tap").toBe(1);
   return { tempo, tap };
@@ -132,7 +133,7 @@ async function putTapTempo(page: Page, column: number, row: number) {
   const cell = cellOf(page, column, row);
   await cell.click();
   await expect(cell).toHaveAttribute("aria-selected", "true");
-  const list = execute.getByRole("group", { name: "Control in this cell", exact: true });
+  const list = cellControlsOf(page);
   const choice = list.getByRole("button", { name: "Tap tempo", exact: true });
   expect(await choice.count(), "the list Control in this cell has the button Tap tempo").toBe(1);
   await choice.click();
@@ -207,7 +208,7 @@ async function saveAs(page: Page, file: string) {
   await expect(showFile.getByRole("status")).toHaveText("Autosave on");
 }
 
-test("type a BPM from 30 to 300 in Execute, or tap the beat: a running Wave goes faster or slower at the DMX output, with the same colour after the same part of a beat. The show file keeps the BPM, and after the desk opens it the same Wave gives the same output. A Tap in a free cell of Execute shows the tempo in charge and sets the tempo as the Tap below the grid does, also after the desk opens the show file again", { tag: ["@TEMPO-TAP", "@CELL-TAP-TEMPO"] }, async ({ page, engine, network, frames: allFrames, clock, reopen }, testInfo) => {
+test("type a BPM from 30 to 300 in Execute, or tap the beat: a running Wave goes faster or slower at the DMX output, with the same colour after the same part of a beat. The show file keeps the BPM, and after the desk opens it the same Wave gives the same output. A Tap in a free cell of Execute shows the tempo in charge and sets the tempo as the Tap below the grid does, also after the desk opens the show file again", { tag: ["@TEMPO-TAP", "@CELL-TAP-TEMPO", "@EXECUTE-LOOK", "@EXECUTE-FILL"] }, async ({ page, engine, network, frames: allFrames, clock, reopen }, testInfo) => {
   const device = await network.plug("Strip");
   const to = device.address;
   const output = () => allFrames().filter((frame) => frame.device === device.name);

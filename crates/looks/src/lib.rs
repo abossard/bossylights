@@ -24,9 +24,9 @@ use alloc::vec::Vec;
 use core::time::Duration;
 use engine_core::{
     BeatOffset, Bpm, BpmRange, Button, CellControl, ChaseOrder, Cue, Definition, ExecuteControl,
-    GridCell, HeldPress, LOOKS, LightRun, LookChaseOrder, LookFadeOut, LookPriority, LookSoloGroup,
-    LookSpeed, LookTiming, MixRules, PageSize, Playback, Press, PriorityLevel, Real, Refusal,
-    SavedLook, Speed, StackTiming, StoredLayout, TempoSource, Text, When,
+    GridCell, HeldPress, LOOKS, LightRun, LookChaseOrder, LookColour, LookFadeOut, LookPriority,
+    LookSoloGroup, LookSpeed, LookTiming, MixRules, PageSize, Playback, Press, PriorityLevel, Real,
+    Refusal, Rgb, SavedLook, Speed, StackTiming, StoredLayout, TempoSource, Text, When,
 };
 use rig::Patch;
 
@@ -100,9 +100,10 @@ pub struct Looks {
 }
 
 /// The options of a cue stack: its priority level (M16), its Fade out in seconds (M9,
-/// M21), its solo group (A 48), its timing (A 54), its order (A 52) and its Speed (A 132). A
-/// cue stack with none is on Normal (M14), with a Fade out of 0 s (M21), in no solo group,
-/// with Chase timing, in the order Loop, at the Speed Normal.
+/// M21), its solo group (A 48), its timing (A 54), its order (A 52), its Speed (A 132) and its
+/// colour (A 242). A cue stack with none is on Normal (M14), with a Fade out of 0 s (M21), in
+/// no solo group, with Chase timing, in the order Loop, at the Speed Normal, in the colour of
+/// its Cue 1.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 struct StackOptions {
     priority: PriorityLevel,
@@ -111,6 +112,7 @@ struct StackOptions {
     timing: StackTiming,
     order: ChaseOrder,
     speed: Speed,
+    colour: Option<Rgb>,
 }
 
 impl Looks {
@@ -593,6 +595,38 @@ impl Looks {
     pub fn with_speed(&self, look: u16, speed: Speed, patch: &Patch) -> Result<Self, Refusal> {
         self.cue_stack(look)?;
         self.change_options(look, |options| options.speed = speed, patch)
+    }
+
+    /// The colour of the cue stack `look` for its controls (STACK-COLOUR, A 242): the one that
+    /// the operator chose, else the first colour of Cue 1 that gives light, else the colour of
+    /// the cue stack that Cue 1 refers to. `None` when there is none, and for a Wave.
+    fn colour(&self, look: u16, patch: &Patch) -> Option<Rgb> {
+        self.options(look).colour.or_else(|| {
+            let Definition::Cue(cue) = &self.get(look)?.definition else {
+                return None;
+            };
+            // the references make no loop (A 61)
+            pattern::lit_colour(cue, patch).or_else(|| self.colour(cue.refers_to()?, patch))
+        })
+    }
+
+    /// The colour of each saved cue stack that has one, by look.
+    pub fn colours(&self, patch: &Patch) -> impl Iterator<Item = LookColour> {
+        self.saved.keys().filter_map(|&look| {
+            self.colour(look, patch).map(|colour| LookColour {
+                look,
+                colour,
+                set: self.options(look).colour.is_some(),
+            })
+        })
+    }
+
+    /// The looks with the colour of the cue stack `look` set to `colour`, or to the colour of
+    /// its Cue 1 when `colour` is `None`. A plan keeps no colour of a control, so the plans
+    /// stay as they are. Refused for a look that is not a cue stack.
+    pub fn with_colour(&self, look: u16, colour: Option<Rgb>) -> Result<Self, Refusal> {
+        self.cue_stack(look)?;
+        self.set_options(look, |options| options.colour = colour)
     }
 
     /// The looks with the options of `look` changed by `change`, and its plan compiled

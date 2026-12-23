@@ -5,7 +5,7 @@ import { Bar, ShowButtons } from "./Bar";
 import { FrameView } from "./FrameView";
 import { changedOf, isStrip, layoutsOf, regionOf, shownOf } from "./layouts";
 import { outputError, Patch, Pixels, universeFault } from "./Patch";
-import { edgeOf, Execute, hasOptions, type Mode } from "./Execute";
+import { edgeOf, Execute, type Mode } from "./Execute";
 import { Why } from "./Why";
 import { Running } from "./Running";
 import { blackoutOn, PlaybackControls, Unread } from "./PlaybackControls";
@@ -177,7 +177,7 @@ function AddOutput(props: { engine: Engine }) {
  * The desk is a frame in the window (A 66): the layout fills the window above the bar and the line under it, and the page does not scroll.
  * The desk draws each layout from its data: its columns, its rows and one region for each view (A 78).
  * Each view stays on the page and is hidden in a layout that has no region for it, so a press on a layout button keeps the state of each view (A 67).
- * One fixed region at the right edge of the desk shows the options of the tool that is on, in each layout. The grid gets narrower while it shows (A 70, A 80).
+ * One fixed region at the right edge of the desk shows the options of the tool that is on, and the lists and the controls of the tempo of Execute, in each layout. The grid gets narrower while it shows (A 70, A 80, A 243).
  * While Arrange is on, a cover on each view takes the press, a button on each free cell takes the press, and the region at the right edge shows the Layout options (A 82, A 83).
  * The edge of the desk shows the tool that is on, and Blackout over it (A 108).
  */
@@ -248,6 +248,8 @@ function createDesk(engine: Engine) {
   });
   /** The place in the region at the right edge where Execute opens the options of a cue stack. */
   const [options, setOptions] = createSignal<HTMLElement>();
+  /** Whether Execute shows something in the region at the right edge: the options of its tool, the controls of the tempo or a list. */
+  const [executeOptions, setExecuteOptions] = createSignal(false);
   const Pane = (props: { view: View; children: JSX.Element }) => {
     const region = () => regionOf(shown(), props.view);
     /** The grid area of the region of the view, or nothing when the layout has no region for it. */
@@ -277,7 +279,7 @@ function createDesk(engine: Engine) {
             <PlaybackControls engine={engine} />
           </Pane>
           <Pane view="Execute">
-            <Execute engine={engine} mode={tool} fade={fade[0]} optionsIn={options} clearSelection={() => setSelection(NONE)} />
+            <Execute engine={engine} mode={tool} fade={fade[0]} optionsIn={options} needsOptions={setExecuteOptions} clearSelection={() => setSelection(NONE)} />
           </Pane>
           <Pane view="Running">
             <Running engine={engine} />
@@ -309,7 +311,7 @@ function createDesk(engine: Engine) {
             <FreeCells layout={shown} arrangement={arrangement} />
           </Show>
         </div>
-        <div class="options-edge" data-testid="options-edge" hidden={!arranging() && !hasOptions(tool[0]())} ref={setOptions} />
+        <div class="options-edge" data-testid="options-edge" hidden={!arranging() && !executeOptions()} ref={setOptions} />
         <Show when={arranging() && options()}>
           {(mount) => (
             <Portal mount={mount()}>

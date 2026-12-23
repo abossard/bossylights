@@ -5,7 +5,7 @@ import { isDeepStrictEqual } from "node:util";
 import { framePeriod, send, sent } from "../api";
 import { expectFade, expectNoDroppedFrames, expectValue, timeOf, type Checked } from "../checks";
 import type { Frame } from "../frames";
-import { useLayout } from "../layout";
+import { boxOf, inStrip, useLayout } from "../layout";
 import { afterEngine, afterFile } from "../settled";
 
 const OUTPUT = 1;
@@ -118,11 +118,106 @@ const runningOf = (page: Page) => page.getByRole("region", { name: "Running", ex
 /** The item of the cue stack `name` in the list "Running". */
 const itemOf = (page: Page, name: string) => runningOf(page).getByRole("listitem").filter({ has: page.getByText(name, { exact: true }) });
 
-/** Checks that the list "Running" has one item for each cue stack of `names`, each with the button Stop, and no other item. */
+/** The button Stop in the item of the cue stack `name` in the list "Running". */
+const stopOf = (page: Page, name: string) => itemOf(page, name).getByRole("button", { name: "Stop", exact: true });
+
+/** RELEASE-PLACE: the place and the size of Release all in the view Running. */
+async function releasePlace(page: Page) {
+  const view = await boxOf(runningOf(page));
+  const { x, y, width, height } = await boxOf(runningOf(page).getByRole("button", { name: "Release all", exact: true }));
+  return { x: x - view.x, y: y - view.y, width, height };
+}
+
+/** The place of Release all at the first `expectRunning` of each page. */
+const releasePlaces = new WeakMap<Page, Awaited<ReturnType<typeof releasePlace>>>();
+
+/**
+ * Checks that the list "Running" has one item for each cue stack of `names`, each with the button Stop, and no other item.
+ * RELEASE-PLACE: Release all is at the same place as at the first check of the page, with each number of cue stacks in the list. Each Stop is as high as Release all or higher, and no Stop is on the place of Release all.
+ */
 async function expectRunning(page: Page, names: string[]) {
   await useLayout(page, "Show");
   await expect(runningOf(page).getByRole("listitem")).toHaveCount(names.length);
-  for (const name of names) await expect(itemOf(page, name).getByRole("button", { name: "Stop", exact: true })).toHaveCount(1);
+  for (const name of names) await expect(stopOf(page, name)).toHaveCount(1);
+  const place = await releasePlace(page);
+  if (!releasePlaces.has(page)) releasePlaces.set(page, place);
+  expect(place, `Release all does not move with ${names.length} cue stacks in Running`).toEqual(releasePlaces.get(page));
+  const release = await boxOf(runningOf(page).getByRole("button", { name: "Release all", exact: true }));
+  for (const name of names) {
+    const stop = await boxOf(stopOf(page, name));
+    expect(stop.height, `Stop of ${name} is as high as Release all or higher`).toBeGreaterThanOrEqual(release.height);
+    const apart = stop.y >= release.y + release.height || stop.y + stop.height <= release.y || stop.x >= release.x + release.width || stop.x + stop.width <= release.x;
+    expect(apart, `Stop of ${name} is not on the place of Release all`).toBe(true);
+  }
+}
+
+/**
+ * RELEASE-PLACE: cue stacks run, and the operator makes the window so low that the list in Running does not show all of them. The operator scrolls the list to its end: Release all does not move, and a press reaches it.
+ * The window gets its size back at the end. The other checks of the layout are for a window that shows each view, so this step does not read the layout.
+ */
+async function scrollsUnderRelease(page: Page) {
+  await useLayout(page, "Show");
+  const { width, height } = page.viewportSize()!;
+  const list = runningOf(page).getByRole("list");
+  // The free room of the list below its items, and half of an item: the window loses the part of its height that takes this from the view.
+  const spare = await list.evaluate((node) => {
+    const items = [...node.children].map((item) => item.getBoundingClientRect());
+    return node.getBoundingClientRect().bottom - items[items.length - 1].bottom + items[0].height / 2;
+  });
+  const view = await boxOf(runningOf(page));
+  await page.setViewportSize({ width, height: Math.floor(height - (spare * height) / view.height) });
+  const before = await releasePlace(page);
+  const scrolled = await list.evaluate((node) => {
+    node.scrollTop = node.scrollHeight;
+    return node.scrollTop;
+  });
+  expect(scrolled, "the list in Running scrolls when it has more cue stacks than room").toBeGreaterThan(0);
+  expect(await releasePlace(page), "Release all does not move when the list scrolls").toEqual(before);
+  expect(before, "Release all is at its place in a low window").toEqual(releasePlaces.get(page));
+  await runningOf(page).getByRole("button", { name: "Release all", exact: true }).click({ trial: true });
+  await page.setViewportSize({ width, height });
+}
+
+/**
+ * RELEASE-PLACE: two or more cue stacks run in a region of Running with 1 row and 2 columns, so the row does not show all of them. The operator scrolls the row to its end: Release all does not move.
+ * Then the operator presses the Stop that is the nearest to the left end of the row two times at the same place, and stops each cue stack that still runs. Release all is at its place after each press, and no press hits it.
+ */
+async function stopsInStrip(page: Page) {
+  const view = runningOf(page);
+  const release = view.getByRole("button", { name: "Release all", exact: true });
+  const stops = view.getByRole("button", { name: "Stop", exact: true });
+  const place = await releasePlace(page);
+  const scrolled = await view.getByRole("list").evaluate((list) => {
+    let scrolled = 0;
+    for (let part: Element | null = list; part && !part.matches("[data-view]"); part = part.parentElement) {
+      part.scrollLeft = part.scrollWidth;
+      scrolled += part.scrollLeft;
+    }
+    return scrolled;
+  });
+  expect(scrolled, "the row of Running scrolls to the side when it has more cue stacks than room").toBeGreaterThan(0);
+  expect(await releasePlace(page), "Release all does not move when the row scrolls").toEqual(place);
+  /** Whether a press at the centre of each of `buttons` hits it. */
+  const reachable = (buttons: Locator) =>
+    buttons.evaluateAll((all) =>
+      all.map((button) => {
+        const { x, y, width, height } = button.getBoundingClientRect();
+        return button.contains(document.elementFromPoint(x + width / 2, y + height / 2));
+      }),
+    );
+  expect(await reachable(release), "a press reaches Release all when the row scrolls").toEqual([true]);
+  const reached = (await reachable(stops)).indexOf(true);
+  expect(reached, "a Stop shows at the end of the row").toBeGreaterThanOrEqual(0);
+  const count = await stops.count();
+  const at = await boxOf(stops.nth(reached));
+  for (let press = 0; press < 2; press += 1) await page.mouse.click(at.x + at.width / 2, at.y + at.height / 2);
+  await afterEngine(() => stops.count(), { message: "the press on Stop takes a cue stack from the row" }).toBeLessThan(count);
+  expect(await releasePlace(page), "Release all does not move when a cue stack stops").toEqual(place);
+  for (let left = await stops.count(); left > 0; left -= 1) {
+    await stops.first().click();
+    await expect(stops).toHaveCount(left - 1);
+    expect(await releasePlace(page), `Release all does not move with ${left - 1} cue stacks in the row`).toEqual(place);
+  }
 }
 
 /** The time of the frame of the change: the first frame of `device` after the time `after` that is not the same as the frame at `after`. */
@@ -198,7 +293,9 @@ async function soloByFader(page: Page, { engine, clock, recording }: Run, debug:
 // (A 48) The options of a cue stack have the text field "Solo group" after "Fade out". The cue stacks with the same name are in one solo group, also on different pages.
 // A new cue stack has an empty field. When a cue stack of a solo group starts with its button or when its fader leaves 0%, each other cue stack of the group stops
 // in the same frame with its Fade out, as with Stop in Running. Its button shows the stop at once, and its fader goes to 0%. The show file keeps the solo group.
-test("the list Running shows each cue stack that plays, also from another page of Execute; Stop in the list stops one cue stack with its Fade out, and the other cue stack and the programmer keep their output; Release all stops each cue stack and releases the programmer at once, and Blackout stays; put two cue stacks in a solo group in their options: when one starts with its button or its fader, the other stops with its Fade out, a cue stack out of the group keeps on, and the show file keeps the solo group", { tag: ["@RUNNING-STOP", "@RELEASE-ALL", "@SOLO-GROUP"] }, async ({ page, engine: ENGINE, show, reopen, network, clock, recording, check }, testInfo) => {
+// RELEASE-PLACE (owner, 2026-12-22; product audit): Release all is in a line at the top of Running, above the list. Each check of the list also checks its place: it is the same with 0, 1 and 2 cue stacks,
+// also in a low window in which the list scrolls, and in a region with 1 row that scrolls to the side. Each Stop is as high as Release all. After Stop of Cue stack 2 the list is empty, and a press at the place of that Stop changes no DMX value: the Ball stays at full.
+test("the list Running shows each cue stack that plays, also from another page of Execute; Stop in the list stops one cue stack with its Fade out, and the other cue stack and the programmer keep their output; Release all stops each cue stack and releases the programmer at once, and Blackout stays; put two cue stacks in a solo group in their options: when one starts with its button or its fader, the other stops with its Fade out, a cue stack out of the group keeps on, and the show file keeps the solo group", { tag: ["@RUNNING-STOP", "@RELEASE-ALL", "@SOLO-GROUP", "@EXECUTE-LOOK", "@RELEASE-PLACE"] }, async ({ page, engine: ENGINE, show, reopen, network, clock, recording, check }, testInfo) => {
   await page.goto(`/?engine=ws://${ENGINE}/api`);
   await expect(page.getByTestId("status")).toHaveText("connected");
 
@@ -250,7 +347,7 @@ test("the list Running shows each cue stack that plays, also from another page o
 
   // Press Stop on Cue stack 1 in the list, and advance the Fade out and 1 frame period more. Cue stack 1 goes from the list at once, and Cue stack 2 stays in it.
   const running = await clock.now();
-  await itemOf(page, "Cue stack 1").getByRole("button", { name: "Stop", exact: true }).click();
+  await stopOf(page, "Cue stack 1").click();
   await expectRunning(page, ["Cue stack 2"]);
   await clock.advance(FADE_OUT_MS + (await framePeriod(ENGINE)));
   const last = await clock.now();
@@ -267,9 +364,26 @@ test("the list Running shows each cue stack that plays, also from another page o
   await expectRunning(page, ["Cue stack 2"]);
 
   // Press Stop on Cue stack 2 in the list. Its Fade out is 0 s: the Mover goes to rest at once. The list is empty, and the programmer keeps the Ball at full.
-  await itemOf(page, "Cue stack 2").getByRole("button", { name: "Stop", exact: true }).click();
+  const stopAt = await boxOf(stopOf(page, "Cue stack 2"));
+  await stopOf(page, "Cue stack 2").click();
   await expectRunning(page, []);
   await expect(buttonOf(page, "Cue stack 2")).toHaveAttribute("aria-pressed", "false");
+  await expectOutput(ENGINE, debug, { ...REST, ...BALL });
+
+  // RELEASE-PLACE: the list is empty now. The operator presses the place of that Stop again: Release all is not there, so the programmer still keeps the Ball at full.
+  await useLayout(page, "Show");
+  await page.mouse.click(stopAt.x + stopAt.width / 2, stopAt.y + stopAt.height / 2);
+  await expectOutput(ENGINE, debug, { ...REST, ...BALL });
+
+  // RELEASE-PLACE: the same in a region with 1 row that is too narrow for 2 cue stacks. Cue stack 2 on Page 1 and Cue stack 1 on Page 2 run again. The operator stops them, and no press hits Release all: the programmer still keeps the Ball at full.
+  await useLayout(page, "Show");
+  await toggle(buttonOf(page, "Cue stack 2"), true);
+  await execute.getByRole("tab", { name: "Page 2", exact: true }).click();
+  await toggle(buttonOf(page, "Cue stack 1"), true);
+  await execute.getByRole("tab", { name: "Page 1", exact: true }).click();
+  await expectOutput(ENGINE, debug, { ...REST, ...UV, ...MOVER, ...BALL });
+  await inStrip(page, "Running", { rows: 4, columns: 1 }, () => stopsInStrip(page));
+  await clock.advance(FADE_OUT_MS + (await framePeriod(ENGINE)));
   await expectOutput(ENGINE, debug, { ...REST, ...BALL });
 
   // RELEASE-ALL: in the options of the Mover, set the home value of Green to 51. The output sends 51 at 1/17, and the programmer keeps the Ball at full.
@@ -401,6 +515,11 @@ test("the list Running shows each cue stack that plays, also from another page o
   await useLayout(page, "Show");
   await execute.getByRole("tab", { name: "Page 1", exact: true }).click();
   await expect(faderOf(page, "Cue stack 2")).toHaveAttribute("aria-valuenow", "0");
+
+  // RELEASE-PLACE: Cue stack 1 and Cue stack 3 run, in a window so low that the list scrolls. Release all stays at its place, and the scroll changes no DMX value.
+  await scrollsUnderRelease(page);
+  await expectRunning(page, ["Cue stack 1", "Cue stack 3"]);
+  await expectOutput(ENGINE, debug, { ...HOME, ...UV, ...BALL });
 
   // The desk opens a copy of the show file that holds the solo group of Cue stack 1 and of Cue stack 2 in a new engine. No cue stack plays, and the output is at the home values.
   await afterFile(show, () => readFileSync(show, "utf8").split(`"${SOLO_GROUP}"`).length - 1).toBe(2);

@@ -140,28 +140,27 @@
   white-space: nowrap;
   background: var(--bg);
   color: var(--paper);
-  border: var(--rule) solid var(--c);
+  border: var(--rule) solid var(--own-edge, var(--c));
   cursor: pointer;
   transition: background-color var(--t-fast), border-color var(--t-fast), color var(--t-fast);
 }
 .k-btn-text { min-width: 0; display: flex; flex-direction: column; align-items: flex-start; }
-.k-btn:hover:not(:disabled, [aria-disabled="true"]) { border-color: var(--paper); }
+.k-btn:hover:not(:disabled, [aria-disabled="true"]) { border-color: var(--own-edge, var(--paper)); }
 .k-btn:not([data-colour="plain"]):hover:not(:disabled, [aria-disabled="true"]) { border-color: var(--c); background: var(--s1); }
 .k-btn:active:not(:disabled, [aria-disabled="true"]) { background: var(--s2); }
-/* filled: a toggle that is on, the one main action, a drop that would land */
+/* filled: a toggle that is on, the one main action, a drop that would land. A plain button is filled with its own colour when it has one, else with paper */
 .k-btn.is-filled, .k-btn.is-filled:hover:not(:disabled, [aria-disabled="true"]) { background: var(--c); border-color: var(--c); color: var(--ink); }
-.k-btn[data-colour="plain"].is-filled, .k-btn[data-colour="plain"].is-filled:hover:not(:disabled, [aria-disabled="true"]),
+.k-btn[data-colour="plain"].is-filled, .k-btn[data-colour="plain"].is-filled:hover:not(:disabled, [aria-disabled="true"]) { background: var(--own, var(--paper)); border-color: var(--own-edge, var(--paper)); color: var(--own-text, var(--ink)); }
 .k-btn.is-over, .k-btn.is-over:hover:not(:disabled, [aria-disabled="true"]) { background: var(--paper); border-color: var(--paper); color: var(--ink); }
-.k-btn.is-filled .k-reason, .k-btn.is-over .k-reason { color: var(--ink); }
+.k-btn.is-filled .k-reason, .k-btn.is-over .k-reason { color: var(--own-text, var(--ink)); }
 .k-btn.is-filled .k-lamp, .k-btn.is-over .k-lamp { background: var(--ink); border-color: var(--ink); }
+/* on and waits for its beat: the edge comes and goes at once, also under the finger that pressed it */
+.k-btn[data-blink]:not(:disabled, [aria-disabled="true"]) { border-color: var(--own-edge, var(--paper)); transition: none; }
+.k-btn[data-blink="false"]:not(:disabled, [aria-disabled="true"]) { border-color: transparent; }
 /* off: dashed, and it says why */
 .k-btn:is(:disabled, [aria-disabled="true"]) { cursor: default; background: none; color: var(--mute); border-color: var(--line); border-style: dashed; padding-block: 5px; }
 /* the operator's own and not on: dashed, and not off */
 .k-btn[data-edge="dashed"] { border-style: dashed; }
-/* a colour of its own: a swatch */
-.k-btn[style*="--own"] { background: var(--own); color: var(--ink); border-color: var(--ink); outline: var(--rule) solid var(--line); }
-.k-btn[style*="--own"]:hover:not(:disabled, [aria-disabled="true"]) { background: var(--own); border-color: var(--ink); outline-color: var(--paper); }
-.k-btn[style*="--own"]:is(:disabled, [aria-disabled="true"]) { opacity: 0.5; outline-style: dashed; }
 /* one sign in place of the words */
 .k-btn.is-glyph { min-width: var(--target); padding: 0; justify-content: center; }
 .k-btn.is-glyph .k-btn-text { align-items: center; }
@@ -198,9 +197,9 @@
 
 /* ---- Fader */
 .k-fader { display: inline-flex; flex-direction: column; align-items: center; gap: var(--sp-1); min-width: 64px; }
-.k-fader-track { position: relative; width: var(--target); height: 168px; background: var(--s1); border: var(--rule) solid var(--edge); touch-action: none; cursor: ns-resize; }
+.k-fader-track { position: relative; width: var(--target); height: 168px; background: var(--s1); border: var(--rule) solid var(--own-edge, var(--edge)); touch-action: none; cursor: ns-resize; }
 /* --at: 0 to 1. The thumb travels the track less its own 14 px, so it stays inside at both ends (#435) */
-.k-fader-fill { position: absolute; left: 0; right: 0; bottom: 0; height: calc((100% - 14px) * var(--at) + 7px); background: var(--s2); }
+.k-fader-fill { position: absolute; left: 0; right: 0; bottom: 0; height: calc((100% - 14px) * var(--at) + 7px); background: var(--own, var(--s2)); }
 .k-fader-thumb { position: absolute; left: 0; right: 0; bottom: calc((100% - 14px) * var(--at)); box-sizing: border-box; height: 14px; background: var(--paper); border: var(--rule) solid var(--ink); }
 .k-fader-label { font-size: var(--text-sm); font-weight: 700; }
 .k-fader.is-off .k-fader-track { border-style: dashed; cursor: default; }

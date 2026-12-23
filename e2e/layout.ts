@@ -26,7 +26,7 @@ const CONTROLS = 'button, input:not([type="hidden"]), select, textarea, a[href],
  * - the region at the right edge, with the options of the tool that is on, is in the window, covers no view and no bar, and each control in it is reached as a control in a view is (ARRANGE-READ);
  * - each free cell, while Arrange is on, is in the window and not covered, so a press on it takes it (ARRANGE-READ);
  * - each text shows in full. A hidden text is not read. A text that ends with an ellipsis on purpose is not cut to its side. The name that the desk gives to a cue stack, for example "Cue stack 1", and the value of a fader in Execute never end with an ellipsis (STACK-LABEL-FIT). A note that the operator types does;
- * - each text in the cell of a fader in Execute can be read: its colour has a contrast of 4.5 to 1 with its ground (WCAG 2.2, 1.4.3), also when Cue stack options or Move select the cell. The button in the cell has its own check.
+ * - each text in the cell of a fader in Execute can be read: its colour has a contrast of 4.5 to 1 with its ground (WCAG 2.2, 1.4.3), also when Cue stack options or Move select the cell. So can each text on a button in a cell, for example on the colour of a cue stack (STACK-COLOUR).
  */
 const faultsOf = (page: Page): Promise<string[]> =>
   page.evaluate(async (controls) => {
@@ -270,14 +270,19 @@ const faultsOf = (page: Page): Promise<string[]> =>
       if (cutBy) faults.push(`The text "${words.slice(0, 40)}" is cut by ${cutBy.tagName.toLowerCase()}.${cutBy.classList[0] ?? ""}`);
     }
 
-    // Each text in the cell of a fader in Execute can be read, also in a selected cell. A button has a ground of its own, and its colour changes in a transition.
+    // Each text in the cell of a fader in Execute can be read, also in a selected cell. So can each text on a button in a cell: a button has a ground of its own, and its colour changes in a transition, so the check takes each transition to its end.
+    // A button that is off is not in the check.
     for (const cell of document.querySelectorAll('[data-view="Execute"] [role="gridcell"]')) {
-      if (!cell.checkVisibility() || cell.querySelector('[role="slider"]') === null) continue;
+      if (!cell.checkVisibility()) continue;
+      const fader = cell.querySelector('[role="slider"]') !== null;
+      for (const button of cell.querySelectorAll("button")) for (const animation of button.getAnimations()) animation.finish();
       const parts = document.createTreeWalker(cell, NodeFilter.SHOW_TEXT);
       for (let node = parts.nextNode(); node; node = parts.nextNode()) {
         const element = node.parentElement;
         const words = node.textContent?.trim();
-        if (!element || !words || element.closest("button") || !element.checkVisibility({ visibilityProperty: true })) continue;
+        if (!element || !words || !element.checkVisibility({ visibilityProperty: true })) continue;
+        const button = element.closest("button");
+        if (button === null ? !fader : button.matches(':disabled, [aria-disabled="true"]')) continue;
         const contrast = contrastOf(element);
         if (contrast < 4.5) faults.push(`The text "${words.slice(0, 40)}" in ${cell.getAttribute("aria-label") ?? "Execute"} has a contrast of ${contrast.toFixed(2)} to 1 with its ground`);
       }
@@ -322,6 +327,66 @@ export async function inLayout(page: Page, layout: Layout, check: () => Promise<
   await useLayout(page, before);
 }
 
+/** Runs `change` with Arrange on. Arrange is off at the end. */
+async function arranging(page: Page, change: () => Promise<void>) {
+  const arrange = toolsOf(page).getByRole("button", { name: "Arrange", exact: true });
+  await arrange.click();
+  await expect(arrange).toHaveAttribute("aria-pressed", "true");
+  await change();
+  await arrange.click();
+  await expect(arrange).toHaveAttribute("aria-pressed", "false");
+}
+
+/**
+ * Runs `check` with the region of `view` in the layout Show smaller, down to 1 row: a strip (A 82). With Arrange, the operator presses "Fewer rows" and "Fewer columns" of the view as many times as `fewer` says, and stores the layout,
+ * so that it is the same after the desk showed another layout. At the end the operator presses Reset layout, and Show has its first regions again.
+ */
+export async function inStrip(page: Page, view: string, fewer: { rows: number; columns: number }, check: () => Promise<void>) {
+  await useLayout(page, "Show");
+  await arranging(page, async () => {
+    await page.getByRole("button", { name: `Arrange: ${view}`, exact: true }).click();
+    for (const axis of ["rows", "columns"] as const) for (let press = 0; press < fewer[axis]; press += 1) await page.getByRole("button", { name: `Fewer ${axis} of ${view}`, exact: true }).click();
+  });
+  await toolsOf(page).getByRole("button", { name: "Store layout", exact: true }).click();
+  const pane = page.locator(`[data-view="${view}"]`);
+  await expect(pane, `${view} has 1 row`).toHaveAttribute("data-size", "strip");
+  await check();
+  await expect(pane, `${view} has 1 row until the end`).toHaveAttribute("data-size", "strip");
+  await arranging(page, () => page.getByRole("button", { name: "Reset layout", exact: true }).click());
+  await expect(pane, `${view} has its first region again`).not.toHaveAttribute("data-size", "strip");
+}
+
+/** The button "Tempo" in the line of the tools of Execute (EXECUTE-FILL). It shows the tempo in charge after its name, for example "Tempo 124". */
+export const tempoOf = (page: Page) => page.getByRole("region", { name: "Execute", exact: true }).getByRole("button", { name: /^Tempo\b/ });
+
+/** The controls of the tempo, and the list "Control in this cell" of the free cell that the operator selected. They show in the region at the right edge and not on the grid (EXECUTE-FILL): the test of STACK-COLOUR in `workflows/exec-grid.spec.ts` checks the place. */
+export const tempoControlsOf = (page: Page) => page.getByRole("group", { name: "Tempo", exact: true });
+export const cellControlsOf = (page: Page) => page.getByRole("group", { name: "Control in this cell", exact: true });
+
+/**
+ * Shows the controls of the tempo: the operator presses "Tempo" when it is not pressed. The controls show until a second press on "Tempo", also while a tool of Execute is on and after the desk showed another layout.
+ * A page that loads again does not show them. A button that is not there fails the test at once.
+ */
+export async function openTempo(page: Page) {
+  const tempo = tempoOf(page);
+  expect(await tempo.count(), "Execute has the button Tempo in the line of its tools").toBe(1);
+  if ((await tempo.getAttribute("aria-pressed")) !== "true") await tempo.click();
+  await expect(tempo).toHaveAttribute("aria-pressed", "true");
+}
+
+/** The box of an element in the window. */
+export async function boxOf(element: Locator) {
+  const box = await element.boundingBox();
+  if (box === null) throw new Error(`${element} does not show`);
+  return box;
+}
+
+/** The operator presses the centre of `element` where it is in the window. Nothing scrolls before the press, so a part that does not show does not get it. */
+export async function pressInPlace(element: Locator) {
+  const { x, y, width, height } = await boxOf(element);
+  await element.page().mouse.click(x + width / 2, y + height / 2);
+}
+
 /** Where Blackout, Release and the Grand Master are: the bar, or the whole page on a desk with no bar. */
 export async function barControls(page: Page): Promise<Locator> {
   return (await barOf(page).count()) === 0 ? page.locator("body") : barOf(page);
@@ -337,6 +402,28 @@ export const RED: Pixel = [255, 74, 61];
 export const PINK: Pixel = [239, 62, 123];
 /** The colour of the edge of the desk: paper for a tool, red for Remove and Blackout, and none with no tool on. */
 export type Edge = "paper" | "red" | "none";
+
+/** A colour of the page as red, green, blue and alpha, from 0 to 255. */
+export type Rgba = number[];
+
+/** The ground and the edge of each element of `elements`, or of the mark before its text. The canvas reads each syntax that the page uses. */
+export const coloursOf = (elements: Locator, mark?: "::before"): Promise<Array<{ ground: Rgba; edge: Rgba }>> =>
+  elements.evaluateAll((all, mark) => {
+    const canvas = document.createElement("canvas").getContext("2d", { willReadFrequently: true })!;
+    const rgbaOf = (colour: string) => {
+      canvas.clearRect(0, 0, 1, 1);
+      canvas.fillStyle = colour;
+      canvas.fillRect(0, 0, 1, 1);
+      return [...canvas.getImageData(0, 0, 1, 1).data];
+    };
+    return all.map((element) => {
+      const style = getComputedStyle(element, mark);
+      return { ground: rgbaOf(style.backgroundColor), edge: rgbaOf(style.borderTopColor) };
+    });
+  }, mark);
+
+/** The fill of a button that is on or filled, and of the mark in Running, with no colour of its own. */
+export const PAPER_FILL: Rgba = [...PAPER, 255];
 
 const isColour = (colour: Pixel) => (pixel: number[]) => colour.every((part, at) => part === pixel[at]);
 
