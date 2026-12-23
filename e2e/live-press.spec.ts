@@ -25,6 +25,8 @@ async function accepted(engine: string, command: Command) {
 
 interface Rig {
   fixture: number;
+  /** Holds channel 1, the Red of the strip, at 200 by hand. */
+  hold: () => Promise<unknown>;
   /** Waits for a new output frame with these bytes on channels 1 and 3. */
   frame: (red: number, blue?: number) => Promise<void>;
   /** Bytes 1 to 6 of the last DDP packet. */
@@ -56,7 +58,8 @@ const test = base.extend<{ rig: Rig }>({
         const line = patch.find((fixture) => fixture.name === "LED Matrix line 1");
         expect(patch.find((fixture) => fixture.name === "Haze")).toMatchObject({ universe: fan.universe, address: fan.address - 1 });
         expect(line).toMatchObject({ universe, address: 1 });
-        await accepted(engine, { SetChannel: { channel: channel(1), value: 200 } });
+        const hold = () => accepted(engine, { SetChannel: { channel: channel(1), value: 200 } });
+        await hold();
         let marker = 90;
         const frame = async (red: number, blue = 0) => {
           marker++;
@@ -64,7 +67,7 @@ const test = base.extend<{ rig: Rig }>({
           await afterEmitted(udp, "message", () => bytes && [...bytes, fanByte]).toEqual([red, 0, blue, 0, 0, 0, marker]);
         };
         await frame(200);
-        await use({ fixture: line!.fixture, frame, sent: () => bytes && [...bytes], packets: udp });
+        await use({ fixture: line!.fixture, hold, frame, sent: () => bytes && [...bytes], packets: udp });
       } finally {
         await accepted(engine, { SetBlackoutLatch: { on: false } });
         await accepted(engine, { ReleaseChannel: { channel: channel(1) } });
@@ -95,6 +98,8 @@ async function recordBlueCue(page: Page, rig: Rig) {
   await expect(blue).toHaveAttribute("aria-valuenow", "100");
   await rig.frame(200, 255);
   await programmer.getByRole("button", { name: "Record", exact: true }).click();
+  // Record takes the held channels into the cue and lets them go (PROGRAMMER-CHANNELS), so the test holds Red again.
+  await rig.hold();
   await useLayout(page, "Show");
   await expect(stack(page)).toHaveAttribute("aria-pressed", "true");
   await rig.frame(200, 255);
