@@ -3,7 +3,7 @@ import type { Locator, Page } from "@playwright/test";
 import { createSocket } from "node:dgram";
 import { copyFileSync, readFileSync, writeFileSync } from "node:fs";
 import { framePeriod, query, send, sent } from "../api";
-import { barControls, expectNeutralCells, expectRedButton, expectUnderFinger, pressOn, programmerOf, showAttribute, showFader, toolsOf, useLayout } from "../layout";
+import { barControls, expectNeutralCells, expectRedButton, expectUnderFinger, pressOn, programmerOf, selectFixture, showAttribute, showFader, toolsOf, useLayout } from "../layout";
 import { afterEngine, afterFile } from "../settled";
 
 const OUTPUT = 12;
@@ -564,7 +564,7 @@ test("press the cell 1/27 of the universe grid, then type Universe and Address: 
     await useLayout(page, "Programmer");
     const programmer = programmerOf(page);
     const fixtures = programmer.getByRole("group", { name: "Fixtures", exact: true });
-    await fixtures.getByRole("button", { name: "UV wash", exact: true }).click();
+    await selectFixture(fixtures.getByRole("button", { name: "UV wash", exact: true }));
     await faderTo(programmer, "Intensity", 50);
     await programmer.getByRole("button", { name: "Record", exact: true }).click();
     await expect(fixtures.getByRole("button", { name: "UV wash", exact: true })).toHaveAttribute("aria-pressed", "false");
@@ -637,7 +637,7 @@ test("press the cell 1/27 of the universe grid, then type Universe and Address: 
 
     // Set the intensity of the dimmer to full in the programmer: the output sends 255 at 2/400, and the UV wash stays at 128.
     await useLayout(page, "Programmer");
-    await fixtures.getByRole("button", { name: DIMMER.model, exact: true }).click();
+    await selectFixture(fixtures.getByRole("button", { name: DIMMER.model, exact: true }));
     await faderTo(programmer, "Intensity", 100);
     const full = { ...rest, "2/400": 255 };
     await expectOutput(full);

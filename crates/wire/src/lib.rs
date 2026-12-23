@@ -15,7 +15,7 @@
 //! | `{"Fixture": {"maker": ..., "model": ...}}` | `{"Fixture": ...}`: its modes and channels, or `NoSuchFixture` |
 //! | `"Failures"` | `{"Failures": ...}`: the definition files that could not be read |
 //! | `"Load"` | `{"Load": {"outputs": [...], "playhead": ..., "audio_hash": ..., "audio_input": ..., "song_data": ..., "link": {"latency": ..., "work": ..., "refused": 0}}}`: the `Summary` (count, mean, median, p95, p99, worst) of each running part, `null` for a part that has not run: the lateness and the press latency of each output, the Playhead, the audio hash, the audio input and the reading of the song data. Each output also has its live wait and its last gap. `link` is always there: the latency from the arrival of a message of VirtualDJ to the frame that uses its beat or its tempo, the work of the decoder for a message, and the number of messages that the decoder refused. `GET /load` answers the same JSON |
-//! | `{"Controls": {"fixture": ...}}` | `{"Controls": ...}`: every channel of the patched fixture in one control, in cells, and each channel's rules, or `NotPatched` |
+//! | `{"Controls": {"fixture": ...}}` | `{"Controls": ...}`: every channel of the patched fixture in one control, in cells, each channel's rules, and its strobes and speeds, or `NotPatched` |
 //! | `{"Why": {"channel": {"universe": ..., "address": ...}}}` | `{"Why": {"channel": ..., "origin": ...}}`: what gives the channel its value at the output now, or `NoSuchUniverse`, `NoSuchAddress` |
 //! | `"UpdateSources"` | `{"UpdateSources": {"sources": [...]}}`: for each value that the programmer holds, the light, the property, the cue that gives the value below the programmer and the number of the palette that the cue refers to for a colour or a position, in the order of the cue stacks and of their cues |
 //! | `{"AudioHash": {"path": ...}}` | `{"AudioHash": {"hash": ...}}`: the audio hash of the file at `path`, 64 lowercase hex characters, or `{"AudioHashFailed": {"with": ...}}` when the engine cannot read the file. The engine reads a file only when its path and its file change time are new. The picture reports the time of each hash in `load` |
@@ -28,6 +28,7 @@
 //! | `{"PlayAgain": {}}` | `"Accepted"`: the cue stacks in `play_again` of the picture start again, with their active cue, the level of their fader and the Grand Master of the time when the engine ended without a normal `Stop` (A 213). `{"Refused": {"reason": "NotACommand"}}` while there are none |
 //! | `{"ClosePlayAgain": {}}` | `"Accepted"`: nothing starts, and `play_again` of the picture is empty. So it is after a start of a cue stack, Play of a song, a change of show and `Stop` |
 //! | `{"ShowPlace": {"layout": ..., "page": ..., "turn": ...}}` | `"Accepted"`: the desk shows this layout and this page of Execute, and the MIDI controller mirrors them. `turn` is the one of the picture that the desk shows: with an older one the place does not change, because a later press on the controller won. The picture has both in `controller` with the name of the controller, `None` while none has its cable, and `turn`, which goes up each time that the controller shows another page: the desk then shows `page` |
+//! | `{"Select": {"press": ...}}` | `"Accepted"`: a press on the button of an attribute, a fixture, a group or a page of Channels in the programmer. Each window and the MIDI controller share the selection, the attribute and the page. The picture has the result in `programmer` |
 //! | `{"Learn": {"action": ...}}` | `"Accepted"`: the next key, pad or fader of the MIDI controller that fits gets this function with `MapControl`, and that press or move does nothing else. `null` ends the wait, and so does the end of the connection. The picture has the function in `controller` while the engine waits, and each mapping in `mappings`. Refused with `Locked` while Execute is locked, with `TooManyMappings` when the show has the most mappings, and with `Stale` for another show |
 //! | anything else | `{"Refused": {"reason": "NotACommand"}}` |
 
@@ -53,12 +54,14 @@ mod health;
 mod library;
 mod load;
 mod lowering;
+mod programmer;
 mod song;
 
 pub use controller::Controller;
 pub use controls::{
     Axis, Band, Cell, Change, ChannelFollows, ChannelRange, ChannelRule, ChoiceItem, ColourPart,
-    Control, ControlValue, Degrees, Direction, Does, Pace, RangeColour, Sense, Ties, Turn,
+    Control, ControlValue, Degrees, Direction, Does, Pace, RangeColour, Sense, SpeedChannel,
+    SpeedFader, Ties, Turn,
 };
 pub use health::{
     Health, HealthEvent, LateReason, LatenessWindow, OutputHealth, OutputHealthEvent,
@@ -69,7 +72,8 @@ pub use library::{
     ModeSize, NamedChannel, Why, function,
 };
 pub use load::{AudioHash, LinkLoad, Load, OutputLoad};
-pub use lowering::{cells, lowered_fixture};
+pub use lowering::{speeds, with_cells, zoom};
+pub use programmer::{Attribute, Linear, Programmer, Ring, Select};
 pub use song::{
     LeftOutCorrections, OpenSong, Phase, PhaseLabel, Song, SongData, SongParts, SongSource,
 };
@@ -86,7 +90,7 @@ use serde::{Deserialize, Serialize};
 /// The version of this API. `GET /version` answers it as text. A client that speaks
 /// another version does not talk to the engine. Raise it with every change a client of
 /// the old version would get wrong.
-pub const API_VERSION: u16 = 65;
+pub const API_VERSION: u16 = 66;
 
 /// The lock file of the engine on `port`, to join to the home folder of the user. The engine
 /// holds the lock for as long as its process runs, so a client on this machine can wait for
@@ -232,6 +236,12 @@ pub enum Request {
         /// controller showed another page since.
         turn: u32,
     },
+    /// A press in the programmer: it selects an attribute, a fixture, a group or a page of
+    /// Channels.
+    Select {
+        #[cfg_attr(feature = "ts", ts(inline))]
+        press: Select,
+    },
     /// The next control of the MIDI controller that fits gets this function (Q37), `None` to wait
     /// no more.
     Learn {
@@ -356,6 +366,9 @@ pub enum Reply<'a> {
         /// The MIDI controller, and what it mirrors (Q37).
         #[cfg_attr(feature = "ts", ts(inline))]
         controller: Controller<'a>,
+        /// The attribute that shows and the selection.
+        #[cfg_attr(feature = "ts", ts(inline))]
+        programmer: Programmer<'a>,
         /// Whether the patch, the groups and the looks are kept in a show file.
         show: ShowFile,
         show_id: u32,
@@ -483,6 +496,10 @@ pub enum Reply<'a> {
         /// else `None` (Q37).
         #[cfg_attr(feature = "ts", ts(inline))]
         controller: Option<Controller<'a>>,
+        /// The attribute that shows and the selection when they changed since the last message,
+        /// else `None`.
+        #[cfg_attr(feature = "ts", ts(inline))]
+        programmer: Option<Programmer<'a>>,
         /// Whether the patch, the groups and the looks are kept in a show file.
         show: ShowFile,
         show_id: u32,
@@ -546,7 +563,13 @@ pub enum Reply<'a> {
         link: LinkLoad,
     },
     /// The answer to `Controls`: the fixture's own cell first, then its cells in order.
-    Controls { fixture: u16, cells: &'a [Cell<'a>] },
+    Controls {
+        fixture: u16,
+        cells: &'a [Cell<'a>],
+        /// Its channels with strobes or speeds, as the attribute Beam shows them.
+        #[cfg_attr(feature = "ts", ts(inline))]
+        speeds: &'a [SpeedChannel<'a>],
+    },
     /// A requested show save did not complete.
     SaveFailed { why: SaveFailure },
     /// The show did not open. The current show stays live.

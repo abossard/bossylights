@@ -296,6 +296,10 @@ impl Kept {
         }
     }
 
+    pub(crate) fn patch(&self) -> &Patch {
+        &self.patch
+    }
+
     /// Takes the Song list `songs` when it is another than kept: whether it did.
     pub(crate) fn follow_songs(&mut self, songs: &Arc<[Song]>) -> bool {
         let other = self.songs != *songs;

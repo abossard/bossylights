@@ -2,7 +2,7 @@ import { expect, test } from "../engine";
 import type { Page } from "@playwright/test";
 import { readFileSync, writeFileSync } from "node:fs";
 import { framePeriod, query, sent } from "../api";
-import { barOf, programmerOf, showFader, useLayout } from "../layout";
+import { barOf, programmerOf, selectFixture, showFader, useLayout } from "../layout";
 import { afterEngine, settled } from "../settled";
 
 // SEARCH-ALL (owner feedback 3, point 9: "as in Rider"; R62, R71): the operator presses Shift 2 times anywhere in the desk, types parts of a song
@@ -127,7 +127,7 @@ test.describe("Search all", () => {
     await useLayout(page, "Programmer");
     await afterEngine(() => levels(engine), { message: "The Mover before the programmer" }).toEqual(DARK);
     const programmer = programmerOf(page);
-    await programmer.getByRole("button", { name: "Mover", exact: true }).click();
+    await selectFixture(programmer.getByRole("button", { name: "Mover", exact: true }));
     await showFader(page, "Intensity");
     const intensity = programmer.getByRole("slider", { name: "Intensity" });
     await intensity.focus();

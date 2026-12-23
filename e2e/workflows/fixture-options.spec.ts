@@ -40,7 +40,9 @@ async function debugOf(page: Page, to: string) {
 async function full(page: Page, fixture: string) {
   await useLayout(page, "Programmer");
   const programmer = programmerOf(page);
-  await programmer.getByRole("button", { name: fixture, exact: true }).click();
+  const button = programmer.getByRole("button", { name: fixture, exact: true });
+  await button.click();
+  await expect(button).toHaveAttribute("aria-pressed", "true");
   await showFader(programmer.page(), "Intensity");
   const intensity = programmer.getByRole("slider", { name: "Intensity" });
   await intensity.focus();

@@ -13,7 +13,7 @@ import { blackoutOn, PlaybackControls, Unread } from "./PlaybackControls";
 import { FixtureSelection } from "./FixtureSelection";
 import { createLights } from "./output-light";
 import { AttributeView, Programmer } from "./Programmer";
-import { createProgrammer, NONE } from "./selection";
+import { createProgrammer } from "./selection";
 import { ShowFileControls } from "./ShowFileControls";
 import { SearchAll } from "./SearchAll";
 import { SongList } from "./SongList";
@@ -228,8 +228,8 @@ function ViewFault(props: { view: View; again: () => void }) {
  * `before` is the place of the operator before a fault: the desk shows it again (A 217). `selected` is the layout that the operator selected before the first picture, and `early` hears each one.
  */
 function createDesk(engine: Engine, before: Omit<Place, "show_id"> | undefined, selected: string | undefined, early: (layout: string) => void) {
-  /** What the three views of the programmer share. Record in the options of a cue stack clears the selection too, and Release in the bar uses the selection and the Fade. */
-  const programmer = createProgrammer();
+  /** What the three views of the programmer share. Release in the bar uses the selection and the Fade too. */
+  const programmer = createProgrammer(engine);
   /** The channel that the operator selected on the universe grid of the Patch. The Why view shows it in each layout that shows Why (A 105). */
   const channel = createSignal<ChannelNumbers>();
   const layout = createSignal("Show");
@@ -291,14 +291,18 @@ function createDesk(engine: Engine, before: Omit<Place, "show_id"> | undefined, 
   };
   /** The MIDI controller and the desk show the same place: a press on the controller shows its layout and its page here, and the engine hears each place that the desk shows, also after each connection. */
   const turns = createMemo(() => engine.picture()?.controller.turn);
+  /** The press on the controller that the layout and the page of the desk have: the engine knows from it when the desk tells a place from before a later press. */
+  const [has, setHas] = createSignal<number>();
   createEffect(on(turns, (turn, before) => {
     const to = engine.picture()?.controller;
-    if (turn === undefined || before === undefined || turn <= before || to === undefined) return;
-    page[1](to.page);
-    if (to.layout !== layout[0]()) press(to.layout);
+    if (turn !== undefined && before !== undefined && turn > before && to !== undefined) {
+      page[1](to.page);
+      if (to.layout !== layout[0]()) press(to.layout);
+    }
+    setHas(turn);
   }));
   createEffect(() => {
-    const turn = turns();
+    const turn = has();
     if (engine.ready() && turn !== undefined) void engine.showPlace({ layout: layout[0](), page: page[0](), turn });
   });
   /** The tool that is on: Arrange, Learn or a tool of Execute. It stays on while the operator shows another layout. Two of them are not on at the same time (A 82). */
@@ -380,7 +384,7 @@ function createDesk(engine: Engine, before: Omit<Place, "show_id"> | undefined, 
             <PlaybackControls engine={engine} />
           </Pane>
           <Pane view="Execute" failed={endExecute} simpler={() => page[1](1)}>
-            <Execute engine={engine} mode={tool} page={page} fade={programmer.fade[0]} optionsIn={options} needsOptions={setExecuteOptions} clearSelection={() => programmer.selection[1](NONE)} />
+            <Execute engine={engine} mode={tool} page={page} fade={programmer.fade[0]} optionsIn={options} needsOptions={setExecuteOptions} />
           </Pane>
           <Pane view="Running">
             <Running engine={engine} />
@@ -409,7 +413,7 @@ function createDesk(engine: Engine, before: Omit<Place, "show_id"> | undefined, 
             <Programmer engine={engine} programmer={programmer} lights={lights} absent={absent()} updated={undo.updated} />
           </Pane>
           <Pane view="Attribute">
-            <AttributeView attribute={programmer.attribute} />
+            <AttributeView engine={engine} attribute={programmer.attribute} />
           </Pane>
           <Pane view="Fixture selection">
             <FixtureSelection engine={engine} programmer={programmer} lights={lights} />

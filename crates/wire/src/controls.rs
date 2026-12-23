@@ -119,6 +119,24 @@ pub enum Sense {
     Falling,
 }
 
+/// A channel with strobes or speeds. `channel` is its number, from 1 in the fixture.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+pub struct SpeedChannel<'a> {
+    pub name: &'a str,
+    pub channel: u16,
+    #[cfg_attr(feature = "ts", ts(inline))]
+    pub faders: Vec<SpeedFader<'a>>,
+}
+
+/// A strobe or a speed: the values of its channel, from slow to fast.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+pub struct SpeedFader<'a> {
+    pub label: &'a str,
+    pub band: Band,
+}
+
 /// What a range does, from its QLC+ capability preset.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
 #[cfg_attr(feature = "ts", derive(ts_rs::TS))]

@@ -8,7 +8,7 @@ import type { DdpDevice } from "../ddp";
 import { timeOf } from "../checks";
 import { expectShown } from "../delta";
 import { expect, GARAGE, start, test as base } from "../engine";
-import { barOf, expectGreen, LAYOUTS, programmerOf, showFader, showLayout, toolsOf, useLayout } from "../layout";
+import { attributesOf, barOf, expectGreen, LAYOUTS, programmerOf, selectFixture, showAttribute, showFader, showLayout, toolsOf, useLayout } from "../layout";
 import { afterEngine, afterFile, afterFolder, afterFrames, settled, untilPage } from "../settled";
 
 const garage: {
@@ -119,6 +119,7 @@ async function whiteStrip(page: Page, log: string, device: DdpDevice) {
   const programmer = programmerOf(page);
   const strip = programmer.getByRole("group", { name: "Fixtures", exact: true }).getByRole("button", { name: "LED Matrix line 2", exact: true });
   await strip.click();
+  await expect(strip).toHaveAttribute("aria-pressed", "true");
   for (const colour of ["Red", "Green", "Blue"]) {
     await showFader(programmer.page(), colour);
     const fader = programmer.getByRole("slider", { name: colour, exact: true });
@@ -256,9 +257,22 @@ test("New keeps the previous show. Open and Recent files change the show. Each c
   await levels(page, engine, original, 0, 128);
   expect(contents(saturday), "Edits to the open garage show do not change Saturday").toBe(beforeOpen);
 
+  // The Mover is selected and Position shows. The selection does not go to the first fixture of Saturday, and Intensity shows there.
+  const fixtures = programmerOf(page).getByRole("group", { name: "Fixtures", exact: true });
+  const attribute = attributesOf(page).and(page.getByRole("tab", { selected: true }));
+  await useLayout(page, "Programmer");
+  const mover = fixtures.getByRole("button", { name: "Mover", exact: true });
+  await mover.click();
+  await expect(mover).toHaveAttribute("aria-pressed", "true");
+  await showAttribute(page, "Position");
+
   // The desk keeps Saturday in Recent files across starts. Its second cue must go to Saturday, not the garage show.
   await recent(page, saturday);
   await expectName(page, "Saturday");
+  await useLayout(page, "Programmer");
+  await expect(fixtures.getByRole("button", { name: "Hero Spot Wash 140 2in1 RGBW+W", exact: true })).toHaveAttribute("aria-pressed", "false");
+  await expect(fixtures.locator('[aria-pressed="true"]')).toHaveCount(0);
+  await expect(attribute).toHaveText("Intensity");
   await levels(page, engine, party, 0, 0);
   await toggle(page, 1, true);
   await levels(page, engine, party, 0, 255);
@@ -731,6 +745,11 @@ test("The desk keeps the last 10 saved states of a show. The operator removes Cu
   const sound = (await page.locator("audio").elementHandle())!;
   const silent = () => sound.evaluate((audio: HTMLAudioElement) => audio.paused);
 
+  // The Mover is selected and Position shows. A refused copy changes neither, and the show of the copy has no selection.
+  await useLayout(page, "Programmer");
+  await selectFixture(programmerOf(page).getByRole("group", { name: "Fixtures", exact: true }).getByRole("button", { name: "Mover", exact: true }));
+  await showAttribute(page, "Position");
+
   // A change that the desk could not save yet makes no copy. Then the operator opens the oldest copy: the desk saves the change first,
   // which takes the place of that copy, and still opens it, also after a refusal of the first name.
   mkdirSync(`${show}.saving`);
@@ -742,6 +761,7 @@ test("The desk keeps the last 10 saved states of a show. The operator removes Cu
   const again = await openCopy(page, copies.last(), show);
   await expect(alert).toHaveText("A file already exists there. Choose a new name.");
   expect(await silent(), "the page plays the sound of the song").toBe(false);
+  expect((await query(engine)).programmer, "a refused copy keeps the selection").toMatchObject({ fixtures: [mover], attribute: "Position" });
   await openIn(page, again, recovered);
   await expect(again).toHaveCount(0);
   await settled(page);
@@ -759,7 +779,8 @@ test("The desk keeps the last 10 saved states of a show. The operator removes Cu
   await expect(songs).toHaveCount(1);
   await expect(page.getByText("No song is open. Press a song of the Song list.", { exact: true })).toBeVisible();
   expect(await silent(), "the page plays no sound").toBe(true);
-  const { audio_input, open_song } = await query(engine);
+  const { audio_input, open_song, programmer } = await query(engine);
+  expect(programmer, "the show of the copy has no selection").toMatchObject({ fixtures: [], group: null, attribute: "Intensity" });
   expect(audio_input.chosen).toBe("BlackHole 2ch");
   expect(open_song).toEqual({ song: null, playhead: 0, runs: false, perform: false });
 

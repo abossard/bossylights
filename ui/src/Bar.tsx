@@ -21,7 +21,7 @@ export function Bar(props: { engine: Engine; children: JSX.Element }) {
     <header class="bar" data-testid="bar">
       <BlackoutButton engine={props.engine} session={session} />
       {props.children}
-      <MasterFader engine={props.engine} session={session} label="Grand Master" learn={{ Level: "GrandMaster" }} level={props.engine.picture()?.state.master ?? 255} command={(level) => ({ SetMaster: { level } })} />
+      <MasterFader engine={props.engine} session={session} label="Grand Master" learn={{ Level: "GrandMaster" }} ring={props.engine.picture()?.programmer.ring.includes("GrandMaster") === true} level={props.engine.picture()?.state.master ?? 255} command={(level) => ({ SetMaster: { level } })} />
     </header>
   );
 }

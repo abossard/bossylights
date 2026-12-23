@@ -14,8 +14,9 @@
 
 use crate::library::function;
 use crate::{
-    Axis, Band, Cell, Change, ChannelFollows, ChannelRange, ChannelRule, ChoiceItem, ColourPart,
-    Control, ControlValue, Degrees, Direction, Does, Pace, RangeColour, Sense, Ties, Turn,
+    Axis, Band, Cell, Change, ChannelFollows, ChannelFunction, ChannelRange, ChannelRule,
+    ChoiceItem, ColourPart, Control, ControlValue, Degrees, Direction, Does, Pace, RangeColour,
+    Sense, SpeedChannel, SpeedFader, Ties, Turn,
 };
 use alloc::collections::{BTreeMap, BTreeSet};
 use alloc::vec;
@@ -38,9 +39,89 @@ struct Info<'a> {
     pair: Option<u32>,
 }
 
+/// Gives the cells of `fixture` of `patch` to `read`.
+pub fn with_cells<T>(
+    patch: &Patch,
+    fixture: u16,
+    read: impl FnOnce(&[Cell]) -> T,
+) -> Result<T, Refusal> {
+    let (mode, lowered) = lowered_fixture(patch, fixture)?;
+    let roles: Vec<_> = mode.channels.iter().map(Channel::role).collect();
+    let cells = cells(mode, &roles, &lowered).ok_or(Refusal::PastTheEnd {
+        channels: u16::try_from(mode.channels.len()).unwrap_or(u16::MAX),
+    })?;
+    Ok(read(&cells))
+}
+
+/// The channel with the zoom of a fixture, from 1 in the fixture, and its values, from its `cells`.
+pub fn zoom(cells: &[Cell]) -> Option<(u16, Band)> {
+    let mut rules = cells.iter().flat_map(|cell| &cell.channels);
+    let zoom = rules.find(|rule| rule.function == ChannelFunction::Zoom)?;
+    Some((number_of(zoom.channel, cells)?, zoom.travel))
+}
+
+/// The number of the channel at `at` in the fixture with the cells `cells`, from 1.
+fn number_of(at: ChannelNumbers, cells: &[Cell]) -> Option<u16> {
+    let first = cells.iter().filter_map(lowest).map(rig::flat).min()?;
+    u16::try_from(rig::flat(at).checked_sub(first)? + 1).ok()
+}
+
+/// The channels of a fixture with strobes or speeds, from its `cells`. A strobe is here also when
+/// only a hand moves its channel (a guarded channel), and another speed is not. An effect channel
+/// is only in FX and Channels.
+pub fn speeds<'a>(cells: &[Cell<'a>]) -> Vec<SpeedChannel<'a>> {
+    let speed = |cell: &Cell<'a>, control: &Control<'a>| {
+        let (Control::Level { label, value, .. } | Control::Choice { label, value, .. }) = control
+        else {
+            return None;
+        };
+        let (ControlValue::Byte { channel: at } | ControlValue::Word { coarse: at, .. }) = *value;
+        let rule = cell.channels.iter().find(|rule| rule.channel == at)?;
+        let faders = match control {
+            Control::Level { does, guarded, .. } => {
+                let flashes = matches!(does, ChannelFunction::Strobe | ChannelFunction::Shutter);
+                let speed = flashes || (*does == ChannelFunction::Speed && !guarded);
+                let band = rule.travel;
+                speed
+                    .then_some(SpeedFader { label, band })
+                    .into_iter()
+                    .collect()
+            }
+            Control::Choice {
+                guarded, choices, ..
+            } if rule.function != ChannelFunction::Effect => {
+                let speed = |item: &ChoiceItem<'a>| {
+                    let strobe = matches!(item.does, Some(Does::Strobe { .. }));
+                    let band = item.band.filter(|_| strobe || !guarded)?;
+                    Some(SpeedFader {
+                        label: item.label,
+                        band,
+                    })
+                };
+                choices.iter().filter_map(speed).collect()
+            }
+            Control::Choice { .. } | Control::Colour { .. } | Control::Position { .. } => {
+                Vec::new()
+            }
+        };
+        (!faders.is_empty()).then_some(SpeedChannel {
+            name: label,
+            channel: number_of(at, cells)?,
+            faders,
+        })
+    };
+    let of = |cell: &Cell<'a>| -> Vec<_> {
+        cell.controls
+            .iter()
+            .filter_map(|control| speed(cell, control))
+            .collect()
+    };
+    cells.iter().flat_map(of).collect()
+}
+
 /// Lower the requested fixture for a Controls reply. Use the same compiled dimmer
 /// fields that the Mixer uses: the highest intensity wins on each of them.
-pub fn lowered_fixture(patch: &Patch, fixture: u16) -> Result<(&Mode, Lowered), Refusal> {
+fn lowered_fixture(patch: &Patch, fixture: u16) -> Result<(&Mode, Lowered), Refusal> {
     let (mode, lowered) = patch.lowered(fixture)?;
     let dimmers = patch
         .runs(Target::Fixture { fixture })?
@@ -55,11 +136,7 @@ pub fn lowered_fixture(patch: &Patch, fixture: u16) -> Result<(&Mode, Lowered), 
 /// The cells of `mode` lowered as `lowered`: the fixture's own first, then each cell in
 /// order, neighbours in runs. `roles` holds each channel's [`Channel::role`], in mode order.
 /// `None` only for a channel past the last universe, which a patched fixture never has.
-pub fn cells<'a>(
-    mode: &'a Mode,
-    roles: &'a [Function],
-    lowered: &'a Lowered,
-) -> Option<Vec<Cell<'a>>> {
+fn cells<'a>(mode: &'a Mode, roles: &'a [Function], lowered: &'a Lowered) -> Option<Vec<Cell<'a>>> {
     let infos = infos(mode, roles, lowered)?;
     let by_at: BTreeMap<u32, Info<'a>> = infos.iter().map(|i| (i.config.at, *i)).collect();
     let mut used = BTreeSet::new();

@@ -108,7 +108,9 @@ test(
       await programmer.getByRole("button", { name: "Record", exact: true }).click();
 
       // Then the Mover at half intensity and full Blue. This is Cue stack 2.
+      await expect(mover).toHaveAttribute("aria-pressed", "false");
       await mover.click();
+      await expect(mover).toHaveAttribute("aria-pressed", "true");
       await showFader(page, "Intensity");
       await intensity.focus();
       await intensity.press("End");

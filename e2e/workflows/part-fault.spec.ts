@@ -6,7 +6,7 @@ import { copyFileSync } from "node:fs";
 import type { Command } from "../../ui/src/engine-api.ts";
 import { framePeriod, query, request, send, sent } from "../api";
 import { expectPlace, showTab } from "../cue-stacks";
-import { LAYOUTS, barControls, barOf, channelOf, expectDeskEdge, expectLamp, expectStatusColour, programmerOf, setChannels, showAttribute, showFader, showLayout, toolsOf, useLayout } from "../layout";
+import { LAYOUTS, attributesOf, barControls, barOf, channelOf, expectDeskEdge, expectLamp, expectStatusColour, programmerOf, selectFixture, setChannels, showAttribute, showFader, showLayout, toolsOf, useLayout } from "../layout";
 import { plugWidget } from "../widget";
 import { afterEmitted, afterRequests, failsAtNextPicture, loadedAgain, settled, untilPage } from "../settled";
 
@@ -50,7 +50,7 @@ async function toggle(button: Locator, pressed: boolean) {
 async function record(page: Page, fixture: string) {
   await useLayout(page, "Programmer");
   const programmer = programmerOf(page);
-  await programmer.getByRole("button", { name: fixture, exact: true }).click();
+  await selectFixture(programmer.getByRole("button", { name: fixture, exact: true }));
   const intensity = programmer.getByRole("slider", { name: "Intensity", exact: true });
   await intensity.focus();
   await intensity.press("End");
@@ -846,6 +846,45 @@ for (const { part, bad, value, via } of PROGRAMMER_PARTS) {
     } finally {
       udp.close();
     }
+  });
+}
+
+// PROGRAMMER-PART-FAULT for the part `programmer`, which has the selection and the attribute that shows (APC-PROGRAMMER). A press on a fixture or an attribute makes the engine send a good value of it, so the reads of the test press neither.
+// The Mover is selected and Position shows. A bad part comes with the Grand Master at 90%, or in a `Picture` reply before it: the views that read it show one fault each, and they keep the selection and the attribute.
+// Then a press on the UV wash adds it to the selection, and the fault goes.
+for (const { bad, value, via } of [
+  { bad: "a text", value: () => "bad", via: "Picture" },
+  { bad: "an attribute that does not exist", value: ({ programmer }: Now) => ({ ...programmer, attribute: "Smoke" }) },
+]) {
+  const readers = ["Programmer", "Attribute", "Fixture selection"];
+  test(`a bad programmer (${bad}) ${via === undefined ? "in a reply of the engine" : "in a reply of the engine after the first"} shows a fault in ${readers.join(", ")} only: no error, one connection, the selection and the attribute stay, and the next press on a fixture removes the fault`, { tag: ["@PROGRAMMER-PART-FAULT", "@APC-PROGRAMMER"] }, async ({ page, engine }) => {
+    const errors: string[] = [];
+    page.on("pageerror", (error) => {
+      errors.push(error.message);
+      faults.emit("fault");
+    });
+    const desk = await between(page, engine);
+    await page.goto(`/?engine=ws://${engine}/api`);
+    await expect(statusOf(page)).toHaveText("connected");
+    await useLayout(page, "Programmer");
+    const [mover, uvWash] = ["Mover", "UV wash"].map((name) => fixturesOf(page).getByRole("button", { name, exact: true }));
+    await toggle(mover, true);
+    await showAttribute(page, "Position");
+
+    const part = value(await query(engine));
+    if (via === "Picture") await desk.picture("programmer", part);
+    else desk.spoil("programmer", part, 230);
+    await grandMasterDown(page, 90, () => errors.length > 0 || desk.closed() > 0);
+    await expectFaultsIn(page, readers, `a bad programmer shows a fault in ${readers.join(", ")} only`);
+    await useLayout(page, "Programmer");
+    await expect(mover).toHaveAttribute("aria-pressed", "true");
+    await expect(uvWash).toHaveAttribute("aria-pressed", "false");
+    await expect(attributesOf(page).and(page.getByRole("tab", { selected: true }))).toHaveText("Position");
+
+    await toggle(uvWash, true);
+    await expect(mover).toHaveAttribute("aria-pressed", "true");
+    await expectFaultsIn(page, [], "a good programmer removes the fault");
+    expect({ errors, opened: desk.opened(), closed: desk.closed() }).toEqual({ errors: [], opened: 1, closed: 0 });
   });
 }
 

@@ -72,7 +72,9 @@ async function storeGroup(page: Page, name: string, fixtures: string[]) {
 async function full(page: Page, fixture: string) {
   await useLayout(page, "Programmer");
   const programmer = programmerOf(page);
-  await programmer.getByRole("button", { name: fixture, exact: true }).click();
+  const button = programmer.getByRole("button", { name: fixture, exact: true });
+  await button.click();
+  await expect(button).toHaveAttribute("aria-pressed", "true");
   const intensity = programmer.getByRole("slider", { name: "Intensity" });
   await intensity.focus();
   await intensity.press("End");

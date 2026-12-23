@@ -16,6 +16,11 @@ export type Song = Extract<Reply, { Picture: unknown }>["Picture"]["songs"][numb
 export type OpenSong = Extract<Reply, { Picture: unknown }>["Picture"]["open_song"];
 export type Controller = Extract<Reply, { Picture: unknown }>["Picture"]["controller"];
 
+/** The attribute that the Programmer shows, and the selection: each window and the MIDI controller share them (APC-PROGRAMMER). */
+export type Programmed = Extract<Reply, { Picture: unknown }>["Picture"]["programmer"];
+/** The programmer before the first picture. */
+export const NOTHING_SELECTED: Programmed = { attribute: "Intensity", fixtures: [], group: null, applied: false, alike: [], channel: 1, ring: [] };
+
 /** The Speed of one saved cue stack (A 132). */
 export type LookSpeed = Extract<Reply, { Picture: unknown }>["Picture"]["speeds"][number];
 /** The Time unit of one saved cue stack (CHASE-BEATS). */
@@ -88,6 +93,8 @@ export interface Picture {
   open_song: OpenSong;
   /** The MIDI controller, the layout and the page of Execute that it mirrors, and what Learn waits with (Q37). */
   controller: Controller;
+  /** The attribute that the Programmer shows, and the selection. */
+  programmer: Programmed;
   /** Every patched fixture, by number. */
   patch: Patched[];
   /** Every group, in the order they were made. */
@@ -309,6 +316,19 @@ const isMappingAction = (action: unknown): boolean => {
 const isMappings = (mappings: unknown): boolean =>
   Array.isArray(mappings) &&
   mappings.every((each) => isObject(each) && isText(each.profile) && isText(each.control) && typeof each.shift === "boolean" && isMappingAction(each.action) && (each.colour === null || isRgb(each.colour)) && [each.press, each.ready, each.running].every((setting) => setting === null || isText(setting)));
+
+/** The attributes by name, in the order of the view Attribute. */
+const ATTRIBUTE_NAMES: Record<Programmed["attribute"], true> = { Intensity: true, Colour: true, Position: true, Beam: true, FX: true, Channels: true, Palettes: true };
+export const ATTRIBUTES = Object.keys(ATTRIBUTE_NAMES) as Array<Programmed["attribute"]>;
+
+const isFixtureNumbers = (fixtures: unknown): boolean => Array.isArray(fixtures) && fixtures.every(number16);
+
+/** What the controller set: a value of a fader by its name, a channel of the fixture with its values, or a level. */
+const isRing = (value: unknown): boolean => isText(value) || isMappedLevel(value) || (isObject(value) && isObject(value.Channel) && number16(value.Channel.channel) && isObject(value.Channel.band));
+
+/** The three views of the programmer read the attribute, the selection, the page of Channels and the ring. */
+const isProgrammed = (programmer: unknown): boolean =>
+  isObject(programmer) && typeof programmer.attribute === "string" && Object.hasOwn(ATTRIBUTE_NAMES, programmer.attribute) && isFixtureNumbers(programmer.fixtures) && (programmer.group === null || isText(programmer.group)) && typeof programmer.applied === "boolean" && isFixtureNumbers(programmer.alike) && number16(programmer.channel) && Array.isArray(programmer.ring) && programmer.ring.every(isRing);
 
 /** The desk shows the layout and the page of the controller when its turn goes up. */
 const isController = (controller: unknown): boolean =>
@@ -569,6 +589,7 @@ const RIG = {
   songs: isSongs,
   open_song: isOpenSong,
   controller: isController,
+  programmer: isProgrammed,
   held_channels: (runs: unknown): boolean => Array.isArray(runs) && runs.every((run) => isObject(run) && number16(run.universe) && number16(run.address) && number16(run.count)),
   record_option: (option: unknown): boolean => option === "ChangedAttributes" || option === "TouchedFixtures" || option === "FullOutput",
   load: (load: unknown): boolean => isObject(load) && isSummary(load.playhead) && isSummary(load.audio_hash) && isSummary(load.song_data) && isLink(load.link),
@@ -608,6 +629,7 @@ const READERS: Record<Part, Place[]> = {
   songs: ["Song list"],
   open_song: ["Song list"],
   controller: [],
+  programmer: ["Programmer", "Attribute", "Fixture selection"],
   record_option: ["Programmer"],
   load: [],
 };
@@ -652,6 +674,7 @@ const blank = (library: Library): Picture => ({
   songs: [],
   open_song: { song: null, playhead: 0, runs: false, perform: false },
   controller: { name: null, turn: 0, layout: "Show", page: 1, learn: null },
+  programmer: NOTHING_SELECTED,
   patch: [],
   groups: [],
   group_masters: [],

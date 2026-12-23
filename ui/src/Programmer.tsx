@@ -1,12 +1,12 @@
-import { createEffect, createMemo, createSignal, For, Index, Match, on, Show, Switch, type Accessor, type JSX, type Signal } from "solid-js";
+import { createEffect, createMemo, createSignal, For, Index, Match, on, Show, Switch, type Accessor, type JSX } from "solid-js";
 import { Channels, createChannelValues, Speeds } from "./Channels";
 import type { Engine } from "./engine";
 import type { ChannelNumbers, ChannelRule, Command, Cue, Grid, GridCell, Grouped, HeldLight, Member, Patched, Position, Property, Reply, Rgb, SavedLook, Target, View } from "./engine-api";
 import { cellsOf, channelsOf, createControls, goboWheelsOf, mixesColour, outputByte, percentIn, speedsOf, travelOf, zoomOf, type GoboWheel } from "./fixture-controls";
 import type { FixtureLight } from "./output-light";
-import type { RecordOption } from "./picture";
+import { ATTRIBUTES, type RecordOption } from "./picture";
 import { commandError, inputTarget, Unread } from "./PlaybackControls";
-import { applyTo, ATTRIBUTES, firstOf, fixtureOf, NONE, offFor, oneTargetOf, paletteOff, pressFixture, pressPalette, selectionOff, sendFor, unselected, type Attribute, type PaletteOf, type ProgrammerState } from "./selection";
+import { applyTo, firstOf, fixtureOf, hasRing, offFor, oneTargetOf, paletteOff, pressPalette, selectionOff, sendFor, unselected, type Attribute, type PaletteOf, type ProgrammerState } from "./selection";
 import { Button, Fader, Field, LivePicture, named, offWith, PaletteButton, Picker, Status, XY } from "./kit/index";
 import { ENGINE_GONE } from "./kit/situations";
 
@@ -159,11 +159,12 @@ function fixtureToMove(group: Grouped, fixtures: readonly number[]): number | un
 }
 
 /** The view Attribute: the attributes of the programmer. The Programmer shows the one that is selected. */
-export function AttributeView(props: { attribute: Signal<Attribute> }) {
+export function AttributeView(props: { engine: Engine; attribute: ProgrammerState["attribute"] }) {
   const pick = (name: string) => ATTRIBUTES.filter((each) => each === name).forEach(props.attribute[1]);
   return (
     <section aria-label="Attribute" class="attribute">
-      <Picker kind="tabs" label="Attribute" options={named(ATTRIBUTES)} picked={props.attribute[0]()} onPick={pick} />
+      <Picker kind="tabs" label="Attribute" options={named(ATTRIBUTES)} picked={props.attribute[0]()} {...offWith(offFor(props.engine))} onPick={pick} />
+      <Unread engine={props.engine} place="Attribute" />
     </section>
   );
 }
@@ -189,11 +190,11 @@ export function AttributeView(props: { attribute: Signal<Attribute> }) {
  * Record stores the values of the programmer as a cue in a new cue stack, starts it, releases the programmer and clears the selection. The Record option sets which values it stores (A 126).
  */
 export function Programmer(props: { engine: Engine; programmer: ProgrammerState; lights: Accessor<ReadonlyMap<number, FixtureLight>>; absent: View[]; updated: () => void }) {
-  const [selection, setSelection] = props.programmer.selection;
+  const [selection, select] = props.programmer.selection;
   const [fade, setFade] = props.programmer.fade;
   const [using, setUsing] = props.programmer.using;
   const attribute = () => props.programmer.attribute[0]();
-  const gridName = () => props.programmer.grid[0]();
+  const gridName = () => props.programmer.grid();
   const [name, setName] = createSignal("");
   const [paletteName, setPaletteName] = createSignal("");
   const [reason, setReason] = createSignal("");
@@ -287,7 +288,7 @@ export function Programmer(props: { engine: Engine; programmer: ProgrammerState;
   };
   /** A press on a cell of a fixture does what its fixture button does. A press on a free cell selects the cell. */
   const pressPlace = (place: Place) => {
-    if (place.fixture) setSelection(pressFixture(selection(), place.fixture.fixture));
+    if (place.fixture) select({ Fixture: { fixture: place.fixture.fixture } });
     else setCell(place.cell);
   };
   const placeSelected = (place: Place): boolean => {
@@ -319,11 +320,7 @@ export function Programmer(props: { engine: Engine; programmer: ProgrammerState;
     return at < 0 ? undefined : { name: open.name, lines: usedBy(props.engine.picture()?.looks ?? [], refers) };
   };
   const press = async (palette: PaletteOf) => setReason(await pressPalette(props.engine, props.programmer, palette));
-  const record = async () => {
-    const why = commandError(await props.engine.command("Record"));
-    setReason(why ?? "");
-    if (why === undefined) setSelection(NONE);
-  };
+  const record = async () => setReason(commandError(await props.engine.command("Record")) ?? "");
   /** Sets the Record option of the programmer to the mode with the name `name` (A 126). */
   const setRecordOption = async (name: string) => {
     const option = (Object.keys(RECORD_OPTIONS) as RecordOption[]).find((each) => RECORD_OPTIONS[each] === name);
@@ -401,13 +398,13 @@ export function Programmer(props: { engine: Engine; programmer: ProgrammerState;
         <div class="programmer-attribute">
           <Switch>
             <Match when={attribute() === "Intensity"}>
-              <Fader label="Intensity" most={100} value={shown()} held={holds("intensity")} off={off()} onChange={setIntensity} />
+              <Fader label="Intensity" ring={hasRing(props.programmer, "Intensity")} most={100} value={shown()} held={holds("intensity")} off={off()} onChange={setIntensity} />
             </Match>
             <Match when={attribute() === "Colour"}>
               <Has when={chosen() && mixesColour(controls())}>
-                <Fader label="Red" most={100} held={holds("colour")} value={percentOf(shownColour().red)} off={off()} onChange={(percent) => setColour({ ...shownColour(), red: intensityOf(percent) })} />
-                <Fader label="Green" most={100} held={holds("colour")} value={percentOf(shownColour().green)} off={off()} onChange={(percent) => setColour({ ...shownColour(), green: intensityOf(percent) })} />
-                <Fader label="Blue" most={100} held={holds("colour")} value={percentOf(shownColour().blue)} off={off()} onChange={(percent) => setColour({ ...shownColour(), blue: intensityOf(percent) })} />
+                <Fader label="Red" ring={hasRing(props.programmer, "Red")} most={100} held={holds("colour")} value={percentOf(shownColour().red)} off={off()} onChange={(percent) => setColour({ ...shownColour(), red: intensityOf(percent) })} />
+                <Fader label="Green" ring={hasRing(props.programmer, "Green")} most={100} held={holds("colour")} value={percentOf(shownColour().green)} off={off()} onChange={(percent) => setColour({ ...shownColour(), green: intensityOf(percent) })} />
+                <Fader label="Blue" ring={hasRing(props.programmer, "Blue")} most={100} held={holds("colour")} value={percentOf(shownColour().blue)} off={off()} onChange={(percent) => setColour({ ...shownColour(), blue: intensityOf(percent) })} />
               </Has>
               <ColourPalettes />
             </Match>
@@ -416,8 +413,8 @@ export function Programmer(props: { engine: Engine; programmer: ProgrammerState;
                 <Show when={travelOf(controls())}>
                   {(travel) => (
                     <>
-                      <Fader label="Pan" most={travel().pan} held={holds("position")} value={degreesOf(shownPosition().pan, travel().pan)} off={off()} onChange={(degrees) => setPosition({ ...shownPosition(), pan: wordOf(degrees, travel().pan) })} />
-                      <Fader label="Tilt" most={travel().tilt} held={holds("position")} value={degreesOf(shownPosition().tilt, travel().tilt)} off={off()} onChange={(degrees) => setPosition({ ...shownPosition(), tilt: wordOf(degrees, travel().tilt) })} />
+                      <Fader label="Pan" ring={hasRing(props.programmer, "Pan")} most={travel().pan} held={holds("position")} value={degreesOf(shownPosition().pan, travel().pan)} off={off()} onChange={(degrees) => setPosition({ ...shownPosition(), pan: wordOf(degrees, travel().pan) })} />
+                      <Fader label="Tilt" ring={hasRing(props.programmer, "Tilt")} most={travel().tilt} held={holds("position")} value={degreesOf(shownPosition().tilt, travel().tilt)} off={off()} onChange={(degrees) => setPosition({ ...shownPosition(), tilt: wordOf(degrees, travel().tilt) })} />
                     </>
                   )}
                 </Show>
@@ -428,7 +425,7 @@ export function Programmer(props: { engine: Engine; programmer: ProgrammerState;
             <Match when={attribute() === "Beam"}>
               <Has when={chosen() && (zoomRule() !== undefined || speeds().length > 0 || wheels().length > 0)}>
                 <Show when={zoomRule()}>
-                  {(rule) => <Fader label="Zoom" most={100} held={heldLights().some((light) => light.zoom)} value={zoom.read(percentIn(byteOf(rule().channel), rule().travel))} off={off()} onChange={setZoom} />}
+                  {(rule) => <Fader label="Zoom" ring={hasRing(props.programmer, "Zoom")} most={100} held={heldLights().some((light) => light.zoom)} value={zoom.read(percentIn(byteOf(rule().channel), rule().travel))} off={off()} onChange={setZoom} />}
                 </Show>
                 <Speeds speeds={speeds()} values={channelValues} off={off()} />
                 <For each={wheels()}>

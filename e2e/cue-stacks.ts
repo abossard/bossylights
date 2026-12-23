@@ -56,7 +56,9 @@ export async function faderTo(fader: Locator, percent: number) {
 async function program(page: Page, fixture: string, percent: number) {
   await useLayout(page, "Programmer");
   const programmer = programmerOf(page);
-  await programmer.getByRole("group", { name: "Fixtures", exact: true }).getByRole("button", { name: fixture, exact: true }).click();
+  const button = programmer.getByRole("group", { name: "Fixtures", exact: true }).getByRole("button", { name: fixture, exact: true });
+  await button.click();
+  await expect(button).toHaveAttribute("aria-pressed", "true");
   await showFader(page, "Intensity");
   await faderTo(programmer.getByRole("slider", { name: "Intensity", exact: true }), percent);
   return programmer;

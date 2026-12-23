@@ -11,6 +11,9 @@ import { socketPort } from "./socket-port";
 
 export type SaveRequest = Extract<Request, "RetrySave" | { SaveShowAs: unknown } | { NewShow: unknown } | { OpenShow: unknown } | { RecoverCopy: unknown }>;
 
+/** A press in the programmer, or "Applied" after a value is set. The engine has the rules of a press: they are the same for each window and the MIDI controller (APC-PROGRAMMER). */
+export type SelectPress = Extract<Request, { Select: unknown }>["Select"]["press"];
+
 export interface Engine {
   picture: Accessor<Picture | undefined>;
   connection: Accessor<Connection>;
@@ -53,6 +56,8 @@ export interface Engine {
   closePlayAgain: () => Promise<Reply | undefined>;
   /** The desk shows this layout and this page of Execute: the MIDI controller mirrors them. */
   showPlace: (place: { layout: string; page: number; turn: number }) => Promise<Reply | undefined>;
+  /** Selects an attribute, a fixture, a group or a page of Channels in the programmer. */
+  select: (press: SelectPress) => Promise<Reply | undefined>;
   /** The next control of the MIDI controller that fits gets this function (Learn), or the engine waits no more. */
   learn: (action: MappingAction | null) => Promise<Reply | undefined>;
   close: () => void;
@@ -214,6 +219,7 @@ export function connectEngine(address: Address): Engine & { forShow: (id: number
     playAgain: () => answered({ PlayAgain: { show_id } }),
     closePlayAgain: () => answered({ ClosePlayAgain: { show_id } }),
     showPlace: (place) => answered({ ShowPlace: place }),
+    select: (press) => answered({ Select: { press } }),
     learn: (action) => answered({ Learn: { action, show_id } }),
     close: () => send("close"),
   });

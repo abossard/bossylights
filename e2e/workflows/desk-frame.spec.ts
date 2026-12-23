@@ -5,7 +5,7 @@ import { copyFileSync, mkdirSync, readFileSync, rmSync, rmdirSync, writeFileSync
 import { connect, createServer, type AddressInfo, type Socket } from "node:net";
 import { query, send, sent } from "../api";
 import type { StoredLayout } from "../../ui/src/engine-api.ts";
-import { barOf, checkLayout, expectDeskEdge, expectGreen, expectOptionsEdge, expectRedButton, LAYOUTS, programmerOf, showLayout, toolsOf, useLayout, type Edge, type Layout } from "../layout";
+import { barOf, checkLayout, expectDeskEdge, expectGreen, expectOptionsEdge, expectRedButton, LAYOUTS, programmerOf, selectFixture, showLayout, toolsOf, useLayout, type Edge, type Layout } from "../layout";
 import { DESK_LAYOUTS, faultOf, grid, hide, place } from "../../theorylab/src/round3/layouts.js";
 import { afterEngine, afterFile, afterTransitions } from "../settled";
 
@@ -446,7 +446,7 @@ test("the bar holds Blackout, the layout buttons, Release and the Grand Master, 
     // Programmer: select the Mover, then set its intensity to full. The output has 255 on its two dimmer channels.
     await showLayout(page, "Programmer");
     const programmer = programmerOf(page);
-    await programmer.getByRole("button", { name: "Mover", exact: true }).click();
+    await selectFixture(programmer.getByRole("button", { name: "Mover", exact: true }));
     const intensity = programmer.getByRole("slider", { name: "Intensity" });
     await intensity.focus();
     await intensity.press("End");
@@ -871,7 +871,7 @@ test("Store layout on a layout of the desk adds no layout; the operator adds 16 
     await expect(line.getByTestId(`debug-${OUTPUT}`)).toHaveCount(1);
     await showLayout(page, "Programmer");
     const programmer = programmerOf(page);
-    await programmer.getByRole("button", { name: "Mover", exact: true }).click();
+    await selectFixture(programmer.getByRole("button", { name: "Mover", exact: true }));
     await faderTo(programmer.getByRole("slider", { name: "Intensity" }), 100);
     await programmer.getByRole("button", { name: "Record", exact: true }).click();
     await showLayout(page, "Show");
@@ -1069,7 +1069,7 @@ test("the desk draws a stored layout from its regions in the show file, a show f
     const moverToFull = async (engine: string) => {
       await showLayout(page, "Programmer");
       const programmer = programmerOf(page);
-      await programmer.getByRole("button", { name: "Mover", exact: true }).click();
+      await selectFixture(programmer.getByRole("button", { name: "Mover", exact: true }));
       await faderTo(programmer.getByRole("slider", { name: "Intensity" }), 100);
       await afterEngine(() => levels(engine), { message: "The Mover at full in the programmer" }).toEqual(levelsOf(255));
     };
@@ -2703,7 +2703,7 @@ test("Store layout stores the layout that shows in its place; + adds a layout wi
     };
     const moverToFull = async () => {
       const programmer = programmerOf(page);
-      await programmer.getByRole("button", { name: "Mover", exact: true }).click();
+      await selectFixture(programmer.getByRole("button", { name: "Mover", exact: true }));
       await faderTo(programmer.getByRole("slider", { name: "Intensity" }), 100);
       mover = 255;
       await output("The Mover at full in the programmer");
@@ -3382,7 +3382,7 @@ test("Undo in the line under the bar takes back the last change of the layout th
     await expect(line.getByTestId(`debug-${OUTPUT}`)).toHaveCount(1);
     await showLayout(page, "Programmer");
     const programmer = programmerOf(page);
-    await programmer.getByRole("button", { name: "Mover", exact: true }).click();
+    await selectFixture(programmer.getByRole("button", { name: "Mover", exact: true }));
     await faderTo(programmer.getByRole("slider", { name: "Intensity" }), 100);
     await output("The Mover at full in the programmer");
     await showLayout(page, "Show");
@@ -3719,7 +3719,7 @@ for (const row of READ_ROWS) {
       await expect(line.getByTestId(`debug-${OUTPUT}`)).toHaveCount(1);
       await showLayout(page, "Programmer");
       const programmer = programmerOf(page);
-      await programmer.getByRole("button", { name: "Mover", exact: true }).click();
+      await selectFixture(programmer.getByRole("button", { name: "Mover", exact: true }));
       await faderTo(programmer.getByRole("slider", { name: "Intensity" }), 100);
       await output("The Mover at full in the programmer");
 

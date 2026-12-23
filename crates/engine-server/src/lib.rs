@@ -18,7 +18,7 @@
 //! | `GET /health` | `ok` while the engine runs |
 //! | `GET /load` | the load of each running part as JSON, as the request `Load` answers it: the wait, lateness and press latency of each output, the Playhead, the audio hash and the link to VirtualDJ |
 //! | `GET /version` | the API version, as text: a client checks it before it talks |
-//! | `GET /api` | WebSocket: `Send`, `Query`, `Subscribe`, `Stop`, `Search`, `Fixture`, `Failures`, `Load`, `AudioHash`, `AddFolder`, `OpenSong`, `PlaySong`, `PauseSong`, `JumpSong`, `PerformSong`, `PlayAgain`, `ClosePlayAgain`, `ShowPlace`, `Learn` in, JSON replies out |
+//! | `GET /api` | WebSocket: `Send`, `Query`, `Subscribe`, `Stop`, `Search`, `Fixture`, `Failures`, `Load`, `AudioHash`, `AddFolder`, `OpenSong`, `PlaySong`, `PauseSong`, `JumpSong`, `PerformSong`, `PlayAgain`, `ClosePlayAgain`, `ShowPlace`, `Select`, `Learn` in, JSON replies out |
 //! | `POST /test/advance` | a debug build in virtual time only: runs the engine frames of a time span (`clock.rs`) |
 //! | `POST /test/beats` | a debug build in virtual time only: beats of a tempo source for the clock, before the engine frames at their time (`clock.rs`) |
 //! | `POST /test/samples?time=<ms>` | a debug build in virtual time only: the samples of a sound for the audio input, read before the engine frames at their time (`clock.rs`) |
@@ -43,6 +43,7 @@ mod hashes;
 mod health;
 mod library;
 mod played;
+mod programmer;
 mod report_line;
 pub mod show;
 mod song_facts;
@@ -74,11 +75,12 @@ use engine_core::{
     ExecutePage, GroupMaster, Grouped, HeldLight, Kind, LookChaseOrder, LookColour, LookFadeOut,
     LookPriority, LookSoloGroup, LookSpeed, LookTimeUnit, LookTiming, Mapping, OutputNumber,
     Patched, Play, PlayState, Position, PositionPalette, Project, ProjectOutput, Real, Refusal,
-    Rgb, SavedLook, ShowFile, Status, StoredLayout, Text,
+    Rgb, SavedLook, ShowFile, Status, StoredLayout, Target, Text, Value,
 };
 use library::Shelf;
 use looks::Looks;
 use measure::Summary;
+use programmer::Programmer;
 use rig::Patch;
 use song_facts::SongFacts;
 use std::collections::VecDeque;
@@ -731,6 +733,12 @@ impl Finds {
 }
 
 impl Picture {
+    /// Whether the programmer holds a value: a part of a light, or a channel.
+    fn holds_value(&self) -> bool {
+        let mut held = self.snapshot.holds().iter();
+        !self.held.is_empty() || held.any(|set| set.addresses().next().is_some())
+    }
+
     /// What Play again starts, while the desk shows it.
     fn offer(&self) -> Option<&Arc<played::Played>> {
         self.finds.offer.as_ref()
@@ -1819,6 +1827,10 @@ async fn take(
                 .send_if_modified(|place| place.show(layout, page, turn));
             Slot::ready(json(&Reply::Accepted))
         }
+        Request::Select { press } => {
+            api.program(|programmer, patch| programmer.press(press, patch));
+            Slot::ready(json(&Reply::Accepted))
+        }
         Request::Learn { action, show_id } => {
             let show_id = view(show_id);
             if action.is_some()
@@ -2248,25 +2260,14 @@ fn sent(sends: &Sends, project: &Project, output: OutputNumber) -> Option<String
 
 /// The answer to `Controls`: the patch of the same picture.
 fn fixture_controls(patch: &rig::Patch, fixture: u16) -> Option<String> {
-    let lowered = wire::lowered_fixture(patch, fixture);
-    let cells = lowered.and_then(|(mode, lowered)| {
-        let roles: Vec<_> = mode
-            .channels
-            .iter()
-            .map(fixture_library::Channel::role)
-            .collect();
-        wire::cells(mode, &roles, &lowered)
-            .map(|cells| {
-                json(&Reply::Controls {
-                    fixture,
-                    cells: &cells,
-                })
-            })
-            .ok_or(Refusal::PastTheEnd {
-                channels: u16::try_from(mode.channels.len()).unwrap_or(u16::MAX),
-            })
-    });
-    cells.unwrap_or_else(|reason| json(&Reply::Refused { reason }))
+    wire::with_cells(patch, fixture, |cells| {
+        json(&Reply::Controls {
+            fixture,
+            cells,
+            speeds: &wire::speeds(cells),
+        })
+    })
+    .unwrap_or_else(|reason| json(&Reply::Refused { reason }))
 }
 
 /// An edit is prepared off the front and may wait for a device: an engine edit or an
@@ -2573,6 +2574,25 @@ async fn press(
     .await
 }
 
+/// The programmer takes each of `values` on the lights of its target, all in one frame. Gives the
+/// number of the command that it queued as [`press`] does.
+async fn hold(
+    api: &Api,
+    values: &[(Target, Value)],
+    show_id: u32,
+    arrived: Duration,
+) -> Option<Result<Option<u64>, Refusal>> {
+    let mut credit = match Press::Holds.credit(api) {
+        Ok(credit) => credit,
+        Err(reason) => return Some(Err(reason)),
+    };
+    api.pressing(arrived, Some(show_id), &mut credit, |sender| {
+        sender.hold(values)?;
+        Ok(Some(sender.sent()))
+    })
+    .await
+}
+
 /// What sending a command came to, before its reply.
 enum Edited {
     Begun(Box<Begun>),
@@ -2690,9 +2710,12 @@ async fn edit(
             break;
         }
     }
-    // Learn can wait with the number of a page that went or that moved up.
-    if matches!(command, Command::RemovePage { .. }) && matches!(begun, Edited::Begun(_)) {
-        api.place.send_if_modified(controller::Place::end_learn);
+    if matches!(begun, Edited::Begun(_)) {
+        // Learn can wait with the number of a page that went or that moved up.
+        if matches!(command, Command::RemovePage { .. }) {
+            api.place.send_if_modified(controller::Place::end_learn);
+        }
+        api.program(|programmer, patch| programmer.follow(&command, patch));
     }
     begun
 }
@@ -2890,6 +2913,7 @@ impl Api {
         self.place.send_if_modified(controller::Place::end_learn);
         let saved = show::Kept::of_show(&publisher.sender, publisher.show_id, songs);
         self.patch.send_replace(saved.clone());
+        self.program(|_, _| Programmer::default());
         self.revise(publisher, Some(credit));
         // The show is committed. Never hold the publisher while an old output
         // finishes its last write: the operator must still control Blackout.
@@ -2919,6 +2943,15 @@ impl Api {
     /// A new hand, for one connection.
     async fn hand(&self) -> Hand {
         self.turn(Turn::Press).await.publisher.sender.hand()
+    }
+
+    /// The programmer is what `next` makes of it and of the patch of now. An edit that comes at
+    /// the same time follows with the new patch, so a fixture that is gone is never selected.
+    fn program(&self, next: impl FnOnce(&Programmer, &Patch) -> Programmer) {
+        self.place.send_if_modified(|place| {
+            let next = next(place.programmer(), self.patch.borrow().patch());
+            place.program(next)
+        });
     }
 
     /// `hand` is gone: what it holds goes in the next frame. Nothing once the engine
@@ -3008,6 +3041,7 @@ fn picture(
         songs: &songs::views(songs, &now.finds.facts.songs),
         open_song: open_song_of(open, &now.snapshot.performance()),
         controller: now.finds.place.shown(),
+        programmer: now.finds.place.programmer().shown(),
         show,
         show_id: now.show_id,
         show_name: files.name(now.show_id),
@@ -3252,7 +3286,10 @@ fn changed(
         mappings,
         songs: songs.as_deref(),
         open_song,
-        controller: (last.finds.place != now.finds.place).then(|| now.finds.place.shown()),
+        controller: (last.finds.place.shown() != now.finds.place.shown())
+            .then(|| now.finds.place.shown()),
+        programmer: (last.finds.place.programmer() != now.finds.place.programmer())
+            .then(|| now.finds.place.programmer().shown()),
         show,
         show_id: now.show_id,
         show_name: files.and_then(|files| files.name(now.show_id)),

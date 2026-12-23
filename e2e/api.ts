@@ -123,7 +123,7 @@ async function question(address: string, message: Request): Promise<Reply> {
 }
 
 /** What a `Picture` and each `Changed` always hold. The other fields of a `Changed` are `null` when they did not change. */
-type Seen = Pick<Picture, "state" | "project" | "library" | "adapters" | "ddp"> & { load: Picture["load"] | null; controller: Picture["controller"] | null };
+type Seen = Pick<Picture, "state" | "project" | "library" | "adapters" | "ddp"> & { load: Picture["load"] | null; controller: Picture["controller"] | null; programmer: Picture["programmer"] | null };
 
 /**
  * The first picture of the engine at `address` for which `holds` is true. It opens a connection of its own and subscribes.

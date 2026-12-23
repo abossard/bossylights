@@ -712,6 +712,11 @@ impl ChannelRuns {
     /// The most runs of one command, 4 bytes each in place, as the members of a target.
     pub const MOST: usize = 128;
 
+    /// `None` when there are more than [`ChannelRuns::MOST`].
+    pub fn new(runs: &[(u16, u16)]) -> Option<Self> {
+        Items::new(runs).map(Self)
+    }
+
     pub fn as_slice(&self) -> &[(u16, u16)] {
         self.0.as_slice()
     }

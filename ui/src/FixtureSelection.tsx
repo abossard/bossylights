@@ -5,7 +5,7 @@ import type { FixtureLight } from "./output-light";
 import { flat, holdsChannel } from "./picture";
 import { cssOf } from "./Programmer";
 import { Unread } from "./PlaybackControls";
-import { fixturesOf, paletteOff, pressFixture, pressGroup, pressPalette, type PaletteOf, type ProgrammerState } from "./selection";
+import { fixturesOf, offFor, paletteOff, pressPalette, type PaletteOf, type ProgrammerState } from "./selection";
 import { Field, PaletteButton, SelectionButton } from "./kit/index";
 
 /**
@@ -14,7 +14,7 @@ import { Field, PaletteButton, SelectionButton } from "./kit/index";
  * While the search has a text, the view shows only the groups and the fixtures with that text in their names, and the palettes too. A press on a palette does what its button in the Programmer does.
  */
 export function FixtureSelection(props: { engine: Engine; programmer: ProgrammerState; lights: Accessor<ReadonlyMap<number, FixtureLight>> }) {
-  const [selection, setSelection] = props.programmer.selection;
+  const [selection, select] = props.programmer.selection;
   const [search, setSearch] = createSignal("");
   const [reason, setReason] = createSignal("");
   const patch = createMemo(() => props.engine.picture()?.patch ?? []);
@@ -42,11 +42,7 @@ export function FixtureSelection(props: { engine: Engine; programmer: Programmer
             <For each={groups()}>
               {(group) => {
                 const members = createMemo(() => fixturesOf(group, patch()));
-                const press = () => {
-                  setSelection(pressGroup(selection(), group, patch()));
-                  props.programmer.grid[1](group.name);
-                };
-                return <SelectionButton name={group.name} selected={selection().group === group.name} held={members().some((fixture) => held().has(fixture))} light={props.lights().get(members()[0] ?? 0)} onPress={press} />;
+                return <SelectionButton name={group.name} selected={selection().group === group.name} held={members().some((fixture) => held().has(fixture))} light={props.lights().get(members()[0] ?? 0)} off={offFor(props.engine)} onPress={() => select({ Group: { group: group.name } })} />;
               }}
             </For>
           </div>
@@ -66,7 +62,7 @@ export function FixtureSelection(props: { engine: Engine; programmer: Programmer
             <For each={fixtures()}>
               {(each) => {
                 const light = () => props.lights().get(each.fixture);
-                return <SelectionButton name={each.name} selected={selection().fixtures.includes(each.fixture)} held={held().has(each.fixture)} light={light()} percent={light()?.percent} onPress={() => setSelection(pressFixture(selection(), each.fixture))} />;
+                return <SelectionButton name={each.name} selected={selection().fixtures.includes(each.fixture)} held={held().has(each.fixture)} light={light()} percent={light()?.percent} off={offFor(props.engine)} onPress={() => select({ Fixture: { fixture: each.fixture } })} />;
               }}
             </For>
           </div>

@@ -651,10 +651,11 @@ test("press Mover and UV wash, type 6 in Channels and 200 in Value: the output s
   expect(await send(ENGINE, { SetChannels: { target: { Fixture: { fixture: await numberOf("Mover") } }, channels: [[1, 24]], value: 9 } })).toEqual({ Refused: { reason: expect.anything() } });
   await expectOutput({}, "the values that the desk and the engine refuse");
 
-  // The page loads again: the faders of the held channels are pink from the first picture, also at 0. Release gives each value back, the intensity and the channels, and the mark goes.
+  // The page loads again: the engine holds the selection, so the Mover and the UV wash stay selected (APC-PROGRAMMER). The faders of the held channels are pink from the first picture, also at 0. Release gives each value back, the intensity and the channels, and the mark goes.
   await page.reload();
   await expect(page.getByTestId("status")).toHaveText("connected");
   await useLayout(page, "Programmer");
+  for (const button of [mover, uv]) await expect(button, "the selection stays after the page loads again").toHaveAttribute("aria-pressed", "true");
   await press(mover);
   await press(uv);
   await showAttribute(page, "Channels");

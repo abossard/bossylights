@@ -420,7 +420,7 @@ fn places(count: usize, at: ChannelNumbers, universes: Universes) -> Result<Vec<
 }
 
 /// A channel counted from 0 over every universe in a row: `at` must be checked.
-pub(crate) fn flat(at: ChannelNumbers) -> usize {
+pub fn flat(at: ChannelNumbers) -> usize {
     usize::from(at.universe.saturating_sub(1)) * ADDRESSES
         + usize::from(at.address.saturating_sub(1))
 }

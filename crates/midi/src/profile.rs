@@ -9,38 +9,70 @@ const CONTROLLER: u8 = 0xB0;
 /// A data byte of a message, and a number of a colour, is less than this.
 const DATA: u8 = 0x80;
 const CHANNELS: u8 = 16;
+/// The first and the last byte of a system exclusive message.
+const EXCLUSIVE: u8 = 0xF0;
+const END: u8 = 0xF7;
 
 /// The profile of one MIDI controller, as its JSON file holds it (owner, 2026-12-21).
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Profile {
     pub name: String,
-    /// The name of the MIDI port with its controls and its LEDs.
+    /// Where its numbers come from.
+    pub source: Option<String>,
+    /// The name of the MIDI port with its controls and its LEDs, or a part of that name.
     pub port: String,
+    /// The message that the controller gets before the first LED, and the one after the last one.
+    #[serde(default)]
+    pub(crate) open: Message,
+    #[serde(default)]
+    pub(crate) close: Message,
     /// What a press on a mapping with no Press of its own does, and one on Blackout.
     pub press: Press,
     /// What the LED of Blackout shows while Blackout is on, when its mapping does not say it.
     pub blackout_on: Light,
-    pad_led: PadLed,
-    key_led: KeyLed,
-    /// The colours of a pad. The place of a colour is its number, and the first one is off.
+    pad_led: Led,
+    key_led: Led,
+    /// The colours of an LED with numbers for its colours. The place of a colour is its number,
+    /// and the first one is off.
+    #[serde(default)]
     palette: Vec<Colour>,
     pub controls: Vec<Control>,
 }
 
-/// The LED of a pad: its brightness is the MIDI channel.
+/// How the controller takes what an LED shows.
+#[derive(Debug, Deserialize)]
+#[serde(untagged)]
+enum Led {
+    Palette(PaletteLed),
+    Rgb(RgbLed),
+    OneColour(OneColourLed),
+}
+
+/// An LED with a number for each colour: its brightness is the MIDI channel.
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
-struct PadLed {
+struct PaletteLed {
     dim: u8,
     bright: u8,
     states: States,
 }
 
-/// The LED of a key: it has one colour, and its state is the value.
+/// An LED that takes red, green and blue: `message`, the number of the control, the 3 parts and
+/// the end of a system exclusive message.
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
-struct KeyLed {
+struct RgbLed {
+    message: Message,
+    /// The brightness of `Dim`, as a part of 127.
+    dim: u8,
+    states: States,
+}
+
+/// An LED with one colour: its state is the value.
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct OneColourLed {
     off: u8,
     on: u8,
     blink: u8,
@@ -59,10 +91,10 @@ struct States {
 #[derive(Clone, Copy, Debug, Deserialize)]
 pub enum Light {
     Off,
-    /// As `Bright` on a key.
+    /// As `Bright` on an LED with one colour.
     Dim,
     Bright,
-    /// The controller blinks the LED, not on the beat. As `Beat` on a pad.
+    /// The controller blinks an LED with one colour, not on the beat. As `Beat` on each other LED.
     Blink,
     /// Bright in the first half of each beat, and off in the second half.
     Beat,
@@ -85,9 +117,9 @@ pub struct Control {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize)]
 pub enum Kind {
-    /// It has an LED with colours.
+    /// Its LED is `pad_led` of the profile.
     Pad,
-    /// It has an LED with one colour.
+    /// Its LED is `key_led` of the profile.
     Key,
     Shift,
     Fader,
@@ -141,8 +173,8 @@ pub enum Shows {
 #[derive(Clone, Copy, Debug)]
 pub struct Look {
     pub shows: Shows,
-    /// The number of its colour, as [`Profile::nearest`] gives it. A key has one colour.
-    pub colour: u8,
+    /// Red, green and blue. An LED shows the nearest colour that it has.
+    pub colour: [u8; 3],
     /// In place of what the profile says for `Ready` and for `Running`.
     pub ready: Option<Light>,
     pub running: Option<Light>,
@@ -165,6 +197,47 @@ impl<'de> Deserialize<'de> for Colour {
     }
 }
 
+/// The bytes of a MIDI message. Hex digits in the file.
+#[derive(Debug, Default)]
+pub(crate) struct Message(pub(crate) Vec<u8>);
+
+impl<'de> Deserialize<'de> for Message {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        let text = String::deserialize(deserializer)?;
+        let digit = |digit: char| digit.to_digit(16).and_then(|it| u8::try_from(it).ok());
+        let digits: Option<Vec<u8>> = text.chars().map(digit).collect();
+        let digits = digits
+            .filter(|digits| digits.len() % 2 == 0)
+            .ok_or_else(|| D::Error::custom("a message is pairs of hex digits"))?;
+        let byte = |pair: &[u8]| pair.iter().fold(0, |byte, digit| byte << 4 | digit);
+        Ok(Self(digits.chunks(2).map(byte).collect()))
+    }
+}
+
+/// Whether `bytes` can start a system exclusive message.
+fn starts_exclusive(bytes: &[u8]) -> bool {
+    matches!(bytes, [EXCLUSIVE, data @ ..] if data.iter().all(|byte| *byte < DATA))
+}
+
+impl Led {
+    /// Whether each number has room at its place in a message.
+    fn fits(&self) -> bool {
+        match self {
+            Self::Palette(led) => led.dim < CHANNELS && led.bright < CHANNELS,
+            Self::Rgb(led) => led.dim < DATA && starts_exclusive(&led.message.0),
+            Self::OneColour(led) => [led.off, led.on, led.blink].iter().all(|each| *each < DATA),
+        }
+    }
+
+    const fn states(&self) -> States {
+        match self {
+            Self::Palette(led) => led.states,
+            Self::Rgb(led) => led.states,
+            Self::OneColour(led) => led.states,
+        }
+    }
+}
+
 impl Profile {
     /// The profile that a JSON text holds. The operator can write one.
     pub fn read(text: &str) -> serde_json::Result<Self> {
@@ -180,27 +253,37 @@ impl Profile {
 
     /// Whether each number has room at its place in a message.
     fn fits(&self) -> bool {
-        let KeyLed { off, on, blink, .. } = self.key_led;
-        let addresses = self.controls.iter().map(|each| match each.address {
+        let mut addresses = self.controls.iter().map(|each| match each.address {
             Address::Note(number) | Address::Controller(number) => number,
         });
-        self.pad_led.dim < CHANNELS
-            && self.pad_led.bright < CHANNELS
+        let whole = |message: &Message| {
+            message.0.is_empty() || message.0.strip_suffix(&[END]).is_some_and(starts_exclusive)
+        };
+        self.pad_led.fits()
+            && self.key_led.fits()
             && self.palette.len() <= usize::from(DATA)
-            && addresses.chain([off, on, blink]).all(|each| each < DATA)
+            && whole(&self.open)
+            && whole(&self.close)
+            && addresses.all(|each| each < DATA)
     }
 
     /// What the operator did with a control in `message`, with the place of the control in
     /// `controls`. `None` for each other message, also for one on another channel.
     pub(crate) fn input(&self, [status, number, value]: [u8; 3]) -> Option<(usize, Input)> {
-        let (address, input) = match status {
-            NOTE_ON if value > 0 => (Address::Note(number), Input::Down),
-            NOTE_ON | NOTE_OFF => (Address::Note(number), Input::Up),
-            CONTROLLER => (Address::Controller(number), Input::Position(value)),
+        let address = match status {
+            NOTE_ON | NOTE_OFF => Address::Note(number),
+            CONTROLLER => Address::Controller(number),
             _ => return None,
         };
         let is_it = |control: &Control| control.address == address;
-        Some((self.controls.iter().position(is_it)?, input))
+        let at = self.controls.iter().position(is_it)?;
+        let input = match status {
+            CONTROLLER if self.controls[at].kind == Kind::Fader => Input::Position(value),
+            NOTE_OFF => Input::Up,
+            _ if value > 0 => Input::Down,
+            _ => Input::Up,
+        };
+        Some((at, input))
     }
 
     /// The columns and the rows of the pads.
@@ -211,9 +294,14 @@ impl Profile {
         })
     }
 
-    /// The number of the colour of a pad that is nearest to `colour`. Of two equal colours the
-    /// first one counts. It is never the colour for off.
-    pub fn nearest(&self, colour: [u8; 3]) -> u8 {
+    /// Whether a control of the controller is Shift.
+    pub fn has_shift(&self) -> bool {
+        self.controls.iter().any(|each| each.kind == Kind::Shift)
+    }
+
+    /// The number of the colour that is nearest to `colour`. Of two equal colours the first one
+    /// counts. It is never the colour for off.
+    fn nearest(&self, colour: [u8; 3]) -> u8 {
         let far = |Colour(each): &Colour| -> u32 {
             let parts = each.iter().zip(colour);
             parts.map(|(a, b)| u32::from(a.abs_diff(b)).pow(2)).sum()
@@ -226,40 +314,57 @@ impl Profile {
 
     /// The message that sets the LED of `control` to `look`, off with none. `first_half` says
     /// whether a beat is in its first half. `None` for a control with no LED.
-    pub fn led(&self, control: &Control, look: Option<Look>, first_half: bool) -> Option<[u8; 3]> {
-        let Address::Note(note) = control.address else {
-            return None;
+    pub fn led(&self, control: &Control, look: Option<Look>, first_half: bool) -> Option<Vec<u8>> {
+        let led = match control.kind {
+            Kind::Pad => &self.pad_led,
+            Kind::Key => &self.key_led,
+            Kind::Shift | Kind::Fader => return None,
         };
-        let light = |states: States| {
-            look.map_or(Light::Off, |look| match look.shows {
-                Shows::Ready => look.ready.unwrap_or(states.ready),
-                Shows::Waiting => states.waiting,
-                Shows::Running => look.running.unwrap_or(states.running),
-            })
+        let (status, number) = match control.address {
+            Address::Note(number) => (NOTE_ON, number),
+            Address::Controller(number) => (CONTROLLER, number),
         };
-        match control.kind {
-            Kind::Pad => {
-                let led = &self.pad_led;
-                let colour = look.map_or(0, |look| look.colour);
-                let (channel, colour) = match light(led.states) {
+        let states = led.states();
+        let light = look.map_or(Light::Off, |look| match look.shows {
+            Shows::Ready => look.ready.unwrap_or(states.ready),
+            Shows::Waiting => states.waiting,
+            Shows::Running => look.running.unwrap_or(states.running),
+        });
+        Some(match led {
+            Led::Palette(led) => {
+                let colour = look.map_or(0, |look| self.nearest(look.colour));
+                let (channel, colour) = match light {
                     Light::Dim => (led.dim, colour),
                     Light::Bright => (led.bright, colour),
                     Light::Blink | Light::Beat if first_half => (led.bright, colour),
                     Light::Off | Light::Blink | Light::Beat => (led.bright, 0),
                 };
-                Some([NOTE_ON | channel, note, colour])
+                vec![status | channel, number, colour]
             }
-            Kind::Key => {
-                let led = &self.key_led;
-                let value = match light(led.states) {
+            Led::OneColour(led) => {
+                let value = match light {
                     Light::Dim | Light::Bright => led.on,
                     Light::Blink => led.blink,
                     Light::Beat if first_half => led.on,
                     Light::Off | Light::Beat => led.off,
                 };
-                Some([NOTE_ON, note, value])
+                vec![status, number, value]
             }
-            Kind::Shift | Kind::Fader => None,
-        }
+            Led::Rgb(led) => {
+                // A part of a colour has 7 bits in a message.
+                let full = look.map_or([0; 3], |look| look.colour.map(|part| part / 2));
+                let dimmed = |part: u8| {
+                    let part = u16::from(part) * u16::from(led.dim) / u16::from(DATA - 1);
+                    u8::try_from(part).unwrap_or(DATA - 1)
+                };
+                let parts = match light {
+                    Light::Dim => full.map(dimmed),
+                    Light::Bright => full,
+                    Light::Blink | Light::Beat if first_half => full,
+                    Light::Off | Light::Blink | Light::Beat => [0; 3],
+                };
+                [led.message.0.as_slice(), &[number], &parts, &[END]].concat()
+            }
+        })
     }
 }

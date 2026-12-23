@@ -7,7 +7,7 @@ use crate::lane::Lane;
 use crate::*;
 use engine_core::{
     ButtonDown, ButtonUp, ChannelHold, ChannelSet, CueRow, LEVELS, LONG_PRESS, Member, PageSize,
-    RawChange, RecordOption, Transport,
+    PatchCommand, RawChange, RecordOption, Target, Transport,
 };
 use looks::{CueMove, Plan};
 use rig::{FieldPlan, PatchEffect, Whole};
@@ -1530,6 +1530,26 @@ impl Sender {
         self.take_back_abandoned();
         let prepared = self.base().prepare(command, library)?;
         self.admit_as(hand, prepared)
+    }
+
+    /// Holds each of `values` on the lights of its target, all in one frame. A target that does not
+    /// have the property stays as it is. The first refusal when no target takes its value.
+    pub fn hold(&mut self, values: &[(Target, Value)]) -> Result<(), Refusal> {
+        require_tick(&self.shared.life)?;
+        self.take_back_abandoned();
+        self.reap();
+        let mut grabs = Vec::with_capacity(values.len());
+        let mut refused = None;
+        for &(target, value) in values {
+            match (self.patch).update(PatchCommand::Grab { target, value }, &[]) {
+                Ok((_, effects)) => grabs.extend(effects),
+                Err(reason) => refused = refused.or(Some(reason)),
+            }
+        }
+        match refused {
+            Some(reason) if grabs.is_empty() => Err(reason),
+            _ => self.publish(grabs, None, None, &[], None).map(|_| ()),
+        }
     }
 
     /// Admits with `press` a press that arrived at the engine at `at` ([`crate::OutputWaits::now`]):

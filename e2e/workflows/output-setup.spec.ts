@@ -294,7 +294,9 @@ test("add a DDP output, then a DMX USB Pro and a DDP device that the desk finds,
     await patch.getByRole("button", { name: "Add pixel panel", exact: true }).click();
     await expect(patch.getByRole("listitem").filter({ hasText: "Pixel, Generic Pixel panel, 1 columns, 1 rows, 6/4" })).toHaveCount(1);
     await useLayout(page, "Programmer");
-    await programmer.getByRole("group", { name: "Fixtures", exact: true }).getByRole("button", { name: "Pixel", exact: true }).click();
+    const pixel = programmer.getByRole("group", { name: "Fixtures", exact: true }).getByRole("button", { name: "Pixel", exact: true });
+    await pixel.click();
+    await expect(pixel).toHaveAttribute("aria-pressed", "true");
     await showFader(programmer.page(), "Red");
     const red = programmer.getByRole("slider", { name: "Red", exact: true });
     await red.press("End");

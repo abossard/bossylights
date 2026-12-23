@@ -9,21 +9,21 @@ import type { Command, Reply, Request } from "../../ui/src/engine-api.ts";
 import { connect, framePeriod, query, request, send, sent } from "../api";
 import { timeOf } from "../checks";
 import { commandsOf, nameOf, recordCommands, sentBy } from "../commands";
-import { LEDS, lowerKey, padAt, RED, rightKey, SHIFT, WHITE, type Controller } from "../controller";
+import { launchpad, LEDS, lowerKey, padAt, RED, rightKey, SHIFT, WHITE, type Controller } from "../controller";
 import { faderTo } from "../cue-stacks";
 import type { Network } from "../ddp";
 import type { Frame } from "../frames";
-import { barOf, boxOf, cellControlsOf, checkLayout, coloursOf, expectDeskEdge, expectUnderFinger, inStrip, isAt, openTempo, PAPER_FILL, pressInPlace, pressOn, programmerOf, putControl, putTapTempo, type Rgba, showFader, tempoControlsOf, tempoOf, toolsOf, useLayout } from "../layout";
+import { barControls, barOf, boxOf, cellControlsOf, channelOf, checkLayout, coloursOf, expectDeskEdge, expectRings, expectUnderFinger, inStrip, isAt, openTempo, PAPER_FILL, pressInPlace, pressOn, programmerOf, putControl, putTapTempo, type Rgba, showFader, tempoControlsOf, tempoOf, toolsOf, useLayout } from "../layout";
 import { readRecording } from "../virtualdj";
-import { afterEmitted, afterEngine, afterFile, afterPicture, afterTransitions, failsAtNextPicture, loadedAgain } from "../settled";
+import { afterEmitted, afterEngine, afterFile, afterFrames, afterPicture, afterTransitions, failsAtNextPicture, loadedAgain, settled } from "../settled";
 import { openTrace } from "../trace";
 
 const OUTPUT = 12;
 
-/** Each channel of universe 1 that is not 0, with its value, for example { "1/21": 5 }. */
+/** Each channel that is not 0, from universe 1 on, with its value, for example { "1/21": 5 }. */
 type Lit = Record<string, number>;
 
-const litOf = (channels: number[]): Lit => Object.fromEntries(channels.flatMap((value, at): [string, number][] => (value > 0 ? [[`1/${at + 1}`, value]] : [])));
+const litOf = (channels: number[]): Lit => Object.fromEntries(channels.flatMap((value, at): [string, number][] => (value > 0 ? [[`${Math.floor(at / 512) + 1}/${(at % 512) + 1}`, value]] : [])));
 
 /** The output at rest: only the colour macro of the Mover, 5 at 1/21. */
 const REST: Lit = { "1/21": 5 };
@@ -3128,14 +3128,14 @@ async function expectBlackout(engine: string, latched: boolean, holders: number,
   await expectHeld(engine, lit);
 }
 
-/** The show of the APC-MINI tests: Page 1 has Cue stack 1, the Mover at full with Red 100%, on 2 cells, and Tap. Page 2 has Cue stack 2, the UV wash at full, which has no colour. The output is at rest, and Page 1 shows. */
-async function openForController(page: Page, engine: string, network: Network) {
+/** The show of the APC-MINI tests: Page 1 has Cue stack 1, the Mover at full with Red 100%, on 2 cells, and Tap. Page 2 has Cue stack 2, the UV wash at full, which has no colour. The output has `universes` universes from universe 1 on. It is at rest, and Page 1 shows. */
+async function openForController(page: Page, engine: string, network: Network, universes = 1) {
   const device = await network.plug("Strip");
   await page.goto(`/?engine=ws://${engine}/api`);
   await expect(page.getByTestId("status")).toHaveText("connected");
 
   // The output of OUT-DDP at 60 frames a second, in debug mode. The output is at rest.
-  expect(await send(engine, { SetOutput: { output: OUTPUT, kind: { Ddp: { address: device.address, color: "Rgbw" } }, universes: { first: 1, count: 1 }, rate: "60" } })).toBe("Accepted");
+  expect(await send(engine, { SetOutput: { output: OUTPUT, kind: { Ddp: { address: device.address, color: "Rgbw" } }, universes: { first: 1, count: universes }, rate: "60" } })).toBe("Accepted");
   const debug = await debugOf(page, device.address);
   await expectOutput(engine, debug, REST);
 
@@ -4255,4 +4255,546 @@ test("Learn gives a control of the APC mini mk2 a function: a layout button, a c
     await expectChoice(region, "Running LED", RUNNING_LED, running);
     await expect(await colourList(region)).toContainText(colour);
   }
+});
+
+// APC-PROGRAMMER (owner, 2026-12-11 and 2026-12-14; desk layout rounds 2 and 3): while the layout Programmer shows, the whole APC mini mk2 is a control surface for it. The engine holds the selection and the attribute, so the screen and the controller show the same ones, and a press on either follows the same rules.
+// The show is the one of the APC-MINI tests, with the group Matrix of the 4 lines of the LED Matrix. The buttons of the Fixture selection are the group and then the fixtures: 1 Matrix, 2 Mover, 3 Haze, 4 UV wash, 5 Ball, 6 Strobe, 7 to 10 the lines.
+// The button 1 below has the layout Outputs from Learn, and with Shift the button 2 at the right has the layout Show.
+// - The layout Programmer shows: only the button 1 at the right is on, because Intensity shows. A press on a pad starts no cue stack, and the button 1 below does not show Outputs.
+// - Group: the button 1 below selects the 4 lines on the screen, and the button of each selected fixture is on. With Shift down, the buttons below are the buttons 9 to 16. A press on the line 4 takes it out, and then Matrix is not selected any more. A second press on Matrix clears the selection.
+// - Mover: the operator selects it on the controller and sets its intensity on the screen. The LED of Record is on while the programmer holds a value.
+// - Attribute: the button 2 at the right shows Colour on the screen, and a press on Position on the screen puts the button 3 on.
+// - After a value, the next press selects only its own fixture. A press on the screen adds to the selection of the controller.
+// - Record: the new cue stack plays the Mover at full, the output stays, and nothing is selected or held.
+// - The group goes: its lines stay selected, and each button below moves one place. A line that goes leaves the selection.
+// - Shift and the button 2 at the right show the layout Show: the pads and the buttons have the page of Execute and the functions from Learn again.
+/** The LEDs of the buttons with these notes are on. */
+const on = (...notes: number[]) => Object.fromEntries(notes.map((note) => [note, "on"]));
+
+/** Makes the group Matrix of the 4 lines of the LED Matrix. */
+async function matrixOf(engine: string, accepted: (command: Command) => Promise<void>) {
+  const lines = [1, 2, 3, 4].map((n) => `LED Matrix line ${n}`);
+  const numbers = (await query(engine)).patch.filter(({ name }) => lines.includes(name)).map(({ fixture }) => fixture);
+  await accepted({ SetGroup: { name: "Matrix", members: numbers.map((fixture) => ({ Fixture: { fixture } })) } });
+  return { lines, numbers };
+}
+
+test("While the layout Programmer shows, the buttons at the right of the APC mini mk2 select the attribute and press Record, and the buttons below select the groups and the fixtures of the Fixture selection, with Shift for the next 8. The screen and the LEDs show the same selection and the same attribute, and the cue stack that Record makes keeps the DMX values", { tag: ["@APC-MINI", "@APC-PROGRAMMER"] }, async ({ page, engine, network, midi }) => {
+  const { debug, execute, pages, accepted } = await openForController(page, engine, network);
+  const { lines, numbers } = await matrixOf(engine, accepted);
+  const profile = { profile: "APC mini mk2", press: null, colour: null, ready: null, running: null };
+  await accepted({ MapControl: { ...profile, control: "Below 1", shift: false, action: { Layout: { name: "Outputs" } } } });
+  await accepted({ MapControl: { ...profile, control: "Right 2", shift: true, action: { Layout: { name: "Show" } } } });
+
+  const buttons = page.getByRole("region", { name: "Fixture selection", exact: true });
+  const button = (name: string) => buttons.getByRole("button", { name, exact: true });
+  /** The groups and the fixtures `names` are selected on the screen, and no other. */
+  const expectSelected = async (names: string[], where: string) => {
+    for (const name of names) await expect(button(name), `${name} is selected ${where}`).toHaveAttribute("aria-pressed", "true");
+    await expect(buttons.locator('[aria-pressed="true"]'), `only ${names.join(", ") || "nothing"} is selected ${where}`).toHaveCount(names.length);
+  };
+  const expectShown = (layout: string) => expect(barOf(page).getByRole("button", { name: layout, exact: true })).toHaveAttribute("aria-pressed", "true");
+  const [first, matrix, two, four, record] = [padAt(1, 1), lowerKey(1), lowerKey(2), lowerKey(4), rightKey(8)];
+  const page1 = { [first]: RED_OFF, [padAt(2, 1)]: RED_OFF, [padAt(3, 1)]: WHITE_OFF, ...on(rightKey(1)) };
+
+  const controller = await midi.plug();
+  await expectLeds(controller, page1, "the layout Show shows");
+  await useLayout(page, "Programmer");
+  await expectLeds(controller, on(rightKey(1)), "the layout Programmer shows Intensity");
+
+  // Group: the pad does nothing. The button of the group selects its 4 lines: the lines 1 and 2 are the buttons 7 and 8, and with Shift the lines 3 and 4 are the buttons 1 and 2.
+  controller.tap(first);
+  controller.tap(matrix);
+  await expectSelected(["Matrix", ...lines], "after a press on its button of the controller");
+  await expectLeds(controller, on(rightKey(1), matrix, lowerKey(7), lowerKey(8)), "Matrix is selected");
+  await expectHeld(engine, REST);
+  controller.press(SHIFT);
+  await expectLeds(controller, on(matrix, two), "Matrix is selected and Shift is down");
+  controller.tap(two);
+  await expectLeds(controller, on(matrix), "the line 4 is not selected and Shift is down");
+  controller.release(SHIFT);
+  await expectLeds(controller, on(rightKey(1), lowerKey(7), lowerKey(8)), "the lines 1 to 3 are selected");
+  await expectSelected(lines.slice(0, 3), "after a press on the line 4");
+  controller.tap(matrix);
+  await expectSelected(["Matrix", ...lines], "after a press on Matrix again");
+  controller.tap(matrix);
+  await expectLeds(controller, on(rightKey(1)), "the second press on Matrix clears the selection");
+  await expectSelected([], "after the second press on Matrix");
+
+  // Mover: the controller selects it, and its fader on the screen sets it to full.
+  controller.tap(two);
+  await expectSelected(["Mover"], "after a press on its button of the controller");
+  await expectLeds(controller, on(rightKey(1), two), "the Mover is selected");
+  await intensityTo(page, 100);
+  await expectHeld(engine, MOVER_FULL);
+  await expectLeds(controller, on(rightKey(1), record, two), "the programmer holds a value");
+
+  // Blackout: Shift and the button 1 at the right. Its LED blinks while Shift is down, and the next press ends Blackout.
+  controller.press(SHIFT);
+  controller.tap(rightKey(1));
+  await expectBlackout(engine, true, 0, REST);
+  await expectLeds(controller, { ...on(record), [rightKey(1)]: "blinks" }, "Blackout is latched and Shift is down");
+  controller.tap(rightKey(1));
+  await expectBlackout(engine, false, 0, MOVER_FULL);
+  controller.release(SHIFT);
+  await expectLeds(controller, on(rightKey(1), record, two), "Blackout is off");
+
+  // Attribute: the button 2 at the right shows Colour, and a press on the screen shows Position.
+  controller.tap(rightKey(2));
+  await expect(programmerOf(page).getByRole("slider", { name: "Red", exact: true })).toHaveCount(1);
+  await expect(programmerOf(page).getByRole("slider", { name: "Intensity", exact: true })).toHaveCount(0);
+  await showFader(page, "Pan");
+  await expectLeds(controller, on(rightKey(3), record, two), "the screen shows Position");
+
+  // The next press after a value starts a new selection. The screen adds the Ball, and Shift and the button 2 add the line 4.
+  await afterPicture(engine, ({ programmer }) => programmer).toMatchObject({ applied: true });
+  controller.tap(four);
+  await expectSelected(["UV wash"], "after the value of the Mover");
+  await toggle(button("Ball"), true);
+  await expectLeds(controller, on(rightKey(3), record, four, lowerKey(5)), "the screen selects the Ball");
+  controller.press(SHIFT);
+  controller.tap(two);
+  controller.release(SHIFT);
+  await expectSelected(["UV wash", "Ball", lines[3]], "after a press on the line 4 with Shift");
+
+  // Record: the cue stack plays the value, and the programmer holds nothing.
+  controller.tap(record);
+  await expectLeds(controller, on(rightKey(3)), "Record clears the selection and the programmer");
+  await expectSelected([], "after Record on the controller");
+  await expectHeld(engine, MOVER_FULL);
+
+  // The group goes: its lines are the buttons 6 to 9 now. The line 1 goes: the lines 2 to 4 are the buttons 6 to 8, and a press on the button 6 takes the line 2 out.
+  controller.tap(matrix);
+  await expectSelected(["Matrix", ...lines], "before the group goes");
+  await accepted({ RemoveGroup: { name: "Matrix" } });
+  await expectLeds(controller, on(rightKey(3), ...[6, 7, 8].map(lowerKey)), "the group goes and its lines stay selected");
+  await expectSelected(lines, "after the group goes");
+  await accepted({ Unpatch: { fixture: numbers[0] } });
+  await expectSelected(lines.slice(1), "after the line 1 goes");
+  controller.tap(lowerKey(6));
+  await expectLeds(controller, on(rightKey(3), lowerKey(7), lowerKey(8)), "the line 2 is not selected");
+
+  // Shift and the button 2 at the right show the layout Show, with Cue stack 3 on the next free cell. It plays the values of Record: a press on its pad stops it, and the next press starts it.
+  controller.press(SHIFT);
+  controller.tap(rightKey(2));
+  controller.release(SHIFT);
+  await expectShown("Show");
+  const pad = padAt(4, 1);
+  await expectLeds(controller, { ...page1, [pad]: WHITE_RUNS }, "Cue stack 3 runs in the layout Show");
+  await expect(execute.getByRole("button", { name: named("Cue stack 3") })).toHaveAttribute("aria-pressed", "true");
+  for (const [led, lit] of [[WHITE_OFF, REST], [WHITE_RUNS, MOVER_FULL]] as const) {
+    controller.tap(pad);
+    await expectLeds(controller, { ...page1, [pad]: led }, "a press on the pad of Cue stack 3");
+    await expectOutput(engine, debug, lit);
+  }
+  controller.tap(rightKey(2));
+  await expectPages(pages, ["Page 1", "Page 2"], "Page 2");
+  controller.tap(matrix);
+  await expectShown("Outputs");
+});
+
+/**
+ * The number of the colour of each pad in Colour, from the top left. The columns are the hues from red at 0° in steps of 45°. The row 1 has each hue in full colour, the row 8 is white, and the saturation gets 1/7 less from row to row.
+ * Each number is the nearest colour of the profile to the colour of the pad, with its red, green and blue rounded to a byte.
+ */
+const FIELD = [
+  [RED, 109, 98, 29, 90, 41, 81, 53],
+  [60, 109, 110, 29, 90, 41, 48, 53],
+  [4, 109, 16, 89, 90, 40, 48, 52],
+  [56, 8, 113, 28, 36, 91, 116, 52],
+  [8, 8, 113, 114, 114, 115, 115, 52],
+  [8, WHITE, 119, 114, 119, 115, 115, WHITE],
+  [WHITE, WHITE, 119, 119, 119, 119, 119, WHITE],
+  Array(8).fill(WHITE),
+];
+/** The LEDs of the pads in Colour: at 100% while a fixture is selected, else at 50%. */
+const fieldAt = (brightness: "50%" | "100%") => Object.fromEntries(FIELD.flatMap((row, at) => row.map((colour, column) => [padAt(column + 1, at + 1), `${colour} at ${brightness}`])));
+
+/** The colour of each of the 4 lines of the LED Matrix in a frame from universe 1 on, as the red, green, blue and white that the output sends, for example "255 0 0 0". A line with more than one colour has each of them. */
+const linesIn = (channels: number[]) => [1, 2, 3, 4].map((universe) => [...new Set(Array.from({ length: 80 }, (_, pixel) => channels.slice(512 * universe + 4 * pixel, 512 * universe + 4 * pixel + 4).join(" ")))].join(", "));
+
+const [DARK, FULL_RED, FULL_WHITE] = ["0 0 0 0", "255 0 0 0", "0 0 0 255"];
+/** The 4 lines of the LED Matrix with red on the first one, white on the last one and the colours between on the 2 others. */
+const SPREAD = [FULL_RED, "170 0 0 85", "85 0 0 170", FULL_WHITE];
+const allLines = (colour: string) => [colour, colour, colour, colour];
+
+/** The check of the 4 lines of the LED Matrix at the DDP device `device`: the operator does `act`, and then the lines have the colours `want`. No frame at the device has the new colours on only some of the lines. */
+function linesAt(frames: (() => Frame[]) & { log: string }, device: { name: string }) {
+  const output = () => frames().filter((frame) => frame.device === device.name).map(({ channels }) => linesIn(channels));
+  const expectLines = async (act: () => unknown, want: string[], where: string) => {
+    const before = output();
+    await act();
+    await afterFrames(frames.log, () => output().at(-1), `the lines ${where}`).toEqual(want);
+    const steps = new Set(output().slice(before.length - 1).map((lines) => lines.join(" | ")));
+    expect([...steps], `the frames ${where}`).toEqual([...new Set([before.at(-1)!, want].map((lines) => lines.join(" | ")))]);
+  };
+  return { output, expectLines };
+}
+
+// APC-PROGRAMMER, the field of colours (owner, 2026-12-11 and 2026-12-14; desk layout rounds 2 and 3): in Colour, the pads are a field with the hue in the columns and the saturation in the rows, so the full colours and white are each one press away.
+// The show is the one of the APC-MINI tests, with the group Matrix of the 4 lines of the LED Matrix on the universes 2 to 5. A line has red, green, blue and white: white gets the part that the 3 colours share.
+// - No selection: each pad shows its colour at 50%, and a press does nothing. Matrix is selected: each pad is at 100%.
+// - One pad: each line gets its colour in one DDP frame. The ring is on Red, Green and Blue on the screen, and no fader changes its size.
+// - Two pads: the second pad goes down while the first one is down. The first line gets the colour of the first pad, the last line gets the colour of the second pad, and the 2 lines between get the colours between, all in one DDP frame. The release of the pads changes nothing.
+//   Fixtures that the operator selects one by one get the colours in the order of selection: the line 2 before the line 1.
+// - Record: the new cue stack plays the 4 colours. Another colour goes over it, and Release gives the 4 colours back. A stop and a new start of the cue stack give them again, each in one DDP frame.
+test("While the Programmer shows Colour, the pads of the APC mini mk2 are the field of colours: one pad gives its colour to each selected fixture, and 2 pads spread the colours between them over the 4 lines of the LED Matrix in one DDP frame. The ring on the screen marks Red, Green and Blue. Record, Release and a new start of the cue stack send the same bytes", { tag: ["@APC-MINI", "@APC-PROGRAMMER"] }, async ({ page, engine, network, frames, midi }) => {
+  const { device, execute, accepted } = await openForController(page, engine, network, 5);
+  await matrixOf(engine, accepted);
+  const { output, expectLines } = linesAt(frames, device);
+  const all = allLines;
+  const BACK = [...SPREAD].reverse();
+  const [red, white, cyan, matrix, line1, line2, record] = [padAt(1, 1), padAt(1, 8), padAt(5, 1), lowerKey(1), lowerKey(7), lowerKey(8), rightKey(8)];
+  const button = page.getByRole("region", { name: "Fixture selection", exact: true }).getByRole("button", { name: "Matrix", exact: true });
+  const colourFaders = ["Red", "Green", "Blue"];
+  const boxes = () => Promise.all(colourFaders.map((name) => boxOf(programmerOf(page).getByRole("slider", { name, exact: true }))));
+
+  // The field without a selection and with Matrix. The pad of red does nothing before the selection.
+  const controller = await midi.plug();
+  await useLayout(page, "Programmer");
+  controller.tap(rightKey(2));
+  await expectLeds(controller, { ...fieldAt("50%"), ...on(rightKey(2)) }, "Colour shows and nothing is selected");
+  controller.tap(red);
+  controller.tap(matrix);
+  await expectLeds(controller, { ...fieldAt("100%"), ...on(rightKey(2), matrix, line1, line2) }, "Matrix is selected");
+  expect(output().at(-1), "the lines after a pad with no selection").toEqual(all(DARK));
+
+  // One pad: the full red, then white.
+  await expectRings(page, [], "before the first pad");
+  const placed = await boxes();
+  await expectLines(() => controller.tap(red), all(FULL_RED), "after the pad of red");
+  await expectLeds(controller, { ...fieldAt("100%"), ...on(rightKey(2), record, matrix, line1, line2) }, "the programmer holds red");
+  await expectRings(page, colourFaders, "after the pad of red");
+  expect(await boxes(), "the places of the faders with the ring").toEqual(placed);
+  await expectLines(() => controller.tap(white), all(FULL_WHITE), "after the pad of white");
+  for (const name of colourFaders) await expect(programmerOf(page).getByRole("slider", { name, exact: true }), `${name} after the pad of white`).toHaveAttribute("aria-valuenow", "100");
+
+  // Two pads: white is down first, and then red.
+  await expectLines(() => controller.press(white), all(FULL_WHITE), "while the pad of white is down");
+  await expectLines(() => controller.press(red), BACK, "while the pads of white and red are down");
+  await expectLines(() => [white, red].forEach(controller.release), BACK, "after the release of white and red");
+
+  // The next press on a fixture starts a new selection: the line 2 and then the line 1. The lines 3 and 4 keep their colours.
+  for (const line of [line2, line1]) controller.tap(line);
+  await expectLeds(controller, { ...fieldAt("100%"), ...on(rightKey(2), record, line1, line2) }, "the lines 2 and 1 are selected");
+  await expectRings(page, [], "after a press on a fixture");
+  await expectLines(() => controller.press(red), [FULL_RED, FULL_RED, SPREAD[1], FULL_RED], "while the pad of red is down for the lines 2 and 1");
+  await expectLines(() => controller.press(white), [FULL_WHITE, FULL_RED, SPREAD[1], FULL_RED], "while the pads of red and white are down for the lines 2 and 1");
+  await expectLines(() => [red, white].forEach(controller.release), [FULL_WHITE, FULL_RED, SPREAD[1], FULL_RED], "after the release for the lines 2 and 1");
+
+  // Matrix with red and then white.
+  controller.tap(matrix);
+  await expectLines(() => controller.press(red), all(FULL_RED), "while the pad of red is down");
+  await expectLines(() => controller.press(white), SPREAD, "while the pads of red and white are down");
+  await expectLines(() => [red, white].forEach(controller.release), SPREAD, "after the release of red and white");
+
+  // Record: the cue stack plays the 4 colours, and the programmer holds nothing. Cyan goes over them, and Release gives them back.
+  await expectLines(
+    async () => {
+      controller.tap(record);
+      await expectLeds(controller, { ...fieldAt("50%"), ...on(rightKey(2)) }, "Record clears the selection and the programmer");
+    },
+    SPREAD,
+    "after Record",
+  );
+  controller.tap(matrix);
+  await expect(button).toHaveAttribute("aria-pressed", "true");
+  await expectLines(() => controller.tap(cyan), all("0 255 255 0"), "with cyan over the cue stack");
+  await expectLines(async () => (await barControls(page)).getByRole("button", { name: "Release", exact: true }).click(), SPREAD, "after Release");
+
+  // The cue stack stops and starts again.
+  await useLayout(page, "Show");
+  const stack = execute.getByRole("button", { name: named("Cue stack 3") });
+  await expectLines(() => toggle(stack, false), all(DARK), "after the stop of the cue stack");
+  await expectLines(() => toggle(stack, true), SPREAD, "after the new start of the cue stack");
+});
+
+/** The LEDs of the Launchpad Mini MK3: red and white at its dim and at its full brightness. */
+const [RED_DIM, RED_FULL_LED, WHITE_DIM, WHITE_FULL_LED] = ["20 00 00", "7f 00 00", "20 20 20", "7f 7f 7f"];
+
+// LAUNCHPAD (owner, 2026-12-11): the Launchpad Mini MK3 has a built-in profile with Learn and LED feedback. The desk has no code for one device: the controller of the test is the fake of its programmer mode (`controller.ts`).
+// The show is the one of the APC-MINI tests, with the group Matrix of the 4 lines of the LED Matrix on the universes 2 to 5. The buttons at the right are Page 1 to Page 8, and the button 8 at the top is Blackout.
+// A pad has the colour of its cue stack, dim while the cue stack is off. A button that does something is dim white, and full while its function runs. Blackout is on the beat.
+// - Plug: the engine opens the programmer mode and sets each LED. A press on a pad plays its cue stack at the DMX output, and the next press stops it.
+// - Page and Blackout: the button 2 at the right shows Page 2 on the screen and on the pads. The button 8 at the top is Blackout, and its LED is full in the first half of the beat and off in the second half.
+// - Learn: the button 7 at the top gets the layout Outputs.
+// - Programmer: the button 1 at the top selects Matrix, the button 2 at the right shows Colour, and the pads are the field of colours. The pads of red and white send the bytes of the APC mini mk2. The button 8 at the right is Record.
+//   The controller has no Shift, so the button 8 at the top is Blackout there too, and the button 7 at the top shows the layout Outputs.
+// - Cable: the APC mini mk2 takes the place of the Launchpad and gets its LEDs, and then the Launchpad comes back. The engine stops: each LED is off, and then the controller is in the live mode again.
+test("The Launchpad Mini MK3 plays a cue stack at the DMX output, changes the page, gives Blackout, learns a layout button and works in the Programmer with the field of colours, and each LED follows", { tag: "@LAUNCHPAD" }, async ({ page, engine, network, clock, frames, midi }) => {
+  const { device, debug, pages, accepted } = await openForController(page, engine, network, 5);
+  await matrixOf(engine, accepted);
+  const { expectLines } = linesAt(frames, device);
+  const { padAt: pad, topKey, rightKey: sideKey } = launchpad;
+  const [first, second, tap, page1Key, page2Key, blackout] = [pad(1, 1), pad(2, 1), pad(3, 1), sideKey(1), sideKey(2), topKey(8)];
+  const page1 = (stack: string, more: Record<number, string> = {}) => ({ [first]: stack, [second]: stack, [tap]: WHITE_DIM, [page1Key]: WHITE_FULL_LED, [page2Key]: WHITE_DIM, [blackout]: WHITE_DIM, ...more });
+  const page2 = (stack: string) => ({ [first]: stack, [page1Key]: WHITE_DIM, [page2Key]: WHITE_FULL_LED, [blackout]: WHITE_DIM });
+
+  // Plug: each of the 80 LEDs gets its message. A press on a pad plays Cue stack 1, and the next press stops it.
+  const controller = await midi.plug("Launchpad Mini MK3");
+  await afterEmitted(controller.leds, "led", controller.told, "the engine sets each LED").toBe(LEDS);
+  await expectLeds(controller, page1(RED_DIM), "after the plug");
+  controller.tap(first);
+  await expectLeds(controller, page1(RED_FULL_LED), "Cue stack 1 runs");
+  await expectOutput(engine, debug, MOVER_RED);
+  controller.tap(first);
+  await expectLeds(controller, page1(RED_DIM), "Cue stack 1 is off");
+  await expectOutput(engine, debug, REST);
+
+  // Page: Page 2 has Cue stack 2 with no colour.
+  controller.tap(page2Key);
+  await expectLeds(controller, page2(WHITE_DIM), "Page 2 shows");
+  await expectPages(pages, ["Page 1", "Page 2"], "Page 2");
+  controller.tap(first);
+  await expectLeds(controller, page2(WHITE_FULL_LED), "Cue stack 2 runs");
+  await expectOutput(engine, debug, UV_FULL);
+  controller.tap(first);
+  await expectOutput(engine, debug, REST);
+  controller.tap(page1Key);
+  await expectLeds(controller, page1(RED_DIM), "Page 1 shows again");
+
+  // Blackout over Cue stack 1: its LED is on the beat.
+  controller.tap(first);
+  await expectOutput(engine, debug, MOVER_RED);
+  controller.tap(blackout);
+  await expectBlackout(engine, true, 0, MOVER_DARK);
+  const beats = await beatsNow({ page, engine, clock, debug, output: () => [] });
+  await toQuarterBeat(clock, beats);
+  await expectLeds(controller, page1(RED_FULL_LED, { [blackout]: WHITE_FULL_LED }), "Blackout is latched, in the first half of the beat");
+  await clock.advance(Math.ceil(30_000 / beats.bpm));
+  await expectLeds(controller, Object.fromEntries(Object.entries(page1(RED_FULL_LED)).filter(([led]) => Number(led) !== blackout)), "Blackout is latched, in the second half of the beat");
+  controller.tap(blackout);
+  await expectBlackout(engine, false, 0, MOVER_RED);
+  await expectLeds(controller, page1(RED_FULL_LED), "Blackout is off");
+  controller.tap(first);
+  await expectOutput(engine, debug, REST);
+
+  // Learn: the button 7 at the top gets the layout Outputs. It has its LED, dim while another layout shows.
+  await recordCommands(page);
+  const learn = toolsOf(page).getByRole("button", { name: "Learn", exact: true });
+  const outputs = barOf(page).getByRole("button", { name: "Outputs", exact: true });
+  await toggle(learn, true);
+  await learnOn(outputs, "Outputs on Top 7", () => controller.tap(topKey(7)));
+  await toggle(learn, false);
+  await expectLeds(controller, page1(RED_DIM, { [topKey(7)]: WHITE_DIM }), "the button 7 at the top has the layout Outputs");
+  controller.tap(topKey(7));
+  await expect(outputs).toHaveAttribute("aria-pressed", "true");
+  await expectLeds(controller, page1(RED_DIM, { [topKey(7)]: WHITE_FULL_LED }), "the layout Outputs shows");
+
+  // Programmer: each button does something, and the buttons `full` are on.
+  const EIGHT_KEYS = [1, 2, 3, 4, 5, 6, 7, 8].flatMap((n) => [topKey(n), sideKey(n)]);
+  const keys = (...full: number[]) => Object.fromEntries(EIGHT_KEYS.map((key) => [key, full.includes(key) ? WHITE_FULL_LED : WHITE_DIM]));
+  /** Each pad is on in the field of colours, with `red` and `cyan` in the row at the top and `white` in the whole row at the bottom, and the buttons `full` are on. */
+  const expectField = (shown: Controller, [red, cyan, white]: string[], full: number[], where: string) => {
+    const columns = [1, 2, 3, 4, 5, 6, 7, 8];
+    const pads = Object.fromEntries(columns.flatMap((row) => columns.map((column) => [pad(column, row), expect.any(String)])));
+    const bottom = Object.fromEntries(columns.map((column) => [pad(column, 8), white]));
+    return afterEmitted(shown.leds, "led", shown.lit, where).toEqual({ ...pads, [pad(1, 1)]: red, [pad(5, 1)]: cyan, ...bottom, ...keys(...full) });
+  };
+  const bright = [RED_FULL_LED, "00 7f 7f", WHITE_FULL_LED];
+  const dim = [RED_DIM, "00 20 20", WHITE_DIM];
+  // Matrix is the button 1 of the Fixture selection. The buttons 7 and 8 at the top keep the layout Outputs and Blackout, so they are not the lines 1 and 2.
+  const [colour, record, matrix] = [sideKey(2), sideKey(8), topKey(1)];
+  const [red, white] = [pad(1, 1), pad(1, 8)];
+
+  await useLayout(page, "Programmer");
+  await expectLeds(controller, keys(sideKey(1)), "the layout Programmer shows Intensity");
+  controller.tap(matrix);
+  await expect(page.getByRole("region", { name: "Fixture selection", exact: true }).getByRole("button", { name: "Matrix", exact: true })).toHaveAttribute("aria-pressed", "true");
+  await expectLeds(controller, keys(sideKey(1), matrix), "Matrix is selected");
+  controller.tap(colour);
+  await expectField(controller, bright, [colour, matrix], "Colour shows and Matrix is selected");
+  await expectLines(() => controller.tap(red), allLines(FULL_RED), "after the pad of red");
+  await expectField(controller, bright, [colour, record, matrix], "the programmer holds red");
+  await expectLines(() => controller.tap(white), allLines(FULL_WHITE), "after the pad of white");
+  await expectLines(() => controller.press(red), allLines(FULL_RED), "while the pad of red is down");
+  await expectLines(() => controller.press(white), SPREAD, "while the pads of red and white are down");
+  await expectLines(() => [red, white].forEach(controller.release), SPREAD, "after the release of red and white");
+
+  // Blackout and the layout from Learn work in the Programmer too.
+  await expectLines(() => controller.tap(blackout), allLines(DARK), "while Blackout is latched");
+  await expectLines(() => controller.tap(blackout), SPREAD, "after Blackout");
+  controller.tap(topKey(7));
+  await expect(outputs).toHaveAttribute("aria-pressed", "true");
+  await expectLeds(controller, page1(RED_DIM, { [topKey(7)]: WHITE_FULL_LED }), "the button 7 at the top shows the layout Outputs from the Programmer");
+  await useLayout(page, "Programmer");
+  await expectField(controller, bright, [colour, record, matrix], "the Programmer shows again");
+  await expectLines(
+    async () => {
+      controller.tap(record);
+      await expectField(controller, dim, [colour], "Record clears the selection and the programmer");
+    },
+    SPREAD,
+    "after Record",
+  );
+
+  // Cable: the APC mini mk2 takes the place of the Launchpad, and then the Launchpad comes back.
+  await controller.unplug();
+  const apc = await midi.plug();
+  await afterEmitted(apc.leds, "led", apc.told, "the engine sets each LED of the APC mini mk2").toBe(LEDS);
+  await expectLeds(apc, { ...fieldAt("50%"), ...on(rightKey(2)) }, "the APC mini mk2 takes the place of the Launchpad");
+  await apc.unplug();
+  const again = await midi.plug("Launchpad Mini MK3");
+  await afterEmitted(again.leds, "led", again.told, "the engine sets each LED of the Launchpad again").toBe(LEDS);
+  await expectField(again, dim, [colour], "the Launchpad comes back");
+  expect(await request(engine, "Stop")).toBe("Stopping");
+  await expectLeds(again, {}, "the engine stopped");
+  await afterEmitted(again.leds, "led", () => again.log.out.at(-1), "the live mode after the last LED").toBe(launchpad.close);
+});
+
+/** A spot with its zoom at channel 15 and its shutter open at rest, 32 at channel 8. The test patches it at 1/100. */
+const SPOT: Command = { Patch: { name: "Spot", maker: "American DJ", model: "Focus Spot 4Z", mode: "18 Channel", at: { universe: 1, address: 100 } } };
+
+// APC-PROGRAMMER, the faders (owner, 2026-12-11 and 2026-12-14; desk layout rounds 2 and 3): the faders 1 to 8 of the APC mini mk2 set the linear values of the attribute that shows, from left to right as on the screen, with the pickup and the guide of the APC-MINI tests. The fader 9 stays the Grand Master.
+// The ring on the screen marks the fader of the last change on the controller, also the Grand Master, and the next press on the controller clears it. A position from 0 to 127 is a level from 0 to 255: 64 is 129, which is 51%.
+// The buttons of the Fixture selection are the fixtures: 1 Mover, 3 UV wash, 6 LED Matrix line 1, and with Shift 2 Spot.
+// - Intensity: the fader 1 is at 50% and the Mover at 0%, so the guide shows and the output stays. From 0% the fader has the intensity.
+// - FX and Palettes have no linear value: the fader 1 does nothing. The Grand Master at 50% gives half of the intensity. Back in Intensity, the fader 1 needs the pickup again.
+// - Colour: Green moves, and Red and Blue stay. Red and Green come in one write, and both arrive. After the pad of white, the fader 3 does nothing until it gets to the 100% of Blue.
+// - Position: Pan, then Tilt. Each one keeps the other.
+// - Beam: the speed of pan and tilt of the Mover goes from fast at 0 to slow at 255, so a fader at 0% sends 255. Its strobe has the values 10 to 250. The fader 1 of the Spot is its zoom.
+// - Channels: the screen shows the page 2, so the fader 1 is the channel 13. A second window opens and shows the page 2 too. The Mover and the UV wash are selected, and the value goes only to the Mover, as the first selected fixture.
+//   Then no window is open. The next press on the UV wash selects only it, with its first page, so the fader 1 is its channel 1.
+test("While the layout Programmer shows, the faders 1 to 8 of the APC mini mk2 set the values of the attribute that shows at the DMX output, with the pickup and the guide: the intensity, red, green and blue, pan and tilt, the zoom, the speeds and the channels of the page on the screen. The ring on the screen marks the fader of the last change, and the fader 9 is the Grand Master", { tag: ["@APC-MINI", "@APC-PROGRAMMER"] }, async ({ page, engine, network, frames, midi }) => {
+  const { device } = await openForController(page, engine, network, 5);
+  expect(await send(engine, SPOT)).toEqual({ Patched: { fixture: expect.any(Number) } });
+  let lit: Lit = { ...REST, "1/107": 32 };
+  const expectFrame = (want: Lit) => afterFrames(frames.log, () => litOf(frames().filter((frame) => frame.device === device.name).at(-1)!.channels)).toEqual(want);
+  /** The channels of `change` have a new value at the DDP device, and no other channel changes. */
+  const expectChange = async (change: Lit) => {
+    lit = Object.fromEntries(Object.entries({ ...lit, ...change }).filter(([, value]) => value > 0));
+    await expectFrame(lit);
+  };
+  /** The LED Matrix line 1 has this red, green, blue and white in each of its 80 pixels. */
+  const expectLine = (...colour: [number, number, number, number]) => expectChange(Object.fromEntries(Array.from({ length: 320 }, (_, at) => [`2/${at + 1}`, colour[at % 4]])));
+  const sliders = programmerOf(page).getByRole("slider");
+  const slider = (name: string) => programmerOf(page).getByRole("slider", { name, exact: true });
+  /** The fader of the controller for the fader `name` on the screen: its place from the left. */
+  const faderOf = async (name: string) => {
+    await expect(slider(name)).toHaveCount(1);
+    return (await sliders.evaluateAll((all) => all.map((each) => each.getAttribute("aria-label")))).indexOf(name) + 1;
+  };
+  const [mover, spot, uv, line, record] = [lowerKey(1), lowerKey(2), lowerKey(3), lowerKey(6), rightKey(8)];
+  const [intensity, colour, position, beam, fx, channels, palettes] = [1, 2, 3, 4, 5, 6, 7].map(rightKey);
+
+  // Intensity: at 50% the fader 1 is not at the value 0%. Down to 0% and up to 50% in one write, it has the value.
+  const controller = await midi.plug();
+  await useLayout(page, "Programmer");
+  controller.tap(mover);
+  controller.move(1, 64);
+  await expectLeds(controller, { ...on(intensity, mover), [padAt(1, 4)]: WHITE_OFF, [padAt(1, 8)]: WHITE_RUNS }, "the fader 1 is at 50%, and the intensity is at 0%");
+  await expectChange({});
+  controller.move(1, 0, 64);
+  await expectChange({ "1/6": 129, "1/14": 129 });
+  await expectLeds(controller, on(intensity, record, mover), "the fader 1 has the intensity");
+  await expect(slider("Intensity")).toHaveAttribute("aria-valuenow", "51");
+  await expectRings(page, ["Intensity"], "after the fader 1");
+
+  // The fader 9 is the Grand Master: at 50% it gives half of the intensity, and the ring goes to it. Shift and the button 1 at the right is Blackout, and this press ends the ring.
+  controller.move(9, 127, 64);
+  await expectFrame({ ...lit, "1/6": 65, "1/14": 65 });
+  await expectRings(page, ["Grand Master"], "after the fader 9");
+  controller.press(SHIFT);
+  controller.tap(intensity);
+  await afterPicture(engine, ({ state }) => state.blackout_hold).toEqual({ latched: true, holders: 0 });
+  await expectRings(page, [], "after Blackout");
+  controller.tap(intensity);
+  controller.release(SHIFT);
+  controller.move(9, 127);
+  await expectChange({});
+
+  // FX and Palettes: the fader 1 does nothing, and the fader 9 is the Grand Master.
+  controller.tap(fx);
+  controller.move(1, 127, 0);
+  controller.tap(palettes);
+  controller.move(1, 127);
+  controller.move(9, 127, 64);
+  await expectFrame({ ...lit, "1/6": 65, "1/14": 65 });
+  controller.move(9, 127);
+  await expectChange({});
+
+  // Intensity again: the fader 1 is at 79%, and the intensity is at 51%. The fader has it when it moves past it.
+  controller.tap(intensity);
+  controller.move(1, 100);
+  await expectLeds(controller, { ...on(intensity, record, mover), [padAt(1, 2)]: WHITE_OFF, [padAt(1, 4)]: WHITE_RUNS }, "the fader 1 is at 79%, and the intensity is at 51%");
+  await expectChange({});
+  await expect(slider("Intensity")).toHaveAttribute("aria-valuenow", "51");
+  await expectRings(page, [], "after a press on an attribute");
+  controller.move(1, 20);
+  await expectChange({ "1/6": 40, "1/14": 40 });
+
+  // Colour: the value of the fader 1 ended the selection of the Mover. Green moves on the line 1, and then Red and Green go to 100% in one write.
+  controller.tap(line);
+  controller.tap(colour);
+  await expectLeds(controller, { ...fieldAt("100%"), ...on(colour, record, line) }, "the line 1 is selected and Colour shows");
+  controller.move(2, 0, 127, 64);
+  await expectLine(0, 129, 0, 0);
+  await expectRings(page, ["Green"], "after the fader 2");
+  for (const [name, percent] of [["Red", "0"], ["Green", "51"], ["Blue", "0"]]) await expect(slider(name), `${name} after the fader 2`).toHaveAttribute("aria-valuenow", percent);
+  controller.move(1, 0);
+  controller.send(0xb0, 0x30, 127, 0xb0, 0x31, 127);
+  await expectLine(255, 255, 0, 0);
+  controller.tap(padAt(1, 8));
+  await expectLine(0, 0, 0, 255);
+  controller.move(3, 64);
+  await afterEmitted(controller.leds, "led", () => controller.lit()[padAt(3, 4)], "the guide of the fader 3 at 50%").toBe(WHITE_OFF);
+  await expectChange({});
+  controller.move(3, 127, 64);
+  await expectLine(126, 126, 0, 129);
+  await expectRings(page, ["Blue"], "after the fader 3");
+
+  // Position: a word of 16 bits has the level in both of its bytes.
+  controller.tap(mover);
+  controller.tap(position);
+  await expectLeds(controller, on(position, record, mover), "the Mover is selected and Position shows");
+  controller.move(1, 0, 64);
+  await expectChange({ "1/1": 129, "1/2": 129 });
+  controller.move(2, 0, 32);
+  await expectChange({ "1/3": 64, "1/4": 64 });
+  await expectRings(page, ["Tilt"], "after the fader 2 in Position");
+
+  // Beam: the speed of pan and tilt and the strobe of the Mover, and the zoom of the Spot.
+  controller.tap(beam);
+  const [speed, strobe] = ["Pan/Tilt speed", "Spot: Stroboscope, increasing speed"];
+  const [speedFader, strobeFader] = [await faderOf(speed), await faderOf(strobe)];
+  controller.move(speedFader, 0, 127, 0);
+  await expectChange({ "1/5": 255 });
+  await expectRings(page, [speed], "after the fader of the speed");
+  controller.move(strobeFader, 0, 127);
+  await expectChange({ "1/7": 250 });
+  controller.move(strobeFader, 0);
+  await expectChange({ "1/7": 10 });
+  await expectRings(page, [strobe], "after the fader of the strobe");
+  controller.press(SHIFT);
+  controller.tap(spot);
+  controller.release(SHIFT);
+  expect(await faderOf("Zoom")).toBe(1);
+  controller.move(1, 0, 127);
+  await expectChange({ "1/114": 255 });
+  await expectRings(page, ["Zoom"], "after the fader of the zoom");
+
+  // Channels: the fader 1 is the first channel of the page 2.
+  for (const key of [mover, uv, channels]) controller.tap(key);
+  await expectLeds(controller, on(channels, record, mover, uv), "the Mover and the UV wash are selected and Channels shows");
+  await programmerOf(page).getByRole("button", { name: "Channels after", exact: true }).click();
+  await settled(page);
+  const other = await page.context().newPage();
+  await other.goto(`/?engine=ws://${engine}/api`);
+  await useLayout(other, "Programmer");
+  for (const [each, where] of [[page, "first"], [other, "second"]] as const) {
+    await expect(channelOf(each, 13), `the ${where} window shows the page 2`).toHaveCount(1);
+    await expect(channelOf(each, 1), `the ${where} window does not show the page 1`).toHaveCount(0);
+  }
+  controller.move(1, 0, 64);
+  await expectChange({ "1/13": 129 });
+  const prism = channelOf(page, 13).getByRole("slider");
+  await expect(prism).toHaveAttribute("aria-valuenow", "129");
+  await expectRings(page, [(await prism.getAttribute("aria-label"))!], "after the fader 1 in Channels");
+
+  // No window: the UV wash has fewer channels than the first one of the page 2, and a new selection has its first page.
+  await other.close();
+  await page.goto("about:blank");
+  controller.tap(uv);
+  controller.move(1, 0, 64);
+  await expectChange({ "1/27": 129 });
 });

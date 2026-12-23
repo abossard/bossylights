@@ -74,35 +74,10 @@ export const byteIn = (percent: number, band: Band, now: number): number => {
 };
 
 /** A channel with strobes or speeds: its name, its number in the fixture, and for each of these capabilities its name and its values from slow to fast. */
-export interface SpeedChannel {
-  name: string;
-  channel: number;
-  faders: Array<{ label: string; band: Band }>;
-}
+export type SpeedChannel = Extract<Reply, { Controls: unknown }>["Controls"]["speeds"][number];
 
-/**
- * The strobes and the speeds of a fixture, from its Controls reply. A strobe is here also when only a hand moves its channel (a guarded channel), and another speed is not.
- * An effect channel is only in FX and Channels.
- */
-export function speedsOf(reply: Reply | undefined): SpeedChannel[] {
-  const cells = cellsOf(reply);
-  return cells.flatMap((cell) =>
-    cell.controls.flatMap((control): SpeedChannel[] => {
-      const numberOf = (value: ControlValue) => flat(coarseOf(value)) - firstChannel(cells) + 1;
-      if ("Level" in control) {
-        const { label, does, guarded, value } = control.Level;
-        const travel = cell.channels.find((rule) => flat(rule.channel) === flat(coarseOf(value)))?.travel;
-        const speed = does === "Strobe" || does === "Shutter" || (does === "Speed" && !guarded);
-        return speed && travel ? [{ name: label, channel: numberOf(value), faders: [{ label, band: travel }] }] : [];
-      }
-      if (!("Choice" in control)) return [];
-      const { label, value, guarded, choices } = control.Choice;
-      const function_ = cell.channels.find((rule) => flat(rule.channel) === flat(coarseOf(value)))?.function;
-      const faders = choices.flatMap(({ label, band, does }) => (band !== null && (!guarded || (typeof does === "object" && does !== null && "Strobe" in does)) ? [{ label, band }] : []));
-      return faders.length > 0 && function_ !== "Effect" ? [{ name: label, channel: numberOf(value), faders }] : [];
-    }),
-  );
-}
+/** The strobes and the speeds of a fixture, from its Controls reply. */
+export const speedsOf = (reply: Reply | undefined): SpeedChannel[] => (typeof reply === "object" && "Controls" in reply ? reply.Controls.speeds : []);
 
 /** The first channel of the fixture in its Controls reply: each other address in the reply counts from it. */
 export const firstChannel = (cells: readonly Cell[]): number => Math.min(...cells.flatMap((cell) => cell.channels.map((rule) => flat(rule.channel))));

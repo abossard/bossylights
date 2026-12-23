@@ -284,7 +284,7 @@ type OptionField = "name" | "columns" | "rows" | "fadeOut" | "soloGroup" | `fade
  * The colour palettes of a group show as one button for each colour palette of the desk, in the order that the operator made them. A press on one applies the palette to each fixture of the group
  * with the Fade of the programmer, and changes no other fixture and not the selection (A 144). A group master, "Tap tempo", the XY pad of a group and the colour palettes of a group have one cell at most: a control that has a cell leaves it.
  */
-export function Execute(props: { engine: Engine; mode: Signal<Mode | undefined>; page: Signal<number>; fade: Accessor<number>; optionsIn: Accessor<HTMLElement | undefined>; needsOptions: (on: boolean) => void; clearSelection: () => void }) {
+export function Execute(props: { engine: Engine; mode: Signal<Mode | undefined>; page: Signal<number>; fade: Accessor<number>; optionsIn: Accessor<HTMLElement | undefined>; needsOptions: (on: boolean) => void }) {
   const session = createMemo(() => props.engine.ready() ? Symbol() : undefined);
   const [reason, setReason] = createSignal("");
   const [mode, setMode] = props.mode;
@@ -535,11 +535,7 @@ export function Execute(props: { engine: Engine; mode: Signal<Mode | undefined>;
     setReason(why ?? "");
   };
   /** Stores the values of the programmer as a new cue after the last cue of the cue stack `look` (A 49). Then the selection of the programmer clears. */
-  const recordCue = async (look: number) => {
-    const why = commandError(await props.engine.command({ RecordCue: { look } }));
-    setReason(why ?? "");
-    if (why === undefined) props.clearSelection();
-  };
+  const recordCue = async (look: number) => setReason(commandError(await props.engine.command({ RecordCue: { look } })) ?? "");
   /** Moves the cue `cue` of the cue stack `look` to the place `to` (CUE-ORDER). The text that the operator typed belongs to the old places, so the fields show the values of the desk. */
   const moveCue = async (look: number, cue: number, to: number) => {
     setTyped({});

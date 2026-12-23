@@ -1,7 +1,8 @@
 //! The MIDI controller of the desk (APC-MINI, Q37): it mirrors the page of Execute that the desk
 //! shows. Its presses and its moves are commands of a hand of its own, as those of a page of the
 //! desk, and its LEDs follow each picture. A trace that runs gets each message. A control with a
-//! mapping does what Learn gave it, on each page.
+//! mapping does what Learn gave it, on each page. While the layout Programmer shows, the whole
+//! controller is the control surface of the programmer (APC-PROGRAMMER).
 //!
 //! ```text
 //! midi::Ports --> events, each with its arrival --> run() --> the front, as a press of a client
@@ -9,13 +10,14 @@
 //!                pictures and the place of the desk -+  +--> midi::Leds: each LED that changed
 //! ```
 
-use crate::{Api, Picture, ServerLife, press, send};
+use crate::programmer::{self, Change, Programmer};
+use crate::{Api, Picture, ServerLife, hold, press, send};
 use axum::extract::ws::{Message, Utf8Bytes, WebSocket};
 use engine::Hand;
 use engine_core::{
     CellControl, Command, ExecuteControl, GridCell, LONG_PRESS, Level, Mapping, MappingAction,
     PageSize, Play, PlayState, Playback, Press, ReadyLed, Rgb, RunningLed, State, StoredLayout,
-    Text,
+    Target, Text, Value,
 };
 use midi::{
     Control, Event, Function, Input, Kind, Leds, Light, Look, Ports, Profile, ShiftUse, Shows,
@@ -26,6 +28,7 @@ use std::sync::Arc;
 use std::time::Duration;
 use tokio::sync::broadcast::error::RecvError;
 use tokio::sync::{broadcast, mpsc, oneshot, watch};
+use wire::{Attribute, Ring, Select};
 
 /// How far from the value the first position of a fader after the plug can be, in levels: a fader
 /// at its end stop sends no message for the end stop.
@@ -34,8 +37,9 @@ const NEAR: u8 = 4;
 /// A cell with no colour of its own.
 const WHITE: [u8; 3] = [u8::MAX; 3];
 
-/// The place in the desk that the controller mirrors: the last page of the desk that told its
-/// place, or the last press on the controller.
+/// What the desk and the controller share: the programmer, and the place that the controller
+/// mirrors. The place is the last page of the desk that told it, or the last press on the
+/// controller.
 #[derive(Clone, PartialEq)]
 pub(crate) struct Place {
     /// The name of the controller that has its cable.
@@ -46,10 +50,11 @@ pub(crate) struct Place {
     page: u16,
     /// What the next control that fits gets with Learn, and the desk that asked for it.
     learn: Option<(Hand, MappingAction)>,
+    programmer: Arc<Programmer>,
 }
 
 impl Default for Place {
-    /// The desk starts in its first layout and on Page 1.
+    /// The desk starts in its first layout and on Page 1, with nothing selected.
     fn default() -> Self {
         let [first, ..] = StoredLayout::BUILT_IN;
         Self {
@@ -58,6 +63,7 @@ impl Default for Place {
             layout: Text::new(first).unwrap_or_default(),
             page: 1,
             learn: None,
+            programmer: Arc::default(),
         }
     }
 }
@@ -89,6 +95,30 @@ impl Place {
     /// Nothing waits for a control any more. Gives whether this is a change.
     pub fn end_learn(&mut self) -> bool {
         self.learn.take().is_some()
+    }
+
+    pub fn programmer(&self) -> &Programmer {
+        &self.programmer
+    }
+
+    /// The programmer is `next`. Gives whether this is a change.
+    pub fn program(&mut self, next: Programmer) -> bool {
+        let same = *self.programmer == next;
+        if !same {
+            self.programmer = Arc::new(next);
+        }
+        !same
+    }
+
+    /// Whether the controller is the control surface of the programmer.
+    fn programs(&self) -> bool {
+        self.layout.as_str() == "Programmer"
+    }
+
+    /// The page that the desk shows: the last page when the show has fewer pages.
+    fn page_of(&self, picture: &Picture) -> u16 {
+        let last = u16::try_from(picture.pages.len()).unwrap_or(u16::MAX);
+        self.page.min(last)
     }
 
     /// A press on the controller shows what `to` sets.
@@ -162,18 +192,15 @@ pub(crate) async fn run(api: Arc<Api>, ports: Option<Ports>) {
         let picture = Arc::clone(&pictures.borrow_and_update());
         trace.look(&picture);
         if let Some(plugged) = &mut plugged {
-            let (layout, page) = {
-                let place = place.borrow_and_update();
-                (place.layout, page_of(&picture, place.page))
-            };
-            plugged.paint(&picture, layout, page, &mut trace);
+            let place = place.borrow_and_update().clone();
+            plugged.paint(&picture, &place, &mut trace);
         }
         trace.tell();
     }
     if let Some(mut plugged) = plugged {
         plugged.dark(&mut trace);
         let (done, written) = oneshot::channel();
-        plugged.leds.then(move || {
+        plugged.leds.close(move || {
             let _ = done.send(());
         });
         let _ = tokio::time::timeout(api.reply_wait, written).await;
@@ -197,7 +224,7 @@ enum Line {
         frame: Option<u64>,
     },
     MidiOut {
-        message: [u8; 3],
+        message: Vec<u8>,
         control: String,
     },
 }
@@ -264,7 +291,7 @@ impl Trace {
     }
 
     /// The engine sets the LED of `control` with `message`.
-    fn led(&mut self, control: &Control, message: [u8; 3]) {
+    fn led(&mut self, control: &Control, message: Vec<u8>) {
         if self.runs() {
             self.lines.push_back(Line::MidiOut {
                 message,
@@ -330,8 +357,46 @@ pub(crate) async fn tell(
 enum Does {
     /// What Learn can give a control.
     Act(MappingAction),
+    /// The button of an attribute, a fixture or a group in the programmer.
+    Select(Select),
+    /// Record of the programmer.
+    Record,
+    /// A fader of the attribute that shows in the programmer.
+    Move(programmer::Fader),
+    /// A pad on the field of colours of the programmer.
+    Paint(Rgb),
     /// A pad on a fader of the page is on from this level on. A press does nothing.
     Show { level: Level, from: u8 },
+}
+
+impl Does {
+    /// The value that a fader sets.
+    const fn fades(self) -> Option<Fades> {
+        match self {
+            Self::Act(MappingAction::Level(level)) => Some(Fades::Level(level)),
+            Self::Move(fader) => Some(Fades::Programmer(fader)),
+            Self::Act(_) | Self::Select(_) | Self::Record | Self::Paint(_) | Self::Show { .. } => {
+                None
+            }
+        }
+    }
+}
+
+/// A value that a fader sets.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Fades {
+    Level(Level),
+    Programmer(programmer::Fader),
+}
+
+impl Fades {
+    /// The nearest level to `level` that the value can have.
+    fn nearest(self, level: u8) -> u8 {
+        match self {
+            Self::Level(_) => level,
+            Self::Programmer(fader) => fader.nearest(level),
+        }
+    }
 }
 
 /// What a control does, and how.
@@ -340,8 +405,8 @@ struct Face {
     does: Does,
     /// `None` for the setting Press of the button of a cue stack.
     press: Option<Press>,
-    /// The number of its colour in the profile.
-    colour: u8,
+    /// Red, green and blue.
+    colour: [u8; 3],
     /// In place of what the profile says for the LED.
     ready: Option<Light>,
     running: Option<Light>,
@@ -350,7 +415,7 @@ struct Face {
 /// A press that is down: its release ends what the press began, also when the control does
 /// something else at that time.
 struct Held {
-    action: MappingAction,
+    does: Does,
     /// Of the controls that do the same, each one has the press of the first.
     press: Option<Press>,
     /// The show at the press: a release after Open does not reach a cue stack of the new show.
@@ -360,19 +425,12 @@ struct Held {
     latched: bool,
 }
 
-/// A fader of the controller. It has no motor, so it acts only from the value on (Q38).
-#[derive(Clone, Copy, Default)]
-struct Fader {
-    /// Where it is, as a level. The engine does not know it before the first move.
-    at: Option<u8>,
-    /// What it set last.
-    set: Option<Set>,
-}
-
-/// A level that a fader sets.
+/// A level that the controller sets.
 #[derive(Clone, Copy)]
 struct Set {
-    level: Level,
+    /// The control that sets it.
+    at: usize,
+    value: Fades,
     to: u8,
     show_id: u32,
     arrived: Duration,
@@ -385,6 +443,7 @@ struct Set {
 #[derive(Clone, Copy)]
 struct Guide {
     fader: usize,
+    value: Fades,
     page: u16,
 }
 
@@ -396,12 +455,15 @@ struct Plugged {
     shift: bool,
     /// For each control of the profile: its press that is down.
     held: Vec<Option<Held>>,
-    /// For each control of the profile: its moves.
-    faders: Vec<Fader>,
+    /// For each control of the profile: where the fader is, as a level. It has no motor, so it acts
+    /// only from the value on (Q38). The engine does not know it before the first move.
+    faders: Vec<Option<u8>>,
+    /// The last level that the controller set for each value, until a picture has it.
+    ahead: Vec<Set>,
     /// While the last fader that moved does not have its value.
     guide: Option<Guide>,
     /// For each control of the profile: the last message to its LED.
-    lit: Vec<Option<[u8; 3]>>,
+    lit: Vec<Option<Vec<u8>>>,
 }
 
 impl Plugged {
@@ -413,7 +475,8 @@ impl Plugged {
             hand,
             shift: false,
             held: (0..controls).map(|_| None).collect(),
-            faders: vec![Fader::default(); controls],
+            faders: vec![None; controls],
+            ahead: Vec::new(),
             guide: None,
             lit: vec![None; controls],
         }
@@ -436,7 +499,7 @@ impl Plugged {
             Input::Down | Input::Up if shift => self.shift = input == Input::Down,
             Input::Down | Input::Position(_) if self.learns(api, trace, arrived, at) => {
                 if let Input::Position(position) = input {
-                    self.faders[at].at = Some(level_at(position));
+                    self.faders[at] = Some(level_at(position));
                 }
             }
             Input::Position(position) => self.moves(api, arrived, at, position),
@@ -446,9 +509,8 @@ impl Plugged {
     }
 
     /// Gives the control `at` the function that waits for a control (Learn), when it fits: a
-    /// fader sets a level, and a key or a pad does the rest. Gives whether it fits. The mapping
-    /// is an edit, so it goes to the engine beside the presses, which never wait for it. While
-    /// Lock is on, the control works as before.
+    /// fader sets a level, and a key or a pad does the rest. Gives whether it fits. While Lock is
+    /// on, the control works as before.
     fn learns(&self, api: &Arc<Api>, trace: &mut Trace, arrived: Duration, at: usize) -> bool {
         let control = &self.profile.controls[at];
         let Some((_, action)) = api.place.borrow().learn else {
@@ -475,11 +537,24 @@ impl Plugged {
             ready: None,
             running: None,
         });
-        trace.gave(at, command, None);
         api.place.send_if_modified(Place::end_learn);
-        let (api, hand) = (Arc::clone(api), self.hand);
-        tokio::spawn(async move { send(&api, command, hand, picture.show_id, arrived).await });
+        self.edit(api, trace, at, command, picture.show_id, arrived);
         true
+    }
+
+    /// Sends the edit that the control `at` gives beside the presses, which never wait for it.
+    fn edit(
+        &self,
+        api: &Arc<Api>,
+        trace: &mut Trace,
+        at: usize,
+        command: Command,
+        show_id: u32,
+        arrived: Duration,
+    ) {
+        trace.gave(at, command, None);
+        let (api, hand) = (Arc::clone(api), self.hand);
+        tokio::spawn(async move { send(&api, command, hand, show_id, arrived).await });
     }
 
     /// Whether the controller uses the control `at` for itself now.
@@ -492,25 +567,29 @@ impl Plugged {
     /// be near the value. [`Self::set_levels`] sends the level.
     fn moves(&mut self, api: &Api, arrived: Duration, at: usize, position: u8) {
         let to = level_at(position);
-        let before = self.faders[at].at.replace(to);
+        let before = self.faders[at].replace(to);
         let picture = Arc::clone(&api.pictures.borrow());
-        let page = page_of(&picture, api.place.borrow().page);
-        let Some(Face {
-            does: Does::Act(MappingAction::Level(level)),
-            ..
-        }) = faces(&self.profile, &picture, page, self.shift)[at]
-        else {
+        let place = api.place.borrow().clone();
+        let face = faces(&self.profile, &picture, &place, self.shift)[at];
+        let Some(fades) = face.and_then(|face| face.does.fades()) else {
             return;
         };
-        let value = self.value(&picture, at, level);
+        let to = fades.nearest(to);
+        let before = before.map(|before| fades.nearest(before));
+        let value = self.level(&picture, fades);
         let picks_up = before.map_or(to.abs_diff(value) <= NEAR, |before| {
             (before.min(to)..=before.max(to)).contains(&value)
         });
         if !picks_up {
-            self.guide = Some(Guide { fader: at, page });
+            self.guide = Some(Guide {
+                fader: at,
+                value: fades,
+                page: place.page_of(&picture),
+            });
         } else if to != value {
-            self.faders[at].set = Some(Set {
-                level,
+            self.set_ahead(Set {
+                at,
+                value: fades,
                 to,
                 show_id: picture.show_id,
                 arrived,
@@ -519,56 +598,152 @@ impl Plugged {
         }
     }
 
-    /// The value of `level`: what the fader `at` set, until `picture` has its command.
-    fn value(&self, picture: &Picture, at: usize, level: Level) -> u8 {
-        let ahead = self.faders[at].set.filter(|set| {
-            let applied = picture.snapshot.applied();
-            set.level == level && set.sent.is_none_or(|sent| applied < sent)
-        });
-        ahead.map_or_else(|| value_of(picture, level), |set| set.to)
+    /// The last level of the value of `set` is now the one of `set`.
+    fn set_ahead(&mut self, set: Set) {
+        self.ahead.retain(|each| each.value != set.value);
+        self.ahead.push(set);
     }
 
-    /// Sends the last level of each fader that moved.
+    /// The level of `value`: what the controller set, until `picture` has its command.
+    fn level(&self, picture: &Picture, value: Fades) -> u8 {
+        let ahead = self.level_ahead(picture, value);
+        ahead.unwrap_or_else(|| match value {
+            Fades::Level(level) => level_of(picture, level),
+            Fades::Programmer(fader) => programmer::level_of(fader.word(picture)),
+        })
+    }
+
+    /// The level that the controller set for `value`, when `picture` does not have its command yet.
+    fn level_ahead(&self, picture: &Picture, value: Fades) -> Option<u8> {
+        let applied = picture.snapshot.applied();
+        let mut ahead = self.ahead.iter();
+        ahead
+            .find(|set| set.value == value && set.sent.is_none_or(|sent| applied < sent))
+            .map(|set| set.to)
+    }
+
+    /// Sends the last level of each value that a fader moved.
     async fn set_levels(&mut self, api: &Api, trace: &mut Trace) {
-        for at in 0..self.faders.len() {
-            let Some(set @ Set { sent: None, .. }) = self.faders[at].set else {
+        let applied = api.pictures.borrow().snapshot.applied();
+        self.ahead
+            .retain(|set| set.sent.is_none_or(|sent| applied < sent));
+        let mut ring = Vec::new();
+        for at in 0..self.ahead.len() {
+            let set = self.ahead[at];
+            if set.sent.is_some() {
                 continue;
+            }
+            let sent = match set.value {
+                Fades::Level(level) => {
+                    let command = level_command(level, set.to);
+                    let sent = self
+                        .command(api, trace, set.at, command, set.show_id, set.arrived)
+                        .await;
+                    ring.extend(sent.map(|_| Ring::Level(level)));
+                    sent
+                }
+                Fades::Programmer(fader) => {
+                    let sent = self.move_value(api, trace, &set, fader).await;
+                    ring.extend(sent.map(|_| Ring::Value(fader.sets())));
+                    sent
+                }
             };
-            let level = set.to;
-            let command = match set.level {
-                Level::Stack { look } => Command::SetFader { look, level },
-                Level::GroupMaster { group } => Command::SetGroupMaster { group, level },
-                Level::GrandMaster => Command::SetMaster { level },
-            };
-            let sent = self
-                .command(api, trace, at, command, set.show_id, set.arrived)
-                .await;
-            self.faders[at].set = sent.map(|sent| Set {
-                sent: Some(sent),
-                ..set
-            });
+            self.ahead[at].sent = sent;
+        }
+        self.ahead.retain(|set| set.sent.is_some());
+        if !ring.is_empty() {
+            api.program(|programmer, _| programmer.changed(ring));
         }
     }
 
-    /// Of the controls that do the same, the first press counts.
-    async fn press(&mut self, api: &Api, trace: &mut Trace, arrived: Duration, at: usize) {
+    /// Sends the value of the programmer that `fader` sets, with the number of its command.
+    async fn move_value(
+        &self,
+        api: &Api,
+        trace: &mut Trace,
+        set: &Set,
+        fader: programmer::Fader,
+    ) -> Option<u64> {
+        let picture = Arc::clone(&api.pictures.borrow());
+        let word = |fader: programmer::Fader| {
+            let ahead = self.level_ahead(&picture, Fades::Programmer(fader));
+            ahead.map_or_else(|| fader.word(&picture), programmer::word_of)
+        };
+        let change = api.place.borrow().programmer.moved(fader, word)?;
+        match change {
+            Change::Values(values) => {
+                self.values(api, trace, set.at, &values, set.show_id, set.arrived)
+                    .await
+            }
+            Change::Channel(command) => {
+                self.command(api, trace, set.at, *command, set.show_id, set.arrived)
+                    .await
+            }
+        }
+    }
+
+    /// The pad `at` gives the selected fixtures `colour`. While another pad of the field is down,
+    /// the colours go from the one of the first pad to `colour` over the selection.
+    async fn paint_colour(
+        &mut self,
+        api: &Api,
+        trace: &mut Trace,
+        arrived: Duration,
+        at: usize,
+        colour: Rgb,
+    ) {
+        let show_id = api.pictures.borrow().show_id;
+        let programmer = Arc::clone(&api.place.borrow().programmer);
+        let painted = |(other, held): (usize, &Option<Held>)| {
+            let held = held.as_ref().filter(|_| other != at)?;
+            if let Does::Paint(colour) = held.does {
+                Some((held.arrived, colour))
+            } else {
+                None
+            }
+        };
+        let others = self.held.iter().enumerate().filter_map(painted);
+        let first = others.min_by_key(|(arrived, _)| *arrived);
+        let first = first.map_or(colour, |(_, first)| first);
+        let values = programmer.coloured(first, colour);
+        if values.is_empty() {
+            return;
+        }
+        let sent = self.values(api, trace, at, &values, show_id, arrived).await;
+        if sent.is_none() {
+            return;
+        }
+        // The faders of the attribute are red, green and blue of the first fixture.
+        for (fader, to) in programmer.faders().iter().zip(bytes(first)) {
+            self.set_ahead(Set {
+                at,
+                value: Fades::Programmer(*fader),
+                to,
+                show_id,
+                arrived,
+                sent,
+            });
+        }
+        let faders = programmer.faders().iter();
+        let ring = faders.map(|fader| Ring::Value(fader.sets())).collect();
+        api.program(|programmer, _| programmer.changed(ring));
+    }
+
+    /// Of the controls that do the same, the first press counts. It ends the ring.
+    async fn press(&mut self, api: &Arc<Api>, trace: &mut Trace, arrived: Duration, at: usize) {
         if self.is_device(at) || self.held[at].is_some() {
             return;
         }
         let picture = Arc::clone(&api.pictures.borrow());
-        let page = page_of(&picture, api.place.borrow().page);
-        let Some(Face {
-            does: Does::Act(action),
-            press,
-            ..
-        }) = faces(&self.profile, &picture, page, self.shift)[at]
+        let place = api.place.borrow().clone();
+        let Some(Face { does, press, .. }) = faces(&self.profile, &picture, &place, self.shift)[at]
         else {
             return;
         };
-        let first = self.held_as(action).map(|held| held.press);
+        let first = self.held_as(does).map(|held| held.press);
         let latched = picture.snapshot.performance().blackout_hold.latched;
         self.held[at] = Some(Held {
-            action,
+            does,
             press: first.unwrap_or(press),
             show_id: picture.show_id,
             arrived,
@@ -577,29 +752,47 @@ impl Plugged {
         if first.is_some() {
             return;
         }
-        let command = match action {
-            MappingAction::Stack { look } => press.map_or(Command::PressButton { look }, |press| {
-                Command::PressMapping { look, press }
-            }),
-            MappingAction::TapTempo => Command::TapTempo,
-            MappingAction::Blackout if press == Some(Press::Toggle) => {
-                Command::SetBlackoutLatch { on: !latched }
+        let action = match does {
+            Does::Act(action) => action,
+            Does::Select(select) => {
+                return api.program(|programmer, patch| programmer.press(select, patch));
             }
-            MappingAction::Blackout => Command::Blackout { on: true },
+            Does::Record => {
+                return self.edit(api, trace, at, Command::Record, picture.show_id, arrived);
+            }
+            Does::Paint(colour) => {
+                return self.paint_colour(api, trace, arrived, at, colour).await;
+            }
+            Does::Move(_) | Does::Show { .. } => return,
+        };
+        let command = match action {
+            MappingAction::Stack { look } => {
+                Some(press.map_or(Command::PressButton { look }, |press| {
+                    Command::PressMapping { look, press }
+                }))
+            }
+            MappingAction::TapTempo => Some(Command::TapTempo),
+            MappingAction::Blackout if press == Some(Press::Toggle) => {
+                Some(Command::SetBlackoutLatch { on: !latched })
+            }
+            MappingAction::Blackout => Some(Command::Blackout { on: true }),
             MappingAction::Layout { name } => {
-                return api
-                    .place
+                api.place
                     .send_modify(|place| place.turn(|place| place.layout = name));
+                None
             }
             MappingAction::Page { page } => {
-                return api
-                    .place
+                api.place
                     .send_modify(|place| place.turn(|place| place.page = page));
+                None
             }
-            MappingAction::Level(_) => return,
+            MappingAction::Level(_) => None,
         };
-        self.command(api, trace, at, command, picture.show_id, arrived)
-            .await;
+        if let Some(command) = command {
+            self.command(api, trace, at, command, picture.show_id, arrived)
+                .await;
+        }
+        api.program(|programmer, _| programmer.changed(Vec::new()));
     }
 
     /// Of the controls that do the same, the last release counts. Blackout with Hybrid has the
@@ -610,11 +803,14 @@ impl Plugged {
         let Some(held) = self.held[at].take() else {
             return;
         };
-        if self.held_as(held.action).is_some() {
+        if self.held_as(held.does).is_some() {
             return;
         }
+        let Does::Act(action) = held.does else {
+            return;
+        };
         let tap = arrived.saturating_sub(held.arrived) < LONG_PRESS;
-        let commands = match held.action {
+        let commands = match action {
             MappingAction::Stack { look } => [None, Some(Command::ReleaseButton { look })],
             MappingAction::Blackout => {
                 let latch = held.press == Some(Press::Hybrid) && (tap || held.latched);
@@ -653,23 +849,41 @@ impl Plugged {
         sent
     }
 
-    /// The press of a control that is down and does `action`.
-    fn held_as(&self, action: MappingAction) -> Option<&Held> {
+    /// [`Self::command`] for values that the programmer takes in one frame.
+    async fn values(
+        &self,
+        api: &Api,
+        trace: &mut Trace,
+        at: usize,
+        values: &[(Target, Value)],
+        show_id: u32,
+        arrived: Duration,
+    ) -> Option<u64> {
+        let sent = hold(api, values, show_id, arrived).await?.ok()?;
+        for &(target, value) in values {
+            trace.gave(at, Command::SetProperty { target, value }, sent);
+        }
+        trace.look(&api.pictures.borrow());
+        sent
+    }
+
+    /// The press of a control that is down and does `does`.
+    fn held_as(&self, does: Does) -> Option<&Held> {
         let mut held = self.held.iter().flatten();
-        held.find(|held| held.action == action)
+        held.find(|held| held.does == does)
     }
 
     /// Sets each LED that shows something else now.
-    fn paint(&mut self, picture: &Picture, layout: Text, page: u16, trace: &mut Trace) {
+    fn paint(&mut self, picture: &Picture, place: &Place, trace: &mut Trace) {
         let state = picture.snapshot.performance();
         let first_half = state.tempo().beat.rem_euclid(1.0) < 0.5;
-        let faces = faces(&self.profile, picture, page, self.shift);
+        let faces = faces(&self.profile, picture, place, self.shift);
         let mut looks: Vec<_> = faces
             .iter()
             .map(|face| {
                 face.and_then(|face| {
                     Some(Look {
-                        shows: shows(face.does, picture, layout, page)?,
+                        shows: shows(face.does, picture, place)?,
                         colour: face.colour,
                         ready: face.ready,
                         running: face.running,
@@ -677,7 +891,7 @@ impl Plugged {
                 })
             })
             .collect();
-        self.guide(picture, page, &faces, &mut looks);
+        self.guide(picture, place.page_of(picture), &faces, &mut looks);
         self.set(trace, |profile, at, control| {
             profile.led(control, looks[at], first_half)
         });
@@ -696,15 +910,12 @@ impl Plugged {
             return;
         };
         let fader = guide.fader;
-        let Some(Face {
-            does: Does::Act(MappingAction::Level(level)),
-            colour,
-            ..
-        }) = faces[fader]
-        else {
+        let fades = |face: &Face| face.does.fades() == Some(guide.value);
+        let Some(Face { colour, .. }) = faces[fader].filter(fades) else {
             return;
         };
-        let (at, value) = (self.faders[fader].at, self.value(picture, fader, level));
+        let value = self.level(picture, guide.value);
+        let at = self.faders[fader].map(|at| guide.value.nearest(at));
         let Some(at) = at.filter(|at| *at != value) else {
             return;
         };
@@ -712,7 +923,6 @@ impl Plugged {
         let [columns, rows] = self.profile.pads();
         let column = self.profile.controls[fader].place[0].min(columns);
         let row = |level: u8| rows - steps(level, rows);
-        let white = self.profile.nearest(WHITE);
         let look = |shows, colour| Look {
             shows,
             colour,
@@ -724,7 +934,7 @@ impl Plugged {
                 *shown = if control.place[1] == row(value) {
                     Some(look(Shows::Running, colour))
                 } else {
-                    (control.place[1] == row(at)).then_some(look(Shows::Ready, white))
+                    (control.place[1] == row(at)).then_some(look(Shows::Ready, WHITE))
                 };
             }
         }
@@ -740,17 +950,17 @@ impl Plugged {
     fn set(
         &mut self,
         trace: &mut Trace,
-        led: impl Fn(&Profile, usize, &Control) -> Option<[u8; 3]>,
+        led: impl Fn(&Profile, usize, &Control) -> Option<Vec<u8>>,
     ) {
         let mut messages = Vec::new();
         let controls = self.profile.controls.iter().zip(&mut self.lit);
         for (at, (control, lit)) in controls.enumerate() {
             let now = led(&self.profile, at, control);
             if now != *lit {
-                *lit = now;
+                lit.clone_from(&now);
                 if let Some(message) = now {
-                    messages.extend(message);
-                    trace.led(control, message);
+                    trace.led(control, message.clone());
+                    messages.push(message);
                 }
             }
         }
@@ -758,11 +968,6 @@ impl Plugged {
             self.leds.send(messages);
         }
     }
-}
-
-/// The page that the desk shows: the last page when the show has fewer pages.
-fn page_of(picture: &Picture, page: u16) -> u16 {
-    page.min(u16::try_from(picture.pages.len()).unwrap_or(u16::MAX))
 }
 
 /// The level of a fader at `position`, rounded.
@@ -778,9 +983,18 @@ fn steps(level: u8, rows: u16) -> u16 {
     u16::try_from(below).unwrap_or(rows)
 }
 
-/// The value of `level` in `picture`, as its fader on the screen: a cue stack that is off, or in
-/// its Fade out, is at 0.
-fn value_of(picture: &Picture, level: Level) -> u8 {
+/// The command that sets `level` to `to`.
+const fn level_command(level: Level, to: u8) -> Command {
+    match level {
+        Level::Stack { look } => Command::SetFader { look, level: to },
+        Level::GroupMaster { group } => Command::SetGroupMaster { group, level: to },
+        Level::GrandMaster => Command::SetMaster { level: to },
+    }
+}
+
+/// `level` in `picture`, as its fader on the screen: a cue stack that is off, or in its Fade out,
+/// is at 0.
+fn level_of(picture: &Picture, level: Level) -> u8 {
     let state = picture.snapshot.performance();
     match level {
         Level::Stack { look } => runs(&state, look).next().map_or(0, |play| play.level),
@@ -792,12 +1006,16 @@ fn value_of(picture: &Picture, level: Level) -> u8 {
     }
 }
 
-/// What each control of the profile does while the desk shows `page`, with Shift or without: the
-/// function of its mapping, else its default function. With Shift, a control that has no mapping
-/// with Shift does the same as without. The pads mirror a page that has their columns and their
-/// rows, and do nothing on another page.
-fn faces(profile: &Profile, picture: &Picture, page: u16, shift: bool) -> Vec<Option<Face>> {
+/// What each control of the profile does at `place`, with Shift or without: the function of its
+/// mapping, else its default function. With Shift, a control that has no mapping with Shift does
+/// the same as without. The pads mirror a page that has their columns and their rows, and do
+/// nothing on another page. While the controller is the surface of the programmer, a mapping without
+/// Shift counts only on a profile that has no Shift: the operator has no other way to its function.
+fn faces(profile: &Profile, picture: &Picture, place: &Place, shift: bool) -> Vec<Option<Face>> {
     let [columns, rows] = profile.pads();
+    let page = place.page_of(picture);
+    let programs = (place.programs()).then(|| surface(profile, picture, &place.programmer, shift));
+    let needs_shift = programs.is_some() && profile.has_shift();
     let size = usize::from(page)
         .checked_sub(1)
         .and_then(|at| picture.pages.get(at));
@@ -828,15 +1046,18 @@ fn faces(profile: &Profile, picture: &Picture, page: u16, shift: bool) -> Vec<Op
     };
     let face = |control: &Control| {
         let with_shift = shift.then(|| mapping(control, true)).flatten();
-        let mapping = with_shift.or_else(|| mapping(control, false));
-        let does = mapping.map_or_else(|| default(control), |each| Some(Does::Act(each.action)))?;
+        let without = || (!needs_shift).then(|| mapping(control, false)).flatten();
+        let mapping = with_shift.or_else(without);
+        let own =
+            (programs.as_ref()).map_or_else(|| default(control), |programs| programs(control));
+        let does = mapping.map_or(own, |each| Some(Does::Act(each.action)))?;
         let blackout = does == Does::Act(MappingAction::Blackout);
         let press = mapping.and_then(|each| each.press);
         let colour = mapping.and_then(|each| each.colour).map(bytes);
         Some(Face {
             does,
             press: (blackout || mapping.is_some()).then(|| press.unwrap_or(profile.press)),
-            colour: profile.nearest(colour.unwrap_or_else(|| colour_of(picture, does))),
+            colour: colour.unwrap_or_else(|| colour_of(picture, does)),
             ready: mapping.and_then(|each| each.ready).map(ready_light),
             running: mapping
                 .and_then(|each| each.running)
@@ -845,6 +1066,51 @@ fn faces(profile: &Profile, picture: &Picture, page: u16, shift: bool) -> Vec<Op
         })
     };
     profile.controls.iter().map(face).collect()
+}
+
+/// What a control does while the controller is the surface of the programmer. The keys beside the
+/// rows of the pads are the attributes, then Record. The keys at the columns of the pads are the
+/// first buttons of the Fixture selection, and with Shift the next ones. The faders are the ones of
+/// the attribute that shows, and the Grand Master stays. In Colour, the pads are its field. Blackout
+/// is the first key beside the pads with Shift, and stays on its key on a profile that has no Shift.
+fn surface(
+    profile: &Profile,
+    picture: &Picture,
+    programmer: &Programmer,
+    shift: bool,
+) -> impl Fn(&Control) -> Option<Does> {
+    let [columns, rows] = profile.pads();
+    let attributes = Attribute::ALL.map(|attribute| Does::Select(Select::Attribute { attribute }));
+    let blackout = Does::Act(MappingAction::Blackout);
+    let mut beside: Vec<Does> = attributes.into_iter().chain([Does::Record]).collect();
+    if shift {
+        beside[0] = blackout;
+    }
+    let keeps_blackout = !profile.has_shift();
+    let hidden = if shift { columns } else { 0 };
+    let below: Vec<Does> = programmer::buttons(&picture.patch)
+        .skip(hidden.into())
+        .take(columns.into())
+        .map(Does::Select)
+        .collect();
+    move |control| {
+        match control.function {
+            Some(Function::GrandMaster) => {
+                return Some(Does::Act(MappingAction::Level(Level::GrandMaster)));
+            }
+            Some(Function::Blackout) if keeps_blackout => return Some(blackout),
+            _ => {}
+        }
+        let [column, row] = control.place;
+        let nth = |place: u16| usize::from(place).checked_sub(1);
+        match control.kind {
+            Kind::Key if (1..=rows).contains(&row) => beside.get(nth(row)?).copied(),
+            Kind::Key => below.get(nth(column)?).copied(),
+            Kind::Fader => (programmer.faders().get(nth(column)?)).map(|each| Does::Move(*each)),
+            Kind::Pad => (programmer.field([column, row], [columns, rows])).map(Does::Paint),
+            Kind::Shift => None,
+        }
+    }
 }
 
 const fn ready_light(led: ReadyLed) -> Light {
@@ -916,15 +1182,16 @@ fn fader(picture: &Picture, page: u16, column: u16) -> Option<Level> {
     on.min_by_key(|(cell, _)| cell.1).map(|(_, level)| level)
 }
 
-/// The colour of the cue stack of a control, or white.
+/// The colour of a pad on the field of colours, of the cue stack of a control, or white.
 fn colour_of(picture: &Picture, does: Does) -> [u8; 3] {
     let stack = match does {
+        Does::Paint(colour) => return bytes(colour),
         Does::Act(MappingAction::Stack { look } | MappingAction::Level(Level::Stack { look }))
         | Does::Show {
             level: Level::Stack { look },
             ..
         } => Some(look),
-        Does::Act(_) | Does::Show { .. } => None,
+        Does::Act(_) | Does::Select(_) | Does::Record | Does::Move(_) | Does::Show { .. } => None,
     };
     let own = picture.colours.iter().find(|each| Some(each.look) == stack);
     own.map_or(WHITE, |own| bytes(own.colour))
@@ -934,19 +1201,21 @@ fn bytes(Rgb { red, green, blue }: Rgb) -> [u8; 3] {
     [red, green, blue].map(|part| part.to_be_bytes()[0])
 }
 
-/// The state of what a control does, with `layout` and `page` on the desk. `None` when its LED is
-/// off.
-fn shows(does: Does, picture: &Picture, layout: Text, page: u16) -> Option<Shows> {
+/// The state of what a control does at `place`. `None` when its LED is off.
+fn shows(does: Does, picture: &Picture, place: &Place) -> Option<Shows> {
     let state = picture.snapshot.performance();
     let running = match does {
         Does::Act(MappingAction::Stack { look }) => return Some(stack_shows(&state, look)),
         Does::Act(MappingAction::TapTempo) => false,
-        Does::Act(MappingAction::Layout { name }) => name == layout,
-        Does::Act(MappingAction::Page { page: number }) => number == page,
+        Does::Act(MappingAction::Layout { name }) => name == place.layout,
+        Does::Act(MappingAction::Page { page }) => page == place.page_of(picture),
         Does::Act(MappingAction::Blackout) => state.blackout,
-        Does::Act(MappingAction::Level(_)) => return None,
+        Does::Act(MappingAction::Level(_)) | Does::Move(_) => return None,
+        Does::Select(select) => place.programmer.has(select),
+        Does::Record => picture.holds_value(),
+        Does::Paint(_) => place.programmer.has_fixtures(),
         Does::Show { level, from } => {
-            return (value_of(picture, level) >= from).then_some(Shows::Running);
+            return (level_of(picture, level) >= from).then_some(Shows::Running);
         }
     };
     Some(if running {

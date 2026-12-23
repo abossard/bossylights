@@ -330,6 +330,12 @@ export async function inLayout(page: Page, layout: Layout, check: () => Promise<
 /** The views with the controls of the programmer (PROGRAMMER-LAYOUT): the Programmer, and the Fixture selection with the groups and the fixtures. Each control is in one of the two. */
 export const programmerOf = (page: Page) => page.getByRole("region", { name: /^(Programmer|Fixture selection)$/ });
 
+/** Presses the button of a fixture that is not selected. The engine holds the selection (APC-PROGRAMMER), so a value goes to the fixture only after the button is pressed on the screen. */
+export async function selectFixture(button: Locator) {
+  await button.click();
+  await expect(button).toHaveAttribute("aria-pressed", "true");
+}
+
 /** The attributes of the view Attribute, in their order. The Programmer shows the one that is selected. */
 export const ATTRIBUTES = ["Intensity", "Colour", "Position", "Beam", "FX", "Channels", "Palettes"] as const;
 export type Attribute = (typeof ATTRIBUTES)[number];
@@ -715,6 +721,32 @@ export async function expectHeldFaders(page: Page, held: Record<string, boolean>
   for (const [name, pink] of Object.entries(held)) {
     await showFader(page, name);
     await expectHeldThumbs(programmerOf(page), { [name]: pink }, where);
+  }
+}
+
+/**
+ * Only the faders `names` of the Programmer and of the bar, the Grand Master, have the ring (APC-PROGRAMMER). It marks the control of the last change on the controller.
+ * The ring is an outline around the fader with its number and its name. The test reads the pixels in the middle of its left, right and top side, so a ring that no one sees does not pass. In a small window, the bottom side can be below the edge of the view.
+ */
+export async function expectRings(page: Page, names: string[], where: string) {
+  const sliders = programmerOf(page).getByRole("slider").or(barOf(page).getByRole("slider", { name: "Grand Master", exact: true }));
+  for (const name of names) await expect(sliders.and(page.getByRole("slider", { name, exact: true })), `the fader ${name} is there once ${where}`).toHaveCount(1);
+  const shown = await sliders.evaluateAll((all) => all.map((slider) => slider.getAttribute("aria-label") ?? ""));
+  for (const [at, name] of shown.entries()) {
+    const fader = sliders.nth(at).locator("..");
+    if (!names.includes(name)) {
+      await expect(fader, `the fader ${name} has no ring ${where}`).toHaveCSS("outline-style", "none");
+      continue;
+    }
+    await expect(fader, `the fader ${name} has the ring ${where}`).toHaveCSS("outline-style", "solid");
+    await fader.scrollIntoViewIfNeeded();
+    const { x, y, width, height } = await boxOf(fader);
+    const { colour, out } = await fader.evaluate((element) => {
+      const { outlineColor, outlineOffset, outlineWidth } = getComputedStyle(element);
+      return { colour: outlineColor.match(/[\d.]+/g)!.map(Number), out: Number.parseFloat(outlineOffset) + Number.parseFloat(outlineWidth) / 2 };
+    });
+    const sides: Array<[number, number]> = [[x - out, y + height / 2], [x + width + out, y + height / 2], [x + width / 2, y - out]];
+    expect(await pixelsAt(page, sides), `the sides of the ring of ${name} ${where}`).toEqual(sides.map(() => colour));
   }
 }
 

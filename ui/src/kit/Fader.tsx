@@ -12,6 +12,8 @@ export interface FaderProps extends Pressable {
   value: number;
   /** A hand holds it: the thumb is pink, as the crosshair of XY. */
   held?: boolean;
+  /** The MIDI controller changed it last: an outline is around the fader, and nothing moves. */
+  ring?: boolean;
   /** A colour of its own: the edge of the track, and its fill up to the thumb. */
   own?: OwnColour;
   onChange: (value: number) => void;
@@ -99,7 +101,7 @@ export function Fader(props: FaderProps) {
   };
 
   return (
-    <div class="k-fader" classList={{ "is-off": props.off !== undefined, "is-held": props.held === true }}>
+    <div class="k-fader" classList={{ "is-off": props.off !== undefined, "is-held": props.held === true, "is-ringed": props.ring === true }}>
       <span class="k-fader-value" aria-hidden="true">
         <Status kind="value" label={String(value())} {...(props.off === undefined ? {} : { colour: "mute" as const })} />
       </span>

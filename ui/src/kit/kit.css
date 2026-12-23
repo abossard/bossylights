@@ -218,6 +218,8 @@
 .k-fader.is-off .k-fader-track { border-style: dashed; cursor: default; }
 /* a hand holds it: pink, as the crosshair of XY */
 .k-fader.is-held .k-fader-thumb { background: var(--layer-manual); }
+/* the MIDI controller changed it last: an outline takes no place */
+.k-fader.is-ringed { outline: var(--rule) solid var(--layer-manual); outline-offset: var(--rule); }
 /* off wins over held, as in XY: a fader that cannot move is not a hand's */
 .k-fader.is-off .k-fader-thumb { background: var(--mute); }
 

@@ -8,7 +8,7 @@ import type { Request } from "../../ui/src/engine-api.ts";
 import { query, request, send, sent } from "../api";
 import { timeOf } from "../checks";
 import type { Frame } from "../frames";
-import { barOf, checkLayout, programmerOf, useLayout } from "../layout";
+import { barOf, checkLayout, programmerOf, selectFixture, useLayout } from "../layout";
 import { afterEngine, afterFile, afterPicture, settled } from "../settled";
 
 // SONG-ADD-FOLDER (owner, 2026-12-17; FSM.md Q1; AUDIO-HASH): the operator opens the layout Song (SONG mode) and sees the Song list.
@@ -103,7 +103,7 @@ const levelsOf = (mover: number) => ({ first: 1, full: true, spot: mover, wash: 
 async function moverToFull(page: Page, engine: string) {
   await useLayout(page, "Programmer");
   const programmer = programmerOf(page);
-  await programmer.getByRole("button", { name: "Mover", exact: true }).click();
+  await selectFixture(programmer.getByRole("button", { name: "Mover", exact: true }));
   const intensity = programmer.getByRole("slider", { name: "Intensity" });
   await intensity.focus();
   await intensity.press("End");

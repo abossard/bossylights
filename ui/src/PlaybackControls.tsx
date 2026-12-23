@@ -164,13 +164,13 @@ export function BlackoutButton(props: ConnectedControl) {
  * The Grand Master and each group master are in percent on the screen and a byte on the wire (DP2.2, A 37). The fader shows the `level` that the engine reports.
  * After a step, the fader shows the value it sent until the first picture after the reply. So a fast next step starts from the sent value.
  */
-export function MasterFader(props: ConnectedControl & { label: string; learn: MappingAction; level: number; command: (level: number) => Command }) {
+export function MasterFader(props: ConnectedControl & { label: string; learn: MappingAction; ring?: boolean; level: number; command: (level: number) => Command }) {
   const feedback = commandFeedback(props);
   const level = inputTarget<number>(props);
   const shown = () => level.read(masterPercent(props.level));
   return (
     <div class="master">
-      <Fader label={props.label} learn={learnText(props.learn)} most={100} value={shown()}
+      <Fader label={props.label} learn={learnText(props.learn)} ring={props.ring === true} most={100} value={shown()}
         off={props.engine.ready() ? undefined : ENGINE_GONE}
         onChange={(percent) => {
           feedback.clear();
