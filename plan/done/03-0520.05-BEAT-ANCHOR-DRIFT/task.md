@@ -1,1 +1,3 @@
 The anchor follows the engine clock with a rule for the drift that has a limit: the anchor makes no step, and the own time of a beat never goes back (review-5 row 22; FR5, DP5). In virtual time a debug build gives the anchor by engine time. The module test at the public API of `beat-input` gives a device clock that is 50 ppm off for a long run of `click_120`, and shows that the own times of the beats rise always, that the anchor makes no step, and that the distance from the engine clock stays in the limit of the rule.
+
+Proof: `cargo test --manifest-path crates/beat-input/Cargo.toml --test capture`

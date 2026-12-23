@@ -1,1 +1,3 @@
 Each `Values` of the analysis goes to the place for the render part with the end time of its block (`PLAN-PARALLEL.md`, section 3, path 1; FR5, DP5). No part waits on a lock for this place: the writer swaps an atomic index, as `Held` in `crates/engine/src/lane.rs` does (review-5 row 22). The module test at the public API of `beat-input` gives the samples of `click_120`, reads the place from a second thread while the input part writes, and shows that each read gives the newest whole `Values` of one block with its end time and never a mix of 2 blocks.
+
+Proof: `cargo test --manifest-path crates/beat-input/Cargo.toml --test place`
