@@ -420,6 +420,9 @@ test("the engine the shell starts reads the fixtures shipped with the app and th
     const back = await until("the patch from the show file", patched, (patch) => patch.length > 0, { engine: true });
     expect(back).toEqual([{ name: "Wash", universe: 5, address: 321 }]);
     expect((await query(ADDRESS)).show).toBe("Kept");
+    // SHOW-COPIES: the app keeps the copies of the show in its data folder, here the state at the first start and the state with the patch.
+    expect((await query(ADDRESS)).copies?.times.length).toBeGreaterThanOrEqual(2);
+    expect((await stat(join(data, "copies"))).isDirectory()).toBe(true);
     bytes = [];
     await lightUp();
   } finally {

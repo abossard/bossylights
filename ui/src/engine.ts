@@ -9,7 +9,7 @@ import { decode, outputWaits, receive, type Picture } from "./picture";
 import type { OpenPort, Port } from "./port";
 import { socketPort } from "./socket-port";
 
-export type SaveRequest = Extract<Request, "RetrySave" | { SaveShowAs: unknown } | { NewShow: unknown } | { OpenShow: unknown }>;
+export type SaveRequest = Extract<Request, "RetrySave" | { SaveShowAs: unknown } | { NewShow: unknown } | { OpenShow: unknown } | { RecoverCopy: unknown }>;
 
 export interface Engine {
   picture: Accessor<Picture | undefined>;
@@ -195,6 +195,7 @@ export function connectEngine(address: Address): Engine & { forShow: (id: number
       if (request === "RetrySave") return answered(request);
       if ("OpenShow" in request) return answered({ OpenShow: { ...request.OpenShow, show_id } });
       if ("NewShow" in request) return answered({ NewShow: { ...request.NewShow, show_id } });
+      if ("RecoverCopy" in request) return answered({ RecoverCopy: { ...request.RecoverCopy, show_id } });
       return answered({ SaveShowAs: { ...request.SaveShowAs, show_id } });
     },
     sent: (output) => answered({ Sent: { output } }),

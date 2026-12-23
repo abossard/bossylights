@@ -3,6 +3,7 @@
 //! holds: the `show-file` crate.
 
 use crate::Api;
+use crate::copies::Copies;
 use engine::{Begun, Opened, Opening, Sender, Unsent};
 use engine_core::{Command, GROUP_MASTERS, MAX_OUTPUTS, Refusal, RunNumbers, ShowFile, Unopened};
 use looks::Looks;
@@ -14,6 +15,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use tempfile::{Builder, NamedTempFile};
 use tokio::sync::{mpsc, oneshot, watch};
+use tokio::task::JoinHandle;
 use wire::SaveFailure;
 
 /// Where the show comes from at start.
@@ -41,6 +43,8 @@ const RECENT: usize = 5;
 pub(crate) struct Location {
     locator: Option<PathBuf>,
     recent: Arc<[String]>,
+    /// The copies of the active show file.
+    pub(crate) copies: Copies,
 }
 
 impl Source {
@@ -316,6 +320,12 @@ impl Kept {
         self.same_front(other) && self.songs == other.songs
     }
 
+    /// Whether the work of the operator is the same. The level of a group master is no part
+    /// of it: the show file keeps the level, but its move is no edit.
+    fn same_work(&self, other: &Self) -> bool {
+        self.same_edit(other) && self.songs == other.songs
+    }
+
     /// Takes the outputs, the patch, the looks and the group master levels of `sender`
     /// when any is another than kept: whether it did. The Song list stays.
     pub fn follow(&mut self, sender: &Sender) -> bool {
@@ -354,6 +364,21 @@ pub(crate) enum Destination {
     SaveAs(PathBuf),
     New(PathBuf),
     Open(PathBuf),
+    /// Open the copy of the time `copy` in the new file `path`.
+    Recover {
+        copy: u64,
+        path: PathBuf,
+    },
+}
+
+/// The show that another file choice than Save as starts with. Save as has none: the
+/// current work goes on.
+enum Start {
+    Empty,
+    /// The show of the file that the operator chose.
+    File,
+    /// This text of a copy, in a new file.
+    Copy(String),
 }
 
 fn valid_path(text: &str) -> bool {
@@ -414,20 +439,29 @@ pub struct Saves {
 
 /// What a client shows about the file of the show `show_id`. One value, so that one change
 /// gives one message.
+#[derive(PartialEq)]
 pub(crate) struct Files {
     pub(crate) show_id: u32,
     /// The name of the file without its extension. `None` until the show has a file.
     name: Option<String>,
     pub(crate) recent: Arc<[String]>,
+    /// The copies of the file.
+    copies: Option<wire::ShowCopies>,
 }
 
 impl Files {
-    fn of(show_id: u32, path: Option<&Path>, recent: &Arc<[String]>) -> Arc<Self> {
+    fn of(
+        show_id: u32,
+        path: Option<&Path>,
+        recent: &Arc<[String]>,
+        copies: Option<wire::ShowCopies>,
+    ) -> Arc<Self> {
         let name = path.and_then(Path::file_stem);
         Arc::new(Self {
             show_id,
             name: name.map(|name| name.to_string_lossy().into_owned()),
             recent: Arc::clone(recent),
+            copies,
         })
     }
 
@@ -435,6 +469,11 @@ impl Files {
     /// show before the file is told.
     pub(crate) fn name(&self, show_id: u32) -> Option<&str> {
         self.name.as_deref().filter(|_| self.show_id == show_id)
+    }
+
+    /// The copies for a picture of the show `show_id`, as [`Files::name`].
+    pub(crate) fn copies(&self, show_id: u32) -> Option<&wire::ShowCopies> {
+        self.copies.as_ref().filter(|_| self.show_id == show_id)
     }
 }
 
@@ -488,7 +527,13 @@ pub(crate) fn keep_at(
     mut stopped: watch::Receiver<bool>,
 ) -> (Saves, impl Future<Output = ()>) {
     let (jobs, mut requests) = mpsc::unbounded_channel::<Request>();
-    let first = Files::of(saved.show_id, path.as_deref(), &location.recent);
+    // A file that is left alone is not copied, and its copies stay in the list.
+    let copies = match &path {
+        Some(_) => location.copies.keep(),
+        None => location.copies.list(),
+    };
+    let copied = copied(&saved, copies.as_ref());
+    let first = Files::of(saved.show_id, path.as_deref(), &location.recent, copies);
     let (tell, files) = watch::channel(first);
     let first = path.as_deref().map(|path| (saved.show_id, path.into()));
     let (activate, active) = watch::channel(first);
@@ -496,6 +541,8 @@ pub(crate) fn keep_at(
         path,
         location,
         saved,
+        copied,
+        copying: None,
         state,
         files: tell,
         active: activate,
@@ -509,6 +556,10 @@ pub(crate) fn keep_at(
                 biased;
                 Some(job) = requests.recv() => Some(job),
                 _ = stopped.wait_for(|stop| *stop) => break,
+                list = ended(&mut disk.copying) => {
+                    disk.end_copy(list);
+                    continue;
+                }
                 changed = patches.changed() => if changed.is_ok() { None } else { break },
             };
             match request {
@@ -518,6 +569,8 @@ pub(crate) fn keep_at(
                     api,
                     done,
                 }) => {
+                    // During a request, only the request starts copies.
+                    disk.finish_copies().await;
                     // A preceding request can switch shows after this one entered the queue.
                     // Check the ID and take the snapshot together, before any file work.
                     let now = {
@@ -545,7 +598,7 @@ pub(crate) fn keep_at(
                 }
                 None => {
                     let now = patches.borrow().clone();
-                    let _ = disk.flush(now).await;
+                    disk.autosave(now).await;
                     #[cfg(feature = "test-support")]
                     for done in waiting.drain(..) {
                         let _ = done.send(());
@@ -554,7 +607,8 @@ pub(crate) fn keep_at(
             }
         }
         let last = patches.borrow().clone();
-        let _ = disk.flush(last).await;
+        disk.autosave(last).await;
+        disk.finish_copies().await;
     };
     let saves = Saves {
         jobs,
@@ -564,25 +618,41 @@ pub(crate) fn keep_at(
     (saves, keeper)
 }
 
+/// A copy that the blocking pool makes, and the saved state that it is for.
+struct Copying {
+    of: Kept,
+    list: JoinHandle<Option<wire::ShowCopies>>,
+}
+
 /// The active path, its last saved state, and its list of previous files have one owner.
 struct Disk {
     path: Option<PathBuf>,
     location: Location,
     saved: Kept,
+    /// The last saved state that has a copy. `None` after a copy that failed.
+    copied: Option<Kept>,
+    copying: Option<Copying>,
     state: watch::Sender<ShowFile>,
     files: watch::Sender<Arc<Files>>,
     active: watch::Sender<Option<Active>>,
 }
 
 impl Disk {
+    async fn autosave(&mut self, now: Kept) {
+        if self.flush(now).await.is_ok() {
+            self.start_copy();
+        }
+    }
+
+    /// Writes the show file when it does not have `now`.
     async fn flush(&mut self, now: Kept) -> Result<(), SaveFailure> {
         if now.same(&self.saved) {
             return Ok(());
         }
-        self.save(now).await
+        self.write(now).await
     }
 
-    async fn save(&mut self, now: Kept) -> Result<(), SaveFailure> {
+    async fn write(&mut self, now: Kept) -> Result<(), SaveFailure> {
         let path = self.path.clone().ok_or(SaveFailure::ChooseFile)?;
         let result = tokio::task::spawn_blocking(move || {
             #[cfg(feature = "test-support")]
@@ -598,25 +668,83 @@ impl Disk {
         Ok(())
     }
 
+    /// The copies that the show file must go into: none when its work has a copy, and none
+    /// for a file that is left alone.
+    fn due(&self) -> Option<Copies> {
+        self.path.as_ref()?;
+        let copied = self.copied.as_ref();
+        let has_copy = copied.is_some_and(|copied| copied.same_work(&self.saved));
+        (!has_copy).then(|| self.location.copies.clone())
+    }
+
+    /// Starts a copy of the show file when one is due. It runs beside the writer, so a copy
+    /// never delays the next save. One runs at a time: [`Disk::end_copy`] starts the next.
+    fn start_copy(&mut self) {
+        if self.copying.is_some() {
+            return;
+        }
+        if let Some(copies) = self.due() {
+            self.copying = Some(Copying {
+                of: self.saved.clone(),
+                list: tokio::task::spawn_blocking(move || copies.keep()),
+            });
+        }
+    }
+
+    /// Takes the `list` of the copy that ended, and tells the clients of the file.
+    fn end_copy(&mut self, list: Option<wire::ShowCopies>) {
+        let Some(Copying { of, .. }) = self.copying.take() else {
+            return;
+        };
+        self.copied = copied(&of, list.as_ref());
+        let (id, path) = (self.saved.show_id, self.path.as_deref());
+        let now = Files::of(id, path, &self.location.recent, list);
+        self.files.send_if_modified(|files| {
+            let other = *files != now;
+            *files = now;
+            other
+        });
+        // A copy that failed waits for the next save. Only a save during the copy starts one now.
+        if !of.same_work(&self.saved) {
+            self.start_copy();
+        }
+    }
+
+    async fn finish_copies(&mut self) {
+        while self.copying.is_some() {
+            let list = ended(&mut self.copying).await;
+            self.end_copy(list);
+        }
+    }
+
     async fn request(
         &mut self,
         destination: Destination,
         api: Arc<Api>,
         now: Kept,
     ) -> Result<(), Trouble> {
-        let (path, new, replace) = match destination {
-            Destination::Current => return self.save(now).await.map_err(Trouble::Save),
-            Destination::SaveAs(path) => (path, true, false),
-            Destination::New(path) => (path, true, true),
-            Destination::Open(path) => (path, false, true),
+        let (path, start) = match destination {
+            Destination::Current => {
+                self.write(now).await?;
+                self.start_copy();
+                return Ok(());
+            }
+            Destination::SaveAs(path) => (path, None),
+            Destination::New(path) => (path, Some(Start::Empty)),
+            Destination::Open(path) => (path, Some(Start::File)),
+            Destination::Recover { copy, path } => {
+                (path, Some(Start::Copy(self.copy(copy).await?)))
+            }
         };
-        // Save as takes the current work with it. New and Open leave that work behind:
+        let new = !matches!(start, Some(Start::File));
+        // Save as takes the current work with it. Each other choice leaves that work behind:
         // first save it, even if an autosave still waits. Never discard an unsaved edit.
-        let base = if replace {
-            self.flush(now.clone()).await?;
-            Some(api.show_base().await?)
-        } else {
-            None
+        let base = match start {
+            Some(start) => {
+                self.flush(now.clone()).await?;
+                Some((api.show_base().await?, start))
+            }
+            None => None,
         };
         let location = self.location.clone();
         let previous = self.path.clone();
@@ -635,7 +763,7 @@ impl Disk {
             };
             let recent = location.previous(previous.as_deref(), &target);
             let switch = base
-                .map(|base| Switch::prepare(base, &target, new))
+                .map(|(base, start)| Switch::prepare(base, &target, start))
                 .transpose()?;
             if switch.is_none() {
                 write_snapshot(&target, &now, true)?;
@@ -653,16 +781,52 @@ impl Disk {
         })
         .await
         .map_err(|_| SaveFailure::CannotWrite)??;
+        // A copy can take the place of an old one. So the last save of the show from before gets
+        // its copy only now: a refusal above leaves each copy for another try.
+        let left = self.due();
         self.active
             .send_replace(Some((saved.show_id, path.as_path().into())));
-        self.files
-            .send_replace(Files::of(saved.show_id, Some(&path), &recent));
         self.saved = saved;
-        self.path = Some(path);
+        self.copied = None;
         self.location.recent = recent;
+        self.location.copies = self.location.copies.of_show(&path);
+        self.path = Some(path);
         self.state.send_replace(ShowFile::Kept);
+        if let Some(copies) = left {
+            // This show is no longer open, so no client shows the list.
+            let _ = tokio::task::spawn_blocking(move || copies.keep()).await;
+        }
+        self.start_copy();
+        self.finish_copies().await;
         Ok(())
     }
+
+    /// The text of a copy of the active show. A copy that is gone makes the request stale.
+    async fn copy(&self, time: u64) -> Result<String, Trouble> {
+        let copies = self.location.copies.clone();
+        match tokio::task::spawn_blocking(move || copies.read(time)).await {
+            Ok(Ok(text)) => Ok(text),
+            Ok(Err(error)) if error.kind() == ErrorKind::NotFound => Err(Trouble::Stale),
+            Ok(Err(_)) | Err(_) => Err(Trouble::Open(Unopened::CannotRead)),
+        }
+    }
+}
+
+/// The list after the copy that runs now. While none runs, this does not end.
+async fn ended(copying: &mut Option<Copying>) -> Option<wire::ShowCopies> {
+    let Some(copy) = copying else {
+        return std::future::pending().await;
+    };
+    (&mut copy.list).await.unwrap_or(Some(wire::ShowCopies {
+        times: Vec::new(),
+        failed: true,
+    }))
+}
+
+/// The state that has a copy after a copy of `saved` gave `list`.
+fn copied(saved: &Kept, list: Option<&wire::ShowCopies>) -> Option<Kept> {
+    let failed = list.is_some_and(|list| list.failed);
+    (!failed).then(|| saved.clone())
 }
 
 fn write_snapshot(path: &Path, kept: &Kept, fresh: bool) -> Result<(), SaveFailure> {
@@ -677,19 +841,25 @@ struct Switch {
 
 impl Switch {
     /// On the blocking pool, with no front lock: read, check, compile and open devices.
-    fn prepare(base: engine::ShowBase, target: &Path, new: bool) -> Result<Self, Trouble> {
+    fn prepare(base: engine::ShowBase, target: &Path, start: Start) -> Result<Self, Trouble> {
         let empty = base.empty_patch();
-        let shown = if new {
-            empty_show(empty)
-        } else {
-            read_show(target, &empty, false).map_err(Trouble::Open)?
+        // The show, and the text of the file when the choice makes a new one.
+        let (shown, text) = match start {
+            Start::Empty => {
+                let shown = empty_show(empty);
+                let text = show_file::write(&shown.patch, &shown.looks, &shown.outputs)
+                    .ok_or(SaveFailure::CannotWrite)?;
+                (shown, Some(text))
+            }
+            Start::File => {
+                let shown = read_show(target, &empty, false).map_err(Trouble::Open)?;
+                (shown, None)
+            }
+            Start::Copy(text) => {
+                let shown = show_file::read_with_masters(&text, &empty).map_err(Trouble::Open)?;
+                (shown, Some(text))
+            }
         };
-        let empty_text = new
-            .then(|| {
-                show_file::write(&shown.patch, &shown.looks, &shown.outputs)
-                    .ok_or(SaveFailure::CannotWrite)
-            })
-            .transpose()?;
         let commands: Vec<_> = shown.outputs.iter().map(SavedOutput::command).collect();
         let show = base.prepare(
             &commands,
@@ -697,7 +867,7 @@ impl Switch {
             shown.looks,
             shown.group_masters,
         )?;
-        if let Some(text) = empty_text {
+        if let Some(text) = text {
             write_file(target, &text, true)?;
         }
         Ok(Self {
@@ -846,7 +1016,11 @@ fn stage(path: &Path) -> io::Result<NamedTempFile> {
     }
 }
 
-fn write_file(path: &Path, text: impl AsRef<[u8]>, fresh: bool) -> Result<(), SaveFailure> {
+pub(crate) fn write_file(
+    path: &Path,
+    text: impl AsRef<[u8]>,
+    fresh: bool,
+) -> Result<(), SaveFailure> {
     publish_file(path, text, fresh)?;
     sync_folder(path).map_err(|_| SaveFailure::CannotWrite)
 }

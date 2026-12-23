@@ -409,11 +409,11 @@ fn window_script(address: SocketAddr) -> String {
     if address.ip().is_loopback() {
         script.push_str(
             r#"
-window.__BOSSYLIGHTS_PICK_SHOW__ = (open) => open ? window.__TAURI__.dialog.open({
-  title: "Open a show file",
+window.__BOSSYLIGHTS_PICK_SHOW__ = (open, title) => open ? window.__TAURI__.dialog.open({
+  title,
   filters: [{ name: "Bossylights show", extensions: ["bossylights"] }]
 }) : window.__TAURI__.dialog.save({
-  title: "Save a new show file",
+  title,
   defaultPath: "Show.bossylights",
   filters: [{ name: "Bossylights show", extensions: ["bossylights"] }]
 });"#,
@@ -682,6 +682,7 @@ fn engine_args(
     if let Some(data) = data {
         args.extend(["--show-locator".into(), data.join("show-location").into()]);
         args.extend(["--midi-profiles".into(), data.join("midi-profiles").into()]);
+        args.extend(["--copies".into(), data.join("copies").into()]);
     }
     if midi {
         args.push("--midi".into());

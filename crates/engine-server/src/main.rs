@@ -15,6 +15,9 @@
 //! `--show-locator <file>` the show file is the one that file names, and every Save as
 //! names its new file there.
 //!
+//! With `--copies <folder>` the engine keeps the last 10 different saved states of each show
+//! file there (`copies.rs` of the library). Without it, there are no copies.
+//!
 //! In real time the engine listens for VirtualDJ on TCP port 9996 and announces the Bonjour
 //! service `_os2l._tcp` with the name Bossylights (`beat_input::Link`). `--os2l <address>` and
 //! `--os2l-name <name>` give another address and another name: a port 0 is a free port. In
@@ -50,7 +53,7 @@ use std::time::{Duration, Instant};
 #[path = "report_line.rs"]
 mod report_line;
 
-const USAGE: &str = "usage: bossylights-engine [--listen 127.0.0.1:7744] [--universes 8] [--fixtures <folder>] [--show <file> | --show-locator <file>] [--song-data <folder>] [--os2l 0.0.0.0:9996] [--os2l-name Bossylights] [--midi] [--midi-profiles <folder>]";
+const USAGE: &str = "usage: bossylights-engine [--listen 127.0.0.1:7744] [--universes 8] [--fixtures <folder>] [--show <file> | --show-locator <file>] [--song-data <folder>] [--copies <folder>] [--os2l 0.0.0.0:9996] [--os2l-name Bossylights] [--midi] [--midi-profiles <folder>]";
 /// The flag only a debug build knows.
 #[cfg(debug_assertions)]
 const DEBUG_USAGE: &str = " [--clock virtual]";
@@ -72,6 +75,7 @@ struct Settings {
     song_data: Option<PathBuf>,
     /// Where the show file is: the patch and the groups.
     show: Option<Source>,
+    copies: Option<PathBuf>,
     /// Where VirtualDJ connects, and the name that the Bonjour service has.
     os2l: SocketAddr,
     os2l_name: String,
@@ -135,6 +139,7 @@ async fn run(settings: Settings) {
         fixtures: settings.fixtures,
         show: settings.show,
         song_data: settings.song_data,
+        copies: settings.copies,
     };
     let mut engine = Box::pin(engine_server::serve_with(
         listener,
@@ -261,6 +266,7 @@ fn settings(args: &[String]) -> Result<Settings, String> {
         fixtures: None,
         show: None,
         song_data: None,
+        copies: None,
         os2l: SocketAddr::from((Ipv4Addr::UNSPECIFIED, PORT)),
         os2l_name: NAME.to_owned(),
         midi: false,
@@ -296,6 +302,13 @@ fn settings(args: &[String]) -> Result<Settings, String> {
             "--show" => settings.show = Some(Source::File(PathBuf::from(value))),
             "--show-locator" => settings.show = Some(Source::Locator(PathBuf::from(value))),
             "--song-data" => settings.song_data = Some(PathBuf::from(value)),
+            "--copies" => {
+                let folder = PathBuf::from(value);
+                if !folder.is_absolute() {
+                    return Err(format!("the folder of the copies is not absolute: {value}"));
+                }
+                settings.copies = Some(folder);
+            }
             "--os2l" => {
                 settings.os2l = value
                     .parse()

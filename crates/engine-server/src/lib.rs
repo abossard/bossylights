@@ -36,6 +36,7 @@
 mod arrival;
 mod clock;
 mod controller;
+mod copies;
 mod end;
 mod found;
 mod hashes;
@@ -145,12 +146,13 @@ pub async fn serve_on(
         fixtures,
         show,
         song_data: None,
+        copies: None,
     };
     let input = Input::default();
     serve_with(listener, engine, sender, clock, input, files, None).await
 }
 
-/// What the server reads from the disk, and the show file that it saves to.
+/// What the server reads from the disk, and where it writes the show.
 pub struct Files {
     /// The folder of fixture definitions.
     pub fixtures: Option<PathBuf>,
@@ -158,10 +160,12 @@ pub struct Files {
     /// The folder for application data that holds the song data of other programs
     /// (`song_facts.rs`).
     pub song_data: Option<PathBuf>,
+    /// The folder that keeps the copies of each show (`copies.rs`). `None`: no copies.
+    pub copies: Option<PathBuf>,
 }
 
-/// [`serve_on`], with the audio `input` that the operator selects, with the folder of the song
-/// data, and with the MIDI controller that has its cable in one of the ports `midi`. In real time
+/// [`serve_on`], with the audio `input` that the operator selects, with the folders of the song
+/// data and of the copies, and with the MIDI controller that has its cable in one of the ports `midi`. In real time
 /// the caller lets the input hear the devices of the system ([`beat_input::listen`]).
 pub async fn serve_with(
     listener: TcpListener,
@@ -207,6 +211,7 @@ pub async fn serve_waiting(
         fixtures,
         show,
         song_data: None,
+        copies: None,
     };
     let input = Input::default();
     run(
@@ -245,13 +250,16 @@ where
         fixtures,
         show,
         song_data,
+        copies,
     } = files;
     let shelf = library::start(fixtures);
     let hashes = Arc::new(hashes::Hashes::new());
-    let (show, location) = show.map_or((None, show::Location::default()), |source| {
+    let (show, mut location) = show.map_or((None, show::Location::default()), |source| {
         let (named, location) = source.start();
         (Some(named.map(show::startup_path)), location)
     });
+    let named = show.as_ref().and_then(|named| named.as_deref().ok());
+    location.copies = copies::Copies::new(copies, named);
     let (opened, listed) = match &show {
         None => (ShowFile::None, Vec::new()),
         Some(Ok(path)) => match show::open_with_songs(path, &mut sender) {
@@ -1775,6 +1783,14 @@ async fn take(
             Job::Save(show::file_path(path).map(show::Destination::Open)),
             show_id,
         ),
+        Request::RecoverCopy {
+            copy,
+            path,
+            show_id,
+        } => enqueue(
+            Job::Save(show::file_path(path).map(|path| show::Destination::Recover { copy, path })),
+            show_id,
+        ),
         Request::Stop => {
             api.stopping().await;
             Slot::ready(json(&Reply::Stopping))
@@ -2996,6 +3012,7 @@ fn picture(
         show_id: now.show_id,
         show_name: files.name(now.show_id),
         recent_files: &files.recent,
+        copies: files.copies(now.show_id),
         play_again: &now.finds.play_again(),
         universes: now.snapshot.universes(),
         frame: now.snapshot.bytes(),
@@ -3240,6 +3257,7 @@ fn changed(
         show_id: now.show_id,
         show_name: files.and_then(|files| files.name(now.show_id)),
         recent_files: files.map(|files| files.recent.as_ref()),
+        copies: files.and_then(|files| files.copies(now.show_id)),
         play_again: play_again.as_deref(),
         channels: &channels,
         frame: now.snapshot.bytes(),

@@ -1,7 +1,7 @@
 // Generated from crates/wire. Do not edit.
 // Update: UPDATE_TS=1 cargo test -p wire
 
-export type Request = { "Send": { command: Command, show_id?: number, } } | "Query" | "Subscribe" | "Stop" | "RetrySave" | { "SaveShowAs": { path: string, show_id?: number, } } | { "NewShow": { path: string, show_id?: number, } } | { "OpenShow": { path: string, show_id?: number, } } | { "Search": { text: string, } } | { "Fixture": { maker: string, model: string, } } | "Failures" | "Load" | { "Controls": { fixture: number, } } | { "Sent": { output: OutputNumber, } } | { "Why": { channel: ChannelNumbers, } } | "UpdateSources" | { "AudioHash": { path: string, } } | { "AddFolder": { path: string, show_id?: number, } } | { "OpenSong": { song: number, show_id?: number, } } | "PlaySong" | "PauseSong" | { "JumpSong": { at: number, } } | { "PerformSong": { on: boolean, } } | { "PlayAgain": { show_id?: number, } } | { "ClosePlayAgain": { show_id?: number, } } | { "ShowPlace": { layout: string, page: number, 
+export type Request = { "Send": { command: Command, show_id?: number, } } | "Query" | "Subscribe" | "Stop" | "RetrySave" | { "SaveShowAs": { path: string, show_id?: number, } } | { "NewShow": { path: string, show_id?: number, } } | { "OpenShow": { path: string, show_id?: number, } } | { "RecoverCopy": { copy: number, path: string, show_id?: number, } } | { "Search": { text: string, } } | { "Fixture": { maker: string, model: string, } } | "Failures" | "Load" | { "Controls": { fixture: number, } } | { "Sent": { output: OutputNumber, } } | { "Why": { channel: ChannelNumbers, } } | "UpdateSources" | { "AudioHash": { path: string, } } | { "AddFolder": { path: string, show_id?: number, } } | { "OpenSong": { song: number, show_id?: number, } } | "PlaySong" | "PauseSong" | { "JumpSong": { at: number, } } | { "PerformSong": { on: boolean, } } | { "PlayAgain": { show_id?: number, } } | { "ClosePlayAgain": { show_id?: number, } } | { "ShowPlace": { layout: string, page: number, 
 /**
  * The `turn` of the picture that the desk shows. The place is not mirrored when the
  * controller showed another page since.
@@ -313,6 +313,20 @@ show: ShowFile, show_id: number,
  * and until the engine tells the file of a new show.
  */
 show_name: string | null, recent_files: Array<string>, 
+/**
+ * The copies of the show file. `None` while the show has no file or the engine keeps
+ * no copies, and until the engine tells the file of a new show.
+ */
+copies: { 
+/**
+ * The time of each copy in ms since 1970, the newest first. The time is also the name
+ * of the copy on the wire.
+ */
+times: Array<number>, 
+/**
+ * The engine could not write the copy of the last saved state.
+ */
+failed: boolean, } | null, 
 /**
  * The cue stacks that `PlayAgain` starts, by look, in the order of their starts.
  * Empty when there is nothing to play again.
@@ -653,6 +667,20 @@ show: ShowFile, show_id: number,
  * The name of the show file when it changed since the last message, else `None`.
  */
 show_name: string | null, recent_files: Array<string> | null, 
+/**
+ * The copies of the show file when the files of the show changed since the last
+ * message, else `None`.
+ */
+copies: { 
+/**
+ * The time of each copy in ms since 1970, the newest first. The time is also the name
+ * of the copy on the wire.
+ */
+times: Array<number>, 
+/**
+ * The engine could not write the copy of the last saved state.
+ */
+failed: boolean, } | null, 
 /**
  * The cue stacks that `PlayAgain` starts when they changed since the last message,
  * else `None`.
@@ -1232,4 +1260,4 @@ export type ShowFile = "None" | "Kept" | "NotSaved" | { "LeftAlone": { why: Unop
 
 export type Unopened = "CannotRead" | { "Broken": { line: number, column: number, } } | { "Taken": { fixture: number, } } | { "LookTaken": { look: number, } } | { "Refused": { reason: Refusal, } } | { "TooBig": { most: number, } };
 
-export const API_VERSION = 64;
+export const API_VERSION = 65;

@@ -38,6 +38,7 @@ Product terms only. A term is here when the operator sees it in the UI. Each ter
 | Confidence | How sure the analysis is about the start of a phase, in percent. At 50 the analysis does not know, and the desk shows 'confidence unknown'. A correction has no confidence. | none |
 | Confirm | The button of the Update list. A press stores each held value of the programmer into its cue. | none |
 | Corrections | What a person changed in the phases or the beat grid of a song, in Musicky or in Bossylights. Each program has its own file. When the desk cannot read a file, or when it has a new form, Open song gives the reason and the song goes without these corrections. | none |
+| Copies | The list in Show file of the last 10 different saved states of the show, the newest first, each with its date and time. Press one and choose a new file to open it. | none |
 | Count | In the Load line: how many times a part ran. For the Playhead, it is the number of frames in which the Playhead ran. For the Audio hash, it is the number of audio hashes that the engine made. For the Link, it is the number of messages of VirtualDJ with a beat or a tempo that the engine used. | none |
 | Cue | A stored set of values for heads and groups. It is one entry of a cue stack. | Scene, Step |
 | Cue stack | A list of one or more cues that you play. | Function |
@@ -113,6 +114,7 @@ Product terms only. A term is here when the operator sees it in the UI. Each ter
 | Oldest press | In Outputs, the time since the earliest press that the device has not taken, in ms. A press here is each change that you send to the output, for example with a button or a fader. "none" means that the device took each press. | none |
 | Only this cue | A choice of a palette line in the Update list. Confirm gives the cue the held value as its own value. The palette and the other cues stay as they are. | none |
 | Open | The button in Show file that opens an existing show in place of the current show. The desk saves changes to the selected file. | Open |
+| Open copy | The button that opens a copy of the Copies list in a new file in place of the current show. The show file from before and the copy stay. | none |
 | Open song | The song that the layout Song shows with its title, its length and its Playhead. A press on a song of the Song list opens it. A song that opens replaces the open song before it. At first no song is open. | none |
 | Order | The setting of a cue stack with chase timing for the sequence of its cues. Loop: Cue 1 to the last cue, again and again. One time: Cue 1 to the last cue once, then the cue stack stops. Ping-pong: Cue 1 to the last cue and back, again and again. Random: a random cue that is not the cue before it. | Run Order |
 | Output | One connection that sends universes to the rig, for example a USB DMX interface. | Output line |

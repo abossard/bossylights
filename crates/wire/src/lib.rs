@@ -8,7 +8,7 @@
 //! | `{"Send": {"command": ...}}` | `"Accepted"`, `{"Patched": {"fixture": ...}}` for `Patch` and each other command that adds fixtures, with the number of the first, `{"Started": {"play": ...}}` for `StartLook`, `{"Grabbed": {"grab": ...}}` for a set, or `{"Refused": {"reason": ...}}`. `"Stopping"` once the engine stops: nothing changed. `"Failed"` when the server failed while working on it: the picture says what is live |
 //! | `"Query"` | `{"Picture": ...}`: the state, the project, the patch, every level, the bytes of the last frame, every held light and output health |
 //! | `"Subscribe"` | `{"Picture": ...}`, then `{"Changed": ...}` for new frames and `{"Health": ...}` for output timing and events |
-//! | `{"NewShow":{"path":"..."}}` or `{"OpenShow":{"path":"..."}}` | `"Accepted"`, `OpenFailed`, `SaveFailed`, `Refused` for a stale request, or `"Stopping"` |
+//! | `{"NewShow":{"path":"..."}}`, `{"OpenShow":{"path":"..."}}` or `{"RecoverCopy":{"copy":...,"path":"..."}}` | `"Accepted"`, `OpenFailed`, `SaveFailed`, `Refused` for a stale request, or `"Stopping"` |
 //! | `"RetrySave"` or `{"SaveShowAs":{"path":"..."}}` | `"Accepted"` after the write, `{"SaveFailed":{"why":...}}`, `Refused` for a stale request, or `"Stopping"` |
 //! | `"Stop"` | `"Stopping"`, then every connection closes and the engine process ends |
 //! | `{"Search": {"text": ...}}` | `{"Found": ...}`: the best matches of the fixture library |
@@ -44,6 +44,7 @@ extern crate alloc;
 
 use alloc::format;
 use alloc::string::String;
+use alloc::vec::Vec;
 use core::net::SocketAddrV4;
 
 mod controller;
@@ -85,7 +86,7 @@ use serde::{Deserialize, Serialize};
 /// The version of this API. `GET /version` answers it as text. A client that speaks
 /// another version does not talk to the engine. Raise it with every change a client of
 /// the old version would get wrong.
-pub const API_VERSION: u16 = 64;
+pub const API_VERSION: u16 = 65;
 
 /// The lock file of the engine on `port`, to join to the home folder of the user. The engine
 /// holds the lock for as long as its process runs, so a client on this machine can wait for
@@ -145,6 +146,15 @@ pub enum Request {
     },
     /// Replace the current show with an existing file and autosave there.
     OpenShow {
+        path: String,
+        #[cfg_attr(feature = "ts", ts(optional))]
+        show_id: Option<u32>,
+    },
+    /// Open the copy of the time `copy`, of `copies` of the picture, in the new file `path`
+    /// and autosave there. The show file from before and the copy stay.
+    RecoverCopy {
+        #[cfg_attr(feature = "ts", ts(type = "number"))]
+        copy: u64,
         path: String,
         #[cfg_attr(feature = "ts", ts(optional))]
         show_id: Option<u32>,
@@ -239,6 +249,18 @@ pub enum SaveFailure {
     InvalidPath,
     AlreadyExists,
     CannotWrite,
+}
+
+/// The copies of the show file: its last saved states (SHOW-COPIES).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+pub struct ShowCopies {
+    /// The time of each copy in ms since 1970, the newest first. The time is also the name
+    /// of the copy on the wire.
+    #[cfg_attr(feature = "ts", ts(type = "Array<number>"))]
+    pub times: Vec<u64>,
+    /// The engine could not write the copy of the last saved state.
+    pub failed: bool,
 }
 
 /// What the engine sends back.
@@ -341,6 +363,10 @@ pub enum Reply<'a> {
         /// and until the engine tells the file of a new show.
         show_name: Option<&'a str>,
         recent_files: &'a [String],
+        /// The copies of the show file. `None` while the show has no file or the engine keeps
+        /// no copies, and until the engine tells the file of a new show.
+        #[cfg_attr(feature = "ts", ts(inline))]
+        copies: Option<&'a ShowCopies>,
         /// The cue stacks that `PlayAgain` starts, by look, in the order of their starts.
         /// Empty when there is nothing to play again.
         play_again: &'a [u16],
@@ -463,6 +489,10 @@ pub enum Reply<'a> {
         /// The name of the show file when it changed since the last message, else `None`.
         show_name: Option<&'a str>,
         recent_files: Option<&'a [String]>,
+        /// The copies of the show file when the files of the show changed since the last
+        /// message, else `None`.
+        #[cfg_attr(feature = "ts", ts(inline))]
+        copies: Option<&'a ShowCopies>,
         /// The cue stacks that `PlayAgain` starts when they changed since the last message,
         /// else `None`.
         play_again: Option<&'a [u16]>,

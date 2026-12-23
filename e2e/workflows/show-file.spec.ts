@@ -1,8 +1,9 @@
 import type { Locator, Page } from "@playwright/test";
-import { mkdirSync, readdirSync, readFileSync, rmdirSync, symlinkSync, writeFileSync } from "node:fs";
+import { execFileSync } from "node:child_process";
+import { existsSync, mkdirSync, readdirSync, readFileSync, rmdirSync, symlinkSync, writeFileSync } from "node:fs";
 import { basename, dirname, join, resolve } from "node:path";
-import { framePeriod, query, request, sent } from "../api";
-import { execute, expectPlace, faderTo, inOptions, playAgain, playing, record, recordCue2, showStagePage2, showTab, toggle } from "../cue-stacks";
+import { framePeriod, query, request, send, sent } from "../api";
+import { execute, expectPlace, faderTo, inOptions, playAgain, playing, record, recordCue2, showStagePage2, showTab, stack, toggle } from "../cue-stacks";
 import type { DdpDevice } from "../ddp";
 import { timeOf } from "../checks";
 import { expectShown } from "../delta";
@@ -27,26 +28,28 @@ function garageLibrary(folder: string) {
   }
 }
 
+const PURPLE_HAT = "Sofi Tukker - Purple Hat (Adam Sellouk & Doriann Extended Remix) 2025 [125 A Major].mp3";
+
 /** How the engine ends: by force, as after a crash, or with the request Stop, as after a normal quit. */
 type End = "force" | "Stop";
 
-/** As in the app, the engine gets only its locator at each start. The UI and the step report use the same address again. */
-const test = base.extend<{ desk: { address: string; restart: (end?: End) => Promise<void> } }>({
+/** As in the app, the engine gets only its locator and its folder of copies at each start. The UI and the step report use the same address again. */
+const test = base.extend<{ desk: { address: string; restart: (end?: End, run?: string) => Promise<void> } }>({
   desk: async ({ program, adapters, network, clockMode, os2lName, show }, use, info) => {
     const locator = info.outputPath("show-location");
     const fixtures = info.outputPath("fixtures");
     garageLibrary(fixtures);
     writeFileSync(locator, `${show}\n`); // Only the first start names the garage show of this test.
-    const launch = (listen?: string) => start(program, { locator }, adapters, network, clockMode, os2lName, { listen, fixtures });
+    const launch = (listen?: string, run = program) => start(run, { locator }, adapters, network, clockMode, os2lName, { listen, fixtures, copies: info.outputPath("copies") });
     let running = await launch();
     await use({
       address: running.address,
-      restart: async (end = "force") => {
+      restart: async (end = "force", run) => {
         if (end === "Stop") {
           expect(await request(running.address, "Stop")).toBe("Stopping");
           await running.ended;
         } else await running.stop();
-        running = await launch(running.address);
+        running = await launch(running.address, run);
       },
     });
     await running.stop();
@@ -545,4 +548,262 @@ test("Play again gives the DMX values from before a forced end, and the desk sta
     expect(beats.map(Math.round), `each beat after Play again starts 1 new cue: ${beats}`).toEqual(Array.from({ length: CHASE_BEATS }, (_, n) => n + 1));
     for (const at of beats) expect(Math.abs(at - Math.round(at)) * beatMs, `the new cue at beat ${at} is on its beat`).toBeLessThanOrEqual(ON_BEAT_MS);
   });
+});
+
+/** The contents of the copies in `history`, the folder of the copies of one show: the newest first. The name of a copy is its time. */
+const copiesIn = (history: string) =>
+  readdirSync(history)
+    .filter((name) => name.endsWith(".copy"))
+    .sort((a, b) => parseInt(b) - parseInt(a))
+    .map((name) => contents(join(history, name)));
+
+/** Presses the copy `copy` in Copies, names the new file `file` and presses Open copy. Gives the field with the name of the new file. */
+async function openCopy(page: Page, copy: Locator, file: string) {
+  await useLayout(page, "Outputs");
+  await expect(copy).toBeVisible();
+  const time = await copy.innerText();
+  await copy.click();
+  const path = showFile(page).getByRole("textbox", { name: `New file for the copy of ${time}`, exact: true });
+  await openIn(page, path, file);
+  return path;
+}
+
+/** Names the new file `file` in the open form and presses Open copy. */
+async function openIn(page: Page, path: Locator, file: string) {
+  await path.fill(file);
+  await showFile(page).getByRole("button", { name: "Open copy", exact: true }).click();
+}
+
+/** Runs `then` while no new file can go into `folder`. A file in it can still go away, as on a full disk. */
+async function withoutNewFiles(folder: string, then: () => Promise<void>) {
+  execFileSync("chmod", ["+a", "everyone deny add_file", folder]);
+  try {
+    await then();
+  } finally {
+    execFileSync("chmod", ["-N", folder]);
+  }
+}
+
+/** Writes the program `file`: the engine `program` with a log that has no reader, as after its terminal closed. Each write to the log fails. */
+function withoutLog(program: string, file: string) {
+  writeFileSync(file, `#!/bin/bash\nexec "${resolve(program)}" "$@" 2> >(exec true)\n`, { mode: 0o755 });
+  return file;
+}
+
+test("The desk keeps the last 10 saved states of a show. The operator removes Cue stack 1 by mistake, opens the oldest copy in a new file and plays it. The show and its copies stay, and a damaged show still shows its copies", { tag: ["@SHOW-COPIES"] }, async ({ page, engine, desk, clock, network, program, show }, info) => {
+  const original = (await network.plug("Garage")).address;
+  const root = info.outputPath("copies");
+  const history = join(root, show);
+  const locator = info.outputPath("show-location");
+  const copies = showFile(page).getByRole("group", { name: "Copies", exact: true }).getByRole("button");
+  const line = page.getByTestId("show-name");
+  const alert = showFile(page).getByRole("alert");
+  const songs = page.getByRole("region", { name: "Song list", exact: true }).getByRole("listitem");
+
+  await page.goto(`/?engine=ws://${engine}/api`);
+  await expect(page.getByTestId("status")).toHaveText("connected");
+
+  // `text` is the last saved state of the show file, and `kept` has each state that has a copy, the newest first. The desk keeps the state that it opened.
+  let text = contents(show);
+  let kept = [text];
+  const keeps = (of = history, expected = kept) => afterFolder(info.outputPath(), () => copiesIn(of)).toEqual(expected);
+  const saved = async () => {
+    await afterFile(show, () => contents(show)).not.toBe(text);
+    text = contents(show);
+  };
+  const edited = async () => {
+    await saved();
+    kept = [text, ...kept.filter((state) => state !== text)].slice(0, 10);
+    await keeps();
+  };
+  /** Gives Cue stack 1 the name of each take in turn, in its options, and runs `then` after each name. */
+  const takes = (numbers: number[], then: () => Promise<void>) =>
+    inOptions(page, 1, async () => {
+      const name = page.getByRole("region", { name: /^Options of Cue stack 1\b/ }).getByLabel("Name", { exact: true });
+      for (const number of numbers) {
+        await name.fill(`Cue stack 1 Take ${number}`);
+        await name.press("Enter");
+        await then();
+      }
+    });
+  await keeps();
+
+  // Each change makes a copy of the saved state: the desk has the last 10. A state that comes back moves to the top. A retry with no change makes no copy.
+  await addOutput(page, original);
+  await edited();
+  const added = await fetch(`http://${engine}/test/add-folder`, { method: "POST", body: resolve(".music", PURPLE_HAT) });
+  expect(added.ok, `the debug route /test/add-folder answered ${added.status}`).toBe(true);
+  await edited();
+  expect(await send(engine, { SetAudioInput: { input: "BlackHole 2ch" } })).toBe("Accepted");
+  await edited();
+  const mover = (await query(engine)).patch.find(({ name }) => name === "Mover")!.fixture;
+  expect(await send(engine, { SetGroup: { name: "Stage", members: [{ Fixture: { fixture: mover } }] } })).toBe("Accepted");
+  await edited();
+  expect(await send(engine, { AddGroupMaster: { group: "Stage" } })).toBe("Accepted");
+  await edited();
+  await record(page, show, "Mover", 100, 1);
+  await edited();
+  await takes([1, 2, 3, 4, 5, 6, 7, 8, 7], edited);
+  expect(kept, "the desk has 15 saved states and keeps 10").toHaveLength(10);
+  expect(kept[0], "the name from before is the newest state, and it has one copy").toContain(`"Cue stack 1 Take 7"`);
+  expect(await request(engine, "RetrySave")).toBe("Accepted");
+  await keeps();
+
+  // The desk cannot write a copy: it saves the show, says so, and the copies from before stay. The next save makes a copy again.
+  const noCopy = showFile(page).getByText("Could not write a copy of the show. The show file is saved.", { exact: true });
+  await withoutNewFiles(history, async () => {
+    await takes([9], saved);
+    expect(await send(engine, { SetAudioInput: { input: null } })).toBe("Accepted");
+    await saved();
+    await useLayout(page, "Outputs");
+    await expect(noCopy).toBeInViewport({ ratio: 1 });
+    await expect(line).toHaveText("garage, saved");
+    await keeps();
+    // Then the save of the show file fails too: the desk does not say that the show file is saved.
+    mkdirSync(`${show}.saving`);
+    await takes([10], () => expect(line).toHaveText("garage, changes are unsaved"));
+    await useLayout(page, "Outputs");
+    await expect(showFile(page)).not.toContainText("The show file is saved.");
+    await keeps();
+    rmdirSync(`${show}.saving`);
+  });
+  expect(await request(engine, "RetrySave")).toBe("Accepted");
+  await edited();
+  await useLayout(page, "Outputs");
+  await expect(noCopy).toHaveCount(0);
+
+  // The operator removes Cue stack 1 by mistake.
+  await levels(page, engine, original, 255, 0);
+  await useLayout(page, "Show");
+  await page.getByRole("region", { name: "Execute", exact: true }).getByRole("button", { name: "Remove", exact: true }).click();
+  await stack(page, 1).click();
+  await expect(stack(page, 1)).toHaveCount(0);
+  await edited();
+  await levels(page, engine, original, 0, 0);
+  await expect(copies).toHaveCount(10);
+  const oldest = kept[9];
+  expect(oldest, "the oldest copy is from the first name").toContain(`"Cue stack 1 Take 1"`);
+
+  // A move of a group master is no edit: the show file keeps the level, and the copies stay, also after a retry.
+  await useLayout(page, "Show");
+  await faderTo(page.getByRole("region", { name: "Masters", exact: true }).getByRole("slider", { name: "Group master of Stage", exact: true }), 60);
+  await afterFile(show, () => JSON.parse(contents(show)).group_masters).toEqual([{ group: "Stage", level: 153 }]);
+  text = contents(show);
+  expect(await request(engine, "RetrySave")).toBe("Accepted");
+  await keeps();
+
+  // A copy opens only in a new file. A refusal, also when the desk cannot keep the new file as its show, changes no file.
+  const before = contents(locator);
+  const recovered = join(info.outputPath("Recovered"), "garage.bossylights");
+  mkdirSync(dirname(recovered));
+  const path = await openCopy(page, copies.last(), show);
+  await expect(alert).toHaveText("A file already exists there. Choose a new name.");
+  mkdirSync(`${locator}.saving`);
+  await openIn(page, path, recovered);
+  await expect(alert).toHaveText("Could not write the show. Choose a writable folder or check the disk space.");
+  rmdirSync(`${locator}.saving`);
+  expect([existsSync(recovered), contents(locator), contents(show)]).toEqual([false, before, text]);
+  await keeps();
+  await path.press("Escape");
+  await expect(copies).toHaveCount(10);
+
+  // In the app a chooser of macOS takes the place of the form: it names the copy, and the operator sees the reason of a refusal with no scroll.
+  const asked: unknown[] = [];
+  await page.exposeFunction("__BOSSYLIGHTS_PICK_SHOW__", (...words: unknown[]) => {
+    asked.push(...words);
+    return show;
+  });
+  const browser = page.url();
+  await page.evaluate(() => window.history.replaceState(null, "", "/")); // An address with an engine shows the form.
+  const chosen = await copies.last().innerText();
+  await copies.last().click();
+  await expect(alert).toHaveText("A file already exists there. Choose a new name.");
+  await expect(alert).toBeInViewport({ ratio: 1 });
+  expect(asked, "the chooser names the copy").toContain(`New file for the copy of ${chosen}`);
+  await page.evaluate((address) => window.history.replaceState(null, "", address), browser);
+  await keeps();
+
+  // The operator hears the song of the show, and it goes on while the desk refuses a name for the copy.
+  await barOf(page).getByRole("button", { name: "Song", exact: true }).click();
+  await songs.click();
+  await page.getByLabel("Open song", { exact: true }).getByRole("button", { name: "Play", exact: true }).click();
+  await clock.advance(await framePeriod(engine));
+  const sound = (await page.locator("audio").elementHandle())!;
+  const silent = () => sound.evaluate((audio: HTMLAudioElement) => audio.paused);
+
+  // A change that the desk could not save yet makes no copy. Then the operator opens the oldest copy: the desk saves the change first,
+  // which takes the place of that copy, and still opens it, also after a refusal of the first name.
+  mkdirSync(`${show}.saving`);
+  await useLayout(page, "Show");
+  await page.getByRole("region", { name: "Execute", exact: true }).getByRole("button", { name: "Add page", exact: true }).click();
+  await expect(line).toHaveText("garage, changes are unsaved");
+  await keeps();
+  rmdirSync(`${show}.saving`);
+  const again = await openCopy(page, copies.last(), show);
+  await expect(alert).toHaveText("A file already exists there. Choose a new name.");
+  expect(await silent(), "the page plays the sound of the song").toBe(false);
+  await openIn(page, again, recovered);
+  await expect(again).toHaveCount(0);
+  await settled(page);
+  await edited();
+  expect(kept, "the chosen copy made room for the change").not.toContain(oldest);
+  expect(contents(recovered), "the new file has the state of the copy").toBe(oldest);
+  expect(contents(locator)).toContain(recovered);
+  const newHistory = join(root, recovered);
+  await keeps(newHistory, [oldest]);
+  await useLayout(page, "Outputs");
+  await expect(copies).toHaveCount(1);
+
+  // The copy brings back its Song list and its audio input. No song is open, and the sound of the song from before ends.
+  await barOf(page).getByRole("button", { name: "Song", exact: true }).click();
+  await expect(songs).toHaveCount(1);
+  await expect(page.getByText("No song is open. Press a song of the Song list.", { exact: true })).toBeVisible();
+  expect(await silent(), "the page plays no sound").toBe(true);
+  const { audio_input, open_song } = await query(engine);
+  expect(audio_input.chosen).toBe("BlackHole 2ch");
+  expect(open_song).toEqual({ song: null, playhead: 0, runs: false, perform: false });
+
+  // The cue of the removed stack plays again. A change to the new file goes into its own copies.
+  await levels(page, engine, original, 0, 0);
+  await toggle(page, 1, true);
+  await expect(stack(page, 1)).toContainText("Cue stack 1 Take 1");
+  await levels(page, engine, original, 255, 0);
+  await record(page, recovered, "UV wash", 50, 2);
+  await levels(page, engine, original, 255, 128);
+  await keeps(newHistory, [contents(recovered), oldest]);
+  expect(contents(show), "the old show file stays").toBe(text);
+  await keeps();
+
+  // The show file is damaged at the next start: the desk still shows its copies, and the newest one opens and plays.
+  writeFileSync(recovered, "{");
+  await desk.restart();
+  await page.reload();
+  await expect(page.getByTestId("status")).toHaveText("connected");
+  await expect(line).toHaveText("No show file, changes are unsaved");
+  await useLayout(page, "Outputs");
+  await expect(copies).toHaveCount(2);
+  const third = info.outputPath("Third.bossylights");
+  await expect(await openCopy(page, copies.first(), third)).toHaveCount(0);
+  await settled(page);
+  await levels(page, engine, original, 0, 0);
+  await toggle(page, 2, true);
+  await levels(page, engine, original, 0, 128);
+  expect(contents(recovered), "the damaged file stays").toBe("{");
+
+  // The log of the engine has no reader, and a file is in the place of the folder for the copies of the next show. New and the next change still go into the new
+  // show file only: the show file from before stays.
+  await desk.restart("force", withoutLog(program, info.outputPath("engine-without-log")));
+  await page.reload();
+  await expect(line).toHaveText("Third, saved");
+  const previous = contents(third);
+  const fourth = info.outputPath("Fourth.bossylights");
+  writeFileSync(join(root, fourth), "");
+  await choose(page, "New", fourth);
+  await expect(line).toHaveText("Fourth, saved");
+  await useLayout(page, "Outputs");
+  await expect(noCopy).toBeVisible();
+  await addOutput(page, original);
+  await afterFile(fourth, () => contents(fourth)).toContain(original);
+  await expect(line).toHaveText("Fourth, saved");
+  expect(contents(third), "the show file from before stays").toBe(previous);
 });

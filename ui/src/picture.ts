@@ -43,6 +43,8 @@ export interface Picture {
   /** The name of the open show file. Null while the show has no file, and until the engine tells the file of a new show. */
   show_name?: string | null;
   recent_files?: string[];
+  /** The copies of the show file: the time of each in ms since 1970, the newest first. `failed` while the last saved state has no copy. Null as `show_name`, and when the engine keeps no copies. */
+  copies?: { times: number[]; failed: boolean } | null;
   /** The cue stacks that Play again starts, in the order of their starts. */
   play_again?: number[];
   library: Library;
@@ -504,6 +506,9 @@ const isText = (value: unknown): value is string => typeof value === "string";
 /** A number of the wire from 1, in 16 bits: a fixture, a light, a universe, a count. */
 const number16 = (value: unknown): value is number => positive(value) && value <= WORD;
 
+const isCopies = (value: unknown): value is NonNullable<Picture["copies"]> =>
+  isObject(value) && Array.isArray(value.times) && value.times.every(Number.isSafeInteger) && typeof value.failed === "boolean";
+
 const isLimits = (limits: unknown): boolean => limits === null || (isObject(limits) && unsigned(limits.min, WORD) && unsigned(limits.max, WORD));
 
 /** The options of a fixture: the Patch shows each, and the Programmer reads the home values and the limits. */
@@ -711,7 +716,7 @@ function readLights(picture: Picture, lights: unknown, whole: boolean): { lights
  * A bad part keeps the last good value and is unread. An output of `state` or `project` that is bad keeps the output before, at its number.
  * `restates` is true for a `Picture`: with no name in it, the show has no file. In a `Changed` reply no name is no new name, but a new show has not the name of the show before it.
  */
-function readOutputs(picture: Picture, body: Record<string, unknown>, restates: boolean): { parts: Pick<Picture, "show" | "show_id" | "show_name" | "recent_files" | "play_again" | "frame" | "adapters" | "ddp" | "audio_input" | "state" | "project">; unread: OutputPart[] } {
+function readOutputs(picture: Picture, body: Record<string, unknown>, restates: boolean): { parts: Pick<Picture, "show" | "show_id" | "show_name" | "recent_files" | "copies" | "play_again" | "frame" | "adapters" | "ddp" | "audio_input" | "state" | "project">; unread: OutputPart[] } {
   const unread = unreadOutputs(body);
   const whole = Object.fromEntries(OUTPUT_PARTS.map((part) => [part, unread.includes(part) ? picture[part] : body[part]])) as Pick<Picture, keyof typeof OUTPUT>;
   const kept = <T>(before: Array<T | null>, now: unknown[], each: (output: unknown) => boolean): Array<T | null> => now.map((output, at) => (each(output) ? (output as T | null) : (before[at] ?? null)));
@@ -719,13 +724,16 @@ function readOutputs(picture: Picture, body: Record<string, unknown>, restates: 
   const recent = Array.isArray(body.recent_files) && body.recent_files.every(isText) ? body.recent_files : picture.recent_files;
   const again = Array.isArray(body.play_again) && body.play_again.every(number16) ? body.play_again : picture.play_again;
   const id = typeof body.show_id === "number" && unsigned(body.show_id, 0xffff_ffff) ? body.show_id : picture.show_id;
-  const name = isText(body.show_name) ? body.show_name : restates || id !== picture.show_id ? null : picture.show_name;
+  const gone = restates || id !== picture.show_id;
+  const name = isText(body.show_name) ? body.show_name : gone ? null : picture.show_name;
+  const copies = isCopies(body.copies) ? body.copies : gone ? null : picture.copies;
   return {
     parts: {
       ...whole,
       ...((id !== undefined || "show_id" in body) && { show_id: id }),
       ...((name || "show_name" in body) && { show_name: name }),
       ...((recent || "recent_files" in body) && { recent_files: recent }),
+      ...((copies || "copies" in body) && { copies }),
       ...((again || "play_again" in body) && { play_again: again }),
       state: isState(state) ? { ...(state as StateRead), outputs: kept(picture.state.outputs, state.outputs, isOutput) } : picture.state,
       project: isProject(project) ? { ...(project as Pick<Project, "outputs">), outputs: kept(picture.project.outputs, project.outputs, isProjectOutput) } : picture.project,
@@ -763,6 +771,11 @@ export function showTrouble(show: ShowFile): string | undefined {
     case "NotSaved": return "Changes are unsaved.";
   }
 }
+
+const COPY_TIME = new Intl.DateTimeFormat("en-GB", { dateStyle: "medium", timeStyle: "medium" });
+
+/** The date and the time of a copy of the show, on the clock of this computer. */
+export const copyTime = (time: number): string => COPY_TIME.format(time);
 
 /** The line at the bottom of the desk: the name of the show file and its state, for example "Saturday, saved". `known` is false with no engine: then only the name. Empty until the engine tells the name of a new show. */
 export function showLine({ show, show_name }: Picture, known: boolean): string {

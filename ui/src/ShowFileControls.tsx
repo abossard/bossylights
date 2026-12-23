@@ -1,52 +1,71 @@
-import { createEffect, createSignal, For, on, onCleanup, Show } from "solid-js";
+import { createSignal, For, onCleanup, Show } from "solid-js";
 import type { Engine, SaveRequest } from "./engine";
 import type { ShowFile } from "./engine-api";
 import { Button } from "./kit/index";
 import { Unread } from "./PlaybackControls";
-import { nativeShowPath, saveError, showTrouble } from "./picture";
+import { copyTime, nativeShowPath, saveError, showTrouble, type Picture } from "./picture";
 
 /** This window can pick a local file for its own desktop engine. A browser names a file on its engine's machine. */
-type PickerWindow = Window & { __BOSSYLIGHTS_PICK_SHOW__?: (open: boolean) => Promise<string | null> };
-type Choice = "Open" | "New" | "Save as";
+type PickerWindow = Window & { __BOSSYLIGHTS_PICK_SHOW__?: (open: boolean, title: string) => Promise<string | null> };
+type Choice = "Open" | "New" | "Save as" | { copy: number };
 
 function request(choice: Choice, path: string): SaveRequest {
   switch (choice) {
     case "Open": return { OpenShow: { path } };
     case "New": return { NewShow: { path } };
     case "Save as": return { SaveShowAs: { path } };
+    default: return { RecoverCopy: { copy: choice.copy, path } };
   }
+}
+
+/** The words of the button that the choice comes from. */
+const words = (choice: Choice) => (typeof choice === "object" ? "Open copy" : choice);
+
+/** The words that tell the operator which copy opens: the newest copy moves all others of the list by one place. */
+const copyWords = (time: number) => `New file for the copy of ${copyTime(time)}`;
+
+/** The title of the file chooser of the app. */
+function title(choice: Choice): string {
+  if (typeof choice === "object") return copyWords(choice.copy);
+  return choice === "Open" ? "Open a show file" : "Save a new show file";
 }
 
 const fileName = (path: string) => path.split(/[\\/]/).at(-1) ?? path;
 
-function ConnectedShowFile(props: { show: ShowFile; save: Engine["save"]; recent: string[] }) {
+function ConnectedShowFile(props: { show: ShowFile; save: Engine["save"]; recent: string[]; copies: Picture["copies"] }) {
   const trouble = () => showTrouble(props.show);
   const [activity, setActivity] = createSignal<"ready" | "picking" | "saving" | "opening">("ready");
   const [choice, setChoice] = createSignal<Choice>("Save as");
   const [path, setPath] = createSignal<string>(); // defined while the browser file form is open
-  const [error, setError] = createSignal<string>();
+  const [refusal, setRefusal] = createSignal<{ reason?: string; of?: SaveRequest }>({});
+  /** The reason of the last refusal. An autosave after a failed Retry save can recover without another press here. */
+  const reason = () => (refusal().of === "RetrySave" && props.show === "Kept" ? undefined : refusal().reason);
   const busy = () => ({ ready: undefined, picking: "Choosing a file…", saving: "Saving…", opening: "Opening…" })[activity()];
-  // Autosave after a later edit can recover without another press here.
-  createEffect(on(() => props.show === "Kept", (kept) => { if (kept) setError(undefined); }, { defer: true }));
   // A chooser can outlive its socket. Its result belongs to the engine that opened it.
   let connected = true;
   onCleanup(() => { connected = false; });
 
+  /** Whether the chosen copy is no longer in the list. Then another name does not help, and the operator chooses again. */
+  const copyGone = () => {
+    const chosen = choice();
+    return typeof chosen === "object" && !props.copies?.times.includes(chosen.copy);
+  };
+
   async function save(request: SaveRequest) {
     if (!connected || activity() !== "ready") return;
-    setActivity(typeof request === "object" && "OpenShow" in request ? "opening" : "saving");
-    setError(undefined);
+    setActivity(typeof request === "object" && ("OpenShow" in request || "RecoverCopy" in request) ? "opening" : "saving");
+    setRefusal({});
     const reply = await props.save(request);
     if (!connected) return;
     setActivity("ready");
-    setError(saveError(reply));
-    if (reply === "Accepted") setPath(undefined);
+    setRefusal({ reason: saveError(reply), of: request });
+    if (reply === "Accepted" || copyGone()) setPath(undefined);
   }
 
   async function choose(action: Choice) {
     if (activity() !== "ready") return;
     setChoice(action);
-    setError(undefined);
+    setRefusal({});
     const picker = (window as PickerWindow).__BOSSYLIGHTS_PICK_SHOW__;
     if (!picker || new URLSearchParams(location.search).has("engine")) {
       setPath("");
@@ -55,10 +74,10 @@ function ConnectedShowFile(props: { show: ShowFile; save: Engine["save"]; recent
     setActivity("picking");
     let selected: string | null;
     try {
-      selected = await picker(action === "Open");
+      selected = await picker(action === "Open", title(action));
     } catch {
       if (connected) {
-        setError(`Could not open the file chooser. Try ${action} again.`);
+        setRefusal({ reason: `Could not open the file chooser. Try ${words(action)} again.` });
         setActivity("ready");
       }
       return;
@@ -68,9 +87,16 @@ function ConnectedShowFile(props: { show: ShowFile; save: Engine["save"]; recent
     if (selected !== null) await save(request(action, action === "Open" ? selected : nativeShowPath(selected)));
   }
 
+  const field = () => {
+    const chosen = choice();
+    if (typeof chosen === "object") return copyWords(chosen.copy);
+    return chosen === "Save as" ? "New file on the engine" : "Show file";
+  };
+  const submitted = () => (choice() === "Save as" ? "Save here" : words(choice()));
+
   function cancel() {
     setPath(undefined);
-    setError(undefined);
+    setRefusal({});
   }
 
   function submit(event: SubmitEvent) {
@@ -102,20 +128,22 @@ function ConnectedShowFile(props: { show: ShowFile; save: Engine["save"]; recent
           }
         }}>
           <label class="k-field" for="show-file-path">
-            <span class="k-field-label">{choice() === "Save as" ? "New file on the engine" : "Show file"}</span>
+            <span class="k-field-label">{field()}</span>
             <input id="show-file-path" class="k-input" type="text" required autofocus
               aria-describedby="show-file-hint" value={path() ?? ""} disabled={!!busy()}
-              onInput={(event) => { setPath(event.currentTarget.value); setError(undefined); }} />
+              onInput={(event) => { setPath(event.currentTarget.value); setRefusal({}); }} />
           </label>
           <small class="label" id="show-file-hint">Enter a full path ending in .bossylights.</small>
           <div class="save-actions">
             <button type="submit" class="k-btn is-filled" data-kind="action" data-colour="plain" disabled={!!busy()}>
-              {busy() ?? (choice() === "Save as" ? "Save here" : choice())}
+              {busy() ?? submitted()}
             </button>
             <Button label="Cancel" off={busy()} onPress={cancel} />
           </div>
         </form>
       </Show>
+      <Show when={reason()}>{(text) => <p class="refusal" role="alert">{text()}</p>}</Show>
+      <Show when={props.copies?.failed && props.show === "Kept"}><p class="refusal" role="alert">Could not write a copy of the show. The show file is saved.</p></Show>
       <Show when={path() === undefined && props.recent.length > 0}>
         <div role="group" aria-label="Recent files" class="save-actions recent-files">
           <span class="label">Recent files</span>
@@ -126,7 +154,12 @@ function ConnectedShowFile(props: { show: ShowFile; save: Engine["save"]; recent
           }}</For>
         </div>
       </Show>
-      <Show when={error()}>{(reason) => <p class="refusal" role="alert">{reason()}</p>}</Show>
+      <Show when={path() === undefined && props.copies?.times.length}>
+        <div role="group" aria-label="Copies" class="save-actions recent-files">
+          <span class="label">Copies</span>
+          <For each={props.copies?.times}>{(time) => <Button label={copyTime(time)} off={busy()} onPress={() => void choose({ copy: time })} />}</For>
+        </div>
+      </Show>
     </>
   );
 }
@@ -136,7 +169,7 @@ export function ShowFileControls(props: { engine: Engine }) {
     <section class="show-file" aria-label="Show file">
       <Show when={props.engine.picture()?.show_name}>{(name) => <p class="open-show" data-testid="open-show">{name()}</p>}</Show>
       <Show when={props.engine.ready() && props.engine.picture()?.show} fallback={<p class="save-status" role="status">Save status unknown</p>}>
-        {(show) => <ConnectedShowFile show={show()} save={props.engine.save} recent={props.engine.picture()?.recent_files ?? []} />}
+        {(show) => <ConnectedShowFile show={show()} save={props.engine.save} recent={props.engine.picture()?.recent_files ?? []} copies={props.engine.picture()?.copies} />}
       </Show>
       <Unread engine={props.engine} place="Show file" />
     </section>
