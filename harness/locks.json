@@ -281,6 +281,7 @@
   "e2e/workflows/product-files.spec.ts": "78d0689a2b5e29d65f8f5a08c930d3304eac22ee0086b35ed5d06d7468c3cbce",
   "e2e/workflows/refer-share.spec.ts": "cb24eac3fc0faa1bdb1374b3661a6640c6e58f23f52b0859e4f9bd71db0b0882",
   "e2e/workflows/rig-variants.spec.ts": "5f8ae40a6bd6e928d2dcdcb237f1cf0d505e9a6eb56b231d961c5125a29c3669",
+  "e2e/workflows/search-all.spec.ts": "ce6354e51ff14e043a79baf795d605828eb2b61ce2025e191419d802f006c079",
   "e2e/workflows/show-file.spec.ts": "3ca16d0572e9eb9e2b577e6678d10154a30b848dd8a0b6801dc2e502227caeae",
   "e2e/workflows/solo-release.spec.ts": "73f3fb6c1288ff0031b553851dc8dfe3c0f6af6d936059b7fbb68926f7ad3d6a",
   "e2e/workflows/song-add-folder.spec.ts": "d526ffb160c5bebbfd485f3a2463b75bb2afdad6449385142ac7b9c87d7fdcd2",

@@ -769,6 +769,39 @@ main[data-edge="danger"]::after {
   overflow-wrap: anywhere;
 }
 
+/* Search all: a box over the screen. It has no backdrop, so Blackout stays usable. */
+.search-all {
+  position: fixed;
+  z-index: 15;
+  inset-block-start: calc(var(--target) * 2);
+  inset-inline: 0;
+  margin-inline: auto;
+  width: min(40rem, calc(100vw - 2 * var(--sp-3)));
+  max-height: 60vh;
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-2);
+  padding: var(--sp-3);
+  background: var(--s1);
+  border: var(--rule) solid var(--paper);
+  text-align: start;
+  overflow-wrap: anywhere;
+}
+
+.search-all p {
+  margin: 0;
+}
+
+.search-all ul {
+  min-height: 0;
+  overflow-y: auto;
+}
+
+.search-all .k-field,
+.search-all .k-item {
+  width: 100%;
+}
+
 .save-summary,
 .save-actions {
   display: flex;

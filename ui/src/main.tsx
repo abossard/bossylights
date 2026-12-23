@@ -11,6 +11,7 @@ import { Running } from "./Running";
 import { blackoutOn, PlaybackControls, Unread } from "./PlaybackControls";
 import { NONE, Programmer } from "./Programmer";
 import { ShowFileControls } from "./ShowFileControls";
+import { SearchAll } from "./SearchAll";
 import { SongList } from "./SongList";
 import { createStay, type Place, type Stay } from "./stay";
 import type { Address } from "./connection";
@@ -395,6 +396,7 @@ function createDesk(engine: Engine, before: Omit<Place, "show_id"> | undefined, 
             </Portal>
           )}
         </Show>
+        <SearchAll engine={engine} show={() => press("Song")} />
       </div>
     ),
     buttons: <ShowButtons engine={engine} names={store.names} layout={layout[0]} show={press} changed={changedOf(edited(), held())} add={store.add} selection={[selection, setSelection]} fade={fade[0]()} />,

@@ -15,7 +15,7 @@ function folderError(reply: Reply | undefined): string | undefined {
 }
 
 /** Why the engine did not open the song: a text, or `undefined` when it did. */
-function openError(reply: Reply | undefined): string | undefined {
+export function openError(reply: Reply | undefined): string | undefined {
   if (reply === "Accepted") return undefined;
   return reply === undefined ? "The engine disconnected before answering." : "The engine did not open the song. Try again.";
 }
@@ -58,7 +58,7 @@ const BEATS_IN_BAR = 4;
  * The beat grid of a song: the one that the operator selects, and with no selection the first that is not `null` in the order VirtualDJ, the analysis, the BPM tag
  * (SONG-GRID-SHAPE, A 187). The selection comes with PHASE-GRID. `undefined` while the song has no beat grid.
  */
-function gridOf(song: Song) {
+export function gridOf(song: Song) {
   return song.grids.virtualdj ?? song.grids.analysis ?? song.grids.tag ?? undefined;
 }
 

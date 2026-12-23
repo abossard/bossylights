@@ -8,6 +8,7 @@ Product terms only. A term is here when the operator sees it in the UI. Each ter
 | Active cue | The cue that a running cue stack with cue timing plays now. Execute shows it with its note. | none |
 | Add folder | The button of the Song list that adds each audio file of a folder. A file that has the same audio as a song of the Song list is not added again. | none |
 | Address | The first channel of a fixture in its universe. | Address |
+| Analysis | The lamp of a song in Search all. It is lit when the song has a beat grid from the analysis. Else it says No analysis. | none |
 | Arrange | The tool that changes the layout that shows: press Arrange, then a view or a free cell. Each view stays live and the output continues. | none |
 | Attribute | One kind of control on a fixture: intensity, colour, position, beam or gobo. | Channel type |
 | Audio hash | The code that the engine makes from the audio of a song file. Two files with the same audio have the same audio hash. The engine counts the time of each audio hash that it makes in the Load. A file that the engine knows adds no count. | none |
@@ -136,6 +137,7 @@ Product terms only. A term is here when the operator sees it in the UI. Each ter
 | RGBW | Pixels with 4 channels each: red, green, blue and white. | RGBW |
 | Running | The list of all cue stacks that play now, or that wait for their beat or their bar. | none |
 | Saved | In the line at the bottom of the desk, the state of a show file that the desk keeps. The desk saves each change by itself. | none |
+| Search all | The search box over the screen. Press Shift 2 times to open it and type parts of a song title. Enter opens the selected song in the layout Song. Escape or a press outside the box closes it. | none |
 | Show file | The file that holds one show: patch, cues, cue stacks, Execute and outputs. | Workspace |
 | Show the desk again | The only button on the page after the desk stopped again after each start. A press loads the desk one time. This does not stop the output. | none |
 | Show view again | The button in a view that stopped by a fault. A press shows the view again. The other views and the output work all the time. | none |

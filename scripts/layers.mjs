@@ -55,6 +55,7 @@ export const UI_FILES = {
   "main.tsx": "view",
   "ShowFileControls.tsx": "view",
   "SongList.tsx": "view",
+  "SearchAll.tsx": "view", // the search box over the screen, in each view (SEARCH-ALL)
   "PlaybackControls.tsx": "view", // the live controls use the gestures of the kit
   "Patch.tsx": "view",
   "Programmer.tsx": "view",
