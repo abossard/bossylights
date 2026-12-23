@@ -27,3 +27,5 @@ Extend `e2e/workflows/cue-record.spec.ts`. Run a cue that has only a dimmer, set
 Each Remove needs a second press, and the first press says how many cues use it. A cue that uses a removed group or palette keeps the values that it had, so that no light changes. A new name changes each place that shows it, and no DMX value. The show file keeps all of it.
 
 Extend `e2e/workflows/palettes.spec.ts` and `masters.spec.ts`. Remove a palette that a running cue uses: the DMX values stay, also after a new start, save and open. Rename a group: its cues and its group master work as before.
+
+The tests of the 4 parts are written and red: the tag `programmer-rest-tests` (commit 05881a27), and as a patch in `harness/out/packages/PROGRAMMER-REST-tests.patch`. PROGRAMMER-LAYOUT is on `main`. (2026-12-23)
