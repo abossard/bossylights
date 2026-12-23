@@ -13,9 +13,15 @@ const east = -start.getTimezoneOffset();
 const folder = traceFolder(process.env, process.platform, homedir());
 const file = join(folder, fileName(start, east));
 
+/** Writes `text` at the end of the file. A program that started the trace with a channel hears it: on macOS, the watch of a folder can lose a change. */
+function append(text) {
+  appendFileSync(file, text);
+  process.send?.("written");
+}
+
 mkdirSync(folder, { recursive: true });
 console.log(`trace: ${file}`);
-appendFileSync(file, `${stamp(start, east)} frame=- ${NOTE}\n`);
+append(`${stamp(start, east)} frame=- ${NOTE}\n`);
 
 let state = begin(engine, utcOffset(east));
 let socket = null;
@@ -29,7 +35,7 @@ function feed(event) {
 }
 
 function failed(error) {
-  appendFileSync(file, `${stamp(new Date(), east)} frame=- end the trace failed: ${error}\n`);
+  append(`${stamp(new Date(), east)} frame=- end the trace failed: ${error}\n`);
   process.exit(1);
 }
 
@@ -48,7 +54,7 @@ function handle(event) {
   const now = new Date();
   const result = step(state, event, stamp(now, -now.getTimezoneOffset()));
   state = result.state;
-  if (result.lines.length > 0) appendFileSync(file, result.lines.map((line) => `${line}\n`).join(""));
+  if (result.lines.length > 0) append(result.lines.map((line) => `${line}\n`).join(""));
   if (result.act === "subscribe") socket.send(JSON.stringify("Subscribe"));
   if (result.act?.exit !== undefined) {
     if (socket) socket.onclose = socket.onerror = socket.onmessage = null;

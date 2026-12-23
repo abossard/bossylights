@@ -19,7 +19,7 @@ async function timed<T>(times: Record<string, number>, part: string, run: () => 
  */
 export default async function setup() {
   const times: Record<string, number> = {};
-  process.env.E2E_PROGRAMS = JSON.stringify(await timed(times, "build", () => cargoBuild(["-q", "-p", "shell", "-p", "engine-server"])));
+  process.env.E2E_PROGRAMS = JSON.stringify(await timed(times, "build", () => cargoBuild(["-q", "--profile", "browser-tests", "-p", "shell", "-p", "engine-server"])));
   const browser = await timed(times, "browser", () => chromium.launch());
   const page = await browser.newPage();
   page.setDefaultTimeout(0);
