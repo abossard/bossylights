@@ -52,7 +52,7 @@ A new decision for a feature goes into the topic file of its item. A new standin
 - The desk does the QLC+ jobs with a better model where one exists. (Q3)
 - No import of QLC+ workspaces. (Q4)
 - Version 1 runs on a macOS laptop. (Q5)
-- The acceptance test of version 1 is one full night that the owner busks by hand. Recording and the timeline are in version 1 (owner answer orch19-t1, 2026-12-19). Autopilot is version 2. (Q6, Q41, follow-up)
+- The goal is to finish every item in the plan. No night, no first version and no other event orders the plan or closes it. The order is only technical: what other items wait for, and what is cheapest to build together. Autopilot is not in the plan. (owner, 2026-12-23: "Forget the night concept", "we want to finaih and do all"; Q41)
 - The plan builds every intended feature, in its order. The item NIGHT-V1 is removed. (owner, 2026-12-22: "lets just build all intended features", "remove NIGHT-V1, we want to build everything that in the PLAN")
 - The largest rig has up to 8 universes, with pixel strips. (Q7)
 - One operator, plus one remote control later. No work on the code for many windows. (Q48)

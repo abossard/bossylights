@@ -2,9 +2,9 @@
 
 A lighting desk for a working operator in small clubs, on mobile rigs and at DJ sets. In function it is a clone of QLC+, with better operation.
 
-## Version 1
+## The goal
 
-Version 1 is complete when the owner busks one full night by hand on the garage rig, with no fault.
+Bossylights is complete when every item in `plan/` is built. (owner, 2026-12-23)
 
 The operator can do this, in one desktop app on macOS:
 
@@ -19,12 +19,12 @@ The operator can do this, in one desktop app on macOS:
 9. Open, save and recover the show file.
 10. Record what you busk, and play it on a timeline.
 
-## Directly after version 1
+## Songs
 
 - SONG mode: the list of the songs that the desk knows, play a song with its show, and follow the song that VirtualDJ plays.
 - Mix the light shows of 2 songs: a cue stack for each song, and the crossfader of the DJ software sets the level of each show.
 
-## Not in version 1
+## Not in the plan
 
 - Autopilot.
 - Laser output, Art-Net and sACN.

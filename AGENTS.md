@@ -1,10 +1,10 @@
 # Bossylights
 
-A live lighting desk for clubs, mobile rigs and DJ sets: one Rust engine in `crates/`, one UI in `ui/`. The engine owns the lighting rules and keeps sending DMX when the UI fails. Version 1 is done when the owner runs a full night by hand on the garage rig without a fault, so judge each change by what the operator can do with it.
+A live lighting desk for clubs, mobile rigs and DJ sets: one Rust engine in `crates/`, one UI in `ui/`. The engine owns the lighting rules and keeps sending DMX when the UI fails. The goal is to build every item in `plan/`. Judge each change by what the operator can do with it.
 
 Read only what the task needs:
 
-- `PRODUCT.md`: the scope of version 1.
+- `PRODUCT.md`: the scope.
 - `GLOSSARY.md`: the words of the UI, and the words that must not be in it. Read it before you change UI text. Add a new term there first.
 - `DECISIONS.md` and `decisions/`: the reason for each rule. Look up the marks that your task names, such as (Q 50).
 - `plan/`: one folder for each item. `node harness/run.mjs plan-index` prints the index.
