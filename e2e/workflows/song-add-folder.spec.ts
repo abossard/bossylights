@@ -1,15 +1,15 @@
 import { expect, GARAGE, test, type Clock } from "../engine";
 import type { Page } from "@playwright/test";
 import { createSocket } from "node:dgram";
-import { copyFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
-import { join, resolve } from "node:path";
+import { copyFileSync, existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { dirname, join, resolve } from "node:path";
 import { isDeepStrictEqual } from "node:util";
 import type { Request } from "../../ui/src/engine-api.ts";
 import { query, request, send, sent } from "../api";
 import { timeOf } from "../checks";
 import type { Frame } from "../frames";
 import { barOf, checkLayout, programmerOf, useLayout } from "../layout";
-import { afterEngine, afterFile, afterPicture } from "../settled";
+import { afterEngine, afterFile, afterPicture, settled } from "../settled";
 
 // SONG-ADD-FOLDER (owner, 2026-12-17; FSM.md Q1; AUDIO-HASH): the operator opens the layout Song (SONG mode) and sees the Song list.
 // Add folder adds each audio file of a folder. A file that has the same audio hash as a song of the list is not added again.
@@ -1173,4 +1173,473 @@ test("The operator opens the layout Song and sees the Song list. A folder adds e
   } finally {
     udp.close();
   }
+});
+
+// SONG-DATA (owner, 2026-12-23; harness/out/waves/PLAN.md): the desk makes no song analysis. It reads the analysis of the song and the corrections of Musicky and of
+// Bossylights from the folder of its flag `--song-data`, again after each change, and it writes nothing there. The test has its own folder.
+// Each item of the Song list has a strip (role "img") with one span for each phase, whose word is in `data-word`. Open song has the group "Phases" with one text for each phase.
+// The grid of the song data counts for Bar . Beat. The desk takes 12 ms off the beats of the analysis.
+
+/** The audio hash of Purple Hat (`crates/song-fingerprint/tests/audio_hash.rs`, the same as `audioHash` of Musicky). */
+const PURPLE_HASH = "7c6bb9dba129cd05698a70d600d8cb02fc2c45ae28458cbab12536f5267005fc";
+
+/** Writes a file new beside its place and renames it there, as each program that writes the song data does. */
+function writeNew(path: string, text: string) {
+  mkdirSync(dirname(path), { recursive: true });
+  writeFileSync(`${path}.new`, text);
+  renameSync(`${path}.new`, path);
+}
+
+/** An analysis of a song of `length` seconds (`qlcplus-edm-final/3`): bar 1 at 1 s after the 12 ms, a bar of 2 s, Intro in bar 1, Drop in bar 2, Breakdown from bar 3 to the end. */
+function analysisOf(length: number, schema = "qlcplus-edm-final/3") {
+  const bars = Math.floor((length - 1) / 2);
+  const section = (label: string, start_bar: number, end_bar: number, confidence: number) => ({ label, start_bar, end_bar, start: 1.012 + 2 * start_bar, end: 1.012 + 2 * end_bar, confidence });
+  return JSON.stringify({
+    schema,
+    grid: { bpm: 120, period: 0.5, beats_per_bar: 4, first_downbeat: 1.012, confidence: 93 },
+    sections: [section("intro", 0, 1, 91), section("drop", 1, 2, 50), section("breakdown", 2, bars, 88)],
+    events: [],
+    bars: { energy: Array.from({ length: bars }, () => 0.5) },
+  });
+}
+
+/** The corrections of `program` for Purple Hat: the part from 3 s to 5 s as `label`, and a grid when `first_downbeat` is given. */
+const correctionsOf = (program: "musicky" | "bossylights", label: string, first_downbeat?: number) =>
+  JSON.stringify({
+    schema: "song-corrections/1",
+    program,
+    saved: "2026-12-23T07:31:00.000Z",
+    song: { id: "0000000000000001", audio: PURPLE_HASH },
+    ...(first_downbeat === undefined ? {} : { grid: { bpm: 120, period: 0.5, first_downbeat } }),
+    sections: [{ start: 3, end: 5, label }],
+  });
+
+/** What the picture holds as the song data of the song at `at` of the Song list: "None", "NewForm", "Unread", or `Read` with its phases. */
+type SongData = string | { Read: { phases: unknown[] } };
+const dataIn = (picture: unknown, at: number) => (picture as { songs: { data?: SongData }[] }).songs[at].data;
+const phaseCountIn = (picture: unknown, at: number) => {
+  const data = dataIn(picture, at);
+  return typeof data === "object" ? data.Read.phases.length : data;
+};
+
+/** How many times the engine has read the song data: `load.song_data` counts each reading, also one that changes no song of the Song list. */
+const readingsIn = (picture: unknown) => summaryOf((picture as { load: { song_data?: unknown } }).load.song_data, "load.song_data")?.count ?? 0;
+
+/** Where the operator presses in the layout Song, below the button Add folder at its top: Play, Pause, PERFORM and the field Jump of the open song, then each song of the Song list. */
+async function pressPlacesOf(page: Page) {
+  const [top, ...places] = await Promise.all(
+    [
+      songListOf(page).getByRole("button", { name: "Add folder", exact: true }),
+      ...["Play", "Pause", "PERFORM"].map((name) => openSongOf(page).getByRole("button", { name, exact: true })),
+      openSongOf(page).getByRole("textbox", { name: "Jump", exact: true }),
+      ...TAG_TITLES.map((_, at) => songsOf(page).nth(at)),
+    ].map(async (control) => (await control.boundingBox())!.y),
+  );
+  return places.map((place) => place - top);
+}
+
+/**
+ * The sound of the page (SONG-PLAY-AUDIO): the `audio` of the part Open song. It has no controls, so the operator only hears it. Its place is a time of the browser: the test
+ * compares it with the Playhead or with the place before it, and never with a number.
+ */
+const soundOf = (page: Page) => page.locator("audio");
+
+/**
+ * The operator hears the song at a place from `from` to before `to`, in ms: the sound is not paused, not silent, and its place goes up from one event `timeupdate` to the next.
+ * In virtual time the Playhead stands while the sound runs, so the page can set the sound back to the Playhead between 2 events.
+ */
+async function hearsSong(page: Page, where: string, from: number, to = Infinity) {
+  for (const [property, value] of [["paused", false], ["muted", false], ["volume", 1]] as const) await expect(soundOf(page), `${where}, the page plays the sound`).toHaveJSProperty(property, value);
+  await soundOf(page).evaluate(
+    (audio: HTMLAudioElement, [from, to]) =>
+      new Promise<void>((done, fail) => {
+        let before = Infinity;
+        const failed = () => fail(new Error(`the sound failed: ${audio.error?.message}`));
+        const read = () => {
+          const place = Math.round(audio.currentTime * 1000);
+          if (!audio.paused && place >= from && place < to && place > before) {
+            audio.removeEventListener("timeupdate", read);
+            audio.removeEventListener("error", failed);
+            done();
+          }
+          before = place;
+        };
+        if (audio.error) return failed();
+        audio.addEventListener("error", failed);
+        audio.addEventListener("timeupdate", read);
+      }),
+    [from, to] as const,
+  );
+}
+
+/** The time that `speedAt` runs the Playhead, in whole ms: one frame, or two. */
+const STEP = Math.ceil(PERIOD);
+
+/**
+ * The speed of the sound after the Playhead ran for `STEP`, when the sound is then `ahead` ms after the Playhead, or before it with a value below 0. The sound itself runs in the time of
+ * the browser, so the page reads its place from the test here. The page can only read this place: a step to the Playhead is a fault of the page.
+ */
+async function speedAt(page: Page, engine: string, clock: Clock, ahead: number) {
+  const place = (await playheadAt(engine)) + STEP + ahead;
+  await soundOf(page).evaluate((audio: HTMLAudioElement, seconds) => void Object.defineProperty(audio, "currentTime", { configurable: true, get: () => seconds }), place / 1000);
+  await clock.advance(STEP);
+  await settled(page);
+  return soundOf(page).evaluate((audio: HTMLAudioElement) => audio.playbackRate);
+}
+
+/** The operator hears nothing, and the sound of the page holds at the Playhead of the engine. */
+async function soundHolds(page: Page, engine: string, where: string) {
+  await expect(soundOf(page), `${where}, the page plays no sound`).toHaveJSProperty("paused", true);
+  await expect(soundOf(page), `${where}, the sound holds at the Playhead`).toHaveJSProperty("currentTime", (await playheadAt(engine)) / 1000);
+}
+
+const stripOf = (page: Page, at: number) => songsOf(page).nth(at).getByRole("img");
+const wordsOf = (page: Page, at: number) => stripOf(page, at).locator("span").evaluateAll((spans) => spans.map((span) => span.getAttribute("data-word")));
+const phasesOf = (page: Page) => openSongOf(page).getByRole("group", { name: "Phases", exact: true }).locator("span");
+const NEW_FORM = "No phases. The song data has a new form. Update Bossylights.";
+const UNREAD = "No phases. The desk cannot read the song data.";
+
+// SONG-PLAY-AUDIO (owner answer orch19-p11, 2026-12-19): while PERFORM is off, Play also plays the file of the open song, so the operator edits by ear. The page plays it, from
+// `GET /song/<audio hash>` of the engine, with one `audio` that stays in each layout. The Playhead of the engine leads. Only the page whose press on Play started the Playhead sounds, until the Playhead holds.
+
+/** The reason in the Song list when the page cannot play the file of the open song. */
+const NO_SOUND = "The desk cannot play the file of the song, so you hear no sound.";
+
+test.describe("the song data", () => {
+  test.use({
+    songData: async ({}, use, testInfo) => use(testInfo.outputPath("support")),
+    show: async ({}, use, testInfo) => {
+      const show = testInfo.outputPath("garage.bossylights");
+      writeFileSync(show, JSON.stringify({ ...JSON.parse(readFileSync(GARAGE, "utf8")), song_shows: [songShowOf(PURPLE_HASH)] }));
+      await use(show);
+    },
+  });
+
+  test("@SONG-DATA The operator sees the phases of a song, or 'No phases' with the reason. A file that a program writes shows with no reload, and the beat grid of the song data gives Bar . Beat", async ({ engine, page, clock, network, songData }, testInfo) => {
+    test.slow();
+    const support = songData!;
+    const analysisFolder = join(support, "QLC+", "edm-analysis");
+    const correction = (program: string) => join(support, "Musicky", "corrections", "0000000000000001", `${program}.json`);
+    const folder = testInfo.outputPath("songs");
+    const elsewhere = testInfo.outputPath("elsewhere");
+    mkdirSync(folder, { recursive: true });
+    mkdirSync(elsewhere, { recursive: true });
+    for (const name of [PURPLE_HAT, COLA, DEEP_CONTROL]) copyFileSync(join(MUSIC, name), join(folder, name));
+    // A file with the name of Deep Control and the audio of Cola.
+    copyFileSync(join(MUSIC, COLA), join(elsewhere, DEEP_CONTROL));
+
+    const device = await network.plug("Strip");
+    expect(await send(engine, { SetOutput: { output: OUTPUT, kind: { Ddp: { address: device.address, color: "Rgbw" } }, universes: { first: 1, count: 1 }, rate: "60" } })).toBe("Accepted");
+    await openSongs(page, engine);
+    await addFolder(engine, folder);
+    await expect(songsOf(page)).toHaveCount(3);
+    const songs = (await query(engine)).songs as unknown as { title: string; hash: string; length: number }[];
+    const [purple, cola, deep] = TAG_TITLES.map((title) => songs.findIndex((song) => song.title === title));
+    expect(songs[purple].hash, "the audio hash of Purple Hat").toBe(PURPLE_HASH);
+    await songsOf(page).nth(purple).click();
+
+    // Before the files: no song has phases.
+    for (const at of [purple, cola, deep]) await expect(stripOf(page, at)).toHaveAccessibleName("No phases");
+    await expect(openSongOf(page).getByText("No phases", { exact: true })).toBeVisible();
+    const places = await pressPlacesOf(page);
+
+    // The analysis of the 3 songs comes. The index names Purple Hat and Cola in another folder than the Song list has them, and Deep Control as a file with other audio.
+    const entries = [
+      { id: "0000000000000001", at: purple, path: join(MUSIC, PURPLE_HAT) },
+      { id: "0000000000000002", at: cola, path: join(MUSIC, COLA) },
+      { id: "0000000000000003", at: deep, path: join(elsewhere, DEEP_CONTROL) },
+    ];
+    for (const { id, at } of entries) writeNew(join(analysisFolder, "final", `${id}.json`), analysisOf(songs[at].length / 1000, id.endsWith("2") ? "qlcplus-edm-final/4" : undefined));
+    writeNew(join(analysisFolder, "index.json"), JSON.stringify(Object.fromEntries(entries.map(({ id, at, path }) => [id, { path, title: songs[at].title, duration: songs[at].length / 1000 }]))));
+    await afterPicture(engine, (picture) => [phaseCountIn(picture, purple), phaseCountIn(picture, cola), phaseCountIn(picture, deep)]).toEqual([3, "NewForm", "None"]);
+    const { song_data } = (await query(engine)).load as unknown as { song_data?: unknown };
+    expect(summaryOf(song_data, "load.song_data"), "the engine reports the load of its reading of the song data").not.toBeNull();
+
+    await expect(stripOf(page, purple).locator("span")).toHaveCount(3);
+    expect(await wordsOf(page, purple)).toEqual(["Intro", "Drop", "Breakdown"]);
+    const [intro, drop] = await stripOf(page, purple).locator("span").evaluateAll((spans) => spans.map((span) => Number(getComputedStyle(span).flexGrow)));
+    expect(intro / drop, "each part of the strip is as long as its phase: the Intro is 3 s from the start of the song, the Drop 2 s").toBeCloseTo(1.5, 1);
+    const fromAnalysis = ["Intro, bar 1, confidence 91 %", "Drop, bar 2, confidence unknown", "Breakdown, bar 3, confidence 88 %"];
+    await expect(phasesOf(page)).toHaveText(fromAnalysis);
+    await expect(stripOf(page, cola)).toHaveAccessibleName(NEW_FORM);
+    await expect(stripOf(page, deep)).toHaveAccessibleName("No phases");
+    expect(await pressPlacesOf(page), "the phases come, and nothing that the operator presses moves").toEqual(places);
+    expect((await readSongs(page)).map(({ title }) => title), "a list item still reads its title, then its length").toEqual(songs.map(({ title }) => title));
+
+    // Search all says the same as the Song list about each song, and its Tempo comes from the grid of the song data.
+    await page.keyboard.press("Shift");
+    await page.keyboard.press("Shift");
+    await page.keyboard.type("mix");
+    const found = page.getByRole("dialog", { name: "Search all", exact: true }).getByRole("listitem");
+    await expect(found.locator(".k-label")).toHaveText(songs.map(({ title }) => title));
+    for (const at of [purple, cola, deep]) await expect(found.nth(at).getByRole("img")).toHaveAccessibleName((await stripOf(page, at).getAttribute("aria-label"))!);
+    await expect(found.nth(purple).locator(".k-status"), "the Tempo of the song data").toHaveText("Tempo120");
+    await page.keyboard.press("Escape");
+
+    // Bar . Beat from the grid of the analysis. A cue at the time of bar 2 gives its DMX values when Bar . Beat reads 2.1.
+    // The show of the song plays from the first press on Play (A 168).
+    await pressTransport(page, "Play");
+    await pressTransport(page, "Pause");
+    await jumpTo(page, BETWEEN_1_AND_2);
+    await expect(barBeatOf(page)).toHaveText("1.3");
+    await afterEngine(() => litAt(engine), { message: "Cue 1 at 0:02" }).toEqual(CUE_1.lit);
+    await pressTransport(page, "Play");
+    await clock.advance(CUE_2.time - BETWEEN_1_AND_2);
+    await pressTransport(page, "Pause");
+    await expect(barBeatOf(page)).toHaveText("2.1");
+    await afterEngine(() => litAt(engine), { message: "Cue 2 at bar 2" }).toEqual(CUE_2.lit);
+    // Exactly at the time of bar 2: without the 12 ms it reads 1.4.
+    await jumpTo(page, CUE_2.time);
+    await afterEngine(() => playheadAt(engine)).toBe(CUE_2.time);
+    await expect(barBeatOf(page)).toHaveText("2.1");
+
+    // A correction in the middle of a phase makes 3 phases of it, and nothing that the operator presses moves.
+    const held = await pressPlacesOf(page);
+    writeNew(correction("musicky"), correctionsOf("musicky", "buildup").replace('"start":3,"end":5', '"start":9,"end":11'));
+    await expect(phasesOf(page)).toHaveText([...fromAnalysis, "Buildup, bar 5, corrected in Musicky", "Breakdown, bar 6"]);
+    expect(await pressPlacesOf(page), "a correction comes, and nothing that the operator presses moves").toEqual(held);
+
+    // Musicky corrects the part and the grid. Bossylights then corrects the same part, and it comes before Musicky.
+    writeNew(correction("musicky"), correctionsOf("musicky", "buildup", 1.5));
+    await expect(phasesOf(page)).toHaveText([fromAnalysis[0], "Buildup, bar 2, corrected in Musicky", fromAnalysis[2]]);
+    expect(await wordsOf(page, purple)).toEqual(["Intro", "Buildup", "Breakdown"]);
+    await expect(barBeatOf(page)).toHaveText("1.4");
+    expect(await litAt(engine), "another grid changes no output").toEqual(CUE_2.lit);
+    writeNew(correction("bossylights"), correctionsOf("bossylights", "outro"));
+    await expect(phasesOf(page)).toHaveText([fromAnalysis[0], "Outro, bar 2, corrected in Bossylights", fromAnalysis[2]]);
+    await expect(barBeatOf(page)).toHaveText("1.4");
+    rmSync(correction("bossylights"));
+    rmSync(correction("musicky"));
+    await expect(phasesOf(page)).toHaveText(fromAnalysis);
+    await expect(barBeatOf(page)).toHaveText("2.1");
+
+    // Corrections in a new form, then corrections that are not JSON: the phases of the analysis stay, and Open song says why it does not show the corrections.
+    for (const [program, text, reason] of [
+      ["musicky", correctionsOf("musicky", "buildup").replace("song-corrections/1", "song-corrections/2"), "The corrections of Musicky have a new form. Update Bossylights."],
+      ["bossylights", "{", "The desk cannot read the corrections of Bossylights."],
+    ]) {
+      const why = openSongOf(page).getByText(reason, { exact: true });
+      writeNew(correction(program), text);
+      await expect(why).toBeVisible();
+      await expect(phasesOf(page)).toHaveText(fromAnalysis);
+      expect(await pressPlacesOf(page), "the reason comes, and nothing that the operator presses moves").toEqual(held);
+      rmSync(correction(program));
+      await expect(why).toHaveCount(0);
+    }
+
+    // The analysis of a song that is not in the Song list comes while the operator presses Cola: the press still opens Cola. The new Playhead shows that the page has the picture after this reading.
+    await songsOf(page).nth(cola).getByRole("button").hover();
+    await page.mouse.down();
+    const readings = readingsIn(await query(engine));
+    writeNew(join(analysisFolder, "final", "0000000000000009.json"), analysisOf(100));
+    await afterPicture(engine, readingsIn, { message: "the engine reads the song data again" }).toBeGreaterThan(readings);
+    expect(await request(engine, { JumpSong: { at: 0 } })).toBe("Accepted");
+    await expect(playheadOf(page)).toHaveText("0:00");
+    await page.mouse.up();
+    await expect(openSongOf(page).locator("strong"), "the press opens Cola").toHaveText(TAG_TITLES[1]);
+
+    // Cola: a new form, then a file that is not JSON, then a good file.
+    await expect(openSongOf(page).getByText(NEW_FORM, { exact: true })).toBeVisible();
+    writeNew(join(analysisFolder, "final", "0000000000000002.json"), "{");
+    await expect(openSongOf(page).getByText(UNREAD, { exact: true })).toBeVisible();
+    await expect(stripOf(page, cola)).toHaveAccessibleName(UNREAD);
+    writeNew(join(analysisFolder, "final", "0000000000000002.json"), analysisOf(songs[cola].length / 1000));
+    await expect(phasesOf(page)).toHaveText(fromAnalysis);
+    await expect(stripOf(page, cola).locator("span")).toHaveCount(3);
+    const opened = await pressPlacesOf(page);
+    await songsOf(page).nth(deep).click();
+    await expect(openSongOf(page).getByText("No phases", { exact: true })).toBeVisible();
+    expect(await pressPlacesOf(page), "a song with no phases opens, and nothing that the operator presses moves").toEqual(opened);
+
+    // The show file keeps no song data.
+    const saved = testInfo.outputPath("with-data.bossylights");
+    await saveShowAs(page, saved, TAG_TITLES[0]);
+    const kept = (JSON.parse(readFileSync(saved, "utf8")).songs ?? []) as object[];
+    expect(kept.length, "the saved show file keeps the 3 songs").toBe(3);
+    expect(kept.filter((song) => "data" in song), "the saved show file holds no song data").toEqual([]);
+  });
+
+  test.describe("the sound of the song", () => {
+    // In virtual time the Playhead stands between 2 advances and the sound runs. So a sound that moves the Playhead shows, and a sound that does not follow it shows too.
+    test.use({ clockMode: "virtual" });
+
+    test("@SONG-PLAY-AUDIO While PERFORM is off, the operator hears the open song at the Playhead: Play, Pause and Jump take the sound with them, and the output keeps the cue of the place", async ({ engine, page, context, clock, network }, testInfo) => {
+      test.slow();
+      const folder = testInfo.outputPath("songs");
+      mkdirSync(folder, { recursive: true });
+      for (const name of [PURPLE_HAT, COLA, DEEP_CONTROL]) copyFileSync(join(MUSIC, name), join(folder, name));
+      // Each page of the test can load only what the window of the app can load. Chromium holds a page that comes from the test for a page of the internet, so it needs the permission to reach the engine.
+      await context.grantPermissions(["local-network-access"]);
+      const { csp } = JSON.parse(readFileSync("shell/tauri.conf.json", "utf8")).app.security as { csp: string };
+      await context.route(({ pathname }) => pathname === "/", async (route) => {
+        const response = await route.fetch();
+        await route.fulfill({ response, headers: { ...response.headers(), "content-security-policy": csp } });
+      });
+      const faults: string[] = [];
+      page.on("pageerror", (error) => faults.push(error.message));
+
+      const device = await network.plug("Strip");
+      expect(await send(engine, { SetOutput: { output: OUTPUT, kind: { Ddp: { address: device.address, color: "Rgbw" } }, universes: { first: 1, count: 1 }, rate: "60" } })).toBe("Accepted");
+      await openSongs(page, engine);
+      await addFolder(engine, folder);
+      await expect(songsOf(page)).toHaveCount(3);
+      const songs = (await query(engine)).songs as unknown as { title: string; hash: string; length: number }[];
+      const [purple, cola, deep] = TAG_TITLES.map((title) => songs.findIndex((song) => song.title === title));
+      const song = (at: number) => `http://${engine}/song/${songs[at].hash}`;
+      const outputIs = (lit: Lit, where: string) => afterEngine(() => litAt(engine), { message: `the output ${where}` }).toEqual(lit);
+
+      // A song opens and the operator types a place: no sound before Play.
+      await songsOf(page).nth(purple).click();
+      await expect(openSongOf(page).locator("strong")).toHaveText(songs[purple].title);
+      expect(await soundOf(page).count(), "the page has the sound of the open song").toBe(1);
+      await soundHolds(page, engine, "after the song opens");
+      await jumpTo(page, BETWEEN_1_AND_2);
+      await afterEngine(() => playheadAt(engine)).toBe(BETWEEN_1_AND_2);
+      await soundHolds(page, engine, "after Jump with no Play");
+      const other = await context.newPage();
+      await openSongs(other, engine);
+
+      // Play: the sound starts at the Playhead, in the page with the press only. It does not move the Playhead.
+      await pressTransport(page, "Play");
+      const start = await playheadAt(engine);
+      await hearsSong(page, "after Play", start);
+      await expect(soundOf(page), "the sound comes from the engine").toHaveJSProperty("currentSrc", song(purple));
+      await expect(soundOf(other), "a page with no press on Play plays no sound").toHaveJSProperty("paused", true);
+      expect(await playheadAt(engine), "the sound does not move the Playhead").toBe(start);
+      await outputIs(CUE_1.lit, "at Cue 1");
+
+      // The Playhead leads: it runs for a minute of the engine time, and the sound goes to it and leaves out the part between.
+      const minute = 60_000;
+      await clock.advance(minute);
+      await hearsSong(page, "after the Playhead ran", await playheadAt(engine));
+      const heard = await soundOf(page).evaluate((audio: HTMLAudioElement) => Array.from({ length: audio.played.length }, (_, at) => [audio.played.start(at) * 1000, audio.played.end(at) * 1000]));
+      expect(heard.filter(([from, to]) => from < start + minute / 2 && start + minute / 2 < to), "the sound went to the Playhead and did not play the part between").toEqual([]);
+      await outputIs(CUE_3.lit, "after Cue 3");
+
+      // The operator works in another layout: the song sounds on.
+      await useLayout(page, "Stage");
+      await hearsSong(page, "in the layout Stage", await playheadAt(engine));
+      await barOf(page).getByRole("button", { name: "Song", exact: true }).click();
+      await expect(songListOf(page)).toBeVisible();
+
+      // Jump while the song sounds, forward and back.
+      await jumpTo(page, 2 * minute);
+      await afterEngine(() => playheadAt(engine)).toBe(2 * minute);
+      await hearsSong(page, "after Jump forward", 2 * minute);
+      await outputIs(CUE_3.lit, "after Jump forward");
+      await jumpTo(page, BETWEEN_1_AND_2);
+      await afterEngine(() => playheadAt(engine)).toBe(BETWEEN_1_AND_2);
+      await hearsSong(page, "after Jump back", BETWEEN_1_AND_2, 2 * minute);
+      await outputIs(CUE_1.lit, "after Jump back");
+
+      // The sound is a small way from the Playhead: it plays faster or slower, with no step, until it comes past the Playhead.
+      for (const [ahead, sign] of [[-100, 1], [-20, 1], [10, 0], [100, -1], [20, -1], [-10, 0]]) {
+        expect(Math.sign((await speedAt(page, engine, clock, ahead)) - 1), `the sound is ${ahead} ms after the Playhead: 1 is faster, -1 is slower, 0 is the speed of the song`).toBe(sign);
+      }
+      await soundOf(page).evaluate((audio: HTMLAudioElement) => void Reflect.deleteProperty(audio, "currentTime"));
+
+      // Pause holds the sound at the Playhead, also directly after Play, and Jump moves it there.
+      await pressTransport(page, "Pause");
+      await soundHolds(page, engine, "after Pause");
+      await outputIs(CUE_1.lit, "after Pause");
+      for (const name of ["Play", "Pause"]) await openSongOf(page).getByRole("button", { name, exact: true }).click();
+      await afterEngine(async () => (await query(engine)).open_song.runs).toBe(false);
+      await soundHolds(page, engine, "after Play and Pause in quick order");
+      await expect(songListOf(page).getByRole("alert"), "Pause directly after Play is no failure").toHaveCount(0);
+      await jumpTo(page, BETWEEN_2_AND_3);
+      await afterEngine(() => playheadAt(engine)).toBe(BETWEEN_2_AND_3);
+      await soundHolds(page, engine, "after Jump while the Playhead holds");
+      await outputIs(CUE_2.lit, "after Jump while the Playhead holds");
+
+      // The other page gets the next Play, so only it sounds, also when the operator then presses Play in this page.
+      await pressTransport(other, "Play");
+      await hearsSong(other, "after Play in the other page", BETWEEN_2_AND_3);
+      await expect(openSongOf(page).getByRole("button", { name: "Play", exact: true })).toHaveAttribute("aria-pressed", "true");
+      await expect(soundOf(page), "the page with the Play before it plays no sound").toHaveJSProperty("paused", true);
+      await expect(soundOf(page), "the sound of this page is at its place").toHaveJSProperty("seeking", false);
+      await pressTransport(page, "Play");
+      await settled(page);
+      await soundHolds(page, engine, "after Play in this page while the other page plays the song");
+      await hearsSong(other, "after Play in both pages", BETWEEN_2_AND_3);
+      await pressTransport(other, "Pause");
+      await soundHolds(other, engine, "after Pause in the other page");
+      await other.close();
+
+      // PERFORM on: VirtualDJ plays the song, so the desk plays no sound and Play starts none. PERFORM off alone starts none.
+      await pressTransport(page, "Play");
+      await hearsSong(page, "before PERFORM", BETWEEN_2_AND_3);
+      await pressPerform(page, true);
+      await soundHolds(page, engine, "with PERFORM on");
+      await pressWhilePerform(page, "Play", BETWEEN_2_AND_3);
+      await expect(reasonOf(page).first()).toBeVisible();
+      await soundHolds(page, engine, "after a press on Play with PERFORM on");
+      await outputIs(CUE_2.lit, "with PERFORM on");
+      await pressPerform(page, false);
+      await soundHolds(page, engine, "with PERFORM off again");
+      await pressTransport(page, "Play");
+      await hearsSong(page, "after Play with PERFORM off again", BETWEEN_2_AND_3);
+      await outputIs(CUE_2.lit, "after Play with PERFORM off again");
+
+      // The song ends while the Playhead runs on: the sound does not start again. A jump back takes it from there.
+      const last = Math.floor(songs[purple].length / 1000) * 1000;
+      await jumpTo(page, last);
+      await afterEngine(() => playheadAt(engine)).toBe(last);
+      for (const where of ["at the end of the song", "after the end of the song"]) {
+        await clock.advance(CUE_2_TO_3);
+        await afterEngine(() => playheadAt(engine)).toBeGreaterThan(songs[purple].length);
+        await expect(soundOf(page), `${where}, the page plays no sound`).toHaveJSProperty("paused", true);
+        expect(await soundOf(page).evaluate((audio: HTMLAudioElement) => Math.round(audio.currentTime * 1000)), `${where}, the sound stays at the end`).toBeGreaterThanOrEqual(last);
+      }
+      await outputIs(CUE_3.lit, "after the end of the song");
+      await jumpTo(page, BETWEEN_1_AND_2);
+      await hearsSong(page, "after Jump back from the end", BETWEEN_1_AND_2, last);
+      await outputIs(CUE_1.lit, "after Jump back from the end");
+      expect(await soundOf(page).evaluate((audio: HTMLAudioElement) => Math.round(audio.played.start(0) * 1000)), "the page never played the start of the song, where the Playhead never ran").toBeGreaterThanOrEqual(BETWEEN_1_AND_2);
+
+      // Another song opens at its start and holds, and its sound takes the place of the sound before it.
+      await songsOf(page).nth(cola).click();
+      await expect(openSongOf(page).locator("strong")).toHaveText(songs[cola].title);
+      await soundHolds(page, engine, "after another song opens");
+      await pressTransport(page, "Play");
+      await hearsSong(page, "after Play of another song", 0);
+      await expect(soundOf(page), "the sound is the sound of the other song").toHaveJSProperty("currentSrc", song(cola));
+
+      // The file of a song is gone: the operator reads why no sound comes, and the Playhead runs.
+      expect(faults, "the page has no fault until now").toEqual([]);
+      rmSync(join(folder, DEEP_CONTROL));
+      await songsOf(page).nth(deep).click();
+      await expect(openSongOf(page).locator("strong")).toHaveText(songs[deep].title);
+      await pressTransport(page, "Play");
+      await expect(songListOf(page).getByRole("alert")).toHaveText(NO_SOUND);
+      const held = await playheadAt(engine);
+      await clock.advance(CUE_1.time);
+      await afterEngine(() => playheadAt(engine), { message: "the Playhead runs with no sound" }).toBeGreaterThan(held);
+      expect(faults, "a song with no file is no fault of the page").toEqual([]);
+
+      // The engine gives the file of a song in full or in one part, as the window of the app asks for it.
+      const file = readFileSync(join(folder, PURPLE_HAT));
+      const size = file.length;
+      const parts: [range: string | undefined, status: number, contentRange: string | null, bytes: Buffer | undefined][] = [
+        [undefined, 200, null, file],
+        ["bytes=0-1", 206, `bytes 0-1/${size}`, file.subarray(0, 2)],
+        [`bytes=${size - 100}-`, 206, `bytes ${size - 100}-${size - 1}/${size}`, file.subarray(size - 100)],
+        ["bytes=-100", 206, `bytes ${size - 100}-${size - 1}/${size}`, file.subarray(size - 100)],
+        [`bytes=100-${size + 100}`, 206, `bytes 100-${size - 1}/${size}`, file.subarray(100)],
+        [`bytes=${size}-`, 416, `bytes */${size}`, undefined],
+      ];
+      for (const [range, status, contentRange, bytes] of parts) {
+        const reply = await fetch(song(purple), { headers: range === undefined ? {} : { range } });
+        const got = Buffer.from(await reply.arrayBuffer());
+        expect([reply.status, reply.headers.get("content-range")], `the engine answers the range ${range}`).toEqual([status, contentRange]);
+        if (bytes === undefined) continue;
+        expect([reply.headers.get("content-type"), reply.headers.get("accept-ranges")], `the engine says what it sends for the range ${range}`).toEqual(["audio/mpeg", "bytes"]);
+        expect(got.equals(bytes), `the bytes of the range ${range} are the bytes of the file`).toBe(true);
+      }
+      for (const [what, address] of [["a song that has no file", song(deep)], ["a song that the desk does not know", song(purple).replace(songs[purple].hash, "0".repeat(64))], ["a text that is no audio hash", song(purple).replace(songs[purple].hash, "song")]]) {
+        const reply = await fetch(address);
+        await reply.arrayBuffer();
+        expect(reply.status, `the engine has no file for ${what}`).toBe(404);
+      }
+    });
+  });
 });

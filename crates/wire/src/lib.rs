@@ -14,12 +14,12 @@
 //! | `{"Search": {"text": ...}}` | `{"Found": ...}`: the best matches of the fixture library |
 //! | `{"Fixture": {"maker": ..., "model": ...}}` | `{"Fixture": ...}`: its modes and channels, or `NoSuchFixture` |
 //! | `"Failures"` | `{"Failures": ...}`: the definition files that could not be read |
-//! | `"Load"` | `{"Load": {"outputs": [...], "playhead": ..., "audio_hash": ..., "link": {"latency": ..., "work": ..., "refused": 0}}}`: the `Summary` (count, mean, median, p95, p99, worst) of each running part, `null` for a part that has not run: the lateness and the press latency of each output, the Playhead and the audio hash. Each output also has its live wait and its last gap. `link` is always there: the latency from the arrival of a message of VirtualDJ to the frame that uses its beat or its tempo, the work of the decoder for a message, and the number of messages that the decoder refused. `GET /load` answers the same JSON |
+//! | `"Load"` | `{"Load": {"outputs": [...], "playhead": ..., "audio_hash": ..., "song_data": ..., "link": {"latency": ..., "work": ..., "refused": 0}}}`: the `Summary` (count, mean, median, p95, p99, worst) of each running part, `null` for a part that has not run: the lateness and the press latency of each output, the Playhead, the audio hash and the reading of the song data. Each output also has its live wait and its last gap. `link` is always there: the latency from the arrival of a message of VirtualDJ to the frame that uses its beat or its tempo, the work of the decoder for a message, and the number of messages that the decoder refused. `GET /load` answers the same JSON |
 //! | `{"Controls": {"fixture": ...}}` | `{"Controls": ...}`: every channel of the patched fixture in one control, in cells, and each channel's rules, or `NotPatched` |
 //! | `{"Why": {"channel": {"universe": ..., "address": ...}}}` | `{"Why": {"channel": ..., "origin": ...}}`: what gives the channel its value at the output now, or `NoSuchUniverse`, `NoSuchAddress` |
 //! | `"UpdateSources"` | `{"UpdateSources": {"sources": [...]}}`: for each value that the programmer holds, the light, the property, the cue that gives the value below the programmer and the number of the palette that the cue refers to for a colour or a position, in the order of the cue stacks and of their cues |
 //! | `{"AudioHash": {"path": ...}}` | `{"AudioHash": {"hash": ...}}`: the audio hash of the file at `path`, 64 lowercase hex characters, or `{"AudioHashFailed": {"with": ...}}` when the engine cannot read the file. The engine reads a file only when its path and its file change time are new. The picture reports the time of each hash in `load` |
-//! | `{"AddFolder": {"path": ...}}` | `"Accepted"` when the engine read each file of the folder, or the file, or `{"AddFolderFailed": {"with": ...}}` when it could not read the folder, the file or one of the files of the folder. The engine adds each MP3 file of the folder, in the order of the file names, or the MP3 file at `path`, to the Song list (a drop of files on the Song list sends the path of each file), except a file with the audio hash of a song of the list. A file that it cannot read adds no song, and the other files are still added. The picture has the Song list in `songs`: for each song its path, its audio hash, its title (the title in the tag of the file, or the name of the file), its length in ms and its beat grids in `grids` |
+//! | `{"AddFolder": {"path": ...}}` | `"Accepted"` when the engine read each file of the folder, or the file, or `{"AddFolderFailed": {"with": ...}}` when it could not read the folder, the file or one of the files of the folder. The engine adds each MP3 file of the folder, in the order of the file names, or the MP3 file at `path`, to the Song list (a drop of files on the Song list sends the path of each file), except a file with the audio hash of a song of the list. A file that it cannot read adds no song, and the other files are still added. The picture has the Song list in `songs`: for each song its path, its audio hash, its title (the title in the tag of the file, or the name of the file), its length in ms, its beat grids in `grids` and in `data` what another program made for it: the grid and the phases, or why there are none |
 //! | `{"OpenSong": {"song": ...}}` | `"Accepted"` when the Song list has a song at place `song`, counted from 0: it is the open song, with its Playhead at the start, and it replaces the open song before it. The show of the song before it ends, and the Playhead holds. Else `{"Refused": {"reason": "NotACommand"}}`. The picture has the open song in `open_song`: the place `song` of the open song, `None` while no song is open, the `playhead` in ms, and `runs`, whether the Playhead runs |
 //! | `"PlaySong"` | `"Accepted"`: Play, the Playhead of the open song runs from its place on the engine time, and the show of the open song plays its cue at the Playhead (SONG-PLAY-RUN). `{"Refused": {"reason": "NotACommand"}}` while no song is open, `{"Refused": {"reason": "Perform"}}` while PERFORM is on |
 //! | `"PauseSong"` | `"Accepted"`: Pause, the Playhead of the open song holds at its place, and so does the cue of its show. `{"Refused": {"reason": "NotACommand"}}` while no song is open, `{"Refused": {"reason": "Perform"}}` while PERFORM is on |
@@ -69,7 +69,9 @@ pub use library::{
 };
 pub use load::{AudioHash, LinkLoad, Load, OutputLoad};
 pub use lowering::{cells, lowered_fixture};
-pub use song::{OpenSong, Song};
+pub use song::{
+    LeftOutCorrections, OpenSong, Phase, PhaseLabel, Song, SongData, SongParts, SongSource,
+};
 
 use engine_core::{
     Button, ChannelLevel, ChannelNumbers, ColourPalette, Command, ExecuteControl, ExecutePage,
@@ -83,7 +85,7 @@ use serde::{Deserialize, Serialize};
 /// The version of this API. `GET /version` answers it as text. A client that speaks
 /// another version does not talk to the engine. Raise it with every change a client of
 /// the old version would get wrong.
-pub const API_VERSION: u16 = 62;
+pub const API_VERSION: u16 = 63;
 
 /// The lock file of the engine on `port`, to join to the home folder of the user. The engine
 /// holds the lock for as long as its process runs, so a client on this machine can wait for
@@ -497,6 +499,8 @@ pub enum Reply<'a> {
         playhead: Option<Summary>,
         #[cfg_attr(feature = "ts", ts(inline))]
         audio_hash: Option<Summary>,
+        #[cfg_attr(feature = "ts", ts(inline))]
+        song_data: Option<Summary>,
         #[cfg_attr(feature = "ts", ts(inline))]
         link: LinkLoad,
     },

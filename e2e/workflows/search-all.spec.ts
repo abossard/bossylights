@@ -16,14 +16,14 @@ const WASH = 14;
 /** The double-click time of macOS with no change by the user. */
 const DOUBLE_CLICK_MS = 500;
 
-/** The songs of the show, in the order of the Song list: the title, the grids, and what the row of the song shows in Search all. */
+/** The songs of the show, in the order of the Song list: the title, the grids, and the Tempo that the row of the song shows in Search all. */
 const SONGS = [
-  { title: "Cola (Extended Remix)", grids: {}, marks: ["No analysis"], lamp: "dashed" },
-  { title: "Purple Hat (Extended Remix)", grids: { analysis: 468.75 }, marks: ["Analysis", "Tempo128"], lamp: "solid" },
-  { title: "Purple Rain (Live)", grids: { tag: 500 }, marks: ["No analysis", "Tempo120"], lamp: "dashed" },
-  { title: "Purple Hat (Radio Edit)", grids: { virtualdj: 480 }, marks: ["No analysis", "Tempo125"], lamp: "dashed" },
+  { title: "Cola (Extended Remix)", grids: {}, marks: [] },
+  { title: "Purple Hat (Extended Remix)", grids: { analysis: 468.75 }, marks: ["Tempo128"] },
+  { title: "Purple Rain (Live)", grids: { tag: 500 }, marks: ["Tempo120"] },
+  { title: "Purple Hat (Radio Edit)", grids: { virtualdj: 480 }, marks: ["Tempo125"] },
   // More songs with one word than the box has room for.
-  ...Array.from({ length: 40 }, (_, index) => ({ title: `Warmup ${index + 1}`, grids: {}, marks: ["No analysis"], lamp: "dashed" })),
+  ...Array.from({ length: 40 }, (_, index) => ({ title: `Warmup ${index + 1}`, grids: {}, marks: [] })),
 ];
 /** The places of the songs with the word Warmup. */
 const WARMUPS = SONGS.flatMap(({ title }, place) => (title.startsWith("Warmup") ? [place] : []));
@@ -55,14 +55,14 @@ async function noBox(page: Page, where: string) {
   await expect(boxOfSearch(page), where).toHaveCount(0);
 }
 
-/** The rows show the songs at `places`, in this order, each with its lamp and its Tempo, and the row of `selected` is the selected one. */
+/** The rows show the songs at `places`, in this order, each with its Tempo and the reason why it has no phases, and the row of `selected` is the selected one. */
 async function checkRows(page: Page, places: number[], selected: number, where: string) {
   const rows = rowsOf(page);
   await expect(rows.locator(".k-label"), `the songs of Search all ${where}`).toHaveText(places.map((place) => SONGS[place].title));
   for (const [index, place] of places.entries()) {
     const row = rows.nth(index);
-    await expect(row.locator(".k-status"), `the lamp and the Tempo of ${SONGS[place].title} ${where}`).toHaveText(SONGS[place].marks);
-    await expect(row.locator(".k-lamp"), `the lamp of ${SONGS[place].title} ${where}`).toHaveAttribute("data-fill", SONGS[place].lamp);
+    await expect(row.locator(".k-status"), `the Tempo of ${SONGS[place].title} ${where}`).toHaveText(SONGS[place].marks);
+    await expect(row.getByRole("img"), `the phases of ${SONGS[place].title} ${where}`).toHaveAccessibleName("No phases");
     await expect(row.getByRole("button"), `the selection ${where}`).toHaveAttribute("aria-current", String(place === selected));
   }
 }
@@ -220,7 +220,8 @@ test.describe("Search all", () => {
     await openBox(page, "in Song");
     await page.keyboard.type("warmup");
     await expect(rowsOf(page)).toHaveCount(WARMUPS.length);
-    await rowsOf(page).last().scrollIntoViewIfNeeded();
+    await page.keyboard.press("ArrowUp");
+    await expect(rowsOf(page).last().getByRole("img"), "Up on the first song selects the last one, and its phases show too").toBeInViewport();
     await expect(rowsOf(page).first(), "the box has less room than the songs with the word warmup").not.toBeInViewport();
     const place = (await rowsOf(page).last().boundingBox())!;
     await clock.advance(await framePeriod(engine));

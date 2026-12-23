@@ -922,6 +922,7 @@ dependencies = [
  "serde_json",
  "serialport",
  "show-file",
+ "song-data",
  "song-fingerprint",
  "tempfile",
  "tokio",
@@ -3537,6 +3538,14 @@ dependencies = [
  "wasm-bindgen",
  "web-sys",
  "windows-sys 0.61.2",
+]
+
+[[package]]
+name = "song-data"
+version = "0.0.0"
+dependencies = [
+ "serde",
+ "serde_json",
 ]
 
 [[package]]

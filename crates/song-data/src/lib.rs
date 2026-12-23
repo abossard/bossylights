@@ -1,0 +1,19 @@
+//! The data of a song that another program made (SONG-DATA). Musicky owns the form of the
+//! files: `docs/song-data.md` of its repository.
+//!
+//! ```text
+//! QLC+/edm-analysis/index.json, final/<id>.json          the analysis
+//! Musicky/corrections/<id>/{musicky,bossylights}.json    the corrections
+//!        --> Reader::song --> project(analysis, tracks, order) --> Song
+//! ```
+//!
+//! The crate reads and never writes.
+
+mod project;
+mod reader;
+
+pub use project::{
+    Analysis, Event, Grid, Label, LeftOut, Part, Phase, START_ORDER, Song, Source, Track, project,
+    time_of,
+};
+pub use reader::{Changed, Found, Reader};

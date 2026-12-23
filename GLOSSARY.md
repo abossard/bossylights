@@ -9,7 +9,6 @@ Product terms only. A term is here when the operator sees it in the UI. Each ter
 | Active cue | The cue that a running cue stack with cue timing plays now. Execute shows it with its note. | none |
 | Add folder | The button of the Song list that adds each audio file of a folder. A file that has the same audio as a song of the Song list is not added again. | none |
 | Address | The first channel of a fixture in its universe. | Address |
-| Analysis | The lamp of a song in Search all. It is lit when the song has a beat grid from the analysis. Else it says No analysis. | none |
 | Arrange | The tool that changes the layout that shows: press Arrange, then a view or a free cell. Each view stays live and the output continues. | none |
 | Attribute | One kind of control on a fixture: intensity, colour, position, beam, FX or channels. The view Attribute selects the one that the Programmer shows. | Channel type |
 | Audio hash | The code that the engine makes from the audio of a song file. Two files with the same audio have the same audio hash. The engine counts the time of each audio hash that it makes in the Load. A file that the engine knows adds no count. | none |
@@ -18,7 +17,7 @@ Product terms only. A term is here when the operator sees it in the UI. Each ter
 | Bar . Beat | The bar, then the beat, of the beat grid of the song at the Playhead, as two numbers with a dot: 2.1 is bar 2, beat 1. Bar 1 begins at the time of bar 1 of the beat grid, and the beat period gives each beat after it. A bar has 4 beats. The part Open song shows it beside the Playhead, in its own element. A song with no beat grid shows none. It helps to find a place; the time is the place. | none |
 | Base value | The value that a channel has without the FX. | none |
 | Beam | The attribute with the zoom, the strobes, the speeds and the gobos of a fixture. | none |
-| Beat grid | The beats and bars of a song, for each source that has one: VirtualDJ, the analysis and the BPM tag. A beat grid is the time of bar 1 in ms from the start of the song and the beat period in ms. The beat grid of the song is the first one in the order VirtualDJ, the analysis, the BPM tag, until the operator selects another. A song has no beat grid until a source stores one. It is only a helper: it moves no Playhead and no cue. | Beat grid (VirtualDJ) |
+| Beat grid | The beats and bars of a song, for each source that has one: VirtualDJ, the analysis and the BPM tag. A beat grid is the time of bar 1 in ms from the start of the song and the beat period in ms. The beat grid of the song is the grid of its song data: a correction of Bossylights, then of Musicky, then the grid of VirtualDJ, then the grid of the analysis of Musicky. With no song data, it is the first one in the order VirtualDJ, the analysis, the BPM tag. The operator can select another later. A song has no beat grid until a source stores one. It is only a helper: it moves no Playhead and no cue. | Beat grid (VirtualDJ) |
 | Beat marks | The 4 marks beside Tap, one for each beat of a bar. The mark of the current beat is lit. They follow the beat of the tempo from each Tempo source. | none |
 | Beat offset | The time in ms that moves the beats of the Tempo source Audio in time. A positive value moves the beats later. You type it in the field Beat offset of the controls of the tempo, from -200 to 200 ms in steps of 1 ms. Its first value is 0 ms. It changes no tempo. | none |
 | Blackout | The intensity of all fixtures goes to zero. Fog, positions and wheels stay as they are. | Blackout |
@@ -35,7 +34,9 @@ Product terms only. A term is here when the operator sees it in the UI. Each ter
 | Chase timing | The setting of a cue stack that runs from cue to cue on time. | Chaser |
 | Close Play again | The button beside Play again that takes it away and starts nothing. | none |
 | Colour | The setting of a cue stack for the colour of its button or its fader, and of its mark in Running. The edge has this colour while the cue stack is off, and the control is filled with it while the cue stack runs. From Cue 1 is the first value: it gives the first colour of Cue 1 that gives light. A cue stack with no colour in Cue 1 has a plain edge and is filled with paper. The setting does not change the output. The Show file keeps it. | none |
+| Confidence | How sure the analysis is about the start of a phase, in percent. At 50 the analysis does not know, and the desk shows 'confidence unknown'. A correction has no confidence. | none |
 | Confirm | The button of the Update list. A press stores each held value of the programmer into its cue. | none |
+| Corrections | What a person changed in the phases or the beat grid of a song, in Musicky or in Bossylights. Each program has its own file. When the desk cannot read a file, or when it has a new form, Open song gives the reason and the song goes without these corrections. | none |
 | Count | In the Load line: how many times a part ran. For the Playhead, it is the number of frames in which the Playhead ran. For the Audio hash, it is the number of audio hashes that the engine made. For the Link, it is the number of messages of VirtualDJ with a beat or a tempo that the engine used. | none |
 | Cue | A stored set of values for heads and groups. It is one entry of a cue stack. | Scene, Step |
 | Cue stack | A list of one or more cues that you play. | Function |
@@ -100,6 +101,7 @@ Product terms only. A term is here when the operator sees it in the UI. Each ter
 | New | The button in Show file that starts an empty show in a new file. The desk keeps the previous file. | New |
 | Next cue | The cue that Go starts next in a cue stack with cue timing. Execute shows it beside the Active cue. After the last cue it is Cue 1. | Next cue |
 | No beat | The text beside the Tempo source while VirtualDJ or Audio is selected and sends no beat, or no beat for more than 2 seconds. The beat goes on at the last tempo. | none |
+| No phases | What the Song list, Search all and Open song show for a song with no phases. A second sentence gives the reason when the desk cannot read the song data, or when the data has a new form. | none |
 | No show file | In the line at the bottom of the desk, the text in place of the name when the show has no file. Save as in Show file gives it a file. | none |
 | Not found | In Outputs and in the line at the bottom of the desk, the state of an output whose device the desk cannot find. The desk connects when it finds the device. | none |
 | Note | The text that you write for a cue in the options of a cue stack. | Notes |
@@ -119,10 +121,11 @@ Product terms only. A term is here when the operator sees it in the UI. Each ter
 | Patch | The list of your fixtures with universe and address. Also the view where you change this list. | Fixture Manager |
 | Pause | The button of the open song in the layout Song. A press holds the Playhead at its place. The output keeps the cue of the song at the Playhead. | Pause |
 | PERFORM | The switch in the transport of the open song in the layout Song. While it is on, the Playhead follows the deck of VirtualDJ that plays the open song. A press on Play, Pause or Jump changes no Playhead and no output, and the desk gives the reason. A second press sets it off, and Play plays the open song again. It is off at first. | none |
+| Phases | The parts of a song that another program made: Intro, Buildup, Drop, Breakdown and Outro, each with its first bar. The Song list and Search all show them as a strip, and Open song as one line for each. A phase shows its confidence, or the program in which a person corrected it: Musicky or Bossylights. | none |
 | Pickup | A hardware fader gets control only when it reaches the current value. | Catch up |
 | Pixel panel | A grid of RGB or RGBW pixels with columns and rows. | RGB Panel |
 | Pixels | The choice for the channels of one pixel: RGB or RGBW. It is beside Rows for Add pixel panel, and in Add output for a DDP output. | none |
-| Play | The button of the open song in the layout Song. A press runs the Playhead from its place on the time of the desk. The cue of the song at the Playhead plays. Play shows pressed while the Playhead runs. | Play |
+| Play | The button of the open song in the layout Song. A press runs the Playhead from its place on the time of the desk. The cue of the song at the Playhead plays. Play shows pressed while the Playhead runs. While PERFORM is off, the window where you press Play also plays the sound of the song at the Playhead, until the Playhead holds. | Play |
 | Play again | The button in the line under the bar after the engine ended by a fault. It has the names of the cue stacks that played. A press starts them again with their active cue, the level of their fader and the Grand Master. The desk starts nothing without this press. The button goes when you start another cue stack or a song, when you change the show, and when you press Close Play again. | none |
 | Playback | A button or a fader in Execute that plays one cue stack. | Button, Slider |
 | Playhead | The place in the open song, as a time in minutes and seconds. It is at the start, 0:00, when a song opens. Play runs it and Pause holds it. Jump sets it to a time that you type. Only a time moves it: the time of the desk, or a time that you type. A beat or a bar does not move it. The part Open song also shows the Bar . Beat of the beat grid at the Playhead, beside the time and not in it: the time stays first. | Cursor |

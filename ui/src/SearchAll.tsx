@@ -4,7 +4,9 @@ import { Field, Item, offWith, type StatusProps } from "./kit/index";
 import { neighbour } from "./kit/common";
 import { ENGINE_GONE } from "./kit/situations";
 import type { Song } from "./picture";
-import { gridOf, openError } from "./SongList";
+import { gridOf } from "./OpenSong";
+import { PhaseStrip } from "./Phases";
+import { openError } from "./SongList";
 
 /** The double-click time of macOS with no change by the user, in ms. */
 const DOUBLE_PRESS_MS = 500;
@@ -26,9 +28,8 @@ function titleHas(title: string, words: string[]): boolean {
 }
 
 function marksOf(song: Song): StatusProps[] {
-  const lamp: StatusProps = song.grids.analysis === null ? { kind: "lamp", label: "No analysis", fill: "dashed" } : { kind: "lamp", label: "Analysis" };
   const grid = gridOf(song);
-  return grid === undefined ? [lamp] : [lamp, { kind: "value", name: "Tempo", label: String(Math.round(60_000 / grid.period_ms)) }];
+  return grid === undefined ? [] : [{ kind: "value", name: "Tempo", label: String(Math.round(60_000 / grid.period_ms)) }];
 }
 
 /**
@@ -117,7 +118,7 @@ function Box(props: { engine: Engine; ref: (element: HTMLDivElement) => void; le
   createEffect(() => {
     text();
     selected();
-    box.querySelector('[aria-current="true"]')?.scrollIntoView({ block: "nearest" });
+    box.querySelector('li:has([aria-current="true"])')?.scrollIntoView({ block: "nearest" });
   });
 
   return (
@@ -135,6 +136,7 @@ function Box(props: { engine: Engine; ref: (element: HTMLDivElement) => void; le
             {(place) => (
               <li>
                 <Item kind="row" title={songs()[place]?.title ?? ""} standing={place === selected() ? "picked" : "plain"} marks={songs()[place] && marksOf(songs()[place])} {...offWith(off())} onPress={() => void open(place)} />
+                <Show when={songs()[place]}>{(song) => <PhaseStrip data={song().data} />}</Show>
               </li>
             )}
           </For>

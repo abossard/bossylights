@@ -236,9 +236,9 @@ function endedDark(log: string, devices: string[]): boolean {
  * With the folder `midi` the engine finds the MIDI controllers of the test (`controller.ts`). With no folder it opens no MIDI port. A MIDI profile in the folder `midiProfiles` replaces the built-in profile with its name.
  * The engine has 8 universes, as the largest rig (Q7). With the real-time clock it listens for VirtualDJ on a free port and announces the name `os2lName`.
  */
-export async function start(program: string, show: string | { locator: string }, adapters: string, network: Network, clockMode: ClockMode, os2lName = newOs2lName(), { listen = "127.0.0.1:0", fixtures = "crates/rig/tests/definitions", midi, midiProfiles }: { listen?: string; fixtures?: string; midi?: string; midiProfiles?: string } = {}) {
+export async function start(program: string, show: string | { locator: string }, adapters: string, network: Network, clockMode: ClockMode, os2lName = newOs2lName(), { listen = "127.0.0.1:0", fixtures = "crates/rig/tests/definitions", midi, midiProfiles, songData }: { listen?: string; fixtures?: string; midi?: string; midiProfiles?: string; songData?: string } = {}) {
   const source = typeof show === "string" ? ["--show", show] : ["--show-locator", show.locator];
-  const engine = spawn(program, [...(clockMode === "virtual" ? ["--clock", "virtual"] : os2lFlags(os2lName)), "--listen", listen, "--universes", "8", "--fixtures", fixtures, ...(midiProfiles === undefined ? [] : ["--midi-profiles", midiProfiles]), ...source], {
+  const engine = spawn(program, [...(clockMode === "virtual" ? ["--clock", "virtual"] : os2lFlags(os2lName)), "--listen", listen, "--universes", "8", "--fixtures", fixtures, ...(midiProfiles === undefined ? [] : ["--midi-profiles", midiProfiles]), ...(songData === undefined ? [] : ["--song-data", songData]), ...source], {
     stdio: ["ignore", "pipe", "inherit"],
     env: { ...process.env, BOSSYLIGHTS_TEST_ADAPTERS: adapters, BOSSYLIGHTS_TEST_BROADCAST: network.broadcast, ...(midi !== undefined && { BOSSYLIGHTS_TEST_MIDI: midi }) },
   });
@@ -269,6 +269,7 @@ export const test = base.extend<
     pictures: boolean;
     os2lName: string;
     show: string;
+    songData: string | undefined;
     engine: string;
     openShow: (show: string) => Promise<string>;
     reopen: (show: string) => Promise<{ engine: string; clock: Clock; recording: Recorder }>;
@@ -349,9 +350,11 @@ export const test = base.extend<
     copyFileSync(GARAGE, show);
     await use(show);
   },
+  /** The folder that the engine of the test reads the song data below (`--song-data`, SONG-DATA). By default it has none. */
+  songData: async ({}, use) => use(undefined),
   /** This test's engine. After the request Stop, `startAgain` waits for its end and starts it again, at the same address and with the same show file, devices and MIDI ports. The new engine has the MIDI profiles of the folder `midiProfiles`. */
-  own: async ({ program, adapters, network, midi, show, clockMode, os2lName }, use) => {
-    const launch = (listen?: string, midiProfiles?: string) => start(program, show, adapters, network, clockMode, os2lName, { listen, midi: midi.folder, midiProfiles });
+  own: async ({ program, adapters, network, midi, show, clockMode, os2lName, songData }, use) => {
+    const launch = (listen?: string, midiProfiles?: string) => start(program, show, adapters, network, clockMode, os2lName, { listen, midi: midi.folder, midiProfiles, songData });
     let running = await launch();
     const { address } = running;
     await use({

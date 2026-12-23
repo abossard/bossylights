@@ -200,7 +200,52 @@ bar_1_ms: number,
 /**
  * The time between 2 beats, in ms. It can have a fraction: 128 BPM is 468.75 ms.
  */
-period_ms: number, } | null, }, }>, 
+period_ms: number, } | null, }, 
+/**
+ * The data that another program made for the song (SONG-DATA).
+ */
+data: "None" | "NewForm" | "Unread" | { "Read": { 
+/**
+ * The grid that the bars of the phases count on: its bar 1 is bar 0 of a phase.
+ */
+grid: { 
+/**
+ * The time of bar 1, in ms from the start of the song.
+ */
+bar_1_ms: number, 
+/**
+ * The time between 2 beats, in ms. It can have a fraction: 128 BPM is 468.75 ms.
+ */
+period_ms: number, }, grid_from: "Bossylights" | "Musicky" | "VirtualDj" | "Analysis", 
+/**
+ * The phases in the order of the song. The first one starts at 0, and the last one ends
+ * at the length of the song.
+ */
+phases: Array<{ label: "Intro" | "Buildup" | "Drop" | "Breakdown" | "Outro", 
+/**
+ * The first bar, counted from 0.
+ */
+start_bar: number, 
+/**
+ * The first bar after the phase.
+ */
+end_bar: number, 
+/**
+ * In ms from the start of the song.
+ */
+start: number, end: number, 
+/**
+ * In percent, 50 when the analysis does not know. `None` for a correction.
+ */
+confidence: number | null, from: "Bossylights" | "Musicky" | "VirtualDj" | "Analysis", }>, 
+/**
+ * The corrections that the phases and the grid go without.
+ */
+left_out: Array<{ of: "Bossylights" | "Musicky" | "VirtualDj" | "Analysis", 
+/**
+ * Whether the file has a form that the desk does not know. Else the desk cannot read it.
+ */
+new_form: boolean, }>, } }, }>, 
 /**
  * The open song of the layout Song and its Playhead (SONG-OPEN).
  */
@@ -290,6 +335,10 @@ playhead: { count: number, mean: { secs: number, nanos: number }, median: { secs
  * The time of each audio hash that the engine made. An answer from the cache adds none.
  */
 audio_hash: { count: number, mean: { secs: number, nanos: number }, median: { secs: number, nanos: number }, p95: { secs: number, nanos: number }, p99: { secs: number, nanos: number }, worst: { secs: number, nanos: number }, } | null, 
+/**
+ * The time of each reading of the song data: one reading takes each song of the Song list.
+ */
+song_data: { count: number, mean: { secs: number, nanos: number }, median: { secs: number, nanos: number }, p95: { secs: number, nanos: number }, p99: { secs: number, nanos: number }, worst: { secs: number, nanos: number }, } | null, 
 /**
  * The link to VirtualDJ (A 186). The field is always there.
  */
@@ -477,7 +526,52 @@ bar_1_ms: number,
 /**
  * The time between 2 beats, in ms. It can have a fraction: 128 BPM is 468.75 ms.
  */
-period_ms: number, } | null, }, }> | null, 
+period_ms: number, } | null, }, 
+/**
+ * The data that another program made for the song (SONG-DATA).
+ */
+data: "None" | "NewForm" | "Unread" | { "Read": { 
+/**
+ * The grid that the bars of the phases count on: its bar 1 is bar 0 of a phase.
+ */
+grid: { 
+/**
+ * The time of bar 1, in ms from the start of the song.
+ */
+bar_1_ms: number, 
+/**
+ * The time between 2 beats, in ms. It can have a fraction: 128 BPM is 468.75 ms.
+ */
+period_ms: number, }, grid_from: "Bossylights" | "Musicky" | "VirtualDj" | "Analysis", 
+/**
+ * The phases in the order of the song. The first one starts at 0, and the last one ends
+ * at the length of the song.
+ */
+phases: Array<{ label: "Intro" | "Buildup" | "Drop" | "Breakdown" | "Outro", 
+/**
+ * The first bar, counted from 0.
+ */
+start_bar: number, 
+/**
+ * The first bar after the phase.
+ */
+end_bar: number, 
+/**
+ * In ms from the start of the song.
+ */
+start: number, end: number, 
+/**
+ * In percent, 50 when the analysis does not know. `None` for a correction.
+ */
+confidence: number | null, from: "Bossylights" | "Musicky" | "VirtualDj" | "Analysis", }>, 
+/**
+ * The corrections that the phases and the grid go without.
+ */
+left_out: Array<{ of: "Bossylights" | "Musicky" | "VirtualDj" | "Analysis", 
+/**
+ * Whether the file has a form that the desk does not know. Else the desk cannot read it.
+ */
+new_form: boolean, }>, } }, }> | null, 
 /**
  * The open song and its Playhead when they changed since the last message, else `None`
  * (SONG-OPEN).
@@ -573,6 +667,10 @@ playhead: { count: number, mean: { secs: number, nanos: number }, median: { secs
  */
 audio_hash: { count: number, mean: { secs: number, nanos: number }, median: { secs: number, nanos: number }, p95: { secs: number, nanos: number }, p99: { secs: number, nanos: number }, worst: { secs: number, nanos: number }, } | null, 
 /**
+ * The time of each reading of the song data: one reading takes each song of the Song list.
+ */
+song_data: { count: number, mean: { secs: number, nanos: number }, median: { secs: number, nanos: number }, p95: { secs: number, nanos: number }, p99: { secs: number, nanos: number }, worst: { secs: number, nanos: number }, } | null, 
+/**
  * The link to VirtualDJ (A 186). The field is always there.
  */
 link: { 
@@ -589,7 +687,7 @@ work: { count: number, mean: { secs: number, nanos: number }, median: { secs: nu
 /**
  * The messages that the grammar of JSON stopped before their end.
  */
-refused: number, }, } | null, } } | { "Found": { fixtures: Array<Match>, } } | { "Fixture": { maker: string, model: string, kind: FixtureKind, modes: Array<ModeChannels>, } } | { "Failures": { failures: Array<Failure>, } } | { "Load": { outputs: Array<{ output: OutputNumber, lateness: { count: number, mean: { secs: number, nanos: number }, median: { secs: number, nanos: number }, p95: { secs: number, nanos: number }, p99: { secs: number, nanos: number }, worst: { secs: number, nanos: number }, } | null, press: { count: number, mean: { secs: number, nanos: number }, median: { secs: number, nanos: number }, p95: { secs: number, nanos: number }, p99: { secs: number, nanos: number }, worst: { secs: number, nanos: number }, } | null, wait: { overdue: { secs: number, nanos: number }, press: { secs: number, nanos: number } | null, last_gap: { duration: { secs: number, nanos: number }, missed: number, } | null, }, }>, playhead: { count: number, mean: { secs: number, nanos: number }, median: { secs: number, nanos: number }, p95: { secs: number, nanos: number }, p99: { secs: number, nanos: number }, worst: { secs: number, nanos: number }, } | null, audio_hash: { count: number, mean: { secs: number, nanos: number }, median: { secs: number, nanos: number }, p95: { secs: number, nanos: number }, p99: { secs: number, nanos: number }, worst: { secs: number, nanos: number }, } | null, link: { 
+refused: number, }, } | null, } } | { "Found": { fixtures: Array<Match>, } } | { "Fixture": { maker: string, model: string, kind: FixtureKind, modes: Array<ModeChannels>, } } | { "Failures": { failures: Array<Failure>, } } | { "Load": { outputs: Array<{ output: OutputNumber, lateness: { count: number, mean: { secs: number, nanos: number }, median: { secs: number, nanos: number }, p95: { secs: number, nanos: number }, p99: { secs: number, nanos: number }, worst: { secs: number, nanos: number }, } | null, press: { count: number, mean: { secs: number, nanos: number }, median: { secs: number, nanos: number }, p95: { secs: number, nanos: number }, p99: { secs: number, nanos: number }, worst: { secs: number, nanos: number }, } | null, wait: { overdue: { secs: number, nanos: number }, press: { secs: number, nanos: number } | null, last_gap: { duration: { secs: number, nanos: number }, missed: number, } | null, }, }>, playhead: { count: number, mean: { secs: number, nanos: number }, median: { secs: number, nanos: number }, p95: { secs: number, nanos: number }, p99: { secs: number, nanos: number }, worst: { secs: number, nanos: number }, } | null, audio_hash: { count: number, mean: { secs: number, nanos: number }, median: { secs: number, nanos: number }, p95: { secs: number, nanos: number }, p99: { secs: number, nanos: number }, worst: { secs: number, nanos: number }, } | null, song_data: { count: number, mean: { secs: number, nanos: number }, median: { secs: number, nanos: number }, p95: { secs: number, nanos: number }, p99: { secs: number, nanos: number }, worst: { secs: number, nanos: number }, } | null, link: { 
 /**
  * The time from the arrival of the bytes of a message to the engine frame that uses its
  * beat or its tempo: one count for each such message.
@@ -1104,4 +1202,4 @@ export type ShowFile = "None" | "Kept" | "NotSaved" | { "LeftAlone": { why: Unop
 
 export type Unopened = "CannotRead" | { "Broken": { line: number, column: number, } } | { "Taken": { fixture: number, } } | { "LookTaken": { look: number, } } | { "Refused": { reason: Refusal, } } | { "TooBig": { most: number, } };
 
-export const API_VERSION = 62;
+export const API_VERSION = 63;

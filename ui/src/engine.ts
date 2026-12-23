@@ -45,6 +45,8 @@ export interface Engine {
   jumpSong: (at: number) => Promise<Reply | undefined>;
   /** PERFORM: turns on or off. While it is on, the engine refuses Play, Pause and Jump. */
   performSong: (on: boolean) => Promise<Reply | undefined>;
+  /** The address of the file of the song with this audio hash, for the sound. */
+  sound: (hash: string) => string | undefined;
   /** Play again: the cue stacks that played before the engine ended start again. */
   playAgain: () => Promise<Reply | undefined>;
   /** The desk shows Play again no more, and nothing starts. */
@@ -207,6 +209,7 @@ export function connectEngine(address: Address): Engine & { forShow: (id: number
     pauseSong: () => answered("PauseSong"),
     jumpSong: (at) => answered({ JumpSong: { at } }),
     performSong: (on) => answered({ PerformSong: { on } }),
+    sound: (hash) => ("url" in address ? new URL(`/song/${hash}`, address.url.href.replace(/^ws/, "http")).href : undefined),
     playAgain: () => answered({ PlayAgain: { show_id } }),
     closePlayAgain: () => answered({ ClosePlayAgain: { show_id } }),
     showPlace: (place) => answered({ ShowPlace: place }),

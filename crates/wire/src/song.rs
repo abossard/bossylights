@@ -1,7 +1,8 @@
 //! The Song list as the picture sends it.
 
 use crate::AudioHash;
-use engine_core::BeatGrids;
+use alloc::vec::Vec;
+use engine_core::{BeatGrid, BeatGrids};
 use serde::Serialize;
 
 /// One song of the Song list: an audio file that the desk knows.
@@ -21,6 +22,91 @@ pub struct Song<'a> {
     /// source that has none is `null`, and a song has no grid until a source stores one.
     #[cfg_attr(feature = "ts", ts(inline))]
     pub grids: &'a BeatGrids,
+    /// The data that another program made for the song (SONG-DATA).
+    #[cfg_attr(feature = "ts", ts(inline))]
+    pub data: &'a SongData,
+}
+
+/// What the desk reads for a song from the files of another program.
+#[derive(Clone, Debug, Default, PartialEq, Serialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+pub enum SongData {
+    /// No data of this song.
+    #[default]
+    None,
+    /// The data has a form that the desk does not know.
+    NewForm,
+    /// A file that the desk cannot read.
+    Unread,
+    Read(#[cfg_attr(feature = "ts", ts(inline))] SongParts),
+}
+
+/// The grid and the phases of a song.
+#[derive(Clone, Debug, PartialEq, Serialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+pub struct SongParts {
+    /// The grid that the bars of the phases count on: its bar 1 is bar 0 of a phase.
+    #[cfg_attr(feature = "ts", ts(inline))]
+    pub grid: BeatGrid,
+    #[cfg_attr(feature = "ts", ts(inline))]
+    pub grid_from: SongSource,
+    /// The phases in the order of the song. The first one starts at 0, and the last one ends
+    /// at the length of the song.
+    #[cfg_attr(feature = "ts", ts(inline))]
+    pub phases: Vec<Phase>,
+    /// The corrections that the phases and the grid go without.
+    #[cfg_attr(feature = "ts", ts(inline))]
+    pub left_out: Vec<LeftOutCorrections>,
+}
+
+/// The corrections of a program that the desk did not take from their file.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+pub struct LeftOutCorrections {
+    #[cfg_attr(feature = "ts", ts(inline))]
+    pub of: SongSource,
+    /// Whether the file has a form that the desk does not know. Else the desk cannot read it.
+    pub new_form: bool,
+}
+
+/// One phase of a song.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+pub struct Phase {
+    #[cfg_attr(feature = "ts", ts(inline))]
+    pub label: PhaseLabel,
+    /// The first bar, counted from 0.
+    pub start_bar: u32,
+    /// The first bar after the phase.
+    pub end_bar: u32,
+    /// In ms from the start of the song.
+    pub start: u32,
+    pub end: u32,
+    /// In percent, 50 when the analysis does not know. `None` for a correction.
+    pub confidence: Option<u8>,
+    #[cfg_attr(feature = "ts", ts(inline))]
+    pub from: SongSource,
+}
+
+/// What a phase is.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+pub enum PhaseLabel {
+    Intro,
+    Buildup,
+    Drop,
+    Breakdown,
+    Outro,
+}
+
+/// Who says something about a song.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+pub enum SongSource {
+    Bossylights,
+    Musicky,
+    VirtualDj,
+    Analysis,
 }
 
 /// The song that the layout Song shows as the open song (SONG-OPEN). The engine holds it, so each

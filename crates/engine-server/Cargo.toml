@@ -37,6 +37,7 @@ fixture-library = { path = "../fixture-library" }
 rig = { path = "../rig" }
 rt-thread = { path = "../rt-thread" } # the thread that gives each press its arrival at the engine
 show-file = { path = "../show-file" }
+song-data = { path = "../song-data" } # the data of a song that another program made
 song-fingerprint = { path = "../song-fingerprint" } # the audio hash of a song file
 axum = { version = "0.8.9", default-features = false, features = ["http1", "tokio", "ws"] }
 serde = { version = "1.0.229", features = ["derive"] } # the file with what plays

@@ -44,6 +44,7 @@ mod library;
 mod played;
 mod report_line;
 pub mod show;
+mod song_facts;
 mod songs;
 mod update;
 mod way;
@@ -77,6 +78,7 @@ use library::Shelf;
 use looks::Looks;
 use measure::Summary;
 use rig::Patch;
+use song_facts::SongFacts;
 use std::collections::VecDeque;
 use std::future::poll_fn;
 use std::io;
@@ -138,17 +140,32 @@ pub async fn serve_on(
     fixtures: Option<PathBuf>,
     show: Option<show::Source>,
 ) -> io::Result<Engine> {
-    serve_with(listener, engine, sender, clock, fixtures, show, None).await
+    let files = Files {
+        fixtures,
+        show,
+        song_data: None,
+    };
+    serve_with(listener, engine, sender, clock, files, None).await
 }
 
-/// [`serve_on`], with the MIDI controller that has its cable in one of the ports `midi`.
+/// What the server reads from the disk, and the show file that it saves to.
+pub struct Files {
+    /// The folder of fixture definitions.
+    pub fixtures: Option<PathBuf>,
+    pub show: Option<show::Source>,
+    /// The folder for application data that holds the song data of other programs
+    /// (`song_facts.rs`).
+    pub song_data: Option<PathBuf>,
+}
+
+/// [`serve_on`], with the folder of the song data, and with the MIDI controller that has its
+/// cable in one of the ports `midi`.
 pub async fn serve_with(
     listener: TcpListener,
     engine: Engine,
     sender: Sender,
     clock: Option<Virtual>,
-    fixtures: Option<PathBuf>,
-    show: Option<show::Source>,
+    files: Files,
     midi: Option<midi::Ports>,
 ) -> io::Result<Engine> {
     local(&listener)?;
@@ -159,8 +176,7 @@ pub async fn serve_with(
         engine,
         sender,
         clock,
-        fixtures,
-        show,
+        files,
         midi,
         end::HTTP_WAIT,
         end::REPLY_WAIT,
@@ -182,8 +198,13 @@ pub async fn serve_waiting(
 ) -> io::Result<Engine> {
     local(&listener)?;
     let listener = arrival::Direct(listener);
+    let files = Files {
+        fixtures,
+        show,
+        song_data: None,
+    };
     run(
-        listener, engine, sender, None, fixtures, show, None, http_wait, reply_wait,
+        listener, engine, sender, None, files, None, http_wait, reply_wait,
     )
     .await
 }
@@ -203,8 +224,7 @@ async fn run<L: axum::serve::Listener<Addr = SocketAddr>>(
     mut engine: Engine,
     mut sender: Sender,
     clock: Option<Virtual>,
-    fixtures: Option<PathBuf>,
-    show: Option<show::Source>,
+    files: Files,
     midi: Option<midi::Ports>,
     http_wait: Duration,
     reply_wait: Duration,
@@ -214,8 +234,13 @@ where
 {
     let (life, mut stopped) = watch::channel(ServerLife::Running);
     let (save_last, keeper_stop) = watch::channel(false);
+    let Files {
+        fixtures,
+        show,
+        song_data,
+    } = files;
     let shelf = library::start(fixtures);
-    let hashes = hashes::Hashes::new();
+    let hashes = Arc::new(hashes::Hashes::new());
     let (show, location) = show.map_or((None, show::Location::default()), |source| {
         let (named, location) = source.start();
         (Some(named.map(show::startup_path)), location)
@@ -247,6 +272,7 @@ where
     let found = found::start(
         hashes.load(),
         songs.watch(),
+        song_facts::watch(song_data, songs.watch(), Arc::clone(&hashes)),
         songs.watch_open(),
         offer.watch(),
         place.subscribe(),
@@ -364,6 +390,7 @@ where
         .route("/health", get(health_status))
         .route("/load", get(load_status))
         .route("/controller", get(trace_controller))
+        .route("/song/{hash}", get(songs::file))
         .route(
             "/version",
             get(move || async move { (any(), API_VERSION.to_string()) }),
@@ -459,7 +486,7 @@ struct Api {
     sends: Sends,
     waits: Arc<OutputWaits>,
     /// The audio hash of each song file that a client asked for, and the time of each hash.
-    hashes: hashes::Hashes,
+    hashes: Arc<hashes::Hashes>,
     /// The Song list. It changes under an edit turn, and the show file keeps it.
     songs: songs::Songs,
     /// What Play again starts, while the desk shows it.
@@ -645,6 +672,8 @@ struct Finds {
     load: Option<Summary>,
     /// The Song list.
     songs: SongList,
+    /// The data of each song of the list.
+    facts: SongFacts,
     /// The place of the open song in the Song list.
     open: Option<u32>,
     /// What Play again starts, while the desk shows it.
@@ -661,6 +690,7 @@ impl Finds {
             ddp: Arc::clone(&found.ddp.borrow()),
             load: *found.load.borrow(),
             songs: SongList(Arc::clone(&found.songs.borrow())),
+            facts: found.facts.borrow().clone(),
             open: *found.open.borrow(),
             offer: found.offer.borrow().clone(),
             place: found.place.borrow().clone(),
@@ -687,6 +717,7 @@ impl Picture {
         Load {
             playhead: self.playhead,
             audio_hash,
+            song_data: self.finds.facts.load,
             link: self.link,
         }
     }
@@ -2159,6 +2190,7 @@ fn load_report(api: &Api, now: &Picture) -> Option<String> {
         outputs: &outputs,
         playhead: load.playhead,
         audio_hash: load.audio_hash,
+        song_data: load.song_data,
         link: load.link,
     })
 }
@@ -2928,7 +2960,7 @@ fn picture(
         default_fade_out: now.default_fade_out,
         layouts: &now.layouts,
         mappings: &now.mappings,
-        songs: &songs::views(songs),
+        songs: &songs::views(songs, &now.finds.facts.songs),
         open_song: open_song_of(open, &now.snapshot.performance()),
         controller: now.finds.place.shown(),
         show,
@@ -3138,7 +3170,9 @@ fn changed(
     let load = load_changed(last, now);
     let held_channels =
         (last.snapshot.holds() != now.snapshot.holds()).then(|| held_channels(&now.snapshot));
-    let songs = (last.finds.songs != now.finds.songs).then(|| songs::views(&now.finds.songs.0));
+    let songs = (last.finds.songs != now.finds.songs
+        || !last.finds.facts.same_songs(&now.finds.facts))
+    .then(|| songs::views(&now.finds.songs.0, &now.finds.facts.songs));
     let open_song = Some(open_song_of(now.finds.open, &now.snapshot.performance()))
         .filter(|open| *open != open_song_of(last.finds.open, &last.snapshot.performance()));
     let play_again = (last.finds.offer != now.finds.offer).then(|| now.finds.play_again());

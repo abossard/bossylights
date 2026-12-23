@@ -100,7 +100,13 @@ fn main() {
         .setup(move |app| {
             // Before the window is built: it shows the engine found or started here.
             let shelf = shelf(app);
-            let args = engine_args(address, shelf.as_deref(), data(app).as_deref(), midi(start));
+            let args = engine_args(
+                address,
+                shelf.as_deref(),
+                data(app).as_deref(),
+                song_data(app).as_deref(),
+                midi(start),
+            );
             let mut keeper = Keeper::new(address, args);
             keeper.meet();
             eprintln!("bossylights: {}", window_engine(address, &keeper.engine));
@@ -435,6 +441,17 @@ fn data(app: &tauri::App) -> Option<PathBuf> {
     data_folder(tauri::Manager::path(app).app_data_dir().ok())
 }
 
+/// The folder for application data that holds the song data of Musicky, `None` when the
+/// system gives none. A debug build (the tests) takes `BOSSYLIGHTS_DATA_DIR` first, so that no
+/// test reads the library of the person at this computer.
+fn song_data(app: &tauri::App) -> Option<PathBuf> {
+    #[cfg(debug_assertions)]
+    if let Some(dir) = std::env::var_os("BOSSYLIGHTS_DATA_DIR") {
+        return Some(PathBuf::from(dir));
+    }
+    tauri::Manager::path(app).data_dir().ok()
+}
+
 /// `dir`, made with its missing parents, or `None` when it cannot be: then the show is not
 /// kept, and stderr says why.
 fn data_folder(dir: Option<PathBuf>) -> Option<PathBuf> {
@@ -655,6 +672,7 @@ fn engine_args(
     address: SocketAddr,
     shelf: Option<&Path>,
     data: Option<&Path>,
+    song_data: Option<&Path>,
     midi: bool,
 ) -> Vec<OsString> {
     let mut args: Vec<OsString> = vec!["--listen".into(), address.to_string().into()];
@@ -667,6 +685,9 @@ fn engine_args(
     }
     if midi {
         args.push("--midi".into());
+    }
+    if let Some(song_data) = song_data {
+        args.extend(["--song-data".into(), song_data.into()]);
     }
     args
 }

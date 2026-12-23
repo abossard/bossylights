@@ -309,8 +309,11 @@ const isMappings = (mappings: unknown): boolean =>
 const isController = (controller: unknown): boolean =>
   isObject(controller) && (controller.name === null || typeof controller.name === "string") && unsigned(controller.turn, 0xffff_ffff) && typeof controller.layout === "string" && number16(controller.page) && (controller.learn === null || isMappingAction(controller.learn));
 
-/** The Song list shows the title and the length of each song. */
-const isSongs = (songs: unknown): boolean => Array.isArray(songs) && songs.every((song) => isObject(song) && typeof song.title === "string" && unsigned(song.length, 0xffff_ffff));
+/** The data of a song is a reason for no phases, or its grid and its phases. */
+const isSongData = (data: unknown): boolean => typeof data === "string" || (isObject(data) && isObject(data.Read) && isObject(data.Read.grid) && Array.isArray(data.Read.phases) && Array.isArray(data.Read.left_out));
+
+/** The Song list shows the title, the length and the phases of each song. */
+const isSongs = (songs: unknown): boolean => Array.isArray(songs) && songs.every((song) => isObject(song) && typeof song.title === "string" && unsigned(song.length, 0xffff_ffff) && isSongData(song.data));
 
 /** A row of Go and Back of a play: the cue stack that it steps, its cue and its next cue (A 58, A 146, A 147). */
 const isStepRow = (row: unknown): boolean => isObject(row) && Number.isSafeInteger(row.look) && positive(row.cue) && (row.next === null || positive(row.next));
@@ -551,7 +554,7 @@ const RIG = {
   controller: isController,
   held_channels: (runs: unknown): boolean => Array.isArray(runs) && runs.every((run) => isObject(run) && number16(run.universe) && number16(run.address) && number16(run.count)),
   record_option: (option: unknown): boolean => option === "ChangedAttributes" || option === "TouchedFixtures" || option === "FullOutput",
-  load: (load: unknown): boolean => isObject(load) && isSummary(load.playhead) && isSummary(load.audio_hash) && isLink(load.link),
+  load: (load: unknown): boolean => isObject(load) && isSummary(load.playhead) && isSummary(load.audio_hash) && isSummary(load.song_data) && isLink(load.link),
 } satisfies Partial<Record<keyof Picture, (value: unknown) => boolean>>;
 
 type RigPart = keyof typeof RIG | "lights";
@@ -639,7 +642,7 @@ const blank = (library: Library): Picture => ({
   lights: [],
   held_channels: [],
   record_option: "ChangedAttributes",
-  load: { audio_hash: null, playhead: null, link: { latency: null, work: null, refused: 0 } },
+  load: { audio_hash: null, song_data: null, playhead: null, link: { latency: null, work: null, refused: 0 } },
   adapters: 0,
   ddp: [],
   unread: [],

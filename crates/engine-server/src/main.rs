@@ -47,7 +47,7 @@ use std::time::{Duration, Instant};
 #[path = "report_line.rs"]
 mod report_line;
 
-const USAGE: &str = "usage: bossylights-engine [--listen 127.0.0.1:7744] [--universes 8] [--fixtures <folder>] [--show <file> | --show-locator <file>] [--os2l 0.0.0.0:9996] [--os2l-name Bossylights] [--midi] [--midi-profiles <folder>]";
+const USAGE: &str = "usage: bossylights-engine [--listen 127.0.0.1:7744] [--universes 8] [--fixtures <folder>] [--show <file> | --show-locator <file>] [--song-data <folder>] [--os2l 0.0.0.0:9996] [--os2l-name Bossylights] [--midi] [--midi-profiles <folder>]";
 /// The flag only a debug build knows.
 #[cfg(debug_assertions)]
 const DEBUG_USAGE: &str = " [--clock virtual]";
@@ -65,6 +65,8 @@ struct Settings {
     universes: Universes,
     /// The folder of fixture definitions (QLC+ `.qxf`), read while the engine runs.
     fixtures: Option<PathBuf>,
+    /// The folder for application data with the song data of other programs.
+    song_data: Option<PathBuf>,
     /// Where the show file is: the patch and the groups.
     show: Option<Source>,
     /// Where VirtualDJ connects, and the name that the Bonjour service has.
@@ -125,13 +127,17 @@ async fn run(settings: Settings) {
         settings.universes.count()
     );
     // On the heap: in a debug build the future of the server is large.
+    let files = engine_server::Files {
+        fixtures: settings.fixtures,
+        show: settings.show,
+        song_data: settings.song_data,
+    };
     let mut engine = Box::pin(engine_server::serve_with(
         listener,
         engine,
         sender,
         clock,
-        settings.fixtures,
-        settings.show,
+        files,
         midi::Ports::new(settings.midi, settings.midi_profiles),
     ))
     .await
@@ -240,6 +246,7 @@ fn settings(args: &[String]) -> Result<Settings, String> {
         universes: Universes::DEFAULT,
         fixtures: None,
         show: None,
+        song_data: None,
         os2l: SocketAddr::from((Ipv4Addr::UNSPECIFIED, PORT)),
         os2l_name: NAME.to_owned(),
         midi: false,
@@ -274,6 +281,7 @@ fn settings(args: &[String]) -> Result<Settings, String> {
             }
             "--show" => settings.show = Some(Source::File(PathBuf::from(value))),
             "--show-locator" => settings.show = Some(Source::Locator(PathBuf::from(value))),
+            "--song-data" => settings.song_data = Some(PathBuf::from(value)),
             "--os2l" => {
                 settings.os2l = value
                     .parse()

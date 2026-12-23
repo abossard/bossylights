@@ -818,6 +818,75 @@ main[data-edge="danger"]::after {
   width: 100%;
 }
 
+/* The strip of the phases of a song: a shade of --paper for each label, Drop the brightest. */
+.phase-strip {
+  display: flex;
+  gap: 1px;
+  width: 100%;
+}
+
+.phase-strip[data-word]::after,
+.phase-strip span::after {
+  content: attr(data-word);
+}
+
+/* One line also in a narrow region, so a reason that comes moves no song. Open song shows it in full. */
+.phase-strip[data-word]::after {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.phase-strip span {
+  --shade: 18%;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  padding-inline: var(--sp-1);
+  background: color-mix(in oklab, var(--paper) var(--shade), #2b2824);
+}
+
+.phase-strip span[data-word="Buildup"] {
+  --shade: 45%;
+}
+
+.phase-strip span[data-word="Breakdown"] {
+  --shade: 30%;
+}
+
+.phase-strip span[data-word="Drop"] {
+  --shade: 100%;
+  color: #2b2824;
+}
+
+/* The buttons of the open song and its phases beside them. In a narrow region the phases go under the buttons. */
+.song-body {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--sp-1) var(--sp-3);
+  width: 100%;
+}
+
+.song-controls {
+  display: grid;
+  align-content: start;
+  gap: var(--sp-1);
+  justify-items: start;
+}
+
+/* The phases of the open song: always 10 lines and a half high, so the Song list below keeps its place, and half a line shows that more come. */
+.phase-list {
+  flex: 1 1 20rem;
+  min-width: 0;
+  height: 10.5lh;
+  overflow-y: auto;
+}
+
+.phase-list span,
+.phase-list small {
+  display: block;
+}
+
 .save-summary,
 .save-actions {
   display: flex;

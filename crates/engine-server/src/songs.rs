@@ -10,14 +10,23 @@
 //!
 //! The list is outside `engine-core`. Neither the tick thread nor the API thread reads a folder
 //! or a file. The audio files are MP3 files: the audio hash reads only these.
+//!
+//! `GET /song/<audio hash>` gives a page the file of a song, so that the page plays its sound
+//! (SONG-PLAY-AUDIO). The engine itself plays no sound.
 
 use crate::hashes::Hashes;
+use crate::song_facts::Facts;
 use crate::{Api, Turn};
+use axum::extract::{Path as Part, State};
+use axum::http::header::{ACCEPT_RANGES, CONTENT_RANGE, CONTENT_TYPE, RANGE};
+use axum::http::{HeaderMap, StatusCode};
+use axum::response::{IntoResponse, Response};
 use engine_core::BeatGrids;
 use show_file::Song;
 use std::fmt;
 use std::fs;
-use std::io;
+use std::io::{self, Read, Seek, SeekFrom};
+use std::ops::Range;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use tokio::sync::watch;
@@ -153,6 +162,81 @@ pub(crate) async fn add_folder(api: &Arc<Api>, path: String, show_id: u32) -> Ou
     unread.map_or(Outcome::Added, Outcome::Unread)
 }
 
+/// The most bytes of a file in one answer to a range. The browser asks for the rest, so the
+/// recording of a long set does not take its full size in memory at each jump.
+const MOST_PART: u64 = 16 * 1024 * 1024;
+
+/// `GET /song/<audio hash>`: the file of the song in the Song list, in full or the one range
+/// that the header `Range` asks for. Status 404 when no song has the hash or the file is gone.
+pub(crate) async fn file(
+    State(api): State<Arc<Api>>,
+    Part(hash): Part<String>,
+    headers: HeaderMap,
+) -> Response {
+    let songs = api.songs.all();
+    let Some(song) = songs
+        .iter()
+        .find(|song| AudioHash(song.hash).to_string() == hash)
+    else {
+        return StatusCode::NOT_FOUND.into_response();
+    };
+    let path = song.path.clone();
+    let range = headers
+        .get(RANGE)
+        .map(|range| range.to_str().unwrap_or_default().to_owned());
+    tokio::task::spawn_blocking(move || read_part(&path, range.as_deref()))
+        .await
+        .unwrap_or_else(|error| Err(io::Error::other(error)))
+        .unwrap_or_else(|_| StatusCode::NOT_FOUND.into_response())
+}
+
+/// The answer with the part `range` of the file `path`, or with the full file. Blocks: call it
+/// on the blocking pool.
+fn read_part(path: &str, range: Option<&str>) -> io::Result<Response> {
+    let mut file = fs::File::open(path)?;
+    let size = file.metadata()?.len();
+    let part = match range {
+        None => Some(0..size),
+        Some(range) => part_of(range, size),
+    };
+    let Some(part) = part else {
+        let range = [(CONTENT_RANGE, format!("bytes */{size}"))];
+        return Ok((StatusCode::RANGE_NOT_SATISFIABLE, range).into_response());
+    };
+    let length = usize::try_from(part.end - part.start).map_err(io::Error::other)?;
+    let mut bytes = vec![0; length];
+    file.seek(SeekFrom::Start(part.start))?;
+    file.read_exact(&mut bytes)?;
+    let audio = [(CONTENT_TYPE, "audio/mpeg"), (ACCEPT_RANGES, "bytes")];
+    if range.is_none() {
+        return Ok((audio, bytes).into_response());
+    }
+    let range = format!("bytes {}-{}/{size}", part.start, part.end - 1);
+    Ok((
+        StatusCode::PARTIAL_CONTENT,
+        audio,
+        [(CONTENT_RANGE, range)],
+        bytes,
+    )
+        .into_response())
+}
+
+/// The bytes that the header `Range` asks for in a file of `size` bytes, at most [`MOST_PART`]:
+/// `bytes=0-1`, `bytes=100-` or, for the last 100, `bytes=-100`. `None` when it is not one range
+/// with a byte of the file. A calculation.
+fn part_of(range: &str, size: u64) -> Option<Range<u64>> {
+    let (first, last) = range.strip_prefix("bytes=")?.split_once('-')?;
+    let (start, end) = match (first, last) {
+        ("", last) => (size.saturating_sub(last.parse().ok()?), size),
+        (first, "") => (first.parse().ok()?, size),
+        (first, last) => {
+            let last: u64 = last.parse().ok()?;
+            (first.parse().ok()?, last.saturating_add(1).min(size))
+        }
+    };
+    (start < end).then(|| start..end.min(start + MOST_PART))
+}
+
 /// The files that `path` names: the files of the folder when it is a folder (a drop of files
 /// gives paths of files), else the file itself.
 fn files_of(path: &Path) -> io::Result<Vec<PathBuf>> {
@@ -202,7 +286,8 @@ fn is_audio(file: &Path) -> bool {
 }
 
 /// The songs as the picture sends them.
-pub(crate) fn views(songs: &[Song]) -> Vec<wire::Song<'_>> {
+pub(crate) fn views<'a>(songs: &'a [Song], facts: &'a Facts) -> Vec<wire::Song<'a>> {
+    const NONE: &wire::SongData = &wire::SongData::None;
     songs
         .iter()
         .map(|song| wire::Song {
@@ -211,6 +296,7 @@ pub(crate) fn views(songs: &[Song]) -> Vec<wire::Song<'_>> {
             title: &song.title,
             length: song.length,
             grids: &song.grids,
+            data: facts.get(&song.hash).unwrap_or(NONE),
         })
         .collect()
 }

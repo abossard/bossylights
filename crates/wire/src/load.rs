@@ -34,6 +34,9 @@ pub struct Load {
     /// The time of each audio hash that the engine made. An answer from the cache adds none.
     #[cfg_attr(feature = "ts", ts(inline))]
     pub audio_hash: Option<Summary>,
+    /// The time of each reading of the song data: one reading takes each song of the Song list.
+    #[cfg_attr(feature = "ts", ts(inline))]
+    pub song_data: Option<Summary>,
     /// The link to VirtualDJ (A 186). The field is always there.
     #[cfg_attr(feature = "ts", ts(inline))]
     pub link: LinkLoad,

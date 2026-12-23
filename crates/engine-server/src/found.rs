@@ -3,6 +3,7 @@
 //!
 //! ```text
 //! start() --> thread "adapters": how many the system lists, each LOOK_EVERY ------> watch<u8>
+//!         --> thread "song data" (`song_facts.rs`): the data of each song -------> watch<SongFacts>
 //!         --> thread "ddp": the devices that answer a query, each ASK_AGAIN -----> watch<[SocketAddrV4]>
 //!                                                                                  --> each picture
 //!         the audio hashes, the Song list, the open song, Play again and the place of the MIDI controller come from a request, not from a thread
@@ -13,6 +14,7 @@
 
 use crate::controller::Place;
 use crate::played::Played;
+use crate::song_facts::SongFacts;
 use measure::Summary;
 use std::net::SocketAddrV4;
 use std::sync::Arc;
@@ -22,7 +24,7 @@ use tokio::sync::watch;
 
 /// How often the engine looks for adapters: one that the operator plugs in shows in
 /// output setup within this time.
-const LOOK_EVERY: Duration = Duration::from_millis(500);
+pub(crate) const LOOK_EVERY: Duration = Duration::from_millis(500);
 
 /// How long the engine waits after the replies to one DDP query before it asks again. A
 /// device that comes on the network shows in output setup within this time and the wait
@@ -41,6 +43,8 @@ pub(crate) struct Found {
     pub load: watch::Receiver<Option<Summary>>,
     /// The Song list. A request changes it, not a thread of this file (`songs.rs`).
     pub songs: watch::Receiver<Arc<[show_file::Song]>>,
+    /// The data of each song of the list, from its own thread (`song_facts.rs`).
+    pub facts: watch::Receiver<SongFacts>,
     /// The place of the open song in the Song list. A request changes it (`songs.rs`).
     pub open: watch::Receiver<Option<u32>>,
     /// What Play again starts. A request changes it (`played.rs`).
@@ -53,6 +57,7 @@ pub(crate) struct Found {
 pub(crate) fn start(
     load: watch::Receiver<Option<Summary>>,
     songs: watch::Receiver<Arc<[show_file::Song]>>,
+    facts: watch::Receiver<SongFacts>,
     open: watch::Receiver<Option<u32>>,
     offer: watch::Receiver<Option<Arc<Played>>>,
     place: watch::Receiver<Place>,
@@ -60,6 +65,7 @@ pub(crate) fn start(
     Found {
         load,
         songs,
+        facts,
         open,
         offer,
         place,
@@ -71,11 +77,11 @@ pub(crate) fn start(
 }
 
 /// What `now` gives, again after each `every`, from `none` until the first look.
-fn look<T: PartialEq + Send + Sync + 'static>(
+pub(crate) fn look<T: PartialEq + Send + Sync + 'static>(
     name: &str,
     every: Duration,
     none: T,
-    now: impl Fn() -> T + Send + 'static,
+    mut now: impl FnMut() -> T + Send + 'static,
 ) -> watch::Receiver<T> {
     let (tell, found) = watch::channel(none);
     let _ = thread::Builder::new().name(name.into()).spawn(move || {

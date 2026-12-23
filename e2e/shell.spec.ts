@@ -7,7 +7,7 @@ import { EventEmitter } from "node:events";
 import { copyFileSync, existsSync, linkSync, mkdtempSync, readFileSync, watch, writeFileSync, type FSWatcher } from "node:fs";
 import { mkdir, mkdtemp, readFile, rm, rmdir, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { basename, join } from "node:path";
+import { basename, join, resolve } from "node:path";
 import { isDeepStrictEqual } from "node:util";
 import { createServer, type ServerResponse } from "node:http";
 import type { AddressInfo } from "node:net";
@@ -21,6 +21,8 @@ import { NOWHERE, SHELL_ENGINE, UI } from "./ports";
 import { programs } from "./programs";
 
 const ADDRESS = SHELL_ENGINE;
+/** The song of the test (`.music/`, as `e2e/workflows/song-add-folder.spec.ts` takes it). */
+const PURPLE_HAT = "Sofi Tukker - Purple Hat (Adam Sellouk & Doriann Extended Remix) 2025 [125 A Major].mp3";
 
 /** The event "a program or a device of the test did something": a shell or an engine wrote output or ended, a fake device got a packet, a fake window got a request, or a file of a data folder changed. */
 const happened = new EventEmitter();
@@ -540,12 +542,13 @@ async function windowText() {
   let seen = "";
   let asked: ServerResponse | undefined;
   const loads = new Set<string>();
+  // The event comes after the change that it tells: the text of a post can come later than its request, and a quiet page sends no other post.
   const server = createServer((ask, answer) => {
-    happen();
     if (ask.url === "/press") {
       answer.setHeader("access-control-allow-origin", "*");
       answer.on("close", () => asked === answer && (asked = undefined)); // the page ended
       asked = answer;
+      happen();
       return;
     }
     let text = "";
@@ -557,6 +560,7 @@ async function windowText() {
       const newer = (name: string) => Number(said.get(name)) - Number(last.get(name));
       if ((newer("load") || newer("post")) > 0) [last, seen] = [said, text];
       answer.end();
+      happen();
     });
   });
   await new Promise<void>((listening) => server.listen(0, "127.0.0.1", listening));
@@ -566,6 +570,9 @@ async function windowText() {
     script: `{
       let post = 0;
       const send = () => {
+        // The sound of the window (SONG-PLAY-AUDIO): the computer of the test stays silent.
+        const audio = document.querySelector("audio");
+        if (audio) audio.volume = 0;
         const page = new URLSearchParams({
           load: String(performance.timeOrigin),
           post: String(++post),
@@ -574,11 +581,13 @@ async function windowText() {
           href: location.href,
           visibility: document.visibilityState,
           focus: String(document.hasFocus()),
+          sound: audio ? JSON.stringify({ plays: !audio.paused, place: audio.currentTime, address: audio.currentSrc }) : "null",
         });
         fetch("${to}?" + page, { method: "POST", mode: "no-cors", body: document.body?.innerText ?? "" }).catch(() => {});
       };
       new MutationObserver(send).observe(document, { subtree: true, childList: true, characterData: true, attributeFilter: ["aria-pressed", "aria-selected"] });
       for (const change of ["readystatechange", "visibilitychange"]) document.addEventListener(change, send);
+      for (const change of ["timeupdate", "pause"]) document.addEventListener(change, send, true);
       for (const change of ["focus", "blur"]) window.addEventListener(change, send);
       send();
       const ask = () => fetch("${to}press").then((r) => r.text()).then((name) => {
@@ -601,6 +610,8 @@ async function windowText() {
     lines: () => seen.toLowerCase().split("\n"),
     /** How the window showed last: page visibility and focus, as the page said them. */
     showing: () => ({ visibility: last.get("visibility"), focus: last.get("focus") }),
+    /** The sound of the window as the page said it last: whether it plays, its place, and the address of its file. `null` while the page has no sound. */
+    sound: (): { plays: boolean; place: number; address: string } | null => JSON.parse(last.get("sound") ?? "null"),
     status: () =>
       `Window posts: ${posts}\nLast readyState: ${last.get("readyState") ?? "(none)"}\nLast href: ${last.get("href") ?? "(none)"}`,
     close: () => {
@@ -617,13 +628,28 @@ function windowProcesses(): string {
 }
 
 // The page's text as laid out in the window's web view is read, not its pixels.
-test("the window shows the engine on the test port, and its title has the name of the show file", { tag: ["@f-shell", "@DESK-STATUS", "@SHOW-NAME"] }, async ({ baseURL }) => {
+test("the window shows the engine on the test port, its title has the name of the show file, and Play in the layout Song plays the open song", { tag: ["@f-shell", "@DESK-STATUS", "@SHOW-NAME", "@SONG-PLAY-AUDIO"] }, async ({ baseURL }) => {
   const window = await windowText();
   const shell = startShell(ADDRESS, { BOSSYLIGHTS_UI: baseURL!, BOSSYLIGHTS_WINDOW_SCRIPT: window.script });
   try {
     await until("the window shows connected", window.lines, (lines) => lines.includes("connected"));
     expect(window.lines()).toContain(`engine on ${ADDRESS}`);
     await said(shell, "the window has the title Show - Bossylights");
+
+    // SONG-PLAY-AUDIO: the web view of the app plays the file of the engine.
+    const added = await fetch(`http://${ADDRESS}/test/add-folder`, { method: "POST", body: resolve(".music", PURPLE_HAT) });
+    expect(added.ok, `the engine adds the song: ${await added.text()}`).toBe(true);
+    const { songs, show_id } = await query(ADDRESS);
+    expect(await request(ADDRESS, { OpenSong: { song: 0, show_id } })).toBe("Accepted");
+    await window.press("Song");
+    await until("the window shows the open song", window.lines, (lines) => lines.includes("pause"));
+    expect(window.sound(), "the window has the sound of the open song, and it holds").toMatchObject({ plays: false });
+    await window.press("Play");
+    const first = await until("the window plays the sound", window.sound, (sound) => sound?.plays === true);
+    const next = await until("the sound runs on", window.sound, (sound) => sound!.plays && sound!.place > first!.place);
+    expect(next!.address).toBe(`http://${ADDRESS}/song/${songs[0].hash}`);
+    await window.press("Pause");
+    await until("Pause holds the sound", window.sound, (sound) => sound?.plays === false);
   } catch (cause) {
     throw new Error(
       `Shell output:\n${shell.said() || "(none)"}\nLast window lines: ${JSON.stringify(window.lines())}\n` +
