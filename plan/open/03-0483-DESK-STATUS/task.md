@@ -19,3 +19,7 @@ Extend `e2e/workflows/show-file.spec.ts`. Open Saturday: each layout shows its n
 `@MASTERS-SEEN` Beside the Grand Master, one short text shows for each group master below 100%, for example "Stage 0%". A press on it sets it back to 100%. While all are at 100% there is no text. It shows in each layout, also after a show opens with a group master at 0%. (owner, 2026-12-22; product audit, selected from the list)
 
 Extend `e2e/workflows/masters.spec.ts`. Set the group master of Stage to 0% and show another layout: the text "Stage 0%" shows. Press it: the DMX intensity of the group comes back, and the text goes. Save at 0% and open: the text shows again.
+
+`@LOAD-WHOLE-PRESS` Load counts a press from its arrival at the engine to the frame. Today it leaves out the wait before the thread of the API takes it: 17.8 ms in Load for a press that took 391 ms at the client. (D3, lead 24, 2026-12-23)
+
+`@LIBRARY-FAST` The fixture library is ready soon after the start, also under load. Today the engine reads 1,782 files one after the other, which took 7 to 24 s. (D3, lead 24, 2026-12-23)
