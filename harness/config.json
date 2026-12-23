@@ -30,6 +30,9 @@
   "docsGate": [
     "for p in 1 2 3 4 5; do HARNESS_TEST_PART=$p/5 node --test harness/run.test.mjs & pids=\"$pids $!\"; done; node --test harness/plan.test.mjs || bad=1; for p in $pids; do wait $p || bad=1; done; exit ${bad:-0}"
   ],
+  "planGate": [
+    "node --test harness/plan.test.mjs"
+  ],
   "gateScripts": [
     "package.json",
     "scripts/e2e-run.mjs",
@@ -97,7 +100,6 @@
     }
   },
   "sizeOf": {},
-  "freehandLive": true,
   "roads": {
     "enabled": true,
     "count": 2,

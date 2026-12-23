@@ -122,6 +122,51 @@ function owned(root, r) {
   check(!entry(out(r.path, "run.lock")), `The road has a run lock: ${r.path}`);
 }
 
+/** True when the folder is a real folder of the checkout, and no program, build or test run uses it.
+ * `ps` shows a test run between two of its programs. `lsof` shows a build, and a program that started with a relative path.
+ * The log names a folder that something uses, because a program that was left behind keeps its old builds. */
+function unused(cwd, dir, log) {
+  if (!entry(dir)?.isDirectory() || realpathSync(dir) !== dir) return false;
+  const free = [["ps", "-A", "-ww", "-o", "command="], ["lsof", "-nPw", "-Fn"]].every(([bin, ...args]) => {
+    const { stdout } = spawnSync(bin, args, { encoding: "utf8", maxBuffer: 1024 * 1024 * 1024 });
+    check(stdout, `${bin} gives no list.`);
+    return ![`${dir}/`, `n${dir}\n`, `${cwd}/node_modules/`].some((path) => stdout.includes(path));
+  });
+  if (!free) log(`old builds stay: something uses ${dir}`);
+  return free;
+}
+
+/** Cargo never removes an old build. After an item is on main, main starts again with no target/debug, and a road with no item keeps no builds.
+ * The caller holds the lock of main, so no step runs. A folder that something uses stays until the next time. */
+export function removeOldBuilds(root, log) {
+  const passes = (test) => { try { test(); return true; } catch { return false; } };
+  const remove = (dir) => rmSync(dir, { recursive: true, force: true });
+  try {
+    root = realpathSync(root);
+    if (!passes(() => clean(root, "main"))) return;
+    const ledger = out(root, "roads.json"), record = out(root, "builds.json"), head = rev(root), removed = [];
+    for (const r of existsSync(ledger) ? json(ledger).roads : []) {
+      const dir = join(r.path, "target");
+      if (r.status !== "merged" || !passes(() => { owned(root, r); clean(r.path, r.branch, r.commit); }) || !unused(r.path, dir, log)) continue;
+      remove(dir);
+      removed.push(dir);
+    }
+    const debug = join(root, "target/debug"), old = `${debug}.old`;
+    const landed = !existsSync(record) || git(root, "diff", "--name-only", "--no-renames", "--diff-filter=A", json(record).head, head, "--", "plan/done");
+    if (landed && (!entry(debug) || unused(root, debug, log))) {
+      remove(old); // A removal that stopped leaves it.
+      if (entry(debug)) {
+        // A build by hand can start during the removal. It then has a folder of its own.
+        renameSync(debug, old);
+        remove(old);
+        removed.push(debug);
+      }
+      save(record, { head });
+    }
+    if (removed.length) log(`old builds removed: ${removed.join(", ")}`);
+  } catch (e) { log(`old builds stay: ${e.message}`); }
+}
+
 // Two independent tests may add adjacent keys to the generated manifest. Never resolve a source conflict.
 function combined(root, base, candidate, original) {
   const merged = command(root, ["merge-tree", "--write-tree", "--name-only", "--no-messages", "-z", base, candidate], undefined, [0, 1]);
@@ -152,8 +197,7 @@ export async function runRoads(root, h, args, nextItem, makeHarness) {
   const want = value("--item"), retry = value("--retry"), resume = value("--resume"), panes = args.includes("--panes");
   if (!Number.isSafeInteger(count) || count < 1 || !config.push || config.push.branch !== "main" || !/^[\w][\w.-]*$/.test(config.push.remote)
     || [want, retry, resume].filter(Boolean).length > 1
-    || !args.join(" ").match(/^(?:(?:--once|--panes tuios|--(?:item|retry) [A-Z0-9-]+|--resume [A-Z0-9-]+ (?:continue|change-locked-tests|repair-code|retry-from-zero))(?: |$))*$/)
-    || (process.env.HARNESS_FREEHAND_MODEL !== undefined && !panes && !retry)) return 2;
+    || !args.join(" ").match(/^(?:(?:--once|--panes tuios|--(?:item|retry) [A-Z0-9-]+|--resume [A-Z0-9-]+ (?:continue|change-locked-tests|repair-code|retry-from-zero))(?: |$))*$/)) return 2;
   root = realpathSync(root);
   check(lstatSync(join(root, ".git")).isDirectory() && git(root, "rev-parse", "--absolute-git-dir") === join(root, ".git"), "Start roads from the main checkout.");
   clean(root, "main");

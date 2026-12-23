@@ -2,8 +2,9 @@
 // Each case builds a small repository with a plan, runs the harness, and reads the plan and the git history.
 
 import assert from "node:assert/strict";
-import { spawnSync } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
+import { once } from "node:events";
 import { cpSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
@@ -77,43 +78,8 @@ const [verb, what] = args;
 if (verb === "set-agent-meta" && flag("no-meta")) { print({ error: "summary unavailable" }); process.exit(1); }
 if (verb === "get-agent-state") print(pane && flag("gone") !== name ? { success: true, state: pane.state, program_status: pane.program_status, harness_id: pane.harness_id } : { error: "no window" });
 else if (verb === "capture-pane") console.log(pane?.screen ?? "");
-else if (verb === "list-windows") {
-  const windows = Array.from({ length: Number(flag("process-count")) }, (_, i) => "process-" + (i + 1))
-    .filter((n) => existsSync(join(dir, "pane-" + n + ".json"))).map((name) => ({ id: "id-" + name, name }));
-  if (flag("no-list")) { print({ error: "listing unavailable" }); process.exitCode = 1; } else print({ success: true, windows });
-}
-else if (verb === "close-window" && flag("no-close")) { print({ error: "not closed" }); process.exitCode = 1; }
 else if (verb === "close-window") { rmSync(file, { force: true }); print({ success: true }); }
-else if ((verb === "start-agent" || verb === "new-window") && flag("refuse-start")) { console.error(flag("refuse-start")); process.exit(1); }
-// Do not run the command of a process pane. Run the scenario at window-exit, with an exit status independent of the answer.
-else if (verb === "new-window") {
-  const n = Number(flag("process-count")) + 1;
-  writeFileSync(join(dir, "process-count"), String(n));
-  const job = args.slice(args.indexOf("--") + 1).map((a) => a.includes("harness/out/") && a.endsWith(".json") && existsSync(a) ? readFileSync(a, "utf8") : a).join(" ");
-  writeFileSync(join(dir, "pane-process-" + n + ".json"), JSON.stringify({ job, argv: args.slice(args.indexOf("--") + 1) }));
-  writeFileSync(join(dir, "job-" + n), job);
-  console.log("id-process-" + n);
-}
-else if (verb === "wait-for" && what === "window-exit") {
-  const exit = flag("process-exit");
-  if (!pane?.job) print({ error: "no process pane" });
-  else if (exit === "timeout") print({ error: "timed out" });
-  else if (process.env.STUB_PTY) {
-    // Run only the real worker under the offline provider. Never inherit credentials or a TUIOS connection.
-    const [python, isolated, script, spec] = pane.argv;
-    if (script !== "harness/freehand-worker.py" || isolated !== "-I" || JSON.stringify(JSON.parse(spec).tuios) !== JSON.stringify(["node", join(dir, "tuios.mjs")])) throw Error("Unexpected worker command");
-    const worker = spawnSync(python, [isolated, "-B", "-c", process.env.STUB_PTY, join(process.env.STUB_ROOT, script), spec], {
-      encoding: "utf8", timeout: 30000, killSignal: "SIGKILL", env: { PATH: process.env.PATH, HOME: dir, TMPDIR: dir, TERM: "xterm-256color",
-        STUB_DIR: dir, TUIOS_PANE_ID: ref, MODE: process.env.STUB_MODE } });
-    writeFileSync(join(dir, "screen.json"), worker.error ? JSON.stringify({ end: worker.error.message }) : worker.stdout + worker.stderr);
-    print({ condition: what, window: ref, exit_code: worker.status });
-  }
-  else {
-    const prompt = /(harness\\/out\\/[A-Z0-9-]+\\/[a-z-]+)-prompt\\.md/.exec(pane.job)[1];
-    if (!pane.state) work(pane, pane.job, prompt);
-    print({ condition: what, window: ref, exit_code: exit === "unknown" ? undefined : Number(exit) });
-  }
-}
+else if (verb === "start-agent" && flag("refuse-start")) { console.error(flag("refuse-start")); process.exit(1); }
 else if (verb === "start-agent") { for (const f of ["gone", "renamed"]) rmSync(join(dir, f), { force: true }); const p = { state: "idle", screen: "", harness_id: what === "copilot" ? "copilot" : "claude-code" }; save(p); work(p, opt("--prompt") ?? opt("-i")); console.log("id-" + name); }
 else if (verb === "send-text") { pane.typed = args.at(-1); save(pane); print({ success: true }); }
 else if (verb === "send-keys") {
@@ -412,20 +378,21 @@ function makeRepo(items, scenario, extraEnv = {}) {
   config.roads = { enabled: false }; // Only road cases opt in. Do not inherit the pilot settings.
   // The fixture has no harness test suites. Record the tree at each docs check and let the case reject it.
   config.docsGate = ["git rev-parse HEAD^{tree} >> harness/out/docs-ran && test ! -f harness/out/fail-docs"];
+  config.planGate = config.docsGate; // A split changes only the plan.
   config.mutants.nextest = { available: 'test "$STUB_TOOL" = yes', docs: 'test "$(basename {crate})" = rig && echo "$STUB_DOCS"' };
   writeFileSync(join(root, "harness/config.json"), JSON.stringify(config));
   writeFileSync(join(root, "check.mjs"), CHECK);
   writeFileSync(join(root, "rust.mjs"), RUST);
   writeFileSync(join(root, "fmt.mjs"), FMT);
   writeFileSync(join(root, "mutants.mjs"), MUTANTS);
-  writeFileSync(join(root, ".gitignore"), "/harness/out\n/test-results\n/.once\n");
+  writeFileSync(join(root, ".gitignore"), "/harness/out\n/test-results\n/.once\n/node_modules\n/target\n");
   writePlan(root, `# Plan\n\n${Object.entries(sections).map(([name, list], i) => `## ${i + 1}. ${name}\n\n${list.map((it) => `- [ ] ${it}`).join("\n")}\n`).join("\n")}\n## 5. Handover log\n\n## 6. Removed code\n`);
   writeFileSync(join(stub, "agent.mjs"), STUB);
   writeFileSync(join(stub, "tuios.mjs"), TUIOS);
   writeFileSync(join(stub, "scenario.json"), JSON.stringify(scenario));
   sh(`git init -q --bare "${join(base, "origin.git")}"`, base);
   sh(`git init -q -b main && git add -A && git -c user.name=t -c user.email=t@t commit -q -m start && git remote add origin "${join(base, "origin.git")}" && git push -q origin main`, root);
-  const env = { HARNESS_AGENT: `node ${join(stub, "agent.mjs")}`, HARNESS_TUIOS: `node ${join(stub, "tuios.mjs")}`, STUB_DIR: stub, GIT_AUTHOR_NAME: "t", GIT_AUTHOR_EMAIL: "t@t", GIT_COMMITTER_NAME: "t", GIT_COMMITTER_EMAIL: "t@t", HARNESS_FREEHAND_MODEL: undefined, ...extraEnv };
+  const env = { HARNESS_AGENT: `node ${join(stub, "agent.mjs")}`, HARNESS_TUIOS: `node ${join(stub, "tuios.mjs")}`, STUB_DIR: stub, GIT_AUTHOR_NAME: "t", GIT_AUTHOR_EMAIL: "t@t", GIT_COMMITTER_NAME: "t", GIT_COMMITTER_EMAIL: "t@t", ...extraEnv };
   return {
     root,
     run: (args = "", overrides = {}) => sh(`node harness/run.mjs ${args}`, root, { ...env, ...overrides }),
@@ -460,7 +427,6 @@ const copilotStop = jsonl([{ type: "user.message", timestamp: "2999-01-01T00:00:
   { type: "hook.end", timestamp: "2999-01-01T00:01:30Z", data: { hookType: "preToolUse" } },
   { type: "assistant.turn_end", timestamp: "2999-01-01T00:02:00Z", data: {} }]);
 
-const freehand = { HARNESS_FREEHAND_MODEL: "gpt-6.3-astra", HARNESS_ORCHESTRATOR: "lead-23", TUIOS_PANE_ID: undefined };
 const readEvents = (r) => readFileSync(join(r.root, "harness/out/events.jsonl"), "utf8").trim().split("\n").map((line) => JSON.parse(line));
 function checkEnd(r, out) {
   const events = readEvents(r), end = events.at(-1);
@@ -482,8 +448,10 @@ const cases = [
     name: "a workflow goes from a failing test to a commit that is pushed",
     env: { HARNESS_ORCHESTRATOR: undefined, TUIOS_PANE_ID: undefined, TUIOS_ENV: undefined },
     items: ["FIRST First workflow. (Q1)", "NIGHT The night."],
+    files: { "target/debug/old": "x", "target/release/app": "x" },
     scenario: { "size-item": [one], "write-tests": [writeTestsStep], "write-code": [writeCodeStep], review: [pass] },
     check: (r, out) => {
+      assert.deepEqual(readdirSync(join(r.root, "target")), ["release"], "the item is on main, so its old builds go");
       assert.deepEqual(r.plan(), { FIRST: true, NIGHT: false });
       assert.match(r.git("log --format=%s -1"), /^FIRST: First workflow/);
       assert.equal(r.git("status --porcelain"), "");
@@ -696,113 +664,17 @@ const cases = [
     },
   },
   {
-    name: "Freehand: build-plan runs each step in its own process pane and pushes the item",
-    config: { freehandLive: false }, // Keep the minimized mode under test.
+    name: "a test worker cannot supply a shell command as proof",
     items: ["FIRST First workflow."],
-    env: freehand,
-    files: { "../stub/pane-build.json": JSON.stringify({ state: "idle", harness_id: "claude-code" }), "harness/out/panes.json": JSON.stringify({ build: "id-build" }) },
-    scenario: { "size-item": [{ answer: { slices: [{ name: "ONE", text: "one", size: "normal" }] } }], "write-tests": [writeTestsStep], "write-code": [writeCodeStep], review: [pass] },
-    args: "build-plan --panes tuios --once",
-    check: (r, out) => {
-      assert.equal(out.status, 0, out.stderr || out.stdout);
-      assert.equal(r.plan().FIRST, true);
-      assert.equal(r.git("rev-parse HEAD"), r.git("rev-parse origin/main"));
-      checkEnd(r, out);
-      const calls = r.tuios(), steps = [["scout", "xhigh"], ["size-item", "medium"], ["write-tests", "xhigh"], ["write-code", "xhigh"], ["review", "high"]];
-      assert.deepEqual(calls.filter((a) => ["start-agent", "send-text", "send-keys", "respond", "capture-pane"].includes(a[0])), []);
-      const actions = calls.filter((a) => ["new-window", "set-window", "wait-for", "close-window"].includes(a[0]));
-      assert.deepEqual(actions.map((a) => a[0]), steps.flatMap(() => ["new-window", "set-window", "wait-for", "close-window"]));
-      const { timeoutMinutes } = JSON.parse(readFileSync(join(r.root, "harness/config.json"), "utf8"));
-      for (const [i, [role, effort]] of steps.entries()) {
-        const [start, minimize, wait, close] = actions.slice(4 * i), id = `id-process-${i + 1}`;
-        for (const flag of ["--no-focus", "--keep-open", "--print-id", "--"]) assert.ok(start.includes(flag), `${role}: ${flag}`);
-        const job = readFileSync(join(r.root, `../stub/job-${i + 1}`), "utf8");
-        for (const value of [freehand.HARNESS_FREEHAND_MODEL, freehand.HARNESS_ORCHESTRATOR, effort, `harness/out/FIRST/${role}-prompt.md`, `harness/out/FIRST/${role}-answer.json`]) assert.ok(job.includes(value), `${role}: ${value}`);
-        assert.match(job, new RegExp(`(^|[="' ])${role}(["' ]|$)`));
-        assert.ok(minimize.includes(id) && minimize.includes("--minimize"));
-        assert.ok(wait[1] === "window-exit" && wait.includes(id) && wait.includes("--json"));
-        assert.equal(Number(wait[wait.indexOf("--timeout") + 1]), timeoutMinutes[role] * 60_000);
-        assert.ok(close.includes(id));
-        assert.equal(r.calls(role), 1);
-      }
-    },
-  },
-  {
-    name: "Freehand: a test worker cannot supply a shell command as proof",
-    items: ["FIRST First workflow."],
-    env: freehand,
-    scenario: { "size-item": [{ answer: { slices: [{ name: "ONE", text: "one", size: "normal" }] } }],
-      "write-tests": [{ answer: { status: "done", proof: ": > harness/out/worker-proof" } }] },
-    args: "build-plan --panes tuios --once",
+    scenario: { "size-item": [one], "write-tests": [{ answer: { status: "done", proof: ": > harness/out/worker-proof" } }] },
+    args: "--once",
     check: (r, out) => {
       assert.ok(r.calls("write-tests") > 0);
       assert.equal(existsSync(join(r.root, "harness/out/worker-proof")), false, "the script must not run the worker's proof");
-      assert.equal(out.status, 4, out.stderr || out.stdout);
+      assert.match(readFileSync(join(r.root, "harness/out/FIRST/BLOCKED.md"), "utf8"), /its proof is not `cargo test -p <crate> --test <name>`/);
+      assert.equal(out.status, 1, out.stderr || out.stdout);
     },
   },
-  ...[
-    { name: "TUIOS refuses the start", refused: true, files: { "../stub/refuse-start": "new-window refused" } },
-    { name: "the provider exits with an error after a valid answer", exit: "1" },
-    { name: "TUIOS gives no exit status", exit: "unknown" },
-    { name: "the wait times out", exit: "timeout" },
-    { name: "the wait times out and the Freehand pane cannot close", exit: "timeout", resume: true,
-      files: { "../stub/process-exit": "timeout", "../stub/no-close": "1" } },
-    { name: "the pane disappears before restart and leaves a stale answer", exit: "timeout", gone: true,
-      files: { "../stub/process-exit": "timeout", "../stub/no-close": "1" } },
-    { name: "only a stale answer exists", step: { silent: true }, files: { "harness/out/FIRST/scout-answer.json": JSON.stringify({ status: "done" }) } },
-    { name: "the answer is not JSON", step: { silent: true, files: { "harness/out/{ID}/scout-answer.json": "{" } } },
-    { name: "the answer has no scout status", step: pass },
-  ].map((c) => ({
-    name: `Freehand: build-plan wakes without a retry or a Claude call when ${c.name}`,
-    items: ["FIRST First workflow."],
-    env: { ...freehand, HARNESS_ORCHESTRATOR: undefined, TUIOS_PANE_ID: "invoking-pane" },
-    files: c.files ?? (c.exit ? { "../stub/process-exit": c.exit } : {}),
-    scenario: { scout: [c.step ?? {}] },
-    args: "build-plan --panes tuios --once",
-    check: (r, out) => {
-      assert.equal(out.status, 4, out.stderr || out.stdout);
-      const wake = JSON.parse(readFileSync(join(r.root, "harness/out/wake.json"), "utf8"));
-      assert.ok(wake.why);
-      assert.equal(wake.receipt.phase, "scout");
-      assert.deepEqual(r.step("status").active, { id: "FIRST", phase: "scout", attempt: 1 });
-      const calls = r.tuios();
-      assert.deepEqual(calls.filter((a) => ["new-window", "start-agent", "capture-pane", "send-text", "respond"].includes(a[0])).map((a) => a[0]), ["new-window"]);
-      assert.equal(r.calls("scout"), c.refused || c.exit === "timeout" ? 0 : 1);
-      if (!c.refused) assert.match(readFileSync(join(r.root, "../stub/job-1"), "utf8"), /invoking-pane/);
-      const closed = calls.filter((a) => a[0] === "close-window");
-      for (const close of closed) assert.ok(!c.refused && close.includes("id-process-1"));
-      if (c.exit === "timeout") {
-        if (c.resume) {
-          for (const command of ["do-step --panes", "do-step"]) assert.ok(r.step(command, { HARNESS_FREEHAND_MODEL: undefined }).why, `${command} must refuse a backend switch while the pane runs`);
-          assert.equal(r.calls("scout"), 0);
-          r.file("../stub/no-close", null);
-        }
-        r.file("../stub/process-exit", null);
-        if (c.gone) {
-          r.file("../stub/no-close", null);
-          r.file("../stub/pane-process-1.json", null);
-          const answer = "harness/out/FIRST/scout-answer.json";
-          r.file(answer, JSON.stringify({ status: "done", notes: "stale" }));
-          r.file("../stub/no-list", "1");
-          assert.ok(r.step("do-step --panes").why, "a failed listing cannot prove the old pane is gone");
-          assert.equal(r.tuios().filter((a) => a[0] === "new-window").length, 1);
-          r.file("../stub/no-list", null);
-          const before = r.tuios().length, retry = r.step("do-step --panes");
-          if (retry.why) assert.equal(r.step("do-step --panes").why, null);
-          const calls = r.tuios().slice(before);
-          assert.ok(calls.some((a) => a[0] === "list-windows" && a.includes("--json")));
-          assert.equal(calls.filter((a) => a[0] === "new-window").length, 1);
-          assert.equal(r.calls("scout"), 1);
-          return assert.deepEqual(JSON.parse(readFileSync(join(r.root, answer), "utf8")), { status: "done" });
-        }
-        assert.equal(r.step("do-step --panes").why, null);
-        const starts = r.tuios().filter((a) => a[0] === "new-window" || a[0] === "start-agent");
-        assert.equal(starts.length, closed.length && !c.resume ? 2 : 1, "a retry must not start a second worker while the first pane still runs");
-        assert.equal(r.calls("scout"), 1);
-        if (c.resume) assert.equal(r.step("check-answer").phase, "size-item");
-      }
-    },
-  })),
   {
     name: "build-plan with panes goes from scout to a commit, with a BYPASS line for each receipt, answers \"Switch model?\" in the warm pane, minimizes each pane right after its start, and logs a pane that stays visible",
     items: ["FIRST First workflow."],
@@ -1187,125 +1059,6 @@ for (const c of cases) {
     c.check(r, out);
   });
 }
-
-test("Freehand: one visible worker gets the assignment and only its verified answer advances the step", () => {
-  assert.equal(JSON.parse(readFileSync(join(HERE, "config.json"), "utf8")).freehandLive, true);
-  const r = makeRepo(["FIRST First workflow."], {}, freehand);
-  r.file("../stub/visible", "process-1");
-  const task = r.step("start-next-item");
-  assert.equal(r.step("do-step --panes").why, null);
-  assert.equal(r.step("do-step --panes").why, null, "keep the verified answer on restart");
-  const calls = r.tuios(), [start, wait, close] = calls;
-  assert.deepEqual(calls.map((a) => a[0]), ["new-window", "wait-for", "close-window"]);
-  assert.ok(start.includes("--no-focus") && !start.includes("--minimize"));
-  assert.equal(start[start.indexOf("--grants") + 1], "read,write");
-  assert.equal(wait[1], "window-exit");
-  assert.ok(wait.includes("id-process-1") && close.includes("id-process-1"));
-  const job = JSON.parse(start.at(-1));
-  assert.deepEqual([job.live, job.phase, job.prompt, job.answer, job.lead], [true, "scout", task.prompt, task.answer, freehand.HARNESS_ORCHESTRATOR]);
-  assert.equal(r.calls("scout"), 1);
-  r.file(task.answer, JSON.stringify({ status: "done", notes: "changed" }));
-  assert.ok(r.step("check-answer", { HARNESS_FREEHAND_MODEL: undefined }).error);
-  r.file(task.answer, JSON.stringify({ status: "done" }));
-  assert.equal(r.step("check-answer").phase, "size-item");
-});
-
-// The installed Freehand runtime handles the session, tools and terminal. Only credentials and the provider are stubs.
-// A reader drains the PTY while the worker runs. Mark the second request so a summary at shutdown cannot pass as live work.
-const offlineFreehand = String.raw`
-import json, os, pty, runpy, signal, sys, termios, threading
-from freehand.runtime import auth, providers
-
-def offline(event, args):
-    if event in ("socket.connect", "socket.getaddrinfo"):
-        raise RuntimeError("Network disabled")
-sys.addaudithook(offline)
-auth.Store.has_login = lambda self: True
-auth.Store.access_token = lambda *args: "OfflineToken"
-master, slave = pty.openpty()
-termios.tcsetwinsize(slave, (40, 140))
-sys.stdin = os.fdopen(os.dup(slave))
-sys.stdout = sys.stderr = os.fdopen(slave, "w", buffering=1)
-
-screen = bytearray()
-def drain():
-    while True:
-        part = os.read(master, 65536)
-        screen.extend(part)
-        if b"\x04" in part:
-            return
-reader = threading.Thread(target=drain, daemon=True)
-reader.start()
-
-sys.argv = sys.argv[1:]
-job, mode = json.loads(sys.argv[1]), os.environ["MODE"]
-seen = {"calls": 0}
-def bash(name, command, description):
-    return dict(type="function_call", call_id=name, name="bash", arguments=json.dumps(dict(command=command, description=description)))
-
-def respond(self, agent, token, kind):
-    seen["calls"] += 1
-    if seen["calls"] == 1:
-        task = json.dumps(agent.items)
-        seen["assigned"] = job["prompt"] in task and job["answer"] in task
-        agent._on_stream("response.reasoning_summary_text.delta", {"delta": "**HiddenSummary**"})
-        agent._on_stream("response.output_text.delta", {"delta": "Checking the fixture list.\n\n"})
-        agent._on_stream("response.output_item.done", {})
-        answer = "{" if mode == "invalid" else json.dumps(dict(slices=[dict(name="ONE", text="First", size="normal")]))
-        return dict(output=[bash("hook", "echo git commit", "Check commit permissions"),
-            bash("role", "printf HiddenOutput; : > plan/forbidden # HiddenCommand", "Check plan permissions"),
-            bash("answer", "test -z \"$TUIOS_PANE_ID\" && echo '" + answer + "' > " + job["answer"], "Record the item size")])
-    os.write(slave, b"\x1e")  # Everything before this came from the running worker.
-    seen["tools"] = {i["call_id"]: i["output"] for i in agent.items if i["type"] == "function_call_output"}
-    if mode == "cancel":
-        os.kill(os.getpid(), signal.SIGTERM)
-    agent._on_stream("response.completed", {})
-    return dict(output=[dict(type="message", content=[dict(type="output_text", text="Finished.")])])
-
-providers.Responses.send = respond
-try:
-    runpy.run_path(sys.argv[0], run_name="__main__")
-finally:
-    os.write(slave, b"\x04")
-    reader.join()
-    live, _, end = screen[:-1].decode().partition("\x1e")
-    print(json.dumps(dict(seen, live=live, end=end)), file=sys.__stdout__)
-`;
-
-for (const mode of ["done", "cancel", "invalid"]) test(`Freehand: the live size worker keeps its role and exits on ${mode}`, (t) => {
-  const uv = spawnSync("uv", ["tool", "dir"], { encoding: "utf8" });
-  if (!existsSync("/usr/bin/sandbox-exec") || uv.status !== 0 || !existsSync(join(uv.stdout.trim(), "freehand-ai/bin/python"))) return t.skip("Needs Freehand and the macOS sandbox");
-  const r = makeRepo(["FIRST First workflow."], {}, freehand);
-  assert.equal(r.step("do-step --panes").why, null); // Stub scout.
-  const task = r.step("check-answer");
-  assert.equal(task.phase, "size-item");
-  const { why } = r.step("do-step --panes", { STUB_PTY: offlineFreehand, STUB_MODE: mode, STUB_ROOT: dirname(HERE) });
-  const { assigned, calls, tools, live, end } = JSON.parse(readFileSync(join(r.root, "../stub/screen.json"), "utf8"));
-  assert.equal(assigned, true, end);
-  assert.equal(calls, 2, end);
-  assert.match(tools.hook, /blocked by hook/);
-  assert.match(tools.role, /HiddenOutput/);
-  assert.equal(existsSync(join(r.root, "plan/forbidden")), false);
-  assert.match(tools.answer, /\[exit 0,/);
-  assert.match(live, /FIRST size-item/);
-  assert.match(live, /Checking the fixture list/);
-  assert.match(live, /Check plan permissions/);
-  assert.match(live, /Command failed|exit 1/i);
-  assert.doesNotMatch(live + end, /HiddenSummary|HiddenCommand|HiddenOutput|OfflineToken|TUIOS_PANE_ID/);
-  assert.equal(r.tuios().filter((a) => a[0] === "new-window").length, 2, "one scout and one size worker");
-  const states = r.tuios().filter((a) => a[0] === "set-agent-state" && a.includes("id-process-2"));
-  assert.equal(states[0]?.[1], "working");
-  assert.equal(states.at(-1)?.[1], mode === "done" ? "done" : "errored");
-  if (mode === "done") {
-    assert.equal(why, null, end);
-    assert.match(end, /done/);
-    assert.equal(r.step("check-answer").phase, "write-tests");
-  } else {
-    assert.match(why, /exit 1$/, end);
-    assert.equal(existsSync(join(r.root, task.answer)), false);
-    assert.ok(r.step("check-answer").error);
-  }
-});
 
 // The step commands: a session gets each step with `start-next-item` and reports with `check-answer`. The test does the work of the sessions.
 // A transcript of the test agent in a change-locked-tests step: one model call with this count of output tokens, so its W is 5 x out.
@@ -2191,7 +1944,7 @@ echo "$commit" >> "$STUB_DIR/pushes"
     assert.equal(out.status, status, out.stderr || out.stdout);
     return JSON.parse(readFileSync(join(r.root, "harness/out/roads.json"), "utf8")).roads.sort((a, b) => a.slot - b.slot);
   };
-  return { ...r, run, agents: () => rows("agents").map(JSON.parse), checks: () => rows("combined").map(JSON.parse), pushes: () => rows("pushes") };
+  return { ...r, harness: r.run, run, agents: () => rows("agents").map(JSON.parse), checks: () => rows("combined").map(JSON.parse), pushes: () => rows("pushes") };
 }
 
 test("briefs: two fresh roads give each worker its own checkout, files and actual verification scope", () => {
@@ -2256,9 +2009,14 @@ test("roads: Rome and Amsterdam skip screen and file conflicts, verify in order 
   assert.equal(r.git("rev-parse HEAD"), r.git("rev-parse origin/main"));
 });
 
-test("roads: retain a failed Rome candidate while Amsterdam proceeds, then retry against accepted main without another worker", () => {
+test("roads: retain a failed Rome candidate while Amsterdam proceeds, then retry against accepted main without another worker, and old builds go when nothing uses them", async (t) => {
   const r = roadRepo(["LEVEL", "PORT"]);
   r.file("../stub/fail", "1");
+  const builds = (...dirs) => dirs.map((dir) => existsSync(join(r.root, dir)));
+  const build = (...dirs) => { for (const dir of dirs) r.file(`${dir}/debug/engine`, "#!/bin/sh\necho ready\nread line\n"); };
+  const main = "target", roads = ["road-to-rome", "road-to-amsterdam", "road-to-3"].map((road) => `../repo-roads/${road}/target`);
+  build(main);
+  r.file("target/release/app", "x");
   const [rome, amsterdam] = r.run("--once", 1);
   assert.equal(rome.status, "repair");
   assert.equal(amsterdam.status, "merged");
@@ -2268,16 +2026,39 @@ test("roads: retain a failed Rome candidate while Amsterdam proceeds, then retry
   assert.equal(r.git("show origin/main:ui/src/PORT.tsx"), "PORT");
   assert.equal(existsSync(join(r.root, "ui/src/LEVEL.tsx")), false);
   assert.deepEqual(r.pushes(), [amsterdam.commit]);
+  assert.deepEqual(readdirSync(join(r.root, main)), ["release"], "PORT is on main");
+  build(main, ...roads);
   const before = r.agents();
   assert.equal(r.run("--once", 1)[0].candidate, rome.candidate);
+  assert.deepEqual(builds(`${main}/debug`, ...roads), [true, true, false, true], "no new item is on main, LEVEL keeps its road, and road-to-3 is no road of the harness");
   assert.deepEqual(r.checks().map((x) => x.id), ["LEVEL", "PORT"]);
   assert.deepEqual(r.pushes(), [amsterdam.commit]);
   r.file("../stub/fail", null);
+  const program = async (...args) => { const child = spawn(...args); t.after(() => child.kill()); await once(child.stdout, "data"); return child; };
+  const gate = () => { const out = r.harness("gate --full"); assert.equal(out.status, 0, out.stderr || out.stdout); };
+  const stop = (child) => { child.stdin.end(); return once(child, "close"); };
+  const engine = await program("/bin/sh", ["engine"], { cwd: join(r.root, main, "debug") });
   const [fixed] = r.run("--retry LEVEL");
   assert.equal(fixed.status, "merged");
   assert.deepEqual(r.checks().at(-1), { id: "LEVEL", base: amsterdam.commit, tree: r.git("rev-parse origin/main^{tree}") });
   assert.deepEqual(r.agents(), before);
   assert.deepEqual(r.plan(), { LEVEL: true, PORT: true });
+  assert.deepEqual(builds(`${main}/debug`, ...roads), [true, false, false, true], "a program runs from the builds of main");
+  // A test run has moments with no program from target/. Its own process runs from node_modules/.
+  r.file("node_modules/playwright/cli.js", "console.log('ready'); process.stdin.resume();");
+  const tests = await program(process.execPath, [join(realpathSync(r.root), "node_modules/playwright/cli.js")]);
+  await stop(engine);
+  gate();
+  assert.deepEqual(builds(`${main}/debug`), [true], "a test run uses the builds of main");
+  await stop(tests);
+  gate();
+  assert.deepEqual(readdirSync(join(r.root, main)), ["release"]);
+  build(main);
+  gate();
+  assert.deepEqual(builds(`${main}/debug`), [true], "no new item is on main");
+  const home = realpathSync(r.root), log = readFileSync(join(home, "harness/out/run.log"), "utf8");
+  assert.deepEqual([...log.matchAll(/ old builds removed: (.*)$/gm)].map((m) => m[1]),
+    [join(home, "target/debug"), amsterdam.path + "/target", rome.path + "/target", join(home, "target/debug")]);
 });
 
 for (const step of ["repair-code", "change-locked-tests", "retry-from-zero"]) test(`roads: a blocked road asks on main, stops shared work, and ${step} continues it on the current main`, () => {
@@ -2752,18 +2533,19 @@ for (const c of gates) {
 }
 
 // The gate of a push (DOCS-PUSH): a push that changes only the docs and the harness runs the harness tests and the browser tests that read a changed file.
+// A push that changes only the plan runs only the tests of the plan.
 // Each other push runs the full suite. A test that names a file only in a comment does not read it. The harness tests print no line for longer than the limit of silence.
 const pushes = [
-  { name: "a push that changes only the docs and the harness runs the harness tests and the browser tests that read a changed file", files: { "DECISIONS.md": "- Two.\n", "decisions/fx.md": "- Three.\n", "PLAN-HISTORY.md": "- Old.\n", "harness/prompts/scout.md": "Scout.\n", "README.md": "# Readme\n" }, docs: true, ran: ["e2e/workflows/decisions.spec.ts"] },
-  { name: "a push that changes only the plan runs no browser test that names the plan in a comment", files: { "plan/sections/01.md": "## 1. Workflows\n\nNew text.\n" }, docs: true, ran: null },
+  { name: "a push that changes only the docs and the harness runs the harness tests and the browser tests that read a changed file", files: { "DECISIONS.md": "- Two.\n", "decisions/fx.md": "- Three.\n", "PLAN-HISTORY.md": "- Old.\n", "harness/prompts/scout.md": "Scout.\n", "README.md": "# Readme\n", "plan/sections/01.md": "## 1. Workflows\n\nNew text.\n" }, tests: "docs", ran: ["e2e/workflows/decisions.spec.ts"] },
+  { name: "a push that changes only the plan runs only the tests of the plan, and no browser test that names the plan in a comment", files: { "plan/sections/01.md": "## 1. Workflows\n\nNew text.\n" }, tests: "plan", ran: null },
   { name: "a push that changes only the plan, with an item in plan/_process/ and no step, fails", files: { "plan/_process/scout/01-0010-FIRST/task.md": "First workflow.\n", "plan/open/01-0010-FIRST/task.md": null }, want: 1, out: /^ERROR: only the item of the step that runs is in plan\/_process\/\. These items are there too: FIRST\.$/m },
-  { name: "a push that also changes code runs the full suite", files: { "DECISIONS.md": "- Two.\n", "ui/main.ts": "x" }, docs: false, ran: ["e2e/workflows/decisions.spec.ts", "e2e/workflows/first.spec.ts"] },
+  { name: "a push that also changes code runs the full suite", files: { "DECISIONS.md": "- Two.\n", "ui/main.ts": "x" }, ran: ["e2e/workflows/decisions.spec.ts", "e2e/workflows/first.spec.ts"] },
 ];
 for (const c of pushes) {
   test(`gate: ${c.name}`, () => {
     const r = makeRepo(["FIRST First workflow."], {});
     const path = join(r.root, "harness/config.json");
-    r.file("harness/config.json", JSON.stringify({ ...JSON.parse(readFileSync(path, "utf8")), timeoutMinutes: { gate: 1, silent: 0.02 }, docsGate: ["node -e \"setTimeout(() => require('fs').writeFileSync('harness/out/docs-ran', ''), 2000)\""] }));
+    r.file("harness/config.json", JSON.stringify({ ...JSON.parse(readFileSync(path, "utf8")), timeoutMinutes: { gate: 1, silent: 0.02 }, docsGate: ["node -e \"setTimeout(() => require('fs').writeFileSync('harness/out/docs-ran', ''), 2000)\""], planGate: ["touch harness/out/plan-ran"] }));
     r.file("DECISIONS.md", "- One.\n");
     r.file("e2e/workflows/decisions.spec.ts", 'DECISIONS.md\n"@FIRST"');
     r.file("e2e/workflows/first.spec.ts", '// PLAN.md\n"@FIRST"');
@@ -2776,11 +2558,11 @@ for (const c of pushes) {
     const out = r.run("gate");
     assert.equal(out.status, c.want ?? 0, out.stdout);
     if (c.want) return assert.match(out.stdout, c.out);
-    assert.equal(existsSync(join(r.root, "harness/out/docs-ran")), c.docs);
+    assert.deepEqual(["docs", "plan"].filter((name) => existsSync(join(r.root, `harness/out/${name}-ran`))), c.tests ? [c.tests] : []);
     const results = join(r.root, "test-results/results.json");
     assert.deepEqual(existsSync(results) ? JSON.parse(readFileSync(results, "utf8")).suites[0].specs.map((x) => x.file).sort() : null, c.ran);
     const runLog = existsSync(join(r.root, "harness/out/run.log")) ? readFileSync(join(r.root, "harness/out/run.log"), "utf8") : "";
-    assert.equal(/test run: the push changes only .*, not the full test run\./.test(runLog), c.docs, runLog);
+    assert.equal(/test run: the push changes only .*, not the full test run\./.test(runLog), !!c.tests, runLog);
     assert.match(r.run("gate").stdout, /already/, "the tree passed");
   });
 }

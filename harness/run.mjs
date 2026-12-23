@@ -29,10 +29,9 @@ import { basename, delimiter, dirname, isAbsolute, join, relative, resolve, sep 
 import { fileURLToPath } from "node:url";
 import * as plan from "./plan.mjs";
 import * as mutation from "./mutation.mjs";
+import { removeOldBuilds, runRoads } from "./roads.mjs";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
-const FREEHAND = process.env.HARNESS_FREEHAND_MODEL;
-const LEAD = process.env.HARNESS_ORCHESTRATOR || process.env.TUIOS_PANE_ID;
 
 // ---------- data: the plan
 
@@ -191,20 +190,6 @@ function copilotCalls(all, since) {
   });
 }
 
-/** A retry can resume a session or start a new one. Count each request of this step once, including failed runs. */
-function freehandCalls(dirs, since) {
-  const start = Date.parse(since);
-  return dirs.flatMap((dir) => {
-    const journal = join(dir, "log/journal.jsonl");
-    if (!existsSync(journal)) return [];
-    return entries(journal, "").filter((e) => e.kind === "model_call" && Math.round(e.ts * 1000) >= start).map((e) => ({
-      id: `${dir}:${e.request ?? e.turn}`, model: e.model ?? e.request_model, agent: false, tools: null,
-      input: Math.max(0, e.input_tokens - (e.cached_tokens ?? 0) - (e.cache_write_tokens ?? 0)), output: e.output_tokens,
-      cacheRead: e.cached_tokens ?? 0, cacheWrite: e.cache_write_tokens ?? 0,
-    }));
-  });
-}
-
 /** The sum of the calls. W = input + 5 x output + 0.05 x cache read + 1.25 x cache write (the ratios of the list prices). */
 export function tally(calls) {
   const unique = [...new Map(calls.map((c) => [c.id, c])).values()];
@@ -227,12 +212,12 @@ const runsHarness = (es) => es.some((e) => e.type === "assistant" && Array.isArr
 
 /** The usage of the sessions that got the prompt of a step, since the step started: Claude Code sessions with their subagents,
  * and GitHub Copilot sessions (the scout). A session counts when a prompt that it got names the prompt file. */
-export function usage(dirs, prompt, since, freehand = []) {
+export function usage(dirs, prompt, since) {
   const claude = claudeSessions(dirs.claude, since).filter((s) => gotPrompt(s.own, prompt)).flatMap((s) => [...claudeCalls(s.own, false), ...claudeCalls(s.agents, true)]);
   const copilotDirs = existsSync(dirs.copilot) ? readdirSync(dirs.copilot).map((d) => join(dirs.copilot, d, "events.jsonl")) : [];
   const copilot = recent(copilotDirs, since).map((f) => entries(f, ""))
     .filter((es) => es.some((e) => e.type === "user.message" && (e.timestamp ?? "") >= since && (e.data?.content ?? "").includes(prompt))).flatMap((es) => copilotCalls(es, since));
-  return tally([...freehand, ...claude, ...copilot]);
+  return tally([...claude, ...copilot]);
 }
 
 /** The reason of a stop with no answer, from the newest transcript that got the prompt (IDLE-NUDGE): the time and the type of its last event,
@@ -559,7 +544,7 @@ const MODEL_IDS = { opus: "claude-opus-5-6", sonnet: "claude-sonnet-5-6" };
 const inCopilot = (model) => !(model in MODEL_IDS) && !String(model).startsWith("claude-");
 const SCHEMA = { scout: "work", "size-item": "size-item", review: "review", "write-tests": "work", "change-locked-tests": "work", "write-code": "write-code", "repair-gate": "work" };
 
-/** Freehand writes the answer with Bash. Check the types and constraints used in harness/schemas/ before check-answer. */
+/** An agent in a pane writes the answer file itself. Check the types and constraints used in harness/schemas/. */
 function matches(value, schema) {
   if (schema.enum) return schema.enum.includes(value);
   if (schema.type === "array") return Array.isArray(value) && value.length >= (schema.minItems ?? 0) && value.length <= (schema.maxItems ?? Infinity) && value.every((v) => matches(v, schema.items));
@@ -568,7 +553,7 @@ function matches(value, schema) {
   return typeof value === schema.type;
 }
 
-/** The script runs a worker's proof outside its sandbox. Check new proofs before they enter the state or the plan. */
+/** The script runs the proof of a worker itself. Check new proofs before they enter the state or the plan. */
 function scopedProofs({ proof, slices }) {
   const safe = (cmd) => /^cargo test -p \w[\w-]* --test \w[\w-]*$/.test(cmd);
   if (proof !== undefined && !safe(proof)) return false;
@@ -774,7 +759,7 @@ function makeHarness(root, job = road) {
     if (config.ultracode.includes(s.phase)) prompt = `ultracode\n\n${prompt}`;
     writeFileSync(join(dir, `${s.phase}-prompt.md`), prompt);
     const use = profile(s.phase, id, s.attempt);
-    return { id, text: s.item.text, phase: s.phase, worker: WORKER[s.phase], model: FREEHAND ?? use.model, effort: use.effort, attempt: s.attempt, fresh: s.phase !== "scout" && s.fresh !== false,
+    return { id, text: s.item.text, phase: s.phase, worker: WORKER[s.phase], model: use.model, effort: use.effort, attempt: s.attempt, fresh: s.phase !== "scout" && s.fresh !== false,
       prompt: `harness/out/${id}/${s.phase}-prompt.md`, answer };
   }
 
@@ -1280,7 +1265,7 @@ function makeHarness(root, job = road) {
   }
 
   /** DOCS-PUSH: a push that changes only the docs and the harness runs the harness tests and the browser tests that read a changed file,
-   * not the full suite. It gives null for each other push: the gate then runs the full suite (Q54). */
+   * not the full suite. A push that changes only the plan runs only the tests of the plan in place of all harness tests. It gives null for each other push: the gate then runs the full suite (Q54). */
   function docsGate() {
     const diff = config.push ? git(`diff --name-only ${config.push.remote}/${config.push.branch} HEAD`) : null;
     const files = diff?.ok ? diff.out.split("\n").filter(Boolean) : [];
@@ -1288,7 +1273,8 @@ function makeHarness(root, job = road) {
     const why = planCheck(null);
     if (why) return { ok: false, why };
     const readers = specs("").filter((spec) => read(spec).split("\n").some((line) => !COMMENT.test(line) && files.some((f) => line.includes(basename(f)))));
-    const commands = [...(config.docsGate ?? []), ...(readers.length ? [withFiles(config.itemTest, readers)] : [])];
+    const own = files.every((f) => f.startsWith("plan/")) ? config.planGate : config.docsGate;
+    const commands = [...(own ?? []), ...(readers.length ? [withFiles(config.itemTest, readers)] : [])];
     log(`test run: the push changes only ${files.join(", ")}. The script runs ${commands.join(" and ")}, not the full test run.`);
     const logPath = join(out, "gate.log");
     writeFileSync(logPath, "");
@@ -1477,14 +1463,10 @@ function makeHarness(root, job = road) {
     if (itemOf(s.item.id)) plan.move(root, s.item.id, `_process/${s.phase}`);
     const id = s.item.id, answerPath = join(out, id, `${s.phase}-answer.json`);
     let answer = json(answerPath, null);
-    if ((s.freehand || FREEHAND !== undefined) && (!answer || s.freehand?.answer !== sha(JSON.stringify(answer)))) return { error: "No verified Freehand answer. Run do-step --panes." };
     rmSync(answerPath, { force: true });
     log(`${id} ${s.phase} ${s.attempt}: ${answer ? (answer.status ?? answer.verdict ?? "answer") : "no answer"}`);
     const prompt = `harness/out/${id}/${s.phase}-prompt.md`, dirs = transcripts();
-    const calls = freehandCalls(s.freehandSessions ?? [], s.since);
-    const u = s.freehand ? tally(calls) : usage(dirs, prompt, s.since ?? "", calls);
-    delete s.freehand;
-    delete s.freehandSessions;
+    const u = usage(dirs, prompt, s.since ?? "");
     const o = orchestratorUsage(dirs.claude, prompt, s.since ?? "");
     s.tally ??= { workers: 0, scout: 0, orchestrator: 0, calls: 0, bypasses: 0 };
     s.tally[s.phase === "scout" ? "scout" : "workers"] += u.W;
@@ -1727,70 +1709,6 @@ function makeHarness(root, job = road) {
   }
 
   const session = config.tuiosSession ?? "bossylights";
-  /** One process pane per step. Save its id until close-window succeeds, even if the wait times out. */
-  function freehand({ id, phase, prompt, answer, model, effort, fresh, text }, s) {
-    const [bin, ...pre] = tuiosCommand, file = join(root, answer), result = join(out, `freehand-${phase}.json`);
-    const run = (...args) => spawnSync(bin, [...pre, ...args], { cwd: root, encoding: "utf8" });
-    const response = (r) => { try { return JSON.parse(r.stdout); } catch { return null; } };
-    const remember = () => {
-      const info = json(result, null);
-      if (info?.session && !(s.freehandSessions ??= []).includes(info.session)) s.freehandSessions.push(info.session);
-      return info;
-    };
-    if (s.freehand?.answer && sha(JSON.stringify(json(file, null))) === s.freehand.answer) return null;
-    let w = s.freehand?.pane;
-    if (w) {
-      const listed = run("list-windows", "-s", session, "--json"), list = response(listed);
-      const ids = Array.isArray(list?.windows) && list.windows.map((p) => p?.window_id ?? p?.id);
-      if (listed.status !== 0 || list?.error || list?.success === false || !ids || !ids.every((x) => typeof x === "string" && x)) return `Cannot verify Freehand pane ${w}. Do not start another worker.`;
-      if (!ids.includes(w)) {
-        remember();
-        rmSync(file, { force: true });
-        delete s.freehand;
-        saveState(s);
-        w = null;
-      }
-    }
-    if (FREEHAND === undefined) {
-      if (w) return `Freehand pane ${w} still exists. Do not start another worker.`;
-      if (s.freehand) return "The verified Freehand answer changed. Run Freehand again.";
-      return undefined; // The old pane is gone. The configured worker can start.
-    }
-    if (!w) {
-      const last = json(result, null), limit = phase === "scout" ? config.scoutContext : config.workerContext;
-      const resume = !fresh && last?.model === model && (phase === "scout" || last.id === id) && last.context <= (limit ?? Infinity) ? last.session : null;
-      const scratch = `harness/out/${id}/${phase}`;
-      if (phase !== "review" && phase !== "size-item") mkdirSync(join(root, scratch), { recursive: true });
-      const job = { id, phase, prompt, answer, model, effort, resume, result, scratch, live: !!config.freehandLive, lead: LEAD, tuios: [bin, ...pre], testDir: config.testDir,
-        gate: config.mayChangeGate.includes(parentOf(id)), gateScripts: config.gateScripts ?? [], tooling: isTestItem({ text }) ? toolingOf({ text }) : [] };
-      rmSync(file, { force: true });
-      rmSync(result, { force: true });
-      const uv = spawnSync("uv", ["tool", "dir"], { encoding: "utf8" });
-      if (uv.status !== 0 || !uv.stdout.trim()) return "Freehand does not start: uv tool dir failed";
-      const start = run("new-window", "-s", session, `freehand-${phase}`, "--cwd", root, "--grants", "read,write", "--no-focus", "--keep-open", "--print-id", "--",
-        join(uv.stdout.trim(), "freehand-ai/bin/python"), "-I", "harness/freehand-worker.py", JSON.stringify(job));
-      w = start.stdout?.trim();
-      if (start.status !== 0 || !/^[\w-]+$/.test(w ?? "")) return `Freehand ${phase} does not start: ${start.stderr?.trim().split("\n")[0] || "no pane id"}`;
-      s.freehand = { pane: w };
-      saveState(s);
-      log(`${id} ${phase}: Freehand pane ${w}, ${model}, ${effort}`);
-    }
-    const minimized = !config.freehandLive && run("set-window", "-s", session, "-w", w, "--minimize", "--json");
-    const wait = (!minimized || (minimized.status === 0 && !response(minimized)?.error)) && run("wait-for", "window-exit", "-s", session, "-w", w, "--timeout", String(config.timeoutMinutes[phase] * 60_000), "--json");
-    const closed = run("close-window", "-s", session, w, "--json"), ack = response(closed);
-    if (closed.status !== 0 || !ack || ack.error || ack.success === false) return `Cannot close Freehand pane ${w}. Do not start another worker.`;
-    const exit = wait && response(wait), info = remember(), value = json(file, null);
-    if (info?.session) log(`${id} ${phase}: Freehand session ${basename(info.session)}, ${info.status}, context ${info.context}`);
-    const why = !wait ? `Cannot minimize Freehand pane ${w}` : wait.status !== 0 || exit?.error ? `Freehand pane ${w}: wait failed or timed out` :
-      exit?.exit_code !== 0 ? `Freehand ${phase}: ${info?.status ?? "worker failed"}, exit ${exit?.exit_code ?? "unknown"}` :
-      !matches(value, JSON.parse(read(`harness/schemas/${SCHEMA[phase]}.json`))) ? `Freehand ${phase}: missing or invalid answer in ${answer}` :
-      !scopedProofs(value) ? `Freehand ${phase}: a proof must be cargo test -p <crate> --test <name>` : null;
-    if (why) { delete s.freehand; rmSync(file, { force: true }); }
-    else s.freehand = { answer: sha(JSON.stringify(value)) };
-    saveState(s);
-    return why;
-  }
-
   /** TUIOS panes: a worker pane does the step. It gives null when the answer file is there, or the reason to wake the orchestrator. */
   function pane(st) {
     const role = st.worker.toLowerCase(), name = road ? `${road.branch}-${role}` : role, [bin, ...pre] = tuiosCommand;
@@ -1976,7 +1894,7 @@ function makeHarness(root, job = road) {
     return { result: "report", path: "harness/out/REPORT.txt" };
   }
 
-  return { addQuestion, mutate, testGuard, windowAt, config, out, read, gate, docsGate, gatePassed, markGatePass, verification, dirty, next, done, agent, pane, freehand, bypass, abort, retryFromZero, changeLockedTests, take, report, loadState, progress, heldRoads, log };
+  return { addQuestion, mutate, testGuard, windowAt, config, out, read, gate, docsGate, gatePassed, markGatePass, verification, dirty, next, done, agent, pane, bypass, abort, retryFromZero, changeLockedTests, take, report, loadState, progress, heldRoads, log };
 }
 
 // ---------- the command line
@@ -2015,7 +1933,8 @@ function main(argv) {
     if (road || !h.config.roads?.enabled || h.loadState() || existsSync(join(h.out, "mutants-guard.json")) || !acquire()) {
       console.error("Enable roads on an idle main checkout before dispatch."); return 2;
     }
-    return import("./roads.mjs").then(({ runRoads }) => runRoads(root, h, argv.slice(1), nextItem, makeHarness))
+    return runRoads(root, h, argv.slice(1), nextItem, makeHarness)
+      .then((code) => { if (code !== 2) removeOldBuilds(root, h.log); return code; })
       .finally(() => { if (readFileSync(lock, "utf8") === String(process.pid)) rmSync(lock); })
       // The background checks start after the run, when its lock is gone.
       .then(async (code) => { if (code !== 2 && h.config.roads.autoChecks) (await import("./road-checks.mjs")).kickChecks(); return code; });
@@ -2035,21 +1954,11 @@ function main(argv) {
     return true;
   }
   const wakePath = join(h.out, "wake.json");
-  const writeWake = (receipt, why) => { writeFileSync(wakePath, `${JSON.stringify({ at: stamp(), why, receipt }, null, 2)}\n`); return 4; };
-  if (FREEHAND !== undefined && ["build-plan", "do-step"].includes(command)) {
-    const why = !argv.includes("--panes") ? "For Freehand use build-plan --panes tuios or do-step --panes." :
-      !/^[\w.-]+$/.test(FREEHAND) ? "Set HARNESS_FREEHAND_MODEL to an OpenAI model." : !/^[\w-]+$/.test(LEAD ?? "") ? "Set HARNESS_ORCHESTRATOR to the full id of your TUIOS pane." : null;
-    if (why) return writeWake(print({ why }), why);
-  }
   if (command === "start-next-item") return print(h.next(want)).stop ? 3 : 0;
   if (command === "check-answer") return print(h.done()).error ? 2 : 0;
   // One worker for the active step: in a TUIOS pane (--panes) or as a headless call. build-plan runs it in a new process, so a change of the harness counts from the next step.
   if (command === "do-step") {
-    const r = h.next(), s = h.loadState();
-    if (FREEHAND !== undefined || s?.freehand) {
-      const why = r.phase ? h.freehand(r, s) : "no step is active";
-      if (why !== undefined) { print({ why }); return why ? writeWake(r, why) : 0; }
-    }
+    const r = h.next();
     print(!r.phase ? { why: "no step is active" } : argv.includes("--panes") ? { why: h.pane(r) } : { cost: h.agent(r) });
     return 0;
   }
@@ -2069,7 +1978,7 @@ function main(argv) {
     try {
       if (clean) rmSync(h.verification, { force: true });
       const g = integrate ? h.gate(want, true, true) : (!force && !want && clean && h.docsGate()) || h.gate(want);
-      if (g.ok && clean) h.markGatePass(g.proof);
+      if (g.ok && clean) { h.markGatePass(g.proof); removeOldBuilds(root, h.log); }
       console.log(g.ok ? (g.docs ? "The push changes only the docs and the harness. Their tests pass." : "The full test run passes.") : g.why);
       return g.ok ? 0 : 1;
     } finally { rmSync(lock, { force: true }); }
@@ -2131,8 +2040,9 @@ function main(argv) {
       else if (panes) h.bypass(`run start-next-item after the result ${r.result} of ${r.id ?? "the repair-gate step"}`);
     }
     h.log(`END: ${stop}. Cost: ${total.toFixed(2)} USD.`);
-    if (wake) code = writeWake(wake.receipt, wake.why);
+    if (wake) { writeFileSync(wakePath, `${JSON.stringify({ at: stamp(), ...wake }, null, 2)}\n`); code = 4; }
     else code = stop === "complete" || stop.startsWith("owner") || stop === "one item: done" || stop === "one item: split" ? 0 : 1;
+    removeOldBuilds(root, h.log);
     return code;
   } finally {
     const why = wake?.why ?? stop ?? "run failed";

@@ -227,7 +227,8 @@ for (const [flag, pictures] of [[[], false], [["--pictures"], true]] as const) {
     const folder = testInfo.outputPath("nested");
     mkdirSync(folder, { recursive: true });
     const config = join(folder, "playwright.config.ts");
-    writeFileSync(config, `import { defineConfig } from "@playwright/test";\nexport default defineConfig({ testDir: ".", outputDir: ${JSON.stringify(join(folder, "results"))}, reporter: [[${JSON.stringify(resolve("e2e/report.ts"))}, { outputFolder: "reports" }]], use: { browserName: "chromium" } });\n`);
+    // The run inside this test has the limits of this run.
+    writeFileSync(config, `import { defineConfig } from "@playwright/test";\nimport suite from ${JSON.stringify(resolve("playwright.config.ts"))};\nconst { timeout, expect } = suite;\nexport default defineConfig({ timeout, expect, testDir: ".", outputDir: ${JSON.stringify(join(folder, "results"))}, reporter: [[${JSON.stringify(resolve("e2e/report.ts"))}, { outputFolder: "reports" }]], use: { browserName: "chromium" } });\n`);
     writeFileSync(
       join(folder, "press.spec.ts"),
       `import { test } from ${JSON.stringify(resolve("e2e/engine"))};\ntest("press", async ({ page }) => {\n  await page.setContent("<button>Go</button>");\n  await page.getByRole("button", { name: "Go" }).click();\n});\n`,
