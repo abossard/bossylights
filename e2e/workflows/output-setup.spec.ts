@@ -107,7 +107,7 @@ test("add a DDP output, then a DMX USB Pro and a DDP device that the desk finds,
     expect(plain.count(6)).toBe(0);
 
     // Output setup lists each DDP device that answers the discovery query of the desk, with its IP address. No device: none.
-    // The desk asks the network again after some seconds, so a new device can need more than the usual 5 s to come into the list.
+    // The desk asks the network again after some seconds, so a new device can need some seconds to come into the list.
     const ddpDevices = addOutput.getByRole("radio", { name: /^DDP / });
     await expect(ddpDevices).toHaveCount(0);
     const [other, chosen] = [await network.plug("Strip"), await network.plug("Panel")];

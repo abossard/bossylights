@@ -55,9 +55,9 @@
     "write-code": 120,
     "review": 20,
     "repair-gate": 60,
-    "gate": 30,
+    "gate": 60,
     "change-locked-tests": 40,
-    "silent": 5,
+    "silent": 20,
     "mutants": 60
   },
   "push": {

@@ -6,12 +6,12 @@ import { expect, test } from "../engine";
 import { useLayout } from "../layout";
 import { afterEngine } from "../settled";
 
-// TEST-LIMITS-UI (DP10 monitoring, DP9 playback): the browser tests have the limits of Playwright, 30 s for a test and 5 s for an expect (owner, 2026-12-19).
+// TEST-LIMITS-UI (DP10 monitoring, DP9 playback): the browser tests have the 2 limits of `playwright.config.ts`, 5 minutes for a test and 1 minute for an expect, so that a busy computer makes a run slower and does not fail it (owner, 2026-12-22).
 // A test that needs more time gets `test.slow()`. No test calls `test.setTimeout`, with a number or with a sum, and a wait has no `timeout` option. A wait for the library of a starting
 // engine waits for the event "the library is read" (ENGINE-READY-EVENT): `pictureWhere` of `e2e/api.ts`, in `start` of `e2e/engine.ts`, in `opened()` of `universe-default.spec.ts` and in `libraryRead()` of `shell.spec.ts`.
 // A time that the product keeps stays: a fade time. The virtual clock of a test has no time of its own (CLOCK-CHECK-DELTAS):
 // `clock.advance` waits for the frames that each output wrote, by their count, and an unplugged device still fails it with the span of the lost frames.
-// A press in the UI still gives the same DMX values at the output: the operator finds a DDP device, adds its output and patches a dimmer at full, and waits with no limit.
+// A press in the UI still gives the same DMX values at the output: the operator finds a DDP device, adds its output and patches a dimmer at full, and waits with no limit of its own.
 // The tests that move the engine time, and the other workflow tests, run in the same suite and keep each check that they have.
 //
 // POLL-TO-EVENT (owner answer c6 of the test timing review, 2026-12-19): no test of e2e/ polls. Each wait is for an event, or a web-first assertion where no event exists, and a value is checked one time
@@ -38,11 +38,14 @@ const codeOf = (source: string) =>
     .map((line) => line.replace(/(^|\s)\/\/.*$/, "$1"))
     .join("\n");
 
-/** A limit of time of a test or of a wait that is not the default: a call of a setter on the test, with any argument, or an option of time that is not the limit of the test.
+/** A limit of time of a test or of a wait that is not the one of `playwright.config.ts`: a call of a setter on the test, with any argument, or an option of time that is not the limit of the test.
  * The only setter of Playwright on `test` and on its test info is `setTimeout`, the limit of the test. */
 const LIMIT = /\b(?:test|testInfo|test\.info\(\))\.set\w*\s*\(|\btimeout\s*:\s*(?!test\.info\(\)\.timeout\b)[^\s,})]+/g;
 /** An option of time with the limit of the test: the 2 waits for the library of a starting engine had it until ENGINE-READY-EVENT. */
 const LIMIT_OF_TEST = /\btimeout\s*:\s*test\.info\(\)\.timeout\b/g;
+
+/** A limit of time in `playwright.config.ts`: `expect` when this option holds it, its name and its value. */
+const CONFIG_LIMIT = /(?:\b(expect)\s*:\s*\{\s*)?\b(\w*timeout)\s*:\s*([^\s,})]+)/gi;
 
 /** A poll: the call of a test that tries a condition again and again, in one line or with its call on the next line, and the retry of a block. */
 const POLL = /\bexpect\s*\.\s*poll\b|\.poll\s*\(|\.toPass\s*\(/g;
@@ -65,13 +68,14 @@ const TIMED = ["e2e/clock.spec.ts", "e2e/frames.spec.ts", "e2e/status.spec.ts", 
 const VIRTUAL = ["e2e/frames.spec.ts", "e2e/status.spec.ts"];
 
 test(
-  "the tests of e2e/ have the limits of Playwright: 30 s for a test and 5 s for an expect, no test sets a limit of its own, no wait has a limit of its own, no wait is a poll, and a press in the UI still gives the same DMX values at the output",
+  "the tests of e2e/ have the limits of playwright.config.ts: 5 minutes for a test and 1 minute for an expect, no test sets a limit of its own, no wait has a limit of its own, no wait is a poll, and a press in the UI still gives the same DMX values at the output",
   { tag: ["@TEST-LIMITS-UI", "@CLOCK-CHECK-DELTAS", "@POLL-TO-EVENT"] },
   async ({ page, engine: ENGINE, network, clock }, testInfo) => {
-    // Playwright: the limits are its defaults (https://playwright.dev/docs/test-timeouts). playwright.config.ts sets no limit.
-    expect.soft(testInfo.project.timeout, "the limit of a test in playwright.config.ts").toBe(30_000);
-    expect.soft(testInfo.timeout, "the limit of this test").toBe(30_000);
-    expect.soft(codeOf(readFileSync("playwright.config.ts", "utf8")), "playwright.config.ts sets a limit").not.toMatch(/\btimeout\s*:/);
+    // Playwright: playwright.config.ts sets the limit of a test and the limit of an expect one time (https://playwright.dev/docs/test-timeouts), and no other limit.
+    expect.soft(testInfo.project.timeout, "the limit of a test in playwright.config.ts").toBe(300_000);
+    expect.soft(testInfo.timeout, "the limit of this test").toBe(300_000);
+    const limits = [...codeOf(readFileSync("playwright.config.ts", "utf8")).matchAll(CONFIG_LIMIT)].map((match) => match.slice(1).filter(Boolean).join(" "));
+    expect.soft(limits, "the limits in playwright.config.ts").toEqual(["timeout 300_000", "expect timeout 60_000"]);
 
     // Each file in e2e/ has no limit of a test with a number and no option of time for a wait.
     const files = sourcesIn("e2e");
@@ -107,7 +111,7 @@ test(
       expect.soft(source, `${file} never moves the engine time`).toMatch(/\bclock\.advance\(/);
     }
 
-    // A press in the UI: the operator finds a DDP device on the network and adds its output. The desk asks the network again after some seconds, so the wait has no limit.
+    // A press in the UI: the operator finds a DDP device on the network and adds its output. The desk asks the network again after some seconds, and the limit of an expect is longer.
     await page.goto(`/?engine=ws://${ENGINE}/api`);
     await expect(page.getByTestId("status")).toHaveText("connected");
     await useLayout(page, "Outputs");

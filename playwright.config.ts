@@ -6,7 +6,9 @@ import { UI, UI_PORT } from "./e2e/ports";
 export default defineConfig({
   testDir: "e2e",
   fullyParallel: true,
-  // The limits of a test and of an expect are the defaults of Playwright (owner, 2026-12-19).
+  // Long limits: a busy computer makes a run slower and does not fail it (owner, 2026-12-22).
+  timeout: 300_000,
+  expect: { timeout: 60_000 },
   // One cargo build of the shell and the engine before the workers start (`e2e/programs.ts`).
   globalSetup: "./e2e/programs.ts",
   // The test report tells each step in operator words, with its time and the DMX channels that changed, and with a picture only in a report run (`--pictures`, Q59). Its folder is `reports/latest`. A failed test keeps its picture.
