@@ -804,6 +804,12 @@ async function choose(options: Locator, name: string, picked: string) {
   await options.getByRole("radiogroup", { name, exact: true }).getByRole("radio", { name: picked, exact: true }).click();
 }
 
+/** Sets Press of a mapping, and waits until the desk has it: the settings show the picture of the engine, and the controller reads the same picture. */
+async function setPress(options: Locator, picked: string) {
+  await choose(options, "Press", picked);
+  await expect(options.getByRole("radiogroup", { name: "Press", exact: true }).getByRole("radio", { name: picked, exact: true })).toBeChecked();
+}
+
 /** The fader of Cue stack 1 on column 1, row 1 starts at 0%. At 100% the output sends the UV wash at full, and at 0% the output is at rest (A 44). */
 async function expectFader(grid: Locator, engine: string, debug: Locator) {
   const fader = cellOf(grid, 1, 1).getByRole("slider", { name: "Cue stack 1", exact: true });
@@ -3887,7 +3893,7 @@ test("Learn gives a control of the APC mini mk2 a function: a layout button, a c
   const longMs = LONG_PRESS_MS + (await framePeriod(engine));
   const presses = [[FROM_PROFILE, true, false], ["Hybrid", true, false], ["Flash", false, false], ["Toggle", true, true]] as const;
   for (const [press, tapStays, holdStays] of presses) {
-    await choose(region, "Press", press);
+    await setPress(region, press);
     await expectChoice(region, "Press", PRESSES, press);
     const stop = async () => {
       controller.tap(pad5);
@@ -3982,7 +3988,7 @@ test("Learn gives a control of the APC mini mk2 a function: a layout button, a c
   await expectChoice(region, "Press", PRESSES, FROM_PROFILE);
   controller.press(SHIFT);
   for (const [press, tapStays, holdStays] of presses) {
-    await choose(region, "Press", press);
+    await setPress(region, press);
     await expectChoice(region, "Press", PRESSES, press);
     const stop = async () => {
       controller.tap(below1);
@@ -4004,11 +4010,11 @@ test("Learn gives a control of the APC mini mk2 a function: a layout button, a c
   }
 
   // Cable: the operator holds Blackout with Flash and the pad 5, 5 with Flash. The cable goes: the engine lets go of both.
-  await choose(region, "Press", "Flash");
+  await setPress(region, "Flash");
   await settingsOf(page, ON_PAD_5);
   controller.tap(pad5);
   await expectHeld(engine, REST);
-  await choose(region, "Press", "Flash");
+  await setPress(region, "Flash");
   controller.press(pad5);
   await expectHeld(engine, MOVER_RED);
   controller.press(below1);
@@ -4022,7 +4028,7 @@ test("Learn gives a control of the APC mini mk2 a function: a layout button, a c
   await expectLeds(controller, pads(RED_OFF, BLUE_OFF), "after the return of the cable");
   controller.release(below1);
   controller.release(pad5);
-  await choose(region, "Press", "Toggle");
+  await setPress(region, "Toggle");
   controller.tap(pad5);
   await expectLeds(controller, all1(), "Cue stack 1 runs after the return of the cable");
   await expectBlackout(engine, false, 0, MOVER_RED);
@@ -4042,7 +4048,7 @@ test("Learn gives a control of the APC mini mk2 a function: a layout button, a c
   controller.tap(pad5);
   await expectHeld(engine, REST);
   await settingsOf(page, ON_PAD_6);
-  await choose(region, "Press", "Flash");
+  await setPress(region, "Flash");
   controller.press(pad6);
   await expectHeld(engine, MOVER_RED);
   await region.getByRole("button", { name: "Remove", exact: true }).click();
