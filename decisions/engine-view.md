@@ -8,3 +8,5 @@
 - "Usual" is the middle value of the same part from before. There is no fixed limit in ms, as the standing rule on load says. (D3)
 - The view is a layout of its own, Engine, in the bar of the desk. (D3)
 - A full ring loses records and never stops a thread. The view names the number of lost records. (D3)
+- "Not steady" is the distance from a beat of the source to the nearest beat of the tempo that runs. When the source stops, the tempo runs on, so the input has a finding and no light has one. (D3, brief of ENGINE-VIEW, 2026-12-24)
+- The operator edits the rules in the page, as in the simulation. The own file replaces the default, and "Default rules" removes it. (D3)
