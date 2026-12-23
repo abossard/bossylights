@@ -62,7 +62,7 @@ impl Wheels {
             adds: coarse().any(|(_, c)| adds(&c.role())),
             colours,
             gobos: coarse()
-                .filter(|(_, c)| c.role() == Function::Gobo && !gobo_slots(c).is_empty())
+                .filter(|(_, c)| is_gobo_wheel(c))
                 .map(|&(index, _)| index)
                 .collect(),
         }
@@ -253,9 +253,47 @@ fn colour_slots(channel: &fixture_library::Channel) -> Vec<(Rgb, u8)> {
     slots
 }
 
-/// The byte of each slot of a gobo wheel, slot 1 first: each gobo that does not shake,
-/// and open without a preset. None without a gobo.
+/// The gobo that each range of `channel` picks on a light with the channels `light`, in
+/// range order: `None` for a range that is no slot, and for each range of a channel that is
+/// no gobo wheel of the light.
+pub fn gobos<'a>(
+    light: impl IntoIterator<Item = &'a fixture_library::Channel>,
+    channel: &fixture_library::Channel,
+) -> Vec<Option<Gobo>> {
+    let wheel = light
+        .into_iter()
+        .filter(|other| is_gobo_wheel(other))
+        .position(|other| core::ptr::eq(other, channel))
+        .and_then(|at| Wheel::new(u8::try_from(at + 1).ok()?));
+    let mut slots = 1..=u8::MAX;
+    let slot = |range| {
+        let wheel = wheel.filter(|_| is_gobo_slot(range))?;
+        slots.next().map(|slot| Gobo { wheel, slot })
+    };
+    channel.ranges.iter().map(slot).collect()
+}
+
+/// Whether `channel` is a gobo wheel: a coarse gobo channel with at least one gobo that
+/// does not shake.
+fn is_gobo_wheel(channel: &fixture_library::Channel) -> bool {
+    channel.byte == Byte::Coarse
+        && channel.role() == Function::Gobo
+        && channel.ranges.iter().any(is_static_gobo)
+}
+
+/// The byte of each slot of a gobo wheel, slot 1 first.
 fn gobo_slots(channel: &fixture_library::Channel) -> Vec<u8> {
+    channel
+        .ranges
+        .iter()
+        .filter(|range| is_gobo_slot(range))
+        .map(slot_byte)
+        .collect()
+}
+
+/// Whether a range of a gobo wheel is a slot: a gobo that does not shake, or open without a
+/// preset.
+fn is_gobo_slot(range: &Range) -> bool {
     /// The names of open without a preset.
     const OPEN: [&str; 5] = [
         "open",
@@ -264,25 +302,16 @@ fn gobo_slots(channel: &fixture_library::Channel) -> Vec<u8> {
         "gobo open",
         "open - gobo selection",
     ];
-    let gobo = |r: &&Range| {
-        matches!(r.does, Some(Does::Gobo { shakes: false, .. }))
-            || r.does.is_none() && names_a_gobo(&r.label)
-    };
-    let open = |r: &&Range| {
-        r.does.is_none()
+    is_static_gobo(range)
+        || range.does.is_none()
             && OPEN
                 .iter()
-                .any(|name| r.label.trim().eq_ignore_ascii_case(name))
-    };
-    if !channel.ranges.iter().any(|r| gobo(&r)) {
-        return Vec::new();
-    }
-    channel
-        .ranges
-        .iter()
-        .filter(|r| gobo(r) || open(r))
-        .map(slot_byte)
-        .collect()
+                .any(|name| range.label.trim().eq_ignore_ascii_case(name))
+}
+
+fn is_static_gobo(range: &Range) -> bool {
+    matches!(range.does, Some(Does::Gobo { shakes: false, .. }))
+        || range.does.is_none() && names_a_gobo(&range.label)
 }
 
 /// Whether a label names one gobo: "Gobo 2" or "Gobo2", not "Gobo 2 shake".

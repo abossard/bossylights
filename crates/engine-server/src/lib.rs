@@ -95,8 +95,8 @@ use tokio::sync::{
 use tokio::task::JoinHandle;
 use tokio::time::MissedTickBehavior;
 use wire::{
-    API_VERSION, AudioHash, Library, LinkLoad, Load, OpenSong, OutputLoad, OutputRow, Reply,
-    Request, SaveFailure,
+    API_VERSION, AudioHash, HeldChannels, Library, LinkLoad, Load, OpenSong, OutputLoad, OutputRow,
+    Reply, Request, SaveFailure,
 };
 
 /// Whether the engine may listen on `address`: `127.0.0.1` only, any port. A calculation.
@@ -738,7 +738,7 @@ struct Moment {
 
 /// A held light as a moment keeps it: 15 bytes, so one revision pays for a moment that
 /// holds all lights. `has` says which parts it holds: bit 0 the intensity, bit 1 the
-/// colour, bit 2 the position.
+/// colour, bit 2 the position, bit 3 the zoom, and bit 4 a gobo.
 #[derive(Clone, Copy)]
 #[repr(C, packed)]
 struct Held {
@@ -751,11 +751,16 @@ struct Held {
 
 impl From<HeldLight> for Held {
     fn from(held: HeldLight) -> Self {
+        let parts = [
+            held.intensity.is_some(),
+            held.colour.is_some(),
+            held.position.is_some(),
+            held.zoom,
+            held.gobo,
+        ];
         Self {
             light: held.light,
-            has: u8::from(held.intensity.is_some())
-                | u8::from(held.colour.is_some()) << 1
-                | u8::from(held.position.is_some()) << 2,
+            has: (parts.into_iter().rev()).fold(0, |has, part| has << 1 | u8::from(part)),
             intensity: held.intensity.unwrap_or(0),
             colour: held.colour.map_or([0; 3], |c| [c.red, c.green, c.blue]),
             position: held.position.map_or([0; 2], |p| [p.pan, p.tilt]),
@@ -777,6 +782,8 @@ impl From<Held> for HeldLight {
             intensity: (has & 1 != 0).then_some(intensity),
             colour: (has & 2 != 0).then_some(Rgb { red, green, blue }),
             position: (has & 4 != 0).then_some(Position { pan, tilt }),
+            zoom: has & 8 != 0,
+            gobo: has & 16 != 0,
         }
     }
 }
@@ -2937,6 +2944,7 @@ fn picture(
             .copied()
             .map(HeldLight::from)
             .collect::<Vec<_>>(),
+        held_channels: &held_channels(&now.snapshot),
         record_option: now.snapshot.performance().record_option,
         load: now.load(made),
     })
@@ -3128,6 +3136,8 @@ fn changed(
     let layouts = new_looks.then_some(now.layouts.as_ref());
     let mappings = new_looks.then_some(now.mappings.as_ref());
     let load = load_changed(last, now);
+    let held_channels =
+        (last.snapshot.holds() != now.snapshot.holds()).then(|| held_channels(&now.snapshot));
     let songs = (last.finds.songs != now.finds.songs).then(|| songs::views(&now.finds.songs.0));
     let open_song = Some(open_song_of(now.finds.open, &now.snapshot.performance()))
         .filter(|open| *open != open_song_of(last.finds.open, &last.snapshot.performance()));
@@ -3170,9 +3180,31 @@ fn changed(
         channels: &channels,
         frame: now.snapshot.bytes(),
         lights: &lights,
+        held_channels: held_channels.as_deref(),
         record_option,
         load,
     })
+}
+
+/// The raw channels that `snapshot` holds: channels one after the other in a universe are one
+/// run.
+fn held_channels(snapshot: &Snapshot) -> Vec<HeldChannels> {
+    let mut runs: Vec<HeldChannels> = Vec::new();
+    for (universe, set) in (1..).zip(snapshot.holds()) {
+        for address in set.addresses().filter_map(|at| u16::try_from(at + 1).ok()) {
+            match runs.last_mut() {
+                Some(run) if run.universe == universe && run.address + run.count == address => {
+                    run.count += 1;
+                }
+                _ => runs.push(HeldChannels {
+                    universe,
+                    address,
+                    count: 1,
+                }),
+            }
+        }
+    }
+    runs
 }
 
 /// The load that `now` reports, when it differs from the load of `last`.
@@ -3189,6 +3221,8 @@ fn held_changes(last: &[Held], now: &[Held]) -> Vec<HeldLight> {
         intensity: None,
         colour: None,
         position: None,
+        zoom: false,
+        gobo: false,
     };
     let (mut last, mut now) = (
         last.iter().copied().map(HeldLight::from).peekable(),

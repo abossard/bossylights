@@ -2,7 +2,7 @@ import type { Page } from "@playwright/test";
 import type { OutputKind } from "../ui/src/engine-api.ts";
 import { framePeriod, send } from "./api";
 import { expect, test } from "./engine";
-import { useLayout } from "./layout";
+import { programmerOf, useLayout } from "./layout";
 import { afterFrames } from "./settled";
 import type { Frame } from "./frames";
 import { plugWidget } from "./widget";
@@ -49,7 +49,7 @@ test.describe("in virtual time", () => {
 
       // Select the Mover in the programmer and set the intensity to full: 1 engine frame with 255 at 1/6, the dimmer of the Mover.
       await useLayout(page, "Programmer");
-      const programmer = page.getByRole("region", { name: "Programmer" });
+      const programmer = programmerOf(page);
       const mover = programmer.getByRole("button", { name: "Mover", exact: true });
       await mover.click();
       await expect(mover).toHaveAttribute("aria-pressed", "true");
@@ -97,7 +97,7 @@ test.describe("in virtual time", () => {
 
     // Each press takes real time. The browser clock reads the same before and after, also on a layout that the press opens later.
     await useLayout(page, "Programmer");
-    const programmer = page.getByRole("region", { name: "Programmer" });
+    const programmer = programmerOf(page);
     const mover = programmer.getByRole("button", { name: "Mover", exact: true });
     await mover.click();
     await expect(mover).toHaveAttribute("aria-pressed", "true");

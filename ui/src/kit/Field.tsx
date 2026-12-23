@@ -132,7 +132,9 @@ function Text(props: TextProps) {
         min={props.least}
         max={props.most}
         readOnly={off()}
-        {...offSays(props.off, reason)}
+        // The line under the field is in the same label: it describes the field, and the name of the field stays.
+        aria-label={props.label}
+        {...(off() || refused() === undefined ? offSays(props.off, reason) : { "aria-describedby": reason })}
         aria-invalid={refused() !== undefined}
         onInput={(e) => {
           // Off, nothing changes it: the clear cross of a search may still fire.

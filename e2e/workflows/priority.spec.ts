@@ -3,7 +3,7 @@ import type { Locator, Page } from "@playwright/test";
 import { createSocket } from "node:dgram";
 import { copyFileSync, readFileSync } from "node:fs";
 import { send, sent } from "../api";
-import { useLayout } from "../layout";
+import { programmerOf, useLayout } from "../layout";
 import { afterEngine, afterFile } from "../settled";
 
 const OUTPUT = 12;
@@ -46,7 +46,7 @@ async function expectOutput(engine: string, debug: Locator, lit: Lit) {
 /** Moves the Intensity fader to `percent`: from 100% down in steps of 10%. */
 async function intensityTo(page: Page, percent: number) {
   await useLayout(page, "Programmer");
-  const intensity = page.getByRole("region", { name: "Programmer" }).getByRole("slider", { name: "Intensity" });
+  const intensity = programmerOf(page).getByRole("slider", { name: "Intensity" });
   await intensity.focus();
   await intensity.press("End");
   for (let at = 100; at > percent; at -= 10) await intensity.press("PageDown");
@@ -72,7 +72,7 @@ async function debugOf(page: Page, to: string) {
 /** In the programmer, presses the button of each fixture of `fixtures`, sets the intensity to `percent` and presses Record. Before Record the output sends `lit`. */
 async function recordCue(page: Page, engine: string, debug: Locator, fixtures: string[], percent: number, lit: Lit) {
   await useLayout(page, "Programmer");
-  const programmer = page.getByRole("region", { name: "Programmer" });
+  const programmer = programmerOf(page);
   const buttons = fixtures.map((fixture) => programmer.getByRole("group", { name: "Fixtures", exact: true }).getByRole("button", { name: fixture, exact: true }));
   for (const button of buttons) await toggle(button, true);
   await intensityTo(page, percent);

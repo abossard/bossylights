@@ -3,7 +3,7 @@ import { mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { framePeriod, query, sent } from "../api";
 import { expect, test } from "../engine";
-import { useLayout } from "../layout";
+import { programmerOf, useLayout } from "../layout";
 import { afterEngine } from "../settled";
 
 // TEST-LIMITS-UI (DP10 monitoring, DP9 playback): the browser tests have the 2 limits of `playwright.config.ts`, 5 minutes for a test and 1 minute for an expect, so that a busy computer makes a run slower and does not fail it (owner, 2026-12-22).
@@ -152,7 +152,7 @@ test(
     expect(patched.map(({ mode, universe, address }) => ({ mode, universe, address }))).toEqual([{ mode: DIMMER.mode, universe: 1, address: ADDRESS }]);
 
     await useLayout(page, "Programmer");
-    const programmer = page.getByRole("region", { name: "Programmer" });
+    const programmer = programmerOf(page);
     await programmer.getByRole("button", { name: patched[0].name, exact: true }).click();
     const intensity = programmer.getByRole("slider", { name: "Intensity" });
     await intensity.focus();

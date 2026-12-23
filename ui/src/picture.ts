@@ -1,7 +1,8 @@
 // What the engine reported last, kept in step with its replies. A calculation.
-import type { Button, ChannelLevel, ColourPalette, Grouped, GroupMaster, HeldLight, Levels, Library, LookChaseOrder, LookFadeOut, LookPriority, LookSoloGroup, LookTiming, Mapping, Output, Patched, PositionPalette, Project, ProjectOutput, Reply, SavedLook, ShowFile, State, Status, StoredLayout, Unopened, View } from "./engine-api";
+import type { Button, ChannelLevel, ChannelNumbers, ColourPalette, Grouped, GroupMaster, HeldLight, Levels, Library, LookChaseOrder, LookFadeOut, LookPriority, LookSoloGroup, LookTiming, Mapping, Output, Patched, PositionPalette, Project, ProjectOutput, Reply, SavedLook, ShowFile, State, Status, StoredLayout, Unopened, View } from "./engine-api";
 
 /** The Record option of the programmer (A 126): what Record stores. */
+type HeldChannels = Extract<Reply, { Picture: unknown }>["Picture"]["held_channels"][number];
 export type RecordOption = Extract<Reply, { Picture: unknown }>["Picture"]["record_option"];
 
 /** The work of the running parts of the engine: the Playhead of the open song, the audio hash and the link to VirtualDJ, each `null` until it has run, else the `Summary` of its times. The link has 2 such times and the number of messages that it refused. */
@@ -96,6 +97,8 @@ export interface Picture {
   position_palettes: PositionPalette[];
   /** Every light that holds a part in the programmer, by number. */
   lights: HeldLight[];
+  /** Every channel that the programmer holds in Channels, as runs of channels (PROGRAMMER-CHANNELS). */
+  held_channels: HeldChannels[];
   /** The Record option of the programmer (A 126). */
   record_option: RecordOption;
   /** The work of the running parts of the engine. */
@@ -151,9 +154,12 @@ const isEntry = (entry: unknown): boolean => isObject(entry) && isObject(entry.v
 /** A group entry: the options of a cue stack read the name of its group (A 128). */
 const isGroupEntry = (entry: unknown): boolean => isEntry(entry) && isObject(entry) && typeof entry.group === "string";
 
+/** A channel value of a cue: the Patch reads its fixture (PROGRAMMER-CHANNELS). */
+const isChannelValue = (held: unknown): boolean => isObject(held) && Number.isSafeInteger(held.fixture);
+
 /** A cue: the options of a cue stack read its Fade in, its Hold, its note and its group entries, Used by reads its entries and `refers_to`. */
 const isCue = (cue: unknown): boolean =>
-  isObject(cue) && Array.isArray(cue.entries) && cue.entries.every(isEntry) && (cue.groups === undefined || (Array.isArray(cue.groups) && cue.groups.every(isGroupEntry))) && typeof cue.fade_in === "number" && typeof cue.hold === "number" && typeof cue.note === "string" && (cue.refers_to === undefined || Number.isSafeInteger(cue.refers_to));
+  isObject(cue) && Array.isArray(cue.entries) && cue.entries.every(isEntry) && (cue.groups === undefined || (Array.isArray(cue.groups) && cue.groups.every(isGroupEntry))) && (cue.channels === undefined || (Array.isArray(cue.channels) && cue.channels.every(isChannelValue))) && typeof cue.fade_in === "number" && typeof cue.hold === "number" && typeof cue.note === "string" && (cue.refers_to === undefined || Number.isSafeInteger(cue.refers_to));
 
 /** Execute, Running, Programmer and Why read the name and number of each cue stack. */
 function isLook(look: unknown): boolean {
@@ -259,7 +265,7 @@ export type ExecutePart = keyof typeof EXECUTE;
 const EXECUTE_PARTS = Object.keys(EXECUTE) as ExecutePart[];
 
 /** The views by name. A view that is not here is not a view of the desk. */
-const VIEW_NAMES: Record<View, true> = { Execute: true, Masters: true, Running: true, Programmer: true, Patch: true, Outputs: true, "Show file": true, Why: true, "Song list": true };
+const VIEW_NAMES: Record<View, true> = { Execute: true, Masters: true, Running: true, Programmer: true, Patch: true, Outputs: true, "Show file": true, Why: true, "Song list": true, Attribute: true, "Fixture selection": true };
 
 /** The columns and the rows that a layout has at least and at most (A 79). */
 const between = (value: unknown, least: number, most: number): value is number => Number.isSafeInteger(value) && (value as number) >= least && (value as number) <= most;
@@ -522,10 +528,11 @@ const isPalettes = (palettes: unknown): boolean => Array.isArray(palettes) && pa
 
 const isPositionPalettes = (palettes: unknown): boolean => Array.isArray(palettes) && palettes.every((palette) => isObject(palette) && isText(palette.name));
 
-/** The Programmer shows the intensity, the colour and the position that a light holds, or none of them. */
+/** The Programmer shows the intensity, the colour and the position that a light holds, or none of them, and whether the light holds a zoom or a gobo. */
 const isHeldLight = (light: unknown): boolean =>
   isObject(light) && number16(light.light) && (light.intensity === null || unsigned(light.intensity, WORD)) && (light.colour === null || isRgb(light.colour)) &&
-  (light.position === null || (isObject(light.position) && unsigned(light.position.pan, WORD) && unsigned(light.position.tilt, WORD)));
+  (light.position === null || (isObject(light.position) && unsigned(light.position.pan, WORD) && unsigned(light.position.tilt, WORD))) &&
+  typeof light.zoom === "boolean" && typeof light.gobo === "boolean";
 
 const isLights = (lights: unknown): lights is HeldLight[] => Array.isArray(lights) && lights.every(isHeldLight);
 
@@ -542,6 +549,7 @@ const RIG = {
   songs: isSongs,
   open_song: isOpenSong,
   controller: isController,
+  held_channels: (runs: unknown): boolean => Array.isArray(runs) && runs.every((run) => isObject(run) && number16(run.universe) && number16(run.address) && number16(run.count)),
   record_option: (option: unknown): boolean => option === "ChangedAttributes" || option === "TouchedFixtures" || option === "FullOutput",
   load: (load: unknown): boolean => isObject(load) && isSummary(load.playhead) && isSummary(load.audio_hash) && isLink(load.link),
 } satisfies Partial<Record<keyof Picture, (value: unknown) => boolean>>;
@@ -566,12 +574,13 @@ const READERS: Record<Part, Place[]> = {
   "state.outputs": ["Outputs"],
   project: ["Outputs"],
   "project.outputs": ["Outputs"],
-  patch: ["Patch", "Programmer", "Why"],
-  groups: ["Programmer", "Masters"],
+  patch: ["Patch", "Programmer", "Fixture selection", "Why"],
+  groups: ["Programmer", "Fixture selection", "Masters"],
   group_masters: ["Masters"],
   palettes: ["Programmer"],
   position_palettes: ["Programmer"],
-  lights: ["Programmer"],
+  lights: ["Programmer", "Fixture selection"],
+  held_channels: ["Programmer", "Fixture selection"],
   looks: ["Execute", "Running", "Programmer", "Why"],
   layouts: ["Bar"],
   mappings: [],
@@ -628,6 +637,7 @@ const blank = (library: Library): Picture => ({
   palettes: [],
   position_palettes: [],
   lights: [],
+  held_channels: [],
   record_option: "ChangedAttributes",
   load: { audio_hash: null, playhead: null, link: { latency: null, work: null, refused: 0 } },
   adapters: 0,
@@ -712,7 +722,7 @@ export function hold(lights: HeldLight[], changed: HeldLight[]): HeldLight[] {
   if (changed.length === 0) return lights;
   const by = new Map(lights.map((light) => [light.light, light]));
   for (const light of changed) {
-    if (light.intensity === null && light.colour === null && light.position === null) by.delete(light.light);
+    if (light.intensity === null && light.colour === null && light.position === null && !light.zoom && !light.gobo) by.delete(light.light);
     else by.set(light.light, light);
   }
   return [...by.values()].sort((a, b) => a.light - b.light);
@@ -774,6 +784,15 @@ export function saveError(reply: Reply | undefined): string | undefined {
   if (typeof reply === "object" && "SaveFailed" in reply) return SAVE_FAILURE[reply.SaveFailed.why];
   return "Save failed. Try again.";
 }
+
+/** A universe has 512 channels. */
+export const CHANNELS = 512;
+
+/** A channel counted from 0 over all universes. */
+export const flat = (at: ChannelNumbers): number => (at.universe - 1) * CHANNELS + at.address - 1;
+
+/** Whether `runs`, the held channels of the picture, have a channel of the `count` channels from `at`, counted from 0 over all universes. */
+export const holdsChannel = (runs: Picture["held_channels"], at: number, count = 1): boolean => runs.some((run) => flat(run) < at + count && flat(run) + run.count > at);
 
 /** Lists each channel of `frame` that is not at 0, in channel order. It counts from 1, as the engine does. */
 export function litChannels(frame: Levels[]): ChannelLevel[] {

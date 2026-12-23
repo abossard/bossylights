@@ -56,8 +56,8 @@ mod song;
 
 pub use controller::Controller;
 pub use controls::{
-    Axis, Band, Cell, Change, ChannelFollows, ChannelRule, ChoiceItem, ColourPart, Control,
-    ControlValue, Degrees, Direction, Does, Pace, RangeColour, Sense, Ties, Turn,
+    Axis, Band, Cell, Change, ChannelFollows, ChannelRange, ChannelRule, ChoiceItem, ColourPart,
+    Control, ControlValue, Degrees, Direction, Does, Pace, RangeColour, Sense, Ties, Turn,
 };
 pub use health::{
     Health, HealthEvent, LateReason, LatenessWindow, OutputHealth, OutputHealthEvent,
@@ -83,7 +83,7 @@ use serde::{Deserialize, Serialize};
 /// The version of this API. `GET /version` answers it as text. A client that speaks
 /// another version does not talk to the engine. Raise it with every change a client of
 /// the old version would get wrong.
-pub const API_VERSION: u16 = 61;
+pub const API_VERSION: u16 = 62;
 
 /// The lock file of the engine on `port`, to join to the home folder of the user. The engine
 /// holds the lock for as long as its process runs, so a client on this machine can wait for
@@ -343,6 +343,10 @@ pub enum Reply<'a> {
         frame: &'a [Levels],
         /// Every light that holds a part, by number.
         lights: &'a [HeldLight],
+        /// Every channel that the programmer holds in Channels, as runs of held channels
+        /// (PROGRAMMER-CHANNELS).
+        #[cfg_attr(feature = "ts", ts(inline))]
+        held_channels: &'a [HeldChannels],
         /// The Record option of the programmer (A 126).
         #[cfg_attr(feature = "ts", ts(inline))]
         record_option: RecordOption,
@@ -459,6 +463,10 @@ pub enum Reply<'a> {
         /// Every light whose held parts changed, as it holds them now: a part let go is
         /// `None`.
         lights: &'a [HeldLight],
+        /// Every channel that the programmer holds in Channels when one more or one less is held
+        /// since the last message, else `None`. The value of each is in `channels`.
+        #[cfg_attr(feature = "ts", ts(inline))]
+        held_channels: Option<&'a [HeldChannels]>,
         /// The Record option of the programmer when it changed since the last message, else
         /// `None` (A 126).
         #[cfg_attr(feature = "ts", ts(inline))]
@@ -547,6 +555,16 @@ pub struct UpdateSource {
     pub look: u16,
     pub cue: u16,
     pub palette: Option<u16>,
+}
+
+/// Channels one after the other in a universe that the programmer holds: `count` channels from
+/// `address`, counted from 1.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+pub struct HeldChannels {
+    pub universe: u16,
+    pub address: u16,
+    pub count: u16,
 }
 
 /// What gives a channel its value at the output now (M1).

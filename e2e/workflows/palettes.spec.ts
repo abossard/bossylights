@@ -5,7 +5,7 @@ import { copyFileSync, existsSync, readFileSync } from "node:fs";
 import { framePeriod, query, send, sent } from "../api";
 import { recordCommands, sentBy } from "../commands";
 import { changes, expectShown } from "../delta";
-import { barControls, cellControlsOf, inLayout, useLayout } from "../layout";
+import { barControls, cellControlsOf, inLayout, programmerOf, showAttribute, showFader, useLayout } from "../layout";
 import { afterEngine, afterFile } from "../settled";
 
 const OUTPUT = 12;
@@ -62,6 +62,7 @@ async function expectLit(debug: Locator, lit: Lit) {
 
 /** Moves the fader `name` of the programmer to `to`: End, then PageDown in steps of 10. Each step waits for the value that the programmer holds. */
 async function faderTo(programmer: Locator, name: string, to: number) {
+  await showFader(programmer.page(), name);
   const fader = programmer.getByRole("slider", { name, exact: true });
   const most = Number(await fader.getAttribute("aria-valuemax"));
   await fader.focus();
@@ -122,12 +123,13 @@ test("set a colour on the Strobe in the programmer and store it as the colour pa
 
     // The programmer has no colour palette yet.
     await useLayout(page, "Programmer");
-    const programmer = page.getByRole("region", { name: "Programmer" });
+    const programmer = programmerOf(page);
     const fixtures = programmer.getByRole("group", { name: "Fixtures", exact: true });
     const strobe = fixtures.getByRole("button", { name: "Strobe", exact: true });
     const ball = fixtures.getByRole("button", { name: "Ball", exact: true });
     const mover = fixtures.getByRole("button", { name: "Mover", exact: true });
     const palettes = programmer.getByRole("group", { name: "Colour palettes", exact: true });
+    await showAttribute(page, "Palettes");
     await expect(palettes.getByRole("button")).toHaveCount(0);
 
     // Select the Strobe and set Red 100% and Green 60%: 255 at 1/81 and 153 at 1/82.
@@ -138,7 +140,7 @@ test("set a colour on the Strobe in the programmer and store it as the colour pa
     await expectLit(debug, STROBE);
 
     // Type the name Orange and store the colour as a colour palette. The palette button Orange shows. The desk does not refuse it.
-    await useLayout(page, "Programmer");
+    await showAttribute(page, "Palettes");
     await programmer.getByLabel("Palette name", { exact: true }).fill(PALETTE);
     await programmer.getByRole("button", { name: "Store colour palette", exact: true }).click();
     await expect(programmer.getByRole("alert")).toHaveCount(0);
@@ -199,13 +201,14 @@ test("set a colour on the Strobe in the programmer and store it as the colour pa
     const line = fixtures.getByRole("button", { name: "LED Matrix line 1", exact: true });
     await toggle(line, true);
     await faderTo(programmer, "Blue", 100);
+    await showFader(programmer.page(), "Red");
     await expect(programmer.getByRole("slider", { name: "Red", exact: true })).toHaveAttribute("aria-valuenow", "0");
     await expect(programmer.getByRole("slider", { name: "Green", exact: true })).toHaveAttribute("aria-valuenow", "0");
     await afterEngine(() => litAt(ENGINE)).toEqual({ first: 1, full: true, lit: OWN });
     await expectLit(debug, OWN);
 
     // Type the name Orange and store the new colour on the palette Orange (A 25). The desk does not refuse it, and it makes no second palette button.
-    await useLayout(page, "Programmer");
+    await showAttribute(page, "Palettes");
     await programmer.getByLabel("Palette name", { exact: true }).fill(PALETTE);
     await programmer.getByRole("button", { name: "Store colour palette", exact: true }).click();
     await expect(programmer.getByRole("alert")).toHaveCount(0);
@@ -234,10 +237,12 @@ test("set a colour on the Strobe in the programmer and store it as the colour pa
     await useLayout(page, "Programmer");
     await expect(line).toHaveAttribute("aria-pressed", "true");
     await faderTo(programmer, "Green", 100);
+    await showFader(programmer.page(), "Blue");
     await expect(programmer.getByRole("slider", { name: "Blue", exact: true })).toHaveAttribute("aria-valuenow", "100");
     await afterEngine(() => litAt(ENGINE)).toEqual({ first: 1, full: true, lit: BLUE });
 
     // Type the name Sea and store the colour as a second colour palette. The palette button Sea shows after Orange.
+    await showAttribute(page, "Palettes");
     await programmer.getByLabel("Palette name", { exact: true }).fill(SEA);
     await programmer.getByRole("button", { name: "Store colour palette", exact: true }).click();
     await expect(programmer.getByRole("alert")).toHaveCount(0);
@@ -262,7 +267,7 @@ test("set a colour on the Strobe in the programmer and store it as the colour pa
     await expectLit(debugAgain, REST);
 
     // The show file keeps the palettes: the palette buttons Orange and Sea show in "Colour palettes", in the order that the operator made them.
-    await useLayout(page, "Programmer");
+    await showAttribute(page, "Palettes");
     await expect(palettes.getByRole("button")).toHaveCount(2);
     await expect(palettes.getByRole("button")).toContainText([PALETTE, SEA]);
 
@@ -277,8 +282,10 @@ test("set a colour on the Strobe in the programmer and store it as the colour pa
     await useLayout(page, "Programmer");
     await toggle(line, true);
     await faderTo(programmer, "Green", 100);
+    await showFader(programmer.page(), "Red");
     await expect(programmer.getByRole("slider", { name: "Red", exact: true })).toHaveAttribute("aria-valuenow", "0");
     await expect(programmer.getByRole("slider", { name: "Blue", exact: true })).toHaveAttribute("aria-valuenow", "0");
+    await showAttribute(page, "Palettes");
     await programmer.getByLabel("Palette name", { exact: true }).fill(PALETTE);
     await programmer.getByRole("button", { name: "Store colour palette", exact: true }).click();
     await expect(programmer.getByRole("alert")).toHaveCount(0);
@@ -331,6 +338,7 @@ async function degreesTo(fader: Locator, to: number) {
 
 /** Sets the pan and the tilt of the selected fixture in the programmer, in degrees. */
 async function positionOf(programmer: Locator, pan: number, tilt: number) {
+  await showFader(programmer.page(), "Pan");
   await degreesTo(programmer.getByRole("slider", { name: "Pan", exact: true }), pan);
   await degreesTo(programmer.getByRole("slider", { name: "Tilt", exact: true }), tilt);
 }
@@ -378,12 +386,13 @@ test("store the positions of the Mover and the Ball as the position palette Drum
 
     // The programmer has no position palette yet.
     await useLayout(page, "Programmer");
-    const programmer = page.getByRole("region", { name: "Programmer" });
+    const programmer = programmerOf(page);
     const fixtures = programmer.getByRole("group", { name: "Fixtures", exact: true });
     const mover = fixtures.getByRole("button", { name: "Mover", exact: true });
     const ball = fixtures.getByRole("button", { name: "Ball", exact: true });
     const second = fixtures.getByRole("button", { name: SECOND.model, exact: true });
     const palettes = programmer.getByRole("group", { name: "Position palettes", exact: true });
+    await showAttribute(page, "Palettes");
     await expect(palettes.getByRole("button")).toHaveCount(0);
 
     // Select the second Ball and give it its own position, 60° pan and 50° tilt.
@@ -417,6 +426,7 @@ test("store the positions of the Mover and the Ball as the position palette Drum
     await expect(second).toHaveAttribute("aria-pressed", "false");
 
     // Type the name Drums and store the positions as a position palette. The palette button Drums shows in "Position palettes", and no colour palette shows.
+    await showAttribute(page, "Palettes");
     await programmer.getByLabel("Palette name", { exact: true }).fill(POSITION);
     await programmer.getByRole("button", { name: "Store position palette", exact: true }).click();
     await expect(programmer.getByRole("alert")).toHaveCount(0);
@@ -478,6 +488,7 @@ test("store the positions of the Mover and the Ball as the position palette Drum
     await expect(ball).toHaveAttribute("aria-pressed", "false");
     await toggle(ball, true);
     await expect(mover).toHaveAttribute("aria-pressed", "true");
+    await showAttribute(page, "Palettes");
     await programmer.getByLabel("Palette name", { exact: true }).fill(POSITION);
     await programmer.getByRole("button", { name: "Store position palette", exact: true }).click();
     await expect(programmer.getByRole("alert")).toHaveCount(0);
@@ -511,6 +522,7 @@ test("store the positions of the Mover and the Ball as the position palette Drum
     await afterEngine(() => litAt(ENGINE)).toEqual({ first: 1, full: true, lit: MOVED });
 
     // Type the name Bass and store the position as a second position palette. The palette button Bass shows after Drums. Release of the second Ball does not change the output.
+    await showAttribute(page, "Palettes");
     await programmer.getByLabel("Palette name", { exact: true }).fill(BASS);
     await programmer.getByRole("button", { name: "Store position palette", exact: true }).click();
     await expect(programmer.getByRole("alert")).toHaveCount(0);
@@ -537,7 +549,7 @@ test("store the positions of the Mover and the Ball as the position palette Drum
     await expectLit(debugAgain, REST);
 
     // The show file keeps the palettes: the palette buttons Drums and Bass show in "Position palettes", in the order that the operator made them.
-    await useLayout(page, "Programmer");
+    await showAttribute(page, "Palettes");
     await expect(palettes.getByRole("button")).toHaveCount(2);
     await expect(palettes.getByRole("button")).toContainText([POSITION, BASS]);
 
@@ -561,6 +573,7 @@ test("store the positions of the Mover and the Ball as the position palette Drum
     await expect(ball).toHaveAttribute("aria-pressed", "false");
     await toggle(ball, true);
     await expect(mover).toHaveAttribute("aria-pressed", "true");
+    await showAttribute(page, "Palettes");
     await programmer.getByLabel("Palette name", { exact: true }).fill(POSITION);
     await programmer.getByRole("button", { name: "Store position palette", exact: true }).click();
     await expect(programmer.getByRole("alert")).toHaveCount(0);
@@ -651,7 +664,7 @@ const palettesIn = (where: Locator, group: string) => where.getByRole("group", {
 /** Programmer: select the fixtures `fixtures`, store them as the group `name`, then clear the selection. No value is set, so each press adds to the selection. */
 async function storeGroup(page: Page, name: string, fixtures: string[]) {
   await useLayout(page, "Programmer");
-  const programmer = page.getByRole("region", { name: "Programmer" });
+  const programmer = programmerOf(page);
   for (const fixture of fixtures) await toggle(programmer.getByRole("button", { name: fixture, exact: true }), true);
   await programmer.getByLabel("Group name", { exact: true }).fill(name);
   await programmer.getByRole("button", { name: "Store group", exact: true }).click();
@@ -662,7 +675,7 @@ async function storeGroup(page: Page, name: string, fixtures: string[]) {
 /** Programmer: select the fixture `fixture`, if it is not selected. */
 async function selectFixture(page: Page, fixture: string) {
   await useLayout(page, "Programmer");
-  const button = page.getByRole("region", { name: "Programmer" }).getByRole("group", { name: "Fixtures", exact: true }).getByRole("button", { name: fixture, exact: true });
+  const button = programmerOf(page).getByRole("group", { name: "Fixtures", exact: true }).getByRole("button", { name: fixture, exact: true });
   if ((await button.getAttribute("aria-pressed")) !== "true") await toggle(button, true);
 }
 
@@ -670,7 +683,8 @@ async function selectFixture(page: Page, fixture: string) {
 async function storeColour(desk: Desk, name: string) {
   const { page } = desk;
   await useLayout(page, "Programmer");
-  const programmer = page.getByRole("region", { name: "Programmer" });
+  const programmer = programmerOf(page);
+  await showAttribute(page, "Palettes");
   await programmer.getByLabel("Palette name", { exact: true }).fill(name);
   await programmer.getByRole("button", { name: "Store colour palette", exact: true }).click();
   await expect(programmer.getByRole("alert")).toHaveCount(0);
@@ -755,7 +769,7 @@ test("put the colour palettes of a group in a free cell of Execute: a press on a
 
   // PALETTE-COLOUR: the Strobe is red 100% and green 60%: the operator stores Orange. Release, then blue 100%: the operator stores Blue.
   await useLayout(page, "Programmer");
-  const programmer = page.getByRole("region", { name: "Programmer" });
+  const programmer = programmerOf(page);
   await toggle(programmer.getByRole("group", { name: "Fixtures", exact: true }).getByRole("button", { name: "Strobe", exact: true }), true);
   await faderTo(programmer, "Red", 100);
   await faderTo(programmer, "Green", 60);

@@ -5,7 +5,7 @@ import { isDeepStrictEqual } from "node:util";
 import type { Command } from "../../ui/src/engine-api.ts";
 import { framePeriod, query, request, send, sent } from "../api";
 import { changes, expectShown } from "../delta";
-import { barControls, expectHeldThumbs, expectPinkButton, inLayout, useLayout } from "../layout";
+import { barControls, channelOf, expectHeldFaders, expectHeldMark, expectHeldThumbs, expectPinkButton, inLayout, programmerOf, setChannels, showAttribute, showFader, useLayout } from "../layout";
 import { afterEngine, afterFile, afterFrames } from "../settled";
 
 const OUTPUT = 12;
@@ -79,6 +79,13 @@ const LINES = [2, 3, 4, 5];
 const PIXELS = 80;
 /** Green 100% on the 4 lines of the LED Matrix: 255 on the green channel of each pixel. The LED Matrix has no dimmer channel, and with no intensity its colour goes to the output unchanged (A 19). */
 const MATRIX_GREEN: Lit = Object.fromEntries(LINES.flatMap((universe) => Array.from({ length: PIXELS }, (_, pixel): [string, number] => [`${universe}/${4 * pixel + 2}`, 255])));
+
+/** PROGRAMMER-CHANNELS: the channels of each line of the LED Matrix. The 4 lines have 1,280 channels. */
+const LINE_CHANNELS = 4 * PIXELS;
+/** Each channel of the 4 lines of the LED Matrix at `value`. */
+const matrixAt = (value: number): Lit => Object.fromEntries(LINES.flatMap((universe) => Array.from({ length: LINE_CHANNELS }, (_, at): [string, number] => [`${universe}/${at + 1}`, value])));
+/** Cue stack 8: channels 5 and 8 of the Mover at 40, and the 1,280 channels of the LED Matrix at 200. The Intensity 50% of the cue does not scale them. */
+const CHANNELS: Lit = { "1/5": 40, "1/8": 40, ...matrixAt(200) };
 
 /** Each channel of `lit` at 0: the change when these channels go dark. */
 const darkOf = (lit: Lit): Lit => Object.fromEntries(Object.keys(lit).map((channel) => [channel, 0]));
@@ -192,7 +199,7 @@ async function expectLit(debug: Locator, lit: Lit) {
 
 /** Moves the fader `name` of the programmer to `to`: End, then PageDown in steps of 10. Each step waits for the value that the programmer holds. */
 async function faderTo(programmer: Locator, name: string, to: number) {
-  await useLayout(programmer.page(), "Programmer");
+  await showFader(programmer.page(), name);
   const fader = programmer.getByRole("slider", { name, exact: true });
   const most = Number(await fader.getAttribute("aria-valuemax"));
   await fader.focus();
@@ -226,8 +233,8 @@ async function levels(engine: string) {
 
 /** Moves the Intensity fader to `percent`: from 100% down in steps of 10%. */
 async function intensityTo(page: Page, percent: number) {
-  await useLayout(page, "Programmer");
-  const intensity = page.getByRole("region", { name: "Programmer" }).getByRole("slider", { name: "Intensity" });
+  await showAttribute(page, "Intensity");
+  const intensity = programmerOf(page).getByRole("slider", { name: "Intensity" });
   await intensity.focus();
   await intensity.press("End");
   for (let at = 100; at > percent; at -= 10) await intensity.press("PageDown");
@@ -343,7 +350,7 @@ async function expectGroupEntry(page: Page, name: string, heads: string[]) {
 // Cue stack 7 plays alone. The operator selects the Mover, the UV wash and the Ball, types the name Stage and presses Store group: the Ball joins Stage. The playing cue gives 255 at 1/36 to the Ball, with no other change:
 // the UV wash keeps 102 at 1/27 from its head entry, and Cue stack 7 stays on. The cue stacks keep one group entry for Stage and no head entry for the Ball. Cue stack 7 stops, and Cue stack 1, which did not play, starts:
 // it also gives 255 to the Ball. The operator saves the show with "Save as…", and the desk opens it again: Cue stack 7 and then Cue stack 1 give the same output as before the save.
-test("press the group button Stage, set the intensity to full and press Record: the new cue stack starts, the programmer releases the values, the output does not change, and a Release in the programmer leaves the values of the cue at the output. The button of each new cue stack in Execute stops and starts it. One cue holds many fixtures and groups with the intensity, colour, pan and tilt that you changed: Record stores only these, and the button plays each of them at the output. A colour on the Mover gives the slot of the nearest colour of its colour wheel, also when the button plays the cue. The desk has no step and no sequence: the engine refuses both, a Wave plays a recorded cue, and the desk has no old look pad. The Record option Touched fixtures stores each attribute of the fixtures that you changed, and Full output stores each attribute of all fixtures, with the values before the Grand Master, the group masters and Blackout: each new cue alone gives these values at the output, also after the desk saves the show and opens it again. When all heads of a group get the same value, Record stores one group entry, and the options of the cue stack show the name of the group. A head entry in the same cue has priority over the group entry at the output, also after the desk opens the show again. When you add a fixture to a group with Store group, each cue with a group entry for that group controls the new fixture: the playing cue gives it its value at once, a cue that does not play gives it its value when it starts, and the same holds after the desk saves the show and opens it again", { tag: ["@CUE-RECORD-FIRST", "@CUE-PLAY-BUTTON", "@CUE-MANY-FIXTURES", "@CUE-WHEEL-COLOUR", "@STEP-REMOVE", "@CUE-RECORD-FRAMES", "@SEQUENCE-REMOVE", "@CLOCK-CHECK-DELTAS", "@PROGRAMMER-PINK", "@RECORD-MODE", "@CUE-GROUP-ENTRY", "@GROUP-ENTRY-FOLLOW"] }, async ({ page, engine: ENGINE, network, frames: allFrames, clock, reopen }, testInfo) => {
+test("press the group button Stage, set the intensity to full and press Record: the new cue stack starts, the programmer releases the values, the output does not change, and a Release in the programmer leaves the values of the cue at the output. The button of each new cue stack in Execute stops and starts it. One cue holds many fixtures and groups with the intensity, colour, pan and tilt that you changed: Record stores only these, and the button plays each of them at the output. A colour on the Mover gives the slot of the nearest colour of its colour wheel, also when the button plays the cue. The desk has no step and no sequence: the engine refuses both, a Wave plays a recorded cue, and the desk has no old look pad. The Record option Touched fixtures stores each attribute of the fixtures that you changed, and Full output stores each attribute of all fixtures, with the values before the Grand Master, the group masters and Blackout: each new cue alone gives these values at the output, also after the desk saves the show and opens it again. When all heads of a group get the same value, Record stores one group entry, and the options of the cue stack show the name of the group. A head entry in the same cue has priority over the group entry at the output, also after the desk opens the show again. When you add a fixture to a group with Store group, each cue with a group entry for that group controls the new fixture: the playing cue gives it its value at once, a cue that does not play gives it its value when it starts, and the same holds after the desk saves the show and opens it again. One fader of the attribute Channels moves the 1,280 channels of the 4 lines of the LED Matrix in one frame, and a cue holds them", { tag: ["@CUE-RECORD-FIRST", "@CUE-PLAY-BUTTON", "@CUE-MANY-FIXTURES", "@CUE-WHEEL-COLOUR", "@STEP-REMOVE", "@CUE-RECORD-FRAMES", "@SEQUENCE-REMOVE", "@CLOCK-CHECK-DELTAS", "@PROGRAMMER-PINK", "@RECORD-MODE", "@CUE-GROUP-ENTRY", "@GROUP-ENTRY-FOLLOW", "@PROGRAMMER-LAYOUT", "@PROGRAMMER-CHANNELS"] }, async ({ page, engine: ENGINE, network, frames: allFrames, clock, reopen }, testInfo) => {
   test.slow();
   const device = await network.plug("Strip");
   const to = device.address;
@@ -359,7 +366,7 @@ test("press the group button Stage, set the intensity to full and press Record: 
 
   // The group Stage of GROUP-MAKE: select the Mover and the UV wash, type the name Stage and store the group. Then clear the selection.
   await useLayout(page, "Programmer");
-  const programmer = page.getByRole("region", { name: "Programmer" });
+  const programmer = programmerOf(page);
   const mover = programmer.getByRole("button", { name: "Mover", exact: true });
   const uv = programmer.getByRole("button", { name: "UV wash", exact: true });
   await toggle(mover, true);
@@ -382,7 +389,7 @@ test("press the group button Stage, set the intensity to full and press Record: 
   // PROGRAMMER-PINK: the programmer holds the intensity of Stage, so the Intensity fader has a pink thumb. It holds no pan, tilt or colour, so these faders of the Mover have a paper thumb.
   // Record and Release are pink. The Grand Master is not a value of the programmer, so its thumb is not pink.
   await useLayout(page, "Programmer");
-  await expectHeldThumbs(programmer, { Intensity: true, Pan: false, Tilt: false, Red: false, Green: false, Blue: false }, "while the programmer holds Intensity 100% of Stage");
+  await expectHeldFaders(page, { Intensity: true, Pan: false, Tilt: false, Red: false, Green: false, Blue: false }, "while the programmer holds Intensity 100% of Stage");
   await expectHeldThumbs(await barControls(page), { "Grand Master": false }, "while the programmer holds Intensity 100% of Stage");
   await expectPinkButton(programmer.getByRole("button", { name: "Record", exact: true }), "Record in the programmer");
   await expectPinkButton((await barControls(page)).getByRole("button", { name: "Release", exact: true }), "Release in the bar");
@@ -397,9 +404,10 @@ test("press the group button Stage, set the intensity to full and press Record: 
 
   // The programmer released the values: press Stage, and the Intensity fader shows 0, the intensity that the programmer holds.
   await toggle(group, true);
+  await showAttribute(page, "Intensity");
   const intensity = programmer.getByRole("slider", { name: "Intensity" });
   await expect(intensity).toHaveAttribute("aria-valuenow", "0");
-  await expectHeldThumbs(programmer, { Intensity: false, Pan: false, Tilt: false, Red: false, Green: false, Blue: false }, "after Record: the programmer holds no value");
+  await expectHeldFaders(page, { Intensity: false, Pan: false, Tilt: false, Red: false, Green: false, Blue: false }, "after Record: the programmer holds no value");
 
   // The new cue stack plays the cue: the output does not change. Each frame from the press on Record gives 255 at 1/6, 1/14 and 1/27.
   const released = frames().length;
@@ -568,13 +576,13 @@ test("press the group button Stage, set the intensity to full and press Record: 
   await faderTo(programmer, "Red", 100);
   await faderTo(programmer, "Green", 50);
   // PROGRAMMER-PINK: the programmer holds the intensity of the Ball from Front and its colour. The colour is one value, so Blue at 0% has a pink thumb with Red and Green.
-  await expectHeldThumbs(programmer, { Intensity: true, Red: true, Green: true, Blue: true }, "while the programmer holds the intensity and the colour of the Ball");
+  await expectHeldFaders(page, { Intensity: true, Red: true, Green: true, Blue: true }, "while the programmer holds the intensity and the colour of the Ball");
 
   // A tap on the Strobe starts a new selection: Blue 100%.
   await toggle(strobe, true);
   await expect(ball).toHaveAttribute("aria-pressed", "false");
   await faderTo(programmer, "Blue", 100);
-  await expectHeldThumbs(programmer, { Intensity: true, Red: true, Green: true, Blue: true }, "while the programmer holds the intensity and the colour of the Strobe");
+  await expectHeldFaders(page, { Intensity: true, Red: true, Green: true, Blue: true }, "while the programmer holds the intensity and the colour of the Strobe");
 
   // A tap on the Mover starts a new selection: pan 300° and tilt 100°.
   await toggle(mover, true);
@@ -582,7 +590,7 @@ test("press the group button Stage, set the intensity to full and press Record: 
   await faderTo(programmer, "Pan", 300);
   await faderTo(programmer, "Tilt", 100);
   // PROGRAMMER-PINK: the programmer holds the intensity of the Mover from Stage and its position, and no colour. The position is one value: Pan and Tilt have a pink thumb together.
-  await expectHeldThumbs(programmer, { Intensity: true, Pan: true, Tilt: true, Red: false, Green: false, Blue: false }, "while the programmer holds the intensity and the position of the Mover");
+  await expectHeldFaders(page, { Intensity: true, Pan: true, Tilt: true, Red: false, Green: false, Blue: false }, "while the programmer holds the intensity and the position of the Mover");
 
   // The output sends each value of the programmer, and the UI shows them in the debug mode.
   await afterEngine(() => litAt(ENGINE)).toEqual({ first: 1, full: true, lit: MANY });
@@ -652,14 +660,14 @@ test("press the group button Stage, set the intensity to full and press Record: 
 
   // PROGRAMMER-PINK: the programmer holds the intensity and the colour of the Mover, and no position. Red has a pink thumb at 0%, with Green and Blue.
   await useLayout(page, "Programmer");
-  await expectHeldThumbs(programmer, { Intensity: true, Pan: false, Tilt: false, Red: true, Green: true, Blue: true }, "while the programmer holds the intensity and the colour of the Mover");
+  await expectHeldFaders(page, { Intensity: true, Pan: false, Tilt: false, Red: true, Green: true, Blue: true }, "while the programmer holds the intensity and the colour of the Mover");
 
   // Release: the thumbs are not pink, and the output is the same as before the programmer held the values: only the home values. The intensity goes back to full for the next colour.
   await (await barControls(page)).getByRole("button", { name: "Release", exact: true }).click();
   await afterEngine(() => litAt(ENGINE)).toEqual({ first: 1, full: true, lit: HOMED });
   await expectLit(debug, HOMED);
   await useLayout(page, "Programmer");
-  await expectHeldThumbs(programmer, { Intensity: false, Pan: false, Tilt: false, Red: false, Green: false, Blue: false }, "after Release of the colour of the Mover");
+  await expectHeldFaders(page, { Intensity: false, Pan: false, Tilt: false, Red: false, Green: false, Blue: false }, "after Release of the colour of the Mover");
   await intensityTo(page, 100);
 
   // Red 100%, Green 60% and Blue 0%: the nearest colour of the wheel is now Orange, 36 at 1/8.
@@ -865,6 +873,37 @@ test("press the group button Stage, set the intensity to full and press Record: 
   const full = rig;
   expect(full).toEqual({ ...TOUCHED, ...NOT_MOVER, ...MATRIX_GREEN });
 
+  // PROGRAMMER-CHANNELS: All selects the 320 channels of each line. The fader of channel 1 goes to 255 and then in 5 steps to 205, and the 1,280 channels go with it.
+  // Each frame has the Green of before, or one value on the 1,280 channels: no frame has a part of a step.
+  await showAttribute(page, "Channels");
+  const channel = channelOf(page, 1).getByRole("slider", { name: "Red", exact: true });
+  await expect(channel).toHaveAttribute("aria-valuenow", "0");
+  await programmer.getByRole("button", { name: "All", exact: true }).click();
+  const atFader = allFrames().length;
+  await channel.focus();
+  await channel.press("End");
+  await expect(channel).toHaveAttribute("aria-valuenow", "255");
+  for (let at = 245; at >= 205; at -= 10) {
+    await channel.press("PageDown");
+    await expect(channel).toHaveAttribute("aria-valuenow", String(at));
+  }
+  rig = await expectChanges(ENGINE, clock, debugs, rig, matrixAt(205), "One fader of the attribute Channels moves the 1,280 channels of the LED Matrix.");
+  const steps = allFrames().slice(atFader).filter((frame) => frame.device === matrix.name).map(({ channels }) => LINES.flatMap((_, at) => channels.slice(512 * at, 512 * at + LINE_CHANNELS)));
+  const green = steps.filter((bytes) => bytes.every((byte, at) => byte === (at % 4 === 1 ? 255 : 0)));
+  const whole = steps.filter((bytes) => bytes.length === LINES.length * LINE_CHANNELS && new Set(bytes).size === 1);
+  expect(steps.length - green.length - whole.length, "each frame has the values of before or one value on the 1,280 channels").toBe(0);
+  expect(new Set(whole.map(([byte]) => byte)), "a frame has the last value on the 1,280 channels").toContain(205);
+
+  // Blackout sets them to 0. Release channels while Blackout is on changes no channel, and after Blackout the Green of the programmer comes back.
+  await blackout.click();
+  rig = await expectChanges(ENGINE, clock, debugs, rig, { ...BLACKOUT_ONE, ...darkOf(matrixAt(205)) }, "Blackout sets the 1,280 channels to 0.");
+  await setChannels(page, `1 to ${LINE_CHANNELS}`);
+  await programmer.getByRole("button", { name: "Release channels", exact: true }).click();
+  rig = await expectChanges(ENGINE, clock, debugs, rig, {}, "Release channels while Blackout is on.");
+  await blackout.click();
+  rig = await expectChanges(ENGINE, clock, debugs, rig, changes(rig, full), "Blackout ends: the Green of the LED Matrix comes back.");
+  expect(rig).toEqual(full);
+
   // The masters before Record: the group master of Stage and the Grand Master at 50%, and Blackout on. The Grand Master also scales the Green of the LED Matrix.
   const fullDown = await mastersDown(rig, { ...MASTERS_HALF, ...MATRIX_HALF }, BLACKOUT);
   rig = fullDown.blacked;
@@ -957,6 +996,41 @@ test("press the group button Stage, set the intensity to full and press Record: 
   rig = await expectChanges(ENGINE, clock, debugs, rig, STAGE_UV, "Cue stack 7 alone: the head entry of the UV wash has priority over the group entry of Stage.");
   expect(rig).toEqual({ ...HOMED, ...STAGE_UV });
 
+  // PROGRAMMER-CHANNELS: Cue stack 7 stops. Channels 5 and 8 of the Mover at 40, and the 4 lines of the LED Matrix with Intensity 50% and each channel at 200: the value by hand is last, so 200 is at the output.
+  await toggle(seventh, false);
+  rig = await expectChanges(ENGINE, clock, debugs, rig, changes(STAGE_UV, {}), "Cue stack 7 stops before the cue with channels.");
+  await useLayout(page, "Programmer");
+  await toggle(mover, true);
+  await setChannels(page, "5, 8", 40);
+  rig = await expectChanges(ENGINE, clock, debugs, rig, { "1/5": 40, "1/8": 40 }, "Channels 5 and 8 of the Mover at 40.");
+  await useLayout(page, "Programmer");
+  const lines = [1, 2, 3, 4].map((line) => fixtures.getByRole("button", { name: `LED Matrix line ${line}`, exact: true }));
+  for (const line of lines) await toggle(line, true);
+  await expect(mover).toHaveAttribute("aria-pressed", "false");
+  await intensityTo(page, 50);
+  await setChannels(page, `1 to ${LINE_CHANNELS}`, 200);
+  rig = await expectChanges(ENGINE, clock, debugs, rig, matrixAt(200), "The 1,280 channels of the LED Matrix at 200 with Intensity 50%.");
+
+  // Press Record: Cue stack 8 plays the channels, and the programmer holds none. Each frame from the press on Record gives the same values (M12).
+  const atChannels = allFrames().length;
+  await useLayout(page, "Programmer");
+  await programmer.getByRole("button", { name: "Record", exact: true }).click();
+  await expect(programmer.getByRole("alert")).toHaveCount(0);
+  rig = await expectChanges(ENGINE, clock, debugs, rig, {}, "Record with channels does not change the output.");
+  const framesOf = (name: string, first: number) => allFrames().slice(atChannels).filter((frame) => frame.device === name).map((frame) => litFrom(first, frame.channels));
+  expect(framesOf(device.name, 1).filter((lit) => !isDeepStrictEqual(lit, inUniverseOne(rig)))).toEqual([]);
+  expect(framesOf(matrix.name, LINES[0]).filter((lit) => !isDeepStrictEqual(lit, inUniverseOne(rig, false)))).toEqual([]);
+  await useLayout(page, "Programmer");
+  for (const button of [mover, ...lines]) await expectHeldMark(button, false, "after Record with channels");
+  await useLayout(page, "Show");
+  const eighth = buttonOf(page, "Cue stack 8");
+  await expect(eighth).toHaveAttribute("aria-pressed", "true");
+  await expect(execute.getByRole("grid").getByRole("button", { name: /^Cue stack/ })).toHaveCount(8);
+  await toggle(eighth, false);
+  rig = await expectChanges(ENGINE, clock, debugs, rig, darkOf(CHANNELS), "Cue stack 8 stops: only the home values stay.");
+  await toggle(eighth, true);
+  rig = await expectChanges(ENGINE, clock, debugs, rig, CHANNELS, "Cue stack 8 gives the channels again.");
+
   // The operator saves the show as a new show file with "Save as…" in Show file. The desk opens a copy of that show file in a new engine. The output is at rest:
   // universe 1 has only the home values, and the LED Matrix is dark.
   await useLayout(page, "Outputs");
@@ -970,8 +1044,12 @@ test("press the group button Stage, set the intensity to full and press Record: 
   await expect(showFile.getByRole("status")).toHaveText("Autosave on");
   await afterFile(saved, () => existsSync(saved) && readFileSync(saved, "utf8").includes('"Cue stack 6"')).toBe(true);
   await afterFile(saved, () => readFileSync(saved, "utf8").includes('"Cue stack 7"')).toBe(true);
+  await afterFile(saved, () => readFileSync(saved, "utf8").includes('"Cue stack 8"')).toBe(true);
   const copy = testInfo.outputPath("record-option-opened.bossylights");
   copyFileSync(saved, copy);
+  // PROGRAMMER-CHANNELS: only the cue of Cue stack 8 has the field "channels". Each other cue is as in a show file from before, and Cue stacks 5, 6 and 7 play after the desk opens the file.
+  const withChannels = (JSON.parse(readFileSync(copy, "utf8")).looks as Array<{ name: string }>).filter((look) => JSON.stringify(look).includes('"channels"'));
+  expect(withChannels.map(({ name }) => name)).toEqual(["Cue stack 8"]);
   const again = await reopen(copy);
   await page.goto(`/?engine=ws://${again.engine}/api`);
   await expect(page.getByTestId("status")).toHaveText("connected");
@@ -984,6 +1062,12 @@ test("press the group button Stage, set the intensity to full and press Record: 
   rig = await expectChanges(again.engine, again.clock, debugsAgain, rig, changes(HOMED, TOUCHED), "Cue stack 5 alone gives each attribute of the Mover after the desk opens the show.");
   await toggle(fifth, false);
   rig = await expectChanges(again.engine, again.clock, debugsAgain, rig, changes(TOUCHED, HOMED), "Cue stack 5 stops.");
+
+  // PROGRAMMER-CHANNELS: the show file keeps the channels of Cue stack 8.
+  await toggle(eighth, true);
+  rig = await expectChanges(again.engine, again.clock, debugsAgain, rig, CHANNELS, "Cue stack 8 alone gives its channels after the desk opens the show.");
+  await toggle(eighth, false);
+  rig = await expectChanges(again.engine, again.clock, debugsAgain, rig, darkOf(CHANNELS), "Cue stack 8 stops after the desk opens the show.");
 
   // Press the button of Cue stack 6: it plays alone and gives the full output, the same as before the save.
   await toggle(sixth, true);

@@ -3,7 +3,7 @@ import type { Locator, Page } from "@playwright/test";
 import { createSocket } from "node:dgram";
 import { copyFileSync, readFileSync } from "node:fs";
 import { send, sent } from "../api";
-import { expectNeutralCells, useLayout } from "../layout";
+import { expectNeutralCells, programmerOf, useLayout } from "../layout";
 import { afterEngine, afterFile } from "../settled";
 
 const OUTPUT = 12;
@@ -25,7 +25,7 @@ async function levels(engine: string) {
 /** Moves the Intensity fader to `percent`: from 100% down in steps of 10%. */
 async function intensityTo(page: Page, percent: number) {
   await useLayout(page, "Programmer");
-  const intensity = page.getByRole("region", { name: "Programmer" }).getByRole("slider", { name: "Intensity" });
+  const intensity = programmerOf(page).getByRole("slider", { name: "Intensity" });
   await intensity.focus();
   await intensity.press("End");
   for (let at = 100; at > percent; at -= 10) await intensity.press("PageDown");
@@ -57,7 +57,7 @@ const cellOf = (grid: Locator, column: number, row: number) => grid.getByRole("g
  */
 async function expectGrid(page: Page, name: string, rows: Array<Array<string | null>>) {
   await useLayout(page, "Programmer");
-  const programmer = page.getByRole("region", { name: "Programmer" });
+  const programmer = programmerOf(page);
   const grid = programmer.getByRole("grid", { name, exact: true });
   await expect(grid).toBeVisible();
   await expect(programmer.getByLabel("Columns", { exact: true })).toHaveValue(String(rows[0].length));
@@ -77,7 +77,7 @@ async function expectGrid(page: Page, name: string, rows: Array<Array<string | n
 /** Types `value` into the field `label` of the group grid and presses Enter. */
 async function setField(page: Page, label: string, value: number) {
   await useLayout(page, "Programmer");
-  const field = page.getByRole("region", { name: "Programmer" }).getByLabel(label, { exact: true });
+  const field = programmerOf(page).getByLabel(label, { exact: true });
   await field.fill(String(value));
   await field.press("Enter");
   await expect(field).toHaveValue(String(value));
@@ -87,7 +87,7 @@ async function setField(page: Page, label: string, value: number) {
 async function cellTo(page: Page, grid: Locator, column: number, row: number, fixture: string, percent: number) {
   await useLayout(page, "Programmer");
   await cellOf(grid, column, row).click();
-  await expect(page.getByRole("region", { name: "Programmer" }).getByRole("button", { name: fixture, exact: true })).toHaveAttribute("aria-pressed", "true");
+  await expect(programmerOf(page).getByRole("button", { name: fixture, exact: true })).toHaveAttribute("aria-pressed", "true");
   await intensityTo(page, percent);
 }
 
@@ -97,7 +97,7 @@ async function cellTo(page: Page, grid: Locator, column: number, row: number, fi
  */
 async function stageGrid(page: Page, engine: string) {
   await useLayout(page, "Programmer");
-  await toggle(page.getByRole("region", { name: "Programmer" }).getByRole("button", { name: GROUP, exact: true }), true);
+  await toggle(programmerOf(page).getByRole("button", { name: GROUP, exact: true }), true);
   const grid = await expectGrid(page, GROUP, [[null, "UV wash", null], [null, null, "Mover"]]);
   await intensityTo(page, 100);
   await afterEngine(() => levels(engine)).toEqual({ first: 1, full: true, spot: 255, wash: 255, uv: 255, at21: 5, lit: 4 });
@@ -136,7 +136,7 @@ test("store the Mover and the UV wash as the group Stage: the group button and t
 
     // Programmer: select the Mover and the UV wash. Both stay selected.
     await useLayout(page, "Programmer");
-    const programmer = page.getByRole("region", { name: "Programmer" });
+    const programmer = programmerOf(page);
     const mover = programmer.getByRole("button", { name: "Mover", exact: true });
     const uv = programmer.getByRole("button", { name: "UV wash", exact: true });
     await toggle(mover, true);

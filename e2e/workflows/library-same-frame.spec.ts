@@ -1,6 +1,6 @@
 import { connect, framePeriod, query, sent } from "../api";
 import { expect, test } from "../engine";
-import { useLayout } from "../layout";
+import { programmerOf, useLayout } from "../layout";
 import { afterEngine } from "../settled";
 
 // LIBRARY-SAME-FRAME (FR10 monitoring, DP10.1 decoder, DP2 rig library): every client sees the same library in the same frame.
@@ -77,7 +77,7 @@ test(
 
       // The operator selects the dimmer in the programmer and sets its Intensity to 100%.
       await useLayout(page, "Programmer");
-      const programmer = page.getByRole("region", { name: "Programmer" });
+      const programmer = programmerOf(page);
       await programmer.getByRole("button", { name: patched[0].name, exact: true }).click();
       const intensity = programmer.getByRole("slider", { name: "Intensity", exact: true });
       await intensity.focus();

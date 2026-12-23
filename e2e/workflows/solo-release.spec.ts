@@ -5,7 +5,7 @@ import { isDeepStrictEqual } from "node:util";
 import { framePeriod, send, sent } from "../api";
 import { expectFade, expectNoDroppedFrames, expectValue, timeOf, type Checked } from "../checks";
 import type { Frame } from "../frames";
-import { boxOf, inStrip, useLayout } from "../layout";
+import { boxOf, inStrip, programmerOf, showFader, useLayout } from "../layout";
 import { afterEngine, afterFile } from "../settled";
 
 const OUTPUT = 1;
@@ -74,8 +74,9 @@ const buttonOf = (page: Page, name: string) => page.getByRole("region", { name: 
 /** In the programmer, presses the button of `fixture` and moves its Intensity to full. */
 async function full(page: Page, fixture: string) {
   await useLayout(page, "Programmer");
-  const programmer = page.getByRole("region", { name: "Programmer" });
+  const programmer = programmerOf(page);
   await toggle(programmer.getByRole("group", { name: "Fixtures", exact: true }).getByRole("button", { name: fixture, exact: true }), true);
+  await showFader(programmer.page(), "Intensity");
   const intensity = programmer.getByRole("slider", { name: "Intensity", exact: true });
   await intensity.focus();
   await intensity.press("End");
@@ -87,7 +88,7 @@ async function record(page: Page, engine: string, debug: Locator, fixture: strin
   await full(page, fixture);
   await expectOutput(engine, debug, lit);
   await useLayout(page, "Programmer");
-  await page.getByRole("region", { name: "Programmer" }).getByRole("button", { name: "Record", exact: true }).click();
+  await programmerOf(page).getByRole("button", { name: "Record", exact: true }).click();
   await useLayout(page, "Show");
   await expect(buttonOf(page, name)).toHaveAttribute("aria-pressed", "true");
   await expectOutput(engine, debug, lit);

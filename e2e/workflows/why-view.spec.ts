@@ -6,7 +6,7 @@ import { isDeepStrictEqual } from "node:util";
 import { framePeriod, send, sent } from "../api";
 import { expectFade, timeOf, type Checked, type Recording } from "../checks";
 import type { Frame } from "../frames";
-import { barControls, expectDeskEdge, expectHeldThumbs, expectPinkText, expectRedButton, useLayout } from "../layout";
+import { barControls, expectDeskEdge, expectHeldFaders, expectPinkText, expectRedButton, programmerOf, showAttribute, showFader, useLayout } from "../layout";
 import { afterAnswered, afterEmitted, afterEngine } from "../settled";
 
 const OUTPUT = 12;
@@ -64,7 +64,7 @@ async function expectOutput(engine: string, debug: Locator, lit: Lit) {
 
 /** Moves the fader `name` of the programmer to `to`: End, then PageDown in steps of 10. Each step waits for the value that the programmer holds. */
 async function faderTo(programmer: Locator, name: string, to: number) {
-  await useLayout(programmer.page(), "Programmer");
+  await showFader(programmer.page(), name);
   const fader = programmer.getByRole("slider", { name, exact: true });
   const most = Number(await fader.getAttribute("aria-valuemax"));
   await fader.focus();
@@ -95,7 +95,7 @@ async function debugOf(page: Page, to: string) {
 /** In the programmer, presses the button of each fixture of `fixtures`, moves the fader `fader` to `percent` and presses Record. Before Record the output sends `lit`. */
 async function recordCue(page: Page, engine: string, debug: Locator, fixtures: string[], fader: string, percent: number, lit: Lit) {
   await useLayout(page, "Programmer");
-  const programmer = page.getByRole("region", { name: "Programmer" });
+  const programmer = programmerOf(page);
   const buttons = fixtures.map((fixture) => programmer.getByRole("group", { name: "Fixtures", exact: true }).getByRole("button", { name: fixture, exact: true }));
   for (const button of buttons) await toggle(button, true);
   await faderTo(programmer, fader, percent);
@@ -356,7 +356,7 @@ test("select a channel of a fixture on the universe grid and press Why: the Why 
     await expectWhy(why, { Channel: "1/81", Fixture: "Strobe", Playback: "Button in column 2, row 1", "Cue stack": "Cue stack 3", Cue: "Cue 1" });
 
     // WHY-PALETTE: select the Strobe in the programmer and set Red 100% and Green 60%: 255 at 1/81 and 153 at 1/82.
-    const programmer = page.getByRole("region", { name: "Programmer" });
+    const programmer = programmerOf(page);
     const fixtures = programmer.getByRole("group", { name: "Fixtures", exact: true });
     const strobe = fixtures.getByRole("button", { name: "Strobe", exact: true });
     await useLayout(page, "Programmer");
@@ -368,14 +368,14 @@ test("select a channel of a fixture on the universe grid and press Why: the Why 
     // PROGRAMMER-PINK: the programmer holds the colour of the Strobe. Red, Green and Blue have a pink thumb together, and the Intensity fader has none: the programmer holds no intensity of the Strobe.
     // The Why view of 1/81 gives the programmer line, in pink, and it names no cue stack.
     await useLayout(page, "Programmer");
-    await expectHeldThumbs(programmer, { Intensity: false, Red: true, Green: true, Blue: true }, "while the programmer holds the colour of the Strobe");
+    await expectHeldFaders(page, { Intensity: false, Red: true, Green: true, Blue: true }, "while the programmer holds the colour of the Strobe");
     await useLayout(page, "Patch");
     await expect(why.getByText(PROGRAMMER_LINE, { exact: true })).toHaveCount(1);
     await expect(why.getByLabel("Cue stack", { exact: true })).toHaveCount(0);
     await expectPinkText(why.getByText(PROGRAMMER_LINE, { exact: true }), true, "the programmer line of Why");
 
     // Type the name Orange and press "Store colour palette" (A 24). Press the palette button Orange: the programmer refers to the palette. The output does not change.
-    await useLayout(page, "Programmer");
+    await showAttribute(page, "Palettes");
     await programmer.getByLabel("Palette name", { exact: true }).fill("Orange");
     await programmer.getByRole("button", { name: "Store colour palette", exact: true }).click();
     await expect(programmer.getByRole("alert")).toHaveCount(0);
@@ -392,7 +392,7 @@ test("select a channel of a fixture on the universe grid and press Why: the Why 
     await expectWhy(why, { Channel: "1/81", Fixture: "Strobe", Playback: "Button in column 2, row 1", "Cue stack": "Cue stack 3", Cue: "Cue 1" });
     await expect(why.getByText(PROGRAMMER_LINE, { exact: true })).toHaveCount(0);
     await useLayout(page, "Programmer");
-    await expectHeldThumbs(programmer, { Intensity: false, Red: false, Green: false, Blue: false }, "after Release of the colour of the Strobe");
+    await expectHeldFaders(page, { Intensity: false, Red: false, Green: false, Blue: false }, "after Release of the colour of the Strobe");
     await orange.click();
     await expect(programmer.getByRole("alert")).toHaveCount(0);
     await expectOutput(ENGINE, debug, STROBE_ORANGE);
@@ -432,10 +432,11 @@ test("select a channel of a fixture on the universe grid and press Why: the Why 
     const mover = fixtures.getByRole("button", { name: "Mover", exact: true });
     await useLayout(page, "Programmer");
     await toggle(mover, true);
+    await showFader(programmer.page(), "Pan");
     await degreesTo(programmer.getByRole("slider", { name: "Pan", exact: true }), 500);
     await degreesTo(programmer.getByRole("slider", { name: "Tilt", exact: true }), 150);
     await expectOutput(ENGINE, debug, MOVER_DRUMS);
-    await useLayout(page, "Programmer");
+    await showAttribute(page, "Palettes");
     await programmer.getByLabel("Palette name", { exact: true }).fill("Drums");
     await programmer.getByRole("button", { name: "Store position palette", exact: true }).click();
     await expect(programmer.getByRole("alert")).toHaveCount(0);
@@ -701,7 +702,7 @@ async function selectChannel(page: Page, channel: string, fixture: string) {
 
 /** Types `name` in the field "Palette name" of the programmer and presses the button that stores it as a `kind` palette. It gives the palette button `name`. */
 async function storePalette(programmer: Locator, kind: "colour" | "position", name: string) {
-  await useLayout(programmer.page(), "Programmer");
+  await showAttribute(programmer.page(), "Palettes");
   await programmer.getByLabel("Palette name", { exact: true }).fill(name);
   await programmer.getByRole("button", { name: `Store ${kind} palette`, exact: true }).click();
   await expect(programmer.getByRole("alert")).toHaveCount(0);
@@ -769,7 +770,7 @@ test("record Cue stack 1 with three cues, Cue 1 at the colour palette Orange, Cu
   await clock.advance(await framePeriod(ENGINE));
   await recording.mark();
 
-  const programmer = page.getByRole("region", { name: "Programmer" });
+  const programmer = programmerOf(page);
   const fixtures = programmer.getByRole("group", { name: "Fixtures", exact: true });
   const strobe = fixtures.getByRole("button", { name: "Strobe", exact: true });
   const mover = fixtures.getByRole("button", { name: "Mover", exact: true });
@@ -831,6 +832,7 @@ test("record Cue stack 1 with three cues, Cue 1 at the colour palette Orange, Cu
   await expectOutput(ENGINE, debug, LIME_ONLY);
   await useLayout(page, "Programmer");
   await toggle(mover, true);
+  await showFader(programmer.page(), "Pan");
   await degreesTo(programmer.getByRole("slider", { name: "Pan", exact: true }), 500);
   await degreesTo(programmer.getByRole("slider", { name: "Tilt", exact: true }), 150);
   await expectOutput(ENGINE, debug, LIME_DRUMS);

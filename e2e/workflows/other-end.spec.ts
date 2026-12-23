@@ -2,7 +2,7 @@ import { expect, test, type Clock } from "../engine";
 import type { Locator, Page } from "@playwright/test";
 import { copyFileSync, readFileSync } from "node:fs";
 import { send, sent } from "../api";
-import { useLayout } from "../layout";
+import { programmerOf, useLayout } from "../layout";
 import { afterEngine, afterFile } from "../settled";
 
 const OUTPUT = 1;
@@ -93,7 +93,7 @@ async function stop(page: Page, name: string) {
 /** In the programmer, presses the button of each fixture of `fixtures` and moves its Intensity to `percent`: End, then PageDown in steps of 10. */
 async function hold(page: Page, fixtures: string[], percent: number) {
   await useLayout(page, "Programmer");
-  const programmer = page.getByRole("region", { name: "Programmer", exact: true });
+  const programmer = programmerOf(page);
   for (const fixture of fixtures) await toggle(programmer.getByRole("group", { name: "Fixtures", exact: true }).getByRole("button", { name: fixture, exact: true }), true);
   const intensity = programmer.getByRole("slider", { name: "Intensity", exact: true });
   const most = Number(await intensity.getAttribute("aria-valuemax"));
@@ -111,7 +111,7 @@ async function record(page: Page, engine: string, debug: Locator, fixtures: stri
   await hold(page, fixtures, percent);
   await expectOutput(engine, debug, lit);
   await useLayout(page, "Programmer");
-  await page.getByRole("region", { name: "Programmer", exact: true }).getByRole("button", { name: "Record", exact: true }).click();
+  await programmerOf(page).getByRole("button", { name: "Record", exact: true }).click();
   await useLayout(page, "Show");
   await expect(buttonOf(page, name)).toHaveAttribute("aria-pressed", "true");
   await expectOutput(engine, debug, lit);

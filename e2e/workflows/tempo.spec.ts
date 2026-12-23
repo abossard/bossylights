@@ -6,7 +6,7 @@ import { recordCommands, sentBy } from "../commands";
 import { changes, expectShown, type Lit } from "../delta";
 import { type Clock, expect, test } from "../engine";
 import type { Frame } from "../frames";
-import { beatAfter, beatMarkOf, boxOf, cellOf, expectNoBeat, expectNumberOnly, inLayout, openTempo, putTapTempo, sideOfNoBeat, tempoControlsOf, useLayout } from "../layout";
+import { beatAfter, beatMarkOf, boxOf, cellOf, expectNoBeat, expectNumberOnly, inLayout, openTempo, programmerOf, putTapTempo, sideOfNoBeat, tempoControlsOf, useLayout } from "../layout";
 import { afterEngine, afterFile, afterTransitions } from "../settled";
 
 // TEMPO-TAP: the operator sets the tempo in Execute. A Wave FX on the Strobe of the garage rig shows the tempo at the DMX output.
@@ -227,7 +227,7 @@ test("type a BPM from 30 to 300 in Execute, or tap the beat: a running Wave goes
 
   // The group Side holds the Strobe: select the Strobe, type the name Side and store the group. Then clear the selection.
   await useLayout(page, "Programmer");
-  const programmer = page.getByRole("region", { name: "Programmer" });
+  const programmer = programmerOf(page);
   const strobeButton = programmer.getByRole("button", { name: "Strobe", exact: true });
   await toggle(strobeButton, true);
   await programmer.getByLabel("Group name", { exact: true }).fill(SIDE);

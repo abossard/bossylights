@@ -2,9 +2,10 @@
 //! check of the commands is not read; one change of a fixture is one line.
 
 use engine_core::{
-    BeatOffset, Bpm, BpmRange, ChannelNumbers, Color, Cue, CueColour, CueEntry, CuePosition,
-    CueValues, Definition, Light, Lights, Member, Members, MixRules, OtherEnd, PatchCommand,
-    Pixels, Refusal, Rgb, SavedLook, TempoSource, Text, Universes, Unopened, Wheel,
+    BeatOffset, Bpm, BpmRange, ChannelNumbers, Color, Cue, CueChannels, CueColour, CueEntry,
+    CueGroupEntry, CuePosition, CueValues, Definition, Light, Lights, Member, Members, MixRules,
+    OtherEnd, PatchCommand, Pixels, Refusal, Rgb, SavedLook, TempoSource, Text, Universes,
+    Unopened, Wheel,
 };
 use fixture_library::{Fixture, parse};
 use looks::Looks;
@@ -1019,10 +1020,24 @@ fn the_longest_look_fits_its_room() {
             gobos: [Some(u8::MAX); Wheel::COUNT],
         },
     };
+    let group = CueGroupEntry {
+        group: text(&escaped),
+        values: entry.values,
+    };
+    let channel = CueChannels {
+        fixture: u16::MAX,
+        channel: u16::MAX,
+        count: u16::MAX,
+        value: u8::MAX,
+    };
+    let cue = Cue::new(&[entry; Cue::MOST])
+        .and_then(|cue| cue.with_groups(&[group; Cue::GROUPS]))
+        .and_then(|cue| cue.with_channels(&[channel; Cue::MOST]))
+        .unwrap();
     let longest = SavedLook {
         look: u16::MAX,
         name: text(&escaped),
-        definition: Definition::Cue(Cue::new(&[entry; Cue::MOST]).unwrap()),
+        definition: Definition::Cue(cue),
     };
     let line = serde_json::to_string(&longest).unwrap();
     assert!(line.len() <= show_file::LOOK_MOST, "{}", line.len());

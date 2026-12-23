@@ -1,5 +1,5 @@
 import { expect, test } from "./engine";
-import { useLayout } from "./layout";
+import { programmerOf, useLayout } from "./layout";
 import type { FullConfig, TestCase, TestResult } from "@playwright/test/reporter";
 import { execFile } from "node:child_process";
 import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
@@ -54,7 +54,7 @@ test("a DMX USB Pro and a DDP device record each frame with its time and its seq
     await expect(patch.getByRole("listitem").filter({ hasText: DIMMER.model })).toHaveCount(1);
     const [patched] = (await query(ENGINE)).patch.filter((p) => p.model === DIMMER.model);
     await useLayout(page, "Programmer");
-    const programmer = page.getByRole("region", { name: "Programmer" });
+    const programmer = programmerOf(page);
     await programmer.getByRole("button", { name: patched.name, exact: true }).click();
     const intensity = programmer.getByRole("slider", { name: "Intensity" });
     await intensity.focus();

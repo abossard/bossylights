@@ -55,7 +55,7 @@ mod patch;
 mod table;
 pub mod writer;
 
-pub use capabilities::supports;
+pub use capabilities::{gobos, supports};
 pub use fields::LightFields;
 pub use patch::{
     GroupHold, Limit, PaletteNumbers, PalettesWas, Patch, PatchEffect, Placed, Unplaced,

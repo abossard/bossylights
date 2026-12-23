@@ -207,8 +207,12 @@ const ENTRIES_MOST: usize = 264 * Cue::MOST;
 /// fully escaped name of its group.
 const GROUP_ENTRIES_MOST: usize = (264 + 6 * Text::MOST) * Cue::GROUPS;
 
+/// The full channel values of a cue (PROGRAMMER-CHANNELS), with their key.
+const CHANNELS_MOST: usize = r#","channels":[]"#.len()
+    + r#"{"fixture":65535,"channel":65535,"count":65535,"value":255},"#.len() * Cue::MOST;
+
 /// Room for a look's escaped name and its longest definition: a cue.
-pub const LOOK_MOST: usize = ROW_MOST + ENTRIES_MOST + GROUP_ENTRIES_MOST;
+pub const LOOK_MOST: usize = ROW_MOST + ENTRIES_MOST + GROUP_ENTRIES_MOST + CHANNELS_MOST;
 
 /// How much longer the line of the Mixer's settings may be than the defaults' line,
 /// which a patch is measured with.
@@ -321,7 +325,7 @@ const START_ON_AUDIO_MOST: usize = "\n  \"start_on_audio\": true,".len();
 const BPM_RANGE_MOST: usize = "\n  \"bpm_range\": \"From100To200\",".len();
 
 /// The longest line of a stored layout, with its fully escaped name and a region for each view (A 78).
-const LAYOUT_MOST: usize = r#"{"name":"","columns":255,"rows":255,"regions":[{"view":"Execute","at":[255,255,255,255]},{"view":"Masters","at":[255,255,255,255]},{"view":"Running","at":[255,255,255,255]},{"view":"Programmer","at":[255,255,255,255]},{"view":"Patch","at":[255,255,255,255]},{"view":"Outputs","at":[255,255,255,255]},{"view":"Show file","at":[255,255,255,255]},{"view":"Why","at":[255,255,255,255]},{"view":"Song list","at":[255,255,255,255]}]}"#.len()
+const LAYOUT_MOST: usize = r#"{"name":"","columns":255,"rows":255,"regions":[{"view":"Execute","at":[255,255,255,255]},{"view":"Masters","at":[255,255,255,255]},{"view":"Running","at":[255,255,255,255]},{"view":"Programmer","at":[255,255,255,255]},{"view":"Patch","at":[255,255,255,255]},{"view":"Outputs","at":[255,255,255,255]},{"view":"Show file","at":[255,255,255,255]},{"view":"Why","at":[255,255,255,255]},{"view":"Song list","at":[255,255,255,255]},{"view":"Attribute","at":[255,255,255,255]},{"view":"Fixture selection","at":[255,255,255,255]}]}"#.len()
     + 6 * Text::MOST;
 
 /// The space guaranteed for the stored layouts: [`StoredLayout::ROOM`] lines, and the

@@ -327,8 +327,46 @@ export async function inLayout(page: Page, layout: Layout, check: () => Promise<
   await useLayout(page, before);
 }
 
+/** The views with the controls of the programmer (PROGRAMMER-LAYOUT): the Programmer, and the Fixture selection with the groups and the fixtures. Each control is in one of the two. */
+export const programmerOf = (page: Page) => page.getByRole("region", { name: /^(Programmer|Fixture selection)$/ });
+
+/** The attributes of the view Attribute, in their order. The Programmer shows the one that is selected. */
+export const ATTRIBUTES = ["Intensity", "Colour", "Position", "Beam", "FX", "Channels", "Palettes"] as const;
+export type Attribute = (typeof ATTRIBUTES)[number];
+export const attributesOf = (page: Page) => page.getByRole("region", { name: "Attribute", exact: true }).getByRole("tablist", { name: "Attribute", exact: true }).getByRole("tab");
+
+/** Shows `attribute` in the layout Programmer. The operator presses it in the view Attribute when the Programmer shows another one. */
+export async function showAttribute(page: Page, attribute: Attribute) {
+  await useLayout(page, "Programmer");
+  const tab = attributesOf(page).and(page.getByRole("tab", { name: attribute, exact: true }));
+  if ((await tab.getAttribute("aria-selected")) === "true") return;
+  await tab.click();
+  await expect(tab).toHaveAttribute("aria-selected", "true");
+  await checkLayout(page, `the attribute ${attribute}`);
+}
+
+/** The attribute of each fader of the programmer. */
+const ATTRIBUTE_OF: Record<string, Attribute> = { Intensity: "Intensity", Pan: "Position", Tilt: "Position", Red: "Colour", Green: "Colour", Blue: "Colour" };
+
+/** Shows the attribute of the fader `name` in the layout Programmer. */
+export const showFader = (page: Page, name: string) => showAttribute(page, ATTRIBUTE_OF[name]);
+
+/** The place of the channel `channel` of the fixture in the attribute Channels: its number to press, its fader with the name of the channel, and the name of the capability at its value. */
+export const channelOf = (page: Page, channel: number) => programmerOf(page).getByRole("group", { name: `Channel ${channel}`, exact: true });
+
+/** The Programmer shows Channels. The operator types `channels` in the field "Channels", for example "1 to 4, 7", and then `value` in the field "Value". */
+export async function setChannels(page: Page, channels: string, value?: number) {
+  await showAttribute(page, "Channels");
+  for (const [name, text] of [["Channels", channels], ...(value === undefined ? [] : [["Value", String(value)]])]) {
+    const field = programmerOf(page).getByRole("textbox", { name, exact: true });
+    await field.fill(text);
+    await field.press("Enter");
+    await expect(field, `the field ${name} takes ${text}`).not.toHaveAttribute("aria-invalid", "true");
+  }
+}
+
 /** Runs `change` with Arrange on. Arrange is off at the end. */
-async function arranging(page: Page, change: () => Promise<void>) {
+export async function arranging(page: Page, change: () => Promise<void>) {
   const arrange = toolsOf(page).getByRole("button", { name: "Arrange", exact: true });
   await arrange.click();
   await expect(arrange).toHaveAttribute("aria-pressed", "true");
@@ -527,7 +565,7 @@ export const PAPER_FILL: Rgba = [...PAPER, 255];
 const isColour = (colour: Pixel) => (pixel: number[]) => colour.every((part, at) => part === pixel[at]);
 
 /** The colour of each point of the window (x, y), read from a screenshot. */
-async function pixelsAt(page: Page, points: Array<[x: number, y: number]>): Promise<Pixel[]> {
+export async function pixelsAt(page: Page, points: Array<[x: number, y: number]>): Promise<Pixel[]> {
   const picture = (await page.screenshot({ animations: "disabled" })).toString("base64");
   return page.evaluate(
     async ({ picture, points }) => {
@@ -544,6 +582,31 @@ async function pixelsAt(page: Page, points: Array<[x: number, y: number]>): Prom
       });
     },
     { picture, points },
+  );
+}
+
+/** The average colour of each element of `elements`, read from one screenshot of the window: a live picture that no one sees does not pass. */
+export async function averagesOf(page: Page, elements: Locator[]): Promise<Pixel[]> {
+  for (const element of elements) await element.scrollIntoViewIfNeeded();
+  const boxes = await Promise.all(elements.map(boxOf));
+  const picture = (await page.screenshot({ animations: "disabled" })).toString("base64");
+  return page.evaluate(
+    async ({ picture, boxes }) => {
+      const image = new Image();
+      image.src = `data:image/png;base64,${picture}`;
+      await image.decode();
+      const context = document.createElement("canvas").getContext("2d", { willReadFrequently: true })!;
+      context.canvas.width = image.naturalWidth;
+      context.canvas.height = image.naturalHeight;
+      context.drawImage(image, 0, 0);
+      return boxes.map(({ x, y, width, height }): [number, number, number] => {
+        const { data } = context.getImageData(Math.ceil(x), Math.ceil(y), Math.floor(width), Math.floor(height));
+        const sum = [0, 0, 0];
+        for (let at = 0; at < data.length; at += 4) for (const part of [0, 1, 2]) sum[part] += data[at + part];
+        return [sum[0], sum[1], sum[2]].map((each) => (each * 4) / data.length) as [number, number, number];
+      });
+    },
+    { picture, boxes },
   );
 }
 
@@ -645,6 +708,20 @@ export async function expectHeldThumbs(root: Locator, held: Record<string, boole
     expect(await fader.count(), `the fader ${name} is there once ${where}`).toBe(1);
     expect((await pinkPixelsIn(fader)) > 0, `the thumb of the fader ${name} is ${pink ? "pink" : "not pink"} ${where}`).toBe(pink);
   }
+}
+
+/** `expectHeldThumbs` for faders of more than one attribute: it shows the attribute of each fader first. */
+export async function expectHeldFaders(page: Page, held: Record<string, boolean>, where: string) {
+  for (const [name, pink] of Object.entries(held)) {
+    await showFader(page, name);
+    await expectHeldThumbs(programmerOf(page), { [name]: pink }, where);
+  }
+}
+
+/** The button of a group or a fixture in the Fixture selection has its pink mark while the programmer holds a value of it (PROGRAMMER-LAYOUT, A 109), and no mark when it holds none. */
+export async function expectHeldMark(button: Locator, held: boolean, where: string) {
+  const mark = button.getByTestId("held");
+  expect((await mark.isVisible()) && (await pinkPixelsIn(mark)) > 0, `the button has ${held ? "the" : "no"} pink mark ${where}`).toBe(held);
 }
 
 /** The text of `line` is pink, as the line of Why for the programmer (A 109), or it is not pink. */

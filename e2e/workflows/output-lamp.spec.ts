@@ -6,7 +6,7 @@ import { connect, createServer, type AddressInfo, type Socket } from "node:net";
 import { framePeriod, query, request, send, sent } from "../api";
 import { record, stack, toggle } from "../cue-stacks";
 import { plugWidget, type Widget } from "../widget";
-import { barOf, boxOf, expectGreen, expectLamp, expectStatusColour, LAYOUTS, toolsOf, useLayout } from "../layout";
+import { barOf, boxOf, expectGreen, expectLamp, expectStatusColour, LAYOUTS, programmerOf, showFader, toolsOf, useLayout } from "../layout";
 import { afterEmitted, afterEngine, afterPicture, afterRequests, settled } from "../settled";
 
 // OUTPUT-LAMP (FR10 monitoring, A 110): each output line has a green lamp only while the output runs.
@@ -149,8 +149,9 @@ test("add a DDP output and a DMX USB Pro: only a line that runs has a green lamp
 
     // The operator sets the intensity of the Mover to full. Both outputs that run send 255 at 1/6 and 1/14, and each line keeps its lamp.
     await useLayout(page, "Programmer");
-    const programmer = page.getByRole("region", { name: "Programmer" });
+    const programmer = programmerOf(page);
     await programmer.getByRole("button", { name: "Mover", exact: true }).click();
+    await showFader(programmer.page(), "Intensity");
     const intensity = programmer.getByRole("slider", { name: "Intensity" });
     await intensity.focus();
     await intensity.press("End");
@@ -595,8 +596,9 @@ test.describe("Output Load with the engine clock held between frames", () => {
 
     await useLayout(page, "Programmer");
     const hidden = await probe.count();
-    const programmer = page.getByRole("region", { name: "Programmer" });
+    const programmer = programmerOf(page);
     await programmer.getByRole("button", { name: "LED Matrix line 1", exact: true }).click();
+    await showFader(programmer.page(), "Red");
     const fader = programmer.getByRole("slider", { name: "Red", exact: true });
     await fader.press("End");
     await expect(fader).toHaveAttribute("aria-valuenow", "100");

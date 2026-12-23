@@ -61,11 +61,11 @@ use core::num::NonZeroU16;
 use core::ops::{Range, RangeInclusive};
 use core::time::Duration;
 use engine_core::{
-    ChannelNumbers, ColourPalette, Configured, Cue, CueEntry, CueGroupEntry, CueValues,
-    EngineCommand, Field, FixtureOptions, Follows, GROUP_MASTERS, Grid, GridCell, GroupMaster,
-    Grouped, Home, Homes, Light, LightNumber, LightRun, Lights, Limited, Limits, Member,
-    OutputKind, PatchCommand, Patched, Position, PositionPalette, Project, Property, Refusal, Rgb,
-    Run, SavedLook, Target, Text, Universes, Value, WaveTarget,
+    ChannelNumbers, ChannelRuns, ChannelSet, ColourPalette, Configured, Cue, CueChannels, CueEntry,
+    CueGroupEntry, CueValues, EngineCommand, Field, FixtureOptions, Follows, GROUP_MASTERS, Grid,
+    GridCell, GroupMaster, Grouped, Home, Homes, Light, LightNumber, LightRun, Lights, Limited,
+    Limits, Member, OutputKind, PatchCommand, Patched, Position, PositionPalette, Project,
+    Property, RawChange, Refusal, Rgb, Run, SavedLook, Target, Text, Universes, Value, WaveTarget,
 };
 use fixture_library::{Fixture, Mode};
 
@@ -1446,6 +1446,123 @@ impl Patch {
         joined
     }
 
+    /// The fixtures that `target` names: the fixture of a light, a fixture, or the fixture of
+    /// each member of a group or of a list.
+    fn targeted(&self, target: Target) -> Result<Vec<&Entry>, Refusal> {
+        let of = |member: &Member| match *member {
+            Member::Fixture { fixture } => self.entry(fixture),
+            Member::Light { light } => (self.fixtures.iter())
+                .find(|entry| entry.has(light))
+                .map(AsRef::as_ref)
+                .ok_or(Refusal::NoSuchLight),
+        };
+        match target {
+            Target::Light { light } => Ok(vec![of(&Member::Light { light })?]),
+            Target::Fixture { fixture } => Ok(vec![self.entry(fixture)?]),
+            Target::Group { group } => {
+                let group = self.group(group.as_str())?;
+                group.members.iter().map(of).collect()
+            }
+            Target::Members { members } => members.as_slice().iter().map(of).collect(),
+        }
+    }
+
+    /// The channels `channels` of each fixture that `target` names, `None` for all of them, as
+    /// one set for each universe, counted from 0, that has one of them. `NoSuchChannel` when a
+    /// fixture has no such channel.
+    pub fn channel_sets(
+        &self,
+        target: Target,
+        channels: Option<&ChannelRuns>,
+    ) -> Result<Vec<(u16, ChannelSet)>, Refusal> {
+        let mut sets: BTreeMap<u16, ChannelSet> = BTreeMap::new();
+        for entry in self.targeted(target)? {
+            let all = [(1, entry.count())];
+            for &(first, last) in channels.map_or(&all[..], ChannelRuns::as_slice) {
+                for at in entry.places(first, last)? {
+                    let universe = u16::try_from(at / ADDRESSES).unwrap_or(u16::MAX);
+                    (sets.entry(universe).or_insert(ChannelSet::NONE)).put(at % ADDRESSES, true);
+                }
+            }
+        }
+        Ok(sets.into_iter().collect())
+    }
+
+    /// What `command`, a change of this patch, does to the raw holds of its fixture: they go
+    /// with it when it moves, and they go away when the fixture goes or gets another type or
+    /// mode, because a channel number then means another channel.
+    pub fn raw_changes(&self, command: &PatchCommand) -> Vec<RawChange> {
+        if let PatchCommand::Move { fixture, at } = *command {
+            let moved = |entry: &Entry| {
+                Some(RawChange::Move {
+                    from: u32::try_from(flat(entry.at)).ok()?,
+                    to: u32::try_from(flat(at)).ok()?,
+                    count: entry.count(),
+                })
+            };
+            return (self.entry(fixture).into_iter())
+                .filter_map(moved)
+                .collect();
+        }
+        if let PatchCommand::Unpatch { fixture } | PatchCommand::ChangeType { fixture, .. } =
+            *command
+        {
+            return (self.channel_sets(Target::Fixture { fixture }, None))
+                .unwrap_or_default()
+                .into_iter()
+                .map(|(universe, set)| RawChange::Leave {
+                    universe,
+                    set,
+                    fade: Duration::ZERO,
+                })
+                .collect();
+        }
+        vec![]
+    }
+
+    /// The channel values of a cue for each channel of a fixture that `held` gives a value,
+    /// by channel, counted from 0 over the whole space: channels of a fixture one after the
+    /// other with one value share an entry.
+    pub fn cue_channels(&self, held: impl Fn(usize) -> Option<u8>) -> Vec<CueChannels> {
+        let mut channels: Vec<CueChannels> = Vec::new();
+        for entry in &self.fixtures {
+            for (channel, at) in (1..=entry.count()).zip(flat(entry.at)..) {
+                let Some(value) = held(at) else { continue };
+                match channels.last_mut() {
+                    Some(last)
+                        if last.fixture == entry.number
+                            && last.value == value
+                            && last.channel + last.count == channel =>
+                    {
+                        last.count += 1;
+                    }
+                    _ => channels.push(CueChannels {
+                        fixture: entry.number,
+                        channel,
+                        count: 1,
+                        value,
+                    }),
+                }
+            }
+        }
+        channels
+    }
+
+    /// Check the channel values of a cue and give each of their channels, counted from 0 over
+    /// the whole space, with its value, in the order of the channels.
+    pub fn bind_channels(&self, cue: &Cue) -> Result<Vec<(u32, u8)>, Refusal> {
+        let mut bound: BTreeMap<u32, u8> = BTreeMap::new();
+        for held in cue.channels() {
+            let last = (held.channel.checked_add(held.count))
+                .and_then(|end| end.checked_sub(1))
+                .ok_or(Refusal::NoSuchChannel)?;
+            for at in self.entry(held.fixture)?.places(held.channel, last)? {
+                bound.insert(u32::try_from(at).unwrap_or(u32::MAX), held.value);
+            }
+        }
+        Ok(bound.into_iter().collect())
+    }
+
     /// The number of lights of all the patched fixtures.
     pub fn patched_lights(&self) -> usize {
         self.fixtures.iter().map(|e| usize::from(e.lights)).sum()
@@ -1626,6 +1743,10 @@ impl Patch {
     /// `None` when the cue holds its own value there, or no light uses the channel.
     pub fn cue_palette(&self, cue: &Cue, channel: ChannelNumbers) -> Option<&str> {
         let at = u32::try_from(flat(channel)).ok()?;
+        // a channel value of the cue has priority over its other values
+        if (self.bind_channels(cue).ok()?.iter()).any(|(held, _)| *held == at) {
+            return None;
+        }
         let (light, property) = self.fixtures.iter().find_map(|e| {
             (e.first.index()..)
                 .zip(&e.fields)
@@ -1981,6 +2102,21 @@ impl Patch {
 }
 
 impl Entry {
+    /// The number of its channels.
+    fn count(&self) -> u16 {
+        u16::try_from(self.mode.channels.len()).unwrap_or(u16::MAX)
+    }
+
+    /// Where its channels `first` to `last`, counted from 1, are, counted from 0 over the whole
+    /// space. `NoSuchChannel` when it has not all of them.
+    fn places(&self, first: u16, last: u16) -> Result<Range<usize>, Refusal> {
+        if first == 0 || first > last || last > self.count() {
+            return Err(Refusal::NoSuchChannel);
+        }
+        let start = flat(self.at) + usize::from(first - 1);
+        Ok(start..start + usize::from(last - first) + 1)
+    }
+
     /// Its channels as the tick keeps them: as its file says, with its options. Excluded
     /// from the Grand Master or Blackout, no channel follows that slot. Each channel that
     /// follows Master in its file also follows `masters`, the slots of the group masters

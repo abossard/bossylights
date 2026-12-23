@@ -7,7 +7,7 @@
 //! | 1 Offers | a live source offers a byte, or a 16-bit pair as one word. A source may offer nothing at a moment (a gap): a lower source shows through. A channel nobody offers keeps its rest. During the Fade in and the Fade out of a play, it offers on each fade channel a word between the value below and its own word. In its Fade out it offers no wheel, shutter or macro channel (M9, M20). In the Fade of a grab, it offers on each fade channel a word between the output at the start of the grab and its own word (M22, A 64). A grab that let go of a field with a Fade offers on each fade channel a word between the output at the release and the value below (M22, A 65). A play offers each intensity channel moved toward `dark` by its level, the fader of its cue stack (A 45) |
 //! | 2 Priority level | the programmer (a direct grab) over High over Normal over Low (M14, M15) |
 //! | 3 Among equals | the latest start. A channel with `highest`: the greater brightness (the distance from `dark`, 16 bits on a pair), the latest on a tie |
-//! | 4 Raw hold | replaces the byte, also with 0 (`Channels`) |
+//! | 4 Raw hold | replaces the byte, also with 0 (`Channels`). In the Fade in which the programmer lets it go, a fade channel gets a word between the held byte and the value below ([`Leaves`], PROGRAMMER-CHANNELS) |
 //! | 6 Modifiers | each follower moves toward `dark` by the levels it follows: Blackout (`Channels`) |
 //!
 //! A light that no dimmer carries has its intensity in a pair after the channels
@@ -21,6 +21,11 @@
 //! light before that step, so it dims the colour of a play as a dimmer does, and its other
 //! values after it. When it lets go of that intensity with a Fade, the colour channels that
 //! it dimmed fade from the output to the value below ([`Leaves`]).
+//!
+//! A channel value of a cue is a value at the output: the intensity of a cue does not scale it
+//! (PROGRAMMER-CHANNELS). So a fade of a colour of such a light from or to a channel value goes
+//! in a straight line at the output ([`Offers::line`]). It reads the intensity of the light, so
+//! all sources offer the intensities first in a frame with channel values.
 //!
 //! [`Offers`] is steps 1 to 3. The source table has [`SOURCES`] entries: the plays by
 //! slot, then the grabs by [`GrabEntry`]. A channel's source tag names its entry. The
@@ -80,11 +85,12 @@ pub const SOURCES: usize = 1024;
 pub const GRABS: usize = SOURCES - PLAYS;
 
 /// Who offers a value: a cue stack at its priority level, or the programmer above High
-/// (M14).
+/// (M14). A raw hold that goes in its Fade is above each other value, as the raw hold was.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 enum Level {
     CueStack(PriorityLevel),
     Programmer,
+    Raw,
 }
 
 /// What the Mixer compares between two offers for one channel: level, then start.
@@ -256,11 +262,12 @@ impl Cell {
     };
 }
 
-/// A grab that let go of fields with a Fade: the frame of the release and the Fade, which its
-/// fields share, and how many of them still fade.
+/// A grab or raw holds that let go of fields with a Fade: the tag of the grab or of the raw
+/// holds, the frame of the release and the Fade, which its fields share, and how many of them
+/// still fade.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 struct Release {
-    entry: GrabEntry,
+    by: SourceTag,
     begun: Duration,
     time: Duration,
     fields: u32,
@@ -290,15 +297,15 @@ impl Leaves {
         fields: 0,
     };
 
-    /// The grab at `entry` lets go of the fields that `each` gives, at the frame `begun`, with
-    /// the Fade `time`. `each` gives a field and the field that the grab held for it: the same
-    /// field, or for a colour that the intensity of its light dimmed, that intensity
-    /// ([`Pair::intensity`]). A field keeps the value of its channel in the last frame after the
-    /// offers (`mixed`), when that grab had the channel of the field that it held in the last
-    /// frame of `channels`.
+    /// The source `by`, a grab or the raw holds, lets go of the fields that `each` gives, at the
+    /// frame `begun`, with the Fade `time`. `each` gives a field and the field that the source
+    /// held for it: the same field, or for a colour that the intensity of its light dimmed, that
+    /// intensity ([`Pair::intensity`]). A field starts at the value of its channel in `held`,
+    /// when that source had the channel of the field that it held in the last frame of
+    /// `channels`: the last frame after the offers for a grab, the levels for the raw holds.
     pub fn release(
         &mut self,
-        entry: GrabEntry,
+        by: SourceTag,
         (begun, time): (Duration, Duration),
         last: (&Channels, &[Levels]),
         each: impl FnOnce(&mut dyn FnMut(Field, Field)),
@@ -311,7 +318,7 @@ impl Leaves {
         };
         if let Some(slot) = self.releases.get_mut(place) {
             *slot = Some(Release {
-                entry,
+                by,
                 begun,
                 time,
                 fields: 0,
@@ -326,7 +333,7 @@ impl Leaves {
         }
     }
 
-    /// The release at `place` takes `field`, when its grab had the channel of `held` in the
+    /// The release at `place` takes `field`, when its source had the channel of `held` in the
     /// last frame.
     fn take(
         &mut self,
@@ -337,14 +344,14 @@ impl Leaves {
         let (Some(coarse), fine) = field.channels() else {
             return;
         };
-        let (Some(entry), Ok(release)) = (
-            self.release_at(place).map(|release| release.entry),
+        let (Some(by), Ok(release)) = (
+            self.release_at(place).map(|release| release.by),
             u16::try_from(place),
         ) else {
             return;
         };
         let had = held.channels().0.and_then(|at| channels.source_of(at));
-        if SourceTag::of(PLAYS + entry.index()) != had {
+        if had != Some(by) {
             return;
         }
         let cell = |start, part, partner| Cell {
@@ -451,7 +458,7 @@ impl Leaves {
     }
 
     /// The frame `now` over the first `rows` universes: each field in its Fade offers its word
-    /// on the way to the value below, from the grab that let go of it. A Fade that is over
+    /// on the way to the value below, from the source that let go of it. A Fade that is over
     /// goes.
     pub fn offer(&mut self, offers: &mut Offers<'_>, now: Duration, rows: usize) {
         if self.fields == 0 {
@@ -505,7 +512,7 @@ impl Leaves {
                     time: release.time,
                 }),
             };
-            offers.leave(release.entry, field, word, fade);
+            offers.leave(release.by, field, word, fade);
         }
     }
 }
@@ -529,17 +536,49 @@ impl Progress {
     }
 }
 
+/// What a cue gives a channel: a word, of which a byte takes the high byte.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum CueWord {
+    /// The word of an attribute. `intensity` is what the same cue gives the intensity of the
+    /// light of the channel, when no dimmer carries this light.
+    Attribute { word: u16, intensity: Option<u16> },
+    /// A channel value: a value at the output (PROGRAMMER-CHANNELS).
+    Channel { word: u16 },
+}
+
+impl CueWord {
+    pub fn word(self) -> u16 {
+        match self {
+            Self::Attribute { word, .. } | Self::Channel { word } => word,
+        }
+    }
+
+    fn is_channel(self) -> bool {
+        matches!(self, Self::Channel { .. })
+    }
+}
+
 /// Where a fade channel starts its Fade in.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum FadeStart {
     /// The value below.
     Below,
-    /// The word of the cue before in a cue stack with chase timing (A 50): the channel
-    /// takes it as it takes the word of the cue.
-    Cue(u16),
+    /// The value of the cue before in a cue stack with chase timing (A 50): the channel
+    /// takes it as it takes the value of the cue.
+    Cue(CueWord),
     /// The value of the channel at the output at a press on Go or Back, as the channel has
     /// it: a byte, or the word of a pair (A 55).
     Output(u16),
+    /// The same, of a channel that had its value at the output ([`Channels::direct`]).
+    OutputDirect(u16),
+}
+
+/// The value below, the start and the end of a [`Fade`].
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct Ends<T> {
+    pub below: T,
+    pub from: T,
+    pub to: T,
 }
 
 /// How far a play is into the Fade in of its cue, and after its stop into its Fade out (M9,
@@ -560,7 +599,7 @@ pub struct Fade {
 impl Fade {
     /// The word on the way from `from` to `to` that the Fade in reached, then on the way
     /// back to `below` the part of the Fade out, rounded to the nearest.
-    fn word(self, below: u16, from: u16, to: u16) -> u16 {
+    fn word(self, Ends { below, from, to }: Ends<u16>) -> u16 {
         let (done, of) = self.fade_in.done();
         let (out, out_of) = self.fade_out.map_or((0, 1), Progress::done);
         let signed = |part: u128| i128::try_from(part).unwrap_or(i128::MAX);
@@ -602,18 +641,149 @@ impl Offers<'_> {
     /// carries stays whole, also on its way to the value below: when the play holds the
     /// channel, the channel keeps the two levels for [`Self::dim`].
     pub fn item(&mut self, slot: usize, at: Field, word: u16, fade: Fade, level: u8) {
-        let Some(play) = self.plays.at(slot) else {
+        let word = CueWord::Attribute {
+            word,
+            intensity: None,
+        };
+        self.cue(slot, at, word, fade, level);
+    }
+
+    /// `value` on the channel `at` from a channel value of the cue of the play in `slot`, as far
+    /// as `fade` is (PROGRAMMER-CHANNELS). It follows the level of the play on an intensity and
+    /// on a colour of a light that no dimmer carries.
+    pub fn channel(&mut self, slot: usize, at: u32, value: u8, fade: Fade) {
+        let word = CueWord::Channel {
+            word: u16::from_be_bytes([value; 2]),
+        };
+        self.cue(slot, Field::Byte(at), word, fade, u8::MAX);
+    }
+
+    fn cue(&mut self, slot: usize, at: Field, value: CueWord, fade: Fade, level: u8) {
+        let (Some(play), Some(tag)) = (self.plays.at(slot), SourceTag::of(slot)) else {
             return;
         };
-        if self.channels.light_of(at).is_none() {
-            let levels = level_scale(play.level, level);
-            self.offer(slot, at, word, (Some(fade), Some(levels)));
-            return;
+        let levels = [play.level, level];
+        let line = match self.channels.light_of(at) {
+            Some(light) => {
+                let line = (self.crosses(at, value, fade))
+                    .then(|| self.line((slot, tag), (at, light), value, fade, levels))
+                    .flatten();
+                let (word, fade) = line.map_or((value.word(), Some(fade)), |word| (word, None));
+                self.offer(slot, at, word, (fade, None));
+                self.channels.hold_levels(at, tag, levels);
+                line
+            }
+            None => {
+                let by = level_scale(play.level, level);
+                self.offer(slot, at, value.word(), (Some(fade), Some(by)));
+                None
+            }
+        };
+        if line.is_some() || value.is_channel() {
+            let (coarse, fine) = at.channels();
+            for at in [coarse, fine].into_iter().flatten() {
+                if self.channels.source_of(at) == Some(tag) {
+                    self.channels.hold_direct(at, true);
+                }
+            }
         }
-        self.offer(slot, at, word, (Some(fade), None));
-        if let Some(tag) = SourceTag::of(slot) {
-            self.channels.hold_levels(at, tag, [play.level, level]);
+    }
+
+    /// Whether `fade` uses a value at the output ([`Channels::direct`]) at one of its ends on
+    /// `at`: the value below, its start, or `value`.
+    fn crosses(&self, at: Field, value: CueWord, fade: Fade) -> bool {
+        let below = (at.channels().0).is_some_and(|at| self.channels.is_direct(at));
+        let from = match fade.from {
+            FadeStart::Below => below,
+            FadeStart::Cue(value) => value.is_channel(),
+            FadeStart::Output(_) => false,
+            FadeStart::OutputDirect(_) => true,
+        };
+        let to = if fade.to_below {
+            below
+        } else {
+            value.is_channel()
+        };
+        let fades_in = fade.fade_in.elapsed < fade.fade_in.time;
+        to || (fades_in && from) || (fade.fade_out.is_some() && below)
+    }
+
+    /// The word at the output of a colour of light `light`, which no dimmer carries, in a fade of
+    /// the play in `slot` from or to a channel value. Each end of the fade is a value at the
+    /// output: a colour with the intensity of the light at the same end of the fade of this
+    /// intensity. Between them the fade goes in a straight line. `None` on a channel that jumps.
+    ///
+    /// While the programmer holds the intensity, it scales the word after the mix
+    /// ([`Self::dim`]).
+    fn line(
+        &self,
+        (slot, tag): (usize, SourceTag),
+        (at, light): (Field, u16),
+        value: CueWord,
+        fade: Fade,
+        levels: [u8; 2],
+    ) -> Option<u16> {
+        let channels = &*self.channels;
+        let (at, fine) = at.channels();
+        let at = at.filter(|at| channels.flags.get(*at).is_some_and(|flags| flags.fades()))?;
+        let grabbed = channels.grabbed(light);
+        let [play, item] = levels;
+        let level = if grabbed {
+            Scale::Full
+        } else {
+            level_scale(play, item)
+        };
+        let lit = |word, intensity, levels| {
+            if grabbed {
+                word
+            } else {
+                channels.lit(light, (at, fine), word, (intensity, levels))
+            }
+        };
+        let dark = word_at(at, fine, |at| channels.dark.get(at).copied());
+        let cued = |value, intensity| match value {
+            CueWord::Attribute { word, .. } => lit(taken(word, fine), intensity, levels),
+            CueWord::Channel { word } => scale(taken(word, fine), dark, true, level),
+        };
+        let below = |intensity| match channels.value_word(at, fine) {
+            word if channels.is_direct(at) => word,
+            word => lit(word, intensity, channels.levels_of(at)),
+        };
+        let mut lights = channels.intensity_ends(light, tag);
+        if let FadeStart::Cue(CueWord::Attribute {
+            intensity: Some(intensity),
+            ..
+        }) = fade.from
+            && channels.intensity_source(light) != Some(tag)
+        {
+            lights.from = self.with_intensity(slot, light, scale(intensity, 0, true, level));
         }
+        let word = fade.word(Ends {
+            below: below(lights.below),
+            from: match fade.from {
+                FadeStart::Below => below(lights.from),
+                FadeStart::Cue(value) => cued(value, lights.from),
+                FadeStart::Output(word) => lit(word, lights.from, levels),
+                FadeStart::OutputDirect(word) => word,
+            },
+            to: if fade.to_below {
+                below(lights.to)
+            } else {
+                cued(value, lights.to)
+            },
+        });
+        Some(if fine.is_some() { word } else { word << 8 })
+    }
+
+    /// The intensity of light `light`, a light that no dimmer carries, if the play in `slot`
+    /// also offered `word`.
+    fn with_intensity(&self, slot: usize, light: u16, word: u16) -> Option<u16> {
+        let now = self.channels.intensity(light);
+        let held = (self.channels.intensity_source(light))
+            .and_then(SourceTag::entry)
+            .and_then(|entry| self.source(entry));
+        let wins = takes(self.source(slot)?, held, true, (word, now.unwrap_or(0)));
+        if wins { Some(word) } else { now }
     }
 
     /// After the offers of the plays: the intensity of each light that no dimmer carries
@@ -635,17 +805,21 @@ impl Offers<'_> {
         self.offer(PLAYS + entry.index(), at, word, (fade, None));
     }
 
-    /// `word` on `at` from the grab at `entry`, which let go of it, as far as `fade` is. It
-    /// never wins over a grab that holds the channel.
-    pub fn leave(&mut self, entry: GrabEntry, at: Field, word: u16, fade: Fade) {
-        let Some(tag) = SourceTag::of(PLAYS + entry.index()) else {
-            return;
+    /// `word` on `at` from the source `by`, a grab or the raw holds, which let go of it, as far
+    /// as `fade` is. A grab that let go never wins over a grab that holds the channel, and a raw
+    /// hold wins over each other value.
+    pub fn leave(&mut self, by: SourceTag, at: Field, word: u16, fade: Fade) {
+        let level = if by == SourceTag::RAW {
+            Level::Raw
+        } else {
+            Level::Programmer
         };
-        let source = Source {
-            level: Level::Programmer,
-            order: 0,
-        };
-        self.place((source, tag), at, word, (Some(fade), None));
+        self.place(
+            (Source { level, order: 0 }, by),
+            at,
+            word,
+            (Some(fade), None),
+        );
     }
 
     /// Entry `by` of the source table, while it sounds.
@@ -718,29 +892,36 @@ impl Offers<'_> {
         };
         let dark = word_at(coarse, fine, |at| channels.dark.get(at).copied());
         let now = word_at(coarse, fine, |at| byte(&channels.value, at));
-        // the word as the channel takes it: a byte takes the high byte, and an intensity
-        // follows the level of a play
-        let taken = |word: u16| {
-            let [high, _] = word.to_be_bytes();
-            let word = if fine.is_some() {
-                word
-            } else {
-                u16::from(high)
-            };
-            match level {
-                Some(level) if flags.intensity() => scale(word, dark, flags.fades(), level),
-                Some(_) | None => word,
-            }
+        // an intensity follows the level of a play
+        let taken = |word: u16| match (taken(word, fine), level) {
+            (word, Some(level)) if flags.intensity() => scale(word, dark, flags.fades(), level),
+            (word, _) => word,
         };
-        let offered = taken(word);
+        let full = taken(word);
+        // the ends of the fade of an intensity of a light that no dimmer carries
+        let mut lights = None;
         let offered = match fade {
             Some(fade) if flags.fades() => {
                 let from = match fade.from {
                     FadeStart::Below => now,
-                    FadeStart::Cue(word) => taken(word),
-                    FadeStart::Output(word) => word,
+                    FadeStart::Cue(value) => taken(value.word()),
+                    FadeStart::Output(word) | FadeStart::OutputDirect(word) => word,
                 };
-                fade.word(now, from, if fade.to_below { now } else { offered })
+                let to = if fade.to_below { now } else { full };
+                if coarse >= CHANNELS {
+                    let below = held.map(|_| now);
+                    let end = |is_below, word| if is_below { below } else { Some(word) };
+                    lights = Some(Ends {
+                        below,
+                        from: end(fade.from == FadeStart::Below, from),
+                        to: end(fade.to_below, to),
+                    });
+                }
+                fade.word(Ends {
+                    below: now,
+                    from,
+                    to,
+                })
             }
             // a jump channel in the Fade out, or one that goes to the value below: the value
             // below shows
@@ -750,7 +931,7 @@ impl Offers<'_> {
                 }
                 | Fade { to_below: true, .. },
             ) => return,
-            Some(_) | None => offered,
+            Some(_) | None => full,
         };
         if !takes(
             new,
@@ -758,7 +939,11 @@ impl Offers<'_> {
             flags.highest(),
             (offered.abs_diff(dark), now.abs_diff(dark)),
         ) {
+            channels.under_fade(coarse, offered);
             return;
+        }
+        if let Some(ends) = lights {
+            channels.hold_fade(coarse, ends);
         }
         let [high, low] = offered.to_be_bytes();
         let first = if fine.is_some() { high } else { low };
@@ -769,6 +954,10 @@ impl Offers<'_> {
             ) && let Some(value) = row.0.get_mut(at % ADDRESSES)
             {
                 (*value, *source) = (byte, tag);
+            }
+            // the values for Record are the values below a raw channel in its Fade: it leaves them
+            if new.level != Level::Raw {
+                channels.hold_direct(at, false);
             }
         }
     }
@@ -787,6 +976,15 @@ fn takes(new: Source, held: Option<Source>, highest: bool, (bright, over): (u16,
         return bright > over;
     }
     wins(new.order, held.order)
+}
+
+/// `word` as a channel takes it: a byte takes its high byte, and a pair with the channel `fine`
+/// the word.
+fn taken(word: u16, fine: Option<usize>) -> u16 {
+    match fine {
+        Some(_) => word,
+        None => word >> 8,
+    }
 }
 
 /// A channel's byte, or its pair's word, as `bytes` reads them.

@@ -4,7 +4,7 @@
 
 use crate::library::ChannelFunction;
 use alloc::vec::Vec;
-use engine_core::ChannelNumbers;
+use engine_core::{ChannelNumbers, Gobo};
 use serde::Serialize;
 
 /// A run of cells with the same controls: the fixture's own (`cell: None`), or cells
@@ -88,13 +88,17 @@ pub struct Degrees {
     pub tilt: u16,
 }
 
-/// A named range: the byte that picks it (the middle of its range, rounded down), the
-/// limits of a range that sweeps, and what it does when the file says.
+/// A named range from `low` to `high`: the byte that picks it (the middle of the range,
+/// rounded down), the gobo that `SetProperty` takes for it, the limits of a range that
+/// sweeps, and what it does when the file says.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
 #[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub struct ChoiceItem<'a> {
     pub label: &'a str,
+    pub low: u8,
+    pub high: u8,
     pub byte: u8,
+    pub gobo: Option<Gobo>,
     pub band: Option<Band>,
     pub does: Option<Does<'a>>,
 }
@@ -190,7 +194,7 @@ pub enum Turn {
 }
 
 /// The rules of one channel, as the engine mixes it.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 #[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub struct ChannelRule<'a> {
     pub channel: ChannelNumbers,
@@ -208,6 +212,20 @@ pub struct ChannelRule<'a> {
     pub pair: Option<ChannelNumbers>,
     /// The channel it acts on (a fine control, a dimmer of one emitter).
     pub acts_on: Option<ChannelNumbers>,
+    /// What each part of its values does, as its file names it, lowest first.
+    #[cfg_attr(
+        feature = "ts",
+        ts(type = "Array<{ low: number, high: number, label: string }>")
+    )]
+    pub ranges: Vec<ChannelRange<'a>>,
+}
+
+/// What a channel does from the value `low` to the value `high`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+pub struct ChannelRange<'a> {
+    pub low: u8,
+    pub high: u8,
+    pub label: &'a str,
 }
 
 /// Between two values: a fade or a jump.

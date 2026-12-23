@@ -7,7 +7,7 @@ import { framePeriod, send, sent } from "../api";
 import { expectFade, expectNoDroppedFrames, expectValue, timeOf, type Checked, type Recording } from "../checks";
 import { nameOf, recordCommands, sentBy } from "../commands";
 import type { Frame } from "../frames";
-import { useLayout } from "../layout";
+import { programmerOf, showFader, useLayout } from "../layout";
 import { afterEngine, afterFile } from "../settled";
 
 const OUTPUT = 1;
@@ -237,7 +237,7 @@ async function toggle(button: Locator, pressed: boolean) {
 
 /** Moves the fader `name` of the programmer to `to`: End, then PageDown in steps of 10. Each step waits for the value that the programmer holds. */
 async function faderTo(programmer: Locator, name: string, to: number) {
-  await useLayout(programmer.page(), "Programmer");
+  await showFader(programmer.page(), name);
   const fader = programmer.getByRole("slider", { name, exact: true });
   const most = Number(await fader.getAttribute("aria-valuemax"));
   await fader.focus();
@@ -264,7 +264,7 @@ const faderOf = (page: Page, name: string) => gridOf(page).getByRole("slider", {
  */
 async function recordCue(page: Page, engine: string, debug: Locator, fixture: string, faders: Array<[string, number]>, lit: Lit, name: string) {
   await useLayout(page, "Programmer");
-  const programmer = page.getByRole("region", { name: "Programmer" });
+  const programmer = programmerOf(page);
   const button = programmer.getByRole("group", { name: "Fixtures", exact: true }).getByRole("button", { name: fixture, exact: true });
   await toggle(button, true);
   for (const [fader, percent] of faders) await faderTo(programmer, fader, percent);

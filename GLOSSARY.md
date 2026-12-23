@@ -4,30 +4,34 @@ Product terms only. A term is here when the operator sees it in the UI. Each ter
 
 | Term | Meaning | QLC+ word |
 |---|---|---|
+| 2D preview | The small picture of the rig in the Programmer: each pixel panel as a line of pixels and each other fixture as a disc, with the colour and the intensity at the output. Each selected fixture has a mark. | 2D View |
 | 95th percentile | In the Load line: the time that 95 of 100 runs of a part took at most, in whole ns. | none |
 | Active cue | The cue that a running cue stack with cue timing plays now. Execute shows it with its note. | none |
 | Add folder | The button of the Song list that adds each audio file of a folder. A file that has the same audio as a song of the Song list is not added again. | none |
 | Address | The first channel of a fixture in its universe. | Address |
 | Analysis | The lamp of a song in Search all. It is lit when the song has a beat grid from the analysis. Else it says No analysis. | none |
 | Arrange | The tool that changes the layout that shows: press Arrange, then a view or a free cell. Each view stays live and the output continues. | none |
-| Attribute | One kind of control on a fixture: intensity, colour, position, beam or gobo. | Channel type |
+| Attribute | One kind of control on a fixture: intensity, colour, position, beam, FX or channels. The view Attribute selects the one that the Programmer shows. | Channel type |
 | Audio hash | The code that the engine makes from the audio of a song file. Two files with the same audio have the same audio hash. The engine counts the time of each audio hash that it makes in the Load. A file that the engine knows adds no count. | none |
 | Automatic | The text that Play shows while PERFORM is on. VirtualDJ plays the song, and a press on Play does nothing. | none |
 | Back | Return to the cue before, in a cue stack with cue timing. | Previous cue |
 | Bar . Beat | The bar, then the beat, of the beat grid of the song at the Playhead, as two numbers with a dot: 2.1 is bar 2, beat 1. Bar 1 begins at the time of bar 1 of the beat grid, and the beat period gives each beat after it. A bar has 4 beats. The part Open song shows it beside the Playhead, in its own element. A song with no beat grid shows none. It helps to find a place; the time is the place. | none |
 | Base value | The value that a channel has without the FX. | none |
+| Beam | The attribute with the zoom, the strobes, the speeds and the gobos of a fixture. | none |
 | Beat grid | The beats and bars of a song, for each source that has one: VirtualDJ, the analysis and the BPM tag. A beat grid is the time of bar 1 in ms from the start of the song and the beat period in ms. The beat grid of the song is the first one in the order VirtualDJ, the analysis, the BPM tag, until the operator selects another. A song has no beat grid until a source stores one. It is only a helper: it moves no Playhead and no cue. | Beat grid (VirtualDJ) |
 | Beat marks | The 4 marks beside Tap, one for each beat of a bar. The mark of the current beat is lit. They follow the beat of the tempo from each Tempo source. | none |
 | Beat offset | The time in ms that moves the beats of the Tempo source Audio in time. A positive value moves the beats later. You type it in the field Beat offset of the controls of the tempo, from -200 to 200 ms in steps of 1 ms. Its first value is 0 ms. It changes no tempo. | none |
 | Blackout | The intensity of all fixtures goes to zero. Fog, positions and wheels stay as they are. | Blackout |
 | BPM range | The choice after the Tempo source in the controls of the tempo: 72 to 144 or 100 to 200. The tempo of the Tempo source Audio is in this range. 72 to 144 is the first value: music above 144 BPM gives half of its tempo, so FX go on each second beat. Select 100 to 200 for fast music: FX then go on each beat. It does not change the tempo of Number or VirtualDJ. The Show file keeps it. | none |
 | Button | A control in Execute that starts or stops a cue stack. | Button |
+| Capability | What a part of the values of a channel does, for example the values 10 to 250 of a channel are a strobe. Channels shows its name at the value of each channel. | Capability |
 | Change fixture type | The button in the Fixture options that changes a fixture to the fixture type and the mode that you select in the library, for example for a rented fixture. The first press shows the new type and the attributes that it does not have. The second press changes the fixture. A press on another place cancels it. | none |
 | Change the palette | A choice of a palette line in the Update list. Confirm stores the held value into the palette, and each cue that refers to the palette gives the new value. | none |
 | Changed attributes | The first Record option. Record stores only the attributes that you changed in the programmer. | none |
 | Changes are unsaved | In the line at the bottom of the desk, the state of a show that has no show file, or that the desk cannot save. Show file has the reason. | none |
 | Channel | One DMX value from 0 to 255 that a fixture reads. | Channel |
 | Channel group | A named set of channels that one fader controls. | Channel Group |
+| Channels | The attribute with one fader for each channel of the selected fixture. A channel value goes to each selected fixture of the same fixture type, and it has priority over each other value. | Simple Desk |
 | Chase timing | The setting of a cue stack that runs from cue to cue on time. | Chaser |
 | Close Play again | The button beside Play again that takes it away and starts nothing. | none |
 | Colour | The setting of a cue stack for the colour of its button or its fader, and of its mark in Running. The edge has this colour while the cue stack is off, and the control is filled with it while the cue stack runs. From Cue 1 is the first value: it gives the first colour of Cue 1 that gives light. A cue stack with no colour in Cue 1 has a plain edge and is filled with paper. The setting does not change the output. The Show file keeps it. | none |
@@ -50,6 +54,7 @@ Product terms only. A term is here when the operator sees it in the UI. Each ter
 | Fader | A control that sets a value from 0 to 100%. | Slider |
 | Fixture | One unit in your rig, at a universe and an address. | Fixture |
 | Fixture options | The settings of one fixture: its name, mode, fixture type, exclusion from Grand Master and Blackout, pan and tilt limits, dimmer curve, home values. While they are open, they show the fixture that you select on the universe grid. | none |
+| Fixture selection | The view with one button for each group and each fixture. A press selects it for the programmer. The button shows the colour and the intensity at the output, and a mark while the programmer holds a value. | Fixture Manager |
 | Fixture type | The library entry for one model: its modes and channels. | Fixture definition |
 | Flash | A cue stack plays only while you hold its button. | Flash |
 | Follows deck | The state of the transport of the open song while PERFORM is on and a deck of VirtualDJ plays the open song. The Playhead follows the deck. | none |
@@ -58,6 +63,7 @@ Product terms only. A term is here when the operator sees it in the UI. Each ter
 | Full output | A Record option. Record stores all attributes of all fixtures, with the values that they have at the output. The Grand Master, the group masters and Blackout do not change these values. | none |
 | FX | Values that change in time over a group. A cue refers to an FX. | EFX, RGB Matrix |
 | Go | Start the next cue of a cue stack with cue timing. | Next cue |
+| Gobo | A picture in the light of a fixture. A gobo wheel has more than one gobo, and Open is no gobo. | Gobo |
 | Grand Master | One fader that scales the intensity of the full rig. | Grand Master |
 | Group | A named grid of fixtures or heads. A list is a grid with one row. | Fixture Group |
 | Group master | One fader that scales the intensity of a set of fixtures. While it is below 100%, the bar shows a button with its name and its percent in each layout. A press on the button sets it to 100%. | none |
@@ -120,6 +126,7 @@ Product terms only. A term is here when the operator sees it in the UI. Each ter
 | Play again | The button in the line under the bar after the engine ended by a fault. It has the names of the cue stacks that played. A press starts them again with their active cue, the level of their fader and the Grand Master. The desk starts nothing without this press. The button goes when you start another cue stack or a song, when you change the show, and when you press Close Play again. | none |
 | Playback | A button or a fader in Execute that plays one cue stack. | Button, Slider |
 | Playhead | The place in the open song, as a time in minutes and seconds. It is at the start, 0:00, when a song opens. Play runs it and Pause holds it. Jump sets it to a time that you type. Only a time moves it: the time of the desk, or a time that you type. A beat or a bar does not move it. The part Open song also shows the Bar . Beat of the beat grid at the Playhead, beside the time and not in it: the time stays first. | Cursor |
+| Position | The attribute with the pan and the tilt of a fixture, in degrees. | Position |
 | Press | The setting of a button for what a press on it does: Hybrid, Toggle or Flash. | On button press |
 | Priority | The rule that selects one value when two or more cue stacks set the same channel. | HTP, LTP |
 | Priority level | Low, Normal or High. A cue stack on a higher level has control over a cue stack on a lower level. | none |
@@ -134,6 +141,7 @@ Product terms only. A term is here when the operator sees it in the UI. Each ter
 | Region | A place on the grid of a layout that holds one view: column, row, columns and rows. | none |
 | Release | Remove a value from the programmer. The cue stacks below get control again. | Reset |
 | Release all | Stop each cue stack that you started, and release each value in the programmer. | Stop All Functions |
+| Release channels | The button in Channels that removes the values of the selected channels from the programmer, with the Fade. | Reset |
 | Remove | Take a cue stack and its cues out of the show: press Remove in Execute, then the button of the cue stack. Its Speed cell goes too. Press Remove, then a control that is not a cue stack, to take the control off its cell: the cell is free, the output stays the same, and a group master stays in Masters. | Delete |
 | Remove cue | The button Remove of each cue in the Cue stack options takes the cue out of the cue stack. The first press shows the number of the cue. The second press removes it, and the cues after it move up. When the cue plays, the next cue starts with its Fade in. A press on another place cancels it. A cue stack keeps its last cue. | Delete |
 | Remove fixture | The button in Patch that takes the selected fixture out of the show and out of each cue. The first press shows the name of the fixture and the number of its cues. The second press removes it. A press on another place cancels it. | Remove fixture |
@@ -147,7 +155,9 @@ Product terms only. A term is here when the operator sees it in the UI. Each ter
 | Running | The list of all cue stacks that play now, or that wait for their beat or their bar. | none |
 | Running LED | The setting of a mapping for its LED while its function is on: Bright, or Blink on the beat. | none |
 | Saved | In the line at the bottom of the desk, the state of a show file that the desk keeps. The desk saves each change by itself. | none |
+| Search | The field of the Fixture selection that finds a fixture, a group or a palette by its name. | none |
 | Search all | The search box over the screen. Press Shift 2 times to open it and type parts of a song title. Enter opens the selected song in the layout Song. Escape or a press outside the box closes it. | none |
+| Selected channels | The channels that Value, Full, Zero and Release channels change, and that a fader of a selected channel moves. A press on the number of a channel selects it, and the field Channels takes a list, for example 1 to 4, 7. | none |
 | Show file | The file that holds one show: patch, cues, cue stacks, Execute and outputs. | Workspace |
 | Show the desk again | The only button on the page after the desk stopped again after each start. A press loads the desk one time. This does not stop the output. | none |
 | Show view again | The button in a view that stopped by a fault. A press shows the view again. The other views and the output work all the time. | none |
@@ -181,6 +191,7 @@ Product terms only. A term is here when the operator sees it in the UI. Each ter
 | Why | The view that shows which playback, cue stack, cue and palette give a channel its value. | none |
 | Worst | In the Load line: the longest time of one run of a part, in whole ns. | none |
 | XY pad | A square control that sets pan and tilt with one finger. | XY Pad |
+| Zoom | The width of the beam of a fixture, from 0 to 100%. | Zoom |
 
 ## Words that must not be in the UI
 

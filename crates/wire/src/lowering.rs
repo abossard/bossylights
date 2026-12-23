@@ -14,8 +14,8 @@
 
 use crate::library::function;
 use crate::{
-    Axis, Band, Cell, Change, ChannelFollows, ChannelRule, ChoiceItem, ColourPart, Control,
-    ControlValue, Degrees, Direction, Does, Pace, RangeColour, Sense, Ties, Turn,
+    Axis, Band, Cell, Change, ChannelFollows, ChannelRange, ChannelRule, ChoiceItem, ColourPart,
+    Control, ControlValue, Degrees, Direction, Does, Pace, RangeColour, Sense, Ties, Turn,
 };
 use alloc::collections::{BTreeMap, BTreeSet};
 use alloc::vec;
@@ -157,7 +157,7 @@ pub fn cells<'a>(
                 label: &info.channel.name,
                 value,
                 guarded: info.channel.guarded(),
-                choices: choices(slots, &info.channel.ranges, |_| true),
+                choices: picks(slots, info, &infos),
             });
     }
     for info in &infos {
@@ -349,7 +349,7 @@ fn moved_rule<'a>(rule: &ChannelRule<'a>, by: u16) -> ChannelRule<'a> {
         channel: moved(rule.channel, by),
         pair: rule.pair.map(|at| moved(at, by)),
         acts_on: rule.acts_on.map(|at| moved(at, by)),
-        ..*rule
+        ..rule.clone()
     }
 }
 
@@ -390,10 +390,26 @@ fn choices<'a>(
         .filter(|(_, range)| keep(range))
         .map(|(slot, range)| ChoiceItem {
             label: &slot.label,
+            low: range.min,
+            high: range.max,
             byte: slot.byte,
+            gobo: None,
             band: slot.sweep.map(band),
             does: range.does.as_ref().map(does),
         })
+        .collect()
+}
+
+/// Every named range of the channel `info`, each with the gobo that it picks on its light.
+fn picks<'a>(slots: &'a [Slot], info: &Info<'a>, infos: &[Info<'a>]) -> Vec<ChoiceItem<'a>> {
+    let light = infos
+        .iter()
+        .filter(|other| other.cell == info.cell)
+        .map(|other| other.channel);
+    choices(slots, &info.channel.ranges, |_| true)
+        .into_iter()
+        .zip(rig::gobos(light, info.channel))
+        .map(|(item, gobo)| ChoiceItem { gobo, ..item })
         .collect()
 }
 
@@ -420,6 +436,13 @@ fn rule<'a>(info: &Info<'a>, by_at: &BTreeMap<u32, Info<'a>>) -> ChannelRule<'a>
         travel: band(config.travel),
         pair: info.pair.and_then(|at| by_at.get(&at)).map(|i| i.at),
         acts_on: config.acts_on.and_then(|at| by_at.get(&at)).map(|i| i.at),
+        ranges: (info.channel.ranges.iter())
+            .map(|range| ChannelRange {
+                low: range.min,
+                high: range.max,
+                label: &range.label,
+            })
+            .collect(),
     }
 }
 

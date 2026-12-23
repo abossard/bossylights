@@ -178,7 +178,7 @@ main[data-edge="danger"]::after {
   margin: 0;
 }
 
-.pane[data-size="strip"] :is(.add-group-master, .execute-tools, .execute-row:not(:first-child), .k-pick-after, .execute-cues, .execute-level, .execute-tempo, .patch-grid, .programmer-grid, .frame) {
+.pane[data-size="strip"] :is(.add-group-master, .execute-tools, .execute-row:not(:first-child), .k-pick-after, .execute-cues, .execute-level, .execute-tempo, .patch-grid, .programmer-grid, .programmer-preview, .frame) {
   display: none;
 }
 
@@ -189,6 +189,17 @@ main[data-edge="danger"]::after {
   gap: var(--sp-2);
   margin: 0;
   padding: 0;
+}
+
+/* A strip shows the parts of the programmer in one line. */
+.pane[data-size="strip"] :is(.programmer-main, .programmer-side, .programmer-record, .programmer-attribute, .selection-rows, .selection-row) {
+  display: contents;
+}
+
+.pane[data-size="strip"] :is(.programmer-size, .programmer-palette-buttons, .selection-row > [role="group"]) {
+  display: flex;
+  flex-flow: row nowrap;
+  gap: var(--sp-1);
 }
 
 .pane[data-size="strip"] .master {
@@ -917,8 +928,7 @@ main[data-edge="danger"]::after {
   gap: var(--sp-2);
 }
 
-.patch,
-.programmer {
+.patch {
   display: grid;
   justify-items: center;
   gap: var(--sp-2);
@@ -1555,9 +1565,6 @@ main[data-edge="danger"]::after {
 }
 
 .patch-at,
-.programmer-fixtures,
-.programmer-groups,
-.programmer-palettes,
 .programmer-palette-buttons,
 .programmer-size {
   display: flex;
@@ -1565,6 +1572,228 @@ main[data-edge="danger"]::after {
   align-items: end;
   justify-content: center;
   gap: var(--sp-2);
+}
+
+/* The Programmer has two parts: the attribute with the groups under it, and Record, Update, the 2D preview and Fade at the right. Each part scrolls, so Record keeps its place. In a narrow region the right part is under the left one and the view scrolls as a whole. */
+.pane:not([data-size="strip"]) > .programmer {
+  container-type: inline-size;
+  display: flex;
+  flex-flow: row wrap;
+  overflow: auto;
+}
+
+.programmer-main,
+.programmer-side {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--sp-3);
+  box-sizing: border-box;
+  max-width: 100%;
+  padding: var(--sp-3);
+  text-align: start;
+}
+
+.programmer-main {
+  flex: 1 1 0;
+  min-width: min(100%, 24rem);
+}
+
+.programmer-side {
+  flex: 0 1 19rem;
+}
+
+@container (width >= 44rem) {
+  .programmer-main,
+  .programmer-side {
+    height: 100%;
+    overflow: auto;
+  }
+
+  .programmer-side {
+    border-left: var(--rule) solid var(--line);
+  }
+}
+
+.programmer-attribute {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: var(--sp-3) var(--sp-4);
+  max-width: 100%;
+}
+
+.programmer-attribute > .label {
+  margin: 0;
+}
+
+.programmer-attribute > .programmer-palette-buttons {
+  align-content: flex-start;
+  align-items: flex-start;
+  justify-content: flex-start;
+}
+
+.programmer-size {
+  justify-content: flex-start;
+}
+
+/* Record, Update and Release are one column, with the 2D preview beside them. */
+.programmer-record {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--sp-3);
+  width: 100%;
+}
+
+.programmer-record > .programmer-size {
+  flex: none;
+  flex-direction: column;
+  align-items: stretch;
+}
+
+/* The two page buttons of Channels stay together, and the fields leave them room. */
+.programmer-pages {
+  display: flex;
+  gap: var(--sp-1);
+}
+
+.programmer-channels .k-input {
+  box-sizing: border-box;
+  width: 9rem;
+}
+
+/* The attribute Channels: the tools, then a page of faders. Each fader has the number of its channel above it and the name of its capability under it. */
+.programmer-channels {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-2);
+  min-width: 0;
+}
+
+.programmer-channels > .label {
+  margin: 0;
+}
+
+.programmer-channel-faders,
+.programmer-speeds > div {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--sp-2);
+}
+
+.programmer-channel {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--sp-1);
+  width: 6rem;
+}
+
+.programmer-channel .k-fader-label,
+.programmer-channel .k-sub,
+.programmer-speeds .k-fader-label {
+  max-width: 6rem;
+  text-align: center;
+  overflow-wrap: anywhere;
+}
+
+/* The place of the longest name of a capability of the channel, so a value moves no fader. */
+.programmer-capability {
+  display: grid;
+}
+
+.programmer-capability > * {
+  grid-area: 1 / 1;
+}
+
+.programmer-capability > .k-ghost {
+  height: auto;
+  font-weight: 600;
+}
+
+.programmer-values {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--sp-2) var(--sp-4);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+/* The 2D preview: the discs side by side, and each pixel panel on a line of its own when the line has no room for more. */
+.programmer-preview {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  flex: 1 1 0;
+  gap: var(--sp-1);
+  min-width: 0;
+  max-height: 10rem;
+  overflow: auto;
+}
+
+/* The attributes are one column, and more columns in a wide region. In a strip they are a row. */
+.pane:not([data-size="strip"]) > .attribute .k-pick[data-kind="tabs"] {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(7rem, 100%), 1fr));
+  gap: var(--sp-1);
+}
+
+.pane:not([data-size="strip"]) > .attribute .k-pick-opt {
+  height: auto;
+  min-height: 36px;
+}
+
+.pane:not([data-size="strip"]) > .attribute {
+  padding: var(--sp-2);
+}
+
+/* The Fixture selection has 2 rows: the groups, then the fixtures. A row that is too long scrolls to the side, so each row keeps its place. The search is at the left. */
+.pane:not([data-size="strip"]) > .selection {
+  display: flex;
+  gap: var(--sp-3);
+  padding: var(--sp-1) var(--sp-2);
+}
+
+.selection > .k-field {
+  flex: none;
+  width: 11rem;
+  text-align: start;
+}
+
+.selection > .k-field .k-input {
+  box-sizing: border-box;
+  width: 100%;
+  min-width: 0;
+}
+
+.selection-rows {
+  display: flex;
+  flex: 1 1 0;
+  flex-direction: column;
+  gap: var(--sp-1);
+  min-width: 0;
+}
+
+.selection-row {
+  display: flex;
+  flex: 0 1 var(--target);
+  min-height: 32px;
+  overflow: auto hidden;
+}
+
+.selection-row > [role="group"] {
+  display: flex;
+  flex: none;
+  gap: var(--sp-1);
+}
+
+.selection-row > :not(:empty) + [role="group"] {
+  margin-left: var(--sp-3);
+}
+
+.selection-row .k-btn {
+  flex: none;
 }
 
 /* The grid of the shown group in the programmer: each row has the columns of the group, as the universe grid. */

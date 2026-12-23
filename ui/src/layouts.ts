@@ -21,7 +21,11 @@ const BUILT_IN: Record<(typeof LAYOUTS)[number], StoredLayout> = {
     { view: "Masters", at: [10, 1, 3, 3] },
     { view: "Running", at: [10, 4, 3, 5] },
   ]),
-  Programmer: desk("Programmer", WHOLE("Programmer")),
+  Programmer: desk("Programmer", [
+    { view: "Programmer", at: [1, 1, 10, 6] },
+    { view: "Attribute", at: [11, 1, 2, 6] },
+    { view: "Fixture selection", at: [1, 7, 12, 2] },
+  ]),
   Patch: desk("Patch", [
     { view: "Patch", at: [1, 1, 8, 8] },
     { view: "Why", at: [9, 1, 4, 8] },
@@ -73,7 +77,7 @@ export const shownOf = (edited: StoredLayout | undefined, held: StoredLayout | u
 export const changedOf = (edited: StoredLayout | undefined, held: StoredLayout | undefined): boolean => edited !== undefined && held !== undefined && !sameLayout(edited, held);
 
 /** The views of the desk, in the order of the list "View in this region". */
-export const VIEWS: readonly View[] = ["Execute", "Masters", "Running", "Programmer", "Patch", "Outputs", "Show file", "Why", "Song list"];
+export const VIEWS: readonly View[] = ["Execute", "Masters", "Running", "Programmer", "Patch", "Outputs", "Show file", "Why", "Song list", "Attribute", "Fixture selection"];
 
 /** A region with 1 row shows its view as a strip. */
 export const isStrip = (at: Region["at"] | undefined): boolean => at?.[3] === 1;

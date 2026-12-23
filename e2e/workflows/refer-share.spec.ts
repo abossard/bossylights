@@ -1,7 +1,7 @@
 import { expect, test } from "../engine";
 import type { Locator, Page } from "@playwright/test";
 import { framePeriod, send, sent } from "../api";
-import { useLayout } from "../layout";
+import { programmerOf, showFader, useLayout } from "../layout";
 
 const OUTPUT = 1;
 
@@ -41,7 +41,7 @@ const alertOf = (page: Page) => page.getByRole("region", { name: "Execute", exac
 const optionsButton = (page: Page) => page.getByRole("region", { name: "Execute", exact: true }).getByRole("button", { name: "Cue stack options", exact: true });
 
 /** The button of the fixture `name` in the programmer. */
-const fixtureOf = (page: Page, name: string) => page.getByRole("region", { name: "Programmer" }).getByRole("group", { name: "Fixtures", exact: true }).getByRole("button", { name, exact: true });
+const fixtureOf = (page: Page, name: string) => programmerOf(page).getByRole("group", { name: "Fixtures", exact: true }).getByRole("button", { name, exact: true });
 
 /** Presses the toggle button `button` and checks that it is then `pressed`. */
 async function toggle(button: Locator, pressed: boolean) {
@@ -148,10 +148,12 @@ async function step(page: Page, name: string, press: "Go" | "Back") {
 /** In the programmer, selects the Mover and sets its intensity to 100%, and its Pan and its Tilt to `position` in degrees when it has one. */
 async function program(page: Page, position?: { pan: number; tilt: number }) {
   await useLayout(page, "Programmer");
-  const programmer = page.getByRole("region", { name: "Programmer" });
+  const programmer = programmerOf(page);
   await toggle(fixtureOf(page, "Mover"), true);
+  await showFader(programmer.page(), "Intensity");
   await full(programmer.getByRole("slider", { name: "Intensity", exact: true }));
   if (position) {
+    await showFader(programmer.page(), "Pan");
     await degreesTo(programmer.getByRole("slider", { name: "Pan", exact: true }), position.pan);
     await degreesTo(programmer.getByRole("slider", { name: "Tilt", exact: true }), position.tilt);
   }
@@ -174,7 +176,7 @@ test("a Go and a Back of a cue stack with cue timing fade the Pan and the Tilt o
 
   // Record Cue stack 1 with Record in the programmer: Cue 1 holds the Mover at full with Pan 300° and Tilt 100°. The output shows the 2 bytes of each pair.
   await program(page, FIRST);
-  await page.getByRole("region", { name: "Programmer" }).getByRole("button", { name: "Record", exact: true }).click();
+  await programmerOf(page).getByRole("button", { name: "Record", exact: true }).click();
   await useLayout(page, "Show");
   await expect(buttonOf(page, "Cue stack 1")).toHaveAttribute("aria-pressed", "true");
   await clock.advance(await framePeriod(ENGINE));
@@ -271,8 +273,9 @@ test("each of the Cue stacks 2 to 8 has a Cue 1 with the Mover in green and 2 cu
 
   // Record Cue stack 1 with Record in the programmer: the 4 lines of the LED Matrix in red at 100%. The output shows red on each pixel.
   await useLayout(page, "Programmer");
-  const programmer = page.getByRole("region", { name: "Programmer" });
+  const programmer = programmerOf(page);
   for (const line of LINES) await toggle(fixtureOf(page, `LED Matrix line ${line}`), true);
+  await showFader(programmer.page(), "Red");
   await full(programmer.getByRole("slider", { name: "Red", exact: true }));
   await programmer.getByRole("button", { name: "Record", exact: true }).click();
   await useLayout(page, "Show");
@@ -287,7 +290,9 @@ test("each of the Cue stacks 2 to 8 has a Cue 1 with the Mover in green and 2 cu
   for (let look = 2; look <= 8; look += 1) {
     await useLayout(page, "Programmer");
     await toggle(fixtureOf(page, "Mover"), true);
+    await showFader(programmer.page(), "Intensity");
     await full(programmer.getByRole("slider", { name: "Intensity", exact: true }));
+    await showFader(programmer.page(), "Green");
     await full(programmer.getByRole("slider", { name: "Green", exact: true }));
     await programmer.getByRole("button", { name: "Record", exact: true }).click();
     await useLayout(page, "Show");

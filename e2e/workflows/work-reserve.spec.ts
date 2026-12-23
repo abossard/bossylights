@@ -8,7 +8,7 @@ import { expectFade, expectNoDroppedFrames, frameAfter } from "../checks";
 import { recordCommands, sentBy } from "../commands";
 import { playAgain, playing } from "../cue-stacks";
 import { changes, expectShown, type Lit } from "../delta";
-import { barControls, inLayout, useLayout } from "../layout";
+import { barControls, inLayout, programmerOf, showAttribute, showFader, useLayout } from "../layout";
 import { afterEmitted, afterFile } from "../settled";
 
 const OUTPUT = 1;
@@ -278,7 +278,7 @@ test("record 14 cue stacks of the full rig and start them in Execute until the e
   // Select each fixture of the garage rig and store the group Rig. Set the full rig to full intensity and Green 100%, and store the colour palette Wash.
   // Press Wash: Cue 1 refers to the palette. Record: Cue stack 1 starts, and the programmer releases the values and clears the selection (A 17).
   await useLayout(page, "Programmer");
-  const programmer = page.getByRole("region", { name: "Programmer" });
+  const programmer = programmerOf(page);
   const slider = (name: string) => programmer.getByRole("slider", { name, exact: true });
   const fixtures = programmer.getByRole("group", { name: "Fixtures", exact: true }).getByRole("button");
   const count = await fixtures.count();
@@ -287,8 +287,11 @@ test("record 14 cue stacks of the full rig and start them in Execute until the e
   await programmer.getByRole("button", { name: "Store group", exact: true }).click();
   const rig = programmer.getByRole("group", { name: "Groups", exact: true }).getByRole("button", { name: RIG, exact: true });
   await expect(rig).toHaveCount(1);
+  await showFader(page, "Intensity");
   await full(slider("Intensity"));
+  await showFader(page, "Green");
   await full(slider("Green"));
+  await showAttribute(page, "Palettes");
   await programmer.getByLabel("Palette name", { exact: true }).fill(WASH);
   await programmer.getByRole("button", { name: "Store colour palette", exact: true }).click();
   const wash = programmer.getByRole("group", { name: "Colour palettes", exact: true }).getByRole("button", { name: WASH, exact: true });
@@ -300,8 +303,10 @@ test("record 14 cue stacks of the full rig and start them in Execute until the e
     await useLayout(page, "Programmer");
     if (look > 1) {
       await toggle(rig, true);
+      await showFader(page, "Intensity");
       await full(slider("Intensity"));
     }
+    await showAttribute(page, "Palettes");
     await wash.click();
     await programmer.getByRole("button", { name: "Record", exact: true }).click();
     await execute(page);
@@ -344,9 +349,12 @@ test("record 14 cue stacks of the full rig and start them in Execute until the e
   // The cue stacks that play have no more room. The programmer still sets the full rig: Red 100%, 50% intensity, pan 540° and tilt 190°. The engine refuses no command.
   await useLayout(page, "Programmer");
   await toggle(rig, true);
+  await showFader(page, "Red");
   await pressOn(page, answers, slider("Red"), "End", 100);
+  await showFader(page, "Intensity");
   await pressOn(page, answers, slider("Intensity"), "End", 100);
   for (let percent = 90; percent >= 50; percent -= 10) await pressOn(page, answers, slider("Intensity"), "PageDown", percent);
+  await showFader(page, "Pan");
   await pressOn(page, answers, slider("Pan"), "End", 540);
   await pressOn(page, answers, slider("Tilt"), "End", 190);
   await expect(programmer.getByRole("alert")).toHaveCount(0);
@@ -354,7 +362,7 @@ test("record 14 cue stacks of the full rig and start them in Execute until the e
 
   // Store the colour palette Wash again: it takes the red of the programmer. The engine changes the running cue stacks that refer to it and refuses nothing.
   // The programmer has priority, so the output does not change.
-  await useLayout(page, "Programmer");
+  await showAttribute(page, "Palettes");
   await programmer.getByLabel("Palette name", { exact: true }).fill(WASH);
   await taken(page, answers, () => programmer.getByRole("button", { name: "Store colour palette", exact: true }).click());
   await expect(programmer.getByRole("alert")).toHaveCount(0);
@@ -372,8 +380,11 @@ test("record 14 cue stacks of the full rig and start them in Execute until the e
   for (let record = 1; record <= RECORDS; record += 1) {
     await useLayout(page, "Programmer");
     if ((await rig.getAttribute("aria-pressed")) !== "true") await toggle(rig, true);
+    await showFader(page, "Intensity");
     await pressOn(page, answers, slider("Intensity"), "End", 100);
+    await showFader(page, "Blue");
     await pressOn(page, answers, slider("Blue"), "End", 100);
+    await showFader(page, "Pan");
     await pressOn(page, answers, slider("Pan"), "Home", 0);
     for (const value of BEAM) expect(await send(ENGINE, { SetProperty: { target: { Group: { group: RIG } }, value } }), `${JSON.stringify(value)} before Record ${record}`).toMatchObject({ Grabbed: {} });
     await expect(programmer.getByRole("alert")).toHaveCount(0);
@@ -390,9 +401,12 @@ test("record 14 cue stacks of the full rig and start them in Execute until the e
   // The engine refuses no command, and the gobos of the new cue stacks stay. Release in the bar: the new cue stacks get control again.
   await useLayout(page, "Programmer");
   await toggle(rig, true);
+  await showFader(page, "Red");
   await pressOn(page, answers, slider("Red"), "End", 100);
+  await showFader(page, "Intensity");
   await pressOn(page, answers, slider("Intensity"), "End", 100);
   for (let percent = 90; percent >= 50; percent -= 10) await pressOn(page, answers, slider("Intensity"), "PageDown", percent);
+  await showFader(page, "Pan");
   await pressOn(page, answers, slider("Pan"), "End", 540);
   await pressOn(page, answers, slider("Tilt"), "End", 190);
   await expect(programmer.getByRole("alert")).toHaveCount(0);

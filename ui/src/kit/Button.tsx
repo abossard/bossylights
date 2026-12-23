@@ -1,4 +1,4 @@
-import { createUniqueId, For, Show } from "solid-js";
+import { createUniqueId, For, Show, type JSX } from "solid-js";
 import { lampOf, lineUnder, offSays, ownStyle, type Colour, type OwnColour, type Pressable, type Signal, type ToggleState } from "./common.ts";
 import { heldPointer } from "./holding.ts";
 
@@ -31,6 +31,8 @@ interface Shared extends Pressable {
   holds?: readonly string[];
   /** What a screen reader hears, where the words on it are not enough. */
   says?: string;
+  /** A picture before the label. */
+  before?: JSX.Element;
   /** What plays fires on the way down. Everything else fires on the way up, so sliding off cancels. */
   fires?: "down" | "up";
   /**
@@ -160,6 +162,7 @@ export function Button(props: ButtonProps) {
       <Show when={mark() === "chevron"}>
         <i class="k-chevron" aria-hidden="true" />
       </Show>
+      {props.before}
       <span class="k-btn-text">
         <span class="k-label">{props.glyph ?? props.label}</span>
         <Show when={lineUnder(props.off, props.sub ?? word())}>

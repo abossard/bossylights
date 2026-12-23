@@ -8,7 +8,7 @@ import { expectNoDroppedFrames } from "../checks";
 import { record, toggle } from "../cue-stacks";
 import type { DdpDevice } from "../ddp";
 import { plugWidget, type Widget } from "../widget";
-import { expectUnderFinger, isAt, pressOn, useLayout } from "../layout";
+import { expectUnderFinger, isAt, pressOn, programmerOf, showFader, useLayout } from "../layout";
 import { afterEngine, afterFile, afterFrames } from "../settled";
 
 const DIMMER = { maker: "Proel", model: "Analogue Dimmer 6Ch", mode: "1Ch Group Mode" };
@@ -181,8 +181,9 @@ test("add a DDP output, then a DMX USB Pro and a DDP device that the desk finds,
     fixture = patched[0].fixture;
 
     await useLayout(page, "Programmer");
-    const programmer = page.getByRole("region", { name: "Programmer" });
+    const programmer = programmerOf(page);
     await programmer.getByRole("button", { name: patched[0].name, exact: true }).click();
+    await showFader(programmer.page(), "Intensity");
     const intensity = programmer.getByRole("slider", { name: "Intensity" });
     await intensity.focus();
     await intensity.press("End");
@@ -294,6 +295,7 @@ test("add a DDP output, then a DMX USB Pro and a DDP device that the desk finds,
     await expect(patch.getByRole("listitem").filter({ hasText: "Pixel, Generic Pixel panel, 1 columns, 1 rows, 6/4" })).toHaveCount(1);
     await useLayout(page, "Programmer");
     await programmer.getByRole("group", { name: "Fixtures", exact: true }).getByRole("button", { name: "Pixel", exact: true }).click();
+    await showFader(programmer.page(), "Red");
     const red = programmer.getByRole("slider", { name: "Red", exact: true });
     await red.press("End");
     await expect(red).toHaveAttribute("aria-valuenow", "100");

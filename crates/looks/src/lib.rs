@@ -1396,17 +1396,25 @@ impl Looks {
     /// `patch`, the patch without it: each cue loses its entries on them and keeps its other
     /// fixtures, as the delete of a fixture in MagicQ (FR2.1). `TooManyEntries` when a cue
     /// then needs more entries than a cue has; a failed rebind names the definition that
-    /// would no longer play.
+    /// would no longer play. The channel values of a fixture that `patch` does not have go too.
     pub fn without_lights(&self, gone: LightRun, patch: &Patch) -> Result<Self, Refusal> {
-        self.pruned(patch, |cue| cue.without(gone))
+        self.pruned(patch, |cue| {
+            Some(cue.without(gone)?.without_channels(|fixture| {
+                (patch.member(engine_core::Member::Fixture { fixture })).is_err()
+            }))
+        })
     }
 
     /// The whole graph after a change of the type or the mode of the fixture `fixture`,
     /// compiled against `patch`, the patch after `before`: each cue keeps the values of the
-    /// fixture, by attribute ([`Patch::cue_from`]). `TooManyEntries` and a failed rebind as
+    /// fixture, by attribute ([`Patch::cue_from`]), and loses its channel values: a channel
+    /// number means another channel then. `TooManyEntries` and a failed rebind as
     /// [`Self::without_lights`].
     pub fn retyped(&self, fixture: u16, before: &Patch, patch: &Patch) -> Result<Self, Refusal> {
-        self.pruned(patch, |cue| patch.cue_from(before, fixture, cue))
+        self.pruned(patch, |cue| {
+            let cue = patch.cue_from(before, fixture, cue)?;
+            Some(cue.without_channels(|of| of == fixture))
+        })
     }
 
     /// The whole graph without the group entries of the removed group `group`, compiled

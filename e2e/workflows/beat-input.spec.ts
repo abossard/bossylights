@@ -12,7 +12,7 @@ import { inOptions, recordCue2 } from "../cue-stacks";
 import { breakBeat, breakBeatAt, clickAt, CLICK_GAP_MS, clickTrack, giveSamples } from "../click-track";
 import { type Clock, expect, test } from "../engine";
 import type { Frame } from "../frames";
-import { beatAfter, beatMarkOf, cellOf, expectNoBeat, expectNumberOnly, openTempo, putTapTempo, tempoControlsOf, useLayout } from "../layout";
+import { beatAfter, beatMarkOf, cellOf, expectNoBeat, expectNumberOnly, openTempo, programmerOf, putTapTempo, tempoControlsOf, useLayout } from "../layout";
 import { linkCounts } from "../load";
 import { afterEngine, afterFile, afterTransitions } from "../settled";
 import { giveOs2l, readBytes, readRecording } from "../virtualdj";
@@ -141,7 +141,7 @@ async function expectOutput(engine: string, debug: Locator, lit: Lit) {
 /** Moves the Intensity fader to `percent`: from 100% down in steps of 10%. */
 async function intensityTo(page: Page, percent: number) {
   await useLayout(page, "Programmer");
-  const intensity = page.getByRole("region", { name: "Programmer" }).getByRole("slider", { name: "Intensity" });
+  const intensity = programmerOf(page).getByRole("slider", { name: "Intensity" });
   await intensity.focus();
   await intensity.press("End");
   for (let at = 100; at > percent; at -= 10) await intensity.press("PageDown");
@@ -171,7 +171,7 @@ const named = (name: string) => new RegExp(`^${name}\\b`);
 /** In the programmer, presses the fixture button `fixture`, sets the intensity to `percent` and presses Record. Before Record the output sends `lit`. */
 async function recordCue(page: Page, engine: string, debug: Locator, fixture: string, percent: number, lit: Lit) {
   await useLayout(page, "Programmer");
-  const programmer = page.getByRole("region", { name: "Programmer" });
+  const programmer = programmerOf(page);
   const button = programmer.getByRole("group", { name: "Fixtures", exact: true }).getByRole("button", { name: fixture, exact: true });
   await toggle(button, true);
   await intensityTo(page, percent);
@@ -309,7 +309,7 @@ async function pressSwitch(desk: Desk, execute: Locator, on: boolean) {
 /** In the programmer, presses the fixture button `fixture`, types the name `name` and presses Store group. Then the selection is clear. */
 async function storeGroup(page: Page, fixture: string, name: string) {
   await useLayout(page, "Programmer");
-  const programmer = page.getByRole("region", { name: "Programmer" });
+  const programmer = programmerOf(page);
   const button = programmer.getByRole("group", { name: "Fixtures", exact: true }).getByRole("button", { name: fixture, exact: true });
   await toggle(button, true);
   await programmer.getByLabel("Group name", { exact: true }).fill(name);

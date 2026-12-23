@@ -3,7 +3,9 @@
 //! A client counts universes and addresses from 1. [`ChannelNumbers::check`] is the
 //! only way to a [`Channel`], so inside the engine every channel exists.
 
-use crate::{DimmerCurve, GrabEntry, Refusal};
+use crate::mix::Ends;
+use crate::{DimmerCurve, FadeStart, GrabEntry, MAX_LIGHTS, Refusal};
+use core::time::Duration;
 use serde::{Deserialize, Serialize, Serializer};
 
 /// Addresses in one universe.
@@ -45,12 +47,11 @@ pub struct Channel {
 }
 
 impl Channel {
-    /// The level this channel holds in `universes`.
-    pub(crate) fn level(self, universes: &mut [Levels]) -> Option<&mut u8> {
-        universes
-            .get_mut(usize::from(self.universe))?
-            .0
-            .get_mut(usize::from(self.address))
+    /// The set with only this channel, for its universe.
+    fn alone(self) -> ChannelSet {
+        let mut set = ChannelSet::NONE;
+        set.put(usize::from(self.address), true);
+        set
     }
 
     /// Where this channel is in the one channel space, counted from 0.
@@ -113,6 +114,16 @@ impl SourceTag {
             None => None,
         }
     }
+
+    /// The tag of the grab at `entry`.
+    pub const fn of_grab(entry: GrabEntry) -> Option<Self> {
+        Self::of(crate::PLAYS + entry.index())
+    }
+
+    /// Whether it names a grab: a value of the programmer.
+    fn is_grab(self) -> bool {
+        self.entry().is_some_and(|entry| entry >= crate::PLAYS)
+    }
 }
 
 /// A coarse byte and its fine byte: one 16-bit value, counted from 0 over the space.
@@ -132,6 +143,12 @@ impl Pair {
             fine: coarse + 1,
         }
     }
+}
+
+/// The light, an index, whose intensity the Mixer holds at the coarse channel `at`
+/// ([`Pair::intensity`]).
+fn light_at(at: usize) -> Option<usize> {
+    at.checked_sub(CHANNELS).map(|at| at / 2)
 }
 
 /// Where an offer goes: one channel, or a coarse and fine pair as one 16-bit word.
@@ -160,18 +177,26 @@ impl Field {
         self.channels().0.is_some_and(|at| at >= CHANNELS)
     }
 
-    /// Whether its channel, the coarse channel of a pair, is in `sets`, one set for each
-    /// universe. After this it is not in them.
-    pub fn take_from(self, sets: &mut [ChannelSet]) -> bool {
-        let Some(at) = self.channels().0 else {
-            return false;
-        };
-        let Some(set) = sets.get_mut(at / ADDRESSES) else {
-            return false;
-        };
-        let had = set.has(at % ADDRESSES);
-        set.put(at % ADDRESSES, false);
-        had
+    /// Takes its channels, both channels of a pair, from `sets`, one set for each universe.
+    pub fn take_from(self, sets: &mut [ChannelSet]) {
+        let (coarse, fine) = self.channels();
+        for at in [coarse, fine].into_iter().flatten() {
+            if let Some(set) = sets.get_mut(at / ADDRESSES) {
+                set.put(at % ADDRESSES, false);
+            }
+        }
+    }
+
+    /// The word of `part`, which is this field or one channel of its pair, when this field has
+    /// `word`. A byte takes the high byte of its word.
+    pub fn part(self, part: Field, word: u16) -> u16 {
+        match (self, part) {
+            (Field::Word(pair), Field::Byte(at)) => {
+                let [high, low] = word.to_be_bytes();
+                u16::from_be_bytes([if at == pair.fine { low } else { high }; 2])
+            }
+            _ => word,
+        }
     }
 }
 
@@ -180,16 +205,18 @@ impl Field {
 /// channel in that frame after the offers of the plays, before the intensity of a light
 /// scales its colour ([`Dimmed`]), limits, raw holds and modifiers. The rows after the
 /// universes hold the intensities of the lights that no dimmer carries. The next cue of the
-/// play fades from there.
+/// play fades from there. `direct` is as in [`Channels::direct`].
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct AtPress {
     controlled: [ChannelSet; ROWS],
+    direct: [ChannelSet; MAX_UNIVERSES as usize],
     values: [Levels; ROWS],
 }
 
 impl AtPress {
     pub const NONE: Self = Self {
         controlled: [ChannelSet::NONE; ROWS],
+        direct: [ChannelSet::NONE; MAX_UNIVERSES as usize],
         values: [Levels::ZERO; ROWS],
     };
 
@@ -210,6 +237,7 @@ impl AtPress {
         for (row, mixed) in self.values.iter_mut().zip(mixed) {
             *row = *mixed;
         }
+        self.direct = channels.direct;
     }
 
     /// The channels that the play had control of, one set for each universe.
@@ -227,32 +255,32 @@ impl AtPress {
         }
         let before = self.clone();
         for (from, _) in channel_pairs(moves.clone()) {
-            self.put(from, (false, 0));
+            self.put(from, (false, false, 0));
         }
         for (from, to) in channel_pairs(moves) {
             self.put(to, before.get(from));
         }
     }
 
-    /// Whether the play had control of channel `at` (counted from 0 over the space), and its
-    /// value at the press.
-    fn get(&self, at: usize) -> (bool, u8) {
-        let controlled = self
-            .controlled
-            .get(at / ADDRESSES)
-            .is_some_and(|set| set.has(at % ADDRESSES));
+    /// Whether the play had control of channel `at` (counted from 0 over the space), whether it
+    /// had a value at the output ([`Channels::direct`]), and its value at the press.
+    fn get(&self, at: usize) -> (bool, bool, u8) {
+        let (controlled, direct) = (has(&self.controlled, at), has(&self.direct, at));
         let value = self
             .values
             .get(at / ADDRESSES)
             .and_then(|row| row.0.get(at % ADDRESSES))
             .copied()
             .unwrap_or(0);
-        (controlled, value)
+        (controlled, direct, value)
     }
 
-    fn put(&mut self, at: usize, (controlled, value): (bool, u8)) {
+    fn put(&mut self, at: usize, (controlled, direct, value): (bool, bool, u8)) {
         if let Some(set) = self.controlled.get_mut(at / ADDRESSES) {
             set.put(at % ADDRESSES, controlled);
+        }
+        if let Some(set) = self.direct.get_mut(at / ADDRESSES) {
+            set.put(at % ADDRESSES, direct);
         }
         if let Some(slot) = self
             .values
@@ -268,11 +296,7 @@ impl AtPress {
     pub fn word(&self, field: Field) -> Option<u16> {
         let (coarse, fine) = field.channels();
         let coarse = coarse?;
-        if !self
-            .controlled
-            .get(coarse / ADDRESSES)?
-            .has(coarse % ADDRESSES)
-        {
+        if !has(&self.controlled, coarse) {
             return None;
         }
         let at = |at: usize| {
@@ -286,6 +310,22 @@ impl AtPress {
             Field::Word(_) => Some(u16::from_be_bytes([at(coarse)?, at(fine?)?])),
         }
     }
+
+    /// Where the Fade in of the next cue of the play starts on `field`: the value at the press
+    /// when the play had control of its channel, else the value below.
+    pub fn start(&self, field: Field) -> FadeStart {
+        let direct = field.channels().0.is_some_and(|at| has(&self.direct, at));
+        match self.word(field) {
+            Some(word) if direct => FadeStart::OutputDirect(word),
+            Some(word) => FadeStart::Output(word),
+            None => FadeStart::Below,
+        }
+    }
+}
+
+/// Whether the channel `at`, counted from 0 over the space, is in `sets`, one set for each row.
+fn has(sets: &[ChannelSet], at: usize) -> bool {
+    (sets.get(at / ADDRESSES)).is_some_and(|set| set.has(at % ADDRESSES))
 }
 
 /// The channels of each moved field, from its old channel to its new channel: the coarse
@@ -566,9 +606,19 @@ pub struct Channels {
     /// The light (an index) of a colour channel that its intensity scales ([`Dimmed`]),
     /// else [`NO_LIGHT`].
     pub(crate) light: [u16; CHANNELS],
+    /// The dimmer curve and the maximum intensity, in percent, of the fixture of each light with
+    /// such a colour channel.
+    dimming: [(DimmerCurve, u8); MAX_LIGHTS as usize],
     /// The level of the play that holds such a colour channel in this frame, and the level
     /// of its item: they scale the colour of a light with no intensity.
     levels: [[u8; 2]; CHANNELS],
+    /// The fade of the intensity of each light that no dimmer carries, of the play that holds
+    /// this intensity in this frame.
+    fades: [Ends<Option<u16>>; MAX_LIGHTS as usize],
+    /// The channels that a play holds in this frame with a channel value of its cue, or in a
+    /// fade of a colour from or to one (PROGRAMMER-CHANNELS). Such a channel has its value at
+    /// the output: the intensity of a cue does not scale it.
+    direct: [ChannelSet; MAX_UNIVERSES as usize],
     /// The channels a raw hold set in the last frame: the next frame starts them at rest.
     raw: Raw,
 }
@@ -612,7 +662,14 @@ impl Channels {
         follows: [Follows::BLACKOUT; SPACE],
         source: [SourceTag::REST; SPACE],
         light: [NO_LIGHT; CHANNELS],
+        dimming: [(DimmerCurve::Linear, 100); MAX_LIGHTS as usize],
         levels: [[u8::MAX; 2]; CHANNELS],
+        fades: [Ends {
+            below: None,
+            from: None,
+            to: None,
+        }; MAX_LIGHTS as usize],
+        direct: [ChannelSet::NONE; MAX_UNIVERSES as usize],
         raw: Raw {
             sets: [ChannelSet::NONE; MAX_UNIVERSES as usize],
             any: false,
@@ -699,6 +756,9 @@ impl Channels {
         }
         for dimmed in new {
             put(dimmed.colour, dimmed.light);
+            if let Some(dimming) = self.dimming.get_mut(usize::from(dimmed.light)) {
+                *dimming = (dimmed.curve, dimmed.maximum);
+            }
         }
     }
 
@@ -724,6 +784,69 @@ impl Channels {
         }
     }
 
+    /// The channels that a play holds with a channel value of its cue in this frame, or in a
+    /// fade of a colour from or to one, one set for each universe.
+    pub fn direct(&self) -> &[ChannelSet] {
+        &self.direct
+    }
+
+    /// Whether the channel `at` is in [`Self::direct`].
+    pub(crate) fn is_direct(&self, at: usize) -> bool {
+        has(&self.direct, at)
+    }
+
+    /// The channel `at` is in [`Self::direct`], or not.
+    pub(crate) fn hold_direct(&mut self, at: usize, direct: bool) {
+        if let Some(set) = self.direct.get_mut(at / ADDRESSES) {
+            set.put(at % ADDRESSES, direct);
+        }
+    }
+
+    /// Whether the intensity of light `light`, a light that no dimmer carries, is a value of the
+    /// programmer in this frame.
+    pub(crate) fn grabbed(&self, light: u16) -> bool {
+        self.intensity_source(light).is_some_and(SourceTag::is_grab)
+    }
+
+    /// Who set the intensity of light `light`, a light that no dimmer carries, in this frame.
+    pub(crate) fn intensity_source(&self, light: u16) -> Option<SourceTag> {
+        let (coarse, _) = Field::Word(Pair::intensity(light)).channels();
+        self.source_of(coarse?)
+    }
+
+    /// The play that holds the intensity `at` of a light that no dimmer carries fades it
+    /// between `ends`.
+    pub(crate) fn hold_fade(&mut self, at: usize, ends: Ends<Option<u16>>) {
+        if let Some(fade) = light_at(at).and_then(|light| self.fades.get_mut(light)) {
+            *fade = ends;
+        }
+    }
+
+    /// An intensity `word` at `at` is less than the intensity of the play that holds it: it
+    /// shows when that play goes.
+    pub(crate) fn under_fade(&mut self, at: usize, word: u16) {
+        if let Some(fade) = light_at(at).and_then(|light| self.fades.get_mut(light)) {
+            fade.below = fade.below.max(Some(word));
+        }
+    }
+
+    /// The intensity of light `light`, a light that no dimmer carries, at each end of a fade of
+    /// the play with the tag `by`: the ends of the fade of this intensity when that play holds
+    /// it, else the intensity in this frame. `None` where no source offers one (A 19).
+    pub(crate) fn intensity_ends(&self, light: u16, by: SourceTag) -> Ends<Option<u16>> {
+        match self.fades.get(usize::from(light)) {
+            Some(ends) if self.intensity_source(light) == Some(by) => *ends,
+            Some(_) | None => {
+                let now = self.intensity(light);
+                Ends {
+                    below: now,
+                    from: now,
+                    to: now,
+                }
+            }
+        }
+    }
+
     /// The intensity of light `light` (an index), a light that no dimmer carries
     /// ([`Pair::intensity`]), in this frame: `None` when no source offered one (A 19).
     pub fn intensity(&self, light: u16) -> Option<u16> {
@@ -740,38 +863,59 @@ impl Channels {
         offered.then(|| u16::from_be_bytes([at(coarse), at(fine)]))
     }
 
-    /// Each of `colours` scaled toward its dark by the intensity of its light, through the
-    /// dimmer curve and the maximum intensity of its fixture. A byte scales as the 16-bit
-    /// word of the byte and takes the high byte of the result: a value that the intensity
-    /// scaled before the mix gives the same byte. A light with no intensity in this frame
-    /// keeps its colour, scaled by the levels of the play that holds each colour channel,
-    /// as the level of a play scales an intensity (A 19, A 45).
-    pub(crate) fn dim_colours(&mut self, colours: &[Dimmed]) {
+    /// The levels of the play that holds the colour channel `at`: full when no play holds it.
+    pub(crate) fn levels_of(&self, at: usize) -> [u8; 2] {
+        match self.source.get(at).zip(self.levels.get(at)) {
+            Some((source, levels)) if *source != SourceTag::REST => *levels,
+            Some(_) | None => [u8::MAX; 2],
+        }
+    }
+
+    /// `value` of the colour channel `at`, or with `fine` the word of a pair, of the light
+    /// `light`, scaled toward its dark by `intensity`, through the dimmer curve and the maximum
+    /// intensity of its fixture. A byte scales as the 16-bit word of the byte and takes the high
+    /// byte of the result: a value that the intensity scaled before the mix gives the same byte.
+    /// With no intensity, `levels`, of the play that holds the channel and of its item, scale
+    /// it, as the level of a play scales an intensity (A 19, A 45).
+    pub(crate) fn lit(
+        &self,
+        light: u16,
+        (at, fine): (usize, Option<usize>),
+        value: u16,
+        (intensity, [play, item]): (Option<u16>, [u8; 2]),
+    ) -> u16 {
         let wide = |byte: u16| (byte << 8) | byte;
-        for colour in colours {
-            let (Some(at), fine) = colour.colour.channels() else {
+        let dark = word_of(&self.dark, at, fine);
+        let (curve, maximum) =
+            (self.dimming.get(usize::from(light)).copied()).unwrap_or((DimmerCurve::Linear, 100));
+        match intensity {
+            Some(intensity) => {
+                let by = intensity_scale(dimmed(intensity, curve, maximum));
+                match fine {
+                    Some(_) => scale(value, dark, true, by),
+                    None => scale(wide(value), wide(dark), true, by) >> 8,
+                }
+            }
+            None => {
+                let fades = self.flags.get(at).is_some_and(|flags| flags.fades());
+                scale(value, dark, fades, level_scale(play, item))
+            }
+        }
+    }
+
+    /// Each of `colours` scaled by the intensity of its light ([`Self::lit`]). A channel with
+    /// its value at the output ([`Self::direct`]) stays, unless the intensity is a value of the
+    /// programmer (PROGRAMMER-CHANNELS).
+    pub(crate) fn dim_colours(&mut self, colours: &[Dimmed]) {
+        for &Dimmed { light, colour, .. } in colours {
+            let (Some(at), fine) = colour.channels() else {
                 continue;
             };
-            let (value, dark) = (self.value_word(at, fine), word_of(&self.dark, at, fine));
-            let out = match self.intensity(colour.light) {
-                Some(intensity) => {
-                    let by = intensity_scale(dimmed(intensity, colour.curve, colour.maximum));
-                    match fine {
-                        Some(_) => scale(value, dark, true, by),
-                        None => scale(wide(value), wide(dark), true, by) >> 8,
-                    }
-                }
-                None => match (
-                    self.source.get(at).copied(),
-                    self.levels.get(at).copied(),
-                    self.flags.get(at).copied(),
-                ) {
-                    (Some(tag), Some([play, item]), Some(flags)) if tag != SourceTag::REST => {
-                        scale(value, dark, flags.fades(), level_scale(play, item))
-                    }
-                    _ => continue,
-                },
-            };
+            if self.is_direct(at) && !self.grabbed(light) {
+                continue;
+            }
+            let by = (self.intensity(light), self.levels_of(at));
+            let out = self.lit(light, (at, fine), self.value_word(at, fine), by);
             self.put(at, fine, out);
         }
     }
@@ -792,6 +936,7 @@ impl Channels {
     /// Every patched channel, and every channel a raw hold set last frame, back to its
     /// rest and nobody's. Every other channel is at rest already.
     pub(crate) fn reset(&mut self, patched: &[Configured]) {
+        self.direct.fill(ChannelSet::NONE);
         let held = held(&self.raw);
         let ats = patched.iter().filter_map(|c| usize::try_from(c.at).ok());
         for at in ats.chain(held) {
@@ -920,8 +1065,12 @@ impl Channels {
     }
 
     /// The value at `coarse`, or with `fine` the pair's word.
-    fn value_word(&mut self, coarse: usize, fine: Option<usize>) -> u16 {
-        let mut at = |at: usize| byte(&mut self.value, at).map_or(0, |b| *b);
+    pub(crate) fn value_word(&self, coarse: usize, fine: Option<usize>) -> u16 {
+        let at = |at: usize| {
+            (self.value.get(at / ADDRESSES))
+                .and_then(|row| row.0.get(at % ADDRESSES))
+                .map_or(0, |byte| *byte)
+        };
         match fine {
             Some(fine) => u16::from_be_bytes([at(coarse), at(fine)]),
             None => u16::from(at(coarse)),
@@ -1028,6 +1177,11 @@ impl ChannelSet {
             .is_some_and(|word| word & (1 << (address % 64)) != 0)
     }
 
+    /// The set as bits, 64 addresses in each word, lowest first.
+    pub fn words(&self) -> &[u64] {
+        &self.0
+    }
+
     /// The addresses in the set, in order.
     pub fn addresses(&self) -> impl Iterator<Item = usize> + '_ {
         (0..).zip(&self.0).flat_map(|(word, bits)| {
@@ -1040,7 +1194,17 @@ impl ChannelSet {
         })
     }
 
-    fn put(&mut self, address: usize, on: bool) {
+    /// The channels of the set in the universe `universe`, counted from 0 over the whole space,
+    /// in order.
+    pub fn channels(self, universe: u16) -> impl Iterator<Item = usize> {
+        let start = usize::from(universe) * ADDRESSES;
+        (0..ADDRESSES)
+            .filter(move |address| self.has(*address))
+            .map(move |address| start + address)
+    }
+
+    /// Puts `address` (counted from 0) in the set, or takes it out.
+    pub fn put(&mut self, address: usize, on: bool) {
         if let Some(word) = self.0.get_mut(address / 64) {
             let bit = 1 << (address % 64);
             *word = if on { *word | bit } else { *word & !bit };
@@ -1048,12 +1212,93 @@ impl ChannelSet {
     }
 }
 
-impl Channel {
-    /// Puts this channel in `sets`, or takes it out.
-    pub(crate) fn mark(self, sets: &mut [ChannelSet], on: bool) {
-        if let Some(set) = sets.get_mut(usize::from(self.universe)) {
-            set.put(usize::from(self.address), on);
+/// A change of the raw holds: the channels that a client holds over each other value.
+/// Universes, addresses and channels are counted from 0.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum RawChange {
+    /// Each channel of `set` is held at `value`. A value of the attribute Channels of the
+    /// programmer makes one of these for each universe, all in one chunk, so all its channels
+    /// change in one frame (PROGRAMMER-CHANNELS).
+    Hold {
+        universe: u16,
+        set: ChannelSet,
+        value: u8,
+    },
+    /// Each channel of `set` is held no more. A fade channel goes from its held value to the
+    /// value below in `fade`, and the others jump (M20).
+    Leave {
+        universe: u16,
+        set: ChannelSet,
+        fade: Duration,
+    },
+    /// A fixture moved: the holds of the `count` channels from `from` go to the channels from
+    /// `to`, both counted over the whole space.
+    Move { from: u32, to: u32, count: u16 },
+    /// No channel is held.
+    Clear,
+}
+
+impl RawChange {
+    /// The hold of `channel` at `value`.
+    pub(crate) fn hold(channel: Channel, value: u8) -> Self {
+        Self::Hold {
+            universe: channel.universe,
+            set: channel.alone(),
+            value,
         }
+    }
+
+    /// The end of the hold of `channel`, at once.
+    pub(crate) fn leave(channel: Channel) -> Self {
+        Self::Leave {
+            universe: channel.universe,
+            set: channel.alone(),
+            fade: Duration::ZERO,
+        }
+    }
+}
+
+/// The raw holds after `change`: `levels` are the levels of the raw channels, `holds` which of
+/// them are held, one of each for each universe. A channel that is not held is at 0. The tick
+/// and the front each have them, and this is the only place that changes them.
+pub fn hold_raw(levels: &mut [Levels], holds: &mut [ChannelSet], change: RawChange) {
+    let mut each = |universe: u16, set: ChannelSet, value: Option<u8>| {
+        for at in set.channels(universe) {
+            put_raw(levels, holds, at, value);
+        }
+    };
+    match change {
+        RawChange::Hold {
+            universe,
+            set,
+            value,
+        } => each(universe, set, Some(value)),
+        RawChange::Leave { universe, set, .. } => each(universe, set, None),
+        RawChange::Move { from, to, count } => {
+            // each channel is read before it is written, also when the old and the new channels
+            // overlap
+            let (from, to, last) = (from as usize, to as usize, usize::from(count));
+            for step in 0..last {
+                let by = if to > from { last - 1 - step } else { step };
+                let at = from + by;
+                let held = (holds.get(at / ADDRESSES)).is_some_and(|set| set.has(at % ADDRESSES));
+                let value = byte(levels, at).map(|level| *level).filter(|_| held);
+                put_raw(levels, holds, at, None);
+                put_raw(levels, holds, to + by, value);
+            }
+        }
+        RawChange::Clear => {
+            levels.fill(Levels::ZERO);
+            holds.fill(ChannelSet::NONE);
+        }
+    }
+}
+
+/// The raw channel `at`, counted from 0 over the space, is held at `value`, or not held.
+fn put_raw(levels: &mut [Levels], holds: &mut [ChannelSet], at: usize, value: Option<u8>) {
+    if let (Some(level), Some(set)) = (byte(levels, at), holds.get_mut(at / ADDRESSES)) {
+        *level = value.unwrap_or(0);
+        set.put(at % ADDRESSES, value.is_some());
     }
 }
 

@@ -12,9 +12,9 @@ use core::mem::{size_of, size_of_val};
 use core::time::Duration;
 use engine_core::{
     ADDRESSES, AtPress, Binding, CHASES, CUE_STARTS, ChannelSet, ChaseOrder, ChasePlace, Cue,
-    CueEntry, CueGroupEntry, CueSteps, Elapsed, Fade, FadeStart, Field, Light, LightNumber, Lights,
-    Node, Program, Progress, Refusal, Sampled, Since, Speed, StackTiming, StepRow, Swatches,
-    TimeUnit, Use, next_cue,
+    CueChannels, CueEntry, CueGroupEntry, CueSteps, CueWord, Elapsed, Fade, FadeStart, Field,
+    Light, LightNumber, Lights, Node, Pair, Program, Progress, Refusal, Sampled, Since, Speed,
+    StackTiming, StepRow, Swatches, TimeUnit, Use, next_cue,
 };
 use rig::{LightFields, Patch, Targets, WaveBinding, Words};
 
@@ -97,8 +97,12 @@ impl Times {
 pub(crate) struct Leaf {
     entries: Box<[CueEntry]>,
     groups: Box<[CueGroupEntry]>,
+    channels: Box<[CueChannels]>,
     times: Times,
     pub words: Words,
+    /// Each channel, counted from 0 over the space, that a channel value of the cue holds, in
+    /// order, with its value (PROGRAMMER-CHANNELS). A Move of a fixture gives a new plan.
+    direct: Box<[(u32, u8)]>,
 }
 
 impl Leaf {
@@ -109,16 +113,91 @@ impl Leaf {
         Ok(Self {
             entries: cue.as_slice().into(),
             groups: cue.groups().into(),
+            channels: cue.channels().into(),
             times: Times::of(cue),
             words: patch.bind_cue(cue)?,
+            direct: patch.bind_channels(cue)?.into(),
         })
+    }
+
+    /// The word of the channel value on the channel `at`: a byte takes its high byte.
+    fn direct_at(&self, at: u32) -> Option<u16> {
+        let place = (self.direct.binary_search_by_key(&at, |(at, _)| *at)).ok()?;
+        let (_, value) = self.direct.get(place)?;
+        Some(u16::from_be_bytes([*value; 2]))
+    }
+
+    /// The parts of `field` that no channel value of the cue holds, because a channel value has
+    /// priority over the other values of its cue (PROGRAMMER-CHANNELS): the field, or the other
+    /// channel of its pair.
+    fn free(&self, field: Field) -> impl Iterator<Item = Field> + '_ {
+        let free = |at: u32| self.direct_at(at).is_none();
+        let parts = match field {
+            Field::Word(Pair { coarse, fine }) if !(free(coarse) && free(fine)) => {
+                [coarse, fine].map(|at| free(at).then_some(Field::Byte(at)))
+            }
+            Field::Byte(at) if !free(at) => [None; 2],
+            Field::Byte(_) | Field::Word(_) => [Some(field), None],
+        };
+        parts.into_iter().flatten()
+    }
+
+    /// What the cue gives the channel `at`: its channel value, else the word of an attribute on
+    /// the field that has the channel.
+    fn channel_at(&self, at: u32, targets: Targets<'_>) -> Option<CueWord> {
+        if let Some(word) = self.direct_at(at) {
+            return Some(CueWord::Channel { word });
+        }
+        let (field, light, place) = targets.owner(at)?;
+        let (fields, _) = targets.of(light);
+        let intensity = (fields.first())
+            .filter(|field| field.is_intensity())
+            .and_then(|_| self.words.word(light, 0));
+        let word = field.part(Field::Byte(at), self.words.word(light, place)?);
+        Some(CueWord::Attribute { word, intensity })
+    }
+
+    /// What the cue gives `field`: on a pair, the word of its two channels in the form of the
+    /// coarse channel.
+    fn word_at(&self, field: Field, targets: Targets<'_>) -> Option<CueWord> {
+        let Pair { coarse, fine } = match field {
+            Field::Byte(at) => return self.channel_at(at, targets),
+            Field::Word(pair) => pair,
+        };
+        let low = (self.channel_at(fine, targets)).map_or(0, |low| low.word() & 0xff);
+        let paired = |word: u16| (word & 0xff00) | low;
+        Some(match self.channel_at(coarse, targets)? {
+            CueWord::Attribute { word, intensity } => CueWord::Attribute {
+                word: paired(word),
+                intensity,
+            },
+            CueWord::Channel { word } => CueWord::Channel { word: paired(word) },
+        })
+    }
+
+    /// The visits of a sample: its lights and its channel values.
+    fn visits(&self) -> usize {
+        self.words.lights().saturating_add(self.direct.len())
+    }
+
+    /// What its words and its channel values keep in memory.
+    fn bytes(&self) -> usize {
+        self.words.bytes() + size_of_val(self.direct.as_ref()) + size_of_val(self.channels.as_ref())
     }
 
     fn matches(&self, patch: &Patch) -> bool {
         Cue::new(&self.entries)
             .and_then(|cue| cue.with_groups(&self.groups))
-            .and_then(|cue| patch.bind_cue(&cue).ok())
-            .is_some_and(|now| now == self.words)
+            .and_then(|cue| cue.with_channels(&self.channels))
+            .and_then(|cue| {
+                patch
+                    .bind_cue(&cue)
+                    .ok()
+                    .zip(patch.bind_channels(&cue).ok())
+            })
+            .is_some_and(|(words, direct)| {
+                words == self.words && direct.as_slice() == self.direct.as_ref()
+            })
     }
 }
 
@@ -446,7 +525,7 @@ impl Stack {
                 }
             };
             let bytes = match &item {
-                Item::Own(leaf) => leaf.words.bytes(),
+                Item::Own(leaf) => leaf.bytes(),
                 Item::Refers { .. } => 0,
             };
             *room = room
@@ -504,9 +583,7 @@ impl Stack {
             Timing::Song(times) => size_of_val(times.as_ref()),
             Timing::Chase | Timing::Cue => 0,
         };
-        size_of_val(self.steps.as_ref())
-            + times
-            + self.leaves().map(|leaf| leaf.words.bytes()).sum::<usize>()
+        size_of_val(self.steps.as_ref()) + times + self.leaves().map(Leaf::bytes).sum::<usize>()
     }
 
     /// The time of one round: the end of its last step.
@@ -1023,6 +1100,43 @@ impl Cues {
             .map(|(leaf, _)| leaf)
     }
 
+    /// The leaf whose values the cue stack `look` of the plan offers `since` its start with
+    /// `steps`, where they fade in from, and how far this Fade in is.
+    fn leaf(
+        &self,
+        look: Option<u16>,
+        steps: &CueSteps,
+        since: Since,
+    ) -> Option<(&Leaf, Before<'_>, Progress)> {
+        let Now {
+            row,
+            before,
+            fade_in,
+            from_output,
+            unit,
+            start,
+            span,
+        } = self.now(look, steps, since)?;
+        let item = row.stack.cues.get(row.cue)?;
+        let (leaf, later) = self.shows(item, span, span.covers(fade_in, unit), steps)?;
+        let (before, fade_in) = match (later, from_output) {
+            (Later::Output(fade_in), _) => (Before::Output { lets_go: false }, fade_in),
+            (Later::Cue(earlier, fade_in), _) => (Before::Leaf(earlier), fade_in),
+            (Later::None, Some(from)) => {
+                let lets_go = self.top.timing == Timing::Cue;
+                (Before::Output { lets_go }, from.fade_in)
+            }
+            (Later::None, None) => {
+                let earlier = before
+                    .filter(|_| fade_in.elapsed < fade_in.time)
+                    .and_then(|at| row.stack.cues.get(at))
+                    .and_then(|item| self.last(item, (start, span.start), unit, steps));
+                (Before::Leaf(earlier), fade_in)
+            }
+        };
+        Some((leaf, before, fade_in))
+    }
+
     /// The start of the cue that shows and of the cue before it, `since` the start of the play
     /// of the cue stack `look` with `steps`, for the first levels of reference
     /// ([`CueSteps::starts`]).
@@ -1067,8 +1181,51 @@ impl Cues {
     }
 }
 
+/// Where the values of the leaf that shows fade in from.
+enum Before<'a> {
+    /// The values of this leaf, the one of the cue before it, else the value below (A 50).
+    Leaf(Option<&'a Leaf>),
+    /// The output at the last press on Go or Back (A 55), or at a change of the cues
+    /// ([`FromOutput`]). `lets_go`: each other channel that the cue stack had control of then
+    /// goes to the value below.
+    Output { lets_go: bool },
+}
+
+impl Before<'_> {
+    /// Where the Fade in of `field` starts, in a plan with channel values.
+    fn start(&self, field: Field, pressed: &AtPress, targets: Targets<'_>) -> FadeStart {
+        match self {
+            Before::Leaf(earlier) => earlier
+                .and_then(|earlier| earlier.word_at(field, targets))
+                .map_or(FadeStart::Below, FadeStart::Cue),
+            Before::Output { .. } => pressed.start(field),
+        }
+    }
+}
+
+/// A Fade in from `from`, as far as `fade_in` is, with no Fade out. With `at_once` there is no
+/// Fade in from the value below.
+fn fades_in(from: FadeStart, fade_in: Progress, at_once: bool) -> Fade {
+    Fade {
+        from,
+        to_below: false,
+        fade_in: match from {
+            FadeStart::Below if at_once => Progress {
+                time: Duration::ZERO,
+                ..fade_in
+            },
+            FadeStart::Below
+            | FadeStart::Cue(_)
+            | FadeStart::Output(_)
+            | FadeStart::OutputDirect(_) => fade_in,
+        },
+        fade_out: None,
+    }
+}
+
 /// Each word of `leaf` on its field through `targets`, and where its Fade in starts: the word
-/// of `earlier` on the same field, else the value below (A 50).
+/// of `earlier` on the same field, else the value below (A 50). For a plan with no channel
+/// value: it finds each word of `earlier` with no search for its channel.
 fn offer_after(
     leaf: &Leaf,
     earlier: Option<&Leaf>,
@@ -1079,12 +1236,39 @@ fn offer_after(
         Some(earlier) => leaf
             .words
             .offer_from(&earlier.words, targets, |field, word, from| {
-                emit(field, word, from.map_or(FadeStart::Below, FadeStart::Cue));
+                let cued = |word| {
+                    FadeStart::Cue(CueWord::Attribute {
+                        word,
+                        intensity: None,
+                    })
+                };
+                emit(field, word, from.map_or(FadeStart::Below, cued));
             }),
         None => leaf
             .words
             .offer(targets, |field, word| emit(field, word, FadeStart::Below)),
     }
+}
+
+/// The field of each channel in `sets`, one set for each universe: a pair once, and one channel of
+/// a pair when the other channel is not in `sets`. A channel that no field has is one that a
+/// channel value held.
+fn left<'a>(sets: &'a [ChannelSet], targets: Targets<'a>) -> impl Iterator<Item = Field> + 'a {
+    let has = |at: u32| {
+        let at = usize::try_from(at).unwrap_or(usize::MAX);
+        (sets.get(at / ADDRESSES)).is_some_and(|set| set.has(at % ADDRESSES))
+    };
+    let all = (0..).zip(sets).flat_map(|(universe, set)| {
+        (set.addresses())
+            .filter_map(move |address| u32::try_from(universe * ADDRESSES + address).ok())
+    });
+    all.filter_map(move |at| match targets.owner(at) {
+        Some((field @ Field::Word(Pair { coarse, fine }), ..)) if has(coarse) && has(fine) => {
+            (at == coarse).then_some(field)
+        }
+        Some((field @ Field::Byte(_), ..)) => Some(field),
+        Some((Field::Word(_), ..)) | None => Some(Field::Byte(at)),
+    })
 }
 
 /// The cue of each step of one round of a cue stack with `cues` cues in `order` (A 52).
@@ -1159,11 +1343,7 @@ impl PlanKind {
                         .iter()
                         .map(|target| size_of_val(target.bindings.as_ref()))
                         .sum::<usize>()
-                    + timed
-                        .leaves
-                        .iter()
-                        .map(|leaf| leaf.words.bytes())
-                        .sum::<usize>()
+                    + timed.leaves.iter().map(Leaf::bytes).sum::<usize>()
             }
         }
     }
@@ -1177,9 +1357,17 @@ pub struct Plan {
     kind: PlanKind,
     work: usize,
     bytes: usize,
+    /// Whether a cue of the plan holds a channel value (PROGRAMMER-CHANNELS).
+    direct: bool,
 }
 
 impl Plan {
+    /// Whether a cue of the plan holds a channel value: then the Mixer needs the intensities of
+    /// all plays before their other values ([`engine_core::Offers::channel`]).
+    pub const fn has_channels(&self) -> bool {
+        self.direct
+    }
+
     pub(crate) fn content_room(room: usize) -> Result<usize, Refusal> {
         room.checked_sub(size_of::<Self>())
             .ok_or(Refusal::WorkLimit)
@@ -1240,12 +1428,8 @@ impl Plan {
 
     /// The plan of `cues`, when its storage fits `room`.
     fn of_cues(look: Option<u16>, cues: Cues, room: usize) -> Result<Self, Refusal> {
-        let most = cues
-            .leaves()
-            .map(|leaf| leaf.words.lights())
-            .max()
-            .unwrap_or(0);
-        let lights = match cues.top.timing {
+        let most = cues.leaves().map(Leaf::visits).max().unwrap_or(0);
+        let visits = match cues.top.timing {
             Timing::Chase | Timing::Song(_) => most,
             // in the Fade in after a Go or Back, the new cue and the channels that the cue
             // stack had control of at the press (A 55): a Go in a Fade in keeps the channels
@@ -1253,14 +1437,14 @@ impl Plan {
             // cue stack once
             Timing::Cue => cues
                 .leaves()
-                .map(|leaf| leaf.words.lights())
+                .map(Leaf::visits)
                 .fold(most, usize::saturating_add),
         };
         let kind = PlanKind::Cues(cues);
         if kind.storage() > room {
             return Err(Refusal::WorkLimit);
         }
-        Ok(Self::new(look, kind, sample_work(lights, 1)?))
+        Ok(Self::new(look, kind, sample_work(visits, 1)?))
     }
 
     /// A timed plan whose storage fits `room`: the words are known only once built.
@@ -1279,11 +1463,13 @@ impl Plan {
 
     fn new(look: Option<u16>, kind: PlanKind, work: usize) -> Self {
         let bytes = size_of::<Self>() + kind.storage();
+        let direct = matches!(&kind, PlanKind::Cues(cues) if cues.leaves().any(|leaf| !leaf.direct.is_empty()));
         Self {
             look,
             kind,
             work,
             bytes,
+            direct,
         }
     }
 
@@ -1566,83 +1752,52 @@ impl Plan {
         match &self.kind {
             PlanKind::Cues(cues) => {
                 let steps = steps.into();
-                let Some(Now {
-                    row,
-                    before,
-                    fade_in,
-                    from_output,
-                    unit,
-                    start,
-                    span,
-                }) = cues.now(self.look, &steps, since)
-                else {
+                let Some((leaf, before, fade_in)) = cues.leaf(self.look, &steps, since) else {
                     return false;
                 };
-                let Some((leaf, later)) =
-                    row.stack.cues.get(row.cue).and_then(|item| {
-                        cues.shows(item, span, span.covers(fade_in, unit), &steps)
-                    })
-                else {
-                    return false;
-                };
-                let fade = |from: FadeStart, fade_in: Progress| Fade {
-                    from,
-                    to_below: false,
-                    fade_in: match from {
-                        FadeStart::Below if at_once => Progress {
-                            time: Duration::ZERO,
-                            ..fade_in
-                        },
-                        FadeStart::Below | FadeStart::Cue(_) | FadeStart::Output(_) => fade_in,
-                    },
-                    fade_out: None,
-                };
-                let (from_output, lets_go) = match later {
-                    Later::Output(progress) => (Some(progress), false),
-                    Later::Cue(..) => (None, false),
-                    Later::None => (
-                        from_output.map(|from| from.fade_in),
-                        cues.top.timing == Timing::Cue,
-                    ),
-                };
-                if let Later::Cue(earlier, progress) = later {
+                if let Before::Leaf(earlier) = before
+                    && !self.direct
+                {
                     offer_after(leaf, earlier, targets, |field, word, from| {
-                        each(field, word, fade(from, progress));
+                        each(field, word, fades_in(from, fade_in, at_once));
                     });
-                } else if let Some(fade_in) = from_output {
+                    return offered;
+                }
+                // the channels that the play had at the press and that its cue does not hold go
+                // to the value below
+                let leaves = matches!(before, Before::Output { lets_go: true })
+                    && fade_in.elapsed < fade_in.time
+                    && !at_once;
+                if leaves {
                     for (set, controlled) in unclaimed.iter_mut().zip(pressed.controlled()) {
                         *set = *controlled;
                     }
-                    leaf.words.offer(targets, |field, word| {
+                }
+                leaf.words.offer(targets, |field, word| {
+                    if leaves {
                         field.take_from(unclaimed);
-                        let from = pressed
-                            .word(field)
-                            .map_or(FadeStart::Below, FadeStart::Output);
-                        each(field, word, fade(from, fade_in));
-                    });
-                    if lets_go && fade_in.elapsed < fade_in.time && !at_once {
-                        let left = (0..).zip(&*unclaimed).flat_map(|(universe, set)| {
-                            set.addresses()
-                                .map(move |address| universe * ADDRESSES + address)
-                        });
-                        for field in left.filter_map(|at| targets.at(u32::try_from(at).ok()?)) {
-                            if let Some(word) = pressed.word(field) {
-                                let to_below = Fade {
-                                    to_below: true,
-                                    ..fade(FadeStart::Output(word), fade_in)
-                                };
-                                each(field, word, to_below);
-                            }
+                    }
+                    for part in leaf.free(field) {
+                        let from = before.start(part, pressed, targets);
+                        let word = field.part(part, word);
+                        each(part, word, fades_in(from, fade_in, at_once));
+                    }
+                });
+                if leaves {
+                    for (at, _) in &leaf.direct {
+                        Field::Byte(*at).take_from(unclaimed);
+                    }
+                    for field in left(unclaimed, targets) {
+                        if let Some(word) = pressed.word(field) {
+                            let fade = Fade {
+                                to_below: true,
+                                ..fades_in(pressed.start(field), fade_in, at_once)
+                            };
+                            each(field, word, fade);
                         }
                     }
-                } else {
-                    let earlier = before
-                        .and_then(|at| row.stack.cues.get(at))
-                        .and_then(|item| cues.last(item, (start, span.start), unit, &steps));
-                    offer_after(leaf, earlier, targets, |field, word, from| {
-                        each(field, word, fade(from, fade_in));
-                    });
                 }
+                offered |= !leaf.direct.is_empty();
             }
             PlanKind::Timed(timed) => {
                 let fade = Fade {
@@ -1674,5 +1829,31 @@ impl Plan {
             }
         }
         offered
+    }
+
+    /// Each channel value that the plan offers at the moment that [`Self::offer`] says: `emit`
+    /// takes its channel, counted from 0 over the space, the value, and how far its fade is, as
+    /// `offer` gives it. A channel has one of the two: `offer` gives no word on a channel with a
+    /// channel value of the same cue (PROGRAMMER-CHANNELS). A timed plan has none.
+    pub fn offer_channels(
+        &self,
+        (since, at_once): (impl Into<Since>, bool),
+        (steps, pressed, targets): (impl Into<CueSteps>, &AtPress, Targets<'_>),
+        mut emit: impl FnMut(u32, u8, Fade),
+    ) {
+        let PlanKind::Cues(cues) = &self.kind else {
+            return;
+        };
+        if !self.direct {
+            return;
+        }
+        let Some((leaf, before, fade_in)) = cues.leaf(self.look, &steps.into(), since.into())
+        else {
+            return;
+        };
+        for &(at, value) in &leaf.direct {
+            let from = before.start(Field::Byte(at), pressed, targets);
+            emit(at, value, fades_in(from, fade_in, at_once));
+        }
     }
 }

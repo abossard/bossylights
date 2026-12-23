@@ -3,11 +3,14 @@
 //! option Touched fixtures or Full output). A sequence lock of atomics: the tick never
 //! waits, and the front reads again while the tick writes.
 
-use engine_core::{ADDRESSES, CHANNELS, Field, Levels, LightNumber, MAX_LIGHTS};
+use engine_core::{ADDRESSES, CHANNELS, ChannelSet, Field, Levels, LightNumber, MAX_LIGHTS};
 use std::sync::atomic::{AtomicU32, AtomicU64, Ordering, fence};
 
 /// Bytes in one word of [`BeforeMasters::channels`].
 const BYTES: usize = 8;
+
+/// Channels in one word of [`BeforeMasters::direct`].
+const BITS: usize = 64;
 
 /// The values that the Mixer decided before the modifiers, as the tick writes them.
 pub(crate) struct BeforeMasters {
@@ -16,6 +19,9 @@ pub(crate) struct BeforeMasters {
     /// The byte of each channel after the offers, before limits, raw holds and modifiers,
     /// 8 in each word, universe by universe.
     channels: Box<[AtomicU64]>,
+    /// Which channels a play holds with a channel value of its cue, 64 in each word, universe by
+    /// universe (PROGRAMMER-CHANNELS).
+    direct: Box<[AtomicU64]>,
     /// The intensity of each light that no dimmer carries, by light index: 0 when no source
     /// offered one, else `OFFERED` with the word.
     intensities: Box<[AtomicU32]>,
@@ -27,6 +33,7 @@ const OFFERED: u32 = 1 << 16;
 /// What the front read: the bytes of each channel and the intensity of each light.
 pub(crate) struct Before {
     rows: Vec<Levels>,
+    direct: Vec<u64>,
     intensities: Vec<u32>,
 }
 
@@ -36,15 +43,17 @@ impl BeforeMasters {
         Self {
             sequence: AtomicU64::new(0),
             channels: (0..CHANNELS / BYTES).map(|_| AtomicU64::new(0)).collect(),
+            direct: (0..CHANNELS / BITS).map(|_| AtomicU64::new(0)).collect(),
             intensities: (0..MAX_LIGHTS).map(|_| AtomicU32::new(0)).collect(),
         }
     }
 
-    /// The tick, after a frame: `rows`, the bytes of the universes, and the intensity of
-    /// each light that `intensities` names. Never waits.
+    /// The tick, after a frame: `rows`, the bytes of the universes, `direct`, the channels
+    /// that a play holds with a channel value of its cue, and the intensity of each light that
+    /// `intensities` names. Never waits.
     pub(crate) fn write(
         &self,
-        rows: &[Levels],
+        (rows, direct): (&[Levels], &[ChannelSet]),
         intensities: impl Iterator<Item = (u16, Option<u16>)>,
     ) {
         let sequence = self.sequence.load(Ordering::Relaxed);
@@ -54,6 +63,10 @@ impl BeforeMasters {
         let bytes = rows.iter().flat_map(|row| row.0.as_chunks::<BYTES>().0);
         for (word, bytes) in self.channels.iter().zip(bytes) {
             word.store(u64::from_ne_bytes(*bytes), Ordering::Relaxed);
+        }
+        let words = direct.iter().flat_map(ChannelSet::words);
+        for (word, direct) in self.direct.iter().zip(words) {
+            word.store(*direct, Ordering::Relaxed);
         }
         for (light, intensity) in intensities {
             if let Some(slot) = self.intensities.get(usize::from(light)) {
@@ -70,6 +83,7 @@ impl BeforeMasters {
     pub(crate) fn read(&self) -> Before {
         let mut before = Before {
             rows: vec![Levels::ZERO; self.channels.len() * BYTES / ADDRESSES],
+            direct: vec![0; self.direct.len()],
             intensities: vec![0; self.intensities.len()],
         };
         loop {
@@ -81,6 +95,9 @@ impl BeforeMasters {
                     .flat_map(|row| row.0.as_chunks_mut::<BYTES>().0);
                 for (bytes, word) in rows.zip(self.channels.iter()) {
                     *bytes = word.load(Ordering::Relaxed).to_ne_bytes();
+                }
+                for (value, word) in before.direct.iter_mut().zip(self.direct.iter()) {
+                    *value = word.load(Ordering::Relaxed);
                 }
                 for (value, slot) in before.intensities.iter_mut().zip(self.intensities.iter()) {
                     *value = slot.load(Ordering::Relaxed);
@@ -111,6 +128,14 @@ impl Before {
             Field::Byte(at) => u16::from(byte(at)),
             Field::Word(pair) => u16::from_be_bytes([byte(pair.coarse), byte(pair.fine)]),
         }
+    }
+
+    /// The value of the channel `at`, counted from 0 over the whole space, when a play holds it
+    /// with a channel value of its cue.
+    pub(crate) fn direct(&self, at: usize) -> Option<u8> {
+        let held = self.direct.get(at / BITS)? & (1 << (at % BITS)) != 0;
+        let value = self.rows.get(at / ADDRESSES)?.0.get(at % ADDRESSES)?;
+        held.then_some(*value)
     }
 
     /// The intensity of `light`, a light that no dimmer carries: `None` when no source

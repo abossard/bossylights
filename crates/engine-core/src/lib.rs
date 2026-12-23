@@ -42,8 +42,8 @@ pub use clock::{
 pub use evaluate::{Binding, Elapsed, MAX_DEPTH, Node, Program, Sampled};
 mod mix;
 pub use mix::{
-    End, Fade, FadeStart, GRABS, Grab, GrabChange, GrabEntry, Grabs, Holding, Leaves, Offers,
-    Progress, SOURCES, stops, unkept, wins,
+    CueWord, End, Fade, FadeStart, GRABS, Grab, GrabChange, GrabEntry, Grabs, Holding, Leaves,
+    Offers, Progress, SOURCES, stops, unkept, wins,
 };
 mod output;
 mod patch;
@@ -52,18 +52,18 @@ mod project;
 mod show;
 
 pub use api::{
-    Button, ButtonDown, ButtonUp, CellControl, ChaseOrder, Cue, CueColour, CueEntry, CueGroupEntry,
-    CuePosition, CueValues, Definition, ExecuteControl, ExecutePage, HeldLight, HeldPress,
-    LONG_PRESS, LayoutViews, Level, LookChaseOrder, LookColour, LookFadeOut, LookPriority,
-    LookSoloGroup, LookSpeed, LookTimeUnit, LookTiming, Mapping, MappingAction, OutOfRange,
-    PageSize, Palette, Pattern, Percent, Period, Playback, Press, ReadyLed, Real, Regions, Repeat,
-    RunningLed, SavedLook, Speed, StackTiming, StoredLayout, Swatches, TimeUnit, Use, View,
-    WaveTarget,
+    Button, ButtonDown, ButtonUp, CellControl, ChannelRuns, ChaseOrder, Cue, CueChannels,
+    CueColour, CueEntry, CueGroupEntry, CuePosition, CueValues, Definition, ExecuteControl,
+    ExecutePage, HeldLight, HeldPress, LONG_PRESS, LayoutViews, Level, LookChaseOrder, LookColour,
+    LookFadeOut, LookPriority, LookSoloGroup, LookSpeed, LookTimeUnit, LookTiming, Mapping,
+    MappingAction, OutOfRange, PageSize, Palette, Pattern, Percent, Period, Playback, Press,
+    ReadyLed, Real, Regions, Repeat, RunningLed, SavedLook, Speed, StackTiming, StoredLayout,
+    Swatches, TimeUnit, Use, View, WaveTarget,
 };
 pub use channel::{
     ADDRESSES, AtPress, CHANNELS, Channel, ChannelLevel, ChannelNumbers, ChannelSet, Channels,
     Configured, Dimmed, Field, Flags, Follows, GROUP_MASTERS, GrabStarts, INTENSITIES, Levels,
-    Limited, MAX_UNIVERSES, Pair, ROWS, SourceTag, Universes, changes, dimmed,
+    Limited, MAX_UNIVERSES, Pair, ROWS, RawChange, SourceTag, Universes, changes, dimmed, hold_raw,
 };
 use channel::{BLACKOUT, GROUP_MASTER, MASTER, MODIFIERS};
 pub use model_beat_grid::{BeatGrid, BeatGrids};
@@ -90,7 +90,7 @@ pub use playback::{
     LookCommand, PLAYS, Play, PlayId, PlayState, Playhead, Plays, PriorityLevel, StepRow, Stop,
     Transport, next_cue,
 };
-pub use project::{Project, ProjectEffect, ProjectEvent, ProjectOutput};
+pub use project::{ChannelHold, Project, ProjectEffect, ProjectEvent, ProjectOutput};
 pub use show::{ShowFile, Unopened};
 
 use core::num::{NonZeroU16, NonZeroU32};
@@ -477,6 +477,25 @@ pub enum Command {
     ReleaseChannel { channel: ChannelNumbers },
     /// Let every raw channel go.
     ReleaseChannels,
+    /// Hold each channel of `channels` of each fixture that `target` names at `value`, all in
+    /// one frame: the attribute Channels of the programmer. `channels` is a list of runs from
+    /// the first number to the last one, counted from 1 in the fixture. A fixture that has no
+    /// such channel refuses it, and then no channel changes.
+    SetChannels {
+        target: Target,
+        #[cfg_attr(feature = "ts", ts(type = "Array<[number, number]>"))]
+        channels: ChannelRuns,
+        value: u8,
+    },
+    /// Let each channel of `channels` of each fixture that `target` names go,
+    /// all from the same frame. Each fade channel goes from its held value to the value below
+    /// in `fade` seconds, and the other channels jump (M20).
+    ReleaseFixtureChannels {
+        target: Target,
+        #[cfg_attr(feature = "ts", ts(type = "Array<[number, number]>"))]
+        channels: ChannelRuns,
+        fade: Real,
+    },
     /// Let every play, every direct hold and every raw channel go. Blackout, Master and
     /// tempo stay.
     ReleaseAll,
@@ -640,7 +659,7 @@ pub enum Command {
         fade: Real,
     },
     /// The Release of the programmer: let every direct hold of each property go on the
-    /// lights `target` names, in one step. As `ReleaseProperty` otherwise: each fade channel
+    /// lights `target` names, and each raw channel of their fixtures, in one step. As `ReleaseProperty` otherwise: each fade channel
     /// starts its fade at the same frame, and no property shows a value between (A 65).
     Release { target: Target, fade: Real },
     /// Make a group, or replace the one of this name. Its members are lights or fixtures,
@@ -1140,12 +1159,14 @@ impl Command {
             | Self::SetProperty { .. }
             | Self::ApplyPalette { .. }
             | Self::ApplyPositionPalette { .. }
+            | Self::SetChannels { .. }
             | Self::UpdateGrab { .. }
             | Self::EndGrab { .. } => Kind::Hold,
             Self::ReleaseIntensity { .. }
             | Self::ReleaseColour { .. }
             | Self::ReleaseProperty { .. }
             | Self::Release { .. }
+            | Self::ReleaseFixtureChannels { .. }
             | Self::ReleaseAll => Kind::Release,
             Self::SetChannel { .. }
             | Self::ReleaseChannel { .. }
@@ -1208,6 +1229,9 @@ pub enum EngineCommand {
         channel: Channel,
     },
     ReleaseChannels,
+    /// A change of the raw holds from the attribute Channels of the programmer or from a change
+    /// of the patch (PROGRAMMER-CHANNELS).
+    Raw(RawChange),
     /// Every raw channel, every direct hold and every play let go; the plans of
     /// the plays go back to be freed.
     ReleaseAll,
@@ -1384,6 +1408,22 @@ pub enum EngineCommand {
     Beat(SourceBeat),
 }
 
+impl EngineCommand {
+    /// What it changes of the raw holds, if it changes them.
+    pub fn raw(self) -> Option<RawChange> {
+        if let Self::Raw(change) = self {
+            return Some(change);
+        }
+        if let Self::SetChannel { channel, value } = self {
+            return Some(RawChange::hold(channel, value));
+        }
+        if let Self::ReleaseChannel { channel } = self {
+            return Some(RawChange::leave(channel));
+        }
+        matches!(self, Self::ReleaseChannels | Self::ReleaseAll).then_some(RawChange::Clear)
+    }
+}
+
 /// The only place state changes: state and command in, new state out. `universes` are
 /// the levels of the raw channels, `holds` which of them are held (a channel not held is
 /// at 0), `grabs` the direct grabs by entry: buffers the caller owns; a command changes
@@ -1450,25 +1490,16 @@ impl State {
                     *slot = None;
                 }
             }
-            EngineCommand::SetChannel { channel, value } => {
-                if let Some(level) = channel.level(universes) {
-                    *level = value;
-                    channel.mark(holds, true);
+            EngineCommand::SetChannel { .. }
+            | EngineCommand::ReleaseChannel { .. }
+            | EngineCommand::ReleaseChannels
+            | EngineCommand::Raw(_) => {
+                if let Some(change) = command.raw() {
+                    hold_raw(universes, holds, change);
                 }
-            }
-            EngineCommand::ReleaseChannel { channel } => {
-                if let Some(level) = channel.level(universes) {
-                    *level = 0;
-                }
-                channel.mark(holds, false);
-            }
-            EngineCommand::ReleaseChannels => {
-                universes.fill(Levels::ZERO);
-                holds.fill(ChannelSet::NONE);
             }
             EngineCommand::ReleaseAll => {
-                universes.fill(Levels::ZERO);
-                holds.fill(ChannelSet::NONE);
+                hold_raw(universes, holds, RawChange::Clear);
                 grabs.release_all();
                 self.plays.release_where(|_| true);
             }

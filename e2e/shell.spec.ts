@@ -569,7 +569,7 @@ async function windowText() {
         const page = new URLSearchParams({
           load: String(performance.timeOrigin),
           post: String(++post),
-          on: [...document.querySelectorAll('[aria-pressed="true"], [aria-selected="true"]')].map((each) => each.textContent).join(),
+          on: [...document.querySelectorAll('[aria-pressed="true"], [aria-selected="true"]')].filter((each) => each.checkVisibility()).map((each) => each.textContent).join(),
           readyState: document.readyState,
           href: location.href,
           visibility: document.visibilityState,
@@ -595,7 +595,7 @@ async function windowText() {
     },
     /** How many times the window loaded its page. */
     loads: () => loads.size,
-    /** The text of each control that is on: a layout, a page of Execute, a cue stack that plays. */
+    /** The text of each control that shows and is on: a layout, a page of Execute, a cue stack that plays. */
     on: () => (last.get("on") ?? "").split(","),
     /** The lines the page showed last, in lower case (the status is styled upper case). */
     lines: () => seen.toLowerCase().split("\n"),

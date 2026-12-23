@@ -13,7 +13,7 @@ import { LEDS, lowerKey, padAt, RED, rightKey, SHIFT, WHITE, type Controller } f
 import { faderTo } from "../cue-stacks";
 import type { Network } from "../ddp";
 import type { Frame } from "../frames";
-import { barOf, boxOf, cellControlsOf, checkLayout, coloursOf, expectDeskEdge, expectUnderFinger, inStrip, isAt, openTempo, PAPER_FILL, pressInPlace, pressOn, putControl, putTapTempo, tempoControlsOf, tempoOf, toolsOf, useLayout, type Rgba } from "../layout";
+import { barOf, boxOf, cellControlsOf, checkLayout, coloursOf, expectDeskEdge, expectUnderFinger, inStrip, isAt, openTempo, PAPER_FILL, pressInPlace, pressOn, programmerOf, putControl, putTapTempo, type Rgba, showFader, tempoControlsOf, tempoOf, toolsOf, useLayout } from "../layout";
 import { readRecording } from "../virtualdj";
 import { afterEmitted, afterEngine, afterFile, afterPicture, afterTransitions, failsAtNextPicture, loadedAgain } from "../settled";
 import { openTrace } from "../trace";
@@ -70,8 +70,8 @@ async function expectHeld(engine: string, lit: Lit) {
 
 /** Moves the Intensity fader to `percent`: from 100% down in steps of 10%. */
 async function intensityTo(page: Page, percent: number) {
-  await useLayout(page, "Programmer");
-  const intensity = page.getByRole("region", { name: "Programmer" }).getByRole("slider", { name: "Intensity" });
+  await showFader(page, "Intensity");
+  const intensity = programmerOf(page).getByRole("slider", { name: "Intensity" });
   await intensity.focus();
   await intensity.press("End");
   for (let at = 100; at > percent; at -= 10) await intensity.press("PageDown");
@@ -242,13 +242,14 @@ async function expectPresses(execute: Locator, clock: Clock, engine: string, deb
  */
 async function recordCue(page: Page, engine: string, debug: Locator, fixture: string, percent: number, lit: Lit, red?: Lit) {
   await useLayout(page, "Programmer");
-  const programmer = page.getByRole("region", { name: "Programmer" });
+  const programmer = programmerOf(page);
   const button = programmer.getByRole("group", { name: "Fixtures", exact: true }).getByRole("button", { name: fixture, exact: true });
   await toggle(button, true);
   await intensityTo(page, percent);
   await expectOutput(engine, debug, lit);
   await useLayout(page, "Programmer");
   if (red !== undefined) {
+    await showFader(programmer.page(), "Red");
     const fader = programmer.getByRole("slider", { name: "Red", exact: true });
     await fader.focus();
     await fader.press("End");
@@ -2526,7 +2527,7 @@ test("The Cue stack options have the field Name: a new name shows in the cell, i
   await toggle(button(1, "Cue stack 1"), false);
   await expectOutput(engine, debug, REST);
   await useLayout(page, "Programmer");
-  await toggle(page.getByRole("region", { name: "Programmer" }).getByRole("group", { name: "Fixtures", exact: true }).getByRole("button", { name: "UV wash", exact: true }), true);
+  await toggle(programmerOf(page).getByRole("group", { name: "Fixtures", exact: true }).getByRole("button", { name: "UV wash", exact: true }), true);
   await intensityTo(page, 40);
   await expectOutput(engine, debug, UV_40);
   const recording = await optionsOfButton(execute, "Cue stack 1");

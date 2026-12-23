@@ -17,11 +17,12 @@
 //! and lets one go only once the tick applied the command that dropped it ([`Grabs::passed`]).
 
 use engine_core::{
-    GRABS, GrabChange, GrabEntry, GrabId, HeldLight, Light, LightNumber, LightRun, Lights,
-    MAX_LIGHTS, Position, Property, Refusal, Text, Value,
+    ADDRESSES, ChannelSet, GRABS, GrabChange, GrabEntry, GrabId, HeldLight, Levels, Light,
+    LightNumber, LightRun, Lights, MAX_LIGHTS, Position, Property, RawChange, Refusal, Text,
+    Universes, Value, Wheel, hold_raw,
 };
 use rig::{GroupHold, PaletteNumbers, Patch, Words};
-use std::collections::{HashMap, VecDeque};
+use std::collections::{BTreeMap, HashMap, VecDeque};
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -678,11 +679,14 @@ impl Grabs {
                     Some(Value::Position(position)) => Some(position),
                     _ => None,
                 };
+                let gobo = |wheel| value(light, Property::Gobo(wheel)).is_some();
                 Some(HeldLight {
                     light: u16::try_from(light + 1).ok()?,
                     intensity,
                     colour,
                     position,
+                    zoom: value(light, Property::Zoom).is_some(),
+                    gobo: (1..).map_while(Wheel::new).any(gobo),
                 })
             })
             .collect()
@@ -705,4 +709,54 @@ fn selected(runs: &[LightRun], matches: impl Fn(usize) -> bool) -> Vec<LightRun>
         }
     }
     result
+}
+
+/// The raw channels that the front holds, once the tick applied each command sent: the levels
+/// and the holds of `engine_core::hold_raw`. Record stores them, and a release names only
+/// channels that are held (PROGRAMMER-CHANNELS).
+pub(crate) struct RawHolds {
+    levels: Box<[Levels]>,
+    holds: Box<[ChannelSet]>,
+}
+
+impl RawHolds {
+    pub(crate) fn new(universes: Universes) -> Self {
+        let count = usize::from(universes.count());
+        Self {
+            levels: vec![Levels::ZERO; count].into(),
+            holds: vec![ChannelSet::NONE; count].into(),
+        }
+    }
+
+    pub(crate) fn apply(&mut self, change: RawChange) {
+        hold_raw(&mut self.levels, &mut self.holds, change);
+    }
+
+    /// The value of the channel `at`, counted from 0 over the whole space, while it is held.
+    pub(crate) fn value(&self, at: usize) -> Option<u8> {
+        let held = self.holds.get(at / ADDRESSES)?.has(at % ADDRESSES);
+        let value = self.levels.get(at / ADDRESSES)?.0.get(at % ADDRESSES)?;
+        held.then_some(*value)
+    }
+
+    /// The end of the hold of each held channel of `channels`, with the Fade `fade`: one change
+    /// for each universe that has one.
+    pub(crate) fn leave(
+        &self,
+        channels: impl IntoIterator<Item = usize>,
+        fade: Duration,
+    ) -> Vec<RawChange> {
+        let mut sets: BTreeMap<u16, ChannelSet> = BTreeMap::new();
+        for at in (channels.into_iter()).filter(|at| self.value(*at).is_some()) {
+            let universe = u16::try_from(at / ADDRESSES).unwrap_or(u16::MAX);
+            (sets.entry(universe).or_insert(ChannelSet::NONE)).put(at % ADDRESSES, true);
+        }
+        (sets.into_iter())
+            .map(|(universe, set)| RawChange::Leave {
+                universe,
+                set,
+                fade,
+            })
+            .collect()
+    }
 }

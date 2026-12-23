@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { framePeriod, sent } from "../api";
 import { expect, test } from "../engine";
-import { useLayout } from "../layout";
+import { programmerOf, showFader, useLayout } from "../layout";
 import { plugWidget } from "../widget";
 import { afterEngine } from "../settled";
 
@@ -90,16 +90,18 @@ test(
 
       // DP4 frame mixer: the operator selects the Mover, sets its intensity to full and its Red to full, and presses Record. This is Cue stack 1.
       await useLayout(page, "Programmer");
-      const programmer = page.getByRole("region", { name: "Programmer" });
+      const programmer = programmerOf(page);
       const mover = programmer.getByRole("group", { name: "Fixtures", exact: true }).getByRole("button", { name: "Mover", exact: true });
       const intensity = programmer.getByRole("slider", { name: "Intensity", exact: true });
       const red = programmer.getByRole("slider", { name: "Red", exact: true });
       const blue = programmer.getByRole("slider", { name: "Blue", exact: true });
       await mover.click();
       await expect(mover).toHaveAttribute("aria-pressed", "true");
+      await showFader(page, "Intensity");
       await intensity.focus();
       await intensity.press("End");
       await expect(intensity).toHaveAttribute("aria-valuenow", "100");
+      await showFader(page, "Red");
       await red.focus();
       await red.press("End");
       await expect(red).toHaveAttribute("aria-valuenow", "100");
@@ -107,10 +109,12 @@ test(
 
       // Then the Mover at half intensity and full Blue. This is Cue stack 2.
       await mover.click();
+      await showFader(page, "Intensity");
       await intensity.focus();
       await intensity.press("End");
       for (let step = 0; step < 5; step++) await intensity.press("PageDown");
       await expect(intensity).toHaveAttribute("aria-valuenow", "50");
+      await showFader(page, "Blue");
       await blue.focus();
       await blue.press("End");
       await expect(blue).toHaveAttribute("aria-valuenow", "100");

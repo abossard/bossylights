@@ -11,7 +11,7 @@ import type { Command, Reply } from "../ui/src/engine-api.ts";
 import { query, send } from "./api";
 import { LEDS } from "./controller";
 import { expect, test } from "./engine";
-import { useLayout } from "./layout";
+import { programmerOf, showFader, useLayout } from "./layout";
 import { afterEmitted, afterFrames } from "./settled";
 import { openTrace } from "./trace";
 
@@ -88,10 +88,11 @@ test("the trace writes the press of a cue stack button, Blackout and an output t
     await afterEmitted(udp, "message", () => bytes).toEqual([0, 0, 0]);
     await page.goto(`/?engine=ws://${engine}/api`);
     await useLayout(page, "Programmer");
-    const programmer = page.getByRole("region", { name: "Programmer" });
+    const programmer = programmerOf(page);
     const pixel = programmer.getByRole("group", { name: "Fixtures", exact: true }).getByRole("button", { name: "Trace pixel", exact: true });
     await pixel.click();
     await expect(pixel).toHaveAttribute("aria-pressed", "true");
+    await showFader(programmer.page(), "Red");
     const red = programmer.getByRole("slider", { name: "Red", exact: true });
     await red.focus();
     await red.press("End");

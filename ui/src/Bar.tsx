@@ -1,7 +1,8 @@
-import { createMemo, For, Show, type Accessor, type JSX, type Signal } from "solid-js";
+import { createMemo, createSignal, For, Show, type Accessor, type JSX } from "solid-js";
 import type { Engine } from "./engine";
 import { BlackoutButton, commandFeedback, masterLevel, masterPercent, MasterFader, Unread } from "./PlaybackControls";
-import { ReleaseButton, type Selection } from "./Programmer";
+import { ReleaseButton } from "./Programmer";
+import type { ProgrammerState } from "./selection";
 import { isDesk } from "./layouts";
 import { learnText } from "./mapping";
 import { Button, LayoutButton, offWith } from "./kit/index";
@@ -60,7 +61,8 @@ function LowMasters(props: { engine: Engine }) {
 }
 
 /** Only the layout buttons, Release and the group masters belong to the current show. */
-export function ShowButtons(props: { engine: Engine; names: Accessor<string[]>; layout: Accessor<string>; show: (name: string) => void; changed: boolean; add: () => void; selection: Signal<Selection>; fade: number }) {
+export function ShowButtons(props: { engine: Engine; names: Accessor<string[]>; layout: Accessor<string>; show: (name: string) => void; changed: boolean; add: () => void; programmer: ProgrammerState }) {
+  const [refusal, setRefusal] = createSignal("");
   return (
     <>
       <div class="bar-layouts" role="group" aria-label="Layouts">
@@ -70,7 +72,10 @@ export function ShowButtons(props: { engine: Engine; names: Accessor<string[]>; 
         <Button label="+" {...offWith(props.engine.ready() ? undefined : ENGINE_GONE)} onPress={props.add} />
         <Unread engine={props.engine} place="Bar" />
       </div>
-      <ReleaseButton engine={props.engine} selection={props.selection} fade={props.fade} />
+      <div>
+        <ReleaseButton engine={props.engine} programmer={props.programmer} refused={setRefusal} />
+        <Show when={refusal()}>{(why) => <p class="refusal" role="alert">{why()}</p>}</Show>
+      </div>
       <LowMasters engine={props.engine} />
     </>
   );

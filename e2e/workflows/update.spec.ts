@@ -3,7 +3,7 @@ import type { Locator, Page } from "@playwright/test";
 import { copyFileSync, readFileSync } from "node:fs";
 import { isDeepStrictEqual } from "node:util";
 import { framePeriod, query, send, sent } from "../api";
-import { barControls, inLayout, toolsOf, useLayout } from "../layout";
+import { barControls, inLayout, programmerOf, setChannels, showAttribute, showFader, toolsOf, useLayout } from "../layout";
 import { afterEngine, afterFile } from "../settled";
 
 const OUTPUT = 1;
@@ -78,14 +78,13 @@ async function toggle(button: Locator, pressed: boolean) {
 }
 
 /** The programmer. */
-const programmerOf = (page: Page) => page.getByRole("region", { name: "Programmer", exact: true });
 
 /** The button of `fixture` in the programmer. */
 const fixtureOf = (page: Page, fixture: string) => programmerOf(page).getByRole("group", { name: "Fixtures", exact: true }).getByRole("button", { name: fixture, exact: true });
 
 /** Moves the fader `name` of the programmer to `to`: End, then PageDown in steps of 10. Each step waits for the value that the programmer holds. */
 async function faderTo(page: Page, name: string, to: number) {
-  await useLayout(page, "Programmer");
+  await showFader(page, name);
   const fader = programmerOf(page).getByRole("slider", { name, exact: true });
   const most = Number(await fader.getAttribute("aria-valuemax"));
   await fader.focus();
@@ -375,6 +374,8 @@ test("press Update in the programmer while it holds the intensity of the UV wash
   await updateTo(20, 100);
   await expectOutput(again.engine, debugAgain, lit(51, 255));
   await hold(page, "UV wash", "Intensity", 100);
+  await toggle(fixtureOf(page, "Mover"), true);
+  await setChannels(page, "5", 100);
   const later = await optionsOf(page, "Cue stack 1");
   await later.getByRole("button", { name: "Record", exact: true }).click();
   await expect(cuesIn(later)).toHaveCount(2);
@@ -391,7 +392,14 @@ test("press Update in the programmer while it holds the intensity of the UV wash
   await expect(cuesIn(renamed).first().getByLabel("Note", { exact: true })).toHaveValue("Verse");
   await toggle(optionsButton(page), false);
   await stepOf(page, "Walls", "Go").click();
-  await expectOutput(again.engine, debugAgain, lit(255, stored.blue));
+  const mover: Lit = { "1/5": 100 };
+  await expectOutput(again.engine, debugAgain, { ...lit(255, stored.blue), ...mover });
+
+  // PROGRAMMER-CHANNELS: Cue 2 also has a channel value, channel 5 of the Mover. An Update of the UV wash and its Undo keep it.
+  await updateTo(40, 100);
+  await expectOutput(again.engine, debugAgain, { ...lit(102, 255), ...mover });
+  await undoUpdate(page);
+  await expectOutput(again.engine, debugAgain, { ...lit(255, stored.blue), ...mover });
 });
 
 /** One colour of the Strobe as its Red, Green and Blue at 1/81 to 1/83 (A 19), and one position of the Mover as its pan and tilt at 1/1 to 1/4 (A 9). */
@@ -460,6 +468,7 @@ async function degreesTo(fader: Locator, to: number) {
 async function holdPosition(page: Page, { pan, tilt }: HeldPosition) {
   await useLayout(page, "Programmer");
   await toggle(fixtureOf(page, "Mover"), true);
+  await showFader(page, "Pan");
   await degreesTo(programmerOf(page).getByRole("slider", { name: "Pan", exact: true }), pan);
   await degreesTo(programmerOf(page).getByRole("slider", { name: "Tilt", exact: true }), tilt);
 }
@@ -470,7 +479,7 @@ const paletteOf = (page: Page, group: "Colour palettes" | "Position palettes", n
 
 /** Types `name` in "Palette name" and presses `store`: the palette gets the held values of the selection. The desk does not refuse it. */
 async function storePalette(page: Page, store: "Store colour palette" | "Store position palette", name: string) {
-  await useLayout(page, "Programmer");
+  await showAttribute(page, "Palettes");
   await programmerOf(page).getByLabel("Palette name", { exact: true }).fill(name);
   await programmerOf(page).getByRole("button", { name: store, exact: true }).click();
   await expect(programmerOf(page).getByRole("alert")).toHaveCount(0);
@@ -529,6 +538,7 @@ test("play a cue stack that refers to the colour palette Ocean and the position 
   for (const stack of [1, 2, 3]) {
     await useLayout(page, "Programmer");
     await toggle(fixtureOf(page, "Strobe"), true);
+    await showAttribute(page, "Palettes");
     await paletteOf(page, "Colour palettes", OCEAN).click();
     await expectOutput(desk.engine, desk.debug, shown(START.colour.dmx, [0, 0, 0, 0]));
     await toggle(fixtureOf(page, "Mover"), true);
@@ -639,6 +649,6 @@ test("play a cue stack that refers to the colour palette Ocean and the position 
   palettes.colour = START.colour.dmx;
   palettes.position = START.position.dmx;
   await playEach();
-  await useLayout(page, "Programmer");
+  await showAttribute(page, "Palettes");
   await expect(paletteOf(page, "Colour palettes", REEF)).toHaveCount(1);
 });

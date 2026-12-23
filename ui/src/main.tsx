@@ -10,7 +10,10 @@ import { createLearn, LearnOptions } from "./Learn";
 import { Why } from "./Why";
 import { Running } from "./Running";
 import { blackoutOn, PlaybackControls, Unread } from "./PlaybackControls";
-import { NONE, Programmer } from "./Programmer";
+import { FixtureSelection } from "./FixtureSelection";
+import { createLights } from "./output-light";
+import { AttributeView, Programmer } from "./Programmer";
+import { createProgrammer, NONE } from "./selection";
 import { ShowFileControls } from "./ShowFileControls";
 import { SearchAll } from "./SearchAll";
 import { SongList } from "./SongList";
@@ -225,10 +228,8 @@ function ViewFault(props: { view: View; again: () => void }) {
  * `before` is the place of the operator before a fault: the desk shows it again (A 217). `selected` is the layout that the operator selected before the first picture, and `early` hears each one.
  */
 function createDesk(engine: Engine, before: Omit<Place, "show_id"> | undefined, selected: string | undefined, early: (layout: string) => void) {
-  /** The selection of the programmer. Record in the options of a cue stack clears it too. */
-  const [selection, setSelection] = createSignal(NONE);
-  /** The Fade of the programmer: the Programmer sets it, and Release in the bar uses it. */
-  const fade = createSignal(0);
+  /** What the three views of the programmer share. Record in the options of a cue stack clears the selection too, and Release in the bar uses the selection and the Fade. */
+  const programmer = createProgrammer();
   /** The channel that the operator selected on the universe grid of the Patch. The Why view shows it in each layout that shows Why (A 105). */
   const channel = createSignal<ChannelNumbers>();
   const layout = createSignal("Show");
@@ -242,6 +243,11 @@ function createDesk(engine: Engine, before: Omit<Place, "show_id"> | undefined, 
   const held = () => layoutsOf(stored()).find((each) => each.name === layout[0]());
   /** The layout that shows, with the changes of the operator that are not stored. */
   const shown = () => shownOf(edited(), held());
+  /** The light of each fixture at the output, for the 2D preview and the Fixture selection. */
+  const shows = (view: View) => regionOf(shown(), view) !== undefined;
+  const lights = createLights(engine, () => shows("Programmer") || shows("Fixture selection"));
+  /** Each view that the Programmer needs and that the layout does not show. */
+  const absent = createMemo(() => (["Attribute", "Fixture selection"] as const).filter((view) => !shows(view)));
   /** The changes that Undo takes back (A 91, A 92). */
   const undo = createUndo({ engine, shown, restore: (before) => show(before.name, before) });
   /** The view that the operator selected with its cover, and the free cell that the operator picked. Each change of the layout that shows comes through it (A 82, A 83). */
@@ -374,7 +380,7 @@ function createDesk(engine: Engine, before: Omit<Place, "show_id"> | undefined, 
             <PlaybackControls engine={engine} />
           </Pane>
           <Pane view="Execute" failed={endExecute} simpler={() => page[1](1)}>
-            <Execute engine={engine} mode={tool} page={page} fade={fade[0]} optionsIn={options} needsOptions={setExecuteOptions} clearSelection={() => setSelection(NONE)} />
+            <Execute engine={engine} mode={tool} page={page} fade={programmer.fade[0]} optionsIn={options} needsOptions={setExecuteOptions} clearSelection={() => programmer.selection[1](NONE)} />
           </Pane>
           <Pane view="Running">
             <Running engine={engine} />
@@ -382,7 +388,7 @@ function createDesk(engine: Engine, before: Omit<Place, "show_id"> | undefined, 
           <Pane view="Outputs">
             <section class="outputs-view" aria-label="Outputs">
               <AddOutput engine={engine} />
-              <Outputs engine={engine} visible={regionOf(shown(), "Outputs") !== undefined} shows={setCells} />
+              <Outputs engine={engine} visible={shows("Outputs")} shows={setCells} />
               <FrameView frame={engine.picture()?.frame ?? []} outputs={engine.picture()?.project.outputs ?? []} connected={engine.ready()} />
               <Unread engine={engine} place="Outputs" />
             </section>
@@ -397,10 +403,16 @@ function createDesk(engine: Engine, before: Omit<Place, "show_id"> | undefined, 
             <Why engine={engine} channel={channel[0]()} />
           </Pane>
           <Pane view="Song list">
-            <SongList engine={engine} shows={() => regionOf(shown(), "Song list") !== undefined} />
+            <SongList engine={engine} shows={() => shows("Song list")} />
           </Pane>
           <Pane view="Programmer">
-            <Programmer engine={engine} selection={[selection, setSelection]} fade={fade} updated={undo.updated} />
+            <Programmer engine={engine} programmer={programmer} lights={lights} absent={absent()} updated={undo.updated} />
+          </Pane>
+          <Pane view="Attribute">
+            <AttributeView attribute={programmer.attribute} />
+          </Pane>
+          <Pane view="Fixture selection">
+            <FixtureSelection engine={engine} programmer={programmer} lights={lights} />
           </Pane>
           <Show when={arranging()}>
             <FreeCells layout={shown} arrangement={arrangement} />
@@ -424,7 +436,7 @@ function createDesk(engine: Engine, before: Omit<Place, "show_id"> | undefined, 
         </Show>
       </div>
     ),
-    buttons: <ShowButtons engine={engine} names={store.names} layout={layout[0]} show={press} changed={changedOf(edited(), held())} add={store.add} selection={[selection, setSelection]} fade={fade[0]()} />,
+    buttons: <ShowButtons engine={engine} names={store.names} layout={layout[0]} show={press} changed={changedOf(edited(), held())} add={store.add} programmer={programmer} />,
     tools: <ToolLine engine={engine} arranging={arranging()} arrange={arrange} store={store} undo={undo} learn={learn} />,
   };
 }

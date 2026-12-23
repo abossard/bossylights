@@ -3,7 +3,7 @@ import type { Locator, Page } from "@playwright/test";
 import { createSocket } from "node:dgram";
 import { copyFileSync, readFileSync, writeFileSync } from "node:fs";
 import { framePeriod, query, send, sent } from "../api";
-import { barControls, expectNeutralCells, expectRedButton, expectUnderFinger, pressOn, toolsOf, useLayout } from "../layout";
+import { barControls, expectNeutralCells, expectRedButton, expectUnderFinger, pressOn, programmerOf, showAttribute, showFader, toolsOf, useLayout } from "../layout";
 import { afterEngine, afterFile } from "../settled";
 
 const OUTPUT = 12;
@@ -79,6 +79,7 @@ const pixels = (red: number, green: number, blue: number) => Array.from({ length
 
 /** Moves the fader `name` of the programmer to 0, 50 or 100%: Home gives 0, End gives 100, and 5 presses of PageDown from 100 give 50. */
 async function faderTo(programmer: Locator, name: string, percent: 0 | 50 | 100) {
+  await showFader(programmer.page(), name);
   const fader = programmer.getByRole("slider", { name, exact: true });
   await fader.focus();
   await fader.press(percent === 0 ? "Home" : "End");
@@ -150,8 +151,9 @@ test("patch a dimmer on the free cell 1/100 of the universe grid, set its intens
 
     // Programmer: select the fixture, then set its intensity to full.
     await useLayout(page, "Programmer");
-    const programmer = page.getByRole("region", { name: "Programmer" });
+    const programmer = programmerOf(page);
     await programmer.getByRole("button", { name: DIMMER.model, exact: true }).click();
+    await showFader(programmer.page(), "Intensity");
     const intensity = programmer.getByRole("slider", { name: "Intensity" });
     await intensity.focus();
     await intensity.press("End");
@@ -560,7 +562,7 @@ test("press the cell 1/27 of the universe grid, then type Universe and Address: 
 
     // Record the UV wash at 50% as Cue stack 1. It runs, and the output sends 128 at 1/27.
     await useLayout(page, "Programmer");
-    const programmer = page.getByRole("region", { name: "Programmer" });
+    const programmer = programmerOf(page);
     const fixtures = programmer.getByRole("group", { name: "Fixtures", exact: true });
     await fixtures.getByRole("button", { name: "UV wash", exact: true }).click();
     await faderTo(programmer, "Intensity", 50);
@@ -713,7 +715,6 @@ async function expectOutput(engine: string, debug: Locator, lit: Record<string, 
   for (const [channel, value] of Object.entries(lit)) await expect(debug.locator(`[data-channel="${channel}"]`)).toHaveAttribute("data-value", String(value));
 }
 
-const programmerOf = (page: Page) => page.getByRole("region", { name: "Programmer" });
 /** The fixture buttons of the programmer. */
 const fixturesOf = (page: Page) => programmerOf(page).getByRole("group", { name: "Fixtures", exact: true });
 
@@ -1070,10 +1071,12 @@ test("record a cue stack with the Ball and one with a group of the Ball and the 
   await front.click();
   await expect(front).toHaveAttribute("aria-pressed", "true");
   await faderTo(programmer, "Intensity", 50);
+  await showFader(programmer.page(), "Pan");
   const pan = programmer.getByRole("slider", { name: "Pan", exact: true });
   await pan.focus();
   await pan.press("End");
   await expect(pan).toHaveAttribute("aria-valuenow", "540");
+  await showAttribute(page, "Palettes");
   await programmer.getByLabel("Palette name", { exact: true }).fill("Center");
   await programmer.getByRole("button", { name: "Store position palette", exact: true }).click();
   await expect(programmer.getByRole("group", { name: "Position palettes", exact: true }).getByRole("button", { name: "Center", exact: true })).toHaveCount(1);
@@ -1298,7 +1301,7 @@ test("record Cue stack 1 with cue timing and a Fade in of 2 s, then move the UV 
   };
   await expectOutput(REST);
 
-  const programmer = page.getByRole("region", { name: "Programmer", exact: true });
+  const programmer = programmerOf(page);
   const fixtures = programmer.getByRole("group", { name: "Fixtures", exact: true });
   const execute = page.getByRole("region", { name: "Execute", exact: true });
   const stackName = /^Cue stack 1\b/;

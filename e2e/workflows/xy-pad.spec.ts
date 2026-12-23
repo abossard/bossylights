@@ -4,7 +4,7 @@ import { framePeriod, query, send, sent } from "../api";
 import { recordCommands, sentBy } from "../commands";
 import { changes, expectShown, type Lit } from "../delta";
 import { type Clock, expect, test } from "../engine";
-import { cellControlsOf, inLayout, useLayout } from "../layout";
+import { cellControlsOf, inLayout, programmerOf, useLayout } from "../layout";
 import { afterEngine, afterFile } from "../settled";
 
 // CELL-XY-PAD (A 142): the operator puts an XY pad for a group into a free cell of Execute. A drag on the pad sets Pan and Tilt of each fixture of the group at the DMX output.
@@ -130,7 +130,7 @@ const padOf = (page: Page, group: string) => page.getByRole("region", { name: "E
 /** Programmer: select `fixtures`, store them as the group `name`, then clear the selection. No value is set, so each press adds to the selection. */
 async function storeGroup(page: Page, name: string, fixtures: string[]) {
   await useLayout(page, "Programmer");
-  const programmer = page.getByRole("region", { name: "Programmer" });
+  const programmer = programmerOf(page);
   for (const fixture of fixtures) await toggle(programmer.getByRole("button", { name: fixture, exact: true }), true);
   await programmer.getByLabel("Group name", { exact: true }).fill(name);
   await programmer.getByRole("button", { name: "Store group", exact: true }).click();
@@ -141,7 +141,7 @@ async function storeGroup(page: Page, name: string, fixtures: string[]) {
 /** Programmer: select the fixture `fixture` only. A pad sets the group of its cell, and not the selection of the programmer. */
 async function select(page: Page, fixture: string) {
   await useLayout(page, "Programmer");
-  await toggle(page.getByRole("region", { name: "Programmer" }).getByRole("button", { name: fixture, exact: true }), true);
+  await toggle(programmerOf(page).getByRole("button", { name: fixture, exact: true }), true);
 }
 
 /**

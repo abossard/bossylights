@@ -6,7 +6,7 @@ import { framePeriod, query, send, sent } from "../api";
 import { expectFade, expectNoDroppedFrames, expectValue, frameAfter, timeOf, type Checked, type Recording } from "../checks";
 import { expectPlace, playing, showStagePage2, showTab } from "../cue-stacks";
 import type { Frame } from "../frames";
-import { cellOf, openTempo, putControl, tempoControlsOf, toolsOf, useLayout } from "../layout";
+import { cellOf, openTempo, programmerOf, putControl, showFader, tempoControlsOf, toolsOf, useLayout } from "../layout";
 import { afterEngine, afterFile, loadedAgain, settled } from "../settled";
 
 const OUTPUT = 1;
@@ -202,6 +202,7 @@ async function toggle(button: Locator, pressed: boolean) {
 
 /** Moves the fader `name` of the programmer to `to`: End, then PageDown in steps of 10. Each step waits for the value that the programmer holds. */
 async function faderTo(programmer: Locator, name: string, to: number) {
+  await showFader(programmer.page(), name);
   const fader = programmer.getByRole("slider", { name, exact: true });
   const most = Number(await fader.getAttribute("aria-valuemax"));
   await fader.focus();
@@ -218,11 +219,11 @@ const buttonOf = (page: Page, name: string) => page.getByRole("region", { name: 
 
 /** The button of `fixture` in the programmer. */
 const fixtureOf = (page: Page, fixture: string) =>
-  page.getByRole("region", { name: "Programmer" }).getByRole("group", { name: "Fixtures", exact: true }).getByRole("button", { name: fixture, exact: true });
+  programmerOf(page).getByRole("group", { name: "Fixtures", exact: true }).getByRole("button", { name: fixture, exact: true });
 
 /** In the programmer, presses the button of the Mover and moves each fader of `faders` to its percent. The programmer has control: the output sends `lit`. */
 async function program(page: Page, engine: string, debug: Locator, faders: Array<[string, number]>, lit: Lit) {
-  const programmer = page.getByRole("region", { name: "Programmer" });
+  const programmer = programmerOf(page);
   await useLayout(page, "Programmer");
   await toggle(fixtureOf(page, "Mover"), true);
   for (const [fader, percent] of faders) await faderTo(programmer, fader, percent);
@@ -236,7 +237,7 @@ async function program(page: Page, engine: string, debug: Locator, faders: Array
 async function recordStack(page: Page, engine: string, debug: Locator, faders: Array<[string, number]>, lit: Lit, name: string) {
   await program(page, engine, debug, faders, lit);
   await useLayout(page, "Programmer");
-  await page.getByRole("region", { name: "Programmer" }).getByRole("button", { name: "Record", exact: true }).click();
+  await programmerOf(page).getByRole("button", { name: "Record", exact: true }).click();
   await expect(fixtureOf(page, "Mover")).toHaveAttribute("aria-pressed", "false");
   await useLayout(page, "Show");
   const stack = buttonOf(page, name);
@@ -785,7 +786,7 @@ async function nestedThroughEdits(page: Page, desk: Desk, debug: Locator, device
   const { engine, clock } = desk;
   await useLayout(page, "Programmer");
   await toggle(fixtureOf(page, "Strobe"), true);
-  await faderTo(page.getByRole("region", { name: "Programmer" }), "Blue", 100);
+  await faderTo(programmerOf(page), "Blue", 100);
   let pressed = 0;
   const { frames, before, start, end } = await startFor(page, desk, device, msOf(3, SLOW), async () => {
     const from = await clock.now();
@@ -963,7 +964,7 @@ const addsCues: Edits = async (options, to) => {
   const page = options.page();
   await useLayout(page, "Programmer");
   await toggle(fixtureOf(page, "Strobe"), true);
-  await faderTo(page.getByRole("region", { name: "Programmer" }), "Blue", 100);
+  await faderTo(programmerOf(page), "Blue", 100);
   await useLayout(page, "Show");
   await to(5.2);
   await options.getByRole("button", { name: "Record", exact: true }).click();

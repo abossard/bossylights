@@ -1,9 +1,12 @@
 import { createMemo, createSignal, For, onCleanup, Show, type Accessor, type Signal } from "solid-js";
 import type { Engine } from "./engine";
 import type { Cell, ChannelFunction, ChannelNumbers, Color, Command, Degrees, DimmerCurve, FixtureOptions, Limits, Match, ModeChannels, Patched, ProjectOutput, Reply } from "./engine-api";
-import { sentChannels, type Picture } from "./picture";
+import { CHANNELS, flat, sentChannels, type Picture } from "./picture";
 import { commandError, Unread } from "./PlaybackControls";
-import { createControls, createReply, fixturesOf, sizeFault, travelOf, usedBy } from "./Programmer";
+import { createControls, createReply, travelOf } from "./fixture-controls";
+import { valueFault } from "./Channels";
+import { sizeFault, usedBy } from "./Programmer";
+import { fixturesOf } from "./selection";
 import { Button, Field, named, offWith, Picker } from "./kit/index";
 import { ENGINE_GONE } from "./kit/situations";
 
@@ -36,16 +39,9 @@ const typeName = (match: FixtureType): string => `${match.maker} ${match.model}`
 const channelCount = (channels: number): string => (channels === 1 ? "1 channel" : `${channels} channels`);
 
 /** The universe grid has 512 channels in 16 rows of 32, as the frame view. */
-const CHANNELS = 512;
 const COLUMNS = 32;
 const ROWS = Array.from({ length: CHANNELS / COLUMNS }, (_, row) => row);
 const IN_ROW = Array.from({ length: COLUMNS }, (_, column) => column);
-
-/** Why a text is not a DMX value from 0 to 255. */
-const valueFault = (text: string): string | undefined => (/^\d+$/.test(text.trim()) && Number(text) <= 255 ? undefined : "Type a value from 0 to 255");
-
-/** A channel counted from 0 over all universes. */
-const flat = (at: ChannelNumbers): number => (at.universe - 1) * CHANNELS + at.address - 1;
 
 /** A channel of a fixture: its name, its number in the mode from 1, and its value at rest. */
 type Rest = { name: string; channel: number; rest: number };
@@ -104,10 +100,10 @@ const nextPlace = (picture: Picture, at: ChannelNumbers, channels: number, quant
   }
 };
 
-/** How many cues use a fixture: a cue has values for one of its heads, or for a group with the fixture. */
+/** How many cues use a fixture: a cue has values for one of its heads or its channels, or for a group with the fixture. */
 const cuesWith = ({ first, lights, fixture }: Patched, { groups, patch, looks }: Picture): string => {
   const its = new Set(groups.filter((group) => fixturesOf(group, patch).includes(fixture)).map(({ name }) => name));
-  const cues = usedBy(looks, (cue) => cue.entries.some(({ light, count }) => light < first + lights && first < light + count) || (cue.groups ?? []).some(({ group }) => its.has(group))).length;
+  const cues = usedBy(looks, (cue) => cue.entries.some(({ light, count }) => light < first + lights && first < light + count) || (cue.groups ?? []).some(({ group }) => its.has(group)) || (cue.channels ?? []).some((held) => held.fixture === fixture)).length;
   return cues === 0 ? "No cue uses it" : cues === 1 ? "1 cue uses it" : `${cues} cues use it`;
 };
 

@@ -8,15 +8,16 @@ use crate::snapshot::{LinkTimes, OutputHealth, Publication};
 use crate::*;
 use engine_core::health::lateness_is_under_target;
 use engine_core::{
-    AtPress, ChannelSet, CueRow, CueSteps, Elapsed, Fade, FadeStart, GRABS, GrabChange, GrabEntry,
-    GrabStarts, Grabs, Leaves, Offers, Play, Progress, ROWS, Since, TimeUnit,
+    AtPress, ChannelSet, CueRow, CueSteps, Elapsed, Fade, FadeStart, Field, GRABS, GrabChange,
+    GrabEntry, GrabStarts, Grabs, Leaves, Offers, Play, Progress, ROWS, RawChange, Since,
+    SourceTag, TimeUnit,
 };
 use looks::CueMove;
 use measure::Times;
 use rig::{FieldPlan, Words};
 use std::time::Instant;
 
-/// Every channel at rest, on the heap. Its own frame: the 576 KiB a debug build passes
+/// Every channel at rest, on the heap. Its own frame: the 804 KiB a debug build passes
 /// through the stack is gone again before the engine starts its threads.
 #[inline(never)]
 fn channels() -> Box<Channels> {
@@ -87,6 +88,9 @@ pub(crate) struct Ticker {
     /// The fields that the programmer let go of with a Fade: they fade from the output to the
     /// value below (A 65).
     leaves: Box<Leaves>,
+    /// The raw channels that let go with a Fade: they fade from the held value to the value
+    /// below (PROGRAMMER-CHANNELS).
+    raw_leaves: Box<Leaves>,
     health: Box<[OutputHealth; MAX_OUTPUTS]>,
     latency: Times,
     /// The work of the Playhead in each frame in which it ran (LOAD-SUMMARY).
@@ -454,6 +458,13 @@ fn ring(n: u64) -> usize {
 
 impl Ticker {
     pub(crate) fn new(start: TickerStart) -> io::Result<Self> {
+        // Before the frame of `with`, which is large too: a thread has 2 MiB for all of them.
+        let channels = channels();
+        Self::with(start, channels)
+    }
+
+    #[inline(never)]
+    fn with(start: TickerStart, channels: Box<Channels>) -> io::Result<Self> {
         let TickerStart {
             universes,
             shared,
@@ -492,6 +503,7 @@ impl Ticker {
             boxes: std::iter::repeat_with(|| None).take(GRABS).collect(),
             starts: starts(),
             leaves: leaves(),
+            raw_leaves: leaves(),
             health: Box::new([OutputHealth::ZERO; MAX_OUTPUTS]),
             latency: Times::ZERO,
             playhead: Times::ZERO,
@@ -499,7 +511,7 @@ impl Ticker {
             applied: 0,
             revision: 0,
             hand,
-            channels: channels(),
+            channels,
             carried: Box::new(Carried::new()),
             staged: Box::new([None; (lane::BOXES + 1) * MAX_OUTPUTS]),
             clock,
@@ -559,7 +571,12 @@ impl Ticker {
                         _,
                     ) => self.step(play, row, sent.command),
                     (_, Brings::Reroute(_, _) | Brings::Probe(_)) => {}
-                    (command, _) => self.apply(command),
+                    (command, _) => {
+                        if let Some(change) = command.raw() {
+                            self.leave_raw(change);
+                        }
+                        self.apply(command);
+                    }
                 }
                 if let EngineCommand::Attach { output, .. } = sent.command {
                     match &sent.brings {
@@ -1044,10 +1061,12 @@ impl Ticker {
                     });
                     // lights that let go with a Fade fade from the output of the last frame
                     // (A 65): the entry itself changes with the next change
-                    if let (GrabChange::Leave { time }, Some(words)) = (set.change, &set.words) {
+                    if let (GrabChange::Leave { time }, Some(words), Some(by)) =
+                        (set.change, &set.words, SourceTag::of_grab(set.entry))
+                    {
                         let (targets, _) = self.table.split();
                         self.leaves.release(
-                            set.entry,
+                            by,
                             (self.state.now, time),
                             (&self.channels, &self.mixed[..]),
                             |each| {
@@ -1069,7 +1088,10 @@ impl Ticker {
                     if let Some(words) = &set.words {
                         let (targets, _) = self.table.split();
                         words.offer(targets, |field, _| {
-                            targets.faded(field, |faded| self.leaves.cancel(faded));
+                            targets.faded(field, |faded| {
+                                self.leaves.cancel(faded);
+                                self.raw_leaves.cancel(faded);
+                            });
                         });
                     }
                     // a grab with a Fade fades from the output of the last frame (A 64)
@@ -1305,6 +1327,40 @@ impl Ticker {
         }
     }
 
+    /// The fades of the raw channels for `change`, before it changes the raw holds: a channel
+    /// that it names fades no more, and a held channel that it lets go with a Fade starts to
+    /// fade from its held value (PROGRAMMER-CHANNELS).
+    fn leave_raw(&mut self, change: RawChange) {
+        let field = |at: usize| u32::try_from(at).map(Field::Byte).ok();
+        match change {
+            RawChange::Leave {
+                universe,
+                set,
+                fade,
+            } if !fade.is_zero() => self.raw_leaves.release(
+                SourceTag::RAW,
+                (self.state.now, fade),
+                (&self.channels, &self.held[..]),
+                |each| {
+                    for field in set.channels(universe).filter_map(field) {
+                        each(field, field);
+                    }
+                },
+            ),
+            RawChange::Hold { universe, set, .. } | RawChange::Leave { universe, set, .. } => {
+                for field in set.channels(universe).filter_map(field) {
+                    self.raw_leaves.cancel(field);
+                }
+            }
+            RawChange::Move { from, to, count } => {
+                for at in (0..u32::from(count)).flat_map(|by| [from + by, to + by]) {
+                    self.raw_leaves.cancel(Field::Byte(at));
+                }
+            }
+            RawChange::Clear => self.raw_leaves.clear(),
+        }
+    }
+
     /// `plan` in place of the plan of `slot`, which goes back.
     fn replan(&mut self, slot: usize, plan: Option<Version>) {
         let Some(at) = self.plans.get_mut(slot) else {
@@ -1356,16 +1412,20 @@ impl Ticker {
             .map(|dimmed| dimmed.light)
             .filter(|light| last.replace(*light) != Some(*light));
         self.shared.before_masters.write(
-            self.mixed.get(..count).unwrap_or_default(),
+            (
+                self.mixed.get(..count).unwrap_or_default(),
+                channels.direct(),
+            ),
             lights.map(|light| (light, channels.intensity(light))),
         );
     }
 
     /// The frame: each sounding play and grab offers its words on its fields through the
     /// field table, one mixer decides each channel, raw holds and modifiers follow. A
-    /// playing play samples now, a kept one at its frozen moment. After the plays, the
-    /// intensity of each light that no dimmer carries scales its colour; the grabs offer
-    /// after that. The values after the offers of the plays stay for the next Go or Back
+    /// playing play samples now, a kept one at its frozen moment. The programmer offers the
+    /// intensity of each light that no dimmer carries first, so it dims the colour of a play as a
+    /// dimmer does. After the plays, this intensity scales the colour; the grabs offer their
+    /// other values after that. The values after the offers of the plays stay for the next Go or Back
     /// (A 55), and the values after all offers for the next grab with a Fade (A 64).
     ///
     /// While the Playhead of the open song runs, it gives the time that the Playhead took in
@@ -1380,6 +1440,7 @@ impl Ticker {
             boxes,
             starts,
             leaves,
+            raw_leaves,
             plans,
             frozen,
             mixed,
@@ -1400,58 +1461,6 @@ impl Ticker {
         let runs = state.playhead().runs();
         let mut work = Duration::ZERO;
         engine_core::frame(state, grabs, raw, patch, channels, |offers| {
-            for play in state.sounding_plays() {
-                let slot = play.play.slot();
-                let began = (runs && play.song).then(Instant::now);
-                // the moment it samples, the time and the beats since its start, and its Fade out
-                let at = match play.state {
-                    PlayState::Kept => frozen
-                        .get(slot)
-                        .copied()
-                        .flatten()
-                        .map(|(at, elapsed)| (at, elapsed, None)),
-                    PlayState::Playing => Some((
-                        state.elapsed_since(play.start),
-                        state.sample_since(&play),
-                        None,
-                    )),
-                    PlayState::FadingOut { since, time, at } => Some((
-                        state.elapsed_since(play.start),
-                        at,
-                        Some(Progress {
-                            elapsed: state.since(since),
-                            time,
-                        }),
-                    )),
-                    PlayState::Waiting { .. } => None,
-                };
-                if let (Some((at, since, fade_out)), Some(Some(version)), Some(pressed)) =
-                    (at, plans.get(slot), pressed.get(slot))
-                {
-                    version.plan.offer(
-                        (at, version.usage),
-                        (since, play.at_once),
-                        (play.steps, pressed, &mut unclaimed[..]),
-                        (targets, &mut *scratch),
-                        |field, word, fade| {
-                            offers.play(slot, field, word, Fade { fade_out, ..fade });
-                        },
-                    );
-                }
-                if let Some(began) = began {
-                    work += began.elapsed();
-                }
-            }
-            // the values of the plays before the intensity scales the colour (A 55): the
-            // rows of the universes, then the rows of the intensities
-            let after = offers.values();
-            for (row, value) in played.iter_mut().zip(after).take(count) {
-                *row = *value;
-            }
-            let lights = usize::from(MAX_UNIVERSES);
-            for (row, value) in played.iter_mut().zip(after).skip(lights) {
-                *row = *value;
-            }
             let grab_words = |offers: &mut Offers<'_>, intensities: bool| {
                 for (entry, words) in boxes.iter().enumerate() {
                     if let (Some(entry), Some(words)) = (GrabEntry::new(entry), words) {
@@ -1475,10 +1484,82 @@ impl Ticker {
                     }
                 }
             };
-            // the programmer offers the intensity of a light that no dimmer carries before
-            // the intensity scales the colour, so it dims the colour of a play as a dimmer does
-            if !targets.dimmed().is_empty() {
+            let dimmerless = !targets.dimmed().is_empty();
+            if dimmerless {
                 grab_words(offers, true);
+            }
+            // a fade of a channel value reads the intensity of a light that no dimmer carries, so
+            // with a channel value all plays offer these intensities first (PROGRAMMER-CHANNELS)
+            let channels = (plans.iter().flatten()).any(|version| version.plan.has_channels());
+            let passes: &[Option<bool>] = if dimmerless && channels {
+                &[Some(true), Some(false)]
+            } else {
+                &[None]
+            };
+            for &intensities in passes {
+                for play in state.sounding_plays() {
+                    let slot = play.play.slot();
+                    let began = (runs && play.song).then(Instant::now);
+                    // the moment it samples, the time and the beats since its start, and its Fade out
+                    let at = match play.state {
+                        PlayState::Kept => frozen
+                            .get(slot)
+                            .copied()
+                            .flatten()
+                            .map(|(at, elapsed)| (at, elapsed, None)),
+                        PlayState::Playing => Some((
+                            state.elapsed_since(play.start),
+                            state.sample_since(&play),
+                            None,
+                        )),
+                        PlayState::FadingOut { since, time, at } => Some((
+                            state.elapsed_since(play.start),
+                            at,
+                            Some(Progress {
+                                elapsed: state.since(since),
+                                time,
+                            }),
+                        )),
+                        PlayState::Waiting { .. } => None,
+                    };
+                    if let (Some((at, since, fade_out)), Some(Some(version)), Some(pressed)) =
+                        (at, plans.get(slot), pressed.get(slot))
+                    {
+                        version.plan.offer(
+                            (at, version.usage),
+                            (since, play.at_once),
+                            (play.steps, pressed, &mut unclaimed[..]),
+                            (targets, &mut *scratch),
+                            |field, word, fade| {
+                                if intensities.is_none_or(|only| only == field.is_intensity()) {
+                                    offers.play(slot, field, word, Fade { fade_out, ..fade });
+                                }
+                            },
+                        );
+                        if intensities != Some(true) {
+                            version.plan.offer_channels(
+                                (since, play.at_once),
+                                (play.steps, pressed, targets),
+                                |at, value, fade| {
+                                    offers.channel(slot, at, value, Fade { fade_out, ..fade });
+                                },
+                            );
+                        }
+                    }
+                    if let Some(began) = began {
+                        work += began.elapsed();
+                    }
+                }
+            }
+            // the values of the plays before the intensity scales the colour (A 55): the
+            // rows of the universes, then the rows of the intensities
+            let after = offers.values();
+            for (row, value) in played.iter_mut().zip(after).take(count) {
+                *row = *value;
+            }
+            let lights = usize::from(MAX_UNIVERSES);
+            for (row, value) in played.iter_mut().zip(after).skip(lights) {
+                *row = *value;
             }
             offers.dim(targets.dimmed());
             grab_words(offers, false);
@@ -1487,6 +1568,8 @@ impl Ticker {
             for (row, value) in mixed.iter_mut().zip(offers.values()).take(count) {
                 *row = *value;
             }
+            // the raw channels that were let go of fade to it (PROGRAMMER-CHANNELS)
+            raw_leaves.offer(offers, state.now, count);
         });
         *framed = state.now;
         runs.then_some(work)

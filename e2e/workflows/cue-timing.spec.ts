@@ -5,7 +5,7 @@ import { isDeepStrictEqual } from "node:util";
 import type { Command } from "../../ui/src/engine-api.ts";
 import { framePeriod, query, send, sent } from "../api";
 import { nameOf, recordCommands, sentBy } from "../commands";
-import { boxOf, coloursOf, inLayout, PAPER_FILL, pressInPlace, useLayout } from "../layout";
+import { boxOf, coloursOf, inLayout, PAPER_FILL, pressInPlace, programmerOf, showFader, useLayout } from "../layout";
 import { expectFade, expectNoDroppedFrames, expectValue, timeOf, type Checked, type Recording } from "../checks";
 import type { Frame } from "../frames";
 import { afterEngine, afterFile } from "../settled";
@@ -180,7 +180,7 @@ async function toggle(button: Locator, pressed: boolean) {
 
 /** Moves the fader `name` of the programmer to `to`: End, then PageDown in steps of 10. Each step waits for the value that the programmer holds. */
 async function faderTo(programmer: Locator, name: string, to: number) {
-  await useLayout(programmer.page(), "Programmer");
+  await showFader(programmer.page(), name);
   const fader = programmer.getByRole("slider", { name, exact: true });
   const most = Number(await fader.getAttribute("aria-valuemax"));
   await fader.focus();
@@ -237,12 +237,12 @@ async function expectGoBack(page: Page, name: string, timing: Timing) {
 
 /** The button of `fixture` in the programmer. */
 const fixtureOf = (page: Page, fixture: string) =>
-  page.getByRole("region", { name: "Programmer" }).getByRole("group", { name: "Fixtures", exact: true }).getByRole("button", { name: fixture, exact: true });
+  programmerOf(page).getByRole("group", { name: "Fixtures", exact: true }).getByRole("button", { name: fixture, exact: true });
 
 /** In the programmer, presses the button of `fixture`, the Mover at first, and moves each fader of `faders` to its percent. The programmer has control: the output sends `lit`. */
 async function program(page: Page, engine: string, debug: Locator, faders: Array<[string, number]>, lit: Lit, fixture = "Mover") {
   await useLayout(page, "Programmer");
-  const programmer = page.getByRole("region", { name: "Programmer" });
+  const programmer = programmerOf(page);
   await toggle(fixtureOf(page, fixture), true);
   for (const [fader, percent] of faders) await faderTo(programmer, fader, percent);
   await expectOutput(engine, debug, lit);
@@ -251,7 +251,7 @@ async function program(page: Page, engine: string, debug: Locator, faders: Array
 /** Presses Record in the programmer: the new cue stack `name` starts with one cue, the programmer releases the values and the selection clears, and the output does not change (M12). Then its button stops it. */
 async function recordNew(page: Page, engine: string, debug: Locator, lit: Lit, name: string) {
   await useLayout(page, "Programmer");
-  await page.getByRole("region", { name: "Programmer" }).getByRole("button", { name: "Record", exact: true }).click();
+  await programmerOf(page).getByRole("button", { name: "Record", exact: true }).click();
   await expect(fixtureOf(page, "Mover")).toHaveAttribute("aria-pressed", "false");
   await expect(fixtureOf(page, "UV wash")).toHaveAttribute("aria-pressed", "false");
   await useLayout(page, "Show");
@@ -270,7 +270,7 @@ async function recordNew(page: Page, engine: string, debug: Locator, lit: Lit, n
  */
 async function recordFirst(page: Page, engine: string, debug: Locator) {
   await useLayout(page, "Programmer");
-  const programmer = page.getByRole("region", { name: "Programmer" });
+  const programmer = programmerOf(page);
   await toggle(fixtureOf(page, "Mover"), true);
   for (const [fader, percent] of CUES[0].faders) await faderTo(programmer, fader, percent);
   await toggle(fixtureOf(page, "UV wash"), true);

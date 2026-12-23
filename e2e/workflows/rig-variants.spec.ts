@@ -6,7 +6,7 @@ import { framePeriod, send, sent } from "../api";
 import { expectFade, expectNoDroppedFrames, expectValue, timeOf, type Channel } from "../checks";
 import type { Frame } from "../frames";
 import { plugWidget } from "../widget";
-import { useLayout } from "../layout";
+import { programmerOf, showFader, useLayout } from "../layout";
 import { afterEngine } from "../settled";
 
 const OUTPUT = 1;
@@ -62,7 +62,7 @@ async function toggle(button: Locator, pressed: boolean) {
 
 /** Moves the fader `name` of the programmer to `to`: End, then PageDown in steps of 10. Each step waits for the value that the programmer holds. */
 async function faderTo(programmer: Locator, name: string, to: number) {
-  await useLayout(programmer.page(), "Programmer");
+  await showFader(programmer.page(), name);
   const fader = programmer.getByRole("slider", { name, exact: true });
   const most = Number(await fader.getAttribute("aria-valuemax"));
   await fader.focus();
@@ -148,7 +148,7 @@ for (const { name, output, dimmer } of VARIANTS) {
       await expectOutput(ENGINE, debug, spot, 0);
 
       // Record Cue stack 1: the Mover at full with Red 100% and Green 60%. The new cue stack starts, and the output does not change (M12). Its button stops it.
-      const programmer = page.getByRole("region", { name: "Programmer" });
+      const programmer = programmerOf(page);
       const fixture = programmer.getByRole("group", { name: "Fixtures", exact: true }).getByRole("button", { name: "Mover", exact: true });
       await useLayout(page, "Programmer");
       await toggle(fixture, true);

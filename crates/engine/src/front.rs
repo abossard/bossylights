@@ -2,11 +2,12 @@
 //! patch, plays reserved for admission, and output openings before the tick sees them.
 
 use crate::blackout::{self, Blackout};
-use crate::grabs::{Change as GrabSet, Changes, Grabs, InFlight};
+use crate::grabs::{Change as GrabSet, Changes, Grabs, InFlight, RawHolds};
 use crate::lane::Lane;
 use crate::*;
 use engine_core::{
-    ButtonDown, ButtonUp, CueRow, LEVELS, LONG_PRESS, PageSize, RecordOption, Transport,
+    ButtonDown, ButtonUp, ChannelHold, ChannelSet, CueRow, LEVELS, LONG_PRESS, Member, PageSize,
+    RawChange, RecordOption, Transport,
 };
 use looks::{CueMove, Plan};
 use rig::{FieldPlan, PatchEffect, Whole};
@@ -99,6 +100,8 @@ pub struct Sender {
     generation: u32,
     /// The live grabs: those that still hold a light.
     grabs: Grabs,
+    /// The raw channels that are held, as the tick has them once it applied every command sent.
+    raw: RawHolds,
     /// Where the grab boxes on their way to the tick go when this sender drops: the
     /// engine keeps them until its tick thread ended. One place.
     in_flight: rtrb::Producer<InFlight>,
@@ -442,10 +445,17 @@ enum Change {
         universes: Run,
         rate: Rate,
     },
-    /// The new patch, `None` when it stays, and the saved looks whose lights it changes.
+    /// The raw channels of these sets, by universe counted from 0, take the hold.
+    Channels {
+        sets: Vec<(u16, ChannelSet)>,
+        hold: ChannelHold,
+    },
+    /// The new patch, `None` when it stays, what it does to the raw holds, and the saved looks
+    /// whose lights it changes.
     Patch {
         patch: Option<Box<Patch>>,
         effects: Vec<PatchEffect>,
+        raw: Vec<RawChange>,
         rebound: Option<Looks>,
         invalid: Vec<Arc<Plan>>,
     },
@@ -593,10 +603,12 @@ enum Change {
     BpmRange {
         looks: Looks,
     },
-    /// Every property when `property` is `None`: the Release of the programmer.
+    /// Every property when `property` is `None`: the Release of the programmer. It also lets
+    /// the raw channels of `channels` go.
     ReleaseProperty {
         property: Option<Property>,
         runs: Vec<LightRun>,
+        channels: Vec<(u16, ChannelSet)>,
         fade: Duration,
     },
     UpdateGrab {
@@ -731,6 +743,7 @@ impl Base {
                 | ProjectEffect::Blackout(_)
                 | ProjectEffect::Look(_)
                 | ProjectEffect::Patch(_)
+                | ProjectEffect::Channels { .. }
                 | ProjectEffect::Release { .. },
             )
             | None => None,
@@ -762,12 +775,22 @@ impl Base {
             })) => Change::ReleaseProperty {
                 property: Some(property),
                 runs: self.patch.runs(target)?,
+                channels: vec![],
                 fade,
             },
             Some(ProjectEffect::Release { target, fade }) => Change::ReleaseProperty {
                 property: None,
                 runs: self.patch.runs(target)?,
+                channels: self.patch.channel_sets(target, None)?,
                 fade,
+            },
+            Some(ProjectEffect::Channels {
+                target,
+                channels,
+                hold,
+            }) => Change::Channels {
+                sets: self.patch.channel_sets(target, Some(&channels))?,
+                hold,
             },
             Some(ProjectEffect::Patch(command)) => {
                 // A new colour of a palette and new options of a fixture keep the lights and
@@ -830,6 +853,7 @@ impl Base {
                     }
                 }
                 Change::Patch {
+                    raw: self.patch.raw_changes(&command),
                     patch: patch.map(Box::new),
                     effects,
                     rebound,
@@ -1439,6 +1463,7 @@ impl Sender {
             plan_bytes: 0,
             generation: 0,
             grabs: Grabs::new(),
+            raw: RawHolds::new(universes),
             in_flight,
             grabbed: 0,
             hands: 0,
@@ -1744,9 +1769,24 @@ impl Sender {
                     source,
                 })
             }
+            Change::Channels { sets, hold } => {
+                let changes = match hold {
+                    ChannelHold::At(value) => (sets.into_iter())
+                        .map(|(universe, set)| RawChange::Hold {
+                            universe,
+                            set,
+                            value,
+                        })
+                        .collect(),
+                    ChannelHold::Leave(fade) => self.raw_leave(sets, fade),
+                };
+                self.push_all(changes.into_iter().map(raw_command).collect(), &[])?;
+                Begun::Queued
+            }
             Change::Patch {
                 patch,
                 effects,
+                raw,
                 rebound,
                 invalid,
             } => {
@@ -1771,6 +1811,9 @@ impl Sender {
                 if levels != self.group_masters {
                     effects.push(PatchEffect::Send(EngineCommand::GroupMasters { levels }));
                 }
+                // also when no channel is held: a raw channel that is in its Fade ends it
+                let raw = raw.into_iter().map(EngineCommand::Raw);
+                effects.extend(raw.map(PatchEffect::Send));
                 let gone = (effects.iter()).any(|e| matches!(e, PatchEffect::Gone { .. }));
                 let begun = self.publish(effects, rebound.as_ref(), patch.as_deref(), &[], None)?;
                 if gone {
@@ -1894,7 +1937,7 @@ impl Sender {
                     usage,
                     plan,
                     None,
-                    &[],
+                    None,
                 )?,
             },
             Change::PressButton {
@@ -1960,11 +2003,13 @@ impl Sender {
             Change::ReleaseProperty {
                 property,
                 runs,
+                channels,
                 fade,
             } => {
                 let held = self.grabs.releasing(property, &runs);
                 let patch = Arc::clone(&self.patch);
-                self.grab_changes(run_visits(&held), false, |grabs| {
+                let raw = self.raw_leave(channels, fade);
+                self.grab_changes(raw, run_visits(&held), false, |grabs| {
                     grabs.let_go(property, &held, &patch, fade)
                 })?;
                 Begun::Queued
@@ -1978,7 +2023,7 @@ impl Sender {
                     let held = self.grabs.held(grab);
                     self.patch.supports(&held, value)?;
                     let patch = Arc::clone(&self.patch);
-                    self.grab_changes(run_visits(&held), true, |grabs| {
+                    self.grab_changes(vec![], run_visits(&held), true, |grabs| {
                         grabs.update(grab, value, &patch)
                     })?;
                 }
@@ -1987,7 +2032,7 @@ impl Sender {
             Change::EndGrab { grab } => {
                 if self.grabs.property(grab).is_some() {
                     let held = self.grabs.held(grab);
-                    self.grab_changes(run_visits(&held), false, |grabs| grabs.end(grab))?;
+                    self.grab_changes(vec![], run_visits(&held), false, |grabs| grabs.end(grab))?;
                 }
                 Begun::Queued
             }
@@ -2056,7 +2101,7 @@ impl Sender {
         usage: Use,
         plan: Arc<Plan>,
         long_press: Option<Duration>,
-        released: &[LightRun],
+        record: Option<&Released>,
     ) -> Result<PlayId, Refusal> {
         self.start_at(
             (source, priority, [0; LEVELS]),
@@ -2064,7 +2109,7 @@ impl Sender {
             usage,
             plan,
             long_press,
-            (!released.is_empty()).then_some(released),
+            record,
         )
     }
 
@@ -2073,7 +2118,7 @@ impl Sender {
     /// that time unless the press that started it comes up before (A 42). Each other cue
     /// stack of its solo group that runs stops in the same frame, as Stop stops it (A 48).
     /// With `record`, the work of the play goes into the part of Record, and the programmer
-    /// lets go of these lights in the chunk of the start ([`Sender::push_all`]). Each row of
+    /// lets go of these values in the chunk of the start ([`Sender::push_all`]). Each row of
     /// Go and Back starts with its cue of `cues`, counted from 0, in the frame of the start. A
     /// cue stack that starts now counts its beats on the beat when its button has Start Beat or
     /// Bar (CHASE-BEATS).
@@ -2084,7 +2129,7 @@ impl Sender {
         usage: Use,
         plan: Arc<Plan>,
         long_press: Option<Duration>,
-        record: Option<&[LightRun]>,
+        record: Option<&Released>,
     ) -> Result<PlayId, Refusal> {
         // No play has generation zero. The `Shared::ended` of each slot starts at zero.
         let held = self
@@ -2147,7 +2192,10 @@ impl Sender {
             };
             (command, Brings::Nothing)
         }));
-        self.push_all(commands, record.unwrap_or_default())?;
+        if let Some(released) = record {
+            commands.extend(released.raw.iter().copied().map(raw_command));
+        }
+        self.push_all(commands, record.map_or(&[], |released| &released.runs))?;
         if !waits {
             for stop in solo {
                 self.stopped(stop);
@@ -2214,7 +2262,7 @@ impl Sender {
                     Use::default(),
                     plan,
                     ends.then_some(long),
-                    &[],
+                    None,
                 )
                 .map(|play| (Some(play), Begun::Started { play })),
             ButtonDown::Stop => runs
@@ -2312,7 +2360,7 @@ impl Sender {
                     Use::default(),
                     plan,
                     None,
-                    &[],
+                    None,
                 )
                 .map(|play| Begun::Started { play }),
         }
@@ -2342,7 +2390,7 @@ impl Sender {
                     Use::default(),
                     plan,
                     None,
-                    &[],
+                    None,
                 )
                 .map(|play| Begun::Started { play }),
             None => Ok(Begun::Queued),
@@ -2368,7 +2416,7 @@ impl Sender {
                     Use::default(),
                     plan,
                     None,
-                    &[],
+                    None,
                 )
                 .map(drop),
             None => self.push(EngineCommand::Transport(Transport::Play), Brings::Nothing),
@@ -2417,7 +2465,7 @@ impl Sender {
                 Use::default(),
                 plan,
                 None,
-                record.then_some(&[][..]),
+                record.then_some(&Released::default()),
             )?;
         }
         Ok(())
@@ -2520,7 +2568,7 @@ impl Sender {
     /// programmer lets its values go, in the same chunk: the cue stack is the latest start,
     /// so the output does not change.
     fn record_cue(&mut self) -> Result<Begun, Refusal> {
-        let (cue, runs) = self.programmer_cue()?;
+        let (cue, released) = self.programmer_cue()?;
         let look = (1..=u16::MAX)
             .find(|look| self.looks.get(*look).is_none())
             .ok_or(Refusal::TooManyLooks {
@@ -2558,7 +2606,7 @@ impl Sender {
             Use::default(),
             plan,
             None,
-            &runs,
+            Some(&released),
         )?;
         self.looks = Arc::new(looks);
         Ok(Begun::Started { play })
@@ -2569,11 +2617,14 @@ impl Sender {
     /// (A 49). The cue stack does not start or stop: a play of it that runs takes the new
     /// cue at once.
     fn record_into(&mut self, look: u16) -> Result<Begun, Refusal> {
-        let (cue, runs) = self.programmer_cue()?;
+        let (cue, released) = self.programmer_cue()?;
         let looks = self.looks.record_cue(look, cue, &self.patch)?;
         self.patch.fits_looks(looks.rows())?;
         let moved = Some(CueMove::in_place(look));
-        let begun = self.publish(Vec::new(), Some(&looks), None, &runs, moved)?;
+        let raw = (released.raw.iter())
+            .map(|change| PatchEffect::Send(EngineCommand::Raw(*change)))
+            .collect();
+        let begun = self.publish(raw, Some(&looks), None, &released.runs, moved)?;
         self.looks = Arc::new(looks);
         Ok(begun)
     }
@@ -2601,43 +2652,72 @@ impl Sender {
         Ok(begun)
     }
 
-    /// The cue that Record stores, in real units (M5), and the lights that hold a value of
-    /// the programmer. The Record option says what the cue holds (M7, A 126): each value of
+    /// The cue that Record stores, in real units (M5), and the values of the programmer. The Record option says what the cue holds (M7, A 126): each value of
     /// the programmer, or each attribute of each fixture with a light that holds one, or of
     /// every fixture, with the value of the output before the Grand Master, the group
     /// masters and Blackout. A value that the programmer set on a group gives a group entry
-    /// when all heads of the group have one value of it (M6). `EmptyProgrammer` when the cue
-    /// has no light.
-    fn programmer_cue(&self) -> Result<(engine_core::Cue, Vec<LightRun>), Refusal> {
+    /// when all heads of the group have one value of it (M6). The cue also holds each raw
+    /// channel of a fixture that is held, as a channel value, with each Record option, and with
+    /// the values of the output also each channel value of a cue that plays
+    /// (PROGRAMMER-CHANNELS). `EmptyProgrammer` when the cue has no light and no channel.
+    fn programmer_cue(&self) -> Result<(engine_core::Cue, Released), Refusal> {
         let held = self.grabs.held_runs();
         let runs: Vec<LightRun> = held.iter().map(|(run, _, _)| *run).collect();
+        let raw = self.patch.cue_channels(|at| self.raw.value(at));
+        let of_channels: Vec<LightRun> = (raw.iter())
+            .map(|held| held.fixture)
+            .filter_map(|fixture| self.patch.member(Member::Fixture { fixture }).ok())
+            .collect();
         let ends = |run: LightRun| {
             let first = u32::from(run.first().index());
             (first, first + u32::from(run.count()))
         };
         let touched = |lights: LightRun| {
             let (first, end) = ends(lights);
-            runs.iter()
+            (runs.iter().chain(&of_channels))
                 .map(|run| ends(*run))
                 .any(|(from, to)| from < end && first < to)
         };
         let shown = |of: &dyn Fn(LightRun) -> bool| {
             let before = self.shared.before_masters.read();
-            self.patch.shown(
+            let values = self.patch.shown(
                 of,
                 |field| before.word(field),
                 |light| before.intensity(light),
-            )
+            );
+            // the channel values of the cues that play are values of the output too
+            let mut channels =
+                (self.patch).cue_channels(|at| self.raw.value(at).or_else(|| before.direct(at)));
+            channels.retain(|held| {
+                let fixture = Member::Fixture {
+                    fixture: held.fixture,
+                };
+                self.patch.member(fixture).is_ok_and(of)
+            });
+            (values, channels)
         };
-        let values = match self.record_option {
-            RecordOption::ChangedAttributes => held,
+        let (values, channels) = match self.record_option {
+            RecordOption::ChangedAttributes => (held, raw),
             RecordOption::TouchedFixtures => shown(&touched),
             RecordOption::FullOutput => shown(&|_| true),
         };
-        if values.is_empty() {
+        if values.is_empty() && channels.is_empty() {
             return Err(Refusal::EmptyProgrammer);
         }
-        Ok((self.patch.cue(&values, &self.grabs.group_holds())?, runs))
+        let cue = (self.patch.cue(&values, &self.grabs.group_holds())?)
+            .with_channels(&channels)
+            .ok_or(Refusal::TooManyEntries {
+                most: engine_core::Cue::MOST as u16,
+            })?;
+        let bound = self.patch.bind_channels(&cue)?;
+        let raw = (self.raw).leave(bound.iter().map(|(at, _)| *at as usize), Duration::ZERO);
+        Ok((cue, Released { runs, raw }))
+    }
+
+    /// The end of the hold of each held channel of `sets`, with the Fade `fade`.
+    fn raw_leave(&self, sets: Vec<(u16, ChannelSet)>, fade: Duration) -> Vec<RawChange> {
+        let channels = (sets.into_iter()).flat_map(|(universe, set)| set.channels(universe));
+        self.raw.leave(channels, fade)
     }
 
     /// Store position palette: the position that the programmer holds on each light of
@@ -2856,6 +2936,7 @@ impl Sender {
         self.forget(|_| true);
         self.grabs.clear();
         self.grabs.sent(self.sent, None);
+        self.raw.apply(RawChange::Clear);
     }
 
     fn forget(&mut self, ends: impl Fn(&Live) -> bool) {
@@ -2987,12 +3068,17 @@ impl Sender {
                     arrived,
                     brings: Brings::Fields(table),
                 }),
-                PatchEffect::Send(command) => queued.push(Sent {
-                    command,
-                    at,
-                    arrived,
-                    brings: Brings::Nothing,
-                }),
+                PatchEffect::Send(command) => {
+                    if let Some(change) = command.raw() {
+                        self.raw.apply(change);
+                    }
+                    queued.push(Sent {
+                        command,
+                        at,
+                        arrived,
+                        brings: Brings::Nothing,
+                    });
+                }
                 PatchEffect::Gone { lights } => {
                     sets.extend(self.grabs.let_go(None, &[lights], patch, Duration::ZERO));
                 }
@@ -3070,33 +3156,41 @@ impl Sender {
         Ok(begun)
     }
 
-    /// Queues the grab changes `make` makes in the book, all in one wake, in one place of
-    /// the queue: the book keeps every box until the tick applied them. `visits` are
-    /// booked for the lights they touch, checked against the work limit when `check`.
-    /// Nothing changes when there is no room.
+    /// Queues the changes `raw` of the raw holds and the grab changes `make` makes in the book,
+    /// all in one wake: one place of the queue for each change of `raw` and one for the grabs,
+    /// and the book keeps every box until the tick applied them. `visits` are booked for the
+    /// lights that the grabs touch, checked against the work limit when `check`. Nothing changes
+    /// when there is no room.
     fn grab_changes(
         &mut self,
+        raw: Vec<RawChange>,
         visits: usize,
         check: bool,
         make: impl FnOnce(&mut Grabs) -> Vec<GrabSet>,
     ) -> Result<(), Refusal> {
         if visits == 0 {
-            return Ok(());
+            return self.push_all(raw.into_iter().map(raw_command).collect(), &[]);
         }
         if check {
             self.check_work(self.playing_work(), visits, false)?;
         }
-        let chunk = self.commands.write_chunk_uninit(1, &self.shared.life)?;
+        let places = raw.len() + 1;
+        let chunk = (self.commands).write_chunk_uninit(places, &self.shared.life)?;
         let sets: Changes = make(&mut self.grabs).into();
         let at = self.clock.now();
         let arrived = self.arrival.unwrap_or(at);
-        self.shared.waits.admitted(1, arrived);
-        let sent = chunk.fill_from_iter(std::iter::once(Sent {
-            command: EngineCommand::Grabs,
+        self.shared.waits.admitted(places, arrived);
+        let grabs = (EngineCommand::Grabs, Brings::Grabs(Arc::clone(&sets)));
+        let commands = raw.iter().copied().map(raw_command).chain([grabs]);
+        let sent = chunk.fill_from_iter(commands.map(|(command, brings)| Sent {
+            command,
             at,
             arrived,
-            brings: Brings::Grabs(Arc::clone(&sets)),
+            brings,
         }));
+        for change in raw {
+            self.raw.apply(change);
+        }
         self.sent += sent as u64;
         self.grabs.sent(self.sent, Some(sets));
         self.prefix_work
@@ -3609,6 +3703,7 @@ impl Sender {
             | EngineCommand::SetChannel { .. }
             | EngineCommand::ReleaseChannel { .. }
             | EngineCommand::ReleaseChannels
+            | EngineCommand::Raw(_)
             | EngineCommand::ReleaseAll
             | EngineCommand::Blackout { .. }
             | EngineCommand::Master { .. }
@@ -3693,6 +3788,7 @@ impl Sender {
             adds,
             next,
             generation,
+            raw: command.raw(),
         }
     }
 
@@ -3718,6 +3814,9 @@ impl Sender {
             });
             *generation = generation.wrapping_add(1);
         }
+        if let Some(change) = needs.raw {
+            self.raw.apply(change);
+        }
         if needs.back != Back::Nothing {
             self.retired += 1;
             self.devices += u64::from(needs.back == Back::Device);
@@ -3725,6 +3824,18 @@ impl Sender {
         }
         self.sent += 1;
     }
+}
+
+/// The values of the programmer that Record takes: it lets them go in the chunk of the record.
+#[derive(Default)]
+struct Released {
+    runs: Vec<LightRun>,
+    raw: Vec<RawChange>,
+}
+
+/// `change` as a command that brings nothing.
+fn raw_command(change: RawChange) -> (EngineCommand, Brings) {
+    (EngineCommand::Raw(change), Brings::Nothing)
 }
 
 /// What one queued command asks of the queue and changes in the front ([`Sender::needs`]).
@@ -3737,6 +3848,8 @@ struct Needs {
     /// The new control of the lane at `changes`: `Some(None)` takes it away.
     next: Option<Option<lane::Control>>,
     generation: Generation,
+    /// What the command changes of the raw holds.
+    raw: Option<RawChange>,
 }
 
 /// What goes back from the tick thread for one queued command.

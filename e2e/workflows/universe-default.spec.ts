@@ -7,7 +7,7 @@ import { join } from "node:path";
 import { createInterface } from "node:readline";
 import { pictureWhere, query, request, sent } from "../api";
 import type { Network } from "../ddp";
-import { useLayout } from "../layout";
+import { programmerOf, useLayout } from "../layout";
 import { programs } from "../programs";
 import { rustFiles } from "../rust-tests";
 import { afterEngine } from "../settled";
@@ -176,7 +176,7 @@ for (const { name } of APPS) {
 
         // Select the Mover in the programmer and move its Intensity fader to 100%: the Spot dimmer and the Wash dimmer of universe 8 send 255.
         await useLayout(page, "Programmer");
-        const programmer = page.getByRole("region", { name: "Programmer" });
+        const programmer = programmerOf(page);
         const mover = programmer.getByRole("group", { name: "Fixtures", exact: true }).getByRole("button", { name: "Mover", exact: true });
         await mover.click();
         await expect(mover).toHaveAttribute("aria-pressed", "true");

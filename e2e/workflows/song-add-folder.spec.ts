@@ -8,7 +8,7 @@ import type { Request } from "../../ui/src/engine-api.ts";
 import { query, request, send, sent } from "../api";
 import { timeOf } from "../checks";
 import type { Frame } from "../frames";
-import { barOf, checkLayout, useLayout } from "../layout";
+import { barOf, checkLayout, programmerOf, useLayout } from "../layout";
 import { afterEngine, afterFile, afterPicture } from "../settled";
 
 // SONG-ADD-FOLDER (owner, 2026-12-17; FSM.md Q1; AUDIO-HASH): the operator opens the layout Song (SONG mode) and sees the Song list.
@@ -102,7 +102,7 @@ const levelsOf = (mover: number) => ({ first: 1, full: true, spot: mover, wash: 
 /** The operator selects the Mover and sets its intensity to full in Programmer. The output has 255 on its two dimmer channels. */
 async function moverToFull(page: Page, engine: string) {
   await useLayout(page, "Programmer");
-  const programmer = page.getByRole("region", { name: "Programmer", exact: true });
+  const programmer = programmerOf(page);
   await programmer.getByRole("button", { name: "Mover", exact: true }).click();
   const intensity = programmer.getByRole("slider", { name: "Intensity" });
   await intensity.focus();

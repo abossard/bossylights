@@ -7,7 +7,7 @@ import type { DdpDevice } from "../ddp";
 import { timeOf } from "../checks";
 import { expectShown } from "../delta";
 import { expect, GARAGE, start, test as base } from "../engine";
-import { barOf, expectGreen, LAYOUTS, showLayout, toolsOf, useLayout } from "../layout";
+import { barOf, expectGreen, LAYOUTS, programmerOf, showFader, showLayout, toolsOf, useLayout } from "../layout";
 import { afterEngine, afterFile, afterFolder, afterFrames, settled, untilPage } from "../settled";
 
 const garage: {
@@ -113,10 +113,11 @@ async function whiteStrip(page: Page, log: string, device: DdpDevice) {
   await afterFrames(log, () => universes().map((channels) => channels.filter((value) => value > 0))).toEqual([[5], [], [], [], []]);
   const dark = universes();
   await useLayout(page, "Programmer");
-  const programmer = page.getByRole("region", { name: "Programmer", exact: true });
+  const programmer = programmerOf(page);
   const strip = programmer.getByRole("group", { name: "Fixtures", exact: true }).getByRole("button", { name: "LED Matrix line 2", exact: true });
   await strip.click();
   for (const colour of ["Red", "Green", "Blue"]) {
+    await showFader(programmer.page(), colour);
     const fader = programmer.getByRole("slider", { name: colour, exact: true });
     await fader.press("End");
     await expect(fader).toHaveAttribute("aria-valuenow", "100");

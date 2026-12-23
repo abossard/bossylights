@@ -1,7 +1,7 @@
 import { copyFileSync, readFileSync } from "node:fs";
 import { framePeriod, sent } from "../api";
 import { expect, test } from "../engine";
-import { useLayout } from "../layout";
+import { programmerOf, useLayout } from "../layout";
 import { afterEngine, afterFile } from "../settled";
 
 // TEST-LIMITS-SERVER (DP1 output pipeline, DP4.4 queue budget, DP11 show file): no wait and no poll of the engine tests in `crates/engine-server/tests/` has a time limit that no requirement gives.
@@ -47,7 +47,7 @@ test(
 
     // DP4.4 queue budget: the operator selects the Mover, sets its intensity to full and presses Record. The output sends 255 at 1/6 and 1/14, and 5 at 1/21 as before.
     await useLayout(page, "Programmer");
-    const programmer = page.getByRole("region", { name: "Programmer" });
+    const programmer = programmerOf(page);
     const mover = programmer.getByRole("group", { name: "Fixtures", exact: true }).getByRole("button", { name: "Mover", exact: true });
     await mover.click();
     await expect(mover).toHaveAttribute("aria-pressed", "true");

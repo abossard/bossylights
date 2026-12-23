@@ -5,7 +5,7 @@ import { copyFileSync, mkdirSync, readFileSync, rmSync, rmdirSync, writeFileSync
 import { connect, createServer, type AddressInfo, type Socket } from "node:net";
 import { query, send, sent } from "../api";
 import type { StoredLayout } from "../../ui/src/engine-api.ts";
-import { barOf, checkLayout, expectDeskEdge, expectGreen, expectOptionsEdge, expectRedButton, LAYOUTS, showLayout, toolsOf, useLayout, type Edge, type Layout } from "../layout";
+import { barOf, checkLayout, expectDeskEdge, expectGreen, expectOptionsEdge, expectRedButton, LAYOUTS, programmerOf, showLayout, toolsOf, useLayout, type Edge, type Layout } from "../layout";
 import { DESK_LAYOUTS, faultOf, grid, hide, place } from "../../theorylab/src/round3/layouts.js";
 import { afterEngine, afterFile, afterTransitions } from "../settled";
 
@@ -24,16 +24,18 @@ const VIEWS = {
   Outputs: (page: Page) => page.getByTestId("outputs"),
   "Show file": (page: Page) => page.getByRole("region", { name: "Show file", exact: true }),
   Why: (page: Page) => page.getByRole("region", { name: "Why", exact: true }),
+  Attribute: (page: Page) => page.getByRole("region", { name: "Attribute", exact: true }),
+  "Fixture selection": (page: Page) => page.getByRole("region", { name: "Fixture selection", exact: true }),
 };
 type View = keyof typeof VIEWS;
 
 /** The views that each layout shows, and the views of the other layouts that it does not show (A 67). */
 const SHOWS: Record<Layout, { shown: View[]; hidden: View[] }> = {
-  Show: { shown: ["Execute", "Masters", "Running"], hidden: ["Programmer", "Patch", "Outputs", "Show file", "Why"] },
-  Programmer: { shown: ["Programmer"], hidden: ["Execute", "Masters", "Running", "Patch", "Outputs", "Show file", "Why"] },
-  Patch: { shown: ["Patch", "Why"], hidden: ["Execute", "Masters", "Running", "Programmer", "Outputs", "Show file"] },
-  Outputs: { shown: ["Outputs", "Show file"], hidden: ["Execute", "Masters", "Running", "Programmer", "Patch", "Why"] },
-  Stage: { shown: ["Execute", "Running"], hidden: ["Masters", "Programmer", "Patch", "Outputs", "Show file", "Why"] },
+  Show: { shown: ["Execute", "Masters", "Running"], hidden: ["Programmer", "Patch", "Outputs", "Show file", "Why", "Attribute", "Fixture selection"] },
+  Programmer: { shown: ["Programmer", "Attribute", "Fixture selection"], hidden: ["Execute", "Masters", "Running", "Patch", "Outputs", "Show file", "Why"] },
+  Patch: { shown: ["Patch", "Why"], hidden: ["Execute", "Masters", "Running", "Programmer", "Outputs", "Show file", "Attribute", "Fixture selection"] },
+  Outputs: { shown: ["Outputs", "Show file"], hidden: ["Execute", "Masters", "Running", "Programmer", "Patch", "Why", "Attribute", "Fixture selection"] },
+  Stage: { shown: ["Execute", "Running"], hidden: ["Masters", "Programmer", "Patch", "Outputs", "Show file", "Why", "Attribute", "Fixture selection"] },
 };
 
 /** The debug mode of the output (Q50): the dimmer channels of the Mover, 1/21, and the number of channels of universe 1 that are not 0. */
@@ -82,15 +84,15 @@ type Grid = { columns: number; rows: number };
 const FIRST_GRID: Grid = { columns: COLUMNS, rows: ROWS };
 
 /** The views that a layout holds. A region of a view is its column, its row, its columns and its rows, counted from 1, as a control on a page of Execute (A 33, A 67, A 78). */
-type DataView = "Execute" | "Masters" | "Running" | "Programmer" | "Patch" | "Outputs" | "Show file" | "Why";
+type DataView = "Execute" | "Masters" | "Running" | "Programmer" | "Patch" | "Outputs" | "Show file" | "Why" | "Attribute" | "Fixture selection";
 type Region = [column: number, row: number, columns: number, rows: number];
 type Regions = Partial<Record<DataView, Region>>;
-const DATA_VIEWS: DataView[] = ["Execute", "Masters", "Running", "Programmer", "Patch", "Outputs", "Show file", "Why"];
+const DATA_VIEWS: DataView[] = ["Execute", "Masters", "Running", "Programmer", "Patch", "Outputs", "Show file", "Why", "Attribute", "Fixture selection"];
 
-/** The regions of the five layouts of the desk (owner, 2026-12-14). The regions of each layout cover the 12 columns and the 8 rows. Show file is a view of its own: Outputs has 5 rows and Show file has the 3 rows below it (SHOW-FILE-PANE). Why is a view of its own: Patch has 8 columns and Why has the 4 columns right of it (WHY-PANE). */
+/** The regions of the five layouts of the desk (owner, 2026-12-14). The regions of each layout cover the 12 columns and the 8 rows. Show file is a view of its own: Outputs has 5 rows and Show file has the 3 rows below it (SHOW-FILE-PANE). Why is a view of its own: Patch has 8 columns and Why has the 4 columns right of it (WHY-PANE). Programmer has 3 views: the Programmer, Attribute at its right and the Fixture selection below them (PROGRAMMER-LAYOUT). */
 const REGIONS: Record<Layout, Regions> = {
   Show: { Execute: [1, 1, 9, 8], Masters: [10, 1, 3, 3], Running: [10, 4, 3, 5] },
-  Programmer: { Programmer: [1, 1, 12, 8] },
+  Programmer: { Programmer: [1, 1, 10, 6], Attribute: [11, 1, 2, 6], "Fixture selection": [1, 7, 12, 2] },
   Patch: { Patch: [1, 1, 8, 8], Why: [9, 1, 4, 8] },
   Outputs: { Outputs: [1, 1, 12, 5], "Show file": [1, 6, 12, 3] },
   Stage: { Execute: [1, 1, 9, 8], Running: [10, 1, 3, 8] },
@@ -106,6 +108,8 @@ const PARTS: Record<DataView, (page: Page) => Locator[]> = {
   Outputs: (page) => [page.getByRole("region", { name: "Outputs", exact: true })],
   "Show file": (page) => [VIEWS["Show file"](page)],
   Why: (page) => [VIEWS.Why(page)],
+  Attribute: (page) => [VIEWS.Attribute(page)],
+  "Fixture selection": (page) => [VIEWS["Fixture selection"](page)],
 };
 
 /** The edges of a view on the screen: the edges of all its parts. */
@@ -391,7 +395,7 @@ const ONLY_EXECUTE: Regions = { Execute: [1, 1, 12, 8] };
 // The show file keeps each stored layout. A new engine opens a copy of it, and the page has no browser storage: the buttons come back in their order, and the operator works the Mover from them.
 // LAYOUT-DATA (owner, 2026-12-14; A 67, A 78): a layout is data, with 12 columns, 8 rows and one region for each view. The desk draws each layout from it: the regions of the five layouts are on the screen, with the view Masters in Show.
 // A layout that the operator adds keeps the regions of the layout that showed, also for Show. The show file keeps them as data, and a copy of it gives the same regions on the screen. A press on a layout button changes no value.
-test("the bar holds Blackout, the layout buttons, Release and the Grand Master, and the line under it holds Arrange and Lock, in each layout, and a press on a layout button shows its layout only; one fixed region at the right edge shows the options of the tool that is on, in each layout, and the grid gets narrower with no view covered, and with no tool on no region shows; Running is a view of its own, and the options work in a layout with no Running; + adds a layout button that shows the stored views, Store layout stores the layout that shows in its place, and the show file keeps them; each layout has its regions on the grid of 12 columns and 8 rows, and a stored layout keeps them in the show file", { tag: ["@DESK-BAR", "@OPTIONS-SIDE", "@OPTIONS-EDGE", "@STORE-LAYOUT", "@LAYOUT-DATA", "@ARRANGE-SIZE", "@STORE-AGAIN", "@STACK-LABEL-FIT", "@ARRANGE-READ", "@SHOW-FILE-PANE", "@WHY-PANE", "@VIEW-HEAD"] }, async ({ page, engine: ENGINE, show, openShow }, testInfo) => {
+test("the bar holds Blackout, the layout buttons, Release and the Grand Master, and the line under it holds Arrange and Lock, in each layout, and a press on a layout button shows its layout only; one fixed region at the right edge shows the options of the tool that is on, in each layout, and the grid gets narrower with no view covered, and with no tool on no region shows; Running is a view of its own, and the options work in a layout with no Running; + adds a layout button that shows the stored views, Store layout stores the layout that shows in its place, and the show file keeps them; each layout has its regions on the grid of 12 columns and 8 rows, and a stored layout keeps them in the show file", { tag: ["@DESK-BAR", "@OPTIONS-SIDE", "@OPTIONS-EDGE", "@STORE-LAYOUT", "@LAYOUT-DATA", "@ARRANGE-SIZE", "@STORE-AGAIN", "@STACK-LABEL-FIT", "@ARRANGE-READ", "@SHOW-FILE-PANE", "@WHY-PANE", "@VIEW-HEAD", "@PROGRAMMER-LAYOUT"] }, async ({ page, engine: ENGINE, show, openShow }, testInfo) => {
   test.slow();
   const udp = createSocket("udp4");
   await new Promise<void>((bound) => udp.bind(0, "127.0.0.1", bound));
@@ -441,7 +445,7 @@ test("the bar holds Blackout, the layout buttons, Release and the Grand Master, 
 
     // Programmer: select the Mover, then set its intensity to full. The output has 255 on its two dimmer channels.
     await showLayout(page, "Programmer");
-    const programmer = VIEWS.Programmer(page);
+    const programmer = programmerOf(page);
     await programmer.getByRole("button", { name: "Mover", exact: true }).click();
     const intensity = programmer.getByRole("slider", { name: "Intensity" });
     await intensity.focus();
@@ -866,7 +870,7 @@ test("Store layout on a layout of the desk adds no layout; the operator adds 16 
     await line.getByRole("button", { name: "Debug" }).click();
     await expect(line.getByTestId(`debug-${OUTPUT}`)).toHaveCount(1);
     await showLayout(page, "Programmer");
-    const programmer = VIEWS.Programmer(page);
+    const programmer = programmerOf(page);
     await programmer.getByRole("button", { name: "Mover", exact: true }).click();
     await faderTo(programmer.getByRole("slider", { name: "Intensity" }), 100);
     await programmer.getByRole("button", { name: "Record", exact: true }).click();
@@ -1064,7 +1068,7 @@ test("the desk draws a stored layout from its regions in the show file, a show f
     /** The operator selects the Mover and sets its intensity to full in Programmer. The output has 255 on its two dimmer channels. */
     const moverToFull = async (engine: string) => {
       await showLayout(page, "Programmer");
-      const programmer = VIEWS.Programmer(page);
+      const programmer = programmerOf(page);
       await programmer.getByRole("button", { name: "Mover", exact: true }).click();
       await faderTo(programmer.getByRole("slider", { name: "Intensity" }), 100);
       await afterEngine(() => levels(engine), { message: "The Mover at full in the programmer" }).toEqual(levelsOf(255));
@@ -1469,7 +1473,7 @@ test("Arrange and Lock are in the line under the bar; with Arrange on, a cover o
     await afterEngine(() => levels(ENGINE)).toEqual(levelsOf(0));
 
     // The operator records Cue stack 1 with the Mover at full and Cue stack 2 with the Mover at 50%, and stops Cue stack 1. Cue stack 2 plays: the Mover is at 128.
-    const programmer = VIEWS.Programmer(page);
+    const programmer = programmerOf(page);
     const mover = programmer.getByRole("button", { name: "Mover", exact: true });
     const intensity = programmer.getByRole("slider", { name: "Intensity" });
     const execute = VIEWS.Execute(page);
@@ -1844,9 +1848,11 @@ const RUNNING_OUT_AND_BACK: Arranged[] = [
   { change: { show: "Running", at: [10, 1] }, regions: { Execute: [1, 1, 9, 8], Running: [10, 1, 3, 3], Masters: [10, 6, 2, 3], Patch: [10, 4, 3, 2] }, why: "The free region at column 10, row 1 has 3 columns and 3 rows. Running fills it." },
 ];
 
-/** In the layout Programmer: the operator hides the only view, so no view shows. Then Outputs, then Programmer take the whole grid. */
+/** In the layout Programmer: the operator hides the three views, so no view shows. Then Outputs, then Programmer take the whole grid. */
 const PROGRAMMER_ROWS: Arranged[] = [
-  { change: { hide: "Programmer" }, regions: {}, why: "Hide view takes the only view out of the layout. No view shows." },
+  { change: { hide: "Programmer" }, regions: { Attribute: [11, 1, 2, 6], "Fixture selection": [1, 7, 12, 2] }, why: "Hide view takes Programmer out of the layout. Attribute and Fixture selection stay in their regions." },
+  { change: { hide: "Attribute" }, regions: { "Fixture selection": [1, 7, 12, 2] }, why: "Hide view takes Attribute out of the layout. Fixture selection stays in its region." },
+  { change: { hide: "Fixture selection" }, regions: {}, why: "Hide view takes the last view out of the layout. No view shows." },
   { change: { show: "Outputs", at: [1, 1] }, regions: { Outputs: [1, 1, 12, 8] }, why: "The whole grid is free. The free region from column 1, row 1 is the whole grid." },
   { change: { put: "Programmer", inRegionOf: "Outputs" }, regions: { Programmer: [1, 1, 12, 8] }, why: "Programmer does not show, so it takes the region of Outputs." },
 ];
@@ -1905,7 +1911,7 @@ async function expectWhy(page: Page, lines: Record<string, string>, where: strin
 // SHOW-FILE-PANE (owner, 2026-12-14; desk layout round 3): Show file is a view of its own, in the lists of the Layout options. In Outputs the operator types a path in "Save as…", then Show file does not show, shows again, moves, and changes places with Outputs. It keeps the path while it does not show.
 // WHY-PANE (owner, 2026-12-14; desk layout round 3): Why is a view of its own, in the lists of the Layout options. The layout Patch has Patch at 1, 1, 8, 8 and Why at 9, 1, 4, 8, and Patch has no button Why.
 // The operator presses 1/14 of the Mover on the universe grid: Why names Cue stack 2 on the button in column 2, row 1. Then Why does not show, shows again, moves, and changes places with Patch. It keeps its channel while it does not show.
-test("with Arrange on, Hide view takes the selected view out of the layout and the view keeps its state; a press on a free cell lists the views that do not show and shows one in the free region; View in this region puts a view in the region of the selected view; a press on a free cell moves the selected view; the desk refuses a view that covers another view or goes past the edge, and Lock refuses each change; the output continues", { tag: ["@ARRANGE-VIEWS", "@ARRANGE-READ", "@SHOW-FILE-PANE", "@WHY-PANE", "@VIEW-HEAD", "@ARRANGE-COVER"] }, async ({ page, engine: ENGINE }) => {
+test("with Arrange on, Hide view takes the selected view out of the layout and the view keeps its state; a press on a free cell lists the views that do not show and shows one in the free region; View in this region puts a view in the region of the selected view; a press on a free cell moves the selected view; the desk refuses a view that covers another view or goes past the edge, and Lock refuses each change; the output continues", { tag: ["@ARRANGE-VIEWS", "@ARRANGE-READ", "@SHOW-FILE-PANE", "@WHY-PANE", "@VIEW-HEAD", "@ARRANGE-COVER", "@PROGRAMMER-LAYOUT"] }, async ({ page, engine: ENGINE }) => {
   const udp = createSocket("udp4");
   await new Promise<void>((bound) => udp.bind(0, "127.0.0.1", bound));
   const to = `127.0.0.1:${udp.address().port}`;
@@ -1923,7 +1929,7 @@ test("with Arrange on, Hide view takes the selected view out of the layout and t
     await output("The Mover is at rest").toEqual(levelsOf(0));
 
     // The operator records Cue stack 1 with the Mover at full and Cue stack 2 with the Mover at 50%, and stops Cue stack 1. Cue stack 2 plays: the Mover is at 128.
-    const programmer = VIEWS.Programmer(page);
+    const programmer = programmerOf(page);
     const mover = programmer.getByRole("button", { name: "Mover", exact: true });
     const intensity = programmer.getByRole("slider", { name: "Intensity" });
     const execute = VIEWS.Execute(page);
@@ -2064,10 +2070,9 @@ test("with Arrange on, Hide view takes the selected view out of the layout and t
     await toggle(arrangeOf(page), true);
     current = REGIONS.Programmer;
     await expectShown(page, current, "Programmer with Arrange on");
-    await arrange(PROGRAMMER_ROWS[0]);
-    await arrange(PROGRAMMER_ROWS[1]);
+    for (const row of PROGRAMMER_ROWS.slice(0, 4)) await arrange(row);
     await expect(line.getByTestId(`debug-${OUTPUT}`), "Outputs keeps Debug on while it does not show").toHaveCount(1);
-    await arrange(PROGRAMMER_ROWS[2]);
+    await arrange(PROGRAMMER_ROWS[4]);
     await expect(groupName, "Programmer keeps the group name that the operator typed while it does not show").toHaveValue("Gig movers");
     await toggle(arrangeOf(page), false);
     await expectShown(page, current, "Programmer after Arrange off");
@@ -2246,7 +2251,7 @@ test("with Arrange on, the Layout options step the columns and rows of the layou
     await output("The Mover is at rest").toEqual(levelsOf(0));
 
     // The operator records Cue stack 1 with the Mover at full and Cue stack 2 with the Mover at 50%, and stops Cue stack 1. Cue stack 2 plays: the Mover is at 128.
-    const programmer = VIEWS.Programmer(page);
+    const programmer = programmerOf(page);
     const mover = programmer.getByRole("button", { name: "Mover", exact: true });
     const intensity = programmer.getByRole("slider", { name: "Intensity" });
     const execute = VIEWS.Execute(page);
@@ -2697,7 +2702,7 @@ test("Store layout stores the layout that shows in its place; + adds a layout wi
       await expect(line.getByTestId(`debug-${OUTPUT}`)).toHaveCount(1);
     };
     const moverToFull = async () => {
-      const programmer = VIEWS.Programmer(page);
+      const programmer = programmerOf(page);
       await programmer.getByRole("button", { name: "Mover", exact: true }).click();
       await faderTo(programmer.getByRole("slider", { name: "Intensity" }), 100);
       mover = 255;
@@ -3168,12 +3173,12 @@ const FIRST_REGIONS: Regions = REGIONS.Show;
 const MASTERS_TWO: Regions = { Execute: [1, 1, 9, 8], Masters: [10, 1, 3, 2], Running: [10, 4, 3, 5] };
 /** Execute with 8 columns in Show, the other views as they are. */
 const EXECUTE_EIGHT: Regions = { Execute: [1, 1, 8, 8], Masters: [10, 1, 3, 3], Running: [10, 4, 3, 5] };
-/** Programmer with 7 rows in the layout Programmer. */
-const PROGRAMMER_SEVEN: Regions = { Programmer: [1, 1, 12, 7] };
+/** Programmer with 5 rows in the layout Programmer, the other views as they are. */
+const PROGRAMMER_FIVE: Regions = { ...REGIONS.Programmer, Programmer: [1, 1, 10, 5] };
 
 const MASTERS_FEWER: UndoRow = { press: { size: "Masters", step: "Fewer", axis: "rows" }, grid: FIRST_GRID, regions: MASTERS_TWO, why: "Masters has 1 row less." };
 const EXECUTE_FEWER: UndoRow = { press: { size: "Execute", step: "Fewer", axis: "columns" }, grid: FIRST_GRID, regions: EXECUTE_EIGHT, why: "Execute has 1 column less." };
-const PROGRAMMER_FEWER: UndoRow = { press: { size: "Programmer", step: "Fewer", axis: "rows" }, grid: FIRST_GRID, regions: PROGRAMMER_SEVEN, why: "Programmer has 1 row less." };
+const PROGRAMMER_FEWER: UndoRow = { press: { size: "Programmer", step: "Fewer", axis: "rows" }, grid: FIRST_GRID, regions: PROGRAMMER_FIVE, why: "Programmer has 1 row less." };
 const MORE_COLUMNS: UndoRow = { press: { grid: "More", axis: "columns" }, grid: g(13, 8), regions: FIRST_REGIONS, why: "A new column at the right is free." };
 const FEWER_COLUMNS: UndoRow = { press: { grid: "Fewer", axis: "columns" }, grid: FIRST_GRID, regions: FIRST_REGIONS, why: "The new column goes. The layout is the layout that the show file holds again." };
 
@@ -3215,7 +3220,7 @@ function gridAfter(count: number): Grid {
 // In Show with Arrange on, the operator makes 10 changes: each kind of step of Arrange. A refusal and a press that changes nothing are no change. Then Undo takes the changes back one after the other, with Arrange on and with Arrange off.
 // A press on a layout button removes a change that was not stored: Undo gives it back and the layout that had it shows again. A press on a layout button that removes no change is no change.
 // A page that opens again has no change to undo. After 51 changes the desk keeps the last 50. A layout that the operator removes has no change in Undo, also not after "+" gives its number to a new layout.
-test("Undo in the line under the bar takes back the last change of the layout that shows, with Arrange on and off, and gives back a change that a press on a layout button removed; with no change it is off and says No change to undo; a refusal and a press that changes nothing are no change; the desk keeps the last 50 changes while it is open; Undo does not bring a removed layout back; Lock refuses Undo; the output continues", { tag: ["@LAYOUT-UNDO", "@ARRANGE-READ", "@VIEW-HEAD", "@LAYOUT-BUTTON-EDGE"] }, async ({ page, engine: ENGINE }) => {
+test("Undo in the line under the bar takes back the last change of the layout that shows, with Arrange on and off, and gives back a change that a press on a layout button removed; with no change it is off and says No change to undo; a refusal and a press that changes nothing are no change; the desk keeps the last 50 changes while it is open; Undo does not bring a removed layout back; Lock refuses Undo; the output continues", { tag: ["@LAYOUT-UNDO", "@ARRANGE-READ", "@VIEW-HEAD", "@LAYOUT-BUTTON-EDGE", "@PROGRAMMER-LAYOUT"] }, async ({ page, engine: ENGINE }) => {
   test.slow();
   const udp = createSocket("udp4");
   await new Promise<void>((bound) => udp.bind(0, "127.0.0.1", bound));
@@ -3376,7 +3381,7 @@ test("Undo in the line under the bar takes back the last change of the layout th
     await line.getByRole("button", { name: "Debug" }).click();
     await expect(line.getByTestId(`debug-${OUTPUT}`)).toHaveCount(1);
     await showLayout(page, "Programmer");
-    const programmer = VIEWS.Programmer(page);
+    const programmer = programmerOf(page);
     await programmer.getByRole("button", { name: "Mover", exact: true }).click();
     await faderTo(programmer.getByRole("slider", { name: "Intensity" }), 100);
     await output("The Mover at full in the programmer");
@@ -3713,7 +3718,7 @@ for (const row of READ_ROWS) {
       await line.getByRole("button", { name: "Debug" }).click();
       await expect(line.getByTestId(`debug-${OUTPUT}`)).toHaveCount(1);
       await showLayout(page, "Programmer");
-      const programmer = VIEWS.Programmer(page);
+      const programmer = programmerOf(page);
       await programmer.getByRole("button", { name: "Mover", exact: true }).click();
       await faderTo(programmer.getByRole("slider", { name: "Intensity" }), 100);
       await output("The Mover at full in the programmer");

@@ -6,7 +6,7 @@ import { copyFileSync } from "node:fs";
 import type { Command } from "../../ui/src/engine-api.ts";
 import { framePeriod, query, request, send, sent } from "../api";
 import { expectPlace, showTab } from "../cue-stacks";
-import { LAYOUTS, barControls, barOf, expectDeskEdge, expectLamp, expectStatusColour, showLayout, toolsOf, useLayout } from "../layout";
+import { LAYOUTS, barControls, barOf, channelOf, expectDeskEdge, expectLamp, expectStatusColour, programmerOf, setChannels, showAttribute, showFader, showLayout, toolsOf, useLayout } from "../layout";
 import { plugWidget } from "../widget";
 import { afterEmitted, afterRequests, failsAtNextPicture, loadedAgain, settled, untilPage } from "../settled";
 
@@ -49,7 +49,7 @@ async function toggle(button: Locator, pressed: boolean) {
 /** Programmer: select `fixture`, set its intensity to full and press Record. A new cue stack holds the value and plays. Then the layout Show shows. */
 async function record(page: Page, fixture: string) {
   await useLayout(page, "Programmer");
-  const programmer = page.getByRole("region", { name: "Programmer", exact: true });
+  const programmer = programmerOf(page);
   await programmer.getByRole("button", { name: fixture, exact: true }).click();
   const intensity = programmer.getByRole("slider", { name: "Intensity", exact: true });
   await intensity.focus();
@@ -252,7 +252,7 @@ type Changed = Record<string, unknown>;
 const outputsIn = (changed: Changed, part: "state" | "project") => (changed[part] as { outputs: unknown[] }).outputs;
 
 /** The views of the desk. A fault shows in the region of the view that reads the bad part. */
-const VIEWS = ["Masters", "Execute", "Running", "Outputs", "Show file", "Patch", "Why", "Programmer"];
+const VIEWS = ["Masters", "Execute", "Running", "Outputs", "Show file", "Patch", "Why", "Programmer", "Attribute", "Fixture selection"];
 
 const outputsOf = (page: Page) => page.getByRole("region", { name: "Outputs", exact: true });
 const showFileOf = (page: Page) => page.getByRole("region", { name: "Show file", exact: true });
@@ -461,7 +461,6 @@ for (const { part, bad, readers, spoil } of OUTPUT_PARTS) {
   });
 }
 
-const programmerOf = (page: Page) => page.getByRole("region", { name: "Programmer", exact: true });
 const patchOf = (page: Page) => page.getByRole("region", { name: "Patch", exact: true });
 const whyOf = (page: Page) => page.getByRole("region", { name: "Why", exact: true });
 const mastersOf = (page: Page) => page.getByRole("region", { name: "Masters", exact: true });
@@ -470,6 +469,19 @@ const layoutButtonsOf = (page: Page) => barOf(page).getByRole("group", { name: "
 const fixturesOf = (page: Page) => programmerOf(page).getByRole("group", { name: "Fixtures", exact: true });
 const groupsOf = (page: Page) => programmerOf(page).getByRole("group", { name: "Groups", exact: true });
 const namesIn = (page: Page, group: "Fixtures" | "Colour palettes" | "Position palettes") => programmerOf(page).getByRole("group", { name: group, exact: true }).getByRole("button");
+
+/** The names of the buttons, in their order. The button of a group or a fixture also shows its intensity, so its name is the name that a screen reader says. */
+const namesOf = (buttons: Locator) => buttons.evaluateAll((all) => all.map((button) => button.getAttribute("aria-label") ?? (button as HTMLElement).innerText));
+
+/** The faders of the Programmer with their values: the operator shows Intensity, then Position, then Colour. */
+async function fadersOf(page: Page) {
+  const faders: string[] = [];
+  for (const attribute of ["Intensity", "Position", "Colour"] as const) {
+    await showAttribute(page, attribute);
+    faders.push(...(await programmerOf(page).getByRole("slider").evaluateAll((all) => all.map((fader) => `${fader.getAttribute("aria-label")} ${fader.getAttribute("aria-valuenow")}`))));
+  }
+  return faders;
+}
 
 /** What the operator reads in the desk: Execute, Running and Masters in the layout Show, the Programmer, Patch and Why, and the layout buttons of the bar. The engine orders the groups, the palettes and the masters, so the lists of these are sorted. */
 async function readDesk(page: Page) {
@@ -481,15 +493,15 @@ async function readDesk(page: Page) {
     masters: (await masters.getByRole("slider").evaluateAll((all) => all.map((fader) => `${fader.getAttribute("aria-label")} ${fader.getAttribute("aria-valuenow")}`))).sort(),
     groups: (await masters.getByRole("radiogroup", { name: "Group", exact: true }).getByRole("radio").allInnerTexts()).sort(),
   };
-  await useLayout(page, "Programmer");
+  await showAttribute(page, "Palettes");
   const programmer = {
-    fixtures: await namesIn(page, "Fixtures").allInnerTexts(),
-    groups: (await groupsOf(page).getByRole("button").allInnerTexts()).filter((name) => !name.startsWith("Store group")).sort(),
+    fixtures: await namesOf(namesIn(page, "Fixtures")),
+    groups: (await namesOf(groupsOf(page).getByRole("button"))).sort(),
     colours: (await namesIn(page, "Colour palettes").allInnerTexts()).sort(),
     positions: (await namesIn(page, "Position palettes").allInnerTexts()).sort(),
     grid: await programmerOf(page).getByRole("gridcell").evaluateAll((cells) => cells.map((cell) => cell.getAttribute("data-fixture") ?? "")),
-    faders: await programmerOf(page).getByRole("slider").evaluateAll((all) => all.map((fader) => `${fader.getAttribute("aria-label")} ${fader.getAttribute("aria-valuenow")}`)),
     usedBy: await programmerOf(page).getByRole("region", { name: "Used by Warm", exact: true }).getByRole("listitem").allInnerTexts(),
+    faders: await fadersOf(page),
   };
   await useLayout(page, "Patch");
   const options = patchOf(page).getByRole("region", { name: "Options of Mover", exact: true });
@@ -509,6 +521,7 @@ type Desk = Awaited<ReturnType<typeof readDesk>>;
 
 /** Presses the fader `name` to its end, and waits until it shows its most. */
 async function toEnd(page: Page, name: string) {
+  await showFader(page, name);
   const fader = programmerOf(page).getByRole("slider", { name, exact: true });
   await fader.focus();
   await fader.press("End");
@@ -517,6 +530,7 @@ async function toEnd(page: Page, name: string) {
 
 /** Types `name` in `field` of the Programmer, presses `store`, and waits until the button `name` shows in `group`. */
 async function storeAs(page: Page, field: "Group name" | "Palette name", store: string, name: string, group: Locator) {
+  if (field === "Palette name") await showAttribute(page, "Palettes");
   const programmer = programmerOf(page);
   await programmer.getByLabel(field, { exact: true }).fill(name);
   await programmer.getByRole("button", { name: store, exact: true }).click();
@@ -539,6 +553,7 @@ async function rig(page: Page) {
   await storeAs(page, "Palette name", "Store colour palette", "Warm", programmerOf(page).getByRole("group", { name: "Colour palettes", exact: true }));
   await storeAs(page, "Palette name", "Store position palette", "Center", programmerOf(page).getByRole("group", { name: "Position palettes", exact: true }));
   await toEnd(page, "Intensity");
+  await showAttribute(page, "Palettes");
   await namesIn(page, "Colour palettes").filter({ hasText: /^Warm$/ }).click();
   await programmerOf(page).getByRole("button", { name: "Record", exact: true }).click();
   await useLayout(page, "Show");
@@ -575,7 +590,7 @@ async function rig(page: Page) {
   await expect(barOf(page).getByRole("button", { name: "7", exact: true })).toHaveCount(1);
   await useLayout(page, "Show");
 
-  await useLayout(page, "Programmer");
+  await showAttribute(page, "Palettes");
   await toggle(programmerOf(page).getByRole("button", { name: "Used by", exact: true }), true);
   await namesIn(page, "Colour palettes").filter({ hasText: /^Warm$/ }).click();
   await expect(programmerOf(page).getByRole("region", { name: "Used by Warm", exact: true })).toHaveCount(1);
@@ -600,18 +615,19 @@ const sorted = (names: string[]) => [...names].sort();
 const addGroup = (before: Desk, name: string): Desk => ({ ...before, show: { ...before.show, groups: sorted([...before.show.groups, name]) }, programmer: { ...before.programmer, groups: sorted([...before.programmer.groups, name]) } });
 
 /**
- * The 8 parts, the views that read each (A 114), and one press for each that makes the engine send a good value of it:
+ * The 9 parts, the views that read each (A 114), and one press for each that makes the engine send a good value of it:
  * - patch: Exclude from Blackout in the options of the Mover.
  * - groups: Store group "Side" with the selection of Front.
  * - group_masters: Add group master for Back, at 100%.
  * - palettes and position_palettes: Store colour palette "Xenon", Store position palette "Side".
  * - lights: Release in the bar. The Programmer shows each fader at 0.
+ * - held_channels: channel 5 of the Mover, its speed of pan and tilt, at 90 in Channels.
  * - looks: Record in the Programmer with the UV wash at full. Cue stack 2 plays it, and the programmer is released.
  * - layouts: "+" in the bar adds the layout 8.
  */
 const GOOD = {
   patch: {
-    readers: ["Patch", "Programmer", "Why"],
+    readers: ["Patch", "Programmer", "Fixture selection", "Why"],
     quiet: null,
     uv: 0,
     press: async (page) => {
@@ -621,7 +637,7 @@ const GOOD = {
     after: (before) => ({ ...before, patch: { ...before.patch, exclusions: before.patch.exclusions.map((line) => (line.startsWith("Exclude from Blackout") ? "Exclude from Blackout true" : line)) } }),
   },
   groups: {
-    readers: ["Programmer", "Masters"],
+    readers: ["Programmer", "Fixture selection", "Masters"],
     quiet: null,
     uv: 0,
     press: async (page) => {
@@ -663,15 +679,25 @@ const GOOD = {
     after: (before) => ({ ...before, programmer: { ...before.programmer, positions: sorted([...before.programmer.positions, "Side"]) } }),
   },
   lights: {
-    readers: ["Programmer"],
+    readers: ["Programmer", "Fixture selection"],
     quiet: [],
     uv: 0,
     press: async (page) => {
-      await useLayout(page, "Programmer");
+      await showFader(page, "Red");
       await (await barControls(page)).getByRole("button", { name: "Release", exact: true }).click();
       await expect(programmerOf(page).getByRole("slider", { name: "Red", exact: true })).toHaveAttribute("aria-valuenow", "0");
     },
     after: (before) => ({ ...before, programmer: { ...before.programmer, faders: before.programmer.faders.map((fader) => `${fader.slice(0, fader.lastIndexOf(" "))} 0`) } }),
+  },
+  held_channels: {
+    readers: ["Programmer", "Fixture selection"],
+    quiet: null,
+    uv: 0,
+    press: async (page) => {
+      await setChannels(page, "5", 90);
+      await expect(channelOf(page, 5).getByRole("slider")).toHaveAttribute("aria-valuenow", "90");
+    },
+    after: (before) => before,
   },
   looks: {
     readers: ["Execute", "Running", "Programmer", "Why"],
@@ -705,6 +731,9 @@ const GOOD = {
   },
 } satisfies Record<string, Good>;
 
+/** The tag of the part that came with the attribute Channels. */
+const channelsTag = (part: string) => (part === "held_channels" ? ["@PROGRAMMER-CHANNELS"] : []);
+
 type Now = Awaited<ReturnType<typeof query>>;
 
 /**
@@ -725,6 +754,8 @@ const PROGRAMMER_PARTS: Array<{ part: keyof typeof GOOD; bad: string; value: (no
   { part: "position_palettes", bad: "a text", value: () => "bad" },
   { part: "lights", bad: "null", value: () => null },
   { part: "lights", bad: "an intensity that is a text", value: () => [{ light: 1, intensity: "bad", colour: null, position: null }] },
+  { part: "held_channels", bad: "a text", value: () => "bad" },
+  { part: "held_channels", bad: "a count that is a text", value: () => [{ universe: 1, address: 1, count: "bad" }] },
   { part: "looks", bad: "a list with a text", value: () => ["Blue"] },
   { part: "looks", bad: "a cue with an entry that is null", value: (now) => now.looks.map((look) => ("cue" in look ? { ...look, cue: { ...look.cue, entries: [null] } } : look)) },
   { part: "looks", bad: "a list with a text", value: () => ["Blue"], via: "Picture" },
@@ -733,7 +764,7 @@ const PROGRAMMER_PARTS: Array<{ part: keyof typeof GOOD; bad: string; value: (no
   { part: "layouts", bad: "a layout with no regions", value: () => [{ name: "X" }], via: "Picture" },
 ];
 
-// PROGRAMMER-PART-FAULT (FR10.1, DP10.1, A 114): the desk checks each part of the rig and the programmer on its own: patch, groups, group_masters, palettes, position_palettes, lights, looks and layouts.
+// PROGRAMMER-PART-FAULT (FR10.1, DP10.1, A 114): the desk checks each part of the rig and the programmer on its own: patch, groups, group_masters, palettes, position_palettes, lights, held_channels, looks and layouts.
 // The garage rig has the colour palette Warm, the position palette Center, the groups Back and Front, the group master of Front, Cue stack 1 with the Mover at full, the stored layout 7, and a Mover that holds Red and its Pan.
 // A reply of the engine brings a bad part, with the Grand Master at 90%. The desk throws no error, keeps its one connection, and the status stays connected. Each view that reads the part shows one fault, and no other view and no other place shows one.
 // Each view keeps its last good values. The Grand Master sets the DMX output (230 on the Mover), and a press on the button of Cue stack 1 stops it (the Mover goes to 0) and starts it again.
@@ -742,7 +773,7 @@ const PROGRAMMER_PARTS: Array<{ part: keyof typeof GOOD; bad: string; value: (no
 for (const { part, bad, value, via } of PROGRAMMER_PARTS) {
   const { readers, quiet, uv, press, after } = GOOD[part];
   const where = via === undefined ? "in a reply of the engine" : "in a reply of the engine after the first";
-  test(`a bad ${part} (${bad}) ${where} shows a fault in ${readers.join(", ")} only: no error, the status stays connected, each view keeps its last good values, the Grand Master and Execute set the DMX output, and a good ${part} removes the fault`, { tag: ["@PROGRAMMER-PART-FAULT"] }, async ({ page, engine: ENGINE }) => {
+  test(`a bad ${part} (${bad}) ${where} shows a fault in ${readers.join(", ")} only: no error, the status stays connected, each view keeps its last good values, the Grand Master and Execute set the DMX output, and a good ${part} removes the fault`, { tag: ["@PROGRAMMER-PART-FAULT", "@PROGRAMMER-LAYOUT", ...channelsTag(part)] }, async ({ page, engine: ENGINE }) => {
     const errors: string[] = [];
     page.on("pageerror", (error) => {
       errors.push(error.message);
@@ -869,7 +900,7 @@ async function showOf(engine: string, address: string, more: (look: number) => C
 }
 
 /**
- * What the operator reads in a desk that is new: it shows the layout Show with Cue stack options on, and the options of Cue stack 1 when its button is there. Then the Programmer with the Mover selected, Patch and Outputs.
+ * What the operator reads in a desk that is new: it shows the layout Show with Cue stack options on, and the options of Cue stack 1 when its button is there. Then the Programmer and the Fixture selection with the Mover selected, Patch and Outputs.
  * A view with no value gives an empty list. The reads do not wait. The desk shows the layout Show again.
  */
 async function reading(page: Page) {
@@ -906,13 +937,16 @@ async function reading(page: Page) {
   const mover = fixturesOf(page).getByRole("button", { name: "Mover", exact: true });
   const picks = (await pressable(mover)) && (await mover.getAttribute("aria-pressed")) !== "true";
   if (picks) await mover.click();
+  await showAttribute(page, "Colour");
   if (await pressable(mover)) await expect(programmerOf(page).getByRole("slider", { name: "Red", exact: true })).toHaveCount(1);
+  await showAttribute(page, "Palettes");
   const programmer = {
-    fixtures: await namesIn(page, "Fixtures").allInnerTexts(),
-    groups: (await groupsOf(page).getByRole("button").allInnerTexts()).filter((name) => !name.startsWith("Store group")).sort(),
+    fixtures: await namesOf(namesIn(page, "Fixtures")),
+    groups: (await namesOf(groupsOf(page).getByRole("button"))).sort(),
+    held: await namesOf(fixturesOf(page).getByRole("button").filter({ has: page.getByTestId("held") })),
     colours: (await namesIn(page, "Colour palettes").allInnerTexts()).sort(),
     positions: (await namesIn(page, "Position palettes").allInnerTexts()).sort(),
-    faders: await faders(programmerOf(page)),
+    faders: await fadersOf(page),
   };
   if (picks) await mover.click();
 
@@ -939,7 +973,8 @@ const READINGS: Record<string, Array<keyof Reading>> = {
   Execute: ["pages", "buttons", "lock", "defaultFadeOut", "priority", "fadeOut", "soloGroup", "timing", "order"],
   Running: ["running"],
   Masters: ["masterFaders", "masterGroups"],
-  Programmer: ["fixtures", "groups", "colours", "positions", "faders"],
+  Programmer: ["colours", "positions", "faders"],
+  "Fixture selection": ["fixtures", "groups", "held"],
   Patch: ["patch"],
   Outputs: ["lines", "kinds", "frame"],
   "Show file": ["save"],
@@ -1037,13 +1072,14 @@ const SHOWS: Record<string, { seed?: (look: number) => Command[]; main?: keyof R
   palettes: { main: "colours", seen: () => ["Warm"], again: PATCH_AGAIN },
   position_palettes: { main: "positions", seen: () => ["Center"], again: PATCH_AGAIN },
   lights: { main: "faders", seen: () => ["Intensity 0", "Pan 270", "Tilt 0", "Red 100", "Green 0", "Blue 0"], again: [{ ReleaseProperty: { target: { Fixture: { fixture: 1 } }, property: "Position" } }] },
+  held_channels: { seed: () => [{ SetChannel: { channel: { universe: 1, address: 30 }, value: 1 } }], main: "held", seen: () => ["Mover", "UV wash"], again: [{ SetChannel: { channel: { universe: 1, address: 29 }, value: 1 } }] },
   looks: { main: "buttons", seen: () => [{ name: "Cue stack 1", pressed: "true" }], again: LOOKS_AGAIN },
   layouts: { main: "layouts", seen: () => ["Show", "Programmer", "Patch", "Outputs", "Stage", "Song", "7"], again: LOOKS_AGAIN },
 };
 
 for (const { part, bad, readers, spoil, perFrame } of FIRST_PARTS) {
   const { seed = () => [], main, seen, also = [], again = [], fadeOut = 0 } = SHOWS[part];
-  test(`a bad ${part} (${bad}) in the first reply of the engine: the desk connects, the views that read it show a fault in ${readers.join(", ") || "no view"} only and no old value, the other views are live and set the DMX output, and a good ${part} removes the fault`, { tag: ["@FIRST-PICTURE-FAULT"] }, async ({ page, context, engine: ENGINE, adapters, network, clock }) => {
+  test(`a bad ${part} (${bad}) in the first reply of the engine: the desk connects, the views that read it show a fault in ${readers.join(", ") || "no view"} only and no old value, the other views are live and set the DMX output, and a good ${part} removes the fault`, { tag: ["@FIRST-PICTURE-FAULT", ...channelsTag(part)] }, async ({ page, context, engine: ENGINE, adapters, network, clock }) => {
     const errors: string[] = [];
     page.on("pageerror", (error) => {
       errors.push(error.message);
@@ -1109,6 +1145,7 @@ for (const { part, bad, readers, spoil, perFrame } of FIRST_PARTS) {
         const mover = fixturesOf(second).getByRole("button", { name: "Mover", exact: true });
         expect(await pressable(mover), `the Mover works in the Programmer after a bad ${part}`).toBe(true);
         await toggle(mover, true);
+        await showFader(second, "Intensity");
         const intensity = programmerOf(second).getByRole("slider", { name: "Intensity", exact: true });
         await intensity.focus();
         for (const [key, value, level] of [["End", "100", 230], ["Home", "0", 0]] as const) {

@@ -3,7 +3,7 @@ import type { Locator, Page } from "@playwright/test";
 import { createSocket } from "node:dgram";
 import { copyFileSync, readFileSync } from "node:fs";
 import { send, sent } from "../api";
-import { barControls, barOf, boxOf, cellControlsOf, checkLayout, LAYOUTS, pressInPlace, showLayout, useLayout } from "../layout";
+import { barControls, barOf, boxOf, cellControlsOf, checkLayout, LAYOUTS, pressInPlace, programmerOf, showLayout, useLayout } from "../layout";
 import { afterEngine, afterFile, settled } from "../settled";
 
 const OUTPUT = 12;
@@ -60,7 +60,7 @@ async function toggle(button: Locator, pressed: boolean) {
 /** Programmer: select `fixtures`, store them as the group `name`, then clear the selection. No value is set, so each press adds to the selection. */
 async function storeGroup(page: Page, name: string, fixtures: string[]) {
   await useLayout(page, "Programmer");
-  const programmer = page.getByRole("region", { name: "Programmer" });
+  const programmer = programmerOf(page);
   for (const fixture of fixtures) await toggle(programmer.getByRole("button", { name: fixture, exact: true }), true);
   await programmer.getByLabel("Group name", { exact: true }).fill(name);
   await programmer.getByRole("button", { name: "Store group", exact: true }).click();
@@ -71,7 +71,7 @@ async function storeGroup(page: Page, name: string, fixtures: string[]) {
 /** Programmer: select the fixture, then set its intensity to full. */
 async function full(page: Page, fixture: string) {
   await useLayout(page, "Programmer");
-  const programmer = page.getByRole("region", { name: "Programmer" });
+  const programmer = programmerOf(page);
   await programmer.getByRole("button", { name: fixture, exact: true }).click();
   const intensity = programmer.getByRole("slider", { name: "Intensity" });
   await intensity.focus();
@@ -291,7 +291,7 @@ test("add a group master for the groups Stage and Front in Masters: each fader s
     // Record: Cue stack 1 holds the full intensities and plays them. The output does not change.
     // Its button goes on the next free cell, column 2, row 1: the group master of Stage fills column 1, row 1.
     await useLayout(page, "Programmer");
-    await page.getByRole("region", { name: "Programmer" }).getByRole("button", { name: "Record", exact: true }).click();
+    await programmerOf(page).getByRole("button", { name: "Record", exact: true }).click();
     await useLayout(page, "Show");
     const cueStack = page.getByRole("region", { name: "Execute", exact: true }).getByRole("button", { name: /^Cue stack 1\b/ });
     await expect(cueStack).toHaveAttribute("aria-pressed", "true");

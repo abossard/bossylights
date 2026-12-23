@@ -11,9 +11,9 @@
 //! in the table "An output in the project" in `docs/engine.md`, walked by a test.
 
 use crate::{
-    BlackoutAsk, Command, CueRow, EngineCommand, LookCommand, MAX_OUTPUTS, MemberList, Members,
-    OutputKind, OutputNumber, PatchCommand, Property, Rate, Refusal, Rgb, Run, Target, Text,
-    Universes, Value,
+    BlackoutAsk, ChannelRuns, Command, CueRow, EngineCommand, LookCommand, MAX_OUTPUTS, MemberList,
+    Members, OutputKind, OutputNumber, PatchCommand, Property, Rate, Refusal, Rgb, Run, Target,
+    Text, Universes, Value,
 };
 use core::num::NonZeroU32;
 use core::time::Duration;
@@ -176,6 +176,10 @@ pub enum ProjectEvent {
 
 /// What the front must do after an update, as data.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[expect(
+    clippy::large_enum_variant,
+    reason = "no heap in a client's command: the target and the runs of channels travel in place. Moved once per request, off the tick thread"
+)]
 pub enum ProjectEffect {
     /// Send this to the tick thread.
     Send(EngineCommand),
@@ -184,8 +188,16 @@ pub enum ProjectEffect {
     /// The patch checks this and says what follows (`crates/rig`).
     Patch(PatchCommand),
     /// The front lets go of each property that the programmer holds on the lights `target`
-    /// names, in one change of the grabs, with the Fade `fade` (A 65).
+    /// names, and of each raw channel of their fixtures, in one change, with the Fade `fade`
+    /// (A 65).
     Release { target: Target, fade: Duration },
+    /// The raw channels `channels` of each fixture that `target` names take `hold`, in one
+    /// chunk.
+    Channels {
+        target: Target,
+        channels: ChannelRuns,
+        hold: ChannelHold,
+    },
     /// The front sets the level of the group master of `group` and tells the tick. The
     /// patch only names the group of each slot.
     GroupMaster { group: Text, level: u8 },
@@ -219,6 +231,15 @@ pub enum ProjectEffect {
         universes: Run,
         rate: Rate,
     },
+}
+
+/// What the attribute Channels of the programmer does to raw channels.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ChannelHold {
+    /// Held at this value.
+    At(u8),
+    /// Held no more, with this Fade.
+    Leave(Duration),
 }
 
 impl Project {
@@ -256,6 +277,24 @@ impl Project {
                         })
                     }
                     Command::ReleaseChannels => ProjectEffect::Send(EngineCommand::ReleaseChannels),
+                    Command::SetChannels {
+                        target,
+                        channels,
+                        value,
+                    } => ProjectEffect::Channels {
+                        target,
+                        channels,
+                        hold: ChannelHold::At(value),
+                    },
+                    Command::ReleaseFixtureChannels {
+                        target,
+                        channels,
+                        fade,
+                    } => ProjectEffect::Channels {
+                        target,
+                        channels,
+                        hold: ChannelHold::Leave(fade.duration()),
+                    },
                     Command::Blackout { on } => ProjectEffect::Blackout(BlackoutAsk::Hold { on }),
                     Command::SetBlackoutLatch { on } => {
                         ProjectEffect::Blackout(BlackoutAsk::Latch { on })

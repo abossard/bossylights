@@ -4,7 +4,7 @@ import { EventEmitter } from "node:events";
 import type { Command, Reply, Request } from "../ui/src/engine-api.ts";
 import { query, send } from "./api";
 import { expect, test as base } from "./engine";
-import { coloursOf, useLayout } from "./layout";
+import { coloursOf, programmerOf, showFader, useLayout } from "./layout";
 import { afterEmitted, afterEngine, afterPicture, transitioned } from "./settled";
 
 const liveUrl = (engine: string) => `/?engine=ws://${engine}/api`;
@@ -84,10 +84,11 @@ const test = base.extend<{ rig: Rig }>({
  */
 async function recordBlueCue(page: Page, rig: Rig) {
   await useLayout(page, "Programmer");
-  const programmer = page.getByRole("region", { name: "Programmer" });
+  const programmer = programmerOf(page);
   const strip = programmer.getByRole("group", { name: "Fixtures", exact: true }).getByRole("button", { name: "LED Matrix line 1", exact: true });
   await strip.click();
   await expect(strip).toHaveAttribute("aria-pressed", "true");
+  await showFader(programmer.page(), "Blue");
   const blue = programmer.getByRole("slider", { name: "Blue", exact: true });
   await blue.focus();
   await blue.press("End");

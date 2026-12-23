@@ -64,6 +64,18 @@
 .k-mapped { position: absolute; top: 0; left: 0; width: 9px; height: 9px; background: var(--paper); outline: 1px solid var(--ink); }
 /* what it stands for has a change that is not stored */
 .k-unstored { position: absolute; top: 3px; right: 3px; width: 9px; height: 9px; border-radius: 50%; background: var(--layer-manual); }
+/* the programmer holds a value of it: pink, as the thumb of a fader (A 109). The ink edge keeps it clear on paper */
+.k-held { position: absolute; top: -1px; right: -1px; width: 9px; height: 9px; background: var(--layer-manual); border: 1px solid var(--ink); }
+/* a palette with its colour */
+.k-swatch { flex: none; width: 14px; height: 14px; border: 1px solid var(--edge); }
+/* the light of a fixture as it is now: a disc, or a pixel panel as lines of pixels. A pixel is 3 px, and a line is 12 px high at least */
+.k-live { box-sizing: border-box; display: block; flex: none; border: var(--rule) solid var(--edge); }
+.k-live[data-kind="disc"] { width: 24px; height: 24px; border-radius: 50%; }
+.k-live[data-kind="lines"] { width: min(100%, calc(var(--columns) * 3px + 2 * var(--rule))); height: max(16px, calc(var(--rows) * 3px + 2 * var(--rule))); image-rendering: pixelated; }
+.k-live[data-selected="true"] { border-color: var(--paper); }
+/* the live picture in a button is on a black ground, so its colour is clear while the button is filled. A pixel panel gets small, so that each button has the same height */
+.k-look { display: grid; flex: none; place-items: center; min-width: 24px; min-height: 24px; padding: 1px; background: #000; }
+.k-look .k-live[data-kind="lines"] { width: 48px; height: 16px; }
 /* a lamp: round, because a lamp is round */
 .k-lamp { flex: none; width: 12px; height: 12px; border-radius: 50%; border: var(--rule) solid var(--c, var(--mute)); background: var(--c, var(--mute)); }
 .k-lamp[data-colour="plain"] { --c: var(--mute); }

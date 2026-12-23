@@ -1,7 +1,7 @@
 // The steps of the operator with the cue stacks of the desk, for the workflow of the show file (`workflows/show-file.spec.ts`) and for the real app (`shell.spec.ts`).
 import { expect, type Locator, type Page } from "@playwright/test";
 import { readFileSync } from "node:fs";
-import { barOf, type Layout, useLayout } from "./layout";
+import { barOf, type Layout, programmerOf, showFader, useLayout } from "./layout";
 import { afterFile } from "./settled";
 
 const region = (page: Page) => page.getByRole("region", { name: "Execute", exact: true });
@@ -55,8 +55,9 @@ export async function faderTo(fader: Locator, percent: number) {
 /** Sets the intensity of `fixture` in the programmer. */
 async function program(page: Page, fixture: string, percent: number) {
   await useLayout(page, "Programmer");
-  const programmer = page.getByRole("region", { name: "Programmer", exact: true });
+  const programmer = programmerOf(page);
   await programmer.getByRole("group", { name: "Fixtures", exact: true }).getByRole("button", { name: fixture, exact: true }).click();
+  await showFader(page, "Intensity");
   await faderTo(programmer.getByRole("slider", { name: "Intensity", exact: true }), percent);
   return programmer;
 }

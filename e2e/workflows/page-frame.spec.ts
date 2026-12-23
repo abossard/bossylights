@@ -3,7 +3,7 @@ import type { Locator, Page } from "@playwright/test";
 import { query, send, sent } from "../api";
 import { recordCommands, sentBy } from "../commands";
 import { changes, type Lit } from "../delta";
-import { barControls, useLayout } from "../layout";
+import { barControls, programmerOf, useLayout } from "../layout";
 import { recordPictures, shownAt, type Shown } from "../page-frame";
 
 // POLL-TO-EVENT: a test waits for the event "the page shows the picture of frame N", and then checks the value one time.
@@ -59,7 +59,7 @@ async function operated(desk: Desk, act: () => Promise<void>) {
 /** In the programmer, the operator presses the button of the UV wash, then End on Intensity. */
 async function holdAtFull(page: Page) {
   await useLayout(page, "Programmer");
-  const programmer = page.getByRole("region", { name: "Programmer", exact: true });
+  const programmer = programmerOf(page);
   const wash = programmer.getByRole("group", { name: "Fixtures", exact: true }).getByRole("button", { name: "UV wash", exact: true });
   await wash.click();
   await expect(wash).toHaveAttribute("aria-pressed", "true");
@@ -89,7 +89,7 @@ for (const { fader, presses, delta } of RUNS) {
 
       // The presses: the page shows the frame of the last command, and the debug cells show the final value at that moment.
       if (fader === "Intensity") await useLayout(page, "Programmer");
-      const container = fader === "Intensity" ? page.getByRole("region", { name: "Programmer", exact: true }) : await barControls(page);
+      const container = fader === "Intensity" ? programmerOf(page) : await barControls(page);
       const slider = container.getByRole("slider", { name: fader, exact: true });
       const run = await operated(desk, async () => {
         await slider.focus();

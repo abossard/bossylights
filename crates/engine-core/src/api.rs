@@ -404,7 +404,7 @@ impl<'de> Deserialize<'de> for Real {
 /// A cue: the values that Record took from the programmer, as head entries on lights that
 /// do not overlap and group entries (M6), its Fade in and its Hold in seconds (M9, Q19),
 /// and its note (A 57). Bounded lists, as a sequence. A cue with no `groups` has no group
-/// entry, a cue with no `fade_in` has 0 s, a cue with no `hold` has 1 s, as a new cue
+/// entry, a cue with no `channels` has no channel value, a cue with no `fade_in` has 0 s, a cue with no `hold` has 1 s, as a new cue
 /// (A 49), and a cue with no `note` has an empty note. A cue that refers to a cue stack
 /// holds no entries: it plays the cue stack `refers_to` (M4, A 60).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -419,6 +419,15 @@ pub struct Cue {
         ts(type = "Array<{ group: string, values: CueValues }>", optional = nullable)
     )]
     groups: Items<CueGroupEntry, { Cue::GROUPS }>,
+    #[serde(default, skip_serializing_if = "Items::is_empty")]
+    #[cfg_attr(
+        feature = "ts",
+        ts(
+            type = "Array<{ fixture: number, channel: number, count: number, value: number }>",
+            optional = nullable
+        )
+    )]
+    channels: Items<CueChannels, { Cue::MOST }>,
     #[serde(default)]
     fade_in: Real,
     #[serde(default = "Cue::first_hold")]
@@ -444,6 +453,7 @@ impl Cue {
         Items::new(entries).map(|entries| Self {
             entries,
             groups: Items::default(),
+            channels: Items::default(),
             fade_in: Real::default(),
             hold: Self::first_hold(),
             note: Text::default(),
@@ -457,6 +467,7 @@ impl Cue {
         Self {
             entries: Items::default(),
             groups: Items::default(),
+            channels: Items::default(),
             fade_in: Real::default(),
             hold: Self::first_hold(),
             note: Text::default(),
@@ -468,6 +479,12 @@ impl Cue {
     /// [`Cue::GROUPS`].
     pub fn with_groups(self, groups: &[CueGroupEntry]) -> Option<Self> {
         Items::new(groups).map(|groups| Self { groups, ..self })
+    }
+
+    /// This cue with the channel values `channels` (PROGRAMMER-CHANNELS). `None` for more than
+    /// [`Cue::MOST`].
+    pub fn with_channels(self, channels: &[CueChannels]) -> Option<Self> {
+        Items::new(channels).map(|channels| Self { channels, ..self })
     }
 
     /// The cue stack that the cue refers to (M4): `None` for a cue with its own values.
@@ -506,6 +523,7 @@ impl Cue {
         Self {
             entries: was.entries,
             groups: was.groups,
+            channels: was.channels,
             ..self
         }
     }
@@ -529,8 +547,13 @@ impl Cue {
         self.groups.as_slice()
     }
 
+    /// The channel values, which have priority over the head entries and the group entries.
+    pub fn channels(&self) -> &[CueChannels] {
+        self.channels.as_slice()
+    }
+
     pub fn too_many(&self) -> bool {
-        self.entries.too_many() || self.groups.too_many()
+        self.entries.too_many() || self.groups.too_many() || self.channels.too_many()
     }
 
     /// This cue without the lights `gone`, as Remove fixture leaves it (FR2.1): a head entry
@@ -563,6 +586,18 @@ impl Cue {
             }
         }
         Some(Self { entries, ..*self })
+    }
+
+    /// This cue without the channel values of each fixture that `gone` gives, as Remove fixture
+    /// and another type or mode leave it: a channel number means another channel then. Its
+    /// other entries stay.
+    pub fn without_channels(&self, gone: impl Fn(u16) -> bool) -> Self {
+        let mut channels = Items::default();
+        for entry in self.channels().iter().filter(|entry| !gone(entry.fixture)) {
+            // no more than the cue had
+            let _ = channels.push(*entry);
+        }
+        Self { channels, ..*self }
     }
 
     /// This cue without its group entry for the group `group`, as Remove group leaves it: the
@@ -638,6 +673,42 @@ impl Cue {
                     && u32::from(light) < u32::from(entry.light) + u32::from(entry.count)
             })
             .map(|entry| entry.values)
+    }
+}
+
+/// Channels of a fixture that a cue holds at one value, as Record took them from the attribute
+/// Channels: `count` channels from the channel `channel`, counted from 1 in the fixture
+/// `fixture`.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct CueChannels {
+    pub fixture: u16,
+    pub channel: u16,
+    pub count: u16,
+    pub value: u8,
+}
+
+/// The channels that a command names in a fixture: runs from the first number to the last one,
+/// both included, counted from 1. At most [`ChannelRuns::MOST`]: a longer list is not a command.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+pub struct ChannelRuns(Items<(u16, u16), { ChannelRuns::MOST }>);
+
+impl ChannelRuns {
+    /// The most runs of one command, 4 bytes each in place, as the members of a target.
+    pub const MOST: usize = 128;
+
+    pub fn as_slice(&self) -> &[(u16, u16)] {
+        self.0.as_slice()
+    }
+}
+
+impl<'de> Deserialize<'de> for ChannelRuns {
+    fn deserialize<D: Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
+        let runs = Items::deserialize(d)?;
+        if runs.too_many() {
+            return Err(serde::de::Error::custom("too many runs of channels"));
+        }
+        Ok(Self(runs))
     }
 }
 
@@ -1249,7 +1320,7 @@ pub struct LookTiming {
     pub timing: StackTiming,
 }
 
-/// A view of the desk (A 67). Playback is the old name of Masters, and an old show file holds it (A 78). Show file has two words as the operator reads it (A 103). Song list is the last view, so an old list of views keeps its regions (A 105, A 160).
+/// A view of the desk (A 67). Playback is the old name of Masters, and an old show file holds it (A 78). Show file has two words as the operator reads it (A 103). A new view goes at the end, so an old list of views keeps its regions (A 105, A 160).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub enum View {
@@ -1265,10 +1336,15 @@ pub enum View {
     Why,
     #[serde(rename = "Song list")]
     SongList,
+    /// The attributes of the programmer (PROGRAMMER-LAYOUT).
+    Attribute,
+    /// The groups and the fixtures of the programmer (PROGRAMMER-LAYOUT).
+    #[serde(rename = "Fixture selection")]
+    FixtureSelection,
 }
 
 impl View {
-    const ALL: [Self; 9] = [
+    const ALL: [Self; 11] = [
         Self::Execute,
         Self::Masters,
         Self::Running,
@@ -1278,6 +1354,8 @@ impl View {
         Self::ShowFile,
         Self::Why,
         Self::SongList,
+        Self::Attribute,
+        Self::FixtureSelection,
     ];
 
     const fn bit(self) -> u16 {
@@ -1773,4 +1851,8 @@ pub struct HeldLight {
     pub intensity: Option<u16>,
     pub colour: Option<crate::Rgb>,
     pub position: Option<crate::Position>,
+    /// Whether something holds its zoom, and whether something holds a gobo of it. The frame
+    /// has the values.
+    pub zoom: bool,
+    pub gobo: bool,
 }

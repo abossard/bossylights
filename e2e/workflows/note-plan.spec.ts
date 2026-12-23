@@ -3,7 +3,7 @@ import type { Locator, Page } from "@playwright/test";
 import { framePeriod, send, sent } from "../api";
 import { expectFade, expectUnchanged, expectValue, timeOf } from "../checks";
 import type { Frame } from "../frames";
-import { useLayout } from "../layout";
+import { programmerOf, showFader, useLayout } from "../layout";
 
 const OUTPUT = 1;
 
@@ -79,7 +79,7 @@ const cellOf = (page: Page, name: string) =>
 const optionsButton = (page: Page) => page.getByRole("region", { name: "Execute", exact: true }).getByRole("button", { name: "Cue stack options", exact: true });
 
 /** The button of the Mover in the programmer. */
-const moverOf = (page: Page) => page.getByRole("region", { name: "Programmer" }).getByRole("group", { name: "Fixtures", exact: true }).getByRole("button", { name: "Mover", exact: true });
+const moverOf = (page: Page) => programmerOf(page).getByRole("group", { name: "Fixtures", exact: true }).getByRole("button", { name: "Mover", exact: true });
 
 /** Presses the toggle button `button` and checks that it is then `pressed`. */
 async function toggle(button: Locator, pressed: boolean) {
@@ -89,6 +89,7 @@ async function toggle(button: Locator, pressed: boolean) {
 
 /** Moves the fader `name` of the programmer to its end: 100%. */
 async function full(programmer: Locator, name: string) {
+  await showFader(programmer.page(), name);
   const fader = programmer.getByRole("slider", { name, exact: true });
   await fader.focus();
   await fader.press("End");
@@ -98,7 +99,7 @@ async function full(programmer: Locator, name: string) {
 /** In the programmer, selects the Mover and sets its intensity and the colour fader `colour` to 100%. */
 async function program(page: Page, colour: "Red" | "Green" | "Blue") {
   await useLayout(page, "Programmer");
-  const programmer = page.getByRole("region", { name: "Programmer" });
+  const programmer = programmerOf(page);
   await toggle(moverOf(page), true);
   await full(programmer, "Intensity");
   await full(programmer, colour);
@@ -156,7 +157,7 @@ test("change the Note of a cue and the Fade out of a cue stack while it plays: a
 
   // Record Cue stack 1 with Record in the programmer: Cue 1 is Red. Its button stops it at once, with its Fade out of 0 s.
   await program(page, "Red");
-  await page.getByRole("region", { name: "Programmer" }).getByRole("button", { name: "Record", exact: true }).click();
+  await programmerOf(page).getByRole("button", { name: "Record", exact: true }).click();
   await useLayout(page, "Show");
   await expect(buttonOf(page, "Cue stack 1")).toHaveAttribute("aria-pressed", "true");
   await clock.advance(await framePeriod(ENGINE));
@@ -170,7 +171,7 @@ test("change the Note of a cue and the Fade out of a cue stack while it plays: a
   // Record Cue stack 2 with Record in the programmer: Cue 1 is Green. In its options, set Cue timing, and pick Cue stack 1 in Refer to cue stack: Cue 2 refers to Cue stack 1,
   // which has one cue. Go from Cue 1 to Cue 2: Cue stack 1 plays through the reference, and the output is Red.
   await program(page, "Green");
-  await page.getByRole("region", { name: "Programmer" }).getByRole("button", { name: "Record", exact: true }).click();
+  await programmerOf(page).getByRole("button", { name: "Record", exact: true }).click();
   await useLayout(page, "Show");
   await expect(buttonOf(page, "Cue stack 2")).toHaveAttribute("aria-pressed", "true");
   const second = await optionsOf(page, "Cue stack 2");

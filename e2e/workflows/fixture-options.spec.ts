@@ -4,7 +4,7 @@ import { createSocket } from "node:dgram";
 import { copyFileSync, readFileSync } from "node:fs";
 import { send, sent } from "../api";
 import { changes, expectShown, type Lit } from "../delta";
-import { barControls, useLayout } from "../layout";
+import { barControls, programmerOf, showFader, useLayout } from "../layout";
 import { afterEngine, afterFile } from "../settled";
 
 const OUTPUT = 12;
@@ -39,8 +39,9 @@ async function debugOf(page: Page, to: string) {
 /** Programmer: select the fixture, then set its intensity to full. */
 async function full(page: Page, fixture: string) {
   await useLayout(page, "Programmer");
-  const programmer = page.getByRole("region", { name: "Programmer" });
+  const programmer = programmerOf(page);
   await programmer.getByRole("button", { name: fixture, exact: true }).click();
+  await showFader(programmer.page(), "Intensity");
   const intensity = programmer.getByRole("slider", { name: "Intensity" });
   await intensity.focus();
   await intensity.press("End");
@@ -260,7 +261,7 @@ async function homes(engine: string) {
 /** Programmer: select the fixture, then press Release. The Fade field is 0 s at first, so the channels jump. */
 async function release(page: Page, fixture: string) {
   await useLayout(page, "Programmer");
-  const programmer = page.getByRole("region", { name: "Programmer" });
+  const programmer = programmerOf(page);
   const button = programmer.getByRole("button", { name: fixture, exact: true });
   await button.click();
   await expect(button).toHaveAttribute("aria-pressed", "true");
@@ -298,10 +299,11 @@ async function curves(engine: string) {
 /** Programmer: select the fixture if it is not selected, then move its intensity from where it is to `percent` in steps of 10% with PageUp or PageDown. */
 async function intensityOf(page: Page, fixture: string, from: number, percent: number) {
   await useLayout(page, "Programmer");
-  const programmer = page.getByRole("region", { name: "Programmer" });
+  const programmer = programmerOf(page);
   const button = programmer.getByRole("button", { name: fixture, exact: true });
   if ((await button.getAttribute("aria-pressed")) !== "true") await button.click();
   await expect(button).toHaveAttribute("aria-pressed", "true");
+  await showFader(programmer.page(), "Intensity");
   const intensity = programmer.getByRole("slider", { name: "Intensity" });
   await expect(intensity).toHaveAttribute("aria-valuenow", String(from));
   const step = percent > from ? 10 : -10;
@@ -416,8 +418,9 @@ test("set a home value in the options of a fixture, pan and tilt limits in the o
 
     // FIXT-PAN-TILT-LIMITS: the Mover stays selected in the programmer after its Release. The Pan and Tilt faders go over its travel in degrees.
     await useLayout(page, "Programmer");
-    const programmer = page.getByRole("region", { name: "Programmer" });
+    const programmer = programmerOf(page);
     await expect(programmer.getByRole("button", { name: "Mover", exact: true })).toHaveAttribute("aria-pressed", "true");
+    await showFader(programmer.page(), "Pan");
     const pan = programmer.getByRole("slider", { name: "Pan", exact: true });
     const tilt = programmer.getByRole("slider", { name: "Tilt", exact: true });
     await expect(pan).toHaveAttribute("aria-valuemax", "540");
@@ -632,7 +635,7 @@ function stackButton(page: Page, n: number) {
 /** Programmer: press Record. The desk stores the values as the next cue stack, and that cue stack runs. */
 async function record(page: Page, n: number) {
   await useLayout(page, "Programmer");
-  await page.getByRole("region", { name: "Programmer" }).getByRole("button", { name: "Record", exact: true }).click();
+  await programmerOf(page).getByRole("button", { name: "Record", exact: true }).click();
   await useLayout(page, "Show");
   await expect(stackButton(page, n)).toHaveAttribute("aria-pressed", "true");
 }

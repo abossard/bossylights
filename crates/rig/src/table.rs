@@ -13,6 +13,7 @@ use alloc::boxed::Box;
 use alloc::collections::BTreeMap;
 use alloc::vec::Vec;
 use core::fmt;
+use core::iter::once;
 use engine_core::{
     Configured, Dimmed, Field, Flags, Follows, LightRun, Limited, Pair, PatchedChannels,
 };
@@ -38,8 +39,8 @@ pub struct FieldPlan {
     spans: Vec<(u32, u16)>,
     fields: Vec<Field>,
     fades: Box<[bool]>,
-    /// Each field of `fields` in the order of its channel, the coarse channel of a pair.
-    by_channel: Box<[Field]>,
+    /// Each channel of `fields` in order, both channels of a pair, with its [`Owner`].
+    by_channel: Box<[(u32, Owner)]>,
     /// Room to sample the light with the most fields.
     scratch: Box<[Option<u16>]>,
 }
@@ -50,6 +51,9 @@ impl fmt::Debug for FieldPlan {
     }
 }
 
+/// The field of a channel, the light of the field, and its place in the fields of this light.
+pub type Owner = (Field, u16, usize);
+
 /// Each light's fields and fades, the field at each channel, and the colour channels that
 /// the intensity of their light scales after the mix, borrowed from a [`FieldPlan`].
 #[derive(Clone, Copy)]
@@ -57,7 +61,7 @@ pub struct Targets<'a> {
     spans: &'a [(u32, u16)],
     fields: &'a [Field],
     fades: &'a [bool],
-    by_channel: &'a [Field],
+    by_channel: &'a [(u32, Owner)],
     dimmed: &'a [Dimmed],
 }
 
@@ -75,15 +79,14 @@ impl<'a> Targets<'a> {
         )
     }
 
-    /// The field whose channel, the coarse channel of a pair, is `channel` (counted from 0
-    /// over the space). `None` for a channel that no field starts at, for example the fine
-    /// channel of a pair.
-    pub fn at(&self, channel: u32) -> Option<Field> {
+    /// The field with the channel `channel`, counted from 0 over the space. `None` for a channel
+    /// that no field has.
+    pub fn owner(&self, channel: u32) -> Option<Owner> {
         let at = self
             .by_channel
-            .binary_search_by_key(&channel, |field| coarse(*field))
+            .binary_search_by_key(&channel, |(at, _)| *at)
             .ok()?;
-        self.by_channel.get(at).copied()
+        self.by_channel.get(at).map(|(_, owner)| *owner)
     }
 
     /// Each field that a Move took to other channels, from `old` to these targets: a light
@@ -184,6 +187,7 @@ impl FieldPlan {
         };
         let mut most = 0;
         let mut fades = Vec::new();
+        let mut by_channel = Vec::new();
         for (light, fields) in lights {
             let index = usize::from(light);
             if plan.spans.len() <= index {
@@ -195,7 +199,13 @@ impl FieldPlan {
                 *span = (start, u16::try_from(count).unwrap_or(u16::MAX));
             }
             most = most.max(count);
-            for field in fields.targets() {
+            for (place, field) in fields.targets().enumerate() {
+                let (coarse_at, fine) = match field {
+                    Field::Byte(at) => (at, None),
+                    Field::Word(pair) => (pair.coarse, Some(pair.fine)),
+                };
+                let channels = once(coarse_at).chain(fine);
+                by_channel.extend(channels.map(|at| (at, (field, light, place))));
                 plan.fields.push(field);
                 fades.push(fades_at.get(&coarse(field)).copied().unwrap_or(false));
             }
@@ -210,8 +220,7 @@ impl FieldPlan {
             );
         }
         plan.fades = fades.into_boxed_slice();
-        let mut by_channel = plan.fields.clone();
-        by_channel.sort_unstable_by_key(|field| coarse(*field));
+        by_channel.sort_unstable_by_key(|(at, _)| *at);
         plan.by_channel = by_channel.into_boxed_slice();
         plan.scratch = alloc::vec![None; most].into_boxed_slice();
         plan
@@ -359,6 +368,11 @@ impl Words {
             }
             Some(_) | None => &[],
         }
+    }
+
+    /// The word of light `light` on the field at `place` of its fields.
+    pub fn word(&self, light: u16, place: usize) -> Option<u16> {
+        self.words_of(light).get(place).copied().flatten()
     }
 
     /// The lights it names.
