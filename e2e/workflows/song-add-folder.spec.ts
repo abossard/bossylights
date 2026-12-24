@@ -1250,18 +1250,22 @@ const phaseCountIn = (picture: unknown, at: number) => {
 /** How many times the engine has read the song data: `load.song_data` counts each reading, also one that changes no song of the Song list. */
 const readingsIn = (picture: unknown) => summaryOf((picture as { load: { song_data?: unknown } }).load.song_data, "load.song_data")?.count ?? 0;
 
-/** Where the operator presses in the layout Song, below the button Add folder at its top: Play, Pause, PERFORM and the field Jump of the open song, then each song of the Song list. */
-async function pressPlacesOf(page: Page) {
-  const [top, ...places] = await Promise.all(
+/** Where the operator presses in the layout Song: the button Add folder, then Play, Pause, PERFORM and the field Jump of the open song, then each song of the Song list. A scroll does not count: each place is the one with each part that scrolls at its start. */
+const pressPlacesOf = (page: Page) =>
+  Promise.all(
     [
       songListOf(page).getByRole("button", { name: "Add folder", exact: true }),
       ...["Play", "Pause", "PERFORM"].map((name) => openSongOf(page).getByRole("button", { name, exact: true })),
       openSongOf(page).getByRole("textbox", { name: "Jump", exact: true }),
       ...TAG_TITLES.map((_, at) => songsOf(page).nth(at)),
-    ].map(async (control) => (await control.boundingBox())!.y),
+    ].map((control) =>
+      control.evaluate((element) => {
+        let { top } = element.getBoundingClientRect();
+        for (let part = element.parentElement; part; part = part.parentElement) top += part.scrollTop;
+        return top;
+      }),
+    ),
   );
-  return places.map((place) => place - top);
-}
 
 /**
  * The sound of the page (SONG-PLAY-AUDIO): the `audio` of the part Open song. It has no controls, so the operator only hears it. Its place is a time of the browser: the test

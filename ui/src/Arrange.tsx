@@ -4,7 +4,7 @@ import type { Command, Reply, StoredLayout, View } from "./engine-api";
 import { type Axis, type Cell, deskLayout, freeCells, hideView, isDesk, layoutsOf, moveView, nextNumber, putView, regionOf, showView, sizeGrid, sizeView, VIEWS } from "./layouts";
 import type { Learn } from "./Learn";
 import { commandError, commandFeedback, type ConnectedControl, NO_CHANGE } from "./PlaybackControls";
-import { Button, Field, offWith } from "./kit/index";
+import { Button, Confirm, Field, List, ListRow, Note, offWith, Row, Stack, View as Frame } from "./kit/index";
 import { ENGINE_GONE } from "./kit/situations";
 
 /** What the desk says while Lock is on and the operator tries to change the layout. */
@@ -41,8 +41,6 @@ export function createLayoutStore(props: {
   const [reason, setReason] = createSignal("");
   /** The name of the layout that the last press on Store layout stored in its place, or nothing (A 111). */
   const [stored, setStored] = createSignal("");
-  /** The first press on Remove layout is made: the next press removes the layout that shows. */
-  const [armed, setArmed] = createSignal(false);
   /** The names of the layout buttons. */
   const names = createMemo(() => layoutsOf(props.engine.picture()?.layouts ?? []).map((each) => each.name));
   const send = async (command: Command, then?: () => void) => {
@@ -60,13 +58,11 @@ export function createLayoutStore(props: {
   return {
     reason,
     stored,
-    armed,
     names,
-    /** The refusal and the confirmation are gone, and the first press on Remove layout is not made. */
+    /** The refusal and the confirmation are gone. */
     clear: () => {
       setReason("");
       setStored("");
-      setArmed(false);
     },
     /** The confirmation is gone: the layout that shows has a change after Store layout. */
     forget: () => setStored(""),
@@ -90,12 +86,10 @@ export function createLayoutStore(props: {
         const regions = deskLayout(layout.name);
         if (regions) void send({ RemoveLayout: { name: layout.name } }, () => props.show(layout.name, regions));
       }),
-    /** The first press makes the second press remove the stored layout that shows, and then Show shows. */
+    /** The show file no longer has the stored layout that shows, and then Show shows. */
     remove: () =>
       ofShown((layout) => {
-        setReason("");
-        if (!armed()) setArmed(true);
-        else void send({ RemoveLayout: { name: layout.name } }, () => props.show("Show"));
+        void send({ RemoveLayout: { name: layout.name } }, () => props.show("Show"));
       }),
   };
 }
@@ -285,96 +279,97 @@ export function FreeCells(props: { layout: Accessor<StoredLayout | undefined>; a
   );
 }
 
-/** The steps of one axis of the selected view or of the layout (`of` is its name): its name, its size, and one press for each column or row more or fewer. */
-export function Steps(props: { axis: Axis; of: string; size: number; step: (axis: Axis, by: 1 | -1) => void }) {
-  const name = () => (props.axis === 0 ? "columns" : "rows");
+/** The columns and the rows of `of`, a layout, a view or a page, with one press for each column or row more or fewer. */
+export function Steps(props: { of: string; columns: number; rows: number; step: (axis: Axis, by: 1 | -1) => void }) {
+  const Of = (own: { axis: Axis; name: string; size: number }) => (
+    <ListRow
+      name={own.name}
+      readings={[String(own.size)]}
+      actions={
+        <>
+          <Button glyph="−" label={`Fewer ${own.name.toLowerCase()} of ${props.of}`} onPress={() => props.step(own.axis, -1)} />
+          <Button glyph="+" label={`More ${own.name.toLowerCase()} of ${props.of}`} onPress={() => props.step(own.axis, 1)} />
+        </>
+      }
+    />
+  );
   return (
-    <div class="layout-steps">
-      <span class="k-field-label">{props.axis === 0 ? "Columns" : "Rows"}</span>
-      <span class="layout-size">{props.size}</span>
-      <Button size="small" glyph="−" label={`Fewer ${name()} of ${props.of}`} onPress={() => props.step(props.axis, -1)} />
-      <Button size="small" glyph="+" label={`More ${name()} of ${props.of}`} onPress={() => props.step(props.axis, 1)} />
-    </div>
+    <List label={`Size of ${props.of}`}>
+      <Of axis={0} name="Columns" size={props.columns} />
+      <Of axis={1} name="Rows" size={props.rows} />
+    </List>
   );
 }
 
 /**
- * Rename, Reset layout and Remove layout of the layout that shows (A 88). They are the last options, so the title, the refusal and the steps above them stay on the screen when the operator presses a view option. A layout of the desk keeps its name and stays in the desk, so Rename and Remove layout are off for it. A stored layout has no default regions, so Reset layout is off for it.
+ * Rename, Reset layout and Remove layout of the layout that shows (A 88). They are the last options, so no option of a view moves the steps of the layout. A layout of the desk keeps its name and stays in the desk, so Rename and Remove layout are off for it. A stored layout has no default regions, so Reset layout is off for it.
  * The field Rename is empty and takes the new name: a long name of a layout does not fit in it. It starts again for each layout, so a text that was not saved does not go to the next layout. The second press on Remove layout removes the layout.
  */
 function LayoutNames(props: { name: string; store: LayoutStore }) {
   const reason = createUniqueId();
   const desk = () => isDesk(props.name);
   return (
-    <div class="layout-names">
+    <Stack>
       <For each={[props.name]}>
         {() => <Field kind="text" label="Rename" value="" saves="enter" {...offWith(desk() ? { by: reason } : undefined)} onText={props.store.rename} />}
       </For>
       <Show when={desk()}>
-        <p class="k-reason" id={reason}>
-          A layout of the desk keeps its name.
-        </p>
+        <Note id={reason}>A layout of the desk keeps its name.</Note>
       </Show>
       <Button label="Reset layout" {...offWith(desk() ? undefined : "A stored layout has no default regions.")} onPress={props.store.reset} />
-      <Button colour="danger" label={props.store.armed() ? `Press again to remove ${props.name}` : "Remove layout"} {...offWith(desk() ? "A layout of the desk stays in the desk." : undefined)} onPress={props.store.remove} />
-    </div>
+      <Confirm colour="danger" label="Remove layout" again={`Press again to remove ${props.name}`} off={desk() ? "A layout of the desk stays in the desk." : undefined} onAsk={props.store.clear} onPress={props.store.remove} />
+    </Stack>
   );
 }
 
 /**
  * The Layout options (A 82, A 83): they show in the region at the right edge while Arrange is on.
- * "Columns" and "Rows" of the layout change its columns and its rows by 1 for each press (A 85). They show with no view selected and with a view selected, above the options of the view, so the refusal and these steps stay on the screen.
+ * "Columns" and "Rows" of the layout change its columns and its rows by 1 for each press (A 85). They show with no view selected and with a view selected, above the options of the view, so they stay at their place.
  * For the selected view: "Columns" and "Rows" change its size by 1 cell for each press, "Hide view" takes it out of the layout, and the list "View in this region" puts another view in its region.
  * With no view selected and a free cell picked, the list "Views that do not show" shows each view that the layout does not show: a press on one shows it in the free region at the cell.
- * Rename, Reset layout and Remove layout come last (A 88). The refusal is below the title, so the operator sees it without a scroll.
+ * Rename, Reset layout and Remove layout come last (A 88).
  */
 export function LayoutOptions(props: { layout: Accessor<StoredLayout | undefined>; arrangement: Arrangement; store: LayoutStore }) {
   const arrangement = props.arrangement;
   const at = (view: View) => regionOf(props.layout(), view);
   return (
-    <section class="layout-options" aria-label="Layout options">
-      <p class="layout-options-title">Layout options</p>
-      <Show when={arrangement.reason()}>{(why) => <p class="refusal" role="alert">{why()}</p>}</Show>
+    <Frame name="Layout options" refused={arrangement.reason()}>
       <Show when={props.layout()}>
         {(layout) => (
-          <>
-            <p class="layout-view">Layout</p>
-            <Steps axis={0} of="the layout" size={layout().columns} step={arrangement.grid} />
-            <Steps axis={1} of="the layout" size={layout().rows} step={arrangement.grid} />
-          </>
+          <Stack title="Layout">
+            <Steps of="the layout" columns={layout().columns} rows={layout().rows} step={arrangement.grid} />
+          </Stack>
         )}
       </Show>
       <Show
         when={arrangement.view()}
         fallback={
-          <Show when={arrangement.cell()} fallback={<p class="label">Press a view or a free cell.</p>}>
-            <section aria-label="Views that do not show">
-              <p class="k-field-label">Views that do not show</p>
-              <div class="layout-views">
-                <For each={VIEWS.filter((view) => !at(view))} fallback={<p class="label">Each view shows.</p>}>
-                  {(view) => <Button size="small" label={view} onPress={() => arrangement.place(view)} />}
+          <Show when={arrangement.cell()} fallback={<Note>Press a view or a free cell.</Note>}>
+            <Stack title="Views that do not show">
+              <Row>
+                <For each={VIEWS.filter((view) => !at(view))} fallback={<Note>Each view shows.</Note>}>
+                  {(view) => <Button label={view} onPress={() => arrangement.place(view)} />}
                 </For>
-              </div>
-            </section>
+              </Row>
+            </Stack>
           </Show>
         }
       >
         {(view) => (
           <>
-            <p class="layout-view">{view()}</p>
-            <Steps axis={0} of={view()} size={at(view())?.[2] ?? 1} step={arrangement.size} />
-            <Steps axis={1} of={view()} size={at(view())?.[3] ?? 1} step={arrangement.size} />
-            <Button label="Hide view" onPress={arrangement.hide} />
-            <section aria-label="View in this region">
-              <p class="k-field-label">View in this region</p>
-              <div class="layout-views">
-                <For each={VIEWS}>{(other) => <Button kind="toggle" size="small" label={other} state={other === view() ? "on" : "off"} onPress={() => arrangement.put(other)} />}</For>
-              </div>
-            </section>
+            <Stack title={view()} label={`Options of ${view()}`}>
+              <Steps of={view()} columns={at(view())?.[2] ?? 1} rows={at(view())?.[3] ?? 1} step={arrangement.size} />
+              <Button label="Hide view" onPress={arrangement.hide} />
+            </Stack>
+            <Stack title="View in this region">
+              <Row>
+                <For each={VIEWS}>{(other) => <Button kind="toggle" label={other} state={other === view() ? "on" : "off"} onPress={() => arrangement.put(other)} />}</For>
+              </Row>
+            </Stack>
           </>
         )}
       </Show>
       <Show when={props.layout()}>{(layout) => <LayoutNames name={layout().name} store={props.store} />}</Show>
-    </section>
+    </Frame>
   );
 }

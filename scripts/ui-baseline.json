@@ -1,15 +1,15 @@
 {
-  "view-property": 1174,
-  "view-container": 8,
+  "view-property": 792,
+  "view-container": 5,
   "window-reaction": 6,
-  "kit-selector": 108,
+  "kit-selector": 81,
   "canvas-px": 0,
   "canvas-font-size": 0,
   "small-text": 11,
-  "low-target": 17,
+  "low-target": 14,
   "kit-import": 2,
-  "raw-element": 106,
-  "tsx-class": 330,
-  "tsx-style": 33,
-  "view-part": 14
+  "raw-element": 54,
+  "tsx-class": 156,
+  "tsx-style": 30,
+  "view-part": 5
 }

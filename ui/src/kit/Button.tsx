@@ -1,5 +1,6 @@
 import { createUniqueId, For, Show, type JSX } from "solid-js";
 import { lampOf, lineUnder, offSays, ownStyle, type Colour, type OwnColour, type Pressable, type Signal, type ToggleState } from "./common.ts";
+import { inDesk } from "./desk.ts";
 import { heldPointer } from "./holding.ts";
 
 export type { ToggleState } from "./common.ts";
@@ -29,6 +30,8 @@ interface Shared extends Pressable {
   size?: "small" | "regular" | "large";
   /** Every line it shows in any of its states. It keeps the width of the widest, so nothing beside it moves. */
   holds?: readonly string[];
+  /** Each reason of its own that it can show while it is off. It keeps the room of each one under its name, so it has one box in each state. */
+  reasons?: readonly string[];
   /** What a screen reader hears, where the words on it are not enough. */
   says?: string;
   /** A picture before the label. */
@@ -79,7 +82,8 @@ const LAMP_WORDS = [lampOf("ready").word, lampOf("on").word];
  * The one button. Two kinds: an action fires once, a toggle stays until it is pressed again.
  * 44 px high, square. Off, it is dashed and says why under its label.
  */
-export function Button(props: ButtonProps) {
+export function Button(given: ButtonProps) {
+  const props = inDesk(given);
   const reason = createUniqueId();
   const toggle = () => (props.kind === "toggle" ? props : undefined);
   const state = () => toggle()?.state;
@@ -173,6 +177,7 @@ export function Button(props: ButtonProps) {
           )}
         </Show>
         <For each={[...(props.holds ?? []), ...(mark() === "lamp" ? LAMP_WORDS : [])]}>{(line) => <span class="k-ghost" data-line={line} aria-hidden="true" />}</For>
+        <For each={props.reasons}>{(line) => <span class="k-room" data-label={props.label} data-line={line} aria-hidden="true" />}</For>
       </span>
       <Show when={mark() === "knob"}>
         <i class="k-knob" aria-hidden="true" />

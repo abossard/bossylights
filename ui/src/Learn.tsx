@@ -4,7 +4,7 @@ import type { Mapping, MappingAction, Reply } from "./engine-api";
 import { colourNamed, COLOURS } from "./Execute";
 import { actionName, controlOf, hasPress, isLevel, learnedOf, mappingName } from "./mapping";
 import { commandError } from "./PlaybackControls";
-import { Button, named, type Off, offWith, Picker, type PickOption } from "./kit/index";
+import { Button, List, named, Note, type Off, offWith, Picker, type PickOption, Stack, View } from "./kit/index";
 import { ENGINE_GONE } from "./kit/situations";
 
 /** The first value of the settings Press, Ready LED and Running LED: the MIDI profile decides. */
@@ -95,14 +95,9 @@ function waitText(action: MappingAction | undefined, engine: Engine): string {
   return `${isLevel(action) ? "Move a fader" : "Press a button or a pad"} on the MIDI controller for ${actionName(action, picture)}.`;
 }
 
-/** A setting of a mapping with its name over its values: Ready LED and Running LED have the same words. */
+/** A setting of a mapping: with no value of its own, the MIDI profile decides. */
 function Setting(props: { label: string; options: PickOption[]; picked: string | null; off: Off | undefined; onPick: (name: string) => void }) {
-  return (
-    <div>
-      <p class="k-field-label" aria-hidden="true">{props.label}</p>
-      <Picker kind="segments" label={props.label} options={props.options} picked={props.picked ?? FROM_PROFILE} {...offWith(props.off)} onPick={props.onPick} />
-    </div>
-  );
+  return <Picker kind="segments" label={props.label} options={props.options} picked={props.picked ?? FROM_PROFILE} {...offWith(props.off)} onPick={props.onPick} />;
 }
 
 /**
@@ -119,14 +114,11 @@ export function LearnOptions(props: { engine: Engine; learn: Learn }) {
     return mapping && picture ? mappingName(mapping, picture) : "";
   };
   return (
-    <section class="layout-options" aria-label="Learn">
-      <p class="layout-options-title">Learn</p>
-      <p class="label" role="status">{waitText(props.learn.waiting(), props.engine)}</p>
-      <Show when={props.learn.reason()}>{(why) => <p class="refusal" role="alert">{why()}</p>}</Show>
+    <View name="Learn" refused={props.learn.reason()}>
+      <Note role="status">{waitText(props.learn.waiting(), props.engine)}</Note>
       <Show when={mappingOf(props.learn.selected())}>
         {(mapping) => (
-          <>
-            <p class="layout-view">{nameOf(mapping())}</p>
+          <Stack title={nameOf(mapping())}>
             <Show when={hasPress(mapping().action)}>
               <Setting label="Press" options={PRESSES} picked={mapping().press} off={off()} onPick={(name) => props.learn.change(mapping(), { press: settingOf(name) })} />
             </Show>
@@ -138,19 +130,20 @@ export function LearnOptions(props: { engine: Engine; learn: Learn }) {
               </Show>
             </Show>
             <Button label="Remove" colour="danger" {...offWith(off())} onPress={() => props.learn.remove(mapping())} />
-          </>
+          </Stack>
         )}
       </Show>
-      <p class="k-field-label" aria-hidden="true">Mappings</p>
-      <ul class="learn-mappings" role="list" aria-label="Mappings">
-        <For each={controls()}>
-          {(control) => (
-            <li>
-              <Button kind="toggle" size="small" label={nameOf(mappingOf(control))} state={props.learn.selected() === control ? "on" : "off"} onPress={() => props.learn.select(control)} />
-            </li>
-          )}
-        </For>
-      </ul>
-    </section>
+      <Stack title="Mappings">
+        <List label="Mappings" empty="The show has no mapping.">
+          <For each={controls()}>
+            {(control) => (
+              <li>
+                <Button kind="toggle" size="small" label={nameOf(mappingOf(control))} state={props.learn.selected() === control ? "on" : "off"} onPress={() => props.learn.select(control)} />
+              </li>
+            )}
+          </For>
+        </List>
+      </Stack>
+    </View>
   );
 }

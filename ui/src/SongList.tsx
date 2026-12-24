@@ -2,12 +2,10 @@ import { createMemo, createSignal, Index, onCleanup, onMount, Show } from "solid
 import { Decks } from "./Decks";
 import type { Engine } from "./engine";
 import type { Reply } from "./engine-api";
-import { Button, Field, Item, offWith } from "./kit/index";
-import { ENGINE_GONE } from "./kit/situations";
+import { Button, Field, Item, List, Note, Row, Stack, View } from "./kit/index";
 import { OpenSong } from "./OpenSong";
 import { PhaseStrip } from "./Phases";
 import { correctedSong, openSongOf } from "./picture";
-import { Unread } from "./PlaybackControls";
 import { songLength } from "./song-time";
 import type { Transport } from "./transport";
 
@@ -27,17 +25,16 @@ export function openError(reply: Reply | undefined): string | undefined {
 
 /**
  * The Song list: one item for each song, with its title, its length and the strip of its phases (SONG-DATA), in the order that the desk got them. A press on a song
- * opens it (SONG-OPEN): the part Open song above the list shows it (`OpenSong.tsx`). A press on Add folder opens the field for the folder on the engine.
+ * opens it (SONG-OPEN): the part Open song in the side of the view shows it (`OpenSong.tsx`). A press on Add folder opens the field for the folder on the engine.
  * Enter adds each audio file of that folder, except a file that has the same audio as a song of the list. A browser has no dialog for a folder on the engine.
  * A drop of audio files on the window adds them in the same way, while the list `shows` (A 166). A browser gives no file path for a drop, so the shell
  * gives the page the event `bossylights-drop` with the paths in `detail.paths`. The list takes the event: it stops it.
- * The decks of VirtualDJ are below the songs, and the songs scroll above them (VDJ-DECKS).
+ * The decks of VirtualDJ are below the songs, in one scroll with them (VDJ-DECKS).
  */
 export function SongList(props: { engine: Engine; transport: Transport; shows: () => boolean }) {
   /** Whether the field for the folder is open. */
   const [folder, setFolder] = createSignal(false);
   const [reason, setReason] = createSignal("");
-  const off = () => (props.engine.ready() ? undefined : ENGINE_GONE);
   const songs = () => props.engine.picture()?.songs ?? [];
   // A memo, so that a frame does not look for the corrections of each song.
   const corrected = createMemo(() => props.engine.picture()?.song_phases);
@@ -62,29 +59,30 @@ export function SongList(props: { engine: Engine; transport: Transport; shows: (
   onMount(() => window.addEventListener("bossylights-drop", drop));
   onCleanup(() => window.removeEventListener("bossylights-drop", drop));
   return (
-    <section aria-label="Song list" class="song-list">
-      <div class="song-list-songs">
-        <Button label="Add folder" {...offWith(off())} onPress={() => setFolder(true)} />
-        <Show when={folder()}>
-          <Field kind="text" label="Folder on the engine" value="" saves="enter" {...offWith(off())} onText={(path) => void add([path]).then((added) => setFolder(!added))} />
-          <small class="label">Type the full path of a folder, then press Enter.</small>
-        </Show>
-        <Show when={reason()}>{(why) => <p class="refusal" role="alert">{why()}</p>}</Show>
-        <Unread engine={props.engine} place="Song list" />
-        <OpenSong engine={props.engine} transport={props.transport} song={openSongOf(props.engine.picture())} say={setReason} />
-        <ul class="song-titles">
-          {/* Index and not For: new data of a song keeps its item, so a press that is down on it still opens it. */}
-          <Index each={songs()}>
-            {(song, place) => (
-              <li>
-                <Item kind="row" title={`${song().title} ${songLength(song().length)}`} {...offWith(off())} onPress={() => void open(place)} />
+    <View name="Song list" refused={reason()} side={<OpenSong engine={props.engine} transport={props.transport} song={openSongOf(props.engine.picture())} say={setReason} />}>
+      <Row>
+        <Button label="Add folder" onPress={() => setFolder(true)} />
+      </Row>
+      <Show when={folder()}>
+        <Stack opens>
+          <Field kind="text" label="Folder on the engine" value="" saves="enter" onText={(path) => void add([path]).then((added) => setFolder(!added))} />
+          <Note>Type the full path of a folder, then press Enter.</Note>
+        </Stack>
+      </Show>
+      <List label="Songs" empty="No songs. Add songs with Add folder.">
+        {/* Index and not For: new data of a song keeps its item, so a press that is down on it still opens it. */}
+        <Index each={songs()}>
+          {(song, place) => (
+            <li>
+              <Item kind="row" title={`${song().title} ${songLength(song().length)}`} onPress={() => void open(place)} />
+              <Stack tall>
                 <PhaseStrip data={correctedSong(corrected(), song()).data} />
-              </li>
-            )}
-          </Index>
-        </ul>
-      </div>
+              </Stack>
+            </li>
+          )}
+        </Index>
+      </List>
       <Decks engine={props.engine} say={setReason} />
-    </section>
+    </View>
   );
 }

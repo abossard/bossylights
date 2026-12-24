@@ -159,18 +159,23 @@ async function expectRunning(page: Page, names: string[]) {
 async function scrollsUnderRelease(page: Page) {
   await useLayout(page, "Show");
   const { width, height } = page.viewportSize()!;
-  const list = runningOf(page).getByRole("list");
-  // The free room of the list below its items, and half of an item: the window loses the part of its height that takes this from the view.
-  const spare = await list.evaluate((node) => {
-    const items = [...node.children].map((item) => item.getBoundingClientRect());
-    return node.getBoundingClientRect().bottom - items[items.length - 1].bottom + items[0].height / 2;
+  // The part of the view that scrolls: the list, or the part of the view that the list is in.
+  const scroller = await runningOf(page).getByRole("list").evaluateHandle((list) => {
+    let part = list as Element;
+    while (!/auto|scroll/.test(getComputedStyle(part).overflowY)) part = part.parentElement!;
+    return part;
+  });
+  // The free room below the items, and half of an item: the window loses the part of its height that takes this from the view.
+  const spare = await scroller.evaluate((part) => {
+    const items = [...part.querySelectorAll("li")].map((item) => item.getBoundingClientRect());
+    return part.getBoundingClientRect().bottom - items[items.length - 1].bottom + items[0].height / 2;
   });
   const view = await boxOf(runningOf(page));
   await page.setViewportSize({ width, height: Math.floor(height - (spare * height) / view.height) });
   const before = await releasePlace(page);
-  const scrolled = await list.evaluate((node) => {
-    node.scrollTop = node.scrollHeight;
-    return node.scrollTop;
+  const scrolled = await scroller.evaluate((part) => {
+    part.scrollTop = part.scrollHeight;
+    return part.scrollTop;
   });
   expect(scrolled, "the list in Running scrolls when it has more cue stacks than room").toBeGreaterThan(0);
   expect(await releasePlace(page), "Release all does not move when the list scrolls").toEqual(before);

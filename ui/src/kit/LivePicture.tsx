@@ -1,4 +1,4 @@
-import { createEffect } from "solid-js";
+import { createEffect, type JSX } from "solid-js";
 
 export interface LivePictureProps {
   /** The pixels as an image has them, row by row: red, green, blue and 255 for each. */
@@ -27,4 +27,13 @@ export function LivePicture(props: LivePictureProps) {
     return canvas;
   };
   return <>{props.columns === undefined ? disc() : lines()}</>;
+}
+
+/** The pictures of a rig, close together. They scroll in their place, so a large rig moves no control. A strip does not show them. */
+export function LivePictures(props: { label: string; children: JSX.Element }) {
+  return (
+    <div class="k-lives" role="group" aria-label={props.label}>
+      {props.children}
+    </div>
+  );
 }

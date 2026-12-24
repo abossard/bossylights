@@ -197,7 +197,7 @@ for (const { name } of APPS) {
         await addOutput.getByLabel("First universe", { exact: true }).fill(String(UNIVERSES + 1));
         await addOutput.getByLabel("Number of universes", { exact: true }).fill("1");
         await addOutput.getByRole("button", { name: "Add output" }).click();
-        await expect(addOutput.getByRole("alert")).toBeVisible();
+        await expect(page.getByRole("region", { name: "Outputs", exact: true }).getByRole("alert")).toBeVisible();
         await expect(page.getByTestId("outputs").getByRole("listitem")).toHaveCount(1);
         expect(await levels(ENGINE, output)).toEqual({ first: 1, universes: UNIVERSES, lit: MOVER_AT_FULL });
         await expect(page.getByTestId("frame").locator(".frame-name")).toHaveCount(UNIVERSES);

@@ -1,5 +1,6 @@
 import { createSignal, createUniqueId, Show } from "solid-js";
 import { keyStep, level, lineUnder, offSays, placeIn, wheelAt, wheelColour, wheelSpot, type Pressable } from "./common.ts";
+import { inDesk } from "./desk.ts";
 import { capture } from "./dragging.ts";
 
 /**
@@ -28,7 +29,8 @@ const NAMES: Record<XYKind, readonly [string, string]> = { position: ["pan", "ti
  * Two values at once, under one finger. A position: a paper crosshair and a square dot on a quiet grid.
  * A colour: a wheel with a ring where the colour is. The mark follows the finger, also outside.
  */
-export function XY(props: XYProps) {
+export function XY(given: XYProps) {
+  const props = inDesk(given);
   const reason = createUniqueId();
   const [down, setDown] = createSignal(false);
   const kind = () => props.kind ?? "position";

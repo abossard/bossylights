@@ -499,14 +499,14 @@ async function readDesk(page: Page) {
     groups: (await namesOf(groupsOf(page).getByRole("button"))).sort(),
     colours: (await namesIn(page, "Colour palettes").allInnerTexts()).sort(),
     positions: (await namesIn(page, "Position palettes").allInnerTexts()).sort(),
-    grid: await programmerOf(page).getByRole("gridcell").evaluateAll((cells) => cells.map((cell) => cell.getAttribute("data-fixture") ?? "")),
+    grid: await programmerOf(page).getByRole("gridcell").allTextContents(),
     usedBy: await programmerOf(page).getByRole("region", { name: "Used by Warm", exact: true }).getByRole("listitem").allInnerTexts(),
     faders: await fadersOf(page),
   };
   await useLayout(page, "Patch");
   const options = patchOf(page).getByRole("region", { name: "Options of Mover", exact: true });
   const patch = {
-    list: await patchOf(page).locator(".patch-list li").allInnerTexts(),
+    list: await patchOf(page).getByRole("listitem").filter({ hasText: /^\d+: / }).allInnerTexts(),
     exclusions: await options.getByRole("button", { name: /^Exclude from/ }).evaluateAll((all) => all.map((button) => `${(button as HTMLElement).innerText} ${button.getAttribute("aria-pressed")}`)),
     curve: await options.getByRole("radiogroup", { name: "Dimmer curve", exact: true }).getByRole("radio", { checked: true }).allInnerTexts(),
     maximum: await options.getByLabel("Maximum intensity", { exact: true }).inputValue(),
@@ -990,7 +990,7 @@ async function reading(page: Page) {
   if (picks) await mover.click();
 
   await useLayout(page, "Patch");
-  const patch = await patchOf(page).locator(".patch-list li").allInnerTexts();
+  const patch = await patchOf(page).getByRole("listitem").filter({ hasText: /^\d+: / }).allInnerTexts();
 
   await useLayout(page, "Outputs");
   const setup = outputsOf(page).getByRole("button", { name: "Add output", exact: true }).locator("..");

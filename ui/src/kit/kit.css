@@ -85,6 +85,16 @@ small, .k-btn, .k-pick-opt, .k-pick-after, .k-item { font-size: var(--text-sm); 
 /* a line it shows in another state: it takes its width and no height, so the control never changes size */
 .k-ghost { display: block; height: 0; overflow: hidden; visibility: hidden; font-weight: 700; }
 .k-ghost::before { content: attr(data-line); }
+/* a reason that it shows in another state: it takes its width and its lines under the name. The name and the line that show now are in the middle of this room */
+.k-btn-text:has(> .k-room) { display: grid; grid-template-rows: 1fr auto auto 1fr; justify-items: start; white-space: normal; }
+.k-btn-text:has(> .k-room) > .k-label { grid-area: 2 / 1; }
+.k-btn-text:has(> .k-room) > .k-reason { grid-area: 3 / 1; }
+.k-room { grid-area: 1 / 1 / -1 / 2; visibility: hidden; }
+.k-room, .k-btn-text:has(> .k-room) > .k-reason { max-width: calc(var(--col) + var(--sp-2)); }
+.k-room::before, .k-room::after { display: block; }
+.k-room::before { content: attr(data-label); font-weight: 700; }
+.k-room::after { content: attr(data-line); font-weight: 600; font-stretch: var(--tight); }
+.k-btn:has(.k-room) { padding: 5px var(--sp-2); }
 /* a hardware control is mapped to it */
 .k-mapped { position: absolute; top: 0; left: 0; width: 9px; height: 9px; background: var(--paper); outline: 1px solid var(--ink); }
 /* what it stands for has a change that is not stored */
@@ -98,6 +108,8 @@ small, .k-btn, .k-pick-opt, .k-pick-after, .k-item { font-size: var(--text-sm); 
 .k-live[data-kind="disc"] { width: 24px; height: 24px; border-radius: 50%; }
 .k-live[data-kind="lines"] { width: min(100%, calc(var(--columns) * 3px + 2 * var(--rule))); height: max(16px, calc(var(--rows) * 3px + 2 * var(--rule))); image-rendering: pixelated; }
 .k-live[data-selected="true"] { border-color: var(--paper); }
+/* the pictures of a rig: discs beside each other, and lines of pixels under them when they have no room */
+.k-lives { display: flex; flex-wrap: wrap; align-content: flex-start; gap: var(--sp-1); min-width: 0; max-height: calc(2.5 * var(--target)); overflow: auto; }
 /* the live picture in a button is on a black ground, so its colour is clear while the button is filled. A pixel panel gets small, so that each button has the same height */
 .k-look { display: grid; flex: none; place-items: center; min-width: 26px; min-height: 26px; padding: 1px; background: #000; }
 .k-look .k-live[data-kind="lines"] { width: 48px; height: 16px; }
@@ -166,6 +178,9 @@ small, .k-btn, .k-pick-opt, .k-pick-after, .k-item { font-size: var(--text-sm); 
 @container (width < 16rem) or (height < 6rem) { .k-cover b { font-size: var(--display-sm); } }
 /* the longest name, Programmer, has room on one line */
 @container (width < 7rem) or (height < 4rem) { .k-cover b { padding: 0; font-size: var(--text-sm); letter-spacing: 0; } }
+
+/* ---- Confirm: it asks with a long text on more lines, so it is no wider than its view */
+[data-asks] .k-btn { white-space: normal; }
 
 /* ---- Button: action and toggle */
 .k-btn {
@@ -245,6 +260,10 @@ small, .k-btn, .k-pick-opt, .k-pick-after, .k-item { font-size: var(--text-sm); 
 /* the box of the value keeps the width of 3 digits, so nothing beside it moves */
 .k-fader-value .k-status-label { min-width: 3ch; text-align: center; }
 .k-fader-label { font-size: var(--text-sm); font-weight: 700; }
+/* the lines of the fader are in one place, which is as wide and as high as the longest one */
+.k-fader-under { display: grid; justify-items: center; }
+.k-fader-under > * { grid-area: 1 / 1; }
+.k-fader-under > .k-ghost { height: auto; font-size: var(--text-sm); font-weight: 600; font-stretch: var(--tight); }
 .k-fader.is-off .k-fader-track { border-style: dashed; cursor: default; }
 /* a hand holds it: pink, as the crosshair of XY */
 .k-fader.is-held .k-fader-thumb { background: var(--layer-manual); }
@@ -296,7 +315,7 @@ small, .k-btn, .k-pick-opt, .k-pick-after, .k-item { font-size: var(--text-sm); 
 /* tabs */
 .k-pick[data-kind="tabs"] { gap: var(--sp-1); max-width: 100%; overflow-x: auto; }
 .k-pick-wrap:has(> .k-pick-row > .k-pick[data-kind="tabs"]) { max-width: 100%; }
-.k-pick[data-kind="tabs"] .k-pick-opt { min-width: var(--target); height: var(--target); padding: 0 12px; justify-content: center; color: var(--mute); }
+.k-pick[data-kind="tabs"] .k-pick-opt { flex: none; min-width: var(--target); height: var(--target); padding: 0 12px; justify-content: center; color: var(--mute); }
 .k-pick[data-kind="tabs"] .k-label { font: 800 var(--display-sm) / 1.2 var(--font-display); letter-spacing: 0.02em; }
 .k-pick[data-kind="tabs"] .k-pick-opt:hover:not([aria-disabled="true"]) { background: var(--s1); color: var(--paper); }
 .k-pick[data-kind="tabs"] .k-pick-opt[aria-selected="true"], .k-pick[data-kind="tabs"] .k-pick-opt[aria-selected="true"]:hover { background: var(--paper); color: var(--ink); }
@@ -342,7 +361,7 @@ small, .k-btn, .k-pick-opt, .k-pick-after, .k-item { font-size: var(--text-sm); 
 .k-list-button .k-chevron { transform: rotate(90deg); }
 .k-list-button[aria-expanded="true"] .k-chevron { transform: rotate(-90deg); }
 .k-list-button[aria-disabled="true"] { cursor: default; background: none; color: var(--mute); border-style: dashed; }
-.k-list-options { position: absolute; z-index: 10; top: 100%; left: 0; min-width: 100%; max-height: 272px; margin-top: 2px; overflow-y: auto; background: var(--s1); border: var(--rule) solid var(--paper); }
+.k-list-options { position: absolute; z-index: 10; top: 100%; left: 0; min-width: 100%; max-height: 272px; margin-top: 2px; scroll-margin: var(--sp-1); overflow-y: auto; background: var(--s1); border: var(--rule) solid var(--paper); }
 .k-list-opt { min-height: var(--target); padding: 4px 12px 4px 8px; display: flex; flex-direction: column; justify-content: center; white-space: nowrap; border-left: 4px solid transparent; cursor: pointer; }
 /* an option of a Picker is as high as before its border was in its height */
 div.k-list-opt { min-height: calc(var(--target) + 2 * var(--sp-1)); }

@@ -4,9 +4,8 @@ import type { Patched } from "./engine-api";
 import type { FixtureLight } from "./output-light";
 import { flat, holdsChannel } from "./picture";
 import { cssOf } from "./Programmer";
-import { Unread } from "./PlaybackControls";
-import { fixturesOf, offFor, paletteOff, pressPalette, type PaletteOf, type ProgrammerState } from "./selection";
-import { Field, PaletteButton, SelectionButton } from "./kit/index";
+import { fixturesOf, paletteOff, pressPalette, type PaletteOf, type ProgrammerState } from "./selection";
+import { Field, Note, PaletteButton, Row, SelectionButton, Stack, View } from "./kit/index";
 
 /**
  * The view Fixture selection: the groups, then the fixtures, with the search at the left (PROGRAMMER-LAYOUT).
@@ -33,43 +32,43 @@ export function FixtureSelection(props: { engine: Engine; programmer: Programmer
     return new Set(patch().filter((each) => lit(each) || holdsChannel(channels(), flat(each), each.channels)).map(({ fixture }) => fixture));
   });
   const press = async (palette: PaletteOf) => setReason(await pressPalette(props.engine, props.programmer, palette));
+  const nothing = () => typed() !== "" && groups().length + fixtures().length + colours().length + positions().length === 0;
   return (
-    <section aria-label="Fixture selection" class="selection">
-      <Field kind="search" label="Search" value={search()} clears saves="each letter" onText={setSearch} />
-      <div class="selection-rows">
-        <div class="selection-row">
-          <div role="group" aria-label="Groups">
-            <For each={groups()}>
-              {(group) => {
-                const members = createMemo(() => fixturesOf(group, patch()));
-                return <SelectionButton name={group.name} selected={selection().group === group.name} held={members().some((fixture) => held().has(fixture))} light={props.lights().get(members()[0] ?? 0)} off={offFor(props.engine)} onPress={() => select({ Group: { group: group.name } })} />;
-              }}
-            </For>
-          </div>
-          <Show when={colours().length + positions().length > 0}>
-            <div role="group" aria-label="Palettes">
-              <For each={colours()}>
-                {({ name, colour }) => <PaletteButton name={name} colour={cssOf(colour)} off={paletteOff(props.engine, props.programmer)} onPress={() => void press({ kind: "colour_palette", name })} />}
+    <View name="Fixture selection" refused={reason()}>
+      <Row>
+        <Field local kind="search" label="Search" value={search()} clears saves="each letter" onText={setSearch} />
+        <Stack>
+          <Row kind="line">
+            <Row label="Groups">
+              <For each={groups()}>
+                {(group) => {
+                  const members = createMemo(() => fixturesOf(group, patch()));
+                  return <SelectionButton name={group.name} selected={selection().group === group.name} held={members().some((fixture) => held().has(fixture))} light={props.lights().get(members()[0] ?? 0)} onPress={() => select({ Group: { group: group.name } })} />;
+                }}
               </For>
-              <For each={positions()}>
-                {({ name }) => <PaletteButton name={name} off={paletteOff(props.engine, props.programmer)} onPress={() => void press({ kind: "position_palette", name })} />}
-              </For>
-            </div>
-          </Show>
-        </div>
-        <div class="selection-row">
-          <div role="group" aria-label="Fixtures">
+            </Row>
+            <Show when={colours().length + positions().length > 0}>
+              <Row label="Palettes">
+                <For each={colours()}>
+                  {({ name, colour }) => <PaletteButton name={name} colour={cssOf(colour)} off={paletteOff(props.engine, props.programmer)} onPress={() => void press({ kind: "colour_palette", name })} />}
+                </For>
+                <For each={positions()}>
+                  {({ name }) => <PaletteButton name={name} off={paletteOff(props.engine, props.programmer)} onPress={() => void press({ kind: "position_palette", name })} />}
+                </For>
+              </Row>
+            </Show>
+            <Show when={nothing()}><Note>No name has this text.</Note></Show>
+          </Row>
+          <Row kind="line" label="Fixtures">
             <For each={fixtures()}>
               {(each) => {
                 const light = () => props.lights().get(each.fixture);
-                return <SelectionButton name={each.name} selected={selection().fixtures.includes(each.fixture)} held={held().has(each.fixture)} light={light()} percent={light()?.percent} off={offFor(props.engine)} onPress={() => select({ Fixture: { fixture: each.fixture } })} />;
+                return <SelectionButton name={each.name} selected={selection().fixtures.includes(each.fixture)} held={held().has(each.fixture)} light={light()} percent={light()?.percent} onPress={() => select({ Fixture: { fixture: each.fixture } })} />;
               }}
             </For>
-          </div>
-        </div>
-      </div>
-      <Show when={reason()}>{(why) => <p class="refusal" role="alert">{why()}</p>}</Show>
-      <Unread engine={props.engine} place="Fixture selection" />
-    </section>
+          </Row>
+        </Stack>
+      </Row>
+    </View>
   );
 }

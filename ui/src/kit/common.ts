@@ -74,6 +74,8 @@ export interface Pressable {
    * Off, it keeps its Tab stop, says it is off and why (`offSays`), and a press, a key or a drag does nothing (#432).
    */
   off?: Off;
+  /** It changes only the screen, so it works with the engine gone too. */
+  local?: boolean;
   /** A hardware control is mapped to it: a 9 px paper square in its corner. */
   mapped?: boolean;
   /** What Learn gives to a control of the MIDI controller, as a text that the kit only keeps on the control. */

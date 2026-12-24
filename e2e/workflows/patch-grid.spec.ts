@@ -390,7 +390,7 @@ test("patch a dimmer on the free cell 1/100 of the universe grid, set its intens
     await expect(panelGrid.getByRole("gridcell")).toHaveCount(PANEL.columns * PANEL.rows);
     for (let row = 1; row <= PANEL.rows; row++)
       for (let column = 1; column <= PANEL.columns; column++)
-        await expect(panelGrid.getByRole("gridcell", { name: `Column ${column}, row ${row}`, exact: true })).toHaveAttribute("data-fixture", PANEL.name);
+        await expect(panelGrid.getByRole("gridcell", { name: `Column ${column}, row ${row}`, exact: true })).toHaveText(PANEL.name);
 
     // Set the colour of the group: Red 100%, Green 0%, Blue 50%. Each of the 12 pixels sends 255, 0, 128. The channels before and after the panel stay at 0.
     await faderTo(programmer, "Red", 100);

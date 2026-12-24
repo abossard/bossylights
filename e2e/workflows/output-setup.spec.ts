@@ -44,6 +44,7 @@ test("add a DDP output, then a DMX USB Pro and a DDP device that the desk finds,
     await useLayout(page, "Outputs");
     // The Patch also has a Universe field (W1b): find the fields next to "Add output".
     const addOutput = page.getByRole("button", { name: "Add output" }).locator("..");
+    const refusal = page.getByRole("region", { name: "Outputs", exact: true }).getByRole("alert");
     await addOutput.getByRole("radio", { name: "DDP" }).click();
     await addOutput.getByLabel("IP address", { exact: true }).fill(to);
     await addOutput.getByLabel("First universe", { exact: true }).fill("1");
@@ -329,15 +330,15 @@ test("add a DDP output, then a DMX USB Pro and a DDP device that the desk finds,
     await addOutput.getByLabel("First universe", { exact: true }).fill("7");
     await pixels.getByRole("radio", { name: "RGB", exact: true }).click();
     await addOutput.getByRole("button", { name: "Add output" }).click();
-    await expect(addOutput.getByRole("alert")).toContainText("7/511 and 7/512");
-    await expect(addOutput.getByRole("alert")).toContainText("Edge");
+    await expect(refusal).toContainText("7/511 and 7/512");
+    await expect(refusal).toContainText("Edge");
     await afterEngine(outputsOf).toEqual(outputs);
 
     // Pick RGBW and press again: the output is there, and the device gets the 512 channels of universe 7.
     await pixels.getByRole("radio", { name: "RGBW", exact: true }).click();
     await addOutput.getByRole("button", { name: "Add output" }).click();
     await expect(page.getByTestId("outputs").getByRole("listitem").filter({ hasText: `DDP to ${fifth.address}` })).toHaveCount(1);
-    await expect(addOutput.getByRole("alert")).toHaveCount(0);
+    await expect(refusal).toHaveCount(0);
     await clock.advance(await framePeriod(ENGINE));
     expect(await outputsOf()).toContainEqual({ Kind: { kind: { Ddp: { address: fifth.address, color: "Rgbw" } }, universes: { first: 7, count: 1 } } });
     await afterFrames(frames.log, () => frameOf(fifth)).toEqual({ type: 0x1b, size: 512, lit: {} });

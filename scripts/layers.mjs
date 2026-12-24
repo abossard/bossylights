@@ -76,6 +76,7 @@ export const UI_FILES = {
   "Patch.tsx": "view",
   "Programmer.tsx": "view",
   "Channels.tsx": "view", // the values that the operator gives to channels by hand
+  "Attribute.tsx": "view",
   "FixtureSelection.tsx": "view",
   "selection.ts": "view", // the selection of the programmer, and what its three views share
   "fixture-controls.ts": "view", // the questions about a fixture type, and what the Controls reply says

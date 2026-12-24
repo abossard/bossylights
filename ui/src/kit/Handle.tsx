@@ -1,5 +1,6 @@
 import { createUniqueId, Show } from "solid-js";
 import { lineUnder, offSays, type Pressable } from "./common.ts";
+import { inDesk } from "./desk.ts";
 import { dragHandlers } from "./dragging.ts";
 
 export interface HandleProps extends Pressable {
@@ -20,7 +21,8 @@ export interface HandleProps extends Pressable {
 }
 
 /** A grip that is only dragged: the edge between two sections, the end of a bar, the corner of a widget. Off, its reason stands beside it. */
-export function Handle(props: HandleProps) {
+export function Handle(given: HandleProps) {
+  const props = inDesk(given);
   const reason = createUniqueId();
   const off = () => props.off !== undefined;
   let pressedAt = 0;

@@ -44,29 +44,15 @@ main[data-edge="danger"]::after {
   box-shadow: inset 0 0 0 3px var(--danger);
 }
 
-/* The region at the right edge has the same place and size in each layout. Its options scroll in it, and no view is under it. It has a paper edge of 3 px at its left side (A 108). */
+/* The region at the right edge has the same place and size in each layout. Its views share it (kit/layout.css), and no view of the layout is under it. It has a paper edge of 3 px at its left side (A 108). */
 .options-edge {
   width: clamp(232px, 21vw, 288px);
   min-height: 0;
-  padding: var(--sp-2);
-  overflow-y: auto;
-  box-shadow: inset 3px 0 0 var(--paper);
+  border-left: 3px solid var(--paper);
 }
 
 .options-edge[hidden] {
   display: none;
-}
-
-/* A group of options is as wide as the region at most: its settings share the width, and their words go on a second line when they must. */
-.options-edge .k-pick-wrap,
-.options-edge .k-pick {
-  max-width: 100%;
-}
-
-.options-edge .k-pick[data-kind="segments"] .k-pick-opt {
-  flex: 1 1 auto;
-  min-width: 0;
-  padding: 0 var(--sp-2);
 }
 
 /* The layout is a grid of the columns and the rows of its data. Each view has its region in it, and a view scrolls in its own region (A 78). */
@@ -102,8 +88,7 @@ main[data-edge="danger"]::after {
   display: none;
 }
 
-/* A fault in the middle of its region, or of the window (A 216, A 218). */
-.view-fault,
+/* A fault in the middle of the window (A 218). */
 .desk-fault {
   display: grid;
   grid-template: none;
@@ -131,8 +116,8 @@ main[data-edge="danger"]::after {
   border: 4px solid var(--paper);
 }
 
-/* The view fills its region and scrolls in it, so its edges are the edges of the region. The cover is not the view, and :where keeps the weight of the rule. */
-.pane > :not(:where(.cover)) {
+/* The view fills its region and scrolls in it, so its edges are the edges of the region. The cover is not the view, a view that is built from the kit has its own frame, and :where keeps the weight of the rule. */
+.pane > :not(:where(.cover, .k-view)) {
   flex: 1 1 0;
   min-height: 0;
   overflow: auto;
@@ -150,17 +135,11 @@ main[data-edge="danger"]::after {
   border-top: var(--head) solid transparent;
 }
 
-/* The height of one row is the room of a control: a control has the height of its row, or its full height when the row has more (A 100). */
-.pane[data-size="strip"] {
-  --fit: min(var(--target), 100cqh);
-  container-type: size;
-}
-
 /*
  * A region with 1 row shows its view as a strip (A 82): its live controls in one line. The line has no scrollbar and cuts nothing:
  * a part that needs more height than one row, or has a setting more than a control, is not in the strip. The operator makes the region taller to use it.
  */
-.pane[data-size="strip"] > :not(:where(.cover)) {
+.pane[data-size="strip"] > :not(:where(.cover, .k-view)) {
   display: flex;
   flex-flow: row nowrap;
   align-items: center;
@@ -171,117 +150,17 @@ main[data-edge="danger"]::after {
   overflow: auto hidden;
 }
 
-.pane[data-size="strip"] > :not(:where(.cover)) > * {
+.pane[data-size="strip"] > :not(:where(.cover, .k-view)) > * {
   flex: none;
   margin: 0;
 }
 
-.pane[data-size="strip"] :is(.add-group-master, .execute-tools, .execute-row:not(:first-child), .k-pick-after, .execute-cues, .execute-level, .execute-tempo, .patch-grid, .programmer-grid, .programmer-preview, .frame) {
+.pane[data-size="strip"] :is(.execute-tools, .execute-row:not(:first-child), .k-pick-after, .execute-cues, .execute-level, .execute-tempo) {
   display: none;
-}
-
-.pane[data-size="strip"] .masters,
-.pane[data-size="strip"] .running-list {
-  display: flex;
-  flex-flow: row nowrap;
-  gap: var(--sp-2);
-  margin: 0;
-  padding: 0;
-}
-
-/* A strip shows the parts of the programmer in one line. */
-.pane[data-size="strip"] :is(.programmer-main, .programmer-side, .programmer-record, .programmer-attribute, .selection-rows, .selection-row) {
-  display: contents;
-}
-
-.pane[data-size="strip"] :is(.programmer-size, .programmer-palette-buttons, .selection-row > [role="group"]) {
-  display: flex;
-  flex-flow: row nowrap;
-  gap: var(--sp-1);
-}
-
-.pane[data-size="strip"] .master {
-  flex: none;
-}
-
-/* Running in a strip: Release all is at the left and keeps its place. Only the rest scrolls to the side. */
-.pane[data-size="strip"] > .running {
-  overflow: hidden;
-}
-
-.pane[data-size="strip"] .running-rest {
-  display: flex;
-  flex: 1 1 0;
-  align-items: center;
-  gap: var(--sp-2);
-  min-width: 0;
-  overflow: auto hidden;
-}
-
-.pane[data-size="strip"] .running-rest > * {
-  flex: none;
-}
-
-.pane[data-size="strip"] .running-list > li {
-  display: flex;
-  align-items: center;
-  gap: var(--sp-1);
-}
-
-.pane[data-size="strip"] .running-list .k-btn {
-  padding: 0 10px;
-}
-
-.pane[data-size="strip"] .k-fader {
-  flex-direction: row;
-  min-width: 0;
-}
-
-.pane[data-size="strip"] .k-fader-track {
-  height: var(--fit);
-  min-height: 0;
-}
-
-.pane[data-size="strip"] .k-btn {
-  min-height: var(--fit);
-}
-
-/* The tabs have no room for a focus ring outside of them, because the strip cuts it. */
-.pane[data-size="strip"] .k-pick[data-kind="tabs"] {
-  padding: 0;
-  margin: 0;
-}
-
-.pane[data-size="strip"] .k-pick[data-kind="tabs"] .k-pick-opt {
-  height: var(--fit);
-}
-
-/* A control that is as high as its row has its focus ring inside, because the strip cuts what lies outside of it. */
-@container (height < 54px) {
-  .pane[data-size="strip"] :focus-visible {
-    outline-offset: -3px !important;
-  }
-}
-
-.pane[data-size="strip"] .k-fader-label {
-  max-width: 6.5rem;
-  line-height: 1.1;
 }
 
 .pane[data-size="strip"] .refusal {
   margin: 0;
-}
-
-.pane[data-size="strip"] .k-field {
-  flex-direction: row;
-  align-items: center;
-  gap: var(--sp-1);
-}
-
-/* A line of the display font is as high as its glyphs, so that no part of it is cut. */
-.pane[data-size="strip"] .k-pick[data-kind="tabs"] .k-label,
-.pane[data-size="strip"] .k-status-label {
-  line-height: 1.2;
 }
 
 .pane[data-size="strip"] .execute-stage {
@@ -401,62 +280,6 @@ main[data-edge="danger"]::after {
   text-overflow: ellipsis;
 }
 
-/* The Layout options in the region at the right edge: the selected view, and its columns and rows with one button for each step. */
-.layout-options {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr);
-  gap: var(--sp-2);
-  text-align: start;
-}
-
-/* The options of the layout that shows as a whole, under the options of its views. */
-.layout-names {
-  display: grid;
-  gap: var(--sp-2);
-  padding-block-start: var(--sp-2);
-  border-block-start: 1px solid var(--line);
-}
-
-/* A button or a field is as wide as the region at most: the text of a button goes on a second line when it must, for example a long name of a layout. */
-.layout-options .k-btn {
-  white-space: normal;
-}
-
-.layout-options .k-input {
-  width: 100%;
-  min-width: 0;
-}
-
-.layout-options p {
-  margin: 0;
-}
-
-.layout-options-title,
-.layout-view,
-.patch-title {
-  font-weight: 700;
-}
-
-/* The list of the views of a press, and the list of the mappings: one button for each, as wide as the region. */
-.layout-views,
-.learn-mappings {
-  display: grid;
-  gap: var(--sp-1);
-  margin: 0;
-}
-
-.layout-steps {
-  display: grid;
-  grid-template-columns: 1fr 2ch auto auto;
-  align-items: center;
-  gap: var(--sp-2);
-}
-
-.layout-size {
-  text-align: center;
-  font-variant-numeric: tabular-nums;
-}
-
 /* The layout buttons take the room that Blackout, Release and the Grand Master leave, so the 4 parts of the bar stay in one row. The buttons go on a second line when one line is too short (BAR-ROW). */
 .bar-layouts {
   display: flex;
@@ -470,18 +293,6 @@ main[data-edge="danger"]::after {
 /* Less space than in other buttons, so the 7 layouts of the desk and the 16 of the operator stay on 2 lines (BAR-ROW). */
 .bar-layouts .k-btn {
   padding-inline: var(--sp-2);
-}
-
-/* The reason of Release goes on 2 lines, so the layout buttons keep their room (BAR-ROW). */
-.bar-release .k-btn:has(.k-reason) {
-  padding-inline: var(--sp-2);
-}
-
-.bar-release .k-reason {
-  max-width: 6.5rem;
-  line-height: 1.1;
-  text-align: start;
-  white-space: normal;
 }
 
 /* The Grand Master in the bar: the track is short, with its value and its name beside it. */
@@ -578,48 +389,6 @@ main[data-edge="danger"]::after {
   cursor: pointer;
 }
 
-.playback {
-  display: flex;
-  flex-direction: column;
-}
-
-/*
- * A group master fader shows in full in the region of Masters, also in a region of 3 rows: its track gets shorter.
- * The controls to add a group master are below the faders. The operator scrolls to them (A 100).
- */
-.masters {
-  display: flex;
-  flex: none;
-  align-items: stretch;
-  justify-content: center;
-  gap: var(--sp-4);
-  max-height: 100%;
-}
-
-.pane:not([data-size="strip"]) .master {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  min-height: 0;
-}
-
-/* The group picker and the button of Masters are as wide as the view at most, also in a region of 1 column: their words go on a second line when they must. */
-.add-group-master .k-pick-wrap,
-.add-group-master .k-pick {
-  max-width: 100%;
-}
-
-.add-group-master .k-pick[data-kind="segments"] .k-pick-opt {
-  flex: 1 1 auto;
-  min-width: 0;
-  padding: 0 var(--sp-2);
-}
-
-.add-group-master .k-btn {
-  max-width: 100%;
-  white-space: normal;
-}
-
 .status {
   font-size: var(--text-sm);
   font-weight: 700;
@@ -645,185 +414,7 @@ main[data-edge="danger"]::after {
   color: var(--mute);
 }
 
-/* Running: Release all is in a line at the top, and the list below it takes the rest of the region and scrolls, so Release all keeps its place. The list keeps the room of one cue stack: a lower region scrolls as a whole. */
-.pane:not([data-size="strip"]) > .running {
-  display: flex;
-  flex-direction: column;
-}
-
-.pane:not([data-size="strip"]) .running-rest {
-  display: contents;
-}
-
-.pane:not([data-size="strip"]) .running-line {
-  display: flex;
-  justify-content: flex-end;
-  padding: var(--sp-1) var(--sp-2);
-}
-
-.pane:not([data-size="strip"]) .running-list {
-  flex: 1 1 0;
-  min-height: var(--target);
-  margin: 0;
-  overflow-y: auto;
-}
-
-/* One cue stack in Running: its name at the left and Stop at the right. In a narrow region Stop goes under the name. */
-.pane:not([data-size="strip"]) .running-list > li {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: flex-end;
-  gap: var(--sp-1) var(--sp-2);
-  padding: var(--sp-1) var(--sp-2);
-}
-
-/* The mark of a cue stack in Running, in its colour: filled while it runs, and an edge that blinks on the beat while it waits. */
-.running-list > li::before {
-  content: "";
-  flex: none;
-  width: 12px;
-  height: 12px;
-  background: var(--mark, var(--paper));
-  border: var(--rule) solid var(--mark-edge, var(--paper));
-}
-
-.running-list > li[data-blink]::before {
-  background: none;
-}
-
-.running-list > li[data-blink="false"]::before {
-  border-color: transparent;
-}
-
-/* "Waits" is under the name, and the text always has the height of both: an item has one height while its cue stack waits and while it runs, and the Stops below it keep their places. */
-.running-text {
-  display: flex;
-  flex-direction: column;
-  justify-content: center;
-  min-height: 2.4em;
-  line-height: 1.2;
-  text-align: start;
-}
-
-.pane:not([data-size="strip"]) .running-text {
-  flex: 1 1 6rem;
-  min-width: 0;
-}
-
-.pane:not([data-size="strip"]) .running-name {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.running-waits {
-  font-size: var(--text-sm);
-}
-
-/* A cue stack of the show of a song: its level, its control and its load under its name, and in a strip beside it. */
-.running-song > :not(.running-name) {
-  font-size: var(--text-sm);
-}
-
-.pane[data-size="strip"] .running-song {
-  flex-direction: row;
-  align-items: center;
-  gap: var(--sp-2);
-}
-
-/* One line of Outputs: the lamp, the words and Debug. Remove output and the DMX values of Debug have a line of their own, so no line goes past a narrow region. */
-.outputs li {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: center;
-  gap: var(--sp-2);
-}
-
-.outputs li > p,
-.outputs [data-asks] {
-  flex-basis: 100%;
-}
-
-/* The view Show file fills its region, also in a region of 3 columns: "Save as…" stays in it (A 100). */
-.show-file {
-  padding-block: var(--sp-2);
-  text-align: start;
-}
-
-/* The view Song list: the songs, and the decks of VirtualDJ at the bottom. Each part scrolls on its own, so new decks move no song. A region that is too low for both scrolls as a whole: the controls of the open song keep their room, and the decks come after them. */
-.song-list {
-  display: flex;
-  flex-direction: column;
-  text-align: start;
-}
-
-/* Add folder, then one line for each song. A long title goes on the next line and is never cut: the list is as wide as its region, also when the strip of a song needs more. */
-.song-list-songs {
-  flex: 1 0 0;
-  min-height: min(100%, 22rem);
-  box-sizing: border-box;
-  overflow: auto;
-  display: grid;
-  grid-template-columns: minmax(0, 1fr);
-  align-content: start;
-  gap: var(--sp-2);
-  justify-items: start;
-  padding-block: var(--sp-2);
-}
-
-/* The part Decks: one line for each deck, then the crossfader and the Report period. */
-.decks {
-  flex: none;
-  max-height: max(50%, 20rem);
-  overflow: auto;
-  box-sizing: border-box;
-  display: grid;
-  gap: var(--sp-2);
-  padding-block: var(--sp-2);
-  border-top: var(--rule) solid var(--line);
-  font-variant-numeric: tabular-nums;
-}
-
-.deck,
-.deck-state,
-.deck-song,
-.deck-times,
-.deck-mixer {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: baseline;
-  gap: var(--sp-1) var(--sp-3);
-}
-
-.deck {
-  overflow-wrap: anywhere;
-}
-
-/* The state and the times keep their room, so a new state or a new time moves no text beside it. */
-.deck-state {
-  flex: 0 0 26ch;
-}
-
-.deck-song {
-  flex: 1 1 24ch;
-}
-
-.deck-times {
-  flex: 0 1 44ch;
-}
-
-.deck-mixer {
-  align-items: end;
-}
-
-.crossfader {
-  display: flex;
-  align-items: center;
-  gap: var(--sp-2);
-}
-
+/* The crossfader of VirtualDJ */
 /* The mark stands at the place of the crossfader: deck 1 is at the left end. */
 .crossfader-track {
   position: relative;
@@ -839,45 +430,6 @@ main[data-edge="danger"]::after {
   left: calc(var(--place) - var(--rule));
   width: calc(var(--rule) * 2);
   background: var(--paper);
-}
-
-/* The part Open song of the view Song list: the title, the length and the Playhead of the open song, one under the other. */
-.open-song {
-  display: grid;
-  gap: var(--sp-1);
-  justify-items: start;
-  padding: var(--sp-2) var(--sp-3);
-  border: var(--rule) solid var(--line);
-  overflow-wrap: anywhere;
-}
-
-/* The Playhead and the Bar . Beat of the open song: the time first, the bar and the beat beside it. */
-.playhead {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: baseline;
-  gap: var(--sp-1) var(--sp-3);
-}
-
-/* The phase at the Playhead: always one line, also while the song has no phase there, so a new text moves nothing below it. */
-.song-phase {
-  display: flex;
-  min-height: 1lh;
-  align-items: baseline;
-  gap: var(--sp-3);
-  max-width: 100%;
-  overflow: hidden;
-  white-space: nowrap;
-}
-
-/* A line with a label is as high as a line without one, so a label that comes moves nothing below it. */
-:is(.playhead, .song-phase) > .label {
-  line-height: 1;
-}
-
-.song-titles {
-  max-width: 100%;
-  overflow-wrap: anywhere;
 }
 
 /* Search all: a box over the screen. It has no backdrop, so Blackout stays usable. */
@@ -1137,101 +689,7 @@ main[data-edge="danger"]::after {
   margin: 0;
 }
 
-/* The buttons of the open song and its phases beside them. In a narrow region the phases go under the buttons. */
-.song-body {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--sp-1) var(--sp-3);
-  width: 100%;
-}
-
-.song-controls {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: end;
-  align-content: start;
-  gap: var(--sp-1);
-}
-
-/* The phases of the open song: always 10 lines and a half high, so the Song list below keeps its place, and half a line shows that more come. */
-.phase-list {
-  flex: 1 1 20rem;
-  min-width: 0;
-  height: 10.5lh;
-  overflow-y: auto;
-}
-
-.phase-list span,
-.phase-list small {
-  display: block;
-}
-
-/* The Load of the open song: always 2 lines and a half high, also before a part has run, so new values move nothing below it. */
-.song-load {
-  height: 2.5lh;
-  overflow-y: auto;
-}
-
-.song-load .label {
-  margin-inline-end: var(--sp-3);
-}
-
-.save-summary,
-.save-actions {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--sp-2);
-}
-
-.save-summary {
-  justify-content: space-between;
-}
-
-.open-show {
-  margin: 0;
-  font-weight: 700;
-  overflow-wrap: anywhere;
-}
-
-.recent-files {
-  margin-block-start: var(--sp-2);
-}
-
-.recent-files .k-btn {
-  max-width: 100%;
-  white-space: normal;
-  overflow-wrap: anywhere;
-}
-
-.save-status {
-  flex: 1 1 10rem;
-  margin: 0;
-  font-size: var(--text-sm);
-  font-weight: 600;
-}
-
-.save-status.trouble {
-  color: var(--danger);
-}
-
-/* Green shows what the desk stored (A 111): "Autosave on" only, never the fallback "Save status unknown". */
-.save-status.kept {
-  color: var(--ok);
-}
-
-.save-form {
-  display: grid;
-  gap: var(--sp-2);
-  margin-block: var(--sp-2);
-}
-
-.save-form .k-input {
-  width: 100%;
-}
-
 .frame {
-  margin-top: var(--sp-4);
   display: grid;
   gap: var(--sp-2);
   justify-items: center;
@@ -1275,37 +733,6 @@ main[data-edge="danger"]::after {
   max-width: 40rem;
   margin: 0;
   font-variant-numeric: tabular-nums;
-}
-
-.add-output {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: end;
-  justify-content: center;
-  gap: var(--sp-2);
-}
-
-.patch {
-  display: grid;
-  justify-items: center;
-  gap: var(--sp-2);
-  margin-top: var(--sp-4);
-}
-
-.patch-options {
-  display: grid;
-  justify-items: center;
-  gap: var(--sp-2);
-}
-
-/* A button that asks for a second press is on its own line. A long name wraps, so it is no wider than the pane. */
-[data-asks] .k-btn {
-  white-space: normal;
-}
-
-.patch-types {
-  display: grid;
-  min-width: 16rem;
 }
 
 /* Execute: the line of the tools and the pages is at the top, and the grid takes the rest of the region (A 243). A region that is too low for the line and one row scrolls as a whole. */
@@ -1424,32 +851,6 @@ main[data-edge="danger"]::after {
   margin: 0;
   padding: 0 var(--sp-2);
   background: var(--ground);
-}
-
-/* A part of Execute in the region at the right edge: the list "Control in this cell", the list Used by or the controls of the tempo. */
-.execute-panel {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: end;
-  justify-content: center;
-  gap: var(--sp-2);
-  margin-block-end: var(--sp-2);
-}
-
-.execute-panel > .k-btn {
-  max-width: 100%;
-  white-space: normal;
-}
-
-/* The list Used by has a title, so that an empty list says which cue stack no cue refers to. */
-.execute-panel > :is(p, ul) {
-  flex: 1 0 100%;
-  margin: 0;
-  text-align: start;
-}
-
-.execute-panel > p {
-  font-weight: 700;
 }
 
 /* A button fills its cell and the cells to its right and below it (A 33), above them, so that a press on each of these cells hits it. */
@@ -1655,10 +1056,6 @@ main[data-edge="danger"]::after {
   background: var(--paper);
 }
 
-.execute-panel > .execute-beats {
-  align-self: center;
-}
-
 /* "Number only" on the Tap of a cell shows in full: its size follows the width of the button, down to 10 px, and then it goes on a second line. */
 .pane:not([data-size="strip"]) .execute-button:has(> .execute-tempo) > .k-btn .k-reason {
   display: -webkit-box;
@@ -1669,34 +1066,6 @@ main[data-edge="danger"]::after {
   font-size: clamp(10px, calc((100cqw - 12px) / 6.2), var(--text-sm));
   line-height: 1.1;
   white-space: normal;
-}
-
-/* The Tempo source, and "No beat" beside it, or below it in a narrow region. */
-.execute-source {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: center;
-  gap: var(--sp-1) var(--sp-2);
-}
-
-/* The text keeps its room while it does not show, so that nothing beside it moves. */
-.execute-no-beat {
-  font-size: var(--text-sm);
-  font-weight: 700;
-}
-
-.execute-no-beat:not([data-on]) {
-  visibility: hidden;
-}
-
-/* The texts of the audio input are in one place: only one of them shows. */
-.execute-input-state {
-  display: grid;
-}
-
-.execute-input-state > * {
-  grid-area: 1 / 1;
 }
 
 /* The cue number shows in full. Only the note gets shorter, with an ellipsis (A 146). */
@@ -1930,324 +1299,6 @@ main[data-edge="danger"]::after {
 .execute-cell[aria-selected="true"] .k-fader,
 .execute-cell[aria-selected="true"] .k-fader .k-status-label {
   color: var(--ink);
-}
-
-.patch-at,
-.programmer-palette-buttons,
-.programmer-size {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: end;
-  justify-content: center;
-  gap: var(--sp-2);
-}
-
-/* The Programmer has two parts: the attribute with the groups under it, and Record, Update, the 2D preview and Fade at the right. Each part scrolls, so Record keeps its place. In a narrow region the right part is under the left one and the view scrolls as a whole. */
-.pane:not([data-size="strip"]) > .programmer {
-  container-type: inline-size;
-  display: flex;
-  flex-flow: row wrap;
-  overflow: auto;
-}
-
-.programmer-main,
-.programmer-side {
-  display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-  gap: var(--sp-3);
-  max-width: 100%;
-  padding: var(--sp-3);
-  text-align: start;
-}
-
-.programmer-main {
-  flex: 1 1 0;
-  min-width: min(100%, 24rem);
-}
-
-.programmer-side {
-  flex: 0 1 19rem;
-}
-
-@container (width >= 44rem) {
-  .programmer-main,
-  .programmer-side {
-    height: 100%;
-    overflow: auto;
-  }
-
-  .programmer-side {
-    border-left: var(--rule) solid var(--line);
-  }
-}
-
-.programmer-attribute {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: flex-start;
-  gap: var(--sp-3) var(--sp-4);
-  max-width: 100%;
-}
-
-.programmer-attribute > .label {
-  margin: 0;
-}
-
-.programmer-attribute > .programmer-palette-buttons {
-  align-content: flex-start;
-  align-items: flex-start;
-  justify-content: flex-start;
-}
-
-.programmer-size {
-  justify-content: flex-start;
-}
-
-/* The list of Update and of Used by has space before the control under it. */
-.programmer section > ul {
-  margin-block-end: var(--sp-2);
-}
-
-/* Record, Update and Release are one column, with the 2D preview beside them. */
-.programmer-record {
-  display: flex;
-  align-items: flex-start;
-  gap: var(--sp-3);
-  width: 100%;
-}
-
-.programmer-record > .programmer-size {
-  flex: none;
-  flex-direction: column;
-  align-items: stretch;
-}
-
-/* The two page buttons of Channels stay together, and the fields leave them room. */
-.programmer-pages {
-  display: flex;
-  gap: var(--sp-1);
-}
-
-.programmer-channels .k-input {
-  width: 9rem;
-}
-
-/* The attribute Channels: the tools, then a page of faders. Each fader has the number of its channel above it and the name of its capability under it. */
-.programmer-channels {
-  display: flex;
-  flex-direction: column;
-  gap: var(--sp-2);
-  min-width: 0;
-}
-
-.programmer-channels > .label {
-  margin: 0;
-}
-
-.programmer-channel-faders,
-.programmer-speeds > div {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--sp-2);
-}
-
-.programmer-channel {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: var(--sp-1);
-  width: 6rem;
-}
-
-.programmer-channel .k-fader-label,
-.programmer-channel .k-sub,
-.programmer-speeds .k-fader-label {
-  max-width: 6rem;
-  text-align: center;
-  overflow-wrap: anywhere;
-}
-
-/* The place of the longest name of a capability of the channel, so a value moves no fader. */
-.programmer-capability {
-  display: grid;
-}
-
-.programmer-capability > * {
-  grid-area: 1 / 1;
-}
-
-.programmer-capability > .k-ghost {
-  height: auto;
-  font-weight: 600;
-}
-
-.programmer-values {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--sp-2) var(--sp-4);
-}
-
-/* The 2D preview: the discs side by side, and each pixel panel on a line of its own when the line has no room for more. */
-.programmer-preview {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  flex: 1 1 0;
-  gap: var(--sp-1);
-  min-width: 0;
-  max-height: 10rem;
-  overflow: auto;
-}
-
-/* The attributes are one column, and more columns in a wide region. In a strip they are a row. */
-.pane:not([data-size="strip"]) > .attribute .k-pick[data-kind="tabs"] {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(7rem, 100%), 1fr));
-  gap: var(--sp-1);
-}
-
-.pane:not([data-size="strip"]) > .attribute .k-pick-opt {
-  height: auto;
-  min-height: 36px;
-}
-
-.pane:not([data-size="strip"]) > .attribute {
-  padding: var(--sp-2);
-}
-
-/* The Fixture selection has 2 rows: the groups, then the fixtures. A row that is too long scrolls to the side, so each row keeps its place. The search is at the left. */
-.pane:not([data-size="strip"]) > .selection {
-  display: flex;
-  gap: var(--sp-3);
-  padding: var(--sp-1) var(--sp-2);
-}
-
-.selection > .k-field {
-  flex: none;
-  width: 11rem;
-  text-align: start;
-}
-
-.selection > .k-field .k-input {
-  width: 100%;
-  min-width: 0;
-}
-
-.selection-rows {
-  display: flex;
-  flex: 1 1 0;
-  flex-direction: column;
-  gap: var(--sp-1);
-  min-width: 0;
-}
-
-.selection-row {
-  display: flex;
-  flex: 0 1 var(--target);
-  min-height: 32px;
-  overflow: auto hidden;
-}
-
-.selection-row > [role="group"] {
-  display: flex;
-  flex: none;
-  gap: var(--sp-1);
-}
-
-.selection-row > :not(:empty) + [role="group"] {
-  margin-left: var(--sp-3);
-}
-
-.selection-row .k-btn {
-  flex: none;
-}
-
-/* The grid of the shown group in the programmer: each row has the columns of the group, as the universe grid. */
-.programmer-grid {
-  display: grid;
-  gap: 1px;
-  width: min(100%, 40rem);
-}
-
-.programmer-row {
-  display: grid;
-  grid-template-columns: repeat(var(--columns), minmax(0, 1fr));
-  gap: 1px;
-}
-
-.programmer-cell {
-  height: 44px;
-  padding-inline: var(--sp-1);
-  background: var(--s1);
-  overflow: hidden;
-  font-size: var(--text-sm);
-  line-height: 44px;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  cursor: pointer;
-}
-
-.programmer-cell[data-fixture] {
-  background: var(--line);
-}
-
-/* A selected fixture has the mark of a selected option. */
-.programmer-cell[data-fixture][aria-selected="true"] {
-  background: var(--paper);
-  color: var(--ink);
-}
-
-/* The selected free cell: the target of "Move fixture". */
-.programmer-cell:not([data-fixture])[aria-selected="true"] {
-  outline: var(--rule) solid var(--paper);
-  outline-offset: calc(-1 * var(--rule));
-}
-
-/* The Why view fills its region. Each line has its label and its text: the label is above the text, and from 20rem of room it is at its left. A long text wraps in the room, so no line goes past the region (A 106). */
-.why {
-  container-type: inline-size;
-  padding-block: var(--sp-2);
-  text-align: start;
-}
-
-.why-lines {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr);
-  column-gap: var(--sp-2);
-  margin: 0;
-}
-
-.why-lines dt,
-.why-lines dd {
-  margin: 0;
-  overflow-wrap: anywhere;
-}
-
-.why-lines dd {
-  margin-block-end: var(--sp-1);
-}
-
-/* The line of the programmer is pink, as everything that the programmer holds (A 109). */
-.why .why-programmer {
-  color: var(--layer-manual);
-}
-
-@container (width >= 20rem) {
-  .why-lines {
-    grid-template-columns: max-content minmax(0, 1fr);
-  }
-}
-
-/* In a strip the lines are in one row, because a row cuts a second line. */
-.pane[data-size="strip"] .why-lines {
-  display: flex;
-  flex-flow: row nowrap;
-  gap: var(--sp-2);
-}
-
-.pane[data-size="strip"] .why-lines > * {
-  flex: none;
 }
 
 /* The universe grid of the patch: 512 channels in 16 rows of 32, as the frame view. */

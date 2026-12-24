@@ -15,7 +15,7 @@ import type { Network } from "../ddp";
 import type { Frame } from "../frames";
 import { beatAfter, beatMarkOf, cellOf, checkLayout, expectNoBeat, expectNumberOnly, openTempo, pressUndo, programmerOf, putTapTempo, showLayout, tempoControlsOf, useLayout } from "../layout";
 import { linkCounts } from "../load";
-import { afterEngine, afterFile, afterTransitions } from "../settled";
+import { afterEngine, afterFile, afterTransitions, settled } from "../settled";
 import { giveOs2l, readBytes, readRecording, reports } from "../virtualdj";
 import { waited } from "../waits";
 
@@ -1352,7 +1352,12 @@ test("The Song list shows one line for each deck of VirtualDJ, from the OS2L byt
   await lightsStay("after the end of the connection");
 
   // The operator types a Report period above the range: the field takes 1000. The show keeps it.
-  await setField(reportPeriodOf(page), 2000);
+  // A new picture of the engine comes before Enter: the typed text stays in the field.
+  await reportPeriodOf(page).fill("2000");
+  await clock.advance(LOCKED_MS);
+  await settled(page);
+  await expect(reportPeriodOf(page), "a new picture keeps the typed text").toHaveValue("2000");
+  await reportPeriodOf(page).press("Enter");
   await expect(reportPeriodOf(page)).toHaveValue("1000");
   const saved = testInfo.outputPath("report-period.bossylights");
   await saveAs(page, saved);

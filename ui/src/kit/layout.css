@@ -1,0 +1,215 @@
+/* The frame of a view and the parts that fill it (Layout.tsx). Only this file sets where a part of a view is. */
+
+/* a view reacts to the size of its region, and not to the window */
+.pane:has(> .k-view), .pane[data-size="strip"] { container: view / size; }
+
+/* ---- View: head, tools, body and foot under each other. The body scrolls. Each slot has the same inset, and the tools leave the space under them to the inset of the body */
+.k-view {
+  flex: 1 1 0;
+  min-width: 0;
+  min-height: 0;
+  display: grid;
+  grid-template: "head" auto "tools" auto "body" minmax(0, 1fr) "foot" auto / minmax(0, 1fr);
+  text-align: start;
+  overflow-wrap: break-word;
+}
+.k-view > .k-view-head { grid-area: head; }
+.k-view > :is(.k-view-tools, .k-view-body, .k-view-foot) { display: flex; flex-direction: column; gap: var(--sp-2); min-width: 0; padding: var(--sp-2); }
+.k-view > .k-view-tools { grid-area: tools; padding-bottom: 0; }
+.k-view > .k-view-body { grid-area: body; overflow: auto; }
+.k-view > .k-view-foot { grid-area: foot; border-top: var(--rule) solid var(--line); }
+.k-view-body > * { flex-shrink: 0; }
+/* ---- side: a column of 3 fields, always there. In a narrow view it is under the body, so what comes in it moves no control of the body */
+.k-view:has(> .k-view-side) { grid-template: "head head" auto "tools tools" auto "body side" minmax(0, 1fr) "foot foot" auto / minmax(0, 1fr) calc(3 * var(--col)); }
+.k-view > .k-view-side { grid-area: side; display: flex; flex-direction: column; gap: var(--sp-2); min-width: 0; min-height: 0; padding: var(--sp-2); overflow: auto; border-left: var(--rule) solid var(--line); }
+.k-view-side > * { flex-shrink: 0; }
+/* under the body, a side with controls has a bit more than half of the height, so its first controls show with no scroll. A side that has only a text is as high as the text */
+@container view (width < 44rem) {
+  .k-view:has(> .k-view-side) { grid-template: "head" auto "tools" auto "body" minmax(0, 1fr) "side" auto "foot" auto / minmax(0, 1fr); }
+  .k-view > .k-view-side { border: 0; border-top: var(--rule) solid var(--line); }
+  .k-view > .k-view-side:has(.k-btn) { height: 55cqh; }
+}
+/* a wide body keeps the width of the view: the side comes under it earlier, with room for a list of 3 names */
+@container view (width < 64rem) {
+  .k-view[data-wide]:has(> .k-view-side) { grid-template: "head" auto "tools" auto "body" minmax(0, 1fr) "side" auto "foot" auto / minmax(0, 1fr); }
+  .k-view[data-wide] > .k-view-side { height: 28cqh; border: 0; border-top: var(--rule) solid var(--line); }
+}
+/* a view that is too low for its tools and 2 rows of a list has its tools at the right of the body */
+@container view (width > 20rem) and (height < 180px) {
+  .k-view:has(> .k-view-tools) { grid-template: "head head" auto "body tools" minmax(0, 1fr) / minmax(0, 1fr) fit-content(50%); }
+  .k-view > .k-view-tools { padding-bottom: var(--sp-2); overflow: hidden auto; }
+}
+/* a refused press and unread data lie over the foot of the body. With them the body has room at its end, so a scroll shows what is under them. The room is after the content: a part that is as high as the body keeps its size */
+.k-view > .k-view-over { grid-area: body; align-self: end; z-index: 2; padding: 0 var(--sp-2); background: var(--bg); pointer-events: none; }
+.k-view:has(> .k-view-over) > .k-view-body::after { content: ""; flex: none; height: var(--target); }
+
+/* ---- Row and Stack. A button that is wider than its view has its words on more lines, and a field is 2 columns wide */
+.k-row { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2); min-width: 0; }
+/* a button beside a field is in the line of its input, and not of its name */
+.k-row:has(> :is(.k-field, .k-pick-wrap)) { align-items: flex-end; }
+.k-row[data-kind="end"] { justify-content: flex-end; }
+/* each part of a line is as high as a control, also while the line is empty */
+.k-row[data-kind="line"] { flex-wrap: nowrap; min-height: var(--target); overflow: auto hidden; }
+.k-row[data-kind="line"], .k-row[data-kind="line"] > .k-row { align-items: stretch; }
+.k-row[data-kind="line"] > * { flex: none; }
+.k-row:has(> :is(.k-stack, .k-fader, .k-lives)) { align-items: flex-start; }
+.k-row > .k-lives { flex: 1 1 var(--col); }
+.k-row > .k-note { align-self: center; }
+:is(.k-row, .k-stack) > .k-btn, .k-view [data-asks] > .k-btn { white-space: normal; overflow-wrap: anywhere; }
+/* a fader is as high as its line, and at least as wide as its track with its value, so no fader lies over the next one. A line that has no room for all faders scrolls to the side */
+.k-row[data-kind="fill"] { flex-wrap: nowrap; align-items: stretch; min-height: 0; max-height: 100%; overflow: auto; }
+/* the words of a choice go on a second line before the choices do */
+.k-view .k-pick[data-kind="segments"] { flex-wrap: wrap; align-self: flex-start; max-width: 100%; }
+.k-view .k-pick[data-kind="segments"] .k-pick-opt { flex: 1 1 min-content; max-width: max-content; padding: 0 var(--sp-2); overflow-wrap: break-word; }
+.k-row > .k-field { width: calc(2 * var(--col)); max-width: 100%; }
+/* a side and the region at the right edge have room for 2 short fields in one line, and the fields share the line */
+:is(.k-view-side, .options-edge) .k-row > .k-field { flex: 1 1 calc(1.25 * var(--col)); width: auto; }
+.k-row > .k-stack { flex: 1 1 calc(2 * var(--col)); }
+/* a fader is 1 column wide, so the faders of a row stand beside each other at equal distances, also a fader in a stack with its button */
+.k-row:not([data-kind="fill"]) > .k-fader, .k-row > .k-stack:has(> .k-fader) { flex: none; width: var(--col); }
+.k-stack:has(> .k-fader) { align-items: center; }
+.k-row:not([data-kind="fill"]) .k-fader { max-width: 100%; text-align: center; overflow-wrap: anywhere; }
+/* a stack of buttons is as wide as its widest button, and a stack with a row of faders is as wide as the faders */
+.k-row > .k-stack:has(> .k-btn):not(:has(> :not(.k-btn))) { flex: none; }
+.k-row > .k-stack:has(> .k-row > .k-fader) { flex: 0 1 auto; }
+/* a button that asks again has the place of its question from the start */
+.k-row > [data-asks] { flex: 1 1 calc(3 * var(--col)); }
+.k-stack { display: flex; flex-direction: column; gap: var(--sp-2); min-width: 0; }
+.k-stack:has(> .k-row[data-kind="line"]) { gap: var(--sp-1); }
+.k-stack-title { font: 800 var(--display-sm) / 1.2 var(--font-display); letter-spacing: 0.03em; overflow-wrap: anywhere; margin-bottom: calc(-1 * var(--sp-1)); }
+
+/* a name ends with an ellipsis when it has no room. After its label it stays in the line of the label, so it is one line with each name */
+.k-row > strong { min-width: 0; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.k-row > small + strong { flex: 1 1 0; }
+/* lines of text are close together */
+.k-stack:has(> span) { gap: var(--sp-1); }
+
+/* ---- List: rows of one height. In a narrow view the actions are under the text, and the mark stays beside the text */
+.k-entry { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 0 var(--sp-2); min-height: var(--target); border-bottom: var(--hair) solid var(--line); }
+.k-entry-text { flex: 1 1 min(var(--col), 100% - 20px); min-width: 0; display: flex; flex-wrap: wrap; column-gap: var(--sp-2); }
+.k-entry-name { flex: 1 0 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.k-entry-reading { font-size: var(--text-sm); }
+/* the mark is an edge that blinks while the thing waits */
+.k-entry[data-mark]::before { content: ""; flex: none; width: 12px; height: 12px; background: var(--mark, var(--paper)); border: var(--rule) solid var(--mark-edge, var(--paper)); }
+.k-entry[data-blink]::before { background: none; }
+.k-entry[data-blink="false"]::before { border-color: transparent; }
+
+.k-entry-lead { flex: none; }
+.k-entry:has(> .k-entry-lead) > .k-entry-text { flex-basis: min(var(--col), 100% - 32px); }
+/* a button that asks again has the place of its question from the start, so the first press moves no other action. Both have their right edge at the same place, so the second press lands on it */
+.k-entry > [data-asks] { width: calc(3 * var(--col)); max-width: 100%; display: flex; justify-content: flex-end; }
+/* readings are beside each other when the view has room */
+.k-entry-more { flex-basis: 100%; min-width: 0; display: flex; flex-wrap: wrap; gap: var(--sp-1) var(--sp-2); }
+.k-entry-more > .k-reading { flex: 1 1 calc(3 * var(--col)); }
+/* a list of buttons: each one is as wide as the list */
+.k-entries > ul:has(> li:not(.k-entry) > .k-btn), .k-entries li:not(.k-entry):has(> .k-btn) { display: grid; gap: var(--sp-1); }
+.k-entries li:not(.k-entry) > .k-btn { white-space: normal; }
+/* the whole name has room for one line before an action is beside it, so a longer name moves no action */
+.k-entry:has(> .k-entry-more) > .k-entry-text { flex-basis: min(4 * var(--col), 100% - 32px); }
+/* a row that is only a name shows all of it. It takes no press, so it is as high as its text */
+.k-entry:has(> .k-entry-text:only-child) { min-height: 0; padding-block: var(--sp-1); }
+.k-entry:has(> :is(.k-entry-more, .k-entry-text:only-child)) .k-entry-name { white-space: normal; overflow-wrap: anywhere; }
+
+/* ---- Found: in a side beside its body the names have the place of 4 names and a half, which shows that more come */
+.k-found { height: calc(4.5 * var(--target)); overflow: auto; }
+/* beside the names, what comes with the picked name has most of the line */
+.k-row > .k-found { flex: 1 1 calc(2 * var(--col)); }
+.k-found + .k-stack { flex-grow: 100; height: calc(6.5 * var(--target)); overflow: auto; }
+.k-found .k-list-opt { width: 100%; border-width: 0 0 0 4px; white-space: normal; text-align: start; }
+.k-found .k-list-opt:not([aria-selected="true"]) { background: var(--s1); }
+.k-found .k-list-opt + .k-list-opt { box-shadow: 0 calc(-1 * var(--hair)) var(--line); }
+/* with the side under the body, the names, their choices and the button after them are beside each other. In a narrow view and in a strip the button is beside the field, because the names and the choices have no fixed place there */
+@container view (width < 64rem) {
+  .k-found, .k-found + .k-stack { height: auto; overflow: visible; }
+  .k-row > .k-found { flex-basis: calc(1.7 * var(--col)); }
+  .k-found + .k-stack + .k-btn { width: min-content; overflow-wrap: normal; }
+}
+@container view (width < 44rem) { .k-row:has(> .k-found) > :is(.k-field, .k-btn) { order: -1; } }
+
+/* ---- Cells: a cell with a text has another ground than a free cell. The picked cell is filled with paper, and a picked free cell has an edge of paper */
+.k-cells, .k-cells > [role="row"] { display: grid; gap: var(--hair); }
+.k-cells > [role="row"] { grid-template-columns: repeat(var(--columns), minmax(0, 1fr)); }
+.k-cell { height: var(--target); padding-inline: var(--sp-1); background: var(--line); overflow: hidden; font-size: var(--text-sm); line-height: var(--target); text-align: center; text-overflow: ellipsis; white-space: nowrap; cursor: pointer; }
+.k-cell[data-free] { background: var(--s1); }
+.k-cell[aria-selected="true"]:not([data-free]) { background: var(--paper); color: var(--ink); }
+.k-cell[data-free][aria-selected="true"] { outline: var(--rule) solid var(--paper); outline-offset: calc(-1 * var(--rule)); }
+
+/* ---- Reading: half a line shows that more comes */
+.k-reading { height: 2.5lh; overflow: auto; font-size: var(--text-sm); overflow-wrap: anywhere; }
+.k-view small { font-size: var(--text-sm); color: var(--mute); }
+
+/* ---- Facts: the label is beside its value, and above it in the smallest view */
+.k-facts { display: grid; grid-template-columns: fit-content(50%) minmax(0, 1fr); align-items: baseline; gap: var(--sp-1) var(--sp-3); }
+.k-facts > * { overflow-wrap: anywhere; }
+.k-facts > dt { font-size: var(--text-sm); color: var(--mute); }
+@container view (width < 114px) { .k-facts { grid-template-columns: minmax(0, 1fr); } }
+
+/* ---- Form: a field is as wide as the form */
+.k-form { display: flex; flex-direction: column; gap: var(--sp-2); min-width: 0; }
+
+/* ---- Note */
+.k-note { font-size: var(--text-sm); color: var(--c); }
+.k-note.is-hidden { visibility: hidden; }
+
+/* ---- controls in a view */
+.k-view .k-input { width: 100%; min-width: 0; }
+.k-view .k-list-button { width: 100%; }
+
+/*
+ * ---- The region at the right edge (`.options-edge`): each content is a view, and only its body scrolls. The last view takes the rest of the region.
+ * Another view over it is as high as its content, or gets its part of the region when both have no room. A portal puts a box around the views.
+ */
+.options-edge { display: flex; flex-direction: column; }
+.options-edge > div { display: contents; }
+.options-edge .k-view:not(:last-child) { max-height: max-content; }
+/* the region is narrow and has many options: the name of a choice is at the left of it when both have room in the line, and lines of buttons are close together. In a row the name is over the choice, so what is beside the choice has room */
+.options-edge :is(.k-pick-wrap, .k-list):not(.k-row > *) { flex-flow: row wrap; align-items: center; justify-content: space-between; gap: var(--sp-1) var(--sp-2); }
+.options-edge :is(.k-pick-wrap, .k-list) > .k-reason { flex-basis: 100%; }
+/* a list has the same width with each picked name, so a pick moves nothing */
+.options-edge .k-list-box { flex: 1 1 180px; min-width: 0; }
+.options-edge .k-row { row-gap: var(--sp-1); }
+
+/* the tabs that are the content of a view are a grid that fills its width. In a row they are one line */
+.pane:not([data-size="strip"]) .k-view-body > .k-pick-wrap .k-pick[data-kind="tabs"] { flex: 1 1 0; display: grid; grid-template-columns: repeat(auto-fit, minmax(min(var(--col), 100%), 1fr)); margin: 0; padding: 0; overflow: visible; }
+
+/*
+ * ---- The strip: a view in a region with 1 row. Its slots and their parts are in one line, and the body scrolls to the side. Each slot is as high as the row, so it cuts no part and no focus ring.
+ * A control has the height of its row, or its full height when the row has more (A 100).
+ */
+.pane[data-size="strip"] { --fit: min(var(--target), 100cqh); }
+.pane[data-size="strip"] .k-view { display: flex; flex-flow: row nowrap; align-items: center; gap: var(--sp-2); overflow: hidden; }
+.pane[data-size="strip"] .k-view > :is(.k-view-tools, .k-view-body, .k-view-foot, .k-view-over) { align-self: stretch; flex: 0 1 auto; flex-direction: row; align-items: center; padding: 0; overflow: auto hidden; }
+.pane[data-size="strip"] .k-view > .k-view-head { display: none; }
+/* the side comes first and has a fixed width, so what comes in it, a refusal and what comes in the body move no control of it */
+.pane[data-size="strip"] .k-view > .k-view-side { order: -1; align-self: stretch; flex: 0 0 50%; height: auto; flex-direction: row; align-items: center; padding: 0; border: 0; overflow: auto hidden; }
+.pane[data-size="strip"] .k-row > strong { width: calc(2 * var(--col)); }
+.pane[data-size="strip"] .k-entries li { display: flex; align-items: center; }
+.pane[data-size="strip"] .k-view > .k-view-body { flex: 1 1 0; }
+.pane[data-size="strip"] .k-view > .k-view-over { max-width: 50%; padding: 0 var(--sp-2); }
+.pane[data-size="strip"] .k-view > .k-view-body::after { content: none; }
+.pane[data-size="strip"] .k-view :is([data-tall], .k-cells, .k-lives, .k-xy-wrap) { display: none; }
+.pane[data-size="strip"] :is(.k-row, .k-stack, .k-entries, .k-entries > ul, .k-entry-more, .k-facts, .k-form, .k-found, .k-found > *) { display: contents; }
+.pane[data-size="strip"] :is(.k-view-tools, .k-view-body, .k-view-side, .k-view-foot, .k-row, .k-stack, .k-entries, .k-entries > ul, .k-entry-more, .k-facts, .k-form, .k-found > *) > * { flex: none; }
+.pane[data-size="strip"] :is(.k-entry, .k-entry-text) { flex-wrap: nowrap; }
+.pane[data-size="strip"] .k-entry { border: 0; min-height: 0; }
+.pane[data-size="strip"] :is(.k-entry-text, .k-entry-name) { flex: none; }
+.pane[data-size="strip"] .k-entry-text { align-items: center; }
+/* a reading has a fixed width in a strip, so a new value moves nothing beside it */
+.pane[data-size="strip"] .k-reading { width: calc(3 * var(--col)); height: auto; max-height: var(--fit); white-space: nowrap; overflow: auto hidden; }
+/* the controls of a strip */
+.pane[data-size="strip"] .k-btn { min-height: var(--fit); }
+.pane[data-size="strip"] .k-fader { flex-direction: row; width: auto; min-width: 0; max-width: none; }
+.pane[data-size="strip"] .k-fader-track { height: var(--fit); min-height: 0; }
+.pane[data-size="strip"] .k-fader-label { max-width: calc(var(--col) + var(--sp-2)); line-height: 1.1; }
+.pane[data-size="strip"] .k-field { flex-direction: row; align-items: center; width: auto; max-width: none; }
+.pane[data-size="strip"] .k-view .k-input { width: calc(2 * var(--col)); height: var(--fit); }
+/* a row has no room for the name over a set of choices, and none for a focus ring outside of the tabs */
+.pane[data-size="strip"] .k-pick-wrap > .k-field-label { display: none; }
+.pane[data-size="strip"] .k-pick[data-kind="tabs"] { padding: 0; margin: 0; }
+.pane[data-size="strip"] .k-pick[data-kind="tabs"] .k-pick-opt { height: var(--fit); }
+.pane[data-size="strip"] .k-pick:not([data-kind="tabs"]) .k-pick-opt { min-height: calc(var(--fit) - 2 * var(--rule)); padding-block: 0; }
+.pane[data-size="strip"] :is(.k-list-button, .k-list-opt) { height: var(--fit); min-height: 0; }
+.pane[data-size="strip"] .k-found .k-list-opt { width: auto; white-space: nowrap; }
+.pane[data-size="strip"] .k-row:has(> .k-found) > :is(.k-field, .k-btn) { order: -1; }
+/* a control that is as high as its row has its focus ring inside, because the strip cuts what lies outside of it */
+@container (height < 54px) { .pane[data-size="strip"] :focus-visible { outline-offset: -3px !important; } }

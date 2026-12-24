@@ -1,6 +1,7 @@
 import { createUniqueId, For, Show } from "solid-js";
 import { Button } from "./Button.tsx";
 import { lineUnder, offSays, offWith, type Colour, type Pressable, type Standing } from "./common.ts";
+import { inDesk } from "./desk.ts";
 import { dragHandlers } from "./dragging.ts";
 import { Status, type StatusProps } from "./Status.tsx";
 
@@ -47,7 +48,8 @@ export interface ItemProps extends Pressable {
 }
 
 /** A thing, shown where it lives. A press picks or opens it, a drag takes it somewhere else. */
-export function Item(props: ItemProps) {
+export function Item(given: ItemProps) {
+  const props = inDesk(given);
   const reason = createUniqueId();
   const off = () => props.off !== undefined;
   const drag = dragHandlers(() => ({
@@ -89,7 +91,7 @@ export function Item(props: ItemProps) {
       fallback={
         <span class="k-item" {...shared()}>
           {inside()}
-          <Button label={`Take ${props.title} out`} glyph="×" {...offWith(props.off)} onPress={() => props.onRemove?.()} />
+          <Button local label={`Take ${props.title} out`} glyph="×" {...offWith(props.off)} onPress={() => props.onRemove?.()} />
         </span>
       }
     >

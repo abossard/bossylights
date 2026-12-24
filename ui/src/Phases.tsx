@@ -2,7 +2,7 @@ import { createEffect, createUniqueId, For, Index, onCleanup, onMount, Show, typ
 import type { Engine } from "./engine";
 import type { Command } from "./engine-api";
 import type { Mode } from "./Execute";
-import { Button, offWith, type Off } from "./kit/index";
+import { Button, Note, offWith, Stack, type Off } from "./kit/index";
 import { ENGINE_GONE } from "./kit/situations";
 import { isTyping, Unread } from "./PlaybackControls";
 import { openSongOf, type PhaseStacks, type Song, type SongStack } from "./picture";
@@ -81,17 +81,17 @@ export function PhaseStrip(props: { data: Data }) {
 /** Why the phases go without the corrections of a program. */
 const leftOutText = ({ of, new_form }: LeftOut) => (new_form ? `The corrections of ${of} have a new form. Update Bossylights.` : `The desk cannot read the corrections of ${of}.`);
 
-/** The phases of the open song, one text for each, or why it has none. Its height is always the same, and it scrolls. */
+/** The phases of the open song, one text for each, or why it has none. */
 export function PhaseList(props: { data: Data }) {
   return (
-    <div class="phase-list">
-      <For each={partsOf(props.data)?.left_out}>{(file) => <small class="label">{leftOutText(file)}</small>}</For>
-      <Show when={noPhases(props.data) === undefined} fallback={<small class="label">{noPhases(props.data)}</small>}>
-        <div role="group" aria-label="Phases">
+    <Stack>
+      <For each={partsOf(props.data)?.left_out}>{(file) => <Note>{leftOutText(file)}</Note>}</For>
+      <Show when={noPhases(props.data) === undefined} fallback={<Note>{noPhases(props.data)}</Note>}>
+        <Stack label="Phases" group>
           <For each={phasesIn(props.data)}>{(phase) => <span>{phaseText(phase)}</span>}</For>
-        </div>
+        </Stack>
       </Show>
-    </div>
+    </Stack>
   );
 }
 

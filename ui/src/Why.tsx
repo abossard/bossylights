@@ -1,14 +1,14 @@
-import { createEffect, createSignal, createUniqueId, Index, Show } from "solid-js";
+import { createEffect, createSignal, Show } from "solid-js";
 import type { Engine } from "./engine";
 import type { ChannelNumbers, Patched, Reply } from "./engine-api";
 import { LEVEL_TEXT } from "./Phases";
-import { Unread } from "./PlaybackControls";
+import { Facts, Note, View } from "./kit/index";
 import type { Picture } from "./picture";
 
 type Answer = Extract<Reply, { Why: unknown }>["Why"];
 
-/** One line of the Why view: its label and its text. */
-type Line = { label: string; text: string };
+/** One line of the Why view: its label and its value. */
+type Line = { label: string; value: string };
 
 const sameChannel = (one: ChannelNumbers, other: ChannelNumbers): boolean => one.universe === other.universe && one.address === other.address;
 
@@ -23,18 +23,18 @@ const fixtureOn = (patch: Patched[], { universe, address }: ChannelNumbers): Pat
  */
 const linesOf = (picture: Picture, { channel, origin }: Answer): Line[] => {
   const fixture = fixtureOn(picture.patch, channel);
-  const lines: Line[] = [{ label: "Channel", text: `${channel.universe}/${channel.address}` }, ...(fixture ? [{ label: "Fixture", text: fixture.name }] : [])];
+  const lines: Line[] = [{ label: "Channel", value: `${channel.universe}/${channel.address}` }, ...(fixture ? [{ label: "Fixture", value: fixture.name }] : [])];
   if (typeof origin !== "object") return lines;
   const { stack: shown, cue, palette } = "Song" in origin ? origin.Song : origin.CueStack;
   const button = "Song" in origin ? undefined : picture.buttons.find((each) => each.look === origin.CueStack.look);
   const stack = picture.looks.find((each) => each.look === shown);
   return [
     ...lines,
-    ...("Song" in origin ? [{ label: "Level", text: LEVEL_TEXT[origin.Song.level] }] : []),
-    ...(button ? [{ label: "Playback", text: `${button.playback} in column ${button.cell[0]}, row ${button.cell[1]}` }] : []),
-    ...(stack ? [{ label: "Cue stack", text: stack.name }] : []),
-    ...(cue === null ? [] : [{ label: "Cue", text: `Cue ${cue}` }]),
-    ...(palette === null ? [] : [{ label: "Palette", text: palette }]),
+    ...("Song" in origin ? [{ label: "Level", value: LEVEL_TEXT[origin.Song.level] }] : []),
+    ...(button ? [{ label: "Playback", value: `${button.playback} in column ${button.cell[0]}, row ${button.cell[1]}` }] : []),
+    ...(stack ? [{ label: "Cue stack", value: stack.name }] : []),
+    ...(cue === null ? [] : [{ label: "Cue", value: `Cue ${cue}` }]),
+    ...(palette === null ? [] : [{ label: "Palette", value: palette }]),
   ];
 };
 
@@ -80,32 +80,17 @@ export function Why(props: { engine: Engine; channel: ChannelNumbers | undefined
     return { lines: linesOf(picture, now), note: typeof now.origin === "object" ? undefined : NOTES[now.origin], programmer: now.origin === "Programmer" };
   };
   return (
-    <section aria-label="Why" class="why">
-      <Show when={props.channel} fallback={<p class="label">Select a channel on the universe grid.</p>}>
+    <View name="Why">
+      <Show when={props.channel} fallback={<Note>Select a channel on the universe grid.</Note>}>
         <Show when={view()}>
           {(now) => (
             <>
-              <dl class="why-lines">
-                <Index each={now().lines}>
-                  {(line) => {
-                    const label = createUniqueId();
-                    return (
-                      <>
-                        <dt id={label} class="label">
-                          {line().label}
-                        </dt>
-                        <dd aria-labelledby={label}>{line().text}</dd>
-                      </>
-                    );
-                  }}
-                </Index>
-              </dl>
-              <Show when={now().note}>{(note) => <p class="label" classList={{ "why-programmer": now().programmer }}>{note()}</p>}</Show>
+              <Facts items={now().lines} />
+              <Show when={now().note}>{(note) => <Note {...(now().programmer && { colour: "manual" })}>{note()}</Note>}</Show>
             </>
           )}
         </Show>
       </Show>
-      <Unread engine={props.engine} place="Why" />
-    </section>
+    </View>
   );
 }

@@ -1,7 +1,8 @@
-import { createSignal, createUniqueId, Show } from "solid-js";
+import { createRenderEffect, createSignal, createUniqueId, onCleanup, Show } from "solid-js";
 import { Button } from "./Button.tsx";
 import { CLEAN, fieldStep, judge, type FieldEvent, type FieldState } from "./editing.ts";
 import { lineUnder, offSays, offWith, saidOnce, type Pressable } from "./common.ts";
+import { inDesk } from "./desk.ts";
 import { Status } from "./Status.tsx";
 
 interface Shared extends Pressable {
@@ -51,7 +52,8 @@ export interface StepsProps extends Shared {
 export type FieldProps = TextProps | StepsProps;
 
 /** A value given in words or in steps, with its label above. 44 px high. */
-export function Field(props: FieldProps) {
+export function Field(given: FieldProps) {
+  const props = inDesk(given);
   const reason = createUniqueId();
   return (
     <Show when={props.kind === "steps" ? props : undefined} fallback={<Text {...(props as TextProps)} />}>
@@ -63,9 +65,9 @@ export function Field(props: FieldProps) {
           // The reason stands once, under the row: never in a button, where it would grow it.
           <div class="k-steps" role="group" aria-label={steps().label} aria-describedby={outside() ?? (reasons().length ? reason : undefined)}>
             <div class="k-steps-row">
-              <Button label={steps().less} {...offWith(steps().off ?? steps().lessOff)} onPress={() => steps().onStep(-1)} />
+              <Button local label={steps().less} {...offWith(steps().off ?? steps().lessOff)} onPress={() => steps().onStep(-1)} />
               <Status kind="value" name={steps().label} label={steps().value} />
-              <Button label={steps().more} {...offWith(steps().off ?? steps().moreOff)} onPress={() => steps().onStep(1)} />
+              <Button local label={steps().more} {...offWith(steps().off ?? steps().moreOff)} onPress={() => steps().onStep(1)} />
             </div>
             <Show when={reasons().length}>
               <span class="k-reason" id={reason}>
@@ -116,18 +118,31 @@ function Text(props: TextProps) {
     if (e.key === "Enter") on(e.currentTarget, { is: "enter", text: judged(e.currentTarget) });
     if (e.key === "Escape") on(e.currentTarget, { is: "escape" });
   };
+  // A field that goes from the page loses the focus in some browsers. That is not leaving: it saves nothing.
+  let gone = false;
+  onCleanup(() => { gone = true; });
   // Leaving saves where it says so. Elsewhere a text that does not fit is refused on leaving too: it is never kept unsaid.
   const leave = (e: FocusEvent & { currentTarget: HTMLInputElement }) => {
-    if (off() || props.kind === "search") return;
+    if (gone || off() || props.kind === "search") return;
     on(e.currentTarget, { is: "leave", text: judged(e.currentTarget), saves: props.saves === "enter or leave" || props.saves === "each letter" });
   };
+  /**
+   * The input shows each new value. The same value in a new picture of the engine is not a new one, so a text that is not saved stays.
+   * A text that gives the new value stays as the operator typed it, with a space at its end too: the next word can come after it. Spaces with no word go.
+   */
+  const shows = (input: HTMLInputElement) =>
+    createRenderEffect<string | undefined>((shown) => {
+      const { value } = props;
+      if (value !== shown && (value === "" || input.value.trim() !== value)) input.value = value;
+      return value;
+    });
   return (
     <label class="k-field" classList={{ "is-refused": refused() !== undefined }}>
       <span class="k-field-label">{props.label}</span>
       <input
         class="k-input"
+        ref={shows}
         type={props.kind === "search" ? "search" : props.kind === "number" ? "number" : "text"}
-        value={props.value}
         placeholder={props.placeholder ?? ""}
         min={props.least}
         max={props.most}

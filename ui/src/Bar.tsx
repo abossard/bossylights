@@ -17,11 +17,15 @@ import { ENGINE_GONE } from "./kit/situations";
  */
 export function Bar(props: { engine: Engine; children: JSX.Element }) {
   const session = createMemo(() => (props.engine.ready() ? Symbol() : undefined));
+  const grand = commandFeedback({ engine: props.engine, session });
   return (
     <header class="bar" data-testid="bar">
       <BlackoutButton engine={props.engine} session={session} />
       {props.children}
-      <MasterFader engine={props.engine} session={session} label="Grand Master" learn={{ Level: "GrandMaster" }} ring={props.engine.picture()?.programmer.ring.includes("GrandMaster") === true} level={props.engine.picture()?.state.master ?? 255} command={(level) => ({ SetMaster: { level } })} />
+      <div>
+        <MasterFader engine={props.engine} session={session} label="Grand Master" learn={{ Level: "GrandMaster" }} ring={props.engine.picture()?.programmer.ring.includes("GrandMaster") === true} level={props.engine.picture()?.state.master ?? 255} command={(level) => ({ SetMaster: { level } })} feedback={grand} />
+        <Show when={grand.reason()}>{(reason) => <p class="refusal" role="alert">{reason()}</p>}</Show>
+      </div>
     </header>
   );
 }
@@ -72,7 +76,7 @@ export function ShowButtons(props: { engine: Engine; names: Accessor<string[]>; 
         <Button label="+" {...offWith(props.engine.ready() ? undefined : ENGINE_GONE)} onPress={props.add} />
         <Unread engine={props.engine} place="Bar" />
       </div>
-      <div class="bar-release">
+      <div>
         <ReleaseButton engine={props.engine} programmer={props.programmer} refused={setRefusal} />
         <Show when={refusal()}>{(why) => <p class="refusal" role="alert">{why()}</p>}</Show>
       </div>

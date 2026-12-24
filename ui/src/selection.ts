@@ -42,7 +42,9 @@ export const firstOf = (engine: Engine, selection: Selection): Patched | undefin
 
 /** Why a control is off: its own reason, else the engine that is gone. The own reason stays under the control when the engine goes, so the control keeps its size. */
 export const offFor = (engine: Engine, own?: string): Off | undefined => own ?? (engine.ready() ? undefined : ENGINE_GONE);
-export const unselected = (engine: Engine, selection: Selection) => (firstOf(engine, selection) === undefined ? "Select a fixture" : undefined);
+/** Why a control is off while no fixture is selected. */
+export const UNSELECTED = "Select a fixture";
+export const unselected = (engine: Engine, selection: Selection) => (firstOf(engine, selection) === undefined ? UNSELECTED : undefined);
 /** Why a value of the programmer is off: no fixture is selected, or the engine is gone. */
 export const selectionOff = (engine: Engine, selection: Selection) => offFor(engine, unselected(engine, selection));
 

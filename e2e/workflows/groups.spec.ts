@@ -53,7 +53,7 @@ const cellOf = (grid: Locator, column: number, row: number) => grid.getByRole("g
 
 /**
  * Checks the grid of the group `name` in the programmer and gives it: the Columns and Rows fields, and the fixture on each cell, row by row.
- * A cell of a fixture has the name of that fixture in data-fixture. `null` is a free cell, with no data-fixture.
+ * A cell of a fixture has the name of that fixture. `null` is a free cell, with no text.
  */
 async function expectGrid(page: Page, name: string, rows: Array<Array<string | null>>) {
   await useLayout(page, "Programmer");
@@ -64,12 +64,11 @@ async function expectGrid(page: Page, name: string, rows: Array<Array<string | n
   await expect(programmer.getByLabel("Rows", { exact: true })).toHaveValue(String(rows.length));
   await expect(grid.getByRole("gridcell")).toHaveCount(rows.length * rows[0].length);
   // OUTPUT-LAMP (A 110): each cell of a fixture that is not selected has a ground with no hue, apart from the ground of a free cell. The cyan of the cells goes.
-  await expectNeutralCells(grid.locator('[data-fixture]:not([aria-selected="true"])'), `the group grid ${name}`);
+  await expectNeutralCells(grid.locator('[role="gridcell"]:not([aria-selected="true"])').filter({ hasText: /\S/ }), `the group grid ${name}`);
   for (const [row, fixtures] of rows.entries())
     for (const [column, fixture] of fixtures.entries()) {
       const cell = cellOf(grid, column + 1, row + 1);
-      if (fixture === null) await expect(cell).not.toHaveAttribute("data-fixture");
-      else await expect(cell).toHaveAttribute("data-fixture", fixture);
+      await expect(cell).toHaveText(fixture ?? "");
     }
   return grid;
 }
@@ -114,7 +113,7 @@ async function stageGrid(page: Page, engine: string) {
 // Then the operator presses the group button "Stage" and sets the intensity to full: 255 at 1/6 and 1/14 (the Mover) and at 1/27 (the UV wash).
 // At 50% intensity each fixture of the group gets 128. The Ball and the Strobe are not in the group: they stay at 0.
 // GROUP-GRID-LAYOUT (Q12): when the operator presses a group button, the programmer shows the grid of that group, with the fields "Columns" and "Rows".
-// The grid stays until the operator presses another group button. Each cell is a gridcell with the name "Column 2, row 1", and the name of its fixture in data-fixture.
+// The grid stays until the operator presses another group button. Each cell is a gridcell with the name "Column 2, row 1", and the name of its fixture as its text.
 // A new group is a list, a grid with one row, with its fixtures in the order of selection, as a MagicQ group keeps the order of its heads.
 // A press on the cell of a fixture selects that fixture, as its fixture button does (Q15). A press on a free cell selects that cell,
 // and "Move fixture" moves the selected fixture there, as on the universe grid (PATCH-MOVE). These rules are the MagicQ behaviour for a missing decision.

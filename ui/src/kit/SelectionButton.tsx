@@ -18,5 +18,5 @@ export function SelectionButton(props: { name: string; selected: boolean; held: 
       </Show>
     </>
   );
-  return <Button kind="toggle" size="small" label={props.name} says={props.name} {...(props.percent === undefined ? {} : { sub: `${props.percent}%`, holds: ["100%"] })} state={props.selected ? "on" : "off"} before={before} {...offWith(props.off)} onPress={props.onPress} />;
+  return <Button kind="toggle" label={props.name} says={props.name} {...(props.percent === undefined ? {} : { sub: `${props.percent}%`, holds: ["100%"] })} state={props.selected ? "on" : "off"} before={before} {...offWith(props.off)} onPress={props.onPress} />;
 }

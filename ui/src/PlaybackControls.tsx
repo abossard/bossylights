@@ -4,7 +4,7 @@ import { ENGINE_GONE } from "./kit/situations";
 import type { Engine } from "./engine";
 import type { Command, MappingAction, Play, Reply } from "./engine-api";
 import { learnText, masterName } from "./mapping";
-import { Button, Fader, named, offWith, Picker, type Off } from "./kit/index";
+import { Button, Confirm, Fader, named, offWith, Picker, Row, Stack, View } from "./kit/index";
 import { type Picture, type Place, unreadIn, unreadText } from "./picture";
 
 export interface ConnectedControl {
@@ -59,37 +59,6 @@ export function inputTarget<T>(props: ConnectedControl) {
   };
 }
 
-/**
- * A button that does its work at the second press. After the first press it shows `again`, with `says` under it, and a press on another place cancels it. With no `again` the first press does the work.
- * The button is on its own line, so the second press at the same place lands on it. `onAsk` comes with the first press, for a refusal from before that goes then.
- */
-export function SecondPress(props: { label: string; again: string | undefined; says?: string | undefined; colour?: "danger"; size?: "small"; off: Off | undefined; onAsk?: () => void; onPress: () => void }) {
-  const [armed, setArmed] = createSignal(false);
-  let button: HTMLElement | undefined;
-  // When the button asks for another thing, the next press on it is a first press. A new picture with the same text cancels nothing.
-  const again = createMemo(() => props.again);
-  createEffect(on(again, () => setArmed(false), { defer: true }));
-  // A click, not a pointer down: the button gets smaller, and a button beside it must not move away before the pointer comes up.
-  const cancel = ({ target }: MouseEvent) => {
-    if (!(target instanceof Node && button?.contains(target))) setArmed(false);
-  };
-  document.addEventListener("click", cancel, true);
-  onCleanup(() => document.removeEventListener("click", cancel, true));
-  const press = () => {
-    const asks = !armed() && Boolean(again());
-    setArmed(asks);
-    if (!asks) return props.onPress();
-    props.onAsk?.();
-    // The button is larger now: its view scrolls when `says` is below its edge. The button then still covers the place of the first press.
-    button?.scrollIntoView({ block: "nearest" });
-  };
-  return (
-    <div data-asks ref={(element) => (button = element)}>
-      <Button {...(props.colour && { colour: props.colour })} {...(props.size && { size: props.size })} label={(armed() && again()) || props.label} {...(armed() && props.says && { sub: props.says })} {...offWith(props.off)} onPress={press} />
-    </div>
-  );
-}
-
 /** What the first press on a Remove says when the group master of `group` goes and is below 100%. */
 export const backToFull = (group: string, picture: Picture | undefined): string | undefined =>
   picture?.group_masters.some((master) => master.group === group && master.level < 255) ? `${group} goes back to 100%` : undefined;
@@ -114,6 +83,8 @@ export function commandFeedback(props: ConnectedControl) {
   }
   return { reason, clear, send };
 }
+
+export type Feedback = ReturnType<typeof commandFeedback>;
 
 /** What Undo says while it has no change to take back. */
 export const NO_CHANGE = "No change to undo";
@@ -215,28 +186,24 @@ export function BlackoutButton(props: ConnectedControl) {
 /**
  * The Grand Master and each group master are in percent on the screen and a byte on the wire (DP2.2, A 37). The fader shows the `level` that the engine reports.
  * After a step, the fader shows the value it sent until the first picture after the reply. So a fast next step starts from the sent value.
+ * `feedback` has the refusal of the engine: the caller shows it.
  */
-export function MasterFader(props: ConnectedControl & { label: string; learn: MappingAction; ring?: boolean; level: number; command: (level: number) => Command }) {
-  const feedback = commandFeedback(props);
+export function MasterFader(props: ConnectedControl & { label: string; learn: MappingAction; ring?: boolean; level: number; command: (level: number) => Command; feedback: Feedback }) {
   const level = inputTarget<number>(props);
   const shown = () => level.read(masterPercent(props.level));
   return (
-    <div class="master">
-      <Fader label={props.label} learn={learnText(props.learn)} ring={props.ring === true} most={100} value={shown()}
-        off={props.engine.ready() ? undefined : ENGINE_GONE}
-        onChange={(percent) => {
-          feedback.clear();
-          const settle = level.expect(percent);
-          void feedback.send(props.command(masterLevel(percent))).then((reply) => settle(reply === "Accepted"));
-        }} />
-      <Show when={feedback.reason()}>{(reason) => <p class="refusal" role="alert">{reason()}</p>}</Show>
-    </div>
+    <Fader label={props.label} learn={learnText(props.learn)} ring={props.ring === true} most={100} value={shown()}
+      off={props.engine.ready() ? undefined : ENGINE_GONE}
+      onChange={(percent) => {
+        props.feedback.clear();
+        const settle = level.expect(percent);
+        void props.feedback.send(props.command(masterLevel(percent))).then((reply) => settle(reply === "Accepted"));
+      }} />
   );
 }
 
 /** Adds or removes the group master of the picked group (MASTER-REMOVE). The picked group belongs to this window. A group that is no longer in the picture is not picked. */
-function GroupMasterOf(props: ConnectedControl) {
-  const feedback = commandFeedback(props);
+function GroupMasterOf(props: ConnectedControl & { feedback: Feedback }) {
   const [picked, setPicked] = createSignal("");
   const groups = createMemo(() => (props.engine.picture()?.groups ?? []).map((group) => group.name), [], {
     equals: (was, now) => was.length === now.length && was.every((name, at) => name === now[at]),
@@ -244,49 +211,53 @@ function GroupMasterOf(props: ConnectedControl) {
   const options = createMemo(() => named(groups()));
   const group = () => (groups().includes(picked()) ? picked() : "");
   const mastered = () => props.engine.picture()?.group_masters.some((master) => master.group === group()) ?? false;
-  const off = () => {
-    if (group() === "") return "Select a group.";
-    if (mastered()) return "This group has a group master.";
-    return props.engine.ready() ? undefined : ENGINE_GONE;
-  };
+  const off = () => (group() === "" ? "Select a group." : mastered() ? "This group has a group master." : undefined);
   return (
-    <div class="add-group-master">
-      <Picker kind="segments" label="Group" options={options()} picked={group()} onPick={(name) => setPicked(name)} />
-      <Button label="Add group master" {...offWith(off())} onPress={() => {
-        feedback.clear();
-        void feedback.send({ AddGroupMaster: { group: group() } });
-      }} />
+    <Stack tall>
+      <Row>
+        <Picker kind="segments" label="Group" options={options()} picked={group()} onPick={(name) => setPicked(name)} />
+      </Row>
+      <Row>
+        <Button label="Add group master" {...offWith(off())} onPress={() => {
+          props.feedback.clear();
+          void props.feedback.send({ AddGroupMaster: { group: group() } });
+        }} />
+      </Row>
       <Show when={mastered()}>
-        <SecondPress colour="danger" label="Remove group master" again={`Press again to remove ${masterName(group())}`} says={backToFull(group(), props.engine.picture())} off={props.engine.ready() ? undefined : ENGINE_GONE}
-          onAsk={feedback.clear}
-          onPress={() => {
-            feedback.clear();
-            void feedback.send({ RemoveGroupMaster: { group: group() } });
-          }} />
+        <Row>
+          <Confirm colour="danger" label="Remove group master" again={`Press again to remove ${masterName(group())}`} says={backToFull(group(), props.engine.picture())}
+            onAsk={props.feedback.clear}
+            onPress={() => {
+              props.feedback.clear();
+              void props.feedback.send({ RemoveGroupMaster: { group: group() } });
+            }} />
+        </Row>
       </Show>
-      <Show when={feedback.reason()}>{(reason) => <p class="refusal" role="alert">{reason()}</p>}</Show>
-    </div>
+    </Stack>
   );
 }
 
-/** The group masters of the view Masters. Blackout and the Grand Master are in the bar. The gestures belong to this window. Every label and play state comes from its engine subscription. */
+/**
+ * The group masters of the view Masters, their faders over the choice of a group. Blackout and the Grand Master are in the bar.
+ * The gestures belong to this window. Every label and play state comes from its engine subscription.
+ */
 export function PlaybackControls(props: { engine: Engine }) {
   const session = createMemo(() => props.engine.ready() ? Symbol() : undefined);
+  const feedback = commandFeedback({ engine: props.engine, session });
   const masters = () => props.engine.picture()?.group_masters ?? [];
   const levelOf = (group: string) => masters().find((master) => master.group === group)?.level ?? 255;
   return (
-    <section aria-label="Masters" class="playback" classList={{ "is-dark": props.engine.ready() && props.engine.picture()?.state.blackout }}>
-      <div class="masters">
+    <View name="Masters" refused={feedback.reason()}>
+      <Row kind="fill">
         {/* By name, so that a fader keeps its sent value and its focus when a new picture comes. */}
         <For each={masters().map((master) => master.group)}>
           {(group) => (
             <MasterFader engine={props.engine} session={session} label={masterName(group)} learn={{ Level: { GroupMaster: { group } } }} level={levelOf(group)}
-              command={(level) => ({ SetGroupMaster: { group, level } })} />
+              command={(level) => ({ SetGroupMaster: { group, level } })} feedback={feedback} />
           )}
         </For>
-      </div>
-      <GroupMasterOf engine={props.engine} session={session} />
-      <Unread engine={props.engine} place="Masters" />
-    </section>
+      </Row>
+      <GroupMasterOf engine={props.engine} session={session} feedback={feedback} />
+    </View>
   );
 }

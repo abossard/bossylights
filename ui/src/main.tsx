@@ -1,5 +1,6 @@
 import { createEffect, createMemo, createSignal, ErrorBoundary, For, Index, on, onCleanup, onMount, Show, untrack, type JSX } from "solid-js";
 import { Portal, render } from "solid-js/web";
+import { Attribute } from "./Attribute";
 import { createArrangement, createLayoutStore, createUndo, FreeCells, LayoutOptions, ToolLine } from "./Arrange";
 import { Bar, ShowButtons } from "./Bar";
 import { EngineView } from "./EngineView";
@@ -11,10 +12,10 @@ import { PhaseTable } from "./Phases";
 import { createLearn, LearnOptions } from "./Learn";
 import { Why } from "./Why";
 import { Running } from "./Running";
-import { blackoutOn, PlaybackControls, SecondPress, Unread } from "./PlaybackControls";
+import { blackoutOn, PlaybackControls } from "./PlaybackControls";
 import { FixtureSelection } from "./FixtureSelection";
 import { createLights } from "./output-light";
-import { AttributeView, Programmer } from "./Programmer";
+import { Programmer } from "./Programmer";
 import { createProgrammer } from "./selection";
 import { ShowFileControls } from "./ShowFileControls";
 import { SearchAll } from "./SearchAll";
@@ -24,10 +25,10 @@ import { createTransport } from "./transport";
 import { createStay, type Place, type Stay } from "./stay";
 import type { Address } from "./connection";
 import { connectEngine, engineAddress, type Engine } from "./engine";
-import type { ChannelNumbers, Color, OutputKind, Reply, StoredLayout, View } from "./engine-api";
-import { Button, Cover, Field, named, offWith, Picker, ViewHead } from "./kit/index";
+import type { ChannelNumbers, Color, OutputKind, Reply, StoredLayout, View as ViewName } from "./engine-api";
+import { Button, Confirm, Cover, DeskContext, Field, List, ListRow, named, Note, offWith, Picker, Reading, Row, Stack, Status, View, ViewHead, type Desk } from "./kit/index";
 import { ENGINE_GONE, NOT_CONNECTED } from "./kit/situations";
-import { adapterName, freeOutput, outputFaults, outputLines, outputName, outputUniverses, sentLevels, sentText, showLine, shownFrame, showTrouble } from "./picture";
+import { adapterName, freeOutput, outputFaults, outputLines, outputName, outputUniverses, sentLevels, sentText, showLine, shownFrame, showTrouble, unreadIn, unreadText } from "./picture";
 import "./style.css";
 import "./timeline.css";
 
@@ -41,19 +42,20 @@ function OutputDebug(props: { output: number; sent: Sent | undefined }) {
   const first = () => props.sent?.first ?? 1;
   const bytes = () => props.sent?.bytes ?? [];
   return (
-    <p data-testid={`debug-${props.output}`}>
+    <span data-testid={`debug-${props.output}`}>
       {sentText(first(), bytes())}
       <For each={sentLevels(first(), bytes())}>{({ universe, address, value }) => <span data-channel={`${universe}/${address}`} data-value={value} aria-hidden="true" />}</For>
-    </p>
+    </span>
   );
 }
 
 /**
  * One line for each output. Its debug mode shows the DMX values that the output sent, asked again at each new picture.
  * `shows` gets the frame of each open debug cell, in the order of the lines: undefined while the cell waits for its first answer.
- * The first press on Remove output moves no line and no button, so the second press at the same place lands on it: the button has its own line, and a refusal is below the list.
+ * Each line has a place for the DMX values and for the Load, so a press on Debug and a new reading move no control.
+ * The first press on Remove output moves no line and no button, so the second press at the same place lands on it. `say` shows the reason of a refusal.
  */
-function Outputs(props: { engine: Engine; visible: boolean; shows: (cells: ReadonlyArray<number | undefined>) => void }) {
+function Outputs(props: { engine: Engine; visible: boolean; shows: (cells: ReadonlyArray<number | undefined>) => void; say: (reason: string) => void }) {
   const [debug, setDebug] = createSignal<ReadonlyMap<number, Cell | undefined>>(new Map());
   const asking = new Set<number>();
   const ask = (output: number) => {
@@ -83,10 +85,9 @@ function Outputs(props: { engine: Engine; visible: boolean; shows: (cells: Reado
     }
     setDebug(next);
   };
-  const [reason, setReason] = createSignal("");
   const remove = async (output: number) => {
     const reply = await props.engine.command({ RemoveOutput: { output } });
-    setReason(removeOutputError(reply, props.engine.picture()?.patch ?? []) ?? "");
+    props.say(removeOutputError(reply, props.engine.picture()?.patch ?? []) ?? "");
   };
   const setUpOf = (output: number) => props.engine.picture()?.project.outputs[output - 1];
   const lines = createMemo(() => {
@@ -102,28 +103,36 @@ function Outputs(props: { engine: Engine; visible: boolean; shows: (cells: Reado
   // After a fault in the view, the status line waits for no debug cell.
   onCleanup(() => props.shows([]));
   return (
-    <>
-      <ul class="outputs" data-testid="outputs">
-        <Index each={lines()}>
-          {(line) => (
-            <li class="label">
-              <i class="k-lamp" data-colour={line().running ? "ok" : "plain"} data-fill={line().running ? "solid" : "outline"} aria-hidden="true" />
-              {line().text}
-              <Show when={setUpOf(line().output)}>{(setUp) => <>, {outputUniverses(setUp())}</>}</Show>
-              <Button kind="toggle" size="small" label="Debug" state={debug().has(line().output) ? "on" : "off"} onPress={() => toggle(line().output)} />
-              <SecondPress colour="danger" size="small" label="Remove output" again={`Press again to remove ${outputName(setUpOf(line().output))}`} off={undefined} onAsk={() => setReason("")} onPress={() => void remove(line().output)} />
-              <p role="group" aria-label="Load">
-                <small aria-hidden="true">Load </small>{load()?.get(line().output) ?? "No new reading"}
-              </p>
-              <Show when={debug().has(line().output)}>
-                <OutputDebug output={line().output} sent={debug().get(line().output)?.sent} />
-              </Show>
-            </li>
-          )}
-        </Index>
-      </ul>
-      <Show when={reason()}>{(why) => <p class="refusal" role="alert">{why()}</p>}</Show>
-    </>
+    <List label="Outputs" testid="outputs" empty="No output. Add one with Add output.">
+      <Index each={lines()}>
+        {(line) => (
+          <ListRow
+            lead={<Status kind="lamp" label="" colour={line().running ? "ok" : "plain"} fill={line().running ? "solid" : "outline"} />}
+            name={[line().text, ...[setUpOf(line().output)].flatMap((setUp) => (setUp ? [outputUniverses(setUp)] : []))].join(", ")}
+            actions={
+              <>
+                <Button local kind="toggle" label="Debug" state={debug().has(line().output) ? "on" : "off"} onPress={() => toggle(line().output)} />
+                <Confirm colour="danger" label="Remove output" again={`Press again to remove ${outputName(setUpOf(line().output))}`} onAsk={() => props.say("")} onPress={() => void remove(line().output)} />
+              </>
+            }
+            more={
+              <>
+                <Reading>
+                  <span role="group" aria-label="Load">
+                    <small aria-hidden="true">Load </small>{load()?.get(line().output) ?? "No new reading"}
+                  </span>
+                </Reading>
+                <Reading>
+                  <Show when={debug().has(line().output)}>
+                    <OutputDebug output={line().output} sent={debug().get(line().output)?.sent} />
+                  </Show>
+                </Reading>
+              </>
+            }
+          />
+        )}
+      </Index>
+    </List>
   );
 }
 
@@ -145,15 +154,15 @@ const countFault = (text: string): string | undefined => (/^[1-9]\d*$/.test(text
  * A DDP output sends its number of universes from its first universe, as RGBW or RGB pixels. RGB can lose the last channels of its last universe: the desk refuses it when a fixture uses one of them. A DMX USB Pro sends 1 universe (A 6).
  * When the operator picks a DDP device that the engine finds, its address goes into the IP address field.
  * When the engine no longer finds the picked DMX USB Pro or DDP device, the picker goes back to DDP. The IP address stays.
+ * `say` tells why an output was not added.
  */
-function AddOutput(props: { engine: Engine }) {
+function AddOutput(props: { engine: Engine; say: (reason: string) => void }) {
   /** The picked kind: 0 is DDP, n is DMX USB Pro adapter n. */
   const [adapter, setAdapter] = createSignal(0);
   const [address, setAddress] = createSignal("");
   const [universe, setUniverse] = createSignal("");
   const [count, setCount] = createSignal("1");
   const [colour, setColour] = createSignal<Color>("Rgbw");
-  const [reason, setReason] = createSignal("");
   const found = createMemo(() => props.engine.picture()?.adapters ?? 0);
   // Each frame brings a new list: the options change only when the devices change.
   const devices = createMemo(() => props.engine.picture()?.ddp ?? [], [], { equals: (was, now) => was.join() === now.join() });
@@ -172,22 +181,21 @@ function AddOutput(props: { engine: Engine }) {
     const picture = props.engine.picture();
     return picture ? freeOutput(picture) : undefined;
   };
-  const off = () => (output() === undefined ? "Each output number is in use" : props.engine.ready() ? undefined : ENGINE_GONE);
   const add = async () => {
     const number = output();
     if (number === undefined) return;
     const usb = adapter();
-    if (usb === 0 && !address()) return setReason(`Type the IP address, ${IP_EXAMPLE}`);
-    if (!universe()) return setReason("Type the first universe");
-    if (usb === 0 && !count()) return setReason("Type the number of universes");
-    setReason("");
+    if (usb === 0 && !address()) return props.say(`Type the IP address, ${IP_EXAMPLE}`);
+    if (!universe()) return props.say("Type the first universe");
+    if (usb === 0 && !count()) return props.say("Type the number of universes");
+    props.say("");
     const kind: OutputKind = usb === 0 ? { Ddp: { address: address().trim(), color: colour() } } : { DmxUsbPro: { adapter: usb } };
     const universes = { first: Number(universe()), count: usb === 0 ? Number(count()) : 1 };
     const reply = await props.engine.command({ SetOutput: { output: number, kind, universes, rate: null } });
-    setReason(outputError(reply, { Kind: { kind, universes } }, props.engine.picture()?.patch ?? []) ?? "");
+    props.say(outputError(reply, { Kind: { kind, universes } }, props.engine.picture()?.patch ?? []) ?? "");
   };
   return (
-    <div class="add-output">
+    <Row>
       <Picker kind="segments" label="Output" options={options()} picked={picked()} onPick={pick} />
       <Show when={adapter() === 0}>
         <Field kind="text" label="IP address" value={address()} placeholder="192.168.1.50:4048" saves="enter or leave" refuse={ipAddressFault} onText={(text) => setAddress(text.trim())} />
@@ -197,21 +205,39 @@ function AddOutput(props: { engine: Engine }) {
         <Field kind="text" label="Number of universes" value={count()} placeholder="1" saves="enter or leave" refuse={countFault} onText={(text) => setCount(text.trim())} />
         <Pixels order={["Rgbw", "Rgb"]} colour={colour()} onPick={setColour} />
       </Show>
-      <Button label="Add output" {...offWith(off())} onPress={() => void add()} />
-      <Show when={reason()}>{(why) => <p class="refusal" role="alert">{why()}</p>}</Show>
-    </div>
+      <Button label="Add output" {...offWith(output() === undefined ? "Each output number is in use" : undefined)} onPress={() => void add()} />
+    </Row>
+  );
+}
+
+/** The view Outputs: the form that adds an output, one line for each output, and the last frame. Why the engine did not add or remove an output shows over the view. */
+function OutputsView(props: { engine: Engine; visible: boolean; shows: (cells: ReadonlyArray<number | undefined>) => void }) {
+  const [reason, setReason] = createSignal("");
+  return (
+    <View name="Outputs" refused={reason()}>
+      <AddOutput engine={props.engine} say={setReason} />
+      <Outputs engine={props.engine} visible={props.visible} shows={props.shows} say={setReason} />
+      <Stack tall>
+        <FrameView frame={props.engine.picture()?.frame ?? []} outputs={props.engine.picture()?.project.outputs ?? []} connected={props.engine.ready()} />
+      </Stack>
+    </View>
   );
 }
 
 /** A view with a fault: the fault stays in its region, and the other views work (A 216). `again` draws the view new. */
-function ViewFault(props: { view: View; again: () => void }) {
+function ViewFault(props: { view: ViewName; again: () => void }) {
   return (
-    <section class="view-fault" aria-label={props.view}>
-      <p class="refusal" role="alert">This view stopped. The other views and the output work.</p>
-      <Button label="Show view again" onPress={props.again} />
-    </section>
+    <View name={props.view}>
+      <Note colour="danger" role="alert">This view stopped. The other views and the output work.</Note>
+      <Row>
+        <Button local label="Show view again" onPress={props.again} />
+      </Row>
+    </View>
   );
 }
+
+/** The views that are not built from the `View` of the kit: the pane draws their head, and each of their controls gets its reason to be off from its view. */
+const OLD_FRAME: readonly ViewName[] = ["Engine", "Execute", "Phases", "Timeline"];
 
 /**
  * The desk is a frame in the window (A 66): the layout fills the window above the bar and the line under it, and the page does not scroll.
@@ -239,7 +265,7 @@ function createDesk(engine: Engine, before: Omit<Place, "show_id"> | undefined, 
   /** The layout that shows, with the changes of the operator that are not stored. */
   const shown = () => shownOf(edited(), held());
   /** The light of each fixture at the output, for the 2D preview, the Fixture selection and the picture of the view Engine. */
-  const shows = (view: View) => regionOf(shown(), view) !== undefined;
+  const shows = (view: ViewName) => regionOf(shown(), view) !== undefined;
   const lights = createLights(engine, () => shows("Programmer") || shows("Fixture selection") || shows("Engine"));
   /** Each view that the Programmer needs and that the layout does not show. */
   const absent = createMemo(() => (["Attribute", "Fixture selection"] as const).filter((view) => !shows(view)));
@@ -333,8 +359,13 @@ function createDesk(engine: Engine, before: Omit<Place, "show_id"> | undefined, 
     setExecuteOptions(false);
     if (!arranging() && !learn.on()) tool[1](undefined);
   };
+  /** What the parts of each view ask the desk. */
+  const desk: Desk = {
+    off: () => (engine.ready() ? undefined : ENGINE_GONE),
+    unread: (view) => (unreadIn(engine.picture(), view as ViewName) ? unreadText(view as ViewName) : undefined),
+  };
   /** A view in its region. `failed` hears each fault of the view. `simpler` puts the view in a state that has less in it: a view that fails again at Show view again tries that state too. */
-  const Pane = (props: { view: View; failed?: () => void; simpler?: () => void; children: JSX.Element }) => {
+  const Pane = (props: { view: ViewName; failed?: () => void; simpler?: () => void; children: JSX.Element }) => {
     let faults = 0;
     const again = (reset: () => void) => {
       const before = faults;
@@ -344,6 +375,7 @@ function createDesk(engine: Engine, before: Omit<Place, "show_id"> | undefined, 
       reset();
     };
     const region = () => regionOf(shown(), props.view);
+    const old = OLD_FRAME.includes(props.view);
     /** The grid area of the region of the view, or nothing when the layout has no region for it. */
     const place = () => {
       const at = region();
@@ -351,16 +383,16 @@ function createDesk(engine: Engine, before: Omit<Place, "show_id"> | undefined, 
     };
     return (
       <div class="pane" data-view={props.view} hidden={!place()} style={place()} data-size={isStrip(region()) ? "strip" : undefined}>
-        <Show when={region() && !isStrip(region())}>
-          <ViewHead name={props.view} />
-        </Show>
         <ErrorBoundary fallback={(error, reset) => {
           console.error(error);
           faults += 1;
           props.failed?.();
           return <ViewFault view={props.view} again={() => again(reset)} />;
         }}>
-          {props.children}
+          <Show when={old && region() && !isStrip(region())}>
+            <ViewHead name={props.view} />
+          </Show>
+          <DeskContext.Provider value={old ? undefined : desk}>{props.children}</DeskContext.Provider>
         </ErrorBoundary>
         <Show when={arranging() && region()}>
           {(at) => <Cover name={props.view} columns={at()[2]} rows={at()[3]} selected={arrangement.view() === props.view} onPress={() => arrangement.select(props.view)} />}
@@ -386,12 +418,7 @@ function createDesk(engine: Engine, before: Omit<Place, "show_id"> | undefined, 
             <Running engine={engine} />
           </Pane>
           <Pane view="Outputs">
-            <section class="outputs-view" aria-label="Outputs">
-              <AddOutput engine={engine} />
-              <Outputs engine={engine} visible={shows("Outputs")} shows={setCells} />
-              <FrameView frame={engine.picture()?.frame ?? []} outputs={engine.picture()?.project.outputs ?? []} connected={engine.ready()} />
-              <Unread engine={engine} place="Outputs" />
-            </section>
+            <OutputsView engine={engine} visible={shows("Outputs")} shows={setCells} />
           </Pane>
           <Pane view="Show file">
             <ShowFileControls engine={engine} />
@@ -418,7 +445,7 @@ function createDesk(engine: Engine, before: Omit<Place, "show_id"> | undefined, 
             <Programmer engine={engine} programmer={programmer} lights={lights} absent={absent()} />
           </Pane>
           <Pane view="Attribute">
-            <AttributeView engine={engine} attribute={programmer.attribute} />
+            <Attribute attribute={programmer.attribute} />
           </Pane>
           <Pane view="Fixture selection">
             <FixtureSelection engine={engine} programmer={programmer} lights={lights} />

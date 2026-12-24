@@ -1,7 +1,6 @@
 import { For, Index, Show } from "solid-js";
 import type { Engine } from "./engine";
-import { Field, offWith } from "./kit/index";
-import { ENGINE_GONE } from "./kit/situations";
+import { Field, Note, Row, Stack } from "./kit/index";
 import type { Deck } from "./picture";
 import { commandError } from "./PlaybackControls";
 import { songLength } from "./song-time";
@@ -34,11 +33,10 @@ const timesOf = (deck: Deck): string[] =>
   ].filter((text) => text !== undefined);
 
 /**
- * The decks of VirtualDJ at the bottom of the Song list (VDJ-DECKS): one line for each deck with its song, what the desk found for the song file, its tempo and its position, then the crossfader and the Report period.
+ * The decks of VirtualDJ at the bottom of the Song list (VDJ-DECKS): the Report period and the crossfader, then one part for each deck with its song, what the desk found for the song file, its tempo and its position.
  * The engine mirrors VirtualDJ: a press here changes no deck. `say` tells the operator why the engine did not take the Report period.
  */
 export function Decks(props: { engine: Engine; say: (reason: string) => void }) {
-  const off = () => (props.engine.ready() ? undefined : ENGINE_GONE);
   const virtualdj = () => props.engine.picture()?.virtualdj;
   const mixer = () => virtualdj()?.mixer ?? undefined;
   const crossfader = () => textOf(mixer()?.crossfader ?? null, (place) => String(Math.round(place * 100)));
@@ -46,46 +44,49 @@ export function Decks(props: { engine: Engine; say: (reason: string) => void }) 
     props.say(commandError(await props.engine.command({ SetReportPeriod: { period: Number(text) } })) ?? "");
   }
   return (
-    <section aria-label="Decks" class="decks">
-      <small class="label">Decks</small>
-      <Show when={mixer()} fallback={<small class="label">VirtualDJ is not connected</small>}>
-        {(connected) => (
-          /* Index and not For: a report keeps the line of its deck. */
-          <Index each={connected().decks} fallback={<small class="label">VirtualDJ is connected and sent no deck</small>}>
-            {(deck, at) => (
-              <div role="group" aria-label={`Deck ${at + 1}`} class="deck">
-                <span class="deck-state">
-                  <strong>{`Deck ${at + 1}`}</strong>
-                  <span>{stateOf(deck())}</span>
-                  <Show when={deck().master}>
-                    <span>Master deck</span>
-                  </Show>
-                </span>
-                <span class="deck-song">
-                  <strong>{deck().title}</strong>
-                  <span>{deck().artist}</span>
-                  <span>{matchOf(deck().song, props.engine.picture()?.open_song.song)}</span>
-                </span>
-                <span class="deck-times">
-                  <For each={timesOf(deck())}>{(text) => <span>{text}</span>}</For>
-                </span>
-              </div>
-            )}
-          </Index>
-        )}
-      </Show>
-      <div class="deck-mixer">
-        <Field kind="number" label="Report period" least={1} most={1000} value={String(virtualdj()?.report_period ?? 10)} saves="enter or leave" {...offWith(off())} onText={(text) => void setReportPeriod(text)} />
+    <Stack label="Decks">
+      <small>Decks</small>
+      {/* Before the lines of the decks: a deck that comes moves no control. */}
+      <Row>
+        <Field kind="number" label="Report period" least={1} most={1000} value={String(virtualdj()?.report_period ?? 10)} saves="enter or leave" onText={(text) => void setReportPeriod(text)} />
         <Show when={crossfader()}>
           {(percent) => (
-            <span class="crossfader">
-              <small class="label" aria-hidden="true">Crossfader</small>
+            <Row>
+              <small aria-hidden="true">Crossfader</small>
               <span role="meter" aria-label="Crossfader" aria-valuemin="0" aria-valuemax="100" aria-valuenow={percent()} class="crossfader-track" style={{ "--place": `${percent()}%` }} />
               <span>{`${percent()} %`}</span>
-            </span>
+            </Row>
           )}
         </Show>
-      </div>
-    </section>
+      </Row>
+      <Stack tall>
+        <Show when={mixer()} fallback={<Note>VirtualDJ is not connected</Note>}>
+          {(connected) => (
+            /* Index and not For: a report keeps the line of its deck. */
+            <Index each={connected().decks} fallback={<Note>VirtualDJ is connected and sent no deck</Note>}>
+              {(deck, at) => (
+                <Stack label={`Deck ${at + 1}`} group>
+                  <Row>
+                    <strong>{`Deck ${at + 1}`}</strong>
+                    <span>{stateOf(deck())}</span>
+                    <Show when={deck().master}>
+                      <span>Master deck</span>
+                    </Show>
+                  </Row>
+                  <Row>
+                    <strong>{deck().title}</strong>
+                    <span>{deck().artist}</span>
+                    <span>{matchOf(deck().song, props.engine.picture()?.open_song.song)}</span>
+                  </Row>
+                  <Row>
+                    <For each={timesOf(deck())}>{(text) => <span>{text}</span>}</For>
+                  </Row>
+                </Stack>
+              )}
+            </Index>
+          )}
+        </Show>
+      </Stack>
+    </Stack>
   );
 }

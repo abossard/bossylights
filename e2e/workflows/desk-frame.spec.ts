@@ -3,11 +3,13 @@ import type { Locator, Page } from "@playwright/test";
 import { createSocket } from "node:dgram";
 import { copyFileSync, mkdirSync, readFileSync, rmSync, rmdirSync, writeFileSync } from "node:fs";
 import { connect, createServer, type AddressInfo, type Socket } from "node:net";
+import { resolve } from "node:path";
 import { query, send, sent } from "../api";
 import type { StoredLayout } from "../../ui/src/engine-api.ts";
-import { ATTRIBUTES, barOf, checkLayout, expectDeskEdge, expectGreen, expectOptionsEdge, expectRedButton, LAYOUTS, programmerOf, selectFixture, showAttribute, showLayout, toolsOf, useLayout, type Edge, type Layout } from "../layout";
+import { againOf, ATTRIBUTES, barOf, cellOf, checkLayout, expectDeskEdge, expectGreen, expectOptionsEdge, expectRedButton, expectStill, LAYOUTS, programmerOf, selectFixture, showAttribute, showLayout, tempoOf, toolsOf, useLayout, type Edge, type Layout } from "../layout";
 import { DESK_LAYOUTS, faultOf, grid, hide, place } from "../../theorylab/src/round3/layouts.js";
 import { afterEngine, afterFile, afterTransitions, settled } from "../settled";
+import type { Network } from "../ddp";
 
 const OUTPUT = 12;
 /** The Mover of the garage rig (Q58) at 1/1 to 1/23: its intensity sets its two dimmer channels, Spot at 1/6 and Wash at 1/14. Its colour macro at 1/21 stays at 5. */
@@ -2966,6 +2968,10 @@ test("Store layout stores the layout that shows in its place; + adds a layout wi
     await expectRedButton(armedOf(page, gone), `Remove layout after its first press in ${gone}`);
     await expectDesk(gone, own[goneAt].regions, false, `${gone} after the first press on Remove layout`, 2);
     await expectKept("the first press on Remove layout");
+    // A press on another place takes the first press back, as at each button that asks again (UI-PARTS), so the next press asks again.
+    for (const step of ["More", "Fewer"]) await edgeOf(page).getByRole("button", { name: `${step} rows of the layout`, exact: true }).click();
+    await expect(removeOf(page), `a press on another place takes the first press on Remove layout of ${gone} back`).toBeVisible();
+    await removeOf(page).click();
     await armedOf(page, gone).click();
     own.splice(goneAt, 1);
     await expectDesk("Show", REGIONS.Show, false, `Show shows after the second press on Remove layout removes ${gone}`, 2);
@@ -3626,18 +3632,18 @@ const addText = (parent: (page: Page) => Locator, css: Record<string, string>) =
     element.append(text);
   }, { css, words: LONG_TEXT });
 
-/** Adds a button, or a field, to Masters, with the style `css`. With `wrap`, it is in a box with the style `wrap`. */
-const addButton = (css: Record<string, string>, wrap?: Record<string, string>, tag: "button" | "input" = "button") => (page: Page) =>
-  VIEWS.Masters(page).evaluate((view, { css, wrap, tag }) => {
+/** Adds a button, or a field, with the style `css` to the element that `to` gives: the body of Masters, where its controls are, or another one. With `wrap`, it is in a box with the style `wrap`. */
+const addButton = (css: Record<string, string>, wrap?: Record<string, string>, tag: "button" | "input" = "button", to = (page: Page) => slotOf(page, "Masters", "body")) => (page: Page) =>
+  to(page).evaluate((body, { css, wrap, tag }) => {
     const control = document.createElement(tag);
     if (control instanceof HTMLInputElement) control.value = "Probe";
     else control.textContent = "Probe";
     control.setAttribute("aria-label", "Probe");
     Object.assign(control.style, css);
-    const parent = wrap ? document.createElement("div") : view;
+    const parent = wrap ? document.createElement("div") : body;
     if (wrap) Object.assign((parent as HTMLElement).style, wrap);
     parent.append(control);
-    if (wrap) view.append(parent);
+    if (wrap) body.append(parent);
   }, { css, wrap, tag });
 
 /** Adds a fader to Masters, as the desk makes one: the box holds the track and its name. The track has the `height` in px, and keeps it when the view has less room. */
@@ -3657,11 +3663,11 @@ const addFader = (height: number) => (page: Page) =>
     view.append(fader);
   }, height);
 
-/** Makes Masters a strip as the operator does: Arrange on, then 2 steps of Fewer rows of Masters. Arrange goes off, then it makes the fault. */
-const inStrip = (fault: (page: Page) => Promise<void>) => async (page: Page) => {
+/** Makes `view` a strip as the operator does: Arrange on, then a step of Fewer rows for each row but the last one. Arrange goes off, then it makes the fault. */
+const inStrip = (fault: (page: Page) => Promise<void>, view: DataView = "Masters", steps = 2) => async (page: Page) => {
   await toggle(arrangeOf(page), true);
-  await coverOf(page, "Masters").click();
-  for (let press = 0; press < 2; press += 1) await stepOf(page, "Fewer", "rows", "Masters").click();
+  await coverOf(page, view).click();
+  for (let press = 0; press < steps; press += 1) await stepOf(page, "Fewer", "rows", view).click();
   await toggle(arrangeOf(page), false);
   await fault(page);
 };
@@ -3671,6 +3677,13 @@ const whileArranging = (fault: (page: Page) => Promise<void>) => async (page: Pa
   await toggle(arrangeOf(page), true);
   await fault(page);
 };
+
+/** Turns Arrange on, so the region at the right edge has the Layout options in a view, and makes the fault. */
+const inOptions = (fault: (page: Page) => Promise<void>) =>
+  whileArranging(async (page) => {
+    await expect(edgeOf(page).locator(".k-view"), "the Layout options are a view").toHaveCount(1);
+    await fault(page);
+  });
 
 /** Adds a cell to Execute with the text `words` in the style `css`, on the ground `ground`. The cell can hold a fader beside the text, or the text can be the name of a button. With `compact`, the text has the mark `data-compact`. */
 const addCell = (words: string, css: Record<string, string>, ground: string, holds?: "fader" | "button", compact = false) => (page: Page) =>
@@ -3690,6 +3703,21 @@ const addCell = (words: string, css: Record<string, string>, ground: string, hol
     cell.append(text);
     view.append(cell);
   }, { words, css, ground, holds, compact });
+
+/** Adds to Masters a set of choices that a screen reader hears as "Probe", with the text `over` over it. */
+const addChoices = (over: string) => (page: Page) =>
+  VIEWS.Masters(page).evaluate((view, over) => {
+    const text = document.createElement("span");
+    text.textContent = over;
+    const set = document.createElement("div");
+    set.setAttribute("role", "radiogroup");
+    set.setAttribute("aria-label", "Probe");
+    set.textContent = "One";
+    view.append(text, set);
+  }, over);
+
+/** The slot `slot` of a view that is built from the parts of the kit. */
+const slotOf = (page: Page, view: DataView, slot: "head" | "body" | "side") => page.locator(`[data-view="${view}"] .k-view-${slot}`);
 
 /** A size that is no token: 1 px less than the smallest one. */
 const NO_SIZE = "calc(var(--text-sm) - 1px)";
@@ -3778,6 +3806,19 @@ const READ_ROWS: ReadRow[] = [
     target: "Show",
     fails: /Free cell at column 9, row 1 is covered by/,
   },
+  // UI-PARTS: each view that is built from the parts of the kit has the same head and the same inset, and nothing in it goes past its side. A strip of it shows each control and its refusal in its row. A set of choices shows its name.
+  { why: "a head that is higher than the other heads", tag: ["@UI-PARTS"], layout: "Show", fault: restyle((page) => slotOf(page, "Running", "head"), { height: "calc(2 * var(--head))" }), presses: ["useLayout"], target: "Show", fails: /The head of Running is \d+px high/ },
+  { why: "a view with an inset of its own", tag: ["@UI-PARTS"], layout: "Show", fault: restyle((page) => slotOf(page, "Running", "body").locator("> *").first(), { marginLeft: "var(--sp-2)" }), presses: ["useLayout"], target: "Show", fails: /in Running has an inset of/ },
+  { why: "a part in the body of a view that goes past its side", tag: ["@UI-PARTS"], layout: "Show", fault: addText((page) => slotOf(page, "Running", "body"), { display: "inline-block", width: "3000px" }), presses: ["useLayout"], target: "Show", fails: /Running overflows to the side/ },
+  { why: "a control in a strip of Fixture selection that goes below its row", tag: ["@UI-PARTS"], layout: "Programmer", fault: inStrip(restyle((page) => VIEWS["Fixture selection"](page).getByRole("button", { name: "Mover", exact: true }), { position: "relative", top: "200px" }), "Fixture selection", 1), presses: ["useLayout"], target: "Programmer", fails: /Mover in Fixture selection is not in full in its strip/ },
+  { why: "a refusal in a strip of Fixture selection that goes below its row", tag: ["@UI-PARTS"], layout: "Programmer", fault: inStrip(addText((page) => VIEWS["Fixture selection"](page), { position: "absolute", top: "200px" }), "Fixture selection", 1), presses: ["useLayout"], target: "Programmer", fails: /A name that is longer than its place in Fixture selection is not in full in its strip/ },
+  { why: "a set of choices that shows no name", tag: ["@UI-PARTS"], layout: "Show", fault: addChoices("Another name"), presses: ["useLayout"], target: "Show", fails: /The choices \W+Probe\W+in Masters show no name/ },
+  { why: "a set of choices with its name over it", tag: ["@UI-PARTS"], layout: "Show", fault: addChoices("Probe"), presses: ["useLayout"], target: "Show", fails: false },
+  { why: "a part of a view with a class of its own", tag: ["@UI-PARTS"], layout: "Show", fault: (page) => slotOf(page, "Masters", "body").locator("> *").first().evaluate((part) => part.classList.add("probe")), presses: ["useLayout"], target: "Show", fails: /A part of Masters has the class probe of its own/ },
+  // UI-PARTS: each content of the region at the right edge is a view: its head shows, and its body is the one part that scrolls.
+  { why: "a control of the region at the right edge that is in no view", tag: ["@UI-PARTS"], layout: "Show", fault: inOptions(addButton({}, undefined, "button", (page) => edgeOf(page))), presses: ["useLayout"], target: "Show", fails: /Probe in the region at the right edge is in no view with a head/ },
+  { why: "a head in the region at the right edge that goes away", tag: ["@UI-PARTS"], layout: "Show", fault: inOptions(restyle((page) => edgeOf(page).locator(".k-view-head"), { position: "relative", top: "-200px" })), presses: ["useLayout"], target: "Show", fails: /The head of Layout options does not show in the region at the right edge/ },
+  { why: "a second part that scrolls in the region at the right edge", tag: ["@UI-PARTS"], layout: "Show", fault: inOptions(addButton({ marginTop: "200px" }, { height: "60px", overflow: "auto" }, "button", (page) => edgeOf(page).locator(".k-view-body"))), presses: ["useLayout"], target: "Show", fails: /Probe scrolls in the region at the right edge/ },
 ];
 
 /** Each text in the display font of the desk that does not show in full: a value or a tab. A hidden text is not in the list, and a text that ends with an ellipsis on purpose is cut to its side only. */
@@ -3842,3 +3883,709 @@ for (const row of READ_ROWS) {
     }
   });
 }
+
+// UI-PARTS: the check `expectStill` finds a control that moves and a control that goes. A text that lies over the controls moves none of them.
+test("the check that no control moves passes when a text lies over the controls of Masters, and fails when the text pushes them away and when Release all goes", { tag: ["@UI-PARTS"] }, async ({ page, engine: ENGINE }) => {
+  await page.goto(`/?engine=ws://${ENGINE}/api`);
+  await expect(page.getByTestId("status")).toHaveText("connected");
+  await showLayout(page, "Show");
+  const master = VIEWS.Masters(page).locator("> *").first();
+  /** Puts a text before the first part of Masters. */
+  const addBefore = (css: Record<string, string>) => () =>
+    master.evaluate((part, css) => {
+      const text = document.createElement("div");
+      text.textContent = "Probe";
+      Object.assign(text.style, css);
+      part.before(text);
+    }, css);
+  await expectStill(page, addBefore({ position: "absolute" }), "a text lies over Masters");
+  await expect(expectStill(page, addBefore({ height: "20px", flexBasis: "100%" }), "a text pushes the controls of Masters away")).rejects.toThrow(/in Masters moved at 1728 wide.*in Masters moved at 640 wide/s);
+  await expect(expectStill(page, () => releaseAllOf(page).evaluate((button) => button.remove()), "Release all goes")).rejects.toThrow(/Release all in Running is gone at 1728 wide.*Release all in Running is gone at 640 wide/s);
+});
+
+/** The refusal of a command that finds no place in the queue of the engine. */
+const QUEUE_FULL = "The engine's command queue is full.";
+
+/** Call the result before a press: the next command of the page gets the refusal QueueFull and does not go to the engine. */
+async function refusing(page: Page, engine: string): Promise<() => void> {
+  let next = false;
+  await page.routeWebSocket(`ws://${engine}/api`, (client) => {
+    const server = client.connectToServer();
+    client.onMessage((message) => {
+      const refused = next && "Send" in Object(JSON.parse(String(message)));
+      if (!refused) return server.send(message);
+      next = false;
+      client.send(JSON.stringify({ Refused: { reason: "QueueFull" } }));
+    });
+  });
+  return () => void (next = true);
+}
+
+/** `view` shows the sentence `words` in the colour `token` of the desk: `--mute` when the view has nothing to show, `--danger` for a refusal. */
+async function expectSentence(view: Locator, words: string, token: "--mute" | "--danger", where: string) {
+  const sentence = view.getByText(words, { exact: true });
+  await expect(sentence, `"${words}" shows in ${where}`).toBeInViewport({ ratio: 1 });
+  const [own, wanted] = await sentence.evaluate((element, token) => {
+    const probe = document.createElement("i");
+    probe.style.color = `var(${token})`;
+    element.append(probe);
+    const colours = [getComputedStyle(element).color, getComputedStyle(probe).color];
+    probe.remove();
+    return colours;
+  }, token);
+  expect(own, `"${words}" has the colour ${token} in ${where}`).toBe(wanted);
+}
+
+/** Groups of the garage rig with their fixtures. Fixture 1 is the Mover, which Cue stack 1 has at full. */
+const GROUPS: Array<{ name: string; fixtures: number[] }> = [
+  { name: "Matrix", fixtures: [6, 7, 8, 9] },
+  { name: "Movers", fixtures: [1] },
+  { name: "Washes and UV", fixtures: [3] },
+  { name: "Ball and Strobe above the dance floor", fixtures: [4, 5] },
+  { name: "All", fixtures: [1, 2, 3, 4, 5, 6, 7, 8, 9] },
+  { name: "Haze", fixtures: [2] },
+];
+
+/** The engine stores `groups`, and adds a group master for each of `masters`. */
+async function addGroups(engine: string, groups: typeof GROUPS, masters: string[]) {
+  for (const { name, fixtures } of groups) expect(await send(engine, { SetGroup: { name, members: fixtures.map((fixture) => ({ Fixture: { fixture } })) } })).toBe("Accepted");
+  for (const group of masters) expect(await send(engine, { AddGroupMaster: { group } })).toBe("Accepted");
+}
+
+/** What the operator does in a view that is built from the parts of the kit. */
+type PartsWork = {
+  page: Page;
+  view: Locator;
+  engine: string;
+  network: Network;
+  /** The region of the view has 1 row. */
+  strip: boolean;
+  /** "Running in a region", or "Running in a strip". */
+  where: string;
+  /** Shows the layout with the view again, and reads it. */
+  back: () => Promise<void>;
+  /** The bytes of the output are the bytes of Cue stack 1, which plays, or they are not. */
+  plays: (same: boolean, why: string) => Promise<void>;
+  /** A press that the engine refuses: the refusal shows in the view, no control moves and the output stays. */
+  refused: (press: () => Promise<void>, says: string) => Promise<void>;
+  /** The next command of the page gets the refusal QueueFull. */
+  refuseNext: () => void;
+};
+
+type PartsRow = {
+  view: DataView | "Song list";
+  /** Another view at the right of it, where the operator selects fixtures. */
+  beside?: DataView;
+  /** Layouts of the desk that have the view. */
+  layouts: Array<Layout | "Song">;
+  /** The controls of the view that show in full with no scroll in each of these layouts in a window of 1280 x 720. */
+  shows: (view: Locator) => Locator[];
+  why: string;
+  work: (desk: PartsWork) => Promise<void>;
+};
+
+const buttonIn = (view: Locator, name: string) => view.getByRole("button", { name, exact: true });
+
+/** The views that are built from the parts of the kit. */
+const PARTS_ROWS: PartsRow[] = [
+  {
+    view: "Running",
+    layouts: ["Show", "Song"],
+    shows: (view) => [buttonIn(view, "Release all"), buttonIn(view, "Stop")],
+    why: "a refused Stop shows over the list and Cue stack 1 plays on, then Stop ends it and the view says that no cue stack runs",
+    async work({ page, view, where, back, plays, refused, refuseNext }) {
+      const [stop, items] = [buttonIn(view, "Stop"), view.getByRole("listitem")];
+      await expect(items, `Cue stack 1 plays: ${where}`).toHaveCount(1);
+      refuseNext();
+      await refused(() => stop.click(), QUEUE_FULL);
+      await expect(items).toHaveCount(1);
+      await stop.click();
+      await plays(false, `Stop ends Cue stack 1: ${where}`);
+      await expect(items).toHaveCount(0);
+      await expectSentence(view, "No cue stack runs.", "--mute", where);
+      await back();
+      await toggle(VIEWS.Execute(page).getByRole("button", { name: /^Cue stack 1\b/ }), true);
+      await expect(items).toHaveCount(1);
+      await expect(view.getByText("No cue stack runs.")).toHaveCount(0);
+    },
+  },
+  {
+    view: "Why",
+    layouts: ["Patch"],
+    shows: () => [],
+    why: "it says to select a channel, then it shows the lines of channel 1/6",
+    async work({ page, view, where, back }) {
+      await expectSentence(view, "Select a channel on the universe grid.", "--mute", where);
+      await showLayout(page, "Patch");
+      await VIEWS.Patch(page).getByRole("grid", { name: "Universe 1", exact: true }).getByRole("gridcell", { name: `1/${SPOT}`, exact: true }).click();
+      await expect(view.getByLabel("Cue stack", { exact: true })).toHaveText("Cue stack 1");
+      await back();
+      for (const [label, text] of [["Channel", `1/${SPOT}`], ["Fixture", "Mover"], ["Cue stack", "Cue stack 1"]]) await expect(view.getByLabel(label, { exact: true }), `the line ${label} of ${where}`).toHaveText(text);
+    },
+  },
+  {
+    view: "Show file",
+    layouts: ["Outputs"],
+    shows: (view) => ["New…", "Open…", "Save as…"].map((name) => buttonIn(view, name)),
+    why: "an empty path and a file that is not there are refused, a path keeps its space, and the refusal goes with Cancel",
+    async work({ view, where, back, refused }) {
+      await expect(view.getByRole("status")).toHaveText("Autosave on");
+      await buttonIn(view, "Open…").click();
+      const path = view.getByRole("textbox", { name: "Show file", exact: true });
+      await refused(() => buttonIn(view, "Open").click(), "Type the path");
+      // The operator corrects a path: the space at its end stays while the next word is not there.
+      await path.pressSequentially("/no/such x");
+      await path.press("Backspace");
+      await path.pressSequentially("folder/Club.bossylights");
+      await expect(path, `the path keeps its space: ${where}`).toHaveValue("/no/such folder/Club.bossylights");
+      await refused(() => buttonIn(view, "Open").click(), "The desk could not read the show file.");
+      await buttonIn(view, "Cancel").click();
+      await expect(view.getByRole("alert"), `the refusal goes with Cancel: ${where}`).toHaveCount(0);
+      await expect(buttonIn(view, "Open…")).toBeVisible();
+      await back();
+    },
+  },
+  {
+    view: "Attribute",
+    layouts: ["Programmer"],
+    shows: (view) => ATTRIBUTES.map((name) => view.getByRole("tab", { name, exact: true })),
+    why: "a press on Colour moves no attribute",
+    async work({ page, view, where }) {
+      const pick = async (name: string) => {
+        const tab = view.getByRole("tab", { name, exact: true });
+        await tab.click();
+        await expect(tab).toHaveAttribute("aria-selected", "true");
+      };
+      await expectStill(page, () => pick("Colour"), `a press on Colour: ${where}`);
+      await pick("Intensity");
+    },
+  },
+  {
+    view: "Fixture selection",
+    layouts: ["Programmer"],
+    shows: (view) => [view.getByRole("searchbox", { name: "Search", exact: true }), ...["Mover", "Haze", "UV wash", "Ball", "Strobe", "LED Matrix line 1", "LED Matrix line 2"].map((name) => buttonIn(view, name))],
+    why: "a search that finds nothing says so, a press on a fixture moves no control, and a refused palette shows over the fixtures and changes no DMX value, then the palette changes the colour of the Mover",
+    async work({ page, view, where, back, plays, refused, refuseNext }) {
+      const [search, mover, warm] = [view.getByRole("searchbox", { name: "Search", exact: true }), buttonIn(view, "Mover"), buttonIn(view, "Warm")];
+      await search.fill("no such name");
+      await expectSentence(view, "No name has this text.", "--mute", where);
+      await back();
+      await search.fill("");
+      await expect(view.getByText("No name has this text.")).toHaveCount(0);
+      await expectStill(page, () => selectFixture(mover), `a press on the Mover: ${where}`);
+      await search.fill("Warm");
+      refuseNext();
+      await refused(() => warm.click(), QUEUE_FULL);
+      await warm.click();
+      await plays(false, `the palette Warm changes the Mover: ${where}`);
+      await expect(view.getByRole("alert"), `the refusal goes with the next press: ${where}`).toHaveCount(0);
+      await search.fill("");
+      await releaseOf(page).click();
+    },
+  },
+  {
+    view: "Masters",
+    layouts: ["Show"],
+    shows: (view) => [buttonIn(view, "Add group master")],
+    why: "a refused Add group master and a refused fader show over the faders and change no DMX value, then the group master of Stage lowers the Mover, and Remove group master gives it back; with 6 group masters in the layout Show, a press at the right side of a fader moves this fader only",
+    async work({ page, view, engine, strip, where, plays, refused, refuseNext }) {
+      expect(await send(engine, { SetGroup: { name: "Stage", members: [{ Fixture: { fixture: 1 } }] } })).toBe("Accepted");
+      const fader = view.getByRole("slider", { name: "Group master of Stage" });
+      // A strip has the faders and no choice of a group (A 82).
+      if (strip) expect(await send(engine, { AddGroupMaster: { group: "Stage" } })).toBe("Accepted");
+      else {
+        const [stage, add] = [view.getByRole("radio", { name: "Stage", exact: true }), buttonIn(view, "Add group master")];
+        await stage.click();
+        await expect(stage).toHaveAttribute("aria-checked", "true");
+        refuseNext();
+        await refused(() => add.click(), QUEUE_FULL);
+        await expect(fader).toHaveCount(0);
+        await add.click();
+        await expect(view.getByRole("alert"), `the refusal goes with the next press: ${where}`).toHaveCount(0);
+      }
+      await expect(fader).toHaveAttribute("aria-valuenow", "100");
+      refuseNext();
+      await refused(() => fader.press("PageDown"), QUEUE_FULL);
+      await expect(fader).toHaveAttribute("aria-valuenow", "100");
+      await fader.press("PageDown");
+      await plays(false, `the group master of Stage lowers the Mover: ${where}`);
+      await expect(view.getByRole("alert"), `the refusal goes with the next press: ${where}`).toHaveCount(0);
+      await fader.press("End");
+      await plays(true, `the group master of Stage gives the Mover back: ${where}`);
+      if (strip) return;
+      await buttonIn(view, "Remove group master").click();
+      await againOf(view, "Group master of Stage").click();
+      await expect(fader).toHaveCount(0);
+
+      // With 6 group masters in the layout Show no fader lies over the next one: a drag at the right side of a fader lowers its group only.
+      await showLayout(page, "Show");
+      await addGroups(engine, GROUPS, GROUPS.map(({ name }) => name));
+      const faders = view.getByRole("slider");
+      await expect(faders).toHaveCount(GROUPS.length);
+      for (const { name, fixtures } of GROUPS) {
+        const own = view.getByRole("slider", { name: `Group master of ${name}`, exact: true });
+        await own.scrollIntoViewIfNeeded();
+        const { x, y, width } = (await own.boundingBox())!;
+        await page.mouse.move(x + width - 4, y + 8);
+        await page.mouse.down();
+        await page.mouse.move(x + width - 4, y + 28);
+        await page.mouse.up();
+        await expect(own, `a drag at the right side of the group master of ${name} moves it`).not.toHaveAttribute("aria-valuenow", "100");
+        await expect(view.locator('[role="slider"][aria-valuenow="100"]'), `a drag at the right side of the group master of ${name} moves no other group master`).toHaveCount(GROUPS.length - 1);
+        await plays(!fixtures.includes(1), `the group master of ${name} lowers its own fixtures only`);
+        await own.press("End");
+        await plays(true, `the group master of ${name} gives its fixtures back`);
+      }
+      for (const { name } of GROUPS) expect(await send(engine, { RemoveGroupMaster: { group: name } })).toBe("Accepted");
+      await expect(faders).toHaveCount(0);
+    },
+  },
+  {
+    view: "Outputs",
+    layouts: ["Outputs"],
+    shows: (view) => [
+      view.getByRole("radio", { name: "DDP", exact: true }),
+      ...["IP address", "First universe", "Number of universes"].map((name) => view.getByRole("textbox", { name, exact: true })),
+      ...["Add output", "Debug", "Remove output"].map((name) => buttonIn(view, name)),
+    ],
+    why: "a refused Add output and a refused Remove output show at one place over the view and change no DMX value, and Debug shows the DMX values and moves no control",
+    async work({ page, view, engine, network, where, back, plays, refused, refuseNext }) {
+      const { address } = await network.plug("Second");
+      // The desk finds the device and offers it in Output. It comes before the places are read.
+      await expect(view.getByRole("radio", { name: `DDP ${address}`, exact: true })).toHaveCount(1);
+      expect(await send(engine, { SetOutput: { output: OUTPUT + 1, kind: { Ddp: { address, color: "Rgbw" } }, universes: { first: 2, count: 1 }, rate: null } })).toBe("Accepted");
+      // The line of the second output is under the line of the first one: what comes with the first line must not move it.
+      const lines = page.getByTestId("outputs").getByRole("listitem");
+      await expect(lines).toHaveCount(2);
+      await view.getByRole("textbox", { name: "IP address", exact: true }).fill(address);
+      await view.getByRole("textbox", { name: "First universe", exact: true }).fill("3");
+      refuseNext();
+      await refused(() => buttonIn(view, "Add output").click(), QUEUE_FULL);
+      const place = await rectOf(view.getByRole("alert"));
+      await expect(lines).toHaveCount(2);
+      await buttonIn(lines.first(), "Remove output").click();
+      await expect(view.getByRole("alert"), `the refusal goes with the next press: ${where}`).toHaveCount(0);
+      refuseNext();
+      await lines.first().getByRole("button", { name: /^Press again to remove / }).click();
+      await expect(view.getByRole("alert"), `the refusal of Remove output: ${where}`).toHaveText(QUEUE_FULL);
+      expect(await rectOf(view.getByRole("alert")), `each refusal of the view shows at one place: ${where}`).toEqual(place);
+      await expect(lines).toHaveCount(2);
+      await plays(true, `a refused Remove output changes no DMX value: ${where}`);
+      const debug = buttonIn(lines.first(), "Debug");
+      const spot = view.getByTestId(`debug-${OUTPUT}`).locator(`[data-channel="1/${SPOT}"]`);
+      await expectStill(
+        page,
+        async () => {
+          await toggle(debug, true);
+          await expect(spot, `the DMX values of the output: ${where}`).toHaveAttribute("data-value", "255");
+        },
+        `a press on Debug: ${where}`,
+      );
+      await back();
+      await plays(true, `Debug changes no DMX value: ${where}`);
+      await toggle(debug, false);
+      await expect(spot).toHaveCount(0);
+    },
+  },
+  {
+    view: "Song list",
+    layouts: ["Song"],
+    shows: (view) => [buttonIn(view, "Add folder")],
+    why: "the 3 songs show with no scroll in the layout Song before a song is open, the opening of a song moves no control, Play, Pause, PERFORM and Jump show with no scroll in the layout Song, and one scroll reaches the songs and the decks",
+    async work({ page, view, engine, strip, where, back, plays }) {
+      const added = await fetch(`http://${engine}/test/add-folder`, { method: "POST", body: resolve(".music") });
+      expect(added.ok, `the engine adds the songs of .music: ${where}`).toBe(true);
+      // The name of the button of a song is its title and its length.
+      const songs = view.getByRole("button", { name: / \d+:\d\d$/ });
+      await expect(songs).toHaveCount(3);
+      if (!strip) {
+        await showLayout(page, "Song");
+        for (const song of await songs.all()) await expect(song, "a song shows with no scroll in the layout Song before a song is open").toBeInViewport({ ratio: 1 });
+        await back();
+      }
+      const titles = (await query(engine)).songs.map((song) => (song as unknown as { title: string }).title);
+      const open = page.getByLabel("Open song", { exact: true });
+      for (const at of [0, 1]) {
+        await expectStill(
+          page,
+          async () => {
+            await songs.nth(at).click();
+            await expect(open.getByText(titles[at], { exact: true })).toBeVisible();
+          },
+          `the opening of a song: ${where}`,
+        );
+        await back();
+        await plays(true, `the opening of a song changes no DMX value: ${where}`);
+      }
+      await showLayout(page, "Song");
+      for (const control of [...["Play", "Pause", "PERFORM"].map((name) => buttonIn(open, name)), open.getByRole("textbox", { name: "Jump", exact: true })]) {
+        await expect(control, "a control of the open song shows with no scroll in the layout Song").toBeInViewport({ ratio: 1 });
+      }
+      const period = await view.getByRole("spinbutton", { name: "Report period", exact: true }).elementHandle();
+      const one = await songs.first().evaluate((song, period) => {
+        const scrollerOf = (element: Element) => {
+          let part = element.parentElement;
+          while (part && !/auto|scroll/.test(getComputedStyle(part).overflowY)) part = part.parentElement;
+          return part;
+        };
+        return scrollerOf(song) === scrollerOf(period!);
+      }, period);
+      expect(one, "one scroll reaches the songs and the decks in the layout Song").toBe(true);
+      await back();
+    },
+  },
+  {
+    view: "Patch",
+    layouts: ["Patch"],
+    shows: (view) => [
+      view.getByRole("searchbox", { name: "Fixture type", exact: true }),
+      ...["Universe", "Address", "Name", "Quantity", "Columns", "Rows"].map((name) => view.getByRole("textbox", { name, exact: true })),
+      ...["Add fixture", "Move fixture", "Fixture options", "Remove fixture", "Add pixel panel"].map((name) => buttonIn(view, name)),
+      ...["RGB", "RGBW"].map((name) => view.getByRole("radio", { name, exact: true })),
+      view.getByRole("gridcell", { name: "1/192", exact: true }),
+    ],
+    why: "a search, a pick of a type and Fixture options show in the side and move no control, Add fixture comes after the types and the modes, a refused Add fixture changes no DMX value, and a lower Maximum intensity lowers the Mover",
+    async work({ page, view, where, back, plays, refused, refuseNext }) {
+      const side = slotOf(page, "Patch", "side");
+      const search = side.getByRole("searchbox", { name: "Fixture type", exact: true });
+      const [types, options] = [side.getByRole("listbox", { name: "Fixture types", exact: true }).getByRole("option"), side.getByRole("region", { name: "Options of Mover", exact: true })];
+      const [modes, open] = [side.getByRole("radiogroup", { name: "Mode", exact: true }), buttonIn(view, "Fixture options")];
+      await expectStill(
+        page,
+        async () => {
+          await search.fill("Analogue Dimmer");
+          await expect(types).toHaveCount(1);
+        },
+        `a search: ${where}`,
+      );
+      await back();
+      await expectStill(
+        page,
+        async () => {
+          await types.click();
+          await expect(types).toHaveAttribute("aria-selected", "true");
+          await expect(modes).toHaveCount(1);
+        },
+        `a pick of a type: ${where}`,
+      );
+      await back();
+      await view.getByRole("textbox", { name: "Universe", exact: true }).fill("1");
+      await view.getByRole("textbox", { name: "Address", exact: true }).fill("200");
+      refuseNext();
+      await refused(() => buttonIn(view, "Add fixture").click(), QUEUE_FULL);
+      // A strip has no room for the universe grid, so the operator selects the Mover in the layout Patch.
+      await showLayout(page, "Patch");
+      await search.fill("Cameo");
+      await expect(types).toHaveCount(3);
+      for (const type of await types.all()) await expect(type, "a type that the search found shows with no scroll in the layout Patch").toBeInViewport({ ratio: 1 });
+      await types.first().click();
+      await expect(modes.getByRole("radio")).toHaveCount(7);
+      for (const mode of await modes.getByRole("radio").all()) await expect(mode, "a mode of the picked type shows with no scroll in the layout Patch").toBeInViewport({ ratio: 1 });
+      const add = buttonIn(side, "Add fixture");
+      await expect(add, "Add fixture shows with no scroll beside the types and the modes in the layout Patch").toBeInViewport({ ratio: 1 });
+      expect(await modes.evaluate((choice, button) => Boolean(choice.compareDocumentPosition(button!) & Node.DOCUMENT_POSITION_FOLLOWING), await add.elementHandle()), "Add fixture comes after the modes").toBe(true);
+      const share = await view.evaluate((part) => part.querySelector('[role="grid"]')!.getBoundingClientRect().width / part.getBoundingClientRect().width);
+      expect(share, "the universe grid has 3 quarters of the width of its view or more, so a channel can be read and pressed as before").toBeGreaterThan(0.75);
+      await view.getByRole("gridcell", { name: `1/${SPOT}`, exact: true }).click();
+      await toggle(open, true);
+      await expect(options.getByRole("textbox", { name: "Name", exact: true }), "a press on Fixture options scrolls to the options, also under the types and the modes of a search").toBeInViewport({ ratio: 1 });
+      await toggle(open, false);
+      await back();
+      await expectStill(
+        page,
+        async () => {
+          await toggle(open, true);
+          await expect(options).toBeVisible();
+        },
+        `a press on Fixture options: ${where}`,
+      );
+      await back();
+      const exclude = buttonIn(options, "Exclude from Blackout");
+      refuseNext();
+      await refused(() => exclude.click(), QUEUE_FULL);
+      await expect(exclude).toHaveAttribute("aria-pressed", "false");
+      const most = options.getByRole("textbox", { name: "Maximum intensity", exact: true });
+      for (const percent of [50, 100]) {
+        await most.fill(String(percent));
+        await most.press("Enter");
+        await plays(percent === 100, `the Maximum intensity of the Mover is ${percent}: ${where}`);
+      }
+      await toggle(open, false);
+      await expect(options).toHaveCount(0);
+    },
+  },
+  {
+    view: "Programmer",
+    beside: "Fixture selection",
+    layouts: ["Programmer"],
+    shows: (view) => [
+      view.getByRole("slider", { name: "Intensity", exact: true }),
+      ...["Group name", "Fade"].map((name) => view.getByRole("textbox", { name, exact: true })),
+      ...["Store group", "Record", "Update", "Release"].map((name) => buttonIn(view, name)),
+      ...["Changed attributes", "Touched fixtures", "Full output"].map((name) => view.getByRole("radio", { name, exact: true })),
+    ],
+    why: "a press on a fixture, on a group and on a cell of its grid moves no control, a refused Store group changes no DMX value, and a lower Intensity lowers the Mover until Release",
+    async work({ page, view, engine, strip, where, back, plays, refused, refuseNext }) {
+      expect(await send(engine, { SetGroup: { name: "Stage", members: [{ Fixture: { fixture: 1 } }, { Fixture: { fixture: 2 } }] } })).toBe("Accepted");
+      const fixtures = VIEWS["Fixture selection"](page);
+      const [stage, grid, move] = [buttonIn(fixtures, "Stage"), view.getByRole("grid", { name: "Stage", exact: true }), buttonIn(view, "Move fixture")];
+      await expect(stage).toBeVisible();
+      await expectStill(page, () => selectFixture(buttonIn(fixtures, "Mover")), `a press on the Mover: ${where}`);
+      await back();
+      await expectStill(page, () => view.getByRole("textbox", { name: "Group name", exact: true }).fill("Front"), `the name of a new group: ${where}`);
+      refuseNext();
+      await refused(() => buttonIn(view, "Store group").click(), QUEUE_FULL);
+      await expect(buttonIn(fixtures, "Front")).toHaveCount(0);
+      const intensity = view.getByRole("slider", { name: "Intensity", exact: true });
+      await intensity.press("PageDown");
+      await plays(false, `the Intensity of the programmer lowers the Mover: ${where}`);
+      await buttonIn(view, "Release").click();
+      await plays(true, `Release gives the Mover back to Cue stack 1: ${where}`);
+      await expectStill(
+        page,
+        async () => {
+          await stage.click();
+          await expect(move).toBeVisible();
+        },
+        `a press on the group Stage: ${where}`,
+      );
+      await back();
+      // A strip has no room for the grid of the group.
+      if (strip) return expect(grid).toBeHidden();
+      await expectStill(
+        page,
+        async () => {
+          await grid.getByRole("gridcell", { name: "Column 1, row 1", exact: true }).click();
+          await expect(move.getByText("Select a free cell", { exact: true }).filter({ visible: true })).toHaveCount(1);
+        },
+        `a press on a cell of the group Stage: ${where}`,
+      );
+    },
+  },
+];
+
+/** The desk with an output, the palette Warm and Cue stack 1, which has the Mover at full and plays. `open` opens the page again, `plays` compares the bytes of the output with the bytes of Cue stack 1, and `refuseNext` makes the next command of the page get the refusal QueueFull. */
+async function playMover(page: Page, engine: string, network: Network) {
+  const refuseNext = await refusing(page, engine);
+  const open = async () => {
+    await page.goto(`/?engine=ws://${engine}/api`);
+    await expect(page.getByTestId("status")).toHaveText("connected");
+  };
+  await open();
+  const device = await network.plug("Strip");
+  expect(await send(engine, { SetOutput: { output: OUTPUT, kind: { Ddp: { address: device.address, color: "Rgbw" } }, universes: { first: 1, count: 1 }, rate: null } })).toBe("Accepted");
+  expect(await send(engine, { SetColourPalette: { name: "Warm", red: 65535, green: 32768, blue: 0 } })).toBe("Accepted");
+
+  // The operator records Cue stack 1 with the Mover at full. It plays: the output has 255 on the two dimmer channels of the Mover.
+  await showLayout(page, "Programmer");
+  const programmer = programmerOf(page);
+  await selectFixture(buttonIn(programmer, "Mover"));
+  await faderTo(programmer.getByRole("slider", { name: "Intensity" }), 100);
+  await buttonIn(programmer, "Record").click();
+  await showLayout(page, "Show");
+  await expect(VIEWS.Running(page).getByRole("listitem")).toHaveCount(1);
+  await afterEngine(() => levels(engine), { message: "Cue stack 1 plays" }).toEqual(levelsOf(FULL));
+  const bytes = async () => [...(await sent(engine, OUTPUT)).bytes];
+  const playing = await bytes();
+  const plays = async (same: boolean, message: string) => {
+    const check = afterEngine(bytes, { message });
+    await (same ? check : check.not).toEqual(playing);
+  };
+  return { open, plays, refuseNext };
+}
+
+// Each view has the same frame in a region: the head, the inset, the sentence when it has nothing to show, and the refusal over its content. With 1 row it is a strip: its controls and its refusal are in the row. `showLayout` and `back` read the layout, with the rules of UI-PARTS in `e2e/layout.ts`.
+// The controls that show with no scroll in a window of 1280 x 720 stay so.
+for (const { view: name, beside, layouts, shows, why, work } of PARTS_ROWS) {
+  test(`the view ${name} is built from the parts of the kit, in a region and in a strip: ${why}`, { tag: ["@UI-PARTS"] }, async ({ page, engine: ENGINE, network }) => {
+    const { open, plays, refuseNext } = await playMover(page, ENGINE, network);
+    const view = page.getByRole("region", { name, exact: true });
+    // The page loads again, so the Programmer does not show the line of the new cue stack.
+    await open();
+    for (const layout of layouts) {
+      await showLayout(page, layout);
+      for (const control of shows(view)) await expect(control, `a control of ${name} shows with no scroll in the layout ${layout}`).toBeInViewport({ ratio: 1 });
+    }
+
+    for (const rows of [4, 1]) {
+      const own = rows === 1 ? "Strip" : "Region";
+      const where = `${name} in a ${own.toLowerCase()}`;
+      const top: StoredLayout["regions"] = beside ? [{ view: name, at: [1, 1, 8, rows] }, { view: beside, at: [9, 1, 4, rows] }] : [{ view: name, at: [1, 1, 12, rows] }];
+      expect(await send(ENGINE, { StoreLayout: { name: own, columns: 12, rows: 8, regions: [...top, { view: "Execute", at: [1, rows + 1, 12, 8 - rows] }] } })).toBe("Accepted");
+      await open();
+      const back = async () => {
+        const button = barOf(page).getByRole("button", { name: own, exact: true });
+        if ((await button.getAttribute("aria-pressed")) !== "true") await toggle(button, true);
+        await checkLayout(page, where);
+      };
+      await back();
+      await expect(page.locator(`[data-view="${name}"] > .k-view`), `${where} is built from the parts of the kit`).toHaveCount(1);
+      const refused = async (press: () => Promise<void>, says: string) => {
+        await expectStill(
+          page,
+          async () => {
+            await press();
+            await expect(view.getByRole("alert"), `the refusal in ${where}`).toHaveText(says);
+          },
+          `a refused press: ${where}`,
+        );
+        await expectSentence(view, says, "--danger", where);
+        await back();
+        await plays(true, `a refused press changes no DMX value: ${where}`);
+      };
+      await work({ page, view, engine: ENGINE, network, strip: rows === 1, where, back, plays, refused, refuseNext });
+      await back();
+      await plays(true, `Cue stack 1 plays at the end: ${where}`);
+    }
+  });
+}
+
+/** A content of the region at the right edge. */
+type OptionsRow = {
+  /** The name in its head. */
+  content: string;
+  /** The presses that show it, and the press that closes it. */
+  opens: (page: Page) => Locator[];
+  closes: (page: Page) => Locator;
+  /** The controls of it that show in full with no scroll in a window of 1280 x 720. */
+  shows: (content: Locator) => Locator[];
+  /** A list of choices in it: a press on it scrolls to the choices. */
+  list?: RegExp;
+  /** The controls that show with no scroll in a low window too. */
+  stays?: (content: Locator) => Locator[];
+  /** A press that the desk refuses, and what it says. The engine refuses the press when its queue is full. */
+  refused?: { press: (content: Locator) => Promise<void>; says: string };
+};
+
+const executeTool = (name: string) => (page: Page) => buttonIn(VIEWS.Execute(page), name);
+const freeCell = (page: Page) => cellOf(page, 2, 1);
+const firstStack = (page: Page) => VIEWS.Execute(page).getByRole("button", { name: /^Cue stack 1\b/ });
+const learnOf = (page: Page) => buttonIn(toolsOf(page), "Learn");
+const radiosIn = (content: Locator, name: string) => content.getByRole("radiogroup", { name, exact: true });
+const textIn = (content: Locator, name: string) => content.getByRole("textbox", { name, exact: true });
+
+/** The groups of the show, and the groups with a group master: "Control in this cell" has a button for each one. */
+const OPTIONS_GROUPS = GROUPS.filter(({ name }) => name !== "Haze");
+const GROUP_MASTERS = ["Matrix", "Movers", "All"];
+
+/** The contents of the region at the right edge, one after the other in the layout Show. */
+const OPTIONS_ROWS: OptionsRow[] = [
+  {
+    content: "Options of Page 1",
+    opens: (page) => [executeTool("Page options")(page)],
+    closes: executeTool("Page options"),
+    shows: (content) => [textIn(content, "Name"), ...["Fewer columns", "More columns", "Fewer rows", "More rows"].map((step) => buttonIn(content, `${step} of Page 1`)), buttonIn(content, "Remove page")],
+    refused: { press: (content) => buttonIn(content, "More columns of Page 1").click(), says: QUEUE_FULL },
+  },
+  {
+    content: "Tempo",
+    opens: (page) => [tempoOf(page)],
+    closes: tempoOf,
+    shows: (content) => [
+      ...["Tempo", "Beat offset"].map((name) => content.getByRole("spinbutton", { name, exact: true })),
+      ...["Tempo source", "BPM range"].map((name) => radiosIn(content, name)),
+      ...["Tap", "Start on audio beats"].map((name) => buttonIn(content, name)),
+      content.getByRole("combobox", { name: /^Audio input\b/ }),
+    ],
+    refused: { press: (content) => buttonIn(content, "Start on audio beats").click(), says: QUEUE_FULL },
+  },
+  {
+    content: "Control in this cell",
+    opens: (page) => [freeCell(page)],
+    closes: freeCell,
+    shows: (content) => ["Tap tempo", ...GROUP_MASTERS.map((name) => `Group master of ${name}`), ...OPTIONS_GROUPS.map(({ name }) => `XY pad of ${name}`), ...["Matrix", "Movers", "Washes and UV"].map((name) => `Colour palettes of ${name}`)].map((name) => buttonIn(content, name)),
+  },
+  {
+    content: "Used by Cue stack 1",
+    opens: (page) => [executeTool("Used by")(page), firstStack(page)],
+    closes: executeTool("Used by"),
+    shows: () => [],
+  },
+  {
+    content: "Options of a new cue stack",
+    opens: (page) => [executeTool("Cue stack options")(page)],
+    closes: executeTool("Cue stack options"),
+    shows: (content) => [textIn(content, "Default Fade out")],
+  },
+  {
+    content: "Options of Cue stack 1",
+    opens: (page) => [executeTool("Cue stack options")(page), firstStack(page)],
+    closes: executeTool("Cue stack options"),
+    shows: (content) => [
+      ...["Name", "Columns", "Rows"].map((name) => textIn(content, name)),
+      ...["Priority level", "Press", "Held press", "Start", "Playback"].map((name) => radiosIn(content, name)),
+      content.getByRole("combobox", { name: /^Colour\b/ }),
+    ],
+    list: /^Colour\b/,
+    stays: (content) => [buttonIn(content, "Record Cue 2")],
+    refused: { press: (content) => radiosIn(content, "Priority level").getByRole("radio", { name: "High", exact: true }).click(), says: QUEUE_FULL },
+  },
+  {
+    content: "Layout options",
+    opens: (page) => [arrangeOf(page)],
+    closes: arrangeOf,
+    shows: (content) => [
+      ...["Fewer columns", "More columns", "Fewer rows", "More rows"].map((step) => buttonIn(content, `${step} of the layout`)),
+      textIn(content, "Rename"),
+      ...["Reset layout", "Remove layout"].map((name) => buttonIn(content, name)),
+    ],
+    refused: { press: (content) => buttonIn(content, "Fewer columns of the layout").click(), says: LAST_COLUMN },
+  },
+  { content: "Learn", opens: (page) => [learnOf(page)], closes: learnOf, shows: () => [] },
+];
+
+// Each content of the region at the right edge is a view: its head and its foot stay while its body scrolls, and a refused press moves no control. `checkLayout` checks that the body is the one part that scrolls. The output does not change.
+test("each content of the region at the right edge has a head that stays and one part that scrolls, and a refused press in it moves no control and changes no DMX value", { tag: ["@UI-PARTS"] }, async ({ page, engine: ENGINE, network }) => {
+  const { plays, refuseNext } = await playMover(page, ENGINE, network);
+  await addGroups(ENGINE, OPTIONS_GROUPS, GROUP_MASTERS);
+  const edge = edgeOf(page);
+  const size = page.viewportSize()!;
+  for (const { content: name, opens, closes, shows, list, stays, refused } of OPTIONS_ROWS) {
+    await test.step(name, async () => {
+      for (const press of opens(page)) await press.click();
+      const content = edge.locator(".k-view").filter({ has: page.getByRole("heading", { name, exact: true }) });
+      const head = content.getByRole("heading", { name, exact: true });
+      await expect(head, `the head of ${name}`).toBeInViewport({ ratio: 1 });
+      for (const control of shows(content)) await expect(control, `a control of ${name} shows with no scroll`).toBeInViewport({ ratio: 1 });
+      await checkLayout(page, name);
+      if (refused) {
+        const says = page.getByRole("alert").filter({ hasText: refused.says });
+        if (refused.says === QUEUE_FULL) refuseNext();
+        await expectStill(
+          page,
+          async () => {
+            await refused.press(content);
+            await expect(says).toHaveCount(1);
+          },
+          `a refused press in ${name}`,
+        );
+        await expect(says, `the refusal of ${name}`).toBeInViewport({ ratio: 1 });
+        await checkLayout(page, `${name} with a refusal`);
+      }
+      if (list) {
+        const opener = content.getByRole("combobox", { name: list });
+        await opener.click();
+        await expect(content.getByRole("listbox"), `a press on a list of ${name} scrolls to its choices`).toBeInViewport({ ratio: 1 });
+        await opener.press("Escape");
+        await expect(content.getByRole("listbox")).toHaveCount(0);
+      }
+
+      // The operator scrolls to the last control in a low window: the head stays at its place.
+      await page.setViewportSize({ width: size.width, height: 480 });
+      const place = await rectOf(head);
+      for (const control of stays?.(content) ?? []) await expect(control, `a control of ${name} shows with no scroll in a low window`).toBeInViewport({ ratio: 1 });
+      const controls = content.locator(".k-view-body").locator("button, input");
+      if ((await controls.count()) > 0) {
+        await controls.last().scrollIntoViewIfNeeded();
+        await expect(controls.last(), `the last control of ${name} after a scroll`).toBeInViewport({ ratio: 1 });
+      }
+      await expect(head, `the head of ${name} after a scroll`).toBeInViewport({ ratio: 1 });
+      expect(await rectOf(head), `the head of ${name} stays while the body scrolls`).toEqual(place);
+      await page.setViewportSize(size);
+      await closes(page).click();
+      await expect(edge, `${name} is closed`).toBeHidden();
+      await expect(page.getByRole("alert"), `a refusal goes when ${name} closes`).toHaveCount(0);
+    });
+  }
+  await plays(true, "the options changed no DMX value");
+});

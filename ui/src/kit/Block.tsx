@@ -1,5 +1,6 @@
 import { createUniqueId, Show } from "solid-js";
 import { lineUnder, offSays, unbroken, type Colour, type Pressable, type Standing } from "./common.ts";
+import { inDesk } from "./desk.ts";
 import { dragHandlers } from "./dragging.ts";
 
 const ARROWS: Record<string, readonly [number, number]> = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] };
@@ -34,7 +35,8 @@ export interface BlockProps extends Pressable {
 }
 
 /** A thing placed in time or on a grid. It is arranged: dragged, nudged, resized. Nothing is sent before it is dropped. */
-export function Block(props: BlockProps) {
+export function Block(given: BlockProps) {
+  const props = inDesk(given);
   const reason = createUniqueId();
   const off = () => props.off !== undefined;
   const drag = dragHandlers(() => ({

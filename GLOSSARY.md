@@ -140,7 +140,7 @@ Product terms only. A term is here when the operator sees it in the UI. Each ter
 | Needed | In the view Engine, a part without which a light of the show does not follow the desk: each output. | none |
 | Needs of the show | In the view Engine, the list of the outputs and the inputs that the show uses, each with Needed or Optional, and "not connected" while it is gone. | none |
 | New | The button in Show file that starts an empty show in a new file. The desk keeps the previous file. | New |
-| New cue stack | The line beside Record that shows the cue stack that Record made: its name, its page and its place in Execute, and the button Stop. The line goes when the programmer holds a value again. | none |
+| New cue stack | The line under the Record option that shows the cue stack that Record made: its name, its page and its place in Execute, and the button Stop. The line goes when the programmer holds a value again. | none |
 | Next cue | The cue that Go starts next in a cue stack with cue timing. Execute shows it beside the Active cue. After the last cue it is Cue 1. | Next cue |
 | No beat | The text beside the Tempo source while VirtualDJ or Audio is selected and sends no beat, or no beat for more than 2 seconds. The beat goes on at the last tempo. | none |
 | No hit in this song | The setting of This song for a hit: no hit plays at the start of these phases. | none |

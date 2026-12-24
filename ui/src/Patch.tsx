@@ -2,13 +2,12 @@ import { createMemo, createSignal, For, Show, type Accessor, type Signal } from 
 import type { Engine } from "./engine";
 import type { Cell, ChannelFunction, ChannelNumbers, Color, Command, Degrees, DimmerCurve, FixtureOptions, Limits, Match, ModeChannels, Patched, ProjectOutput, Reply } from "./engine-api";
 import { CHANNELS, flat, sentChannels, type Picture } from "./picture";
-import { commandError, SecondPress, Unread } from "./PlaybackControls";
+import { commandError } from "./PlaybackControls";
 import { createControls, createReply, travelOf } from "./fixture-controls";
 import { valueFault } from "./Channels";
 import { CUE_FULL, sizeFault, usedBy, usesText } from "./Programmer";
 import { fixturesOf } from "./selection";
-import { Button, Field, named, offWith, Picker } from "./kit/index";
-import { ENGINE_GONE } from "./kit/situations";
+import { Button, Confirm, Field, Found, List, ListRow, named, offWith, Picker, Row, Stack, View } from "./kit/index";
 
 /** Why a text is not a universe number. */
 export const universeFault = (text: string): string | undefined => (/^[1-9]\d*$/.test(text.trim()) ? undefined : "Type a universe number from 1");
@@ -236,11 +235,11 @@ function createModes(engine: Engine, type: Accessor<FixtureType | undefined>): A
 }
 
 /**
- * The options of one fixture, with its name and its address as the title. A change goes to the engine at once. `refused` gets the reason when the engine refuses it, else an empty text, and `refusal` is that reason.
- * A press on a mode of its fixture type changes its mode (A 227). The first press on "Change fixture type" shows `type`, the type and the mode that are selected in the library, and the attributes that it takes no value of. The second press changes the fixture to it (A 228). A refusal from before stays until the second press, so that the first press moves no control.
+ * The options of one fixture, with its name and its address as the title. A change goes to the engine at once. `refused` gets the reason when the engine refuses it, else an empty text.
+ * A press on a mode of its fixture type changes its mode (A 227). The first press on "Change fixture type" shows `type`, the type and the mode that are selected in the library, and the attributes that it takes no value of. The second press changes the fixture to it (A 228).
  * The home value of each channel is its value at rest. A fixture with pan and tilt also has their limits in degrees.
  */
-function Options(props: { engine: Engine; fixture: Patched; type: (FixtureType & { mode: string }) | undefined; refusal: string; refused: (reason: string) => void }) {
+function Options(props: { engine: Engine; fixture: Patched; type: (FixtureType & { mode: string }) | undefined; refused: (reason: string) => void }) {
   const controls = createControls(props.engine, () => props.fixture);
   /** No reply from before: a home value goes to a channel by its number, and another mode can have another channel there. */
   const reply = () => (controls.loading ? undefined : controls());
@@ -274,41 +273,43 @@ function Options(props: { engine: Engine; fixture: Patched; type: (FixtureType &
   const set = (change: Partial<FixtureOptions>) => void send({ SetOptions: { fixture: props.fixture.fixture, options: { ...props.fixture.options, ...change } } });
   const setHome = (channel: number, value: number) => set({ home: [...props.fixture.options.home.filter((each) => each.channel !== channel), { channel, value }] });
   return (
-    <section class="patch-options" aria-label={`Options of ${props.fixture.name}`}>
-      <p class="patch-title">{`${props.fixture.name}, ${props.fixture.universe}/${props.fixture.address}`}</p>
-      <div class="patch-at">
+    <Stack label={`Options of ${props.fixture.name}`} title={`${props.fixture.name}, ${props.fixture.universe}/${props.fixture.address}`} opens>
+      <Row>
         <Field kind="text" label="Name" value={props.fixture.name} saves="enter or leave" refuse={nameFault} onText={(name) => void send({ Rename: { fixture: props.fixture.fixture, name } })} />
         <Picker kind="cards" label="Mode" options={choices()} picked={props.fixture.mode} {...offWith(modes()?.length === 0 ? "This fixture type is not in the library" : undefined)} onPick={setMode} />
-      </div>
-      <SecondPress label="Change fixture type" again={props.type ? `Press again to change ${props.fixture.name} to ${typeName(props.type)}` : undefined} says={lost().length > 0 ? `It has no ${lost().join(", ")}` : undefined} off={props.type ? undefined : "Select a fixture type"} onPress={() => props.type && change(props.type, newModes())} />
-      <Show when={props.refusal}>{(refusal) => <p class="refusal" role="alert">{refusal()}</p>}</Show>
-      <div class="patch-at">
+      </Row>
+      <Confirm label="Change fixture type" again={props.type ? `Press again to change ${props.fixture.name} to ${typeName(props.type)}` : undefined} says={lost().length > 0 ? `It has no ${lost().join(", ")}` : undefined} off={props.type ? undefined : "Select a fixture type"} onPress={() => props.type && change(props.type, newModes())} />
+      <Row>
         <Button kind="toggle" label="Exclude from Grand Master" state={props.fixture.options.exclude_grand_master ? "on" : "off"} onPress={() => set({ exclude_grand_master: !props.fixture.options.exclude_grand_master })} />
         <Button kind="toggle" label="Exclude from Blackout" state={props.fixture.options.exclude_blackout ? "on" : "off"} onPress={() => set({ exclude_blackout: !props.fixture.options.exclude_blackout })} />
+      </Row>
+      <Row>
+        <Picker kind="segments" label="Dimmer curve" options={named(Object.values(CURVES))} picked={CURVES[props.fixture.options.dimmer_curve]} onPick={(name) => set({ dimmer_curve: name === CURVES.SquareLaw ? "SquareLaw" : "Linear" })} />
+        <Field kind="text" label="Maximum intensity" value={String(props.fixture.options.maximum_intensity)} saves="enter or leave" refuse={(typed) => rangeFault(typed, 0, 100)} onText={(typed) => set({ maximum_intensity: Number(typed) })} />
+      </Row>
+      <Show when={travelOf(reply())}>
+        {(travel) => (
+          <For each={["pan", "tilt"] as const}>
+            {(axis) => {
+              const limits = () => limitsOf(props.fixture, axis, travel());
+              return (
+                <Row>
+                  <Field kind="text" label={`Minimum ${axis}`} value={String(limits().min)} saves="enter or leave" refuse={(typed) => rangeFault(typed, 0, limits().max)} onText={(typed) => set({ [axis]: { ...limits(), min: Number(typed) } })} />
+                  <Field kind="text" label={`Maximum ${axis}`} value={String(limits().max)} saves="enter or leave" refuse={(typed) => rangeFault(typed, limits().min, travel()[axis])} onText={(typed) => set({ [axis]: { ...limits(), max: Number(typed) } })} />
+                </Row>
+              );
+            }}
+          </For>
+        )}
+      </Show>
+      <Row>
         <For each={restsOf(reply())}>
           {(rest) => (
             <Field kind="text" label={`Home value of ${rest.name}`} value={String(homeOf(props.fixture, rest))} saves="enter or leave" refuse={valueFault} onText={(typed) => setHome(rest.channel, Number(typed))} />
           )}
         </For>
-        <Picker kind="segments" label="Dimmer curve" options={named(Object.values(CURVES))} picked={CURVES[props.fixture.options.dimmer_curve]} onPick={(name) => set({ dimmer_curve: name === CURVES.SquareLaw ? "SquareLaw" : "Linear" })} />
-        <Field kind="text" label="Maximum intensity" value={String(props.fixture.options.maximum_intensity)} saves="enter or leave" refuse={(typed) => rangeFault(typed, 0, 100)} onText={(typed) => set({ maximum_intensity: Number(typed) })} />
-        <Show when={travelOf(reply())}>
-          {(travel) => (
-            <For each={["pan", "tilt"] as const}>
-              {(axis) => {
-                const limits = () => limitsOf(props.fixture, axis, travel());
-                return (
-                  <>
-                    <Field kind="text" label={`Minimum ${axis}`} value={String(limits().min)} saves="enter or leave" refuse={(typed) => rangeFault(typed, 0, limits().max)} onText={(typed) => set({ [axis]: { ...limits(), min: Number(typed) } })} />
-                    <Field kind="text" label={`Maximum ${axis}`} value={String(limits().max)} saves="enter or leave" refuse={(typed) => rangeFault(typed, limits().min, travel()[axis])} onText={(typed) => set({ [axis]: { ...limits(), max: Number(typed) } })} />
-                  </>
-                );
-              }}
-            </For>
-          )}
-        </Show>
-      </div>
-    </section>
+      </Row>
+    </Stack>
   );
 }
 
@@ -318,8 +319,9 @@ function Options(props: { engine: Engine; fixture: Patched; type: (FixtureType &
  * A press on a cell of the grid selects its channel, and sets the Universe and Address fields to it. The grid and the Why view show the selected channel. The desk holds the selected channel, so the Why view has it in each layout that shows it (A 105).
  * The Universe and Address fields only hold the target of "Add fixture", "Move fixture" and "Add pixel panel". Typing in them does not select a channel. After a press that adds fixtures they hold the next free place.
  * A press on a cell of a fixture also selects that fixture. "Move fixture" moves it to the universe and address of the fields. The first press on "Remove fixture" shows the name of the fixture and the number of its cues on the button, and the second press removes it. A press on another place cancels it.
- * "Remove fixture" has its own line, so its longer text moves no control and the second press at the same place lands on it.
- * "Fixture options" opens the options of the selected fixture, and a second press closes them. While they are open, they follow the selection. They are below the universe grid, so the grid stays at its place when the options of another fixture show. They take the type and the mode that are selected in the library for "Change fixture type".
+ * "Remove fixture" is the last button of its line, so its longer text moves no control and the second press at the same place lands on it.
+ * The side of the view has what the operator picks from: the fixture types that the search finds, the modes of the selected type, and the options of a fixture. So a search, a pick and an option move no control of the patch.
+ * "Fixture options" opens the options of the selected fixture, and a second press closes them. While they are open, they follow the selection. They take the type and the mode that are selected in the library for "Change fixture type".
  * "Name" and "Quantity" are for "Add fixture" and "Add pixel panel": one press adds that number of fixtures one after the other, with a number after the name when it is more than one. With no name, a fixture gets the model of its fixture type as its name (A 3). The options of a fixture change its name. The list shows each patched fixture.
  * "Add pixel panel" adds a pixel panel at the Universe and Address fields. "Columns" and "Rows" set its size (A 14), and "Pixels" sets RGB or RGBW.
  */
@@ -335,10 +337,8 @@ export function Patch(props: { engine: Engine; channel: Signal<ChannelNumbers | 
   const [columns, setColumns] = createSignal("");
   const [rows, setRows] = createSignal("");
   const [colour, setColour] = createSignal<Color>("Rgb");
-  /** Why the desk refused the last press, beside the controls of that press: `fixture` is the fixture when the press was in its options. */
-  const [refusal, setRefusal] = createSignal<{ text: string; fixture: number | undefined }>({ text: "", fixture: undefined });
-  const setReason = (why: string) => setRefusal({ text: why, fixture: undefined });
-  const reasonOf = (fixture?: number) => (refusal().fixture === fixture ? refusal().text : "");
+  /** Why the desk refused the last press. */
+  const [reason, setReason] = createSignal("");
   const [channel, setChannel] = props.channel;
   const patch = () => props.engine.picture()?.patch ?? [];
   const [chosen, setChosen] = createSignal<number>();
@@ -355,6 +355,7 @@ export function Patch(props: { engine: Engine; channel: Signal<ChannelNumbers | 
     setAddress(String(at.address));
   };
   const select = (at: ChannelNumbers) => {
+    setReason("");
     setChannel(at);
     aim(at);
   };
@@ -426,67 +427,57 @@ export function Patch(props: { engine: Engine; channel: Signal<ChannelNumbers | 
     setChosen(undefined);
     setOpened(false);
   };
-  let view: HTMLElement | undefined;
   const open = () => {
     if (options()) return setOpened(false);
     if (!selected()) return setReason("Select a fixture on the universe grid");
     setReason("");
     setOpened(true);
-    // The options are below the grid, often out of the view: the press shows their name, mode and type.
-    view?.querySelector(".patch-options [data-asks]")?.scrollIntoView({ block: "nearest" });
   };
+  const Choosers = () => (
+    <>
+      <Row>
+        <Field kind="search" label="Fixture type" value={text()} onText={find} />
+        <Found label="Fixture types" names={found().map(typeName)} picked={picked()} onPick={(at) => pick(found()[at])} />
+        {/* The modes have their place also with no type, so the first pick moves nothing. */}
+        <Stack>
+          <Show when={type()}>
+            {(match) => <Picker kind="cards" label="Mode" options={match().modes.map((m) => ({ name: m.name, sub: channelCount(m.channels) }))} picked={mode()} onPick={setMode} />}
+          </Show>
+        </Stack>
+        <Button label="Add fixture" onPress={() => void add()} />
+      </Row>
+      <For each={options() ? [chosen()] : []}>
+        {() => <Show when={options()}>{(fixture) => <Options engine={props.engine} fixture={fixture()} type={pickedType()} refused={setReason} />}</Show>}
+      </For>
+    </>
+  );
   return (
-    <section ref={(section) => (view = section)} aria-label="Patch" class="patch">
-      <Field kind="search" label="Fixture type" value={text()} onText={find} />
-      <Show when={found().length > 0}>
-        <div class="patch-types" role="listbox" aria-label="Fixture types">
-          <For each={found()}>
-            {(match) => (
-              <button type="button" class="k-list-opt" role="option" aria-selected={typeName(match) === picked()} onClick={() => pick(match)}>
-                <span class="k-label">{typeName(match)}</span>
-              </button>
-            )}
-          </For>
-        </div>
-      </Show>
-      <Show when={type()}>
-        {(match) => <Picker kind="cards" label="Mode" options={match().modes.map((m) => ({ name: m.name, sub: channelCount(m.channels) }))} picked={mode()} onPick={setMode} />}
-      </Show>
-      <div class="patch-at">
+    <View name="Patch" wide refused={reason()} side={<Choosers />}>
+      <Row>
         <Field kind="text" label="Universe" value={universe()} placeholder="1" saves="each letter" refuse={universeFault} onText={(typed) => setUniverse(typed.trim())} />
         <Field kind="text" label="Address" value={address()} placeholder="1" saves="enter or leave" refuse={addressFault} onText={(typed) => setAddress(typed.trim())} />
         <Field kind="text" label="Name" value={name()} placeholder={type()?.model} saves="enter or leave" clears refuse={nameFault} onText={setName} />
         <Field kind="text" label="Quantity" value={quantity()} saves="enter or leave" refuse={sizeFault} onText={setQuantity} />
-        <Button label="Add fixture" {...offWith(props.engine.ready() ? undefined : ENGINE_GONE)} onPress={() => void add()} />
-        <Button label="Move fixture" {...offWith(props.engine.ready() ? undefined : ENGINE_GONE)} onPress={() => void move()} />
-        <Button kind="toggle" label="Fixture options" state={options() ? "on" : "off"} {...offWith(props.engine.ready() ? undefined : ENGINE_GONE)} onPress={open} />
-      </div>
-      <SecondPress colour="danger" label="Remove fixture" again={selected() ? `Press again to remove ${selected()?.name}` : undefined} says={usesOfSelected()} off={props.engine.ready() ? undefined : ENGINE_GONE} onAsk={() => setReason("")} onPress={() => void remove()} />
-      <div class="patch-at">
+      </Row>
+      <Row>
+        <Button label="Move fixture" onPress={() => void move()} />
+        <Button kind="toggle" label="Fixture options" state={options() ? "on" : "off"} onPress={open} />
+        <Confirm colour="danger" label="Remove fixture" again={selected() ? `Press again to remove ${selected()?.name}` : undefined} says={usesOfSelected()} onAsk={() => setReason("")} onPress={() => void remove()} />
+      </Row>
+      <Row>
         <Field kind="text" label="Columns" value={columns()} placeholder="1" saves="enter or leave" refuse={sizeFault} onText={(typed) => setColumns(typed.trim())} />
         <Field kind="text" label="Rows" value={rows()} placeholder="1" saves="enter or leave" refuse={sizeFault} onText={(typed) => setRows(typed.trim())} />
         <Pixels order={["Rgb", "Rgbw"]} colour={colour()} onPick={setColour} />
-        <Button label="Add pixel panel" {...offWith(props.engine.ready() ? undefined : ENGINE_GONE)} onPress={() => void addPanel()} />
-      </div>
-      <Show when={reasonOf()}>{(refusal) => <p class="refusal" role="alert">{refusal()}</p>}</Show>
-      <UniverseGrid universe={shown()} patch={patch()} selected={selectedHere()} chosen={chosen()} onSelect={select} onChoose={setChosen} />
-      <For each={options() ? [chosen()] : []}>
-        {(its) => (
-          <Show when={options()}>
-            {(fixture) => <Options engine={props.engine} fixture={fixture()} type={pickedType()} refusal={reasonOf(its)} refused={(why) => setRefusal({ text: why, fixture: its })} />}
-          </Show>
-        )}
-      </For>
-      <ul class="patch-list">
+        <Button label="Add pixel panel" onPress={() => void addPanel()} />
+      </Row>
+      <Stack tall>
+        <UniverseGrid universe={shown()} patch={patch()} selected={selectedHere()} chosen={chosen()} onSelect={select} onChoose={setChosen} />
+      </Stack>
+      <List label="Fixtures" empty="The show has no fixture.">
         <For each={patch()}>
-          {(fixture) => (
-            <li class="label">
-              {`${fixture.fixture}: ${fixture.name}, ${fixture.maker} ${fixture.model}, ${fixture.mode}, ${fixture.universe}/${fixture.address}`}
-            </li>
-          )}
+          {(fixture) => <ListRow name={`${fixture.fixture}: ${fixture.name}, ${fixture.maker} ${fixture.model}, ${fixture.mode}, ${fixture.universe}/${fixture.address}`} />}
         </For>
-      </ul>
-      <Unread engine={props.engine} place="Patch" />
-    </section>
+      </List>
+    </View>
   );
 }

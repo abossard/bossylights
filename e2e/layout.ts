@@ -4,7 +4,7 @@
 import { expect, type Locator, type Page } from "@playwright/test";
 import { framePeriod } from "./api";
 import type { Clock } from "./engine";
-import { afterTransitions, settled } from "./settled";
+import { afterTransitions, fitted, settled } from "./settled";
 
 /** The layouts of the desk, in the order of their buttons in the bar. */
 export const LAYOUTS = ["Show", "Programmer", "Patch", "Outputs", "Stage"] as const;
@@ -41,8 +41,10 @@ const FIELDS = 'select, input:not([type="hidden"], [type="range"], [type="checkb
  * - each control in the bar and the line under it is in the window and not covered;
  * - the parts of the bar, Blackout, the layout buttons, Release and the Grand Master, are in one row. The bar is as high as its tallest part, and the layout buttons are on 2 lines at most. So the bar takes little room from the views (BAR-ROW);
  * - each control in a view can be reached in its region with a scroll, and no view overflows to the side. While Arrange is on, a cover on each view takes the press on purpose, so the check presses the cover and not the controls under it;
- * - each group master fader in Masters shows in full in the region of its view, and so does each control and each text of a strip, a view with 1 row, in Masters, Running and Execute, with no scroll (REGION-FIT);
- * - the region at the right edge, with the options of the tool that is on, is in the window, covers no view and no bar, and each control in it is reached as a control in a view is (ARRANGE-READ);
+ * - each group master fader in Masters shows in full in the region of its view, and so does each control and each text of a strip, a view with 1 row, in Masters, Running and Execute, with no scroll (REGION-FIT). In each other strip that is built from the parts of the kit, they are in full in the height of the row (UI-PARTS);
+ * - each head of a view has the same height, and the first item in each slot of a view has the same inset. A canvas has no inset. Each set of choices shows its name (UI-PARTS);
+ * - the region at the right edge, with the options of the tool that is on, is in the window, covers no view and no bar, and each control in it is reached as a control in a view is (ARRANGE-READ). Each content of it is a view: its head shows, and its body is the one part that scrolls (UI-PARTS);
+ * - each part of a view is a part of the kit, so no view has a layout rule of its own. A canvas and a drawing have classes of their own (UI-PARTS);
  * - each free cell, while Arrange is on, is in the window and not covered, so a press on it takes it (ARRANGE-READ);
  * - each text shows in full. A hidden text is not read. A text that ends with an ellipsis on purpose is not cut to its side. The name that the desk gives to a cue stack, for example "Cue stack 1", and the value of a fader in Execute never end with an ellipsis (STACK-LABEL-FIT). A note that the operator types does;
  * - each text on a control, on or off, can be read: its colour has a contrast of 4.5 to 1 with its ground (WCAG 2.2, 1.4.3), also on a filled control (UI-BASE) and on the colour of a cue stack (STACK-COLOUR). So can each text in the cell of a fader in Execute, also when Cue stack options or Move select the cell (STACK-LABEL-FIT);
@@ -202,7 +204,9 @@ const faultsOf = (page: Page): Promise<string[]> =>
     // A view, and the region at the right edge: no part of it overflows to the side, and a scroll in its region reaches each control.
     for (const pane of [...panes, ...edges]) {
       const view = edges.includes(pane) ? EDGE : nameOf(pane);
-      for (const part of [pane, ...pane.children]) {
+      const strip = pane.getAttribute("data-size") === "strip";
+      // A strip that is built from the parts of the kit scrolls to the side on purpose.
+      for (const part of [pane, ...pane.children, ...(strip ? [] : pane.querySelectorAll(":scope .k-view > :is(.k-view-body, .k-view-side)"))]) {
         const style = getComputedStyle(part);
         if ((style.overflowX === "auto" || style.overflowX === "scroll") && part.scrollWidth > part.clientWidth + SLACK) faults.push(`${view} overflows to the side`);
       }
@@ -238,11 +242,14 @@ const faultsOf = (page: Page): Promise<string[]> =>
       }
     }
 
-    // A group master fader in Masters shows in full in the region of its view. So does each control and each text of a strip in Masters, Running and Execute, with no scroll (REGION-FIT, A 82). Programmer, Patch and Outputs scroll on purpose.
+    // A group master fader in Masters shows in full in the region of its view. So does each control and each text of a strip in Masters, Running and Execute, with no scroll (REGION-FIT, A 82).
+    // Each control and each text of another strip that is built from the parts of the kit, also its refusal, is in full in the height of its row, and a scroll to the side reaches it (UI-PARTS).
     // A scroll that an earlier press made does not count: each part that scrolls is at its start when the box is read.
-    for (const pane of panes.filter((each) => ["Masters", "Running", "Execute"].includes(each.getAttribute("data-view") ?? ""))) {
+    for (const pane of panes) {
       const view = nameOf(pane);
-      const region = boxOf(pane);
+      const whole = ["Masters", "Running", "Execute"].includes(pane.getAttribute("data-view") ?? "");
+      if (!whole && !pane.querySelector(":scope > .k-view")) continue;
+      const region = whole ? boxOf(pane) : { ...boxOf(pane), left: Number.NEGATIVE_INFINITY, right: Number.POSITIVE_INFINITY };
       const atStart = (element: Element): Box => {
         const scrollers: Array<readonly [Element, number, number]> = [];
         for (let parent = element.parentElement; parent && parent !== pane.parentElement; parent = parent.parentElement) {
@@ -274,6 +281,58 @@ const faultsOf = (page: Page): Promise<string[]> =>
         if (at.right - at.left <= SLACK || at.bottom - at.top <= SLACK) continue;
         const words = [...element.childNodes].some((node) => node.nodeType === Node.TEXT_NODE && (node.textContent ?? "").trim() !== "");
         if ((element.matches(controls) || words) && !inside(atStart(element), region)) faults.push(`${nameOf(element)} in ${view} is not in full in its strip`);
+      }
+    }
+
+    // Each view has the same frame: its head is as high as each other head, and the first item of each of its slots has the same inset. A canvas has no inset, and a strip has no head and no inset (UI-PARTS).
+    const [headHeight, inset] = ["--head", "--sp-2"].map((name) => parseFloat(token(name)));
+    for (const pane of [...panes, ...edges]) {
+      const view = edges.includes(pane) ? EDGE : nameOf(pane);
+      for (const head of pane.querySelectorAll(".k-view-head")) {
+        const { top, bottom } = boxOf(head);
+        if (head.checkVisibility() && Math.abs(bottom - top - headHeight) > SLACK) faults.push(`The head of ${view} is ${Math.round(bottom - top)}px high, and each head is ${headHeight}px high`);
+      }
+      if (pane.getAttribute("data-size") === "strip") continue;
+      for (const slot of pane.querySelectorAll(".k-view:not([data-canvas]) > :is(.k-view-tools, .k-view-body, .k-view-side, .k-view-foot)")) {
+        const first = [...slot.children].find((item) => item.checkVisibility() && boxOf(item).right - boxOf(item).left > SLACK);
+        if (!first) continue;
+        const [item, edge] = [boxOf(first), innerOf(slot)];
+        const [left, top] = [item.left - edge.left + slot.scrollLeft, item.top - edge.top + slot.scrollTop];
+        if ([left, top].some((each) => Math.abs(each - inset) > SLACK)) faults.push(`${nameOf(first)} in ${view} has an inset of ${Math.round(left)}px and ${Math.round(top)}px, and each view has ${inset}px`);
+      }
+    }
+
+    // A set of choices shows its name: over the choices, or in the head that names it. A strip has no room for it (UI-PARTS).
+    for (const pane of [...panes, ...edges]) {
+      if (pane.getAttribute("data-size") === "strip") continue;
+      const own = [...pane.querySelectorAll("*")].filter((element) => element.childElementCount === 0 && element.checkVisibility({ visibilityProperty: true }));
+      for (const set of pane.querySelectorAll('[role="radiogroup"]')) {
+        const name = set.getAttribute("aria-label") ?? "";
+        if (set.checkVisibility() && !own.some((element) => !set.contains(element) && element.textContent?.trim() === name)) faults.push(`The choices "${name}" in ${edges.includes(pane) ? EDGE : nameOf(pane)} show no name`);
+      }
+    }
+
+    // Each content of the region at the right edge is a view: its head shows, and its body is the one part that scrolls. So the head stays, and one scroll reaches each control. An open list of choices lies over the body and scrolls on its own (UI-PARTS).
+    for (const edge of edges) {
+      for (const view of edge.querySelectorAll(".k-view")) {
+        const head = view.querySelector(":scope > .k-view-head");
+        if (!head?.checkVisibility() || !inside(boxOf(head), boxOf(edge))) faults.push(`The head of ${nameOf(view)} does not show in ${EDGE}`);
+      }
+      for (const control of controlsIn(edge)) {
+        if (!control.closest(".k-view")) faults.push(`${nameOf(control.closest("[aria-label]") ?? control)} in ${EDGE} is in no view with a head`);
+        for (let part = control.parentElement; part && part !== edge.parentElement; part = part.parentElement) {
+          const scrolls = /auto|scroll/.test(getComputedStyle(part).overflowY) && part.scrollHeight > part.clientHeight + SLACK;
+          if (scrolls && !part.matches(".k-view-body, .k-list-options")) faults.push(`${nameOf(part)} scrolls in ${EDGE}, and only the body of a view scrolls there`);
+        }
+      }
+    }
+
+    // Each part of a view is a part of the kit, so no view has a layout rule of its own. A canvas has its own classes, and so has a drawing: the channels of a universe, a picture and a meter (UI-PARTS).
+    const drawings = '[role="grid"]:has([data-channel]), [data-testid="frame"], [role="img"], [role="meter"]';
+    for (const pane of [...panes, ...edges]) {
+      for (const part of pane.querySelectorAll(".k-view:not([data-canvas]) [class]")) {
+        const own = [...part.classList].filter((name) => !/^(k|is)-/.test(name));
+        if (own.length > 0 && !part.closest(drawings)) faults.push(`A part of ${edges.includes(pane) ? EDGE : nameOf(pane)} has the class ${own.join(" ")} of its own`);
       }
     }
 
@@ -346,6 +405,65 @@ const faultsOf = (page: Page): Promise<string[]> =>
 /** Reads the layout that shows. It fails with each fault of the layout, and with `where` when it has it. Call it after a change in a view that a layout button does not show again, for example after Cue stack options select a cell. */
 export async function checkLayout(page: Page, where?: string) {
   expect(await faultsOf(page), `the layout that shows has no fault${where ? ` in ${where}` : ""}`).toEqual([]);
+}
+
+/** A wide window, and a window in which each view is narrow. */
+const STILL_WIDTHS = [1728, 640];
+
+/** Each control of the desk that shows: its element, its view, its name and its edges. A scroll that a press of the test made does not count: each part that scrolls is at its start when the edges are read. */
+const placesOf = (page: Page) =>
+  page.evaluateHandle((controls) => {
+    const scrolled = [...document.querySelectorAll("*")].filter((part) => part.scrollLeft !== 0 || part.scrollTop !== 0).map((part) => [part, part.scrollLeft, part.scrollTop] as const);
+    for (const [part] of scrolled) part.scrollTo({ left: 0, top: 0, behavior: "instant" });
+    const named = new Map<string, number>();
+    const places = [...document.querySelectorAll(controls)]
+      .filter((control) => control.checkVisibility({ visibilityProperty: true }))
+      .map((control) => {
+        const { left, top, right, bottom } = control.getBoundingClientRect();
+        const part = control.closest("[data-view], [data-testid]");
+        const name = `${control.getAttribute("aria-label") ?? control.textContent?.trim()} in ${part?.getAttribute("data-view") ?? part?.getAttribute("data-testid")}`;
+        // The same name again in a view gets a number.
+        const count = (named.get(name) ?? 0) + 1;
+        named.set(name, count);
+        return { control, name: count === 1 ? name : `${name} (${count})`, at: [left, top, right, bottom].join(", ") };
+      });
+    for (const [part, left, top] of scrolled) part.scrollTo({ left, top, behavior: "instant" });
+    return places;
+  }, CONTROLS);
+
+/**
+ * Runs `change`, for example a press that the engine refuses, and checks that it moves no control of the desk, in a wide and in a narrow window (UI-PARTS).
+ * Each control that shows before the change has the same place and the same size after it. A control that comes is no fault, and a control that goes is one. A control that the page draws again is the same control when it has the same name in the same view.
+ */
+export async function expectStill(page: Page, change: () => Promise<void>, where: string) {
+  const size = page.viewportSize()!;
+  const read = async () => {
+    const places: Array<Awaited<ReturnType<typeof placesOf>>> = [];
+    for (const width of STILL_WIDTHS) {
+      await page.setViewportSize({ width, height: size.height });
+      await fitted(page);
+      places.push(await placesOf(page));
+    }
+    await page.setViewportSize(size);
+    return places;
+  };
+  const before = await read();
+  await change();
+  const after = await read();
+  const moved: string[] = [];
+  for (const [at, width] of STILL_WIDTHS.entries())
+    moved.push(
+      ...(await page.evaluate(
+        ({ before, after, width }) =>
+          before.flatMap(({ control, name, at }) => {
+            const now = after.find((each) => each.control === control) ?? after.find((each) => each.name === name);
+            if (!now) return [`${name} is gone at ${width} wide`];
+            return now.at === at ? [] : [`${name} moved at ${width} wide from ${at} to ${now.at}`];
+          }),
+        { before: before[at], after: after[at], width },
+      )),
+    );
+  expect(moved, `no control moves: ${where}`).toEqual([]);
 }
 
 /** Presses the layout button `layout` in the bar. Its layout shows, and the button is pressed. Then it reads the layout. */

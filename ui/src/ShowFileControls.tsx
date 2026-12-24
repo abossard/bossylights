@@ -1,8 +1,7 @@
 import { createSignal, For, onCleanup, Show } from "solid-js";
 import type { Engine, SaveRequest } from "./engine";
 import type { ShowFile } from "./engine-api";
-import { Button } from "./kit/index";
-import { Unread } from "./PlaybackControls";
+import { Button, Field, Form, Note, offWith, Row, View } from "./kit/index";
 import { copyTime, nativeShowPath, saveError, showTrouble, type Picture } from "./picture";
 
 /** This window can pick a local file for its own desktop engine. A browser names a file on its engine's machine. */
@@ -32,7 +31,10 @@ function title(choice: Choice): string {
 
 const fileName = (path: string) => path.split(/[\\/]/).at(-1) ?? path;
 
-function ConnectedShowFile(props: { show: ShowFile; save: Engine["save"]; recent: string[]; copies: Picture["copies"] }) {
+/** The line that says how the show file is, and while the desk works on it, what the desk does. */
+const STATUS = "show-file-status";
+
+function ConnectedShowFile(props: { show: ShowFile; name: string | null | undefined; save: Engine["save"]; recent: string[]; copies: Picture["copies"] }) {
   const trouble = () => showTrouble(props.show);
   const [activity, setActivity] = createSignal<"ready" | "picking" | "saving" | "opening">("ready");
   const [choice, setChoice] = createSignal<Choice>("Save as");
@@ -40,7 +42,9 @@ function ConnectedShowFile(props: { show: ShowFile; save: Engine["save"]; recent
   const [refusal, setRefusal] = createSignal<{ reason?: string; of?: SaveRequest }>({});
   /** The reason of the last refusal. An autosave after a failed Retry save can recover without another press here. */
   const reason = () => (refusal().of === "RetrySave" && props.show === "Kept" ? undefined : refusal().reason);
+  /** What the desk does now. The status line says it one time for all controls, so no control changes its size. */
   const busy = () => ({ ready: undefined, picking: "Choosing a file…", saving: "Saving…", opening: "Opening…" })[activity()];
+  const off = () => offWith(busy() === undefined ? undefined : { by: STATUS });
   // A chooser can outlive its socket. Its result belongs to the engine that opened it.
   let connected = true;
   onCleanup(() => { connected = false; });
@@ -99,79 +103,81 @@ function ConnectedShowFile(props: { show: ShowFile; save: Engine["save"]; recent
     setRefusal({});
   }
 
-  function submit(event: SubmitEvent) {
-    event.preventDefault();
+  function submit() {
     const file = path();
-    if (file !== undefined) void save(request(choice(), file));
+    if (!file) return setRefusal({ reason: "Type the path" });
+    void save(request(choice(), file));
   }
 
   return (
-    <>
-      <div class="save-summary">
-        <p class="save-status" classList={{ trouble: !!trouble(), kept: !trouble() }} role="status">{trouble() ?? "Autosave on"}</p>
+    <View
+      name="Show file"
+      refused={reason() ?? (props.copies?.failed && props.show === "Kept" ? "Could not write a copy of the show. The show file is saved." : undefined)}
+    >
+      <Row>
         <Show when={path() === undefined}>
-          <div class="save-actions">
-            <Show when={props.show === "NotSaved"}>
-              <Button label="Retry save" off={busy()} onPress={() => void save("RetrySave")} />
-            </Show>
-            <Button label="New…" off={busy()} onPress={() => void choose("New")} />
-            <Button label="Open…" off={busy()} onPress={() => void choose("Open")} />
-            <Button label="Save as…" off={busy()} onPress={() => void choose("Save as")} />
-          </div>
+          <Button label="New…" {...off()} onPress={() => void choose("New")} />
+          <Button label="Open…" {...off()} onPress={() => void choose("Open")} />
+          <Button label="Save as…" {...off()} onPress={() => void choose("Save as")} />
+          <Show when={props.show === "NotSaved"}>
+            <Button label="Retry save" {...off()} onPress={() => void save("RetrySave")} />
+          </Show>
         </Show>
-      </div>
-      <Show when={path() !== undefined}>
-        <form class="save-form" onSubmit={submit} onKeyDown={(event) => {
-          if (event.key === "Escape" && activity() === "ready") {
-            event.preventDefault();
-            cancel();
-          }
-        }}>
-          <label class="k-field" for="show-file-path">
-            <span class="k-field-label">{field()}</span>
-            <input id="show-file-path" class="k-input" type="text" required autofocus
-              aria-describedby="show-file-hint" value={path() ?? ""} disabled={!!busy()}
-              onInput={(event) => { setPath(event.currentTarget.value); setRefusal({}); }} />
-          </label>
-          <small class="label" id="show-file-hint">Enter a full path ending in .bossylights.</small>
-          <div class="save-actions">
-            <button type="submit" class="k-btn is-filled" data-kind="action" data-colour="plain" disabled={!!busy()}>
-              {busy() ?? submitted()}
-            </button>
-            <Button label="Cancel" off={busy()} onPress={cancel} />
-          </div>
-        </form>
+        <ShowName name={props.name} />
+        <Note role="status" id={STATUS} {...(busy() === undefined && { colour: trouble() === undefined ? "ok" : "danger" })}>{busy() ?? trouble() ?? "Autosave on"}</Note>
+      </Row>
+      <Show
+        when={path() !== undefined}
+        fallback={
+          <>
+            <Show when={props.recent.length > 0}>
+              <Row label="Recent files">
+                <Note>Recent files</Note>
+                <For each={props.recent}>{(file) => {
+                  const name = fileName(file);
+                  const repeated = () => props.recent.some((other) => other !== file && fileName(other) === name);
+                  return <Button label={name} sub={repeated() ? file : undefined} {...off()} onPress={() => void save({ OpenShow: { path: file } })} />;
+                }}</For>
+              </Row>
+            </Show>
+            <Show when={props.copies?.times.length}>
+              <Row label="Copies">
+                <Note>Copies</Note>
+                <For each={props.copies?.times}>{(time) => <Button label={copyTime(time)} {...off()} onPress={() => void choose({ copy: time })} />}</For>
+              </Row>
+            </Show>
+          </>
+        }
+      >
+        <Form send={submitted()} hint="Enter a full path ending in .bossylights." {...off()} onSend={submit} onCancel={cancel}>
+          <Field kind="text" label={field()} value={path() ?? ""} clears saves="each letter" {...off()} onText={(text) => { setPath(text); setRefusal({}); }} />
+        </Form>
       </Show>
-      <Show when={reason()}>{(text) => <p class="refusal" role="alert">{text()}</p>}</Show>
-      <Show when={props.copies?.failed && props.show === "Kept"}><p class="refusal" role="alert">Could not write a copy of the show. The show file is saved.</p></Show>
-      <Show when={path() === undefined && props.recent.length > 0}>
-        <div role="group" aria-label="Recent files" class="save-actions recent-files">
-          <span class="label">Recent files</span>
-          <For each={props.recent}>{(file) => {
-            const name = fileName(file);
-            const repeated = () => props.recent.some((other) => other !== file && fileName(other) === name);
-            return <Button label={name} sub={repeated() ? file : undefined} off={busy()} onPress={() => void save({ OpenShow: { path: file } })} />;
-          }}</For>
-        </div>
-      </Show>
-      <Show when={path() === undefined && props.copies?.times.length}>
-        <div role="group" aria-label="Copies" class="save-actions recent-files">
-          <span class="label">Copies</span>
-          <For each={props.copies?.times}>{(time) => <Button label={copyTime(time)} off={busy()} onPress={() => void choose({ copy: time })} />}</For>
-        </div>
-      </Show>
-    </>
+    </View>
   );
 }
 
+/** The name of the open show. */
+function ShowName(props: { name: string | null | undefined }) {
+  return <Show when={props.name}>{(name) => <b data-testid="open-show">{name()}</b>}</Show>;
+}
+
+/** The view Show file. With no show from the engine it says only that the desk does not know the state of the show file. */
 export function ShowFileControls(props: { engine: Engine }) {
+  const name = () => props.engine.picture()?.show_name;
   return (
-    <section class="show-file" aria-label="Show file">
-      <Show when={props.engine.picture()?.show_name}>{(name) => <p class="open-show" data-testid="open-show">{name()}</p>}</Show>
-      <Show when={props.engine.ready() && props.engine.picture()?.show} fallback={<p class="save-status" role="status">Save status unknown</p>}>
-        {(show) => <ConnectedShowFile show={show()} save={props.engine.save} recent={props.engine.picture()?.recent_files ?? []} copies={props.engine.picture()?.copies} />}
-      </Show>
-      <Unread engine={props.engine} place="Show file" />
-    </section>
+    <Show
+      when={props.engine.ready() && props.engine.picture()?.show}
+      fallback={
+        <View name="Show file">
+          <Row>
+            <ShowName name={name()} />
+            <Note role="status">Save status unknown</Note>
+          </Row>
+        </View>
+      }
+    >
+      {(show) => <ConnectedShowFile show={show()} name={name()} save={props.engine.save} recent={props.engine.picture()?.recent_files ?? []} copies={props.engine.picture()?.copies} />}
+    </Show>
   );
 }

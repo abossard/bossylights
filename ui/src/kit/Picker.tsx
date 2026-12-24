@@ -1,5 +1,6 @@
-import { createEffect, createSignal, createUniqueId, For, onCleanup, Show, type JSX } from "solid-js";
+import { createEffect, createSignal, createUniqueId, For, onCleanup, onMount, Show, type JSX } from "solid-js";
 import { lineUnder, neighbour, nextOpen, offSays, stopOf, type Pressable } from "./common.ts";
+import { inDesk } from "./desk.ts";
 
 export interface PickOption {
   name: string;
@@ -30,13 +31,13 @@ export function Disc(props: { colours: readonly string[] }) {
  * | pictures | each a drawing with its name under it       | things known by their look: gobos, the slots of a colour wheel, effects |
  * | list     | the picked one alone, the others open below | many options, or little room             |
  *
- * Tabs that do not fit in a line scroll sideways, the picked one stays in view. `after` puts one action behind them.
+ * Tabs that do not fit in a line scroll sideways, the picked one stays in view. `after` puts one action behind them. Tabs that are the content of a view fill its width as a grid.
  */
 export type PickerKind = "tabs" | "segments" | "cards" | "pictures" | "list";
 
 export interface PickerProps extends Pressable {
   kind: PickerKind;
-  /** What is chosen, for screen readers. A list shows it above. */
+  /** What is chosen. It shows above the choices. Tabs do not show it: the view that they are in, or their place, names them. */
   label: string;
   options: readonly PickOption[];
   picked: string;
@@ -67,7 +68,8 @@ function keepInStrip(tab: HTMLElement) {
 export const named = (names: readonly string[]): PickOption[] => names.map((name) => ({ name }));
 
 /** One of a few. Arrows move and pick. An option that is off says why, a picker that is off says why under it. */
-export function Picker(props: PickerProps) {
+export function Picker(given: PickerProps) {
+  const props = inDesk(given);
   const open = () => (props.off === undefined ? props.options.filter((o) => o.off === undefined).map((o) => o.name) : []);
   return (
     <Show when={props.kind !== "list"} fallback={<List {...props} open={open()} />}>
@@ -107,6 +109,11 @@ function Group(props: Inner) {
   };
   return (
     <div class="k-pick-wrap">
+      <Show when={!tabs()}>
+        <span class="k-field-label" aria-hidden="true">
+          {props.label}
+        </span>
+      </Show>
       {/* the group and the action after it on one line, the reasons under them */}
       <div class="k-pick-row">
         <div class="k-pick" data-kind={props.kind} data-size={props.size ?? "regular"} classList={{ "is-off": props.off !== undefined }} role={tabs() ? "tablist" : "radiogroup"} aria-label={props.label} onKeyDown={key}>
@@ -189,6 +196,7 @@ function Group(props: Inner) {
 /**
  * A list that opens in place, drawn by the kit and not by the system. The button keeps the focus:
  * Enter, Space or an arrow opens it, arrows move, Enter picks, Escape closes and changes nothing.
+ * The part that scrolls around it shows the options when the list opens.
  */
 function List(props: Inner) {
   const id = createUniqueId();
@@ -248,7 +256,7 @@ function List(props: Inner) {
           </Show>
         </button>
         <Show when={isOpen()}>
-          <div class="k-list-options" id={`${id}-list`} role="listbox" aria-labelledby={`${id}-label`}>
+          <div ref={(options) => onMount(() => options.scrollIntoView({ block: "nearest" }))} class="k-list-options" id={`${id}-list`} role="listbox" aria-labelledby={`${id}-label`}>
             {/* One row for each name: a new list with the same names keeps the row under the finger, else the browser sends no click. */}
             <For each={props.options.map((o) => o.name)}>
               {(name, i) => {

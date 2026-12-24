@@ -1,6 +1,7 @@
-import { createEffect, createSignal, createUniqueId, Show } from "solid-js";
+import { createEffect, createSignal, createUniqueId, For, Show } from "solid-js";
 import { fader, step } from "./machines.ts";
 import { dragged, keyStep, lineUnder, offSays, ownStyle, scaled, wheeled, wheelUp, type OwnColour, type Pressable } from "./common.ts";
+import { inDesk } from "./desk.ts";
 import { capture } from "./dragging.ts";
 import { Status } from "./Status.tsx";
 
@@ -16,6 +17,10 @@ export interface FaderProps extends Pressable {
   ring?: boolean;
   /** A colour of its own: the edge of the track, and its fill up to the thumb. */
   own?: OwnColour;
+  /** A quieter line under its name. The reason of `off` takes its place. */
+  sub?: string;
+  /** Every line that it shows under its name in any of its states. It keeps the room of the longest one, so nothing beside it or below it moves. */
+  holds?: readonly string[];
   onChange: (value: number) => void;
 }
 
@@ -29,7 +34,8 @@ type FaderState = keyof typeof fader.states;
  * A tap changes nothing. A drag moves the value by the distance, from where it was, also outside the track.
  * With the focus on it, the wheel moves it one step per notch. The number above is `value`: what came back.
  */
-export function Fader(props: FaderProps) {
+export function Fader(given: FaderProps) {
+  const props = inDesk(given);
   const reason = createUniqueId();
   let state: FaderState = fader.start;
   // The drag in progress, the screen's own state: which pointer, where it went down, the value then.
@@ -100,6 +106,17 @@ export function Fader(props: FaderProps) {
     props.onChange(by === "start" ? 0 : by === "end" ? props.most : scaled(value() + by, props.most));
   };
 
+  /** The line under the name: why the fader is off, else its own line. */
+  const Under = () => (
+    <Show when={lineUnder(props.off, props.sub)}>
+      {(line) => (
+        <span class="k-reason" id={reason}>
+          {line()}
+        </span>
+      )}
+    </Show>
+  );
+
   return (
     <div class="k-fader" classList={{ "is-off": props.off !== undefined, "is-held": props.held === true, "is-ringed": props.ring === true }}>
       <span class="k-fader-value" aria-hidden="true">
@@ -134,10 +151,11 @@ export function Fader(props: FaderProps) {
         </Show>
       </div>
       <span class="k-fader-label">{props.label}</span>
-      <Show when={lineUnder(props.off)}>
-        {(why) => (
-          <span class="k-reason" id={reason}>
-            {why()}
+      <Show when={props.holds} fallback={<Under />}>
+        {(lines) => (
+          <span class="k-fader-under">
+            <Under />
+            <For each={lines()}>{(line) => <span class="k-ghost" data-line={line} aria-hidden="true" />}</For>
           </span>
         )}
       </Show>

@@ -1,8 +1,7 @@
 import { createMemo, createSignal, Show } from "solid-js";
 import type { Engine } from "./engine";
 import { type Load, loadPart, type OpenSong as OpenSongState, type Song } from "./picture";
-import { Button, Field, offWith } from "./kit/index";
-import { ENGINE_GONE } from "./kit/situations";
+import { Button, Field, Note, Reading, Row, Stack } from "./kit/index";
 import { NO_SONG, PhaseList } from "./Phases";
 import { barBeat, barsOfGrid, gridOf, songLength } from "./song-time";
 import { Sound } from "./Sound";
@@ -46,7 +45,7 @@ function Readout(props: { label: string; text: string | undefined }) {
     <Show when={props.text}>
       {(text) => (
         <>
-          <small class="label" aria-hidden="true">{props.label}</small>
+          <small aria-hidden="true">{props.label}</small>
           <span role="timer" aria-label={props.label}>{text()}</span>
         </>
       )}
@@ -64,7 +63,6 @@ function Readout(props: { label: string; text: string | undefined }) {
  * While it is off, a press on Play that starts the Playhead also plays the sound of the song there, in the page that got the press (SONG-PLAY-AUDIO).
  */
 export function OpenSong(props: { engine: Engine; transport: Transport; song: Song | undefined; say: (reason: string) => void }) {
-  const off = () => (props.engine.ready() ? undefined : ENGINE_GONE);
   const playhead = createMemo(() => props.engine.picture()?.open_song.playhead ?? 0);
   /** The Bar . Beat of the open song at the Playhead, or `undefined` while the song has no beat grid. */
   const barBeatText = createMemo(() => {
@@ -108,55 +106,58 @@ export function OpenSong(props: { engine: Engine; transport: Transport; song: So
     if (error === undefined) setJumpField({});
   }
   return (
-    <section aria-label="Open song" class="open-song">
-      <small class="label">Open song</small>
-      <Show when={props.song} fallback={<small class="label">{NO_SONG}</small>}>
+    <Stack label="Open song">
+      <Row>
+        <small>Open song</small>
+        <Show when={props.song}>{(song) => <strong>{song().title}</strong>}</Show>
+      </Row>
+      <Show when={props.song} fallback={<Note>{NO_SONG}</Note>}>
         {(song) => (
           <>
-            <strong>{song().title}</strong>
-            <span class="playhead">
-              <span>{songLength(song().length)}</span>
-              <Readout label="Grid confidence" text={gridConfidence()} />
-            </span>
-            <span class="playhead">
-              <small class="label" aria-hidden="true">Playhead</small>
+            {/* The controls come right after the title, which is one line, and the state of PERFORM is under them: no reading of a song moves them. */}
+            <Row>
+              <Button kind="toggle" label={perform() ? "Automatic" : "Play"} holds={["Play", "Automatic"]} state={runs() ? "on" : "off"} onPress={() => void transport("Play")} />
+              <Button label="Pause" onPress={() => void transport("Pause")} />
+              <Button kind="toggle" label="PERFORM" state={perform() ? "on" : "off"} onPress={() => void setPerform(!perform())} />
+              <Show when={jumpField()} keyed>
+                {(_fresh) => <Field kind="text" label="Jump" value="" placeholder="0:00" saves="enter" refuse={timeFault} onText={(text) => void jump(text)} />}
+              </Show>
+            </Row>
+            <Row>
+              <Show when={perform()}>
+                <Note>{followState(follows())}</Note>
+              </Show>
+              <small aria-hidden="true">Playhead</small>
               <span role="timer" aria-label="Playhead">{songLength(playhead())}</span>
               <Readout label="Bar . Beat" text={barBeatText()} />
-            </span>
-            <span class="playhead">
+            </Row>
+            <Row>
               <Readout label="Tempo" text={tempo()} />
-            </span>
-            <span class="song-phase">
+            </Row>
+            <Row>
               <Readout label="Phase" text={phaseNow(song().data, playhead())} />
-            </span>
-            <div class="song-body">
-              <div class="song-controls">
-                <Button kind="toggle" label={perform() ? "Automatic" : "Play"} holds={["Play", "Automatic"]} state={runs() ? "on" : "off"} {...offWith(off())} onPress={() => void transport("Play")} />
-                <Button label="Pause" {...offWith(off())} onPress={() => void transport("Pause")} />
-                <Button kind="toggle" label="PERFORM" state={perform() ? "on" : "off"} {...offWith(off())} onPress={() => void setPerform(!perform())} />
-                <Show when={jumpField()} keyed>
-                  {(_fresh) => <Field kind="text" label="Jump" value="" placeholder="0:00" saves="enter" refuse={timeFault} {...offWith(off())} onText={(text) => void jump(text)} />}
-                </Show>
-                <Show when={perform()}>
-                  <small class="label">{followState(follows())}</small>
-                </Show>
-              </div>
+            </Row>
+            <Row>
+              <span>{songLength(song().length)}</span>
+              <Readout label="Grid confidence" text={gridConfidence()} />
+            </Row>
+            <Stack tall>
               <PhaseList data={song().data} />
-            </div>
-            <div class="song-load">
-              <Show when={load()}>
-                {(report) => (
-                  <>
-                    <small class="label" aria-hidden="true">Load</small>
-                    <span role="group" aria-label="Load">{report()}</span>
-                  </>
-                )}
-              </Show>
-            </div>
+              <Reading>
+                <Show when={load()}>
+                  {(report) => (
+                    <>
+                      <small aria-hidden="true">Load </small>
+                      <span role="group" aria-label="Load">{report()}</span>
+                    </>
+                  )}
+                </Show>
+              </Reading>
+            </Stack>
           </>
         )}
       </Show>
       <Sound address={address()} playhead={playhead()} plays={props.transport.sounds()} />
-    </section>
+    </Stack>
   );
 }
