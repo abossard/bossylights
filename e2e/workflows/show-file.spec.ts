@@ -817,7 +817,7 @@ test("The desk keeps the last 10 saved states of a show. The operator removes Cu
   expect(phase_stacks.show, "Remove took Cue stack 1 out of the phases").toEqual([{ label: "Drop", cue_stacks: [1], hit: [] }]);
   expect(programmer, "the show of the copy has no selection").toMatchObject({ fixtures: [], group: null, attribute: "Intensity" });
   expect(audio_input.chosen).toBe("BlackHole 2ch");
-  expect(open_song).toEqual({ song: null, playhead: 0, runs: false, perform: false });
+  expect(open_song).toEqual({ song: null, playhead: 0, runs: false, perform: false, follows: null });
   await useLayout(page, "Programmer");
   await expect(updates).toHaveCount(0);
   await useLayout(page, "Show");
