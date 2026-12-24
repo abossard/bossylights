@@ -633,6 +633,8 @@ async fn load_counts_a_press_from_its_arrival() {
     let mut counted = 0;
     // The hold and the cue stack are on the mover in universe 1: the strip keeps its red.
     // Play again is 2 presses for Load: the Grand Master and the start of the cue stack.
+    // Play is 3: the start of the show of the song, its place at the Playhead and the run of the
+    // Playhead. A song with nothing in its show starts it too.
     for (case, waits, press, presses, red) in [
         ("behind another desk", Behind::Front, channel(91), 1, 91),
         ("a hold behind an edit", Behind::OwnEdit, hold, 1, 91),
@@ -646,7 +648,7 @@ async fn load_counts_a_press_from_its_arrival() {
             1,
             92,
         ),
-        ("Play", Behind::Api, json!("PlaySong"), 1, 92),
+        ("Play", Behind::Api, json!("PlaySong"), 3, 92),
         (
             "Jump",
             Behind::Api,

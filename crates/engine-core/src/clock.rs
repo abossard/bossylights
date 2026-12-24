@@ -643,6 +643,18 @@ pub struct Since {
 }
 
 impl Since {
+    /// `time` at a tempo that does not change, where a beat lasts `beat`: for a cue stack in a
+    /// song, which counts the beats on the grid of the song (SONG-SHOW).
+    pub fn at_tempo(time: Duration, beat: Duration) -> Self {
+        let beat = u32::try_from(whole_nanos(beat)).unwrap_or(u32::MAX).max(1);
+        let time = whole_nanos(time);
+        Self {
+            time,
+            beats: scaled(time, BEAT_NANOS, u64::from(beat)),
+            beat,
+        }
+    }
+
     /// The count of `unit`.
     pub const fn of(self, unit: TimeUnit) -> Duration {
         Duration::from_nanos(match unit {
@@ -665,13 +677,9 @@ impl Since {
     pub fn before(self, unit: TimeUnit, elapsed: Duration) -> Self {
         let elapsed = whole_nanos(elapsed);
         let beat = u64::from(self.beat.max(1));
-        let scaled = |to: u64, from: u64| {
-            u64::try_from(u128::from(elapsed) * u128::from(to) / u128::from(from))
-                .unwrap_or(u64::MAX)
-        };
         let (time, beats) = match unit {
-            TimeUnit::Seconds => (elapsed, scaled(BEAT_NANOS, beat)),
-            TimeUnit::Beats => (scaled(beat, BEAT_NANOS), elapsed),
+            TimeUnit::Seconds => (elapsed, scaled(elapsed, BEAT_NANOS, beat)),
+            TimeUnit::Beats => (scaled(elapsed, beat, BEAT_NANOS), elapsed),
         };
         Self {
             time: self.time.saturating_sub(time),
@@ -701,6 +709,23 @@ impl From<Duration> for Since {
             beat: BEAT_NANOS as u32,
         }
     }
+}
+
+impl TimeUnit {
+    /// The time that `count` of this unit lasts, when a beat lasts `beat`.
+    pub fn time(self, count: Duration, beat: Duration) -> Duration {
+        match self {
+            Self::Seconds => count,
+            Self::Beats => {
+                Duration::from_nanos(scaled(whole_nanos(count), whole_nanos(beat), BEAT_NANOS))
+            }
+        }
+    }
+}
+
+/// `count` times `to` / `from`.
+fn scaled(count: u64, to: u64, from: u64) -> u64 {
+    u64::try_from(u128::from(count) * u128::from(to) / u128::from(from)).unwrap_or(u64::MAX)
 }
 
 pub(crate) fn whole_nanos(time: Duration) -> u64 {

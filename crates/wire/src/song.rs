@@ -2,7 +2,7 @@
 
 use crate::AudioHash;
 use alloc::vec::Vec;
-use engine_core::{BeatGrid, BeatGrids};
+use engine_core::{BeatGrid, BeatGrids, PhaseLabel, SongLevel, SongScope};
 use serde::Serialize;
 
 /// One song of the Song list: an audio file that the desk knows.
@@ -50,6 +50,9 @@ pub struct SongParts {
     pub grid: BeatGrid,
     #[cfg_attr(feature = "ts", ts(inline))]
     pub grid_from: SongSource,
+    /// The confidence of the analysis in the grid, in percent. `None` where a correction
+    /// decided the grid.
+    pub grid_confidence: Option<u8>,
     /// The phases in the order of the song. The first one starts at 0, and the last one ends
     /// at the length of the song.
     #[cfg_attr(feature = "ts", ts(inline))]
@@ -88,17 +91,6 @@ pub struct Phase {
     pub from: SongSource,
 }
 
-/// What a phase is.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
-#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
-pub enum PhaseLabel {
-    Intro,
-    Buildup,
-    Drop,
-    Breakdown,
-    Outro,
-}
-
 /// Who says something about a song.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
 #[cfg_attr(feature = "ts", derive(ts_rs::TS))]
@@ -123,4 +115,51 @@ pub struct OpenSong {
     /// Whether PERFORM is on: the Playhead follows VirtualDJ, and no press on Play, Pause or Jump
     /// moves it (SONG-PERFORM).
     pub perform: bool,
+}
+
+/// The cue stacks of the phases (SONG-SHOW): what the show file has for each label, and what
+/// This song has for the open song. A label and a scope with nothing have no row.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+pub struct PhaseStacks<'a> {
+    #[cfg_attr(feature = "ts", ts(inline))]
+    pub show: &'a [LabelStacks],
+    /// Empty while no song is open.
+    #[cfg_attr(feature = "ts", ts(inline))]
+    pub song: &'a [ScopeStacks],
+}
+
+/// What the show file has for the phases with one label.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+pub struct LabelStacks {
+    #[cfg_attr(feature = "ts", ts(inline))]
+    pub label: PhaseLabel,
+    pub cue_stacks: Vec<u16>,
+    pub hit: Vec<u16>,
+}
+
+/// What This song has for the phases `of`. `hit` is `None` while the hit stays as a wider scope
+/// or the show file has it, and empty for No hit in this song.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+pub struct ScopeStacks {
+    #[cfg_attr(feature = "ts", ts(inline))]
+    pub of: SongScope,
+    pub cue_stacks: Vec<u16>,
+    pub hit: Option<Vec<u16>>,
+    pub instead: bool,
+}
+
+/// A cue stack of the show of the open song that sounds at the Playhead (SONG-SHOW).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+pub struct SongStack {
+    #[cfg_attr(feature = "ts", ts(inline))]
+    pub level: SongLevel,
+    pub look: u16,
+    /// The channels that it holds, in percent of the channels that have a source.
+    pub control: u8,
+    /// The values that it gives in each frame at most.
+    pub load: u32,
 }

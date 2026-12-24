@@ -3,6 +3,7 @@ import { Portal } from "solid-js/web";
 import type { Engine } from "./engine";
 import type { Button as Placed, ChaseOrder, Command, GridCell, HeldPress, Play, PlayId, Playback, Press, PriorityLevel, Reading, Reply, Speed, StackTiming, When } from "./engine-api";
 import { commandError, inputTarget, LAST_CUE, LOCKED, masterLevel, masterPercent, runsNow, SecondPress, Unread } from "./PlaybackControls";
+import { giveStack, type PhaseTool } from "./Phases";
 import { beatsFault, cellName, percentOf, sameCell, secondsFault, sizeFault, usedBy, wordOf } from "./Programmer";
 import { fixturesOf } from "./selection";
 import { loadPart, type ExecuteControl, type ExecutePage, type LookColour, type LookTimeUnit } from "./picture";
@@ -202,8 +203,8 @@ type StepRowCues = { play: PlayId; level: number; look: number; name: string; ac
 /** The tools of the desk: Arrange, Learn, and the tools of Execute: Move, as the MOVE key of MagicQ, Cue stack options, as SET in MagicQ (A 27), Page options (A 149), Remove and Used by (A 62). */
 type Tool = "arrange" | "learn" | "move" | "options" | "page" | "remove" | "usedBy";
 
-/** The tool that is on, with the look of the selected button when it has one. Only one tool is on at a time, Arrange and Learn too. The desk keeps it, so that it stays on in each layout. */
-export type Mode = { tool: Tool; look?: number };
+/** The tool that is on, with the look of the selected button when it has one, or with the selected cell of the view Phases. Only one tool is on at a time, Arrange and Learn too. The desk keeps it, so that it stays on in each layout. */
+export type Mode = { tool: Tool; look?: number } | PhaseTool;
 
 /** The colour of the edge of the desk while the tool is on: red for Remove, paper for each other tool, and none with no tool on (A 108). */
 export const edgeOf = (mode: Mode | undefined): "paper" | "danger" | undefined => (mode === undefined ? undefined : mode.tool === "remove" ? "danger" : "paper");
@@ -426,12 +427,20 @@ export function Execute(props: { engine: Engine; mode: Signal<Mode | undefined>;
     const current = own();
     if (current === undefined) playDown(look);
     else if (current.tool === "remove") void remove(look);
+    else if (current.tool === "phase") void give(current, look);
     else {
       if (current.tool === "options") setTyped({});
       setMode({ tool: current.tool, look });
     }
   };
-  /** While Move, Cue stack options, Remove or Used by is on, a press selects a cue stack. */
+  /** The selected cell of the view Phases takes the cue stack `look`, and the cue stack does not start. */
+  const give = async (tool: PhaseTool, look: number) => {
+    const stacks = props.engine.picture()?.phase_stacks;
+    if (stacks === undefined) return;
+    setMode({ ...tool, adds: true });
+    setReason(commandError(await props.engine.command(giveStack(tool, stacks, look))) ?? "");
+  };
+  /** While Move, Cue stack options, Remove, Used by or a cell of Phases is on, a press selects a cue stack. */
   const selecting = () => own() !== undefined;
   /** The selected free cell, while no tool is on and it is on the page that shows and free: Execute shows the list "Control in this cell" for it (A 138). */
   const choosing = createMemo((): GridCell | undefined => {

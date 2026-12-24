@@ -3,30 +3,65 @@
 //! palette that the cue refers to for it, and the cues that are active. A calculation on one
 //! picture.
 
+use super::song_show::SongShow;
 use super::{Picture, shown_cue};
-use engine_core::{ADDRESSES, Cue, CueValues, HeldLight, Play, PlayState, Property, Wheel};
+use engine_core::{
+    ADDRESSES, Cue, CueValues, HeldLight, OfferLevel, Play, PlayState, Property, Wheel,
+};
 use rig::Given;
 use std::collections::BTreeSet;
 use wire::{ActiveCue, HeldValue, SourceCue, UpdateSource};
 
-/// A play that sounds, with the cue that it shows: its cue stack, its number and its values.
-type Shown<'a> = (Play, u16, u16, &'a Cue);
+/// A cue that sounds, from a play or from the show of the open song (SONG-SHOW).
+struct Shown<'a> {
+    at: ActiveCue,
+    values: &'a Cue,
+    /// What the Mixer compares: the level, and the start or the place in the show of the song.
+    level: OfferLevel,
+    order: u64,
+    /// The level of the fader of its play.
+    fader: u8,
+    /// Whether it is in its Fade out.
+    ends: bool,
+}
+
+fn shown(picture: &Picture) -> Vec<Shown<'_>> {
+    let plays = (picture.snapshot.active_plays().filter(Play::sounds)).filter_map(|play| {
+        let (look, cue, values) = shown_cue(picture, &play)?;
+        Some(Shown {
+            at: ActiveCue { look, cue },
+            values,
+            level: OfferLevel::CueStack(play.priority),
+            order: play.order,
+            fader: play.level,
+            ends: matches!(play.state, PlayState::FadingOut { .. }),
+        })
+    });
+    let show = SongShow::in_picture(picture);
+    let parts = (show.iter()).flat_map(|show| {
+        show.parts().filter_map(|(part, sounding)| {
+            let (look, cue, values) = show.cue(picture, &sounding)?;
+            Some(Shown {
+                at: ActiveCue { look, cue },
+                values,
+                level: OfferLevel::Song(part.level),
+                order: part.place.into(),
+                fader: u8::MAX,
+                ends: sounding.fade_out.is_some(),
+            })
+        })
+    });
+    plays.chain(parts).collect()
+}
 
 /// The held values of the picture, each with the cue that gives it: first those that a cue
 /// controls, in the order of the cue stacks and of their cues, and then the others. A colour
 /// or a position that the cue takes from a palette has its number. With them the active
-/// cues: those of the plays that run, in the same order.
+/// cues: those of the cue stacks that run, also in the show of the open song, in the same order.
 pub(super) fn sources(picture: &Picture) -> (Vec<UpdateSource>, Vec<ActiveCue>) {
-    let plays: Vec<Shown<'_>> = picture
-        .snapshot
-        .active_plays()
-        .filter(Play::sounds)
-        .filter_map(|play| {
-            shown_cue(picture, &play).map(|(stack, number, cue)| (play, stack, number, cue))
-        })
-        .collect();
-    let mut sources = light_sources(picture, &plays);
-    sources.extend(channel_sources(picture, &plays));
+    let shown = shown(picture);
+    let mut sources = light_sources(picture, &shown);
+    sources.extend(channel_sources(picture, &shown));
     sources.sort_by_key(|source| {
         (
             source.cue.is_none(),
@@ -34,26 +69,27 @@ pub(super) fn sources(picture: &Picture) -> (Vec<UpdateSource>, Vec<ActiveCue>) 
         )
     });
     // A cue stack in its Fade out is stopped for the operator (A 40).
-    let active: BTreeSet<ActiveCue> = (plays.iter())
-        .filter(|(play, ..)| !matches!(play.state, PlayState::FadingOut { .. }))
-        .map(|&(_, look, cue, _)| ActiveCue { look, cue })
+    let active: BTreeSet<ActiveCue> = (shown.iter())
+        .filter(|each| !each.ends)
+        .map(|each| each.at)
         .collect();
     (sources, active.into_iter().collect())
 }
 
 /// The cue that gives a value below the programmer, as the Mixer decides: the higher
-/// priority level, then the greater brightness, then the later start. `offered` gives the
+/// level, then the greater brightness, then the later start. `offered` gives the
 /// brightness and the palette of the value that a cue offers at the fader level of its play,
 /// `None` when the cue has no such value.
 fn below(
-    plays: &[Shown<'_>],
+    shown: &[Shown<'_>],
     offered: impl Fn(&Cue, u8) -> Option<(u64, Option<u16>)>,
 ) -> Option<SourceCue> {
-    (plays.iter())
-        .filter_map(|&(play, look, cue, values)| {
-            let (brightness, palette) = offered(values, play.level)?;
+    (shown.iter())
+        .filter_map(|each| {
+            let (brightness, palette) = offered(each.values, each.fader)?;
+            let ActiveCue { look, cue } = each.at;
             Some((
-                (play.priority, brightness, play.order),
+                (each.level, brightness, each.order),
                 SourceCue { look, cue, palette },
             ))
         })
@@ -62,7 +98,7 @@ fn below(
 }
 
 /// The held values of the lights.
-fn light_sources(picture: &Picture, plays: &[Shown<'_>]) -> Vec<UpdateSource> {
+fn light_sources(picture: &Picture, shown: &[Shown<'_>]) -> Vec<UpdateSource> {
     let mut sources = Vec::new();
     for held in picture.held.iter().copied().map(HeldLight::from) {
         let held_properties = [
@@ -79,7 +115,7 @@ fn light_sources(picture: &Picture, plays: &[Shown<'_>]) -> Vec<UpdateSource> {
                     light: held.light,
                     property,
                 },
-                cue: below(plays, |cue, level| {
+                cue: below(shown, |cue, level| {
                     let values = picture.patch.cue_values_at(cue, held.light)?;
                     offered(&values, property, level)
                 }),
@@ -92,11 +128,11 @@ fn light_sources(picture: &Picture, plays: &[Shown<'_>]) -> Vec<UpdateSource> {
 /// The held raw channels of each fixture: channels one after the other with the same cue
 /// are one value. A channel belongs to the cue that has a value for it, as a channel value or
 /// as a value of a light. A held channel stores into the cue, so it names no palette.
-fn channel_sources(picture: &Picture, plays: &[Shown<'_>]) -> Vec<UpdateSource> {
+fn channel_sources(picture: &Picture, shown: &[Shown<'_>]) -> Vec<UpdateSource> {
     let holds = picture.snapshot.holds();
     let held = |at: usize| (holds.get(at / ADDRESSES)).is_some_and(|set| set.has(at % ADDRESSES));
     let owner = |at: u32| {
-        below(plays, |cue, level| match picture.patch.given(cue, at)? {
+        below(shown, |cue, level| match picture.patch.given(cue, at)? {
             Given::Channel { brightness } => Some((
                 u64::from(u16::from_be_bytes([brightness; 2])) * u64::from(level),
                 None,

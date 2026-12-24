@@ -1,7 +1,8 @@
-import { createSignal, For, Show } from "solid-js";
+import { createSignal, For, Index, Show } from "solid-js";
 import type { Engine } from "./engine";
 import type { Play } from "./engine-api";
 import { blinkOf } from "./Execute";
+import { LEVEL_TEXT } from "./Phases";
 import { commandError, runsNow, stopStack, Unread } from "./PlaybackControls";
 import { Button, offWith, ownLook } from "./kit/index";
 import { ENGINE_GONE } from "./kit/situations";
@@ -16,6 +17,7 @@ const runningLooks = (plays: Play[]): number[] => [...new Set(plays.filter(runsN
  * A press on Release all stops each cue stack at once and releases each value in the programmer (Q29). Blackout stays as it is.
  * Release all is in a line above the list, and only the list scrolls: it never moves, so a second press at the place of a Stop does not hit it. In a region with 1 row it is before the list, and the list scrolls to the side.
  * "Waits" is under the name, in the height of Stop, so the start of a cue stack moves no other Stop.
+ * After these come the cue stacks of the show of the open song that sound now (SONG-SHOW): each with its level, its control and its load, and with no Stop, because the Playhead starts and ends them.
  */
 export function Running(props: { engine: Engine }) {
   const [reason, setReason] = createSignal("");
@@ -53,6 +55,20 @@ export function Running(props: { engine: Engine }) {
               </li>
             )}
           </For>
+          <Index each={props.engine.picture()?.song_stacks ?? []}>
+            {(stack) => (
+              <li class="label" style={mark(stack().look)}>
+                <span class="running-text running-song">
+                  <span class="running-name">{nameOf(stack().look)}</span>
+                  <span>{LEVEL_TEXT[stack().level]}</span>
+                  <span>Control {stack().control} %</span>
+                  <span>
+                    Load {stack().load} {stack().load === 1 ? "value" : "values"}
+                  </span>
+                </span>
+              </li>
+            )}
+          </Index>
         </ul>
         <Show when={reason()}>{(why) => <p class="refusal" role="alert">{why()}</p>}</Show>
         <Unread engine={props.engine} place="Running" />

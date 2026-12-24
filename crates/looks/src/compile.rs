@@ -5,6 +5,7 @@
 //! fade from; a wave is sampled per light into the table's scratch, and each
 //! word goes to the Mixer.
 
+use crate::song_show::{Show, Sounding};
 use alloc::{boxed::Box, collections::BTreeMap, vec::Vec};
 use core::array;
 use core::iter::{from_fn, once};
@@ -1323,12 +1324,15 @@ impl Random {
 enum PlanKind {
     Cues(Cues),
     Timed(Timed),
+    /// The show of a song, which plays through its parts only ([`Plan::sounding`]).
+    Show(Show),
 }
 
 impl PlanKind {
     fn storage(&self) -> usize {
         match self {
             PlanKind::Cues(cues) => cues.storage(),
+            PlanKind::Show(show) => show.storage(),
             PlanKind::Timed(timed) => {
                 size_of_val(timed.saved.as_ref())
                     + size_of_val(timed.palettes.as_ref())
@@ -1362,6 +1366,11 @@ pub struct Plan {
 }
 
 impl Plan {
+    /// The cue stack that the plan plays: `None` for the show of a song and for its cues.
+    pub const fn look(&self) -> Option<u16> {
+        self.look
+    }
+
     /// Whether a cue of the plan holds a channel value: then the Mixer needs the intensities of
     /// all plays before their other values ([`engine_core::Offers::channel`]).
     pub const fn has_channels(&self) -> bool {
@@ -1461,9 +1470,19 @@ impl Plan {
         Ok(Self::new(Some(look), kind, work))
     }
 
+    /// The plan of the show of a song.
+    pub(crate) fn show(show: Show) -> Self {
+        let work = show.work();
+        Self::new(None, PlanKind::Show(show), work)
+    }
+
     fn new(look: Option<u16>, kind: PlanKind, work: usize) -> Self {
         let bytes = size_of::<Self>() + kind.storage();
-        let direct = matches!(&kind, PlanKind::Cues(cues) if cues.leaves().any(|leaf| !leaf.direct.is_empty()));
+        let direct = match &kind {
+            PlanKind::Cues(cues) => cues.leaves().any(|leaf| !leaf.direct.is_empty()),
+            PlanKind::Timed(_) => false,
+            PlanKind::Show(show) => show.plans().any(Self::has_channels),
+        };
         Self {
             look,
             kind,
@@ -1473,12 +1492,37 @@ impl Plan {
         }
     }
 
+    /// What sounds `since` the start of a play of the plan, from the lowest to the highest: the
+    /// plan itself, or each part of the show of a song at the Playhead `since`, with its own time
+    /// and its Fade out (SONG-SHOW). Allocates nothing.
+    pub fn sounding(&self, since: Since) -> impl Iterator<Item = Sounding<'_>> {
+        let (itself, show) = match &self.kind {
+            PlanKind::Show(show) => (None, Some(show)),
+            PlanKind::Cues(_) | PlanKind::Timed(_) => {
+                let itself = Sounding {
+                    part: None,
+                    plan: self,
+                    since,
+                    fade_out: None,
+                };
+                (Some(itself), None)
+            }
+        };
+        let parts = show
+            .into_iter()
+            .flat_map(move |show| show.sounding(since.of(TimeUnit::Seconds)));
+        itself.into_iter().chain(parts)
+    }
+
     /// A frozen play retains its original linked IDs even when the saved graph changes.
     pub fn uses(&self, look: u16) -> bool {
         self.look == Some(look)
             || self.uses_palette(look)
-            || matches!(&self.kind, PlanKind::Timed(timed) if timed.saved.binary_search(&look).is_ok())
-            || matches!(&self.kind, PlanKind::Cues(cues) if cues.refers_to(look))
+            || match &self.kind {
+                PlanKind::Cues(cues) => cues.refers_to(look),
+                PlanKind::Timed(timed) => timed.saved.binary_search(&look).is_ok(),
+                PlanKind::Show(show) => show.plans().any(|plan| plan.uses(look)),
+            }
     }
 
     /// A retained Wave still needs its palette even if the currently saved Wave
@@ -1520,7 +1564,7 @@ impl Plan {
     pub fn rows(&self, steps: CueSteps) -> impl Iterator<Item = StepRow> + '_ {
         let cues = match &self.kind {
             PlanKind::Cues(cues) => Some(cues),
-            PlanKind::Timed(_) => None,
+            PlanKind::Timed(_) | PlanKind::Show(_) => None,
         };
         cues.into_iter()
             .flat_map(move |cues| cues.rows(self.look, steps.cues))
@@ -1560,7 +1604,7 @@ impl Plan {
     pub fn cue_starts(&self, steps: CueSteps, since: Since) -> Option<[Since; CUE_STARTS]> {
         match &self.kind {
             PlanKind::Cues(cues) if cues.mixed => cues.starts(self.look, &steps, since),
-            PlanKind::Cues(_) | PlanKind::Timed(_) => None,
+            PlanKind::Cues(_) | PlanKind::Timed(_) | PlanKind::Show(_) => None,
         }
     }
 
@@ -1667,6 +1711,15 @@ impl Plan {
         matches!(&self.kind, PlanKind::Cues(cues) if cues.top.ends.is_some())
     }
 
+    /// The time from the start to the end of the only round of a cue stack that can stop by itself
+    /// ([`Self::ends`]), when a beat lasts `beat`.
+    pub(crate) fn pass(&self, beat: Duration) -> Option<Duration> {
+        let PlanKind::Cues(cues) = &self.kind else {
+            return None;
+        };
+        (cues.top.ends).map(|_| cues.top.unit.time(cues.top.round(), beat))
+    }
+
     /// The Fade out with which a cue stack with the order One time stops `since` the start of a
     /// play with `steps`, when its round is done: after the Hold of its last cue (A 52). `None`
     /// while it plays.
@@ -1702,12 +1755,13 @@ impl Plan {
                     && timed.waves.iter().all(|wave| wave.matches(patch))
                     && timed.fits(patch)
             }
+            PlanKind::Show(show) => show.plans().all(|plan| plan.bindings_match(patch)),
         }
     }
 
     pub fn finished(&self, elapsed: impl Into<Elapsed>, usage: Use) -> bool {
         match &self.kind {
-            PlanKind::Cues(_) => false,
+            PlanKind::Cues(_) | PlanKind::Show(_) => false,
             PlanKind::Timed(timed) => timed.program().finished(elapsed, usage),
         }
     }
@@ -1735,6 +1789,8 @@ impl Plan {
     /// A cue that refers to a cue stack offers the words of the cue that this cue stack shows
     /// (A 60), with the Fade in of the cue. After it, a later cue of that cue stack fades from
     /// the cue before it (A 63).
+    ///
+    /// The show of a song offers nothing itself: each of its parts offers ([`Self::sounding`]).
     pub fn offer(
         &self,
         (elapsed, usage): (Elapsed, Use),
@@ -1827,6 +1883,7 @@ impl Plan {
                     }
                 }
             }
+            PlanKind::Show(_) => {}
         }
         offered
     }

@@ -42,6 +42,14 @@ pub struct Grid {
     pub first_downbeat: f64,
 }
 
+/// The grid of the analysis, and how sure the analysis is of it.
+#[derive(Clone, Copy, Debug, Deserialize)]
+pub(crate) struct AnalysedGrid {
+    #[serde(flatten)]
+    pub(crate) grid: Grid,
+    confidence: Option<f64>,
+}
+
 /// A part of a song that a correction covers, in s.
 #[derive(Clone, Copy, Debug, Deserialize)]
 pub struct Part {
@@ -70,7 +78,7 @@ fn known_parts<'de, D: Deserializer<'de>>(from: D) -> Result<Vec<Part>, D::Error
 /// The analysis of a song, as `final/<id>.json` has it.
 #[derive(Clone, Debug, Deserialize)]
 pub struct Analysis {
-    pub(crate) grid: Grid,
+    pub(crate) grid: AnalysedGrid,
     sections: Vec<Section>,
     #[serde(default)]
     pub(crate) events: Vec<AnalysedEvent>,
@@ -104,6 +112,9 @@ struct Bars {
 pub struct Song {
     pub grid: Grid,
     pub grid_from: Source,
+    /// The confidence of the analysis in the grid, in percent. `None` where a correction decided
+    /// the grid.
+    pub grid_confidence: Option<u8>,
     pub bars: u32,
     pub phases: Vec<Phase>,
     pub events: Vec<Event>,
@@ -197,7 +208,7 @@ pub fn project(analysis: &Analysis, tracks: &[(Source, Track)], order: &[Source]
             Some((source, &track.1))
         })
         .collect();
-    let old = analysis.grid;
+    let old = analysis.grid.grid;
     let old_bars = analysis
         .sections
         .iter()
@@ -311,6 +322,10 @@ pub fn project(analysis: &Analysis, tracks: &[(Source, Track)], order: &[Source]
     Song {
         grid,
         grid_from,
+        grid_confidence: decided
+            .is_none()
+            .then(|| percent(analysis.grid.confidence))
+            .flatten(),
         bars,
         phases,
         events,

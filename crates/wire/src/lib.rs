@@ -76,7 +76,8 @@ pub use load::{AudioHash, LinkLoad, Load, OutputLoad};
 pub use lowering::{speeds, with_cells, zoom};
 pub use programmer::{Attribute, Linear, Programmer, Ring, Select};
 pub use song::{
-    LeftOutCorrections, OpenSong, Phase, PhaseLabel, Song, SongData, SongParts, SongSource,
+    LabelStacks, LeftOutCorrections, OpenSong, Phase, PhaseStacks, ScopeStacks, Song, SongData,
+    SongParts, SongSource, SongStack,
 };
 
 use engine_core::{
@@ -84,14 +85,14 @@ use engine_core::{
     GrabId, GroupMaster, Grouped, HeldLight, InputState, Levels, LookChaseOrder, LookColour,
     LookFadeOut, LookPriority, LookSoloGroup, LookSpeed, LookTimeUnit, LookTiming, Mapping,
     MappingAction, OutputNumber, Patched, PlayId, PositionPalette, Project, Property, Real,
-    RecordOption, Refusal, SavedLook, ShowFile, State, StoredLayout, Text, Unopened,
+    RecordOption, Refusal, SavedLook, ShowFile, SongLevel, State, StoredLayout, Text, Unopened,
 };
 use measure::Summary;
 use serde::{Deserialize, Serialize};
 /// The version of this API. `GET /version` answers it as text. A client that speaks
 /// another version does not talk to the engine. Raise it with every change a client of
 /// the old version would get wrong.
-pub const API_VERSION: u16 = 68;
+pub const API_VERSION: u16 = 69;
 
 /// The lock file of the engine on `port`, to join to the home folder of the user. The engine
 /// holds the lock for as long as its process runs, so a client on this machine can wait for
@@ -351,6 +352,13 @@ pub enum Reply<'a> {
         /// The Time unit of each saved cue stack, by look (CHASE-BEATS).
         #[cfg_attr(feature = "ts", ts(inline))]
         time_units: &'a [LookTimeUnit],
+        /// The cue stacks of the phases, in the show file and in This song (SONG-SHOW).
+        #[cfg_attr(feature = "ts", ts(inline))]
+        phase_stacks: PhaseStacks<'a>,
+        /// The cue stacks of the show of the open song that sound now, from the lowest level.
+        /// None while the show does not play (SONG-SHOW).
+        #[cfg_attr(feature = "ts", ts(inline))]
+        song_stacks: &'a [SongStack],
         /// The colour of each saved cue stack that has one, by look (A 242).
         #[cfg_attr(feature = "ts", ts(inline))]
         colours: &'a [LookColour],
@@ -477,6 +485,13 @@ pub enum Reply<'a> {
         /// else `None` (CHASE-BEATS).
         #[cfg_attr(feature = "ts", ts(inline))]
         time_units: Option<&'a [LookTimeUnit]>,
+        /// The cue stacks of the phases when they changed since the last message, else `None`.
+        #[cfg_attr(feature = "ts", ts(inline))]
+        phase_stacks: Option<PhaseStacks<'a>>,
+        /// The cue stacks of the show of the open song when they changed since the last
+        /// message, else `None`.
+        #[cfg_attr(feature = "ts", ts(inline))]
+        song_stacks: Option<&'a [SongStack]>,
         /// The colour of each saved cue stack that has one when the looks changed since the
         /// last message, else `None` (A 242).
         #[cfg_attr(feature = "ts", ts(inline))]
@@ -735,6 +750,15 @@ pub enum Origin<'a> {
     CueStack {
         look: u16,
         stack: u16,
+        cue: Option<u16>,
+        palette: Option<&'a str>,
+    },
+    /// The part at `level` of the show of the open song (SONG-SHOW). `stack`, `cue` and
+    /// `palette` as for a cue stack. The cues of the song are no cue stack: each one is `None`.
+    Song {
+        #[cfg_attr(feature = "ts", ts(inline))]
+        level: SongLevel,
+        stack: Option<u16>,
         cue: Option<u16>,
         palette: Option<&'a str>,
     },

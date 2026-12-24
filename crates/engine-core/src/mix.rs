@@ -5,8 +5,8 @@
 //! | Step | Rule |
 //! |---|---|
 //! | 1 Offers | a live source offers a byte, or a 16-bit pair as one word. A source may offer nothing at a moment (a gap): a lower source shows through. A channel nobody offers keeps its rest. During the Fade in and the Fade out of a play, it offers on each fade channel a word between the value below and its own word. In its Fade out it offers no wheel, shutter or macro channel (M9, M20). In the Fade of a grab, it offers on each fade channel a word between the output at the start of the grab and its own word (M22, A 64). A grab that let go of a field with a Fade offers on each fade channel a word between the output at the release and the value below (M22, A 65). A play offers each intensity channel moved toward `dark` by its level, the fader of its cue stack (A 45) |
-//! | 2 Priority level | the programmer (a direct grab) over High over Normal over Low (M14, M15) |
-//! | 3 Among equals | the latest start. A channel with `highest`: the greater brightness (the distance from `dark`, 16 bits on a pair), the latest on a tie |
+//! | 2 Priority level | the programmer (a direct grab) over High over Normal over Low (M14, M15) over the show of the open song, and in this show its levels ([`SongLevel`]) |
+//! | 3 Among equals | the latest start, and in the show of a song the later place ([`SongPart`]). A channel with `highest`: the greater brightness (the distance from `dark`, 16 bits on a pair), the latest on a tie |
 //! | 4 Raw hold | replaces the byte, also with 0 (`Channels`). In the Fade in which the programmer lets it go, a fade channel gets a word between the held byte and the value below ([`Leaves`], PROGRAMMER-CHANNELS) |
 //! | 6 Modifiers | each follower moves toward `dark` by the levels it follows: Blackout (`Channels`) |
 //!
@@ -27,9 +27,10 @@
 //! in a straight line at the output ([`Offers::line`]). It reads the intensity of the light, so
 //! all sources offer the intensities first in a frame with channel values.
 //!
-//! [`Offers`] is steps 1 to 3. The source table has [`SOURCES`] entries: the plays by
-//! slot, then the grabs by [`GrabEntry`]. A channel's source tag names its entry. The
-//! value below a play is what the sources below it offered: so the plays offer from the
+//! [`Offers`] is steps 1 to 3. The source table has the plays by slot, then the grabs by
+//! [`GrabEntry`], [`SOURCES`] in all, then the parts of the show of the open song by
+//! [`SongPart`]. A channel's source tag names its entry. The value below a play is what the
+//! sources below it offered: so the parts of the show offer first, then the plays from the
 //! lowest ([`Plays::sounding`]), then the grabs.
 //!
 //! | A source ends | [`MixRules`] | What is left |
@@ -77,26 +78,91 @@ pub const fn wins(order: u64, over: u64) -> bool {
     order > over
 }
 
-/// Entries of the source table: plays and grabs (later Identify). Entry `i` sets the
-/// source tag `2 + i` of each channel it wins. The plays come first, by slot.
+/// Entries of the source table for plays and grabs (later Identify). Entry `i` sets the
+/// source tag `2 + i` of each channel it wins. The plays come first, by slot. The parts of the
+/// show of the open song come after these entries ([`SongPart::entry`]).
 pub const SOURCES: usize = 1024;
+
+/// Entries of the source table for each level of the show of a song.
+const PLACES: usize = 8192;
+
+/// All entries of the source table.
+pub(crate) const ENTRIES: usize = SOURCES + SongLevel::ALL.len() * PLACES;
+const _: () = assert!(
+    ENTRIES + 2 <= u16::MAX as usize,
+    "a source tag names each entry"
+);
 
 /// Direct grabs at once: the entries of the source table after the plays.
 pub const GRABS: usize = SOURCES - PLAYS;
 
-/// Who offers a value: a cue stack at its priority level, or the programmer above High
-/// (M14). A raw hold that goes in its Fade is above each other value, as the raw hold was.
+/// The levels of the show of a song, from the lowest (SONG-SHOW): the show
+/// file, then This song for the full song, for each phase with a label and for one phase, then the
+/// hit of a phase, then the cues of the song.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, serde::Serialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+pub enum SongLevel {
+    ShowFile,
+    WholeSong,
+    EachPhase,
+    OnePhase,
+    Hit,
+    Cues,
+}
+
+impl SongLevel {
+    /// Each level, from the lowest.
+    pub const ALL: [Self; 6] = [
+        Self::ShowFile,
+        Self::WholeSong,
+        Self::EachPhase,
+        Self::OnePhase,
+        Self::Hit,
+        Self::Cues,
+    ];
+}
+
+/// One part of the show of a song as a source of the Mixer: its level, and its place in this
+/// level, where a later place wins as a later start does.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
-enum Level {
+pub struct SongPart {
+    pub level: SongLevel,
+    pub place: u16,
+}
+
+impl SongPart {
+    /// Its entry of the source table. The parts past the last place of a level have the entry of
+    /// this place.
+    pub fn entry(self) -> usize {
+        SOURCES + self.level as usize * PLACES + usize::from(self.place).min(PLACES - 1)
+    }
+
+    /// The part with the entry `entry`: `None` for a play and for a grab.
+    pub fn at(entry: usize) -> Option<Self> {
+        let entry = entry.checked_sub(SOURCES)?;
+        Some(Self {
+            level: *SongLevel::ALL.get(entry / PLACES)?,
+            place: u16::try_from(entry % PLACES).ok()?,
+        })
+    }
+}
+
+/// Who offers a value: the show of the open song at one of its levels, a cue stack at its
+/// priority level, or the programmer above High (M14). A raw hold that goes in its Fade is above
+/// each other value, as the raw hold was.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub enum OfferLevel {
+    Song(SongLevel),
     CueStack(PriorityLevel),
     Programmer,
     Raw,
 }
 
-/// What the Mixer compares between two offers for one channel: level, then start.
+/// What the Mixer compares between two offers for one channel: level, then start, or the place
+/// of a part of the show of a song.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 struct Source {
-    level: Level,
+    level: OfferLevel,
     order: u64,
 }
 
@@ -621,7 +687,8 @@ impl Fade {
 /// channel, or its pair, from what holds it when it wins. The order of the offers matters
 /// only for a play in its Fade in or Fade out: it blends with the value that the channel
 /// has when it offers. An offer past the space, or of a source that is not sounding, does
-/// nothing.
+/// nothing. A `slot` is the slot of a play, or the entry of a part of the show of the open song
+/// ([`SongPart::entry`]), which offers at full level.
 pub struct Offers<'a> {
     pub(crate) channels: &'a mut Channels,
     pub(crate) plays: &'a Plays,
@@ -659,10 +726,10 @@ impl Offers<'_> {
     }
 
     fn cue(&mut self, slot: usize, at: Field, value: CueWord, fade: Fade, level: u8) {
-        let (Some(play), Some(tag)) = (self.plays.at(slot), SourceTag::of(slot)) else {
+        let (Some(fader), Some(tag)) = (self.fader(slot), SourceTag::of(slot)) else {
             return;
         };
-        let levels = [play.level, level];
+        let levels = [fader, level];
         let line = match self.channels.light_of(at) {
             Some(light) => {
                 let line = (self.crosses(at, value, fade))
@@ -674,7 +741,7 @@ impl Offers<'_> {
                 line
             }
             None => {
-                let by = level_scale(play.level, level);
+                let by = level_scale(fader, level);
                 self.offer(slot, at, value.word(), (Some(fade), Some(by)));
                 None
             }
@@ -810,9 +877,9 @@ impl Offers<'_> {
     /// hold wins over each other value.
     pub fn leave(&mut self, by: SourceTag, at: Field, word: u16, fade: Fade) {
         let level = if by == SourceTag::RAW {
-            Level::Raw
+            OfferLevel::Raw
         } else {
-            Level::Programmer
+            OfferLevel::Programmer
         };
         self.place(
             (Source { level, order: 0 }, by),
@@ -822,11 +889,26 @@ impl Offers<'_> {
         );
     }
 
+    /// The level of the fader of the play in `slot`: full for a part of the show of a song, which
+    /// has no fader.
+    fn fader(&self, slot: usize) -> Option<u8> {
+        match SongPart::at(slot) {
+            Some(_) => Some(u8::MAX),
+            None => self.plays.at(slot).map(|play| play.level),
+        }
+    }
+
     /// Entry `by` of the source table, while it sounds.
     fn source(&self, by: usize) -> Option<Source> {
+        if let Some(part) = SongPart::at(by) {
+            return Some(Source {
+                level: OfferLevel::Song(part.level),
+                order: u64::from(part.place),
+            });
+        }
         match by.checked_sub(PLAYS) {
             None => self.plays.at(by).filter(Play::sounds).map(|play| Source {
-                level: Level::CueStack(play.priority),
+                level: OfferLevel::CueStack(play.priority),
                 order: play.order,
             }),
             Some(entry) => self
@@ -836,7 +918,7 @@ impl Offers<'_> {
                 .copied()
                 .flatten()
                 .map(|grab| Source {
-                    level: Level::Programmer,
+                    level: OfferLevel::Programmer,
                     order: grab.order,
                 }),
         }
@@ -956,7 +1038,7 @@ impl Offers<'_> {
                 (*value, *source) = (byte, tag);
             }
             // the values for Record are the values below a raw channel in its Fade: it leaves them
-            if new.level != Level::Raw {
+            if new.level != OfferLevel::Raw {
                 channels.hold_direct(at, false);
             }
         }

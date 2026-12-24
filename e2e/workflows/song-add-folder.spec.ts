@@ -1,5 +1,5 @@
 import { expect, GARAGE, test, type Clock } from "../engine";
-import type { Page } from "@playwright/test";
+import type { Page, TestInfo } from "@playwright/test";
 import { createSocket } from "node:dgram";
 import { copyFileSync, existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
@@ -7,8 +7,10 @@ import { isDeepStrictEqual } from "node:util";
 import type { Request } from "../../ui/src/engine-api.ts";
 import { query, request, send, sent } from "../api";
 import { timeOf } from "../checks";
+import { faderTo } from "../cue-stacks";
+import type { Network } from "../ddp";
 import type { Frame } from "../frames";
-import { barOf, checkLayout, programmerOf, selectFixture, useLayout } from "../layout";
+import { barControls, barOf, checkLayout, openTempo, programmerOf, selectFixture, tempoControlsOf, toolsOf, useLayout } from "../layout";
 import { afterEngine, afterFile, afterPicture, settled } from "../settled";
 
 // SONG-ADD-FOLDER (owner, 2026-12-17; FSM.md Q1; AUDIO-HASH): the operator opens the layout Song (SONG mode) and sees the Song list.
@@ -1190,14 +1192,17 @@ function writeNew(path: string, text: string) {
   renameSync(`${path}.new`, path);
 }
 
-/** An analysis of a song of `length` seconds (`qlcplus-edm-final/3`): bar 1 at 1 s after the 12 ms, a bar of 2 s, Intro in bar 1, Drop in bar 2, Breakdown from bar 3 to the end. */
-function analysisOf(length: number, schema = "qlcplus-edm-final/3") {
+/** The phases of an analysis, in the order of the song: the label, the bar where it starts, counted from 0, and the confidence. A phase ends where the next one starts. */
+type Sections = [label: string, start_bar: number, confidence: number][];
+
+/** An analysis of a song of `length` seconds (`qlcplus-edm-final/3`): bar 1 at 1 s after the 12 ms, a bar of 2 s, and `sections`. By default Intro in bar 1, Drop in bar 2, Breakdown from bar 3 to the end. */
+function analysisOf(length: number, schema = "qlcplus-edm-final/3", sections: Sections = [["intro", 0, 91], ["drop", 1, 50], ["breakdown", 2, 88]]) {
   const bars = Math.floor((length - 1) / 2);
   const section = (label: string, start_bar: number, end_bar: number, confidence: number) => ({ label, start_bar, end_bar, start: 1.012 + 2 * start_bar, end: 1.012 + 2 * end_bar, confidence });
   return JSON.stringify({
     schema,
     grid: { bpm: 120, period: 0.5, beats_per_bar: 4, first_downbeat: 1.012, confidence: 93 },
-    sections: [section("intro", 0, 1, 91), section("drop", 1, 2, 50), section("breakdown", 2, bars, 88)],
+    sections: sections.map(([label, start_bar, confidence], at) => section(label, start_bar, sections[at + 1]?.[1] ?? bars, confidence)),
     events: [],
     bars: { energy: Array.from({ length: bars }, () => 0.5) },
   });
@@ -1304,6 +1309,142 @@ const UNREAD = "No phases. The desk cannot read the song data.";
 
 /** The reason in the Song list when the page cannot play the file of the open song. */
 const NO_SOUND = "The desk cannot play the file of the song, so you hear no sound.";
+
+// SONG-SHOW-PLAYS (owner; harness/out/waves/PLAN.md, SONG-SHOW): the show file has cue stacks and a hit for each phase label in the key `phases`, and a row of `song_shows` has the cue stacks of This song
+// in `stacks`. A song with phases plays them from the first press on Play. A cue stack in a song has no clock of its own: its time is the time from the start of its phase to the Playhead,
+// so a jump into a phase gives the same light as a run into it. A hit plays one pass from the start of its phase and wins over the cue stacks. Execute wins over the show of the song, also on Low.
+
+/** The phases of the 3 songs: Intro to 0:03, Drop to 0:07, Breakdown to 0:09, Drop to 0:13 with a confidence of 50, which plays as each other, and Outro to the end. */
+const PHASES: Sections = [["intro", 0, 91], ["drop", 1, 93], ["breakdown", 3, 88], ["drop", 4, 50], ["outro", 6, 90]];
+
+/** The start of the first Drop in ms: bar 1 is at 1 s, and a bar has 2 s. */
+const DROP_START = 1000 + 2000 * PHASES[1][1];
+/** The Hold of each of the 2 cues of the hit, in ms. */
+const HIT_HOLD = 500;
+
+/** The Mover, and each other value and time of a cue as the show file has them. */
+const moverCue = (values: object, times: { fade_in?: number; hold: number }, more: { entries?: object[]; channels?: object[] } = {}) => ({
+  ...more,
+  entries: [{ light: 1, count: 3, values }, ...(more.entries ?? [])],
+  fade_in: 0,
+  note: "",
+  ...times,
+});
+/** The Strobe has no dimmer. Its cue has an intensity and a channel value for its Red (1/81), and an intensity does not change a channel value. */
+const STROBE = { entries: [{ light: 17, count: 1, values: { intensity: 40 } }], channels: [{ fixture: 5, channel: 1, count: 1, value: 200 }] };
+
+/** The cue stacks of the show file, by look, each with its cues. */
+const PHASE_LOOKS = [
+  // Cue stack 1, for each Drop: the Mover at 100% in 2 positions, and the Strobe. Cue 2 starts 2 s after Cue 1 and goes to its position in a Fade in of 2 s.
+  { look: 1, cue: moverCue({ intensity: 100, position: { pan: 50, tilt: 30 } }, { hold: 2 }, STROBE) },
+  { look: 1, cue: moverCue({ intensity: 100, position: { pan: 100, tilt: 60 } }, { fade_in: 2, hold: 2 }, STROBE) },
+  // Cue stack 2 has only the colour red.
+  { look: 2, cue: moverCue({ colour: { red: 100, green: 0, blue: 0 } }, { hold: 1 }) },
+  // Cue stack 3, the hit: the Mover at 40% for half a second, then at 20% for half a second.
+  { look: 3, cue: moverCue({ intensity: 40 }, { hold: HIT_HOLD / 1000 }) },
+  { look: 3, cue: moverCue({ intensity: 20 }, { hold: HIT_HOLD / 1000 }) },
+  // Cue stack 4 has a button in Execute and the priority level Low: the Mover at 20%.
+  { look: 4, cue: moverCue({ intensity: 20 }, { hold: 1 }) },
+  // Cue stack 5, for each Buildup, has 2 cues in a loop and a Fade out: the Mover at 100%, then at 40%, each for 1 s.
+  { look: 5, cue: moverCue({ intensity: 100 }, { hold: 1 }) },
+  { look: 5, cue: moverCue({ intensity: 40 }, { hold: 1 }) },
+].map((row) => ({ ...row, name: `Cue stack ${row.look}` }));
+
+const mover = (level: number, [pan, panFine, tilt, tiltFine]: number[]): Lit => ({ "1/1": pan, "1/2": panFine, "1/3": tilt, "1/4": tiltFine, "1/6": level, "1/14": level, "1/21": 5, "1/81": 200 });
+/** Cue stack 1 in Cue 1, and 3 s after its start, when its Cue 2 is in the middle of its Fade in. */
+const MIDDLE = DROP_START + 3000;
+const DROP_CUE_1 = mover(255, [23, 180, 40, 108]);
+const DROP_MIDDLE = mover(255, [35, 142, 60, 162]);
+/** Cue stack 2 adds red: the colour wheel of the Spot at 1/8 and Red of the Wash at 1/16. */
+const RED: Lit = { "1/8": 18, "1/16": 255 };
+/** The Mover of `lit` at `level`: a hit, or Execute, wins over its intensity and over nothing else. */
+const dimmed = (lit: Lit, level: number): Lit => ({ ...lit, "1/6": level, "1/14": level });
+
+/** Two frames. The press on Pause takes one more, so the Playhead then holds 50 ms, 3 full frames, after a whole second. Two runs hold at the same place, to less than a ms. */
+const TO_PAUSE = Math.ceil(2 * PERIOD);
+
+/** The audio hash of Deep Control, as `PURPLE_HASH`. */
+const DEEP_HASH = "23f12d8cdcb96f669281fcfd95d9410836d2f907c741c6dbab1956b81fa30764";
+/** What the show file has for the phases: for each Buildup, Cue stack 5, and for each Drop, Cue stack 1 and the hit Cue stack 3. */
+const PHASE_ROWS = [{ label: "Buildup", cue_stacks: [5], hit: [] as number[] }, { label: "Drop", cue_stacks: [1], hit: [3] }];
+/** The Fade out of Cue stack 5 in seconds. */
+const FADE_OUT = 2;
+/** What the songs have for This phase only, for the second Drop. Purple Hat adds Cue stack 2 and has no hit there. Deep Control has Cue stack 2 instead of the show file. Cola has nothing. */
+const SECOND_DROP = { One: { label: "Drop", number: 2 } };
+const SONG_STACKS = [
+  { song: PURPLE_HASH, cues: [], stacks: [{ of: SECOND_DROP, cue_stacks: [2], hit: [] as number[], instead: false }], grid: "Analysis" },
+  { song: DEEP_HASH, cues: [], stacks: [{ of: SECOND_DROP, cue_stacks: [2], hit: null, instead: true }] },
+];
+
+/** A show file of the garage rig at `path` with the cue stacks `PHASE_LOOKS`, a button in Execute for each cue stack of `buttons`, from the left of the first row, and `parts`. */
+function phaseShow(path: string, buttons: number[], parts: object = {}) {
+  const execute = buttons.map((look, at) => ({ look, page: 1, cell: [at + 1, 1], columns: 1, rows: 1, press: "Toggle", held: "AtOnce", playback: "Button", start: "Now" }));
+  writeFileSync(path, JSON.stringify({ ...JSON.parse(readFileSync(GARAGE, "utf8")), looks: PHASE_LOOKS, execute, ...parts }));
+  return path;
+}
+
+const stackButtonOf = (page: Page, look: number) => page.getByRole("region", { name: "Execute", exact: true }).getByRole("grid").getByRole("button", { name: new RegExp(`^Cue stack ${look}\\b`) });
+
+/** One pass of the hit: the place in Holds of its cues from the start of the Drop, the output there, and where that is. */
+const HIT_PASS = [
+  [0.5, dimmed(DROP_CUE_1, 102), "in Cue 1 of the hit"],
+  [1.5, dimmed(DROP_CUE_1, 51), "in Cue 2 of the hit"],
+  [2.5, DROP_CUE_1, "after the pass of the hit"],
+] as const;
+
+/** The 3 songs in the Song list of the layout Song, each with the analysis `PHASES`, and the output at a fake DDP device. It gives what a workflow of the show of the phases does with them. */
+async function phaseSongs({ engine, page, clock, network, songData }: { engine: string; page: Page; clock: Clock; network: Network; songData: string | undefined }, testInfo: TestInfo) {
+  const folder = testInfo.outputPath("songs");
+  mkdirSync(folder, { recursive: true });
+  for (const name of [PURPLE_HAT, COLA, DEEP_CONTROL]) copyFileSync(join(MUSIC, name), join(folder, name));
+  expect((await query(engine)).show, "the engine opens the show file with cue stacks for the phases").toBe("Kept");
+
+  const device = await network.plug("Strip");
+  expect(await send(engine, { SetOutput: { output: OUTPUT, kind: { Ddp: { address: device.address, color: "Rgbw" } }, universes: { first: 1, count: 1 }, rate: "60" } })).toBe("Accepted");
+  await openSongs(page, engine);
+  await addFolder(engine, folder);
+  await expect(songsOf(page)).toHaveCount(3);
+  const songs = (await query(engine)).songs as unknown as { title: string; hash: string; length: number }[];
+  const [purple, cola, deep] = TAG_TITLES.map((title) => songs.findIndex((song) => song.title === title));
+  expect([songs[purple].hash, songs[deep].hash], "the audio hashes of the songs that the show file names").toEqual([PURPLE_HASH, DEEP_HASH]);
+
+  const analysisFolder = join(songData!, "QLC+", "edm-analysis");
+  const analysed = [{ at: purple, name: PURPLE_HAT }, { at: cola, name: COLA }, { at: deep, name: DEEP_CONTROL }].map(({ at, name }, index) => ({ at, id: `000000000000000${index + 1}`, path: join(MUSIC, name) }));
+  /** A program writes the analysis of the song at `at` of the Song list with `sections`. */
+  const analyse = (at: number, sections: Sections) => writeNew(join(analysisFolder, "final", `${analysed.find((each) => each.at === at)!.id}.json`), analysisOf(songs[at].length / 1000, undefined, sections));
+  for (const { at } of analysed) analyse(at, PHASES);
+  writeNew(join(analysisFolder, "index.json"), JSON.stringify(Object.fromEntries(analysed.map(({ id, at, path }) => [id, { path, title: songs[at].title, duration: songs[at].length / 1000 }]))));
+  await afterPicture(engine, (picture) => [purple, cola, deep].map((at) => phaseCountIn(picture, at))).toEqual([PHASES.length, PHASES.length, PHASES.length]);
+
+  const outputIs = (lit: Lit, where: string) => afterEngine(() => litAt(engine), { message: `the output ${where}` }).toEqual(lit);
+  /** The operator types the place `seconds` in Jump: the output there is `lit`. */
+  const jumpGives = async (seconds: number, lit: Lit, where: string) => {
+    await jumpTo(page, seconds * 1000);
+    await afterEngine(() => playheadAt(engine)).toBe(seconds * 1000);
+    await outputIs(lit, `after a jump to 0:${String(seconds).padStart(2, "0")}, ${where}`);
+  };
+  /** The operator opens the song at `at`. Its show plays from the first press on Play (A 168), and Pause holds the Playhead. */
+  const openHeld = async (at: number) => {
+    await songsOf(page).nth(at).click();
+    await expect(openSongOf(page).locator("strong")).toHaveText(songs[at].title);
+    await outputIs(REST, `after ${songs[at].title} opens`);
+    await pressTransport(page, "Play");
+    await pressTransport(page, "Pause");
+  };
+  /** The operator presses Play with the Playhead at `from` ms. The result runs the Playhead on to the place `to`. */
+  const playFrom = async (from: number) => {
+    await pressTransport(page, "Play");
+    let reached = from;
+    return async (to: number) => {
+      await clock.advance(to - reached);
+      reached = to;
+    };
+  };
+  return { songs, purple, cola, deep, analyse, outputIs, jumpGives, openHeld, playFrom };
+}
+
+/** The 2 cue stacks 1 and 2, as a cell of the view Phases reads them. */
+const CUE_STACKS_1_AND_2 = /^Cue stack (1\D+Cue stack 2|2\D+Cue stack 1)$/;
 
 test.describe("the song data", () => {
   test.use({
@@ -1457,6 +1598,386 @@ test.describe("the song data", () => {
     const kept = (JSON.parse(readFileSync(saved, "utf8")).songs ?? []) as object[];
     expect(kept.length, "the saved show file keeps the 3 songs").toBe(3);
     expect(kept.filter((song) => "data" in song), "the saved show file holds no song data").toEqual([]);
+  });
+
+  test.describe("the show of the phases", () => {
+    test.use({
+      clockMode: "virtual",
+      show: async ({}, use, testInfo) => use(phaseShow(testInfo.outputPath("phases.bossylights"), [4], { priorities: [{ look: 4, priority: "Low" }], fade_outs: [{ look: 5, seconds: FADE_OUT }], phases: PHASE_ROWS, song_shows: SONG_STACKS })),
+    });
+
+    test("@SONG-SHOW-PLAYS A song with phases plays the cue stacks and the hits of the show file, and what This song has for a phase: a jump into a phase gives the same light as a run into it, and Execute wins on Low", async ({ engine, page, clock, network, songData }, testInfo) => {
+      test.slow();
+      const { purple, cola, deep, analyse, outputIs, jumpGives, openHeld, playFrom } = await phaseSongs({ engine, page, clock, network, songData }, testInfo);
+
+      // Cola has nothing of its own. A run from the Intro into the Drop: the hit plays its 2 cues one time, and it wins over the intensity of Cue stack 1. Cue stack 1 runs below it from the start of the Drop.
+      await openHeld(cola);
+      const before = DROP_START - 1000;
+      await jumpGives(before / 1000, REST, "in the Intro, which has no cue stack");
+      const runTo = await playFrom(before);
+      for (const [holds, lit, where] of HIT_PASS) {
+        await runTo(DROP_START + holds * HIT_HOLD);
+        await outputIs(lit, `of a run into the Drop, ${where}`);
+      }
+      await runTo(MIDDLE + TO_PAUSE);
+      await pressTransport(page, "Pause");
+      const ran = { playhead: await playheadAt(engine), lit: await litAt(engine) };
+
+      await jumpGives(before / 1000, REST, "in the Intro again");
+      await jumpGives(MIDDLE / 1000, DROP_MIDDLE, "in the middle of the Fade in of Cue 2 of Cue stack 1, with no hit");
+      await pressTransport(page, "Play");
+      await clock.advance(TO_PAUSE);
+      await pressTransport(page, "Pause");
+      expect({ playhead: await playheadAt(engine), lit: await litAt(engine) }, "a jump into the Drop gives the same light as the run into it").toEqual(ran);
+      await jumpGives(DROP_START / 1000, dimmed(DROP_CUE_1, 102), "at the start of the Drop, where the hit starts");
+      await jumpGives(8, REST, "in the Breakdown, which has no cue stack");
+      await jumpGives(9, dimmed(DROP_CUE_1, 102), "at the start of the second Drop, where Cue stack 1 and the hit start again");
+      await jumpGives(10, DROP_CUE_1, "in the second Drop");
+
+      // Deep Control has Cue stack 2 instead of the show file, for the second Drop only.
+      await openHeld(deep);
+      await jumpGives(4, DROP_CUE_1, "in the first Drop of Deep Control, as the show file has it");
+      await jumpGives(10, { ...REST, ...RED }, "in the second Drop of Deep Control, with nothing of the show file");
+
+      // Purple Hat adds Cue stack 2 to the show file, for the second Drop only, and it has no hit there.
+      await openHeld(purple);
+      await jumpGives(DROP_START / 1000, dimmed(DROP_CUE_1, 102), "at the start of the first Drop of Purple Hat, with the hit and no red");
+      await jumpGives(9, { ...DROP_CUE_1, ...RED }, "at the start of the second Drop of Purple Hat, with red and no hit");
+
+      // The analysis changes while the Playhead holds in the second Drop: the output follows it with no press. The Breakdown has no cue stack.
+      // No request gives the new phases: a picture has them when the output plays them.
+      const phasesGive = async (sections: Sections, lit: Lit, where: string) => {
+        analyse(purple, sections);
+        await afterPicture(engine, (picture) => phaseCountIn(picture, purple)).toBe(sections.length);
+        await outputIs(lit, where);
+      };
+      await phasesGive([["intro", 0, 91], ["breakdown", 1, 88]], REST, "after an analysis in which the place is a Breakdown");
+      // A Buildup from 0:03 to 0:07 has 2 full rounds of Cue stack 5, so it ends in Cue 2. Its Fade out then goes down from Cue 2, and not from Cue 1 of a next round.
+      await phasesGive([["intro", 0, 91], ["buildup", 1, 90], ["breakdown", 3, 88]], REST, "after an analysis with a Buildup, 2 s after its end");
+      for (const [seconds, level, where] of [[6, 102, "in Cue 2 of Cue stack 5"], [7 + FADE_OUT / 2, 51, "in the middle of the Fade out of Cue 2"], [7 + FADE_OUT, 0, "after the Fade out"]] as const) {
+        await jumpGives(seconds, level === 0 ? REST : dimmed(REST, level), where);
+      }
+      await phasesGive(PHASES, { ...DROP_CUE_1, ...RED }, "after the first analysis comes back");
+      expect(await playheadAt(engine), "the analysis does not move the Playhead").toBe(9000);
+
+      // Execute wins over the show of the song, also on the priority level Low. After Stop the show of the song has the Mover again.
+      await useLayout(page, "Show");
+      const button = stackButtonOf(page, 4);
+      for (const [runs, level] of [[true, 51], [false, 255]] as const) {
+        await button.click();
+        await expect(button).toHaveAttribute("aria-pressed", String(runs));
+        await outputIs(dimmed({ ...DROP_CUE_1, ...RED }, level), `${runs ? "while" : "after"} Cue stack 4 runs from Execute on Low`);
+      }
+
+      // Save as keeps what the show file has for the phases and for the songs, and the selected grid of a song.
+      const saved = testInfo.outputPath("phases-saved.bossylights");
+      await saveShowAs(page, saved, TAG_TITLES[0]);
+      type Kept = { phases: { label: string; cue_stacks: number[]; hit?: number[] }[]; song_shows: { song: string; grid?: string; stacks?: { of: unknown; cue_stacks: number[]; hit?: number[] | null; instead?: boolean }[] }[] };
+      /** The rows with each value that a file can leave out. */
+      const full = ({ phases, song_shows }: Kept) => ({
+        phases: phases.map((row) => ({ hit: [], ...row })),
+        songs: song_shows.map(({ song, grid, stacks }) => ({ song, grid: grid ?? null, stacks: (stacks ?? []).map((row) => ({ hit: null, instead: false, ...row })) })).sort((a, b) => a.song.localeCompare(b.song)),
+      });
+      expect(full(JSON.parse(readFileSync(saved, "utf8")) as Kept)).toEqual(full({ phases: PHASE_ROWS, song_shows: SONG_STACKS }));
+
+      // The operator changes a light that the show of the song plays. Update names the cue below the programmer, Confirm stores the value into it, and Undo gives the cue back, all while the song shows it.
+      const inDrop = { ...DROP_CUE_1, ...RED };
+      await useLayout(page, "Programmer");
+      const programmer = programmerOf(page);
+      await selectFixture(programmer.getByRole("button", { name: "Mover", exact: true }));
+      await faderTo(programmer.getByRole("slider", { name: "Intensity", exact: true }), 40);
+      await outputIs(dimmed(inDrop, 102), "with the Mover at 40% in the programmer");
+      await programmer.getByRole("button", { name: "Update", exact: true }).click();
+      const updates = programmer.getByRole("region", { name: "Update", exact: true });
+      await expect(updates.getByRole("listitem")).toHaveText(["Cue stack 1, Cue 1"]);
+      await updates.getByRole("button", { name: "Confirm", exact: true }).click();
+      await expect(updates).toHaveCount(0);
+      await (await barControls(page)).getByRole("button", { name: "Release", exact: true }).click();
+      await outputIs(dimmed(inDrop, 102), "after Update and Release");
+      await toolsOf(page).getByRole("button", { name: "Undo", exact: true }).click();
+      await outputIs(inDrop, "after Undo");
+
+      // Release all ends the show of the song, and the next press on Play starts it again.
+      await barOf(page).getByRole("button", { name: "Song", exact: true }).click();
+      await page.getByRole("region", { name: "Running", exact: true }).getByRole("button", { name: "Release all", exact: true }).click();
+      await outputIs(REST, "after Release all");
+      await pressTransport(page, "Play");
+      await pressTransport(page, "Pause");
+      await outputIs(inDrop, "after Release all and Play");
+
+      // The operator removes Cue stack 1: the show of the song goes on without it at once.
+      expect(await send(engine, { RemoveLook: { look: 1 } })).toBe("Accepted");
+      await outputIs({ ...REST, ...RED }, "after Cue stack 1 is removed");
+    });
+
+    test.describe("set from the desk", () => {
+      test.use({ show: async ({}, use, testInfo) => use(phaseShow(testInfo.outputPath("phases-empty.bossylights"), [1, 2, 3])) });
+
+      test("@SONG-SHOW-PHASES @SONG-SHOW-WHY The operator gives a phase its cue stacks and its hit with 2 presses, a cell of Phases and then a cue stack of Execute, for the show file and for This song. Why, Running and Open song then say what gives the light, and they follow a press and a jump", async ({ engine, page, clock, network, songData }, testInfo) => {
+        test.slow();
+        const { purple, cola, outputIs, jumpGives, openHeld, playFrom } = await phaseSongs({ engine, page, clock, network, songData }, testInfo);
+        const phases = page.getByRole("region", { name: "Phases", exact: true });
+        const cell = (name: string) => phases.getByRole("button", { name, exact: true });
+        const stack = (look: number) => stackButtonOf(page, look);
+        const selects = (text: string) => expect(phases.getByRole("status")).toHaveText(`${text}. Press a cue stack in Execute.`);
+        const noCell = () => expect(phases.getByText("Press a cue stack in Execute.")).toHaveCount(0);
+        const pressed = (name: string, on: boolean) => expect(cell(name)).toHaveAttribute("aria-pressed", String(on));
+        /** The operator presses the cue stack `look` while a cell is selected: the cell `name` then reads `text`, and the cue stack does not start in Execute. */
+        const give = async (look: number, name: string, text: string | RegExp) => {
+          await stack(look).click();
+          await expect(cell(name)).toHaveText(text);
+          await expect(stack(look), `Cue stack ${look} goes to the cell and does not start`).toHaveAttribute("aria-pressed", "false");
+        };
+        const showSong = async () => {
+          const button = barOf(page).getByRole("button", { name: "Song", exact: true });
+          await button.click();
+          await expect(button).toHaveAttribute("aria-pressed", "true");
+        };
+        const RED_DROP = { ...DROP_CUE_1, ...RED };
+
+        await openHeld(purple);
+        for (const view of ["Song list", "Phases", "Running", "Execute"]) await expect(page.getByRole("region", { name: view, exact: true })).toBeVisible();
+        await checkLayout(page);
+        for (const name of ["Show file, Drop", "Show file, Hit of Drop", "This song, Drop", "This song, Hit of Drop", "This song, Whole song"]) await expect(cell(name)).toHaveText("No cue stack");
+
+        // The show file of each Drop: a cell, then a cue stack.
+        await jumpGives(4, REST, "in the first Drop, which has no cue stack");
+        await cell("Show file, Drop").click();
+        await pressed("Show file, Drop", true);
+        await give(1, "Show file, Drop", "Cue stack 1");
+        await outputIs(DROP_CUE_1, "in the first Drop, after Cue stack 1 went to the show file");
+        await jumpGives(1, REST, "in the Intro, where Cue stack 1 does not run from Execute");
+        await jumpGives(4, DROP_CUE_1, "in the first Drop again");
+        // A later press adds a cue stack, or takes it out. The cell again ends the tool.
+        await give(2, "Show file, Drop", CUE_STACKS_1_AND_2);
+        await outputIs(RED_DROP, "with Cue stack 2 added");
+        await give(2, "Show file, Drop", "Cue stack 1");
+        await outputIs(DROP_CUE_1, "with Cue stack 2 taken out");
+        await cell("Show file, Drop").click();
+        await pressed("Show file, Drop", false);
+        await noCell();
+        /** With no cell selected, a press on Cue stack 2 starts it in Execute, and the next one stops it. */
+        const pressesRun = async () => {
+          for (const [runs, lit] of [[true, RED_DROP], [false, DROP_CUE_1]] as const) {
+            await stack(2).click();
+            await expect(stack(2), "with no cell selected, a press starts and stops the cue stack").toHaveAttribute("aria-pressed", String(runs));
+            await outputIs(lit, `${runs ? "while" : "after"} Cue stack 2 runs from Execute`);
+          }
+        };
+        await pressesRun();
+        // A layout with no view Phases ends the tool: there nothing shows the cell, so a press starts the cue stack.
+        await cell("Show file, Drop").click();
+        await pressed("Show file, Drop", true);
+        await useLayout(page, "Show");
+        await expect(phases).toHaveCount(0);
+        await pressesRun();
+        await showSong();
+        await pressed("Show file, Drop", false);
+        await expect(cell("Show file, Drop")).toHaveText("Cue stack 1");
+        await noCell();
+        // The first press on a cell that the operator selects again sets the cue stack in place of the list. Escape ends the tool.
+        await cell("Show file, Drop").click();
+        await give(2, "Show file, Drop", "Cue stack 2");
+        await outputIs({ ...REST, ...RED }, "with Cue stack 2 in place of Cue stack 1");
+        await give(1, "Show file, Drop", CUE_STACKS_1_AND_2);
+        await give(2, "Show file, Drop", "Cue stack 1");
+        await page.keyboard.press("Escape");
+        await noCell();
+        await outputIs(DROP_CUE_1, "with Cue stack 1 alone again");
+
+        // The second Drop of this song only: the colour of Cue stack 2 over the intensity and the position of Cue stack 1.
+        await jumpGives(10, DROP_CUE_1, "in the second Drop, as the show file has it");
+        await cell("Drop 2").click();
+        await selects("This song, each Drop");
+        await page.keyboard.press("Shift+O");
+        await selects("This song, Drop 2 only");
+        await pressed("This phase only", true);
+        await page.keyboard.press("o");
+        await selects("This song, each Drop");
+        await pressed("This phase only", false);
+        await page.keyboard.press("Shift+O");
+        await openSongOf(page).getByRole("textbox", { name: "Jump", exact: true }).press("o");
+        await selects("This song, Drop 2 only");
+        await give(2, "This song, Drop", "Drop 2 only: Cue stack 2");
+        await outputIs(RED_DROP, "in the second Drop, with This phase only");
+        await page.keyboard.press("Escape");
+        await jumpGives(4, DROP_CUE_1, "in the first Drop, with no red");
+        await openHeld(cola);
+        await expect(cell("This song, Drop")).toHaveText("No cue stack");
+        await jumpGives(4, DROP_CUE_1, "in the first Drop of Cola");
+        await jumpGives(10, DROP_CUE_1, "in the second Drop of Cola, with no red of Purple Hat");
+
+        // The hit of each Drop, from 1 bar before the first one.
+        await openHeld(purple);
+        await cell("Show file, Hit of Drop").click();
+        await give(3, "Show file, Hit of Drop", "Cue stack 3");
+        await page.keyboard.press("Escape");
+        await jumpGives(1, REST, "1 bar before the first Drop");
+        const runTo = await playFrom(1000);
+        for (const [holds, lit, where] of HIT_PASS) {
+          await runTo(DROP_START + holds * HIT_HOLD);
+          await outputIs(lit, `of a run into the first Drop, ${where}`);
+        }
+        // The song plays, so a new picture comes between the down and the up of a press on a phase. The press still selects the phase.
+        const playhead = openSongOf(page).getByRole("timer", { name: "Playhead", exact: true });
+        await cell("Drop 2").hover();
+        await page.mouse.down();
+        const shown = await playhead.innerText();
+        await runTo(DROP_START + 3000);
+        await expect(playhead).not.toHaveText(shown);
+        await page.mouse.up();
+        await selects("This song, each Drop");
+        await page.keyboard.press("Escape");
+        await pressTransport(page, "Pause");
+
+        // Instead of the show file, for the second Drop: with no phase selected, This phase only takes the one at the Playhead.
+        await jumpGives(10, RED_DROP, "in the second Drop, before Instead of the show file");
+        await cell("This song, Drop").click();
+        await cell("This phase only").click();
+        await selects("This song, Drop 2 only");
+        for (const [on, lit, text] of [[true, { ...REST, ...RED }, "Drop 2 only: Instead of the show file, Cue stack 2"], [false, RED_DROP, "Drop 2 only: Cue stack 2"]] as const) {
+          await cell("Instead of the show file").click();
+          await pressed("Instead of the show file", on);
+          await expect(cell("This song, Drop"), "the table says which phase does not play the show file").toHaveText(text);
+          await outputIs(lit, `in the second Drop with Instead of the show file ${on ? "on" : "off"}`);
+        }
+        await page.keyboard.press("Escape");
+
+        // No hit in this song, for each Drop.
+        await jumpGives(9, dimmed(RED_DROP, 102), "at the start of the second Drop, with the hit of the show file");
+        await cell("This song, Hit of Drop").click();
+        await cell("No hit in this song").click();
+        await pressed("No hit in this song", true);
+        await outputIs(RED_DROP, "at the start of the second Drop, with No hit in this song");
+        await page.keyboard.press("Escape");
+        await jumpGives(8, REST, "in the Breakdown");
+        const runOn = await playFrom(8000);
+        await runOn(9000 + HIT_HOLD / 2);
+        await outputIs(RED_DROP, "of a run into the second Drop, where no hit plays");
+        await pressTransport(page, "Pause");
+        await jumpGives(3, DROP_CUE_1, "at the start of the first Drop, with no hit");
+        await openHeld(cola);
+        await jumpGives(3, dimmed(DROP_CUE_1, 102), "at the start of the first Drop of Cola, which keeps the hit of the show file");
+
+        // A hit of This song takes the place of the hit of the show file, and Remove gives that one back.
+        await openHeld(purple);
+        await cell("This song, Hit of Drop").click();
+        await cell("No hit in this song").click();
+        await pressed("No hit in this song", false);
+        await give(2, "This song, Hit of Drop", "Cue stack 2");
+        await jumpGives(3, RED_DROP, "at the start of the first Drop, with the hit of This song");
+        await cell("Remove Cue stack 2").click();
+        await expect(cell("This song, Hit of Drop")).toHaveText("No cue stack");
+        await outputIs(dimmed(DROP_CUE_1, 102), "after Remove of the hit of This song");
+        await page.keyboard.press("Escape");
+
+        // With no phase at the Playhead, This phase only takes the first one. A cue stack of the Whole song plays in each phase.
+        await jumpGives(1, REST, "in the Intro");
+        await cell("This song, Drop").click();
+        await page.keyboard.press("Shift+O");
+        await selects("This song, Drop 1 only");
+        await cell("This song, Whole song").click();
+        await give(2, "This song, Whole song", "Cue stack 2");
+        await outputIs({ ...REST, ...RED }, "in the Intro, with Cue stack 2 for the Whole song");
+        await cell("Remove Cue stack 2").click();
+        await expect(cell("This song, Whole song")).toHaveText("No cue stack");
+        await outputIs(REST, "in the Intro, after Remove");
+
+        // SONG-SHOW-WHY. Now each Drop has Cue stack 1 and the hit Cue stack 3 of the show file, and the second Drop of Purple Hat also has Cue stack 2.
+        await page.keyboard.press("Escape");
+        await noCell();
+        const running = page.getByRole("region", { name: "Running", exact: true });
+        const why = page.getByRole("region", { name: "Why", exact: true });
+        const channelCell = (channel: string) => page.getByRole("region", { name: "Patch" }).getByRole("grid", { name: "Universe 1", exact: true }).getByRole("gridcell", { name: channel, exact: true });
+        const readout = (name: string) => openSongOf(page).getByRole("timer", { name, exact: true });
+        const phaseIs = (text: string) => expect(readout("Phase"), "Open song shows the phase now and the bars to its end").toHaveText(text);
+        /** Why, in the layout Patch, gives `lines` for `channel`: a value of the show of a song has a level, and no playback. */
+        const whyGives = async (channel: string, level: string, look: number, cue: number) => {
+          await useLayout(page, "Patch");
+          await channelCell(channel).click();
+          for (const [label, text] of Object.entries({ Channel: channel, Level: level, "Cue stack": `Cue stack ${look}`, Cue: `Cue ${cue}` })) await expect(why.getByLabel(label, { exact: true }), `the line ${label} of Why for ${channel}`).toHaveText(text);
+          await expect(why.getByRole("term")).toHaveText(["Channel", "Fixture", "Level", "Cue stack", "Cue"]);
+          await showSong();
+        };
+        /**
+         * Running lists the cue stacks `stacks` of the show of the song and no other, each with its level and its load, and with no Stop.
+         * It gives the control of each one, in percent of the channels that have a source.
+         */
+        const runsStacks = async (stacks: [look: number, level: string, load: number][]) => {
+          await expect(running.getByRole("listitem")).toHaveCount(stacks.length);
+          const controls: number[] = [];
+          for (const [look, level, load] of stacks) {
+            const item = running.getByRole("listitem").filter({ hasText: `Cue stack ${look}` });
+            await expect(item).toHaveText(new RegExp(`^\\s*Cue stack ${look}\\s*${level}\\s*Control \\d+ %\\s*Load ${load} values\\s*$`));
+            await expect(item.getByRole("button"), `Cue stack ${look} of the show of the song has no Stop`).toHaveCount(0);
+            controls.push(Number(/Control (\d+) %/.exec(await item.innerText())![1]));
+          }
+          return controls;
+        };
+        /** The cue stacks share each channel that has a source: each one has a part, and the parts give 100 %. */
+        const share = (controls: number[]) => {
+          for (const control of controls) expect(control > 0 && control < 100, `the control of each of ${controls} is a part`).toBe(true);
+          expect(Math.abs(controls.reduce((sum, control) => sum + control, 0) - 100), `the controls ${controls} give 100 %, to their rounding`).toBeLessThanOrEqual(1);
+        };
+
+        // Open song: the grid confidence, the tempo with its source, and the phase now with the bars to its end.
+        await expect(readout("Grid confidence")).toHaveText("93 %");
+        await expect(readout("Tempo")).toHaveText("124, Number");
+        await phaseIs("Intro, 1 bar to its end");
+        await runsStacks([]);
+
+        // At the start of the second Drop the hit plays over 2 cue stacks: each one has its level.
+        await jumpGives(9, dimmed(RED_DROP, 102), "at the start of the second Drop, with the hit again");
+        await phaseIs("Drop, 2 bars to its end");
+        share(await runsStacks([[1, "Show file", 5], [2, "This song, This phase only", 3], [3, "Hit", 3]]));
+        await whyGives("1/6", "Hit", 3, 1);
+
+        // After the pass of the hit: Cue stack 2 has the red of This song, so Cue stack 1 does not have the control of each channel.
+        await jumpGives(10, RED_DROP, "in the second Drop, after the pass of the hit");
+        share(await runsStacks([[1, "Show file", 5], [2, "This song, This phase only", 3]]));
+        await whyGives("1/16", "This song, This phase only", 2, 1);
+        await whyGives("1/6", "Show file", 1, 1);
+
+        // A press changes what plays: with Instead of the show file, Cue stack 2 plays alone.
+        await cell("This song, Drop").click();
+        await cell("This phase only").click();
+        await selects("This song, Drop 2 only");
+        await cell("Instead of the show file").click();
+        await outputIs({ ...REST, ...RED }, "in the second Drop, with Instead of the show file");
+        expect(await runsStacks([[2, "This song, This phase only", 3]])).toEqual([100]);
+        // Without Cue stack 2 this Drop is dark, and the table says why.
+        await cell("Remove Cue stack 2").click();
+        await expect(cell("This song, Drop")).toHaveText("Drop 2 only: Instead of the show file");
+        await outputIs(REST, "in the second Drop, with Instead of the show file and no cue stack");
+        await give(2, "This song, Drop", "Drop 2 only: Instead of the show file, Cue stack 2");
+        await cell("Instead of the show file").click();
+        await outputIs(RED_DROP, "in the second Drop, with the show file again");
+        await page.keyboard.press("Escape");
+
+        // A jump changes the phase, the cue and what plays. The first Drop has no red.
+        await jumpGives(4, DROP_CUE_1, "in the first Drop, with no red and no hit");
+        expect(await runsStacks([[1, "Show file", 5]])).toEqual([100]);
+        await whyGives("1/6", "Show file", 1, 1);
+        await useLayout(page, "Patch");
+        await channelCell("1/16").click();
+        await expect(why.getByText("No cue stack and no programmer value controls this channel.", { exact: true })).toHaveCount(1);
+        await showSong();
+        await jumpGives(6, DROP_MIDDLE, "in Cue 2 of Cue stack 1");
+        await whyGives("1/6", "Show file", 1, 2);
+        await jumpGives(5, DROP_CUE_1, "1 bar before the end of the first Drop");
+        await phaseIs("Drop, 1 bar to its end");
+        await jumpGives(7, REST, "in the Breakdown");
+        await phaseIs("Breakdown, 1 bar to its end");
+        await runsStacks([]);
+
+        // A press changes the tempo that Open song shows.
+        await openTempo(page);
+        const tempo = tempoControlsOf(page).getByRole("spinbutton", { name: "Tempo", exact: true });
+        await tempo.fill("128");
+        await tempo.press("Enter");
+        await expect(readout("Tempo")).toHaveText("128, Number");
+      });
+    });
   });
 
   test.describe("the sound of the song", () => {

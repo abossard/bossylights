@@ -743,6 +743,17 @@ main[data-edge="danger"]::after {
   font-size: var(--text-sm);
 }
 
+/* A cue stack of the show of a song: its level, its control and its load under its name, and in a strip beside it. */
+.running-song > :not(.running-name) {
+  font-size: var(--text-sm);
+}
+
+.pane[data-size="strip"] .running-song {
+  flex-direction: row;
+  align-items: center;
+  gap: var(--sp-2);
+}
+
 /* One line of Outputs: the lamp, the words and Debug. Remove output and the DMX values of Debug have a line of their own, so no line goes past a narrow region. */
 .outputs li {
   display: flex;
@@ -763,9 +774,10 @@ main[data-edge="danger"]::after {
   text-align: start;
 }
 
-/* The view Song list: Add folder, then one line for each song. A long title goes on the next line and is never cut. */
+/* The view Song list: Add folder, then one line for each song. A long title goes on the next line and is never cut: the list is as wide as its region, also when the strip of a song needs more. */
 .song-list {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: var(--sp-2);
   justify-items: start;
   padding-block: var(--sp-2);
@@ -790,10 +802,22 @@ main[data-edge="danger"]::after {
   gap: var(--sp-1) var(--sp-3);
 }
 
+/* The phase at the Playhead: always one line, also while the song has no phase there, so a new text moves nothing below it. */
+.song-phase {
+  display: flex;
+  min-height: 1lh;
+  align-items: baseline;
+  gap: var(--sp-3);
+  max-width: 100%;
+  overflow: hidden;
+  white-space: nowrap;
+}
+
 .song-titles {
   list-style: none;
   margin: 0;
   padding: 0;
+  max-width: 100%;
   overflow-wrap: anywhere;
 }
 
@@ -829,6 +853,18 @@ main[data-edge="danger"]::after {
 .search-all .k-item {
   width: 100%;
 }
+
+/* The view Phases: the table scrolls, and the tools of the selected cell stay under it. */
+.phases { display: flex; flex-direction: column; gap: var(--sp-2); block-size: 100%; text-align: start; }
+.phase-table { flex: 1; min-block-size: 0; overflow: auto; }
+.phase-table table { inline-size: 100%; table-layout: fixed; border-collapse: collapse; }
+.phase-table th { text-align: start; font-size: var(--text-sm); }
+.phase-table td, .phase-table th { padding: var(--sp-1) 0 0 var(--sp-1); }
+.phase-table td .k-btn { inline-size: 100%; }
+.phase-table th .k-btn { margin: var(--sp-1) 0 var(--sp-1) var(--sp-1); }
+.phase-table .k-label, .phase-tools .k-label { white-space: normal; overflow-wrap: anywhere; }
+.phases > .label { padding-inline: var(--sp-1); }
+.phase-tools { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-1) var(--sp-2); padding-inline: var(--sp-1); }
 
 /* The strip of the phases of a song: a shade of --paper for each label, Drop the brightest. */
 .phase-strip {
@@ -880,10 +916,11 @@ main[data-edge="danger"]::after {
 }
 
 .song-controls {
-  display: grid;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: end;
   align-content: start;
   gap: var(--sp-1);
-  justify-items: start;
 }
 
 /* The phases of the open song: always 10 lines and a half high, so the Song list below keeps its place, and half a line shows that more come. */
@@ -897,6 +934,16 @@ main[data-edge="danger"]::after {
 .phase-list span,
 .phase-list small {
   display: block;
+}
+
+/* The Load of the open song: always 2 lines and a half high, also before a part has run, so new values move nothing below it. */
+.song-load {
+  height: 2.5lh;
+  overflow-y: auto;
+}
+
+.song-load .label {
+  margin-inline-end: var(--sp-3);
 }
 
 .save-summary,

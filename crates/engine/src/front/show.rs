@@ -527,6 +527,7 @@ impl Sender {
         self.presses.clear();
         self.forget_updates();
         self.perform = false;
+        self.song = None;
         self.project = next.project;
         self.routed = Arc::default();
         self.patch = Arc::new(next.patch);

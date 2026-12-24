@@ -123,7 +123,8 @@
 //! | `vdj_report_period` | the time between two reports of a deck that the desk asks VirtualDJ for, in ms from 1 to 1000. Only when it is not 10 |
 //! | `layouts` | the layouts that the operator stored, in the order of storing, and the layouts of the desk that the operator stored in place (A 86), each with its name, its columns, its rows and its regions: a region holds a view and its place `[column, row, columns, rows]` (A 72, A 78). A layout with a list of `views` and no regions opens: it has 12 columns and 8 rows, and each view gets a region (A 78). A name of a built-in layout holds the regions that the operator stored for that layout (A 86). Only when there is one |
 //! | `mappings` | what the operator gave the controls of the MIDI controllers with Learn (Q37), each with the names of its MIDI profile and its control, with Shift or without, and its settings: `null` when the MIDI profile, or the function for `colour`, decides. Only when there is one |
-//! | `song_shows` | the show of each song (SONG-PLAY-RUN, A 168): the audio hash of the song in `song`, as in `songs`, and its cues in `cues`, in the order of their song time, each with its song time in ms in `time` and the cue in `cue`, as a row of `looks` holds it. A cue of a show holds its own values: a cue with `refers_to` makes the file not open. One entry for each song at most. A file with no `song_shows` key opens with no show. Only when there is one. [`LIMIT`] reserves no room for the shows, as for the songs |
+//! | `phases` | what the show file has for the phases of each song (SONG-SHOW), one entry for each phase label at most: the label in `label` (`"Intro"`, `"Buildup"`, `"Drop"`, `"Breakdown"` or `"Outro"`), the cue stacks that run through the phase in `cue_stacks`, and the cue stacks of the hit in `hit`, each by the number of its look, a later one above an earlier one. A look that is no cue stack makes the file not open. No `hit` is no hit. Only when a label has a cue stack or a hit. [`LIMIT`] reserves no room for them |
+//! | `song_shows` | what the show has for each song (SONG-PLAY-RUN, A 168, SONG-SHOW): the audio hash of the song in `song`, as in `songs`, and its cues in `cues`, in the order of their song time, each with its song time in ms in `time` and the cue in `cue`, as a row of `looks` holds it. A cue of a show holds its own values: a cue with `refers_to` makes the file not open. `stacks` has what This song has for the phases, one entry for each `of` at most: `of` is `"Whole"` for the full song, `{"Each": {"label": ...}}` for each phase with the label or `{"One": {"label": ..., "number": ...}}` for one phase, counted from 1 among the phases with the label. `cue_stacks` and `hit` are as in `phases`, but an empty `hit` is no hit, and no `hit` or `null` leaves the hit of a wider `of` or of `phases`. With `instead` `true` the cue stacks of `phases` do not play there. `grid` is the beat grid that the operator selected for the song: `"Bossylights"`, `"Musicky"`, `"VirtualDj"`, `"Analysis"` or `"Tag"`. `stacks` and `grid` only when there is one. One entry for each song at most. A file with no `song_shows` key opens with no show. Only when there is one. [`LIMIT`] reserves no room for the shows, as for the songs |
 //! | `songs` | the Song list in the order of adding (SONG-ADD-FOLDER): for each song its file path, its audio hash as 64 lowercase hex characters, its title, its length in ms (0 when the file has no `length`) and its beat grids in `grids`: an object with the keys `virtualdj`, `analysis` and `tag`, each `null` or missing, or a beat grid `{"bar_1_ms": ..., "period_ms": ...}`, the time of bar 1 in ms from the start of the song and the time between 2 beats in ms, more than 0 (SONG-GRID-SHAPE, A 187). A song with no beat grid has no `grids`. A song with the old key `beats`, a list of beat times, opens with no beat grid. A file with no `songs` key opens with no song. Only when there is one. [`LIMIT`] reserves no room for the songs: a Song list that would take the file over [`MOST_BYTES`] makes the save fail |
 //! | `rules` | the Mixer's setting. A file that has the old key `brightness` opens: the desk ignores it, and the highest intensity wins |
 //! | `modes` | each mode a fixture is patched in, with its maker and model, by key |
@@ -160,11 +161,12 @@ use engine_core::{
     Cue, ExecuteControl, ExecutePage, FixtureOptions, GROUP_MASTERS, Grid, GridCell, LOOKS,
     LookChaseOrder, LookColour, LookFadeOut, LookPriority, LookSoloGroup, LookSpeed, LookTimeUnit,
     LookTiming, MAX_OUTPUTS, Mapping, Member, Members, MixRules, OtherEnd, OutputKind,
-    OutputNumber, PatchCommand, Position, PriorityLevel, Rate, Real, Refusal, ReportPeriod, Rgb,
-    RunNumbers, SavedLook, Speed, StackTiming, StoredLayout, TempoSource, Text, TimeUnit, Unopened,
+    OutputNumber, PatchCommand, PhaseLabel, Position, PriorityLevel, Rate, Real, Refusal,
+    ReportPeriod, Rgb, RunNumbers, SavedLook, SelectedGrid, SongScope, Speed, StackTiming,
+    StoredLayout, TempoSource, Text, TimeUnit, Unopened,
 };
 use fixture_library::Mode;
-use looks::{Looks, SongCue, Unrestored};
+use looks::{Looks, PhaseStacks, SongCue, SongShow, SongStacks, Unrestored};
 use rig::{Limit, Patch, Placed, Unplaced};
 use serde::de::{IgnoredAny, SeqAccess, Visitor};
 use serde::{Deserialize, Deserializer, Serialize};
@@ -336,7 +338,7 @@ const AUDIO_INPUT_MOST: usize = "\n  \"audio_input\": \"\",".len() + 6 * Text::M
 const VDJ_REPORT_PERIOD_MOST: usize = "\n  \"vdj_report_period\": 1000,".len();
 
 /// The longest line of a stored layout, with its fully escaped name and a region for each view (A 78).
-const LAYOUT_MOST: usize = r#"{"name":"","columns":255,"rows":255,"regions":[{"view":"Execute","at":[255,255,255,255]},{"view":"Masters","at":[255,255,255,255]},{"view":"Running","at":[255,255,255,255]},{"view":"Programmer","at":[255,255,255,255]},{"view":"Patch","at":[255,255,255,255]},{"view":"Outputs","at":[255,255,255,255]},{"view":"Show file","at":[255,255,255,255]},{"view":"Why","at":[255,255,255,255]},{"view":"Song list","at":[255,255,255,255]},{"view":"Attribute","at":[255,255,255,255]},{"view":"Fixture selection","at":[255,255,255,255]}]}"#.len()
+const LAYOUT_MOST: usize = r#"{"name":"","columns":255,"rows":255,"regions":[{"view":"Execute","at":[255,255,255,255]},{"view":"Masters","at":[255,255,255,255]},{"view":"Running","at":[255,255,255,255]},{"view":"Programmer","at":[255,255,255,255]},{"view":"Patch","at":[255,255,255,255]},{"view":"Outputs","at":[255,255,255,255]},{"view":"Show file","at":[255,255,255,255]},{"view":"Why","at":[255,255,255,255]},{"view":"Song list","at":[255,255,255,255]},{"view":"Attribute","at":[255,255,255,255]},{"view":"Fixture selection","at":[255,255,255,255]},{"view":"Phases","at":[255,255,255,255]}]}"#.len()
     + 6 * Text::MOST;
 
 /// The space guaranteed for the stored layouts: [`StoredLayout::ROOM`] lines, and the
@@ -487,6 +489,9 @@ struct Parts {
     songs: Vec<String>,
     /// The show of each song: the file has no `song_shows` key when no song has a show.
     song_shows: Vec<String>,
+    /// The cue stacks and the hit of each phase label: the file has no `phases` key when no label
+    /// has one.
+    phases: Vec<String>,
     /// The Mixer's settings, one line: the defaults while only the patch is measured.
     rules: String,
     /// Each different mode, sorted by key.
@@ -529,7 +534,7 @@ impl Parts {
     fn len(&self) -> usize {
         let base = Self::frame(
             "", "", "", "", "", "", "", "", "", "", "", "", "", "", "", "", "", "", "", "", "", "",
-            "", "", "", "", "", "", "", "", "", "",
+            "", "", "", "", "", "", "", "", "", "", "",
         )
         .len();
         let optional = |key: &str, lines: &[String]| {
@@ -574,6 +579,7 @@ impl Parts {
             + optional("mappings", &self.mappings)
             + optional("songs", &self.songs)
             + optional("song_shows", &self.song_shows)
+            + optional("phases", &self.phases)
             + Self::join_len(
                 self.modes.len(),
                 self.modes
@@ -588,7 +594,7 @@ impl Parts {
     }
 
     /// The text of the file. `masters`, `palettes`, `positions`, `execute`, `controls`, `priorities`,
-    /// `fade_outs`, `solo_groups`, `chase_orders`, `timings`, `speeds`, `time_units`, `colours`, `layouts`, `mappings`, `songs` and `song_shows` are lines of [`Self::optional`], and `pages`, `default_fade_out`, `tempo`, `tempo_source`, `beat_offset`, `start_on_audio`, `bpm_range`, `audio_input` and `vdj_report_period` are
+    /// `fade_outs`, `solo_groups`, `chase_orders`, `timings`, `speeds`, `time_units`, `colours`, `layouts`, `mappings`, `songs`, `song_shows` and `phases` are lines of [`Self::optional`], and `pages`, `default_fade_out`, `tempo`, `tempo_source`, `beat_offset`, `start_on_audio`, `bpm_range`, `audio_input` and `vdj_report_period` are
     /// each empty or a line.
     #[expect(
         clippy::too_many_arguments,
@@ -624,12 +630,13 @@ impl Parts {
         mappings: &str,
         songs: &str,
         song_shows: &str,
+        phases: &str,
         rules: &str,
         modes: &str,
         outputs: &str,
     ) -> String {
         format!(
-            "{{\n  \"version\": {VERSION},\n  \"patch\": {patch},\n  \"groups\": {groups},{masters}{palettes}{positions}\n  \"looks\": {looks},{execute}{controls}{priorities}{fade_outs}{solo_groups}{chase_orders}{timings}{speeds}{time_units}{colours}{pages}{default_fade_out}{tempo}{tempo_source}{beat_offset}{start_on_audio}{bpm_range}{audio_input}{vdj_report_period}{layouts}{mappings}{songs}{song_shows}\n  \"rules\": {rules},\n  \"modes\": {modes},\n  \"outputs\": {outputs}\n}}\n",
+            "{{\n  \"version\": {VERSION},\n  \"patch\": {patch},\n  \"groups\": {groups},{masters}{palettes}{positions}\n  \"looks\": {looks},{execute}{controls}{priorities}{fade_outs}{solo_groups}{chase_orders}{timings}{speeds}{time_units}{colours}{pages}{default_fade_out}{tempo}{tempo_source}{beat_offset}{start_on_audio}{bpm_range}{audio_input}{vdj_report_period}{layouts}{mappings}{songs}{song_shows}{phases}\n  \"rules\": {rules},\n  \"modes\": {modes},\n  \"outputs\": {outputs}\n}}\n",
         )
     }
 
@@ -669,6 +676,7 @@ impl Parts {
             &Self::optional("mappings", &self.mappings),
             &Self::optional("songs", &self.songs),
             &Self::optional("song_shows", &self.song_shows),
+            &Self::optional("phases", &self.phases),
             &self.rules,
             &list(&modes, '{', '}'),
             &list(&self.outputs, '[', ']'),
@@ -793,7 +801,11 @@ pub fn write_with_masters(
         .collect::<Option<Vec<_>>>()?;
     parts.song_shows = looks
         .song_shows()
-        .map(|(song, cues)| line(&SongShowRow::of(song, cues)))
+        .map(|(song, show)| line(&SongShowRow::of(song, show)))
+        .collect::<Option<Vec<_>>>()?;
+    parts.phases = looks
+        .phases()
+        .map(|row| line(&PhaseRow::from(row)))
         .collect::<Option<Vec<_>>>()?;
     parts.outputs = outputs
         .iter()
@@ -908,6 +920,7 @@ fn parts(patch: &Patch, levels: &[u8; GROUP_MASTERS]) -> Option<Parts> {
         mappings: Vec::new(),
         songs: Vec::new(),
         song_shows: Vec::new(),
+        phases: Vec::new(),
         rules: line(&MixRules::default())?,
         modes,
         outputs: Vec::new(),
@@ -984,6 +997,7 @@ pub fn read_with_masters(text: &str, empty: &Patch) -> Result<Shown, Unopened> {
         mappings,
         songs,
         song_shows,
+        phases,
         rules,
         modes,
         outputs,
@@ -1126,6 +1140,7 @@ pub fn read_with_masters(text: &str, empty: &Patch) -> Result<Shown, Unopened> {
         .and_then(|looks| {
             looks.with_song_shows(song_shows.into_iter().map(SongShowIn::show), &patch)
         })
+        .and_then(|looks| looks.with_phases(phases.into_iter().map(PhaseRow::stacks), &patch))
         .map_err(|reason| Unopened::Refused { reason })?;
     let songs: Vec<Song> = songs.into_iter().map(Song::from).collect();
     write_with_masters(&patch, &looks, &outputs, &levels, &songs)
@@ -1187,11 +1202,94 @@ fn hex(hash: &[u8; 32]) -> String {
     hash.iter().map(|byte| format!("{byte:02x}")).collect()
 }
 
-/// The show of a song as the file has it (SONG-PLAY-RUN, A 168).
+/// What the show file has for the phases with one label, as the file has it (SONG-SHOW).
+#[derive(Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct PhaseRow {
+    label: PhaseLabel,
+    #[serde(default)]
+    cue_stacks: Vec<u16>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    hit: Vec<u16>,
+}
+
+impl From<(PhaseLabel, &PhaseStacks)> for PhaseRow {
+    fn from((label, stacks): (PhaseLabel, &PhaseStacks)) -> Self {
+        let PhaseStacks { cue_stacks, hit } = stacks.clone();
+        Self {
+            label,
+            cue_stacks,
+            hit,
+        }
+    }
+}
+
+impl PhaseRow {
+    fn stacks(self) -> (PhaseLabel, PhaseStacks) {
+        let Self {
+            label,
+            cue_stacks,
+            hit,
+        } = self;
+        (label, PhaseStacks { cue_stacks, hit })
+    }
+}
+
+/// What This song has for the phases `of`, as the file has it (SONG-SHOW).
+#[derive(Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct SongStacksRow {
+    of: SongScope,
+    #[serde(default)]
+    cue_stacks: Vec<u16>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    hit: Option<Vec<u16>>,
+    #[serde(default, skip_serializing_if = "is_default")]
+    instead: bool,
+}
+
+impl From<(&SongScope, &SongStacks)> for SongStacksRow {
+    fn from((of, stacks): (&SongScope, &SongStacks)) -> Self {
+        let SongStacks {
+            cue_stacks,
+            hit,
+            instead,
+        } = stacks.clone();
+        Self {
+            of: *of,
+            cue_stacks,
+            hit,
+            instead,
+        }
+    }
+}
+
+impl SongStacksRow {
+    fn stacks(self) -> (SongScope, SongStacks) {
+        let Self {
+            of,
+            cue_stacks,
+            hit,
+            instead,
+        } = self;
+        let stacks = SongStacks {
+            cue_stacks,
+            hit,
+            instead,
+        };
+        (of, stacks)
+    }
+}
+
+/// What the show has for a song, as the file has it (SONG-PLAY-RUN, A 168, SONG-SHOW).
 #[derive(Serialize)]
 struct SongShowRow<'a> {
     song: String,
     cues: Vec<SongCueRow<'a>>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    stacks: Vec<SongStacksRow>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    grid: Option<SelectedGrid>,
 }
 
 /// A cue of the show of a song as the file has it: its song time in ms and the cue.
@@ -1202,11 +1300,12 @@ struct SongCueRow<'a> {
 }
 
 impl<'a> SongShowRow<'a> {
-    fn of(song: &[u8; 32], cues: &'a [SongCue]) -> Self {
+    fn of(song: &[u8; 32], show: &'a SongShow) -> Self {
         Self {
             song: hex(song),
-            cues: cues
-                .iter()
+            stacks: show.stacks.iter().map(SongStacksRow::from).collect(),
+            grid: show.grid,
+            cues: (show.cues.iter())
                 .map(|each| SongCueRow {
                     time: each.time,
                     cue: &each.cue,
@@ -1216,13 +1315,17 @@ impl<'a> SongShowRow<'a> {
     }
 }
 
-/// The show of a song as a file holds it.
+/// What the show has for a song, as a file holds it.
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct SongShowIn {
     #[serde(deserialize_with = "hash_of")]
     song: [u8; 32],
     cues: Vec<SongCueIn>,
+    #[serde(default, deserialize_with = "one_scope_each")]
+    stacks: Vec<SongStacksRow>,
+    #[serde(default)]
+    grid: Option<SelectedGrid>,
 }
 
 /// A cue of the show of a song as a file holds it.
@@ -1234,41 +1337,57 @@ struct SongCueIn {
 }
 
 impl SongShowIn {
-    /// The audio hash of the song and the cues of its show.
-    fn show(self) -> ([u8; 32], Vec<SongCue>) {
-        let cues = self
-            .cues
-            .into_iter()
+    /// The audio hash of the song and what the show has for it.
+    fn show(self) -> ([u8; 32], SongShow) {
+        let cues = (self.cues.into_iter())
             .map(|each| SongCue {
                 time: each.time,
                 cue: each.cue,
             })
             .collect();
-        (self.song, cues)
+        let show = SongShow {
+            cues,
+            stacks: self.stacks.into_iter().map(SongStacksRow::stacks).collect(),
+            grid: self.grid,
+        };
+        (self.song, show)
     }
 }
 
-/// The shows of a file, one for each song at most. A second show of one song breaks the file,
-/// as [`one_entry_each`] says for the outputs.
-fn one_show_each<'de, D: Deserializer<'de>>(d: D) -> Result<Vec<SongShowIn>, D::Error> {
-    struct Entries;
-    impl<'de> Visitor<'de> for Entries {
-        type Value = Vec<SongShowIn>;
-        fn expecting(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
-            f.write_str("an array of song shows")
-        }
-        fn visit_seq<A: SeqAccess<'de>>(self, mut rows: A) -> Result<Self::Value, A::Error> {
-            let mut shows: Vec<SongShowIn> = Vec::new();
-            while let Some(show) = rows.next_element::<SongShowIn>()? {
-                if shows.iter().any(|seen| seen.song == show.song) {
-                    return Err(serde::de::Error::custom("a song with two shows"));
-                }
-                shows.push(show);
-            }
-            Ok(shows)
-        }
+/// The rows of a list, each with another `key`. 2 rows with one key break the file with `why`, as
+/// [`one_entry_each`] says for the outputs.
+fn one_each<'de, D: Deserializer<'de>, T: Deserialize<'de>, K: PartialEq>(
+    d: D,
+    key: impl Fn(&T) -> K,
+    why: &str,
+) -> Result<Vec<T>, D::Error> {
+    let rows = Vec::<T>::deserialize(d)?;
+    let keys: Vec<K> = rows.iter().map(key).collect();
+    let twice = (keys.iter().enumerate()).any(|(at, key)| keys.iter().take(at).any(|k| k == key));
+    if twice {
+        return Err(serde::de::Error::custom(why));
     }
-    d.deserialize_seq(Entries)
+    Ok(rows)
+}
+
+fn one_show_each<'de, D: Deserializer<'de>>(d: D) -> Result<Vec<SongShowIn>, D::Error> {
+    one_each(d, |show: &SongShowIn| show.song, "a song with two shows")
+}
+
+fn one_label_each<'de, D: Deserializer<'de>>(d: D) -> Result<Vec<PhaseRow>, D::Error> {
+    one_each(
+        d,
+        |row: &PhaseRow| row.label,
+        "a phase label with two entries",
+    )
+}
+
+fn one_scope_each<'de, D: Deserializer<'de>>(d: D) -> Result<Vec<SongStacksRow>, D::Error> {
+    one_each(
+        d,
+        |row: &SongStacksRow| row.of,
+        "a song with two entries for one phase",
+    )
 }
 
 /// A song as a file holds it.
@@ -1397,8 +1516,8 @@ struct Row<'a> {
     options: FixtureOptions,
 }
 
-fn is_default(options: &FixtureOptions) -> bool {
-    *options == FixtureOptions::default()
+fn is_default<T: Default + PartialEq>(value: &T) -> bool {
+    *value == T::default()
 }
 
 #[derive(Serialize)]
@@ -1535,6 +1654,8 @@ struct File {
     songs: Vec<SongIn>,
     #[serde(default, deserialize_with = "one_show_each")]
     song_shows: Vec<SongShowIn>,
+    #[serde(default, deserialize_with = "one_label_each")]
+    phases: Vec<PhaseRow>,
     rules: RulesIn,
     modes: BTreeMap<String, DefinitionIn>,
     #[serde(deserialize_with = "one_entry_each")]

@@ -204,6 +204,8 @@ pub enum LookCommand {
         look: u16,
         unit: TimeUnit,
     },
+    /// One change of the cue stacks of the phases (SONG-SHOW).
+    Phase(crate::PhaseEdit),
     SetStackColour {
         look: u16,
         colour: Option<crate::Rgb>,
@@ -1122,12 +1124,12 @@ impl Plays {
         self
     }
 
-    /// The plays the Mixer hears, playing, kept or in their Fade out, from the lowest: by
-    /// priority level, then by start order. So a play that fades blends with what the plays
-    /// below it offer.
+    /// The plays the Mixer hears, playing, kept or in their Fade out, from the lowest: the show
+    /// of the open song, then by priority level, then by start order. So a play that fades blends
+    /// with what the plays below it offer.
     pub fn sounding(&self) -> impl Iterator<Item = Play> {
         let mut plays = self.0;
-        plays.sort_unstable_by_key(|play| play.map(|play| (play.priority, play.order)));
+        plays.sort_unstable_by_key(|play| play.map(|play| (!play.song, play.priority, play.order)));
         plays.into_iter().flatten().filter(Play::sounds)
     }
 }

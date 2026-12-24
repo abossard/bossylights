@@ -4,7 +4,7 @@ import type { Reply } from "./engine-api";
 import { type Load, loadPart, type Song } from "./picture";
 import { Button, Field, offWith } from "./kit/index";
 import { ENGINE_GONE } from "./kit/situations";
-import { PhaseList } from "./Phases";
+import { NO_SONG, PhaseList } from "./Phases";
 import { Sound } from "./Sound";
 
 /** The key line while PERFORM is on (SONG-PERFORM): why Play, Pause and Jump move nothing. */
@@ -84,6 +84,33 @@ function barBeat(grid: { bar_1_ms: number; period_ms: number }, ms: number): str
 }
 
 /**
+ * The phase of `data` at the Playhead `ms`, with the bars to its end, where a bar that began counts as one. `undefined` while the song has no phase there.
+ */
+function phaseNow(data: Song["data"], ms: number): string | undefined {
+  if (typeof data !== "object") return undefined;
+  const { phases, grid } = data.Read;
+  const phase = phases.find((each) => each.start <= ms && ms < each.end);
+  if (phase === undefined) return undefined;
+  // The times are whole ms: without 1 ms less, a bar line could count one bar more.
+  const bars = Math.max(1, Math.ceil((phase.end - ms - 1) / (BEATS_IN_BAR * grid.period_ms)));
+  return `${phase.label}, ${bars} ${bars === 1 ? "bar" : "bars"} to its end`;
+}
+
+/** A value of the open song that changes while the desk runs, with its label before it: nothing while it has no text. */
+function Readout(props: { label: string; text: string | undefined }) {
+  return (
+    <Show when={props.text}>
+      {(text) => (
+        <>
+          <small class="label" aria-hidden="true">{props.label}</small>
+          <span role="timer" aria-label={props.label}>{text()}</span>
+        </>
+      )}
+    </Show>
+  );
+}
+
+/**
  * The part Open song of the view Song list: the open song with its title, its length, its Playhead and its phases. Play runs the Playhead on the time of the desk,
  * and the show of the song plays its cue at the Playhead. Play shows pressed while the Playhead runs. Pause holds the Playhead (SONG-PLAY-RUN). Once a part has run,
  * the part shows the Load that the engine reports: for the Playhead and the Audio hash, each with its Count, Median, 95th percentile and Worst
@@ -101,6 +128,17 @@ export function OpenSong(props: { engine: Engine; song: Song | undefined; say: (
     const grid = song === undefined ? undefined : gridOf(song);
     return grid === undefined ? undefined : barBeat(grid, playhead());
   });
+  /** The confidence of the analysis in the beat grid. A grid that a person corrected has none. */
+  const gridConfidence = () => {
+    const data = props.song?.data;
+    const percent = typeof data === "object" ? data.Read.grid_confidence : null;
+    return percent === null ? undefined : `${percent} %`;
+  };
+  /** The tempo of the desk with its source. */
+  const tempo = () => {
+    const clock = props.engine.picture()?.state.clock;
+    return clock === undefined ? undefined : `${Math.round(clock.bpm)}, ${clock.selected}`;
+  };
   /** Whether the Playhead runs. */
   const runs = () => props.engine.picture()?.open_song.runs ?? false;
   /** Whether PERFORM is on. */
@@ -140,7 +178,7 @@ export function OpenSong(props: { engine: Engine; song: Song | undefined; say: (
   return (
     <section aria-label="Open song" class="open-song">
       <small class="label">Open song</small>
-      <Show when={props.song} fallback={<small class="label">No song is open. Press a song of the Song list.</small>}>
+      <Show when={props.song} fallback={<small class="label">{NO_SONG}</small>}>
         {(song) => (
           <>
             <strong>{song().title}</strong>
@@ -148,14 +186,30 @@ export function OpenSong(props: { engine: Engine; song: Song | undefined; say: (
             <span class="playhead">
               <small class="label" aria-hidden="true">Playhead</small>
               <span role="timer" aria-label="Playhead">{songLength(playhead())}</span>
-              <Show when={barBeatText()}>
-                {(text) => (
-                  <>
-                    <small class="label" aria-hidden="true">Bar . Beat</small>
-                    <span role="timer" aria-label="Bar . Beat">{text()}</span>
-                  </>
-                )}
-              </Show>
+              <Readout label="Bar . Beat" text={barBeatText()} />
+            </span>
+            <span class="playhead">
+              <Readout label="Grid confidence" text={gridConfidence()} />
+              <Readout label="Tempo" text={tempo()} />
+            </span>
+            <span class="song-phase">
+              <Readout label="Phase" text={phaseNow(song().data, playhead())} />
+            </span>
+            <div class="song-body">
+              <div class="song-controls">
+                <Button kind="toggle" label={perform() ? "Automatic" : "Play"} holds={["Play", "Automatic"]} state={runs() ? "on" : "off"} {...offWith(off())} onPress={() => void transport("Play")} />
+                <Button label="Pause" {...offWith(off())} onPress={() => void transport("Pause")} />
+                <Button kind="toggle" label="PERFORM" state={perform() ? "on" : "off"} {...offWith(off())} onPress={() => void setPerform(!perform())} />
+                <Show when={jumpField()} keyed>
+                  {(_fresh) => <Field kind="text" label="Jump" value="" placeholder="0:00" saves="enter" refuse={timeFault} {...offWith(off())} onText={(text) => void jump(text)} />}
+                </Show>
+                <Show when={perform()}>
+                  <small class="label">Waiting for the song</small>
+                </Show>
+              </div>
+              <PhaseList data={song().data} />
+            </div>
+            <div class="song-load">
               <Show when={load()}>
                 {(report) => (
                   <>
@@ -164,20 +218,6 @@ export function OpenSong(props: { engine: Engine; song: Song | undefined; say: (
                   </>
                 )}
               </Show>
-            </span>
-            <div class="song-body">
-              <div class="song-controls">
-                <Button kind="toggle" label={perform() ? "Automatic" : "Play"} holds={["Play", "Automatic"]} state={runs() ? "on" : "off"} {...offWith(off())} onPress={() => void transport("Play")} />
-                <Button label="Pause" {...offWith(off())} onPress={() => void transport("Pause")} />
-                <Button kind="toggle" label="PERFORM" state={perform() ? "on" : "off"} {...offWith(off())} onPress={() => void setPerform(!perform())} />
-                <Show when={perform()}>
-                  <small class="label">Waiting for the song</small>
-                </Show>
-                <Show when={jumpField()} keyed>
-                  {(_fresh) => <Field kind="text" label="Jump" value="" placeholder="0:00" saves="enter" refuse={timeFault} {...offWith(off())} onText={(text) => void jump(text)} />}
-                </Show>
-              </div>
-              <PhaseList data={song().data} />
             </div>
           </>
         )}

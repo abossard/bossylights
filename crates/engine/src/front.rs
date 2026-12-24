@@ -9,7 +9,7 @@ use engine_core::{
     ButtonDown, ButtonUp, CHANNELS, ChannelHold, ChannelSet, CueRow, LEVELS, LONG_PRESS, Member,
     NameChange, PageSize, PatchCommand, RawChange, RecordOption, Target, Transport,
 };
-use looks::{CueMove, Plan};
+use looks::{CueMove, PhaseMap, Plan};
 use rig::{FieldPlan, PatchEffect, Whole};
 
 mod opening;
@@ -89,6 +89,9 @@ pub struct Sender {
     /// command sent: Play, Pause and Jump of the open song are refused. The show file does not
     /// keep it.
     perform: bool,
+    /// The song whose show Play plays, `None` while no song is open. The show file does not keep
+    /// it.
+    song: Option<OpenSong>,
     /// The plays queued for the tick thread, by slot: the tick thread's plays once it
     /// applied every command sent.
     plays: [Option<Live>; PLAYS],
@@ -264,6 +267,8 @@ pub struct Base {
     patch: Arc<Patch>,
     looks: Arc<Looks>,
     locked: bool,
+    /// The audio hash of the open song: This song is for it.
+    song: Option<[u8; 32]>,
 }
 
 /// Only explicit attachments need a span list here. A run from `SetOutput` supplies its own span.
@@ -1115,6 +1120,11 @@ impl Base {
                 looks: self.looks.with_speed(look, speed, &self.patch)?,
                 moved: CueMove::in_place(look),
             },
+            LookCommand::Phase(edit) => Change::PutLook {
+                looks: self
+                    .looks
+                    .with_phase_edit(self.song.as_ref(), edit, &self.patch)?,
+            },
             LookCommand::SetTimeUnit { look, unit } => Change::PutLook {
                 looks: self.looks.with_time_unit(look, unit, &self.patch)?,
             },
@@ -1302,12 +1312,17 @@ fn apply_hold(slot: &mut Option<Live>, event: HoldEvent) -> Option<Live> {
     }
 }
 
-/// What a play plays: a saved look, or the show of the song with an audio hash
-/// (SONG-PLAY-RUN, A 168).
+/// The open song (SONG-SHOW): its audio hash, and its phases while its data gives them.
+struct OpenSong {
+    hash: [u8; 32],
+    phases: Option<PhaseMap>,
+}
+
+/// What a play plays: a saved look, or the show of the open song (SONG-PLAY-RUN, A 168).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Source {
     Look(u16),
-    Song([u8; 32]),
+    Song,
 }
 
 impl Source {
@@ -1315,7 +1330,17 @@ impl Source {
     const fn look(self) -> Option<u16> {
         match self {
             Self::Look(look) => Some(look),
-            Self::Song(_) => None,
+            Self::Song => None,
+        }
+    }
+
+    /// The plan of it in `looks`, while `song` is the open song.
+    fn plan(self, looks: &Looks, song: Option<&OpenSong>) -> Result<Arc<Plan>, Refusal> {
+        match self {
+            Self::Look(look) => looks.plan(look),
+            Self::Song => song
+                .map(|song| looks.song_show(&song.hash, song.phases.as_ref()))
+                .ok_or(Refusal::NotACommand),
         }
     }
 }
@@ -1380,38 +1405,36 @@ impl Live {
         core::iter::once(&self.current).chain(self.earlier.iter().flat_map(|v| v.iter()))
     }
 
-    /// The versions that stay with the play after a publish of `looks`: a playing play
-    /// that gets a new plan lets its current version go, unless the tick can keep it
-    /// (`keeps`) when the play ends by itself before the tick takes the new plan.
-    fn versions_after(&self, looks: Option<&Looks>, keeps: bool) -> impl Iterator<Item = &Version> {
+    /// The versions that stay with the play after a publish of `looks`, while `song` is the open
+    /// song: a playing play that gets a new plan lets its current version go, unless the tick can
+    /// keep it (`keeps`) when the play ends by itself before the tick takes the new plan.
+    fn versions_after(
+        &self,
+        looks: Option<&Looks>,
+        song: Option<&OpenSong>,
+        keeps: bool,
+    ) -> impl Iterator<Item = &Version> {
         let replaced = !(keeps && self.current.ends())
-            && looks.is_some_and(|looks| matches!(self.new_plan(looks, None), Ok(Some(_))));
+            && looks.is_some_and(|looks| self.new_plan(looks, song, None).is_some());
         self.versions().skip(usize::from(replaced))
     }
 
-    /// The plan that a publish of `looks` gives the play: `None` when it keeps its plan,
-    /// because it does not play or because its plan stays. The show of a song that `looks`
-    /// do not hold keeps its plan. After `moved` a play of its cue stack gets an equal plan too,
+    /// The plan that a publish of `looks` gives the play while `song` is the open song: `None`
+    /// when it keeps its plan, because it does not play, because its plan stays the same or because
+    /// `looks` has no plan for it. After `moved` a play of its cue stack gets an equal plan too,
     /// because the place of the cue that it shows can be another.
     fn new_plan(
         &self,
         looks: &Looks,
+        song: Option<&OpenSong>,
         moved: Option<CueMove>,
-    ) -> Result<Option<Arc<Plan>>, Refusal> {
+    ) -> Option<Arc<Plan>> {
         if self.hold != Hold::Playing {
-            return Ok(None);
+            return None;
         }
-        let plan = match self.source {
-            Source::Look(look) => looks.plan(look)?,
-            Source::Song(song) => {
-                let Some(plan) = looks.song_plan(&song) else {
-                    return Ok(None);
-                };
-                plan
-            }
-        };
+        let plan = self.source.plan(looks, song).ok()?;
         let shows = moved.is_some_and(|moved| plan.uses(moved.look));
-        Ok((shows || !Arc::ptr_eq(&plan, &self.current.plan)).then_some(plan))
+        (shows || plan != self.current.plan).then_some(plan)
     }
 
     fn work(&self) -> usize {
@@ -1497,6 +1520,7 @@ impl Sender {
             locked: false,
             record_option: RecordOption::ChangedAttributes,
             perform: false,
+            song: None,
             plays: std::array::from_fn(|_| None),
             prefix_work: Default::default(),
             plan_bytes: 0,
@@ -1662,6 +1686,7 @@ impl Sender {
             patch: Arc::clone(&self.patch),
             looks: Arc::clone(&self.looks),
             locked: self.locked,
+            song: self.song.as_ref().map(|song| song.hash),
         }
     }
 
@@ -1856,11 +1881,11 @@ impl Sender {
                 }
                 // a play that takes its new plan in the chunk of the new table never meets
                 // the new patch with its old plan (FR2.1)
-                // The show of a song takes the plan that the rebound looks compiled for it.
+                // The show of the open song takes its plan from the rebound looks.
                 let keeps = stops(self.looks.rules()) == End::Keep;
                 if let Some(look) = (self.plays.iter().flatten())
                     .filter(|live| {
-                        live.versions_after(rebound.as_ref(), keeps)
+                        live.versions_after(rebound.as_ref(), self.song.as_ref(), keeps)
                             .any(|v| invalid.iter().any(|plan| Arc::ptr_eq(plan, &v.plan)))
                     })
                     .find_map(|live| live.source.look())
@@ -1934,24 +1959,14 @@ impl Sender {
                 {
                     return Err(Refusal::LookInUse { look: parent });
                 }
-                // each play of `gone` ends in the frame of the removal, also in its Fade out (A 31)
-                let ends: Vec<PlayId> = self
-                    .plays
-                    .iter()
-                    .flatten()
+                // Each play of `gone` ends in the frame of the removal, also in its Fade out (A 31).
+                // In the same chunk the show of the open song loses `gone`.
+                let releases = (self.plays.iter().flatten())
                     .filter(|p| goes(p))
-                    .map(|p| p.play)
+                    .map(|p| PatchEffect::Send(EngineCommand::Release { play: p.play }))
                     .collect();
-                if !ends.is_empty() {
-                    let releases = ends
-                        .iter()
-                        .map(|&play| (EngineCommand::Release { play }, Brings::Nothing))
-                        .collect();
-                    self.push_all(releases, &[])?;
-                    for play in ends {
-                        self.released(play);
-                    }
-                }
+                self.publish(releases, Some(&looks), None, &[], None)?;
+                self.forget(goes);
                 self.looks = Arc::new(looks);
                 for look in gone {
                     self.forget_look(look);
@@ -2259,7 +2274,7 @@ impl Sender {
         }
         // the show of a song starts with Play: from this frame it samples at the Playhead,
         // which runs (SONG-PLAY-RUN)
-        if let Source::Song(_) = source {
+        if source == Source::Song {
             commands.push((EngineCommand::FollowPlayhead { play }, Brings::Nothing));
             let play = EngineCommand::Transport(Transport::Play);
             commands.push((play, Brings::Nothing));
@@ -2486,29 +2501,27 @@ impl Sender {
     }
 
     /// Play in the transport of the layout Song (SONG-PLAY-RUN, A 168): the Playhead of the
-    /// open song runs from its place on the engine time. The show of the open song, the song
-    /// with the audio hash `song`, starts at the priority level Normal when it does not play:
-    /// from then on its cue at the Playhead plays, also while Pause holds the Playhead. A song
-    /// with no show starts no play. Refused, nothing changes.
-    pub fn play_song(&mut self, song: [u8; 32]) -> Result<(), Refusal> {
+    /// open song runs from its place on the engine time. The show of the open song starts when it
+    /// does not play: from then on its cue stacks and its cues at the Playhead play, also while
+    /// Pause holds the Playhead, below each cue stack of Execute (SONG-SHOW). Refused, nothing
+    /// changes: with `NotACommand` while no song is open.
+    pub fn play_song(&mut self) -> Result<(), Refusal> {
         require_tick(&self.shared.life)?;
         self.require_no_perform()?;
         self.reap();
-        let plays = (self.plays.iter().flatten()).any(|live| live.source == Source::Song(song));
-        match self.looks.song_plan(&song).filter(|_| !plays) {
-            // the start runs the Playhead in its chunk
-            Some(plan) => self
-                .start(
-                    (Source::Song(song), PriorityLevel::Normal),
-                    (When::Now, false, u8::MAX),
-                    Use::default(),
-                    plan,
-                    None,
-                    None,
-                )
-                .map(drop),
-            None => self.push(EngineCommand::Transport(Transport::Play), Brings::Nothing),
+        if (self.plays.iter().flatten()).any(|live| live.source == Source::Song) {
+            return self.push(EngineCommand::Transport(Transport::Play), Brings::Nothing);
         }
+        // the start runs the Playhead in its chunk
+        self.start(
+            (Source::Song, PriorityLevel::Normal),
+            (When::Now, false, u8::MAX),
+            Use::default(),
+            Source::Song.plan(&self.looks, self.song.as_ref())?,
+            None,
+            None,
+        )
+        .map(drop)
     }
 
     /// Play again (A 213): the Grand Master takes `master`, then each cue stack of `stacks`
@@ -2603,14 +2616,14 @@ impl Sender {
         }
     }
 
-    /// A song opens (SONG-OPEN, SONG-PLAY-RUN): the show of the song that was open ends at
-    /// once, and the Playhead is at the start of the song and holds, in one chunk. Refused,
-    /// nothing changes.
-    pub fn open_song(&mut self) -> Result<(), Refusal> {
+    /// The song with the audio hash `hash` and the phases `phases` opens (SONG-OPEN,
+    /// SONG-PLAY-RUN): the show of the song that was open ends at once, and the Playhead is at the
+    /// start of the song and holds, in one chunk. Refused, nothing changes.
+    pub fn open_song(&mut self, hash: [u8; 32], phases: Option<PhaseMap>) -> Result<(), Refusal> {
         require_tick(&self.shared.life)?;
         self.reap();
         let shows: Vec<PlayId> = (self.plays.iter().flatten())
-            .filter(|live| matches!(live.source, Source::Song(_)))
+            .filter(|live| live.source == Source::Song)
             .map(|live| live.play)
             .collect();
         let commands = (shows.iter())
@@ -2621,7 +2634,33 @@ impl Sender {
         for play in shows {
             self.released(play);
         }
+        self.song = Some(OpenSong { hash, phases });
         Ok(())
+    }
+
+    /// The phases of the open song: `None` while no data gives them, and while no song is open.
+    pub fn phases(&self) -> Option<&PhaseMap> {
+        self.song.as_ref()?.phases.as_ref()
+    }
+
+    /// The data of the open song gives it the phases `phases` now (SONG-SHOW): its show follows
+    /// them from the next frame, and the Playhead does not move. Refused, nothing changes. Nothing
+    /// happens while no song is open.
+    pub fn set_phases(&mut self, phases: Option<PhaseMap>) -> Result<(), Refusal> {
+        require_tick(&self.shared.life)?;
+        self.reap();
+        let Some(song) = &mut self.song else {
+            return Ok(());
+        };
+        let before = std::mem::replace(&mut song.phases, phases);
+        let looks = self.looks();
+        let published = self.publish(Vec::new(), Some(&looks), None, &[], None);
+        if published.is_err()
+            && let Some(song) = &mut self.song
+        {
+            song.phases = before;
+        }
+        published.map(drop)
     }
 
     /// The play of the cue stack `look` that runs. A play in its Fade out does not run (A 40).
@@ -3119,7 +3158,7 @@ impl Sender {
         let mut playing = self.playing_work();
         if let Some(looks) = looks {
             for live in self.plays.iter().flatten() {
-                if let Some(plan) = live.new_plan(looks, moved)? {
+                if let Some(plan) = live.new_plan(looks, self.song.as_ref(), moved) {
                     playing =
                         playing - live.wake_work() + looks::play_work(live.work_after_edit(&plan));
                     changed.push(Version {
@@ -3843,8 +3882,8 @@ impl Sender {
         // What goes back now: a start, the plan of a play in its slot; a new plan or a
         // release, the play's plan. A plan the tick thread keeps has its return kept from
         // its start on, so a release takes no more of the queue back: it needs only a
-        // place in the command queue. (ReleaseAll and Rules: their plays go back through
-        // `forget`, kept the same way.)
+        // place in the command queue. (ReleaseAll, Rules and the removal of cue stacks:
+        // their plays go back through `forget`, kept the same way.)
         let device = sends_back
             && changes
                 .is_some_and(|output| self.lanes.get(output.slot()).is_some_and(Option::is_some));

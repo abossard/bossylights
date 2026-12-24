@@ -26,6 +26,12 @@ export type LookSpeed = Extract<Reply, { Picture: unknown }>["Picture"]["speeds"
 /** The Time unit of one saved cue stack (CHASE-BEATS). */
 export type LookTimeUnit = Extract<Reply, { Picture: unknown }>["Picture"]["time_units"][number];
 
+/** The cue stacks of the phases: of the show file, and of This song for the open song (SONG-SHOW). */
+export type PhaseStacks = Extract<Reply, { Picture: unknown }>["Picture"]["phase_stacks"];
+
+/** A cue stack of the show of the open song that sounds now: its level, its control in percent and its load in values (SONG-SHOW). */
+export type SongStack = Extract<Reply, { Picture: unknown }>["Picture"]["song_stacks"][number];
+
 /** The colour of one saved cue stack that has one (A 242): `set` when the operator chose it, else it comes from Cue 1. */
 export type LookColour = Extract<Reply, { Picture: unknown }>["Picture"]["colours"][number];
 
@@ -52,6 +58,8 @@ export interface Picture {
   copies?: { times: number[]; failed: boolean } | null;
   /** The cue stacks that Play again starts, in the order of their starts. */
   play_again?: number[];
+  /** The cue stacks of the show of the open song that sound now (SONG-SHOW). */
+  song_stacks?: SongStack[];
   library: Library;
   universes: Levels[];
   /** The bytes of the last frame, every universe: what the outputs send. Whole in each reply. */
@@ -79,6 +87,8 @@ export interface Picture {
   speeds: LookSpeed[];
   /** The Time unit of each saved cue stack (CHASE-BEATS). */
   time_units: LookTimeUnit[];
+  /** The cue stacks of the phases (SONG-SHOW). */
+  phase_stacks: PhaseStacks;
   /** The colour of each saved cue stack that has one (A 242). */
   colours: LookColour[];
   /** The Default Fade out: the Fade out of each new cue stack, in seconds. */
@@ -250,6 +260,15 @@ const isSpeeds = (speeds: unknown): boolean =>
 const isTimeUnits = (units: unknown): boolean =>
   Array.isArray(units) && units.every((each) => isObject(each) && Number.isSafeInteger(each.look) && (each.unit === "Seconds" || each.unit === "Beats"));
 
+/** The view Phases shows the cue stacks of each list, and a press there reads them. */
+const isPhaseStacks = (stacks: unknown): boolean => {
+  const looks = (list: unknown): boolean => Array.isArray(list) && list.every((look) => Number.isSafeInteger(look));
+  const rows = (list: unknown, row: (each: Record<string, unknown>) => boolean): boolean => Array.isArray(list) && list.every((each) => isObject(each) && looks(each.cue_stacks) && row(each));
+  return isObject(stacks) &&
+    rows(stacks.show, (each) => typeof each.label === "string" && looks(each.hit)) &&
+    rows(stacks.song, (each) => (each.of === "Whole" || isObject(each.of)) && (each.hit === null || looks(each.hit)) && typeof each.instead === "boolean");
+};
+
 /** Execute and Running read the colour of a cue stack, and its options read whether the operator chose it. */
 const isColours = (colours: unknown): boolean =>
   Array.isArray(colours) && colours.every((each) => isObject(each) && Number.isSafeInteger(each.look) && isRgb(each.colour) && typeof each.set === "boolean");
@@ -267,6 +286,7 @@ const EXECUTE = {
   timings: isTimings,
   speeds: isSpeeds,
   time_units: isTimeUnits,
+  phase_stacks: isPhaseStacks,
   colours: isColours,
   default_fade_out: (seconds: unknown): boolean => typeof seconds === "number",
 } satisfies Partial<Record<keyof Picture, (value: unknown) => boolean>>;
@@ -277,7 +297,7 @@ export type ExecutePart = keyof typeof EXECUTE;
 const EXECUTE_PARTS = Object.keys(EXECUTE) as ExecutePart[];
 
 /** The views by name. A view that is not here is not a view of the desk. */
-const VIEW_NAMES: Record<View, true> = { Execute: true, Masters: true, Running: true, Programmer: true, Patch: true, Outputs: true, "Show file": true, Why: true, "Song list": true, Attribute: true, "Fixture selection": true };
+const VIEW_NAMES: Record<View, true> = { Execute: true, Masters: true, Running: true, Programmer: true, Patch: true, Outputs: true, "Show file": true, Why: true, "Song list": true, Attribute: true, "Fixture selection": true, Phases: true };
 
 /** The columns and the rows that a layout has at least and at most (A 79). */
 const between = (value: unknown, least: number, most: number): value is number => Number.isSafeInteger(value) && (value as number) >= least && (value as number) <= most;
@@ -607,6 +627,7 @@ export type Place = View | "Bar";
 const READERS: Record<Part, Place[]> = {
   ...(Object.fromEntries(EXECUTE_PARTS.map((part) => [part, ["Execute"]])) as Record<ExecutePart, Place[]>),
   colours: ["Execute", "Running"],
+  phase_stacks: ["Phases"],
   show: ["Show file"],
   frame: ["Outputs"],
   adapters: ["Outputs"],
@@ -667,6 +688,7 @@ const blank = (library: Library): Picture => ({
   timings: [],
   speeds: [],
   time_units: [],
+  phase_stacks: { show: [], song: [] },
   colours: [],
   default_fade_out: 0,
   layouts: [],
@@ -734,18 +756,22 @@ function readLights(picture: Picture, lights: unknown, whole: boolean): { lights
   return { lights: hold(picture.lights, lights), unread: lights.length === 0 && picture.unread.includes("lights") ? ["lights"] : [] };
 }
 
+const isSongStack = (stack: unknown): boolean =>
+  isObject(stack) && typeof stack.level === "string" && Number.isSafeInteger(stack.look) && Number.isSafeInteger(stack.control) && Number.isSafeInteger(stack.load);
+
 /**
  * The parts of the outputs and the show after a reply, each on its own (FR10.1). A good part replaces the part before, and its fault goes with the next good part.
  * A bad part keeps the last good value and is unread. An output of `state` or `project` that is bad keeps the output before, at its number.
  * `restates` is true for a `Picture`: with no name in it, the show has no file. In a `Changed` reply no name is no new name, but a new show has not the name of the show before it.
  */
-function readOutputs(picture: Picture, body: Record<string, unknown>, restates: boolean): { parts: Pick<Picture, "show" | "show_id" | "show_name" | "recent_files" | "copies" | "play_again" | "frame" | "adapters" | "ddp" | "audio_input" | "state" | "project">; unread: OutputPart[] } {
+function readOutputs(picture: Picture, body: Record<string, unknown>, restates: boolean): { parts: Pick<Picture, "show" | "show_id" | "show_name" | "recent_files" | "copies" | "play_again" | "song_stacks" | "frame" | "adapters" | "ddp" | "audio_input" | "state" | "project">; unread: OutputPart[] } {
   const unread = unreadOutputs(body);
   const whole = Object.fromEntries(OUTPUT_PARTS.map((part) => [part, unread.includes(part) ? picture[part] : body[part]])) as Pick<Picture, keyof typeof OUTPUT>;
   const kept = <T>(before: Array<T | null>, now: unknown[], each: (output: unknown) => boolean): Array<T | null> => now.map((output, at) => (each(output) ? (output as T | null) : (before[at] ?? null)));
   const { state, project } = body;
   const recent = Array.isArray(body.recent_files) && body.recent_files.every(isText) ? body.recent_files : picture.recent_files;
   const again = Array.isArray(body.play_again) && body.play_again.every(number16) ? body.play_again : picture.play_again;
+  const songStacks = Array.isArray(body.song_stacks) && body.song_stacks.every(isSongStack) ? (body.song_stacks as SongStack[]) : picture.song_stacks;
   const id = typeof body.show_id === "number" && unsigned(body.show_id, 0xffff_ffff) ? body.show_id : picture.show_id;
   const gone = restates || id !== picture.show_id;
   const name = isText(body.show_name) ? body.show_name : gone ? null : picture.show_name;
@@ -758,6 +784,7 @@ function readOutputs(picture: Picture, body: Record<string, unknown>, restates: 
       ...((recent || "recent_files" in body) && { recent_files: recent }),
       ...((copies || "copies" in body) && { copies }),
       ...((again || "play_again" in body) && { play_again: again }),
+      ...((songStacks || "song_stacks" in body) && { song_stacks: songStacks }),
       state: isState(state) ? { ...(state as StateRead), outputs: kept(picture.state.outputs, state.outputs, isOutput) } : picture.state,
       project: isProject(project) ? { ...(project as Pick<Project, "outputs">), outputs: kept(picture.project.outputs, project.outputs, isProjectOutput) } : picture.project,
     },

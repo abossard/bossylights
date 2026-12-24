@@ -100,7 +100,7 @@ impl SourceTag {
 
     /// Entry `entry` of the source table (`crate::mix`). `None` past it.
     pub const fn of(entry: usize) -> Option<Self> {
-        if entry < crate::mix::SOURCES {
+        if entry < crate::mix::ENTRIES {
             Some(Self(entry as u16 + 2))
         } else {
             None
@@ -122,7 +122,8 @@ impl SourceTag {
 
     /// Whether it names a grab: a value of the programmer.
     fn is_grab(self) -> bool {
-        self.entry().is_some_and(|entry| entry >= crate::PLAYS)
+        self.entry()
+            .is_some_and(|entry| (crate::PLAYS..crate::SOURCES).contains(&entry))
     }
 }
 

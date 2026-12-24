@@ -6,6 +6,7 @@ import { FrameView } from "./FrameView";
 import { changedOf, isStrip, layoutsOf, regionOf, shownOf } from "./layouts";
 import { outputError, Patch, Pixels, removeOutputError, universeFault } from "./Patch";
 import { edgeOf, Execute, type Mode } from "./Execute";
+import { PhaseTable } from "./Phases";
 import { createLearn, LearnOptions } from "./Learn";
 import { Why } from "./Why";
 import { Running } from "./Running";
@@ -293,7 +294,7 @@ function createDesk(engine: Engine, before: Omit<Place, "show_id"> | undefined, 
     const turn = has();
     if (engine.ready() && turn !== undefined) void engine.showPlace({ layout: layout[0](), page: page[0](), turn });
   });
-  /** The tool that is on: Arrange, Learn or a tool of Execute. It stays on while the operator shows another layout. Two of them are not on at the same time (A 82). */
+  /** The tool that is on: Arrange, Learn or a tool of Execute. It stays on while the operator shows another layout, but a selected cell of Phases stays only where Phases shows. Two of them are not on at the same time (A 82). */
   const tool = createSignal<Mode>();
   const arranging = () => tool[0]()?.tool === "arrange";
   const learn = createLearn({ engine, on: () => tool[0]()?.tool === "learn", set: (on) => tool[1](on ? { tool: "learn" } : undefined) });
@@ -396,6 +397,9 @@ function createDesk(engine: Engine, before: Omit<Place, "show_id"> | undefined, 
           </Pane>
           <Pane view="Song list">
             <SongList engine={engine} shows={() => shows("Song list")} />
+          </Pane>
+          <Pane view="Phases">
+            <PhaseTable engine={engine} mode={tool} shows={() => shows("Phases")} />
           </Pane>
           <Pane view="Programmer">
             <Programmer engine={engine} programmer={programmer} lights={lights} absent={absent()} updated={undo.updated} />

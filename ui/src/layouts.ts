@@ -12,8 +12,6 @@ type Region = StoredLayout["regions"][number];
 /** The layout `name` of the desk as data: its grid, and the region of each view that it shows (A 67, A 78). Outputs is the output list with its setup and the frame. Show file and Why are views of their own. */
 const desk = (name: string, regions: Region[]): StoredLayout => ({ name, columns: COLUMNS, rows: ROWS, regions });
 
-const WHOLE = (view: View): Region[] => [{ view, at: [1, 1, COLUMNS, ROWS] }];
-
 /** The layouts of the desk are data like the layouts that the operator stored (A 78). */
 const BUILT_IN: Record<(typeof LAYOUTS)[number], StoredLayout> = {
   Show: desk("Show", [
@@ -38,7 +36,12 @@ const BUILT_IN: Record<(typeof LAYOUTS)[number], StoredLayout> = {
     { view: "Execute", at: [1, 1, 9, 8] },
     { view: "Running", at: [10, 1, 3, 8] },
   ]),
-  Song: desk("Song", WHOLE("Song list")),
+  Song: desk("Song", [
+    { view: "Song list", at: [1, 1, 4, 8] },
+    { view: "Phases", at: [5, 1, 5, 4] },
+    { view: "Running", at: [10, 1, 3, 4] },
+    { view: "Execute", at: [5, 5, 8, 4] },
+  ]),
 };
 
 /** Whether `name` is the name of a layout of the desk. */
@@ -77,7 +80,7 @@ export const shownOf = (edited: StoredLayout | undefined, held: StoredLayout | u
 export const changedOf = (edited: StoredLayout | undefined, held: StoredLayout | undefined): boolean => edited !== undefined && held !== undefined && !sameLayout(edited, held);
 
 /** The views of the desk, in the order of the list "View in this region". */
-export const VIEWS: readonly View[] = ["Execute", "Masters", "Running", "Programmer", "Patch", "Outputs", "Show file", "Why", "Song list", "Attribute", "Fixture selection"];
+export const VIEWS: readonly View[] = ["Execute", "Masters", "Running", "Programmer", "Patch", "Outputs", "Show file", "Why", "Song list", "Attribute", "Fixture selection", "Phases"];
 
 /** A region with 1 row shows its view as a strip. */
 export const isStrip = (at: Region["at"] | undefined): boolean => at?.[3] === 1;

@@ -161,10 +161,10 @@ impl Reader {
         let Ok(mut analysis) = Analysis::deserialize(value) else {
             return Some(Found::Unread);
         };
-        if analysis.grid.period <= 0.0 {
+        if analysis.grid.grid.period <= 0.0 {
             return Some(Found::Unread);
         }
-        analysis.grid.first_downbeat -= LATE;
+        analysis.grid.grid.first_downbeat -= LATE;
         for event in &mut analysis.events {
             event.time -= LATE;
         }

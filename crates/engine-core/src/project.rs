@@ -12,8 +12,8 @@
 
 use crate::{
     BlackoutAsk, ChannelRuns, Command, CueRow, EngineCommand, LookCommand, MAX_OUTPUTS, MemberList,
-    Members, OutputKind, OutputNumber, PatchCommand, Property, Rate, Refusal, Rgb, Run, Target,
-    Text, Universes, Value,
+    Members, OutputKind, OutputNumber, PatchCommand, PhaseEdit, Property, Rate, Refusal, Rgb, Run,
+    Target, Text, Universes, Value,
 };
 use core::num::NonZeroU32;
 use core::time::Duration;
@@ -705,6 +705,22 @@ impl Project {
                     }
                     Command::SetTimeUnit { look, unit } => {
                         ProjectEffect::Look(LookCommand::SetTimeUnit { look, unit })
+                    }
+                    Command::PutPhaseStack { cell, look, alone } => {
+                        ProjectEffect::Look(LookCommand::Phase(PhaseEdit::Put {
+                            cell,
+                            look,
+                            alone,
+                        }))
+                    }
+                    Command::RemovePhaseStack { cell, look } => {
+                        ProjectEffect::Look(LookCommand::Phase(PhaseEdit::Remove { cell, look }))
+                    }
+                    Command::SetNoHit { of, on } => {
+                        ProjectEffect::Look(LookCommand::Phase(PhaseEdit::NoHit { of, on }))
+                    }
+                    Command::SetInstead { of, on } => {
+                        ProjectEffect::Look(LookCommand::Phase(PhaseEdit::Instead { of, on }))
                     }
                     Command::SetStackColour { look, colour } => {
                         ProjectEffect::Look(LookCommand::SetStackColour { look, colour })

@@ -10,7 +10,8 @@ use crate::{
 };
 use engine_core::health::HealthSample;
 use engine_core::{
-    CHANNELS, ChannelSet, Decoded, PLAYS, Play, Since, SourceBeat, SourceTag, TempoSource,
+    ADDRESSES, CHANNELS, ChannelSet, Decoded, PLAYS, Play, Since, SongPart, SourceBeat, SourceTag,
+    TempoSource,
 };
 use measure::{Summary, Times};
 use std::time::Duration;
@@ -102,6 +103,8 @@ pub enum Origin {
     Programmer,
     /// The play of a cue stack.
     Play(Play),
+    /// A part of the show of the open song.
+    Song(SongPart),
 }
 
 /// How late an output's device was handed its frames, so far: on the output's own
@@ -228,12 +231,22 @@ impl Snapshot {
         Ok(match (tag, tag.entry()) {
             (SourceTag::RAW, _) => Origin::Programmer,
             (_, None) => Origin::Home,
-            // The source table has the plays by slot first, then the grabs.
+            // The source table has the plays by slot first, then the grabs, then the parts of
+            // the show of the open song.
             (_, Some(slot)) if slot < PLAYS => {
                 self.play_at(slot).map_or(Origin::Home, Origin::Play)
             }
-            (_, Some(_)) => Origin::Programmer,
+            (_, Some(entry)) => SongPart::at(entry).map_or(Origin::Programmer, Origin::Song),
         })
+    }
+
+    /// For each channel of this wake's frame that has a source: the part of the show of the open
+    /// song that holds it, `None` when something else does.
+    pub fn sources(&self) -> impl Iterator<Item = Option<SongPart>> + '_ {
+        (self.sources.iter())
+            .take(usize::from(self.universes.count()) * ADDRESSES)
+            .filter(|&&tag| tag != SourceTag::REST)
+            .map(|tag| tag.entry().and_then(SongPart::at))
     }
 
     /// The byte the Mixer decided for `address` of `universe` (both from 1) in this

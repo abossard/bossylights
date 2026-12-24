@@ -38,6 +38,7 @@ Product terms only. A term is here when the operator sees it in the UI. Each ter
 | Colour | The setting of a cue stack for the colour of its button or its fader, and of its mark in Running. The edge has this colour while the cue stack is off, and the control is filled with it while the cue stack runs. From Cue 1 is the first value: it gives the first colour of Cue 1 that gives light. A cue stack with no colour in Cue 1 has a plain edge and is filled with paper. The setting does not change the output. The Show file keeps it. | none |
 | Confidence | How sure the analysis is about the start of a phase, in percent. At 50 the analysis does not know, and the desk shows 'confidence unknown'. A correction has no confidence. | none |
 | Confirm | The button of the Update list. A press stores each held value of the programmer into its cue. | none |
+| Control | In Running, for a cue stack of the show of a song: how many of the channels that have a source it holds now, in percent. | none |
 | Corrections | What a person changed in the phases or the beat grid of a song, in Musicky or in Bossylights. Each program has its own file. When the desk cannot read a file, or when it has a new form, Open song gives the reason and the song goes without these corrections. | none |
 | Copies | The list in Show file of the last 10 different saved states of the show, the newest first, each with its date and time. Press one and choose a new file to open it. | none |
 | Count | In the Load line: how many times a part ran. For the Playhead, it is the number of frames in which the Playhead ran. For the Audio hash, it is the number of audio hashes that the engine made. For the Link, it is the number of messages of VirtualDJ with a beat or a tempo that the engine used. | none |
@@ -69,16 +70,19 @@ Product terms only. A term is here when the operator sees it in the UI. Each ter
 | Go | Start the next cue of a cue stack with cue timing. | Next cue |
 | Gobo | A picture in the light of a fixture. A gobo wheel has more than one gobo, and Open is no gobo. | Gobo |
 | Grand Master | One fader that scales the intensity of the full rig. | Grand Master |
+| Grid confidence | In Open song: how sure the analysis is of the beat grid, in percent. It does not show for a grid that a person corrected. | none |
 | Group | A named grid of fixtures or heads. A list is a grid with one row. | Fixture Group |
 | Group master | One fader that scales the intensity of a set of fixtures. While it is below 100%, the bar shows a button with its name and its percent in each layout. A press on the button sets it to 100%. | none |
 | Head | One part of a fixture that you control separately, for example one cell of an LED bar. | Head |
 | Held press | The setting of a button for a press that you hold: At once or Fade times. At once gives the full values of the cue at the first frame of the hold. | none |
 | Hide view | Take a view out of the layout that shows. The view and its state stay in the desk. | none |
+| Hit | The cue stacks that fire once when a phase starts. Each plays one pass, from Cue 1 to its last cue, and wins over the cue stacks of the phase. | none |
 | Hold | The time that a cue stack with chase timing stays on one cue after its fade, in seconds. With the Time unit Beats it is in beats. | Hold |
 | Home value | The value that a channel has when no cue stack and no programmer value controls it. | none |
 | HTP | Highest takes precedence. The highest value has priority. It is the rule for intensity on one priority level. | HTP |
 | Hybrid | The setting of a button: a tap starts or stops its cue stack, and a long press plays it only while you hold the button. | none |
 | Input lost | The text beside the Audio input while the desk does not find the selected device, cannot open it, or gets no samples from it. The beat goes on at the last tempo. The desk hears the device again when the device comes back. | none |
+| Instead of the show file | The setting of This song for a phase: the cue stacks of the show file do not play in it, and This song plays alone. | none |
 | Intensity | How much light a fixture gives, from 0 to 100%. | Intensity |
 | IP address | The network address and port of a DDP output, for example 192.168.1.50:4048. | IP Address |
 | Jump | The field of the open song in the layout Song. You type a time as m:ss and press Enter. The Playhead takes this time at once, forward or back. The output shows the cue of the song at this time. The cues between the old place and the new place do not play. | none |
@@ -88,6 +92,7 @@ Product terms only. A term is here when the operator sees it in the UI. Each ter
 | Layout options | The settings of the layout that shows. They show in the region at the right edge while Arrange is on. "Columns" and "Rows" of the layout change its columns and its rows, 1 for each press: 6 to 16 columns and 4 to 12 rows. "Columns" and "Rows" of the selected view change its size, 1 cell for each press. | none |
 | Learn | Map a hardware control to a control in the UI: press Learn, touch the control, move the hardware. | Auto Detect |
 | LED feedback | The LEDs of the MIDI controller show the state of the desk. | Feedback |
+| Level | In Why and Running, where a value of the show of a song comes from: Show file, This song, This song, Whole song, This song, This phase only, Hit or Cues (the cues of the song). Why shows it as a line, and no Playback. | none |
 | Linear | The dimmer curve that gives the intensity unchanged at the DMX output. | Linear |
 | Link | The connection to VirtualDJ. In the Load line it is the time from the arrival of a message of VirtualDJ to the engine frame that uses its beat or its tempo, in whole ns. It shows with the controls of the tempo while the Tempo source is VirtualDJ. | none |
 | Load | The work that a part of the engine reports while it runs, as the engine measures it. In Outputs, Load shows Output late, Oldest press and Last gap for each output. "No new reading" means that the desk has no current Load reading. The Playhead, the Audio hash and the Link each report the Count, the Median, the 95th percentile and the Worst of their times. The part Open song shows the line Load while a song is open. Execute shows the line Load with the Link while the Tempo source is VirtualDJ and the Link has run. The line has the name of each part that has run, then its Count, Median, 95th percentile and Worst, each time in whole ns, for example "Playhead: Count 45, Median 800 ns, 95th percentile 900 ns, Worst 1200 ns". A part that has not run is not in the line. It is a report and not a limit. | none |
@@ -106,6 +111,7 @@ Product terms only. A term is here when the operator sees it in the UI. Each ter
 | New cue stack | The line beside Record that shows the cue stack that Record made: its name, its page and its place in Execute, and the button Stop. The line goes when the programmer holds a value again. | none |
 | Next cue | The cue that Go starts next in a cue stack with cue timing. Execute shows it beside the Active cue. After the last cue it is Cue 1. | Next cue |
 | No beat | The text beside the Tempo source while VirtualDJ or Audio is selected and sends no beat, or no beat for more than 2 seconds. The beat goes on at the last tempo. | none |
+| No hit in this song | The setting of This song for a hit: no hit plays at the start of these phases. | none |
 | No input | The first value of the Audio input: the desk opens no device and hears no sound. | none |
 | No phases | What the Song list, Search all and Open song show for a song with no phases. A second sentence gives the reason when the desk cannot read the song data, or when the data has a new form. | none |
 | No show file | In the line at the bottom of the desk, the text in place of the name when the show has no file. Save as in Show file gives it a file. | none |
@@ -129,7 +135,7 @@ Product terms only. A term is here when the operator sees it in the UI. Each ter
 | Patch | The list of your fixtures with universe and address. Also the view where you change this list. | Fixture Manager |
 | Pause | The button of the open song in the layout Song. A press holds the Playhead at its place. The output keeps the cue of the song at the Playhead. | Pause |
 | PERFORM | The switch in the transport of the open song in the layout Song. While it is on, the Playhead follows the deck of VirtualDJ that plays the open song. A press on Play, Pause or Jump changes no Playhead and no output, and the desk gives the reason. A second press sets it off, and Play plays the open song again. It is off at first. | none |
-| Phases | The parts of a song that another program made: Intro, Buildup, Drop, Breakdown and Outro, each with its first bar. The Song list and Search all show them as a strip, and Open song as one line for each. A phase shows its confidence, or the program in which a person corrected it: Musicky or Bossylights. | none |
+| Phases | The parts of a song that another program made: Intro, Buildup, Drop, Breakdown and Outro, each with its first bar. The Song list and Search all show them as a strip, and Open song as one line for each. A phase shows its confidence, or the program in which a person corrected it: Musicky or Bossylights. Phases is also the view with the cue stacks of each phase: a row for the Whole song, and for each label a row and a row Hit, with the columns Phase, Show file and This song. Press a cell, then a cue stack in Execute: the first press sets the cue stack of the cell, and each later press adds it or takes it out. A press on the cell again, or Escape, ends this. | none |
 | Pickup | A hardware fader gets control only when it reaches the current value. | Catch up |
 | Pixel panel | A grid of RGB or RGBW pixels with columns and rows. | RGB Panel |
 | Pixels | The choice for the channels of one pixel: RGB or RGBW. It is beside Rows for Add pixel panel, and in Add output for a DDP output. | none |
@@ -175,7 +181,7 @@ Product terms only. A term is here when the operator sees it in the UI. Each ter
 | Search | The field of the Fixture selection that finds a fixture, a group or a palette by its name. | none |
 | Search all | The search box over the screen. Press Shift 2 times to open it and type parts of a song title. Enter opens the selected song in the layout Song. Escape or a press outside the box closes it. | none |
 | Selected channels | The channels that Value, Full, Zero and Release channels change, and that a fader of a selected channel moves. A press on the number of a channel selects it, and the field Channels takes a list, for example 1 to 4, 7. | none |
-| Show file | The file that holds one show: patch, cues, cue stacks, Execute and outputs. | Workspace |
+| Show file | The file that holds one show: patch, cues, cue stacks, Execute and outputs. In the view Phases, the column Show file has the cue stacks of each phase label for every song. | Workspace |
 | Show the desk again | The only button on the page after the desk stopped again after each start. A press loads the desk one time. This does not stop the output. | none |
 | Show view again | The button in a view that stopped by a fault. A press shows the view again. The other views and the output work all the time. | none |
 | Solo group | A set of cue stacks. When one cue stack of the set starts, the others stop. | Solo Frame |
@@ -192,6 +198,8 @@ Product terms only. A term is here when the operator sees it in the UI. Each ter
 | Tap tempo | Press Tap on each beat to set the tempo. The desk takes the average of the last 8 taps. After a pause of more than 2 seconds, or a tap that is clearly a new tempo, it starts again. | Tap |
 | Tempo | The speed of the music in beats per minute. Cue stacks with the Time unit Beats and FX follow it. The button Tempo in Execute shows it. Press this button to show the controls of the tempo in the region at the right edge, and press it again to hide them. | BPM |
 | Tempo source | Where the tempo comes from: Number, VirtualDJ or Audio. You select it. | Beat generator |
+| This phase only | In the view Phases, This song is for one phase, for example Drop 2 only, and not for each phase with the label. Shift+O sets it, and O goes back to each phase. | none |
+| This song | The column of the view Phases with what the open song has in place of or over the show file: cue stacks and hits for the Whole song, for each phase with a label, or for one phase. | none |
 | Tilt | The movement of a fixture up and down, in degrees. | Tilt |
 | Time unit | The setting of a cue stack: Seconds or Beats. It gives the unit of the Fade in and the Hold of its cues. With Beats, the cue stack follows the tempo. Seconds is the first value. | none |
 | Timing | The setting of a cue stack: Chase timing or Cue timing. | none |
@@ -205,6 +213,7 @@ Product terms only. A term is here when the operator sees it in the UI. Each ter
 | Visualizer | The 3D view of your rig that shows the light beams live. | 3D view |
 | Waiting for the song | The state of the transport of the open song while PERFORM is on and no deck of VirtualDJ plays the open song. The Playhead holds. | none |
 | Waits | The text of a cue stack in Running while it waits for its beat or its bar, as its Start says. The output does not change until the cue stack starts. Its button is not filled, and the edge of the button blinks on the beat. | none |
+| Whole song | The row of the view Phases for the cue stacks of This song that play in each phase of the open song. | none |
 | Why | The view that shows which playback, cue stack, cue and palette give a channel its value. | none |
 | Worst | In the Load line: the longest time of one run of a part, in whole ns. | none |
 | XY pad | A square control that sets pan and tilt with one finger. | XY Pad |

@@ -100,18 +100,13 @@ impl Songs {
         *self.open.borrow()
     }
 
-    /// The audio hash of the open song: `None` while no song is open.
-    pub(crate) fn open_hash(&self) -> Option<[u8; 32]> {
-        let place = usize::try_from(self.open()?).ok()?;
+    /// The audio hash of the song at place `song` of the list, when the list has one there.
+    pub(crate) fn hash_at(&self, song: u32) -> Option<[u8; 32]> {
+        let place = usize::try_from(song).ok()?;
         self.list.borrow().get(place).map(|song| song.hash)
     }
 
-    /// Whether the list has a song at place `song`.
-    pub(crate) fn has(&self, song: u32) -> bool {
-        usize::try_from(song).is_ok_and(|song| song < self.list.borrow().len())
-    }
-
-    /// Opens the song at place `song` of the list, which [`Self::has`]. It replaces the open
+    /// Opens the song at place `song` of the list, which [`Self::hash_at`] has. It replaces the open
     /// song before it. The front puts the Playhead at the start ([`engine::Sender::open_song`]).
     /// The show file keeps no open song.
     pub(crate) fn open_at(&self, song: u32) {

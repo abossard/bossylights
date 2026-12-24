@@ -33,6 +33,8 @@ mod model_lights;
 mod model_mix;
 #[path = "model/output.rs"]
 mod model_output;
+#[path = "model/song_show.rs"]
+mod model_song_show;
 #[path = "model/text.rs"]
 mod model_text;
 pub use clock::{
@@ -43,7 +45,7 @@ pub use evaluate::{Binding, Elapsed, MAX_DEPTH, Node, Program, Sampled};
 mod mix;
 pub use mix::{
     CueWord, End, Fade, FadeStart, GRABS, Grab, GrabChange, GrabEntry, Grabs, Holding, Leaves,
-    Offers, Progress, SOURCES, stops, unkept, wins,
+    OfferLevel, Offers, Progress, SOURCES, SongLevel, SongPart, stops, unkept, wins,
 };
 mod output;
 mod patch;
@@ -75,6 +77,7 @@ pub use model_light::{Gobo, Light, Position, Property, Rgb, Value, Wheel};
 pub use model_lights::{LightNumber, LightRun, Lights, MAX_LIGHTS};
 pub use model_mix::{GrabId, MixRules, OtherEnd};
 pub use model_output::{MAX_OUTPUTS, Outcome, OutputNumber, Rate, Status, Watch};
+pub use model_song_show::{PhaseCell, PhaseEdit, PhaseLabel, SelectedGrid, SongScope};
 pub use model_text::Text;
 pub use output::{
     Counters, OFF_BEAT, Output, ROUTE_MOST, RouteFault, Run, RunNumbers, SPANS_MOST, Span, bounds,
@@ -959,6 +962,35 @@ pub enum Command {
         #[cfg_attr(feature = "ts", ts(inline))]
         unit: TimeUnit,
     },
+    /// Put the cue stack `look` into the cell of the view Phases (SONG-SHOW), `alone` in place
+    /// of each other cue stack of the cell. A cell of This song is for the open song: refused
+    /// with `NotACommand` while no song is open.
+    PutPhaseStack {
+        #[cfg_attr(feature = "ts", ts(inline))]
+        cell: PhaseCell,
+        look: u16,
+        alone: bool,
+    },
+    /// Take the cue stack `look` out of the cell of the view Phases.
+    RemovePhaseStack {
+        #[cfg_attr(feature = "ts", ts(inline))]
+        cell: PhaseCell,
+        look: u16,
+    },
+    /// No hit in this song: no hit plays at the start of the phases `of` of the open song while
+    /// `on`.
+    SetNoHit {
+        #[cfg_attr(feature = "ts", ts(inline))]
+        of: SongScope,
+        on: bool,
+    },
+    /// Instead of the show file: its cue stacks do not play in the phases `of` of the open song
+    /// while `on`.
+    SetInstead {
+        #[cfg_attr(feature = "ts", ts(inline))]
+        of: SongScope,
+        on: bool,
+    },
     /// Set the colour of the cue stack `look` to `colour`, or to the colour of its Cue 1 when
     /// `colour` is `None` (STACK-COLOUR, A 242). It is the colour of its controls: the output
     /// does not change.
@@ -1198,6 +1230,10 @@ impl Command {
             | Self::SetChaseOrder { .. }
             | Self::SetSpeed { .. }
             | Self::SetTimeUnit { .. }
+            | Self::PutPhaseStack { .. }
+            | Self::RemovePhaseStack { .. }
+            | Self::SetNoHit { .. }
+            | Self::SetInstead { .. }
             | Self::SetStackColour { .. }
             | Self::SetDefaultFadeOut { .. }
             | Self::StoreLayout(_)

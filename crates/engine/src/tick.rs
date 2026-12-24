@@ -9,7 +9,7 @@ use crate::*;
 use engine_core::health::lateness_is_under_target;
 use engine_core::{
     AtPress, ChannelSet, CueRow, CueSteps, Elapsed, Fade, FadeStart, Field, GRABS, GrabChange,
-    GrabEntry, GrabStarts, Grabs, Leaves, Offers, Play, Progress, ROWS, RawChange, Since,
+    GrabEntry, GrabStarts, Grabs, Leaves, Offers, Play, Progress, ROWS, RawChange, Since, SongPart,
     SourceTag, TimeUnit,
 };
 use looks::CueMove;
@@ -1525,25 +1525,31 @@ impl Ticker {
                     if let (Some((at, since, fade_out)), Some(Some(version)), Some(pressed)) =
                         (at, plans.get(slot), pressed.get(slot))
                     {
-                        version.plan.offer(
-                            (at, version.usage),
-                            (since, play.at_once),
-                            (play.steps, pressed, &mut unclaimed[..]),
-                            (targets, &mut *scratch),
-                            |field, word, fade| {
-                                if intensities.is_none_or(|only| only == field.is_intensity()) {
-                                    offers.play(slot, field, word, Fade { fade_out, ..fade });
-                                }
-                            },
-                        );
-                        if intensities != Some(true) {
-                            version.plan.offer_channels(
+                        // the play itself, or each part of the show of the open song
+                        for sounding in version.plan.sounding(since) {
+                            let entry = sounding.part.map_or(slot, SongPart::entry);
+                            let since = sounding.since;
+                            let fade_out = fade_out.or(sounding.fade_out);
+                            sounding.plan.offer(
+                                (at, version.usage),
                                 (since, play.at_once),
-                                (play.steps, pressed, targets),
-                                |at, value, fade| {
-                                    offers.channel(slot, at, value, Fade { fade_out, ..fade });
+                                (play.steps, pressed, &mut unclaimed[..]),
+                                (targets, &mut *scratch),
+                                |field, word, fade| {
+                                    if intensities.is_none_or(|only| only == field.is_intensity()) {
+                                        offers.play(entry, field, word, Fade { fade_out, ..fade });
+                                    }
                                 },
                             );
+                            if intensities != Some(true) {
+                                sounding.plan.offer_channels(
+                                    (since, play.at_once),
+                                    (play.steps, pressed, targets),
+                                    |at, value, fade| {
+                                        offers.channel(entry, at, value, Fade { fade_out, ..fade });
+                                    },
+                                );
+                            }
                         }
                     }
                     if let Some(began) = began {

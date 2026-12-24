@@ -1381,10 +1381,12 @@ pub enum View {
     /// The groups and the fixtures of the programmer (PROGRAMMER-LAYOUT).
     #[serde(rename = "Fixture selection")]
     FixtureSelection,
+    /// The cue stacks of the phases, in the show file and in This song (SONG-SHOW).
+    Phases,
 }
 
 impl View {
-    const ALL: [Self; 11] = [
+    const ALL: [Self; 12] = [
         Self::Execute,
         Self::Masters,
         Self::Running,
@@ -1396,6 +1398,7 @@ impl View {
         Self::SongList,
         Self::Attribute,
         Self::FixtureSelection,
+        Self::Phases,
     ];
 
     const fn bit(self) -> u16 {

@@ -48,6 +48,7 @@ mod programmer;
 mod report_line;
 pub mod show;
 mod song_facts;
+mod song_show;
 mod songs;
 mod update;
 mod way;
@@ -73,19 +74,21 @@ use beat_input::{Input, InputView};
 use engine::{Begun, Engine, Hand, OutputWaits, ProjectView, Sender, Sends, Snapshot, TickStatus};
 use engine_core::health::HealthSample;
 use engine_core::{
-    Button, ChannelLevel, ChannelNumbers, ColourPalette, Command, Cue, Definition, ExecuteControl,
-    ExecutePage, GroupMaster, Grouped, HeldLight, Kind, LookChaseOrder, LookColour, LookFadeOut,
-    LookPriority, LookSoloGroup, LookSpeed, LookTimeUnit, LookTiming, Mapping, OutputNumber,
-    Patched, Play, PlayState, Position, PositionPalette, Project, ProjectOutput, Real, Refusal,
-    Rgb, SavedLook, ShowFile, Status, StoredLayout, Target, Text, Value,
+    Button, ChannelLevel, ChannelNumbers, ColourPalette, Command, Cue, CueSteps, Definition,
+    ExecuteControl, ExecutePage, GroupMaster, Grouped, HeldLight, Kind, LookChaseOrder, LookColour,
+    LookFadeOut, LookPriority, LookSoloGroup, LookSpeed, LookTimeUnit, LookTiming, Mapping,
+    OutputNumber, Patched, Play, PlayState, Position, PositionPalette, Project, ProjectOutput,
+    Real, Refusal, Rgb, SavedLook, ShowFile, Since, SongPart, Status, StoredLayout, Target, Text,
+    Value,
 };
 use library::Shelf;
-use looks::Looks;
+use looks::{Looks, Plan};
 use measure::Summary;
 use programmer::Programmer;
 use rig::Patch;
 use song_facts::SongFacts;
-use std::collections::VecDeque;
+use song_show::SongShow;
+use std::collections::{BTreeMap, VecDeque};
 use std::future::poll_fn;
 use std::io;
 use std::net::{Ipv4Addr, SocketAddr, SocketAddrV4};
@@ -103,8 +106,9 @@ use tokio::sync::{
 use tokio::task::JoinHandle;
 use tokio::time::MissedTickBehavior;
 use wire::{
-    API_VERSION, AudioHash, AudioInput, HeldChannels, Library, LinkLoad, Load, OpenSong,
-    OutputLoad, OutputRow, Reply, Request, SaveFailure,
+    API_VERSION, AudioHash, AudioInput, HeldChannels, LabelStacks, Library, LinkLoad, Load,
+    OpenSong, OutputLoad, OutputRow, PhaseStacks, Reply, Request, SaveFailure, ScopeStacks,
+    SongStack,
 };
 
 /// Whether the engine may listen on `address`: `127.0.0.1` only, any port. A calculation.
@@ -292,10 +296,12 @@ where
     let songs = songs::Songs::new(listed);
     let place = watch::channel(controller::Place::default()).0;
     let trace = controller::Trace::channel();
+    let read_facts = song_facts::watch(song_data, songs.watch(), Arc::clone(&hashes));
+    let (facts, shown_facts) = watch::channel(SongFacts::default());
     let found = found::start(
         hashes.load(),
         songs.watch(),
-        song_facts::watch(song_data, songs.watch(), Arc::clone(&hashes)),
+        shown_facts,
         songs.watch_open(),
         offer.watch(),
         place.subscribe(),
@@ -383,6 +389,7 @@ where
         hashes,
         input,
         songs,
+        facts,
         offer,
         place,
         trace,
@@ -412,6 +419,7 @@ where
         finished,
     ));
     let controller = tokio::spawn(controller::run(Arc::clone(&api), midi));
+    let facts = tokio::spawn(song_facts::follow(Arc::clone(&api), read_facts));
     let any = || [(ACCESS_CONTROL_ALLOW_ORIGIN, "*")];
     let routes = Router::new()
         .route("/health", get(health_status))
@@ -442,6 +450,7 @@ where
     let saved = keeper.await;
     let playing = playing.await;
     let _ = controller.await;
+    let _ = facts.await;
     let _ = finish_reader.send(());
     let engine = reader.await.map_err(io::Error::other)?;
     if api.tick_failed() {
@@ -519,6 +528,9 @@ struct Api {
     input: Input,
     /// The Song list. It changes under an edit turn, and the show file keeps it.
     songs: songs::Songs,
+    /// The data of each song of the list. It changes under a turn at the front, once the show of
+    /// the open song plays its phases ([`song_facts::follow`]).
+    facts: watch::Sender<SongFacts>,
     /// What Play again starts, while the desk shows it.
     offer: played::Offer,
     /// What the MIDI controller mirrors.
@@ -571,6 +583,11 @@ struct Picture {
     timings: Arc<[LookTiming]>,
     speeds: Arc<[LookSpeed]>,
     time_units: Arc<[LookTimeUnit]>,
+    /// The cue stacks of the phases of the show file and of This song of each song: the open
+    /// song can change with no new revision ([`phase_stacks_of`]).
+    phase_rows: Arc<PhaseRows>,
+    /// The cue stacks of the show of the open song that sound in the frame.
+    song_stacks: Vec<SongStack>,
     colours: Arc<[LookColour]>,
     default_fade_out: Real,
     audio_input: Option<Text>,
@@ -593,6 +610,9 @@ impl Picture {
         health: health::View,
     ) -> Self {
         let project = moment.project.at(&snapshot);
+        let finds = Finds::of(shelf, found);
+        let song_stacks = SongShow::of(&snapshot, &moment.looks, &finds)
+            .map_or_else(Vec::new, |song| song.stacks(&snapshot));
         Self {
             show_id: moment.show_id,
             playhead: snapshot.playhead_load(),
@@ -604,7 +624,8 @@ impl Picture {
             snapshot,
             requested_at,
             health,
-            finds: Finds::of(shelf, found),
+            finds,
+            song_stacks,
             project,
             patch: Arc::clone(&moment.patch),
             looks: Arc::clone(moment.rows.get_or_init(|| moment.looks.all().into())),
@@ -659,6 +680,11 @@ impl Picture {
                 moment
                     .time_units
                     .get_or_init(|| moment.looks.time_units().collect()),
+            ),
+            phase_rows: Arc::clone(
+                moment
+                    .phase_rows
+                    .get_or_init(|| Arc::new(PhaseRows::of(&moment.looks))),
             ),
             colours: Arc::clone(
                 moment
@@ -801,6 +827,7 @@ struct Moment {
     timings: OnceLock<Arc<[LookTiming]>>,
     speeds: OnceLock<Arc<[LookSpeed]>>,
     time_units: OnceLock<Arc<[LookTimeUnit]>>,
+    phase_rows: OnceLock<Arc<PhaseRows>>,
     colours: OnceLock<Arc<[LookColour]>>,
     layouts: OnceLock<Arc<[StoredLayout]>>,
     mappings: OnceLock<Arc<[Mapping]>>,
@@ -885,6 +912,7 @@ impl Moment {
             timings: OnceLock::new(),
             speeds: OnceLock::new(),
             time_units: OnceLock::new(),
+            phase_rows: OnceLock::new(),
             colours: OnceLock::new(),
             layouts: OnceLock::new(),
             mappings: OnceLock::new(),
@@ -1934,9 +1962,8 @@ fn worker(
                                     Arc::clone(&api),
                                     show_id,
                                     arrived,
-                                    move |sender, song| {
-                                        let played = sender.play_song(song);
-                                        played.inspect(|()| shown.offer.close())
+                                    move |sender| {
+                                        sender.play_song().inspect(|()| shown.offer.close())
                                     },
                                 ))
                             }
@@ -1944,13 +1971,13 @@ fn worker(
                                 Arc::clone(&api),
                                 show_id,
                                 arrived,
-                                |sender, _| sender.pause_song(),
+                                Sender::pause_song,
                             )),
                             Job::JumpSong(at) => said(transport(
                                 Arc::clone(&api),
                                 show_id,
                                 arrived,
-                                move |sender, _| {
+                                move |sender| {
                                     sender.jump_song(Duration::from_millis(u64::from(at)))
                                 },
                             )),
@@ -1958,7 +1985,7 @@ fn worker(
                                 Arc::clone(&api),
                                 show_id,
                                 arrived,
-                                move |sender, _| sender.perform_song(on),
+                                move |sender| sender.perform_song(on),
                             )),
                             Job::PlayAgain => said(play_again(Arc::clone(&api), show_id, arrived)),
                             Job::ClosePlayAgain => {
@@ -2044,14 +2071,12 @@ async fn add_folder(api: Arc<Api>, path: String, show_id: u32) -> Reply<'static>
 
 /// The reply to `OpenSong`: `Accepted` when the Song list has a song at that place. Under the
 /// front, the show of the song before it ends, and the Playhead is at the start and holds
-/// (SONG-PLAY-RUN).
+/// (SONG-PLAY-RUN). Play then plays its show with the phases that its data gives now (SONG-SHOW).
 async fn open_song(api: Arc<Api>, song: u32, show_id: u32, arrived: Duration) -> Reply<'static> {
     let opened = api
         .pressing(arrived, Some(show_id), &mut None, |sender| {
-            if !api.songs.has(song) {
-                return Err(Refusal::NotACommand);
-            }
-            sender.open_song()?;
+            let hash = api.songs.hash_at(song).ok_or(Refusal::NotACommand)?;
+            sender.open_song(hash, api.facts.borrow().phases_of(&hash))?;
             api.songs.open_at(song);
             Ok(Reply::Accepted)
         })
@@ -2060,20 +2085,20 @@ async fn open_song(api: Arc<Api>, song: u32, show_id: u32, arrived: Duration) ->
 }
 
 /// The reply to `PlaySong`, `PauseSong`, `JumpSong` and `PerformSong` (SONG-PLAY-RUN,
-/// SONG-JUMP, SONG-PERFORM): under the front, `press` changes the transport of the open song,
-/// with the audio hash of the song: Play ([`Sender::play_song`]), Pause
+/// SONG-JUMP, SONG-PERFORM): under the front, `press` changes the transport of the open song:
+/// Play ([`Sender::play_song`]), Pause
 /// ([`Sender::pause_song`]), Jump ([`Sender::jump_song`]) or PERFORM
 /// ([`Sender::perform_song`]). Refused with `NotACommand` while no song is open.
 async fn transport(
     api: Arc<Api>,
     show_id: u32,
     arrived: Duration,
-    press: impl FnOnce(&mut Sender, [u8; 32]) -> Result<(), Refusal>,
+    press: impl FnOnce(&mut Sender) -> Result<(), Refusal>,
 ) -> Reply<'static> {
     let changed = api
         .pressing(arrived, Some(show_id), &mut None, |sender| {
-            let song = api.songs.open_hash().ok_or(Refusal::NotACommand)?;
-            press(sender, song).map(|()| Reply::Accepted)
+            api.songs.open().ok_or(Refusal::NotACommand)?;
+            press(sender).map(|()| Reply::Accepted)
         })
         .await;
     changed.map_or(Reply::Stopping, replied)
@@ -2102,6 +2127,50 @@ async fn close_play_again(api: Arc<Api>, show_id: u32) -> Reply<'static> {
         })
         .await;
     closed.map_or(Reply::Stopping, replied)
+}
+
+/// The cue stacks of the phases of the show file, and of This song of each song by its audio
+/// hash, as the rows of the picture.
+struct PhaseRows {
+    show: Vec<LabelStacks>,
+    songs: BTreeMap<[u8; 32], Vec<ScopeStacks>>,
+}
+
+impl PhaseRows {
+    fn of(looks: &Looks) -> Self {
+        Self {
+            show: (looks.phases())
+                .map(|(label, stacks)| LabelStacks {
+                    label,
+                    cue_stacks: stacks.cue_stacks.clone(),
+                    hit: stacks.hit.clone(),
+                })
+                .collect(),
+            songs: (looks.song_shows())
+                .map(|(song, show)| {
+                    let rows = (show.stacks.iter()).map(|(of, stacks)| ScopeStacks {
+                        of: *of,
+                        cue_stacks: stacks.cue_stacks.clone(),
+                        hit: stacks.hit.clone(),
+                        instead: stacks.instead,
+                    });
+                    (*song, rows.collect())
+                })
+                .collect(),
+        }
+    }
+}
+
+/// The cue stacks of the phases as the picture shows them: those of the show file, and those
+/// of This song for the open song.
+fn phase_stacks_of(picture: &Picture) -> PhaseStacks<'_> {
+    let open = (picture.finds.open).and_then(|at| picture.finds.songs.0.get(at as usize));
+    PhaseStacks {
+        show: &picture.phase_rows.show,
+        song: open
+            .and_then(|song| picture.phase_rows.songs.get(&song.hash))
+            .map_or(&[], Vec::as_slice),
+    }
 }
 
 /// The open song as the picture shows it: its place, and its Playhead from the engine state
@@ -2201,9 +2270,40 @@ fn why(picture: &Picture, channel: ChannelNumbers) -> Option<String> {
                 palette: shown.and_then(|(_, _, cue)| picture.patch.cue_palette(cue, channel)),
             }
         }
+        Ok(engine::Origin::Song(part)) => return song_why(picture, part, channel),
         Err(reason) => return json(&Reply::Refused { reason }),
     };
     json(&Reply::Why { channel, origin })
+}
+
+/// The answer to `Why` for a value of the show of a song: the level of its part, and the cue
+/// stack, the cue and the palette that give the value. No playback plays it.
+fn song_why(picture: &Picture, part: SongPart, channel: ChannelNumbers) -> Option<String> {
+    let show = SongShow::in_picture(picture);
+    let sounding = (show.as_ref()).and_then(|show| {
+        let (_, sounding) = show.parts().find(|(each, _)| *each == part)?;
+        Some((sounding, show.cue(picture, &sounding)))
+    });
+    let shown = sounding.and_then(|(_, cue)| cue);
+    let origin = wire::Origin::Song {
+        level: part.level,
+        stack: shown
+            .map(|(stack, _, _)| stack)
+            .or_else(|| sounding.and_then(|(now, _)| now.plan.look())),
+        cue: shown.map(|(_, number, _)| number),
+        palette: shown.and_then(|(_, _, cue)| picture.patch.cue_palette(cue, channel)),
+    };
+    json(&Reply::Why { channel, origin })
+}
+
+/// The time and the beats since its start at which `play` sampled in the frame of `snapshot`:
+/// in its Fade out those of its stop, and `None` where the picture does not have them.
+fn sample_of(snapshot: &Snapshot, play: &Play) -> Option<Since> {
+    match play.state {
+        PlayState::Playing => Some(snapshot.sample_since(play)),
+        PlayState::FadingOut { at, .. } => Some(at),
+        PlayState::Kept | PlayState::Waiting { .. } => None,
+    }
 }
 
 /// The cue that `play` shows in the picture's frame: its cue stack, its number counted from
@@ -2218,13 +2318,23 @@ fn shown_cue<'a>(picture: &'a Picture, play: &Play) -> Option<(u16, u16, &'a Cue
     if play.song {
         return None;
     }
-    let since = match play.state {
-        PlayState::Playing => Some(picture.snapshot.sample_since(play)),
-        PlayState::FadingOut { at, .. } => Some(at),
-        PlayState::Kept | PlayState::Waiting { .. } => None,
-    };
     let plan = picture.source.upgrade()?.plan(play.look).ok()?;
-    let (stack, at) = plan.shown_cue(play.steps, since)?;
+    cue_of(
+        picture,
+        &plan,
+        play.steps,
+        sample_of(&picture.snapshot, play),
+    )
+}
+
+/// The cue that `plan` offers `since` its start with `steps`, as [`shown_cue`] gives it.
+fn cue_of<'a>(
+    picture: &'a Picture,
+    plan: &Plan,
+    steps: CueSteps,
+    since: Option<Since>,
+) -> Option<(u16, u16, &'a Cue)> {
+    let (stack, at) = plan.shown_cue(steps, since)?;
     let number = u16::try_from(at).ok()?.checked_add(1)?;
     picture
         .looks
@@ -3074,6 +3184,8 @@ fn picture(
         timings: &now.timings,
         speeds: &now.speeds,
         time_units: &now.time_units,
+        phase_stacks: phase_stacks_of(now),
+        song_stacks: &now.song_stacks,
         colours: &now.colours,
         default_fade_out: now.default_fade_out,
         layouts: &now.layouts,
@@ -3283,6 +3395,9 @@ fn changed(
     let timings = new_looks.then_some(now.timings.as_ref());
     let speeds = new_looks.then_some(now.speeds.as_ref());
     let time_units = new_looks.then_some(now.time_units.as_ref());
+    // also news when another song opens
+    let phase_stacks = Some(phase_stacks_of(now)).filter(|stacks| *stacks != phase_stacks_of(last));
+    let song_stacks = (last.song_stacks != now.song_stacks).then_some(now.song_stacks.as_slice());
     let colours = new_looks.then_some(now.colours.as_ref());
     let default_fade_out = new_looks.then_some(now.default_fade_out);
     let layouts = new_looks.then_some(now.layouts.as_ref());
@@ -3320,6 +3435,8 @@ fn changed(
         timings,
         speeds,
         time_units,
+        phase_stacks,
+        song_stacks,
         colours,
         default_fade_out,
         layouts,

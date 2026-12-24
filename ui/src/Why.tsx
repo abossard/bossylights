@@ -1,6 +1,7 @@
 import { createEffect, createSignal, createUniqueId, Index, Show } from "solid-js";
 import type { Engine } from "./engine";
 import type { ChannelNumbers, Patched, Reply } from "./engine-api";
+import { LEVEL_TEXT } from "./Phases";
 import { Unread } from "./PlaybackControls";
 import type { Picture } from "./picture";
 
@@ -18,16 +19,18 @@ const fixtureOn = (patch: Patched[], { universe, address }: ChannelNumbers): Pat
 /**
  * The lines of the Why view: the channel, its fixture, the playback that plays, and the cue stack, the cue and the palette that give the channel its value (A 29).
  * When the cue of the playback refers to another cue stack, that cue stack gives the value (A 60).
+ * A value of the show of a song has a level and no playback (SONG-SHOW).
  */
 const linesOf = (picture: Picture, { channel, origin }: Answer): Line[] => {
   const fixture = fixtureOn(picture.patch, channel);
   const lines: Line[] = [{ label: "Channel", text: `${channel.universe}/${channel.address}` }, ...(fixture ? [{ label: "Fixture", text: fixture.name }] : [])];
   if (typeof origin !== "object") return lines;
-  const { look, stack: shown, cue, palette } = origin.CueStack;
-  const button = picture.buttons.find((each) => each.look === look);
+  const { stack: shown, cue, palette } = "Song" in origin ? origin.Song : origin.CueStack;
+  const button = "Song" in origin ? undefined : picture.buttons.find((each) => each.look === origin.CueStack.look);
   const stack = picture.looks.find((each) => each.look === shown);
   return [
     ...lines,
+    ...("Song" in origin ? [{ label: "Level", text: LEVEL_TEXT[origin.Song.level] }] : []),
     ...(button ? [{ label: "Playback", text: `${button.playback} in column ${button.cell[0]}, row ${button.cell[1]}` }] : []),
     ...(stack ? [{ label: "Cue stack", text: stack.name }] : []),
     ...(cue === null ? [] : [{ label: "Cue", text: `Cue ${cue}` }]),

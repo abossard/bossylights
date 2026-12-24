@@ -11,10 +11,11 @@ mod test_waits;
 use engine::*;
 use engine_core::{
     Bpm, ChannelNumbers, Color, Command, Member, MemberList, Members, OtherEnd, Palette, Pattern,
-    PlayId, Press, Property, Rate, Refusal, Repeat, Rgb, RunNumbers, StackTiming, Swatches, Target,
-    Text, Universes, Use, WaveTarget, When,
+    PhaseCell, PhaseLabel, PlayId, Press, Property, Rate, Refusal, Repeat, Rgb, RunNumbers,
+    SongScope, StackTiming, Swatches, Target, Text, Universes, Use, WaveTarget, When,
 };
 use engine_core::{PLAYS, Period, Pixels, Real};
+use looks::PhaseMap;
 use std::time::Duration;
 
 /// A strip of `pixels` RGB pixels at address 1 of universe 1.
@@ -433,6 +434,64 @@ fn a_saved_wave_can_start_alone_at_the_room_of_the_cue_stacks() {
     assert_eq!(applying_frame(&mut engine), (vec![], 0));
     sender.send(start(1)).unwrap();
     assert_eq!(applying_frame(&mut engine).0.len(), 1);
+    wakes.run();
+}
+
+/// A removal of a cue stack that the engine refuses changes nothing (SONG-SHOW): a cue stack
+/// that runs keeps its light. The cue stack is also the hit of This song. Without it the hit of
+/// the show file comes back in the show of the open song, and this hit is over the room of the
+/// cue stacks.
+#[test]
+fn a_refused_removal_of_a_cue_stack_keeps_its_light() {
+    let (mut engine, mut sender, wakes) = wall(1);
+    let clock = wakes.wake().unwrap();
+    let frame = |engine: &mut Engine| {
+        engine.latest();
+        wakes.wake_at(clock).unwrap();
+        let snapshot = engine.latest();
+        let plays: Vec<_> = snapshot.active_plays().map(|row| row.play).collect();
+        (plays, snapshot.sent(25, 1))
+    };
+    let phase = |label, start| (label, Duration::from_millis(start));
+    let open = PhaseMap {
+        phases: vec![phase(PhaseLabel::Intro, 0), phase(PhaseLabel::Drop, 500)],
+        end: Duration::from_millis(1000),
+        beat: Duration::from_millis(500),
+    };
+    sender.open_song([7; 32], Some(open)).unwrap();
+    let label = PhaseLabel::Drop;
+    let hit = |cell, look| Command::PutPhaseStack {
+        cell,
+        look,
+        alone: false,
+    };
+    let of = SongScope::Each { label };
+    let small = 3;
+    let play = red_cue(&mut sender, Target::Fixture { fixture: 2 }, Some(u16::MAX));
+    let own = hit(PhaseCell::Song { of, hit: true }, small);
+    sender.send(own).unwrap();
+    // Each cue stack of the hit of the show file is on each light of the wall.
+    let name = Text::new("wall").unwrap();
+    for look in small + 1..small + 9 {
+        let wide = red_cue(&mut sender, Target::Group { group: name }, Some(u16::MAX));
+        sender.send(Command::ReleaseHold { play: wide }).unwrap();
+        let show = hit(PhaseCell::Show { label, hit: true }, look);
+        sender.send(show).unwrap();
+        frame(&mut engine);
+    }
+    sender.play_song().unwrap();
+    let before = frame(&mut engine);
+    assert_eq!((before.0.len(), before.1), (2, 255), "the song and the cue");
+    assert!(before.0.contains(&play));
+
+    let (saved, tail) = (sender.looks().all(), sender.sent());
+    assert_eq!(
+        sender.send(Command::RemoveLook { look: small }),
+        Err(Unsent::Refused(Refusal::WorkLimit))
+    );
+    assert_eq!(frame(&mut engine), before);
+    assert_eq!(sender.looks().all(), saved);
+    assert_eq!(sender.sent(), tail);
     wakes.run();
 }
 
